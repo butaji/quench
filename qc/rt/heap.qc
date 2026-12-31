@@ -144,14 +144,14 @@
 ;; What a table grows into lies where it does, if that is of the open round: what is older outlives it.
 (def (of-round? (t val)) (and (region?) (< (int t) (load8 REGION 0)) (>= (- (int t) (load8 REGION 24)) (load8 REGION 16))))
 (def (grows-in (t val)) (if (of-round? t) REGION HEAP))
-;; All is written through the object, the header too. What is known of the header from here on is what the first read of it would tell, and ends in the
-;; same way: by a write to it or a call that may write. Without it each write into a new list asks for its room.
+;; A new array's capacity answers the first bounds checks. Keep that store
+;; on the value. Initialize other headers through the raw address.
 ;; The constructor writes the prefix. Only the remaining words need zeroing.
 (born (allocate-as kind h bytes prefix) val (allocate-in kind HEAP h bytes prefix bytes))
 ;; Unboxed fields written at birth can follow the cleared interval.
 (born (allocate-in kind at h bytes prefix end) val
-  (let (o (val (reserve-in at bytes)))
-    (store8 o 0 h)
+  (let (p (reserve-in at bytes) o (val p))
+    (if (= kind K-ARRAY) (store8 o 0 h) (store8 p 0 h))
     (if (> end prefix) (clear-bytes (+ (int o) prefix) (- end prefix))) o))
 (born (allocate kind first bytes prefix) val (allocate-as kind (header kind first bytes) bytes prefix))
 (born (allocate-wide kind at first bytes prefix) val

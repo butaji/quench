@@ -44,12 +44,12 @@
 (def MOST-WAYS 6)  ; rounds of propagation
 ;; Another search has to fit at the last price. For version growth,
 ;; reserve one walk, then let the latest share buy room for growth.
-;; A search without versions can still learn about fields or recursion.
+;; Before the first versions, reserve for a doubled walk and its follow-up.
 (def SEARCH-BUDGET (<< 1 27))
 (def (another-search? k before spent added versions)
   (let (price (- spent before) spare (- (- SEARCH-BUDGET spent) price))
     (and (< k MOST-WAYS) (>= spare 0)
-         (if versions (<= (* price versions) (* spare added)) (<= price spare)))))
+         (if versions (<= (* price versions) (* spare added)) (<= (<< price 1) spare)))))
 (def MOST-NUMBERED 32)  ; versions bound to a number
 (def WORTH 500)  ; entries plus loop rounds
 (def SMALL-BLOCK 40)  ; rows covered by WORTH
@@ -86,9 +86,11 @@
   (let (all (+ live (* THREAD-WORTH threads))
         ;; If everything survived, allow another live set, capped at twice the usual headroom.
         extra (if (and want made (= freed 0)) (min all (<< HEADROOM 1)) (min (<< all 1) HEADROOM))
-        ;; More than half the window survived and the live set exceeds it. Allow that set to double.
+        ;; A majority survived and the live set exceeds the window. Discount at most
+        ;; half the extra live set so a short burst buys less than sustained growth.
         growing (and want (> made HEADROOM) (> live made) (>= freed 0) (< (<< freed 1) made))
-        need (max (+ live (if growing (max live want) want)) (+ all extra)))
+        growth (if growing (- live (min (>> live 1) GROWTH-DISCOUNT)) 0)
+        need (max (+ live (max growth want)) (+ all extra)))
     (if (and want (> made HEADROOM) (<= (<< (+ all want) 2) freed) (<= freed (+ made HEADROOM))) freed
       (max (if (< need (>> HALF-SPACE 2)) FIRST-BUDGET (pages (max need INITIAL)))
            (& (+ made (>> PAGE 1)) (- 0 PAGE))))))

@@ -733,25 +733,16 @@
     (copy8 (fn m) from (/ FN 8))
     (copy rows (fn-rows from) (* ROW n)) (copy constants (fn-constants from) (* 8 pool))
     (store8 (- rows 8) 0 0) (store8 (fn m) 0 rows) (store8 (fn m) 8 constants)
-    (store4 (+ ORIGIN (* 4 m)) 0 f)
     m))
-(room KEYS (* 8 65536))         ; what a version was made for: a set of objects, or the row of its call
-;; The version of f for this key, 0 if there are too many.
 (closed (version f key)
-  (rec go (p (+ ORIGIN (* 4 f)) count 0)
-    (let (n (load2 p 2))
-      (if (not n) (if (< count MOST-VERSIONS) (let (m (new-version f)) (store8 (nth KEYS m) 0 key) (store2 p 2 m) m))
-        (= (load8 (nth KEYS n) 0) key) n
-        (go (+ ORIGIN (* 4 n)) (+ count 1))))))
+  (let (p (version-slot f key MOST-VERSIONS))
+    (if p (let (m (load2 p 0)) (if m m (link-version p f (new-version f) key))))))
 ;; BY NUMBER. A function that calls itself and compares what it gets with a constant is made once for each number that it is called with, as long as those
 ;; are few: there the comparison is done, and so are the rounds that the number counts. Where they are many, or not known, one function serves all.
-(room DECIDED-BY 65536)          ; 0: not looked at, else 128 + a bit for each such parameter
-(room CALLS-ITSELF 65536)
-(room BY-NUMBER 65536)           ; 1 for a version that was made for a number
 (room MORE-KNOWN 8)              ; something about this was found that a new search could use
 (def (parameter-only? f r) (and (> r 0) (< r (fn-params (fn f))) (< r 7) (rec go (i 0) (or (= i (fn-count (fn f))) (let (at (row-at (fn-rows (fn f)) i)) (and (not (and (writes (row-op at)) (not (case (row-op at) (O-ARGS lua-set-index lua-field) 1 0)) (= (row-d at) r))) (go (+ i 1))))))))
 (closed (decided-by f)
-  (let (p (+ DECIDED-BY f))
+  (let (p (+ (version-info f) DECIDED-BY))
     (if (load1 p 0) (load1 p 0)
       (let (m (rec go (i 1 m 128)
                 (if (>= i (fn-count (fn f))) m
@@ -770,16 +761,16 @@
     (rec go (k 1 h 0) (if (or (> k n) (> k 6)) h (let (x (argument-or t i k at near)) (go (+ k 1) (if (number-decides? m k x) (mingled h (+ (<< (lo x) 3) k)) h)))))))
 (def (made-for-number f h)
   (let (v (if h (version f h) 0))
-    (do (if (and v (not (load1 (+ BY-NUMBER v) 0))) (do (store1 (+ BY-NUMBER v) 0 1) (wake-one v) (user-note (fn v) FOR-NUMBER))) v)))
+    (do (if (and v (not (load1 (version-info v) BY-NUMBER))) (do (store1 (version-info v) BY-NUMBER 1) (wake-one v) (user-note (fn v) FOR-NUMBER))) v)))
 (closed (by-number pc t i n f)
-  (let (from (load8 WALKED 0) was (load8 (call-at pc) 16) had (and was (= (origin was) f) (load1 (+ BY-NUMBER was) 0)))
-    (if (and from (= (origin from) f) (not (load1 (+ CALLS-ITSELF f) 0))) (do (store1 (+ CALLS-ITSELF f) 0 1) (if (!= (decided-by f) 128) (store8 MORE-KNOWN 0 1))))
+  (let (from (load8 WALKED 0) was (load8 (call-at pc) 16) had (and was (= (origin was) f) (load1 (version-info was) BY-NUMBER)))
+    (if (and from (= (origin from) f) (not (load1 (version-info f) CALLS-ITSELF))) (do (store1 (version-info f) CALLS-ITSELF 1) (if (!= (decided-by f) 128) (store8 MORE-KNOWN 0 1))))
     (if (and from (or had (= was 0) (!= (origin was) f)))
-      (let (h (if (load1 (+ CALLS-ITSELF f) 0) (numbers-known t i n f 0 0) 0) v (made-for-number f h))
-        (if (and h (not v)) (do (store1 (+ DECIDED-BY f) 0 128) (store8 MORE-KNOWN 0 1)))
+      (let (h (if (load1 (version-info f) CALLS-ITSELF) (numbers-known t i n f 0 0) 0) v (made-for-number f h))
+        (if (and h (not v)) (do (store1 (version-info f) DECIDED-BY 128) (store8 MORE-KNOWN 0 1)))
         ;; A walk can come here several times, in a loop that is laid out. With a second number, or none, the call goes to f itself until the next search.
         (if (and had (!= v was)) (wake-one from))
-        (store8 (call-at pc) 16 (if (and had (!= v was)) f v v (load1 (+ CALLS-ITSELF f) 0) f 0))))))
+        (store8 (call-at pc) 16 (if (and had (!= v was)) f v v (load1 (version-info f) CALLS-ITSELF) f 0))))))
 ;; Object m holds, itself or in what it holds, objects of several kinds under one name.
 (def (mixed-in? s depth)
   (or (= s ANYTHING) (and (one-of s) (> (many-in s) 1) (some-of s table-being)) (and (one-of s) (some-of s table-being) (> depth 0) (rec go (i 0) (and (< i (many-in s)) (or (mixed? (being-at s i) (- depth 1)) (go (+ i 1))))))))

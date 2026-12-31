@@ -508,12 +508,13 @@
   ;; A small counter cannot equal a boxed last value. The next counter may still need a box.
   ;; Only two small integers keep all sixteen tag bits set under AND.
   (if (and (small? i) (= (facts-say F-PLAIN i i) -1)) (if (!= i last) (if (small? (val (& (int last) (int c)))) (val (+ (int i) (int48 c))) (for-next-big c i)) (do (seldom i) (val 0)))
-    ;; whole first: the first question is what a loop's rounds will wish of the counter
-    (if (int? i) 0 (float? i))
-    (let (z (to-num (as-number c)) x (f+ (num-of i) z) y (num-of last))
-      (if (if (f< 0.0 z) (f<= x y) (f<= y x)) (num-val x) (val 0)))
-    ;; the same as whether they are equal, but it also says where I ends
-    (if (if (> (int-of c) 0) (>= (int-of i) (int-of last)) (<= (int-of i) (int-of last))) (val 0) (int-val (+ (int-of i) (int-of c))))))
+    (do (seldom i)
+      ;; whole first: the first question is what a loop's rounds will wish of the counter
+      (if (if (int? i) 0 (float? i))
+        (let (z (to-num (as-number c)) x (f+ (num-of i) z) y (num-of last))
+          (if (if (f< 0.0 z) (f<= x y) (f<= y x)) (num-val x) (val 0)))
+        ;; the same as whether they are equal, but it also says where I ends
+        (if (if (> (int-of c) 0) (>= (int-of i) (int-of last)) (<= (int-of i) (int-of last))) (val 0) (int-val (+ (int-of i) (int-of c))))))))
 
 ;; one round of a loop over f, s, c
 (closed (lua-each (f val) (s val) (c val)) val

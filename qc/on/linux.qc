@@ -3,3 +3,4 @@
 (def VALUES-BYTES (<< 1 30))   ; the stack of values
 (def WINDOW (<< 1 17))     ; how much a program that collects often allocates at least between two collections
 (def HEADROOM (<< 1 19))   ; what may be allocated beyond the live set before the next collection
+(def GROWTH-DISCOUNT 0)

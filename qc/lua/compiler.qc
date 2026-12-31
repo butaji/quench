@@ -118,7 +118,6 @@
 ;; What is known of the function's other arguments changes only when its code is made again: then new versions are made too.
 (room FREE-NUMBERED 16)      ; numbers for functions to come, from and to: mixing gives back all that it takes itself
 (room ASKED-NUMBERED 8)      ; the first of them that has no code yet
-(def (first-numbered n) (+ ORIGIN (* 4 n) 2))
 ;; NEAR THE END. A function that calls itself spends nearly all its time a few calls before the end, which a comparison with a constant decides. There a
 ;; version for the number holds all calls that are still to come.
 (def (near-limit) (if (and (load8 WITNESS 0) (= (most-bound) HIGHEST)) 4 2))
@@ -134,7 +133,7 @@
 (def (ripe-at n) (numbered-score (fn-count (fn n))))
 (def (most-walked n) (numbered-work (fn-count (fn n))))
 (def (ripe? n) (>= (load8 (prof n) NEAR-HITS) (ripe-at n)))
-(def (calls-itself? n) (do (if (= n (load8 LIVE-FN 0)) (store1 (+ CALLS-ITSELF n) 0 1)) (load1 (+ CALLS-ITSELF n) 0)))
+(def (calls-itself? n) (do (if (= n (load8 LIVE-FN 0)) (store1 (version-info n) CALLS-ITSELF 1)) (load1 (version-info n) CALLS-ITSELF)))
 ;; The row that compares parameter k with a constant first; the constant stands in front.
 (def (decided-at n k)
   (rec go (i 1)
@@ -163,23 +162,19 @@
     (let (n (made)) (do (rec go (i 0) (if (< i (* 2 MOST-NUMBERED)) (do (function) (go (+ i 1))))) (store8 FREE-NUMBERED 0 n) (store8 FREE-NUMBERED 8 (made)))))
   (store8 ASKED-NUMBERED 0 (load8 FREE-NUMBERED 0)))
 (closed (number-version n key)
-  (rec go (p (first-numbered n) count 0)
-    (let (m (load2 p 0))
-      (if (and m (= (load8 (nth KEYS m) 0) key)) m
-        m (go (first-numbered m) (+ count 1))
-        (= count MOST-NUMBERED) 0
-        (let (m (load8 FREE-NUMBERED 0))
-          (if (= m (load8 FREE-NUMBERED 8)) 0
-            (do (store8 FREE-NUMBERED 0 (+ m 1)) (copy8 (fn m) (fn n) (/ FN 8)) (user-note (fn m) FOR-NUMBER) (store8 (fn m) 24 0)
-                (store4 (+ ORIGIN (* 4 m)) 0 n) (store8 (nth KEYS m) 0 key) (store2 p 0 m) m)))))))
+  (let (p (version-slot n key MOST-NUMBERED))
+    (if p
+      (let (had (load2 p 0) m (load8 FREE-NUMBERED 0))
+        (if had had (< m (load8 FREE-NUMBERED 8))
+          (do (store8 FREE-NUMBERED 0 (+ m 1)) (copy8 (fn m) (fn n) (/ FN 8)) (user-note (fn m) FOR-NUMBER) (store8 (fn m) 24 0)
+              (link-version p n m key)))))))
 ;; The function whose closure x is known to be, or 0.
 (def (only-closure x) val (let (at (load8 (equal-place CLOSURE-OF x 0) 0)) (if at (loadv (pointer (lo (- at 1))) 0) (val 0))))
 (def (own-closure x) (let (s (being x)) (if (is-function s) (>> s 8) 0)))
 ;; WHAT A FUNCTION GIVES, as its own rows say it, whatever they are called with: always one value, or always true or false. Then no caller tests that.
 (def ONE-VALUE 1) (def BOOLS 2)
-(room GIVES-ALWAYS 65536)     ; 1 + that
 (def (gives-always n)
-  (let (p (+ GIVES-ALWAYS n))
+  (let (p (+ (version-info n) GIVES-ALWAYS))
     (if (< n (load8 FIRST-LUA 0)) 0
       (do (if (not (load1 p 0)) (store1 p 0 (+ 1 (rows-give (fn n) 0 BOOLS)))) (- (load1 p 0) 1)))))
 (def (rows-give f i least)
@@ -319,7 +314,7 @@
       (let (n (origin m) mark (load8 OWN-AT 0))
         (store8 ASKED-NUMBERED 0 (+ m 1))
         (store8 LIVE-FN 0 n)
-        (let (made (if (= (decided-by n) 128) 0 (numbered-code n (load8 (nth KEYS m) 0) (fn m) (/ (most-walked n) part))))
+        (let (made (if (= (decided-by n) 128) 0 (numbered-code n (load8 (version-info m) VERSION-KEY) (fn m) (/ (most-walked n) part))))
           (store8 (fn m) 24 (if made made (= n live) code (fn-code (fn (alias-of n))))))
         (store8 OWN-AT 0 mark) (store8 LIVE-FN 0 live)
         (numbered-made code (max 1 (/ part 4)))))))
@@ -328,7 +323,7 @@
     (store8 (+ GIVEN-RANGE (<< k 4)) 0 (>>> key 3)) (store8 (+ GIVEN-RANGE (<< k 4)) 8 (>>> key 3))
     (store8 (+ GIVEN (<< k 3)) 0 0) (store8 (+ GIVEN-LAYOUT (<< k 3)) 0 0)
     (store8 UNHURRIED 0 1) (store8 WILL-OPEN 0 1) (store8 MOST-WALKED 0 most)
-    (let (body (mix entry (int f)) code (if (walked-out?) (do (store1 (+ DECIDED-BY n) 0 128) (clear-givens) (forgotten mark) 0) (printed body f mark)))
+    (let (body (mix entry (int f)) code (if (walked-out?) (do (store1 (version-info n) DECIDED-BY 128) (clear-givens) (forgotten mark) 0) (printed body f mark)))
       (store8 UNHURRIED 0 0) (store8 MOST-WALKED 0 0)
       code)))
 (def (charge-compilation n before)
@@ -336,7 +331,7 @@
     (if (> used VISIT-BUDGET) (over-budget "compilation function, visits, limit\n" n used VISIT-BUDGET))
     (store8 p COST-SO-FAR cost) cost))
 (apart (compile-live n)
-  (numbered-room) (store2 (first-numbered n) 0 0)
+  (numbered-room) (store2 (next-version n) 0 0)
   (if (not (load8 GUARD-SPEC 0)) (store8 GUARD-SPEC 0 (take 280)))
   (if (not (alias-of n))
     (let (id (function))
