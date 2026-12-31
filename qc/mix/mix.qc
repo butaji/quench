@@ -53,7 +53,7 @@
 (def (made-op r) (load4 (made-entry r) 0))
 (def (made-a r) (load8 (made-entry r) 8))
 (def (made-b r) (load8 (made-entry r) 16))
-(room KNOWN-BITS (* 65536 16))
+(def KNOWN-BITS TURNS-9)
 (def (bits-at r) (+ KNOWN-BITS (<< r 4)))
 (def (bits! r z o) (let (p (bits-at r)) (store8 p 0 z) (store8 p 8 o) r))
 (def (bits-note! r z o)
@@ -378,9 +378,8 @@
 (def (added-of r) (if (known r) (lo r) (and (= (made-op r) 24) (known (made-b r))) (lo (made-b r)) 0))
 ;; An object that a word in memory holds is asked for there again once another may stand there. HELD-IN: of a register: the last entry that says that
 ;; an object stood there, + 1. Word 48 of an entry: that of its base, or 0. So one entry leads to the next, from a table to its list and to how long that is.
-(room HELD-IN (<< 8 16))
-(def (holds! i v) (note! (nth HELD-IN (holder v)) (+ i 1)))
-(def (held-in x) (let (n (load8 (nth HELD-IN x) 0)) (if (and (> n 0) (<= n (load8 ENTRY-COUNT 0)) (load8 (entry (- n 1)) 32) (= (holder (- (load8 (entry (- n 1)) 32) 1)) x)) n 0)))
+(def (holds! i v) (let (p (fact (holder v))) (note! p (| (& (load8 p 0) (<< -1 32)) (+ i 1)))))
+(def (held-in x) (let (n (load4 (fact x) 0)) (if (and (> n 0) (<= n (load8 ENTRY-COUNT 0)) (load8 (entry (- n 1)) 32) (= (holder (- (load8 (entry (- n 1)) 32) 1)) x)) n 0)))
 ;; What stands now where entry j - 1 leads, + 1, or 0.
 (def (led-to j)
   (let (e (entry (- j 1)) up (load8 e 48))
@@ -1035,21 +1034,20 @@
 ;; All arrivals in order: a walk that is taken back takes back its own.
 ;; WAYS: the landings, items, values and ways of all that arrived, one after the other, and with each arrival where its own end. So SPACE holds nothing
 ;; that outlives the way of a branch that made it. A join that is done has no landing any more that names it, and gives back what stands at the end.
-(def ARRIVED TURNS-7)
 (room ARRIVED-AT 8)
 (def WAYS TURNS-3)
 (room WAYS-AT 8)
-(def (arrival i) (+ ARRIVED (<< i 4)))
-(def (ways-end) (let (n (load8 ARRIVED-AT 0)) (if n (load8 (arrival (- n 1)) 8) WAYS)))
+(def (ways-end) (let (top (load8 ARRIVED-AT 0)) (if top top WAYS)))
 (def (on-ways n) (let (a (load8 WAYS-AT 0)) (do (store8 WAYS-AT 0 (+ a n)) a)))
 (def (join-over k) (do (rec go (g (load8 k 16)) (if g (do (store8 g 16 0) (go (load8 g 24))))) (ways-over (load8 k 96))))
 (def (ways-over from)
-  (let (n (load8 ARRIVED-AT 0))
-    (if (and (> n from) (not (load8 (load8 (arrival (- n 1)) 0) 16))) (do (store8 ARRIVED-AT 0 (- n 1)) (ways-over from)))))
+  (let (top (load8 ARRIVED-AT 0))
+    (if (and (> top from) (not (load8 (load8 (- top 16) 0) 16)))
+      (do (store8 ARRIVED-AT 0 (load8 (- top 8) 0)) (ways-over from)))))
 (closed (depart to)
-  (let (n (- (load8 ARRIVED-AT 0) 1) g (if (< n 0) 0 (load8 (arrival n) 0)))
-    (if (>= n to)
-      (do (store8 ARRIVED-AT 0 n)
+  (let (top (load8 ARRIVED-AT 0) g (if (> top to) (load8 (- top 16) 0) 0))
+    (if g
+      (do (store8 ARRIVED-AT 0 (load8 (- top 8) 0))
           (if (load8 g 16)
             (do (store8 g 40 (load8 (load8 g 8) 32))
                 (store8 g 0 (- (load8 g 0) 1)) (store8 g 8 (load8 (load8 g 8) 0))
@@ -1140,7 +1138,6 @@
             (go (+ i 1)))))
       (let (way (on-ways WAY))
         (store8 way 0 (load8 g 8)) (store8 way 16 values) (store8 way 24 m) (store8 way 32 before) (store8 g 8 way) (store8 g 0 (+ (load8 g 0) 1))
-        (store8 (arrival at) 0 g) (store8 ARRIVED-AT 0 (+ at 1))
         (let (dead-e (entry known) floor-e (entry (load8 FLOOR 0))
               src-start (+ TRAIL (<< mark 4)) src-end (+ src-start (<< n 4)) way-start (+ way WAY)
               to-end (rec go (src src-start to way-start seen 0)
@@ -1155,7 +1152,7 @@
                                  (do (store8 to 0 from) (store8 to 8 (load8 from 0)) (go (+ src 16) (+ to 16) (| seen bit)))))))))
               w (>> (- to-end way-start) 4))
           (store8 way 8 w)
-          (store8 (arrival at) 8 to-end)))
+          (store8 to-end 0 g) (store8 to-end 8 at) (store8 ARRIVED-AT 0 (+ to-end 16))))
       (put-place 7 0 (+ PENDING (- g WAYS)))
       0)))
 ;; Values lie between the start of their array and the way allocated after it.

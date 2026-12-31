@@ -91,7 +91,7 @@
                      (and (!= g index-missed) (>= (newest n) 2))))
           (left-marked (fn-rows f) g))))
   (if (= n 0) (if (worn-out? OSR-LEFT) (store8 OSR-KEPT 0 0))
-    (and counts (if (>= (unspent (prof n)) 0) 1 (do (scored! n 1) 0)) (worn-out? (+ (prof n) 1)) (!= (fn-code (fn n)) (code-of lua-enter)) (!= (fn-code (fn n)) (code-of lua-walk))) (compile-live n (pointer (load8 LEFT-AT 0)))))
+    (and counts (or (>= (unspent (prof n)) 0) (<= (load8 (prof n) COST-SO-FAR) SETTLE-AT)) (worn-out? (+ (prof n) 1)) (!= (fn-code (fn n)) (code-of lua-enter)) (!= (fn-code (fn n)) (code-of lua-walk))) (compile-live n (pointer (load8 LEFT-AT 0)))))
 ;; The function around it stands below on the stack, and all of them are there before the first goes on, and before a large number becomes an object: that
 ;; may move all others.
 (def (each-number from at what)

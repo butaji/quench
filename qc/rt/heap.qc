@@ -308,7 +308,7 @@
       (if (and paired (= apart 0)) (moving-objects old (load8 HEAP 0)))
       (let (end (survivors to (load8 HEAP 32)) live (- end to)
             ;; USED includes the occupied region. Only a whole round rewinds the heap cursor.
-            freed (if (block-on B-ROUND) -1 (- used live))
+            freed (if (block-on B-ROUND) -1 (max 0 (- used live apart)))
             budget (next-window (heap-budget (+ live (- (vals) (load8 HEAP 32))) (if (block-on B-THREADS) (load8 THREAD-COUNT 0) 0) want (if grow 0 made) freed)))
         (do
           (if more (do (seldom more) (sys 11 (if (< old (+ source size)) source (- source PAGE)) (+ span PAGE))))

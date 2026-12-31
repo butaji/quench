@@ -55,7 +55,7 @@
       (go (+ i (if (and (<= (+ i 8) end) (= (load8 (+ RECORD-USE i) 0) 0)) 8 1))))))
 ;; Only a function used as a value needs its entry at startup. Direct calls are linked.
 ;; Open records keep the other code offsets plus one until mix asks for the rows.
-(closed (image-table entries open)
+(closed (image-table entries open base)
   (rec go (from FIRST-OWN p entries dest (fn FIRST-OWN))
     (let (n (next-record from (made)))
       (if (= n (made))
@@ -69,7 +69,9 @@
               (let (dest (if (!= from n) (do (store8 dest 0 (* (- from n) 2)) (+ dest 8)) dest)
                     loc (if (and at (not early)) (+ offset 1) 0))
                 (if (fn-rows f)
-                  (do (store8 f 24 loc) (copy8 dest f 8) (go (+ n 1) p (+ dest FN)))
+                  (do (store4 dest 0 (- (fn-rows f) base)) (store4 dest 4 (- (fn-constants f) base))
+                    (store4 dest 8 (- (fn-facts f) base)) (store4 dest 12 loc)
+                    (copy8 (+ dest 16) (+ f 32) 4) (go (+ n 1) p (+ dest 48)))
                   (let (wide (and (= (fn-lo f) LOWEST) (= (fn-hi f) HIGHEST)) cw (fn-constants f) has-w (!= cw 0) base-sz (- 32 (<< wide 4)))
                     (store4 dest 0 (| 1 (<< loc 1) (<< has-w 29) (<< wide 30) (<< (& (load4 f 32) KEEPS-LAYOUTS) 6)))
                     (store4 dest 4 (load4 f 36))
