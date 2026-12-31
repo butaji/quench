@@ -13,6 +13,7 @@
 (def (unsigned-bias x y z) (u< (^ x -9223372036854775808) (^ y -9223372036854775808)))
 (def (mask-join x y z) (| (& x 255) (& x -256)))
 (def (bit-toggle x y z) (^ (| x 15) 15))
+(def (clear-subset x y z) (let (a (& x 255)) (< (- a (& a y)) 0)))
 (def (mask-disjoint x y z) (& (& x 170) (& y 85)))
 (def (shift-mask x y z) (>> (& x -256) 8))
 (def (truncate x y z) (<< (& x 255) 56))
@@ -279,6 +280,7 @@
     (fixed-high field-inside) 8
     negative-mask 2
     negative-boundary 0
+    clear-subset 2
     (mask-join) 1
     (same-table commute cross difference telescoping xor-bijection odd-scale self-divide zero-dividend negative-mod unsigned-bias mask-disjoint bool-product nan-free upper-product self-remainder same-origin align-add-mask tag-disjoint-eq known-zero-and disjoint-add-tag sub-align-mask mul-align-mask join-known-bits sub-mul-align bits-to-range bits-to-range-hi bits-to-range-neg xor-cancel-common) 2
     (branch-single-bit) 7

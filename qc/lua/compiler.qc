@@ -102,7 +102,8 @@
         (and (or (= kind 0) (and (!= f 0) (!= kind K-TABLE) (in-upvalue f (+ 16 (<< k 3)) kind (load8 (upvals target k) 8)))) (go (+ k 1)))))))
 (closed (self-guard target i)
   (let (pp (param-prof target i) l (load8 pp 0) h (load8 pp 8) k (load8 pp 16) lay (load8 pp 24))
-    (if (and (= l LO-30) (= h HI-30)) 2
+    (if (and (= l LO-U30) (= h HI-30)) -1
+      (and (= l LO-30) (= h HI-30)) 2
       (and (= l AT-HAND) (= h -1)) 3
       (= k (of-form num-val)) 4
       (and (= k K-TABLE) (!= (& lay -2) 0)) (| (& lay -2) (if (& lay 1) 2 0) (= l 0))
