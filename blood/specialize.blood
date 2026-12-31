@@ -119,6 +119,7 @@ fn bound_source(e: Evidence) -> str {
 fn Residual.sweep_guard(mut r: Residual,s: Sweep) {
     let limit = bound_source(s.limit)
     let stride = bound_source(s.stride)
-    let spec = "Sweep { counter: ${s.counter}, limit: $limit, stride: $stride, table: ${s.table}, subtract: ${s.subtract}, value: ${s.value}, exit: ${s.exit} }"
-    r.source.push("if m.sweep(frame,$spec) { ip = ${s.exit}; continue }\n")
+    let access = match s.access { .Fill(b) => "Access.Fill($b)", .Seek(hit) => "Access.Seek($hit)" }
+    let spec = "Sweep { counter: ${s.counter}, limit: $limit, stride: $stride, table: ${s.table}, subtract: ${s.subtract}, access: $access, exit: ${s.exit} }"
+    r.source.push("if m.sweep(frame,$spec) is .Some(next) { ip = next; continue }\n")
 }

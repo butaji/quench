@@ -41,12 +41,12 @@ fn exact_js(op: Binary,x: i64,y: i64) -> bool {
 }
 
 @derive(Copy,Show)
-enum Plan { Scalar(ArithmeticPlan), Fill(Sweep) }
+enum Plan { Scalar(ArithmeticPlan), Indexed(Sweep) }
 
 // The entire decision is made before selecting the execution mechanism.
 // A failed proof leaves the normalized operation in place.
 fn AssignmentCompiler.plan(mut c: AssignmentCompiler,p: Program,i: u64) -> Option<Plan> {
-    if c.sweep_goal(p.code,i) is .Some(s) { return .Some(.Fill(s)) }
+    if c.sweep_goal(p.code,i) is .Some(s) { return .Some(.Indexed(s)) }
     let .Some(d) = c.definition(p.code,i) else { return .None }
     let arithmetic = d.specialize(p.js)
     if arithmetic.result == .Fallback { return .None }

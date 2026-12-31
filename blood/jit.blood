@@ -73,7 +73,7 @@ fn Tier.close(mut t: Tier) needs { Native } {
 fn VM.trace(mut m: VM,frame: u64,ip: u64,id: u64) -> u64 needs { Native, std.Unsafe } {
     let trace = m.tier.traces[id]
     match trace.plan {
-        .Fill(s) => if m.sweep(frame,s) { s.exit } else { ip },
+        .Indexed(s) => m.sweep(frame,s) ?? ip,
         .Scalar(p) => {
             let n = match p.enter(m.frames[frame].locals) {
                 .Fallback => return ip,

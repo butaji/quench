@@ -3,9 +3,12 @@ namespace quench
 // A counted store is a recurrence with an invariant table and value. All
 // effects are deferred until the bounds proof covers the entire write set.
 @derive(Copy, Show)
+enum Access { Fill(bool), Seek(u64) }
+
+@derive(Copy, Show)
 struct Sweep {
     counter: u64, limit: Evidence, stride: Evidence, table: u64,
-    subtract: i64, value: bool, exit: u64
+    subtract: i64, access: Access, exit: u64
 }
 
 @derive(Copy)
@@ -40,17 +43,43 @@ fn AssignmentCompiler.sweep_goal(mut compiler: AssignmentCompiler,code: Vec<Op>,
     let .Some(stride) = compiler.induction(code,i,d) else { return .None }
     let .Read(table) = integer_requirement(code[d.body]) else { return .None }
     if integer_requirement(code[d.body+1]) != .Read(d.counter) { return .None }
-    let end = d.exit-1-WINDOW
+    let next = d.body+2
     let subtract: i64 = 0
-    if end == d.body+6 {
-        let .Push(.Num(n)) = code[d.body+2] else { return .None }
-        let .Calc(.Sub) = code[d.body+3] else { return .None }
+    if code[next] is .Push(.Num(n)) && code[next+1] is .Calc(.Sub) {
         if n < 0 { return .None }
         subtract = n
-    } else if end != d.body+4 { return .None }
-    let .Push(.Bool(value)) = code[end-2] else { return .None }
-    let .Set = code[end-1] else { return .None }
-    .Some(Sweep { counter: d.counter, limit: d.limit, stride, table, subtract, value, exit: d.exit })
+        next += 2
+    }
+    let update = d.exit-1-WINDOW
+    if next+2 > update { return .None }
+    let access = match code[next] {
+        .Push(.Bool(b)) if next+2 == update && code[next+1] is .Set => Access.Fill(b),
+        .Get if code[next+1] is .Unless(to) && to == update => Access.Seek(next+2),
+        _ => return .None
+    }
+    .Some(Sweep { counter: d.counter, limit: d.limit, stride, table, subtract, access, exit: d.exit })
+}
+
+// Stop at the first true entry. The selected arm can mutate the table or
+// loop bounds, so the next visit always reads the current representation.
+fn Table.seek(t: Table,start: u64,end: u64,stride: u64) -> Option<u64> {
+    let i = start
+    if end <= t.flags.count {
+        while i < end {
+            if t.flags.test(i) { break }
+            if stride == 1 && i%WORD_BITS == 0 && t.flags.words[i/WORD_BITS] == 0 {
+                i += WORD_BITS
+            } else { i += stride }
+        }
+    } else {
+        if end > t.items.len() { return .None }
+        while i < end {
+            let .Bool(value) = t.items[i] else { return .None }
+            if value { break }
+            i += stride
+        }
+    }
+    .Some(std.num.min(i,end))
 }
 
 fn Flags.fill(mut flags: Flags,start: u64,end: u64,stride: u64,value: bool) {
@@ -83,19 +112,28 @@ fn Table.fill(mut t: Table,start: u64,end: u64,stride: u64,value: bool) -> bool 
     true
 }
 
-fn VM.sweep(mut m: VM,frame: u64,s: Sweep) -> bool {
-    let .Num(first) = m.frames[frame].locals[s.counter] else { return false }
-    let .Num(last) = evidence_value(s.limit,m.frames[frame].locals,.Nil) else { return false }
-    let .Num(step) = evidence_value(s.stride,m.frames[frame].locals,.Nil) else { return false }
-    if step <= 0 || first < s.subtract || first > last { return false }
-    if last > std.i64.MAX-step { return false }
-    let .Obj(id) = m.frames[frame].locals[s.table] else { return false }
-    if m.js && last+step > FACTOR_BOUND { return false }
+fn VM.sweep(mut m: VM,frame: u64,s: Sweep) -> Option<u64> {
+    let .Num(first) = m.frames[frame].locals[s.counter] else { return .None }
+    let .Num(last) = evidence_value(s.limit,m.frames[frame].locals,.Nil) else { return .None }
+    let .Num(step) = evidence_value(s.stride,m.frames[frame].locals,.Nil) else { return .None }
+    if step <= 0 || first < s.subtract || first > last { return .None }
+    if last > std.i64.MAX-step { return .None }
+    let .Obj(id) = m.frames[frame].locals[s.table] else { return .None }
+    if m.js && last+step > FACTOR_BOUND { return .None }
     let base: i64 = if m.heap[id].array { 0 } else { 1 }
-    if first-s.subtract < base { return false }
+    if first-s.subtract < base { return .None }
     let start = (first-s.subtract-base).to_u64()
     let end = (last-s.subtract-base).to_u64()+1
-    if !m.heap[id].fill(start,end,step.to_u64(),s.value) { return false }
+    match s.access {
+        .Fill(b) => if !m.heap[id].fill(start,end,step.to_u64(),b) { return .None },
+        .Seek(hit) => {
+            let .Some(found) = m.heap[id].seek(start,end,step.to_u64()) else { return .None }
+            if found < end {
+                m.frames[frame].locals[s.counter] = .Num(first+(found-start).to_i64())
+                return .Some(hit)
+            }
+        }
+    }
     m.frames[frame].locals[s.counter] = .Num(last+step-(last-first)%step)
-    true
+    .Some(s.exit)
 }

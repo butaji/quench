@@ -73,7 +73,7 @@ fn print_body(p: Program,b: Body,starts: Vec<bool>,functions: Vec<bool>,mut disp
             r.source.push("$i => {\n")
         }
         let plan = compiler.plan(p,i)
-        if starts[i] && plan is .Some(.Fill(s)) { r.sweep_guard(s) }
+        if starts[i] && plan is .Some(.Indexed(s)) { r.sweep_guard(s) }
         let op = p.code[i]
         if op is .Attempt(_) | .Finally(_,_) { dispatcher_entry(mut dispatch,i+1,start) }
         if op is .Finally(clean,_) { dispatcher_entry(mut dispatch,clean,start) }
