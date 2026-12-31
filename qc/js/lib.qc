@@ -33,7 +33,7 @@
 (def (js-pow (f val) (a val) (b val)) val (lua-pow (js-number a) (js-number b)))
 
 ;; TEXTS
-(def (js-some (s val) from n) val (known-as K-STR (if (<= n 0) (str-text "") (str-part s from n))))
+(def (js-some (s val) from n) val (known-as K-STR (str-part s from (max 0 n))))
 (apart (js-char-at (f val) (self val) (x val)) val (let (s (js-text self 0) i (js-integer x)) (js-some s i (u< i (str-len s)))))
 (def (js-code-at (f val) (self val) (x val)) val (let (s (js-text self 0) i (js-integer x)) (if (u< i (str-len s)) (int-val (str-byte s i)) (num-val (num F-NAN)))))
 (apart (js-from-codes (f val) (l val)) val
