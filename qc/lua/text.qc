@@ -162,11 +162,19 @@
 (closed (text-in (s val) (p val) i)
   (let (n (str-len p) end (+ (- (str-len s) n) 1) at (+ (int s) BYTES) by (+ (int p) BYTES))
     (if (= n 0) (if (>= i end) -1 i)
-      (rec go (i i)
-        (let (i (byte-at-or-end at i end (load1 by 0)))
+      (= n 1) (let (hit (byte-at-or-end at i end (load1 by 0))) (if (= hit end) -1 hit))
+      ;; Every match must agree at every offset. A failed comparison gives
+      ;; the next byte to search for, without building a skip table.
+      (rec go (i i probe 0)
+        (let (i (byte-at-or-end (+ at probe) i end (load1 by probe)))
           (if (= i end) -1
-            (rec same (k 1) (or (= k n) (and (= (load1 (+ at i k) 0) (load1 (+ by k) 0)) (same (+ k 1))))) i
-            (go (+ i 1))))))))
+            (let (k (rec same (k 0)
+                       (if (<= (+ k 8) n)
+                         (let (diff (^ (load8 (+ at i k) 0) (load8 by k)))
+                           (if diff (+ k (>> (ctz diff) 3)) (same (+ k 8))))
+                         (or (= k n) (!= (load1 (+ at i k) 0) (load1 by k))) k
+                         (same (+ k 1)))))
+              (if (= k n) i (go (+ i 1) k)))))))))
 (closed (found-in (s val) (p val) from plain find) val
   (let (n (str-len s) i (- (text-from from n) 1))
     (if (> i n) (val 0)

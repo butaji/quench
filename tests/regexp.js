@@ -16,3 +16,7 @@ for (var i=0;i<P.length;i++) { var o=[]; for (var k=0;k<where.length;k++) { var 
 var bytes = "a\n\rbcdefg\x00hij";
 console.log(bytes.indexOf("\x00"), bytes.indexOf("ij"), bytes.indexOf("ijk"), bytes.indexOf("", bytes.length));
 console.log(/\x00/.exec(bytes).index, /g\x00/.exec(bytes).index, /j/.exec(bytes).index);
+// Retrying at a mismatching offset must still verify both ends of a candidate.
+var needle = "aaaaaaaaaaaaaaab";
+var hay = "aaaaaaaaaaaaaaax" + "zaaaaaaaaaaaaaab" + "a" + needle;
+console.log(hay.indexOf(needle), hay.indexOf(needle, 34), "aaa\x00aaa\x00b".indexOf("aaa\x00b"));
