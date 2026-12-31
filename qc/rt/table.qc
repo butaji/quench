@@ -140,8 +140,10 @@
 (def FULL 128)
 (def PLAIN-LIST 32)
 (def BOOL-LIST 16)
+(def BASE-0 8)
 (def MAY-MOVE 64)   ; it is only where the list begins: a longer one gets another place
 (rare (bool-list-slow? (t val)) (let (w (load4 (layout-of t) 20)) (and (& w FULL) (& w BOOL-LIST))))
+(rare (base-0-slow? (t val)) (let (w (load4 (layout-of t) 20)) (and (& w FULL) (& w BASE-0))))
 (def (list-bytes more) (+ 16 (if (& more BOOL-LIST) (& (+ (>> more 8) 7) -8) (<< (>> more 8) 3))))
 (def (with-room room full) (+ (<< room 8) (if full FULL 0)))
 (def (more-behind (l val)) (& (load4 l 20) (- LISTED-TOO 1)))

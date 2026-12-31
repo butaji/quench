@@ -91,10 +91,11 @@
       (index-away t k))))
 ;; Known only as one of several, the table is asked. Such a list has all its bytes from the start.
 (def (bool-list? (t val) known) (or (= known -2) (and (= known -3) (bool-list-slow? t))))
+(def (base-0-list? (t val) known) (or (= known -5) (and (= known -6) (base-0-slow? t))))
 (def (bool-list-set (t val) (k val) (v val)) (store1 (+ (int (list-of t)) (list-index k)) 16 (= v TRUE)))
 (def (bool-list-get (t val) (k val) known) val
   (if (int? k)
-    (let (i (list-index k) list (list-of t))
+    (let (i (if (base-0-list? t known) (int-of k) (list-index k)) list (list-of t))
       (or-missed t k
         (if (u< i (list-count-known t list))
           (told (under-key ELEMENT)
@@ -343,7 +344,7 @@
 ;; far, a multiple of 8 below 0, + 1 for floats. That of a table that is there from the start lies in an object of its own, and KNOWN is its address,
 ;; since only addresses move on when the finished program is laid out, no distances.
 (def (number-place (t val) known) (if (> known 0) (pointer (& known -8)) (- (+ (int t) (inside t)) (& known -8))))
-(def (as-number? known) (or (< known -3) (> known 0xffffffff)))
+(def (as-number? known) (or (and (< known -3) (!= (& known 6) 2)) (> known 0xffffffff)))
 ;; A fixed small integer needs no slot. Its tagged word fits above three bits, so the
 ;; result is still negative and below -3. Bit 2 is free in offsets and aligned addresses.
 (def (fixed-field v) (| (<< v 3) 4))
@@ -379,19 +380,24 @@
 (ahead (table-in-region (layout val) many) val (table-with-both REGION layout many))
 (rare (set-other (t val) (k val) (w val))
   (if (= t 0) (no-index t) (set-further t k (at-hand w))))
+(def (special-list-set (t val) (k val) (w val) (list val) known)
+  (if (and (bool-list? t known) (u< (list-index k) (list-count-known t list)))
+    (bool-list-set t k w)
+    (and (base-0-list? t known) (u< (int-of k) (list-count-known t list)))
+    (at-set list (+ (int-of k) 1) w)
+    (set-in t k w list (list-count-known t list) (= (facts-say F-META (val -1) t) 0))))
 (def (lua-set-index (t val) (k val) (w val)) val
   (let (known (facts-say F-PLACE k t))
     (do (if (not (table? t)) (set-other t k w)
-          (and (u< (+ known 3) 3) (int? k))   ; -1 to -3: no name's place
+          (and (< known 0) (not (as-number? known)) (int? k))
             (let (list (list-of t))
-              (if (and (bool-list? t known) (u< (list-index k) (list-count-known t list)))
-                (bool-list-set t k (at-hand w))
+              (if (< known -1) (special-list-set t k (at-hand w) list known)
                 (set-in t k (at-hand w) list (list-count-known t list) (= (facts-say F-META (val -1) t) 0))))
           (set-index-named t k w known))
         w)))
 ;; The same for a table that is just being made: nothing stands there, and it has no metatable yet.
 (def (lua-field (t val) (k val) (w val)) val
-  (let (known (facts-say F-PLACE k t) v (if (as-number? known) w (at-hand w)) p (place-in t k known)) (do (if (as-number? known) (number-put t known v) (and (int? k) (bool-list? t known)) (bool-list-set t k v) p (put-slot t p v) (or (!= v 0) (!= (load8 (layout-of t) 72) -1)) (raw-set t k v)) v)))
+  (let (known (facts-say F-PLACE k t) v (if (as-number? known) w (at-hand w)) p (place-in t k known)) (do (if (as-number? known) (number-put t known v) (and (int? k) (bool-list? t known)) (bool-list-set t k v) (and (int? k) (base-0-list? t known)) (at-set (list-of t) (+ (int-of k) 1) v) p (put-slot t p v) (or (!= v 0) (!= (load8 (layout-of t) 72) -1)) (raw-set t k v)) v)))
 (def (lua-cell (w val)) val (let (v (at-hand w) c (allocate K-VALS 1 16 16)) (do (store8 c 8 v) c)))
 (def (lua-closure f ups) val
   (let (listed (& (fn-notes (fn f)) LISTED) kind (if listed K-LISTED K-FN) bytes (up-word ups)
