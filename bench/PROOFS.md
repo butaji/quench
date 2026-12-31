@@ -1270,3 +1270,13 @@ attempt to narrow a stable loop guess saved 222k visits on RegExp
 but increased RayTrace to 29,164,697 and grew its image from 642,080
 to 806,240 bytes. Neither change survived. Count the visits and
 versions enabled by a weaker answer before dropping a proof.
+
+### 105. Advance the address and the distance together
+
+Skip positions are contiguous at RE-SET-NODE spacing. Carry the next
+address and the decreasing distance instead of multiplying the ordinal
+by the stride and subtracting it from the length at each position.
+This preserves overwrite order. The sparse probe fell from 705 to 606
+million instructions. Applying the same rewrite to C brought Clang from
+648 to 522 million. The improved reference still leads, with vector
+fill, precomputed byte bases and a shorter loop tail.
