@@ -77,7 +77,7 @@
 ;; A subscriber needs a place even before the first answer. A consumer
 ;; that only checks the current answer can leave a miss empty.
 (rare (fact-place a b) (find-fact a b 1))
-(def (known-fact a b) (let (p (find-fact a b 0)) (if (and p (some? p)) p 0)))
+(rare (known-fact a b) (let (p (find-fact a b 0)) (if (and p (some? p)) p 0)))
 (closed (find-fact a b create)
   (rec go (i (& (let (h (^ (* a 0x9e3779b1) (* b 0x85ebca6b))) (^ h (>>> h 32))) (- FACT-COUNT 1)))
     (let (place (+ WHERE-KNOWN (* 4 i)) n (load4 place 0) p (fact-at (- n 1)))
@@ -733,10 +733,12 @@
         (go (+ i 1))))))
 ;; Table m was made with something under k, and nil never comes there.
 (def (made-with k) (- 0 k))
-(def (always-there? m k)
-  (and (or (> k ANY-KEY) (= k META)) (table-being m) (some? (fact-of-both m (made-with k))) (some? (fact-of-both m k)) (no-nil? m k) (no-nil? m ANY-KEY)
+(def (always-there? m k) (and (table-being m) (some? (fact-of-both m (made-with k))) (stays-there? m k)))
+;; Once it is there, nobody puts nil there.
+(rare (stays-there? m k)
+  (and (or (> k ANY-KEY) (= k META)) (table-being m) (some? (fact-of-both m k)) (no-nil? m k) (no-nil? m ANY-KEY)
     (or (not (lost? m)) (and (no-nil? UNSEEN k) (no-nil? UNSEEN ANY-KEY)))))
-(def (no-nil? m k) (let (p (fact-of-both m k) s (being-in p)) (or (not (some? p)) (> (load8 p 16) 0) (< (load8 p 24) 0) (and (< s PLAIN-VALUE) (= (& s 1) 0)))))
+(rare (no-nil? m k) (let (p (fact-of-both m k) s (being-in p)) (or (not (some? p)) (> (load8 p 16) 0) (< (load8 p 24) 0) (and (< s PLAIN-VALUE) (= (& s 1) 0)))))
 ;; A list only gets longer if nil is never put into it: so it has as many elements as it was made with.
 (closed (least-count s)
   (rec go (i 0 n BELOW-TAG)
@@ -1019,6 +1021,8 @@
             lua-index (do (store8 x 8 (>> (load8 at 32) 16)) (store8 x 16 bits) (each-of (load8 at 24) missed-by (int x)) (go (+ i 1) depth bits))
             (do (if (is-call op) (if (load8 at 0) (starts-with (version-of-call at) bits) (each-of (load8 at 24) starts-as bits)))
                 (go (+ i 1) depth bits))))))))
+;; The one function that is called for certain, or 0.
+(rare (sole-callee at) (let (who (load8 at 24)) (if (load8 at 0) (version-of-call at) (and (one-of who) (= (many-in who) 1) (is-function who)) (>> who 8) 0)))
 (def (version-of-call at) (let (f (load8 at 0) v (load8 at 16)) (if (and v (= (origin v) f)) v f)))
 ;; Looks for more such fields. Gives 1 if there are any.
 (closed (more-set)
@@ -1036,6 +1040,66 @@
           (if (< i n)
             (do (if (not (& (load8 x 24) (<< 1 (- i from)))) (do (copy8 (set-at (load8 SET-COUNT 0)) (set-at i) 2) (store8 SET-COUNT 0 (+ (load8 SET-COUNT 0) 1)))) (go (+ i 1)))))
         (> (load8 SET-COUNT 0) from)))))
+;; SET AT BIRTH. A table that is made again and again gets its fields right after: in the same function, or in the one that it goes straight into, as `this` goes
+;; into a constructor. Until somebody else has it nobody can read it, so what each way sets before that is always there. X: the fields that are there for
+;; certain 0, the first of its places in SET 8, the table 16.
+(rare (born-bit x k)
+  (let (from (load8 x 8) m (load8 x 16) bit (set-bit from m k) n (load8 SET-COUNT 0))
+    (if (or bit (and (<= k ANY-KEY) (!= k META)) (>= n (min (+ from 64) MOST-SET))) bit
+      (do (store8 (set-at n) 0 m) (store8 (set-at n) 8 k) (store8 SET-COUNT 0 (+ n 1)) (<< 1 (- n from))))))
+(rare (any-of? pc from mine) (rec go (k from) (and (< k (arity pc)) (or (fresh-bit? mine (row-arg pc k)) (go (+ k 1))))))
+(rare (own-loop? rows from i) (rec go (k from) (and (< k i) (or (and (= (row-op (row-at rows k)) O-LOOP) (= (row-place (row-at rows k)) (row-place (row-at rows i)))) (go (+ k 1))))))
+;; What a row that isn't a jump does with the table. It learns the fields that are set behind it (24).
+(def SHOWN 0) (def UNTOUCHED 1) (def ALIAS 2)
+(closed (born-step pc mine x deep)
+  (let (op (row-op pc) at (call-at pc) g (runs-now pc) bits (load8 x 24) k (>> (load8 at 32) 16) alone (not (any-of? pc 1 mine)))
+    (if (= op O-MOVE) (if (fresh-bit? mine (row-a pc)) ALIAS UNTOUCHED)
+      (not (is-call op)) (rec any (r 0) (if (>= r 64) UNTOUCHED (and (fresh-bit? mine r) (reads-reg? pc r)) SHOWN (any (+ r 1))))
+      (not (any-of? pc 0 mine)) UNTOUCHED
+      (and alone (or (= g lua-set-index) (= g lua-field))) (do (store8 x 24 (| bits (born-bit x k))) UNTOUCHED)
+      (and alone (= g lua-index))
+        (let (bit (born-bit x k)) (if (& bits bit) UNTOUCHED (and JS bit) (do (store8 x 0 (& (load8 x 0) (^ bit -1))) UNTOUCHED) SHOWN))
+      (if JS (and alone (= g js-linked)) (and (u< (- g lua-one-0) (* 2 CALL-LIST)) (= (load8 at 24) (| K-FN (<< lib-setmetatable 8))) (fresh-bit? mine (row-arg pc 1)) (not (any-of? pc 2 mine))))
+        (do (store8 x 24 (| bits (born-bit x META))) ALIAS)
+      (and (u< (- g lua-one-0) (* 2 CALL-LIST)) (< deep 4))
+        (let (to (sole-callee at)
+              k (rec go (k 0) (if (fresh-bit? mine (row-arg pc k)) k (go (+ k 1)))))
+          (if (or (< to (load8 FIRST-LUA 0)) (= k 0) (any-of? pc (+ k 1) mine) (>= k (inputs to)) (takes-list? to)) SHOWN
+            (do (store8 x 24 (born-through to k 0 bits x (+ deep 1))) UNTOUCHED)))
+      SHOWN)))
+;; Goes through function n from row FROM on, where register r holds the table and BITS are set. Gives what is set behind it. -1: nobody gets there and is still
+;; the only one that has it.
+(closed (born-through n r from bits x deep)
+  (let (f (fn n) rows (fn-rows f) mark (load8 OWN-AT 0) open (own (* 8 (+ (fn-count f) 1))))
+    (rec go (i from depth 0 bits bits mine (<< 1 r) out -1)
+      (if (>= i (fn-count f)) (do (store8 OWN-AT 0 mark) (& out bits))
+        (let (pc (row-at rows i) op (row-op pc) top (+ open (* 8 depth)) d (row-d pc))
+          (case op
+            (O-IF O-LOOP) (do (store8 top 8 bits) (go (+ i 1) (+ depth 1) bits mine out))
+            O-ELSE (if depth (let (before (load8 top 0)) (do (store8 top 0 bits) (go (+ i 1) depth before mine out))) (go (row-place pc) 0 bits mine out))
+            O-END (if depth (go (+ i 1) (- depth 1) (& bits (load8 top 0)) mine out) (go (+ i 1) 0 bits mine out))
+            (O-AGAIN O-LEAVE) (do (if (not (if (= op O-AGAIN) depth (own-loop? rows from i))) (store8 x 0 (& (load8 x 0) bits))) (go (+ i 1) depth -1 mine out))
+            O-RET (do (if (fresh-bit? mine (row-a pc)) (store8 x 0 (& (load8 x 0) bits))) (go (+ i 1) depth -1 mine (if (fresh-bit? mine (row-a pc)) out (& out bits))))
+            (let (what (do (store8 x 24 bits) (born-step pc mine x deep)) next (if (is-call op) (behind i pc) (+ i 1)) after (load8 x 24)
+                  other (and (or (= what ALIAS) (and (writes op) (fresh-bit? mine d))) (or depth (>= d 64))))
+              (if (or (= what SHOWN) other) (do (store8 x 0 (& (load8 x 0) after)) (go next depth -1 mine out))
+                (go next depth after (if (= what ALIAS) (set-fbit mine d) (writes op) (clr-fbit mine d) mine) out)))))))))
+(closed (born-set)
+  (let (before (load8 SET-COUNT 0) x (own 32))
+    (each-row born-here (int x))
+    (> (load8 SET-COUNT 0) before)))
+(closed (born-here pc x n)
+  (let (m (| K-TABLE (<< (int pc) 8)) from (load8 SET-COUNT 0))
+    (if (= (runs-now pc) lua-table)
+      (do (store8 x 0 -1) (store8 x 8 from) (store8 x 16 m)
+          (store8 x 0 (& (load8 x 0) (born-through n (row-d pc) (+ 1 (/ (- (int pc) (int (fn-rows (fn n)))) ROW)) 0 x 0)))
+          (let (end (load8 SET-COUNT 0))
+            (store8 SET-COUNT 0 from)
+            (rec go (i from)
+              (if (< i end)
+                (do (if (and (& (load8 x 0) (<< 1 (- i from))) (or (= (load8 (set-at i) 8) META) (not (redirected? m))) (not (some? (fact-of-both m (made-with (load8 (set-at i) 8))))) (stays-there? m (load8 (set-at i) 8)))
+                      (do (copy8 (set-at (load8 SET-COUNT 0)) (set-at i) 2) (store8 SET-COUNT 0 (+ (load8 SET-COUNT 0) 1))))
+                    (go (+ i 1))))))))))
 (def (set-known) (rec go (i 0) (if (< i (load8 SET-COUNT 0)) (do (join! (fact-place (load8 (set-at i) 0) (made-with (load8 (set-at i) 8))) 0 0 NIL) (go (+ i 1))))))
 (closed (facts-forgotten)
   (store8 MORE-KNOWN 0 0)
@@ -1133,7 +1197,7 @@
         (told-apart (seen-what (argument t i 1)))
         (row-asks (int pc) owner k)
         (join-value! p v)
-        (if (or (= g lua-field) (and (= g lua-set-index) (at-birth? owner (int pc)) (not (redirected? owner)))) (join! (fact-place owner (made-with k)) 0 0 NIL))
+        (if (= g lua-field) (join! (fact-place owner (made-with k)) 0 0 NIL))
         (if (= (many-in owner) 1) (join! (fact-place owner (given-alone k)) 0 0 NIL))
         ;; A __newindex method can keep all three arguments and write a different value.
         (if (and (= g lua-set-index) (some-of owner redirected?)) (do (got-away x) (args-away t i 2)))
@@ -1246,19 +1310,6 @@
           (do (join-exact! q (lo near) (lo near) NIL) (join-exact! to v v NIL) (one-called p t i n all v k near)))))
     (if (and (some? q) (= (load8 q 16) (load8 q 24)) (= (load8 to 16) (load8 to 24))) (note! NEAR-HERE (int q)))))
 (rare (methods-known?) (or JS (not (some? (fact-of-both OPEN METHODS)))))
-;; Table m of the function that is walked gets its fields and goes straight into the call at PC, on every way.
-(closed (at-birth? m pc)
-  (let (f (fn (load8 WALKED 0)) i (/ (- (pointer (>> m 8)) (fn-rows f)) ROW) end (/ (- pc (fn-rows f)) ROW))
-    (and (load8 WALKED 0) (table-being m) (not (is-set m)) (not (from-before? m)) (>= i 0) (< i end)
-      (rec go (r (row-d (pointer (>> m 8))) i (+ i 1))
-        (let (u (first-use f r i (+ end 3)) at (row-at (fn-rows f) u) op (row-op at))
-          (if (or (= u end) (and (> u end) (= op O-ARGS))) 1
-            (< u 0) 0
-            (and (or (= op lua-field) (= op lua-set-index)) (= (row-a at) r) (!= (row-b at) r)) (go r (+ u 1))
-            (and (= op O-MOVE) (< (first-use f r (+ u 1) (fn-count f)) 0) (go (row-d at) (+ u 1))))))
-      (rec go (i (+ i 1) depth 0)
-        (let (op (row-op (row-at (fn-rows f) i)))
-          (if (= i end) (= depth 0) (or (= op O-IF) (= op O-LOOP)) (go (+ i 1) (+ depth 1)) (= op O-END) (and (> depth 0) (go (+ i 1) (- depth 1))) (or (> depth 0) (!= op O-ELSE)) (go (+ i 1) depth) 0))))))
 ;; WHAT A LIBRARY FUNCTION DOES with the objects it gets. It only looks at them, as long as no table has a method that it may call, but for these, and any
 ;; function that isn't known: they keep them, call them or give them back; some do that with what is in them, or give a table that the program hasn't made.
 ;; LOOKS, or the sum of: 1 it keeps them, 2 also what is in them, 4 it writes elements, 8 it gives tables that the program hasn't made, 16 files,
@@ -1305,7 +1356,6 @@
 (def (linked p o m)
   (do (put-under (seen-what o) META join-value! m)
       (told-apart (seen-what m))
-      (if (at-birth? (seen-what o) (load8 p 0)) (join! (fact-place (seen-what o) (made-with META)) 0 0 NIL))
       (join-value! p o)))
 (def (js-length? k) (and JS (= k (int (js-length)))))
 ;; Arrays: what they do to the elements and the length of the one that they get first.
@@ -1569,7 +1619,7 @@
   (let (k (kind-of v))
     (if (= v 0) NIL (is-function k) (| k (<< (number-of v) 8)) (or (= k K-TABLE) (= k K-VALS)) (| k (<< (int v) 8)) k k
       (float? v) (of-form num-val) (int? v) (of-form int-val) (= (tag-of v) T-MANY) 0 PLAIN-VALUE)))
-(def (stands-at p (v val))
+(rare (stands-at p (v val))
   (let (moves (or (list? v) (and (!= v 0) (= (tag-of v) 0))) tag (- (int v) (address v)))
     (join! p (if moves (+ tag 1) (int v)) (if moves (+ tag BELOW-TAG) (int v)) (being-of v)) (object-seen v)))
 (def (words-hold (v val) s at) (rec go (i at) (if (< i (size-of v)) (do (stands-at (word-in s i) (loadv v i)) (go (+ i 8))))))
@@ -1656,7 +1706,7 @@
                 (clr-fbit bits v)))
         (and g (or (= g lua-one-list) (= g lua-call-list) (u< (- g lua-one-0) (* 2 CALL-LIST))))
           (let (at (call-at pc) who (load8 at 24)
-                cal (if (load8 at 0) (version-of-call at) (and (one-of who) (= (many-in who) 1) (is-function who)) (>> who 8) 0)
+                cal (sole-callee at)
                 d (row-d pc)
                 is-sm (= who (| K-FN (<< lib-setmetatable 8)))
                 b1 (if (or (= g lua-one-list) (= g lua-call-list)) 0 (clr-args bits pc 1 (+ (>> (- g lua-one-0) 1) 1))))
@@ -1741,7 +1791,7 @@
                    (let (at (call-at pc)) (or (= (load8 at 32) 0) (all-pure-index? (load8 at 24) (>> (load8 at 32) 16))))
                  (or (= g lua-one-list) (= g lua-call-list) (u< (- g lua-one-0) (* 2 CALL-LIST)))
                    (let (at (call-at pc) who (load8 at 24)
-                         cal (if (load8 at 0) (version-of-call at) (and (one-of who) (= (many-in who) 1) (is-function who)) (>> who 8) 0))
+                         cal (sole-callee at))
                      (or (and (= (load8 at 0) 0) (= who 0))
                          (and (>= cal (load8 FIRST-LUA 0)) (< cal (made)) (arr-only? cal))))
                  (or (u< (- g lua-add) (+ (- lua-le lua-add) 1))
@@ -1775,7 +1825,7 @@
       (let (spent (load8 SEARCH-WORK 0) now (made))
         (if (and (not (load8 GIVEN-UP 0))
                  (another-search? k before spent (- now previous) (if (> now initial) (- now (load8 FIRST-LUA 0)) 0))
-                 (| (versions-made) (more-set) (load8 MORE-KNOWN 0)))
+                 (| (versions-made) (more-set) (born-set) (load8 MORE-KNOWN 0)))
           (do (facts-forgotten) (again (+ k 1) spent now)))))
     (store8 OWN-AT 0 kept)
     (if (= (load8 GIVEN-UP 0) 0) 
