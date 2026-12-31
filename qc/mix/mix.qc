@@ -2190,7 +2190,7 @@
 (def (loop-row? f i) (= (row-op (row-at (fn-rows f) i)) 5))
 (def (family-call? f i) (let (g (callee (row-at (fn-rows f) i))) (and g (& (fn-notes (fn g)) FAMILY))))
 (def (made-function? any k x) (and k (not (known x)) (> (being x) 65535) (= (& (being x) 255) 11)))
-(room OFTEN 16) ; asks per callee up to which size it is opened; behind it how often the caller was called
+(room OFTEN 24) ; asks per callee up to which size it is opened; behind it how often the caller was called, and how many rows may be walked for it
 ;; Reserve half the visit budget for completing the open calls and their continuations.
 (def (enters-bound? t g lam)
   (let (f (fn g) most (load8 MOST-WALKED 0))
