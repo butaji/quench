@@ -33,3 +33,10 @@ text-codes	here	8000	one character	RegExp
 erase	here	1	one replace by a pattern	RegExp
 tree-splay	here	1	one search, 1,000 nodes	Splay
 tree	here	64	one key lookup, including 1/64 of a 31-node tree build	Splay, CD, Havlak, Storage, EarleyBoyer
+tree-update	here	400	one put or one remove	CD
+depth-walk	here	1000	one node numbered	Havlak
+random-balls	here	100	one ball, four numbers	Bounce
+body-move	here	5	one body moved	NBody
+bits-to-bytes	here	3600	one bit	Mandelbrot
+rule-rewrite	here	458	one rewrite call, 100 rules on 7 symbols	EarleyBoyer
+task-state	here	1	one held-bit predicate call	Richards

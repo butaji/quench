@@ -12,13 +12,13 @@ The towers of Hanoi with 13 disks on linked lists.
 ## Numbers
 
 <!-- numbers -->
-Linux sample against Lua 5.5.1 and LuaJIT with JIT disabled. A goal that is met has a +.
+System: linux-x86_64. A goal that is met has a +.
 
 | Mode | Against | Time, ms | Speed, goal 2.0x | Start, goal 0.75x | Memory, KB | goal 0.75x |
 | --- | --- | --- | --- | --- | --- | --- |
 | no-jit | Lua 5.5.1, LuaJIT without JIT | 301.4 / 620.6 | 2.06 + | 0.36 + | 1248 / 2252 | 0.55 + |
-| default | LuaJIT | 83.3 / 111.7 | 1.34 - | 0.35 + | 1652 / 2724 | 0.61 + |
-| aot | C++ -O3 | 10.7 / 18.4 | 1.72 - | 0.18 + | 1248 / 3936 | 0.32 + |
+| default | LuaJIT | 57.7 / 109.4 | 1.90 - | 0.35 + | 1652 / 2724 | 0.61 + |
+| aot | C++ -O3 | 10.7 / 18.4 | 1.72 - | 0.18 + | 1176 / 3844 | 0.31 + |
 
 | Primitive, ns per step | C | aot | default | no-jit | LuaJIT | aot / C |
 | --- | --- | --- | --- | --- | --- | --- |

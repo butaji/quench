@@ -12,13 +12,13 @@ An operating system's scheduler: tasks with queues of packets.
 ## Numbers
 
 <!-- numbers -->
-Linux sample against Lua 5.5.1 and LuaJIT with JIT disabled. A goal that is met has a +.
+System: linux-x86_64. A goal that is met has a +.
 
 | Mode | Against | Time, ms | Speed, goal 2.0x | Start, goal 0.75x | Memory, KB | goal 0.75x |
 | --- | --- | --- | --- | --- | --- | --- |
-| no-jit | Lua 5.5.1, LuaJIT without JIT | 1753.2 / 2478.6 | 1.41 - | 0.42 + | 1248 / 2504 | 0.50 + |
+| no-jit | Lua 5.5.1, LuaJIT without JIT | 1262.3 / 2478.6 | 1.96 - | 0.42 + | 1176 / 2464 | 0.48 + |
 | default | LuaJIT | 201.2 / 1305.3 | 6.49 + | 0.48 + | 2084 / 3724 | 0.56 + |
-| aot | C++ -O3 | 89.4 / 81.7 | 0.91 - | 0.19 + | 1248 / 3868 | 0.32 + |
+| aot | C++ -O3 | 86.2 / 81.7 | 0.95 - | 0.19 + | 1240 / 3848 | 0.32 + |
 
 | Primitive, ns per step | C | aot | default | no-jit | LuaJIT | aot / C |
 | --- | --- | --- | --- | --- | --- | --- |

@@ -208,11 +208,14 @@
 (def (mul-fits a b) (muls-fit (lo a) (hi a) (lo b) (hi b)))
 (def (high-power? b) (and (known b) (>= (lo b) (<< 1 24)) (= (& (lo b) (- (lo b) 1)) 0)))
 (def (bounded-by j b) (let (l (load8 LOOPS 0)) (and l (= (load8 l 248) (+ j 1)) (= (load8 l 256) b))))
+;; `rarely x` is x under another name. Where x turns out to be what it is asked for, nothing was in doubt, so the way isn't cold.
+(def (renamed? r x) (and (= (made-op r) 54) (= (made-a r) x) (do (surely r (- (load8 ROW-COUNT 0) 1)) 1)))
+(def (surely r i) (and (>= i 0) (if (and (= (row-op (row i)) 54) (= (row-d (row i)) r)) (store1 (row i) 0 1) (surely r (- i 1)))))
 ;; What is already sure of a comparison: by what the two lie in, or by one that was made before.
 (closed (compared op a b)
   (let (new (known b))
     (case op
-      36 (if (= a b) (yes)
+      36 (if (or (= a b) (renamed? a b) (renamed? b a)) (yes)
            (or (< (hi a) (lo b)) (< (hi b) (lo a))) (no) new 0
            (or (holds 36 a b) (holds 36 b a)
                (and (holds-not 37 a b) (holds-not 37 b a))
@@ -387,7 +390,7 @@
 ;; An object is known by its value: its plain address is good only until the collector moves it.
 (def (base-of r) (if (known r) NONE (and (= (made-op r) 24) (known (made-b r))) (holder (made-a r)) (holder r)))
 (def (holder r) (if (and (= (made-op r) 1) (or (= (kind (made-a r)) (kind r)) (= (kind (made-a r)) VAL))) (holder (made-a r)) r))
-(def (added-of r) (if (known r) (lo r) (and (= (made-op r) 24) (known (made-b r))) (lo (made-b r)) 0))
+(rare (added-of r) (if (known r) (lo r) (and (= (made-op r) 24) (known (made-b r))) (lo (made-b r)) 0))
 ;; An object that a word in memory holds is asked for there again once another may stand there. HELD-IN: of a register: the last entry that says that
 ;; an object stood there, + 1. Word 48 of an entry: that of its base, or 0. So one entry leads to the next, from a table to its list and to how long that is.
 (def (holds! i v) (let (p (fact (holder v))) (note! p (| (& (load8 p 0) (<< -1 32)) (+ i 1)))))

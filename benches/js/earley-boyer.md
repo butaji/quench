@@ -8,7 +8,7 @@ Two programs translated from Scheme: a parser for ambiguous grammars and a prove
 | --- | --- | --- |
 | Pairs made, mapped and turned | `sc_Pair`, `sc_map`, `sc_reverse` | `pair-lists` |
 | A list searched for a symbol | `sc_assq`, `sc_memq` | no primitive yet |
-| Terms compared and rewritten by recursion | `one_way_unify1`, `rewrite` | no primitive yet |
+| Terms compared and rewritten by recursion | `one_way_unify1`, `rewrite` | `rule-rewrite` |
 
 ## Numbers
 

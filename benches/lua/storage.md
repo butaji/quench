@@ -12,13 +12,13 @@ A tree of small lists.
 ## Numbers
 
 <!-- numbers -->
-Linux sample against Lua 5.5.1 and LuaJIT with JIT disabled. A goal that is met has a +.
+System: linux-x86_64. A goal that is met has a +.
 
 | Mode | Against | Time, ms | Speed, goal 2.0x | Start, goal 0.75x | Memory, KB | goal 0.75x |
 | --- | --- | --- | --- | --- | --- | --- |
 | no-jit | Lua 5.5.1, LuaJIT without JIT | 339.2 / 1818.3 | 5.36 + | 0.44 + | 1932 / 4232 | 0.46 + |
 | default | LuaJIT | 60.1 / 940.1 | 15.64 + | 0.43 + | 3284 / 5316 | 0.62 + |
-| aot | C++ -O3 | 19.1 / 302.1 | 15.82 + | 0.19 + | 1248 / 4220 | 0.30 + |
+| aot | C++ -O3 | 19.1 / 302.1 | 15.82 + | 0.19 + | 1240 / 4112 | 0.30 + |
 
 | Primitive, ns per step | C | aot | default | no-jit | LuaJIT | aot / C |
 | --- | --- | --- | --- | --- | --- | --- |
