@@ -304,6 +304,15 @@
   (let (p (fresh 8))
     (store8 p 0 0xf9400020f9000020)
     (check (= (load4 p 4) 0xf9400020) "literal changed by instruction folding\n"))
+  ;; Each conditional skips a NOP and rejoins. Thirty-two diamonds have 2^32 paths.
+  (let (p (fresh 264) end (+ p 264))
+    (rec fill (q p)
+      (if (< q (+ p 256)) (do (store4 q 0 0x54000040) (store4 q 4 0xd503201f) (fill (+ q 8)))))
+    (store4 p 256 0x9a820023) (store4 p 260 0xd65f03c0) ; csel x3, x1, x2, eq; ret
+    (check (and (safe-reg p p end 3) (not (safe-reg p p end 1)) (not (safe-reg p p end 2))
+                (not (safe-reg p p end 0))) "register use lost after branches rejoin\n")
+    (store4 p 4 0x14000000) ; a cycle on one path cannot hide a read on the other
+    (check (not (safe-reg p p end 2)) "register read lost beside cycle\n"))
   ;; The final branch belongs to the next block until its four bytes are included.
   (let (p (fresh 24) mark (load8 OWN-AT 0))
     (store4 p 0 0xd2800002) (store4 p 4 0xd503201f) (store4 p 8 0x91000442)

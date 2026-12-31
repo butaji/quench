@@ -337,36 +337,32 @@
       (| (if (= (>> (& w 0x001f0000) 16) r) 1 0) (if (= (& w 31) r) 2 0))
     (or (= (& w 0xffc00000) 0xd3400000) (= (& w 0xffc00000) 0x93400000))
       (rwbits w r)
-    (let (k (& w 0xff800000))
-      (if (or (= k 0x91000000) (= k 0xb1000000) (= k 0xd1000000) (= k 0xf1000000)
-              (= k 0x11000000) (= k 0x31000000) (= k 0x51000000) (= k 0x71000000))
-        (rwbits w r)
-        (let (k (& w 0x7f200000))
-          (if (or (= k 0x0b000000) (= k 0x2b000000) (= k 0x4b000000) (= k 0x6b000000))
-            (| (rwbits w r) (if (= (>> (& w 0x001f0000) 16) r) 1 0))
-            (let (k (& w 0x7f200000))
-              (if (or (= k 0x0a000000) (= k 0x2a000000) (= k 0x4a000000) (= k 0x6a000000))
-                (| (rwbits w r) (if (= (>> (& w 0x001f0000) 16) r) 1 0))
-                (let (k (& w 0xffc00000)
-                      load (or (= k 0xa9400000) (= k 0xa8c00000) (= k 0x29400000) (= k 0x28c00000)))
-                  (if (or load (= k 0xa9000000) (= k 0xa8800000) (= k 0x29000000) (= k 0x28800000))
-                    (| (if (= (>> (& w 0x3e0) 5) r) 1 0)
-                       (| (if (= (& w 31) r) (if load 2 1) 0)
-                          (if (= (>> (& w 0x00007c00) 10) r) (if load 2 1) 0)))
-                    (let (k (& w 0xffc00000)
-                          load (or (= k 0xf9400000) (= k 0xf8400000) (= k 0xb9400000) (= k 0xb8400000) (= k 0x39400000) (= k 0x79400000)))
-                      (if (or load (= k 0xf9000000) (= k 0xf8000000) (= k 0xb9000000) (= k 0xb8000000) (= k 0x39000000) (= k 0x79000000))
-                        (| (if (= (>> (& w 0x3e0) 5) r) 1 0)
-                           (| (if (= (& w 31) r) (if load 2 1) 0)
-                              (if (and (= (& w 0x01200000) 0x00200000) (= (>> (& w 0x1f0000) 16) r)) 1 0)))
-                        (if (or (= k 0xfd400000) (= k 0xfd000000))
-                          (if (= (>> (& w 0x3e0) 5) r) 1 0)
-                          3)))))))))))))
-(def PATH-LIMIT 300)
-(room SEEN-PATH (* 8 PATH-LIMIT))
+    (= (& w 0x1f800000) 0x11000000) (rwbits w r)
+    ;; Shifted arithmetic, logical operations and conditional selects read Rn and Rm.
+    (or (= (& w 0x1e200000) 0x0a000000) (= (& w 0x3fe00800) 0x1a800000))
+      (| (rwbits w r) (if (= (>> (& w 0x001f0000) 16) r) 1 0))
+    (let (k (& w 0xffc00000)
+          load (or (= k 0xa9400000) (= k 0xa8c00000) (= k 0x29400000) (= k 0x28c00000)))
+      (if (or load (= k 0xa9000000) (= k 0xa8800000) (= k 0x29000000) (= k 0x28800000))
+        (| (if (= (>> (& w 0x3e0) 5) r) 1 0)
+           (| (if (= (& w 31) r) (if load 2 1) 0)
+              (if (= (>> (& w 0x00007c00) 10) r) (if load 2 1) 0)))
+        (let (k (& w 0xffc00000)
+              load (or (= k 0xf9400000) (= k 0xf8400000) (= k 0xb9400000) (= k 0xb8400000) (= k 0x39400000) (= k 0x79400000)))
+          (if (or load (= k 0xf9000000) (= k 0xf8000000) (= k 0xb9000000) (= k 0xb8000000) (= k 0x39000000) (= k 0x79000000))
+            (| (if (= (>> (& w 0x3e0) 5) r) 1 0)
+               (| (if (= (& w 31) r) (if load 2 1) 0)
+                  (if (and (= (& w 0x01200000) 0x00200000) (= (>> (& w 0x1f0000) 16) r)) 1 0)))
+            (if (or (= k 0xfd400000) (= k 0xfd000000))
+              (if (= (>> (& w 0x3e0) 5) r) 1 0)
+              3)))))))
 (room LINK-D 8)
-(def (seen-path p depth)
-  (rec go (i 0) (if (= i depth) 0 (or (= (load8 (+ SEEN-PATH (* 8 i)) 0) p) (go (+ i 1))))))
+;; One bit per ARM64 instruction. Each query starts empty and checks every reachable
+;; instruction at most once. A repeated path cannot introduce a new register use.
+(room SEEN-PATH (>> BLOCK-BUDGET 5))
+(def (seen-path offset)
+  (let (p (+ SEEN-PATH (>> offset 5)) bit (<< 1 (& (>> offset 2) 7)) bits (load1 p 0))
+    (store1 p 0 (| bits bit)) (& bits bit)))
 ;; Which register passes argument k of a call, or -1.
 (def (argument-reg k) (case k 0 7 1 6 2 1 3 8 4 9 5 10 6 11 7 3 -1))
 ;; How many arguments the function whose code begins at TO takes, or -1 if none begins there.
@@ -379,64 +375,29 @@
   (let (n (params-at target))
     (if (< n 0) 0
       (rec go (k 0) (if (= k n) 1 (= (argument-reg k) r) 0 (go (+ k 1)))))))
-(def (safe-to to at end r fuel depth)
-  (if (or (< to at) (>= to end)) (tail-safe to r) (safe-reg to at end r fuel depth)))
-(closed (safe-reg p at end r fuel depth)
-  (if (or (= fuel 0) (< p at) (>= p end)) 0
-    (if (seen-path p depth) 1
-      (do (store8 (+ SEEN-PATH (* 8 depth)) 0 p)
-        (let (w (load4 p 0) e (eff w r))
-          (if (& e 1) 0
-            (& e 2) 1
-            (and (= w 0xd65f03c0) (!= r 0)) 1
-            (and (= (& w 0x7c000000) 0x14000000) (= (& w 0xfc000000) 0x94000000))
-              (safe-to (branch-target p w) at end r (- fuel 1) (+ depth 1))
-            (= (& w 0x7c000000) 0x14000000)
-              (safe-to (branch-target p w) at end r (- fuel 1) (+ depth 1))
-            (or (= (& w 0xff000010) 0x54000000)
-                (= (& w 0x7e000000) 0x34000000)
-                (= (& w 0x7e000000) 0x36000000))
-              (and (safe-reg (+ p 4) at end r (- fuel 1) (+ depth 1))
-                   (safe-to (branch-target p w) at end r (- fuel 1) (+ depth 1)))
-            (safe-reg (+ p 4) at end r (- fuel 1) (+ depth 1))))))))
-(closed (clean-loop p at end r stop H T fuel)
-  (if (= p stop) 1
-    (if (or (= fuel 0) (< p at) (>= p end)) 0
-      (let (w (load4 p 0))
-        (if (or (= (& w 0xfc000000) 0x94000000) (!= (eff w r) 0)) 0
-          (if (= (& w 0x7c000000) 0x14000000)
-              (let (to (branch-target p w))
-                (if (or (= to H) (= to T)) 0
-                  (clean-loop to at end r stop H T (- fuel 1))))
-            (if (or (= (& w 0xff000010) 0x54000000)
-                    (= (& w 0x7e000000) 0x34000000)
-                    (= (& w 0x7e000000) 0x36000000))
-                (and (clean-loop (+ p 4) at end r stop H T (- fuel 1))
-                     (let (to (branch-target p w))
-                       (if (or (= to H) (= to T)) 0
-                         (clean-loop to at end r stop H T (- fuel 1)))))
-              (clean-loop (+ p 4) at end r stop H T (- fuel 1)))))))))
-(closed (safe-loop p at end r stop H T fuel)
-  (if (= p stop) 1
-    (if (or (= fuel 0) (< p at) (>= p end)) 0
-      (do
-        (let (w (load4 p 0) e (eff w r))
-            (if (& e 1) 0
-              (& e 2) 1
-              (= (& w 0xfc000000) 0x94000000) 0
-              (and (= (& w 0x7c000000) 0x14000000) (= (& w 0xfc000000) 0x94000000)) 0
-              (= (& w 0x7c000000) 0x14000000)
-                (let (to (branch-target p w))
-                  (if (or (= to H) (= to T)) 0
-                    (safe-loop to at end r stop H T (- fuel 1))))
-              (or (= (& w 0xff000010) 0x54000000)
-                  (= (& w 0x7e000000) 0x34000000)
-                  (= (& w 0x7e000000) 0x36000000))
-                (let (to (branch-target p w))
-                  (if (or (= to H) (= to T)) 0
-                    (and (safe-loop (+ p 4) at end r stop H T (- fuel 1))
-                         (safe-loop to at end r stop H T (- fuel 1)))))
-              (safe-loop (+ p 4) at end r stop H T (- fuel 1))))))))
+(def (safe-reg p at end r) (check-path p at end r 0 0 0))
+;; A clean loop cannot touch R. Otherwise an overwrite ends the obligation.
+;; STOP is the increment, H the loop head. No branch may re-enter at either boundary.
+(closed (check-path p at end r stop H clean)
+  (if (<= (- end at) BLOCK-BUDGET)
+    (do (clear-bytes SEEN-PATH (>> (+ (- end at) 31) 5))
+        (safe-path p at end r stop H clean (if stop 400 300)))))
+(closed (safe-path p at end r stop H clean fuel)
+  (if (and stop (= p stop)) 1
+    (or (= fuel 0) (< p at) (>= p end)) 0
+    (seen-path (- p at)) 1
+    (let (w (load4 p 0) e (eff w r) next (- fuel 1))
+      (if (& e 1) 0
+        (& e 2) (not clean)
+        (= w 0xd65f03c0) (and (not clean) (!= r 0))
+        (and stop (= (& w 0xfc000000) 0x94000000)) 0
+        (let (to (branch-target p w))
+          (and (or (= (& w 0x7c000000) 0x14000000)
+                   (safe-path (+ p 4) at end r stop H clean next))
+               (if (= to -1) 1
+                 stop (and (!= to H) (!= to (+ stop 8)) (safe-path to at end r stop H clean next))
+                 (or (< to at) (>= to end)) (tail-safe to r)
+                 (safe-path to at end r stop H clean next))))))))
 (closed (other-to p at end H T)
   (if (>= p end) 1
     (let (w (load4 p 0) to (branch-target p w))
@@ -474,12 +435,12 @@
                         (if (and (> lim 0) (!= rn rm) (!= rn lim) (!= rm lim)
                                  (!= rd rm) (!= rd lim) (!= dst rm) (!= dst lim)
                                  (other-to at at end p (+ s 8))
-                                 (clean-loop (+ p 8) at end rm s p (+ s 8) 400)
-                                 (clean-loop (+ p 8) at end lim s p (+ s 8) 400)
-                                 (safe-loop (+ p 8) at end rd s p (+ s 8) 400)
-                                 (safe-reg (+ s 12) at end rm PATH-LIMIT 0)
-                                 (safe-reg (+ s 12) at end lim PATH-LIMIT 0)
-                                 (safe-reg (+ s 12) at end rd PATH-LIMIT 0))
+                                 (check-path (+ p 8) at end rm s p 1)
+                                 (check-path (+ p 8) at end lim s p 1)
+                                 (check-path (+ p 8) at end rd s p 0)
+                                 (safe-reg (+ s 12) at end rm)
+                                 (safe-reg (+ s 12) at end lim)
+                                 (safe-reg (+ s 12) at end rd))
                             (do
                               (store4 p 0 (| 0x91000000 (<< (+ disp (* 8 start)) 10) (<< rn 5) rm))
                               (store4 (+ p 4) 0 (| 0xf8400400 (<< 8 12) (<< rm 5) dst))
@@ -532,14 +493,14 @@
         (if (and (not write)
                  (or (= (& w 0xfc000000) 0x94000000) (= (& w 0xffdffc1f) 0xd61f0000)
                      (and (= w 0xd65f03c0) (= rn 0))
-                     (and (>= to 0) (or (< to H) (> to T)) (not (safe-reg to at end rn PATH-LIMIT 0)))))
+                     (and (>= to 0) (or (< to H) (> to T)) (not (safe-reg to at end rn)))))
           0
           (= (eff w rn) 0) (go (+ q 4) hits)
           (let (w1 (if (< q T) (load4 (+ q 4) 0) 0))
             (if (and (< q T) (indexed-pair? w w1) (= (>> (& w 0x3e0) 5) rn) (= (disp9 w1) d)
                      (or write (and (other-to at at end (+ q 4) -1)
                                     (let (rd (& w 31))
-                                      (or (and (& w1 0x00400000) (= rd (& w1 31))) (safe-reg (+ q 8) at end rd PATH-LIMIT 0))))))
+                                      (or (and (& w1 0x00400000) (= rd (& w1 31))) (safe-reg (+ q 8) at end rd))))))
                   (do (if write (do (store4 q 0 (reg-mem-ins w w1)) (store4 (+ q 4) 0 0xd503201f))) (go (+ q 8) (+ hits 1)))
                 (add-disp? w rn d)
                   (do (if write (store4 q 0 (| 0xaa0003e0 (<< rn 16) (& w 31)))) (go (+ q 4) (+ hits 1)))
@@ -571,8 +532,8 @@
                 (let (pw0 (load4 p 0) pw1 (load4 (+ p 4) 0))
                   (if (and (indexed-pair? pw0 pw1)
                            (let (rn (>> (& pw0 0x3e0) 5) rd (& pw0 31) d (disp9 pw1))
-                             (if (and (or (not cond) (safe-reg (+ T 4) at end rn PATH-LIMIT 0))
-                                      (or (and (& pw1 0x00400000) (= rd (& pw1 31))) (safe-reg (+ p 8) at end rd PATH-LIMIT 0))
+                             (if (and (or (not cond) (safe-reg (+ T 4) at end rn))
+                                      (or (and (& pw1 0x00400000) (= rd (& pw1 31))) (safe-reg (+ p 8) at end rd))
                                       (single-entry-ok at end p H T)
                                       (preheader-ok at end p H T rn)
                                       (body-disp at end H T rn d 0))
