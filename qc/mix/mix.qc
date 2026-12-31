@@ -1057,7 +1057,8 @@
 (room ROWS-DONE 8)
 ;; UNHURRIED: nobody waits for this code. A program that does pays for each row that is walked: about 1 us.
 (room UNHURRIED 8)
-(room MOST-WALKED 8)        ; optional tighter bound for opening functions
+(room MOST-WALKED 8)        ; optional tighter bound: what takes more rows is nothing
+(def (walked-out?) (and (load8 MOST-WALKED 0) (> (load8 ROWS-DONE 0) (load8 MOST-WALKED 0))))
 (def (most-done) (if (and (load8 UNHURRIED 0) (= (load8 MOST-WALKED 0) 0)) VISIT-BUDGET (<< 1 18)))
 (room WISHES 8)
 ;; A fact shared by every path must hold on the general path too.
@@ -1741,7 +1742,7 @@
     (if (> seen VISIT-BUDGET) (over-budget "mix row, visits, limit\n" i seen VISIT-BUDGET))
     (store8 ROWS-DONE 0 seen))
   (if (>= i to) (ended end)
-    (or (load8 TOO-MANY 0) (> (load8 WORK 0) (load8 LIMIT 0))) (do (store8 TOO-MANY 0 1) 0)
+    (or (load8 TOO-MANY 0) (> (load8 WORK 0) (load8 LIMIT 0)) (walked-out?)) (do (store8 TOO-MANY 0 1) 0)
     (let (r (source t i) op (row-op r) a (row-a r) b (row-b r))
       (case op
         2 (branch t i r to end)
@@ -2476,10 +2477,10 @@
   (undo 0)
   (if (load8 BOUND 0) (constants-first))
   (store8 SPACE-AT 0 0)   ; the walk is over: nothing that it kept is asked again
-  (let (skip (load8 WILL-OPEN 0))
+  (let (skip (load8 WILL-OPEN 0) out (if (walked-out?) 0 out))
     (store8 WILL-OPEN 0 0)
     (if (and out (not skip)) (do (overwritten-first) (undo 0)))
-    (if (load8 TOO-MANY 0) (wrong "specialization exceeded the row limit\n"))
+    (if (and (load8 TOO-MANY 0) (not (walked-out?))) (wrong "specialization exceeded the row limit\n"))
     (if out
       (let (grows (and (not bound) (quiet f (| STILL GROWS MAKES))))
         (if (not skip)

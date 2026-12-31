@@ -328,7 +328,7 @@
     (store8 (+ GIVEN-RANGE (<< k 4)) 0 (>>> key 3)) (store8 (+ GIVEN-RANGE (<< k 4)) 8 (>>> key 3))
     (store8 (+ GIVEN (<< k 3)) 0 0) (store8 (+ GIVEN-LAYOUT (<< k 3)) 0 0)
     (store8 UNHURRIED 0 1) (store8 WILL-OPEN 0 1) (store8 MOST-WALKED 0 most)
-    (let (body (mix entry (int f)) code (if (> (load8 ROWS-DONE 0) most) (do (store1 (+ DECIDED-BY n) 0 128) (clear-givens) (forgotten mark) 0) (printed body f mark)))
+    (let (body (mix entry (int f)) code (if (walked-out?) (do (store1 (+ DECIDED-BY n) 0 128) (clear-givens) (forgotten mark) 0) (printed body f mark)))
       (store8 UNHURRIED 0 0) (store8 MOST-WALKED 0 0)
       code)))
 (apart (compile-live n)
