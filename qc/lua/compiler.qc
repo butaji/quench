@@ -446,6 +446,7 @@
       (numbered-made 0 1)
       (store8 HEARD 0 0) (store8 LEAVER 0 0)
       (store1 OSR-LEFT 0 (min (miss-limit (charge-compilation (number-of-fn f) before) 1) 8))
+      (store4 OSR-LEFT 4 (number-of-fn f))
       (store8 OWN-AT 0 mark)
       (rec go (b BLOCKS end (+ BLOCKS (load8 BLOCKS-SIZE 0)))
         (if (< b end) (do (link b 0) (go (block-behind b) end))))
