@@ -259,7 +259,7 @@
         (if (< p VALUES) (store8 NATIVE-TOP 0 (max (load8 NATIVE-TOP 0) (+ (- p NATIVE) 1)))
           (store8 VALUES-TOP 0 (max (load8 VALUES-TOP 0) (+ (- p VALUES) 1))))
         p)))
-(def (no-memory r)
+(rare (no-memory r)
   (let (p (memory-of r))
     (if (>= p 0)
       (do (store1 (used-at p) 0 0)
@@ -464,7 +464,7 @@
 ;; The row at hand makes d: gives the register it is made in, one of SCRATCH's class, and prints how d gets from there to where it is
 ;; wanted. d is alive no more in front of the row. This comes before places for the operands are chosen: a value that gives its register
 ;; to one of them may take d's word in memory, and is loaded again in front of these moves.
-(def (goal d scratch)
+(rare (goal d scratch)
   (let (r (register-of d) p (if (and (>= r 0) (= (class r) (class scratch))) r scratch))
     (made-at-place d p)
     p))
@@ -1889,7 +1889,7 @@
           (go (+ i 1) gone)))
       gone)))
 ;; WHAT PAIRS GAIN in a block, in operations: one for each that does the work of two, and one where the kept constant is added too. Each half that is
-;; taken out alone, and each float that is laid in both halves, costs SLP-PRICE. Memory alone gains nothing.
+;; taken out alone, and each float that is laid in both halves, costs SLP-PRICE. A load gains nothing: who wrote its words one by one makes it wait.
 (room SLP-GAIN 8)
 (def (slp-gains n) (store8 SLP-GAIN 0 (+ (load8 SLP-GAIN 0) n)))
 (def (slp-half-read r x) (if (= (slp-role r) 2) (slp-gains (- 0 (slp-price)))))
@@ -1900,8 +1900,7 @@
       (let (r (its-row i) vk (slp-row i))
         (do (case vk
               0 (reads r slp-half-read 0)
-              1 0
-              2 (do (slp-load i) (slp-gains (!= (load8 SLP-BY 0) 0)))
+              (1 2) 0
               3 (do (slp-stored i) (slp-gains (+ 1 (!= (load8 SLP-BY 0) 0))))
               4 (let (m (its-row (slp-aux i))) (slp-gains (if (and (slp-pair? (row-a r) (row-a m)) (slp-pair? (row-b r) (row-b m))) 1 (- 1 (slp-price)))))
               (slp-gains (- 0 (slp-price))))

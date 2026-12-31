@@ -27,7 +27,7 @@
 (def (rex w r m) (rex-bits (| (<< w 3) (<< (& (>> r 3) 1) 2) (& (>> m 3) 1)) 0))
 (def (code op) (do (if (> op 255) (b 15)) (b op)))
 (def (pair r m) (b (| 0xc0 (<< (& r 7) 3) (& m 7))))
-(def (memory-at r base disp)
+(rare (memory-at r base disp)
   (let (m (& base 7))
     (b (| (distance-form base disp) (<< (& r 7) 3) m))
     (if (= m 4) (b 0x24))
@@ -89,7 +89,7 @@
 
 ;; The next 4 bytes of the instruction at hand are the way from its end to there; BEHIND bytes follow them.
 (room UNPLACED 8)
-(def (far kind to behind) (do (waits kind to behind) (b4 0)))
+(rare (far kind to behind) (do (waits kind to behind) (b4 0)))
 (def (waits kind to behind) (store8 UNPLACED 0 (add-wait (pointer (load8 LENGTH 0)) kind to behind)))
 (def (rip-rel r kind to behind) (do (b (| 5 (<< (& r 7) 3))) (far kind to behind)))
 (def (lea-far r kind to) (do (rex 1 r 0) (b 0x8d) (rip-rel r kind (int to) 0) (put-text)))
