@@ -177,7 +177,7 @@
               (if (load8 p 0) (let (r (- (load8 p 0) 1)) (do (narrow r (load8 LOW 0) (load8 HIGH 0)) r))   ; a and b may be known better by now
                 (let (r (made! (register (result op)) op a b))
                   (note! p (+ r 1))
-                  (if (and (= op 24) (known b) (not (word-4 (lo b)))) (put-long-sum r a b) (put op r a b))
+                  (if (and (= op 24) (known b) (not (in-bits (lo b) (lo b) LONG-BITS))) (put-long-sum r a b) (put op r a b))
                   (if (not (one op)) (bits-for op r a b))
                   (let (z (load8 (bits-at r) 0) o (load8 (bits-at r) 8)
                         ok (and (!= (kind r) NUM) (& (| z o) LOWEST))
@@ -373,8 +373,6 @@
     (case op
       36 (if (or (< (hi a) v) (> (lo a) v)) (no)
            (and (range a 0 1) (= v 1)) (+ a 1)
-           (and (< (lo a) HIGHEST) (= (hi a) (+ (lo a) 1)) (or (< v 0) (> v 4095)))
-             (let (bit (make 30 a (int-const 1))) (+ (if (& v 1) bit (make 36 bit (int-const 0))) 1))
            (and (= v 0) (= inner 36) (known ib) (= (lo ib) 0) (range ia 0 1)) (+ ia 1)
            (and (= v 0) (= inner 36) (known ib) (= (lo ib) 1) (range ia 0 1)) (+ (make 36 ia (int-const 0)) 1)
            ;; An equality cannot put bits back that a mask removed.
