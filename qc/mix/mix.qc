@@ -377,9 +377,8 @@
 (def (added-of r) (if (known r) (lo r) (and (= (made-op r) 24) (known (made-b r))) (lo (made-b r)) 0))
 ;; An object that a word in memory holds is asked for there again once another may stand there. HELD-IN: of a register: the last entry that says that
 ;; an object stood there, + 1. Word 48 of an entry: that of its base, or 0. So one entry leads to the next, from a table to its list and to how long that is.
-(room HELD-IN (<< 8 16))
-(def (holds! i v) (note! (nth HELD-IN (holder v)) (+ i 1)))
-(def (held-in x) (let (n (load8 (nth HELD-IN x) 0)) (if (and (> n 0) (<= n (load8 ENTRY-COUNT 0)) (load8 (entry (- n 1)) 32) (= (holder (- (load8 (entry (- n 1)) 32) 1)) x)) n 0)))
+(def (holds! i v) (let (p (fact (holder v))) (note! p (| (& (load8 p 0) (<< -1 32)) (+ i 1)))))
+(def (held-in x) (let (n (load4 (fact x) 0)) (if (and (> n 0) (<= n (load8 ENTRY-COUNT 0)) (load8 (entry (- n 1)) 32) (= (holder (- (load8 (entry (- n 1)) 32) 1)) x)) n 0)))
 ;; What stands now where entry j - 1 leads, + 1, or 0.
 (def (led-to j)
   (let (e (entry (- j 1)) up (load8 e 48))
