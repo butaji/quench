@@ -604,3 +604,26 @@ excess is covered. This yields a lower bound on the number of events
 that must change if all others stay fixed. One optimization can change
 several events. Reused function numbers are distinguished by event
 position. The calculation runs only for missed totals.
+
+### 63. Price the next whole-program search from this one
+
+A search must finish propagating facts to all readers. Another search
+is optional. Before changing call targets or discarding facts, charge
+the last search's row visits against the remaining allowance of 2^27.
+This estimate admits six restarts at most and can overshoot if the next
+search grows. The allowance leaves room for the observed 119 million
+visits of Havlak and rejects a second 104 million visit Earley-Boyer
+search. It is an admission rule, never an early exit from a proof.
+
+On Apple silicon, Earley-Boyer AOT matched Node in a 22.4 s build
+with 103,917,275 fact visits. The earlier run exceeded 317 million
+visits before timing out at 50 s. JS DeltaBlue went from seven searches
+to four, 203,009,627 to 108,287,672 visits and 192,280 to 188,448
+printed text bytes. It still exceeds the text budget. These comparisons
+span upstream changes. They do not establish a runtime speedup.
+
+Queens also exposed sensitivity to function numbering. Adding a helper
+moved the largest bind to 232,716 visits with the same 2,462 residual
+rows. Clearing the restart flag together with the facts eliminated a
+helper and kept the peak below 185,356. Neither changing the read count
+nor restricting slot narrowing alone fixed that peak.

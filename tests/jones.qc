@@ -342,6 +342,10 @@
     (put-place 7 0 (+ PENDING (- g WAYS)))
     (blocks 65535 1 65536 65536)
     (check (= (row-place (row 65536)) 65535) "lost jump to row 65535\n"))
+  (let (half (>> SEARCH-BUDGET 1))
+    (check (and (another-search? 0 0 half) (not (another-search? 0 0 (+ half 1)))
+                (another-search? 1 2 (+ half 1)) (not (another-search? MOST-WAYS 0 1)))
+           "search price boundary\n"))
   (check (and (fits-count? 0 0) (fits-count? (* 8 MOST-ALIKE) MOST-ALIKE)
               (not (fits-count? (* 8 (+ MOST-ALIKE 1)) MOST-ALIKE))) "layout probe boundary\n")
   ;; A header-only object survives consecutive collections.
