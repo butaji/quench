@@ -99,16 +99,16 @@ fn table_action(code: Vec<Op>,d: Domain,update: u64) -> Option<Action> {
 fn Table.seek(t: Table,start: u64,end: u64,stride: u64) -> Option<u64> {
     let i = start
     if t.header is .Rich(cell) && end <= cell.view().flags.count {
-        let flags = cell.view().flags
+        let data = cell.view()
         if stride == 1 {
             while i < end {
                 let index = i/WORD_BITS
-                let hits = flags.words[index] & (std.u64.MAX << (i%WORD_BITS))
+                let hits = data.flags.words[index] & (std.u64.MAX << (i%WORD_BITS))
                 if hits != 0 { return .Some(std.num.min(end,index*WORD_BITS+hits.trailing_zeros())) }
                 i = (index+1)*WORD_BITS
             }
         } else {
-            while i < end && !flags.test(i) { i += stride }
+            while i < end && !data.flags.test(i) { i += stride }
         }
     } else {
         if end > t.count() { return .None }

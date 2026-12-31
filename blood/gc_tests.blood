@@ -93,3 +93,15 @@ test "root prototype lookup terminates and recycled ordinary objects inherit" {
         assert evaluate(src,true,true)? == "undefined\n8\nundefined\n"
     }
 }
+
+test "packed search borrows its words on every stride" {
+    let t = Table {}
+    t.write_flags(0,256,1,false)
+    t.put(128,.Bool(true))
+    let before = std.perf.heap_allocs()
+    for i in 0..64 {
+        assert t.seek(i,256,1) == .Some(128)
+        assert t.seek(i*2,256,2) == .Some(128)
+    }
+    assert std.perf.heap_allocs() == before
+}
