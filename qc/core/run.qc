@@ -76,8 +76,8 @@
 (def DROP FED-B)          ; no operation bits either: nobody reads the result of the call in front, so it is neither looked at nor stored
 (def (dropped? ops) (= (item ops) DROP))
 (def (skips? ops) (or (= (item ops) KEEP) (dropped? ops)))
-;; A constant marked A or D passes the earlier result through. The next row's
-;; liveness bit describes the constant, so keep the earlier result in its register.
+;; A constant marked A or D passes the earlier result through. Only a consumer
+;; whose liveness test covers both inputs can omit the earlier store.
 (def (keeps-last? ops) (and (= (& ops 255) 1) (u< (- (fed ops) 1) (- FED-B 1))))
 (def (handed ops) (and (!= (fed ops) 0) (not (keeps-last? ops))))
 (def (forwards-last? ops)

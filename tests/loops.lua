@@ -258,3 +258,11 @@ local function filled()
   assert(u[1] == 1 and u[2] == nil and u[9] == 9)
 end
 for i = 1, 100 do filled() end
+
+-- The constant dies at the store, but the index is still read afterwards.
+local function written(t, k)
+  local i = k - 1
+  t[i] = false
+  return i
+end
+for k = 2, 100 do assert(written({}, k) == k - 1) end
