@@ -52,12 +52,16 @@ test "shared prototypes and individual parents survive collection" {
 test "heap budget distinguishes live representation from retained capacity" {
     let m = VM { pool: Pool {}, js: false }
     for i in 0..32 { m.stack.push(m.table()) }
-    assert m.census(1).ends_with("shrink_live_representation")
+    assert m.census(1.0).ends_with("shrink_live_representation")
     m.stack.clear()
-    assert m.census(1).ends_with("reduce_slots_or_width")
+    assert m.census(1.0).ends_with("reduce_slots_or_width")
     m.most_survivors = 32
-    assert m.census(1).ends_with("shrink_live_representation")
-    assert m.census(32).ends_with("measure_other_costs")
+    assert m.census(1.0).ends_with("shrink_live_representation")
+    assert m.census(32.0).ends_with("measure_other_costs")
+    assert heap_limit("13833.25")? == 13833.25
+    let exact = std.mem.size_of<Table>().to_f64()*32.0/1024.0
+    assert m.census(exact).ends_with("\t32\t0\tmeasure_other_costs")
+    assert m.census(exact-1.0/1024.0).ends_with("\t31\t1\tshrink_live_representation")
     assert (try heap_limit("0")).is_err()
     assert (try heap_limit("18446744073709551615")).is_err()
 }

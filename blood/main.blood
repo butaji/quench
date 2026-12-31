@@ -14,7 +14,7 @@ pub fn main() fails { std.sys.IoError, std.Malformed, Fault } {
         let plain = mode == "--no-jit"
         let i = first + if aot { 2 } else if plans || gaps || plain { 1 } else { 0 }
         if i >= args.len() { fail Fault { message: "expected script.lua or script.js" } }
-        let budget = if census { heap_limit(args[1])? } else { 0u64 }
+        let budget = if census { heap_limit(args[1])? } else { 0.0 }
         if census && (gaps || plans || aot) { fail Fault { message: "expected [--no-jit] SCRIPT" } }
         let source = std.sys.Fs.read_text(args[i])?
         let parsed = try compile(move source,args[i].ends_with(".js"),!gaps)
@@ -37,18 +37,20 @@ pub fn main() fails { std.sys.IoError, std.Malformed, Fault } {
     }
 }
 
-fn heap_limit(text: str) -> u64 fails { Fault } {
-    let parsed: Option<u64> = try std.num.parse_u64(text)
-    if parsed is .Some(n) && n > 0 && n <= std.u64.MAX/1024 { return n }
+// --goals reports fractional KiB. Preserve those fractions until the
+// last conversion to bytes and keep 2^64 itself out of the cast.
+fn heap_limit(text: str) -> f64 fails { Fault } {
+    let parsed: Option<f64> = try std.num.parse_f64(text)
+    if parsed is .Some(n) && n >= 1.0/1024.0 && n < (1u64 << 54).to_f64() { return n }
     fail Fault { message: "expected a positive KiB budget" }
 }
 
 // Snapshot only. Do not include the diagnostic traversal in RSS trials.
 // The table arena alone must fit the budget even if all other costs vanish.
-fn VM.census(m: VM,kib: u64) -> str {
+fn VM.census(m: VM,kib: f64) -> str {
     let slots = m.heap.size
     let width = std.mem.size_of<Table>()
-    let bound = kib*1024
+    let bound = (kib*1024.0).to_u64()
     let marked = m.reachable()
     let live: u64 = 0
     let mixed: u64 = 0
@@ -67,5 +69,8 @@ fn VM.census(m: VM,kib: u64) -> str {
                  else if slots*width > bound { "reduce_slots_or_width" }
                  else { "measure_other_costs" }
     let limit = bound/std.num.max(1,slots)
-    "snapshot\tslots\tlive\tmax_marked\twide\tindexed\tmixed\tbytes_per_slot\tbudget_kib\tmax_bytes_per_slot\taction\nexit\t$slots\t$live\t$marked_max\t$wide\t$indexed\t$mixed\t$width\t$kib\t$limit\t$action"
+    let live_limit = bound/std.num.max(1,marked_max)
+    let capacity = bound/width
+    let reduce = slots-std.num.min(capacity,slots)
+    "snapshot\tslots\tlive\tmax_marked\twide\tindexed\tmixed\tbytes_per_slot\tbudget_kib\tmax_bytes_per_slot\tmax_live_bytes_per_slot\tmax_slots\tmin_slots_to_release\taction\nexit\t$slots\t$live\t$marked_max\t$wide\t$indexed\t$mixed\t$width\t$kib\t$limit\t$live_limit\t$capacity\t$reduce\t$action"
 }
