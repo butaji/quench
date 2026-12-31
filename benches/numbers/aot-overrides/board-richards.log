@@ -1,0 +1,11 @@
+# Linux x86-64, Quench source dcafb077bd, V8 7.0.276.38 COUNT=1000, 15 paired processes
+# Replay: python3 bench/v8v7.py --runs 15 --reference aot /tmp/richards-dynamic --reference aot /tmp/richards-static --bun-aot /tmp/js-runtimes/bun/package/bin/bun /tmp/v8v7 richards
+   [57ms]  bundle  1 module
+   [50ms]   check  836 lines
+  [113ms] compile  /workspace/quench/target/tmpdhvom38t/richards.bun-aot  70.9 MB
+         build id  f9625798d2969d97a25e70a4122aec02
+richards aot ok first 0.70 ms build 0.153 s
+richards aot start 0.130 ms run 0.171 ms peak 384 KiB image 128816 bytes
+richards-js-aot ref1 /tmp/richards-dynamic start-ns=129946 limit=347511.75 remove=0 run-ns=170927 limit=255810.5 remove=0 rss-bytes=393216 limit=393216 remove=0
+richards-js-aot ref2 /tmp/richards-static start-ns=129946 limit=272548.5 remove=0 run-ns=170927 limit=190061.5 remove=0 rss-bytes=393216 limit=476160 remove=0
+richards-js-aot ref3 /workspace/quench/target/tmpdhvom38t/richards.bun-aot start-ns=129946 limit=1374550.5 remove=0 run-ns=170927 limit=825650 remove=0 rss-bytes=393216 limit=11910144 remove=0
