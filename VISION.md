@@ -99,7 +99,40 @@ costs no guard, an observation needs validation, and a path fact expires
 outside its dominating path. A budget can decline an optimization. It
 cannot turn an observation into a proof.
 
-## What to derive next, in order
+## Inventory and direction
+
+Start with a missing proof that affects a measured workload. Check correctness
+before pricing the saving. The [benchmark snapshot](bench/RESULTS.md) gives the
+current coverage and the cases where the cost targets still fail.
+
+| Question | Evidence available now | Next decision |
+| --- | --- | --- |
+| Can an input change the answer? | Source liveness eliminates guards for unread arguments. The Jones suite also checks a folded branch. | Count observed guards stronger than the predicate that justified the fold. |
+| Which object owns a property? | JS property reads, writes and method filtering use the same owner rule. An escaped function exposes its property table. | Check that joining receiver sets keeps all possible owners while preserving the original receiver as `this`. |
+| Which code is reachable? | Whole-program facts wake readers. QX follows blocks and objects. | Compare the method targets observed by the interpreter with those retained by AOT on small polymorphic programs. |
+| Is a new version worthwhile? | Function keys and hard limits bound the search. | Count equivalent residuals before changing the version policy. Include the caller's assumptions. |
+| Does a call change this load? | Stores know about overlap. Calls have coarser effects. | Measure redundant loads across a closed helper with one known write. |
+| Which work belongs in QX? | Direct specialization is in production. Self-application is tested. | Compare native compiler cost and reachable bytes on the same inputs. |
+
+### A reachability test for the design
+
+A JavaScript constructor can be stored in an array, read through a dynamic
+index and used to construct an object. There are three identities here.
+The value called is the function. Its `prototype` field lives in the function's
+property table. The new instance is the receiver of an inherited method.
+If the function escapes but the table does not, the AOT analysis can miss a
+method reached through the alias. If method filtering looks in the function
+instead of its table, it can reject a valid receiver.
+
+[The owner rule](qc/lua/facts.qc) now maps each possible receiver to storage
+before joining the alternatives. Method filtering returns the original
+receiver. Indexed reads of `arguments` also see the values put in it.
+[The regression](tests/owners.js) exercises a dynamic index, a constructor
+passed to push, a mixed array and an argument list. The same repair kept
+the necessary methods in Richards and RayTrace without retaining every
+function in either image.
+
+## Experiments in order
 
 ### 1. Derive the guard and the direct call from one condition
 

@@ -1,0 +1,118 @@
+# Workload inventory
+
+Measured at `c5b9cbc581` on Apple M4, macOS 26.5. These are workload
+comparisons. They do not isolate the cost of the property analysis change.
+
+## JavaScript · V8 v7
+
+[The compatibility check](v8v7.py) loads the original base.js and one
+workload per file. It runs each case through setup, one invocation and
+teardown, then compares output to Node 26.12.1. An AOT pass requires both
+compiling and running the image. The counts indicate completion with the
+workload's own checks. The timed scoring loop is outside this test.
+
+| Workload | No JIT | Default | AOT | Evidence or first blocker |
+| --- | --- | --- | --- | --- |
+| Richards | pass | pass | pass | Queue and hold counts |
+| DeltaBlue | pass | pass | pass | Chain and projection checks |
+| RayTrace | pass | pass | pass | Image check |
+| Splay | pass | pass | pass | Size and sort order |
+| NavierStokes | pass | pass | pass | Density checksum 320561467 |
+| Crypto | parse error | parse error | parse error | continue statement |
+| EarleyBoyer | parse error | parse error | parse error | delete expression |
+| RegExp | parse error | parse error | parse error | Regular expression literal |
+
+The initial probe at `05943d82d2` crashed in the Richards and RayTrace
+images. Both passed after propagating the property table of an escaped
+function. See [the reduced cases](../tests/owners.js). The initial probe
+only checked completion for NavierStokes. The current driver observes its
+first displayed field and sums the densities rounded to millionths.
+Keep unsupported workloads visible. A parser fix may reveal another
+missing operation before a program can run.
+
+## Lua · Are We Fast Yet
+
+The [bundler](awfy/bundle) uses AWFY `715573ac44d5`. Each run uses the
+[standard inner count](awfy/programs.txt) and one outer iteration. Times
+are median elapsed milliseconds across three fresh processes with launch
+included and AOT build time excluded. Quench and Lua outputs must match
+the expected result. The shared C++ harness checks its own answers.
+
+Each speedup is reference time divided by Quench time. No JIT competes
+against the faster of Lua 5.4.9 and LuaJIT 2.1.1795877850 with JIT off.
+Default competes against LuaJIT with JIT on. AOT competes against the
+AWFY C++ harness built with Clang -O3 and floating-point contraction off.
+
+| Program | No JIT ms | Speedup | Default ms | Speedup | AOT ms | Speedup |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| bounce | 278.0 | 2.01× | 42.5 | 3.56× | 12.4 | 1.12× |
+| cd | 691.9 | 2.29× | 202.6 | 3.88× | 29.9 | 1.12× |
+| deltablue | 165.3 | 2.88× | 135.9 | 2.51× | 17.3 | 1.06× |
+| havlak | 865.9 | 3.52× | 384.4 | 5.89× | 13.9 | 6.31× |
+| json | 228.7 | 2.45× | 60.2 | 2.73× | 15.7 | 2.29× |
+| list | 179.4 | 2.86× | 46.7 | 2.26× | 16.0 | 1.33× |
+| mandelbrot | 137.0 | 1.35× | 17.8 | 1.70× | 13.3 | 2.10× |
+| nbody | 192.8 | 1.39× | 20.5 | 1.15× | 10.5 | 1.10× |
+| permute | 186.5 | 2.05× | 12.0 | 2.10× | 9.1 | 1.32× |
+| queens | 198.5 | 2.71× | 38.1 | 1.66× | 9.2 | 1.24× |
+| richards | 1059.7 | 2.38× | 127.5 | 5.05× | 44.8 | 1.66× |
+| sieve | 224.0 | 1.96× | 51.4 | 1.11× | 17.6 | 1.74× |
+| storage | 211.9 | 3.38× | 56.6 | 8.64× | 13.6 | 16.55× |
+| towers | 241.0 | 1.88× | 41.6 | 1.15× | 14.5 | 0.96× |
+
+### Where the targets hold
+
+Ratios are geometric means across programs. Counts apply each target per
+program before rounding. Startup uses ten fresh zero-iteration processes.
+Memory uses median peak resident size during the three workload runs.
+For no JIT the better reference is selected independently for each metric.
+
+| Mode | Speedup | ≥2× | Startup ratio | ≤0.75 | RSS ratio | ≤0.75 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| No JIT | 2.28× | 10/14 | 0.91 | 0/14 | 0.88 | 3/14 |
+| Default | 2.54× | 9/14 | 0.69 | 12/14 | 1.06 | 4/14 |
+| AOT | 1.82× | 4/14 | — | — | 1.09 | 0/14 |
+
+The shared C++ harness has no per-program startup measurement. Standalone
+C++ image sizes were also outside this run. Small timing differences can
+move borderline results such as Bounce across the threshold.
+
+### Does more work close the gap?
+
+A second experiment varied the outer count between 1 and 10 at the same
+inner counts. Each cell estimates milliseconds per additional iteration
+as the difference of the two median times divided by nine. Each median
+uses three fresh launches. This separates most fixed launch costs but
+cannot isolate compilation or distinguish individual JIT transitions.
+
+| Program | Default | LuaJIT on | AOT | C++ |
+| --- | ---: | ---: | ---: | ---: |
+| NBody | 20.31 | 26.27 | 11.56 | 12.82 |
+| Sieve | 48.55 | 59.08 | 14.26 | 28.96 |
+| Towers | 29.83 | 42.33 | 12.54 | 12.24 |
+
+Default still misses 2× on all three. AOT reaches about 2× on Sieve.
+Towers remains close to parity. Investigate per-iteration work first.
+
+### Next measurements
+
+1. Towers AOT took slightly longer than C++. Compare its recursive residual
+   with a direct typed body. Count calls, allocations and tag conversions
+   per move before changing the version budget.
+2. For NBody and Sieve, measure compilation time separately from repeated
+   execution. Check whether loop-carried values keep their representation
+   before adding more specializations.
+3. Havlak AOT used 18.23 MiB against 7.14 MiB for C++. Compare live bytes
+   after collection with the allocation window and mapped image pages.
+   Across the smaller programs, measure the fixed cost of an empty image
+   before attributing their RSS to the collector.
+
+Run [compare.py](awfy/compare.py) with the [README build instructions](../README.md#benchmark)
+and the shared C++ harness described at the top of the script. Use one
+program at a time to bound each job.
+
+```sh
+python3 bench/awfy/compare.py --lua /path/to/lua5.4 --luajit /path/to/luajit \
+  --modes lua,luajit,luajit-on,no-jit,default,aot,cpp towers
+python3 bench/v8v7.py /path/to/v8-v7 richards
+```
