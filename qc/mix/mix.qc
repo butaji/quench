@@ -412,6 +412,7 @@
         (note! f nl)
         (note! (+ f 8) nh)
         (let (k (if (= (kind r) VAL) INT (= (kind r) INT) VAL 0) m (if k (recall r 0 k) 0) c (if m m (if k (load8 (equal-place 1 r k) 0) 0))) (if c (narrow (- c 1) nl nh)))
+        (if (and (= op 30) (= nl nh) (known b)) (let (m (lo b)) (bits-note! a (& m (^ nl -1)) (& m nl))))
         (if (and (= nl nh) (u< (- op 36) 3)) (learned op a b nl)
           (= op 1) (narrow a nl nh)
           (and (= op ONE-OR-NIL) (> nl 0)) (narrow r a a)
