@@ -152,17 +152,17 @@
       (not q) (if (!= to p) (copy8 to p words))
       (not p) (if (!= to q) (copy8 to q words))
       (rec go (k 0) (if (< k words) (do (store8 (nth to k) 0 (| (load8 (nth p k) 0) (load8 (nth q k) 0))) (go (+ k 1))))))))
-;; For any other row: 1 if a value forwarded into it is read again behind it.
+;; For any other row: whether what is forwarded into it is read again behind it: 1 for what the row in front made, 2 for what that one, a constant, let pass.
 ;; A fused step can cross END and a call's argument rows. Neither holds a result register.
 (def (made-before rows i)
   (let (r (row-at rows (- i 1)) op (row-op r))
     (if (or (= op O-ARGS) (= op O-END)) (made-before rows (- i 1)) (writes op) (row-d r) 0)))
-;; A constant can carry the previous result to operand B. Both values must be dead to omit both stores.
 (def (still-read set rows i)
   (let (r (row-at rows i) op (row-op r))
-    (or (in-set set (made-before rows i))
-        (and (= (row-op (- r ROW)) O-CONST) (>= op FIRST-OWN) (>= (fn-params (fn op)) 2) (in-set set (row-b r))))))
-(def (spent sets i d) (let (set (load8 (nth sets i) 0)) (not (if (> set 1) (in-set (pointer set) d) set))))
+    (| (in-set set (made-before rows i))
+       (if (and (= (row-op (- r ROW)) O-CONST) (>= op FIRST-OWN) (>= (fn-params (fn op)) 2) (= (made-before rows (- i 1)) (row-b r))) (<< (in-set set (row-b r)) 1) 0))))
+(def (spent sets i d) (let (set (load8 (nth sets i) 0)) (not (if (> set 3) (in-set (pointer set) d) set))))
+(def (made-spent sets i d) (let (set (load8 (nth sets i) 0)) (not (if (> set 3) (in-set (pointer set) d) (& set 1)))))
 ;; The working set after the last row slot holds live inputs when the walk reaches the front.
 (def (entry-set f sets) (nth sets (fn-count f)))
 ;; The backward walk fills each entry before any earlier branch can use it.
@@ -199,11 +199,11 @@
 (def (round-reads rows sets words from end outer need)
   (rec go (i from)
     (if (< i end)
-      (let (r (row-at rows i) p (nth sets i) set (if (or (< need 0) (u< (- (row-op r) 2) 4)) (load8 p 0) 1))
+      (let (r (row-at rows i) p (nth sets i) set (if (or (< need 0) (u< (- (row-op r) 2) 4)) (load8 p 0) 3))
         (if (and outer (> need 0)) (let (m (nth need i)) (store8 m 0 (| (load8 m 0) (load8 outer 0)))))
         (if outer
-          (if (> set 1) (both-sets (pointer set) (pointer set) outer words)
-            (not set) (store8 p 0 (still-read outer rows i))))
+          (if (> set 3) (both-sets (pointer set) (pointer set) outer words)
+            (< set 3) (store8 p 0 (| set (still-read outer rows i)))))
         (if (= (row-op r) O-LOOP)
           (do (round-reads rows sets words (+ i 1) (row-place r) (pointer set) need) (go (row-place r)))
           (go (+ i (row-width r))))))))
