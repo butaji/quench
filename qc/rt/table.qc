@@ -324,7 +324,7 @@
       (grow-object b had (- bytes had)) b
       (let (r (allocate-wide kind (grows-in t) (if (= kind K-ARRAY) 2 1) bytes (size-of b)))
         (copy8-wide (+ (int r) 8) (+ (int b) 8) (block-room b)) r))))
-(def FIRST-ROOM 4)
+(def FIRST-ROOM 2)
 (closed (list-push (t val) (v val))
   (let (list (list-of t) n (load4 list 8))
     (let (list (if (roomy? list (+ n 1)) list (let (l (block-grown K-ARRAY t list (+ 1 (if n (* 2 n) FIRST-ROOM)))) (list-set t l) l)))
