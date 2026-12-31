@@ -2,7 +2,7 @@
 
 ## Workload
 
-The source is [`cd.lua`](../../bench/are-we-fast-yet/benchmarks/Lua/cd.lua), AWFY revision `715573ac44d5`. `cd:benchmark` simulates 200 frames for the requested aircraft count. Each frame creates aircraft positions using sine and cosine, maps motions to voxels, recursively visits neighboring voxels and groups motions in red-black trees. It then counts voxel buckets with multiple motions. The standard input is 250 aircraft. The hot path combines allocation, tree and vector traversal, coordinate arithmetic, recursive calls and collision grouping.
+The source is [`cd.lua`](../../bench/are-we-fast-yet/benchmarks/Lua/cd.lua), AWFY revision `715573ac44d5`. `cd:benchmark` simulates 200 frames for the requested aircraft count. Each frame creates aircraft positions using sine and cosine, maps motions to voxels, recursively visits neighboring voxels and groups motions in red-black trees. `reduce_collision_set` keeps motion groups from candidate buckets. `handle_new_frame` tests each within-group motion pair with `Motion:find_intersection`, appends actual `Collision` records and returns that vector. The benchmark adds the collision-vector size across frames. The standard input is 250 aircraft. The hot path combines allocation, tree and vector traversal, coordinate arithmetic, recursive calls, pair tests and collision grouping.
 
 ## Native shape and related kernels
 
