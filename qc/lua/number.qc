@@ -56,7 +56,7 @@
 (def (big-bits b) (let (n (load8 b 0)) (if (= n 0) 0 (+ (* 32 (- n 1)) (bits-of (big-word b (- n 1)))))))
 
 ;; the float nearest to b * 2^two * 10^ten: 53 bits of it, or fewer where the smallest floats lie
-(def (fneg (x num)) num (num (^ (int x) LOWEST)))
+(def (fneg (x num)) num (f* x -1.0))
 ;; 800 decimal digits fit in 84 limbs (10^3 < 2^10). Scaling adds at most
 ;; 1075 binary and 309 decimal places, so 150 limbs plus the count suffice.
 ;; For hex, two + s <= 53 - n. Copy the count and ceil(n/64) words.
