@@ -150,7 +150,7 @@
 (def (takes-over? op (f val)) (and (or JS (& (- op lua-one-0) 1)) (remembers? op) (= (kind-of f) K-FN) (or (walks? (fn (number-of f))) (only-counted? f))))
 (late (taken-over at (f val) (a val) (b val) (c val) (d val) (e val) (g val))
   (let (body (fn (number-of f)))
-    (do (top-moves (frame-end (frame-begun at f a b c d e g) body)) (first-step (if (walks? body) (fn-rows body) (steps-of body)) at body))))
+    (do (top-moves (frame-end (frame-begun at f a b c d e g) body)) (first-step (steps-of body) at body))))
 (rare (walk-later) val
   (val (call (load8 LATER 0) (loadv LATER 8) (loadv LATER 16) (loadv LATER 24) (loadv LATER 32) (loadv LATER 40) (loadv LATER 48) (loadv LATER 56) (loadv LATER 64))))
 (room WALK-CODE 8)          ; that of lua-walk, or 0 before the first walk: in a finished program always

@@ -229,7 +229,7 @@
               pays (- (<< (price-of f) (min (load1 p CHANGED) 2)) score)
               calls (if (<= (unspent p) 0) look (min look pays)))
           (if (> calls 1) (do (scored! n calls) (store2 p 2 calls) 1) 0)))))
-(def (counting-ends n (f val)) (do (store2 (prof n) 2 0) (notes-of f)))
+(rare (counting-ends n (f val)) (do (store2 (prof n) 2 0) (notes-of f)))
 (def (count-call! n (f val)) (let (p (prof n) left (- (uncounted-of p) 1)) (do (store2 p 2 left) (if (<= left 0) (counting-ends n f)))))
 (rare (only-counted? (f val))
   (let (n (number-of f)) (and (load8 COUNTS 0) (= (fn-code (fn n)) (code-of lua-enter)) (uncounted? n) (do (count-call! n f) 1))))
