@@ -25,6 +25,11 @@ fn Residual.lower(mut r: Residual,op: Op,i: u64) {
     match op {
         .Push(v) => r.pending.push(literal(v)),
         .Load(s) => r.bind(i,location(s)),
+        .Named(s,k) | .Bound(s,k) => {
+            r.source.push("let receiver$i = ${location(s)}\n")
+            r.bind(i,"m.get(receiver$i,V.Text($k))?")
+            if op is .Bound(_,_) { r.pending.push("receiver$i") }
+        },
         .Range(s) => r.bind(i,"V.Bool(m.range(frame,$s)?)"),
         .Dup if depth > 0 => {
             let copy = r.pending[depth-1].clone()

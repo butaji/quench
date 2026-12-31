@@ -15,6 +15,17 @@ fn rewrite(code: Vec<Op>,i: u64,joins: Vec<bool>) -> u64 {
     5
 }
 
+// A static name and receiver slot encode a whole read. Binding a method
+// keeps the receiver alive as the implicit first argument.
+fn named_read(code: Vec<Op>,i: u64,joins: Vec<bool>) -> Option<Op> {
+    let .Load(s) = code[i] else { return .None }
+    if i+3 > code.len() || joins[i+1] || joins[i+2] { return .None }
+    let .Push(.Text(key)) = code[i+1] else { return .None }
+    match code[i+2] {
+        .Get => .Some(.Named(s,key)), .Method => .Some(.Bound(s,key)), _ => .None
+    }
+}
+
 fn relocate(op: Op,at: Vec<u64>) -> Op {
     match op {
         .Jump(t) => .Jump(at[t]), .Unless(t) => .Unless(at[t]),
@@ -29,6 +40,12 @@ fn Program.normalize(mut p: Program) {
     let write: u64 = 0
     while read < p.code.len() {
         at[read] = write
+        if named_read(p.code,read,joins) is .Some(op) {
+            p.code[write] = op
+            read += 3
+            write += 1
+            continue
+        }
         let width = rewrite(p.code,read,joins)
         if width == 0 {
             p.code[write] = p.code[read]

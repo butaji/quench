@@ -96,6 +96,10 @@ fn VM.range(m: VM, frame: u64, slot: Slot) -> bool fails { Fault } {
 fn VM.property(mut m: VM, method: bool) fails { Fault } {
     let key = m.pop()
     let obj = m.pop()
+    m.lookup(obj,key,method)?
+}
+
+fn VM.lookup(mut m: VM,obj: V,key: V,method: bool) fails { Fault } {
     let value = m.get(obj,key)?
     m.stack.push(value)
     if method { m.stack.push(obj) }
@@ -116,6 +120,10 @@ fn VM.step(mut m: VM, op: Op, frame: u64) fails { Fault } {
         .Store(s) => { let i = m.scope(frame,s); let v = m.pop(); m.frames[i].locals[s.index] = v },
         .Make(id) => m.closure(id,frame)?,
         .Table => { m.collect_if_needed(); let v = m.table(); m.stack.push(v) },
+        .Named(s,k) | .Bound(s,k) => {
+            let receiver = m.frames[m.scope(frame,s)].locals[s.index]
+            m.lookup(receiver,.Text(k),op is .Bound(_,_))?
+        },
         .Get => m.property(false)?,
         .Method => m.property(true)?,
         .Set => { let v = m.pop(); let k = m.pop(); let t = m.pop(); m.set(t,k,v)? },

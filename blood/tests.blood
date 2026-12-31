@@ -326,3 +326,15 @@ test "large bodies transfer at materialized joins" {
     assert s.contains("fn section0(")
     assert s.contains("section0(mut m,p,frame,mut ip)")
 }
+
+test "static method names preserve the dynamic receiver for both frontends" {
+    provide { Native, std.Unsafe } {
+        for js in [false,true] {
+            let src = if js { "var a={x:5,read:function(){return this.x;}};print(a.read());a.x=7;print(a.read());" }
+                      else { "local a={x=5} function a:read() return self.x end print(a:read()) a.x=7 print(a:read())" }
+            let p = compile(src,js)?
+            assert print_run(p).contains("let receiver")
+            assert evaluate(src,js,false)? == "5\n7\n"
+        }
+    }
+}
