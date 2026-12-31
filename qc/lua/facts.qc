@@ -109,7 +109,7 @@
 (def SETS-SIZE (<< 1 22))
 (room SETS SETS-SIZE)
 (room SETS-TOP 8)
-(def MOST-IN-SET 64)
+(def MOST-IN-SET 256)
 (def (is-set s) (u< (- (pointer (>> s 8)) SETS) SETS-SIZE))
 (def ANYTHING 256)         ; too many to follow: all that came there got lost
 (def (one-of s) (> s (+ ANYTHING 255)))
