@@ -682,7 +682,8 @@
           (and f (or (and (!= x y) (call f x y)) (apart-loads? (holder a) (holder b))))))))
 (def (meets base off n e)
   (let (b (load8 e 8) o (load8 e 16) m (size (load8 e 24)))
-    (if (= b base) (and (< off (+ o m)) (< o (+ off n)))
+    (if (u< (load8 e 24) 3) 1
+      (= b base) (and (< off (+ o m)) (< o (+ off n)))
       (and (!= b NONE) (!= base NONE) (= (kind b) VAL) (= (kind base) VAL))
         (and (< off (+ o m)) (< o (+ off n)) (not (apart-objects b base)))
       (let (wb (if (!= b NONE) (whose b) NONE) wbase (if (!= base NONE) (whose base) NONE))
@@ -727,7 +728,7 @@
   (rec go (i (load8 FLOOR 0))
     (if (< i (load8 ENTRY-COUNT 0))
       (let (e (entry i))
-        (if (and (load8 e 0) (let (ek (kind-at (load8 e 8) (load8 e 16))) (or (= ek 0) (= ek k)))) (note! e 0))
+        (if (and (load8 e 0) (or (u< (load8 e 24) 3) (let (ek (kind-at (load8 e 8) (load8 e 16))) (or (= ek 0) (= ek k))))) (note! e 0))
         (go (+ i 1))))))
 ;; What a call of g leaves of it. The collector changes where objects are, and the rooms that it keeps, but not what stands in an object.
 (def (changed-by g)
@@ -2259,7 +2260,7 @@
                       fams (if (and unhurried (or lam for-num (not loops))) 0 (some-row f 0 family-call?)))
                   (and (or unhurried (<= cnt (if (not fams) (leaf-rows loops) (load8 OFTEN 0) (call (load8 OFTEN 0) f) (most-bound))))
                        (or lam for-num (not (and loops fams)))))
-                (or lam (and (or (not (load8 ENTERED 0)) (and unhurried (<= cnt (leaf-rows 0)) (not (some-row f 0 loop-row?)) (not (some-row f 0 family-call?))) (room-to-open? (- (load8 ENTERED 0) 1))) (or unhurried (< (rows) MOST-STANDING))))))
+                (or lam (and (or (not (load8 ENTERED 0)) (room-to-open? (- (load8 ENTERED 0) 1))) (or unhurried (< (rows) MOST-STANDING))))))
          (rec go (t t) (or (not t) (and (!= (bound-to t) f) (go (load8 t 24))))))))
 (def (bound-to t) (if (load8 t 40) (pointer (lo (- (& (load8 t 40) HIGHEST) 1))) 0))
 (room PROVING 8)          ; 1 while nothing is printed and only what is known counts

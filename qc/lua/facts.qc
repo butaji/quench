@@ -967,15 +967,32 @@
 ;; In JavaScript + also joins texts.
 (def (sums-numbers? at) (and (< (load8 at 24) PLAIN-VALUE) (< (load8 at 8) PLAIN-VALUE)))
 ;; The one object that this row reads each time, or -1.
+;; Remember plain-table integer-key reads in mix's trailed ENTRIES (op 1 = const key, 2 = register key)
+;; so repeated reads CSE and no-op writebacks t[k] = t[k] elide cleanly.
+(room LAST-IDX 32)
+(def (plain-index? x k)
+  (and (not JS) (range k AT-HAND -1) (let (s (seen-what x)) (and (own-tables? s) (lacks? s META) (< (same-in-all s full-count) 0)))))
+(def (same-index-op t i g x)
+  (if (or (load8 PROVING 0) (not (or (= g lua-index) (= g lua-set-index)))) -1
+    (let (k (argument t i 1))
+      (if (not (plain-index? x k)) -1
+        (let (off (if (known k) (lo k) (holder k)) op (if (known k) 1 2) e (recall (holder x) off op))
+          (if (not e)
+            (do (if (= g lua-index) (do (store8 LAST-IDX 0 (lo (value-of t 0))) (store8 LAST-IDX 8 (holder x)) (store8 LAST-IDX 16 off) (store8 LAST-IDX 24 op))) -1)
+            (= g lua-index) (- e 1)
+            (and (= g lua-set-index) (same-bits? e (argument t i 2))) (argument t i 2)
+            -1))))))
 (def (object-read t g x)
   (if (or (load8 PROVING 0) (!= g lua-index) (<= (lo x) 0)) -1
     (let (pc (lo (value-of t 0)) at (call-at (pointer pc)) p (known-fact pc ROW-GIVES))
       (if (and p (some? p) (> (load8 p 16) 0) (> (load8 at 32) 65536) (or JS (all-pure-index? (load8 at 24) (>> (load8 at 32) 16))) (!= (where-now (being-in p)) -1)) (settled (being-in p) VAL) -1))))
 (closed (witness t i r g)
   (do (note! TO-VERSION 0) (note! NEAR-HERE 0) (witnessed t i r g)
-      (+ (* 2 (+ (object-read t g (argument t i 0)) 1))
-        (or (!= (load8 TO-VERSION 0) 0)
-          (and (case g (lua-index lua-set-index lua-field) 1 0) (let (m (being-at (seen-what (argument t i 0)) 0) k (key-in (argument t i 1))) (and (table-being m) (> k ANY-KEY) (!= (number-under m k) 0))))))))
+      (let (got (object-read t g (argument t i 0))
+            got (if (>= got 0) got (same-index-op t i g (argument t i 0))))
+        (+ (* 2 (+ got 1))
+          (or (!= (load8 TO-VERSION 0) 0)
+            (and (case g (lua-index lua-set-index lua-field) 1 0) (let (m (being-at (seen-what (argument t i 0)) 0) k (key-in (argument t i 1))) (and (table-being m) (> k ANY-KEY) (!= (number-under m k) 0)))))))))
 ;; An object that isn't known may ask this prototype for what it lacks. That gives nobody a way to write there.
 (def (asks-behind root) (let (m (loadv ROOTS root)) (join! (fact-of-both UNSEEN META) (int m) (int m) (table-id m))))
 ;; The ordinary receiver owns its fields. A function stores them in its first cell. K: the name that is read, 0 for a write.
@@ -1277,7 +1294,13 @@
       (= op 39) (if (one-of s) (let (x (own-fact)) (each-word x s (row-b pc)) (as-known x v)) (let (p (known-fact what ROW-GIVES)) (if p (read-result p v) v)))
       (= op 23) (do (if (load8 PROVING 0) (store8 (call-at pc) 24 s)) (if (and JS (= (row-b pc) 16) (is-function s)) 0   ; a home that the run makes is one of the objects that aren't known
           (one-of s) (rec go (i 0) (if (< i (many-in s)) (do (join-value! (word-in (being-at s i) (row-b pc)) v) (go (+ i 1))))) (wrong "a word of an unknown object is written\n")) v)
-      (or (>= op FIRST-OWN) (= op 9)) (let (p (fact-of-both what ROW-GIVES) v (if (and (among 0 (seen-what v)) (methods-known?)) (being! v (if (and (= op lua-concat) (not JS)) K-STR (and (>= op lua-add) (<= op lua-bnot) (or (not JS) (> op lua-add) (sums-numbers? (call-at pc)))) SOME-FORM 0)) v)) (do (if (and (load8 PROVING 0) (known-fact what GIVES)) (join-value! p v)) (read-result p v)))
+      (or (>= op FIRST-OWN) (= op 9))
+        (let (p (fact-of-both what ROW-GIVES) v (if (and (among 0 (seen-what v)) (methods-known?)) (being! v (if (and (= op lua-concat) (not JS)) K-STR (and (>= op lua-add) (<= op lua-bnot) (or (not JS) (> op lua-add) (sums-numbers? (call-at pc)))) SOME-FORM 0)) v))
+          (do (if (and (load8 PROVING 0) (known-fact what GIVES)) (join-value! p v))
+              (let (res (read-result p v))
+                (do (if (and (= op lua-index) (not (load8 PROVING 0)) (= what (load8 LAST-IDX 0)))
+                      (do (store8 LAST-IDX 0 0) (remember (load8 LAST-IDX 8) (load8 LAST-IDX 16) (load8 LAST-IDX 24) res)))
+                    res))))
       v)))))
 ;; The name with text t, 0: there is none yet
 (closed (name-with t)
