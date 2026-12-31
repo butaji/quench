@@ -330,7 +330,8 @@
 ;; The low word counts list elements, the high word reserves named slots.
 ;; Allocate the list last so it can grow in place until the next allocation.
 (def (lua-table (layout val) (many val)) val
-  (if (and (= (facts-say F-ROUND (val B-REGION) (val 0)) 1) (& (int many) IN-REGION)) (table-in-region layout (^ (int many) IN-REGION))
+  (if (and JS (= (tag-of many) T-MANY)) (let (t (table-with layout)) (do (store8 t 16 (val (address many))) t))
+    (and (= (facts-say F-ROUND (val B-REGION) (val 0)) 1) (& (int many) IN-REGION)) (table-in-region layout (^ (int many) IN-REGION))
     (= (int many) 0) (table-with layout)   ; the usual one: all is known of it but the layout
     (table-with-both HEAP layout (int many))))
 (def (table-with-both at (layout val) many) val

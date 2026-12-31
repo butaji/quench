@@ -72,12 +72,12 @@ for name, title, inner in programs:
         ours, rivals = modes[mode]
         commands = [trials(cmd, False, title, inner) for cmd in ours]
         commands.extend(trials(cmd, shared, title, inner) for cmd, shared in rivals)
-        results = measure(launch, commands, options.starts, options.runs)
+        results, startup_bytes = measure(launch, commands, options.starts, options.runs)
         mine, *others = results[:len(builds)]
         theirs = results[len(builds):]
         best = [min(column) for column in zip(*theirs)]
         ratios = [mine[0] / best[0], best[1] / mine[1], mine[2] / best[2]]
-        met = compare("lua", name, mode, [" ".join(cmd) for cmd, _ in rivals], mine, theirs, gaps, others, search)
+        met = compare("lua", name, mode, [" ".join(cmd) for cmd, _ in rivals], mine, theirs, gaps, others, search, startup_bytes=startup_bytes)
         table[mode, name] = ratios, met
         cells = [f"{a:8.{d}f} /{b:8.{d}f} {x:5.2f}{' +' if ok else ' -'}" for a, b, x, ok, d in zip(mine, best, ratios, met, (2, 1, 0))]
         if mode == "aot" and sizes:

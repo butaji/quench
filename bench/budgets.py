@@ -7,28 +7,28 @@ import sys
 from goals import Gap, choices
 
 # Apple M4 observations before headroom. Keep raw measurements reviewable.
-# name -> peak row visits, total visits, peak ARM64 instructions, total instructions
+# Each triple is peak, total, maximum per source row. Visits, ARM64 instructions, residual rows.
 BASE = {
-    "bounce": (103_221, 1_117_653, 7_560, 115_047),
-    "cd": (140_085, 2_388_073, 9_239, 236_700),
-    "deltablue": (103_221, 1_730_495, 7_760, 208_051),
-    "havlak": (239_411, 2_117_163, 10_022, 205_926),
-    "json": (103_221, 1_400_332, 7_560, 176_357),
-    "list": (24_406, 145_899, 2_102, 15_467),
-    "mandelbrot": (359_807, 798_808, 4_052, 22_439),
-    "nbody": (337_757, 1_293_212, 14_724, 72_930),
-    "permute": (26_550, 149_295, 2_470, 16_852),
-    "queens": (52_665, 268_739, 2_754, 23_203),
-    "richards": (60_514, 542_240, 5_444, 72_284),
-    "sieve": (82_791, 264_254, 2_102, 14_122),
-    "storage": (103_221, 989_251, 7_560, 104_023),
-    "towers": (24_406, 155_064, 2_102, 18_466),
-    "crypto-js": (681_582, 10_503_982, 32_152, 841_479),
-    "richards-js": (64_031, 848_179, 11_247, 116_585),
-    "deltablue-js": (307_560, 3_174_424, 19_108, 263_205),
-    "splay-js": (88_943, 1_052_850, 7_525, 105_004),
-    "raytrace-js": (978_714, 3_370_214, 33_998, 313_468),
-    "navier-stokes-js": (1_574_871, 9_954_854, 38_034, 388_648),
+    "bounce": (103_221, 1_117_653, 1_304, 7_560, 115_047, 62, 6_223, 98_718, 77),
+    "cd": (140_085, 2_388_073, 1_547, 9_239, 236_700, 62, 6_223, 183_445, 77),
+    "deltablue": (103_221, 1_730_495, 891, 7_760, 208_051, 62, 6_223, 170_437, 77),
+    "havlak": (239_411, 2_117_163, 2_631, 10_022, 205_926, 62, 8_093, 170_331, 77),
+    "json": (103_221, 1_400_332, 891, 7_560, 176_357, 62, 6_223, 144_701, 77),
+    "list": (24_406, 145_899, 589, 2_102, 15_467, 31, 1_706, 13_187, 25),
+    "mandelbrot": (359_807, 798_808, 3_746, 4_052, 22_439, 52, 4_471, 22_880, 48),
+    "nbody": (337_757, 1_293_212, 1_770, 14_724, 72_930, 78, 11_576, 59_075, 75),
+    "permute": (26_550, 149_295, 589, 2_470, 16_852, 60, 1_955, 14_011, 41),
+    "queens": (52_665, 268_739, 956, 2_754, 23_203, 52, 2_391, 19_099, 39),
+    "richards": (60_514, 542_240, 765, 5_444, 72_284, 44, 3_708, 61_279, 43),
+    "sieve": (82_791, 264_254, 2_332, 2_102, 14_122, 57, 1_933, 12_591, 56),
+    "storage": (103_221, 989_251, 891, 7_560, 104_023, 62, 6_223, 88_710, 77),
+    "towers": (24_406, 155_064, 589, 2_102, 18_466, 37, 1_706, 15_497, 31),
+    "crypto-js": (681_582, 10_503_982, 2_381, 32_152, 841_479, 160, 22_858, 746_765, 120),
+    "richards-js": (64_031, 848_179, 1_175, 11_247, 116_585, 67, 9_193, 113_339, 59),
+    "deltablue-js": (307_560, 3_174_424, 1_440, 19_108, 263_205, 94, 16_403, 235_119, 89),
+    "splay-js": (88_943, 1_052_850, 1_296, 7_525, 105_004, 73, 6_884, 98_938, 67),
+    "raytrace-js": (978_714, 3_370_214, 1_741, 33_998, 313_468, 83, 19_582, 284_522, 73),
+    "navier-stokes-js": (1_574_871, 9_954_854, 5_717, 38_034, 388_648, 197, 23_943, 284_002, 130),
 }
 BODY = struct.Struct("<6Q")
 
@@ -85,13 +85,16 @@ def check(name, data, definitions=None):
     if len(bodies) % 2 or any((i, b) != (j % count, 1 - j // count)
                               for j, (i, b, *_) in enumerate(bodies)):
         raise ValueError(f"{name} incomplete projection pair")
+    if any(not r[2] or r[2] != bodies[i][2] for i, r in enumerate(bodies[count:])):
+        raise ValueError(f"{name} missing or inconsistent source rows")
     arm = platform.machine() in ("arm64", "aarch64")
     if arm and any(r[5] % 4 for r in bodies):
         raise ValueError(f"{name} unaligned ARM64 instruction block")
     errors = []
     for field, label, divisor, baseline in [
-        (3, "row visits", 1, BASE[name][:2]),
-        (5, "ARM64 instructions", 4, BASE[name][2:]) if arm else
+        (3, "row visits", 1, BASE[name][:3]),
+        (4, "residual rows", 1, BASE[name][6:]),
+        (5, "ARM64 instructions", 4, BASE[name][3:6]) if arm else
         (5, "instruction bytes", 1, None),
     ]:
         largest = max(bodies, key=lambda r: r[field])
@@ -104,7 +107,18 @@ def check(name, data, definitions=None):
         print(detail)
         if baseline:
             prefix = name + "-projection-" + label.lower().replace(" ", "-")
-            for scope, actual, old in zip(("peak", "total"), (peak, total), baseline):
+            # Price each body against its own input. A large neighbour cannot
+            # hide runaway expansion of a small function under the peak.
+            for j, body in enumerate(bodies, 1):
+                index, mode, source = body[:3]
+                value = body[field] // divisor
+                old = source * baseline[2]
+                if value > ceiling(old):
+                    miss = overrun("per-source", value, old, definitions=definitions,
+                                   prefix=f"{prefix}-event-{j}")
+                    errors.append(f"{name} {label} #{index} UNHURRIED={mode} "
+                                  f"{source} source rows, {miss}")
+            for scope, actual, old in zip(("peak", "total"), (peak, total), baseline[:2]):
                 error = overrun(scope, actual, old,
                                 ((r[field] // divisor, f"#{r[0]}/UNHURRIED={r[1]}") for r in bodies)
                                 if scope == "total" else (), definitions, prefix)
@@ -176,8 +190,9 @@ def costs(path):
                   f"repeat-walks={len(rows) - len(work)}", f"repeat-visits={repeats}")
             heavy = max(work, key=work.get)
             metrics.append(("per-function-visits", work[heavy], heavy))
+            metrics.append(("repeat-visits", repeats, None))
         else:
-            for i in range(1, 3 if phase == "compact" else 2):
+            for i in (1, 2):
                 metrics.append(("total-" + names[i], sum(r[i] for r in rows), None))
         for i, name in enumerate(names):
             peak = max(rows, key=lambda r: r[i])
@@ -185,8 +200,27 @@ def costs(path):
         yield phase, (metrics, rows, names)
 
 
+BINARY_LIMITS = {"qx": 524_288, "quench": 1_769_472}
+AOT_BINARY_LIMIT = 409_600
+
+
 class BudgetMiss(ValueError):
     """A complete measurement can miss a budget and still guide a choice."""
+
+
+def check_binary(path, limit=None, definitions=None):
+    path = Path(path)
+    size = path.stat().st_size
+    if limit is None:
+        limit = BINARY_LIMITS.get(path.name, AOT_BINARY_LIMIT)
+    gap = Gap("binary-bytes", size, limit)
+    if definitions is not None:
+        gap.define(definitions, path.stem)
+    if gap.excess:
+        raise BudgetMiss(
+            f"{path} binary-bytes {size} exceeds {limit} remove={gap.excess}"
+        )
+    print(f"{path.name} binary-bytes={size} limit={limit}")
 
 
 def check_costs(path, report=False, definitions=None, observed=None):
@@ -226,6 +260,19 @@ def check_costs(path, report=False, definitions=None, observed=None):
                         and key not in ("peak-facts", "peak-readers")):
                     field = names.index(metric)
                     peak_events(definitions, prefix, key, old, (r[field] for r in rows))
+    if not report and "print" in measured and "reach" in measured:
+        print_text = dict((k, v) for k, v, _ in measured["print"][0])["total-text-bytes"]
+        reach_text = dict((k, v) for k, v, _ in measured["reach"][0])["total-text-bytes"]
+        prefix = f"{path.stem}-reach"
+        gap = Gap("unreached-text-bytes", print_text, reach_text)
+        if observed is not None:
+            observed[prefix, "unreached-text-bytes"] = gap
+        if definitions is not None:
+            gap.define(definitions, prefix)
+        if gap.excess:
+            errors.append(
+                f"{path} {prefix} unreached-text-bytes {print_text} exceeds {reach_text} remove={gap.excess}"
+            )
     if errors:
         raise BudgetMiss("\n".join(errors))
 
@@ -273,6 +320,12 @@ if __name__ == "__main__":
         except (OSError, ValueError) as error:
             definitions.clear()
             errors.append(str(error))
+    elif args[0] == "--binary":
+        for path in args[1:]:
+            try:
+                check_binary(Path(path), definitions=definitions)
+            except ValueError as error:
+                errors.append(str(error))
     elif args[0] in ("--costs", "--report"):
         for path in args[1:]:
             try:

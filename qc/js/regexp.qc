@@ -335,14 +335,14 @@
 
 ;; Looks for a match of RE in STR from FROM on. Gives where it ends, and its groups in RE-CAPS, or -1.
 (closed (re-search (re val) (str val) from)
-  (let (head (+ (int (raw-get re (name-of "__prog"))) BYTES) code (+ head RE-SET-NODE) sl (str-len str) s (+ (int str) BYTES) ng (load4 head 0) places (load4 head 4) jumps (- (+ head (str-len (raw-get re (name-of "__prog")))) 256))
-    (store8 RE-S 0 s) (store8 RE-SL 0 sl) (store8 RE-NG 0 ng) (store8 RE-FLAGS 0 (js-re-flags re))
+  (let (prog (raw-get re (name-of "__prog")) head (+ (int prog) BYTES) code (+ head RE-SET-NODE) sl (str-len str) s (+ (int str) BYTES) ng (load4 head 0) places (load4 head 4) jumps (- (+ head (str-len prog)) 256))
+    (store8 RE-S 0 s) (store8 RE-SL 0 sl) (store8 RE-NG 0 ng) (store8 RE-FLAGS 0 (load8 head 8))
     (rec go (sp from)
       (let (sp (if (> places 1) (rec skip (p (+ sp (- places 1))) (if (>= p sl) sl (let (far (load1 jumps (load1 s p))) (if far (skip (+ p far)) (- p (- places 1))))))
                  places (rec skip (p sp) (if (and (< p sl) (not (re-in? head (load1 s p)))) (skip (+ p 1)) p))
                  sp))
         (if (or (> sp sl) (and places (= sp sl))) -1
-          (let (end (do (re-no-groups 0 (* 2 (+ ng 1))) (re-m code sp 0)))
+          (let (end (do (if ng (re-no-groups 2 (* 2 ng))) (re-m code sp 0)))
             (if (>= end 0) (do (store8 RE-CAPS 0 sp) (store8 RE-CAPS 8 end) end)
               (= (load1 code 0) R-BEGIN) -1
               (go (+ sp 1)))))))))
@@ -354,12 +354,12 @@
         (let (c (str-byte fs i))
           (go (+ i 1) (| fl (case c 'g' RE-G 'i' RE-I 'm' RE-M 0))))))))
 
-(def (js-re-flags (re val)) (js-integer (lua-index re (name-of "__flags"))))
+(def (js-re-flags (re val)) (let (p (raw-get re (name-of "__prog"))) (if (str? p) (load8 (+ (int p) BYTES) 8) 0)))
 (def (js-re-source (re val)) val (js-text (lua-index re (name-of "source")) 0))
-(def (js-is-re (x val)) (and (table? x) (!= (lua-index x (name-of "__flags")) 0)))
+(def (js-is-re (x val)) (and (table? x) (str? (raw-get x (name-of "__prog")))))
 
 (closed (js-re-make-array (arr-proto val) (str val) ng) val
-  (let (a (js-instance arr-proto (val 0)))
+  (let (a (js-instance arr-proto (val (| (+ ng 1) (<< 3 32)))))
     (raw-set a (name-of "index") (int-word (re-cs 0)))
     (raw-set a (name-of "input") str)
     (rec go (g 0)
@@ -373,10 +373,9 @@
   (let (p (if (js-is-re pat) (js-re-source pat) (= pat 0) (str-text "") (js-text pat 0))
         fls (if (= flags 0) (if (js-is-re pat) (js-text (lua-index pat (name-of "flags")) 0) (str-text "")) (js-text flags 0))
         fl (re-flags-of fls)
-        re (js-instance re-proto (val 0)))
+        re (js-instance re-proto (val (<< 7 32))))
     (raw-set re (name-of "source") p)
     (raw-set re (name-of "flags") fls)
-    (raw-set re (name-of "__flags") (int-word fl))
     (raw-set re (name-of "__prog") (re-program-of p fl))
     (raw-set re (name-of "global") (lua-bool (& fl RE-G)))
     (raw-set re (name-of "ignoreCase") (lua-bool (& fl RE-I)))

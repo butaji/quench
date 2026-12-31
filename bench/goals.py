@@ -78,7 +78,8 @@ def choices(definitions, suite, builds, trials):
         definitions.append(f"(def ({suite}-{name}) (if {cases} -1))")
 
 
-def compare(suite, program, mode, rivals, measured, references, definitions, candidates=(), trials=None):
+def compare(suite, program, mode, rivals, measured, references, definitions, candidates=(), trials=None,
+            *, startup_bytes=None):
     prefix = f"{program}-{mode}"
     for i, (rival, ref) in enumerate(zip(rivals, references), 1):
         gaps = performance(suite, mode, measured, ref)
@@ -87,6 +88,14 @@ def compare(suite, program, mode, rivals, measured, references, definitions, can
             gap.define(definitions, f"{prefix}-ref{i}")
     best = [min(column) for column in zip(*references)]
     bounds = performance(suite, mode, measured, best)
+    # A zero-invocation launch is a control, not a deduction from the score.
+    # What if all additional work and memory after startup disappeared?
+    if startup_bytes is not None:
+        for goal, init in zip(bounds[1:], (bounds[0].actual, startup_bytes)):
+            control = Gap("init-" + goal.metric, init, goal.limit)
+            control.define(definitions, prefix)
+            if goal.excess:
+                print(prefix, control.describe(), flush=True)
     if candidates:
         other = [performance(suite, mode, sample, best) for sample in candidates]
         trials.extend((prefix, column) for column in zip(bounds, *other))
@@ -105,6 +114,7 @@ def measure(launch, commands, starts, runs):
     if min(starts, runs) < 1:
         raise ValueError("need positive sample counts")
     samples = [[[], [], []] for _ in commands]
+    startup_bytes = 0
     with tempfile.TemporaryFile() as output:
         order = list(zip(commands, samples))
         for stage, count in enumerate((starts, runs)):
@@ -121,6 +131,10 @@ def measure(launch, commands, starts, runs):
                     if status or (expected is not None and output.read() != expected):
                         raise RuntimeError(f"{command} status {status}, verification failed")
                     sample[stage].append(ns / 1e6)
+                    if sys.platform != "darwin":
+                        rss *= 1024
                     if stage:
-                        sample[2].append(rss / (1024 if sys.platform == "darwin" else 1))
-    return [(statistics.median(s), statistics.median(t), max(m)) for s, t, m in samples]
+                        sample[2].append(rss / 1024)
+                    elif sample is samples[0]:
+                        startup_bytes = max(startup_bytes, rss)
+    return [(statistics.median(s), statistics.median(t), max(m)) for s, t, m in samples], startup_bytes

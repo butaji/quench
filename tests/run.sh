@@ -160,6 +160,11 @@ reject() {
     if target/jones reject "$1" 2>target/reject.log; then exit 1; fi
     grep -qx "$2" target/reject.log
 }
+reject visits 'mix row, visits, limit'
+reject operation 'printer row, bytes, limit'
+reject propagation 'fact function, visits, limit'
+reject words 'function, block bytes, limit'
+reject links 'function, relocations, limit'
 reject recursion 'static call escaped specialization'
 reject call 'call outside the bound program'
 reject table 'whole-program fact table full'
@@ -386,8 +391,6 @@ cd target/awfy
 mkdir -p ../aot
 program() {
     f=$1.lua expected=$(cat "$1.expected")
-    # one search for loops in place of 50
-    if [ "$1" = havlak ]; then f=havlak-short.lua; sed 's/inner_iterations, 50,/inner_iterations, 1,/' havlak.lua > "$f"; fi
     ../jones "$f" budget >"../$1.bodies"
     python3 ../../bench/budgets.py "$1" <"../$1.bodies" >"../$1.cost"
     rm -f "../aot/$1"
@@ -419,6 +422,7 @@ status=0
 for job in $jobs; do wait "$job" || status=1; done
 [ "$status" = 0 ] || exit 1
 (cd ../.. && python3 bench/budgets.py --costs target/qx.trace target/lua.trace target/js.trace >target/system.cost)
+(cd ../.. && python3 bench/budgets.py --binary target/qx target/quench target/aot/*)
 # A finished program holds only what it reaches: neither the parser nor mix.
 # A finished program knows what its objects hold: closing one runtime function whose result says that made CD 3 times slower and Richards 12 times.
 # The loop and the print in front must not end what is done ahead, nor that all stands in a function: that made Richards 40 times slower.

@@ -6,8 +6,8 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bench"))
-from budgets import EVENT, compare_costs, overrun, peak_events
-from goals import Gap, choices, performance
+from budgets import BODY, EVENT, BudgetMiss, check, check_binary, check_costs, compare_costs, overrun, peak_events
+from goals import Gap, choices, compare, performance
 
 
 class Goals(unittest.TestCase):
@@ -16,6 +16,16 @@ class Goals(unittest.TestCase):
                                  ("js", "aot", 6), ("lua", "default", 6)]:
             gaps = performance(suite, mode, (3, 5, rss + 1), (4, 10, 8))
             self.assertEqual([g.excess for g in gaps], [0, 0, 1024])
+
+    def test_startup_control(self):
+        definitions = []
+        with patch("builtins.print"):
+            passed = compare("lua", "p", "aot", ["ref"], (3, 8, 8), [(4, 4, 8)],
+                             definitions, startup_bytes=7000)
+        self.assertEqual(passed, [True, False, False])
+        self.assertIn("(def (p-aot-init-run-ns saved) (max 0 (- 1000000 saved)))", definitions)
+        self.assertIn("(def (p-aot-init-rss-bytes saved) (max 0 (- 856 saved)))", definitions)
+        self.assertIn("(def (p-aot-rss-bytes saved) (max 0 (- 2048 saved)))", definitions)
 
     def test_signed_saving(self):
         definitions = []
@@ -78,6 +88,71 @@ class Goals(unittest.TestCase):
             self.assertTrue(any("bind-total-visits-left pick" in line and "1 99999" in line
                                 for line in definitions))
             self.assertIn("compiler-progress", definitions[-1])
+
+    @patch("budgets.platform.machine", return_value="arm64")
+    @patch("builtins.print")
+    def test_body_expansion(self, output, machine):
+        def pair(source=1, visits=1630, rows=96, instructions=77):
+            return b"".join(BODY.pack(0, mode, source, visits, rows, 4 * instructions)
+                            for mode in (1, 0))
+
+        check("bounce", pair())
+        for metric, excess in [("row visits", dict(visits=1631)), ("residual rows", dict(rows=97)),
+                               ("ARM64 instructions", dict(instructions=78))]:
+            definitions = []
+            with self.assertRaisesRegex(ValueError, metric + " #0 .*per-source"):
+                check("bounce", pair(**excess), definitions)
+            self.assertTrue(any("event-2-per-source" in d for d in definitions))
+        with self.assertRaisesRegex(ValueError, "source rows"):
+            check("bounce", pair(source=0))
+
+    @patch("budgets.platform.system", return_value="Darwin")
+    @patch("budgets.platform.machine", return_value="arm64")
+    @patch("builtins.print")
+    def test_distributed_cost(self, output, machine, system):
+        # Every individual event fits. Only the combined cost crosses the limit.
+        with TemporaryDirectory() as root:
+            path = Path(root) / "bounce-default.trace"
+            for slots, links, metric in [(303, 74, None), (304, 74, "total-registers"),
+                                         (303, 75, "total-relocations")]:
+                path.write_bytes(EVENT.pack(2, 1, 40, 350, slots) * 4 +
+                                 EVENT.pack(3, 1, 40, 20, 8) +
+                                 EVENT.pack(5, 1, 512, 768, links) * 5)
+                if metric:
+                    with self.assertRaisesRegex(ValueError, metric):
+                        check_costs(path)
+                else:
+                    check_costs(path)
+
+            # Moving work from the initial visit to a revisit changes no total.
+            with patch.object(Path, "read_text", return_value="bounce-default facts 2 100 100 40 70 5 5"):
+                path.write_bytes(EVENT.pack(4, 1, 50, 4, 4) * 2)
+                check_costs(path)
+                path.write_bytes(EVENT.pack(4, 1, 49, 4, 4) + EVENT.pack(4, 1, 51, 4, 4))
+                with self.assertRaisesRegex(ValueError, "repeat-visits 51 exceeds 50"):
+                    check_costs(path)
+
+    @patch("budgets.platform.system", return_value="Darwin")
+    @patch("budgets.platform.machine", return_value="arm64")
+    @patch("builtins.print")
+    def test_binary_and_unreached_budgets(self, output, machine, system):
+        with TemporaryDirectory() as root:
+            small = Path(root) / "small"
+            small.write_bytes(b"\0" * 100)
+            check_binary(small, limit=200)
+            big = Path(root) / "big"
+            big.write_bytes(b"\0" * 300)
+            with self.assertRaises(BudgetMiss):
+                check_binary(big, limit=200)
+
+            dead = Path(root) / "dead.trace"
+            dead.write_bytes(EVENT.pack(5, 1, 1000, 1000, 0) +
+                             EVENT.pack(6, 1, 800, 800, 0))
+            baseline = ("dead print 1 1000 1000 0 1000 1000 0\n"
+                        "dead reach 1 800 800 0 800 800 0\n")
+            with patch.object(Path, "read_text", return_value=baseline):
+                with self.assertRaisesRegex(BudgetMiss, "unreached-text-bytes"):
+                    check_costs(dead)
 
     def test_body(self):
         self.assertIsNone(overrun("rows", 10, 8))

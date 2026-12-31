@@ -101,7 +101,7 @@ cannot turn an observation into a proof.
 
 ## Inventory and direction
 
-The [proof inventory](bench/PROOFS.md) tracks 68 applied ideas with executable
+The [proof inventory](bench/PROOFS.md) tracks 71 applied ideas with executable
 examples, row counts and counterexamples. Use it to distinguish a missing
 local rule from a fact lost between the caller and the operation.
 
@@ -410,3 +410,37 @@ Event numbers identify work within a trace and can move when an
 optimization removes a call. An unreadable trace or a missing phase
 invalidates the selection. Use separate runtime measurements to check
 the price paid by the resulting programs.
+
+### What fits if the benchmark body disappears?
+
+The runtime runners retain the original build's zero-invocation peak
+RSS and median startup time. The generated `-init-rss-bytes` and
+`-init-run-ns` definitions apply the full workload limits to that
+control. For example, `(splay-js-default-init-rss-bytes-unit 0 0 2560000)`
+asks how many additional bytes each element can occupy if startup
+stays unchanged and no other work needs memory. A negative result
+means the control alone exceeds the target. Scores and build choices
+still use the full workloads.
+
+### Hard budgets
+
+[Image policy](qc/qx/blocks.qc) defines the ceilings shared by QX
+and Quench. A breach terminates compilation even without `--costs`.
+No optional retry can suppress it. The finer per-program limits in
+[the budget gate](bench/budgets.py) still apply independently.
+
+| Scope | Hard maximum |
+| --- | ---: |
+| One mix walk including retries | 8,388,608 visits |
+| Whole-program fact searches combined | 134,217,728 visits |
+| One ordinary printer dispatch, including fused rows | 1,024 emitted bytes |
+| One printed or reached block, including aligned data | 524,288 bytes |
+| Relocations per block | 8,192 |
+
+The visit limits reuse the existing large-walk and search allowances.
+The printer ceilings are initial engineering choices. The measured
+macOS arm64 corpus included blocks around 197 KB and relocation
+counts above 3,000. These bounds can reject a legitimate outlier.
+Use the reported identifier, spend and ceiling to reduce the case
+and test its cause. For a printer row, the identifier is local to
+the body. Structural branches are charged through the block.

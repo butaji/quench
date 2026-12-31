@@ -171,7 +171,8 @@
 ;; Where nothing else holds, a table lies in the region.
 (def (table-fate pc x n)
   (if (and (= (runs pc) lua-table) (= (load8 (fate pc) 0) DIES))
-    (let (f (fn n) at (+ (fn-constants f) (* 8 (pool-place (last-put f (row-b pc) pc))))) (do (need-block B-REGION) (store8 at 0 (| (load8 at 0) IN-REGION))))))
+    (let (f (fn n) at (+ (fn-constants f) (* 8 (pool-place (last-put f (row-b pc) pc)))))
+      (if (not (and JS (= (tag-of (loadv at 0)) T-MANY))) (do (need-block B-REGION) (store8 at 0 (| (load8 at 0) IN-REGION)))))))
 ;; It ends where its number is loaded again for the rows that close it.
 (closed (round-here pc x n)
   (if (= (row-op pc) lua-mark)

@@ -700,3 +700,78 @@ bounds from the control at 49e2c20897 and the new search policy.
 It selected build 1 for progress and returned -1 for a solution.
 The two peak visit misses closed without worsening another measured
 shortfall. Treat that as evidence about these compiler costs only.
+
+### 69. Run the same goal with the work removed
+
+Reuse zero-invocation launches. Keep the maximum RSS the launcher
+already reports, and compare that and median startup time with the
+full workload's memory and time limits. These are conditional estimates.
+Startup runs separately and can have a higher peak than a full run.
+Never subtract this control from the scored measurements.
+
+On macOS arm64, the peak before invoking Bounce, List, Mandelbrot,
+Permute, Queens, Sieve and Towers already exceeded their AOT RSS
+targets against the shared C++ harness. A QC image with just
+`(def (main sp) 0)` also exceeded those seven limits at 1,441,792
+bytes across five launches. Investigate image and launch costs first.
+Storage left 24,576 bytes at startup but exceeded its full target by
+155,648 bytes. This points to a different experiment with allocations.
+
+For JS Splay default, startup used 1,949,696 bytes against a full
+limit of 17,170,432 bytes (Node and Bun 1.4.4). Under that estimate,
+even giving all remaining room to 2,560,000 payload elements allows
+five whole bytes each. The full peak was 149,422,080 bytes. This
+motivates testing sharing or elision with explicit observability
+proofs. It does not establish that all elements must be stored.
+
+### 70. Keep discarded computation on the bill
+
+A speculative call can rewind its working rows. It cannot refund row
+visits. Fail mix at the first visit beyond VISIT-BUDGET, including
+discarded trials. Check SEARCH-BUDGET after every completed function
+walk across all searches of a program. The restart estimate from 63
+and 67 can underpredict. The hard check rejects the compilation before
+using an incomplete proof. Both checks run without a cost trace.
+
+### 71. Attribute emitted bytes before the block hides them
+
+The four output cursors grow downward. Their sum before an ordinary
+printer dispatch minus the sum afterward counts net emitted bytes
+across all four paths. Fused operations pay together. Structural
+control flow and nested bodies are checked at block granularity.
+Check packed block bytes and relocation count independently when
+printing and again when a block becomes reachable. The latter also
+covers prebuilt blocks. A small block can have excessive relocations.
+
+The five rejection probes in tests/jones.qc exercise the first
+over-limit visit, search charge, operation and relocation. Packed
+blocks are aligned to eight bytes, so a one-byte excess costs eight.
+The corresponding exact-boundary probes succeed. Each failure prints
+the local row or function number, observed count and bound, followed
+by the component and units.
+
+### 72. Bound expansion of each input and cumulative component work
+
+The Apple M4 samples at `828b6abe64` add limits without changing
+older limits. In `bench/budgets.py` each projection triple records
+peak, total and maximum ratio to source rows rounded up. Bound each
+body independently at 125% of the sampled rate times its own input
+rows, rounded down. Apply this to row visits, residual rows and
+ARM64 instructions. Check that both projections report the same
+positive source length. A one-row Bounce input may leave at most
+96 rows, even though the largest observed body had 6,223.
+
+In `bench/costs.txt`, the three totals after the event count for
+initial, open and bind are visits, rows and register slots. For
+print and reach they are instruction bytes, block bytes and
+relocations. For facts these three columns are total visits,
+maximum visits to one source function and total visits after the
+first walk of each function. The last three columns are still the
+individual peaks. A register slot count measures compiler demand,
+not physical registers or resident bytes.
+
+The same native 25% allowance applies. The extra checks run on
+existing records with no new runtime counters. The 20 paired projection
+files and 43 phase traces used for calibration included
+26 existing JS phase overruns. Rechecking the same inputs preserved
+every failure. Use `--gaps` to inspect the required reductions.
