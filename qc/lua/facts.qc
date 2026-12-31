@@ -1279,9 +1279,15 @@
 (def (args-away t i n) (rec go (k 1) (if (<= k (if (< n 0) 1 n)) (do (got-away (argument t i k)) (go (+ k 1))))))
 
 ;; What it gave: v, with all that is known of it, or NEVER: nobody gets here, as far as is known by now.
-;; The function K, 0 or 1, of the two that s stands for, or -1.
-(def (one-of-two s k)
-  (if (and (= (many-in s) 2) (= (& (being-at s 0) 255) K-FN) (= (& (being-at s 1) 255) K-FN) (one-of (being-at s 0)) (one-of (being-at s 1))) (>> (being-at s k) 8) -1))
+;; The function K (0..3) of at most 4 that s stands for, or -1.
+;; Three or four targets are only split when their combined rows are small.
+(def (one-of-few s k)
+  (let (m (many-in s))
+    (if (and (>= m 2) (<= m 4) (< k m)
+             (rec ok (i 0 rows 0)
+               (if (= i m) (or (= m 2) (<= rows 128))
+                 (let (f (being-at s i)) (and (= (& f 255) K-FN) (one-of f) (ok (+ i 1) (+ rows (fn-count (fn (>> f 8))))))))))
+      (>> (being-at s k) 8) -1)))
 (def (most-taken s)
   (if (< (many-in s) 2) -1
     (rec go (i 0 n 0) (if (= i (many-in s)) n (let (f (being-at s i)) (if (and (= (& f 255) K-FN) (one-of f)) (go (+ i 1) (max n (fn-params (fn (>> f 8))))) -1))))))
@@ -1294,7 +1300,7 @@
   (if (< what -1) (const (aot-blocks what) INT)
     (= what F-SLOT-TYPE) (const ANY-SHAPE INT)
     (= what F-BOOL) (const (if (range v TRUE FALSE) 1 0) INT)
-    (= what F-CALLEE) (const (if (= (lo base) 3) (and (known v) (= (lo v) lib-find)) (= (lo base) 2) (most-taken (seen-what v)) (one-of-two (seen-what v) (lo base))) INT)
+    (= what F-CALLEE) (const (let (k (lo base)) (if (= k 3) (and (known v) (= (lo v) lib-find)) (= k 2) (most-taken (seen-what v)) (one-of-few (seen-what v) (if (>= k 4) (- k 2) k)))) INT)
     (= what F-ROUND) (if (load8 PROVING 0) base (const (if (and (known v) (< (lo v) 0)) (aot-blocks (lo v)) (and (known v) (= (load1 (+ ROUNDS (lo v)) 0) PROVED))) INT))
     (= what F-BEHIND) (const (methods-behind (seen-what base) (key-in v)) INT)
     (= what F-BEHELD) (beheld (seen-what base) v)
