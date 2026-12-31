@@ -57,7 +57,9 @@ fn Layout.child(l: Layout,id: u64) -> Layout {
     next
 }
 
-enum Slots { Inline(V,V), Wide(Vec<V>) }
+// Named records and dense sequences share one payload. A sequence
+// acquires separate named storage only when the two coexist.
+enum Slots { Inline(V,V), Wide(Vec<V>), Indexed(Vec<V>,Option<Box<Vec<V>>>) }
 
 struct Fields {
     layout: u64 = 0, values: Slots = .Inline(.Nil,.Nil),
@@ -67,7 +69,11 @@ struct Fields {
 fn Slots.read(s: Slots, slot: u64) -> V {
     match s {
         .Inline(a,b) => if slot == 0 { a } else { b },
-        .Wide(v) => v[slot]
+        .Wide(v) => v[slot],
+        .Indexed(_,names) => {
+            let .Some(cell) = names else { assert false; return .Nil }
+            cell.view()[slot]
+        }
     }
 }
 
@@ -78,9 +84,30 @@ fn Slots.store(mut s: Slots, slot: u64, v: V) {
                 0 => .Inline(v,b), 1 => .Inline(a,v), _ => .Wide([a,b,v])
             }
         },
-        .Wide(values) => {
-            if slot == values.len() { values.push(v) } else { values[slot] = v }
-            s = .Wide(move values)
+        .Wide(values) => { store_at(mut values,slot,v); s = .Wide(move values) },
+        .Indexed(items,names) => {
+            let cell = match move names { .Some(c) => move c, .None => Box.new(Vec.new<V>()) }
+            let values = cell.take()
+            store_at(mut values,slot,v)
+            cell.set(move values)
+            s = .Indexed(move items,.Some(move cell))
+        }
+    }
+}
+
+@inline(always)
+fn store_at(mut values: Vec<V>,i: u64,v: V) {
+    if i == values.len() { values.push(v) } else { values[i] = v }
+}
+
+fn Slots.take_names(mut s: Slots) -> Slots {
+    let old = std.mem.replace<Slots>(mut s,.Inline(.Nil,.Nil))
+    match move old {
+        .Inline(a,b) => .Inline(a,b),
+        .Wide(values) => .Wide(move values),
+        .Indexed(items,names) => {
+            s = .Indexed(move items,.None)
+            match move names { .Some(cell) => .Wide(cell.into_inner()), .None => .Inline(.Nil,.Nil) }
         }
     }
 }
@@ -137,7 +164,7 @@ fn VM.remove_field(mut m: VM,i: u64,key: V) {
     if key is .Text(id) && id < m.static_names {
         let old = m.heap[i].fields.layout
         let names = m.layouts[old].names.clone()
-        let old_values = std.mem.replace<Slots>(mut m.heap[i].fields.values,.Inline(.Nil,.Nil))
+        let old_values = m.heap[i].fields.values.take_names()
         m.heap[i].fields.layout = 0
         for slot in 0..names.len() {
             let name = names[slot]

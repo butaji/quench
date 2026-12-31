@@ -42,8 +42,8 @@ fn VM.exec_regex(mut m: VM, receiver: V, arg: V) -> V fails { Fault } {
     for group in groups {
         if group is .Some(span) {
             let v = intern(mut m.pool,text[span.lo..span.hi].clone())
-            m.heap[j].items.push(v)
-        } else { m.heap[j].items.push(.Nil) }
+            m.heap[j].append(v)
+        } else { m.heap[j].append(.Nil) }
     }
     out
 }
@@ -82,7 +82,7 @@ fn VM.regex_method(mut m: VM,id: u64,receiver: V,a: V,b: V) -> V fails { Fault }
     let j = object(out)?
     for part in parts {
         let item = intern(mut m.pool,part)
-        m.heap[j].items.push(item)
+        m.heap[j].append(item)
     }
     out
 }

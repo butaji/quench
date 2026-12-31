@@ -6,7 +6,7 @@ namespace quench
 enum Behavior { Plain, Array(u64,u64), Regex(u64,u64), Callable(V) }
 
 struct Table {
-    behavior: Behavior = .Plain, flags: Option<Box<Flags>> = .None, items: Vec<V> = [],
+    behavior: Behavior = .Plain, flags: Option<Box<Flags>> = .None,
     fields: Fields = Fields {}, parent: V = .Nil
 }
 
@@ -124,7 +124,7 @@ fn VM.step(mut m: VM, op: Op, frame: u64) fails { Fault } {
             let args = m.stack.slice(base+2,base+1+count)
             m.array()
             let index = object(m.stack[m.stack.len()-1])?
-            m.heap[index].items = move args
+            m.heap[index].install(move args)
         },
         .Keys => m.keys()?,
         .Push(v) => m.stack.push(v),

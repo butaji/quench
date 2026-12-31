@@ -27,10 +27,13 @@ fn Live.trace(mut live: Live, m: VM) {
         if v is .Obj(i) {
             if m.heap[i].behavior is .Callable(f) { live.mark(f) }
             live.mark(m.heap[i].parent)
-            for item in m.heap[i].items { live.mark(item) }
             match m.heap[i].fields.values {
                 .Inline(a,b) => { live.mark(a); live.mark(b) },
-                .Wide(values) => { for item in values { live.mark(item) } }
+                .Wide(values) => { for item in values { live.mark(item) } },
+                .Indexed(items,names) => {
+                    for item in items { live.mark(item) }
+                    if names is .Some(cell) { for item in cell.view() { live.mark(item) } }
+                }
             }
             if m.heap[i].fields.sparse is .Some(dict) {
                 dict.view().for_each { k, item => live.mark(k); live.mark(item) }

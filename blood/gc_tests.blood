@@ -23,5 +23,19 @@ test "packed storage is lazy, reused and released when a slot widens" {
     assert std.perf.heap_allocs() == before
     table.put(1,.Num(5))
     assert table.flags is .None
-    assert table.items[0] == .Bool(false) && table.items[1] == .Num(5)
+    assert table.at(0) == .Bool(false) && table.at(1) == .Num(5)
+}
+
+test "detaching and deleting named fields preserve both sets of references" {
+    provide { Native, std.Unsafe } {
+        let src = "var a=[1,2]; a.x={v:3}; a.push({v:4}); a.y={v:5}; a.z={v:6}; delete a.y; for(var i=0;i<500;i++){var t={x:i};} print(a.x.v+a.z.v+a.pop().v+a[1]);"
+        assert evaluate(src,true,false)? == "15\n"
+    }
+}
+
+test "packed widening preserves a wide record and later field writes" {
+    provide { Native, std.Unsafe } {
+        let src = "local t={a=2,b=3,c=4} t[1]=true t[2]={x=5} t.d=6 t.c=7 print(t.a+t.b+t.c+t.d+t[2].x)"
+        assert evaluate(src,false,false)? == "23\n"
+    }
 }

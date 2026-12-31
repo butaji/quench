@@ -33,18 +33,18 @@ fn VM.length(m: VM, i: u64) -> u64 {
     let id = m.heap[i].backing()
     if id != 0 { return m.pool.arrays[id-1].len() }
     if m.heap[i].flags is .Some(bits) { return bits.view().count }
-    m.heap[i].items.len()
+    m.heap[i].count()
 }
 fn VM.element(m: VM, i: u64, index: u64) -> V {
     let id = m.heap[i].backing()
     if id != 0 { return m.pool.arrays[id-1][index] }
     if m.heap[i].flags is .Some(bits) { return bits.view().read(index) }
-    m.heap[i].items[index]
+    m.heap[i].at(index)
 }
 fn VM.detach(mut m: VM, i: u64) {
     let .Array(extent,id) = m.heap[i].behavior else { return }
     if id == 0 { return }
-    m.heap[i].items = m.pool.arrays[id-1].clone()
+    m.heap[i].install(m.pool.arrays[id-1].clone())
     m.heap[i].behavior = .Array(extent,0)
 }
 
@@ -66,14 +66,58 @@ fn Table.write_flags(mut t: Table,start: u64,end: u64,step: u64,value: bool) {
 
 // Packed arrays widen once on the first non-boolean write.
 fn Table.put(mut t: Table, i: u64, v: V) {
-    if t.items.is_empty() && !(t.behavior is .Array(_,_)) && v is .Bool(b) {
+    if t.count() == 0 && !(t.behavior is .Array(_,_)) && v is .Bool(b) {
         t.write_flags(i,i+1,1,b)
         return
     }
     if t.flags.take() is .Some(cell) {
         let bits = cell.view()
-        t.items = Vec.with_capacity<V>(bits.count+1)
-        for j in 0..bits.count { t.items.push(bits.read(j)) }
+        let values = Vec.with_capacity<V>(bits.count+1)
+        for j in 0..bits.count { values.push(bits.read(j)) }
+        store_at(mut values,i,v)
+        t.install(move values)
+        return
     }
-    if i == t.items.len() { t.items.push(v) } else { t.items[i] = v }
+    if !(t.fields.values is .Indexed(_,_)) { t.install([v]); return }
+    match move t.fields.values {
+        .Indexed(items,names) => {
+            store_at(mut items,i,v)
+            t.fields.values = .Indexed(move items,move names)
+        },
+        _ => { assert false; t.fields.values = .Inline(.Nil,.Nil) }
+    }
+}
+
+@inline(always)
+fn Table.count(t: Table) -> u64 {
+    if t.fields.values is .Indexed(items,_) { items.len() } else { 0 }
+}
+
+@inline(always)
+fn Table.at(t: Table,index: u64) -> V {
+    let .Indexed(items,_) = t.fields.values else { assert false; return .Nil }
+    items[index]
+}
+
+fn Table.install(mut t: Table, move items: Vec<V>) {
+    let names: Option<Box<Vec<V>>> = match move t.fields.values {
+        .Inline(a,b) => if t.fields.layout == 0 { .None } else { .Some(Box.new<Vec<V>>([a,b])) },
+        .Wide(values) => .Some(Box.new(move values)),
+        .Indexed(_,prior) => move prior
+    }
+    t.fields.values = .Indexed(move items,move names)
+}
+
+fn Table.append(mut t: Table,v: V) { t.put(t.count(),v) }
+
+fn Table.pop_item(mut t: Table) -> V {
+    if t.count() == 0 { return .Nil }
+    match move t.fields.values {
+        .Indexed(items,names) => {
+            let value = (try items.pop()).ok() ?? V.Nil
+            t.fields.values = .Indexed(move items,move names)
+            value
+        },
+        _ => { assert false; t.fields.values = .Inline(.Nil,.Nil); .Nil }
+    }
 }

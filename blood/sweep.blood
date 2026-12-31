@@ -78,9 +78,9 @@ fn Table.seek(t: Table,start: u64,end: u64,stride: u64) -> Option<u64> {
             while i < end && !flags.test(i) { i += stride }
         }
     } else {
-        if end > t.items.len() { return .None }
+        if end > t.count() { return .None }
         while i < end {
-            let .Bool(value) = t.items[i] else { return .None }
+            let .Bool(value) = t.at(i) else { return .None }
             if value { break }
             i += stride
         }
@@ -109,11 +109,17 @@ fn Flags.fill(mut flags: Flags,start: u64,end: u64,stride: u64,value: bool) {
 @inline(always)
 fn Table.fill(mut t: Table,start: u64,end: u64,stride: u64,value: bool) -> bool {
     if t.backing() != 0 { return false }
-    if t.behavior is .Array(_,_) || !t.items.is_empty() {
-        if end > t.items.len() { return false }
-        let i = start
-        while i < end { t.items[i] = .Bool(value); i += stride }
-        return true
+    if t.behavior is .Array(_,_) || t.count() != 0 {
+        if end > t.count() { return false }
+        match move t.fields.values {
+            .Indexed(items,names) => {
+                let i = start
+                while i < end { items[i] = .Bool(value); i += stride }
+                t.fields.values = .Indexed(move items,move names)
+                return true
+            },
+            _ => { assert false; t.fields.values = .Inline(.Nil,.Nil); return false }
+        }
     }
     let count = if t.flags is .Some(cell) { cell.view().count } else { 0u64 }
     if end > count && (stride != 1 || start > count || t.fields.sparse.is_some()) { return false }

@@ -22,13 +22,13 @@ fn VM.js_host(mut m: VM, id: u64, base: u64, count: u64) -> V fails { Fault } {
         "pop" => {
             let i = object(receiver)?
             m.detach(i)
-            (try m.heap[i].items.pop()).ok() ?? .Nil
+            m.heap[i].pop_item()
         },
         "push" => {
             let i = object(receiver)?
             m.detach(i)
-            for j in 1..count { m.heap[i].items.push(m.stack[base+j]) }
-            .Num(m.heap[i].items.len().to_i64())
+            for j in 1..count { m.heap[i].append(m.stack[base+j]) }
+            .Num(m.heap[i].count().to_i64())
         },
         "String" | "Error" => { let s = render(m.pool,a); intern(mut m.pool,s) },
         "exec" => m.exec_regex(receiver,a)?,
@@ -118,7 +118,7 @@ fn VM.keys(mut m: VM) fails { Fault } {
     }
     m.array()
     let id = object(m.stack[m.stack.len()-1])?
-    m.heap[id].items = move items
+    m.heap[id].install(move items)
 }
 
 fn js_float(pool: Pool,v: V) -> f64 fails { Fault } {
@@ -134,7 +134,7 @@ fn VM.split(mut m: VM, text: V, delimiter: V) -> V fails { Fault } {
     let i = object(array)?
     for piece in pieces {
         let v = intern(mut m.pool,piece)
-        m.heap[i].items.push(v)
+        m.heap[i].append(v)
     }
     array
 }
@@ -246,7 +246,7 @@ fn VM.new_array(mut m: VM,base: u64,count: u64,first: V) -> V fails { Fault } {
         if size < 0 || size > 0xffffffff { fail Fault { message: "invalid array length" } }
         m.heap[i].behavior = .Array(size.to_u64(),0)
     } else {
-        m.heap[i].items = m.stack.slice(base+1,base+count)
+        m.heap[i].install(m.stack.slice(base+1,base+count))
     }
     obj
 }
