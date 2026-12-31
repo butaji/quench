@@ -870,3 +870,22 @@ stopped at the register limit after 440 records of its first projection.
 Keep that a failure and still emit the measured phase gaps. Its AOT
 fact propagation spent 41,031,191 of 45,478,091 visits revisiting
 functions. The next question is which changed fact requires each walk.
+
+### 79. Ask how many changes a bound requires
+
+For every measured bound, QX can evaluate
+`(<name>-minimum saving fixed available)`. Give the net saving per
+occurrence, the one-time cost of the change, and the number of eligible
+occurrences. The result is the smallest count that closes the gap, zero
+if existing slack pays for the change, or −1 if the inputs are invalid
+or the available work cannot suffice. Use whole units of the same
+metric. Count only savings that can occur together.
+
+For example, at 7842818c85 one Havlak collection copied 5,768,088 bytes
+including 119,041 tables. The measured RSS target was 5,283,840 bytes.
+To fit just that live snapshot into the entire allowance, a change that
+saves eight bytes per table would need at least 60,531 eligible tables.
+Only 27,113 tables in that collection held an inline two-slot list.
+Saving one word in each could recover at most 216,904 bytes.
+A smaller graph still needs
+a separate peak RSS measurement including code and copying space.

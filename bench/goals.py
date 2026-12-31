@@ -31,6 +31,12 @@ class Gap:
                            f"(let (room (- removed fixed {need})) "
                            f"(if (or (<= count 0) (< removed 0) (> removed {int(self.actual)}) "
                            f"(< fixed 0) (> fixed {int(self.limit)}) (< room 0)) -1 (/ room count))))")
+        # Inverse question: how many identical savings must the rewrite reach?
+        # Divide before comparing to avoid overflowing a candidate's total.
+        definitions.append(f"(def ({name}-minimum saving fixed available) "
+                           f"(if (or (<= saving 0) (< fixed 0) (> fixed {int(self.limit)}) (< available 0)) -1 "
+                           f"(let (gap ({name} (- 0 fixed)) n (if gap (+ 1 (/ (- gap 1) saving)) 0)) "
+                           f"(if (<= n (min available (/ {int(self.actual)} saving))) n -1))))")
         return need <= 0
 
     def describe(self):

@@ -57,8 +57,8 @@ class Goals(unittest.TestCase):
         gaps = performance("lua", "default", (1, 0.0000015, 1), (4, 0.000002, 4))
         self.assertTrue(gaps[0].define(definitions, "p"))
         self.assertFalse(gaps[1].define(definitions, "p"))
-        self.assertIn("(- -2000000 saved)", definitions[0])
-        self.assertIn("(- 1 saved)", definitions[2])
+        self.assertIn("(- -2000000 saved)", "\n".join(definitions))
+        self.assertIn("(- 1 saved)", "\n".join(definitions))
 
     def test_replacement(self):
         definitions = []
@@ -69,7 +69,7 @@ class Goals(unittest.TestCase):
     def test_all_oversized_events(self):
         definitions = []
         peak_events(definitions, "p", "peak-rows", 4, [6, 5, 9])
-        self.assertEqual(definitions[::2], ["(def (p-event-1-peak-rows saved) (max 0 (- 1 saved)))",
+        self.assertEqual([d for d in definitions if " saved)" in d], ["(def (p-event-1-peak-rows saved) (max 0 (- 1 saved)))",
                                        "(def (p-event-3-peak-rows saved) (max 0 (- 4 saved)))"])
 
     def test_search(self):
@@ -86,6 +86,12 @@ class Goals(unittest.TestCase):
         choices(definitions, "q", ["base", "fast", "balanced"], trials)
         definitions.append("""(def (main sp)
           (if (and (= (q-solution) -1) (= (q-progress) 2)
+                   (= (p-run-ns-minimum 2 0 3) 3) (= (p-run-ns-minimum 2 0 2) -1)
+                   (= (p-run-ns-minimum 2 1 3) 3) (= (p-run-ns-minimum 2 2 3) -1)
+                   (= (p-run-ns-minimum 16 0 1) -1) (= (p-run-ns-minimum 0 0 4) -1)
+                   (= (p-run-ns-minimum 3 0 9223372036854775807) 2)
+                   (= (p-run-ns-minimum 1 -1 10) -1) (= (p-run-ns-minimum 1 0 -1) -1)
+                   (= (p-rss-bytes-minimum 1 2 0) 0) (= (p-rss-bytes-minimum 1 3 1) 1)
                    (= (p-run-ns-unit 12 1 3) 2) (= (p-run-ns-unit 5 0 1) 0)
                    (= (p-run-ns-unit 4 0 1) -1) (= (p-run-ns-unit 16 0 1) -1)
                    (= (p-run-ns-unit 8 0 0) -1) (= (p-rss-bytes-unit 0 0 1) 2)) 0 1))""")
