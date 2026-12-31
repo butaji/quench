@@ -288,7 +288,10 @@
 (def (indexed-within? m)
   (or (base-0? m)
       (let (p (fact-of-both m INDEXED))
-        (and (some? p) (not (lost? m)) (not (some? (fact-of-both m ANY-KEY))) (>= (load8 p 16) (- LIST-BASE HALF)) (<= (load8 p 24) (- MOST-WITHIN JS HALF))))))
+        (and (some? p) (not (lost? m)) (not (some? (fact-of-both m ANY-KEY))) (>= (load8 p 16) (- LIST-BASE HALF)) (<= (load8 p 24) (- MOST-WITHIN JS HALF)) (surely-filled? m (+ (load8 p 24) HALF JS))))))
+;; The largest key of all lists of one kind says little of each: one of 6,000 and a hundred of 70 would all get 6,000. So room for many is there from the start only if a loop fills it.
+(def FEW-WITHIN 256)
+(def (surely-filled? m most) (or (<= most FEW-WITHIN) (>= (load8 (fact-of-both m COVER) 24) (- most 1))))
 ;; A reserved element can still be absent when __newindex receives the write.
 (rare (redirected? m) (and (not JS) (table-being m) (let (meta (fact-of-both m META)) (and (holds? m META) (not (lacks? (being-in meta) (int (loadv ROOTS R-NEWINDEX))))))))
 (closed (room-within m)
