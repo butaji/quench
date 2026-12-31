@@ -1190,6 +1190,7 @@
 (closed (walked n)
   (let (kept (load8 OWN-AT 0))
     (residual (specialized-entry n) 0 1 (fn n))
+    (if (load8 COST-FD 0) (record-cost 4 n (load8 ROWS-DONE 0) (load8 KNOWN-COUNT 0) (>> (load8 ASKERS-TOP 0) 4)))
     (if (<= (load8 RESULT-LO 0) (load8 RESULT-HI 0))
       (do (join! (gives n) (load8 RESULT-LO 0) (load8 RESULT-HI 0) (if (and (= (load8 RESULT-LO 0) (load8 RESULT-HI 0)) (= (load8 RESULT-LO 0) (int (loadv ROOTS R-NOTHING)))) NOTHING (load8 RESULT-WHAT 0))) (if (away? n) (away (load8 RESULT-WHAT 0)))))
     (store8 OWN-AT 0 kept)))

@@ -1,4 +1,5 @@
 """Check the two Jones projections. Each record describes one printed body."""
+from pathlib import Path
 import platform
 import struct
 import sys
@@ -65,8 +66,79 @@ def check(name, data):
         raise ValueError("\n".join(errors))
 
 
+# One event at a boundary the compiler already visits. A fact walk has
+# no output rows. A reached block may have been printed in an earlier build.
+EVENT = struct.Struct("<5Q")
+PHASE = ("", "initial", "open", "bind", "facts", "print", "reach")
+
+
+def costs(path):
+    data = path.read_bytes()
+    if not data or len(data) % EVENT.size:
+        raise ValueError(f"{path} missing or truncated costs")
+    groups = {}
+    for kind, n, a, b, c in EVENT.iter_unpack(data):
+        if not 0 < kind < len(PHASE) or (kind >= 5 and a > b):
+            raise ValueError(f"{path} invalid event {kind} at #{n}")
+        groups.setdefault(PHASE[kind], []).append((a, b, c, n))
+    for phase, rows in groups.items():
+        names = ("visits", "rows", "registers")
+        if phase in ("print", "reach"):
+            names = ("text-bytes", "block-bytes", "relocations")
+        elif phase == "facts":
+            names = ("visits", "facts", "readers")
+        metrics = [("count", len(rows), None),
+                   ("total-" + names[0], sum(r[0] for r in rows), None)]
+        if phase == "facts":
+            # Only here are repeated IDs stable source functions. Other
+            # phases reuse temporary slots. Facts and readers are gauges.
+            work = {}
+            for visits, _, _, n in rows:
+                work[n] = work.get(n, 0) + visits
+            heavy = max(work, key=work.get)
+            metrics.append(("per-function-visits", work[heavy], heavy))
+        else:
+            metrics.append(("total-" + names[1], sum(r[1] for r in rows), None))
+        for i, name in enumerate(names):
+            peak = max(rows, key=lambda r: r[i])
+            metrics.append(("peak-" + name, peak[i], peak[3]))
+        yield phase, metrics
+
+
+def check_costs(path, report=False):
+    measured = dict(costs(path))
+    expected = {}
+    if not report:
+        for line in Path(__file__).with_name("costs.txt").read_text().splitlines():
+            label, phase, *values = line.split()
+            if label == path.stem:
+                expected[phase] = list(map(int, values))
+        if measured.keys() != expected.keys():
+            raise ValueError(f"{path} unexpected or missing phases {measured.keys() ^ expected.keys()}")
+    errors = []
+    for phase, metrics in measured.items():
+        print(path.stem, phase, *(f"{key}={value}" + ("" if n is None else f"@#{n}")
+                                 for key, value, n in metrics))
+        if report or (platform.system(), platform.machine()) != ("Darwin", "arm64"):
+            continue
+        baseline = expected[phase]
+        if len(baseline) != len(metrics):
+            raise ValueError(f"{path} incomplete {phase} budget")
+        for (key, value, n), old in zip(metrics, baseline):
+            limit = old * 5 // 4
+            if value > limit:
+                where = "" if n is None else f" at #{n}"
+                errors.append(f"{path} {phase} {key}{where} {value} exceeds {limit} (was {old})")
+    if errors:
+        raise ValueError("\n".join(errors))
+
+
 if __name__ == "__main__":
     try:
-        check(sys.argv[1], sys.stdin.buffer.read())
+        if sys.argv[1] in ("--costs", "--report"):
+            for path in sys.argv[2:]:
+                check_costs(Path(path), sys.argv[1] == "--report")
+        else:
+            check(sys.argv[1], sys.stdin.buffer.read())
     except ValueError as error:
         sys.exit(str(error))

@@ -10,7 +10,7 @@ import subprocess
 import tempfile
 from time import perf_counter
 
-from budgets import BASE, check as check_budget
+from budgets import BASE, check_costs, check as check_budget
 
 programs = "richards deltablue crypto raytrace earley-boyer regexp splay navier-stokes".split()
 # This workload publishes its grid to an empty callback and has no built-in check.
@@ -45,19 +45,27 @@ def run(command):
 
 
 def check(source, app, expected, mode):
-    js = "target/quench-js"
+    js = ["target/quench-js"]
+    label = app.name + "-js"
+    measure = args.budgets and label in BASE and mode != "no-jit"
+    if measure:
+        trace = Path("target") / f"{label}-{mode}.trace"
+        js.extend(["--costs", trace])
     build = ""
     if mode == "aot":
         start = perf_counter()
-        run([js, "aot", source, app])
+        run([*js, "aot", source, app])
         build = f" build {perf_counter() - start:.3f} s"
         command = [app]
     else:
-        command = [js, "--no-jit", source] if mode == "no-jit" else [js, source]
+        command = [*js, "--no-jit", source] if mode == "no-jit" else [*js, source]
     start = perf_counter()
     if run(command) != expected:
         raise RuntimeError("output differs from Node")
-    return f"run {(perf_counter() - start) * 1000:.2f} ms{build}"
+    elapsed = perf_counter() - start
+    if measure:
+        check_costs(trace)
+    return f"run {elapsed * 1000:.2f} ms{build}"
 
 
 parser = argparse.ArgumentParser(description=__doc__)
@@ -87,7 +95,7 @@ with tempfile.TemporaryDirectory(dir="target") as tmp:
             try:
                 timing = check(source, Path(tmp) / name, expected, mode)
                 print(name, mode, "ok", timing, flush=True)
-            except (RuntimeError, subprocess.TimeoutExpired) as error:
+            except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as error:
                 print(name, mode, error, flush=True)
                 failed = True
 raise SystemExit(int(failed))

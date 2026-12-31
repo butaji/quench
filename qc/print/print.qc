@@ -1427,6 +1427,8 @@
 
 ;; Calls stay with their block until its final placement.
 (def (print n) (print-code n 0))
+(def (block-cost event n b)
+  (if (load8 COST-FD 0) (record-cost event n (instruction-bytes b) (block-bytes b) (>> (load8 b 16) 45))))
 (def (print-code n source) (print-from n (fn n) source))
 (def (print-from n f source)
   (let (rows (fn-count f) params (fn-params f))
@@ -1435,7 +1437,7 @@
     (store8 PRINTED-ID 0 n)
     (print-text f rows params source)
     (if (short-jumps) (do (store8 PRINTED-ONCE 0 1) (rec go () (do (print-text f rows params source) (if (too-far) (do (clear-bytes AGAIN-AT (load8 AGAIN-COUNT 0)) (go)))))))
-    (placed (fn n) source)))
+    (let (b (placed (fn n) source)) (block-cost 5 n b) b)))
 ;; WHOLE NUMBERS THAT ARE ONLY THE BITS OF FLOATS live in a float register: all that writes one loads or moves a float, and all that reads it wants one.
 (def WRITTEN 1) (def AS-FLOAT 2) (def NOT-FLOAT 4)
 (def (float-read-op op) (or (u< (- op 40) 8) (u< (- op 49) 2)))

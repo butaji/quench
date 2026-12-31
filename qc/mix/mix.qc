@@ -2125,6 +2125,8 @@
     (let (k (max FIRST-OWN (load8 MIXED-TO 0)))
       (if (< k n) (do (store8 MIXED-TO 0 (+ k 1)) (if (fn-count (fn k)) (mixed k)) (go))))))
 ;; MIXED: function n is mixed after all that it calls. What a function calls that makes a new object can only be there to make room for it.
+(def (mix-cost event n f)
+  (if (load8 COST-FD 0) (record-cost event n (load8 ROWS-DONE 0) (fn-count f) (fn-registers f))))
 (def (mixed n)
   (let (f (fn n))
     (if (not (& (fn-notes f) VISITED))
@@ -2132,7 +2134,7 @@
         (note f VISITED)
         (if (= (& (fn-notes f) MEMBER) MEMBER) (mix-before n))
         (rec go (i 0) (if (< i (fn-count f)) (let (r (row-at (fn-rows f) i)) (if (callee r) (do (if (& (fn-notes f) MAKES) (note (fn (callee r)) GROWS)) (mixed (callee r)))) (go (+ i 1)))))
-        (residual f f 0 0)))))
+        (residual f f 0 0) (mix-cost 1 n f)))))
 
 (def (clear-givens)
   (store8 BARE 0 0)
@@ -2145,7 +2147,7 @@
   (clear-givens)
   (store8 WILL-OPEN 0 0)
   (copy8 x (fn n) (/ FN 8))
-  (store8 OPENING 0 1) (residual (fn n) x 0 0) (store8 OPENING 0 0))
+  (store8 OPENING 0 1) (residual (fn n) x 0 0) (store8 OPENING 0 0) (mix-cost 2 n x))
 
 ;; Bind the first argument, leaving a callable function of the remaining ones.
 ;; The source stays intact, including when it is mix itself.
@@ -2156,7 +2158,7 @@
     (store2 out FN-ARITY (- (fn-params f) 1))
     (store4 out 40 (& (fn-notes f) 0x300))
     (residual f out 1 value)
-    n))
+    (mix-cost 3 n out) n))
 ;; With no destination the walk ends at its result facts.
 (room REPLACED 8)       ; where the rows lie that nobody needs once this walk is over: its own take their place
 (def (residual f out bound value)

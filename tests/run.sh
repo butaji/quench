@@ -49,7 +49,8 @@ if rebuild target/qx $seed qc/qx qc/mix qc/print qc/core; then
     rm -f target/qx-mac-arm64 target/qx-linux-x86-64 target/qx-linux-arm64 target/qx-mac-x86-64
 fi
 if rebuild target/quench target/qx qc; then
-    build "lua/$host.qc" target/quench.new quench
+    target/qx --costs target/lua.trace "lua/$host.qc" target/quench.new
+    finish target/quench.new quench
     mv target/quench.new target/quench
 fi
 short_run() {
@@ -115,7 +116,7 @@ target/release/seed tests/seed.qc
 # qx made without mix, by itself, and by that one again: the first and the last are the same, byte for byte. (The one in between
 # lies at other addresses, because its maker already lies where it would.)
 build "$driver" target/qx.2 qx
-target/qx.2 "$driver" target/qx.3
+target/qx.2 --costs target/qx.trace "$driver" target/qx.3
 finish target/qx.3 qx
 cmp target/qx target/qx.3
 # What the forms of QC mean is the same in machine code.
@@ -155,7 +156,8 @@ reject source 'source address escaped specialization'
 echo "Jones, GPC and projection checks passed"
 ) & jobs="$jobs $!"
 (
-build "js/$host.qc" target/quench-js
+target/qx --costs target/js.trace "js/$host.qc" target/quench-js
+finish target/quench-js quench-js
 for name in basic construct owners try; do
     expected=$(cat "tests/$name.txt")
     check_output "$name (no JIT)" "$expected" target/quench-js --no-jit "tests/$name.js"
@@ -318,11 +320,13 @@ program() {
     ../jones "$f" budget >"../$1.bodies"
     python3 ../../bench/budgets.py "$1" <"../$1.bodies" >"../$1.cost"
     rm -f "../aot/$1"
-    ../quench aot "$f" "../aot/$1"
+    ../quench --costs "../$1-aot.trace" aot "$f" "../aot/$1"
     # Machine code runs the full size: small ones compile too little while running, and one NBody step hides the rounding of contracted operations.
     check_output "$1 (aot)" "$expected" "../aot/$1" 2 $count
-    check_output "$1 (default)" "$expected" ../quench "$f" 2 $count
-    check_output "$1 (--no-jit)" "$expected" ../quench --no-jit "$f" 2 $size
+    check_output "$1 (default)" "$expected" ../quench --costs "../$1-default.trace" "$f" 2 $count
+    check_output "$1 (--no-jit)" "$expected" ../quench --costs "../$1-cold.trace" --no-jit "$f" 2 $size
+    test ! -s "../$1-cold.trace"
+    python3 ../../bench/budgets.py --costs "../$1-aot.trace" "../$1-default.trace" >>"../$1.cost"
 }
 # The programs run side by side: two small rounds each, so that one that misses its arguments, and runs one, fails.
 while read -r p title count modules; do
@@ -333,6 +337,7 @@ done < ../../bench/awfy/programs.txt
 status=0
 for job in $jobs; do wait "$job" || status=1; done
 [ "$status" = 0 ] || exit 1
+(cd ../.. && python3 bench/budgets.py --costs target/qx.trace target/lua.trace target/js.trace >target/system.cost)
 # A finished program holds only what it reaches: neither the parser nor mix.
 # A finished program knows what its objects hold: closing one runtime function whose result says that made CD 3 times slower and Richards 12 times.
 # The loop and the print in front must not end what is done ahead, nor that all stands in a function: that made Richards 40 times slower.

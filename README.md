@@ -148,6 +148,32 @@ for projections of individual functions. Whole-program analysis can
 change both the facts and the number of versions. The budgets impose no
 limit on ordinary compilation.
 
+For whole builds, run a native compiler directly with `--costs FILE` as
+the first option. Use a separate output path. The compiler truncates it.
+
+```sh
+target/quench --costs target/sample.trace aot target/awfy/sieve.lua target/sample
+python3 bench/budgets.py --report target/sample.trace
+```
+
+The suite writes `target/system.cost` for QX building itself and both
+Quench compilers. Each workload report includes AOT and default costs.
+Lua also checks that the interpreter emits no compilation events.
+`--costs` on the Python checker uses the trace filename stem to look up
+[measurements](bench/costs.txt). Each line has the workload, phase, event
+count, two totals and three peaks. Initial mix, opening and binding measure
+visits and residual rows, with a third peak for registers. Print and reach
+measure text and full block bytes, with a third peak for relocations.
+For fact walks the totals are visits overall and visits to the busiest
+function across walks. Peaks cover visits, facts and reader subscriptions.
+IDs identify compiler slots within a run. Temporary slots can be reused.
+
+The native limits allow 25% growth on macOS ARM64. Other hosts check
+the phase set and report sizes pending calibration. These checks catch
+growth after a run. They count compiler work and static output, without
+counting instructions retired by the processor. Traced timings include
+the cost of writing the records.
+
 Static instruction addresses let `mix`
 unfold dispatch, and constant frame offsets let it replace slots with values.
 
