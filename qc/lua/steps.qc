@@ -184,7 +184,7 @@
 (closed (goes-with ops r f sets d stored)
   (let (kept (= (item ops) KEEP) ops (if kept (more-items ops) ops))
     (if (not ops) r
-      (dropped? ops) (if (and (spent sets (row-number f r) d) (!= (row-op r) O-CALL) (not (reads-it? r d))) (goes-with (more-items ops) r f sets d 1) 0)
+      (dropped? ops) (if (and (spent sets (row-number f r) d) (!= (row-op r) O-CALL) (not (reads-reg? r d))) (goes-with (more-items ops) r f sets d 1) 0)
       (= ops TAIL) (if (gives-back d r f) r 0)
       (keeps-last? ops) (if (and (= (row-op r) O-CONST) (!= (row-d r) d)
                                    (or (!= (fed ops) FED-D)
@@ -272,22 +272,17 @@
 (def (one-in? f r pc) (let (at (last-put f r pc)) (and at (= (row-op at) O-CONST) (= (load8 (+ (fn-constants f) (* 8 (pool-place at))) 0) (int (int-word 1))))))
 (def (is-a-branch op) (u< (- op O-IF) 7))
 ;; The first of rows i..end that reads register r before it surely gets another value, or -1.
-(def (is-it r x) (if (= r (load8 x 0)) (store8 x 8 1)))
 (closed (first-use f r i end)
-  (let (x (fresh 16))
-    (store8 x 0 r) (store8 x 8 0)
-    (rec go (i i depth 0)
-      (if (>= i end) -1
-        (let (at (row-at (fn-rows f) i) op (row-op at))
-          (do (reads at is-it (int x))
-              (if (load8 x 8) i
-                (and (<= depth 0) (writes op) (= (row-d at) r)) -1
-                (go (+ i 1) (if (or (= op O-IF) (= op O-LOOP)) (+ depth 1) (= op O-ELSE) (max depth 1) (= op O-END) (- depth 1) depth)))))))))
+  (rec go (i i depth 0)
+    (if (>= i end) -1
+      (let (at (row-at (fn-rows f) i) op (row-op at))
+        (if (reads-reg? at r) i
+          (and (<= depth 0) (writes op) (= (row-d at) r)) -1
+          (go (+ i 1) (if (or (= op O-IF) (= op O-LOOP)) (+ depth 1) (= op O-ELSE) (max depth 1) (= op O-END) (- depth 1) depth)))))))
 ;; A LIST THAT A LOOP FILLS. A table goes straight into a loop from 1 on that puts something under each number, and nobody else has it before that ends: whoever
 ;; reads it finds no gap. So its loop's limit says how many elements it has for certain, as if its constructor had put them there: a finished program knows that (COVER),
 ;; else its loop begins with a list of that length (`lua-for-first`).
 (def (one-put? at r) (and (= (row-op at) lua-set-index) (= (row-a at) r) (!= (row-b at) r) (!= (row-d at) r)))
-(def (reads-it? at r) (let (x (fresh 16)) (do (store8 x 0 r) (store8 x 8 0) (reads at is-it (int x)) (load8 x 8))))
 ;; Or it goes into another table first, as in t[i] = {}, and row HOME does that. Then t[i] is the same list as long as neither t nor i changes, and nobody looks
 ;; at it as long as no function is called and nothing else is read.
 (room HOME 8)
@@ -311,7 +306,7 @@
       (let (at (row-at (fn-rows f) i) op (row-op at) to (row-place at))
         (if (or (one-put? at r) (and (load8 HOME 0) (= op lua-set-index) (from-home? f at))) (go (+ i 1) (or put (= (row-b at) k)))
           (disturbs? at) -1
-          (or (reads-it? at r) (= op O-RET) (and (load8 HOME 0) (= op lua-set-index)) (and (writes op) (!= op lua-set-index) (or (= (row-d at) r) (= (row-d at) k))) (and (= op O-LEAVE) (>= to (row-place (row-at (fn-rows f) l)))) (and (= op O-AGAIN) (<= to l))) -1
+          (or (reads-reg? at r) (= op O-RET) (and (load8 HOME 0) (= op lua-set-index)) (and (writes op) (!= op lua-set-index) (or (= (row-d at) r) (= (row-d at) k))) (and (= op O-LEAVE) (>= to (row-place (row-at (fn-rows f) l)))) (and (= op O-AGAIN) (<= to l))) -1
           (= op O-LOOP) (if (< (puts? f (+ i 1) to r k l) 0) -1 (go (+ to 1) put))
           (= op O-IF)
             (let (last (branch-end (fn-rows f) i) a (puts? f (+ i 1) to r k l) b (if (= last to) 0 (puts? f (+ to 1) last r k l)))
@@ -325,14 +320,14 @@
   (let (at (+ pc (* ROW (row-width pc))) op (row-op at) i (row-d at))
     (if (= op lua-for-first)
         (let (l (+ (row-number f at) 3) loop- (row-at (fn-rows f) l))
-          (if (and (= (row-op (+ at ROW)) O-IF) (= (row-op loop-) O-LOOP) (!= i r) (one-in? f i at) (one-in? f (row-b at) at) (not (reads-it? at r))
+          (if (and (= (row-op (+ at ROW)) O-IF) (= (row-op loop-) O-LOOP) (!= i r) (one-in? f i at) (one-in? f (row-b at) at) (not (reads-reg? at r))
                    (> (puts? f (+ l 1) (- (row-place loop-) 4) r i l) 0))
             (| (int at) (<< r 48)) 0))
       (and (= op lua-set-index) (= (row-d at) r) (!= (row-a at) r) (!= (row-b at) r))
         (if (or (not homes) (load8 HOME 0) (not (methods-known?)) (not (own-tables? (load8 (call-at at) 24))) (not (lacks? (load8 (call-at at) 24) META))) 0 (do (store8 HOME 0 at) (filling-loop f at (if (< (first-use f r (+ (row-number f at) 1) (fn-count f)) 0) -1 r) homes)))
       (or (is-a-branch op) (disturbs? at) (and (writes op) (= (row-d at) r))) 0
       (and (= op O-MOVE) (= (row-a at) r)) (if (< (first-use f r (+ (row-number f at) 1) (fn-count f)) 0) (filling-loop f at (row-d at) homes) 0)
-      (and (reads-it? at r) (not (names-it? f at r))) 0
+      (and (reads-reg? at r) (not (names-it? f at r))) 0
       (filling-loop f at r homes))))
 (closed (steps-made f fast steps)
   (let (mark (load8 OWN-AT 0) n (fn-count f) kept (fn-rows f) rows (if (or fast (keeps-rows)) (if steps steps (row-room (* ROW n))) kept))

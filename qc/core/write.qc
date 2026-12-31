@@ -79,7 +79,7 @@
 (room TURNS-5 (<< 1 27))
 (room TURNS-6 (<< 1 24))
 (room TURNS-7 (<< 1 22))
-(room TURNS-8 65536)
+(room TURNS-8 (* 4 65536))
 
 (room ROWS (<< 1 24))
 (room ENTRIES (<< 1 24))
@@ -122,18 +122,20 @@
 (def READS-D 0x0000000000f00800)
 (def READS-A 0x7f57ffffffffcd06)
 (def READS-B 0x0000ef7fff004800)
-;; WHERE: the place in the row that names it instead.
+(def (reads-reg? r x) (operands r 0 x 0))
+;; Visit registers or their places. A missing visitor asks whether the row reads x.
 (def (operands r g x where)
   (let (op (row-op r))
     (if (< op FIRST-OWN)
-      (do (if (& (>> READS-D op) 1) (read1 (+ r 2) g x where))
-          (if (& (>> READS-A op) 1) (read1 (+ r 4) g x where))
-          (if (& (>> READS-B op) 1) (read1 (+ r 6) g x where)))
+      (or (and (& (>> READS-D op) 1) (read1 (+ r 2) g x where))
+          (and (& (>> READS-A op) 1) (read1 (+ r 4) g x where))
+          (and (& (>> READS-B op) 1) (read1 (+ r 6) g x where)))
       (let (n (fn-params (fn op)))
-        (if (> n 2) (read1 (+ r 2) g x where))
-        (if (> n 0) (read1 (+ r 4) g x where))
-        (if (> n 1) (read1 (+ r 6) g x where))))))
-(def (read1 p g x where) (let (r (load2 p 0)) (if (!= r NONE) (call g (if where (int p) r) x))))
+        (or (and (> n 2) (read1 (+ r 2) g x where))
+            (and (> n 0) (read1 (+ r 4) g x where))
+            (and (> n 1) (read1 (+ r 6) g x where)))))))
+(def (read1 p g x where)
+  (let (r (load2 p 0)) (if (= r NONE) 0 g (do (call g (if where (int p) r) x) 0) (= r x))))
 ;; Operations on two registers without memory, and on one.
 (def (two op) (and (u< (- op 24) 24) (& (>> 0xef7fff (- op 24)) 1)))
 ;; Unary opcodes 44, 48–50 and 54 occupy bits 0, 4–6 and 10 relative to 44.
@@ -676,16 +678,6 @@
 
 ;; A load after both ways of an `if` can use the value that one way already loaded, when it loaded the same place before the `if`.
 ;; The other way reloads it after its own write to the base; the old load row goes and its register is renamed up to its next write.
-(def (reads-reg? r x)
-  (let (op (row-op r))
-    (if (< op FIRST-OWN)
-      (or (and (& (>> READS-D op) 1) (= (row-d r) x))
-          (and (& (>> READS-A op) 1) (= (row-a r) x))
-          (and (& (>> READS-B op) 1) (= (row-b r) x)))
-      (let (n (fn-params (fn op)))
-        (or (and (> n 0) (= (row-a r) x))
-            (and (> n 1) (= (row-b r) x))
-            (and (> n 2) (= (row-d r) x)))))))
 (def (writes-reg? r x) (and (writes (row-op r)) (= (row-d r) x)))
 (def (pure-row? op)
   (or (u< op 2) (= op 60) (u< (- op 16) 4) (= op 39) (u< (- op 24) 15) (u< (- op 40) 11)))

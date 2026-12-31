@@ -155,6 +155,26 @@
   (= (+ x (| y 1)) x))
 (def (eq-xor-cancel x y z)
   (= (^ x (| y 2)) x))
+(def (or-eq-bits x y z)
+  (if (= (| x 1) 5) (= (& x 6) 4) 1))
+(def (shl-eq-bits x y z)
+  (if (= (<< x 48) 0) (= (& x 0xffff) 0) 1))
+(def (ult-false-nonneg-rhs x y z)
+  (if (and (>= x 0) (not (u< x y))) (>= y 0) 1))
+(def (eq-known-bits-conflict x y z)
+  (= (| x 1) (<< y 1)))
+(def (sub-lt-cancel x y z)
+  (if (and (<= -100 x) (<= x 100) (<= -100 y) (<= y 100) (< (- x y) (- 50 y))) (< x 50) 1))
+(def (mul-combine-sub x y z)
+  (= (- (* x 5) (* x 2)) (* x 3)))
+(def (range-common-prefix x y z)
+  (if (and (>= x 100) (<= x 103)) (= (& x -4) 100) 1))
+(def (neg-range-prefix x y z)
+  (if (and (>= x -16) (<= x -1)) (= (& x -16) -16) 1))
+(def (borrow-free-sub-bits x y z)
+  (= (& (- (| x 31) (& y 15)) 16) 16))
+(def (mul-low-known-bits x y z)
+  (= (& (* (| (<< x 4) 3) 5) 15) 15))
 ;; Setting all high bits leaves the low nibble free.
 (def (negative-mask x y z) (< (| x -16) -16))
 (def (negative-boundary x y z) (< (| x -16) -15))
@@ -172,7 +192,7 @@
     (pure-call-cse pure-wrap-cse) 5
     (dead-store-across-pure dead-store-across-pure-wrap) 6
     (call-room-same call-arg-same call-arg-offset-same call-wrap-same impure-read-no-cse) 0
-    (change-high changed-high crossing change-byte float-order even-scale rounded-equality signed-wrap partial-mask nonmatching-bit boundary-shift sext-chain sext-idempotent known-bits-carry-safe noncontig-mask-sub shl-sub-high shr-disjoint-add sub-add-cancel-const eq-add-cancel eq-xor-cancel) 0
+    (change-high changed-high crossing change-byte float-order even-scale rounded-equality signed-wrap partial-mask nonmatching-bit boundary-shift sext-chain sext-idempotent known-bits-carry-safe noncontig-mask-sub shl-sub-high shr-disjoint-add sub-add-cancel-const eq-add-cancel eq-xor-cancel or-eq-bits shl-eq-bits ult-false-nonneg-rhs eq-known-bits-conflict sub-lt-cancel mul-combine-sub range-common-prefix neg-range-prefix borrow-free-sub-bits mul-low-known-bits) 0
     (repeat-byte low-byte low-half) 6
     (fixed-high field-inside) 8
     negative-mask 2
