@@ -16,14 +16,14 @@ System: linux-x86_64. A goal that is met has a +.
 
 | Mode | Against | Time, ms | Speed, goal 2.0x | Start, goal 0.75x | Memory, KB | goal 0.75x |
 | --- | --- | --- | --- | --- | --- | --- |
-| no-jit | Lua 5.5.1, LuaJIT without JIT | 1262.3 / 2478.6 | 1.96 - | 0.42 + | 1176 / 2464 | 0.48 + |
+| no-jit | Lua 5.5.1, LuaJIT without JIT | 1163.5 / 2440.0 | 2.10 + | 0.34 + | 1176 / 2420 | 0.49 + |
 | default | LuaJIT | 201.2 / 1305.3 | 6.49 + | 0.48 + | 2084 / 3724 | 0.56 + |
-| aot | C++ -O3 | 86.2 / 81.7 | 0.95 - | 0.19 + | 1240 / 3848 | 0.32 + |
+| aot | C++ -O3 | 71.8 / 82.8 | 1.15 - | 0.21 + | 1240 / 3856 | 0.32 + |
 
 | Primitive, ns per step | C | aot | default | no-jit | LuaJIT | aot / C |
 | --- | --- | --- | --- | --- | --- | --- |
-| `virtual-calls` | 1.93 | 3.17 | 15.57 | 38.19 | 8.48 | 1.6 |
-| `chain` | 11.66 | 13.36 | 24.73 | 67.95 | 73.86 | 1.1 |
+| `virtual-calls` | 1.89 | 2.93 | 14.66 | 34.42 | 8.99 | 1.6 |
+| `chain` | 12.20 | 13.39 | 24.30 | 69.00 | 64.01 | 1.1 |
 <!-- end -->
 
 ## Differences to the best version

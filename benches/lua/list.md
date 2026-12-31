@@ -16,14 +16,14 @@ System: linux-x86_64. A goal that is met has a +.
 
 | Mode | Against | Time, ms | Speed, goal 2.0x | Start, goal 0.75x | Memory, KB | goal 0.75x |
 | --- | --- | --- | --- | --- | --- | --- |
-| no-jit | Lua 5.5.1, LuaJIT without JIT | 273.8 / 541.8 | 1.98 - | 0.34 + | 1240 / 2356 | 0.53 + |
+| no-jit | Lua 5.5.1, LuaJIT without JIT | 275.6 / 540.4 | 1.96 - | 0.42 + | 1176 / 2352 | 0.50 + |
 | default | LuaJIT | 51.4 / 364.5 | 7.09 + | 0.25 + | 1720 / 2752 | 0.62 + |
 | aot | C++ -O3 | 13.6 / 34.4 | 2.53 + | 0.21 + | 1240 / 3852 | 0.32 + |
 
 | Primitive, ns per step | C | aot | default | no-jit | LuaJIT | aot / C |
 | --- | --- | --- | --- | --- | --- | --- |
-| `list-build` | 2.37 | 16.34 | 25.32 | 61.96 | 56.12 | 6.9 |
-| `list-shorter` | 1.87 | 1.84 | 5.44 | 7.90 | 8.18 | 1.0 |
+| `list-build` | 2.33 | 12.15 | 24.90 | 39.25 | 59.25 | 5.2 |
+| `list-shorter` | 1.84 | 1.85 | 5.23 | 7.83 | 10.09 | 1.0 |
 <!-- end -->
 
 ## Differences to the best version

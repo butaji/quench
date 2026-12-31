@@ -45,9 +45,18 @@ def per_round(command):
     return (long - short) / 2 / rounds * 1e9
 
 
+# What each program begins with. Its depth isn't known before it runs, so ahead of time nothing behind it is run either, as in the large benchmarks.
+# And valgrind maps the stack only where the stack pointer has been, but our code writes below it.
+START = {"lua": "local function deep(n) if n > 0 then return 3 - deep(n - 1) end return 0 end if deep(9000 * #arg) ~= 0 then error('deep') end\n",
+         "js": "(function deep(n) { return n > 0 ? 3 - deep(n - 1) : 0; })(9000);\n"}
+
+
 def commands(name, folder, language, binaries):
-    source, out = folder / f"{name}.{language}", root / "target/benches" / language
+    out = root / "target/benches" / language
     out.mkdir(parents=True, exist_ok=True)
+    source = out / f"{name}.{language}"
+    first, end, rest = (folder / source.name).read_text().partition("\nend\n")
+    source.write_text(first + end + START[language] + rest if "load(" in first else START[language] + first + end + rest)      # who loads texts late is interpreted
     quench = Path(binaries) / ("quench" if language == "lua" else "quench-js")
     machine = [] if platform.machine() == "arm64" else ["-march=x86-64-v3", "-no-pie"]
     c = []
