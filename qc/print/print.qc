@@ -298,8 +298,11 @@
       (let (left (& bits (^ (load8 MET-HERE 0) -1))) (if left (longest-spared left (- k 1) (- n 1)) bits)))))
 ;; Row that loaded r if it can be re-emitted at row i without touching stack or flags, or -1.
 (def (remat-row r i)
-  (let (at (made-row r) row (its-row at) a (row-a row))
-    (if (and (u< at i) (< (memory-of r) 0) (or (!= (its-kind r) NUM) (= (row-op row) 19)) (!= (its-op i) 3) (or (fixed a) (>= (register-of a) 0)) (>= (loaded-at r (+ i 1)) 0)) at -1)))
+  (let (at (made-row r) row (its-row at))
+    (if (and (u< at i) (< (memory-of r) 0) (loads (row-op row))
+             (or (!= (its-kind r) NUM) (= (row-op row) 19)) (!= (its-op i) 3)
+             (let (a (row-a row)) (or (fixed a) (>= (register-of a) 0))))
+      (loaded-at r (+ i 1)) -1)))
 (closed (pick kind hint avoid locked)
   (let (all (choices kind) kept (& all (^ (| avoid locked) -1)) p (if (and (>= hint 0) (& (>> all hint) 1) (= (owner hint) -1)) hint (let (q (free-in (& kept (^ (load8 ELSEWHERE 0) -1)))) (if (>= q 0) q (free-in kept)))))
     (if (>= p 0) p
