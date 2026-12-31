@@ -7,8 +7,8 @@ Moves a fluid on a grid of 128 x 128 cells.
 | Algorithm | Where in the program | Primitive |
 | --- | --- | --- |
 | Cell from its four neighbours | `lin_solve`, `lin_solve2`, most of the time | `grid-sweep`, `grid` |
-| Values carried along by the flow | `advect` | no primitive yet |
-| Differences of neighbours | `project` | no primitive yet |
+| Values carried along by the flow | `advect` | [`advect`](../primitives/advect.js) |
+| Differences of neighbours and pressure correction | `project` | [`project`](../primitives/project.js) |
 
 ## Numbers
 
@@ -19,12 +19,14 @@ System: linux-x86_64. A goal that is met has a +.
 | --- | --- | --- | --- | --- | --- | --- |
 | no-jit | QuickJS, Node and Bun without JIT | 26.1 / 52.0 | 1.99 - | 0.43 + | 3072 / 5432 | 0.57 - |
 | default | Node, Bun | 29.4 / 17.8 | 0.61 - | 0.23 + | 4472 / 26248 | 0.17 + |
-| aot | C++ -O3, Bun compiled ahead | 120.8 / 22.6 | 0.19 - | 0.13 + | 2920 / 3976 | 0.73 + |
+| aot | static C++ -O3 | 4.9 / 2.9 | 0.59 - | 0.38 + | 3016 / 1425 | 2.17 - |
 
 | Primitive, ns per step | C | aot | default | no-jit | Bun | aot / C |
 | --- | --- | --- | --- | --- | --- | --- |
 | `grid-sweep` | 2.70 | 11.99 | 17.78 | 25.30 | 3.94 | 4.4 |
 | `grid` | 1.80 | 2.60 | 3.11 | 19.81 | 2.03 | 1.4 |
+| `advect` | 2.70 | 9.42 | 21.54 | 54.97 | — | 3.5 |
+| `project` | 49.42 | 89.75 | 608.44 | 428.93 | — | 1.8 |
 <!-- end -->
 
 ## Differences to the best version
@@ -55,6 +57,26 @@ Use flat numeric buffers with fixed stride, in-place stencil loops, and scalar l
 
 The [grid probe](../../benches/primitives/grid.js) models 1,024 in-place stencil updates. Its needed facts are disjoint buffers, fixed stride, numeric cells, and a loop-carried left value. It does not prove fluid boundary conditions or the full solver.
 
+The [advect probe](../../benches/primitives/advect.js) preserves the 128 x
+128 backtrace, clamping, and four-corner bilinear interpolation. The
+[project probe](../../benches/primitives/project.js) preserves the 20
+Gauss-Seidel pressure sweeps, divergence, gradient subtraction, and boundary
+updates. Both C and JS variants matched in AOT, default, and no-JIT at zero,
+one, and measured counts. Linux x86-64 Callgrind instructions per cell were
+45.16/218.79/218.66/1,338.12 for advect and
+321.16/1,850.45/2,361.59/9,446.06 for project in C/AOT/default/no-JIT.
+The generated hot code keeps indexed JS array reads and bounds checks around
+each neighbor, while the native loops use direct fixed-stride loads. On merged
+revision `0e36d6ec6e`, project AOT cost fell from 5,028.83 to 1,850.45
+instructions per cell against the earlier f5 board, while no-JIT cost rose from
+8,831.20 to 9,446.06. Advect AOT stayed near 219 instructions per cell and
+no-JIT rose from 1,131.02 to 1,338.12. The gain is concentrated in compiled
+code; it does not establish a faster no-JIT path.
+
+For a whole-workload reference, [benches/native/README.md](../native/README.md)
+records a C++ adaptation with the exact 128 x 128 configuration, 20 pressure
+iterations, one V8 update, and full 16,384-cell density checksum `320561467`.
+
 ## Linux baseline
 
-At `845d5c54cb`, `python3 bench/v8v7.py /tmp/v8v7 navier-stokes` passed no-JIT, default, and AOT checks against Node. Single-run times were 36.62, 96.83, and 35.81 ms. AOT build time was 1.737 s. The driver adds a display callback to validate grid output.
+The earlier `845d5c54cb` Node-only check measured no-JIT, default, and AOT at 36.62, 96.83, and 35.81 ms. The current 15-sample native comparison at `0e36d6ec6e`, including the checksum and references, is documented in [the native reference notes](../native/README.md).

@@ -1,0 +1,12 @@
+   [70ms]  bundle  1 module
+   [51ms]   check  692 lines
+  [125ms] compile  /tmp/quench-board-f5d4fdc2d0/target/tmptswyhukj/navier-stokes.bun-aot  71.0 MB
+         build id  993c8405dc98561cad2c9defbde64e29
+navier-stokes aot ok first 21.66 ms build 2.165 s
+navier-stokes aot start 0.144 ms run 15.398 ms peak 3052 KiB image 620576 bytes
+navier-stokes-js-aot ref1 /tmp/navier-stokes-dynamic start-ns=143897 limit=367896.75 remove=0 run-ns=15397564 limit=1555515 remove=13842049 rss-bytes=3125248 limit=1179648 remove=1945600
+navier-stokes-js-aot ref2 /tmp/navier-stokes-static start-ns=143897 limit=253461.75 remove=0 run-ns=15397564 limit=1471118 remove=13926446 rss-bytes=3125248 limit=1069056 remove=2056192
+navier-stokes-js-aot ref3 /tmp/quench-board-f5d4fdc2d0/target/tmptswyhukj/navier-stokes.bun-aot start-ns=143897 limit=1302996.75 remove=0 run-ns=15397564 limit=1693663.5 remove=13703900.5 rss-bytes=3125248 limit=14610432 remove=0
+navier-stokes-js-aot body-run-ns=15253667 limit=1471118 remove=13782549
+navier-stokes-js-aot init-run-ns=143897 limit=1471118 remove=0
+navier-stokes-js-aot init-rss-bytes=393216 limit=1069056 remove=0

@@ -47,3 +47,6 @@ ray-ball	here	2	one ray against one shape	RayTrace
 digit-shifts	here	160	one digit moved by a shift, or summed	Crypto
 quotient-digit	here	1600	one digit of the modulus multiplied and added, in am	Crypto
 first-character	here	300	one character scanned for a pattern's first character	RegExp
+number-text	here	8192	one shortest-decimal conversion of a seeded Splay key	Splay
+advect	here	16384	one cell backtraced and bilinearly interpolated	NavierStokes
+project	here	16384	one cell projected after twenty pressure sweeps	NavierStokes

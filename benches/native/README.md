@@ -49,3 +49,42 @@ dynamic C and 24.254 for static C. Each process verified the exact 100-run
 output and every C scheduler verified 2,322 queues and 928 holds. QX's one-shot
 gate pass comes with lower startup; it does not mean the repeated scheduler
 body is faster than native C.
+
+
+## Navier-Stokes reference
+
+`navier-stokes.cpp` is a fixed-storage C++ adaptation of the V8 7.0.276.38
+fluid workload. It uses the same 128 x 128 field, 20 pressure iterations,
+input points, boundary operations, and one `update` call as the V8 driver.
+The driver checks the actual density field after the update by summing
+`Math.round(density * 1,000,000)` over all 16,384 cells. Both Node and the
+native reference print `320561467` followed by `NavierStokes 1`. Count zero
+prints nothing. This preserves the display callback and the real workload
+checksum instead of substituting a smaller grid or a partial kernel.
+
+Build both native references and run the V8 workload with 15 fresh-process
+samples per candidate/reference:
+
+```sh
+benches/native/build-navier-stokes /tmp/navier-stokes-dynamic
+STATIC=1 benches/native/build-navier-stokes /tmp/navier-stokes-static
+/tmp/navier-stokes-dynamic 0
+/tmp/navier-stokes-dynamic 1
+/tmp/navier-stokes-static 0
+/tmp/navier-stokes-static 1
+python3 bench/v8v7.py \
+  --reference aot /tmp/navier-stokes-dynamic \
+  --reference aot /tmp/navier-stokes-static \
+  --bun-aot /tmp/js-runtimes/bun/package/bin/bun --runs 15 /tmp/v8v7 navier-stokes
+```
+
+On Linux x86-64 at `0e36d6ec6e`, after the JS fraction-or-nil and related
+compiler updates, the QX AOT image was 606,944 bytes. Fifteen fresh processes
+measured 0.128 ms startup, 4.887 ms per full update, and 3,016 KiB peak RSS.
+Every QX run matched the Node checksum, both native C++ outputs, and Bun AOT.
+The normalized rows in `numbers/linux-gates.tsv` are 0.383 startup, 1.695
+runtime, and 2.167 RSS relative to the selected static C++ reference. Startup
+passes; runtime and RSS still miss against native C++, while RSS passes against
+Bun AOT. The exact 15-sample output is preserved in
+[`numbers/aot-overrides/board-navier-stokes.log`](../numbers/aot-overrides/board-navier-stokes.log).
+AOT compilation is offline and is not included in the startup or update time.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Times each algorithm that the benchmarks consist of: hand-written C, quench in its three modes, and the rival with a JIT.
+"""Times each algorithm that the benchmarks consist of: hand-written C or C++, quench in its three modes, and the rival with a JIT.
 
 benches/run.py [--quench DIR] [--language lua|js] [--write] [name ...]
 
@@ -60,9 +60,13 @@ def commands(name, folder, language, binaries):
     quench = Path(binaries) / ("quench" if language == "lua" else "quench-js")
     machine = [] if platform.machine() == "arm64" else ["-march=x86-64-v3", "-no-pie"]
     c = []
-    for compiler in filter(shutil.which, ("gcc", "clang")):
-        c.append([out / f"{name}.{compiler}"])
-        subprocess.run([compiler, "-O3", *machine, "-ffp-contract=off", "-fwrapv", folder / f"{name}.c", "-o", *c[-1], "-lm"], check=True)
+    cpp = folder / f"{name}.cpp"
+    native = cpp if cpp.exists() else folder / f"{name}.c"
+    for compiler in ("g++", "clang++") if cpp.exists() else ("gcc", "clang"):
+        if shutil.which(compiler):
+            c.append([out / f"{name}.{compiler}"])
+            standard = ["-std=c++17"] if cpp.exists() else []
+            subprocess.run([compiler, *standard, "-O3", *machine, "-ffp-contract=off", "-fwrapv", native, "-o", *c[-1], "-lm"], check=True)
     subprocess.run([quench, "aot", source, out / name], check=True)
     rival = [shutil.which("luajit")] if language == "lua" else [shutil.which("bun"), "--preload", here / "args.js"]
     return {"C": c, "aot": [[out / name]], "default": [[quench, source]], "no-jit": [[quench, "--no-jit", source]], "rival": [[*rival, source]] if rival[0] else []}

@@ -227,10 +227,19 @@
 (def (lua-index-inherited (t val) site) val
   (if (and (= (load8 site 24) MET-TEXTS) (!= (facts-say F-TURN t t) -1))
     (if (meets-text? t site) (told (+ site 4) (loadv (load8 site 32) 0) t) (index-learnt t site))
-    (from-class t site)))
+    (told (+ site 2) (from-class t site) t)))
+(closed (from-more (t val) s2 site) val
+  (let (w (if (and (object-word? t) (= (load1 t 0) K-TABLE)) (load8 t 8) 0) c (if w (class-in t) 0))
+    (if (and w (= w (load8 s2 24)) (= c (load2 s2 18))) (loadv (load8 s2 32) 0)
+      (let (s3 (following-site s2))
+        (if (and s3 w (= w (load8 s3 24)) (= c (load2 s3 18))) (loadv (load8 s3 32) 0)
+          (let (s4 (if s3 (following-site s3) 0))
+            (if (and s4 w (= w (load8 s4 24)) (= c (load2 s4 18))) (loadv (load8 s4 32) 0)
+              (index-learnt t site))))))))
 (def (from-class (t val) site) val
   (if (and (matched-base t (load8 site 24)) (= (class-in t) (load2 site 18)) (stands?)) (told (+ site 4) (loadv (load8 site 32) 0) t)
       (and JS (!= (load8 site 24) NOTHING-MET) (& (load8 site 24) OF-FUNCTION) (behind-function? t site) (stands?)) (told (+ site 4) (loadv (load8 site 32) 0) t)
+      (and (!= (facts-say F-TURN t t) -1) (following-site site) (stands?)) (from-more t (following-site site) site)
     (index-learnt t site)))
 (def (behind-function? (t val) site) (let (o (owner-of t)) (and (matched-base o (met-word (load8 site 24))) (= (class-in o) (load2 site 18)))))
 (rare (index-behind (t val) site) val (lua-index-inherited t site))
