@@ -71,3 +71,17 @@ test "packed arrays widen across a word boundary without losing bits" {
         assert evaluate(source,false,false)? == "false\tfalse\t42\ttrue\t130\n"
     }
 }
+
+test "JS apply forwards all arguments and preserves this" {
+    provide { std.Unsafe, Native } {
+        let source = "function call(){return this.sum.apply(this, arguments);} var o={k:4,sum(a,b){return this.k+a+b;},invoke:call}; print(o.invoke(1,2));"
+        assert evaluate(source,true,false)? == "7\n"
+    }
+}
+
+test "JS indexed compound stores and chained assignments" {
+    provide { std.Unsafe, Native } {
+        let source = "var i=0,a=new Array(2); a[0]=a[++i]=3; a[i]-=2; print(a[0]+a[1]);"
+        assert evaluate(source,true,false)? == "4\n"
+    }
+}

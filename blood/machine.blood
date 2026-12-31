@@ -1,11 +1,12 @@
 namespace quench
 
 struct Table { flags: Flags = Flags {}, array: bool = false, items: Vec<V> = [], callable: V = .Nil, fields: Map<V,V> = Map.new<V,V>(), parent: V = .Nil }
-struct Frame { active: bool = true, parent: u64, locals: Vec<V> }
+struct Frame { base: u64 = 0, count: u64 = 0, active: bool = true, parent: u64, locals: Vec<V> }
 struct VM {
+    prototype: V = .Nil,
     tier: Tier = Tier {},
     free: Vec<u64> = [], vacant: Vec<u64> = [], threshold: u64 = 64,
-    pool: Vec<str>, js: bool, stack: Vec<V> = [], frames: Vec<Frame> = [],
+    pool: Pool, js: bool, stack: Vec<V> = [], frames: Vec<Frame> = [],
     heap: Vec<Table> = [], output: str = ""
 }
 
@@ -18,20 +19,21 @@ fn object(v: V) -> u64 fails { Fault } {
     i
 }
 fn VM.table(mut m: VM) -> V {
-    if (try m.free.pop()) is .Ok(slot) { return .Obj(slot) }
+    if (try m.free.pop()) is .Ok(slot) { m.heap[slot].parent = m.prototype; return .Obj(slot) }
     let id = m.heap.len()
-    m.heap.push(Table {})
+    m.heap.push(Table { parent: m.prototype })
     .Obj(id)
 }
 fn VM.get(m: VM, obj: V, key: V) -> V fails { Fault } {
-    if obj is .Text(_) && key is .Text(k) && (m.pool[k] == "sub" || m.pool[k] == "format") { return .Host(k) }
+    if obj is .Text(_) && key is .Text(k) && (m.pool.values[k] == "split" || m.pool.values[k] == "sub" || m.pool.values[k] == "format") { return .Host(k) }
     if m.js && numeric(obj) && key is .Text(k) { return .Host(k) }
     let i = object(obj)?
     if m.heap[i].array {
         if key is .Num(n) && n >= 0 && n.to_u64() < m.heap[i].length() { return m.heap[i].items[n.to_u64()] }
-        if key is .Text(k) && m.pool[k] == "length" { return .Num(m.heap[i].length().to_i64()) }
-        if key is .Text(k) && m.pool[k] == "push" { return .Host(k) }
+        if key is .Text(k) && m.pool.values[k] == "length" { return .Num(m.heap[i].length().to_i64()) }
+        if key is .Text(k) && (m.pool.values[k] == "push" || m.pool.values[k] == "pop") { return .Host(k) }
     }
+    if m.js && m.heap[i].callable != .Nil && key is .Text(k) && (m.pool.values[k] == "call" || m.pool.values[k] == "apply") { return .Host(k) }
     for _ in 0..m.heap.len() {
         if !m.heap[i].array && key is .Num(n) && n > 0 && n.to_u64() <= m.heap[i].length() {
             let value = m.heap[i].item(n.to_u64()-1)
@@ -80,6 +82,15 @@ fn VM.property(mut m: VM, method: bool) fails { Fault } {
 }
 fn VM.step(mut m: VM, op: Op, frame: u64) fails { Fault } {
     match op {
+        .Args => {
+            let base = m.frames[frame].base
+            let count = m.frames[frame].count
+            let args = m.stack.slice(base+2,base+1+count)
+            m.array()
+            let index = object(m.stack[m.stack.len()-1])?
+            m.heap[index].items = move args
+        },
+        .Keys => m.keys()?,
         .Push(v) => m.stack.push(v),
         .Load(s) => { let i = m.scope(frame,s); m.stack.push(m.frames[i].locals[s.index]) },
         .Store(s) => { let i = m.scope(frame,s); let v = m.pop(); m.frames[i].locals[s.index] = v },
@@ -99,7 +110,7 @@ fn VM.step(mut m: VM, op: Op, frame: u64) fails { Fault } {
         .Not => { let v = m.pop(); m.stack.push(.Bool(!truth(v,m.js,m.pool))) },
         .Len => {
             let v = m.pop()
-            let n = if v is .Text(i) { m.pool[i].len() } else { m.heap[object(v)?].length() }
+            let n = if v is .Text(i) { m.pool.values[i].len() } else { m.heap[object(v)?].length() }
             m.stack.push(.Num(n.to_i64()))
         },
         .Range(s) => { let yes = m.range(frame,s)?; m.stack.push(.Bool(yes)) },
@@ -121,7 +132,7 @@ fn invoke(mut m: VM, p: Program, count: u64) needs { Native, std.Unsafe } fails 
         let frame = (try m.vacant.pop()).ok() ?? m.frames.len()
         let locals = Vec.filled<V>(p.bodies[id].size,.Nil)
         for i in 0..std.num.min(count,p.bodies[id].params) { locals[i] = m.stack[base+1+i] }
-        let env = Frame { parent, locals: move locals }
+        let env = Frame { base, count, parent, locals: move locals }
         if frame == m.frames.len() { m.frames.push(move env) } else { m.frames[frame] = move env }
         let result = try run(mut m,p,frame,p.bodies[id].start)
         m.frames[frame].active = false
@@ -129,8 +140,18 @@ fn invoke(mut m: VM, p: Program, count: u64) needs { Native, std.Unsafe } fails 
         if result is .Ok(v) { value = v }
         if !p.bodies[id].captures { m.vacant.push(frame) }
     } else if callee is .Host(id) {
-        if m.js && count > 1 && m.pool[id] == "log" { coerce_arg(mut m,p,base+2)? }
+        if m.js && count == 3 && m.pool.values[id] == "apply" {
+            let args = object(m.pop())?
+            for arg in m.heap[args].items { m.stack.push(arg) }
+            invoke(mut m,p,m.heap[args].items.len()+1)?
+            value = m.pop()
+        } else if m.js && count > 1 && m.pool.values[id] == "call" {
+            invoke(mut m,p,count-1)?
+            value = m.pop()
+        } else {
+        if m.js && count > 1 && m.pool.values[id] == "log" { coerce_arg(mut m,p,base+2)? }
         value = m.host(id,base+1,count)?
+        }
     }
     else { fail Fault { message: "not callable $callee" } }
     while m.stack.len() > base { let _ = m.pop() }
@@ -160,6 +181,14 @@ fn VM.construct(mut m: VM) fails { Fault } {
 }
 fn VM.js_step(mut m: VM, op: Op) fails { Fault } {
     match op {
+        .Sized => {
+            let size = number(m.pop())?
+            if size < 0 { fail Fault { message: "negative array length" } }
+            m.array()
+            let i = object(m.stack[m.stack.len()-1])?
+            m.heap[i].items = Vec.filled<V>(size.to_u64(),.Nil)
+        },
+        .SetKeep => { let v = m.pop(); let k = m.pop(); let t = m.pop(); m.set(t,k,v)?; m.stack.push(v) },
         .Array => m.array(),
         .TypeOf => m.typeof(),
         .Date => m.stack.push(.Num((std.perf.now_ns()/1000000).to_i64())),
@@ -184,7 +213,7 @@ fn VM.js_step(mut m: VM, op: Op) fails { Fault } {
 fn pair_call(mut m: VM, p: Program, count: u64) needs { Native, std.Unsafe } fails { Fault } {
     let base = m.stack.len()-count-1
     let callee = m.stack[base]
-    if callee is .Host(id) && m.pool[id] == "pcall" && count > 0 {
+    if callee is .Host(id) && m.pool.values[id] == "pcall" && count > 0 {
         let result = try invoke(mut m,p,count-1)
         if result is .Err(err) {
             while m.stack.len() > base+1 { let _ = m.pop() }

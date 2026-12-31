@@ -103,7 +103,7 @@ fn unquote(token: str) -> str fails { Fault } {
 fn paired(pair: str) -> bool {
     match pair {
         "==" | "~=" | "!=" | "<=" | ">=" | ".." | "&&" | "||" | "++" | "--" |
-        "//" | "/*" | ">>" | "<<" | "+=" | "-=" => true,
+        "//" | "/*" | ">>" | "<<" | "+=" | "-=" | "/=" | "*=" => true,
         _ => false
     }
 }

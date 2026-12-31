@@ -125,6 +125,20 @@ fn Parser.atom(mut r: Parser) fails { Fault } {
         "nil" | "null" => r.emit(.Push(.Nil)),
         "true" | "false" => r.emit(.Push(.Bool(t == "true"))),
         "(" => { r.expr(1)?; if r.p.js && r.eat("=") { r.embedded_store()? }; r.need(")")? },
+        "++" | "--" => {
+            let name = r.take()?
+            let slot = r.resolve(name)?
+            r.emit(.Load(slot))
+            r.suffix()?
+            let .Ok(last) = try r.p.code.pop() else { fail Fault { message: "expected target" } }
+            if last is .Get { r.emit(.Pair) }
+            r.emit(last)
+            r.emit(.Push(.Num(1)))
+            r.emit(.Calc(if t == "++" { .Add } else { .Sub }))
+            if last is .Get { r.emit(.SetKeep) }
+            else { r.emit(.Dup); r.emit(.Store(slot)) }
+        },
+        "arguments" if r.p.js && r.level > 0 => r.emit(.Args),
         "typeof" => { r.expr(7)?; r.emit(.TypeOf) },
         "[" => r.array()?,
         "new" => r.construct()?,

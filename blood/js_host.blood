@@ -15,26 +15,35 @@ fn VM.js_host(mut m: VM, id: u64, base: u64, count: u64) -> V fails { Fault } {
     let receiver = m.stack[base]
     let a = if count > 1 { m.stack[base+1] } else { V.Nil }
     let b = if count > 2 { m.stack[base+2] } else { V.Nil }
-    match m.pool[id] {
+    match m.pool.values[id] {
+        "Object" => receiver,
+        "pop" => {
+            let i = object(receiver)?
+            (try m.heap[i].items.pop()).ok() ?? .Nil
+        },
         "push" => {
             let i = object(receiver)?
             for j in 1..count { m.heap[i].items.push(m.stack[base+j]) }
             .Num(m.heap[i].items.len().to_i64())
         },
         "String" | "Error" => { let s = render(m.pool,a); intern(mut m.pool,s) },
+        "split" => m.split(receiver,a)?,
+        "abs" => real(std.f64.abs(as_float(a)?)),
+        "max" => real(std.f64.max(as_float(a)?,as_float(b)?)),
+        "floor" => real(std.f64.floor(as_float(a)?)),
         "sqrt" => real(std.f64.sqrt(as_float(a)?)),
         "log" => real(std.f64.ln(as_float(a)?)),
         "pow" => real(std.f64.pow(as_float(a)?,as_float(b)?)),
         "toFixed" | "toPrecision" => {
             let x = as_float(receiver)?
             let digits = number(a)?
-            let places = if m.pool[id] == "toFixed" || x == 0.0 { digits }
+            let places = if m.pool.values[id] == "toFixed" || x == 0.0 { digits }
                 else { digits-1-std.f64.floor(std.f64.log10(x)).to_i64() }
             let scale = std.f64.pow(10.0,places.to_f64())
             let rounded = std.f64.round(x*scale)/scale
             intern(mut m.pool,"$rounded")
         },
-        _ => fail Fault { message: "unsupported host call ${m.pool[id]}" }
+        _ => fail Fault { message: "unsupported host call ${m.pool.values[id]}" }
     }
 }
 
@@ -69,4 +78,38 @@ fn coerce_arg(mut m: VM,p: Program,index: u64) needs { Native, std.Unsafe } fail
         let v = m.pop()
         m.stack[index] = v
     }
+}
+
+fn VM.keys(mut m: VM) fails { Fault } {
+    let items = Vec.new<V>()
+    let mut_obj = m.pop()
+    let obj = mut_obj
+    for _ in 0..m.heap.len() {
+        let .Obj(i) = obj else { break }
+        for key in m.heap[i].fields.keys_view() {
+            if !items.contains(key) { items.push(key) }
+        }
+        obj = m.heap[i].parent
+    }
+    m.array()
+    let id = object(m.stack[m.stack.len()-1])?
+    m.heap[id].items = move items
+}
+
+fn js_float(pool: Pool,v: V) -> f64 fails { Fault } {
+    if v is .Text(i) {
+        if (try std.num.parse_f64(pool.values[i])) is .Ok(x) { return x }
+    }
+    as_float(v)?
+}
+fn VM.split(mut m: VM, text: V, delimiter: V) -> V fails { Fault } {
+    let pieces = render(m.pool,text).split(render(m.pool,delimiter))
+    m.array()
+    let array = m.pop()
+    let i = object(array)?
+    for piece in pieces {
+        let v = intern(mut m.pool,piece)
+        m.heap[i].items.push(v)
+    }
+    array
 }

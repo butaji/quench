@@ -1,17 +1,17 @@
 namespace quench
 
-fn builtins() -> Vec<str> { ["arg","print","tonumber","error","assert","setmetatable","math","_VERSION","bit","bit32","load","pcall","io","tostring","console","window","Math","undefined","Error","String"] }
+fn builtins() -> Vec<str> { ["arg","print","tonumber","error","assert","setmetatable","math","_VERSION","bit","bit32","load","pcall","io","tostring","console","window","Math","undefined","Error","String","Object","alert"] }
 
 fn VM.host(mut m: VM, id: u64, base: u64, count: u64) -> V fails { Fault } {
-    if m.js && m.pool[id] != "print" { return m.js_host(id,base,count)? }
+    if m.js && m.pool.values[id] != "print" { return m.js_host(id,base,count)? }
     let a = if count > 0 { m.stack[base] } else { V.Nil }
     let b = if count > 1 { m.stack[base+1] } else { V.Nil }
-    match m.pool[id] {
+    match m.pool.values[id] {
         "format" => { let s = m.format(base,count)?; intern(mut m.pool,s.clone()) },
         "sub" if count >= 2 => {
             let .Text(i) = a else { fail Fault { message: "expected string" } }
             let end = if count > 2 { number(m.stack[base+2])? } else { -1 }
-            let text = substring(m.pool[i],number(b)?,end)?
+            let text = substring(m.pool.values[i],number(b)?,end)?
             intern(mut m.pool,text.clone())
         },
         "cos" => real(std.f64.cos(as_float(a)?)),
@@ -37,7 +37,7 @@ fn VM.host(mut m: VM, id: u64, base: u64, count: u64) -> V fails { Fault } {
         "tonumber" => {
             if a is .Num(_) { return a }
             if a is .Text(i) {
-                let n: Option<i64> = try std.num.parse_i64(m.pool[i])
+                let n: Option<i64> = try std.num.parse_i64(m.pool.values[i])
                 if n is .Some(v) { return .Num(v) }
             }
             .Nil
@@ -66,10 +66,20 @@ fn init(p: Program, args: Vec<str>, offset: u64) -> VM fails { Fault } {
     let names = builtins()
     for i in 1..names.len() {
         locals[i] = match names[i] {
+            "Object" if p.js => {
+                let obj = m.table()
+                let proto = m.table()
+                let key = intern(mut m.pool,"prototype")
+                m.set(obj,key,proto)?
+                m.prototype = proto
+                let i = object(obj)?
+                m.heap[i].callable = m.builtin("Object")
+                obj
+            },
             "_VERSION" => intern(mut m.pool,"Lua 5.2"),
             "bit" | "console" | "window" | "undefined" => .Nil,
             "Math" => {
-                let math = m.library(["log","pow","sqrt"])?
+                let math = m.library(["log","pow","sqrt","abs","max","floor"])?
                 let e = intern(mut m.pool,"E")
                 m.set(math,e,real(std.f64.exp(1.0)))?
                 math
@@ -115,12 +125,12 @@ fn VM.format(m: VM, base: u64, count: u64) -> str fails { Fault } {
     let i: u64 = 0
     let start = i
     let arg: u64 = 1
-    while i < m.pool[id].len() {
-        if m.pool[id].byte(i) == 37 {
-            out.push(m.pool[id][start..i])
+    while i < m.pool.values[id].len() {
+        if m.pool.values[id].byte(i) == 37 {
+            out.push(m.pool.values[id][start..i])
             i += 1
-            if i >= m.pool[id].len() || arg >= count { fail Fault { message: "invalid format" } }
-            let kind = m.pool[id].byte(i)
+            if i >= m.pool.values[id].len() || arg >= count { fail Fault { message: "invalid format" } }
+            let kind = m.pool.values[id].byte(i)
             if kind != 100 && kind != 115 { fail Fault { message: "unsupported format" } }
             out.push(render(m.pool,m.stack[base+arg]))
             arg += 1
@@ -128,6 +138,6 @@ fn VM.format(m: VM, base: u64, count: u64) -> str fails { Fault } {
         }
         i += 1
     }
-    out.push(m.pool[id][start..i])
+    out.push(m.pool.values[id][start..i])
     out
 }
