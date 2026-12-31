@@ -149,7 +149,7 @@
 ;; the code. Each replacement drops at least one guard permanently.
 (closed (guard-miss n at)
   (let (p (prof n))
-    (if (worn-out? (+ p 1))
+    (if (and (if (>= (unspent p) 0) 1 (do (scored! n 1) 0)) (worn-out? (+ p 1)))
       (let (settled (> (load8 p COST-SO-FAR) SETTLE-AT))
         (rec go (i 1)
           (if (< i (fn-params (fn n)))
