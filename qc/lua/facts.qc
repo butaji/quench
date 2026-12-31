@@ -132,9 +132,11 @@
     (or (= a ANYTHING) (= b ANYTHING)) (lost-union a b)
     (let (at (+ SETS (load8 SETS-TOP 0)) to (| (<< (int at) 8) (if (= (& a 255) (& b 255)) (& a 255) 0))
           n (many-in a) m (many-in b))
+      ;; When one side is exhausted and added no new items, the other side is the union.
       (rec go (i 0 j 0 k 0)
-        (if (and (= i n) (= j m))
-          (if (= k m) b (= k n) a (do (store8 at 0 k) (the-same to)))
+        (if (and (= i n) (= k j)) b
+          (and (= j m) (= k i)) a
+          (and (= i n) (= j m)) (do (store8 at 0 k) (the-same to))
           (= k MOST-IN-SET) (lost-union a b)
           (let (x (if (< i n) (being-at a i) -1) y (if (< j m) (being-at b j) -1)
                 v (if (u< x y) x y))
@@ -205,25 +207,18 @@
             (news! (fact-place 0 EVERY))))))
 (def (join! p l h s) (if (and (>= l 0) (> h 0) (<= h BELOW-TAG)) (joined! p (min l 1) BELOW-TAG s) (joined! p l h s)))   ; objects move
 ;; Once all is proved the facts stay as they are, so that no function finds less than the one before it.
-(closed (joined! p l h s)
+(def (joined! p l h s) (join-bounds! p l h s 1))
+(def (join-exact! p l h s) (join-bounds! p l h s 0))
+(closed (join-bounds! p l h s widen)
   (if (and (not (load8 PROVING 0)) (u< (- p KNOWN) (* FACT-COUNT 56))) 0
     (not (some? p))
       (do (learn! (+ p 16) l) (learn! (+ p 24) h) (learn! (+ p 32) (+ s 1)))
     (let (l0 (load8 p 16) h0 (load8 p 24) s0 (being-in p) both (what-both s0 s))
-      (if (< l l0) (learn! (+ p 16) (if (>= l (tag l0)) (widened (tag l0) l0 l) LOWEST)))
-      (if (> h h0) (learn! (+ p 24) (if (<= h (| h0 BELOW-TAG)) (widened (| h0 BELOW-TAG) h0 h) HIGHEST)))
+      (if (< l l0) (learn! (+ p 16) (if (not widen) l (>= l (tag l0)) (next-bound l (tag l0)) LOWEST)))
+      (if (> h h0) (learn! (+ p 24) (if (not widen) h (<= h (| h0 BELOW-TAG)) (next-bound h (| h0 BELOW-TAG)) HIGHEST)))
       (learn! (+ p 32) (+ both 1)))))
 (def (join-fact! p q) (if (some? q) (join! p (load8 q 16) (load8 q 24) (being-in q))))
 (def (join-any! p) (join! p LOWEST HIGHEST 0))
-;; Widen only to what is known, without jumping to a comparison threshold.
-(def (join-exact! p l h s)
-  (if (and (not (load8 PROVING 0)) (u< (- p KNOWN) (* FACT-COUNT 56))) 0
-    (not (some? p))
-      (do (learn! (+ p 16) l) (learn! (+ p 24) h) (learn! (+ p 32) (+ s 1)))
-    (let (l0 (load8 p 16) h0 (load8 p 24) s0 (being-in p) both (what-both s0 s))
-      (if (< l l0) (learn! (+ p 16) l))
-      (if (> h h0) (learn! (+ p 24) h))
-      (learn! (+ p 32) (+ both 1)))))
 ;; Versions copy their original comparisons. Keep the thresholds once, before any version is made.
 ;; A literal used only as data must not slow convergence of unrelated ranges.
 (room THRESHOLDS 16)
@@ -256,8 +251,6 @@
         (if (= c x) c
           (< c x) (go (+ p 8) b (max best c))
           (go a p (min best c)))))))
-(def (widened end from x)
-  (next-bound x end))
 ;; x is a register of mix. A whole number that isn't a value yet has the word that it would have. Its bounds cross where no value has come yet.
 (def (join-value! p x) (value-joined join! p x))
 (def (value-joined f p x)
@@ -266,12 +259,13 @@
 ;; INDEXED: of a table: all that ever is a key of its list. No fact follows from it while they are searched, so its bounds are exact. COUNTED: somebody asks how long it is.
 ;; COVER: of a table: how many keys from 1 its constructor fills without a gap.
 (def INDEXED -8) (def COUNTED -9) (def COVER -10)
-(closed (exactly! p l h s)
-  (if (not (load8 PROVING 0)) 0
-    (some? p) (do (if (< l (load8 p 16)) (learn! (+ p 16) l)) (if (> h (load8 p 24)) (learn! (+ p 24) h)))
-    (do (learn! (+ p 16) l) (learn! (+ p 24) h) (learn! (+ p 32) (+ NIL 1)))))
-(def (key-of-list m x) (value-joined exactly! (fact-place m INDEXED) x))
-(def (any-key-of m x) (exactly! (fact-place m INDEXED) LOWEST HIGHEST NIL))
+;; Only the interval matters for keys. Once it spans every word, no key can extend it.
+(def (exactly! p l h s) (join-exact! p l h NIL))
+(def (key-of-list m x)
+  (if (load8 PROVING 0)
+    (let (p (fact-place m INDEXED))
+      (if (not (and (some? p) (= (load8 p 16) LOWEST) (= (load8 p 24) HIGHEST))) (value-joined exactly! p x)))))
+(def (any-key-of m x) (if (load8 PROVING 0) (join-exact! (fact-place m INDEXED) LOWEST HIGHEST NIL)))
 (def (length-asked m x) (do (one-told-apart m 0) (join! (fact-place m COUNTED) 0 0 NIL)))
 ;; The list of table m has room for each of its keys from the start: how many, 0: that isn't known.
 (def MOST-WITHIN 8192)
