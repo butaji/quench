@@ -961,7 +961,7 @@
     (close-of END- line)))
 
 ;; THE WHOLE TEXT p..p+n as a function whose single upvalue is _ENV. Gives its number.
-(closed (parse p n)
+(apart (parse p n)
   (store8 KNOWN-LOCALS 0 0)
   (s SEEN-LABELS-KNOWN 0)
   (let (first (made) mark (load8 ROWS-AT 0))

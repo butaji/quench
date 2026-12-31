@@ -91,7 +91,7 @@
 ;; BY: the function, which code of it has left, and for which operation. Many calls of it may still go on in code that was replaced since: they say nothing against the newest.
 (def (left-note f r by)
   (let (n (& by 65535)) (if (or (= n 0) (compiled? n)) (left-counted f r n (>> by 40) (and n (= (& (>> by 16) 0xffffff) (newest n)))))))
-(closed (left-counted f r n g counts)
+(apart (left-counted f r n g counts)
   (if (= (row-op (- r ROW)) 5) (left-marked (- r ROW) g))
   ;; A name's site and the row that asks it are one step.
   (if (= g FIRST-NIL) (nil-met! (row-at (fn-constants f) (pool-place r)))
@@ -116,7 +116,7 @@
     (each-number from at number-left)
     (clear-bytes (+ from 8) (- LEFT-ROOM 8))
     (if (< k (load8 OUTMOST-LEFT 0)) (let (next (+ from LEFT-ROOM)) (numbers-left (+ k 1) (- at (<< (fn-registers (fn (>> (load8 next 0) LEFT-FUNCTION))) 3)))))))
-(closed (left-on k at n) val
+(apart (left-on k at n) val
   (let (from (+ LEFT-FRAMES (* k LEFT-ROOM)) info (load8 from 0) body (fn (>> info LEFT-FUNCTION)) size (<< (fn-registers body) 3) r (row-at (fn-rows body) (& (>> info 8) 0xffffffff)))
     (copy at (+ from 8) size)
     (each-number from at nothing-yet)

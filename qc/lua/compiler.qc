@@ -459,7 +459,7 @@
 (def (counted-first k pc at f to)
   (do (count-call! (number-of-fn f) (loadv at 0)) (first-step pc at f)))
 (family COUNTING counted-first 1)
-(closed (osr-try f loop-row at)
+(apart (osr-try f loop-row at)
   (store8 FUEL 0 (- 0 LOOP-FUEL))
   (let (n (number-of-fn f) p (prof n) looks (load1 p 1) comp (compiled? n))
     (do (scored! n LOOP-FUEL)
