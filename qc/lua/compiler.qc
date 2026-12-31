@@ -351,7 +351,7 @@
     (store8 LIVE-FN 0 n)
     (store4 (prof n) 12 (+ (newest n) 1))
     (store8 HEARD 0 live-hear) (store8 LEAVER 0 leave-way)
-    (let (code (do (store8 OFTEN 0 as-often) (store8 OFTEN 8 (load4 (prof n) 4)) (store8 OFTEN 16 (- (* WALKED-PER-ROUND (load4 (prof n) 4)) (load8 (prof n) COST-SO-FAR))) (compile-now n)))
+    (let (code (do (store8 OFTEN 0 as-often) (store8 OFTEN 8 (load4 (prof n) 4)) (store8 OFTEN 16 (- (load4 (prof n) 4) (load8 (prof n) COST-SO-FAR))) (compile-now n)))
       (store8 OFTEN 0 0) (numbered-made code 16)
       (store8 HEARD 0 0) (store8 LEAVER 0 0)
       (store8 LIVE-FN 0 0)
@@ -439,7 +439,7 @@
     (do (scored! n LOOP-FUEL)
         ;; Until it has code, the word for its misses counts the looks.
         (if (if comp
-              (<= (load8 p COST-SO-FAR) (* WALKED-PER-ROUND (load4 p 4)))
+              (<= (load8 p COST-SO-FAR) (load4 p 4))
               (or (not (steps-of f)) (>= (* looks LOOP-FUEL) (min MOST-ROUNDS-WALKED (* (fn-count f) ROUNDS-PER-ROW)))))
           (do (if (not comp) (store1 p 1 0)) (osr-now f loop-row at))
           (let (step (step-of f loop-row))

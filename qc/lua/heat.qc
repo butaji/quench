@@ -196,7 +196,7 @@
     (if (< n (made)) (do (versions-left n) (if (compiled? n) (let (door (fn-code (fn n)) body (fn-code (fn (alias-of n)))) (do (sent-on body (few-entry n)) (if (!= door body) (sent-on door (code-of lua-enter))) (store8 (fn n) 24 (code-of lua-enter)) (store1 (prof n) 0 2)))) (go (+ n 1))))))
 ;; A function is watched at every WATCH-th entry until its code pays: neighbouring calls are too much alike to say what else comes.
 (def WATCH 64)
-(def (pays-now? n) (let (score (load4 (prof n) 4)) (and (> score WORTH) (> score (entry-cost (fn-count (fn n)))))))
+(def (pays-now? n) (> (load4 (prof n) 4) (entry-cost (fn-count (fn n)))))
 (rare (hot-hit n (f val) (a val) (b val) (c val) (d val) (e val) (g val))
   (let (p (prof n) hits (load1 p 0) at (frame 7))
     (store8 at 0 f) (store8 at 8 a) (store8 at 16 b) (store8 at 24 c)
