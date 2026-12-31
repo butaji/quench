@@ -284,11 +284,10 @@
       (do (need ';' "';' expected") (while-loop 0 1))))
   (leave-block))
 (closed (js-array)
-  (variable-at 0)
-  (named-index (single -1) (name-of "Array"))
-  (let (a (single -1)
+  (let (from (g F-FREE)
+        a (do (variable-at 0) (named-index (single -1) (name-of "Array")) (single -1))
         p (emit-op lua-index a (name-reg a (js-prototype)) -1)
-        many-at (g POOL-TOP) t (js-made p) mark (g F-FREE))
+        many-at (g POOL-TOP) t (js-made from p) mark (g F-FREE))
     (next)
     (store8 many-at 8 (layout-with (loadv many-at 8) (name-of "length")))
     (rec go (n 0)
@@ -343,7 +342,9 @@
     (if (table? p) (meta-set t p)) t))
 ;; A new object is made like every table and then gets its prototype.
 (def (js-linked (t val) (p val)) val (do (if (table? p) (meta-set t p)) t))
-(def (js-made p) (emit-op js-linked (table-row) p -1))
+;; Only the linked object outlives the prototype lookup and allocation.
+(def (js-made from p)
+  (let (t (table-row)) (s F-FREE from) (emit-op js-linked t p -1)))
 ;; Where `new` stands, objects begin with all the names that the one before them had when its constructor was over. Each name may still hold nothing then.
 ;; Compiled code finds that layout in the row's constant and has nothing left to do here.
 (def MOST-SETTLED 32)
@@ -358,7 +359,9 @@
   (next)
   (variable (take-name))
   (rec go () (if (= (g TOK) '.') (do (next) (named-index (single -1) (take-name)) (go))))
-  (let (mark (g F-FREE) f (before-next) p (emit-op lua-index f (name-reg f (js-prototype)) -1) at (>> (- (g POOL-TOP) (g F-POOL)) 3) t (js-made p))
+  (let (mark (g F-FREE) f (before-next) from (g F-FREE)
+        p (emit-op lua-index f (name-reg f (js-prototype)) -1)
+        at (>> (- (g POOL-TOP) (g F-POOL)) 3) t (js-made from p))
     (call-with (g F-FREE) f t)
     (let (r (single -1) site (reg)) (do (emit O-CONST site (+ at 1) (>> (+ at 1) 16)) (emit js-settled t t site) (s F-FREE mark) (seen X-VALUE (emit-op js-result r t -1) 0)))
     (suffixes)))

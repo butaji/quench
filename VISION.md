@@ -101,7 +101,7 @@ cannot turn an observation into a proof.
 
 ## Inventory and direction
 
-The [proof inventory](bench/PROOFS.md) tracks 51 applied ideas with executable
+The [proof inventory](bench/PROOFS.md) tracks 59 applied ideas with executable
 examples, row counts and counterexamples. Use it to distinguish a missing
 local rule from a fact lost between the caller and the operation.
 
@@ -283,3 +283,32 @@ the existing walk. Keep one definition even if neither experiment wins.
    in [on](qc/on), language semantics in the language, and the general
    proof in mix. A new permanent analysis pass needs a better reason than
    a fact the current walk already computed.
+
+## Work backward from a verified result
+
+1. **Which observations must survive?** Include exception order, identity,
+   mutation through aliases, external calls and fallback to the interpreter.
+   Give a consumer a fact only if a change to it can change one of those
+   observations. Test the nearest case where the fact stops holding.
+2. **What can fit?** Divide the runtime and memory targets by the number
+   of executions and live objects implied by the program. If the payload
+   alone exceeds the target, tuning the collector cannot close the gap.
+3. **Where is the first avoidable cost?** Count visits separately from
+   rows, bytes cleared separately from bytes scanned, and logical readers
+   separately from their storage. Stop at the first failed inequality.
+   A smaller representation can expose a new time limit.
+
+For example, the V8 v7 Splay setup builds 8,000 payload trees of depth
+five. Each has 32 leaves with ten small integers. Eight bytes per element
+alone cost 20,480,000 bytes. A local Bun 1.4.4 sample used 70,624 KiB.
+One quarter of that would allow 18,079,744 bytes for the **entire**
+process. Recheck this estimate against the required Bun version.
+
+Start at the read of a field. If the whole program proves a field
+unobservable, discard the store but keep any effects of computing its
+value. Only a further proof of purity and termination can remove the
+producer. For observable arrays, keep identity separate from storage.
+An unchanged constant payload could be shared until a write. A test
+must mutate one of two equal arrays through an alias and verify that
+only that array changes. The same proof could tell the collector which
+payloads contain no references. These are proposed experiments.

@@ -497,3 +497,80 @@ Decode entry, captured and direct-call assumptions at their sites.
 Share the actual table, function and small integer tests. The endpoints
 of the observed small integer range determine its unsigned membership
 test. The recursive guards.lua case leaves the interval at each end.
+
+### 52. A write becomes visible after evaluating its value
+
+A function on the right of an assignment can capture the left hand
+variable. Check for that capture after reading the value. The recursive
+assignment and immediately invoked function in [basic.js](../tests/basic.js)
+return 5. A capture after a completed assignment can still avoid a cell.
+
+### 53. Defer only the exits that cross cleanup
+
+A protected block already distinguishes falling through, returning
+undefined and throwing. Keep that completion live through one copy of
+the cleanup. Protect the handler only if a finally clause follows.
+[try.js](../tests/try.js) covers fallthrough, rethrow, false, bare
+return and an overriding return. This does not implement jumps from a
+protected closure to an enclosing loop.
+
+### 54. Keep the result of construction
+
+Once the constructor and its layout update finish, the expression only
+needs the selected result. Release the prototype, allocation and call
+temporaries before reading another operand. A wide entry can still have
+many simultaneous arguments. Size its evaluation frame from the function,
+keeping the existing limit on speculative opening of callees.
+
+### 55. Erase work already performed
+
+The backward walk knows which values survive initialization. Pack their
+loads and the remaining rows in place. Reuse the unused pool slots of
+branch targets for their new positions. In a diagnostic build the
+Earley-Boyer entry fell from 31,468 to 1,522 rows. Removing a contiguous
+prefix alone left 29,505. Calls with no heap growth can also skip the
+layout histogram. The heap and fuel checks still apply.
+
+### 56. Make the subscriber list match the wakeup operation
+
+One 64-bit mask names readers in a group of function numbers. A change
+merges the mask directly into the pending work, excluding the reader
+that already saw it where appropriate. A diagnostic Earley-Boyer walk
+held 3,068,754 subscriptions in 147,333 sixteen-byte records before
+timeout. The budget still counts all logical subscriptions. The old
+hash buckets are gone. [Jones](../tests/jones.qc) checks duplicates,
+rollback, indices 63, 64 and 65535, and waking other readers.
+
+### 57. Visit each object once per question
+
+The escape fact never belongs to the member chain. Use its spare link
+as a traversal stamp for prototype and escape walks. This removes the
+linear search through a fixed list of 8,192 visited objects. A first
+query can create a fact, so watch peak facts as well as visits.
+
+### 58. Carry the object through the loop
+
+A moving object can keep its identity while its address changes.
+Recreate the plain address where needed. Permute's default projection
+at f0f303d7ec used 2,039 open visits, down from 2,588 before this change.
+The two repeated walks fell from 683 and 691 visits to 410 and 415
+with 355 and 356 residual rows in both cases. No budget was raised.
+
+### 59. End the prototype lookup before reading the children
+
+The same allocation rule now gives an array or constructor receiver
+the first register freed by the prototype lookup. Nested arguments need
+the receiver and callee. They can reuse all the other slots immediately.
+A matched parser probe on the same sources and QX gave the following
+entry frame sizes, with identical source row counts.
+
+| Input | Before | After |
+| --- | ---: | ---: |
+| Earley-Boyer with base and diagnostic driver | 492 | 391 |
+| Splay script | 40 | 23 |
+| RayTrace script | 34 | 25 |
+| Richards script | 34 | 17 |
+
+[construct.js](../tests/construct.js) nests arrays inside constructor
+arguments and constructors inside arrays. These are register counts.
+The payloads themselves still consume heap space.
