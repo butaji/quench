@@ -219,3 +219,29 @@ work stayed at 70,446 visits. Opening fell from 2,802 visits to 1,812,
 the largest walk from 869 to 429, and text from 16,156 to 16,112 bytes.
 This can forgo an opportunity visible only after opening. Reconsider if
 a measured loop benefits from an additional parameter at that point.
+
+### 34. Distinguish initialization from growth
+
+An array literal writes its elements with `lua-field` and its length
+explicitly. Only an indexed assignment can call `js-grow-length`.
+Widening length at every constructor field cost Splay an extra body.
+Printed text fell from 108,708 to 89,972 bytes in the two builds.
+The same query now describes a nonnegative length for strings and arrays.
+
+### 35. Preserve the representation a reader needs
+
+A growing array must expose length by name to the generic runtime helper.
+Share that restriction with push and pop. In the small regression in
+[tests/basic.js](../tests/basic.js), setting element 8 of a three-element
+array left length at 3 in AOT. All modes now print 9. The existing
+`at-large` rule conservatively preserves other fields on that owner too.
+
+### Calibration notes
+
+The first JS DeltaBlue AOT observation had a 13,028-byte peak. A second
+compiler built before the JS and loop changes already showed a 25,284-byte
+peak and 130,132 total printed text bytes on the same driver. The baseline
+uses the larger observation for each metric from these two earlier builds.
+The newer 26,644-byte peak still deserves investigation. The reason that
+earlier builds produced different versions remains open. Keep the raw
+traces when investigating changes to the version set.

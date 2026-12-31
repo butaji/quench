@@ -134,7 +134,7 @@ The Jones test also [budgets compiler work and emitted code](bench/budgets.py).
 Run `sh tests/run.sh` for Lua/AWFY. Inspect `target/sieve.cost` or the
 corresponding file for each workload. After that build, run
 `python3 bench/v8v7.py --budgets DIR navier-stokes` for JavaScript.
-The five supported workloads have baselines. Each test checks the peak
+The six supported workloads have baselines. Each test checks the peak
 per function and total across both settings of UNHURRIED. A rise above
 125% of a measured baseline fails the test and identifies the largest
 body by its zero-based position in parser order. Investigate the input

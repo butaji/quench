@@ -110,3 +110,7 @@ var arr = new Array();
 arr[5] = 9;
 var str = "Hello";
 console.log(skipSum, inf, bits, u, m, bag["a"], arr instanceof Array, arr.length, str.length, str[1], str.charAt(4), str.charCodeAt(0), str.substr(1, 3), str.substring(2, 4), String.fromCharCode(65, 66), parseInt("ff", 16));
+var growing = [3, 4, 5];
+console.log(growing.length);
+growing[8] = 1;
+console.log(growing.length);

@@ -837,7 +837,7 @@
     (store8 at 24 (seen-what x)) (if (or (= g lua-set-index) (= g lua-field)) (store8 at 8 (seen-what (argument t i 1)))) (store8 at 32 (| g (case g (lua-index lua-set-index lua-field) (<< (key-in (argument t i 1)) 16) 0)))
     (if
       (and JS (= g js-linked)) (linked p x (argument t i 1))
-      (and JS (= g js-next-key)) (do (at-large (seen-what x)) (join-any! p))
+      (and JS (= g js-next-key)) (do (told-apart (seen-what x)) (at-large (seen-what x)) (join-any! p))   ; it walks through the list as well
       (and JS (= g js-arguments))
         (do (handed-out (seen-what x)) (join-rest! (fact-place UNSEEN ELEMENT) x) (array-length-written) (join-any! p))
       (and JS (= g js-number)) (join-any! p)
@@ -854,8 +854,10 @@
         ;; A __newindex method can keep all three arguments and write a different value.
         (if (and (= g lua-set-index) (some-of owner redirected?)) (do (got-away x) (args-away t i 2)))
         (put-under owner k join-value! v)
-        (if (js-length? k) (put-under owner k joins-length 0))
         (if (= k ELEMENT) (each-of owner key-of-list (argument t i 1)))
+        ;; Only an assignment makes an array longer. A constructor's
+        ;; field records its own value without widening another field.
+        (if (and JS (= g lua-set-index) (or (= k ELEMENT) (= k ANY-KEY))) (length-may-change owner))
         (if (method-name? k) (each-of (seen-what v) called-away k)))
       (lua-one-list lua-call-list) (call-seen p t i -1 (= g lua-call-list) (seen-what x))
       lua-append (let (l (argument t i 2) s (seen-what l) key (argument t i 1))
@@ -1010,15 +1012,17 @@
       (told-apart (seen-what m))
       (if (at-birth? (seen-what o) (load8 p 0)) (join! (fact-place (seen-what o) (made-with META)) 0 0 NIL))
       (join-value! p o)))
-;; Any write of an element may make an array longer, so its length is only known as a whole number.
 (def (js-length? k) (and JS (= k (int (named (name-of "length"))))))
 ;; Arrays: what they do to the elements and the length of the one that they get first.
 (def (joins-length p x) (join! p (int (int-word 0)) -1 (of-form int-val)))
 (def (joins-nil p x) (join! p 0 0 NIL))
+;; Growth, push and pop read length by name. Keep it visible to field-get.
+(def (length-may-change s)
+  (at-large s)
+  (put-under s (int (named (name-of "length"))) joins-length 0))
 (closed (js-list-used p t i n f)
   (let (s (seen-what (argument t i 1)))
-    (at-large s)
-    (put-under s (int (named (name-of "length"))) joins-length 0)
+    (length-may-change s)
     (each-of s any-key-of 0)
     (if (or (= f js-pop) (= f js-cut)) (do (put-under s ELEMENT joins-nil 0) (joins-nil p 0) (if (= f js-pop) (join-under! p s ELEMENT)))
       (do (rec go (k 2) (if (<= k n) (do (put-under s ELEMENT join-value! (argument t i k)) (go (+ k 1)))))
@@ -1221,7 +1225,6 @@
                     (let (key (at (keys-of l) i) k (if (str? key) (int (named key)) ELEMENT) x (nth-slot v i))
                       (if (and key x)
                         (do (stands-at (fact-of-both s k) x)
-                            (if (js-length? k) (joins-length (fact-of-both s k) 0))
                             (if (method-name? k) (called-away (being-of x) k))
                             (if (!= k ELEMENT) (join! (fact-place s (made-with k)) 0 0 NIL))))
                       (go (+ i 1)))))))))))
