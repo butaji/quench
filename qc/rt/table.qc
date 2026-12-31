@@ -318,7 +318,7 @@
   (let (i (list-index k))
     (if (u< i n)
       (let (list (if (and JS (facts-say F-SHARED (val 0) t) (shared? list)) (unshare-list t list) list))
-        (do (at-set list (+ i 1) v) (if (!= v 0) 0 (do (seldom v) (if (= i (- n 1)) (list-ends list i) 0)))))
+        (do (at-set list (+ i 1) v) (if (!= v 0) 0 (do (seldom v) (if (and (= i (- n 1)) (= (told 12 (val 0) t) (val 0))) (list-ends list i) 0)))))
       raw (list-grows t i k v list n)
       (grows-or-asks t i k v list n))))
 (def (at-end? i (list val) n (v val)) (and (= i n) (!= v 0) (not (keys-ahead? list))))   ; a WATCHED one never is
