@@ -33,13 +33,12 @@
 (def MOST-COMPACT 4096)
 (room COMPACT-LAYOUTS (* 8 MOST-COMPACT))   ; while they are chosen. Afterwards R-COMPACTS has layout and metatable of each, two words from 16 times its number on
 (room COMPACT-COUNT 8)
-(room OTHER-FORMS 8)   ; does any table have another form than the usual one?
 (def R-COMPACTS (+ R-LUA 160))
 (def R-METHODS (+ R-LUA 168))   ; what stands behind each under each of METHOD-NAMES, a row of words for each name
-(def (compact? (t val)) (let (at (facts-say F-INSIDE (val 0) t)) (if (>= at 0) (= at 0) (chosen-forms) (& (load1 t 1) COMPACT) 0)))
+(def (compact? (t val)) (let (at (facts-say F-INSIDE (val 0) t)) (if (>= at 0) (= at 0) (block-on B-COMPACT) (& (load1 t 1) COMPACT) 0)))
 (def (inside-of (l val)) (let (w (load4 l 20)) (if (& w SLIM) (if (& w LISTED-TOO) (- INSIDE 8) 0) INSIDE)))
-(def (inside (t val)) (let (at (facts-say F-INSIDE (val 0) t)) (if (>= at 0) at (compact? t) 0 (if (chosen-forms) (< (load8 t 8) 0) 0) (inside-of (layout-of t)) INSIDE)))
-(def (listed-too? (l val)) (and (chosen-forms) (& (load4 l 20) LISTED-TOO)))
+(def (inside (t val)) (let (at (facts-say F-INSIDE (val 0) t)) (if (>= at 0) at (compact? t) 0 (if (block-on B-LISTED) (< (load8 t 8) 0) 0) (inside-of (layout-of t)) INSIDE)))
+(def (listed-too? (l val)) (and (block-on B-LISTED) (& (load4 l 20) LISTED-TOO)))
 (def (slots-place (t val))
   (let (at (inside t) slots (+ (int t) at))
     (if (or (= at 0) (>= (load8 t 8) 0) (and (!= at INSIDE) (not (own? (layout-of t))))) slots (load8 slots 8))))
@@ -109,9 +108,9 @@
     (do (store8 l 64 1) (store8 l 72 -1) (store8 l 8 count) (store8 l 16 (- size 1)) (store8 l 24 own) (store8 l 32 keys) (store8 l 40 index) l)))
 (def (plain-table at bytes numbers (l val)) val
   (let (inside (if (chosen-forms) (inside-of l) INSIDE) size (+ inside 8 (* 8 (slots-room l)) bytes))
-    (if (= inside 0) (let (size (+ size (if (= (load8 l 80) OWN-META) 8 0))) (allocate-in K-TABLE at (+ (header K-TABLE (+ COMPACT numbers) size) (load8 l 104)) size 8))
+    (if (and (block-on B-COMPACT) (= inside 0)) (let (size (+ size (if (= (load8 l 80) OWN-META) 8 0))) (allocate-in K-TABLE at (+ (header K-TABLE (+ COMPACT numbers) size) (load8 l 104)) size 8))
       (let (slim (!= inside INSIDE)
-            first (if numbers (+ NUMBERS numbers) (and slim (& (load4 l 20) PLAIN-LIST)) NUMBERS slim (= (load8 l 80) 0) 1)
+            first (if numbers (+ NUMBERS numbers) (and (block-on B-PLAIN-LIST) slim (& (load4 l 20) PLAIN-LIST)) NUMBERS slim (= (load8 l 80) 0) 1)
             prefix (if (= first NUMBERS) size 24)
             t (if (> bytes 512) (allocate-wide K-TABLE at first size prefix) (allocate-in K-TABLE at (header K-TABLE first size) size prefix)))
         (do (store8 t 8 (if slim (+ (int l) OUT) (int l))) (store8 t 16 (loadv ROOTS R-EMPTY-ARRAY)) t)))))

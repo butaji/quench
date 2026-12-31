@@ -78,10 +78,24 @@ def costs(path):
     if not data or len(data) % EVENT.size:
         raise ValueError(f"{path} missing or truncated costs")
     groups = {}
+    layout = None
     for kind, n, a, b, c in EVENT.iter_unpack(data):
+        if kind == 7:
+            if layout is not None:
+                raise ValueError(f"{path} duplicate layout record")
+            layout = n, a, b, c
+            continue
         if not 0 < kind < len(PHASE) or (kind >= 5 and a > b):
             raise ValueError(f"{path} invalid event {kind} at #{n}")
         groups.setdefault(PHASE[kind], []).append((a, b, c, n))
+    if layout is not None:
+        scanner, blocks, compact, methods = layout
+        if "reach" not in groups:
+            raise ValueError(f"{path} layout without reach records")
+        size = sum(a for a, _, _, n in groups["reach"] if n == scanner)
+        print(path.stem, "layout", f"blocks={blocks:#x}", f"compact={compact}",
+              f"method-names={methods}")
+        yield "scan", [("text-bytes", size, scanner)]
     for phase, rows in groups.items():
         names = ("visits", "rows", "registers")
         if phase in ("print", "reach"):

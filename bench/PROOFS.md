@@ -319,3 +319,50 @@ the first for each function ID across the trace, including restarts.
 On JS DeltaBlue, 7,504 of 7,704 walks account for 262,046,428 of
 263,329,190 visits. Inspect the changes waking the busiest function
 before increasing any limit. Some revisits propagate genuinely new facts.
+
+### 41. Select collector code from the program's layouts
+
+Use the same block selection as regions and coroutine roots. A compact
+header, a slim table with a separate list pointer, a compact suffix,
+a fully immediate list and an ordinary numeric tail answer different
+questions. The allocator, accessors and copying scan consume just the
+answers they need. While discovering layouts both table forms remain
+possible. An open compiler can itself construct numeric tables.
+
+A paired Apple M4 experiment at ad4cf498ed added the same layout trace
+record to the control. The first selection reduced scanner text on all
+14 AWFY and six runnable V8 v7 cases. Permute went from 1,356 to 1,300
+bytes. Sieve and Queens went from 1,356 to 1,304. Their reachable text
+fell by 1,108 bytes each as compact accessors disappeared too. JS Splay
+went from 1,356 to 1,316 scanner bytes. JS Richards went to 1,312. These
+are static code measurements. The scanner still handles common objects,
+forwarding and any shapes the program can produce.
+
+### 42. Charge numeric tails to their final header
+
+The first experiment enabled the ordinary numeric path whenever the
+compiler placed a numeric field. The layout reports showed that List,
+Bounce and Richards also selected compact suffix handling. Asking only
+after the header is chosen saved another 20 scanner bytes in each.
+Lua DeltaBlue and Havlak still require both paths. A table built once
+as a shared metatable bypasses normal site selection and answers the
+same question at its own construction.
+
+### 43. Allocate metadata only for layouts that use it
+
+A method lookup during discovery can leave candidate names even when
+the program ends with zero compact layouts. JS RayTrace had 37 such
+names. Skip both rooted blocks when the layout count is zero. This
+avoids the three-word layout block and 38-word method block in that
+case. When there are compact layouts but no names, omit the empty
+method block. The two fixed root positions remain available.
+
+### Recheck the decision
+
+Run the full suite and the V8 v7 compatibility runner with budgets.
+Compare layout and scan in each AOT report. The scan budget uses the
+same 25% headroom as the other native phases. A separate limit keeps
+scanner growth visible even in a large image. The scan-tail, late-meta
+and changing-meta cases force collections across different layouts.
+Inspect the program's allocation sites before removing another path.
+A missing observation alone cannot prove a reference is absent.

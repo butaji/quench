@@ -62,9 +62,14 @@
 
 ;; A negative question names one bit. QX assumes an open program can start threads and register closers.
 (def B-ROUND -1)    ; reclaim a whole round
-(def CHOSEN -2)     ; specialized object layouts
+(def B-COMPACT -2)  ; layout number in the header
 (def B-THREADS -4)  ; scan coroutine roots
 (def B-REGION -8)   ; reclaim part of a round
 (def B-CLOSE -16)  ; unwind open resources
+(def B-LISTED -32)   ; slim table with a list pointer
+(def B-SUFFIX -64)   ; compact table with plain trailing words
+(def B-PLAIN-LIST -128) ; only the layout and list pointers need scanning
+(def B-NUMBERS -256) ; table with unboxed numeric slots
+(def CHOSEN (+ B-COMPACT B-LISTED))
 (def (selected? blocks key) (!= (& blocks (- 0 key)) 0))
-(def (default-blocks key) (or (= key B-THREADS) (= key B-CLOSE)))
+(def (default-blocks key) (or (= key B-NUMBERS) (= key B-THREADS) (= key B-CLOSE)))

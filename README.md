@@ -166,6 +166,12 @@ visits and residual rows, with a third peak for registers. Print and reach
 measure text and full block bytes, with a third peak for relocations.
 For fact walks the totals are visits overall and visits to the busiest
 function across walks. Peaks cover visits, facts and reader subscriptions.
+The AOT layout record identifies the scanner and the selected blocks
+from [blocks.qc](qc/qx/blocks.qc). It includes the number of compact
+layouts and candidate method names. The scan line budgets just the
+scanner's text bytes from reach. These bytes are already in the reach
+total. The convergence line counts visits after the first walk of each
+source function, including restarts.
 IDs identify compiler slots within a run. Temporary slots can be reused.
 
 The native limits allow 25% growth on macOS ARM64. Other hosts check
