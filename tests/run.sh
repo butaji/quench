@@ -286,6 +286,20 @@ for i = 1, 32 do
 end
 collectgarbage()
 print(collectgarbage("count") < 128 and #rows == 32 and #rows[1] == n)' true
+finds late-meta 'local proto={v=4}
+local function make(i)
+  local t={n=i}
+  t.n=t.n+1
+  if i%2==0 then setmetatable(t,{__index=proto}) end
+  return t
+end
+local a,b=make(10),make(11)
+collectgarbage()
+print(a.n+b.n+a.v+(b.v or 0))
+setmetatable(a,nil)
+collectgarbage()
+print(a.v or 0)' '27
+0'
 finds changing-meta 'local A,B={v=3},{v=7}
 local function wrap(x) local o={x={z=x}} return setmetatable(o,{__index=A}) end
 local function rewrap(x) local o=wrap(x) return setmetatable(o,{__index=B}) end
