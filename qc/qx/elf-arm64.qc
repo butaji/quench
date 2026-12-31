@@ -65,7 +65,7 @@
     (store4 start 128 0xb5ffff00) ; cbnz x0, 96
     (store4 start 132 0x9150010c) ; add x12, x8, #0x400, lsl #12
     (store4 start 136 (if first 0x5800034d 0x14000005)) ; ldr x13, texts
-    (copy-loop (+ start 140))
+    (copy-loop (+ start 140) first)
     (store4 start 156 0x5800096c) ; ldr x12, after
     (store4 start 160 (if table-size 0x1400004e release 0x1400001b 0x1400001f))
     (store4 start 164 0x92fffffb) ; mov x27, #0xffffffffffff

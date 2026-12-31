@@ -6,12 +6,13 @@
       (if (<= (<< pad 6) bytes) (code-space pad))))
   (code-space bytes))
 (def (other-segment) 0)
-;; Copy x13 bytes from x11 to x12, advancing both. The size is a positive multiple of 16.
-(def (copy-loop p)
-  (store4 p 0 0xa8c10560)    ; ldp x0, x1, [x11], #16
-  (store4 p 4 0xa8810580)    ; stp x0, x1, [x12], #16
-  (store4 p 8 0xf10041ad)    ; subs x13, x13, #16
-  (store4 p 12 0x54ffffa1))  ; b.ne -12
+;; Copy exactly n bytes. QX selects the widest pair with no tail.
+(def (copy-loop p n)
+  (let (wide (= (& n 16) 0))
+    (store4 p 0 (if wide 0xacc10560 0xa8c10560))   ; ldp q0,q1 or x0,x1 from x11
+    (store4 p 4 (if wide 0xac810580 0xa8810580))   ; stp q0,q1 or x0,x1 to x12
+    (store4 p 8 (if wide 0xf10081ad 0xf10041ad))   ; subs x13,x13,step
+    (store4 p 12 0x54ffffa1)))                     ; b.ne -12
 ;; Texts and fixed objects precede the live heap. Leave offset zero for the unreached mark.
 (def (packed gap after state end)
   (let (at (behind-table) texts (items-placed at gap text-bytes (+ at 8))
