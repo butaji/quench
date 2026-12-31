@@ -2627,7 +2627,7 @@
       (let (r (row-at (fn-rows f) i) op (row-op r))
         (and (not (u< (- op 14) 2)) (not (= op 10)) (not (= op 12)) (not (= op 52)) (not (= op 56)) (not (= op 59))
              (or (not (stores op)) (and (& notes MAKES) (or (just-made f (- i 1) (row-a r)) (number-in-room? f (- i 1) r))))
-             (or (not (callee r)) (and (& (fn-notes (fn (callee r))) notes) (not (enlarges? (fn-notes (fn (callee r)))))))
+             (or (not (callee r)) (and (& (fn-notes (fn (callee r))) (| notes TOLD-OF)) (not (enlarges? (fn-notes (fn (callee r)))))))
              (go (+ i 1)))))))
 ;; Only the word that `layout-set` writes says how an object is laid out: a whole word, and a plain one.
 (def (keeps-layouts? f)
@@ -2636,7 +2636,7 @@
       (let (r (row-at (fn-rows f) i) op (row-op r))
         (and (not (u< (- op 14) 2)) (not (= op 10)) (not (= op 12))
              (or (!= op O-STORE8) (= (fact-kind (+ (fn-facts f) (* (row-d r) FACT))) VAL) (just-made f (- i 1) (row-a r)) (number-in-room? f (- i 1) r))
-             (or (not (callee r)) (let (g (fn (callee r))) (or (& (fn-notes g) (| STILL GROWS MAKES)) (& (load4 g 32) KEEPS-LAYOUTS))))
+             (or (not (callee r)) (let (g (fn (callee r))) (or (& (fn-notes g) (| STILL GROWS MAKES TOLD-OF)) (& (load4 g 32) KEEPS-LAYOUTS))))
              (go (+ i 1)))))))
 (def (number-in-room? f i r)
   (and (= (row-op r) O-STORE8) (= (fact-kind (+ (fn-facts f) (* (row-d r) FACT))) INT)
