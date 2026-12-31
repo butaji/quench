@@ -435,10 +435,6 @@
 ;; Where `new` stands, objects begin with all the names that the one before them had when its constructor was over. Each name may still hold nothing then.
 ;; Compiled code finds that layout in the row's constant and has nothing left to do here.
 (def (js-settled (t val) (l val)) val (do (if (and (load8 CLASSED 0) (!= (layout-of t) l)) (js-settles t l)) t))
-(rare (js-settles (t val) (l val))
-  (let (nl (layout-of t) n (keys-count nl))
-    (if (and (not (own? nl)) (>= n (keys-count l)) (<= n MOST-SETTLED) (!= (meta-of t) (loadv ROOTS R-OBJECT-PROTO)))
-      (class-settles (class-wanted t) (val (settled-as nl))))))
 (def (js-settled-at (t val) site) val (do (if (!= (layout-of t) (loadv site 0)) (js-settle t site)) t))
 (rare (js-settle (t val) site)
   (let (l (layout-of t) n (keys-count l))
@@ -569,3 +565,8 @@
                 last (if fn '}' k))
             (go d v (js-ended last) (| seen (and said (= depth 0)) (* 2 fn)) last)))))))
       (js-back tok) (s F-FRESH (g F-FREE)) functions)))
+;; Its layout grew since: the class learns that. (It stands last: steps name only the first operations.)
+(rare (js-settles (t val) (l val))
+  (let (nl (layout-of t) n (keys-count nl))
+    (if (and (not (own? nl)) (>= n (keys-count l)) (<= n MOST-SETTLED) (!= (meta-of t) (loadv ROOTS R-OBJECT-PROTO)))
+      (class-settles (class-wanted t) (val (settled-as nl))))))

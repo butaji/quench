@@ -76,7 +76,7 @@
     113 (if JS (three-rows (just js-next-key) (as-a lua-some) (as-a O-IF)) (just lua-fill))
     114 (two-rows (just O-CONST) (as-b lua-pick))
     115 (four-rows (just O-CONST) (just O-CONST) (as-a lua-table) (just O-CONST))
-    SQUARE-TEST (six-rows (as-a lua-mul) KEEP (as-b lua-add) (as-a O-CONST) (as-b lua-lt) (as-a O-IF))
+    SQUARE-TEST (if JS (three-rows (as-a lua-mul) KEEP (as-b lua-add)) (six-rows (as-a lua-mul) KEEP (as-b lua-add) (as-a O-CONST) (as-b lua-lt) (as-a O-IF)))
     117 (two-rows (just lua-mul) (as-b lua-sub))
     118 (two-rows (just one?) (as-a O-IF))
     119 (three-rows (just lua-truth) (as-a O-IF) (two-rows (just O-CONST) (less-if)))
