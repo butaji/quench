@@ -211,7 +211,7 @@
     DOTS (do (if (not (g F-MANY)) (syntax "cannot use '...' outside a vararg function")) (seen X-MANY (g F-MANY) 0) (next))
     '[' (if JS (js-array) (syntax "unexpected symbol"))
     '{' (constructor)
-    FUNCTION (do (next) (seen X-VALUE (function-body 0 -1) 0))
+    FUNCTION (do (next) (seen X-VALUE (if (and JS (= (g TOK) NAME)) (js-named-function) (function-body 0 -1)) 0))
     (if JS (let (x (token)) (suffixed)
       (if (js-step? (g TOK)) (do (js-step x (g TOK) 1) (next)))) (suffixed))))
 
@@ -423,11 +423,14 @@
 
 ;; FUNCTIONS. self: the local that the function is the value of, or -2 - i if local i holds what its own `self` is, or -1. Gives the reg of the new function.
 (def (function-body method self) (function-for method self (val 0)))
+;; Does the body begin with functions? Said where its names are looked for.
+(room FUNCTIONS 8)
 (closed (function-for method self (global val))
   (let (outer (fresh PARSER-SIZE) mine (frame (min (g LOCAL-TOP) MAX-UPVALUES)) line (g LINE) first (made) mark (load8 ROWS-AT 0))
     (copy outer P PARSER-SIZE)
     (function-start self mine)
-    (let (n (if (and JS (= method 2)) (do (js-vars) 1) (do (need '(' "'(' expected") (parameters method))))
+    (let (n (if (and JS (= method 2)) (do (store8 FUNCTIONS 0 (js-names 1)) 1) (do (need '(' "'(' expected") (parameters method))))
+      (if (and JS (load8 FUNCTIONS 0)) (js-functions))
       (block)
       (close-of (if JS '}' END-) line)
       ;; Restore the enclosing slots before forwarding captures or reading the body again.
@@ -466,7 +469,7 @@
                     (syntax "<name> or '...' expected"))))
           n (- (g LOCAL-TOP) from))
       (need ')' "')' expected")
-      (let (first (reserve n) args (if JS (do (js-vars) (g F-MANY)) 0)
+      (let (first (reserve n) args (if JS (do (store8 FUNCTIONS 0 (js-names 0)) (g F-MANY)) 0)
             listed (or args dots (> n MOST-ARGS)) l (if listed (reg) 0))
         (if listed (do (if (!= l 1) (emit O-MOVE l 1 0)) (unpack l first n)))
         (if (and JS args) (if (js-whole?) (do (emit js-arguments args l 0) (s F-MANY 0)) (s F-MANY l)))
@@ -702,11 +705,15 @@
             (goes-there l INTO))))))
 
 ;; STATEMENTS
+;; a function that knows itself as local i in register r
+(closed (function-of i r)
+  (if (cell? i) (do (constant r (val 0)) (born i) (let (f (function-body 0 -1)) (emit O-STORE8 f r 8)))
+    (settle (function-body 0 i) r)))
 (def (block-ends) (if JS (or (= (g TOK) EOF) (= (g TOK) '}')) (case (g TOK) (EOF END- ELSE ELSEIF UNTIL) 1 0)))
 (closed (block) (do (deeper 1) (enter-block (fresh BLOCK-SIZE)) (statements) (leave-block) (deeper -1)))
 (closed (statements)
   (if (block-ends) 0
-    (= (g TOK) RETURN) (return)
+    (= (g TOK) RETURN) (do (return) (if JS (statements)))
     (do (if JS (js-statement) (statement)) (s F-FREE (g F-FRESH)) (statements))))
 (closed (return)
   (next)
@@ -768,10 +775,7 @@
       LOCAL (do (next)
           (if (= (g TOK) FUNCTION)
             (do (next)
-              (let (r (reg) i (new-local (take-name) r))
-                (if (cell? i) (do (constant r (val 0)) (born i) (let (f (function-body 0 -1)) (emit O-STORE8 f r 8)))
-                  (settle (function-body 0 i) r))
-                (s F-FRESH (+ r 1))))
+              (let (r (reg)) (do (function-of (new-local (take-name) r) r) (s F-FRESH (+ r 1)))))
             (local-names)))
       BREAK (do (next) (if (< (g F-LOOP) 0) (semantic (str-join (str-text "break outside loop at line ") (int-text line))) (do (close-from (row-a (row-of (g F-LOOP)))) (rounds-left 0 0) (emit-to O-LEAVE (g F-LOOP)))))
       LABEL (label-statement line)
@@ -855,7 +859,7 @@
   (let (i (find name))
     (if (>= i 0)
       (if (load1 (local i) 14) (semantic (str-join (str-text "attempt to assign to const variable '") (str-join name (str-text "'"))))
-        (or (not done) (>= (g F-LOOP) 0) (g lua-LABEL-COUNT) (load1 (capture-flag i) 0)) (remark i ASSIGNED)))))
+        (or (not done) (< i (g F-LOCALS)) (>= (g F-LOOP) 0) (g lua-LABEL-COUNT) (load1 (capture-flag i) 0)) (remark i ASSIGNED)))))
 (closed (expression-statement)
   (let (named (= (g TOK) NAME) x (token) from (g ARG-TOP))
     (suffixed)

@@ -209,3 +209,41 @@ function own(){return (typeof arguments)+arguments[1];}
 console.log(own(1,2));
 }
 given();
+// Functions stand there from the start of their block, and see what is declared behind them.
+function hoisted() {
+console.log(top(1), typeof none);
+function top(a){return a+1;}
+function f(){return K;}
+const K=3; let M=4, N=5;
+console.log(f(), M+N);
+function o(){ function i(){return L+R;} let L=4, R=2; return i(); }
+console.log(o());
+function out(n){ return inn(3); function inn(a){return a*n;} }
+console.log(out(5));
+function rec(n){ return even(n)+":"+odd(n); function even(k){return k==0?true:odd(k-1);} function odd(k){return k==0?false:even(k-1);} }
+console.log(rec(7));
+function q(x){ if(x){ function b(){return "b"+x;} return b(); } return 0; var never=1; }
+console.log(q(1), q(0));
+function z(){return 1;}
+function sh(){ function z(){return 2;} return z(); }
+console.log(sh(), z());
+function tr(){ try { var v=5; } catch(e) {} return v; }
+console.log(tr());
+try { var tv=6; } catch(e) {}
+console.log(tv);
+var fe = 1, ff = function ff2(){ return fe; };
+console.log(ff());
+function ar(){ function k(){return arguments.length;} return k(1,2)+arguments.length; }
+console.log(ar(1));
+var fa=function fac(n){return n<2?1:n*fac(n-1);};
+console.log(fa(5));
+function nn(){ var a=[1,function g(k){ return k?g(k-1)+1:0; },3]; return a[1](4)+a[2]; }
+console.log(nn());
+}
+hoisted();
+
+function above(a){return a+LATE;}
+const LATE=3; let M1=4, N1=5;
+console.log(above(1), M1+N1);
+try { var tried=6; } catch(e) {}
+console.log(tried);
