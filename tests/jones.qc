@@ -321,6 +321,14 @@
     (check (= (load4 p 8) 0x91000442) "loop crossed a block boundary\n")
     (fold-counted p 20)
     (check (= (load4 p 8) 0xf1000442) "complete countdown missed\n")
+    ;; Moving the backedge one instruction earlier leaves 19 signed bits.
+    (store4 p 0 0xeb01001f) (store4 p 4 0x5400006a) (store4 p 8 0x91000400)
+    (store4 p 12 0x17fbfffe)
+    (fold-loops p 20)
+    (check (= (load4 p 0) 0xeb01001f) "backedge wrapped\n")
+    (store4 p 12 0x17fbffff)
+    (fold-loops p 20)
+    (check (= (load4 p 8) 0x5480000d) "most negative signed backedge missed\n")
     ;; Only the second load can be reached without its store.
     (store4 p 0 0x14000004) (store4 p 4 0xf9000020) (store4 p 8 0xf9400020)
     (store4 p 12 0xf9000020) (store4 p 16 0xf9400020)
