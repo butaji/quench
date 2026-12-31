@@ -123,13 +123,15 @@
 ;; What the call at PC went to last time, if F is that again: known by a guessed branch, so all that is read through it (its steps, their operands, how far
 ;; the frame goes) waits for nothing. That it is a function that is walked was asked when it was noted. A collection moves objects and ends it (rt/heap.qc).
 (def (remembers? op) (u< (- op lua-one-0) 12))
+(def (site-notes pc short) (+ (if short SOON (+ SOON CALL-BYTES)) (<< (& (int pc) (* 8 (- CALL-SITES 1))) 2)))
 (def (called-at pc op (f val) (a val) (b val) (c val) (d val) (e val)) val
-  (let (n (fn-params (fn op)) a (if (> n 1) a (val 0)) b (if (> n 2) b (val 0)) short (<= n PREFIX-WORDS) p (+ (if short SOON (+ SOON CALL-BYTES)) (<< (& (int pc) (* 8 (- CALL-SITES 1))) 2)))
+  (let (n (fn-params (fn op)) a (if (> n 1) a (val 0)) b (if (> n 2) b (val 0)) short (<= n PREFIX-WORDS) p (site-notes pc short))
     (do
       (if (!= (load8 p 0) (int f)) (called-first p f short))
       (let (body (load8 p 8) to (load8 p 16))
         (if body (walked-here to (if short (frame-prefix (vals) f a b c) (frame-begun (vals) f a b c d e (val 0))) body p)
             (do (seldom to) (val (call (if to (int to) op) f a b c d e (val 0)))))))))
+(def (op-at pc op (x val) (y val) (z val)) val (if (= op lua-index) (index-from x y pc) (val (call op x y z))))
 (def (result-for op (v val)) val (if (& (- op lua-one-0) 1) v (lua-first v)))
 ;; Notes what F leads to: rows to walk, a function to call, or 0 where only the call itself finds out. Calls that write a SHORT frame have notes of their own:
 ;; they walk only what gets all its parameters so. In-place steps are final. Keep the entry operation beside the link to avoid a dependent load.

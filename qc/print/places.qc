@@ -84,6 +84,12 @@
       (if (= (load8 SIDE 0) 0) (store8 NOTED 0 (- (load8 NOTED 0) 1)))
       (load8 JUMP-TO 0)))
 (def (pages n) (& (+ n (- PAGE 1)) (- 0 PAGE)))
+;; Code made while a program runs has a part of the memory to itself, and each lies right behind the last: a page of its own for each would be half
+;; empty, and all entries would lie at one place of their pages, where the machine takes one for another.
+(room CODE-SIZE 8)
+(def (code-base) (+ (table) 0x30000000))
+(def (page-opened p)
+  (do (if (& p (- PAGE 1)) (if (< (sys 10 (& p (- 0 PAGE)) PAGE 3) 0) (wrong "cannot open machine code"))) p))
 (def (code-align) (let (p (code-space 0)) (code-space (- (pages p) p)) (code-space 0)))
 (def (publish from size)
   (let (start (& from (- 0 PAGE)) end (pages (+ from (if size size 1))))

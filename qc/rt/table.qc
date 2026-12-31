@@ -70,6 +70,8 @@
 (def WATCHED (<< 1 29))
 (def HARMLESS (<< 1 28))
 (def SHARED (<< 1 27))
+;; Its last element was taken away once: whoever reads or writes here meets nil at times, and code made for this list answers that itself.
+(def EMPTIED (<< 1 26))
 (def (shared? (list val)) (& (load4 list 12) SHARED))
 (def (list-says? (t val) bit) (& (load4 (list-of t) 12) bit))
 (def R-HARMLESS-ARRAY (+ R-LUA 152))   ; the list of metatables that hold no numbers
@@ -170,7 +172,7 @@
 
 ;; Only a table used as a key or shown needs an identity. List growth copies it with the count.
 (closed (key-identity (b val))
-  (let (id (& (load4 b 12) (- SHARED 1)))
+  (let (id (& (load4 b 12) (- EMPTIED 1)))
     (if id id (let (n (+ 1 (load8 ROOTS R-LAST-ID))) (do (store8 ROOTS R-LAST-ID n) (store4 b 12 (| (load4 b 12) n)) n)))))
 (closed (table-identity (k val))
   (do (list-made k) (key-identity (list-of k))))
@@ -179,12 +181,12 @@
 (rare (hash-string (k val)) (str-hash k))
 (rare (hash-boxed (k val)) (scrambled (load8 k 8)))
 (def (fast-table-id (k val))
-  (let (id (& (load4 (list-of k) 12) (- HARMLESS 1))) (if id id (table-identity k))))
+  (let (id (& (load4 (list-of k) 12) (- EMPTIED 1))) (if id id (table-identity k))))
 ;; Small enough to open at a lookup: the two common keys first, the rest and an uncached hash stay cold.
 (def (hash-table-key (k val)) (scrambled (fast-table-id k)))
 (def (hash-string-key (k val)) (let (s (stored-hash k)) (if s s (hash-string k))))
 (def (hash-rest (k val) kind)
-  (if (or (is-function kind) (= kind K-THREAD)) (scrambled (let (id (& (load4 k 12) (- HARMLESS 1))) (if id id (key-identity k))))
+  (if (or (is-function kind) (= kind K-THREAD)) (scrambled (let (id (& (load4 k 12) (- EMPTIED 1))) (if id id (key-identity k))))
     (= kind K-INT) (hash-boxed k)
     (scrambled (int k))))
 (def (hash-key (k val) kind)
@@ -356,7 +358,7 @@
 ;; A key so far behind the last may make the list longer: room for that is less than a hash with one key takes.
 (def MOST-GAP 24)
 (rare (list-ends (list val) n)
-  (rec go (n n) (if (and (> n 0) (= (at list n) 0)) (go (- n 1)) (do (store4 list 8 n) 0))))
+  (rec go (n (do (store4 list 12 (| (load4 list 12) EMPTIED)) n)) (if (and (> n 0) (= (at list n) 0)) (go (- n 1)) (do (store4 list 8 n) 0))))
 ;; Split an embedded list from its table before growing it. The last object can grow in place,
 ;; and if it moves the collector no longer sees the old elements as part of the table.
 (closed (block-grown kind (t val) (b val) room) val   ; for table t
