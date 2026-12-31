@@ -50,24 +50,7 @@
     (store4 start 44 0xeb08001f) ; cmp x0, x8
     (store4 start 48 0x540004e1) ; b.ne fail
     (store4 start 52 (enc-adr 9 (- header (+ entry 52)))) ; adr x9, code
-    (store4 start 56 0xaa0803f5) ; mov x21, x8
-    (store4 start 60 0x5800052a) ; ldr x10, 0xe0 <entries offset>
-    (store4 start 64 0x8b0a012b) ; add x11, x9, x10
-    (store4 start 68 0x1400000d) ; b 120
-    (store4 start 96 0xd350fc01) ; lsr x1, x0, #16
-    (store4 start 100 0x53003c00) ; uxth w0, w0
-    (store4 start 104 0x8b00190c) ; add x12, x8, x0, lsl #6
-    (store4 start 108 0x8b020122) ; add x2, x9, x2
-    (store4 start 112 0xf9000d82) ; str x2, [x12, #24]
-    (store4 start 116 0xf8026181) ; stur x1, [x12, #38]
-    (store4 start 120 0xb9400962) ; ldr w2, [x11, #8]
-    (store4 start 124 (| 0xf8400560 (<< ENTRY-BYTES 12))) ; ldr x0, [x11], #ENTRY-BYTES
-    (store4 start 128 0xb5ffff00) ; cbnz x0, 96
-    (store4 start 132 0x9150010c) ; add x12, x8, #0x400, lsl #12
-    (store4 start 136 (if first 0x5800034d 0x14000005)) ; ldr x13, texts
-    (copy-loop (+ start 140) first)
-    (store4 start 156 0x5800096c) ; ldr x12, after
-    (store4 start 160 (if table-size 0x1400004e release 0x1400001b 0x1400001f))
+    (launch-data start first table-size release)
     (store4 start 164 0x92fffffb) ; mov x27, #0xffffffffffff
     (store4 start 168 0xd2a80000) ; mov x0, #0x40000000
     (store4 start 172 0x8b0002b6) ; add x22, x21, x0
@@ -83,7 +66,7 @@
     (store4 start 212 0xd4000001) ; svc #0
     (store8 start 216 at) (store8 start 224 entries-at)
     (store8 start 232 (+ at (<< 1 32) (- PAGE (>> PAGE 3))))
-    (store8 start 240 first) (store8 start 248 (- (lies-at main) code))
+    (store8 start 248 (- (lies-at main) code))
     (store8 start 256 release)
     (store4 start 268 (enc-adrp 0 (/ data 4096))) ; adrp x0, first writable page (4 KiB units)
     (store4 start 272 0x58ffff81) ; ldr x1, #-16
