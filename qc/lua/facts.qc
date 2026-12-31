@@ -341,7 +341,9 @@
       (rec go (h 1) (if (= (load8 (+ TAKEN (<< h 3)) 0) k) (go (+ h 1)) (store2 (pointer k) 6 h)))))
 (def (a-method k to) (if (methods-under? (load8 to 8) k) (store8 to 16 1)))
 (def (methods-under? m k) (some-of (being-in (fact-of-both m k)) is-function))
-(def (last-place k to) (if (or (load8 to 16) (and (belongs? (load8 to 8) k 0) (or (load8 to 24) (given? (load8 to 8) k)))) (store8 to 0 (max (load8 to 0) (home-of (val k))))))
+;; Allow a common lookup of an absent field if its home and the header fit in one line.
+(def (asked-along? m k) (and (not (holds? m k)) (< (home-of (val k)) ONE-LINE)))
+(def (last-place k to) (if (or (load8 to 16) (and (load8 to 24) (asked-along? (load8 to 8) k)) (and (belongs? (load8 to 8) k 0) (or (load8 to 24) (given? (load8 to 8) k)))) (store8 to 0 (max (load8 to 0) (home-of (val k))))))
 ;; In a layout of its own a name whose home is taken gets a place behind all homes.
 (def (stands k l)
   (let (l (val l) k (val k) h (if (str? k) (- (home-of k) 1) -1) c (keys-count l))
@@ -352,7 +354,7 @@
 (def (all-stand m (l val)) (let (x (fresh 16)) (store8 x 0 m) (store8 x 8 l) (each-name m stands-held x) (each-name m stands (int l))))
 (def (places) (places-with (own-fact) 1))
 ;; Table t gets each name's home as its place, and behind them what else it has.
-;; For data fields, absent names may fill gaps without extending the last home.
+;; What it only might get has a place too if all of that lies within a line.
 (def (last-home m x) (let (n (last-with 1 m x)) (if (> n ONE-LINE) (last-with 0 m x) n)))
 ;; So many slots it is made with: one at least if it may get more, as their address will stand there.
 (def (places-for m x) (max (last-home m x) (or (> (names-in m) ONE-LINE) (lost? m) (some? (fact-of-both m ANY-KEY)) (and (some? (fact-of-both m ELEMENT)) (not (indexed-within? m))))))
@@ -587,21 +589,23 @@
 (def (method-asked k)
   (let (n (load8 METHOD-NAMES 0)) (if (and (= (method-row k) -1) (< n MOST-METHODS)) (do (store8 (nth METHOD-NAMES (+ n 1)) 0 k) (store8 METHOD-NAMES 0 (+ n 1))))))
 (def (method-at row n) (+ (int (loadv ROOTS R-METHODS)) 8 (* 8 (+ n (* row (+ (load8 COMPACT-COUNT 0) 1))))))
+;; Only the runtime table stores addresses. Specialization needs the original fact.
+(def (method-fact m k) (stands-behind (being-in (fact-of-both m META)) k 0))
 (def (methods-now m l)
   (if (load2 l 110)
     (rec go (row 0)
       (if (< row (load8 METHOD-NAMES 0))
-        (let (to (where-now (stands-behind (being-in (fact-of-both m META)) (load8 (nth METHOD-NAMES (+ row 1)) 0) 0)))
+        (let (to (where-now (method-fact m (load8 (nth METHOD-NAMES (+ row 1)) 0))))
           (do (if (> to 0) (store8 (method-at row (load2 l 110)) 0 to)) (go (+ row 1))))))))
 (room BEHELD 8)
 (room BEHIND-ONE 24)
-(closed (behind-pair s row)
+(closed (behind-pair s k)
   (rec go (j 0 c1 0 n1 0 k1 0 c2 0 n2 0 k2 0)
     (if (= j (many-in s))
       (if (and c1 c2 (= k1 1)) (do (store8 BEHIND-ONE 0 n1) (store8 BEHIND-ONE 8 c1) (store8 BEHIND-ONE 16 c2))
         (and c1 c2 (= k2 1)) (do (store8 BEHIND-ONE 0 n2) (store8 BEHIND-ONE 8 c2) (store8 BEHIND-ONE 16 c1))
         (store8 BEHIND-ONE 0 0))
-      (let (n (load2 (layout-in (being-at s j)) 110) c (load8 (method-at row n) 0))
+      (let (m (being-at s j) n (load2 (layout-in m) 110) c (method-fact m k))
         (if (= c1 0) (go (+ j 1) c n 1 0 0 0)
           (= c c1) (go (+ j 1) c1 n1 (+ k1 (!= n n1)) c2 n2 k2)
           (= c2 0) (go (+ j 1) c1 n1 k1 c n 1)
@@ -612,13 +616,13 @@
     (let (row (method-row k))
       (if (or (= row -1) (not (never-moves? s))) -1
         (rec go (i 0)
-          (if (= i (many-in s)) (do (store8 BEHELD 0 k) (behind-pair s row) (int (method-at row 0)))
+          (if (= i (many-in s)) (do (store8 BEHELD 0 k) (behind-pair s k) (int (method-at row 0)))
             (let (m (being-at s i) n (if (from-before? m) 0 (load2 (layout-in m) 110)))
               (if (and n (load8 (method-at row n) 0)) (go (+ i 1)) -1))))))))
 (def (beheld s v)
   (let (x (own-fact))
     (do (each-of s behind-joined (int x)) (as-known x v))))
-(def (behind-joined m x) (let (s (stands-behind (being-in (fact-of-both m META)) (load8 BEHELD 0) 0)) (join! x (where-now s) (where-now s) s)))
+(def (behind-joined m x) (let (s (method-fact m (load8 BEHELD 0))) (join! x (where-now s) (where-now s) s)))
 ;; The objects have moved to their last places.
 (def (metatables-now) (do (each-site metatable-now) (each-site methods-now)))
 (def (metatable-now m l) (if (> (load8 l 80) 0) (store8 l 80 (to-now (load8 l 80)))))
