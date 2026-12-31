@@ -28,10 +28,11 @@
 ;; Texts are copied by words. Of 8 bytes and more the last word overlaps the one before it; fewer are one word, with zeros behind them.
 ;; The two end words cover 8 through 16 bytes. For longer strings,
 ;; the last word already covers the final aligned word when n is exact.
+(rare (copy-over-long to from n) (copy8 to from (>> (- n 1) 3)))
 (def (copy-over to from n)
   (if (<= n 16) (store8 to 0 (load8 from 0))
     (<= n 32) (do (store8 to 0 (load8 from 0)) (store8 to 8 (load8 from 8)) (store8 (+ to n) -16 (load8 (+ from n) -16)))
-    (copy8 to from (>> (- n 1) 3)))
+    (copy-over-long to from n))
   (store8 (+ to n) -8 (load8 (+ from n) -8)))
 (def (few-bytes (s val) from n)
   (let (at (min from (- (align8 (str-len s)) 8))) (& (>> (load8 (+ (int s) at) BYTES) (<< (- from at) 3)) (- (<< 1 (<< n 3)) 1))))
