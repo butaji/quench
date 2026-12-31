@@ -23,6 +23,10 @@
 ;; Version limits and the minimum score for compiling a block.
 (def MOST-VERSIONS 64)  ; versions per function
 (def MOST-WAYS 6)  ; rounds of propagation
+;; Price a further search at the visits of the one just completed.
+(def SEARCH-BUDGET (<< 1 27))
+(def (another-search? k before spent)
+  (and (< k MOST-WAYS) (<= (- spent before) (- SEARCH-BUDGET spent))))
 (def MOST-NUMBERED 32)  ; versions bound to a number
 (def WORTH 500)  ; entries plus loop rounds
 (def SMALL-BLOCK 40)  ; rows covered by WORTH

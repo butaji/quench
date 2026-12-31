@@ -7,6 +7,7 @@
 (room KNOWN (* FACT-COUNT 56))
 (room KNOWN-COUNT 8)
 (room WHERE-KNOWN (* FACT-COUNT 4))
+(room SEARCH-WORK 8)     ; cumulative visits across whole-program searches
 (room WALKED 8)           ; the function that is walked now
 (room TO-WALK 8192)       ; one bit per function that hasn't seen all news
 (def (walk-word n) (+ TO-WALK (<< (>> n 6) 3)))
@@ -867,6 +868,7 @@
         (> (load8 SET-COUNT 0) from)))))
 (def (set-known) (rec go (i 0) (if (< i (load8 SET-COUNT 0)) (do (join! (fact-place (load8 (set-at i) 0) (made-with (load8 (set-at i) 8))) 0 0 NIL) (go (+ i 1))))))
 (closed (facts-forgotten)
+  (store8 MORE-KNOWN 0 0)
   (store8 READERS 0 0) (clear-wide KNOWN (* 56 (load8 KNOWN-COUNT 0))) (clear-wide WHERE-KNOWN (* 4 FACT-COUNT))
   (store8 METHOD-NAMES 0 0) (store8 KNOWN-COUNT 0 0) (store8 ASKERS-TOP 0 0) (store8 LOST-COUNT 0 0) (store8 SAID-AT 0 0))
 
@@ -1274,6 +1276,7 @@
 (closed (walked n)
   (let (kept (load8 OWN-AT 0))
     (residual (specialized-entry n) 0 1 (int (fn n)))
+    (store8 SEARCH-WORK 0 (+ (load8 SEARCH-WORK 0) (load8 ROWS-DONE 0)))
     (if (load8 COST-FD 0) (record-cost 4 n (load8 ROWS-DONE 0) (load8 KNOWN-COUNT 0) (load8 READERS 0)))
     (if (<= (load8 RESULT-LO 0) (load8 RESULT-HI 0))
       (do (join! (gives n) (load8 RESULT-LO 0) (load8 RESULT-HI 0) (if (and (= (load8 RESULT-LO 0) (load8 RESULT-HI 0)) (= (load8 RESULT-LO 0) (int (loadv ROOTS R-NOTHING)))) NOTHING (load8 RESULT-WHAT 0))) (if (away? n) (away (load8 RESULT-WHAT 0)))))
@@ -1334,7 +1337,6 @@
         (and (methods-known?) (has-methods?)) (do (join! (fact-place OPEN METHODS) 0 0 NIL) (round))
         (not (some? (fact-of-both OPEN GIVES))) (do (join! (fact-of-both OPEN GIVES) 0 0 NIL) (round))))
     (store8 PROVING 0 0)))
-(def (more-known) (let (m (load8 MORE-KNOWN 0)) (do (store8 MORE-KNOWN 0 0) m)))
 (def (filled-by f pc r) (let (at (& (filling-loop f pc r 1) (- (<< 1 48) 1))) (if at (+ (load8 (fact-place at COVER) 16) HALF) 0)))
 (def (needed-here pc x n)
   (let (op (runs-now pc))
@@ -1347,7 +1349,14 @@
   (let (kept (load8 OWN-AT 0) g (loadv ROOTS R-GLOBALS))
     (store8 WITNESS 0 witness) (store8 HEARD 0 heard) (store8 EITHER 0 either) (store8 OF-KIND 0 of-kind) (store8 APART-OBJ 0 objects-apart)
     (store8 OF-TEXTS 0 (table-id (loadv ROOTS R-STRINGS)))
-    (rec again (k 0) (searched g) (if (and (< k MOST-WAYS) (not (load8 GIVEN-UP 0)) (| (versions-made) (more-set) (more-known))) (do (facts-forgotten) (again (+ k 1)))))
+    (store8 SEARCH-WORK 0 0)
+    ;; Finish every proof. Price a restart before changing any call target.
+    (rec again (k 0 before 0)
+      (searched g)
+      (let (spent (load8 SEARCH-WORK 0))
+        (if (and (not (load8 GIVEN-UP 0)) (another-search? k before spent)
+                 (| (versions-made) (more-set) (load8 MORE-KNOWN 0)))
+          (do (facts-forgotten) (again (+ k 1) spent)))))
     (store8 OWN-AT 0 kept)
     (if (= (load8 GIVEN-UP 0) 0) 
       (do (rec go (n (load8 FIRST-LUA 0)) (if (< n (made)) (let (p (known-fact (+ GETS n) GIVES)) (do (if p (gives-between (fn n) (load8 p 16) (load8 p 24))) (go (+ n 1))))))
