@@ -7,7 +7,8 @@ Two programs translated from Scheme: a parser for ambiguous grammars and a prove
 | Algorithm | Where in the program | Primitive |
 | --- | --- | --- |
 | Pairs made, mapped and turned | `sc_Pair`, `sc_map`, `sc_reverse` | `pair-lists` |
-| A list searched for a symbol | `sc_assq`, `sc_memq` | no primitive yet |
+| A list searched for a symbol | `sc_assq`, `sc_memq` | `list-search` |
+| Vector of states, each a set of configurations; here the sets as lists (the program threads them through vectors) | `make_states`, `conf_set_adjoin`, `forw` | `state-sets` |
 | Terms compared and rewritten by recursion | `one_way_unify1`, `rewrite` | `rule-rewrite` |
 
 ## Numbers
@@ -33,6 +34,9 @@ System: linux-x86_64. A goal that is met has a +.
 | aot | The rules are a table of data with more than 64 places that make pairs; then all facts about pairs are given up | open |
 | default, no-jit | Whether a value is a pair is asked by walking its prototypes | open |
 | default | One row was left 160,000 times without a new version: 153 to 121 ms for four runs | closed: the cap on compiling again is gone |
+| aot | A search reads each key's form (number or address) and tests the entry for null on every link; the key kind of an alist is not known from its construction | open |
+| aot | The bound of the search loop and the sum are read from memory, not from constants | open |
+| aot, default | A set holds configuration numbers that are tested as integers by a round trip through a double | open |
 | all | A pair takes 48 bytes, 16 in C | open |
 
 ## Source and hot path

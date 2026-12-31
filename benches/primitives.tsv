@@ -28,3 +28,7 @@ text-codes	here	8000	one character	RegExp
 erase	bench	1	one replace by a pattern	RegExp
 tree-splay	here	1	one search, 1,000 nodes	Splay
 rule-rewrite	here	458	one rewrite call, 100 rules on 7 symbols	EarleyBoyer
+list-search	here	860	one link of a list of pairs visited	EarleyBoyer
+state-sets	here	200	one configuration added to a set	EarleyBoyer
+class-initialize	here	8	one object made by Class.create	RayTrace
+ray-ball	here	2	one ray against one shape	RayTrace
