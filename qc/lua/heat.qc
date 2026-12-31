@@ -146,7 +146,8 @@
           (if (< i (fn-params (fn n)))
             (let (pp (param-prof n i) v (loadv (+ at (* 8 i)) 0)
                   lo (load8 pp 0) hi (load8 pp 8) k (load8 pp 16) lay (load8 pp 24))
-              (if (in-range v lo hi k lay) 0
+              (if (and settled (!= k K-TABLE) (!= k K-FN)) (widen-argument pp)
+                (in-range v lo hi k lay) 0
                 settled (widen-argument pp)
                 (and (= v 0) (= lo 1) (> k 0) (!= k (of-form num-val))) (store8 pp 0 0)
                 (and (= k K-TABLE) (!= lay 0) (object-word? v) (= (load1 v 0) K-TABLE))

@@ -138,7 +138,6 @@
 ;; A constant too long for an instruction costs a word in memory or a register. So the next sum of the same value with one near it is worked out from the
 ;; first: an address then adds the rest for nothing. What is known of the sum says how it came from the value; only its row is the shorter one.
 (room LONG-SUMS 2048)     ; the newest sum of a value, + 1
-(def (too-long? v) (not (u< (+ v (<< 1 45)) (<< 1 46))))
 (def (put-long-sum r a b)
   (let (p (+ LONG-SUMS (<< (& a 255) 3)) had (- (load8 p 0) 1) of-a (and (>= had 0) (= (made-op had) 24) (= (made-a had) a) (known (made-b had)))
         rest (if of-a (- (lo b) (lo (made-b had))) 0))
@@ -178,7 +177,7 @@
               (if (load8 p 0) (let (r (- (load8 p 0) 1)) (do (narrow r (load8 LOW 0) (load8 HIGH 0)) r))   ; a and b may be known better by now
                 (let (r (made! (register (result op)) op a b))
                   (note! p (+ r 1))
-                  (if (and (= op 24) (known b) (too-long? (lo b))) (put-long-sum r a b) (put op r a b))
+                  (if (and (= op 24) (known b) (not (word-4 (lo b)))) (put-long-sum r a b) (put op r a b))
                   (if (not (one op)) (bits-for op r a b))
                   (let (z (load8 (bits-at r) 0) o (load8 (bits-at r) 8)
                         ok (and (!= (kind r) NUM) (& (| z o) LOWEST))
@@ -374,6 +373,8 @@
     (case op
       36 (if (or (< (hi a) v) (> (lo a) v)) (no)
            (and (range a 0 1) (= v 1)) (+ a 1)
+           (and (< (lo a) HIGHEST) (= (hi a) (+ (lo a) 1)) (or (< v 0) (> v 4095)))
+             (let (bit (make 30 a (int-const 1))) (+ (if (& v 1) bit (make 36 bit (int-const 0))) 1))
            (and (= v 0) (= inner 36) (known ib) (= (lo ib) 0) (range ia 0 1)) (+ ia 1)
            (and (= v 0) (= inner 36) (known ib) (= (lo ib) 1) (range ia 0 1)) (+ (make 36 ia (int-const 0)) 1)
            ;; An equality cannot put bits back that a mask removed.
@@ -497,7 +498,9 @@
         (let (k (if (= (kind r) VAL) INT (= (kind r) INT) VAL 0) m (if k (recall r 0 k) 0) c (if m m (if k (load8 (equal-place 1 r k) 0) 0))) (if c (narrow (- c 1) nl nh)))
         (if (and (= nl nh) (two op) (known b))
           (let (v (lo b))
-            (if (= op 30) (bits-note! a (& v (^ nl -1)) (& v nl))
+            (if (= op 30) (do (bits-note! a (& v (^ nl -1)) (& v nl))
+                              (if (and (= v 1) (< (lo a) HIGHEST) (= (hi a) (+ (lo a) 1)))
+                                (let (w (if (= (& (lo a) 1) nl) (lo a) (hi a))) (narrow a w w))))
                 (= op 31) (bits-note! a (^ nl -1) (& (^ v -1) nl))
                 (and (= op 33) (> v 0) (< v 64)) (let (m (>> -1 v) val (>> nl v)) (bits-note! a (& m (^ val -1)) (& m val)))
                 (and (or (= op 34) (= op 35)) (> v 0) (< v 64)) (let (m (<< -1 v) val (<< nl v)) (bits-note! a (& m (^ val -1)) (& m val))))))

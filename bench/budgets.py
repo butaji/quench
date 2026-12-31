@@ -253,6 +253,8 @@ def check_costs(path, report=False, definitions=None, observed=None):
         for line in Path(__file__).with_name("costs.txt").read_text().splitlines():
             label, phase, *values = line.split()
             if label == path.stem:
+                if phase in expected:
+                    raise ValueError(f"{path} duplicate {phase} budget")
                 expected[phase] = list(map(int, values))
         if measured.keys() != expected.keys():
             raise ValueError(f"{path} unexpected or missing phases {measured.keys() ^ expected.keys()}")
@@ -315,8 +317,7 @@ def compare_costs(paths, candidates, definitions):
                 check_costs(directory / path.name if directory else path,
                             definitions=None if directory else definitions, observed=measured)
             except BudgetMiss as error:
-                if not directory:
-                    misses.append(str(error))
+                misses.append(str(error))
         if not measured or (samples and measured.keys() != samples[0].keys()):
             raise ValueError("missing or incomparable phase measurements")
         samples.append(measured)
@@ -337,6 +338,8 @@ if __name__ == "__main__":
     while args[:1] == ["--candidate"] and len(args) >= 2:
         candidates.append(Path(args[1]))
         args = args[2:]
+    if not args or (args[0] in ("--costs", "--binary", "--report") and len(args) == 1):
+        sys.exit("missing budget input")
     if candidates:
         if not output or args[:1] != ["--costs"]:
             sys.exit("use --gaps FILE --candidate DIR --costs TRACE ...")
