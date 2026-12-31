@@ -1151,11 +1151,10 @@
     (u< at 65536) (put op d (holder base) at)
     (put op d (make 24 base (int-const at)) 0)))
 (def (same-bits? v stored)
-  (and v (or (= v (+ stored 1)) (and (known stored) (is (- v 1) (lo stored))))))
-(def (same-word? base at op as stored e)
+  (and v (or (= v (+ stored 1)) (= (holder (- v 1)) (holder stored)) (and (known stored) (is (- v 1) (lo stored))))))
+(def (same-word? base at as stored e)
   (or (and e (same-bits? (load8 e 32) stored))
-      (let (w (other-width base at as))
-        (or (same-bits? w stored) (and w (= op 23) (= (holder (- w 1)) (holder stored)))))))
+      (same-bits? (other-width base at as) stored)))
 ;; Half a word written: what is known of the other half stays.
 (closed (make-store op a0 off w)
   (let (a (simple (written-as a0 INT)) base (base-of a) at (+ (added-of a) off) private (and (= op 23) (slots base)) v (if private w (written-as w (if (= op 23) VAL INT)))
@@ -1163,7 +1162,7 @@
         ;; Compare and remember exactly what a load would return.
         stored (if (= op 23) raw (make 30 raw (int-const (narrower as)))))
     (if private (note! (slot base at) (+ (moved v VAL) 1))
-      (not (same-word? base at op as stored e))
+      (not (same-word? base at as stored e))
       (do
         (put-memory op v (place-of-base a base) at)
         (let (beside (if (= op 22) (contained base (^ at 4) 18 19) 0))
