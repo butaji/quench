@@ -347,7 +347,7 @@
 
 (def (re-fast? (re val)) (and (table? re) (= (layout-of re) (loadv ROOTS R-RE-LAYOUT))))
 (def (js-re-prog (re val)) val (if (re-fast? re) (loadv (slot-at re 3) 0) (raw-get re (name-of "__prog"))))
-(def (js-re-last-get (re val)) val (if (re-fast? re) (loadv (slot-at re 7) 0) (lua-index re (name-of "lastIndex"))))
+(def (js-re-last-get (re val)) val (if (re-fast? re) (loadv (slot-at re 7) 0) (library-index re (name-of "lastIndex"))))
 (def (js-re-last-set (re val) v) (if (re-fast? re) (put-slot re 7 (int-word v)) (raw-set re (name-of "lastIndex") (int-word v))))
 
 (def (re-one-byte? code)
@@ -381,7 +381,7 @@
           (go (+ i 1) (| fl (case c 'g' RE-G 'i' RE-I 'm' RE-M 0))))))))
 
 (def (js-re-flags (re val)) (let (p (js-re-prog re)) (if (str? p) (load8 (+ (int p) BYTES) 8) 0)))
-(def (js-re-source (re val)) val (js-text (lua-index re (name-of "source")) 0))
+(def (js-re-source (re val)) val (js-text (library-index re (name-of "source")) 0))
 (def (js-is-re (x val)) (and (table? x) (str? (js-re-prog x))))
 
 (def R-RE-LAYOUT (+ R-LUA 176))
@@ -426,7 +426,7 @@
   (let (pre (str? prog)
         is-re (if pre 0 (js-is-re pat))
         p (if pre pat is-re (js-re-source pat) (= pat 0) (str-text "") (js-text pat 0))
-        fls (if pre flags (= flags 0) (if is-re (js-text (lua-index pat (name-of "flags")) 0) (str-text "")) (js-text flags 0))
+        fls (if pre flags (= flags 0) (if is-re (js-text (library-index pat (name-of "flags")) 0) (str-text "")) (js-text flags 0))
         fl (if pre (load8 (+ (int prog) BYTES) 8) (re-flags-of fls))
         code (if pre prog (re-program-of p fl))
         re (lua-table (js-re-layout) (val 0)))
