@@ -163,15 +163,15 @@
 (closed (without-byte (s val) c) val
   (let (n (str-len s) first (byte-at-or-end (+ (int s) BYTES) 0 n c))
     (if (= first n) s
-      (let (size (rec count (i (+ first 1) size first)
-                    (if (= i n) size (count (+ i 1) (+ size (!= (str-byte s i) c)))))
-            out (str-room size))
+      (let (out (str-room n))
         (copy (+ (int out) BYTES) (+ (int s) BYTES) first)
-        (rec fill (i (+ first 1) j first)
-          (if (= j size) out
-            (let (x (str-byte s i))
-              (store1 (+ (int out) BYTES) j x)
-              (fill (+ i 1) (+ j (!= x c))))))))))
+        (let (size (rec fill (i (+ first 1) j first)
+                     (if (>= i n) j
+                       (let (hit (byte-at-or-end (+ (int s) BYTES) i n c) span (- hit i))
+                         (if (> span 0) (copy (+ (int out) BYTES j) (+ (int s) BYTES i) span))
+                         (if (= hit n) (+ j span) (fill (+ hit 1) (+ j span)))))))
+          (do (if (< size n) (clear-bytes (+ (int out) BYTES size) (- (str-size n) BYTES size)))
+              (store8 out 8 size) out))))))
 ;; where text p stands in s from i on, or -1
 (closed (text-in-many (s val) (p val) i n end)
   (let (at (+ (int s) BYTES) by (+ (int p) BYTES))
