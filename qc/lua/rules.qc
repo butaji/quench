@@ -293,7 +293,7 @@
 (def (arithmetic k (a val) (b val)) val
   (if (and JS (or (= k A-MUL) (= k A-UNM)) (ints? a b)) (js-times 1 (int-of a) (if (= k A-MUL) (int-of b) -1))
     (ints? a b) (int-val (int-op k (int-of a) (int-of b)))
-    (and (not JS) (unseen? a b)) (let (x (num-op k (num-of a) (num-of b))) (if (number-at-once? x) (num-val x) (arith k a b)))
+    (and (not JS) (unseen? a b)) (let (x (num-op k (num-of a) (num-of b))) (if (f<= x x) (num-val x) (arith k a b)))
     (or JS (and (float? a) (float? b))) (num-val (num-op k (as-float a) (as-float b)))
     (arith k a b)))
 (def (bitwise k (a val) (b val)) val
