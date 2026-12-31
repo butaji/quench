@@ -844,7 +844,8 @@
       (pair-fields to m)
       (lives f share))))
 (def (some-row f i is) (and (< i (fn-count f)) (or (call is f i) (some-row f (+ i 1) is))))
-(def (asks-form? f) (& (load4 f 32) ASKS-FORM))
+;; Entry-only code runs with the form QX chose. Its number never goes to mix.
+(def (asks-form? f) (and (& (load4 f 32) ASKS-FORM) (not (entry-only? f))))
 (def (row-notes f i r)
   (let (op (row-op r))
     (if (= op 13) OWNS (or (= op 52) (= op 56)) (| OWNS (<< FRAMES 32))
