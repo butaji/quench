@@ -240,6 +240,8 @@
   (if (> (load8 sp 0) 2)
     (case (load1 (load8 sp 24) 0)
       'v' (do (store8 ROWS-DONE 0 VISIT-BUDGET) (walk 0 7 7 0))
+      'j' (retry-cost 7 1 2)
+      'x' (retry-cost 7 100 5)
       'o' (operation-cost 7 (+ OP-BYTES 1))
       'p' (do (store8 SEARCH-WORK 0 SEARCH-BUDGET) (charge-search 7 1))
       'w' (let (b (frame 3)) (store8 b 16 (+ BLOCK-BUDGET 1)) (block-cost 5 7 b))
@@ -252,6 +254,7 @@
       (project (fn stuck) -7)))
   (if (> (load8 sp 0) 1) (do (check-file (load8 sp 16) 0) (sys 231 0)))
   (store8 ROWS-DONE 0 (- VISIT-BUDGET 1)) (walk 0 7 7 0) (store8 ROWS-DONE 0 0)
+  (retry-cost 7 1 1) (retry-cost 7 100 4)
   (operation-cost 7 OP-BYTES)
   (charge-search 7 SEARCH-BUDGET) (store8 SEARCH-WORK 0 0)
   (let (b (frame 3))
@@ -289,6 +292,15 @@
   (rec go (k 0)
     (if (< k STEP-COUNT)
       (let (n (+ STEPS k) f (fn n) empty (= (items-of k) (two-rows (just lua-nothing) (as-a O-RET))))
+        ;; At most a plain call, a tail return and a fused continuation.
+        (if (= (item-op (items-of k)) O-CALL)
+          (let (op (step-head (items-of k)))
+            (rec scan (i (load2 (first-place op) 0) depth 0 seen 0)
+              (if i
+                (do (check (and (< depth 3) (<= i STEP-COUNT)) "wide call step budget\n")
+                    (check (= (step-head (items-of (- i 1))) op) "wrong call target\n")
+                    (scan (& (load8 (+ NEXT-STEP (<< (- i 1) 3)) 0) 255) (+ depth 1) (or seen (= i (+ k 1)))))
+                (check seen "unreachable call step\n")))))
         ;; A closed step ships only code. Check the actual block for calls.
         (if empty
           (do (check (and (not (fn-rows f)) (load4 f 44) (= (call n 0 0 0) (int (lua-nothing)))) "empty return still needs its frame\n")

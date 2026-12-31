@@ -153,6 +153,9 @@
 (def NEXT-STEP (+ FIRST-STEP (* 2 FED-D)))
 (def PAIRS (+ NEXT-STEP (* STEP-COUNT 8)))
 (def ONE-STEP (+ PAIRS (* 2 MAKERS BUCKETS)))
+;; Wide calls already name their target. Give each arity its own chain, as for short calls.
+(def (step-head ops) (if (= (item-op ops) O-CALL) (item-op (more-items ops)) (row-meant (item-op ops))))
+(def (one-place op) (+ ONE-STEP (- (just op) 1)))
 (def (first-place op) (+ FIRST-STEP (<< (- (just op) 1) 1)))
 ;; Each maker branches on the operation after it. A longer maker follows the shorter one first.
 ;; Every bucket ends in the original steps. The full match handles collisions and skipped rows.
@@ -167,8 +170,7 @@
 (closed (steps-start first)
   (rec go (k 0)
     (if (< k STEP-COUNT)
-      (let (ops (items-of k) p (first-place (row-meant (item-op ops)))
-            firstop (row-meant (item-op ops))
+      (let (ops (items-of k) firstop (step-head ops) p (first-place firstop)
             p (if (or (>= k PRODUCTS)
                       (and (= firstop O-CONST) (more-items ops))
                       (and (< k PRODUCTS) (= firstop O-LOADV) (more-items ops)))
@@ -176,10 +178,11 @@
                                     (if (and (< k PRODUCTS) (= firstop O-LOADV))
                                         2
                                         (/ (max 0 (- k PRODUCTS)) TAKERS))) ops) p))
-        (if (not (more-items ops)) (store1 (+ ONE-STEP (- ops 1)) 0 (+ k 1)))
+        (if (not (>> ops (if (= (item-op ops) O-CALL) (* 3 ITEM-BITS) ITEM-BITS)))
+          (store1 (one-place firstop) 0 (+ k 1)))
         (store8 (+ NEXT-STEP (<< k 3)) 0 (step-link (load2 p 0) (more-items ops) (at-hand-step? k))) (store2 p 0 (+ k 1)) (go (+ k 1)))
       ;; A function that runs for the first time takes one row at a time.
-      (rec go (k 0) (if (< k PRODUCTS) (if (load1 (+ ONE-STEP (- (just (row-meant (item-op (items-of k)))) 1)) 0) (go (+ k 1)) (wrong-row)))))))
+      (rec go (k 0) (if (< k PRODUCTS) (if (load1 (one-place (step-head (items-of k))) 0) (go (+ k 1)) (wrong-row)))))))
 ;; Where the rows end, from R on, if they do what OPS says behind its first item, else 0. D: what the row in front made, SETS: what is read later.
 (closed (goes-with ops r f sets d stored)
   (let (kept (= (item ops) KEEP) ops (if kept (more-items ops) ops))
@@ -213,9 +216,8 @@
     (and (= (source-of r w) d) (= (+ (= (row-a r) d) (and (> n 1) (!= op O-STORE8) (= (row-b r) d)) (and (> n 2) (= (row-d r) d))) 1))))
 (closed (step-end rest r f sets)
   (if (!= (row-op r) O-CALL) (goes-with rest (+ r ROW) f sets (row-d r) (if (handed rest) 0 1))
-    (= (item-op rest) (row-a r)) (let (tail (more-items (more-items rest)))
-      (goes-with tail (+ r (* ROW (row-width r))) f sets (row-d r) (if (handed tail) 0 1)))
-    0))
+    (let (tail (more-items (more-items rest)))
+      (goes-with tail (+ r (* ROW (row-width r))) f sets (row-d r) (if (handed tail) 0 1)))))
 ;; Count dispatch, forwarding, and the named lookup that a longer step might displace.
 ;; The upper six bits hold the saving. The low byte links at most 255 steps.
 (closed (step-link next rest more)
@@ -228,7 +230,7 @@
 (def (saved-from plan r f) (load4 (nth plan (row-number f r)) 0))
 ;; A tail return can jump over the other arm. Give ELSE and RET the same bucket.
 (closed (step-for plan r f sets next numbers)
-  (let (head (rec find (h (load2 (first-place (row-op r)) 0) next next)
+  (let (head (rec find (h (load2 (first-place (called-by r)) 0) next next)
                 (if (<= h STEP-COUNT) h (find (load2 (step-bucket h next) 0) (more-items next)))))
     (rec go (k head best 0)
       (if (= k 0) (if best best (wrong-row))
@@ -262,10 +264,7 @@
         (or (= op O-ELSE) (= op O-END)) (go (row-place q))
         (and (= op O-IF) (= (row-a q) t)) (go (if yes (+ to 1) (row-place q)))
         (place! r to)))))
-(def (fast-step r)
-  (let (op (row-op r))
-    (if (= op O-CALL) (+ 59 (- (row-a r) lua-one-2))
-      (- (load1 (+ ONE-STEP (- (just op) 1)) 0) 1))))
+(def (fast-step r) (- (load1 (one-place (called-by r)) 0) 1))
 ;; Only fusion rewrites jumps. A single-step walk reads the original rows directly.
 ;; Both forms compact the same rows. Even a recursive caller resumes at the same offset.
 (def (last-put f r end) (rec go (at (- end ROW)) (if (< at (fn-rows f)) 0 (and (writes (row-op at)) (= (row-d at) r)) at (go (- at ROW)))))

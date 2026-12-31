@@ -94,7 +94,7 @@ def check(source, app, expected, mode):
     print(app.name, mode, "ok", f"run {elapsed * 1000:.2f} ms{build}", flush=True)
     passed = not references or compare_runs(source, app, expected, mode, references[mode])
     if traced:
-        check_costs(trace, report=label not in BASE, definitions=gaps)
+        check_costs(trace, definitions=gaps)
     return passed
 
 
@@ -139,7 +139,7 @@ with tempfile.TemporaryDirectory(dir="target") as tmp:
         if not expected.strip() or (name == "navier-stokes" and len(expected.splitlines()) != 2):
             raise RuntimeError(f"{name} produced no reference output")
         if args.budgets and name + "-js" not in BASE:
-            print(name, "no reviewed budget, reporting costs only", flush=True)
+            print(name, "no reviewed projection budget, checking phase costs", flush=True)
             failed = True
         elif args.budgets:
             try:

@@ -1282,7 +1282,8 @@
 ;; THE FIRST TEST OF A ROUND STANDS AT THE LOOP'S END TOO, if one way of it goes straight to a later part of the round: that way would jump there and once more
 ;; back. So what stands from the loop's start H up to behind that test, C bytes, is written again in front of the jump back at E, which leads behind the test now.
 ;; All before E moves by as much, so that jump is as long as it was.
-(room AGAIN-AT 32768)   ; for each loop of the function, in the order of printing: is it so? The second print does the same
+(def AGAIN-LIMIT 32768)
+(room AGAIN-AT AGAIN-LIMIT)   ; for each loop of the function, in the order of printing: is it so? The second print does the same
 (room AGAIN-COUNT 8)
 (room PRINTED-ONCE 8)
 (def MOST-AGAIN 40)       ; bytes
@@ -1293,7 +1294,7 @@
 (closed (tests-at-end last notes waits top)
   (let (h (here-at) n (load8 NOTED 0) k (load8 AGAIN-COUNT 0) first (+ notes 1))
     (store8 AGAIN-COUNT 0 (+ k 1))
-    (if (and (= (load8 SIDE 0) 0) (< k 32768) (> n first) (<= n MOST-NOTES) (= (note-end notes) last) (always-taken? notes) (= (note-to notes) h))
+    (if (and (= (load8 SIDE 0) 0) (< k AGAIN-LIMIT) (> n first) (<= n MOST-NOTES) (= (note-end notes) last) (always-taken? notes) (= (note-to notes) h))
       (let (test (- n 1) c (- (note-end test) h) j (note-to test) e (- last (note-size notes)))
         (if (not (load8 PRINTED-ONCE 0))
           (store1 (+ AGAIN-AT k) 0 (and (not (always-taken? test)) (<= (note-size test) 4) (<= c MOST-AGAIN) (>= j (note-end test)) (< j e) (< (+ (- e j) c) 128) (stay-short? e c first n))))
@@ -1428,6 +1429,11 @@
     (if (load8 COST-FD 0) (record-cost event n (instruction-bytes b) bytes refs))
     (if (> bytes BLOCK-BUDGET) (over-budget "function, block bytes, limit\n" n bytes BLOCK-BUDGET))
     (if (> refs RELOCATION-BUDGET) (over-budget "function, relocations, limit\n" n refs RELOCATION-BUDGET))))
+;; Each repair must give up a short branch. Four full repairs already cost
+;; twice the ordinary two prints, however many branches the function has.
+(def (retry-cost n choices retries)
+  (let (limit (min choices 4))
+    (if (> retries limit) (over-budget "function, branch retries, limit\n" n retries limit))))
 (def (print-code n source) (print-from n (fn n) source))
 (def (print-from n f source)
   (let (rows (fn-count f) params (fn-params f))
@@ -1435,7 +1441,15 @@
     (first-print) (store8 PRINTED-ONCE 0 0)
     (store8 PRINTED-ID 0 n)
     (print-text f rows params source)
-    (if (short-jumps) (do (store8 PRINTED-ONCE 0 1) (rec go () (do (print-text f rows params source) (if (too-far) (do (clear-bytes AGAIN-AT (load8 AGAIN-COUNT 0)) (go)))))))
+    (let (choices (short-jumps))
+      (if choices
+        (do (store8 PRINTED-ONCE 0 1)
+          (rec go (retries 0)
+            (do (print-text f rows params source)
+              (if (too-far)
+                (do (retry-cost n choices (+ retries 1))
+                    (if (= retries 0) (clear-bytes AGAIN-AT (min AGAIN-LIMIT (load8 AGAIN-COUNT 0))))
+                    (go (+ retries 1)))))))))
     (let (b (placed (fn n) source)) (block-cost 5 n b) b)))
 ;; WHOLE NUMBERS THAT ARE ONLY THE BITS OF FLOATS live in a float register: all that writes one loads or moves a float, and all that reads it wants one.
 (def WRITTEN 1) (def AS-FLOAT 2) (def NOT-FLOAT 4)

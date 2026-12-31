@@ -818,3 +818,55 @@ loop trials after 262,144 visits let the largest bind complete in
 completion at the bound-call decision in b9119da765 took 5,143,201
 visits with 6,439 rows and the same verified output. Keep the latter
 rule. There is no additional loop threshold.
+
+### 75. Select a call by the target already in its row
+
+Wide calls carry a target that identifies their arity. Use it as the
+head of the same chains as other operations, including the first
+unfused step. The Jones check follows the actual links, requires the
+target to stay fixed and allows a plain call, tail return and fused
+continuation. Instrumenting the wide-call candidates visited on the
+same inputs before and after gave the following counts.
+
+| Program | Before | After |
+| --- | ---: | ---: |
+| Lua Richards | 1,425 | 124 |
+| Lua Bounce | 150 | 14 |
+| Lua DeltaBlue | 3,175 | 331 |
+| JS Richards | 500 | 53 |
+
+These counts measure planner work. They say nothing about elapsed time.
+
+### 76. Price an unfinished unroll by all its work
+
+A discarded nested trial leaves few rows and can spend millions of
+visits. Save the visit position at entry. If the loop can still continue,
+allow another round only within the cost of one full entered call per
+allowed loop row (500 × 400). The existing whole-bind limit still
+applies inside a round. This reuses a field that only real loops need.
+
+The two-depth extrapolation saved visits on tests/loops.lua but produced
+26,496 bytes of peak text on Havlak against a 19,390-byte limit. A
+one-depth forecast increased Havlak visits slightly. The cumulative
+rule reduced Havlak AOT bind visits from 7,768,020 to 6,793,624 and
+loop-test visits from 6,355,326 to 6,180,753. Its loop-test image went
+from 215,264 to 198,848 bytes with the same checked output.
+
+### 77. Budget branch repair by opportunities to shorten
+
+The first x86 print counts eligible short jumps in the scan that already
+finds them. Permit at most that many repairs, capped at four full
+reprints. The cap prices repairs at twice the usual two passes. Check
+the jump table before indexing it, and discard loop-copy decisions
+once on the first repair. Jones checks both boundaries and rejects
+one past each. Linux x86-64 AOT of tests/loops.lua matched its fixture.
+
+### 78. Check phases independently of complete projection pairs
+
+Earley-Boyer and RegExp now have Apple arm64 regression observations
+for default and AOT phases, under the same 25% headroom as the other
+workloads. RegExp also has 44 complete Jones pairs. Earley-Boyer
+stopped at the register limit after 440 records of its first projection.
+Keep that a failure and still emit the measured phase gaps. Its AOT
+fact propagation spent 41,031,191 of 45,478,091 visits revisiting
+functions. The next question is which changed fact requires each walk.
