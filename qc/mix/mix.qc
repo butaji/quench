@@ -1767,7 +1767,7 @@
 (closed (step t r op a b)
   (let (d (row-d r))
     (if (= op 0) (set-value t d (const (load8 (+ (fn-constants (act-fn t)) (* 8 (pool-place r))) 0) (source-kind t d)))
-      (= op 1) (set-value t d (holding (becomes (value-of t a) (source-kind t d) (| (& (fn-notes (act-fn t)) MAKES) (& b AT-BIRTH))) (& b 255) (& b IS-THERE)))
+      (= op 1) (set-value t d (holding (moved (value-of t a) (source-kind t d)) (& b 255) (& b IS-THERE)))
       (loads op)
         ;; The proof belongs only to this definition. A folded load leaves earlier values alone.
         (let (next (+ r ROW) distinct (and (= op O-LOADV) (load8 OPENING 0)
@@ -1793,10 +1793,8 @@
 ;; The collector may move an object, so its address as a plain number is good only as long as what is known of the memory. An address is above 0 and
 ;; has nothing in its upper 16 bits.
 (def (movable x) (and (= (kind x) VAL) (or (and (> (hi x) 0) (<= (lo x) BELOW-TAG)) (and (< (lo x) (<< (+ T-MANY 1) 48)) (>= (hi x) (<< T-MANY 48))))))
-(def (copied x k) (copied-as x k 0))
-(def (copied-as x k says) (let (r (made! (register k) 1 x k)) (put 1 r x says) (if (!= k NUM) (bits! r (known-zeros x) (known-ones x))) (being! (ranged! r (lo x) (hi x)) (being x))))
-(def (moved x k) (becomes x k 0))
-(def (becomes x k birth)
+(def (copied x k) (let (r (made! (register k) 1 x k)) (put 1 r x 0) (if (!= k NUM) (bits! r (known-zeros x) (known-ones x))) (being! (ranged! r (lo x) (hi x)) (being x))))
+(def (moved x k)
   (if (or (= (kind x) k) (slots x)) x
     (formed x) (if (= k NUM) (written-as x k) x)
     (known x) (const (lo x) k)
@@ -1804,14 +1802,7 @@
     (movable x) (let (v (recall x 0 k)) (if v (- v 1) (let (r (copied x k)) (do (remember x 0 k r) r))))
     (let (p (equal-place 1 x k))
       (if (load8 p 0) (- (load8 p 0) 1)
-;; Only the move into a value publishes an object. Its kind comes from the constructor.
-;; Transfer payload writes, not the header word whose other fields may change.
-        (let (birth (and birth (= k VAL)) r (copied-as x k (if birth AT-BIRTH 0))) (do (note! p (+ r 1)) (if birth (known-since-birth x r (max (first-entry) (- (load8 ENTRY-COUNT 0) MOST-AT-BIRTH)) (load8 ENTRY-COUNT 0))) r))))))
-(def MOST-AT-BIRTH 16)
-(def (known-since-birth x r i n)
-  (if (< i n)
-    (let (e (entry i))
-      (do (if (and (load8 e 0) (= (load8 e 8) x) (>= (load8 e 16) 8) (>= (load8 e 24) 16)) (do (note! e 0) (remember r (load8 e 16) (load8 e 24) (- (load8 e 32) 1)))) (known-since-birth x r (+ i 1) n)))))
+        (let (r (copied x k)) (note! p (+ r 1)) r)))))
 
 ;; IF
 ;; Was v made by a form? Then it isn't nil.
