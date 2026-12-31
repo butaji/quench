@@ -2,6 +2,7 @@ name	folder	steps	step	benches
 sieve	here	11000	one field marked or asked	Sieve
 swap-recursion	here	8660	one call with its swaps	Permute
 board-search	here	876	one place asked	Queens
+search	here	1	one first-column choice with its subtree search	Queens, Permute
 list-shorter	here	1000	one link of both lists	List
 list-build	here	1000	one node	List, Storage
 pile-move	here	8191	one disk moved	Towers
@@ -9,11 +10,15 @@ chain	here	1	one node to another stack	Towers, Richards, List
 ball-step	here	100	one ball	Bounce
 orbit	here	1	one point, up to 50 rounds	Mandelbrot
 pair-forces	here	10	one pair of bodies	NBody
+pairs	here	120	one squared distance among sixteen points	NBody, Bounce, RayTrace
 text-scan	here	10000	one character	Json
+prefix	here	1	one start-offset search for a fixed byte prefix	Json, RegExp
+scan	here	1	one delimiter search	Json, RegExp
 tree-lookup	here	1	one search, about ten nodes	CD
 vector-alloc	here	1	a sum and a product	CD
 virtual-calls	here	64	one call	DeltaBlue, Richards
 affine	here	64	one link of the chain	DeltaBlue
+splice	here	1	one prefix and slice with a byte read	Splay, Json, RegExp
 vector-append	here	1000	one element	Havlak, DeltaBlue, CD, Richards
 hash-buckets	here	1000	one key asked for	Havlak, DeltaBlue
 union-find	here	1000	one node	Havlak
@@ -27,3 +32,4 @@ pair-lists	here	1000	one pair	EarleyBoyer
 text-codes	here	8000	one character	RegExp
 erase	here	1	one replace by a pattern	RegExp
 tree-splay	here	1	one search, 1,000 nodes	Splay
+tree	here	1	one 31-node tree build and 64 key lookups	Splay, CD, Havlak, Storage, EarleyBoyer
