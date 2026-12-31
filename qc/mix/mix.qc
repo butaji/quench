@@ -52,7 +52,7 @@
 (def (made-op r) (load4 (made-entry r) 0))
 (def (made-a r) (load8 (made-entry r) 8))
 (def (made-b r) (load8 (made-entry r) 16))
-(room KNOWN-BITS (* 65536 16))
+(def KNOWN-BITS TURNS-9)
 (def (bits-at r) (+ KNOWN-BITS (<< r 4)))
 (def (bits! r z o) (let (p (bits-at r)) (store8 p 0 z) (store8 p 8 o) r))
 (def (bits-note! r z o)

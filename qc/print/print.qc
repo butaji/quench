@@ -1345,7 +1345,7 @@
 
 ;; Four starts 16 bytes apart, each with 0..3 rests. Score runs between jumps
 ;; by lines crossed (weight 4) and fetch boundaries crossed (weight 1).
-(room JUMP-NOTES (<< 1 16))  ; each jump: its end 8, its label * 2 + whether it is always taken 4, its bytes 4
+(def JUMP-NOTES TURNS-9)  ; each jump: its end 8, its label * 2 + whether it is always taken 4, its bytes 4
 (def MOST-NOTES (<< 1 12))
 (def CHANGES ROWS)   ; one difference per candidate in increasing address order
 (room BAD-STARTS 8) (room RESTS 8)
