@@ -313,7 +313,8 @@
     (store8 ROOT-SIZE 0 (+ R-METHODS 8)) (spaces! OWN SPACE-SIZE OWN OWN SPACE-SIZE) (tables-start)
     ;; It never moves, so that mix can know it.
     (store8 ROOTS R-NOTHING (| (<< T-MANY TAG) (int (room-for K-LIST 2 16 0))))
-    (store8 ROOTS R-NAMES (new-layout 0 384 0)) (reserved-start)
+    ;; 410 names plus a quarter spare fit the 512 buckets of the initial index.
+    (store8 ROOTS R-NAMES (new-layout 0 410 0)) (reserved-start)
     (store8 ROOTS R-OVERFLOW (list-2 (val FALSE) (str-text "stack overflow")))
     (rule-named R-INDEX INDEX-HOME "__index") (rule-named R-NEWINDEX 2 "__newindex") (rule-named R-EQ 3 "__eq") (rule-named R-LEN 4 "__len") (name-of "__metatable")
     ;; Only the __index transition must keep its identity across the library and
