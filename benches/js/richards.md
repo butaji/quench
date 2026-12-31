@@ -70,3 +70,22 @@ Quench AOT measured 37.286 microseconds, dynamic C 24.404 and static C 24.254.
 The one-shot gate pass comes with lower Quench startup, not a faster scheduler
 body. Build commands and measurement details are in the [fixed-storage native
 reference](../native/README.md).
+
+## Current-source no-JIT RSS diagnosis
+
+On Linux x86-64 at `c11dd12e37`, the same no-JIT launcher used by the board
+reported peak RSS of 384 KiB for an empty JS source, 480 KiB for `base.js`,
+624 KiB after adding the Richards source, and 624 KiB with all JS definitions
+loaded. This is a four-point diagnostic, not a gate comparison. The Richards
+addition is 15,776 source bytes. Process-start peak and full-run peak were the
+same at each point, so the measured maximum had already occurred by the end of
+startup and parsing. The additional full definitions and the completed run did
+not raise it.
+
+During a separate live-process sample, RSS was 400 KiB for `base.js` and 464
+KiB for base plus Richards, with anonymous/private-dirty memory rising from
+116 to 172 KiB. That is a 64 KiB steady-state increase and a 144 KiB peak
+increase. These readings establish that most of the observed peak delta is not
+resident after startup. They do not yet identify which parser allocation or
+temporary causes it. The pinned f5 gate table above remains the published
+comparison; these c11 readings are a later diagnostic and do not replace it.
