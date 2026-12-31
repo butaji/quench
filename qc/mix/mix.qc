@@ -1562,6 +1562,7 @@
   (if (or (= (kind x) k) (slots x)) x
     (formed x) (if (= k NUM) (written-as x k) x)
     (known x) (const (lo x) k)
+    (and (= (made-op x) 1) (= (kind (made-a x)) k) (not (movable x)) (not (movable (made-a x)))) (made-a x)
     (movable x) (let (v (recall x 0 k)) (if v (- v 1) (let (r (copied x k)) (do (remember x 0 k r) r))))
     (let (p (equal-place 1 x k))
       (if (load8 p 0) (- (load8 p 0) 1)
