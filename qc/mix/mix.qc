@@ -688,7 +688,7 @@
 (def (enlarges? notes) (and (& notes MAKES) (= (& (>> notes 8) 3) INT)))
 (def (changed notes) (case (leaves-less notes) 0 0 1 (moves) (forget-all)))
 ;; Single-slot write effect summary: bit 0 valid, bit 1 moved, bit 2 room, bits 3..5 param, bits 6..7 log2(size), bits 16..63 offset/addr.
-(def (unique-writer f r)
+(rare (unique-writer f r)
   (rec go (i 0 found -1)
     (if (= i (fn-count f)) found
       (let (w (row-at (fn-rows f) i) op (row-op w))
@@ -698,7 +698,7 @@
 (def (row-arg r n)
   (if (>= (row-op r) FIRST-OWN) (case n 0 (row-a r) 1 (row-b r) (row-d r))
     (let (p (+ r ROW (* ROW (/ n 3)))) (case (% n 3) 0 (row-d p) 1 (row-a p) (row-b p)))))
-(def (trace-target f reg off sh)
+(rare (trace-target f reg off sh)
   (rec trace (reg reg off off depth 0)
     (if (>= depth 4) 0
       (let (j (unique-writer f reg))
@@ -749,7 +749,10 @@
                       (= (& acc -3) (& s -3)) (go (+ i 1) acc moved)
                       0)))
               (go (+ i 1) acc moved))))))))
-(def (call-write-summary f) (call-write-summary-at f 0))
+(rare (write-summary-of f)
+  (if (!= (leaves-less (fn-notes f)) 2) 0
+    (fn-rows f) (call-write-summary-at f 0)
+    (let (w (fn-constants f)) (if (< w 0) (& w (^ (<< 1 63) -1)) 0))))
 (def (pure-no-loads-at? f depth)
   (let (n (fn-count f))
     (and (fn-rows f) n (<= n 32)
@@ -2309,7 +2312,7 @@
         (if (and cse (load8 cp 0))
           (do (set-value t (row-d r) (- (load8 cp 0) 1)) (walk t (behind i r) to end))
           (do
-            (let (cw (if (and (fn-rows f) (= (leaves-less (fn-notes f)) 2)) (call-write-summary f) 0)
+            (let (cw (write-summary-of f)
                   rest (and (restores? g) (not cw)))
               (if cw (apply-write-summary cw t i)
                 (not rest) (changed-by g))
