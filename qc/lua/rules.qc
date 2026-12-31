@@ -96,7 +96,11 @@
   (let (at (frame-begun (vals) f a b c d e g)) (walk-frame (if (walks? body) (fn-rows body) (steps-of body)) at body)))
 ;; The other registers begin with what frames that are done left there: nobody reads one before it is written, and a collection ends what is left over (rt/heap.qc).
 (def (frame-begun at (f val) (a val) (b val) (c val) (d val) (e val) (g val))
-  (do (store8 at 0 f) (store8 at 8 a) (store8 at 16 b) (store8 at 24 c) (store8 at 32 d) (store8 at 40 e) (store8 at 48 g) at))
+  (do (frame-prefix at f a b c) (store8 at 32 d) (store8 at 40 e) (store8 at 48 g) at))
+;; Both arities include the closure. A short caller may still owe nils to a wider callee.
+(def PREFIX-WORDS 4)
+(def (frame-prefix at (f val) (a val) (b val) (c val))
+  (do (store8 at 0 f) (store8 at 8 a) (store8 at 16 b) (store8 at 24 c) at))
 (closed (walk-frame steps at body) val
   (do (top-at (frame-end at body))
     (let (v (call (row-op steps) steps at body)) (if (!= v GONE-ON) (val v) (walk-later)))))
@@ -114,14 +118,18 @@
   (let (n (fn-params (fn op)) a (if (> n 1) a (val 0)) b (if (> n 2) b (val 0)) p (+ SOON (<< (& (int pc) 4088) 2)))
     (do
       (if (!= (load8 p 0) (int f)) (called-first p f))
-      (let (body (load8 p 8) to (load8 p 16))
-        (if body (walked-here to (frame-begun (vals) f a b c d e (val 0)) body) (do (seldom to) (val (call (if to (int to) op) f a b c d e (val 0)))))))))
+      (let (short (<= n PREFIX-WORDS) body (if short (load8 p 24) (load8 p 8)) to (load8 p 16))
+        (if body (walked-here to (if short (frame-prefix (vals) f a b c) (frame-begun (vals) f a b c d e (val 0))) body)
+            (do (seldom to) (val (call (if to (number-of f) op) f a b c d e (val 0)))))))))
 (def (result-for op (v val)) val (if (& (- op lua-one-0) 1) v (lua-first v)))
 ;; Notes what F leads to: rows to walk, a function to call, or 0 where only the call itself finds out.
 (rare (called-first p (f val))
   (let (g (if (= (kind-of f) K-FN) (number-of f) 0) body (fn g) known (and g (<= (fn-registers body) MOST-LEFT)) walked (and known (walks? body)))
     (do (store8 p 0 (if (and g (= (fn-code body) (code-of lua-enter))) p (int f)))   ; on its first way in it is not noted yet: no value is P
-        (store8 p 8 (if walked body 0)) (store8 p 16 (if walked (fn-rows body) known g 0)) (store8 SOON-NOTED 0 16384))))
+        (store8 p 8 (if walked body 0))
+        (store8 p 24 (if (and walked (<= (fn-params body) PREFIX-WORDS)) body 0))
+        ;; Steps also mark a direct call when the shorter frame would omit parameters.
+        (store8 p 16 (if walked (fn-rows body) known)) (store8 SOON-NOTED 0 16384))))
 (def (takes-over? op (f val)) (and (& (- op lua-one-0) 1) (= (kind-of f) K-FN) (walks? (fn (number-of f)))))
 (late (taken-over at (f val) (a val) (b val) (c val) (d val) (e val) (g val))
   (let (body (fn (number-of f)))
