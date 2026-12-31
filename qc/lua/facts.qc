@@ -25,7 +25,7 @@
 (def (need-block key) (store8 NEEDED-BLOCKS 0 (| (load8 NEEDED-BLOCKS 0) (- 0 key))))
 (def (any-name? f) (case f (lib-next lib-pairs lib-load lib-loadfile lib-dofile lib-require) (store8 GIVEN-UP 0 1) 0))
 (def (fact-at i) (+ KNOWN (* 56 i)))
-(def (fact-of-both a b) (asked (fact-place a b)))
+(rare (fact-of-both a b) (asked (fact-place a b)))
 (closed (asked p)
   (let (n (load8 WALKED 0))
     (if (and n (!= n (load4 p 44)))
@@ -323,8 +323,8 @@
   (rec go (i 0) (if (< i (many-in s)) (let (m (being-at s i)) (do (if (table-being m) (do (list-asked m k) (call g (if (from-before? m) (fact-of-both m k) (fact-place m k)) x)) (may-be-table m) (call g (fact-place UNSEEN k) x)) (go (+ i 1)))))))
 ;; PLACES. Each table is made with a place for every name that ever stands in it, names of functions last: many tables have fields, few have methods. A name has the same place in all of them, so that nobody has to look.
 (room TAKEN 65536)        ; the name that a place was last refused to
-(def (each-name m f x) (each-that m 0 f x))
-(def (each-that m number f x)
+(rare (each-name m f x) (each-that m 0 f x))
+(rare (each-that m number f x)
   (rec go (q (load8 (fact-of-both m EVERY) 48)) (if q (do (if (and (> (load8 q 8) 65535) (some? q) (= (!= (number-under m (load8 q 8)) 0) number)) (call f (load8 q 8) x)) (go (load8 q 48))))))
 ;; A table's own names come first, then those that it might get, then the names of functions. Only names that are as much a table's own keep each other off.
 ;; If a table might get more than a cache line of them, its own are those that are given to it where it is made, or where nothing else can be meant.
@@ -345,13 +345,13 @@
 (def (asked-along? m k) (and (not (holds? m k)) (< (home-of (val k)) ONE-LINE)))
 (def (last-place k to) (if (or (load8 to 16) (and (load8 to 24) (asked-along? (load8 to 8) k)) (and (belongs? (load8 to 8) k 0) (or (load8 to 24) (given? (load8 to 8) k)))) (store8 to 0 (max (load8 to 0) (home-of (val k))))))
 ;; In a layout of its own a name whose home is taken gets a place behind all homes.
-(def (stands k l)
+(rare (stands k l)
   (let (l (val l) k (val k) h (if (str? k) (- (home-of k) 1) -1) c (keys-count l))
     (if (and (< h c) (= (at (keys-of l) h) 0)) (key-put l h k)
       (and (own? l) (< (place-of l k) 0)) (do (store4 l 8 (+ c 1)) (key-put l c k)))))
 ;; What it holds goes first: a name that is always nil there may have the same home as one of them.
 (def (stands-held k x) (if (holds? (load8 x 0) k) (stands k (load8 x 8))))
-(def (all-stand m (l val)) (let (x (fresh 16)) (store8 x 0 m) (store8 x 8 l) (each-name m stands-held x) (each-name m stands (int l))))
+(rare (all-stand m (l val)) (let (x (fresh 16)) (store8 x 0 m) (store8 x 8 l) (each-name m stands-held x) (each-name m stands (int l))))
 (def (places) (places-with (own-fact) 1))
 ;; Table t gets each name's home as its place, and behind them what else it has.
 ;; What it only might get has a place too if all of that lies within a line.
@@ -962,7 +962,7 @@
   (and (table-being m) (= (many-in m) 1) (from-before? m) (> k 65535) (not (lost? m)) (some? (fact-of-both m k)) (no-nil? m k) (not (some? (fact-of-both m (made-with k))))
     (not (redirected? m))
     (not (some? (fact-of-both m ANY-KEY))) (not (some? (fact-of-both m READ-AT-LARGE)))))
-(def (each-row f x)
+(rare (each-row f x)
   (rec go (n (load8 FIRST-LUA 0) i 0)
     (if (< n (made)) (if (past-body? n i) (go (+ n 1) 0) (do (call f (row-at (fn-rows (fn n)) i) x n) (go n (+ i 1)))))))
 (closed (set-here pc from owner)

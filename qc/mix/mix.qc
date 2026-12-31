@@ -1198,7 +1198,7 @@
 ;; First every way brings along those slots that only others have changed.
 ;; The join that was there before is the one in UNPARTED again, if nobody has come to it yet.
 (def (outer-again k) (let (k (load8 k 48)) (store8 UNPARTED 0 (if (and k (come-to? k)) 0 k))))
-(def (go-on k t next to end)
+(rare (go-on k t next to end)
   (if (= (load8 k 16) STRAIGHT) (do (outer-again k) (note! HELD (load8 k 56)) (given-back k) (walk t next to end)) (go-on-parted k t next to end)))
 (closed (go-on-parted k t next to end)
   (let (at (load8 k 8) from (rows) mark (load8 k 0) n (rec go (g (load8 k 16) n 0) (if g (do (store8 g 32 (+ at n)) (go (load8 g 24) (+ n 1))) n)))
@@ -2142,7 +2142,7 @@
             asks (if (and static (not last)) 0 (flow t next d to)) flows (load8 FLOWS 0)
             truth (and (>= (fn-lo f) 0) (<= (fn-hi f) 1)) stop (if (or asks static (> (fn-lo f) 0) (< (fn-hi f) 0)) 0 (tested-later t next d)))
         (let (parts (and (= (load8 t 48) 1) (not asks) (not stop) (not (real-loop)) (<= (fn-count f) MOST-ROUND) (ahead-of t d next to end)))
-        (if (not static) (store8 LIMIT 0 (+ work (if (or needed must parts) MOST-ENTERED (or (load8 t 48) (load8 GENERAL 0)) MOST-ASKING (and entered (& (load4 (fn g) 32) FOR-NUMBER) (some-row (fn g) 0 family-call?)) MOST-FOR-NUMBER entered MOST-ENTERED (and (load8 BOUND 0) (or (not (in-round)) (asks-more f) (& (fn-notes f) LATE))) MOST-ASKING (if (and (not facts) (> (fn-params f) 1)) MOST-PASSED MOST-OPEN)))))
+        (if (not static) (store8 LIMIT 0 (+ work (if (or needed must parts) MOST-ENTERED (or (load8 t 48) (load8 GENERAL 0)) MOST-ASKING (and entered (& (load4 (fn g) 32) FOR-NUMBER) (some-row (fn g) 0 family-call?)) MOST-FOR-NUMBER entered MOST-ENTERED (and (load8 BOUND 0) (or (not (in-round)) (asks-more f) (& (fn-notes f) LATE))) MOST-ASKING (if (and (not facts) (> (fn-params f) 1) (load8 BOUND 0)) MOST-PASSED MOST-OPEN)))))
         (let (target (if (= asks 1) flows
                        parts parts
                        asks (question t i i d asks to end)

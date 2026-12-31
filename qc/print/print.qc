@@ -538,7 +538,7 @@
       (if (< i (load8 mine 0))
         (let (e (kept-value mine i) r (kept-register e) p (register-in e) m (memory-in e))
           (let (new (not (alive r)))
-            (do (if (and (< (register-of r) 0) (or (and (>= p 0) (or new more)) (and rare new (>= m 0))))
+            (do (if (and (< (register-of r) 0) (or (and (>= p 0) (or new more)) (and rare new (>= m 0) (not (& (load4 (fn (load8 PRINTED-ID 0)) 32) DEFER-FLAGS)))))
                   (let (q (if (and (>= p 0) (= (owner p) -1)) p (free-in (choices (its-kind r))))) (if (>= q 0) (give-register r q))))
                 (if (and new (not (and rare (>= (register-of r) 0)))) (if (and (>= m 0) (not (load1 (used-at m) 0))) (give-memory r m)
                           (< (register-of r) 0) (its-memory r)))))
@@ -717,7 +717,7 @@
                  (or (!= (its-kind a) NUM) (= (its-kind from) NUM))) (come-from from i) a))
       a)))
 ;; The row of a + constant that gives a and that only row i needs, or -1.
-(def (stepped-from a i) (let (at (sum-of (come-from a i) i) r (its-row at)) (if (and (>= at 0) (u< (- (row-op r) 24) 2) (fixed (row-b r))) at -1)))
+(rare (stepped-from a i) (let (at (sum-of (come-from a i) i) r (its-row at)) (if (and (>= at 0) (u< (- (row-op r) 24) 2) (fixed (row-b r))) at -1)))
 (def (step-delta r) (let (v (constant-of (row-b r))) (if (= (row-op r) 25) (- 0 v) v)))
 ;; The row that loaded a, if the same still stands there in front of row i, or -1.
 (def (loaded-at a i) (let (at (made-row a) r (its-row at)) (if (and (>= at 0) (loads (row-op r)) (made-once a) (same-since (row-a r) at i r)) at -1)))
@@ -752,7 +752,7 @@
   (let (p (if (= a NONE) NOWHERE (find-place a RAX -1 0 locked)) q (if (= x NONE) NOWHERE (find-place x RDX -1 0 (| locked (if (= a NONE) 0 (bit-of a))))))
     (store8 ADDRESS 0 a) (store8 ADDRESS 8 x)
     (memory! p q scale n)))
-(def (address-ready)
+(rare (address-ready)
   (let (a (load8 ADDRESS 0) x (load8 ADDRESS 8) p (load8 MEMORY 0) q (load8 MEMORY 8))
     (if (!= x NONE) (ready x q RDX))
     (if (!= a NONE) (ready a p RAX))))
@@ -858,7 +858,7 @@
                 (if (print-copy (row-a r) (- (row-b r) 24) (row-a q) (- (row-b q) 24) i) cp 0))
               0)))))))
 ;; The four text cursors grow down. A single operation may emit on several sides.
-(def (text-cursors) (+ (load8 TEXT-AT 0) (load8 TEXT-AT CALLING) (load8 TEXT-AT COLD) (load8 TEXT-AT RAREST)))
+(rare (text-cursors) (+ (load8 TEXT-AT 0) (load8 TEXT-AT CALLING) (load8 TEXT-AT COLD) (load8 TEXT-AT RAREST)))
 (def (operation-cost i bytes)
   (if (> bytes OP-BYTES) (over-budget "printer row, bytes, limit\n" i bytes OP-BYTES)))
 ;; Prints the rows from i down to the one behind STOP.
@@ -1157,7 +1157,7 @@
     (store8 KNOWS-COUNT 0 (+ k 1)) (store1 (reg-at r) 25 (+ k 1))
     (store8 e 0 r) (store8 e 8 from) (store8 e 16 l) (store8 e 24 h) e))
 ;; Of a register that this way doesn't make, only what holds whenever it was made. DEEP: how many rows back.
-(def (known-of r deep)
+(rare (known-of r deep)
   (let (e (knows r) i (made-row r))
     (if e e
         (and (made-once r) (>= i 0) (= (its-op i) 0)) (work-out i 0)
@@ -1613,7 +1613,7 @@
 
 ;; Calls stay with their block until its final placement.
 (def (print n) (print-code n 0))
-(def (block-cost event n b)
+(rare (block-cost event n b)
   ;; Allow a word per four instruction bytes, with one operation of slack for short blocks.
   (let (bytes (block-bytes b) text (instruction-bytes b) refs (>> (load8 b 16) 45)
         data (- bytes text) limit (max OP-BYTES (* 2 text)))
