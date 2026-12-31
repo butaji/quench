@@ -1950,7 +1950,8 @@
       (store8 LOOPS 0 (load8 l 40))
       (go-on k t next until end))
     (let (l (load8 LOOPS 0)) (and l (= (load8 l 264) ALL-ROUNDS) (= (load8 l 0) place) (= (load8 l 8) t))) (next-round t (load8 LOOPS 0))
-    (and (not g) (>= place 0) (load8 UNHURRIED 0) (all-rounds t place from to until end)) 0
+    ;; A fact walk has no code to unroll. Join the rounds once here.
+    (and (not g) (>= place 0) (load8 UNHURRIED 0) (not (load8 PROVING 0)) (all-rounds t place from to until end)) 0
     (and (not g) (>= place 0) (load8 WITNESS 0) (not (load8 t 40)) (by-itself? t place to)) (first-round t place from to until end)
     (let (around-it (settled-around) was (load8 SKIPPED 0) held (load8 BELIEF-AT 0) beliefs (believed (if (load8 t 40) (+ (pointer (lo (value-of t 0))) (if g 1 0) (rec go (l (load8 LOOPS 0)) (if (not l) 0 (and (load8 l 208) (load8 l 216)) 2 (go (load8 l 40))))) 0)) l (space LOOP-HEAD) outer (load8 LOOPS 0) before-it (moves-on 0) mark (trail) learned (load8 SAID-AT 0) before (rows) work (load8 WORK 0) registers (load8 REGISTERS 0) pool (load8 POOL-COUNT 0) arrived (load8 ARRIVED-AT 0))
       (store8 l 248 0) (store8 l 264 0) (store8 l BEFORE-REGS registers) (store8 l SETTLED (if (= (load8 BELIEF-AT 0) held) around-it 0)) (store8 l HOLDS-LOOPS 0) (if (real-loop) (store8 (real-loop) HOLDS-LOOPS 1)) (store8 l 256 (- (load8 LAST-LIMIT 0) 1))

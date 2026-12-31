@@ -646,3 +646,57 @@ largest Richards JS reach events alone change, their replacements
 can occupy just 385 text bytes combined. That suggests looking for
 a shared source of excess work across more blocks. A change that
 also affects other blocks needs a fresh trace.
+
+### 66. Ask what a loop trial can deliver
+
+A whole-program fact walk has no output body. It can join iterations
+at a loop head without trying to lay out all the rounds first. The
+ordinary loop proof still runs to convergence. A walk producing code
+can still expand a known trip count. Joining earlier can widen facts,
+so compare the printed code as well as the visits.
+
+Splay JS exposed the distinction. Reducing the trial allowance to 64
+left a peak of 196,508 visits. Abandoning a trial on seeing both a
+back edge and an exit left 208,316. Removing that trial from proof
+walks brought the peak from 322,442 to 167,616 against a limit of
+184,523. No new profile, key or per-loop flag was needed.
+
+### 67. Price a restart by its marginal share of versions
+
+Cheaper proof walks allowed JS DeltaBlue to grow from four searches
+to seven. Reserve the price of the last completed search. Of what
+remains, let the fraction of versions just added pay for another
+search of that price. Before any versions exist, use the full share.
+The version count is a proxy for opportunity. It does not prove
+that a new version will be faster. Check before changing call targets.
+
+Charging the fraction against all visits already spent stopped Lua CD
+before its final useful search and broke nine compiler bounds. Using
+the remaining visits without the reserve let DeltaBlue grow again.
+The combined rule passed the three-mode gate. Against 49e2c20897
+on Apple silicon, the following JS AOT programs kept identical counts
+of open rows and printed text bytes.
+
+| Program | Fact visits before | After | Peak before | After |
+| --- | ---: | ---: | ---: | ---: |
+| DeltaBlue | 108,292,926 | 33,289,575 | 460,244 | 125,853 |
+| Richards | 9,669,525 | 5,684,067 | 123,631 | 32,925 |
+| Splay | 10,204,450 | 4,810,612 | 322,442 | 167,616 |
+
+These are compiler work counts. Runtime, startup and RSS need separate
+measurements.
+
+### 68. Compare alternative proofs at their common boundary
+
+A loop trial can disappear, changing every following event number.
+Compare all the reviewed phase bounds for each candidate, including
+the ones that were already met. Retain the original trace's local
+event goals to explain what motivated the change. Reject an incomplete
+comparison. The choice is made by the same QC definitions as for
+runtime alternatives.
+
+For six JS AOT programs with reviewed limits, QX evaluated 210
+bounds from the control at 49e2c20897 and the new search policy.
+It selected build 1 for progress and returned -1 for a solution.
+The two peak visit misses closed without worsening another measured
+shortfall. Treat that as evidence about these compiler costs only.
