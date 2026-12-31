@@ -56,3 +56,4 @@ false true
 0.5 1 5 true undefined 5 0.75 1.5 number
 303 2
 a1b|2 42 true b
+0 a0aa s
