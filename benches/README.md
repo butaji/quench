@@ -25,7 +25,15 @@ The Linux Lua 5.5.0 and LuaJIT comparison in [lua/linux.md](lua/linux.md) is an 
 
 Use QuickJS `2026-06-04`, Node `v26.15.1` as the current latest stable release, and Bun `1.5.0`. Node no-JIT runs with `--jitless`. Bun no-JIT uses `BUN_JSC_useJIT=0`; default mode leaves JIT enabled. Bun's machine-code AOT build is `bun build --compile --aot`. The output is a standalone executable containing the Bun runtime, unlike a raw C or C++ executable. Compare execution time and RSS, and report file size separately as a packaged artifact.
 
-The current Linux output and gate results are recorded in [the JavaScript reference board](js/linux.md). The V8 runner checks output against Node and reports startup, run time, and peak RSS against the selected references.
+The current Linux output and gate results are recorded in [the JavaScript reference board](js/linux.md). The V8 runner checks output against Node and reports startup, run time, and peak RSS against the selected references. To regenerate the normalized gate table, pass the Lua, Lua AOT and JavaScript log directories. A newer complete JS AOT reference set can replace selected rows with `--js-aot-logs`, and `--js-aot-baseline` records the Quench source used for those rows. For the current Richards reference this is `dcafb077bd`.
+
+```sh
+python3 bench/linux_gates.py /path/to/lua-logs /path/to/lua-aot-logs /path/to/js-logs \
+  --baseline 845d5c54cb \
+  --js-aot-logs benches/numbers/aot-overrides \
+  --js-aot-baseline dcafb077bd \
+  -o benches/numbers/linux-gates.tsv
+```
 
 ## Rules
 

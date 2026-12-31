@@ -185,9 +185,9 @@ js	richards	no-jit	rss	0.216962524655	1	0.25	ratio	845d5c54cb	measured	board-ric
 js	richards	default	startup	0.135616336837	1	0.75	ratio	845d5c54cb	measured	board-richards.log:11;ref-lines=10,11;limiter=bun;reference=3.71076e+06
 js	richards	default	runtime	0.986639541388	1	0.5	ratio	845d5c54cb	measured	board-richards.log:11;ref-lines=10,11;limiter=bun;reference=5.08456e+06
 js	richards	default	rss	0.104340389138	1	0.25	ratio	845d5c54cb	measured	board-richards.log:11;ref-lines=10,11;limiter=bun;reference=1.9157e+07
-js	richards	aot	startup	0.0760505407093	1	0.75	ratio	845d5c54cb	measured	board-richards.log:16;ref-lines=16;limiter=bun-aot;reference=2.06701e+06;missing_ref=native C/C++
-js	richards	aot	runtime	0.107319207958	1	0.5	ratio	845d5c54cb	measured	board-richards.log:16;ref-lines=16;limiter=bun-aot;reference=1.84859e+06;missing_ref=native C/C++
-js	richards	aot	rss	0.0230271048213	1	0.75	ratio	845d5c54cb	measured	board-richards.log:16;ref-lines=16;limiter=bun-aot;reference=1.70762e+07;missing_ref=native C/C++
+js	richards	aot	startup	0.357585897556	1	0.75	ratio	dcafb077bd	measured	board-richards.log:10;ref-lines=9,10,11;limiter=native-c-static;reference=363398
+js	richards	aot	runtime	0.449662346135	1	0.5	ratio	dcafb077bd	measured	board-richards.log:10;ref-lines=9,10,11;limiter=native-c-static;reference=380123
+js	richards	aot	rss	0.75	1	0.75	ratio	dcafb077bd	measured	board-richards.log:9;ref-lines=9,10,11;limiter=native-c-dynamic;reference=524288
 js	splay	no-jit	startup	0.436117862739	1	0.75	ratio	845d5c54cb	measured	board-splay.log:7;ref-lines=6,7,8;limiter=quickjs;reference=1.30586e+06
 js	splay	no-jit	runtime	0.536692381454	1	0.5	ratio	845d5c54cb	measured	board-splay.log:6;ref-lines=6,7,8;limiter=node;reference=8.96042e+07
 js	splay	no-jit	rss	1.33936732682	1	0.25	ratio	845d5c54cb	measured	board-splay.log:8;ref-lines=6,7,8;limiter=bun;reference=4.57073e+07
