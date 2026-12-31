@@ -431,7 +431,7 @@
   (sited-rows f loop-row ext)
   (let (n (number-of-fn f) w (loadv ext 0))
     (observe-caught n w (or (load1 (prof n) 0) (!= (last-kept) 0)))
-    (caught-now n w 0))
+    (if (object-word? w) (caught-now n w 0)))   ; left code gives no closure back that nothing reads any more
   (held-now ext (+ OSR-NOW 8))
   (store8 OSR-FRAME 0 (int ext))
   (let (kept (osr-kept) code (if kept (load8 kept 8) (compiled-osr f (take (+ 16 OSR-SIZE))))) (store8 OSR-FRAME 0 0) code))
