@@ -241,7 +241,6 @@
 ;; ONE SITE, SEVERAL KINDS. A site that has learnt as often as it may hands on to another one for the same name, in word 48, which learns what this one doesn't
 ;; know. So each kind of table is looked up once, up to KINDS of them, however they take turns.
 (def KINDS 4)
-(def (learns? site) (< (& (load1 site 20) (- UNUSUAL 1)) LEARNS))
 ;; The low 48 bits link the next site. The upper bits count turns at the head and mark prior promotion elsewhere.
 (def (following-site site) (pointer (& (load8 site 48) LOW-48)))
 (def (site-turns site) (load2 site 54))
