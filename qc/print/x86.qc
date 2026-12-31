@@ -96,6 +96,7 @@
 (def (vload-far r v) (do (vex 1 3 0 r 0 0) (b 0x10) (rip-rel r TO-WORD v 0) (put-text)))
 (def (same-text l) (and (label-at l) (= (text-with (label-at l)) (load8 SIDE 0))))
 (def (jump cc l)
+  (flush-stack)
   (let (n (load8 JUMPS 0))
     (if (>= n JUMP-LIMIT) (over-budget "function, jumps, limit\n" (load8 PRINTED-ID 0) (+ n 1) JUMP-LIMIT))
     (store8 JUMPS 0 (+ n 1))
@@ -157,6 +158,8 @@
       (choose-address from n (- i 4) 0) (at-once 0x6f 4 0) (address-ready)
       1))
 
+(def (flush-lr) 0)
+(def (flush-native p) 0)
 (def (stack-call print x bytes) (do (if bytes (ri 0 RSP bytes)) (call print x) (if bytes (ri 0 RSP (- 0 bytes)))))
 (def (call-near n) (do (b 0xe8) (if (lanes? n) (far TO-LABEL (- n (load8 LANED 0)) 0) (far TO-FUNCTION n 0)) (put-text)))
 (def (jump-near n) (do (b 0xe9) (far TO-FUNCTION n 0) (put-text)))

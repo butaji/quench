@@ -17,6 +17,8 @@
 (room LABEL-AT 32)       ; last label placed in each side
 (room SIDE 8)            ; which one is written: 0, CALLING, COLD or RAREST
 (room FRESH-BYTES 8)     ; the lowest words of the frame: `fresh` rows and the saved r15
+(room LR-STEP 8)     ; bytes x4 is below entry x4 with x30 saved at [x4]; 0 = unsaved
+(room R15-SHIFT 8)   ; bytes x15 is above entry x15; 0 = unshifted
 (room LABEL-COUNT 8)
 (room WAITING-COUNT 8)
 (room JUMP-AT 8)
@@ -35,12 +37,15 @@
 (def (advance-text n) (let (at (- (here-at) n)) (store8 (+ TEXT-AT (load8 SIDE 0)) 0 at) (store8 JUMP-AT 0 0) at))
 
 (def (place-base p) (if (< p VALUES) RSP R15))
-(def (disp-of p) (if (< p VALUES) (- 0 (+ (load8 FRESH-BYTES 0) (* 8 (- (+ p 1) NATIVE)))) (* 8 (- p VALUES))))
+(def (disp-of p)
+  (if (< p VALUES)
+    (- (load8 LR-STEP 0) (+ (load8 FRESH-BYTES 0) (* 8 (- (+ p 1) NATIVE))))
+    (- (* 8 (- p VALUES)) (load8 R15-SHIFT 0))))
 
 ;; LABELS and what still waits for an address. A label is the place of an instruction in one of the two texts.
 (def (label) (let (n (load8 LABEL-COUNT 0)) (store8 LABEL-COUNT 0 (+ n 1)) (store8 (+ LABELS (* 8 n)) 0 0) n))
 (def (label-at l) (load8 (+ LABELS (* 8 l)) 0))
-(def (label-here l) (store8 JUMP-AT 0 0) (store8 (+ LABEL-AT (load8 SIDE 0)) 0 (here-at)) (store8 (+ LABELS (* 8 l)) 0 (here-at)))
+(def (label-here l) (flush-stack) (store8 JUMP-AT 0 0) (store8 (+ LABEL-AT (load8 SIDE 0)) 0 (here-at)) (store8 (+ LABELS (* 8 l)) 0 (here-at)))
 (def WAITING (+ LABELS TEXT-SIZE))
 (def (wait-at i) (+ WAITING (* 32 i)))
 (def (add-wait at kind to behind)
@@ -60,6 +65,7 @@
 (def ALWAYS 16)
 ;; A branch to an unconditional jump can go straight to its destination.
 (def (label-new)
+  (flush-stack)
   (if (= (here-at) (load8 JUMP-AT 0)) (load8 JUMP-TO 0) (let (l (label)) (label-here l) l)))
 
 ;; THE MEMORY that the row at hand reads or writes: base + index << scale + disp, or with base NOWHERE the address disp, near the code.
