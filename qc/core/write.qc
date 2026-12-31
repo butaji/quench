@@ -160,16 +160,14 @@
     (if (or (= op O-ARGS) (= op O-END)) (made-before rows (- i 1)) (writes op) (row-d r) 0)))
 (def (spent sets i d) (let (set (load8 (nth sets i) 0)) (not (if (> set 1) (in-set set d) set))))
 ;; The backward walk fills each entry before any earlier branch can use it.
-(def (reads-later f) (read-later f -1 -1))
-(def (live-mask-at f target)
-  (let (mark (load8 OWN-AT 0) mask (read-later f 0 target)) (store8 OWN-AT 0 mark) mask))
-;; FROM skips the straight prefix for scope ends. Only a full walk asks which individual results are spent.
-;; A single mask also takes the reads of each enclosing loop as we pass its header.
-(closed (read-later f from target)
+(def (reads-later f) (read-later f 0 -1))
+;; START skips the straight prefix for scope ends. NEED is negative for spent results, zero for scopes alone,
+;; or the destination for the live register mask of each row, including reads on the next round.
+(closed (read-later f start need)
   (let (n (fn-count f) rows (fn-rows f) words (>> (+ (fn-registers f) 63) 6)
-        start (max 0 from) sets (- (own (* 8 (- n start))) (* 8 start)) now (own (* 8 words)))
+        sets (- (own (* 8 (- n start))) (* 8 start)) now (own (* 8 words)))
     (both-sets now 0 0 words)
-    (rec go (i (- n 1) first n mask 0)
+    (rec go (i (- n 1) first n)
       (if (>= i start)
         (let (r (row-at rows i) op (row-op r))
           (if (u< (- op 2) 4)
@@ -181,25 +179,24 @@
             (if (or (= op 6) (= op 8) (= op 15)) (both-sets now 0 0 words)
               (= op 7) (both-sets now (load8 (nth sets (row-place r)) 0) 0 words)))
           (if (writes op) (take-out (row-d r) now))
-          (if (and (< from 0) (not (u< (- op 2) 4))) (store8 (nth sets i) 0 (and i (!= op O-ARGS) (in-set now (made-before rows i)))))
+          (if (and (< need 0) (not (u< (- op 2) 4))) (store8 (nth sets i) 0 (and i (!= op O-ARGS) (in-set now (made-before rows i)))))
           (if (!= op O-ARGS) (reads r put-into now))
           (if (is-call op)
             (rec more (k (+ i 1)) (if (and (< k n) (= (row-op (row-at rows k)) 11)) (do (reads (row-at rows k) put-into now) (more (+ k 1))))))
-          (go (- i 1) (if (= op O-LOOP) i first)
-              (if (= target i) (load8 now 0)
-                (and (= op O-LOOP) (> target i) (< target (row-place r))) (| mask (load8 (load8 (nth sets i) 0) 0)) mask)))
-        (>= target 0) mask
-        (do (if (< first n) (round-reads rows sets words first n 0 (< from 0))) sets)))))
+          (if (> need 0) (store8 (nth need i) 0 (load8 now 0)))
+          (go (- i 1) (if (= op O-LOOP) i first)))
+        (do (if (< first n) (round-reads rows sets words first n 0 need)) sets)))))
 ;; A loop header already includes the reads of every enclosing loop.
-(def (round-reads rows sets words from end outer all)
+(def (round-reads rows sets words from end outer need)
   (rec go (i from)
     (if (< i end)
-      (let (r (row-at rows i) p (nth sets i) set (if (or all (u< (- (row-op r) 2) 4)) (load8 p 0) 1))
+      (let (r (row-at rows i) p (nth sets i) set (if (or (< need 0) (u< (- (row-op r) 2) 4)) (load8 p 0) 1))
+        (if (and outer (> need 0)) (let (m (nth need i)) (store8 m 0 (| (load8 m 0) (load8 outer 0)))))
         (if outer
           (if (> set 1) (both-sets set set outer words)
             (not set) (store8 p 0 (in-set outer (made-before rows i)))))
         (if (= (row-op r) O-LOOP)
-          (do (round-reads rows sets words (+ i 1) (row-place r) set all) (go (row-place r)))
+          (do (round-reads rows sets words (+ i 1) (row-place r) set need) (go (row-place r)))
           (go (+ i (row-width r))))))))
 ;; Rows that only give their value: without a reader they go.
 (def IDLE-MASK 0x006fffffe70f2003)
