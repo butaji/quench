@@ -85,7 +85,7 @@
 (def (heap-budget live threads want made freed)
   (let (all (+ live (* THREAD-WORTH threads))
         ;; If everything survived, allow another live set, capped at twice the usual headroom.
-        extra (if (and want made (= freed 0)) (min all (<< HEADROOM 1)) (min (<< all 1) HEADROOM))
+        extra (if (and want made (= freed 0)) (min all (<< HEADROOM 1)) (min (<< all LIVE-AHEAD) HEADROOM))
         ;; A majority survived and the live set exceeds the window. Discount at most
         ;; half the extra live set so a short burst buys less than sustained growth.
         growing (and want (> made HEADROOM) (> live made) (>= freed 0) (< (<< freed 1) made))
@@ -93,7 +93,7 @@
         need (max (+ live (max growth want)) (+ all extra)))
     (if (and want (> made HEADROOM) (<= (<< (+ all want) 2) freed) (<= freed (+ made HEADROOM))) freed
       (max (if (< need (>> HALF-SPACE 2)) FIRST-BUDGET (pages (max need INITIAL)))
-           (& (+ made (>> PAGE 1)) (- 0 PAGE))))))
+           (kept-window made)))))
 ;; What a collection costs whatever is alive buys room: the more of them there have been, the longer it is to the next, up to WINDOW.
 (def EARNED 512)
 (def (window-of budget collections) (if (<= budget FIRST-BUDGET) budget (max budget (pages (min WINDOW (* EARNED collections))))))

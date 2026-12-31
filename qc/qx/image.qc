@@ -14,16 +14,18 @@
         (store4 p 0 1) (store4 p 4 rights) (store8 p 8 lies) (store8 p 16 to) (store8 p 24 to) (store8 p 32 bytes) (store8 p 40 size) (store8 p 48 PAGE)))))
 ;; ONLY WHAT IS TOUCHED. Linux brings in the 64 KB around a page that is touched, but nothing from beyond the edge of a mapping. So the parts of an open
 ;; program are mapped in pieces, and lie in the file from the last piece to the first: two that follow each other in both would become one mapping.
-(def PIECE 8192)
-(def (piece-end at) (+ (| (int at) (- PIECE 1)) 1))
+;; A program asks for a few functions of the runtime here and there, and for what works on programs in one go.
+(def (piece at) (if (u< (- (int at) (load8 FAR-CODE 24)) (load8 FAR-CODE 32)) PAGE PIECE))
+(def (piece-of at) (& (int at) (- 0 (piece at))))
+(def (piece-behind at) (+ (piece-of at) (piece at)))
 (def (in-pieces lies bytes to rights)
   (rec go (done 0)
     (if (< done bytes)
-      (let (end (min bytes (- (piece-end (+ to done)) (int to))))
+      (let (end (min bytes (- (piece-behind (+ to done)) (int to))))
         (do (lies-in-file (+ lies (- bytes end)) (- end done) (+ to done) (- end done) rights) (go end))))))
 (rare (out-pieces from bytes to)
   (rec go (end bytes)
-    (if (> end 0) (let (at (max 0 (- (piece-end (+ to (- end 1))) PIECE (int to)))) (do (out (+ from at) (- end at)) (go at))))))
+    (if (> end 0) (let (at (max 0 (- (piece-of (+ to (- end 1))) (int to)))) (do (out (+ from at) (- end at)) (go at))))))
 ;; The table without its empty pages. Two pages whose functions lie at different places share one page of the file: nobody asks for the others.
 (def (every-word p q f) (rec go (i 0) (or (= i PAGE) (and (call f (+ p i) (+ q i)) (go (+ i 8))))))
 (def (may-share p q) (or (= (load8 p 0) 0) (= (load8 q 0) 0) (= (load8 p 0) (load8 q 0))))

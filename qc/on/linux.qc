@@ -4,3 +4,5 @@
 (def WINDOW (<< 1 17))     ; how much a program that collects often allocates at least between two collections
 (def HEADROOM (<< 1 19))   ; what may be allocated beyond the live set before the next collection
 (def GROWTH-DISCOUNT 0)
+(def LIVE-AHEAD 0)         ; and for a small one the live set times 2 to this
+(def (kept-window made) 0) ; a window gets smaller again with what is alive: a smaller one stays in the cache

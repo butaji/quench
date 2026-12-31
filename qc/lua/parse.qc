@@ -964,6 +964,7 @@
     (pop-locals state) (s F-FREE free) (s F-FRESH kept)
     (close-of END- line)))
 
+(def MOST-KEPT 8192)
 ;; THE WHOLE TEXT p..p+n as a function whose single upvalue is _ENV. Gives its number.
 (closed (parse p n)
   (store8 OPEN-ROWS 0 FIRST-ROW) (store8 KNOWN-LOCALS 0 0)
@@ -975,6 +976,8 @@
         (if bytes (do (store8 LABEL-HEADS 0 (map-room bytes)) (link-labels)))
         (let (f (parse-once p n))
           (if bytes (sys 11 (load8 LABEL-HEADS 0) bytes))
+          ;; The program that was read runs without what a long text took for this.
+          (if (> n MOST-KEPT) (do (sys 28 (pages (own 0)) (- SIDE-SPACE PAGE) 4) (sys 28 FAR-ROWS SIDE-SPACE 4)))
           (if (g LEARNED) (do (rewind-functions first mark) (s SEEN-LABELS-KNOWN (g lua-LABEL-COUNT)) (again)) f))))))
 (closed (parse-once p n)
   (clear-wide HEADS (* 8 NAME-BUCKETS))
