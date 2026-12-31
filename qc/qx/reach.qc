@@ -171,7 +171,7 @@
                 done (+ p 4 (* 4 o1))
                 cmp (and (< idx 31) (or (and (= (& w0 0xffe0001f) 0xeb00001f) (< lim 31))
                                         (= (& w0 0xff80001f) 0xf100001f)))
-                common (and cmp (>= o1 3) (< done end) (< back -1))
+                common (and cmp (>= o1 3) (< done end) (< back -1) (>= (+ back 1) -262144))
                 inc (and common (= (& w1 0xff00001f) 0x5400000a) (= w2 add))
                 dec (and common (= (& w1 0xff00001f) 0x5400000d) (= w2 sub)))
             (if (or inc dec)
