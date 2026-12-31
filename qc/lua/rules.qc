@@ -108,7 +108,7 @@
     (let (v (call (row-op steps) steps at body)) (if (!= v GONE-ON) (val v) (walk-later)))))
 ;; The same in the step that calls, which can't own the stack: it puts the top back itself.
 (late (walked-here steps at body p) val
-  (do (top-moves (nth at (fn-registers body)))   ; not many: that was asked when it was noted
+  (do (top-moves (nth at (load2 p 28)))   ; not many: that was asked when it was noted
     (let (v (call (load2 p 30) steps at body)) (do (top-moves at) (if (!= v GONE-ON) (val v) (walk-later))))))
 (def (frame-end at body)
   (let (n (fn-registers body)) (do (if (> n MOST-LEFT) (do (seldom n) (clear-bytes (+ at 56) (- (<< n 3) 56)))) (nth at n))))
@@ -131,7 +131,7 @@
         walked (and g (<= (fn-registers body) MOST-LEFT) (walks? body) (or (not short) (<= (fn-params body) PREFIX-WORDS))))
     (do (store8 p 0 (if (and g (= (fn-code body) (code-of lua-enter))) p (int f)))   ; on its first way in it is not noted yet: no value is P
         (store8 p 8 (if walked body 0)) (store8 p 16 (if walked (fn-rows body) g))
-        (if walked (store2 p 30 (row-op (fn-rows body))))
+        (if walked (do (store2 p 28 (fn-registers body)) (store2 p 30 (row-op (fn-rows body)))))
         ;; Link a site only once, even when its callee changes. Zero means unlinked, one ends the list.
         (if (not (load4 p 24)) (do (store4 p 24 (+ (load8 SOON-NOTED 0) 1)) (store8 SOON-NOTED 0 (+ (- p SOON) 1)))))))
 (def (takes-over? op (f val)) (and (& (- op lua-one-0) 1) (= (kind-of f) K-FN) (walks? (fn (number-of f)))))
