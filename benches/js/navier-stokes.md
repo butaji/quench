@@ -32,6 +32,7 @@ System: linux-x86_64. A goal that is met has a +.
 | Mode | Difference | State |
 | --- | --- | --- |
 | aot | In `grid-sweep` the lists begin as whole zeros, so each value read may be whole or not, and every sum asks again: 12 ns a cell against 2.6 | closed: one form for each place (`form-of-all` in facts.qc), also where a copy of an item that is maybe not there brings nil (`x[i] = x0[i]`, `set_bnd`). Whole program 190.5 to 86.0 M instructions, 59.4 to 28.3 ms for four runs |
+| aot | `left`, which goes round the loop, began as an item that is maybe nil, so each round packed and unpacked it: 24 cycles of sums became 33 | closed: the loop asks once and its rounds know a fraction (`wish` in mix.qc). `grid-sweep` 5.8 to 3.7 ns, C 2.7; program 29.1 to 23.0 ms for four runs |
 | default | The same sum was compiled for whole numbers first, then again | partly closed: `fraction?` in ops.qc |
 | no-jit | A local was copied before each use: 31.6 to 25.7 ms | closed: `uncopied` in parse.qc |
 | default | Compiled too early: 61 to 28 ms | closed with Richards |
