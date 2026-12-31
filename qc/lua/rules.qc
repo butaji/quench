@@ -122,6 +122,8 @@
 ;; A last call (core/run.qc) of what is walked takes over the frame AT, unless only the first result counts.
 ;; What the call at PC went to last time, if F is that again: known by a guessed branch, so all that is read through it (its steps, their operands, how far
 ;; the frame goes) waits for nothing. That it is a function that is walked was asked when it was noted. A collection moves objects and ends it (rt/heap.qc).
+;; These give what register D held before: nothing is written. Asked of the operation, not of the values: a compare at run time is guessed wrong as often as a branch.
+(def (gives-last? op) (or (= op lua-set-index) (= op lua-field)))
 (def (remembers? op) (u< (- op lua-one-0) 12))
 (def (site-notes pc short) (+ (if short SOON (+ SOON CALL-BYTES)) (<< (& (int pc) (* 8 (- CALL-SITES 1))) 2)))
 (def (called-at pc op (f val) (a val) (b val) (c val) (d val) (e val)) val
