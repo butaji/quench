@@ -23,3 +23,16 @@ for i = 1, 200 do
   t[1] = 42
   assert(calls == 1 and t[1] == 42)
 end
+
+-- A short call into a wider function still supplies nil in every omitted slot.
+do
+  local function wide(a,b,c,d,e) return (d or 0) + (e or 0) end
+  local function narrow(a,b,c) return c end
+  for i = 1,64 do
+    assert(wide(1,2,3,4,5) == 9)
+    assert(wide(1,2,3) == 0)
+    assert(narrow(1,2,3,4,5) == 3)
+    assert(narrow(1,2) == nil)
+    if i == 32 then collectgarbage() end
+  end
+end
