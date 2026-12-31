@@ -128,7 +128,7 @@ for i=0,4 do
   local n=setmetatable({},N) n.x=i print(n.x,n.nx)
   local z={} if i>1 then z.u=1 elseif i==1 then z.u=2 end print(z.u)
   local t={} t[i]=1 t.k=i==3 and nil or 5 t.k2=1 print(t.k,t.k2)
-  pcall(function() local e={} keep(e) e.m=1 error("x") end) 
+  pcall(function() local e={} keep(e) e.m=1 error("x") end)
 end
 for _,k in ipairs(kept) do print(k.a,k.b,k.m) end
 end

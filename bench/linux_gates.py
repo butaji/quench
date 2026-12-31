@@ -22,12 +22,14 @@ MEASURE = re.compile(
 )
 def engine(command):
     command = command.lower()
-    for needle, name in (("quickjs", "quickjs"), ("/qjs", "quickjs"),
+    for pattern, name in ((r"(?:^|[/\\])[^/\\\s]+-dynamic(?:$|\s)", "native-c-dynamic"),
+                         (r"(?:^|[/\\])[^/\\\s]+-static(?:$|\s)", "native-c-static"),
+                         ("quickjs", "quickjs"), ("/qjs", "quickjs"),
                          ("luajit", "luajit"), ("lua-5.5", "lua-5.5"),
                          ("/src/lua", "lua-5.5"), ("bun-aot", "bun-aot"),
                          ("/bun", "bun"), ("node", "node"),
                          ("awfy-cpp", "c++")):
-        if needle in command:
+        if re.search(pattern, command):
             return name
     return "unknown"
 
@@ -94,15 +96,47 @@ def rows_from_log(path, suite, workload, mode, baseline, js=False,
     return out
 
 
+def validate_js_aot_override(path, workload, refs):
+    lines = path.read_text(errors="replace").splitlines()
+    if not any(line.startswith(f"{workload} aot ok ") for line in lines):
+        raise ValueError(f"{path}: missing successful {workload} AOT verification")
+    if any("verification failed" in line or "status 256" in line for line in lines):
+        raise ValueError(f"{path}: contains a failed reference or candidate check")
+    if not any("bun-aot" in line and "compile" in line for line in lines):
+        raise ValueError(f"{path}: missing successful Bun AOT compile record")
+    labels = {engine(match["command"]) for _, _, match in refs}
+    native = labels & {"native-c-dynamic", "native-c-static", "c++"}
+    if not native:
+        raise ValueError(f"{path}: missing a recognized native C/C++ reference")
+    if "bun-aot" not in labels:
+        raise ValueError(f"{path}: missing Bun AOT reference")
+    candidates = {(match["start"], match["run"], match["rss"])
+                  for _, _, match in refs}
+    if len(candidates) != 1:
+        raise ValueError(f"{path}: reference rows contain mismatched candidate measurements")
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("lua_logs", type=Path)
     parser.add_argument("lua_aot_logs", type=Path)
     parser.add_argument("js_logs", type=Path)
     parser.add_argument("--baseline", required=True)
+    parser.add_argument("--js-aot-logs", type=Path,
+                        help="optional newer board-*.log inputs that replace JS AOT rows")
+    parser.add_argument("--js-aot-baseline",
+                        help="source commit for the optional JS AOT inputs (defaults to --baseline)")
     parser.add_argument("-o", "--output", type=Path, default=Path("-"))
     args = parser.parse_args()
     rows = []
+    aot_overrides = {}
+    if args.js_aot_logs:
+        for path in sorted(args.js_aot_logs.glob("board-*.log")):
+            if path.stem.endswith("-valid-refs"):
+                continue
+            workload = path.stem.removeprefix("board-")
+            if workload in aot_overrides:
+                parser.error(f"multiple JS AOT override logs for {workload}")
+            aot_overrides[workload] = path
 
     for path in sorted(args.lua_logs.glob("*.log")):
         workload = path.stem
@@ -111,19 +145,36 @@ def main():
     for path in sorted(args.lua_aot_logs.glob("*.log")):
         rows.extend(rows_from_log(path, "lua", path.stem, "aot", args.baseline))
 
+    seen_js_workloads = set()
     for source_path in sorted(args.js_logs.glob("board-*.log")):
         if source_path.stem.endswith("-valid-refs"):
             continue
         path = source_path
         workload = path.stem.removeprefix("board-").removesuffix("-valid-refs")
+        seen_js_workloads.add(workload)
         failures = {mode: failed_engines(source_path, workload, mode) for mode in MODES}
         valid = path.with_name(path.stem + "-valid-refs.log")
         no_jit_default = valid if valid.exists() else path
         for mode in ("no-jit", "default"):
             rows.extend(rows_from_log(no_jit_default, "js", workload, mode,
                                       args.baseline, js=True, missing_refs=failures[mode]))
-        rows.extend(rows_from_log(path, "js", workload, "aot", args.baseline,
-                                  js=True, missing_refs=failures["aot"], native_missing=True))
+        if workload in aot_overrides:
+            override = aot_overrides[workload]
+            override_refs = []
+            for number, line in enumerate(override.read_text(errors="replace").splitlines(), 1):
+                match = MEASURE.match(line)
+                if match and match["label"] == workload + "-js-aot":
+                    override_refs.append((number, line, match))
+            validate_js_aot_override(override, workload, override_refs)
+            rows.extend(rows_from_log(override, "js", workload, "aot",
+                                      args.js_aot_baseline or args.baseline, js=True))
+        else:
+            rows.extend(rows_from_log(path, "js", workload, "aot", args.baseline,
+                                      js=True, missing_refs=failures["aot"], native_missing=True))
+
+    missing_overrides = set(aot_overrides) - seen_js_workloads
+    if missing_overrides:
+        parser.error("JS AOT overrides without baseline workloads: " + ", ".join(sorted(missing_overrides)))
 
     header = ("suite", "workload", "mode", "metric", "actual", "reference",
               "limit", "unit", "baseline", "status", "source")

@@ -231,12 +231,16 @@
         (or (holds 38 a b) (strict-order 38 a b) (and (>= (lo a) 0) (holds 37 a b))) (yes)
         (or (holds-not 38 a b) (holds 36 a b) (holds 36 b a) (holds 38 b a) (and (>= (lo b) 0) (or (holds-not 37 a b) (holds 37 b a)))) (no) 0))))
 (rare (power v) (if (and (> v 1) (= (& v (- v 1)) 0)) (top-bit v) 0))
-;; Choose 2^(n-1) < v <= 2^n so floor(2^(62+n) / v) + 1 fits a signed word. Correct the quotient for negative a.
-(def (divides v a) (and (> v 2) (< v (<< 1 47)) (range a (- 0 (<< 1 61)) (<< 1 61))))
+;; n=ceil(log2(v)). The old reciprocal covers bounded signed inputs. A wide nonnegative input uses M=ceil(2^(63+n)/v), so (mulh_signed(a,M)+a)>>(n-1) is floor(a/v). For a<=INT64_MAX, rounding M contributes less than 1/2^n <= 1/v, so the quotient is exact. The wide path excludes powers of two, which use the mask path.
+(def (divides v a)
+  (and (> v 2) (< v (<< 1 47))
+    (or (range a (- 0 (<< 1 61)) (<< 1 61))
+        (and (range a 0 HIGHEST) (!= (& v (- v 1)) 0)))))
 (rare (over a v)
-  (let (n (+ (top-bit (- v 1)) 1)
-        by (rec go (k (+ n 62) q 0 r 1) (if (= k 0) (+ q 1) (let (r (+ r r) more (not (< r v))) (go (- k 1) (+ q q more) (if more (- r v) r)))))
-        q (make 35 (make 29 a (int-const by)) (int-const (- n 2))))
+  (let (n (+ (top-bit (- v 1)) 1) wide (and (range a 0 HIGHEST) (> (hi a) (<< 1 61)))
+        by (rec go (k (+ n (if wide 63 62)) q 0 r 1) (if (= k 0) (+ q 1) (let (r (+ r r) more (not (< r v))) (go (- k 1) (+ q q more) (if more (- r v) r)))))
+        q (if wide (make 34 (make 24 (make 29 a (int-const by)) a) (int-const (- n 1)))
+            (make 35 (make 29 a (int-const by)) (int-const (- n 2)))))
     (if (< (lo a) 0) (make 25 q (make 35 a (int-const 63))) (do (narrow q 0 (/ (hi a) v)) q))))
 ;; What no identity says: the machine's prices, and floats that hold whole numbers.
 (closed (dearer op a b)
