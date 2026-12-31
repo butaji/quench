@@ -487,7 +487,7 @@
     (collect 0)
     (check (< (- (load8 HEAP 8) (load8 HEAP 0)) bytes) "idle heap kept burst allowance\n")
     (object K-BYTES PLAIN (+ bytes (>> PAGE 1))) (collect 0)
-    (check (= (- (load8 HEAP 8) (load8 HEAP 0)) (+ bytes PAGE)) "lost half-used allocation page\n"))
+    (check (= (- (load8 HEAP 8) (load8 HEAP 0)) (kept-window (+ bytes PAGE))) "lost half-used allocation page\n"))
   ;; What a value leads to moves, and a list made with its table moves with it. Identical bits in a string are plain bytes.
   (let (t (table-more HEAP (new-layout 1 1 0) (with-room 2 0)) s (str-room 32) p (fresh 8) raw (int s) from (list-from (layout-of t)) bits (+ raw from) roots (frame 2))
     (store8 p 0 raw) (store8 s BYTES bits)
