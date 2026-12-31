@@ -296,16 +296,44 @@
     (let (r (its-row k))
       (store8 MET-HERE 0 0) (if (writes (row-op r)) (met-here (row-d r) 0)) (reads r met-here 0)
       (let (left (& bits (^ (load8 MET-HERE 0) -1))) (if left (longest-spared left (- k 1) (- n 1)) bits)))))
+;; Two memory accesses with disjoint byte ranges on the same base or on VAL object bases cannot alias.
+(def (disjoint-mem? sa soff ssz a off sz)
+  (and (or (<= (+ soff ssz) off) (<= (+ off sz) soff))
+       (or (= sa a) (and (not (fixed a)) (not (fixed sa)) (= (its-kind a) VAL) (= (its-kind sa) VAL)))))
+;; Row that loaded r if it can be re-emitted at row i without touching stack or flags, or -1.
+(closed (remat-row r i)
+  (let (at (made-row r))
+    (if (and (>= at 0) (< at i) (< (memory-of r) 0) (made-once r))
+      (let (row (its-row at) op (row-op row) a (row-a row))
+        (if (and (loads op) (or (!= (its-kind r) NUM) (= op 19)) (!= a r)
+                 (or (fixed a) (>= (register-of a) 0))
+                 (same-since a at (+ i 1))
+                 (let (off (row-b row) sz (<< 1 (if (= op 39) 3 (& op 3))))
+                   (rec go (k (+ at 1))
+                     (if (> k i) 1
+                       (let (rk (its-row k) okp (row-op rk))
+                         (if (and (= okp 2) (< (row-place rk) i) (< i (closed-by k))) (go (+ (row-place rk) 1))
+                           (or (and (= okp 5) (& (opener k) REPEATS)) (= okp 12) (= okp 14) (= okp 52) (may-move okp)) 0
+                           (stores okp) (and (disjoint-mem? (row-a rk) (row-b rk) (<< 1 (& okp 3)) a off sz) (go (+ k 1)))
+                           (go (+ k 1))))))))
+          at -1))
+      -1)))
 (closed (pick kind hint avoid locked)
   (let (all (choices kind) kept (& all (^ (| avoid locked) -1)) p (if (and (>= hint 0) (& (>> all hint) 1) (= (owner hint) -1)) hint (let (q (free-in (& kept (^ (load8 ELSEWHERE 0) -1)))) (if (>= q 0) q (free-in kept)))))
     (if (>= p 0) p
       (let (p (free-in (& all (^ locked -1))))
         (if (>= p 0) p
-          (let (p (rec go (bits (longest-spared (may-spill (& all (^ locked -1)) 0) (- (load8 ROW-AT-HAND 0) 1) LOOK-BACK) best -1 bm 0 bt HIGHEST)
+          (let (at (load8 ROW-AT-HAND 0)
+                p (rec go (bits (longest-spared (may-spill (& all (^ locked -1)) 0) (- at 1) LOOK-BACK) best -1 bm 0 bt HIGHEST)
                     (if (= bits 0) best
-                      (let (p (ctz bits) next (& bits (- bits 1)) m (>= (memory-of (owner p)) 0) t (load8 (+ TOUCHED (* 8 p)) 0))
-                        (if (or (= best -1) (> m bm) (and (= m bm) (< t bt))) (go next p m t) (go next best bm bt))))))
-            (memory-only (owner p))
+                      (let (p (ctz bits) next (& bits (- bits 1)) r (owner p)
+                            m (if (>= (memory-of r) 0) 2 (>= (remat-row r at) 0) 1 0)
+                            t (load8 (+ TOUCHED (* 8 p)) 0))
+                        (if (or (= best -1) (> m bm) (and (= m bm) (< t bt))) (go next p m t) (go next best bm bt)))))
+                r (owner p) rem (remat-row r at))
+            (if (>= rem 0)
+              (let (row (its-row rem)) (print-load (row-op row) r (row-a row) (row-b row) rem))
+              (memory-only r))
             p))))))
 ;; A call-free loop can hold constants in unused registers. Owner -2 is reserved, never a spill candidate.
 ;; Limit the whole nest so the innermost row can still get its operands.
@@ -574,10 +602,11 @@
 
 ;; Testing a comparison against zero reverses the branch.
 (def (print-branch c when l i)
-  (let (at (made-row c) r (if (>= at 0) (its-row at) 0)
-        op (if (and (>= at 0) (made-once c) (tests-again (row-op r)) (same-since (row-a r) at i) (or (fixed (row-b r)) (= (row-b r) (row-a r)) (same-since (row-b r) at i))) (row-op r) 0))
-    (if (and (= op 36) (fixed (row-b r)) (= (constant-of (row-b r)) 0) (!= (its-kind (row-a r)) NUM)) (print-branch (row-a r) (not when) l i)
-      (branch-on c when l r op i))))
+  (do (store8 ROW-AT-HAND 0 i)
+    (let (at (made-row c) r (if (>= at 0) (its-row at) 0)
+          op (if (and (>= at 0) (made-once c) (tests-again (row-op r)) (same-since (row-a r) at i) (or (fixed (row-b r)) (= (row-b r) (row-a r)) (same-since (row-b r) at i))) (row-op r) 0))
+      (if (and (= op 36) (fixed (row-b r)) (= (constant-of (row-b r)) 0) (!= (its-kind (row-a r)) NUM)) (print-branch (row-a r) (not when) l i)
+        (branch-on c when l r op i)))))
 
 ;; ADDRESSES: register a + n at row i. A sum that only this row needs is worked out by the instruction itself, as long as what it adds is
 ;; still the same here: no loop that repeats and no other row that writes it stands in between.
