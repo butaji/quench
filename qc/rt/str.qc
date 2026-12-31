@@ -41,7 +41,7 @@
 (def (str-byte (s val) i) (load1 (+ (int s) i) BYTES))
 (def (scrambled h) (let (x (* (^ h (>> h 32)) 0x9e3779b97f4a7c15)) (^ x (>> x 29))))
 (def (hash-word h word) (scrambled (^ h word)))
-(def (nonzero-hash h) (let (h (& h 0xffffffff)) (if h h 1)))
+(def (nonzero-hash h) (| (& h 0xffffffff) 0x80000000))
 (def (stored-hash (s val)) (load4 s 12))
 (def (str-hash (s val))
   (let (h (stored-hash s))
