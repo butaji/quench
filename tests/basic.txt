@@ -57,3 +57,5 @@ false true
 303 2
 a1b|2 42 true b
 0 a0aa s
+uy true dgimsuy
+Invalid regular expression: /*/: Nothing to repeat | Invalid regular expression: /[z-a]/: Range out of order in character class | Invalid regular expression: /\q/u: Invalid escape | Invalid regular expression: /(?<a>x)(?<a>y)/: Duplicate capture group name
