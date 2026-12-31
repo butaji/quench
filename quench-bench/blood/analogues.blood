@@ -1,35 +1,64 @@
 namespace suite
 
-// These V8-v7 fixtures have no setup/teardown hooks. Their own result checks
-// run on every call. Batch widths follow the loops in c-analogues/*.c.
-struct Analogue { file: str, row: str, width: u64, tasks: u64 = 1, checks: str = "" }
-const PAIRS: [Analogue; 4] = [
+// Batch widths follow the loops in c-analogues/*.c. A nonempty caveat
+// identifies an approximate comparison excluded from target verdicts.
+struct Analogue {
+    file: str, row: str, width: u64, tasks: u64 = 1, checks: str = "",
+    caveat: str = "", setup_runs: u64 = 0
+}
+const PLAINTEXT_BYTES: u64 = 111
+const PAIRS: [Analogue; 8] = [
     Analogue { file: "richards", row: "richards", width: 50 },
     Analogue { file: "deltablue", row: "delta-blue", width: 20 },
     Analogue { file: "raytrace", row: "raytrace", width: 15 },
     Analogue { file: "earley-boyer", row: "earley-boyer", width: 1, tasks: 2,
-               checks: "validated: earley 132 trees, nboyer 95024 rewrites per iteration\n" }
+               checks: "validated: earley 132 trees, nboyer 95024 rewrites per iteration\n" },
+    Analogue { file: "crypto", row: "crypto", width: 1, tasks: 2,
+               caveat: "same RSA round trip, different padding RNG and C temporary pool" },
+    Analogue { file: "navier-stokes", row: "navier-stokes", width: 1,
+               caveat: "128x128, 20 solver iterations, V8-v7 boundary loop differs, frame 15 JS=74 C=77" },
+    Analogue { file: "splay", row: "splay", width: 50,
+               caveat: "8000 keys, 80 changes per call, C resets RNG per batch and uses pause sampling and pools" },
+    Analogue { file: "regexp", row: "regexp-octane", width: 1, setup_runs: 1,
+               caveat: "12 blocks x5, JS setup includes first run, C uses PCRE2 JIT, different input variants and C-only checksum" }
 ]
 
 fn fixed_path(pair: Analogue, batches: u64, dir: str) -> str {
     "$dir/${pair.file}-$batches.js"
 }
 
-fn fixed_js(pair: Analogue, batches: u64, dir: str, input: str)
-    needs { std.sys.Fs } fails { std.sys.IoError } {
+fn fixed_driver(pair: Analogue, batches: u64) -> str {
     let count = batches * pair.width
-    let path = fixed_path(pair, batches, dir)
     let driver = "function alert(message) { throw new Error(message); }\n"
     driver.push("var tasks = BenchmarkSuite.suites[0].benchmarks;\n")
-    driver.push("for (var pass = 0; pass < $count; ++pass) {\n")
+    driver.push("for (var task = 0; task < tasks.length; ++task) tasks[task].Setup();\n")
+    if pair.file == "navier-stokes" && count >= 15 {
+        // V8-v7's set_bnd uses i in the j loop. Check its Node result using
+        // the same padded density indices as Octane's frame-15 check.
+        driver.push("solver.setDisplayFunction(function(field) {\n")
+        driver.push("  if (pass !== 14) return;\n  var sum = 0, stride = field.width() + 2;\n")
+        driver.push("  for (var i = 7000; i < 7100; ++i) sum += (field.getDensity(i % stride - 1, Math.floor(i / stride) - 1) * 10) | 0;\n")
+        driver.push("  if (sum !== 74) alert('V8-v7 density checksum ' + sum);\n});\n")
+    }
+    driver.push("for (var pass = ${pair.setup_runs}; pass < $count; ++pass) {\n")
     driver.push("  for (var task = 0; task < tasks.length; ++task) tasks[task].run();\n")
-    driver.push("}\nvar emit = typeof console === 'undefined' ? print : console.log;\nemit('${pair.file} ' + pass + ' x ' + tasks.length);\n")
-    std.sys.write_text(path, "$input\n$driver")?
+    driver.push("}\nfor (var task = 0; task < tasks.length; ++task) tasks[task].TearDown();\n")
+    driver.push("var emit = typeof console === 'undefined' ? print : console.log;\nemit('${pair.file} ' + pass + ' x ' + tasks.length);\n")
+    driver
+}
+
+fn native_path(pair: Analogue, dir: str) -> str {
+    let name = if pair.file == "regexp" { pair.row } else { pair.file }
+    "$dir/$name"
 }
 
 fn native_output(pair: Analogue, batches: u64, output: str) -> bool {
     let prefix = "${pair.row} $batches iterations "
-    let suffix = " ms\n${pair.checks}"
+    let suffix = match pair.file {
+        "crypto" => " ms\nvalidated $batches round trips, ${batches * PLAINTEXT_BYTES} plaintext bytes\n",
+        "regexp" => " ms checksum 1666156 ok\n",
+        _ => " ms\n${pair.checks}"
+    }
     let parts = output.split(prefix)
     if parts.len() != 2 || parts[0] != "" { return false }
     let tail = parts[1].split(suffix)
@@ -43,7 +72,7 @@ struct FixedTools { aot: str, c: str = "", timer: str = "" }
 fn fixed_run(pair: Analogue, batches: u64, tools: FixedTools, native: bool, rss: bool)
     -> u64 needs { std.sys.Process } fails { Invalid, std.sys.IoError } {
     let path = fixed_path(pair, batches, tools.aot)
-    let cmd = if native { std.sys.command("${tools.c}/${pair.file}") } else { std.sys.command(path) }
+    let cmd = if native { std.sys.command(native_path(pair, tools.c)) } else { std.sys.command(path) }
     if native { cmd.args.push("$batches") }
     let label = "${pair.file} $batches batches ${cmd.program}"
     let Timed { result, elapsed } = timed(if rss { rss_command(cmd, tools.timer) } else { move cmd }, label)?
@@ -69,7 +98,7 @@ fn fixed_pair(pair: Analogue, tools: FixedTools, samples: u64, batches: u64)
         }
     }
     let results = Vec.new<Measurement>()
-    let names = [fixed_path(pair, batches, tools.aot), "${tools.c}/${pair.file}"]
+    let names = [fixed_path(pair, batches, tools.aot), native_path(pair, tools.c)]
     for i in 0..2 {
         let engine = names[i]
         let costs = Costs { rss_kib: median(mut rss[i]), startup_ns: median(mut startup[i]) }
@@ -78,7 +107,7 @@ fn fixed_pair(pair: Analogue, tools: FixedTools, samples: u64, batches: u64)
         results.push(Measurement { costs, workload_ns })
     }
     let speedup = results[1].workload_ns.to_f64() / results[0].workload_ns.to_f64()
-    report_ratios(results[0].costs, results[1].costs, "${pair.file}\tc", speedup, JS_MEMORY_LIMIT)?
+    report_ratios(results[0].costs, results[1].costs, "${pair.file}\tc", speedup, JS_MEMORY_LIMIT, pair.caveat == "")?
 }
 
 fn selected_pairs(args: Vec<str>, start: u64) -> Vec<Analogue> fails { Invalid } {
@@ -118,7 +147,10 @@ fn generate_analogues(cases: Vec<Analogue>, counts: Vec<u64>, dir: str) needs { 
     for pair in cases {
         let source = std.sys.Fs.read_text("$JS/${pair.file}.js")?
         let input = "$base\n$source"
-        for count in counts { fixed_js(pair, count, dir, input)? }
+        for count in counts {
+            let driver = fixed_driver(pair, count)
+            std.sys.write_text(fixed_path(pair, count, dir), "$input\n$driver")?
+        }
     }
 }
 
@@ -137,6 +169,9 @@ fn measure_analogues(args: Vec<str>) needs { std.sys.Process, std.sys.Stdio }
     let ok = true
     for pair in cases {
         std.sys.Stdio.write_out("case\t${pair.file}\tcalls_per_task_per_batch=${pair.width}\n")?
+        if pair.caveat != "" {
+            std.sys.Stdio.write_out("approximate\t${pair.file}\t${pair.caveat}\n")?
+        }
         fixed_pair(pair, tools, samples, batches) catch {
             Invalid { reason } => { std.sys.Stdio.eprintln(reason); ok = false },
             _ => ?
@@ -153,4 +188,21 @@ test "native analogue reports the selected row, count, duration and validation" 
     assert !native_output(pair, 3, line)
     assert !native_output(PAIRS[0], 3, line)
     assert !native_output(PAIRS[0], 1, "richards 1 iterations NaN ms\n")
+}
+
+test "fixed drivers include hooks and count the regexp setup run once" {
+    let driver = fixed_driver(PAIRS[7], 3)
+    assert driver.contains("tasks[task].Setup();")
+    assert driver.contains("var pass = 1; pass < 3;")
+    assert driver.contains("tasks[task].TearDown();")
+    assert fixed_driver(PAIRS[6], 2).contains("var pass = 0; pass < 100;")
+    assert fixed_driver(PAIRS[5], 15).contains("sum !== 74")
+}
+
+test "native reports match the round trip count and regexp checksum" {
+    assert native_output(PAIRS[4], 2, "crypto 2 iterations 1.234 ms\nvalidated 2 round trips, 222 plaintext bytes\n")
+    assert !native_output(PAIRS[4], 2, "crypto 2 iterations 1.234 ms\nvalidated 2 round trips, 111 plaintext bytes\n")
+    assert native_path(PAIRS[7], "bin") == "bin/regexp-octane"
+    assert native_output(PAIRS[7], 1, "regexp-octane 1 iterations 1.234 ms checksum 1666156 ok\n")
+    assert !native_output(PAIRS[7], 1, "regexp-octane 1 iterations 1.234 ms checksum 1666156 FAILED\n")
 }

@@ -165,10 +165,14 @@ fn report_awfy(got: Measurement, baseline: Measurement, label: str) needs { std.
     report_ratios(got.costs, baseline.costs, label, speedup, MEMORY_LIMIT)?
 }
 
-fn report_ratios(got: Costs, baseline: Costs, label: str, speedup: f64, memory_limit: f64)
+fn report_ratios(got: Costs, baseline: Costs, label: str, speedup: f64, memory_limit: f64, comparable: bool = true)
     needs { std.sys.Stdio } fails { std.sys.IoError } {
     let rss = got.rss_kib.to_f64() / baseline.rss_kib.to_f64()
     let startup = got.startup_ns.to_f64() / baseline.startup_ns.to_f64()
+    if !comparable {
+        std.sys.Stdio.write_out("approximate_ratio\t$label\t$rss\t$startup\t$speedup\tn/a\tn/a\tn/a\n")?
+        return
+    }
     std.sys.Stdio.write_out("ratio\t$label\t$rss\t$startup\t$speedup\t${rss <= memory_limit}\t${startup <= STARTUP_LIMIT}\t${speedup >= SPEEDUP_TARGET}\n")?
 }
 
