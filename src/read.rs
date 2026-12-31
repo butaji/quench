@@ -114,7 +114,8 @@ fn load(path: PathBuf, root: &Path, seen: &mut Vec<PathBuf>, names: &mut Names, 
         match (head.as_str(), what) {
             ("use", Form::Text(t)) => load(root.join(String::from_utf8_lossy(&t).as_ref()), root, seen, names, defs)?,
             ("room", Form::Word(n, _)) => {
-                let size = constant(&body, names, &file)?;
+                // What fills it behind that belongs to mix, which the seed leaves out.
+                let size = constant(&body[..1.min(body.len())], names, &file)?;
                 once(names, &n).map_err(|e| bad(&e))?;
                 names.constants.insert(n, crate::run::room(size));
             }
