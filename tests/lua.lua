@@ -94,6 +94,8 @@ for i = 0, 8 do
   assert(load("return [=[\r\n" .. x .. "]!\n\ry]=]")() == x .. "]!\ny")
   assert(load("--" .. x .. "\rreturn 'a" .. x .. "\\'b'")() == "a" .. x .. "'b")
 end
+assert(load([[return "\a\b\f\n\r\t\v\\\"\'\x41\066\u{43}"]])() == string.char(7,8,12,10,13,9,11,92,34,39,65,66,67))
+assert(fails("return 'abc\\", "unfinished string near <eof>") and fails("return 'abc\\x", "hexadecimal digit expected near ''abc\\x'"))
 assert(fails("--[[ x", "unfinished long comment (starting at line 1) near <eof>") and fails("return 'abc", "unfinished string near <eof>"))
 
 -- goto: on, back, out of loops that are hot, with new locals each round
