@@ -409,7 +409,7 @@
     (float? x) (let (a (num-of x)) (if (f< (magnitude a) 4294967296.0) (trunc a) (js-integer-other x)))
     (js-integer-other x)))
 (def (js-bits-of k x y) val
-  (let (count (& y 31)) (int-word (case k A-SHR (>>> (<< x 32) (+ 32 count)) A-SHL (js-i32 (<< x count)) (js-i32 (bits-op k x y))))))
+  (let (count (& y 31)) (int-word (case k A-SHR (>>> (js-i32 x) count) A-SHL (js-i32 (<< x count)) (js-i32 (bits-op k x y))))))
 (closed (js-bits-other k (a val) (b val)) val (js-bits-of k (js-integer a) (js-integer b)))
 (def (js-bits k (a val) (b val)) val (if (ints? a b) (js-bits-of k (int-of a) (int-of b)) (js-bits-other k a b)))
 (def (js-ushr (a val) (b val)) val (int-word (>> (& (js-integer a) 0xffffffff) (& (js-integer b) 31))))
