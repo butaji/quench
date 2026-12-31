@@ -729,16 +729,9 @@
               (if control 0 1)
               (go (+ i 1) control)))))
       1)))
-(def (looped? rows upto)
-  (rec go (i 0)
-    (if (= i upto) 0
-      (let (r (row-at rows i))
-        (or (and (= (row-op r) 5) (> (row-place r) upto)) (go (+ i 1)))))))
-(def (find-back rows from op target)
-  (rec go (i from)
-    (if (< i 0) -1
-      (let (r (row-at rows i))
-        (if (and (= (row-op r) op) (= (row-place r) target)) i (go (- i 1)))))))
+(def (branch-before rows end op)
+  (let (i (load4 (new-row end) 0))
+    (if (and (< i end) (= (row-op (row-at rows i)) op) (= (row-place (row-at rows i)) end)) i -1)))
 (def (find-load-before rows n upto op off)
   (rec go (i (- upto 1))
     (if (< i 0) -1
@@ -778,15 +771,15 @@
           (go (+ i 1)))))))
 (closed (join-one rows n params i)
   (let (l1 (row-at rows i) op (row-op l1) off (row-b l1) base (row-a l1) d (row-d l1)
-        end-row (- i 1) else-row (find-back rows (- i 2) 3 end-row))
+        end-row (- i 1) else-row (branch-before rows end-row O-ELSE))
     (if (< else-row 0) 0
-      (let (if-row (find-back rows (- else-row 1) 2 else-row))
+      (let (if-row (branch-before rows else-row O-IF))
         (if (< if-row 0) 0
           (let (fast-start (+ if-row 1) fast-end else-row slow-start (+ else-row 1) slow-end end-row
                 l0 (find-load-before rows n if-row op off))
             (if (< l0 0) 0
               (let (l0r (row-at rows l0) b0 (row-a l0r) l0d (row-d l0r))
-                (if (or (= l0d base) (= l0d d) (= l0d b0) (looped? rows i)
+                (if (or (= l0d base) (= l0d d) (= l0d b0)
                         (not (pure-range? rows fast-start else-row))
                         (writes-of? rows (+ l0 1) else-row l0d)
                         (writes-of? rows fast-start fast-end base)
@@ -804,12 +797,19 @@
                             (rename-uses rows n i d l0d)
                             1))
                       0)))))))))))
+(def (join-after rows n params i)
+  (if (and (< (+ i 1) n) (loads (row-op (row-at rows (+ i 1)))))
+    (join-one rows n params (+ i 1))))
+;; All targets have been relocated. Reuse their slots for the branch ending there.
+;; A load inside a loop cannot join. Skip it and every branch it contains.
 (def (join-loads rows n params)
-  (rec go (i 1)
+  (rec go (i 0)
     (if (< i n)
-      (do (if (and (= (row-op (row-at rows (- i 1))) 4) (loads (row-op (row-at rows i))))
-            (join-one rows n params i))
-          (go (+ i 1))))))
+      (let (r (row-at rows i) op (row-op r))
+        (if (= op O-LOOP) (go (+ (row-place r) 1))
+          (do (if (or (= op O-IF) (= op O-ELSE)) (store4 (new-row (row-place r)) 0 i)
+                  (= op O-END) (join-after rows n params i))
+              (go (+ i 1))))))))
 ;; Only reusable rows need compact scratch places for subsequent walks by mix.
 (closed (finish f share)
   (only-needed f)
