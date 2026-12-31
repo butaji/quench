@@ -376,7 +376,7 @@
     (= (int many) 0) (table-with layout)   ; the usual one: all is known of it but the layout
     (table-with-both HEAP layout (int many))))
 (def (table-with-both at (layout val) many) val
-  (let (n (& many 0xffffffff) layout (told F-SETTLED layout layout) t (table-expecting at layout (>> many 32)))
+  (let (n (& many 0xffffffff) layout (told F-SETTLED layout layout) t (table-expecting at layout (if (and JS (!= (keys-count layout) 0)) 0 (>> many 32))))
     (if (and n (not (room-behind layout))) (store8 t 16 (new-list-at at n))) t))
 (ahead (table-in-region (layout val) many) val (table-with-both REGION layout many))
 (rare (set-other (t val) (k val) (w val))

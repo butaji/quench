@@ -18,7 +18,9 @@
 (def (letter-slot c) (+ (int (loadv ROOTS R-LETTERS)) (<< c 3) 16))
 (rare (letter-made p c) val (let (s (room-for K-STR PLAIN 24 0)) (store8 s 8 1) (store8 s BYTES c) (store8 p 0 s) s))
 (def (letter c) val (let (p (letter-slot c) s (loadv p 0)) (if s (known-as K-STR s) (letter-made p c))))
-(def (letters-start) (store8 ROOTS R-LETTERS (room-for K-ARRAY 2 (+ 16 (* 8 256)) 0)))
+(rare (empty-str-made p) val (let (s (room-for K-STR PLAIN 24 0)) (store8 s 8 0) (store8 p 0 s) s))
+(def (empty-str) val (let (p (letter-slot 256) s (loadv p 0)) (if s (known-as K-STR s) (empty-str-made p))))
+(def (letters-start) (store8 ROOTS R-LETTERS (room-for K-ARRAY 2 (+ 16 (* 8 257)) 0)))
 ;; bytes outside the heap
 (def (str-of p n) val (string-from p n 1))
 (def (string-from p n own) val (if (= n 1) (letter (load1 p 0)) (let (s (string-room n own)) (do (copy (+ (int s) BYTES) p n) s))))
@@ -31,7 +33,7 @@
   (let (p (+ p (& at -8)) by (& at 7))
     (store8 p 0 (| (load8 p 0) (<< word (<< by 3))))
     (if (> (+ by n) 8) (store8 p 8 (>> word (<< (- 8 by) 3))) 0)))
-(closed (str-part (s val) from n) val (if (= n 0) (str-text "") (= n 1) (letter (str-byte s from)) (let (r (str-room n)) (do (if (< n 8) (store8 r BYTES (few-bytes s from n)) (copy-over (+ (int r) BYTES) (+ (int s) BYTES from) n)) r))))
+(closed (str-part (s val) from n) val (if (= n 0) (empty-str) (= n 1) (letter (str-byte s from)) (let (r (str-room n)) (do (if (< n 8) (store8 r BYTES (few-bytes s from n)) (copy-over (+ (int r) BYTES) (+ (int s) BYTES from) n)) r))))
 (closed (str-join (a val) (b val)) val
   (let (n (str-len a) m (str-len b))
     (if (= n 0) (known-as K-STR b) (= m 0) (known-as K-STR a)

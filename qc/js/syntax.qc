@@ -430,10 +430,16 @@
     (if (or (not l) (= l (int (layout-of t)))) t (let (o (lua-table (val l) (val 0))) (do (seldom l) (store8 o 16 (list-of t)) (meta-set o p) o)))))
 ;; Only the linked object outlives the prototype lookup and allocation.
 (def (js-made from p)
-  (let (t (table-row)) (s F-FREE from) (emit-op js-linked t p -1)))
+  (let (many (plain-constant (<< 8 32)) t (emit-op lua-table (pool-put (reg) (loadv ROOTS R-EMPTY) 1) many -1))
+    (s F-FREE from) (emit-op js-linked t p -1)))
 ;; Where `new` stands, objects begin with all the names that the one before them had when its constructor was over. Each name may still hold nothing then.
 ;; Compiled code finds that layout in the row's constant and has nothing left to do here.
-(def (js-settled (t val) (l val)) val t)
+(def (js-settled (t val) (l val)) val
+  (do (if (and (load8 CLASSED 0) (!= (layout-of t) l))
+        (let (nl (layout-of t) n (keys-count nl))
+          (if (and (not (own? nl)) (>= n (keys-count l)) (<= n MOST-SETTLED) (!= (meta-of t) (loadv ROOTS R-OBJECT-PROTO)))
+            (class-settles (class-wanted t) (val (settled-as nl))))))
+      t))
 (def (js-settled-at (t val) site) val (do (if (!= (layout-of t) (loadv site 0)) (js-settle t site)) t))
 (rare (js-settle (t val) site)
   (let (l (layout-of t) n (keys-count l))
