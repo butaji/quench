@@ -155,6 +155,12 @@
   (= (+ x (| y 1)) x))
 (def (eq-xor-cancel x y z)
   (= (^ x (| y 2)) x))
+(def (or-eq-bits x y z)
+  (if (= (| x 1) 5) (= (& x 6) 4) 1))
+(def (shl-eq-bits x y z)
+  (if (= (<< x 48) 0) (= (& x 0xffff) 0) 1))
+(def (ult-false-nonneg-rhs x y z)
+  (if (and (>= x 0) (not (u< x y))) (>= y 0) 1))
 ;; Setting all high bits leaves the low nibble free.
 (def (negative-mask x y z) (< (| x -16) -16))
 (def (negative-boundary x y z) (< (| x -16) -15))
@@ -172,7 +178,7 @@
     (pure-call-cse pure-wrap-cse) 5
     (dead-store-across-pure dead-store-across-pure-wrap) 6
     (call-room-same call-arg-same call-arg-offset-same call-wrap-same impure-read-no-cse) 0
-    (change-high changed-high crossing change-byte float-order even-scale rounded-equality signed-wrap partial-mask nonmatching-bit boundary-shift sext-chain sext-idempotent known-bits-carry-safe noncontig-mask-sub shl-sub-high shr-disjoint-add sub-add-cancel-const eq-add-cancel eq-xor-cancel) 0
+    (change-high changed-high crossing change-byte float-order even-scale rounded-equality signed-wrap partial-mask nonmatching-bit boundary-shift sext-chain sext-idempotent known-bits-carry-safe noncontig-mask-sub shl-sub-high shr-disjoint-add sub-add-cancel-const eq-add-cancel eq-xor-cancel or-eq-bits shl-eq-bits ult-false-nonneg-rhs) 0
     (repeat-byte low-byte low-half) 6
     (fixed-high field-inside) 8
     negative-mask 2
