@@ -32,7 +32,7 @@
     x))
 (rare (cold-call x) (+ x 3))
 (rare (cold-value x) (+ x 4))
-(def (dispatch k x) (+ k x))
+(def (dispatch k x) (+ k x (block-on B-COMPACT)))
 (family DISPATCH dispatch 2)
 (def (via-cold x) (cold-call x))
 (def (code-only f i)

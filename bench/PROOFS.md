@@ -1397,3 +1397,21 @@ All six guest modes saved about five instructions each. Lua AOT fell
 from 226.9 to 221.5 and JS AOT from 512.4 to 507.1 against C at 60.6.
 Changing only the word count lost ground. Specializing the first
 operand of a join as well barely helped Splay and was dropped.
+
+### 117. A constant can name a tagged object
+
+The empty Lua result list and a pair can reach the same return.
+Forgetting the identity of a tagged constant before combining the
+answers let a caller see 2 as the second result of an empty return.
+The separate count was correctly zero. Keeping the positive identity
+in seen-what fixes tests/guards.lua under AOT without widening every
+list access to include nil. The small example alone passed before the
+repair, so run the complete guard program as an image too.
+
+On 3ffcd07217 against 3e3f69d3dc, the default Queens run (1,000)
+fell from 524.57M to 512.42M retired instructions (median of three).
+Richards, NBody and Sieve were within 0.1%. The primitive wins leave
+large gaps, especially JS pairs at 25,469 instructions per AOT round
+versus 1,665 in C. With five Lua starts and three runs, the default
+boards met 19/42 Lua and 19/24 JS targets. All 24 JS results matched
+but 13 cost limits failed across Crypto and RayTrace.
