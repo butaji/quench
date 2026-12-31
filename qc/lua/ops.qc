@@ -68,7 +68,9 @@
   (if (u< (- (int v) 1) LOW-48)
       (and (= (load1 v 0) K-STR) (= (load4 v 8) 1))
     (or (= v 0) (= (tag-of v) T-BOOL))))
-(def (lua-eq (a val) (b val))
+;; Whether something is there is asked most, and costs no call.
+(def (lua-eq (a val) (b val)) (if (= b 0) (= a 0) (same-value? a b)))
+(def (same-value? (a val) (b val))
   (if (ints? a b) (= (int-of a) (int-of b))
     ;; facts say that it is no object, so it costs nothing to ask first
     (and (number-or-plain? a) (float? a) (float? b)) (f= (num-of a) (num-of b))
@@ -376,7 +378,8 @@
 (def (lua-table (layout val) (many val)) val
   (if (and JS (= (tag-of many) T-MANY)) (let (t (table-with layout)) (do (store8 t 16 (val (address many))) t))
     (and (= (facts-say F-ROUND (val B-REGION) (val 0)) 1) (& (int many) IN-REGION)) (table-in-region layout (^ (int many) IN-REGION))
-    (= (int many) 0) (table-with layout)   ; the usual one: all is known of it but the layout
+    ;; the usual one: all is known of it but the layout. An object of JS whose names are known gets no room for more.
+    (or (= (int many) 0) (and JS (!= (keys-count layout) 0) (= (& (int many) 0xffffffff) 0))) (table-with layout)
     (table-with-both HEAP layout (int many))))
 (def (table-with-both at (layout val) many) val
   (let (n (& many 0xffffffff) layout (told F-SETTLED layout layout) t (table-expecting at layout (if (and JS (!= (keys-count layout) 0)) 0 (>> many 32))))
