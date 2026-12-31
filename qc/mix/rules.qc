@@ -144,7 +144,7 @@ x/x => 1 : x                      0/x => 0 : x                      x%x => 0 : x
       EXISTS (and (< (built w (+ p 1)) newest) (go (load8 READ-ON 0)))
       (do (lies-in w p) (and (or (> (load8 LOW 0) 0) (< (load8 HIGH 0) 0) (and (= (load1 p 0) NAME-X) (known-ones (bound-as w NAME-X)))) (go (load8 READ-ON 0)))))))
 (closed (ruled op a b)
-  (let (w (frame 7) left (- (made-op a) 23) right (made-op b) list (+ WAYS-AS (load2 (+ WAYS-AS (<< (+ (<< (- op 24) 4) (if (u< left 16) left 0)) 1)) 0)))
+  (let (w (fresh 56) left (- (made-op a) 23) right (made-op b) list (+ WAYS-AS (load2 (+ WAYS-AS (<< (+ (<< (- op 24) 4) (if (u< left 16) left 0)) 1)) 0)))
     (rec go (l list)
       (let (r (+ WAYS-AS (load2 l 0)))
         (if (or (= r WAYS-AS) (and (u< (- op 33) 3) (not (and (known b) (u< (lo b) 64))))) 0
