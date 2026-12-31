@@ -11,6 +11,8 @@
 
 (room PRINTED 8)          ; the function, with rows and facts of its own
 (room PRINTED-ID 8)
+(room CALL-DISJOINT 8)
+(room PRINTED-SOURCE 8)
 (room RET-KIND 8)         ; 0 = varies, 1 = same constant, 2 = same constant-address loadv right before ret
 (room RET-VAL 8)
 (room RET-OFF 8)
@@ -254,6 +256,13 @@
     (let (from (if (= (its-kind r) VAL) VALUES NATIVE) had (- (load4 (reg-at r) 16) 1)) (if (and (>= had from) (not (load1 (used-at had) 0))) (give-memory r had) (rec go (p from) (if (load1 (used-at p) 0) (go (+ p 1)) (give-memory r p)))))))
 ;; Copy the answer before reloading any value that lives in RESULT across the call.
 (closed (to-memory d)
+  (let (ci (load8 ROW-AT-HAND 0))
+    (rec rem (i 0)
+      (if (< i (load8 ALIVE-COUNT 0))
+        (let (r (nth-alive i) at (if (and (!= r d) (>= (register-of r) 0)) (remat-row r ci) -1))
+          (if (and (>= at 0) (fixed (row-a (its-row at))))
+            (let (row (its-row at)) (do (print-load (row-op row) r (row-a row) (row-b row) at) (rem i)))
+            (rem (+ i 1)))))))
   (let (n (load8 ALIVE-COUNT 0))
     (rec go (i 0)
       (if (< i n)
@@ -551,8 +560,8 @@
 
 (closed (print-call i tail)
   (let (r (its-row i) op (row-op r) d (row-d r))
-    (if (not tail) (reload-fixed))
     (if (not tail) (to-memory d))
+    (if (not tail) (reload-fixed))
     (if (>= op FIRST-OWN)
         (let (n (fn-params (fn op)))
           (if tail (jump-near op) (stepped call-near op))
@@ -601,24 +610,33 @@
       (let (r (its-row at))
         (if (and (same-since (row-a r) at i 0) (or (fixed (row-b r)) (= (row-b r) (row-a r)) (same-since (row-b r) at i 0))) at -1))
       -1)))
+(def (fixed-safe-call? g addr)
+  (or (& (fn-notes (fn g)) STILL)
+      (and (load8 CALL-DISJOINT 0) (call (load8 CALL-DISJOINT 0) g addr))))
 ;; LOAD is 0, or the row that loads from r: then what it reads must stay the same too.
 (closed (same-since r from to load)
   (if (>= (+ from 1) to) 1
-    (let (is-val (= (its-kind r) VAL) multi (not (made-once r)))
+    (let (is-val (= (its-kind r) VAL) multi (not (made-once r))
+          faddr (if (and load (fixed r)) (+ (constant-of r) (row-b load)) 0))
       (rec go (i (+ from 1))
         (or (>= i to)
           (let (row (its-row i) op (row-op row) b (row-a row) at (row-b row))
             ;; A read inside the second arm cannot follow the first.
             (if (and (= op 2) (< (row-place row) to) (< to (closed-by i))) (go (+ (row-place row) 1))
               (and (not (and (= op 5) (& (opener i) REPEATS)))
-                   (not (and (or is-val load) (may-move op)))
+                   (or (not (and (or is-val load) (may-move op)))
+                       (and faddr (callee row) (fixed-safe-call? (callee row) faddr)))
                    (not (and multi (writes op) (= (row-d row) r)))
                    (or (not load)
                        (and (!= op 12) (!= op 52)
                             ;; Two places behind one address, or in two values, are not the same where their bytes don't meet.
                             (or (not (stores op))
                                 (and (or (<= (+ at (<< 1 (& op 3))) (row-b load)) (<= (+ (row-b load) (<< 1 (if (= (row-op load) 39) 3 (& (row-op load) 3)))) at))
-                                     (or (= r b) (and is-val (not (fixed r)) (not (fixed b)) (= (its-kind b) VAL)))))))
+                                     (or (= r b) (and is-val (not (fixed r)) (not (fixed b)) (= (its-kind b) VAL))))
+                                (and faddr (fixed b)
+                                     (let (sa (+ (constant-of b) at))
+                                       (or (<= (+ sa (<< 1 (& op 3))) faddr) (<= (+ faddr (<< 1 (if (= (row-op load) 39) 3 (& (row-op load) 3)))) sa))))
+                                (and faddr (load8 CALL-DISJOINT 0) (load8 PRINTED-SOURCE 0) (call (load8 CALL-DISJOINT 0) (load8 PRINTED-SOURCE 0) faddr)))))
                    (go (+ i 1))))))))))
 ;; What only row i reads and what a row in front only passed on, as another kind of word maybe: the register that it comes from.
 (def (come-from a i)

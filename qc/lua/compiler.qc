@@ -16,7 +16,9 @@
     entry))
 (closed (compile-now n)
   (store8 RUNS-BOUND 0 execute)
+  (store8 PRINTED-SOURCE 0 n)
   (let (mark (load8 OWN-AT 0) code (compile (specialized-entry n) (fn n)))
+    (store8 PRINTED-SOURCE 0 0)
     (store8 OWN-AT 0 mark)
     code))
 ;; What a finished program asks for: of its functions only its own have no machine code yet, and those that get plain numbers.
@@ -462,8 +464,9 @@
             (go (+ i 1))))))))
 ;; Object p says of its words what mix wants to know; those up to END never change.
 (def (in-stone p next end)
-  (let (k (kind-of (val p)))
-    (rec go (q p) (if (and (< q next) (< (- q (load8 OBJECTS 0)) MOST-STONE)) (do (store1 (stone q) 0 (| (& k (- PART 1)) (if (< q end) FOREVER 0))) (go (+ q 8)))))))
+  (let (k (& (kind-of (val p)) (- PART 1))
+        split (if (= k K-TABLE) (let (l (int (list-of (val p)))) (if (and (> l p) (< l next)) l next)) next))
+    (rec go (q p) (if (and (< q next) (< (- q (load8 OBJECTS 0)) MOST-STONE)) (do (store1 (stone q) 0 (| (if (< q split) k K-ARRAY) (if (< q end) FOREVER 0))) (go (+ q 8)))))))
 (closed (state)
   (let (state (take 0) roots (root-bytes) objects (+ state 8 roots) end (survivors objects (vals)))
     (store8 state 0 (header K-VALS PLAIN (+ 8 roots)))

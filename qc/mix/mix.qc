@@ -729,6 +729,9 @@
 (def (whole r) (and (!= r NONE) (or (< (lo r) (- 0 (<< 1 61))) (> (hi r) (<< 1 61)))))
 (def (forget-all) (note! FLOOR (load8 ENTRY-COUNT 0)))
 (room CALL-KIND 8)  ; optional hook: returns the single object kind (> 0) that function g may mutate, or 0
+(def (call-disjoint? g addr)
+  (let (h (load8 CALL-KIND 0) k (if h (call h g) 0))
+    (and k (let (ak (kind-at NONE addr)) (and ak (!= ak k))))))
 (closed (forget-kind k)
   (rec go (i (load8 FLOOR 0))
     (if (< i (load8 ENTRY-COUNT 0))
