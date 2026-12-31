@@ -69,6 +69,8 @@
 (def F-SHARED 64)
 (def F-SETTLED 62)    ; v is the layout of a constructor: what tables share says the same from when it is made on
 (def F-FRACTION 66)    ; is one of the two a fraction, as far as anybody can see?
+(def F-ONE-FORM 70)    ; are all numbers under key v of base kept as fractions?
+(def F-EXACT 68)       ; is v a float made directly from a small integer?
 (def F-GIVES 58) (def F-ONE 60)     ; v is what function BASE gives; is v one value, no list of them?
 ;; A number cannot be a string or list, but it can be a boxed integer.
 (def (number-or-plain? (v val)) (= (facts-say F-PLAIN v v) 1))

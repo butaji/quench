@@ -55,8 +55,8 @@ def commands(name, folder, language, binaries):
         c.append([out / f"{name}.{compiler}"])
         subprocess.run([compiler, "-O3", *machine, "-ffp-contract=off", "-fwrapv", folder / f"{name}.c", "-o", *c[-1], "-lm"], check=True)
     subprocess.run([quench, "aot", source, out / name], check=True)
-    rival = shutil.which("luajit" if language == "lua" else "bun")
-    return {"C": c, "aot": [[out / name]], "default": [[quench, source]], "no-jit": [[quench, "--no-jit", source]], "rival": [[rival, source]] if rival else []}
+    rival = [shutil.which("luajit")] if language == "lua" else [shutil.which("bun"), "--preload", here / "args.js"]
+    return {"C": c, "aot": [[out / name]], "default": [[quench, source]], "no-jit": [[quench, "--no-jit", source]], "rival": [[*rival, source]] if rival[0] else []}
 
 
 def main():

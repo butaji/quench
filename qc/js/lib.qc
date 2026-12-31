@@ -35,7 +35,7 @@
 ;; TEXTS
 (def (js-some (s val) from n) val (known-as K-STR (if (<= n 0) (str-text "") (str-part s from n))))
 (apart (js-char-at (f val) (self val) (x val)) val (let (s (js-text self 0) i (js-integer x)) (js-some s i (u< i (str-len s)))))
-(def (js-code-at (f val) (self val) (x val)) val (let (s (js-text self 0) i (js-integer x)) (if (u< i (str-len s)) (int-word (str-byte s i)) (num-val (num F-NAN)))))
+(def (js-code-at (f val) (self val) (x val)) val (let (s (js-text self 0) i (js-integer x)) (if (u< i (str-len s)) (int-val (str-byte s i)) (num-val (num F-NAN)))))
 (apart (js-from-codes (f val) (l val)) val
   (rec go (i 0 s (text-buffer)) (if (= i (list-count l)) (text-done s) (go (+ i 1) (append-all s (letter (& (js-integer (list-at l i)) 255)))))))
 (apart (js-substring (f val) (self val) (x val) (y val)) val
@@ -43,7 +43,7 @@
     (js-some s (min a b) (- (max a b) (min a b)))))
 (apart (js-substr (f val) (self val) (x val) (y val)) val
   (let (s (js-text self 0) n (str-len s) a (js-pos x n 0) k (if y (js-integer y) n)) (js-some s a (min k (- n a)))))
-(apart (js-slice-text (f val) (self val) (x val) (y val)) val (let (s (js-text self 0) n (str-len s) a (js-pos x n 0)) (js-some s a (- (js-pos y n n) a))))
+(def (js-slice-text (f val) (self val) (x val) (y val)) val (let (s (js-text self 0) n (str-len s) a (js-pos x n 0)) (js-some s a (- (js-pos y n n) a))))
 (apart (js-concat-text (f val) (l val)) val
   (rec go (i 0 s (text-buffer)) (if (= i (list-count l)) (text-done s) (go (+ i 1) (append-all s (js-text (list-at l i) 0))))))
 (def (js-find-text (f val) (self val) (p val) (at val)) val (let (s (js-text self 0)) (int-word (text-in s (js-text p 0) (js-pos at (str-len s) 0)))))

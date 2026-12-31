@@ -18,3 +18,12 @@ vector-append	here	1000	one element	Havlak, DeltaBlue, CD, Richards
 hash-buckets	here	1000	one key asked for	Havlak, DeltaBlue
 union-find	here	1000	one node	Havlak
 tree-arrays	here	5461	one list	Storage
+big-multiply-add	here	40	one digit of 28 bits	Crypto
+carry	bench	64	one digit of 16 bits	Crypto
+grid-sweep	here	16384	one cell, lists begin as whole 0	NavierStokes
+grid	bench	1024	one cell, lists hold fractions	NavierStokes
+vector-class	here	1	a sum, a product and a dot product	RayTrace
+pair-lists	here	1000	one pair	EarleyBoyer
+text-codes	here	8000	one character	RegExp
+erase	bench	1	one replace by a pattern	RegExp
+tree-splay	here	1	one search, 1,000 nodes	Splay

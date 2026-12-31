@@ -321,6 +321,32 @@
 ;; retained for tables that can already hold library functions.
 (def (put-under s k g x)
   (rec go (i 0) (if (< i (many-in s)) (let (m (being-at s i)) (do (if (table-being m) (do (list-asked m k) (call g (if (from-before? m) (fact-of-both m k) (fact-place m k)) x)) (may-be-table m) (call g (fact-place UNSEEN k) x)) (go (+ i 1)))))))
+;; ONE FORM. All numbers of JavaScript are of one type, so a place where fractions come keeps whole numbers as fractions as well: who reads it knows what
+;; it gets. The first that is surely a fraction makes it so. What was known of the place is forgotten once and everybody walks again; if somebody still
+;; brings something else, it stays mixed.
+(def (fractions-only? p) (and (some? p) (= (being-in p) (of-form num-val))))
+(def (surely-number? x) (or (range x (- 0 HALF HALF) -1) (and (< (seen-what x) PLAIN-VALUE) (not (& (seen-what x) 1)))))
+(def (may-have-form? m k) (and (table-being m) (or (= k ELEMENT) (and (> k ANY-KEY) (not (from-before? m)))) (not (lost? m))))
+;; What stands in a list from before gets the form right now.
+(def (list-turned (l val)) (rec go (i (list-count l)) (if i (let (x (at l i)) (do (if (small? x) (at-set l i (num-val (float (int48 x))))) (go (- i 1)))))))
+(def (formed-anew k) (- -2 k))
+(closed (form-of-all s k yes)     ; is each fractions only, with YES: or becomes it now?
+  (rec go (i 0)
+    (or (= i (many-in s))
+      (let (m (being-at s i))
+        (and (may-have-form? m k)
+             (let (p (asked (fact-place m k)))
+               (list-asked m k)
+               (or (and (fractions-only? p) (do (join! p LOWEST HIGHEST (of-form num-val)) 1))
+                   (and yes (not (some? (fact-place m (formed-anew k))))
+                     (do (join! (fact-place m (formed-anew k)) 0 0 NIL) (learn! (+ p 32) 0) (join! p LOWEST HIGHEST (of-form num-val)) (if (from-before? m) (list-turned (list-of (val (>> m 8))))) (all-walk-again) 1))))
+             (go (+ i 1)))))))
+(def (all-walk-again) (rec go (n (load8 FIRST-LUA 0)) (if (< n (made)) (do (wake-one n) (go (+ n 1))))))
+(def (one-form? s k) (and (one-of s) (form-of-all s k 0)))
+(def (kept-as-fraction? s k x)
+  (and (one-of s) (surely-number? x) (load8 PROVING 0)
+       (form-of-all s k (or (= (seen-what x) (of-form num-val)) (some-has-form? s k)))))
+(def (some-has-form? s k) (rec go (i 0) (and (< i (many-in s)) (or (fractions-only? (fact-of-both (being-at s i) k)) (go (+ i 1))))))
 ;; PLACES. Each table is made with a place for every name that ever stands in it, names of functions last: many tables have fields, few have methods. A name has the same place in all of them, so that nobody has to look.
 (room TAKEN 65536)        ; the name that a place was last refused to
 (rare (each-name m f x) (each-that m 0 f x))
@@ -1105,7 +1131,7 @@
         (if (= (many-in owner) 1) (join! (fact-place owner (given-alone k)) 0 0 NIL))
         ;; A __newindex method can keep all three arguments and write a different value.
         (if (and (= g lua-set-index) (some-of owner redirected?)) (do (got-away x) (args-away t i 2)))
-        (put-under owner k join-value! v)
+        (if (not (and JS (kept-as-fraction? owner k v))) (put-under owner k join-value! v))
         (if (= k ELEMENT) (each-of owner key-of-list (argument t i 1)))
         (if (and (= g lua-set-index) (or (= k ELEMENT) (= k ANY-KEY))) (each-of owner not-distinct 0))
         ;; Only an assignment makes an array longer. A constructor's
@@ -1331,6 +1357,8 @@
     (= what F-SLOT-TYPE) (const ANY-SHAPE INT)
     (= what F-BOOL) (const (if (range v TRUE FALSE) 1 0) INT)
     (= what F-FRACTION) (const (or (fraction-now? v) (fraction-now? base)) INT)
+    (= what F-ONE-FORM) (const (and JS (one-form? (seen-what base) (key-in v))) INT)
+    (= what F-EXACT) (const (exact-float-key? v) INT)
     (= what F-CALLEE) (const (let (k (lo base)) (if (= k 3) (and (known v) (= (lo v) lib-find)) (= k 2) (most-taken (seen-what v)) (one-of-few (seen-what v) (if (>= k 4) (- k 2) k)))) INT)
     (= what F-ROUND) (if (load8 PROVING 0) base (const (if (and (known v) (< (lo v) 0)) (aot-blocks (lo v)) (and (known v) (= (load1 (+ ROUNDS (lo v)) 0) PROVED))) INT))
     (= what F-BEHIND)

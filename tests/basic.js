@@ -161,3 +161,24 @@ for(var k=0;k<300;k++)var z=g(1,[10,20,30],{m:function(a,b){return this.v+b},v:6
 // A whole number and the same fraction are one value: sums that meet both, texts between them, and what is no number.
 function sums(a,b){ return [a+b,a-b,a*b,b-a,(a+b)*a,1/(a*b)].join() }
 var mixed=[1,0.5,0,-0,2,1.5,"7",4,true,-3,1e15,0.1], mixedOut=""; for(var mi=0;mi<4000;mi++){ var ml=sums(mixed[mi%12],mixed[(mi*7+(mi>>5))%12]); if(mi>3980)mixedOut+=ml+"|" } console.log(mixedOut);
+// A place where fractions come: whole numbers that stood there or come later are the same numbers still.
+function mixedPlaces(n) {
+  var list = [], point = { x: 0, y: n };
+  for (var i = 0; i < 6; i++) list[i] = i;
+  for (var i = 0; i < n; i++) list[i] = list[i + 1] * 0.5;
+  list[n] = 7;
+  point.x = point.y / 4;
+  point.y = 2;
+  console.log(list[0], list[1], list[5], list[n] === 7, list[9], [4, 5, 6][list[1]], point.x, list[point.y], typeof list[2]);
+}
+mixedPlaces(3);
+function codes(text, n) {
+  var letters = 0, missing = 0;
+  for (var i = 0; i < n; i++) {
+    var c = text.charCodeAt(i);
+    if (c >= 97 && c <= 122) letters++;
+    else if (c !== c) missing++;
+  }
+  return letters * 100 + missing;
+}
+console.log(codes('ab1c', 7), codes('', 2));

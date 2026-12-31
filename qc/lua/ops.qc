@@ -99,9 +99,11 @@
 ;; tables, functions, cells
 (def (or-missed (t val) (k val) (v val)) val (if (or v (= (facts-say F-META (val -1) t) 0) (and JS (= (facts-say F-HAS-INDEX k t) 0))) v (index-missed t k)))
 (ahead (index-non-int (t val) (k val)) val
-  (let (p (home-place t k))
-    (if p (or-missed t k (field-at t k p))
-      (index-away t k))))
+  (if (= (facts-say F-EXACT k k) 1)
+    (let (w (whole-of k)) (or-missed t w (integer-get t w)))
+    (let (p (home-place t k))
+      (if p (or-missed t k (field-at t k p))
+        (index-away t k)))))
 ;; Known only as one of several, the table is asked. Such a list has all its bytes from the start.
 (def (bool-list? (t val) known) (or (= known -2) (and (= known -3) (bool-list-slow? t))))
 (def (base-0-list? (t val) known) (or (= known -5) (and (= known -6) (base-0-slow? t))))
@@ -410,18 +412,19 @@
     (and (base-0-list? t known) (u< (int-of k) (list-count-known t list)))
     (at-set list (+ (int-of k) 1) w)
     (set-in t k w list (list-count-known t list) (= (facts-say F-META (val -1) t) 0))))
-(def (lua-set-index (t val) (k val) (w val)) val
-  (let (known (facts-say F-PLACE k t))
+(def (in-its-form (t val) (k val) (w val)) val (if (and JS (= (facts-say F-ONE-FORM k t) 1)) (num-val (as-fraction w)) w))
+(def (lua-set-index (t val) (k val) (v val)) val
+  (let (known (facts-say F-PLACE k t) w (in-its-form t k v))
     (do (if (not (table? t)) (set-other t k w)
           (and (u< (+ known 6) 6) (int? k))
             (let (list (list-of t))
               (if (< known -1) (special-list-set t k (at-hand w) list known)
                 (set-in t k (at-hand w) list (list-count-known t list) (= (facts-say F-META (val -1) t) 0))))
           (set-index-named t k w known))
-        w)))
+        v)))
 ;; The same for a table that is just being made: nothing stands there, and it has no metatable yet.
-(def (lua-field (t val) (k val) (w val)) val
-  (let (known (facts-say F-PLACE k t) packed (as-number? known)
+(def (lua-field (t val) (k val) (u val)) val
+  (let (known (facts-say F-PLACE k t) packed (as-number? known) w (in-its-form t k u)
         v (if packed w (at-hand w)) p (place-in t k known))
     (do (if packed (number-put t known v)
           (and (int? k) (bool-list? t known)) (bool-list-set t k v)

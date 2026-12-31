@@ -7,6 +7,7 @@ machine code from it is noted with its state. A round of work starts from a line
 - [primitives.tsv](primitives.tsv): all algorithms, what one step of each is, and which programs share it. Each stands there once.
 - [primitives](primitives): their hand-written C beside the same in Lua or JavaScript. Those with the folder `bench` are in
   [bench/primitives](../bench/primitives), where [kernels.py](../bench/kernels.py) counts their instructions on a Mac.
+- [ftlc.md](ftlc.md): what another compiler does about the same differences, and what came of trying it.
 - [numbers](numbers): ns per step for C, our three modes and the rival, a file for each system.
 
 ```sh
