@@ -1,0 +1,29 @@
+namespace quench
+
+test "loop exits unwind only the crossed handlers, innermost first" {
+    provide { std.Unsafe, Native } {
+        let src = "try { for(var i=0;i<3;i++){ try { try { if(i==0)continue; break; }finally{print(i);} }finally{print(9);} } print(2); }finally{print(3);}"
+        assert evaluate(src,true,false)? == "0\n9\n1\n9\n2\n3\n"
+    }
+}
+
+test "finally can override a return or throw with a loop exit" {
+    provide { std.Unsafe, Native } {
+        let src = "function f(){var i=0;while(i<3){try{if(i++==0)return 1;throw 2;}finally{if(i==1)continue;break;}}return 3;}print(f());"
+        assert evaluate(src,true,false)? == "3\n"
+    }
+}
+
+test "leaving a try also leaves its catch" {
+    provide { std.Unsafe, Native } {
+        let src = "try { while(true){try{break;}catch(e){print(1);}}throw 2;}catch(e){print(3);}"
+        assert evaluate(src,true,false)? == "3\n"
+    }
+}
+
+test "for in resumes at the increment after cleanup" {
+    provide { std.Unsafe, Native } {
+        let src = "var n=0;for(var k in {a:1,b:2,c:3}){try{if(n==0)continue;break;}finally{n++;}}print(n);"
+        assert evaluate(src,true,false)? == "2\n"
+    }
+}

@@ -11,16 +11,14 @@ fn run(mut m: VM, p: Program, frame: u64, start: u64) -> V needs { Native, std.U
         ip += 1
         match op {
             .EndTry => return .Resume,
+            .Escape(to,n) => return .Escape(to,n),
             .Finally(clean,end) => {
-                let v = finally_run(mut m,p,frame,ip,clean)?
-                if v != .Resume { return v }
-                ip = end
+                let result = finally_run(mut m,p,frame,ip,clean,end,mut ip)?
+                if result != .Resume { return result }
             },
             .Attempt(skip) => {
-                let depth = m.stack.len()
-                let value = attempt(mut m,p,frame,ip)?
-                if value != .Resume { return value }
-                ip = if m.stack.len() == depth { skip } else { skip+1 }
+                let result = attempt(mut m,p,frame,ip,skip,mut ip)?
+                if result != .Resume { return result }
             },
             .Ret => return m.pop(),
             .Jump(to) => {

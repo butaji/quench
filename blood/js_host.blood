@@ -63,16 +63,30 @@ fn VM.array(mut m: VM) {
     m.stack.push(v)
 }
 
-// A try body returns Resume on fallthrough. Explicit returns propagate outward.
-fn attempt(mut m: VM,p: Program,frame: u64,start: u64) -> V needs { Native, std.Unsafe } fails { Fault } {
+// Consume one handler boundary. Preserve ip during propagation so AOT
+// sections can distinguish an abrupt completion from a local branch.
+fn unwind(mut ip: u64,v: V,next: u64) -> V {
+    match v {
+        .Resume => { ip = next },
+        .Escape(to,n) => {
+            if n > 1 { return .Escape(to,n-1) }
+            ip = to
+        },
+        _ => return v
+    }
+    .Resume
+}
+
+fn attempt(mut m: VM,p: Program,frame: u64,start: u64,skip: u64,mut ip: u64) -> V needs { Native, std.Unsafe } fails { Fault } {
     let depth = m.stack.len()
     let result = try run(mut m,p,frame,start)
-    if result is .Ok(v) { return v }
+    if result is .Ok(v) { return unwind(mut ip,v,skip) }
     while m.stack.len() > depth { let _ = m.pop() }
     if result is .Err(e) {
         let msg = intern(mut m.pool,e.message)
         m.stack.push(msg)
     }
+    ip = skip+1
     .Resume
 }
 
@@ -212,16 +226,16 @@ fn parse_integer(text: str,radix: V) -> V fails { Fault } {
     .Num(if negative { -value } else { value })
 }
 
-fn finally_run(mut m: VM,p: Program,frame: u64,start: u64,clean: u64) -> V needs { Native, std.Unsafe } fails { Fault } {
+fn finally_run(mut m: VM,p: Program,frame: u64,start: u64,clean: u64,end: u64,mut ip: u64) -> V needs { Native, std.Unsafe } fails { Fault } {
     let depth = m.stack.len()
     let result = try run(mut m,p,frame,start)
     while m.stack.len() > depth { let _ = m.pop() }
     if result is .Ok(v) { m.stack.push(v) }
     let override = run(mut m,p,frame,clean)?
     if result.is_ok() { let _ = m.pop() }
-    if override != .Resume { return override }
+    if override != .Resume { return unwind(mut ip,override,end) }
     if result is .Err(err) { fail err.clone() }
-    result.ok() ?? .Resume
+    unwind(mut ip,result.ok() ?? .Resume,end)
 }
 
 fn VM.new_array(mut m: VM,base: u64,count: u64,first: V) -> V fails { Fault } {

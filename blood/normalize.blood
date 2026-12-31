@@ -28,7 +28,7 @@ fn named_read(code: Vec<Op>,i: u64,joins: Vec<bool>) -> Option<Op> {
 
 fn relocate(op: Op,at: Vec<u64>) -> Op {
     match op {
-        .Jump(t) => .Jump(at[t]), .Unless(t) => .Unless(at[t]),
+        .Escape(t,n) => .Escape(at[t],n), .Jump(t) => .Jump(at[t]), .Unless(t) => .Unless(at[t]),
         .Short(b,t) => .Short(b,at[t]), .Attempt(t) => .Attempt(at[t]),
         .Finally(a,b) => .Finally(at[a],at[b]), _ => op
     }
@@ -72,7 +72,7 @@ fn boundaries(p: Program) -> Vec<bool> {
     for b in p.bodies { starts[b.start] = true }
     for i in 0..p.code.len() {
         match p.code[i] {
-            .Jump(to) | .Unless(to) | .Short(_,to) => { starts[to] = true; starts[i+1] = true },
+            .Escape(to,_) | .Jump(to) | .Unless(to) | .Short(_,to) => { starts[to] = true; starts[i+1] = true },
             .Finally(clean,end) => { starts[i+1] = true; starts[clean] = true; starts[end] = true },
             .Attempt(to) => { starts[to] = true; starts[i+1] = true },
             .Ret | .EndTry => { starts[i+1] = true },

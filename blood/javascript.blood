@@ -132,17 +132,22 @@ fn Parser.embedded_store(mut r: Parser) fails { Fault } {
     }
 }
 
+fn Parser.protected_body(mut r: Parser) fails { Fault } {
+    r.handlers += 1
+    r.js_body()?
+    r.handlers -= 1
+    r.emit(.EndTry)
+}
+
 fn Parser.attempt(mut r: Parser) fails { Fault } {
     let pos = r.p.code.len()
     r.emit(.Attempt(0))
-    r.js_body()?
-    r.emit(.EndTry)
+    r.protected_body()?
     let skip = r.p.code.len()
     r.emit(.Jump(0))
     r.p.code[pos] = .Attempt(skip)
     if r.eat("finally") {
-        r.js_body()?
-        r.emit(.EndTry)
+        r.protected_body()?
         r.p.code[pos] = .Finally(skip+1,r.p.code.len())
         return
     }
@@ -274,11 +279,14 @@ fn Parser.enumerate(mut r: Parser) fails { Fault } {
     r.emit(.Load(i))
     r.emit(.Get)
     r.emit(.Store(item))
+    let saved = r.loop_state()
     r.js_body()?
+    let step = r.p.code.len()
     r.emit(.Load(i))
     r.increment(true)?
     r.emit(.Jump(head))
     r.patch(exit)
+    r.complete_loop(saved,step)
 }
 
 fn compound_op(t: str) -> bool {
@@ -289,12 +297,18 @@ fn compound_op(t: str) -> bool {
 }
 
 fn Parser.loop_state(r: Parser) -> (u64,u64) { (r.breaks.len(),r.continues.len()) }
+// Only jumps that leave a recursive try or finally body need unwinding.
+fn Parser.loop_jump(mut r: Parser,pos: u64,to: u64) {
+    let .Escape(_,depth) = r.p.code[pos] else { assert false; return }
+    r.p.code[pos] = if depth == r.handlers { .Jump(to) } else { .Escape(to,depth-r.handlers) }
+}
+
 fn Parser.complete_loop(mut r: Parser,saved: (u64,u64),next: u64) {
     while r.breaks.len() > saved.0 {
-        if (try r.breaks.pop()) is .Ok(pos) { r.patch(pos) }
+        if (try r.breaks.pop()) is .Ok(pos) { r.loop_jump(pos,r.p.code.len()) }
     }
     while r.continues.len() > saved.1 {
-        if (try r.continues.pop()) is .Ok(pos) { r.p.code[pos] = .Jump(next) }
+        if (try r.continues.pop()) is .Ok(pos) { r.loop_jump(pos,next) }
     }
 }
 

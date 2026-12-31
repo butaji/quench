@@ -24,9 +24,10 @@ fn residual(op: Op, next: u64) -> str {
         .Jump(ip) => "ip = $ip\n",
         .Unless(ip) => "ip = if m.test_top(false,false) { $ip } else { $next }\n",
         .Short(b,ip) => "ip = if m.test_top(true,$b) { $ip } else { $next }\n",
+        .Escape(to,n) => "return V.Escape($to,$n)\n",
         .EndTry => "return V.Resume\n",
-        .Finally(clean,end) => "let v = finally_run(mut m,p,frame,$next,$clean)?\nif v != V.Resume { return v }\nip = $end\n",
-        .Attempt(skip) => "let depth = m.stack.len()\nlet v = attempt(mut m,p,frame,$next)?\nif v != V.Resume { return v }\nip = if depth == m.stack.len() { $skip } else { ${skip+1} }\n",
+        .Finally(clean,end) => "let result = finally_run(mut m,p,frame,$next,$clean,$end,mut ip)?\nif result != V.Resume { return result }\n",
+        .Attempt(skip) => "let result = attempt(mut m,p,frame,$next,$skip,mut ip)?\nif result != V.Resume { return result }\n",
         .Ret => "return m.pop()\n",
         .Call(n) => "invoke(mut m,p,$n)?\n",
         .PairCall(n) => "pair_call(mut m,p,$n)?\n",
@@ -88,7 +89,7 @@ fn print_body(p: Program,b: Body,starts: Vec<bool>,functions: Vec<bool>,mut disp
         if starts[i+1] {
             r.flush()
             match op {
-                .Ret | .EndTry | .Finally(_,_) | .Attempt(_) | .Jump(_) | .Unless(_) | .Short(_,_) => {},
+                .Ret | .Escape(_,_) | .EndTry | .Finally(_,_) | .Attempt(_) | .Jump(_) | .Unless(_) | .Short(_,_) => {},
                 _ => r.source.push("ip = ${i+1}\n")
             }
             r.source.push("},\n")

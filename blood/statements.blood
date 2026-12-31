@@ -149,7 +149,7 @@ fn Parser.assign(mut r: Parser) fails { Fault } {
 fn Parser.statement(mut r: Parser) fails { Fault } {
     if r.p.js && r.peek() == "{" { r.js_body()?; return }
     if r.p.js && r.skip[r.at] != 0 { r.at = r.skip[r.at]; return }
-    if r.p.js && r.eat("continue") { r.continues.push(r.p.code.len()); r.emit(.Jump(0)); return }
+    if r.p.js && r.eat("continue") { r.continues.push(r.p.code.len()); r.emit(.Escape(0,r.handlers)); return }
     if r.p.js && r.eat("switch") { r.selection()?; return }
     if r.p.js && r.eat("try") { r.attempt()?; return }
     if r.p.js && r.eat("var") { r.variable()?; return }
@@ -162,7 +162,7 @@ fn Parser.statement(mut r: Parser) fails { Fault } {
         r.emit(.Ret)
     } else if r.eat("break") {
         r.breaks.push(r.p.code.len())
-        r.emit(.Jump(0))
+        r.emit(.Escape(0,r.handlers))
     }
     else if r.eat("if") { r.condition()? }
     else if r.eat("for") { if r.p.js { r.js_for()? } else { r.loop_for()? } }
