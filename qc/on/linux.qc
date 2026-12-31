@@ -5,4 +5,4 @@
 (def HEADROOM (<< 1 19))   ; what may be allocated beyond the live set before the next collection
 (def GROWTH-DISCOUNT 0)
 (def LIVE-AHEAD 0)         ; and for a small one the live set times 2 to this
-(def (kept-window made) 0) ; a window gets smaller again with what is alive: a smaller one stays in the cache
+(def (kept-window made) (min (& (+ made (>> PAGE 1)) (- 0 PAGE)) (>> WINDOW 1)))   ; a window gets smaller again with what is alive: it stays in the cache
