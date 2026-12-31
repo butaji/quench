@@ -682,7 +682,12 @@
           (and f (or (and (!= x y) (call f x y)) (apart-loads? (holder a) (holder b))))))))
 (def (meets base off n e)
   (let (b (load8 e 8) o (load8 e 16) m (size (load8 e 24)))
-    (if (or (= (load8 e 24) 3) (= (load8 e 24) 4)) 1
+    (if (or (= (load8 e 24) 3) (= (load8 e 24) 4))
+        (let (kb (kind-at b 0) kbase (kind-at base off) f (load8 APART-OBJ 0))
+          (if (and (= base NONE) (a-room off)) 0
+            (and kb (= kb kbase) (!= base NONE) (!= b base) (apart-objects b base)) 0
+            (and f kbase (call f (being b) (- -3 kbase))) 0
+            1))
       (= b base) (and (< off (+ o m)) (< o (+ off n)))
       (and (!= b NONE) (!= base NONE) (= (kind b) VAL) (= (kind base) VAL))
         (and (< off (+ o m)) (< o (+ off n)) (not (apart-objects b base)))
