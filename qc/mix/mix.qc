@@ -619,7 +619,7 @@
   (rec go (i (first-entry) m m)
     (if (>= i known) m
       (let (e (entry i) op (load8 e 24))
-        (go (+ i 1) (if (and (load8 e 48) (or (= op 18) (and (= op 39) (load8 e 56))) (let (x (led-to (load8 e 48))) (and x (or (= op 18) (!= (base-of (- x 1)) (load8 e 8))))) (led-to (+ i 1))) (do (store8 (on-ways VALUE-OF) 0 (| LED (+ i 1))) (+ m 1)) m))))))
+        (go (+ i 1) (if (and (load8 e 48) (or (= op 18) (and (= op 39) (load8 e 56))) (led-to (+ i 1))) (do (store8 (on-ways VALUE-OF) 0 (| LED (+ i 1))) (+ m 1)) m))))))
 (def (remember base off op v)
   (let (n (load8 ENTRY-COUNT 0) e (entry n) slot (mem-slot base off op))
     (note! (+ e 56) 0)

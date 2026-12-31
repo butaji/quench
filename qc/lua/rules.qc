@@ -115,7 +115,7 @@
 ;; the frame goes) waits for nothing. That it is a function that is walked was asked when it was noted. A collection moves objects and ends it (rt/heap.qc).
 (def (remembers? op) (u< (- op lua-one-0) 12))
 (def (called-at pc op (f val) (a val) (b val) (c val) (d val) (e val)) val
-  (let (n (fn-params (fn op)) a (if (> n 1) a (val 0)) b (if (> n 2) b (val 0)) short (<= n PREFIX-WORDS) p (+ (if short SOON (+ SOON 16384)) (<< (& (int pc) 4088) 2)))
+  (let (n (fn-params (fn op)) a (if (> n 1) a (val 0)) b (if (> n 2) b (val 0)) short (<= n PREFIX-WORDS) p (+ (if short SOON (+ SOON CALL-BYTES)) (<< (& (int pc) (* 8 (- CALL-SITES 1))) 2)))
     (do
       (if (!= (load8 p 0) (int f)) (called-first p f short))
       (let (body (load8 p 8) to (load8 p 16))
@@ -128,7 +128,9 @@
   (let (g (if (= (kind-of f) K-FN) (number-of f) 0) body (fn g)
         walked (and g (<= (fn-registers body) MOST-LEFT) (walks? body) (or (not short) (<= (fn-params body) PREFIX-WORDS))))
     (do (store8 p 0 (if (and g (= (fn-code body) (code-of lua-enter))) p (int f)))   ; on its first way in it is not noted yet: no value is P
-        (store8 p 8 (if walked body 0)) (store8 p 16 (if walked (fn-rows body) g)) (store8 SOON-NOTED 0 32768))))
+        (store8 p 8 (if walked body 0)) (store8 p 16 (if walked (fn-rows body) g))
+        ;; Link a site only once, even when its callee changes. Zero means unlinked, one ends the list.
+        (if (not (load8 p 24)) (do (store8 p 24 (+ (load8 SOON-NOTED 0) 1)) (store8 SOON-NOTED 0 p))))))
 (def (takes-over? op (f val)) (and (& (- op lua-one-0) 1) (= (kind-of f) K-FN) (walks? (fn (number-of f)))))
 (late (taken-over at (f val) (a val) (b val) (c val) (d val) (e val) (g val))
   (let (body (fn (number-of f)))
