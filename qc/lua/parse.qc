@@ -133,9 +133,9 @@
       (let (l (before-next))
         (next)
         (expression (right-power k))
-        (let (r (single -1))
+        (let (r (single -1) r (if (and JS (= k JS-IS)) (emit-op lua-index r (name-reg r (js-prototype)) -1) r))
           (s F-FREE mark)
-          (case k
+          (case (if (and JS (= k JS-IS)) '<' k)
             IN (seen X-TRUTH (emit-op lua-some (emit-op lua-index r l -1) 0 -1) 0)
             ('>' GE) (seen X-TRUTH (emit-op (if (= k '>') lua-lt lua-le) r l -1) 0)
             ;; Put literals on the right. Two tables must keep their order for __eq.

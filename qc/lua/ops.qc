@@ -66,7 +66,7 @@
     (plain-eq? b) 0
     (and (str? b) (str? a)) (str-same a b)
     (not (and (table? b) (table? a))) (raw-equal a b)
-    (facts-say F-EQ-OR-META a a) (and (not (and (plain-meta? a) (plain-meta? b))) (tables-equal a b))
+    (and (not JS) (facts-say F-EQ-OR-META a a)) (and (not (and (plain-meta? a) (plain-meta? b))) (tables-equal a b))
     0))
 (def (lua-ne (a val) (b val)) (lua-flip (lua-eq a b)))
 ;; It has no metatable, or one that only says where to look on.

@@ -31,7 +31,7 @@
 (def R-INDEX (+ R-LUA 40)) (def INDEX-HOME 1)
 ;; From R-INDEX on names stand that nobody writes once a program runs, so a finished program knows them.
 (def R-LEN (+ R-LUA 56))     ; `__len`, in JavaScript `length`
-(def R-EQ (+ R-LUA 64))
+(def R-EQ (+ R-LUA 64))      ; `__eq`, in JavaScript `prototype`
 (def R-NEXT (+ R-LUA 72)) (def R-ARRAY-PROTO R-NEXT)     ; Lua has `next`, JavaScript has arrays
 (def R-OVERFLOW (+ R-LUA 80))       ; what is thrown where the stack ends
 (def R-MAIN (+ R-LUA 88))

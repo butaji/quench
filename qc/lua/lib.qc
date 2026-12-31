@@ -320,7 +320,7 @@
     ;; 410 names plus a quarter spare fit the 512 buckets of the initial index.
     (store8 ROOTS R-NAMES (new-layout 0 410 0)) (reserved-start)
     (store8 ROOTS R-OVERFLOW (list-2 (val FALSE) (str-text "stack overflow")))
-    (rule-named R-INDEX INDEX-HOME "__index") (rule-named R-NEWINDEX 2 "__newindex") (rule-named R-EQ 3 "__eq") (rule-named R-LEN (if JS 1 4) (if JS "length" "__len")) (name-of "__metatable")
+    (rule-named R-INDEX INDEX-HOME "__index") (rule-named R-NEWINDEX 2 "__newindex") (rule-named R-EQ 3 (if JS "prototype" "__eq")) (rule-named R-LEN (if JS 1 4) (if JS "length" "__len")) (name-of "__metatable")
     ;; Only the __index transition must keep its identity across the library and
     ;; user tables. Make it first so it owns the empty layout's shared key array.
     (let (empty (loadv ROOTS R-EMPTY) index (layout-with empty (loadv ROOTS R-INDEX)))

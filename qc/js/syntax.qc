@@ -393,7 +393,7 @@
   (let (x (js-integer a) y (js-integer b) count (& y 31))
     (int-word (js-i32 (case k A-SHR (>> (js-i32 x) count) A-SHL (<< x count) (bits-op k x y))))))
 (def (js-ushr (a val) (b val)) val (int-word (>> (& (js-integer a) 0xffffffff) (& (js-integer b) 31))))
-(def (js-prototype) val (name-of "prototype"))
+(def (js-prototype) val (loadv ROOTS R-EQ))
 ;; A function's first cell holds its properties, created only on first use.
 (def (empty-home? (f val)) (and (> (size-of f) 16) (= (load8 f 16) 0)))
 (def (js-home (f val)) val
@@ -487,10 +487,14 @@
     (if top (let (r (function-for 0 -1 name)) (if r (do (variable name) (assign-to (e-kind) (e-a) (e-b) r))))
       (let (i (do (assigned name 1) (find name)) r (function-body 0 (if (cell? i) -1 i)))
         (do (variable-at i) (assign-to (e-kind) (e-a) (e-b) r))))))
-(closed (js-is (x val) (of val)) val
-  (if (not (function-object? of)) (fails "Right-hand side of 'instanceof' is not callable")
-    (let (p (field-get (js-home of) (js-prototype)))
-      (lua-bool (rec go (o (if (function-object? x) (js-home x) x)) (and (table? o) (let (m (meta-of o)) (or (and (!= m 0) (= m p)) (go m)))))))))
+;; Is P, what the right side has under `prototype`, among those that x comes from?
+(def (js-is (x val) (p val))
+  (if (table? x) (let (m (meta-in x)) (or (and (= m p) (!= m 0)) (js-comes-from m p)))
+    (is-function (kind-of x)) (js-comes-from (meta-of (js-home x)) p)
+    (js-comes-from (val 0) p)))
+(closed (js-comes-from (o val) (p val))
+  (if (not (table? p)) (fails "Right-hand side of 'instanceof' is not callable")
+    (rec go (o o) (and (!= o 0) (or (= o p) (go (meta-of o)))))))
 (closed (js-named-function)
   (enter-block (fresh BLOCK-SIZE))
   (let (r (reg) i (new-local (take-name) r))

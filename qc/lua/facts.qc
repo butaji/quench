@@ -321,7 +321,11 @@
 ;; A name that is always nil in M was asked of it along with objects that have it: one look serves them all if its place is there too.
 (def (asked-along? m k) (and (not (holds? m k)) (<= (home-of (val k)) ONE-LINE)))
 (def (last-place k to) (if (or (load8 to 16) (and (load8 to 24) (asked-along? (load8 to 8) k)) (and (belongs? (load8 to 8) k 0) (or (load8 to 24) (given? (load8 to 8) k)))) (store8 to 0 (max (load8 to 0) (home-of (val k))))))
-(def (stands k l) (if (and (<= (home-of (val k)) (keys-count (val l))) (= (at (keys-of (val l)) (- (home-of (val k)) 1)) 0)) (key-put (val l) (- (home-of (val k)) 1) (val k))))
+;; In a layout of its own a name whose home is taken gets a place behind all homes.
+(def (stands k l)
+  (let (l (val l) k (val k) h (- (home-of k) 1) c (keys-count l))
+    (if (and (< h c) (= (at (keys-of l) h) 0)) (key-put l h k)
+      (and (own? l) (< (place-of l k) 0)) (do (store4 l 8 (+ c 1)) (key-put l c k)))))
 ;; What it holds goes first: a name that is always nil there may have the same home as one of them.
 (def (stands-held k x) (if (holds? (load8 x 0) k) (stands k (load8 x 8))))
 (def (all-stand m (l val)) (let (x (fresh 16)) (store8 x 0 m) (store8 x 8 l) (each-name m stands-held x) (each-name m stands (int l))))
@@ -338,16 +342,14 @@
 (def (held-by k x) (let (at (- (load8 x 8) 8)) (do (store8 x 8 at) (store8 at 0 (- (- 0 (& (number-under (load8 x 0) k) -8)) 8)))))
 (def (one-counted k x) (store8 x 8 (+ (load8 x 8) 1)))
 (closed (at-home (t val) n m)
-  (let (old (layout-of t) count (keys-count old) l (new-layout n (+ n count) 1) x (fresh 16) numbers (do (store8 x 0 m) (store8 x 8 0) (each-that m 1 one-counted x) (load8 x 8))
-        slots (word-block K-SLOTS (+ n count numbers)))
-    (store8 x 8 (+ (int slots) (size-of slots))) (each-that m 1 held-by x)
+  (let (old (layout-of t) count (keys-count old) l (new-layout n (+ n count (names-in m)) 1) x (fresh 16))
     (all-stand m l)
-    (rec go (i 0)
-      (if (< i count)
-        (let (k (at (keys-of old) i) v (nth-slot t i) p (if v (place-of l k) 0))
-          (if v (at-set slots (if (< p 0) (let (c (keys-count l)) (store4 l 8 (+ c 1)) (key-put l c k) c) p) v))
-          (go (+ i 1)))))
-    (slots-out t slots) (layout-set t l)))
+    (rec go (i 0) (if (< i count) (do (if (nth-slot t i) (stands (int (at (keys-of old) i)) (int l))) (go (+ i 1)))))
+    (store8 x 0 m) (store8 x 8 0) (each-that m 1 one-counted x)
+    (let (slots (word-block K-SLOTS (+ (keys-count l) (load8 x 8))))
+      (store8 x 8 (+ (int slots) (size-of slots))) (each-that m 1 held-by x)
+      (rec go (i 0) (if (< i count) (do (let (v (nth-slot t i)) (if v (at-set slots (place-of l (at (keys-of old) i)) v))) (go (+ i 1)))))
+      (slots-out t slots) (layout-set t l))))
 (def (no-homes (names val))
   (rec go (i 0) (if (< i (keys-count names)) (do (store2 (at (keys-of names) i) 6 0) (go (+ i 1))))))
 ;; PLAIN NUMBERS. A field stands as a plain number behind the slots of its table if it always holds the same kind of number, and if all who ask for it know
@@ -396,7 +398,7 @@
 ;; A header has room for so many (NUMBERS). A table with more, or with more slots than a layout is made for, keeps its numbers in slots.
 (def (too-wide m k x)
   (let (far (farthest m) c (places-for m x))
-    (if (and far (or (> c MOST-SHARED) (and (not (from-before? m)) (>= (- far c) COMPACT)))) (do (store8 (fact-place m READ-AT-LARGE) 32 1) (store8 x 32 1)))))
+    (if (and far (not (from-before? m)) (or (> c MOST-SHARED) (>= (- far c) COMPACT))) (do (store8 (fact-place m READ-AT-LARGE) 32 1) (store8 x 32 1)))))
 (def (numbers x first)
   (do (each-field number-first first)
       (rec go () (store8 x 0 0) (each-field all-or-none x) (if (load8 x 0) (go)))))
@@ -456,7 +458,7 @@
         (if (< i (load8 KNOWN-COUNT 0))
           (let (q (fact-at i) m (load8 q 0) s (being-in q))
             (do (if (one-of s) (each-of s table-use (int q)))
-                (if (and (= (load8 q 8) EVERY) (table-being m) (from-before? m)) (let (n (last-home m x)) (if (and (or n (farthest m)) (<= n MOST-SHARED)) (do (at-home (val (>> m 8)) n m) (store8 (fact-place m BIRTH) 16 1)))))
+                (if (and (= (load8 q 8) EVERY) (table-being m) (from-before? m)) (let (n (last-home m x)) (if (or n (farthest m)) (do (at-home (val (>> m 8)) n m) (store8 (fact-place m BIRTH) 16 1)))))
                 (go (+ i 1))))))
       (rec go (n (load8 FIRST-LUA 0))
         (if (< n (made))
@@ -568,7 +570,6 @@
 ;; The objects have moved to their last places.
 (def (metatables-now) (do (each-site metatable-now) (each-site methods-now)))
 (def (metatable-now m l) (if (> (load8 l 80) 0) (store8 l 80 (to-now (load8 l 80)))))
-(def (home-in? m (k val)) (and (table-being m) (let (l (layout-in m)) (and (!= l 0) (> (checked-place l k) 0)))))
 ;; A table that is there already, not one that the program will make. Once it has moved, its header says only where to.
 (def (from-before? m) (u< (- (>> m 8) (load8 HEAP 16)) (load8 HEAP 24)))
 (def (layout-in m) val (let (at (pointer (>> m 8))) (val (if (from-before? m) (& (load8 at 8) LOW-48) (load8 (fact-of-both m BIRTH) 16)))))
@@ -582,9 +583,11 @@
 (closed (place-of-all s k)
   (if (<= k ANY-KEY) -1 (not (or (load8 PROVING 0) (alike? s k))) (wrong "a plain number is asked for by who doesn't know it\n")
       (and (table-being (being-at s 0)) (number-under (being-at s 0) k)) (number-from (being-at s 0) (number-under (being-at s 0) k)) (lacks? s k) 0
-      (or (= (many-in s) 0) (rec go (i 0) (and (< i (many-in s)) (or (not (home-in? (being-at s i) (val k))) (go (+ i 1)))))) -1
-    (= k (int (loadv ROOTS R-NEWINDEX))) -1
-    (home-of (val k))))
+      (or (= (many-in s) 0) (= k (int (loadv ROOTS R-NEWINDEX)))) -1
+    ;; A key never moves in its layout, whether it is at home there or not.
+    (let (p (place-under (being-at s 0) k))
+      (rec go (i 1) (if (or (= p 0) (and (< i (many-in s)) (!= (place-under (being-at s i) k) p))) -1 (< i (many-in s)) (go (+ i 1)) p)))))
+(def (place-under m k) (let (l (if (table-being m) (layout-in m) (val 0))) (if (= l 0) 0 (+ 1 (place-of l (val k))))))
 ;; LISTS of values, by the row that makes them. The puts stand right behind it. What comes from another list or call may be in any place behind those.
 (def NOTHING (| K-LIST 512))
 (def REST 63) (def FIRST-ITEM 64)
@@ -1320,8 +1323,8 @@
 (def (object-behind s k) (let (o (if s (one-behind s (key-in k)) -1)) (if (= o -1) (const -1 INT) (settled o INT))))
 ;; Tables that this program makes, and nobody else can write to.
 (def (own-tables? s) (and (one-of s) (rec go (i 0) (or (= i (many-in s)) (and (table-being (being-at s i)) (not (lost? (being-at s i))) (go (+ i 1)))))))
-;; Two names may prefer the same slot. A write to the displaced one can grow the table.
-(def (displaced k x) (let (m (load8 x 0)) (if (and (holds? m k) (not (home-in? m (val k)))) (store8 x 8 1))))
+;; Two names may prefer the same slot. A write to one without a place can grow the table.
+(def (displaced k x) (let (m (load8 x 0)) (if (and (holds? m k) (= (place-under m k) 0)) (store8 x 8 1))))
 (def (fixed-names? m)
   (and (not (some? (fact-of-both m ANY-KEY)))
        (let (x (fresh 16)) (store8 x 0 m) (store8 x 8 0) (each-name m displaced x) (= (load8 x 8) 0))))
