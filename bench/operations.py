@@ -7,6 +7,7 @@ an open failure. Regression, gross launch and previously met targets are hard li
 --gaps writes QC bounds in whole instructions for the measured batches.
 """
 import argparse
+import os
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import re
@@ -61,8 +62,13 @@ BUDGET = {
 
 def count(binary, mode, name, rounds):
     flags = ["--no-jit"] if mode == "no-jit" else []
-    result = subprocess.run([*VALGRIND, binary, *flags, OPS, str(rounds), name],
-                            capture_output=True, text=True, timeout=50)
+    # Code that calls nothing may write further below the stack pointer than valgrind lets the stack grow by itself.
+    # Only a fresh page shows that, so another start of the stack counts the same program.
+    for start in range(0, 4096, 512):
+        result = subprocess.run([*VALGRIND, binary, *flags, OPS, str(rounds), name], env={**os.environ, "START": "x" * start},
+                                capture_output=True, text=True, timeout=50)
+        if "stack overflow" not in result.stderr:
+            break
     found = re.search(r"Collected : (\d+)", result.stderr)
     if result.returncode or not found:
         raise RuntimeError(f"{name} ({mode}): {result.stderr[-300:]}")
