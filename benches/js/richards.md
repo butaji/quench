@@ -89,3 +89,9 @@ increase. These readings establish that most of the observed peak delta is not
 resident after startup. They do not yet identify which parser allocation or
 temporary causes it. The pinned f5 gate table above remains the published
 comparison; these c11 readings are a later diagnostic and do not replace it.
+
+A private parser-frame-size trial was also rejected. Reducing `PARSER-SIZE`
+from 272 to 248 failed with a type/region conflict. A value of 264 compiled,
+but peak RSS stayed at 624 KiB. Startup and full-run time shifted from 0.422
+to 0.589 ms and 1.782 to 1.727 ms, respectively, so that timing difference
+did not establish a benefit. No parser-frame change is included in the source.

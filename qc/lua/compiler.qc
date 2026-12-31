@@ -284,8 +284,10 @@
         v)
     (= what F-ONE) (const (!= (load8 (equal-place F-ONE v 0) 0) 0) INT)
     (= what F-USUAL) (const (and (usual? (pointer (lo v))) (= (& (load1 (pointer (lo v)) 20) NIL-MET) 0)) INT)
+    (= what F-ALL-KINDS) (const (and JS (known v) (site-turns (pointer (lo v))) (all-kinds? (pointer (lo v)) 1)) INT)
     (= what F-TURN) (const (+ (load8 TURN 0) 1) INT)
     (= what F-CLASSED) (const 1 INT)
+    (= what F-PART) (part-of v base)
     (= what F-SLOT-TYPE)
       (if (or (not (known v)) (= (lo v) 0)) -1
         (let (site (pointer (lo v)) l (site-layout site) p (site-place site))
@@ -575,4 +577,4 @@
         (if (= (load8 sp 0) 4)
           (do (store8 OUTPUT 0 (load8 sp 32)) (lua-file sp 2))
           (wrong (if JS "usage: quench-js aot FILE.js OUT\n" "usage: quench aot FILE.lua OUT\n")))
-      (do (shapes-on) (classes-on) (store8 TURN-HOOK 0 retired) (store8 JIT 0 hot) (store8 COUNTS 0 (step-mark (- (entry-of COUNTING) (entry-of STEPS)))) (store8 CAME-NEAR 0 came-near) (store8 FUEL 0 (- 0 LOOP-FUEL)) (store8 OSR-HOOK 0 osr-try) (store8 LEFT-HOOK 0 left-walk) (lua-file sp 1)))))
+      (do (shapes-on) (classes-on) (user-note (fn str-part) PURE-ALLOC) (store8 TURN-HOOK 0 retired) (store8 JIT 0 hot) (store8 COUNTS 0 (step-mark (- (entry-of COUNTING) (entry-of STEPS)))) (store8 CAME-NEAR 0 came-near) (store8 FUEL 0 (- 0 LOOP-FUEL)) (store8 OSR-HOOK 0 osr-try) (store8 LEFT-HOOK 0 left-walk) (lua-file sp 1)))))

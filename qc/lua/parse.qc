@@ -1015,6 +1015,7 @@
   (enter-block (fresh BLOCK-SIZE))
   ;; A text that assigns _ENV begins with `local _ENV = _ENV`.
   (if (cell? 0) (let (r (emit-op O-LOADV 0 (up-word 0) -1) i (new-local (loadv (local 0) 0) 0)) (s F-FRESH (g F-FREE)) (locals-born i r 1)))
+  (if JS (js-top-vars))
   (statements)
   (if (!= (g TOK) EOF) (syntax "<eof> expected"))
   (leave-block)
