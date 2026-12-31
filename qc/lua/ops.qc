@@ -262,12 +262,12 @@
 ;; Seldom the first of them knows it, as that was asked before. One look at each: the layout's word says all that is needed.
 (rare (index-learnt (t val) site) val
   (if (meets-text? t site) (loadv (load8 site 32) 0)
-    (let (w (if (object-word? t) (load8 t 8) 0))
+    (let (o (owner-of t) w (if (object-word? o) (| (load8 o 8) (met-as t o)) 0))
       (rec go (s site)
-        (let (v (if (= (load8 s 8) w) (loadv (site-slot (if (>= w 0) (+ (int t) INSIDE) (int (loadv t FIRST-SLOT))) s) 0) (val 0)))
+        (let (v (if (= (load8 s 8) w) (loadv (site-slot (if (>= w 0) (+ (int o) INSIDE) (int (loadv o FIRST-SLOT))) s) 0) (val 0)))
           (if (!= v 0) (do (to-front site s) v)
-            (= (load8 s 8) w) (do (to-front site s) (nil-in-slot t site))
-            (and (= (load8 s 24) w) (= (load2 s 18) (class-in t))) (let (v (loadv (load8 s 32) 0)) (do (to-front site s) v))
+            (and (= (load8 s 8) w) (= o t)) (do (to-front site s) (nil-in-slot t site))
+            (and (= (load8 s 24) w) (= (load2 s 18) (class-in o))) (let (v (loadv (load8 s 32) 0)) (do (to-front site s) v))
             (following-site s) (go (following-site s))
             (index-learnt-anew t site)))))))
 ;; The next site that says something of tables whose layout word is W and whose class is C, or the last there is: then it is the one to learn.
