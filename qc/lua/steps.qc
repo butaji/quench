@@ -31,7 +31,7 @@
     15 (as-d lua-set-index) 16 (two-rows (just O-CONST) (as-b lua-set-index)) 17 (as-a lua-set-index) 18 (as-b lua-set-index)
     19 (as-b lua-add) 20 (as-b lua-sub) 21 (as-b lua-mul) (as-a lua-mul)))
 (def NAMELESS 99)            ; those before this one take constants that are no names
-(def PRODUCTS (- 186 (* JS 2)))            ; the first of them
+(def PRODUCTS 186)            ; the first of them
 ;; These begin with a constant that is a small whole number: it stands in the row itself, and nobody asks what it is.
 (def FIRST-NUMBERED 127)
 (def NUMBERED-END 144)
@@ -131,10 +131,10 @@
     180 (four-rows (just lua-mul) (as-b lua-add) (just lua-mul) (as-b lua-add))
     ;; Only Lua emits numeric for rows.
     181 (if JS (two-rows (just O-CONST) (as-b js-settled)) (two-rows (just O-CONST) (two-rows (as-d lua-set-index) (two-rows (just lua-for-next) (two-rows KEEP (two-rows (as-a O-IF) (just O-ROUND)))))))
-    182 (if JS (with-if js-calls) (two-rows (just O-CONST) (just lua-for-first)))
-    183 (if JS (just js-calls) (four-rows (just O-MOVE) (just O-CONST) (just O-CONST) (just lua-for-first)))
-    184 (two-rows (just O-IF) (just lua-for-last))
-    185 (two-rows (just lua-set-index) (two-rows (just lua-for-next) (two-rows KEEP (two-rows (as-a O-IF) (just O-ROUND)))))
+    182 (if JS (just js-calls) (two-rows (just O-CONST) (just lua-for-first)))
+    183 (if JS (just js-applies) (four-rows (just O-MOVE) (just O-CONST) (just O-CONST) (just lua-for-first)))
+    184 (if JS (just js-passed) (two-rows (just O-IF) (just lua-for-last)))
+    185 (if JS (just js-given) (two-rows (just lua-set-index) (two-rows (just lua-for-next) (two-rows KEEP (two-rows (as-a O-IF) (just O-ROUND))))))
     (wrong-row))))
 ;; An index by a name takes the place where that stands, as what was found under it last time lies behind it.
 (def (sited op) (case op lua-index lua-index-at lua-set-index lua-set-at (if (and JS (= op js-settled)) js-settled-at op)))

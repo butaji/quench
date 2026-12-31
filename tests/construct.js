@@ -178,3 +178,34 @@ console.log(g.call(null,1,2,3), g.call());
 try { var q={}; q.call(1);} catch(e){console.log("caught");}
 }
 called();
+// What a function was given: read, given on, written, kept.
+function given() {
+function n(){return arguments.length;}
+console.log(n(),n(1),n(1,2,3,4,5,6,7,8));
+function s(){var t=0;for(var i=0;i<arguments.length;i++)t+=arguments[i];return t;}
+console.log(s(),s(1,2,3),s(1,2,3,4,5,6,7,8,9));
+function p(a,b){return a+":"+b+":"+arguments[2]+":"+arguments[9];}
+console.log(p(1),p(1,2,3));
+function w(){arguments[0]=7;return arguments[0]+arguments.length;}
+console.log(w(1,2));
+function o(){return arguments;}
+console.log(o(4,5)[1],o(4,5).length);
+var K={create:function(){return function(){this.init.apply(this,arguments);};}};
+var P=K.create();P.prototype={init:function(x,y){this.x=x;this.y=y;},sum:function(){return this.x+this.y;}};
+var Q=K.create();Q.prototype={init:function(x){this.q=x;},sum:function(){return this.q;}};
+console.log(new P(1,2).sum(),new Q(5).sum());
+function g(){return s.apply(null,arguments);}
+console.log(g(1,2,3),g(),g(1,2,3,4,5,6,7,8));
+function h(a){return p.apply(this,a);}
+console.log(h([1,2,3]));
+function k(){var a=arguments;return a[0]+a.length;}
+console.log(k(3,4));
+function m(){return (function(){return arguments.length;})(1,2,3)+arguments.length;}
+console.log(m(1));
+var ob={apply:function(a,b){return b.length;}};
+function z(){return ob.apply(1,arguments);}
+console.log(z(1,2,3,4));
+function own(){return (typeof arguments)+arguments[1];}
+console.log(own(1,2));
+}
+given();

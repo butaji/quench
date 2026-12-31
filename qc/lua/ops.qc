@@ -273,6 +273,16 @@
   (let (n (& many 0xffffffff) t (table-expecting at layout (>> many 32)))
     (if (and n (not (room-behind layout))) (store8 t 16 (new-list-at at n))) t))
 (ahead (table-in-region (layout val) many) val (table-with-both REGION layout many))
+(def (lua-set-index (t val) (k val) (w val)) val
+  (let (known (facts-say F-PLACE k t))
+    (do (if (not (table? t)) (if (= t 0) (no-index t) (set-further t k (at-hand w)))
+          (and (= known -1) (int? k))
+            (let (list (list-of t)) (set-in t k (at-hand w) list (list-count-known t list) (= (facts-say F-META (val -1) t) 0)))
+          (set-index-named t k w known))
+        w)))
+;; The same for a table that is just being made: nothing stands there, and it has no metatable yet.
+(def (lua-field (t val) (k val) (w val)) val
+  (let (known (facts-say F-PLACE k t) v (if (< known -1) w (at-hand w)) p (place-in t k known)) (do (if (< known -1) (number-put t known v) p (put-slot t p v) (or (!= v 0) (!= (load8 (layout-of t) 72) -1)) (raw-set t k v)) v)))
 (def (lua-cell (w val)) val (let (v (at-hand w) c (allocate K-VALS 1 16 16)) (do (store8 c 8 v) c)))
 (def (lua-closure f ups) val
   (let (listed (& (fn-notes (fn f)) LISTED) kind (if listed K-LISTED K-FN) bytes (up-word ups)

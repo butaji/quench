@@ -58,16 +58,55 @@
   (let (c (bind-lib t name f listed 1)) (store8 c 16 0) c))
 (closed (js-object (f val) (self val) (x val)) val
   (if (or (table? x) (function-object? x)) x (js-instance (loadv ROOTS R-OBJECT-PROTO) (val 0))))
-;; f.call(this, ..) calls f itself, with what stands behind f as it is: the arguments lie one further.
-(def (js-calls (m val) (f val)) (and (= (kind-of m) K-LISTED) (= (number-of m) js-call) (= (kind-of f) K-FN)))
-(closed (js-call-through mark m f)
-  (let (from (g ARG-TOP) open (do (arg! m) (arg! f) (arguments)) n (- (g ARG-TOP) from 1)
-        i (if (<= n MOST-ARGS) (emit O-IF 0 (emit-op js-calls m f -1) 0) 0)
-        e (if i (do (js-one-call (+ from 1) (- n 1) mark) (emit O-ELSE 0 0 0)) 0)
-        d (do (if e (aim! i e)) (js-one-call from n mark)))
+;; f.call(this, ..) calls f itself, with what stands behind f as it is: the arguments lie one further. f.apply(this, arguments) gives the own list on.
+(def (js-calls (m val) (f val)) val (and (= (kind-of m) K-LISTED) (= (number-of m) js-call) (= (kind-of f) K-FN)))
+(def (js-applies (m val) (f val)) val (and (= (kind-of m) K-LISTED) (= (number-of m) js-apply) (is-function (kind-of f))))
+(closed (js-call-through mark m f applies)
+  (let (from (g ARG-TOP) on (do (arg! m) (arg! f) (and applies (g F-MANY) (js-gives-on?)))
+        n (do (if on (do (next) (expression 0) (arg! (before-next)) (next) (next) (next)) (arguments)) (- (g ARG-TOP) from 1))
+        i (if (or on (and (not applies) (<= n MOST-ARGS))) (emit O-IF 0 (emit-op (if on js-applies js-calls) m f -1) 0) 0)
+        this (arg (+ from 2))
+        e (if i (do (if on (s-arg (+ from 2) (emit-op js-passed (g F-MANY) this -1))) (js-one-call (+ from 1) (if on 1 (- n 1)) on mark) (emit O-ELSE 0 0 0)) 0)
+        d (do (if e (aim! i e)) (if on (do (s F-FREE (+ this 1)) (s-arg (+ from 2) this) (arg! (emit-op js-arguments (g F-MANY) 0 -1)))) (js-one-call from (+ n on) 0 mark)))
     (if e (aim! e (emit O-END 0 0 0)))
     (s ARG-TOP from) (seen X-VALUE d 0)))
-(def (js-one-call from n mark) (let (at (call-of from n 0 mark) d (row-d (row-of at))) (do (one-result (row-of at)) d)))
+(def (s-arg i r) (store2 (arg-at i) 0 r))
+(def (js-one-call from n open mark) (let (at (call-of from n open mark) d (row-d (row-of at))) (do (one-result (row-of at)) d)))
+;; The place in the text, to come back to after a look ahead.
+(room PLACE 40)
+(def (js-place) val (do (copy PLACE P 40) (token)))
+(def (js-back (tok val)) (do (copy P PLACE 40) (store8 ROOTS R-TOKEN tok)))
+;; From '(' on: one argument and then `arguments`, nothing else.
+(closed (js-gives-on?)
+  (let (tok (js-place) r (rec go (depth 0)
+    (let (k (do (next) (g TOK)))
+      (case k ('(' '{' '[') (go (+ depth 1)) EOF 0
+        (if (> depth 0) (go (- depth (case k (')' '}' ']') 1 0)))
+          (case k (')' '}' ']') 0 ',' (do (next) (and (= (g TOK) NAME) (= (token) (name-of "arguments")) (do (next) (= (g TOK) ')')))) (go 0)))))))
+    (js-back tok) r))
+;; WHAT A FUNCTION WAS GIVEN is its list, as long as it only asks for the length, reads items and gives all on. Any other use makes the object `arguments`:
+;; its local remembers that, and the function is read once more.
+(def (js-writes? k) (case k ('=' JS-INC JS-DEC JS-PLUS JS-MINUS JS-DIV JS-MUL) 1 0))
+(def (js-whole?) (& (load1 (capture-flag (find (name-of "arguments"))) 0) WHOLE))
+(closed (js-given-part (name val))
+  (let (l (g F-MANY))
+    (seen X-VALUE l 0)
+    (case (g TOK)
+      '.' (let (k (do (next) (take-name)))
+            (if (and (= k (name-of "length")) (not (js-writes? (g TOK)))) (seen X-VALUE (emit-op js-given l (name-reg l k) -1) 0)
+              (do (js-wholly name) (named-index l k))))
+      '[' (let (k (do (next) (expression 0) (before-next)))
+            (need ']' "']' expected")
+            (if (or (js-writes? (g TOK)) (= (g TOK) '(')) (do (js-wholly name) (seen X-INDEX l k)) (seen X-VALUE (emit-op js-given l k -1) 0)))
+      (js-wholly name))))
+(def (js-wholly (name val)) (remark (find name) WHOLE))
+(closed (js-given (l val) (k val)) val
+  (let (n (- (list-count l) 1))
+    (if (int? k) (if (u< (int-of k) n) (list-at l (+ (int-of k) 1)) (val 0))
+      (= k (name-of "length")) (int-word (max n 0))
+      (let (w (key-of k)) (if (int? w) (js-given l w) (field-get (js-arguments l) w))))))
+;; The same values for another `this`.
+(closed (js-passed (l val) (this val)) val (if (= (lua-first l) this) l (list-with (list-1 this) (lua-rest l 1))))
 (closed (js-call (f val) (l val)) val
   (lua-call-list (lua-first l) (lua-rest l 1)))
 (closed (js-apply (f val) (l val)) val
@@ -395,8 +434,7 @@
 ;; depth introduce names. Skip nested functions through their closing brace.
 (closed (js-vars)
   (need '{' "'{' expected")
-  (let (args (name-of "arguments") saved (fresh (+ START 8)) tok (token))
-    (copy saved P (+ START 8))
+  (let (args (name-of "arguments") tok (js-place))
     (rec go (depth 0 inner -1 vars -1)
       (let (k (g TOK))
         (if (and (= inner -1) (= k NAME) (= (token) args) (< (find args) (g F-LOCALS)))
@@ -412,7 +450,7 @@
                     (or (< d vars) (and (= k ';') (= depth vars))) -1 vars))
             (next)
             (go d (if (and (= fn -2) (= k '{')) d (and (= k '}') (= fn depth)) -1 fn) v)))))
-    (copy P saved (+ START 8)) (store8 ROOTS R-TOKEN tok) (s F-FRESH (g F-FREE))))
+    (js-back tok) (s F-FRESH (g F-FREE))))
 ;; Compare the fractional part directly so adding 0.5 cannot round up early.
 (def (js-round (f val) (x val)) val
   (if (int? x) x

@@ -394,13 +394,6 @@
 (rare (index-other (t val) (k val)) val
   (if (and JS (lua-function? t)) (lua-index (js-home t) k)
     (let (h (index-of-meta (meta t))) (if h (index-with t k h) (no-index t)))))
-(def (lua-set-index (t val) (k val) (w val)) val
-  (let (known (facts-say F-PLACE k t))
-    (do (if (not (table? t)) (if (= t 0) (no-index t) (set-further t k (at-hand w)))
-          (and (= known -1) (int? k))
-            (let (list (list-of t)) (set-in t k (at-hand w) list (list-count-known t list) (= (facts-say F-META (val -1) t) 0)))
-          (set-index-named t k w known))
-        w)))
 (def (set-index-named (t val) (k val) (w val) known) val
   (if (< known -1) (do (number-put t known w) w)
     (let (v (at-hand w))
@@ -408,9 +401,6 @@
             (put-slot t known v)
             (set-field t k v))
           v))))
-;; The same for a table that is just being made: nothing stands there, and it has no metatable yet.
-(def (lua-field (t val) (k val) (w val)) val
-  (let (known (facts-say F-PLACE k t) v (if (< known -1) w (at-hand w)) p (place-in t k known)) (do (if (< known -1) (number-put t known v) p (put-slot t p v) (or (!= v 0) (!= (load8 (layout-of t) 72) -1)) (raw-set t k v)) v)))
 ;; Element I isn't there, or there is no room. Only the metatable of a table that is watched has a say.
 (rare (set-beyond (t val) i (k val) (v val))
   (if (list-says? t WATCHED) (do (set-field t k v) 0) (list-beyond t i k v)))

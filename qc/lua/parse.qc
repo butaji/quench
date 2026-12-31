@@ -21,7 +21,7 @@
 (room KNOWN-LOCALS 8)
 (def ROW-TOP 48) (def POOL-TOP 56) (def LOCAL-TOP 64) (def BORN 72) (def LEARNED 80)
 (def BY-FUNCTION 1)
-(def ASSIGNED 2)
+(def ASSIGNED 2) (def WHOLE 4)
 (def CELL 3)
 ;; State local to the function being parsed.
 (def F-ROWS 128) (def F-POOL 136) (def F-LOCALS 144) (def F-FREE 152) (def F-MOST 160) (def F-UPS 168) (def F-LOOP 176)
@@ -233,7 +233,7 @@
 ;; NAME . key [ key ] : m( ) ( )
 (closed (suffixed)
   (case (g TOK)
-    NAME (let (x (take-name)) (variable x))
+    NAME (let (x (take-name)) (if (and JS (g F-MANY) (= x (name-of "arguments"))) (js-given-part x) (variable x)))
     '(' (let (line (g LINE))
           (next) (expression 0) (close-of ')' line)
           (seen X-PAREN (single -1) 0))
@@ -243,7 +243,7 @@
   ;; Global names also use X-INDEX. Only a member access supplies this.
   (rec go (owner -1)
     (case (g TOK)
-      '.' (do (next) (let (t (single -1) name (take-name)) (do (named-index t name) (if (and JS (= name (name-of "call")) (= (g TOK) '(')) (do (js-call-through (g F-FREE) (before-next) t) (go -1)) (go t)))))
+      '.' (do (next) (let (t (single -1) name (take-name)) (do (named-index t name) (if (and JS (= (g TOK) '(') (or (= name (name-of "call")) (= name (name-of "apply")))) (do (js-call-through (g F-FREE) (before-next) t (= name (name-of "apply"))) (go -1)) (go t)))))
       '[' (do (let (t (before-next)) (next) (let (k (if JS (do (expression 0) (before-next)) (value))) (seen X-INDEX t k)) (need ']' "']' expected") (go t)))
       ':' (if JS 0 (do (next)
             (let (mark (g F-FREE) o (single -1) k (name-reg o (take-name)) f (emit-op lua-index o k k))
@@ -381,7 +381,7 @@
 (def (remark i what)
   (let (p (capture-flag i) old (load1 p 0) new (| old what))
     (store1 p 0 new)
-    (if (and (!= old new) (or (= new CELL) (and (= what ASSIGNED) (load1 (local i) 15))))
+    (if (and (!= old new) (or (= new CELL) (= what WHOLE) (and (= what ASSIGNED) (load1 (local i) 15))))
       (if (or (= (g LEARNED) 0) (< i (g LEARNED))) (s LEARNED (+ i 1))))))
 ;; the local in reg r starts its life with the value that is there
 (def (born i) (if (cell? i) (let (r (load2 (local i) 12)) (emit lua-cell r r 0))))
@@ -469,7 +469,7 @@
       (let (first (reserve n) args (if JS (do (js-vars) (g F-MANY)) 0)
             listed (or args dots (> n MOST-ARGS)) l (if listed (reg) 0))
         (if listed (do (if (!= l 1) (emit O-MOVE l 1 0)) (unpack l first n)))
-        (if (and JS args) (do (emit js-arguments args l 0) (s F-MANY 0)))
+        (if (and JS args) (if (js-whole?) (do (emit js-arguments args l 0) (s F-MANY 0)) (s F-MANY l)))
         (if dots (do (emit lua-rest l l (plain-constant n)) (s F-MANY l) (s F-FREE (+ l 1))))
         (locals-born from first n)
         (s F-FRESH (g F-FREE))
@@ -859,7 +859,7 @@
 (closed (expression-statement)
   (let (named (= (g TOK) NAME) x (token) from (g ARG-TOP))
     (suffixed)
-    (if (and JS (case (g TOK) ('=' JS-INC JS-DEC JS-PLUS JS-MINUS JS-DIV JS-MUL) 1 0)) (js-update x)
+    (if (and JS (js-writes? (g TOK))) (js-update x)
       (or (= (g TOK) '=') (= (g TOK) ','))
       (do
         (if (= (g TOK) '=')
