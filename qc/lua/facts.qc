@@ -966,7 +966,7 @@
                       shared (and JS (known arg) (= (tag-of (val (lo arg))) T-MANY))
                       n (if shared (load4 (pointer (address (val (lo arg)))) 8) (& (lo arg) 0xffffffff)))
                   (do (if shared (let (arr (val (address (val (lo arg)))) ep (fact-place m ELEMENT))
-                                   (not-distinct m 0)
+                                   (one-told-apart m 0) (not-distinct m 0)
                                    (rec go (k 0) (if (< k n) (do (stands-at ep (at arr (+ k 1))) (go (+ k 1)))))))
                       (joined! (fact-place m MADE-WITH) n n PLAIN-VALUE) (join-exact! (fact-place m COVER) n n PLAIN-VALUE) (join! p 1 BELOW-TAG m)))
       lua-cell (do (join! p 1 BELOW-TAG (| K-VALS (<< (int pc) 8))) (join-value! (word-in (| K-VALS (<< (int pc) 8)) 8) x))
