@@ -12,20 +12,15 @@
 (def (str-room n) val (string-room n 1))
 (def (raw-string n own) val (let (bytes (str-size n)) (if own (allocate K-STR PLAIN bytes bytes) (room-for K-STR PLAIN bytes 0))))
 (def (string-room n own) val (let (s (raw-string n own)) (str-init s n) s))
-;; One permanent string per byte.
+;; One permanent string per byte, made at its first use: what is there from the start mix knows, and opens the operations of numbers on it.
 (def R-LETTERS 24)
 (def R-LUA 32)
-;; They lie one behind the other in one block, the empty one last: which one it is says where.
-(def LETTER-SIZE (+ BYTES 8))
-(def (letter c) val (known-as K-STR (val (+ (int (loadv ROOTS R-LETTERS)) (* c LETTER-SIZE) 8))))
-(def (empty-str) val (letter 256))
-(closed (letters-start)
-  (let (p (room-for K-BYTES PLAIN (+ 8 (* 257 LETTER-SIZE)) 0))
-    (store8 ROOTS R-LETTERS p)
-    (rec go (c 0)
-      (if (<= c 256)
-        (let (s (+ (int p) 8 (* c LETTER-SIZE)))
-          (store8 s 0 (header K-STR PLAIN LETTER-SIZE)) (store8 s 8 (< c 256)) (store8 s BYTES (& c 255)) (go (+ c 1)))))))
+(def (letter-slot c) (+ (int (loadv ROOTS R-LETTERS)) (<< c 3) 16))
+(rare (letter-made p c) val (let (s (room-for K-STR PLAIN 24 0)) (store8 s 8 1) (store8 s BYTES c) (store8 p 0 s) s))
+(def (letter c) val (let (p (letter-slot c) s (loadv p 0)) (if s (known-as K-STR s) (letter-made p c))))
+(rare (empty-str-made p) val (let (s (room-for K-STR PLAIN 24 0)) (store8 s 8 0) (store8 p 0 s) s))
+(def (empty-str) val (let (p (letter-slot 256) s (loadv p 0)) (if s (known-as K-STR s) (empty-str-made p))))
+(def (letters-start) (store8 ROOTS R-LETTERS (room-for K-ARRAY 2 (+ 16 (* 8 257)) 0)))
 ;; bytes outside the heap
 (def (str-of p n) val (string-from p n 1))
 (def (string-from p n own) val (if (= n 1) (letter (load1 p 0)) (let (s (string-room n own)) (do (copy (+ (int s) BYTES) p n) s))))
