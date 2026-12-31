@@ -208,3 +208,14 @@ The largest walk took 446,399 visits, while repeated walks of one function
 took 48,413,663. Investigate which writes wake that reader and which part
 of the answer it uses before changing a widening threshold. Recheck both
 the generated body and runtime whenever spending less on proof.
+
+### 33. Avoid paying twice for loop field promotion
+
+After 9465b419a9 the Permute default build exceeded the opening budget.
+The first walk can promote a field of a value defined before the loop.
+When opening those rows, keep the ordinary loop-carried reads and skip
+speculatively promoting another invariant base. In paired runs the binding
+work stayed at 70,446 visits. Opening fell from 2,802 visits to 1,812,
+the largest walk from 869 to 429, and text from 16,156 to 16,112 bytes.
+This can forgo an opportunity visible only after opening. Reconsider if
+a measured loop benefits from an additional parameter at that point.

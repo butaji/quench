@@ -1678,7 +1678,9 @@
           (if (and (= (load8 (loop-item l i) 8) x) (not (& (load8 (loop-item l i) 0) 1)))
             (record-round l (| (<< i 32) (<< off 8) (<< op 1) 1))
             (go (+ i 1)))
-          (if (and (< x (load8 l BEFORE-REGS)) (at-loop-head? l))
+          ;; The first walk already tried invariant fields. Retrying while
+          ;; opening its residual can add a loop parameter and another walk.
+          (if (and (< x (load8 l BEFORE-REGS)) (not (load8 OPENING 0)) (at-loop-head? l))
             (record-round l (| (<< (+ x 0x10000) 32) (<< off 8) (<< op 1) 1))))))))
 (def (reads-carried l)
   (rec go (i 0)
