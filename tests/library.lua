@@ -95,3 +95,16 @@ do
   assert(string.find(s, p, 19, true) == nil)
   assert(string.find("aaa\0aaa\0b", "aaa\0b", 1, true) == 5)
 end
+do
+  local function check(s, p, expected, count, limit)
+    local out, n = string.gsub(s, p, "", limit)
+    assert(out == expected and n == count)
+  end
+  check(",,,,", ",", "", 4)
+  check("", ",", "", 0)
+  check("abc", ",", "abc", 0)
+  check(",abcdefg,h,,,,", ",", "abcdefgh", 6)
+  check("a\0b\0c", "\0", "abc", 2)
+  check("a,,b", ",", "a,b", 1)
+  check("a.b", ".", "", 3)
+end

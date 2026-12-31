@@ -20,3 +20,6 @@ console.log(/\x00/.exec(bytes).index, /g\x00/.exec(bytes).index, /j/.exec(bytes)
 var needle = "aaaaaaaaaaaaaaab";
 var hay = "aaaaaaaaaaaaaaax" + "zaaaaaaaaaaaaaab" + "a" + needle;
 console.log(hay.indexOf(needle), hay.indexOf(needle, 34), "aaa\x00aaa\x00b".indexOf("aaa\x00b"));
+console.log(",,a,,b,".replace(/,/g, ""), "a,b,c".replace(/,/, ""), ",,,".replace(/,/g, "").length);
+console.log("a\x00b".replace(/\x00/g, ""), "xXx".replace(/x/g, ""), "aabb".replace(/a+/g, ""));
+console.log("a,b".replace(/,/g, "$&"), "a,b".replace(/,/g, function() { return "!"; }));

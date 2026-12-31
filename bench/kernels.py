@@ -13,7 +13,7 @@ from operations import mac_costs
 
 SOURCE = Path(__file__).resolve().parent / "primitives"
 # Number of rounds in the shorter run. The longer one does ten times as much.
-ROUNDS = dict(affine=2000, carry=2000, chain=50000, grid=100, orbit=10000,
+ROUNDS = dict(affine=2000, carry=2000, chain=50000, erase=10000, grid=100, orbit=10000,
               pairs=1000, prefix=5000, scan=50000, search=100, sieve=16, tree=400)
 
 

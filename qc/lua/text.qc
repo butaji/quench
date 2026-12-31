@@ -158,6 +158,20 @@
 (def (plain-text? (p val)) (rec go (i 0) (if (= i (str-len p)) 1 (special? (str-byte p i)) 0 (go (+ i 1)))))
 (def (byte-at-or-end at i end c)
   (if (>= i end) end (- (scan-text (+ at i) (+ at end) c 0 0) at)))
+;; Removing a single byte has a known output size before any allocation.
+;; No match keeps the input. No pointer into it survives allocation.
+(closed (without-byte (s val) c) val
+  (let (n (str-len s) first (byte-at-or-end (+ (int s) BYTES) 0 n c))
+    (if (= first n) s
+      (let (size (rec count (i (+ first 1) size first)
+                    (if (= i n) size (count (+ i 1) (+ size (!= (str-byte s i) c)))))
+            out (str-room size))
+        (copy (+ (int out) BYTES) (+ (int s) BYTES) first)
+        (rec fill (i (+ first 1) j first)
+          (if (= j size) out
+            (let (x (str-byte s i))
+              (store1 (+ (int out) BYTES) j x)
+              (fill (+ i 1) (+ j (!= x c))))))))))
 ;; where text p stands in s from i on, or -1
 (closed (text-in (s val) (p val) i)
   (let (n (str-len p) end (+ (- (str-len s) n) 1) at (+ (int s) BYTES) by (+ (int p) BYTES))
@@ -220,6 +234,8 @@
   (let (s (need-text 1 "gsub" a) p (need-text 2 "gsub" b) most (int-or 4 "gsub" d HIGHEST) r (if (number? r) (text-of r) r) n (str-len s)
         fixed (and (> (str-len p) 0) (= (str-byte p 0) '^')) m (fresh MATCH-SIZE))
     (if (not (or (str? r) (table? r) (lua-function? r))) (bad-argument 3 "gsub" r "string/function/table")
+      (and (>= most n) (str? r) (= (str-len r) 0) (= (str-len p) 1) (plain-text? p))
+        (let (out (without-byte s (str-byte p 0))) (list-2 out (int-word (- n (str-len out)))))
       (rec go (i 0 from 0 last -1 count 0 out (val 0))      ; FROM: what isn't copied yet
         (let (e (if (or (>= count most) (> i n)) -1 (matched (match-on m s p fixed) i 0)) hit (and (>= e 0) (!= e last)))
           (if hit (let (out (append-text (if (= out 0) (text-buffer) out) s from (- i from)) out (put-instead out r m s i e))
