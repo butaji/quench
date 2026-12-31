@@ -21,7 +21,7 @@
 ;; State local to the function being parsed.
 (def F-ROWS 128) (def F-POOL 136) (def F-LOCALS 144) (def F-FREE 152) (def F-MOST 160) (def F-UPS 168) (def F-LOOP 176)
 (def F-SELF 184) (def F-MANY 192) (def F-UPVALUES 200) (def F-FRESH 208)
-(def F-FRAME 216) (def F-ROUNDS 224) (def F-HAS-LOOP 232)
+(def F-FRAME 216) (def F-ROUNDS 224) (def F-FIRST 232) ; first linked branch, HIGHEST if straight, -1 for loops
 (def F-CONT 240)
 (def F-END 248)
 
@@ -30,7 +30,7 @@
   (let (n (g ROW-TOP))
     (row! (row-at PARSE-ROWS n) op d a b) (s ROW-TOP (+ n 1)) (- n (g F-ROWS))))
 (def (row-of n) (row-at PARSE-ROWS (+ n (g F-ROWS))))
-(def (aim! n to) (place! (row-of n) to))
+(def (aim! n to) (s F-FIRST (min n (g F-FIRST))) (place! (row-of n) to))
 ;; Until the loop closes, its target links the pending exits. Row zero cannot be an exit.
 (def (emit-to op l)
   (let (n (emit op 0 0 0))
@@ -440,7 +440,7 @@
             (do (if (not (g LEARNED)) (raw-set (loadv ROOTS R-GLOBALS) global (main-closure f))) 0)
             (closure f ups mine)))))))
 (def (function-start self mine)
-  (s F-ROWS (g ROW-TOP)) (s F-POOL (g POOL-TOP)) (s F-LOCALS (g LOCAL-TOP)) (s F-FREE 1) (s F-MOST 2) (s F-UPS 0) (s F-LOOP -1) (s F-CONT -1) (s F-HAS-LOOP 0)
+  (s F-ROWS (g ROW-TOP)) (s F-POOL (g POOL-TOP)) (s F-LOCALS (g LOCAL-TOP)) (s F-FREE 1) (s F-MOST 2) (s F-UPS 0) (s F-LOOP -1) (s F-CONT -1) (s F-FIRST HIGHEST)
   (s F-SELF self) (s F-MANY 0) (s F-UPVALUES mine) (s F-FRESH 1) (s F-FRAME (g FRAME-TOP)) (s F-ROUNDS 0))
 (closed (closure f ups mine)
   (let (d (reg))
@@ -481,13 +481,12 @@
 (def (row-room n) (let (at (load8 ROWS-AT 0)) (do (store8 ROWS-AT 0 (+ at n)) (+ (functions) (<< 1 29) at))))
 ;; Tells the interpreter which values end where, in rows that say nothing else. The end of an `if` or loop names A registers, from its place behind
 ;; that row on: written inside, or tested there, and not read behind it. Behind them come those that the next round of a loop doesn't read: A of its row.
-(closed (tell-ends f scratch)
+(closed (tell-ends f scratch first)
+  ;; Only a loop needs discovery. Argument rows have their own opcode.
   (let (rows (fn-rows f) n (fn-count f)
-        first (rec scan (i 0)
-                (if (>= i n) n
-                  (let (r (row-at rows i) op (row-op r))
-                    (if (or (= op O-IF) (= op O-LOOP)) i
-                      (scan (+ i (row-width r))))))))
+        first (if (>= first 0) first
+                (rec scan (i 0)
+                  (if (or (= i n) (case (row-op (row-at rows i)) (O-IF O-LOOP) 1 0)) i (scan (+ i 1))))))
     (if (< first n)
       (let (mark (load8 OWN-AT 0))
         (store8 OWN-AT 0 scratch)
@@ -538,16 +537,16 @@
     (emit O-RET 0 (emit-op lua-nothing 0 0 -1) 0))
   (let (number (function))
     (if (not (g LEARNED))
-      (let (f (fn number) rows (* 8 (row-count)) pool (- (g POOL-TOP) (g F-POOL)) to (+ (row-room (+ 8 rows pool)) 8) c (+ to rows))
-        (store8 (- to 8) 0 (g F-HAS-LOOP))
+      (let (f (fn number) rows (* 8 (row-count)) pool (- (g POOL-TOP) (g F-POOL)) to (+ (row-room (+ 8 rows pool)) 8) c (+ to rows) first (g F-FIRST) loop (< first 0))
+        (store8 (- to 8) 0 loop)
         (copy to (row-of 0) rows)
         (copy c (g F-POOL) pool)
-        (store8 f 0 to) (store8 f 8 c) (store4 f 32 (| (row-count) (if (g F-HAS-LOOP) HAS-LOOP 0))) (store2 f 36 (g F-MOST)) (store2 f FN-ARITY (if (= n TAKES-LIST) 2 n))
+        (store8 f 0 to) (store8 f 8 c) (store4 f 32 (| (row-count) (if loop HAS-LOOP 0))) (store2 f 36 (g F-MOST)) (store2 f FN-ARITY (if (= n TAKES-LIST) 2 n))
         (store4 f 40 (if (= n TAKES-LIST) (| VALUE LISTED) VALUE))
         (store4 f 44 (globals-in (g F-UPS)))
         (store8 f 24 (code-of lua-enter))
         ;; A straight callee can be opened before its first call. Prepare loops with their first steps.
-        (if (and (keeps-rows) (or (ahead?) (not (g F-HAS-LOOP)))) (tell-ends f (- (g F-POOL) OWN)))))
+        (if (and (!= first HIGHEST) (keeps-rows) (or (ahead?) (not loop))) (tell-ends f (- (g F-POOL) OWN) first))))
     (s ROW-TOP (g F-ROWS)) (s POOL-TOP (g F-POOL)) (pop-locals (g F-LOCALS))
     number))
 
@@ -601,7 +600,7 @@
 (def (rounds-left all goes)   ; one that a `goto` may stay in names none
   (rec go (p (g F-ROUNDS))
     (if p (let (w (load8 p 8)) (emit lua-floor-back w w (plain-constant (if goes 0 (load8 p 16)))) (if all (go (load8 p 0)))))))
-(def (loop-row) (s F-HAS-LOOP 1) (emit O-LOOP 0 (g LOCAL-TOP) 0))       ; the number of locals outside is for `break`
+(def (loop-row) (s F-FIRST -1) (emit O-LOOP 0 (g LOCAL-TOP) 0))       ; the number of locals outside is for `break`
 (def (ends-at l)
   (let (end (emit O-END 0 0 0))
     (store2 (row-of l) 4 0)
