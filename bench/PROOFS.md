@@ -1218,3 +1218,13 @@ an unnecessary path compiled, so it must never prove a value or type.
 Upstream 3b16c5e48a independently expanded the bitset to 16,384 bits.
 The final build keeps that change. The two-bit experiment remains a
 measured alternative if table space becomes a constraint.
+
+### 100. Count both endpoints of a zero-based range
+
+After bit masks joined the threshold set, the RegExp peak moved from
+17 walks to 19, above 18 allowed. Doubling the number of values from
+zero through the old high bound gives a new bound of twice the old
+one plus one. This reaches an all-ones mask exactly from the previous
+mask. The probe met the limit at 18 walks. Rounding to another whole
+bit reached 16 but widened more ranges. The inclusive rule retains
+the smaller interval and needs no bit scan.

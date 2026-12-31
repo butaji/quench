@@ -212,10 +212,10 @@
 (def (join-exact! p l h s) (join-bounds! p l h s 0))
 ;; An increasing integer counter can otherwise visit every unrelated
 ;; comparison in the program. After its range opens, a unit step buys
-;; at least a doubling before asking for the next comparison.
+;; at least twice the number of values in [0,old] before rounding.
 (def (upper-step low old high)
   (if (and (< low old) (< high 0) (> old (- 0 HALF)) (= high (+ old 1)))
-    (min -1 (+ old old HALF)) high))
+    (min -1 (+ old old HALF 1)) high))
 ;; Nothing stands right above the whole numbers: who joins it keeps what else is known.
 (closed (join-bounds! p l h s widen)
   (if (and (not (load8 PROVING 0)) (u< (- p KNOWN) (* FACT-COUNT 56))) 0
