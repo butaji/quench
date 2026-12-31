@@ -10,8 +10,7 @@
 (ahead (js-mixed op (a val) (b val)) val (let (x (as-fraction a) y (as-fraction b)) (num-val (case op 0 (f+ x y) 1 (f* x y) (f- x y)))))
 (ahead (js-add-other (a val) (b val)) val (if (and (str? a) (str? b)) (str-join a b) (or (str? a) (str? b)) (js-add-str a b) (js-mixed 0 a b)))
 ;; Where nobody can see the form of a and b, one question answers for both: what is no float gives no number (NaN), and so does the result.
-(def (unseen? (a val) (b val)) (if (formless? a) 1 (formless? b) (float? a) 0))
-(def (number-at-once? (x num)) (f<= x x))
+(def (unseen? (a val) (b val)) (if (form-asked OF-FORMLESS a) 1 (form-asked OF-FORMLESS b) (float? a) 0))
 ;; In JavaScript a whole number and the same fraction are one value. So where a fraction is usual the sum is one on all ways, and no way joins that has another form.
 (def (fraction? (a val) (b val)) (and JS (= (facts-say F-FRACTION a b) 1)))
 (def (in-fractions k (a val) (b val)) val (num-val (num-op k (as-fraction a) (as-fraction b))))
@@ -21,28 +20,28 @@
 (def (lua-add (a val) (b val)) val
   (if (fraction? a b) (if (or (text? a) (text? b)) (js-add-str a b) (in-fractions A-ADD a b))
     (or (not JS) (ints? a b)) (arithmetic A-ADD a b)
-    (unseen? a b) (let (x (f+ (num-of a) (num-of b))) (if (number-at-once? x) (num-val x) (js-add-other a b)))
+    (unseen? a b) (let (x (f+ (num-of a) (num-of b))) (if (f<= x x) (num-val x) (js-add-other a b)))
     (and (float? a) (float? b)) (num-val (num-op A-ADD (num-of a) (num-of b)))
     (and (str? a) (str? b)) (str-join a b)
     (js-add-other a b)))
 (def (lua-sub (a val) (b val)) val
   (if (fraction? a b) (in-fractions A-SUB a b)
     (and JS (not (ints? a b)))
-      (if (unseen? a b) (let (x (f- (num-of a) (num-of b))) (if (number-at-once? x) (num-val x) (js-mixed 2 a b)))
+      (if (unseen? a b) (let (x (f- (num-of a) (num-of b))) (if (f<= x x) (num-val x) (js-mixed 2 a b)))
         (and (float? a) (float? b)) (num-val (num-op A-SUB (num-of a) (num-of b))) (js-mixed 2 a b))
     (arithmetic A-SUB a b)))
 (def (lua-mul (a val) (b val)) val (times 1 a b))
 (def (times signed (a val) (b val)) val
   (if (fraction? a b) (in-fractions A-MUL a b)
     (and JS (ints? a b)) (js-times signed (int-of a) (int-of b))
-    (and JS (unseen? a b)) (let (x (f* (num-of a) (num-of b))) (if (number-at-once? x) (num-val x) (js-mixed 1 a b)))
+    (and JS (unseen? a b)) (let (x (f* (num-of a) (num-of b))) (if (f<= x x) (num-val x) (js-mixed 1 a b)))
     (and JS (float? a) (float? b)) (num-val (num-op A-MUL (num-of a) (num-of b)))
     JS (js-mixed 1 a b)
     (arithmetic A-MUL a b)))
 (def (lua-div (a val) (b val)) val
   (if (and (not JS) (unseen? a b))
       (let (x (f/ (num-of a) (num-of b)))
-        (if (number-at-once? x) (num-val x) (ints? a b) (num-val (f/ (float (int-of a)) (float (int-of b)))) (arith A-DIV a b)))
+        (if (f<= x x) (num-val x) (ints? a b) (num-val (f/ (float (int-of a)) (float (int-of b)))) (arith A-DIV a b)))
     (or JS (and (float? a) (float? b))) (num-val (f/ (as-float a) (as-float b)))
     (ints? a b) (num-val (f/ (float (int-of a)) (float (int-of b))))
     (arith A-DIV a b)))
@@ -237,8 +236,9 @@
 (def (lua-index-inherited (t val) site) val
   (if (and (= (load8 site 24) MET-TEXTS) (!= (facts-say F-TURN t t) -1))
     (if (meets-text? t site) (class-slot t site) (index-learnt t site))
-    (from-class t site (and (!= (facts-say F-TURN t t) -1) (all-kinds? site 1)))))
-;; As many kinds have been met as sites are made for: their order says nothing any more, and one more look costs less than changing it.
+    (from-class t site (and JS (= (facts-say F-ALL-KINDS (val site) t) 1)))))
+;; As many kinds have been met as sites are made for, and they take turns: their order says nothing any more, and one more look costs less than changing it.
+;; Kinds that came one after the other, as while objects grow, take no turns: there the code made for the first leaves, and knows what it reads.
 (def (all-kinds? site n) (if (= n KINDS) 1 (following-site site) (all-kinds? (following-site site) (+ n 1)) 0))
 ;; What the sites behind the first say of T: one call, so that a place where a method is read grows by nothing.
 (closed (from-more (t val) site) val
@@ -252,7 +252,7 @@
 (def (from-class (t val) site more) val
   (if (and (matched-base t (load8 site 24)) (= (class-in t) (load2 site 18)) (stands?)) (class-slot t site)
       (and JS (!= (load8 site 24) NOTHING-MET) (& (load8 site 24) OF-FUNCTION) (behind-function? t site) (stands?)) (class-slot t site)
-      more (from-more t site)
+      (and JS more) (from-more t site)
     (index-learnt t site)))
 (def (behind-function? (t val) site) (let (o (owner-of t)) (and (matched-base o (met-word (load8 site 24))) (= (class-in o) (load2 site 18)))))
 (rare (index-behind (t val) site) val (lua-index-inherited t site))

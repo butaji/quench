@@ -284,6 +284,7 @@
         v)
     (= what F-ONE) (const (!= (load8 (equal-place F-ONE v 0) 0) 0) INT)
     (= what F-USUAL) (const (and (usual? (pointer (lo v))) (= (& (load1 (pointer (lo v)) 20) NIL-MET) 0)) INT)
+    (= what F-ALL-KINDS) (const (and JS (known v) (site-turns (pointer (lo v))) (all-kinds? (pointer (lo v)) 1)) INT)
     (= what F-TURN) (const (+ (load8 TURN 0) 1) INT)
     (= what F-CLASSED) (const 1 INT)
     (= what F-PART) (part-of v base)

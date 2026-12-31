@@ -52,7 +52,8 @@
                   (let (p (+ (int r) BYTES (& n -8)))
                     (store8 p 0 (| (load8 p 0) (<< w (<< (& n 7) 3)))))))
               (copy-over (+ (int r) BYTES n) (+ (int s) BYTES from) m)) r)))))
-(closed (str-join-raw (a val) (b val)) val
+;; Whether it keeps joins the program decides, so its rows stay; but nothing is won by opening them.
+(rare (str-join-raw (a val) (b val)) val
   (let (n (str-len a) m (str-len b) p (+ TEXTS-JOINED (* 24 (& (^ (>> (int a) 3) (>> (int b) 4)) (- MOST-JOINS 1)))))
     (if (= n 0) (known-as K-STR b) (= m 0) (known-as K-STR a)
       (not (joins-kept?)) (str-join-part a b 0 m)
