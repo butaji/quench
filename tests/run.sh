@@ -295,6 +295,10 @@ awk 'BEGIN {
 target/quench aot target/join.lua target/join
 check_output "join (then)" 16290 target/join 1
 check_output "join (else)" -16110 target/join 0
+# The index survives both early exit and normal completion.
+target/quench aot bench/primitives/orbit.lua target/orbit
+check_output "orbit (early exit)" 2 target/orbit 1
+check_output "orbit (mixed exits)" 242915 target/orbit 10000
 # One function can hold more different values than there were places for them.
 awk 'BEGIN { print "local t={}"; for (i=1;i<=8000;i++) printf "t[%d]=\"abc%d\"\n", i, i; print "print(#t, t[8000])" }' >target/many.lua
 target/quench aot target/many.lua target/many

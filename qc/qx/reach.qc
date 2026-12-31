@@ -582,17 +582,16 @@
     (if (pc-word? w) 1
       (or (= (& w 31) idx) (= (& (>> w 5) 31) idx)
           (= (& (>> w 10) 31) idx) (= (& (>> w 16) 31) idx)))))
-(def (body-clean q stop lo hi after idx)
+;; Only the fallthrough restores the final counter. An early exit would
+;; expose the number of rounds remaining instead of the current index.
+(def (body-clean q lo stop idx)
   (if (>= q stop) 1
     (let (w (load4 q 0))
-      (if (branch-word? w)
-          (let (to (branch-target q w))
-            (if (and (!= (& w 0xfc000000) 0x94000000)
-                     (or (and (>= to lo) (<= to hi)) (> to after)))
-                (body-clean (+ q 4) stop lo hi after idx)
-              0))
-        (if (uses-idx? w idx) 0
-          (if (no-control? w) (body-clean (+ q 4) stop lo hi after idx) 0))))))
+      (and (not (uses-idx? w idx))
+           (or (no-control? w)
+               (and (branch-word? w) (!= (& w 0xfc000000) 0x94000000)
+                    (let (to (branch-target q w)) (and (>= to lo) (<= to stop)))))
+           (body-clean (+ q 4) lo stop idx)))))
 (def (find-movz p lo idx)
   (if (< p lo) -1
     (let (w (load4 p 0))
@@ -633,7 +632,7 @@
       (let (start (& (>> (load4 mv 0) 5) 65535) final (+ lim (= cond 13)) count (- final start)
             gq (guard-target (+ mv 4) to idx lim))
         (if (and (> count 0) (>= gq -1) (or (= gq -1) (> (branch-target (+ gq 4) (load4 gq 4)) p)))
-          (if (body-clean to p to p (+ p 8) idx)
+          (if (body-clean to to p idx)
             (do
               (store4 mv 0 (| (& (load4 mv 0) 0xffe0001f) (<< count 5)))
               (if (>= gq 0) (patch-guard gq idx 13))
