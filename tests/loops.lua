@@ -246,3 +246,15 @@ do
   if i <= 2000 then k = 9 goto again end
   assert(large == 1000)
 end
+
+-- A fresh list can be born filled. A conditional write or a computed value still needs its loop.
+local function filled()
+  local t = {}
+  for i = 1, 513 do t[i] = "x" end
+  t[257] = "y"
+  assert(#t == 513 and t[1] == "x" and t[257] == "y" and t[513] == "x")
+  local u = {}
+  for i = 1, 9 do if i ~= 2 then u[i] = i end end
+  assert(u[1] == 1 and u[2] == nil and u[9] == 9)
+end
+for i = 1, 100 do filled() end

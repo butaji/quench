@@ -4,6 +4,8 @@
 ;; Where code made while the program runs is left: how many functions were on their way, and for each of them, the innermost first, where the
 ;; interpreter goes on 8 and its registers. A whole number that no register holds as a value yet is left as it is: the last word has a bit for each of them.
 (def MOST-LEFT-AT-ONCE 8)
+;; Keep the function number in one halfword. Short resumes then need only two nonzero halfwords.
+(def LEFT-FUNCTION 48)
 (def LEFT-ROOM (* 65 8))
 (def AS-NUMBERS (* 64 8))
 (room LEFT-FRAMES (* MOST-LEFT-AT-ONCE LEFT-ROOM))
@@ -69,7 +71,7 @@
             (make-store 23 base (+ 8 (<< r 3)) (if number (made-a v) v))
             (go (& bits (- bits 1)) (| numbers (<< number r))))
           (if numbers (make-store 23 base AS-NUMBERS (int-const numbers)))))
-      (make-store 23 base 0 (int-const (| (<< (origin (number-of-fn f)) 40) (<< i 8) d (if (and k (gives-first? (called-by pc))) 64 0))))
+      (make-store 23 base 0 (int-const (| (<< (origin (number-of-fn f)) LEFT-FUNCTION) (<< i 8) d (if (and k (gives-first? (called-by pc))) 64 0))))
       (left-at (act-behind t) (+ k 1)))))
 ;; T calls `arith` with its last two parameters. Known to be numbers they are of two kinds, always.
 (def (mixed-here? t u g) (let (n (fn-params (act-fn t))) (and (known-num? (value-of t (- n 1))) (known-num? (value-of t (- n 2))) (do (if u (left-marked (fn-rows (bound-to u)) g)) 1))))
@@ -109,9 +111,9 @@
   (let (from (+ LEFT-FRAMES (* k LEFT-ROOM)))
     (each-number from at number-left)
     (clear-bytes (+ from 8) (- LEFT-ROOM 8))
-    (if (< k (load8 OUTMOST-LEFT 0)) (let (next (+ from LEFT-ROOM)) (numbers-left (+ k 1) (- at (<< (fn-registers (fn (>> (load8 next 0) 40))) 3)))))))
+    (if (< k (load8 OUTMOST-LEFT 0)) (let (next (+ from LEFT-ROOM)) (numbers-left (+ k 1) (- at (<< (fn-registers (fn (>> (load8 next 0) LEFT-FUNCTION))) 3)))))))
 (closed (left-on k at n) val
-  (let (from (+ LEFT-FRAMES (* k LEFT-ROOM)) info (load8 from 0) body (fn (>> info 40)) size (<< (fn-registers body) 3) r (row-at (fn-rows body) (& (>> info 8) 0xffffffff)))
+  (let (from (+ LEFT-FRAMES (* k LEFT-ROOM)) info (load8 from 0) body (fn (>> info LEFT-FUNCTION)) size (<< (fn-registers body) 3) r (row-at (fn-rows body) (& (>> info 8) 0xffffffff)))
     (copy at (+ from 8) size)
     (each-number from at nothing-yet)
     (top-at (+ at size))
