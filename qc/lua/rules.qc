@@ -490,6 +490,13 @@
 ;; Table t instead of a step of 1: this loop puts something under each number from 1 on, and nobody sees t before it ends (`filling-loop`). So its list has
 ;; all its elements from the start.
 (def MOST-FILLED (<< 1 20))
+(def (lua-fill (b val) (t val) (v val)) val
+  (if (and (int? b) (u< (- (int48 b) 1) MOST-FILLED) (!= v 0))
+    (let (n (int48 b) bytes (+ 16 (<< n 3)) l (allocate K-ARRAY 2 bytes bytes))
+      (store8 l 8 n)
+      (rec go (i 1) (if (<= i n) (do (store8 (+ (int l) (<< i 3)) 8 v) (go (+ i 1)))))
+      (list-set t l) (val 0))
+    (first-filling b t (int-word 1))))
 (def (first-filling (b val) (t val) (a val)) val
   (if (not (int? b)) (for-first-other b (int-word 1) a)
     (let (n (int-of b))

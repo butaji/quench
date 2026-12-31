@@ -73,7 +73,7 @@
     111 (two-rows (just lua-mul) (as-b lua-add))
     112 (two-rows (just lua-add) (as-b lua-set-index))
     ;; What saves most steps in 991 Lua files of other programs, loops counting 5 times.
-    113 (if JS (three-rows (just js-next-key) (as-a lua-some) (as-a O-IF)) (four-rows (just lua-each) (as-a lua-first) (as-a lua-some) (as-a O-IF)))
+    113 (if JS (three-rows (just js-next-key) (as-a lua-some) (as-a O-IF)) (just lua-fill))
     114 (two-rows (just O-CONST) (as-b lua-pick))
     115 (four-rows (just O-CONST) (just O-CONST) (as-a lua-table) (just O-CONST))
     SQUARE-TEST (six-rows (as-a lua-mul) KEEP (as-b lua-add) (as-a O-CONST) (as-b lua-lt) (as-a O-IF))
@@ -335,6 +335,16 @@
       (and (= op O-MOVE) (= (row-a at) r)) (if (< (first-use f r (+ (row-number f at) 1) (fn-count f)) 0) (filling-loop f at (row-d at) homes) 0)
       (and (reads-reg? at r) (not (names-it? f at r))) 0
       (filling-loop f at r homes))))
+;; A single constant store covers the fresh list. Pass its value in the initial counter.
+(def (prepare-fill f at t)
+  (let (r (pointer (& at (- (<< 1 48) 1))) i (row-d r) start (- r (* 3 ROW)) c (+ r (* 4 ROW)) put (+ c ROW))
+    (store2 r 6 (>>> at 48))
+    (if (and (> start t) (= (row-op start) O-CONST) (= (row-d start) i)
+             (= (row-op (+ start ROW)) O-CONST) (= (row-d (+ start ROW)) (row-a r))
+             (= (row-op (- r ROW)) O-CONST) (!= (row-d (- r ROW)) i)
+             (= (- (row-place (- c ROW)) 4) (+ (row-number f c) 2))
+             (= (row-op c) O-CONST) (= (row-op put) lua-set-index) (= (row-d put) (row-d c)))
+      (do (store4 start 4 (pool-place c)) (store2 r 0 lua-fill)))))
 (closed (steps-made f fast steps)
   (let (mark (load8 OWN-AT 0) n (fn-count f) kept (fn-rows f) loops (= (step-word f) 1) rows (if (or fast (keeps-rows)) (if steps steps (row-room (* ROW n))) kept))
     ;; Until the first walk the step word is one only for a body containing a loop.
@@ -343,7 +353,7 @@
         (rec go (i 0)
           (if (< i n)
             (let (r (row-at kept i))
-              (if (= (row-op r) lua-table) (let (at (do (store8 HOME 0 0) (filling-loop f r (row-d r) 0))) (if at (store2 (pointer (& at (- (<< 1 48) 1))) 6 (>>> at 48)))))
+              (if (= (row-op r) lua-table) (let (at (do (store8 HOME 0 0) (filling-loop f r (row-d r) 0))) (if at (prepare-fill f at r))))
               (go (+ i (row-width r))))))))
     (if (not fast) (do (if (!= rows kept) (copy rows kept (* n ROW))) (jumps-aimed rows n) (store8 f 0 rows)))
     (steps-written f rows n (if (and fast loops) LOOPS-ONLY fast))
