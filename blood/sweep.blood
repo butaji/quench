@@ -69,7 +69,13 @@ fn Flags.fill(mut flags: Flags,start: u64,end: u64,stride: u64,value: bool) {
 }
 
 fn Table.fill(mut t: Table,start: u64,end: u64,stride: u64,value: bool) -> bool {
-    if t.array || !t.items.is_empty() { return false }
+    if t.backing != 0 { return false }
+    if t.array || !t.items.is_empty() {
+        if end > t.items.len() { return false }
+        let i = start
+        while i < end { t.items[i] = .Bool(value); i += stride }
+        return true
+    }
     if end > t.flags.count {
         if stride != 1 || start > t.flags.count || !t.fields.sparse.is_empty() { return false }
     }
@@ -78,15 +84,17 @@ fn Table.fill(mut t: Table,start: u64,end: u64,stride: u64,value: bool) -> bool 
 }
 
 fn VM.sweep(mut m: VM,frame: u64,s: Sweep) -> bool {
-    if m.js { return false }
     let .Num(first) = m.frames[frame].locals[s.counter] else { return false }
     let .Num(last) = evidence_value(s.limit,m.frames[frame].locals,.Nil) else { return false }
     let .Num(step) = evidence_value(s.stride,m.frames[frame].locals,.Nil) else { return false }
-    if step <= 0 || first <= s.subtract || first > last { return false }
+    if step <= 0 || first < s.subtract || first > last { return false }
     if last > std.i64.MAX-step { return false }
     let .Obj(id) = m.frames[frame].locals[s.table] else { return false }
-    let start = (first-s.subtract-1).to_u64()
-    let end = (last-s.subtract).to_u64()
+    if m.js && last+step > FACTOR_BOUND { return false }
+    let base: i64 = if m.heap[id].array { 0 } else { 1 }
+    if first-s.subtract < base { return false }
+    let start = (first-s.subtract-base).to_u64()
+    let end = (last-s.subtract-base).to_u64()+1
     if !m.heap[id].fill(start,end,step.to_u64(),s.value) { return false }
     m.frames[frame].locals[s.counter] = .Num(last+step-(last-first)%step)
     true

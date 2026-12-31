@@ -68,11 +68,12 @@ fn print_body(p: Program,b: Body,starts: Vec<bool>,functions: Vec<bool>,mut disp
     let i = start
     while i < end {
         if starts[i] { r.source.push("$i => {\n") }
-        if !p.js && starts[i] && compiler.sweep_goal(p.code,i) is .Some(s) { r.sweep_guard(s) }
+        let plan = compiler.plan(p,i)
+        if starts[i] && plan is .Some(.Fill(s)) { r.sweep_guard(s) }
         let op = p.code[i]
         if op is .Attempt(_) | .Finally(_,_) { dispatcher_entry(mut dispatch,i+1,start) }
         if op is .Finally(clean,_) { dispatcher_entry(mut dispatch,clean,start) }
-        if compiler.definition(p.code,i) is .Some(d) && straight(starts,i) {
+        if plan is .Some(.Scalar(d)) && straight(starts,i) {
             r.assignment(d,i)
             i += WINDOW-1
         } else { r.lower(op,i) }
@@ -119,7 +120,13 @@ fn print_main(p: Program) -> str {
         for v in values { s.push("${literal(v)},") }
         s.push("])\n")
     }
-    for t in p.strings.values { s.push("let _ = intern(mut p.strings,\"${escape(t)}\")\n") }
+    for i in 0..p.strings.values.len() {
+        if i%BLOCK_LIMIT == 0 { s.push("for t in [") }
+        s.push("\"${escape(p.strings.values[i])}\",")
+        if (i+1)%BLOCK_LIMIT == 0 || i+1 == p.strings.values.len() {
+            s.push("] { let _ = intern(mut p.strings,t) }\n")
+        }
+    }
     s.push("let m = init(mut p,std.os.args(),0)?\nlet _ = run(mut m,p,0,0)?\nstd.sys.Stdio.write_out(m.output)?\n}\n}\n")
     s
 }
@@ -128,7 +135,7 @@ fn emit_package(p: Program, dir: str) needs { std.sys.Fs } fails { std.sys.IoErr
     if std.sys.Fs.exists(dir)? { fail Fault { message: "output directory already exists" } }
     let root = if std.sys.Fs.exists("blood/package.blood")? { "blood" } else { "." }
     std.sys.Fs.make_dir_all(dir)?
-    for file in ["core","mix","sweep","staging","layout","patterns","dense","js_host","collect","machine","host","package","native"] {
+    for file in ["core","mix","gpc","sweep","staging","layout","patterns","dense","js_host","collect","machine","host","package","native"] {
         let t = std.sys.Fs.read_text("$root/$file.blood")?
         std.sys.write_text("$dir/$file.blood",t)?
     }

@@ -16,16 +16,10 @@ const WRITE: i32 = 2
 const PRIVATE_ANONYMOUS: i32 = 0x22
 const EXECUTE: i32 = 4
 
-fn Tier.select(mut t: Tier, code: Vec<Op>, mut bytes: Vec<u8>, mut compiler: AssignmentCompiler, i: u64) {
-    if compiler.sweep_goal(code,i) is .Some(s) {
-        t.traces.push(.Fill(s))
-        t.entries[i] = t.traces.len()
-        return
-    }
-    let .Some(definition) = compiler.definition(code,i) else { return }
-    let body = arithmetic(definition.operation)
-    t.traces.push(.Scalar(bytes.len(),definition))
-    t.entries[i] = t.traces.len()
+fn emit_native(mut bytes: Vec<u8>,plan: Plan) {
+    let .Scalar(p) = plan else { return }
+    if p.result != .Apply { return }
+    let body = arithmetic(p.definition.operation)
     // endbr64; mov rax,rdi
     let prefix: Vec<u8> = [0xf3,0x0f,0x1e,0xfa,0x48,0x89,0xf8]
     for b in prefix { bytes.push(b) }
@@ -33,24 +27,29 @@ fn Tier.select(mut t: Tier, code: Vec<Op>, mut bytes: Vec<u8>, mut compiler: Ass
     bytes.push(0xc3)
 }
 
-fn Tier.publish(mut t: Tier, code: Vec<Op>) needs { Native, std.Unsafe } {
+fn Tier.publish(mut t: Tier, p: Program) needs { Native, std.Unsafe } {
     t.enabled = false
     if !std.os.linux() || std.os.host_arch_raw() != .Some(.X86_64) { return }
     let bytes = Vec.new<u8>()
-    t.entries = Vec.filled<u64>(code.len(),0)
+    t.entries = Vec.filled<u64>(p.code.len(),0)
     let compiler = assignment_compiler()
-    for i in 0..code.len() {
-        t.select(code,mut bytes,mut compiler,i)
+    for i in 0..p.code.len() {
+        let .Some(plan) = compiler.plan(p,i) else { continue }
+        t.traces.push(Trace { offset: bytes.len(), plan })
+        t.entries[i] = t.traces.len()
+        emit_native(mut bytes,plan)
     }
+    if t.traces.is_empty() { t.entries.clear() }
     if bytes.is_empty() { return }
     let size = bytes.len()
     let addr = Native.allocate(0,size,READ | WRITE,
         PRIVATE_ANONYMOUS,-1,0)
-    if addr == std.u64.MAX || addr == 0 { return }
+    if addr == std.u64.MAX || addr == 0 { t.entries.clear(); return }
     let dst = std.ffi.MutPtr.from_raw<u8>(addr)
     for i in 0..size { dst.write_at(i,bytes[i]) }
     if Native.protect(addr,size,READ | EXECUTE) != 0 {
         let _ = Native.release(addr,size)
+        t.entries.clear()
         return
     }
     t.address = addr
@@ -67,14 +66,16 @@ fn Tier.close(mut t: Tier) needs { Native } {
 fn VM.trace(mut m: VM,frame: u64,ip: u64) -> u64 needs { Native, std.Unsafe } {
     let id = m.tier.entries[ip]
     if id == 0 { return ip }
-    match m.tier.traces[id-1] {
+    let trace = m.tier.traces[id-1]
+    match trace.plan {
         .Fill(s) => if m.sweep(frame,s) { s.exit } else { ip },
-        .Scalar(offset,d) => {
-            let .Num(a) = evidence_value(d.gap.left,m.frames[frame].locals,.Nil) else { return ip }
-            let .Num(b) = evidence_value(d.gap.right,m.frames[frame].locals,.Num(a)) else { return ip }
-            if m.js && !exact_js(d.operation,a,b) { return ip }
-            let n = Native.evaluate(m.tier.address+offset,a,b)
-            m.frames[frame].locals[d.destination] = .Num(n)
+        .Scalar(p) => {
+            let n = match p.enter(m.frames[frame].locals) {
+                .Fallback => return ip,
+                .Return(value) => value,
+                .Apply(a,b) => Native.evaluate(m.tier.address+trace.offset,a,b)
+            }
+            m.frames[frame].locals[p.definition.destination] = .Num(n)
             ip+WINDOW
         }
     }

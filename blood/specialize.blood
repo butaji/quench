@@ -80,12 +80,22 @@ fn evidence_source(e: Evidence,first: str) -> str {
         .SameAsLeft => first.clone(), .Blocked => { assert false; "" }
     }
 }
-fn Residual.assignment(mut r: Residual,d: Definition,i: u64) {
+fn reduction_source(reduction: Reduction) -> str {
+    if reduction is .Constant(n) { return "Reduction.Constant($n)" }
+    "$reduction"
+}
+
+fn Residual.assignment(mut r: Residual,p: ArithmeticPlan,i: u64) {
+    let d = p.definition
     let a = "a$i"
     let left = evidence_source(d.gap.left,a)
-    r.source.push("let $a = $left\n")
-    let b = evidence_source(d.gap.right,a)
-    r.source.push("let v$i = calculate(mut m.pool,m.js,${d.operation},$a,$b)?\n")
+    let right = evidence_source(d.gap.right,a)
+    let alias = d.gap.right == .SameAsLeft
+    let result = reduction_source(p.result)
+    r.source.push("let $a = $left\nlet b$i = $right\n")
+    r.source.push("let v$i = match arithmetic_path($a,b$i,$alias,${p.guard},$result) {\n")
+    r.source.push(".Return(n) => V.Num(n), .Apply(x,y) => V.Num(integer_op(${d.operation},x,y)),\n")
+    r.source.push(".Fallback => calculate(mut m.pool,m.js,${d.operation},$a,b$i)? }\n")
     r.source.push("m.frames[frame].locals[${d.destination}] = v$i\n")
 }
 

@@ -61,6 +61,11 @@ fn number(v: V) -> i64 fails { Fault } {
 }
 
 @overflow(wrap)
+fn integer_op(op: Binary,x: i64,y: i64) -> i64 {
+    match op { .Add => x+y, .Sub => x-y, .Mul => x*y, _ => { assert false; 0 } }
+}
+
+@overflow(wrap)
 fn calculate(mut pool: Pool, js: bool, op: Binary, a: V, b: V) -> V fails { Fault } {
     if js && (op == .And || op == .Or || op == .Xor || op == .Shr || op == .Shl || op == .Unsigned) {
         return js_bits(op,as_float(a)?,as_float(b)?)
@@ -89,7 +94,7 @@ fn calculate(mut pool: Pool, js: bool, op: Binary, a: V, b: V) -> V fails { Faul
         return floating(op,x.to_f64(),y.to_f64())?
     }
     match op {
-        .Add => .Num(x + y), .Sub => .Num(x - y), .Mul => .Num(x * y),
+        .Add | .Sub | .Mul => .Num(integer_op(op,x,y)),
         .And => .Num(x & y), .Or => .Num(x | y), .Xor => .Num(x ^ y), .Shr => .Num(x >> (y & 31)),
         .Lt => .Bool(x < y), .Le => .Bool(x <= y), .Gt => .Bool(x > y), .Ge => .Bool(x >= y),
         .Mod if y != 0 => {

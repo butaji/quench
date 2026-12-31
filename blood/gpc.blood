@@ -1,0 +1,118 @@
+namespace quench
+
+// Predicate knowledge for the integer assignment fragment. Each bit denotes
+// a whole interval inside the exact JS factor bound. Unrestricted operands
+// need no range test (Lua integers, constants, or an already checked alias).
+const NEGATIVE: u8 = 1
+const ZERO: u8 = 2
+const POSITIVE: u8 = 4
+const FACTORS: u8 = NEGATIVE | ZERO | POSITIVE
+const UNRESTRICTED: u8 = std.u8.MAX
+
+@derive(Copy, Eq, Show)
+struct ArithmeticGuard {
+    left: u8 = UNRESTRICTED, right: u8 = UNRESTRICTED, product: bool = false
+}
+
+@derive(Copy, Eq, Show)
+enum Reduction { Fallback, Constant(i64), Left, Right, Apply }
+
+@derive(Copy, Eq, Show)
+struct ArithmeticPlan { definition: Definition, guard: ArithmeticGuard, result: Reduction }
+
+@derive(Copy, Eq, Show)
+enum ArithmeticPath { Fallback, Return(i64), Apply(i64,i64) }
+
+fn js_guard(op: Binary) -> ArithmeticGuard {
+    ArithmeticGuard { left: FACTORS, right: FACTORS, product: op == .Mul }
+}
+
+fn sign_class(x: i64) -> u8 {
+    if x < 0 { NEGATIVE } else if x == 0 { ZERO } else { POSITIVE }
+}
+
+fn admits(mask: u8,x: i64) -> bool {
+    if mask == UNRESTRICTED { return true }
+    if x < -FACTOR_BOUND || x > FACTOR_BOUND { return false }
+    mask == FACTORS || (mask & sign_class(x)) != 0
+}
+
+fn accepts(g: ArithmeticGuard,x: i64,y: i64) -> bool {
+    if !admits(g.left,x) || !admits(g.right,y) { return false }
+    !g.product || !((x < 0 && y == 0) || (x == 0 && y < 0))
+}
+
+// Split the unknown factor by sign. The guard has constant truth throughout
+// each interval, so join all successful paths by union, preserving holes.
+fn compatible_factors(g: ArithmeticGuard,known: i64) -> u8 {
+    let mask = 0u8
+    for sample in [-1i64,0i64,1i64] {
+        if accepts(g,known,sample) { mask = mask | sign_class(sample) }
+    }
+    mask
+}
+
+fn Definition.requirements(d: Definition,js: bool) -> Option<ArithmeticGuard> {
+    if !js { return .Some(ArithmeticGuard {}) }
+    let g = js_guard(d.operation)
+    let a = d.gap.left
+    let b = d.gap.right
+    if a is .Known(x) && b is .Known(y) {
+        if !accepts(g,x,y) { return .None }
+        return .Some(ArithmeticGuard {})
+    }
+    if b == .SameAsLeft { return .Some(ArithmeticGuard { left: FACTORS }) }
+    let known = if a is .Known(_) { a } else { b }
+    let .Known(n) = known else { return .Some(g) }
+    let mask = compatible_factors(g,n)
+    if mask == 0 { return .None }
+    if a == known { return .Some(ArithmeticGuard { right: mask }) }
+    .Some(ArithmeticGuard { left: mask })
+}
+
+fn Definition.reduce(d: Definition) -> Reduction {
+    let a = d.gap.left
+    let b = d.gap.right
+    if a is .Known(x) && b is .Known(y) {
+        let pool = Pool {}
+        let .Ok(.Num(n)) = try calculate(mut pool,false,d.operation,.Num(x),.Num(y)) else { return .Fallback }
+        return .Constant(n)
+    }
+    match d.operation {
+        .Sub if b == .SameAsLeft => .Constant(0),
+        .Add | .Sub if b == .Known(0) => .Left,
+        .Add if a == .Known(0) => .Right,
+        .Mul if a == .Known(0) || b == .Known(0) => .Constant(0),
+        .Mul if a == .Known(1) => .Right,
+        .Mul if b == .Known(1) => .Left,
+        _ => .Apply
+    }
+}
+
+fn Definition.specialize(d: Definition,js: bool) -> ArithmeticPlan {
+    let .Some(guard) = d.requirements(js) else {
+        return ArithmeticPlan { definition: d, guard: ArithmeticGuard {}, result: .Fallback }
+    }
+    ArithmeticPlan { definition: d, guard, result: d.reduce() }
+}
+
+fn ArithmeticPlan.enter(p: ArithmeticPlan,locals: Vec<V>) -> ArithmeticPath {
+    let gap = p.definition.gap
+    let left = evidence_value(gap.left,locals,.Nil)
+    let right = evidence_value(gap.right,locals,left)
+    arithmetic_path(left,right,gap.right == .SameAsLeft,p.guard,p.result)
+}
+
+fn arithmetic_path(left: V,right: V,alias: bool,guard: ArithmeticGuard,result: Reduction) -> ArithmeticPath {
+    let .Num(a) = left else { return .Fallback }
+    let b = a
+    if !alias {
+        let .Num(n) = right else { return .Fallback }
+        b = n
+    }
+    if !accepts(guard,a,b) { return .Fallback }
+    match result {
+        .Fallback => .Fallback, .Constant(n) => .Return(n),
+        .Left => .Return(a), .Right => .Return(b), .Apply => .Apply(a,b)
+    }
+}

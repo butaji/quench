@@ -37,16 +37,27 @@ fn evidence_value(e: Evidence,locals: Vec<V>,left: V) -> V {
 // in a JS double. Outside the proof domain JS uses its floating semantics.
 const FACTOR_BOUND: i64 = 1 << 26
 fn exact_js(op: Binary,x: i64,y: i64) -> bool {
-    if op == .Mul && ((x < 0 && y == 0) || (x == 0 && y < 0)) { return false }
-    x >= -FACTOR_BOUND && x <= FACTOR_BOUND && y >= -FACTOR_BOUND && y <= FACTOR_BOUND
+    accepts(js_guard(op),x,y)
+}
+
+@derive(Copy,Show)
+enum Plan { Scalar(ArithmeticPlan), Fill(Sweep) }
+
+// The entire decision is made before selecting the execution mechanism.
+// A failed proof leaves the normalized operation in place.
+fn AssignmentCompiler.plan(mut c: AssignmentCompiler,p: Program,i: u64) -> Option<Plan> {
+    if c.sweep_goal(p.code,i) is .Some(s) { return .Some(.Fill(s)) }
+    let .Some(d) = c.definition(p.code,i) else { return .None }
+    let arithmetic = d.specialize(p.js)
+    if arithmetic.result == .Fallback { return .None }
+    .Some(.Scalar(arithmetic))
 }
 
 fn explain(p: Program) -> str {
     let output = ""
     let compiler = assignment_compiler()
     for i in 0..p.code.len() {
-        if compiler.sweep_goal(p.code,i) is .Some(s) { output.push("$i $s\n") }
-        if compiler.definition(p.code,i) is .Some(definition) { output.push("$i $definition\n") }
+        if compiler.plan(p,i) is .Some(plan) { output.push("$i $plan\n") }
     }
     output
 }

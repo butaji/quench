@@ -2,7 +2,7 @@ namespace quench
 fn run(mut m: VM, p: Program, frame: u64, start: u64) -> V needs { Native, std.Unsafe } fails { Fault } {
     let ip = start
     while true {
-        if m.tier.address != 0 {
+        if !m.tier.entries.is_empty() {
             let next = m.trace(frame,ip)
             if next != ip { ip = next; continue }
         }
@@ -23,7 +23,7 @@ fn run(mut m: VM, p: Program, frame: u64, start: u64) -> V needs { Native, std.U
             },
             .Ret => return m.pop(),
             .Jump(to) => {
-                if to < ip && m.tier.enabled { m.tier.publish(p.code) }
+                if to < ip && m.tier.enabled { m.tier.publish(p) }
                 ip = to
             },
             .Unless(to) => { if m.test_top(false,false) { ip = to } },

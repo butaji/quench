@@ -218,3 +218,31 @@ test "discarded updates across branches keep expression-valued stores intact" {
         assert evaluate(src,true,true)? == "2\n4\n4\n"
     }
 }
+
+test "frontends share induction, reduction and fallback" {
+    provide { Native, std.Unsafe } {
+        for js in [false,true] {
+            let src = if js {
+                "var x=1; var a=[]; a[0]=true; a[1]=true; a[2]=true; var i=0; while(i<=2){a[i]=false;i++;} x=x-x; print(x); print(a[2]);"
+            } else {
+                "local x=1 local a={true,true,true} local i=1 while i<=3 do a[i]=false i=i+1 end x=x-x print(x) print(a[2])"
+            }
+            let p = compile(src,js)?
+            let report = explain(p)
+            assert report.contains("Reduction.Constant")
+            assert report.contains("Sweep")
+            let output = print_run(p)
+            assert output.contains("arithmetic_path(")
+            assert output.contains("m.sweep(")
+            assert evaluate(src,js,true)? == "0\nfalse\n"
+            assert evaluate(src,js,false)? == "0\nfalse\n"
+        }
+    }
+}
+
+test "specialized string addition falls back in JS" {
+    provide { Native, std.Unsafe } {
+        let src = "var x='a'; var i=0; while(i<3){x=x+0; i++;} print(x);"
+        assert evaluate(src,true,true)? == "a000\n"
+    }
+}

@@ -1,0 +1,78 @@
+namespace quench
+
+test "GPC staged zero product keeps the signed zero path" {
+    let c = assignment_compiler()
+    let slot = Slot { depth: 0, index: 0 }
+    let code: Vec<Op> = [.Load(slot),.Push(.Num(0)),.Calc(.Mul),.Store(slot)]
+    let .Some(d) = c.definition(code,0) else { assert false; return }
+    let p = d.specialize(true)
+    assert p.result == .Constant(0)
+    assert p.guard.left == (ZERO | POSITIVE)
+    assert p.enter([.Num(0)]) == .Return(0)
+    assert p.enter([.Num(FACTOR_BOUND)]) == .Return(0)
+    assert p.enter([.Num(-1)]) == .Fallback
+    assert p.enter([.Num(FACTOR_BOUND+1)]) == .Fallback
+    assert p.enter([real(-0.0)]) == .Fallback
+    assert d.specialize(false).enter([.Num(-1)]) == .Return(0)
+    let pool = Pool {}
+    let .Ok(z) = try calculate(mut pool,true,.Mul,.Num(-1),.Num(0)) else { assert false; return }
+    assert z == real(-0.0)
+}
+
+test "GPC joins both nonzero intervals and preserves an interior hole" {
+    let gap = goal_gap(.Known(-2),.Read(0))
+    let p = Definition { operation: .Mul, destination: 0, gap }.specialize(true)
+    assert p.guard.right == (NEGATIVE | POSITIVE)
+    assert p.enter([.Num(-3)]) == .Apply(-2,-3)
+    assert p.enter([.Num(0)]) == .Fallback
+    assert p.enter([.Num(3)]) == .Apply(-2,3)
+}
+
+test "GPC discharges aliases but retains the dynamic type proof" {
+    let gap = goal_gap(.Read(0),.Read(0))
+    let p = Definition { operation: .Sub, destination: 0, gap }.specialize(true)
+    assert p.result == .Constant(0)
+    assert p.guard == ArithmeticGuard { left: FACTORS }
+    assert p.enter([.Num(7)]) == .Return(0)
+    assert p.enter([.Num(FACTOR_BOUND+1)]) == .Fallback
+    assert p.enter([.Nil]) == .Fallback
+    assert p.enter([real(1.0)]) == .Fallback
+}
+
+fn check_path(operation: Binary,gap: Gap,x: i64,y: i64,expected: V) {
+    let d = Definition { operation, destination: 0, gap }
+    let path = d.specialize(true).enter([.Num(x),.Num(y)])
+    match path {
+        .Return(n) => assert expected == .Num(n),
+        .Apply(a,b) => {
+            assert a == x && b == y
+            assert expected is .Num(_)
+        },
+        .Fallback => assert expected is .Float(_)
+    }
+}
+
+test "GPC specialization agrees with calculate across binding times and endpoints" {
+    let pool = Pool {}
+    let values = [-FACTOR_BOUND-1,-FACTOR_BOUND,-1i64,0i64,1i64,FACTOR_BOUND,FACTOR_BOUND+1]
+    let ops: Vec<Binary> = [.Add,.Sub,.Mul]
+    for op in ops {
+        for x in values {
+            for y in values {
+                let .Ok(v) = try calculate(mut pool,true,op,.Num(x),.Num(y)) else { assert false; return }
+                check_path(op,goal_gap(.Known(x),.Known(y)),x,y,v)
+                check_path(op,goal_gap(.Known(x),.Read(1)),x,y,v)
+                check_path(op,goal_gap(.Read(0),.Known(y)),x,y,v)
+                check_path(op,goal_gap(.Read(0),.Read(1)),x,y,v)
+                if x == y { check_path(op,goal_gap(.Read(0),.Read(0)),x,y,v) }
+            }
+        }
+    }
+}
+
+test "GPC constant folding inherits Lua wrapping arithmetic" {
+    let gap = goal_gap(.Known(std.i64.MAX),.Known(1))
+    let d = Definition { operation: .Add, destination: 0, gap }
+    assert d.specialize(false).result == .Constant(std.i64.MIN)
+    assert d.specialize(true).result == .Fallback
+}
