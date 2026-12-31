@@ -16,7 +16,7 @@
 (def (left-marked r g) (let (b (left-bit r g) w (left-word b)) (store8 w 0 (| (load8 w 0) (<< 1 (& b 63))))))
 ;; The interpreter walks a copy of the rows.
 (def (row-walked f r) (+ (steps-of f) (- r (fn-rows f))))
-(rare (nil-in-row (t val) (k val) pc) val (do (left-marked pc index-missed) (or-missed t k (val 0))))
+(rare (beside-in-row (t val) i pc) val (let (v (beside t i)) (do (if (not v) (left-marked pc beside)) v)))
 (def (left-marked? r g) (let (b (left-bit r g)) (& (>> (load8 (left-word b) 0) (& b 63)) 1)))
 ;; So does one at whose name the interpreter has met a new field, something that is no table, or objects of many layouts.
 (def (usual? site) (and (not (site-turns site)) (< (& (load1 site 20) (- NIL-MET 1)) 4)))
@@ -38,7 +38,7 @@
 (closed (left-before? n f r g x)
   (let (site (site-before f r))
     (if (or (and (= n 0) (or (= g beside) (= g set-beyond) (= g list-ends)) (some-row f 0 indexed-store?)) (and site (!= g nameless) (not (usual? site))) (settled-down? (if n n (load4 OSR-LEFT 4)) g)) 1
-      (or (left-marked? (left-row f r g) g) (left-marked? (fn-rows f) g) (and (or (= g beside) (= g index-missed)) (left-marked? (row-walked f r) index-missed)) (and (= g list-ends) (list-once-ended? x) (do (left-marked r g) 1))))))
+      (or (left-marked? (left-row f r g) g) (left-marked? (fn-rows f) g) (and (or (= g beside) (= g index-missed)) (left-marked? (row-walked f r) beside)) (and (= g list-ends) (list-once-ended? x) (do (left-marked r g) 1))))))
 ;; Nothing stands under a name: code that doesn't answer nil by itself there yet will do so. If it did, this was a rarer case, which is kept.
 (def FIRST-NIL 1)
 (def (left-for f r g) (let (site (if (= g nameless) (site-before f r) 0)) (if (and site (not (& (load1 site 20) NIL-MET))) FIRST-NIL (max g 0))))

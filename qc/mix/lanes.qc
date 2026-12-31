@@ -20,7 +20,7 @@
 (def (grows-by f r i)
   (let (q (at-lane i) k (if (= (row-op q) 1) (written-by (row-a q) 0 (fn-count f)) i) s (at-lane (max k 0)))
     (if (and (>= k 0) (= (row-op s) 24) (= (row-a s) r) (constant-lane? f (row-b s))) (lane-constant f (row-b s)) 0)))
-(def (all-writes f r from to ok) (rec go (i from) (or (>= i to) (and (or (not (and (writes (lane-op i)) (= (row-d (at-lane i)) r))) (call ok f r i)) (go (+ i 1))))))
+(rare (all-writes f r from to ok) (rec go (i from) (or (>= i to) (and (or (not (and (writes (lane-op i)) (= (row-d (at-lane i)) r))) (call ok f r i)) (go (+ i 1))))))
 (def (by-one f r i) (= (grows-by f r i) 1))
 (def (upward f r i) (> (grows-by f r i) 0))
 ;; Before the one `again` lies, first of its `if`, the way of those who leave.

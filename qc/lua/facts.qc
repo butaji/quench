@@ -206,7 +206,7 @@
       (and (or (table-being s) (list-being s)) (gone! (fact-place s GOT-AWAY)))
         (do (store8 (+ LOST (<< (load8 LOST-COUNT 0) 3)) 0 s) (store8 LOST-COUNT 0 (+ (load8 LOST-COUNT 0) 1))
             (news! (fact-place 0 EVERY))))))
-(def (join! p l h s) (if (and (>= l 0) (> h 0) (<= h BELOW-TAG)) (joined! p (min l 1) BELOW-TAG s) (joined! p l h s)))   ; objects move
+(rare (join! p l h s) (if (and (>= l 0) (> h 0) (<= h BELOW-TAG)) (joined! p (min l 1) BELOW-TAG s) (joined! p l h s)))   ; objects move
 ;; Once all is proved the facts stay as they are, so that no function finds less than the one before it.
 (def (joined! p l h s) (join-bounds! p l h s 1))
 (def (join-exact! p l h s) (join-bounds! p l h s 0))
@@ -290,7 +290,7 @@
       (let (p (fact-of-both m INDEXED))
         (and (some? p) (not (lost? m)) (not (some? (fact-of-both m ANY-KEY))) (>= (load8 p 16) (- LIST-BASE HALF)) (<= (load8 p 24) (- MOST-WITHIN JS HALF))))))
 ;; A reserved element can still be absent when __newindex receives the write.
-(def (redirected? m) (and (not JS) (table-being m) (let (meta (fact-of-both m META)) (and (holds? m META) (not (lacks? (being-in meta) (int (loadv ROOTS R-NEWINDEX))))))))
+(rare (redirected? m) (and (not JS) (table-being m) (let (meta (fact-of-both m META)) (and (holds? m META) (not (lacks? (being-in meta) (int (loadv ROOTS R-NEWINDEX))))))))
 (closed (room-within m)
   (let (p (fact-of-both m INDEXED) b0 (base-0? m) most (+ (load8 p 24) HALF (if b0 1 JS)))
     (if (indexed-within? m)
@@ -300,7 +300,7 @@
                     (and (no-nil? m ELEMENT) (= (load8 (fact-of-both m COVER) 24) most)))))
          (if b0 BASE-0 0))
       (some? (fact-of-both m ELEMENT)) (+ (with-room (max FIRST-ROOM (made-count m)) 0) MAY-MOVE) 0)))
-(def (list-within m) (if (load8 PROVING 0) 0 (let (l (layout-in m)) (if (= l 0) 0 (more-behind l)))))
+(rare (list-within m) (if (load8 PROVING 0) 0 (let (l (layout-in m)) (if (= l 0) 0 (more-behind l)))))
 ;; What f says of each of s if all say the same, or -1.
 (def (same-in-all s f)
   (if (own-tables? s) (rec go (i (- (many-in s) 1) x (call f (being-at s 0))) (if (or (< i 1) (= x -1)) x (= x (call f (being-at s i))) (go (- i 1) x) -1)) -1))
@@ -628,7 +628,7 @@
 (def (metatable-now m l) (if (> (load8 l 80) 0) (store8 l 80 (to-now (load8 l 80)))))
 ;; A table that is there already, not one that the program will make. Once it has moved, its header says only where to.
 (def (from-before? m) (u< (- (>> m 8) (load8 HEAP 16)) (load8 HEAP 24)))
-(def (layout-in m) val (let (at (pointer (>> m 8))) (val (if (from-before? m) (& (load8 at 8) LOW-48) (load8 (fact-of-both m BIRTH) 16)))))
+(rare (layout-in m) val (let (at (pointer (>> m 8))) (val (if (from-before? m) (& (load8 at 8) LOW-48) (load8 (fact-of-both m BIRTH) 16)))))
 ;; 0: k stands in none of the tables s, p: at place p of each, -1: only the run can tell
 ;; (nor may the program know where __newindex stands: who writes it has more to do)
 ;; below -1: it stands as a number behind the slots of each, above 32 bits: at this address
@@ -648,7 +648,7 @@
 (def NOTHING (| K-LIST 512))
 (def REST 63) (def FIRST-ITEM 64)
 (def (list-being s) (and (= (& s 255) K-LIST) (one-of s)))
-(def (many? s lo hi) (and (>= hi (<< T-MANY TAG)) (< lo (<< T-BOOL TAG)) (>= s PLAIN-VALUE) (or (< s 0) (some-of s may-be-list))))
+(rare (many? s lo hi) (and (>= hi (<< T-MANY TAG)) (< lo (<< T-BOOL TAG)) (>= s PLAIN-VALUE) (or (< s 0) (some-of s may-be-list))))
 (def (may-be-list m) (or (= m 0) (= m ANYTHING) (= (& m 255) K-LIST)))
 (def (join-item! p l i)
   (let (q (fact-of-both l (+ FIRST-ITEM i)))
@@ -1144,7 +1144,7 @@
     (not (and (table-being s) (= k (int (loadv ROOTS R-INDEX))))) (one-away s 0)))
 (def (got-away x) (away (seen-what x)))
 ;; Metatable m may have more in it than __index. A table can be called only if it has a method for that.
-(def (some-of s f) (rec go (i 0) (and (< i (many-in s)) (or (call f (being-at s i)) (go (+ i 1))))))
+(rare (some-of s f) (rec go (i 0) (and (< i (many-in s)) (or (call f (being-at s i)) (go (+ i 1))))))
 ;; The two methods that files have do nothing but what is known of them.
 (def (callable? o) (or (= o 0) (= o ANYTHING) (and (is-function o) (not (and (one-of o) (case (>> o 8) (lib-file-text lib-file-shut) 1 0))))))
 (closed (methods? m)
@@ -1303,7 +1303,7 @@
         (if (= f 0) (join-any! p) (<= (fn-lo (fn f)) (fn-hi (fn f))) (let (s (what-given (fn f)) lo (fn-lo (fn f)) hi (fn-hi (fn f))) (if all (join! p lo hi s) (join-pick! p s lo hi 0))))
         (any-name? f)
         (done-with f t i n))))
-(def (args-away t i n) (rec go (k 1) (if (<= k (if (< n 0) 1 n)) (do (got-away (argument t i k)) (go (+ k 1))))))
+(rare (args-away t i n) (rec go (k 1) (if (<= k (if (< n 0) 1 n)) (do (got-away (argument t i k)) (go (+ k 1))))))
 
 ;; What it gave: v, with all that is known of it, or NEVER: nobody gets here, as far as is known by now.
 ;; The function K (0..3) of at most 4 that s stands for, or -1.
@@ -1393,7 +1393,7 @@
     (rec go (i 0) (if (< i (many-in s)) (do (if (and (table-being (being-at s i)) (not (some? (fact-of-both (being-at s i) (made-with k))))) (join! (fact-place (being-at s i) k) 0 0 NIL)) (go (+ i 1)))))))
 (def (object-behind s k) (let (o (if s (one-behind s (key-in k)) -1)) (if (= o -1) (const -1 INT) (settled o INT))))
 ;; Tables that this program makes, and nobody else can write to.
-(def (own-tables? s) (and (one-of s) (rec go (i 0) (or (= i (many-in s)) (and (table-being (being-at s i)) (not (lost? (being-at s i))) (go (+ i 1)))))))
+(rare (own-tables? s) (and (one-of s) (rec go (i 0) (or (= i (many-in s)) (and (table-being (being-at s i)) (not (lost? (being-at s i))) (go (+ i 1)))))))
 ;; Two names may prefer the same slot. A write to one without a place can grow the table.
 (def (displaced k x) (let (m (load8 x 0)) (if (and (holds? m k) (= (place-under m k) 0)) (store8 x 8 1))))
 (def (fixed-names? m)

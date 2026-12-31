@@ -1009,7 +1009,7 @@
 (def JOINED 104)
 (room UNPARTED 8)
 ;; Two joins from one row, for the answers yes and no, move on together: word 88 is the other one.
-(def (moves-on now) (let (k (load8 UNPARTED 0)) (do (if k (do (moved-on k) (if (load8 k 88) (moved-on (load8 k 88))))) (store8 UNPARTED 0 now) k)))
+(rare (moves-on now) (let (k (load8 UNPARTED 0)) (do (if k (do (moved-on k) (if (load8 k 88) (moved-on (load8 k 88))))) (store8 UNPARTED 0 now) k)))
 (def (moved-on k) (do (store8 k 0 (trail)) (store8 k 40 (rows)) (store8 k 64 (load8 ENTRY-COUNT 0))))
 (def (come-to? k) (or (load8 k 16) (and (load8 k 88) (load8 (load8 k 88) 16))))
 (def (join t)

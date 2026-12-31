@@ -178,7 +178,7 @@
         (compile-live n at)))))
 
 ;; What classes hold has changed: code that counts on it isn't entered any more, and is made again soon. Where it still runs it leaves.
-(def (compiled? n) (and (alias-of n) (!= (fn-code (fn n)) (code-of lua-enter)) (!= (fn-code (fn n)) (code-of lua-walk))))
+(rare (compiled? n) (and (alias-of n) (!= (fn-code (fn n)) (code-of lua-enter)) (!= (fn-code (fn n)) (code-of lua-walk))))
 (def (few-entry n) (code-of (+ FEW-GIVEN (fn-params (fn n)))))
 ;; Of versions (lua/facts.qc, lua/compiler.qc):
 ;; One version per function number. Original and next number (zero for self and none),

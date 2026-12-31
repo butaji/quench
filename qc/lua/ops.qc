@@ -117,7 +117,8 @@
   (if (not (table? t)) (beyond-index t k)
     (let (known (facts-say F-PLACE k t))
       (if (!= known -1) (index-known t k known)
-        (int? k) (let (i (list-index k) list (list-of t) v (if (u< i (list-count-known t list)) (told (under-key ELEMENT) (at list (+ i 1)) t) (beside t i))) (if v v pc (nil-in-row t k pc) (or-missed t k v)))
+        (int? k) (let (i (list-index k) list (list-of t))
+                   (or-missed t k (if (u< i (list-count-known t list)) (told (under-key ELEMENT) (at list (+ i 1)) t) pc (beside-in-row t i pc) (beside t i))))
         (index-non-int t k)))))
 ;; A name remembers shared layouts only. Slot numbers fit in two bytes (MOST-SHARED).
 ;; Direct layout at 8, slot at 16. Inherited layout at 24, class at 18, method cell at 32.
