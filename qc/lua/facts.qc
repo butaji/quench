@@ -306,6 +306,11 @@
   (if (own-tables? s) (rec go (i (- (many-in s) 1) x (call f (being-at s 0))) (if (or (< i 1) (= x -1)) x (= x (call f (being-at s i))) (go (- i 1) x) -1)) -1))
 (def (list-stands m) (let (w (list-within m)) (if (or (< w FULL) (& w MAY-MOVE)) -1 (list-from (layout-in m)))))
 (def (inside-in m) (let (l (layout-in m)) (if (= l 0) INSIDE (inside-of l))))
+;; 1 if every table of s keeps its metatable in its last word (its layout says OWN-META), 0 if none does, -1 if they differ or some is no table.
+(def (own-meta-in m) (if (table-being m) (let (l (layout-in m)) (and l (= (load8 l 80) OWN-META))) -1))
+(def (own-meta-of s)
+  (rec go (i (- (many-in s) 1) x (if (many-in s) (own-meta-in (being-at s 0)) -1))
+    (if (or (< i 1) (= x -1)) x (= x (own-meta-in (being-at s i))) (go (- i 1) x) -1)))
 (def (full-count m) (let (w (list-within m)) (if (& w FULL) (>> w 8) -1)))
 ;; Those that a list has from the start are nil until they are written, but for what its constructor puts there.
 (def (all-filled? m) (<= (full-count m) (load8 (fact-of-both m COVER) 24)))
@@ -1302,6 +1307,7 @@
 ;; Is v a whole number that no register holds as a word yet?
 (def (unwritten? v) (and (formed v) (= (of-form (made-b v)) (of-form int-val)) (not (written-reg v))))
 (closed (heard what v base)
+  (if (= what F-OWN-META) (if (load8 PROVING 0) v (const (own-meta-of (seen-what base)) INT))
   (if (u< (- what (fn 0)) (* 65536 FN)) (let (n (/ (- what (fn 0)) FN) i (>> (& what (- FN 1)) 3))
     (if (or (load8 PROVING 0) (>= i (inputs n)) (away? n)) v
       (let (p (gets n i)) (if (some? p) (as-known p v) v))))
@@ -1359,7 +1365,7 @@
                 (do (if (and (or (= op lua-index) (= op lua-set-index)) (not (load8 PROVING 0)) (= what (load8 LAST-IDX 0)))
                       (do (store8 LAST-IDX 0 0) (remember (load8 LAST-IDX 8) (load8 LAST-IDX 16) (load8 LAST-IDX 24) res)))
                     res))))
-      v)))))
+      v))))))
 ;; The name with text t, 0: there is none yet
 (closed (name-with t)
   (let (names (loadv ROOTS R-NAMES) n (load8 t 0) size (str-size n) p (frame (>> size 3)))

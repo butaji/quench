@@ -53,8 +53,9 @@
 (def OWN-META -1)
 (def (meta-slot (t val)) (+ (int t) (size-of t) -8))
 (def (meta-of (t val)) val (if (compact? t) (let (m (of-number t 8)) (if (= m OWN-META) (loadv (meta-slot t) 0) m)) (= (inside t) INSIDE) (loadv t 24) (loadv (layout-of t) 80)))
+(def (own-meta? (t val)) (let (at (facts-say F-OWN-META (val -1) t)) (if (>= at 0) at (= (of-number t 8) OWN-META))))
 (def (meta-set (t val) (m val))
-  (if (and (compact? t) (= (of-number t 8) OWN-META)) (store8 (meta-slot t) 0 m)
+  (if (and (compact? t) (own-meta? t)) (store8 (meta-slot t) 0 m)
     (= (inside t) INSIDE) (do (if (and (not JS) (or (= (load1 t 1) 0) (not (surely-harmless? m)))) (meta-changes t m)) (store8 t 24 m) (if (< (load1 t 1) NUMBERS) (store1 t 1 (= m 0))) (if (!= (facts-say F-TURN t m) 0) (class-given t m))) 0))
 (def BEYOND (<< 1 31))     ; with the identity
 (def KEYS-AHEAD (<< 1 30))
