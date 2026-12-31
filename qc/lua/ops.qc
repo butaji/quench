@@ -84,7 +84,7 @@
 (def (lua-index (t val) (k val)) val
   (if (not (table? t)) (beyond-index t k)
     (let (known (facts-say F-PLACE k t))
-      (if (< known -1) (number-at t known)
+      (if (as-number? known) (number-at t known)
         (> known 0) (or-missed t k (field-at t k known))
         (= known 0) (or-missed t k (val 0))
         (int? k) (let (i (list-index k) list (list-of t)) (or-missed t k (if (u< i (list-count-known t list)) (told (under-key ELEMENT) (at list (+ i 1)) t) (beside t i))))
@@ -315,9 +315,10 @@
   (let (k (loadv site 0) p (if (str? k) (name-place o k) 0))
     (do (if p (remember-name site o p (met-as t o)) (unusual! site)) (lua-set-index t k v))))
 ;; A field that always holds one kind of number has a place behind the slots of its table, where the number stands as it is. KNOWN is how
-;; far, a multiple of 8 below 0, + 1 for floats. That of a table that is there from the start lies in an object of its own. Only addresses move on when
-;; the finished program is laid out, no distances: so facts have to say where such a table stands, also if T is no constant.
-(def (number-place (t val) known) (- (+ (let (at (facts-say F-STANDS (val 0) t)) (if (> at 0) at (int t))) (inside t)) (& known -8)))
+;; far, a multiple of 8 below 0, + 1 for floats. That of a table that is there from the start lies in an object of its own, and KNOWN is its address,
+;; since only addresses move on when the finished program is laid out, no distances.
+(def (number-place (t val) known) (if (> known 0) (& known -8) (- (+ (int t) (inside t)) (& known -8))))
+(def (as-number? known) (or (< known -1) (> known 0xffffffff)))
 (def (is-float known) (& known 1))
 (def (number-at (t val) known) val (if (is-float known) (num-val (num (load8 (number-place t known) 0))) (int-val (load8 (number-place t known) 0))))
 (def (number-put (t val) known (v val)) (store8 (number-place t known) 0 (if (is-float known) (int (num-of v)) (int-of v))))
@@ -358,7 +359,7 @@
         w)))
 ;; The same for a table that is just being made: nothing stands there, and it has no metatable yet.
 (def (lua-field (t val) (k val) (w val)) val
-  (let (known (facts-say F-PLACE k t) v (if (< known -1) w (at-hand w)) p (place-in t k known)) (do (if (< known -1) (number-put t known v) p (put-slot t p v) (or (!= v 0) (!= (load8 (layout-of t) 72) -1)) (raw-set t k v)) v)))
+  (let (known (facts-say F-PLACE k t) v (if (as-number? known) w (at-hand w)) p (place-in t k known)) (do (if (as-number? known) (number-put t known v) p (put-slot t p v) (or (!= v 0) (!= (load8 (layout-of t) 72) -1)) (raw-set t k v)) v)))
 (def (lua-cell (w val)) val (let (v (at-hand w) c (allocate K-VALS 1 16 16)) (do (store8 c 8 v) c)))
 (def (lua-closure f ups) val
   (let (listed (& (fn-notes (fn f)) LISTED) kind (if listed K-LISTED K-FN) bytes (up-word ups)

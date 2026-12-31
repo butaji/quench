@@ -417,7 +417,7 @@
     (and JS (str? t) (or (int? k) (= k (js-length)))) (if (not (int? k)) (int-word (str-len t)) (u< (int-of k) (str-len t)) (letter (str-byte t (int-of k))) (val 0))
     (let (h (index-of-meta (meta t))) (if h (index-with t k h) (no-index t)))))
 (def (set-index-named (t val) (k val) (w val) known) val
-  (if (< known -1) (do (number-put t known w) w)
+  (if (as-number? known) (do (number-put t known w) w)
     (let (v (at-hand w))
       (do (if (and (> known 0) (or (field-at t k known) (no-meta? t) (= (facts-say F-EQ-OR-META k t) 0)))
             (put-slot t known v)

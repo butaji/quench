@@ -570,10 +570,10 @@
 (def (layout-in m) val (let (at (pointer (>> m 8))) (val (if (from-before? m) (& (load8 at 8) LOW-48) (load8 (fact-of-both m BIRTH) 16)))))
 ;; 0: k stands in none of the tables s, p: at place p of each, -1: only the run can tell
 ;; (nor may the program know where __newindex stands: who writes it has more to do)
-;; below -1: it stands as a number behind the slots of each
+;; below -1: it stands as a number behind the slots of each, above 32 bits: at this address
 (def (number-from m n)
   (if (not (from-before? m)) n
-    (let (o (- (- 0 (& n -8)) 8) to (to-now o) t (where-now m)) (if (or (= to -1) (= t -1)) (wrong "a number has no place yet\n") (+ (- (+ t INSIDE) (+ to 8)) (& n 1))))))
+    (let (to (to-now (- (- 0 (& n -8)) 8))) (if (= to -1) (wrong "a number has no place yet\n") (+ to 8 (& n 1))))))
 (def (alike? s k) (rec go (i 1) (or (>= i (many-in s)) (and (= (number-under (being-at s i) k) (number-under (being-at s 0) k)) (go (+ i 1))))))
 (closed (place-of-all s k)
   (if (<= k ANY-KEY) -1 (not (or (load8 PROVING 0) (alike? s k))) (wrong "a plain number is asked for by who doesn't know it\n")
@@ -1240,7 +1240,6 @@
     (= what F-BOOL) (const (if (range v TRUE FALSE) 1 0) INT)
     (= what F-CALLEE) (const (if (= (lo base) 2) (most-taken (seen-what v)) (one-of-two (seen-what v) (lo base))) INT)
     (= what F-ROUND) (if (load8 PROVING 0) base (const (if (and (known v) (< (lo v) 0)) (aot-blocks (lo v)) (and (known v) (= (load1 (+ ROUNDS (lo v)) 0) PROVED))) INT))
-    (= what F-STANDS) (const (let (s (seen-what base)) (if (table-being s) (where-now s) -1)) INT)
     (= what F-BEHIND) (const (methods-behind (seen-what base) (key-in v)) INT)
     (= what F-BEHELD) (beheld (seen-what base) v)
     (or (= what F-USUAL) (= what F-TURN)) (const 0 INT)

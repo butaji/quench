@@ -56,7 +56,7 @@
 (def F-WALKS 16)
 (def F-SLOT-TYPE 20)
 (def F-INSIDE 22)
-(def F-ROUND 36) (def F-STANDS 38)
+(def F-ROUND 36)
 (def F-CALLEE 24)
 (def F-BEHIND 30) (def F-BEHELD 32)
 (def F-USUAL 28)
