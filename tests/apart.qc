@@ -1,0 +1,5 @@
+(apart (offset x) (+ x 1))
+(rare (other x) (- x 1))
+(apart (left x) (offset x))
+(apart (right x) (other x))
+(def (main sp) (- (left sp) (+ (right sp) 2)))

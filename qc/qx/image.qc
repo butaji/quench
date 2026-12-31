@@ -77,7 +77,7 @@
         (store8 stub 33 0x0f000000e7b8c789) (store1 stub 41 5)                     ; mov edi, eax; mov eax, 231; syscall
         (if open (do (lies-in-file (+ PAGE table-bytes) first memory first 6) (lies-in-file (+ PAGE table-bytes first) rest after rest 6)))
         (if data (lies-in-file lies data from data 6))
-        (let (apart (load8 FAR-CODE 24) whole (if apart (- (& apart (- 0 PAGE)) PAGE code) size) behind (+ whole PAGE))
+        (let (apart (load8 FAR-CODE 8) whole (if apart (- (& apart (- 0 PAGE)) PAGE code) size) behind (+ whole PAGE))
           (do (lies-in-file (+ lies data) whole code whole 5) (if apart (lies-in-file (+ lies data behind) (- size behind) (+ code behind) (- size behind) 5))))
         (lies-in-file 0 0 free (- (+ at ROOMS-AT) free) 6)
         (lies-in-file 0 0 (+ at ROOMS-AT) (max rooms PAGE) 6)
