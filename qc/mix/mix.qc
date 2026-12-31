@@ -1030,7 +1030,7 @@
 ;; UNHURRIED: nobody waits for this code. A program that does pays for each row that is walked: about 1 us.
 (room UNHURRIED 8)
 (room MOST-WALKED 8)        ; or 0: once a walk has had so many rows it opens no more functions
-(def (most-done) (if (and (load8 UNHURRIED 0) (= (load8 MOST-WALKED 0) 0)) (<< 1 23) (<< 1 18)))
+(def (most-done) (if (and (load8 UNHURRIED 0) (= (load8 MOST-WALKED 0) 0)) VISIT-BUDGET (<< 1 18)))
 (room WISHES 8)
 ;; A fact shared by every path must hold on the general path too.
 ;; A guarded copy only pays when there is code to run.
@@ -1702,7 +1702,9 @@
 (room LOOPS 8)
 ;; Walks rows i up to `to`, then what comes behind them.
 (closed (walk t i to end)
-  (store8 ROWS-DONE 0 (+ (load8 ROWS-DONE 0) 1))
+  (let (seen (+ (load8 ROWS-DONE 0) 1))
+    (if (> seen VISIT-BUDGET) (over-budget "mix row, visits, limit\n" i seen VISIT-BUDGET))
+    (store8 ROWS-DONE 0 seen))
   (if (>= i to) (ended end)
     (or (load8 TOO-MANY 0) (> (load8 WORK 0) (load8 LIMIT 0))) (do (store8 TOO-MANY 0 1) 0)
     (let (r (source t i) op (row-op r) a (row-a r) b (row-b r))

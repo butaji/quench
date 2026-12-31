@@ -42,7 +42,7 @@ def run(command):
     result = subprocess.run(command, capture_output=True, timeout=50)
     if result.returncode:
         error = result.stderr.decode(errors="replace").splitlines()
-        raise RuntimeError(error[0][:150] if error else f"exit {result.returncode}")
+        raise RuntimeError(" ".join(error[:2])[:150] if error else f"exit {result.returncode}")
     return result.stdout
 
 

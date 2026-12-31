@@ -160,6 +160,11 @@ reject() {
     if target/jones reject "$1" 2>target/reject.log; then exit 1; fi
     grep -qx "$2" target/reject.log
 }
+reject visits 'mix row, visits, limit'
+reject operation 'printer row, bytes, limit'
+reject propagation 'fact function, visits, limit'
+reject words 'function, block bytes, limit'
+reject links 'function, relocations, limit'
 reject recursion 'static call escaped specialization'
 reject call 'call outside the bound program'
 reject table 'whole-program fact table full'

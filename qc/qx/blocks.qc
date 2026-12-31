@@ -3,6 +3,23 @@
 (def FIRST-NOTES MEMBER) (def FIRST-LINES 6)
 (def DEFER-FLAGS INWARD)
 
+;; Hard ceilings count discarded work too. No trial may recover from these.
+(def VISIT-BUDGET (<< 1 23))
+(def OP-BYTES 1024)
+(def BLOCK-BUDGET (<< 1 19))
+(def RELOCATION-BUDGET (<< 1 13))
+(closed (over-budget why id used limit)
+  (let (buf (frame 8))
+    (rec field (i 0)
+      (let (x (if (= i 0) id (= i 1) used limit))
+        (store1 buf 63 (if (= i 2) 10 32))
+        (rec digits (n x at 62)
+          (store1 (+ buf at) 0 (+ '0' (% n 10)))
+          (if (>= n 10) (digits (/ n 10) (- at 1))
+            (sys 1 2 (+ buf at) (- 64 at))))
+        (if (< i 2) (field (+ i 1)))))
+    (wrong why)))
+
 ;; Maximum work left by opening a block, in rows.
 (def MOST-OPEN 28)
 (def MOST-ASKING 80)       ; a question to the language or a call outside loops

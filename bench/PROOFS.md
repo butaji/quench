@@ -723,3 +723,29 @@ even giving all remaining room to 2,560,000 payload elements allows
 five whole bytes each. The full peak was 149,422,080 bytes. This
 motivates testing sharing or elision with explicit observability
 proofs. It does not establish that all elements must be stored.
+
+### 70. Keep discarded computation on the bill
+
+A speculative call can rewind its working rows. It cannot refund row
+visits. Fail mix at the first visit beyond VISIT-BUDGET, including
+discarded trials. Check SEARCH-BUDGET after every completed function
+walk across all searches of a program. The restart estimate from 63
+and 67 can underpredict. The hard check rejects the compilation before
+using an incomplete proof. Both checks run without a cost trace.
+
+### 71. Attribute emitted bytes before the block hides them
+
+The four output cursors grow downward. Their sum before an ordinary
+printer dispatch minus the sum afterward counts net emitted bytes
+across all four paths. Fused operations pay together. Structural
+control flow and nested bodies are checked at block granularity.
+Check packed block bytes and relocation count independently when
+printing and again when a block becomes reachable. The latter also
+covers prebuilt blocks. A small block can have excessive relocations.
+
+The five rejection probes in tests/jones.qc exercise the first
+over-limit visit, search charge, operation and relocation. Packed
+blocks are aligned to eight bytes, so a one-byte excess costs eight.
+The corresponding exact-boundary probes succeed. Each failure prints
+the local row or function number, observed count and bound, followed
+by the component and units.

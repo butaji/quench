@@ -783,6 +783,10 @@
               (let (q (its-row (- i (if (= cp 9) 5 4))))
                 (if (print-copy (row-a r) (- (row-b r) 24) (row-a q) (- (row-b q) 24) i) cp 0))
               0)))))))
+;; The four text cursors grow down. A single operation may emit on several sides.
+(def (text-cursors) (+ (load8 TEXT-AT 0) (load8 TEXT-AT CALLING) (load8 TEXT-AT COLD) (load8 TEXT-AT RAREST)))
+(def (operation-cost i bytes)
+  (if (> bytes OP-BYTES) (over-budget "printer row, bytes, limit\n" i bytes OP-BYTES)))
 ;; Prints the rows from i down to the one behind STOP.
 (closed (print-rows i stop)
   (if (> i stop)
@@ -791,7 +795,7 @@
         (= op 8) (do (never-behind) (return-from (- i 1) a stop))
         (= op 6) (let (l (loop-of (row-place r))) (again-from l) (print-rows (- i 1) stop))
         (= op 7) (let (l (loop-of (opener (row-place r))) v (load8 l 40)) (do (never-behind) (way-to (- i 1) stop (row-place (its-row (load8 l 0))) (load8 l 32) (load8 l 16) v)))
-        (let (together (if (= op 23) (print-together i stop)))
+        (let (before (text-cursors) together (if (= op 23) (print-together i stop)))
           (if together 0
             (is-call op) (print-call i 0)
             (= op 12) (print-system i)
@@ -809,6 +813,7 @@
             (loads op) (print-load op d a (row-b r) i)
             (two op) (print-two op d a (row-b r) i)
             (print-one op d a))
+          (operation-cost i (- before (text-cursors)))
           (print-rows (- i (max together 1)) stop))))))
 ;; d lies in memory only and is what a is, which nobody behind this row reads: a takes its word, and nothing moves.
 (def (same-word d a i)
@@ -1436,7 +1441,10 @@
 ;; Calls stay with their block until its final placement.
 (def (print n) (print-code n 0))
 (def (block-cost event n b)
-  (if (load8 COST-FD 0) (record-cost event n (instruction-bytes b) (block-bytes b) (>> (load8 b 16) 45))))
+  (let (bytes (block-bytes b) refs (>> (load8 b 16) 45))
+    (if (load8 COST-FD 0) (record-cost event n (instruction-bytes b) bytes refs))
+    (if (> bytes BLOCK-BUDGET) (over-budget "function, block bytes, limit\n" n bytes BLOCK-BUDGET))
+    (if (> refs RELOCATION-BUDGET) (over-budget "function, relocations, limit\n" n refs RELOCATION-BUDGET))))
 (def (print-code n source) (print-from n (fn n) source))
 (def (print-from n f source)
   (let (rows (fn-count f) params (fn-params f))
