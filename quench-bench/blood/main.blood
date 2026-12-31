@@ -1,0 +1,87 @@
+namespace suite
+
+const LUA: str = "../lua/awfy"
+const JS: str = "../js-engine-benchmark/v8-v7"
+
+struct Invalid { reason: str }
+struct Work { path: str, expected: Option<str> = .None }
+
+// Use the same runner as quench-bench. Fail closed if the host changes its format.
+fn runner(host: str) -> str fails { Invalid } {
+    let parts = host.split("const RUNNER: &str = r#\"")
+    if parts.len() != 2 { fail Invalid { reason: "missing V8 runner" } }
+    let end = parts[1].split("\"#;")
+    if end.len() < 2 { fail Invalid { reason: "unterminated V8 runner" } }
+    end[0].clone()
+}
+
+fn prepare(dir: str) -> Vec<Work> needs { std.sys.Fs } fails { Invalid, std.sys.IoError, std.Malformed } {
+    if std.sys.Fs.exists(dir)? { fail Invalid { reason: "use a new directory for generated JS" } }
+    let queue = Vec.new<Work>()
+    for file in std.sys.Fs.list(LUA)? {
+        if !file.name.ends_with(".lua") { continue }
+        let name = file.name
+        let expected = std.sys.Fs.read_text("$LUA/${name.replace(".lua",".expected")}")?
+        queue.push(Work { path: "$LUA/$name", expected: .Some(move expected) })
+    }
+    let base = std.sys.Fs.read_text("$JS/base.js")?
+    let tail = runner(std.sys.Fs.read_text("../src/main.rs")?)?
+    std.sys.Fs.make_dir_all(dir)?
+    for file in std.sys.Fs.list(JS)? {
+        let name = file.name
+        if !name.ends_with(".js") || name == "base.js" || name == "run.js" { continue }
+        let source = std.sys.Fs.read_text("$JS/$name")?
+        let path = "$dir/$name"
+        std.sys.write_text(path,"$base\n$source\n$tail")?
+        queue.push(Work { path: move path })
+    }
+    queue
+}
+
+fn valid(job: Work, output: str) -> bool {
+    if job.expected is .Some(text) { return text == output }
+    if output.contains("__quenchBenchError:") || !output.contains("__quenchBenchResult:") { return false }
+    let parts = output.split("\nScore: ")
+    if parts.len() != 2 { return false }
+    let .Ok(score) = try std.num.parse_f64(parts[1].trim()) else { return false }
+    score > 0.0 && std.f64.is_finite(score)
+}
+
+fn run(job: Work, engine: str, plain: bool) -> bool needs { std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
+    let cmd = std.sys.command(engine)
+    if plain { cmd.args.push("--no-jit") }
+    cmd.args.push(job.path.clone())
+    let start = std.perf.now_ns()
+    let result = std.sys.Process.run(cmd) catch { std.sys.Nonzero { .. } => {
+        std.sys.Stdio.eprintln("failed: ${job.path}")
+        return false
+    }, _ => ? }
+    let elapsed = std.perf.now_ns()-start
+    let ok = valid(job,result.stdout)
+    std.sys.Stdio.write_out("${job.path}\t$elapsed\t$ok\n${result.stdout}")?
+    ok
+}
+
+pub fn main() fails { Invalid, std.sys.IoError, std.Malformed } {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args.is_empty() || args.len() > 3 || (args.len() == 3 && args[2] != "--no-jit") {
+            fail Invalid { reason: "usage: suite NEW_DIR [ENGINE [--no-jit]]" }
+        }
+        let queue = prepare(args[0])?
+        if args.len() == 1 { return }
+        let passed: u64 = 0
+        for job in queue {
+            if run(job,args[1],args.len() == 3)? { passed += 1 }
+        }
+        std.sys.Stdio.write_out("$passed/${queue.len()} passed\n")?
+        if passed != queue.len() || queue.is_empty() { fail Invalid { reason: "suite failed" } }
+    }
+}
+
+test "a process exit alone is insufficient" {
+    let job = Work { path: "case.js" }
+    assert !valid(job,"Score: 1\n")
+    assert !valid(job,"__quenchBenchError: Exception\nScore: 1\n")
+    assert valid(job,"__quenchBenchResult: Case: 5\n----\nScore: 5\n")
+}

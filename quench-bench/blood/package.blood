@@ -1,0 +1,5 @@
+Package {
+    name: "suite"
+    version: "0.1.0"
+    entry: "suite.main"
+}
