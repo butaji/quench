@@ -1029,3 +1029,29 @@ partial word.
 An arm64 RegExp probe against `ec9a843d9a` reduced retired instructions
 from 708M to 678M without JIT, 1,135M to 1,104M by default and 581M to
 552M in AOT. Extra set and jump-table rewrites gave no further gain.
+
+### 90. Charge a restart for the original functions too
+
+Search restarts visit original bodies as well as versions. Account for
+both once versioning starts. A rule based only on visits per fact cut
+RayTrace's search further but broke Lua CD, DeltaBlue and Havlak budgets.
+Sharing a result across copies of a source call also broke those budgets.
+
+On arm64 against `af7782f00e`, the cost rule gave these results for the
+same single-invocation driver. Counts are visits during propagation.
+Instructions are medians of nine alternating verified executions.
+
+| JS AOT | Visits before | After | Image bytes before → after | Instructions before → after |
+| --- | ---: | ---: | ---: | ---: |
+| RayTrace | 40,462,448 | 27,333,432 | 986,816 → 822,656 | 37,325,056 → 37,160,264 |
+| Crypto | 51,506,972 | 37,113,606 | 1,134,560 → 1,085,312 | 136,013,650 → 137,762,590 |
+| DeltaBlue | 29,483,181 | 22,893,283 | 198,848 → 198,848 | 14,453,129 → 14,454,399 |
+
+Crypto spent 1.3% more instructions at runtime. The measured cycle
+median was within 0.1%. DeltaBlue's cycle median rose 5.2%. The
+compiler savings do not establish a runtime speedup.
+
+Four compact layout phases lacked baselines, preventing checks of all
+their other costs. The two builds with and without the call-price probe
+agreed on every per-site reserve, clear and scan count for Crypto,
+Navier-Stokes, RayTrace and RegExp. Added only these four records.

@@ -1661,7 +1661,7 @@
       (searched g)
       (let (spent (load8 SEARCH-WORK 0) now (made))
         (if (and (not (load8 GIVEN-UP 0))
-                 (another-search? k before spent (- now previous) (- now initial))
+                 (another-search? k before spent (- now previous) (if (> now initial) (- now (load8 FIRST-LUA 0)) 0))
                  (| (versions-made) (more-set) (load8 MORE-KNOWN 0)))
           (do (facts-forgotten) (again (+ k 1) spent now)))))
     (store8 OWN-AT 0 kept)
