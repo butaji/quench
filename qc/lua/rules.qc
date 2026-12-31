@@ -120,7 +120,7 @@
 ;; Notes what F leads to: rows to walk, a function to call, or 0 where only the call itself finds out.
 (rare (called-first p (f val))
   (let (g (if (= (kind-of f) K-FN) (number-of f) 0) body (fn g) known (and g (<= (fn-registers body) MOST-LEFT)) walked (and known (walks? body)))
-    (do (store8 p 0 (if (and g (= (fn-code body) (code-of lua-enter))) 0 (int f)))   ; on its first way in it is not noted yet
+    (do (store8 p 0 (if (and g (= (fn-code body) (code-of lua-enter))) p (int f)))   ; on its first way in it is not noted yet: no value is P
         (store8 p 8 (if walked body 0)) (store8 p 16 (if walked (fn-rows body) known g 0)) (store8 SOON-NOTED 0 16384))))
 (def (takes-over? op (f val)) (and (& (- op lua-one-0) 1) (= (kind-of f) K-FN) (walks? (fn (number-of f)))))
 (late (taken-over at (f val) (a val) (b val) (c val) (d val) (e val) (g val))

@@ -890,4 +890,7 @@ do
   assert(round(100000, {0})[1] == 100000 and select('#', gives()) == 0 and select('#', (gives())) == 1)
   assert(not pcall(function() return o.missing(1, 2) end))
   assert(coroutine.wrap(function(a) return o:pass(coroutine.yield(a), 2) end)(1) == 1)
+  -- a place that called a function for the first time and then meets nil
+  local function each(t) for i = 1, 2 do local f = t[i] f(i) end end
+  assert(not pcall(each, {function(x) return x end}))
 end
