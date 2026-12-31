@@ -40,3 +40,10 @@ body-move	here	5	one body moved	NBody
 bits-to-bytes	here	3600	one bit	Mandelbrot
 rule-rewrite	here	458	one rewrite call, 100 rules on 7 symbols	EarleyBoyer
 task-state	here	1	one held-bit predicate call	Richards
+list-search	here	860	one link of a list of pairs visited	EarleyBoyer
+state-sets	here	200	one configuration added to a set	EarleyBoyer
+class-initialize	here	8	one object made by Class.create	RayTrace
+ray-ball	here	2	one ray against one shape	RayTrace
+digit-shifts	here	160	one digit moved by a shift, or summed	Crypto
+quotient-digit	here	1600	one digit of the modulus multiplied and added, in am	Crypto
+first-character	here	300	one character scanned for a pattern's first character	RegExp
