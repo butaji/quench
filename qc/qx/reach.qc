@@ -109,7 +109,10 @@
               (let (at (room-in-file size (& (load1 b 19) 15)))
                 (do (store8 b 8 at) (if (< group 2) (store8 FAR-CODE 24 (max (load8 FAR-CODE 24) (int at)))))))
             (go (+ i 1) group))))))
-(def (visit-kin n given) (if (and (< n (made)) (& (fn-notes (fn n)) FAMILY)) (do (store4 (fn n) 32 (| (load4 (fn n) 32) given)) (visit-value n))))
+;; What one of a family is given away for, all are: one that was visited before that came is visited again.
+(def (visit-kin n given)
+  (if (and (< n (made)) (& (fn-notes (fn n)) FAMILY))
+    (let (was (load4 (fn n) 32)) (do (if (!= (| was given) was) (do (store4 (fn n) 32 (| was given)) (store1 (+ RECORD-USE n) 0 0))) (visit-value n)))))
 (def (each-need b f)
   (rec go (p (+ b BLOCK)) (if (< p (block-behind b)) (do (call f (need-kind p) (load4 p 4)) (go (+ p 8))))))
 ;; A number from which others of its family may be worked out needs them all.
