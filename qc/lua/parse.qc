@@ -984,7 +984,7 @@
     (close-of END- line)))
 
 ;; THE WHOLE TEXT p..p+n as a function whose single upvalue is _ENV. Gives its number.
-(apart (parse p n)
+(closed (parse p n)
   (store8 KNOWN-LOCALS 0 0)
   (s SEEN-LABELS-KNOWN 0)
   (let (first (made) mark (load8 ROWS-AT 0))
@@ -999,7 +999,7 @@
             (let (used (min (- (load8 ROWS-AT 0) mark) (- SIDE-SPACE PAGE)))
               (if (> used PAGE) (let (n (pages used)) (do (sys 9 (pages (own 0)) n 3 MAP-FIXED-ANON -1 0) (sys 9 (& PARSE-ROWS (- 0 PAGE)) (+ n PAGE) 3 MAP-FIXED-ANON -1 0))))
               f)))))))
-(closed (parse-once p n)
+(apart (parse-once p n)
   (clear-wide HEADS (* 8 NAME-BUCKETS))
   (s POS p) (s END (+ p n)) (s LINE 1) (s BORN 0) (s DEPTH 0)
   (if JS (do (store8 PASSES 0 0) (store8 NOTES-END 0 0) (store8 SOURCE-AT 0 p) (clear-wide FUNCTION-ENDS 4096)))
