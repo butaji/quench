@@ -128,3 +128,23 @@ test "addition binds large constants without relaxing product or signed zero gua
         assert evaluate(src,true,true)? == "9007199254740990\n4503595332403199\n"
     }
 }
+
+test "removing an audited entry preserves other plans and guest effects" {
+    provide { Native, std.Unsafe } {
+        for js in [false,true] {
+            let source = if js { "var x=3; print(x+1); print(x*2);" } else { "local x=3 print(x+1) print(x*2)" }
+            let p = compile(source.clone(),js,false)?
+            let audit = p.mix(true)
+            let before = explain(p).split("\n")
+            assert before.len() == 3
+            let parsed_entry: Option<u64> = try std.num.parse_u64(before[0].split(" ")[0])
+            let .Some(entry) = parsed_entry else { assert false; return }
+            assert audit.contains("entry=$entry ")
+            assert p.omit(entry) && !p.omit(entry) && !p.omit(std.u64.MAX)
+            assert explain(p) == "${before[1]}\n"
+            let m = init(mut p,[],0,false)?
+            let _ = run(mut m,p,0,0)?
+            assert m.output == "4\n6\n"
+        }
+    }
+}

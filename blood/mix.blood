@@ -88,11 +88,15 @@ enum Decision { Residual, Missing(Need,Definition), Ready(Plan) }
 
 // Rows describe possible entry points, including fallback entries inside
 // a larger plan. They are static decisions, never execution frequencies.
-fn Decision.row(d: Decision,mut rows: str) {
+fn Plan.entry(plan: Plan,ip: u64) -> u64 {
+    if plan is .Value(expr,_) { ip-expr.inputs() } else { ip }
+}
+
+fn Decision.row(d: Decision,ip: u64,mut rows: str) {
     match d {
         .Residual => rows.push("residual\t-\t-\n"),
         .Missing(reason,goal) => rows.push("missing\t$reason\t$goal\n"),
-        .Ready(plan) => rows.push("ready\t-\t$plan\n")
+        .Ready(plan) => rows.push("ready\t-\tentry=${plan.entry(ip)} $plan\n")
     }
 }
 
@@ -126,9 +130,9 @@ fn Program.mix(mut p: Program,audit: bool = false) -> str {
     for i in 0..p.code.len() {
         let decision = compiler.plan(p,i)
         let original = p.code[i]
-        if audit { rows.push("$i\t$original\t"); decision.row(mut rows) }
+        if audit { rows.push("$i\t$original\t"); decision.row(i,mut rows) }
         let .Ready(plan) = decision else { continue }
-        let entry = if plan is .Value(expr,_) { i-expr.inputs() } else { i }
+        let entry = plan.entry(i)
         p.traces.push(Trace { original: p.code[entry],plan })
         p.code[entry] = .Planned(p.traces.len()-1)
     }
@@ -146,4 +150,13 @@ fn explain(p: Program) -> str {
         if p.code[i] is .Planned(id) { output.push("$i ${p.traces[id].plan}\n") }
     }
     output
+}
+
+
+// Restore the pre-mix entry after planning. Other sites and the cost of
+// analysis and publication stay fixed across paired execution trials.
+fn Program.omit(mut p: Program,entry: u64) -> bool {
+    if entry >= p.code.len() || !(p.code[entry] is .Planned(_)) { return false }
+    p.code[entry] = p.original(entry)
+    true
 }
