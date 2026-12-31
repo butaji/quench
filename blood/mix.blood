@@ -54,9 +54,6 @@ fn VM.operand(m: VM,frame: u64,e: Evidence,left: V) -> V fails { Fault } {
     }
 }
 
-// This sufficient bound keeps the entire integer product exactly representable
-// in a JS double. Outside the proof domain JS uses its floating semantics.
-const FACTOR_BOUND: i64 = 1 << 26
 fn exact_js(op: Binary,x: i64,y: i64) -> bool {
     accepts(js_guard(op),x,y)
 }

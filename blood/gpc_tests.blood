@@ -40,9 +40,9 @@ test "GPC discharges aliases but retains the dynamic type proof" {
     let gap = goal_gap(.Read(0),.Read(0))
     let p = Definition { operation: .Sub, gap }.specialize(true)
     assert p.result == .Constant(0)
-    assert p.guard == ArithmeticGuard { left: FACTORS }
-    assert p.enter([.Num(7)]) == .Return(0)
-    assert p.enter([.Num(FACTOR_BOUND+1)]) == .Fallback
+    assert p.guard == ArithmeticGuard { left: ADDENDS }
+    assert p.enter([.Num(ADDEND_BOUND)]) == .Return(0)
+    assert p.enter([.Num(ADDEND_BOUND+1)]) == .Fallback
     assert p.enter([.Nil]) == .Fallback
     assert p.enter([real(1.0)]) == .Fallback
 }
@@ -62,7 +62,7 @@ fn check_path(operation: Binary,gap: Gap,x: i64,y: i64,expected: V) {
 
 test "GPC specialization agrees with calculate across binding times and endpoints" {
     let pool = Pool {}
-    let values = [-FACTOR_BOUND-1,-FACTOR_BOUND,-1i64,0i64,1i64,FACTOR_BOUND,FACTOR_BOUND+1]
+    let values = [-ADDEND_BOUND-1,-ADDEND_BOUND,-FACTOR_BOUND-1,-FACTOR_BOUND,-1i64,0i64,1i64,FACTOR_BOUND,FACTOR_BOUND+1,ADDEND_BOUND,ADDEND_BOUND+1]
     let ops: Vec<Binary> = [.Add,.Sub,.Mul]
     for op in ops {
         for x in values {
@@ -114,5 +114,17 @@ test "comparison and arithmetic results share destinations and guest truth" {
             assert evaluate(src,js,false)? == expected
             assert evaluate(src,js,true)? == expected
         }
+    }
+}
+
+test "addition binds large constants without relaxing product or signed zero guards" {
+    assert exact_js(.Add,ADDEND_BOUND,ADDEND_BOUND)
+    assert exact_js(.Sub,-ADDEND_BOUND,ADDEND_BOUND)
+    assert !exact_js(.Mul,ADDEND_BOUND,2)
+    assert !exact_js(.Add,ADDEND_BOUND+1,1)
+    assert !exact_js(.Mul,-1,0)
+    provide { Native, std.Unsafe } {
+        let src = "var x=4503599627370495; print(x+4503599627370495);print(x-4294967296);"
+        assert evaluate(src,true,true)? == "9007199254740990\n4503595332403199\n"
     }
 }

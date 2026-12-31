@@ -1,8 +1,10 @@
 namespace quench
 
-// Predicate knowledge for the integer assignment fragment. Each bit denotes
-// a whole interval inside the exact JS factor bound. Unrestricted operands
-// need no range test (Lua integers, constants, or an already checked alias).
+// The sum or difference of two 52-bit magnitudes fits in 53 bits.
+// Products need smaller factors and a sign partition for negative zero.
+const ADDEND_BOUND: i64 = (1 << 52)-1
+const FACTOR_BOUND: i64 = 1 << 26
+const ADDENDS: u8 = 8
 const NEGATIVE: u8 = 1
 const ZERO: u8 = 2
 const POSITIVE: u8 = 4
@@ -24,7 +26,8 @@ struct ArithmeticPlan { definition: Definition, guard: ArithmeticGuard, result: 
 enum ArithmeticPath { Fallback, Return(i64), Apply(i64,i64) }
 
 fn js_guard(op: Binary) -> ArithmeticGuard {
-    ArithmeticGuard { left: FACTORS, right: FACTORS, product: op == .Mul }
+    let mask = if op == .Mul { FACTORS } else { ADDENDS }
+    ArithmeticGuard { left: mask, right: mask, product: op == .Mul }
 }
 
 fn sign_class(x: i64) -> u8 {
@@ -33,6 +36,7 @@ fn sign_class(x: i64) -> u8 {
 
 fn admits(mask: u8,x: i64) -> bool {
     if mask == UNRESTRICTED { return true }
+    if mask == ADDENDS { return x >= -ADDEND_BOUND && x <= ADDEND_BOUND }
     if x < -FACTOR_BOUND || x > FACTOR_BOUND { return false }
     mask == FACTORS || (mask & sign_class(x)) != 0
 }
@@ -45,6 +49,7 @@ fn accepts(g: ArithmeticGuard,x: i64,y: i64) -> bool {
 // Split the unknown factor by sign. The guard has constant truth throughout
 // each interval, so join all successful paths by union, preserving holes.
 fn compatible_factors(g: ArithmeticGuard,known: i64) -> u8 {
+    if !g.product { return if admits(g.left,known) { g.right } else { 0 } }
     let mask = 0u8
     for sample in [-1i64,0i64,1i64] {
         if accepts(g,known,sample) { mask = mask | sign_class(sample) }
@@ -61,7 +66,7 @@ fn Definition.requirements(d: Definition,js: bool) -> Option<ArithmeticGuard> {
         if !accepts(g,x,y) { return .None }
         return .Some(ArithmeticGuard {})
     }
-    if b == .SameAsLeft { return .Some(ArithmeticGuard { left: FACTORS }) }
+    if b == .SameAsLeft { return .Some(ArithmeticGuard { left: g.left }) }
     let known = if a is .Known(_) { a } else { b }
     let .Known(.Num(n)) = known else { return .Some(g) }
     let mask = compatible_factors(g,n)
