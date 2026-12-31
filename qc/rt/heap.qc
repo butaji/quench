@@ -68,7 +68,6 @@
 (def F-BOOL 50)
 (def F-SHARED 64)
 (def F-SETTLED 62)    ; v is the layout of a constructor: what tables share says the same from when it is made on
-(def F-OWN-META 66)   ; v is a compact table: is its metatable kept in its last word (the layout says OWN-META)?
 (def F-GIVES 58) (def F-ONE 60)     ; v is what function BASE gives; is v one value, no list of them?
 ;; A number cannot be a string or list, but it can be a boxed integer.
 (def (number-or-plain? (v val)) (= (facts-say F-PLAIN v v) 1))

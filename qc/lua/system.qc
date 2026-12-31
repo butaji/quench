@@ -41,7 +41,7 @@
   (do (set-named t "year" (int-val (date-at d 0))) (set-named t "month" (int-word (+ (date-at d 1) 1))) (set-named t "day" (int-word (date-at d 2))) (set-named t "hour" (int-word (date-at d 3)))
       (set-named t "min" (int-word (date-at d 4))) (set-named t "sec" (int-word (date-at d 5))) (set-named t "wday" (int-word (+ (date-at d 6) 1))) (set-named t "yday" (int-word (+ (date-at d 7) 1))) (set-named t "isdst" FALSE)))
 (def (date-field (t val) name other)
-  (let (v (library-index t (str-text name)) w (whole-of (as-number v)))
+  (let (v (lua-index t (str-text name)) w (whole-of (as-number v)))
     (if (!= w 0) (int-of w)
       (!= v 0) (int (fail (str-join (str-text "field '") (str-join (str-text name) (str-text "' is not an integer")))))
       (= other LOWEST) (int (fail (str-join (str-text "field '") (str-join (str-text name) (str-text "' missing in date table")))))

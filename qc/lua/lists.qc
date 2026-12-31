@@ -1,8 +1,6 @@
 ;; THE LIBRARY'S TABLE FUNCTIONS. They read and write as the program does, so metatables count; a plain list in the middle of itself is the usual case.
 (use "lua/lib.qc")
 (closed (get-at (t val) i) val (lua-index t (int-val i)))
-;; For the library, which reads a field once per call: as a call, since opened there it only takes room.
-(closed (library-index (t val) (k val)) val (lua-index t k))
 (closed (put-at (t val) i (v val)) (do (lua-set-index t (int-val i) v) 0))
 (def (length-of (t val)) (let (n (lua-len t)) (if (int? n) (int-of n) (as-int n))))
 ;; Any value whose metatable has what is asked for can stand for a table.

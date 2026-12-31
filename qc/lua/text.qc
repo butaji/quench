@@ -232,7 +232,7 @@
                 (digit? c) (append-all out (text-of (capture-of m (- c '1') s from to)))
                 (fails "invalid use of '%' in replacement string"))))))
     (let (key (capture-of m 0 s from to)
-          v (if (table? r) (library-index r key) (lua-first (lua-call-list r (as-list (captured m s from to (lua-nothing)))))))
+          v (if (table? r) (lua-index r key) (lua-first (lua-call-list r (as-list (captured m s from to (lua-nothing)))))))
       (if (not (lua-truth v)) (append-text out s from (- to from))
         (or (str? v) (number? v)) (append-all out (text-of v))
         (says "invalid replacement value (a " (type-name v) ")")))))

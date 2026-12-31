@@ -14,7 +14,7 @@
 (def (js-maker (t val) name f (methods val)) val (let (c (bind-lib t name f 1 2)) (do (store8 c 16 0) (store8 c 24 methods) c)))
 (def (js-new (f val)) val (js-instance (loadv f 24) (val 0)))
 (def (js-length) val (loadv ROOTS R-LEN))
-(def (js-size (a val)) (max 0 (js-integer (library-index a (js-length)))))
+(def (js-size (a val)) (max 0 (js-integer (lua-index a (js-length)))))
 (def (js-at (a val) i) val (lua-index a (int-word i)))
 (def (js-put (a val) i (v val)) (raw-set a (int-word i) v))
 (def (js-sized (a val) n) val (do (raw-set a (js-length) (int-word n)) a))
@@ -131,7 +131,7 @@
 (closed (js-pop (f val) (self val)) val
   (let (a (need-table 1 "pop" self) k (js-length) n (max 0 (js-integer (field-get a k))))
     (if (= n 0) (val 0)
-      (let (last (int-word (- n 1)) v (library-index a last))
+      (let (last (int-word (- n 1)) v (lua-index a last))
         (raw-set a last (val 0)) (raw-set a k last) v))))
 (apart (js-shift (f val) (self val)) val
   (let (a (need-table 1 "shift" self) n (js-size a) first (js-at a 0))
@@ -167,7 +167,7 @@
     (rec go (i 0 s (text-buffer))
       (if (= i n) (text-done s)
         (let (x (js-at a i) s (if i (append-all s by) s)) (go (+ i 1) (if (= x 0) s (append-all s (js-element-text x)))))))))
-(apart (js-element-text (x val)) val (if (and (table? x) (library-index x (js-length))) (js-joined x (letter ',')) (js-text x 0)))
+(apart (js-element-text (x val)) val (if (and (table? x) (lua-index x (js-length))) (js-joined x (letter ',')) (js-text x 0)))
 (apart (js-join (f val) (self val) (by val)) val (js-joined self (if (= by 0) (letter ',') (js-text by 0))))
 (apart (js-show-array (f val) (self val)) val (js-joined self (letter ',')))
 (closed (js-find (f val) (l val)) val

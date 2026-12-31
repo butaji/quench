@@ -130,9 +130,9 @@
 (closed (js-call (f val) (l val)) val
   (lua-call-list (lua-first l) (lua-rest l 1)))
 (closed (js-apply (f val) (l val)) val
-  (let (args (lua-pick l 2) n (if args (max 0 (js-integer (library-index args (js-length)))) 0)
+  (let (args (lua-pick l 2) n (if args (max 0 (js-integer (lua-index args (js-length)))) 0)
         a (list-put (if (> n MOST-VALUES) (fails "too many arguments") (fresh-list (+ n 1))) 0 (lua-pick l 1)))
-    (rec go (i 0) (if (< i n) (do (list-put a (+ i 1) (library-index args (int-word i))) (go (+ i 1)))))
+    (rec go (i 0) (if (< i n) (do (list-put a (+ i 1) (lua-index args (int-word i))) (go (+ i 1)))))
     (lua-call-list (lua-first l) a)))
 (closed (js-arguments (l val)) val
   (let (n (max 0 (- (list-count l) 1)) t (js-instance (loadv ROOTS R-OBJECT-PROTO) (val n)))
