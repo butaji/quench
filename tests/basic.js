@@ -118,4 +118,9 @@ var depth = function() {
   var recur;
   return (recur = function(n) {return n ? 1 + recur(n-1) : 0;}, recur(5));
 }();
+var reEq = /=/, reQ = /'/g, reCap = /(a+)(b+)/i;
+var reM = reCap.exec("xAABBy");
+console.log(reEq.test("a=b"), reQ.source, reCap.test("xAABBy"), reM[0], reM[1], reM[2], reM.index);
+console.log("foo12bar34".replace(/\d+/g, "[$&]"), "a, b;c".split(/[,;]\s*/).join("|"), "hello world".search(/w/));
+console.log("ab12cd34".match(/\d+/g).join("-"), new RegExp("x+", "i").test("aXXb"));
 console.log(depth);
