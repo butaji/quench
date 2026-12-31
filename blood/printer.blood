@@ -122,7 +122,7 @@ fn print_main(p: Program) -> str {
         s.push("])\n")
     }
     for t in p.strings.values { s.push("let _ = intern(mut p.strings,\"${escape(t)}\")\n") }
-    s.push("let m = init(p,std.os.args(),0)?\nlet _ = run(mut m,p,0,0)?\nstd.sys.Stdio.write_out(m.output)?\n}\n}\n")
+    s.push("let m = init(mut p,std.os.args(),0)?\nlet _ = run(mut m,p,0,0)?\nstd.sys.Stdio.write_out(m.output)?\n}\n}\n")
     s
 }
 

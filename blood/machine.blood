@@ -143,17 +143,28 @@ fn VM.test_top(mut m: VM, keep: bool, expected: bool) -> bool {
     if !keep || !jump { let _ = m.pop() }
     jump
 }
+// Captured frames enter vacant only after tracing proves them unreachable.
+// Every invocation overwrites the parameters and clears any omitted ones.
+fn VM.activate(mut m: VM,b: Body,parent: u64,base: u64,count: u64) -> u64 {
+    let frame = (try m.vacant.pop()).ok() ?? m.frames.len()
+    let locals = if frame == m.frames.len() { Vec.with_capacity<V>(b.size) }
+                 else { std.mem.replace<Vec<V>>(mut m.frames[frame].locals,[]) }
+    locals.clear()
+    let supplied = std.num.min(count,b.params)
+    for i in 0..supplied { locals.push(m.stack[base+1+i]) }
+    for _ in supplied..b.size { locals.push(.Nil) }
+    let env = Frame { base, count, parent, locals: move locals }
+    if frame == m.frames.len() { m.frames.push(move env) } else { m.frames[frame] = move env }
+    frame
+}
+
 fn invoke(mut m: VM, p: Program, count: u64) needs { Native, std.Unsafe } fails { Fault } {
     let base = m.stack.len()-count-1
     let callee = m.stack[base]
     if callee is .Obj(i) { callee = m.heap[i].callable }
     let value = V.Nil
     if callee is .Closure(id,parent) {
-        let frame = (try m.vacant.pop()).ok() ?? m.frames.len()
-        let locals = Vec.filled<V>(p.bodies[id].size,.Nil)
-        for i in 0..std.num.min(count,p.bodies[id].params) { locals[i] = m.stack[base+1+i] }
-        let env = Frame { base, count, parent, locals: move locals }
-        if frame == m.frames.len() { m.frames.push(move env) } else { m.frames[frame] = move env }
+        let frame = m.activate(p.bodies[id],parent,base,count)
         let result = try run(mut m,p,frame,p.bodies[id].start)
         m.frames[frame].active = false
         if result is .Err(e) { fail e.clone() }

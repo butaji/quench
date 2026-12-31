@@ -13,7 +13,7 @@ pub fn main() fails { std.sys.IoError, std.Malformed, Fault } {
         let .Ok(p) = parsed else { return }
         if gaps { std.sys.Stdio.write_out(explain(p))?; return }
         if aot { emit_package(p,args[1])?; return }
-        let m = init(p,args,i+1)?
+        let m = init(mut p,args,i+1)?
         m.tier.enabled = i == 0
         let result = try run(mut m,p,0,0)
         m.tier.close()

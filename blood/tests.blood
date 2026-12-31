@@ -2,7 +2,7 @@ namespace quench
 
 fn evaluate(source: str, js: bool, jit: bool) -> str needs { Native, std.Unsafe } fails { Fault } {
     let p = compile(source,js)?
-    let m = init(p,[],0)?
+    let m = init(mut p,[],0)?
     m.tier.enabled = jit
     let result = try run(mut m,p,0,0)
     m.tier.close()
@@ -191,5 +191,12 @@ test "typed regions reject a value used outside its proven scope or type" {
     ] {
         let p = compile(src,false)?
         assert !print_run(p).contains("fn typed")
+    }
+}
+
+test "reused local storage clears missing parameters and old bindings" {
+    provide { Native, std.Unsafe } {
+        let src = "local function f(a,b) local x if a then x=b end print(x) print(b) end f(true,42) f(false)"
+        assert evaluate(src,false,true)? == "42\n42\nnil\nnil\n"
     }
 }
