@@ -1,0 +1,95 @@
+namespace suite
+
+// The target is a bound in the measured unit. A proposed rewrite whose
+// entire removable cost is below the gap cannot solve this goal alone.
+@derive(Copy)
+struct Budget { actual: f64, bound: f64, increase: bool }
+
+fn Budget.gap(b: Budget) -> f64 {
+    let delta = if b.increase { b.bound-b.actual } else { b.actual-b.bound }
+    if delta > 0.0 { delta } else { 0.0 }
+}
+
+fn budgets(candidate: Vec<str>,reference: Vec<str>,lua: bool,score: bool,mode: str,engine: str)
+    -> str fails { Invalid } {
+    if candidate[1] != reference[1] { fail Invalid { reason: "unmatched workload" } }
+    let limits = [if lua { MEMORY_LIMIT } else { JS_MEMORY_LIMIT },STARTUP_LIMIT,SPEEDUP_TARGET]
+    let units = ["peak_kib","startup_proxy_ns",if score { "v8_score" } else { "wall_ns" }]
+    let rows = ""
+    for i in 0..3 {
+        let actual = reading(candidate[3+i])?
+        let baseline = reading(reference[3+i])?
+        let increase = score && i == 2
+        let bound = if !score && i == 2 { baseline / limits[i] } else { baseline * limits[i] }
+        let goal = Budget { actual,bound,increase }
+        let direction = if increase { "at_least" } else { "at_most" }
+        rows.push("${candidate[1]}\t$mode\t$engine\t${units[i]}\t$actual\t$direction\t$bound\t${goal.gap()}\n")
+    }
+    rows
+}
+
+fn definitions(report: str) -> str fails { Invalid } {
+    let lines = report.trim().split("\n")
+    if lines.len() < 6 || !lines[0].starts_with("config\t") { fail Invalid { reason: "missing configuration" } }
+    let lua = lines[2].starts_with("ratio\tcase\tmode\tbaseline\t")
+    let score = lines[1].ends_with("\tmedian_v8_score")
+    if !lines[2].starts_with("ratio\tcase\t") || (score && (lua || !lines[0].starts_with("config\tmode="))) {
+        fail Invalid { reason: "unknown measurement format" }
+    }
+    let mode = if score { lines[0].split("\t")[1].replace("mode=","") } else { "aot" }
+    let samples = Vec.new<Vec<str>>()
+    let pending: u64 = 0
+    let rows = ""
+    for i in 3..lines.len() {
+        let fields = lines[i].split("\t")
+        match fields[0] {
+            "sample" => {
+                if fields.len() != 6 { fail Invalid { reason: "invalid sample" } }
+                if !samples.is_empty() && samples[0][1] != fields[1] { fail Invalid { reason: "incomplete sample group" } }
+                if score && samples.is_empty() && fields[2] != "quench" { fail Invalid { reason: "missing candidate" } }
+                if !samples.is_empty() { pending += 1 }
+                samples.push(move fields)
+            },
+            "ratio" => {
+                if samples.len() < 2 || fields.len() < 4 || fields[1] != samples[0][1] { fail Invalid { reason: "missing samples" } }
+                let engine = fields[if lua { 3 } else { 2 }]
+                let index = 1u64
+                if score { while index < samples.len() && samples[index][2] != engine { index += 1 } }
+                if index == samples.len() || index != samples.len()-pending || (lua && (samples[0][2] != fields[2] || samples[index][2] != engine)) {
+                    fail Invalid { reason: "unmatched baseline" }
+                }
+                rows.push(budgets(samples[0],samples[index],lua,score,if lua { fields[2] } else { mode },engine)?)
+                pending -= 1
+                if pending == 0 { samples.clear() }
+            },
+            "approximate_ratio" => { samples.clear(); pending = 0 },
+            "case" | "approximate" => {},
+            _ => fail Invalid { reason: "unexpected measurement row" }
+        }
+    }
+    if !samples.is_empty() { fail Invalid { reason: "missing ratio" } }
+    if rows == "" { fail Invalid { reason: "no comparable budgets" } }
+    rows
+}
+
+fn goals(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { Invalid, std.sys.IoError, std.Malformed } {
+    if args.len() != 2 { fail Invalid { reason: "usage: suite --goals MEASUREMENTS.tsv" } }
+    let rows = definitions(std.sys.Fs.read_text(args[1])?)?
+    std.sys.Stdio.write_out("case\tmode\tbaseline\tunit\tactual\tconstraint\tbound\tminimum_change\n$rows")?
+}
+
+test "workload goals solve for wall time and JS score in opposite directions" {
+    let q = "sample\tX\tquench\t8\t4\t10".split("\t")
+    let r = "sample\tX\tref\t8\t8\t8".split("\t")
+    assert budgets(q,r,true,false,"default","ref")?.contains("wall_ns\t10.0\tat_most\t4.0\t6.0")
+    assert budgets(q,r,false,true,"default","ref")?.contains("v8_score\t10.0\tat_least\t16.0\t6.0")
+    assert Budget { actual: 0.5,bound: 1.0,increase: false }.gap() == 0.0
+}
+
+test "each reference requires its own observation" {
+    let report = "config\tmode=no-jit\nsample\tcase\tengine\tmedian_v8_score\n${ratio_header(false,true)}\nsample\tX\tquench\t8\t4\t10\nsample\tX\ta\t8\t8\t8\nsample\tX\tb\t4\t4\t1\nratio\tX\ta\t1"
+    let missing: Option<str> = try definitions(report)
+    assert missing is .None
+    let rows = definitions("$report\nratio\tX\tb\t2")?
+    assert rows.contains("X\tno-jit\tb\tpeak_kib\t8.0\tat_most\t1.0\t7.0")
+}

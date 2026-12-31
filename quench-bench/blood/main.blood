@@ -90,6 +90,7 @@ fn dispatch(args: Vec<str>) needs { std.sys.Env, std.sys.Fs, std.sys.Process, st
     if !args.is_empty() {
         match args[0] {
             "--gaps" => { gaps(args)?; return },
+            "--goals" => { goals(args)?; return },
             "--feedback" => { feedback(args)?; return },
             "--build-awfy" => { build_awfy(args)?; return },
             "--build-analogues" => { build_analogues(args)?; return },
