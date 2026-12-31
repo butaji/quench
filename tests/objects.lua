@@ -80,3 +80,24 @@ local alias = a
 alias[2] = a[1]
 local x = {v=4}
 print(observe(a),observe({x,x}),observe({{v=1},{v=8}}))
+
+-- What is known of an object since its birth ends when its first word changes: it grows, gets fields or a metatable.
+local meta = {__index = function(_, k) return k end}
+local function born(i)
+  local t = {i, i + 1}
+  for k = 3, 12 do t[k] = i + k end
+  local size = #t
+  t.x = i t.y = 2 t.z = 3 t.u = 4 t.v = 5
+  local s = {}
+  s[1] = i
+  local before = rawget(s, "none")
+  setmetatable(s, meta)
+  return size + t.y + t.v + #s, before, s.none, t[12] - i, getmetatable(s) == meta, getmetatable(t)
+end
+local sum, before, none, last, has, no = 0
+for i = 1, 3000 do
+  local n
+  n, before, none, last, has, no = born(i)
+  sum = sum + n
+end
+print(sum, before, none, last, has, no)
