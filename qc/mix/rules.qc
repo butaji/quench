@@ -54,7 +54,7 @@ x/x => 1 : x                      0/x => 0 : x                      x%x => 0 : x
 ;; a number. In front of that its length and how its right side must be made. LISTS: for each operation and each one that its left side was made by, the rules that may fit.
 (def NAME-X 64) (def NAME-N 67) (def NAME-C 68) (def NAME-P 70) (def EXISTS 126) (def EXACT 127) (def NAUGHT 130)
 (def LISTS 512)
-(room WAYS-AS 8192 rules-read)
+(room WAYS-AS 4096 rules-read)
 (room RULE-TEXT 8)
 (room TURNS 16)
 (def (coming) (let (p (load8 RULE-TEXT 0) c (load1 p 0)) (if (and c (<= c 32)) (do (store8 RULE-TEXT 0 (+ p 1)) (coming)) c)))
@@ -86,7 +86,8 @@ x/x => 1 : x                      0/x => 0 : x                      x%x => 0 : x
         (way-round (if turn l r) (way-round (if turn r l) (+ out 1)))))))
 (closed (rules-read to)
   (store8 RULE-TEXT 0 (+ IDENTITIES 8))
-  (let (line (+ to 7168)
+  ;; Read one identity into the unused index before filling it.
+  (let (line to
         end (rec next (out (+ to LISTS))
           (if (not (coming)) out
             (let (rhs (sum-in line) conds (do (coming) (text-on 2) (sum-in rhs))
@@ -98,14 +99,20 @@ x/x => 1 : x                      0/x => 0 : x                      x%x => 0 : x
                   (let (right (load1 (after-term (+ out 3)) 0)) (store1 out 1 (if (< right NAME-X) right (< right NAME-C) NAME-X 0)))
                   (copy from rhs n)
                   (if (< (+ k 1) all) (go (+ k 1) (+ from n)) (next (+ from n)))))))))
-    (rec go (i 0 at (& (+ end 1) -2))
+    ;; For each operation, index zero holds the rules for any left operand.
+    ;; Build a separate list only for left operations named by some rule.
+    (rec go (i 0 at (& (+ end 1) -2) mask 0)
       (if (< i 240)
-        (do (store2 (+ to (* 2 i)) 0 (- at to))
-            (rec each (p (+ to LISTS) at at)
-              (if (< p end)
-                (let (left (load1 p 3) fits (and (= (- (load1 p 2) 24) (>> i 4)) (or (>= left NAME-X) (= (- left 23) (& i 15)))))
-                  (do (if fits (store2 at 0 (- p to))) (each (+ p (load1 p 0)) (+ at (* 2 fits)))))
-                (do (store2 at 0 0) (go (+ i 1) (+ at 2))))))))))
+        (let (slot (+ to (* 2 i)) k (& i 15))
+          (if (and k (not (& mask (<< 1 k))))
+            (do (store2 slot 0 (load2 (- slot (* 2 k)) 0)) (go (+ i 1) at mask))
+            (do (store2 slot 0 (- at to))
+                (rec each (p (+ to LISTS) at at mask (if k mask 0))
+                  (if (< p end)
+                    (let (left (load1 p 3) op (= (- (load1 p 2) 24) (>> i 4)) fits (and op (or (>= left NAME-X) (= (- left 23) k))))
+                      (if fits (store2 at 0 (- p to)))
+                      (each (+ p (load1 p 0)) (+ at (* 2 fits)) (if (and op (< left NAME-X)) (| mask (<< 1 (- left 23))) mask)))
+                    (do (store2 at 0 0) (go (+ i 1) (+ at 2) mask)))))))))))
 
 ;; FITS: the term at p is how r was made. Gives where the text goes on, or 0. W holds the value of each name.
 (def (slot-of w t) (+ w (* 8 (- t NAME-X))))

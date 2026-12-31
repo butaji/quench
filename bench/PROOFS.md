@@ -1228,3 +1228,127 @@ one plus one. This reaches an all-ones mask exactly from the previous
 mask. The probe met the limit at 18 walks. Rounding to another whole
 bit reached 16 but widened more ranges. The inclusive rule retains
 the smaller interval and needs no bit scan.
+
+### 101. Price a loop constant by its use
+
+In the orbit primitive the AOT inner loop reloaded 4.0 every round.
+An integer addend already available as a shifted fixed register was
+occupying a loop register. Asking the printer's existing half-word
+question before reserving a register shortens the ARM64 back edge
+from 52 to 48 bytes. Five-trial repeat costs were 365.79 then 341.77
+instructions, against Clang's 369.36. The full AWFY Mandelbrot test
+changed by less than 0.1 percent. Sieve AOT also led the scalar C probe
+at 69,162 versus 77,329. Relinking nodes still took 135.54 against 27.53.
+
+### 102. Spend a store on each possible byte
+
+The RegExp skip table has four words of membership per position.
+Visit their set bits from the bottom and clear each bit once. Process
+positions in order so the last matching position still wins. Four
+stores per fill step and a separate loop over words put both fixed
+trips within the existing unfolding allowance. Three million tables
+of eight singleton sets took 16.79 billion retired instructions before
+and 777 million after. Clang -O3 used 648 million. The full RegExp AOT
+run moved only from 549 to 547 million before the next change.
+
+### 103. Carry the bit position as one operation
+
+Clang used RBIT and CLZ. QX isolated the bit, converted it to a double
+and extracted its exponent. Giving ctz one row also gives mix a bound
+of 0 through 64, or 63 at most when the input interval excludes zero.
+Zero has 64 trailing zeros. The same sparse probe now takes about 705
+million instructions. ARM64 still uses an extra address addition for
+the second to fourth words and sixteen register-pair stores to fill
+the table. The operation also serves register selection, string
+comparison, parsing and loop exits. Test zero and all 64 positions.
+
+### 104. Keep precision where it prevents a larger search
+
+On 14032a0657, removing first-iteration separation during fact walks
+raised RayTrace visits from 23,608,120 to 23,620,893. Skipping the
+attempt to narrow a stable loop guess saved 222k visits on RegExp
+but increased RayTrace to 29,164,697 and grew its image from 642,080
+to 806,240 bytes. Neither change survived. Count the visits and
+versions enabled by a weaker answer before dropping a proof.
+
+### 105. Advance the address and the distance together
+
+Skip positions are contiguous at RE-SET-NODE spacing. Carry the next
+address and the decreasing distance instead of multiplying the ordinal
+by the stride and subtracting it from the length at each position.
+This preserves overwrite order. The sparse probe fell from 705 to 606
+million instructions. Applying the same rewrite to C brought Clang from
+648 to 522 million. The improved reference still leads, with vector
+fill, precomputed byte bases and a shorter loop tail.
+
+### 106. Stop pricing unrelated comparisons after the short index range
+
+The inclusive counter rule still walked through thresholds as far apart
+as 100, 1000, 2321 and 268435455 on RayTrace. At 4721cc6d02, going
+directly to the integer tag limit on every rising unit step reduced its
+fact visits from 23.61M to 21.27M but grew the JS Richards image from
+116,768 to 133,184 bytes and increased Lua Havlak visits by 1.31M.
+
+Keep doubling through the existing line of short indices. On another
+unit step from that point, widen to the integer tag limit. This kept
+Richards at 116,768 bytes. Havlak visits fell from 46.71M to 40.36M,
+CD from 33.01M to 29.04M, RayTrace to 21.94M and Splay from 3.07M to
+2.72M. RegExp peaked at 14 walks. This is a compile cost policy. It
+only enlarges the bound and leaves exact joins unchanged.
+
+### 107. Keep the incoming range until the back edge is known
+
+A stack transfer advances a rotating index in 1 through 3. Clang kept
+the index in a register. The loop's last tightening attempt in mix
+joined the back edge with the already widened header, losing the bound.
+Keep the incoming register number in the other half of the same word.
+Check the new interval on entry and on every edge as before. The chain
+probe fell from 135.5 to 42.46 AOT instructions per transfer versus
+27.63 for C. Default still spends 645.26. The two-edge test requires
+a value outside the initial interval on alternate trips.
+
+### 108. Settle addition before probing strings
+
+For two matching numeric tags the JS plus operation can dispatch
+without asking whether either operand is a string. Grid default fell
+from 78,736 to 66,300 instructions per stencil round. Interpreter
+work fell 11 percent. The AOT probe grew 1.9 percent to 48,985 against
+13,774 for Clang. The full Navier-Stokes density checksum remained
+320561467 while retired instructions fell 6.5, 5.2 and 4.4 percent in
+interpreter, default and AOT respectively. DeltaBlue and RayTrace
+AOT runs grew about 1.3 percent in the isolated comparison.
+
+### 109. Separate payload storage from tree manipulation
+
+Eight thousand depth-five Splay payloads imply 504,000 object literals,
+256,000 arrays and 512,000 string concatenations. These are source
+operations. The runtime may share backing storage. A retained graph
+traversal produced checksum 11220480 in JS and C. Peak RSS was 54.9 MB
+for JS AOT, 50.3 MB with individual C allocations and 44.1 MB with
+an arena. C used snprintf for construction, so the counts cannot isolate
+allocation speed. No evidence justified merging mutable array identities.
+
+### 110. Measure the retained graph after saving an allocation
+
+Replacing the C probe's pair of formatted strings with one exact
+allocation and copies reduced AOT's reference to 95M instructions and
+37.95 MB peak. Constructing one immutable result per tree in C used
+68.8M and 28.23 MB. Moving that computation by hand in the JS probe
+brought AOT from 297M and 54.90 MB to 174M and 30.20 MB. A compiler
+would need to establish unchanged primitive conversion across calls.
+
+An experimental parser rule joined a literal prefix, value and literal
+suffix in one allocation. The payload alone improved from 298M to
+223M, but the complete Splay AOT run went from 268M and 49.12 MB to
+303M and 78.77 MB. Giving high survival more room still took 284M and
+72.79 MB. Rejected both changes. Fewer allocations do not by themselves
+bound the live bytes copied during collection.
+
+### 111. A string already has its text
+
+JS conversion delegated strings to shown, which checked for strings
+and delegated again to text-of, which returned the input. Returning it
+at the original conversion removed those calls. Splay on 7022096ab6
+took 567M then 537M instructions in default and 265M then 239M in AOT,
+with peak RSS within one page. Moving the check after float conversion
+took about 541M and 242M. No new parser or collection rule was needed.

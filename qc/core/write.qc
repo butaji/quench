@@ -135,8 +135,8 @@
   (let (r (load2 p 0)) (if (= r NONE) 0 g (do (call g (if where (int p) r) x) 0) (= r x))))
 ;; Operations on two registers without memory, and on one.
 (def (two op) (and (u< (- op 24) 24) (& (>> 0xef7fff (- op 24)) 1)))
-;; Unary opcodes 44, 48–50 and 54 occupy bits 0, 4–6 and 10 relative to 44.
-(def (one op) (and (u< (- op 44) 11) (& (>> 0x471 (- op 44)) 1)))
+;; Unary opcodes 44, 48–50, 54 and 61 occupy bits 0, 4–6, 10 and 17 relative to 44.
+(def (one op) (and (u< (- op 44) 18) (& (>> 0x20471 (- op 44)) 1)))
 (def (loads op) (or (u< (- op 16) 4) (= op 39)))
 (def (stores op) (u< (- op 20) 4))
 ;; WHERE VALUES END. Registers that are read again behind row i before they are written, one bit each: told for each row where ways part or meet.
@@ -203,8 +203,8 @@
           (do (round-reads rows sets words (+ i 1) (row-place r) (pointer set) need) (go (row-place r)))
           (go (+ i (row-width r))))))))
 ;; Rows that only give their value: without a reader they go.
-(def IDLE-MASK 0x006fffffe70f2003)
-(def WRITES-MASK 0x00ffffffff0f7603)
+(def IDLE-MASK 0x206fffffe70f2003)
+(def WRITES-MASK 0x20ffffffff0f7603)
 (def (idle op) (and (< op 64) (& (>> IDLE-MASK op) 1)))
 (def (writes op) (if (< op 64) (& (>> WRITES-MASK op) 1) (>= op FIRST-OWN)))
 

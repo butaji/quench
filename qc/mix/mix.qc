@@ -256,7 +256,7 @@
 (def (between op a b)
   (bounds op (lo a) (hi a) (if (two op) (lo b) 0) (if (two op) (hi b) 0)))
 
-(def ONE-OR-NIL 61)     ; made by a join: it is the word a or 0
+(def ONE-OR-NIL 64)     ; made by a join: it is the word a or 0
 ;; LEARN: register r was tested and is TRUTH (0 or not 0). NARROW: r lies in l..h; what it was made from learns with it, and its plain copy.
 (closed (narrow r l h)
   (let (nl (max l (lo r)) nh (min h (hi r)))
@@ -293,6 +293,7 @@
             (do (narrow a (if (sum-fits nl (lo b)) (+ nl (lo b)) LOWEST) (if (sum-fits nh (hi b)) (+ nh (hi b)) HIGHEST))
                 (narrow b (if (and (!= nh LOWEST) (sum-fits (lo a) (- 0 nh))) (- (lo a) nh) LOWEST)
                           (if (and (!= nl LOWEST) (sum-fits (hi a) (- 0 nl))) (- (hi a) nl) HIGHEST)))
+          (and (= op 26) (= a b) (= nl 0) (= nh 0) (mul-fits a b)) (narrow a 0 0)
           (and (= op 26) (known b) (!= (lo b) 0) (mul-fits a b))
             (let (v (lo b))
               (if (> v 0) (narrow a (+ (/ nl v) (> (% nl v) 0)) (- (/ nh v) (< (% nh v) 0)))
@@ -615,7 +616,7 @@
 (def (stands-still? e notes what)
   (let (b (load8 e 8) op (load8 e 24) v (load8 e 32))
     (or (and (= op 19) (= (load8 e 16) 8) v (known (- v 1)) (!= b NONE) (= (kind b) VAL) (or (= (leaves-less notes) 1) (& notes SAME-LAYOUTS) (and (enlarges? notes) (let (k (kind-at b 8)) (and k (= k (& what 255)))))))
-        (and (= (leaves-less notes) 1) (= op 19) (!= b NONE) (= (kind b) VAL) v (non-address? (- v 1)))
+        (and (= (leaves-less notes) 1) (= op 19) (if (= b NONE) (not (a-room (load8 e 16))) (= (kind b) VAL)) v (non-address? (- v 1)))
         (and (= (leaves-less notes) 1) (or (u< (- op 16) 3) (= op 39)) (if (= b NONE) (not (a-room (load8 e 16))) (= (kind b) VAL))))))
 (def (restorable e) (let (op (load8 e 24) b (load8 e 8)) (and (load8 e 0) (or (u< (- op 16) 3) (= op 39)) (or (= b NONE) (= (kind b) VAL)))))
 ;; A number that was loaded may be an address, but not the first word of an object: that says what it is, and is odd.
@@ -625,7 +626,7 @@
     (rec go (i from)
       (if (< i end)
         (let (e (entry i) b (load8 e 8) op (load8 e 24))
-          (do (if (and (load8 e 0) (or (< op 16) (and (= op 19) (or (= b NONE) (and (load8 e 16) (not (and (load8 e 32) (non-address? (- (load8 e 32) 1))))))) (if (= b NONE) (a-room (load8 e 16)) (!= (kind b) VAL)))) (note! e 0)) (go (+ i 1))))))))
+          (do (if (and (load8 e 0) (or (< op 16) (and (= op 19) (if (= b NONE) (or (a-room (load8 e 16)) (not (and (load8 e 32) (non-address? (- (load8 e 32) 1))))) (and (load8 e 16) (not (and (load8 e 32) (non-address? (- (load8 e 32) 1))))))) (if (= b NONE) (a-room (load8 e 16)) (!= (kind b) VAL)))) (note! e 0)) (go (+ i 1))))))))
 (def (overwritten base off n)
   (let (from (first-entry) stop (entry from))
     (note! FLOOR from)
@@ -711,6 +712,15 @@
     (if (and w (known (- w 1))) (- w 1)
       (load8 p 0) (- (load8 p 0) 1)
       (let (x (made! (register VAL) FORMED n g)) (note! p (+ x 1)) x))))
+;; True if x is a non-constant VAL proven to have form g by its range/facts.
+(def (proven-form? x g)
+  (and (= (kind x) VAL)
+    (let (arrived (load8 ARRIVED-AT 0) mark (trail) before (rows) work (load8 WORK 0) registers (load8 REGISTERS 0) pool (load8 POOL-COUNT 0) at (load8 SPACE-AT 0)
+          is (applied (+ g 1) x)
+          ok (and is (known (- is 1)) (lo (- is 1))))
+      (rewind arrived mark before work registers pool)
+      (store8 SPACE-AT 0 at)
+      ok)))
 ;; The number in x, + 1, if x has form g for certain.
 (def (plain x g)
   (if (formed x) (if (= (made-b x) g) (+ (made-a x) 1) 0)
@@ -718,7 +728,7 @@
       (let (n (applied (+ g 2) x))
         (if n (let (v (as-form g (- n 1))) (if (and (formed v) (not (written-reg v))) (written-reg! v (+ x 1))) n)
           (+ (taken-apart x (+ g 2)) 1)))
-    (not (known x)) 0
+    (not (known x)) (if (proven-form? x g) (applied (+ g 2) x) 0)
     (let (is (applied (+ g 1) x)) (if (and is (known (- is 1)) (lo (- is 1))) (applied (+ g 2) x) 0))))
 ;; What it was made of, by the third function G of its form.
 (def (taken-apart x g)
@@ -757,6 +767,7 @@
     1 (if (formed x) (+ (int-const (= (made-b x) (- g 1))) 1)
         (< (being x) SOME-FORM) (+ (if (!= (| (being x) 1) (+ (of-form (- g 1)) 1)) (int-const 0) (& (being x) 1) (make 36 (make 36 x (const 0 VAL)) (int-const 0)) (int-const 1)) 1)
         (or (known x) (object? x)) 0
+        (proven-form? x (- g 1)) (+ (int-const 1) 1)
         (form-taken t x (- g 1)) (+ (int-const (= (being x) (of-form (- g 1)))) 1)
         0)
     2 (if (or (formed x) (= (being x) (of-form (- g 2)))) (plain x (- g 2)) 0)
@@ -764,7 +775,7 @@
 
 ;; A loop first believes that its rounds leave a slot alone; if not, that they keep its form and that a number stays above 0, or that they keep
 ;; its tag; else nothing. For each slot: does it change 8, its value at the loop's head 8, lo 8, hi 8, the form a test asked for 8, its form 8,
-;; the register that goes round 8, + 1 what object it is 8.
+;; the register that goes round 4, its initial source 4, + 1 what object it is 8.
 ;; What it learns that way is true of the loop at PC in the bound program, however often mix comes by. A record: the one before it 8, PC 8, bytes 8, then the slots.
 (room BELIEFS 8)
 (def MOST-BELIEVED (<< 1 27))
@@ -825,7 +836,7 @@
         (let (b (load8 l 256))
           (if (and (not (load8 l 248)) (>= b 0) (<= (hi y) (lo b)) (< (lo b) (load8 q 24)) (<= (load8 q 24) (hi b)))
             (store8 l 248 (+ j 1))))
-        (store8 q 48 j)
+        (store4 q 48 j) (store4 q 52 y)
         (note! c (+ (if n (as-form g j) j) 1)))))
   (store8 q 8 (load8 c 0)))
 (closed (slot-kept c q l)
@@ -845,18 +856,18 @@
             (if (= (+ (slot-what q x) 1) what) (if (within q y) (store8 l 48 broken)))
             (if (not (within q y)) (wider q g y))
             ;; j < b proves j + 1 fits and stays at most b. A failed edge restarts without the guess.
-            (let (j (load8 q 48) b (load8 l 256))
+            (let (j (load4 q 48) b (load8 l 256))
               (if (and (= (load8 l 248) (+ j 1)) (!= y j) (> (hi y) (lo b))
                        (not (and (= (made-op y) 24) (= (made-a y) j) (is (made-b y) 1) (holds 37 j b))))
                   (do (store8 l 248 -1) (store8 l 48 (| (load8 l 48) OPEN-HERE))))
               (goes-round j y))))))))
 
-;; Once a guess holds, the ends that the rounds really reach may be nearer: that is tried once.
+;; Try tighter bounds once, joining the incoming source with the back edge. The head already includes the wider guess.
 (def (slot-nearer c q l)
   (if (= (load8 q 0) 1)
-    (let (g (load8 q 40) n (if (> g 0) (plain (now-in c) g) 0) m (if (> g 0) (plain (- (load8 q 8) 1) g) 0))
-      (if (and n m)
-        (let (low (min (lo (- n 1)) (lo (- m 1))) high (max (hi (- n 1)) (hi (- m 1))))
+    (let (g (load8 q 40) n (if (> g 0) (plain (now-in c) g) 0) m (load4 q 52))
+      (if n
+        (let (low (min (lo (- n 1)) (lo m)) high (max (hi (- n 1)) (hi m)))
           (if (and (!= high HIGHEST) (!= low LOWEST) (or (> low (load8 q 16)) (< high (load8 q 24)))) (do (believe q g low high) (store8 q 0 2) (store8 l 48 OPEN-HERE))))))))
 
 ;; WISHES: a round that asks what form a slot has at a loop's head would rather know it. Such a loop becomes two: the general one, whose

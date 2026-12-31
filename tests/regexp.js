@@ -23,3 +23,5 @@ console.log(hay.indexOf(needle), hay.indexOf(needle, 34), "aaa\x00aaa\x00b".inde
 console.log(",,a,,b,".replace(/,/g, ""), "a,b,c".replace(/,/, ""), ",,,".replace(/,/g, "").length);
 console.log("a\x00b".replace(/\x00/g, ""), "xXx".replace(/x/g, ""), "aabb".replace(/a+/g, ""));
 console.log("a,b".replace(/,/g, "$&"), "a,b".replace(/,/g, function() { return "!"; }));
+var bytes = "?@\x7f\x80\xbf\xc0\xff";
+console.log(bytes.search(/[?]@\x7f/), bytes.search(/@\x7f\x80/), bytes.search(/\x80\xbf\xc0/), bytes.search(/\xbf\xc0\xff/));

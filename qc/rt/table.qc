@@ -318,7 +318,7 @@
   (let (i (list-index k))
     (if (u< i n)
       (let (list (if (and JS (facts-say F-SHARED (val 0) t) (shared? list)) (unshare-list t list) list))
-        (do (at-set list (+ i 1) v) (if (!= v 0) 0 (do (seldom v) (if (= i (- n 1)) (list-ends list i) 0)))))
+        (do (at-set list (+ i 1) v) (if (!= v 0) 0 (do (seldom v) (if (and (= i (- n 1)) (= (told 12 (val 0) t) (val 0))) (list-ends list i) 0)))))
       raw (list-grows t i k v list n)
       (grows-or-asks t i k v list n))))
 (def (at-end? i (list val) n (v val)) (and (= i n) (!= v 0) (not (keys-ahead? list))))   ; a WATCHED one never is
@@ -339,7 +339,10 @@
         (list-push t v)
       (and (or (u< i room) (and (!= v 0) (u< i (+ (if (beyond? list) room n) MOST-GAP)))) (not (and (own? (layout-of t)) (>= (place-of (layout-of t) k) 0))))
         (let (list (if (>= i room) (let (l (block-grown K-ARRAY t list (+ 1 (capacity (+ i 1) FIRST-ROOM)))) (list-set t l) l) list))
-          (if (not (keys-ahead? list)) (goes-beyond t 1)) (at-set list (+ i 1) v) 0)
+          (if (and (not JS) (!= v 0) (not (keys-ahead? list)) (not (list-says? t WATCHED)) (= i (+ n 1)))
+            (store4 list 8 (+ i 1))
+            (if (not (keys-ahead? list)) (goes-beyond t 1)))
+          (at-set list (+ i 1) v) 0)
       (field-set t k v (field-slot t k)))))
 ;; A key so far behind the last may make the list longer: room for that is less than a hash with one key takes.
 (def MOST-GAP 24)

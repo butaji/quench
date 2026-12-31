@@ -344,7 +344,10 @@
     (with-float 3 (case op 40 0x58 41 0x5c 42 0x59 0x5e) to p b q i)
     (float-ready a p FLOATS i)))
 (def (print-one op d a)
-  (if (= op 49)
+  (if (= op 61)
+      (let (to (goal d RAX) p (find-place a RAX to 0 0))
+        (b 0xf3) (rr 0x1bc to p) (ready a p RAX))   ; TZCNT
+    (= op 49)
       (let (to (goal d RAX) p (find-place a FLOATS -1 0 0)) (vrr 1 3 1 0x2c to 0 p) (ready a p FLOATS))
     (= op 48)
       (let (to (goal d FLOATS) p (find-place a RAX -1 0 0)) (vrr 1 3 1 0x2a to to p) (zero-place to) (ready a p RAX))

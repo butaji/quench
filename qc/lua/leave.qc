@@ -31,7 +31,7 @@
 (def (indexed-store? f i) (= (row-op (row-at (fn-rows f) i)) lua-set-index))
 (closed (left-before? n f r g)
   (let (site (site-before f r))
-    (if (or (and (= n 0) (or (= g beside) (= g set-beyond)) (some-row f 0 indexed-store?)) (and site (!= g nameless) (not (usual? site))) (settled-down? n g)) 1
+    (if (or (and (= n 0) (or (= g beside) (= g set-beyond) (= g list-ends)) (some-row f 0 indexed-store?)) (and site (!= g nameless) (not (usual? site))) (settled-down? (if n n (load4 OSR-LEFT 4)) g)) 1
       (or (left-marked? (left-row f r g) g) (left-marked? (fn-rows f) g)))))
 ;; Nothing stands under a name: code that doesn't answer nil by itself there yet will do so. If it did, this was a rarer case, which is kept.
 (def FIRST-NIL 1)
@@ -89,10 +89,11 @@
   ;; A name's site and the row that asks it are one step.
   (if (= g FIRST-NIL) (nil-met! (row-at (fn-constants f) (pool-place r)))
     (do (left-marked (left-row f (if (= (row-op r) O-SITE) (+ r ROW) r) g) g)
-        (if (and n counts (not (= g index-behind))
-                 (or (> (load8 (prof n) COST-SO-FAR) SETTLE-AT)
-                     (and (!= g index-missed) (>= (newest n) 2))))
-          (left-marked (fn-rows f) g))))
+        (let (cn (if n n (load4 OSR-LEFT 4)))
+          (if (and cn (or (not n) counts) (not (= g index-behind))
+                   (or (> (load8 (prof cn) COST-SO-FAR) SETTLE-AT)
+                       (and n (!= g index-missed) (>= (newest n) 2))))
+            (left-marked (fn-rows f) g)))))
   (if (= n 0) (if (worn-out? OSR-LEFT) (store8 OSR-KEPT 0 0))
     (and counts (or (<= (load8 (prof n) COST-SO-FAR) SETTLE-AT) (affords? n)) (worn-out? (+ (prof n) 1)) (!= (fn-code (fn n)) (code-of lua-enter)) (!= (fn-code (fn n)) (code-of lua-walk))) (compile-live n (pointer (load8 LEFT-AT 0)))))
 ;; The function around it stands below on the stack, and all of them are there before the first goes on, and before a large number becomes an object: that

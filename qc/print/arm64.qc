@@ -332,14 +332,17 @@
 (def (kept-step? v) (or (= v (kept-constant)) (= (- 0 v) (kept-constant))))
 (def (add-far to p v) (ins (if (= v (kept-constant)) 0x5ee08400 0x7ee08400) to p KEEPS-FLOAT))
 (closed (print-store op d0 a n i)
-  (let (x (come-from d0 i))
+  (let (at (if (= op 23) (stepped-from d0 i) -1)
+        step (and (>= at 0) (kept-step? (constant-of (row-b (its-row at)))))
+        x (come-from (if step (row-a (its-row at)) d0) i))
     (if (and (= op 23) (= (its-kind x) NUM) (not (fixed x)))
-      (let (p (find-place x FLOATS -1 0 0))
+      (let (p (find-place x FLOATS -1 0 0) q (if step FLOATS p))
         (choose-address a n i (bit-of x))
-        (if (not (pair-mem 1 p (load8 MEMORY 0) (load8 MEMORY 24)
-                   (= (load8 MEMORY 8) NOWHERE)))
-          (access-row 1 3 p))
+        (if (not (and (not step) (pair-mem 1 p (load8 MEMORY 0) (load8 MEMORY 24)
+                   (= (load8 MEMORY 8) NOWHERE))))
+          (access-row 1 3 q))
         (address-ready)
+        (if step (add-far FLOATS p (constant-of (row-b (its-row at)))))
         (ready x p FLOATS))
       (let (d (come-from d0 i) q (if (fixed-zero d) -1 (find-place d RDX -1 0 0)))
         (choose-address a n i (bit-of d))
@@ -622,10 +625,11 @@
 ;; x24, x25 and x29 hold the table behind the table, and 32 and 64 KiB behind it.
 (def FREE-WORDS 0x04005feb)
 (def SPARE-WORDS 0x400a)
-;; The Mach-O entry also keeps the two words below AT-HAND.
-(def (cheap-constant v) (add-immediate v))
+;; Reserve no loop register for an addend encoded as an immediate or a shifted fixed register.
+(def (cheap-constant v) (or (add-immediate v) (half-word v)))
 ;; Whether one instruction reaches place P of the runtime: from the two bases that stand in registers. Else a page of 4 KB is held for all in it.
 (def (at-once? p) (u< (- p (table)) (+ ROOMS-AT 32768)))
+;; The Mach-O entry also keeps the two words below AT-HAND.
 (def (fixed-reg v) (let (k (kept-constant)) (if (= v k) 19 (= (- k v) 1) 23 (= (- k v) 2) 28 (= v 0xfff9000000000000) 20 (= v 0xffffffffffff) 27 (= v (table)) 21 (= v (+ (table) ROOMS-AT)) 22 -1)))
 (closed (logical-immediate v)
   ;; Find the shortest repeated element. Measure its run of ones or the gap across bit zero.
@@ -797,6 +801,11 @@
     (let (to (goal d RAX) p (find-place a RAX to 0 0) r (fixed-reg (- 0 (constant-of b)))
           code (| (if (= op 24) 0xcb000000 0x8b000000) (<< r 16)))
       (ins code to p 0) (ready a p RAX))
+    (and (u< (- op 24) 2) (fixed b) (relocating) (address-of-word (- 0 (constant-of b))))
+    (let (to (goal d RAX) p (find-place a RAX to (bit RDX) 0))
+      (ins (if (= op 24) 0xcb000000 0x8b000000) to p RDX)
+      (load-word RDX (- 0 (constant-of b)))
+      (ready a p RAX))
     (and (u< (- op 24) 2)
          (let (mb (mul-row b i) ma (if (and (< mb 0) (= op 24)) (mul-row a i) -1))
            (or (>= mb 0) (>= ma 0))))
@@ -832,9 +841,12 @@
             (ins code to p q))))
       (ready b q t) (ready a p s)))))
 (def (print-one op d a)
-  (let (s (if (= op 48) RAX FLOATS) to (goal d (if (= op 49) RAX FLOATS)) p (find-place a s -1 0 0))
-    (ins (case op 44 0x1e61c000 48 0x9e620000 49 0x9e780000 0x1e654000) to p 0)
-    (ready a p s)))
+  (if (= op 61)
+    (let (to (goal d RAX) p (find-place a RAX to 0 0))
+      (ins 0xdac01000 to to 0) (ins 0xdac00000 to p 0) (ready a p RAX))  ; CLZ after RBIT
+    (let (s (if (= op 48) RAX FLOATS) to (goal d (if (= op 49) RAX FLOATS)) p (find-place a s -1 0 0))
+      (ins (case op 44 0x1e61c000 48 0x9e620000 49 0x9e780000 0x1e654000) to p 0)
+      (ready a p s))))
 ;; A signed 14-bit displacement reaches 8191 instructions forward. Reprint larger functions with long tests.
 (room LONG-BRANCHES 8)
 (def (short-jumps) (if (>= (texts-below (+ RAREST 8)) 32768) (do (store8 LONG-BRANCHES 0 1) 1) 0))
@@ -921,8 +933,8 @@
           (label-here pair)
           (jump 11 tl)
           (ins 0xeb000000 31 17 16)
-          (ins (| 0x8b000000 s4) 17 17 stride)
-          (if (>= step 0) (ins (| 0x8b000000 s2) 17 17 stride))))
+          ;; Restore six strides with twice x13, or four for a constant step.
+          (ins (| 0x8b000000 (if (>= step 0) s2 s4)) 17 17 (if (>= step 0) 13 stride))))
     (label-here tail)
     ;; x16 and x13 start two pairs, two strides apart. Advance both by four twice.
     (jump 10 loopu)                      ; b.ge loopu

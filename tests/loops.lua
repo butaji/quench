@@ -235,3 +235,14 @@ end
 print(grown(20000, {1, 2, 3, 4}))
 print(grown(20000, {0.25, 2, 3, 4}))
 print(grown(-1))
+
+-- Both jumps must fit the loop's range, including the one outside its initial interval.
+do
+  local k, i, large = #arg % 3 + 1, 0, 0
+  ::again::
+  if k > 3 then large = large + 1 end
+  i = i + 1
+  if i % 2 == 1 then k = k % 3 + 1 goto again end
+  if i <= 2000 then k = 9 goto again end
+  assert(large == 1000)
+end

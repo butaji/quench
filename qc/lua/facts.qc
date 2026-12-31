@@ -210,12 +210,13 @@
 ;; Once all is proved the facts stay as they are, so that no function finds less than the one before it.
 (def (joined! p l h s) (join-bounds! p l h s 1))
 (def (join-exact! p l h s) (join-bounds! p l h s 0))
-;; An increasing integer counter can otherwise visit every unrelated
-;; comparison in the program. After its range opens, a unit step buys
-;; at least twice the number of values in [0,old] before rounding.
+;; A short index can still determine the list layout. Double the number
+;; of values covered from zero. Once the counter has passed a line of
+;; words, another unit step opens the range to the end of its tag.
+(def INDEX-LINE (- (<< 1 (- LINE-SHIFT 3)) HALF))
 (def (upper-step low old high)
   (if (and (< low old) (< high 0) (> old (- 0 HALF)) (= high (+ old 1)))
-    (min -1 (+ old old HALF 1)) high))
+    (if (>= old INDEX-LINE) -1 (+ old old HALF 1)) high))
 ;; Nothing stands right above the whole numbers: who joins it keeps what else is known.
 (closed (join-bounds! p l h s widen)
   (if (and (not (load8 PROVING 0)) (u< (- p KNOWN) (* FACT-COUNT 56))) 0
@@ -233,7 +234,7 @@
 (closed (thresholds)
   (store8 THRESHOLDS 0 (own 0))
   ;; Keep short index ranges within one cache line of words before widening to a distant comparison.
-  (store8 (own 8) 0 (- (<< 1 (- LINE-SHIFT 3)) HALF JS))
+  (store8 (own 8) 0 (- INDEX-LINE JS))
   (rec go (n (load8 FIRST-LUA 0) i 1)
     (if (< n (made))
       (if (>= i (fn-count (fn n))) (go (+ n 1) 1)
@@ -283,7 +284,7 @@
   (let (p (fact-of-both m INDEXED))
     (and (some? p) (not (lost? m)) (not (some? (fact-of-both m ANY-KEY))) (>= (load8 p 16) (- LIST-BASE HALF)) (<= (load8 p 24) (- MOST-WITHIN JS HALF)))))
 ;; A reserved element can still be absent when __newindex receives the write.
-(def (redirected? m) (and (not JS) (table-being m) (let (meta (fact-of-both m META)) (and (some? meta) (not (lacks? (being-in meta) (int (loadv ROOTS R-NEWINDEX))))))))
+(def (redirected? m) (and (not JS) (table-being m) (let (meta (fact-of-both m META)) (and (holds? m META) (not (lacks? (being-in meta) (int (loadv ROOTS R-NEWINDEX))))))))
 (closed (room-within m)
   (let (p (fact-of-both m INDEXED) most (+ (load8 p 24) HALF JS))
     (if (indexed-within? m)
@@ -292,7 +293,7 @@
              (or (not (some? (fact-of-both m COUNTED)))
                  (and (no-nil? m ELEMENT) (= (load8 (fact-of-both m COVER) 24) most)))))
       (some? (fact-of-both m ELEMENT)) (+ (with-room (max FIRST-ROOM (made-count m)) 0) MAY-MOVE) 0)))
-(def (list-within m) (if (or (load8 PROVING 0) (from-before? m)) 0 (let (l (layout-in m)) (if (= l 0) 0 (more-behind l)))))
+(def (list-within m) (if (load8 PROVING 0) 0 (let (l (layout-in m)) (if (= l 0) 0 (more-behind l)))))
 ;; What f says of each of s if all say the same, or -1.
 (def (same-in-all s f)
   (if (own-tables? s) (rec go (i (- (many-in s) 1) x (call f (being-at s 0))) (if (or (< i 1) (= x -1)) x (= x (call f (being-at s i))) (go (- i 1) x) -1)) -1))
@@ -360,6 +361,15 @@
       (store8 x 8 (+ (int slots) (size-of slots))) (each-that m 1 held-by x)
       (rec go (i 0) (if (< i count) (do (let (v (nth-slot t i)) (if v (at-set slots (place-of l (at (keys-of old) i)) v))) (go (+ i 1)))))
       (slots-out t slots) (layout-set t l))))
+(closed (full-from-before (t val) more)
+  (let (room (>> more 8) old (list-of t) have (room-in-list old) had (load4 old 8))
+    (do (if (or (< have room) (= old (loadv ROOTS R-EMPTY-ARRAY)) (= old (loadv ROOTS R-HARMLESS-ARRAY)))
+          (let (nl (new-list-at HEAP room))
+            (do (if had (copy (+ (int nl) 16) (+ (int old) 16) (<< had 3)))
+                (store4 nl 12 (load4 old 12))
+                (list-set t nl))))
+        (store4 (list-of t) 8 room)
+        (store4 (layout-of t) 20 (| more MAY-MOVE)))))
 (def (no-homes (names val))
   (rec go (i 0) (if (< i (keys-count names)) (do (store2 (at (keys-of names) i) 6 0) (go (+ i 1))))))
 ;; PLAIN NUMBERS. A field stands as a plain number behind the slots of its table if it always holds the same kind of number, and if all who ask for it know
@@ -468,7 +478,13 @@
         (if (< i (load8 KNOWN-COUNT 0))
           (let (q (fact-at i) m (load8 q 0) s (being-in q))
             (do (if (one-of s) (each-of s table-use (int q)))
-                (if (and (= (load8 q 8) EVERY) (table-being m) (from-before? m)) (let (n (last-home m x)) (if (or n (farthest m)) (do (at-home (val (>> m 8)) n m) (store8 (fact-place m BIRTH) 16 1)))))
+                (if (and (= (load8 q 8) EVERY) (table-being m) (from-before? m))
+                  (let (t (val (>> m 8)) n (last-home m x) more (room-within m)
+                        full (and (!= t (loadv ROOTS R-ARG)) (& more FULL) (not (beyond? (list-of t))) (not (keys-ahead? (list-of t)))))
+                    (if (or n (farthest m) full)
+                      (do (at-home t n m)
+                          (if full (full-from-before t more))
+                          (store8 (fact-place m BIRTH) 16 1)))))
                 (go (+ i 1))))))
       (rec go (n (load8 FIRST-LUA 0))
         (if (< n (made))
@@ -1275,7 +1291,7 @@
   (if (< what -1) (const (aot-blocks what) INT)
     (= what F-SLOT-TYPE) (const ANY-SHAPE INT)
     (= what F-BOOL) (const (if (range v TRUE FALSE) 1 0) INT)
-    (= what F-CALLEE) (const (if (= (lo base) 2) (most-taken (seen-what v)) (one-of-two (seen-what v) (lo base))) INT)
+    (= what F-CALLEE) (const (if (= (lo base) 3) (and (known v) (= (lo v) lib-find)) (= (lo base) 2) (most-taken (seen-what v)) (one-of-two (seen-what v) (lo base))) INT)
     (= what F-ROUND) (if (load8 PROVING 0) base (const (if (and (known v) (< (lo v) 0)) (aot-blocks (lo v)) (and (known v) (= (load1 (+ ROUNDS (lo v)) 0) PROVED))) INT))
     (= what F-BEHIND) (const (methods-behind (seen-what base) (key-in v)) INT)
     (= what F-BEHELD) (beheld (seen-what base) v)
