@@ -24,7 +24,7 @@ The current Linux Lua 5.5 and LuaJIT comparison is in [lua/linux.md](lua/linux.m
 
 Use QuickJS `2026-06-04`, Node `v26.15.1` as the current latest stable release, and Bun `1.5.0`. Node no-JIT runs with `--jitless`. Bun no-JIT uses `BUN_JSC_useJIT=0`; default mode leaves JIT enabled. Bun's machine-code AOT build is `bun build --compile --aot`. The output is a standalone executable containing the Bun runtime, unlike a raw C or C++ executable. Compare execution time and RSS, and report file size separately as a packaged artifact.
 
-The Node 24 numbers in [Linux V8 diagnostics](js/linux.md) are historical compatibility diagnostics only. They are not current Node baseline measurements. The V8 compatibility runner still checks output against Node; no current Node or Bun performance result should be inferred from those earlier diagnostics.
+The current Linux output and gate results are recorded in [the JavaScript reference board](js/linux.md). The V8 runner checks output against Node and reports startup, run time, and peak RSS against the selected references.
 
 ## Rules
 

@@ -89,7 +89,7 @@ Measure peak RSS in a fresh process for each run. Exclude AOT compilation from r
 | JS/V8 v7 | Default | Node v26.15.1 and Bun 1.5.0 with JIT on | 0.25 |
 | JS/V8 v7 | AOT | C, C++, and Bun 1.5.0 AOT | 0.75 |
 
-For Bun, disable JIT with `BUN_JSC_useJIT=0` and build machine-code AOT with `bun build --compile --aot`. Keep its standalone executable separate from raw C or C++ output because the package includes the Bun runtime. Report runtime and image size as different artifact types. The Node 24 data in [`benches/js/linux.md`](benches/js/linux.md) is historical compatibility diagnostics, not the current Node reference.
+For Bun, disable JIT with `BUN_JSC_useJIT=0` and build machine-code AOT with `bun build --compile --aot`. Keep its standalone executable separate from raw C or C++ output because the package includes the Bun runtime. Report runtime and image size as different artifact types. Current Linux JavaScript results are in [`benches/js/linux.md`](benches/js/linux.md).
 
 For a compatibility check, run `python3 bench/v8v7.py DIR` with Node on
 PATH and the original V8 v7 files in DIR. Run one workload per job, for example

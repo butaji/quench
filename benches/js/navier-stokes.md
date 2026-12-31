@@ -35,6 +35,7 @@ System: linux-x86_64. A goal that is met has a +.
 | default | The same sum was compiled for whole numbers first, then again | partly closed: `fraction?` in ops.qc |
 | no-jit | A local was copied before each use: 31.6 to 25.7 ms | closed: `uncopied` in parse.qc |
 | default | Compiled too early: 61 to 28 ms | closed with Richards |
+| no-jit | Moving the numeric list read before `F-PLACE` added 32,768 Callgrind instructions per grid round, exactly 32 per cell. The 100- and 300-round slopes both regressed from 349,618 to 382,386 instructions per round. Output and checksum matched. | rejected |
 
 ## Source and hot path
 
