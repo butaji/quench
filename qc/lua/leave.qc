@@ -27,9 +27,11 @@
     index-non-int (and (= (newest n) 1) (> (entry-cost (fn-count (fn n))) SETTLE-AT))
     (index-behind index-learnt nameless set-learnt index-missed tables-equal) (> (load8 (prof n) COST-SO-FAR) MOST-GUESSED)
     0)))
+;; An indexed store can extend the list, changing later bounds checks in the same loop.
+(def (indexed-store? f i) (= (row-op (row-at (fn-rows f) i)) lua-set-index))
 (closed (left-before? n f r g)
   (let (site (site-before f r))
-    (if (or (and site (!= g nameless) (not (usual? site))) (settled-down? n g)) 1
+    (if (or (and (= n 0) (or (= g beside) (= g set-beyond)) (some-row f 0 indexed-store?)) (and site (!= g nameless) (not (usual? site))) (settled-down? n g)) 1
       (or (left-marked? (left-row f r g) g) (left-marked? (fn-rows f) g)))))
 ;; Nothing stands under a name: code that doesn't answer nil by itself there yet will do so. If it did, this was a rarer case, which is kept.
 (def FIRST-NIL 1)

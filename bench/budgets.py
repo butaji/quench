@@ -70,11 +70,13 @@ def overrun(metric, actual, old, contributions=(), definitions=None, prefix=""):
     return detail
 
 
-def native_cost(command, timeout):
+def native_cost(command, timeout, expected=None):
     result = subprocess.run(["/usr/bin/time", "-l", *command], capture_output=True,
                             text=True, timeout=timeout)
     if result.returncode:
         raise ValueError(f"{command}: {result.stderr}")
+    if expected is not None and result.stdout != expected:
+        raise ValueError(f"{command}: expected {expected!r}, got {result.stdout!r}")
     counts = []
     for field in ("instructions retired", "maximum resident set size"):
         values = re.findall(r"^ *([0-9]+) +" + field + "$", result.stderr, re.M)

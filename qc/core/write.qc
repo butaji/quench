@@ -911,16 +911,17 @@
 ;; Optional measurements belong to the compiler process. Nothing is added
 ;; to a program's rows or image. Each event contains five unsigned words.
 (room COST-FD 8)
+(room WITH-BLOCKS 8)   ; --blocks follows each print record (5) with its instruction bytes
 (def (command? p s)
   (rec go (i 0)
     (let (c (load1 (+ p i) 0))
       (if (= i (load8 s 0)) (= c 0) (and (= c (load1 (+ s i) 8)) (go (+ i 1)))))))
 (def (cost-args sp)
-  (let (argc (load8 sp 0))
-    (if (and (> argc 3) (command? (load8 sp 16) "--costs"))
+  (let (argc (load8 sp 0) blocks (and (> argc 3) (command? (load8 sp 16) "--blocks")))
+    (if (and (> argc 3) (or blocks (command? (load8 sp 16) "--costs")))
       (let (fd (sys 2 (load8 sp 24) 577 0x180))
         (if (< fd 0) (wrong "cannot open costs file\n"))
-        (store8 COST-FD 0 (+ fd 1))
+        (store8 COST-FD 0 (+ fd 1)) (store8 WITH-BLOCKS 0 blocks)
         (store8 sp 16 (- argc 2)) (store8 sp 24 (load8 sp 8))
         (+ sp 16))
       sp)))

@@ -1451,7 +1451,10 @@
   ;; Allow a word per four instruction bytes, with one operation of slack for short blocks.
   (let (bytes (block-bytes b) text (instruction-bytes b) refs (>> (load8 b 16) 45)
         data (- bytes text) limit (max OP-BYTES (* 2 text)))
-    (if (load8 COST-FD 0) (record-cost event n text bytes refs))
+    (if (load8 COST-FD 0)
+      (do (record-cost event n text bytes refs)
+          (if (and (= event 5) (load8 WITH-BLOCKS 0) (!= (sys 1 (- (load8 COST-FD 0) 1) (load8 b 0) text) text))
+            (wrong "cannot write instruction bytes\n"))))
     (if (> data limit) (over-budget "function, data bytes, limit\n" n data limit))
     (if (> bytes BLOCK-BUDGET) (over-budget "function, block bytes, limit\n" n bytes BLOCK-BUDGET))
     (if (> refs RELOCATION-BUDGET) (over-budget "function, relocations, limit\n" n refs RELOCATION-BUDGET))))
