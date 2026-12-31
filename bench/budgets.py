@@ -1,0 +1,72 @@
+"""Check the two Jones projections. Each record describes one printed body."""
+import platform
+import struct
+import sys
+
+# Apple M4 observations before headroom. Keep raw measurements reviewable.
+# name -> peak row visits, total visits, peak ARM64 instructions, total instructions
+BASE = {
+    "bounce": (103_221, 1_117_653, 7_560, 115_047),
+    "cd": (140_085, 2_388_073, 9_239, 236_700),
+    "deltablue": (103_221, 1_730_495, 7_760, 208_051),
+    "havlak": (239_411, 2_117_163, 10_022, 205_926),
+    "json": (103_221, 1_400_332, 7_560, 176_357),
+    "list": (24_406, 145_899, 2_102, 15_467),
+    "mandelbrot": (359_807, 798_808, 4_052, 22_439),
+    "nbody": (337_757, 1_293_212, 14_724, 72_930),
+    "permute": (26_550, 149_295, 2_470, 16_852),
+    "queens": (52_665, 268_739, 2_754, 23_203),
+    "richards": (60_514, 542_240, 5_444, 72_284),
+    "sieve": (82_791, 264_254, 2_102, 14_122),
+    "storage": (103_221, 989_251, 7_560, 104_023),
+    "towers": (24_406, 155_064, 2_102, 18_466),
+    "richards-js": (64_031, 848_179, 11_247, 116_585),
+    "deltablue-js": (307_560, 3_174_424, 19_108, 263_205),
+    "splay-js": (88_943, 1_052_850, 7_525, 105_004),
+    "raytrace-js": (978_714, 3_370_214, 33_998, 313_468),
+    "navier-stokes-js": (1_574_871, 9_954_854, 38_034, 388_648),
+}
+BODY = struct.Struct("<6Q")
+
+
+def check(name, data):
+    if name not in BASE:
+        raise ValueError(f"{name} has no reviewed projection budget")
+    if not data or len(data) % BODY.size:
+        raise ValueError(f"{name} missing or truncated projection records")
+    bodies = list(BODY.iter_unpack(data))
+    count = len(bodies) // 2
+    if len(bodies) % 2 or any((i, b) != (j % count, 1 - j // count)
+                              for j, (i, b, *_) in enumerate(bodies)):
+        raise ValueError(f"{name} incomplete projection pair")
+    arm = platform.machine() in ("arm64", "aarch64")
+    if arm and any(r[5] % 4 for r in bodies):
+        raise ValueError(f"{name} unaligned ARM64 instruction block")
+    errors = []
+    for field, label, divisor, baseline in [
+        (3, "row visits", 1, BASE[name][:2]),
+        (5, "ARM64 instructions", 4, BASE[name][2:]) if arm else
+        (5, "instruction bytes", 1, None),
+    ]:
+        largest = max(bodies, key=lambda r: r[field])
+        i, budget, source, visits, rows, size = largest
+        peak = largest[field] // divisor
+        total = sum(r[field] for r in bodies) // divisor
+        detail = (f"{name} {label} peak {peak}, total {total}, largest function #{i} "
+                  f"UNHURRIED={budget}, {source} source rows, {visits} visits, "
+                  f"{rows} residual rows, {size} instruction bytes")
+        print(detail)
+        if baseline:
+            for scope, actual, old in zip(("peak", "total"), (peak, total), baseline):
+                limit = old * 5 // 4
+                if actual > limit:
+                    errors.append(f"{detail}, {scope} {actual} exceeds limit {limit} (was {old})")
+    if errors:
+        raise ValueError("\n".join(errors))
+
+
+if __name__ == "__main__":
+    try:
+        check(sys.argv[1], sys.stdin.buffer.read())
+    except ValueError as error:
+        sys.exit(str(error))

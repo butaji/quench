@@ -134,8 +134,10 @@ awk 'BEGIN {
 build ../target/spill.qc target/spill
 target/spill
 ) & jobs="$jobs $!"
-printf '(use "print/%s-live.qc") (use "../tests/jones.qc")\n' "$host" >target/jones.qc
+printf '(def JS 0) (use "print/%s-live.qc") (use "../tests/jones.qc")\n' "$host" >target/jones.qc
 build ../target/jones.qc target/jones
+printf '(def JS 1) (use "js/syntax.qc") (use "print/%s-live.qc") (use "../tests/jones.qc")\n' "$host" >target/jones-js.qc
+build ../target/jones-js.qc target/jones-js
 printf '(use "print/%s-live.qc") (use "../tests/check-proofs.qc")\n' "$host" >target/check-proofs.qc
 build ../target/check-proofs.qc target/check-proofs
 target/check-proofs ../tests/proofs.qc
@@ -299,7 +301,8 @@ program() {
     f=$1.lua expected=$(cat "$1.expected")
     # one search for loops in place of 50
     if [ "$1" = havlak ]; then f=havlak-short.lua; sed 's/inner_iterations, 50,/inner_iterations, 1,/' havlak.lua > "$f"; fi
-    ../jones "$f"
+    ../jones "$f" budget >"../$1.bodies"
+    python3 ../../bench/budgets.py "$1" <"../$1.bodies" >"../$1.cost"
     rm -f "../aot/$1"
     ../quench aot "$f" "../aot/$1"
     # Machine code runs the full size: small ones compile too little while running, and one NBody step hides the rounding of contracted operations.

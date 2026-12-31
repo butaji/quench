@@ -10,6 +10,8 @@ import subprocess
 import tempfile
 from time import perf_counter
 
+from budgets import BASE, check as check_budget
+
 programs = "richards deltablue crypto raytrace earley-boyer regexp splay navier-stokes".split()
 # This workload publishes its grid to an empty callback and has no built-in check.
 density = """
@@ -60,6 +62,7 @@ def check(source, app, expected, mode):
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("directory", type=Path)
+parser.add_argument("--budgets", action="store_true", help="check generated bodies with target/jones-js from tests/run.sh")
 parser.add_argument("programs", nargs="*")
 args = parser.parse_args()
 if set(args.programs) - set(programs):
@@ -74,6 +77,12 @@ with tempfile.TemporaryDirectory(dir="target") as tmp:
         expected = run(["node", source])
         if not expected.strip() or (name == "navier-stokes" and len(expected.splitlines()) != 2):
             raise RuntimeError(f"{name} produced no reference output")
+        if args.budgets and name + "-js" in BASE:
+            try:
+                check_budget(name + "-js", run(["target/jones-js", source, "budget"]))
+            except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as error:
+                print(name, "budget", error, flush=True)
+                failed = True
         for mode in ["no-jit", "default", "aot"]:
             try:
                 timing = check(source, Path(tmp) / name, expected, mode)

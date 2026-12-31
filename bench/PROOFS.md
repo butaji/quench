@@ -120,3 +120,34 @@ programs in three modes. A fresh V8 v7 run again matched five of eight in
 each mode with the same three parse failures. NavierStokes built in 31.49
 seconds and ran in 255 ms as AOT, 75 ms in default and 36 ms with no JIT.
 These are single invocations with setup and teardown, outside V8's scoring loop.
+
+## Follow-up measurements
+
+These five changes use the same facts at more than one point in the walk.
+The measurements below cover separate comparisons. The test suite now
+executes 49 bodies against their residuals for 28,224 input triples.
+
+| # | Decision | Evidence |
+| --- | --- | --- |
+| 25 | Build a guarded loop copy only where the result will run | The Jones loop requests a copy for emission and none during fact collection. A matched NavierStokes build fell from 39.93 to 12.52 seconds. |
+| 26 | Use a covering register directly if its value fits the requested low field | At `4de8a897ec`, low-byte and low-half each fell from 7 to 6 rows. The same proof removed the partial store and reload in write-low, 7 to 5. |
+| 27 | If both endpoints have the same prefix through a field, that field is constant | fixed-high and field-inside each fell from 9 to 8 rows. write-high fell from 11 to 7. The crossing and changed-field controls retain both results. |
+| 28 | A callback key needs a real argument position. Slot zero describes the callee. | At `ed76d7b9ac`, NavierStokes went from 7 searches to 1 and 140,469,353 to 15,002,125 row visits in the facts-only walks. |
+| 29 | Subscribe only to the declared argument slots. A listed function receives the list as one input. | At `21cff1ce92`, the final JSON search used 5,558 facts and 3,786 reader records, down from 5,931 and 4,156. |
+
+The NavierStokes comparisons used separate bootstraps of each compiler
+on the M4. For 25 the two builds used `c53c38fb03` with and without the
+loop change from `f512a85da8`. Seven alternating launches of the resulting
+images had medians of 31.9 and 31.0 ms. For 28 the comparison against
+`4de8a897ec` took 12.95 and 2.41 seconds to build, then 29.7 and 29.5 ms
+to run. All four images returned the same density checksum, 320561467.
+Build times are single observations. The timings for the first launch
+in the compatibility runner include the cost of starting a new image.
+
+Temporary probes sampled ROWS-DONE after each walked function and the
+fact and reader counts at the end of each search. Removing speculative
+unrolling of outer loops barely changed the counts. Restricting all
+optional opening reduced them but discarded useful distinctions. Neither
+experiment shipped. The permanent [budget checks](../README.md#specialization-checks)
+measure each function through the Jones test, which lacks whole-program
+facts. They can reveal growth in a body even when the workload stays fast.

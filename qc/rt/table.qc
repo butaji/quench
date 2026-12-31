@@ -289,7 +289,7 @@
 (def (raw-set (t val) (k val) (v val)) (let (list (list-of t)) (set-in t k v list (load4 list 8) 1)))
 (def (set-in (t val) (k val) (v val) (list val) n raw)
   (let (i (list-index k))
-    (if (u< i n) (do (at-set list (+ i 1) v) (if (and (= v 0) (= i (- n 1))) (list-ends t i) 0))
+    (if (u< i n) (do (at-set list (+ i 1) v) (if (!= v 0) 0 (do (seldom v) (if (= i (- n 1)) (list-ends t i) 0))))
       raw (list-grows t i k v list n)
       (grows-or-asks t i k v list n))))
 (def (at-end? i (list val) n (v val)) (and (= i n) (!= v 0) (not (keys-ahead? list))))   ; a WATCHED one never is

@@ -266,9 +266,11 @@
 (def (names-in m) (let (x (fresh 16)) (store8 x 0 m) (store8 x 8 0) (each-name m one-more x) (load8 x 8)))
 (def (one-more k x) (if (holds? (load8 x 0) k) (store8 x 8 (+ (load8 x 8) 1))))
 (def (refused k to) (if (and (home-of (val k)) (belongs? (load8 to 8) k (load8 to 16))) (store8 (+ TAKEN (<< (home-of (val k)) 3)) 0 (load8 to 0))))
+(def (by-name k) (fact-place (seen-with k) EVERY))
 (closed (name-placed k level x)
   (do (store8 x 0 k) (store8 x 16 level)
-      (rec go (i 0) (if (< i (load8 KNOWN-COUNT 0)) (let (q (fact-at i) m (load8 q 0)) (do (if (and (= (load8 q 8) k) (table-being m) (some? q) (belongs? m k level)) (do (store8 x 8 m) (each-name m refused x))) (go (+ i 1))))))
+      (rec go (q (load8 (by-name k) 24))
+        (if q (let (m (load8 q 0)) (do (if (belongs? m k level) (do (store8 x 8 m) (each-name m refused x))) (go (load8 q 24))))))
       (rec go (h 1) (if (= (load8 (+ TAKEN (<< h 3)) 0) k) (go (+ h 1)) (store4 k 12 h)))))
 (def (a-method k to) (if (methods-under? (load8 to 8) k) (store8 to 16 1)))
 (def (methods-under? m k) (some-of (being-in (fact-of-both m k)) is-function))
@@ -277,7 +279,7 @@
 ;; What it holds goes first: a name that is always nil there may have the same home as one of them.
 (def (stands-held k x) (if (holds? (load8 x 0) k) (stands k (load8 x 8))))
 (def (all-stand m (l val)) (let (x (fresh 16)) (store8 x 0 m) (store8 x 8 l) (each-name m stands-held x) (each-name m stands (int l))))
-(def (places) (places-with (own-fact)))
+(def (places) (places-with (own-fact) 1))
 ;; Table t gets each name's home as its place, and behind them what else it has.
 ;; What it only might get has a place too if all of that lies within a line.
 (def (last-home m x) (let (n (last-with 1 m x)) (if (> n ONE-LINE) (last-with 0 m x) n)))
@@ -312,34 +314,43 @@
 (def (one-at-large m x) (if (table-being m) (join! (fact-place m READ-AT-LARGE) 0 0 NIL)))
 (def (each-field f x)
   (rec go (i 0) (if (< i (load8 KNOWN-COUNT 0)) (let (q (fact-at i)) (do (if (and (table-being (load8 q 0)) (> (load8 q 8) 65535) (some? q)) (call f (load8 q 0) (load8 q 8) x)) (go (+ i 1)))))))
-(closed (number-first m k x)
-  (let (q (fact-of-both m k) g (certain (being-in q)))
-    (store8 (number-fact m k) 16
+;; Link fields by name once, even if slot assignment retries. Word 24 is unused in both records.
+(closed (number-first m k first)
+  (let (q (fact-of-both m k) g (certain (being-in q)) p (number-fact m k))
+    (if first (let (head (by-name k)) (do (store8 p 24 (load8 head 24)) (store8 head 24 p))))
+    (store8 p 16
       (if (and g (!= (load8 q 16) (load8 q 24)) (not (lost? m)) (always-there? m k) (not (some? (fact-of-both m ANY-KEY))) (not (some? (fact-of-both m READ-AT-LARGE))))
         (if (= (plain-kind g) NUM) 1 2) 0))))
 ;; One among them that has no such number: then none of them has.
 (closed (all-or-none m k x)
-  (rec go (q (load8 (fact-of-both (seen-with k) EVERY) 48))
+  (rec go (q (load8 (by-name k) 48))
     (if q
       (let (s (load8 q 8) n (number-under m k))
         (do (if (and n (among m s) (rec any (i 0) (and (< i (many-in s)) (or (!= (number-under (being-at s i) k) n) (and i (from-before? m)) (any (+ i 1)))))) (do (store8 (number-fact m k) 16 0) (store8 x 0 1)))
             (go (load8 q 48)))))))
 (def (farther k x) (store8 x 8 (max (load8 x 8) (>> (- 0 (& (number-under (load8 x 0) k) -8)) 3))))
 (def (farthest m) (let (x (fresh 16)) (store8 x 0 m) (store8 x 8 0) (each-that m 1 farther x) (load8 x 8)))
-;; A name has the same place in all tables: behind all that any of them has so far.
-(def (behind-all m k x) (if (and (= k (load8 x 0)) (number-under m k) (not (from-before? m))) (store8 x 8 (max (load8 x 8) (max (farthest m) (places-for m (+ x 16)))))))
-(def (put-behind m k x) (if (and (= k (load8 x 0)) (number-under m k) (not (from-before? m))) (store8 (number-fact m k) 16 (+ (* -8 (+ (load8 x 8) 1)) (= (number-under m k) 1)))))
+;; First find the last occupied slot across the tables sharing k, then write the same offset to each.
+(closed (place-behind k x)
+  (let (head (load8 (by-name k) 24))
+    (rec go (q head far 0 put 0)
+      (if q
+        (let (m (load8 q 0) n (load8 q 16) next (load8 q 24))
+          (if (or (= n 0) (from-before? m)) (go next far put)
+            put (do (store8 q 16 (+ far (= n 1))) (go next far put))
+            (go next (max far (max (farthest m) (places-for m x))) put)))
+        (not put) (go head (* -8 (+ far 1)) 1)))))
 (closed (number-alone m k)
   (let (o (object K-BYTES PLAIN 16) n (number-under m k) i (place-of (layout-of (val (>> m 8))) (val k)) v (if (< i 0) (val 0) (nth-slot (val (>> m 8)) i)))
     (if (!= v 0) (store8 o 8 (if (= n 1) (int (num-of v)) (int-of v))))
     (store8 (number-fact m k) 16 (- (= n 1) (+ (int o) 8)))))
-(def (number-placed m k x) (if (<= (number-under m k) 0) 0 (from-before? m) (number-alone m k) (do (store8 x 0 k) (store8 x 8 0) (each-field behind-all x) (each-field put-behind x))))
+(def (number-placed m k x) (if (<= (number-under m k) 0) 0 (from-before? m) (number-alone m k) (place-behind k x)))
 ;; A header has room for so many (NUMBERS). A table with more, or with more slots than a layout is made for, keeps its numbers in slots.
 (def (too-wide m k x)
   (let (far (farthest m) c (places-for m x))
     (if (and far (or (> c MOST-SHARED) (and (not (from-before? m)) (>= (- far c) COMPACT)))) (do (store8 (fact-place m READ-AT-LARGE) 32 1) (store8 x 32 1)))))
-(def (numbers x)
-  (do (each-field number-first 0)
+(def (numbers x first)
+  (do (each-field number-first first)
       (rec go () (store8 x 0 0) (each-field all-or-none x) (if (load8 x 0) (go)))))
 ;; ONE FOR ALL. A row makes a table with the same content each time and gives it away as a metatable only: nobody can tell two of them apart, so one is
 ;; made now and the row takes that. ROOTS hold it behind the fixed roots.
@@ -374,9 +385,9 @@
     (store8 x 0 (load8 at 0)) (each-name m filled x)
     (row! pc O-LOADV (row-d pc) (row-a pc) 0)
     at))
-(closed (places-with x)
+(closed (places-with x first)
   (do (no-homes (loadv ROOTS R-NAMES))
-      (numbers x)
+      (numbers x first)
       ;; First the names of tables that are made again and again: a gap in one that is there once costs nothing.
       (rec go (i 0 level 0 once 0)
         (if (< i (load8 KNOWN-COUNT 0))
@@ -384,12 +395,12 @@
             (do (if (and (table-being m) (> k 65535) (some? q) (= (home-of (val k)) 0) (= (number-under m k) 0) (or once (not (from-before? m))) (or (= level 2) (and (belongs? m k level) (not (methods-under? m k))))) (name-placed k level x)) (go (+ i 1) level once)))
           (not once) (go 0 level 1)
           (if (< level 2) (go 0 (+ level 1) 0))))
-      (each-field number-placed (fresh 48))
+      (each-field number-placed x)
       (store8 x 32 0)
       (rec go (i 0)
         (if (< i (load8 KNOWN-COUNT 0))
           (let (q (fact-at i)) (do (if (and (= (load8 q 8) EVERY) (table-being (load8 q 0))) (too-wide (load8 q 0) EVERY x)) (go (+ i 1))))))
-      (if (load8 x 32) (places-with x) (do (places-made x) (each-site cut) (compacts-kept)))))
+      (if (load8 x 32) (places-with x 0) (do (places-made x) (each-site cut) (compacts-kept)))))
 (closed (places-made x)
   (do
       (rec go (i 0)
@@ -683,7 +694,10 @@
 (def (given-function t i n) (rec go (k 1) (if (or (> k n) (> k 6)) 0 (let (s (a-function (seen-what (argument t i k)))) (if s (+ (* k 0x100000000000000) s) (go (+ k 1)))))))
 ;; This call passes one function where others pass another: known there, it can be built in.
 (def (function-differs? pc v)
-  (let (g (load8 (call-at pc) 32) p (gets v (>> g 56))) (and g (some? p) (!= (being-in p) (& g 0xffffffffffffff)))))
+  ;; A witness can leave the operation number here. Only given-function
+  ;; supplies an argument index. Slot zero holds the callee itself.
+  (let (g (load8 (call-at pc) 32) k (>> g 56))
+    (and k (let (p (gets v k)) (and (some? p) (!= (being-in p) (& g 0xffffffffffffff)))))))
 (closed (key-for pc f v)
   (let (self (load8 (call-at pc) 8) all (gets v 1))
     (if (or (makes-mixed? v) (and (some? (gives v)) (mixed-in? (being-in (gives v)) 0))) pc
@@ -764,6 +778,9 @@
 
 ;; WITNESS: the program is about to do row PC, which calls g.
 ;; A writer contributes a fact. Only its readers subscribe to changes.
+;; The interpreter has seven slots. Only the declared prefix belongs to
+;; the callee. A listed function takes its whole argument list in slot one.
+(def (inputs n) (min 7 (fn-params (fn n))))
 (def (gets n i) (fact-place (+ GETS n) (+ i 16)))
 (def (gives n) (fact-place (+ GETS n) GIVES))
 ;; Rounds that were walked by themselves may stay in their loop later: so what a row of a loop asks in one activation is asked together too. LO: whose it is.
@@ -886,7 +903,7 @@
       (let (m (being-at s i) q (own-fact)) (do (join-under! q (property-owner m) k) (go (+ i 1) (if (not (may-be-function? q f)) found (= found -1) m (either found m))))))))
 (closed (one-called p t i n all f at near)
   (let (lua (>= f (load8 FIRST-LUA 0)) self (if (and lua (> n 0)) (self-for t i (origin f)) 0))
-    (if lua (store8 (call-at (lo (value-of t 0))) 32 (given-function t i n)))
+    (if lua (store8 (call-at (lo (value-of t 0))) 32 (given-function t i (min n (- (inputs f) 1)))))
     (store8 (call-at (lo (value-of t 0))) 8 (if (> self 0) self (> n 0) (seen-what (argument t i 1)) 0))
     (if (not lua) (library-called p t i n all f)
       (!= self -1)
@@ -894,7 +911,7 @@
         (if (away? f) (args-away t i n)
          ;; it wants all in one list
          (& (fn-notes (fn f)) LISTED) (if (< n 0) (join-value! (gets f 1) (argument t i 1)) (do (args-away t i n) (join-any! (gets f 1))))
-         (rec go (k 1) (if (< k 7) (do (if (< n 0) (join-items! (gets f k) (seen-what (argument t i 1)) (- k 1)) (> k n) (join! (gets f k) 0 0 NIL) (and self (= k 1)) (join! (gets f 1) 1 BELOW-TAG self) (join-value! (gets f k) (argument-or t i k at near))) (go (+ k 1))))))
+         (rec go (k 1) (if (< k (inputs f)) (do (if (< n 0) (join-items! (gets f k) (seen-what (argument t i 1)) (- k 1)) (> k n) (join! (gets f k) 0 0 NIL) (and self (= k 1)) (join! (gets f 1) 1 BELOW-TAG self) (join-value! (gets f k) (argument-or t i k at near))) (go (+ k 1))))))
         (join-value! (gets f 0) (argument t i 0))
         ;; only the first of several
         (let (from (asked (gives f))) (if all (join-fact! p from) (some? from) (join-pick! p (being-in from) (load8 from 16) (load8 from 24) 0)))))))
@@ -1001,7 +1018,9 @@
 ;; Is v a whole number that no register holds as a word yet?
 (def (unwritten? v) (and (formed v) (= (of-form (made-b v)) (of-form int-val)) (not (written-reg v))))
 (closed (heard pc v base)
-  (if (u< (- pc (fn 0)) (* 65536 FN)) (let (n (/ (- pc (fn 0)) FN) p (gets n (>> (& pc (- FN 1)) 3))) (if (or (load8 PROVING 0) (away? n) (not (some? p))) v (as-known p v)))
+  (if (u< (- pc (fn 0)) (* 65536 FN)) (let (n (/ (- pc (fn 0)) FN) i (>> (& pc (- FN 1)) 3))
+    (if (or (load8 PROVING 0) (>= i (inputs n)) (away? n)) v
+      (let (p (gets n i)) (if (some? p) (as-known p v) v))))
   (if (< pc -1) (const (aot-blocks pc) INT)
     (= pc F-SLOT-TYPE) (const ANY-SHAPE INT)
     (= pc F-BOOL) (const (if (range v TRUE FALSE) 1 0) INT)
@@ -1124,10 +1143,10 @@
   (find-forms)
   (rec go (n (load8 FIRST-LUA 0) end (made))
     (if (< n end)
-      (do (if (and (reached? n) (not (away? n)) (rec any (i 1) (and (< i 7) (or (certain (being-in (gets n i))) (any (+ i 1))))))
+      (do (if (and (reached? n) (not (away? n)) (rec any (i 1) (and (< i (inputs n)) (or (certain (being-in (gets n i))) (any (+ i 1))))))
             (let (m (function) facts (own (facts-size 7 7)))
               (store2 (fn m) FN-ARITY 7) (store8 (fn m) 8 n) (store8 (fn m) 16 facts)
-              (rec each (i 0) (if (< i 7) (let (g (if i (certain (being-in (gets n i))) 0)) (do (store8 facts (* i FACT) (<< (if g (plain-kind g) VAL) 48)) (each (+ i 1))))))
+              (rec each (i 0) (if (< i 7) (let (g (if (and i (< i (inputs n))) (certain (being-in (gets n i))) 0)) (do (store8 facts (* i FACT) (<< (if g (plain-kind g) VAL) 48)) (each (+ i 1))))))
               (store4 (+ PLAINER (<< n 2)) 0 m)))
           (go (+ n 1) end)))))
 (closed (whole-facts n)
@@ -1137,7 +1156,7 @@
       (if (< i 7)
         (let (p (+ GIVEN-RANGE (<< (+ i 1) 4)))
           (store8 x 32 0)
-          (if (= i 0) (join! x 1 BELOW-TAG (closure-of n)) all 0 (join-fact! x (asked (gets n i))))
+          (if (= i 0) (join! x 1 BELOW-TAG (closure-of n)) (or all (>= i (inputs n))) 0 (join-fact! x (asked (gets n i))))
           (if (some? x) (let (at (if (or (some-nil? x) (not (table-being (being-in x)))) -1 (where-now (being-in x)))) (do (store8 p 0 (if (> at 0) at (load8 x 16))) (store8 p 8 (if (> at 0) at (load8 x 24)))
               (let (g (if (load8 BARE 0) (certain (being-in x)) 0)) (if g (let (small (and (= (plain-kind g) INT) (>= (load8 x 24) (load8 x 16)) (>= (load8 x 16) AT-HAND) (< (load8 x 24) 0))) (do (store8 p 0 (if small (int48 (loadv x 16)) LOWEST)) (store8 p 8 (if small (int48 (loadv x 24)) HIGHEST)))))))))
           (store8 (+ GIVEN (<< i 3)) 8 (if (some? x) (being-in x) 0))

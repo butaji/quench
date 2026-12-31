@@ -52,14 +52,35 @@
   (let (seen (load8 scratch 0))
     (store1 scratch 0 z)
     (+ seen (load8 scratch 0))))
+;; A covering word may be dynamic while the requested field is known.
+(def (low-byte x y z)
+  (let (b (& x 255)) (store8 scratch 0 b) (- (load1 scratch 0) b)))
+(def (low-half x y z)
+  (let (h (& x 65535)) (store4 scratch 0 h) (- (load2 scratch 0) h)))
+(def (fixed-high x y z)
+  (store2 scratch 0 (+ 512 (& x 255))) (load1 scratch 1))
+(def (field-inside x y z)
+  (store8 scratch 0 (+ 0x12340000 (& x 65535))) (load2 scratch 2))
+(def (changed-high x y z)
+  (store8 scratch 0 (+ 512 (& x 511))) (load1 scratch 1))
+(def (crossing x y z)
+  (store8 scratch 0 x) (store2 scratch 2 y) (load2 scratch 3))
+(def (write-low x y z)
+  (let (b (& x 255)) (store4 scratch 0 b) (store1 scratch 0 b) (load4 scratch 0)))
+(def (write-high x y z)
+  (store2 scratch 0 (+ 512 (& x 255))) (store1 scratch 1 2) (load2 scratch 0))
+(def (change-high x y z)
+  (store2 scratch 0 (+ 512 (& x 255))) (store1 scratch 1 3) (load2 scratch 0))
 (def (main n)
   (case n
-    (change-byte float-order even-scale rounded-equality signed-wrap partial-mask nonmatching-bit boundary-shift) 0
-    (repeat-byte) 6
+    (change-high changed-high crossing change-byte float-order even-scale rounded-equality signed-wrap partial-mask nonmatching-bit boundary-shift) 0
+    (repeat-byte low-byte low-half) 6
+    (fixed-high field-inside) 8
     (mask-join) 1
     (commute cross difference telescoping xor-bijection odd-scale self-divide zero-dividend negative-mod unsigned-bias mask-disjoint bool-product nan-free upper-product self-remainder same-origin) 2
     (factor bit-toggle shift-mask truncate shift-bound floor-int nonzero-mul) 3
     (floor-idempotent) 4
-    (float-eq float-exact-order) 5
+    (write-low float-eq float-exact-order) 5
+    (write-high) 7
     (order-dual trichotomy unsigned-path unsigned-dual) 14
     -1))
