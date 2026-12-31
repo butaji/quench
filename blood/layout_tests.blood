@@ -1,0 +1,29 @@
+namespace quench
+
+test "large property IDs and late slots use the same insertion order" {
+    let layout = Layout {}
+    for i in 1..DIRECT_NAMES+2 {
+        let next = layout.child(i)
+        layout = move next
+    }
+    let late = layout.child(0)
+    for i in 0..late.names.len() {
+        assert late.lookup(late.names[i]) == .Some(i)
+    }
+    assert late.lookup(DIRECT_NAMES+2) is .None
+    assert layout.lookup(0) is .None
+}
+
+test "overwriting keeps a key in place and reinsertion appends" {
+    provide { Native, std.Unsafe } {
+        let src = "var t={c:1,a:2,b:3}; t.a=7; delete t.c; t.c=9; for(var k in t){print(k,t[k]);}"
+        assert evaluate(src,true,false)? == "a\t7\nb\t3\nc\t9\n"
+    }
+}
+
+test "static names and sparse keys survive independent updates" {
+    provide { Native, std.Unsafe } {
+        let src = "var t={a:1}; var k='fresh'+'Name'; t[k]=3; t.b=2; delete t.a; print(t.b,t[k]); delete t[k]; print(t.b,t[k]===undefined);"
+        assert evaluate(src,true,false)? == "2\t3\n2\ttrue\n"
+    }
+}

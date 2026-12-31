@@ -109,7 +109,7 @@ fn VM.keys(mut m: VM) fails { Fault } {
     for _ in 0..m.heap.len() {
         let .Obj(i) = obj else { break }
         let layout = m.heap[i].fields.layout
-        for key in m.layouts[layout].slots.keys_view() {
+        for key in m.layouts[layout].names {
             if !items.contains(.Text(key)) { items.push(.Text(key)) }
         }
         for dict in m.heap[i].fields.sparse {

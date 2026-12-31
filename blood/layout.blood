@@ -2,8 +2,39 @@ namespace quench
 
 // Static property names share a layout. Dynamic keys never enter the shape graph.
 struct Layout {
-    slots: Map<u64,u64> = Map.new<u64,u64>(),
-    extensions: Map<u64,u64> = Map.new<u64,u64>()
+    names: Vec<u64> = [],
+    direct: Vec<u8> = [],
+    overflow: Vec<Map<u64,u64>> = [],
+    first_child: u64 = 0,
+    branches: Vec<Map<u64,u64>> = []
+}
+
+// One-based byte offsets leave zero for absent keys. Bound per-layout
+// storage independently of the size of the program's string pool.
+const DIRECT_NAMES: u64 = 255
+
+@inline(always)
+fn Layout.lookup(l: Layout,id: u64) -> Option<u64> {
+    if id < l.direct.len() {
+        let slot = l.direct[id]
+        if slot != 0 { return .Some(slot.to_u64()-1) }
+    }
+    if l.overflow.is_empty() { return .None }
+    l.overflow[0].lookup(id)
+}
+
+fn Layout.child(l: Layout,id: u64) -> Layout {
+    let next = Layout { names: l.names.clone(), direct: l.direct.clone(), overflow: l.overflow.clone() }
+    let slot = next.names.len()
+    next.names.push(id)
+    if id < DIRECT_NAMES && slot < DIRECT_NAMES {
+        while next.direct.len() <= id { next.direct.push(0) }
+        next.direct[id] = (slot+1).to_u8()
+    } else {
+        if next.overflow.is_empty() { next.overflow.push(Map.new<u64,u64>()) }
+        next.overflow[0].insert(id,slot)
+    }
+    next
 }
 
 enum Slots { Inline(V,V), Wide(Vec<V>) }
@@ -37,7 +68,7 @@ fn Slots.store(mut s: Slots, slot: u64, v: V) {
 fn VM.field(m: VM,i: u64,key: V) -> Option<V> {
     if key is .Text(id) && id < m.static_names {
         let layout = m.heap[i].fields.layout
-        let .Some(slot) = m.layouts[layout].slots.lookup(id) else { return .None }
+        let .Some(slot) = m.layouts[layout].lookup(id) else { return .None }
         let v = m.heap[i].fields.values.read(slot)
         if v == .Nil && !m.js { return .None }
         return .Some(v)
@@ -47,24 +78,31 @@ fn VM.field(m: VM,i: u64,key: V) -> Option<V> {
 }
 
 fn VM.extend(mut m: VM,layout: u64,id: u64) -> u64 {
-    if m.layouts[layout].extensions.lookup(id) is .Some(next) { return next }
+    // A straight-line property sequence has a single successor. Its
+    // appended name identifies the edge. The root is never a successor.
+    let first = m.layouts[layout].first_child
+    if first != 0 {
+        if m.layouts[first].names[m.layouts[layout].names.len()] == id { return first }
+        if m.layouts[layout].branches.is_empty() {
+            m.layouts[layout].branches.push(Map.new<u64,u64>())
+        } else if m.layouts[layout].branches[0].lookup(id) is .Some(next) { return next }
+    }
     let next = m.layouts.len()
-    let slots = m.layouts[layout].slots.clone()
-    let slot = slots.len()
-    slots.insert(id,slot)
-    m.layouts.push(Layout { slots: move slots })
-    m.layouts[layout].extensions.insert(id,next)
+    let child = m.layouts[layout].child(id)
+    m.layouts.push(move child)
+    if first == 0 { m.layouts[layout].first_child = next }
+    else { m.layouts[layout].branches[0].insert(id,next) }
     next
 }
 fn VM.write_field(mut m: VM,i: u64,key: V,v: V) {
     if key is .Text(id) && id < m.static_names {
         let layout = m.heap[i].fields.layout
-        if m.layouts[layout].slots.lookup(id) is .Some(slot) {
+        if m.layouts[layout].lookup(id) is .Some(slot) {
             m.heap[i].fields.values.store(slot,v)
         } else {
             let next = m.extend(layout,id)
             m.heap[i].fields.layout = next
-            m.heap[i].fields.values.store(m.layouts[layout].slots.len(),v)
+            m.heap[i].fields.values.store(m.layouts[layout].names.len(),v)
         }
         return
     }
@@ -77,10 +115,11 @@ fn Fields.remove_index(mut f: Fields,key: V) {
 fn VM.remove_field(mut m: VM,i: u64,key: V) {
     if key is .Text(id) && id < m.static_names {
         let old = m.heap[i].fields.layout
-        let slots = m.layouts[old].slots.clone()
+        let names = m.layouts[old].names.clone()
         let old_values = std.mem.replace<Slots>(mut m.heap[i].fields.values,.Inline(.Nil,.Nil))
         m.heap[i].fields.layout = 0
-        slots.for_each { name,slot =>
+        for slot in 0..names.len() {
+            let name = names[slot]
             if name != id { m.write_field(i,.Text(name),old_values.read(slot)) }
         }
     } else { m.heap[i].fields.remove_index(key) }
