@@ -67,7 +67,7 @@
 ;; can lose many rounds. A body cheaper than its entry threshold can widen early.
 (def MOST-GUESSED 128000)
 (def (miss-limit work looping)
-  (if (<= work WORTH) LEFT-BEFORE (max LEFT-BEFORE (min (>> work (if looping 10 1)) 255))))
+  (if (<= work WORTH) LEFT-BEFORE (max LEFT-BEFORE (min (>> work (if looping 8 1)) 255))))
 
 ;; Heap blocks, in bytes. The collector still covers survivors and the pending request.
 (def INITIAL (<< 1 14))
