@@ -321,7 +321,7 @@
   (do (store8 x 0 k) (store8 x 16 level)
       (rec go (q (load8 (by-name k) 24))
         (if q (let (m (load8 q 0)) (do (if (belongs? m k level) (do (store8 x 8 m) (each-name m refused x))) (go (load8 q 24))))))
-      (rec go (h 1) (if (= (load8 (+ TAKEN (<< h 3)) 0) k) (go (+ h 1)) (store4 (pointer k) 12 h)))))
+      (rec go (h 1) (if (= (load8 (+ TAKEN (<< h 3)) 0) k) (go (+ h 1)) (store2 (pointer k) 6 h)))))
 (def (a-method k to) (if (methods-under? (load8 to 8) k) (store8 to 16 1)))
 (def (methods-under? m k) (some-of (being-in (fact-of-both m k)) is-function))
 (def (last-place k to) (if (or (load8 to 16) (and (belongs? (load8 to 8) k 0) (or (load8 to 24) (given? (load8 to 8) k)))) (store8 to 0 (max (load8 to 0) (home-of (val k))))))
@@ -353,7 +353,7 @@
           (go (+ i 1)))))
     (slots-out t slots) (layout-set t l)))
 (def (no-homes (names val))
-  (rec go (i 0) (if (< i (keys-count names)) (do (store4 (at (keys-of names) i) 12 0) (go (+ i 1))))))
+  (rec go (i 0) (if (< i (keys-count names)) (do (store2 (at (keys-of names) i) 6 0) (go (+ i 1))))))
 ;; PLAIN NUMBERS. A field stands as a plain number behind the slots of its table if it always holds the same kind of number, and if all who ask for it know
 ;; that. SEEN: a set of tables was asked for name k. NUMBER of a table and a name: 0 or how far, as `number-place` wants it. A table that is there from
 ;; the start has its slots elsewhere already: there each such number is an object of its own, and NUMBER is less than 0 by its address.

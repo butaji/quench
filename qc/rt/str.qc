@@ -1,21 +1,21 @@
 ;; STRINGS: header, length 4, home 4, hash (0: not known yet), then the bytes, filled up with zeros to whole words, at least one, so that words can be compared.
 ;; Home is 1 + the place where a name of the program most likely stands in a layout, 0: none.
 (use "rt/heap.qc")
-(def BYTES 24)
+(def BYTES 16)
 (def (str? (v val)) (= (kind-of v) K-STR))
 (def (str-len (s val)) (load4 s 8))
-(def (home-of (s val)) (load4 s 12))
+(def (home-of (s val)) (load2 s 6))
 ;; Its bytes come next, so only its last word is cleared.
 (def (str-size n) (+ BYTES (max (align8 n) 8)))
 (def (str-init (s val) n)
-  (store8 (+ (int s) (str-size n) -8) 0 0) (store8 s 8 n) (store8 s 16 0))
+  (store8 (+ (int s) (str-size n) -8) 0 0) (store8 s 8 n))
 (def (str-room n) val (string-room n 1))
 (def (string-room n own) val (let (bytes (str-size n) s (if own (allocate K-STR PLAIN bytes bytes) (room-for K-STR PLAIN bytes 0))) (str-init s n) s))
 ;; One permanent string per byte, made at its first use.
 (def R-LETTERS 24)
 (def R-LUA 32)
 (def (letter-slot c) (+ (int (loadv ROOTS R-LETTERS)) (<< c 3) 16))
-(rare (letter-made p c) val (let (s (room-for K-STR PLAIN 32 0)) (store8 s 8 1) (store8 s BYTES c) (store8 p 0 s) s))
+(rare (letter-made p c) val (let (s (room-for K-STR PLAIN 24 0)) (store8 s 8 1) (store8 s BYTES c) (store8 p 0 s) s))
 (def (letter c) val (let (p (letter-slot c) s (loadv p 0)) (if s (known-as K-STR s) (letter-made p c))))
 (def (letters-start) (store8 ROOTS R-LETTERS (room-for K-ARRAY 2 (+ 16 (* 8 256)) 0)))
 ;; bytes outside the heap
@@ -40,8 +40,8 @@
 (def (str-byte (s val) i) (load1 (+ (int s) i) BYTES))
 (def (scrambled h) (let (x (* (^ h (>> h 32)) 0x9e3779b97f4a7c15)) (^ x (>> x 29))))
 (def (hash-word h word) (scrambled (^ h word)))
-(def (nonzero-hash h) (if h h 1))
-(def (stored-hash (s val)) (load8 s 16))
+(def (nonzero-hash h) (let (h (& h 0xffffffff)) (if h h 1)))
+(def (stored-hash (s val)) (load4 s 12))
 (def (str-hash (s val))
   (let (h (stored-hash s))
     (if h h
@@ -49,7 +49,7 @@
             h (if (<= n 8) (nonzero-hash (hash-word n (load8 s BYTES)))
                 (let (end (+ (int s) (size-of s)))
                   (rec go (p (+ (int s) BYTES) h n) (if (< p end) (go (+ p 8) (hash-word h (load8 p 0))) (nonzero-hash h))))))
-        (do (store8 s 16 h) h)))))
+        (do (store4 s 12 h) h)))))
 ;; An object without values as one that never moves, so that a program can name it as a constant: it lies in the program's memory.
 (closed (lasting (v val)) val
   (if (lasts? v) v

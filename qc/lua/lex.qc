@@ -124,7 +124,7 @@
               (if (and (= (stored-hash key) h0) (= (str-len key) n) (= (load8 key BYTES) a) (or (not long) (= (load8 key (+ BYTES 8)) b)))
                 (name-at key i literal) (go (+ h stride) (+ stride 1))))
             (let (s (if (= n 1) (letter a) (let (s (string-room n 0)) (store8 s BYTES a) (if long (store8 s (+ BYTES 8) b)) s)))
-              (store8 s 16 h0) (add-name s))))))
+              (store4 s 12 h0) (add-name s))))))
     (intern-name (str-of p n) literal)))
 (closed (next)
   (let (c (blank) start (g POS) kind (token-kind c))

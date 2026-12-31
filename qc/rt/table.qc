@@ -261,7 +261,7 @@
 (def GAP 8)
 (rare (layout-new (l val) (k val)) val
   (let (keys (keys-of l) n (keys-count l)
-        h (if (home-of k) (- (home-of k) 1) (do (store4 k 12 (+ n 1)) n))
+        h (if (home-of k) (- (home-of k) 1) (do (store2 k 6 (+ n 1)) n))
         p (if (or (> h (+ n GAP)) (and (< h n) (!= (at keys h) 0))) n h) count (if (< p n) n (+ p 1))
         r (if (and (= (loadv l 48) 0) (>= p n) (<= count (block-room keys)))
             (let (r (room-for K-LAYOUT 4 LAYOUT-ROOM 0)) (do (store8 r 64 (load8 l 64)) (store8 r 72 (shapes-from l)) (store8 r 16 (load8 l 16)) (store8 r 32 keys) (store8 r 40 (index-of l)) r))
