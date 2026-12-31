@@ -277,6 +277,19 @@ pcall(function() for i in function() return 1 end, nil, nil, t do error("closed"
 finds text 'local s = string.format("%%:%s%c%40s!", "abc", 0, "z") assert(s == "%:abc\0" .. string.format("%40s", "z") .. "!") print(#s, s:sub(-2))' "47	z!"
 finds names 'local function pick(t, k) return t[k] end print(_G["ty" .. "pe"](1), pick(math, "ma" .. "x")(3, 4), pick("", "lo" .. "wer")("A"))' "number	4	a"
 finds loads 'print(_G["lo" .. "ad"]("return string.for" .. "mat(\"%d %s\", math.ma" .. "x(3, 4), ...)")("a"))' "4 a"
+# A function passed to the runtime can add a name after its reader
+# has already seen the metatable fallback. Later writes widen the value.
+finds late-field 'local t = setmetatable({}, {__index={item=3}})
+local function read(o) return o.item end
+local function put(o,v) o.item=v end
+print(read(t))
+assert(pcall(put,t,9))
+print(read(t))
+assert(pcall(put,t,{n=17}))
+collectgarbage()
+print(read(t).n)' '3
+9
+17'
 finds detached 'local rows, n = {}, tonumber(arg[1]) or 5
 for i = 1, 32 do
   local t = {}

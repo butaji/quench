@@ -416,3 +416,43 @@ price the definitions. Use allocation counts before projecting a runtime
 saving. With the changes together against 43d563e200, short Havlak
 reached 208 fewer text bytes, while JSON reached 48 more. No existing
 budget was raised.
+
+### 47. Subscribe to the first value separately from later changes
+
+When a reader traverses an object's fields, EVERY already reports the
+first value of a new member. Subscribe individually only to members
+that have values. The same traversal now serves unknown keys, objects
+passed into the library and lists whose contents become distinguishable.
+A temporary dump of the fact and reader arrays at 5404958987 found
+247,690 subscriptions to empty named fields in JS Crypto. Skipping empty
+members alone brought total reader records from 354,532 to 142,678.
+
+### 48. Share a miss by the name being sought
+
+An unknown receiver can search every escaped table for a name. Reuse
+the existing name record for negative lookups on these tables. On the
+first write to that name on an escaped table, spread wakes the readers.
+The next lookup subscribes directly to the field. The normal escape
+notification still covers a table that already has the field when it
+escapes. Unknown writes and metatable fallbacks still contribute.
+The late-field regression goes from a fallback to an integer to a
+moving reference written through a callback.
+
+**Experiments on M4** with the same workload inputs as 5404958987
+
+| AOT workload | Peak facts before → after | Peak readers before → after |
+| --- | ---: | ---: |
+| JS RayTrace | 36,946 → 6,791 | 190,778 → 39,044 |
+| JS Crypto | 31,133 → 11,247 | 354,532 → 70,874 |
+| JS NavierStokes | 7,126 → 4,132 | 29,766 → 10,080 |
+| Lua JSON | 4,879 → 4,842 | 3,785 → 3,721 |
+| Lua Richards | 3,319 → 3,259 | 2,634 → 2,541 |
+
+Watching whole tables for all misses took JSON from 1,573 to 1,760
+walks. Restricting that approach to escaped tables restored JSON but
+took NavierStokes from 945 to 997. Sharing by name restores both walk
+counts. A shared name can still wake a reader on a different receiver.
+Splay took 528 walks instead of 524. Monitor visits alongside reader
+counts. Each reader occupies 16 bytes of reserved compiler space.
+These counts measure capacity used. They do not measure peak RSS.
+RayTrace's fact and reader budgets now use the lower observations.

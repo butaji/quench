@@ -45,7 +45,11 @@
         (if (u< at (* FACT-COUNT 56))
           (let (p (+ KNOWN (* 56 (/ at 56))))
             (news! p)
-            (if (and (> (load8 p 8) META) (= (% at 56) 32) (= (load8 change 8) 0)) (news! (fact-place (load8 p 0) EVERY)))))
+            (if (and (> (load8 p 8) META) (= (% at 56) 32) (= (load8 change 8) 0))
+              (let (m (load8 p 0) k (load8 p 8))
+                (news! (fact-place m EVERY))
+                (if (and (> k 65535) (table-being m) (known-fact m GOT-AWAY))
+                  (let (head (find-fact (seen-with k) EVERY 0)) (if head (news! head))))))))
         (store8 SAID-AT 0 n) (spread)))))
 (def (own-fact) (let (x (own 56)) (do (store8 x 0 0) (store8 x 8 0) (store8 x 32 0) (store8 x 40 0) x)))
 ;; A subscriber needs a place even before the first answer. A consumer
@@ -598,8 +602,11 @@
     (if (< i (many-in s))
       (let (m (being-at s i))
         (if (first-asked? m)
-          (if (table-being m) (do (one-under p m k) (if (not (always-there? m k)) (join-lacking p m k)) (if (lost? m) (join-asked p UNSEEN k)))
-            (= m UNSEEN) (do (one-under p m k) (join-lacking p m k))
+          (if (table-being m)
+            (let (lost (lost? m) present (one-under p m k lost))
+              (if (not (and present (always-there? m k))) (join-lacking p m k))
+              (if lost (join-asked p UNSEEN k)))
+            (= m UNSEEN) (do (one-under p m k 0) (join-lacking p m k))
             (may-be-table m) (do (join-every p k) (join-strings p k))
             (if JS (!= (& m 255) K-FN) (= m K-STR)) (join-strings p k)))
         (go (+ i 1))))))
@@ -658,10 +665,21 @@
 (def (join-every p k)
   (do (join-asked p UNSEEN k) (fact-of-both 0 EVERY)
       (rec go (i 0) (if (< i (load8 LOST-COUNT 0)) (do (join-asked p (load8 (+ LOST (<< i 3)) 0) k) (go (+ i 1)))))))
-;; What stands under k in s itself.
-(def (one-under p s k)
-  (do (list-asked s k) (if (!= k ANY-KEY) (do (join-fact! p (fact-of-both s k)) (join-fact! p (fact-of-both s ANY-KEY)))
-    (rec go (q (load8 (fact-of-both s EVERY) 48)) (if q (do (join-fact! p (asked q)) (go (load8 q 48))))))))
+;; EVERY announces the first value of each member. Only a member
+;; already holding a value needs its own reader for subsequent changes.
+(def (each-member m g x)
+  (rec go (q (load8 (fact-of-both m EVERY) 48))
+    (if q (do (if (some? q) (call g x (asked q))) (go (load8 q 48))))))
+;; Unknown receivers try the same name on every escaped table. On a
+;; miss share one subscription by name. Spread announces the first
+;; write on any escaped table. Later reads follow the exact field.
+(def (one-under p m k lost)
+  (list-asked m k)
+  (if (= k ANY-KEY) (do (each-member m join-fact! p) 0)
+    (let (wide (and lost (> k 65535)) q (if wide (known-fact m k) (fact-place m k)))
+      (if q (join-fact! p (asked q)) (asked (by-name k)))
+      (join-fact! p (fact-of-both m ANY-KEY))
+      (and q (some? q)))))
 ;; What a key is, as far as x says
 (closed (key-in x)
   (if (formed x) ELEMENT
@@ -1022,7 +1040,8 @@
   (do (one-away m 0)
       (if (and (one-of m) (or (table-being m) (list-being m)) (first-asked? m))
         (do (let (p (fact-of-both m META)) (if (some? p) (handed-on (being-in p))))
-            (rec go (q (load8 (fact-of-both m EVERY) 48)) (if q (do (if (some? (asked q)) (handed-on (being-in q))) (go (load8 q 48)))))))))
+            (each-member m hand-member 0)))))
+(def (hand-member x q) (handed-on (being-in q)))
 (def (array-length-written) (join-any! (fact-place UNSEEN (int (named (name-of "length"))))))
 (closed (done-with f t i n)
   (rec go (k 1) (if (<= k (if (< n 0) 1 n)) (do (shown-by (seen-what (argument t i k))) (go (+ k 1)))))
@@ -1038,7 +1057,8 @@
     (if (& what 16) (do (handed-out (table-id (loadv ROOTS R-FILES))) (join-any! (fact-place UNSEEN ANY-KEY))))))
 ;; What a library function gets itself or in a list.
 (def (shown-by s) (do (told-apart s) (each-of s all-shown 0)))
-(def (all-shown m x) (if (list-being m) (rec go (q (load8 (fact-of-both m EVERY) 48)) (if q (do (if (some? (asked q)) (told-apart (being-in q))) (go (load8 q 48)))))))
+(def (all-shown m x) (if (list-being m) (each-member m show-member 0)))
+(def (show-member x q) (told-apart (being-in q)))
 (def (mixed-up m x) (if (table-being m) (do (join-any! (fact-place m ELEMENT)) (any-key-of m 0))))
 ;; Object o gets m as its metatable.
 (def (linked p o m)
