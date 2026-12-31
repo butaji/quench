@@ -89,7 +89,7 @@
     (if (or (= op O-CONST) (and (>= op lua-add) (<= op lua-bnot)) (among-ops op)) 0
       (= op O-MOVE) (let (at (last-put f (row-a pc) pc)) (or (not at) (> depth 8) (new-in? f at (+ depth 1))))
       (and (is-call op) (not (runs pc))) 0
-      (let (p (fact-place pc ROW-GIVES)) (or (not (some? p)) (some-new? p))))))
+      (let (p (known-fact pc ROW-GIVES)) (or (not p) (some-new? p))))))
 (def (makes-new pc n) (case (runs pc) (lua-table lua-closure lua-cell lua-list lua-rest lua-concat) 1 0))
 ;; SOME OF THEM. Where a round can't give back all, those of its tables that nobody older gets lie in the region, which ends with it. What may be there longer
 ;; are what variables keep, what is returned, and what an older table has as a key. A table made where several rounds are open has to be dead in each.
@@ -106,7 +106,7 @@
             (let (at (row-at (fn-rows f) i))
               (do (if (and (writes (row-op at)) (= (row-d at) (row-a pc))) (keeps f at (+ depth 1))) (go (+ i 1)))))))
       (and (is-call op) (not (runs pc))) 0
-      (let (p (fact-place pc ROW-GIVES)) (if (some? p) (if (or (<= (load8 p 16) BELOW-TAG) (> (being-in p) 0)) (reaches (being-in p))) (store8 ALL-DEAD 0 0))))))
+      (let (p (known-fact pc ROW-GIVES)) (if p (if (or (<= (load8 p 16) BELOW-TAG) (> (being-in p) 0)) (reaches (being-in p))) (store8 ALL-DEAD 0 0))))))
 (closed (keys-of-older pc n)
   (let (g (runs pc) at (call-at pc))
     (if (and (or (= g lua-set-index) (= g lua-field)) (or (<= (load8 at 24) 0) (some-of (load8 at 24) old?))) (if (> (load8 at 8) 0) (reaches (load8 at 8))))
@@ -151,7 +151,10 @@
         (do
           (rec go (i 0) (if (< i (inputs n)) (do (if (some? (gets n i)) (reaches (being-in (gets n i)))) (go (+ i 1)))))
           (reaches-one (closure-of n) 0)
-          (rec go (k 0) (if (< k (fn-count f)) (let (at (row-at (fn-rows f) k) p (fact-place at ROW-GIVES)) (do (if (and (not (u< (- at pc) (- end pc))) (some? p)) (reaches (being-in p))) (go (+ k 1))))))
+          (rec go (k 0) (if (< k (fn-count f)) (let (at (row-at (fn-rows f) k))
+            (if (not (u< (- at pc) (- end pc)))
+              (let (p (known-fact at ROW-GIVES)) (if p (reaches (being-in p)))))
+            (go (+ k 1)))))
           (row-of-round reaches-from)
           (reached-all)
           (if (or (row-of-round gives-away)

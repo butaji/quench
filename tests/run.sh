@@ -149,6 +149,7 @@ reject() {
 }
 reject recursion 'static call escaped specialization'
 reject call 'call outside the bound program'
+reject table 'whole-program fact table full'
 reject frame 'dynamic frame in static function'
 reject source 'source address escaped specialization'
 echo "Jones, GPC and projection checks passed"

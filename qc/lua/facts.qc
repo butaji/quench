@@ -35,7 +35,7 @@
             (!= (load8 (+ ASKERS i) 0) key) (go (load4 (+ ASKERS i) 12))))))
     p))
 ;; Does a row of the program ask for this?
-(def (asked-for? a b) (load4 (fact-place a b) 40))
+(def (asked-for? a b) (let (p (find-fact a b 0)) (and p (load4 p 40))))
 (def (news! p) (rec go (i (load4 p 40)) (if i (let (l (+ ASKERS i)) (store1 (+ TO-WALK (load2 l 0)) 0 1) (go (load4 l 8))))))
 ;; After a walk: what it learned that is still true at its end is news for all who asked. A fact that wasn't there is one more place, too.
 (closed (spread)
@@ -48,12 +48,27 @@
             (if (and (> (load8 p 8) META) (= (% at 56) 32) (= (load8 change 8) 0)) (news! (fact-place (load8 p 0) EVERY)))))
         (store8 SAID-AT 0 n) (spread)))))
 (def (own-fact) (let (x (own 56)) (do (store8 x 0 0) (store8 x 8 0) (store8 x 32 0) (store8 x 40 0) x)))
-(closed (fact-place a b)
+;; A subscriber needs a place even before the first answer. A consumer
+;; that only checks the current answer can leave a miss empty.
+(def (fact-place a b) (find-fact a b 1))
+(def (known-fact a b) (let (p (find-fact a b 0)) (if (and p (some? p)) p 0)))
+(closed (find-fact a b create)
   (rec go (i (& (^ (* a 0x9e3779b1) (* b 0x85ebca6b) (>> a 20) (>> b 13)) (- FACT-COUNT 1)))
     (let (place (+ WHERE-KNOWN (* 4 i)) n (load4 place 0) p (fact-at (- n 1)))
-      (if (= n 0) (let (new (load8 KNOWN-COUNT 0) q (fact-at new)) (do (store8 KNOWN-COUNT 0 (+ new 1)) (store4 place 0 (+ new 1)) (store8 q 0 a) (store8 q 8 b) (if (> b META) (let (all (fact-place a EVERY)) (do (store8 (if (load8 all 16) (load8 all 16) all) 48 q) (store8 all 16 q)))) q))
+      (if (= n 0) (if create (new-fact place a b) 0)
         (and (= (load8 p 0) a) (= (load8 p 8) b)) p
         (go (& (+ i 1) (- FACT-COUNT 1)))))))
+(def (new-fact place a b)
+  (let (new (load8 KNOWN-COUNT 0) q (fact-at new))
+    ;; An unsuccessful probe must always find an empty slot.
+    (if (>= (+ new 1) FACT-COUNT) (wrong "whole-program fact table full\n"))
+    (store8 KNOWN-COUNT 0 (+ new 1)) (store4 place 0 (+ new 1))
+    (store8 q 0 a) (store8 q 8 b)
+    (if (> b META)
+      (let (all (fact-place a EVERY))
+        (store8 (if (load8 all 16) (load8 all 16) all) 48 q)
+        (store8 all 16 q)))
+    q))
 (def (some? p) (load8 p 32))
 (def (being-in p) (- (load8 p 32) 1))
 ;; second keys: what a function gets as argument i, what it gives, what a row gives, the metatable; and in place of a name: a place in the list, a
@@ -1059,9 +1074,9 @@
       (= pc 8) (const (if (methods-known?) 0 -1) INT)
       (= pc 10) (const (if (not (never-moves? s)) -1 (from-before? s) (to-now (load8 (>> s 8) FIRST-SLOT)) (not (some-of s from-before?)) (same-in-all s inside-in) (rec go (i 0) (if (= i (many-in s)) -2 (from-before? (being-at s i)) (go (+ i 1)) -1))) INT)
       (= pc 6) (object-behind s v)
-      (= op 39) (if (one-of s) (let (x (own-fact)) (each-word x s (row-b pc)) (as-known x v)) (some? (fact-place pc ROW-GIVES)) (as-known (fact-place pc ROW-GIVES) v) v)
+      (= op 39) (if (one-of s) (let (x (own-fact)) (each-word x s (row-b pc)) (as-known x v)) (let (p (known-fact pc ROW-GIVES)) (if p (as-known p v) v)))
       (= op 23) (do (if (load8 PROVING 0) (store8 (call-at pc) 24 s)) (if (one-of s) (rec go (i 0) (if (< i (many-in s)) (do (join-value! (word-in (being-at s i) (row-b pc)) v) (go (+ i 1))))) (wrong "a word of an unknown object is written\n")) v)
-      (or (>= op FIRST-OWN) (= op 9)) (let (p (fact-of-both pc ROW-GIVES) v (if (and (among 0 (seen-what v)) (methods-known?)) (being! v (if (= op lua-concat) K-STR (and (>= op (if JS lua-sub lua-add)) (<= op lua-bnot)) SOME-FORM 0)) v)) (do (if (and (load8 PROVING 0) (some? (fact-place pc GIVES))) (join-value! p v)) (as-known p v)))
+      (or (>= op FIRST-OWN) (= op 9)) (let (p (fact-of-both pc ROW-GIVES) v (if (and (among 0 (seen-what v)) (methods-known?)) (being! v (if (= op lua-concat) K-STR (and (>= op (if JS lua-sub lua-add)) (<= op lua-bnot)) SOME-FORM 0)) v)) (do (if (and (load8 PROVING 0) (known-fact pc GIVES)) (join-value! p v)) (as-known p v)))
       v)))))
 ;; The name with text t, 0: there is none yet
 (closed (name-with t)
