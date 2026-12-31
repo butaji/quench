@@ -31,3 +31,13 @@ var L=[/(?:(a)|b){2}/,/(?:(a)|b){2,3}/,/(?:(a)|(b)|c)+/,/(a*)?b/,/(a*)*/,/(?:a*)
 var T=["ab","ba","aab","bbac","abab","ac","bc","cacb","zaacbbbcac","xyz","xzyxz","adbc","bdac","aaab","","aabac"];
 for(var i=0;i<L.length;i++)for(var j=0;j<T.length;j++){var m=L[i].exec(T[j]);var o=i+","+j+" ";if(m){o+=m.index;for(var k=0;k<m.length;k++)o+="|"+(m[k]==null?"-":"<"+m[k]+">")}console.log(o)}
 })();
+// the same pattern with other flags, sticky ones, and patterns made while running
+(function () {
+  var o = [];
+  for (var i = 0; i < 4; i++) {
+    var s = /b/y, g = /b/g;
+    o.push("abab".replace(/b/, "-"), "abab".replace(/b/g, "-"), s.exec("ab") == null, s.test("ba"), s.lastIndex, g.test("aab"), g.lastIndex);
+    o.push(new RegExp("b", i % 2 ? "g" : "").global, "aXbx".replace(new RegExp("x" + i % 2 + "?", "gi"), "."));
+  }
+  console.log(o.join(" "));
+})();

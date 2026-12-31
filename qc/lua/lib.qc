@@ -313,7 +313,7 @@
 (closed (build-library p)
   (let (objects (+ OWN SPACE-SIZE) layouts (+ objects SPACE-SIZE))
     (store8 p 0 (take 0)) (store8 (fn 0) 8 layouts)
-    (store8 ROOT-SIZE 0 (+ R-METHODS 8)) (spaces! OWN SPACE-SIZE OWN OWN SPACE-SIZE) (tables-start)
+    (store8 ROOT-SIZE 0 (fixed-roots)) (spaces! OWN SPACE-SIZE OWN OWN SPACE-SIZE) (tables-start)
     ;; It never moves, so that mix can know it.
     (store8 ROOTS R-NOTHING (| (<< T-MANY TAG) (int (room-for K-LIST 2 16 0))))
     ;; 410 names plus a quarter spare fit the 512 buckets of the initial index.

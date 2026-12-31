@@ -364,3 +364,4 @@ a,b a!b
 18,13 0|<aaab>
 18,14 
 18,15 0|<aab>
+a-ab a-a- true true 1 true 3 false a.b. a-ab a-a- true true 1 true 3 true a.b. a-ab a-a- true true 1 true 3 false a.b. a-ab a-a- true true 1 true 3 true a.b.
