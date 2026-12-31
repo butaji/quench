@@ -17,9 +17,14 @@ const PRIVATE_ANONYMOUS: i32 = 0x22
 const EXECUTE: i32 = 4
 
 fn Tier.select(mut t: Tier, code: Vec<Op>, mut bytes: Vec<u8>, i: u64) {
+    if sweep_goal(code,i) is .Some(s) {
+        t.traces.push(.Fill(s))
+        t.entries[i] = t.traces.len()
+        return
+    }
     let .Some(definition) = mix(code,i) else { return }
     let body = arithmetic(definition.operation)
-    t.traces.push(Trace { offset: bytes.len(), definition })
+    t.traces.push(.Scalar(bytes.len(),definition))
     t.entries[i] = t.traces.len()
     // endbr64; mov rax,rdi
     let prefix: Vec<u8> = [0xf3,0x0f,0x1e,0xfa,0x48,0x89,0xf8]
@@ -58,15 +63,18 @@ fn Tier.close(mut t: Tier) needs { Native } {
     }
 }
 
-fn VM.trace(mut m: VM, frame: u64, ip: u64) -> bool needs { Native, std.Unsafe } {
+fn VM.trace(mut m: VM,frame: u64,ip: u64) -> u64 needs { Native, std.Unsafe } {
     let id = m.tier.entries[ip]
-    if id == 0 { return false }
-    let t = m.tier.traces[id-1]
-    let d = t.definition
-    let .Num(a) = evidence_value(d.gap.left,m.frames[frame].locals,.Nil) else { return false }
-    let .Num(b) = evidence_value(d.gap.right,m.frames[frame].locals,.Num(a)) else { return false }
-    if m.js && !exact_js(d.operation,a,b) { return false }
-    let n = Native.evaluate(m.tier.address+t.offset,a,b)
-    m.frames[frame].locals[d.destination] = .Num(n)
-    true
+    if id == 0 { return ip }
+    match m.tier.traces[id-1] {
+        .Fill(s) => if m.sweep(frame,s) { s.exit } else { ip },
+        .Scalar(offset,d) => {
+            let .Num(a) = evidence_value(d.gap.left,m.frames[frame].locals,.Nil) else { return ip }
+            let .Num(b) = evidence_value(d.gap.right,m.frames[frame].locals,.Num(a)) else { return ip }
+            if m.js && !exact_js(d.operation,a,b) { return ip }
+            let n = Native.evaluate(m.tier.address+offset,a,b)
+            m.frames[frame].locals[d.destination] = .Num(n)
+            ip+WINDOW
+        }
+    }
 }

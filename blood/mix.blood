@@ -57,6 +57,7 @@ fn exact_js(op: Binary,x: i64,y: i64) -> bool {
 fn explain(p: Program) -> str {
     let output = ""
     for i in 0..p.code.len() {
+        if sweep_goal(p.code,i) is .Some(s) { output.push("$i $s\n") }
         if mix(p.code,i) is .Some(definition) { output.push("$i $definition\n") }
     }
     output

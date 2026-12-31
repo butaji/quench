@@ -1,0 +1,93 @@
+namespace quench
+
+// A counted store is a recurrence with an invariant table and value. All
+// effects are deferred until the bounds proof covers the entire write set.
+@derive(Copy, Show)
+struct Sweep {
+    counter: u64, limit: Evidence, stride: Evidence, table: u64,
+    subtract: i64, value: bool, exit: u64
+}
+
+@derive(Copy)
+struct Domain { counter: u64, limit: Evidence, body: u64, exit: u64 }
+
+fn domain(code: Vec<Op>,i: u64) -> Option<Domain> {
+    if i+4 > code.len() { return .None }
+    if code[i] is .Range(s) && code[i+1] is .Unless(exit) {
+        return .Some(Domain { counter: s.index, limit: .Read(s.index+1), body: i+2, exit })
+    }
+    let .Read(counter) = integer_requirement(code[i]) else { return .None }
+    let limit = integer_requirement(code[i+1])
+    if limit == .Blocked || limit == .Read(counter) { return .None }
+    let .Calc(.Le) = code[i+2] else { return .None }
+    let .Unless(exit) = code[i+3] else { return .None }
+    .Some(Domain { counter, limit, body: i+4, exit })
+}
+
+fn induction(code: Vec<Op>,i: u64,d: Domain) -> Option<Evidence> {
+    if d.exit < d.body+4+WINDOW+1 || d.exit > code.len() { return .None }
+    let .Jump(head) = code[d.exit-1] else { return .None }
+    if head != i { return .None }
+    let .Some(step) = mix(code,d.exit-1-WINDOW) else { return .None }
+    if step.operation != .Add || step.destination != d.counter { return .None }
+    if step.gap.left != .Read(d.counter) || step.gap.right == .SameAsLeft { return .None }
+    if code[i] is .Range(_) && step.gap.right != .Read(d.counter+2) { return .None }
+    .Some(step.gap.right)
+}
+
+fn sweep_goal(code: Vec<Op>,i: u64) -> Option<Sweep> {
+    let .Some(d) = domain(code,i) else { return .None }
+    let .Some(stride) = induction(code,i,d) else { return .None }
+    let .Read(table) = integer_requirement(code[d.body]) else { return .None }
+    if integer_requirement(code[d.body+1]) != .Read(d.counter) { return .None }
+    let end = d.exit-1-WINDOW
+    let subtract: i64 = 0
+    if end == d.body+6 {
+        let .Push(.Num(n)) = code[d.body+2] else { return .None }
+        let .Calc(.Sub) = code[d.body+3] else { return .None }
+        if n < 0 { return .None }
+        subtract = n
+    } else if end != d.body+4 { return .None }
+    let .Push(.Bool(value)) = code[end-2] else { return .None }
+    let .Set = code[end-1] else { return .None }
+    .Some(Sweep { counter: d.counter, limit: d.limit, stride, table, subtract, value, exit: d.exit })
+}
+
+fn Flags.fill(mut flags: Flags,start: u64,end: u64,stride: u64,value: bool) {
+    let i = start
+    if stride == 1 {
+        let bits = if value { std.u64.MAX } else { 0u64 }
+        while i < end && i%WORD_BITS != 0 { flags.write(i,value); i += 1 }
+        while i+WORD_BITS <= end {
+            let j = i/WORD_BITS
+            if j == flags.words.len() { flags.words.push(bits) } else { flags.words[j] = bits }
+            i += WORD_BITS
+        }
+        if flags.count < i { flags.count = i }
+    }
+    while i < end { flags.write(i,value); i += stride }
+}
+
+fn Table.fill(mut t: Table,start: u64,end: u64,stride: u64,value: bool) -> bool {
+    if t.array || !t.items.is_empty() { return false }
+    if end > t.flags.count {
+        if stride != 1 || start > t.flags.count || !t.fields.sparse.is_empty() { return false }
+    }
+    t.flags.fill(start,end,stride,value)
+    true
+}
+
+fn VM.sweep(mut m: VM,frame: u64,s: Sweep) -> bool {
+    if m.js { return false }
+    let .Num(first) = m.frames[frame].locals[s.counter] else { return false }
+    let .Num(last) = evidence_value(s.limit,m.frames[frame].locals,.Nil) else { return false }
+    let .Num(step) = evidence_value(s.stride,m.frames[frame].locals,.Nil) else { return false }
+    if step <= 0 || first <= s.subtract || first > last { return false }
+    if last > std.i64.MAX-step { return false }
+    let .Obj(id) = m.frames[frame].locals[s.table] else { return false }
+    let start = (first-s.subtract-1).to_u64()
+    let end = (last-s.subtract).to_u64()
+    if !m.heap[id].fill(start,end,step.to_u64(),s.value) { return false }
+    m.frames[frame].locals[s.counter] = .Num(last+step-(last-first)%step)
+    true
+}

@@ -152,3 +152,26 @@ test "JIT scalar assignment guards and aliases" {
         assert evaluate(src,false,true)? == "171\n"
     }
 }
+
+test "packed sweeps preserve neighboring bits and final induction value" {
+    provide { std.Unsafe, Native } {
+        let src = "local a={} for i=1,194 do a[i]=true end local k=3 while k<=194 do a[k-1]=false k=k+3 end print(k) print(#a) print(a[1]) print(a[65]) print(a[66]) print(a[194])"
+        let p = compile(src,false)?
+        assert explain(p).contains("Sweep")
+        assert print_run(p).contains("m.sweep(")
+        let plain = evaluate(src,false,false)?
+        assert plain == "195\n194\ntrue\nfalse\ntrue\ntrue\n"
+        assert evaluate(src,false,true)? == plain
+    }
+}
+
+test "sweeps fall back for sparse, mixed, and decreasing tables" {
+    provide { std.Unsafe, Native } {
+        for src in [
+            "local a={} a[68]=4 for i=1,129 do a[i]=false end print(a[68]) print(#a)",
+            "local a={4} for i=2,72 do a[i]=true end print(a[1]) print(#a)",
+            "local a={} for i=5,1,-1 do a[i]=true end print(a[4]) print(#a)",
+            "local a={} for i=1,130 do a[i]=true end for i=3,128 do a[i]=false end print(a[2]) print(a[128]) print(a[129])"
+        ] { assert evaluate(src,false,true)? == evaluate(src,false,false)? }
+    }
+}

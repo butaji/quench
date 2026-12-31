@@ -93,3 +93,17 @@ fn straight(starts: Vec<bool>,i: u64) -> bool {
     for j in 1..WINDOW { if starts[i+j] { return false } }
     true
 }
+
+fn bound_source(e: Evidence) -> str {
+    match e {
+        .Read(i) => "Evidence.Read($i)", .Known(x) => "Evidence.Known($x)",
+        _ => { assert false; "" }
+    }
+}
+
+fn Residual.sweep_guard(mut r: Residual,s: Sweep) {
+    let limit = bound_source(s.limit)
+    let stride = bound_source(s.stride)
+    let spec = "Sweep { counter: ${s.counter}, limit: $limit, stride: $stride, table: ${s.table}, subtract: ${s.subtract}, value: ${s.value}, exit: ${s.exit} }"
+    r.source.push("if m.sweep(frame,$spec) { ip = ${s.exit}; continue }\n")
+}
