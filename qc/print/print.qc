@@ -1532,7 +1532,7 @@
     (move-all)
     (emit-fixed 0)
     (if (load8 FRAMED 0) (save-values))
-    (if (rec go (l 0) (and (< l (load8 LABEL-COUNT 0)) (or (u< (- (label-at l) (here-at)) REPLACED-BYTES) (go (+ l 1))))) (rest-here))
+    (if (rec go (l 0) (and (< l (load8 LABEL-COUNT 0)) (or (u< (- (label-at l) (here-at)) REST-BYTES) (go (+ l 1))))) (rest-here))
     (choose-start (load8 NOTED 0))
     (store8 SIDE 0 RAREST)
     (rec go (k 0) (if (and (> LANES 1) (< k (load8 LANED 8))) (do (print-lanes (fn (+ (load8 LANED 0) k)) k) (go (+ k 1)))))
