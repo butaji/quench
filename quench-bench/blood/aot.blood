@@ -1,10 +1,11 @@
 namespace suite
 
-fn build_aot(engine: str, source: str, binary: str)
+fn build_aot(engine: str, source: str, binary: str, omit: Option<str> = .None)
     needs { std.sys.Fs, std.sys.Process } fails { Invalid, std.sys.IoError } {
     let dir = "$binary.package"
     let emit = std.sys.command(std.sys.Fs.resolve(engine)?)
     emit.cwd = "../../blood"
+    if omit is .Some(ip) { emit.args.push("--omit"); emit.args.push(ip.clone()) }
     emit.args.push("--aot")
     emit.args.push(dir.clone())
     emit.args.push(std.sys.Fs.resolve(source)?)

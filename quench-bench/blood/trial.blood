@@ -34,9 +34,30 @@ fn TrialSamples.collect(mut samples: TrialSamples, cmd: std.sys.Command, timer: 
     samples.rss.push(parse_rss(peak.result.stderr,label)?)
 }
 
-fn trial(args: Vec<str>) needs { std.sys.Process, std.sys.Stdio } fails { Invalid, std.sys.IoError } {
-    if args.len() < 7 || (args[4] != "default" && args[4] != "no-jit") {
-        fail Invalid { reason: "usage: suite --trial ENGINE GNU_TIME REPS default|no-jit IP SCRIPT [ARGS...]" }
+// Use the same printer and release build as the benchmark driver. Typed
+// lowering can already discharge a plan, leaving identical source.
+fn trial_pair(args: Vec<str>) -> [std.sys.Command; 2]
+    needs { std.sys.Process, std.sys.Fs } fails { Invalid, std.sys.IoError, std.Malformed } {
+    if args[4] != "aot" { return [trial_command(args,false),trial_command(args,true)] }
+    let root = aot_dir(args[7])?
+    let on = "$root/enabled"
+    let off = "$root/omitted"
+    build_aot(args[1],args[6],on)?
+    build_aot(args[1],args[6],off,.Some(args[5].clone()))?
+    if std.sys.Fs.read_text("$on.package/main.blood")? == std.sys.Fs.read_text("$off.package/main.blood")? {
+        fail Invalid { reason: "identical residual programs at entry ${args[5]}" }
+    }
+    let commands = [std.sys.command(on),std.sys.command(off)]
+    for i in 8..args.len() {
+        commands[0].args.push(args[i].clone())
+        commands[1].args.push(args[i].clone())
+    }
+    commands
+}
+
+fn trial(args: Vec<str>) needs { std.sys.Process, std.sys.Stdio, std.sys.Fs } fails { Invalid, std.sys.IoError, std.Malformed } {
+    if args.len() < 7 || (args[4] != "default" && args[4] != "no-jit" && !(args[4] == "aot" && args.len() >= 8)) {
+        fail Invalid { reason: "usage: suite --trial ENGINE GNU_TIME REPS (default|no-jit IP SCRIPT | aot IP SCRIPT NEW_DIR) [ARGS...]" }
     }
     let reps = positive(args[3])?
     let script = args[6]
@@ -46,7 +67,7 @@ fn trial(args: Vec<str>) needs { std.sys.Process, std.sys.Stdio } fails { Invali
     inspect.args.push(script.clone())
     let plans = timed(inspect,script)?
     if !planned_ip(plans.result.stdout,ip) { fail Invalid { reason: "$script: no plan at $ip" } }
-    let commands = [trial_command(args,false),trial_command(args,true)]
+    let commands = trial_pair(args)?
     let samples = [TrialSamples {},TrialSamples {}]
     let expected: Option<str> = .None
     for round in 0..reps {
