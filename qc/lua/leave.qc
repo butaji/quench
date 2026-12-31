@@ -98,7 +98,7 @@
           (left-marked (fn-rows f) g))))
   ;; What a number is taken for is wrong for good once it was wrong: a loop goes on with better code at once.
   (if (= n 0) (if (or (worn-out? OSR-LEFT) (= g another-kind)) (store8 OSR-KEPT 0 0))
-    (and counts (worn-out? (+ (prof n) 1)) (!= (fn-code (fn n)) (code-of lua-enter)) (!= (fn-code (fn n)) (code-of lua-walk))) (compile-live n (pointer (load8 LEFT-AT 0)))))
+    (and counts (>= (unspent (prof n)) 0) (worn-out? (+ (prof n) 1)) (!= (fn-code (fn n)) (code-of lua-enter)) (!= (fn-code (fn n)) (code-of lua-walk))) (compile-live n (pointer (load8 LEFT-AT 0)))))
 ;; The function around it stands below on the stack, and all of them are there before the first goes on, and before a large number becomes an object: that
 ;; may move all others.
 (def (each-number from at what)
