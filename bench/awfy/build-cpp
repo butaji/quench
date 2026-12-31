@@ -28,6 +28,8 @@ while read -r name title inner rest; do
     esac
     cat > "$tmp/driver.cpp" <<EOF
 #include <cstdlib>
+#include <array>
+#include <cmath>
 #include <iostream>
 #include "benchmark.h"
 $(if [ "$name" = havlak ]; then printf '#include "som/identity_dictionary.h"\n'; fi)
