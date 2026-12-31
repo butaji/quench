@@ -373,6 +373,8 @@
     (case op
       36 (if (or (< (hi a) v) (> (lo a) v)) (no)
            (and (range a 0 1) (= v 1)) (+ a 1)
+           (and (not (and (> LANES 1) (load8 LOOPS 0))) (< (lo a) HIGHEST) (= (hi a) (+ (lo a) 1)) (or (< v 0) (> v 4095)))
+             (let (bit (make 30 a (int-const 1))) (+ (if (& v 1) bit (make 36 bit (int-const 0))) 1))
            (and (= v 0) (= inner 36) (known ib) (= (lo ib) 0) (range ia 0 1)) (+ ia 1)
            (and (= v 0) (= inner 36) (known ib) (= (lo ib) 1) (range ia 0 1)) (+ (make 36 ia (int-const 0)) 1)
            ;; An equality cannot put bits back that a mask removed.
