@@ -182,8 +182,16 @@
               (if (and (or inc dec) (safe-reg done at end idx))
                 (let (marks (if targets targets (jump-marks at end)) entry (+ marks (>> (- p at) 2)))
                   (if (not (| (load1 entry 1) (load1 entry 2) (load1 entry 3)))
-                    (do (store4 p 4 w2)
-                        (store4 p 8 (| 0x54000000 (if inc 11 12) (<< (& (+ back 1) 0x7ffff) 5)))
+                    ;; The taken edge proves i+1 < k+1 (or i-1 > k-1).
+                    ;; Keep the first test. Immediate comparisons cannot
+                    ;; form flag chains in mark-compare-chains.
+                    (let (top (+ p 12 (* back 4))
+                          skip (and (= (& w0 0xffc0001f) 0xf100001f) (>= top at) (<= (+ top 8) p)
+                                    (!= (& w0 0x3ffc00) (if inc 0x3ffc00 0))
+                                    (= (load4 top 0) (+ w0 (if inc 1024 -1024)))
+                                    (= (& (load4 top 4) 0xff00001f) (& w1 0xff00001f))))
+                        (store4 p 4 w2)
+                        (store4 p 8 (| 0x54000000 (if inc 11 12) (<< (& (+ back 1 (* 2 skip)) 0x7ffff) 5)))
                         (store4 p 12 (if (= done (+ p 16)) 0xd503201f
                                        (| 0x14000000 (- o1 2))))))
                   (go (+ p 4) marks))
