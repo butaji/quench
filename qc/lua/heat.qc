@@ -150,7 +150,7 @@
 (closed (guard-miss n at)
   (let (p (prof n))
     (if (worn-out? (+ p 1))
-      (let (settled (> (load8 p COST-SO-FAR) (>> MOST-GUESSED 3)))
+      (let (settled (> (load8 p COST-SO-FAR) SETTLE-AT))
         (rec go (i 1)
           (if (< i (fn-params (fn n)))
             (let (pp (param-prof n i) v (loadv (+ at (* 8 i)) 0)

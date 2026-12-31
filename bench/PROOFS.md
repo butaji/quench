@@ -1100,3 +1100,54 @@ Under independent equally likely signs, two-sided exact sign tests on
 the two cycle reductions give 0.00049 and 0.00635. These are exploratory
 comparisons on workloads used to develop the rule. They measure
 repeatability on this host, not performance on unseen programs.
+
+### 93. Test whether removing a component could close the gap
+
+Measure the work once without probes and separately with the process
+CPU clock around compile-live and compiled-osr. Group the latter events
+by source function number. Count every event after its first as repeat
+work, including different loop entries. Some repeats are useful. This
+is an optimistic screen for where to investigate, never a deduction
+from a benchmark score.
+
+Three fresh processes per measurement on arm64 at 22b971e84a. The gap
+uses the earlier default-mode Node and LuaJIT reference medians from the
+cebd086194 run. These are separate CPU and elapsed measurements in ms,
+so close calls need fresh paired runs.
+
+| Program | Elapsed gap | JIT CPU | Repeat CPU | First investigation |
+| --- | ---: | ---: | ---: | --- |
+| JS Crypto | 7.47 | 30.72 | 23.76 | Repeated exits |
+| JS Earley-Boyer | 31.55 | 33.82 | 29.88 | Exits and residual code |
+| JS Navier-Stokes | 33.13 | 24.66 | 0 | Loop body and first compilation |
+| JS RegExp | 20.70 | 14.91 | 4.67 | Matching and string traffic |
+| Lua Sieve | 16.99 | 2.98 | 1.44 | List access in the running loop |
+| Lua Towers | 10.10 | 3.92 | 1.36 | Calls and table access |
+
+### 94. Price the first lookup exit before paying for another projection
+
+Tracking the reason at replacement exposed six exits for non-integer
+keys across just three Crypto functions. Each function was rebuilt twice
+for the same operation. Keeping every such lookup in native code cost
+Lua Towers 9.25% more instructions. Instead, keep it when the estimated
+cost of one replacement already passes the threshold used to settle
+guards. The lookup still handles the actual key. The estimate changes
+only where execution continues.
+
+In the isolated probe against ac60cfb327, Crypto opened 12 bodies
+instead of 17 and Earley-Boyer 29 instead of 32. Twelve pairs in
+balanced shuffled order gave median cycle changes of −15.96% and
+−5.89%. Lua DeltaBlue rose 0.64%, JSON fell 0.11% and Towers fell
+0.38%. Crypto's largest opening still took 5,827 visits against 4,973
+allowed. Removing repetitions leaves a separate peak to reduce.
+
+That first probe failed the two-iteration Lua DeltaBlue check. Peak
+binding reached 1,931 rows against a limit of 1,598. Restrict the
+estimate to the first version. Later versions use recorded exits.
+In a single-run trace this reduced Crypto from 17 openings to 13 and
+Earley-Boyer from 32 to 31. The two-run DeltaBlue test now fits.
+
+With this restriction against ac60cfb327, the median paired cycle
+reductions were 12.54% for Crypto and 4.69% for Earley-Boyer. All
+twelve pairs improved in each case. Lua DeltaBlue was 0.41% higher
+and JSON 0.22% higher. The full suite passed without changing limits.

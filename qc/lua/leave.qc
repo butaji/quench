@@ -20,7 +20,13 @@
 (def (left-row f r g) (if (or (= g arith) (= g less)) (fn-rows f) r))
 ;; The next guess at a lookup is found wrong only once all before it are right. So a function whose code has cost much guesses no more there: it asks.
 (def (settled-down? n g)
-  (and n (> (load8 (prof n) COST-SO-FAR) MOST-GUESSED) (case g (index-behind index-learnt nameless set-learnt index-missed tables-equal) 1 0)))
+  ;; A non-integer key can recur at many rows. Keep the lookup from the
+  ;; first time if rebuilding is expensive. On replacement, the exits
+  ;; themselves say which rows need the lookup.
+  (and n (case g
+    index-non-int (and (= (newest n) 1) (> (entry-cost (fn-count (fn n))) SETTLE-AT))
+    (index-behind index-learnt nameless set-learnt index-missed tables-equal) (> (load8 (prof n) COST-SO-FAR) MOST-GUESSED)
+    0)))
 (closed (left-before? n f r g)
   (let (site (site-before f r))
     (if (or (and site (!= g nameless) (not (usual? site))) (settled-down? n g)) 1
@@ -81,7 +87,7 @@
   (if (= g FIRST-NIL) (nil-met! (row-at (fn-constants f) (pool-place r)))
     (do (left-marked (left-row f (if (= (row-op r) O-SITE) (+ r ROW) r) g) g)
         (if (and n counts (not (= g index-behind))
-                 (or (> (load8 (prof n) COST-SO-FAR) (>> MOST-GUESSED 3))
+                 (or (> (load8 (prof n) COST-SO-FAR) SETTLE-AT)
                      (and (!= g index-missed) (>= (newest n) 2))))
           (left-marked (fn-rows f) g))))
   (if (= n 0) (if (worn-out? OSR-LEFT) (store8 OSR-KEPT 0 0))
