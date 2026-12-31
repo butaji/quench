@@ -208,7 +208,7 @@
   (let (n (number-of f) body (fn n) steps (step-word body))
     (counted)
     (if (or (not steps) (& steps 1))
-      (let (fast (and (not steps) (let (bytes (* ROW (fn-count body)))
+      (let (fast (and (<= steps 1) (let (bytes (* ROW (fn-count body)))
               (or (>= (* 3 bytes) WORK-PAD) (<= bytes (& (- 0 (row-room 0)) (- PAGE 1)))))))
         (steps-made body fast (steps-of body))
         (if (and (not fast) (not (keeps-rows)))

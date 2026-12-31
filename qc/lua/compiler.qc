@@ -54,7 +54,7 @@
           (if (and (= (row-op r) O-CONST) (!= to op) (takes? FED-B next (row-d r)) (spent sets (+ i 1) (row-d r)))
             (let (site (row-at pool (pool-place r))
                   hit (if (not (str? (loadv site 0))) 0 (site-layout site) to (and (= op lua-index) (met-there site 24)) lua-index-inherited 0))
-              (if hit (do (store2 r 0 O-SITE) (store2 next 0 hit)))))
+              (if hit (do (store2 r 0 O-SITE) (store2 next 0 hit) (if (steps-of f) (store8 (- rows 8) 0 (steps-of f)))))))   ; its steps stay: they are made from rows as they were read
           (go (+ i (row-width r))))))
     (if ext (entry-slots f loop-row ext (load8 (nth sets loop-row) 0)))
     (let (live (load8 (entry-set f sets) 0)) (store8 OWN-AT 0 mark) live)))

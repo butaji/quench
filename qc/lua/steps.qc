@@ -337,9 +337,9 @@
       (and (reads-reg? at r) (not (names-it? f at r))) 0
       (filling-loop f at r homes))))
 (closed (steps-made f fast steps)
-  (let (mark (load8 OWN-AT 0) n (fn-count f) kept (fn-rows f) rows (if (or fast (keeps-rows)) (if steps steps (row-room (* ROW n))) kept))
+  (let (mark (load8 OWN-AT 0) n (fn-count f) kept (fn-rows f) loops (= (step-word f) 1) rows (if (or fast (keeps-rows)) (if steps steps (row-room (* ROW n))) kept))
     ;; Until the first walk the step word is one only for a body containing a loop.
-    (if (and (= (step-word f) 1) (not (ahead?)))
+    (if (and loops (not (ahead?)))
       (do (if (keeps-rows) (tell-ends f mark -1))
         (rec go (i 0)
           (if (< i n)
@@ -347,18 +347,20 @@
               (if (= (row-op r) lua-table) (let (at (do (store8 HOME 0 0) (filling-loop f r (row-d r) 0))) (if at (store2 (pointer (& at (- (<< 1 48) 1))) 6 (>>> at 48)))))
               (go (+ i (row-width r))))))))
     (if (not fast) (do (if (!= rows kept) (copy rows kept (* n ROW))) (jumps-aimed rows n) (store8 f 0 rows)))
-    (steps-written f rows n fast)
+    (steps-written f rows n (if (and fast loops) LOOPS-ONLY fast))
     (store2 f 36 (max (fn-registers f) 7))   ; what a call gives has room
     (store8 OWN-AT 0 mark)
     (store8 f 0 kept)
     (store8 (- kept 8) 0 (| (int rows) fast))))
+;; A first walk takes one row at a time, FAST, but what stands in its loops comes round again and is planned: LOOPS-ONLY.
+(def LOOPS-ONLY 2)
 (closed (steps-written f rows n fast)
   (let (source (fn-rows f) base (/ (- rows f) ROW) pool (/ (- (fn-constants f) f) ROW))
     (store8 STEPS-AT 0 (+ (fn (entry-of STEPS)) CODE-WORD))
-    (rec go (i 0 to rows plan (if (not fast) (step-plan f base 0)))
+    (rec go (i 0 to rows plan (if (!= fast 1) (step-plan f base fast)))
       (if (< i n)
         (let (r (row-at source i) op (row-op r) w (row-width r)
-              key (if fast (load1 (one-place (called-by r)) 0) (load1 (nth plan i) 4)))
+              key (if (= fast 1) (single-step r) (load1 (nth plan i) 4)))
           (if (= key 0) (if (nothing-row r) (go (+ i 1) to plan) (wrong-row))
             (let (k (- key 1) step (if (and (= k MUL-STEP) (= (row-a r) (row-b r))) STEP-COUNT k))
               (store8 to 0 (load8 r 0)) (store2 to 0 (step-mark step))
@@ -368,17 +370,19 @@
                     plan (if (and jump (not plan)) (step-plan f base 1) plan))
                 (if jump (let (target (load4 (nth plan (+ (row-place r) 1)) 0)) (store2 to 2 (row-a r)) (store4 to 4 target)))
                 (go (+ i w) (+ to (* w ROW)) plan)))))))))
+(def (single-step r) (load1 (one-place (called-by r)) 0))
 ;; Fusion needs a plan before it can write over the source. A single-step walk
 ;; keeps the source intact and only needs offsets if it encounters a jump.
 (closed (step-plan f base fast)
-  (let (source (fn-rows f) n (fn-count f) plan (own (* 8 (+ n (not fast)))) sets (if (not fast) (reads-later f)))
+  (let (all (not fast) fast (= fast 1) source (fn-rows f) n (fn-count f) plan (own (* 8 (+ n (not fast)))) sets (if (not fast) (reads-later f)))
     (if (not fast) (do
       (store8 (nth plan n) 0 1)  ; keep zero for no match, without rewarding each dispatch
-      (rec go (i (- n 1) next 0)
+      ;; FROM: where the outermost loop around row i begins.
+      (rec go (i (- n 1) next 0 from (if all 0 n))
         (if (>= i 0)
-          (let (r (row-at source i))
-            (store8 (nth plan i) 0 (if (= (row-op r) O-ARGS) 0 (nothing-row r) (saved-from plan (+ r ROW) f) (step-for plan r f sets next 1)))
-            (go (- i 1) (next-rows r next)))))))
+          (let (r (row-at source i) op (row-op r) from (if (or (= op O-AGAIN) (= op O-ROUND)) (min from (row-place r)) from))
+            (store8 (nth plan i) 0 (if (= op O-ARGS) 0 (nothing-row r) (saved-from plan (+ r ROW) f) (< i from) (| (<< (single-step r) 32) 1) (step-for plan r f sets next 1)))
+            (go (- i 1) (next-rows r next) from))))))
     ;; A step in front may read the constant of a row where another begins: there it has to stand in the pool.
     (rec go (i 0 k base end 0)
       (if (< i n)
