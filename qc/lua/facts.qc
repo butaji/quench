@@ -1823,7 +1823,6 @@
                 (go (+ n 1) changed)))))))))
 (closed (program-seen)
   (clear-givens)
-  (user-note (fn str-part) PURE-ALLOC)
   (if JS (rec go (n (load8 FIRST-LUA 0)) (if (< n (made)) (let (mark (load8 OWN-AT 0)) (do (products-told (fn n) (reads-later (fn n))) (store8 OWN-AT 0 mark) (go (+ n 1)))))))
   (thresholds)
   (let (kept (load8 OWN-AT 0) g (loadv ROOTS R-GLOBALS) initial (made))

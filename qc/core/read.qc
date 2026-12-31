@@ -399,7 +399,7 @@
       (let (n (load8 REGISTERS 0) facts (own (* n FACT)))
         (copy8 facts FACTS n) (store8 f 16 facts) (store2 f FN-ARITY n))
       (let (p (do (skip-blank) (text-at)) k (if (or (ends (here)) (only)) NONE (type (read-word))))
-        (store4 f 32 (| (& flag CLOSED) (load8 OWN-FILE 0)))
+        (store4 f 32 (| (& flag (| CLOSED PURE-ALLOC)) (load8 OWN-FILE 0)))
         (store4 f 40 (| (& flag 0xffff) (<< (if (= k NONE) (do (at! p) INT) k) 8)))
         (store8 f 0 (text-at)))
       (rec go () (if (closing) (on 1) (do (pass 1) (go))))
@@ -422,8 +422,9 @@
         'g' (declare (| RARE MAKES))   ; grows: rare, and it only makes room in the object that is its first argument
         'd' (if (= (skip-blank) '(') (declare 0) (let (w (read-word)) (means w 2 (read-constant)) (close)))
         'c' (declare CLOSED)
+        'p' (declare (| CLOSED PURE-ALLOC))   ; pure: closed, and all it does is to make what it gives
         'a' (declare (if (= (load1 (load8 w 8) 1) 'h') (| RARE LATE) (| CLOSED RARE)))   ; ahead: open with program facts; apart: closed, few runs ask for it
-        (wrong "no def, closed, apart, ahead, rare, form, told, born, grows, late, kin, family, room, use or own"))
+        (wrong "no def, closed, pure, apart, ahead, rare, form, told, born, grows, late, kin, family, room, use or own"))
       (define))))
 ;; (family NAME F n) gives n consecutive functions. Save the source name and
 ;; the first argument k in place of rows and constants until F is numbered.
