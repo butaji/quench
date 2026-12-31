@@ -6,13 +6,17 @@ const JS: str = "../js-engine-benchmark/v8-v7"
 struct Invalid { reason: str }
 struct Work { path: str, expected: Option<str> = .None, suite_name: str = "" }
 
-// Use the same runner as quench-bench. Fail closed if the host changes its format.
-fn runner(host: str) -> str fails { Invalid } {
-    let parts = host.split("const RUNNER: &str = r#\"")
-    if parts.len() != 2 { fail Invalid { reason: "missing V8 runner" } }
-    let end = parts[1].split("\"#;")
-    if end.len() < 2 { fail Invalid { reason: "unterminated V8 runner" } }
-    end[0].clone()
+// The pinned launcher normally loads the whole suite. Each fresh process
+// receives base.js and one case inline, then the original scoring code.
+fn runner(launcher: str) -> str fails { Invalid } {
+    let out = ""
+    for line in launcher.split("\n") {
+        if line.trim().starts_with("load(") { continue }
+        out.push(line)
+        out.push("\n")
+    }
+    if !out.contains("BenchmarkSuite.RunSuites(") { fail Invalid { reason: "missing V8 runner" } }
+    out
 }
 
 fn prepare(dir: str) -> Vec<Work> needs { std.sys.Fs } fails { Invalid, std.sys.IoError, std.Malformed } {
@@ -31,7 +35,7 @@ fn prepare_js(dir: str, mut queue: Vec<Work>) needs { std.sys.Fs } fails { Inval
     if std.sys.Fs.exists(dir)? { fail Invalid { reason: "use a new directory for generated JS" } }
     std.sys.Fs.make_dir_all(dir)?
     let base = std.sys.Fs.read_text("$JS/base.js")?
-    let tail = runner(std.sys.Fs.read_text("../src/main.rs")?)?
+    let tail = runner(std.sys.Fs.read_text("$JS/run.js")?)?
     for file in std.sys.Fs.list(JS)? {
         let name = file.name
         if !name.ends_with(".js") || name == "base.js" || name == "run.js" { continue }
@@ -100,6 +104,6 @@ pub fn main() fails { Invalid, std.sys.IoError, std.Malformed } {
 test "a process exit alone is insufficient" {
     let job = Work { path: "case.js", suite_name: "Case" }
     assert !valid(job,"Score: 1\n")
-    assert !valid(job,"__quenchBenchError: Exception\nScore: 1\n")
-    assert valid(job,"__quenchBenchResult: Case: 5\n----\nScore: 5\n")
+    assert !valid(job,"Case: Exception\nScore: 1\n")
+    assert valid(job,"Case: 5\n----\nScore: 5\n")
 }

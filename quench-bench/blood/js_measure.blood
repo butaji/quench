@@ -10,7 +10,7 @@ fn js_score(name: str, output: str) -> Option<f64> {
     let parts = lines[2].split("Score: ")
     if parts.len() != 2 || parts[0] != "" { return .None }
     let raw = parts[1]
-    if lines[0] != "__quenchBenchResult: $name: $raw" { return .None }
+    if lines[0] != "$name: $raw" { return .None }
     let .Ok(score) = try std.num.parse_f64(raw) else { return .None }
     if score <= 0.0 || !std.f64.is_finite(score) { return .None }
     .Some(score)
@@ -135,10 +135,10 @@ fn measure_js(args: Vec<str>) needs { std.sys.Fs, std.sys.Env, std.sys.Process, 
 }
 
 test "V8-v7 requires one positive matching score for the named suite" {
-    assert js_score("Case","__quenchBenchResult: Case: 0.5\n----\nScore: 0.5\n") is .Some(_)
-    assert js_score("Case","__quenchBenchResult: Case: 0\n----\nScore: 0\n") is .None
-    assert js_score("Case","__quenchBenchResult: Other: 2\n----\nScore: 2\n") is .None
-    assert js_score("Case","__quenchBenchResult: Case: 2\n----\nScore: 3\n") is .None
-    assert js_score("Case","__quenchBenchResult: Case: NaN\n----\nScore: NaN\n") is .None
-    assert js_score("Case","__quenchBenchResult: Case: 2\n----\nScore: 2\nScore: 2\n") is .None
+    assert js_score("Case","Case: 0.5\n----\nScore: 0.5\n") is .Some(_)
+    assert js_score("Case","Case: 0\n----\nScore: 0\n") is .None
+    assert js_score("Case","Other: 2\n----\nScore: 2\n") is .None
+    assert js_score("Case","Case: 2\n----\nScore: 3\n") is .None
+    assert js_score("Case","Case: NaN\n----\nScore: NaN\n") is .None
+    assert js_score("Case","Case: 2\n----\nScore: 2\nScore: 2\n") is .None
 }
