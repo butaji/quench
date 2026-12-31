@@ -67,7 +67,7 @@
             (if (and (> (load8 p 8) META) (= (% at 56) 32) (= (load8 change 8) 0))
               (let (m (load8 p 0) k (load8 p 8))
                 (news! (fact-place m EVERY))
-                (if (and (> k 65535) (table-being m) (known-fact m GOT-AWAY))
+                (if (and (table-being m) (known-fact m GOT-AWAY))
                   (let (head (find-fact (seen-with k) EVERY 0)) (if head (news! head))))))))
         (store8 SAID-AT 0 n) (spread)))))
 (def (own-fact) (let (x (own 56)) (do (store8 x 0 0) (store8 x 8 0) (store8 x 32 0) (store8 x 40 0) x)))
@@ -76,7 +76,7 @@
 (def (fact-place a b) (find-fact a b 1))
 (def (known-fact a b) (let (p (find-fact a b 0)) (if (and p (some? p)) p 0)))
 (closed (find-fact a b create)
-  (rec go (i (& (^ (* a 0x9e3779b1) (* b 0x85ebca6b) (>> a 20) (>> b 13)) (- FACT-COUNT 1)))
+  (rec go (i (& (let (h (^ (* a 0x9e3779b1) (* b 0x85ebca6b))) (^ h (>>> h 32))) (- FACT-COUNT 1)))
     (let (place (+ WHERE-KNOWN (* 4 i)) n (load4 place 0) p (fact-at (- n 1)))
       (if (= n 0) (if create (new-fact place a b) 0)
         (and (= (load8 p 0) a) (= (load8 p 8) b)) p
@@ -179,8 +179,9 @@
 (def (told-apart s) (each-of s one-told-apart 0))
 (def (list-asked m k) (if (and (<= k ANY-KEY) (!= k META)) (one-told-apart m 0)))
 (def (one-told-apart m x) (if (table-being m) (join! (fact-place m IDENTITY) 0 0 NIL)))
-(def (away? n) (some? (fact-of-both (+ GETS n) GOT-AWAY)))
-(def (lost? s) (some? (fact-of-both s GOT-AWAY)))
+;; Escape only goes one way. Only a reader that saw no escape can learn of one.
+(def (away? n) (lost? (+ GETS n)))
+(def (lost? s) (let (p (fact-place s GOT-AWAY)) (if (some? p) 1 (do (asked p) 0))))
 (def (away s) (if (load8 PROVING 0) (each-of s one-away 0)))
 (def (gone! p) (if (not (some? p)) (do (store8 p 32 (+ NIL 1)) (news! p) 1)))
 (closed (one-away s x)
@@ -189,9 +190,9 @@
         (do (if (gone! (fact-place (+ GETS n) GOT-AWAY)) (wake-one n)) (any-name? n)
             ;; An alias can read or change the function's public properties.
             (if JS (let (slot (js-home-slot s)) (if (some? slot) (away (being-in slot))))))
-      (and (or (table-being s) (list-being s)) (not (lost? s)))
+      (and (or (table-being s) (list-being s)) (gone! (fact-place s GOT-AWAY)))
         (do (store8 (+ LOST (<< (load8 LOST-COUNT 0) 3)) 0 s) (store8 LOST-COUNT 0 (+ (load8 LOST-COUNT 0) 1))
-            (gone! (fact-place s GOT-AWAY)) (news! (fact-place 0 EVERY))))))
+            (news! (fact-place 0 EVERY))))))
 (def (join! p l h s) (if (and (>= l 0) (> h 0) (<= h BELOW-TAG)) (joined! p (min l 1) BELOW-TAG s) (joined! p l h s)))   ; objects move
 ;; Once all is proved the facts stay as they are, so that no function finds less than the one before it.
 (closed (joined! p l h s)
@@ -608,7 +609,7 @@
 (def (method-name? k) (and (> k 65535) (= (load2 (+ (pointer k) BYTES) 0) 0x5f5f)))
 ;; What stands under name k in the object s, or in those that it asks for what it lacks, joins p.
 ;; Each object is asked once.
-(room QUESTION 8)
+(room QUESTION 16)   ; current question, last one that followed all escaped tables
 (def (next-question) (store8 QUESTION 0 (+ (load8 QUESTION 0) 1)))
 ;; GOT-AWAY is never a member, so its link is free for this traversal.
 (def (first-asked? s)
@@ -681,23 +682,23 @@
           (not (some? x))))))
 ;; What stands under k in any table that got lost joins p.
 (def (join-every p k)
-  (do (join-asked p UNSEEN k) (fact-of-both 0 EVERY)
-      (rec go (i 0) (if (< i (load8 LOST-COUNT 0)) (do (join-asked p (load8 (+ LOST (<< i 3)) 0) k) (go (+ i 1)))))))
+  (if (!= (load8 QUESTION 8) (load8 QUESTION 0))
+    (do (store8 QUESTION 8 (load8 QUESTION 0)) (join-asked p UNSEEN k) (fact-of-both 0 EVERY)
+        (rec go (i 0) (if (< i (load8 LOST-COUNT 0)) (do (join-asked p (load8 (+ LOST (<< i 3)) 0) k) (go (+ i 1))))))))
 ;; EVERY announces the first value of each member. Only a member
 ;; already holding a value needs its own reader for subsequent changes.
 (def (each-member m g x)
   (rec go (q (load8 (fact-of-both m EVERY) 48))
     (if q (do (if (some? q) (call g x (asked q))) (go (load8 q 48))))))
-;; Unknown receivers try the same name on every escaped table. On a
-;; miss share one subscription by name. Spread announces the first
-;; write on any escaped table. Later reads follow the exact field.
+;; Escaped tables share a first-write subscription for each key, including the wildcard.
+(def (read-under p m k lost)
+  (let (q (if lost (known-fact m k) (fact-place m k)))
+    (if q (join-fact! p (asked q)) (asked (by-name k)))
+    (and q (some? q))))
 (def (one-under p m k lost)
   (list-asked m k)
   (if (= k ANY-KEY) (do (each-member m join-fact! p) 0)
-    (let (wide (and lost (> k 65535)) q (if wide (known-fact m k) (fact-place m k)))
-      (if q (join-fact! p (asked q)) (asked (by-name k)))
-      (join-fact! p (fact-of-both m ANY-KEY))
-      (and q (some? q)))))
+    (let (present (read-under p m k lost)) (do (read-under p m ANY-KEY lost) present))))
 ;; What a key is, as far as x says
 (closed (key-in x)
   (if (formed x) ELEMENT
