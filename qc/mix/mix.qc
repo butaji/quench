@@ -2520,13 +2520,28 @@
 ;; AN OBJECT THAT NOBODY ELSE GETS needs no memory, as a struct of C that lies in registers: each of its words is a register then. Where a new object is
 ;; made shows in the rows as a question for room, with a call of the collector if there is none. All that is done with the object must be reads and writes of
 ;; its words. What only another such object holds may go too, once that is gone.
-(def ALONE-SIZE 48)
-(room ALONE ALONE-SIZE)         ; of each register how often it is written, 1 + the object it stands for, 1 + the object whose making gives it; the objects; how many; the one being made
+(def ALONE-SIZE 64)
+(room ALONE ALONE-SIZE)         ; of each register how often it is written, 1 + the object it stands for, 1 + the object whose making gives it; the objects; how many; the one being made; whether read; scratch
 (def MOST-WORDS 32)
 (def OBJECT (+ 32 (* 8 MOST-WORDS)))   ; its first row, 1 if somebody else gets it, the last row of its making, from 32 on of each word: 1 read, 2 a value, 4 a number, 8 not only floats, + 256 * (1 + register)
 (def (alone-writes d) (nth (load8 ALONE 0) d))
 (def (alone-owner d) (load8 (nth (load8 ALONE 8) d) 0))
 (def (alone-made d) (load8 (nth (load8 ALONE 16) d) 0))
+(def (alone-reads d) (load8 (nth (load8 ALONE 48) d) 0))
+(closed (alone-read d x) (store8 (nth (load8 ALONE 48) d) 0 1))
+(closed (alone-uses x d) (if (= x d) (store8 ALONE 56 1)))
+(def (alone-reads-reg? r d) (do (store8 ALONE 56 0) (reads r alone-uses d) (load8 ALONE 56)))
+(closed (dead-before? j1 j2 d)
+  (rec go (k (+ j1 1) depth 0)
+    (if (= k j2) (= depth 0)
+      (let (r (row k) op (row-op r))
+        (if (= op GONE) (go (+ k 1) depth)
+          (or (= op 8) (= op 14) (= op 15) (alone-reads-reg? r d)) 0
+          (or (= op 2) (= op 5)) (go (+ k 1) (+ depth 1))
+          (= op 3) (and (> depth 0) (go (+ k 1) depth))
+          (= op 4) (and (> depth 0) (go (+ k 1) (- depth 1)))
+          (or (= op 6) (= op 7)) (and (> depth 0) (> (row-place r) j1) (< (row-place r) j2) (go (+ k 1) depth))
+          (go (+ k 1) depth))))))
 (def (alone-object c) (+ (load8 ALONE 24) (* (- c 1) OBJECT)))
 (def (alone-word c r) (+ (alone-object c) 32 (row-b r)))
 (def (alone-not c) (if c (store8 (alone-object c) 8 1)))
@@ -2554,11 +2569,25 @@
 (closed (alone-round)
   (let (n (rows) first (rec any (i 0) (if (>= i n) -1 (>= (makes-one i) 0) i (any (+ i 1)))))
     (if (< first 0) 0
-      (let (bytes (* 8 (+ (load8 REGISTERS 0) 1)) at (space (* 3 bytes)))
+      (let (bytes (* 8 (+ (load8 REGISTERS 0) 1)) at (space (* 5 bytes)) last (+ at (* 4 bytes)))
         (do
-          (clear-bytes at (* 3 bytes))
-          (store8 ALONE 0 at) (store8 ALONE 8 (+ at bytes)) (store8 ALONE 16 (+ at (* 2 bytes))) (store8 ALONE 32 0) (store8 ALONE 40 0)
-          (rec go (i 0) (if (< i n) (let (r (row i)) (do (if (writes (row-op r)) (store8 (alone-writes (row-d r)) 0 (+ (load8 (alone-writes (row-d r)) 0) 1))) (go (+ i 1))))))
+          (clear-bytes at (* 5 bytes))
+          (store8 ALONE 0 at) (store8 ALONE 8 (+ at bytes)) (store8 ALONE 16 (+ at (* 2 bytes))) (store8 ALONE 32 0) (store8 ALONE 40 0) (store8 ALONE 48 (+ at (* 3 bytes)))
+          (rec go (i 0)
+            (if (< i n)
+              (let (r (row i) op (row-op r))
+                (do
+                  (if (!= op GONE)
+                    (do
+                      (reads r alone-read 0)
+                      (if (writes op)
+                        (let (d (row-d r) prev (load8 (nth last d) 0))
+                          (do
+                            (if (and prev (= op 1) (!= (row-a r) d) (dead-before? (- prev 1) i d))
+                              (store2 (row (- prev 1)) 0 GONE)
+                              (store8 (alone-writes d) 0 (+ (load8 (alone-writes d) 0) 1)))
+                            (store8 (nth last d) 0 (if (or (= op 0) (= op 1)) (+ i 1) 0)))))))
+                  (go (+ i 1))))))
           (store8 ALONE 24 (space 0))
           (rec go (i first)
             (if (< i n)
@@ -2577,7 +2606,7 @@
         (do
           (if o (store8 ALONE 40 o) (and (load8 ALONE 40) (> i end)) (store8 ALONE 40 0))
           (if (= op GONE) 0
-            (and c (= op 1)) (if (or (= (alone-owner (row-d r)) c) (= (load8 (alone-writes (row-d r)) 0) 1)) (store8 (nth (load8 ALONE 8) (row-d r)) 0 c) (alone-not c))
+            (and c (= op 1)) (if (= (alone-reads (row-d r)) 0) 0 (or (= (alone-owner (row-d r)) c) (= (load8 (alone-writes (row-d r)) 0) 1)) (store8 (nth (load8 ALONE 8) (row-d r)) 0 c) (alone-not c))
             (and c (< (row-b r) (* 8 MOST-WORDS)) (= (& (row-b r) 7) 0) (or (= op 19) (= op 39)) (row-b r)) (alone-says c r (if (= op 39) 3 1))
             (and c (< (row-b r) (* 8 MOST-WORDS)) (= (& (row-b r) 7) 0) (= op 23))
               (do (alone-leaks (row-d r) 0) (if (known (row-d r)) 0 (alone-says c r (if (= (kind (row-d r)) VAL) 2 (= (kind (row-d r)) INT) 12 4))))
@@ -2601,10 +2630,11 @@
 (def (alone-written n)
   (rec go (i 0 end -1 any 0 next 1)
     (if (>= i n) any
-      (let (r (row i) op (row-op r) c (if (or (loads op) (stores op)) (alone-owner (row-a r)) 0) o (begun-at i next) next (if o (+ next 1) next) o (if (and o (load8 (alone-object o) 8)) 0 o) end (if o (load8 (alone-object o) 16) end))
+      (let (r (row i) op (row-op r) c (if (or (loads op) (stores op) (= op 1)) (alone-owner (row-a r)) 0) o (begun-at i next) next (if o (+ next 1) next) o (if (and o (load8 (alone-object o) 8)) 0 o) end (if o (load8 (alone-object o) 16) end))
         (do
           (if (and c (not (load8 (alone-object c) 8)))
-                (if (u< (- op 20) 3) (store2 r 0 GONE)
+                (if (= op 1) (if (= (alone-reads (row-d r)) 0) (store2 r 0 GONE) 0)
+                  (u< (- op 20) 3) (store2 r 0 GONE)
                   (let (w (>> (load8 (alone-word c r) 0) 8))
                     (if (= op 23) (if w (row! r O-MOVE (- w 1) (row-d r) 0) (store2 r 0 GONE)) (row! r O-MOVE (row-d r) (- w 1) 0))))
               (and (<= i end) (or (= op O-ARGS) (stores op) (callee r) (u< (- op 2) 6))) (store2 r 0 GONE))
