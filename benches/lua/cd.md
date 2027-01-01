@@ -8,11 +8,14 @@ Simulated aircraft: finds collisions with a grid of cells and red-black trees.
 | --- | --- | --- |
 | Search in a balanced tree | `RedBlackTree:find_node` | `tree-lookup` |
 | Insert, remove and turn in the tree | `RedBlackTree:put`, `remove` | `tree-update` |
-| Vectors, each a new object | `Vector2D`, `Vector3D` | `vector-alloc` |
+| One-coordinate vector evolution, with only `x` observed | `Vector3D` | `vector-alloc` |
+| Full vector construction, plus, scale and dot | `Vector3D` | `vector-class` |
 | Growing lists | `Vector:append` | `vector-append` |
 | Cells of the grid, looked for in a tree | `CollisionDetector:put_into_map` | `tree-lookup` |
 
 ## Numbers
+
+Current Linux gate cost ratios are in [the Lua section of RICE](../RICE.md#lua-per-workload-gate-cost-ratios). The table below is historical.
 
 <!-- numbers -->
 System: linux-x86_64. A goal that is met has a +.
@@ -30,6 +33,47 @@ System: linux-x86_64. A goal that is met has a +.
 | `vector-alloc` | 2.43 | 15.27 | 16.56 | 114.35 | 2.46 | 6.3 |
 | `vector-append` | 0.55 | 2.05 | 2.78 | 11.46 | 4.89 | 3.7 |
 <!-- end -->
+
+## Vector construction probes
+
+`vector-alloc.lua` is a separate one-coordinate observation: it evolves
+three-field vectors but prints only `x`, so C removes the unobserved `y` and
+`z` work. `vector-class.lua` mirrors the JS `vector-class.js` workload and
+uses the full three-coordinate `Vector3D` with add, scale and dot. Both
+languages use the same `vector-class.c` checksum. At 100,000 rounds, C, Lua,
+and JS each print `13,847,378` for `vector-class`.
+The work guard generator keeps its normal auto-sized 10,000-round Lua case
+(`2,218,277` Quench instructions, `289,570` C instructions, answer
+`1,259,985`); I did not hand-edit that generated row.
+
+The exact c41 baseline `round.py --code` slopes, in instructions per round,
+were:
+
+| Probe | C | Lua AOT | Lua default | Lua no-JIT | JS AOT | JS default | JS no-JIT |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `vector-alloc.lua` | 5.00 | 95.71 | 253.54 | 1357.74 | — | — | — |
+| `vector-class.lua` / `.js` | 15.00 | 123.81 | 306.60 | 1664.09 | 72.71 | 382.45 | 1702.60 |
+
+These are measurements of `c41b778c40`, before upstream `96045a18c7` added
+float folding. They record the baseline for this primitive comparison; the
+newer compiler needs a fresh measurement before using these numbers to judge
+a later optimization.
+
+`round.py --code` shows why the gap remains. The C loop is 15 instructions
+per round: three adds, three multiplies for scaling, three multiplies and two
+adds for the dot product, one sum add, and the loop counter/branch. Lua AOT's
+hot trace has 123.81 instructions per round. Each of the two new vectors per
+round needs a bump-pointer capacity check and object/header/field stores. The
+trace also retains layout and nil checks before reading the vector fields.
+Those object and checked-field operations are absent from the C register loop.
+
+I tested small shared-scope changes to `field-get` / `field-set`, `lua-table`,
+`table-with-both`, `js-linked`, `meta-set`, and `js-settled`. None reduced
+AOT or default instructions on the relevant probe. `lua-table` ahead added
+34 no-JIT instructions to `vector-alloc`, `meta-set` ahead added 12, and
+`js-linked` ahead added 24 no-JIT instructions to JS `vector-class`. I
+reverted these changes. The scope edits did not remove the allocation and
+checked-field work visible in the hot trace.
 
 ## Differences to the best version
 

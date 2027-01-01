@@ -138,6 +138,16 @@
 (def (usual-of op) (if (= op lua-index-at) index-usual 0))
 (def (index-usual (t val) site) val
   (let (word (load8 site 8)) (if (and (object-word? t) (= (load8 t 8) word) (>= word 0)) (loadv (site-slot (int t) site) 0) (val 0))))
+(def (chains? op) (case op (lua-add lua-sub lua-mul lua-div) 1 0))
+(def (chain-starts? op (x val) (y val)) (and (chains? op) (not (int? x))))
+(def (in-chain op (x num) (y num)) num (case op lua-add (f+ x y) lua-sub (f- x y) lua-mul (f* x y) (f/ x y)))
+(def (one-of-chain op (x val) (y val)) val (case op lua-add (lua-add x y) lua-sub (lua-sub x y) lua-mul (lua-mul x y) (lua-div x y)))
+;; What a chain failed at asks the frame again, so that nothing has to be kept for it.
+(ahead (done-alone pc at op from (last val))
+  (store8 (reg-slot at (row-d pc)) 0 (one-of-chain op (if (= from FED-A) last (reg-of at (row-a pc))) (if (= from FED-B) last (reg-of at (row-b pc))))))
+(def (num-in (v val)) num (num-of v))
+(def (chain-ends? (x num)) (f<= x x))
+(def (chain-val (x num)) val (num-val x))
 (def (gives-last? op) (or (= op lua-set-index) (= op lua-field)))
 (def (remembers? op) (u< (- op lua-one-0) 12))
 (def SHORT-CALL 0) (def WIDE-CALL 1) (def FOR-NOTHING 2)

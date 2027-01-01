@@ -159,6 +159,8 @@
     (if (and ka kb (gives? op (lo a) (lo b))) (const (calc op (lo a) (lo b)) (result op))
       ;; A constant goes last. Give commutative integer expressions one key.
       (and (or ka (and (not kb) (> a b) (< op 40))) (case op (24 26 29 30 31 32 36 40 42 45) 1 0)) (made-new op b a)
+      (and (= op 36) kb (= (lo b) 0) (boxed-float? a)) (int-const 0)
+      (and (= op 38) kb (= (lo b) (<< 0xfff9 48)) (float-bits? a)) (int-const 1)
       (made-new op (if (and (= op 36) kb (= (lo b) 0)) (tested a) a) b))))
 (closed (made-new op a b)
   (let (kb (if (not (one op))
@@ -1736,7 +1738,11 @@
         (if (!= op 12) (set-value t d new))))))
 ;; The collector may move an object, so its address as a plain number is good only as long as what is known of the memory. An address is above 0 and
 ;; has nothing in its upper 16 bits.
-(def (movable x) (and (= (kind x) VAL) (or (and (> (hi x) 0) (<= (lo x) BELOW-TAG)) (and (< (lo x) (<< (+ T-MANY 1) 48)) (>= (hi x) (<< T-MANY 48))))))
+(def (float-bits? x) (and (= (made-op x) 1) (= (kind (made-a x)) NUM)))
+(def (boxed-float? x)
+  (let (y (if (and (= (made-op x) 1) (= (kind x) VAL)) (made-a x) x))
+    (and (= (made-op y) 24) (known (made-b y)) (= (lo (made-b y)) (<< 1 48)) (float-bits? (made-a y)))))
+(def (movable x) (and (= (kind x) VAL) (not (boxed-float? x)) (or (and (> (hi x) 0) (<= (lo x) BELOW-TAG)) (and (< (lo x) (<< (+ T-MANY 1) 48)) (>= (hi x) (<< T-MANY 48))))))
 (def (copied x k) (let (r (made! (register k) 1 x k)) (put 1 r x 0) (if (!= k NUM) (bits! r (known-zeros x) (known-ones x))) (being! (ranged! r (lo x) (hi x)) (being x))))
 ;; The copy and its source agree until a collection can move either one.
 (def (stable-copy? x k) (and (= (made-op x) 1) (= (kind (made-a x)) k) (not (movable x)) (not (movable (made-a x)))))
@@ -1759,7 +1765,7 @@
     (if (and (load8 p 0) (known none)) (int-const (- 1 (lo none))) c)))
 (def (parting c) (do (moves-on 0) (put 2 0 c 0)))
 (closed (branch t i r to end)
-  (let (e (row-place r) stop (if-end t i) v (value-of t (row-a r)) c (if (made-by-form? v) (int-const 1) (tested v)) other (if (= e stop) e (+ e 1)))
+  (let (e (row-place r) stop (if-end t i) v (value-of t (row-a r)) c (if (or (made-by-form? v) (boxed-float? v)) (int-const 1) (tested v)) other (if (= e stop) e (+ e 1)))
     (if (or (known c) (> (lo c) 0) (< (hi c) 0))
           (let (behind (rest 3 0 0 t (+ stop 1) to end)) (if (and (known c) (= (lo c) 0)) (walk t other stop behind) (walk t (+ i 1) e behind)))
       (let (yes (goes-away-in t (+ i 1) e) no (if yes 0 (goes-away-in t other stop)))
