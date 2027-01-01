@@ -303,12 +303,13 @@
       (if (= x 0) (if (and name (< n MOST-NAMES) (< many MOST-SHARED)) (layout-new l k) x)
         (let (key (at (keys-of x) (added-at x))) (or (= key k) (and (not name) (same-contents key k)))) x
         (go (loadv x 56) (+ many 1))))))
-;; The first shared layout gives a name its preferred slot. Later layouts use it if free and nearby.
-(def GAP 8)
+;; The first shared layout gives a name its preferred slot. Later layouts use it if free and near: each slot that they pass over is a word less in every table. A name
+;; that is further off gets a new one: the library names some that a program has in many tables, and has but one table itself.
+(def GAP 1)
 (rare (layout-new (l val) (k val)) val
   (let (keys (keys-of l) n (keys-count l)
-        h (if (home-of k) (- (home-of k) 1) (do (store2 k 6 (+ n 1)) n))
-        p (if (or (> h (+ n GAP)) (and (< h n) (!= (at keys h) 0))) n h) count (if (< p n) n (+ p 1))
+        h (if (u< (- (home-of k) 1) (+ n GAP 1)) (- (home-of k) 1) (do (store2 k 6 (+ n 1)) n))
+        p (if (and (< h n) (!= (at keys h) 0)) n h) count (if (< p n) n (+ p 1))
         r (if (and (= (loadv l 48) 0) (>= p n) (<= count (block-room keys)))
             (let (r (room-for K-LAYOUT 4 LAYOUT-ROOM 0)) (do (store8 r 64 (load8 l 64)) (store8 r 72 (shapes-from l)) (store8 r 16 (load8 l 16)) (store8 r 32 keys) (store8 r 40 (index-of l)) r))
             (layout-copy l n (* 2 count) 0)))
@@ -342,7 +343,7 @@
 (closed (key-at? (l val) (k val) p)
   (and (u< (- p 1) (keys-count l)) (= (load8 (+ (int (keys-of l)) (<< p 3)) 0) k)))
 ;; What stands under whole number k outside the list. That changes nothing.
-(quiet (beside (t val) i) val
+(rare (beside (t val) i) val
   (let (list (list-of t))
     (if (not (beyond? list)) (val 0)
       (let (v (if (u< i (room-in-list list)) (at list (+ i 1)) (val 0)))

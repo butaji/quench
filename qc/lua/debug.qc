@@ -87,9 +87,8 @@
   (let (fr (level-frame l) by (if (= fr 0) fr (level-c? l) fr (loadv fr FR-PARENT)) how (if (or (= fr 0) (level-c? l)) 0 (int-of-or-0 (loadv fr FR-HOW))))
     (if (= how BY-HOOK) (str-text "hook '?'") (= how BY-COLLECTOR) (str-text "metamethod '__gc'")
       (or (= by 0) how) (val 0)
-      (let (d (loadv by FR-ABOUT) p (int-of (loadv by FR-PLACE)) op (about-at d D-OPS p))
-        (if (= op 0) (if (or (level-c? l) (= (loadv by FR-CALLED) (loadv fr FR-SELF))) (let (n (about-at d D-NAMES p)) (if (and (!= n 0) (= (str-byte n 0) 'c') (= (str-byte n 1) 'o')) (val 0) n)) (val 0))
-          (called-by-op op))))))
+      (let (r (row-placed by) n (if r (name-called r) (val 0)))
+        (if (and (!= n 0) (call-row? (row-does r)) (or (says? (kind-part n) "constant") (not (or (level-c? l) (= (loadv by FR-CALLED) (loadv fr FR-SELF)))))) (val 0) n)))))
 (def (int-of-or-0 (v val)) (if (int? v) (int-of v) 0))
 (def (told-op op)
   (case op lua-index "index" lua-set-index "newindex" lua-add "add" lua-sub "sub" lua-mul "mul" lua-div "div" lua-mod "mod" lua-pow "pow" lua-idiv "idiv" lua-band "band" lua-bor "bor"
@@ -110,15 +109,99 @@
   (if (not (telling?)) what
     (let (fr (told-word T-FRAME) c (and (!= fr 0) (of-c? (loadv fr FR-CALLED))))
       (if (or (= fr 0) (and c (or operation (calls-c? fr)))) what (let (at (where (val 0) c)) (if (= at 0) what (str-join at what)))))))
-;; The name of what is at fault: of the first operand, of the second if OTHER, or of what an operation calls.
-(def CALLED 2)
+;; WHAT AN OPERAND IS CALLED is worked out when it is at fault, from the steps in front of the one that failed: nobody else pays for it. OTHER: the first
+;; operand, the second, or what is called. UNNAMED: it is called by nobody knows whom; only a text that tells can say that.
+(def CALLED 2) (def UNNAMED 3)
 (rare (operand-name other) val
-  (let (fr (if (telling?) (told-word T-FRAME) (val 0)) d (if (= fr 0) fr (loadv fr FR-ABOUT)) p (if (= fr 0) 0 (int-of (loadv fr FR-PLACE))) op (if p (about-at d D-OPS p) (val 0)))
-    (if (or (= fr 0) (not p) (of-c? (loadv fr FR-CALLED))) (str-text "")
-      (let (n (if (and (= other CALLED) (!= op 0)) (called-by-op op) (about-at d (if (= other 1) D-OTHERS D-NAMES) p)))
-        (if (= n 0) (str-text "") (str-join (str-text " (") (str-join n (str-text ")"))))))))
-(def (called-by-op (op val)) val
-  (if (= op (int-word lua-each)) (str-text "for iterator 'for iterator'") (str-join (str-text "metamethod '") (str-join (str-text (told-op (int-of op))) (str-text "'")))))
+  (let (r (if (or JS (not (block-on B-TOLD))) (pointer 0) (telling?) (told-row-at (told-word T-FRAME)) (= other UNNAMED) (pointer 0) (fault-row))
+        n (if (not r) (val 0) (< other CALLED) (name-in (walked-fn r) r (if other (row-b r) (row-a r))) (name-called r)))
+    (if (= n 0) (str-text "") (str-join (str-text " (") (str-join n (str-text ")"))))))
+;; AT-NAME, in FAULT-AT: that is the place of the name by which the step behind it asks.
+(def AT-NAME 4)
+(def (fault-row)
+  (let (at (load8 FAULT-AT 0) at (if (u< (- at 1) (int (table))) (+ at (int (table))) at)) (if (& at AT-NAME) (named-row (pointer (- at AT-NAME))) (pointer at))))
+;; The row at whose place frame FR is, or 0 if it has called the library, which then is at fault.
+(def (told-row-at (fr val)) (if (or (= fr 0) (of-c? (loadv fr FR-CALLED))) (pointer 0) (row-placed fr)))
+(closed (row-placed (fr val))
+  (let (f (fn (number-of (loadv fr FR-SELF))) p (int-of (loadv fr FR-PLACE)))
+    (if (= p 0) (pointer 0)
+      (rec go (r (steps-of f) n 0)
+        (let (next (step-after r) op (row-does r))
+          (if (and (= op tells-place) (= n p)) (rec on (r next) (case (row-does r) (told-arg told-given told-tail) (on (+ r ROW)) r))
+            (go next (if (= op O-NUMBER) (pool-place r) (= op O-CONST) (int-of-or-0 (loadv (target-of f r) 0)) 0))))))))
+;; The functions that have steps, from the last one on: 0 behind the first. A finished program brought others, without rows, that lie in front of all it has read.
+(closed (walked-below n)
+  (let (n (- n 1))
+    (if (< n (max FIRST-OWN (load8 FIRST-LUA 0))) 0
+      (> (int (fn-rows (fn n))) (table)) (if (steps-of (fn n)) n (walked-below n))
+      (keeps-rows) (walked-below n) 0)))
+;; The one among whose steps R is.
+(closed (walked-fn r)
+  (rec go (n (walked-below (made)) best (pointer 0))
+    (if (not n) best
+      (let (at (steps-of (fn n))) (go (walked-below n) (if (and (<= at r) (or (not best) (> at (steps-of best)))) (fn n) best))))))
+;; Code that is made while the program runs knows the row, not the step: that one stands behind as many others.
+(closed (step-for-row r)
+  (rec go (n (walked-below (made)))
+    (if (not n) r
+      (let (f (fn n) rows (fn-rows f))
+        (if (u< (- r rows) (* ROW (fn-count f))) (if (= rows (steps-of f)) r (rec to (q rows s (steps-of f)) (if (>= q r) s (to (+ q ROW) (if (nothing-row q) s (+ s ROW))))))
+          (go (walked-below n)))))))
+(def (step-after r) (+ r (if (= (row-does r) O-CALL) (* ROW (+ 1 (arg-rows (row-b r)))) ROW)))
+;; The row behind the one that puts name SITE somewhere, or 0.
+(closed (named-row site)
+  (rec go (n (walked-below (made)))
+    (if (not n) (pointer 0)
+      (let (f (fn n) at (steps-of f) end (if (= at (fn-rows f)) (fn-constants f) (+ at (* ROW (fn-count f))))
+            r (rec in (r at) (if (>= r end) (pointer 0) (and (= (target-of f r) site) (!= (row-text f r) 0)) (+ r ROW) (in (step-after r)))))
+        (if r r (go (walked-below n)))))))
+(def (target-of f r) (+ f (<< (pool-place r) 3)))
+;; The row that gave register D what it holds at row TO, or 0: nobody did, or one that other ways go around. A way that doesn't come to TO is passed over.
+(closed (held-from f to d)
+  (rec go (r (steps-of f) last (pointer 0) around (pointer 0))
+    (if (>= r to) last
+      (let (op (row-does r) p (if (jumps? op) (target-of f r) (pointer 0)))
+        (go (if (and (= op O-IF) (<= p to) (ends-apart? f (- p ROW) p to)) p (step-after r))
+            (if (or (not (writes op)) (!= (row-d r) d) (= op tells-place)) last (< r around) (pointer 0) r)
+            (if (and (<= p to) (> p around)) p around))))))
+(def (jumps? op) (u< (- op O-IF) 6))
+(def (ends-apart? f r p to)
+  (let (op (if (& (row-op r) 7) O-END (row-does r)))      ; the row of an argument bears no mark
+    (or (= op O-RET) (and (jumps? op) (or (> (target-of f r) to) (< (target-of f r) p))))))
+;; `global 'x'`, `local 'x'`, `field 'x'`, `upvalue 'x'` or `constant 'x'`, or nil. Names of locals and upvalues have only texts that tell.
+(closed (name-in f to d) val
+  (let (r (held-from f to d) op (if r (row-does r) O-END))
+    (case op
+      (O-CONST O-SITE) (kind-and-name "constant" (row-text f r))
+      O-MOVE (name-in f r (row-a r))
+      (lua-index lua-index-at)
+        (let (k (held-from f r (row-b r)) k (if k (row-text f k) (val 0)) t (name-in f r (row-a r)))
+          (kind-and-name (if (and (!= t 0) (or (says? t "upvalue '_ENV'") (says? t "local '_ENV'"))) "global" "field") (if (= k 0) (str-text "?") k)))
+      O-LOADV
+        (let (d (if (telling?) (about-fn f) (val 0)) c (if (= (row-a r) 0) r (held-from f r (row-a r))))
+          (if (and (= (row-a r) 0) (= (row-b r) (user-globals f))) (str-text "upvalue '_ENV'")
+            (= d 0) d
+            (or (not c) (!= (row-does c) O-LOADV)) (kind-and-name "local" (about-at d D-LOCALS (+ (* 4 (word-of-cell f r (row-a r))) L-NAME)))
+            (= (row-a c) 0) (kind-and-name "upvalue" (about-at d D-UPS (- (>> (row-b c) 3) 1)))
+            (name-in f r (row-d r))))      ; it only comes back from the frame
+      (val 0))))
+(def (kind-and-name kind (name val)) val (if (= name 0) name (str-join (str-text kind) (str-join (str-text " '") (str-join name (str-text "'"))))))
+(def (call-row? op) (or (= op O-CALL) (u< (- op lua-one-0) 4)))
+;; What row R calls. It is a method if that from which it comes is the first it is given.
+(closed (name-called r) val
+  (let (op (row-does r) f (walked-fn r) at (if (= op O-CALL) (+ r ROW) r) d (if (= op O-CALL) (row-d at) (row-a at)) s (held-from f r d))
+    (if (not (call-row? op)) (called-by-op op)
+      (let (n (name-in f r d)) (if (and s (!= n 0) (case (row-does s) (lua-index lua-index-at) 1 0) (= (row-a s) (if (= op O-CALL) (row-a at) (row-b at)))) (kind-and-name "method" (name-part n)) n)))))
+(def (about-fn f) val (rec go (i (load8 TOLD-COUNT 0)) (let (d (if i (told-about (int-word i)) (val 0))) (if (or (= d 0) (= (loadv d D-FN) (int-word (number-of-fn f)))) d (go (- i 1))))))
+;; Which word of the frame leads to the cell in register D at row TO.
+(closed (word-of-cell f to d)
+  (rec go (r (steps-of f) fr 0 n 0)
+    (if (>= r to) n
+      (let (op (row-does r)) (go (step-after r) (if (= op told-begins) (row-d r) fr) (if (and (= op O-STORE8) (= (row-d r) d) (= (row-a r) fr)) (- (>> (row-b r) 3) FR-WORDS) n))))))
+;; The text that row R puts somewhere, or nil.
+(def (row-text f r) val (let (v (if (case (row-does r) (O-CONST O-SITE) 1 0) (loadv (target-of f r) 0) (val 0))) (if (str? v) v (val 0))))
+(def (called-by-op op) val
+  (if (= op lua-each) (str-text "for iterator 'for iterator'") (str-join (str-text "metamethod '") (str-join (str-text (told-op op)) (str-text "'")))))
 
 ;; A function of the library as its modules name it, or nil.
 (closed (library-name (f val)) val

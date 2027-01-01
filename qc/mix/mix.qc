@@ -2478,8 +2478,13 @@
 (room ASKED-FORM 8)       ; the last answer that is still open, + 1
 (def ASKED-LATER -3)
 (def ASKED-IN-STEPS -5)
-(def (form-answer what x)
-  (if (or (= what OF-ASTRAY) (= what OF-FORMLESS))
+;; The row that the innermost function around this one that got a place is at, or 0.
+(def (row-around t)
+  (let (f (if t (act-fn t) t) k (if (and t (fn-facts f) (& (fn-notes f) AT-PLACE)) (rec go (k 0) (if (or (= k (fn-params f)) (= (said-kind (+ (fn-facts f) (* k FACT))) TO-PLACE)) k (go (+ k 1)))) 0))
+    (if (not t) (int-const 0) (and (fn-facts f) (& (fn-notes f) AT-PLACE)) (value-of t k) (row-around (load8 t 24)))))
+(def (form-answer t what x)
+  (if (= what OF-ROW) (let (r (row-around t)) (if (not (known r)) (do (narrow r 1 HIGHEST) r) (and (lo r) (known x) (lo x)) (int-const 0) (load8 HEARD 0) (call (load8 HEARD 0) what r 0) (or (load8 BOUND 0) (load8 OPENING 0)) (int-const 0) ASKED-LATER))
+    (or (= what OF-ASTRAY) (= what OF-FORMLESS))
       (if (or (load8 BOUND 0) (formed x) (known x) (being x)) (int-const 0)   ; a program that is known has more use for what each test teaches
         (load8 FORMS 0) (int-const (or (= what OF-FORMLESS) (= (load8 ASTRAY 0) (+ x 1))))
         (load8 OPENING 0) (int-const 0) ASKED-IN-STEPS)
@@ -2490,7 +2495,7 @@
   (ensure-fn-num g)
   (let (said (if (and (load8 WITNESS 0) (load8 t 40) (call-op c) (not (member? g))) (call (load8 WITNESS 0) t i c g) -1)
         v (if (< said 0) -1 (do (note! NEEDED (& said 1)) (- (>> said 1) 1)))
-        v (if (>= v 0) v (= (call-n c) 1) (- (form-call t g (argument t i 0)) 1) (and (= (call-n c) 2) (& (fn-notes (fn g)) TOLD-OF)) (form-answer (if (known (argument t i 0)) (lo (argument t i 0)) CHOSEN) (argument t i 1)) (and (load8 HEARD 0) (& (fn-notes (fn g)) TOLD-OF)) (call (load8 HEARD 0) (if (known (argument t i 0)) (lo (argument t i 0)) -1) (argument t i 1) (argument t i 2)) -1))
+        v (if (>= v 0) v (= (call-n c) 1) (- (form-call t g (argument t i 0)) 1) (and (= (call-n c) 2) (& (fn-notes (fn g)) TOLD-OF)) (form-answer t (if (known (argument t i 0)) (lo (argument t i 0)) CHOSEN) (argument t i 1)) (and (load8 HEARD 0) (& (fn-notes (fn g)) TOLD-OF)) (call (load8 HEARD 0) (if (known (argument t i 0)) (lo (argument t i 0)) -1) (argument t i 1) (argument t i 2)) -1))
     (if (= v NEVER) (do (put 15 0 (const 0 INT) 0) 0)
       (= v ASKED-IN-STEPS) (closed t i g c to end 0)
       (= v ASKED-LATER) (let (work (load8 WORK 0) d (put-call t c 9 g)) (do (store8 WORK 0 work) (store8 ASKED-FORM 0 (+ d 1)) (put-in-cell t (call-d c) d) (walk t (call-next c) to end)))
