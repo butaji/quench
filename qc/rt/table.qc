@@ -324,8 +324,11 @@
 (def LIST-BASE (- 1 JS))
 (def (list-index (k val)) (if (int? k) (- (int-of k) LIST-BASE) -1))
 (def (list-key i) val (int-word (+ i LIST-BASE)))
+;; An integer expression can reach a lookup before it is boxed. Only immediate keys use BEYOND.
+(def (outside-list (t val) (k val) i) val
+  (if (small? (list-key i)) (beside t i) (slot-get (hash-slot t k))))
 (def (integer-get (t val) (k val)) val
-  (let (i (list-index k) list (list-of t)) (if (u< i (load4 list 8)) (at list (+ i 1)) (beside t i))))
+  (let (i (list-index k) list (list-of t)) (if (u< i (load4 list 8)) (at list (+ i 1)) (outside-list t k i))))
 ;; Field slots are interior pointers. Read or update before any allocation can move the table.
 (def (field-get (t val) (k val)) val
   (slot-get (field-slot t k)))

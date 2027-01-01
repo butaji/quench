@@ -201,7 +201,7 @@
   (let (n (js-size a))
     (rec go (i 0 s (text-buffer))
       (if (= i n) (text-done s)
-        (let (x (js-at a i) s (if i (append-all s by) s)) (go (+ i 1) (if (= x 0) s (append-all s (js-element-text x)))))))))
+        (let (x (js-at a i) s (if i (append-all s by) s)) (go (+ i 1) (if (js-nullish? x) s (append-all s (js-element-text x)))))))))
 (apart (js-element-text (x val)) val (if (and (table? x) (lua-index x (js-length))) (js-joined x (letter ',')) (js-object? x) (js-show-object (val 0) x) (js-text x 0)))
 (apart (js-join (f val) (self val) (by val)) val (js-joined self (if (= by 0) (letter ',') (js-text by 0))))
 (apart (js-show-array (f val) (self val)) val (js-joined self (letter ',')))
