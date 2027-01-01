@@ -103,7 +103,7 @@
     (do (meta-set t m) t)))
 
 (apart (lib-error (f val) (v val) (n val)) val
-  (let (level (if (= n 0) 1 (need-int 2 "error" n))) (fail (if (and (telling?) (str? v) (> level 0)) (let (at (where f level)) (if (= at 0) v (str-join at v))) v))))
+  (let (level (if (= n 0) 1 (need-int 2 "error" n))) (fail (if (and (telling?) (str? v) (> level 0)) (let (at (where f level 0)) (if (= at 0) v (str-join at v))) v))))
 (def (lib-assert (f val) (l val)) val
   (let (v (has-given l 0 "assert")) (if (lua-truth v) l (< (list-count l) 2) (fails "assertion failed!") (let (v (list-at l 1)) (if (str? v) (complain v) (fail v))))))
 (use "lua/math.qc")
@@ -462,7 +462,7 @@
 (def (begun open) (store8 (fn 0) 56 (load8 LIBRARY 8)) (store8 (fn 0) 48 (load8 LIBRARY 16)) (resumed open))   ; from the library alone
 (rare (c-text p) val (str-of p (rec go (n 0) (if (load1 (+ p n) 0) (go (+ n 1)) n))))
 ;; The main function of a chunk, number f.
-(rare (main-closure f) val (if (telling?) (told-closure) (let (c (lua-closure f 1)) (do (store8 c (up-word 0) (loadv ROOTS R-GLOBALS)) c))))
+(rare (main-closure f) val (if (telling?) (told-closure) (load8 MAIN-CATCHES 0) (catching-closure f (load8 MAIN-CATCHES 0) (val 0)) (let (c (lua-closure f 1)) (do (store8 c (up-word 0) (loadv ROOTS R-GLOBALS)) c))))
 ;; The name is argument zero. Only the remaining arguments go to the chunk.
 (closed (lua-main sp at run)
   (let (name (c-text (load8 (+ sp 8 (* 8 at)) 0)) n (- (load8 sp 0) at 1) l (fixed-list n) t (loadv ROOTS R-ARG))

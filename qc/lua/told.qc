@@ -104,12 +104,13 @@
     (let (f (arg from) fr (g F-FRAME-AT) d (about-here) free (g F-FREE) before (loadv d D-PLACES))
       (do
         (store8 HELD-BACK 0 (about-count d D-SLOTS))
-        (rec go (r (g F-FRESH)) (if (< r free) (do (if (made-value? r) (let (c (do (s F-FREE (g F-PEAK)) (reg))) (do (emit lua-cell c r 0) (told-slot (name-of "(temporary)") c before) (store2 (+ HELD-BACK (* 2 (& (about-count d D-SLOTS) 255))) 16 r) (s F-FREE free)))) (go (+ r 1)))))
+        (rec go (r (if (load8 WAITING-IN 0) (load8 WAITING-IN 0) (g F-FRESH))) (if (< r (if (load8 WAITING-IN 0) (load8 WAITING-IN 8) free)) (do (if (made-value? r) (let (c (do (s F-FREE (g F-PEAK)) (reg))) (do (emit lua-cell c r 0) (told-slot (name-of "(temporary)") c before) (store2 (+ HELD-BACK (* 2 (& (about-count d D-SLOTS) 255))) 16 r) (s F-FREE free)))) (go (+ r 1)))))
         (store8 HELD-BACK 8 (about-count d D-SLOTS))
         (told-place (load8 AT-LINE 0) f)
         (temporaries-gone)
         (rec go (i 1) (if (<= i (if all 1 n)) (do (emit told-arg (+ fr 1) fr (arg (+ from i))) (go (+ i 1)))))
         (emit told-given (+ fr 1) fr 0)))))
+(room WAITING-IN 16)     ; the registers that may hold such values, if a chunk says so (chunk.qc)
 (room HELD-BACK 528)     ; the last slot before those of values that wait, the last of them, and the register of each
 (def (made-value? r)
   (rec go (i (row-count))
