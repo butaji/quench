@@ -1,0 +1,27 @@
+# Candidate revision be49357adb, shared target/quench architecture.
+# Replay: timeout 58 env PATH=/tmp/js-runtimes/node/bin:$PATH python3 bench/v8v7.py --reference no-jit '/tmp/js-runtimes/node/bin/node --jitless' --reference no-jit /tmp/js-runtimes/quickjs/qjs --reference no-jit 'env BUN_JSC_useJIT=0 /tmp/js-runtimes/bun/package/bin/bun' --reference default /tmp/js-runtimes/node/bin/node --reference default /tmp/js-runtimes/bun/package/bin/bun --reference aot /tmp/splay-dynamic-current --reference aot /tmp/splay-static-current --bun-aot /tmp/js-runtimes/bun/package/bin/bun --runs 3 /tmp/v8v7 splay
+   [29ms]  bundle  1 module
+   [27ms]   check  691 lines
+   [90ms] compile  /workspace/quench/target/tmpejxp1096/splay.bun-aot  71.0 MB
+         build id  e94551476477fa0238ff036cae719dd8
+splay no-jit ok run 58.53 ms
+splay-js-no-jit ref1 /tmp/js-runtimes/node/bin/node --jitless start-ns=571071 limit=15278361.75 remove=0 run-ns=62887443 limit=85706066.5 remove=0 rss-bytes=56905728 limit=29132800 remove=27772928
+splay-js-no-jit ref2 /tmp/js-runtimes/quickjs/qjs start-ns=571071 limit=1116792 remove=0 run-ns=62887443 limit=316122189.5 remove=0 rss-bytes=56905728 limit=37408768 remove=19496960
+splay-js-no-jit ref3 env BUN_JSC_useJIT=0 /tmp/js-runtimes/bun/package/bin/bun start-ns=571071 limit=3068654.25 remove=0 run-ns=62887443 limit=57443571 remove=5443872 rss-bytes=56905728 limit=11196416 remove=45709312
+splay-js-no-jit body-run-ns=62316372 limit=57443571 remove=4872801
+splay-js-no-jit init-run-ns=571071 limit=57443571 remove=0
+splay-js-no-jit init-rss-bytes=675840 limit=11196416 remove=0
+splay default ok run 52.86 ms
+splay-js-default ref1 /tmp/js-runtimes/node/bin/node start-ns=626785 limit=14494356.75 remove=0 run-ns=71829442 limit=36046565 remove=35782877 rss-bytes=60280832 limit=30097408 remove=30183424
+splay-js-default ref2 /tmp/js-runtimes/bun/package/bin/bun start-ns=626785 limit=2797803.75 remove=0 run-ns=71829442 limit=15679831.5 remove=56149610.5 rss-bytes=60280832 limit=14244864 remove=46035968
+splay-js-default body-run-ns=71202657 limit=15679831.5 remove=55522825.5
+splay-js-default init-run-ns=626785 limit=15679831.5 remove=0
+splay-js-default init-rss-bytes=675840 limit=14244864 remove=0
+splay aot ok first 26.05 ms build 0.203 s
+splay aot start 0.231 ms run 19.867 ms peak 27648 KiB image 120000 bytes
+splay-js-aot ref1 /tmp/splay-dynamic-current start-ns=231344 limit=1029246.75 remove=0 run-ns=19867486 limit=12731781.5 remove=7135704.5 rss-bytes=28311552 limit=28213248 remove=98304
+splay-js-aot ref2 /tmp/splay-static-current start-ns=231344 limit=339759.75 remove=0 run-ns=19867486 limit=9521952 remove=10345534 rss-bytes=28311552 limit=27644928 remove=666624
+splay-js-aot ref3 /workspace/quench/target/tmpejxp1096/splay.bun-aot start-ns=231344 limit=2048429.25 remove=0 run-ns=19867486 limit=15181009 remove=4686477 rss-bytes=28311552 limit=35533824 remove=0
+splay-js-aot body-run-ns=19636142 limit=9521952 remove=10114190
+splay-js-aot init-run-ns=231344 limit=9521952 remove=0
+splay-js-aot init-rss-bytes=393216 limit=27644928 remove=0

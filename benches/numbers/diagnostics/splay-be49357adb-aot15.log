@@ -1,0 +1,14 @@
+# Candidate revision be49357adb, 15 paired AOT samples, static pooled C++ and Bun AOT.
+# Native reference built with STATIC=1 benches/native/build-splay /tmp/splay-static-current.
+# Replay: timeout 58 env PATH=/tmp/js-runtimes/node/bin:$PATH python3 bench/v8v7.py --reference aot /tmp/splay-static-current --bun-aot /tmp/js-runtimes/bun/package/bin/bun --runs 15 /tmp/v8v7 splay
+   [37ms]  bundle  1 module
+   [35ms]   check  691 lines
+   [84ms] compile  /workspace/quench/target/tmp5th8a9td/splay.bun-aot  71.0 MB
+         build id  632a66d1a124280a4bc64fc42f02754b
+splay aot ok first 22.37 ms build 0.211 s
+splay aot start 0.175 ms run 20.467 ms peak 27648 KiB image 120000 bytes
+splay-js-aot ref1 /tmp/splay-static-current start-ns=174693 limit=332136 remove=0 run-ns=20467121 limit=9998471 remove=10468650 rss-bytes=28311552 limit=27644928 remove=666624
+splay-js-aot ref2 /workspace/quench/target/tmp5th8a9td/splay.bun-aot start-ns=174693 limit=2062596 remove=0 run-ns=20467121 limit=18589579 remove=1877542 rss-bytes=28311552 limit=36099072 remove=0
+splay-js-aot body-run-ns=20292428 limit=9998471 remove=10293957
+splay-js-aot init-run-ns=174693 limit=9998471 remove=0
+splay-js-aot init-rss-bytes=393216 limit=27644928 remove=0
