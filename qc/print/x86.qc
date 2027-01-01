@@ -118,11 +118,16 @@
 ;; second one prints those in 2 bytes. Returns the number of choices.
 (def JUMP-LIMIT 65536)
 (room SHORT JUMP-LIMIT)
+;; A loop's first test that is written at its end too is one jump with two ways: both must be short.
+(def (jump-waits? w short) (and (= (load4 w 8) TO-LABEL) (= (comes-short (load8 w 0) (label-at (load8 w 16))) short)))
 (def (short-jumps)
+  (rec go (i 0)
+    (if (< i (load8 WAITING-COUNT 0)) (let (w (wait-at i)) (do (if (jump-waits? w 1) (store1 (+ SHORT (load8 w 24)) 0 1)) (go (+ i 1))))))
+  (rec go (i 0)
+    (if (< i (load8 WAITING-COUNT 0)) (let (w (wait-at i)) (do (if (jump-waits? w 0) (store1 (+ SHORT (load8 w 24)) 0 0)) (go (+ i 1))))))
   (rec go (i 0 some 0)
     (if (= i (load8 WAITING-COUNT 0)) some
-      (let (w (wait-at i) short (and (= (load4 w 8) TO-LABEL) (comes-short (load8 w 0) (label-at (load8 w 16)))))
-        (do (if short (store1 (+ SHORT (load8 w 24)) 0 1)) (go (+ i 1) (+ some short)))))))
+      (let (w (wait-at i)) (go (+ i 1) (+ some (and (= (load4 w 8) TO-LABEL) (load1 (+ SHORT (load8 w 24)) 0))))))))
 ;; The second print may join fewer ways than the first, so that one comes out too far: that one is printed long then.
 (def (too-far)
   (rec go (i 0 some 0)
