@@ -72,16 +72,19 @@
 (def NOWHERE 255)
 (def (memory! base index scale disp) (do (store8 MEMORY 0 base) (store8 MEMORY 8 index) (store8 MEMORY 16 scale) (store8 MEMORY 24 disp)))
 
-(room NOTED 8)             ; how many jumps of the usual text are noted
+(room NOTED 16)            ; how many jumps of the usual text are noted, and of the one behind it: those stand from the other end on
 (def (note-jump cc l end size)
   (let (n (load8 NOTED 0))
     (if (= (load8 SIDE 0) 0)
-      (do (if (< n MOST-NOTES) (do (store8 (+ JUMP-NOTES (* 16 n)) 0 end) (store8 (+ JUMP-NOTES (* 16 n)) 8 (+ (* 2 l) (= cc ALWAYS) (<< size 32))))) (store8 NOTED 0 (+ n 1))))))
+      (do (if (< n MOST-NOTES) (do (store8 (+ JUMP-NOTES (* 16 n)) 0 end) (store8 (+ JUMP-NOTES (* 16 n)) 8 (+ (* 2 l) (= cc ALWAYS) (<< size 32))))) (store8 NOTED 0 (+ n 1)))
+      (= (load8 SIDE 0) CALLING)
+        (let (m (load8 NOTED 8) at (+ JUMP-NOTES (* 16 (- MOST-NOTES m 1))))
+          (do (if (< (+ n m) MOST-NOTES) (do (store8 at 0 end) (store8 at 8 (+ (* 2 l) (= cc ALWAYS) (<< size 32))))) (store8 NOTED 8 (+ m 1)))))))
 (def (only-jump to) (and (= (here-at) (load8 JUMP-AT 0)) (= to (+ (here-at) (jump-size)))))
 (def (take-back-jump)
   (do (if (waits-here) (store8 WAITING-COUNT 0 (- (load8 WAITING-COUNT 0) 1)))
       (store8 (+ TEXT-AT (load8 SIDE 0)) 0 (+ (here-at) (jump-size)))
-      (if (= (load8 SIDE 0) 0) (store8 NOTED 0 (- (load8 NOTED 0) 1)))
+      (if (<= (load8 SIDE 0) CALLING) (let (at (+ NOTED (load8 SIDE 0))) (store8 at 0 (- (load8 at 0) 1))))
       (load8 JUMP-TO 0)))
 (def (pages n) (& (+ n (- PAGE 1)) (- 0 PAGE)))
 ;; Code made while a program runs has a part of the memory to itself, and each lies right behind the last: a page of its own for each would be half

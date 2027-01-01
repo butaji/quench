@@ -146,7 +146,7 @@
     (if (= base NOWHERE) (rip-rel r TO-ADDRESS disp behind)
       (= index NOWHERE) (memory-at r base disp)
       (indexed r base index (load8 MEMORY 16) disp))))
-(def (mem w op r behind) (do (rex-bits (| (<< w 3) (memory-bits r)) (and (= op 0x88) (> r 3))) (code op) (memory-form r behind)))
+(def (mem w op r behind) (do (rex-bits (| (<< w 3) (memory-bits r)) (and (> r 3) (case op (0x88 0x84 0x22) 1 0))) (code op) (memory-form r behind)))
 ;; vmovsd: 0x10 from memory, 0x11 to it
 (def (vmem op r) (vmem-as 0x7b op r))
 (def (vmem-as how op r)
@@ -216,8 +216,8 @@
 (def (with-word op r v) (do (rex 1 r 0) (code op) (b (| 5 (<< (& r 7) 3))) (far TO-WORD v 0) (put-text)))
 ;; Is a the word before another, made only for row i?
 (def (one-less? a i) (let (at (sum-of a i) r (its-row at)) (and (>= at 0) (= (row-op r) 24) (fixed (row-b r)) (= (constant-of (row-b r)) -1))))
-;; Was a read a moment ago? No loop that repeats stands in between.
-(def (just-read? a i) (let (at (made-row a) op (if (>= at 0) (its-op at) 0)) (and (or (= op O-LOADV) (= op 19)) (same-since a at i 0))))
+;; Was a read a moment ago, or given by a call? No loop that repeats stands in between.
+(def (just-read? a i) (let (at (made-row a) op (if (>= at 0) (its-op at) 0)) (and (or (= op O-LOADV) (= op 19) (is-call op)) (same-since a at i 0))))
 ;; Compares a and b for test op; flags are set.
 (def (compare op a b i)
   (if (whole-test op)
@@ -247,6 +247,7 @@
 (def (float-ready x p s i) (let (at (read-here x i)) (if (< at 0) (ready x p s) (load-float s at i))))
 (def (load-float to at i) (do (address-of at i 0) (vmem 0x10 to) (address-ready)))
 (def FREE-WORDS 0x3fea)
+(def CELL-PLACES 0x0d0c05)     ; rbp, r12, r13: no argument comes in them
 (def SPARE-WORDS 0x3008)
 ;; This register always holds the program's AT-HAND, (fn 0) 24.
 (def KEEPS-CONSTANT 14)
@@ -279,10 +280,22 @@
         (rr 0x1a3 q p) (ready (row-a s) p RAX) (ready (row-b s) q RDX))
     (let (at (sum-of c i) s (its-row at) n (if (and (>= at 0) (fixed (row-b s))) (constant-of (row-b s)) 0)
           high (and n (= (row-op s) 34) (is-kept (<< -1 n))) bits (and n (= (row-op s) 30) (word-4 n)) x (if (or high bits) (row-a s) c))
+;; What is only asked whether it is 0: no register is made for it.
       (jump (if when 5 4) l)
+      (if (and (>= at 0) (not bits) (not high) (= (row-op s) 30) (not (fixed (row-b s))) (not (fixed (row-a s))))
+        (test-both (row-a s) (row-b s) i)
       (let (p (place-once x i))
         (if bits (do (rex 1 0 p) (b 0xf7) (pair 0 p) (b4 n) (put-text)) (rr 0x85 p (if high KEEPS-CONSTANT p)))
-        (ready x p RAX)))))
+        (ready x p RAX))))))
+;; A byte that only row i reads, beside a value that is no more than a byte: the instruction reads it by itself.
+(def (a-byte? x) (let (at (if (and (made-once x) (not (fixed x))) (made-row x) -1) s (its-row at)) (and (>= at 0) (or (= (row-op s) 16) (and (= (row-op s) 30) (or (a-byte? (row-a s)) (a-byte? (row-b s))))))))
+(def (byte-here x y i) (let (at (if (or (fixed x) (alive x)) -1 (loaded-at x i))) (if (and (>= at 0) (= (its-op at) 16) (a-byte? y)) at -1)))
+(def (byte-with op p at i) (do (address-of at i (bit p)) (mem 0 op p 0) (put-text) (address-ready)))
+(def (test-both a b i)
+  (let (at (byte-here b a i) p (find-place a RAX -1 0 0))
+    (if (>= at 0) (byte-with 0x84 p at i)
+      (let (q (find-place b RDX -1 0 (bit-of a))) (rr 0x85 p q) (ready b q RDX)))
+    (ready a p RAX)))
 
 ;; OPERATIONS
 (def (swaps op) (or (= op 24) (= op 26) (u< (- op 30) 3)))
@@ -312,6 +325,7 @@
         (if (and (= op 30) (fixed b) (is-kept (^ k -1))) (do (vrr 2 0 1 0xf2 to KEEPS-CONSTANT p) (ready a p RAX))
         (and (fixed b) (!= p KEEPS-CONSTANT) (not (is-kept k)))
           (do (if (address-off? op b) (with-word (whole-code (^ op 1)) to (- 0 k)) (with-word (whole-code op) to k)) (copy-place to p) (ready a p RAX))
+        (and (= op 30) (>= (byte-here b a i) 0)) (do (byte-with 0x22 to (byte-here b a i) i) (copy-place to p) (ready a p RAX))
         (let (times (if (= op 24) (times-of b i) -1) r (its-row times) b (if (>= times 0) (come-from (row-a r) i) b) q (find-place b RDX -1 (bit to) (bit-of a)))
           (if (>= times 0) (lea-sum to p q (constant-of (row-b r)))
             (and (= op 24) (!= to p) (!= (& p 7) 5)) (lea-sum to p q 0)
@@ -354,7 +368,7 @@
         (ready a p RAX)))))
 ;; / % mulh: over rax and rdx
 (def (print-wide op d a b)
-  (let (to (goal d RAX) q (if (and (!= op 29) (fixed b)) (pick INT -1 0 0) (find-place b RDX -1 (bit to) 0)) p (find-place a RAX -1 0 (bit q)))
+  (let (to (goal d RAX) q (if (and (!= op 29) (fixed b)) (let (q (pick INT -1 0 0)) (do (used-for q -1) q)) (find-place b RDX -1 (bit to) 0)) p (find-place a RAX -1 0 (bit q)))
     (copy-place to (if (= op 27) RAX RDX))
     (rex 1 0 q) (b 0xf7) (pair (if (= op 29) 5 7) q) (put-text)
     (if (!= op 29) (do (b 0x48) (b 0x99) (put-text)))

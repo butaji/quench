@@ -81,8 +81,21 @@
 ;; for (making a finished program), so the pages of the first aren't mixed with those of the second.
 (def (visit-apart)
   (rec go () (let (k (- (load8 SELDOM-COUNT 0) 1) n (load2 (+ SELDOM (* 2 k)) 0)) (if (>= k 0) (do (store8 SELDOM-COUNT 0 k) (store1 (+ SELDOM-SEEN n) 0 4) (visit-now n) (go))))))
+;; Whoever has its code already says nothing of what it uses.
+(def (made-for-visit n) (store8 USED-HERE 0 -1) (store8 TOO-EARLY 0 0) (call (load8 MAKE 0) n) (leaves-alone n 1))
 (rare (visit-now n)
-  (if (not (or (reached-block n) (= n (load8 OTHER-MAIN 0)))) (let (b (block-end)) (call (load8 MAKE 0) n) (if (fn-code (fn n)) (visit-code n b)))))
+  (if (not (or (reached-block n) (= n (load8 OTHER-MAIN 0))))
+    (let (b (block-end) was (fn-code (fn n)))
+      (made-for-visit n)
+      (let (again (load8 TOO-EARLY 0))
+        (if again (leaves-alone n 0))   ; nobody builds on that until it is done
+        (if (fn-code (fn n)) (visit-code n b))
+        (if again (visited-again n was))))))
+;; What it calls is there now, and what that leaves alone is known.
+(rare (visited-again n was)
+  (let (b (block-end))
+    (store8 (fn n) CODE-WORD was) (made-for-visit n)
+    (store8 (+ PLACES (* 8 n)) 0 b) (store8 b 8 1) (block-cost 9 n b) (each-need b visit-need)))
 ;; Only the size and relocations survive a build. Restore addresses for reached blocks.
 (def (block-saved f) (+ (load8 (fn 1) 8) (- (>>> (<< (load4 f 44) 32) 32) 1)))   ; behind where the blocks begin, or in the records in front
 (def (saved-block f)
@@ -111,12 +124,15 @@
       (visit-rows f (+ i 1)))))
 (def (seen-number i) (load2 (+ SEEN-BLOCKS (* 2 i)) 0))
 (def (seen-block i) (reached-block (seen-number i)))
-;; What the library calls was found with the apart ones if they were first to need it. It lies near. Gives where the apart ones end then.
-(closed (near-need kind to) (if (and (or (= kind TO-VALUE) (= kind TO-FUNCTION)) (= (load1 (+ SELDOM-SEEN to) 0) 2)) (do (store1 (+ SELDOM-SEEN to) 0 3) (each-need (reached-block to) near-need) 0) 0))
-(def (still-apart run)
+;; The library and what it calls lies near, also if the apart ones of either language were first to need it.
+(closed (near-need kind to) (if (and (or (= kind TO-VALUE) (= kind TO-FUNCTION)) (let (m (load1 (+ SELDOM-SEEN to) 0)) (or (= m 2) (and (= m 4) (not (& (load4 (fn to) 32) CLOSED)))))) (do (store1 (+ SELDOM-SEEN to) 0 3) (each-need (reached-block to) near-need) 0) 0))
+(def (apart-marked run)
+  (rec go (i (load8 run 16)) (if (< i (load8 run 24)) (let (p (+ SELDOM-SEEN (seen-number i))) (do (if (not (load1 p 0)) (store1 p 0 2)) (go (+ i 1)))) 0)))
+(def (near-told run)
+  (do (if (opens?) (rec go (n FIRST-OWN) (if (< n (made)) (do (if (and (of-run? n run) (part? n)) (near-need TO-VALUE n)) (go (+ n 1))))))
+      (rec go (i (load8 run 24)) (if (< i (load8 run 32)) (do (each-need (seen-block i) near-need) (go (+ i 1))) 0))))
+(def (still-apart run)   ; gives where the apart ones end then
   (let (far (load8 run 16) near (load8 run 24))
-    (rec mark (i far) (if (< i near) (let (p (+ SELDOM-SEEN (seen-number i))) (do (if (not (load1 p 0)) (store1 p 0 2)) (mark (+ i 1))))))
-    (rec go (i near) (if (< i (load8 run 32)) (do (each-need (seen-block i) near-need) (go (+ i 1)))))
     (rec go (i far to far)
       (if (= i near) to
         (let (n (seen-number i))
@@ -159,6 +175,7 @@
   (let (next (load8 (+ RUNS RUN) 0) end (load8 SEEN-COUNT 0))
     (if (load8 TWO 0)
       (do (all-as 2 next end) (all-as 4 next (load8 (+ RUNS RUN) 16)) (store8 AS 0 0) (store8 (seen-block 0) 8 3) (each-need (seen-block 0) as-well)))
+    (each-run apart-marked) (each-run near-told)
     (if (each-run place-near) (do (store8 FAR-CODE 0 (other-segment)) (each-run place-far) (store8 STEPS-CODE 0 (other-segment)) (each-run place-steps)))))
 (closed (place-range from end group behind mark)
   (rec go (i from group group)
