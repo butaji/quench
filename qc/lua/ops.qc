@@ -354,15 +354,11 @@
             (and (= (load8 s 24) w) (= (load2 s 18) (class-in o))) (let (v (loadv (load8 s 32) 0)) (do (if (!= s site) (to-front site s)) v))
             (following-site s) (go (following-site s))
             (index-learnt-anew t site)))))))
-;; Full: each behind the first is given up in its turn, so what was met only at the start makes place for what comes now.
-(def (site-at s k) (rec go (s s k k) (if k (go (following-site s) (- k 1)) s)))
-(def (more-turned site) (let (n (+ (& (site-turns site) 15) 1)) (do (store2 site 54 n) (+ (% n (- KINDS 1)) 1))))
 ;; The next site that says something of tables whose layout word is W and whose class is C, or the last there is: then it is the one to learn.
 (def (site-for w c site)
   (rec go (s site n KINDS)
     (if (or (= (load8 s 8) w) (and (= (load8 s 24) w) (= (load2 s 18) c)) (not n)) s
-      (and (= (load8 s 8) NOTHING-MET) (= (load8 s 24) NOTHING-MET)) s
-      (= n 1) (site-at site (more-turned site))
+      (or (= n 1) (and (= (load8 s 8) NOTHING-MET) (= (load8 s 24) NOTHING-MET))) s
       (go (next-site s) (- n 1)))))
 (rare (index-learnt-anew (t val) site) val
   (let (o (owner-of t))
