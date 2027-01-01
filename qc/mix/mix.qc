@@ -709,7 +709,7 @@
 ;; Rows that a bound program may open later name the forms. 1: this walk opens them, and nothing else, for machine code.
 (room OPENING 8)
 ;; The form that s says for certain, or 0.
-(def (certain s) (if (or (& s 1) (>= s SOME-FORM)) 0 (/ (- SOME-FORM s) 2)))
+(def (certain s) (if (or (& s 1) (>= s SOME-FORM)) 0 (+ (/ (- SOME-FORM s) 2) (- FIRST-OWN 1))))
 ;; PLAINER: what does the same as function n, but gets the numbers that it always gets as they are, or 0. Its facts say which. A call that knows whom it
 ;; calls goes there. It has no rows: n stands in the place of its constants. BARE: the function that mix gets is one of those.
 (room PLAINER 24)  ; entries, first function, count before adding plain entries
@@ -1474,7 +1474,7 @@
 ;; What is no object stands below 0: nothing seen yet, nil, any other plain value; and what form g has made, or that or nil.
 (def NOT-SEEN -1) (def NIL -2) (def PLAIN-VALUE -3)
 (def SOME-FORM -8) (def NO-OBJECT -5)     ; one that some form has made; any of these
-(def (of-form g) (- -8 (* 2 g)))
+(def (of-form g) (- SOME-FORM (* 2 (- g (- FIRST-OWN 1)))))   ; counted from the first function, so that it is a short number
 (def (kept-what s) (if (u< (+ s 3) 3) 0 s))
 ;; What a finished function gives; what it gives when its first argument is KIND.
 ;; An entry can be a copy with narrower facts. Only forms in the function table have a number.
