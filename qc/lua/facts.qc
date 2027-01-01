@@ -1158,6 +1158,7 @@
         (let (bit (born-bit x k)) (if (& bits bit) UNTOUCHED (and JS bit) (do (store8 x 0 (& (load8 x 0) (^ bit -1))) UNTOUCHED) SHOWN))
       (if JS (and alone (= g js-linked)) (and (u< (- g lua-one-0) (* 2 CALL-LIST)) (= (load8 at 24) (| K-FN (<< lib-setmetatable 8))) (fresh-bit? mine (row-arg pc 1)) (not (any-of? pc 2 mine))))
         (do (store8 x 24 (| bits (born-bit x META))) ALIAS)
+      (and JS alone (= g js-self)) ALIAS   ; what is there is its own receiver
       (and (u< (- g lua-one-0) (* 2 CALL-LIST)) (< deep 4))
         (let (to (sole-callee at)
               k (rec go (k 0) (if (fresh-bit? mine (row-arg pc k)) k (go (+ k 1)))))
