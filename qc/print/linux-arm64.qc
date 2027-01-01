@@ -31,4 +31,4 @@
   (arm 0xaa0103e6) (arm 0xaa0003e7)
   (arm 0x1400000d) (arm 0xf90000d0) (arm 0x10000070))
 ;; Nobody hears a signal here: it ends the program.
-(def (on-signal signal handler back) 0) (def (interrupted-at info) 0) (def (wakes-soon) 0)
+(def (on-signal signal handler back) 0) (def (interrupted-at info) 0) (def (wakes-soon) 0) (def (signal-over) 0)

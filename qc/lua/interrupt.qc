@@ -7,7 +7,7 @@
       (if (< n (load8 FIRST-LUA 0)) (let (c (fn-code (fn n))) (if (and (<= c at) (> c best)) (go (+ n 1) c n) (go (+ n 1) best which)))
         (u< (- which (entry-of STEPS)) (+ COUNTING 1))))))
 (def ROWS-FROM 0x14040000000)
-(closed (came-back) (sys 15))
+(closed (came-back) (signal-over))
 (closed (interrupted signal info)
   (do (on-signal 2 0 0)
       (if (stands-in-program? (interrupted-at info)) (do (on-signal 14 0 0) (int (fails "interrupted!")))
