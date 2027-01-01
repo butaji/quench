@@ -531,10 +531,13 @@
           (or (!= v 0) (!= (load8 (layout-of t) 72) -1)) (raw-set t k v))
       v)))
 (def (lua-cell (w val)) val (let (v (at-hand w) c (allocate K-VALS 1 16 16)) (do (store8 c 8 v) c)))
-(def (lua-closure f ups) val
-  (let (listed (& (fn-notes (fn f)) LISTED) kind (if listed K-LISTED K-FN) bytes (up-word ups)
+;; The upper half of a closure's function word carries its call kind.
+;; The capture count brings it along without an extra construction row.
+(def JS-ARROW (<< 1 32))
+(def (lua-closure f captures) val
+  (let (ups (if JS (& captures 0xffffffff) captures) listed (& (fn-notes (fn f)) LISTED) kind (if listed K-LISTED K-FN) bytes (up-word ups)
         c (do (finalizers-first) (allocate-as kind (header kind 2 bytes) bytes bytes)))
-    (do (store8 c 8 f) (if JS (store8 c 16 0)) c)))
+    (do (store8 c 8 (if JS (| f (& captures JS-ARROW)) f)) (if JS (store8 c 16 0)) c)))
 (def (make-closure f listed ups) val
   (let (c (allocate (if listed K-LISTED K-FN) 2 (+ 16 (<< ups 3)) 16)) (do (store8 c 8 f) c)))
 ;; lists: none or several values as one word

@@ -29,6 +29,7 @@ Use a separate `--out` per experiment to retain results.
 | [board-restore](board-occupancy.md), one setter call | Queens | three independent occupancy fields are restored |
 | [board-method-search](board-method-search.md), one candidate in recursive method calls | Queens | receiver, list identity and bounds across recursion |
 | [inherited-call](inherited-call.md), one inherited method link call | DeltaBlue, Richards | stable base method lookup across two subclasses |
+| [receiver-call](receiver-call.md), one call on a stable receiver | DeltaBlue, Richards, RayTrace | receiver identity and method body are known across repeated calls |
 | erase, global literal deletion | RegExp, Lua gsub | no captures or callbacks, output length equals input minus matches |
 | grid, 1,024 in-place stencil updates | Navier-Stokes | disjoint buffers, fixed stride, numeric cells, loop-carried left value |
 | [grid-copy](grid-copy.md), two 128 x 128 fields copied with boundary updates | Navier-Stokes | fixed stride, typed cells, writes to both fields |

@@ -145,7 +145,7 @@
 (def (begins-line?) (g LAST-LINE))
 (def (postfix?) (and (= (right-power (g TOK)) STEPS-BY) (not (begins-line?))))
 (def (writes?) (or (assigns?) (postfix?)))
-(def (js-whole?) (& (load1 (capture-flag (find (name-of "arguments"))) 0) WHOLE))
+(def (js-whole? at) (or (& (js-header at 4) HAS-ARROW) (& (load1 (capture-flag (find (name-of "arguments"))) 0) WHOLE)))
 (def (given-name?) (and (g F-MANY) (= (token) (name-of "arguments"))))
 (def (given-seen) (seen X-VALUE (g F-MANY) 0))
 (closed (given-field (name val) (k val))
@@ -460,10 +460,14 @@
 (def (js-prototype) val (loadv ROOTS R-EQ))
 ;; A function's first cell holds its properties, created only on first use.
 (def (empty-home? (f val)) (and (> (size-of f) 16) (= (load8 f 16) 0)))
+(def (js-nonconstructor? (f val)) (& (load8 f 8) JS-ARROW))
+(def (js-constructor (f val)) val
+  (if (and (function-object? f) (not (js-nonconstructor? f))) f
+    (thrown (js-error-object (loadv ROOTS R-TYPE-ERROR-PROTO) (str-text "not a constructor")))))
 (def (js-home (f val)) val
   (if (loadv f 16) (loadv f 16)
     (let (t (js-instance (loadv ROOTS R-FUNCTION-PROTO) (val 0)))
-      (raw-set t (js-prototype) (js-instance (loadv ROOTS R-OBJECT-PROTO) (val 0)))
+      (if (not (js-nonconstructor? f)) (raw-set t (js-prototype) (js-instance (loadv ROOTS R-OBJECT-PROTO) (val 0))))
       (store8 f 16 t) t)))
 (ahead (js-instance (p val) (many val)) val
   (let (t (lua-table (loadv ROOTS R-EMPTY) many))
@@ -498,6 +502,7 @@
     (store8 w 0 mark) (store8 w 8 t) (store8 w 16 (+ at 1)) (store8 w 24 (g F-FREE)) (store8 w 32 (call-begins f t))
     w))
 (closed (new-over w)
+  (emit-op js-constructor (arg (load8 w 32)) 0 -1)
   (call-over (load8 w 24) (load8 w 32) 0)
   (let (t (load8 w 8) at (load8 w 16) r (single -1) site (reg))
     (emit O-CONST site at (>> at 16)) (emit js-settled t t site)
@@ -557,7 +562,29 @@
 (rare (js-comes-from (o val) (p val))
   (rec go (o o) (and (!= o 0) (or (= o p) (go (meta-of o))))))
 (def (named-function-over i) (do (variable-at i) (let (f (single -1)) (do (leave-block) (s F-FREE (+ f 1)) (seen X-VALUE f 0)))))
-(def (new-parameter (name val) from) (new-local name (+ 1 (- (g LOCAL-TOP) from))))
+(def (js-parameters arrow) (let (from (parameters-begin (not arrow))) (if arrow (new-local (val 0) 0)) from))
+(def (new-parameter (name val) from arrow)
+  (if (or (= name (name-of "this")) (and arrow (>= (find name) from))) (syntax "invalid parameter"))
+  (new-local name (+ 1 (- (g LOCAL-TOP) from))))
+(def (js-arrow-strict from)
+  (if (load8 JS-STRICT 0)
+    (rec go (i (+ from 1))
+      (if (< i (g LOCAL-TOP))
+        (let (x (loadv (local i) 0))
+          (if (or (= x (name-of "eval")) (= x (name-of "arguments"))) (syntax "invalid strict parameter"))
+          (go (+ i 1)))))))
+;; The cover grammar: only a single name or a list of names may precede
+;; the arrow. Use the same scanner and line boundary as a postfix update.
+(room HAS-ARROWS 8)
+(def (js-arrow? power) (and (loosest? power) (load8 HAS-ARROWS 0) (or (comes? '<name>') (comes? '(')) (js-arrow-ahead)))
+(closed (js-arrow-ahead)
+  (let (start (place-kept PLACE)
+        head (if (comes? '<name>') 1
+               (do (next) (rec go ()
+                 (or (comes? ')') (and (comes? '<name>') (do (next)
+                   (or (comes? ')') (and (comes? ',') (do (next) (go))))))))))
+        arrow (and head (do (next) (and (comes? '=>') (not (begins-line?))))))
+    (go-back-to start) arrow))
 ;; LOOK AHEADS. A body is read once before it is translated, at the latest when its names are needed. By the place of its `{` stand that place + 1 (0 is
 ;; none), where its `}` ends, the line there, and its first note. Each text clears all.
 (room FUNCTION-ENDS 4096) (room SOURCE-AT 8)
@@ -581,8 +608,17 @@
                 (if strict (store8 JS-STRICT 0 1) (do (if (comes? ';') (next)) (go)))))))
         (go-back-to start)))
     outer))
-(def (js-read-from p) (store8 JS-STRICT 0 (eval-strict?)) (store8 NOTES-END 0 0) (store8 SOURCE-AT 0 p) (clear-wide FUNCTION-ENDS 4096))
-(def NAMES-VAR 1) (def NAMES-OWN 2) (def NAMES-INNER 3) (def NAMES-FUNCTION 4) (def NAMES-ARGUMENTS 5)
+(def (js-read-from p) (store8 HAS-ARROWS 0 0) (store8 JS-STRICT 0 (eval-strict?)) (store8 NOTES-END 0 0) (store8 SOURCE-AT 0 p) (clear-wide FUNCTION-ENDS 4096))
+(def NAMES-VAR 1) (def NAMES-OWN 2) (def NAMES-INNER 3) (def NAMES-FUNCTION 4)
+(def READS-THIS 1) (def READS-ARGS 2) (def HAS-ARROW 4)
+(def (js-mark-body head bits) (let (p (+ NOTES head)) (store4 p 4 (| (load4 p 4) bits))))
+;; The outer body owns the receiver and arguments. A block arrow still
+;; needs its own declarations, while an expression remains in this scan.
+(def (js-past-arrow head)
+  (store8 HAS-ARROWS 0 1) (next)
+  (if (comes? '{')
+    (let (at (js-here)) (js-past-function) (js-mark-body head (| HAS-ARROW (js-header at 4))) '}')
+    (do (js-mark-body head HAS-ARROW) '=>')))
 ;; What the bodies name, all together: a bit for each hash. A variable of the script that none of them names needs no field, it lives in a register.
 (room TOP-USED 512)
 (def (top-mark (s val)) (let (b (& (str-hash s) 4095) p (+ TOP-USED (>> b 3))) (store1 p 0 (| (load1 p 0) (<< 1 (& b 7))))))
@@ -606,7 +642,12 @@
       (let (head (js-noted 0 0)) (rec go (depth (do (store8 PASSES 0 1) -1) prev '{' names -1 list 0 seen 0 last head)
         (let (k (g TOK) does (js-does k))
           (if (not (& does (| SHUTS LOOKED-AT)))
-              (let (last (if (= k '<name>') (do (top-mark (token)) (if (or (= (token) self) (= (token) ev)) (store4 (+ NOTES head) 4 1)) (if (or (= (token) args) (= (token) ev)) (js-noted NAMES-ARGUMENTS last) last)) last)) (do (next) (go (+ depth (>> (& does OPENS) 1)) k names list seen last)))
+              (do (if (= k '<name>') (do (top-mark (token))
+                    (if (= (token) self) (js-mark-body head READS-THIS)
+                        (= (token) args) (js-mark-body head READS-ARGS)
+                        (= (token) ev) (js-mark-body head (| READS-THIS READS-ARGS)))))
+                  (next) (go (+ depth (>> (& does OPENS) 1)) k names list seen last))
+            (= k '=>') (go depth (js-past-arrow head) names list 1 last)
             (= k '<eof>') (store8 PASSES 0 outer)
             (and (= k '}') (= depth 0))
               (do (store4 e 0 (+ at 1)) (store4 e 4 (- (g POS) base)) (store4 e 8 (g LINE)) (store4 e 12 head) (store8 PASSES 0 outer) (next))
@@ -636,7 +677,7 @@
   (rec go (k 0)
     (if (< k 256)
       (do (store1 (+ at k) 0 (| (case k ('<name>' '<number>' '<string>' ')' ']' '}' '{' ';' 'else' 'false' 'true' 'null' '++' '--') ENDED 0) (case k ('{' '(' '[') OPENS ('}' ')' ']') SHUTS 0)
-            (case k ('<eof>' 'function' 'let' 'const' 'var' ',' ';' '/' '/=') LOOKED-AT 0)))
+            (case k ('<eof>' 'function' 'let' 'const' 'var' ',' ';' '/' '/=' '=>') LOOKED-AT 0)))
           (go (+ k 1))))))
 (def (js-deeper k) (let (does (js-does k)) (- (>> (& does OPENS) 1) (>> (& does SHUTS) 2))))
 ;; Script declarations share the same chain of notes as those of a function.
@@ -650,6 +691,7 @@
       (let (k (g TOK))
         (if (and (= k '<name>') (or (= (token) world) (= (token) self) (= (token) ev))) (top-mark world))
         (if (= k '<eof>') last
+          (= k '=>') (go depth (js-past-arrow head) names last lexical)
           (= k 'function')
             (let (last (if (and (= depth 0) (& (js-does prev) ENDED)) (js-noted 0 last) last))
               (js-past-function) (go depth '}' names last lexical))
@@ -673,21 +715,23 @@
 (def (body-seen)
   (let (at (js-here)) (do (if (not (js-passed? at)) (do (place-kept PLACE) (js-past-function) (go-back-to PLACE))) at)))
 (def (part-begins at) (store8 FUNCTIONS 0 (js-names at 1)))
-(def (js-header at field) (if (js-passed? at) (load4 (+ NOTES (load4 (js-end-of at) 12)) field) 0))
+(def (js-header at field) (if (and (>= at 0) (js-passed? at)) (load4 (+ NOTES (load4 (js-end-of at) 12)) field) 0))
 ;; Receiver coercion belongs to the callee. Only sloppy bodies that
 ;; read this need to replace a missing receiver with the global object.
 (def (js-self (receiver val)) val (if (= receiver 0) (loadv ROOTS R-GLOBALS) receiver))
 (def (js-receiver at)
-  (if (and (not (load8 JS-STRICT 0)) (js-header at 4)) (emit js-self 1 1 0)))
+  (if (and (not (load8 JS-STRICT 0)) (& (js-header at 4) READS-THIS)) (emit js-self 1 1 0)))
 ;; A function may use what is declared behind it. All such names get their registers first, the values stay in place: each `var` (not in `try`, a part
 ;; of the function around it), each function, and what the body's own block declares behind a function. Gives the note of its first function.
 (closed (js-names at part)
-  (let (args (name-of "arguments") start (place-kept PLACE)
+  (let (args (name-of "arguments") start (place-kept PLACE) uses (js-header at 4)
+        own (and (not part) (load8 (local (g F-LOCALS)) 0))
+        arg (if (and own (& uses READS-ARGS) (< (find args) (g F-LOCALS)))
+              (let (r (reg) i (new-local args r)) (s F-MANY r)))
         functions (rec go (n (js-header at 8) functions 0)
           (if (not n) functions
             (let (p (+ NOTES n) what (load4 p 4))
-              (do (if (= what NAMES-ARGUMENTS) (if (and (not part) (< (find args) (g F-LOCALS))) (let (r (reg) i (new-local args r)) (s F-MANY r)))
-                    (not (and part (or (= what NAMES-VAR) (= what NAMES-INNER))))
+              (do (if (not (and part (or (= what NAMES-VAR) (= what NAMES-INNER))))
                       (do (js-to-note p) (next)
                           (if (and (comes? '<name>') (< (find (token)) (g F-LOCALS))) (let (r (reg) i (new-local (token) r)) (constant r (val 0)) (born i)))))
                   (go (load4 p 8) (if (or functions (!= what NAMES-FUNCTION)) functions n)))))))
