@@ -739,6 +739,10 @@
   (and (>= at 0) (made-once c) (tests-again (row-op r)) (same-since (row-a r) at i 0)
        (or (fixed (row-b r)) (= (row-b r) (row-a r)) (same-since (row-b r) at i 0))))
 
+;; The comparison whose answer is only asked here if it is 0, or -1: then the opposite one is asked at once.
+(def (unlike-row op a b i)
+  (let (at (if (and (= op 36) (fixed b) (not (fixed a)) (= (constant-of b) 0) (not (alive a))) (made-row a) -1))
+    (if (and (>= at 0) (whole-test (its-op at)) (testable? a at (its-row at) i)) at -1)))
 ;; Testing a comparison against zero reverses the branch.
 (def (print-branch c when l i)
   (do (store8 ROW-AT-HAND 0 i)
