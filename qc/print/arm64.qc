@@ -640,7 +640,7 @@
         (ready a p s)))))))))
 ;; x24, x25 and x29 hold the table behind the table, and 32 and 64 KiB behind it.
 (def HALF-BIT 0) (def KEEPS-HALF 0)
-(def (half-again) 0)
+(def (half-again) 0) (def (call-answer ext) 0) (def (answer-loaded) 0)
 (def FREE-WORDS 0x04005feb)
 (def CELL-PLACES 0x1a0e05)     ; x5, x14, x26: no argument comes in them
 (def SPARE-WORDS 0x400a)

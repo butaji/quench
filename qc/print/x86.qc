@@ -256,6 +256,8 @@
 ;; And this one half of it in functions that keep it (see print.qc): the value 0 of Lua and JavaScript, what each whole number and its value differ by.
 (def KEEPS-HALF 13)
 (def HALF-BIT (<< 1 KEEPS-HALF))
+(def (call-answer ext) (do (b 0xff) (pair ext RAX) (put-text)))     ; where to is in the answer's register
+(def (answer-loaded) (do (mem 1 0x8b RAX 0) (put-text)))
 (def (half-again) (do (shift 7 KEEPS-HALF 1) (rr 0x8b KEEPS-HALF KEEPS-CONSTANT)))
 (def (is-half v) (and (= v (kept-half)) (keeps-half)))
 (def (kept-half) (>>> (kept-constant) 1))
