@@ -34,6 +34,7 @@
     (if (and program (= (fact-uses (fn-facts (fn open))) 0)) (user-note program SELFLESS))
     (if (and program (not (gets-code? program))) (unread-unpassed (fn open) (/ (- program (functions)) FN)))
     (if (> LANES 1) (laned (fn open)))
+    (compiler-away)   ; what mixes isn't needed while this is printed
     (print-code open program)
     (if (> LANES 1) (store8 LANED 8 0))
     (let (code (fn-code (fn open)))
