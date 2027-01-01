@@ -120,9 +120,8 @@
     ;; A literal on the right can settle equality by identity alone.
     (str? b) (if (or (one-letter? b) (not (str? a))) 0 (str-same a b))
     (plain-eq? b) 0
-    (not (and (table? b) (table? a))) (raw-equal a b)
-    (and (not JS) (facts-say F-EQ-OR-META a a)) (and (not (and (plain-meta? a) (plain-meta? b))) (tables-equal a b))
-    0))
+    (and (not JS) (facts-say F-EQ-OR-META a a) (table? b) (table? a)) (and (not (and (plain-meta? a) (plain-meta? b))) (tables-equal a b))
+    (raw-equal a b)))
 (def (lua-ne (a val) (b val)) (lua-flip (lua-eq a b)))
 ;; == with a literal on the right that is equal to nothing but itself (plain-eq?).
 (def (lua-same (a val) (b val)) (= a b))

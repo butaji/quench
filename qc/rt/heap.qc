@@ -347,7 +347,7 @@
 (rare (rows-parted)
   (let (rows (load8 (fn 1) 40) far (load8 (fn 1) 48))
     (if rows (do (store8 (fn 1) 40 0) (if (load8 PAGES-ALONE 0) 0 (do (mapped-by rows (- far (load4 (fn 1) 60)) PAGE) (mapped-by (load8 (fn 1) 16) (+ far (load4 (fn 1) 56)) PAGE)))))))
-(closed (collect want)
+(moves (collect want)
   (only-at-run)
   (rec go (i (load8 SOON-NOTED 0))
     (if i (let (p (+ SOON (- i 1)) next (- (load4 p 24) 1)) (clear-bytes p 32) (go next))))
