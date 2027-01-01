@@ -3,7 +3,7 @@
 
 benches/run.py [--quench DIR] [--language lua|js] [--write] [name ...]
 
-DIR holds the single `quench` binary for both Lua and JavaScript. The number is ns per step: the slope between a run and one three times as long, so that start and
+DIR holds the binary `quench`. The number is ns per step: the slope between a run and one three times as long, so that start and
 compiling don't count. C is the better one of gcc and clang. --write puts the numbers into benches/numbers/SYSTEM.tsv, for the named ones or all.
 """
 import argparse

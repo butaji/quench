@@ -1,0 +1,16 @@
+;; One program for all languages. Parse shared options once, then select the frontend from its source path.
+(either JS 0 1)
+(use "js/syntax.qc")
+(use "lua/compiler.qc")
+(use "js/lib.qc")
+(def (js-name? p)
+  (rec go (p p dot p)
+    (let (c (load1 p 0))
+      (if c (go (+ p 1) (if (= c '.') p dot)) (or (command? dot ".js") (command? dot ".mjs") (command? dot ".cjs"))))))
+;; `cost-args` removes the optional leading trace pair before mode and source parsing.
+(def (main args)
+  (let (sp (cost-args args) argc (load8 sp 0) cmd (if (> argc 1) (load8 sp 16) (usage))
+        aot (command? cmd "aot") no-jit (command? cmd "--no-jit") at (if (or aot no-jit) 2 1))
+    (if (or (>= at argc) (and aot (!= argc 4))) (usage))
+    (let (js (js-name? (load8 sp (* 8 (+ at 1)))))
+      (if js (other (quench sp aot no-jit at)) (quench sp aot no-jit at)))))

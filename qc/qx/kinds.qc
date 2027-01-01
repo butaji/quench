@@ -36,7 +36,7 @@
 (def (result-word n) (+ (first-word n) (fn-registers (fn n))))
 (def (plain-register? f r) (= (fact-kind (+ (fn-facts f) (* r FACT))) INT))
 (def (in-program? v) (u< (- v (table)) (<< 1 33)))
-(def (cell-word at)
+(rare (cell-word at)
   (rec go (i (& (* at 0x9e3779b97f4a7c15) (- MANY-CELLS 1)))
     (let (p (+ (load8 WORD-CELLS 0) (<< i 4)))
       (if (= (load8 p 0) at) (load8 p 8)

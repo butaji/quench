@@ -42,3 +42,18 @@ The countertest assigned the existing value, assigned nil to an existing key and
 | No-JIT | 524,000 | 580,000 | 397,600 | 572,000 | Rejected, +56,000 |
 
 The no-JIT trial is 8,000 instructions over its regression limit. The normal store needs one store; the candidate adds a list load, equality check and branch to every store. It increases the measured work in both modes, so the rule was rejected.
+
+## Fresh unified runtime at `b135a9bb5b`
+
+I bootstrapped `target/qx` from that checkout, then built `target/quench` from `qc/quench/linux.qc`. The exact operation counters pass the repeat-instruction regression ceilings: default 7,400,000 vs 7,600,000 and no-JIT 524,000 vs 572,000. Both still miss the tighter per-operation targets of 5,200,000 and 397,600 respectively. This is a regression-gate pass, not a target pass.
+
+The direct runner commands were:
+
+```sh
+PATH=/tmp/vg-trixie/usr/bin:$PATH VALGRIND_LIB=/tmp/vg-trixie/usr/libexec/valgrind \
+  python3 bench/operations.py target/quench --operation 'array write' --mode default
+PATH=/tmp/vg-trixie/usr/bin:$PATH VALGRIND_LIB=/tmp/vg-trixie/usr/libexec/valgrind \
+  python3 bench/operations.py target/quench --operation 'array write' --mode no-jit
+```
+
+On the matching `benches/round.py` probe, one store measured C 0.31, AOT 5.25, default 10.50, and no-JIT 39.75 Callgrind instructions. Its AOT machine code retains four same-address stores, each preceded by the list bound comparison and slow-path branch. Output matched across C, AOT, default and no-JIT for rounds 0, 1 and 200,000.

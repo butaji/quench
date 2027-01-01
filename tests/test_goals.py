@@ -46,7 +46,7 @@ class Goals(unittest.TestCase):
     @patch("budgets.subprocess.run")
     def test_build_counters(self, run):
         run.return_value.returncode = 0
-        command = ["qx", "--costs", "target/lua.trace", "lua/mac.qc", "quench"]
+        command = ["qx", "--costs", "target/lua.trace", "quench/mac.qc", "quench"]
         with patch.dict(BUILD, lua=(80, 40)), patch("builtins.print"):
             run.return_value.stderr = "100  instructions retired\n50  maximum resident set size\n"
             self.assertEqual(check_build(command, []), [])

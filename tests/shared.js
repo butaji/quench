@@ -23,3 +23,5 @@ function upTo(n) { var r = null; for (var i = 0; i < n; i++) r = new Cell(i, r);
 function turned(l) { var r = null; while (l !== null) { r = new Cell(l.head, r); l = l.tail; } return r; }
 function turnedOften(n) { var l = upTo(n), k = []; for (var i = 0; i < 400; i++) k.push(turned(l)); return k; }
 (function () { var s = 0, l = turnedOften(600)[9]; while (l !== null) { s += l.head; l = l.tail; } console.log(s); })();
+// A constant text that is searched: where it stands moves with the finished file.
+(function () { var t = '"ab"cd"efg"', o = []; for (var i = 0; i < 12; i++) o.push(t.indexOf('"', i)); console.log(o.join(" ")); })();

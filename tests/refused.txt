@@ -1,0 +1,8 @@
+var a = 1, b = 2; a b
+var a = 1 var b = 2
+var f = function() {}; f() { }
+var a = 1, b = 2; a "text" += b
+function f() { return 1 2 }
+for (;;) { break 1 }
+do { } while (0
+if (1) { } }

@@ -6,8 +6,8 @@ programs of [AWFY](https://github.com/smarr/are-we-fast-yet) in all three modes.
 ## Build and run
 
 QX is the universal QC compiler. Each Quench build includes only the printer and runtime for its host.
-On Apple Silicon, QX builds [the macOS entry](qc/lua/mac.qc) with ARM64 and Mach-O.
-On x86-64 Linux it builds [the Linux entry](qc/lua/linux.qc) with x86-64 and ELF.
+On Apple Silicon, QX builds [the macOS entry](qc/quench/mac.qc) with ARM64 and Mach-O.
+On x86-64 Linux it builds [the Linux entry](qc/quench/linux.qc) with x86-64 and ELF.
 Pass `--target <platform>` (`mac-arm64`, `linux-x86-64`, `linux-arm64`, or `mac-x86-64`) to cross-build
 `quench`, `qx`, or any QC entry (for example `target/qx --target linux-x86-64 quench OUT`).
 Missing host-native `qx-<platform>` cross-compilers are built beside `qx` on first use.
@@ -45,15 +45,17 @@ the interpreter. After enough misses the compiler widens the failing
 assumptions and replaces the native entry. AOT compiles all functions
 in the source file and includes the QC runtime in the executable. Code supplied
 later through `load` or `require` is compiled when loaded. On macOS the AOT
-command signs its output automatically. `target/qx FILE OUT` dispatches `.js`, `.mjs`, and `.cjs`
-inputs to JavaScript AOT and `.lua` inputs to Lua AOT; other suffixes are QC source files.
-It runs the adjacent `quench aot FILE OUT` for language source files.
+command signs its output automatically. `target/qx FILE OUT` compiles `.qc` files as QC.
+For other source paths it runs the adjacent `quench aot FILE OUT`, which uses
+the same source selection as the runtime.
 
 ## JavaScript subset
 
-`target/quench` runs both Lua and JavaScript front-ends. JavaScript is selected by `.js`, `.mjs`, or `.cjs` suffix.
-Both frontends use the same expression parser, register and scope management, closures, object storage,
-collector, interpreter, specialization and code generation. [JS rules](qc/js/syntax.qc) select the
+`target/quench` runs both Lua and JavaScript front-ends. Both use the same
+expression parser, register and scope management, closures, object storage,
+collector, interpreter, specialization and code generation. [Lua](qc/lua/grammar.qc) and [JS](qc/js/grammar.qc)
+are each one grammar written as data: words with their strength, and a rule for each part of a program. One small
+[reader](qc/grammar/read.qc) says what a rule does, and mix makes each parser from the two. The JS side has the
 tokens, operations and small library needed for the [examples](tests/basic.js).
 
 ```sh

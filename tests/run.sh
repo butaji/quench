@@ -57,7 +57,7 @@ if rebuild target/qx $seed qc/qx qc/mix qc/print qc/core; then
     rm -f target/qx-mac-arm64 target/qx-linux-x86-64 target/qx-linux-arm64 target/qx-mac-x86-64
 fi
 if rebuild target/quench target/qx qc; then
-    system_build target/qx --costs target/lua.trace "lua/$host.qc" target/quench.new
+    system_build target/qx --costs target/lua.trace "quench/$host.qc" target/quench.new
     finish target/quench.new quench
     mv target/quench.new target/quench
 fi
@@ -155,8 +155,10 @@ mixed 'rooms exceed their arena' '(room HUGE (<< 1 31)) (def (main sp) 0)'
 mixed 'an address meets a number' '(def (main sp) (load8 (<< (load8 sp 0) 3) 0))'
 mixed 'an address meets a number' '(room AT 8) (def (at) (load8 AT 0)) (def (main sp) (do (store8 AT 0 (own-of sp)) (>> (at) 3))) (def (own-of p) (+ p (load8 p 0)))'
 mixed 'an argument has another type' '(def (word (v val)) (int v)) (def (main sp) (word (load8 sp 0)))'
-printf '(own "print/%s-live.qc") (use "../tests/jones.qc")\n' "$host" >target/jones.qc
+printf '(def JS 0)\n(own "print/%s-live.qc") (use "../tests/jones.qc")\n' "$host" >target/jones.qc
 build ../target/jones.qc target/jones
+printf '(def JS 1)\n(use "js/syntax.qc")\n(own "print/%s-live.qc")\n(use "../tests/jones.qc")\n(use "js/lib.qc")\n' "$host" >target/jones-js.qc
+build ../target/jones-js.qc target/jones-js
 printf '(use "print/%s-live.qc") (use "../tests/check-proofs.qc")\n' "$host" >target/check-proofs.qc
 build ../target/check-proofs.qc target/check-proofs
 target/check-proofs ../tests/proofs.qc
@@ -165,7 +167,8 @@ build ../target/goals.qc target/check-goals
 target/check-goals
 (
 target/jones
-target/jones tests/args.js
+target/jones-js tests/args.js budget >target/args-js.bodies
+test -s target/args-js.bodies
 reject() {
     if target/jones reject "$1" 2>target/reject.log; then exit 1; fi
     grep -qx "$2" target/reject.log
@@ -197,6 +200,11 @@ done
 target/quench aot tests/args.js target/args-js
 check_output "JS arguments (no JIT)" "2 one" target/quench --no-jit tests/args.js one
 check_output "JS arguments (default)" "3 two" target/quench tests/args.js two three
+# What is no program is refused, one on each line.
+while IFS= read -r text; do
+    printf '%s\n' "$text" > target/refused.js
+    if target/quench target/refused.js >/dev/null 2>&1; then echo "accepted: $text" >&2; exit 1; fi
+done < tests/refused.txt
 check_output "JS arguments (aot)" "2 one" target/args-js one
 check_output "JS arguments (aot, changed)" "3 two" target/args-js two three
 cp tests/args.js target/args.mjs

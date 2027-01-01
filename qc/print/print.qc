@@ -1580,6 +1580,8 @@
 ;; Word V stands at AT as it is. If it is an address, with a tag above it or none, the image may move what lies there.
 (def (address-of-word v)
   (let (p (>> (<< v 16) 16)) (if (and (near (pointer p)) (or (= p v) (>= (>> v 48) 0xfff0))) (pointer p) 0)))
+;; A sum that takes off the address of an item, which a file moves: it stands by itself then, not as the number below 0.
+(rare (address-off? op b) (and (u< (- op 24) 2) (fixed b) (in-items (pointer (- 0 (constant-of b))))))
 (def (needs-whole b at v)
   (let (p (address-of-word v)) (if p (needs b at TO-WHOLE (- p (table))))))
 ;; A function's number as a constant is a need if it is used as a value somewhere and here by more than arithmetic, and so is the address of its record.
@@ -1607,7 +1609,7 @@
       (let (r (row-at (fn-rows f) i) op (row-op r)
             v (if (= op 0) (load8 (+ (fn-constants f) (* 8 (pool-place r))) 0) (and (= op 24) (fixed (row-a r)) (fixed (row-b r))) (+ (constant-of (row-a r)) (constant-of (row-b r))) 0)
             k (- v (fn FIRST-OWN)))
-        (if (u< k (* FN (- (made) FIRST-OWN))) (needs b 0 TO-VALUE (+ FIRST-OWN (/ k FN)))
+        (if (u< k (* FN (- (made) FIRST-OWN))) (let (g (+ FIRST-OWN (/ k FN)) to (fn g)) (if (or (fn-count to) (fn-code to)) (needs b 0 TO-VALUE g)))   ; the place where records begin names nobody
           (and (u< (- v FIRST-OWN) (- limit FIRST-OWN)) (if source (and (fn-rows (fn v)) (not (fn-facts (fn v)))) (or (& (fn-notes (fn v)) VALUE) (entry-only? (fn v)))) (or (load1 (reg-at (row-d r)) 23) (& (fn-notes (fn v)) FAMILY))) (needs b 0 TO-VALUE v))
         (go (+ i 1))))))
 

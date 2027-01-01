@@ -1,52 +1,93 @@
-# Unified front-end startup probe
+# Unified front-end startup and image profile
 
-The shared binary already builds both token-class tables in one QX-initialized
-2,048-byte room. This trial also builds the Lua and JavaScript library snapshots
-and their step tables at QX time. At startup, `select-source` chooses a snapshot
-from the source suffix, and `resumed` restores the language and active step
-base. The source classifier remains shared with QX and recognizes `.js`, `.mjs`
-and `.cjs`.
+This profile supersedes the earlier `a0f4f3f939` startup note. It was rebuilt
+from `b135a9bb5b` on Linux x86-64. The source has one Quench binary with the
+JavaScript and Lua front ends selected by the source path. The same executable
+ran both source files and generated both AOT programs.
 
-## Linux x86-64 results
+## Bootstrap and image sizes
 
-Both builds used an independent self-bootstrap from the same source revision,
-`a0f4f3f939`, with the seed producing `qx.0`, then `qx.0` producing the QX used
-to build Quench. The candidate adds the precomputed snapshots and step tables.
-No budgets changed.
+The seed produced `target/qx.0`; that executable produced the next QX, which
+built Quench from `quench/linux.qc`. The final QX and Quench images were
+589,824 B and 3,211,264 B. Quench generated a 52,416 B JavaScript AOT image and
+a 52,480 B Lua AOT image. All four AOT outputs printed the expected `1` or
+`lua` output when run.
 
-| Measure | Baseline | Precomputed candidate |
+The earlier profile reported a 3,149,824 B Quench image at `a0f4f3f939`. That
+number is historical and is not the image size for this newer source.
+
+## Startup and block traces
+
+The same tiny fixtures were used for both modes:
+
+```js
+console.log(1)
+```
+
+```lua
+print("lua")
+```
+
+| Mode | JavaScript | Lua |
 | --- | ---: | ---: |
-| Quench image | 3,489,792 B | 3,149,824 B |
-| `--no-jit` JavaScript `console.log(1)` Callgrind Ir | 181,235 | 7,537 |
-| `--no-jit` Lua `print("lua")` Callgrind Ir | 4,785 | 4,792 |
-| Existing x86-64 image limit | 2,424,832 B | 2,424,832 B |
+| `--no-jit` output | `1` | `lua` |
+| `--no-jit` Callgrind instructions | 7,337 | 4,699 |
+| `--blocks` printed code blocks | 28 | 12 |
+| `--blocks` printed code bytes | 14,985 | 6,985 |
 
-The candidate removes 339,968 image bytes and 173,698 Ir from the tiny JavaScript
-startup. Lua adds 7 Ir. The candidate remains 724,992 bytes above the existing
-image limit; the baseline was 1,064,960 bytes above it.
+The `--blocks` files contain the normal cost events plus raw instruction bytes.
+They did not contain event-10 name records for these two source fixtures, so
+those traces do not identify individual `STEPS` and `STEPS-JS` functions.
 
-The candidate passes the core proof cases, Python suite, guards, Jones projection
-checks, source dispatch in all three modes, and Lua/JavaScript no-JIT and AOT
-smoke runs. The full suite reports the same existing row-visit budget misses as
-the baseline for Bounce, Storage, JSON, DeltaBlue and Mandelbrot. The trial keeps
-the QX-precomputed snapshots and step tables because it improves JavaScript
-startup and image size without a new budget failure. The remaining image excess
-still needs a separate size reduction.
+The QX build cost trace for `quench/linux.qc` reports 5,118 initial functions,
+3,134,568 initial visits, 478,375 initial rows, and 265,807 initial registers.
+It opens 2,798 functions with 796,325 visits, 403,668 rows, and 225,637
+registers. Printed and reached blocks total 1,581,486 text bytes, 1,621,352
+block bytes, 34,001 relocations, and 39,866 data bytes.
 
-## Integration validation at `9034566e93`
+A private single-value `either JS 0 0` build measured 2,756,608 B, 454,656 B
+smaller than the dual-value Quench. It still printed `lua` for the Lua fixture,
+and failed the JavaScript fixture because the JavaScript library mode was
+removed. Its QX `--blocks` trace had 5,189 name records, 2,463 printed blocks, and
+1,419,802 text bytes, compared with 5,571 name records, 2,798 printed blocks,
+and 1,581,486 text bytes for the dual-value build. The step
+family had 514 `STEPS` records, 89,668 open rows, and 343,476 text bytes in the
+single-value build; the dual build had 488 records, 84,476 open rows, and
+320,244 text bytes. This indicates the binary size reduction came from the
+other front-end work, not a smaller step family. The probe was reverted; the
+shipped image remains the dual-language build above.
 
-After factoring the per-language step initializer and snapshot saver around a
-single language index, the Linux x86-64 `target/quench` image is 3,153,920 B.
-The existing 2,424,832 B limit is unchanged. All 14 AWFY programs returned
-their expected output in no-JIT, default, and AOT modes. No-JIT used the suite's
-short-run counts, including CD's `10 1`; default and AOT used each workload's
-full count. The eight JavaScript V8 compatibility workloads also passed all
-three modes.
+## Step-family sharing probe
 
-`python3 benches/rice.py --check` passes. `tests/run.sh` still exits on the
-existing budget checks: Mandelbrot function #5 is 455,863 visits against
-440,155, shared function #19 is 129,741 against 129,026 for Storage, Bounce,
-DeltaBlue and JSON, and default array-write is 9,000,000 instructions against
-7,600,000. The remaining tests below those exits, including system image and
-operation diagnostics, were not covered by that full-suite run. The standalone
-AWFY output checks above cover workload correctness only, not those budgets.
+The actual QX build trace comes from `target/qx --blocks target/full.blocks
+quench/linux.qc target/quench`. It contains named records, unlike `--blocks`
+traces from the two tiny source fixtures. The dual-language image has 488
+`STEPS`-named records. Their open pass accounts for 84,476 rows, and their
+printed bodies total 320,244 text bytes, 327,920 block bytes, and 3,019
+relocations. The largest body is 8,958 text bytes and 1,974 open rows.
+
+I compared the emitted instruction bytes for those 488 bodies. There are 56
+identical-byte groups, covering 118 records and 6,978 repeated text bytes, but
+most groups have relocations or extra data. Only four groups (eight records)
+have no relocations and no extra data, for 288 bytes of exact safe sharing.
+That ceiling is too small to justify changing the family or its relocation
+handling, so the deduplication probe was rejected.
+
+## Integrated validation
+
+At the merged source checkpoint, all 14 AWFY workloads passed output checks
+in no-JIT, default, and AOT modes. The eight JavaScript compatibility workloads
+passed in all three modes. `python3 benches/rice.py --check` passed. The full
+suite reached the final image-size check and failed only because `target/quench`
+was 3,211,264 B against the unchanged 2,424,832 B limit, an excess of
+786,432 B. Operation and workload budget checks completed before that failure.
+
+## Earlier integration record (`e09d16ecc0`)
+
+The pre-merge integration trial measured a 3,153,920 B Quench image after
+factoring the frontend step initializer and snapshot saver. Its full suite
+reported Mandelbrot function #5 at 455,863 visits against 440,155, shared
+function #19 at 129,741 against 129,026 for Storage, Bounce, DeltaBlue and
+JSON, and default array-write at 9,000,000 instructions against 7,600,000.
+This record is retained as history; the current unified architecture profile
+above supersedes its source and results.

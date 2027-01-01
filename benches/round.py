@@ -41,7 +41,7 @@ def build():
         if not runtime.exists() or runtime.stat().st_mtime < max(qx.stat().st_mtime, *(file.stat().st_mtime for file in sources)):
             temporary = shared / f"quench.{os.getpid()}.new"
             try:
-                subprocess.run([qx, "lua/linux.qc", temporary], cwd=root, check=True)
+                subprocess.run([qx, "quench/linux.qc", temporary], cwd=root, check=True)
                 os.replace(temporary, runtime)
             finally:
                 temporary.unlink(missing_ok=True)
