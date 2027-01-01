@@ -525,7 +525,7 @@
 ;; Item I of a constructor makes the list so long, whatever is missing in front of it, if no key of its own stands behind that.
 (def (item-put (t val) i (v val))
   (let (list (list-of t))
-    (if (and (>= i (load4 list 8)) (roomy? list (+ i 1)) (not (keys-ahead? list))) (list-end-in list i v) (raw-set t (list-key i) v))))
+    (if (and (>= i (load4 list 8)) (roomy? list (+ i 1)) (not (keys-ahead? list))) (list-end-in list i v) (rarely (list-beyond t i (list-key i) v)))))
 (def (lua-cell (w val)) val (let (v (at-hand w) c (allocate K-VALS 1 16 16)) (do (store8 c 8 v) c)))
 (def (lua-closure f ups) val
   (let (listed (& (fn-notes (fn f)) LISTED) kind (if listed K-LISTED K-FN) bytes (up-word ups)
