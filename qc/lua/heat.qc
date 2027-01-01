@@ -222,9 +222,11 @@
 ;; How many entries or rounds pay for one row that mix walks. That takes about 200 ns in JavaScript, whose operations open into more, and a round gains some 30.
 (def ROUNDS-PER-VISIT 12)
 (def (price-of f) (* (if JS ROUNDS-PER-VISIT 1) (entry-cost (fn-count f))))
+;; Price and score are rounds; unspent is visits, so convert the full price with WALKED-PER-ROUND.
+(def (pending-price p f) (<< (price-of f) (min (load1 p CHANGED) 2)))
 (def (pays-now? n)
   (let (p (prof n))
-    (> (unspent p) (* WALKED-PER-ROUND (<< (price-of (fn n)) (min (load1 p CHANGED) 2))))))
+    (> (unspent p) (* WALKED-PER-ROUND (pending-price p (fn n))))))
 ;; Between two looks at a function nothing is decided: so many of its calls are scored at once and then only counted, down to 0.
 (def (uncounted-of p) (load1 p CALLS-LEFT))
 (closed (uncounted? n)
@@ -233,7 +235,7 @@
       (uncounted-of p) 1
         (let (stable (and (>= (load1 p 0) 3) (>= (load1 p QUIET) 2))
               look (if stable 255 (- (- (<< 1 WATCH-BITS) 2) (& (+ score (>> score (+ WATCH-BITS 1))) (- (<< 1 WATCH-BITS) 1))))
-              pays (- (<< (price-of f) (min (load1 p CHANGED) 2)) score)
+              pays (- (pending-price p f) score)
               calls (if (<= (unspent p) 0) look (min look pays)))
           (if (> calls 1) (do (scored! n calls) (store1 p CALLS-LEFT calls) 1) 0)))))
 (rare (counting-ends n (f val)) (do (store1 (prof n) CALLS-LEFT 0) (notes-of f)))
