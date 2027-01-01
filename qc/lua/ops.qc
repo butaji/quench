@@ -38,15 +38,16 @@
     (arithmetic A-SUB a b)))
 (def (lua-mul (a val) (b val)) val (times 1 a b))
 (rare (times-seldom (a val) (b val)) val
-  (if (and JS (small? a) (float? b)) (num-val (f* (float (int48 a)) (num-of b)))
-    (and JS (float? a) (small? b)) (num-val (f* (num-of a) (float (int48 b))))
-    (and JS (ints? a b)) (js-times 1 (int-of a) (int-of b)) (js-mixed 1 a b)))
+  (if (and JS (ints? a b)) (js-times 1 (int-of a) (int-of b))
+    (and JS (small? a) (float? b)) (num-val (f* (float (int48 a)) (num-of b)))
+    (and JS (float? a) (small? b)) (num-val (f* (num-of a) (float (int48 b)))) (js-mixed 1 a b)))
+(def SHORT-FACTOR (<< 1 23))   ; the product of two such is a whole number of 48 bits, and its nought has no sign
 (def (times signed (a val) (b val)) val
   (if (fraction? a b) (in-fractions A-MUL a b)
     ;; Of numbers that nothing is known of, short whole ones are told by one test; all others than fractions are seldom, as is nought.
     (and JS (unseen? a b))
-      (let (i (int48 a) j (int48 b) r (* i j))
-        (if (and (u< (| (+ i HALF-WORD) (+ j HALF-WORD)) (* 2 HALF-WORD)) (small? (int-word r)) (or (not signed) (!= r 0))) (int-word r)
+      (let (i (int48 a) j (int48 b))
+        (if (u< (| i j) SHORT-FACTOR) (int-word (* i j))
           (let (x (f* (num-of a) (num-of b))) (if (f<= x x) (num-val x) (times-seldom a b)))))
     (and JS (ints? a b)) (js-times signed (int-of a) (int-of b))
     (and JS (small? a) (float? b)) (num-val (f* (float (int48 a)) (num-of b)))
