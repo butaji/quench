@@ -128,7 +128,7 @@
       (rec go (r (steps-of f) n 0)
         (let (next (step-after r) op (row-does r))
           (if (and (= op tells-place) (= n p)) (rec on (r next) (case (row-does r) (told-arg told-given told-tail) (on (+ r ROW)) r))
-            (go next (if (= op O-NUMBER) (pool-place r) (= op O-CONST) (int-of-or-0 (loadv (target-of f r) 0)) 0))))))))
+            (go next (if (= op O-NUMBER) (- (pool-place r) (<< 1 31)) (= op O-CONST) (int-of-or-0 (loadv (target-of f r) 0)) 0))))))))
 ;; The functions that have steps, from the last one on: 0 behind the first. A finished program brought others, without rows, that lie in front of all it has read.
 (closed (walked-below n)
   (let (n (- n 1))
