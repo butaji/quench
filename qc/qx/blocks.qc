@@ -38,7 +38,7 @@
 (def MOST-FREQUENT 36)
 (def (leaf-rows looping) (if looping MOST-FREQUENT MOST-STRAIGHT))
 (def (bound-rows looping) (if looping MOST-FREQUENT 18))
-(def (frequent-rows own around) (if (>= own around) MOST-FREQUENT (max 8 (/ (* 22 own) around))))
+(def (frequent-rows own around) (if (>= own around) MOST-FREQUENT (max 8 (/ (* MOST-FREQUENT own) around))))
 
 ;; Version limits and the minimum score for compiling a block.
 (def MOST-VERSIONS 64)  ; versions per function

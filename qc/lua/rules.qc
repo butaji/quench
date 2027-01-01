@@ -167,7 +167,13 @@
         ;; Link a site only once, even when its callee changes. Zero means unlinked, one ends the list.
         (if (not (load4 p 24)) (do (store4 p 24 (+ (load8 SOON-NOTED 0) 1)) (store8 SOON-NOTED 0 (+ (- p SOON) 1)))))))
 ;; In JavaScript every call counts only the first, so it can wait for the caller of the caller.
-(def (takes-over? op (f val)) (and (or JS (& (- op lua-one-0) 1)) (remembers? op) (= (kind-of f) K-FN) (or (walks? (fn (number-of f))) (only-counted? f))))
+(def (takes-over? op (f val))
+  (and (or JS (& (- op lua-one-0) 1)) (remembers? op) (= (kind-of f) K-FN)
+       (let (n (number-of f) body (fn n))
+         (or (walks? body)
+             (and (load8 COUNTS 0)
+                  (let (p (prof n) left (uncounted-of p))
+                    (if (> left 1) (do (store1 p CALLS-LEFT (- left 1)) 1) (only-counted? f))))))))
 (late (taken-over at (f val) (a val) (b val) (c val) (d val) (e val) (g val))
   (let (body (fn (number-of f)))
     (do (top-moves (frame-end (frame-begun at f a b c d e g) body)) (first-step (steps-of body) at body))))
