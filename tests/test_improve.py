@@ -16,6 +16,71 @@ SPEC.loader.exec_module(improve)
 
 
 class ImproveTests(unittest.TestCase):
+    def test_measure_checks_exact_startup_bytes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            where = Path(directory)
+            (where / "target").mkdir()
+            for name in ("quench", "measure-js"):
+                (where / "target" / name).touch()
+            extra_space = subprocess.CompletedProcess([], 0, stdout=b"1 \n")
+            with patch.object(improve, "run", return_value=extra_space), patch.object(
+                improve, "callgrind", return_value=100
+            ):
+                with self.assertRaisesRegex(RuntimeError, "output mismatch"):
+                    improve.measure(where, "js")
+
+    def test_holdout_rejects_no_extra_work(self):
+        with tempfile.TemporaryDirectory() as directory:
+            where = Path(directory)
+            (where / "target").mkdir()
+            with patch.object(improve, "run"), patch.object(
+                improve, "check_output"
+            ), patch.object(improve, "callgrind", return_value=100):
+                with self.assertRaisesRegex(RuntimeError, "invalid holdout counts"):
+                    improve.holdout(where)
+
+    def test_startup_and_holdout_only_guard_the_score(self):
+        def costs(size=100, startup=100, rss=100):
+            return {
+                "quench_bytes": size,
+                "aot_bytes": {"js": 100},
+                "aot_build_instructions": {"js": 100},
+                "fixture_instructions": {"js/aot": 100},
+                "peak_rss_kib": {"js/aot": 100},
+                "startup_instructions": {"js/aot": startup},
+                "startup_peak_rss_kib": {"js/aot": rss},
+            }
+
+        for sample, delta, expected in (
+            (costs(startup=50), None, "measured-rejected"),
+            (costs(size=90, startup=102), None, "measured-rejected"),
+            (costs(size=90, rss=106), None, "measured-rejected"),
+            (costs(size=90), 102, "measured-rejected"),
+            (costs(size=90, rss=104), 101, "review-ready"),
+        ):
+            with self.subTest(
+                sample=sample, delta=delta
+            ), tempfile.TemporaryDirectory() as d:
+                state = {
+                    "baseline": dict(costs(), holdout_delta={"js/aot": 100}),
+                    "active": {"id": "abc", "rule": "x + 0 => x", "measures": sample},
+                    "proposals": [],
+                    "results": [],
+                }
+                with patch.object(improve, "WORK", Path(d)):
+                    improve.evaluate_candidate(state, "abc", sample, "base")
+                    if delta is not None:
+                        self.assertEqual(state["phase"], "candidate-holdout")
+                        self.assertFalse(state["proposals"])
+                        with patch.object(
+                            improve, "holdout", return_value={"js/aot": delta}
+                        ):
+                            improve.step(state, ROOT / "target/qx", "base")
+                    self.assertEqual(state["results"][0]["status"], expected)
+                    self.assertEqual(
+                        "best_candidate" in state, expected == "review-ready"
+                    )
+
     def test_patch_is_one_rule_and_does_not_edit_source(self):
         before = (ROOT / improve.RULES).read_text()
         patch_text = improve.patch_text("x + 0 => x")

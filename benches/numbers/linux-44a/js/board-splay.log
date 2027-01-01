@@ -1,0 +1,22 @@
+   [55ms]  bundle  1 module
+   [28ms]   check  691 lines
+  [191ms] compile  /tmp/quench-eqpairs-44a/target/tmpa43kf9ty/splay.bun-aot  71.0 MB
+         build id  9a5a140d72d09c697b29174c2342bf3c
+splay no-jit ok run 58.45 ms
+splay-js-no-jit ref1 /tmp/js-runtimes-9bf7/node/bin/node --jitless start-ns=725604 limit=12209914.5 remove=0 run-ns=59813834 limit=84170582 remove=0 rss-bytes=37998592 limit=29128704 remove=8869888
+splay-js-no-jit ref2 /tmp/js-runtimes-9bf7/quickjs/qjs start-ns=725604 limit=1038380.25 remove=0 run-ns=59813834 limit=252518591.5 remove=0 rss-bytes=37998592 limit=37388288 remove=610304
+splay-js-no-jit ref3 env BUN_JSC_useJIT=0 /tmp/js-runtimes-9bf7/bun/bun-linux-x64/bun start-ns=725604 limit=3887404.5 remove=0 run-ns=59813834 limit=91461840.5 remove=0 rss-bytes=37998592 limit=11157504 remove=26841088
+splay-js-no-jit init-rss-bytes=499712 limit=11157504 remove=0
+splay default ok run 57.41 ms
+splay-js-default ref1 /tmp/js-runtimes-9bf7/node/bin/node start-ns=555348 limit=12078766.5 remove=0 run-ns=82300348 limit=67928678.5 remove=14371669.5 rss-bytes=38682624 limit=30983168 remove=7699456
+splay-js-default ref2 /tmp/js-runtimes-9bf7/bun/bun-linux-x64/bun start-ns=555348 limit=3540786 remove=0 run-ns=82300348 limit=47967357.5 remove=34332990.5 rss-bytes=38682624 limit=14113792 remove=24568832
+splay-js-default body-run-ns=81745000 limit=47967357.5 remove=33777642.5
+splay-js-default init-run-ns=555348 limit=47967357.5 remove=0
+splay-js-default init-rss-bytes=634880 limit=14113792 remove=0
+splay aot ok first 11.76 ms build 0.259 s
+splay aot start 0.122 ms run 10.595 ms peak 25348 KiB image 135536 bytes
+splay-js-aot ref1 /tmp/board-d13/splay-dynamic start-ns=122455 limit=982992.75 remove=0 run-ns=10595415 limit=11217112.5 remove=0 rss-bytes=25956352 limit=28213248 remove=0
+splay-js-aot ref2 /tmp/board-d13/splay-static start-ns=122455 limit=294744.75 remove=0 run-ns=10595415 limit=19193809.5 remove=0 rss-bytes=25956352 limit=27644928 remove=0
+splay-js-aot ref3 /tmp/quench-eqpairs-44a/target/tmpa43kf9ty/splay.bun-aot start-ns=122455 limit=1859654.25 remove=0 run-ns=10595415 limit=16410628 remove=0 rss-bytes=25956352 limit=36630528 remove=0
+
+# task-exit=1 workload=splay

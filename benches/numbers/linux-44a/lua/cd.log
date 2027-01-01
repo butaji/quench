@@ -1,0 +1,22 @@
+mode     program      start ms            x      run ms                x      peak KiB             x
+cd-no-jit ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/cd.lua start-ns=472082 limit=911191.5 remove=0 run-ns=441249243 limit=658842664 remove=0 rss-bytes=3702784 limit=4076544 remove=0
+cd-no-jit ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit -joff target/awfy/cd.lua start-ns=472082 limit=914323.5 remove=0 run-ns=441249243 limit=492073028 remove=0 rss-bytes=3702784 limit=4497408 remove=0
+no-jit   cd              0.47 /    1.21  0.39 +      441.2 /   984.1  2.23 +       3616 /    5308  0.68 +
+no-jit   start 0.39x, 1 of 1; speed 2.23x, 1 of 1; memory 0.68x, 1 of 1
+3 of 3 met
+
+mode     program      start ms            x      run ms                x      peak KiB             x
+cd-default ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/cd.lua start-ns=597932 limit=892616.25 remove=0 run-ns=135229505 limit=654808800.5 remove=0 rss-bytes=4726784 limit=4021248 remove=705536
+cd-default ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit target/awfy/cd.lua start-ns=597932 limit=907398 remove=0 run-ns=135229505 limit=323815794.5 remove=0 rss-bytes=4726784 limit=10478592 remove=0
+cd-default init-rss-bytes=643072 limit=4021248 remove=0
+default  cd              0.60 /    1.19  0.50 +      135.2 /   647.6  4.79 +       4616 /    5236  0.88 -
+default  start 0.50x, 1 of 1; speed 4.79x, 1 of 1; memory 0.88x, 0 of 1
+2 of 3 met
+
+mode     program      start ms            x      run ms                x      peak KiB             x
+cd-aot ref1 /tmp/quench-runtimes/awfy-cpp-validation-final/cd start-ns=89485 limit=607703.25 remove=0 run-ns=19255944 limit=10913790 remove=8342154 rss-bytes=1048576 limit=1704960 remove=0
+cd-aot body-run-ns=19166459 limit=10913790 remove=8252669
+cd-aot init-run-ns=89485 limit=10913790 remove=0
+aot      cd              0.09 /    0.81  0.11 +       19.3 /    21.8  1.13 -       1024 /    2220  0.46 +
+aot      start 0.11x, 1 of 1; speed 1.13x, 0 of 1; memory 0.46x, 1 of 1
+2 of 3 met
