@@ -246,7 +246,10 @@
 (def (val-shape (v val)) (if (= v 0) 8 (float? v) 1 (small? v) 2 (table? v) 4 ANY-SHAPE))
 (closed (wide-enough (l val) shapes) val
   (let (old (load8 l 72) all (| old shapes))
-    (if (= all old) l (>= old 0) (do (store8 l 72 all) l)
+    (if (= all old) l
+      (>= old 0)
+        (let (n (keys-count l) mask (if (and (> n 0) (<= n SHAPED) (= (load8 l 88) 0)) (- (<< 1 (shape-at (+ n 1))) 1) 0))
+          (store8 l 72 (if (and mask (= (& all mask) mask)) -1 all)) l)
       (loadv l 96) (wide-enough (loadv l 96) shapes)
       (let (r (layout-twin l)) (do (store8 r 72 (& all (- LOWEST 1))) (store8 l 96 r) r)))))
 ;; one with the same keys in the same places
@@ -270,7 +273,12 @@
 ;; a layout with the first n keys of l and room for more
 ;; A layout that comes from l asks for shapes if l does: all come from the empty one, and who wants them says it there. What stood in the tables made so far isn't known.
 (def (shapes-on) (store8 (loadv ROOTS R-EMPTY) 72 NO-SHAPES))
-(def (shapes-from (l val)) (let (s (load8 l 72)) (if (= s -1) (if (= (load8 (loadv ROOTS R-EMPTY) 72) -1) -1 (- LOWEST 1)) (& s (- LOWEST 1)))))
+(def (shapes-from (l val))
+  (let (s (load8 l 72))
+    (if (= s -1)
+      (if (= (load8 (loadv ROOTS R-EMPTY) 72) -1) -1
+        (| NO-SHAPES (- (<< 1 (shape-at (+ (min (keys-count l) SHAPED) 1))) 1)))
+      (& s (- LOWEST 1)))))
 (closed (layout-copy (l val) n room own) val
   (let (r (new-layout n room own) from (keys-of l))
     (store4 r 20 (load4 l 20))   ; the same lies behind the slots of its table
