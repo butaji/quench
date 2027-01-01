@@ -1,528 +1,324 @@
 #!/usr/bin/env python3
-"""Discover, prove and measure reviewable mix rules without changing source.
+"""Lets mix improve itself. Nothing but the definition of the language and of its interpreter is needed: no program that somebody wrote, and nobody's goal.
 
-Run repeatedly; each call advances persisted work. A manually accepted patch
-changes the source fingerprint and starts discovery again from that state.
+benches/improve.py [--seconds N] [--keep] [--forget] [--judge CHANGE] [--part I/N] [--from FOLDER]      (again and again, until it says that nothing is left)
+
+What mix knows is data: the lines of IDENTITIES (mix/rules.qc), and the numbers that say how far it goes (PLACES). A change is one more line or another number.
+Lines come from kit/find.qc: it mixes the interpreter, and searches for all that is left of it whether there is a cheaper way to write it.
+The judge is the definition as well: benches/probes.py makes programs of it, and what they print without machine code is what they have to print with it.
+Each change is tried alone in a tree of its own: qx is built with it, by that qx quench, and by that quench the programs. It is good if
+- tests/check-proofs.qc finds no number against it, nothing of the interpreter is left (tests/jones.qc), and each program prints what it must in each mode,
+- the COSTS together get less: bytes, building, start, memory, the interpreter, and the work of the programs, finished and by default, count the same,
+- none of these gets worse by more than MOST_LOST, and no single program by more than MOST_ONE or MOST_ONCE.
+Each good one is a patch in target/improve/proposals, with its numbers. With --keep the best is put into qc, and the others are tried again on top of it; then there are
+new things left, so all begins anew. Where a round keeps nothing, no change of this kind helps any more. What remains then is told by benches/limit.py: how much of what
+the programs do is needless, and the list of the facts that are missing for it. These need work on a definition.
+What was tried stands in target/improve/tried.txt, as long as no source changes but by --keep. Then run tests/run.sh, which guards the goals, and commit.
+Instructions are counted (Callgrind), so what else runs doesn't matter. What the time cuts off stays untried.
 """
-
-import argparse, difflib, hashlib, json, math, re, shutil, subprocess, sys, time
+import argparse
+import hashlib
+import json
+import math
+import os
+import re
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 root = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(root / "bench"))
+sys.path[:0] = [str(root / "bench"), str(root / "benches")]
+import probes
 from callgrind import run_callgrind
 
-WORK, RULES = root / "target/improve", "qc/mix/rules.qc"
+WORK = root / "target/improve"
+PROGRAMS = 320
+RUNS = {"interpreter": (20, 1000), "work": (100, 6000), "default": (1500, 6000), "start": (0, 0), "start no-jit": (0, 0)}      # rounds, and how deep the stack goes first
+SOME = 16               # where a run compiles: each so many-th program stands for the others
+SAMPLE = 8              # a change that is worse with each so many-th program isn't asked what it does to the others
+SHORT = 5               # and a program in its first run: what takes longer isn't asked at all
+JOB = 50                # seconds that one process may take
+MOST_LOST = 1.005       # of a whole group
+MOST_ONE = 1.02         # of one program: what it does when it runs
+MOST_ONCE = 1.1         # of one program: what is done once for it, and the pages that it happens to touch
+ONCE = ("building", "memory")
+LEAST_WON = 20          # millionths
+PAGES = 0.08            # memory comes in pages, and which of them a start touches changes with the place of everything: what is nearer is the same
+RULES = "qc/mix/rules.qc"
 END = '")\n;; The text in front of `=>`'
-FIX = {
-    "lua": ("tests/cells.lua", "tests/cells.txt", "print(1)\n"),
-    "js": ("tests/call-effects.js", "tests/call-effects.txt", "console.log(1);\n"),
-}
-VERSION, DEADLINE = 4, 0
-RSS_NOISE, MAX_LOST, LEAST_WON = 0.05, 1.01, 20
+PLACES = ["qc/qx/blocks.qc", "qc/on/x86-64.qc", "qc/mix/mix.qc", "qc/print/print.qc", "qc/lua/ahead.qc"]
+NUMBER = re.compile(r"\(def ((?:MOST|FEW|WORTH|LONG|LEAST)[A-Z-]*) (\d+)\)")
+STEPS = [0.5, 0.8, 1.25, 2]
+DEADLINE = math.inf
 
 
-def run(argv, cwd, timeout=30, *, text=True):
+class Late(Exception):
+    """The time of the whole run is over: that says nothing about the change."""
+
+
+def within(seconds, job):
+    """Runs job with so many seconds, or as many as are left."""
     left = DEADLINE - time.monotonic()
-    if DEADLINE and left <= 0:
-        raise subprocess.TimeoutExpired(argv, 0)
-    done = subprocess.run(
-        list(map(str, argv)),
-        cwd=cwd,
-        capture_output=True,
-        text=text,
-        errors="replace" if text else None,
-        timeout=min(timeout, left) if DEADLINE else timeout,
-    )
+    try:
+        if left > 0:
+            return job(min(seconds, left))
+    except subprocess.TimeoutExpired:
+        if left >= seconds:
+            raise ValueError(f"takes more than {seconds} seconds") from None
+    raise Late
+
+
+def call(command, folder, seconds=JOB):
+    done = within(seconds, lambda left: subprocess.run(list(map(str, command)), cwd=folder, capture_output=True, text=True, errors="replace", timeout=left))
     if done.returncode:
-        output = done.stderr + done.stdout
-        if not text:
-            output = output.decode(errors="replace")
-        output = output[-350:].strip()
-        raise RuntimeError(
-            f"{list(map(str, argv))} failed with exit {done.returncode}: {output}"
-        )
+        raise ValueError(f"{Path(command[0]).name} {Path(command[-1]).name} ends with {done.returncode}: {(done.stderr or done.stdout)[-200:].strip()}")
     return done
 
 
-def fingerprint(bootstrap):
-    files = list((root / "qc").rglob("*.qc")) + [
-        root / p
-        for p in (
-            "tests/jones.qc",
-            "tests/proofs.qc",
-            "tests/check-proofs.qc",
-            "benches/improve.py",
-            "benches/peak.c",
-            "bench/callgrind.py",
-        )
-    ]
-    files.extend(root / fixture for pair in FIX.values() for fixture in pair[:2])
-    h = hashlib.sha256()
-    for f in sorted(files):
-        h.update(str(f.relative_to(root)).encode())
-        h.update(f.read_bytes())
-    h.update(bootstrap.read_bytes())
-    h.update(sys.platform.encode())
-    return h.hexdigest()
+def bytes_in(file):
+    """What of a program is code and data, without what only fills its pages."""
+    data = file.read_bytes()
+    at, n = struct.unpack_from("<Q", data, 32)[0], struct.unpack_from("<H", data, 56)[0]
+    return sum(struct.unpack_from("<Q", data, at + 56 * i + 32)[0] for i in range(n))
 
 
-def stage(where, rule=None):
-    where.mkdir(parents=True, exist_ok=True)
-    shutil.copytree(root / "qc", where / "qc", dirs_exist_ok=True)
-    shutil.copytree(root / "tests", where / "tests", dirs_exist_ok=True)
-    if rule:
-        p = where / RULES
-        text = p.read_text()
-        if rule in text or END not in text:
-            raise RuntimeError("rule already present or insertion point changed")
-        p.write_text(text.replace(END, rule + "\n" + END, 1))
+def printed(command, seconds=JOB):
+    """All that it prints, but for where something lies, which is nobody's business. None: it ends with an error."""
+    done = within(seconds, lambda left: subprocess.run(list(map(str, command)), capture_output=True, timeout=left))
+    return None if done.returncode else re.sub(r"0x\w+", "", done.stdout.decode("latin1"))
 
 
-def build_qx(where, bootstrap):
-    (where / "target").mkdir(exist_ok=True)
-    run([bootstrap, "qx/main.qc", "target/qx"], where, 45)
+def counted(command, expected):
+    """Its instructions, or None where only Valgrind can't run it."""
+    done = within(JOB, lambda left: run_callgrind([str(c) for c in command], "/dev/null", timeout=left))
+    found = re.search(r"Collected : (\d+)", done.stderr)
+    if done.returncode == 0 and found and re.sub(r"0x\w+", "", done.stdout).encode() == expected.encode("latin1").decode("utf8", "replace").encode():
+        return int(found[1])
+    if printed(command) != expected:
+        raise ValueError(f"{' '.join(Path(c).name for c in map(str, command))} goes wrong")
 
 
-def build_quench(where):
-    run([where / "target/qx", "quench/linux.qc", "target/quench"], where, 35)
+def memory(command):
+    """The most that it held, in KB."""
+    return min(int(call([WORK / "peak", *command], root).stdout.split()[-1]) for _ in range(3))
 
 
-def verify(where):
-    qx, q = where / "target/qx", where / "target/quench"
-    (where / "target/check-proofs.qc").write_text(
-        '(use "print/linux-live.qc") (use "../tests/check-proofs.qc")\n'
-    )
-    run([qx, "../target/check-proofs.qc", "target/check-proofs"], where, 20)
-    run([where / "target/check-proofs", "../tests/proofs.qc"], where, 20)
-    (where / "target/jones.qc").write_text(
-        '(def JS 0) (def HEARS 0) (own "print/linux-live.qc") (use "../tests/jones.qc")\n'
-    )
-    run([qx, "../target/jones.qc", "target/jones"], where, 20)
-    run([where / "target/jones"], where, 20)
-    for lang, (src, expected, _) in FIX.items():
-        source, want = where / src, (where / expected).read_bytes()
-        image = where / "target" / f"smoke-{lang}"
-        run([q, "aot", source, image], where, 20)
-        for cmd in modes(q, source, image).values():
-            check_output(cmd, where, want)
+def applied(tree, change):
+    kind, what = change.split(" ", 1)
+    if kind == "patch":
+        return call(["patch", "-p1", "-i", Path(what).resolve()], tree)
+    if kind == "rule":
+        file, old, new = RULES, END, what + "\n" + END
+    else:
+        file, name, value = what.split()
+        old = re.search(rf"\(def {name} \d+\)", (tree / file).read_text())[0]
+        new = f"(def {name} {value})"
+    text = (tree / file).read_text()
+    (tree / file).write_text(text.replace(old, new, 1))
 
 
-def discover(where):
-    run([where / "target/qx", "kit/find.qc", "target/find"], where, 20)
-    lines = run(
-        [where / "target/find", "quench/linux.qc", "3"], where, 35
-    ).stderr.splitlines()
-    existing, found = (where / RULES).read_text(), []
-    for line in lines:
-        m = re.fullmatch(r"\d+ (.*? => .*?)\s+; .*", line)
-        if m and m[1] not in existing:
-            found.append(m[1])
-    return list(dict.fromkeys(found))
+def built(tree, change=None):
+    """A tree of its own with the change, its qx, and the quench made by that."""
+    (tree / "target").mkdir()
+    shutil.copytree(root / "qc", tree / "qc")
+    shutil.copytree(root / "tests", tree / "tests")
+    if change:
+        applied(tree, change)
+    call([root / "target/qx", "qx/main.qc", "target/qx"], tree)
+    call(["target/qx", "quench/linux.qc", "target/quench"], tree)
+    for name, flags in ("check-proofs", ""), ("jones", "(def JS 0) (def HEARS 0) "):
+        (tree / f"qc/{name}.qc").write_text(f'{flags}({"own" if flags else "use"} "print/linux-live.qc") (use "../tests/{name}.qc")\n')
+        call(["target/qx", f"{name}.qc", f"target/{name}"], tree)
+        call([f"target/{name}", *([] if flags else ["../tests/proofs.qc"])], tree)
+    return tree
 
 
-class CallgrindMeasurementTimeout(RuntimeError):
-    """A bounded Callgrind job timed out before the shared phase deadline."""
-
-
-def callgrind(command, cwd):
-    remaining = DEADLINE - time.monotonic() if DEADLINE else 20
-    if DEADLINE and remaining <= 0:
-        raise subprocess.TimeoutExpired(command, 0)
-    timeout = min(20, remaining) if DEADLINE else 20
+def cost(tree, file, known, some):
+    """What one program costs: (group, name) -> number. KNOWN holds what it prints in each mode, and is filled where it is empty: what is wrong before any change is None."""
+    quench, name, place = tree / "target/quench", file.stem, tree / "target" / file.stem
+    place.mkdir()                                      # all names are equally long, for a program reads its own
+    source, out = shutil.copy(file, place), place / "out"
+    interpreter = [quench, "--no-jit", source]
+    modes = {"interpreter": interpreter, "work": [out], "start": [out]} | ({"default": [quench, source], "start no-jit": interpreter} if some else {})
     try:
-        done = run_callgrind(
-            list(map(str, command)), "/dev/null", timeout=timeout, cwd=cwd
-        )
-    except subprocess.TimeoutExpired as error:
-        if DEADLINE and remaining <= 20:
+        call([quench, "--costs", place / "costs", "aot", source, out], tree)
+    except ValueError:
+        if known.get("work"):
             raise
-        raise CallgrindMeasurementTimeout(
-            f"Callgrind measurement timed out after {timeout:.1f}s: {error}"
-        ) from error
-    m = re.search(r"Collected : (\d+)", done.stderr)
-    if done.returncode or not m or not int(m[1]):
-        raise RuntimeError(f"Callgrind failed: {done.stderr[-180:]}")
-    return int(m[1])
+        known.update({"work": None, "start": None})
+    result = {}
+    for mode, command in modes.items():
+        command = [*command, *RUNS[mode]]
+        if mode not in known:
+            try:
+                said = printed([*interpreter, *RUNS[mode]], SHORT)
+                known[mode] = said if printed(command, SHORT) == said else None
+                number = known[mode] and counted(command, known[mode])
+            except ValueError:                         # it takes too long to be asked each time
+                known[mode] = number = ""
+        else:
+            number = known[mode] and counted(command, known[mode])
+        if number:
+            result[mode, name] = number
+    if known["work"] is not None:
+        visits = sum(event[2] for event in struct.iter_unpack("<5Q", (place / "costs").read_bytes()) if event[0] < 5)
+        result |= {("memory", name): memory([out, *RUNS["work"]]), ("bytes", name): bytes_in(out), ("building", name): visits}
+    shutil.rmtree(place)
+    return result
 
 
-def peak_rss(program, cwd):
-    peak_kib = int(run([WORK / "peak", *program], cwd, 10).stdout.strip())
-    if peak_kib <= 0:
-        raise RuntimeError(f"invalid peak RSS sample for {program}: {peak_kib}")
-    return peak_kib
+def costs(tree, known, places=1, best=None):
+    """Group -> name -> number, for all programs. BEST: what is worse than that with each SAMPLE-th of them isn't asked further."""
+    result = {"bytes": {"qx": bytes_in(tree / "target/qx"), "quench": bytes_in(tree / "target/quench")}}
+    files = sorted((WORK / "programs").glob("p*.lua"))
+    with ThreadPoolExecutor(places) as pool:
+        for part in range(0, len(files), SAMPLE), [k for k in range(len(files)) if k % SAMPLE]:
+            for of in pool.map(lambda k: cost(tree, files[k], known.setdefault(files[k].stem, {}), k % SOME == 0), part):
+                for (group, name), number in of.items():
+                    result.setdefault(group, {})[name] = number
+            if best and compared(result, best)[0] > 0:
+                break
+    return result
 
 
-def median_ms(command, cwd):
-    samples = []
-    for _ in range(3):
-        started = time.perf_counter()
-        run(command, cwd, 8)
-        samples.append((time.perf_counter() - started) * 1000)
-    return sorted(samples)[1]
+def compared(new, old):
+    """In millionths, below 0 is better: the mean of the groups' means of the logarithms. Whether nothing is lost that may not be. And what there is to say."""
+    ratios = {g: {k: new[g][k] / old[g][k] for k in old[g] if k in new[g]} for g in old}
+    ratios["memory"] = {k: 1 if abs(r - 1) < PAGES else r for k, r in ratios["memory"].items()}
+    means = {g: math.exp(sum(map(math.log, of.values())) / len(of)) for g, of in ratios.items()}
+    of = sorted((r, f"{k} {g}") for g, of in ratios.items() for k, r in of.items())
+    return sum(map(math.log, means.values())) / len(means) * 1e6, all(r < (MOST_ONCE if g in ONCE else MOST_ONE) for g, of in ratios.items() for r in of.values()) and max(means.values()) < MOST_LOST, \
+        " ".join(f"{g} {100 * m - 100:+.3f}%" for g, m in means.items()) + f", from {of[0][1]} {of[0][0]:.3f} to {of[-1][1]} {of[-1][0]:.3f}"
 
 
-def modes(q, source, image):
-    return {"no-jit": [q, "--no-jit", source], "default": [q, source], "aot": [image]}
-
-
-def check_output(command, where, expected):
-    got = run(command, where, text=False).stdout
-    if got != expected:
-        raise RuntimeError(f"{command} output mismatch: {got!r} != {expected!r}")
-
-
-# The same compiled loop at two sizes. Only its extra work can veto a winner.
-def holdout(where):
-    target = where / "target"
-    q = target / "quench"
-    deltas = {}
-    for lang, text in (
-        ("lua", "local s=0 for i=1,tonumber(arg[1]) do s=(s+i)%256 end print(s)\n"),
-        (
-            "js",
-            "var s=0, n=Number(scriptArgs[1]); "
-            "for(var i=1; i<=n; i++) s=(s+i)%256; console.log(s);\n",
-        ),
-    ):
-        source, image = target / f"sum.{lang}", target / f"sum-{lang}"
-        source.write_text(text)
-        run([q, "aot", source, image], where, 20)
-        for mode, cmd in modes(q, source, image).items():
-            counts = []
-            for n in (10000, 20000):
-                argv = [*cmd, str(n)]
-                check_output(argv, where, f"{n * (n + 1) // 2 % 256}\n".encode())
-                counts.append(callgrind(argv, where))
-            if counts[1] <= counts[0]:
-                raise RuntimeError(f"{lang}/{mode} invalid holdout counts {counts}")
-            deltas[f"{lang}/{mode}"] = counts[1] - counts[0]
-    return deltas
-
-
-def measure(where, lang):
-    q, target = where / "target/quench", where / "target"
-    out = {
-        "quench_bytes": q.stat().st_size,
-        "aot_bytes": {},
-        "aot_build_instructions": {},
-        "startup_instructions": {},
-        "startup_median_ms": {},
-        "startup_peak_rss_kib": {},
-        "fixture_instructions": {},
-        "peak_rss_kib": {},
-        "fixture_median_ms": {},
-    }
-    src, _, start_text = FIX[lang]
-    source, start_src = where / src, target / f"start.{lang}"
-    start_src.write_text(start_text)
-    image, start_img = target / f"measure-{lang}", target / f"start-{lang}"
-    out["aot_build_instructions"][lang] = callgrind([q, "aot", source, image], where)
-    out["aot_bytes"][lang] = image.stat().st_size
-    run([q, "aot", start_src, start_img], where, 20)
-    starts = modes(q, start_src, start_img)
-    for mode, program in modes(q, source, image).items():
-        key = f"{lang}/{mode}"
-        startup = starts[mode]
-        check_output(startup, where, b"1\n")
-        out["startup_instructions"][key] = callgrind(startup, where)
-        out["startup_median_ms"][key] = median_ms(startup, where)
-        out["startup_peak_rss_kib"][key] = peak_rss(startup, where)
-        out["fixture_instructions"][key] = callgrind(program, where)
-        out["peak_rss_kib"][key] = peak_rss(program, where)
-        out["fixture_median_ms"][key] = median_ms(program, where)
-    return out
-
-
-def patch_text(rule):
-    before = (root / RULES).read_text()
-    if END not in before:
-        raise RuntimeError("rule insertion point changed")
-    after = before.replace(END, rule + "\n" + END, 1)
-    return "".join(
-        difflib.unified_diff(
-            before.splitlines(True),
-            after.splitlines(True),
-            fromfile="a/" + RULES,
-            tofile="b/" + RULES,
-        )
-    )
-
-
-def initialize(base_hash):
-    shutil.rmtree(WORK / "cases", ignore_errors=True)
-    (WORK / "baseline.json").unlink(missing_ok=True)
-    (WORK / "cases" / "case-000000000000").mkdir(parents=True)
-    return {
-        "version": VERSION,
-        "base": base_hash,
-        "phase": "base-bootstrap",
-        "candidate_index": 0,
-        "candidates": [],
-        "proposals": [],
-        "results": [],
-    }
-
-
-def failed(state, candidate_id, rule, phase, error):
-    state["results"].append(
-        {
-            "id": candidate_id,
-            "rule": rule,
-            "phase": phase,
-            "status": "rejected",
-            "error": str(error),
-        }
-    )
-    rejected = WORK / "rejections"
-    rejected.mkdir(exist_ok=True)
-    (rejected / f"{candidate_id}.patch").write_text(patch_text(rule))
-    (rejected / f"{candidate_id}.json").write_text(
-        json.dumps(state["results"][-1], indent=2) + "\n"
-    )
-
-
-def save(state):
-    p = WORK / "state.tmp"
-    p.write_text(json.dumps(state, indent=2, sort_keys=True) + "\n")
-    p.replace(WORK / "state.json")
-
-
-def merge_measures(previous, sample):
-    if previous is None:
-        return sample
-    for key, value in sample.items():
-        if isinstance(value, dict):
-            previous.setdefault(key, {}).update(value)
-    return previous
-
-
-def reject_candidate(state, candidate_id, rule, phase, error):
-    failed(state, candidate_id, rule, phase, error)
-    state["active"] = {"id": candidate_id, "rule": rule, "failure": str(error)}
-    state["phase"] = "candidate-next"
-    return f"candidate {candidate_id} rejected at {phase}: {error}"
-
-
-def evaluate_candidate(state, candidate_id, costs, base_hash):
-    old = state["baseline"]
-    ratios = [("quench_bytes", costs["quench_bytes"] / old["quench_bytes"])]
-    guards = []
-    scored = (
-        "aot_bytes",
-        "aot_build_instructions",
-        "fixture_instructions",
-        "peak_rss_kib",
-    )
-    checks = ("startup_peak_rss_kib", "startup_instructions")
-    if "holdout_delta" in costs:
-        checks += ("holdout_delta",)
-    for group in scored + checks:
-        target = ratios if group in scored else guards
-        for key, before in old[group].items():
-            ratio = costs[group][key] / before
-            if group.endswith("rss_kib") and abs(ratio - 1) < RSS_NOISE:
-                ratio = 1
-            target.append((f"{group}/{key}", ratio))
-    worst = max(ratios + guards, key=lambda item: item[1])
-    score = sum(math.log(ratio) for _, ratio in ratios) / len(ratios) * 1_000_000
-    decision = (
-        "review-ready"
-        if worst[1] <= MAX_LOST and score < -LEAST_WON
-        else "measured-rejected"
-    )
-
-    active = state["active"]
-    if decision == "review-ready" and "holdout_delta" not in costs:
-        state["phase"] = "candidate-holdout"
-        return f"candidate {candidate_id} passed initial costs; checking loop work"
-    proposal = WORK / "proposals"
-    proposal.mkdir(exist_ok=True)
-    (proposal / f"{candidate_id}.patch").write_text(patch_text(active["rule"]))
-    evidence = {
-        "base": base_hash,
-        "rule": active["rule"],
-        "baseline": old,
-        "candidate": costs,
-        "guard": {
-            "worst_ratio": worst,
-            "max_lost": MAX_LOST,
-            "rss_noise_fraction": RSS_NOISE,
-        },
-        "signed_mean_log_ratio_ppm": score,
-        "decision": decision,
-        "source_changed": False,
-    }
-    (proposal / f"{candidate_id}.json").write_text(
-        json.dumps(evidence, indent=2, sort_keys=True) + "\n"
-    )
-    state["proposals"].append(candidate_id)
-    state["results"].append(
-        {
-            "id": candidate_id,
-            "rule": active["rule"],
-            "status": decision,
-            "score_ppm": score,
-        }
-    )
-    if decision == "review-ready" and score < state.get("best_score", float("inf")):
-        state["best_candidate"], state["best_score"] = candidate_id, score
-    state["phase"] = "candidate-next"
-    return f"candidate {candidate_id} measured: {decision}, score {score:+.0f} ppm; saved patch and cost JSON"
-
-
-def step(state, bootstrap, base_hash):
-    phase = state["phase"]
-    base = WORK / "cases/case-000000000000"
-    if phase == "discover":
-        state["candidates"] = discover(base)
-        state["phase"] = "candidate-start" if state["candidates"] else "exhausted"
-        return f"kit/find found {len(state['candidates'])} not-yet-present rules"
-    if phase == "candidate-start":
-        index = state["candidate_index"]
-        if index >= len(state["candidates"]):
-            state["phase"] = "exhausted"
-            return "all discovered candidates evaluated"
-        rule = state["candidates"][index]
-        candidate_id = hashlib.sha256(rule.encode()).hexdigest()[:12]
-        state["active"] = {"id": candidate_id, "rule": rule}
-        state["phase"] = "candidate-bootstrap"
-        return f"started candidate {index + 1}/{len(state['candidates'])}"
-    if phase == "candidate-next":
-        state["candidate_index"] += 1
-        state.pop("active", None)
-        state["phase"] = "candidate-start"
-        return "advanced the persisted candidate cursor; source unchanged"
-    if phase == "exhausted":
-        return "exhausted for this exact source and bootstrap fingerprint"
-
-    kind, action = phase.split("-", 1)
-    trial = kind == "candidate"
-    active = state.get("active") if trial else None
-    tree = WORK / "cases" / f"case-{active['id']}" if trial else base
+def tried(change, best, known, judged=False):
+    """Its score, whether it is good, what there is to say, and what all costs with it. None: the time was over."""
     try:
-        if action == "bootstrap":
-            if trial:
-                stage(tree, active["rule"])
-            else:
-                stage(tree)
-            build_qx(tree, bootstrap)
-            state["phase"] = f"{kind}-quench"
-            return f"built {kind} self-hosted QX"
-        if action == "quench":
-            build_quench(tree)
-            state["phase"] = f"{kind}-verify"
-            return f"built {kind} Quench"
-        if action == "verify":
-            verify(tree)
-            state["phase"] = f"{kind}-measure-lua"
-            return f"{kind} proof, Jones projection and six fixture-mode checks passed"
-        if action == "holdout":
-            active["measures"]["holdout_delta"] = holdout(tree)
-            return evaluate_candidate(
-                state, active["id"], active["measures"], base_hash
-            )
-        if action.startswith("measure-"):
-            lang = action.removeprefix("measure-")
-            sample = measure(tree, lang)
-            key = "measures" if trial else "baseline"
-            state[key] = merge_measures(
-                state.get(key) if not trial else active.get(key), sample
-            )
-            if trial:
-                active[key] = state.pop(key)
-            if lang == "lua":
-                state["phase"] = f"{kind}-measure-js"
-                return (
-                    f"recorded {kind} Lua startup, RSS, build-work and fixture measures"
-                )
-            if trial:
-                return evaluate_candidate(state, active["id"], active[key], base_hash)
-            state["baseline"]["holdout_delta"] = holdout(tree)
-            (WORK / "baseline.json").write_text(
-                json.dumps(state["baseline"], indent=2, sort_keys=True) + "\n"
-            )
-            state["phase"] = "discover"
-            return "recorded JS baseline measures; ready for kit/find discovery"
-        raise RuntimeError(f"unknown evaluation phase {phase}")
-    except CallgrindMeasurementTimeout as error:
-        if not trial:
-            raise
-        return reject_candidate(state, active["id"], active["rule"], action, error)
-    except (RuntimeError, subprocess.TimeoutExpired) as error:
-        if DEADLINE and time.monotonic() > DEADLINE - 1:
-            raise
-        if not trial:
-            raise
-        return reject_candidate(state, active["id"], active["rule"], action, error)
+        with tempfile.TemporaryDirectory(prefix="try-", dir=WORK, ignore_cleanup_errors=True) as tree:
+            now = costs(built(Path(tree), change), known, best=None if judged else best)
+        score, allowed, told = compared(now, best)
+        return score, allowed and score < -LEAST_WON, told, now
+    except Late:
+        return None
+    except ValueError as why:
+        return math.inf, False, str(why).replace("\n", " "), None
 
 
-def load_state(bootstrap, forget=False):
-    current = fingerprint(bootstrap)
-    state_file = WORK / "state.json"
-    if forget:
-        shutil.rmtree(WORK / "proposals", ignore_errors=True)
-        shutil.rmtree(WORK / "rejections", ignore_errors=True)
-    state = (
-        initialize(current)
-        if forget or not state_file.exists()
-        else json.loads(state_file.read_text())
-    )
-    if state.get("version") != VERSION or state.get("base") != current:
-        shutil.rmtree(WORK / "proposals", ignore_errors=True)
-        shutil.rmtree(WORK / "rejections", ignore_errors=True)
-        state = initialize(current)
-    return current, state
+def proposed(change, told):
+    """A patch for who wants to look at it first."""
+    place = WORK / "proposals" / hashlib.sha1(change.encode()).hexdigest()[:12]
+    for side in "ab":
+        shutil.copytree(root / "qc", place / side / "qc")
+    applied(place / "b", change)
+    patch = subprocess.run(["diff", "-ru", "a", "b"], cwd=place, capture_output=True, text=True).stdout
+    shutil.rmtree(place)
+    place.with_suffix(".patch").write_text(f"{change}\n{told}\n{patch}")
+    return place.with_suffix(".patch")
+
+
+def state():
+    """What the numbers hold for: all sources, the kit, and the qx that builds the first."""
+    files = [*(root / "qc").rglob("*.qc"), *(root / "benches").glob("*.py"), *(root / "tests").glob("*.qc"), root / "bench/callgrind.py", root / "target/qx"]
+    return {str(f.relative_to(root)): hashlib.sha1(f.read_bytes()).hexdigest() for f in sorted(files)}
+
+
+def candidates(tree):
+    call([root / "target/qx", "kit/find.qc", tree / "target/find"], tree)
+    worth = {}
+    for line in call([tree / "target/find", "quench/linux.qc", "3"], tree, 60).stderr.splitlines():
+        if found := re.fullmatch(r"(\d+) (.* => .*?) +; .*", line):
+            worth[found[2]] = worth.get(found[2], 0) + int(found[1])
+    yield from (f"rule {line}" for line in sorted(worth, key=worth.get, reverse=True))
+    for file in PLACES:
+        for name, value in NUMBER.findall((tree / file).read_text()):
+            yield from (f"number {file} {name} {new}" for step in STEPS if (new := round(int(value) * step)) != int(value))
+
+
+def found(base):
+    """The candidates: searched once for what is there now."""
+    if not (held := base / "candidates.txt").exists():
+        held.write_text("\n".join(candidates(base)))
+    return held.read_text().splitlines()
+
+
+def based(held):
+    """What is measured before any change, or was by an earlier run if nothing has changed since: what the programs print, and what they cost."""
+    base, now = WORK / "try-the-kept", state()       # as long a name as those of the others: a program reads its own
+    if held.exists() and (said := json.loads(held.read_text()))[2] == now:
+        return base, *said[:2]
+    shutil.rmtree(WORK)
+    base.mkdir(parents=True)
+    subprocess.run(["cc", "-O1", "-o", WORK / "peak", root / "benches/peak.c"], check=True)
+    built(base)
+    (WORK / "programs").mkdir()
+    probes.made(base / "target/quench", WORK / "programs", PROGRAMS)
+    known = {}
+    best = costs(base, known, os.cpu_count())
+    held.write_text(json.dumps([known, best, now]))
+    print("wrong before any change:", ", ".join(f"{p} {mode}" for p, modes in known.items() for mode, said in modes.items() if said is None) or "nothing", flush=True)
+    return base, known, best
 
 
 def main():
     global DEADLINE
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--bootstrap",
-        type=Path,
-        default=root / "target/qx",
-        help="existing QX used to build the candidate QX",
-    )
-    parser.add_argument(
-        "--seconds",
-        type=int,
-        default=45,
-        help="stop starting phases after this many seconds (max 50)",
-    )
-    parser.add_argument(
-        "--forget", action="store_true", help="discard saved search state"
-    )
-    args = parser.parse_args()
-    if not 1 <= args.seconds <= 50:
-        parser.error("--seconds must be between 1 and 50")
-    bootstrap = args.bootstrap.resolve()
-    if not bootstrap.is_file():
-        sys.exit(f"bootstrap QX not found: {bootstrap}; pass the current target/qx")
+    options = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    options.add_argument("--seconds", type=int, default=900)
+    options.add_argument("--keep", action="store_true", help="put what is good into qc")
+    options.add_argument("--forget", action="store_true", help="what was tried and measured")
+    options.add_argument("--judge", action="append", help="only says what it thinks of this change, written as in tried.txt, or `patch FILE`")
+    options.add_argument("--part", default="1/1", metavar="I/N", help="only each N-th candidate, where N machines share the work; their proposals come together by --from")
+    options.add_argument("--from", type=Path, dest="folder", metavar="FOLDER", help="the candidates are the proposals that lie there")
+    options = options.parse_args()
+    DEADLINE = time.monotonic() + options.seconds
     WORK.mkdir(parents=True, exist_ok=True)
-    subprocess.run(
-        ["cc", "-O1", "-o", WORK / "peak", root / "benches/peak.c"], check=True
-    )
-    base_hash, state = load_state(bootstrap, args.forget)
-    DEADLINE = time.monotonic() + args.seconds
-    messages = []
-    while time.monotonic() < DEADLINE and state["phase"] != "exhausted":
-        try:
-            message = step(state, bootstrap, base_hash)
-        except subprocess.TimeoutExpired:
-            message = (
-                "phase hit the time limit; saved state will resume on the next call"
-            )
-            save(state)
-            break
-        messages.append(message)
-        save(state)
-    print(
-        "\n".join(messages) if messages else "No phase began; rerun with more seconds."
-    )
-    print(
-        f"phase={state['phase']} candidates={len(state['candidates'])} proposals={len(state['proposals'])}; source unchanged"
-    )
+    notes, held = WORK / "tried.txt", WORK / "base.json"
+    if options.forget:
+        held.unlink(missing_ok=True)
+    try:
+        base, known, best = based(held)
+        seen = notes.read_text() if notes.exists() else ""
+        part, parts = map(int, options.part.split("/"))
+        new = [p.read_text().splitlines()[0] for p in sorted(options.folder.glob("*.patch"))] if options.folder else found(base)[part - 1::parts]
+        new = options.judge or [c for c in new if f"{c}    ; " not in seen]
+    except Late:
+        sys.exit("there was not even time to measure what is there: more --seconds")
+    places = os.cpu_count()
+    with ThreadPoolExecutor(places) as pool:
+        while new and time.monotonic() < DEADLINE:
+            some, new = new[:places], new[places:]
+            results, good = list(pool.map(lambda c: tried(c, best, known, options.judge), some)), []
+            new = [c for c, r in zip(some, results) if r is None] + new
+            for change, (score, fine, told, now) in ((c, r) for c, r in zip(some, results) if r):
+                line = f"{change}    ; {score:+.0f} {told}"
+                if options.judge:
+                    print(line, flush=True)
+                elif fine:
+                    print(f"{line}    {proposed(change, line)}", flush=True)
+                    good.append((score, change, line, now))
+                if not options.judge and not (fine and options.keep):
+                    print(line, file=notes.open("a"), flush=True)
+            if good and options.keep:     # one at a time: two may be worth less together, so the others come again
+                score, change, line, best = min(good, key=lambda g: g[0])
+                new = [c for _, c, _, _ in good if c != change] + new
+                applied(root, change)
+                print(f"{line}, kept", file=notes.open("a"), flush=True)
+                print(f"kept: {change}", flush=True)
+                shutil.rmtree(base)
+                base.mkdir()
+                DEADLINE = max(DEADLINE, time.monotonic() + JOB)
+                built(base)
+                held.write_text(json.dumps([known, best, state()]))
+    if not options.judge:
+        if not new and ", kept\n" in notes.read_text():
+            notes.unlink()
+            print("all begins anew with what was kept")
+        else:
+            print(f"{len(new)} changes left to be tried" if new else "nothing is left to be tried. What remains: benches/limit.py")
 
 
 if __name__ == "__main__":
