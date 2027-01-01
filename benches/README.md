@@ -268,9 +268,9 @@ the original seed before accepting a change. The loop never edits QC sources.
 generator, staged work and three workers, and runs until interrupted unless
 you give `--count N`. An explicit `--seed N` makes the starting point
 repeatable. Each free worker immediately starts another seed while a
-separate lane can investigate a confirmed miss. The wrapper skips the
-preliminary quick test when all three local drivers are executable and no
-QC source is newer; otherwise it refreshes the drivers before starting.
+single worker can investigate a confirmed miss. This worker counts toward
+the job limit. The wrapper uses the shared build checks to refresh stale
+drivers and generated JavaScript input before starting.
 
 ```sh
 bench/against --instant --lua lua5.4
@@ -284,8 +284,10 @@ result and optimizer stages with elapsed time. `resume.json` captures the
 settings, next seed, interrupted jobs and deferred misses. `--resume DIR`
 also accepts `DIR/resume.json`; it continues in a new directory and leaves
 the old session intact. `--compact` discards passing case artifacts and is
-automatic for an unbounded stream. Deferred jobs are logged separately and
-replayed from scratch on resume.
+automatic for an unbounded stream. Unresolved misses, including inconclusive measurements and cases
+that exceeded the queue limit, go to `deferred.jsonl`. Resume replays those
+seeds from scratch. A completed run exits 3 for unresolved misses or 1 for
+errors. Only a run without either exits 0.
 
 A measured miss is sent to the fix lane only when at least five paired
 samples support the miss in at least 80% of pairs. The trial changes one
@@ -296,8 +298,16 @@ least 80% paired wins. Any greater than 5% regression on another metric,
 paired loss, unavailable metric, slower LLVM comparison, or lost compiler
 pass vetoes acceptance. Proofs, Lua and JavaScript smoke cases, an
 independent XS case and a full AOT/LLVM comparison run before promotion.
-Only a complete accepted pair is used for later seeds in the current
-session. It does not modify repository QC sources.
+Promotion requires the candidate to beat its matching optimized LLVM
+image by at least 1.1× on **each** of startup, peak RSS and throughput.
+Each metric must meet the target at the median and in at least 80% of
+the pairs. A partial gain leaves the incumbent unchanged.
+
+After a rejection the worker may try a second distinct setting for the
+same seed. Each trial has at most 12 bounded phases. Audit records stay
+in `instant-fixes/SEED/` and `instant-fixes/SEED.2/`. A finite run drains
+its queued trials. Only accepted driver pairs apply to later seeds in that
+session. Repository QC sources remain unchanged.
 
 The stream distinguishes a performance `miss` from an `error` in the app,
 oracle or measurement stages. Optimizer `unchanged` means a candidate was

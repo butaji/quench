@@ -95,6 +95,16 @@ class Trial(unittest.TestCase):
     def attempt(self, seconds=52):
         return fix.attempt(self.args, self.case, 9, 0, time.monotonic() + seconds)
 
+    def test_second_proposal_uses_distinct_budget_and_preserves_first(self):
+        self.data["candidate"] = self.data["aot"]
+        first = self.attempt()
+        self.assertEqual(first["status"], "unchanged")
+        self.args.trial = 2
+        second = self.attempt()
+        self.assertEqual(second["status"], "unchanged")
+        self.assertNotEqual(first["choice"], second["choice"])
+        self.assertEqual(json.loads((self.tree / "state.json").read_text())["choice"], first["choice"])
+
     def test_resume_and_publish_matching_pair(self):
         self.assertEqual(self.attempt(1)["status"], "pending")
         trial = self.attempt()

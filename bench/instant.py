@@ -49,9 +49,9 @@ def work(benchmark, args, seed, cpu, fixing):
         def expired(*_):
             raise TimeoutError("fix exceeded its time budget")
         signal.signal(signal.SIGALRM, expired)
-        signal.alarm(56)
+        signal.alarm(58)
         try:
-            change = instant_fix.attempt(args, case, seed, cpu, time.monotonic() + 52)
+            change = instant_fix.attempt(args, case, seed, cpu, time.monotonic() + 56)
         finally:
             signal.alarm(0)
         (case / "fix.json").write_text(json.dumps(change, default=str, indent=2) + "\n")
@@ -72,6 +72,10 @@ def driver_hashes(args):
 
 def publish(args, case, change):
     # Only the scheduler may advance a generation. The two paths switch together.
+    metrics = change.get("metrics") or {}
+    if any(metrics.get(key, {}).get("status") != "pass"
+           for key in ("startup", "throughput", "memory")):
+        raise ValueError("accepted fix lacks three confirmed wins")
     drivers = {key: Path(change[key]).resolve() for key in ("quench", "printer")}
     if any(not p.is_file() or not os.access(p, os.X_OK) for p in drivers.values()):
         raise ValueError("accepted fix lacks executable drivers")
@@ -162,7 +166,7 @@ def run(benchmark, args, cores, count, retry=()):
 
     def checkpoint():
         pending = [seed for _, _, seed, _, _ in active.values()]
-        pending.extend(seed for _, seed, _ in queue)
+        pending.extend(seed for _, seed, _, _ in queue)
         pending.extend(retries)
         state = dict(config={key: getattr(args, key) for key in CONFIG}, next_seed=next_seed,
                      compiler_base=getattr(args, "compiler_base", None), driver_sha=args.driver_sha,
@@ -175,6 +179,12 @@ def run(benchmark, args, cores, count, retry=()):
         if args.compact:
             cleanup(args.out / str(seed))
 
+    def defer(job, seed, reason):
+        totals["deferred"] += 1
+        with (args.out / "deferred.jsonl").open("a") as f:
+            f.write(json.dumps(dict(seed=seed, case=str(args.out / str(seed)), reason=reason)) + "\n")
+        event(job, seed, "deferred", reason=reason)
+
     def dispatch():
         nonlocal next_seed, count
         fixing = any(item[-1] for item in active.values())
@@ -182,10 +192,11 @@ def run(benchmark, args, cores, count, retry=()):
             job = argparse.Namespace(**vars(args))
             phase = 0
             if queue and not fixing:
-                generation, seed, phase = queue.popleft()
+                generation, seed, phase, job.trial = queue.popleft()
                 if generation != args.generation:
                     event(job, seed, "fix-result", status="superseded")
                     totals["fix-superseded"] += 1
+                    defer(job, seed, "compiler generation superseded")
                     finish(seed)
                     continue
                 fixing = True
@@ -201,7 +212,10 @@ def run(benchmark, args, cores, count, retry=()):
             else:
                 break
             cpu = available.popleft()
-            event(job, seed, "fix" if phase else "generate", cpu=cpu)
+            if phase:
+                event(job, seed, "fix", cpu=cpu, trial=job.trial)
+            else:
+                event(job, seed, "generate", cpu=cpu)
             proc = context.Process(target=work, args=(benchmark, job, seed, cpu, phase))
             proc.start()
             active[proc.sentinel] = (proc, job, seed, cpu, phase)
@@ -230,13 +244,18 @@ def run(benchmark, args, cores, count, retry=()):
                         status = "error"
                         change = dict(status=status, error=str(error))
                         path.write_text(json.dumps(change) + "\n")
-                    event(job, seed, "fix-result", status=status, phase=change.get("phase", ""),
+                    event(job, seed, "fix-result", status=status, trial=job.trial,
+                          metrics=change.get("metrics"), phase=change.get("phase", ""),
                           reason=change.get("reason", change.get("error", "")),
                           choice=change.get("choice", {}), active_generation=args.generation)
                     totals["fix-" + status] += 1
                     if status == "pending":
-                        queue.appendleft((job.generation, seed, fixing + 1))
+                        queue.appendleft((job.generation, seed, fixing + 1, job.trial))
+                    elif status == "unchanged" and change.get("choice") and job.trial == 1:
+                        queue.appendleft((job.generation, seed, 1, 2))
                     else:
+                        if status != "accepted":
+                            defer(job, seed, change.get("reason") or change.get("error") or status)
                         finish(seed)
                 else:
                     row = benchmark.result(case)
@@ -247,14 +266,11 @@ def run(benchmark, args, cores, count, retry=()):
                     event(job, seed, "result", status=status, metrics=row.get("metrics"),
                           misses=row.get("misses", []))
                     if status == "miss" and len(queue) < len(cores):
-                        queue.append((job.generation, seed, 1))
+                        queue.append((job.generation, seed, 1, 1))
                         event(job, seed, "queued", waiting=len(queue))
                     else:
                         if status == "miss":
-                            totals["deferred"] += 1
-                            with (args.out / "deferred.jsonl").open("a") as f:
-                                f.write(json.dumps(dict(seed=seed, case=str(case))) + "\n")
-                            event(job, seed, "deferred", reason="fix queue full")
+                            defer(job, seed, "fix queue full")
                         finish(seed)
             dispatch()
     except KeyboardInterrupt:
@@ -268,8 +284,8 @@ def run(benchmark, args, cores, count, retry=()):
                 proc.kill()
                 proc.join()
             finish(seed)
-        for _, seed, _ in queue:
+        for _, seed, _, _ in queue:
             finish(seed)
         (args.out / "summary.json").write_text(json.dumps(totals, indent=2) + "\n")
         print(f"Completed {dict(totals)}  resume {args.out}", flush=True)
-    return 1 if totals["error"] or totals["fix-error"] else 3 if totals["miss"] else 0
+    return 1 if totals["error"] or totals["fix-error"] else 3 if totals["deferred"] else 0

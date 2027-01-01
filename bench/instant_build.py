@@ -50,7 +50,7 @@ def build_qx(tree, bootstrap):
 
 
 def build_quench(tree):
-    run(["target/qx", "quench/linux.qc", "target/quench"], tree, 35)
+    run(["target/qx", "quench/linux.qc", "target/quench"], tree, 55)
 
 
 def check_output(command, tree, expected):

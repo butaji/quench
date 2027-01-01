@@ -126,9 +126,9 @@ free, use `bench/against --instant --lua lua5.4`. It defaults to three
 workers and continues until interrupted; add `--seed N --count N` for a
 bounded session. Each case is checked against Lua 5.4 and measured against
 the same optimized LLVM image. A confirmed target miss can launch an
-isolated, bounded compiler-rule trial while other workers continue. Only a
-fully verified improvement can become the driver pair for later seeds in
-that session. Trial builds and patches stay under `instant-fixes/`; the QC
+isolated search of up to two compiler settings while other workers continue.
+Only a verified 1.1× win on all three metrics can become the driver pair
+for later seeds in that session. Trial builds and patches stay under `instant-fixes/`; the QC
 sources in the workspace are not changed. `events.jsonl` records stages and
 times, and `resume.json` lets `bench/against --resume PATH` continue pending
 or deferred seeds in a new output directory.

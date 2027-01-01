@@ -148,9 +148,14 @@ def prepare(args, case, seed, cpu, report, tree, misses):
     if not choices:
         return {"status": "unchanged", "reason": "no eligible budgets in trace"}
     excluded = rejected(tree)
+    if getattr(args, "trial", 1) == 2:
+        first = json.loads((tree.parent / str(seed) / "state.json").read_text())
+        if first["base"] != report["sha256"]["quench"] or first["status"] != "unchanged":
+            raise ValueError("invalid first trial")
+        excluded[rejection_key(first["base"], first["choice"])] = first
     choices = [c for c in choices if rejection_key(report["sha256"]["quench"], c) not in excluded]
     if not choices:
-        return {"status": "unchanged", "reason": "eligible settings exhausted after compiler rejections"}
+        return {"status": "unchanged", "reason": "eligible settings exhausted"}
     prior = Counter()
     # Rotate eligible budgets using bounded recent trial history.
     for earlier in range(seed - 1, seed - 33, -1):
@@ -252,7 +257,7 @@ def advance(args, case, tree, state):
         if not reason:
             return "printer"
     elif phase == "printer":
-        improve.run([target / "qx", "--with-llvm", "quench/linux.qc", printer], tree, 50)
+        improve.run([target / "qx", "--with-llvm", "quench/linux.qc", printer], tree, 55)
         return "emit"
     elif phase == "emit":
         against.run(printer, "aot-llvm", case / "program.lua", tree / "program.ll")
@@ -281,7 +286,8 @@ def advance(args, case, tree, state):
 def attempt(args, case, seed, cpu, deadline):
     """The worker owns this directory and invokes again while pending."""
     case = Path(case).resolve()
-    tree = Path(args.out).resolve() / "instant-fixes" / str(seed)
+    trial = getattr(args, "trial", 1)
+    tree = Path(args.out).resolve() / "instant-fixes" / (str(seed) if trial == 1 else f"{seed}.{trial}")
     path = tree / "state.json"
     args = copy.copy(args)
     args.trials = max(7, args.trials)
@@ -321,11 +327,13 @@ def attempt(args, case, seed, cpu, deadline):
         while state["status"] == "pending":
             phase = state["phase"]
             # Avoid starting a large compiler stage at the end of a slice.
-            reserve = 42 if phase in ("printer", "emit", "optimize", "link", "proofs") else 15
+            reserve = 42 if phase in ("emit", "optimize", "link", "proofs") else 15
+            if phase in ("build", "printer"):
+                reserve = 50
             if deadline - time.monotonic() < reserve:
                 break
             started = time.monotonic()
-            against.instant.event(args, seed, "fix-phase", phase=phase, choice=state["choice"])
+            against.instant.event(args, seed, "fix-phase", trial=trial, phase=phase, choice=state["choice"])
             state["phase"] = advance(args, case, tree, state)
             if state["status"] == "accepted" and baseline(args, case) != inputs:
                 raise ValueError("compiler sources or measured inputs changed during trial")
