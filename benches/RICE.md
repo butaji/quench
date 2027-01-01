@@ -19,15 +19,15 @@ Linux gate rows are fresh measurements against their recorded baseline and retai
 | ---: | --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | --- | --- |
 | 1 | `pairs` | 3 | JS:raytrace, Lua:bounce, Lua:nbody | 51.4% / 3/3 | 0.50 | 0.55 | 2 | 0.21 | — | js:raytrace aot/runtime |
 | 2 | `vector-append` | 6 | JS:deltablue, JS:richards, Lua:cd, Lua:deltablue, Lua:havlak, Lua:richards | 40.8% / 6/6 | 0.45 | 0.50 | 3 | 0.18 | LUA 3.73x (265f72b83e) | lua:havlak aot/rss |
-| 3 | `tree` | 2 | JS:earley-boyer, JS:splay | 59.6% / 2/2 | 0.50 | 0.55 | 2 | 0.16 | — | js:earley-boyer aot/runtime |
-| 4 | `chain` | 4 | JS:richards, Lua:list, Lua:richards, Lua:towers | 28.9% / 4/4 | 0.50 | 0.55 | 2 | 0.16 | LUA 1.10x (265f72b83e) | lua:towers aot/runtime |
-| 5 | `splice` | 3 | JS:regexp, JS:splay, Lua:json | 37.0% / 3/3 | 0.50 | 0.55 | 2 | 0.15 | — | js:regexp aot/runtime |
-| 6 | `heap-ring` | 22 | JS:crypto, JS:deltablue, JS:earley-boyer, JS:navier-stokes, JS:raytrace, JS:regexp, JS:richards, JS:splay, Lua:bounce, Lua:cd, Lua:deltablue, Lua:havlak, Lua:json, Lua:list, Lua:mandelbrot, Lua:nbody, Lua:permute, Lua:queens, Lua:richards, Lua:sieve, Lua:storage, Lua:towers | 29.1% / 22/22 | 0.25 | 0.30 | 4 | 0.12 | — | lua:havlak aot/rss |
-| 7 | `hash-buckets` | 2 | Lua:deltablue, Lua:havlak | 43.1% / 2/2 | 0.50 | 0.55 | 2 | 0.12 | LUA 2.25x (265f72b83e) | lua:havlak aot/runtime |
-| 8 | `virtual-calls` | 4 | JS:deltablue, JS:richards, Lua:deltablue, Lua:richards | 21.5% / 4/4 | 0.50 | 0.55 | 2 | 0.12 | LUA 1.55x (265f72b83e) | lua:richards aot/runtime |
-| 9 | `class-initialize` | 1 | JS:raytrace | 80.8% / 1/1 | 0.50 | 0.55 | 2 | 0.11 | — | js:raytrace aot/runtime |
-| 10 | `ray-ball` | 1 | JS:raytrace | 80.8% / 1/1 | 0.50 | 0.55 | 2 | 0.11 | — | js:raytrace aot/runtime |
-| 11 | `vector-class` | 1 | JS:raytrace | 80.8% / 1/1 | 0.50 | 0.55 | 2 | 0.11 | JS 4.66x (a2d61ae798) | js:raytrace aot/runtime |
+| 3 | `vector-class` | 2 | JS:raytrace, Lua:cd | 63.9% / 2/2 | 0.50 | 0.55 | 2 | 0.18 | JS 4.66x (a2d61ae798) | js:raytrace aot/runtime |
+| 4 | `tree` | 2 | JS:earley-boyer, JS:splay | 59.6% / 2/2 | 0.50 | 0.55 | 2 | 0.16 | — | js:earley-boyer aot/runtime |
+| 5 | `chain` | 4 | JS:richards, Lua:list, Lua:richards, Lua:towers | 28.9% / 4/4 | 0.50 | 0.55 | 2 | 0.16 | LUA 1.10x (265f72b83e) | lua:towers aot/runtime |
+| 6 | `splice` | 3 | JS:regexp, JS:splay, Lua:json | 37.0% / 3/3 | 0.50 | 0.55 | 2 | 0.15 | — | js:regexp aot/runtime |
+| 7 | `heap-ring` | 22 | JS:crypto, JS:deltablue, JS:earley-boyer, JS:navier-stokes, JS:raytrace, JS:regexp, JS:richards, JS:splay, Lua:bounce, Lua:cd, Lua:deltablue, Lua:havlak, Lua:json, Lua:list, Lua:mandelbrot, Lua:nbody, Lua:permute, Lua:queens, Lua:richards, Lua:sieve, Lua:storage, Lua:towers | 29.1% / 22/22 | 0.25 | 0.30 | 4 | 0.12 | — | lua:havlak aot/rss |
+| 8 | `hash-buckets` | 2 | Lua:deltablue, Lua:havlak | 43.1% / 2/2 | 0.50 | 0.55 | 2 | 0.12 | LUA 2.25x (265f72b83e) | lua:havlak aot/runtime |
+| 9 | `virtual-calls` | 4 | JS:deltablue, JS:richards, Lua:deltablue, Lua:richards | 21.5% / 4/4 | 0.50 | 0.55 | 2 | 0.12 | LUA 1.55x (265f72b83e) | lua:richards aot/runtime |
+| 10 | `class-initialize` | 1 | JS:raytrace | 80.8% / 1/1 | 0.50 | 0.55 | 2 | 0.11 | — | js:raytrace aot/runtime |
+| 11 | `ray-ball` | 1 | JS:raytrace | 80.8% / 1/1 | 0.50 | 0.55 | 2 | 0.11 | — | js:raytrace aot/runtime |
 | 12 | `list-search` | 1 | JS:earley-boyer | 77.8% / 1/1 | 0.50 | 0.55 | 2 | 0.11 | — | js:earley-boyer aot/runtime |
 | 13 | `rule-rewrite` | 1 | JS:earley-boyer | 77.8% / 1/1 | 0.50 | 0.55 | 2 | 0.11 | — | js:earley-boyer aot/runtime |
 | 14 | `state-sets` | 1 | JS:earley-boyer | 77.8% / 1/1 | 0.50 | 0.55 | 2 | 0.11 | — | js:earley-boyer aot/runtime |
@@ -179,12 +179,12 @@ Mapped to JS:deltablue, JS:richards, Lua:cd, Lua:deltablue, Lua:havlak, Lua:rich
 
 Next experiment: Use the C, Lua, and JS append probes to compare generated growth and element-store work. Test only shared facts that preserve geometric growth and equal outputs.
 
-### `tree`
+### `vector-class`
 
-Mapped to JS:earley-boyer, JS:splay. The score uses 2 of 2 mapped workloads; its strongest selected evidence is:
+Mapped to JS:raytrace, Lua:cd. The score uses 2 of 2 mapped workloads; its strongest selected evidence is:
 
-- js:earley-boyer, aot runtime: cost ratio 2.25 against limit 0.50, gap 78% (partial-reference lower bound). Source: `board-earley-boyer.log:53;ref-lines=53;limiter=bun-aot;reference=5.54958e+06;missing_ref=native-c`.
-- js:splay, aot runtime: cost ratio 0.85 against limit 0.50, gap 41%. Source: `board-splay.log:19;ref-lines=18,19,20;limiter=native-c-static;reference=1.64112e+07`.
+- js:raytrace, aot runtime: cost ratio 2.60 against limit 0.50, gap 81%. Source: `board-raytrace.log:18;ref-lines=17,18,19;limiter=native-c-static;reference=436428`.
+- lua:cd, aot runtime: cost ratio 0.94 against limit 0.50, gap 47%. Source: `cd.log:13;ref-lines=13;limiter=c++;reference=2.00678e+07`.
 
 Next experiment: Isolate this mapped operation in its existing C and language probe, verify equal work, then measure a 100/300-step slope and inspect generated cost before proposing a general QC change.
 
