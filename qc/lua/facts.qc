@@ -23,7 +23,8 @@
 (room GIVEN-UP 8)         ; the program can ask for any name, since it goes through a table or loads texts
 (room NEEDED-BLOCKS 8)
 (def (need-block key) (store8 NEEDED-BLOCKS 0 (| (load8 NEEDED-BLOCKS 0) (- 0 key))))
-(def (any-name? f) (case f (lib-next lib-pairs lib-load lib-loadfile lib-dofile lib-require) (store8 GIVEN-UP 0 1) 0))
+(def (any-name? f) (case f (lib-next lib-pairs lib-load lib-loadfile lib-dofile lib-require lib-from-preload lib-from-file) (store8 GIVEN-UP 0 1)
+    lib-set-any-metatable (do (store8 GIVEN-UP 0 1) (join! (fact-place OPEN METHODS) 0 0 NIL)) 0))
 (def (fact-at i) (+ KNOWN (* 56 i)))
 (rare (fact-of-both a b) (asked (fact-place a b)))
 (closed (asked p)
@@ -265,7 +266,7 @@
         (let (r (row-at (fn-rows (fn n)) i) k (- r ROW) op (row-op r))
           (if (and (= (row-op k) O-CONST) (or (and (>= op lua-eq) (<= op lua-le)) (= op lua-band)) (or (= (row-a r) (row-d k)) (= (row-b r) (row-d k))))
             (store8 (own 8) 0 (row-constant (fn n) (- i 1)))
-            (= op lua-for-first)
+            (or (= op lua-for-first) (= op lua-fill))
               (let (at (last-put (fn n) (row-a r) r))
                 (if (and at (= (row-op at) O-CONST)) (store8 (own 8) 0 (load8 (+ (fn-constants (fn n)) (* 8 (pool-place at))) 0)))))
           (go n (+ i 1))))))
@@ -1346,7 +1347,7 @@
                    (if (not (cell-overwritten? pc)) (join-value! (word-in (| K-VALS (<< (int pc) 8)) 8) x)))
       (if (u< (- g lua-one-0) (* 2 CALL-LIST)) (call-seen p t i (>> (- g lua-one-0) 1) (& (- g lua-one-0) 1) (seen-what x))
         ;; Mix finds out itself what comes out of it.
-        (do (join! (fact-place (int pc) GIVES) 0 0 NIL) (if (= g lua-for-first) (value-joined join-exact! (fact-place (int pc) COVER) (argument t i 0))) (let (n (min (arity r) (fn-params (fn g))))
+        (do (join! (fact-place (int pc) GIVES) 0 0 NIL) (if (or (= g lua-for-first) (= g lua-fill)) (value-joined join-exact! (fact-place (int pc) COVER) (argument t i 0))) (let (n (min (arity r) (fn-params (fn g))))
           ;; what an operator gets goes on to a method only, or into the list of the rest
           (if (or (= g lua-each) (= g lua-rest) (= g lua-open-var) (not (methods-known?)))
             (rec go (k 0) (if (< k n) (do (got-away (argument t i k)) (go (+ k 1)))))))))))))
@@ -1452,13 +1453,13 @@
 (def LOOKS 0) (def KEEPS 1) (def HANDS 2) (def ACTS 32) (def SHOWS 64)
 (closed (what-done f)
   (case f
-    (lib-next lib-pairs lib-ipairs lib-next-element lib-rawget lib-unpack lib-getmetatable) HANDS
-    (lib-select lib-error lib-traceback) KEEPS
+    (lib-next lib-pairs lib-ipairs lib-next-element lib-rawget lib-unpack lib-getmetatable lib-own-metatable) HANDS
+    (lib-select lib-error) KEEPS
     (lib-pcall lib-xpcall lib-gsub lib-concat lib-create lib-resume lib-yield lib-wrap lib-wrapped lib-close) (+ KEEPS ACTS)
     (lib-insert lib-remove lib-sort lib-move) (+ HANDS 4 ACTS)
-    (lib-pack lib-date lib-getinfo) (+ KEEPS 8)
-    (0 lib-rawset lib-time lib-load lib-loadfile lib-dofile lib-require) (+ HANDS 8 ACTS)
-    (lib-open lib-tmpfile lib-popen lib-io-input lib-io-output lib-io-read lib-io-write lib-io-lines lib-next-line lib-file-read lib-file-write lib-file-lines lib-file-close lib-file-shut lib-file-flush lib-file-seek) (+ KEEPS 16 ACTS)
+    (lib-pack lib-date) (+ KEEPS 8)
+    (0 lib-rawset lib-time lib-load lib-loadfile lib-dofile lib-require lib-from-preload lib-from-file lib-set-any-metatable) (+ HANDS 8 ACTS)
+    (lib-open lib-tmpfile lib-popen lib-io-input lib-io-output lib-io-read lib-io-write lib-io-lines lib-next-line lib-file-read lib-file-write lib-file-lines lib-file-close lib-file-shut lib-file-flush lib-setvbuf lib-file-seek) (+ KEEPS 16 ACTS)
     (if JS (case f js-protect (+ KEEPS ACTS) (js-call js-apply) (+ HANDS 8 ACTS) js-object (+ HANDS 8) (js-new-regexp js-pattern js-re-exec js-re-test js-str-match js-str-replace js-str-search) (+ KEEPS HANDS 8 ACTS) (js-new-array js-push js-pop js-shift js-sort) (+ HANDS 4 ACTS)
              ;; What these get is read from lists that the run follows, and so is what was in them.
              (js-split js-slice js-concat js-splice js-unshift js-reverse) (+ KEEPS 4 ACTS) js-delete (+ HANDS 8 ACTS) (js-join js-show-array js-find) SHOWS LOOKS) LOOKS)))
@@ -1488,7 +1489,7 @@
     (if (& what SHOWS) (rec go (k 1) (if (<= k (if (< n 0) 1 n)) (do (shown-through (lib-gets t i k self)) (go (+ k 1))))))
     (if (& what 2) (rec go (k 1) (if (<= k (if (< n 0) 1 n)) (do (handed-out (lib-gets t i k self)) (go (+ k 1)))))
       (or (& what 1) (not (methods-known?))) (lib-gets-away t i n self))
-    (if (= f lib-getmetatable) (handed-out (table-id (loadv ROOTS R-STRINGS))))
+    (if (or (= f lib-getmetatable) (= f lib-own-metatable)) (handed-out (table-id (loadv ROOTS R-STRINGS))))
     (if (& what 4) (do (join-any! (fact-place UNSEEN ELEMENT)) (rec go (k 1) (if (<= k n) (do (each-of (lib-gets t i k self) mixed-up 0) (go (+ k 1)))))))
     (if (& what 8) (join-any! (fact-place UNSEEN ANY-KEY)))
     (if (& what 16) (do (handed-out (table-id (loadv ROOTS R-FILES))) (join-any! (fact-place UNSEEN ANY-KEY))))))
@@ -1564,7 +1565,9 @@
   (if (and JS (> n 0) (case f (js-protect js-call js-apply) 1 0) (blocks? (seen-what (argument t i 1))))
       (if (= f js-protect) (block-run p t i n) (lib-sends p (argument t i 1) t i n (if (= f js-call) 1 2) all)) (do
   (if (= f lib-setmetatable)
-        (linked p (argument t i 1) (argument t i 2))
+        (do (linked p (argument t i 1) (argument t i 2))
+            ;; The collector writes to weak tables, and calls finalizers with objects.
+            (if (asks-collector?) (do (need-block B-WEAK) (done-with 0 t i n 0))))
     (and (= f lib-assert) (or (< n 0) (and n (not all))))
       (if (or (> n 0) all) (join-value! p (argument t i 1)) (join-items! p (seen-what (argument t i 1)) 0))
     (and JS (> n 0) (case f (js-push js-pop js-cut) 1 js-new-array (table-being (seen-what (argument t i 1))) 0)) (js-list-used p t i n f)
@@ -1607,6 +1610,7 @@
                     (table-being ps) (not (is-set ps)) (from-before? ps) (not (one-of-many? ps))
                     (not (some? (fact-of-both ps HAS-SUB-KEY))))) INT)
     (= what F-SLOT-TYPE) (const ANY-SHAPE INT)
+    (= what F-ASKED) (const (aot-blocks B-WEAK) INT)
     (= what F-BOOL) (const (if (range v TRUE FALSE) 1 0) INT)
     (= what F-FRACTION) (const (or (fraction-now? v) (fraction-now? base)) INT)
     (= what F-ONE-FORM) (const (and JS (one-form? (seen-what base) (key-in v))) INT)
@@ -2042,7 +2046,7 @@
                      (or (and (= (load8 at 0) 0) (= who 0))
                          (and (>= cal (load8 FIRST-LUA 0)) (< cal (made)) (arr-only? cal))))
                  (or (u< (- g lua-add) (+ (- lua-le lua-add) 1))
-                     (case g (lua-not lua-len lua-concat lua-table lua-closure lua-cell lua-for-first lua-for-last lua-for-next lua-mark lua-free lua-floor lua-floor-back lua-nothing lua-first lua-pick lua-rest lua-list) 1 0)) 1
+                     (case g (lua-not lua-len lua-concat lua-table lua-closure lua-cell lua-for-first lua-fill lua-for-last lua-for-next lua-mark lua-free lua-floor lua-floor-back lua-nothing lua-first lua-pick lua-rest lua-list) 1 0)) 1
                  0)
                (go (+ i 1))))))))
 (closed (array-only-calls)
@@ -2125,6 +2129,7 @@
         (each-object mark-sub-obj)
         (store8 SUB-PROTO-READY 0 1))))
 (closed (program-seen)
+  (if (telling?) (store8 GIVEN-UP 0 1))
   (clear-givens)
   (store8 SUB-PROTO-READY 0 0)
   (if JS (rec go (n (load8 FIRST-LUA 0)) (if (< n (made)) (let (mark (load8 OWN-AT 0)) (do (products-told (fn n) (reads-later (fn n))) (store8 OWN-AT 0 mark) (go (+ n 1)))))))

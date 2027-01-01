@@ -7,7 +7,7 @@
     (case k 0 (lib-sqrt f x) 1 (lib-abs f x) 2 (lib-floor f x) 3 (lib-ceil f x) (js-curve k f x y))))
 (rare (js-curve k (f val) (x val) (y val)) val
   (case k 4 (lib-sin f x) 5 (lib-cos f x) 6 (lib-tan f x) 7 (lib-asin f x) 8 (lib-acos f x)
-    9 (lib-atan f x (val 0)) 10 (lib-atan f x (js-made-number y)) 11 (lib-exp f x) 12 (lib-log f x (val 0)) (lib-random f (val 0) (val 0))))
+    9 (lib-atan f x (val 0)) 10 (lib-atan f x (js-made-number y)) 11 (lib-exp f x) 12 (lib-log f x (val 0)) (lib-random f (val 0) (val 0) (val 0))))
 (family JS-MATH js-math 14)
 (closed (js-max (f val) (l val)) val (lib-max f (lua-rest l 1)))
 (closed (js-min (f val) (l val)) val (lib-min f (lua-rest l 1)))

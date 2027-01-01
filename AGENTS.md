@@ -46,7 +46,8 @@ fact, never for the mode. What isn't known doesn't fire. The one real difference
 
 ## Lua
 
-- The whole language; of the library only what AWFY uses.
+- The whole language and its library, as the test suite of 5.4 asks for them ([tests/suite.sh](tests/suite.sh)). Who names `debug` is told where it is
+  ([qc/lua/told.qc](qc/lua/told.qc)); nobody else pays for that.
 - The parser writes flat rows in one pass. A table has a list part and a layout; a map with many keys is a layout that has become a hash.
 - The collector copies everything that is alive, or, in a heap of more than 2 MB, slides it together where it lies ([qc/rt/slide.qc](qc/rt/slide.qc)).
 
@@ -55,6 +56,8 @@ fact, never for the mode. What isn't known doesn't fire. The one real difference
 - **DRY/SSOT:** each rule and each fact stands in one place, in the code and in what runs. No second form, no caches.
 - **Make any problem we have a definition, which can be optimized by Futamura-like flow:** before something is solved by hand, write down what it means,
   its facts and its prices, and let mix or qx make the solution. A cheap probe comes first; what brings nothing isn't built.
+- **mix improves itself, before anything is shipped and never at a run:** what it knows is data, lines of IDENTITIES and numbers. [qc/kit/find.qc](qc/kit/find.qc) finds new
+  lines in what is left of the interpreter, [benches/improve.py](benches/improve.py) keeps what makes things cheaper and nothing wrong, until nothing is left.
 - **Machines and systems don't touch each other:** the rules are the same for all. What was measured on one (page size, room of the heap, wide registers)
   is a fact in its own file in [qc/on](qc/on), and no other machine or system reads that file.
 - **Less is more:** the smallest code that wins. A repair replaces code before it adds any; code that nobody can name a need for goes.

@@ -5,3 +5,4 @@
 (use "qx/elf-arm64.qc")
 (def TARGET-NAME "linux-arm64")
 (use "qx/build.qc")
+(use "qx/command.qc")

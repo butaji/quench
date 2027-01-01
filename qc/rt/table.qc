@@ -34,7 +34,9 @@
 (room COMPACT-LAYOUTS (* 8 MOST-COMPACT))   ; while they are chosen. Afterwards R-COMPACTS has layout and metatable of each, two words from 16 times its number on
 (room COMPACT-COUNT 8)
 (def R-COMPACTS (+ R-LUA 160))
-(def R-METHODS (+ R-LUA 168))   ; what stands behind each under each of METHOD-NAMES, a row of words for each name
+(def R-ASKED (+ R-LUA 168))     ; does the program ask something of the collector (rt/weak.qc)?
+(def R-HANDLER (+ R-LUA 176))   ; what `xpcall` has for errors
+(def R-METHODS (+ R-LUA 184))   ; what stands behind each under each of METHOD-NAMES, a row of words for each name
 (def (compact? (t val)) (let (at (facts-say F-INSIDE (val 0) t)) (if (>= at 0) (= at 0) (block-on B-COMPACT) (& (load1 t 1) COMPACT) 0)))
 (def (inside-of (l val)) (let (w (load4 l 20)) (if (& w SLIM) (if (& w LISTED-TOO) (- INSIDE 8) 0) INSIDE)))
 (def (inside (t val)) (let (at (facts-say F-INSIDE (val 0) t)) (if (>= at 0) at (compact? t) 0 (if (block-on B-LISTED) (< (load8 t 8) 0) 0) (inside-of (layout-of t)) INSIDE)))
@@ -85,8 +87,8 @@
 (def (numberless? (m val)) (= (list-of m) (loadv ROOTS R-EMPTY-ARRAY)))
 (def (harmless-now (m val)) (do (store8 m 16 (loadv ROOTS R-HARMLESS-ARRAY)) 1))
 (def (surely-harmless? (m val))
-  (or (= (facts-say F-EQ-OR-META m m) 0)
-      (if (= m 0) 0 (numberless? m) (if (= (meta-word m) (load8 INDEX-ONLY 0)) (harmless-now m) 0) (list-says? m HARMLESS))))
+  (or (if (block-on B-WEAK) 0 (= (facts-say F-EQ-OR-META m m) 0))
+      (if (= m 0) 0 (numberless? m) (if (and (= (meta-word m) (load8 INDEX-ONLY 0)) (not (asks-collector?))) (harmless-now m) 0) (list-says? m HARMLESS))))
 (def (beyond? (list val)) (>> (load4 list 12) 31))
 (def (keys-ahead? (list val)) (& (load4 list 12) KEYS-AHEAD))
 (def (room-in-list (list val)) (- (block-room list) 1))
@@ -429,8 +431,10 @@
 ;; What a table gets as its metatable, seldom one that is known to be harmless and hardly ever another than before.
 (rare (meta-changes (t val) (m val))
   (do (if (list-says? t WATCHED) (let (l (list-of t)) (do (store4 l 12 (& (load4 l 12) (^ WATCHED -1))) (list-takes t 0))))
+      (if (and (!= m 0) (asks-collector?)) (collector-told t m))
       (if (= m 0) 0
         (!= (field-get m (loadv ROOTS R-NEWINDEX)) 0) (watched t)
+        (asks-collector?) 0
         (numberless? m) (harmless-now m)
         (note-in-list m HARMLESS))))
 ;; # of a table with a metatable: one that is watched looks where its list ends.
@@ -451,9 +455,10 @@
 ;; A metatable in use gets __newindex.
 (rare (newindex-comes (m val))
   (do (newindex-used)
-    (if (list-says? m HARMLESS)
-    (do (list-made m) (let (l (list-of m)) (store4 l 12 (& (load4 l 12) (^ HARMLESS -1))))
-        (collect 0) (watched-in m (load8 HEAP 56) (load8 HEAP 64)) (watched-in m (load8 HEAP 72) (load8 HEAP 80))))))
+    (if (or (list-says? m HARMLESS) (asks-collector?)) (harmless-over m))))      ; where the collector is asked for something none is known to be harmless
+(closed (harmless-over (m val))
+  (do (list-made m) (let (l (list-of m)) (store4 l 12 (& (load4 l 12) (^ HARMLESS -1))))
+      (collect 0) (watched-in m (load8 HEAP 56) (load8 HEAP 64)) (watched-in m (load8 HEAP 72) (load8 HEAP 80))))
 (closed (watched-in (m val) p end)
   (if (< p end)
     (do (let (t (val p)) (if (and (= (raw-kind t) K-TABLE) (= (meta-of t) m) (not (list-says? t WATCHED))) (watched t)))
@@ -560,3 +565,4 @@
     (let (i (list-index k) list (list-of t) n (if (beyond? list) (room-in-list list) (load4 list 8)))
       (if (and (u< i n) (or (at list (+ i 1)) (u< i (load4 list 8)))) (+ i 1)
         (let (p (place-of (layout-of t) k)) (if (>= p 0) (+ n p 1) (u< i (room-in-list list)) (min (+ i 1) n) -1))))))   ; it was the last and is gone
+(use "rt/weak.qc")

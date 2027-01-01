@@ -19,7 +19,7 @@
 (def (all-heard?) (rec go (i 0) (or (= i (load8 HEARD-TOP 0)) (and (part-fits? A-SAID (load8 (heard-part i) 0)) (go (+ i 1))))))
 (def (all-out) (rec go (i 0) (if (< i (load8 HEARD-TOP 0)) (do (said-out (as-part A-SAID (heard-part i)) 0) (text-out "\n") (go (+ i 1))) 0)))
 (closed (say-file (l val)) val
-  (let (name (integer-get (loadv ROOTS R-ARG) (int-word 0)) entry (file-parsed name)) (val TRUE)))
+  (let (name (integer-get (loadv ROOTS R-ARG) (int-word 0)) entry (file-parsed name (val 0))) (val TRUE)))
 (def (spoken args asks) (let (sp (cost-args args)) (do (store8 (fn 0) 0 (/ (pages (* FN (made))) FN)) (store8 FIRST-LUA 0 (made)) (begun 0) (classes-on) (if asks (lua-main sp 1 asked-all) (lua-main sp 1 say-file)))))
 (def (spoken-in js args asks) (if js (other (spoken args asks)) (spoken args asks)))
 ;; Each language answers in a process of its own, as if it were alone.

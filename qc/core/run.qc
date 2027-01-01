@@ -22,7 +22,6 @@
 ;; A step ends there and the next row goes on by its own, so no step holds once more for such ways what follows.
 (def (astray? (v val)) (form-asked OF-ASTRAY v))
 (def (block-on key) (form-asked key (val 0)))
-(told (deopt-info what (pc place) (f place)) 0)
 (def (interpret (f place) at) val
   (run-part (fn-rows f) at f)
   (reg-of at 0))

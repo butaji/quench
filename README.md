@@ -106,6 +106,21 @@ medians from the same executable, peak RSS and image size. It reports build time
 and first launch separately. A comparison against C requires `--reference aot`.
 See [results and limitations](bench/RESULTS.md) for coverage and Lua timings.
 
+## Lua 5.4
+
+`sh tests/suite.sh FOLDER` runs the official test suite (lua-5.4.6-tests) in all three modes. 26 of its 28 files pass in each. `calls.lua` stops where it loads
+bytecode of PUC Lua, and `math.lua` where it wants a field's name in an error message: names and lines are known only in programs that name `debug`.
+
+## Self-improvement
+
+```sh
+python3 benches/improve.py --forget   # then without --forget, until it says that nothing is left
+```
+
+It needs no benchmark of others, only the definition of the interpreter and programs whose results are known. It searches what mix leaves of the interpreter for
+cheaper ways to write it, tries those rules and the numbers in mix one by one, and keeps what makes the whole cheaper, nothing much worse, and nothing wrong.
+This happens before a binary is shipped, never while one runs.
+
 ## One definition for each decision
 
 Write the operation once in QC. Expose its inputs and the writes that can change them.
