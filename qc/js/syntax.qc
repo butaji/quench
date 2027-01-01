@@ -331,7 +331,7 @@
     (seen X-VALUE t 0)))
 ;; A record: the row that waits for its place, and the register that gets the value.
 (def (choice-begins) (let (w (record 16)) (do (store8 w 0 (emit O-IF 0 (truth) 0)) (store8 w 8 (reg)) w)))
-(def (way-taken w) (let (d (load8 w 8)) (do (single d) (s F-FREE (+ d 1)) d)))
+(def (way-taken w) (let (d (load8 w 8)) (do (single-of-way d) (s F-FREE (+ d 1)) d)))
 (def (choice-else w) (do (way-taken w) (let (e (emit O-ELSE 0 0 0)) (do (aim! (load8 w 0) e) (store8 w 0 e)))))
 (def (choice-over w) (let (d (way-taken w)) (do (aim! (load8 w 0) (emit O-END 0 0 0)) (record-over w) (seen X-VALUE d 0))))
 ;; There is one kind of number. The sum of two short whole ones is exact, also where it gets a box; whoever counts on with a boxed one takes it as a float.

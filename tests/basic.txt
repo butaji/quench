@@ -61,3 +61,5 @@ a1b|2 42 true b
 uy true dgimsuy
 Invalid regular expression: /*/: Nothing to repeat | Invalid regular expression: /[z-a]/: Range out of order in character class | Invalid regular expression: /\q/u: Invalid escape | Invalid regular expression: /(?<a>x)(?<a>y)/: Duplicate capture group name
 true 11 1031.5
+1 2 1 3 3 5 3
+0 2 2 3 0 4 2

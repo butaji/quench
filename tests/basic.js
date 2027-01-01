@@ -191,3 +191,6 @@ function RE_ERR(p, f) { try { new RegExp(p, f); return "ok"; } catch (e) { retur
 console.log(RE_ERR("*", ""), "|", RE_ERR("[z-a]", ""), "|", RE_ERR("\\q", "u"), "|", RE_ERR("(?<a>x)(?<a>y)", ""));
 console.log("\a\z\x41\u0042\u{43}\
 " + 'D' === "azABCD", "\v".charCodeAt(0), 0x1F + .5 + 1e3);
+// What one of two ways leaves is no copy of a local that could go.
+function ways(w, a, o) { console.log(w ? 1 : w, 2, a || w, 3, a && w, o[w ? a : w], (w ? 1 : w) + 2); }
+ways(3, 1, [4, 5, 6]); ways(0, 2, [4, 5, 6]);
