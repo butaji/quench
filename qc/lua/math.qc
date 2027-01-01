@@ -17,13 +17,13 @@
     (if (< i (list-count l)) (let (v (number-needed (+ i 1) name (list-at l i))) (go (+ i 1) (if (if most (lua-lt m v) (lua-lt v m)) v m))) m)))
 (closed (lib-max (f val) (l val)) val (furthest l "max" 1))
 (closed (lib-min (f val) (l val)) val (furthest l "min" 0))
-;; x = n * pi/2 + r, pi/2 in two parts; then the series of the sine or cosine of r, |r| < pi/4
+;; x = n * pi/2 + r + e, pi/2 in three parts: enough for x up to 2^50; then the series of the sine or cosine of r, |r| < pi/4
 (def (lib-sin (f val) (x val)) val (num-val (turned (if (float? x) (num-of x) (need-number 1 "sin" x)) 0)))
 (def (lib-cos (f val) (x val)) val (num-val (turned (if (float? x) (num-of x) (need-number 1 "cos" x)) 1)))
 (closed (turned (x num) quarter) num
   (if (odd-num x) F-NAN
-    (let (n (floor (f+ (f* x (num 0x3fe45f306dc9c883)) 0.5)) a (f- x (f* n (num 0x3ff921fb54400000))) w (f* n 0.0000000000607710050650619)
-          r (f- a w) e (f- (f- a r) w) q (+ (trunc n) quarter) z (f* r r)
+    (let (n (floor (f+ (f* x (num 0x3fe45f306dc9c883)) 0.5)) high (num 0x3ff921fb54442d18) low (num 0x3c91a62633145c07) p (f* n high) pl (fneg (product-rest n high p)) w (fneg (f* n low))
+          a (f- x p) b (f+ a pl) r (f+ b w) e (f- (f+ (sum-rest a pl b) (sum-rest b w r)) (f+ (product-rest n low (fneg w)) (f* n (num 0xb91f1976b7ed8fbc)))) q (+ (trunc n) quarter) z (f* r r)
           y (if (& q 1)
               (f+ (f- 1.0 (f* z 0.5)) (f- (f* (f* z z) (f+ (num 0x3fa555555555554c) (f* z (f+ (num 0xbf56c16c16c15177) (f* z (f+ (num 0x3efa01a019cb1590)
                 (f* z (f+ (num 0xbe927e4f809c52ad) (f* z (f+ (num 0x3e21ee9ebdb4b1c4) (f* z (num 0xbda8fae9be8838d4)))))))))))) (f* r e)))
@@ -60,9 +60,11 @@
   (let (x (need-number 1 "log" x))
     (num-val
       (if (f< x 0.0) (num F-NAN) (f= x 0.0) (if (= base 0) (num 0xfff0000000000000) (f/ (num 0xfff0000000000000) (log-of (need-number 2 "log" base))))
-        (= base 0) (log-of x)
-        (let (b (need-number 2 "log" base) r (f/ (log-of x) (log-of b)) n (floor (f+ r 0.5)))
-          (if (and (f< (magnitude (f- r n)) 0.000000001) (f= (power-of b n) x)) n r))))))
+        (let (l (log-of x) rest (num (load8 LOG-REST 0)) b (if (= base 0) 0.0 (need-number 2 "log" base)))
+          (if (= base 0) l (f= b 2.0) (times-long l rest (num 0x3ff71547652b82fe) (num 0x3c7777d0ffda0d24)) (f= b 10.0) (times-long l rest (num 0x3fdbcb7b1526e50e) (num 0x3c695355baaafad3))
+            (f/ l (log-of b))))))))
+;; The product of two that are each carried in two floats.
+(def (times-long (a num) (al num) (b num) (bl num)) num (if (odd-num a) a (let (p (f* a b)) (f+ p (f+ (product-rest a b p) (f+ (f* a bl) (f* al b)))))))
 (def (lib-deg (f val) (x val)) val (num-val (f* (if (float? x) (num-of x) (need-number 1 "deg" x)) (num 0x404ca5dc1a63c1f8))))
 (def (lib-rad (f val) (x val)) val (num-val (f* (if (float? x) (num-of x) (need-number 1 "rad" x)) (num 0x3f91df46a2529d39))))
 (apart (lib-fmod (f val) (a val) (b val)) val
