@@ -3,7 +3,7 @@
 (def VALUES-BYTES (<< 1 30))   ; the stack of values
 (def WINDOW (<< 1 17))     ; how much a program that collects often allocates at least between two collections
 (def HEADROOM (<< 1 19))   ; what may be allocated beyond the live set before the next collection
-(def FILLING 1)            ; while nothing dies, so many halves of the live set more are allocated before the next collection
+(def FILLING 4)            ; while nothing dies, so many halves of the live set more are allocated before the next collection
 (def GROWTH-DISCOUNT 0)
 (def LIVE-AHEAD 0)         ; and for a small one the live set times 2 to this
 (def MAP-FIXED-ANON 0x32)     ; MAP_PRIVATE | MAP_FIXED | MAP_ANONYMOUS
