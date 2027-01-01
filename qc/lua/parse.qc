@@ -574,10 +574,11 @@
   (let (number (function))
     (if (not (g LEARNED))
       (let (f (fn number) rows (* 8 (row-count)) pool (- (g POOL-TOP) (g F-POOL)) to (+ (row-room (+ 8 rows pool)) 8) c (+ to rows) first (g F-FIRST) loop (< first 0))
+        ;; Who can see when a value dies gets registers that hold nothing of others: a frame of so many is emptied first (`frame-end`).
         (store8 (- to 8) 0 loop)
         (copy to (row-of 0) rows)
         (copy c (g F-POOL) pool)
-        (store8 f 0 to) (store8 f 8 c) (store4 f 32 (| (row-count) (if loop HAS-LOOP 0))) (store2 f 36 (g F-MOST)) (store2 f FN-ARITY (if (= n TAKES-LIST) 2 n))
+        (store8 f 0 to) (store8 f 8 c) (store4 f 32 (| (row-count) (if loop HAS-LOOP 0))) (store2 f 36 (if (& (load8 REMARKS 8) LETS-GO) (max (g F-MOST) (+ MOST-LEFT 1)) (g F-MOST))) (store2 f FN-ARITY (if (= n TAKES-LIST) 2 n))
         (store4 f 40 (if (= n TAKES-LIST) (| VALUE LISTED) VALUE))
         (store4 f 44 (globals-in (g F-UPS)))
         (store8 f 24 (code-of lua-enter))

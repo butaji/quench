@@ -109,7 +109,7 @@
 (rare (with-place (what val) operation) val
   (if (not (telling?)) what
     (let (fr (told-word T-FRAME) c (and (!= fr 0) (of-c? (loadv fr FR-CALLED))))
-      (if (or (= fr 0) (and c (or operation (calls-other? fr)))) what (let (at (where (val 0) c)) (if (= at 0) what (str-join at what)))))))
+      (if (or (= fr 0) (and c (or operation (calls-c? fr)))) what (let (at (where (val 0) c)) (if (= at 0) what (str-join at what)))))))
 ;; The name of what is at fault: of the first operand, of the second if OTHER, or of what an operation calls.
 (def CALLED 2)
 (rare (operand-name other) val
@@ -135,13 +135,13 @@
 (rare (called-name name) val
   (let (fr (if (telling?) (told-word T-FRAME) (val 0)) f (if (= fr 0) fr (loadv fr FR-CALLED)))
     (if (or (= f 0) (not (of-c? f))) (str-text name)
-      (calls-other? fr) (let (g (library-name (loadv fr FR-GUARDED))) (if (= g 0) (str-text name) g))
+      (calls-c? fr) (let (g (library-name (loadv fr FR-GUARDED))) (if (= g 0) (str-text name) g))
       (let (n (level-name (list-2 fr (int-word 1)))) (if (= n 0) (let (g (library-name f)) (if (= g 0) (str-text name) g)) (name-part n))))))
 (rare (by-method?)
   (let (fr (if (telling?) (told-word T-FRAME) (val 0)))
     (and (!= fr 0) (of-c? (loadv fr FR-CALLED)) (let (n (level-name (list-2 fr (int-word 1)))) (and (!= n 0) (= (str-byte n 0) 'm') (= (str-byte n 2) 't') (= (str-byte n 3) 'h'))))))
 ;; Is this one of the library that has called another of it, which then is the one at fault?
-(def (calls-other? (fr val)) (of-c? (loadv fr FR-GUARDED)))
+(def (calls-c? (fr val)) (of-c? (loadv fr FR-GUARDED)))
 
 ;; The arguments: a thread may stand before them.
 (def (other-thread? (l val)) (= (raw-kind (lua-pick l 0)) K-THREAD))

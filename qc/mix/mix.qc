@@ -2367,8 +2367,8 @@
           (and (not static) (not needed) (= (load8 (closed-at key) 0) key))
           (and previous (not needed) (not (and must (load8 BY-PLACE 0))) (not (if static (and (arity r) (advances previous (given-in c 0))) (some-argument c r another? previous))))
           (and (not entered) (& (fn-notes f) OWNS) (or (& (load4 f 32) FRAMES) (& (fn-notes (act-fn (root t))) LASTS)))
-          ;; Initial mixing must not depend on which callees qx has already printed.
-          (and (not static) (not needed) (not must) (or (& (fn-notes f) NONTAIL-SELF)
+          ;; Initial mixing must not depend on which callees qx has already printed. What stands at a place in a program's rows may not be left there, however little room is left.
+          (and (not static) (not needed) (not must) (not (and (load8 BOUND 0) (& (fn-notes f) AT-PLACE))) (or (& (fn-notes f) NONTAIL-SELF)
                (and (load8 BOUND 0) (fn-code f) (>= (load8 REGISTERS 0) MOST-INLINE-REGISTERS))
                (and (or (load8 OPENING 0) (load8 BOUND 0)) (fn-code f) (not facts) (not (asks-more f))
                     (not (part? g)) (not (and (load8 t 40) (in-round)))
@@ -2658,7 +2658,7 @@
     (if (= k j2) (= depth 0)
       (let (r (row k) op (row-op r))
         (if (= op GONE) (go (+ k 1) depth)
-          (or (= op 8) (= op 14) (= op 15) (alone-reads-reg? r d)) 0
+          (or (= op 14) (alone-reads-reg? r d)) 0
           (or (= op 2) (= op 5)) (go (+ k 1) (+ depth 1))
           (= op 3) (and (> depth 0) (go (+ k 1) depth))
           (= op 4) (and (> depth 0) (go (+ k 1) (- depth 1)))
