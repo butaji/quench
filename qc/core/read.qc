@@ -26,6 +26,7 @@
 (def (usual-of op) 0)
 (def (usual-place (x val) y) (int x))
 (def (found-again (pc place) at (f place)) val (val 0))
+(def (put-like (o val) site (v val)) val (val 0))
 (def (chains? op) 0)
 (def (chain-starts? op (x val) (y val)) 0)
 (def (in-chain op (x num) (y num)) num x)

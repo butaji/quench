@@ -300,7 +300,8 @@
                 (= op 31) (bits-note! a (^ nl -1) (& (^ v -1) nl))
                 (and (= op 33) (> v 0) (< v 64)) (let (m (>> -1 v) val (>> nl v)) (bits-note! a (& m (^ val -1)) (& m val)))
                 (and (or (= op 34) (= op 35)) (> v 0) (< v 64)) (let (m (<< -1 v) val (<< nl v)) (bits-note! a (& m (^ val -1)) (& m val))))))
-        (if (and (= nl nh) (or (u< (- op 36) 3) (= op 45))) (learned op a b nl)
+        (if (and (= nl 1) (= a b) (or (= op 45) (= op 47))) (number-made a)
+          (and (= nl nh) (or (u< (- op 36) 3) (= op 45))) (learned op a b nl)
           (= op 1) (narrow a nl nh)
           (and (= op ONE-OR-NIL) (> nl 0)) (narrow r a a)
           (and (= op 30) (known b) (< (lo b) 0) (!= (lo b) LOWEST) (= (& (lo b) (- 0 (lo b))) (- 0 (lo b))))
@@ -336,6 +337,11 @@
           (and (= op 33) (known b))
             (let (v (lo b))
               (if (and (> v 0) (< v 64) (= (>>> (<< (lo a) v) v) (lo a)) (= (>>> (<< (hi a) v) v) (hi a))) (narrow a (>>> nl v) (>>> nh v)))))))))
+;; r is a number, so all that it was made from were: no word that stands for none, as nothing (0) does behind the constant that fractions are kept with.
+(def (number-made r)
+  (let (op (made-op r) a (made-a r))
+    (if (u< (- op 40) 4) (do (number-made a) (number-made (made-b r)))
+      (and (= op 1) (= (kind r) NUM) (!= (kind a) NUM) (= (made-op a) 24) (known (made-b a)) (let (x (num (lo (made-b a)))) (not (f= x x)))) (learn (made-a a) 1))))
 ;; If a + b cannot wrap, l <= a + b <= h implies l - max(b) <= a <= h - min(b).
 ;; A difference that wrapped gives no bound on that side.
 (def (summand a b l h)
