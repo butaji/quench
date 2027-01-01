@@ -54,6 +54,18 @@ A site count measures syntax in emitted QC, not runtime allocations or
 live bytes. It also excludes storage obtained via copy, growth and raw
 memory adapters. The check installs no runtime tracing or GC hooks.
 
+For allocations outside the generated constructors, run
+`tools/qc-import/test.sh manual /tmp/experimental-qc` after `expand`.
+This repeats the byte comparison and joins explicit allocations to
+Surface's `made` declarations. It checks fixed prefix sizes and writes,
+the shared object head initializer and inline slot base, and environment
+offsets. Empty vectors and direct vector results are counted separately.
+In its output, N means a scalar, R a possible reference with no integer
+alternative, U a union of integer and possible reference, and * a repeated
+tail. These are declaration and initialization checks only. Later writes,
+scalar encodings and raw aliases still need proof. Delegated initializers,
+weak tables and producers without declarations remain unverified.
+
 ## Native checks
 
 * The isolated `roots` stage traces real lexer objects, imported globals,
@@ -354,8 +366,10 @@ static and does not predict a number of failing tests.
 
 Use trusted input from the pinned expander. This is a migration check.
 The syntax CLI reserves 4 MiB plus 4 KiB per input byte, capped
-at 256 MiB. A separate table holds 1,024 to 131,072 interned symbols,
-sized by the input length. Minimal's `map-room` reserves virtual address
+at 256 MiB. The initial intern index has 1,024 to 131,072 slots,
+sized by the input length. At 75% occupancy it doubles up to 4,194,304
+slots (32 MiB) and releases the previous index. Symbols stay in place.
+At the final load threshold the host exits 95. Arena exhaustion exits 94. Minimal's `map-room` reserves virtual address
 space and only written pages become resident. The process releases the
 arena on exit. The upstream `big-decimal` fold creates a new decimal digit
 list per input digit. Its total temporary space is quadratic for long

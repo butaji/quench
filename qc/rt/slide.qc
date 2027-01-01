@@ -80,6 +80,7 @@
 (def (roots-met renew walk from size)
   (tagged-all-met renew ROOTS (+ ROOTS (root-bytes)) from size) (tagged-all-met renew (load8 HEAP 32) (vals) from size)
   (tagged-all-met renew CELL-VALUES (nth CELL-VALUES (load8 CELL-COUNT 0)) from size)
+  (rec go (r (load8 MORE-ROOTS 8)) (if (< r (load8 MORE-ROOTS 16)) (do (tagged-all-met renew (load8 r 0) (load8 r 8) from size) (go (+ r 16)))))
   (rec go (q (load8 HEAP 72)) (if (< q (load8 HEAP 80)) (let (h (load8 q 0)) (do (looked-over walk q h from size) (go (+ q (header-size h))))))))
 ;; All from FROM to END. Gives the end of what is alive. The first objects stay where they are, as far as little between them is dead.
 (closed (slid from end)

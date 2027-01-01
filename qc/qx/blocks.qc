@@ -127,6 +127,8 @@
 (def B-BASIC -65536) ; numbers, nil, functions and the like may have metatables
 (def B-WEAK -131072) ; the program asks something of the collector (rt/weak.qc)
 (def B-TOLD -262144) ; its functions tell where they are (lua/told.qc)
+(def B-CLASSES -524288) ; runtime class tracking is active (off in AOT)
 (def CHOSEN (+ B-COMPACT B-LISTED))
 (def (selected? blocks key) (!= (& blocks (- 0 key)) 0))
-(def (default-blocks key) (or (= key B-SAVED-LIST) (= key B-NUMBERS) (= key B-THREADS) (= key B-CLOSE) (= key B-BASIC) (= key B-WEAK) (= key B-TOLD)))
+(def (default-blocks key) (or (= key B-SAVED-LIST) (= key B-NUMBERS) (= key B-THREADS) (= key B-CLOSE) (= key B-BASIC) (= key B-WEAK) (= key B-TOLD) (= key B-CLASSES)))
+(def (finished-blocks key) (and (!= key B-CLASSES) (default-blocks key)))   ; of a finished program of which nothing is proven

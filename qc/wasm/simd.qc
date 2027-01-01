@@ -1,0 +1,91 @@
+;; OPERATIONS ON 128 BITS, one definition for all: what lane I of the result is. The operands lie in PASSED, P Q R of 16 bytes each, and the result behind them; what
+;; gives one number gives it itself. K: the size of a lane, 2^K bytes.
+(use "wasm/memory.qc")
+(def V-P WORDS-PASSED) (def V-Q (+ WORDS-PASSED 16)) (def V-R (+ WORDS-PASSED 32)) (def V-OUT (+ WORDS-PASSED 48))
+(def (lane-u p k i) (let (p (+ p (<< i k))) (case k 0 (load1 p 0) 1 (load2 p 0) 2 (load4 p 0) (load8 p 0))))
+(def (lane-s p k i) (sx (lane-u p k i) (<< 8 k)))
+(def (lane-of p k i signed) (if signed (lane-s p k i) (lane-u p k i)))
+(def (lane-put p k i v) (let (p (+ p (<< i k))) (case k 0 (store1 p 0 v) 1 (store2 p 0 v) 2 (store4 p 0 v) (store8 p 0 v))))
+(def (clipped x lo hi) (if (< x lo) lo (< hi x) hi x))
+(def (fitted x k signed) (let (bits (<< 8 k) top (<< 1 (- bits 1))) (if signed (clipped x (- 0 top) (- top 1)) (clipped x 0 (- (* 2 top) 1)))))
+(def (scalar op x y) (call (+ (entry-of NUM-DOES) (- op FIRST-NUM)) x y))
+(def (bits-in x) (if x (+ (& x 1) (bits-in (>> x 1))) 0))
+(def (dot i n k) (if n (+ (* (lane-s V-P k i) (lane-s V-Q k i)) (dot (+ i 1) (- n 1) k)) 0))
+;; How one lane of whole numbers compares: eq ne lt_s lt_u gt_s gt_u le_s le_u ge_s ge_u
+(def (lanes-compared how k i)
+  (let (signed (or (< how 2) (= (& how 1) 0)) a (lane-of V-P k i signed) b (lane-of V-Q k i signed))
+    (- 0 (case (>> how 1) 0 (if how (!= a b) (= a b)) 1 (< a b) 2 (< b a) 3 (<= a b) (<= b a)))))
+;; Operations that whole numbers of each size have, 32 to a size.
+(def (whole-lane how k i)
+  (let (a (lane-u V-P k i) as (lane-s V-P k i) b (lane-u V-Q k i) bs (lane-s V-Q k i) half (- k 1) many (>> 16 k) shift (& (load8 V-Q 0) (- (<< 8 k) 1)))
+    (case how
+      0 (if (< as 0) (- 0 as) as) 1 (- 0 a) 2 (if (= k 0) (bits-in a) (fitted (>>> (+ (* as bs) 16384) 15) 1 1))
+      (5 6) (fitted (if (< i (>> many 1)) (lane-s V-P (+ k 1) i) (lane-s V-Q (+ k 1) (- i (>> many 1)))) k (= how 5))
+      (7 8 9 10) (lane-of V-P half (+ i (if (& (- how 7) 1) many 0)) (< how 9))
+      11 (<< a shift) 12 (>>> as shift) 13 (>> a shift)
+      14 (+ a b) 15 (fitted (+ as bs) k 1) 16 (fitted (+ a b) k 0) 17 (- a b) 18 (fitted (- as bs) k 1) 19 (fitted (- a b) k 0)
+      21 (* a b) 22 (min as bs) 23 (min a b) 24 (max as bs) 25 (max a b) 26 (dot (* 2 i) 2 1) 27 (>> (+ a b 1) 1)
+      (let (j (+ i (if (& how 1) many 0)) signed (< how 30)) (* (lane-of V-P half j signed) (lane-of V-Q half j signed))))))
+(def (pair-added k i signed) (+ (lane-of V-P (- k 1) (* 2 i) signed) (lane-of V-P (- k 1) (+ (* 2 i) 1) signed)))
+(def (swizzled i) (let (j (lane-u V-Q 0 i)) (if (< j 16) (lane-u V-P 0 j) 0)))
+(def (fused op k i sign) (let (add (+ op 1) n (lane-u V-P k i)) (scalar add (scalar (+ op 3) (if sign (^ n (<< 1 (- (<< 8 k) 1))) n) (lane-u V-Q k i)) (lane-u V-R k i))))
+(def (float-lane how k i)
+  (let (a (lane-u V-P k i) b (lane-u V-Q k i) from (if (= k 2) 0x8b 0x99))
+    (case how (0 1) (scalar (+ from how) a a) 3 (scalar (+ from 6) a a)
+      10 (if (scalar (if (= k 2) 0x5d 0x63) b a) b a) 11 (if (scalar (if (= k 2) 0x5d 0x63) a b) b a)
+      (scalar (+ from 3 how) a b))))
+(def (rounded op k i) (let (a (lane-u V-P k i)) (scalar op a a)))
+;; Lane I, LANE: the number of one that the operation names.
+(closed (simd-lane n k i lane)
+  (if (< n 35)
+      (case n 13 (let (j (lane-u V-R 0 i)) (if (< j 16) (lane-u V-P 0 j) (lane-u V-Q 0 (- j 16)))) 14 (swizzled i)
+        (if (< n 21) (load8 V-P 0) (= i lane) (load8 V-Q 0) (lane-u V-P k i)))
+    (< n 65) (lanes-compared (% (- n 35) 10) k i)
+    (< n 77) (- 0 (scalar (+ n 26) (lane-u V-P k i) (lane-u V-Q k i)))
+    (< n 84) (let (p (load8 V-P (* 8 i)) q (load8 V-Q (* 8 i)) r (load8 V-R (* 8 i))) (case n 77 (^ p -1) 78 (& p q) 79 (& p (^ q -1)) 80 (| p q) 81 (^ p q) (| (& p r) (& q (^ r -1)))))
+    (= n 94) (if (< i 2) (rounded 0xb6 3 i) 0)
+    (= n 95) (scalar 0xbb (lane-u V-P 2 i) 0)
+    (< n 224)
+      (case n (103 104 105 106) (rounded (- n -38) 2 i) 116 (rounded 0x9b 3 i) 117 (rounded 0x9c 3 i) 122 (rounded 0x9d 3 i) 148 (rounded 0x9e 3 i)
+        (124 125 126 127) (pair-added k i (= (& n 1) 0))
+        (214 215 216) (lanes-compared (- n 214) k i) (217 218 219) (lanes-compared (* 2 (- n 215)) k i)
+        (whole-lane (& n 31) k i))
+    (< n 236) (float-lane (- n 224) 2 i)
+    (< n 248) (float-lane (- n 236) 3 i)
+    (case n
+      (248 249 257 258) (scalar (+ 0xc5 (& (- n (if (< n 256) 248 257)) 1)) (lane-u V-P 2 i) 0)
+      (250 251) (scalar (- n 72) (lane-u V-P 2 i) 0)
+      (252 253 259 260) (if (< i 2) (scalar (+ 0xc7 (& (- n (if (< n 256) 252 259)) 1)) (lane-u V-P 3 i) 0) 0)
+      (254 255) (scalar (- n 71) (lane-u V-P 2 i) 0)
+      256 (swizzled i) (261 262) (fused 0x91 k i (= n 262)) (263 264) (fused 0x9f k i (= n 264))
+      (265 266 267 268) (let (m (lane-u V-R k i)) (| (& (lane-u V-P k i) m) (& (lane-u V-Q k i) (^ m -1))))
+      (269 270) (scalar (- n 119) (lane-u V-P 2 i) (lane-u V-Q 2 i)) (271 272) (scalar (- n 107) (lane-u V-P 3 i) (lane-u V-Q 3 i))
+      273 (whole-lane 2 1 i) 274 (dot (* 2 i) 2 0) (+ (dot (* 4 i) 4 0) (lane-s V-R 2 i)))))
+;; The size of the lanes that operation N gives.
+(def (simd-size n)
+  (if (< n 21) (case n (13 14 15) 0 16 1 (17 19) 2 3) (< n 35) (case n 23 0 26 1 (28 32) 2 3) (< n 65) (/ (- n 35) 10) (< n 71) 2 (< n 84) 3 (< n 96) (- n 92)
+    (< n 224) (case n (103 104 105 106) 2 (116 117 122 148) 3 (124 125) 1 (126 127) 2 (>> (- n 96) 5))
+    (case n (254 255 263 264 268 271 272) 3 (256 265) 0 (266 273 274) 1 (if (and (>= n 236) (< n 248)) 3 2))))
+;; X: the operation and, 16 bits on, the lane that it names.
+(closed (simd-run x y)
+  (let (n (& x 0xffff) lane (>> x 16))
+    (case n
+      21 (wrap (lane-s V-P 0 lane)) 22 (lane-u V-P 0 lane) 24 (wrap (lane-s V-P 1 lane)) 25 (lane-u V-P 1 lane) (27 31) (lane-u V-P 2 lane) (29 33) (lane-u V-P 3 lane)
+      83 (!= (| (load8 V-P 0) (load8 V-P 8)) 0)
+      (99 131 163 195) (let (k (>> (- n 96) 5)) (rec go (i 0) (or (= i (>> 16 k)) (and (!= (lane-u V-P k i) 0) (go (+ i 1))))))
+      (100 132 164 196) (let (k (>> (- n 96) 5)) (rec go (i 0 sum 0) (if (= i (>> 16 k)) sum (go (+ i 1) (+ sum (<< (< (lane-s V-P k i) 0) i))))))
+      (let (k (simd-size n)) (rec go (i 0) (if (< i (>> 16 k)) (do (lane-put V-OUT k i (simd-lane n k i lane)) (go (+ i 1)))))))))
+;; Memory: X as above. Loads that widen or repeat, and of one lane, where the others stay as in P or are 0.
+(closed (simd-read a m x)
+  (let (n (& x 0xffff) wide (u< (- n 1) 6) again (u< (- n 7) 4) k (if wide (>> (+ n 1) 1) again (- n 7) (< n 92) (& n 3) (- n 90)) p (bytes-at a m (if wide 8 (<< 1 k))))
+    (if (or wide again) (rec go (i 0) (if (< i (>> 16 k)) (do (lane-put V-OUT k i (if wide (lane-of p (- k 1) i (& n 1)) (lane-u p k 0))) (go (+ i 1)))))
+      (let (keep (< n 92)) (do (store8 V-OUT 0 (if keep (load8 V-P 0) 0)) (store8 V-OUT 8 (if keep (load8 V-P 8) 0)) (lane-put V-OUT k (>> x 16) (lane-u p k 0)))))))
+(closed (simd-write a m x) (let (k (& x 3)) (lane-put (bytes-at a m (<< 1 k)) k 0 (lane-u V-P k (>> x 16)))))
+;; What N takes, as far as it isn't V128: one of the others is a number. 0: there is no such operation.
+(def (simd-operands n)
+  (if (> n 275) 0 (< n 13) 0 (= n 13) 2
+    (case n
+      (15 16 17 18 19 20 21 22 24 25 27 29 31 33 77 83 94 95 98 116 117 122 148 124 125 126 127 224 225 227 236 237 239) 1
+      (82 261 262 263 264 265 266 267 268 275) 3
+      (84 85 86 87 88 89 90 91 92 93 154 162 165 166 175 176 178 179 180 187 194 197 198 207 208 210 211 212 226 238) 0
+      (if (and (>= n 96) (< n 224)) (let (how (& n 31)) (if (or (< how 2) (= how 3) (= how 4) (u< (- how 7) 4)) 1 2)) (u< (- n 248) 8) 1 (u< (- n 257) 4) 1 2))))

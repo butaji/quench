@@ -223,9 +223,9 @@
 ;; The name of a site gave table t its own function. If the first ALIKE times it is the same table, that is one of its kind, as modules are, and gets a layout
 ;; of its own. The table of globals is one of its kind from the start. Until then word 32 holds the table and how often, and the site remembers nothing: 1 says so.
 (def ALIKE 7)
-(closed (alike-so-far? site (t val) p)
+(rare (alike-so-far? site (t val) p)
   (let (l (layout-of t) w (load8 site 32))
-    (if (or (not (load8 CLASSED 0)) (!= (inside t) INSIDE) (> p 63) (fixed? l p)) 0
+    (if (or (not (block-on B-CLASSES)) (!= (inside t) INSIDE) (> p 63) (fixed? l p)) 0
       (load8 l 80) (do (store8 l 88 (| (load8 l 88) (<< 1 p))) 0)
       (or (met-there site 8) (met-there site 24) (= w 1)) 0
       (and w (!= (& w -8) (int t))) (do (store8 site 32 1) 0)
@@ -330,8 +330,8 @@
 (def (counted! site) (if (not (load8 site 40)) (do (store8 site 40 (+ (load8 SITES 0) 1)) (store8 SITES 0 site))))
 ;; Looks for name k in the classes behind t. Each of them is counted on from now on, up to the one that has it. ABSENT says that t's layout has no such name.
 (def MOST-BEHIND 8)
-(closed (behind-learnt (t val) site (k val) absent as)
-  (if (load8 CLASSED 0)
+(rare (behind-learnt (t val) site (k val) absent as)
+  (if (block-on B-CLASSES)
     (let (first (class-wanted t))
       (rec go (h t c first i 0)
         (if (= c 0) (if absent (cell-learnt t site first (cell-for first k (val 0)) as) (do (counted! site) (store2 site 46 first)))
@@ -344,8 +344,8 @@
                     (cell-learnt t site first (cell-for first k v) as))))))))))
 ;; What texts have in common, or functions.
 (def (met-kind (t val)) (if (str? t) MET-TEXTS (and JS (function-object? t)) MET-FUNCTIONS 0))
-(closed (common-learnt met site (k val) (v val))
-  (let (h (index-of-meta (loadv ROOTS (if (= met MET-TEXTS) R-STRINGS R-FUNCTION-PROTO))) own (if (and (load8 CLASSED 0) (table? h)) (class-made h 80) NO-CLASS))
+(rare (common-learnt met site (k val) (v val))
+  (let (h (index-of-meta (loadv ROOTS (if (= met MET-TEXTS) R-STRINGS R-FUNCTION-PROTO))) own (if (and (block-on B-CLASSES) (table? h)) (class-made h 80) NO-CLASS))
     (if (or (= own NO-CLASS) (not (function-object? v)) (not (relied own)) (not (more-learnt? site))) 0
       (let (cell (cell-for own k v)) (if cell (do (store8 site 24 met) (store8 site 32 cell) (counted! site) 1) 0)))))
 (closed (cell-learnt (t val) site c cell as) (if cell (do (store8 site 24 (| (layout-word t) as)) (store2 site 18 c) (store8 site 32 cell) (counted! site))))
