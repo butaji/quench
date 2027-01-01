@@ -12,7 +12,7 @@ benches/apps.py --loop N [--seed S] [--sizes XS,S] [--levels XS,S]
 - COMPLEXITY is what a program is made of, each level has all of those below it: numbers in loops; branches, lists and calls; records and text; classes with methods, and
   closures; maps, inheritance and text that is built; recursion, trees, sorting, several results and metatables; coroutines, errors and patterns.
   With it grow how deep blocks and expressions are nested.
-- pieces.lua has a piece of each program of AWFY, of most of V8-v7 and JetStream 3, and of what else is hard for a dynamic language: they stand between, and all forms of the grammar come: `apps.py --covers` names those that no program has.
+- pieces.lua has a piece of each program of AWFY, of most of V8-v7 and JetStream 3, and of what else is hard for a dynamic language: they stand between, so that programs differ in what they ask of start, memory and speed.
 - The argument of a program is how many rounds it runs. All that a round works out goes into the sums that are printed at the end, so none of it is idle.
   With 0 rounds it only makes its data: that is its start.
 - What a round costs is estimated while it is written: a call goes only where there is room for it, so no program runs away.
