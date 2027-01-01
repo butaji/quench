@@ -9,8 +9,8 @@ step=${1:-all}
 case "$step:$#" in
     prepare:2) timeout 55 "$here/build.sh" "$repo" "$2"; exit ;;
     all:0) upstream="$work/upstream"; timeout 55 "$here/build.sh" "$repo" "$upstream" ;;
-    layouts:2|roots:2|lexer:2|parser:2|cli:2|inventory:2|expand:2|runtime:2) upstream=$(realpath "$2") ;;
-    *) echo "usage: $0 [prepare|layouts|roots|lexer|parser|cli|inventory|expand|runtime DIRECTORY]" >&2; exit 2 ;;
+    manual:2|layouts:2|roots:2|lexer:2|parser:2|cli:2|inventory:2|expand:2|runtime:2) upstream=$(realpath "$2") ;;
+    *) echo "usage: $0 [prepare|manual|layouts|roots|lexer|parser|cli|inventory|expand|runtime DIRECTORY]" >&2; exit 2 ;;
 esac
 qx=${QX:-$repo/target/qx}
 if [ ! -x "$qx" ]; then
@@ -40,9 +40,9 @@ if [ "$step" = roots ]; then
     echo "Root and collection checks passed"
     exit
 fi
-if [ "$step" = expand ] || [ "$step" = layouts ]; then
+if [ "$step" = expand ] || [ "$step" = layouts ] || [ "$step" = manual ]; then
     surface="$upstream"
-    if [ "$step" = layouts ]; then
+    if [ "$step" != expand ]; then
         sha256sum --quiet -c linked.sha256
         surface="$work/surface"
         python3 -B "$here/layouts.py" overlay "$surface"
@@ -54,8 +54,8 @@ if [ "$step" = expand ] || [ "$step" = layouts ]; then
     EXPAND=js ENTRY="$(sed -e 's/(define (tree-names /(define (import-names /' \
                            -e 's/(define (plain-name? /(define (direct-name? /' qc/qx/js-names.qc
                        cat "$here/execute.qc")" extract > "$work/execute.exp"
-    if [ "$step" = layouts ]; then
-        timeout 35 python3 -B "$here/layouts.py" verify "$work/parser.exp" "$work/execute.exp"
+    if [ "$step" != expand ]; then
+        timeout 35 python3 -B "$here/$step.py" verify "$work/parser.exp" "$work/execute.exp"
         exit
     fi
     timeout 35 python3 -B "$here/runtime.py" "$work/parser.exp" "$work/execute.exp" > "$work/full.qc"

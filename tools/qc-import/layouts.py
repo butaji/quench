@@ -41,6 +41,14 @@ def natural(x):
     return int(x)
 
 
+def field_class(kinds):
+    """Raw scalar, candidate reference, or integer/reference union."""
+    raw = {'int', '"nil"', 'bool'}
+    refs = set(kinds) - raw
+    check(kinds and refs <= {'sym', 'fn', 'ptr', 'list', 'float'}, 'unknown field kind')
+    return 'N' if not refs else 'U' if 'int' in kinds else 'R'
+
+
 def layout(var, alloc, body):
     match alloc:
         case ['%record', size, ['quote', [name, owner, form, [tag, heads, headlen, init], fields]]]:
@@ -62,9 +70,7 @@ def layout(var, alloc, body):
     for i, rest, kinds in fields:
         index = natural(i)
         check(index not in slots and rest == '0', 'overlap or variable tail')
-        check(kinds and set(kinds) <= {'int', '"nil"', 'bool', 'sym', 'fn', 'ptr', 'list', 'float'},
-              'unknown field kind')
-        slots[index] = bool(set(kinds) - {'int', '"nil"', 'bool'})
+        slots[index] = field_class(kinds) != 'N'
     check(n == len(slots) and set(slots) == set(range(n)), 'gaps or size mismatch')
 
     # Validate each initialization against the actual output of filled.
@@ -139,9 +145,9 @@ def controls():
         raise Unsupported('accepted invalid layout')
 
 
-def verify(parser, runtime_path):
+def verify(parser, runtime_path, constructor=Tracking):
     controls()
-    program = runtime.lowered(parser, runtime_path, Tracking)
+    program = runtime.lowered(parser, runtime_path, constructor)
     rendered = StringIO()
     with redirect_stdout(rendered):
         runtime.emit(program)
@@ -168,6 +174,7 @@ def verify(parser, runtime_path):
           f'{len(maps)} layouts, largest {max(maps)[0]} fields')
     print(f'Erased QC matches all {len(baseline)} bytes, SHA256 {sha256(baseline).hexdigest()}')
     print('Opaque allocation owners:', ' '.join(sorted(program.raw)))
+    return program
 
 
 if __name__ == '__main__':
