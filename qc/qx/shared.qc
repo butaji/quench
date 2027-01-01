@@ -23,8 +23,9 @@
 (def (moved-by f delta)
   (store8 f 0 (+ (fn-rows f) delta)) (store8 f 8 (+ (fn-constants f) delta)) (store8 f 16 (+ (fn-facts f) delta)))
 (def (ship f)
-  (let (rows (fn-rows f) front (if (and (load8 STEPS-MIXED 0) (opens?)) (+ 8 (load4 rows -4)) 0) bytes (- (+ (fn-facts f) (fact-bytes f)) rows) to (moved-in (- rows front) (+ bytes front)))
-    (if (and front (not (load1 (+ HAS-STEPS (number-of-fn f)) 0))) (wrong "rows are kept that qx has not mixed\n"))
+  (let (rows (fn-rows f) bytes (- (+ (fn-facts f) (fact-bytes f)) rows)
+        front (if (not (and (load8 STEPS-MIXED 0) (opens?))) 0 (load1 (+ HAS-STEPS (number-of-fn f)) 0) (+ 8 (load4 rows -4)) (wrong "rows are kept that qx has not mixed\n"))
+        to (moved-in (- rows front) (+ bytes front)))
     (moved-by f (- (+ to front) rows))))
 ;; What mix opens for a user program lies together: each function that asks for facts, then all that it calls, then what is ours alone. The rest is opened
 ;; only for a finished program. ONCE does something with a function, and says 0 if it did so before.
