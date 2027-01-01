@@ -1311,7 +1311,9 @@
                       (and (formed x) (or (= (made-b x) int-word) (= (made-b x) int-val)) (>= (lo (made-a x)) 0) (< (hi (made-a x)) HALF))))))
         (let (n (int-of (val (lo (argument t i 1))))) (join! p (int (int-word 0)) (int (int-word (- n 1))) PLAIN-VALUE))
     (case g
-      lua-index (let (k (key-in (argument t i 1)) owner (property-owner (seen-what x) k)) (do (told-apart (seen-what (argument t i 1))) (row-asks (int pc) owner k) (join-under! p owner k) (if (and (not (never-nil? owner k)) (not (and (= k ELEMENT) (in-list? owner (argument t i 1)))) (or (some? p) (some? (fact-of-both OPEN GIVES)))) (join! p 0 0 NIL))))
+      lua-index (let (k (key-in (argument t i 1)) owner (property-owner (seen-what x) k)) (do (told-apart (seen-what (argument t i 1))) (row-asks (int pc) owner k) (join-under! p owner k)
+        ;; A fraction is no object, so only the range says that it comes here too. In JavaScript it has nothing under any name.
+        (if (or (and JS (one-of (seen-what x)) (not (range x 0 BELOW-TAG))) (and (not (never-nil? owner k)) (not (and (= k ELEMENT) (in-list? owner (argument t i 1)))) (or (some? p) (some? (fact-of-both OPEN GIVES))))) (join! p 0 0 NIL))))
       (lua-set-index lua-field) (let (owner (property-owner (seen-what x) 0) k (key-in (argument t i 1)) v (argument t i 2))
         (told-apart (seen-what (argument t i 1)))
         (row-asks (int pc) owner k)

@@ -206,3 +206,6 @@ console.log(long, long + 1, long + long, long - 1, long * 3, long / 2, long % 7,
 // An array that was made with elements gets more by push, and one of them is asked for by its place.
 var pushed = [0, "a"]; for (let i = 0; i < 5; i++) pushed.push(i);
 console.log(pushed[1], pushed[3], pushed[6]);
+// What is no object may be a fraction too, and has nothing under a name.
+function plus(v) { return v.x + 1; }
+for (let i = 0; i < 2; i++) console.log(plus({x: i})); console.log(plus(6 / 0));
