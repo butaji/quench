@@ -16,6 +16,7 @@ text -> parser -> rows -> mix -> fewer rows with facts -> printer -> machine cod
   It also checks the types: it refuses code whose facts don't fit.
 - **A plain word is a number or an address, never both.** How it is used says which, also through calls and rooms, and qx refuses a program where the two
   meet ([qc/qx/kinds.qc](qc/qx/kinds.qc)). `(int p)` and `(pointer n)` turn one into the other. Only a constant may stand where a value of the language is wanted.
+- **Only mix makes a result.** `result` is a type: printers take nothing else, and qx refuses whatever would leave a way back into the interpreter.
 - **mix and the printer know nothing about Lua.** What can't be proven, such as "this way is rare", is stated beside the function.
 
 ## Facts are never lost
@@ -26,7 +27,9 @@ caller and callee, the printer, the collector.
 1. **Fact:** what is known of one place, always in one form: its value, kind, range, contents, and who else holds it.
 2. **Run:** mix runs the one definition on facts. What is known is computed now, the rest becomes code. Each piece of code is made once per set of
    facts it needs, up to a limit; beyond that, the two most alike become one.
-3. **Write:** only a write ends a fact, and only the facts about what it wrote.
+3. **Write:** only a write ends a fact, and only the facts about what it wrote. What a function changes is worked out once (`effect-in`), and one place ends
+   facts by it (`end-facts`).
+4. **Question:** one place asks (`put-question`), and only what no fact answers (`answer-of`). It names the fact that is missing.
 
 ## Three modes, one definition
 
@@ -41,7 +44,8 @@ fact, never for the mode. What isn't known doesn't fire. The one real difference
 ## qx and quench
 
 - `qx` optimizes all system programs to the limit. `quench` only does (the system parts the user's program needs) x (the user's program).
-- A system block is **closed** (no user fact can improve it: machine code and the fact of its result) or **open** (also rows). qx works out which.
+- A system block is **closed** (no user fact can improve it: machine code and the fact of its result) or **open** (what qx mixed from its rows, and what lies
+  ahead of each that decides). qx works out which. The rows themselves stay with qx, which refuses to write a quench that holds any.
 - The Rust seed only interprets QC, to start the first build. No Rust in a finished binary.
 
 ## Lua

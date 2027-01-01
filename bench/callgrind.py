@@ -4,7 +4,7 @@ import subprocess
 import time
 
 
-def run_callgrind(command, output, *, extra=(), timeout=50):
+def run_callgrind(command, output, *, extra=(), timeout=50, cwd=None):
     """Retry only exact Quench stack-overflow reports, within one time budget."""
     deadline = time.monotonic() + timeout
     last = None
@@ -20,7 +20,7 @@ def run_callgrind(command, output, *, extra=(), timeout=50):
              "--main-stacksize=200000000", f"--callgrind-out-file={output}",
              *extra, *command],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-            timeout=remaining, env=child_env,
+            timeout=remaining, env=child_env, cwd=cwd,
         )
         if last.returncode == 0 or "stack overflow" not in last.stderr:
             return last
