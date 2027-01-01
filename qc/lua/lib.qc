@@ -316,7 +316,8 @@
             (do (fixed-objects objects end) start)))
       (spaces! at SPACE-SIZE start start FIRST-BUDGET 0) (store8 HEAP 0 free) 0)))
 (closed (run-app (l val)) val (do (lua-call-list (loadv ROOTS R-MAIN) l) (val TRUE)))
-(closed (app sp) (do (resumed 0) (lua-main sp 0 run-app)))
+;; A finished program reads only the pages that it needs.
+(closed (app sp) (do (resumed 0) (pages-alone (pointer (& (load8 (fn 0) 56) (- 0 PAGE))) (load8 (fn 0) 8)) (lua-main sp 0 run-app)))
 ;; The names that rules of the language look for often are at hand and have their homes.
 (def (rule-named root home text) (let (k (name-of text)) (do (store2 k 6 home) (store8 ROOTS root k))))
 ;; QX builds the library in the target arena. OWN is scratch until the collector
