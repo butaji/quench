@@ -141,7 +141,7 @@ the expected result. The shared C++ harness checks its own answers.
 
 Each speedup is reference time divided by Quench time. No JIT competes
 against the faster of Lua 5.4.9 and LuaJIT 2.1.1795877850 with JIT off.
-Default competes against LuaJIT with JIT on. AOT competes against the
+Default competes against Lua 5.5.1 and LuaJIT with JIT on. AOT competes against the
 AWFY C++ harness built with Clang -O3 and floating-point contraction off.
 
 | Program | No JIT ms | Speedup | Default ms | Speedup | AOT ms | Speedup |
