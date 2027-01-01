@@ -3,8 +3,8 @@
 
 benches/improve.py [--seconds N] [--keep] [--forget] [--judge CHANGE] [--part I/N] [--from FOLDER]      (again and again, until it says that nothing is left)
 
-What mix knows is data: the lines of IDENTITIES (mix/rules.qc), and the numbers that say how far it goes (PLACES). A change is one more line or another number.
-Lines come from kit/find.qc: it mixes the interpreter, and searches for all that is left of it whether there is a cheaper way to write it.
+What mix knows is data: the lines of IDENTITIES (qc/mix/rules.qc), and the numbers that say how far it goes (PLACES). A change is one more line or another number.
+Lines come from qc/kit/find.qc: it mixes the interpreter, and searches for all that is left of it whether there is a cheaper way to write it.
 The judge is the definition as well: benches/probes.py makes programs of it, and what they print without machine code is what they have to print with it.
 Each change is tried alone in a tree of its own: qx is built with it, by that qx quench, and by that quench the programs. It is good if
 - tests/check-proofs.qc finds no number against it, nothing of the interpreter is left (tests/jones.qc), and each program prints what it must in each mode,
