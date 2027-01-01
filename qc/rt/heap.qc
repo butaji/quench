@@ -317,10 +317,11 @@
 ;; BY bytes stays out of a core dump: then each is a mapping of its own. Each call takes time: single pages are for runs that compile nothing.
 ;; The second record says where an open program's rows and the apart code lie, and how long that and the code of a usual run before it are (qx/image.qc).
 (def (mapped-by from end by) (rec go (p (pointer (& from (- 0 by)))) (if (< p end) (do (sys 28 p by 16) (go (+ p (* 2 by)))))))
+(def WHOLE-FROM (<< 1 18))   ; a heap of so much is used up whole: then the system may give it in large pieces
 (rare (all-parted compiles)
   (let (rows (load8 (fn 1) 40) far (load8 (fn 1) 48) near (- far (load4 (fn 1) 60)) by (if compiles (<< 1 14) PAGE))
     (if rows
-      (do (mapped-by near far by) (code-away) (mapped-by (fn FIRST-OWN) (fn (made)) by) (mapped-by (pointer (+ (table) TABLE)) (load8 LIBRARY 16) by)
+      (do (small-pieces 1) (mapped-by near far by) (code-away) (mapped-by (fn FIRST-OWN) (fn (made)) by) (mapped-by (pointer (+ (table) TABLE)) (load8 LIBRARY 16) by)
           (mapped-by far (+ far (load4 (fn 1) 56)) (<< 1 14))))))
 ;; The rows are parted when the first function gets hot: many runs end before.
 (rare (rows-parted)
@@ -342,6 +343,7 @@
         paired (and (not more) (< old new) (<= (+ (- (load8 HEAP 0) old) apart) FIRST-BUDGET))
         to (if slides old (or more (>= old new)) at-then paired (if (= old at) (+ at HALF-SPACE) at) (+ new size)))
     (do
+      (if (> used WHOLE-FROM) (small-pieces 0))
       (if (> used SLIDES-FROM) (code-away))
       (if (and grow at) (do (seldom grow) (release-destination at size source)))
       ;; For a copy within the first page, only the occupied half can contain source pointers.
