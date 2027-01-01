@@ -50,6 +50,29 @@ class LinuxGateCompleteness(unittest.TestCase):
         self.assertTrue(all("limiter=luajit" in row[10] for row in rows))
         self.assertTrue(all("missing_ref=" not in row[10] for row in rows))
 
+    def test_js_mode_prefers_primary_only_for_strict_reference_superset(self):
+        primary = self.log(
+            "sample-js-default ref1 /usr/bin/node "
+            "start-ns=1 limit=2 run-ns=1 limit=2 rss-bytes=1 limit=2\n"
+            "sample-js-default ref2 /usr/bin/bun "
+            "start-ns=1 limit=2 run-ns=1 limit=2 rss-bytes=1 limit=2\n"
+        )
+        valid = self.log(
+            "sample-js-default ref1 /usr/bin/node "
+            "start-ns=1 limit=2 run-ns=1 limit=2 rss-bytes=1 limit=2\n"
+        )
+        self.assertEqual(gates.preferred_js_mode_path(primary, valid, "sample", "default"), primary)
+
+        tied_primary = self.log(
+            "sample-js-default ref1 /usr/bin/node "
+            "start-ns=1 limit=2 run-ns=1 limit=2 rss-bytes=1 limit=2\n"
+        )
+        tied_valid = self.log(
+            "sample-js-default ref1 /usr/bin/node "
+            "start-ns=1 limit=2 run-ns=1 limit=2 rss-bytes=1 limit=2\n"
+        )
+        self.assertEqual(gates.preferred_js_mode_path(tied_primary, tied_valid, "sample", "default"), tied_valid)
+
     def test_one_verified_native_variant_satisfies_aot(self):
         path = self.log(
             "sample-js-aot ref1 /tmp/awfy-static-current "

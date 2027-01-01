@@ -75,8 +75,7 @@ def failed_engines(path, workload, mode):
     return found
 
 
-def rows_from_log(path, suite, workload, mode, baseline, js=False,
-                  missing_refs=()):
+def matching_refs(path, suite, workload, mode, js=False):
     lines = path.read_text(errors="replace").splitlines()
     refs = []
     for number, line in enumerate(lines, 1):
@@ -87,6 +86,12 @@ def rows_from_log(path, suite, workload, mode, baseline, js=False,
         expected = workload + suffix + mode
         if match["label"] == expected and expected_reference(suite, mode, match["command"]):
             refs.append((number, line, match))
+    return refs
+
+
+def rows_from_log(path, suite, workload, mode, baseline, js=False,
+                  missing_refs=()):
+    refs = matching_refs(path, suite, workload, mode, js)
     if not refs:
         missing = sorted(item for item in EXPECTED[suite][mode] if not has_reference(item, set()))
         missing.extend(name for name, _ in missing_refs)
@@ -156,6 +161,21 @@ def js_aot_refs(path, workload):
             refs.append((number, line, match))
     return refs
 
+
+def js_mode_engines(path, workload, mode):
+    return {engine(row[2]["command"])
+            for row in matching_refs(path, "js", workload, mode, js=True)}
+
+
+def preferred_js_mode_path(primary, valid, workload, mode):
+    if not valid.exists():
+        return primary
+    primary_engines = js_mode_engines(primary, workload, mode)
+    valid_engines = js_mode_engines(valid, workload, mode)
+    # Keep the established valid-ref log on ties; prefer the primary only when
+    # it contains every valid-ref engine plus at least one more.
+    return primary if valid_engines < primary_engines else valid
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("lua_logs", type=Path)
@@ -198,9 +218,9 @@ def main():
         seen_js_workloads.add(workload)
         failures = {mode: failed_engines(source_path, workload, mode) for mode in MODES}
         valid = path.with_name(path.stem + "-valid-refs.log")
-        no_jit_default = valid if valid.exists() else path
         for mode in ("no-jit", "default"):
-            rows.extend(rows_from_log(no_jit_default, "js", workload, mode,
+            mode_path = preferred_js_mode_path(path, valid, workload, mode)
+            rows.extend(rows_from_log(mode_path, "js", workload, mode,
                                       js_baseline, js=True, missing_refs=failures[mode]))
         if workload in aot_overrides:
             override = aot_overrides[workload]

@@ -1,0 +1,24 @@
+   [46ms]  bundle  1 module
+   [27ms]   check  691 lines
+  [137ms] compile  /tmp/quench-board-3a1/target/tmpay655a20/splay.bun-aot  71.0 MB
+         build id  c7366f4c299274fa9cc04ef9906ef9f7
+splay no-jit ok run 55.65 ms
+splay-js-no-jit ref1 /tmp/js-runtimes-9bf7/node/bin/node --jitless start-ns=697483 limit=12246911.25 remove=0 run-ns=51369714 limit=58348410.5 remove=0 rss-bytes=38047744 limit=29134848 remove=8912896
+splay-js-no-jit ref2 /tmp/js-runtimes-9bf7/quickjs/qjs start-ns=697483 limit=912470.25 remove=0 run-ns=51369714 limit=178412095.5 remove=0 rss-bytes=38047744 limit=37407744 remove=640000
+splay-js-no-jit ref3 env BUN_JSC_useJIT=0 /tmp/js-runtimes-9bf7/bun/bun-linux-x64/bun start-ns=697483 limit=3467377.5 remove=0 run-ns=51369714 limit=66781778.5 remove=0 rss-bytes=38047744 limit=11223040 remove=26824704
+splay-js-no-jit init-rss-bytes=536576 limit=11223040 remove=0
+splay default ok run 53.93 ms
+splay-js-default ref1 /tmp/js-runtimes-9bf7/node/bin/node start-ns=570541 limit=11573038.5 remove=0 run-ns=55048400 limit=44528990.5 remove=10519409.5 rss-bytes=38752256 limit=31197184 remove=7555072
+splay-js-default ref2 /tmp/js-runtimes-9bf7/bun/bun-linux-x64/bun start-ns=570541 limit=3440736.75 remove=0 run-ns=55048400 limit=28824604.5 remove=26223795.5 rss-bytes=38752256 limit=14114816 remove=24637440
+splay-js-default body-run-ns=54477859 limit=28824604.5 remove=25653254.5
+splay-js-default init-run-ns=570541 limit=28824604.5 remove=0
+splay-js-default init-rss-bytes=552960 limit=14114816 remove=0
+splay aot ok first 10.83 ms build 0.180 s
+splay aot start 0.110 ms run 9.340 ms peak 25348 KiB image 135664 bytes
+splay-js-aot ref1 /tmp/board-d13/splay-dynamic start-ns=109666 limit=867672.75 remove=0 run-ns=9339548 limit=10430109.5 remove=0 rss-bytes=25956352 limit=28213248 remove=0
+splay-js-aot ref2 /tmp/board-d13/splay-static start-ns=109666 limit=267583.5 remove=0 run-ns=9339548 limit=8375761.5 remove=963786.5 rss-bytes=25956352 limit=27644928 remove=0
+splay-js-aot ref3 /tmp/quench-board-3a1/target/tmpay655a20/splay.bun-aot start-ns=109666 limit=1294017 remove=0 run-ns=9339548 limit=15643049 remove=0 rss-bytes=25956352 limit=36630528 remove=0
+splay-js-aot body-run-ns=9229882 limit=8375761.5 remove=854120.5
+splay-js-aot init-run-ns=109666 limit=8375761.5 remove=0
+
+# task-exit=1 workload=splay
