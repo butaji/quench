@@ -1,2 +1,2 @@
 (own "print/mac-live.qc")
-(use "js/main.qc")
+(use "quench/main.qc")

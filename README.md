@@ -6,8 +6,8 @@ programs of [AWFY](https://github.com/smarr/are-we-fast-yet) in all three modes.
 ## Build and run
 
 QX is the universal QC compiler. Each Quench build includes only the printer and runtime for its host.
-On Apple Silicon, QX builds [the macOS entry](qc/lua/mac.qc) with ARM64 and Mach-O.
-On x86-64 Linux it builds [the Linux entry](qc/lua/linux.qc) with x86-64 and ELF.
+On Apple Silicon, QX builds [the macOS entry](qc/quench/mac.qc) with ARM64 and Mach-O.
+On x86-64 Linux it builds [the Linux entry](qc/quench/linux.qc) with x86-64 and ELF.
 Pass `--target <platform>` (`mac-arm64`, `linux-x86-64`, `linux-arm64`, or `mac-x86-64`) to cross-build
 `quench`, `qx`, or any QC entry (for example `target/qx --target linux-x86-64 quench OUT`).
 Missing host-native `qx-<platform>` cross-compilers are built beside `qx` on first use.
