@@ -31,8 +31,8 @@
 (def SLIM (<< 1 30))
 (def LISTED-TOO (<< 1 29))
 (def MOST-COMPACT 4096)
-(room COMPACT-LAYOUTS (* 8 MOST-COMPACT))   ; while they are chosen. Afterwards R-COMPACTS has layout and metatable of each, two words from 16 times its number on
-(room COMPACT-COUNT 8)
+(given COMPACT-LAYOUTS (* 8 MOST-COMPACT))   ; while they are chosen. Afterwards R-COMPACTS has layout and metatable of each, two words from 16 times its number on
+(given COMPACT-COUNT 8)
 (def R-COMPACTS (+ R-LUA 160))
 (def R-ASKED (+ R-LUA 168))     ; does the program ask something of the collector (rt/weak.qc)?
 (def R-HANDLER (+ R-LUA 176))   ; what `xpcall` has for errors

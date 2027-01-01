@@ -150,7 +150,7 @@ integers. All such arguments are true in Lua, so the residual of
 `if x then return x else return 123 end` must match a direct return of `x`.
 The test compares both bodies and executes the emitted code.
 
-Both JIT and AOT use [the same projection](qc/mix/project.qc). They bind
+Both JIT and AOT use [the same projection](qc/lua/project.qc). They bind
 the function directly to `execute`, the entry used by `--no-jit`. The Jones
 suite also generates a compiler through self-application and compares
 its output with direct binding. [The design notes](VISION.md) describe

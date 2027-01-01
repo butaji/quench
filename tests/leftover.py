@@ -1,6 +1,6 @@
 """A finished program holds nothing of the interpreter: a place in the program's rows that is left for its run is a type error, so qx refuses to build each
 quench that one is planted in. Quench goes only through what qx mixed from the interpreter: a qx that leaves a part of it unmixed
-or takes its rows along has to refuse quench, and one-way.py a quench that goes around it. What qx wrote of the interpreter stays as it is: a write into
+or takes its rows along has to refuse quench, and one-way.py a quench that goes around it. A mix whose result depends on what it did before is refused by jones.qc. What qx wrote of the interpreter stays as it is: a write into
 it stops quench (Linux on x86-64)."""
 import concurrent.futures
 import pathlib
@@ -25,6 +25,8 @@ SITED = "(sited-rows (fn n) 0 0)"
 WRITTEN = ("lua/compiler.qc", "(if (>= n (load8 FIRST-LUA 0)) " + SITED + ")", SITED)
 FIRST = "(val (first-step first at f))"
 AROUND = ("lua/ahead.qc", FIRST, "(val (if (= (row-op first) 1) (row-read (row-d first) first at f) (first-step first at f)))")
+
+HIDDEN = ("mix/mix.qc", "(if (and of-a (u< (+ rest 4096) 8192))", "(if (and of-a (> (load8 MIX-VISITS 0) 3000000) (u< (+ rest 4096) 8192))")
 
 def run(place, args, expected=None, refused=None):
     result = subprocess.run(args, cwd=place, capture_output=True, text=True)
@@ -53,6 +55,13 @@ def around():
     subprocess.run([QX, "--blocks", "ways.trace", f"quench/{HOST}.qc", "quench"], cwd=place, check=True)
     run(place, [sys.executable, pathlib.Path(__file__).resolve().parent / "one-way.py", "ways.trace"], refused="reached beside the mixed ones")
 
+def hidden():
+    place = planted("hidden", *HIDDEN)
+    (place / "tests").mkdir()
+    shutil.copy("tests/jones.qc", place / "tests")
+    subprocess.run([QX, "../../../jones.qc", "jones"], cwd=place, check=True)
+    run(place, ["./jones", pathlib.Path("tests/lua.lua").resolve()], refused="P1 differs")
+
 def written():
     place = planted("written", *WRITTEN)
     (place / "root.js").write_text("var s = 0, o = { g: Math.sqrt }\nfunction f(o, x) { return o.g(x) }\nfor (var i = 0; i < 300000; i++) s += f(o, i)\nconsole.log(Math.floor(s))\n")
@@ -66,5 +75,5 @@ def left(name):
 
 with concurrent.futures.ThreadPoolExecutor() as pool:
     for job in [pool.submit(refused, "unmixed", UNMIXED, "a function can be opened that qx has not mixed"),
-                pool.submit(refused, "rows", ROWS, "rows of the interpreter are left in an open program"), pool.submit(around), *([pool.submit(written)] if HOST == "linux" else []), *(pool.submit(left, name) for name in PLANTS)]:
+                pool.submit(refused, "rows", ROWS, "rows of the interpreter are left in an open program"), pool.submit(around), pool.submit(hidden), *([pool.submit(written)] if HOST == "linux" else []), *(pool.submit(left, name) for name in PLANTS)]:
         job.result()

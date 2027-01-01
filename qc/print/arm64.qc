@@ -1110,7 +1110,6 @@
       (wide-pick 14 v mask)
       (wide-load 14 off)))
 (def (wide-ones d) (do (arm (| 0x6f07e7e0 (+ d 16))) (arm (| 0x6f07e7e0 d))))
-(def (wide-not d a) (do (arm (| 0x6e205800 (+ d 16) (<< (+ a 16) 5))) (arm (| 0x6e205800 d (<< a 5)))))
 (def (wide-and d a b) (neon-pair 0x4e201c00 d a b))
 (def (wide-without d a b) (neon-pair 0x4e601c00 d a b))
 (def (wide-with d mask) (neon-pair 0x4ea01c00 d d mask))

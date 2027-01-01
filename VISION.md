@@ -67,7 +67,7 @@ generator   = M(mix, mix)              generator(execute) = compiler
 ```
 
 [The Jones suite](tests/jones.qc) exercises all three.
-[Production compilation](qc/mix/project.qc) uses the first directly.
+[Production compilation](qc/lua/project.qc) uses the first directly.
 The second offers a way to move repeated work to QX build time. The third
 lets QX repeat that construction for another interpreter. Neither equation
 guarantees a cheaper compilation.

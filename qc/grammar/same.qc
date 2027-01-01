@@ -13,7 +13,7 @@
 (def A-NONE 26) (def A-DOES 27) (def MOST-SAMPLES 28)
 (def NEGATION 32) (def DENIAL 33) (def LOOK-UP 34) (def ALONE-IS 35) (def MOST-FORMS 36)
 ;; What came out: its kind 5 bits, and above them which one. 0: an error. BIG or DEEP alone: a whole number that JavaScript can't hold exactly.
-(room ANSWERS 8)
+(given ANSWERS 8)
 (def ANSWER-BYTES (* 8192 MOST-FORMS))
 (def (came-out js form i j) (+ (load8 ANSWERS 0) (* js ANSWER-BYTES) (* 8 (+ (* 1024 form) (* 32 i) j))))
 (def (one-of-kind k h) (| k (<< (scrambled h) 5)))

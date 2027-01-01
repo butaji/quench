@@ -31,8 +31,7 @@
 (kin (lua-call-list (f val) (l val)) val (list-args f l))
 (def CALL-LIST 7)
 (use "core/run.qc")
-;; Quench extends its own program in place.
-(def (table) (functions))
+(use "core/itself.qc")
 (use "rt/table.qc")
 (use "lua/number.qc")
 

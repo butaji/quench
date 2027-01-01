@@ -89,7 +89,8 @@
 (def (pages n) (& (+ n (- PAGE 1)) (- 0 PAGE)))
 ;; Code made while a program runs has a part of the memory to itself, and each lies right behind the last: a page of its own for each would be half
 ;; empty, and all entries would lie at one place of their pages, where the machine takes one for another.
-(room CODE-SIZE 8)
+(given CODE-SIZE 8)
+(given IMAGE-FLOOR 8)
 (def (code-base) (+ (table) 0x30000000))
 (def (page-opened p)
   (do (if (& p (- PAGE 1)) (if (< (sys 10 (& p (- 0 PAGE)) PAGE 3) 0) (wrong "cannot open machine code"))) p))
@@ -108,7 +109,7 @@
       (if (< (publish from REST-BYTES) 0) (wrong "cannot publish machine code")))))
 ;; Functions that are computed in lanes: how many the function at hand has, and the number of the first. Each lies in its rarest text, at the label that
 ;; has its place among them.
-(room LANED 16)
+(given LANED 16)
 (def (lanes? n) (u< (- n (load8 LANED 0)) (load8 LANED 8)))
 ;; The table of such a function: eight numbers, eight results, and what doesn't fit into the registers, at most four words of
 ;; each.
