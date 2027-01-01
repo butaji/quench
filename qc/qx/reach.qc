@@ -318,9 +318,6 @@
         (seen-at run 40)
         (let (other (load8 OTHER-MAIN 0)) (if other (do (store8 OTHER-MAIN 0 0) (go (+ run RUN) other)))))))
 
-;; A counted loop that walks a table by index can keep its address in the
-;; index register and count down in the limit register. Its head add then runs
-;; only as preheader setup, and each round does a post-index load.
 (def (branch-target p w)
   (if (branch-word? w)
     (+ p (* 4 (if (= (& w 0x7c000000) 0x14000000) (sext26 w)
@@ -382,83 +379,27 @@
   (let (n (params-at target))
     (if (< n 0) 0
       (rec go (k 0) (if (= k n) 1 (= (argument-reg k) r) 0 (go (+ k 1)))))))
-(def (safe-reg p at end r) (check-path p at end r 0 0 0))
-;; A clean loop cannot touch R. Otherwise an overwrite ends the obligation.
-;; STOP is the increment, H the loop head. No branch may re-enter at either boundary.
-(closed (check-path p at end r stop H clean)
+(closed (safe-reg p at end r)
   (if (<= (- end at) BLOCK-BUDGET)
     (do (clear-bytes SEEN-PATH (>> (+ (- end at) 31) 5))
-        (safe-path p at end r stop H clean (if stop 400 300)))))
-(closed (safe-path p at end r stop H clean fuel)
-  (if (and stop (= p stop)) 1
-    (or (= fuel 0) (< p at) (>= p end)) 0
+        (safe-path p at end r 300))))
+(closed (safe-path p at end r fuel)
+  (if (or (= fuel 0) (< p at) (>= p end)) 0
     (seen-path (- p at)) 1
     (let (w (load4 p 0) e (eff w r) next (- fuel 1))
       (if (& e 1) 0
-        (& e 2) (not clean)
-        (= w 0xd65f03c0) (and (not clean) (!= r 0))
-        (and stop (= (& w 0xfc000000) 0x94000000)) 0
+        (& e 2) 1
+        (= w 0xd65f03c0) (!= r 0)
         (let (to (branch-target p w))
-          (and (or (= (& w 0x7c000000) 0x14000000)
-                   (safe-path (+ p 4) at end r stop H clean next))
+          (and (or (= (& w 0x7c000000) 0x14000000) (safe-path (+ p 4) at end r next))
                (if (= to -1) 1
-                 stop (and (!= to H) (!= to (+ stop 8)) (safe-path to at end r stop H clean next))
                  (or (< to at) (>= to end)) (tail-safe to r)
-                 (safe-path to at end r stop H clean next))))))))
+                 (safe-path to at end r next))))))))
 (closed (other-to p at end H T)
   (if (>= p end) 1
     (let (w (load4 p 0) to (branch-target p w))
       (if (and (>= to 0) (= to H) (!= p T)) 0
         (other-to (+ p 4) at end H T)))))
-(closed (fold-step-loops at size)
-  (let (end (+ at size))
-    (rec go (p (+ at 4))
-      (if (> (+ p 12) end)
-        0
-        (let (w0 (load4 p 0))
-          (if (= (& w0 0xffe0fc00) 0x8b000c00)
-            (let (w1 (load4 (+ p 4) 0) pre (load4 (- p 4) 0)
-                  rn (>> (& w0 0x3e0) 5) rm (>> (& w0 0x1f0000) 16) rd (& w0 31)
-                  loadop (= (& w1 0xffe00c00) 0xf8400000)
-                  disp (disp9 w1)
-                  dst (& w1 31) base (>> (& w1 0x3e0) 5)
-                  start (>> (& pre 0x001fffe0) 5))
-              (if (and (< rn 31) (< rm 31) (< rd 31)
-                       loadop (= base rd) (> start 0)
-                       (= (& pre 0xff80001f) (| 0xd2800000 rm))
-                       (>= (+ disp (* 8 start)) 0) (<= (+ disp (* 8 start)) 4095)
-                       (!= dst rm) (!= dst rn))
-                (rec find (s (+ p 8))
-                  (if (> (+ s 12) end)
-                    0
-                    (let (wb (load4 s 0) wa (load4 (+ s 4) 0) wc (load4 (+ s 8) 0)
-                          lim (>> (& wb 0x1f0000) 16))
-                      (if (and (= wa (| 0x91000400 (<< rm 5) rm))
-                               (= (& wb 0xffe0fc1f) 0xeb00001f)
-                               (= (>> (& wb 0x3e0) 5) rm) (< lim 31)
-                               (= (& wc 0xff00001f) 0x5400000b)
-                               (= (+ s 8 (* 4 (sext19 wc))) p))
-                          (if (and (> lim 0) (!= rn rm) (!= rn lim) (!= rm lim)
-                                   (!= rd rm) (!= rd lim) (!= dst rm) (!= dst lim)
-                                   (other-to at at end p (+ s 8))
-                                   (check-path (+ p 8) at end rm s p 1)
-                                   (check-path (+ p 8) at end lim s p 1)
-                                   (check-path (+ p 8) at end rd s p 0)
-                                   (safe-reg (+ s 12) at end rm)
-                                   (safe-reg (+ s 12) at end lim)
-                                   (safe-reg (+ s 12) at end rd))
-                              (do
-                                (store4 p 0 (| 0x91000000 (<< (+ disp (* 8 start)) 10) (<< rn 5) rm))
-                                (store4 (+ p 4) 0 (| 0xf8400400 (<< 8 12) (<< rm 5) dst))
-                                (if (> start 1) (store4 (- p 4) 0 (| 0xd1000000 (<< (- start 1) 10) (<< lim 5) lim)))
-                                (store4 s 0 (| 0xf1000400 (<< lim 5) lim))
-                                (store4 (+ s 4) 0 (| 0x5400000c (<< (& (/ (- (+ p 4) (+ s 4)) 4) 0x7ffff) 5)))
-                                (store4 (+ s 8) 0 0xd503201f)
-                                1)
-                              (find (+ s 4)))
-                          (find (+ s 4))))))
-                0)))
-          (go (+ p 4)))))))
 
 ;; Hoist a loop-invariant base + disp out of an indexed loop when a preheader peel establishes the adjusted base.
 (closed (indexed-pair-base? w0 w1 b)
