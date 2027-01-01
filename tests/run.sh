@@ -198,6 +198,11 @@ done
 target/quench aot tests/args.js target/args-js
 check_output "JS arguments (no JIT)" "2 one" target/quench --no-jit tests/args.js one
 check_output "JS arguments (default)" "3 two" target/quench tests/args.js two three
+# What is no program is refused, one on each line.
+while IFS= read -r text; do
+    printf '%s\n' "$text" > target/refused.js
+    if target/quench target/refused.js >/dev/null 2>&1; then echo "accepted: $text" >&2; exit 1; fi
+done < tests/refused.txt
 check_output "JS arguments (aot)" "2 one" target/args-js one
 check_output "JS arguments (aot, changed)" "3 two" target/args-js two three
 echo "Basic JavaScript passed in all 3 modes"
