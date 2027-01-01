@@ -125,7 +125,7 @@
     (do (store4 dest 0 (- (ahead-words f) base)) (store4 dest 4 (- (fn-facts f) base)) (store4 dest 8 0) (store4 dest 12 loc)
         (copy8 (+ dest 16) (+ f 32) 4) (+ dest 48))
     (let (wide (and (= (fn-lo f) LOWEST) (= (fn-hi f) HIGHEST)) cw (fn-constants f) has-w (!= cw 0) base-sz (- 32 (<< wide 4)))
-      (store4 dest 0 (| 1 (<< loc 1) (<< has-w 29) (<< wide 30) (<< (& (load4 f 32) KEEPS-LAYOUTS) 6)))
+      (store4 dest 0 (| 1 (<< loc 1) (<< has-w 29) (<< wide 30)))
       (store4 dest 4 (load4 f 36))
       (copy8 (+ dest 8) (+ f 40) (- 3 (<< wide 1)))
       (if has-w (store8 (+ dest base-sz) 0 cw))

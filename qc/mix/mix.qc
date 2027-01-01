@@ -536,29 +536,42 @@
     (= (made-op r) 24) (let (x (whose (made-a r))) (if (= (kind x) VAL) x (whose (made-b r)))) r))
 (def (a-room p) (or (< p (load8 OBJECTS 0)) (>= p (load8 OBJECTS 8))))
 (def (whole r) (and (!= r NONE) (or (< (lo r) (- 0 (<< 1 61))) (> (hi r) (<< 1 61)))))
-(def (forget-all) (note! FLOOR (load8 ENTRY-COUNT 0)))
-(room CALL-KIND 8)  ; optional hook: returns the single object kind (> 0) that function g may mutate, or 0
-(def (call-disjoint? g addr)
-  (let (h (load8 CALL-KIND 0) k (if h (call h g) 0))
-    (and k (let (ak (kind-at NONE addr)) (and ak (!= ak k))))))
-(closed (forget-kind k)
-  (rec go (i (load8 FLOOR 0))
-    (if (< i (load8 ENTRY-COUNT 0))
-      (let (e (entry i))
-        (if (and (load8 e 0) (or (= (load8 e 24) 3) (= (load8 e 24) 4) (let (ek (kind-at (load8 e 8) (load8 e 16))) (or (= ek 0) (= ek k))))) (note! e 0))
-        (go (+ i 1))))))
-;; What a call of g leaves of it. The collector changes where objects are, and the rooms that it keeps, but not what stands in an object.
-(def (changed-by g)
-  (let (n (leaves-less (fn-notes (fn g))))
-    (if (= n 0) 0
-      (= n 1) (moves)
-      (let (h (load8 CALL-KIND 0) k (if h (call h g) 0))
-        (if k (do (moves) (forget-kind k)) (forget-all))))))
-(def (leaves-less notes) (if (& notes STILL) 0 (and (& notes (| GROWS MAKES)) (not (enlarges? notes))) 1 2))
-;; `grows`: makes room for what its first argument holds, and nothing of that one's kind gets another layout.
-(def (enlarges? notes) (and (& notes MAKES) (= (& (>> notes 8) 3) INT)))
-(def (changed notes) (case (leaves-less notes) 0 0 1 (moves) (forget-all)))
-;; Single-slot write effect summary: bit 0 valid, bit 1 moved, bit 2 room, bits 3..5 param, bits 6..7 log2(size), bits 16..63 offset/addr.
+;; WHAT A CALL CHANGES, in one word. Each promise is a bit: IN-PLACE, no object moves and no room changes but the place that is named; SAME-LAYOUTS, no object
+;; that was there is laid out anew; UNREAD, it reads no memory. WHERE is all that it changes beside that: what its parameter (bits 6..8) leads to, a room, or
+;; objects of one kind; from bit 16 on stand how far behind the parameter, the room's address or the kind, and in 9 and 10 log2 of how many bytes. 0: nobody knows.
+(def IN-PLACE 1) (def WHERE 14) (def SAME-LAYOUTS 16) (def UNREAD 32) (def IS-EFFECT LOWEST)
+(def ANYWHERE 0) (def BEHIND 2) (def IN-ROOM 4) (def IN-KIND 6) (def NO-PLACE 8)
+(def PROMISES (| IN-PLACE SAME-LAYOUTS UNREAD IS-EFFECT))
+(def MOVING (| IS-EFFECT NO-PLACE SAME-LAYOUTS))     ; as the collector: it changes where objects are, and its rooms, but not what stands in an object
+(def NO-EFFECT (| MOVING IN-PLACE UNREAD))
+(def (effect-at g) (+ EFFECTS (<< g 3)))
+(def (effect-of g)
+  (let (w (load8 (effect-at g) 0) f (fn g)) (if w w (from-qx? f) (effect-in f) (fn-rows f) 0 (min (fn-constants f) 0))))
+(def (effect! g w) (store8 (effect-at g) 0 (better (load8 (effect-at g) 0) w)))
+(def (changes-nothing? g) (= (& (effect-of g) (| WHERE IN-PLACE)) (| NO-PLACE IN-PLACE)))
+(def (effect-place w) (>>> (<< w 1) 17))
+(def (where? w where) (= (& w WHERE) where))
+;; What both change together. A room among other places is one of all.
+(def (effects a b)
+  (let (both (& a b PROMISES) x (& a (^ PROMISES -1)) y (& b (^ PROMISES -1)))
+    (if (or (= x y) (= y NO-PLACE)) (| both x) (= x NO-PLACE) (| both y)
+      (where? a IN-ROOM) (effects (| NO-PLACE (& a PROMISES (^ IN-PLACE -1))) b)
+      (where? b IN-ROOM) (effects b a) both)))
+;; Two words that are both true of one function.
+(def (better a b) (if (< (& a 15) (& b 15)) (better b a) (| a (& b (| SAME-LAYOUTS UNREAD)))))
+(closed (effect-in f)
+  (rec go (i 0 e NO-EFFECT)
+    (if (from-qx? f) (load8 (ahead-words f) 8) (= (| e IS-EFFECT) IS-EFFECT) 0 (= i (fn-count f)) e
+      (let (r (row-at (fn-rows f) i) op (row-op r) g (callee r))
+        (go (+ i 1)
+          (effects e
+            (if g (let (w (effect-of g) p (& (>> w 6) 7))
+                    (if (where? w BEHIND) (| (& w PROMISES) (if (< p (arity r)) (trace-target f (row-arg r p) (effect-place w) (& (>> w 9) 3)) 0)) w))
+              (stores op)
+                (if (just-made f (- i 1) (row-a r)) MOVING
+                  (let (w (trace-target f (row-a r) (row-b r) (- op 20)))
+                    (| w IS-EFFECT IN-PLACE UNREAD (if (or (!= op O-STORE8) (where? w IN-ROOM) (= (kind-in f (row-d r)) VAL)) SAME-LAYOUTS 0))))
+              (case op (10 12 14 15) 0 (52 56 59) (| IS-EFFECT SAME-LAYOUTS) 5 (^ NO-EFFECT UNREAD) (if (loads op) (^ NO-EFFECT UNREAD) NO-EFFECT)))))))))
 (rare (unique-writer f r)
   (rec go (i 0 found -1)
     (if (= i (fn-count f)) found
@@ -569,124 +582,61 @@
 (def (row-arg (r place) n)
   (if (>= (row-op r) FIRST-OWN) (case n 0 (row-a r) 1 (row-b r) (row-d r))
     (let (p (+ r ROW (* ROW (/ n 3)))) (case (% n 3) 0 (row-d p) 1 (row-a p) (row-b p)))))
+;; The place off behind register reg, or 0.
 (rare (trace-target f reg off sh)
   (rec trace (reg reg off off depth 0)
     (if (>= depth 4) 0
-      (let (j (unique-writer f reg))
-        (if (= j -1)
-          (if (< reg (min (fn-params f) 8))
-            (| 1 (<< reg 3) (<< sh 6) (<< off 16)) 0)
+      (let (j (unique-writer f reg) w (row-at (fn-rows f) (max j 0)) op (row-op w))
+        (if (= j -1) (if (< reg (min (fn-params f) 8)) (| BEHIND (<< reg 6) (<< sh 9) (& (<< off 16) HIGHEST)) 0)
           (< j 0) 0
-          (let (w (row-at (fn-rows f) j) op (row-op w))
-            (if (= op O-CONST)
-              (let (addr (+ (load8 (+ (fn-constants f) (* 8 (pool-place w))) 0) off))
-                (if (a-room addr) (| 1 4 (<< sh 6) (<< addr 16)) 0))
-              (or (= op 1) (= op 54)) (trace (row-a w) off (+ depth 1))
-              (= op 24)
-                (let (ja (unique-writer f (row-a w)) jb (unique-writer f (row-b w)))
-                  (if (and (>= jb 0) (= (row-op (row-at (fn-rows f) jb)) O-CONST))
-                    (trace (row-a w) (+ off (load8 (+ (fn-constants f) (* 8 (pool-place (row-at (fn-rows f) jb)))) 0)) (+ depth 1))
-                    (and (>= ja 0) (= (row-op (row-at (fn-rows f) ja)) O-CONST))
-                    (trace (row-b w) (+ off (load8 (+ (fn-constants f) (* 8 (pool-place (row-at (fn-rows f) ja)))) 0)) (+ depth 1))
-                    0))
-              0)))))))
-(def (call-write-summary-at f depth)
-  (let (n (fn-count f))
-    (if (or (= n 0) (> n 32)) 0
-      (rec go (i 0 acc 0 moved 0)
-        (if (= i n) (if acc (| acc moved) 0)
-          (let (r (row-at (fn-rows f) i) op (row-op r) g (callee r))
-            (if (or (u< (- op 14) 2) (= op 10) (= op 12) (= op 52) (= op 56) (= op 59)) 0
-              g (let (gn (do (ensure-fn-num g) (fn-notes (fn g))))
-                  (if (& gn STILL) (go (+ i 1) acc moved)
-                    (and (& gn (| GROWS MAKES)) (not (enlarges? gn))) (go (+ i 1) acc 2)
-                    (and (< depth 1) (!= (fn g) f) (fn-rows (fn g)))
-                      (let (cw (if (from-qx? (fn g)) (load8 (ahead-words (fn g)) 8) (call-write-summary-at (fn g) (+ depth 1))))
-                        (if (= cw 0) 0
-                          (let (s (if (& cw 4) (& cw -3)
-                                    (let (p (& (>> cw 3) 7))
-                                      (if (< p (arity r)) (trace-target f (row-arg r p) (>>> cw 16) (& (>> cw 6) 3)) 0)))
-                                m (| moved (& cw 2)))
-                            (if (= s 0) 0
-                              (= acc 0) (go (+ i 1) s m)
-                              (= (& acc -3) (& s -3)) (go (+ i 1) acc m)
-                              0))))
-                    0))
-              (stores op)
-                (if (just-made f (- i 1) (row-a r)) (go (+ i 1) acc 2)
-                  (let (s (trace-target f (row-a r) (row-b r) (- op 20)))
-                    (if (= s 0) 0
-                      (= acc 0) (go (+ i 1) s moved)
-                      (= (& acc -3) (& s -3)) (go (+ i 1) acc moved)
-                      0)))
-              (go (+ i 1) acc moved))))))))
-(rare (write-summary-of f)
-  (if (!= (leaves-less (fn-notes f)) 2) 0
-    (from-qx? f) (load8 (ahead-words f) 8)
-    (fn-rows f) (call-write-summary-at f 0)
-    (let (w (fn-constants f)) (if (< w 0) (& w (^ (<< 1 63) -1)) 0))))
-(def (pure-no-loads-at? f depth)
-  (let (n (fn-count f))
-    (if (from-qx? f) (& (load8 (ahead-words f) 0) WORKS-OUT) (and (fn-rows f) n (<= n 32)
-      (rec go (i 0)
-        (or (= i n)
-          (let (r (row-at (fn-rows f) i) op (row-op r) g (callee r))
-            (and (not (loads op)) (not (stores op))
-                 (or (not g) (and (< depth 1) (!= (fn g) f) (pure-no-loads-at? (fn g) (+ depth 1))))
-                 (!= op 4) (not (u< (- op 14) 2)) (!= op 10) (!= op 12) (!= op 52) (!= op 56) (!= op 59)
-                 (go (+ i 1))))))))))
-(def (pure-no-loads? f) (pure-no-loads-at? f 0))
-(def (apply-write-summary w t i)
-  (do (if (& w 2) (moves))
-      (let (size (<< 1 (& (>> w 6) 3)) off (>>> w 16))
-        (if (& w 4) (overwritten NONE off size)
-          (let (arg (simple (argument t i (& (>> w 3) 7))))
-            (overwritten (base-of arg) (+ (added-of arg) off) size))))))
-;; The way behind a rare call gets again what stands in objects, so that the usual way, where it comes back, still has it.
-(def (restored notes what)
-  (let (from (first-entry) end (load8 ENTRY-COUNT 0) work (load8 WORK 0))
-    (note! FLOOR from)
-    (rec go (i from)
-      (if (< i end)
-        (let (e (entry i))
-          (do (if (not (load8 e 0)) 0
-                  (stands-still? e notes what) 0
-                  (restorable e) (let (op (load8 e 24) r (fresh-register (result op) 1)) (do (if (u< (- op 16) 3) (ranged! r 0 (narrower op))) (put-memory op r (load8 e 8) (load8 e 16)) (example-read r op (load8 e 8) (load8 e 16)) (note! (+ e 32) (+ r 1)) (if (= op 39) (holds! i r)) (if (load8 e 48) (led-again e op))))
-                  (note! e 0))
-              (go (+ i 1))))))
-    (store8 WORK 0 work)))
+          (= op O-CONST) (let (at (+ (pool-word f w) off)) (if (a-room at) (| IN-ROOM (<< sh 9) (<< at 16)) 0))
+          (or (= op 1) (= op 54)) (trace (row-a w) off (+ depth 1))
+          (= op 24) (let (a (constant-row f (row-a w)) b (constant-row f (row-b w)))
+                      (if b (trace (row-a w) (+ off (pool-word f b)) (+ depth 1)) a (trace (row-b w) (+ off (pool-word f a)) (+ depth 1)) 0))
+          0)))))
+(rare (constant-row f r) (let (j (unique-writer f r)) (if (and (>= j 0) (= (row-op (row-at (fn-rows f) j)) O-CONST)) (row-at (fn-rows f) j) 0)))
+;; THE ONE THAT ENDS FACTS: what entry I says is over if effect W, whose place is OFF behind BASE, may change it. AGAIN: the way behind a rare call gets again what
+;; stands in objects, so that the usual way, where it comes back, still has it.
+(def (ended? e w base off)
+  (let (b (load8 e 8) at (load8 e 16) op (load8 e 24) v (load8 e 32) object (and (!= b NONE) (= (kind b) VAL)))
+    (or (and (not (& w IN-PLACE))
+             ;; A number that was loaded may be an address, but not the first word of an object: that says what it is, and is odd.
+             (or (< op 16) (if (= b NONE) (a-room at) (not object)) (and (= op 19) (or (= b NONE) at) (not (and v (non-address? (- v 1)))))))
+        (case (& w WHERE)
+          NO-PLACE 0
+          (BEHIND IN-ROOM) (and (> op 2) (meets base off (<< 1 (& (>> w 9) 3)) e))
+          IN-KIND (let (k (kind-at b at)) (or (< op 16) (= k 0) (= k (effect-place w))))
+          (not (and (& w SAME-LAYOUTS) (= op 19) (= at 8) object v (known (- v 1))))))))
+(closed (end-facts w base off again)
+  (if (!= (& w (| WHERE IN-PLACE)) (| NO-PLACE IN-PLACE))
+    (let (end (load8 ENTRY-COUNT 0) from (if (or again (& w (| WHERE SAME-LAYOUTS))) (first-entry) end) work (load8 WORK 0))
+      (note! FLOOR from)
+      (rec go (i from)
+        (if (< i end)
+          (let (e (entry i))
+            (do (if (and (load8 e 0) (ended? e w base off)) (if (and again (restorable e)) (reloaded e i) (note! e 0)))
+                (go (+ i 1))))))
+      (store8 WORK 0 work))))
+(def (ended-by-call w t i again)
+  (let (x (if (where? w BEHIND) (simple (argument t i (& (>> w 6) 7))) NONE) room (= x NONE))
+    (end-facts w (if room NONE (base-of x)) (+ (if room 0 (added-of x)) (effect-place w)) again)))
+;; Does a word of the objects that a finished program starts from stay as it is?
+(def (spares? w at) (and (not (a-room at)) (case (& w WHERE) (NO-PLACE IN-ROOM) 1 IN-KIND (let (k (kind-at NONE at)) (and k (!= k (effect-place w)))) 0)))
+(def (works-out? g) (= (& (effect-of g) NO-EFFECT) NO-EFFECT))
+(def (reloaded e i)
+  (let (op (load8 e 24) r (fresh-register (result op) 1))
+    (if (u< (- op 16) 3) (ranged! r 0 (narrower op)))
+    (put-memory op r (load8 e 8) (load8 e 16)) (example-read r op (load8 e 8) (load8 e 16))
+    (note! (+ e 32) (+ r 1)) (if (= op 39) (holds! i r)) (if (load8 e 48) (led-again e op))))
 (def (led-again e op)
   (let (x (led-to (load8 e 48)))
     (if x
       (let (base (base-of (- x 1)) at (+ (added-of (- x 1)) (load8 e 16)))
         (if (and (!= base NONE) (not (recall base at op)))
           (let (r (fresh-register (result op) 1)) (do (if (= op 18) (ranged! r 0 (narrower op))) (put-memory op r base at) (example-read r op base at) (remember base at op r))))))))
-;; The word that says how an object is laid out, if that is known: neither the collector nor what makes room changes it.
 (def (non-address? v)
   (or (known v) (= (kind v) NUM) (< (hi v) 4096) (>= (lo v) (<< 1 48))))
-(def SAME-LAYOUTS (<< 1 32))   ; beside a function's notes
-(def (stands-still? e notes what)
-  (let (b (load8 e 8) op (load8 e 24) v (load8 e 32))
-    (or (and (= op 19) (= (load8 e 16) 8) v (known (- v 1)) (!= b NONE) (= (kind b) VAL) (or (= (leaves-less notes) 1) (& notes SAME-LAYOUTS) (and (enlarges? notes) (let (k (kind-at b 8)) (and k (= k (& what 255)))))))
-        (and (= (leaves-less notes) 1) (= op 19) (if (= b NONE) (not (a-room (load8 e 16))) (= (kind b) VAL)) v (non-address? (- v 1)))
-        (and (= (leaves-less notes) 1) (or (u< (- op 16) 3) (= op 39)) (if (= b NONE) (not (a-room (load8 e 16))) (= (kind b) VAL))))))
 (def (restorable e) (let (op (load8 e 24) b (load8 e 8)) (and (load8 e 0) (or (u< (- op 16) 3) (= op 39)) (or (= b NONE) (= (kind b) VAL)))))
-;; A number that was loaded may be an address, but not the first word of an object: that says what it is, and is odd.
-(def (moves)
-  (let (from (first-entry) end (load8 ENTRY-COUNT 0))
-    (note! FLOOR from)
-    (rec go (i from)
-      (if (< i end)
-        (let (e (entry i) b (load8 e 8) op (load8 e 24))
-          (do (if (and (load8 e 0) (or (< op 16) (and (= op 19) (if (= b NONE) (or (a-room (load8 e 16)) (not (and (load8 e 32) (non-address? (- (load8 e 32) 1))))) (and (load8 e 16) (not (and (load8 e 32) (non-address? (- (load8 e 32) 1))))))) (if (= b NONE) (a-room (load8 e 16)) (!= (kind b) VAL)))) (note! e 0)) (go (+ i 1))))))))
-(def (overwritten base off n)
-  (let (from (first-entry) stop (entry from))
-    (note! FLOOR from)
-    (rec go (e (entry (- (load8 ENTRY-COUNT 0) 1)))
-      (if (>= e stop)
-        (do (if (and (load8 e 0) (> (load8 e 24) 2) (meets base off n e))
-              (note! e 0))
-            (go (- e 64)))))))
 ;; The program's own memory up to its rooms never changes, except for the globals in the table gap and a few words of its table: where a function's code is (24) and how hot it is (44),
 ;; and in record 0 what is free (8) and the innermost catch (16). OBJECTS: where those begin that a finished program starts from, and their end.
 ;; IN-STONE: for each word of theirs the kind of the object that it lies in, + FOREVER if it never changes.
@@ -796,7 +746,7 @@
       (if (not (written-reg x))
         (let (g (made-b x) n (made-a x) y (applied g n))
           (if y (written-reg! x y)
-            (do (changed (& (fn-notes (fn g)) (if (load8 LOOPS 0) STILL -1)))   ; a loop would keep registers for all that such a rare way leaves
+            (do (let (w (effect-of g)) (end-facts (if (and (load8 LOOPS 0) (not (changes-nothing? g))) 0 w) 0 0 0))   ; a loop would keep registers for all that such a rare way leaves
                 (let (y (fresh-register VAL 2) work (load8 WORK 0)) (put g y n 0) (store8 WORK 0 work) (being! (ranged! y (fn-lo (fn g)) (fn-hi (fn g))) (of-form g)) (written-reg! x (+ y 1)))))))
       (moved (- (written-reg x) 1) k))))
 ;; A value of a loop is asked at its head. Else code that may leave takes x for what its example is: it asks for that form once, and another leaves.
@@ -1048,7 +998,7 @@
       (do
         (put-memory op v (place-of-base a base) at)
         (let (beside (if (= op 22) (contained base (^ at 4) 18 19) 0))
-          (overwritten base at (size op))
+          (end-facts (| BEHIND IN-PLACE (<< (- op 20) 9)) base at 0)
           (if beside (remember base (^ at 4) 18 (- beside 1))))
         (if e (do (note! e 1) (note! (+ e 32) (+ stored 1)) (if (= as 39) (holds! (>> (- e ENTRIES) 6) stored)))
           (remember base at as stored))))))
@@ -1468,13 +1418,13 @@
 ;; The same register from all, a form that all have, or a new register in what all lie in.
 (closed (landed-item e cell)
   (let (x (load8 e 56))
-    (rec go (v (load8 e 48) none 0 kinds 1 room 0 one -1 what NOT-SEEN lo HIGHEST hi LOWEST plo HIGHEST phi LOWEST kz -1 ko -1)
+    (rec go (v (load8 e 48) none 0 kinds 1 effect NO-EFFECT one -1 what NOT-SEEN lo HIGHEST hi LOWEST plo HIGHEST phi LOWEST kz -1 ko -1)
       (if v
         (let (r (load8 v 8) vl (load8 v 16) vh (load8 v 24))
           (go (load8 v 0)
               (or none (= r 0))
               (and kinds (load8 v 32) 1)
-              (max room (let (rx (- r 1)) (if (formed rx) (leaves-less (fn-notes (fn (made-b rx)))) 0)))
+              (if (and r (formed (- r 1))) (effects effect (effect-of (made-b (- r 1)))) effect)
               (if (or (!= vl vh) (not one)) 0 (or (= vl 0) (= vl one)) one (= one -1) vl 0)
               (what-both what (load8 v 56))
               (min lo vl) (max hi vh)
@@ -1484,7 +1434,7 @@
         (if none (note! cell 0)
           x (note! cell x)
           kinds (note! cell (+ (as-form (load8 e 32) (ranged! (load8 e 24) plo phi)) 1))
-          (do (case room 2 (forget-all) 1 (moves) 0)
+          (do (end-facts effect 0 0 0)
               (if (> one 0) (made! (load8 e 16) ONE-OR-NIL one 0))
               (bits! (load8 e 16) kz ko)
               (note! cell (+ (being! (ranged! (load8 e 16) lo hi) what) 1))))))))
@@ -1664,9 +1614,9 @@
         (writes-ahead (writes-ahead (+ at 8) t (+ place 1) to to) t (+ place 1) to place))))
 (def (loop-words t i to at) (if at at (let (at (written-here)) (stays-here at (loop-ahead at t i to)))))
 (def (loop-behind a) (+ a 8)) (def (loop-within a) (behind-list (loop-behind a)))
-;; Of a function: 1 if it calls itself last, 2 if what it calls asks a language, 4 if it only works something out 4, which function does what its rows say 4; one place that it writes 8 (write-summary-of);
+;; Of a function: 1 if it calls itself last, 2 if what it calls asks a language 4, which function does what its rows say 4; what it changes 8 (EFFECTS);
 ;; which parameters change when it calls itself.
-(def LOOPS-ITSELF 1) (def ASKS-BELOW 2) (def WORKS-OUT 4)
+(def LOOPS-ITSELF 1) (def ASKS-BELOW 2)
 (def (self-ahead at t)
   (let (f (act-fn t))
     (rec go (i 0 any 0 p (+ at 20))
@@ -1878,8 +1828,8 @@
         (if (and (< (load8 t 40) 0) k) (ensure-fn-num g))
         (if (and (< (load8 t 40) 0) (not (and k (member? g)))) (check-target t f))
         (if k (called t i g c to end)
-          (do (forget-all) (put-call t c 10 f) (walk t (call-next c) to end))))
-    (do (forget-all) (put-call t c 12 0) (walk t (call-next c) to end))))
+          (do (end-facts 0 0 0 0) (put-call t c 10 f) (walk t (call-next c) to end))))
+    (do (end-facts 0 0 0 0) (put-call t c 12 0) (walk t (call-next c) to end))))
 (rare (given-over t w a)
   (if (load8 ONLY-WORKS 0) (do (store8 t 16 (+ (now-at t a) 1)) 0) (stops? w) (stopped w)
     ;; Its rows may have been mixed before, so what was known in them then is said again.
@@ -1952,7 +1902,7 @@
       (= op 53) (w-gives t w (function-table))
       (let (new (fresh-register (w-kind w) 5))
         (if (= op 13) (do (made! new 13 (w-cell w 32) (w-cell w 48)) (ranged! new 4096 (<< 1 47)) (put op new (w-cell w 32) (w-cell w 48)))
-          (= op 14) (let (x (written-as (w-now t w 48) VAL)) (forget-all) (put op new (w-now t w 32) x))
+          (= op 14) (let (x (written-as (w-now t w 48) VAL)) (end-facts 0 0 0 0) (put op new (w-now t w 32) x))
           (= op 52) (if (and (load8 t 40) (known x)) (do (if (load8 BOUND 0) (note! (+ t 40) (| LOWEST (load8 t 40)))) (local-frame new (lo x)))
                         (load8 t 40) (wrong "dynamic frame in static function\n")
                         (put op new x 0))
@@ -2515,7 +2465,7 @@
             (or asks stop) (answered target)
             (go-on (load8 target 8) t next to end))))))))
 (def (in-round) (if (load8 GENERAL 0) 0 (rec go (l (load8 LOOPS 0)) (and l (or (load8 l 16) (go (load8 l 40)))))))
-(def (restores? g) (and (or (rare g) (enlarges? (fn-notes (fn g)))) (not (load8 OPENING 0))))   ; once: then they are values of the rows
+(def (restores? g) (and (rare g) (not (load8 OPENING 0))))   ; once: then they are values of the rows
 ;; LEAVER: code made while the program runs keeps only the usual way of an operation. The language may take what a rare call stands for elsewhere: then
 ;; it writes what is needed there, gives the register with the function's result, and this way is over. Asked 1: does it, where G is called? 2: also where G would be opened?
 (room LEAVER 16)  ; callback and its facts for this walk
@@ -2541,24 +2491,20 @@
   (ensure-fn-num g)
   (if static (wrong "static call escaped specialization\n") (and (load8 NEEDED 0) (& (fn-notes (fn g)) TOLD-OF)) (wrong "a call passed the version made for it\n"))
   (let (f (fn g))
-    (if (and (& (fn-notes f) STILL) (= (fn-lo f) (fn-hi f)) (or (load8 BOUND 0) (load8 OPENING 0) (load8 (root t) 48) (not (part? g))))
+    (if (and (changes-nothing? g) (= (fn-lo f) (fn-hi f)) (or (load8 BOUND 0) (load8 OPENING 0) (load8 (root t) 48) (not (part? g))))
       (do (put-in-cell t (call-d c) (const (fn-lo f) (fn-result f))) (walk t (call-next c) to end))
-      (let (cse (and (pure-no-loads? f) (<= (call-n c) 2) (= (fn-params f) (call-n c)) (not (& (fn-notes f) TOLD-OF)))
+      (let (cse (and (works-out? g) (<= (call-n c) 2) (= (fn-params f) (call-n c)) (not (& (fn-notes f) TOLD-OF)))
             a0 (if (and cse (>= (call-n c) 1)) (argument t i 0) 0)
             a1 (if (and cse (= (call-n c) 2)) (argument t i 1) 0)
             cp (if cse (equal-place g a0 a1) 0))
         (if (and cse (load8 cp 0))
           (do (put-in-cell t (call-d c) (- (load8 cp 0) 1)) (walk t (call-next c) to end))
           (do
-            (let (cw (write-summary-of f)
-                  rest (and (restores? g) (not cw)))
-              (if cw (apply-write-summary cw t i)
-                (not rest) (changed-by g))
-              (let (what (if (call-n c) (what-born f (argument t i 0)) (what-given f)) d (if (waits-for-code? f) (put-call t c 10 (const g INT)) (put-call t c 9 g)))
+            (let (what (if (call-n c) (what-born f (argument t i 0)) (what-given f)) d (if (waits-for-code? f) (put-call t c 10 (const g INT)) (put-call t c 9 g)))
                 (if cse (do (made! d g a0 a1) (note! cp (+ d 1))))
-                (if (and rest (not (& (fn-notes f) STILL))) (restored (| (fn-notes f) (if (& (load4 f 32) KEEPS-LAYOUTS) SAME-LAYOUTS 0)) (if (call-n c) (being (argument t i 0)) 0)))
+                (ended-by-call (effect-of g) t i (restores? g))
                 (if (not (& (fn-notes f) TOLD-OF)) (being! (ranged! d (fn-lo f) (fn-hi f)) what))   ; a language may say more of it later
-                (if (> (lo d) (hi d)) (do (put 15 0 (const 0 INT) 0) 0) (walk t (call-next c) to end))))))))))
+                (if (> (lo d) (hi d)) (do (put 15 0 (const 0 INT) 0) 0) (walk t (call-next c) to end)))))))))
 (room RESULT-LO 8)
 (room RESULT-HI 8)
 ;; A function that calls itself last is a loop whose values are the parameters that change.
@@ -2604,11 +2550,12 @@
       (do
         (store1 (+ MIX-CYCLE n) 0 1)
         (if (member? n) (mix-before n))
+        (if (& (fn-notes f) MAKES) (effect! n MOVING))
         (let (cyc (rec go (i 0 cyc 0)
                     (if (>= i (fn-count f)) cyc
                       (let (r (row-at (fn-rows f) i) g (callee r))
                         (if g
-                          (do (if (& (fn-notes f) MAKES) (note (fn g) GROWS))
+                          (do (if (& (fn-notes f) MAKES) (effect! g MOVING))
                               (if (= (load1 (+ MIX-CYCLE g) 0) 1) (go (+ i 1) 1)
                                 (do (mixed g) (go (+ i 1) cyc))))
                           (go (+ i 1) cyc))))))
@@ -2687,15 +2634,16 @@
     (if (and out (not skip)) (do (overwritten-first) (undo 0)))
     (if (and (load8 TOO-MANY 0) (not (walked-out?))) (wrong "specialization exceeded the row limit\n"))
     (if out
-      (let (grows (and (not bound) (not (from-qx? f)) (quiet f (| STILL GROWS MAKES))))   ; of ours its notes say that
+      (let (n (if (= f out) (number-of-fn f) 0))   ; the rows that made an object say more of it than those that they become
+        (if n (effect! n (effect-in f)))
         (if (not skip)
           (let (mark (load8 OWN-AT 0))   ; what these passes need for themselves lies where the walk had its notes
             (do (store8 OWN-AT 0 (- SPACE OWN)) (nested) (alone-here) (promote-loops) (only-needed out) (offsets-moved (fn-params out)) (if (load8 REPLACED 0) (copies-joined)) (store8 OWN-AT 0 mark))))
         (if (load8 REPLACED 0) (store8 OWN-AT 0 (- (load8 REPLACED 0) OWN)))
         (finish out (not (or skip (load8 OPENING 0))))
         (store8 out 48 (load8 RESULT-LO 0)) (store8 out 56 (load8 RESULT-HI 0))   ; the first above the second: it never comes back
-        (if (and (not (load8 BOUND 0)) (keeps-layouts? out)) (user-note out KEEPS-LAYOUTS))
-        (note out (| (if (quiet out STILL) STILL (or grows (quiet out (| STILL GROWS MAKES))) GROWS 0) (let (s (load8 RESULT-WHAT 0)) (if (or (= s NOT-SEEN) (> s 255)) 0 (<< (& (- 0 s) 0xffff) 16)))))))))
+        (if n (effect! n (effect-in f)))
+        (note out (let (s (load8 RESULT-WHAT 0)) (if (or (= s NOT-SEEN) (> s 255)) 0 (<< (& (- 0 s) 0xffff) 16))))))))
 ;; A WRITE THAT NOBODY READS goes: whatever way goes on from it writes the same place again first. Walks the rows backward with the places that are
 ;; written on every way from here before anything may read them, each like an entry of what is known of memory.
 (def MOST-WRITES 32)
@@ -2731,7 +2679,7 @@
                         (if (written-in? e WRITES) (store2 r 0 GONE)
                           (< (load8 WRITES 0) MOST-WRITES) (do (copy (wrote-at WRITES (load8 WRITES 0)) e 40) (store8 WRITES 0 (+ (load8 WRITES 0) 1)))))
                 (loads op) (places-where not-read? (int r))
-                (and (callee r) (pure-no-loads? (fn (callee r)))) 0
+                (and (callee r) (works-out? (callee r))) 0
                 (not (or (= op 1) (two op) (one op))) (store8 WRITES 0 0)))
             (if (writes op)
               (if (= op 1) (rec on (k 0) (if (< k (load8 WRITES 0)) (let (e (wrote-at WRITES k)) (do (if (= (load8 e 8) d) (do (store8 e 8 (base-of (row-a r))) (store8 e 16 (+ (load8 e 16) (added-of (row-a r)))))) (on (+ k 1))))))
@@ -2862,30 +2810,6 @@
                     (if (= op 23) (if w (row! r O-MOVE (- w 1) (row-d r) 0) (store2 r 0 GONE)) (row! r O-MOVE (row-d r) (- w 1) 0))))
               (and (<= i end) (or (= op O-ARGS) (stores op) (callee r) (u< (- op 2) 6))) (store2 r 0 GONE))
           (go (+ i 1) end (or any (!= o 0)) next))))))
-;; It only does what those do that have one of these notes. GROWS: it may also write to what it has just made, and a number into a word of a room.
-(def (quiet f notes)
-  (rec go (i 0)
-    (or (= i (fn-count f))
-      (let (r (row-at (fn-rows f) i) op (row-op r))
-        (and (not (u< (- op 14) 2)) (not (= op 10)) (not (= op 12)) (not (= op 52)) (not (= op 56)) (not (= op 59))
-             (or (not (stores op)) (and (& notes MAKES) (or (just-made f (- i 1) (row-a r)) (number-in-room? f (- i 1) r))))
-             (or (not (callee r)) (and (& (fn-notes (fn (callee r))) (| notes TOLD-OF)) (not (enlarges? (fn-notes (fn (callee r)))))))
-             (go (+ i 1)))))))
-;; Only the word that `layout-set` writes says how an object is laid out: a whole word, and a plain one.
-(def (keeps-layouts? f)
-  (rec go (i 0)
-    (or (= i (fn-count f))
-      (let (r (row-at (fn-rows f) i) op (row-op r))
-        (and (not (u< (- op 14) 2)) (not (= op 10)) (not (= op 12))
-             (or (!= op O-STORE8) (= (fact-kind (+ (fn-facts f) (* (row-d r) FACT))) VAL) (just-made f (- i 1) (row-a r)) (number-in-room? f (- i 1) r))
-             (or (not (callee r)) (let (g (fn (callee r))) (or (& (fn-notes g) (| STILL GROWS MAKES TOLD-OF)) (& (load4 g 32) KEEPS-LAYOUTS))))
-             (go (+ i 1)))))))
-(def (number-in-room? f i r)
-  (and (= (row-op r) O-STORE8) (= (fact-kind (+ (fn-facts f) (* (row-d r) FACT))) INT)
-    (rec go (i i)
-      (and (>= i 0)
-        (let (w (row-at (fn-rows f) i))
-          (if (and (writes (row-op w)) (= (row-d w) (row-a r))) (and (= (row-op w) O-CONST) (a-room (load8 (+ (fn-constants f) (* 8 (pool-place w))) 0))) (go (- i 1))))))))
 ;; Is what register a holds behind row i the object that a call right before has made?
 (def (just-made f i a)
   (and (>= i 0)
@@ -2999,3 +2923,4 @@
           (go (+ i 1)))))))
 (room IN-STONE (/ MOST-STONE 8))
 (room BARE 8)
+(room EFFECTS (* 8 65536))

@@ -146,8 +146,6 @@
 ;; Of functions of the user: SELFLESS, it never reads its first argument. CATCHES, it reads what it has caught.
 ;; FOR-NUMBER: it was made for one number, which decides what it does.
 (def FOR-NUMBER 0x01000000) (def CATCHES 0x02000000) (def SELFLESS 0x04000000)
-;; Of functions in QC, also of those that are shipped without rows: whatever it changes, no object that was there gets another layout.
-(def KEEPS-LAYOUTS CATCHES)
 (def ENDS-TOLD INWARD)
 ;; Of steps of the interpreter: code opened at print holds the answer of a question for the form, and there are no rows to make it again. None gets into a
 ;; finished program, which has a form of its own.
@@ -175,8 +173,6 @@
 (def RARE 1)
 (def NONTAIL-SELF 2)     ; a non-tail call to itself
 (def AT-PLACE 4)   ; one of its arguments is a `place` in the rows of a program
-(def STILL 8)
-(def GROWS 16384)   ; the same, but it may make objects, so the collector may move those that are there
 (def OWNS 16)      ; `fresh` or `frame`: it has memory on the stack, so its last call can't take its place
 (def LASTS 32)     ; it ends in a call: a jump, so nothing that owns stack memory may be opened in it
 (def LISTED 64)    ; its arguments come as one list

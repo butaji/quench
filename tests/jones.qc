@@ -49,7 +49,7 @@
   (rec go (i 0) (or (= i n) (and (= (load8 (+ a i) 0) (load8 (+ b i) 0)) (go (+ i 8))))))
 (def (same-body x y)
   (let (a (fn x) b (fn y))
-    (and (= (& (^ (load8 a 32) (load8 b 32)) (^ (| CLOSED INWARD GIVEN-AWAY KEEPS-LAYOUTS STARTS-FREE) -1)) 0)
+    (and (= (& (^ (load8 a 32) (load8 b 32)) (^ (| CLOSED INWARD GIVEN-AWAY STARTS-FREE) -1)) 0)
          (= (fn-result a) (fn-result b)) (= (fn-lo a) (fn-lo b)) (= (fn-hi a) (fn-hi b))
          (same-words (param-range a 0) (param-range b 0) (facts-size (fn-registers a) (fn-params a)))
          (rec go (i 0)

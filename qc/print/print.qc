@@ -11,7 +11,6 @@
 
 (room PRINTED 8)          ; the function, with rows and facts of its own
 (room PRINTED-ID 8)
-(room CALL-DISJOINT 8)
 (room PRINTED-SOURCE 8)
 (room RET-KIND 8)         ; 0 = varies, 1 = same constant, 2 = same constant-address loadv right before ret
 (room RET-VAL 8)
@@ -271,7 +270,7 @@
 (def (left-alone g) (if g (load8 (spared-by g) 0) 0))
 ;; The answer's register is written by everyone. Its bit says that no object moves meanwhile.
 (def NOTHING-MOVES (<< 1 RESULT))
-(def (moves-nothing? g) (or (& (fn-notes (fn g)) STILL) (& (left-alone g) NOTHING-MOVES)))
+(def (moves-nothing? g) (or (changes-nothing? g) (& (left-alone g) NOTHING-MOVES)))
 (def (leaves-alone n final)
   (rec go (k 0) (if (< k 4) (let (at (+ (spared-by n) (* 8 k)) v (if final (^ (load8 (+ USED-HERE (* 8 k)) 0) (if k 0 -1)) 0)) (do (if (!= (load8 at 0) v) (store8 at 0 v)) (go (+ k 1)))))))
 (def (nth-cell-place k) (& (>> CELL-PLACES (* 8 k)) 255))
@@ -749,9 +748,6 @@
       (let (r (its-row at))
         (if (and (same-since (row-a r) at i 0) (or (fixed (row-b r)) (= (row-b r) (row-a r)) (same-since (row-b r) at i 0))) at -1))
       -1)))
-(def (fixed-safe-call? g addr)
-  (or (& (fn-notes (fn g)) STILL)
-      (and (load8 CALL-DISJOINT 0) (call (load8 CALL-DISJOINT 0) g addr))))
 ;; LOAD is 0, or the row that loads from r: then what it reads must stay the same too.
 (closed (same-since r from to load)
   (if (>= (+ from 1) to) 1
@@ -764,7 +760,7 @@
             (if (and (= op 2) (< (row-place row) to) (< to (closed-by i))) (go (+ (row-place row) 1))
               (and (not (and (= op 5) (& (opener i) REPEATS)))
                    (or (not (and (or is-val load) (may-move op)))
-                       (and faddr (callee row) (fixed-safe-call? (callee row) faddr)))
+                       (and faddr (callee row) (spares? (effect-of (callee row)) faddr)))
                    (not (and multi (writes op) (= (row-d row) r)))
                    (or (not load)
                        (and (!= op 12) (!= op 52)
@@ -775,7 +771,7 @@
                                 (and faddr (fixed b)
                                      (let (sa (+ (constant-of b) at))
                                        (or (<= (+ sa (<< 1 (& op 3))) faddr) (<= (+ faddr (<< 1 (if (= (row-op load) 39) 3 (& (row-op load) 3)))) sa))))
-                                (and faddr (load8 CALL-DISJOINT 0) (load8 PRINTED-SOURCE 0) (call (load8 CALL-DISJOINT 0) (load8 PRINTED-SOURCE 0) faddr)))))
+                                (and faddr (spares? (effect-of (load8 PRINTED-SOURCE 0)) faddr)))))
                    (go (+ i 1))))))))))
 ;; What only row i reads and what a row in front only passed on, as another kind of word maybe: the register that it comes from.
 (def (come-from a i)
