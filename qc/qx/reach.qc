@@ -79,8 +79,9 @@
 (rare (visit-now n)
   (if (not (or (reached-block n) (= n (load8 OTHER-MAIN 0)))) (let (b (block-end)) (call (load8 MAKE 0) n) (if (fn-code (fn n)) (visit-code n b)))))
 ;; Only the size and relocations survive a build. Restore addresses for reached blocks.
+(def (block-saved f) (+ (load8 (fn 1) 8) (- (>>> (<< (load4 f 44) 32) 32) 1)))   ; behind where the blocks begin, or in the records in front
 (def (saved-block f)
-  (let (src (+ (load8 (fn 1) 8) (- (load4 f 44) 1)) bytes (- (block-behind (- src 16)) src) b (own (+ 16 bytes)))
+  (let (src (block-saved f) bytes (- (block-behind (- src 16)) src) b (own (+ 16 bytes)))
     (copy8 (+ b 16) src (>> bytes 3)) (store8 b 0 (- (fn-code f) (code-entry b))) (store8 b 8 0) b))
 (closed (visit-code n fresh)
     (let (f (fn n)

@@ -1,6 +1,7 @@
 ;; Mach-O 64-bit executable for x86-64 macOS with a fixed QC arena.
 ;; Reuses image.qc's exact x86-64 layout so all compiled addresses match Linux x86-64.
 (use "qx/shared.qc")
+(def HOLED 1)
 (def (mach-segment p name addr size off bytes prot)
   (store4 p 0 0x19) (store4 p 4 72) (copy (+ p 8) (+ name 8) (load8 name 0))
   (store8 p 24 addr) (store8 p 32 size) (store8 p 40 off) (store8 p 48 bytes)
@@ -53,7 +54,7 @@
         (sb 0x48) (sb 0xb9) (sb8 len)
         (sb 0xf3) (sb 0xa4))))
 (closed (image name rooms main gap after start end)
-  (let (at (table) open (= (load8 RULES 0) 0) memory (behind-table) size (pages (* FN (made))) records (if open at (own-clear size)) shared (own size)
+  (let (at (table) open (= (load8 RULES 0) 0) memory (behind-table) size (pages (* FN (if open (records-kept) (made)))) records (if open at (own-clear size)) shared (own size)
         first (pages (- gap memory)) rest (- (pages end) after))
     (if (not open) (do (image-header records) (rec go (n FIRST-OWN) (if (< n (made)) (do (if (entry-needed n) (let (f (+ records (* FN n))) (do (store8 f 24 n) (store2 f FN-ARITY (fn-params (fn n))) (store4 f 40 (fn-notes (fn n)))))) (go (+ n 1)))))))
     (let (table-bytes (table-segments records size PAGE shared) from (if open (+ after rest) memory)
@@ -64,7 +65,8 @@
             (store8 shared 48 (place-items start end object-bytes)) (store8 shared 56 (moved-to start)) (place-items memory gap text-bytes) (place-items after start object-bytes)))
       (let (data (- (load8 FREE-FROM 0) from) code (+ (load8 FREE-FROM 0) (if open 0 PAGE)) entry 1024
             entry-dummy (do (store8 FREE-FROM 0 code) (holes-left) (room-in-file 48 0) (place-code)))
-        (rec go (n FIRST-OWN) (if (< n (made)) (do (if (or open (entry-needed n)) (store8 (record-in shared n) 24 (lies-at n))) (go (+ n 1)))))
+        (rec go (n FIRST-OWN) (if (< n (made)) (do (if (used? n) (store8 (record-in shared n) 24 (lies-at n))) (go (+ n 1)))))
+        (if (opens?) (holes-filled shared))
         (let (code-size (- (load8 FREE-FROM 0) code) free (pages (load8 FREE-FROM 0))
               payload-off PAGE
               tab-off (if open payload-off (+ payload-off PAGE))
