@@ -32,3 +32,21 @@ the baseline for Bounce, Storage, JSON, DeltaBlue and Mandelbrot. The trial keep
 the QX-precomputed snapshots and step tables because it improves JavaScript
 startup and image size without a new budget failure. The remaining image excess
 still needs a separate size reduction.
+
+## Integration validation at `9034566e93`
+
+After factoring the per-language step initializer and snapshot saver around a
+single language index, the Linux x86-64 `target/quench` image is 3,153,920 B.
+The existing 2,424,832 B limit is unchanged. All 14 AWFY programs returned
+their expected output in no-JIT, default, and AOT modes. No-JIT used the suite's
+short-run counts, including CD's `10 1`; default and AOT used each workload's
+full count. The eight JavaScript V8 compatibility workloads also passed all
+three modes.
+
+`python3 benches/rice.py --check` passes. `tests/run.sh` still exits on the
+existing budget checks: Mandelbrot function #5 is 455,863 visits against
+440,155, shared function #19 is 129,741 against 129,026 for Storage, Bounce,
+DeltaBlue and JSON, and default array-write is 9,000,000 instructions against
+7,600,000. The remaining tests below those exits, including system image and
+operation diagnostics, were not covered by that full-suite run. The standalone
+AWFY output checks above cover workload correctness only, not those budgets.
