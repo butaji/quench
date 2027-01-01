@@ -50,3 +50,9 @@ The integer loop-vectorizer remains a deferred idea, not a measured rejection. T
 | JS | 10.68 | 152.34 | 628.57 | 606.46 |
 
 The Lua AOT hot path loads each of three coordinate fields from both point objects, subtracts, squares with three scalar `imul`s, and accumulates three times. C does this arithmetic in YMM lanes with packed subtract, multiply, and add instructions. The isolated AOT/C instruction ratio is 3.34x. The JS probe's top-level scope adds global lookup work, so it is not representative of RayTrace's function-local pair loop.
+
+## Field helper scope trial
+
+On the same d13a7e784d worktree, I changed the shared Lua `field-at` helper from `def` to `ahead` to test whether opening its call scope would let mix reuse known field facts. The trial preserved answers in both languages' `pairs` probes and in Lua `pair-forces` across C, AOT, default and no-JIT.
+
+The pair probe counts were unchanged to the displayed precision: Lua AOT/default/no-JIT 35.69/168.78/493.66 and JS 152.34/628.37/606.46. For the related NBody pair-forces kernel, the trial was 36.60/125.69/1174.90 instructions per pair; the original helper measured 36.60/125.70/1174.90. `benches/run.py --language lua pair-forces` measured 2.92/2.97/5.64/64.47 ns per pair in the trial and 2.91/2.98/5.21/61.84 after reverting it (C/AOT/default/no-JIT). The small AOT movement is 0.01 ns and the other timing movements do not show a consistent improvement. I reverted the helper change and rejected this scope trial.
