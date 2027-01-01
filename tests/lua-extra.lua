@@ -72,3 +72,9 @@ do
     check({[b] = "boxed"}, b - 6)
     check({[-b - 1] = "boxed"}, -b - 7)
 end
+-- A function may return without clobbering a register.
+do
+    local d = require "debug"
+    local hook = d.gethook()
+    assert(hook == nil)
+end
