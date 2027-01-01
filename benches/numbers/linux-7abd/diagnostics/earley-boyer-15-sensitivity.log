@@ -1,0 +1,48 @@
+792 | 	if ((new RegExp("^["+allowedChars+"]*$", "i")).test(s))
+                ^
+warn: TS100058: the pattern of this regular expression isn't a constant, so it may be compiled when the program runs
+   at /tmp/quench-board-7abd/target/tmpw52v89q_/earley-boyer.bun-aot.js:792:11
+
+2164 |     return new RegExp(sc_string2jsstring(re));
+                      ^
+warn: TS100058: the pattern of this regular expression isn't a constant, so it may be compiled when the program runs
+   at /tmp/quench-board-7abd/target/tmpw52v89q_/earley-boyer.bun-aot.js:2164:16
+
+2195 | 	   reg = new RegExp(re.source);
+                     ^
+warn: TS100058: the pattern of this regular expression isn't a constant, so it may be compiled when the program runs
+   at /tmp/quench-board-7abd/target/tmpw52v89q_/earley-boyer.bun-aot.js:2195:15
+
+2197 |        reg = new RegExp(sc_string2jsstring(re));
+                        ^
+warn: TS100058: the pattern of this regular expression isn't a constant, so it may be compiled when the program runs
+   at /tmp/quench-board-7abd/target/tmpw52v89q_/earley-boyer.bun-aot.js:2197:18
+
+2213 | 	  reg = new RegExp(re.source, "g");
+                    ^
+warn: TS100058: the pattern of this regular expression isn't a constant, so it may be compiled when the program runs
+   at /tmp/quench-board-7abd/target/tmpw52v89q_/earley-boyer.bun-aot.js:2213:14
+
+2215 |        reg = new RegExp(sc_string2jsstring(re), "g");
+                        ^
+warn: TS100058: the pattern of this regular expression isn't a constant, so it may be compiled when the program runs
+   at /tmp/quench-board-7abd/target/tmpw52v89q_/earley-boyer.bun-aot.js:2215:18
+
+2225 | 	      new RegExp(sc_string2jsstring(re)));
+                  ^
+warn: TS100058: the pattern of this regular expression isn't a constant, so it may be compiled when the program runs
+   at /tmp/quench-board-7abd/target/tmpw52v89q_/earley-boyer.bun-aot.js:2225:12
+  [187ms]  bundle  1 module
+  [422ms]   check  4,981 lines
+  [1.99s] compile  /tmp/quench-board-7abd/target/tmpw52v89q_/earley-boyer.bun-aot  80.8 MB  1.9k lines/s
+         build id  a3d24303ee53c32a950096d387a4a4b5
+earley-boyer aot ok first 10.09 ms build 13.398 s
+earley-boyer aot start 0.082 ms run 8.342 ms peak 11684 KiB image 2954640 bytes
+earley-boyer-js-aot ref1 target/earley-boyer-dynamic start-ns=81804 limit=324076.5 remove=0 run-ns=8342081 limit=1711544.5 remove=6630536.5 rss-bytes=11964416 limit=10125312 remove=1839104
+earley-boyer-js-aot ref2 target/earley-boyer-static start-ns=81804 limit=281704.5 remove=0 run-ns=8342081 limit=1714508.5 remove=6627572.5 rss-bytes=11964416 limit=10103808 remove=1860608
+earley-boyer-js-aot ref3 /tmp/quench-board-7abd/target/tmpw52v89q_/earley-boyer.bun-aot start-ns=81804 limit=1624158 remove=0 run-ns=8342081 limit=3420559.5 remove=4921521.5 rss-bytes=11964416 limit=20954112 remove=0
+earley-boyer-js-aot body-run-ns=8260277 limit=1711544.5 remove=6548732.5
+earley-boyer-js-aot init-run-ns=81804 limit=1711544.5 remove=0
+earley-boyer-js-aot init-rss-bytes=393216 limit=10103808 remove=0
+
+# task-exit=1 workload=earley-boyer samples=15 sensitivity=1

@@ -1,0 +1,12 @@
+deltablue no-jit ok run 4.25 ms
+deltablue-js-no-jit ref1 /tmp/js-runtimes-9bf7/node/bin/node --jitless start-ns=944573 limit=27964311.75 remove=0 run-ns=2900200 limit=11912596.5 remove=0 rss-bytes=802816 limit=11386880 remove=0
+deltablue-js-no-jit ref2 /tmp/js-runtimes-9bf7/quickjs/qjs start-ns=944573 limit=2205315.75 remove=0 run-ns=2900200 limit=3282776.5 remove=0 rss-bytes=802816 limit=548864 remove=253952
+deltablue-js-no-jit init-rss-bytes=540672 limit=548864 remove=0
+deltablue default ok run 4.24 ms
+deltablue-js-default ref1 /tmp/js-runtimes-9bf7/node/bin/node start-ns=781617 limit=12056535.75 remove=0 run-ns=3017607 limit=12077452.5 remove=0 rss-bytes=950272 limit=12502016 remove=0
+deltablue aot ok first 2.31 ms build 1.874 s
+deltablue aot start 0.098 ms run 0.214 ms peak 384 KiB image 256624 bytes
+deltablue-js-aot ref1 /tmp/deltablue-native-dynamic start-ns=98449 limit=743808 remove=0 run-ns=214183 limit=544806 remove=0 rss-bytes=393216 limit=1277952 remove=0
+deltablue-js-aot ref2 /tmp/deltablue-native-static start-ns=98449 limit=266892 remove=0 run-ns=214183 limit=231303.5 remove=0 rss-bytes=393216 limit=1182720 remove=0
+
+# task-exit=1 workload=deltablue valid-refs=1
