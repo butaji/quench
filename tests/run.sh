@@ -128,7 +128,7 @@ asks=$(grep -rhEo "\(load8 (JIT|CLASSED|LEAVER|UNHURRIED|OUTPUT) 0\)" qc | wc -l
 [ "$asks" -le 6 ] || { echo "$asks places ask for the mode, 6 are left: ask for a fact" >&2; exit 1; }
 # There is one JavaScript. What is left of the imported one goes into it part by part, and only shrinks.
 second=$(find qc/js/import tools/qc-import -type f -exec cat {} + | wc -l)
-[ "$second" -le 3836 ] || { echo "the second JavaScript has $second lines, 3836 are left: add it to the one (AGENTS.md, JavaScript, says where) and take it out here" >&2; exit 1; }
+[ "$second" -le 3830 ] || { echo "the second JavaScript has $second lines, 3830 are left: add it to the one (AGENTS.md, JavaScript, says where) and take it out here" >&2; exit 1; }
 # What was measured on one machine or system changes no other: each builds without the files of the others, and all have the same names.
 for pair in 'x86-64 arm64' 'linux mac'; do
     set -- $pair
@@ -304,7 +304,7 @@ reject frame 'dynamic frame in static function'
 reject source 'source address escaped specialization'
 echo "Jones, GPC and projection checks passed"
 ) & jobs="$jobs $!"
-for name in basic arrows receiver numbers eval references lexical blocks given-on linked construct call-effects fields-set loose turned methods owners shared sized try regexp; do (
+for name in basic arrows identifiers receiver numbers eval references lexical blocks given-on linked construct call-effects fields-set loose turned methods owners shared sized try regexp; do (
     expected=$(cat "tests/$name.txt")
     check_output "$name (no JIT)" "$expected" target/quench --no-jit "tests/$name.js"
     check_output "$name (default)" "$expected" target/quench "tests/$name.js"

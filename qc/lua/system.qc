@@ -228,20 +228,9 @@
 (apart (lib-file-text (f val) (t val)) val (if (= (file-word t 1) (int-word -1)) (str-text "file (closed)") (str-join (str-text "file (") (str-join (place-text t) (str-text ")")))))
 
 ;; UTF-8
-(def (utf8-size c) (if (< c 128) 1 (< c 0x800) 2 (< c 0x10000) 3 (< c 0x200000) 4 (< c 0x4000000) 5 6))
-(def (goes-on? c) (= (& c 0xc0) 0x80))
 (closed (append-utf8 (out val) c) val
-  (let (n (utf8-size c) b (fresh 8))
-    (do (if (= n 1) (store1 b 0 c) (rec go (i (- n 1) c c) (if (= i 0) (store1 b 0 (| (& (<< 0xff (- 8 n)) 255) c)) (do (store1 (+ b i) 0 (| 0x80 (& c 63))) (go (- i 1) (>> c 6))))))
-        (append-all out (str-of b n)))))
-;; the code at place i of s and how long it is, as code * 8 + length; -1 if none is written there rightly
-(closed (utf8-at (s val) i lax)
-  (let (c (byte-or-0 s i) n (if (< c 128) 1 (< c 0xc0) 0 (< c 0xe0) 2 (< c 0xf0) 3 (< c 0xf8) 4 (< c 0xfc) 5 (< c 0xfe) 6 0))
-    (if (= n 1) (+ (* c 8) 1) (or (= n 0) (> (+ i n) (str-len s))) -1
-      (rec go (k 1 x (& c (>> 0x7f n)))
-        (if (= k n) (if (or (!= (utf8-size x) n) (and (not lax) (or (> x 0x10ffff) (u< (- x 0xd800) 0x800)))) -1 (+ (* x 8) n))
-          (goes-on? (str-byte s (+ i k))) (go (+ k 1) (| (<< x 6) (& (str-byte s (+ i k)) 63)))
-          -1)))))
+  (let (b (fresh 8) n (utf8 b c)) (append-all out (str-of b n))))
+(def (utf8-at (s val) i lax) (utf8-code (+ (int s) BYTES i) (- (str-len s) i) lax))
 (apart (lib-utf8-char (f val) (l val)) val
   (rec go (i 0 out (text-buffer)) (if (= i (list-count l)) (text-done out) (let (c (need-int (+ i 1) "char" (list-at l i))) (if (u< c 0x80000000) (go (+ i 1) (append-utf8 out c)) (wrong-argument (+ i 1) "char" (str-text "value out of range")))))))
 (def (place-from i n) (if (>= i 0) i (> (- 0 i) n) 0 (+ n i 1)))
