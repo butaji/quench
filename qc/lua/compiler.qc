@@ -195,31 +195,38 @@
 ;; The function whose closure x is known to be, or 0.
 (def (only-closure x) val (let (at (load8 (equal-place CLOSURE-OF x 0) 0)) (if at (loadv (pointer (lo (- at 1))) 0) (val 0))))
 (def (own-closure x) (let (s (being x)) (if (is-function s) (>> s 8) 0)))
-;; WHAT A FUNCTION GIVES, as its own rows say it, whatever they are called with: always one value, or always true or false. Then no caller tests that.
-(def ONE-VALUE 1) (def BOOLS 2)
-(def (gives-always n)
-  (let (p (+ (version-info n) GIVES-ALWAYS))
-    (if (< n (load8 FIRST-LUA 0)) 0
-      (do (if (not (load1 p 0)) (store1 p 0 (+ 1 (rows-give (fn n) 0 BOOLS)))) (- (load1 p 0) 1)))))
-(def (rows-give f i least)
-  (if (or (= least 0) (>= i (fn-count f))) least
-    (let (r (row-at (fn-rows f) i)) (rows-give f (+ i (row-width r)) (if (= (row-op r) O-RET) (min least (returned f (row-a r) (- i 1))) least)))))
-;; What stands in x behind row i: what the last row before it wrote there, if no ways meet in between, else any that writes it.
-(def (returned f x i)
-  (let (r (row-at (fn-rows f) i) op (row-op r))
-    (if (or (< i 0) (and (> op 2) (< op 7))) (register-holds f x 0 BOOLS 4) (and (writes op) (= (row-d r) x)) (row-holds f i BOOLS 4) (returned f x (- i 1)))))
+;; WHAT A FUNCTION GIVES, as its own rows say it, whatever they are called with: the set of all it can be. Then no caller asks that.
+(def A-TRUTH 1) (def A-NIL 2) (def A-TABLE 4) (def ONE-VALUE 8) (def LISTS-TOO 16)
+;; X is a register, or NONE for what is returned; FROM and TO are rows; no more than so many moves are followed.
+(closed (gives-in f x from to set moves-left)
+  (if (or (>= set LISTS-TOO) (>= from to)) set
+    (let (r (row-at (fn-rows f) from) op (row-op r))
+      (gives-in f x (+ from (row-width r)) to
+        (| set (if (= x NONE) (if (and (= op O-RET) (comes-behind? f (- from 1))) (holds-at f (row-a r) (- from 1) moves-left) 0)
+                 (and (writes op) (= (row-d r) x)) (row-gives f from moves-left) 0)) moves-left))))
+;; Does a way lead behind row i? Behind a branch only if one of its ways does.
+(def (comes-behind? f i)
+  (or (< i 0)
+    (case (row-op (row-at (fn-rows f) i)) (O-AGAIN O-LEAVE O-RET) 0 (O-IF O-ELSE O-LOOP) 1
+      O-END (let (e (row-place (row-at (fn-rows f) (front-row f i i)))) (or (= e i) (comes-behind? f (- i 1)) (comes-behind? f (- e 1))))
+      (comes-behind? f (- i 1)))))
+;; The branch or the loop around row i, or in front of it, that ends at END.
+(def (front-row f i end)
+  (let (r (row-at (fn-rows f) i)) (if (and (case (row-op r) (O-IF O-LOOP) 1 0) (= (branch-end (fn-rows f) i) end)) i (front-row f (- i 1) end))))
+;; What stands in x behind row i. Of a branch or a loop that ends there, or a loop that is under way, all counts that it writes, and what stood there before it.
 ;; Whoever calls writes the first registers: one value each.
-(closed (register-holds f x i least moves-left)
-  (if (< x (fn-params f)) (min least ONE-VALUE)
-    (or (= least 0) (>= i (fn-count f))) least
-    (let (r (row-at (fn-rows f) i))
-      (register-holds f x (+ i (row-width r)) (if (and (writes (row-op r)) (= (row-d r) x)) (row-holds f i least moves-left) least) moves-left))))
-(def (row-holds f i least moves-left)
+(def (holds-at f x i moves-left)
+  (let (r (row-at (fn-rows f) i) op (row-op r) end (if (= op O-END) i (row-place r)))
+    (if (< i 0) (if (< x (fn-params f)) ONE-VALUE 0)
+      (and (writes op) (= (row-d r) x)) (row-gives f i moves-left)
+      (case op (O-ELSE O-END O-LOOP) 1 0)
+        (let (o (front-row f i end)) (| (holds-at f x (- o 1) moves-left) (if (= op O-ELSE) 0 (gives-in f x o end 0 moves-left))))
+      (holds-at f x (- i 1) moves-left))))
+(def (row-gives f i moves-left)
   (let (r (row-at (fn-rows f) i) op (row-op r))
-    (min least
-      (if (= op O-CONST) (if (range-of-truth? (row-constant f i)) BOOLS ONE-VALUE) (= op lua-bool) BOOLS
-        (= op O-MOVE) (if moves-left (register-holds f (row-a r) 0 BOOLS (- moves-left 1)) 0)
-        (or (= op O-LOADV) (= op O-SITE) (= op O-NUMBER) (= op lua-index) (= op lua-index-at) (= op lua-index-inherited) (= op lua-table) (= op lua-len) (= op lua-concat) (= op lua-closure) (gives-first? (called-by r)) (and (>= op lua-add) (<= op lua-bnot))) ONE-VALUE 0))))
+    (if (= op O-CONST) (let (c (row-constant f i)) (if (range-of-truth? c) A-TRUTH (= c 0) A-NIL ONE-VALUE)) (= op lua-bool) A-TRUTH (= op lua-table) A-TABLE
+      (= op O-MOVE) (if moves-left (holds-at f (row-a r) (- i 1) (- moves-left 1)) LISTS-TOO)
+      (or (= op O-LOADV) (= op O-SITE) (= op O-NUMBER) (= op lua-index) (= op lua-index-at) (= op lua-index-inherited) (= op lua-len) (= op lua-concat) (= op lua-closure) (gives-first? (called-by r)) (and (>= op lua-add) (<= op lua-bnot))) ONE-VALUE LISTS-TOO)))
 (def (range-of-truth? w) (or (= w TRUE) (= w FALSE)))
 ;; Opening a callee pays per call: one called for every call of its caller is opened up to MOST-FREQUENT rows, a rarer one up to its share.
 ;; One that has code, called in a loop of the caller itself, may have as many rows as the rounds of that loop so far pay for,
@@ -296,10 +303,11 @@
         (case (lo base) (0 1 4 5) (let (at (load8 (equal-place CALLEE-OF v (lo base)) 0)) (if at (const (lo (- at 1)) INT) -1)) -1))
     (= what F-UNWRITTEN) (const (unwritten? v) INT)
     (= what F-GIVES)
-      (case (if (known base) (gives-always (lo base)) 0)
-        BOOLS (do (narrow v TRUE FALSE) v)
-        ONE-VALUE (do (note! (equal-place F-ONE v 0) (+ 1 (made! (register INT) F-ONE v 0))) v)
-        v)
+      (let (set (if (and (known base) (not (known v)) (>= (lo base) (load8 FIRST-LUA 0))) (gives-in (fn (lo base)) NONE 0 (fn-count (fn (lo base))) 0 1) LISTS-TOO))
+        (if (>= set LISTS-TOO) v
+          (= set A-TRUTH) (do (narrow v TRUE FALSE) v)
+          (or (= set 0) (& set (| A-TRUTH ONE-VALUE))) (do (note! (equal-place F-ONE v 0) (+ 1 (made! (register INT) F-ONE v 0))) v)
+          (do (narrow v (if (& set A-NIL) 0 1) BELOW-TAG) (being! v K-TABLE))))
     (= what F-ONE) (const (!= (load8 (equal-place F-ONE v 0) 0) 0) INT)
     (= what F-USUAL) (const (and (usual? (pointer (lo v))) (= (& (load1 (pointer (lo v)) 20) NIL-MET) 0)) INT)
     (= what F-ALL-KINDS)
