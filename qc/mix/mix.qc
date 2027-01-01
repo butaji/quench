@@ -1244,7 +1244,7 @@
   (if (load8 v 8)
     (let (x (- (load8 v 8) 1) j (load8 e 16))
       (example-from j x)   ; that of the way that comes first
-      (if (= (load4 e 8) VAL) (brings! j x))
+      (brings! j x)
       (if (and (load8 ONE-NUMBER 0) (= (load4 e 8) VAL)) (fraction-too x e))
       (if (and (= (load8 e 32) 0) (= (load4 e 8) VAL))
         (let (g (form-of x)) (store8 e 32 g) (if (> g 0) (store8 e 24 (fresh-register (plain-kind g) 4)))))
