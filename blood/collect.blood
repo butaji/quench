@@ -8,6 +8,11 @@ struct Live {
 fn Live.mark(mut live: Live, v: V) {
     match v {
         .Matcher(_) => live.functions.insert(v,true),
+        .Wrapper(id) => { live.functions.insert(v,true); live.mark(.Thread(id)) },
+        .Thread(id) if id > 0 && live.functions.lookup(v).is_none() => {
+            live.functions.insert(v,true)
+            live.pending.push(v)
+        },
         .Link(i) => live.mark(.Closure(0,i.to_u32())),
         .Obj(i) if !live.tables[i] => { live.tables[i] = true; live.pending.push(v) },
         .Closure(body,frame) => {
@@ -26,6 +31,9 @@ fn Live.trace(mut live: Live, m: VM) {
     for v in m.stack { live.mark(v) }
     for i in 0..m.frames.len() {
         if m.frames[i].active { live.mark(.Closure(0,i.to_u32())) }
+    }
+    for i in 0..m.threads.len() {
+        if m.threads[i].state == .Running { live.mark(.Thread(i+1)) }
     }
     live.converge(m)
 }
@@ -60,6 +68,11 @@ fn Live.drain(mut live: Live,m: VM) {
                     dict.view().for_each { k, item => live.mark(k); live.mark(item) }
                 }
             }
+        } else if v is .Thread(id) {
+            let fiber = m.threads[id-1]
+            for item in fiber.stack { live.mark(item) }
+            if fiber.error is .Some(cause) { live.mark(cause) }
+            for point in fiber.waiting { live.mark(.Closure(0,point.frame.to_u32())) }
         } else if v is .Closure(_,frame) {
             let i = frame.to_u64()
             live.mark(.Closure(0,m.frames[i].parent.to_u32()))
@@ -87,6 +100,11 @@ fn VM.collect_if_needed(mut m: VM) {
 fn VM.collect(mut m: VM) {
     let live = m.reachable()
     m.clear_weak(live)
+    for i in 0..m.threads.len() {
+        if live.functions.lookup(.Thread(i+1)).is_none() {
+            m.threads[i] = Fiber { state: .Dead,stack: [] }
+        }
+    }
     for i in 0..m.matchers.len() {
         if live.functions.lookup(.Matcher(i)).is_none() { m.matchers[i] = .Done }
     }

@@ -141,7 +141,7 @@ fn VM.get_info(mut m: VM,p: Program,base: u64,count: u64) -> V fails { Fault } {
     let f = m.stack[base]
     let frame = DebugFrame { function: f }
     let line: i64 = -1
-    if !(f is .Closure(_,_) | .Host(_) | .Matcher(_)) {
+    if !f.lua_function() {
         let level = m.lua_integer(f)?
         if level < 0 || level.to_u64() >= m.calls.len() { return .Nil }
         let i = m.calls.len()-1-level.to_u64()

@@ -202,6 +202,11 @@ fn Program.trim_chunks(mut p: Program,mut m: VM) {
             keep[frame.body.to_u64()] = true
         }
     }
+    for fiber in m.threads {
+        for point in fiber.waiting {
+            if m.frames[point.frame].dynamic { pinned = std.num.max(pinned,point.ip) }
+        }
+    }
     p.compact_chunks(keep,pinned)
     p.cache.limit = p.code.len()+std.num.max(budget,p.code.len()-p.cache.start)
 }

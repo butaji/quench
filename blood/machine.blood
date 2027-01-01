@@ -78,6 +78,7 @@ fn Table.backing(t: Table) -> u64 {
 }
 struct Frame { body: u32 = 0, snapshot: u64 = 0, renewable: bool = false, exposed: bool = false, dynamic: bool = false, base: u64 = 0, count: u64 = 0, active: bool = true, parent: u64, locals: Vec<V> }
 struct VM {
+    threads: Vec<Fiber> = [], running: u64 = 0, scheduled: u64 = std.u64.MAX,
     calls: Vec<DebugFrame> = [], site: CallSite = CallSite {},
     random: LuaRandom = LuaRandom {}, seed_stream: std.rand.Rng = std.rand.seeded(0),
     joins: Map<Upvalue,Address> = Map.new<Upvalue,Address>(),
@@ -315,6 +316,11 @@ fn VM.width(mut m: VM,fixed: u64) -> u64 {
 fn call_value(mut m: VM,mut p: Program,count: u64) -> V needs { Native, std.Unsafe } fails { Fault } {
     let base = m.stack.len()-count-1
     let value = call_raw(mut m,mut p,count)?
+    m.accept_one(base,value)
+}
+
+fn VM.accept_one(mut m: VM,base: u64,result: V) -> V {
+    let value = result
     if value is .Results(n) { value = if n == 0 { .Nil } else { m.stack[m.stack.len()-n] } }
     m.stack.truncate(base)
     value
@@ -325,6 +331,10 @@ fn many_call(mut m: VM,mut p: Program,fixed: u64,wanted: u64) needs { Native, st
     let count = m.width(fixed)
     let base = m.stack.len()-count-1
     let value = call_raw(mut m,mut p,count)?
+    m.accept_many(base,wanted,value)
+}
+
+fn VM.accept_many(mut m: VM,base: u64,wanted: u64,value: V) {
     let n: u64 = 1
     if value is .Results(size) { n = size } else { m.stack.push(value) }
     let first = m.stack.len()-n
@@ -338,6 +348,7 @@ fn many_call(mut m: VM,mut p: Program,fixed: u64,wanted: u64) needs { Native, st
 fn invoke_raw(mut m: VM, mut p: Program, count: u64) -> V needs { Native, std.Unsafe } fails { Fault } {
     let base = m.stack.len()-count-1
     let callee = m.stack[base]
+    if callee is .Wrapper(id) { return m.resume_fiber(mut p,id,base+1,count,true)? }
     if callee is .Matcher(index) { return m.match_next(index)? }
     if callee is .Obj(i) && m.heap.kind(i).callable() is .Some(f) { callee = f }
     let value = V.Nil

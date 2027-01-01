@@ -46,10 +46,14 @@ fn interpret(mut m: VM, mut p: Program, frame: u64, start: u64) -> V needs { Nat
             .Unless(to) => { if m.test_top(false,false) { if to < ip { m.back_edge() }; ip = to } },
             .Short(b,to) => { if m.test_top(true,b) { ip = to } },
             .Call(n,target) => {
+                if m.scheduled == frame { return m.request(frame,ip,n,.One(target)) }
                 let value = call_value(mut m,mut p,n)?
                 ip = m.deliver(frame,target,value,ip)
             },
-            .Many(n,wanted) => many_call(mut m,mut p,n,wanted)?,
+            .Many(n,wanted) => {
+                if m.scheduled == frame { return m.request(frame,ip,n,.Many(wanted)) }
+                many_call(mut m,mut p,n,wanted)?
+            },
             .ReturnMany(n) => return .Results(m.width(n)),
             _ => m.step(mut p,op,frame)?
         }

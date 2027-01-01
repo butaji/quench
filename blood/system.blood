@@ -243,7 +243,7 @@ fn class_source(mut stage: Classifier) -> str {
 fn library_source(mut stage: Classifier) -> str {
     let out = "fn VM.library(mut m: VM,lib: Library) -> V fails { Fault } {\nlet obj = m.table()\n"
     let libs = Cases {}
-    for lib in [Library.JsString,Library.Debug,Library.Table,Library.JsMath,Library.Bit,
+    for lib in [Library.JsString,Library.Coroutine,Library.Debug,Library.Table,Library.JsMath,Library.Bit,
                 Library.Math,Library.Utf8,Library.String] {
         let leaf = "{ for entry in ["
         for name in lib.methods() {

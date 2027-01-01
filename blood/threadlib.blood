@@ -1,0 +1,59 @@
+namespace quench
+
+// An active parent is "normal" while its child runs, even for main.
+fn VM.thread_status(m: VM,id: u64) -> str {
+    if id == m.running { return "running" }
+    if id == 0 { return "normal" }
+    match m.threads[id-1].state {
+        .Running => "normal",
+        .New | .Suspended => "suspended",
+        .Dead => "dead"
+    }
+}
+
+fn coroutine_argument(name: str,expected: str,value: V,count: u64) -> Fault {
+    let actual = if count == 0 { "no value" } else { lua_type(value) }
+    Fault { message: "bad argument #1 to '$name' ($expected expected, got $actual)" }
+}
+
+fn VM.thread_control(mut m: VM,mut p: Program,symbol: u64,id: u64,base: u64,count: u64,direct: bool)
+    -> V needs { Native, std.Unsafe } fails { Fault } {
+    match m.pool.text(symbol) {
+        "coroutine.resume" => m.resume_fiber(mut p,id,base,count,false)?,
+        "coroutine.isyieldable" => .Bool(id != 0 && (direct || id != m.running)),
+        "coroutine.status" => { let status = m.thread_status(id); intern(mut m.pool,status) },
+        "coroutine.close" => {
+            if id == 0 || m.threads[id-1].state is .Running {
+                fail Fault { message: "cannot close a ${m.thread_status(id)} coroutine" }
+            }
+            m.close_fiber(mut p,id)?
+        },
+        _ => { assert false; .Nil }
+    }
+}
+
+fn VM.thread_library(mut m: VM,mut p: Program,symbol: u64,base: u64,count: u64,direct: bool = false)
+    -> V needs { Native, std.Unsafe } fails { Fault } {
+    let arg = if count == 0 { V.Nil } else { m.stack[base] }
+    match m.pool.text(symbol) {
+        "coroutine.running" => {
+            m.stack.push(.Thread(m.running))
+            m.stack.push(.Bool(m.running == 0))
+            .Results(2)
+        },
+        "coroutine.create" | "coroutine.wrap" => {
+            if !arg.lua_function() { fail coroutine_argument(m.pool.text(symbol),"function",arg,count) }
+            let id = m.new_fiber(arg)
+            if m.pool.text(symbol) == "coroutine.wrap" { .Wrapper(id) } else { .Thread(id) }
+        },
+        "coroutine.yield" => {
+            if m.running == 0 { fail Fault { message: "attempt to yield from outside a coroutine" } }
+            fail Fault { message: "attempt to yield across a C-call boundary" }
+        },
+        "coroutine.isyieldable" if count == 0 => .Bool(m.running != 0 && direct),
+        _ => {
+            let .Thread(id) = arg else { fail coroutine_argument(m.pool.text(symbol),"thread",arg,count) }
+            m.thread_control(mut p,symbol,id,base+1,count-1,direct)?
+        }
+    }
+}

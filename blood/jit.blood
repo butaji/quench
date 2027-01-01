@@ -129,25 +129,6 @@ fn VM.compute(mut m: VM,mut p: Program,expr: Expression,op: Binary,alias: bool,l
     }
 }
 
-fn VM.deliver(mut m: VM,frame: u64,target: Sink,value: V,next: u64) -> u64 {
-    match target {
-        .Ignore => {},
-        .Enter(slot,limit,exit,strict) => {
-            m.frames[frame].locals[slot.to_u64()] = value
-            if m.empty_domain(frame,value,limit,strict) { return exit.to_u64() }
-        },
-        .Repeat(slot,to) => {
-            m.frames[frame].locals[slot.to_u64()] = value
-            m.back_edge()
-            return to.to_u64()
-        },
-        .Local(slot) => m.frames[frame].locals[slot] = value,
-        .Stack => m.stack.push(value),
-        .Branch(to) => if !truth(value,m.js,m.pool) { return to }
-    }
-    next
-}
-
 fn VM.input(mut m: VM,mut p: Program,frame: u64,e: Evidence,left: V)
     -> V needs { Native, std.Unsafe } fails { Fault } {
     if e is .Member(s,k) {

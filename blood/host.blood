@@ -2,7 +2,7 @@ namespace quench
 
 @derive(Copy,Eq)
 enum Guest { Lua, Js, Both }
-const BUILTINS: [(str,Guest); 45] = [
+const BUILTINS: [(str,Guest); 46] = [
     ("arg",.Both),("print",.Both),("tonumber",.Lua),("error",.Lua),("assert",.Lua),
     ("setmetatable",.Lua),("math",.Lua),("_VERSION",.Lua),("bit",.Lua),("bit32",.Lua),
     ("load",.Lua),("pcall",.Lua),("xpcall",.Lua),("io",.Lua),("tostring",.Lua),("console",.Js),("window",.Js),
@@ -10,7 +10,7 @@ const BUILTINS: [(str,Guest); 45] = [
     ("RegExp",.Js),("Date",.Js),("parseInt",.Js),("this",.Js),("Array",.Js),
     ("select",.Lua),("table",.Lua),("next",.Lua),("pairs",.Lua),("ipairs",.Lua),
     ("getmetatable",.Lua),("string",.Lua),("rawget",.Lua),("rawset",.Lua),("rawequal",.Lua),
-    ("rawlen",.Lua),("type",.Lua),("collectgarbage",.Lua),("require",.Lua),("debug",.Lua),("utf8",.Lua),("_G",.Lua)
+    ("rawlen",.Lua),("type",.Lua),("collectgarbage",.Lua),("require",.Lua),("debug",.Lua),("utf8",.Lua),("coroutine",.Lua),("_G",.Lua)
 ]
 const ENV_SLOT: u64 = BUILTINS.len()-1
 const LOADED_ENV: u64 = 0
@@ -44,6 +44,9 @@ fn VM.host(mut m: VM,mut p: Program,id: u64,base: u64,count: u64) -> V needs { N
     let b = if count > 1 { m.stack[base+1] } else { V.Nil }
     if m.pool.text(id).starts_with("math.") { return m.math_host(id,base,count)? }
     if m.pool.text(id).starts_with("utf8.") { return m.utf8_host(id,base,count)? }
+    if m.pool.text(id).starts_with("coroutine.") {
+        return m.thread_library(mut p,id,base,count)?
+    }
     if bit_function(m.pool,.Host(id)) is .Some(op) { return .Num(bit_apply(op,number(a)?,number(b)?)) }
     match m.pool.text(id) {
         "next" | "pairs" | "ipairs" | "ipairsaux" | "table.pack" | "table.unpack" | "table.concat" | "table.insert" | "table.remove" => m.table_host(id,base,count)?,
@@ -163,6 +166,7 @@ fn init(mut p: Program, args: Vec<str>, offset: u64, jit: bool = false, seed: u6
                 obj
             },
             "_G" => m.table(),
+            "coroutine" => m.library(.Coroutine)?,
             "debug" => { m.calls.push(DebugFrame { function: .Closure(0,0) }); m.library(.Debug)? },
             "string" => m.string_library()?,
             "utf8" => m.utf8_library()?,
@@ -197,11 +201,12 @@ fn VM.builtin(mut m: VM, name: str) -> V {
     .Host(id)
 }
 @derive(Copy,Eq,Show)
-enum Library { JsString, Debug, Table, JsMath, Bit, Math, Utf8, String }
+enum Library { JsString, Coroutine, Debug, Table, JsMath, Bit, Math, Utf8, String }
 
 fn Library.methods(lib: Library) -> Vec<str> {
     match lib {
         .JsString => ["fromCharCode"],
+        .Coroutine => ["create","resume","running","status","wrap","yield","isyieldable","close"],
         .Debug => ["getinfo","upvalueid","upvaluejoin"],
         .Table => ["pack","unpack","concat","insert","remove","move"],
         .JsMath => ["log","pow","sqrt","abs","max","min","floor"],
@@ -215,6 +220,7 @@ fn Library.methods(lib: Library) -> Vec<str> {
 
 fn Library.symbol(lib: Library,name: str) -> str {
     match lib {
+        .Coroutine => "coroutine.$name",
         .Table => "table.$name", .Math => "math.$name", .Utf8 => "utf8.$name", _ => name.clone()
     }
 }
@@ -286,7 +292,7 @@ fn VM.loaded(mut m: VM,mut p: Program,base: u64,count: u64) -> V needs { Native,
     let source = m.stack[base]
     let end = base+count
     let id: u64 = 0
-    if source is .Host(_) | .Closure(_,_) {
+    if source.lua_function() {
         let result = try m.read_chunk(mut p,source)
         if result is .Err(e) {
             let message = e.value(mut m.pool)
@@ -328,8 +334,8 @@ fn VM.require_library(m: VM,key: V) -> V fails { Fault } {
 }
 
 @derive(Copy, Eq, Show)
-enum Roots { Environment, Prototypes, Loader, Libraries, Strings, Math, Debug }
-const ROOTS: [Roots;7] = [.Environment,.Prototypes,.Loader,.Libraries,.Strings,.Math,.Debug]
+enum Roots { Environment, Prototypes, Loader, Libraries, Strings, Math, Debug, Coroutines }
+const ROOTS: [Roots;8] = [.Environment,.Prototypes,.Loader,.Libraries,.Strings,.Math,.Debug,.Coroutines]
 
 fn root_mask(root: Roots) -> u64 {
     let mask: u64 = 0
@@ -339,7 +345,8 @@ fn root_mask(root: Roots) -> u64 {
             .Environment => BUILTINS[i].1 != .Js,
             .Prototypes => name == "Object" || name == "Array" || name == "String",
             .Loader => name == "load",
-            .Libraries => name == "utf8" || name == "debug" || name == "string" || name == "math" || name == "table" || name == "io",
+            .Coroutines => name == "coroutine",
+            .Libraries => name == "coroutine" || name == "utf8" || name == "debug" || name == "string" || name == "math" || name == "table" || name == "io",
             .Math => name == "math", .Debug => name == "debug", .Strings => name == "string"
         }
         if include { mask |= 1u64 << i }
@@ -374,6 +381,8 @@ fn pointer_text(mut out: str,v: V) {
         .Matcher(i) => { out.push("0x5"); i },
         .Identity(a,b) => { out.push("0x6"); (a.to_u64() << 32) | b.to_u64() },
         .NativeCell(a,b) => { out.push("0x7"); (a.to_u64() << 32) | b.to_u64() },
+        .Thread(i) => { out.push("0x8"); i },
+        .Wrapper(i) => { out.push("0x9"); i },
         _ => { out.push("(null)"); return }
     }
     append_hex(mut out,id)

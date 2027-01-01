@@ -41,6 +41,11 @@ fn protected_scope(mut m: VM,mut p: Program,frame: u64,slot: u64,start: u64,end:
         fail Fault { message: "variable got a non-closable value" }
     }
     let depth = m.stack.len()
+    if m.scheduled == frame {
+        m.threads[m.running-1].waiting.push(ReturnPoint { frame,ip: end,base: depth,mode: .Scope(slot) })
+        ip = start
+        return .Resume
+    }
     let result = try run(mut m,mut p,frame,start)
     if active {
         let cause = V.Nil
@@ -49,15 +54,20 @@ fn protected_scope(mut m: VM,mut p: Program,frame: u64,slot: u64,start: u64,end:
             cause = err.value(mut m.pool)
         }
         if result is .Ok(v) { m.stack.push(v) }
-        let method = m.metamethod(obj,"__close")
-        m.stack.push(method)
-        m.stack.push(obj)
-        m.stack.push(cause)
-        let _ = call_value(mut m,mut p,2)?
+        m.invoke_close(mut p,obj,cause)?
         if result.is_ok() { let _ = m.pop() }
     }
     if result is .Err(err) { fail err.clone() }
     unwind(mut ip,result.ok() ?? .Resume,end)
+}
+
+fn VM.invoke_close(mut m: VM,mut p: Program,obj: V,cause: V) needs { Native, std.Unsafe } fails { Fault } {
+    if obj == .Nil || obj == .Bool(false) { return }
+    let method = m.metamethod(obj,"__close")
+    m.stack.push(method)
+    m.stack.push(obj)
+    m.stack.push(cause)
+    let _ = call_value(mut m,mut p,2)?
 }
 
 // Lua raw operations and constructor initialization bypass these events.
@@ -99,7 +109,7 @@ fn VM.index_event(mut m: VM,mut p: Program,receiver: V,key: V,write: Option<V>)
             if write is .Some(value) { m.set(target,key,value)? }
             return own
         }
-        if method is .Closure(_,_) | .Host(_) | .Matcher(_) {
+        if method.lua_function() {
             if m.protected_depth >= 200 { fail Fault { message: "C stack overflow" } }
             if receiver != target { m.stack.push(receiver) }
             m.stack.push(method)

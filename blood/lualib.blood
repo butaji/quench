@@ -196,11 +196,16 @@ fn VM.table_host(mut m: VM,id: u64,base: u64,count: u64) -> V fails { Fault } {
     .Results(2)
 }
 
+fn V.lua_function(value: V) -> bool {
+    value is .Closure(_,_) | .Host(_) | .Matcher(_) | .Wrapper(_)
+}
+
 fn lua_type(value: V) -> str {
+    if value.lua_function() { return "function" }
     match value {
         .Identity(_,_) | .NativeCell(_,_) => "userdata",
         .Nil => "nil", .Bool(_) => "boolean", .Num(_) | .Float(_) => "number",
-        .Text(_) => "string", .Obj(_) => "table", .Closure(_,_) | .Host(_) | .Matcher(_) => "function",
+        .Text(_) => "string", .Obj(_) => "table", .Thread(_) => "thread",
         _ => { assert false; "" }
     }
 }

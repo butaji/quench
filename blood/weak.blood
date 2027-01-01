@@ -5,7 +5,8 @@ struct WeakEntry { table: u64, key: V, value: V, dependent: bool }
 fn Live.alive(live: Live,v: V) -> bool {
     match v {
         .Obj(i) => live.tables[i],
-        .Matcher(_) | .Closure(_,_) => live.functions.lookup(v).is_some(),
+        .Thread(0) => true,
+        .Thread(_) | .Wrapper(_) | .Matcher(_) | .Closure(_,_) => live.functions.lookup(v).is_some(),
         _ => true
     }
 }

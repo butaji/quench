@@ -1,0 +1,257 @@
+namespace quench
+
+@derive(Copy,Eq,Show)
+enum FiberState { New, Running, Suspended, Dead }
+
+@derive(Copy,Show)
+enum ReturnMode { One(Sink), Many(u64), Scope(u64), Protected(bool) }
+
+@derive(Copy,Show)
+struct ReturnPoint { frame: u64, ip: u64, base: u64, mode: ReturnMode }
+
+struct Fiber {
+    state: FiberState = .New, stack: Vec<V>, waiting: Vec<ReturnPoint> = [],
+    cut: u64 = 0, error: Option<V> = .None
+}
+
+fn VM.new_fiber(mut m: VM,function: V) -> u64 {
+    m.threads.push(Fiber { stack: [function] })
+    m.threads.len()
+}
+
+// The caller's stack stays visible to the collector in the running
+// fiber's slot. All frame bases are relative to their own stack.
+fn VM.exchange(mut m: VM,i: u64) {
+    let other = std.mem.replace(mut m.threads[i].stack,Vec.new<V>())
+    m.threads[i].stack = std.mem.replace(mut m.stack,move other)
+}
+
+fn VM.request(mut m: VM,frame: u64,ip: u64,fixed: u64,mode: ReturnMode) -> V {
+    let count = if mode is .Many(_) { m.width(fixed) } else { fixed }
+    let base = m.stack.len()-count-1
+    m.threads[m.running-1].waiting.push(ReturnPoint { frame,ip,base,mode })
+    .Request(count)
+}
+
+fn VM.fiber_error(mut m: VM,wrapped: bool,err: Fault) -> V fails { Fault } {
+    if wrapped { fail err.clone() }
+    let cause = err.value(mut m.pool)
+    m.stack.push(.Bool(false))
+    m.stack.push(cause)
+    .Results(2)
+}
+
+fn VM.resume_fiber(mut m: VM,mut p: Program,id: u64,base: u64,count: u64,wrapped: bool)
+    -> V needs { Native, std.Unsafe } fails { Fault } {
+    if id == 0 || m.threads[id-1].state == .Running {
+        return m.fiber_error(wrapped,Fault { message: "cannot resume non-suspended coroutine" })?
+    }
+    let i = id-1
+    let state = m.threads[i].state
+    if state == .Dead { return m.fiber_error(wrapped,Fault { message: "cannot resume dead coroutine" })? }
+    for j in 0..count { m.threads[i].stack.push(m.stack[base+j]) }
+    let previous = m.running
+    let owner = m.scheduled
+    m.running = id
+    m.scheduled = std.u64.MAX
+    m.threads[i].state = .Running
+    m.exchange(i)
+    let initial = if state == .New { V.Request(count) } else { V.Results(count) }
+    let result = try m.drive(mut p,i,initial)
+    m.exchange(i)
+    m.running = previous
+    m.scheduled = owner
+    if result is .Err(err) {
+        let cause = err.value(mut m.pool)
+        m.threads[i].error = .Some(cause)
+        m.threads[i].state = .Dead
+        if wrapped {
+            let closed = m.close_fiber(mut p,id)?
+            if closed is .Results(2) {
+                let fault = m.pop()
+                let _ = m.pop()
+                fail Fault { message: render(m.pool,fault),payload: .Some(fault) }
+            }
+        }
+        return m.fiber_error(wrapped,err)?
+    }
+    m.export_fiber(i,result.ok() ?? .Nil,wrapped)
+}
+
+fn VM.finish_fiber(mut m: VM,i: u64) {
+    m.threads[i].state = .Dead
+    m.threads[i].stack.clear()
+    m.threads[i].waiting.clear()
+}
+
+// A protected call closes only the scopes above its handler. Explicit
+// close unwinds the whole suspended stack, passing each error to the next.
+fn VM.close_scopes(mut m: VM,mut p: Program,i: u64,limit: u64,initial: Option<V>)
+    -> Option<V> needs { Native, std.Unsafe } {
+    let cause = initial
+    while m.threads[i].waiting.len() > limit {
+        let .Ok(point) = try m.threads[i].waiting.pop() else { break }
+        let .Scope(slot) = point.mode else { continue }
+        let obj = m.frames[point.frame].locals[slot]
+        m.stack.truncate(point.base)
+        let result = try m.invoke_close(mut p,obj,cause ?? .Nil)
+        if result is .Err(err) { cause = .Some(err.value(mut m.pool)) }
+    }
+    cause
+}
+
+fn VM.close_fiber(mut m: VM,mut p: Program,id: u64) -> V needs { Native, std.Unsafe } fails { Fault } {
+    let i = id-1
+    let previous = m.running
+    let owner = m.scheduled
+    m.running = id
+    m.scheduled = std.u64.MAX
+    m.threads[i].state = .Running
+    m.exchange(i)
+    let error = m.threads[i].error
+    let cause = m.close_scopes(mut p,i,0,error)
+    m.exchange(i)
+    m.running = previous
+    m.scheduled = owner
+    m.threads[i].error = .None
+    m.finish_fiber(i)
+    m.stack.push(.Bool(cause.is_none()))
+    if cause is .Some(v) { m.stack.push(v); return .Results(2) }
+    .Results(1)
+}
+
+fn VM.export_fiber(mut m: VM,i: u64,result: V,wrapped: bool) -> V {
+    let before = m.stack.len()
+    if !wrapped { m.stack.push(.Bool(true)) }
+    if result is .Results(n) {
+        let start = m.threads[i].stack.len()-n
+        for j in 0..n { m.stack.push(m.threads[i].stack[start+j]) }
+    } else { m.stack.push(result) }
+    if m.threads[i].state == .Suspended {
+        let cut = m.threads[i].cut
+        m.threads[i].stack.truncate(cut)
+    } else { m.finish_fiber(i) }
+    .Results(m.stack.len()-before)
+}
+
+// A request retains its caller. A tail transfer replaces the argument span.
+fn VM.enter_fiber(mut m: VM,mut p: Program,frame: u64,ip: u64)
+    -> V needs { Native, std.Unsafe } fails { Fault } {
+    m.frames[frame].active = true
+    m.scheduled = frame
+    let result = try run(mut m,mut p,frame,ip)
+    m.scheduled = std.u64.MAX
+    m.frames[frame].active = false
+    if result is .Err(err) { fail err.clone() }
+    let value = result.ok() ?? .Nil
+    m.exit_fiber(p,frame,value)
+}
+
+fn VM.exit_fiber(mut m: VM,p: Program,frame: u64,value: V) -> V {
+    if value is .Request(_) { return value }
+    let i = m.running-1
+    let n = m.threads[i].waiting.len()
+    if n > 0 && m.threads[i].waiting[n-1].frame == frame { return value }
+    let base = m.frames[frame].base-1
+    if !p.bodies[m.frames[frame].body.to_u64()].captures { m.vacant.push(frame) }
+    if value is .Tail(n) {
+        m.transfer(base,n)
+        return .Request(n)
+    }
+    value
+}
+
+fn VM.fiber_call(mut m: VM,mut p: Program,i: u64,n: u64)
+    -> V needs { Native, std.Unsafe } fails { Fault } {
+    let base = m.stack.len()-n-1
+    let f = m.stack[base]
+    if f is .Closure(body,parent) {
+        let b = body.to_u64()
+        let frame = m.activate(p.bodies[b],parent.to_u64(),base+1,n)?
+        m.frames[frame].body = body
+        let start = p.bodies[b].start
+        return m.enter_fiber(mut p,frame,start)?
+    }
+    if f is .Host(key) {
+        if m.pool.text(key) == "coroutine.yield" {
+            m.threads[i].state = .Suspended
+            m.threads[i].cut = base
+            return .Results(n)
+        }
+        let extended = m.pool.text(key) == "xpcall"
+        if extended || (m.pool.text(key) == "pcall" && n > 0) {
+            if extended { m.prepare_handler(base,n)? }
+            let handler = if extended { base+1 } else { base }
+            m.threads[i].waiting.push(ReturnPoint { frame: 0,ip: 0,base: handler,mode: .Protected(extended) })
+            return .Request(if extended { n-2 } else { n-1 })
+        }
+        if m.pool.text(key).starts_with("coroutine.") {
+            return m.thread_library(mut p,key,base+1,n,true)?
+        }
+    }
+    call_raw(mut m,mut p,n)?
+}
+
+fn VM.fiber_return(mut m: VM,mut p: Program,point: ReturnPoint,value: V)
+    -> V needs { Native, std.Unsafe } fails { Fault } {
+    let next = point.ip
+    match point.mode {
+        .One(sink) => {
+            let v = m.accept_one(point.base,value)
+            next = m.deliver(point.frame,sink,v,next)
+        },
+        .Many(n) => m.accept_many(point.base,n,value),
+        .Scope(slot) => {
+            let obj = m.frames[point.frame].locals[slot]
+            m.frames[point.frame].active = true
+            m.stack.push(value)
+            let close = try m.invoke_close(mut p,obj,.Nil)
+            m.frames[point.frame].active = false
+            if close is .Err(err) { fail err.clone() }
+            let _ = m.pop()
+            let exit = unwind(mut next,value,point.ip)
+            if exit != .Resume { return m.exit_fiber(p,point.frame,exit) }
+        },
+        .Protected(_) => {
+            m.accept_many(point.base+1,0,value)
+            m.stack[point.base] = .Bool(true)
+            return .Results(m.width(1)+1)
+        }
+    }
+    m.enter_fiber(mut p,point.frame,next)?
+}
+
+fn VM.recover_fiber(mut m: VM,mut p: Program,i: u64,err: Fault)
+    -> V needs { Native, std.Unsafe } fails { Fault } {
+    let j = m.threads[i].waiting.len()
+    while j > 0 {
+        j -= 1
+        let handler = m.threads[i].waiting[j]
+        if handler.mode is .Protected(extended) {
+            let cause = err.value(mut m.pool)
+            let closed = m.close_scopes(mut p,i,j,.Some(cause))
+            m.stack.truncate(handler.base)
+            m.stack.push(.Bool(false))
+            m.stack.push(closed ?? .Nil)
+            if extended { return m.handle_error(mut p,handler.base-1)? }
+            return .Results(2)
+        }
+    }
+    fail err.clone()
+}
+
+fn VM.drive(mut m: VM,mut p: Program,i: u64,first: V)
+    -> V needs { Native, std.Unsafe } fails { Fault } {
+    let event = first
+    while true {
+        let result = if event is .Request(n) { try m.fiber_call(mut p,i,n) }
+            else if (try m.threads[i].waiting.pop()) is .Ok(point) { try m.fiber_return(mut p,point,event) }
+            else { return event }
+        if result is .Err(err) { event = m.recover_fiber(mut p,i,err)? }
+        else {
+            event = result.ok() ?? .Nil
+            if m.threads[i].state == .Suspended { return event }
+        }
+    }
+    .Nil
+}

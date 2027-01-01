@@ -17,9 +17,7 @@ fn call_raw(mut m: VM,mut p: Program,count: u64) -> V needs { Native, std.Unsafe
         chain = 0
         let result = if m.calls.is_empty() { try invoke_raw(mut m,mut p,argc) } else { try debug_invoke(mut m,mut p,argc) }
         if result is .Ok(.Tail(n)) {
-            let first = m.stack.len()-n-1
-            for i in 0..n+1 { m.stack[base+i] = m.stack[first+i] }
-            m.stack.truncate(base+n+1)
+            m.transfer(base,n)
             argc = n
             continue
         }
@@ -27,6 +25,12 @@ fn call_raw(mut m: VM,mut p: Program,count: u64) -> V needs { Native, std.Unsafe
         return result.ok() ?? .Nil
     }
     .Nil
+}
+
+fn VM.transfer(mut m: VM,base: u64,n: u64) {
+    let first = m.stack.len()-n-1
+    for i in 0..n+1 { m.stack[base+i] = m.stack[first+i] }
+    m.stack.truncate(base+n+1)
 }
 
 fn VM.call_method(mut m: VM,base: u64) fails { Fault } {
@@ -45,14 +49,22 @@ fn VM.call_method(mut m: VM,base: u64) fails { Fault } {
 // Root the error handler below the protected result span, including when
 // the callee tail-transfers to another function or triggers collection.
 fn extended_call(mut m: VM,mut p: Program,base: u64,count: u64) -> V needs { Native, std.Unsafe } fails { Fault } {
-    if count < 2 || !(m.stack[base+2] is .Closure(_,_) | .Host(_) | .Matcher(_)) {
+    m.prepare_handler(base,count)?
+    let result = protected_call(mut m,mut p,base+1,count-1)?
+    if m.stack[base+1] == .Bool(true) { return result }
+    m.handle_error(mut p,base)?
+}
+
+fn VM.prepare_handler(mut m: VM,base: u64,count: u64) fails { Fault } {
+    if count < 2 || !m.stack[base+2].lua_function() {
         fail Fault { message: "error handler must be a function" }
     }
     let function = m.stack[base+1]
     m.stack[base] = m.stack[base+2]
     m.stack[base+2] = function
-    let result = protected_call(mut m,mut p,base+1,count-1)?
-    if m.stack[base+1] == .Bool(true) { return result }
+}
+
+fn VM.handle_error(mut m: VM,mut p: Program,base: u64) -> V needs { Native, std.Unsafe } fails { Fault } {
     let cause = m.pop()
     let handler = m.stack[base]
     m.stack.push(handler)

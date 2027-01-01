@@ -49,7 +49,7 @@ fn lua_gsub(mut m: VM,mut p: Program,base: u64,count: u64) -> V needs { Native, 
     let repl = m.stack[base+2]
     let limit = if count > 3 && m.stack[base+3] != .Nil { m.lua_integer(m.stack[base+3])? }
                 else { m.pool.byte_length(text).to_i64()+1 }
-    let template: Option<std.bytes.Bytes> = if repl is .Closure(_,_) | .Host(_) | .Matcher(_) | .Obj(_) { .None }
+    let template: Option<std.bytes.Bytes> = if repl.lua_function() || repl is .Obj(_) { .None }
                    else {
                        let id = m.string_id(repl)?
                        .Some(lua_decode(m.pool.text(id)))

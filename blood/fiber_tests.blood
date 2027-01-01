@@ -1,0 +1,49 @@
+namespace quench
+
+fn check_fiber(src: str,expected: str) needs { Native, std.Unsafe } fails { Fault } {
+    for planned in [false,true] {
+        assert evaluate(src,false,planned,planned)? == expected
+    }
+}
+
+test "coroutine nested calls transfer open arguments and tail returns without replay" {
+    provide { Native, std.Unsafe } {
+        let src = "local function f(n,...) local x,y=coroutine.yield(...) return x+n,y end local co=coroutine.create(function(n) local a,b=f(n,1,nil,3) coroutine.yield(a,b) return coroutine.yield('last') end) print(coroutine.status(co),coroutine.resume(co,10)) collectgarbage() print(coroutine.resume(co,5,6)) print(coroutine.resume(co)) print(coroutine.resume(co,9,10)) print(coroutine.status(co),coroutine.resume(co))"
+        check_fiber(src,"suspended\ttrue\t1\tnil\t3\ntrue\t15\t6\ntrue\tlast\ntrue\t9\t10\ndead\tfalse\tcannot resume dead coroutine\n")?
+    }
+}
+
+test "a resume restores the parent stack and traces objects in parked frames" {
+    provide { Native, std.Unsafe } {
+        let src = "local c=require('coroutine') local main,b=c.running() print(type(main),b,c.isyieldable()) local co=c.wrap(function() local parent=c.running() local t={n=42} local child=c.wrap(function() collectgarbage() print(c.status(parent),c.status(main)) c.yield(7) return 8 end) local a=child() c.yield(a) return child()+t.n end) print(co()) collectgarbage() print(co())"
+        check_fiber(src,"thread\ttrue\tfalse\nnormal\tnormal\n7\n50\n")?
+    }
+}
+
+test "protected coroutine calls survive suspension and preserve error values" {
+    provide { Native, std.Unsafe } {
+        let src = "local f=coroutine.wrap(function() return xpcall(function(n) local x=coroutine.yield(n) error({n+x}) end,function(t) return t[1]*2 end,20) end) print(f()) print(f(100)) local h=coroutine.wrap(function() return pcall(function() coroutine.yield(7) error(33) end) end) print(h()) print(h())"
+        check_fiber(src,"20\nfalse\t240\n7\nfalse\t33\n")?
+    }
+}
+
+test "closing a suspended coroutine unwinds in reverse order and replaces errors" {
+    provide { Native, std.Unsafe } {
+        let src = "local function guard(f) return setmetatable({}, {__close=f}) end local co=coroutine.create(function() local a <close> = guard(function(_,v) print('a',v) error(51) end) local b <close> = guard(function(_,v) print('b',v) error(27) end) coroutine.yield(12) end) print(coroutine.resume(co)) collectgarbage() print(coroutine.close(co)) print(coroutine.close(co))"
+        check_fiber(src,"true\t12\nb\tnil\na\t27\nfalse\t51\ntrue\n")?
+    }
+}
+
+test "suspended dynamic closures retain their environment and code across collection" {
+    provide { Native, std.Unsafe } {
+        let src = "local source='local x={n=40} coroutine.yield(2) return x.n' local f=coroutine.wrap(assert(load(source))) print(f()) for i=1,700 do assert(load('return '..i)) end collectgarbage() print(f())"
+        check_fiber(src,"2\n40\n")?
+    }
+}
+
+test "the AOT printer binds return sites only for coroutine-capable programs" {
+    let ordinary = compile("print(4)",false)?
+    assert !print_run(ordinary).contains("m.request(")
+    let scheduled = compile("local f=coroutine.wrap(function() coroutine.yield(9) end) print(f())",false)?
+    assert print_run(scheduled).contains("m.request(")
+}

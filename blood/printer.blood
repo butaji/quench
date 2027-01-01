@@ -51,8 +51,17 @@ fn residual(op: Op, next: u64) -> str {
 // in an arm and materialize the pending stack at each synthetic join.
 const BLOCK_LIMIT: u64 = 128
 
+fn Program.can_suspend(p: Program) -> bool {
+    !p.js && (p.can_load() || (p.required & roots(.Coroutines)) != 0)
+}
+
 fn blocks(p: Program) -> Vec<Entry> {
     let starts = boundaries(p)
+    if p.can_suspend() {
+        for i in 0..p.code.len() {
+            if p.code[i] is .Call(_,_) | .Many(_,_) { starts[i+1] = .Barrier }
+        }
+    }
     let head: u64 = 0
     for i in 0..p.code.len() {
         if starts[i] != .Interior || i-head == BLOCK_LIMIT { starts[i] = .Barrier; head = i }
@@ -74,7 +83,7 @@ fn print_body(p: Program,b: Body,starts: Vec<Entry>,functions: Vec<bool>,mut dis
     let end = p.code.len()
     if start > 0 && p.code[start-1] is .Jump(stop) { end = stop }
     let name = "body$start"
-    let typed = typed_body(p,b)
+    let typed = if p.can_suspend() { "" } else { typed_body(p,b) }
     let entry = "$typed${signature(name)}"
     let r = Residual {}
     let sections = Sections { first: start }
@@ -89,6 +98,10 @@ fn print_body(p: Program,b: Body,starts: Vec<Entry>,functions: Vec<bool>,mut dis
         let plan: Option<Plan> = if p.code[i] is .Planned(id,_) { .Some(p.traces[id].plan) } else { .None }
         if starts[i] != .Interior && plan is .Some(.Indexed(s)) { r.sweep_guard(s,p) }
         let op = p.original(i)
+        if p.can_suspend() && op is .Call(_,_) | .Many(_,_) {
+            dispatcher_entry(mut dispatch,i+1,start)
+            r.pause(op,i+1)
+        }
         if op is .Protect(_,_) | .Attempt(_) | .Finally(_,_) { dispatcher_entry(mut dispatch,i+1,start) }
         if op is .Finally(clean,_) { dispatcher_entry(mut dispatch,clean,start) }
         if plan is .Some(.Initial(initial,target)) && starts[i+1] == .Interior {
@@ -113,6 +126,17 @@ fn print_body(p: Program,b: Body,starts: Vec<Entry>,functions: Vec<bool>,mut dis
         if functions[i+1] && op is .Jump(to) { i = to } else { i += 1 }
     }
     sections.finish(mut r,mut entry,end)
+}
+
+fn Residual.pause(mut r: Residual,op: Op,next: u64) {
+    r.flush()
+    let args = match op {
+        .Call(n,.Local(slot)) => "$n,ReturnMode.One(Sink.Local($slot))",
+        .Call(n,target) => "$n,ReturnMode.One($target)",
+        .Many(n,wanted) => "$n,ReturnMode.Many($wanted)",
+        _ => { assert false; "" }
+    }
+    r.source.push("if m.scheduled == frame { return m.request(frame,$next,$args) }\n")
 }
 
 fn print_run(p: Program) -> str {
