@@ -14,8 +14,8 @@ and whether anything from outside (the system, the arguments) has come into it. 
 - loaded again   a word that was loaded before and hasn't changed since,
 - moved          from one register to another, or a plain jump.
 A branch counts as going two ways if it does in any of the runs. Of a fact that was in memory it says who ended it, as often as mix says so (benches/lacks.py).
-MEMORY: what would have to be held at once, code and words that somebody still reads, against the pages that were touched. START: what runs before the program's own
-code does. Needs Linux on x86-64, Valgrind (Lackey), and capstone for Python.
+MEMORY: what would have to be held at once, code and words that somebody still reads, against the pages that were touched. START: a run of
+no rounds. Needs Linux on x86-64, Valgrind (Lackey), and capstone for Python.
 """
 import bisect
 import itertools
@@ -34,10 +34,13 @@ from capstone import x86
 from lacks import lacks
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "bench"))
+from callgrind import run_valgrind
 
 PROVABLE, OBSERVED = ("dead", "held", "asked again", "decided"), ("one way", "loaded again", "moved")
 NEEDED, SEEN, PROVEN = 3, 2, 1           # how much somebody needs it
-ROUNDS = (20, 31)        # an even and an odd number: what a program does is not the same with both
+ROUNDS = (0, 20, 31)     # the start, an even and an odd number: what a program does is not the same with both
+DEPTH = 6000
 WHOLE = {f"{a}": f"r{b}" for b, names in {"ax": "al ah ax eax", "bx": "bl bh bx ebx", "cx": "cl ch cx ecx", "dx": "dl dh dx edx", "si": "sil si esi", "di": "dil di edi",
                                          "bp": "bpl bp ebp", "sp": "spl sp esp"}.items() for a in names.split()}
 
@@ -113,7 +116,7 @@ class Image:
             groups, regs = set(i.groups), [o.reg for o in i.operands if o.type == x86.X86_OP_REG]
             if i.mnemonic.lstrip("v") in ("xor", "sub", "pxor", "xorps", "xorpd") and len(regs) == len(i.operands) and regs[-1] == regs[-2]:
                 read, text = [], ["0"]
-            sort = ("system" if i.mnemonic == "syscall" else "call" if groups & {x86.X86_GRP_CALL, x86.X86_GRP_RET} or i.mnemonic in ("push", "pop") and "rsp" == read[-1] and 0 else
+            sort = ("system" if i.mnemonic == "syscall" else "call" if groups & {x86.X86_GRP_CALL, x86.X86_GRP_RET} else
                     "jump" if i.mnemonic == "jmp" else "branch" if x86.X86_GRP_JUMP in groups else
                     "move" if i.mnemonic in ("mov", "movaps", "vmovaps", "vmovq", "movq", "vmovsd") and len(regs) == 2 else "")
             writes = [w for w in dict.fromkeys(writes) if w != "rip"]
@@ -122,8 +125,10 @@ class Image:
 
 
 def traced(command, folder):
+    """Each instruction that was done, with what it asked of memory: (place, [(L, S or M, address, size)]). Without the way down that makes room (HEAD in probes.py)."""
     log = folder / "trace"
-    subprocess.run(["valgrind", "--tool=lackey", "--trace-mem=yes", f"--log-file={log}", *map(str, command)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
+    if run_valgrind(["--tool=lackey", "--trace-mem=yes", f"--log-file={log}"], list(map(str, command))).returncode:
+        raise ValueError(f"Valgrind can't run {command[0].name}")
     run = []
     with open(log) as lines:
         for line in lines:
@@ -132,7 +137,10 @@ def traced(command, folder):
             elif line[0] == " " and line[1] in "LSM":
                 at, size = line[3:].split(",")
                 run[-1][1].append((line[1], int(at, 16), int(size)))
-    return run
+    deepest = min(a for _, asks in run for _, a, _ in asks if 1 << 35 < a < 1 << 40)
+    down = {at for at, asks in run if any(1 << 35 < a < deepest + 4096 for _, a, _ in asks)}
+    there = [i for i, (at, _) in enumerate(run) if at in down]
+    return run[:there[0]] + run[there[-1] + 1:]
 
 
 class Followed:
@@ -202,7 +210,6 @@ class Followed:
                     loaded.discard((a, size))
                     wrote[a, size] = at
             self.own.append(own)
-        self.outside = outside
 
     def told(self, value, deep=3):
         """How a value was worked out, and the last word of memory in that."""
@@ -286,7 +293,7 @@ class Followed:
 
 
 def followed(called, file, arguments, folder):
-    image, runs, ways, places = Image(file, called), [traced([file, a], folder) for a in arguments], defaultdict(set), {}
+    image, runs, ways, places = Image(file, called), [traced([file, a, DEPTH], folder) for a in arguments], defaultdict(set), {}
     for run in runs:
         for (at, _), (to, _) in zip(run, run[1:]):
             ways[at].add(to)
@@ -302,10 +309,10 @@ def summed(job):
     """Counts of each sort in the last run, what each missing fact costs there, and who ended facts about which word of an object."""
     called, names, file = job
     with TemporaryDirectory() as folder:
-        image, trace = Path(folder, "image"), Path(folder, "blocks")
+        image, trace = Path(folder, file.stem), Path(folder, "blocks")
         subprocess.run([ROOT / "target/quench", "--blocks", trace, "aot", file, image], check=True)
         enders = Counter((why.split()[2], who) for why, who in lacks(trace, names) if who and " at " in why)
-        last = followed(called, image, ROUNDS, Path(folder))[-1]
+        start, *_, last = followed(called, image, ROUNDS, Path(folder))
     sorts, facts = Counter(s or "needed" for s, _ in last.sorts), Counter()
     for (at, asks), (sort, who) in zip(last.run, last.sorts):
         if sort in ("dead", "held", "loaded again") or sort not in ("", "moved") and who is None:
@@ -314,9 +321,8 @@ def summed(job):
         elif sort and sort != "moved":
             word, what, lost = last.lacks(who)
             facts[sort, what, lost, word] += 1
-    pages = {a >> 12 for at, asks in last.run for a in (at, *(a for _, a, _ in asks))}
-    begun = next((i for i, (at, _) in enumerate(last.run) if last.image.function(at) == "program"), 0)
-    return len(last.run), sorts, facts, enders, begun, len({a >> 12 for at, asks in last.run[:begun] for a in (at, *(a for _, a, _ in asks))}), 1 - (last.live + 4 * len({at for at, _ in last.run})) / (4096 * len(pages))
+    pages = [len({a >> 12 for at, asks in one.run for a in (at, *(a for _, a, _ in asks))}) for one in (start, last)]
+    return len(last.run), sorts, facts, enders, len(start.run), sum(s in PROVABLE for s, _ in start.sorts) / len(start.run), pages[0], last.live + 4 * len({at for at, _ in last.run}), 4096 * pages[1]
 
 
 def main():
@@ -329,7 +335,7 @@ def main():
         for job in [pool.submit(summed, (called, names, f)) for f in files]:
             try:
                 many, sorts, lacking, enders, *more = job.result()
-            except (subprocess.SubprocessError, StopIteration) as why:
+            except (subprocess.SubprocessError, ValueError) as why:
                 print(f"left out: {why}", file=sys.stderr)
                 continue
             n += 1
@@ -339,8 +345,9 @@ def main():
             for (word, who), times in enders.items():
                 ended[word][who] += times
     share = lambda sorts: f"{100 * sum(total[s] for s in sorts) / n:.1f} % (" + ", ".join(f"{s} {100 * total[s] / n:.1f}" for s in sorts) + ")"
-    begun, pages, spare = (sorted(r[i] for r in rest)[n // 2] for i in range(3))
-    print(f"{n} programs. WORK: provably needless {share(PROVABLE)}, observed {share(OBSERVED)}\nSTART: {begun} instructions on {pages} pages in front of the program. MEMORY: {100 * spare:.0f} % of the touched pages is not alive")
+    begun, idle, pages, live, touched = (sorted(r[i] for r in rest)[n // 2] for i in range(5))
+    print(f"{n} programs. WORK: provably needless {share(PROVABLE)}, observed {share(OBSERVED)}\n"
+          f"START: {begun} instructions on {pages} pages, provably needless {100 * idle:.1f} %\nMEMORY: {live >> 10} KB is alive at once, on {touched >> 10} KB of touched pages")
     for (sort, what, lost, word), cost in facts.most_common(40):
         who = ", ".join(w for w, _ in ended[word].most_common(2)) if word else ""
         print(f"{100 * cost / n:5.2f} % {sort:12} {what}" + (f"    <- {lost}" if lost else "") + (f"; facts of it ended by {who}" if who else ""))
