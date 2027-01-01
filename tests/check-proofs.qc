@@ -102,7 +102,7 @@
       (if (= n end) (do (say-number count) (tell " proof cases\n") (if (< count 20) (wrong "missing proofs")) 0)
           (= n m) (go (+ n 1) count)
         (let (f (fn n) limit (apply-one m n) out (fn (function)))
-          (if (= limit -2) (go (+ n 1) count)
+          (if (= limit -2) (do (mixed n) (go (+ n 1) count))
             (do (if (or (< limit 0) (not (fn-count f))) (wrong "missing proof body"))
                 (store2 out FN-ARITY (fn-params f))
                 (residual f out 0 0)

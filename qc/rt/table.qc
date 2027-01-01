@@ -403,7 +403,7 @@
         (if (and (= kind K-ARRAY) (shared? b)) (store4 r 12 (& (load4 r 12) (^ SHARED -1))))
         r))))
 (def FIRST-ROOM 2)
-(grows (list-push (t val) (v val))
+(rare (list-push (t val) (v val))
   (let (list (list-of t) n (load4 list 8))
     (proto-grows list)
     ;; Double the room beyond the initial pair. Cap that increment at a page
