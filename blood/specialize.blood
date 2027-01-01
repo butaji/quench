@@ -174,7 +174,7 @@ fn bound_source(e: Evidence) -> str {
 }
 
 fn access_source(access: Access) -> str {
-    match access { .Fill(b) => "Access.Fill($b)", .Seek(hit) => "Access.Seek($hit)" }
+    match access { .Fill(b) => "Access.Fill($b)", .Direct(b) => "Access.Direct($b)", .Seek(hit) => "Access.Seek($hit)" }
 }
 
 fn Residual.sweep_guard(mut r: Residual,s: Sweep) {

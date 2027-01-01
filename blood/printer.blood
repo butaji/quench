@@ -35,6 +35,7 @@ fn residual(op: Op, next: u64) -> str {
         .Attempt(skip) => "let result = attempt(mut m,mut p,frame,$next,$skip,mut ip)?\nif result != V.Resume { return result }\n",
         .Len | .Negate | .Complement => "m.unary(mut p,$op)?\n",
         .Calc(kind) => "m.binary_step(mut p,$kind)?\n",
+        .Tail(n) => "return V.Tail(m.width($n))\n",
         .Ret => "return m.pop()\n",
         .Many(n,wanted) => "many_call(mut m,mut p,$n,$wanted)?\n",
         .ReturnMany(n) => "return V.Results(m.width($n))\n",
@@ -99,7 +100,7 @@ fn print_body(p: Program,b: Body,starts: Vec<bool>,functions: Vec<bool>,mut disp
         if starts[i+1] {
             r.flush()
             match op {
-                .Ret | .ReturnMany(_) | .Escape(_,_) | .EndTry | .Protect(_,_) | .Finally(_,_) | .Attempt(_) | .Jump(_) | .Unless(_) | .Short(_,_) => {},
+                .Ret | .Tail(_) | .ReturnMany(_) | .Escape(_,_) | .EndTry | .Protect(_,_) | .Finally(_,_) | .Attempt(_) | .Jump(_) | .Unless(_) | .Short(_,_) => {},
                 _ => r.source.push("ip = ${i+1}\n")
             }
             r.source.push("},\n")

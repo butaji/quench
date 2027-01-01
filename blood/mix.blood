@@ -175,7 +175,24 @@ fn Program.original(p: Program,i: u64) -> Op {
     p.code[i]
 }
 
-fn Program.plan_line(p: Program,i: u64,id: u64) -> str { "$i ${p.traces[id].plan}" }
+// Each choice preserves the same producers, effects and continuation.
+// The runner can choose a lowering, never supply arbitrary code or facts.
+fn Plan.alternative(plan: Plan) -> Option<Plan> {
+    if plan is .Value(.Scalar(a),target) {
+        return .Some(.Value(.Primitive(a.definition),target))
+    }
+    if plan is .Indexed(s) && s.action is .Table(offset,.Fill(value)) {
+        let action = Action.Table(offset,.Direct(value))
+        return .Some(.Indexed(Sweep { action,..s }))
+    }
+    .None
+}
+
+fn Program.plan_line(p: Program,i: u64,id: u64) -> str {
+    let plan = p.traces[id].plan
+    if plan.alternative().is_some() { return "$i $plan [alternative]" }
+    "$i $plan"
+}
 
 fn explain(p: Program) -> str {
     let output = ""

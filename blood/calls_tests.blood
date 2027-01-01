@@ -1,0 +1,15 @@
+namespace quench
+
+test "tail transfers replace the full argument span and preserve varargs" {
+    provide { Native, std.Unsafe } {
+        let src = "local function f(n,...) if n==0 then return ... end return f(n-1,...) end print(f(30000,3,nil,7)) local t=setmetatable({},{__call=function(self,n) if n==0 then return 9 end return self(n-1) end}) print(t(30000))"
+        for planned in [false,true] { assert evaluate(src,false,planned,planned)? == "3\tnil\t7\n9\n" }
+    }
+}
+
+test "pending cleanup keeps a call inside the protected scope" {
+    provide { Native, std.Unsafe } {
+        let src = "local function outer(f) local x <close> = setmetatable({},{__close=function() print('closed') end}) return f(3) end print(outer(function(n) print('called') return n end))"
+        assert evaluate(src,false,true)? == "called\nclosed\n3\n"
+    }
+}

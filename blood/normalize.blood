@@ -145,7 +145,7 @@ fn boundaries(p: Program) -> Vec<bool> {
             .Escape(to,_) | .Jump(to) | .Unless(to) | .Short(_,to) => { starts[to] = true; starts[i+1] = true },
             .Finally(clean,end) => { starts[i+1] = true; starts[clean] = true; starts[end] = true },
             .Protect(_,to) | .Attempt(to) => { starts[to] = true; starts[i+1] = true },
-            .Ret | .ReturnMany(_) | .EndTry => { starts[i+1] = true },
+            .Ret | .Tail(_) | .ReturnMany(_) | .EndTry => { starts[i+1] = true },
             _ => {}
         }
     }

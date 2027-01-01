@@ -2,7 +2,7 @@ namespace quench
 
 // A sweep commits its effects only after proving the entire domain.
 @derive(Copy, Show)
-enum Access { Fill(bool), Seek(u64) }
+enum Access { Fill(bool), Direct(bool), Seek(u64) }
 
 @derive(Copy, Show)
 enum Action { Table(i64,Access), Sum(bool) }
@@ -138,11 +138,13 @@ fn overwrite_stride(mut words: [u64],start: u64,end: u64,stride: u64,value: bool
     }
 }
 
-fn Flags.fill(mut flags: Flags,start: u64,end: u64,stride: u64,value: bool) {
+fn Flags.fill(mut flags: Flags,start: u64,end: u64,stride: u64,value: bool,direct: bool = false) {
     let i = start
     // The caller proves that noncontiguous writes stay inside the prefix.
     if stride != 1 {
-        overwrite_stride(mut flags.words,i,end,stride,value)
+        if direct {
+            while i < end { overwrite_bit(mut flags.words,i,value); i += stride }
+        } else { overwrite_stride(mut flags.words,i,end,stride,value) }
         return
     }
     let bits = if value { std.u64.MAX } else { 0u64 }
@@ -157,7 +159,7 @@ fn Flags.fill(mut flags: Flags,start: u64,end: u64,stride: u64,value: bool) {
 }
 
 @inline(always)
-fn Table.fill(mut t: Table,start: u64,end: u64,stride: u64,value: bool) -> bool {
+fn Table.fill(mut t: Table,start: u64,end: u64,stride: u64,value: bool,direct: bool) -> bool {
     if t.backing() != 0 { return false }
     if t.header.kind() is .Array(_,_) || t.count() != 0 {
         if end > t.count() { return false }
@@ -173,7 +175,7 @@ fn Table.fill(mut t: Table,start: u64,end: u64,stride: u64,value: bool) -> bool 
     }
     let count = if t.header is .Rich(cell) { cell.view().flags.count } else { 0u64 }
     if end > count && (stride != 1 || start > count || t.header.has_sparse()) { return false }
-    t.write_flags(start,end,stride,value)
+    t.write_flags(start,end,stride,value,direct)
     true
 }
 
@@ -230,7 +232,7 @@ fn Table.advance(mut t: Table,first: i64,last: i64,step: i64,subtract: i64,acces
     let start = (first-subtract-base).to_u64()
     let end = (last-subtract-base).to_u64()+1
     match access {
-        .Fill(b) => if !t.fill(start,end,step.to_u64(),b) { return .None },
+        .Fill(b) | .Direct(b) => if !t.fill(start,end,step.to_u64(),b,access is .Direct(_)) { return .None },
         .Seek(_) => {
             let .Some(found) = t.seek(start,end,step.to_u64()) else { return .None }
             if found < end { return .Some(first+(found-start).to_i64()) }

@@ -41,7 +41,13 @@ fn Parser.return_values(mut r: Parser) fails { Fault } {
     let n: u64 = 1
     r.expr(1)?
     while r.eat(",") { r.expr(1)?; n += 1 }
-    if r.expand(0) || n > 1 { r.emit(.ReturnMany(n)) } else { r.emit(.Ret) }
+    let open = r.expand(0)
+    let last = r.p.code.len()-1
+    if n == 1 && open && r.level > 0 && r.handlers == 0 && r.p.code[last] is .Many(argc,0) {
+        r.p.code[last] = .Tail(argc)
+        return
+    }
+    if open || n > 1 { r.emit(.ReturnMany(n)) } else { r.emit(.Ret) }
 }
 
 fn Parser.assignment(mut r: Parser) fails { Fault } {

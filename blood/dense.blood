@@ -51,15 +51,15 @@ fn VM.detach(mut m: VM, i: u64) {
 }
 
 @inline(always)
-fn fill_box(mut cells: [Details],start: u64,end: u64,step: u64,value: bool) {
-    cells[0].flags.fill(start,end,step,value)
+fn fill_box(mut cells: [Details],start: u64,end: u64,step: u64,value: bool,direct: bool) {
+    cells[0].flags.fill(start,end,step,value,direct)
 }
 
 // One owner per packed allocation. A write reuses the existing cell.
 @inline(always)
-fn Table.write_flags(mut t: Table,start: u64,end: u64,step: u64,value: bool) {
+fn Table.write_flags(mut t: Table,start: u64,end: u64,step: u64,value: bool,direct: bool = false) {
     let cell = t.header.acquire()
-    fill_box(mut cell.view_of_mut(),start,end,step,value)
+    fill_box(mut cell.view_of_mut(),start,end,step,value,direct)
     t.header = .Rich(move cell)
 }
 

@@ -1,0 +1,47 @@
+namespace quench
+
+// Only a non-tail guest call consumes another native activation. The
+// callee and its full open argument list replace the caller's stack span.
+fn call_raw(mut m: VM,mut p: Program,count: u64) -> V needs { Native, std.Unsafe } fails { Fault } {
+    if m.depth >= 256 { fail Fault { message: "C stack overflow" } }
+    let base = m.stack.len()-count-1
+    let argc = count
+    let chain: u64 = 0
+    m.depth += 1
+    while true {
+        if !m.js && m.stack[base] is .Obj(_) {
+            if chain >= 2000 { m.depth -= 1; fail Fault { message: "__call chain too long" } }
+            let prepared = try m.call_method(base)
+            if prepared is .Err(e) { m.depth -= 1; fail e.clone() }
+            argc += 1
+            chain += 1
+            continue
+        }
+        chain = 0
+        let result = try invoke_raw(mut m,mut p,argc)
+        if result is .Ok(.Tail(n)) {
+            let first = m.stack.len()-n-1
+            for i in 0..n+1 { m.stack[base+i] = m.stack[first+i] }
+            m.stack.truncate(base+n+1)
+            argc = n
+            continue
+        }
+        m.depth -= 1
+        if result is .Err(e) { fail e.clone() }
+        return result.ok() ?? .Nil
+    }
+    .Nil
+}
+
+fn VM.call_method(mut m: VM,base: u64) fails { Fault } {
+    let obj = m.stack[base]
+    let method = m.metamethod(obj,"__call")
+    if method == .Nil { fail Fault { message: "attempt to call a table value" } }
+    let i = m.stack.len()
+    m.stack.push(.Nil)
+    while i > base {
+        m.stack[i] = m.stack[i-1]
+        i -= 1
+    }
+    m.stack[base] = method
+}

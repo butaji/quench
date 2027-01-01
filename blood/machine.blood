@@ -79,6 +79,7 @@ fn Table.backing(t: Table) -> u64 {
 struct Frame { body: u32 = 0, snapshot: u64 = 0, renewable: bool = false, exposed: bool = false, dynamic: bool = false, base: u64 = 0, count: u64 = 0, active: bool = true, parent: u64, locals: Vec<V> }
 struct VM {
     joins: Map<Upvalue,Address> = Map.new<Upvalue,Address>(),
+    depth: u64 = 0,
     matchers: Vec<Matcher> = [],
     layouts: Vec<Layout> = [], static_names: u64 = 0,
     globals: Map<u64,V> = Map.new<u64,V>(),
@@ -321,7 +322,7 @@ fn many_call(mut m: VM,mut p: Program,fixed: u64,wanted: u64) needs { Native, st
     if wanted == 0 { m.stack.push(.Results(n)) }
 }
 
-fn call_raw(mut m: VM, mut p: Program, count: u64) -> V needs { Native, std.Unsafe } fails { Fault } {
+fn invoke_raw(mut m: VM, mut p: Program, count: u64) -> V needs { Native, std.Unsafe } fails { Fault } {
     let base = m.stack.len()-count-1
     let callee = m.stack[base]
     if callee is .Matcher(index) { return m.match_next(index)? }

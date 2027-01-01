@@ -30,6 +30,7 @@ fn interpret(mut m: VM, mut p: Program, frame: u64, start: u64) -> V needs { Nat
             },
             .Len | .Negate | .Complement => m.unary(mut p,op)?,
             .Calc(kind) => m.binary_step(mut p,kind)?,
+            .Tail(n) => return .Tail(m.width(n)),
             .Ret => return m.pop(),
             .Jump(to) => {
                 if to < ip { m.back_edge() }
