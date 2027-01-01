@@ -599,7 +599,7 @@
         (store4 f 44 (globals-in (g F-UPS)))
         (store8 f 24 (code-of lua-enter))
         ;; A straight callee can be opened before its first call. Prepare loops with their first steps.
-        (if (and (!= first HIGHEST) (keeps-rows) (ahead?)) (tell-ends f (- (g F-POOL) OWN) first))))
+        (if (and (!= first HIGHEST) (ahead?)) (tell-ends f (- (g F-POOL) OWN) first))))
     (if (telling?) (store8 (about-here) D-FN (int-word number)))
     (s ROW-TOP (g F-ROWS)) (s POOL-TOP (g F-POOL)) (pop-locals (g F-LOCALS))
     number))
