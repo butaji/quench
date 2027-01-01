@@ -515,7 +515,7 @@
     (rec go (k 0)
       (if (< k n) (let (f (fn (function)))
         (store8 f 0 source) (store8 f 8 k) (store8 f 24 w)
-        (store2 f FN-ARITY (- (fn-params whole) 1)) (store4 f 40 (| (fn-notes whole) MEMBER))
+        (store2 f FN-ARITY (- (fn-params whole) 1)) (store4 f 40 (| (fn-notes whole) MEMBER)) (if (= k 0) (user-note f ELDEST))
         (go (+ k 1)))))))
 ;; From here on a name that differs means one function, or family, for each language.
 (closed (languages-parted)
