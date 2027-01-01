@@ -137,7 +137,6 @@
         (do (if far (store1 (+ SHORT (load8 w 24)) 0 0)) (go (+ i 1) (| some far)))))))
 (def (comes-short from to) (and (= (text-with to) (text-with from)) (small (- to (+ from 4)))))
 (def (first-print) (clear-bytes SHORT (load8 JUMPS 0)))
-(def (scan-flip h c j e) 0)
 (def (jump-size) (if (= (load1 (here-at) 0) 0xeb) 2 5))
 (def (waits-here) (and (load8 WAITING-COUNT 0) (= (load8 (wait-at (- (load8 WAITING-COUNT 0) 1)) 0) (+ (here-at) 1))))
 
