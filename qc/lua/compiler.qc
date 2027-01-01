@@ -293,6 +293,7 @@
     (= what F-HAS-INDEX) (const (if (and JS (= (load8 ANY-PROTO-INDEX 0) 0) (or (range v AT-HAND -1) (and (formed v) (or (= (made-b v) int-word) (= (made-b v) int-val))))) 0 2) INT)
     (= what F-SHARED) (const (load8 ANY-SHARED 0) INT)
     (= what F-PLAIN) (const (known-num? v) INT)
+    (= what F-WORD) (const (+ (range v AT-HAND 0) (range v AT-HAND -1)) INT)
     (= what F-FRACTION) (const (or (fraction-now? v) (fraction-now? base)) INT)
     (= what F-EXACT) (const (exact-float-key? v) INT)
     (= what F-SETTLED)

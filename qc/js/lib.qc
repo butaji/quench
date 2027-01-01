@@ -132,6 +132,11 @@
       (if (and size (u< (- (int-of len) FIRST-ROOM) MOST-SIZED) (not (roomy? (list-of a) (int-of len)))) (list-set a (block-grown K-ARRAY a (list-of a) (+ 1 (int-of len)))))
       (js-length-set a len 0) a)))
 (def MOST-SIZED (<< 1 20))
+;; The length, OLD until now at place P of layout WAS (0: nowhere known), is NEXT: a plain write where nobody counts on what stood there.
+(def (length-becomes (a val) (k val) (was val) p (old val) (next val)) val
+  (if (and p (small? old) (small? next) (let (l (layout-of a)) (and (= l was) (= (load8 l 80) 0) (= (load8 l 88) 0))))
+    (do (store8 (slot-at a p) 0 next) next)
+    (js-length-set a next p)))
 ;; PUSH OF ONE VALUE, its length at `known`. A call opens it where the facts name that place, all others share js-push-any.
 (def (push-at (a val) (v val) known) val
   (let (k (js-length))
@@ -145,10 +150,7 @@
             old (slot-get (slot-or-hash a k p))
             n (max 0 (js-integer old))
             next (int-word (+ n 1)))
-        (do (raw-set a (int-word n) v)
-            (if (and p (small? old) (small? next) (let (l (layout-of a)) (and (= l l0) (= (load8 l 80) 0) (= (load8 l 88) 0))))
-              (do (store8 (slot-at a p) 0 next) next)
-              (js-length-set a next p)))))))
+        (do (raw-set a (int-word n) v) (length-becomes a k l0 p old next))))))
 (closed (js-push-any (a val) (v val)) val (push-at (need-table 1 "push" a) v 0))
 (closed (js-push (f val) (l val)) val
   (if (= (list-count l) 2) (js-push-any (list-at l 0) (list-at l 1))
@@ -159,10 +161,10 @@
           (do (raw-set a (int-word (+ n (- i 1))) (list-at l i)) (go (+ i 1)))
           (js-length-set a (int-word (+ n (- i 1))) p))))))
 (closed (js-pop (f val) (self val)) val
-  (let (a (need-table 1 "pop" self) k (js-length) n (max 0 (js-integer (field-get a k))))
+  (let (a (need-table 1 "pop" self) k (js-length) was (layout-of a) p (checked-place was k) old (slot-get (slot-or-hash a k p)) n (max 0 (js-integer old)))
     (if (= n 0) (val 0)
-      (let (last (int-word (- n 1)) v (lua-index a last))
-        (raw-set a last (val 0)) (js-length-set a last 0) v))))
+      (let (last (int-word (- n 1)) list (list-of a) v (if (and (u< (- n 1) (load4 list 8)) (at list n)) (at list n) (lua-index a last)))
+        (raw-set a last (val 0)) (length-becomes a k was p old last) v))))
 (apart (js-shift (f val) (self val)) val
   (let (a (need-table 1 "shift" self) n (js-size a) first (js-at a 0))
     (if (= n 0) (val 0)

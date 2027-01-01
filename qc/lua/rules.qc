@@ -66,7 +66,7 @@
 (def (fixed-roots) (+ R-TYPES 64))
 
 (def (number? (v val)) (or (int? v) (float? v) (boxed? v)))
-(rare (js-float (v val)) num (if JS (to-num (js-number v)) 0.0))
+(quiet (js-float (v val)) num (if JS (to-num (js-number v)) 0.0))
 (def (as-float (v val)) num (if JS (if (float? v) (num-of v) (int? v) (float (int-of v)) (js-float v)) (num-of v)))
 (def (to-num (v val)) num (if (float? v) (num-of v) (float (int-of v))))
 
@@ -503,14 +503,18 @@
         (= (int-of a) (int-of b)))
     0))
 (rare (less-fails (a val) (b val)) val
-  (let (s (if JS (type-name a) (kind-name a)) t (if JS (type-name b) (kind-name b)))
+  (let (s (kind-name a) t (kind-name b))
     (if (str-same s t) (misfit "attempt to compare two " s " values") (misfit "attempt to compare " (str-join s (str-join (str-text " with ") t)) ""))))
+;; In JS what is no number is NaN: never less.
+(rare (less-mixed (a val) (b val) or-same) (if JS (let (x (js-float a) y (js-float b)) (if or-same (f<= x y) (f< x y))) 0))
 (def (less (a val) (b val) name)
   (let (or-same (= (load1 name 11) 'e'))
     (if (and (number? a) (number? b))
         (if (float? b) (int-num (int-of a) (num-of b) or-same) (float? a) (num-int (num-of a) (int-of b) or-same)
           or-same (<= (int-of a) (int-of b)) (< (int-of a) (int-of b)))
       (and (str? a) (str? b)) (if or-same (not (str-less b a)) (str-less a b))
+      (and JS (or (= a 0) (= b 0))) 0
+      JS (less-mixed a b or-same)
       (let (m (either-method a b name))
         (if (!= m 0) (lua-truth (meta-call-2 m a b))
           (int (less-fails a b)))))))

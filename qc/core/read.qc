@@ -528,10 +528,11 @@
         'd' (if (= (load1 (load8 w 8) 1) 'a') (declare ONLY-TERMS) (= (skip-blank) '(') (declare 0) (let (w (read-word)) (means w 2 (constants)) (means-other w 2 (load8 OTHER-READ 0)) (only-read) (close)))
         'c' (declare CLOSED)
         'm' (declare (| CLOSED MOVER))
+        'q' (declare (| CLOSED RARE OWN-ONLY))
         'w' (declare WORD-TERMS)          ; words: data whose texts are words of a language, each with its number
         'p' (declare (| CLOSED PURE-ALLOC))   ; pure: closed, and all it does is to make what it gives
         'a' (declare (if (= (load1 (load8 w 8) 1) 'h') (| RARE LATE) (| CLOSED RARE)))   ; ahead: open with program facts; apart: closed, few runs ask for it
-        (wrong "no def, data, words, closed, moves, pure, apart, ahead, rare, form, told, born, late, kin, family, room, given, rooms, either, use, first, only or own"))
+        (wrong "no def, data, words, closed, moves, quiet, pure, apart, ahead, rare, form, told, born, late, kin, family, room, given, rooms, either, use, first, only or own"))
       (define))))
 ;; (rule (NAME PARAMETERS) TERM ..), or `letters` for one whose texts are letters and no tokens, is a function that is written as data: where the terms stand and the frame with its names are given to the function
 ;; `read-rule`, which says what they do. So mix makes the code of a rule from that one definition, by the first projection of Futamura, and whoever wants to

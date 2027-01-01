@@ -578,7 +578,7 @@
 (def (better a b) (if (< (& a 15) (& b 15)) (better b a) (| a (& b (| SAME-LAYOUTS UNREAD)))))
 (closed (effect-in f)
   (rec go (i 0 e NO-EFFECT)
-    (if (& (fn-notes f) MOVER) MOVING (from-qx? f) (load8 (ahead-words f) 8) (= (| e IS-EFFECT) IS-EFFECT) 0 (= i (fn-count f)) e
+    (if (& (fn-notes f) MOVER) MOVING (& (fn-notes f) OWN-ONLY) (^ NO-EFFECT UNREAD) (from-qx? f) (load8 (ahead-words f) 8) (= (| e IS-EFFECT) IS-EFFECT) 0 (= i (fn-count f)) e
       (let (r (row-at (fn-rows f) i) op (row-op r) g (callee r))
         (go (+ i 1)
           (effects e
@@ -2448,7 +2448,7 @@
                       fams (if (and unhurried (or lam for-num (not loops))) 0 (some-row f 0 family-call?)))
                   (and (or unhurried (<= cnt (if (not fams) (leaf-rows loops) (load8 OFTEN 0) (call (load8 OFTEN 0) f) (most-bound))))
                        (or lam for-num (not (and loops fams)))))
-                (or lam (and (or (not (load8 ENTERED 0)) (< (rows) (load8 ENTERED 0))) (or unhurried (< (rows) MOST-STANDING))))))
+                (or lam (and (or (not (load8 ENTERED 0)) (< (rows) (load8 ENTERED 0)) (and (<= cnt MOST-LEAF) (not (some-row f 0 loop-row?)) (not (some-row f 0 family-call?)))) (or unhurried (< (rows) MOST-STANDING))))))
          (rec go (t t) (or (not t) (and (!= (bound-to t) f) (go (load8 t 24))))))))
 (def (bound-to t) (if (load8 t 40) (pointer (lo (- (& (load8 t 40) HIGHEST) 1))) 0))
 (given PROVING 8)          ; 1 while nothing is printed and only what is known counts
