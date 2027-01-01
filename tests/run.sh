@@ -71,6 +71,15 @@ if rebuild target/qx $seed qc/qx qc/mix qc/print qc/core; then
     grep -F "usage: qx --target PLATFORM FILE OUT" target/qx-target-reject.log >/dev/null
     rm -f target/qx-mac-arm64 target/qx-linux-x86-64 target/qx-linux-arm64 target/qx-mac-x86-64
 fi
+for name in bad-constant-if bad-either-constant; do
+    rm -f "target/$name"
+    if target/qx "../tests/$name.qc" "target/$name" >"target/$name.log" 2>&1; then
+        echo "QX accepted unsupported constant expression in $name" >&2
+        exit 1
+    fi
+    grep -F "a constant is made with operations" "target/$name.log" >/dev/null
+    [ ! -e "target/$name" ]
+done
 if rebuild target/quench target/qx qc; then
     rm -f target/quench.new target/quench.3
     system_build target/qx --costs target/lua.trace "quench/$host.qc" target/quench.new
