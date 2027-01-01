@@ -150,21 +150,22 @@
 ;; What was found under a name is asked for nil by a chain behind it: nil is no fraction either. So NIL-TOO, in HOW, says that a chain that fails may have found nothing,
 ;; and the row in front is done again.
 (def NIL-TOO 32768)
-(def (nil-asked-late? ops left) (and (!= (item ops) TWO-IN) (chained? ops left) (let (then (more-items ops)) (and (chained? then (words-left then)) (or (= (fed ops) FED-A) (waited-for? then (words-left then)))))))
+(def (nil-asked-late? ops left) (and (chained? ops left) (or (= (item ops) TWO-IN) (let (then (more-items ops)) (and (chained? then (words-left then)) (or (= (fed ops) FED-A) (waited-for? then (words-left then))))))))
 ;; What is held for a chain is asked for nothing by that chain too, if all up to there only reads names and makes fractions.
 (def (held-late? ops left) (and (= (item ops) HOLD) left (let (then (more-items ops)) (held-for-chain? then (words-left then) 0))))
 (def (held-for-chain? ops left behind)
   (and ops left
     (if (= (item ops) TWO-IN) (and behind (chained? ops left))
       (let (op (item-op ops) chain (chains? op) then (more-items ops))
-        (and (or chain (= (item ops) (+ O-SITE 1)) (usual-of op)) (held-for-chain? then (words-left then) chain))))))
+        (and (or chain (= (item ops) (+ O-SITE 1)) (usual-of op)) (held-for-chain? then (words-left then) (or chain (usual-of op))))))))
 (def CHAINED (val 1))      ; held in front of a PUT-BACK: a chain made the last value, from the one that stands at that place
 (def (run-chain (pc place) ops how at (f place) to (last val) (held val))
   (let (live (>> how 16) then (more-items ops) rest (chain-rest ops live) bytes (chain-rows ops live ROW) r (chain-made ops live pc at (num-in last) held))
     (if (chain-ends? r)
         (let (v (chain-val r) end (+ pc bytes))
           (do (if (not (handed rest)) (store8 (reg-slot at (row-d (- end ROW))) 0 v)) (go-on-with end rest at f (words-left rest) to v (if (= (item rest) PUT-BACK) CHAINED held))))
-      (do (done-alone pc at (& how (- NIL-TOO 1)) (fed ops) (if (and (& how NIL-TOO) (= last (val 0))) (found-again (- pc ROW) at f) last))
+      (do (if (= (item ops) TWO-IN) (held-stored ops pc at f held))
+          (done-alone pc at (& how (- NIL-TOO 1)) (fed (one-item ops)) (if (and (& how NIL-TOO) (= last (val 0))) (found-again (- pc ROW) at f) last))
           (held-stored then (+ pc ROW) at f held) (go-on-with (+ pc ROW) 0 at f (if live (words-left then) 0) to (val 0) held)))))
 ;; A row that does an operation of the language.
 (def (run-own (pc place) ops how at (f place) to (last val) (held val))
@@ -191,9 +192,9 @@
         (let (x (operand ops pc at FED-A last) y (operand ops pc at FED-B last) next (+ pc ROW))
           (if (call (usual-of op) x y)
               (let (v (loadv (usual-place x (int y)) 0))
-                (if (and (nil-asked-late? then (words-left then)) (or (= (fed then) FED-B) (chain-starts? (item-op then) v v)))
-                    (run-chain next then (| (item-op then) NIL-TOO (<< live 16)) at f to v held)
-                  (or (held-late? then (words-left then)) v) (do (if (not (handed then)) (store8 (reg-slot at (row-d pc)) 0 v)) (go-on-with next then at f live to v held))
+                (if (and (nil-asked-late? then (words-left then)) (or (and (= (fed then) FED-B) (!= (item then) TWO-IN)) (chain-starts? (item-op (one-item then)) v v)))
+                    (run-chain next then (| (item-op (one-item then)) NIL-TOO (<< live 16)) at f to v held)
+                  (and (or (held-late? then (words-left then)) v) (or (!= (item then) TWO-IN) held)) (do (if (not (handed then)) (store8 (reg-slot at (row-d pc)) 0 v)) (go-on-with next then at f live to v held))
                   (do (found-out pc op then x y at f held) (go-on-with next 0 at f live to (val 0) held))))
             (do (found-out pc op then x y at f held) (go-on-with next 0 at f live to (val 0) held))))
       (and live (not two) (chained? then (words-left then)) (or (waited-for? then (words-left then)) (chain-starts? op (operand ops pc at FED-A last) (operand ops pc at FED-B last))))
