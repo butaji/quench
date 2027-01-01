@@ -136,7 +136,7 @@
       (rec go (i 0 j 0 k 0)
         (if (and (= i n) (= k j)) b
           (and (= j m) (= k i)) a
-          (and (= i n) (= j m)) (do (store8 at 0 k) (the-same to))
+          (and (= i n) (= j m)) (do (store8 at 0 k) (let (s (the-same to)) (if s s (lost-union a b))))
           (= k MOST-IN-SET) (lost-union a b)
           (let (x (if (< i n) (being-at a i) -1) y (if (< j m) (being-at b j) -1)
                 v (if (u< x y) x y))
@@ -170,19 +170,19 @@
   (let (at (+ SETS (load8 SETS-TOP 0)) to (| (<< (int at) 8) (& a 255)))
     (store8 at 0 0)
     (rec go (i 0) (if (< i (many-in a)) (do (if (any-overlap (being-at a i) b) (added (being-at a i) to)) (go (+ i 1)))))
-    (case (load8 at 0) 0 a 1 (load8 at 8) (the-same to))))
+    (case (load8 at 0) 0 a 1 (load8 at 8) (let (s (the-same to)) (if s s a)))))
 (closed (of-kind s kind)
   (if (not (is-set s)) s
     (let (at (+ SETS (load8 SETS-TOP 0)) to (| (<< (int at) 8) kind))
       (store8 at 0 0)
       (rec go (i 0) (if (< i (many-in s)) (let (m (being-at s i)) (do (if (or (= m 0) (= (& m 255) kind)) (added (if m m kind) to)) (go (+ i 1))))))
-      (case (load8 at 0) 0 kind 1 (load8 at 8) (the-same to)))))
-;; The set that was made first with what is in TO, the newest one.
+      (case (load8 at 0) 0 kind 1 (load8 at 8) (let (o (the-same to)) (if o o (do (away s) kind)))))))
+;; The set that was made first with what is in TO, the newest one; 0 if there is no room for one more: then all in it get lost.
 (room SETS-MADE (<< 1 19))
 (closed (the-same to)
   (rec go (i (& (rec go (i 0 sum 0) (if (< i (many-in to)) (go (+ i 1) (+ sum (>> (* (being-at to i) 0x9e3779b97f4a7c15) 32))) sum)) 65535))
     (let (place (+ SETS-MADE (<< i 3)) s (load8 place 0))
-      (if (= s 0) (do (store8 place 0 to) (store8 SETS-TOP 0 (+ (load8 SETS-TOP 0) 8 (* 8 (many-in to)))) to)
+      (if (= s 0) (let (top (+ (load8 SETS-TOP 0) 8 (* 8 (many-in to)))) (if (> top (- SETS-SIZE (* 8 (+ MOST-IN-SET 2)))) 0 (do (store8 place 0 to) (store8 SETS-TOP 0 top) to)))
         (and (= (many-in s) (many-in to)) (all-among s to)) s
         (go (& (+ i 1) 65535))))))
 ;; GOT-AWAY: of a function: nobody follows where it goes, so it may get anything; of a table: only the run can tell where it goes. LOST: those tables.
