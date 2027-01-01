@@ -8,6 +8,7 @@ state that --keep noted last. --code adds the machine code of the hottest straig
 Needs Linux with valgrind. A number is instructions per step: the slope between a run and one three times as long.
 """
 import argparse
+import fcntl
 import collections
 import json
 import os
@@ -25,14 +26,27 @@ STEPS = {"C": 100000, "aot": 100000, "default": 300000, "no-jit": 20000}      # 
 SHOWN = 0.9         # of all instructions
 
 
-def build(language):
-    """The compiler is built anew only if its own source changed. The first one that is built already works as the new source says."""
-    sources = {folder: max(file.stat().st_mtime for file in (root / "qc" / folder).rglob("*.qc")) for folder in ("core", "mix", "print", "qx", "rt", "on", "js", "lua")}
-    qx, name = out / "qx", "quench"
-    if not qx.exists() or qx.stat().st_mtime < max(sources[f] for f in ("core", "mix", "print", "qx", "rt", "on")):
-        subprocess.run([root / "target/qx", "qx/main.qc", qx], cwd=root, check=True)
-    if not (out / name).exists() or (out / name).stat().st_mtime < max(qx.stat().st_mtime, *sources.values()):
-        subprocess.run([qx, "lua/linux.qc", out / name], cwd=root, check=True)
+def build():
+    """Build one shared runtime, serializing concurrent Lua and JS round runs."""
+    shared = root / "target/round/shared"
+    shared.mkdir(parents=True, exist_ok=True)
+    qx_roots = ("core", "mix", "print", "qx", "rt", "on")
+    all_roots = qx_roots + ("js", "lua")
+    sources = [file for folder in all_roots for file in (root / "qc" / folder).rglob("*.qc")]
+    qx_sources = [file for folder in qx_roots for file in (root / "qc" / folder).rglob("*.qc")]
+    qx, runtime = shared / "qx", shared / "quench"
+    with (shared / "build.lock").open("w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if not qx.exists() or qx.stat().st_mtime < max(file.stat().st_mtime for file in qx_sources):
+            subprocess.run([root / "target/qx", "qx/main.qc", qx], cwd=root, check=True)
+        if not runtime.exists() or runtime.stat().st_mtime < max(qx.stat().st_mtime, *(file.stat().st_mtime for file in sources)):
+            temporary = shared / f"quench.{os.getpid()}.new"
+            try:
+                subprocess.run([qx, "lua/linux.qc", temporary], cwd=root, check=True)
+                os.replace(temporary, runtime)
+            finally:
+                temporary.unlink(missing_ok=True)
+    return runtime
 
 
 def counted(command, rounds, file):
@@ -95,13 +109,13 @@ def main():
     out = root / "target/round" / options.language
     table, start = inventory(options.names), time.time()
     out.mkdir(parents=True, exist_ok=True)
-    build(options.language)
+    runtime = build()
     built = time.time()
     kept = out / "kept.json"
     before = json.loads(kept.read_text()) if kept.exists() else {}
     print(f"{'instructions per step':<22}" + "".join(f"{mode:>18}" for mode in MODES))
     for name in options.names:
-        ways = {mode: ways[0] for mode, ways in commands(name, FOLDERS[table[name]["folder"]], options.language, out).items() if mode in MODES}
+        ways = {mode: ways[0] for mode, ways in commands(name, FOLDERS[table[name]["folder"]], options.language, runtime.parent).items() if mode in MODES}
         answers = {mode: timed(command, 7)[1] for mode, command in ways.items()}
         if len(set(answers.values())) > 1:
             sys.exit(f"{name}.{options.language}: the answers differ across round.py modes: {answers}")
