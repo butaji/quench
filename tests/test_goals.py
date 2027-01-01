@@ -301,6 +301,10 @@ class Goals(unittest.TestCase):
                 else:
                     check_costs(path)
 
+            path.write_bytes(EVENT.pack(11, 65535, 0, 0, 0))
+            with self.assertRaisesRegex(ValueError, "names no missing fact"):
+                check_costs(path)
+
             # The same block size can hide excess literal data. Limit is 690 bytes.
             path.write_bytes(EVENT.pack(2, 1, 40, 350, 303) +
                              EVENT.pack(3, 1, 40, 20, 8) +
