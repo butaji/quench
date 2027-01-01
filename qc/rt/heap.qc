@@ -314,14 +314,14 @@
 ;; behind the reading, and whenever so much is moved that reading them again costs nothing beside it. Image writers without such a part leave its place and size 0.
 (rare (code-away) (let (far (load8 (fn 1) 48) usual (load4 (fn 1) 60)) (sys 28 (- far usual) (+ usual (load4 (fn 1) 56)) 4)))
 ;; Linux reads what lies up to 64 KB around a page that is read too, but no further than a mapping goes, and a run needs little of each place. So every second part of
-;; BY bytes stays out of a core dump: then each is a mapping of its own. Single pages where every run reads, larger parts where only some do, as each call takes time.
+;; BY bytes stays out of a core dump: then each is a mapping of its own. Each call takes time: single pages are for runs that compile nothing.
 ;; The second record says where an open program's rows and the apart code lie, and how long that and the code of a usual run before it are (qx/image.qc).
 (def (mapped-by from end by) (rec go (p (pointer (& from (- 0 by)))) (if (< p end) (do (sys 28 p by 16) (go (+ p (* 2 by)))))))
 (rare (all-parted compiles)
-  (let (rows (load8 (fn 1) 40) far (load8 (fn 1) 48) near (- far (load4 (fn 1) 60)))
+  (let (rows (load8 (fn 1) 40) far (load8 (fn 1) 48) near (- far (load4 (fn 1) 60)) by (if compiles (<< 1 14) PAGE))
     (if rows
-      (do (mapped-by near far PAGE) (code-away) (mapped-by (fn FIRST-OWN) (fn (made)) PAGE) (mapped-by (pointer (+ (table) TABLE)) (load8 LIBRARY 16) PAGE)
-          (mapped-by far (+ far (load4 (fn 1) 56)) (<< 1 14)) (if compiles (mapped-by rows near (<< 1 14)))))))
+      (do (mapped-by near far by) (code-away) (mapped-by (fn FIRST-OWN) (fn (made)) by) (mapped-by (pointer (+ (table) TABLE)) (load8 LIBRARY 16) by)
+          (mapped-by far (+ far (load4 (fn 1) 56)) (<< 1 14)) (if compiles (mapped-by rows near by))))))
 (closed (collect want)
   (only-at-run)
   (rec go (i (load8 SOON-NOTED 0))
