@@ -1466,19 +1466,19 @@
                 (rec go (k 1) (if (< k (inputs f)) (do (lib-sent (gets f k) t i n k how) (go (+ k 1))))))
               (let (from (asked (gives f))) (if all (join-fact! p from) (some? from) (join-pick! p (being-in from) (load8 from 16) (load8 from 24) 0)))
               (go (+ k 1))))))))
-;; A PROTECTED BLOCK gives a list: whether it came through, and what it gave or what was thrown, which may be a text of ours.
+;; A PROTECTED BLOCK gives a list: whether it came through, and what it gave, also if that is nothing, or what was thrown, which may be a text of ours.
 (rare (block-run p t i n)
   (let (l (| K-LIST (<< (int (pointer (lo (value-of t 0)))) 8)) q (fact-place l (+ FIRST-ITEM 1)))
     (do (join! (fact-place l FIRST-ITEM) LOWEST HIGHEST PLAIN-VALUE)
         (join! p (| (<< T-MANY TAG) 1) (| (<< T-MANY TAG) BELOW-TAG) l)
         (join! q 0 BELOW-TAG K-STR) (join-fact! q (fact-of-both OPEN THROWN))
-        (lib-sends q (argument t i 1) t i n 0 0))))
+        (lib-sends q (argument t i 1) t i n 0 1))))
 (def (blocks? s) (and (> s 0) (!= s ANYTHING) (rec go (k 0) (or (= k (many-in s)) (and (one-of (being-at s k)) (is-function (being-at s k)) (>= (origin (>> (being-at s k) 8)) (load8 FIRST-LUA 0)) (go (+ k 1)))))))
 (closed (library-called p t i n all f)
-  (if (and JS (> n 0) (case f (js-protect js-call js-apply) 1 0) (blocks? (seen-what (argument t i 1))))
-      (if (= f js-protect) (block-run p t i n) (lib-sends p (argument t i 1) t i n (if (= f js-call) 1 2) all)) (do
   ;; The first argument witnesses a call. An unknown target can be any method.
   (if JS (join-any! (gets f 0)))
+  (if (and JS (> n 0) (case f (js-protect js-call js-apply) 1 0) (blocks? (seen-what (argument t i 1))))
+      (if (= f js-protect) (block-run p t i n) (lib-sends p (argument t i 1) t i n (if (= f js-call) 1 2) all)) (do
   (if (= f lib-setmetatable)
         (linked p (argument t i 1) (argument t i 2))
     (and (= f lib-assert) (or (< n 0) (and n (not all))))
@@ -1636,7 +1636,8 @@
   (if (not (some? p)) NEVER
     (formed v)
       (let (l (load8 p 16) h (load8 p 24))
-        (if (= l h) (const l VAL) (do (if (and (= (kind (made-a v)) INT) (>= l AT-HAND) (>= h l) (< h 0)) (narrow (made-a v) (int48 (val l)) (int48 (val h)))) v)))
+        ;; a range as wide as a half word decides nothing
+        (if (= l h) (const l VAL) (do (if (and (= (kind (made-a v)) INT) (>= l AT-HAND) (>= h l) (< h 0) (u< (- h l) (<< 1 31))) (narrow (made-a v) (int48 (val l)) (int48 (val h)))) v)))
     (known v) (let (one (one-of (being v)))
                 (if (and (= one 0) (= (where-now (being-in p)) (lo v))) (being! v (being-in p))
                   ;; which function it is stands in the object itself
