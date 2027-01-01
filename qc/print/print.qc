@@ -1058,11 +1058,12 @@
 (def (usual-to k last stop)
   (if (<= k stop) last (let (from (if (= (its-op k) 4) (opener k) k)) (usual-to (- from 1) (if (& (cold-from from) 2) (- from 1) last) stop))))
 ;; Nobody comes from the row at hand to what stands behind it. Is that a jump, it goes: who else jumps there goes straight on.
-(def (never-behind) (if (= (here-at) (load8 JUMP-AT 0)) (take-back-jump)))
+(def (never-behind) (if (= (here-at) (load8 (+ JUMP-AT (load8 SIDE 0)) 0)) (take-back-jump)))
+(def (no-jumps) (do (store8 JUMP-AT 0 0) (store8 JUMP-AT CALLING 0) (store8 JUMP-AT COLD 0) (store8 JUMP-AT RAREST 0)))
 (def (jump-to l)
   (never-behind)
   (if (!= (label-at l) (here-at))
-    (do (jump ALWAYS l) (store8 JUMP-AT 0 (here-at)) (store8 JUMP-TO 0 l))))
+    (do (jump ALWAYS l) (if (jumps-here) (do (store8 (+ JUMP-AT (load8 SIDE 0)) 0 (here-at)) (store8 (+ JUMP-TO (load8 SIDE 0)) 0 l))))))
 ;; If the usual way of the `if` in front already tells how the test at OPEN ends, only the rare one needs that test: it stands in the other text,
 ;; as do the rows in front of it up to that `if`.
 (room DETOUR 8)
@@ -1079,14 +1080,20 @@
 ;; both need there, if none of them is rare.
 (def (stored-behind? s r)
   (rec go (i 0) (and s (< i (load8 s 0)) (let (e (kept-value s i)) (if (= (kept-register e) r) (>= (memory-in e) 0) (go (+ i 1)))))))
+;; All that is here is a jump to where the text of the seldom ways begins: then what this way still has to do stands there too, in front of it.
+(def (leads-far)
+  (if (and (< (load8 SIDE 0) COLD) (= (here-at) (load8 (+ JUMP-AT (load8 SIDE 0)) 0)) (= (label-at (load8 (+ JUMP-TO (load8 SIDE 0)) 0)) (load8 (+ TEXT-AT COLD) 0)))
+    (let (l (take-back-jump)) (store8 SIDE 0 COLD) (jump-to l))))
 (closed (caller-stores s open)
+  (let (side (load8 SIDE 0)) (do (caller-stored s open) (if (!= side (load8 SIDE 0)) (let (l (label-new)) (store8 SIDE 0 side) (jump-to l))))))
+(closed (caller-stored s open)
   (if (and (not (looping)) (< open (load8 FIRST-CALL 0)))
     (rec go (i 0)
       (if (< i (load8 ALIVE-COUNT 0))
         (let (r (nth-alive i) m (memory-of r) p (if (>= (register-of r) 0) (register-of r) (- (load1 (reg-at r) 22) 1)))
           (if (and (< (made-row r) 0) (>= m 0) (made-once r) (>= p 0) (or (= (owner p) r) (and (= (owner p) -1) (& (>> (choices (its-kind r)) p) 1)))
                    (or (& (opener open) RARE-ONE) (not (stored-behind? s r))))
-            (do (if (< (register-of r) 0) (give-register r p)) (copy-place m p) (no-memory r)))
+            (do (if (< (register-of r) 0) (give-register r p)) (leads-far) (copy-place m p) (no-memory r)))
           (go (+ i 1)))))))
 ;; Both ways of an `if` are printed from the same state behind it. The usual way comes first and stays; a rare one goes to the other text.
 ;; What is in the last one already stays there.
@@ -1511,7 +1518,7 @@
       (if (< (load8 FIXED-SAFE 0) 2)
         ;; A way that leaves the loop goes on in one of the states that are kept.
         (let (old (load8 ELSEWHERE 0)) (do (elsewhere-in KEPT KEPT-AT) (elsewhere-in STATES STATES-AT) (scan-fixed (+ open 1) end) (store8 ELSEWHERE 0 old))))
-      (let (start (keep) top (label) before (elsewhere start) simple (load2 ADDRESS 0) last (here-at) notes (load8 NOTED 0) waits (load8 WAITING-COUNT 0))
+      (let (start (keep) top (do (let (at (load8 (+ JUMP-AT (load8 SIDE 0)) 0)) (do (no-jumps) (store8 (+ JUMP-AT (load8 SIDE 0)) 0 at))) (label)) before (elsewhere start) simple (load2 ADDRESS 0) last (here-at) notes (load8 NOTED 0) waits (load8 WAITING-COUNT 0))
         (let (ok (if simple (do (store8 FILL-STATES 0 s) (store8 FILL-STATES 8 start) (print-filled (load2 ADDRESS 2) (load2 ADDRESS 4) (load2 ADDRESS 6) (load2 ADDRESS 8) (load2 ADDRESS 10) (load2 ADDRESS 12) (| (= simple 2) (<< (load2 ADDRESS 14) 1)) old)) 0))
           (if ok
             (do
@@ -1592,7 +1599,7 @@
             (store8 note 32 (- e extra)) (store8 note 40 (| (<< 4 32) (* test 2)))))
       (store8 NOTED 0 (+ n more))
       (rec go (i (+ first more)) (if (< i (+ n more)) (let (at (+ JUMP-NOTES (* 16 i))) (do (store8 at 0 (- (load8 at 0) shift)) (go (+ i 1)))))))
-    (store8 JUMP-AT 0 0) (store8 (+ LABEL-AT (load8 SIDE 0)) 0 from)))
+    (store8 (+ JUMP-AT (load8 SIDE 0)) 0 0) (store8 (+ LABEL-AT (load8 SIDE 0)) 0 from)))
 
 ;; Four starts 16 bytes apart, each with 0..3 rests. Score runs between jumps
 ;; by lines crossed (weight 4) and fetch boundaries crossed (weight 1).
@@ -1789,7 +1796,7 @@
     (store8 PRINTED-FN 16 PRINTED-FACTS) (copy8 PRINTED-FACTS (fn-facts f) (fn-registers f))
     (clear-bytes REG (<< (fn-registers f) 5))
     (promote-floats 0) (clear-bytes USED-HERE 40) (half-chosen f)
-    (rec go (side 0) (if (<= side RAREST) (do (store8 (+ LABEL-AT side) 0 0) (store8 (+ TEXT-AT side) 0 (text-end side)) (go (+ side 8))))) (store8 SIDE 0 0)
+    (rec go (side 0) (if (<= side RAREST) (do (store8 (+ LABEL-AT side) 0 0) (store8 (+ TEXT-AT side) 0 (text-end side)) (go (+ side 8))))) (store8 SIDE 0 0) (no-jumps)
     (store8 LABEL-COUNT 0 0) (store8 AGAIN-COUNT 0 0) (store8 WAITING-COUNT 0 0) (store8 JUMPS 0 0) (store8 NOTED 0 0) (store8 NOTED 8 0) (store8 KEPT-AT 0 0) (store8 FRESH-BYTES 0 0) (store8 LR-STEP 0 0) (store8 R15-SHIFT 0 0) (store8 FRAMED 0 0) (store8 NO-GC 0 0) (store8 BEGIN-COUNT 0 0) (store8 STATES-AT 0 0) (store8 NATIVE-TOP 0 0) (store8 VALUES-TOP 0 0) (store8 FREE-MASK 0 -1) (store8 KNOWS-COUNT 0 0) (store8 VEC-REG 0 0) (store8 VEC-ROW 0 0)
     (clear-bytes ROW-INFO (<< (+ rows 1) 3))
     (mark-booleans rows (fn-registers f))
