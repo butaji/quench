@@ -66,6 +66,22 @@ class ImproveTests(unittest.TestCase):
         with patch.object(improve, "built", side_effect=ValueError("no such\nrow")):
             self.assertEqual(improve.tried(CHANGE, {}, {}), (math.inf, False, "no such row", None))
 
+    def test_optional_usual_file_invalidates_source_state(self):
+        self.sources()
+        root = improve.root
+        before = improve.state()
+        usual = root / "qc/quench/usual.txt"
+        usual.parent.mkdir(parents=True, exist_ok=True)
+        usual.write_text("a\n")
+        created = improve.state()
+        usual.write_text("b\n")
+        changed = improve.state()
+        usual.unlink()
+        deleted = improve.state()
+        self.assertEqual(before, deleted)
+        self.assertNotEqual(before, created)
+        self.assertNotEqual(created, changed)
+
     def test_only_a_job_that_had_its_time_tells_something(self):
         late = subprocess.TimeoutExpired("qx", 1)
         with patch.object(improve.subprocess, "run", side_effect=late), patch.object(improve, "built", side_effect=lambda *_: improve.call(["qx"], ROOT, 20)):

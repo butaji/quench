@@ -42,6 +42,21 @@ def functions(trace):
     return {number: f"{name} {number - first[name]}" for number, name in names.items()}, sorted(places)
 
 
+def placed_addresses(run, starts, places):
+    """Yield executed addresses that fall inside placed code blocks.
+
+    Gaps between blocks are not code. Keep unnamed blocks because --check
+    measures all executed pages, while generation filters to named blocks.
+    """
+    for at in run:
+        i = bisect.bisect_right(starts, at) - 1
+        if i < 0:
+            continue
+        start, size, number = places[i]
+        if at < start + size:
+            yield at, number
+
+
 def executed(command, out):
     """The addresses of all instructions that it ran. Code that writes far below the stack can end Valgrind: then those until there."""
     subprocess.run(["valgrind", "--tool=callgrind", "--dump-instr=yes", f"--callgrind-out-file={out}", *command], capture_output=True)
@@ -77,12 +92,12 @@ def main():
             found = list(pool.map(run, runs))
     if options.check:
         for mode in (0, 1):
-            pages = [len({at >> 12 for at in run if starts[0] <= at < starts[-1]}) for run, job in zip(found, runs) if job[1] == mode]
+            pages = [len({at >> 12 for at, _ in placed_addresses(run, starts, places)}) for run, job in zip(found, runs) if job[1] == mode]
             print(f"{'no-jit' if mode else 'default'}: {sum(pages) / len(pages):.0f} pages of code on average, {pages[-1]} to print")
         return
     count = collections.Counter()
     for run in found:
-        count.update({number for at in run for start, size, number in [places[bisect.bisect(starts, at) - 1]] if start <= at < start + size and number in names})
+        count.update({number for _, number in placed_addresses(run, starts, places) if number in names})
     FILE.write_text("".join(f"{names[number]}\n" for number, runs in sorted(count.items(), key=lambda item: (-item[1], item[0])) if runs >= LEAST))
 
 

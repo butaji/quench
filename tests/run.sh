@@ -217,6 +217,9 @@ test -s target/args-js.bodies
 printf '(use "print/%s-live.qc") (use "../tests/check-proofs.qc")\n' "$host" >target/check-proofs.qc
 build ../target/check-proofs.qc target/check-proofs
 target/check-proofs ../tests/proofs.qc
+printf '(use "print/%s-live.qc") (use "core/read.qc") (own "mix/mix.qc") (use "../tests/const-rewind.qc")\n' "$host" >target/check-const.qc
+build ../target/check-const.qc target/check-const
+target/check-const
 # Each question about facts has a number of its own.
 twice=$(grep -ohE '\bF-[A-Z-]+ [0-9]+\b' qc/core/parts.qc qc/rt/heap.qc qc/lua/compiler.qc | sort -u | sed 's/.* //' | sort | uniq -d)
 [ -z "$twice" ] || { echo "two questions have the number $twice" >&2; exit 1; }
@@ -226,6 +229,7 @@ python3 tests/test_check_proofs.py
 python3 tests/test_linux_gates.py
 python3 tests/test_parts.py
 python3 tests/test_round.py
+python3 tests/test_usual.py
 build ../target/goals.qc target/check-goals
 target/check-goals
 (

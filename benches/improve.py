@@ -35,6 +35,7 @@ root = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(root / "bench"), str(root / "benches")]
 import probes
 from callgrind import run_callgrind
+from qc_sources import qc_sources
 
 WORK = root / "target/improve"
 PROGRAMS = 320
@@ -223,8 +224,11 @@ def proposed(change, told):
 
 def state():
     """What the numbers hold for: all sources, the kit, and the qx that builds the first."""
-    files = [*(root / "qc").rglob("*.qc"), *(root / "benches").glob("*.py"), *(root / "tests").glob("*.qc"), root / "bench/callgrind.py", root / "target/qx"]
-    return {str(f.relative_to(root)): hashlib.sha1(f.read_bytes()).hexdigest() for f in sorted(files)}
+    files = [*qc_sources(root), *(root / "benches").glob("*.py"), *(root / "tests").glob("*.qc"), root / "bench/callgrind.py", root / "bench/qc_sources.py", root / "benches/peak.c", root / "target/qx"]
+    return {
+        str(f.relative_to(root)): hashlib.sha1((b"\x01" + f.read_bytes()) if f.is_file() else b"\x00").hexdigest()
+        for f in sorted(files)
+    }
 
 
 def candidates(tree):

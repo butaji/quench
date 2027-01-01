@@ -21,6 +21,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from run import FOLDERS, commands, inventory, quench_path, root, timed
 sys.path.insert(0, str(root / "bench"))
+from qc_sources import qc_sources
 from callgrind import run_callgrind
 from operations import instructions
 
@@ -35,14 +36,18 @@ def build():
     shared = root / "target/round/shared"
     shared.mkdir(parents=True, exist_ok=True)
     qx_roots = ("core", "mix", "print", "qx", "rt", "on")
-    sources = list((root / "qc").rglob("*.qc"))
-    qx_sources = [file for folder in qx_roots for file in (root / "qc" / folder).rglob("*.qc")]
+    sources = qc_sources(root)
+    qx_sources = qc_sources(root, qx_roots)
     qx, runtime = shared / "qx", shared / "quench"
     with (shared / "build.lock").open("w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        if not qx.exists() or qx.stat().st_mtime < max(file.stat().st_mtime for file in qx_sources):
+        qx_source_mtimes = [file.stat().st_mtime for file in qx_sources if file.exists()]
+        qx_source_mtimes.append((root / "qc/quench").stat().st_mtime)
+        if not qx.exists() or qx.stat().st_mtime < max(qx_source_mtimes):
             subprocess.run([root / "target/qx", "qx/main.qc", qx], cwd=root, check=True)
-        if not runtime.exists() or runtime.stat().st_mtime < max(qx.stat().st_mtime, *(file.stat().st_mtime for file in sources)):
+        source_mtimes = [file.stat().st_mtime for file in sources if file.exists()]
+        source_mtimes.append((root / "qc/quench").stat().st_mtime)
+        if not runtime.exists() or runtime.stat().st_mtime < max(qx.stat().st_mtime, *source_mtimes):
             temporary = shared / f"quench.{os.getpid()}.new"
             try:
                 subprocess.run([qx, "quench/linux.qc", temporary], cwd=root, check=True)

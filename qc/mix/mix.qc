@@ -104,14 +104,12 @@
 (room EQUAL EQUAL-BYTES)
 (room EQUAL-START 8)
 (def (equal-place op a b)
-  (let (hash (* (^ (+ (<< op 32) (<< b 16)) a) 0x9e3779b97f4a7c15))
-    (rec table-of (size (load8 EQUAL-START 0) h (^ hash (>>> hash 32)))
-      (let (from (+ EQUAL (- size 4096)) mask (- size 8) last (= size (<< 1 20)))
-        (rec go (i h tries (if last 0 4))
-          (let (p (+ from (& (<< i 3) mask)) r (load8 p 0))
-            (if (or (= r 0) (let (m (made-entry (- r 1))) (and (= (load4 m 0) op) (= (load8 m 8) a) (= (load8 m 16) b)))) p
-              (!= tries 1) (go (+ i (| 1 (>> h 16))) (- tries 1))
-              (table-of (* 2 size) (>> h 3)))))))))
+  (let (hash (* (^ (+ (<< op 32) (<< b 16)) a) 0x9e3779b97f4a7c15) first (^ hash (>>> hash 32)))
+    (rec go (size (load8 EQUAL-START 0) h first i first tries 4)
+      (let (p (+ EQUAL (- size 4096) (& (<< i 3) (- size 8))) r (load8 p 0))
+        (if (or (= r 0) (let (m (made-entry (- r 1))) (and (= (load4 m 0) op) (= (load8 m 8) a) (= (load8 m 16) b)))) p
+          (or (!= tries 1) (= size (<< 1 20))) (go size h (+ i (| 1 (>> h 16))) (- tries 1))
+          (go (* 2 size) (>> h 3) (>> h 3) 4))))))
 
 ;; CONSTANTS: op 0 with the value and the kind. In a bound program one is made once and holds on every way: its row is put in front when all is done.
 ;; Not in a function of the system: mix reads that again, and what follows a call there tells it how the answer is used.
