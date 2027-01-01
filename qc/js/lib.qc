@@ -83,9 +83,7 @@
         base (if hex 16 (= base 0) 10 base) from (+ from (* 2 hex))
         to (rec go (i from) (if (and (< i n) (< (js-digit (str-byte s i)) base)) (go (+ i 1)) i)))
     (if (= to from) (num-val (num F-NAN))
-      (let (v (rec go (i from v 0.0) (if (= i to) v (go (+ i 1) (f+ (f* v (float base)) (float (js-digit (str-byte s i)))))))) (js-least (if (= c '-') (fneg v) v))))))
-;; a number that is whole and short as one word
-(def (js-least (x num)) val (let (n (trunc x)) (if (and (same-integer x n) (int? (int-val n)) (not (= (int x) LOWEST))) (int-val n) (num-val x))))
+      (let (v (rec go (i from v 0.0) (if (= i to) v (go (+ i 1) (f+ (f* v (float base)) (float (js-digit (str-byte s i)))))))) (short-form (if (= c '-') (fneg v) v))))))
 (apart (js-parse-float (f val) (self val) (x val)) val
   (let (s (js-text x 0) n (str-len s) from (rec go (i 0) (if (and (< i n) (white (str-byte s i))) (go (+ i 1)) i)))
     (rec go (to (rec far (i from) (if (and (< i n) (let (c (| (str-byte s i) 32)) (or (u< (- (str-byte s i) '+') 15) (= c 'e')))) (far (+ i 1)) i)))

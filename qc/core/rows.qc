@@ -7,6 +7,7 @@
 ;; A register can be written more than once for locals, loop variables, branch results and virtual frame slots.
 (def ROW 8)
 (def HALF (<< 1 47))        ; the word of a whole number at hand is the number less this
+(def NUMBERS-FROM (+ HALF (<< 1 31)))   ; what row 57 holds is its word and this
 (def T-MANY 0xfffd)        ; the upper 16 bits of a value: 0 and this one stand before an address that the collector moves
 (def (row-op (r place)) (load2 r 0))
 (def (row-d (r place)) (load2 r 2))
@@ -66,7 +67,7 @@
 ;; 59 top-moves a    the same, but it stays so: who has called gives back his own
 ;; 60 seldom a       nothing, but the way that comes here is cold, if a isn't known: so it is printed apart from what always runs. It must be what the test
 ;;                  in front asks: where facts decide that, the way is the only one
-;; 57 number d k    only in a step: d = the word of the whole number k, a + 65536 * b
+;; 57 number d k    only in a step: d = the word of the whole number k - 2^31, k = a + 65536 * b
 ;; 61 ctz d a       count trailing zero bits, 64 for zero
 ;; 63               stands for no operation
 

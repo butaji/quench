@@ -258,6 +258,8 @@ for name in basic blocks given-on linked construct call-effects fields-set loose
     target/quench aot "tests/$name.js" "target/$name-js"
     check_output "$name (aot)" "$expected" "target/$name-js"
 ) & jobs="$jobs $!"; done
+# Programs made by chance, the same ones each time, do the same in all modes. Other seeds, and Node beside them: tests/odd.py.
+(python3 tests/odd.py --programs 64 --seconds 60) & jobs="$jobs $!"
 # What is compiled while a program runs comes in the later rounds only.
 (
 for said in "richards Richards 1" "deltablue DeltaBlue 1" "crypto Crypto 2" "raytrace RayTrace 1" "earley-boyer EarleyBoyer 2" "regexp RegExp 1" "splay Splay 1" "navier-stokes NavierStokes 1"; do

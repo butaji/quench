@@ -12,3 +12,17 @@ function round(k) {
 var total = 0;
 for (var r = 0; r < 300; r++) total += round(r);
 console.log(total);
+// A fraction that is a whole number is an index like that number: the array gets longer.
+var half = 0.5, grown = [];
+grown[half * 2] = 7; console.log(grown.length, grown[1]);
+function put(t, k, v) { t[k] = v; return t.length; }
+console.log(put([], half * 4, 1), put([], 0, 1), put([], half * 0, 1));
+// What is pushed onto an array that stands in the source is there, and so is what is put behind a gap once the array got shorter.
+var mixed = [NaN, 255, NaN, 69], text = "";
+function push() { if (mixed.length < 40) mixed.push(text); }
+push(); console.log(mixed.length, mixed[4] === "", mixed[mixed.length - 1] === "");
+function pushed() { var l = []; l[0] = 1; l[1] = 2; for (var i = 0; i < 9; i++) l.push(i + 3); return l[2] + l[5] + l[10] + l.length; }
+console.log(pushed(), pushed());
+var shorter = [27, 80, 23];
+function gap(n, m) { shorter.pop(); shorter.pop(); shorter[n] = 5; console.log(shorter.length, shorter[shorter.length - m], shorter[1]); }
+gap(2, 1);

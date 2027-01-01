@@ -230,7 +230,7 @@
                 (do (store8 (reg-slot at (row-d pc)) 0 x)
                     (go-on-with (+ pc ROW) then at f live to last held))))
             (do (if (not (handed then)) (store8 (reg-slot at (row-d pc)) 0 x)) (go-on-with (+ pc ROW) then at f live to x held))))
-      (= op O-NUMBER) (let (v (val (- (pool-place pc) HALF))) (if (not (handed then)) (store8 (reg-slot at (row-d pc)) 0 v)) (go-on-with (+ pc ROW) then at f live to v held))
+      (= op O-NUMBER) (let (v (val (- (pool-place pc) NUMBERS-FROM))) (if (not (handed then)) (store8 (reg-slot at (row-d pc)) 0 v)) (go-on-with (+ pc ROW) then at f live to v held))
       (= op 1) (let (v (reg-of at (row-a pc))) (if (not (handed then)) (store8 (reg-slot at (row-d pc)) 0 v)) (go-on-with (+ pc ROW) then at f live to v held))
       (= op 9) (let (g (if live (item-op then) (row-a pc)) n (if live (item (more-items then)) (row-b pc)) then (more-items (more-items then)))
                  (if (and live (= then TAIL))
