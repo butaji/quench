@@ -2212,11 +2212,11 @@
   (let (n (+ (load8 l 240) 1) from (load8 l 224) to (load8 l 232) k (join t))
     (store8 l 240 n) (store8 l 16 k)
     (join-all t k (loop-within (load8 l LOOP-WORDS)))   ; the next round reads it
-    (if (= (rows) (load8 l BEFORE-ROUNDS)) (store8 LIMIT 0 (min (load8 l ROUNDS-LIMIT) (+ (load8 WORK 0) MOST-LOOP-ROWS))))   ; nothing is left of it so far: each round has room of its own
+    (if (and (load8 BOUND 0) (> n 1) (= (rows) (load8 l BEFORE-ROUNDS))) (store8 LIMIT 0 (min (load8 l ROUNDS-LIMIT) (+ (load8 WORK 0) MOST-LOOP-ROWS))))   ; nothing is left of it so far: each round has room of its own
     (walk t from to (rest 0 (load8 l 24) 0 t 0 0 0))
     (if (load8 TOO-MANY 0) 0
       ;; All that a round saves is its counter: beside more than MOST-ROUND-ROWS rows that is nothing, and each would be there as often as there are rounds.
-      (and (load8 k 16) (not (reads-terms? t)) (or (and (>= n UNROLLED-ROUNDS) (> (rows) (load8 l BEFORE-ROUNDS)))      ; rounds that leave nothing are only work for mix
+      (and (load8 k 16) (not (reads-terms? t)) (or (and (>= n UNROLLED-ROUNDS) (or (not (load8 BOUND 0)) (> (rows) (load8 l BEFORE-ROUNDS))))      ; rounds that leave nothing are only work for mix
                            (> (- (rows) (load8 l BEFORE-ROUNDS)) (* n MOST-ROUND-ROWS))))
         (do (store8 TOO-MANY 0 1) 0)
       (go-on k t (load8 l 0) (+ to 1) 0))))
