@@ -49,7 +49,7 @@
 (closed (next-part pc)
   (let (to (if (or (= (row-op pc) GONE) (= (row-op pc) O-LOOP)) pc (row-at (fn-rows (fn (origin (load8 PART-NOW 0)))) (row-place pc))))
     (rec go (p (load8 PARTS 0)) (if (= p (load8 PARTS 8)) -1 (= (fn-rows (fn p)) to) p (go (+ p 1))))))
-(def (for-parts? what) (and (>= what F-TO-PART) (<= what F-HERE)))
+(def (for-parts? what) (and (>= what F-LEFT) (<= what F-TO-PART)))
 (closed (part-heard what v base)
   (let (sure (not (load8 GIVEN-UP 0)))
     (case what
