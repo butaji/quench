@@ -99,7 +99,7 @@
 (def (altered op n) (six-rows TWO-IN (as-b op) PUT-BACK n (as-d lua-set-at) DROP))
 (def (back-by op) (five-rows (as-a op) PUT-BACK 3 (as-d lua-set-at) DROP))
 ;; Long ones, of both languages: o.k = o.k - a * p.l * b, o.k + a * p.l * b and o.k + a * p.l, then o.k - a and o.k + a.
-(def (told-row-step i) (if JS (js-steps 0) (just (case i 0 tells-place 1 told-begins 2 told-ends 3 told-tail 4 told-about 5 told-arg 6 told-given told-results))))
+(def (told-row-step i) (if JS (if (= i 0) (just js-is-type) (js-steps 0)) (just (case i 0 tells-place 1 told-begins 2 told-ends 3 told-tail 4 told-about 5 told-arg 6 told-given told-results))))
 (def (shared-step i) (if (>= i JS-STEPS) (+ LONG-STEPS (- i JS-STEPS)) i))      ; behind the long ones JavaScript has its first once more, so that both have as many
 ;; The last three: o.k - p.l, o.k + p.l and o.k * p.l.
 ;; Behind them lists in an object: o.k[a + b] read and written, o.k[a] asked, and a place found by two steps of arithmetic.
@@ -114,7 +114,7 @@
     (four-rows (just lua-sub) (just O-CONST) (as-b lua-add) (case i 9 (as-b lua-set-index) 10 (as-b lua-index) (two-rows (as-b lua-index) (as-a O-RET))))))
 (def LONG-STEPS 512)
 (def (ops-of k)
-  (if (or (>= k TOLD-STEPS) (>= k (+ LONG-STEPS LONG))) (told-row-step (- k TOLD-STEPS)) (>= k LONG-STEPS) (long-step (- k LONG-STEPS)) (and JS (>= k JS-STEPS)) (js-steps (- k JS-STEPS)) (>= k PRODUCTS) (let (k (- k PRODUCTS) m (maker (/ k TAKERS))) (| m (<< (taker (% k TAKERS)) (if (more-items m) (* 2 ITEM-BITS) ITEM-BITS))))
+  (if (or (>= k TOLD-STEPS) (>= k (+ LONG-STEPS LONG))) (told-row-step (if JS (- k (+ LONG-STEPS LONG)) (- k TOLD-STEPS))) (>= k LONG-STEPS) (long-step (- k LONG-STEPS)) (and JS (>= k JS-STEPS)) (js-steps (- k JS-STEPS)) (>= k PRODUCTS) (let (k (- k PRODUCTS) m (maker (/ k TAKERS))) (| m (<< (taker (% k TAKERS)) (if (more-items m) (* 2 ITEM-BITS) ITEM-BITS))))
     (u< (- k 59) 12) (called-with (+ lua-one-2 (- k 59)) (if (< k 69) (+ 3 (>> (- k 59) 1)) 2))
     (u< (- k 71) 4) (two-rows (just (+ lua-one-0 (- k 71))) TAIL)
     (u< (- k 75) 12) (ends-with (+ lua-one-2 (- k 75)) (if (< k 85) (+ 3 (>> (- k 75) 1)) 2))

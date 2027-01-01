@@ -97,6 +97,18 @@
       K-TABLE (if (and (not JS) (= (meta-of v) (loadv ROOTS R-FILES))) (loadv ROOTS R-TYPE-USER) (loadv ROOTS R-TYPE-TABLE))
       K-THREAD (loadv ROOTS R-TYPE-THREAD) K-VALS (loadv ROOTS R-TYPE-USER)
       (loadv ROOTS R-TYPE-FN))))
+(def (js-type-code (v val))
+  (if (not (str? v)) -1
+    (rec go (i 0) (if (= i 6) -1 (str-same v (loadv ROOTS (+ R-TYPES (<< i 3)))) i (go (+ i 1))))))
+(def (js-is-type (x val) (k val))
+  (case (int-of k)
+    0 (= x 0)
+    1 (= (tag-of x) T-BOOL)
+    2 (number? x)
+    3 (str? x)
+    4 (table? x)
+    (and (!= x 0) (!= (tag-of x) T-BOOL) (not (number? x))
+         (let (kd (kind-of x)) (and (!= kd K-STR) (!= kd K-TABLE) (!= kd K-THREAD) (!= kd K-VALS))))))
 ;; What an object is called where it is wrong: as its metatable says under __name.
 (rare (kind-name (v val)) val (let (n (if JS (val 0) (meta-method v "__name"))) (if (and (!= n 0) (str? n)) n (= (raw-kind v) K-VALS) (str-text "light userdata") (type-name v))))
 (rare (blames text (v val) more other) val (misfit text (if JS (kind-name v) (str-join (kind-name v) (str-join (str-text more) (operand-name other)))) (if JS more "")))
