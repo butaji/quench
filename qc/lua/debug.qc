@@ -92,9 +92,6 @@
       (let (r (row-placed by) n (if r (name-called r) (val 0)))
         (if (and (!= n 0) (call-row? (row-does r)) (or (says? (kind-part n) "constant") (not (or (level-c? l) (= (loadv by FR-CALLED) (loadv fr FR-SELF)))))) (val 0) n)))))
 (def (int-of-or-0 (v val)) (if (int? v) (int-of v) 0))
-(def (told-op op)
-  (case op lua-index "index" lua-set-index "newindex" lua-add "add" lua-sub "sub" lua-mul "mul" lua-div "div" lua-mod "mod" lua-pow "pow" lua-idiv "idiv" lua-band "band" lua-bor "bor"
-    lua-bxor "bxor" lua-shl "shl" lua-shr "shr" lua-unm "unm" lua-bnot "bnot" lua-concat "concat" lua-len "len" lua-eq "eq" lua-ne "eq" lua-lt "lt" lua-le "le" lua-close-vars "close" "?"))
 (def (name-from (s val)) (rec go (i 0) (if (= (str-byte s i) 39) i (go (+ i 1)))))
 (def (kind-part (s val)) val (str-part s 0 (- (name-from s) 1)))
 (def (name-part (s val)) val (let (i (+ (name-from s) 1)) (str-part s i (- (str-len s) i 1))))
@@ -205,7 +202,7 @@
 ;; The text that row R puts somewhere, or nil.
 (def (row-text f r) val (let (v (if (case (row-does r) (O-CONST O-SITE) 1 0) (loadv (target-of f r) 0) (val 0))) (if (str? v) v (val 0))))
 (def (called-by-op op) val
-  (if (= op lua-each) (str-text "for iterator 'for iterator'") (str-join (str-text "metamethod '") (str-join (str-text (told-op op)) (str-text "'")))))
+  (if (= op lua-each) (str-text "for iterator 'for iterator'") (str-join (str-text "metamethod '") (str-join (let (t (method-for op)) (if t (str-part (str-text t) 2 (- (load8 t 0) 2)) (str-text "?"))) (str-text "'")))))
 
 ;; A function of the library as its modules name it, or nil.
 (closed (library-name (f val)) val

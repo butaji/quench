@@ -2,15 +2,17 @@
 ;; function gives it a frame right behind its own, in memory where no collector looks, as the words in it say nothing of what they are.
 (use "wasm/code.qc")
 (own "core/run.qc")
-(def (core-step i) (case i 0 O-CONST 1 O-MOVE 2 O-IF 3 O-ELSE 4 O-ROUND 5 O-LEAVE 6 O-RET 7 19 8 O-STORE8 9 24 10 36 11 38 12 33 13 18 NONE))
-(def CORE-STEPS 14)
+(def (core-step i) (case i 0 O-CONST 1 O-MOVE 2 O-IF 3 O-ELSE 4 O-ROUND 5 O-LEAVE 6 O-RET 7 19 8 O-STORE8 9 24 10 36 11 38 12 33 13 18 14 16 15 17 16 O-LOADV 17 20 18 21 19 22 20 34 21 35 NONE))
+(def CORE-STEPS 22)
 (def (other-step i)
-  (case i 0 called-in-table 1 function-there 2 not-null 3 far-place 4 table-get 5 table-set 6 memory-pages 7 memory-grow 8 memory-init 9 memory-copy 10 memory-fill 11 data-dropped
-    12 table-init 13 table-copy 14 table-fill 15 table-grow 16 element-dropped 17 unreachable-trap NONE))
-(def OTHER-STEPS 18)
+  (case i 0 called-in-table 1 function-there 2 not-null 3 far-place 4 table-get 5 table-set 6 memory-pages 7 memory-grow 8 memory-init 9 memory-copy 10 memory-fill 11 part-dropped
+    12 table-init 13 table-copy 14 table-fill 15 table-grow 16 unreachable-trap 17 struct-made 18 array-made 19 struct-there 20 array-length 21 array-got-ref 22 array-put-ref 23 array-fill 24 array-copy 25 array-init 26 array-of-part
+    27 i31-made 28 i31-got 29 ref-fits? 30 ref-cast 31 thrown-again 32 simd-run 33 simd-read 34 simd-write (if (< i 41) (+ (entry-of ARRAY-GETS) (- i 35)) (< i 47) (+ (entry-of ARRAY-PUTS) (- i 41)) NONE)))
+(def OTHER-STEPS 47)
 (def NUM-STEPS CORE-STEPS) (def LOAD-STEPS (+ NUM-STEPS NUM-COUNT)) (def STORE-STEPS (+ LOAD-STEPS 14)) (def OTHERS-FROM (+ STORE-STEPS 9)) (def CALL-STEP (+ OTHERS-FROM OTHER-STEPS)) (def CALLS-STEP (+ CALL-STEP 1))
 (def LOOP-STEP (+ CALLS-STEP 1)) (def INSIDE-STEP (+ LOOP-STEP 1))
-(def STEPS-COUNT (+ INSIDE-STEP 1))
+(def LAST-STEP (+ INSIDE-STEP 1))      ; the same two calls where what they give is what this function gives
+(def STEPS-COUNT (+ LAST-STEP 2))
 (def (op-of-step k)
   (if (< k NUM-STEPS) (core-step k) (< k LOAD-STEPS) (+ (entry-of NUM-DOES) (- k NUM-STEPS)) (< k STORE-STEPS) (+ (entry-of LOADS) (- k LOAD-STEPS))
     (< k OTHERS-FROM) (+ (entry-of STORES) (- k STORE-STEPS)) (other-step (- k OTHERS-FROM))))
@@ -18,6 +20,7 @@
   (if (= k LOOP-STEP)      ; d: how often it came here, then the number of its row
       (let (n (+ (row-d pc) 1)) (do (store2 pc 2 n) (if (and (>= n (load8 LOOPS-HOT 0)) (< (load4 pc 4) LOW-32)) (do (loop-compiled f pc) (run-steps (+ pc 0) at f to)) (run-steps (+ pc ROW) at f to))))
     (= k INSIDE-STEP) (run-steps (loop-inside pc at f) at f to)
+    (>= k LAST-STEP) (last-call-walked pc (if (= k LAST-STEP) (row-a pc) (load8 (reg-slot at (row-a pc)) 0)) at f)
     (>= k CALL-STEP)
       (do (store8 (reg-slot at (row-d pc)) 0 (walk-call pc (if (= k CALL-STEP) (row-a pc) (load8 (reg-slot at (row-a pc)) 0)) at f to))
           (run-steps (behind-call pc (row-b pc)) at f to))
@@ -35,10 +38,26 @@
     (if (and (unmade? n) (not (hot? n))) (walk-in g base to) (gone-out n base))))
 (def (walked-in g base to) (let (top (load8 FRAMES-TOP 0) v (walk-in g base to)) (do (store8 FRAMES-TOP 0 top) v)))
 (def (walk-in g base to)
-  (if (> (+ base 8192) (- CELLS-AT 1048576)) (exhausted) (run-steps (fn-rows g) base g to)))
+  (if (> (+ base 8192) (- CELLS-AT 1048576)) (exhausted)
+    (rec go (g g)
+      (let (regs (pointer (load8 (- (fn-rows g) STEPS-HEAD) 40)) v (if regs (walk-seen regs g base to) (run-steps (fn-rows g) base g to)) next (load8 NEXT-WALKED 0))
+        (if next (do (store8 NEXT-WALKED 0 0) (go (fn next))) v)))))
+;; The last call gives its frame up: what it passes goes to the start, and who began this walk goes on with that function.
+(room NEXT-WALKED 8)
+(def (last-call-walked (pc place) n at f)
+  (let (base (nth at (fn-registers f)))
+    (args-copied (+ pc ROW) at base (row-b pc))
+    (if (and (unmade? n) (not (hot? n))) (do (copy8 at base (row-b pc)) (store8 NEXT-WALKED 0 n) 0) (gone-out n base))))
+;; A frame that leads into the heap is linked to the one before; the link lies behind its registers.
+(def (walk-seen regs g base to)
+  (let (link (nth base (- (fn-registers g) 3)) before (load8 REF-FRAMES 0))
+    (rec go (i (load4 regs 0)) (if i (let (r (load4 (+ regs (* 4 i)) 0)) (do (if (>= r (fn-params g)) (store8 (nth base r) 0 0)) (go (- i 1))))))
+    (store8 link 0 before) (store8 link 8 regs) (store8 link 16 base) (store8 REF-FRAMES 0 link)
+    (let (v (run-steps (fn-rows g) base g to)) (store8 REF-FRAMES 0 before) v)))
 (def (loop-inside (pc place) at f) place (let (top (load8 FRAMES-TOP 0)) (do (store8 FRAMES-TOP 0 (nth at (fn-registers f))) (pointer (call (load4 pc 4) (int at))))))
-;; HEAT. In front of the steps of each function: where its bytes stand 0, its module 8, how many bytes 16, its door (wasm/heat.qc) 24, how often it was called 32.
-(def STEPS-HEAD 40)
+;; HEAT. In front of the steps of each function: where its bytes stand 0, its module 8, how many bytes 16, its door (wasm/heat.qc) 24, how often it was called 32,
+;; which registers lead into the heap 40: how many, then their numbers, 4 bytes each.
+(def STEPS-HEAD 48)
 (room CALLS-HOT 8) (room LOOPS-HOT 8)      ; how often makes code worth it; 0: never
 (def (hot? n)
   (let (h (- (fn-rows (fn n)) STEPS-HEAD) k (+ (load8 h 32) 1))
@@ -56,7 +75,7 @@
 (closed (wasm-run n from count)
   (let (top (load8 FRAMES-TOP 0) base (if top (pointer top) (frames-begun)) g (fn n))
     (copy8 base from (min count IN-REGISTERS)) (if (> count IN-REGISTERS) (copy8 WORDS-PASSED (+ from (* 8 IN-REGISTERS)) (- count IN-REGISTERS)))
-    (if (and (unmade? n) (not (hot? n))) (walk-in g base (wasm-steps)) (gone-out n base))))
+    (let (v (if (and (unmade? n) (not (hot? n))) (walk-in g base (wasm-steps)) (gone-out n base))) (if (load8 WASM-THROWN 0) (uncaught-thrown) v))))
 (def (wasm-step-of op)
   (if (= op O-LOOP) LOOP-STEP (= op O-CALL) CALL-STEP (= op 10) CALLS-STEP (= op O-AGAIN) 4
     (u< (- op (entry-of NUM-DOES)) NUM-COUNT) (+ NUM-STEPS (- op (entry-of NUM-DOES))) (u< (- op (entry-of LOADS)) 14) (+ LOAD-STEPS (- op (entry-of LOADS)))
@@ -67,6 +86,7 @@
 ;; The number of the step that row I of N becomes, or of the next one.
 (def (steps-planned rows n plan) (rec go (i 0 k 0) (do (store8 (nth plan i) 0 k) (if (= i n) k (go (+ i 1) (+ k (not (no-step? (row-at rows i)))))))))
 (def (row-width-of (r place)) (if (wide-call? (row-op r)) (+ 1 (arg-rows (row-b r))) 1))
+(def (gives-next? (r place) d) (and (= (row-op r) O-RET) (= (row-a r) d)))
 ;; The rows of F, which lie in memory that is used again, as steps that stay: without those that only say where something ends.
 (closed (steps-kept f)
   (let (n (fn-count f) rows (fn-rows f) pool (fn-constants f) pool-size (- (fn-facts f) (* 16 (fn-params f)) pool) plan (own (* 8 (+ n 1))) steps (steps-planned rows n plan)
@@ -77,9 +97,15 @@
         (let (r (row-at rows i) op (row-op r) w (row-width-of r))
           (if (no-step? r) (go (+ i 1) q)
             (do
-              (copy8 q r w) (store2 q 0 (step-mark (wasm-step-of op)))
+              (copy8 q r w) (store2 q 0 (step-mark (+ (wasm-step-of op) (if (and (wide-call? op) (gives-next? (row-at rows (+ i w)) (row-d r))) (- LAST-STEP CALL-STEP) 0))))
               (case op O-CONST (store4 q 4 (+ base steps (pool-place r)))
                 O-LOOP (do (store2 q 2 0) (store4 q 4 i))
                 (O-IF O-ELSE O-AGAIN O-LEAVE) (do (store2 q 2 (row-a r)) (store4 q 4 (+ base (load8 (nth plan (+ (row-place r) (if (and (= op O-AGAIN) (load8 LOOPS-HOT 0)) 0 1))) 0)))) 0)
               (go (+ i w) (+ q (* ROW w))))))))
-    (store8 f 0 to) (store8 f 8 (+ to (* ROW steps))) (store8 f 16 0) (clear-wide head STEPS-HEAD) head))
+    (store8 f 0 to) (store8 f 8 (+ to (* ROW steps))) (clear-wide head STEPS-HEAD)
+    (let (n (fn-registers f) k (rec go (r 0 k 0) (if (= r n) k (go (+ r 1) (+ k (= (fact-kind (+ (fn-facts f) (* r FACT))) VAL))))))
+      (if k
+        (let (regs (take (* 4 (+ k 1))))
+          (rec go (r 0 i 1) (if (< r n) (if (= (fact-kind (+ (fn-facts f) (* r FACT))) VAL) (do (store4 (+ regs (* 4 i)) 0 r) (go (+ r 1) (+ i 1))) (go (+ r 1) i))))
+          (store4 regs 0 k) (store8 head 40 regs) (store2 f 36 (+ n 3)))))
+    (store8 f 16 0) head))

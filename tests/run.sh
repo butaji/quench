@@ -26,12 +26,12 @@ system_build() {
         "$@"
     fi
 }
-check_output() {
+check_output() (
     label=$1 expected=$2
     shift 2
     result=$("$@") || { echo "$label: failed" >&2; return 1; }
     [ "$result" = "$expected" ] || { echo "$label: wrong output" >&2; return 1; }
-}
+)
 # Quick runs reuse current executables. The full suite always builds both from source.
 mode=${1-}
 case "$mode" in quick|build|prepare|compiler) reuse=1 ;; *) reuse=0 ;; esac
@@ -193,6 +193,8 @@ build ../tests/seed.qc target/seed-test
 target/seed-test
 build ../tests/apart.qc target/apart
 target/apart
+build ../tests/dead-regions.qc target/dead-regions
+check_output "dead regions" "$(printf '130\n0\n123\n0')" sh -c 'target/dead-regions 2>&1'
 # Loop constants must survive when more floats are live than there are registers.
 awk 'BEGIN {
     print "(use \"core/rows.qc\") (room A 256) (rare (work p n) (rec go (j 0) (if (< j n) (let ("
@@ -244,6 +246,9 @@ printf '(def JS 1) (def HEARS 0) (own "print/%s-live.qc") (use "js/syntax.qc") (
 build ../target/jones-js.qc target/jones-js
 target/jones-js tests/args.js budget >target/args-js.bodies
 test -s target/args-js.bodies
+target/jones-js tests/basic.js
+target/jones-js tests/construct.js
+target/jones-js tests/methods.js
 printf '(use "print/%s-live.qc") (use "../tests/check-proofs.qc")\n' "$host" >target/check-proofs.qc
 build ../target/check-proofs.qc target/check-proofs
 target/check-proofs ../tests/proofs.qc

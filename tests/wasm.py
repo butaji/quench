@@ -38,7 +38,7 @@ def words(v):
         return [(0, int(x) & (1 << int(kind[1:])) - 1)]
     if x == "null" or "null" in kind: return [(0, 0)]
     if x is None: return [(5, 0)]
-    return [(0, int(x) + 1)] if kind in ("externref", "anyref") else [(5, 0)]
+    return [(0, (0xfffe << 48) + int(x))] if kind in ("externref", "anyref", "hostref") else [(5, 0)]
 def expected(results):
     ways = [[]]
     for r in results:
