@@ -255,6 +255,8 @@
   (store8 THRESHOLDS 0 (own 0))
   ;; Keep short index ranges within one cache line of words before widening to a distant comparison.
   (store8 (own 8) 0 (- INDEX-LINE JS))
+  ;; What is small stays small: products and sums of short numbers need no look at the result.
+  (rec go (by 8) (if (< by 32) (do (store8 (own 8) 0 (int (int-word (<< 1 by)))) (store8 (own 8) 0 (int (int-word (- 0 (<< 1 by))))) (go (+ by 8)))))
   (rec go (n (load8 FIRST-LUA 0) i 1)
     (if (< n (made))
       (if (>= i (fn-count (fn n))) (go (+ n 1) 1)
