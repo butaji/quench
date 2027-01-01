@@ -55,3 +55,25 @@ The 91 primitive scripts matched across no-JIT, default and AOT at rounds 1,
 Quench modes at rounds 63, 64 and 65, across the retention ring boundary; the
 checksums were 301760, 306560 and 308992. The 100/300 samples printed 393280
 and 881728 in every mode.
+
+## Join-cache slot hash
+
+The join cache now chooses its eight slots from the high three bits of a
+64-bit multiplicative hash of the two string addresses. Lookup still compares
+both complete addresses, and the existing budget and collection invalidation
+are unchanged. `JOIN-BITS` defines both the slot count and the extraction
+shift; the multiplier is shared with `scrambled`.
+
+On the 1176 base, with the float-form guard in both images, matching
+100/300-round pinned runs reduced AOT instructions per payload tree from
+10,153.99 to 7,309.68 for churn, and from 12,627.06 to
+12,441.85 for retention. Default fell 106,153.34→106,026.60 and
+147,931.20→147,750.51; no-JIT fell 90,941.99→90,751.29 and
+92,712.02→92,563.92. C stayed 5,673.00 and 5,432.31. Control SHA-256
+`f01927675fdfe8e8959fcc414c144773315d753e39895b206fd00d3e74afe7c4` and
+candidate `482d562dc0f32cceaf251100c6bd812c579cb29f23897b4df61f802abe570a07`
+are both 4,911,104 bytes. The probes matched across the measured modes.
+
+An independent 32-case allocation holdout using this slot mapping improved 30
+cases (4.16% aggregate); two regressed 10.02% and 5.26%. Keep the full-key
+check: the mapping is a bounded cache index, not a collision-free hash.

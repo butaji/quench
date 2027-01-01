@@ -73,7 +73,7 @@
   (rec go (i 0 kept 0)
     (if (< i (load8 SELDOM-COUNT 0))
       (let (n (load2 (+ SELDOM (* 2 i)) 0))
-        (if (& (load4 (fn n) 32) CLOSED)
+        (if (and (& (load4 (fn n) 32) CLOSED) (not (& (fn-notes (fn n)) OWN-ONLY)))
           (do (store2 (+ SELDOM (* 2 kept)) 0 n) (go (+ i 1) (+ kept 1)))
           (do (visit-now n) (go (+ i 1) kept))))
       (store8 SELDOM-COUNT 0 kept))))

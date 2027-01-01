@@ -20,3 +20,10 @@ The broader variants were rejected: removing `rarely` unconditionally failed
 case; accepting any nonnegative `F-INSIDE` regressed `vector-growth` by 1.5%.
 The retained condition uses the exact listed-layout marker and the value-kind
 fact together. Revalidate against the combined hard work and operation gates.
+
+On the merged 362e7d0687 source, an upstream follow-up removed this guard and
+caused the default array-write operation to cross its 7.6M-instruction hard
+regression cap at 8.4M. Restoring the exact listed-layout and value-kind guard
+brought it to 7.4M (4.8 instructions per operation), below the hard cap; the
+5.2M target remains open. The refreshed full suite on this tree passed its
+hard operation checks along with the work and kept-goal checks.

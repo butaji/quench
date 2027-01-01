@@ -14,6 +14,7 @@ Finds the loops of a control flow graph.
 | Dense list element reads | `Vector:each`, `has_some` | `vector-read` |
 | Walk in depth first | `HavlakLoopFinder:do_dfs` | `depth-walk` |
 | A number into a small set | `Set:add`, `Set:contains` | `small-sets` |
+| A number into a published ten-slot set | `Set.new`, `Vector.new(10)`, `Set:add` | `small-sets-eager` |
 | Back edge or not | `HavlakLoopFinder:process_edges` | `edge-kinds` |
 | A map filled and written again | `Dictionary:at_put`, `resize` | `hash-insert` |
 | Objects with a list of one or two | `BasicBlock.new`, `UnionFindNode.new` | `short-lists` |

@@ -12,13 +12,14 @@ import fcntl
 import collections
 import json
 import os
+from pathlib import Path
 import struct
 import subprocess
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from run import FOLDERS, commands, inventory, root, timed
+from run import FOLDERS, commands, inventory, quench_path, root, timed
 sys.path.insert(0, str(root / "bench"))
 from callgrind import run_callgrind
 from operations import instructions
@@ -119,6 +120,8 @@ def show(title, binary, counts):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--code", action="store_true")
+    parser.add_argument("--quench", type=Path,
+                        help="use this Quench executable or target directory instead of building a shared runtime")
     parser.add_argument("--keep", action="store_true")
     parser.add_argument("--build-work", action="store_true", help="count the AOT compiler's Callgrind instructions")
     parser.add_argument("--language", choices=["lua", "js"], default="lua")
@@ -131,7 +134,9 @@ def main():
     out = root / "target/round" / options.language
     table, start = inventory(options.names), time.time()
     out.mkdir(parents=True, exist_ok=True)
-    runtime = build()
+    runtime = build() if options.quench is None else quench_path(options.quench)
+    if not runtime.is_file():
+        parser.error(f"Quench executable not found: {runtime}")
     built = time.time()
     kept = out / "kept.json"
     before = json.loads(kept.read_text()) if kept.exists() else {}
@@ -140,7 +145,7 @@ def main():
         measured = {}
         def count_build(command):
             measured["build-work"] = instructions(command)[0]
-        ways = {mode: ways[0] for mode, ways in commands(name, FOLDERS[table[name]["folder"]], options.language, runtime.parent,
+        ways = {mode: ways[0] for mode, ways in commands(name, FOLDERS[table[name]["folder"]], options.language, runtime,
                                                            count_build if options.build_work else None).items() if mode in MODES}
         answers = {mode: timed(command, 7)[1] for mode, command in ways.items()}
         if len(set(answers.values())) > 1:
