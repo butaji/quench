@@ -18,9 +18,9 @@ System: linux-x86_64. A goal that is met has a +.
 
 | Mode | Against | Time, ms | Speed, goal 2.0x | Start, goal 0.75x | Memory, KB | goal 0.75x |
 | --- | --- | --- | --- | --- | --- | --- |
-| no-jit | Lua 5.5.1, LuaJIT without JIT | 262.7 / 373.9 | 1.42 - | 0.42 + | 1176 / 2460 | 0.48 + |
-| default | LuaJIT | 23.0 / 41.6 | 1.81 - | 0.41 + | 2160 / 2860 | 0.76 - |
-| aot | C++ -O3 | 15.3 / 15.5 | 1.01 - | 0.20 + | 1240 / 3856 | 0.32 + |
+| no-jit | Lua 5.5.1, LuaJIT without JIT | 188.4 / 383.0 | 2.03 + | 0.41 + | 1244 / 2364 | 0.53 + |
+| default | Lua 5.5.1, LuaJIT | 25.0 / 46.2 | 1.85 - | 0.56 + | 1708 / 2364 | 0.72 + |
+| aot | C++ -O3 | 13.1 / 15.3 | 1.17 - | 0.20 + | 1244 / 3840 | 0.32 + |
 
 | Primitive, ns per step | C | aot | default | no-jit | LuaJIT | aot / C |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -33,6 +33,7 @@ System: linux-x86_64. A goal that is met has a +.
 | Mode | Difference | State |
 | --- | --- | --- |
 | no-jit | Two floats were asked for by two comparisons with a constant in memory. Now the float unit answers for both: what is no float gives no number, and so does the result. The copies of the rest that fused steps held for seldom ways are gone (quench 36 KB smaller), which made the room | done: 3 to 4 % fewer instructions, 3 to 5 % faster |
+| no-jit | A field read in front of arithmetic was asked for nil by itself, and the ways that find nothing held registers all through the step. Nil is no fraction either, so the one question at the end of the arithmetic answers for it too, and the other ways stand apart (`run-chain`, `found-out`) | done: `o.k = o.k - a * p.l * b` 60 to 49 instructions, 204.2M to 185.7M, 197.2 to 184.0 ms |
 | aot, default | Two floats are worked out at once | closed, default 23.8 to 19.5 ms |
 | default | Tags of floats in memory: a C loop over the same tagged floats takes 13.1 ms, over plain ones 10.0, ours 14.0 to 14.4 | at its bound, the start is what is left |
 | default | Loops are walked twice while they are compiled. Walked once, NBody gains 3 %, and three other programs lose 2 to 5 % | tried and dropped |

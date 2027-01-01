@@ -67,7 +67,7 @@
 (closed (raw-get (t val) (k val)) val (let (k (key-of k)) (if (int? k) (integer-get t k) (slot-get (field-slot t k)))))
 (apart (lib-rawget (f val) (t val) (k val)) val (raw-get (need-table 1 "rawget" t) k))
 (apart (lib-rawset (f val) (t val) (k val) (w val)) val
-  (let (k (key-of k) v (at-hand w) t (need-table 1 "rawset" t)) (do (raw-put t k v (if (int? k) 0 (field-slot t k))) t)))
+  (let (k (key-of k) v (at-hand w) t (need-table 1 "rawset" t)) (do (raw-put t k v (if (int? k) 0 (field-slot t k))) (if (and (not JS) (= k (loadv ROOTS R-NEWINDEX))) (newindex-comes t)) t)))
 (apart (lib-getmetatable (f val) (v val)) val (let (m (meta v)) (if (= m 0) m (let (own (under m (name-like "__metatable"))) (if (= own 0) m own)))))
 ;; Open: which metatable an object gets is what the facts of a finished program begin with.
 (def (lib-setmetatable (f val) (t val) (m val)) val
@@ -299,7 +299,6 @@
     (store8 ROOTS R-ARG t) (raw-set (loadv ROOTS R-GLOBALS) (argument-name) t)))
 
 (def (fixed-objects from end) (store8 HEAP 72 from) (store8 HEAP 80 end))
-(room FIRST-LUA 8)
 (rooms LIBRARY 24 build-library)   ; the first object behind the texts, the state that a run starts from, its end
 ;; A closed image keeps its objects in place. In an open image they must be
 ;; movable again for the next specialization. Start in the upper half so the
@@ -317,7 +316,8 @@
             (do (fixed-objects objects end) start)))
       (spaces! at SPACE-SIZE start start FIRST-BUDGET 0) (store8 HEAP 0 free) 0)))
 (closed (run-app (l val)) val (do (lua-call-list (loadv ROOTS R-MAIN) l) (val TRUE)))
-(closed (app sp) (do (resumed 0) (lua-main sp 0 run-app)))
+;; A finished program reads only the pages that it needs.
+(closed (app sp) (do (resumed 0) (pages-alone (pointer (& (load8 (fn 0) 56) (- 0 PAGE))) (load8 (fn 0) 8)) (lua-main sp 0 run-app)))
 ;; The names that rules of the language look for often are at hand and have their homes.
 (def (rule-named root home text) (let (k (name-of text)) (do (store2 k 6 home) (store8 ROOTS root k))))
 ;; QX builds the library in the target arena. OWN is scratch until the collector
@@ -333,6 +333,14 @@
     (store8 ROOTS R-NAMES (new-layout 0 410 0)) (reserved-start)
     (store8 ROOTS R-OVERFLOW (list-2 (val FALSE) (str-text "stack overflow")))
     (rule-named R-INDEX INDEX-HOME "__index") (rule-named R-NEWINDEX 2 "__newindex") (rule-named R-EQ (if JS 0 3) (if JS "prototype" "__eq")) (rule-named R-LEN (if JS 1 4) (if JS "length" "__len")) (name-of "__metatable")
+    (store8 ROOTS R-TYPE-NIL (name-of (if JS "undefined" "nil")))
+    (store8 ROOTS R-TYPE-BOOL (name-of "boolean"))
+    (store8 ROOTS R-TYPE-NUM (name-of "number"))
+    (store8 ROOTS R-TYPE-STR (name-of "string"))
+    (store8 ROOTS R-TYPE-TABLE (name-of (if JS "object" "table")))
+    (store8 ROOTS R-TYPE-FN (name-of "function"))
+    (store8 ROOTS R-TYPE-USER (name-of "userdata"))
+    (store8 ROOTS R-TYPE-THREAD (name-of "thread"))
     ;; Only the __index transition must keep its identity across the library and
     ;; user tables. Make it first so it owns the empty layout's shared key array.
     (let (empty (loadv ROOTS R-EMPTY) index (layout-with empty (loadv ROOTS R-INDEX)))

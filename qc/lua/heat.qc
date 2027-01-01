@@ -77,7 +77,7 @@
           (copy8 (+ GIVEN-RANGE (<< (+ i 1) 4)) pp 2)
           (store8 (+ GIVEN (<< (+ i 1) 3)) 0 (if (and (= k K-FN) (!= lay 0)) (| K-FN (<< lay 8)) k))
           (store8 (+ GIVEN-LAYOUT (<< (+ i 1) 3)) 0 (if (= k K-TABLE) lay 0))
-          (if (and (= k K-FN) (>= lay (load8 FIRST-LUA 0))) (sited-rows (fn lay) 0 0))
+          (if (= k K-FN) (program-sited lay))
           (go (+ i 1)))))))
 (def (in-range (v val) lo hi k lay)
   (if (and (= k 0) (= lo LOWEST) (= hi HIGHEST)) 1

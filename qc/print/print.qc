@@ -181,7 +181,7 @@
       (or (>= i rows)
         (let (r (its-row i) op (row-op r) g (callee r))
           (and (!= op 10) (!= op 12) (!= op 14)
-               (or (not g) (do (ensure-fn-num g) (& (fn-notes (fn g)) STILL)) (= g (load8 PRINTED-ID 0)) (throws-after? (+ i 1) rows))
+               (or (not g) (do (ensure-fn-num g) (moves-nothing? g)) (= g (load8 PRINTED-ID 0)) (throws-after? (+ i 1) rows))
                (go (+ i 1))))))))
 
 ;; A plain copy is read at its source while that stays put, and needs no row at all if it does for as long as the copy is read (+ BIT 30).
@@ -236,7 +236,55 @@
 (def (register-of r) (- (load1 (reg-at r) 21) 1))
 (def (memory-of r) (- (load4 (reg-at r) 12) 1))
 (def (owner p) (- (load8 (+ OWNER (* 8 p)) 0) 1))
-(def (set-owner p v) (do (store8 (+ OWNER (* 8 p)) 0 v) (store8 FREE-MASK 0 (if v (& (load8 FREE-MASK 0) (^ (<< 1 p) -1)) (| (load8 FREE-MASK 0) (<< 1 p))))))
+(def (set-owner p v) (do (if v (used-for p (if (> v 0) (or-several (from-cell (- v 1))) -1))) (store8 (+ OWNER (* 8 p)) 0 v) (store8 FREE-MASK 0 (if v (& (load8 FREE-MASK 0) (^ (<< 1 p) -1)) (| (load8 FREE-MASK 0) (<< 1 p))))))
+;; WHAT A CALL LEAVES ALONE. A finished function knows which registers it and all that it calls never write, one bit each. Who calls it keeps his values there:
+;; they needn't go to memory and come back. A function that calls who isn't known leaves none alone.
+;; A word at a fixed address gets the same register in every function, one of CELL-PLACES by its address. Where such a register only ever held that word,
+;; whoever had the word there before the call has it still. So behind the bits stand, for each of these registers, its word's address, 0 if none was there, -1 for several.
+(room USED-HERE 32)
+(room TOO-EARLY 8)     ; a value is alive over a call to who has no code yet: printed again behind him, this one can do better
+(room SPARED-BY (<< 1 21))
+(def (spared-by g) (+ SPARED-BY (* 32 g)))
+(def (uses-places bits) (store8 USED-HERE 0 (| (load8 USED-HERE 0) bits)))
+;; A CONSTANT THAT STEPS HAND ON. A function whose last call goes to who isn't known, as each step of an interpreter does, finds the processor's second constant
+;; in its register and hands it on. Any other function may use the register, and lays the constant there before it calls who may want it.
+(room HALF-KEPT 8)
+(def STARTS-FREELY (<< 1 4))     ; the stack's register is never given away: its bit says that a function asks for no constant
+(def (keeps-half) (load8 HALF-KEPT 0))
+(room HALF-WANTED 32)            ; in each text: does anything behind here, before the function returns, want the constant?
+(def (half-wanted wanted) (do (store8 (+ HALF-WANTED (load8 SIDE 0)) 0 wanted) wanted))
+(def (of-user? n) (and (load8 FIRST-LUA 0) (>= n (load8 FIRST-LUA 0))))     ; no step
+(def (promised? n) (& (load4 (fn n) 32) STARTS-FREE))
+;; Who has no code yet may promise it before.
+(closed (promises? n f)
+  (or (promised? n)
+    (and (or (of-user? n) (not (rec go (i 0) (and (< i (fn-count f)) (or (and (= (callee (row-at (fn-rows f) i)) 0) (last-call f i)) (go (+ i 1)))))))
+      (do (user-note (fn n) STARTS-FREE) 1))))
+(def (half-chosen f)
+  (let (keeps (and HALF-BIT (not (promises? (load8 PRINTED-ID 0) f))))
+    (do (store8 HALF-KEPT 0 keeps) (rec go (side 0) (if (<= side RAREST) (do (store8 (+ HALF-WANTED side) 0 1) (go (+ side 8))))) (if keeps (do (uses-places STARTS-FREELY) (used-for KEEPS-HALF -1))))))
+;; Lays it there for the call of n, 0 if nobody knows who that is.
+(def (half-for n alone)
+  (if (and HALF-BIT (not (keeps-half)) (not (& alone STARTS-FREELY))
+        (not (if (of-user? n) (relocating) n (if (fn-rows (fn n)) (promises? n (fn n)) (promised? n)) 0)))
+    (do (used-for KEEPS-HALF -1) (half-again))))
+(def (left-alone g) (if g (load8 (spared-by g) 0) 0))
+;; The answer's register is written by everyone. Its bit says that no object moves meanwhile.
+(def NOTHING-MOVES (<< 1 RESULT))
+(def (moves-nothing? g) (or (& (fn-notes (fn g)) STILL) (& (left-alone g) NOTHING-MOVES)))
+(def (leaves-alone n final)
+  (rec go (k 0) (if (< k 4) (let (at (+ (spared-by n) (* 8 k)) v (if final (^ (load8 (+ USED-HERE (* 8 k)) 0) (if k 0 -1)) 0)) (do (if (!= (load8 at 0) v) (store8 at 0 v)) (go (+ k 1)))))))
+(def (nth-cell-place k) (& (>> CELL-PLACES (* 8 k)) 255))
+(def (cell-place cell) (nth-cell-place (% (>> cell 3) 3)))
+;; The fixed address that register r was loaded from, or 0.
+(def (from-cell r)
+  (let (at (if (made-once r) (made-row r) -1) row (its-row at))
+    (if (and (>= at 0) (or (= (row-op row) 19) (= (row-op row) 39)) (fixed (row-a row))) (+ (constant-of (row-a row)) (row-b row)) 0)))
+(def (or-several cell) (if cell cell -1))
+(def (holds-too k cell) (if cell (let (at (+ USED-HERE 8 (* 8 k)) old (load8 at 0)) (store8 at 0 (if (or (= old 0) (= old cell)) cell -1)))))
+(def (used-for p cell)
+  (uses-places (<< 1 p))
+  (rec go (k 0) (if (< k 3) (if (= p (nth-cell-place k)) (holds-too k cell) (go (+ k 1))))))
 (def (used-at p) (if (< p VALUES) (+ NATIVE-USED (- p NATIVE)) (+ VALUES-USED (- p VALUES))))
 (def (lives-now r)
   (if (not (alive r))
@@ -281,11 +329,23 @@
               (store8 NATIVE-TOP 0 (max (load8 NATIVE-TOP 0) (+ (- p NATIVE) 2))) p)))
     (let (from (if (and (= (its-kind r) VAL) (not (load8 NO-GC 0))) VALUES NATIVE) had (- (load4 (reg-at r) 16) 1)) (if (and (>= had from) (not (load1 (used-at had) 0))) (give-memory r had) (rec go (p from) (if (load1 (used-at p) 0) (go (+ p 1)) (give-memory r p)))))))
 ;; Copy the answer before reloading any value that lives in RESULT across the call.
-(closed (to-memory d)
+;; SPARE: the registers that the call of G leaves alone. MOVES: it may move objects.
+(room STAYS-PUT 8)
+(def (word-stays? r p g)
+  (let (cell (from-cell r))
+    (and cell (= p (cell-place cell)) (= (load8 (+ (spared-by g) 8 (* 8 (% (>> cell 3) 3))) 0) cell) (>= (remat-row r (load8 ROW-AT-HAND 0)) 0)
+      (do (store8 STAYS-PUT 0 (| (load8 STAYS-PUT 0) (<< 1 p))) 1))))
+(def (stays-over r p spare moves g)
+  (and g (left-alone g) (not (slp-paired? r)) (not (and moves (= (its-kind r) VAL)))
+    (or (& (>> spare p) 1) (word-stays? r p g)
+      ;; One load brings it back: no register is moved for that.
+      (let (q (if (and (from-cell r) (>= (remat-row r (load8 ROW-AT-HAND 0)) 0)) -1 (free-in (& (choices (its-kind r)) spare)))) (and (>= q 0) (do (no-register r) (stands-in r q) (copy-place p q) 1))))))
+(closed (to-memory d spare moves g)
+  (store8 STAYS-PUT 0 spare)
   (let (ci (load8 ROW-AT-HAND 0))
     (rec rem (i 0)
       (if (< i (load8 ALIVE-COUNT 0))
-        (let (r (nth-alive i) at (if (and (!= r d) (>= (register-of r) 0)) (remat-row r ci) -1))
+        (let (r (nth-alive i) p (if (= r d) -1 (register-of r)) at (if (and (>= p 0) (not (stays-over r p spare moves g))) (remat-row r ci) -1))
           (if (and (>= at 0) (fixed (row-a (its-row at))))
             (let (row (its-row at)) (do (print-load (row-op row) r (row-a row) (row-b row) at) (rem i)))
             (rem (+ i 1)))))))
@@ -293,7 +353,7 @@
     (rec go (i 0)
       (if (< i n)
         (let (r (nth-alive i) p (if (= d r) -1 (register-of r)))
-          (if (< p 0) (go (+ i 1))
+          (if (or (< p 0) (& (>> (load8 STAYS-PUT 0) p) 1)) (go (+ i 1))
             (let (m (its-memory r))
               (no-register r)
               (if (not (rec find (j (+ i 1))
@@ -309,7 +369,7 @@
 ;; A register for a value of this kind: HINT if it is free, one that is free and not in AVOID, any that is free, or the one whose value
 ;; is needed again last, but none of LOCKED; that value is loaded again behind the row at hand.
 ;; Each register bank has FLOATS places. The first two float registers are scratch.
-(def (choices kind) (if (= kind NUM) FREE-FLOATS FREE-WORDS))
+(def (choices kind) (if (= kind NUM) FREE-FLOATS (keeps-half) (& FREE-WORDS (^ HALF-BIT -1)) FREE-WORDS))
 ;; The registers that the other way of an `if`, printed already, or a loop has at its start: what only this way makes keeps clear of them, or it stands in the
 ;; way of what both need.
 (room ELSEWHERE 8)
@@ -420,11 +480,11 @@
         (if (class p) (vload-far p v) (load-word p v))
         (set-owner p 0) (go (+ i 1)))))
   (store8 FIXED-COUNT 0 old))
-(def (reload-fixed)
+(def (reload-fixed spare)
   (rec go (i 0)
     (if (< i (load8 FIXED-COUNT 0))
       (let (e (fixed-entry i) p (load8 e 8) v (load8 e 0))
-        (if (class p) (vload-far p v) (load-word p v))
+        (if (& (>> spare p) 1) 0 (class p) (vload-far p v) (load-word p v))
         (go (+ i 1))))))
 ;; The place in which the row at hand finds r. SCRATCH: it has no register of the class that is needed; (ready r p scratch), printed in
 ;; front of the row, brings it there.
@@ -434,7 +494,7 @@
       (let (p (fixed-place (constant-of r) (class scratch))) (if (>= p 0) p scratch))
       (= (slp-role r) 2)
       (do (find-place (slp-owner r) FLOATS -1 avoid locked) scratch)
-      (let (p (register-of r) p (if (>= p 0) (touch p) (let (had (liked r) p (pick (its-kind r) (if (and (>= had 0) (= (owner had) -1) (not (& (>> avoid had) 1))) had hint) avoid locked)) (give-register r p) p)))
+      (let (p (register-of r) p (if (>= p 0) (touch p) (let (had (if (and (>= hint 0) (from-cell r)) -1 (liked r)) p (pick (its-kind r) (if (and (>= had 0) (= (owner had) -1) (not (& (>> avoid had) 1))) had hint) avoid locked)) (give-register r p) p)))
         (if (= (class p) (class scratch)) p scratch))))
 (def (ready r p scratch)
   (if (!= p scratch) 0
@@ -539,7 +599,7 @@
         (let (e (kept-value mine i) r (kept-register e) p (register-in e) m (memory-in e))
           (let (new (not (alive r)))
             (do (if (and (< (register-of r) 0) (or (and (>= p 0) (or new more)) (and rare new (>= m 0) (not (& (load4 (fn (load8 PRINTED-ID 0)) 32) DEFER-FLAGS)))))
-                  (let (q (if (and (>= p 0) (= (owner p) -1)) p (free-in (choices (its-kind r))))) (if (>= q 0) (give-register r q))))
+                  (let (q (if (and (>= p 0) (= (owner p) -1) (& (>> (choices (its-kind r)) p) 1)) p (free-in (choices (its-kind r))))) (if (>= q 0) (give-register r q))))
                 (if (and new (not (and rare (>= (register-of r) 0)))) (if (and (>= m 0) (not (load1 (used-at m) 0))) (give-memory r m)
                           (< (register-of r) 0) (its-memory r)))))
           (let (from (if (>= (register-of r) 0) (register-of r) (memory-of r)))
@@ -589,7 +649,7 @@
 (def (passed-over r to bits)
   (if (= r NONE) 0
     (fixed r) (let (v (constant-of r) fr (fixed-reg v)) (if (>= fr 0) (copy-place to fr) (load-word to v)))
-    (and (< (register-of r) 0) (!= (its-kind r) NUM) (& (>> FREE-WORDS to) 1) (= (owner to) -1)) (stands-in r to)
+    (and (< (register-of r) 0) (!= (its-kind r) NUM) (& (>> (choices INT) to) 1) (= (owner to) -1)) (stands-in r to)
     (do (find-place r RAX -1 bits bits) (copy-place to (register-of r)))))
 (rare (argument-of i k) (let (r (its-row (+ i 1 (/ k 3)))) (case (% k 3) 0 (row-d r) 1 (row-a r) (row-b r))))
 (rare (pass-all i n place bits)
@@ -615,44 +675,54 @@
             (if (= (owner (argument-place k)) -1) (stands-in base (argument-place k)))))))))
 (closed (call-by-record i p tail)
   (do (if tail (passed-base i p))
-      (choose-address p CODE-WORD i ARGUMENT-BITS)
+      (choose-address p CODE-WORD i (| ARGUMENT-BITS HALF-BIT))
       (let (used (| (word-bit (load8 MEMORY 0)) (word-bit (load8 MEMORY 8))))
-        (do (if tail (call-memory 4) (stepped call-memory 2))
+        (do (if (and (& used HALF-BIT) (not (keeps-half))) (do (if tail (call-answer 4) (stepped call-answer 2)) (half-for 0 0) (answer-loaded))
+              (do (if tail (call-memory 4) (stepped call-memory 2)) (half-for 0 0)))
             (address-ready)
             (pass-all i (row-b (its-row i)) argument-place (| ARGUMENT-BITS used))))))
 (def (word-bit p) (if (= p NOWHERE) 0 (bit p)))
 
 (closed (print-call i tail)
-  (let (r (its-row i) op (row-op r) d (row-d r))
-    (if (not tail) (to-memory d))
-    (if (not tail) (reload-fixed))
+  (let (r (its-row i) op (row-op r) d (row-d r) g (callee r) alone (left-alone g)
+        given (rec go (k (if g (fn-params (fn g)) 0) bits 0) (if k (go (- k 1) (| bits (<< 1 (argument-place (- k 1))))) bits)) spare (& alone (^ (| given NOTHING-MOVES) -1)))
+    (uses-places (^ (| spare NOTHING-MOVES STARTS-FREELY) -1))
+    (rec go (k 0) (if (< k 3) (do (holds-too k (if alone (load8 (+ (spared-by g) 8 (* 8 k)) 0) -1)) (go (+ k 1)))))
+    (if (and g (not tail) (not (reached-block g)) (> (load8 ALIVE-COUNT 0) (!= (alive d) 0))) (store8 TOO-EARLY 0 1))
+    (if (not tail) (to-memory d spare (not (moves-nothing? g)) g))
+    (if (not tail) (reload-fixed spare))
+    (if (and (keeps-half) (not tail) (not (& alone HALF-BIT)) (load8 (+ HALF-WANTED (load8 SIDE 0)) 0)) (half-again))
+    (half-wanted 1)
     (if (>= op FIRST-OWN)
         (let (n (do (ensure-fn-num op) (fn-params (fn op))))
           (if tail (jump-near op) (stepped call-near op))
+          (half-for op alone)
           (if (> n 0) (passed-over (row-a r) (argument-place 0) ARGUMENT-BITS))
           (if (> n 1) (passed-over (row-b r) (argument-place 1) ARGUMENT-BITS))
           (if (> n 2) (passed-over d (argument-place 2) ARGUMENT-BITS)))
-      (= op 9) (do (if tail (jump-near (row-a r)) (stepped call-near (row-a r))) (pass-all i (row-b r) argument-place ARGUMENT-BITS))
-      (fixed (row-a r)) (let (n (constant-of (row-a r))) (if tail (call-place 4 n) (stepped call-known n)) (pass-all i (row-b r) argument-place ARGUMENT-BITS))
+      (= op 9) (do (if tail (jump-near (row-a r)) (stepped call-near (row-a r))) (half-for (row-a r) alone) (pass-all i (row-b r) argument-place ARGUMENT-BITS))
+      (fixed (row-a r)) (let (n (constant-of (row-a r))) (if tail (call-place 4 n) (stepped call-known n)) (half-for 0 0) (pass-all i (row-b r) argument-place ARGUMENT-BITS))
       (!= (record-of (row-a r) i) NONE) (call-by-record i (record-of (row-a r) i) tail)
       (not (& ARGUMENT-BITS (bit-of (row-a r))))
-        (let (a (row-a r) p (find-place a RAX -1 ARGUMENT-BITS ARGUMENT-BITS))
-          (do (if tail (call-table 4 p) (stepped call-far p)) (ready a p RAX) (pass-all i (row-b r) argument-place (| ARGUMENT-BITS (bit p)))))
-      (do (call-table 4 CALL-INDEX)
+        (let (a (row-a r) p (find-place a RAX -1 (| ARGUMENT-BITS HALF-BIT) ARGUMENT-BITS) to (if (& (bit p) HALF-BIT) RAX p))
+          (do (if tail (call-table 4 to) (stepped call-far to)) (half-for 0 0) (copy-place to p) (ready a p RAX) (pass-all i (row-b r) argument-place (| ARGUMENT-BITS (bit p)))))
+      (do (call-table 4 CALL-INDEX) (half-for 0 0)
           (passed-over (row-a r) CALL-INDEX ARGUMENT-BITS)
           (pass-all i (row-b r) argument-place (| ARGUMENT-BITS (bit CALL-INDEX)))))))
 
 (closed (print-system i)
   (let (r (its-row i))
-    (to-memory (row-d r))
+    (uses-places -1) (to-memory (row-d r) 0 1 0)
     (system-instruction i)
     (pass-all i (row-b r) system-place SYSTEM-BITS)))
 
 ;; The function's record 0 holds at 16 the stack at the innermost `catch`: where to go on, r15, the catch around it.
 (def (print-catch r)
   (do
-    (to-memory (row-d r))
+    (uses-places -1) (to-memory (row-d r) 0 1 0)
+    (if (keeps-half) (half-again))
     (stepped catch-call 0)
+    (half-for 0 0)
     (passed-over (row-a r) CALL-INDEX ARGUMENT-BITS)
     (passed-over (row-b r) (argument-place 0) ARGUMENT-BITS)))
 (def (whole-test op) (u< (- op 36) 3))
@@ -774,7 +844,7 @@
       (ready a p RAX))))
 
 (def (print-return v)
-  (do (return-instruction)
+  (do (half-wanted 0) (return-instruction)
       (if (load8 FRAMED 0) (restore-values))
       (passed-over v RESULT 0)))
 
@@ -1417,7 +1487,7 @@
         (rec go (r 0 read 64)       ; what it reads comes first, and most often before all
           (if (= r (fn-registers f)) (if read (go 0 (>> read 2)))
             (do (if (and (>= (load1 (reg-at r) 23) read) (or read (not (load1 (reg-at r) 23))) (wanted-in r open end))
-                  (let (had (liked r) p (if (and (< read 2) (<= (free-count (its-kind r) (if (= (its-kind r) NUM) floats words)) 0)) -1 (and (>= had 0) (= (owner had) -1)) had (free-in (& (choices (its-kind r)) (^ SPARE-WORDS -1)))))
+                  (let (had (liked r) p (if (and (< read 2) (<= (free-count (its-kind r) (if (= (its-kind r) NUM) floats words)) 0)) -1 (and (>= had 0) (= (owner had) -1) (& (>> (choices (its-kind r)) had) 1)) had (free-in (& (choices (its-kind r)) (^ SPARE-WORDS -1)))))
                     (if (>= p 0) (do (give-register r p) (if (not (made-once r)) (no-memory r) (& (opener open) MAY-CALL) (its-memory r))) (its-memory r))))
                 (go (+ r 1) read)))))
       (store8 FIXED-SAFE 0 (loop-calls (+ open 1) end 0))
@@ -1464,7 +1534,7 @@
     (if (and (= (load8 SIDE 0) 0) (< k AGAIN-LIMIT) (> n first) (< n MOST-NOTES) (= (note-end notes) last) (always-taken? notes) (= (note-to notes) h))
       (let (test (- n 1) c (- (note-end test) h) j (note-to test) e (- last (note-size notes)))
         (if (not (load8 PRINTED-ONCE 0))
-          (if (and (not (always-taken? test)) (<= (note-size test) 4) (<= c MOST-AGAIN) (>= j (note-end test)) (< j e) (< (+ (- e j) c) 128) (stay-short? e c first n))
+          (if (and (not (always-taken? test)) (<= (note-size test) 6) (<= c MOST-AGAIN) (>= j (note-end test)) (< j e) (< (+ (- e j) c) 128) (stay-short? e c first n))
             (put-into k AGAIN-AT) (take-out k AGAIN-AT)))
         (if (in-set AGAIN-AT k) (tests-again-at h e c j first waits top))))))
 ;; For a short scan, repeat the entire path from J through the copied test.
@@ -1515,6 +1585,17 @@
 (room BAD-STARTS 8) (room RESTS 8)
 (def (note-end i) (load8 (+ JUMP-NOTES (* 16 i)) 0))
 (def (note-to i) (let (at (label-at (>> (load4 (+ JUMP-NOTES (* 16 i)) 8) 1))) (if (and at (= (text-with at) 0)) at 0)))
+;; The text of the ways that call something lies right behind the usual one: there stands what was printed at P.
+(def (as-laid p) (if (= (text-with p) CALLING) (+ (text-end 0) (- p (load8 (+ TEXT-AT CALLING) 0))) p))
+(def (laid-to i) (let (at (label-at (>> (load4 (+ JUMP-NOTES (* 16 i)) 8) 1))) (if (and at (<= (text-with at) CALLING)) (as-laid at) 0)))
+;; The notes of both texts in one row, from the last jump to the first. Gives how many.
+(def (all-notes n m)
+  (if (and m (<= (+ n m) MOST-NOTES))
+    (let (mark (load8 OWN-AT 0) all (own (* 16 (+ n m))))
+      (rec go (i 0) (if (< i m) (let (p (+ JUMP-NOTES (* 16 (- MOST-NOTES i 1))) q (+ all (* 16 i))) (do (store8 q 0 (as-laid (load8 p 0))) (store8 q 8 (load8 p 8)) (go (+ i 1))))))
+      (copy8 (+ all (* 16 m)) JUMP-NOTES (* 2 n)) (copy8 JUMP-NOTES all (* 2 (+ n m)))
+      (store8 OWN-AT 0 mark)))
+  (+ n m))
 ;; The first jump that ends behind AT: they are noted from the last to the first.
 (def (jump-behind at n) (rec go (lo 0 hi n) (if (= lo hi) (- lo 1) (let (k (/ (+ lo hi) 2)) (if (> (note-end k) at) (go (+ k 1) hi) (go lo k))))))
 ;; The cost changes only when an endpoint crosses a boundary. Round each
@@ -1538,9 +1619,10 @@
   (clear-bytes ORDER (* 8 n))
   (rec go (i 0 depth 0)
     (if (< i n)
-      (let (end (note-end i) to (note-to i) k (if to (jump-behind to n) -1)
-            depth (+ depth (>= k i)) w (<< 1 (* 3 (min depth 4))))
-        (if (>= k i) (let (p (nth ORDER k)) (store8 p 0 (+ (load8 p 0) 1))))
+      (let (end (note-end i) to (laid-to i) k (if to (jump-behind to n) -1)
+            behind (< i (load8 NOTED 8)) round (and (>= k i) (or (not behind) (<= (- end to) (<< 1 LINE-SHIFT))))   ; of the ways that call something only loops count that one line can hold
+            depth (+ depth round) w (if (and behind (= depth 0)) 0 (<< 1 (* 3 (min depth 4)))))
+        (if round (let (p (nth ORDER k)) (store8 p 0 (+ (load8 p 0) 1))))
         (run-from to k w)
         (run-from (- end (load4 (+ JUMP-NOTES (* 16 i)) 12)) i w)   ; a jump that lies across a line itself costs more
         (if (not (always-taken? i)) (run-from end (- i 1) w))
@@ -1610,7 +1692,7 @@
             v (if (= op 0) (load8 (+ (fn-constants f) (* 8 (pool-place r))) 0) (and (= op 24) (fixed (row-a r)) (fixed (row-b r))) (+ (constant-of (row-a r)) (constant-of (row-b r))) 0)
             k (- v (fn FIRST-OWN)))
         (if (u< k (* FN (- (made) FIRST-OWN))) (let (g (+ FIRST-OWN (/ k FN)) to (fn g)) (do (ensure-fn-num g) (if (or (fn-count to) (fn-code to)) (needs b 0 TO-VALUE g))))   ; the place where records begin names nobody
-          (and (u< (- v FIRST-OWN) (- limit FIRST-OWN)) (do (ensure-fn-num v) (if source (and (fn-rows (fn v)) (not (fn-facts (fn v)))) (or (& (fn-notes (fn v)) VALUE) (entry-only? (fn v))))) (or (load1 (reg-at (row-d r)) 23) (& (fn-notes (fn v)) FAMILY))) (needs b 0 TO-VALUE v))
+          (and (u< (- v FIRST-OWN) (- limit FIRST-OWN)) (do (ensure-fn-num v) (if source (and (>= v (load8 FIRST-LUA 0)) (fn-rows (fn v)) (not (fn-facts (fn v)))) (or (& (fn-notes (fn v)) VALUE) (entry-only? (fn v))))) (or (load1 (reg-at (row-d r)) 23) (& (fn-notes (fn v)) FAMILY))) (needs b 0 TO-VALUE v))
         (go (+ i 1))))))
 
 ;; Calls stay with their block until its final placement.
@@ -1691,15 +1773,17 @@
     (store8 PRINTED-FN 0 PRINTED-ROWS) (copy8 PRINTED-ROWS (fn-rows f) rows)
     (store8 PRINTED-FN 16 PRINTED-FACTS) (copy8 PRINTED-FACTS (fn-facts f) (fn-registers f))
     (clear-bytes REG (<< (fn-registers f) 5))
-    (promote-floats 0)
+    (promote-floats 0) (clear-bytes USED-HERE 40) (half-chosen f)
     (rec go (side 0) (if (<= side RAREST) (do (store8 (+ LABEL-AT side) 0 0) (store8 (+ TEXT-AT side) 0 (text-end side)) (go (+ side 8))))) (store8 SIDE 0 0)
-    (store8 LABEL-COUNT 0 0) (store8 AGAIN-COUNT 0 0) (store8 WAITING-COUNT 0 0) (store8 JUMPS 0 0) (store8 NOTED 0 0) (store8 KEPT-AT 0 0) (store8 FRESH-BYTES 0 0) (store8 LR-STEP 0 0) (store8 R15-SHIFT 0 0) (store8 FRAMED 0 0) (store8 NO-GC 0 0) (store8 BEGIN-COUNT 0 0) (store8 STATES-AT 0 0) (store8 NATIVE-TOP 0 0) (store8 VALUES-TOP 0 0) (store8 FREE-MASK 0 -1) (store8 KNOWS-COUNT 0 0) (store8 VEC-REG 0 0) (store8 VEC-ROW 0 0)
+    (store8 LABEL-COUNT 0 0) (store8 AGAIN-COUNT 0 0) (store8 WAITING-COUNT 0 0) (store8 JUMPS 0 0) (store8 NOTED 0 0) (store8 NOTED 8 0) (store8 KEPT-AT 0 0) (store8 FRESH-BYTES 0 0) (store8 LR-STEP 0 0) (store8 R15-SHIFT 0 0) (store8 FRAMED 0 0) (store8 NO-GC 0 0) (store8 BEGIN-COUNT 0 0) (store8 STATES-AT 0 0) (store8 NATIVE-TOP 0 0) (store8 VALUES-TOP 0 0) (store8 FREE-MASK 0 -1) (store8 KNOWS-COUNT 0 0) (store8 VEC-REG 0 0) (store8 VEC-ROW 0 0)
     (clear-bytes ROW-INFO (<< (+ rows 1) 3))
     (mark-booleans rows (fn-registers f))
     (rec go (r 0) (if (< r params) (do (if (!= (its-kind r) NUM) (store1 (reg-at r) 22 (+ (argument-place r) 1))) (go (+ r 1)))))
     (rec go (k 0) (if (and (> LANES 1) (< k (load8 LANED 8))) (do (label) (go (+ k 1)))))
     (shape rows source)
+    (rec go (r params) (if (< r (fn-registers f)) (let (cell (from-cell r)) (do (if (and cell (& (>> (choices INT) (cell-place cell)) 1)) (store1 (reg-at r) 22 (+ (cell-place cell) 1))) (go (+ r 1))))))
     (store8 NO-GC 0 (no-gc-fn? rows))
+    (if (not (load8 NO-GC 0)) (uses-places NOTHING-MOVES))
     (read-at-source rows)
     (if (has-slp) (slp-find rows (fn-registers f)))
     (scan-returns rows)
@@ -1721,7 +1805,7 @@
     (emit-fixed 0)
     (if (load8 FRAMED 0) (save-values))
     (if (u< (- (load8 LABEL-AT 0) (here-at)) REST-BYTES) (rest-here))
-    (choose-start (load8 NOTED 0))
+    (choose-start (all-notes (load8 NOTED 0) (load8 NOTED 8)))
     (store8 SIDE 0 RAREST)
     (rec go (k 0) (if (and (> LANES 1) (< k (load8 LANED 8))) (do (print-lanes (fn (+ (load8 LANED 0) k)) k) (go (+ k 1)))))
     (store8 SIDE 0 0)

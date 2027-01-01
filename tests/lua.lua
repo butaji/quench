@@ -904,3 +904,59 @@ do
   local function each(t) for i = 1, 2 do local f = t[i] f(i) end end
   assert(not pcall(each, {function(x) return x end}))
 end
+do -- == with a literal that is equal to nothing but itself, on either side and with every kind of value
+  local seen = {}
+  for i, x in ipairs({"a", "ab", "", 0, 0/0, true, false, {}, print, n = 0}) do
+    seen[i] = ("a" == x and 1 or 0) + (x ~= "a" and 2 or 0) + (true == x and 4 or 0) + (x == false and 8 or 0) + (nil == x and 16 or 0) + ("" == x and 32 or 0)
+    if x == "a" then assert(i == 1) elseif "ab" == x then assert(i == 2) elseif false == x then assert(i == 7) end
+  end
+  assert(table.concat(seen, " ") == "1 2 34 2 2 6 10 2 2" and not (setmetatable({}, {__eq = function() return true end}) == "a"))
+end
+do -- a name read in front of arithmetic that finds nothing in the table: the metatable is asked once, and nil fails as ever
+  local asked = 0
+  local meta = {__index = function(t, k) asked = asked + 1 if k == "far" then return 2.5 end end}
+  local function kind(l) local t = {k = 1.5, l = l} t.far = 1.5 return t end
+  local function steps(o, p, a, b)
+    o.k = o.k - a * p.far * b
+    o.k = o.k + a * p.far * b
+    o.k = o.k + a * p.far
+    return p.far * a * b + p.far
+  end
+  local near, o = kind(1), kind(2)
+  for i = 1, 50 do assert(steps(o, near, 0.5, 2.5) == 1.5 * 0.5 * 2.5 + 1.5) end
+  local function met(v) local t = setmetatable(kind(3), meta) t.far = v return t end
+  assert(asked == 0 and steps(o, met(nil), 0.5, 2.5) == 2.5 * 0.5 * 2.5 + 2.5 and asked == 5)
+  assert(steps(o, met(3), 0.5, 2.5) == 3 * 0.5 * 2.5 + 3 and steps(o, met("3"), 0.5, 2.5) == 3 * 0.5 * 2.5 + 3 and steps(o, met(2), 3, 4) == 26 and asked == 5)
+  local none = kind(4) none.far = nil
+  local k = o.k
+  local ok, text = pcall(steps, o, none, 0.5, 2.5)
+  assert(not ok and text:find("nil") and o.k == k, text)
+  assert(0/0 ~= steps(o, met(0/0), 0.5, 2.5) and asked == 5)
+end
+do -- a function that calls itself with its other arguments changed, and ends by calling another one: near the end and beyond it
+  local moves, wrong = 0, 0
+  local top = {{}, {}, {}}
+  local function move(from, to)
+    local d = table.remove(top[from])
+    if top[to][#top[to]] and top[to][#top[to]] < d then wrong = wrong + 1 end
+    top[to][#top[to] + 1] = d
+    moves = moves + 1
+  end
+  local function disks(n, from, to)
+    if n == 1 then move(from, to)
+    else
+      local other = 6 - from - to
+      disks(n - 1, from, other) move(from, to) disks(n - 1, other, to)
+    end
+  end
+  for n = 1, 9 do
+    for i = n, 1, -1 do top[1][#top[1] + 1] = i end
+    moves = 0
+    disks(n, 1, 3) disks(n, 3, 2)
+    assert(moves == 2 * (2 ^ n - 1) and wrong == 0 and #top[2] == n and top[2][n] == 1)
+    top[2] = {}
+  end
+  local function down(n, a, b) if n <= 0 then move(1, 1) return a - b end return down(n - 1, 6 - a - b, a) + down(n - 2, b, 6 - a - b) end
+  top[1] = {1}
+  assert(down(-3, 1, 2) == -1 and down(2, 1, 2) == down(2, 1, 2) and down(6.5, 1, 2) == down(7, 1, 2))
+end

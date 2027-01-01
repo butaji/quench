@@ -38,7 +38,7 @@
 (def (indexed-store? f i) (= (row-op (row-at (fn-rows f) i)) lua-set-index))
 (def (list-once-ended? x) (let (e (example x)) (and (!= e NO-EXAMPLE) (call (load8 EXAMPLES 0) e) (table? (val e)) (list-says? (val e) EMPTIED))))
 (ahead (fraction-now? x)
-  (if (formed x) (= (made-b x) num-val) (= (| (being x) 1) (| (of-form num-val) 1)) 1 (load8 EXAMPLES 0) (let (e (example x)) (and (!= e NO-EXAMPLE) (float? (val e)))) 0))
+  (if (formed x) (= (made-b x) num-val) (= (| (being x) 1) (| (of-form num-val) 1)) 1 (load8 EXAMPLES 0) (let (e (example x)) (or (= (being x) SOME-FORM) (and (!= e NO-EXAMPLE) (float? (val e))))) 0))
 (def (exact-float-key? x)
   (and (formed x) (= (made-b x) num-val)
        (let (y (made-a x) y (if (= (made-op y) 1) (made-a y) y))
@@ -54,15 +54,16 @@
             (and (= op 9) (= (row-a r) str-part) (= (row-d r) x) (< (+ i 1) end) (= (row-op (row (+ i 1))) O-ARGS))
               (let (a (row (+ i 1))) (case k 3 (const 1 INT) 0 (row-d a) 1 (row-a a) (row-b a)))
             (go (- i 1) depth)))))))
+;; The site of a name has learnt what it was left for: the next code knows it and may leave again, until all of the function has settled.
 (closed (left-before? n f r g x)
   (let (site (site-before f r))
     (if (or (and (= n 0) (or (= g beside) (= g set-beyond) (= g list-ends)) (some-row f 0 indexed-store?)) (and site (!= g nameless) (not (usual? site))) (settled-down? (if n n (load8 OSR-OF 0)) g)) 1
-      (or (left-marked? (left-row f r g) g) (left-marked? (fn-rows f) g) (and (or (= g beside) (= g index-missed)) (left-marked? (row-walked f r) beside)) (and (= g list-ends) (list-once-ended? x) (do (left-marked r g) 1))))))
+      (or (and (not (and site (= g index-learnt))) (left-marked? (left-row f r g) g)) (left-marked? (fn-rows f) g) (and (or (= g beside) (= g index-missed)) (left-marked? (row-walked f r) beside)) (and (= g list-ends) (list-once-ended? x) (do (left-marked r g) 1))))))
 ;; Nothing stands under a name: code that doesn't answer nil by itself there yet will do so. If it did, this was a rarer case, which is kept.
 (def FIRST-NIL 1)
 (def (left-for f r g) (let (site (if (= g nameless) (site-before f r) 0)) (if (and site (not (& (load1 site 20) NIL-MET))) FIRST-NIL (max g 0))))
 ;; 2: also what isn't called but opened everywhere else, since there more is known behind it: the usual ways of an operation stand before it.
-(def (leaves? g) (case g (arith arith-meta index-missed less for-first-other) 2 (int-val index-behind index-learnt nameless set-learnt enters-other index-behind-meta set-further set-other len-other index-other beside list-ends no-index boxed-int arith-fails meta-call-2 text-number no-function set-field index-non-int fills-far set-beyond last-whole tables-equal less-fails beyond-index js-add-str js-times-float js-mod-other) 1 0))
+(def (leaves? g) (case g (arith arith-meta index-missed less for-first-other) 2 (int-val index-behind index-learnt nameless set-learnt enters-other index-behind-meta set-further set-other len-other index-other beside list-ends no-index boxed-int arith-fails meta-call-2 text-number no-function set-field index-non-int fills-far set-beyond last-whole tables-equal less-fails beyond-index js-add-str js-times-float js-mod-other js-float) 1 0))
 (def (row-act t) (if (or (not t) (u< (- (act-fn t) (fn (+ ROW-READERS 0))) (* (+ ROW-KINDS 1) FN))) t (row-act (load8 t 24))))
 (def (run-act t) (if (or (not t) (= (act-fn t) (fn execute))) t (run-act (load8 t 24))))
 (def (act-behind t) (let (e (run-act t)) (if e (row-act (load8 e 24)) 0)))
@@ -102,11 +103,15 @@
 (closed (leave-way t g asked)
   (let (u (row-act t) n (load8 LIVE-FN 0))
     (if (or (not (or (< g 0) (>= (leaves? g) (max asked 1)))) (and (or (= g arith) (= g less)) (mixed-here? t u g)) (and (= g js-add-str) (str-here? t)) (not u) (not (leavable? u 0)) (left-before? n (bound-to u) (pointer (lo (value-of u 0))) (max g 0) (value-of t 0))) 0
-      (if asked 1 (let (work (load8 WORK 0) many (left-at u 0) d (fresh-register VAL) args (space 16))
+      (if asked 1 (let (work (load8 WORK 0) many (left-at u 0) d (fresh-register VAL 7) args (space 16))
         (store8 args 0 (written-as (int-const (- many 1)) INT)) (store8 args 8 (written-as (int-const (| (<< (left-for (bound-to u) (pointer (lo (value-of u 0))) g) 40) (if n (| n (<< (newest n) 16)) 0))) INT))
         (put 9 d leave-code 2) (put-args args 2)
         (store8 WORK 0 work)
         d)))))
+;; The object that the usual way of row R didn't serve is the same in all rows that do this to register A: none of them leaves for it once more.
+(closed (same-left f r g i)
+  (if (< i (fn-count f))
+    (let (q (row-at (fn-rows f) i)) (do (if (and (= (row-op q) (row-op r)) (= (row-a q) (row-a r))) (left-marked q g)) (same-left f r g (+ i (row-width q)))))))
 ;; BY: the function, which code of it has left, and for which operation. Many calls of it may still go on in code that was replaced since: they say nothing against the newest.
 (def (left-note f r by)
   (let (n (& by 65535)) (if (or (= n 0) (compiled? n)) (left-counted f r n (>> by 40) (and n (= (& (>> by 16) 0xffffff) (newest n)))))))
@@ -124,7 +129,7 @@
   (if (= (row-op (- r ROW)) 5) (left-marked (- r ROW) g))
   ;; A name's site and the row that asks it are one step.
   (if (= g FIRST-NIL) (nil-met! (row-at (fn-constants f) (pool-place r)))
-    (do (left-marked (left-row f (if (= (row-op r) O-SITE) (+ r ROW) r) g) g)
+    (do (let (r (if (= (row-op r) O-SITE) (+ r ROW) r)) (do (left-marked (left-row f r g) g) (same-left f r g 0)))
         (let (cn (if n n (left-outmost)))
           (if (and cn (or (not n) counts) (not (= g index-behind))
                    (or (> (load8 (prof cn) COST-SO-FAR) SETTLE-AT)

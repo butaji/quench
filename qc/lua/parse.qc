@@ -125,9 +125,10 @@
 
 ;; Such a copy was for nothing if no row behind it writes the variable. The one that takes it asks, when all that comes between is there: then the row goes, and
 ;; what it takes is the variable. A copy that was read before stays.
-(rare (uncopied t) (if (and JS (>= t (g F-FRESH)) (load4 (copy-note t) 0)) (copy-undone t) t))
-(closed (copy-undone t)
-  (rec go (i (- (min (row-count) (load4 (copy-note t) 0)) 1))
+(rare (uncopied t) (if (and JS (>= t (g F-FRESH)) (load4 (copy-note t) 0)) (copy-undone t (let (at (load4 (copy-note t) 0)) (do (store4 (copy-note t) 0 0) at))) t))
+;; The note is gone once it was asked: one answer stands until the next copy.
+(closed (copy-undone t at)
+  (rec go (i (- (min (row-count) at) 1))
     (let (r (row-of i))
       (if (< i 0) t
         (and (= (row-d r) t) (writes (row-op r)))
@@ -185,6 +186,8 @@
                         (let (prev (row-of (- n 2))) (and (= (row-d prev) l) (number-op? (row-op prev)))))))
         (if (= op js-eq) lua-eq lua-ne) op))
     op))
+;; The row that makes what stands in register R, looked for from AT up.
+(def (row-making r at) (if (= (row-d at) r) at (row-making r (- at ROW))))
 (closed (both-sides k l mark left test)
   (if (chooses? k) (choice-made (pointer l))
     (let (r (single -1) op (op-of k) op (if JS (null-told op l r) op) r (if (and JS (= op js-is)) (emit-op lua-index r (name-reg r (js-prototype)) -1) r))
@@ -197,12 +200,14 @@
           (and JS (= op js-eq)) (seen X-TRUTH (emit-op js-eq l r -1) 0)
           (and JS (= op js-ne)) (seen X-TRUTH (emit-op lua-flip (emit-op js-eq l r -1) 0 -1) 0)
           (or (= op lua-eq) (= op lua-ne))
-            (let (at (row-of (- (row-count) 1)))
+            (let (turned (case left ('<number>' '<string>' 'nil' 'true' 'false' 'null') 1 0) at (row-of (- (row-count) 1)) at (if turned (row-making l at) at)
+                  said (and (or turned (made-for r)) (= (row-op at) O-CONST)) v (if said (loadv (pool-slot at) 0) (val 0))
+                  op (if (not (and said (plain-eq? v))) op (= op lua-eq) lua-same lua-other))
               (seen X-TRUTH
-                (if (and (or JS (not test)) (made-for r) (= (row-op at) O-CONST) (= (loadv (pool-slot at) 0) (val 0)))
-                  (do (s ROW-TOP (- (g ROW-TOP) 1)) (emit-op (if (= op lua-eq) lua-flip lua-some) l 0 -1))
-                  (case left ('<number>' '<string>' 'nil' 'true' 'false' 'null') 1 0)
-                    (emit-op op r l -1) (emit-op op l r -1)) 0))
+                (if (and (or JS (not test)) said (not turned) (= v (val 0)))
+                  (do (s ROW-TOP (- (g ROW-TOP) 1)) (emit-op (if (= op lua-same) lua-flip lua-some) l 0 -1))
+                  turned (emit-op op r l -1)
+                  (emit-op op l r -1)) 0))
           (or (= op lua-lt) (= op lua-le) (and JS (= op js-is))) (seen X-TRUTH (emit-op op l r -1) 0)
           (seen X-VALUE (emit-op op l r -1) 0))))))
 ;; a and b, a or b: b is only worked out when a doesn't decide. Truth values stay truth values as long as both sides are some.
@@ -472,18 +477,19 @@
   (let (n (- (g LOCAL-TOP) from) first (reserve n) args (if JS (do (store8 FUNCTIONS 0 (js-names at 0)) (g F-MANY)) 0)
         listed (or args dots (> n MOST-ARGS)) l (if listed (reg) 0))
     (if listed (do (if (!= l 1) (emit O-MOVE l 1 0)) (unpack l first n)))
-    (if (and JS args) (if (js-whole?) (do (emit js-arguments args l 0) (s F-MANY 0)) (s F-MANY l)))
+    (if (and JS args) (if (js-whole?) (let (mark (g F-FREE)) (do (emit js-arguments args (table-row) l) (s F-FREE mark) (s F-MANY 0))) (s F-MANY l)))
     (if dots (do (if n (do (emit lua-rest l l (plain-constant n)) (s F-FREE (+ l 1)))) (s F-MANY l)))
     (locals-born from first n)
     (s F-FRESH (g F-FREE))
     (if listed TAKES-LIST (+ n 1))))
 (closed (unpack l first n)
   (let (mark (g F-FREE)) (rec go (i 0) (if (< i n) (do (emit lua-pick (+ first i) l (plain-constant i)) (s F-FREE mark) (go (+ i 1)))))))
-;; The rows of functions lie apart from the program's memory: a finished program doesn't need them.
+;; The rows of functions lie apart from the program's memory: a finished program doesn't need them. So much room is for that memory, its code included.
+(def BEFORE-ROWS (<< 1 26))
 (room ROWS-AT 8)
 ;; A restarted parse discards the functions and their row storage together.
 (def (rewind-functions first mark) (store8 (fn 0) 0 first) (store8 ROWS-AT 0 mark))
-(def (row-room n) (let (at (load8 ROWS-AT 0)) (do (store8 ROWS-AT 0 (+ at n)) (+ (functions) (<< 1 24) at))))
+(def (row-room n) (let (at (load8 ROWS-AT 0)) (do (store8 ROWS-AT 0 (+ at n)) (+ (functions) BEFORE-ROWS at))))
 ;; Tells the interpreter which values end where, in rows that say nothing else. The end of an `if` or loop names A registers, from its place behind
 ;; that row on: written inside, or tested there, and not read behind it. Behind them come those that the next round of a loop doesn't read: A of its row.
 (closed (tell-ends f scratch first)

@@ -153,6 +153,7 @@ cmp target/quench target/quench.3
 # Nothing goes around what qx mixed from the interpreter.
 target/qx --blocks target/ways.trace "quench/$host.qc" target/quench.ways
 python3 tests/one-way.py target/ways.trace
+python3 benches/lacks.py target/ways.trace
 # And nothing of the interpreter stays in a finished program.
 python3 tests/leftover.py target/qx "$host"
 # What the forms of QC mean is the same in machine code.
@@ -216,13 +217,19 @@ reject frame 'dynamic frame in static function'
 reject source 'source address escaped specialization'
 echo "Jones, GPC and projection checks passed"
 ) & jobs="$jobs $!"
-for name in basic blocks linked construct call-effects loose methods owners shared try regexp; do (
+for name in basic blocks given-on linked construct call-effects loose methods owners shared sized try regexp; do (
     expected=$(cat "tests/$name.txt")
     check_output "$name (no JIT)" "$expected" target/quench --no-jit "tests/$name.js"
     check_output "$name (default)" "$expected" target/quench "tests/$name.js"
     target/quench aot "tests/$name.js" "target/$name-js"
     check_output "$name (aot)" "$expected" "target/$name-js"
 ) & jobs="$jobs $!"; done
+# What is compiled while a program runs comes in the later rounds only.
+(
+for said in "richards Richards 1" "deltablue DeltaBlue 1" "crypto Crypto 2" "raytrace RayTrace 1" "earley-boyer EarleyBoyer 2" "regexp RegExp 1" "splay Splay 1" "navier-stokes NavierStokes 1"; do
+    check_output "$said (default, 7 rounds)" "${said#* }" target/quench "bench/v8v7/${said%% *}.js" 7
+done
+) & jobs="$jobs $!"
 (
 target/quench aot tests/args.js target/args-js
 check_output "JS arguments (no JIT)" "2 one" target/quench --no-jit tests/args.js one

@@ -16,7 +16,7 @@
 ;; What gives arrays holds the root of their methods.
 (def (js-new (f val)) val (js-instance (loadv f 24) (val 0)))
 (def (js-length) val (loadv ROOTS R-LEN))
-(def (js-length-set (a val) (v val) p) val
+(closed (js-length-set (a val) (v val) p) val
   (let (k (js-length))
     (do (field-set a k v (if (and p (key-at? (layout-of a) k p)) (slot-at a p) (field-slot a k))) v)))
 (ahead (js-size (a val)) (max 0 (js-integer (lua-index a (js-length)))))
@@ -123,20 +123,20 @@
     (if (not size) (rec go (i 0) (if (< i n) (do (raw-set a (int-word i) (list-at l (+ i 1))) (go (+ i 1))))))
     (let (len (if size (whole-of x) (int-word n)))
       (if (or (not len) (not (u< (int-of len) 4294967296))) (fails "invalid array length"))
-      ;; room for all at once: who names a size fills it
-      (if (and size (u< (- (int-of len) FIRST-ROOM) MOST-SIZED)) (list-set a (block-grown K-ARRAY a (list-of a) (+ 1 (int-of len)))))
+      ;; room for all at once: who names a size fills it. A list that lies in its table with enough of it stays there: code may rely on its place
+      (if (and size (u< (- (int-of len) FIRST-ROOM) MOST-SIZED) (not (roomy? (list-of a) (int-of len)))) (list-set a (block-grown K-ARRAY a (list-of a) (+ 1 (int-of len)))))
       (js-length-set a len 0) a)))
 (def MOST-SIZED (<< 1 20))
-(def (js-push-one (a val) (v val)) val
-  (let (a (need-table 1 "push" a) k (js-length) known (facts-say F-PLACE k a)
-        p (if (> known 0) known (checked-place (layout-of a) k))
-        cur (if (> known 0) (field-at a k known) (slot-get (slot-or-hash a k p)))
-        n (max 0 (js-integer cur))
+;; PUSH OF ONE VALUE, its length at `known`. A call opens it where the facts name that place, all others share js-push-any.
+(def (push-at (a val) (v val) known) val
+  (let (k (js-length) p (if known known (checked-place (layout-of a) k))
+        n (max 0 (js-integer (if known (field-at a k known) (slot-get (slot-or-hash a k p)))))
         next (int-word (+ n 1)))
     (do (raw-set a (int-word n) v)
-        (if (> known 0) (do (put-slot a known next) next) (js-length-set a next p)))))
+        (if known (do (put-slot a known next) next) (js-length-set a next p)))))
+(closed (js-push-any (a val) (v val)) val (push-at (need-table 1 "push" a) v 0))
 (closed (js-push (f val) (l val)) val
-  (if (= (list-count l) 2) (js-push-one (list-at l 0) (list-at l 1))
+  (if (= (list-count l) 2) (js-push-any (list-at l 0) (list-at l 1))
     (let (a (need-table 1 "push" (lua-first l)) k (js-length) p (checked-place (layout-of a) k)
           n (max 0 (js-integer (slot-get (slot-or-hash a k p)))))
       (rec go (i 1)

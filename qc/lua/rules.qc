@@ -1,29 +1,33 @@
 ;; LUA'S RULES: what stands behind its operations. This, ops.qc and the library are the only places that know them.
 ;; calls with 2 .. 6 arguments and with a list of them, right behind those of ops.qc: a call's number is that of lua-call-0 + 2 * arguments
+;; Is F a function of the program that is known here, of KIND? Then it is opened with its list, and what becomes of each value is seen.
+(def (known-here? (f val) kind) (and (= (kind-of f) kind) (= (facts-say F-CALLEE f (val 7)) 1)))
+(def (opened-with-list n (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val (one-given (enters f (given-list n a b c d e g) 0 0 0 0 0)))
 (kin (lua-one-2 (f val) (a val) (b val)) val
-  (let (k (kind-of f))
+  (let (k (kind-of f) length-at (if JS (facts-say F-PLACE (loadv ROOTS R-LEN) a) 0))
     (if (takes-words? f) (one-given (enters f a b 0 0 0 0))
       (and (not JS) (= k K-LISTED) (= (number-of f) lib-assert)) (if (lua-truth a) a (fail b))
-      (and JS (= k K-LISTED) (= (number-of f) js-push)) (js-push-one a b)
-      (one-other-2 f a b))))
+      (and JS (> length-at 0) (= k K-LISTED) (= (number-of f) js-push) (table? a)) (push-at a b length-at)
+      (known-here? f K-LISTED) (opened-with-list 2 f a b 0 0 0 0) (one-other-2 f a b))))
 ;; What a function gives in JavaScript is one value in any case. Only statements call so, and take none: there a match makes no array.
 (kin (lua-call-2 (f val) (a val) (b val)) val
-  (if (and JS (= (kind-of f) K-FN) (= (number-of f) js-re-exec)) (js-re-test f a b)
+  (if (and JS (= (facts-say F-CALLEE f (val 6)) 1)) (statement-2 f a b)
+    (and JS (= (kind-of f) K-FN) (= (number-of f) js-re-exec)) (js-re-test f a b)
     JS (lua-one-2 f a b)
     (takes-words? f) (enters f a b 0 0 0 0) (= f 0) (no-function f) (listed-2 f a b)))
-(kin (lua-one-3 (f val) (a val) (b val) (c val)) val (if (takes-words? f) (if (and (not JS) (= (facts-say F-CALLEE (val (number-of f)) (val 3)) 1)) (lib-find-first a b c (val 0)) (one-given (enters f a b c 0 0 0))) (one-other-3 f a b c)))
+(kin (lua-one-3 (f val) (a val) (b val) (c val)) val (if (takes-words? f) (if (and (not JS) (= (facts-say F-CALLEE (val (number-of f)) (val 3)) 1)) (lib-find-first a b c (val 0)) (one-given (enters f a b c 0 0 0))) (known-here? f K-LISTED) (opened-with-list 3 f a b c 0 0 0) (one-other-3 f a b c)))
 (kin (lua-call-3 (f val) (a val) (b val) (c val)) val
   (if JS (lua-one-3 f a b c) (if (takes-words? f) (enters f a b c 0 0 0) (= f 0) (no-function f) (listed-3 f a b c))))
-(kin (lua-one-4 (f val) (a val) (b val) (c val) (d val)) val (if (takes-words? f) (if (and (not JS) (= (facts-say F-CALLEE (val (number-of f)) (val 3)) 1)) (lib-find-first a b c d) (one-given (enters f a b c d 0 0))) (one-other-4 f a b c d)))
+(kin (lua-one-4 (f val) (a val) (b val) (c val) (d val)) val (if (takes-words? f) (if (and (not JS) (= (facts-say F-CALLEE (val (number-of f)) (val 3)) 1)) (lib-find-first a b c d) (one-given (enters f a b c d 0 0))) (known-here? f K-LISTED) (opened-with-list 4 f a b c d 0 0) (one-other-4 f a b c d)))
 (kin (lua-call-4 (f val) (a val) (b val) (c val) (d val)) val
   (if JS (lua-one-4 f a b c d) (if (takes-words? f) (enters f a b c d 0 0) (= f 0) (no-function f) (listed-4 f a b c d))))
-(kin (lua-one-5 (f val) (a val) (b val) (c val) (d val) (e val)) val (if (takes-words? f) (one-given (enters f a b c d e 0)) (one-other-5 f a b c d e)))
+(kin (lua-one-5 (f val) (a val) (b val) (c val) (d val) (e val)) val (if (takes-words? f) (one-given (enters f a b c d e 0)) (known-here? f K-LISTED) (opened-with-list 5 f a b c d e 0) (one-other-5 f a b c d e)))
 (kin (lua-call-5 (f val) (a val) (b val) (c val) (d val) (e val)) val
   (if JS (lua-one-5 f a b c d e) (if (takes-words? f) (enters f a b c d e 0) (= f 0) (no-function f) (listed-5 f a b c d e))))
-(kin (lua-one-6 (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val (if (takes-words? f) (one-given (enters f a b c d e g)) (one-other-6 f a b c d e g)))
+(kin (lua-one-6 (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val (if (takes-words? f) (one-given (enters f a b c d e g)) (known-here? f K-LISTED) (opened-with-list 6 f a b c d e g) (one-other-6 f a b c d e g)))
 (kin (lua-call-6 (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val
   (if JS (lua-one-6 f a b c d e g) (if (takes-words? f) (enters f a b c d e g) (= f 0) (no-function f) (listed-6 f a b c d e g))))
-(kin (lua-one-list (f val) (l val)) val (lua-first (list-args f l)))
+(kin (lua-one-list (f val) (l val)) val (if (known-here? f K-FN) (one-given (words-given f l)) (lua-first (list-args f l))))
 (kin (lua-call-list (f val) (l val)) val (list-args f l))
 (def CALL-LIST 7)
 (use "core/run.qc")
@@ -52,17 +56,28 @@
 (def R-NAMES (+ R-LUA 144))
 ;; JavaScript's patterns: how they and their answers are laid out, and the programs of patterns that never move.
 (def R-RE-LAYOUT (+ R-METHODS 8)) (def R-RE-ARR-LAYOUT (+ R-METHODS 16)) (def R-OWN-PATTERNS (+ R-METHODS 24))
-(def (fixed-roots) (+ R-METHODS (if JS 32 8)))
+(def R-TYPES (+ R-METHODS 32))
+(def R-TYPE-NIL R-TYPES) (def R-TYPE-BOOL (+ R-TYPES 8)) (def R-TYPE-NUM (+ R-TYPES 16)) (def R-TYPE-STR (+ R-TYPES 24))
+(def R-TYPE-TABLE (+ R-TYPES 32)) (def R-TYPE-FN (+ R-TYPES 40)) (def R-TYPE-USER (+ R-TYPES 48)) (def R-TYPE-THREAD (+ R-TYPES 56))
+(def (fixed-roots) (+ R-TYPES 64))
 
 (def (number? (v val)) (or (int? v) (float? v) (boxed? v)))
+(rare (js-float (v val)) num (if JS (to-num (js-number v)) 0.0))
 (def (as-float (v val)) num (if JS (if (float? v) (num-of v) (int? v) (float (int-of v)) (js-float v)) (num-of v)))
 (def (to-num (v val)) num (if (float? v) (num-of v) (float (int-of v))))
 
 (rare (fail (what val)) val (val (throw (list-2 (val FALSE) what))))
 (rare (fails text) val (fail (str-text text)))
 (rare (says text (a val) more) val (fail (str-join (str-text text) (str-join a (str-text more)))))
-(def (type-text (v val)) (if (= v 0) "nil" (= (tag-of v) T-BOOL) "boolean" (number? v) "number" (case (kind-of v) K-STR "string" K-TABLE (if (= (meta-of v) (loadv ROOTS R-FILES)) "userdata" "table") K-THREAD "thread" "function")))
-(def (type-name (v val)) val (str-text (type-text v)))
+(def (type-name (v val)) val
+  (if (= v 0) (loadv ROOTS R-TYPE-NIL)
+    (= (tag-of v) T-BOOL) (loadv ROOTS R-TYPE-BOOL)
+    (number? v) (loadv ROOTS R-TYPE-NUM)
+    (case (kind-of v)
+      K-STR (loadv ROOTS R-TYPE-STR)
+      K-TABLE (if (and (not JS) (= (meta-of v) (loadv ROOTS R-FILES))) (loadv ROOTS R-TYPE-USER) (loadv ROOTS R-TYPE-TABLE))
+      K-THREAD (loadv ROOTS R-TYPE-THREAD)
+      (loadv ROOTS R-TYPE-FN))))
 (rare (blames text (v val) more) val (says text (type-name v) more))
 
 ;; LISTS: none or several values as one word, an object with the tag T-MANY: header, count, values
@@ -91,6 +106,9 @@
 (def (list-1 (a val)) val (list-put (fresh-list 1) 0 a))
 (def (list-2 (a val) (b val)) val (list-put (list-put (fresh-list 2) 0 a) 1 b))
 (def (list-3 (a val) (b val) (c val)) val (list-put (list-put (list-put (fresh-list 3) 0 a) 1 b) 2 c))
+;; N given values as one list, for a function that takes them so.
+(def (given-list n (a val) (b val) (c val) (d val) (e val) (g val)) val
+  (let (l (fresh-list n)) (rec go (k 0) (if (= k n) l (do (list-put l k (case k 0 a 1 b 2 c 3 d 4 e g)) (go (+ k 1)))))))
 
 ;; FUNCTIONS: header, number in the program's table + identity * 2^32, upvalues. K-LISTED ones take their arguments as one list.
 (def (number-of (f val)) (load4 f 8))
@@ -137,11 +155,13 @@
 ;; the frame goes) waits for nothing. That it is a function that is walked was asked when it was noted. A collection moves objects and ends it (rt/heap.qc).
 ;; These give what register D held before: nothing is written. Asked of the operation, not of the values: a compare at run time is guessed wrong as often as a branch.
 (def (has-forms? op) (u< (- op lua-add) (- (+ lua-bnot 1) lua-add)))
-;; The operation that does what OP does where nothing has to be found out, and gives nil elsewhere. A long step goes on only then: what it asked of the object
+;; The operation that does what OP does where nothing has to be found out, and gives 1 where its value stands at `usual-place`, else 0. A long step goes on only then: what it asked of the object
 ;; holds to its end.
 (def (usual-of op) (if (= op lua-index-at) index-usual 0))
-(def (index-usual (t val) site) val
-  (let (word (load8 site 8)) (if (and (object-word? t) (= (load8 t 8) word) (>= word 0)) (loadv (site-slot (int t) site) 0) (val 0))))
+(def (index-usual (t val) site)
+  (let (word (load8 site 8)) (and (object-word? t) (= (load8 t 8) word) (same-says-in? word))))
+(def (usual-place (t val) site) (site-slot (int t) site))
+(rare (found-again (pc place) at (f place)) val (op-at pc lua-index-at (reg-of at (row-a pc)) (val (row-at f (pool-place (- pc ROW)))) (val 0)))
 (def (chains? op) (case op (lua-add lua-sub lua-mul lua-div) 1 0))
 (def (chain-starts? op (x val) (y val)) (and (chains? op) (not (int? x))))
 (def (in-chain op (x num) (y num)) num (case op lua-add (f+ x y) lua-sub (f- x y) lua-mul (f* x y) (f/ x y)))
@@ -285,21 +305,25 @@
 (rare (listed-1 (f val) (a val)) val (list-args f (list-1 a)))
 (rare (listed-2 (f val) (a val) (b val)) val (list-args f (list-2 a b)))
 (rare (listed-3 (f val) (a val) (b val) (c val)) val (list-args f (list-3 a b c)))
-(rare (listed-4 (f val) (a val) (b val) (c val) (d val)) val (list-args f (list-with (list-3 a b c) d)))
+(rare (listed-4 (f val) (a val) (b val) (c val) (d val)) val (list-args f (given-list 4 a b c d 0 0)))
 (rare (listed-0 (f val)) val (list-args f (lua-nothing)))
-(rare (listed-5 (f val) (a val) (b val) (c val) (d val) (e val)) val (list-args f (list-with (list-3 a b c) (list-2 d e))))
-(rare (listed-6 (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val (list-args f (list-with (list-3 a b c) (list-3 d e g))))
+(rare (listed-5 (f val) (a val) (b val) (c val) (d val) (e val)) val (list-args f (given-list 5 a b c d e 0)))
+(rare (listed-6 (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val (list-args f (given-list 6 a b c d e g)))
 (rare (one-other-0 (f val)) val (lua-first (if (= f 0) (no-function f) (listed-0 f))))
 (rare (one-other-1 (f val) (a val)) val (lua-first (if (= f 0) (no-function f) (listed-1 f a))))
-(rare (one-other-2 (f val) (a val) (b val)) val (lua-first (if (= f 0) (no-function f) (listed-2 f a b))))
+;; A statement that calls nobody knows whom: all such share the questions which kind of function it is.
+(rare (statement-2 (f val) (a val) (b val)) val (if (and (= (kind-of f) K-FN) (= (number-of f) js-re-exec)) (js-re-test f a b) (lua-one-2 f a b)))
+(rare (one-other-2 (f val) (a val) (b val)) val (if (and JS (= (kind-of f) K-LISTED) (= (number-of f) js-push)) (js-push-any a b) (lua-first (if (= f 0) (no-function f) (listed-2 f a b)))))
 (rare (one-other-3 (f val) (a val) (b val) (c val)) val (lua-first (if (= f 0) (no-function f) (listed-3 f a b c))))
 (rare (one-other-4 (f val) (a val) (b val) (c val) (d val)) val (lua-first (if (= f 0) (no-function f) (listed-4 f a b c d))))
 (rare (one-other-5 (f val) (a val) (b val) (c val) (d val) (e val)) val (lua-first (if (= f 0) (no-function f) (listed-5 f a b c d e))))
 (rare (one-other-6 (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val (lua-first (if (= f 0) (no-function f) (listed-6 f a b c d e g))))
-(closed (list-args (f val) (l val)) val
+(def (words-given (f val) (l val)) val (enters f (lua-pick l 0) (lua-pick l 1) (lua-pick l 2) (lua-pick l 3) (lua-pick l 4) (lua-pick l 5)))
+;; Never opened in a finished program: what is known of the list's values stays with the call.
+(rare (list-args (f val) (l val)) val
   (case (kind-of f)
     K-LISTED (enters f l 0 0 0 0 0)
-    K-FN (let (n (list-count l)) (enters f (lua-pick l 0) (lua-pick l 1) (lua-pick l 2) (lua-pick l 3) (lua-pick l 4) (lua-pick l 5)))
+    K-FN (words-given f l)
     (let (m (meta-method f "__call"))
       (if (= m 0) (no-function f)
         (list-args m (list-with (list-1 f) l))))))
@@ -435,13 +459,15 @@
           (int (less-fails a b)))))))
 ;; i < x, i <= x
 (closed (int-num i (x num) or-same)
-  (if (not (f= x x)) 0 (f<= (num 0x43e0000000000000) x) 1 (f< x (num 0xc3e0000000000000)) 0
-    or-same (<= i (trunc (floor x)))
-    (< i (let (y (floor x)) (+ (trunc y) (not (f= y x)))))))
+  (if (or JS (u< (+ i HALF) (* 2 HALF))) (if or-same (f<= (float i) x) (f< (float i) x))
+    (if (not (f= x x)) 0 (f<= (num 0x43e0000000000000) x) 1 (f< x (num 0xc3e0000000000000)) 0
+      or-same (<= i (trunc (floor x)))
+      (< i (let (y (floor x)) (+ (trunc y) (not (f= y x))))))))
 (closed (num-int (x num) i or-same)
-  (if (not (f= x x)) 0 (f<= (num 0x43e0000000000000) x) 0 (f< x (num 0xc3e0000000000000)) 1
-    or-same (<= (let (y (floor x)) (+ (trunc y) (not (f= y x)))) i)
-    (< (trunc (floor x)) i)))
+  (if (or JS (u< (+ i HALF) (* 2 HALF))) (if or-same (f<= x (float i)) (f< x (float i)))
+    (if (not (f= x x)) 0 (f<= (num 0x43e0000000000000) x) 0 (f< x (num 0xc3e0000000000000)) 1
+      or-same (<= (let (y (floor x)) (+ (trunc y) (not (f= y x)))) i)
+      (< (trunc (floor x)) i))))
 
 ;; TABLES
 (def (key-of (k val)) val (if (float? k) (float-key k) k))
@@ -490,7 +516,7 @@
 (def (set-index-named (t val) (k val) (w val) known) val
   (if (as-number? known) (do (number-put t known w) w)
     (let (v (at-hand w))
-      (do (if (and (> known 0) (or (field-at t k known) (no-meta? t) (= (facts-say F-EQ-OR-META k t) 0)))
+      (do (if (and (> known 0) (or JS (= (facts-say F-EQ-OR-META k t) 0) (no-meta? t) (loadv (slot-at t known) 0)))
             (put-slot t known v)
             (set-field t k v))
           v))))

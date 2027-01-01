@@ -22,10 +22,10 @@
   (do (lies-in-file PAGE PAGE (table) PAGE 6) (lies-in-file (* 2 PAGE) (- size OWN-RECORDS) (+ (table) OWN-RECORDS) (- size OWN-RECORDS) 6) (lies-in-file 0 0 (+ (table) size) (- TABLE size) 6)))
 ;; Where the program begins: a few bytes beside what every run comes to first.
 (room START-AT 8)
-(def (start-placed) (if (not (load8 START-AT 0)) (store8 START-AT 0 (room-in-file 48 0))))
+(def (start-placed) (if (not (load8 START-AT 0)) (store8 START-AT 0 (room-in-file 64 0))))
 ;; Writes the program to file NAME, a text that ends in 0. ROOMS is the size of its rooms, MAIN the function that it starts with: it gets the
 ;; address where Linux put the count of arguments, and what it gives is the exit status. Its memory is that up to GAP, the texts, and that from AFTER
-;; to END: the rows and blocks of an open program, the objects of a closed one, and those from START on are the ones that it changes.
+;; to END: the rows and blocks of an open program, which it can't change, the objects of a closed one, and those from START on are the ones that it changes.
 (def (image name rooms main gap after start end)
   (let (at (table) open (= (load8 RULES 0) 0) memory (behind-table) size (pages (* FN (if open (records-kept) (made)))) records (if open at (own-clear size)) shared (own size)
         first (pages (- gap memory)) rest (- (pages end) after))
@@ -36,8 +36,7 @@
           head-bytes (+ 64 (* 56 (+ (load2 HEAD 56) 5))))   ; the names of all segments
       (store8 FREE-FROM 0 (if open from (+ memory PAGE table-bytes))) (store8 FREE-START 0 FREE-LINES)
       (if (not open)
-        ;; The second record says where the code lies that the system may have back (rt/heap.qc): nothing else goes there.
-        (do (store8 (+ shared FN) 0 1) (lines-freed shared head-bytes table-bytes) (all-placed shared memory gap after start end)))
+        (do (lines-freed shared head-bytes table-bytes) (all-placed shared memory gap after start end)))
       ;; CODE STANDS APART: it can't be written, and what can be written never runs. The page where a finished program's data ends holds its first code
       ;; too, but in memory it is there twice, at two addresses.
       (let (data (- (load8 FREE-FROM 0) from) code (+ (load8 FREE-FROM 0) (if open 0 PAGE)) entry (do (store8 FREE-FROM 0 code) (holes-left) (place-code) (load8 START-AT 0)))
@@ -53,15 +52,16 @@
         (store2 stub 10 0xbe49) (store8 stub 12 (kept-constant))                ; mov r14, the constant that is kept
         (store4 stub 20 0x6ef941c4) (store1 stub 24 0xfe)                          ; vmovq xmm15, r14: it is kept there too,
         (store4 stub 25 0x127b41c4) (store1 stub 29 0xff)                          ; vmovddup xmm15, xmm15: for two floats at once
-        (store4 stub 30 0xe8e78948)                                                ; mov rdi, rsp; call main
-        (store4 stub 34 (- (lies-at main) (+ entry 38)))
-        (store8 stub 38 0x0f000000e7b8c789) (store1 stub 46 5)                     ; mov edi, eax; mov eax, 231; syscall
-        (if open (do (lies-in-file (+ PAGE table-bytes) first memory first 6) (lies-in-file (+ PAGE table-bytes first) rest after rest 6)))
+        (store4 stub 30 0x49f5894d) (store2 stub 34 0xfdd1)                        ; mov r13, r14; sar r13, 1: and its half
+        (store4 stub 36 0xe8e78948)                                                ; mov rdi, rsp; call main
+        (store4 stub 40 (- (lies-at main) (+ entry 44)))
+        (store8 stub 44 0x0f000000e7b8c789) (store1 stub 52 5)                     ; mov edi, eax; mov eax, 231; syscall
+        (if open (do (lies-in-file (+ PAGE table-bytes) first memory first 6) (lies-in-file (+ PAGE table-bytes first) rest after rest 4)))
         (if data (lies-in-file lies data from data 6))
         ;; Only an open program has apart code, a page behind the rest.
         (let (apart (load8 FAR-CODE 0) far (if apart (- (& apart (- 0 PAGE)) code) size) whole (if apart (- far PAGE) size))
           (do
-            (if open (do (store8 (+ shared FN) 40 after) (store8 (+ shared FN) 48 (+ code far)) (store4 (+ shared FN) 56 (- size far)) (store4 (+ shared FN) 60 far) (lies-in-file lies whole code whole 5) (lies-in-file (+ lies whole) (- size far) (+ code far) (- size far) 5))
+            (if open (do (store8 (+ shared FN) 16 (load8 STEPS-CODE 0)) (store8 (+ shared FN) 40 after) (store8 (+ shared FN) 48 (+ code far)) (store4 (+ shared FN) 56 (- size far)) (store4 (+ shared FN) 60 far) (lies-in-file lies whole code whole 5) (lies-in-file (+ lies whole) (- size far) (+ code far) (- size far) 5))
               (do (store8 (+ shared FN) 48 (pages code)) (store8 (+ shared FN) 56 (& (- (+ code whole) (pages code)) (- 0 PAGE))) (lies-in-file (+ lies data) whole code whole 5)))
             (lies-in-file 0 0 free (- (+ at ROOMS-AT) free) 6)
             (lies-in-file 0 0 (+ at ROOMS-AT) (max rooms PAGE) 6)

@@ -101,7 +101,7 @@
   (rec go (i n)
     (if (or (= i end) (load1 (+ RECORD-USE i) 0)) i
       (go (+ i (if (and (<= (+ i 8) end) (= (load8 (+ RECORD-USE i) 0) 0)) 8 1))))))
-(room CHUNK-OFFS 2048)
+(room CHUNK-OFFS 8192)
 (room ENTRY-P 8)
 (closed (pack-fn-record dest f loc base)
   (if (fn-rows f)

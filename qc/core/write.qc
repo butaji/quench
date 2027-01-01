@@ -843,7 +843,7 @@
           (let (new (new-register i))
             (if (!= new -1) (store8 (+ facts (* new FACT)) 0 (<< (if (< i params) (said-kind (fact i)) (kind i)) 48)))
             (go (+ i 1)))))
-      (store8 f 0 to) (store8 f 8 pool) (store8 f 16 facts) (store4 f 32 (| m (& (load4 f 32) (| CLOSED INWARD GIVEN-AWAY PURE-ALLOC OF-OTHER ELDEST)))) (store2 f 36 k)
+      (store8 f 0 to) (store8 f 8 pool) (store8 f 16 facts) (store4 f 32 (| m (& (load4 f 32) (| CLOSED INWARD GIVEN-AWAY PURE-ALLOC STARTS-FREE OF-OTHER ELDEST)))) (store2 f 36 k)
       (join-loads to m params)
       (pair-fields to m)
       (lives f share))))
