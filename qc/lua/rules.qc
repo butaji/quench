@@ -1,10 +1,10 @@
 ;; LUA'S RULES: what stands behind its operations. This, ops.qc and the library are the only places that know them.
 ;; calls with 2 .. 6 arguments and with a list of them, right behind those of ops.qc: a call's number is that of lua-call-0 + 2 * arguments
 (kin (lua-one-2 (f val) (a val) (b val)) val
-  (let (k (kind-of f))
+  (let (k (kind-of f) length-at (if JS (facts-say F-PLACE (loadv ROOTS R-LEN) a) 0))
     (if (takes-words? f) (one-given (enters f a b 0 0 0 0))
       (and (not JS) (= k K-LISTED) (= (number-of f) lib-assert)) (if (lua-truth a) a (fail b))
-      (and JS (= k K-LISTED) (= (number-of f) js-push)) (js-push-one a b)
+      (and JS (> length-at 0) (= k K-LISTED) (= (number-of f) js-push) (table? a)) (push-at a b length-at)
       (one-other-2 f a b))))
 ;; What a function gives in JavaScript is one value in any case. Only statements call so, and take none: there a match makes no array.
 (kin (lua-call-2 (f val) (a val) (b val)) val
@@ -291,7 +291,7 @@
 (rare (listed-6 (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val (list-args f (list-with (list-3 a b c) (list-3 d e g))))
 (rare (one-other-0 (f val)) val (lua-first (if (= f 0) (no-function f) (listed-0 f))))
 (rare (one-other-1 (f val) (a val)) val (lua-first (if (= f 0) (no-function f) (listed-1 f a))))
-(rare (one-other-2 (f val) (a val) (b val)) val (lua-first (if (= f 0) (no-function f) (listed-2 f a b))))
+(rare (one-other-2 (f val) (a val) (b val)) val (if (and JS (= (kind-of f) K-LISTED) (= (number-of f) js-push)) (js-push-any a b) (lua-first (if (= f 0) (no-function f) (listed-2 f a b)))))
 (rare (one-other-3 (f val) (a val) (b val) (c val)) val (lua-first (if (= f 0) (no-function f) (listed-3 f a b c))))
 (rare (one-other-4 (f val) (a val) (b val) (c val) (d val)) val (lua-first (if (= f 0) (no-function f) (listed-4 f a b c d))))
 (rare (one-other-5 (f val) (a val) (b val) (c val) (d val) (e val)) val (lua-first (if (= f 0) (no-function f) (listed-5 f a b c d e))))
