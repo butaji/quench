@@ -629,8 +629,8 @@
       (do
         ;; Each part is a question to the system. A run of Lua that compiles nothing is far below its goal for memory, and its start is short.
         (let (compiles (not nj)) (if (or JS compiles) (all-parted compiles)))
-        ;; They get pages of their own: a write beside our records would bring in what lies around those in the file.
-        (if (= PAGE 4096) (store8 (fn 0) 0 (/ (pages (* FN (made))) FN))) (store8 FIRST-LUA 0 (made))
+        ;; They get pages of their own: a write beside our records would bring in what lies around those in the file. In a finished program they stand beside them.
+        (if (and (= PAGE 4096) (not aot)) (store8 (fn 0) 0 (/ (pages (* FN (made))) FN))) (store8 FIRST-LUA 0 (made))
         (begun aot)
         (if nj (do (classes-on) (lua-file sp 2))
           aot
