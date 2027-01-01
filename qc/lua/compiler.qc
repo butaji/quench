@@ -126,9 +126,10 @@
 ;; What the shapes say of v, which slot p of a table of layout l holds; where nil is among them only once v is known to be another: PAST is 8 then.
 (closed (typed-slot v l p past)
   (let (ty (if (or (not l) (own? (val l)) (= p 0) (> p SHAPED)) ANY-SHAPE (& (slot-type (val l) p) (^ past -1))))
-    (if (or (= ty 1) (= ty 2) (= ty 4) (= ty 10) (= ty 12))
+    (if (or (= ty 1) (= ty 2) (= ty 3) (= ty 4) (= ty 10) (= ty 12))
       (do (sealed! (val l))
           (if (= ty 1) (being! v (of-form num-val))
+            (= ty 3) (being! v SOME-FORM)
             (or (= ty 2) (= ty 10)) (do (narrow v AT-HAND (if (= ty 2) -1 0)) v)
             (do (narrow v (if (= ty 4) 1 0) BELOW-TAG) (being! v K-TABLE))))
       -1)))
