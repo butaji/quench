@@ -26,7 +26,7 @@
 (def (text-bytes p) (& (+ (load8 p 0) 16) -8))
 (def (object-bytes p) (ask-rules SIZE-OF p 0))
 (def (visit-item a) (let (p (item-at a)) (if (and p (= (place-now p) 0)) (do (store4 (word-map GOES p) 0 1) (ask-rules LEADS-TO p 0)))))
-(def (moved-to a) (let (p (item-at a)) (if p (+ (behind-table) (place-now p) (- a p)) a)))
+(rare (moved-to a) (let (p (item-at a)) (if p (+ (behind-table) (place-now p) (- a p)) a)))
 ;; Those from FROM to TO that are reached get their places, one directly behind the other. Gives the end.
 (def (each-item from to size f x)
   (rec go (p from x x)
@@ -147,7 +147,7 @@
             (go (+ i 1) group))))))
 ;; What one of a family is given away for, all are: one that was visited before that came is visited again.
 (def (kin? n of) (and (< n (made)) (>= n FIRST-OWN) (& (fn-notes (fn n)) FAMILY) (= (& (^ (load4 (fn n) 32) (load4 (fn of) 32)) OF-OTHER) 0)))
-(def (visit-kin n of given)
+(rare (visit-kin n of given)
   (if (kin? n of)
     (let (was (load4 (fn n) 32)) (do (if (!= (| was given) was) (do (store4 (fn n) 32 (| was given)) (store1 (+ RECORD-USE n) 0 0))) (visit-value n)))))
 (rare (each-need b f)

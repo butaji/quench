@@ -23,7 +23,7 @@
 (rare (target-id t)
   (rec go (p (+ TARGETS 8))
     (if (= (load1 p 0) 0) 0 (command? (+ p 1) t) (- (load1 p 0) '0') (go (rec end (p p) (if (load1 p 0) (end (+ p 1)) (+ p 1)))))))
-(def (target-driver tid)
+(rare (target-driver tid)
   (case tid 1 "qx/mac.qc" 2 "qx/main.qc" 3 "qx/linux-arm64.qc" "qx/mac-x86.qc"))
 (def (target-quench tid)
   (case tid 1 "quench/mac.qc" 2 "quench/linux.qc" 3 "quench/linux-arm64.qc" "quench/mac-x86.qc"))

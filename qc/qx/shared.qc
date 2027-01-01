@@ -125,7 +125,7 @@
                           (let (g (load8 p 0)) (if g (do (keep-rec g) (keep-rec (+ g 1)) (keep-rec (+ g 2)) (go (+ p 8))))))))
               (blocks-kept)))
         (image name rooms main gap after (take 0) (take 0))))))
-(def (own-clear n) (let (p (own n)) (do (clear-bytes p n) p)))
+(rare (own-clear n) (let (p (own n)) (do (clear-bytes p n) p)))
 
 ;; Startup consumed the prefix of the first record page. Keep the page containing the first row.
 (rare (free-records records from)

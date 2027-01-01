@@ -100,7 +100,7 @@
 (room MENTIONS (<< 1 23))
 (room MENTIONED 8)
 (room BY 8)            ; the word that is being defined
-(def (mentions w)
+(rare (mentions w)
   (let (by (load8 BY 0) n (load8 MENTIONED 0))
     (if by (do (if (>= n (<< 1 23)) (wrong "too many names")) (store8 (+ MENTIONS n) 0 by) (store8 (+ MENTIONS n) 8 w) (store8 MENTIONED 0 (+ n 16))))))
 (def (bound w) (load8 w 40))
@@ -144,7 +144,7 @@
 (def (close) (if (= (skip-blank) ')') (on 1) (wrong ") is missing")))
 (def (closing) (= (skip-blank) ')'))
 (def (escaped c) (case c 'n' 10 't' 9 'r' 13 '0' 0 c))
-(def (letter) (let (c (here)) (on 1) (if (= c '\\') (let (c (here)) (on 1) (escaped c)) c)))
+(rare (letter) (let (c (here)) (on 1) (if (= c '\\') (let (c (here)) (on 1) (escaped c)) c)))
 (room NAMED-FIRST 8)   ; 2 while a file is read that `first` brings in: what it names without a call comes before all else
 ;; The first walk marks likely function values for placement. A call head or a
 ;; bound local needs no entry for that use. Only named-value decides reachability.
@@ -334,8 +334,8 @@
     103 (read-ways NONE to last)
     104 (read-ways (used) to last)
     (joined op to last)))
-(def (bind w r) (do (push (int w)) (push (bound w)) (store8 w 40 (+ r 1))))
-(def (forget mark) (if (< mark (depth)) (do (store8 (pointer (pushed (- (depth) 2))) 40 (pushed (- (depth) 1))) (depth! (- (depth) 2)) (forget mark))))
+(rare (bind w r) (do (push (int w)) (push (bound w)) (store8 w 40 (+ r 1))))
+(rare (forget mark) (if (< mark (depth)) (do (store8 (pointer (pushed (- (depth) 2))) 40 (pushed (- (depth) 1))) (depth! (- (depth) 2)) (forget mark))))
 (def (skip-value) (pass 1) 0)
 (def (loop-value-in) (ex (wants) 0))
 (def (names read-value)
