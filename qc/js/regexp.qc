@@ -522,7 +522,7 @@
         (let (cs (re-cs g) ce (re-ce g) v (if (and (>= cs 0) (>= ce cs)) (re-sub str cs (- ce cs) sl) (val 0)))
           (at-set list (+ g 1) v)
           (go (+ g 1) (if (and (= g len) (!= v 0)) (+ len 1) len) (or beyond (and (!= g len) (!= v 0)))))
-        (do (store4 list 8 len) (if beyond (store4 list 12 (| (load4 list 12) (| BEYOND KEYS-AHEAD)))))))
+        (do (store2 list 6 EL-ANY) (store4 list 8 len) (if beyond (store4 list 12 (| (load4 list 12) (| BEYOND KEYS-AHEAD)))))))
     a))
 
 (closed (js-make-re (re-proto val) (pat val) (flags val) (prog val)) val
