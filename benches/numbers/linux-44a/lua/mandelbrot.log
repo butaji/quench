@@ -1,0 +1,23 @@
+mode     program      start ms            x      run ms                x      peak KiB             x
+mandelbrot-no-jit ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/mandelbrot.lua start-ns=204799 limit=495950.25 remove=0 run-ns=94431799 limit=80738422 remove=13693377 rss-bytes=1081344 limit=863232 remove=218112
+mandelbrot-no-jit ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit -joff target/awfy/mandelbrot.lua start-ns=204799 limit=534978.75 remove=0 run-ns=94431799 limit=76240351 remove=18191448 rss-bytes=1081344 limit=1065984 remove=15360
+mandelbrot-no-jit body-run-ns=94227000 limit=76240351 remove=17986649
+mandelbrot-no-jit init-run-ns=204799 limit=76240351 remove=0
+mandelbrot-no-jit init-rss-bytes=1081344 limit=863232 remove=218112
+no-jit   mandelbrot      0.20 /    0.66  0.31 +       94.4 /   152.5  1.61 -       1056 /    1124  0.94 -
+no-jit   start 0.31x, 1 of 1; speed 1.61x, 0 of 1; memory 0.94x, 0 of 1
+1 of 3 met
+
+mode     program      start ms            x      run ms                x      peak KiB             x
+mandelbrot-default ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/mandelbrot.lua start-ns=328255 limit=495454.5 remove=0 run-ns=11321850 limit=80049874 remove=0 rss-bytes=1441792 limit=857088 remove=584704
+mandelbrot-default ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit target/awfy/mandelbrot.lua start-ns=328255 limit=518829.75 remove=0 run-ns=11321850 limit=18008641.5 remove=0 rss-bytes=1441792 limit=1145856 remove=295936
+mandelbrot-default init-rss-bytes=512000 limit=857088 remove=0
+default  mandelbrot      0.33 /    0.66  0.50 +       11.3 /    36.0  3.18 +       1408 /    1116  1.26 -
+default  start 0.50x, 1 of 1; speed 3.18x, 1 of 1; memory 1.26x, 0 of 1
+2 of 3 met
+
+mode     program      start ms            x      run ms                x      peak KiB             x
+mandelbrot-aot ref1 /tmp/quench-runtimes/awfy-cpp-validation-final/mandelbrot start-ns=84608 limit=618925.5 remove=0 run-ns=8018641 limit=14522396.5 remove=0 rss-bytes=393216 limit=1179648 remove=0
+aot      mandelbrot      0.08 /    0.83  0.10 +        8.0 /    29.0  3.62 +        384 /    1536  0.25 +
+aot      start 0.10x, 1 of 1; speed 3.62x, 1 of 1; memory 0.25x, 1 of 1
+3 of 3 met

@@ -1,0 +1,6 @@
+Source: 44a06cb8fafbfa36465393b21e7b48543e89dfc8.
+Pinned Quench: SHA-256 9fba387686ffb5b318a3809223f53e40c538fa4d199a7f5671e0309a2f2b7a38, 4,931,584 bytes.
+Host/protocol: Linux x86-64, CPU 4 pinned. Eight stock V8 v7 workloads, three runs each. Runs used bench/v8v7.py and the same references as the 3a1 board.
+Runtimes: Node v26.15.1, Bun 1.5.0, QuickJS 2026-06-04. No-JIT uses Node --jitless, QuickJS, and Bun BUN_JSC_useJIT=0; default uses Node and Bun; AOT includes native dynamic/static and Bun compile --compile --aot where available.
+References: /tmp/v8v7 and /tmp/board-3a1 refs. Crypto primary retains all refs and its failed verification; board-crypto-valid-refs.log records the allowed stock compatibility fallback. DeltaBlue primary retains its failed Bun AOT verification; board-deltablue-valid-refs.log records native-only fallback. Partial reference rows remain partial in the normalized gates.
+Raw logs: sibling board-*.log files. No Crypto source was modified.

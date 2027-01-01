@@ -451,7 +451,7 @@
 
 ;; FUNCTIONS. self: the local that the function is the value of, or -2 - i if local i holds what its own `self` is, or -1. Gives the reg of the new function.
 ;; The note of the first function in the body, or 0 (js-names).
-(room FUNCTIONS 8)
+(given FUNCTIONS 8)
 ;; TEXT is the rule that reads it. A global one of JavaScript that catches nothing goes where its name says, and gives 0.
 (closed (function-read text method self (global val))
   (let (outer (fresh PARSER-SIZE) mine (frame (min (g LOCAL-TOP) MAX-UPVALUES)) line (g LINE) first (made) mark (load8 ROWS-AT 0))
@@ -983,7 +983,7 @@
   (if HEARS (store8 HEARD-TOP 0 0))
   (clear-wide HEADS (* 8 NAME-BUCKETS))
   (s POS p) (s END (+ p n)) (if (telling?) (store8 TOLD-LENGTH 0 n)) (s LINE 1) (s BORN 0) (s DEPTH 0) (s RECORD-TOP RECORDS)
-  (if JS (do (store8 PASSES 0 0) (store8 NOTES-END 0 0) (store8 SOURCE-AT 0 p) (clear-wide FUNCTION-ENDS 4096)))
+  (if JS (do (store8 PASSES 0 0) (js-read-from p)))
   (s ROW-TOP 0) (s POOL-TOP (own 0)) (s LOCAL-TOP 0) (store8 NAMED 0 1) (store8 NAMED 8 NAMED) (s ARG-TOP 0) (s FRAME-TOP 0) (s BLOCK-COUNT 0) (s lua-LABEL-COUNT 0) (s WAITING-TOP 0)
   (new-local (name-of "_ENV") 0)
   (function-start -1 (fresh 8) 0)

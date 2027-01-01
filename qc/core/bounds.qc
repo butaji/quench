@@ -9,7 +9,7 @@
       (and (in-bits al ah 47) (in-bits bl bh 15))
       (and (in-bits al ah 15) (in-bits bl bh 47))))
 ;; BOUNDS: what the result of an operation lies in, into LOW and HIGH.
-(room LOW 8)
+(given LOW 8)
 (room HIGH 8)
 (def (both l h) (do (store8 LOW 0 l) (store8 HIGH 0 h)))
 (def (all) (both LOWEST HIGHEST))

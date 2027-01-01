@@ -73,7 +73,7 @@ functions, closures, [constructors and prototype methods](tests/construct.js), d
 for loops with an increment or decrement. It includes `console.log`, selected `Math` functions and
 `scriptArgs`. The argument at index zero names the script or executable.
 
-This is experimental. Finally blocks, jumps across protected scopes and regular expressions are unsupported. Constructors currently require
+This is experimental. Jumps across protected scopes are unsupported. Constructors currently require
 a simple or dotted name and parentheses.
 Array length is set at construction and updated by `push`. Top-level functions that capture only globals are available before their declarations.
 Nested declarations and functions that capture local bindings still depend on declaration order.
@@ -103,7 +103,7 @@ PATH and the original V8 v7 files in DIR. Run one workload per job, for example
 The command compares output with Node and exits nonzero on any failure.
 Use `python3 bench/v8v7.py --measure-aot DIR crypto` for startup and full-run
 medians from the same executable, peak RSS and image size. It reports build time
-and first launch separately. A comparison against C requires `--reference aot`.
+and first launch separately. A comparison against C requires `--reference aot COMMAND`.
 See [results and limitations](bench/RESULTS.md) for coverage and Lua timings.
 
 ## Lua 5.4
@@ -114,12 +114,34 @@ bytecode of PUC Lua, and `math.lua` where it wants a field's name in an error me
 ## Self-improvement
 
 ```sh
-python3 benches/improve.py --forget   # then without --forget, until it says that nothing is left
+python3 benches/improve.py --bootstrap target/qx --forget
+python3 benches/improve.py --bootstrap target/qx
 ```
 
-It needs no benchmark of others, only the definition of the interpreter and programs whose results are known. It searches what mix leaves of the interpreter for
-cheaper ways to write it, tries those rules and the numbers in mix one by one, and keeps what makes the whole cheaper, nothing much worse, and nothing wrong.
-This happens before a binary is shipped, never while one runs.
+Run the command again to resume. Each invocation advances the persisted search
+until it nears its 45-second limit. It builds a self-hosted QX from the current
+QC, asks that QX's `kit/find` for rules, then builds and checks candidates in
+separate trees under `target/improve`. The proof checker, Jones projection test,
+and small Lua and JavaScript fixtures run in no-JIT, default, and AOT modes.
+The search fingerprints QC, those fixtures, the script, and the bootstrap QX;
+if any changes, it discards stale results and starts from the new accepted
+source state. `--forget` clears that state explicitly.
+
+The script never edits QC. It keeps failed candidates, review-ready patches,
+and JSON evidence under `target/improve`. Evidence reports image bytes, AOT
+build instructions, startup instructions, fixture instructions, startup and
+fixture peak RSS, and both median times in separate groups. The score averages
+log ratios for image bytes, AOT build work, fixture instructions and fixture
+peak RSS. Startup instructions and startup peak RSS can veto a candidate.
+Each potential winner also runs a separate sum loop in all six language and
+mode combinations. The script checks the answers at two input sizes and
+compares the extra instructions between them. That comparison can only veto
+a candidate. Ratios above 1.01 fail, with a five-percent noise allowance for
+RSS. Elapsed times are diagnostics. A review-ready patch is still only a proposal:
+inspect it, apply it deliberately, and run `sh tests/run.sh` before shipping
+or committing the accepted interpreter change. An accepted change changes the source
+fingerprint and starts discovery again; nothing is installed from a sampled
+identity alone.
 
 ## One definition for each decision
 
@@ -150,7 +172,7 @@ integers. All such arguments are true in Lua, so the residual of
 `if x then return x else return 123 end` must match a direct return of `x`.
 The test compares both bodies and executes the emitted code.
 
-Both JIT and AOT use [the same projection](qc/mix/project.qc). They bind
+Both JIT and AOT use [the same projection](qc/lua/project.qc). They bind
 the function directly to `execute`, the entry used by `--no-jit`. The Jones
 suite also generates a compiler through self-application and compares
 its output with direct binding. [The design notes](VISION.md) describe

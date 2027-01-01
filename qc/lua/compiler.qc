@@ -1,11 +1,10 @@
 (use "lua/system.qc")
 (own "lua/ahead.qc")
-(own "mix/project.qc")
+(own "lua/project.qc")
 (own "lua/facts.qc")
 (own "lua/rounds.qc")
 (own "lua/parts.qc")
 (own "lua/objects.qc")
-(rare (wrong why) (do (sys 1 2 (+ why 8) (load8 why 0)) (sys 231 1)))
 
 ;; Only the facts vary. Analysis and compilation bind the same interpreter.
 (closed (specialized-entry n)
@@ -301,6 +300,7 @@
     (= what F-CALLEE)
       (if (= (lo base) 3) (const (and (not JS) (known v) (= (lo v) lib-find)) INT)
         (= (lo base) 7) (const (>= (>> (being v) 8) (load8 FIRST-LUA 0)) INT)
+        (= (lo base) 8) (const (and JS (= (being v) (| K-LISTED (<< js-push 8)))) INT)
         (case (lo base) (0 1 4 5) (let (at (load8 (equal-place CALLEE-OF v (lo base)) 0)) (if at (const (lo (- at 1)) INT) -1)) -1))
     (= what F-UNWRITTEN) (const (unwritten? v) INT)
     (= what F-GIVES)
@@ -328,10 +328,11 @@
             (let (ty (slot-type (val l) p)) (if (& ty 7) (do (if (!= ty ANY-SHAPE) (sealed! (val l))) (const ty INT)) -1)))))
     ;; what the cell of a method holds: SITES forget their cells when that changes
     (and (> what 255) (= (& what 7) 4))
-      (let (cell (load8 (pointer what) 28) f (if cell (loadv cell 0) (val 0)))
-        (if (= (raw-kind f) K-FN)
-          (do (program-sited (number-of f))
-              (runs-one v cell))
+      (let (cell (load8 (pointer what) 28) f (if cell (loadv cell 0) (val 0)) k (raw-kind f))
+        (if (= k K-FN)
+          (do (program-sited (number-of f)) (runs-one v cell))
+          (and (= k K-LISTED) (< (number-of f) (load8 FIRST-LUA 0)))
+          (do (narrow v 1 BELOW-TAG) (being! v (| K-LISTED (<< (number-of f) 8))))
           -1))
     ;; a slot that keeps its function
     (and (> what 255) (= (& what 7) 6))

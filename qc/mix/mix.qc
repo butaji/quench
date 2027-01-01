@@ -186,6 +186,7 @@
                 (let (r (made! (register (result op)) op a b))
                   (note! p (+ r 1))
                   (if (and (= op 24) (known b) (not (in-bits (lo b) (lo b) LONG-BITS))) (put-long-sum r a b) (put op r a b))
+                  (if (and (= op 36) (known b) (range a (& (lo b) -2) (| (lo b) 1))) (kind! r (| INT TWINS)))
                   (if (not (one op)) (bits-for op r a b))
                   (let (z (load8 (bits-at r) 0) o (load8 (bits-at r) 8)
                         ok (and (!= (kind r) NUM) (& (| z o) LOWEST))
@@ -255,8 +256,6 @@
     (case op
       27 (if (and (known b) (divides v a)) (+ (over a v) 1) 0)
       28 (if (and (known b) (divides v a)) (let (r (make 25 a (make 26 (over a v) b))) (do (narrow r (if (< (lo a) 0) (- 1 v) 0) (- v 1)) (+ r 1))) 0)
-      36 (if (and (known b) (& v 1) (not (and (> LANES 1) (load8 LOOPS 0))) (< (lo a) HIGHEST) (= (hi a) (+ (lo a) 1)) (= v (if (& (lo a) 1) (lo a) (hi a))) (or (< v 0) (> v 4095)))
-           (+ (make 30 a (int-const 1)) 1) 0)
       37 (if (and (>= (lo a) 0) (or (and (is a 0) (>= (lo b) 0)) (high-power? b))) (+ (make 38 a b) 1) 0)
       38 (if (and (not (is a 0)) (not (high-power? b)) (>= (^ (lo a) (hi a)) 0) (>= (^ (lo b) (hi b)) 0) (>= (^ (lo a) (lo b)) 0)) (+ (make 37 a b) 1) 0)
       40 (if (or (is b LOWEST) (and (is b 0) (= (made-op a) 48))) (+ a 1) 0)
@@ -398,12 +397,12 @@
 ;; MEMORY: what is known to stand where. An entry: alive 8, base register (NONE: the address is known) 8, bytes added 8, operation 8, value 8.
 ;; Operation 1 or 2: that value of the base register itself, as a plain number or a float (`moved`). Only the last 128 are asked. FLOOR: all entries before it are dead.
 (room TRAIL-AT 8)
-(room SAID-AT 8)
+(given SAID-AT 8)
 (room SPACE-AT 8)
-(room GIVEN 512)
-(room GIVEN-LAYOUT 64)
-(room GIVEN-RANGE 128)
-(room GIVEN-RANGES 8)
+(given GIVEN 512)
+(given GIVEN-LAYOUT 64)
+(given GIVEN-RANGE 128)
+(given GIVEN-RANGES 8)
 (room ENTRY-COUNT 8)
 (room FLOOR 8)
 (room MEM-HASH (* 512 8))
@@ -448,7 +447,7 @@
           (if (and (load8 e 0) (= (load8 e 8) base) (= (load8 e 16) off) (= (load8 e 24) op)) e (go (load8 e 40))))))))
 (def (recall base off op) (let (e (standing base off op)) (if e (load8 e 32) 0)))
 ;; Can n bytes at base + off and those of entry e be the same memory?
-(room APART-OBJ 8)        ; whether two known objects are certainly not the same
+(given APART-OBJ 8)        ; whether two known objects are certainly not the same
 ;; A load from a list of distinct objects keeps its proof at its definition.
 ;; Only loads from the same base at different offsets can use it.
 (def ELEMENT-LOAD (+ O-LOADV 65536))
@@ -648,12 +647,12 @@
 ;; The program's own memory up to its rooms never changes, except for the globals in the table gap and a few words of its table: where a function's code is (24) and how hot it is (44),
 ;; and in record 0 what is free (8) and the innermost catch (16). OBJECTS: where those begin that a finished program starts from, and their end.
 ;; IN-STONE: for each word of theirs the kind of the object that it lies in, + FOREVER if it never changes.
-(room OBJECTS 16)
+(given OBJECTS 16)
 (def MOST-STONE (<< 1 16))
 (def FOREVER 128)
 (def (stone p) (+ IN-STONE (>> (- p (load8 OBJECTS 0)) 3)))
-(room MAPPED-ROWS 16)  ; where outside the arena lies what qx wrote of the interpreter, which never changes, and how many bytes
-(room FIXED-WORDS 16)        ; where words begin that a language says stay as they are, and how many bytes
+(given MAPPED-ROWS 16)  ; where outside the arena lies what qx wrote of the interpreter, which never changes, and how many bytes
+(given FIXED-WORDS 16)        ; where words begin that a language says stay as they are, and how many bytes
 (def (frozen p)
   (let (at (- p (table)))
     (if (and (>= at SMALL-ROOMS) (< at (* FIRST-OWN FN))) 0
@@ -690,7 +689,7 @@
 (def (form-table) (let (offset (load8 (fn 0) 32)) (if offset (+ (table) offset) 0)))
 ;; Rows that a bound program may open later name the forms. 1: this walk opens them, and nothing else, for machine code.
 (room OPENING 8)
-(room HELD-FORM 8)        ; HOLDS-FORM if one that asks for the form was opened in this walk
+(given HELD-FORM 8)        ; HOLDS-FORM if one that asks for the form was opened in this walk
 ;; The form that s says for certain, or 0.
 (def (certain s) (if (or (& s 1) (>= s SOME-FORM)) 0 (+ (/ (- SOME-FORM s) 2) (- FIRST-OWN 1))))
 ;; PLAINER: what does the same as function n, but gets the numbers that it always gets as they are, or 0. Its facts say which. A call that knows whom it
@@ -746,7 +745,8 @@
   (let (p (equal-place g x 0))
     (if (load8 p 0) (- (load8 p 0) 1)
       (let (y (made! (register (plain-kind (- g 2))) g x 0) work (load8 WORK 0)) (put g y x 0) (store8 WORK 0 work) (note! p (+ y 1)) y))))
-(def (form-of x) (rec go (p (load8 FORMS 0)) (let (g (if p (load8 p 0) 0)) (if (= g 0) -1 (plain x g) g (go (+ p 8))))))
+(def (form-of x) (form-in (load8 FORMS 0) x))
+(def (form-in p x) (rec go (p p) (let (g (if p (load8 p 0) 0)) (if (= g 0) -1 (plain x g) g (go (+ p 8))))))
 ;; x as a register that a row has written, of kind k.
 (def (written-as x k)
   (if (not (formed x)) x
@@ -888,8 +888,8 @@
 ;; Loops within loops multiply the rounds, and a better version of each doubles them: after so many rows no loop becomes two any more.
 (room ROWS-DONE 8)
 ;; UNHURRIED: nobody waits for this code. A program that does pays for each row that is walked: about 1 us.
-(room UNHURRIED 8)
-(room MOST-WALKED 8)        ; optional tighter bound: what takes more rows is nothing
+(given UNHURRIED 8)
+(given MOST-WALKED 8)        ; optional tighter bound: what takes more rows is nothing
 (def (walked-out?) (and (load8 MOST-WALKED 0) (> (load8 ROWS-DONE 0) (load8 MOST-WALKED 0))))
 (def (most-done) (if (and (load8 UNHURRIED 0) (= (load8 MOST-WALKED 0) 0)) VISIT-BUDGET (<< 1 18)))
 (room WISHES 8)
@@ -1476,6 +1476,7 @@
           (and (= v 0) (u< (- at ENTRIES) (<< n 6)) (= (& (- at ENTRIES) 63) 0)) (note! at 0))
         (go (+ i 1))))))
 
+(def K-INT 13)     ; the kind of an object that holds a whole number too long for a word: form int-val makes it
 ;; What is known of the object, whichever of two values it is; -1: no object at all.
 ;; What is no object stands below 0: nothing seen yet, nil, any other plain value; and what form g has made, or that or nil.
 (def NOT-SEEN -1) (def NIL -2) (def PLAIN-VALUE -3)
@@ -1495,6 +1496,7 @@
   (let (notes (fn-notes f) at (- f (fn 0)))
     (if (and (& notes FORM) (u< at (* (made) FN))) (of-form (/ at FN)) (- 0 (>>> (<< notes 32) 48)))))
 (def (what-born f kind) (if (and (& (fn-notes f) MAKES) (known kind)) (lo kind) (what-given f)))
+(def (number-form? s) (< s NO-OBJECT))
 (def (what-both a b)
   (if (or (= a b) (= b NOT-SEEN)) a (= a NOT-SEEN) b
     (>= b 0) (if (< a 0) (what-both b a) (objects-both a b))
@@ -1513,7 +1515,7 @@
             (what-of x))
         ;; A tagged constant may name an object too. Keep it when return paths meet.
         (and (= (kind x) VAL) (> (being x) 0)) (being x)
-        (let (g (if (= (kind x) VAL) (form-of x) 0)) (if (> g 0) (of-form g) PLAIN-VALUE)))
+        (let (g (if (= (kind x) VAL) (form-in (form-table) x) 0)) (if (> g 0) (of-form g) PLAIN-VALUE)))
     (and (= (being x) 0) (or (< (hi x) 1) (> (lo x) BELOW-TAG))) PLAIN-VALUE
     (what-of x)))
 ;; It holds an object that is known, or 0: no number.
@@ -1540,13 +1542,17 @@
     (if (not (or (formed x) (known x))) (do (note! ASTRAY (+ x 1)) (note! (+ (load8 g 8) 48) 2)))
     (walk (load8 g 8) (load8 g 32) (load8 g 40) (load8 g 48))
     (store8 LOOPS 0 loops) (store8 GOAL 0 goal) (store8 LIMIT 0 limit)))
+;; What a function gives on two ways. A whole number in a word is a number too, where the other way gives one that may be a fraction.
+(def (given-too a la ha b lb hb)
+  (if (and (number-form? a) (whole-words? b lb hb)) (what-both a SOME-FORM) (and (number-form? b) (whole-words? a la ha)) (what-both SOME-FORM b) (what-both a b)))
+(def (whole-words? s l h) (or (= s K-INT) (and (= s PLAIN-VALUE) (>= l (- -1 BELOW-TAG)) (<= h -1))))
 (def (deliver g x)
   (if (load8 g 0) (note! HELD (load8 g 24)))   ; the frames of those who are left are gone
   (case (load8 g 0)
     JOIN (do (note! (load8 g 16) (+ x 1)) (arrive (load8 g 8)))
     EACH-ON (do (note! (load8 g 16) (+ x 1)) (goes-ahead g x))
     (TEST APART CARRIED) (do (if (= (load8 g 0) CARRIED) (note! (load8 g 64) (+ x 1))) (ask g (if (load8 g 80) (make 36 (written-as x INT) (int-const (- (load8 g 80) 1))) (made-by-form? x) (int-const 1) (tested x)) 0))
-    (let (w (written-as x VAL)) (do (put 8 0 w 0) (learn! RESULT-WHAT (what-both (load8 RESULT-WHAT 0) (seen-what x))) (learn! RESULT-LO (min (load8 RESULT-LO 0) (lo w))) (learn! RESULT-HI (max (load8 RESULT-HI 0) (hi w))))))
+    (let (w (written-as x VAL)) (do (put 8 0 w 0) (learn! RESULT-WHAT (given-too (load8 RESULT-WHAT 0) (load8 RESULT-LO 0) (load8 RESULT-HI 0) (seen-what x) (lo x) (hi x))) (learn! RESULT-LO (min (load8 RESULT-LO 0) (lo w))) (learn! RESULT-HI (max (load8 RESULT-HI 0) (hi w))))))
   0)
 (def (ask g x turned)
   (if (answer-of x) (answer g (!= (> (answer-of x) 0) turned))
@@ -1758,7 +1764,7 @@
 (rare (walk-over t w) (if (stops? w) (stopped w) 0))
 (def (stopped w) (if (>= (at-row w) (load8 WALKS-TO 0)) (ended (load8 WALKS-END 0)) (do (store8 TOO-MANY 0 1) 0)))
 (def (over-limit?) (or (load8 TOO-MANY 0) (> (load8 WORK 0) (load8 LIMIT 0)) (walked-out?)))
-(room BY-PLACE 8)   ; 1: an act is opened for the places that it gets, and for no number
+(given BY-PLACE 8)   ; 1: an act is opened for the places that it gets, and for no number
 ;; What ends a row's way, or asks where it goes on. All others do something, and then comes the next.
 (def (steps-on? op) (and (< op FIRST-OWN) (or (< op 2) (= op 11) (> op 12)) (!= op 15)))
 ;; Mix comes to a row from elsewhere only if the one in front decides where it goes on, or says what such a one passes on; to a loop also for its next round.
@@ -1781,7 +1787,6 @@
 (def (block (r place) (f place) t i ours) (if (steps-at? r f) (block (+ r ROW) f (row-step r f t) i ours) (turn r f t (block-at r i f) ours)))
 (def (steps-at? (r place) (f place)) (and (< r (row-at (fn-rows f) (fn-count f))) (steps-on? (row-op r))))
 (def (row-step (r place) (f place) t) (if (= (row-op r) 11) t (step-in t f r (row-op r) (row-a r) (row-b r))))
-(def (row-steps (r place) (f place) t) place (if (steps-at? r f) (row-steps (+ r ROW) f (row-step r f t)) r))
 (def (turn (r place) (f place) t w ours)
   (let (op (if (< r (row-at (fn-rows f) (fn-count f))) (row-op r) 4) a (cell-of f (row-a r)) at (if (and ours (!= op 4)) (words-ahead f (at-row w)) 0))
     (case op
@@ -1886,6 +1891,7 @@
 (rare (load-step t w) (w-gives t w (load-with (& w 255) (w-now t w 32) (>> w 48) (& (>> w 10) 1))))
 (rare (store-step t w) (make-store (& w 255) (w-now t w 32) (>> w 48) (w-now t w 16)) t)
 (rare (two-step t w) (w-gives t w (moved (make (& w 255) (w-now t w 32) (w-now t w 48)) (w-kind w))))
+(rare (twin-step t w) (let (v (lo (w-now t w 48))) (do (narrow (w-now t w 32) (& v -2) (| v 1)) (two-step t w))))
 (rare (one-step t w) (w-gives t w (moved (make (& w 255) (w-now t w 32) 0) (w-kind w))))
 (def (step-in t (f place) (r place) op a b)
   (let (d (row-d r) k (kind-in f d) w (| op (<< k 8) (<< (cell-of f d) 16)))
@@ -1899,7 +1905,7 @@
                   (= (row-op next) O-MOVE) (= (row-b next) DISTINCT-ELEMENT) (= (row-a next) d) (= (row-d next) d)))
               (load-step t (| plain (<< distinct 10))))
           (stores op) (store-step t plain)
-          (two op) (two-step t (| w (<< (cell-of f b) 48)))
+          (two op) (let (w (| w (<< (cell-of f b) 48))) (if (and (= op 36) (twins? (+ (fn-facts f) (* d FACT)))) (twin-step t w) (two-step t w)))
           (one op) (one-step t w)
           (few-step t (if (= op 13) (| (& w 0xffffffff) (<< a 32) (<< b 48)) (| w (<< (cell-of f b) 48)))))))))
 ;; The others, which are few.
@@ -2285,15 +2291,14 @@
 
 ;; CALLS
 ;; WITNESS: a language's own knowledge of the program that is bound. It is asked before each call that the program makes, and by `told` afterwards.
-(room WITNESS 8)
-(room HEARD 8)
-(room WHOSE-NAME 8)   ; which object a constant is, for whoever knows objects one by one
-(room EITHER 8)            ; what object it is if it is one of two
-(room ONE-NUMBER 8)        ; whether a whole number and the fraction of the same size are one value
-(room OF-KIND 8)           ; and if it is of this kind
+(given WITNESS 8)
+(given HEARD 8)
+(given WHOSE-NAME 8)   ; which object a constant is, for whoever knows objects one by one
+(given EITHER 8)            ; what object it is if it is one of two
+(given ONE-NUMBER 8)        ; whether a whole number and the fraction of the same size are one value
+(given OF-KIND 8)           ; and if it is of this kind
 (def NEVER -2)             ; no way leads behind that row
 (room RESULT-WHAT 8)
-(def (argument-register t i n) (row-arg (source t i) n))
 ;; Use the callee's existing facts. For raw rows mark all reads once in the argument slots.
 (def (asked-for r p) (if (< r (load8 p 0)) (store8 (nth p r) 8 1)))
 (def (arguments-read f p n)
@@ -2365,7 +2370,7 @@
 ;; counts as at most one operation in its caller. Mandatory unfolding keeps its full cost.
 ;; A small function that neither loops nor calls is less work opened than called: with time enough it needs no room.
 ;; RUNS-BOUND: what a bound program's functions are run by. One of them is called by opening that, bound to it, if it isn't on its way.
-(room RUNS-BOUND 8)
+(given RUNS-BOUND 8)
 ;; Even a discounted call needs 16-bit register names.
 (def MOST-INLINE-REGISTERS 20480)
 ;; Mix walks about a hundred rows for each row of a bound function that it opens. While the program waits for its code only a small one is worth that, and
@@ -2378,7 +2383,7 @@
 (def (loop-row? f i) (= (row-op (row-at (fn-rows f) i)) 5))
 (def (family-call? f i) (let (g (callee (row-at (fn-rows f) i))) (and g (& (fn-notes (fn g)) FAMILY))))
 (def (made-function? any k x) (and k (not (known x)) (> (being x) 65535) (= (& (being x) 255) 11)))
-(room OFTEN 24) ; asks per callee up to which size it is opened; behind it how often the caller was called, and how many rows may be walked for it
+(given OFTEN 24) ; asks per callee up to which size it is opened; behind it how often the caller was called, and how many rows may be walked for it
 ;; Reserve half the visit budget for completing the open calls and their continuations.
 (def (enters-bound? t c g)
   (let (f (fn g) most (load8 MOST-WALKED 0))
@@ -2394,7 +2399,7 @@
                 (or lam (and (or (not (load8 ENTERED 0)) (< (rows) (load8 ENTERED 0))) (or unhurried (< (rows) MOST-STANDING))))))
          (rec go (t t) (or (not t) (and (!= (bound-to t) f) (go (load8 t 24))))))))
 (def (bound-to t) (if (load8 t 40) (pointer (lo (- (& (load8 t 40) HIGHEST) 1))) 0))
-(room PROVING 8)          ; 1 while nothing is printed and only what is known counts
+(given PROVING 8)          ; 1 while nothing is printed and only what is known counts
 ;; A family member binds one number. Word 48 starts at 1. After an unknown result without a form it becomes 2 on that path.
 ;; Split only short calls while results stay known or keep their form. Reserve the full step budget for these and mandatory calls.
 ;; The code of a function that asks what a language knows was made before that knew the program.
@@ -2414,7 +2419,7 @@
   (rec go (n 0) (let (at (+ KEPT-CLOSED (<< (& (+ key n) (- MANY-CLOSED 1)) 3)) k (load8 at 0)) (if (or (= k 0) (= k key) (= n 7)) at (go (+ n 1))))))
 ;; NEEDED: the witness gives 1 for an operation that the facts say more of than the one in the runtime can know. That one, and what it calls until the
 ;; language has been asked for it, has to be opened: if there is no room left for it, then there is none for what is open around it.
-(room NEEDED 8)
+(given NEEDED 8)
 ;; Beside that it gives twice the register with the result, + 2, where all that the operation does is to give one object: then nothing is left to open.
 ;; Which form does an object have (core/run.qc)? Only a finished program can tell; for all others there is one. What stands behind that question costs
 ;; nothing, so that the others get the same code as without it.
@@ -2493,7 +2498,7 @@
 (def (restores? g) (and (rare g) (not (load8 OPENING 0))))   ; once: then they are values of the rows
 ;; LEAVER: code made while the program runs keeps only the usual way of an operation. The language may take what a rare call stands for elsewhere: then
 ;; it writes what is needed there, gives the register with the function's result, and this way is over. Asked 1: does it, where G is called? 2: also where G would be opened?
-(room LEAVER 16)  ; callback and its facts for this walk
+(given LEAVER 16)  ; callback and its facts for this walk
 (rare (leaves t g asked) (and (load8 LEAVER 0) (call (load8 LEAVER 0) t g asked)))
 (def (closed t i g c to end static)
   (if (leaves t g 1) (goes-away t g) (closed-call t i g c to end static)))
@@ -2506,7 +2511,7 @@
       (if g (if (rare g) g 0) (or (< op 2) (loads op) (one op) (two op) (= op 60)) (first-called f (+ i 1) to) 0))))
 ;; What the interpreter walks today has code of its own tomorrow: such a function is called through the word that holds its code.
 ;; The one whose code is made now has it once that runs.
-(room LIVE-FN 8)
+(given LIVE-FN 8)
 (def (gets-code? f) (and (load8 LEAVER 0) (fn-rows f) (not (fn-facts f))))
 (def (waits-for-code? f) (and (gets-code? f) (!= f (fn (load8 LIVE-FN 0)))))
 (def (closed-call t i g c to end static)
@@ -2560,7 +2565,7 @@
     (if (> rows ROW-BUDGET) (over-budget "mix function, rows, limit\n" n rows ROW-BUDGET))
     (if (> regs REGISTER-BUDGET) (over-budget "mix function, registers, limit\n" n regs REGISTER-BUDGET))
     (if (load8 COST-FD 0) (record-cost event n (load8 ROWS-DONE 0) rows regs))))
-(room MIX-CYCLE 65536)
+(given MIX-CYCLE 65536)
 ;; What the terms of a rule name is called where they are read, so it is mixed first.
 (def (terms-mixed at end)
   (if (< at end)
@@ -2586,6 +2591,7 @@
           (residual f f 0 0)
           (store4 f 44 0)
           (store1 (+ MIX-CYCLE n) 0 (if cyc 3 2))
+          (if (and (= (fn-result f) VAL) (not (what-given f))) (gives-opened n))
           (mix-cost 1 n f))))))
 
 (rare (clear-givens)
@@ -2600,10 +2606,16 @@
   (store8 WILL-OPEN 0 0)
   (copy8 x (fn n) (/ FN 8))
   (store8 OPENING 0 1) (let (opened (residual (fn n) x 0 0)) (store8 OPENING 0 0) (mix-cost 2 n x) opened))
+;; What function n gives shows often only with the forms opened, and who calls it is mixed next.
+(def (gives-opened n)
+  (let (f (fn n) mark (load8 OWN-AT 0) x (own FN))
+    (store8 HELD-FORM 0 0) (forms-opened n x)
+    (if (not (or (asks-form? f) (load8 HELD-FORM 0))) (gives-what f (fn-notes x)))
+    (store8 HELD-FORM 0 0) (store8 OWN-AT 0 mark)))
 
 ;; Bind the first argument, leaving a callable function of the remaining ones.
 ;; The source stays intact, including when it is mix itself.
-(room WILL-OPEN 8)
+(given WILL-OPEN 8)
 ;; What code asks at its door holds until something writes there. Nobody reads this register, but a word behind it is known from the start: as long as that
 ;; stands, no call and no write came in between that could have reached the first word of an object.
 (room AT-DOOR 8)
@@ -2617,8 +2629,8 @@
     (residual f out 1 value)
     (mix-cost 3 n out) n))
 ;; With no destination the walk ends at its result facts.
-(room REPLACED 8)       ; where the rows lie that nobody needs once this walk is over: its own take their place
-(room UNREAD-ARGS 65536)
+(given REPLACED 8)       ; where the rows lie that nobody needs once this walk is over: its own take their place
+(given UNREAD-ARGS 65536)
 (def (strip-unread-args)
   (rec go (i 0)
     (if (< i (rows))
@@ -2673,7 +2685,7 @@
         (if n (effect! n (effect-in f)))
         (if (not skip)
           (let (mark (load8 OWN-AT 0))   ; what these passes need for themselves lies where the walk had its notes
-            (do (store8 OWN-AT 0 (- SPACE OWN)) (nested) (alone-here) (promote-loops) (if (load8 REPLACED 0) (strip-unread-args)) (only-needed out) (offsets-moved (fn-params out)) (if (load8 REPLACED 0) (copies-joined)) (store8 OWN-AT 0 mark))))
+            (do (store8 OWN-AT 0 (- SPACE OWN)) (nested) (alone-here) (promote-loops) (if (load8 REPLACED 0) (strip-unread-args)) (only-needed out) (float-moves (fn-params out)) (offsets-moved (fn-params out)) (if (load8 REPLACED 0) (copies-joined)) (store8 OWN-AT 0 mark))))
         (if (load8 REPLACED 0) (store8 OWN-AT 0 (- (load8 REPLACED 0) OWN)))
         (finish out (not (or skip (load8 OPENING 0))))
         (store8 out 48 (load8 RESULT-LO 0)) (store8 out 56 (load8 RESULT-HI 0))   ; the first above the second: it never comes back
@@ -2728,7 +2740,7 @@
 (def ALONE-SIZE 64)
 (room ALONE ALONE-SIZE)         ; of each register how often it is written, 1 + the object it stands for, 1 + the object whose making gives it; the objects; how many; the one being made; whether read; scratch
 (def MOST-WORDS 32)
-(def OBJECT (+ 32 (* 8 MOST-WORDS)))   ; its first row, 1 if somebody else gets it, the last row of its making, from 32 on of each word: 1 read, 2 a value, 4 a number, 8 not only floats, + 256 * (1 + register)
+(def OBJECT (+ 40 (* 8 MOST-WORDS)))   ; its first row, 1 if somebody else gets it, the last row of its making, parent object id (0 = root), written-mask, from 40 on of each word: 1 read, 2 a value, 4 a number, 8 not only floats, + 256 * (1 + register)
 (def (alone-writes d) (nth (load8 ALONE 0) d))
 (def (alone-owner d) (load8 (nth (load8 ALONE 8) d) 0))
 (def (alone-made d) (load8 (nth (load8 ALONE 16) d) 0))
@@ -2748,9 +2760,84 @@
           (or (= op 6) (= op 7)) (and (> depth 0) (> (row-place r) j1) (< (row-place r) j2) (go (+ k 1) depth))
           (go (+ k 1) depth))))))
 (def (alone-object c) (+ (load8 ALONE 24) (* (- c 1) OBJECT)))
-(def (alone-word c r) (+ (alone-object c) 32 (row-b r)))
-(def (alone-not c) (if c (store8 (alone-object c) 8 1)))
-(def (alone-leaks r x) (do (alone-not (alone-owner r)) (if (and (alone-made r) (!= (alone-made r) (load8 ALONE 40)) (not (known r))) (alone-not (alone-made r)))))
+(def (alone-word c r) (+ (alone-object c) 40 (row-b r)))
+(def (alone-root c) (if (= c 0) 0 (let (p (load8 (alone-object c) 24)) (if p (alone-root p) c))))
+(def (alone-join a b) (let (ra (alone-root a) rb (alone-root b)) (if (and ra rb (!= ra rb)) (store8 (alone-object rb) 24 ra) 0)))
+(def (alone-not c) (if c (let (r (alone-root c)) (do (store8 (alone-object c) 8 1) (store8 (alone-object r) 8 1)))))
+(def (alone-leaks r x) (let (c (alone-root (alone-owner r))) (do (alone-not c) (if (and (alone-made r) (!= (alone-made r) (load8 ALONE 40)) (not (known r))) (alone-not (alone-made r))))))
+;; Straight-line path from end of allocation (exclusive) to merge move mv-i (exclusive) without touching p or looping/throwing.
+(closed (alone-straight? end mv-i p pre-loop?)
+  (rec go (k (+ end 1) depth 0)
+    (if (= k mv-i) (if pre-loop? (>= depth 0) (= depth 0))
+      (> k mv-i) 0
+      (let (r (row k) op (row-op r))
+        (if (= op GONE) (go (+ k 1) depth)
+          (or (and (callee r) (not (rare (callee r)))) (= op 8) (= op 10) (= op 12) (= op 14) (= op 15) (alone-reads-reg? r p)) 0
+          (or (= op 2) (= op 5)) (go (+ k 1) (+ depth 1))
+          (= op 3) (and (> depth 0) (go (+ k 1) depth))
+          (= op 4) (and (> depth 0) (go (+ k 1) (- depth 1)))
+          (or (= op 6) (= op 7)) (and (> depth 0) (> (row-place r) end) (< (row-place r) mv-i) (go (+ k 1) depth))
+          (go (+ k 1) depth))))))
+;; Propagate alone-owner across single-write O-MOVE copies.
+(closed (alone-prop n)
+  (rec go (i 0 changed 0)
+    (if (>= i n) changed
+      (let (r (row i) op (row-op r))
+        (if (and (= op 1) (alone-owner (row-a r)) (= (load8 (alone-writes (row-d r)) 0) 1) (= (alone-owner (row-d r)) 0))
+          (do (store8 (nth (load8 ALONE 8) (row-d r)) 0 (alone-owner (row-a r))) (go (+ i 1) 1))
+          (go (+ i 1) changed))))))
+;; Reject any merged root if between an allocation's start and its merge move any row reads another member of the same root.
+(closed (alone-alias-ok? x pair)
+  (let (root (& pair 0xffffffff) c (>> pair 32) o (alone-owner x))
+    (if (and o (!= o c) (= (alone-root o) root)) (store8 ALONE 56 1))))
+(closed (alone-check-overlap first mv-i c root)
+  (rec go (k (+ first 1))
+    (if (>= k mv-i) 1
+      (let (r (row k) op (row-op r))
+        (if (= op GONE) (go (+ k 1))
+          (do (store8 ALONE 56 0) (reads r alone-alias-ok? (| root (<< c 32)))
+              (if (load8 ALONE 56) 0 (go (+ k 1)))))))))
+;; Single O(n) pass collecting phi registers whose every write is an O-MOVE from a straight-line alone allocation (or itself).
+(closed (alone-first-loop n)
+  (rec go (i 0 best n)
+    (if (>= i n) best
+      (let (r (row i))
+        (go (+ i 1) (if (= (row-op r) 8) (min best (row-place r)) best))))))
+(closed (alone-merges n)
+  (do
+    (rec prop (k 0) (if (and (< k 4) (alone-prop n)) (prop (+ k 1))))
+    (let (nregs (+ (load8 REGISTERS 0) 1) bytes (* 8 (+ (load8 REGISTERS 0) 1)) cand (space bytes) first-loop (alone-first-loop n))
+      (do
+        (clear-bytes cand bytes)
+        (rec scan (i 0)
+          (if (< i n)
+            (let (r (row i) op (row-op r))
+              (do
+                (if (and (!= op GONE) (writes op))
+                  (let (p (row-d r) cur (load8 (nth cand p) 0))
+                    (if (and (> (load8 (alone-writes p) 0) 1) (= (alone-owner p) 0) (!= cur -1))
+                      (if (!= op 1) (store8 (nth cand p) 0 -1)
+                        (= (row-a r) p) 0
+                        (let (c (alone-owner (row-a r)) pre (and (= cur 0) c (< (load8 (alone-object c) 0) first-loop)))
+                          (if (and c (alone-straight? (load8 (alone-object c) 16) i p pre))
+                            (if (= cur 0) (store8 (nth cand p) 0 c) (alone-join cur c))
+                            (store8 (nth cand p) 0 -1)))))))
+                (scan (+ i 1))))))
+        (rec apply (p 0 m 0)
+          (if (< p nregs)
+            (let (c (load8 (nth cand p) 0))
+              (if (> c 0)
+                (do (store8 (nth (load8 ALONE 8) p) 0 (alone-root c)) (apply (+ p 1) 1))
+                (apply (+ p 1) m)))
+            (if m
+              (rec chk (i 0)
+                (if (< i n)
+                  (let (r (row i) op (row-op r))
+                    (do (if (and (= op 1) (!= (row-a r) (row-d r)))
+                          (let (c (alone-owner (row-a r)) dst (alone-owner (row-d r)) root (alone-root c))
+                            (if (and c dst (= root (alone-root dst)) (not (alone-check-overlap (load8 (alone-object c) 0) i c root)))
+                              (alone-not root))))
+                        (chk (+ i 1)))))))))))))
 ;; The block at row i asks if there is room: one way is a rare call that makes some, the other moves the end of what is in use, and both give register d. The first
 ;; write behind it goes through d and writes a header, so what d holds is a new object. Gives d, or -1.
 (def (makes-one i)
@@ -2805,20 +2892,22 @@
                       (do (clear-bytes o OBJECT) (store8 ALONE 32 c) (store8 o 0 i) (store8 o 16 end) (store8 (nth (load8 ALONE 8) d) 0 c)
                           (rec in (k i) (if (< k end) (let (r (row k)) (do (if (and (writes (row-op r)) (not (alone-owner (row-d r)))) (store8 (nth (load8 ALONE 16) (row-d r)) 0 c)) (in (+ k 1)))))))))
                   (go (+ i 1))))))
-          (if (load8 ALONE 32) (do (alone-seen n) (alone-words) (alone-written n)) 0))))))
+          (if (load8 ALONE 32) (do (alone-merges n) (alone-seen n) (alone-words) (alone-written n)) 0))))))
 (closed (alone-seen n)
   (rec go (i 0 end 0 next 1)
     (if (< i n)
-      (let (r (row i) op (row-op r) c (if (or (loads op) (stores op) (= op 1)) (alone-owner (row-a r)) 0) o (begun-at i next))
+      (let (r (row i) op (row-op r) c0 (if (or (loads op) (stores op) (= op 1)) (alone-owner (row-a r)) 0) c (alone-root c0) o (begun-at i next))
         (do
           (if o (store8 ALONE 40 o) (and (load8 ALONE 40) (> i end)) (store8 ALONE 40 0))
           (if (= op GONE) 0
-            (and c (= op 1)) (if (= (alone-reads (row-d r)) 0) 0 (or (= (alone-owner (row-d r)) c) (= (load8 (alone-writes (row-d r)) 0) 1)) (store8 (nth (load8 ALONE 8) (row-d r)) 0 c) (alone-not c))
+            (and c (= op 1)) (if (= (alone-reads (row-d r)) 0) 0 (or (= (alone-root (alone-owner (row-d r))) c) (= (load8 (alone-writes (row-d r)) 0) 1)) (if (= (alone-owner (row-d r)) 0) (store8 (nth (load8 ALONE 8) (row-d r)) 0 c0) 0) (alone-not c))
             (and c (< (row-b r) (* 8 MOST-WORDS)) (= (& (row-b r) 7) 0) (or (= op 19) (= op 39)) (row-b r)) (alone-says c r (if (= op 39) 3 1))
             (and c (< (row-b r) (* 8 MOST-WORDS)) (= (& (row-b r) 7) 0) (= op 23))
-              (do (alone-leaks (row-d r) 0) (if (known (row-d r)) 0 (alone-says c r (if (= (kind (row-d r)) VAL) 2 (= (kind (row-d r)) INT) 12 4))))
+              (do (alone-leaks (row-d r) 0)
+                  (let (mo (+ (alone-object c0) 32)) (store8 mo 0 (| (load8 mo 0) (<< 1 (>> (row-b r) 3)))))
+                  (if (known (row-d r)) 0 (alone-says c r (if (= (kind (row-d r)) VAL) 2 (= (kind (row-d r)) INT) 12 4))))
             (and c (< (row-b r) (* 8 MOST-WORDS)) (u< (- op 20) 3))
-              (do (alone-leaks (row-d r) 0) (let (w (+ (alone-object c) 32 (& (row-b r) -8))) (store8 w 0 (| (load8 w 0) 16))))
+              (do (alone-leaks (row-d r) 0) (let (w (+ (alone-object c) 40 (& (row-b r) -8))) (store8 w 0 (| (load8 w 0) 16))))
             (not (and (= op 24) (load8 ALONE 40) (= (alone-owner (row-a r)) (load8 ALONE 40)))) (reads r alone-leaks 0))
           (go (+ i 1) (if o (load8 (alone-object o) 16) end) (if o (+ next 1) next)))))))
 ;; The object whose making begins at row i, if it is the next one, or 0.
@@ -2826,26 +2915,116 @@
 (def (alone-says c r bits) (let (w (alone-word c r)) (store8 w 0 (| (load8 w 0) bits))))
 ;; Each word that is read gets a register, if all that is written there is of one form.
 (def (alone-words)
-  (rec go (c (load8 ALONE 32))
-    (if c
-      (let (o (alone-object c))
-        (do
-          (rec each (k 0) (if (< k MOST-WORDS) (let (w (load8 (+ o (* 8 k)) 32)) (do (if (and (& w 1) (or (& w 16) (and (& w 2) (& w 4)))) (store8 o 8 1)) (each (+ k 1))))))
-          (if (not (load8 o 8))
-            (rec each (k 0) (if (< k MOST-WORDS) (let (p (+ o 32 (* 8 k)) w (load8 p 0)) (do (if (& w 1) (store8 p 0 (<< (+ 1 (fresh-register (if (& w 2) VAL (= (& w 12) 4) NUM INT) 9)) 8))) (each (+ k 1)))))))
-          (go (- c 1)))))))
+  (let (count (load8 ALONE 32))
+    (do
+      (rec esc (c count)
+        (if c (let (o (alone-object c) r (alone-root c)) (do (if (load8 o 8) (store8 (alone-object r) 8 1)) (esc (- c 1))))))
+      (rec cov (c count)
+        (if c
+          (let (o (alone-object c) r (alone-root c))
+            (do (if (and (!= r c) (not (load8 (alone-object r) 8)))
+                  (let (ro (alone-object r) wm-c (load8 o 32) wm-r (load8 ro 32))
+                    (rec wk (k 1)
+                      (if (< k MOST-WORDS)
+                        (do (if (and (& (load8 (+ ro 40 (* 8 k)) 0) 1) (or (= (& wm-c (<< 1 k)) 0) (= (& wm-r (<< 1 k)) 0)))
+                              (store8 ro 8 1))
+                            (wk (+ k 1)))))))
+                (cov (- c 1))))))
+      (rec go (c count)
+        (if c
+          (let (o (alone-object c))
+            (do
+              (if (and (= (load8 o 24) 0) (not (load8 o 8)))
+                (do
+                  (rec each (k 0) (if (< k MOST-WORDS) (let (w (load8 (+ o (* 8 k)) 40)) (do (if (and (& w 1) (or (& w 16) (and (& w 2) (& w 4)))) (store8 o 8 1)) (each (+ k 1))))))
+                  (if (not (load8 o 8))
+                    (rec each (k 0) (if (< k MOST-WORDS) (let (p (+ o 40 (* 8 k)) w (load8 p 0)) (do (if (& w 1) (store8 p 0 (<< (+ 1 (fresh-register (if (& w 2) VAL (= (& w 12) 4) NUM INT) 9)) 8))) (each (+ k 1)))))))))
+              (go (- c 1)))))))))
 (def (alone-written n)
   (rec go (i 0 end -1 any 0 next 1)
     (if (>= i n) any
-      (let (r (row i) op (row-op r) c (if (or (loads op) (stores op) (= op 1)) (alone-owner (row-a r)) 0) o (begun-at i next) next (if o (+ next 1) next) o (if (and o (load8 (alone-object o) 8)) 0 o) end (if o (load8 (alone-object o) 16) end))
+      (let (r (row i) op (row-op r) c (if (or (loads op) (stores op) (= op 1)) (alone-root (alone-owner (row-a r))) 0) o (begun-at i next) next (if o (+ next 1) next) o (if (and o (load8 (alone-object (alone-root o)) 8)) 0 o) end (if o (load8 (alone-object o) 16) end))
         (do
           (if (and c (not (load8 (alone-object c) 8)))
-                (if (= op 1) (if (= (alone-reads (row-d r)) 0) (store2 r 0 GONE) 0)
+                (if (= op 1) (if (or (= (alone-reads (row-d r)) 0) (= (alone-root (alone-owner (row-d r))) c)) (store2 r 0 GONE) 0)
                   (u< (- op 20) 3) (store2 r 0 GONE)
                   (let (w (>> (load8 (alone-word c r) 0) 8))
                     (if (= op 23) (if w (row! r O-MOVE (- w 1) (row-d r) 0) (store2 r 0 GONE)) (row! r O-MOVE (row-d r) (- w 1) 0))))
               (and (<= i end) (or (= op O-ARGS) (stores op) (callee r) (u< (- op 2) 6))) (store2 r 0 GONE))
           (go (+ i 1) end (or any (!= o 0)) next))))))
+;; A VAL register that only carries 64-bit floats between NUM registers (via O-MOVE / float O-CONST)
+;; never holds a heap pointer; promoting its kind to NUM eliminates redundant fmov x <-> d round-trips.
+(def (fbget base i) (load1 (pointer (+ base i)) 0))
+(def (fbset base i v) (store1 (pointer (+ base i)) 0 v))
+(closed (float-ban x ok) (fbset ok x 0))
+(closed (float-moves params)
+  (let (n (rows) nregs (load8 REGISTERS 0) mark (load8 SPACE-AT 0))
+    (if (= nregs 0) 0
+      (let (ok (int (space nregs)) seen (int (space nregs)))
+        (do
+          (rec init (r 0)
+            (if (< r nregs)
+              (do (fbset ok r (and (>= r params) (!= (kind r) NUM)))
+                  (fbset seen r 0)
+                  (init (+ r 1)))))
+          (rec p1 (i 0)
+            (if (< i n)
+              (let (r (row i) op (row-op r))
+                (do
+                  (if (= op GONE) 0
+                    (or (= op 1) (= op 54))
+                      (let (d (row-d r) a (row-a r))
+                        (do (if (and (fbget ok d) (!= (kind a) NUM) (= (fbget ok a) 0)) (fbset ok d 0))
+                            (if (and (fbget ok a) (!= (kind d) NUM) (= (fbget ok d) 0)) (fbset ok a 0))))
+                    (= op 0)
+                      (let (d (row-d r) idx (| (row-a r) (<< (row-b r) 16)) v (load8 (+ POOL (* 8 idx)) 0))
+                        (if (not (u< v (<< 0xfff8 48))) (fbset ok d 0)))
+                    (do (if (writes op) (fbset ok (row-d r) 0))
+                        (reads r float-ban ok)))
+                  (p1 (+ i 1))))))
+          (if (rec any-ok (r params) (if (>= r nregs) 0 (fbget ok r) 1 (any-ok (+ r 1))))
+            (do
+              (rec p2 (round 0)
+                (let (changed
+                      (rec go (i 0 ch 0)
+                        (if (>= i n) ch
+                          (let (r (row i) op (row-op r))
+                            (if (or (= op 1) (= op 54))
+                              (let (d (row-d r) a (row-a r) od (fbget ok d) oa (fbget ok a)
+                                    bd (and od (!= (kind a) NUM) (= oa 0))
+                                    ba (and oa (!= (kind d) NUM) (= od 0)))
+                                (do (if bd (fbset ok d 0))
+                                    (if ba (fbset ok a 0))
+                                    (go (+ i 1) (or ch bd ba))))
+                              (go (+ i 1) ch))))))
+                  ;; A disqualifying use may still be travelling along a chain of copies.
+                  (if changed (if (< round 8) (p2 (+ round 1)) (clear-bytes (pointer ok) nregs)))))
+              (rec p3 (round 0)
+                (let (changed
+                      (rec go (i 0 ch 0)
+                        (if (>= i n) ch
+                          (let (r (row i) op (row-op r))
+                            (if (or (= op 1) (= op 54))
+                              (let (d (row-d r) a (row-a r)
+                                    sd (or (= (kind d) NUM) (fbget seen d))
+                                    sa (or (= (kind a) NUM) (fbget seen a))
+                                    nd (and (fbget ok d) (= (fbget seen d) 0) sa)
+                                    na (and (fbget ok a) (= (fbget seen a) 0) sd))
+                                (do (if nd (fbset seen d 1))
+                                    (if na (fbset seen a 1))
+                                    (go (+ i 1) (or ch nd na))))
+                              (go (+ i 1) ch))))))
+                  (if (and changed (< round 8)) (p3 (+ round 1)))))
+              (rec p4 (r 0)
+                (if (< r nregs)
+                  (do (if (and (fbget ok r) (fbget seen r)) (kind! r NUM))
+                      (p4 (+ r 1)))))
+              (rec p5 (i 0)
+                (if (< i n)
+                  (let (r (row i))
+                    (do (if (and (= (row-op r) 54) (= (kind (row-d r)) NUM) (= (kind (row-a r)) NUM)) (store2 r 0 1))
+                        (p5 (+ i 1))))))))
+          (store8 SPACE-AT 0 mark))))))
 ;; Is what register a holds behind row i the object that a call right before has made?
 (def (just-made f i a)
   (and (>= i 0)
@@ -2958,5 +3137,5 @@
             (go (if extra (+ end 1 extra) (+ i 1))))
           (go (+ i 1)))))))
 (room IN-STONE (/ MOST-STONE 8))
-(room BARE 8)
+(given BARE 8)
 (room EFFECTS (* 8 65536))

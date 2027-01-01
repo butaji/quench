@@ -104,7 +104,7 @@
     (if (or (not more) (> (+ n registers more more) 60000)) f
       (let (to (own FN) out (own (* ROW (+ n more))) at (own (* 4 (+ n 1))) facts (facts-room (+ registers more) params))
         (copy8 to f (/ FN 8)) (store8 to 0 out) (store8 to 16 facts)
-        (rec go (r 0) (if (< r (+ registers more)) (do (store8 (+ facts (* r FACT)) 0 (if (< r registers) (<< (fact-kind (+ (fn-facts f) (* r FACT))) 48) (<< INT 48))) (go (+ r 1)))))
+        (rec go (r 0) (if (< r (+ registers more)) (do (store8 (+ facts (* r FACT)) 0 (if (< r registers) (<< (said-kind (+ (fn-facts f) (* r FACT))) 48) (<< INT 48))) (go (+ r 1)))))
         (rec go (i 0 m 0 next registers)
           (if (= i n) (do (store4 to 32 (+ (load4 to 32) more)) (store2 to 36 next) (copy8 (param-range to 0) (param-range f 0) (* params 2)))
             (let (m (if (strides? f i) (do (store8 STRIDE 48 next) (four-at-once f out m)) m)
@@ -124,7 +124,7 @@
     (if (or (not more) (> (+ n registers more more) 60000)) f
       (let (to (own FN) out (own (* ROW (+ n more))) at (own (* 4 (+ n 1))) facts (facts-room (+ registers more more) params))
         (copy8 to f (/ FN 8)) (store8 to 0 out) (store8 to 16 facts) (store8 LAID 24 at)
-        (rec go (r 0) (if (< r registers) (do (store8 (+ facts (* r FACT)) 0 (<< (fact-kind (+ (fn-facts f) (* r FACT))) 48)) (go (+ r 1)))))
+        (rec go (r 0) (if (< r registers) (do (store8 (+ facts (* r FACT)) 0 (<< (said-kind (+ (fn-facts f) (* r FACT))) 48)) (go (+ r 1)))))
         ;; Where each row lies, of those in a loop its first copy.
         (rec go (i 0 m 0 back -2 front 0)
           (if (< i n)

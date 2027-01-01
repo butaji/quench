@@ -15,8 +15,8 @@
     (store4 f 32 (| (load4 f 32) form))
     (print-from n opened 0 (made))
     ;; What it gives with one answer isn't always all that it gives with another: where it is less, it counts only once all is printed, for a program that has no other.
-    (if (or asks form) (do (uses-places -1) (if (or (!= (fn-lo x) (fn-lo f)) (!= (fn-hi x) (fn-hi f))) (let (l (take 32)) (do (store8 l 0 (load8 LAST-GIVEN 0)) (store8 l 8 n) (store8 l 16 (fn-lo x)) (store8 l 24 (fn-hi x)) (store8 LAST-GIVEN 0 l)))))
-      (gives-between f (fn-lo x) (fn-hi x)))
+    (if (or asks form) (do (uses-places -1) (if (or (!= (fn-lo x) (fn-lo f)) (!= (fn-hi x) (fn-hi f)) (!= (what-given x) (what-given f))) (let (l (take 40)) (do (store8 l 0 (load8 LAST-GIVEN 0)) (store8 l 8 n) (store8 l 16 (fn-lo x)) (store8 l 24 (fn-hi x)) (store8 l 32 (fn-notes x)) (store8 LAST-GIVEN 0 l)))))
+      (do (gives-between f (fn-lo x) (fn-hi x)) (gives-what f (fn-notes x))))
     (store8 OWN-AT 0 mark)))
 ;; `steps-within` mixed with function n of the interpreter. In front of the rows, which move, stands then what lies ahead of each that decides (mix/mix.qc), and
 ;; how many bytes that is: mix finds it in an act that holds nothing.
