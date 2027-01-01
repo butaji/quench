@@ -448,13 +448,15 @@
           (int (less-fails a b)))))))
 ;; i < x, i <= x
 (closed (int-num i (x num) or-same)
-  (if (not (f= x x)) 0 (f<= (num 0x43e0000000000000) x) 1 (f< x (num 0xc3e0000000000000)) 0
-    or-same (<= i (trunc (floor x)))
-    (< i (let (y (floor x)) (+ (trunc y) (not (f= y x)))))))
+  (if (or JS (u< (+ i HALF) (* 2 HALF))) (if or-same (f<= (float i) x) (f< (float i) x))
+    (if (not (f= x x)) 0 (f<= (num 0x43e0000000000000) x) 1 (f< x (num 0xc3e0000000000000)) 0
+      or-same (<= i (trunc (floor x)))
+      (< i (let (y (floor x)) (+ (trunc y) (not (f= y x))))))))
 (closed (num-int (x num) i or-same)
-  (if (not (f= x x)) 0 (f<= (num 0x43e0000000000000) x) 0 (f< x (num 0xc3e0000000000000)) 1
-    or-same (<= (let (y (floor x)) (+ (trunc y) (not (f= y x)))) i)
-    (< (trunc (floor x)) i)))
+  (if (or JS (u< (+ i HALF) (* 2 HALF))) (if or-same (f<= x (float i)) (f< x (float i)))
+    (if (not (f= x x)) 0 (f<= (num 0x43e0000000000000) x) 0 (f< x (num 0xc3e0000000000000)) 1
+      or-same (<= (let (y (floor x)) (+ (trunc y) (not (f= y x)))) i)
+      (< (trunc (floor x)) i))))
 
 ;; TABLES
 (def (key-of (k val)) val (if (float? k) (float-key k) k))
