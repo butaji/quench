@@ -86,8 +86,12 @@
 (closed (settle r to)
   (if (or (< to 0) (= r to)) r
     (let (last (row-of (- (row-count) 1)))
-      (if (made-for r) (store2 last 2 to) (emit O-MOVE to r 0))
+      (if (made-for r) (store2 last 2 to) (copy-noted! to (emit O-MOVE to r 0)))
       to)))
+;; How many rows there were at the last copy into a register. Rows go but never come between, so a copy stands before that place.
+(room COPY-ROWS 1024)
+(def (copy-note t) (+ COPY-ROWS (<< (& t 255) 2)))
+(def (copy-noted! t at) (store4 (copy-note t) 0 (+ at 1)))
 ;; Did the last row make the value in r just for who asks now?
 (def (made-for r) (let (last (row-of (- (row-count) 1))) (and (>= r (g F-FRESH)) (= (row-d last) r) (makes (row-op last)))))
 (def (makes op) (or (<= op O-MOVE) (= op O-LOADV) (and (>= op FIRST-OWN) (< (fn-params (fn op)) 3))))
@@ -105,14 +109,14 @@
 
 ;; Such a copy was for nothing if no row behind it writes the variable. The one that takes it asks, when all that comes between is there: then the row goes, and
 ;; what it takes is the variable. A copy that was read before stays.
-(def (uncopied t) (if (and JS (>= t (g F-FRESH))) (copy-undone t) t))
+(def (uncopied t) (if (and JS (>= t (g F-FRESH)) (load4 (copy-note t) 0)) (copy-undone t) t))
 (closed (copy-undone t)
-  (rec go (i (- (row-count) 1))
+  (rec go (i (- (min (row-count) (load4 (copy-note t) 0)) 1))
     (let (r (row-of i))
       (if (< i 0) t
         (and (= (row-d r) t) (writes (row-op r)))
           (let (l (row-a r))
-            (if (and (= (row-op r) O-MOVE) (< l (g F-FRESH)) (rec quiet (k (+ i 1)) (or (= k (row-count)) (let (q (row-of k)) (and (not (reads-reg? q t)) (not (and (= (row-d q) l) (writes (row-op q)))) (quiet (+ k (row-width q))))))))
+            (if (and (= (row-op r) O-MOVE) (< l (g F-FRESH)) (rec quiet (k (+ i 1)) (or (= k (row-count)) (let (q (row-of k)) (and (not (reads-reg? q t)) (not (and (or (= (row-d q) l) (= (row-d q) t)) (writes (row-op q)))) (quiet (+ k (row-width q))))))))
               (do (row-gone i) l) t))
         (go (- i 1))))))
 (def (row-gone at)
@@ -269,7 +273,7 @@
               (if (not (starts-args)) (syntax "function arguments expected"))
               (call-with mark f o))
             (go -1)))
-      ('(' '{' STRING) (do (let (mark (g F-FREE) receiver (if (not JS) -1 (< owner 0) (plain-constant 0) (< owner (g F-FRESH)) (emit-op O-MOVE owner 0 -1) owner) f (before-next)) (call-with mark f receiver)) (go -1))
+      ('(' '{' STRING) (do (let (mark (g F-FREE) receiver (if (not JS) -1 (< owner 0) (plain-constant 0) (< owner (g F-FRESH)) (let (d (reg)) (settle owner d)) owner) f (before-next)) (call-with mark f receiver)) (go -1))
       0)))
 (def (starts-args) (case (g TOK) ('(' '{' STRING) 1 0))
 (closed (close-of end line)
