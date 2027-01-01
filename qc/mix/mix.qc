@@ -97,6 +97,7 @@
       35 (if (known b) (let (k (& (lo b) 63)) (bits! r (>>> za k) (>>> oa k))) r)
       r)))
 
+(def (mingled a b) (let (x (* (^ a b) 0x9e3779b97f4a7c15)) (^ x (>> x 32))))
 ;; EQUAL: the values that are there now, by how they were made (from core operations without memory only).
 ;; Pack two register numbers and the operation. Fold in the high bits too: constants can differ only there.
 ;; An odd stride visits every slot in a power-of-two table. After four misses try the next table unless this is the last.
@@ -115,18 +116,25 @@
 
 ;; CONSTANTS: op 0 with the value and the kind. In a bound program one is made once and holds on every way: its row is put in front when all is done.
 ;; Not in a function of the system: mix reads that again, and what follows a call there tells it how the answer is used.
-;; CONSTANTS says where one was made last: it is that one still if the register is there and was made so.
-(room CONSTANTS (* 1024 2))
-(def (constant-is? r v k) (let (m (made-entry r)) (and (>= r 0) (< r (load8 REGISTERS 0)) (= (load4 m 0) 0) (= (load8 m 8) v) (= (load8 m 16) k))))
+;; CONSTANTS says where: a register that is no longer there, or is something else now, leaves its place to the next. A constant that is there is always found.
+(room CONSTANTS (<< 1 17))
+(def (constant-there? r) (and (>= r 0) (< r (load8 REGISTERS 0)) (= (made-op r) 0)))
+(closed (constant-place v k)
+  (rec table-of (size 1024 h (mingled v k) free 0)
+    (rec go (i h tries (if (= size 32768) size 8) free free)
+      (let (at (+ CONSTANTS (<< (+ (- size 1024) (& i (- size 1))) 1)) r (- (load2 at 0) 1) there (constant-there? r) free (if (or free there) free at))
+        (if (and there (= (made-a r) v) (= (made-b r) k)) at
+          (= r -1) free
+          (!= tries 1) (go (+ i (| 1 (>> h 16))) (- tries 1) free)
+          (< size 32768) (table-of (* 2 size) (>> h 3) free)
+          free free
+          (wrong "a function has too many constants\n"))))))
 (def (new-const v k) (let (r (register k)) (do (if (not (load8 BOUND 0)) (put-const r v)) (made! r 0 v k) (ranged! r v v))))
 (def (const v k)
   (let (p (equal-place 0 v k))
     (if (load8 p 0) (- (load8 p 0) 1)
-      ;; Another constant that is still there keeps its place: this one looks a few places further.
-      (rec go (i (>> (* (+ v k) 0x9e3779b1) 23) tries 8)
-        (let (at (+ CONSTANTS (<< (& i 1023) 1)) had (- (load2 at 0) 1) mine (and (load8 BOUND 0) (constant-is? had v k)))
-          (if (and tries (not mine) (load8 BOUND 0) (>= had 0) (< had (load8 REGISTERS 0)) (= (made-op had) 0)) (go (+ i 1) (- tries 1))
-            (let (r (if mine had (new-const v k))) (do (store2 at 0 (+ r 1)) (note! p (+ r 1)) r))))))))
+      (let (at (if (load8 BOUND 0) (constant-place v k) 0) had (if at (- (load2 at 0) 1) 0) r (if (and at (constant-there? had)) had (new-const v k)))
+        (do (if at (store2 at 0 (+ r 1))) (note! p (+ r 1)) r)))))
 (closed (constants-first)
   (let (all (load8 REGISTERS 0) old (rows)
         n (rec go (r 0 n 0) (if (= r all) n (go (+ r 1) (+ n (= (made-op r) 0))))))
@@ -2463,12 +2471,19 @@
 ;; A call that was opened and turned out too large isn't opened again when the loop around it, or the function around that, is walked once more: what is
 ;; known there only gets less. Identify the path by row number, callee and binding. Addresses vary between runs and change which entries collide.
 (def MANY-CLOSED 512)
-(room KEPT-CLOSED (* MANY-CLOSED 8))
-(def (mingled a b) (let (x (* (^ a b) 0x9e3779b97f4a7c15)) (^ x (>> x 32))))
+(room KEPT-CLOSED (* MANY-CLOSED 1024))
+(room CLOSED-USED 8)      ; how many bytes of it
 (def (call-key t i g) (mingled (+ (load8 t 56) (<< (load8 GENERAL 0) 24)) (+ (<< g 32) i)))
-;; One that is forgotten is tried again, with all that it tries in turn: a small program took 25 s to build when two shared a place. So each has eight places.
-(def (closed-at key)
-  (rec go (n 0) (let (at (+ KEPT-CLOSED (<< (& (+ key n) (- MANY-CLOSED 1)) 3)) k (load8 at 0)) (if (or (= k 0) (= k key) (= n 7)) at (go (+ n 1))))))
+;; One that is forgotten is tried again, with all that it tries in turn: a small program took 25 s to build when two shared a place. So none is.
+(closed (closed-at key)
+  (rec table-of (size MANY-CLOSED h key)
+    (do (store8 CLOSED-USED 0 (max (load8 CLOSED-USED 0) (* 8 (- (* 2 size) MANY-CLOSED))))
+        (rec go (i h tries (if (= size (* 64 MANY-CLOSED)) size 8))
+          (let (at (+ KEPT-CLOSED (<< (+ (- size MANY-CLOSED) (& i (- size 1))) 3)) k (load8 at 0))
+            (if (or (= k 0) (= k key)) at
+              (!= tries 1) (go (+ i 1) (- tries 1))
+              (< size (* 64 MANY-CLOSED)) (table-of (* 2 size) (>> h 9))
+              (wrong "too many calls in a function stay closed\n")))))))
 ;; NEEDED: the witness gives 1 for an operation that the facts say more of than the one in the runtime can know. That one, and what it calls until the
 ;; language has been asked for it, has to be opened: if there is no room left for it, then there is none for what is open around it.
 (given NEEDED 8)
@@ -2705,7 +2720,7 @@
   (start)
   (store8 LAST-LIMIT 0 0) (store8 HELD 0 0) (store8 BOUND 0 bound) (store8 FORMS 0 (if (or bound (and (= f out) (= (& (fn-notes f) MEMBER) MEMBER))) (form-table) 0)) (store8 BELIEFS 0 0) (store8 BELIEF-AT 0 0) (store8 GENERAL 0 0) (store8 WISHES 0 0)
   (store8 ROWS-DONE 0 0) (store8 UNPARTED 0 0) (store8 SAID-AT 0 0) (store8 SPACE-AT 0 0) (store8 LOOPS 0 0) (store8 GOAL 0 0) (store8 ARRIVED-AT 0 0) (store8 LIMIT 0 60000) (store8 TOO-MANY 0 0) (store8 RESULT-LO 0 HIGHEST) (store8 RESULT-HI 0 LOWEST) (store8 RESULT-WHAT 0 -1)
-  (let (t (do (clear-bytes KEPT-CLOSED (* 8 MANY-CLOSED)) (space 64)) registers (fn-places f) cells (space (* 8 registers)))
+  (let (t (do (clear-bytes KEPT-CLOSED (load8 CLOSED-USED 0)) (store8 CLOSED-USED 0 0) (space 64)) registers (fn-places f) cells (space (* 8 registers)))
     ;; The residual arguments must precede the static constant.
     (rec go (i bound)
       (if (< i registers)
