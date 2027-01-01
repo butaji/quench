@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
-"""The finished program against the same rows in C: what does clang make better than mix and the printer?
+"""The finished program against the same rows through LLVM: what does it make better than the printer?
 
-benches/c.py [--programs N] [--seed S] [--part I/K] [--show M]    N programs by chance (programs.py), or part I of K of them
-benches/c.py --show 1 FILE.lua ...                                these programs; the first argument of each says how many rounds it runs
+benches/llvm.py [--programs N] [--seed S] [--part I/K] [--show M]    N programs by chance (programs.py), or part I of K of them
+benches/llvm.py --show 1 FILE.lua ...                                these programs; the first argument of each says how many rounds it runs
 
-For each the instructions of a round and the time of it, finished / C, and for the M worst both machine codes of what runs most, side by side.
-TIME DECIDES: clang lays loops out several times and uses wide registers, which may be more instructions in less time. Where both take the same time within
-NOISE, which is what a busy machine adds, the instructions tell. C sees only the rows that mix has left: where both are slow, this can't say so.
+For each the instructions of a round and the time of it, finished / LLVM, and for the M worst both machine codes of what runs most, side by side.
+TIME DECIDES: LLVM lays loops out several times and uses wide registers, which may be more instructions in less time. Where both take the same time within
+NOISE, which is what a busy machine adds, the instructions tell. LLVM sees only the rows that mix has left: where both are slow, this can't say so.
+Both programs are the same image but for their code, so start and memory can be compared, too.
+With ALONE=1 in the environment LLVM gets each function mixed by itself: the rows from before mix proves anything of the whole program. It needs clang-20 and lld-20.
 """
 import argparse
 import bisect
+import os
 import re
 import struct
 import subprocess
@@ -24,26 +27,32 @@ from programs import program
 root = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(root / "bench"))
 from callgrind import run_callgrind
-kit = root / "target/c"
-CLANG = ["clang-20", "-O3", "-march=x86-64-v3", "-ffp-contract=off", "-fno-math-errno", "-fwrapv", "-fno-strict-aliasing", "-fno-builtin", "-fPIE",
-         "-fno-stack-protector", "-fno-asynchronous-unwind-tables", "-w", "-Xclang", "-no-enable-noundef-analysis", "-nostdlib", "-static", "-fuse-ld=lld"]
+ALONE = bool(os.environ.get("ALONE"))        # each function by itself: LLVM gets the rows from before mix proves anything of the whole program
+kit = root / ("target/llvm-alone" if ALONE else "target/llvm")
+CLANG = ["clang-20", "-O3", "-w", "-fPIE", "-nostdlib", "-static", "-fuse-ld=lld", "-Wl,-z,noseparate-code", "-Wl,--no-rosegment", "-Wl,--build-id=none", "-Wl,-z,norelro"]
 CODE_BELOW = 1 << 28       # the table: an instruction reaches both
 
 
 def run(command, **how):
-    return subprocess.run(list(map(str, command)), check=True, **how)
+    done = subprocess.run(list(map(str, command)), **how)
+    if done.returncode:
+        raise subprocess.SubprocessError(f"{command[0]} gave {done.returncode}: {(done.stderr or b'')[:2000]}")
+    return done
 
 
-# The sources with the C printer in them. It prints what mix leaves for a machine that lays no loop out more than once and has no wide registers:
+# The sources with the LLVM printer in them. It prints what mix leaves for a machine that lays no loop out more than once and has no wide registers:
 # both are made of the same rows later.
 CHANGES = [("on/x86-64.qc", "(def LANES 4)", "(def LANES 1)"), ("print/x86.qc", "(def LOOP-COPIES 4)", "(def LOOP-COPIES 1)"),
            ("print/print.qc", "(def (print-from ", "(def (printed-from "),
            ("qx/image.qc", "(def (image name rooms main gap after start end)", "(def (image name rooms main gap after start end) "
             "(let (r (imaged name rooms main gap after start end)) (do (c-told main gap after end) r)))\n(def (imaged name rooms main gap after start end)")]
 
+if ALONE:
+    CHANGES += [("lua/facts.qc", "(if (telling?) (store8 GIVEN-UP 0 1))", "(store8 GIVEN-UP 0 1)")]
+
 
 def build():
-    """target/c/quench, which writes the rows of each program that it finishes, and those of its own functions."""
+    """target/llvm/quench, which writes the rows of each program that it finishes, and those of its own functions."""
     sources = [p for p in (root / "qc").rglob("*") if p.is_file()] + [root / "target/qx", Path(__file__)]
     if (kit / "quench.rows").exists() and (kit / "quench.rows").stat().st_mtime > max(p.stat().st_mtime for p in sources):
         return
@@ -53,9 +62,21 @@ def build():
     for file, old, new in CHANGES:
         text = (kit / "qc" / file).read_text()
         assert text.count(old) == 1, f"{file}: {old}"
-        (kit / "qc" / file).write_text(text.replace(old, new) + ((root / "qc/kit/c.qc").read_text() if file == "qx/image.qc" else ""))
+        (kit / "qc" / file).write_text(text.replace(old, new) + ((root / "qc/kit/llvm.qc").read_text() if file == "qx/image.qc" else ""))
     run([root / "target/qx", "qx/main.qc", kit / "qx"], cwd=kit)
     (kit / "quench.rows").write_text(rows([kit / "qx", "quench/linux.qc", kit / "quench"], kit))
+
+
+class System:
+    """The functions of Quench itself, read once."""
+    read = None
+
+    def get(self):
+        self.read = self.read or Rows((kit / "quench.rows").read_text())
+        return self.read
+
+
+SYSTEM = System()
 
 
 def rows(command, where=root):
@@ -68,7 +89,7 @@ def rows(command, where=root):
 
 
 class Rows:
-    """The functions of one program: their C by the place of their code when it was printed; that place and the one in the image by number; what moved."""
+    """The functions of one program: their IR by the place of their code when it was printed; that place and the one in the image by number; what moved."""
 
     def __init__(self, text):
         parts = text.split("\n@")
@@ -87,38 +108,57 @@ class Rows:
                 self.moved.append((int(a, 16), int(b[0], 16)))
 
 
-def segments(image):
-    data = image.read_bytes()
+def segments(data):
     at, count = struct.unpack_from("<Q", data, 32)[0], struct.unpack_from("<H", data, 56)[0]
-    heads = [struct.unpack_from("<IIQQQQQQ", data, at + 56 * i) for i in range(count)]
-    return data, [(to, size, lies, size_in) for kind, rights, lies, to, _, size_in, size, _ in heads if not rights & 1]
+    return [struct.unpack_from("<IIQQQQQQ", data, at + 56 * i) for i in range(count)]
 
 
-def in_c(program, system, image):
-    """One C program of all functions that the finished program reaches."""
-    shipped = {final: body for body, final in system.code.values()}
-    body, todo, done = {}, [], {}
-    for n, (now, final) in program.code.items():
-        done[n] = now if now in program.body else shipped[now]
+def in_ir(program, system, image):
+    """One text of all functions that the finished program reaches, where its names lie, and the function of each record of the image."""
+    shipped = {final: now for now, final in system.code.values()}
+    done = {n: now if now in program.body else shipped[now] for n, (now, final) in program.code.items()}
     bodies = {name: program.body.get(name) or system.body[name] for name in set(done.values())}
-    numbers = {int(n) for text in bodies.values() for n in re.findall(r"\bF(\d+)\(", text)}
-    text = ['#include "%s"' % (root / "qc/kit/rows.h")]
-    text += [f"DECLARE({name})" for name in bodies] + [f"#define F{n} c_{done[n]}" for n in numbers]
-    items = sorted({a for t in bodies.values() for a in re.findall(r"ADDRESS\(A([0-9a-f]+)\)", t)})
-    text += [f'extern __attribute__((visibility("hidden"))) char A{a}[];' for a in items]
-    text += bodies.values()
-    data, lies = segments(image)
-    table = min(s[0] for s in lies)
-    places = []
+    text = [(root / "qc/kit/rows.ll").read_text()]
+    items = sorted({a for t in bodies.values() for a in re.findall(r"@A([0-9a-f]+)\b", t)})
+    text += [f"@A{a} = external hidden global i8" for a in items]
+    text += [re.sub(r"@F(\d+)\(", lambda m: f"@c_{done[int(m[1])]}(", body).removesuffix("\nEND") for body in bodies.values()]
+    data = image.read_bytes()
+    table = min(s[3] for s in segments(data))
+    places = {}
     for n, (now, final) in program.code.items():
-        at = table + 64 * n + 24
-        for to, size, start, bytes_ in lies:
-            if to <= at < to + bytes_ and struct.unpack_from("<Q", data, start + at - to)[0] == int(final, 16):
-                places.append(f"{{{n}, c_{done[n]}}},")
-    first = struct.unpack_from("<Q", data, 24)[0]
-    text += ["static const struct segment lies[] = {", *("{%d, %d, %d, %d}," % s for s in lies), "{0}};", "static const struct record records[] = {", *places, "{0}};",
-             'void begun(u64 *sp) { started(sp, "%s", lies, records, c_%s); }' % (image, done[program.main])]
-    return "\n".join(text), {"T": table, **{f"A{a}": table + went(int(a, 16), program.moved) for a in items}}
+        for kind, rights, lies, to, _, inside, size, _ in segments(data):
+            at = lies + table + 64 * n + 24 - to
+            if lies <= at < lies + inside and struct.unpack_from("<Q", data, at)[0] == int(final, 16):
+                places[at] = done[n]
+    # Who is only reached through the table stands in a list, so LLVM keeps it, and the image gets its address.
+    named = list(dict.fromkeys(places.values()))
+    text += [f'@entries = hidden constant [{len(named)} x ptr] [{", ".join(f"ptr @c_{name}" for name in named)}], section "records"',
+             "define hidden preserve_nonecc i64 @begun(ptr %v, i64 %sp) #0 {", f"  %r = call preserve_nonecc i64 @c_{done[program.main]}(ptr %v, i64 %sp{', i64 undef' * 7})", "  ret i64 %r", "}"]
+    return "\n".join(text), {"T": table, **{f"A{a}": table + went(int(a, 16), program.moved) for a in items}}, {at: named.index(name) for at, name in places.items()}
+
+
+def joined(image, code, places, out):
+    """The image with the code that LLVM made in place of its own: one file, as the finished program is one."""
+    data, made = bytearray(image.read_bytes()), code.read_bytes()
+    sections, count, names = struct.unpack_from("<Q", made, 40)[0], *struct.unpack_from("<HH", made, 60)
+    heads = [struct.unpack_from("<IIQQQQIIQQ", made, sections + 64 * i) for i in range(count)]
+    records = next(h[4] for h in heads if made[heads[names][4] + h[0]:].startswith(b"records\0"))
+    for at, k in places.items():
+        struct.pack_into("<Q", data, at, struct.unpack_from("<Q", made, records + 8 * k)[0])
+    kept = [s for s in segments(data) if not s[1] & 1]
+    file = bytearray(data[: max(s[2] + s[5] for s in kept)])
+    file += bytes(-len(file) % 4096)
+    lies = len(file)
+    kept += [(kind, rights, lies + start, *rest) for kind, rights, start, *rest in segments(made) if kind == 1]
+    file += made[: max(s[2] + s[5] for s in segments(made) if s[0] == 1)]
+    file += bytes(-len(file) % 8)
+    struct.pack_into("<QQ", file, 24, struct.unpack_from("<Q", made, 24)[0], len(file))
+    struct.pack_into("<Q", file, 40, 0)
+    struct.pack_into("<H", file, 56, len(kept))
+    for s in sorted(kept, key=lambda s: s[3]):
+        file += struct.pack("<IIQQQQQQ", *s)
+    out.write_bytes(file)
+    out.chmod(0o755)
 
 
 def went(a, moved):
@@ -126,17 +166,18 @@ def went(a, moved):
     return a - moved[k][0] + moved[k][1]
 
 
-def made(file):
+def made(file, here=kit / "programs"):
     """Finishes FILE both ways. Gives the two programs."""
-    here = kit / "programs"
     here.mkdir(exist_ok=True)
-    aot, image, both = here / f"{file.stem}.aot", here / f"{file.stem}.image", here / f"{file.stem}.c"
+    aot, image, text, code, other = (here / f"{file.stem}.{end}" for end in ("aot", "image", "ll", "code", "llvm"))
     run([root / "target/quench", "aot", file, aot])
-    text, places = in_c(Rows(rows([kit / "quench", "aot", file, image])), Rows((kit / "quench.rows").read_text()), image)
-    both.write_text(text)
-    c = here / file.stem
-    run([*CLANG, both, "-o", c, f"-Wl,--image-base={places['T'] - CODE_BELOW}", *(f"-Wl,--defsym={name}={at}" for name, at in places.items())])
-    return aot, c
+    ir, names, places = in_ir(Rows(rows([kit / "quench", "aot", file, image])), SYSTEM.get(), image)
+    if not (other.exists() and text.exists() and text.read_text() == ir):        # LLVM takes minutes for a large program
+        other.unlink(missing_ok=True)
+        text.write_text(ir)
+        run([*CLANG, text, "-o", code, f"-Wl,--image-base={names['T'] - CODE_BELOW}", *(f"-Wl,--defsym={name}={at}" for name, at in names.items())], stderr=subprocess.PIPE)
+    joined(image, code, places, other)
+    return aot, other
 
 
 ROUNDS = 20000          # that are counted
@@ -167,12 +208,12 @@ def compared(file, rounds=ROUNDS):
     """One program: both files, how often their instructions run."""
     try:
         both = made(file)
-        (said, aot), (told, c) = (counted(p, rounds) for p in both)
+        (said, aot), (told, llvm) = (counted(p, rounds) for p in both)
     except subprocess.SubprocessError as wrong:
         return file, None, f"{type(wrong).__name__}: {str(getattr(wrong, 'stderr', '') or wrong).strip().splitlines()[-1][:200]}"
     if said != told:
         return file, None, f"prints {told!r}, not {said!r}"
-    return file, both, (aot, c)
+    return file, both, (aot, llvm)
 
 
 def seconds(program, rounds):
@@ -210,9 +251,9 @@ def hottest(program, often):
 
 
 def shown(row):
-    file, both, (aot, c), work, spent = row
-    left, right = hottest(both[0], aot), hottest(both[1], c)
-    print(f"\n{file}: {work[0]:.1f} instructions and {spent[0] * 1e9:.2f} ns a round, in C {work[1]:.1f} and {spent[1] * 1e9:.2f}")
+    file, both, (aot, llvm), work, spent = row
+    left, right = hottest(both[0], aot), hottest(both[1], llvm)
+    print(f"\n{file}: {work[0]:.1f} instructions and {spent[0] * 1e9:.2f} ns a round, through LLVM {work[1]:.1f} and {spent[1] * 1e9:.2f}")
     for k in range(max(len(left), len(right))):
         print(f"{(left[k] if k < len(left) else ''):<72.71}{right[k] if k < len(right) else ''}".rstrip())
 
