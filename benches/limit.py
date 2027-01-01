@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """How far a finished program is from its limit, told by its own run alone: what of it was needless, and which missing fact made it so.
 
-benches/limit.py TRACE PROGRAM [ROUNDS ...]      TRACE: what `qx --blocks TRACE quench/linux.qc OUT` wrote, for the names
+benches/limit.py [PROGRAM.lua ...]      without one: all that benches/improve.py made. Takes target/qx and target/quench
 
 Each instruction is followed twice. Forward: which value it makes (the same operation on the same values makes the same one), which registers hold that already,
 and whether anything from outside (the system, the arguments) has come into it. Backward from what the system gets: who needs it. So each one is
@@ -13,7 +13,9 @@ and whether anything from outside (the system, the arguments) has come into it. 
 - one way        a question that always went the same way, with all that is done only for it,
 - loaded again   a word that was loaded before and hasn't changed since,
 - moved          from one register to another, or a plain jump.
-A branch counts as going two ways if it does in any of the runs. Needs Linux on x86-64, Valgrind (Lackey), and capstone for Python.
+A branch counts as going two ways if it does in any of the runs. Of a fact that was in memory it says who ended it, as often as mix says so (benches/lacks.py).
+MEMORY: what would have to be held at once, code and words that somebody still reads, against the pages that were touched. START: what runs before the program's own
+code does. Needs Linux on x86-64, Valgrind (Lackey), and capstone for Python.
 """
 import bisect
 import itertools
@@ -28,6 +30,10 @@ from tempfile import TemporaryDirectory
 
 import capstone
 from capstone import x86
+
+from lacks import lacks
+
+ROOT = Path(__file__).resolve().parent.parent
 
 PROVABLE, OBSERVED = ("dead", "held", "asked again", "decided"), ("one way", "loaded again", "moved")
 NEEDED, SEEN, PROVEN = 3, 2, 1           # how much somebody needs it
@@ -52,7 +58,7 @@ def begin(code, at=0):
 
 
 def blocks(trace):
-    """How each block of the system begins -> its name, from what `qx --blocks` says."""
+    """How each block of the system begins -> its name, and number -> name, from what `qx --blocks` says."""
     data, at, names, called = trace.read_bytes(), 0, {}, {}
     while at < len(data):
         event, number, size, _, _ = struct.unpack_from("<5Q", data, at)
@@ -62,7 +68,7 @@ def blocks(trace):
         elif event == 5:
             called[begin(data[at:at + min(size, 15 * BEGIN)])] = names.get(number, str(number))
         at += size if event in (5, 10) else 0
-    return called
+    return called, names
 
 
 class Image:
@@ -212,22 +218,26 @@ class Followed:
         numbers = [w for w in shape if w.lstrip("-").isdigit()]
         return f"{text}({', '.join(parts + numbers)})" if parts else "known", from_, where or at
 
+    def place(self, at, a):
+        """What sort of memory an instruction asked for, and which word of an object it is."""
+        bases, shift = re.search(r"\[(\d) \d+ (-?\d+)\]", self.image.at(at)[0] + "[1 1 0]").groups()
+        return ("stack", None) if a < 1 << 40 else ("stack of values", None) if a >> 30 == 0x140c0000000 >> 30 else (f"object, word at {shift}", shift) if int(bases) else ("room", None)
+
     def lacks(self, at):
         """The question at AT, and where the fact was lost that decides it."""
         text, from_, where = self.told(self.asked[at])
         here = self.image.function(at)
         if from_:
             load, store, a = from_
-            bases, shift = re.search(r"\[(\d) \d+ (-?\d+)\]", self.image.at(load)[0] + "[1 1 0]").groups()
-            lost = "stack" if a < 1 << 40 else "stack of values" if a >> 30 == 0x140c0000000 >> 30 else f"object, word at {shift}" if int(bases) else "room"
+            lost, shift = self.place(load, a)
             lost += f", written by {self.image.function(store)}" if store else ", there from the start"
             lost += "" if self.image.function(load) == here else f", read by {self.image.function(load)}"
         else:
             lost = f"made by {self.image.at(where)[5].split()[0]}" + ("" if self.image.function(where) == here else f" in {self.image.function(where)}") if where else "the system"
-        return f"{here}: {self.image.at(at)[0].split()[0]} {text}", lost
+        return shift if from_ else None, f"{here}: {self.image.at(at)[0].split()[0]} {text}", lost
 
     def backward(self):
-        live, words, recent, out = {}, {}, 0, []
+        live, words, recent, out, most = {}, {}, 0, [], 0
         for (at, asks), own in zip(reversed(self.run), reversed(self.own)):
             _, read, written, part, sort, _ = self.image.at(at)
             need, who = 0, None
@@ -271,7 +281,8 @@ class Followed:
                         for w in range(a >> 2, a + size + 3 >> 2):
                             if w not in words or words[w][0] < passed[0]:
                                 words[w] = passed
-        self.sorts = out[::-1]
+            most = max(most, len(words))
+        self.sorts, self.live = out[::-1], 4 * most
 
 
 def followed(called, file, arguments, folder):
@@ -288,31 +299,51 @@ def followed(called, file, arguments, folder):
 
 
 def summed(job):
-    """Counts of each sort in the last run, and what each missing fact costs there."""
-    called, file, arguments = job
+    """Counts of each sort in the last run, what each missing fact costs there, and who ended facts about which word of an object."""
+    called, names, file = job
     with TemporaryDirectory() as folder:
-        last = followed(called, file, arguments, Path(folder))[-1]
+        image, trace = Path(folder, "image"), Path(folder, "blocks")
+        subprocess.run([ROOT / "target/quench", "--blocks", trace, "aot", file, image], check=True)
+        enders = Counter((why.split()[2], who) for why, who in lacks(trace, names) if who and " at " in why)
+        last = followed(called, image, ROUNDS, Path(folder))[-1]
     sorts, facts = Counter(s or "needed" for s, _ in last.sorts), Counter()
-    for (at, _), (sort, who) in zip(last.run, last.sorts):
-        if sort == "moved":
-            continue
-        if sort in ("dead", "held", "loaded again") or sort and who is None:
-            facts[sort, f"{last.image.function(at)}: {last.image.at(at)[5].split(' ')[0]}", ""] += 1
-        elif sort:
-            facts[(sort, *last.lacks(who))] += 1
-    return len(last.run), sorts, facts
+    for (at, asks), (sort, who) in zip(last.run, last.sorts):
+        if sort in ("dead", "held", "loaded again") or sort not in ("", "moved") and who is None:
+            where, word = last.place(at, asks[0][1]) if asks else ("registers", None)
+            facts[sort, f"{last.image.function(at)}: {last.image.at(at)[5].split(' ')[0]}, {where}", "", word] += 1
+        elif sort and sort != "moved":
+            word, what, lost = last.lacks(who)
+            facts[sort, what, lost, word] += 1
+    pages = {a >> 12 for at, asks in last.run for a in (at, *(a for _, a, _ in asks))}
+    begun = next((i for i, (at, _) in enumerate(last.run) if last.image.function(at) == "program"), 0)
+    return len(last.run), sorts, facts, enders, begun, len({a >> 12 for at, asks in last.run[:begun] for a in (at, *(a for _, a, _ in asks))}), 1 - (last.live + 4 * len({at for at, _ in last.run})) / (4096 * len(pages))
 
 
 def main():
-    called, files = blocks(Path(sys.argv[1])), [Path(f).resolve() for f in sys.argv[2:]]
-    total, facts = Counter(), Counter()
+    files = [Path(f).resolve() for f in sys.argv[1:]] or sorted((ROOT / "target/improve/programs").glob("p*.lua"))
+    with TemporaryDirectory() as folder:
+        subprocess.run([ROOT / "target/qx", "--blocks", Path(folder, "blocks"), "quench/linux.qc", Path(folder, "quench")], check=True, cwd=ROOT)
+        called, names = blocks(Path(folder, "blocks"))
+    total, facts, ended, rest, n = Counter(), Counter(), defaultdict(Counter), [], 0
     with ProcessPoolExecutor() as pool:
-        for file, (n, sorts, lacking) in zip(files, pool.map(summed, [(called, f, ROUNDS) for f in files])):
-            total.update({k: v / n / len(files) for k, v in sorts.items()})
-            facts.update({k: v / n / len(files) for k, v in lacking.items()})
-    print(", ".join(f"{k} {100 * v:.1f} %" for k, v in total.most_common()))
-    for (sort, what, lost), cost in facts.most_common(40):
-        print(f"{100 * cost:5.2f} % {sort:12} {what}    <- {lost}")
+        for job in [pool.submit(summed, (called, names, f)) for f in files]:
+            try:
+                many, sorts, lacking, enders, *more = job.result()
+            except (subprocess.SubprocessError, StopIteration) as why:
+                print(f"left out: {why}", file=sys.stderr)
+                continue
+            n += 1
+            rest.append(more)
+            total.update({k: v / many for k, v in sorts.items()})
+            facts.update({k: v / many for k, v in lacking.items()})
+            for (word, who), times in enders.items():
+                ended[word][who] += times
+    share = lambda sorts: f"{100 * sum(total[s] for s in sorts) / n:.1f} % (" + ", ".join(f"{s} {100 * total[s] / n:.1f}" for s in sorts) + ")"
+    begun, pages, spare = (sorted(r[i] for r in rest)[n // 2] for i in range(3))
+    print(f"{n} programs. WORK: provably needless {share(PROVABLE)}, observed {share(OBSERVED)}\nSTART: {begun} instructions on {pages} pages in front of the program. MEMORY: {100 * spare:.0f} % of the touched pages is not alive")
+    for (sort, what, lost, word), cost in facts.most_common(40):
+        who = ", ".join(w for w, _ in ended[word].most_common(2)) if word else ""
+        print(f"{100 * cost / n:5.2f} % {sort:12} {what}" + (f"    <- {lost}" if lost else "") + (f"; facts of it ended by {who}" if who else ""))
 
 
 if __name__ == "__main__":

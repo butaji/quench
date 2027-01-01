@@ -135,10 +135,10 @@ def cost(tree, file, known, some):
         result |= {("memory", name): memory([out, *RUNS["work"]]), ("bytes", name): bytes_in(out)}
     if some:
         try:
-            if known.setdefault("building", True):
-                result["building", name] = counted([quench, "aot", source, out])
-        except subprocess.TimeoutExpired:           # one that takes so long tells nothing else than the others
-            known["building"] = False
+            if known.get("building", True):
+                result["building", name] = counted([quench, "aot", source, out], seconds=20)
+        except (ValueError, subprocess.TimeoutExpired):     # Valgrind can't run each, and one that takes so long tells nothing else than the others
+            known.setdefault("building", False)
     return result
 
 
@@ -155,7 +155,7 @@ def costs(tree, known, places=1):
 
 def compared(new, old):
     """In millionths, below 0 is better: the mean of the groups' means of the logarithms. What got worst, beyond what is allowed or not. And each group."""
-    ratios = {g: {k: new[g][k] / old[g][k] for k in old[g]} for g in old}
+    ratios = {g: {k: new[g][k] / old[g][k] for k in old[g] if k in new[g]} for g in old}
     ratios["memory"] = {k: 1 if abs(r - 1) < PAGES else r for k, r in ratios["memory"].items()}
     means = {g: math.exp(sum(map(math.log, of.values())) / len(of)) for g, of in ratios.items()}
     worst, name = max((r, f"{k} {g}") for g, of in ratios.items() for k, r in of.items())
