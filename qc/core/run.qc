@@ -95,7 +95,12 @@
 ;; TO: the address of the first step, in a register from step to step. A row says how far behind it its own step stands (`step-to`).
 (def (run-step ops pc at f to (last val)) (run-row pc ops (item-op ops) at f 1 to last))
 ;; Keep the row cursor first through continuations so mix can prove progress even when a helper stays out of line.
-(def (run-part pc at f) (run-row pc 0 (row-op pc) at f 0 0 (val 0)))
+(def (run-part pc at f) (call (+ ROW-READERS (min (row-op pc) ROW-KINDS)) pc at f))
+;; What the interpreter does with a row of each kind, mixed when quench is built: who compiles a program starts behind the questions that the kind answers.
+;; The last is for all that a language calls.
+(def ROW-KINDS 64)
+(def (row-read kind pc at f) (run-row pc 0 (if (= kind ROW-KINDS) (max (row-op pc) FIRST-OWN) kind) at f 0 0 (val 0)))
+(family ROW-READERS row-read (+ ROW-KINDS 1))
 (def (go-on-with pc ops at f live to (last val))
   (if (not live) (run-part pc at f)
     (let (ops (if (skips? ops) (more-items ops) ops))
