@@ -6,8 +6,14 @@ namespace quench
 @derive(Copy, Eq, Show)
 enum Head { Symbol(u64), Early, Late, Quote, Left, Right, LaterLeft, LaterRight, Case, LaterCase, Payload, Operand, Operator, Pair, Resolve, Primitive }
 
+// Open syntax carries a typed port, never a sample guest payload.
+// The interpreter can inspect a port's head and quote its provenance.
+@derive(Copy, Eq, Show)
+enum Port { Operation, First, Second }
+
 @derive(Copy, Eq, Show)
 enum Form {
+    Input(Port),
     Early, Late, Quote, Left, Right, LaterLeft, LaterRight, Case(Head), LaterCase,
     Pair, Graft, Resolve, Compute, Payload,
     Operand(Evidence), Operator(Binary), Frame, Value(V)
@@ -15,6 +21,7 @@ enum Form {
 
 fn head(f: Form) -> Head {
     match f {
+        .Input(.Operation) => .Operator, .Input(_) => .Operand,
         .Value(.Text(k)) => .Symbol(k),
         .Early => .Early, .Late => .Late, .Quote => .Quote,
         .Left => .Left, .Right => .Right, .LaterLeft => .LaterLeft,
@@ -235,7 +242,32 @@ fn Staging.same_code(a: Staging,x: u64,y: u64) -> bool {
     match p.form {
         .Early => true,
         .Quote => p.left == q.left,
-        .Resolve | .Compute | .Pair => a.same_code(p.left,q.left) && a.same_code(p.right,q.right),
+        .Resolve | .Compute | .Pair | .Case(_) => a.same_code(p.left,q.left) && a.same_code(p.right,q.right),
         _ => false
     }
+}
+
+// All system definitions use the generated compiler. Check the two
+// independent specialization routes and the residual fixed point before
+// a backend sees the result. None of these checks run in the guest VM.
+@derive(Copy)
+struct Projections { language: Interpreter, second: Compiler, generated: Compiler }
+
+fn Staging.projections(mut a: Staging,language: Interpreter) -> Projections {
+    let second = a.second(language)
+    let generated = a.compiler_for(language)
+    Projections { language,second,generated }
+}
+
+fn Staging.checked(mut a: Staging,p: Projections,input: u64) -> ResidualCode {
+    let result = a.residualize(p.generated,input)
+    let mark = a.terms.len()
+    let direct = a.first(p.language,input)
+    let second = a.residualize(p.second,input)
+    let again = a.residualize(p.generated,result.term)
+    assert a.same_code(result.term,direct.term)
+    assert a.same_code(result.term,second.term)
+    assert a.same_code(result.term,again.term)
+    a.terms.truncate(mark)
+    result
 }

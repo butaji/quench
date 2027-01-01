@@ -19,11 +19,31 @@ fn Staging.answer(mut a: Staging,n: i64) -> u64 {
 struct Cases { keys: Vec<str> = [], leaves: Vec<str> = [] }
 
 fn Cases.add(mut c: Cases,key: str,move leaf: str) {
-    c.keys.push(key.clone())
+    c.pattern("\"${escape(key)}\"",move leaf)
+}
+
+fn Cases.pattern(mut c: Cases,move key: str,move leaf: str) {
+    c.keys.push(move key)
     c.leaves.push(move leaf)
 }
 
-fn Cases.emit(c: Cases,mut a: Staging,compiler: Compiler,subject: str,otherwise: str) -> str {
+struct Classifier { arena: Staging, compiler: Projections }
+
+fn classifier() -> Classifier {
+    let a = Staging {}
+    let language = Interpreter { term: a.classifier() }
+    let compiler = a.projections(language)
+    Classifier { arena: move a,compiler }
+}
+
+fn Cases.emit(c: Cases,mut stage: Classifier,subject: str,otherwise: str = "") -> str {
+    let mark = stage.arena.terms.len()
+    let code = c.dispatch(mut stage.arena,stage.compiler,subject,otherwise)
+    stage.arena.terms.truncate(mark)
+    code
+}
+
+fn Cases.dispatch(c: Cases,mut a: Staging,compiler: Projections,subject: str,otherwise: str) -> str {
     let table = a.answer(-1)
     let n = c.keys.len()
     while n > 0 {
@@ -31,17 +51,18 @@ fn Cases.emit(c: Cases,mut a: Staging,compiler: Compiler,subject: str,otherwise:
         let result = a.answer(n.to_i64())
         table = a.add(.Case(.Symbol(n)),result,table)
     }
-    let ip = a.residualize(compiler,table).term
+    let ip = a.checked(compiler,table).term
     let out = "match $subject {\n"
     while a.terms[ip].form is .Case(.Symbol(k)) {
         let leaf = a.terms[ip].left
         assert a.terms[leaf].form == .Quote
         let .Value(.Num(i)) = a.terms[a.terms[leaf].left].form else { assert false; return "" }
-        out.push("\"${escape(c.keys[k])}\" => ${c.leaves[i.to_u64()]},\n")
+        out.push("${c.keys[k]} => ${c.leaves[i.to_u64()]},\n")
         ip = a.terms[ip].right
     }
     assert a.terms[ip].form == .Quote && a.terms[a.terms[ip].left].form == .Value(.Num(-1))
-    out.push("_ => $otherwise\n}\n")
+    if otherwise != "" { out.push("_ => $otherwise\n") }
+    out.push("}\n")
     out
 }
 
@@ -52,10 +73,7 @@ fn action(op: Infix) -> str {
     }
 }
 
-fn syntax_source() -> str {
-    let a = Staging {}
-    let interpreter = Interpreter { term: a.classifier() }
-    let compiler = a.compiler_for(interpreter)
+fn syntax_source(mut stage: Classifier) -> str {
     let words = Cases {}
     let pairs = Cases {}
     let lua = Cases {}
@@ -69,14 +87,14 @@ fn syntax_source() -> str {
         if symbol_pair(row.0) { pairs.add(row.0,"true") }
     }
     let out = "namespace quench\nfn reserved(name: str) -> bool {\n"
-    out.push(words.emit(mut a,compiler,"name","false"))
+    out.push(words.emit(mut stage,"name","false"))
     out.push("}\nfn paired(pair: str) -> bool {\n")
-    out.push(pairs.emit(mut a,compiler,"pair","false"))
+    out.push(pairs.emit(mut stage,"pair","false"))
     out.push("}\nfn infix(t: str,js: bool) -> (u64,Infix) {\nif js {\n")
     let missing = "(0,Infix.Short(false))"
-    out.push(js.emit(mut a,compiler,"t",missing))
+    out.push(js.emit(mut stage,"t",missing))
     out.push("} else {\n")
-    out.push(lua.emit(mut a,compiler,"t",missing))
+    out.push(lua.emit(mut stage,"t",missing))
     out.push("}\n}\n")
     out
 }
@@ -88,13 +106,14 @@ pub fn build() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
     let dir = std.sys.Fs.resolve(args[0])?
     if std.sys.Fs.exists(dir)? { fail Fault { message: "build directory exists" } }
     let files = std.sys.Fs.list(".")?
-    let lookup = syntax_source()
+    let stage = classifier()
+    let lookup = syntax_source(mut stage)
     let projector = projection_source()
-    projector.push(registry_source())
-    projector.push(library_source())
-    projector.push(identity_source())
-    projector.push(factor_source())
-    projector.push(class_source())
+    projector.push(registry_source(mut stage))
+    projector.push(library_source(mut stage))
+    projector.push(identity_source(mut stage))
+    projector.push(factor_source(mut stage))
+    projector.push(class_source(mut stage))
     let bundle = bundle_source(lookup,projector)?
     std.sys.Fs.make_dir_all(dir)?
     for file in files {
@@ -125,52 +144,43 @@ fn compile_blood(dir: str,binary: str) needs { std.sys.Process, std.sys.Stdio } 
     std.sys.Stdio.write_out(result.stdout)?
 }
 
-// Head observes only Operator and Operand, never their payloads. Track
-// quotation origins so even a change in operand order survives staging.
-fn Staging.input_name(a: Staging,read: u64,l: u64,r: u64) -> str {
-    let address = a.terms[a.terms[read].left]
-    assert address.form == .Quote
-    if address.left == l { return "x" }
-    assert address.left == r
-    "y"
+// Specialize an open operator tree. Only the types of the inputs
+// are known. The checked residual supplies all three arguments.
+fn Staging.port(a: Staging,i: u64) -> str {
+    let .Input(p) = a.terms[i].form else { assert false; return "" }
+    match p { .Operation => "op", .First => "x", .Second => "y" }
+}
+
+fn Staging.projector(mut a: Staging,language: Interpreter) -> str {
+    let compiler = a.projections(language)
+    let l = a.add(.Input(.First))
+    let r = a.add(.Input(.Second))
+    let input = a.add(.Input(.Operation),l,r)
+    let result = a.checked(compiler,input)
+    let .Expression(op,x,y) = a.judge(result.term) else { assert false; return "" }
+    "bind_definition(${a.port(op)},${a.port(x)},${a.port(y)})"
 }
 
 fn projection_source() -> str {
     let a = Staging {}
     let language = Interpreter { term: a.interpreter() }
-    let compiler = a.compiler_for(language)
-    let l = a.add(.Operand(.Read(0)))
-    let r = a.add(.Operand(.Read(1)))
-    let input = a.add(.Operator(.Add),l,r)
-    let result = a.residualize(compiler,input).term
-    let direct = a.first(language,input)
-    let second = a.second(language)
-    let via_second = a.residualize(second,input)
-    let again = a.residualize(compiler,result)
-    assert a.same_code(result,direct.term) && a.same_code(result,via_second.term)
-    assert a.same_code(result,again.term) && a.lower(result).is_some()
-    let expr = a.terms[result]
-    assert a.terms[expr.left].left == input
-    let pair = a.terms[expr.right]
-    let x = a.input_name(pair.left,l,r)
-    let y = a.input_name(pair.right,l,r)
+    let body = a.projector(language)
     let out = "namespace quench\nstruct Specializer {}\nfn specializer() -> Specializer { Specializer {} }\n"
     out.push("fn Specializer.project(mut t: Specializer,op: Binary,x: Evidence,y: Evidence) -> Option<Definition> {\n")
-    out.push("    .Some(Definition { operation: op,gap: goal_gap($x,$y) })\n}\n")
+    out.push("    $body\n}\n")
     out
 }
 
 // Bind visibility, frame offsets and all implicit library dependencies
 // while the registry is static. Only the source spelling remains late.
-fn registry_source() -> str {
-    let a = Staging {}
-    let language = Interpreter { term: a.classifier() }
-    let compiler = a.compiler_for(language)
-    let out = "fn roots(root: Roots) -> u64 {\nmatch root {\n"
+fn registry_source(mut stage: Classifier) -> str {
+    let out = "fn roots(root: Roots) -> u64 {\n"
+    let roots = Cases {}
     for root in ROOTS {
-        out.push("$root => ${root_mask(root)},\n")
+        roots.pattern("$root","${root_mask(root)}")
     }
-    out.push("}\n}\nfn builtin_slot(name: str,js: bool) -> Option<(u64,u64)> {\nif js {\n")
+    out.push(roots.emit(mut stage,"root"))
+    out.push("}\nfn builtin_slot(name: str,js: bool) -> Option<(u64,u64)> {\nif js {\n")
     for js in [true,false] {
         let choices = Cases {}
         for i in 0..BUILTINS.len() {
@@ -178,7 +188,7 @@ fn registry_source() -> str {
                 choices.add(BUILTINS[i].0,".Some((${binding.0},${binding.1}))")
             }
         }
-        out.push(choices.emit(mut a,compiler,"name",".None"))
+        out.push(choices.emit(mut stage,"name",".None"))
         if js { out.push("} else {\n") }
     }
     out.push("}\n}\n")
@@ -187,67 +197,72 @@ fn registry_source() -> str {
 
 // Partition the ordered rule table by the known operator. Each residual
 // predicate and result still comes from the corresponding typed row.
-fn identity_source() -> str {
-    let out = "fn Definition.identity(d: Definition) -> Reduction {\nmatch d.operation {\n"
+fn identity_source(mut stage: Classifier) -> str {
+    let out = "fn Definition.identity(d: Definition) -> Reduction {\n"
+    let choices = Cases {}
     let emitted = Vec.new<Binary>()
     for rule in IDENTITIES {
         let op = rule.0
         if emitted.contains(op) { continue }
         emitted.push(op)
-        out.push("$op => {\n")
+        let leaf = "{\n"
         for i in 0..IDENTITIES.len() {
             if IDENTITIES[i].0 != op { continue }
-            out.push("if d.gap.proves(IDENTITIES[$i].1) { return IDENTITIES[$i].2 }\n")
+            leaf.push("if d.gap.proves(IDENTITIES[$i].1) { return IDENTITIES[$i].2 }\n")
         }
-        out.push("},\n")
+        leaf.push("}")
+        choices.pattern("$op",move leaf)
     }
-    out.push("_ => {}\n}\n.Apply\n}\n")
+    out.push(choices.emit(mut stage,"d.operation","{}"))
+    out.push(".Apply\n}\n")
     out
 }
 
 // Factor the identity rows out of the full byte relation. An escape
 // whose only accepted byte is itself needs no set or membership test.
-fn class_source() -> str {
-    let out = "fn class_set(code: u8) -> Option<LuaSet> {\nmatch code {\n"
+fn class_source(mut stage: Classifier) -> str {
+    let out = "fn class_set(code: u8) -> Option<LuaSet> {\n"
+    let sets = Cases {}
     for i in 0..256 {
         let .Some(set) = class_definition(i.to_u8()) else { continue }
         let b = set.bits
-        out.push("$i => .Some(LuaSet { bits: [${b[0]},${b[1]},${b[2]},${b[3]}] }),\n")
+        sets.pattern("$i",".Some(LuaSet { bits: [${b[0]},${b[1]},${b[2]},${b[3]}] })")
     }
-    out.push("_ => .None\n}\n}\n")
-    let a = Staging {}
-    let language = Interpreter { term: a.classifier() }
-    let compiler = a.compiler_for(language)
+    out.push(sets.emit(mut stage,"code",".None"))
+    out.push("}\n")
     let methods = Cases {}
     for name in Library.String.methods() { methods.add(name,"true") }
     out.push("fn string_builtin(name: str) -> bool {\n")
-    out.push(methods.emit(mut a,compiler,"name","false"))
+    out.push(methods.emit(mut stage,"name","false"))
     out.push("}\n")
     out
 }
 
 // Resolve namespaces once. Keep a compact constant stream so the
 // residual does not duplicate table insertion.
-fn library_source() -> str {
-    let out = "fn VM.library(mut m: VM,lib: Library) -> V fails { Fault } {\nlet obj = m.table()\nmatch lib {\n"
+fn library_source(mut stage: Classifier) -> str {
+    let out = "fn VM.library(mut m: VM,lib: Library) -> V fails { Fault } {\nlet obj = m.table()\n"
+    let libs = Cases {}
     for lib in [Library.JsString,Library.Debug,Library.Table,Library.JsMath,Library.Bit,
                 Library.Math,Library.Utf8,Library.String] {
-        out.push("$lib => { for entry in [")
+        let leaf = "{ for entry in ["
         for name in lib.methods() {
             let symbol = lib.symbol(name)
-            out.push("(\"$name\",\"$symbol\"),")
+            leaf.push("(\"$name\",\"$symbol\"),")
         }
-        out.push("] { m.install(obj,entry.0,entry.1)? } },\n")
+        leaf.push("] { m.install(obj,entry.0,entry.1)? } }")
+        libs.pattern("$lib",move leaf)
     }
-    out.push("}\nobj\n}\n")
+    out.push(libs.emit(mut stage,"lib"))
+    out.push("obj\n}\n")
     out
 }
 
 // Once both magnitudes fit, product legality depends only on signs.
 // Evaluate all nine paths now and retain one lookup for a known factor.
-fn factor_source() -> str {
-    let out = "fn factor_mask(n: i64) -> u8 {\nmatch sign_class(n) {\n"
-    for sample in SIGNS { out.push("${sign_class(sample)} => ${product_mask(sample)},\n") }
-    out.push("_ => { assert false; 0 }\n}\n}\n")
-    out
+fn factor_source(mut stage: Classifier) -> str {
+    let choices = Cases {}
+    for sample in SIGNS { choices.pattern("${sign_class(sample)}","${product_mask(sample)}") }
+    let body = choices.emit(mut stage,"sign_class(n)","{ assert false; 0 }")
+    "fn factor_mask(n: i64) -> u8 {\n$body}\n"
 }

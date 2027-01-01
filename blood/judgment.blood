@@ -1,42 +1,61 @@
 namespace quench
 
-// The fixed-width backend accepts only this fragment of Form. Quote binds
-// syntax now, Early denotes the future frame. A value may depend on the
-// frame, but the operator and the addresses of its inputs must be static.
+// Judgments retain quotation origins. The same rules apply to concrete
+// values, symbolic inputs and already-specialized nested expressions.
 @derive(Copy, Eq, Show)
 enum Judgment {
-    Reject, Frame, Address(Evidence), Operator(Binary),
-    Value(Evidence), Arguments(Gap), Expression(Definition)
+    Reject, Frame, Address(u64), Operator(u64), Value(u64),
+    Arguments(u64,u64), Expression(u64,u64,u64), NestedArguments, Nested
+}
+
+fn Judgment.scalar(j: Judgment) -> bool {
+    j is .Value(_) | .Expression(_,_,_) | .Nested
 }
 
 fn infer(form: Form,x: Judgment,y: Judgment) -> Judgment {
     if form == .Resolve && x is .Address(e) && y == .Frame { return .Value(e) }
-    if form == .Pair && x is .Value(a) && y is .Value(b) { return .Arguments(goal_gap(a,b)) }
-    if form == .Compute && x is .Operator(operation) && y is .Arguments(gap) {
-        return .Expression(Definition { operation,gap })
+    if form == .Pair && x.scalar() && y.scalar() {
+        if x is .Value(a) && y is .Value(b) { return .Arguments(a,b) }
+        return .NestedArguments
+    }
+    if form == .Compute && x is .Operator(op) {
+        if y is .Arguments(a,b) { return .Expression(op,a,b) }
+        if y == .NestedArguments { return .Nested }
     }
     .Reject
 }
 
-fn Staging.judge(a: Staging,i: u64,depth: u64 = 4) -> Judgment {
-    if i >= a.terms.len() || depth == 0 { return .Reject }
+fn Staging.judge(a: Staging,i: u64) -> Judgment {
+    if i >= a.terms.len() { return .Reject }
     let t = a.terms[i]
     match t.form {
         .Early => .Frame,
         .Quote if t.left < i => match a.terms[t.left].form {
-            .Operand(e) if e != .SameAsLeft => .Address(e),
-            .Operator(op) => .Operator(op),
+            .Input(.Operation) | .Operator(_) => .Operator(t.left),
+            .Input(_) => .Address(t.left),
+            .Operand(e) if e.producer() => .Address(t.left),
             _ => .Reject
         },
         .Compute | .Pair | .Resolve if t.left < i && t.right < i =>
-            infer(t.form,a.judge(t.left,depth-1),a.judge(t.right,depth-1)),
+            infer(t.form,a.judge(t.left),a.judge(t.right)),
         _ => .Reject
     }
 }
 
+// Blocked records a missing proof. SameAsLeft is a derived relation.
+fn Evidence.producer(e: Evidence) -> bool { e != .SameAsLeft && e != .Blocked }
+
+fn bind_definition(op: Binary,x: Evidence,y: Evidence) -> Option<Definition> {
+    if !x.producer() || !y.producer() { return .None }
+    .Some(Definition { operation: op,gap: goal_gap(x,y) })
+}
+
 fn Staging.lower(a: Staging,i: u64) -> Option<Definition> {
-    if a.judge(i) is .Expression(d) { return .Some(d) }
-    .None
+    let .Expression(op,l,r) = a.judge(i) else { return .None }
+    let .Operator(kind) = a.terms[op].form else { return .None }
+    let .Operand(x) = a.terms[l].form else { return .None }
+    let .Operand(y) = a.terms[r].form else { return .None }
+    bind_definition(kind,x,y)
 }
 
 // Equalities refine the integer domain only after representation and

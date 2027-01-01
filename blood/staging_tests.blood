@@ -179,7 +179,7 @@ test "a dynamic pair preserves evaluation order and noncommutative operands" {
 test "the system projector agrees with tree specialization for changing evidence" {
     let reference = projection()
     let compiler = specializer()
-    let inputs: Vec<Evidence> = [.Read(5),.Read(7),.Known(.Num(0)),.Stack(0),.Capture(Slot { depth: 1,index: 2 }),.Blocked]
+    let inputs: Vec<Evidence> = [.Read(5),.Read(7),.Known(.Num(0)),.Stack(0),.Capture(Slot { depth: 1,index: 2 }),.Member(Slot { depth: 0,index: 1 },2),.SameAsLeft,.Blocked]
     for row in INFIX {
         let .Calc(op) = row.3 else { continue }
         for x in inputs {

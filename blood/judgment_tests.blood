@@ -6,7 +6,7 @@ test "the residual type checker rejects phase errors and malformed trees" {
     let addr = a.add(.Operand(.Read(0)))
     let quoted = a.add(.Quote,addr)
     let read = a.add(.Resolve,quoted,frame)
-    assert a.judge(read) == .Value(.Read(0))
+    assert a.judge(read) == .Value(addr)
     let wrong = a.add(.Resolve,addr,frame)
     assert a.judge(wrong) == .Reject
     let wrong_frame = a.add(.Resolve,quoted,read)
@@ -43,4 +43,49 @@ test "staged identities preserve declaration order and unreduced operators" {
             }
         }
     }
+}
+
+test "missing proofs and derived relations cannot enter residual code as addresses" {
+    let a = Staging {}
+    let c = specializer()
+    let frame = a.add(.Early)
+    for evidence in [Evidence.Blocked,Evidence.SameAsLeft] {
+        let addr = a.add(.Operand(evidence))
+        let quoted = a.add(.Quote,addr)
+        let read = a.add(.Resolve,quoted,frame)
+        assert a.judge(read) == .Reject
+        for row in INFIX {
+            let .Calc(op) = row.3 else { continue }
+            assert c.project(op,evidence,.Read(0)).is_none()
+            assert c.project(op,.Read(0),evidence).is_none()
+        }
+    }
+}
+
+test "symbolic projection follows the interpreter's operand order" {
+    let a = Staging {}
+    let language = Interpreter { term: a.interpreter() }
+    assert a.projector(language) == "bind_definition(op,x,y)"
+    let branch = language.term
+    while a.terms[branch].form != .Case(.Operator) { branch = a.terms[branch].right }
+    let compute = a.terms[branch].left
+    let pair = a.terms[a.terms[compute].right]
+    let reverse = a.add(.Pair,pair.right,pair.left)
+    a.terms[compute].right = reverse
+    assert a.projector(language) == "bind_definition(op,y,x)"
+}
+
+test "deep typed arithmetic closes under all three projections and restaging" {
+    let a = Staging {}
+    let language = Interpreter { term: a.interpreter() }
+    let p = a.projections(language)
+    let one = a.add(.Operand(.Known(.Num(1))))
+    let tree = a.add(.Operand(.Read(0)))
+    for _ in 0..12 { tree = a.add(.Operator(.Add),tree,one) }
+    let code = a.checked(p,tree)
+    assert a.judge(code.term) == .Nested
+    let frame = a.add(.Frame)
+    a.vm.frames.push(Frame { parent: 0,locals: [.Num(30)] })
+    let result = a.bind(code.term,frame)
+    assert a.terms[result].form == .Value(.Num(42))
 }
