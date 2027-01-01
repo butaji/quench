@@ -79,7 +79,7 @@
 (closed (made-and-noted n) (do (mixed n) (terms-noted (fn n)) (print-opened n)))
 
 ;; THE SEARCH. Numbers for x, y and z that lie where theirs do, and what the term is worth for each. One without a result is left out.
-(def TRIES 4096) (def FEW 24)
+(def TRIES 4096)
 (room NUMBERS (* 3 8 TRIES)) (room WORTHS (* 8 TRIES)) (room VALID TRIES)
 (room AFTER 8)
 (def (mixed-up n) (let (x (* (^ n (>> n 29)) 0xbf58476d1ce4e5b9)) (* (^ x (>> x 32)) 0x94d049bb133111eb)))

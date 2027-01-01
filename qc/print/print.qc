@@ -53,9 +53,7 @@
 ;; that end, 4. The straight part stores at least once, 8, or at least twice, 16; what is behind an `if` counts if no loop comes, 32.
 (def (cold-from i) (load1 (row-info i) 4))
 (def (closed-by open) (let (p (row-place (its-row open))) (if (= (its-op p) 3) (row-place (its-row p)) p)))
-(def (cold-call? r)
-  (let (op (row-op r))
-    (or (and (= op 9) (rare (row-a r))) (and (>= op FIRST-OWN) (rare op)))))
+(def (cold-call? r) (and (= (row-op r) 9) (rare (row-a r))))
 ;; The backward walk has already bounded every inner loop. Use the two opener
 ;; slots until shape fills them. A return escapes even the outermost loop.
 (def (all-stay open end)
@@ -84,7 +82,7 @@
       (if (and (is-call op) (not (& (cold-from i) 2))) (noted open MAY-CALL))
       (store1 (row-info i) 5
         (case op 2 (and (called-from (+ i 1)) (called-from (+ p 1))) 3 (called-from (+ p 1)) 5 (or (& (opener i) CALLS) (called-from (+ i 1))) 6 (!= p open) 7 (or (>= p end) (called-from (+ p 1)))
-          (or (u< (- op 8) 3) (= op 12) (= op 14) (= op 15) (>= op FIRST-OWN) (called-from (+ i 1)))))
+          (or (u< (- op 8) 3) (= op 12) (= op 14) (= op 15) (called-from (+ i 1)))))
       (find-calls (- i 1) open end))))
 ;; A detached function cannot refer back to its source record or instructions.
 (closed (shape n source)
@@ -636,14 +634,8 @@
     (if (not tail) (reload-fixed spare))
     (if (and (keeps-half) (not tail) (not (& alone HALF-BIT)) (load8 (+ HALF-WANTED (load8 SIDE 0)) 0)) (half-again))
     (half-wanted 1)
-    (if (>= op FIRST-OWN)
-        (let (n (do (ensure-fn-num op) (fn-params (fn op))))
-          (if tail (jump-near op) (stepped call-near op))
-          (half-for op alone)
-          (if (> n 0) (passed-over (row-a r) (argument-place 0) ARGUMENT-BITS))
-          (if (> n 1) (passed-over (row-b r) (argument-place 1) ARGUMENT-BITS))
-          (if (> n 2) (passed-over d (argument-place 2) ARGUMENT-BITS)))
-      (= op 9) (do (if tail (jump-near (row-a r)) (stepped call-near (row-a r))) (half-for (row-a r) alone) (pass-all i (row-b r) argument-place ARGUMENT-BITS))
+    ;; Mix writes each call with its arguments behind it: the short form of a call is only for who reads rows.
+    (if (= op 9) (do (if tail (jump-near (row-a r)) (stepped call-near (row-a r))) (half-for (row-a r) alone) (pass-all i (row-b r) argument-place ARGUMENT-BITS))
       (fixed (row-a r)) (let (n (constant-of (row-a r))) (if tail (call-place 4 n) (stepped call-known n)) (half-for 0 0) (pass-all i (row-b r) argument-place ARGUMENT-BITS))
       (!= (record-of (row-a r) i) NONE) (call-by-record i (record-of (row-a r) i) tail)
       (not (& ARGUMENT-BITS (bit-of (row-a r))))
@@ -917,7 +909,7 @@
                    (= (constant-of (row-a r)) (load8 RET-VAL 0)) (= (row-b r) (load8 RET-OFF 0)))
                 (go (- i 1) v 0)
               (and (is-call op)
-                   (or (not framed) (= (if (>= op FIRST-OWN) (fn-params (fn op)) (row-b r)) 0))
+                   (or (not framed) (= (row-b r) 0))
                    (or (and same (= (row-d r) v)) (same-ret? (callee r) v))) i
               -1)))))))
 (closed (return-from i v stop)
@@ -1657,7 +1649,7 @@
             (and (or (not (or (= op 1) (u< (- op 24) 2))) (!= (row-a row) r) (slp-within? (row-d row) end))
                  (go (+ k 1)))))))))
 (rare (slp-half? r end) (and (slp-num-once? r) (not (slp-role r)) (slp-within? r end)))
-(def (slp-break? op) (or (and (>= op 2) (<= op 10)) (= op 12) (= op 14) (= op 15) (>= op FIRST-OWN)))
+(def (slp-break? op) (or (and (>= op 2) (<= op 10)) (= op 12) (= op 14) (= op 15)))
 (def (slp-store-safe? base off i0 i1)
   (rec go (k (+ i0 1))
     (or (>= k i1)
