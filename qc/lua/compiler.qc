@@ -135,13 +135,13 @@
 (room FREE-NUMBERED 16)      ; numbers for functions to come, from and to: mixing gives back all that it takes itself
 (room ASKED-NUMBERED 8)      ; the first of them that has no code yet
 ;; NEAR THE END. A function that calls itself spends nearly all its time a few calls before the end, which a comparison with a constant decides. There a
-;; version for the number holds all calls that are still to come.
-(def (near-limit) 4)
+;; version for the number holds all calls that are still to come. The rounds of a loop multiply them: who may walk only so much begins nearer to the end.
+(def (near-limit n) (if (and (< (most-bound) HIGHEST) (some-row (fn n) 0 loop-row?)) 2 4))
 ;; The argument that says when function n comes to its end, or 0.
 (rare (ends-by n) (rec go (k 1) (if (= k 7) 0 (ends-with? n k) k (go (+ k 1)))))
 ;; The number from which on a call of n with x as argument k is as good as over, if x gets nearer to it from round to round, else 0.
 (def (near-end n k x)
-  (let (step (steps-by x) way (if (< step 0) -1 1)) (const (if (= step 0) 0 (- (end-of-steps n k way) (* way (near-limit)))) VAL)))
+  (let (step (steps-by x) way (if (< step 0) -1 1)) (const (if (= step 0) 0 (- (end-of-steps n k way) (* way (near-limit n)))) VAL)))
 (def (abs-of n) (max n (- 0 n)))
 (def (ends-with? n k) (and (< k (fn-params (fn n))) (parameter-only? n k) (calls-itself? n) (let (at (decided-at n k)) (and at (short-end? (fn n) at)))))
 ;; The versions are made once it came near its end so often that they pay for their making; till then its code counts that.
@@ -256,13 +256,13 @@
             (const (if (fits-arg? base target i) 1 (or (goes-live? target) (and (alias-of target) (> (fn-count (fn target)) (most-bound)))) (self-guard target i) 0) INT))))
     (= what F-NUMBERED)
       (let (n (>> (lo v) 3) k (& (lo v) 7))
-        (const (if (and (ends-with? n k) (ripe? n) (known base) (not (formed base)) (<= (abs-of (- (lo base) (int (decided-constant n k)))) (near-limit))) (number-version n (+ (<< (lo base) 3) k)) 0) INT))
+        (const (if (and (ends-with? n k) (ripe? n) (known base) (not (formed base)) (<= (abs-of (- (lo base) (int (decided-constant n k)))) (near-limit n))) (number-version n (+ (<< (lo base) 3) k)) 0) INT))
     ;; The argument that says when function v comes to its end, if it calls itself.
     (= what F-ENDS-WITH) (const (if (alias-of (lo v)) (ends-by (lo v)) 0) INT)
     ;; The number from which on a call of itself is as good as over, if this argument gets nearer to it from round to round.
     (= what F-NEAR-END)
       (let (n (>> (lo v) 3) k (& (lo v) 7) near (if (= (decided-by n) 128) (const 0 VAL) (near-end n k base)) way (if (< (steps-by base) 0) -1 1))
-        (do (if (!= (lo near) 0) (rec go (i (near-limit)) (if (and (> i 0) (ripe? n)) (do (number-version n (+ (<< (+ (lo near) (* i way)) 3) k)) (go (- i 1))))))
+        (do (if (!= (lo near) 0) (rec go (i (near-limit n)) (if (and (> i 0) (ripe? n)) (do (number-version n (+ (<< (+ (lo near) (* i way)) 3) k)) (go (- i 1))))))
             near))
     (= what F-META)
       (let (m (recall (base-of base) (+ (added-of base) 24) 39)
@@ -426,7 +426,8 @@
       (if (< b end) (do (link b 0) (go (block-behind b) end))))
     (if (< (publish from (- (code-close) from)) 0) (wrong "cannot publish machine code"))
     ;; Who called the old body without a guard had proven what it asked, and what is asked only gets less.
-    (if body (do (sent-on body (fn-code (fn (alias-of n)))) (if (!= door body) (sent-on door (fn-code (fn n))))))))
+    (if body (do (sent-on body (fn-code (fn (alias-of n)))) (if (!= door body) (sent-on door (fn-code (fn n))))))
+    (compiler-away)))
 (def (came-near n) (let (p (prof n) hits (+ (load4 p NEAR-HITS) 1)) (do (store4 p NEAR-HITS hits) (if (= hits (ripe-at n)) (compile-live n (pointer 0))))))
 ;; Mix follows the frozen list of live registers. Its low two bits tell how to recover each value.
 (closed (entry-slots f loop-row ext live)
@@ -505,7 +506,7 @@
         (if (< b end) (do (link b 0) (go (block-behind b) end))))
       (store8 kept 8 code) (store8 kept 0 (load8 OSR-KEPT 0)) (store8 OSR-KEPT 0 kept)
       (if (< (publish from (- (code-close) from)) 0) (wrong "cannot publish machine code"))
-      code)))
+      (compiler-away) code)))
 ;; A loop within others is made with them, once: its code begins at the head of the outermost one.
 (def (outermost f i) (rec go (k 0) (let (r (row-at (fn-rows f) k)) (if (or (= k i) (and (= (row-op r) O-LOOP) (> (row-place r) i))) k (go (+ k (row-width r)))))))
 ;; What the rows that go back to the head of a loop say from now on.
@@ -600,7 +601,7 @@
     ;; Each part is a question to the system. A run of Lua that compiles nothing is far below its goal for memory, and its start is short.
     (let (compiles (not (no-jit? cmd))) (if (or JS compiles) (all-parted compiles)))
     ;; They get pages of their own: a write beside our records would bring in what lies around those in the file.
-    (store8 (fn 0) 0 (/ (pages (* FN (made))) FN)) (store8 FIRST-LUA 0 (made))
+    (if (= PAGE 4096) (store8 (fn 0) 0 (/ (pages (* FN (made))) FN))) (store8 FIRST-LUA 0 (made))
     (begun aot)
     (if (no-jit? cmd) (do (classes-on) (lua-file sp 2))
       aot

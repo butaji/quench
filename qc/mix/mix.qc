@@ -1758,7 +1758,7 @@
         (if (= k MOST-WHO) 0
           (not (load8 p 0)) (do (store8 p 0 s) (* WHO-FROM k))
           (= (load8 p 0) s) (* WHO-FROM k) (go (+ k 1)))))))
-(def (who-is b) (let (kind (& b (- IS-THERE 1)) s (load8 (+ TOLD-WHO (* 8 (/ b WHO-FROM))) 0)) (if (and (>= b WHO-FROM) (load8 APART-OBJ 0)) s kind)))
+(def (who-is b) (let (kind (& b (- IS-THERE 1)) s (load8 (+ TOLD-WHO (* 8 (/ b WHO-FROM))) 0)) (if (and kind (>= b WHO-FROM) (load8 APART-OBJ 0)) s kind)))
 (def (holding x s there)
   (if (or (not s) (formed x) (known x)) x
     (let (new (and (>= (being x) 0) (or (= (& (being x) 255) 0) (and (> s 255) (= (being x) (& s 255))))) f (load8 APART-OBJ 0))
@@ -1770,30 +1770,31 @@
 (def (said x) (if (& (max (being x) 0) 255) (put 1 x x (+ (& (being x) 255) (if (there? x) IS-THERE 0) (who-said (being x)))) 0))
 ;; It has become known which one x is: the rows say that too.
 (def (told! x s) (if (!= (being x) s) (do (being! x s) (if (and (load8 FORMS 0) (> s 255) (not (known x)) (not (formed x))) (said x)))))
-;; What a row does, once it is known which cells it reads and writes: numbers of 16 bits, two in one argument. Each gives the act back, so that one that
-;; follows another needs nothing kept beside it.
-(def (pair-in x y) (| x (<< y 16)))
-(def (low-of x) (& x 0xffff)) (def (high-of x) (& (>> x 16) 0xffff))
-(rare (const-step t dk v) (put-in-cell t (low-of dk) (const v (high-of dk))) t)
-(rare (move-step t da kb)
-  (let (b (high-of kb)) (put-in-cell t (low-of da) (holding (moved (now-at t (high-of da)) (low-of kb)) (who-is b) (& b IS-THERE)))) t)
-(rare (load-step t da b op) (put-in-cell t (low-of da) (load-with (low-of op) (now-at t (high-of da)) b (high-of op))) t)
-(rare (store-step t da b op) (make-store op (now-at t (high-of da)) b (now-at t (low-of da))) t)
-(rare (two-step t da bk op) (put-in-cell t (low-of da) (moved (make op (now-at t (high-of da)) (now-at t (low-of bk))) (high-of bk))) t)
-(rare (one-step t da k op) (put-in-cell t (low-of da) (moved (make op (now-at t (high-of da)) 0) k)) t)
+;; What a row does, once it is known which cells it reads and writes: all in one word, W: operation 8, kind of the result 2, if the element is distinct 1,
+;; and from bit 16 on 16 each: cell that is written or stored, first cell, and the second one or what else the row says. Each gives the act back, so that one
+;; that follows another needs nothing kept beside it.
+(def (w-cell w at) (& (>> w at) 0xffff)) (def (w-now t w at) (now-at t (w-cell w at))) (def (w-kind w) (& (>> w 8) 3))
+(def (w-gives t w x) (put-in-cell t (w-cell w 16) x) t)
+(rare (const-step t w v) (w-gives t w (const v (w-kind w))))
+(rare (move-step t w) (w-gives t w (let (b (>> w 48)) (holding (moved (w-now t w 32) (w-kind w)) (who-is b) (& b IS-THERE)))))
+(rare (load-step t w) (w-gives t w (load-with (& w 255) (w-now t w 32) (>> w 48) (& (>> w 10) 1))))
+(rare (store-step t w) (make-store (& w 255) (w-now t w 32) (>> w 48) (w-now t w 16)) t)
+(rare (two-step t w) (w-gives t w (moved (make (& w 255) (w-now t w 32) (w-now t w 48)) (w-kind w))))
+(rare (one-step t w) (w-gives t w (moved (make (& w 255) (w-now t w 32) 0) (w-kind w))))
 (def (step-in t (f place) (r place) op a b)
-  (let (d (row-d r) k (kind-in f d) da (pair-in (cell-of f d) (if (= op 0) k (cell-of f a))))
-    (if (= op 0) (const-step t da (load8 (+ (fn-constants f) (* 8 (pool-place r))) 0))
-      (= op 1) (move-step t da (pair-in k b))
-      (loads op)
-        ;; The proof belongs only to this definition. A folded load leaves earlier values alone.
-        (let (next (+ r ROW) distinct (and (= op O-LOADV) (load8 OPENING 0)
-              (< next (row-at (fn-rows f) (fn-count f)))
-              (= (row-op next) O-MOVE) (= (row-b next) DISTINCT-ELEMENT) (= (row-a next) d) (= (row-d next) d)))
-          (load-step t da b (pair-in op distinct)))
-      (stores op) (store-step t da b op)
-      (two op) (two-step t da (pair-in (cell-of f b) k) op)
-      (one-step t da k op))))
+  (let (d (row-d r) k (kind-in f d) w (| op (<< k 8) (<< (cell-of f d) 16)))
+    (if (= op 0) (const-step t w (load8 (+ (fn-constants f) (* 8 (pool-place r))) 0))
+      (let (w (| w (<< (cell-of f a) 32)) plain (| w (<< b 48)))
+        (if (= op 1) (move-step t plain)
+          (loads op)
+            ;; The proof belongs only to this definition. A folded load leaves earlier values alone.
+            (let (next (+ r ROW) distinct (and (= op O-LOADV) (load8 OPENING 0)
+                  (< next (row-at (fn-rows f) (fn-count f)))
+                  (= (row-op next) O-MOVE) (= (row-b next) DISTINCT-ELEMENT) (= (row-a next) d) (= (row-d next) d)))
+              (load-step t (| plain (<< distinct 10))))
+          (stores op) (store-step t plain)
+          (two op) (two-step t (| w (<< (cell-of f b) 48)))
+          (one-step t w))))))
 ;; The others, which are few.
 (closed (step t r op a b)
   (let (d (row-d r))
@@ -2752,7 +2753,7 @@
     (let (r (row-at (fn-rows f) i) op (row-op r))
       (if (u< (- op 3) 6) 0 (or (not (writes op)) (!= (row-d r) a)) (just-made f (- i 1) a) (= op 1) (just-made f (- i 1) (row-a r))
         (and (callee r) (& (fn-notes (fn (callee r))) MAKES) 1)))))
-(def MOST-PROMOTED 16)
+(def MOST-PROMOTED 64)
 (def PROMOTE-ENTRY 40)   ; base, off, kind, flags (1 load, 2 store, 4 uncond, 8 mixed, 16 promoted), reg
 (def (prom-at tab k) (+ tab (* k PROMOTE-ENTRY)))
 (def (loop-apart? a b)
@@ -2809,7 +2810,7 @@
         (let (kept (rec pick (k 0 p 0 pn 0)
                      (if (>= k count) p
                        (let (e (prom-at tab k) f (load8 e 24) is-n (& f 32))
-                         (if (and (< p 15) (or (not is-n) (< pn 12)) (= (& f 15) 7) (prom-disjoint? tab count k))
+                         (if (and (< p 24) (or (not is-n) (< pn 20)) (= (& f 15) 7) (prom-disjoint? tab count k))
                            (let (ek (if is-n NUM (load8 e 16)))
                              (do (store8 e 16 ek) (store8 e 24 (| f 16)) (store8 e 32 (fresh-register ek))
                                  (pick (+ k 1) (+ p 1) (+ pn (if is-n 1 0)))))

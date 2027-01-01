@@ -315,6 +315,8 @@
 ;; What only reads programs lies apart, beside what only compiles them (qx/reach.qc). Its pages are as the file has them, so the system may have them back:
 ;; behind the reading, and whenever so much is moved that reading them again costs nothing beside it. Image writers without such a part leave its place and size 0.
 (rare (code-away) (let (far (load8 (fn 1) 48) usual (load4 (fn 1) 60)) (sys 28 (- far usual) (+ usual (load4 (fn 1) 56)) 4)))
+;; Beside a small heap the compiler's own pages are much, so they go as soon as it is done. Beside a large one reading them again costs more than they take.
+(rare (compiler-away) (if (<= (- (load8 HEAP 8) (load8 HEAP 96)) WHOLE-FROM) (sys 28 (load8 (fn 1) 48) (load4 (fn 1) 56) 4) 0))
 ;; Linux reads what lies up to 64 KB around a page that is read too, but no further than a mapping goes, and a run needs little of each place. So every second part of
 ;; BY bytes stays out of a core dump: then each is a mapping of its own. Each call takes time: single pages are for runs that compile nothing.
 ;; The second record says where an open program's rows and the apart code lie, and how long that and the code of a usual run before it are (qx/image.qc).
