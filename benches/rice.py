@@ -51,6 +51,14 @@ def cost_gap(actual, limit):
     return max(0.0, 1.0 - limit / actual)
 
 
+def gate_status(row):
+    if row["status"].lower() == "missing" or not row["actual"] or not row["limit"]:
+        return "unavailable"
+    measured = "miss" if float(row["actual"]) > float(row["limit"]) else "pass"
+    partial = "missing_ref=" in row["source"].lower() or "partial_ref=" in row["source"].lower()
+    return ("partial-" + measured) if partial else measured
+
+
 def slug(label):
     key = re.sub(r"[^a-z0-9]", "", label.lower())
     return ALIASES.get(key, re.sub(r"[^a-z0-9]+", "-", label.lower()).strip("-"))
@@ -215,25 +223,13 @@ def render(gate_rows, evidence):
     base_historical = historical_probe()
 
     mode_counts = Counter()
+    workload_modes = defaultdict(dict)
     for row in gate_rows:
+        workload_modes[(row["suite"], row["workload"], row["mode"])][row["metric"].lower()] = row
         key = (row["suite"], row["mode"], row["metric"])
-        if row["status"].lower() == "missing":
-            mode_counts[(*key, "unavailable")] += 1
-            continue
-        status = "measured"
-        try:
-            if float(row["actual"]) > float(row["limit"]):
-                status = "miss"
-            else:
-                status = "pass"
-        except (ValueError, TypeError):
-            continue
-        partial = "missing_ref=" in row["source"].lower() or "partial_ref=" in row["source"].lower()
-        if partial:
-            partial_status = "partial-miss" if status == "miss" else "partial-pass-not-credited"
-            mode_counts[(*key, partial_status)] += 1
-        else:
-            mode_counts[(*key, status)] += 1
+        status = gate_status(row)
+        status = {"partial-pass": "partial-pass-not-credited"}.get(status, status)
+        mode_counts[(*key, status)] += 1
 
     lines = [
         "# RICE queue for algorithm work", "",
@@ -274,6 +270,23 @@ def render(gate_rows, evidence):
         partial_pass = mode_counts[(suite, mode, metric, "partial-pass-not-credited")]
         unavailable = mode_counts[(suite, mode, metric, "unavailable")]
         lines.append(f"| {suite} | {mode} | {metric} | {passed} | {missed} | {partial} | {partial_pass} | {unavailable} |")
+
+    full_counts = Counter()
+    for metrics in workload_modes.values():
+        rows = [metrics.get(metric) for metric in ("startup", "runtime", "rss")]
+        statuses = [gate_status(row) if row is not None else "unavailable" for row in rows]
+        if "unavailable" in statuses:
+            full_counts["unavailable"] += 1
+        elif any(status.startswith("partial-") for status in statuses):
+            full_counts["partial"] += 1
+        elif "miss" in statuses:
+            full_counts["fail"] += 1
+        else:
+            full_counts["pass"] += 1
+    lines += ["", "### Full workload mode checks", "", "One check passes only when startup, runtime, and RSS all pass against complete reference sets.", "",
+              "| Complete pass | Complete fail | Partial reference | Unavailable |", "| ---: | ---: | ---: | ---: |"]
+    lines.append("| " + " | ".join(str(full_counts[name]) for name in
+                                    ("pass", "fail", "partial", "unavailable")) + " |")
 
     leaders = scored[:3]
     lines += ["", "## Leader evidence and next experiments", ""]

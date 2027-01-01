@@ -185,3 +185,12 @@ output for all 14 AWFY programs. The eight V8 v7 JavaScript workloads passed all
 separate trailing checks passed with CD at 23.27x and Richards at 18.71x versus
 the 15x threshold. Sieve AOT was 47,808 B against its 120,000 B limit.
 `benches/rice.py --check` passed with 57 scored rows.
+
+## Shared compiler helper size probe (`d13a7e784d`)
+
+I changed `build-library` from `closed` to `def` to test whether sharing the
+language-dependent library constructor would avoid duplicate specialization.
+The full suite passed its proof, projection, dispatch, and per-program image
+checks, then reported the Quench image at exactly 3,207,168 B, unchanged from
+the pinned build. The probe was rejected and the source annotation was
+restored; it produced no binary size saving.

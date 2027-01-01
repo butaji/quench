@@ -95,3 +95,21 @@ artifacts rather than raw native code sizes. The six workloads with successful
 Bun AOT reference checks all passed startup. Five passed RSS; Splay missed
 against static C++. Five missed the runtime gate, while Richards passed all
 three gates against the complete C and Bun reference set.
+
+## Unified binary checkpoint (`d13a7e784d`)
+
+The current normalized table uses the single Lua+JS `target/quench` build at
+`d13a7e784d` for both language suites. Raw board logs are kept in
+[`numbers/linux-d13`](../numbers/linux-d13/). The AOT rows pass the candidate
+compile and output checks; failed Bun references stay marked partial or
+missing. One native AOT reference is enough when a workload has only a dynamic
+or static C/C++ executable. DeltaBlue's Bun AOT check failed, and its native
+AOT measurement is pending validation; it remains unavailable in the current
+table.
+
+Across the 66 full workload mode checks (startup, runtime, and RSS together),
+15 passed against complete reference sets, 45 failed at least one complete
+gate, four used partial reference sets, and two were unavailable. Per metric
+counts and the generated queue are in [`RICE.md`](../RICE.md). The gate TSV
+includes the missing-reference markers, so partial passes do not count as
+wins.

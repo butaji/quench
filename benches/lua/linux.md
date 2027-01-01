@@ -1,5 +1,11 @@
 # Lua 5.5 and LuaJIT diagnostics
 
+The snapshot below is a historical standalone Lua comparison (`845d5c54cb`).
+The current shared Lua+JS binary results and normalized gate rows use
+`d13a7e784d`; its raw Lua board logs are in
+[`numbers/linux-d13/lua`](../numbers/linux-d13/lua/), and the unified table is
+[`linux-gates.tsv`](../numbers/linux-gates.tsv).
+
 Baseline is `845d5c54cb` in `/tmp/clean-quench-baseline`. Host is Linux x86-64, AMD EPYC 9V45, cgroup quota 4 CPUs and memory limit 16 GiB. Lua is 5.5.0 built from lua.org source. LuaJIT is Debian trixie `2.1.0+openresty20250117-2`. Each workload ran separately with three full-run trials and 15 startup trials per mode, under a 59-second timeout.
 
 Speed ratio is reference elapsed time divided by Quench elapsed time, so larger is faster. Startup and RSS ratios are Quench divided by the reference, so smaller is better. Pass limits are speed at least 2.00x, startup at most 0.75x, and RSS at most 0.75x. Bold ratios miss their limit.
