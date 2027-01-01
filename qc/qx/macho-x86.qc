@@ -3,7 +3,7 @@
 (def MACH-CPU 0x301000007)
 (use "qx/mach.qc")
 (def (lies-in-file lies bytes to size rights) 0)
-(def (start-placed) 0) (def (first-placed end) 0)
+(def (start-placed) 0)
 ;; Tiny sequential byte emitter for the x86-64 Mach-O entry stub.
 (room STUB-AT 8)
 (def (sb x) (let (p (load8 STUB-AT 0)) (store1 p 0 x) (store8 STUB-AT 0 (+ p 1))))
