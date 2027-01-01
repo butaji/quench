@@ -8,7 +8,7 @@ that it stops failing goes. What is known to be missing is left out: null and un
 A finished program that goes on adding whole numbers far beyond 2^53 doesn't round each sum: a seed that does so differs.
 FILE: run these instead and cut down what fails, line by line.
 """
-import argparse, os, random, subprocess, sys, tempfile, time
+import argparse, os, random, signal, subprocess, sys, tempfile, time
 from concurrent.futures import ThreadPoolExecutor
 
 EDGES = ["0", "-0", "1", "-1", "2", "7", "255", "4095", "65535", "2147483647", "-2147483648", "4294967295", "268435455", "536870912", "1073741824",
@@ -132,8 +132,10 @@ def answers(options, source):
         with open(file, "w") as f: f.write(source)
 
         def run(name, command):
-            try: p = subprocess.run(command, capture_output=True, timeout=8)
+            # Its own work counts, not how busy the machine is.
+            try: p = subprocess.run(["sh", "-c", 'ulimit -t 8; exec "$@"', "sh", *command], capture_output=True, timeout=55)
             except subprocess.TimeoutExpired: out[name] = "no end"; return
+            if -p.returncode in (signal.SIGXCPU, signal.SIGKILL): out[name] = "no end"; return
             out[name] = "ended by %d" % -p.returncode if p.returncode < 0 else "failed" if p.returncode else p.stdout.decode(errors="replace")
 
         if options.node: run("node", [options.node, file])

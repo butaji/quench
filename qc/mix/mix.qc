@@ -1051,7 +1051,8 @@
           (end-facts (| BEHIND IN-PLACE (<< (- op 20) 9)) base at 0)
           (if beside (remember base (^ at 4) 18 (- beside 1))))
         (if e (do (note! e 1) (note! (+ e 32) (+ stored 1)) (if (= as 39) (holds! (>> (- e ENTRIES) 6) stored)))
-          (remember base at as stored))))))
+          ;; What a way writes down in a variable of the system is for others: a loop that kept it would hand it from round to round.
+          (if (not (and (= base NONE) (known stored))) (remember base at as stored)))))))
 
 ;; JOINS. A place that several ways reach: mark 8 (of the trail), row 8 (where it was opened), its landings 8, bound 8, how many values 8, the row
 ;; that every way comes by 8; then for each value where mix keeps it 8 and its kind 8. All ways land at one place. In bound code a known number is a
