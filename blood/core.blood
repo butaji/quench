@@ -105,6 +105,10 @@ fn calculate(mut pool: Pool, js: bool, op: Binary, a: V, b: V) -> V fails { Faul
         if !js { return .Num(bit_apply(op,number(a)?,number(b)?,64)) }
         return js_bits(op,as_float(a)?,as_float(b)?)
     }
+    if !js && op is .Lt | .Gt | .Le | .Ge | .Eq | .Ne {
+        if a is .Num(n) && b is .Float(bits) { return .Bool(mixed_compare(op,n,std.f64.from_bits(bits),false)) }
+        if b is .Num(n) && a is .Float(bits) { return .Bool(mixed_compare(op,n,std.f64.from_bits(bits),true)) }
+    }
     if js && op == .Div { return real(js_float(pool,a)? / js_float(pool,b)?) }
     if op is .Div | .Pow || ((a is .Float(_) || b is .Float(_)) && numeric(a) && numeric(b)) {
         return floating(op,as_float(a)?,as_float(b)?,js)?

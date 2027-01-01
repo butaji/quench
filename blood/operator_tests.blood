@@ -35,3 +35,19 @@ test "Lua unary operators dispatch independently of subtraction and xor" {
         for planned in [true,false] { assert evaluate(src,false,planned,planned)? == "-5\t-6\t5\t0\n12\t1\t24\n3\n" }
     }
 }
+
+test "Lua integer float comparisons preserve all integer bits and unordered NaNs" {
+    provide { Native, std.Unsafe } {
+        let src = "local n=9007199254740993 local f=9007199254740992.0 print(n>f,n==f,n~=f,f<n,n<=f,n>=f) print(math.maxinteger<2.0^63,math.mininteger==-2.0^63) print(1.1>1,1<1.1,-1.1 < -1,-1.1 == -1) print(0==0/0,0/0~=0,0/0<0,0/0>=0)"
+        for planned in [false,true] {
+            assert evaluate(src,false,planned,planned)? == "true\tfalse\ttrue\ttrue\tfalse\ttrue\ntrue\ttrue\ntrue\ttrue\ttrue\tfalse\nfalse\ttrue\tfalse\tfalse\n"
+        }
+    }
+}
+
+test "Lua explicit radix consumes the complete numeral and wraps at word width" {
+    provide { Native, std.Unsafe } {
+        let src = "print(tonumber(' -AbC ',16),tonumber('z',36),tonumber('ffq',16),tonumber('ffffffffffffffff',16)) print((pcall(tonumber,'1',1)),(pcall(tonumber,1,10)))"
+        assert evaluate(src,false,true)? == "-2748\t35\tnil\t-1\nfalse\tfalse\n"
+    }
+}

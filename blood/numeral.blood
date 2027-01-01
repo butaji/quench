@@ -104,3 +104,44 @@ fn numeric_text(text: str) -> V {
     }
     .Nil
 }
+
+// Compare in the integer domain until the integer parts match. Converting
+// an arbitrary i64 to f64 first would lose its low bits above 2^53.
+fn mixed_compare(op: Binary,n: i64,x: f64,reverse: bool) -> bool {
+    if x != x { return op == .Ne }
+    let order: i64 = 0
+    if x >= 9223372036854775808.0 { order = -1 }
+    else if x < -9223372036854775808.0 { order = 1 }
+    else {
+        let whole = x.to_i64()
+        if n < whole { order = -1 }
+        else if n > whole { order = 1 }
+        else if n.to_f64() < x { order = -1 }
+        else if n.to_f64() > x { order = 1 }
+    }
+    if reverse { order = -order }
+    match op {
+        .Eq => order == 0, .Ne => order != 0, .Lt => order < 0,
+        .Le => order <= 0, .Gt => order > 0, .Ge => order >= 0,
+        _ => { assert false; false }
+    }
+}
+
+@overflow(wrap)
+fn radix_integer(text: str,base: i64) -> V fails { Fault } {
+    if base < 2 || base > 36 { fail Fault { message: "base out of range" } }
+    let s = text.trim()
+    let start = sign_end(s,0)
+    if start == s.len() { return .Nil }
+    let value: i64 = 0
+    for i in start..s.len() {
+        let byte = s.byte(i)
+        let lower = byte | 32
+        let d = if digit(byte) { byte.to_i64()-48 }
+                else if lower >= 97 && lower <= 122 { lower.to_i64()-87 }
+                else { return .Nil }
+        if d >= base { return .Nil }
+        value = value*base+d
+    }
+    .Num(if s.starts_with("-") { -value } else { value })
+}

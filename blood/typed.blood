@@ -79,7 +79,12 @@ fn Region.arithmetic(mut r: Region,op: Binary,i: u64) fails { Unsupported } {
     }
     let kind = if !(op is .Add | .Sub | .Mul | .Div) { Kind.Boolean }
                else if real { Kind.Double } else { Kind.Integer }
-    if kind == .Integer && r.checked {
+    if !r.checked && kind == .Boolean && x.kind != y.kind {
+        let reverse = x.kind == .Double
+        let n = if reverse { y.text.clone() } else { x.text.clone() }
+        let f = if reverse { x.text.clone() } else { y.text.clone() }
+        r.stack.push(Expr { kind, text: "mixed_compare($op,$n,$f,$reverse)" })
+    } else if kind == .Integer && r.checked {
         // Checked regions have no observable stores. A failed proof can
         // restart the generic body with the untouched argument frame.
         r.source.push("let a$i: i64 = $a\nlet b$i: i64 = $b\n")

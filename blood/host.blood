@@ -69,7 +69,11 @@ fn VM.host(mut m: VM, id: u64, base: u64, count: u64) -> V fails { Fault } {
             if n <= 0 { fail Fault { message: "select index out of range" } }
             .Results(count-std.num.min(count,n.to_u64()))
         },
-        "tonumber" => {
+        "tonumber" if b != .Nil => {
+            let .Text(i) = a else { fail Fault { message: "string expected" } }
+            radix_integer(m.pool.ids.keys_view()[i],m.lua_integer(b)?)?
+        },
+        "tonumber" if count > 0 => {
             if numeric(a) { return a }
             if a is .Text(i) { return numeric_text(m.pool.ids.keys_view()[i]) }
             .Nil
