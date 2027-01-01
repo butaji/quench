@@ -145,6 +145,17 @@ do
   local function once(skip) for i = 1, 3 do if skip[i] then goto next end local x <close> = setmetatable({}, {__close = function() closed = closed + i end}) ::next:: end return closed end
   assert(once({true, false, true}) == 2 and once({}) == 8)
 end
+-- a list that lies in its table, written through another name of that table: what was read of it before is over
+do
+  for round = 1, 2 do
+    local piles = {}
+    local function push(disk, pile) local top = piles disk.next = top piles[pile] = disk end
+    local function pop(pile) return piles[pile] end
+    push({}, 1)
+    push(pop(1), 2)
+    assert(piles[1] == piles[2] and piles[1].next == piles)
+  end
+end
 -- goto into the round of another one
 local function rounds(m)
   local s, n = "", 0

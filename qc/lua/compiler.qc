@@ -464,6 +464,7 @@
         (let (v (reg-of ext i))
           (store1 p 0 (+ (<< i 2) (if (small? v) 1 (float? v) 2 (if JS (table? v) (bare? v)) 3 0)))
           (go (+ i 1) (+ p 1)))))))
+(def (slot-left src i) (do (if (and i (not JS)) (store8 (reg-slot src i) 0 (val 0))) 0))      ; what the frame before still held would be alive until the function ends
 (def (resume-slots p dst src)
   (let (slot (load1 p 0))
     (if (!= slot 255)
@@ -472,9 +473,9 @@
           (let (t (known-as K-TABLE v))
             (do (if (not (if JS (table? t) (bare-table? t))) (do (sys 1 2 (+ "bad osr\n" 8) 8) (sys 231 1)))   ; no call stands here: it would end what is known
                 (resume-slots (+ p 1) dst src)
-                (store8 (reg-slot dst i) 0 t) 0))
+                (store8 (reg-slot dst i) 0 t) (slot-left src i)))
           (do (resume-slots (+ p 1) dst src)
-              (store8 (reg-slot dst i) 0 (case (& slot 3) 1 (int-word (int48 v)) 2 (num-val (num-of v)) (told F-HOLDS v (val i)))) 0))))))
+              (store8 (reg-slot dst i) 0 (case (& slot 3) 1 (int-word (int48 v)) 2 (num-val (num-of v)) (told F-HOLDS v (val i)))) (slot-left src i)))))))
 (def (osr-entry (f place) ext) val
   (let (spec (facts-say F-OSR (val 0) (val 0)) pc (load8 spec 0) at (frame (frame-size f)))
     (resume-slots (+ spec 8) at ext)
@@ -618,9 +619,11 @@
     (finished (text (ahead?)) (load8 (fn 0) 40) app compile-asked gap gap start objects-say)
     (sys 3 (load8 FD 0))
     (if (!= (signed (ahead?)) 0) (wrong "cannot sign program"))))
-(rare (usage) (wrong "usage: quench [--no-jit] FILE ARGS.. or quench aot FILE OUT\n"))
+(def QUENCH-USAGE "usage: quench [--costs FILE | --blocks FILE] [--no-jit] [--js] [--preload SCRIPT] [--module] FILE ARGS..\n       quench aot FILE OUT\n.js and .cjs use the optimizing frontend. --js, --preload and .mjs use the ECMAScript interpreter.\n")
+(rare (usage) (wrong QUENCH-USAGE))
 (def (aot? p) (command? p "aot"))
 (def (no-jit? p) (command? p "--no-jit"))
+(def (preload? p) (and (= (load1 p 0) '-') (command? p "--preload")))
 (def (lua-file sp at)
   (if (and (not JS) (not (ahead?)) (alone? sp at)) (let (sp (+ sp (* 8 (- at 1)))) (do (store8 sp 8 (load8 sp (- 16 (* 8 at)))) (store8 sp 0 (- (load8 sp (- 8 (* 8 at))) (- at 1))) (lua-main sp 0 run-alone)))
       (>= at (load8 sp 0)) (usage)
@@ -630,8 +633,8 @@
     (if (< fd 0) 0
       (let (n (sys 8 fd 0 2))
         (if (and keep n) (store8 SOURCE-OPEN 0 fd) (sys 3 fd)) (= n 0)))))
-(closed (quench args)
-  (let (sp (cost-args args) cmd (if (> (load8 sp 0) 1) (load8 sp 16) JS (usage) (+ "\0" 8)) aot (aot? cmd)
+(closed (quench sp)
+  (let (cmd (if (> (load8 sp 0) 1) (load8 sp 16) JS (usage) (+ "\0" 8)) aot (aot? cmd)
         nj (no-jit? cmd) path (if aot 0 nj (if (> (load8 sp 0) 2) (load8 sp 24) 0) cmd))
     (if (and path (not (load8 COST-FD 0)) (empty-file? path 1)) 0
       (do

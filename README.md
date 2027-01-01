@@ -1,7 +1,9 @@
 # Quench, the minimal version
 
-Lua and a JavaScript subset share QC (QuenchCode) rows and one partial evaluator, `mix`. The test suite checks all 14 Lua
-programs of [AWFY](https://github.com/smarr/are-we-fast-yet) in all three modes. The full version is on `v2-experimental`.
+QX builds one `target/quench` per platform. It contains the Lua and JavaScript
+frontends, including the ECMAScript interpreter imported from a pinned
+`v2-experimental` revision. The optimizing Lua and JavaScript paths share
+QC (QuenchCode) rows and the partial evaluator `mix`.
 
 ## Build and run
 
@@ -11,6 +13,23 @@ On x86-64 Linux it builds [the Linux entry](qc/quench/linux.qc) with x86-64 and 
 Pass `--target <platform>` (`mac-arm64`, `linux-x86-64`, `linux-arm64`, or `mac-x86-64`) to cross-build
 `quench`, `qx`, or any QC entry (for example `target/qx --target linux-x86-64 quench OUT`).
 Missing host-native `qx-<platform>` cross-compilers are built beside `qx` on first use.
+
+The build needs Rust and Cargo, Python 3.10+, Git, patch, tar and GNU coreutils.
+The [frontend importer](tools/qc-import/README.md) reads a pinned Git commit
+locally. Fetch `origin v2-experimental` if that commit is missing. Build with
+`sh tests/run.sh build`, or split a cold build into these restartable stages.
+
+```sh
+sh tests/run.sh compiler   # bootstrap target/qx
+sh tests/run.sh prepare    # expand the pinned frontend into target/js/full.qc
+sh tests/run.sh build      # compile target/quench
+target/quench --help
+```
+
+Run `prepare` before invoking QX directly to build Quench for a different target.
+QX is also the entry point for QC source files. For example, from the repository
+root, `target/qx ../tests/seed.qc target/qc-test` compiles the QC test and
+`target/qc-test` runs it. QC input paths are relative to `qc/`.
 
 For a quick edit and test cycle, run one no-JIT check from the repository root.
 The first run builds what it needs. Later runs reuse up-to-date executables.
@@ -47,10 +66,40 @@ later through `load` or `require` is compiled when loaded. On macOS the AOT
 command signs its output automatically. For a Lua source file, `target/qx FILE.lua OUT`
 runs the adjacent `quench aot FILE.lua OUT`.
 
-## JavaScript subset
+## JavaScript
 
-`target/quench` runs both Lua and JavaScript front-ends (selected by `.js`/`.mjs`/`.cjs` extension).
-Both frontends use the same expression parser, register and scope management, closures, object storage,
+Quench chooses the frontend before running any guest code. Ordinary `.js`
+and `.cjs` files use the optimizing JavaScript subset. Use `--js` for the
+broader ECMAScript interpreter. A `.mjs` file or `--module` requests module
+evaluation. A preload runs in the same realm as the next script or module,
+with independent parsing and strictness. All three options use the interpreter.
+`scriptArgs[0]` names the entry file. Trailing arguments remain guest data.
+
+```sh
+echo 'print([1, 2, 3].map(n => n * n).join(","))' > target/squares.js
+target/quench --js target/squares.js
+target/quench --preload tests/preload.js tests/preloaded.js
+echo 'export const value = 42; print(value)' > target/example.mjs
+target/quench target/example.mjs
+```
+
+The interpreter uses a bounded arena without garbage collection. Each input
+is limited to 4 MiB. Module entry paths must be relative to the working directory.
+See [host limits and optional Intl data](tools/qc-import/README.md).
+AOT uses the optimizing subset, including for a file named `.mjs`. It does
+not compile the interpreter's module graph.
+
+The [Test262 runner](tests/test262.py) uses `--js` for all variants, including
+raw and parse-negative tests. It requires PyYAML and the pinned submodule.
+
+```sh
+git submodule update --init tests/test262
+python3 tests/test262.py --modules --typed-errors --agents language/literals/numeric
+```
+
+### Optimizing subset
+
+The optimizing Lua and JavaScript frontends use the same expression parser, register and scope management, closures, object storage,
 collector, interpreter, specialization and code generation. [Lua](qc/lua/grammar.qc) and [JS](qc/js/grammar.qc) and [regular expressions](qc/js/pattern.qc)
 are each one grammar written as data: words with their strength, and a rule for each part of a program. One small
 [reader](qc/grammar/read.qc) says what a rule does, and mix makes each parser from the two. The JS side has the
@@ -108,7 +157,7 @@ See [results and limitations](bench/RESULTS.md) for coverage and Lua timings.
 
 ## Lua 5.4
 
-`sh tests/suite.sh FOLDER` runs the official test suite (lua-5.4.6-tests) in all three modes. All of its 28 files pass in each.
+`sh tests/suite.sh FOLDER` runs the official test suite (lua-5.4.9-tests) at full strength in all three modes: `all.lua` in one run, and each file alone. All pass in each. The script names the parts that can't apply: what needs the C API or libraries written in C.
 Names and lines of a program are known only if it names `debug`; what an operand at fault is called is worked out when it happens.
 
 `load`, `loadfile` and `quench FILE` also take what `luac` or `string.dump` of the original Lua 5.4 have written (64 bits): its instructions become the same rows

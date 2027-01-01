@@ -53,7 +53,7 @@
   (let (addr (load8 info 16)
         base (if (or (= (load8 THREAD 0) 0) (= (load8 THREAD 0) MAIN-THREAD)) (load8 STACK-TOP 0) (load8 THREAD 0)))
     (if (or (u< (- (+ base STACK-SIZE) addr) (* 3 STACK-SIZE))
-            (u< (- (+ (load8 HEAP 32) (* 2 STACK-SIZE)) addr) (* 4 STACK-SIZE)))
+            (u< (- (+ (load8 HEAP 32) VALUES-BYTES STACK-SIZE) addr) (+ VALUES-BYTES (* 2 STACK-SIZE))))
       (throw (loadv ROOTS R-OVERFLOW)) (sys 231 139))))
 (closed (run-app (l val)) val (do (lua-call-list (loadv ROOTS R-MAIN) l) (val TRUE)))
 (closed (lib-print (f val) (l val)) val
@@ -450,7 +450,7 @@
     (store8 ROOTS R-NOTHING (| (<< T-MANY TAG) (int (room-for K-LIST 2 16 0))))
     ;; 410 names plus a quarter spare fit the 512 buckets of the initial index.
     (store8 ROOTS R-NAMES (new-layout 0 410 0)) (reserved-start)
-    (store8 ROOTS R-OVERFLOW (list-2 (val FALSE) (str-text "stack overflow")))
+    (store8 ROOTS R-OVERFLOW (list-2 (val FALSE) (str-text "stack overflow"))) (store8 ROOTS R-NO-MEMORY (list-2 (val FALSE) (str-text "not enough memory")))
     (rule-named R-INDEX INDEX-HOME "__index") (rule-named R-NEWINDEX 2 "__newindex") (rule-named R-EQ (if JS 0 3) (if JS "prototype" "__eq")) (rule-named R-LEN (if JS 1 4) (if JS "length" "__len")) (name-of "__metatable")
     (store8 ROOTS R-TYPE-NIL (name-of (if JS "undefined" "nil")))
     (store8 ROOTS R-TYPE-BOOL (name-of "boolean"))

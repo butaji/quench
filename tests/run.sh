@@ -34,11 +34,12 @@ check_output() {
 }
 # Quick runs reuse current executables. The full suite always builds both from source.
 mode=${1-}
+case "$mode" in quick|build|prepare|compiler) reuse=1 ;; *) reuse=0 ;; esac
 rebuild() {
     out=$1
     shift
     # macOS sh rounds -nt to seconds and misses rapid edits.
-    [ "$mode" != quick ] || [ ! -f "$out" ] || ! newer=$(find "$@" -newer "$out" -print -quit) || [ -n "$newer" ]
+    [ "$reuse" = 0 ] || [ ! -f "$out" ] || ! newer=$(find "$@" -newer "$out" -print -quit) || [ -n "$newer" ]
 }
 seed="Cargo.toml Cargo.lock src"
 if rebuild target/qx $seed qc/qx qc/mix qc/print qc/core; then
@@ -71,12 +72,31 @@ if rebuild target/qx $seed qc/qx qc/mix qc/print qc/core; then
     grep -F "usage: qx --target PLATFORM FILE OUT" target/qx-target-reject.log >/dev/null
     rm -f target/qx-mac-arm64 target/qx-linux-x86-64 target/qx-linux-arm64 target/qx-mac-x86-64
 fi
-if rebuild target/quench target/qx qc; then
+[ "$mode" != compiler ] || exit 0
+# Generate ordinary QC for the JavaScript frontend. The same source is
+# used by every host driver, including subsequent qx and cross builds.
+if [ ! -d target/js ]; then
+    # Publish only a complete extraction, so interrupted builds can resume.
+    stage=$(mktemp -d "$PWD/target/.js.XXXXXXXX")
+    trap 'rm -rf "$stage"' EXIT
+    CARGO_TARGET_DIR="$stage/input/target" tools/qc-import/test.sh prepare "$stage/input"
+    mv "$stage/input" target/js
+    rmdir "$stage"
+    trap - EXIT
+fi
+if [ "$reuse" = 0 ] || [ ! -f target/js/linked.sha256 ] ||
+   [ tools/qc-import/test.sh -nt target/js/full.qc ] ||
+   ! (cd target/js && sha256sum --status -c linked.sha256); then
+    tools/qc-import/test.sh expand target/js
+fi
+[ "$mode" != prepare ] || exit 0
+if rebuild target/quench target/qx qc target/js/full.qc; then
     rm -f target/quench.new target/quench.3
     system_build target/qx --costs target/lua.trace "quench/$host.qc" target/quench.new
     finish target/quench.new quench
     mv target/quench.new target/quench
 fi
+[ "$mode" != build ] || exit 0
 short_run() {
     case $1 in cd) size="10 1" ;; towers) size="100 1" ;; *) size="1 1" ;; esac   # towers: until the collector has run
 }
@@ -267,7 +287,7 @@ reject frame 'dynamic frame in static function'
 reject source 'source address escaped specialization'
 echo "Jones, GPC and projection checks passed"
 ) & jobs="$jobs $!"
-for name in basic blocks given-on linked construct call-effects fields-set loose turned methods owners shared sized try regexp; do (
+for name in basic numbers eval references lexical blocks given-on linked construct call-effects fields-set loose turned methods owners shared sized try regexp; do (
     expected=$(cat "tests/$name.txt")
     check_output "$name (no JIT)" "$expected" target/quench --no-jit "tests/$name.js"
     check_output "$name (default)" "$expected" target/quench "tests/$name.js"
@@ -283,6 +303,13 @@ for said in "richards Richards 1" "deltablue DeltaBlue 1" "crypto Crypto 2" "ray
 done
 ) & jobs="$jobs $!"
 (
+# A second script shares globals, but does not impose strict mode on the first.
+expected='8 8
+ReferenceError'
+target/quench --help | grep -q -- '--js'
+check_output "JS script arguments" "2 --module" target/quench --js tests/args.js --module
+check_output "JS preload" "$expected" target/quench --preload tests/preload.js tests/preloaded.js
+check_output "JS preload (no JIT)" "$expected" target/quench --no-jit --preload tests/preload.js tests/preloaded.js
 target/quench aot tests/args.js target/args-js
 check_output "JS arguments (no JIT)" "2 one" target/quench --no-jit tests/args.js one
 check_output "JS arguments (default)" "3 two" target/quench tests/args.js two three
@@ -309,6 +336,9 @@ check_output "JS arguments (aot)" "2 one" target/args-js one
 check_output "JS arguments (aot, changed)" "3 two" target/args-js two three
 cp tests/args.js target/args.mjs
 cp tests/args.js target/args.cjs
+echo 'export const n = 42; print(n, scriptArgs[1]);' >target/export.mjs
+check_output "JS module" "42 one" target/quench target/export.mjs one
+check_output "JS module goal" "42 two" target/quench --module target/export.mjs two
 check_output "JS .mjs" "2 one" target/quench --no-jit target/args.mjs one
 check_output "JS .cjs" "2 two" target/quench target/args.cjs two
 target/quench aot target/args.mjs target/args-image.lua
@@ -347,7 +377,7 @@ if [ "$host" = linux ]; then
     if target/sealed target/quench tests/lua.lua 2>/dev/null; then echo "sealed: the JIT got executable memory" >&2; exit 1; fi
 fi
 # The library, and coroutines: the .txt files are what Lua 5.4.6 printed.
-for name in library threads objects rounds loops chains globals cells updates chunks rest-away reloads; do
+for name in library threads objects rounds loops chains globals cells updates chunks rest-away reloads let-go; do
     printed=$(cat "tests/$name.txt")
     target/quench aot "tests/$name.lua" "target/$name"
     check_output "$name (no JIT)" "$printed" target/quench --no-jit "tests/$name.lua" x

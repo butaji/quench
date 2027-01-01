@@ -145,7 +145,10 @@
 (room CELL-KEYS (* 8 MOST-CELLS))
 (room CELL-INDEX CELL-INDEX-BYTES)
 (def (class-cell n) (+ CELL-VALUES (<< n 3) -8))
-(def (map-room bytes) (sys 9 0 bytes 3 0x4022 -1 0))
+(def (map-failed? p) (u< (- -4096 1) p))
+(def (map-room bytes) (let (p (sys 9 0 bytes 3 0x4022 -1 0)) (if (map-failed? p) (int (memory-ended)) p)))
+;; Where nobody would catch it, as when the last words are said, the program ends.
+(rare (memory-ended) val (if (load8 (fn 0) 16) 0 (wrong "not enough memory\n")) (throw (loadv ROOTS R-NO-MEMORY)))
 ;; Copy from one outer space and the middle. Split the middle only for programs with a region.
 (def (space-size) (>> (load8 HEAP 24) 1))
 (def SPACES 3)
@@ -181,9 +184,10 @@
 (born (allocate-as kind h bytes prefix) val (allocate-in kind HEAP h bytes prefix bytes))
 ;; Unboxed fields written at birth can follow the cleared interval.
 (born (allocate-in kind at h bytes prefix end) val
-  (let (p (reserve-in at bytes) o (val p))
-    (if (= kind K-ARRAY) (store8 o 0 h) (store8 p 0 h))
-    (if (> end prefix) (clear-bytes (+ (int o) prefix) (- end prefix))) o))
+  (let (p (reserve-in at bytes))
+    (if (= kind K-ARRAY)
+      (let (o (val p)) (do (store8 o 0 h) (if (> end prefix) (clear-bytes (+ (int o) prefix) (- end prefix))) o))
+      (do (store8 p 0 h) (let (o (val p)) (do (if (> end prefix) (clear-bytes (+ (int o) prefix) (- end prefix))) o))))))
 (born (allocate kind first bytes prefix) val (allocate-as kind (header kind first bytes) bytes prefix))
 (born (allocate-wide kind at first bytes prefix) val
   (let (o (val (reserve-in at bytes)))
