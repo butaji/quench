@@ -91,3 +91,44 @@ function #19 at 129,741 against 129,026 for Storage, Bounce, DeltaBlue and
 JSON, and default array-write at 9,000,000 instructions against 7,600,000.
 This record is retained as history; the current unified architecture profile
 above supersedes its source and results.
+
+## Shipped spans and record metadata
+
+A temporary `ship` record measured each retained function's row, constant, and
+fact spans before relocation. The final production image has 423 shipped
+functions with 468,208 row bytes, 60,432 constant bytes, and 252,944 fact bytes,
+781,584 B total. The 124-function `blocks-kept` list uses 250 B, including its
+zero terminator. No shipped function is `entry-only?`; no production `STEPS`
+rows are present.
+
+| Ship path | Functions | Rows | Row bytes | Constant bytes | Fact bytes | Total span |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `ASKS` | 202 | 26,358 | 210,864 | 27,904 | 113,944 | 352,712 B |
+| `asks-form` | 98 | 25,713 | 205,704 | 25,104 | 105,400 | 336,208 B |
+| catch-all (`-1`) | 118 | 6,094 | 48,752 | 6,800 | 31,560 | 87,112 B |
+| `INWARD` | 5 | 361 | 2,888 | 624 | 2,040 | 5,552 B |
+
+Across all shipped functions, 215 carry `GIVEN-AWAY`, 124 carry `ASKS-FORM`,
+and 16 carry both flags. Those 16 spans total 47,560 B. The largest individual
+row+constant+fact spans are `run-row` at 22,128 B and 21,464 B, `re-m` at
+13,592 B, and two `run-ahead` spans at 11,328 B and 11,152 B. Exact duplicate
+row spans total 3,728 B across 12 groups and 25 records, below a useful image
+size reduction. The ELF file-backed segments cover all 3,211,264 bytes with no
+file-offset gaps. RX segments account for 1,679,360 B and RW segments for
+1,531,904 B.
+
+## Constructor loop correctness probe
+
+After upstream commit `4205f2ca1a`, the JS AOT output for
+`tests/construct.js` changed in the constructor E loop. For `new E(i)` where
+`E` writes `this.e` and `this.f` inside a loop and breaks at `i == 1`, expected
+pairs included `0 0` and then `1 0`. AOT instead emitted `undefined 0` for the
+first field while no-JIT and default matched the fixture. The other constructor
+outputs remained correct.
+
+The cause was an `overwritten` exemption keyed on an 8-byte store at offset
+`+8` into a value object. That offset also holds the first ordinary property
+(`this.e`), so the offset alone cannot prove that the store leaves the earlier
+fact untouched. Restoring conservative overlap invalidation and the original
+same-kind check made the full `construct.js` AOT output match again. The `as`
+argument was removed from `overwritten` because the broad exemption was removed.
