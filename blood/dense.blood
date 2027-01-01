@@ -12,10 +12,10 @@ fn Flags.test(f: Flags,i: u64) -> bool {
 fn Flags.read(f: Flags,i: u64) -> V { .Bool(f.test(i)) }
 
 @inline(always)
-fn Flags.overwrite(mut f: Flags,i: u64,value: bool) {
+fn overwrite_bit(mut words: [u64],i: u64,value: bool) {
     let word = i/WORD_BITS
     let mask = 1u64 << (i%WORD_BITS)
-    if value { f.words[word] |= mask } else { f.words[word] &= ~mask }
+    if value { words[word] |= mask } else { words[word] &= ~mask }
 }
 
 fn Flags.write(mut f: Flags, i: u64, value: bool) {
@@ -24,7 +24,7 @@ fn Flags.write(mut f: Flags, i: u64, value: bool) {
         if word == f.words.len() { f.words.push(0) }
         f.count += 1
     }
-    f.overwrite(i,value)
+    overwrite_bit(mut f.words,i,value)
 }
 
 // A nonzero backing selects immutable primitives in the constant pool.

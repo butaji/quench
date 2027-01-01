@@ -121,11 +121,22 @@ fn Table.seek(t: Table,start: u64,end: u64,stride: u64) -> Option<u64> {
     .Some(std.num.min(i,end))
 }
 
+// A fixed-length mutable borrow needs no capacity or ownership checks.
+// advance proves the last index plus the positive stride is representable.
+@overflow(wrap)
+fn overwrite_stride(mut words: [u64],start: u64,end: u64,stride: u64,value: bool) {
+    let i = start
+    while i < end {
+        overwrite_bit(mut words,i,value)
+        i += stride
+    }
+}
+
 fn Flags.fill(mut flags: Flags,start: u64,end: u64,stride: u64,value: bool) {
     let i = start
     // The caller proves that noncontiguous writes stay inside the prefix.
     if stride != 1 {
-        while i < end { flags.overwrite(i,value); i += stride }
+        overwrite_stride(mut flags.words,i,end,stride,value)
         return
     }
     let bits = if value { std.u64.MAX } else { 0u64 }

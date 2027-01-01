@@ -76,3 +76,18 @@ test "entry proofs preserve the initializer, skip effects and retain fallback" {
         ] { assert evaluate(src,true,true)? == evaluate(src,true,false,false)? }
     }
 }
+
+test "strided packed stores preserve the prefix, holes and trailing word" {
+    for value in [true,false] {
+        for stride in [2u64,3u64,63u64,64u64,65u64,255u64] {
+            let flags = Flags {}
+            flags.fill(0,195,1,!value)
+            flags.fill(5,192,stride,value)
+            assert flags.count == 195
+            for i in 0..195 {
+                let written = i >= 5 && i < 192 && (i-5)%stride == 0
+                assert flags.test(i) == (value == written)
+            }
+        }
+    }
+}
