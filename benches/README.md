@@ -7,7 +7,7 @@ The inventory behind the goals: each benchmark is taken apart into algorithms, e
 - [primitives.tsv](primitives.tsv): all algorithms, what one step of each is, and which programs share it. Each stands there once.
 - [unified-startup.md](unified-startup.md): Linux x86-64 profile and current validation for one shared Lua/JavaScript executable, including QX-precomputed snapshots, step tables, and the remaining image and projection gates.
 - [RICE.md](RICE.md): a reproducible priority queue for primitive and missing-probe work, with score inputs, workload coverage, and current Linux gate evidence.
-- [primitives](primitives): hand-written C beside the same workload in Lua or JavaScript. [kernels.py](../bench/kernels.py) counts their instructions. The [LESS persistence trial](primitives/mix-less-persistence.md) was rejected after it raised instruction counts in three work algorithms.
+- [primitives](primitives): hand-written C beside the same workload in Lua or JavaScript. [kernels.py](../bench/kernels.py) counts their instructions. The [LESS persistence trial](primitives/mix-less-persistence.md) was rejected after it raised instruction counts in three work algorithms. The [CLI startup deduplication trial](primitives/cli-startup.md) was rejected after its RSS change failed to reproduce.
 - [ftlc.md](ftlc.md): what another compiler does about the same differences, and what came of trying it.
 - [numbers](numbers): ns per step for C, our three modes and the rival, a file for each system.
 
