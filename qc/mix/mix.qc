@@ -2176,10 +2176,22 @@
 ;; Which form does an object have (core/run.qc)? Only a finished program can tell; for all others there is one. What stands behind that question costs
 ;; nothing, so that the others get the same code as without it.
 (room ASKED-FORM 8)       ; the last answer that is still open, + 1
+(room ASKED-JS 8)         ; language selected by for-lang in this walk, + 1
+(room LANG-JS 8)          ; runtime front-end for mix when HEARD is 0, + 1
 (def ASKED-LATER -3)
 (def ASKED-IN-STEPS -5)
 (def (form-answer what x)
-  (if (or (= what OF-ASTRAY) (= what OF-FORMLESS))
+  (if (= what OF-SET-JS)
+      (if (or (load8 FORMS 0) (load8 OPENING 0) (load8 BOUND 0))
+        (do (if (known x) (store8 ASKED-JS 0 (+ (lo x) 1))) (int-const 0))
+        ASKED-LATER)
+    (= what B-JS)
+      (if (load8 ASKED-JS 0) (const (- (load8 ASKED-JS 0) 1) INT)
+        (load8 HEARD 0) (call (load8 HEARD 0) what 0 0)
+        (and (load8 BOUND 0) (load8 LANG-JS 0)) (const (- (load8 LANG-JS 0) 1) INT)
+        (or (load8 BOUND 0) (load8 OPENING 0)) (const -1 INT)
+        ASKED-LATER)
+    (or (= what OF-ASTRAY) (= what OF-FORMLESS))
       (if (or (load8 BOUND 0) (formed x) (known x) (being x)) (int-const 0)   ; a program that is known has more use for what each test teaches
         (load8 FORMS 0) (int-const (or (= what OF-FORMLESS) (= (load8 ASTRAY 0) (+ x 1))))
         (load8 OPENING 0) (int-const 0) ASKED-IN-STEPS)
@@ -2369,6 +2381,7 @@
 (room REPLACED 8)       ; where the rows lie that nobody needs once this walk is over: its own take their place
 (def (residual f out bound value)
   (store8 LEAVER 8 0)
+  (store8 ASKED-JS 0 0)
   (store8 EQUAL-START 0 (min 32768 (>> (most-done) 6)))
   (start)
   (store8 LAST-LIMIT 0 0) (store8 HELD 0 0) (store8 BOUND 0 bound) (store8 FORMS 0 (if (or bound (and (= f out) (= (& (fn-notes f) MEMBER) MEMBER))) (form-table) 0)) (store8 BELIEFS 0 0) (store8 BELIEF-AT 0 0) (store8 GENERAL 0 0) (store8 WISHES 0 0)

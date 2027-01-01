@@ -138,7 +138,7 @@ def measure(name, args, definitions, entries, violations):
         src = SOURCE / f"{name}.{lang}"
         if not src.exists():
             continue
-        exe = args.bin / ("quench-js" if lang == "js" else "quench")
+        exe = args.bin / "quench"
         image = out / f"{name}-{variant}"
         if variant != lang:
             # A controlled scope experiment on these self-contained scripts only.

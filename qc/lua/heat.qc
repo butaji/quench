@@ -217,7 +217,7 @@
 ;; The rows of a loop are walked twice as often as others.
 ;; How many entries or rounds pay for one row that mix walks. That takes about 200 ns in JavaScript, whose operations open into more, and a round gains some 30.
 (def ROUNDS-PER-VISIT 12)
-(def (price-of f) (<< (* (if JS ROUNDS-PER-VISIT 1) (entry-cost (fn-count f))) (!= (& (load4 f 32) HAS-LOOP) 0)))
+(def (price-of f) (<< (* (if (js?) ROUNDS-PER-VISIT 1) (entry-cost (fn-count f))) (!= (& (load4 f 32) HAS-LOOP) 0)))
 (def (pays-now? n)
   (let (p (prof n))
     (and (> (load4 p 4) (<< (price-of (fn n)) (min (load1 p CHANGED) 2))) (> (unspent p) 0))))
@@ -243,7 +243,7 @@
       (rec go (i 0)
         (and (< i (fn-count f))
           (let (r (row-at (fn-rows f) i) op (if (= (row-op r) O-CALL) (row-a r) (row-op r)))
-            (or (and (remembers? op) (soon-made? (site-notes (row-at (steps-of f) i) (<= (fn-params (fn op)) PREFIX-WORDS)) n)) (go (+ i (row-width r))))))))))
+            (or (and (remembers? op) (soon-made? (site-notes (row-at (steps-of f) i)) n)) (go (+ i (row-width r))))))))))
 (def (soon-made? p n)
   (let (g (load8 p 8) m (if g (number-of-fn g) (load8 p 16))) (and m (!= m n) (not (compiled? m)) (> (* 2 (load4 (prof m) 4)) (price-of (fn m))))))
 (apart (hot-hit n (f val) (a val) (b val) (c val) (d val) (e val) (g val))

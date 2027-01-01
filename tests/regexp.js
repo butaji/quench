@@ -41,3 +41,10 @@ for(var i=0;i<L.length;i++)for(var j=0;j<T.length;j++){var m=L[i].exec(T[j]);var
   }
   console.log(o.join(" "));
 })();
+
+// A call that nobody hears does what it does all the same.
+function heard(){var r=/a(b)?/g,o=[];for(var i=0;i<100;i++){r.exec("xxabab");o.push(r.lastIndex);if(i%3==0)o.push(r.exec("abxab"));}return o.join("|");}
+function own(){var n=0,x={exec:function(s){n+=s.length;return 1;}};for(var i=0;i<100;i++){x.exec("abc");}return n;}
+function mixed(){var l=[/b/g,{lastIndex:0,exec:function(s){this.lastIndex+=s.length;}}],o=[];for(var i=0;i<100;i++){var x=l[i%2];x.exec("abab");o.push(x.lastIndex);}return o.join();}
+function late(){var r=/c/g,o=[];for(var i=0;i<100;i++){if(i==60)r.exec=function(s){this.lastIndex=77;};r.exec("abcabc");o.push(r.lastIndex);}return o.join();}
+console.log(heard()===undefined, own(), mixed().length, late().length, heard().length);

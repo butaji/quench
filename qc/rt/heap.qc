@@ -73,6 +73,8 @@
 (def F-CLASSED 72)     ; 0 when nobody asks for classes, as in a finished program
 (def F-ALL-KINDS 76)   ; has the place where V is remembered met as many kinds as it is made for? Asked when code is made: asked by the code it would end what a way that leaves proves
 (def F-PART 74)        ; was v just made by str-part(s, from, m)?
+(room IS-JS 8)
+(def (js?) (let (b (form-asked B-JS (val 0))) (if (>= b 0) b (load8 IS-JS 0))))
 (def F-EXACT 68)       ; is v a float made directly from a small integer?
 (def F-GIVES 58) (def F-ONE 60)     ; v is what function BASE gives; is v one value, no list of them?
 ;; A number cannot be a string or list, but it can be a boxed integer.
@@ -301,10 +303,9 @@
         ;; Skip only whole empty groups. Advance one word through a mixed group or the stack tail.
         (and (<= (+ at 64) end) (= (| (any-four at) (any-four (+ at 32))) 0)) (go (+ at 64) (+ none 8))
         (do (store8 at 0 0) (go (+ at 8) 0))))))
-;; Short and full frames each have 512 call sites of 32 bytes (lua/rules.qc).
+;; What 512 places that call went to, 32 bytes each (lua/rules.qc).
 (def CALL-SITES 512)
-(def CALL-BYTES (* CALL-SITES 32))
-(room SOON (* 2 CALL-BYTES))
+(room SOON (* CALL-SITES 32))
 (room SOON-NOTED 8)   ; byte offset plus one of the last site touched since collection
 ;; Only the two source spaces and a page for the last four-word copy must stay mapped.
 (def (release-destination at size source)
