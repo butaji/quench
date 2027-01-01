@@ -363,7 +363,9 @@
 (def (fraction-or-nil? b) (= (| b 1) (| (of-form num-val) 1)))
 ;; A number that may be either decides for a list that has held nothing so far. One with whole numbers keeps them as they are: turning each digit costs more.
 (def (still-empty? s) (rec go (i 0) (or (= i (many-in s)) (let (p (fact-of-both (being-at s i) ELEMENT)) (and (or (not (some? p)) (= (being-in p) NIL)) (go (+ i 1)))))))
-(def (may-be-fraction? s k x) (let (b (seen-what x)) (or (fraction-or-nil? b) (and (= k ELEMENT) (= (| b 1) (| SOME-FORM 1)) (not (range x AT-HAND -1)) (still-empty? s)))))
+(def (may-be-fraction? s k x) (let (b (seen-what x)) (or (fraction-or-nil? b) (and (!= k ELEMENT) (= (| b 1) (| MIXED-FORM 1))) (and (= k ELEMENT) (u< (- (| b 1) (| SOME-FORM 1)) 3) (not (range x AT-HAND -1)) (still-empty? s)))))
+;; No fraction that anybody knows of: a sum, product or rest of two such is one only where it grows too long, or as -0.
+(def (whole-as-a-rule? s) (not (or (= s NO-OBJECT) (fractional? s))))
 (def (fractions-only? p) (and (some? p) (fraction-or-nil? (being-in p))))
 (def (surely-number? x) (or (range x (- 0 HALF HALF) -1) (< (seen-what x) NO-OBJECT)))
 (def (may-have-form? m k) (and (table-being m) (or (= k ELEMENT) (and (> k ANY-KEY) (not (from-before? m)) (not (holds-old? m)))) (not (lost? m))))
@@ -1273,7 +1275,7 @@
   (let (pc (pointer (lo (value-of t 0))) p (fact-of-both (int pc) ROW-GIVES) x (argument t i 0) at (call-at pc))
     (if (or (= g lua-len) (and (= g lua-index) (js-length? (key-in (argument t i 1))))) (each-of (seen-what x) length-asked 0))
     (if (and JS (= g js-eq)) (let (s (seen-what x) o (seen-what (argument t i 1))) (do (text-asked s o) (text-asked o s))))
-    (store8 at 24 (seen-what x)) (if (or (= g lua-set-index) (= g lua-field) (and JS (= g lua-add))) (store8 at 8 (seen-what (argument t i 1)))) (store8 at 32 (| g (case g (lua-index lua-set-index lua-field) (<< (key-in (argument t i 1)) 16) 0)))
+    (store8 at 24 (seen-what x)) (if (or (= g lua-set-index) (= g lua-field) (and JS (>= g lua-add) (<= g lua-mod))) (store8 at 8 (seen-what (argument t i 1)))) (store8 at 32 (| g (case g (lua-index lua-set-index lua-field) (<< (key-in (argument t i 1)) 16) 0)))
     (if
       (and JS (= g js-linked)) (linked p x (argument t i 1))
       (and JS (= g js-settled)) (join-value! p x)
@@ -1650,7 +1652,9 @@
           (one-of s) (rec go (i 0) (if (< i (many-in s)) (do (join-value! (word-in (being-at s i) (row-b pc)) v) (go (+ i 1))))) (wrong "a word of an unknown object is written\n")) v)
       (or (>= op FIRST-OWN) (= op 9))
         (let (p (fact-of-both what ROW-GIVES) v (if (and (among 0 (seen-what v)) (methods-known?)) (being! v (if (or (= op lua-concat) (and JS (= op lua-add) (not (sums-numbers? (call-at pc))))) K-STR (and (>= op lua-add) (<= op lua-bnot)) SOME-FORM 0)) v))
-          (do (if (and (load8 PROVING 0) (known-fact what GIVES)) (join-value! p v))
+          (do (if (and JS (= (| (being v) 1) (| MIXED-FORM 1)) (>= op lua-add) (<= op lua-mod) (!= op lua-div) (whole-as-a-rule? (load8 (call-at pc) 24)) (whole-as-a-rule? (load8 (call-at pc) 8)))
+                (being! v (| SOME-FORM (& (being v) 1))))
+              (if (and (load8 PROVING 0) (known-fact what GIVES)) (join-value! p v))
               (let (res (read-result p v))
                 (do (if (and (or (= op lua-index) (= op lua-set-index)) (not (load8 PROVING 0)) (= what (load8 LAST-IDX 0)))
                       (do (store8 LAST-IDX 0 0) (remember (load8 LAST-IDX 8) (load8 LAST-IDX 16) (load8 LAST-IDX 24) res)))

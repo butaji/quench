@@ -38,7 +38,7 @@
 (def (indexed-store? f i) (= (row-op (row-at (fn-rows f) i)) lua-set-index))
 (def (list-once-ended? x) (let (e (example x)) (and (!= e NO-EXAMPLE) (call (load8 EXAMPLES 0) e) (table? (val e)) (list-says? (val e) EMPTIED))))
 (ahead (fraction-now? x)
-  (if (formed x) (= (made-b x) num-val) (= (| (being x) 1) (| (of-form num-val) 1)) 1 (load8 EXAMPLES 0) (let (e (example x)) (or (= (being x) SOME-FORM) (and (!= e NO-EXAMPLE) (float? (val e))))) 0))
+  (if (formed x) (= (made-b x) num-val) (= (| (being x) 1) (| (of-form num-val) 1)) 1 (load8 EXAMPLES 0) (let (e (example x)) (or (= (being x) SOME-FORM) (= (being x) MIXED-FORM) (and (!= e NO-EXAMPLE) (float? (val e))))) 0))
 (def (exact-float-key? x)
   (and (formed x) (= (made-b x) num-val)
        (let (y (made-a x) y (if (= (made-op y) 1) (made-a y) y))
