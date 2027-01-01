@@ -179,7 +179,7 @@
   (let (end (take 0))
     (demand main make gap after start rules)
     (if rules (image name rooms main gap after start end)
-      (let (after (pages (take 0)) opens (opens?))
+      (let (after (whole-around (take 0)) opens (opens?))
         (store8 (fn 0) 8 after) (store8 (fn 1) 0 gap)
         (let (from (take 0))
           (if opens (do (store8 SHIPPED-FROM 0 (int from)) (each-open ship-once)))

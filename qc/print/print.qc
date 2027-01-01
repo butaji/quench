@@ -245,6 +245,7 @@
 ;; whoever had the word there before the call has it still. So behind the bits stand, for each of these registers, its word's address, 0 if none was there, -1 for several.
 (given USED-HERE 32)
 (given TOO-EARLY 8)     ; a value is alive over a call to who has no code yet: printed again behind him, this one can do better
+(given MAY-RETURN 8)    ; 0 if no return or returning tail-call was printed
 (room SPARED-BY (<< 1 21))
 (def (spared-by g) (+ SPARED-BY (* 32 g)))
 (def (uses-places bits) (store8 USED-HERE 0 (| (load8 USED-HERE 0) bits)))
@@ -280,7 +281,8 @@
 (def NOTHING-MOVES (<< 1 RESULT))
 (def (moves-nothing? g) (or (changes-nothing? g) (& (left-alone g) NOTHING-MOVES)))
 (def (leaves-alone n final)
-  (rec go (k 0) (if (< k 4) (let (at (+ (spared-by n) (* 8 k)) v (if final (^ (load8 (+ USED-HERE (* 8 k)) 0) (if k 0 -1)) 0)) (do (if (!= (load8 at 0) v) (store8 at 0 v)) (go (+ k 1)))))))
+  (let (no-ret (and final (= (load8 MAY-RETURN 0) 0)))
+    (rec go (k 0) (if (< k 4) (let (at (+ (spared-by n) (* 8 k)) v (if no-ret (if k 0 -1) final (^ (load8 (+ USED-HERE (* 8 k)) 0) (if k 0 -1)) 0)) (do (if (!= (load8 at 0) v) (store8 at 0 v)) (go (+ k 1))))))))
 (def (nth-cell-place k) (& (>> CELL-PLACES (* 8 k)) 255))
 (def (cell-place cell) (nth-cell-place (% (>> cell 3) 3)))
 ;; The fixed address that register r was loaded from, or 0.
@@ -693,10 +695,14 @@
 
 (closed (print-call i tail)
   (let (r (its-row i) op (row-op r) d (row-d r) g (callee r) alone (left-alone g)
+        noreturn (or (and g (= alone -1)) (and (not tail) (throws-after? (+ i 1) (fn-count (load8 PRINTED 0)))))
+        u0 (load8 USED-HERE 0) u1 (load8 USED-HERE 8) u2 (load8 USED-HERE 16) u3 (load8 USED-HERE 24)
         given (rec go (k (if g (fn-params (fn g)) 0) bits 0) (if k (go (- k 1) (| bits (<< 1 (argument-place (- k 1))))) bits)) spare (& alone (^ (| given NOTHING-MOVES) -1)))
-    (uses-places (^ (| spare NOTHING-MOVES STARTS-FREELY) -1))
-    (rec go (k 0) (if (< k 3) (do (holds-too k (if alone (load8 (+ (spared-by g) 8 (* 8 k)) 0) -1)) (go (+ k 1)))))
-    (if (and g (not tail) (not (reached-block g)) (> (load8 ALIVE-COUNT 0) (!= (alive d) 0))) (store8 TOO-EARLY 0 1))
+    (if (and tail (not noreturn)) (store8 MAY-RETURN 0 1))
+    (if (not noreturn)
+      (do (uses-places (^ (| spare NOTHING-MOVES STARTS-FREELY) -1))
+          (rec go (k 0) (if (< k 3) (do (holds-too k (if alone (load8 (+ (spared-by g) 8 (* 8 k)) 0) -1)) (go (+ k 1)))))))
+    (if (and (not noreturn) g (not tail) (not (reached-block g)) (> (load8 ALIVE-COUNT 0) (!= (alive d) 0))) (store8 TOO-EARLY 0 1))
     (if (not tail) (to-memory d spare (not (moves-nothing? g)) g))
     (if (not tail) (reload-fixed spare))
     (if (and (keeps-half) (not tail) (not (& alone HALF-BIT)) (load8 (+ HALF-WANTED (load8 SIDE 0)) 0)) (half-again))
@@ -716,7 +722,8 @@
           (do (if tail (call-table 4 to) (stepped call-far to)) (half-for 0 0) (copy-place to p) (ready a p RAX) (pass-all i (row-b r) argument-place (| ARGUMENT-BITS (bit p)))))
       (do (call-table 4 CALL-INDEX) (half-for 0 0)
           (passed-over (row-a r) CALL-INDEX ARGUMENT-BITS)
-          (pass-all i (row-b r) argument-place (| ARGUMENT-BITS (bit CALL-INDEX)))))))
+          (pass-all i (row-b r) argument-place (| ARGUMENT-BITS (bit CALL-INDEX)))))
+    (if noreturn (do (store8 USED-HERE 0 u0) (store8 USED-HERE 8 u1) (store8 USED-HERE 16 u2) (store8 USED-HERE 24 u3)))))
 
 (closed (print-system i)
   (let (r (its-row i))
@@ -853,7 +860,7 @@
       (ready a p RAX))))
 
 (def (print-return v)
-  (do (half-wanted 0) (return-instruction)
+  (do (store8 MAY-RETURN 0 1) (half-wanted 0) (return-instruction)
       (if (load8 FRAMED 0) (restore-values))
       (passed-over v RESULT 0)))
 
@@ -1815,7 +1822,7 @@
     (store8 PRINTED-FN 0 PRINTED-ROWS) (copy8 PRINTED-ROWS (fn-rows f) rows)
     (store8 PRINTED-FN 16 PRINTED-FACTS) (copy8 PRINTED-FACTS (fn-facts f) (fn-registers f))
     (clear-bytes REG (<< (fn-registers f) 5))
-    (promote-floats 0) (clear-bytes USED-HERE 40) (half-chosen f)
+    (promote-floats 0) (clear-bytes USED-HERE 40) (store8 MAY-RETURN 0 0) (half-chosen f)
     (rec go (side 0) (if (<= side RAREST) (do (store8 (+ LABEL-AT side) 0 0) (store8 (+ TEXT-AT side) 0 (text-end side)) (go (+ side 8))))) (store8 SIDE 0 0) (no-jumps)
     (store8 LABEL-COUNT 0 0) (store8 AGAIN-COUNT 0 0) (store8 WAITING-COUNT 0 0) (store8 JUMPS 0 0) (store8 NOTED 0 0) (store8 NOTED 8 0) (store8 KEPT-AT 0 0) (store8 FRESH-BYTES 0 0) (store8 LR-STEP 0 0) (store8 R15-SHIFT 0 0) (store8 FRAMED 0 0) (store8 NO-GC 0 0) (store8 BEGIN-COUNT 0 0) (store8 STATES-AT 0 0) (store8 NATIVE-TOP 0 0) (store8 VALUES-TOP 0 0) (store8 FREE-MASK 0 -1) (store8 KNOWS-COUNT 0 0) (store8 VEC-REG 0 0) (store8 VEC-ROW 0 0)
     (clear-bytes ROW-INFO (<< (+ rows 1) 3))

@@ -31,7 +31,7 @@
                   (do (store1 (+ r second) 4 (load1 (+ t n) 7)) (store1 (+ r second) 5 (term-number w)) (if (not second) (store1 r 6 255)))))
               (go (behind-term e))))))))
 ;; The words that are no names, each with a blank behind it, and the token of each from NAMED-TOKENS on.
-(def NAMED-TOKENS 192) (def NAMED-SIZE 256)
+(def NAMED-TOKENS 256) (def NAMED-SIZE (+ NAMED-TOKENS 64))
 (room FILLED 16)
 (def (name-filled at k t own)
   (if (word-letter? (load1 t 8))
@@ -39,3 +39,10 @@
       (do (copy p (+ t 8) n) (store1 (+ p n) 0 ' ') (store1 (+ at (load8 FILLED 8)) NAMED-TOKENS k)
           (store8 FILLED 0 (+ (load8 FILLED 0) n 1)) (store8 FILLED 8 (+ (load8 FILLED 8) 1))))))
 (def (names-filled at words) (do (store8 FILLED 0 0) (store8 FILLED 8 0) (each-entry words name-filled at)))
+;; Fill the raw words at image build time. Each QC data term carries 16 bits.
+(apart (term-words to data)
+  (let (terms (+ data 8) n (>> (term-number (load8 data 0)) 3))
+    (rec go (i 0)
+      (if (< i n)
+        (do (store2 (+ to (* i 2)) 0 (term-number (load8 (+ terms (* 8 i)) 0)))
+            (go (+ i 1)))))))

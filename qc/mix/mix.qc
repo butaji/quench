@@ -737,7 +737,7 @@
 (def (frozen p)
   (let (at (- p (table)))
     (if (and (>= at SMALL-ROOMS) (< at (* FIRST-OWN FN))) 0
-      (not (u< at ROOMS-AT)) (u< (- p (load8 MAPPED-ROWS 0)) (load8 MAPPED-ROWS 8))
+      (not (u< at ROOMS-AT)) (or (u< (- p (load8 MAPPED-ROWS 0)) (load8 MAPPED-ROWS 8)) (u< (- p STAYS-AT) STAYS-BYTES))
       (and (or (< p (load8 OBJECTS 0)) (>= p (load8 OBJECTS 8)) (and (< (- p (load8 OBJECTS 0)) MOST-STONE) (& (load1 (stone p) 0) FOREVER))) (or (>= at (* 65536 FN)) (if (< at FN) (or (< at 8) (>= at 24)) (let (w (& at 63)) (and (!= w 24) (!= w 44)))))))))
 (def (loaded at op) (let (p (pointer at)) (case op 16 (load1 p 0) 17 (load2 p 0) 18 (load4 p 0) (load8 p 0))))
 (def (narrower op) (case op 16 255 17 65535 18 0xffffffff HIGHEST))
@@ -2825,7 +2825,7 @@
         (if n (effect! n (effect-in f)))
         (if (not skip)
           (let (mark (load8 OWN-AT 0))   ; what these passes need for themselves lies where the walk had its notes
-            (do (store8 OWN-AT 0 (- SPACE OWN)) (nested) (alone-here) (if (load8 REPLACED 0) (strip-unread-args)) (only-needed out) (float-moves (fn-params out)) (offsets-moved (fn-params out)) (if (load8 REPLACED 0) (copies-joined)) (store8 OWN-AT 0 mark))))
+            (do (store8 OWN-AT 0 (- SPACE OWN)) (nested) (alone-here) (if (load8 REPLACED 0) (strip-unread-args)) (only-needed out) (float-moves (fn-params out)) (offsets-moved (fn-params out)) (if (load8 REPLACED 0) (do (idle-masks (fn-params out)) (copies-joined))) (store8 OWN-AT 0 mark))))
         (if (load8 REPLACED 0) (store8 OWN-AT 0 (- (load8 REPLACED 0) OWN)))
         (finish out (not (or skip (load8 OPENING 0))))
         (store8 out 48 (load8 RESULT-LO 0)) (store8 out 56 (load8 RESULT-HI 0))   ; the first above the second: it never comes back

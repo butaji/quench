@@ -83,7 +83,7 @@
 (def (visit-apart)
   (rec go () (let (k (- (load8 SELDOM-COUNT 0) 1) n (load2 (+ SELDOM (* 2 k)) 0)) (if (>= k 0) (do (store8 SELDOM-COUNT 0 k) (store1 (+ SELDOM-SEEN n) 0 4) (visit-now n) (go))))))
 ;; Whoever has its code already says nothing of what it uses.
-(def (made-for-visit n) (store8 USED-HERE 0 -1) (store8 TOO-EARLY 0 0) (call (load8 MAKE 0) n) (leaves-alone n 1))
+(def (made-for-visit n) (store8 USED-HERE 0 -1) (store8 MAY-RETURN 0 1) (store8 TOO-EARLY 0 0) (call (load8 MAKE 0) n) (leaves-alone n 1))
 (rare (visit-now n)
   (if (not (or (reached-block n) (= n (load8 OTHER-MAIN 0))))
     (let (b (block-end) was (fn-code (fn n)))
