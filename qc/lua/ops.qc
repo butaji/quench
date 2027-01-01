@@ -368,12 +368,17 @@
           (and (= (load8 s 24) w) (= (load2 s 18) (class-in o)) (load8 s 32)) (loadv (load8 s 32) 0)
           (and (= (load8 s 8) w) (= o t)) (nil-in-slot t s)
           (index-learnt-here t s))))))
+(def (note-site-fn site (v val)) val
+  (do (if (function-object? v)
+        (let (old (load2 site 22) fn-id (number-of v))
+          (store2 site 22 (if (= old 0) fn-id (= old fn-id) old 0xffff))))
+      v))
 (closed (index-learnt-here (t val) site) val
   (let (o (owner-of t) cell (if (table? o) (do (if (= (class-in o) NO-CLASS) (class-given o (meta-of o))) (cell-known o (loadv site 0))) 0))
     ;; Who finds a cell that is there has it for the next of that kind, however much the site has learnt.
     ;; One whose class wasn't known until now may be what the site remembers: then it has learnt nothing.
     (if (and cell (or (>= (& (load1 site 20) (- UNUSUAL 1)) LEARNS) (and (= cell (load8 site 32)) (matched-base o (met-word (load8 site 24))))))
-      (do (if (and JS (not (own? (layout-of o)))) (cell-learnt o site (class-in o) cell (met-as t o))) (loadv cell 0)) (index-looked-up t site))))
+      (do (if (and JS (not (own? (layout-of o)))) (cell-learnt o site (class-in o) cell (met-as t o))) (note-site-fn site (loadv cell 0))) (index-looked-up t site))))
 (closed (index-looked-up (t val) site) val
   (let (k (loadv site 0) v (lua-index t k) o (owner-of t))
     (do
@@ -382,10 +387,7 @@
         ;; A site that has learnt enough still gives each further class its cell: the next object of that class is answered by it (`cell-known`).
         (str? k)
           (let (more (more-learnt? site) p (name-place o k)) (if p (if more (remember-name site o p (met-as t o))) (and (not (own? (layout-of o))) (= (inside o) INSIDE)) (behind-learnt o site k 1 (met-as t o)))))
-      (if (function-object? v)
-        (let (old (load2 site 22) fn-id (number-of v))
-          (store2 site 22 (if (= old 0) fn-id (= old fn-id) old 0xffff))))
-      v)))
+      (note-site-fn site v))))
 ;; What is kept in an object: a number too large for its word becomes an object first, since an object may move and the place where it is kept is a plain address.
 ;; That is rare. In code made while the program runs whoever leaves here leaves knowing that all others have a word.
 (def (at-hand (v val)) val
