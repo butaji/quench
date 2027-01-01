@@ -30,7 +30,7 @@
   (do (store8 UNKNOWN 0 0) (all-read i unknown-read)
       (= (load8 UNKNOWN 0) 0)))
 ;; An object of the program, or the function that calls: what is done ahead later may change it. A row may also give a number that is no value: a truth or a 16-bit function number.
-(def (thing-now? r) (let (v (now-in-reg r)) (and (> (int v) NONE) (= (tag-of v) 0) (not (str? v)))))
+(def (thing-now? r) (let (v (now-in-reg r)) (and (object-word? v) (not (str? v)))))
 (rare (thing? r) (case (state-of r) NO-THING 0 (KNOWN-NOW HERE) (thing-now? r) 1))
 ;; A CALL of the library that gets nothing but values changes nothing here, so it may also run later. Only those that load texts can.
 (room THINGS 8)

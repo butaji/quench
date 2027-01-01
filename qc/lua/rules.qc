@@ -110,11 +110,11 @@
 (def (js-is-type (x val) (k val))
   (case (int-of k)
     0 (= x 0)
-    1 (and (= (tag-of x) T-BOOL) (!= x JS-NULL))
+    1 (= (tag-of x) T-BOOL)
     2 (number? x)
     3 (str? x)
     4 (or (= x JS-NULL) (table? x))
-    (and (!= x 0) (!= (tag-of x) T-BOOL) (not (number? x))
+    (and (not (js-nullish? x)) (!= (tag-of x) T-BOOL) (not (number? x))
          (let (kd (kind-of x)) (and (!= kd K-STR) (!= kd K-TABLE) (!= kd K-THREAD) (!= kd K-VALS))))))
 (room FAULT-AT 8)            ; the row whose operation wasn't the usual one, 0 if no row does it: whoever goes on to what may say what its operand is called writes it
 (def (at-row! row) (store8 FAULT-AT 0 row))

@@ -120,7 +120,7 @@
 (def (plain-eq? (v val))
   (if (object-word? v)
       (and (= (load1 v 0) K-STR) (one-letter? v))
-    (or (= v 0) (= (tag-of v) T-BOOL))))
+    (or (js-nullish? v) (= (tag-of v) T-BOOL))))
 (def (lua-eq (a val) (b val))
   (if (words-or-nil? a b) (= a b)
     (ints? a b) (= (int-of a) (int-of b))
@@ -145,7 +145,7 @@
     (js-eq-other a b)))
 (def (js-ne (a val) (b val)) (lua-flip (js-eq a b)))
 ;; An object is asked for its text. Of all others the numbers are compared.
-(def (js-object? (v val)) (not (or (number? v) (str? v) (= v 0) (= (tag-of v) T-BOOL))))
+(def (js-object? (v val)) (not (or (number? v) (str? v) (js-nullish? v) (= (tag-of v) T-BOOL))))
 (rare (js-eq-other (a val) (b val))
   (if (not JS) 0
     (js-object? a) (if (js-object? b) (= a b) (js-eq-other (js-element-text a) b))

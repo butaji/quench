@@ -14,9 +14,10 @@
 ;; Right below it, so that one short step from there makes them.
 (def FALSE (- AT-HAND 1))
 (def TRUE (- AT-HAND 2))
-(def JS-NULL (- AT-HAND 4))  ; -3 belongs to GONE-KEY
-(def (js-nullish? (v val)) (or (= v 0) (= v JS-NULL)))
 (def (tag-of (v val)) (>> (int v) TAG))
+;; The highest word without a tag names no object. So what may be undefined, null or an object lies in one range, and either end can be left out.
+(def JS-NULL (val LOW-48))
+(def (js-nullish? (v val)) (or (= v 0) (= v JS-NULL)))
 ;; A whole number of up to 48 bits is its word but for HALF, so words are added and compared as they are. They are the highest words of all.
 (def (small? (v val)) (not (u< (int v) AT-HAND)))
 (def (int-word n) val (val (- n HALF)))
@@ -38,8 +39,8 @@
 (def K-WITHIN (+ K-ARRAY PART))   ; a list that was made with its table and lies in it, behind the slots
 ;; What lies in a table has in place of `first` how many words it is from the table's start.
 (def (lies-in-table? h) (& h PART))
-;; Of 1 to 2^48 - 1 only the sum with AT-HAND is above it, a word that each processor keeps in a register.
-(def (object-word? (v val)) (u< AT-HAND (+ (int v) AT-HAND)))
+;; Of 1 to 2^48 - 2 only the sum with AT-HAND + 1 is above it.
+(def (object-word? (v val)) (u< (+ AT-HAND 1) (+ (int v) (+ AT-HAND 1))))
 (def (raw-kind (v val)) (if (object-word? v) (load1 v 0) 0))
 (def (function-object? (v val)) (is-function (raw-kind v)))
 (def (closure-kind n) (if (& (fn-notes (fn n)) LISTED) K-LISTED K-FN))

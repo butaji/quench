@@ -104,11 +104,11 @@
                    (or (range (made-a r) (+ l HALF) (+ h HALF))
                        (and (written-reg r) (range (- (written-reg r) 1) l h)))))
         (and (= k K-TABLE) (!= lay 0))
-          (and (range r l BELOW-TAG) (= (& (being r) 255) K-TABLE)
+          (and (range r l h) (= (& (being r) 255) K-TABLE)
                (or (= (& lay 1) 0) (let (m (recall (base-of r) (+ (added-of r) 24) 39) m (if m m (recall (base-of r) (+ (added-of r) 24) 19))) (and m (known (- m 1)) (= (lo (- m 1)) 0))))
                (or (= (& lay -2) 0) (let (w (recall (base-of r) (+ (added-of r) 8) 19) w (if w w (recall (base-of r) (+ (added-of r) 8) 39))) (and w (known (- w 1)) (= (lo (- w 1)) (& lay -2))))))
-        (and (= k K-FN) (!= lay 0)) (and (range r l BELOW-TAG) (= (being r) (| K-FN (<< lay 8))))
-        (> k 0) (and (range r l BELOW-TAG) (= (& (being r) 255) k))
+        (and (= k K-FN) (!= lay 0)) (and (range r l h) (= (being r) (| K-FN (<< lay 8))))
+        (> k 0) (and (range r l h) (= (& (being r) 255) k))
         (range r l h)))))
 (closed (fits-caught? target (f val))
   (rec go (k 0)
@@ -125,6 +125,7 @@
       0)))
 ;; Code that is made now may count on the shapes of l from here on.
 (def (sealed! (l val)) (store8 l 72 (| (load8 l 72) LOWEST)))
+(def LAST-MISSING (+ LAST-OBJECT JS))   ; the last word that says there is no object: null, where a language has one
 ;; What the shapes say of v, which slot p of a table of layout l holds; where nil is among them only once v is known to be another: PAST is 8 then.
 (closed (typed-slot v l p past)
   (let (ty (if (or (not l) (own? (val l)) (= p 0) (> p SHAPED)) ANY-SHAPE (& (slot-type (val l) p) (^ past -1))))
@@ -133,7 +134,7 @@
           (if (= ty 1) (being! v (of-form num-val))
             (= ty 3) (being! v SOME-FORM)
             (or (= ty 2) (= ty 10)) (do (narrow v AT-HAND (if (= ty 2) -1 0)) v)
-            (do (narrow v (if (= ty 4) 1 0) BELOW-TAG) (being! v K-TABLE))))
+            (do (narrow v (if (= ty 4) 1 0) (if (>> (slot-type (val l) p) 3) LAST-MISSING LAST-OBJECT)) (being! v K-TABLE))))
       -1)))
 ;; VERSIONS BY NUMBER (lua/facts.qc) of functions that have code of their own. One has the rows of its function and is made right behind the code that asks for it.
 ;; What is known of the function's other arguments changes only when its code is made again: then new versions are made too.
@@ -226,7 +227,7 @@
       (holds-at f x (- i 1) moves-left))))
 (def (row-gives f i moves-left)
   (let (r (row-at (fn-rows f) i) op (row-op r))
-    (if (= op O-CONST) (let (c (row-constant f i)) (if (range-of-truth? c) A-TRUTH (= c 0) A-NIL ONE-VALUE)) (= op lua-bool) A-TRUTH (= op lua-table) A-TABLE
+    (if (= op O-CONST) (let (c (row-constant f i)) (if (range-of-truth? c) A-TRUTH (js-nullish? (val c)) A-NIL ONE-VALUE)) (= op lua-bool) A-TRUTH (= op lua-table) A-TABLE
       (= op O-MOVE) (if moves-left (holds-at f (row-a r) (- i 1) (- moves-left 1)) LISTS-TOO)
       (or (= op O-LOADV) (= op O-SITE) (= op O-NUMBER) (= op lua-index) (= op lua-index-at) (= op lua-index-inherited) (= op lua-len) (= op lua-concat) (= op lua-closure) (gives-first? (called-by r)) (and (>= op lua-add) (<= op lua-bnot))) ONE-VALUE LISTS-TOO)))
 (def (range-of-truth? w) (or (= w TRUE) (= w FALSE)))
@@ -246,7 +247,7 @@
 (def (runs-one v cell)
   (let (n (number-of (loadv cell 0)))
     (do (note! (equal-place CLOSURE-OF v 0) (+ 1 (ranged! (made! (register INT) CLOSURE-OF v 0) (int cell) (int cell))))
-        (narrow v 1 BELOW-TAG) (being! v (| K-FN (<< n 8))))))
+        (narrow v 1 LAST-OBJECT) (being! v (| K-FN (<< n 8))))))
 (def (runs-loop? (f val)) (and (load8 OSR-FRAME 0) (= f (loadv (pointer (load8 OSR-FRAME 0)) 0))))
 ;; Its layout and that it has no metatable was asked at the door of the code.
 (def (caught-table t seen)
@@ -291,7 +292,7 @@
     (= what F-OSR) (const (load8 OSR-SPEC 0) INT)
     (= what F-HOLDS)
       (if (= (lo base) 0) (runs-one v (pointer (load8 OSR-FRAME 0)))
-        (let (n (load2 (+ OSR-NOW OSR-HELD (* 2 (lo base))) 0)) (if n (do (narrow v 1 BELOW-TAG) (being! v (| K-FN (<< n 8)))) -1)))
+        (let (n (load2 (+ OSR-NOW OSR-HELD (* 2 (lo base))) 0)) (if n (do (narrow v 1 LAST-OBJECT) (being! v (| K-FN (<< n 8)))) -1)))
     (= what F-ROUND) (const 0 INT)
     (= what F-ASKED) (const (asks-collector?) INT)
     (= what F-HAS-INDEX) (const (if (and JS (= (load8 ANY-PROTO-INDEX 0) 0) (or (range v AT-HAND -1) (and (formed v) (or (= (made-b v) int-word) (= (made-b v) int-val))))) 0 2) INT)
@@ -309,7 +310,7 @@
         (if (>= set LISTS-TOO) v
           (= set A-TRUTH) (do (narrow v TRUE FALSE) v)
           (or (= set 0) (& set (| A-TRUTH ONE-VALUE))) (do (note! (equal-place F-ONE v 0) (+ 1 (made! (register INT) F-ONE v 0))) v)
-          (do (narrow v (if (& set A-NIL) 0 1) BELOW-TAG) (being! v K-TABLE))))
+          (do (narrow v (if (& set A-NIL) 0 1) (if (& set A-NIL) LAST-MISSING LAST-OBJECT)) (being! v K-TABLE))))
     (= what F-ONE) (const (!= (load8 (equal-place F-ONE v 0) 0) 0) INT)
     (= what F-USUAL) (const (and (usual? (pointer (lo v))) (= (& (load1 (pointer (lo v)) 20) NIL-MET) 0)) INT)
     (= what F-ALL-KINDS)
@@ -333,13 +334,13 @@
         (if (= k K-FN)
           (do (program-sited (number-of f)) (runs-one v cell))
           (and (= k K-LISTED) (< (number-of f) (load8 FIRST-LUA 0)))
-          (do (narrow v 1 BELOW-TAG) (being! v (| K-LISTED (<< (number-of f) 8))))
+          (do (narrow v 1 LAST-OBJECT) (being! v (| K-LISTED (<< (number-of f) 8))))
           -1))
     ;; a slot that keeps its function
     (and (> what 255) (= (& what 7) 6))
       (let (site (pointer (- what 6)) seen (load2 site 22) l (site-layout site))
         (if (and l (> seen 0) (< seen 0xffff) (fixed? (val l) (site-place site)))
-          (do (program-sited seen) (narrow v 1 BELOW-TAG) (being! v (| (closure-kind seen) (<< seen 8))))
+          (do (program-sited seen) (narrow v 1 LAST-OBJECT) (being! v (| (closure-kind seen) (<< seen 8))))
           (typed-slot v l (site-place site) 0)))
     (and (> what 255) (= (& what 7) 2))
       (let (site (pointer (- what 2)) seen (load2 site 22) l (site-layout site) p (site-place site))
@@ -355,11 +356,11 @@
         (let (off (row-b pc) k (>> (- off 16) 3) uk (if (and (or own (!= only 0)) (< k 4)) (load8 (upvals n k) 0) 0) uv (load8 (upvals n (& k 3)) 8)
               uk (if (or own (= uk 0) (and (!= uk K-TABLE) (!= uk K-VALS) (in-upvalue only off uk uv))) uk 0))
           (if (= uk 1) (if (runs-loop? only) -1 (const uv VAL))
-            (= uk K-FN) (do (program-sited uv) (narrow v 1 BELOW-TAG) (being! v (| K-FN (<< uv 8))))
+            (= uk K-FN) (do (program-sited uv) (narrow v 1 LAST-OBJECT) (being! v (| K-FN (<< uv 8))))
             (= uk K-TABLE) (caught-table v uv)
             (= uk K-VALS)
               (if (and (small? (val uv)) (runs-loop? only)) -1
-                (do (narrow v 1 BELOW-TAG) (being! v K-VALS)
+                (do (narrow v 1 LAST-OBJECT) (being! v K-VALS)
                     (if (not (as-at-door?)) v
                       (small? (val uv)) (do (remember v 8 39 (const uv VAL)) v)
                       (let (t (fresh-register VAL 1)) (do (put-memory 39 t v 8) (caught-table t uv) (remember v 8 39 t) v)))))
@@ -380,7 +381,7 @@
         (do (note-callee v (if (< i 2) i (+ i 2)) id)
             (site-callees v (following-site s) (+ i 1) (+ rows cnt)))
         (site-callees v (following-site s) i rows)))))
-(def (table-caught v) (do (narrow v 1 BELOW-TAG) (being! v K-TABLE)))
+(def (table-caught v) (do (narrow v 1 LAST-OBJECT) (being! v K-TABLE)))
 (closed (step-at f target)
   (let (rows (fn-rows f))
     (rec go (i 0 to 1)
