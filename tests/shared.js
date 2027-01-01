@@ -15,3 +15,5 @@ function joinedAgain() {
   return kept.length + " kept, " + bad + " wrong";
 }
 console.log(joinedAgain());
+// Part of a text joined, and a join with nothing.
+(function () { var s = "abcdefghijklmnopqrstuvwxyz", o = []; for (var i = 0; i < 27; i += 3) o.push(("<" + s.substring(0, i)) + ("" + s.substring(i, i + 2)) + (s.substring(0, i) + "")); console.log(o.join(" ")); })();

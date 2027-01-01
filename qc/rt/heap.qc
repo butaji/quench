@@ -107,11 +107,13 @@
       (store8 HELD-FROM 0 (min (load8 HELD-FROM 0) (if (u< (- (int t) new) (- (load8 HEAP 0) new)) (int t) 0))))
     0))
 ;; A text never changes, so the same two parts joined again give the text made before (rt/str.qc). For the last few: both parts and what they gave.
-;; It says where they lie, so it is empty after a collection. A program whose rounds give back what they made has none.
+;; It says where they lie, so it is empty after a collection. A program whose rounds give back what they made has none: there nothing is ever left to try.
 (def MOST-JOINS 8)
 (room TEXTS-JOINED (* 24 MOST-JOINS))
-(def (joins-forgotten) (clear-bytes TEXTS-JOINED (* 24 MOST-JOINS)))
-(def (joins-kept?) (not (block-on B-ROUND)))
+;; Looking has to pay: so many joins in a row may be new ones, then nobody looks until the next collection.
+(def JOINS-TRIED 64)
+(room JOINS-LEFT 8)
+(def (joins-forgotten) (if (not (block-on B-ROUND)) (do (store8 JOINS-LEFT 0 JOINS-TRIED) (clear-bytes TEXTS-JOINED (* 24 MOST-JOINS)))))
 ;; A REGION of its own has the objects that are dead when the round that makes them ends, though others of the same round stay (lua/rounds.qc). It shares the middle
 ;; space with new objects, and a collection in the middle of a round empties it: what is alive then goes on in the heap.
 ;; Free, limit, how far from its start the open round began, start, how much has found no room, how much it may take.

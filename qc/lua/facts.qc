@@ -1557,7 +1557,7 @@
 
 ;; THE ROUNDS. What function n gets goes to the interpreter as facts of its arguments.
 ;; The first call or escape wakes a function. Looking for either must not create facts.
-(def (reached? n) (or (not (load8 WITNESS 0)) (known-fact (+ GETS n) GETS) (known-fact (+ GETS n) GOT-AWAY)))
+(rare (reached? n) (or (not (load8 WITNESS 0)) (known-fact (+ GETS n) GETS) (known-fact (+ GETS n) GOT-AWAY)))
 ;; Who only gets numbers in some place, and only from those who know it, gets them as they are.
 (closed (plain-selves)
   (plain-entries (load8 FIRST-LUA 0) (made))

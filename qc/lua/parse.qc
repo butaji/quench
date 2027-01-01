@@ -65,7 +65,7 @@
 (def X-PAREN 8)      ; (e): a value, not a variable, so it can't be assigned to
 
 (def (into to) (if (< to 0) (reg) to))
-(def (emit-op op a b to) (let (d (into to)) (emit op d a b) d))
+(rare (emit-op op a b to) (let (d (into to)) (emit op d a b) d))
 (def (up-word n) (+ 16 (<< (+ n JS) 3)))
 ;; its value in a reg: in `to`, or wherever it is if to is -1
 (closed (single to)
@@ -131,7 +131,7 @@
   (case k '+' lua-add '-' lua-sub '*' lua-mul '/' lua-div '%' lua-mod '^' (if JS lua-bxor lua-pow) IDIV lua-idiv CONCAT lua-concat '&' lua-band '|' lua-bor '~' lua-bxor
     SHL lua-shl SHR lua-shr EQ lua-eq NE lua-ne '<' lua-lt LE lua-le (if (and JS (= k JS-USHR)) js-ushr (and JS (= k JS-IS)) js-is 0)))
 ;; TEST is 1 if it is only asked whether the value is true: then both sides of `and` and `or` are truths.
-(def (expression power-of) (expression-for power-of 0))
+(rare (expression power-of) (expression-for power-of 0))
 (closed (expression-for power-of test)
   (deeper 1)
   ;; Only the first operator can have the leading literal as its left operand.
