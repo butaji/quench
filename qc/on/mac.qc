@@ -8,4 +8,5 @@
 (def LIVE-AHEAD 1)
 (def MAP-FIXED-ANON 0x1012)   ; MAP_PRIVATE | MAP_FIXED | MAP_ANON
 (def (kept-window made) (min (& (+ made (>> PAGE 1)) (- 0 PAGE)) (>> WINDOW 1)))
+(def (pages-alone from end) 0)
 (def (small-pieces on) 0)   ; its pages are what it gives
