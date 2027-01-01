@@ -580,15 +580,7 @@
                            (and pair-ld (= (& (>> w1 5) 31) (& w0 31))))
               cb-fwd (and mov0 (= (& w1 0x7c000000) 0x34000000) (= (& w1 31) (& w0 31)))
               fmov-fwd (and mov0 (or (= (& w1 0xfffffc00) 0x9e670000) (= (& w1 0xfffffc00) 0x9e620000)) (= (& (>> w1 5) 31) (& w0 31)))
-              dead-movz (and (= (& w0 0xff800000) 0xd2800000) (= (& w1 0xffe0ffe0) 0xaa0003e0)
-                             (= (& w0 31) (& w1 31)) (!= (& (>> w1 16) 31) (& w0 31)))
               w2 (if (<= (+ p 12) end) (load4 p 8) 0)
-              w3 (if (<= (+ p 16) end) (load4 p 12) 0)
-              box-rt (and (= (& w0 0xfffffc00) 0x7eff8400)
-                          (= (& w1 0xfffffc00) 0x9e660000) (= (& (>> w1 5) 31) (& w0 31))
-                          (= (& w2 0xfffffc00) 0x8b130000) (= (& (>> w2 5) 31) (& w1 31)) (= (& w2 31) (& w1 31))
-                          (= (& w3 0xfffffc00) 0x9e670000) (= (& (>> w3 5) 31) (& w2 31))
-                          (< (& w3 31) 31) (< (& (>> w0 5) 31) 31))
               cset-inv (and (= (& w0 0xffff0fe0) 0x9a9f07e0) (< (& (>> w0 12) 15) 14) (< (& w0 31) 31)
                             (= w1 (| 0xf100001f (<< (& w0 31) 5)))
                             (= (& w2 0xffff0fe0) 0x9a9f07e0) (< (& (>> w2 12) 15) 2) (< (& w2 31) 31))
@@ -602,7 +594,7 @@
                            (!= (& w0 0x1c000000) 0x10000000) (!= (& w0 0x1c000000) 0x14000000)
                            (!= (& w0 0x3b000000) 0x18000000) (!= w0 0xd503201f)
                            (u< (+ (- d1 1) (<< 1 25)) (<< 1 26))))
-          (if (or forward swap fmov-rt skip-b alu-imm alu-reg mem-fwd pair-fwd cb-fwd fmov-fwd dead-movz cset-inv tail-ok br-swap dup-cmp box-rt)
+          (if (or forward swap fmov-rt skip-b alu-imm alu-reg mem-fwd pair-fwd cb-fwd fmov-fwd cset-inv tail-ok br-swap dup-cmp)
             (let (targets (if targets targets (jump-marks at end))
                   src (if (>= pair-src 0) pair-src fmov-rt (& (>> w0 5) 31) mov0 (& (>> w0 16) 31) (& w0 31)))
               (if (not (load1 (+ targets (>> (- p at) 2)) 1))
@@ -618,7 +610,6 @@
                         (if (= (& w0 31) (& w2 31))
                           (do (store4 p 0 (| 0x9a9f07e0 (<< ni 12) (& w0 31))) (store4 p 8 0xd503201f))
                           (store4 p 8 (| 0x9a9f07e0 (<< ni 12) (& w2 31))))))
-                  dead-movz (store4 p 0 0xd503201f)
                   tail-ok
                     (if (= d1 2) (do (store4 p 0 0xd503201f) (store4 p 4 0xd503201f))
                       (do (store4 p 0 w1) (store4 p 4 0xd503201f)
@@ -629,10 +620,6 @@
                   dup-cmp
                     (if (not (load1 (+ targets (>> (- p at) 2)) 2))
                       (store4 p 8 0xd503201f))
-                  box-rt
-                    (if (and (not (load1 (+ targets (>> (- p at) 2)) 1)) (not (load1 (+ targets (>> (- p at) 2)) 2)) (not (load1 (+ targets (>> (- p at) 2)) 3)))
-                      (let (sd (& (>> w0 5) 31) dd (& w3 31))
-                        (store4 p 12 (if (= sd dd) 0xd503201f (| 0x1e604000 (<< sd 5) dd)))))
                   cb-fwd (store4 p 4 (| (& w1 (^ 31 -1)) src))
                   fmov-fwd (store4 p 4 (| (& w1 (^ 0x3e0 -1)) (<< src 5)))
                   mem-fwd
