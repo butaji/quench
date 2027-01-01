@@ -182,8 +182,7 @@
        (not (some? (fact-of-both m NOT-DISTINCT)))
        (> (full-count m) 0)))
 (def (objects-apart a b)
-  (if (= b -3) (= a K-SLOTS)
-    (< b -2) (let (k (- -3 b)) (if (= k K-ARRAY) 2 (and (!= k K-TABLE) (!= k K-SLOTS))))
+  (if (< b -2) (let (k (- -3 b)) (if (= k K-ARRAY) 2 (and (!= k K-TABLE) (!= k K-SLOTS))))
     (= b -2) (if (distinct-list? a) (let (at (list-stands a)) (if (>= at 0) (+ at 16) 0)) -1)
     (rec go (i 0)
       (if (= i (if (is-set a) (many-in a) 1)) 1

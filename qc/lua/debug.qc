@@ -98,17 +98,17 @@
 (def (name-part (s val)) val (let (i (+ (name-from s) 1)) (str-part s i (- (str-len s) i 1))))
 
 ;; WHERE: what stands in front of a message, nil if there is nothing to say. Who calls a function that is called by nobody that tells has no place.
-(closed (where (asked val) n) val
+(closed (where (asked val) n operation) val
   (if (not (telling?)) (val 0)
     (let (l (level-from (told-word T-FRAME) asked n))
       (if (or (= l 0) (= (level-frame l) 0)) (val 0) (level-c? l) (val 0)
-        (let (fr (level-frame l)) (str-join (loadv (loadv fr FR-ABOUT) D-SHOWN) (str-join (str-text ":") (str-join (shown (frame-line fr)) (str-text ": ")))))))))
+        (let (fr (level-frame l)) (if (and (not operation) (= (frame-line fr) (int-word -1))) (val 0) (str-join (loadv (loadv fr FR-ABOUT) D-SHOWN) (str-join (str-text ":") (str-join (shown (frame-line fr)) (str-text ": "))))))))))
 ;; Something is wrong in an operation, or in a function of the library that stands at this place: but `pcall` stands there for what it calls, and no operation has
 ;; a place inside the library.
 (rare (with-place (what val) operation) val
   (if (not (telling?)) what
     (let (fr (told-word T-FRAME) c (and (!= fr 0) (of-c? (loadv fr FR-CALLED))))
-      (if (or (= fr 0) (and c (or operation (calls-c? fr)))) what (let (at (where (val 0) c)) (if (= at 0) what (str-join at what)))))))
+      (if (or (= fr 0) (and c (or operation (calls-c? fr)))) what (let (at (where (val 0) c operation)) (if (= at 0) what (str-join at what)))))))
 ;; WHAT AN OPERAND IS CALLED is worked out when it is at fault, from the steps in front of the one that failed: nobody else pays for it. OTHER: the first
 ;; operand, the second, or what is called. UNNAMED: it is called by nobody knows whom; only a text that tells can say that.
 (def CALLED 2) (def UNNAMED 3)
@@ -181,7 +181,7 @@
         (let (d (if (telling?) (about-fn f) (val 0)) c (if (= (row-a r) 0) r (held-from f r (row-a r))))
           (if (and (= (row-a r) 0) (= (row-b r) (user-globals f))) (str-text "upvalue '_ENV'")
             (= d 0) d
-            (or (not c) (!= (row-does c) O-LOADV)) (kind-and-name "local" (about-at d D-LOCALS (+ (* 4 (word-of-cell f r (row-a r))) L-NAME)))
+            (or (not c) (!= (row-does c) O-LOADV)) (name-of-cell f r (row-a r) d to)
             (= (row-a c) 0) (kind-and-name "upvalue" (about-at d D-UPS (- (>> (row-b c) 3) 1)))
             (name-in f r (row-d r))))      ; it only comes back from the frame
       (val 0))))
@@ -193,11 +193,19 @@
     (if (not (call-row? op)) (called-by-op op)
       (let (n (name-in f r d)) (if (and s (!= n 0) (case (row-does s) (lua-index lua-index-at) 1 0) (= (row-a s) (if (= op O-CALL) (row-a at) (row-b at)))) (kind-and-name "method" (name-part n)) n)))))
 (def (about-fn f) val (rec go (i (load8 TOLD-COUNT 0)) (let (d (if i (told-about (int-word i)) (val 0))) (if (or (= d 0) (= (loadv d D-FN) (int-word (number-of-fn f)))) d (go (- i 1))))))
-;; Which word of the frame leads to the cell in register D at row TO.
-(closed (word-of-cell f to d)
-  (rec go (r (steps-of f) fr 0 n 0)
-    (if (>= r to) n
-      (let (op (row-does r)) (go (step-after r) (if (= op told-begins) (row-d r) fr) (if (and (= op O-STORE8) (= (row-d r) d) (= (row-a r) fr)) (- (>> (row-b r) 3) FR-WORDS) n))))))
+;; The local whose cell is in register X at row R: the frame leads to it from one of its words. A chunk of Lua keeps other values there when that is over (chunk.qc):
+;; then it is what was put in last. TO is the row at fault, which says the place.
+(closed (name-of-cell f r x (d val) to) val
+  (rec go (q (steps-of f) fr 0 n 0 in (pointer 0) k 0 place 0)
+    (if (< q to)
+      (let (op (row-does q) here (< q r))
+        (go (step-after q) (if (= op told-begins) (row-d q) fr)
+            (if (and here (= op O-STORE8) (= (row-d q) x) (= (row-a q) fr)) (- (>> (row-b q) 3) FR-WORDS) n)
+            (if (and here (= op O-STORE8) (= (row-a q) x) (= (row-b q) 8)) q in)
+            (case op O-NUMBER (pool-place q) O-CONST (int-of-or-0 (loadv (target-of f q) 0)) 0) (if (= op tells-place) k place)))
+      (let (over (about-at d D-LOCALS (+ (* 4 n) L-TO)))
+        (if (and n (or (= over 0) (<= place (int-of over)))) (kind-and-name "local" (about-at d D-LOCALS (+ (* 4 n) L-NAME)))
+          in (name-in f in (row-d in)) (val 0))))))
 ;; The text that row R puts somewhere, or nil.
 (def (row-text f r) val (let (v (if (case (row-does r) (O-CONST O-SITE) 1 0) (loadv (target-of f r) 0) (val 0))) (if (str? v) v (val 0))))
 (def (called-by-op op) val

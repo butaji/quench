@@ -544,6 +544,8 @@
   (let (end (load8 HEAP 64)) (rec go (p (load8 HEAP 56)) (if (< p end) (let (next (+ p (size-of (val p)))) (do (call f p) (go next)))))))
 ;; A function of the library that stands under a name which nobody asks its table for isn't there: so nothing leads to it. Nor is one in a list that nobody asks for.
 (def (of-library? (f val)) (and (is-function (kind-of f)) (< (number-of f) (load8 FIRST-LUA 0))))
+;; The first word of an object never changes, so a table that may get a metatable doesn't say there that it has none.
+(def (says-bare p) (if (and (bare? (val p)) (not (lacks? (table-id (val p)) META))) (store1 p 1 0) 0))
 (closed (asked-only p)
   (if (table? (val p))
     (let (t (val p) l (layout-of t) m (table-id t) list (list-of t))
@@ -592,7 +594,7 @@
   (store8 TWICE-THE-ROWS 0 (* 2 (load8 ROWS-AT 0)))
   (each-object own-function)
   (let (gap (load8 LIBRARY 0)
-        start (do (open-all-rows) (forms-open) (parts-made) (program-seen) (if JS (patterns-parted)) (if (not (load8 GIVEN-UP 0)) (do (store8 ROOTS R-LOADED 0) (each-object asked-only))) (let (at (state)) (do (metatables-now) at))))
+        start (do (open-all-rows) (forms-open) (parts-made) (program-seen) (if JS (patterns-parted)) (each-object says-bare) (if (not (load8 GIVEN-UP 0)) (do (store8 ROOTS R-LOADED 0) (each-object asked-only))) (let (at (state)) (do (metatables-now) at))))
     ;; Name the scanner in the ordinary reach trace. Its code already has a price there.
     (if (load8 COST-FD 0) (record-cost 7 updated (load8 NEEDED-BLOCKS 0) (load8 COMPACT-COUNT 0) (load8 METHOD-NAMES 0)))
     (aot-const-args)
