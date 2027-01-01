@@ -40,6 +40,6 @@
   (let (c (lua-closure f (+ n (!= d 0))))
     (do
       (rec go (k 0) (if (<= k n) (do (if (or (< k n) (!= d 0)) (store8 c (up-word k) (if (< k n) (val 0) d))) (go (+ k 1)))))
-      (rec go (k 0) (if (< k n) (do (if (if (load8 ASKED-FN 0) (!= (up-word k) (load4 (fn f) 44)) (and k (load8 MAIN-CATCHES 0))) (store8 c (up-word k) (lua-cell (val 0)))) (go (+ k 1)))))
+      (rec go (k 0) (if (< k n) (do (if (and (or (load8 ASKED-FN 0) (load8 MAIN-CATCHES 0)) (!= (up-word k) (if (load8 ENV-LOCAL 0) (up-word 0) (user-globals (fn f))))) (store8 c (up-word k) (lua-cell (val 0)))) (go (+ k 1)))))
       (if n (hold! c (up-word 0) (loadv ROOTS R-GLOBALS)))
       c)))

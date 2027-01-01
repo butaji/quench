@@ -164,7 +164,7 @@
     (if open (arg! (load4 (this-chunk) M-OPEN)))
     open))
 (def (caught-at k) (if (not (u< k (g F-UPS))) (malformed) (let (i (load4 (capture-at (g F-UPVALUES) k) 0)) (if (= i 0) (load8 ENV-LOCAL 0) i))))
-(room ENV-LOCAL 8)     ; the local that stands for the globals: another than 0 if it is known that somebody assigns them
+(room ENV-LOCAL 8)     ; the local that stands for the globals: another than 0 if somebody assigns them in a program that is done ahead, where the main function runs once
 (def (own-cell r) (constant (our-register r) (val 0)) (emit lua-cell (our-register r) (our-register r) 0))
 ;; What the locals are called, as Lua tells it: the one in register R at instruction I, or, if R is -1, who tells is told which begin and end there.
 (closed (local-named r i) val
@@ -312,7 +312,7 @@
     (rec go (r n) (if (< r (locals-used)) (do (new-local (val 0) (+ (load4 m M-FIRST) r)) (if (caught? r) (own-cell r)) (go (+ r 1)))))
     (let (n (part-in m M-CATCHES) at (g POS)) (rec go (k 0) (if (< k n) (do (up-of (load4 (note-of (+ at (* 3 k))) 0)) (go (+ k 1))))))
     (if (telling?) (let (n (part-in m M-NAMES)) (rec go (k 0) (if (< k (g F-UPS)) (let (name (if (< k n) (a-text) (val 0))) (store8 (local (caught-at k)) 0 (if (= name 0) (name-of "(no name)") name)) (go (+ k 1)))))))
-    (if (and (= o (+ HEAD-SIZE 1)) (cell? 0)) (store8 ENV-LOCAL 0 (own-env)))
+    (if (and (= o (+ HEAD-SIZE 1)) (cell? 0) (ahead?)) (store8 ENV-LOCAL 0 (own-env)))
     (store4 m M-OPEN (reg))
     (let (n (instructions m) code (g POS))
       (store8 m M-CLOSES (fresh (+ (* 12 MOST-REGISTERS) 8))) (clear-bytes (says-open 0) (* 12 MOST-REGISTERS)) (store8 (caught-since MOST-REGISTERS) 0 code)
@@ -346,7 +346,7 @@
   (let (m (note-of (+ p HEAD-SIZE 1)) source (do (s POS (+ p HEAD-SIZE 1)) (a-text)) n (part-in m M-CATCHES) at (g POS))
     (if (= source 0) (store8 STRIPS 0 1))
     (store8 ROOTS R-CHUNK (if (load8 STRIPS 0) (str-text "=?") source))
-    (store8 MAIN-CATCHES 0 n) (store8 ENV-LOCAL 0 0)
+    (store8 MAIN-CATCHES 0 n)
     (rec go (k 0) (if (< k n) (do (if k (store1 (capture-flag (new-local (val 0) 1)) 0 CELL)) (store4 (note-of (+ at (* 3 k))) 0 k) (go (+ k 1)))))
     (function-start -1 (frame (max n 1)) 0)
     (if (telling?) (told-function 0))

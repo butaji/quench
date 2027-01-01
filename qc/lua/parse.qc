@@ -998,7 +998,7 @@
   (if JS (do (store8 PASSES 0 0) (js-read-from p)))
   (s ROW-TOP 0) (s POOL-TOP (own 0)) (s LOCAL-TOP 0) (store8 NAMED 0 1) (store8 NAMED 8 NAMED) (s ARG-TOP 0) (s FRAME-TOP 0) (s BLOCK-COUNT 0) (s lua-LABEL-COUNT 0) (s WAITING-TOP 0)
   (new-local (name-of "_ENV") 0)
-  (store8 MAIN-CATCHES 0 0)
+  (store8 MAIN-CATCHES 0 0) (store8 ENV-LOCAL 0 0)
   (if (and (not JS) n (= (load1 p 0) BINARY)) (chunk-read p n) (text-read)))
 ;; A text that assigns _ENV begins with `local _ENV = _ENV`. Gives that local.
 (def (own-env) (let (r (emit-op O-LOADV 0 (up-word 0) -1) i (new-local (loadv (local 0) 0) 0)) (do (s F-FRESH (g F-FREE)) (locals-born i r 1) i)))

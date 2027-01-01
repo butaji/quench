@@ -451,7 +451,7 @@
 (def (begun open) (store8 (fn 0) 56 (load8 LIBRARY 8)) (store8 (fn 0) 48 (load8 LIBRARY 16)) (resumed open))   ; from the library alone
 (rare (c-text p) val (str-of p (rec go (n 0) (if (load1 (+ p n) 0) (go (+ n 1)) n))))
 ;; The main function of a chunk, number f.
-(rare (main-closure f) val (if (telling?) (told-closure) (> (load8 MAIN-CATCHES 0) 1) (catching-closure f (load8 MAIN-CATCHES 0) (val 0)) (let (c (lua-closure f 1)) (do (store8 c (up-word 0) (loadv ROOTS R-GLOBALS)) c))))
+(rare (main-closure f) val (if (telling?) (told-closure) (load8 MAIN-CATCHES 0) (catching-closure f (load8 MAIN-CATCHES 0) (val 0)) (let (c (lua-closure f 1)) (do (store8 c (up-word 0) (loadv ROOTS R-GLOBALS)) c))))
 ;; The stack has no room left. Any other bad address is a fault of ours. What may not stop halfway (`collect`, `compile-live`) asks for its room first.
 (def STACK-SIZE (<< 1 26))
 (room STACK-TOP 8)
