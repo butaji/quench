@@ -454,7 +454,7 @@
 (room TOP-VARS 256)
 (def (top-mark (s val)) (let (b (& (str-hash s) 4095) p (+ TOP-USED (>> b 3))) (store1 p 0 (| (load1 p 0) (<< 1 (& b 7))))))
 (def (top-used? (s val)) (let (b (& (str-hash s) 4095)) (& (>> (load1 (+ TOP-USED (>> b 3)) 0) (& b 7)) 1)))
-(def (js-noted what last)
+(rare (js-noted what last)
   (let (n (+ (load8 NOTES-END 0) 16) p (+ NOTES n))
     (if (>= n NOTES-SIZE) (syntax "too many names"))
     (store8 NOTES-END 0 n)

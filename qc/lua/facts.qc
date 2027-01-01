@@ -873,7 +873,7 @@
         (if (<= many 1) (out-row op (row-d r) f (if many (load8 regs 8) 0))
           (do (out-row O-CALL (row-d r) op (+ many 1))
               (rec go (k 0) (if (<= k many) (do (out-row O-ARGS (load8 (nth regs k) 0) (if (< k many) (load8 (nth regs (+ k 1)) 0) NONE) (if (< (+ k 1) many) (load8 (nth regs (+ k 2)) 0) NONE)) (go (+ k 3)))))))))))
-(def (word-before f x r) (let (at (last-put f x r)) (if (and at (= (row-op at) O-CONST)) (load8 (+ (fn-constants f) (* 8 (pool-place at))) 0) -1)))
+(rare (word-before f x r) (let (at (last-put f x r)) (if (and at (= (row-op at) O-CONST)) (load8 (+ (fn-constants f) (* 8 (pool-place at))) 0) -1)))
 (def (other-list p x) (if (= (load2 (pointer p) 0) (many-out 6)) (store2 (pointer p) 0 (many-out 7))))
 (closed (out-for f i)
   (let (r (row-at (fn-rows f) i) op (row-op r) d (row-d r) l (many-out 6) of (= (row-a r) l) k (if (>= op FIRST-OWN) (word-before f (row-b r) r) -1) wide (row-width r) more (row-at (fn-rows f) (+ i 1)))
@@ -1000,7 +1000,7 @@
 (room SET-COUNT 8)
 (room AT-START (* 8 65536))      ; the bits of each function
 (def (set-at i) (+ SET (* 16 i)))
-(def (set-bit from m k) (rec go (i from) (if (= i (load8 SET-COUNT 0)) 0 (and (= (load8 (set-at i) 0) m) (= (load8 (set-at i) 8) k)) (<< 1 (- i from)) (go (+ i 1)))))
+(rare (set-bit from m k) (rec go (i from) (if (= i (load8 SET-COUNT 0)) 0 (and (= (load8 (set-at i) 0) m) (= (load8 (set-at i) 8) k)) (<< 1 (- i from)) (go (+ i 1)))))
 ;; A write proves presence only if __newindex cannot redirect it.
 (closed (may-be-set? m k)
   (and (table-being m) (= (many-in m) 1) (from-before? m) (> k 65535) (not (lost? m)) (some? (fact-of-both m k)) (no-nil? m k) (not (some? (fact-of-both m (made-with k))))
@@ -1336,7 +1336,7 @@
     (lib-open lib-tmpfile lib-popen lib-io-input lib-io-output lib-io-read lib-io-write lib-io-lines lib-next-line lib-file-read lib-file-write lib-file-lines lib-file-close lib-file-shut lib-file-flush lib-file-seek) (+ KEEPS 16 ACTS)
     (if JS (case f (js-protect js-call) (+ KEEPS ACTS) js-apply (+ HANDS 8 ACTS) js-object (+ HANDS 8) (js-new-regexp js-pattern js-re-exec js-re-test js-str-match js-str-replace js-str-search) (+ KEEPS HANDS 8 ACTS) (js-new-array js-push js-pop js-split js-slice js-concat js-splice js-shift js-unshift js-reverse js-sort) (+ HANDS 4 ACTS) js-delete (+ HANDS 8 ACTS) (js-join js-show-array js-find) HANDS LOOKS) LOOKS)))
 ;; What only the run can follow, and all that is in it.
-(def (handed-out s) (if (load8 PROVING 0) (do (next-question) (handed-on s))))
+(rare (handed-out s) (if (load8 PROVING 0) (do (next-question) (handed-on s))))
 (def (handed-on s) (each-of s one-handed 0))
 (closed (one-handed m x)
   (do (one-away m 0)

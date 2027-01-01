@@ -159,7 +159,7 @@
         at (if neg (do (store1 at -1 '-') (- at 1)) at))
     (str-of at (- (+ b 24) at))))
 (def (odd-num (x num)) (= (& (>> (int x) 52) 0x7ff) 0x7ff))
-(def (odd-text (x num) out) (let (t (if (not (f= x x)) (if (< (int x) 0) "-nan" "nan") (< (int x) 0) "-inf" "inf")) (do (copy out (+ t 8) (load8 t 0)) (load8 t 0))))
+(rare (odd-text (x num) out) (let (t (if (not (f= x x)) (if (< (int x) 0) "-nan" "nan") (< (int x) 0) "-inf" "inf")) (do (copy out (+ t 8) (load8 t 0)) (load8 t 0))))
 ;; Writes the N digits at D, the first one worth 10^g, from the ones on or before, up to that worth 10^last; gives the end.
 (closed (digits-text d n g last o)
   (rec go (q (max g 0) o o)

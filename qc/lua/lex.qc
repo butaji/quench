@@ -48,7 +48,7 @@
 
 (def (eol? c) (or (= c 10) (= c 13)))
 (def (eol-step a b) (if (and (eol? b) (!= a b)) 2 1))
-(def (newline)
+(rare (newline)
   (let (a (peek 0) b (peek 1)) (s LINE (+ (g LINE) 1)) (skip (eol-step a b)) (or (= a 13) (= b 13))))
 ;; Leave POS at the next token and return its first byte, or zero at the end.
 (def (blank)
@@ -192,7 +192,7 @@
         (if (= c end) (do (s POS (+ p 1)) (is-token '<string>' (if passes (val 0) (identifier start (- p start) 1 limit))))
           (and passes (= c 92) (< (+ p 1) limit) (not (eol? (load1 p 1)))) (go (+ p 2))
           (decode end))))))
-(def (string-token p n) (is-token '<string>' (named (str-of p n))))
+(rare (string-token p n) (is-token '<string>' (named (str-of p n))))
 ;; Keep the cursor local until an escape needs the parser or the token ends.
 (closed (decode end)
   (let (room (decode-room) limit (g END))
@@ -212,7 +212,7 @@
 (def (no-digit) (odd-letter "hexadecimal digit expected"))
 (def (line-ends?) (eol? (peek 0)))
 (def (byte-put p c) (do (store1 p 0 c) 1))
-(def (hexes n) (rec go (k n v 0) (if (= k 0) v (let (d (hex-digit (peek 0))) (if (< d 0) (no-digit) (do (skip 1) (go (- k 1) (+ (* v 16) d))))))))
+(rare (hexes n) (rec go (k n v 0) (if (= k 0) v (let (d (hex-digit (peek 0))) (if (< d 0) (no-digit) (do (skip 1) (go (- k 1) (+ (* v 16) d))))))))
 ;; Up to the bracket behind it, which is passed.
 (rare (hex-number)
   (rec go (v 0 some 0)

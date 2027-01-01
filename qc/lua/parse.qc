@@ -30,7 +30,7 @@
 (def RECORD-TOP 272)
 (def RECORDS-SIZE (<< 1 20))
 (room RECORDS RECORDS-SIZE)
-(def (record n) (let (w (g RECORD-TOP)) (if (> (+ w n) (+ RECORDS RECORDS-SIZE)) (do (syntax "chunk has too many syntax levels") w) (do (s RECORD-TOP (+ w n)) w))))
+(rare (record n) (let (w (g RECORD-TOP)) (if (> (+ w n) (+ RECORDS RECORDS-SIZE)) (do (syntax "chunk has too many syntax levels") w) (do (s RECORD-TOP (+ w n)) w))))
 (def (record-over w) (s RECORD-TOP w))
 
 (def (row-count) (- (g ROW-TOP) (g F-ROWS)))
@@ -40,19 +40,19 @@
 (def (row-of n) (row-at PARSE-ROWS (+ n (g F-ROWS))))
 (def (aim! n to) (s F-FIRST (min n (g F-FIRST))) (place! (row-of n) to))
 ;; Until the loop closes, its target links the pending exits. Row zero cannot be an exit.
-(def (emit-to op l)
+(rare (emit-to op l)
   (let (n (emit op 0 0 0))
     (if (= op O-LEAVE) (do (aim! n (row-place (row-of l))) (aim! l n)) (aim! n l))))
-(def (reserve n)
+(rare (reserve n)
   (let (r (g F-FREE)) (s F-FREE (+ r n)) (if (> (+ r n) (g F-MOST)) (s F-MOST (+ r n))) (if (> (+ r n) 65000) (syntax "function or expression needs too many registers")) r))
-(def (reg) (reserve 1))
+(rare (reg) (reserve 1))
 ;; Constructor counts and layouts change while parsing. Give each constructor its own slots.
 (closed (pool-put d (v val) words)
   (let (at (g POOL-TOP) n (>> (- at (g F-POOL)) 3))
     (if (> words 1) (site! at v) (store8 at 0 v))
     (s POOL-TOP (+ at (* 8 words)))
     (emit O-CONST d n (>> n 16)) d))
-(def (constant d (v val)) (pool-put d (lasting v) (if (str? v) SITE-WORDS 1)))
+(rare (constant d (v val)) (pool-put d (lasting v) (if (str? v) SITE-WORDS 1)))
 (def (pool-slot r) (nth (g F-POOL) (pool-place r)))
 (def (plain-constant n) (pool-put (reg) (val n) 1))
 
@@ -106,18 +106,18 @@
 (def (value) (expression 0) (single -1))
 (def (fresh-value) (let (d (reg)) (expression 0) (single d) (s F-FREE (+ d 1)) d))
 ;; the reg of its truth
-(def (truth) (if (= (e-kind) X-TRUTH) (e-a) (emit-op lua-truth (single -1) 0 -1)))
+(rare (truth) (if (= (e-kind) X-TRUTH) (e-a) (emit-op lua-truth (single -1) 0 -1)))
 ;; all results as single word: a list, or a single value
 (def (all-results) (case (e-kind) X-CALL (e-b) X-MANY (e-a) (single -1)))
 (def (several) (or (= (e-kind) X-CALL) (= (e-kind) X-MANY)))
 
 ;; A later operand can increment a local that was read on the left.
-(def (before-next)
+(rare (before-next)
   (single (if (and JS (or (= (e-kind) X-VALUE) (= (e-kind) X-PAREN)) (< (e-a) (g F-FRESH))) (reg) -1)))
 
 ;; Such a copy was for nothing if no row behind it writes the variable. The one that takes it asks, when all that comes between is there: then the row goes, and
 ;; what it takes is the variable. A copy that was read before stays.
-(def (uncopied t) (if (and JS (>= t (g F-FRESH)) (load4 (copy-note t) 0)) (copy-undone t) t))
+(rare (uncopied t) (if (and JS (>= t (g F-FRESH)) (load4 (copy-note t) 0)) (copy-undone t) t))
 (closed (copy-undone t)
   (rec go (i (- (min (row-count) (load4 (copy-note t) 0)) 1))
     (let (r (row-of i))
@@ -223,7 +223,7 @@
 (def (denied mark)
   (let (raw (= (e-kind) X-TRUTH) t (if raw (e-a) (single -1)))
     (s F-FREE mark) (seen X-TRUTH (emit-op (if raw lua-flip lua-not) t 0 -1) 0)))
-(def (unary op mark) (let (r (single -1)) (s F-FREE mark) (seen X-VALUE (emit-op op r 0 -1) 0)))
+(rare (unary op mark) (let (r (single -1)) (s F-FREE mark) (seen X-VALUE (emit-op op r 0 -1) 0)))
 (def (the-rest) (do (if (not (g F-MANY)) (syntax "cannot use '...' outside a vararg function")) (seen X-MANY (g F-MANY) 0)))
 (def (in-brackets) (if (!= (e-kind) X-TRUTH) (seen X-PAREN (single -1) 0)))
 (def (one-value) (single -1))
@@ -253,7 +253,7 @@
 (def MOST-ARGS 6)
 (def (arg-at i) (- (if (< i NEAR-ARGS) OWN (- PARSE-ROWS SIDE-SPACE)) (* (+ i 1) 2)))
 (def ARG-TOP 104)
-(def (arg! r) (store2 (arg-at (g ARG-TOP)) 0 r) (s ARG-TOP (+ (g ARG-TOP) 1)))
+(rare (arg! r) (store2 (arg-at (g ARG-TOP)) 0 r) (s ARG-TOP (+ (g ARG-TOP) 1)))
 (def (arg i) (load2 (arg-at i) 0))
 ;; What stands behind the function that is called goes to the argument stack.
 (def (give) (arg! (before-next)))
@@ -347,7 +347,7 @@
 (def (name-bucket word) (+ HEADS (& word (* 8 (- NAME-BUCKETS 1)))))
 (def (head-of (name val)) (name-bucket (int name)))
 (def (local i) (- PARSE-ROWS (* (+ i 1) 32)))
-(def (pop-locals to)
+(rare (pop-locals to)
   (rec go (i (g LOCAL-TOP))
     (if (> i to) (let (l (local (- i 1))) (store4 (head-of (loadv l 0)) 0 (load4 l 16)) (go (- i 1))) (s LOCAL-TOP to))))
 (def (close-count n)
@@ -370,7 +370,7 @@
     (if (and (!= old new) (or (= new CELL) (= what WHOLE) (and (= what ASSIGNED) (load1 (local i) 15))))
       (if (or (= (g LEARNED) 0) (< i (g LEARNED))) (s LEARNED (+ i 1))))))
 ;; the local in reg r starts its life with the value that is there
-(def (born i) (if (cell? i) (let (r (load2 (local i) 12)) (emit lua-cell r r 0))))
+(rare (born i) (if (cell? i) (let (r (load2 (local i) 12)) (emit lua-cell r r 0))))
 (rare (locals-born from first n)
   (rec go (i 0)
     (if (< i n)
@@ -589,10 +589,10 @@
   (let (link (- (g RECORD-TOP) 24) id (load8 link 16))
     (record-over link)
     (if id (let (floor (load8 link 8) k (do (s F-ROUNDS (load8 link 0)) (plain-constant id))) (do (emit lua-free (- floor 1) (- floor 1) k) (emit lua-floor-back floor floor k))))))
-(def (rounds-left all goes)   ; one that a `goto` may stay in names none
+(rare (rounds-left all goes)   ; one that a `goto` may stay in names none
   (rec go (p (g F-ROUNDS))
     (if p (let (w (load8 p 8)) (emit lua-floor-back w w (plain-constant (if goes 0 (load8 p 16)))) (if all (go (load8 p 0)))))))
-(def (loop-row) (s F-FIRST -1) (emit O-LOOP 0 (g LOCAL-TOP) 0))       ; the number of locals outside is for `break`
+(rare (loop-row) (s F-FIRST -1) (emit O-LOOP 0 (g LOCAL-TOP) 0))       ; the number of locals outside is for `break`
 (def (ends-at l)
   (let (end (emit O-END 0 0 0))
     (store2 (row-of l) 4 0)
@@ -706,9 +706,9 @@
   (s F-FREE mark))
 ;; LOOPS. A record: its row, the row of the test, the loop around it, and where the registers of a statement begin.
 (def W-ROW 0) (def W-IF 8) (def W-OUTER 16) (def W-KEPT 24)
-(def (loop-begins) (let (w (record 32)) (do (store8 w W-ROW (loop-row)) w)))
+(rare (loop-begins) (let (w (record 32)) (do (store8 w W-ROW (loop-row)) w)))
 (def (loop-entered w) (do (store8 w W-OUTER (g F-LOOP)) (s F-LOOP (load8 w W-ROW))))
-(def (loop-while w truth)
+(rare (loop-while w truth)
   (store8 w W-IF (emit O-IF 0 truth 0))
   (store8 w W-KEPT (g F-FRESH))
   (registers-back)

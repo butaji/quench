@@ -33,7 +33,7 @@
     (copy8 to from (>> n 3))
     (rec go (i (& n -8)) (if (< i n) (do (store1 (+ to i) 0 (load1 (+ from i) 0)) (go (+ i 1))) 0))))
 ;; Whole words: what begins in the last one is cleared to its end.
-(def (clear-bytes p n)
+(rare (clear-bytes p n)
   (rec go (p p n n)
     (if (> n 24) (do (store8 p 0 0) (store8 p 8 0) (store8 p 16 0) (store8 p 24 0) (go (+ p 32) (- n 32)))
       (> n 8) (do (store8 p 0 0) (store8 p 8 0) (if (> n 16) (store8 p 16 0) 0))
@@ -919,7 +919,7 @@
 ;; to a program's rows or image. Each event contains five unsigned words.
 (room COST-FD 8)
 (room WITH-BLOCKS 8)   ; --blocks appends instruction bytes (5) and QC names (10)
-(def (command? p s)
+(rare (command? p s)
   (rec go (i 0)
     (let (c (load1 (+ p i) 0))
       (if (= i (load8 s 0)) (= c 0) (and (= c (load1 (+ s i) 8)) (go (+ i 1)))))))
