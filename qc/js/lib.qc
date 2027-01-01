@@ -123,8 +123,8 @@
     (if (not size) (rec go (i 0) (if (< i n) (do (raw-set a (int-word i) (list-at l (+ i 1))) (go (+ i 1))))))
     (let (len (if size (whole-of x) (int-word n)))
       (if (or (not len) (not (u< (int-of len) 4294967296))) (fails "invalid array length"))
-      ;; room for all at once: who names a size fills it
-      (if (and size (u< (- (int-of len) FIRST-ROOM) MOST-SIZED)) (list-set a (block-grown K-ARRAY a (list-of a) (+ 1 (int-of len)))))
+      ;; room for all at once: who names a size fills it. A list that lies in its table with enough of it stays there: code may rely on its place
+      (if (and size (u< (- (int-of len) FIRST-ROOM) MOST-SIZED) (not (roomy? (list-of a) (int-of len)))) (list-set a (block-grown K-ARRAY a (list-of a) (+ 1 (int-of len)))))
       (js-length-set a len 0) a)))
 (def MOST-SIZED (<< 1 20))
 ;; PUSH OF ONE VALUE, its length at `known`. A call opens it where the facts name that place, all others share js-push-any.
