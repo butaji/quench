@@ -43,6 +43,7 @@ PROVABLE, OBSERVED = ("dead", "held", "asked again", "turned", "decided"), ("unr
 NEEDED, SEEN, PROVEN = 3, 2, 1           # how much somebody needs it
 ROUNDS = (0, 20, 31)     # the start, an even and an odd number: what a program does is not the same with both
 DEPTH = 6000
+MOST_RUN = 3_000_000     # instructions: each takes some hundred bytes here
 WHOLE = {f"{a}": f"r{b}" for b, names in {"ax": "al ah ax eax", "bx": "bl bh bx ebx", "cx": "cl ch cx ecx", "dx": "dl dh dx edx", "si": "sil si esi", "di": "dil di edi",
                                          "bp": "bpl bp ebp", "sp": "spl sp esp"}.items() for a in names.split()}
 
@@ -136,6 +137,8 @@ def traced(command, folder):
         for line in lines:
             if line[0] == "I":
                 run.append((int(line[3:line.index(",")], 16), []))
+                if len(run) > MOST_RUN:
+                    raise ValueError(f"{command[0].name} runs longer than can be followed")
             elif line[0] == " " and line[1] in "LSM":
                 at, size = line[3:].split(",")
                 run[-1][1].append((line[1], int(at, 16), int(size)))
