@@ -1,0 +1,20 @@
+   [92ms]  bundle  1 module
+   [87ms]   check  836 lines
+  [171ms] compile  /tmp/quench-board-937a/target/tmpnumiq_3f/richards.bun-aot  70.9 MB
+         build id  116119d33cd733a4b846ea8784b1c30f
+richards no-jit ok run 3.55 ms
+richards-js-no-jit ref1 /tmp/js-runtimes-9bf7/node/bin/node --jitless start-ns=754788 limit=12946782.75 remove=0 run-ns=1992494 limit=10542000 remove=0 rss-bytes=495616 limit=11624448 remove=0
+richards-js-no-jit ref2 /tmp/js-runtimes-9bf7/quickjs/qjs start-ns=754788 limit=1105104 remove=0 run-ns=1992494 limit=1898042 remove=94452 rss-bytes=495616 limit=510976 remove=0
+richards-js-no-jit ref3 env BUN_JSC_useJIT=0 /tmp/js-runtimes-9bf7/bun/bun-linux-x64/bun start-ns=754788 limit=4032462.75 remove=0 run-ns=1992494 limit=3565230.5 remove=0 rss-bytes=495616 limit=3096576 remove=0
+richards-js-no-jit body-run-ns=1237706 limit=1898042 remove=0
+richards-js-no-jit init-run-ns=754788 limit=1898042 remove=0
+richards default ok run 3.12 ms
+richards-js-default ref1 /tmp/js-runtimes-9bf7/node/bin/node start-ns=534185 limit=12095817.75 remove=0 run-ns=1955078 limit=10400877.5 remove=0 rss-bytes=626688 limit=13090816 remove=0
+richards-js-default ref2 /tmp/js-runtimes-9bf7/bun/bun-linux-x64/bun start-ns=534185 limit=3839894.25 remove=0 run-ns=1955078 limit=4178069.5 remove=0 rss-bytes=626688 limit=4477952 remove=0
+richards aot ok first 1.52 ms build 0.176 s
+richards aot start 0.082 ms run 0.130 ms peak 384 KiB image 150880 bytes
+richards-js-aot ref1 /tmp/board-d13/richards-dynamic start-ns=81783 limit=303194.25 remove=0 run-ns=130026 limit=214438 remove=0 rss-bytes=393216 limit=393216 remove=0
+richards-js-aot ref2 /tmp/board-d13/richards-static start-ns=81783 limit=224896.5 remove=0 run-ns=130026 limit=197337.5 remove=0 rss-bytes=393216 limit=473088 remove=0
+richards-js-aot ref3 /tmp/quench-board-937a/target/tmpnumiq_3f/richards.bun-aot start-ns=81783 limit=1306257 remove=0 run-ns=130026 limit=932961.5 remove=0 rss-bytes=393216 limit=12085248 remove=0
+
+# task-exit=1 workload=richards

@@ -1,0 +1,25 @@
+mode     program      start ms            x      run ms                x      peak KiB             x 
+bounce-no-jit ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/bounce.lua start-ns=526554 limit=785331.75 remove=0 run-ns=182675182 limit=294305238 remove=0 rss-bytes=1249280 limit=961536 remove=287744
+bounce-no-jit ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit -joff target/awfy/bounce.lua start-ns=526554 limit=723183 remove=0 run-ns=182675182 limit=219802943.5 remove=0 rss-bytes=1249280 limit=1342464 remove=0
+bounce-no-jit init-rss-bytes=1118208 limit=961536 remove=156672
+no-jit   bounce          0.53 /    0.96  0.55 +      182.7 /   439.6  2.41 +       1220 /    1252  0.97 -
+no-jit   start 0.55x, 1 of 1; speed 2.41x, 1 of 1; memory 0.97x, 0 of 1
+2 of 3 met
+
+# task-exit=0 workload=bounce mode=no-jit
+mode     program      start ms            x      run ms                x      peak KiB             x 
+bounce-default ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/bounce.lua start-ns=436559 limit=644757.75 remove=0 run-ns=23911541 limit=276363889.5 remove=0 rss-bytes=2011136 limit=961536 remove=1049600
+bounce-default ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit target/awfy/bounce.lua start-ns=436559 limit=675275.25 remove=0 run-ns=23911541 limit=26013446 remove=0 rss-bytes=2011136 limit=1511424 remove=499712
+bounce-default init-rss-bytes=618496 limit=961536 remove=0
+default  bounce          0.44 /    0.86  0.51 +       23.9 /    52.0  2.18 +       1964 /    1252  1.57 -
+default  start 0.51x, 1 of 1; speed 2.18x, 1 of 1; memory 1.57x, 0 of 1
+2 of 3 met
+
+# task-exit=0 workload=bounce mode=default
+mode     program      start ms            x      run ms                x      peak KiB             x 
+bounce-aot ref1 /tmp/quench-runtimes/awfy-cpp-validation-final/bounce start-ns=77517 limit=606855 remove=0 run-ns=3638777 limit=6169332 remove=0 rss-bytes=393216 limit=1179648 remove=0
+aot      bounce          0.08 /    0.81  0.10 +        3.6 /    12.3  3.39 +        384 /    1536  0.25 +
+aot      start 0.10x, 1 of 1; speed 3.39x, 1 of 1; memory 0.25x, 1 of 1
+3 of 3 met
+
+# task-exit=0 workload=bounce mode=aot

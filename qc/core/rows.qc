@@ -129,8 +129,8 @@
 ;; then WITH-QX, constants where its words stand (mix/mix.qc), and of its facts only those of the parameters are left. qx works out which; nobody writes it down.
 ;; Written beside a function by hand is only what can't be proven: RARE (`rare` in place of `def`), the way to it is cold and its call stays a call.
 (def FN-BITS 6) (def FN 64)
-;; Between core operations and FIRST-OWN, the first page may hold mutable globals.
-(def SMALL-ROOMS (* (+ GONE 1) FN))
+;; Core operations have no records, so what every run changes stands behind the first two, in their page.
+(def SMALL-ROOMS (* 2 FN))
 (def SMALL-END 16384)
 (def (fn-rows (f place)) place (load8 f 0))
 (def (fn-constants (f place)) place (load8 f 8))
@@ -182,6 +182,7 @@
 (def NONTAIL-SELF 2)     ; a non-tail call to itself
 (def AT-PLACE 4)   ; one of its arguments is a `place` in the rows of a program
 (def MOVER 8)      ; `moves`: closed, and of what stands in objects it changes only where others are: the collector
+(def OWN-ONLY 16384)  ; `quiet`: rare, and it writes only into memory of its own, so its way comes back with all that was known
 (def OWNS 16)      ; `fresh` or `frame`: it has memory on the stack, so its last call can't take its place
 (def LASTS 32)     ; it ends in a call: a jump, so nothing that owns stack memory may be opened in it
 (def LISTED 64)    ; its arguments come as one list

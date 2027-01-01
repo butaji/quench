@@ -10,11 +10,11 @@
 ;; Rows grow up and locals down in TURNS-2. Arguments and name buckets
 ;; start below the constants. Field links skip the capture flags.
 (def CAPTURE-COUNT SIDE-SPACE)
-(def CAUGHT (+ (- OWN WORK-PAD) 512))
 (def PARSE-ROWS (+ TURNS-2 ARG-BYTES))
 (def NAME-BUCKETS 128)
 (def NEAR-ARGS 64)
 (def HEADS (- OWN (* 2 NEAR-ARGS) (* 8 NAME-BUCKETS)))
+(def CAUGHT (- HEADS 384))
 (room KNOWN-LOCALS 8)
 (def ROW-TOP 48) (def POOL-TOP 56) (def LOCAL-TOP 64) (def BORN 72) (def LEARNED 80)
 (def BY-FUNCTION 1)
@@ -42,7 +42,7 @@
 (def (ahead?) (load8 OUTPUT 0))
 (def (row-count) (- (g ROW-TOP) (g F-ROWS)))
 (closed (emit op d a b)
-  (told-row op d a b)
+  (told-row op)
   (let (n (g ROW-TOP))
     (row! (row-at PARSE-ROWS n) op d a b) (s ROW-TOP (+ n 1)) (- n (g F-ROWS))))
 (def (row-of n) (row-at PARSE-ROWS (+ n (g F-ROWS))))
@@ -291,7 +291,7 @@
   (named-index (single -1) name))
 ;; what is written in Lua waits for the right side
 (def (item-seen t k) (seen X-INDEX t k))
-(def (method-of o (name val)) (let (k (name-reg o name)) (do (emit lua-index k o k) (if (not JS) (store8 METHOD-ROW 0 (g ROW-TOP))) k)))
+(def (method-of o (name val)) (let (k (name-reg o name)) (do (emit lua-index k o k) k)))
 (def (no-arguments) (syntax "function arguments expected"))
 
 ;; f(first, ..): up to MOST-ARGS go by reg, more or an open end as a list
