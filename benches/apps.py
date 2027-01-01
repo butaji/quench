@@ -1,0 +1,383 @@
+#!/usr/bin/env python3
+"""Random Lua programs the way people build them: functions in modules that call one another, classes, data that stays from round to round.
+
+benches/apps.py SIZE COMPLEXITY SEED        prints one; XS S M L XL XXL XXXL for both, and the same arguments give the same program
+benches/apps.py --board [--seed S] [--sizes XS,S] [--levels XS,S]
+                                            finishes them with quench and through LLVM (llvm.py) and compares speed, memory and start: at most 0.5, 0.75 and 0.75
+                                            are wanted. What both print must be what the definition (--no-jit) does
+
+- SIZE is how much there is: how many functions and classes, each with a body of its own.
+- COMPLEXITY is what a program is made of, each level has all of those below it: numbers in loops; branches, lists and calls; records and text; classes with methods, and
+  closures; maps, inheritance and text that is built; recursion, trees, sorting, several results and metatables; coroutines, errors and patterns.
+  With it grow how deep blocks and expressions are nested.
+- The argument of a program is how many rounds it runs. All that a round works out goes into the sums that are printed at the end, so none of it is idle.
+  With 0 rounds it only makes its data: that is its start.
+- What a round costs is estimated while it is written: a call goes only where there is room for it, so no program runs away.
+"""
+import argparse
+import os
+import random
+import statistics
+import subprocess
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import llvm
+
+ROOT = Path(__file__).resolve().parent.parent
+HERE = ROOT / ("target/apps-alone" if llvm.ALONE else "target/apps")
+NOWHERE = os.open(os.devnull, os.O_WRONLY)
+
+LEVELS = ["XS", "S", "M", "L", "XL", "XXL", "XXXL"]
+FUNCTIONS = dict(zip(LEVELS, [1, 3, 8, 20, 50, 120, 300]))
+CLASSES = dict(zip(LEVELS, [1, 1, 2, 4, 8, 16, 32]))        # from complexity L on
+ROOM = 400                  # steps that one function may take
+IN_MODULE = 10              # functions
+
+# Expressions by kind: the complexity that has them, and the text. {i} {f} {b} {s} are values of a kind, {c} is a small number, {^} the same list again.
+WAYS = {
+    "i": [(0, "({i} + {i})"), (0, "({i} - {i})"), (0, "({i} * {c})"), (0, "({i} // {c})"), (0, "({i} % {c})"), (0, "({i} & {i})"), (0, "({i} ~ {i})"), (0, "({i} >> 2)"), (1, "math.max({i}, {i})"),
+          (1, "{L}[{i} % #{^} + 1]"), (1, "#{L}"), (1, "({b} and {i} or {i})"), (1, "{call:i}"), (2, "#{s}"), (2, "{s}:byte(1)"), (2, "{R}.n"), (2, "{R}.m"), (3, "{obj:i}"), (3, "{K}({i})"),
+          (4, "({M}[{s}] or {i})"), (5, "select('#', {i}, {i})"), (6, "(tonumber({s}:match('%d+')) or {i})")],
+    "f": [(0, "({f} + {f})"), (0, "({f} - {f})"), (0, "({f} * {f})"), (0, "({f} / {c})"), (0, "({i} * 0.5)"), (1, "math.sqrt(math.abs({f}))"), (1, "{F}[{i} % #{^} + 1]"), (1, "math.min({f}, {f})"),
+          (1, "{call:f}"), (2, "{R}.x"), (2, "{R}.y"), (3, "{obj:f}")],
+    "b": [(0, "{i} < {i}"), (0, "{f} > {f}"), (0, "{i} % {c} == 0"), (1, "({b} and {i} > {c})"), (1, "not ({i} == {i})"), (2, "{s} == {s}"), (2, "{s} < {s}"), (4, "{M}[{s}] ~= nil")],
+    "s": [(2, "WORDS[{i} % #WORDS + 1]"), (2, "{R}.name"), (4, "({s} .. {i} % 10)"), (4, "{s}:sub(1, 3)"), (4, "{s}:upper()"), (5, "tostring({i} % 100)"), (5, "string.format('%d-%s', {i} % 50, {s})"),
+          (6, "({s}:gsub('a', 'o'))")],
+}
+# Statements. $B is a block, = a name of a kind that may be written, NAME a new name, SMALL how often a loop goes round, which is known or not.
+DOES = [
+    (0, "{=i} = {i} % 1000003"), (0, "{=i} = ({i} + {i}) & 0xffff"), (0, "{=f} = {f} * 0.5 + {f} * 0.25"), (0, "{=f} = {f} % 100.0"), (0, "for NAME:i = 1, SMALL do\n$B\nend"),
+    (0, "if {b} then\n$B\nend"), (1, "if {b} then\n$B\nelse\n$B\nend"), (1, "{L}[{i} % #{^} + 1] = {i} & 0xffff"), (1, "{F}[{i} % #{^} + 1] = {f} * 0.5"), (1, "for NAME:n = 1, #{L} do\n$B\nend"),
+    (1, "local NAME:i, NAME:f = {i} & 0xfff, {f} * 0.5"), (1, "local WHILE = {i} % 9\nwhile WHILE > 0 do\nWHILE = WHILE - 1\n$B\nend"),
+    (1, "local NAME:L = {{}}\nfor at = 1, SMALL do NAME[at] = (at * {c} + {i}) & 0xffff end"), (2, "{R}.n = {i} & 0xffff"), (2, "{R}.x = {f} * 0.5"), (2, "{R}.m, {R}.n = {R}.n, {i} % 1009"),
+    (2, "local NAME:R = {{n = {i} & 0xff, m = {c}, x = {f} * 0.5, y = 0.5, name = {s}}}"), (2, "local NAME:s = {s}"), (2, "for _, NAME:i in ipairs({L}) do\n$B\nend"),
+    (3, "{obj!}"), (3, "{obj!}"), (3, "local NAME:K = function(c) return (c * {c} + {i}) & 0xffff end"), (3, "local NAME:Q = {{}}\nfor at = 1, SMALL do NAME[#NAME + 1] = {{n = at, x = at * 0.5}} end\n"
+     "for _, one in ipairs(NAME) do {=i} = ({=i} + one.n * {c}) & 0xffff {=f} = {=f} * 0.5 + one.x end"),
+    (4, "{M}[{s}] = {i} & 0xffff"), (4, "{M}[{s}] = ({M}[{s}] or 0) + 1"), (4, "local parts = {{}}\nfor at = 1, SMALL do parts[#parts + 1] = {s} end\n{=i} = ({=i} + #table.concat(parts, ',')) & 0xffff"),
+    (4, "for _, NAME:i in pairs({M}) do {=i} = ({=i} + NAME) & 0xffffff end"),
+    (5, "{=i} = ({=i} + total(grown({i} % 6, {i} & 0xff))) % 1000003"), (5, "local sorted = {{}}\nfor at = 1, SMALL do sorted[at] = {i} * at % 101 end\ntable.sort(sorted, function(p, q) return p > q end)\n{=i} = {=i} + sorted[1]"),
+    (5, "local NAME:i, NAME:i = divided({i}, {c})"), (5, "local NAME:V = pair({i} & 0xff, {c}) + pair({c}, 1)\n{=i} = {=i} + NAME.p * NAME.q"),
+    (6, "for NAME:i in coroutine.wrap(function() for at = 1, SMALL do coroutine.yield((at * {c}) & 0xff) end end) do\n$B\nend"),
+    (6, "local fine, NAME:i = pcall(function(c) if c % 3 == 0 then error({{code = c}}) end return c * 2 end, {i})\nif not fine then NAME = NAME.code end"),
+    (6, "for NAME:s in ('one two ' .. {s}):gmatch('%a+') do {=i} = ({=i} + #NAME) & 0xffff end")]
+HELPERS = """local function grown(depth, n) if depth <= 0 then return {n = n} end return {n = n, left = grown(depth - 1, n * 2 % 255), right = grown(depth - 2, n + 1)} end
+local function total(tree) if not tree then return 0 end return tree.n + total(tree.left) + total(tree.right) end
+local function divided(a, b) return a // b, a % b end
+local Pair = {}
+Pair.__index = Pair
+Pair.__add = function(a, b) return setmetatable({p = a.p + b.p, q = a.q + b.q}, Pair) end
+local function pair(p, q) return setmetatable({p = p, q = q}, Pair) end
+"""
+# What stays from round to round, by kind.
+STATE = {"L": "numbers", "F": "weights", "R": "record", "M": "counts"}
+FIRST = {"L": 1, "F": 1, "R": 2, "M": 4}
+
+
+class App:
+    def __init__(self, size, complexity, seed=1):
+        self.dice = random.Random(f"{seed} {size} {complexity}")
+        self.level, self.size = LEVELS.index(complexity), size
+        self.functions, self.classes, self.called, self.names = [], [], set(), 0
+        self.text = self.program()
+
+    def name(self, letter):
+        self.names += 1
+        return f"{letter.lower()}{self.names}"
+
+    def pick(self, ways):
+        """One of those that this complexity has; what it has more than the one below comes more often."""
+        ways = [(1 + 2 * (level == self.level), text) for level, text in ways if level <= self.level and self.possible(text)]
+        return self.dice.choices([w[1] for w in ways], [w[0] for w in ways])[0]
+
+    def possible(self, text):
+        if "{obj" in text and not self.scope["O"]:
+            return False
+        return all("{" + kind + "}" not in text or self.scope[kind] for kind in "LFRMK")
+
+    def value(self, kind, depth):
+        sources = self.scope.get(kind, []) + {"i": [str(self.dice.randrange(1, 100))], "f": [str(self.dice.randrange(1, 64) / 8)], "s": ['("abc")'], "b": []}[kind]
+        if kind == "b" or (depth > 0 and self.dice.random() < 0.6):
+            return self.filled(self.pick(WAYS[kind]), depth - 1)
+        return self.dice.choice(sources)
+
+    def called_one(self, ways, cost_of, otherwise):
+        """A call of something that is there already and for which there is room."""
+        ways = [w for w in ways if self.cost + self.times * cost_of(w) <= ROOM]
+        if not ways:
+            return None if otherwise is None else self.value(otherwise, 0)
+        one = self.dice.choice(ways[-12:])
+        self.cost += self.times * cost_of(one)
+        return one
+
+    def hole(self, what, depth):
+        if what == "c":
+            return str(self.dice.choice([2, 3, 5, 7, 8, 10, 16, 31, 100]))
+        if what[0] == "=":
+            return self.dice.choice(self.written[what[1]])
+        if what.startswith("call"):
+            one = self.called_one([f for f in self.functions if f[1] == what[5]], lambda f: f[3], what[5])
+            if isinstance(one, str):
+                return one
+            self.called.add(one[0])
+            return f"{one[0]}({', '.join([self.value(k, 0) for k in one[2]] + self.passed())})"
+        if what.startswith("obj"):
+            kind = what[4:]
+            one = self.called_one([(v, *m) for v, c in self.scope["O"] for m in self.classes[c][1] if not kind or m[1] == kind], lambda m: m[4], kind or None)
+            if one is None:
+                return f"{self.written['i'][0]} = {self.value('i', 0)}"
+            if isinstance(one, str):
+                return one
+            call = f"{one[0]}:{one[1]}({self.value('i', 0)}, {self.value('f', 0)})"
+            return call if kind else f"{self.written[one[2]][0]} = {call}"
+        if what in "ifsb":
+            return self.value(what, depth)
+        return self.dice.choice(self.scope[what])
+
+    def passed(self):
+        return ["state"] if self.level else []
+
+    def filled(self, text, depth):
+        out, at, same = [], 0, None
+        while at < len(text):
+            if text.startswith("{{", at) or text.startswith("}}", at):
+                out.append(text[at])
+                at += 2
+            elif text[at] == "{":
+                end = text.index("}", at)
+                what = text[at + 1: end].rstrip("!")
+                out.append(same if what == "^" else self.hole(what, depth))
+                same = out[-1] if what in "LF" else same
+                at = end + 1
+            else:
+                out.append(text[at])
+                at += 1
+        self.cost += self.times
+        return "".join(out)
+
+    def statement(self, nested):
+        ways = [(level, text) for level, text in DOES if nested > 0 or "$B" not in text]
+        text = self.pick(ways)
+        trips = self.dice.choice([2, 4, 8, 16, 30])
+        if self.times * trips * 4 + self.cost > ROOM:
+            trips = 2
+        text = text.replace("SMALL", self.dice.choice([str(trips), str(trips), f"2 + {self.dice.choice(self.scope['i'])} % {trips}"]))
+        text = text.replace("WHILE", self.name("w"))
+        new = []
+        while "NAME:" in text:
+            at = text.index("NAME:")
+            kind = text[at + 5]
+            name = self.name(kind)
+            new.append((kind, name))
+            text = text[:at] + name + text[at + 6:]
+        text = text.replace("NAME", new[-1][1] if new else "")
+        head, *blocks = text.split("$B")
+        loops = text.startswith(("for", "local w"))
+        # What a loop or the line names is known within it, and behind it only if it is a local of this block.
+        kept = {k: list(v) for k, v in self.scope.items()}, {k: list(v) for k, v in self.written.items()}
+        out = self.filled(head, self.depth) if not (loops and blocks) else self.filled(head, 1)
+        before = self.times
+        if loops:
+            self.times *= 64 if "#" in head else trips if text.startswith("for") else 5
+        for rest in blocks:
+            self.add(new)
+            out += self.block(nested - 1, 1 + self.dice.randrange(2)) + self.filled(rest, 1)
+            self.scope, self.written = ({k: list(v) for k, v in part.items()} for part in kept)
+        self.times = before
+        if not blocks and text.startswith("local"):
+            self.add(new)
+        return out
+
+    def add(self, new):
+        for kind, name in new:
+            self.scope["i" if kind == "n" else kind].append(name) if kind in "ifsLRKn" else None
+
+    def block(self, nested, many):
+        kept = {k: list(v) for k, v in self.scope.items()}
+        out = []
+        for _ in range(many):
+            if self.cost > ROOM:
+                break
+            out.append(self.statement(nested))
+        self.scope = kept
+        return "\n".join(out) or f"{self.written['i'][0]} = {self.written['i'][0]} + 1"
+
+    def body(self, scope, head, gives):
+        """A function's text behind its name and parameters, and what a call of it costs."""
+        self.scope = {k: list(scope.get(k, ())) for k in "ifsLFRMKO"}
+        self.cost, self.times, self.depth = 1, 1, 1 + self.level // 2
+        a, b, x, y = (self.name(k) for k in "iiff")
+        lines = head + [f"local {a}, {b}, {x}, {y} = {self.value('i', 0)}, {self.dice.randrange(1, 9)}, {self.value('f', 0)}, 0.5"]
+        self.scope["i"] += [a, b]
+        self.scope["f"] += [x, y]
+        self.written = {"i": [a, b], "f": [x, y]}
+        lines.append(self.block(1 + (self.level + 1) // 2, self.dice.randrange(3, 6 + self.level)))
+        lines.append(f"return ({a} + {b}) % 1000003" if gives == "i" else f"return ({x} + {y}) % 1000.0")
+        return "\n".join(lines), self.cost
+
+    def held(self):
+        """The parts of the state that a function names, as locals: the code in front, and its scope."""
+        have = [k for k in STATE if FIRST[k] <= self.level]
+        names = {k: self.name(k) for k in have}
+        head = [f"local {', '.join(names.values())} = {', '.join('state.' + STATE[k] for k in have)}"] if have else []
+        scope = {k: [n] for k, n in names.items()}
+        if self.classes:
+            o, c = self.name("o"), self.dice.randrange(len(self.classes))
+            head.append(f"local {o} = state.objects[{c + 1}]")
+            scope["O"] = [(o, c)]
+        return head, scope
+
+    def function(self, name):
+        kinds = [self.dice.choice("iif") for _ in range(self.dice.randrange(1, 4))]
+        names = [self.name(k) for k in kinds]
+        gives = self.dice.choice("iif")
+        head, scope = self.held()
+        for kind, n in zip(kinds, names):
+            scope.setdefault(kind, []).append(n)
+        scope.setdefault("i", []) or scope["i"].append("7")
+        text, cost = self.body(scope, head, gives)
+        self.functions.append((name, gives, kinds, cost))
+        return f"{'local function' if '.' not in name else 'function'} {name}({', '.join(names + self.passed())})\n{text}\nend"
+
+    def made_class(self):
+        number = len(self.classes)
+        base = self.dice.randrange(number) if self.level >= 4 and number and self.dice.random() < 0.5 else None
+        name = f"Class{number + 1}"
+        out = [f"local {name} = {{}}", f"{name}.__index = {name}"]
+        if base is None:
+            out.append(f"function {name}.new(n) return setmetatable({{n = n, m = n * 2, x = n * 0.5, y = 0.25, name = 'c' .. n, list = {{1, 2, 3, n}}}}, {name}) end")
+        else:
+            out += [f"setmetatable({name}, {{__index = Class{base + 1}}})", f"function {name}.new(n) local self = Class{base + 1}.new(n) self.extra = n return setmetatable(self, {name}) end"]
+        methods = []
+        for _ in range(self.dice.randrange(2, 5)):
+            method, gives = self.name("m"), self.dice.choice("iif")
+            scope = {"i": ["a", "self.n", "self.m"], "f": ["x", "self.x", "self.y"], "R": ["self"], "L": ["self.list"]}
+            text, cost = self.body(scope, [], gives)
+            out.append(f"function {name}:{method}(a, x)\n{text}\nend")
+            methods.append((method, gives, None, cost))
+        # Called for each of a mixed list, what runs depends on the object.
+        out.append(f"function {name}:size() return self.n + {number} end")
+        inherited = self.classes[base][1] if base is not None else []
+        self.classes.append((name, methods + inherited))
+        return "\n".join(out)
+
+    def program(self):
+        out = ["local rounds = tonumber(arg and arg[1]) or 1", 'local WORDS = {"alpha", "beta", "gamma", "delta", "a1", "b22", "omega", "data"}']
+        if self.level >= 5:
+            out.append(HELPERS)
+        if self.level >= 3:
+            out += [self.made_class() for _ in range(CLASSES[self.size])]
+        many, modules = FUNCTIONS[self.size], FUNCTIONS[self.size] > IN_MODULE
+        for k in range(many):
+            if modules and k % IN_MODULE == 0:
+                out.append(f"local Part{k // IN_MODULE + 1} = {{}}")
+            out.append(self.function(f"Part{k // IN_MODULE + 1}.work{k + 1}" if modules else f"work{k + 1}"))
+        fields = ["numbers = {}", "weights = {}", "record = {n = 1, m = 2, x = 0.5, y = 1.5, name = 'first'}", "counts = {}",
+                  f"objects = {{{', '.join(f'{c[0]}.new({k + 3})' for k, c in enumerate(self.classes))}}}"]
+        out.append(f"local state = {{{', '.join(fields)}}}\nfor i = 1, 64 do state.numbers[i] = i * 7 % 61 state.weights[i] = i * 0.125 end")
+        roots = [f for f in self.functions if f[0] not in self.called]
+        out.append("local sum, real = 0, 0.0")
+        groups = [roots[k: k + 20] for k in range(0, len(roots), 20)]
+        for k, group in enumerate(groups):
+            out.append(f"local function stage{k + 1}(round)")
+            for name, gives, kinds, _ in group:
+                given = [f"round * 0.25" if kind == "f" else self.dice.choice(["round", "round & 255", "sum & 1023"]) for kind in kinds] + self.passed()
+                call = f"{name}({', '.join(given)})"
+                out.append(f"sum = (sum * 31 + {call}) % 1000000007" if gives == "i" else f"real = real * 0.5 + {call}")
+            out.append("end")
+        out.append("for round = 1, rounds do")
+        out += [f"stage{k + 1}(round)" for k in range(len(groups))]
+        if self.classes:
+            out.append("for _, object in ipairs(state.objects) do sum = sum + object:size() end")
+        out.append('end\nprint(sum, string.format("%.6g", real))')
+        out.append('local check = 0\nfor i = 1, 64 do check = (check * 7 + state.numbers[i]) % 1000003 end\nprint(check, state.record.n, state.record.m)')
+        return "\n".join(out) + "\n"
+
+
+BARS = (0.5, 0.75, 0.75)
+WORK = 30e6                 # nanoseconds that a program runs at least where its speed is measured
+RUNS, STARTS = 5, 15
+
+
+def launched(program, rounds):
+    """Nanoseconds."""
+    status, took, _ = map(int, subprocess.run([HERE / "launch", str(NOWHERE), program, str(rounds)], capture_output=True, text=True, pass_fds=[NOWHERE]).stdout.split())
+    if status:
+        raise subprocess.SubprocessError(f"{program} {rounds} gave {status}")
+    return took
+
+
+def peak(program, rounds):
+    """KB. What `launched` says of it is that of its parent, where that had more."""
+    return int(subprocess.run([HERE / "peak", program, str(rounds)], capture_output=True, text=True, check=True).stdout)
+
+
+def prepared(cell):
+    size, level, seed = cell
+    file = HERE / f"{size}-{level}-{seed}.lua"
+    file.write_text(App(size, level, seed).text)
+    try:
+        both = llvm.made(file, HERE)
+        said = [subprocess.run([*map(str, command), "20"], capture_output=True, timeout=60) for command in ([ROOT / "target/quench", "--no-jit", file], [both[0]], [both[1]])]
+        for who, one in zip(("--no-jit", "quench", "LLVM"), said):
+            if one.returncode or one.stdout != said[0].stdout:
+                return cell, f"{who} gives {one.returncode}: {(one.stderr or one.stdout)[-150:]}"
+        return cell, both
+    except (subprocess.SubprocessError, OSError) as wrong:
+        return cell, str(wrong)[:300]
+
+
+def measured(both):
+    """Speed, memory and start, each as quench / LLVM, and what they are for quench and LLVM."""
+    rounds = 1
+    while (took := launched(both[0], rounds)) < WORK and rounds < 1 << 32:
+        rounds = max(rounds * 2, min(int(rounds * WORK * 1.1 / took), rounds * 50))
+    runs = [[launched(p, rounds) for p in both] for _ in range(RUNS)]
+    memory = [peak(p, rounds) for p in both]
+    starts = [[launched(p, 0) for p in both] for _ in range(STARTS)]
+    each = [(statistics.median(r[k] for r in runs) / 1e6, memory[k], statistics.median(s[k] for s in starts) / 1e6) for k in (0, 1)]
+    return [a / b for a, b in zip(*each)], each, rounds
+
+
+def board(options):
+    HERE.mkdir(parents=True, exist_ok=True)
+    for tool, source in (("launch", "bench/awfy/launch.c"), ("peak", "benches/peak.c")):
+        subprocess.run(["cc", "-O2", ROOT / source, "-o", HERE / tool], check=True)
+    # What Linux takes for a program that does nothing: nobody is below that.
+    (HERE / "nothing.s").write_text(".globl _start\n_start: mov $60, %eax\nxor %edi, %edi\nsyscall\n")
+    subprocess.run(["cc", "-nostdlib", "-static", HERE / "nothing.s", "-o", HERE / "nothing"], check=True)
+    llvm.build()
+    cells = [(size, level, options.seed) for size in options.sizes.split(",") for level in options.levels.split(",")]
+    with ThreadPoolExecutor(4) as pool:
+        ready = list(pool.map(prepared, cells))
+    met = [0, 0, 0]
+    print(f"{'size':<5} {'complexity':<10}  speed memory  start     ms: quench   LLVM    KB: quench   LLVM  start ms: quench  LLVM   bytes: quench     LLVM   rounds")
+    for (size, level, _), both in ready:
+        if isinstance(both, str):
+            print(f"{size:<5} {level:<10}  {both}")
+            continue
+        ratios, (ours, theirs), rounds = measured(both)
+        met = [n + (r <= bar) for n, r, bar in zip(met, ratios, BARS)]
+        print(f"{size:<5} {level:<10} {ratios[0]:6.2f} {ratios[1]:6.2f} {ratios[2]:6.2f} {ours[0]:14.1f} {theirs[0]:6.1f} {ours[1]:13.0f} {theirs[1]:6.0f} {ours[2]:16.3f} {theirs[2]:6.3f}"
+              f" {both[0].stat().st_size:14} {both[1].stat().st_size:8} {rounds:8}", flush=True)
+    print(f"a program that does nothing: start {statistics.median(launched(HERE / 'nothing', 0) for _ in range(STARTS * 3)) / 1e6:.3f} ms, {peak(HERE / 'nothing', 0)} KB")
+    print(f"met, of {len(cells)}: speed {met[0]}, memory {met[1]}, start {met[2]}")
+
+
+def main():
+    options = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    options.add_argument("--board", action="store_true")
+    options.add_argument("--seed", type=int, default=1)
+    options.add_argument("--sizes", default=",".join(LEVELS))
+    options.add_argument("--levels", default=",".join(LEVELS))
+    options.add_argument("one", nargs="*")
+    options = options.parse_args()
+    if options.board:
+        board(options)
+    else:
+        size, complexity, seed = options.one
+        print(App(size, complexity, seed).text, end="")
+
+
+if __name__ == "__main__":
+    main()

@@ -9,6 +9,10 @@ The inventory behind the goals: each benchmark is taken apart into algorithms, e
 - [bound.py](bound.py): what bounds a program where instructions stop to tell the time: work, chains of values, branches or memory. `benches/bound.py target/awfy/nbody.lua 1 250000`.
 - No benchmark is needed by [improve.py](improve.py), the loop that lets mix improve itself. Its programs come from the definition of Lua: [probes.py](probes.py). How far a
   program is from its limit, and which missing fact costs how much, [limit.py](limit.py) tells from its own run, and [lacks.py](lacks.py) from how it was made.
+- [llvm.py](llvm.py): the finished program against the same rows through LLVM. [llvm.qc](../qc/kit/llvm.qc) prints what mix leaves as LLVM IR, [rows.ll](../qc/kit/rows.ll) says what each row
+  means there, and `clang-20 -O3` makes the code. Both programs are the same image but for that. With `ALONE=1` LLVM gets the rows from before mix proves anything of the whole program.
+- [apps.py](apps.py): random Lua programs by size x complexity, XS to XXXL each, as people build them: modules, classes, data that stays. `apps.py --board` compares them through `llvm.py`:
+  time at most 0.5, memory and start at most 0.75.
 - [primitives.tsv](primitives.tsv): all algorithms, what one step of each is, and which programs share it. Each stands there once.
 - [unified-startup.md](unified-startup.md): Linux x86-64 profile and current validation for one shared Lua/JavaScript executable, including QX-precomputed snapshots, step tables, and the remaining image and projection gates.
 - [RICE.md](RICE.md): a reproducible priority queue for primitive and missing-probe work, with score inputs, workload coverage, and current Linux gate evidence.

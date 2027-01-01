@@ -1,0 +1,9 @@
+mode     program      start ms            x      run ms                x      peak KiB             x 
+permute-default ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/permute.lua start-ns=334965 limit=445053 remove=0 run-ns=11329376 limit=243481952 remove=0 rss-bytes=1695744 limit=857088 remove=838656
+permute-default ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit target/awfy/permute.lua start-ns=334965 limit=533739 remove=0 run-ns=11329376 limit=122331480.5 remove=0 rss-bytes=1695744 limit=2515968 remove=0
+permute-default init-rss-bytes=413696 limit=857088 remove=0
+default  permute         0.33 /    0.59  0.56 +       11.3 /   244.7 21.60 +       1656 /    1116  1.48 -
+default  start 0.56x, 1 of 1; speed 21.60x, 1 of 1; memory 1.48x, 0 of 1
+2 of 3 met
+
+# task-exit=0 workload=permute mode=default

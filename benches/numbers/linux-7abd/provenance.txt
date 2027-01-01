@@ -1,0 +1,13 @@
+Pinned source: `7abd366e31` (includes upstream `408d071c37`)
+Pinned Quench SHA-256: `91502fe4ca23c5e252104cb59807f7a38bb7826075ba0c64eb6a050be7a085a8`
+Pinned Quench size: 5,267,456 bytes
+Pinned QX SHA-256: `2c018a046a80e45a3545184b2451937c4cd7e560bbac76d117bbb1da678a35ba`
+Fixture SHA-256 values: [fixtures.sha256](fixtures.sha256)
+
+Lua references: Lua 5.5.0 at `/tmp/quench-runtimes/lua-5.5.0/src/lua`, LuaJIT 2.1.1737090214 at `/tmp/quench-runtimes/luajit/usr/bin/luajit`, and verified C++ programs under `/tmp/quench-runtimes/awfy-cpp-validation-final`.
+Lua protocol: CPU 1, nice 10, 15 starts and 3 runs per workload/mode, one bounded 58-second command per row. Raw per-mode logs are in [lua](lua); [combined](lua/combined) contains concatenated no-JIT/default source logs for regeneration.
+
+JavaScript references: Node v26.15.1 (latest stable from nodejs.org), QuickJS 2026-06-04 (latest official source at bellard.org), and Bun 1.5.0 (latest GitHub release). Native C references are under `/tmp/board-d13` and `/tmp/deltablue-native-{dynamic,static}`.
+JavaScript protocol: CPU 4, 3 runs per workload, one bounded 58-second command per row. Primary logs and valid-reference fallbacks are in [js](js).
+
+The separate [Earley-Boyer AOT override](js-aot-overrides/board-earley-boyer.log) adds verified dynamic/static C and Bun AOT references while preserving the partial primary log. Its 15-run timing sensitivity log is in [diagnostics](diagnostics/earley-boyer-15-sensitivity.log) and is not used in the normalized board.
