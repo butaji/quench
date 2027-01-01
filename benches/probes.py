@@ -50,7 +50,8 @@ WAYS = {
     "loop": lambda v, a, b: (f"local {v}, {v}_ = {a}, {b}", f"{v}, {v}_ = {v}_, {v}", v)}
 # Where the statements stand, as often as M says.
 PLACES = {"once": "{body}", "known loop": "for {a} = 1, {m} do\n{body}\nend", "known loops": "for {a} = 1, {m} do\nfor {b} = {a} + 1, {m} do\n{body}\nend\nend",
-          "counted loop": "for {a} = 1, n % 3 + 4 * {m} do\n{body}\nend", "call": "local function {a}_({a})\n{body}\nend\n{a}_(1)\n{a}_(i)"}
+          "counted loop": "for {a} = 1, n % 3 + {m} + 5 do\n{body}\nend",
+          "loop that adds": "local {a} = 2\nwhile {a} <= n % 3 + {m} + 5 do\n{body}\n{a} = {a} + i % 2 + 1\nend", "call": "local function {a}_({a})\n{body}\nend\n{a}_(1)\n{a}_(i)"}
 # ROUNDS DEPTH are its arguments. Valgrind maps the stack only where its pointer has been, and our code writes below that: so each program goes down there first.
 HEAD = """local n = tonumber((...)) or 9
 local function deep(n) if n > 0 then return 3 - deep(n - 1) end return 0 end
@@ -290,11 +291,13 @@ class Program:
         counting = [v for s in self.scope for v, k in s.items() if k == "round"]
         v = self.name()
         front, begin, text = WAYS[way](v, self.literal(kind), self.literal(also or kind))
-        text = text.replace("{round}", counting[-1] if counting else "i % 16 + 1")
+        text = text.replace("{round}", self.least(("", " - 1", " + 1"), lambda s: ((s, "index"),)).join((counting[-1], "")) if counting else "i % 16 + 1")
         if way == "caller":
             self.given.append(front)
         else:
             self.front += [front]
+            if kind == "integer" and way in ("element", "memory"):      # what holds it is a value as well
+                self.scope[0][v] = "list" if way == "element" else "record"
         if way == "loop":
             self.end.append(begin)
             self.shown.append(v)
