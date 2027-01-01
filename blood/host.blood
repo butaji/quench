@@ -47,7 +47,7 @@ fn VM.host(mut m: VM, id: u64, base: u64, count: u64) -> V fails { Fault } {
     match m.pool.ids.keys_view()[id] {
         "next" | "pairs" | "ipairs" | "ipairsaux" | "pack" | "unpack" | "concat" => m.table_host(id,base,count)?,
         "format" => { let s = m.format(base,count)?; intern(mut m.pool,s.clone()) },
-        "byte" | "char" | "len" | "sub" | "reverse" | "rep" | "find" | "match" => m.string_host(id,base,count)?,
+        "upper" | "lower" | "byte" | "char" | "len" | "sub" | "reverse" | "rep" | "find" | "match" => m.string_host(id,base,count)?,
         "require" => m.require_library(a)?,
         "collectgarbage" => m.collection(a)?,
         "gmatch" => m.gmatch(base,count)?,

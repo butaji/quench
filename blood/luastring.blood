@@ -93,6 +93,11 @@ fn VM.string_host(mut m: VM,id: u64,base: u64,count: u64) -> V fails { Fault } {
         "sub" => m.lua_slice(text,a,b,false)?,
         "byte" => m.lua_slice(text,a,b,true)?,
         "rep" => m.lua_repeat(text,a,b)?,
+        "upper" | "lower" => {
+            let upper = m.pool.ids.keys_view()[id] == "upper"
+            let result = ascii_case(m.pool.ids.keys_view()[text],upper)
+            intern(mut m.pool,result)
+        },
         "reverse" => {
             let raw = lua_decode(m.pool.ids.keys_view()[text])
             let bytes = std.bytes.Bytes.into_vec(move raw)
@@ -104,7 +109,7 @@ fn VM.string_host(mut m: VM,id: u64,base: u64,count: u64) -> V fails { Fault } {
     }
 }
 
-const STRING_METHODS: [str;11] = ["gmatch","gsub","find","match","char","byte","sub","rep","reverse","len","format"]
+const STRING_METHODS: [str;13] = ["upper","lower","gmatch","gsub","find","match","char","byte","sub","rep","reverse","len","format"]
 
 fn VM.string_library(mut m: VM) -> V fails { Fault } {
     let lib = m.table()
@@ -128,8 +133,18 @@ fn VM.string_method(m: VM,id: u64) -> V fails { Fault } {
         return m.get(lib,.Text(id))?
     }
     // A program without access to the library cannot observe its table.
-    for name in STRING_METHODS {
-        if m.pool.ids.keys_view()[id] == name { return .Host(id) }
+    if string_builtin(m.pool.ids.keys_view()[id]) { .Host(id) } else { .Nil }
+}
+
+// The C locale changes only ASCII, so high bytes of the encoded string
+// can be copied directly without a decode/encode round trip.
+fn ascii_case(text: str,upper: bool) -> str {
+    let out = std.bytes.Bytes.with_capacity(text.len())
+    let source: u8 = if upper { 'l' } else { 'u' }
+    for i in 0..text.len() {
+        let b = text.byte(i)
+        out.push_byte(if lua_class(source,b) { b ^ 32 } else { b })
     }
-    .Nil
+    let .Ok(s) = try std.bytes.Bytes.into_str(move out) else { assert false; return "" }
+    s
 }

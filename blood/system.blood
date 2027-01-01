@@ -92,6 +92,7 @@ pub fn build() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
     let projector = projection_source()
     projector.push(registry_source())
     projector.push(identity_source())
+    projector.push(class_source())
     let bundle = bundle_source(lookup,projector)?
     std.sys.Fs.make_dir_all(dir)?
     for file in files {
@@ -199,5 +200,26 @@ fn identity_source() -> str {
         out.push("},\n")
     }
     out.push("_ => {}\n}\n.Apply\n}\n")
+    out
+}
+
+// Factor the identity rows out of the full byte relation. An escape
+// whose only accepted byte is itself needs no set or membership test.
+fn class_source() -> str {
+    let out = "fn class_set(code: u8) -> Option<LuaSet> {\nmatch code {\n"
+    for i in 0..256 {
+        let .Some(set) = class_definition(i.to_u8()) else { continue }
+        let b = set.bits
+        out.push("$i => .Some(LuaSet { bits: [${b[0]},${b[1]},${b[2]},${b[3]}] }),\n")
+    }
+    out.push("_ => .None\n}\n}\n")
+    let a = Staging {}
+    let language = Interpreter { term: a.classifier() }
+    let compiler = a.compiler_for(language)
+    let methods = Cases {}
+    for name in STRING_METHODS { methods.add(name,"true") }
+    out.push("fn string_builtin(name: str) -> bool {\n")
+    out.push(methods.emit(mut a,compiler,"name","false"))
+    out.push("}\n")
     out
 }

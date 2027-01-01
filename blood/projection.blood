@@ -19,3 +19,10 @@ fn builtin_slot(name: str,js: bool) -> Option<(u64,u64)> {
 }
 
 fn Definition.identity(d: Definition) -> Reduction { d.reference_identity() }
+
+fn class_set(code: u8) -> Option<LuaSet> { class_definition(code) }
+
+fn string_builtin(name: str) -> bool {
+    for candidate in STRING_METHODS { if candidate == name { return true } }
+    false
+}

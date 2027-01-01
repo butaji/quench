@@ -29,6 +29,18 @@ fn lua_class(code: u8,b: u8) -> bool {
     hit != (code < 'a')
 }
 
+fn class_definition(code: u8) -> Option<LuaSet> {
+    let set = LuaSet {}
+    let identity = true
+    for i in 0..256 {
+        let b = i.to_u8()
+        let hit = lua_class(code,b)
+        if hit { set.include(b) }
+        if hit != (code == b) { identity = false }
+    }
+    if identity { .None } else { .Some(set) }
+}
+
 fn read_lua_set(p: [u8],mut pos: u64) -> LuaSet fails { Fault } {
     if pos == p.len() || p[pos] != '[' { fail Fault { message: "missing '[' after '%f' in pattern" } }
     pos += 1
@@ -40,7 +52,9 @@ fn read_lua_set(p: [u8],mut pos: u64) -> LuaSet fails { Fault } {
         if first == '%' && pos < p.len() {
             let code = p[pos]
             pos += 1
-            for n in 0..256 { if lua_class(code,n.to_u8()) { set.include(n.to_u8()) } }
+            if class_set(code) is .Some(member) {
+                for i in 0..set.bits.len() { set.bits[i] |= member.bits[i] }
+            } else { set.include(code) }
         } else if pos+1 < p.len() && p[pos] == '-' && p[pos+1] != ']' {
             for n in first.to_u64()..p[pos+1].to_u64()+1 { set.include(n.to_u8()) }
             pos += 2
@@ -51,7 +65,7 @@ fn read_lua_set(p: [u8],mut pos: u64) -> LuaSet fails { Fault } {
 }
 
 @derive(Copy)
-enum LuaAtom { Any, Literal(u8), Class(u8), Set(u64) }
+enum LuaAtom { Any, Literal(u8), Set(u64) }
 @derive(Copy)
 enum LuaStep {
     Consume(LuaAtom,u8), End, Open(u64), Close(u64), Reference(u64), Balance(u8,u8), Frontier(u64)
@@ -93,7 +107,11 @@ fn LuaPattern.escape(mut program: LuaPattern,p: [u8],mut pos: u64) fails { Fault
             fail Fault { message: "invalid capture index %$n" }
         }
         program.code.push(.Reference(n-1))
-    } else { program.atom(.Class(code),p,mut pos) }
+    } else if class_set(code) is .Some(set) {
+        let n = program.sets.len()
+        program.sets.push(set)
+        program.atom(.Set(n),p,mut pos)
+    } else { program.atom(.Literal(code),p,mut pos) }
 }
 
 fn LuaPattern.compile_pattern(mut program: LuaPattern,p: [u8]) fails { Fault } {
@@ -131,7 +149,7 @@ fn LuaPattern.compile_pattern(mut program: LuaPattern,p: [u8]) fails { Fault } {
 fn LuaPattern.accepts(program: LuaPattern,atom: LuaAtom,b: u8) -> bool {
     match atom {
         .Any => true, .Literal(c) => c == b,
-        .Class(code) => lua_class(code,b), .Set(n) => program.sets[n].has(b)
+        .Set(n) => program.sets[n].has(b)
     }
 }
 
