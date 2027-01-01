@@ -1,0 +1,12 @@
+Pinned source: `0ffacc107b59fbccefe99dbef74ef7ecc602c2b1`
+Pinned Quench: SHA-256 `504304f48eac34e462ea3fda72acb2feb8272630bb530d0545375f400850d937`, 5,365,760 bytes.
+Pinned QX: SHA-256 `728095e3b02829babd96a0588d35f561438f02796003ef0d8bbca405afc34182`, 585,728 bytes.
+Fixture checksums are in [fixtures.sha256](fixtures.sha256).
+
+Lua references are Lua 5.5.0 (`/tmp/quench-runtimes/lua-5.5.0/src/lua`), LuaJIT 2.1.1737090214 (`/tmp/quench-runtimes/luajit/usr/bin/luajit`), and verified C++ programs under `/tmp/quench-runtimes/awfy-cpp-validation-final`. The Lua protocol used CPU 1, nice 10, 15 starts and 3 runs per workload/mode, with one 58-second timeout per workload/mode command. The 42 Lua task commands all exited 0. Combined mode logs are in [lua](lua); AOT logs are in [lua-aot](lua-aot). Separate source logs remain in `/tmp/board-0ffacc/lua/{no-jit,default,aot}`.
+
+JavaScript references are Node v26.15.1, QuickJS 2026-06-04, and Bun 1.5.0, from `/tmp/js-runtimes-9bf7`. The JS protocol used CPU 4 and 3 runs per workload, with one 58-second timeout per command. Native references are under `/tmp/board-d13` and `/tmp/deltablue-native-{dynamic,static}`. The primary logs are in [js](js); the verified Earley-Boyer native C and Bun AOT comparison is in [js-aot-overrides](js-aot-overrides).
+
+The primary JS logs retain partial and missing reference failures. Crypto no-JIT/default lack a verified Bun reference; Crypto AOT has no usable references; DeltaBlue AOT retains its Bun failure alongside native C; RegExp AOT lacks native C. Earley-Boyer's primary log lacks native C, so the separate override supplies verified dynamic/static C and Bun AOT while preserving the primary log. No missing reference is credited as a pass.
+
+Fixture generation used `bench/awfy/bundle` in the pinned 0ffacc worktree. The measured executable was copied from the pushed main image and rehashed before timing. Reference inputs and user gates match the linux-7abd protocol.

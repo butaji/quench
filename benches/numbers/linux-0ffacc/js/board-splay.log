@@ -1,0 +1,24 @@
+   [81ms]  bundle  1 module
+   [40ms]   check  691 lines
+  [263ms] compile  /tmp/board-0ffacc/src/target/tmpwriy05uq/splay.bun-aot  71.0 MB
+         build id  27fddc33fe16c54894f454a5c16a02ed
+splay no-jit ok run 94.58 ms
+splay-js-no-jit ref1 /tmp/js-runtimes-9bf7/node/bin/node --jitless start-ns=840667 limit=11154344.25 remove=0 run-ns=59291597 limit=60472962 remove=0 rss-bytes=38133760 limit=29200384 remove=8933376
+splay-js-no-jit ref2 /tmp/js-runtimes-9bf7/quickjs/qjs start-ns=840667 limit=885696.75 remove=0 run-ns=59291597 limit=187041337.5 remove=0 rss-bytes=38133760 limit=37382144 remove=751616
+splay-js-no-jit ref3 env BUN_JSC_useJIT=0 /tmp/js-runtimes-9bf7/bun/bun-linux-x64/bun start-ns=840667 limit=3810070.5 remove=0 run-ns=59291597 limit=72541190.5 remove=0 rss-bytes=38133760 limit=11219968 remove=26913792
+splay-js-no-jit init-rss-bytes=417792 limit=11219968 remove=0
+splay default ok run 58.27 ms
+splay-js-default ref1 /tmp/js-runtimes-9bf7/node/bin/node start-ns=579383 limit=12695208 remove=0 run-ns=60699328 limit=50927670 remove=9771658 rss-bytes=38842368 limit=31149056 remove=7693312
+splay-js-default ref2 /tmp/js-runtimes-9bf7/bun/bun-linux-x64/bun start-ns=579383 limit=3656510.25 remove=0 run-ns=60699328 limit=33737999 remove=26961329 rss-bytes=38842368 limit=13908992 remove=24933376
+splay-js-default body-run-ns=60119945 limit=33737999 remove=26381946
+splay-js-default init-run-ns=579383 limit=33737999 remove=0
+splay-js-default init-rss-bytes=557056 limit=13908992 remove=0
+splay aot ok first 10.79 ms build 0.178 s
+splay aot start 0.104 ms run 10.840 ms peak 24840 KiB image 140128 bytes
+splay-js-aot ref1 /tmp/board-d13/splay-dynamic start-ns=104297 limit=784001.25 remove=0 run-ns=10840034 limit=10813262.5 remove=26771.5 rss-bytes=25436160 limit=28213248 remove=0
+splay-js-aot ref2 /tmp/board-d13/splay-static start-ns=104297 limit=251463.75 remove=0 run-ns=10840034 limit=8321463 remove=2518571 rss-bytes=25436160 limit=27644928 remove=0
+splay-js-aot ref3 /tmp/board-0ffacc/src/target/tmpwriy05uq/splay.bun-aot start-ns=104297 limit=1493580.75 remove=0 run-ns=10840034 limit=15610506.5 remove=0 rss-bytes=25436160 limit=34907136 remove=0
+splay-js-aot body-run-ns=10735737 limit=8321463 remove=2414274
+splay-js-aot init-run-ns=104297 limit=8321463 remove=0
+
+# task-exit=1 workload=splay

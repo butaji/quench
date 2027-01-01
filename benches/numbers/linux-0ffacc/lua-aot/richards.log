@@ -1,0 +1,9 @@
+mode     program      start ms            x      run ms                x      peak KiB             x 
+richards-aot ref1 /tmp/quench-runtimes/awfy-cpp-validation-final/richards start-ns=77487 limit=602940.75 remove=0 run-ns=34038214 limit=21414697 remove=12623517 rss-bytes=393216 limit=1179648 remove=0
+richards-aot body-run-ns=33960727 limit=21414697 remove=12546030
+richards-aot init-run-ns=77487 limit=21414697 remove=0
+aot      richards        0.08 /    0.80  0.10 +       34.0 /    42.8  1.26 -        384 /    1536  0.25 +
+aot      start 0.10x, 1 of 1; speed 1.26x, 0 of 1; memory 0.25x, 1 of 1
+2 of 3 met
+
+# task-exit=0 workload=richards mode=aot
