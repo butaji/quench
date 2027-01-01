@@ -150,7 +150,6 @@
 ;; Two or four words at once, that many words behind MEMORY. vmovdqu: 0x6f from memory, 0x7f to it.
 (def (at-once op words behind)
   (let (disp (load8 MEMORY 24)) (store8 MEMORY 24 (+ disp (* 8 behind))) (vmem-as (if (= words 4) 0x7e 0x7a) op FLOATS) (store8 MEMORY 24 disp)))
-(def WIDEST 4)
 (def (print-zeros a n count i)
   (let (words (if (>= count 4) 4 2))
     (choose-address a n i 0)
@@ -470,8 +469,6 @@
   (do
       ;; rax goes from the old top to the new one:  l: vmovdqu [rax], ymm0; add rax, 32; cmp rax, r15; jb l
       (b 0x72) (b -13) (put-text) (rr 0x3b RAX R15) (ri 0 RAX 32) (b 0xc5) (b 0xfe) (b 0x7f) (b 0) (put-text) (vrr 1 1 0 0xef FLOATS FLOATS FLOATS)))
-
-(def (fixed-update i stop) 0)
 
 ;; What fills BYTES is stored, N at a time, while more than MORE come behind. RDX is where the next one lies.
 (def (fill-round n bytes more)
