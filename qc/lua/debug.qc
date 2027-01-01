@@ -223,6 +223,12 @@
 (rare (by-method?)
   (let (fr (if (telling?) (told-word T-FRAME) (val 0)))
     (and (!= fr 0) (of-c? (loadv fr FR-CALLED)) (let (n (level-name (list-2 fr (int-word 1)))) (and (!= n 0) (= (str-byte n 0) 'm') (= (str-byte n 2) 't') (= (str-byte n 3) 'h'))))))
+;; Has the library got argument I, which it found to be nil? Only a text that tells knows it; of any other a nil that somebody gave is far more likely. What `pcall`
+;; calls gets what stands behind itself, or behind the handler.
+(rare (was-given? i)
+  (let (fr (if (telling?) (told-word T-FRAME) (val 0)))
+    (or (= fr 0) (not (of-c? (loadv fr FR-CALLED)))
+        (<= (+ i (if (calls-c? fr) (+ 1 (= (number-of (loadv fr FR-CALLED)) lib-xpcall)) 0)) (let (l (kept fr FR-ARGS)) (if (= l 0) 0 (list-count l)))))))
 ;; Is this one of the library that has called another of it, which then is the one at fault?
 (def (calls-c? (fr val)) (of-c? (loadv fr FR-GUARDED)))
 
