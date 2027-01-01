@@ -1,0 +1,3 @@
+DeltaBlue native-only supplemental AOT measurement from /tmp/board-f64/js/board-deltablue-native.log.
+The normalizer uses the native references present in ../js/board-deltablue.log
+and marks missing Bun AOT as partial; this file is not a separate workload.

@@ -1,0 +1,6 @@
+mode     program      start ms            x      run ms                x      peak KiB             x
+queens-default ref1 /tmp/quench-runtimes/luajit/usr/bin/luajit target/awfy/queens.lua start-ns=163487 limit=503040.75 remove=0 run-ns=18495407 limit=21840610.5 remove=0 rss-bytes=2887680 limit=1256448 remove=1631232
+queens-default init-rss-bytes=798720 limit=1256448 remove=0
+default  queens          0.16 /    0.67  0.24 +       18.5 /    43.7  2.36 +       2820 /    1636  1.72 -
+default  start 0.24x, 1 of 1; speed 2.36x, 1 of 1; memory 1.72x, 0 of 1
+2 of 3 met

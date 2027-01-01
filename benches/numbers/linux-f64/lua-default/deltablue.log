@@ -1,0 +1,5 @@
+mode     program      start ms            x      run ms                x      peak KiB             x
+deltablue-default ref1 /tmp/quench-runtimes/luajit/usr/bin/luajit target/awfy/deltablue.lua start-ns=488947 limit=892893.75 remove=0 run-ns=101477319 limit=120591618.5 remove=0 rss-bytes=31342592 limit=40104960 remove=0
+default  deltablue       0.49 /    1.19  0.41 +      101.5 /   241.2  2.38 +      30608 /   52220  0.59 +
+default  start 0.41x, 1 of 1; speed 2.38x, 1 of 1; memory 0.59x, 1 of 1
+3 of 3 met

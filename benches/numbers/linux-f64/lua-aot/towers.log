@@ -1,0 +1,7 @@
+mode     program      start ms            x      run ms                x      peak KiB             x
+towers-aot ref1 /tmp/quench-runtimes/awfy-cpp-validation-final/towers start-ns=76505 limit=609927.75 remove=0 run-ns=7970738 limit=4149932.5 remove=3820805.5 rss-bytes=393216 limit=1179648 remove=0
+towers-aot body-run-ns=7894233 limit=4149932.5 remove=3744300.5
+towers-aot init-run-ns=76505 limit=4149932.5 remove=0
+aot      towers          0.08 /    0.81  0.09 +        8.0 /     8.3  1.04 -        384 /    1536  0.25 +
+aot      start 0.09x, 1 of 1; speed 1.04x, 0 of 1; memory 0.25x, 1 of 1
+2 of 3 met
