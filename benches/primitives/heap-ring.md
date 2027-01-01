@@ -23,7 +23,7 @@ The rejected Linux `HEADROOM` calibration trial and its retained board evidence 
 
 ## High-survival fill-window trial (rejected)
 
-On the private `0150598357` build, I changed only Linux `FILLING` from 1 to 0. The `heap-budget` high-survival branch normally lets a majority-live collection allocate another half of its live set before collecting again. This trial removes that extra half.
+On the private `0150598357` build, I changed only Linux `FILLING` from 1 to 0. The `heap-budget` growth branch adds another half of the live set only when the collection is growing, `made > HEADROOM`, `live > made`, and `freed * 8 < made` (less than one eighth of `made` was reclaimed). This trial removes that extra half.
 
 The 100,000-step ring continued to print `969772176` in C, AOT, default, and no-JIT. Five interleaved peak-RSS runs showed no material ring change: C 1,036–1,040 KiB, Lua AOT 2,656–2,660 KiB, default 5,260 KiB, and no-JIT 3,980–3,984 KiB. `benches/round.py` instruction slopes were unchanged: Lua 144.83 AOT, 481.43 default, and 809.88 no-JIT per step; JS 275.09, 396.02, and 837.58.
 
