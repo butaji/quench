@@ -16,6 +16,7 @@
 (def R-CHAR-BACK 18) (def R-SET-BACK 19) (def R-REP-BACK 20) (def R-BACK-BACK 21) (def R-UNSET 22)   ; the reading kinds of a lookbehind, read from right to left
 (def RE-NODE 16) (def RE-SET-NODE 48)   ; a set has a bit for each byte behind it
 (def RE-NAMES-BIT 1024)   ; in the program's raw word: some group has a name
+(def RE-FIXED-BIT 2048)   ; in the program's raw word: single required byte (off in bits 12..15, byte in bits 16..23)
 
 (def (re-cs g) (load8 (+ RE-CAPS (<< g 4)) 0))
 (def (re-ce g) (load8 (+ RE-CAPS (<< g 4)) 8))
@@ -275,6 +276,15 @@
             (go (+ set RE-SET-NODE) (- far 1)))))))
 ;; How many places say most: one more place lets go one farther, unless the byte is in its set. In 256ths, as if each byte came equally often.
 (def (re-width set) (rec go (k 0 n 0) (if (= k 4) n (go (+ k 1) (+ n (popcount (load8 (+ set RE-NODE (<< k 3)) 0)))))))
+(def (re-only-byte set)
+  (let (w0 (load8 (+ set RE-NODE) 0) w1 (load8 (+ set RE-NODE) 8)
+        w2 (load8 (+ set RE-NODE) 16) w3 (load8 (+ set RE-NODE) 24))
+    (if w0 (ctz w0) w1 (+ 64 (ctz w1)) w2 (+ 128 (ctz w2)) (+ 192 (ctz w3)))))
+(def (re-fixed-byte least)
+  (rec go (k 0)
+    (if (>= k least) 0
+      (= (re-width (re-ahead-at k)) 1) (| RE-FIXED-BIT (<< k 12) (<< (re-only-byte (re-ahead-at k)) 16))
+      (go (+ k 1)))))
 (def (re-best-places least)
   (rec go (k 0 far 0 best 0 most 512)
     (if (= k least) best
@@ -306,10 +316,11 @@
             least (if (or least here) least
                     (do (store8 RE-ANCHOR 0 1) (let (l (re-ahead code 1 end)) (if (not l) (store8 RE-ANCHOR 0 0)) l)))
             anc (load8 RE-ANCHOR 0) _ (store8 RE-ANCHOR 0 0) table end
-            best (if (> anc 1) 0 (re-best-places least))
+            fixed (if (> anc 1) 0 (re-fixed-byte least))
+            best (if (or (> anc 1) fixed) 0 (re-best-places least))
             tail (if best 256 0) many (- end head)
             places (if best best (> least 0)))
-        (store8 head 0 (| (load8 RE-NG 0) (<< (| (if places (| places (<< (>> anc 1) 8)) 0) (if (load8 RE-NAME-COUNT 0) RE-NAMES-BIT 0)) 32))) (store8 head 8 flags)
+        (store8 head 0 (| (load8 RE-NG 0) (<< (| fixed (if places (| places (<< (>> anc 1) 8)) 0) (if (load8 RE-NAME-COUNT 0) RE-NAMES-BIT 0)) 32))) (store8 head 8 flags)
         (copy (+ head RE-NODE) (+ RE-AHEAD RE-NODE) 32)
         (if best (re-jumps table best))
         (let (t (string-room (+ many tail) own)) (do (copy (+ (int t) BYTES) head many) (copy (+ (int t) BYTES many) table tail) (if (not own) (re-literal t)) t))))))
@@ -448,7 +459,12 @@
     (rec go (sp from)
       ;; the next place from SP on where a match can begin, or -1
       (let (sp (let (raw (load4 head 4) places (& raw 255))
-                 (if (> places 1)
+                 (if (& raw RE-FIXED-BIT)
+                   (let (off (& (>> raw 12) 15) c (& (>> raw 16) 255) at (+ sp off))
+                     (if (>= at sl) -1
+                       (let (p (re-first s at sl c))
+                         (if (< p sl) (- p off) -1))))
+                   (> places 1)
                    (let (jumps (- (+ head (load4 head -8)) 256))
                      (rec skip (p (+ sp (- places 1))) (if (>= p sl) -1 (let (far (load1 jumps (load1 s p))) (if far (skip (+ p far)) (- p (- places 1)))))))
                    (or (not places) (and (& raw 256) (= sp 0))) (if (> sp sl) -1 sp)
