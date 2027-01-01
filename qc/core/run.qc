@@ -172,7 +172,7 @@
         (if (feeds pc (+ pc ROW) 2) (past (+ pc ROW) f at (ways-of pc f at op x y z))
             (do (put-result op pc at x y z) (run-part (+ pc ROW) at f)))))))
 ;; The row at PC in full, where its operation wasn't the usual one.
-(ahead (found-out (pc place) op then (x val) (y val) at (held val))
+(rare (found-out (pc place) op then (x val) (y val) at (held val))
   (do (store8 (reg-slot at (row-d pc)) 0 (op-at pc op x y (val 0))) (held-stored then (+ pc ROW) at held)))
 ;; HOW: the operation, and above it LIVE. Nobody reads a count of what is still to come but mix.
 (def (run-row (pc place) ops how at (f place) to (last val) (held val))
