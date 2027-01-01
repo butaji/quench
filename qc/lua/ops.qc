@@ -66,8 +66,10 @@
     (if (or (not JS) (>= (int-of a) 0)) (let (r (mod-of (int-of a) (int-of b))) (if JS (int-word r) (int-val r)))
       (let (r (% (int-of a) (int-of b))) (if (= r 0) (js-mod-other a b) (int-word r))))
     JS (js-mod-other a b)
+    (float-among? a b) (num-val (float-mod (to-num a) (to-num b)))
     (arith-here A-MOD a b)))
-(def (lua-pow (a val) (b val)) val (if JS (num-val (power-of (as-float a) (as-float b))) (arith-here A-POW a b)))
+(def (float-among? (a val) (b val)) (if (float? a) (number? b) (float? b) (number? a) 0))
+(def (lua-pow (a val) (b val)) val (if (or JS (float-among? a b) (ints? a b)) (num-val (power-of (if JS (as-float a) (to-num a)) (if JS (as-float b) (to-num b)))) (arith-here A-POW a b)))
 (def (lua-idiv (a val) (b val)) val
   (if (and (ints? a b) (!= (int-of b) 0) (!= (int-of b) -1)) (int-val (idiv-of (int-of a) (int-of b))) (arith-here A-IDIV a b)))
 (def (lua-band (a val) (b val)) val (bitwise A-BAND a b))
