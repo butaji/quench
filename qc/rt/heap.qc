@@ -323,11 +323,12 @@
 (rare (all-parted compiles)
   (let (rows (load8 (fn 1) 40) far (load8 (fn 1) 48) near (- far (load4 (fn 1) 60)) by (if compiles (<< 1 14) PAGE))
     (if rows
-      (do (small-pieces 1) (mapped-by near far by) (code-away) (mapped-by (fn FIRST-OWN) (fn (made)) by) (mapped-by (pointer (+ (table) TABLE)) (load8 LIBRARY 16) by)))))
+      (do (small-pieces 1) (mapped-by near far by) (code-away) (mapped-by (fn FIRST-OWN) (fn (made)) by) (mapped-by (pointer (+ (table) TABLE)) (load8 LIBRARY 16) by)
+          (mapped-by far (load8 (fn 1) 16) (<< 1 14))))))
 ;; The rows are parted when the first function gets hot: many runs end before.
 (rare (rows-parted)
   (let (rows (load8 (fn 1) 40) far (load8 (fn 1) 48))
-    (if rows (do (store8 (fn 1) 40 0) (mapped-by rows (- far (load4 (fn 1) 60)) PAGE) (mapped-by far (load8 (fn 1) 16) (<< 1 14)) (mapped-by (load8 (fn 1) 16) (+ far (load4 (fn 1) 56)) PAGE)))))
+    (if rows (do (store8 (fn 1) 40 0) (mapped-by rows (- far (load4 (fn 1) 60)) PAGE) (mapped-by (load8 (fn 1) 16) (+ far (load4 (fn 1) 56)) PAGE)))))
 (closed (collect want)
   (only-at-run)
   (rec go (i (load8 SOON-NOTED 0))
