@@ -175,16 +175,24 @@ target/spill
 # A number that is used as an address, one that an address becomes on its way through a room, and a number as a value of the language.
 mixed() {
     printf '(use "core/rows.qc") %s\n' "$2" >target/mixed.qc
-    if target/qx ../target/mixed.qc target/mixed >target/mixed.log 2>&1; then exit 1; fi
+    if target/qx "${3+$3/../}../target/mixed.qc" target/mixed >target/mixed.log 2>&1; then exit 1; fi
     grep -q "$1" target/mixed.log
 }
 mixed 'rooms exceed their arena' '(room HUGE (<< 1 31)) (def (main sp) 0)'
 mixed 'an address meets a number' '(def (main sp) (load8 (<< (load8 sp 0) 3) 0))'
 mixed 'an address meets a number' '(room AT 8) (def (at) (load8 AT 0)) (def (main sp) (do (store8 AT 0 (own-of sp)) (>> (at) 3))) (def (own-of p) (+ p (load8 p 0)))'
 # One place ends facts, one asks: who does it by hand is refused, in mix itself too.
-mixed 'only others may do this in breach' '(only (note! AT) ends) (room AT 8) (def (note! p v) (store8 p 0 v)) (def (ends v) (note! AT v)) (def (breach v) (note! AT v)) (def (main sp) (do (ends 1) (breach 2)))'
+mixed 'breach: only others may do this' '(room AT 8) (only (note! AT) ends) (def (note! p v) (store8 p 0 v)) (def (ends v) (note! AT v)) (def (breach v) (note! AT v)) (def (main sp) (do (ends 1) (breach 2)))'
 for breach in '(note! FLOOR 0)' '(put 2 0 0 0)' '(put 3 0 0 0)'; do
-    mixed 'only others may do this in breach' "(use \"core/read.qc\") (use \"mix/mix.qc\") (own \"print/$host-live.qc\") (def (breach) $breach) (def (main sp) (breach))"
+    mixed 'breach: only others may do this' "(use \"core/read.qc\") (use \"mix/mix.qc\") (own \"print/$host-live.qc\") (def (breach) $breach) (def (main sp) (breach))"
+done
+# What a layer may name and change: mix names nothing of the runtime, neither its rooms nor what writes them, and nobody changes what is no `given` of mix.
+runtime="(def JS 0) (def HEARS 0) (own \"print/$host-live.qc\") (use \"lua/compiler.qc\") (def (main sp) (breach))"
+mixed 'HEAP is of a layer behind' "$runtime (def (breach) (store8 HEAP 0 0))" mix
+mixed 'HEAP is of a layer behind' "$runtime (def MINE HEAP) (def (breach) (load8 MINE 0))" mix
+mixed 'collect is of a layer behind' "$runtime (def (breach) (collect 0))" mix
+for breach in '(store8 LOOPS 0 1)' '(let (p LOOPS) (load8 p 0))' '(clear-bytes LOOPS 8)'; do
+    mixed 'a room of another layer is only read' "(use \"core/read.qc\") (use \"mix/mix.qc\") (def (breach) $breach) (def (main sp) (breach))" lua
 done
 mixed 'an argument has another type' '(def (word (v val)) (int v)) (def (main sp) (word (load8 sp 0)))'
 # Only mix makes a result: what is printed is no number, no place in a program, and nothing that another function calls one.
@@ -214,6 +222,7 @@ build ../target/goals.qc target/check-goals
 target/check-goals
 (
 target/jones
+target/jones tests/lua.lua
 reject() {
     if target/jones reject "$1" 2>target/reject.log; then exit 1; fi
     grep -qx "$2" target/reject.log

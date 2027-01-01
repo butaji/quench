@@ -237,6 +237,17 @@
     (store8 r 24 (load8 ROWS-DONE 0)) (store8 r 32 (fn-count (fn body)))
     (store8 r 40 (emit-checked body p))
     (check (= (sys 1 1 r 48) 48) "cannot record projection\n")))
+;; PURE: what mix makes of a function depends on that and its facts alone. So MAKE gives the same rows for each of N functions, whatever was mixed since, in the other order.
+(def (rows-sum f)
+  (rec go (i 0 h (mingled (fn-lo f) (fn-hi f)))
+    (if (= i (fn-count f)) h
+      (let (r (row-at (fn-rows f) i)) (go (+ i 1) (mingled (* h 33) (if (= (row-op r) O-CONST) (load8 (+ (fn-constants f) (* 8 (pool-place r))) (row-d r)) (load8 r 0))))))))
+(def (opened-sum n) (if (fn-rows (fn n)) (let (mark (load8 OWN-AT 0) x (own FN) sum (do (forms-opened n x) (rows-sum x))) (do (store8 OWN-AT 0 mark) sum))))
+(def (bound-sum n) (rows-sum (fn (mix (fn execute) (int (fn n))))))
+(def (check-pure make first n)
+  (let (sums (own (* 8 n)))
+    (rec go (k 0) (if (< k n) (do (store8 (nth sums k) 0 (call make (+ first k))) (go (+ k 1)))))
+    (rec go (k (- n 1)) (if (>= k 0) (do (check (= (load8 (nth sums k) 0) (call make (+ first k))) "P1 differs in another order\n") (go (- k 1)))))))
 ;; Compare the two projections for every parsed function.
 (def (check-file name measure)
   (let (first (made) last (file-parsed (c-text name) (val 0)) entry (fn execute))
@@ -252,6 +263,7 @@
               (if measure (record-body (- i first) b p body) (emit-checked body p))
               (check (same-body body (mix entry (int p))) "P1 differs from generated code\n")
               (go (+ i 1))))))
+      (check-pure bound-sum first (- (+ last 1) first))
       (if b (budget 0)))))
 ;; The dynamic recursion cannot unfold. Binding must reject a residual call.
 (def (stuck pc x) (spin x pc))
@@ -455,6 +467,7 @@
       (check (same-body (project (fn probe) 10) direct) "common base proof failed\n")
       (check (same-body n direct) "Jones mismatch\n")
       (check (and (= (fn-lo (fn n)) 3) (= (fn-hi (fn n)) 53)) "GPC mismatch\n")))
+  (check-pure opened-sum STEPS STEP-COUNT)
   (check-guards)
   (check (and (default-blocks B-THREADS) (default-blocks B-CLOSE) (not (default-blocks B-REGION))) "open program blocks\n")
   (let (saved (load8 NEEDED-BLOCKS 0) unknown (load8 GIVEN-UP 0))

@@ -537,6 +537,7 @@
 ;; A note: the place behind the token that it is for 4, what it is 4, the next note of the body 4, the line 4.
 (def NOTES-SIZE (<< 1 26))
 (room NOTES NOTES-SIZE) (room NOTES-END 8)
+(def (js-read-from p) (store8 NOTES-END 0 0) (store8 SOURCE-AT 0 p) (clear-wide FUNCTION-ENDS 4096))
 (def NAMES-VAR 1) (def NAMES-OWN 2) (def NAMES-INNER 3) (def NAMES-FUNCTION 4) (def NAMES-ARGUMENTS 5)
 ;; What the bodies name, all together: a bit for each hash. A variable of the script that none of them names needs no field, it lives in a register.
 (room TOP-USED 512)
