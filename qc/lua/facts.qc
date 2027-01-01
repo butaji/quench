@@ -1508,14 +1508,14 @@
   (at-large s)
   (put-under s (int (js-length)) joins-length 0))
 (closed (js-list-used p t i n f)
-  (let (s (seen-what (argument t i 1)))
+  (let (s (seen-what (argument t i 1))
+        sized (and (= f js-new-array) (= n 2) (let (a (argument t i 2)) (or (formed a) (range a AT-HAND -1) (number-seen? a)))))
     (told-apart s)   ; the library asks for its list
     (length-may-change s)
     (if (!= f js-new-array) (each-of s not-distinct 0))
-    (each-of s any-key-of 0)   ; also of an array with a size: it gets a list with room for that, so none stands in the table
+    (if (not sized) (each-of s any-key-of 0))
     (if (or (= f js-pop) (= f js-cut)) (do (put-under s ELEMENT joins-nil 0) (joins-nil p 0) (if (= f js-pop) (join-under! p s ELEMENT)))
-      (and (= f js-new-array) (= n 2) (let (a (argument t i 2)) (or (formed a) (range a AT-HAND -1) (number-seen? a))))
-        (do (put-under s ELEMENT joins-nil 0) (join-value! p (argument t i 1)))
+      sized (join-value! p (argument t i 1))
       (do (rec go (k 2) (if (<= k n) (do (put-under s ELEMENT join-value! (argument t i k)) (go (+ k 1)))))
           (if (= f js-push) (joins-length p 0) (join-value! p (argument t i 1)))))))
 ;; A LIBRARY FUNCTION THAT CALLS ONE OF THE PROGRAM: what f gets as its value k. HOW: 0 nothing, 1 what comes behind it (`call`), 2 what is in a list (`apply`).
