@@ -42,3 +42,5 @@
           (do (b 0x49) (b 0x0f) (b 0x45) (b 0xf3) (put-text)         ; cmovnz rsi, r11
               (b 0x48) (b 0x85) (b 0xf6) (put-text)                  ; test rsi, rsi
               (load-word 11 0x601)))))))
+;; Nobody hears a signal here: it ends the program.
+(def (on-signal signal handler back) 0) (def (interrupted-at info) 0) (def (wakes-soon) 0) (def (signal-over) 0)
