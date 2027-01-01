@@ -4,7 +4,7 @@
 (room GUARD-SPEC 8)
 (def PROF-SIZE 288)       ; hits 1, misses 1, FUEL at the last entry 2, score 4, alias 4, which code of it is the newest 4, 6 params * 32, 4 upvals * 16, how many calls came near the end 8, rows walked for it so far 8
 (def COST-SO-FAR 280)
-(def CHANGED 276) (def QUIET 277) (def POLY-ARGS 278)
+(def CHANGED 276) (def QUIET 277) (def POLY-ARGS 278) (def CALLS-LEFT 279)
 (room PROFILE (* 65536 PROF-SIZE))
 (def (prof n) (+ PROFILE (* PROF-SIZE (- n (load8 FIRST-LUA 0)))))
 (def (param-prof n i) (+ (prof n) 16 (<< (- i 1) 5)))   ; lo 8, hi 8, kind 8, layout 8
@@ -207,33 +207,32 @@
   (rec go (n (load8 FIRST-LUA 0))
     (if (< n (made)) (do (versions-left n) (if (compiled? n) (let (door (fn-code (fn n)) body (fn-code (fn (alias-of n)))) (do (sent-on body (few-entry n)) (if (!= door body) (sent-on door (code-of lua-enter))) (store8 (fn n) 24 (code-of lua-enter)) (store1 (prof n) 0 2)))) (go (+ n 1))))))
 ;; One sample per 64 entries. Rotate the phase every two samples so a
-;; periodic caller presents all 64 phases equally. Loop scores already
-;; jump by the work done between calls, so they keep their own spacing.
+;; periodic caller presents all 64 phases equally. Loop scores jump by the
+;; work done between calls, so there each 64 that are passed give a sample.
 (def WATCH-BITS 6)
-(def (watch? score loop)
-  (= (& (+ score (if loop 0 (>> score (+ WATCH-BITS 1)))) (- (<< 1 WATCH-BITS) 1)) 0))
+(def (watch? before score loop)
+  (if loop (!= (>> before WATCH-BITS) (>> score WATCH-BITS)) (= (& (+ score (>> score (+ WATCH-BITS 1))) (- (<< 1 WATCH-BITS) 1)) 0)))
 ;; Loop code and its enclosing function draw on the same observed work.
 (def (unspent p) (- (* WALKED-PER-ROUND (load4 p 4)) (load8 p COST-SO-FAR)))
 ;; The rows of a loop are walked twice as often as others.
 ;; How many entries or rounds pay for one row that mix walks. That takes about 200 ns in JavaScript, whose operations open into more, and a round gains some 30.
-(def ROUNDS-PER-VISIT 6)
+(def ROUNDS-PER-VISIT 12)
 (def (price-of f) (<< (* (if JS ROUNDS-PER-VISIT 1) (entry-cost (fn-count f))) (!= (& (load4 f 32) HAS-LOOP) 0)))
 (def (pays-now? n)
   (let (p (prof n))
     (and (> (load4 p 4) (<< (price-of (fn n)) (min (load1 p CHANGED) 2))) (> (unspent p) 0))))
-;; Between two looks at a function without loops nothing is decided: so many of its calls are scored at once and then only counted, down to 0 in the word
-;; that holds the fuel of one with loops.
-(def (uncounted-of p) (load2 p 2))
+;; Between two looks at a function nothing is decided: so many of its calls are scored at once and then only counted, down to 0.
+(def (uncounted-of p) (load1 p CALLS-LEFT))
 (closed (uncounted? n)
   (let (f (fn n) p (prof n) score (load4 p 4) steps (step-word f))
-    (if (or (& (load4 f 32) HAS-LOOP) (not steps) (& steps 1)) 0
+    (if (or (not steps) (& steps 1)) 0
       (uncounted-of p) 1
         (let (look (- (- (<< 1 WATCH-BITS) 2) (& (+ score (>> score (+ WATCH-BITS 1))) (- (<< 1 WATCH-BITS) 1)))
               pays (- (<< (price-of f) (min (load1 p CHANGED) 2)) score)
               calls (if (<= (unspent p) 0) look (min look pays)))
-          (if (> calls 1) (do (scored! n calls) (store2 p 2 calls) 1) 0)))))
-(rare (counting-ends n (f val)) (do (store2 (prof n) 2 0) (notes-of f)))
-(def (count-call! n (f val)) (let (p (prof n) left (- (uncounted-of p) 1)) (do (store2 p 2 left) (if (<= left 0) (counting-ends n f)))))
+          (if (> calls 1) (do (scored! n calls) (store1 p CALLS-LEFT calls) 1) 0)))))
+(rare (counting-ends n (f val)) (do (store1 (prof n) CALLS-LEFT 0) (notes-of f)))
+(def (count-call! n (f val)) (let (p (prof n) left (- (uncounted-of p) 1)) (do (store1 p CALLS-LEFT left) (if (<= left 0) (counting-ends n f)))))
 (rare (only-counted? (f val))
   (let (n (number-of f)) (and (load8 COUNTS 0) (= (fn-code (fn n)) (code-of lua-enter)) (uncounted? n) (do (count-call! n f) 1))))
 ;; Code that is made before that of a function which it calls goes there by the door, for good. So it waits for one that is at least half as far, though
@@ -258,11 +257,11 @@
       (store1 p 0 (min (+ hits 1) 255))
       (if (and (>= hits 3) (>= quiet 2) (pays-now? n) (not (waits-for-callee? n))) (do (counting-ends n f) (compile-live n at))))))
 (apart (hot n (f val) (a val) (b val) (c val) (d val) (e val) (g val))
-  (let (p (prof n) fn- (fn n) loop (& (load4 fn- 32) HAS-LOOP)
+  (let (p (prof n) fn- (fn n) loop (& (load4 fn- 32) HAS-LOOP) before (load4 p 4)
         score (if loop
                 (let (now (+ (load8 FUEL 0) LOOP-FUEL) last (load2 p 2))
                   (do (store2 p 2 now) (scored! n (+ 1 (max 0 (- now last))))))
                 (scored! n 1)))
-    (if (or (watch? score loop) (pays-now? n))
+    (if (or (watch? before score loop) (pays-now? n))
       (hot-hit n f a b c d e g))
     0))

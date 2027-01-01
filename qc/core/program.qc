@@ -1,7 +1,7 @@
 (use "core/rows.qc")
 ;; Record 0 holds the function count and the next free address.
 (def (fn n) (+ (table) (* n FN)))
-(def (number-of-fn f) (/ (- f (table)) FN))
+(def (number-of-fn f) (/ (& (- f (table)) LOW-48) FN))   ; known not to be below 0: a shift
 (def (kept-constant) (load8 (fn 0) 24))
 (def (made) (load8 (fn 0) 0))
 (def (function) (let (n (made)) (store8 (fn 0) 0 (+ n 1)) (gives-between (fn n) LOWEST HIGHEST) n))
