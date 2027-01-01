@@ -25,10 +25,14 @@ a constant cost removed by the slope. The default-mode sample is a fixed-window
 count and includes any JIT compilation triggered within that window; it is not
 a steady-state runtime claim.
 
-`--code` shows the AOT gap against C: C uses direct typed-node fields and
-array/string reads, while Quench retains tagged-slot decoding, pointer-range
-checks and calls on the field path. This is a focused payload comparison, not
-a measurement of the full Splay tree algorithm.
+The 937a AOT `--code` trace separates the gap from C. Retention spends 5,417.50
+of 12,573.94 instructions per tree scanning and forwarding 61.82 objects.
+Churn spends 563.47 instructions on that scan/copy work, but 3,650.02 in
+`str-join-part` and 469.05 in `join-again`. Both inner array loops take six
+instructions for each of 288 remaining elements. Those loops have no generic
+field calls or per-element checks. The retained case is led by copying
+collection work; the churn case is led by string assembly. This is a focused
+payload comparison, not a measurement of the full Splay tree algorithm.
 
 ## Default-mode window sizes
 
