@@ -1,0 +1,27 @@
+program	size	modes	part	steps
+cd	1 100	aot	voxel-question	435072
+cd	1 100	aot	pair-keys	1088615
+cd	1 100	aot	tree-update	61120
+cd	1 100	aot	vector-append	107053
+cd	1 100	aot	vector-class	32242
+richards	1 1	aot	task-ring	106604
+richards	1 1	aot	task-calls	65790
+richards	1 1	aot	queue-append	20114
+deltablue	1 1000	aot	plan-run	120160
+deltablue	1 1000	aot	work-list	14027
+deltablue	1 1000	aot	short-lists	9041
+deltablue	1 1000	aot	constraint-choice	5002
+havlak	1 15	aot	small-sets	678590
+havlak	1 15	aot	edge-kinds	815424
+havlak	1 15	aot	hash-insert	542482
+havlak	1 15	aot	short-lists	1231982
+havlak	1 15	aot	work-list	813767
+havlak	1 15	aot	union-find	407645
+havlak	1 15	aot	depth-walk	271241
+sieve	1 10	aot	flags-fill	50000
+sieve	1 10	aot	flags-mark	118000
+nbody	1 1000	no-jit default	pair-forces	10000
+nbody	1 1000	no-jit default	body-move	5000
+permute	1 10	no-jit default	self-call	86600
+permute	1 10	no-jit default	swaps	100780
+towers	1 10	no-jit default	pile-move	81910

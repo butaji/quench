@@ -7,6 +7,8 @@ All orders of six numbers, by swaps and calls of itself.
 | Algorithm | Where in the program | Primitive |
 | --- | --- | --- |
 | Swaps and calls | `permute` | `swap-recursion` |
+| Only the calls | `permute:permute` | `self-call` |
+| Only the swaps | `permute:swap` | `swaps` |
 
 ## Numbers
 

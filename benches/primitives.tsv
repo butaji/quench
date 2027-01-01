@@ -54,3 +54,19 @@ advect	here	16384	one cell backtraced and bilinearly interpolated	NavierStokes
 project	here	16384	one cell projected after twenty pressure sweeps	NavierStokes
 heap-ring	here	1	one retained cell allocated and displaced in a bounded ring	Crypto, DeltaBlue, EarleyBoyer, NavierStokes, RayTrace, RegExp, Richards, Splay, Bounce, CD, Havlak, Json, List, Mandelbrot, NBody, Permute, Queens, Sieve, Storage, Towers
 plan-walk	here	110	one constraint of a plan executed	DeltaBlue
+voxel-question	here	576	does a way touch a cell of the grid	CD
+pair-keys	here	456	one comparison of two points in a tree of 256	CD
+task-ring	here	64	one task asked if it may run	Richards
+task-calls	here	60	one task run: packet taken, its function called	Richards
+queue-append	here	64	one packet to the end of a queue	Richards
+plan-run	here	116	one constraint of a plan executed, equal or scaled	DeltaBlue
+work-list	here	63	one element put in and taken out	DeltaBlue, Havlak
+short-lists	here	200	one object with a list of one or two, made and let go	DeltaBlue, Havlak
+constraint-choice	here	64	one constraint asked for its way	DeltaBlue
+small-sets	here	400	one number put into a set of up to three	Havlak
+edge-kinds	here	750	one edge: number of its start, which list	Havlak
+hash-insert	here	800	one put, half of them new keys	Havlak
+flags-fill	here	5000	one flag set in a new list	Sieve
+flags-mark	here	8617	one multiple marked	Sieve
+self-call	here	7828	one call of a method by itself	Permute
+swaps	here	21	two elements of a list swapped	Permute

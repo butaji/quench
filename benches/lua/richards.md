@@ -8,6 +8,9 @@ An operating system's scheduler: tasks with queues of packets.
 | --- | --- | --- |
 | Method calls on objects of several classes | `Scheduler:schedule`, `TaskControlBlock:run_task` | `virtual-calls` |
 | Packets from queue to queue | `RObject:append` | `chain` |
+| Which task may run | `Scheduler:schedule`, `is_task_holding_or_waiting` | `task-ring` |
+| A task runs: its packet, then its function | `TaskControlBlock:run_task` | `task-calls` |
+| A packet to the end of a queue | `RBObject:append` | `queue-append` |
 
 ## Numbers
 
