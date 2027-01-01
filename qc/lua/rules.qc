@@ -53,7 +53,10 @@
 (def R-NAMES (+ R-LUA 144))
 ;; JavaScript's patterns: how they and their answers are laid out, and the programs of patterns that never move.
 (def R-RE-LAYOUT (+ R-METHODS 8)) (def R-RE-ARR-LAYOUT (+ R-METHODS 16)) (def R-OWN-PATTERNS (+ R-METHODS 24))
-(def (fixed-roots) (+ R-METHODS (if JS 32 8)))
+(def R-TYPES (+ R-METHODS 32))
+(def R-TYPE-NIL R-TYPES) (def R-TYPE-BOOL (+ R-TYPES 8)) (def R-TYPE-NUM (+ R-TYPES 16)) (def R-TYPE-STR (+ R-TYPES 24))
+(def R-TYPE-TABLE (+ R-TYPES 32)) (def R-TYPE-FN (+ R-TYPES 40)) (def R-TYPE-USER (+ R-TYPES 48)) (def R-TYPE-THREAD (+ R-TYPES 56))
+(def (fixed-roots) (+ R-TYPES 64))
 
 (def (number? (v val)) (or (int? v) (float? v) (boxed? v)))
 (def (as-float (v val)) num (if JS (if (float? v) (num-of v) (int? v) (float (int-of v)) (js-float v)) (num-of v)))
@@ -62,8 +65,15 @@
 (rare (fail (what val)) val (val (throw (list-2 (val FALSE) what))))
 (rare (fails text) val (fail (str-text text)))
 (rare (says text (a val) more) val (fail (str-join (str-text text) (str-join a (str-text more)))))
-(def (type-text (v val)) (if (= v 0) "nil" (= (tag-of v) T-BOOL) "boolean" (number? v) "number" (case (kind-of v) K-STR "string" K-TABLE (if (= (meta-of v) (loadv ROOTS R-FILES)) "userdata" "table") K-THREAD "thread" "function")))
-(def (type-name (v val)) val (str-text (type-text v)))
+(def (type-name (v val)) val
+  (if (= v 0) (loadv ROOTS R-TYPE-NIL)
+    (= (tag-of v) T-BOOL) (loadv ROOTS R-TYPE-BOOL)
+    (number? v) (loadv ROOTS R-TYPE-NUM)
+    (case (kind-of v)
+      K-STR (loadv ROOTS R-TYPE-STR)
+      K-TABLE (if (and (not JS) (= (meta-of v) (loadv ROOTS R-FILES))) (loadv ROOTS R-TYPE-USER) (loadv ROOTS R-TYPE-TABLE))
+      K-THREAD (loadv ROOTS R-TYPE-THREAD)
+      (loadv ROOTS R-TYPE-FN))))
 (rare (blames text (v val) more) val (says text (type-name v) more))
 
 ;; LISTS: none or several values as one word, an object with the tag T-MANY: header, count, values

@@ -71,7 +71,7 @@
 (def MOST-GUESSED 128000)
 (def SETTLE-AT (>> MOST-GUESSED 2))
 (def (miss-limit work looping)
-  (if (or looping (<= work WORTH)) LEFT-BEFORE (max LEFT-BEFORE (min (>> work 1) 255))))
+  (if (<= work WORTH) LEFT-BEFORE (max LEFT-BEFORE (min (>> work (if looping 8 1)) 255))))
 
 ;; Heap blocks, in bytes. The collector still covers survivors and the pending request.
 (def INITIAL (<< 1 14))

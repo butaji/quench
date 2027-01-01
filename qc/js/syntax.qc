@@ -237,8 +237,7 @@
     (js-cuts kind a b r)
     (if (and (= sign '=') (= kind X-INDEX)) (let (b (if (< b 0) b (uncopied b))) (assign-to kind (uncopied a) b r)) (assign-to kind a b r))
     (seen X-VALUE (if (= kind X-VALUE) a r) 0)))
-(def (js-typeof (x val)) val
-  (if (= x 0) (str-text "undefined") (table? x) (str-text "object") (type-name x)))
+(def (js-typeof (x val)) val (type-name x))
 ;; A record: what is asked, whether an arm was found, the loop, and the one around it.
 (closed (switch-begins x)
   (let (w (record 32))

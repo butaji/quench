@@ -499,7 +499,7 @@
       (store8 EXAMPLES 0 0)
       (numbered-made 0 1)
       (store8 HEARD 0 0) (store8 LEAVER 0 0)
-      (store8 kept (+ 16 OSR-SIZE) (miss-limit (charge-compilation (number-of-fn f) before) 1))   ; how often it may be left
+      (store8 kept (+ 16 OSR-SIZE) (min (miss-limit (charge-compilation (number-of-fn f) before) 1) 8))   ; how often it may be left
       (store8 OWN-AT 0 mark)
       (rec go (b BLOCKS end (+ BLOCKS (load8 BLOCKS-SIZE 0)))
         (if (< b end) (do (link b 0) (go (block-behind b) end))))

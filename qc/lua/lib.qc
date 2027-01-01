@@ -333,6 +333,14 @@
     (store8 ROOTS R-NAMES (new-layout 0 410 0)) (reserved-start)
     (store8 ROOTS R-OVERFLOW (list-2 (val FALSE) (str-text "stack overflow")))
     (rule-named R-INDEX INDEX-HOME "__index") (rule-named R-NEWINDEX 2 "__newindex") (rule-named R-EQ (if JS 0 3) (if JS "prototype" "__eq")) (rule-named R-LEN (if JS 1 4) (if JS "length" "__len")) (name-of "__metatable")
+    (store8 ROOTS R-TYPE-NIL (name-of (if JS "undefined" "nil")))
+    (store8 ROOTS R-TYPE-BOOL (name-of "boolean"))
+    (store8 ROOTS R-TYPE-NUM (name-of "number"))
+    (store8 ROOTS R-TYPE-STR (name-of "string"))
+    (store8 ROOTS R-TYPE-TABLE (name-of (if JS "object" "table")))
+    (store8 ROOTS R-TYPE-FN (name-of "function"))
+    (store8 ROOTS R-TYPE-USER (name-of "userdata"))
+    (store8 ROOTS R-TYPE-THREAD (name-of "thread"))
     ;; Only the __index transition must keep its identity across the library and
     ;; user tables. Make it first so it owns the empty layout's shared key array.
     (let (empty (loadv ROOTS R-EMPTY) index (layout-with empty (loadv ROOTS R-INDEX)))
