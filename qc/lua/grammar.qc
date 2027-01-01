@@ -75,7 +75,7 @@
 
 ;; FUNCTIONS
 (rule (lua:function method line)
-  "(" (= n (lua:parameters method)) (lua:block) (closes "end" line) n)
+  (= at (token-at)) "(" (= n (lua:parameters method)) (lua:block) (told-span at method) (closes "end" line) n)
 (rule (lua:parameters method)
   (= from (parameters-begin method)) (= dots (or ((sees ")")) ((lua:names-taken)))) ")" (parameters-over from dots 0))
 (rule (lua:names-taken)
