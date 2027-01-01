@@ -1,8 +1,8 @@
 ;; EXAMPLES. Code that is made while the program runs is made for values that are there at this moment. So a register has an example: what it would hold now.
 ;; That of an argument is given, that of a load is read at once, all else is worked out from how it was made. An example proves nothing: it only says which
 ;; way is worth its rows.
-(room EXAMPLES 8)           ; says whether a word at an address can be read now; 0 where nothing runs
-(room GIVEN-EXAMPLES 64)    ; of the arguments, 0: none
+(given EXAMPLES 8)           ; says whether a word at an address can be read now; 0 where nothing runs
+(given GIVEN-EXAMPLES 64)    ; of the arguments, 0: none
 (room EXAMPLE-OF (* 65536 8))    ; 0: not worked out yet
 (def (example-at r) (+ EXAMPLE-OF (<< r 3)))
 (def NO-EXAMPLE LOWEST)

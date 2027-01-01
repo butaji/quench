@@ -2,7 +2,6 @@
 (room FD 8)
 (room OPEN-ROWS-FN 8)
 (def (opens?) (let (n (load8 OPEN-ROWS-FN 0)) (and n (reached-block n))))
-(room IMAGE-FLOOR 8)
 ;; A function can need an entry at startup (bit 0), a record for later specialization (bit 1), or both. CALLED-ONLY: who mixes calls it, and no program takes it along.
 (room RECORD-USE 65536)
 (def CALLED-ONLY 4)

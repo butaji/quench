@@ -397,12 +397,12 @@
 ;; MEMORY: what is known to stand where. An entry: alive 8, base register (NONE: the address is known) 8, bytes added 8, operation 8, value 8.
 ;; Operation 1 or 2: that value of the base register itself, as a plain number or a float (`moved`). Only the last 128 are asked. FLOOR: all entries before it are dead.
 (room TRAIL-AT 8)
-(room SAID-AT 8)
+(given SAID-AT 8)
 (room SPACE-AT 8)
-(room GIVEN 512)
-(room GIVEN-LAYOUT 64)
-(room GIVEN-RANGE 128)
-(room GIVEN-RANGES 8)
+(given GIVEN 512)
+(given GIVEN-LAYOUT 64)
+(given GIVEN-RANGE 128)
+(given GIVEN-RANGES 8)
 (room ENTRY-COUNT 8)
 (room FLOOR 8)
 (room MEM-HASH (* 512 8))
@@ -447,7 +447,7 @@
           (if (and (load8 e 0) (= (load8 e 8) base) (= (load8 e 16) off) (= (load8 e 24) op)) e (go (load8 e 40))))))))
 (def (recall base off op) (let (e (standing base off op)) (if e (load8 e 32) 0)))
 ;; Can n bytes at base + off and those of entry e be the same memory?
-(room APART-OBJ 8)        ; whether two known objects are certainly not the same
+(given APART-OBJ 8)        ; whether two known objects are certainly not the same
 ;; A load from a list of distinct objects keeps its proof at its definition.
 ;; Only loads from the same base at different offsets can use it.
 (def ELEMENT-LOAD (+ O-LOADV 65536))
@@ -647,12 +647,12 @@
 ;; The program's own memory up to its rooms never changes, except for the globals in the table gap and a few words of its table: where a function's code is (24) and how hot it is (44),
 ;; and in record 0 what is free (8) and the innermost catch (16). OBJECTS: where those begin that a finished program starts from, and their end.
 ;; IN-STONE: for each word of theirs the kind of the object that it lies in, + FOREVER if it never changes.
-(room OBJECTS 16)
+(given OBJECTS 16)
 (def MOST-STONE (<< 1 16))
 (def FOREVER 128)
 (def (stone p) (+ IN-STONE (>> (- p (load8 OBJECTS 0)) 3)))
-(room MAPPED-ROWS 16)  ; where outside the arena lies what qx wrote of the interpreter, which never changes, and how many bytes
-(room FIXED-WORDS 16)        ; where words begin that a language says stay as they are, and how many bytes
+(given MAPPED-ROWS 16)  ; where outside the arena lies what qx wrote of the interpreter, which never changes, and how many bytes
+(given FIXED-WORDS 16)        ; where words begin that a language says stay as they are, and how many bytes
 (def (frozen p)
   (let (at (- p (table)))
     (if (and (>= at SMALL-ROOMS) (< at (* FIRST-OWN FN))) 0
@@ -689,7 +689,7 @@
 (def (form-table) (let (offset (load8 (fn 0) 32)) (if offset (+ (table) offset) 0)))
 ;; Rows that a bound program may open later name the forms. 1: this walk opens them, and nothing else, for machine code.
 (room OPENING 8)
-(room HELD-FORM 8)        ; HOLDS-FORM if one that asks for the form was opened in this walk
+(given HELD-FORM 8)        ; HOLDS-FORM if one that asks for the form was opened in this walk
 ;; The form that s says for certain, or 0.
 (def (certain s) (if (or (& s 1) (>= s SOME-FORM)) 0 (+ (/ (- SOME-FORM s) 2) (- FIRST-OWN 1))))
 ;; PLAINER: what does the same as function n, but gets the numbers that it always gets as they are, or 0. Its facts say which. A call that knows whom it
@@ -888,8 +888,8 @@
 ;; Loops within loops multiply the rounds, and a better version of each doubles them: after so many rows no loop becomes two any more.
 (room ROWS-DONE 8)
 ;; UNHURRIED: nobody waits for this code. A program that does pays for each row that is walked: about 1 us.
-(room UNHURRIED 8)
-(room MOST-WALKED 8)        ; optional tighter bound: what takes more rows is nothing
+(given UNHURRIED 8)
+(given MOST-WALKED 8)        ; optional tighter bound: what takes more rows is nothing
 (def (walked-out?) (and (load8 MOST-WALKED 0) (> (load8 ROWS-DONE 0) (load8 MOST-WALKED 0))))
 (def (most-done) (if (and (load8 UNHURRIED 0) (= (load8 MOST-WALKED 0) 0)) VISIT-BUDGET (<< 1 18)))
 (room WISHES 8)
@@ -1764,7 +1764,7 @@
 (rare (walk-over t w) (if (stops? w) (stopped w) 0))
 (def (stopped w) (if (>= (at-row w) (load8 WALKS-TO 0)) (ended (load8 WALKS-END 0)) (do (store8 TOO-MANY 0 1) 0)))
 (def (over-limit?) (or (load8 TOO-MANY 0) (> (load8 WORK 0) (load8 LIMIT 0)) (walked-out?)))
-(room BY-PLACE 8)   ; 1: an act is opened for the places that it gets, and for no number
+(given BY-PLACE 8)   ; 1: an act is opened for the places that it gets, and for no number
 ;; What ends a row's way, or asks where it goes on. All others do something, and then comes the next.
 (def (steps-on? op) (and (< op FIRST-OWN) (or (< op 2) (= op 11) (> op 12)) (!= op 15)))
 ;; Mix comes to a row from elsewhere only if the one in front decides where it goes on, or says what such a one passes on; to a loop also for its next round.
@@ -1787,7 +1787,6 @@
 (def (block (r place) (f place) t i ours) (if (steps-at? r f) (block (+ r ROW) f (row-step r f t) i ours) (turn r f t (block-at r i f) ours)))
 (def (steps-at? (r place) (f place)) (and (< r (row-at (fn-rows f) (fn-count f))) (steps-on? (row-op r))))
 (def (row-step (r place) (f place) t) (if (= (row-op r) 11) t (step-in t f r (row-op r) (row-a r) (row-b r))))
-(def (row-steps (r place) (f place) t) place (if (steps-at? r f) (row-steps (+ r ROW) f (row-step r f t)) r))
 (def (turn (r place) (f place) t w ours)
   (let (op (if (< r (row-at (fn-rows f) (fn-count f))) (row-op r) 4) a (cell-of f (row-a r)) at (if (and ours (!= op 4)) (words-ahead f (at-row w)) 0))
     (case op
@@ -2292,15 +2291,14 @@
 
 ;; CALLS
 ;; WITNESS: a language's own knowledge of the program that is bound. It is asked before each call that the program makes, and by `told` afterwards.
-(room WITNESS 8)
-(room HEARD 8)
-(room WHOSE-NAME 8)   ; which object a constant is, for whoever knows objects one by one
-(room EITHER 8)            ; what object it is if it is one of two
-(room ONE-NUMBER 8)        ; whether a whole number and the fraction of the same size are one value
-(room OF-KIND 8)           ; and if it is of this kind
+(given WITNESS 8)
+(given HEARD 8)
+(given WHOSE-NAME 8)   ; which object a constant is, for whoever knows objects one by one
+(given EITHER 8)            ; what object it is if it is one of two
+(given ONE-NUMBER 8)        ; whether a whole number and the fraction of the same size are one value
+(given OF-KIND 8)           ; and if it is of this kind
 (def NEVER -2)             ; no way leads behind that row
 (room RESULT-WHAT 8)
-(def (argument-register t i n) (row-arg (source t i) n))
 ;; Use the callee's existing facts. For raw rows mark all reads once in the argument slots.
 (def (asked-for r p) (if (< r (load8 p 0)) (store8 (nth p r) 8 1)))
 (def (arguments-read f p n)
@@ -2372,7 +2370,7 @@
 ;; counts as at most one operation in its caller. Mandatory unfolding keeps its full cost.
 ;; A small function that neither loops nor calls is less work opened than called: with time enough it needs no room.
 ;; RUNS-BOUND: what a bound program's functions are run by. One of them is called by opening that, bound to it, if it isn't on its way.
-(room RUNS-BOUND 8)
+(given RUNS-BOUND 8)
 ;; Even a discounted call needs 16-bit register names.
 (def MOST-INLINE-REGISTERS 20480)
 ;; Mix walks about a hundred rows for each row of a bound function that it opens. While the program waits for its code only a small one is worth that, and
@@ -2385,7 +2383,7 @@
 (def (loop-row? f i) (= (row-op (row-at (fn-rows f) i)) 5))
 (def (family-call? f i) (let (g (callee (row-at (fn-rows f) i))) (and g (& (fn-notes (fn g)) FAMILY))))
 (def (made-function? any k x) (and k (not (known x)) (> (being x) 65535) (= (& (being x) 255) 11)))
-(room OFTEN 24) ; asks per callee up to which size it is opened; behind it how often the caller was called, and how many rows may be walked for it
+(given OFTEN 24) ; asks per callee up to which size it is opened; behind it how often the caller was called, and how many rows may be walked for it
 ;; Reserve half the visit budget for completing the open calls and their continuations.
 (def (enters-bound? t c g)
   (let (f (fn g) most (load8 MOST-WALKED 0))
@@ -2401,7 +2399,7 @@
                 (or lam (and (or (not (load8 ENTERED 0)) (< (rows) (load8 ENTERED 0))) (or unhurried (< (rows) MOST-STANDING))))))
          (rec go (t t) (or (not t) (and (!= (bound-to t) f) (go (load8 t 24))))))))
 (def (bound-to t) (if (load8 t 40) (pointer (lo (- (& (load8 t 40) HIGHEST) 1))) 0))
-(room PROVING 8)          ; 1 while nothing is printed and only what is known counts
+(given PROVING 8)          ; 1 while nothing is printed and only what is known counts
 ;; A family member binds one number. Word 48 starts at 1. After an unknown result without a form it becomes 2 on that path.
 ;; Split only short calls while results stay known or keep their form. Reserve the full step budget for these and mandatory calls.
 ;; The code of a function that asks what a language knows was made before that knew the program.
@@ -2421,7 +2419,7 @@
   (rec go (n 0) (let (at (+ KEPT-CLOSED (<< (& (+ key n) (- MANY-CLOSED 1)) 3)) k (load8 at 0)) (if (or (= k 0) (= k key) (= n 7)) at (go (+ n 1))))))
 ;; NEEDED: the witness gives 1 for an operation that the facts say more of than the one in the runtime can know. That one, and what it calls until the
 ;; language has been asked for it, has to be opened: if there is no room left for it, then there is none for what is open around it.
-(room NEEDED 8)
+(given NEEDED 8)
 ;; Beside that it gives twice the register with the result, + 2, where all that the operation does is to give one object: then nothing is left to open.
 ;; Which form does an object have (core/run.qc)? Only a finished program can tell; for all others there is one. What stands behind that question costs
 ;; nothing, so that the others get the same code as without it.
@@ -2500,7 +2498,7 @@
 (def (restores? g) (and (rare g) (not (load8 OPENING 0))))   ; once: then they are values of the rows
 ;; LEAVER: code made while the program runs keeps only the usual way of an operation. The language may take what a rare call stands for elsewhere: then
 ;; it writes what is needed there, gives the register with the function's result, and this way is over. Asked 1: does it, where G is called? 2: also where G would be opened?
-(room LEAVER 16)  ; callback and its facts for this walk
+(given LEAVER 16)  ; callback and its facts for this walk
 (rare (leaves t g asked) (and (load8 LEAVER 0) (call (load8 LEAVER 0) t g asked)))
 (def (closed t i g c to end static)
   (if (leaves t g 1) (goes-away t g) (closed-call t i g c to end static)))
@@ -2513,7 +2511,7 @@
       (if g (if (rare g) g 0) (or (< op 2) (loads op) (one op) (two op) (= op 60)) (first-called f (+ i 1) to) 0))))
 ;; What the interpreter walks today has code of its own tomorrow: such a function is called through the word that holds its code.
 ;; The one whose code is made now has it once that runs.
-(room LIVE-FN 8)
+(given LIVE-FN 8)
 (def (gets-code? f) (and (load8 LEAVER 0) (fn-rows f) (not (fn-facts f))))
 (def (waits-for-code? f) (and (gets-code? f) (!= f (fn (load8 LIVE-FN 0)))))
 (def (closed-call t i g c to end static)
@@ -2567,7 +2565,7 @@
     (if (> rows ROW-BUDGET) (over-budget "mix function, rows, limit\n" n rows ROW-BUDGET))
     (if (> regs REGISTER-BUDGET) (over-budget "mix function, registers, limit\n" n regs REGISTER-BUDGET))
     (if (load8 COST-FD 0) (record-cost event n (load8 ROWS-DONE 0) rows regs))))
-(room MIX-CYCLE 65536)
+(given MIX-CYCLE 65536)
 ;; What the terms of a rule name is called where they are read, so it is mixed first.
 (def (terms-mixed at end)
   (if (< at end)
@@ -2617,7 +2615,7 @@
 
 ;; Bind the first argument, leaving a callable function of the remaining ones.
 ;; The source stays intact, including when it is mix itself.
-(room WILL-OPEN 8)
+(given WILL-OPEN 8)
 ;; What code asks at its door holds until something writes there. Nobody reads this register, but a word behind it is known from the start: as long as that
 ;; stands, no call and no write came in between that could have reached the first word of an object.
 (room AT-DOOR 8)
@@ -2631,8 +2629,8 @@
     (residual f out 1 value)
     (mix-cost 3 n out) n))
 ;; With no destination the walk ends at its result facts.
-(room REPLACED 8)       ; where the rows lie that nobody needs once this walk is over: its own take their place
-(room UNREAD-ARGS 65536)
+(given REPLACED 8)       ; where the rows lie that nobody needs once this walk is over: its own take their place
+(given UNREAD-ARGS 65536)
 (def (strip-unread-args)
   (rec go (i 0)
     (if (< i (rows))
@@ -2999,7 +2997,8 @@
                                     (if ba (fbset ok a 0))
                                     (go (+ i 1) (or ch bd ba))))
                               (go (+ i 1) ch))))))
-                  (if (and changed (< round 8)) (p2 (+ round 1)))))
+                  ;; A disqualifying use may still be travelling along a chain of copies.
+                  (if changed (if (< round 8) (p2 (+ round 1)) (clear-bytes (pointer ok) nregs)))))
               (rec p3 (round 0)
                 (let (changed
                       (rec go (i 0 ch 0)
@@ -3138,5 +3137,5 @@
             (go (if extra (+ end 1 extra) (+ i 1))))
           (go (+ i 1)))))))
 (room IN-STONE (/ MOST-STONE 8))
-(room BARE 8)
+(given BARE 8)
 (room EFFECTS (* 8 65536))

@@ -2,11 +2,11 @@
 (use "core/program.qc")
 
 ;; The memory of the tools; the program's memory (take) holds only what the program needs when it runs.
-(room ROW-COUNT 8)
-(room WORK 8)             ; how many of the rows do something: no constant, copy, block or argument
-(room POOL-COUNT 8)
-(room REGISTERS 8)
-(room OWN-AT 8)
+(given ROW-COUNT 8)
+(given WORK 8)             ; how many of the rows do something: no constant, copy, block or argument
+(given POOL-COUNT 8)
+(given REGISTERS 8)
+(given OWN-AT 8)
 (room ANY 8)
 (room WANTED 8)
 (room PARAMS-NOW 8)
@@ -23,7 +23,7 @@
 (def WORK-PAD 8192)
 (def WORK-SIZE (+ (<< 1 28) WORK-PAD))
 (def SIDE-SPACE (<< 1 24))
-(room TURNS-1 (+ (* 2 WORK-SIZE) SIDE-SPACE))
+(given TURNS-1 (+ (* 2 WORK-SIZE) SIDE-SPACE))
 (def OWN (+ TURNS-1 WORK-SIZE SIDE-SPACE))
 (def (own n) (let (a (load8 OWN-AT 0)) (store8 OWN-AT 0 (+ a (align8 n))) (+ OWN a)))
 (def (facts-room registers params) (+ (own (facts-size registers params)) (* 16 params)))
@@ -39,6 +39,7 @@
     (if (> n 24) (do (store8 p 0 0) (store8 p 8 0) (store8 p 16 0) (store8 p 24 0) (go (+ p 32) (- n 32)))
       (> n 8) (do (store8 p 0 0) (store8 p 8 0) (if (> n 16) (store8 p 16 0) 0))
       (> n 0) (store8 p 0 0) 0)))
+(def (forgotten mark) (do (clear-bytes (fn mark) (- (fn (made)) (fn mark))) (store8 (fn 0) 0 mark)))
 ;; For whole tables. Objects and frames are nearly always short: one more test for them costs up to 6 %.
 (closed (clear-wide p n)
   (rec go (p p n n)
@@ -71,20 +72,20 @@
 ;; is read, lies in the same memory: that of a compile is what the largest of them needs, not the sum.
 ;; Each stack can skip a side area.
 (def ARG-BYTES (+ (<< 1 21) SIDE-SPACE WORK-PAD))
-(room TURNS-2 (+ ARG-BYTES (<< 1 28)))
-(room TURNS-3 (<< 1 27))
-(room TURNS-4 (* 32 65536))
-(room TURNS-5 (<< 1 27))
-(room TURNS-6 (<< 1 24))
-(room TURNS-8 (* 4 65536))
-(room TURNS-9 (* 16 65536))
+(given TURNS-2 (+ ARG-BYTES (<< 1 28)))
+(given TURNS-3 (<< 1 27))
+(given TURNS-4 (* 32 65536))
+(given TURNS-5 (<< 1 27))
+(given TURNS-6 (<< 1 24))
+(given TURNS-8 (* 4 65536))
+(given TURNS-9 (* 16 65536))
 
-(room ROWS (<< 1 24))
-(room ENTRIES (<< 1 24))
-(room POOL (<< 1 22))
-(room RANGES (* 65536 16))
+(given ROWS (<< 1 24))
+(given ENTRIES (<< 1 24))
+(given POOL (<< 1 22))
+(given RANGES (* 65536 16))
 (def (range-at r) (+ RANGES (* r 16)))
-(room FACTS (* 65536 FACT))
+(given FACTS (* 65536 FACT))
 
 (def (start) (store8 ROW-COUNT 0 0) (store8 WORK 0 0) (store8 POOL-COUNT 0 0) (store8 REGISTERS 0 0))
 (def (rows) (load8 ROW-COUNT 0))

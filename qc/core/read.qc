@@ -64,7 +64,7 @@
 (def (here) (load1 (text-at) 0))
 (def (on n) (at! (+ (text-at) n)))
 
-;; File names are interned separately. The last three words hold the text, its end and the previous file.
+;; File names are interned separately. Behind the record of a word stand the text, its end, the previous file and the layer.
 (room FILES 8192)
 (room LAST-FILE 8)
 
@@ -72,16 +72,13 @@
 (def (say-number n) (do (if (> n 9) (say-number (/ n 10))) (store8 WORD 0 (+ '0' (% n 10))) (say WORD 1)))
 (def (lines p to) (rec go (p p n 1) (if (= p to) n (go (+ p 1) (+ n (= (load1 p 0) 10))))))
 (def (tell t) (say (+ t 8) (load8 t 0)))
-(def (wrong why)
-  (rec go (f (load8 LAST-FILE 0))
-    (if f
-      (if (and (>= (text-at) (load8 f 24)) (<= (text-at) (load8 f 32)))
-        (do (say (load8 f 8) (load8 f 16)) (tell ":") (say-number (lines (load8 f 24) (text-at))) (tell ": at ") (say (text-at) 20) (tell "\n"))
-        (go (load8 f 40)))))
-  (tell why) (tell "\n")
-  (sys 231 1))
+(def (file-here) (rec go (f (load8 LAST-FILE 0)) (if (or (not f) (and (>= (text-at) (load8 f 24)) (<= (text-at) (load8 f 32)))) f (go (load8 f 40)))))
+(def (wrong why) (told-wrong 0 why) (sys 231 1)) (def (wrong-word w why) (told-wrong w why) (sys 231 1))
+(def (told-wrong w why)
+  (let (f (file-here)) (if f (do (say (load8 f 8) (load8 f 16)) (tell ":") (say-number (lines (load8 f 24) (text-at))) (tell ": at ") (say (text-at) 20) (tell "\n"))))
+  (if w (say (load8 w 8) (load8 w 16))) (tell why) (tell "\n"))
 
-;; WORDS. Each different word is one record: next 8, start 8, length 8, what 4, placement 4 (1: named without a call), value 8, local 8.
+;; WORDS. Each different word is one record: next 8, start 8, length 8, what 4, placement 1 (1: named without a call), its layer 1, 1 if it is a `room` 2, value 8, local 8.
 ;; TWO LANGUAGES in one program: `either` gives a constant one value for each. What mentions it, by way of others too, is there twice, and all else once.
 ;; So a word has a second record behind the first, with what it means to the other language; its last 8 say that the two differ.
 ;;   what: 0 nothing, 1 a function, 2 a constant, 3 an operation or a form (value: its number, and from bit 16 how many values it takes)
@@ -116,6 +113,8 @@
   (let (by (load8 BY 0) n (load8 MENTIONED 0))
     (if by (do (if (>= n (<< 1 23)) (wrong "too many names")) (store8 (+ MENTIONS n) 0 by) (store8 (+ MENTIONS n) 8 w) (store8 MENTIONED 0 (+ n 16))))))
 (def (bound w) (load8 w 40))
+(def (function-word n)
+  (rec go (i 0 w (load8 WORDS 0)) (if (not w) (and (< i 4095) (go (+ i 1) (load8 (+ WORDS (* 8 (+ i 1))) 0))) (and (= (what w) 1) (= (meaning w) n)) w (go i (load8 w 0)))))
 ;; Names 1, 2, 3 denote a function, constant, operation. A family of n has 4 + n.
 ;; A plain reference to a family can inspect or bind any member.
 (room OWN-FILE 8)      ; INWARD while an own file is read, and while a function of one is written
@@ -136,12 +135,25 @@
       (> (what w) 3) (rec go (i 0) (if (< i (- (what w) 4)) (do (value-of! (+ n i)) (go (+ i 1))))))
     n))
 (def (value-name? w) (and (what w) (!= (what w) 3)))
-(rare (means w a b) (do (if (what w) (wrong "this is defined twice")) (store4 w 24 a) (store8 w 32 b) (to-other w)))
+(rare (means w a b) (do (if (what w) (wrong "this is defined twice")) (store4 w 24 a) (store1 w 29 (load8 LAYER 0)) (store8 w 32 b) (to-other w)))
 (rare (means-other w a b) (if (or (!= (load4 w 24) a) (!= (load8 w 32) b)) (do (store4 (+ w SECOND) 24 a) (store8 (+ w SECOND) 32 b) (differ! w))))
 (room OTHER-READ 8)    ; what `constants` read for the other language
 (rare (constants)
   (let (p (text-at) v (read-constant))
     (store8 FACE 0 SECOND) (at! p) (store8 OTHER-READ 0 (read-constant)) (store8 FACE 0 0) v))
+
+;; LAYERS. Each directory of qc is one, known by two letters, behind those it builds on. It changes its own rooms, and of a layer in front only what is `given` there:
+;; a `room` it just reads. Of a layer behind it names no room, and what compiles (pr, mi, qx) no function either.
+(def LAYERS "on co pr mi qx rt gr lu js qu ki ..")     ; ..: tests, which may all
+(def LAST-LAYER 33) (room LAYER 8)       ; of the file, or of the function that is written
+(room CHANGES-AT 8)    ; where in the text a `room` of another layer is named and, as far as is known, not only read
+(def (layer-of path) (rec go (i 0) (if (or (= i LAST-LAYER) (= (load2 (+ LAYERS i) 8) (load2 path 0))) i (go (+ i 3)))))
+(def (a-room? v) (let (at (- v (table))) (or (u< (- at SMALL-ROOMS) (- SMALL-END SMALL-ROOMS)) (u< (- at ROOMS-AT) (- VALUES-AT ROOMS-AT)))))
+(def (in-reach w room)
+  (let (of (load1 w 29) me (load8 LAYER 0))
+    (if (and (> of me) (or room (and (u< (- me 6) 9) (> of 12)))) (wrong-word w " is of a layer behind"))
+    (if (and (< of me) (load1 w 30) (!= me LAST-LAYER)) (store8 CHANGES-AT 0 (- (text-at) (load8 w 16))))))
+(rare (only-read) (let (p (load8 CHANGES-AT 0)) (if p (do (at! p) (wrong "a room of another layer is only read")))))
 
 ;; PIECES of text
 (def (is-blank c) (and c (<= c 32)))
@@ -226,7 +238,7 @@
       (= c '"') (int (read-text))
       (= c 39) (quoted)
       (numeric) (number-read)
-      (let (w (read-word)) (if (value-name? w) (named-value w) (wrong "this is no constant"))))))
+      (let (w (read-word)) (if (value-name? w) (do (in-reach w (and (= (what w) 2) (a-room? (meaning w)))) (named-value w)) (wrong "this is no constant"))))))
 
 (room STACK (<< 1 20))                       ; registers of arguments, and what names meant outside
 (room STACK-AT 8)
@@ -282,6 +294,7 @@
     (if (u< LOOP (+ l 1)) (round (- l LOOP) last)
       (= (what w) 1) (let (n (arguments) f (fn (meaning w)))
         (if (!= n (fn-params f)) (wrong "wrong number of arguments"))
+        (in-reach w 0) (only-there w n (load8 ONLY-RULES 0))
         (let (d (made-in want (let (places (fits f n) k (said-result f)) (if (and (= k TO-PLACE) (not places)) INT k))))
           (need-body (meaning w)) (put 9 d (meaning w) n)
           (put-arguments n)
@@ -318,8 +331,9 @@
 (def (fit x wanted) (or (= (written-kind x) wanted) (and (= wanted TO-PLACE) (= (kind x) INT)) (and (= (kind x) INT) (= wanted VAL) (maker-of x 0))))
 ;; The newest row that writes X, if it does OP.
 (def (maker-of x op) (rec go (i (- (rows) 1)) (and (>= i 0) (let (r (row i)) (if (and (= (row-d r) x) (writes (row-op r))) (if (= (row-op r) op) r 0) (go (- i 1)))))))
+(def (constant-known x) (let (c (maker-of x 0)) (if c (load8 (+ POOL (* 8 (pool-place c))) 0) 0)))
 (def (of-family? x)
-  (let (r (maker-of x 24) c (if r (maker-of (row-a r) 0) 0) n (if c (load8 (+ POOL (* 8 (pool-place c))) 0) 0)) (and (function-number? n) (!= (& (fn-notes (fn n)) FAMILY) 0))))
+  (let (r (maker-of x 24) n (if r (constant-known (row-a r)) 0)) (and (function-number? n) (!= (& (fn-notes (fn n)) FAMILY) 0))))
 
 (closed (operation op n want)
   (case op
@@ -333,8 +347,8 @@
     12 (let (n (arguments) d (made-in want INT)) (kept-places n) (put 12 d 0 n) (put-arguments n) d)
     13 (let (k (read-constant) d (made-in want INT)) (close) (put 13 d k (>> k 16)) d)
     15 (let (r (used)) (close) (kept-place r) (put 15 0 r 0) r)
-    (let (a (used))
-      (if (loads op) (let (o (offset)) (close) (memory op (made-in want (result op)) a o))
+    (let (changes (load8 CHANGES-AT 0) a (used))
+      (if (loads op) (let (o (do (store8 CHANGES-AT 0 changes) (offset))) (close) (memory op (made-in want (result op)) a o))
         (stores op) (let (o (offset) v (used)) (close) (if (is-place v) (wrong "a place is written as a plain number")) (memory op v a o))
         (= n 1) (do (close) (put-op op a 0 want))
         (rec go (a a b (used)) (if (closing) (do (on 1) (put-op op a b want)) (go (put-op op a b NONE) (used))))))))
@@ -480,8 +494,17 @@
       (forget mark))))
 
 (rare (brings-in room v) (let (outside (load8 room 0)) (do (skip-blank) (store8 room 0 v) (load (own-text)) (store8 room 0 outside) (close))))
-;; (only (F C) BY ..): a call of F whose first argument is C stands in the functions BY alone. qx asks it of all rows (qx/kinds.qc).
+;; (only (F C) BY ..): a call of F whose first argument is the constant C stands in the functions BY alone. A rule: the one before 8, F 8, C 8, where BY stands 8.
 (room ONLY-RULES 8)
+(rare (only-rule)
+  (let (w (do (open) (read-word)) c (read-constant) l (do (close) (own 32)))
+    (store8 l 0 (load8 ONLY-RULES 0)) (store8 l 8 w) (store8 l 16 c) (store8 l 24 (text-at)) (store8 ONLY-RULES 0 l) (skip-rest)))
+(def (only-there w n l)
+  (if l (if (and (= (load8 l 8) w) (= (load8 l 16) (constant-known (pushed (- (depth) n))))) (let (p (text-at) n (number-of-fn (load8 WRITTEN-FN 0)) is (do (at! (load8 l 24)) (stands-in? n)))
+      (do (at! p) (if (not is) (wrong-word (function-word n) ": only others may do this"))))
+    (only-there w n (load8 l 0)))))
+(rare (stands-in? n) (and (not (closing)) (or (= (meaning (read-word)) n) (stands-in? n))))
+(rare (room-read own) (let (w (read-word) n (read-constant)) (means w 2 (room-for n)) (store1 w 30 own) (close)))
 (closed (define)
   (case (skip-blank)
     0 0
@@ -489,23 +512,23 @@
       (case c
         'u' (brings-in NAMED-FIRST 0)
         'e' (let (w (read-word)) (means w 2 (read-constant)) (means-other w 2 (read-constant)) (store8 PARTED 0 1) (close))   ; either: one value for each language
-        'o' (if (= (load1 (load8 w 8) 1) 'w') (brings-in OWN-FILE INWARD)   ; own: use for what quench is for itself
-              (let (l (own 16)) (do (store8 l 0 (load8 ONLY-RULES 0)) (store8 l 8 (text-at)) (store8 ONLY-RULES 0 l) (skip-rest))))
+        'o' (if (= (load1 (load8 w 8) 1) 'w') (brings-in OWN-FILE INWARD) (only-rule))   ; own: use for what quench is for itself
         'r' (if (= (load1 (load8 w 8) 1) 'a') (declare RARE)     ; rare: a function whose call stands on a cold way
               (= (load1 (load8 w 8) 1) 'u') (declare RULE)
-              (= (load8 w 16) 4) (let (w (read-word) n (read-constant)) (means w 2 (room-for n)) (close))
+              (= (load8 w 16) 4) (room-read 1)
               (let (w (read-word) n (constants) m (load8 OTHER-READ 0) by (read-word)) (means w 2 (int (filled n by 1))) (if (load8 PARTED 0) (means-other w 2 (int (filled m by SECOND)))) (close)))
         'f' (case (load1 (load8 w 8) 1) 'o' (declare FORM) 'i' (brings-in NAMED-FIRST 2) (family))   ; first: use for a file with the names that few bits must do for
+        'g' (room-read 0)
         'k' (declare FAMILY)
         't' (declare TOLD-OF)
         'l' (declare (if (= (load1 (load8 w 8) 1) 'e') LETTERS LATE))
         'b' (declare MAKES)
-        'd' (if (= (load1 (load8 w 8) 1) 'a') (declare ONLY-TERMS) (= (skip-blank) '(') (declare 0) (let (w (read-word)) (means w 2 (constants)) (means-other w 2 (load8 OTHER-READ 0)) (close)))
+        'd' (if (= (load1 (load8 w 8) 1) 'a') (declare ONLY-TERMS) (= (skip-blank) '(') (declare 0) (let (w (read-word)) (means w 2 (constants)) (means-other w 2 (load8 OTHER-READ 0)) (only-read) (close)))
         'c' (declare CLOSED)
         'w' (declare WORD-TERMS)          ; words: data whose texts are words of a language, each with its number
         'p' (declare (| CLOSED PURE-ALLOC))   ; pure: closed, and all it does is to make what it gives
         'a' (declare (if (= (load1 (load8 w 8) 1) 'h') (| RARE LATE) (| CLOSED RARE)))   ; ahead: open with program facts; apart: closed, few runs ask for it
-        (wrong "no def, data, words, closed, pure, apart, ahead, rare, form, told, born, late, kin, family, room, rooms, either, use, first, only or own"))
+        (wrong "no def, data, words, closed, pure, apart, ahead, rare, form, told, born, late, kin, family, room, given, rooms, either, use, first, only or own"))
       (define))))
 ;; (rule (NAME PARAMETERS) TERM ..), or `letters` for one whose texts are letters and no tokens, is a function that is written as data: where the terms stand and the frame with its names are given to the function
 ;; `read-rule`, which says what they do. So mix makes the code of a rule from that one definition, by the first projection of Futamura, and whoever wants to
@@ -588,7 +611,7 @@
 ;; Large rooms start at 512 MiB so code can name the others in four bytes.
 (def SMALL-MED (<< 1 20))
 (def LARGE-ROOMS (<< 1 29))
-(room ROOMS 40)
+(given ROOMS 40)
 (def (roomed n)
   (let (gap (load8 ROOMS 24) size (if (<= n 1024) (& (+ n 7) -8) (& (+ n 15) -16))
         left (- SMALL-END gap (load8 ROOMS 8))
@@ -604,7 +627,7 @@
 (closed (load name)
   (let (f (intern FILES 1023 (+ name 8) (load8 name 0)))
     (if (load8 f 24) 0
-      (let (path (own (+ 4 (load8 name 0))) back (text-at))
+      (let (path (own (+ 4 (load8 name 0))) back (text-at) layer (load8 LAYER 0))
         (store4 path 0 0x2f6371)
         (copy (+ path 3) (+ name 8) (load8 name 0))
         (let (fd (sys 2 path 0 0) text (own 0) n (if (< fd 0) (do (say path (+ 3 (load8 name 0))) (wrong "this file can't be opened")) (sys 0 fd text (<< 1 24))))
@@ -612,9 +635,9 @@
           (own (& (+ n 16) -8))
           (store8 f 24 text) (store8 f 32 (+ text n))
           (store8 f 40 (load8 LAST-FILE 0)) (store8 LAST-FILE 0 f)
-          (at! text)
+          (at! text) (store8 LAYER 0 (layer-of (+ name 8))) (store8 f 48 (load8 LAYER 0))
           (define)
-          (at! back))))))
+          (at! back) (store8 LAYER 0 layer))))))
 
 ;; Second walk: the rows of function n.
 (closed (write n)
@@ -626,10 +649,10 @@
         (let (p (+ facts (* i FACT)))
           (bind (+ OWN (load4 p 0)) (register (said-kind p)))
           (go (+ i 1)))))
-    (at! (load8 f 0))
+    (at! (load8 f 0)) (store8 LAYER 0 (load8 (file-here) 48))
     (if (rule? f) (rule-body f params))
     (if (closing) (done (zero) NONE 1) (body NONE 1))
-    (forget mark)
+    (only-read) (forget mark)
     (finish f 1)))
 
 ;; A row or a step has few bits for the function it names. So those that a `first` file names come first, then those that are named without a call, and behind them the families and
@@ -638,20 +661,20 @@
 ;; functions share it. Never split a family or form. A constant that already used a function number pins the original order.
 (def (rank-of n)
   (let (f (fn n))
-    (if (not (or (load4 (fn-code f) 28) (part? n) (& (fn-notes f) FAMILY))) (if (& (load4 f 32) INWARD) 4 3)
+    (if (not (or (load1 (fn-code f) 28) (part? n) (& (fn-notes f) FAMILY))) (if (& (load4 f 32) INWARD) 4 3)
       (and (or (& (load4 f 32) INWARD) (& (fn-notes f) FAMILY) (< (form-part n) 3))
            (not (and (fn-facts f) (or (= (fn-result f) VAL) (rec go (i 0) (and (< i (fn-params f)) (or (= (fact-kind (+ (fn-facts f) (* i FACT))) VAL) (go (+ i 1))))))))) 2
-      (& (load4 (fn-code f) 28) 2) 0
+      (& (load1 (fn-code f) 28) 2) 0
       1)))
 ;; From NEXT on stand those of rank WANT, in the order of OLD.
 (def (ranked want old next)
   (rec go (f old next next)
     (if (>= f (+ old (* FN (- (made) FIRST-OWN)))) next
-      (= (load4 (fn-code f) 28) want) (do (copy8 (fn next) f (/ FN 8)) (go (+ f FN) (+ next 1)))
+      (= (load1 (fn-code f) 28) want) (do (copy8 (fn next) f (/ FN 8)) (go (+ f FN) (+ next 1)))
       (go (+ f FN) next))))
 (closed (number-functions)
   (let (mark (load8 OWN-AT 0) all (* FN (- (made) FIRST-OWN)) old (own all))
-    (if (not (rec go (n FIRST-OWN used 0) (if (= n (made)) used (let (f (fn n)) (do (store4 (fn-code f) 28 (rank-of n)) (go (+ n 1) (| used (& (fn-notes f) VALUE))))))))
+    (if (not (rec go (n FIRST-OWN used 0) (if (= n (made)) used (let (f (fn n)) (do (store1 (fn-code f) 28 (rank-of n)) (go (+ n 1) (| used (& (fn-notes f) VALUE))))))))
       (let (next (do (copy old (fn FIRST-OWN) all) (ranked 2 old (ranked 1 old (ranked 0 old FIRST-OWN))))
             cut (& next (- 0 (/ SMALL-END FN)))
             split (if (or (<= cut FIRST-OWN) (= cut next) (& (fn-notes (fn cut)) FAMILY) (< (form-part cut) 3)) next cut)
@@ -690,7 +713,7 @@
   (rec go (l (load8 BUILDERS 0))
     (if l (let (w (load8 l 8))
       (if (or (!= (what w) 1) (!= (fn-params (fn (meaning w))) 1)) (wrong "room needs a unary initializer"))
-      (if (and (differs w) (not (load8 l 24))) (do (say (load8 w 8) (load8 w 16)) (wrong " differs by language: write rooms for what it fills")))
+      (if (and (differs w) (not (load8 l 24))) (wrong-word w " differs by language: write rooms for what it fills"))
       (need-body (meaning (+ w (& (load8 l 24) SECOND)))) (go (load8 l 0)))))
   (rec go (only 0)
     (let (from (if (> (load8 WAITING-TO-WRITE 0) 0) WAITING-TO-WRITE WAITING-OTHER) n (load8 from 0) only (if (= from WAITING-TO-WRITE) only OF-OTHER))

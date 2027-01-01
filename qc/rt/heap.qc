@@ -94,7 +94,7 @@
 ;; everything fits in INITIAL. Larger rounds reuse the middle space for new objects.
 ;; Free, limit, start and size of the two source spaces, stack bottom, start of all three spaces (0 once the empty one is released),
 ;; next free while copying, bounds of old objects, bounds of the objects the finished program starts with, start of new objects.
-(room HEAP 104)
+(given HEAP 104)
 ;; Above FIRST-BUDGET, ordinary windows already cover INITIAL. An exact reclaimed
 ;; batch is at least four fifths of MADE, which exceeds HEADROOM.
 (room COLLECTIONS 8)
@@ -102,7 +102,7 @@
   (if (<= WINDOW INITIAL) budget
     (let (n (load8 COLLECTIONS 0)) (store8 COLLECTIONS 0 (+ n 1)) (window-of budget n (if (load8 (fn 1) 40) (>> WINDOW 1) (max WINDOW (min HEADROOM (<< budget 2))))))))
 ;; ROUNDS of loops give back what they made (lua/rounds.qc): objects from the address HELD-FROM on, but not those from further up, are held by nobody older.
-(room HELD-FROM 8)
+(given HELD-FROM 8)
 (def NOTHING-HELD (- (<< 1 47) 1))
 (def (has-rounds?) (!= (facts-say F-ROUND (val B-ROUND) (val 0)) 0))
 (def (kept-from (t val))
@@ -121,18 +121,18 @@
 ;; A REGION of its own has the objects that are dead when the round that makes them ends, though others of the same round stay (lua/rounds.qc). It shares the middle
 ;; space with new objects, and a collection in the middle of a round empties it: what is alive then goes on in the heap.
 ;; Free, limit, how far from its start the open round began, start, how much has found no room, how much it may take.
-(room REGION 48)
+(given REGION 48)
 (def (region?) (block-on B-REGION))   ; only a finished program has one
 (def REGIONAL (<< 1 20))     ; in the number of a round that has some,
 (def IN-REGION (<< 1 40))    ; and in what a constructor knows of its table (lua-table)
 ;; words outside the heap that hold values: the runtime's own, then the constants of each function
 (def ROOT-CAPACITY 4096)
-(room ROOTS ROOT-CAPACITY)
+(given ROOTS ROOT-CAPACITY)
 (def ROOT-SIZE (+ HEAP 88))   ; only the fixed roots and those made by specialization
 (def (root-bytes) (load8 ROOT-SIZE 0))
 ;; What methods of classes are (rt/class.qc).
 (def MOST-CELLS 512)
-(room CELL-COUNT 8)
+(given CELL-COUNT 8)
 ;; Cell numbers start at one. Separate arrays let QX pack them with small globals.
 (def CELL-INDEX-BYTES (* 4 MOST-CELLS))
 (room CELL-VALUES (* 8 MOST-CELLS))
@@ -144,7 +144,7 @@
 (def (space-size) (>> (load8 HEAP 24) 1))
 (def SPACES 3)
 ;; Use the existing arena until growth. Only whole pages of this room may be released.
-(room FIRST-HEAP (+ (* SPACES SPACE-SIZE) PAGE))
+(given FIRST-HEAP (+ (* SPACES SPACE-SIZE) PAGE))
 (def (new-room size) (>> size (region?)))
 (def (moving-objects from end) (store8 HEAP 16 from) (store8 HEAP 24 (- end from)))
 (def (spaces! at size old end bytes stays)
@@ -266,13 +266,13 @@
                 (go (+ q 8) (- next (* 8 (- first NUMBERS))) next)))
             q))))))
 ;; COROUTINES (lua/threads.qc). All their blocks, the one that is running, those that nobody needs any more, and how many are in use.
-(room THREADS 8) (room THREAD 8) (room FREE-THREADS 8) (room THREAD-COUNT 8)
+(given THREADS 8) (given THREAD 8) (given FREE-THREADS 8) (given THREAD-COUNT 8)
 ;; A block: the next one, the catch to go on from, the end and the start of its values, who resumed it or the next free one, its state, whether this collection
 ;; has seen it, and three values: its object, what is to be closed, its function; then whether it has run since the last collection, and the catch around its function. Its stack of values begins behind them.
 (def T-NEXT 0) (def T-RECORD 8) (def T-TOP 16) (def T-BOTTOM 24) (def T-RESUMER 32) (def T-STATE 40) (def T-SEEN 48) (def T-OBJECT 56) (def T-OPEN 64) (def T-FUNCTION 72) (def T-RAN 80) (def T-ENTRY 88)
 (def THREAD-VALUES 96)
 (def THREAD-BYTES (<< 1 24))   ; of each stack
-(room MAIN-THREAD THREAD-VALUES)
+(given MAIN-THREAD THREAD-VALUES)
 (def SUSPENDED 1) (def RUNNING 2) (def NORMAL 3) (def FAILED 4)
 (def (block-free b)
   (do (store8 b T-STATE 0) (store8 THREAD-COUNT 0 (- (load8 THREAD-COUNT 0) 1)) (store8 b T-RESUMER (load8 FREE-THREADS 0)) (store8 FREE-THREADS 0 b)))
@@ -306,8 +306,8 @@
         (do (store8 at 0 0) (go (+ at 8) 0))))))
 ;; What 512 places that call went to, 32 bytes each (lua/rules.qc).
 (def CALL-SITES 512)
-(room SOON (* CALL-SITES 32))
-(room SOON-NOTED 8)   ; byte offset plus one of the last site touched since collection
+(given SOON (* CALL-SITES 32))
+(given SOON-NOTED 8)   ; byte offset plus one of the last site touched since collection
 ;; Only the two source spaces and a page for the last four-word copy must stay mapped.
 (def (emptied from end) (sys 28 (pages from) (& (- end (pages from)) (- 0 PAGE)) 4))
 (def (release-destination at size source)

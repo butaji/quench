@@ -1,5 +1,9 @@
+(rooms GUIDES (* PHRASE-BYTES MOST-PHRASES) guides-start)
+(rooms SAYINGS (* SAID-BYTES MOST-PHRASES) sayings-start)
+(def (guides-start at) (phrases-filled at (pointer (PHRASES))))
+(def (sayings-start at) (sayings-filled at GUIDES (pointer (if JS (JS-PARTS) (LUA-PARTS))) (pointer (if JS (JS-BEGINS) (LUA-BEGINS))) (term-place (load8 (pointer (GIVING-SIGN)) 8))))
 ;; Reading: what the rules call is kept as a row of parts (16 bytes: what 8, value 8); where a phrase ends, its parts become one.
-(room HEARD-TOP 8)
+(given HEARD-TOP 8)
 (room HEARD-PARTS 1048576)
 (def (heard-part i) (+ HEARD-PARTS (* 16 i)))
 (def (heard-put what x) (let (n (load8 HEARD-TOP 0) p (heard-part n)) (do (store8 p 0 what) (store8 p 8 x) (store8 HEARD-TOP 0 (+ n 1)) 0)))
