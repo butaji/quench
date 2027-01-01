@@ -24,7 +24,6 @@
 (room NEEDED-BLOCKS 8)
 (def (need-block key) (store8 NEEDED-BLOCKS 0 (| (load8 NEEDED-BLOCKS 0) (- 0 key))))
 (def (any-name? f) (case f (lib-next lib-pairs lib-load lib-loadfile lib-dofile lib-require lib-from-preload lib-from-file) (store8 GIVEN-UP 0 1)
-    lib-upvaluejoin (store8 GIVEN-UP 0 1)
     lib-set-any-metatable (do (store8 GIVEN-UP 0 1) (join! (fact-place OPEN METHODS) 0 0 NIL)) 0))
 (def (fact-at i) (+ KNOWN (* 56 i)))
 (rare (fact-of-both a b) (asked (fact-place a b)))
@@ -1417,12 +1416,12 @@
 (closed (what-done f)
   (case f
     (lib-next lib-pairs lib-ipairs lib-next-element lib-rawget lib-unpack lib-getmetatable lib-own-metatable) HANDS
-    (lib-select lib-error lib-traceback) KEEPS
+    (lib-select lib-error) KEEPS
     (lib-pcall lib-xpcall lib-gsub lib-concat lib-create lib-resume lib-yield lib-wrap lib-wrapped lib-close) (+ KEEPS ACTS)
     (lib-insert lib-remove lib-sort lib-move) (+ HANDS 4 ACTS)
-    (lib-pack lib-date lib-getinfo) (+ KEEPS 8)
+    (lib-pack lib-date) (+ KEEPS 8)
     (0 lib-rawset lib-time lib-load lib-loadfile lib-dofile lib-require lib-from-preload lib-from-file lib-set-any-metatable) (+ HANDS 8 ACTS)
-    (lib-open lib-tmpfile lib-popen lib-io-input lib-io-output lib-io-read lib-io-write lib-io-lines lib-next-line lib-file-read lib-file-write lib-file-lines lib-file-close lib-file-shut lib-file-flush lib-file-seek) (+ KEEPS 16 ACTS)
+    (lib-open lib-tmpfile lib-popen lib-io-input lib-io-output lib-io-read lib-io-write lib-io-lines lib-next-line lib-file-read lib-file-write lib-file-lines lib-file-close lib-file-shut lib-file-flush lib-setvbuf lib-file-seek) (+ KEEPS 16 ACTS)
     (if JS (case f js-protect (+ KEEPS ACTS) (js-call js-apply) (+ HANDS 8 ACTS) js-object (+ HANDS 8) (js-new-regexp js-pattern js-re-exec js-re-test js-str-match js-str-replace js-str-search) (+ KEEPS HANDS 8 ACTS) (js-new-array js-push js-pop js-shift js-sort) (+ HANDS 4 ACTS)
              ;; What these get is read from lists that the run follows, and so is what was in them.
              (js-split js-slice js-concat js-splice js-unshift js-reverse) (+ KEEPS 4 ACTS) js-delete (+ HANDS 8 ACTS) (js-join js-show-array js-find) SHOWS LOOKS) LOOKS)))
@@ -1978,6 +1977,7 @@
                   (do (set-arr-only n 0) (go (+ n 1) 1))
                 (go (+ n 1) changed)))))))))
 (closed (program-seen)
+  (if (telling?) (store8 GIVEN-UP 0 1))
   (clear-givens)
   (if JS (rec go (n (load8 FIRST-LUA 0)) (if (< n (made)) (let (mark (load8 OWN-AT 0)) (do (products-told (fn n) (reads-later (fn n))) (store8 OWN-AT 0 mark) (go (+ n 1)))))))
   (thresholds)

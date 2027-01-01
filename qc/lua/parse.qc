@@ -4,6 +4,7 @@
 ;; inside catches is copied into it. If a write can reach a capture again, they share a cell.
 ;; CAUGHT keeps this fact when we read the owning function again. LEARNED is the lowest affected local + 1, or -1 for goto.
 (use "lua/lex.qc")
+(use "lua/told.qc")
 (use "lua/grammar.qc")
 
 ;; Rows grow up and locals down in TURNS-2. Arguments and name buckets
@@ -24,10 +25,14 @@
 (def F-SELF 184) (def F-MANY 192) (def F-UPVALUES 200) (def F-FRESH 208)
 (def F-FRAME 216) (def F-ROUNDS 224) (def F-FIRST 232) ; first linked branch, HIGHEST if straight, -1 for loops
 (def F-CONT 240)
-(def F-END 248)
+(def F-ABOUT 248) (def F-FRAME-AT 256)   ; for texts that tell (told.qc)
+(def F-PEAK 264)          ; behind the highest register in use since the last statement
+(def F-STATEMENT 272)     ; how many rows there were then
+(def F-LINE 280)          ; where it begins, 0 for the text itself
+(def F-END 288)
 
 ;; WHAT A RULE KEEPS until it is over and has no slot for lies in a record, one above the other.
-(def RECORD-TOP 272)
+(def RECORD-TOP 312) (def LAST-LINE 320)
 (def RECORDS-SIZE (<< 1 20))
 (room RECORDS RECORDS-SIZE)
 (rare (record n) (let (w (g RECORD-TOP)) (if (> (+ w n) (+ RECORDS RECORDS-SIZE)) (do (syntax "chunk has too many syntax levels") w) (do (s RECORD-TOP (+ w n)) w))))
@@ -37,6 +42,7 @@
 (def (ahead?) (load8 OUTPUT 0))
 (def (row-count) (- (g ROW-TOP) (g F-ROWS)))
 (closed (emit op d a b)
+  (told-row op d a b)
   (let (n (g ROW-TOP))
     (row! (row-at PARSE-ROWS n) op d a b) (s ROW-TOP (+ n 1)) (- n (g F-ROWS))))
 (def (row-of n) (row-at PARSE-ROWS (+ n (g F-ROWS))))
@@ -50,7 +56,7 @@
   (let (n (emit op 0 0 0))
     (if (= op O-LEAVE) (do (aim! n (row-place (row-of l))) (aim! l n)) (aim! n l))))
 (rare (reserve n)
-  (let (r (g F-FREE)) (s F-FREE (+ r n)) (if (> (+ r n) (g F-MOST)) (s F-MOST (+ r n))) (if (> (+ r n) 65000) (syntax "function or expression needs too many registers")) r))
+  (let (r (g F-FREE)) (s F-FREE (+ r n)) (if (not JS) (s F-PEAK (max (g F-PEAK) (+ r n)))) (if (> (+ r n) (g F-MOST)) (s F-MOST (+ r n))) (if (> (+ r n) 65000) (syntax "function or expression needs too many registers")) r))
 (rare (reg) (reserve 1))
 ;; Constructor counts and layouts change while parsing. Give each constructor its own slots.
 (closed (pool-put d (v val) words)
@@ -59,7 +65,7 @@
     (s POOL-TOP (+ at (* 8 words)))
     (emit O-CONST d n (>> n 16)) d))
 ;; A name gets room to remember what was found under it once its row stands in a step that looks there (lua/steps.qc). What is run while it is built gets it at once.
-(def (name-put d (v val)) (pool-put d v (if (ahead?) SITE-WORDS 1)))
+(def (name-put d (v val)) (named-here v) (pool-put d v (if (ahead?) SITE-WORDS 1)))
 (rare (constant d (v val)) (let (v (lasting v)) (if (str? v) (name-put d v) (pool-put d v 1))))
 (def (pool-slot r) (nth (g F-POOL) (pool-place r)))
 (rare (plain-constant n) (pool-put (reg) (val n) 1))
@@ -93,7 +99,7 @@
       X-UP (emit-op O-LOADV 0 (up-word a) to)
       X-UP-CELL (let (d (emit-op O-LOADV 0 (up-word a) to)) (emit O-LOADV d d 8) d)
       X-INDEX (let (k (key-reg a b)) (emit-op lua-index a k (if (and (< b 0) (< to 0)) k to)))
-      X-CALL (do (one-result (row-of a)) (if (< to 0) b (do (store2 (row-of a) 2 to) to)))
+      X-CALL (do (one-result (row-of a)) (told-gave (if (< to 0) b (do (store2 (row-of a) 2 to) to))))
       X-MANY (emit-op lua-first a 0 to)
       0)))
 ;; the function that gives only the first result stands right before the one that gives all
@@ -116,7 +122,8 @@
 ;; the reg of its truth
 (rare (truth) (if (= (e-kind) X-TRUTH) (e-a) (emit-op lua-truth (single -1) 0 -1)))
 ;; all results as single word: a list, or a single value
-(def (all-results) (case (e-kind) X-CALL (e-b) X-MANY (e-a) (single -1)))
+(def (all-results) (case (e-kind) X-CALL (told-gave (e-b)) X-MANY (e-a) (single -1)))
+(def (tail-results) (if (= (e-kind) X-CALL) (e-b) (all-results)))      ; the last call of a function: nobody comes back from it
 (def (several) (or (= (e-kind) X-CALL) (= (e-kind) X-MANY)))
 
 ;; A later operand can increment a local that was read on the left.
@@ -151,6 +158,7 @@
 (def (token-now) (g TOK))
 (def (name-seen) val (if (= (g TOK) '<name>') (token) (val 0)))
 (def (line-now) (g LINE))
+(def (line-before) (g LAST-LINE))    ; that of the word just read
 (def (comes? k) (= (g TOK) k))
 (def (any-passed) (let (k (g TOK)) (do (if HEARS (heard-sign k)) (next) k)))
 ;; A class of tokens is spelled with brackets, and its token has a value.
@@ -266,11 +274,10 @@
           (do (store4 h 4 (row-count)) (name-put d v)))))))
 ;; A name behind the value that was seen. Global names also use X-INDEX.
 (def (member-of (name val))
-  (if (and (not JS) (or (= (int name) (load8 SHARES 8)) (= (int name) (load8 SHARES 16))) (not (load8 SHARES 0))) (do (store8 SHARES 0 1) (s LEARNED 1)))
   (named-index (single -1) name))
 ;; what is written in Lua waits for the right side
 (def (item-seen t k) (seen X-INDEX t k))
-(def (method-of o (name val)) (let (k (name-reg o name)) (emit-op lua-index o k k)))
+(def (method-of o (name val)) (let (k (name-reg o name)) (do (emit lua-index k o k) (if (not JS) (store8 METHOD-ROW 0 (g ROW-TOP))) k)))
 (def (no-arguments) (syntax "function arguments expected"))
 
 ;; f(first, ..): up to MOST-ARGS go by reg, more or an open end as a list
@@ -286,8 +293,10 @@
 ;; Gives 1 if the last one may be several.
 (def (give-last) (if (and (not JS) (several)) (do (arg! (all-results)) 1) (do (give-one) 0)))
 (def (call-begins f first) (let (from (g ARG-TOP)) (do (arg! f) (if (>= first 0) (arg! first)) from)))
+(def MOST-HANDED 254)
 (closed (call-over mark from open)
   (let (n (- (g ARG-TOP) from 1))
+    (if (and (not JS) (> n MOST-HANDED)) (syntax "function or expression needs too many registers"))      ; Lua's own limit
     (if JS (rec go (i from) (if (< i (+ from n)) (do (store2 (arg-at i) 0 (uncopied (arg i))) (go (+ i 1))))))
     (if (or (not open) (> n MOST-ARGS) (= (arg (+ from n)) (g F-MANY))) (let (at (call-of from n open mark)) (seen X-CALL at (row-d (row-of at))))
       ;; only the run can tell if the last one is one value, as it mostly is, or a list
@@ -300,6 +309,7 @@
   (let (all (or open (> n MOST-ARGS)) l (if (not all) 0 (and open (= n 1)) (arg (+ from 1)) (list-of-args (+ from 1) n open)))
     (if all (do (s ARG-TOP (+ from 1)) (arg! l)))
     (s F-FREE mark)
+    (told-call from n all)
     (let (k (if all CALL-LIST n) m (if all 2 (+ n 1)) d (reg) call (+ lua-call-0 (* 2 k)) short (<= call lua-call-1)
           at (if short (emit call d (arg from) (if (> m 1) (arg (+ from 1)) 0)) (emit O-CALL d call m)))
       (rec go (i 0) (if (and (not short) (< i m)) (do (emit O-ARGS (arg (+ from i)) (if (< (+ i 1) m) (arg (+ from i 1)) NONE) (if (< (+ i 2) m) (arg (+ from i 2)) NONE)) (go (+ i 3)))))
@@ -327,6 +337,7 @@
 (def (item-set w k n) (do (set (load8 w 0) k (single -1)) n))
 (def (field-given w k n) (do (emit lua-field (single -1) (load8 w 0) k) n))
 (closed (field-named w (name val))
+  (named-here name)
   (let (k (plain-constant (int name)) at (+ (load8 w 8) 8) l (loadv at 0))
     (if (< (place-of l name) 0) (let (r (layout-with l name)) (if r (store8 at 0 r))))
     k))
@@ -370,15 +381,20 @@
 ;; Each bucket holds a binding link and a candidate field row. Interned local names are already word aligned.
 (def (name-bucket word) (+ HEADS (& word (* 8 (- NAME-BUCKETS 1)))))
 (def (head-of (name val)) (name-bucket (int name)))
+(def MOST-LOCALS 200)
+(rare (over-limit what n)
+  (syntax-near (str-join (str-join (str-text "too many ") (str-join (str-text what) (str-text " (limit is "))) (str-join (int-text n) (if JS (str-text ")")
+    (str-join (str-text ") in ") (if (g F-LINE) (str-join (str-text "function at line ") (int-text (g F-LINE))) (str-text "main function")))))) (g START) (g POS)))
 (def (local i) (- PARSE-ROWS (* (+ i 1) 32)))
 (rare (pop-locals to)
   (rec go (i (g LOCAL-TOP))
-    (if (> i to) (let (l (local (- i 1))) (store4 (head-of (loadv l 0)) 0 (load4 l 16)) (go (- i 1))) (s LOCAL-TOP to))))
+    (if (> i to) (let (l (local (- i 1))) (store4 (head-of (loadv l 0)) 0 (load4 l 16)) (if (and (telling?) (load2 l 12)) (told-gone (loadv l 0))) (go (- i 1))) (s LOCAL-TOP to))))
 (def (close-count n)
   (if n (let (l (local (- n 1))) (+ (load4 l 20) (= (load1 l 14) CLOSE))) 0))
 (rare (new-local (name val) r)
   (let (n (g LOCAL-TOP) l (local n) id (+ (g BORN) 1))
     (if (or (>= id CAPTURE-COUNT) (>= n (>> SIDE-SPACE 5))) (syntax "too many local declarations"))
+    (if (and (not JS) (>= (- n (g F-LOCALS)) MOST-LOCALS)) (over-limit "local variables" MOST-LOCALS))
     ;; Replays retain capture facts. A fresh declaration can reuse a byte left by mix.
     (if (> id (load8 KNOWN-LOCALS 0)) (do (store1 (- CAUGHT id) 0 0) (store8 KNOWN-LOCALS 0 id)))
     (store8 l 0 name) (store8 l 8 (| id (<< r 32)))
@@ -387,16 +403,14 @@
     (s BORN id) (s LOCAL-TOP (+ n 1))
     n))
 (def (capture-flag i) (- CAUGHT (& (load4 (local i) 8) (- CAPTURE-COUNT 1))))
-(def (cell? i) (= (load1 (capture-flag i) 0) CELL))
-;; A text that names `debug.upvalueid` or `debug.upvaluejoin` can tell which variable a closure holds: then all that are caught share cells, whoever writes them.
-(room SHARES 24)     ; does it? and the two names
+(def (cell? i) (or (= (load1 (capture-flag i) 0) CELL) (and i (telling?))))
 (def (remark i what)
-  (let (p (capture-flag i) old (load1 p 0) new (| old what (if (and (not JS) (= what BY-FUNCTION) i (load8 SHARES 0)) ASSIGNED 0)))
+  (let (p (capture-flag i) old (load1 p 0) new (| old what))
     (store1 p 0 new)
     (if (and (!= old new) (or (= new CELL) (= what WHOLE) (and (= what ASSIGNED) (load1 (local i) 15))))
       (if (or (= (g LEARNED) 0) (< i (g LEARNED))) (s LEARNED (+ i 1))))))
 ;; the local in reg r starts its life with the value that is there
-(rare (born i) (if (cell? i) (let (r (load2 (local i) 12)) (emit lua-cell r r 0))))
+(rare (born i) (if (cell? i) (let (r (load2 (local i) 12)) (emit lua-cell r r 0) (if (telling?) (told-local i)))))
 (rare (locals-born from first n)
   (rec go (i 0)
     (if (< i n)
@@ -425,7 +439,7 @@
   (let (from (g F-UPVALUES) n (g F-UPS) l (local i) k (load1 l 11))
     (if (and (u< k n) (= (load4 (capture-at from k) 0) i)) k
       (let (p (capture-at from n))
-        (if (= n MAX-UPVALUES) (syntax "too many upvalues (limit is 255)"))
+        (if (= n MAX-UPVALUES) (over-limit "upvalues" n))
         (store4 p 0 i) (store1 p 4 k) (store1 l 11 n) (s F-UPS (+ n 1)) n))))
 ;; the word that a new function inside gets for local i: its value, or its cell
 (closed (catch-word i)
@@ -440,7 +454,8 @@
 (closed (function-read text method self (global val))
   (let (outer (fresh PARSER-SIZE) mine (frame (min (g LOCAL-TOP) MAX-UPVALUES)) line (g LINE) first (made) mark (load8 ROWS-AT 0))
     (copy outer P PARSER-SIZE)
-    (function-start self mine)
+    (function-start self mine line)
+    (if (telling?) (told-function line))
     (let (n (call text method line))
       ;; Restore the enclosing slots before forwarding captures or reading the body again.
       (rec go (k (g F-UPS))
@@ -453,13 +468,14 @@
           (if (and JS global (or (not ups) (and (= ups 1) (= (load4 mine 0) 0))))
             (do (if (not (g LEARNED)) (raw-set (loadv ROOTS R-GLOBALS) global (main-closure f))) 0)
             (closure f ups mine)))))))
-(def (function-start self mine)
+(def (function-start self mine line)
   (s F-ROWS (g ROW-TOP)) (s F-POOL (g POOL-TOP)) (s F-LOCALS (g LOCAL-TOP)) (s F-FREE 1) (s F-MOST 2) (s F-UPS 0) (s F-LOOP -1) (s F-CONT -1) (s F-FIRST HIGHEST)
-  (s F-SELF self) (s F-MANY 0) (s F-UPVALUES mine) (s F-FRESH 1) (s F-FRAME (g FRAME-TOP)) (s F-ROUNDS 0))
+  (s F-SELF self) (s F-LINE line) (s F-MANY 0) (s F-UPVALUES mine) (s F-FRESH 1) (s F-PEAK 1) (s F-STATEMENT 0) (s F-FRAME (g FRAME-TOP)) (s F-ROUNDS 0))
 (closed (closure f ups mine)
   (let (d (reg))
-    (emit lua-closure d (plain-constant f) (plain-constant ups))
+    (emit lua-closure d (plain-constant f) (plain-constant (+ ups (telling?))))
     (s F-FREE (+ d 1))
+    (if (telling?) (do (emit O-STORE8 (emit-op told-about (pool-put (reg) (int-word (load8 LAST-TOLD 0)) 1) 0 -1) d (up-word ups)) (s F-FREE (+ d 1))))
     (rec go (k 0)
       (if (< k ups)
         (let (m (g F-FREE)) (emit O-STORE8 (catch-word (load4 (capture-at mine k) 0)) d (up-word k)) (s F-FREE m) (go (+ k 1)))))
@@ -478,6 +494,7 @@
     (if listed (do (if (!= l 1) (emit O-MOVE l 1 0)) (unpack l first n)))
     (if (and JS args) (if (js-whole?) (do (emit js-arguments args l 0) (s F-MANY 0)) (s F-MANY l)))
     (if dots (do (if n (do (emit lua-rest l l (plain-constant n)) (s F-FREE (+ l 1)))) (s F-MANY l)))
+    (if (telling?) (told-start n (if dots l 0)))
     (locals-born from first n)
     (s F-FRESH (g F-FREE))
     (if listed TAKES-LIST (+ n 1))))
@@ -543,9 +560,11 @@
     (if (= k 0) 0 (= (load4 (capture-at (g F-UPVALUES) (- k 1)) 0) 0) (up-word (- k 1)) (go (- k 1)))))
 ;; A function of JavaScript always gives one value (function-for); only the body of a `try` gives none where it falls through.
 (def (returned?) (and (row-count) (= (row-op (row-of (- (row-count) 1))) O-RET)))
+(room LAST-TOLD 8)
 (closed (function-end n)
   (if (not (returned?))
-    (emit O-RET 0 (emit-op lua-nothing 0 0 -1) 0))
+    (let (r (emit-op lua-nothing 0 0 -1)) (if (telling?) (do (told-end-line) (emit told-ends (+ (g F-FRAME-AT) 1) (g F-FRAME-AT) r))) (emit O-RET 0 r 0)))
+  (if (telling?) (do (told-over) (store8 LAST-TOLD 0 (g F-ABOUT))))
   (let (number (function))
     (if (not (g LEARNED))
       (let (f (fn number) rows (* 8 (row-count)) pool (- (g POOL-TOP) (g F-POOL)) to (+ (row-room (+ 8 rows pool)) 8) c (+ to rows) first (g F-FIRST) loop (< first 0))
@@ -558,6 +577,7 @@
         (store8 f 24 (code-of lua-enter))
         ;; A straight callee can be opened before its first call. Prepare loops with their first steps.
         (if (and (!= first HIGHEST) (keeps-rows) (ahead?)) (tell-ends f (- (g F-POOL) OWN) first))))
+    (if (telling?) (store8 (about-here) D-FN (int-word number)))
     (s ROW-TOP (g F-ROWS)) (s POOL-TOP (g F-POOL)) (pop-locals (g F-LOCALS))
     number))
 
@@ -632,12 +652,12 @@
 ;; Labels in the order of the text: name, block, how many locals they see, line, who goes there (AHEAD, BACK, INTO a round), 1 + the rows of
 ;; both loops, and the register that says that it is on the way there.
 (room SEEN-LABELS (<< 1 22))
-(def lua-LABEL-COUNT 248) (def SEEN-LABELS-KNOWN 256)
+(def lua-LABEL-COUNT 288) (def SEEN-LABELS-KNOWN 296)
 (def AHEAD 1) (def BACK 2) (def INTO 4)
 (def (lua-label i) (+ SEEN-LABELS (* 64 i)))
 ;; Pending gotos hold name (0 once found), line, previous in bucket, locals.
 (room lua-WAITING (<< 1 20))
-(def WAITING-TOP 264)
+(def WAITING-TOP 304)
 (def (waiting i) (+ lua-WAITING (* 24 i)))
 ;; One-based links within each block. The frame holds the last label seen.
 ;; On retry each block knows its first label and the next loop to enter.
@@ -715,6 +735,7 @@
 
 ;; STATEMENTS
 (def (registers-back) (s F-FREE (g F-FRESH)))
+(def (statement-over) (registers-back) (if (not JS) (nothing-held)))
 (def (registers-from r n) (do (s F-FREE (+ r n)) (s F-FRESH (+ r n))))
 (def (free) (g F-FREE))
 (def (arg-top) (g ARG-TOP))
@@ -726,6 +747,7 @@
 (closed (returns mark r)
   (close-from (g F-LOCALS))
   (rounds-left 1 0)
+  (if (telling?) (told-return r))
   (emit O-RET 0 r 0)
   (s F-FREE mark))
 ;; LOOPS. A record: its row, the row of the test, the loop around it, and where the registers of a statement begin.
@@ -733,6 +755,7 @@
 (rare (loop-begins) (let (w (record 32)) (do (store8 w W-ROW (loop-row)) w)))
 (def (loop-entered w) (do (store8 w W-OUTER (g F-LOOP)) (s F-LOOP (load8 w W-ROW))))
 (rare (loop-while w truth)
+  (told-line (g LINE))
   (store8 w W-IF (emit-if truth))
   (store8 w W-KEPT (g F-FRESH))
   (registers-back)
@@ -758,6 +781,7 @@
     (do (close-from (row-a (row-of (g F-LOOP)))) (rounds-left 0 0) (emit-to O-LEAVE (g F-LOOP)))))
 ;; IF. A record: the row that waits for its place, that of the test, the register tested, how many labels and jumps there were.
 (closed (if-begins truth)
+  (told-line (g LINE))
   (let (w (record 40) i (emit-if truth))
     (store8 w 0 i) (store8 w 8 i) (store8 w 16 truth) (store8 w 24 (g lua-LABEL-COUNT)) (store8 w 32 (g WAITING-TOP))
     (registers-back)
@@ -796,6 +820,7 @@
 (def (names-born w)
   (let (first (load8 w W-FIRST) n (load8 w W-MANY))
     (registers-from first n)
+    (told-end-line)
     (locals-born (load8 w W-FROM) first n)
     (record-over w)))
 ;; The values of a list go to the registers that the record names: one that others follow, and the last ones.
@@ -830,6 +855,7 @@
     (named-by name kind a (load8 w 16) GAP)
     (if item (- -2 (max -1 (named-local name a))) -1)))
 (closed (assign-to kind a b r)
+  (told-end-line)
   (case kind
     X-VALUE (settle r a)
     X-CELL (emit O-STORE8 r a 8)
@@ -846,10 +872,10 @@
         (if (or (not done) (< i (g F-LOCALS)) (>= (g F-LOOP) 0) (g lua-LABEL-COUNT) (load1 (capture-flag i) 0)) (remark i ASSIGNED))))))
 ;; A call alone. JavaScript also lets a value stand alone.
 ;; Nobody hears what a call in JavaScript gives: the row stays the one that gives all.
-(def (alone) (case (e-kind) X-CALL (if (not JS) (single -1)) X-MANY (if (not (e-b)) (syntax "syntax error")) (if JS (single -1) (syntax "syntax error"))))
+(def (alone) (case (e-kind) X-CALL (if JS 0 (telling?) (all-results) (single -1)) X-MANY (if (not (e-b)) (syntax "syntax error")) (if JS (single -1) (syntax "syntax error"))))
 ;; Several targets: what they need is kept on the argument stack, three each, copied out of locals that may change.
 (def (and-one n) (+ n 1))
-(def (targets-kept from n) (let (w (record 24)) (do (store8 w W-MANY n) (store8 w W-FROM from) w)))
+(def (targets-kept from n) (let (w (record 24)) (do (deeper (- 1 n)) (store8 w W-MANY n) (store8 w W-FROM from) w)))
 (def (targets-begin w) (store8 w W-FIRST (reserve (load8 w W-MANY))))
 (def (targets-over w)
   (let (from (load8 w W-FROM) r (load8 w W-FIRST))
@@ -878,21 +904,24 @@
     (store8 w 0 i) (store8 w 8 b) (store8 w 16 c)
     (store8 w 24 (emit O-IF 0 i 0))
     (emit lua-for-last b i c)
+    (told-state i) (told-state b) (told-state c)
     (store8 w 32 (loop-row)) (store8 w 40 (g LOCAL-TOP)) (store8 w 48 (g F-FRESH)) (store8 w 56 (g F-FREE))
     w))
 (closed (count-round w (x val))
   (let (i (load8 w 0) n (new-local x i))
     (store1 (local n) 15 1)
     (s F-LOOP (load8 w 32))
-    (if (& (load1 (capture-flag n) 0) ASSIGNED) (let (r (reg)) (do (emit O-MOVE r i 0) (store2 (local n) 12 r) (born n))))
+    (if (or (& (load1 (capture-flag n) 0) ASSIGNED) (telling?)) (let (r (reg)) (do (emit O-MOVE r i 0) (store2 (local n) 12 r) (born n))))
     (s F-FRESH (g F-FREE))))
-(closed (count-over w)
+(closed (count-over w line)
   (let (i (load8 w 0) l (load8 w 32))
     (pop-locals (load8 w 40)) (s F-FRESH (load8 w 48)) (s F-FREE (load8 w 56))
+    (told-line line)
     (emit lua-for-next i (load8 w 8) (load8 w 16))
     (let (again (emit O-IF 0 i 0)) (do (emit-to O-AGAIN l) (aim! again (emit O-END 0 0 0))))
     (ends-at l)
     (aim! (load8 w 24) (emit O-END 0 0 0))
+    (states-gone 3)
     (record-over w)))
 ;; for a, b in f, s, c, v: v is a variable <close> around the loop, the local in front of those that the text names.
 (def W-STATE 32) (def W-FREE 40) (def W-LOOP 48) (def W-TEST 56)
@@ -906,6 +935,7 @@
   (let (r (load8 w W-FIRST) state (load8 w W-STATE) from (+ state 1) n (- (g LOCAL-TOP) from))
     (registers-from r 4)
     (emit-op lua-open-var (+ r 3) (constant (reg) (loadv (local state) 0)) -1)
+    (told-state r) (told-state (+ r 1)) (told-state (+ r 2)) (told-state (+ r 3))
     (let (l (loop-row) first (reserve n) all- (+ r 2) t (reg))
       (s F-LOOP l)
       (emit lua-each all- r (+ r 1))
@@ -921,18 +951,21 @@
     (emit-to O-AGAIN l)
     (aim! (load8 w W-TEST) (emit O-END 0 0 0))
     (ends-at l)
+    (behind-sign)
     (close-from state)
+    (states-gone 4)
     (pop-locals state) (s F-FREE (load8 w W-FREE)) (s F-FRESH (load8 w W-KEPT))
     (record-over w)))
 
 ;; THE WHOLE TEXT p..p+n as a function whose single upvalue is _ENV. Gives its number.
 (closed (parse p n)
   (store8 KNOWN-LOCALS 0 0)
-  (if (not JS) (do (store8 SHARES 0 0) (store8 SHARES 8 (name-of "upvalueid")) (store8 SHARES 16 (name-of "upvaluejoin"))))
+  (if (not JS) (remarkable))
   (s SEEN-LABELS-KNOWN 0)
   (let (first (made) mark (load8 ROWS-AT 0))
     (rec again ()
       (s LEARNED 0)
+      (if (not JS) (text-known))
       (let (bytes (if (g SEEN-LABELS-KNOWN) (* 8 (g BLOCK-COUNT)) 0))
         (if bytes (do (store8 LABEL-HEADS 0 (map-room bytes)) (link-labels)))
         (let (f (parse-once p n))
@@ -945,15 +978,16 @@
 (apart (parse-once p n)
   (if HEARS (store8 HEARD-TOP 0 0))
   (clear-wide HEADS (* 8 NAME-BUCKETS))
-  (s POS p) (s END (+ p n)) (s LINE 1) (s BORN 0) (s DEPTH 0) (s RECORD-TOP RECORDS)
+  (s POS p) (s END (+ p n)) (if (telling?) (store8 TOLD-LENGTH 0 n)) (s LINE 1) (s BORN 0) (s DEPTH 0) (s RECORD-TOP RECORDS)
   (if JS (do (store8 PASSES 0 0) (store8 NOTES-END 0 0) (store8 SOURCE-AT 0 p) (clear-wide FUNCTION-ENDS 4096)))
   (s ROW-TOP 0) (s POOL-TOP (own 0)) (s LOCAL-TOP 0) (store8 NAMED 0 1) (store8 NAMED 8 NAMED) (s ARG-TOP 0) (s FRAME-TOP 0) (s BLOCK-COUNT 0) (s lua-LABEL-COUNT 0) (s WAITING-TOP 0)
-  (if (= (peek 0) '#') (rest-of-line))
   (new-local (name-of "_ENV") 0)
-  (function-start -1 (fresh 8))
+  (function-start -1 (fresh 8) 0)
   (up-of 0)
   (next)
-  (s F-MANY (reg)) (s F-FRESH (g F-FREE))
+  (s F-MANY (reg))
+  (if (telling?) (do (told-function 0) (told-start 0 (g F-MANY))))
+  (s F-FRESH (g F-FREE))
   (enter-block)
   ;; A text that assigns _ENV begins with `local _ENV = _ENV`.
   (if (cell? 0) (let (r (emit-op O-LOADV 0 (up-word 0) -1) i (new-local (loadv (local 0) 0) 0)) (s F-FRESH (g F-FREE)) (locals-born i r 1)))

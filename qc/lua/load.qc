@@ -4,72 +4,103 @@
 ;; Release that scratch space even when a syntax error unwinds the parser.
 (rare (read-chunk reader (source val)) val
   (let (r (catch reader source) p (load8 DECODED 0))
-    (if p (do (sys 11 p (load8 DECODED 8)) (store8 DECODED 0 0))) r))
-(def (parse-file (source val)) val (int-word (parse (load8 source 0) (load8 source 8))))
-;; Return the entry number or zero if the file could not be opened. Release the mapping even on a syntax error.
-(closed (file-parsed (name val))
+    (if p (do (sys 11 p (load8 DECODED 8)) (store8 DECODED 0 0))) (if (= r 0) (val (throw 0)) r)))   ; it is for the run only
+;; A file may begin with a mark of its letters, and with a line for the system.
+(def (parse-file (source val)) val
+  (let (p (load8 source 0) n (load8 source 8) k (* 3 (and (>= n 3) (= (& (load4 p 0) 0xffffff) 0xbfbbef)))
+        k (if (and (< k n) (= (load1 (+ p k) 0) '#')) (rec go (k k) (if (or (= k n) (= (load1 (+ p k) 0) 10)) k (go (+ k 1)))) k)
+        k (if (and (< (+ k 1) n) (= (load1 (+ p k) 0) 10) (= (load1 (+ p k) 1) BINARY)) (+ k 1) k) bad (bad-mode (if (< k n) (load1 (+ p k) 0) 0) (loadv source 16)))
+    (if (!= bad 0) (thrown bad) (int-word (parse-any (+ p k) (- n k))))))
+(def BINARY 27)        ; what is no text but was made by `string.dump` begins with it
+(def (parse-any p n)
+  (let (binary (and n (= (load1 p 0) BINARY)))
+    (if JS (parse p n) (not (block-on B-TOLD)) (if binary (int (thrown (str-text "bad binary format (truncated chunk)"))) (parse p n))
+      binary (parse-dumped p n)
+      (do (store8 ASKED-FN 0 0) (store8 STRIPS 0 0) (parse p n)))))
+;; Return the entry number, or what the system says, which is not above zero, if the file could not be read. MODE says what may be in it. Release the mapping even on a syntax error.
+(closed (file-parsed (name val) (mode val))
   (let (fd (sys 2 (+ (int (path-of name)) BYTES) 0 0))
-    (if (< fd 0) 0
+    (if (< fd 0) fd
       (let (n (sys 8 fd 0 2))
-        (if (< n 0) (do (sys 3 fd) 0)
+        (if (< n 0) (do (sys 3 fd) n)
           (if (<= n 4096)
             (let (buf (fresh 4112) got (if (> n 0) (do (sys 8 fd 0 0) (sys 0 fd buf n)) 0))
               (sys 3 fd)
-              (if (< got 0) 0
-                (let (source (fresh 16))
+              (if (< got 0) got
+                (let (source (fresh 24))
+                  (store8 source 16 mode)
                   (store8 (+ buf got) 0 0)
-                  (store8 ROOTS R-CHUNK name) (store8 source 0 buf) (store8 source 8 got)
+                  (store8 ROOTS R-CHUNK (str-join (str-text "@") name)) (store8 source 0 buf) (store8 source 8 got)
                   (let (r (read-chunk parse-file (val source)))
                     (code-away)
                     (if (int? r) (int48 r) (throw r))))))
             (let (p (sys 9 0 (+ n 8) 1 2 fd 0))
               (sys 3 fd)
-              (if (< p 0) 0
-                (let (source (fresh 16))
-                  (store8 ROOTS R-CHUNK name) (store8 source 0 p) (store8 source 8 n)
+              (if (< p 0) p
+                (let (source (fresh 24))
+                  (store8 source 16 mode)
+                  (store8 ROOTS R-CHUNK (str-join (str-text "@") name)) (store8 source 0 p) (store8 source 8 n)
                   (let (r (read-chunk parse-file (val source)))
                     (sys 11 p (+ n 8))
                     (code-away)
                     (if (int? r) (int48 r) (throw r))))))))))))
-(def (chunk-of (s val)) val (list-1 (main-closure (parse (+ (int s) BYTES) (str-len s)))))
+(def (chunk-of (s val)) val (list-1 (main-closure (parse-any (+ (int s) BYTES) (str-len s)))))
 (def (string-name (s val)) val
   (let (n (str-len s) line (rec go (i 0) (if (or (= i n) (= (str-byte s i) 10)) i (go (+ i 1)))) most (if (< line n) 42 45))
     (str-join (str-join (str-text "[string \"") (if (and (= line n) (<= n most)) s (str-join (str-part s 0 (if (< line most) line most)) (str-text "...")))) (str-text "\"]"))))
 (def LOCAL-TEXT 256)
-;; Programs come as text. What begins as Lua's own binary form does is none that could be read here.
-(rare (bad-mode (s val) (mode val)) val
-  (let (binary (= (byte-or-0 s 0) 27) mode (if (= mode 0) (str-text "bt") mode))
-    (if (rec has (i 0) (and (< i (str-len mode)) (or (= (str-byte mode i) (if binary 'b' 't')) (has (+ i 1))))) (if binary (str-text "bad binary format (truncated chunk)") (val 0))
+;; May what begins with byte C be loaded? Nil, or why not.
+(rare (bad-mode c (mode val)) val
+  (let (binary (= c BINARY) mode (if (= mode 0) (str-text "bt") mode))
+    (if (rec has (i 0) (and (< i (str-len mode)) (or (= (str-byte mode i) (if binary 'b' 't')) (has (+ i 1))))) (val 0)
       (str-join (str-text (if binary "attempt to load a binary chunk (mode is '" "attempt to load a text chunk (mode is '")) (str-join mode (str-text "')"))))))
 (apart (lib-load (f val) (l val)) val
   ;; Parsing needs a stable address. Copy moving strings into the frame if they fit.
   ;; Release larger copies even when a syntax error unwinds the parser.
   (let (a (lua-pick l 0) name (lua-pick l 1) mode (lua-pick l 2) s (if (lua-function? a) (catch pieces a) (or (str? a) (number? a)) (text-of a) (bad-argument 1 "load" a "function"))
-        bad (if (str? s) (bad-mode s (if (= mode 0) mode (need-text 3 "load" mode))) (list-at s 1)))
+        bad (if (str? s) (bad-mode (byte-or-0 s 0) (if (= mode 0) mode (need-text 3 "load" mode))) (list-at s 1)))
     (if (or (not (str? s)) (!= bad 0)) (list-2 (val 0) bad)
       (let (n (if (lasts? s) 0 (size-of s)) big (> n LOCAL-TEXT)
-            name (if (!= name 0) (chunk-name (need-text 2 "load" name)) (lua-function? a) (str-text "=(load)") (string-name s))
+            name (if (!= name 0) (need-text 2 "load" name) (lua-function? a) (str-text "=(load)") s)
             text (if n (let (p (if big (map-room n) (fresh LOCAL-TEXT))) (copy8 p (int s) (>> n 3)) (val p)) s)
             r (do (store8 ROOTS R-CHUNK name) (read-chunk chunk-of text)))
         (if big (sys 11 (int text) n))
         (in-env r l 3)))))
-(rare (chunk-name (s val)) val (case (byte-or-0 s 0) ('=' '@') (str-part s 1 (- (str-len s) 1)) (string-name s)))
+(def NAME-SHOWN 59)
+(rare (chunk-name (s val)) val
+  (let (n (- (str-len s) 1))
+    (case (byte-or-0 s 0) '=' (str-part s 1 (min n NAME-SHOWN))
+      '@' (if (<= n NAME-SHOWN) (str-part s 1 n) (str-join (str-text "...") (str-part s (- (+ n 4) NAME-SHOWN) (- NAME-SHOWN 3))))
+      (string-name s))))
 (def (pieces (f val)) val
   (rec go (out (text-buffer)) (let (s (lua-one-0 f)) (if (or (= s 0) (and (str? s) (= (str-len s) 0))) (text-done out) (str? s) (go (append-all out s)) (fails "reader function must return a string")))))
 ;; Has a text been given something else than a table for its globals?
 (room ANY-GLOBALS 8)
 ;; the function in the list r, with other globals if l gives them at place K, nil too; or the error in it
 (rare (in-env (r val) (l val) k) val
-  (if (= (list-count r) 1) (let (env (lua-pick l k)) (do (if (> (list-count l) k) (do (if (not (table? env)) (store8 ANY-GLOBALS 0 1)) (store8 (list-at r 0) 16 env))) r)) (do (store8 (address r) 16 0) r)))
-(rare (file-main (name val)) val (let (entry (file-parsed name)) (if entry (list-1 (main-closure entry)) (says "cannot open " name ""))))
-(apart (lib-loadfile (f val) (l val)) val (let (name (need-text 1 "loadfile" (lua-pick l 0))) (do (only-at-run) (in-env (catch file-main name) l 2))))
-(apart (lib-dofile (f val) (a val)) val (do (only-at-run) (lua-call-0 (lua-first (file-main (need-text 1 "dofile" a))))))
+  (if (= (list-count r) 1) (let (env (lua-pick l k)) (do (if (> (list-count l) k) (do (if (not (table? env)) (store8 ANY-GLOBALS 0 1)) (if (not (telling?)) (store8 (list-at r 0) 16 env) (held-at (list-at r 0) 1) (hold! (list-at r 0) 16 env)))) r)) (do (store8 (address r) 16 0) r)))
+;; L: its name, and what may be in it
+(rare (file-main (l val)) val
+  (let (name (list-at l 0) entry (file-parsed name (list-at l 1)))
+    (if (> entry 0) (list-1 (main-closure entry)) (thrown (str-join (str-text "cannot open ") (str-join name (str-join (str-text ": ") (error-text (- 0 entry)))))))))
+(apart (lib-loadfile (f val) (l val)) val (let (name (need-text 1 "loadfile" (lua-pick l 0))) (do (only-at-run) (in-env (catch file-main (list-2 name (let (mode (lua-pick l 1)) (if (= mode 0) mode (need-text 2 "loadfile" mode))))) l 2))))
+(apart (lib-dofile (f val) (a val)) val (do (only-at-run) (lua-call-0 (lua-first (file-main (list-2 (need-text 1 "dofile" a) (val 0)))))))
 ;; The program's own function is entered once. Only what may compile a loop in it still asks for its rows; nobody else finds any.
 (def (run-once f)
   (if (not (and (keeps-rows) (= (step-word f) 1)))
     (do (steps-made f ONCE 0) (if (keeps-rows) (store4 f 32 (- (load4 f 32) (fn-count f)))))))
+;; Nothing can be proven of a text that tells, so nothing of it is done before it runs: the finished program is one that loads it.
+;; Its brackets have more signs between them than stand side by side anywhere in it.
+(rare (carried-text)
+  (let (text (loadv (told-about (int-word (load8 TEXT-TOLD 0))) D-TEXT)
+        signs (rec go (i 0 run 0 most 0) (if (= i (str-len text)) (+ most 1) (let (run (if (= (str-byte text i) '=') (+ run 1) 0)) (go (+ i 1) run (max run most)))))
+        marks (rec go (n signs s (str-text "")) (if n (go (- n 1) (str-join s (letter '='))) s))
+        s (str-join (str-text "return load(") (str-join (in-brackets-of marks text) (str-join (letter ',') (str-join (in-brackets-of marks (loadv ROOTS R-CHUNK)) (str-text ")(...)"))))))
+    (do (store8 ROOTS R-TOLD (val 0)) (store8 REMARKS 0 0) (store8 REMARKS 8 0) (parse (+ (int s) BYTES) (str-len s)))))
+(def (in-brackets-of (marks val) (s val)) val
+  (str-join (str-join (letter '[') (str-join marks (str-text "[\n"))) (str-join s (str-join (letter ']') (str-join marks (letter ']'))))))
 (closed (run-file (l val)) val
-  (let (name (integer-get (loadv ROOTS R-ARG) (int-word 0)) entry (file-parsed name))
-    (if (not entry) (fail (str-join (str-text "cannot open ") name))
-      (ahead?) (do (build-app entry) (val TRUE))
+  (let (name (integer-get (loadv ROOTS R-ARG) (int-word 0)) entry (file-parsed name (val 0)))
+    (if (<= entry 0) (complain (str-join (str-text "cannot open ") name))
+      (ahead?) (do (build-app (if (telling?) (carried-text) entry)) (val TRUE))
       (do (run-once (fn entry)) (lua-call-list (main-closure entry) l) (val TRUE)))))

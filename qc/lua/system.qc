@@ -1,6 +1,8 @@
 ;; THE LIBRARY'S WAY OUT: os, io, and what else isn't a computation. Time is UTC.
 (use "lua/text.qc")
 (use "lua/threads.qc")
+(use "lua/debug.qc")
+(use "lua/dump.qc")
 (rare (set-named (t val) name (v val)) (do (raw-set t (named (str-text name)) v) 0))
 (rare (path-of (s val)) val (if (& (str-len s) 7) s (str-join s (letter 0))))
 (def (error-text n) val
@@ -40,16 +42,17 @@
 (def (date-in (t val) d)
   (do (set-named t "year" (int-val (date-at d 0))) (set-named t "month" (int-word (+ (date-at d 1) 1))) (set-named t "day" (int-word (date-at d 2))) (set-named t "hour" (int-word (date-at d 3)))
       (set-named t "min" (int-word (date-at d 4))) (set-named t "sec" (int-word (date-at d 5))) (set-named t "wday" (int-word (+ (date-at d 6) 1))) (set-named t "yday" (int-word (+ (date-at d 7) 1))) (set-named t "isdst" FALSE)))
-(def (date-field (t val) name other)
+(def (date-field (t val) name other from)
   (let (v (lua-index t (str-text name)) w (whole-of (as-number v)))
-    (if (!= w 0) (int-of w)
-      (!= v 0) (int (fail (str-join (str-text "field '") (str-join (str-text name) (str-text "' is not an integer")))))
-      (= other LOWEST) (int (fail (str-join (str-text "field '") (str-join (str-text name) (str-text "' missing in date table")))))
+    (if (and (!= w 0) (u< (+ (- (int-of w) from) 0x80000000) 0x100000000)) (int-of w)
+      (!= w 0) (int (complain (str-join (str-text "field '") (str-join (str-text name) (str-text "' is out-of-bound")))))
+      (!= v 0) (int (complain (str-join (str-text "field '") (str-join (str-text name) (str-text "' is not an integer")))))
+      (= other LOWEST) (int (complain (str-join (str-text "field '") (str-join (str-text name) (str-text "' missing in date table")))))
       other)))
 (apart (lib-time (f val) (a val)) val
   (if (= a 0) (int-val (seconds-now))
-    (let (t (need-table 1 "time" a) y (date-field t "year" LOWEST) m (date-field t "month" LOWEST) d (date-field t "day" LOWEST)
-          s (+ (* 86400 (days-until y (- m 1) d)) (* 3600 (date-field t "hour" 12)) (* 60 (date-field t "min" 0)) (date-field t "sec" 0)))
+    (let (t (need-table 1 "time" a) y (date-field t "year" LOWEST 1900) m (date-field t "month" LOWEST 1) d (date-field t "day" LOWEST 0)
+          s (+ (* 86400 (days-until y (- m 1) d)) (* 3600 (date-field t "hour" 12 0)) (* 60 (date-field t "min" 0 0)) (date-field t "sec" 0 0)))
       (do (date-in t (date-of (fresh 64) s)) (int-val s)))))
 (rare (two-digits (out val) n) val (append-all out (padded (int-text n) 2 0 1)))
 (def (day-name d) (case (date-at d 6) 0 "Sunday" 1 "Monday" 2 "Tuesday" 3 "Wednesday" 4 "Thursday" 5 "Friday" "Saturday"))
@@ -85,7 +88,9 @@
       (text-done (dated-all (text-buffer) d t s)))))
 
 ;; FILES. A file is a table with a metatable of its own, by which `type` calls it userdata: 1 its number, -1 when it is closed, 2 what was read ahead, 3 how much of that is used,
-;; 4 why reading went wrong.
+;; 4 why reading went wrong, 5 how `setvbuf` wants what is written to wait, 6 what waits. Only who asks for it has anything waiting; those files stand under R-WAITING, and when the
+;; program ends it is written too.
+(def R-WAITING (+ R-METHODS 24))
 (def READ-AHEAD (<< 1 16))
 (def (file? (v val)) (and (table? v) (= (meta-of v) (loadv ROOTS R-FILES))))
 (def (file-of n) val (let (t (new-table)) (do (raw-set t (int-word 1) (int-word n)) (raw-set t (int-word 2) (str-text "")) (raw-set t (int-word 3) (int-word 0)) (meta-set t (loadv ROOTS R-FILES)) t)))
@@ -96,7 +101,7 @@
 (def (chars-left (t val)) (- (str-len (file-word t 2)) (int-of (file-word t 3))))
 ;; Reads more behind what is left. Gives 1 if there was any.
 (closed (read-on (t val))
-  (let (room (map-room READ-AHEAD) n (do (only-at-run) (sys 0 (number-in-file t) room READ-AHEAD)) more (if (> n 0) (str-of room n) (val 0)) s (file-word t 2) at (int-of (file-word t 3)))
+  (let (gone (file-written t) room (map-room READ-AHEAD) n (do (only-at-run) (sys 0 (number-in-file t) room READ-AHEAD)) more (if (> n 0) (str-of room n) (val 0)) s (file-word t 2) at (int-of (file-word t 3)))
     (do (sys 11 room READ-AHEAD) (if (< n 0) (file-set t 4 (int-word n)))
         (if (= more 0) 0 (do (file-set t 2 (str-join (if (= at (str-len s)) (str-text "") (str-part s at (- (str-len s) at))) more)) (file-set t 3 (int-word 0)) 1)))))
 (def (taken (t val) n skip) val (let (at (int-of (file-word t 3)) s (str-part (file-word t 2) at n)) (do (file-set t 3 (int-word (+ at n skip))) s)))
@@ -127,7 +132,7 @@
           s (taken t (min end LONGEST-NUMBER) 0))
       (if (> end LONGEST-NUMBER) (val 0) (as-number s)))))
 (closed (read-one (t val) (how val) i) val
-  (if (number? how) (read-many t (as-int how))
+  (if (number? how) (read-many t (as-int how 0))
     (let (s (need-text i "read" how) c (byte-or-0 s (= (byte-or-0 s 0) '*')))
       (case c 'l' (read-line t 0) 'L' (read-line t 1) 'a' (read-all t) 'n' (number-read t) (wrong-argument i "read" (str-text "invalid format"))))))
 ;; what the formats behind the first SKIP values of l ask for, up to the first that finds nothing
@@ -139,9 +144,17 @@
       (let (out (list-room n)) (rec go (i 0) (if (= i n) out (let (v (read-one t (list-at l (+ i skip)) (+ i skip 1))) (do (list-add out v) (if (= v 0) out (go (+ i 1)))))))))))
 (closed (write-all fd (s val))
   (rec go (at 0) (if (< at (str-len s)) (let (n (sys 1 fd (+ (int s) BYTES at) (- (str-len s) at))) (if (< n 0) n (go (+ at n)))) 0)))
+;; One more text waits in T, until there is a page of it, or a whole line if lines are what it waits for.
+(closed (wait-in (t val) (s val))
+  (let (all (if (= (file-word t 6) 0) s (str-join (file-word t 6) s)))
+    (do (if (= (loadv ROOTS R-WAITING) 0) (store8 ROOTS R-WAITING (new-table))) (raw-set (loadv ROOTS R-WAITING) t (val TRUE)) (file-set t 6 all)
+        (if (or (>= (str-len all) PAGE) (and (= (file-word t 5) (int-word 1)) (< (byte-at-or-end (+ (int s) BYTES) 0 (str-len s) 10) (str-len s)))) (file-written t) 0))))
+(closed (file-written (t val))
+  (let (s (file-word t 6)) (if (= s 0) 0 (do (file-set t 6 (val 0)) (raw-set (loadv ROOTS R-WAITING) t (val 0)) (write-all (number-in-file t) s)))))
+(rare (all-written) (rec go () (let (e (if (= (loadv ROOTS R-WAITING) 0) (val 0) (lua-next (loadv ROOTS R-WAITING) (val 0))) t (lua-pick e 0)) (if (!= t 0) (do (file-written t) (go)) 0))))
 (closed (write-as (t val) (l val) from) val
   (let (fd (do (only-at-run) (number-in-file t)))
-    (rec go (i from) (if (< i (list-count l)) (let (r (write-all fd (need-text (+ i 1) "write" (list-at l i)))) (if (< r 0) (went-wrong r (val 0)) (go (+ i 1)))) t))))
+    (rec go (i from) (if (< i (list-count l)) (let (s (need-text (+ i 1) "write" (list-at l i)) r (if (= (file-word t 5) 0) (write-all fd s) (wait-in t s))) (if (< r 0) (went-wrong r (val 0)) (go (+ i 1)))) t))))
 (def (standard n) val (loadv ROOTS (+ R-FILES 8 (<< n 3))))      ; 0: what io.read reads, 1: what io.write writes
 (def (standard-open n) val (let (t (standard n)) (if (= (file-word t 1) (int-word -1)) (fails (if n "default output file is closed" "default input file is closed")) t)))
 (def (standard-set n (t val)) (do (store8 ROOTS (+ R-FILES 8 (<< n 3)) t) 0))
@@ -152,15 +165,18 @@
 (closed (file-closed (t val)) val
   (let (n (number-in-file t))
     (if (u< n 3) (list-2 (val 0) (str-text "cannot close standard file"))
-      (do (only-at-run) (file-set t 1 (int-word -1)) (as-done (sys 3 n) (val 0))))))
+      (do (only-at-run) (file-written t) (file-set t 1 (int-word -1)) (as-done (sys 3 n) (val 0))))))
 (apart (lib-file-close (f val) (a val)) val (file-closed (need-file "close" a)))
 (apart (lib-io-close (f val) (a val)) val (file-closed (need-file "close" (if (= a 0) (standard 1) a))))
-(apart (lib-file-shut (f val) (t val)) val (if (= (file-word t 1) (int-word -1)) (val 0) (file-closed t)))
-(apart (lib-file-flush (f val) (a val)) val (if (= a 0) (standard 1) a))
+(apart (lib-file-shut (f val) (t val)) val (if (not (file? t)) (bad-argument 1 "__gc" t "FILE*") (= (file-word t 1) (int-word -1)) (val 0) (file-closed t)))
+(apart (lib-file-flush (f val) (a val)) val (let (t (if (= a 0) (standard 1) (need-file "flush" a))) (do (file-written t) t)))
+(apart (lib-setvbuf (f val) (a val) (b val)) val
+  (let (t (need-file "setvbuf" a) how (need-text 2 "setvbuf" b) n (if (says? how "no") 0 (says? how "line") 1 (says? how "full") 2 (int (wrong-argument 2 "setvbuf" (str-text "invalid option")))))
+    (do (file-written t) (file-set t 5 (if (and n (>= (number-in-file t) 3)) (int-word n) (val 0))) (val TRUE))))      ; what all see at once may be written at once
 (apart (lib-file-seek (f val) (a val) (b val) (c val)) val
   (let (t (need-file "seek" a) from (if (= b 0) (str-text "cur") (need-text 2 "seek" b)) by (int-or 3 "seek" c 0)
         n (if (says? from "set") 0 (says? from "cur") 1 (says? from "end") 2 (int (wrong-argument 1 "seek" (str-text "invalid option"))))
-        r (do (only-at-run) (sys 8 (number-in-file t) (if (= n 1) (- by (chars-left t)) by) n)))
+        r (do (only-at-run) (file-written t) (sys 8 (number-in-file t) (if (= n 1) (- by (chars-left t)) by) n)))
     (if (< r 0) (went-wrong r (val 0)) (do (file-set t 2 (str-text "")) (file-set t 3 (int-word 0)) (int-val r)))))
 (closed (file-opened (s val) (mode val)) val
   (let (plus (= (byte-or-0 mode 1) '+') how (byte-or-0 mode 0) end (+ 1 plus))
@@ -168,8 +184,8 @@
       (let (p (path-of s) n (do (only-at-run) (sys OPEN-AS (+ (int p) BYTES) (+ (if plus 2 (!= how 'r')) (case how 'r' 0 'w' OPEN-NEW OPEN-MORE)) 0x1b6)))
         (if (< n 0) (went-wrong n s) (file-of n))))))
 (apart (lib-open (f val) (a val) (b val)) val (file-opened (need-text 1 "open" a) (if (= b 0) (str-text "r") (need-text 2 "open" b))))
-(def (open-or-fail (s val) mode) val (let (r (file-opened s (str-text mode))) (if (file? r) r (fail (str-join (str-text "cannot open file '") (str-join s (str-join (str-text "' (") (str-join (error-text (int-of (lua-pick r 2))) (str-text ")")))))))))
-(def (standard-file n (a val) mode) val (if (= a 0) (standard n) (let (t (if (file? a) a (open-or-fail a mode))) (do (standard-set n t) t))))
+(def (open-or-fail (s val) mode) val (let (r (file-opened s (str-text mode))) (if (file? r) r (complain (str-join (str-text "cannot open file '") (str-join s (str-join (str-text "' (") (str-join (error-text (int-of (lua-pick r 2))) (str-text ")")))))))))
+(def (standard-file n (a val) mode) val (if (= a 0) (standard n) (let (t (if (file? a) a (or (str? a) (number? a)) (open-or-fail (text-of a) mode) (bad-argument 1 (if n "output" "input") a "FILE*"))) (do (standard-set n t) t))))
 (apart (lib-io-input (f val) (a val)) val (standard-file 0 a "r"))
 (apart (lib-io-output (f val) (a val)) val (standard-file 1 a "w"))
 (apart (lib-io-type (f val) (a val)) val (if (not (file? a)) (val 0) (= (file-word a 1) (int-word -1)) (str-text "closed file") (str-text "file")))
@@ -233,9 +249,3 @@
       (let (x (utf8-at s i lax)) (if (or (< x 0) (inside-code? s (+ i (& x 7)))) (fails "invalid UTF-8 code") (list-2 (int-word (+ i 1)) (int-word (>> x 3))))))))
 (apart (lib-next-code (f val) (s val) (i val)) val (next-code s i 0))
 (apart (lib-next-code-lax (f val) (s val) (i val)) val (next-code s i 1))
-
-;; DEBUG, as far as there is anything to tell
-(apart (lib-traceback (f val) (a val)) val (if (and (!= a 0) (not (str? a)) (not (number? a))) a (str-join (if (= a 0) (str-text "") (str-join (text-of a) (str-text "\n"))) (str-text "stack traceback:\n\t[C]: in ?"))))
-(apart (lib-getinfo (f val)) val
-  (let (t (new-table)) (do (set-named t "currentline" (int-word -1)) (set-named t "short_src" (str-text "?")) (set-named t "source" (str-text "=?")) (set-named t "what" (str-text "Lua")) (set-named t "namewhat" (str-text "")) t)))
-(apart (lib-sethook (f val)) val (lua-nothing))

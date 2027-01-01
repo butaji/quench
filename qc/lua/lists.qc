@@ -79,13 +79,13 @@
       (= i j)
         (let (v (if plain (at (list-of t) i) (get-at t i)))
           (if (or (str? v) (number? v)) (text-of v)
-            (fail (str-join (str-join (str-text "invalid value (") (type-name v)) (str-join (str-text ") at index ") (str-join (int-text i) (str-text " in table for 'concat'")))))))
+            (complain (str-join (str-join (str-text "invalid value (") (type-name v)) (str-join (str-text ") at index ") (str-join (int-text i) (str-text " in table for 'concat'")))))))
       (let (fast (if plain (concat-strings (list-of t) between sep i j) (val 0)))
         (if (!= fast 0) fast
           (rec go (i i out (text-buffer))
             (let (v (if plain (at (list-of t) i) (get-at t i)))
               (if (not (or (str? v) (number? v)))
-                  (fail (str-join (str-join (str-text "invalid value (") (type-name v)) (str-join (str-text ") at index ") (str-join (int-text i) (str-text " in table for 'concat'")))))
+                  (complain (str-join (str-join (str-text "invalid value (") (type-name v)) (str-join (str-text ") at index ") (str-join (int-text i) (str-text " in table for 'concat'")))))
                 (let (out (append-all out (text-of v))) (if (= i j) (text-done out) (go (+ i 1) (if sep (append-all out between) out))))))))))))
 (apart (lib-move (f val) (a val) (b val) (c val) (d val) (e val)) val
   (let (t (need-list 1 "move" a) from (need-int 2 "move" b) end (need-int 3 "move" c) to (need-int 4 "move" d) u (if (= e 0) t (need-list 5 "move" e)))
@@ -133,4 +133,4 @@
   (let (t (need-list 1 "sort" a) n (length-of t))
     (if (and (!= by 0) (not (lua-function? by))) (bad-argument 2 "sort" by "function")
       (>= n (<< 1 31)) (wrong-argument 1 "sort" (str-text "array too big"))
-      (do (sort-part t by 1 n 0) (lua-nothing)))))
+      (do (waits-on) (if (of-c? by) (guards by)) (sort-part t by 1 n 0) (waits-for (lua-nothing))))))

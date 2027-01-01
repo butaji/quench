@@ -78,13 +78,13 @@
 (closed (blocks-kept)
   (let (start (take 0))
     (store8 (fn 1) 8 start)
-    ;; Prefix saved blocks with the functions whose result depends on the chosen form.
+    ;; In front of the blocks stand the functions that ask for a form, 4 bytes each: + 65536 if what they give depends on it.
     (rec mark (n FIRST-OWN p start)
       (if (< n (made))
         (let (f (fn n))
           (if (or (fn-rows f) (entry-needed n)) (keep-rec n))
-          (mark (+ n 1) (if (asks-form? f) (do (store2 p 0 n) (+ p 2)) p)))
-        (do (store2 p 0 0) (take (- (+ p 2) start)))))
+          (mark (+ n 1) (if (asks-form? f) (do (store4 p 0 (| n (<< (rec go (l (load8 LAST-GIVEN 0)) (and l (or (= (load8 l 8) n) (go (load8 l 0))))) 16))) (+ p 4)) p)))
+        (do (store4 p 0 0) (take (- (+ p 4) start)))))
     (store8 HOLE 0 (fn FIRST-OWN))
     (rec go (i 0)
       (if (< i (load8 SEEN-COUNT 0))

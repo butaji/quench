@@ -37,12 +37,14 @@
 (def (at-hand-number r f) (let (n (- (int (loadv (+ (fn-constants f) (<< (pool-place r) 3)) 0)) (- 0 HALF))) (if (u< n (<< 1 32)) n -1)))
 (def JS-STEPS (+ PRODUCTS (* MAKERS TAKERS)))   ; the first of those that only JavaScript has
 (def LONG 5)               ; how many long ones there are
-(def STEP-COUNT (+ JS-STEPS LONG))
+(def TOLD-STEPS 1024) (def MOST-TOLD 8)      ; what a text that tells has (lua/told.qc)
+(def STEP-COUNT (+ JS-STEPS LONG MOST-TOLD))
 (def (numbered rest) (two-rows (just O-NUMBER) rest))
 ;; JS omits compositions absent from 383,000 rows of 509 programs. Both the family and
 ;; the planner use consecutive indices. Only their definition needs the original number.
 (def (step-source i)
-  (if (>= i JS-STEPS) (+ LONG-STEPS (- i JS-STEPS)) (or (not JS) (< i 72)) i (< i 80) (+ 73 (* 2 (- i 72))) (< i 139) (+ i 8)
+  (if (and (not JS) (>= i PRODUCTS)) (if (< i (+ PRODUCTS MOST-TOLD)) (+ TOLD-STEPS (- i PRODUCTS)) (shared-step (- i MOST-TOLD)))
+    (>= i JS-STEPS) (shared-step i) (or (not JS) (< i 72)) i (< i 80) (+ 73 (* 2 (- i 72))) (< i 139) (+ i 8)
     (< i 142) (+ i 9) (< i 150) (+ i 11) (< i 153) (+ i 14) (< i 155) (+ i 15)
     (< i 157) (+ i 16) (< i 160) (+ i 17) (< i 167) (+ i 18) (< i 170) (+ i 19)
     (< i 173) (+ i 20) (< i 179) (+ i 21) (< i 181) (+ i 22) (< i 183) (+ i 23)
@@ -95,10 +97,12 @@
 (def (altered op n) (six-rows TWO-IN (as-b op) PUT-BACK n (as-d lua-set-at) DROP))
 (def (back-by op) (five-rows (as-a op) PUT-BACK 3 (as-d lua-set-at) DROP))
 ;; Long ones, of both languages: o.k = o.k - a * p.l * b, o.k + a * p.l * b and o.k + a * p.l, then o.k - a and o.k + a.
+(def (told-row-step i) (if JS (js-steps 0) (just (case i 0 tells-place 1 told-begins 2 told-ends 3 told-tail 4 told-about 5 told-arg 6 told-given told-results))))
+(def (shared-step i) (if (>= i JS-STEPS) (+ LONG-STEPS (- i JS-STEPS)) i))      ; behind the long ones JavaScript has its first once more, so that both have as many
 (def (long-step i) (three-rows (just O-CONST) (as-b lua-index) (if (< i 3) (two-rows HOLD (and-then (+ i 3))) (and-then (+ i 3)))))
 (def LONG-STEPS 512)
 (def (ops-of k)
-  (if (>= k LONG-STEPS) (long-step (- k LONG-STEPS)) (and JS (>= k JS-STEPS)) (js-steps (- k JS-STEPS)) (>= k PRODUCTS) (let (k (- k PRODUCTS) m (maker (/ k TAKERS))) (| m (<< (taker (% k TAKERS)) (if (more-items m) (* 2 ITEM-BITS) ITEM-BITS))))
+  (if (or (>= k TOLD-STEPS) (>= k (+ LONG-STEPS LONG))) (told-row-step (- k TOLD-STEPS)) (>= k LONG-STEPS) (long-step (- k LONG-STEPS)) (and JS (>= k JS-STEPS)) (js-steps (- k JS-STEPS)) (>= k PRODUCTS) (let (k (- k PRODUCTS) m (maker (/ k TAKERS))) (| m (<< (taker (% k TAKERS)) (if (more-items m) (* 2 ITEM-BITS) ITEM-BITS))))
     (u< (- k 59) 12) (called-with (+ lua-one-2 (- k 59)) (if (< k 69) (+ 3 (>> (- k 59) 1)) 2))
     (u< (- k 71) 4) (two-rows (just (+ lua-one-0 (- k 71))) TAIL)
     (u< (- k 75) 12) (ends-with (+ lua-one-2 (- k 75)) (if (< k 85) (+ 3 (>> (- k 75) 1)) 2))

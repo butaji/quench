@@ -123,8 +123,10 @@
   (if (or (= kind TO-VALUE) (= kind TO-FUNCTION))
     (let (b (reached-block to) as (load8 AS 0))
       (if (= as 0) (store8 b 8 3)
-        (and (or (= as 2) (!= (load1 (+ SELDOM-SEEN to) 0) 4)) (not (& (load8 b 8) as))) (do (store8 b 8 (| (load8 b 8) as)) (each-need b as-well)))))
+        (and (or (= as 2) (!= (load1 (+ SELDOM-SEEN to) 0) 4)) (not (& (load8 b 8) as))) (do (store8 b 8 (| (load8 b 8) as)) (if (and (= kind TO-VALUE) (& (fn-notes (fn to)) FAMILY)) (do (kin-as-well to 1) (kin-as-well to -1))) (each-need b as-well)))))
   0)
+;; Who may work out the number of one of a family comes to all.
+(def (kin-as-well n by) (rec go (n n) (if (kin? (+ n by) n) (do (as-well TO-FUNCTION (+ n by)) (go (+ n by))))))
 (def (all-as as i end) (do (store8 AS 0 as) (rec go (i i) (if (< i end) (do (as-well TO-FUNCTION (seen-number i)) (go (+ i 1)))))))
 ;; Each group in the order of first use: small ones, larger ones, then those that work on programs. The segment of the apart ones needs no such
 ;; group, the order of its roots tells more.

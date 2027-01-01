@@ -21,6 +21,8 @@ cannot close a running coroutine
 false	after
 N	A
 I
+false	attempt to yield across a C-call boundary
+false	attempt to yield across a C-call boundary
 done
 63	1213121412131215121312141213121612131214
 true	1

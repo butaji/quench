@@ -1267,13 +1267,14 @@
             y (brought-by e (+ shut 2) (rows)) k (brought-by e (if on (+ else 1) (+ p 2)) (if on shut else)))
         (and y k (= (row-op out) O-LEAVE) (= (row-place out) p) (range c 0 1) (from-memory? c 4)
           (let (is (load8 k 16) lo (load8 y 16) hi (load8 y 24) up (>= lo is) x (- (load8 y 8) 1))
-            (and (= is (load8 k 24)) (if up (<= (- hi is) 1) (and (<= hi is) (<= (- is lo) 1)))
+            (and (= is (load8 k 24)) (if up (u< (- hi is) 2) (and (<= hi is) (u< (- is lo) 2)))
               (do
                 (copy8 (row p) (row (+ shut 2)) (- (rows) shut 4))
                 (store8 ROW-COUNT 0 (- (+ p (rows)) shut 4))
-                (narrow x lo hi)
-                (let (at (int-const is) way (if on c (make 32 c (int-const 1))))
-                  (+ 1 (moved (make (if up 24 25) at (make 30 way (if up (make 25 x at) (make 25 at x)))) VAL)))))))))))
+                ;; How far Y reaches holds on its way only: the sum is made with that, and it is taken back.
+                (let (mark (let (mark (trail)) (do (narrow x lo hi) mark)) at (int-const is) way (if on c (make 32 c (int-const 1)))
+                      sum (+ 1 (moved (make (if up 24 25) at (make 30 way (if up (make 25 x at) (make 25 at x)))) VAL)))
+                  (do (undo mark) sum))))))))))
 ;; The join is done: each landing gets a block around all that was written since the join was opened, and what follows is walked behind it.
 ;; First every way brings along those slots that only others have changed.
 ;; The join that was there before is the one in UNPARTED again, if nobody has come to it yet.

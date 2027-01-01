@@ -175,3 +175,23 @@ do -- which variable a closure holds
   print(pcall(pairs)) print(pcall(ipairs)) print((pairs(nil)) == next)
   print(load("local x <const> = 1\nx\n=\n2", "=c")) print(load("local t <const> = {} t[1] = 2 t.x = 3 return t.x + t[1]")())
 end
+
+-- Who is at fault, and where: an operation inside the library has no place, a complaint of the library has that of its caller.
+do
+  local function s(...) print((select(2, pcall(...)))) end
+  s(function() table.sort({1, "a", 3}) end)
+  s(function() ("a"):gsub("(", print) end)
+  s(string.gsub, "a", "a", function() return {} end)
+  s(function() string.gsub("a", "a", function() return {} end) end)
+  s(function() table.sort({1, 2, 3, 4, 5, 6, 7, 8}, function() return true end) end)
+  s(function() coroutine.wrap(function() error("x") end)() end)
+end
+-- `__newindex` comes into the metatable when that is already in use.
+do
+  local m, seen = {}, {}
+  local t = setmetatable({}, m)
+  t[1] = 1
+  m.__newindex = function(_, k, v) seen[#seen + 1] = k end
+  t[2], t.x = 2, 3
+  print(#t, rawget(t, 2), rawget(t, "x"), seen[1], seen[2])
+end

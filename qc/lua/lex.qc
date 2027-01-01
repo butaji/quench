@@ -3,7 +3,7 @@
 (use "rt/table.qc")
 (use "lua/number.qc")
 (use "lua/ops.qc")
-(def PARSER-SIZE 280) (room P PARSER-SIZE)
+(def PARSER-SIZE 328) (room P PARSER-SIZE)
 (def (g n) (load8 P n))
 (def (s n v) (do (store8 P n v) 0))
 (def POS 0) (def END 8) (def LINE 16) (def TOK 24) (def START 32)
@@ -37,7 +37,7 @@
 (def (begins-start at) (letters-filled at (pointer (if JS (JS-LETTERS) (LUA-LETTERS)))))
 (def (starts c kind) (& (load1 (+ BEGINS-WITH c) 0) kind))
 (closed (at-line line (what val)) val
-  (str-join (str-join (loadv ROOTS R-CHUNK) (str-text ":")) (str-join (int-text line) (str-join (str-text ": ") what))))
+  (str-join (str-join (chunk-name (loadv ROOTS R-CHUNK)) (str-text ":")) (str-join (int-text line) (str-join (str-text ": ") what))))
 (rare (syntax what) (syntax-near (str-text what) (g START) (g POS)))
 (rare (syntax-near (what val) from to)
   (let (x (at-line (g LINE) (str-join what (str-text " near ")))
@@ -141,6 +141,7 @@
             (let (s (if (= n 1) (letter a) (let (s (raw-string n 0)) (store8 s BYTES a) (if long (store8 s (+ BYTES 8) b)) s)))
               (store8 s 8 info) (add-name s))))))
     (intern-name (str-of p n) literal)))
+(def (token-over) (if (and (not JS) (< (g START) (g END))) (s LAST-LINE (g LINE))))      ; the end of the text has none
 (def (token-from) (s START (g POS)))
 (def (name-word)
   (let (start (g START) end (g END)

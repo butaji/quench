@@ -83,10 +83,10 @@
   (let (x (text-of a) y (text-of b))
     (if (and (!= x 0) (!= y 0)) (str-join x y)
       (let (m (either-method a b "__concat"))
-        (if (!= m 0) (meta-call-2 m a b) (blames "attempt to concatenate a " (if (= x 0) a b) " value"))))))
+        (if (!= m 0) (meta-call-2 m a b) (blames "attempt to concatenate a " (if (= x 0) a b) " value" (!= x 0)))))))
 (rare (len-other (v val)) val
   (let (m (method-named v (loadv ROOTS R-LEN)))
-    (if (!= m 0) (lua-first (lua-call-2 m v v)) (table? v) (int-val (border-of v)) (blames "attempt to get length of a " v " value"))))
+    (if (!= m 0) (lua-first (lua-call-2 m v v)) (table? v) (int-val (border-of v)) (blames "attempt to get length of a " v " value" 0))))
 (def (lua-len (v val)) val
   (if (str? v) (int-val (str-len v))
     (if (= (facts-say F-META (val -1) v) 0) (table? v) (bare? v)) (int-val (count-known v))
@@ -503,7 +503,7 @@
 (def (lua-cell (w val)) val (let (v (at-hand w) c (allocate K-VALS 1 16 16)) (do (store8 c 8 v) c)))
 (def (lua-closure f ups) val
   (let (listed (& (fn-notes (fn f)) LISTED) kind (if listed K-LISTED K-FN) bytes (up-word ups)
-        c (allocate-as kind (header kind 2 bytes) bytes bytes))
+        c (do (finalizers-first) (allocate-as kind (header kind 2 bytes) bytes bytes)))
     (do (store8 c 8 f) (if JS (store8 c 16 0)) c)))
 (def (make-closure f listed ups) val
   (let (c (allocate (if listed K-LISTED K-FN) 2 (+ 16 (<< ups 3)) 16)) (do (store8 c 8 f) c)))

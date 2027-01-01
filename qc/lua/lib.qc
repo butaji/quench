@@ -4,7 +4,10 @@
 
 (closed (write-text fd (s val)) (only-at-run) (sys 1 fd (+ (int s) BYTES) (str-len s)))
 (rare (wrong-argument i name (why val)) val
-  (fail (str-join (str-join (str-text "bad argument #") (int-text i)) (str-join (str-join (str-text " to '") (str-text name)) (str-join (str-text "' (") (str-join why (str-text ")")))))))
+  (let (i (if JS i (- i (by-method?))) name (str-join (str-text "'") (str-join (if JS (str-text name) (called-name name)) (str-text "'"))))
+    (complain (str-join (if i (str-join (str-text "bad argument #") (str-join (int-text i) (str-join (str-text " to ") name)))
+                          (str-join (str-text "calling ") (str-join name (str-text " on bad self"))))
+                        (str-join (str-text " (") (str-join why (str-text ")")))))))
 (rare (bad-argument i name (v val) wanted) val
   (wrong-argument i name (str-join (str-text wanted) (str-join (str-text " expected, got ") (if (= v 0) (str-text "no value") (kind-name v))))))
 (ahead (number-needed i name (v val)) val (let (n (as-number v)) (if (= n 0) (bad-argument i name v "number") n)))
@@ -82,19 +85,6 @@
     (do (if (table? v) (meta-set v m) (str? v) (store8 ROOTS R-STRINGS m)
           (do (if (= (loadv ROOTS R-BASIC) 0) (store8 ROOTS R-BASIC (new-table))) (raw-set (loadv ROOTS R-BASIC) (int-word (basic-kind v)) m)))
         v)))
-
-;; WHAT A CLOSURE HOLDS. Number I of F, as a place in it, or 0.
-(def (held-at (f val) i) (if (and (lua-function? f) (u< (- i 1) (- (>> (size-of f) 3) 2))) (+ 8 (* 8 i)) 0))
-(def (cell-in (f val) at) (let (c (loadv f at)) (and (object-word? c) (= (raw-kind c) K-VALS))))
-;; Which variable it is: the cell that all share who hold it. What has none is held by this closure alone.
-(apart (lib-upvalueid (f val) (g val) (n val)) val
-  (let (i (need-int 2 "upvalueid" n) at (held-at (need-function 1 "upvalueid" g) i)) (if (not at) (val 0) (cell-in g at) (loadv g at) g)))
-(rare (need-held i name (f val) n) (let (at (held-at (need-function i name f) n)) (if at at (int (wrong-argument (+ i 1) name (str-text "invalid upvalue index"))))))
-(def (need-function i name (f val)) val (if (lua-function? f) f (bad-argument i name f "function")))
-(apart (lib-upvaluejoin (f val) (g val) (n val) (h val) (m val)) val
-  (let (i (need-int 2 "upvaluejoin" n) k (need-int 4 "upvaluejoin" m) at (need-held 1 "upvaluejoin" g i) from (need-held 3 "upvaluejoin" h k))
-    (if (and (cell-in g at) (cell-in h from)) (do (store8 g at (loadv h from)) (lua-nothing))
-      (wrong-argument 1 "upvaluejoin" (str-text "Lua function expected")))))
 ;; Open: which metatable an object gets is what the facts of a finished program begin with.
 (def (lib-setmetatable (f val) (t val) (m val)) val
   (if (not (table? t)) (bad-argument 1 "setmetatable" t "table")
@@ -102,18 +92,19 @@
     (!= (if (= (meta-of t) 0) (val 0) (meta-method t "__metatable")) 0) (fails "cannot change a protected metatable")   ; facts tell of what it gets here
     (do (meta-set t m) t)))
 
-(apart (lib-error (f val) (v val)) val (fail v))
+(apart (lib-error (f val) (v val) (n val)) val
+  (let (level (if (= n 0) 1 (need-int 2 "error" n))) (fail (if (and (telling?) (str? v) (> level 0)) (let (at (where f level)) (if (= at 0) v (str-join at v))) v))))
 (def (lib-assert (f val) (l val)) val
-  (let (v (has-given l 0 "assert")) (if (lua-truth v) l (< (list-count l) 2) (fails "assertion failed!") (fail (list-at l 1)))))
+  (let (v (has-given l 0 "assert")) (if (lua-truth v) l (< (list-count l) 2) (fails "assertion failed!") (let (v (list-at l 1)) (if (str? v) (complain v) (fail v))))))
 (use "lua/math.qc")
 
 ;; What is thrown is what pcall gives: false and the error.
 (closed (tried (l val)) val (list-with (list-1 (val TRUE)) (list-args (lua-pick l 0) (lua-rest l 1))))
 (closed (guarded (h val) (l val)) val
-  (let (depth (open-depth) was (loadv ROOTS R-HANDLER) n (load8 HANDLING 0)
-        r (do (handler-set h 0) (catch tried l))
-        r (if (= (lua-pick r 0) FALSE) (list-2 (val FALSE) (unwound depth (caught-error r))) r))
-    (do (handler-set was n) r)))
+  (let (deep (load8 GUARDS 0) depth (open-depth) was (loadv ROOTS R-HANDLER) n (load8 HANDLING 0) still (load8 UNYIELDING 0) fr (if (telling?) (told-word T-FRAME) (val 0)) in-hook (and (telling?) (!= (told-word T-ASIDE) 0))
+        r (do (if (>= deep MOST-GUARDS) (fails "C stack overflow")) (store8 GUARDS 0 (+ deep 1)) (guards (lua-pick l 0)) (handler-set h 0) (catch tried l))
+        r (if (= (lua-pick r 0) FALSE) (do (store8 UNYIELDING 0 still) (if (telling?) (do (told-word! T-FRAME fr) (if (and (not in-hook) (!= (told-word T-ASIDE) 0)) (hook-over)))) (list-2 (val FALSE) (unwound depth (caught-error r)))) r))
+    (do (store8 GUARDS 0 deep) (handler-set was n) r)))
 (closed (lib-pcall (f val) (l val)) val (do (has-given l 0 "pcall") (guarded (val 0) l)))
 (apart (lib-xpcall (f val) (l val)) val
   (let (h (lua-pick l 1)) (if (lua-function? h) (guarded h (list-with (list-1 (lua-pick l 0)) (lua-rest l 2))) (bad-argument 2 "xpcall" h "function"))))
@@ -145,11 +136,11 @@
   (let (name (need-text 1 "require" a) all (package-field f "preload") v (if (table? all) (field-get all name) (val 0)))
     (if (= v 0) (str-join (str-text "no field package.preload['") (str-join name (str-text "']"))) (list-2 v (str-text ":preload:")))))
 (rare (not-loaded (name val) (file val) (why val)) val
-  (fail (str-join (str-join (str-text "error loading module '") (str-join name (str-text "' from file '"))) (str-join file (str-join (str-text "':\n\t") why)))))
+  (complain (str-join (str-join (str-text "error loading module '") (str-join name (str-text "' from file '"))) (str-join file (str-join (str-text "':\n\t") why)))))
 (apart (lib-from-file (f val) (a val)) val
   (let (name (need-text 1 "require" a) found (file-of-module f name "path") file (lua-pick found 0))
     (if (= file 0) (lua-pick found 1)
-      (let (r (catch file-main file)) (if (= (list-count r) 1) (list-2 (list-at r 0) file) (not-loaded name file (shown (list-at r 1))))))))
+      (let (r (catch file-main (list-2 file (val 0)))) (if (= (list-count r) 1) (list-2 (list-at r 0) file) (not-loaded name file (shown (list-at r 1))))))))
 ;; Libraries of machine code are looked for, but there is no way to load one.
 (def NO-LIBRARIES "dynamic libraries not enabled; check your Lua installation")
 (apart (lib-from-library (f val) (a val)) val
@@ -167,7 +158,7 @@
         (if (not (table? searchers)) (fails "'package.searchers' must be a table")
           (rec go (i 1 said (text-buffer))
             (let (s (raw-get searchers (int-word i)))
-              (if (= s 0) (fail (str-join (str-text "module '") (str-join name (str-join (str-text "' not found:") (text-done said)))))
+              (if (= s 0) (complain (str-join (str-text "module '") (str-join name (str-join (str-text "' not found:") (text-done said)))))
                 (let (r (lua-call-1 s name) first (lua-first r) with (lua-pick r 1))
                   (if (lua-function? first)
                       (let (v (lua-one-2 first name with)) (do (if (!= v 0) (raw-set loaded name v)) (if (= (raw-get loaded name) 0) (raw-set loaded name (val TRUE))) (list-2 (raw-get loaded name) with)))
@@ -199,7 +190,8 @@
 (apart (lib-collectgarbage (f val) (a val) (b val)) val
   (let (what (if (= a 0) (str-text "collect") (need-text 1 "collectgarbage" a)))
     (only-at-run)
-    (if (says? what "collect") (do (collected-now) (int-word 0))
+    (if (load8 DUE 8) (val 0)      ; a finalizer is part of a collection and has nothing to say about it
+      (says? what "collect") (do (collected-now) (int-word 0))
       (says? what "count") (num-val (f/ (float (heap-used)) 1024.0))
       (says? what "step") (do (collected-now) TRUE)     ; each is a whole collection
       (says? what "isrunning") (lua-bool (not (load8 STOPPED 0)))
@@ -315,7 +307,8 @@
 
 (apart (lib-clock (f val)) val
   (let (t (fresh 16)) (do (only-at-run) (sys 228 2 t) (num-val (f+ (float (load8 t 0)) (f/ (float (load8 t 8)) 1000000000.0))))))
-(apart (lib-exit (f val) (c val) (closes val)) val (let (n (if (= c 0) 0 (= c TRUE) 0 (= c FALSE) 1 (need-int 1 "exit" c))) (do (only-at-run) (if (lua-truth closes) (do (unwound 0 (val 0)) (all-finalized))) (sys 231 n) c)))
+(def (program-over) (do (all-finalized) (all-written)))
+(apart (lib-exit (f val) (c val) (closes val)) val (let (n (if (= c 0) 0 (= c TRUE) 0 (= c FALSE) 1 (need-int 1 "exit" c))) (do (only-at-run) (if (lua-truth closes) (do (unwound 0 (val 0)) (all-finalized))) (all-written) (sys 231 n) c)))
 
 (def (listing f) (do (note (fn f) LISTED) f))
 ;; A LIBRARY IS DATA: for each table, a name or the number of its root, and then its rows: names, the function for them (each next name has the next
@@ -365,10 +358,13 @@
     ("output" lib-io-output) ("type" lib-io-type) ("flush" lib-file-flush) ("tmpfile" lib-tmpfile) ("popen" lib-popen))
   ("utf8" ("char" lib-utf8-char ALL) ("len" lib-utf8-len) ("codepoint" lib-codepoint) ("offset" lib-utf8-offset) ("codes" lib-codes))
   ("package" ("searchpath" lib-searchpath) ("loadlib" lib-loadlib))
-  ("debug" ("traceback" lib-traceback) ("getinfo" lib-getinfo) ("sethook" lib-sethook) ("getmetatable" lib-own-metatable) ("setmetatable" lib-set-any-metatable)
+  ("debug" ("traceback" lib-traceback ALL) ("getinfo" lib-getinfo ALL) ("sethook" lib-sethook ALL) ("gethook" lib-gethook ALL) ("getmetatable" lib-own-metatable) ("setmetatable" lib-set-any-metatable)
+    ("getlocal" lib-getlocal ALL) ("setlocal" lib-setlocal ALL) ("getupvalue" lib-getupvalue) ("setupvalue" lib-setupvalue ALL)
+    ("getlocal" lib-getlocal ALL) ("setlocal" lib-setlocal ALL) ("getupvalue" lib-getupvalue) ("setupvalue" lib-setupvalue ALL)
+    ("getregistry" lib-getregistry) ("getuservalue" lib-getuservalue) ("setuservalue" lib-setuservalue)
     ("upvalueid" lib-upvalueid) ("upvaluejoin" lib-upvaluejoin)))
 (data (FILE-METHODS) ("read" lib-file-read ALL) ("write" lib-file-write ALL) ("lines" lib-file-lines ALL-STEP lib-next-line) ("close" lib-file-close) ("seek" lib-file-seek)
-  ("flush" lib-file-flush) ("setvbuf" lib-file-flush))
+  ("flush" lib-file-flush) ("setvbuf" lib-setvbuf))
 (data (LOADERS) ("load" lib-load ALL) ("loadfile" lib-loadfile ALL) ("dofile" lib-dofile))
 (def (global name) val (raw-get (loadv ROOTS R-GLOBALS) (name-of name)))
 (closed (library)
@@ -452,7 +448,7 @@
 (def (begun open) (store8 (fn 0) 56 (load8 LIBRARY 8)) (store8 (fn 0) 48 (load8 LIBRARY 16)) (resumed open))   ; from the library alone
 (rare (c-text p) val (str-of p (rec go (n 0) (if (load1 (+ p n) 0) (go (+ n 1)) n))))
 ;; The main function of a chunk, number f.
-(rare (main-closure f) val (let (c (lua-closure f 1)) (do (store8 c (up-word 0) (loadv ROOTS R-GLOBALS)) c)))
+(rare (main-closure f) val (if (telling?) (told-closure) (let (c (lua-closure f 1)) (do (store8 c (up-word 0) (loadv ROOTS R-GLOBALS)) c))))
 ;; The stack has no room left. Any other bad address is a fault of ours. What may not stop halfway (`collect`, `compile-live`) asks for its room first.
 (def STACK-SIZE (<< 1 26))
 (room STACK-TOP 8)
@@ -472,5 +468,5 @@
         (do (store4 (list-of t) 12 BEYOND) (store8 (field-slot t (int-word 0)) 0 name)))
       (rec go (i 0) (if (< i n) (let (a (c-text (load8 (+ sp 16 (* 8 (+ at i))) 0))) (list-put l i a) (at-set (list-of t) (+ i 1 JS) a) (go (+ i 1)))))
       (let (r (catch run l))
-        (if (= r TRUE) (do (if (not JS) (all-finalized)) 0)
-          (do (write-text 2 (str-join (str-text (if JS "js: " "lua: ")) (str-join (shown (unwound 0 (caught-error r))) (str-text "\n")))) (if (not JS) (all-finalized)) 1))))))
+        (if (= r TRUE) (do (if (not JS) (program-over)) 0)
+          (do (write-text 2 (str-join (str-text (if JS "js: " "lua: ")) (str-join (shown (unwound 0 (caught-error r))) (str-text "\n")))) (if (not JS) (program-over)) 1))))))

@@ -2,7 +2,7 @@
 ;; the rules are the same for both, but for what stands between two words and for the seldom meanings behind a backslash (their own grammars).
 (use "grammar/read.qc")
 (letters (next)
-  (= c (blank)) (token-from)
+  (token-over) (= c (blank)) (token-from)
   (or ((when (starts c NAME)) (name-word))
       ((when (starts c NUMBER)) (number-word))
       ((when (starts c SIGN)) (sign-from c))

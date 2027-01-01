@@ -561,11 +561,11 @@
 ;; Here a question for the form of an object is one that has an answer.
 (def (forms-open)
   (rec go (p (load8 (fn 1) 8))
-    (let (n (load2 p 0))
+    (let (n (load4 p 0))
       (if n
-        (let (f (fn n))
-          (store4 f 32 (| (load4 f 32) ASKS)) (gives-between f LOWEST HIGHEST)
-          (go (+ p 2)))))))
+        (let (f (fn (& n 65535)))
+          (store4 f 32 (| (load4 f 32) ASKS)) (if (!= (>> n 16) 0) (gives-between f LOWEST HIGHEST))
+          (go (+ p 4)))))))
 ;; A function that is there from the start several times is a function of its own each time: else what is known of one gets mixed with what is known of the
 ;; others, as with constructors that all come from one place. The program gets at most as many rows again as it has.
 (room TWICE-THE-ROWS 8)

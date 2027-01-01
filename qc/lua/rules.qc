@@ -49,13 +49,18 @@
 ;; JavaScript's patterns: how they and their answers are laid out, and the programs of patterns that never move.
 (def R-RE-LAYOUT (+ R-METHODS 8)) (def R-RE-ARR-LAYOUT (+ R-METHODS 16)) (def R-OWN-PATTERNS (+ R-METHODS 24))
 (def R-BASIC (+ R-METHODS 8))       ; in Lua, the metatables of values that are no objects (`basic-kind`)
-(def (fixed-roots) (+ R-METHODS (if JS 32 16)))   ; those in between: rt/weak.qc
+(def (fixed-roots) (+ R-METHODS 32))   ; those in between: rt/weak.qc
 
 (def (number? (v val)) (or (int? v) (float? v) (boxed? v)))
 (def (as-float (v val)) num (if JS (if (float? v) (num-of v) (int? v) (float (int-of v)) (js-float v)) (num-of v)))
 (def (to-num (v val)) num (if (float? v) (num-of v) (float (int-of v))))
 
 ;; AN ERROR goes to the handler first, while all that led to it still stands, and so do the handler's own errors, until it makes none. What it gives is thrown.
+(room UNYIELDING 8)                 ; how many functions of the library wait for one that they called, and can't be left and come back to
+(def (waits-for (r val)) val (do (store8 UNYIELDING 0 (- (load8 UNYIELDING 0) 1)) r))
+(def (waits-on) (store8 UNYIELDING 0 (+ (load8 UNYIELDING 0) 1)))
+(room GUARDS 8)                ; how many calls that catch errors stand in one another
+(def MOST-GUARDS 200)
 (room HANDLING 8)              ; how many of its calls are going on
 (def MOST-HANDLED 10)
 (def IN-HANDLER "error in error handling")
@@ -65,13 +70,17 @@
     (if (> n MOST-HANDLED) (str-text IN-HANDLER) (do (store8 HANDLING 0 (+ n 1)) (lua-first (lua-call-1 h what))))))
 (rare (thrown (what val)) val (val (throw (list-2 (val FALSE) what))))
 (rare (fail (what val)) val (thrown (let (h (load8 HANDLES 0)) (if h (val (call h what)) what))))
-(rare (fails text) val (fail (str-text text)))
-(rare (says text (a val) more) val (fail (str-join (str-text text) (str-join a (str-text more)))))
+(rare (complain (what val)) val (fail (if JS what (with-place what 0))))          ; an error of this program's place, which goes in front if it is told
+;; The same of an operation.
+(rare (misdone text) val (misfit text (str-text "") ""))
+(rare (misfit text (a val) more) val (let (what (str-join (str-text text) (str-join a (str-text more)))) (fail (if JS what (with-place what 1)))))
+(rare (fails text) val (complain (str-text text)))
+(rare (says text (a val) more) val (complain (str-join (str-text text) (str-join a (str-text more)))))
 (def (type-text (v val)) (if (= v 0) "nil" (= (tag-of v) T-BOOL) "boolean" (number? v) "number" (case (kind-of v) K-STR "string" K-TABLE (if (= (meta-of v) (loadv ROOTS R-FILES)) "userdata" "table") K-THREAD "thread" K-VALS "userdata" "function")))
 (def (type-name (v val)) val (str-text (type-text v)))
 ;; What an object is called where it is wrong: as its metatable says under __name.
-(rare (kind-name (v val)) val (let (n (if JS (val 0) (meta-method v "__name"))) (if (and (!= n 0) (str? n)) n (type-name v))))
-(rare (blames text (v val) more) val (says text (kind-name v) more))
+(rare (kind-name (v val)) val (let (n (if JS (val 0) (meta-method v "__name"))) (if (and (!= n 0) (str? n)) n (= (raw-kind v) K-VALS) (str-text "light userdata") (type-name v))))
+(rare (blames text (v val) more other) val (misfit text (if JS (kind-name v) (str-join (kind-name v) (str-join (str-text more) (operand-name other)))) (if JS more "")))
 
 ;; LISTS: none or several values as one word, an object with the tag T-MANY: header, count, values
 (def K-LIST 17)
@@ -279,7 +288,7 @@
 ;; The same where nothing is compiled while the program runs.
 (def (lua-walk (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val (walked-with f a b c d e g (fn (number-of f))))
 
-(rare (no-function (f val)) val (blames "attempt to call a " f " value"))
+(rare (no-function (f val)) val (blames "attempt to call a " f " value" CALLED))
 (rare (listed-1 (f val) (a val)) val (list-args f (list-1 a)))
 (rare (listed-2 (f val) (a val) (b val)) val (list-args f (list-2 a b)))
 (rare (listed-3 (f val) (a val) (b val) (c val)) val (list-args f (list-3 a b c)))
@@ -315,7 +324,9 @@
 (rare (add-name (x val)) val
   (let (x (lasting x) l (loadv ROOTS R-NAMES) n (keys-count l)
         l (if (= n (block-room (keys-of l))) (layout-copy l n (* 2 n) 1) l))
-    (store8 ROOTS R-NAMES l) (key-put l n x) (store4 l 8 (+ n 1)) (if (not JS) (collector-named x)) x))
+    (store8 ROOTS R-NAMES l) (key-put l n x) (store4 l 8 (+ n 1)) (if (not JS) (if (collector-named x) (files-die x))) x))
+;; Only in a program that asks for it is a file closed when it dies. X is the name `__gc`.
+(def (files-die (x val)) (let (m (loadv ROOTS R-FILES)) (if (= m 0) 0 (do (raw-set m x (raw-get m (name-of "__close"))) 0))))
 (def (meta-method (v val) t) val (let (m (if JS (val 0) (meta v))) (if (= m 0) m (under m (name-like t)))))   ; JavaScript has no such methods
 (def (method-named (v val) (k val)) val (let (m (if JS (val 0) (meta v))) (if (= m 0) m (under m k))))
 (def (either-method (a val) (b val) t) val (let (m (meta-method a t)) (if (= m 0) (meta-method b t) m)))
@@ -341,13 +352,13 @@
 (ahead (arith k (a val) (b val)) val
   (let (bits (or (u< (- k A-BAND) 5) (= k A-BNOT)) x (if (and bits (str? a)) 0 (as-number a)) y (if (and bits (str? b)) 0 (as-number b)))
     (if (or (= x 0) (= y 0)) (arith-meta k a b x bits)
-      bits (int-val (bits-op k (as-int x) (as-int y)))
+      bits (int-val (bits-op k (as-int x 0) (as-int y 1)))
       (and (!= k A-DIV) (!= k A-POW) (not (float? x)) (not (float? y))) (int-val (int-op k (int-of x) (int-of y)))
       (num-val (num-op k (to-num x) (to-num y))))))
 (def (bits-op k a b) (case k A-BAND (& a b) A-BOR (| a b) A-BXOR (^ a b) A-SHL (shifted a b) A-SHR (shifted a (- 0 b)) (^ a -1)))
 (def (int-op k a b)
   (case k A-ADD (+ a b) A-SUB (- a b) A-MUL (* a b) A-UNM (- 0 a)
-    (if (= b 0) (int (fails (if (= k A-MOD) "attempt to perform 'n%0'" "attempt to divide by zero")))
+    (if (= b 0) (int (misdone (if (= k A-MOD) "attempt to perform 'n%0'" "attempt to divide by zero")))
       (= b -1) (if (= k A-MOD) 0 (- 0 a))
       (= k A-MOD) (mod-of a b)
       (idiv-of a b))))
@@ -402,12 +413,13 @@
   (if (whole? v) v
     (float? v) (let (x (num-of v) n (trunc x)) (if (same-integer x n) (int-val n) (val 0)))
     (val 0)))
-(def (as-int (v val)) (let (w (whole-of v)) (if (= w 0) (int (fails "number has no integer representation")) (int-of w))))
+(def (as-int (v val) other) (let (w (whole-of v)) (if (= w 0) (int (no-whole other)) (int-of w))))
+(rare (no-whole other) val (misfit "number" (if JS (str-text "") (operand-name other)) " has no integer representation"))
 (rare (arith-fails k (a val) (b val) (x val) bits) val
-  (if bits (blames "attempt to perform bitwise operation on a " (if (number? a) b a) " value")
+  (if bits (blames "attempt to perform bitwise operation on a " (if (number? a) b a) " value" (number? a))
     (or (str? a) (str? b))  ; a string that is no number: lua's string metamethods say which operation and both types
-      (fail (str-join (str-text "attempt to ") (str-join (op-verb k) (str-join (str-text " a '") (str-join (type-name a) (str-join (str-text "' with a '") (str-join (type-name b) (str-text "'"))))))))
-    (blames "attempt to perform arithmetic on a " (if (= x 0) a b) " value")))
+      (complain (str-join (str-text "attempt to ") (str-join (op-verb k) (str-join (str-text " a '") (str-join (type-name a) (str-join (str-text "' with a '") (str-join (type-name b) (str-text "'"))))))))
+    (blames "attempt to perform arithmetic on a " (if (= x 0) a b) " value" (!= x 0))))
 ;; Not `rare`: facts that no table has a method for this leave only the error, so what an operation gives stays known to be a number.
 (rare (meta-call-2 (m val) (a val) (b val)) val (lua-first (lua-call-2 m a b)))
 ;; Open: closed, nobody would know any more that adding two numbers gives a number.
@@ -427,8 +439,8 @@
         (= (int-of a) (int-of b)))
     0))
 (rare (less-fails (a val) (b val)) val
-  (let (s (type-name a) t (type-name b))
-    (if (str-same s t) (says "attempt to compare two " s " values") (says "attempt to compare " (str-join s (str-join (str-text " with ") t)) ""))))
+  (let (s (if JS (type-name a) (kind-name a)) t (if JS (type-name b) (kind-name b)))
+    (if (str-same s t) (misfit "attempt to compare two " s " values") (misfit "attempt to compare " (str-join s (str-join (str-text " with ") t)) ""))))
 (def (less (a val) (b val) name)
   (let (or-same (= (load1 name 11) 'e'))
     (if (and (number? a) (number? b))
@@ -463,7 +475,7 @@
     (let (v (looked-up t k))
       (if v v
         (let (h (index-of-meta (meta-of t)))
-          (if (= h 0) h (not (table? h)) (index-with t k h) (= n 0) (fails "'__index' chain too long; possible loop") (go h (- n 1))))))))
+          (if (= h 0) h (not (table? h)) (index-with t k h) (= n 0) (misdone "'__index' chain too long; possible loop") (go h (- n 1))))))))
 (rare (index-behind-meta (t val) (k val)) val (index-missed t k))   ; as one call, where it costs too much to open it
 ;; Open: what a method call finds behind the object itself is the most useful fact of a finished program.
 (ahead (index-missed (t val) (k val)) val
@@ -482,7 +494,7 @@
                   (if (= h 0) h (table? h) (if (= (facts-say F-PLACE k h) -1) (index-chain h k) (lua-index h k)) (index-with t k h))))))))))
 ;; T has no k: H, the __index of its metatable, says where to go on
 (rare (index-with (t val) (k val) (h val)) val (if (lua-function? h) (meta-call-2 h t k) (lua-index h k)))
-(rare (no-index (t val)) val (blames "attempt to index a " t " value"))
+(rare (no-index (t val)) val (blames "attempt to index a " t " value" 0))
 ;; What is no table: nil fails at once, so what comes behind knows that t was none.
 ;; Facts may know that it is a text or a function, and what it has under k.
 (closed (beyond-index (t val) (k val)) val
@@ -512,7 +524,7 @@
       (or (no-newindex? m) (and (int? k) (!= (integer-get t k) 0)) (= (field-get m (loadv ROOTS R-NEWINDEX)) 0)))))
 ;; whatever its metatable says; SLOT: where name k stands in it, or 0
 (def (raw-put (t val) (k val) (v val) slot) val
-  (if (or (= k 0) (nan-word? k)) (says "table index is " (str-text (if (= k 0) "nil" "NaN")) "")
+  (if (or (= k 0) (nan-word? k)) (misfit "table index is " (str-text (if (= k 0) "nil" "NaN")) "")
     (do (if (and (not JS) slot (= k (loadv ROOTS R-INDEX)) (load8 slot 0)) (index-changed))
         (if (int? k) (raw-set t k v) (field-set t k v slot))
         (if (and (not JS) (= k (loadv ROOTS R-NEWINDEX))) (newindex-comes t)) v)))
@@ -522,7 +534,7 @@
       (let (m (meta t) h (if (= m 0) m (field-get m (loadv ROOTS R-NEWINDEX))))
         (if (= h 0) (no-index t)
           (lua-function? h) (do (lua-call-3 h t k v) v)
-          (= n 0) (fails "'__newindex' chain too long; possible loop")
+          (= n 0) (misdone "'__newindex' chain too long; possible loop")
           (or (not (table? h)) (let (k (key-of k)) (keeps-own? h k (if (int? k) 0 (field-slot h k))))) (lua-set-index h k v)
           (go h (- n 1)))))))
 (closed (lua-append (t val) (k val) (l val)) val
@@ -543,7 +555,7 @@
 ;; COUNTING LOOPS. First and next return the index or nil. Integer loops stop at the last reachable index before adding.
 (def (loop-ints? (a val) (c val)) (and (whole? a) (whole? c)))
 (closed (loop-number (v val) text) val
-  (let (n (as-number v)) (if (= n 0) (blames text v ")") n)))
+  (let (n (as-number v)) (if (= n 0) (says text (kind-name v) ")") n)))
 ;; a whole initial value and step make a loop of integers (its limit taken as an integer); else all three are floats
 (def (lua-for-first (b val) (c val) (a val)) val
   (if (and (int? a) (int? b) (int? c))
@@ -606,7 +618,7 @@
   (if (and (= f (loadv ROOTS R-NEXT)) (table? s)) (next-pair s c) (lua-call-2 f s c)))
 (closed (next-pair (t val) (k val)) val
   (let (i (place-after t (key-of k)))
-    (if (< i 0) (fails "invalid key to 'next'")
+    (if (< i 0) (misdone "invalid key to 'next'")
       (let (p (next-place t i)) (if (< p 0) (val 0) (list-2 (place-key t p) (place-value t p)))))))
 ;; What the loops above use only now and then stands behind them: a step names one of the first operations.
 (rare (fills-far (a val)) val a)
@@ -643,7 +655,7 @@
             (if n
               (let (v (at (list-of due) n) h (do (at-set (list-of due) n (val 0)) (store4 (list-of due) 8 (- n 1)) (meta-method v "__gc")))
                 (do (if (lua-function? h)
-                      (let (r (guarded (val 0) (list-2 h v)))
+                      (let (r (do (if (telling?) (told-word! T-LEFT (int-word BY-COLLECTOR))) (guarded (val 0) (list-2 h v))))
                         (if (= (lua-pick r 0) FALSE) (warned (str-join (str-text "error in __gc (") (str-join (shown (lua-pick r 1)) (str-text ")")))))))
                     (go))))))
         (store8 DUE 0 0) (store8 DUE 8 0))))
@@ -657,7 +669,7 @@
 ;; An error while closing takes the place of the one before.
 (closed (unwound depth (err val)) val
   (if (or (not (block-on B-CLOSE)) (<= (open-depth) depth)) err
-    (let (r (catch closed-one err)) (unwound depth (if (= r TRUE) err (caught-error r))))))
+    (let (fr (if (telling?) (told-word T-FRAME) (val 0)) r (catch closed-one err)) (if (telling?) (told-word! T-FRAME fr)) (unwound depth (if (= r TRUE) err (caught-error r))))))
 ;; The error in R. Where the stack ended there was no room for the handler, so it comes only now; where that happened in the handler, it has no second chance.
 (closed (caught-error (r val)) val
   (let (inside (load8 HANDLING 0))

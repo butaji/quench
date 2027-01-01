@@ -92,13 +92,14 @@
       (weak-tables LET-GO from size) (threads-unseen)
       (gc-word! A-KEPT (val kept)) (sys 11 at bytes))))
 
-;; A new name of the program may be one of the two. From now on each metatable is looked at whenever a table gets it (`meta-changes`): none counts as harmless.
+;; A new name of the program may be one of the two; gives 1 if it is the one of finalizers. From now on each metatable is looked at whenever a table gets it (`meta-changes`): none counts as harmless.
 (rare (collector-named (k val))
   (let (root (if (reads-as? k "__gc") A-GC (reads-as? k "__mode") A-MODE 0) new (and root (= (loadv ROOTS R-ASKED) 0)))
     (do (if new (store8 ROOTS R-ASKED (word-block K-VALS 4)))
         (if root (gc-word! root k))
         (if new (do
-        (harm-possible (load8 HEAP 56) (load8 HEAP 64)) (harm-possible (load8 HEAP 72) (load8 HEAP 80)) (harm-possible (load8 HEAP 96) (load8 HEAP 0)))))))
+        (harm-possible (load8 HEAP 56) (load8 HEAP 64)) (harm-possible (load8 HEAP 72) (load8 HEAP 80)) (harm-possible (load8 HEAP 96) (load8 HEAP 0))))
+        (= root A-GC))))
 (def (reads-as? (k val) t) (let (n (load8 t 0)) (and (= (str-len k) n) (rec go (i 0) (or (= i n) (and (= (str-byte k i) (load1 (+ t 8 i) 0)) (go (+ i 1))))))))
 (closed (harm-possible p end)
   (if (< p end)

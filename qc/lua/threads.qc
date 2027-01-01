@@ -2,9 +2,10 @@
 ;; to go on. Who goes on there is a `throw` with that as the innermost catch. So machines need no more than these two for it.
 (use "lua/lists.qc")
 ;; The object: the block that it runs in, 0 once it has ended, then whether that was by an error, and the error.
+(def T-TOLD 40)                 ; what is told of it (told.qc)
 (def THREAD-GUARD (<< 1 14))
 (room COMING 16)               ; who goes on next; and whether the one that gives back control has failed
-(def (thread-new block) val (let (o (object K-THREAD 3 40)) (do (store8 o 16 block) (store8 block T-OBJECT o) o)))
+(def (thread-new block) val (let (o (object K-THREAD 3 48)) (do (store8 o 16 block) (store8 o T-TOLD (if (telling?) (told-block (told-word T-LIST) (told-word T-REGISTRY)) (val 0))) (store8 block T-OBJECT o) o)))
 (def (block-of (t val)) (load8 t 16))
 (def (threads-begin)
   (if (not (load8 THREAD 0))
@@ -63,10 +64,13 @@
           (store8 COMING 0 b) (entrance)
           (let (o (thread-new b)) (do (store8 b T-STATE SUSPENDED) o)))))))
 ;; 0: it can go on; else why not
-(def (thread-stopped (t val)) (let (b (block-of t)) (if (or (= b 0) (= (load8 b T-STATE) FAILED)) "cannot resume dead coroutine" (= (load8 b T-STATE) SUSPENDED) 0 "cannot resume non-suspended coroutine")))
+(def (thread-stopped (t val)) (let (b (block-of t)) (if (or (= b 0) (= (load8 b T-STATE) FAILED)) "cannot resume dead coroutine" (= (load8 b T-STATE) SUSPENDED) (if (>= (load8 GUARDS 0) MOST-GUARDS) "C stack overflow" 0) "cannot resume non-suspended coroutine")))
 (closed (goes-on (t val) (l val)) val
   (let (b (block-of t) from (load8 THREAD 0))
-    (do (store8 COMING 8 0) (store8 from T-STATE NORMAL) (store8 b T-RESUMER from) (passed-to b l))))
+    (do (store8 COMING 8 0) (store8 from T-STATE NORMAL) (store8 b T-RESUMER from)
+      (let (still (load8 UNYIELDING 0) deep (load8 GUARDS 0) told (loadv ROOTS R-TOLD)
+            r (do (store8 UNYIELDING 0 0) (store8 GUARDS 0 (+ deep 1)) (if (telling?) (store8 ROOTS R-TOLD (loadv t T-TOLD))) (passed-to b l)))
+        (do (store8 UNYIELDING 0 still) (store8 GUARDS 0 deep) (if (telling?) (store8 ROOTS R-TOLD told)) r)))))
 (apart (lib-create (f val) (g val)) val (thread-made "create" g))
 (apart (lib-resume (f val) (l val)) val
   (let (t (need-thread "resume" (lua-pick l 0)) why (thread-stopped t))
@@ -74,19 +78,19 @@
       (let (r (goes-on t (lua-rest l 1))) (if (or (load8 COMING 8) (= (block-of t) 0)) r (list-with (list-1 (val TRUE)) r))))))
 (apart (lib-yield (f val) (l val)) val
   (let (b (load8 THREAD 0))
-    (if (or (= b 0) (= b MAIN-THREAD)) (fails "attempt to yield from outside a coroutine")
-      (= (load8 b T-ENTRY) 0) (fails "attempt to yield across a C-call boundary")     ; it is being closed
+    (if (or (= b 0) (= b MAIN-THREAD)) (misdone "attempt to yield from outside a coroutine")
+      (or (= (load8 b T-ENTRY) 0) (load8 UNYIELDING 0)) (misdone "attempt to yield across a C-call boundary")     ; it is being closed, or a function of the library waits for what it called
       (do (store8 b T-STATE SUSPENDED) (passed-to (load8 b T-RESUMER) l)))))
 (apart (lib-wrap (f val) (g val)) val (let (t (thread-made "wrap" g) w (make-closure (number-of (loadv f 16)) 1 1)) (do (store8 w 16 t) w)))
 (apart (lib-wrapped (f val) (l val)) val
   (let (t (loadv f 16) why (thread-stopped t))
     (if why (fails why)
-      (let (r (goes-on t l)) (if (load8 COMING 8) (fail (closed-down t)) (= (block-of t) 0) (lua-rest r 1) r)))))
+      (let (r (goes-on t l)) (if (load8 COMING 8) (let (e (closed-down t)) (if (str? e) (complain e) (fail e))) (= (block-of t) 0) (lua-rest r 1) r)))))
 (apart (lib-costatus (f val) (t val)) val
   (let (b (block-of (need-thread "status" t))) (str-text (if (= b 0) "dead" (case (load8 b T-STATE) SUSPENDED "suspended" RUNNING "running" FAILED "dead" "normal")))))
 (apart (lib-running (f val)) val (do (only-at-run) (threads-begin) (list-2 (loadv (load8 THREAD 0) T-OBJECT) (val (if (= (load8 THREAD 0) MAIN-THREAD) TRUE FALSE)))))
 (apart (lib-isyieldable (f val) (t val)) val
-  (let (b (if (= t 0) (load8 THREAD 0) (block-of (need-thread "isyieldable" t)))) (val (if (or (= b 0) (= b MAIN-THREAD)) FALSE TRUE))))
+  (let (b (if (= t 0) (load8 THREAD 0) (block-of (need-thread "isyieldable" t)))) (val (if (or (= b 0) (= b MAIN-THREAD) (and (= b (load8 THREAD 0)) (load8 UNYIELDING 0))) FALSE TRUE))))
 ;; Closes what is still open in one that has failed or is to end now: it goes on behind its function, as if that had thrown. Gives the error, if there is one.
 (closed (closed-down (t val)) val
   (let (b (block-of t) err (loadv t 32)
@@ -94,6 +98,7 @@
               (= (loadv b T-OPEN) 0) (do (store8 t 16 0) (block-free b) err)
               (do (if (= (load8 b T-STATE) SUSPENDED) (store8 b T-RECORD (load8 b T-ENTRY)))
                   (store8 b T-ENTRY 0)
+                  (if (>= (load8 GUARDS 0) MOST-GUARDS) (fails "C stack overflow"))
                   (lua-pick (goes-on t (list-2 (val FALSE) err)) 1))))
     (do (store8 t 24 0) (store8 t 32 0) err)))
 (apart (lib-close (f val) (t val)) val
