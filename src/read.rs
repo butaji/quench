@@ -132,6 +132,7 @@ fn load(path: PathBuf, root: &Path, seen: &mut Vec<PathBuf>, names: &mut Names, 
                     defs.push(Def { name: format!("{n} {k}"), file: file.clone(), params, body: vec![Form::List(call, line)] });
                 }
             }
+            ("only", _) => {}   // who may call what: qx asks that
             ("def", Form::Word(n, _)) => {
                 let v = constant(&body, names, &file)?;
                 once(names, &n).map_err(|e| bad(&e))?;
