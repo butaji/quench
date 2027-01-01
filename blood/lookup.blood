@@ -1,0 +1,20 @@
+namespace quench
+
+fn infix(t: str,js: bool) -> (u64,Infix) {
+    for row in INFIX {
+        let power = if js { row.2 } else { row.1 }
+        if power > 0 && row.0 == t { return (power,row.3) }
+    }
+    (0,.Short(false))
+}
+
+fn paired(pair: str) -> bool {
+    for key in EXTRA_PAIRS { if key == pair { return true } }
+    for row in INFIX { if symbol_pair(row.0) && row.0 == pair { return true } }
+    false
+}
+
+fn reserved(name: str) -> bool {
+    for word in KEYWORDS { if word == name { return true } }
+    false
+}

@@ -1,0 +1,110 @@
+namespace quench
+
+// A static case tree over symbols, with the input symbol left dynamic.
+fn Staging.classifier(mut a: Staging) -> u64 {
+    let l = a.add(.Left)
+    let r = a.add(.Right)
+    let branch = a.add(.LaterCase,l,r)
+    let result = a.add(.Payload)
+    a.add(.Case(.Case),branch,result)
+}
+
+fn Staging.answer(mut a: Staging,n: i64) -> u64 {
+    let value = a.add(.Value(.Num(n)))
+    a.add(.Quote,value)
+}
+
+// Symbol IDs are local to one decision tree. The static leaves contain
+// indices into Blood expressions, never guest values or observed scores.
+struct Cases { keys: Vec<str> = [], leaves: Vec<str> = [] }
+
+fn Cases.add(mut c: Cases,key: str,move leaf: str) {
+    c.keys.push(key.clone())
+    c.leaves.push(move leaf)
+}
+
+fn Cases.emit(c: Cases,mut a: Staging,compiler: u64,subject: str,otherwise: str) -> str {
+    let table = a.answer(-1)
+    let n = c.keys.len()
+    while n > 0 {
+        n -= 1
+        let result = a.answer(n.to_i64())
+        table = a.add(.Case(.Symbol(n)),result,table)
+    }
+    let ip = a.bind(compiler,table)
+    let out = "match $subject {\n"
+    while a.terms[ip].form is .Case(.Symbol(k)) {
+        let leaf = a.terms[ip].left
+        assert a.terms[leaf].form == .Quote
+        let .Value(.Num(i)) = a.terms[a.terms[leaf].left].form else { assert false; return "" }
+        out.push("\"${escape(c.keys[k])}\" => ${c.leaves[i.to_u64()]},\n")
+        ip = a.terms[ip].right
+    }
+    assert a.terms[ip].form == .Quote && a.terms[a.terms[ip].left].form == .Value(.Num(-1))
+    out.push("_ => $otherwise\n}\n")
+    out
+}
+
+fn action(op: Infix) -> str {
+    match op {
+        .Has => "Infix.Has", .Instance => "Infix.Instance",
+        .Short(on) => "Infix.Short($on)", .Calc(kind) => "Infix.Calc($kind)"
+    }
+}
+
+fn syntax_source() -> str {
+    let a = Staging {}
+    let interpreter = a.classifier()
+    let compiler = a.compiler_for(interpreter)
+    let words = Cases {}
+    let pairs = Cases {}
+    let lua = Cases {}
+    let js = Cases {}
+    for word in KEYWORDS { words.add(word,"true") }
+    for key in EXTRA_PAIRS { pairs.add(key,"true") }
+    for row in INFIX {
+        let op = action(row.3)
+        if row.1 > 0 { lua.add(row.0,"(${row.1},$op)") }
+        if row.2 > 0 { js.add(row.0,"(${row.2},$op)") }
+        if symbol_pair(row.0) { pairs.add(row.0,"true") }
+    }
+    let out = "namespace quench\nfn reserved(name: str) -> bool {\n"
+    out.push(words.emit(mut a,compiler,"name","false"))
+    out.push("}\nfn paired(pair: str) -> bool {\n")
+    out.push(pairs.emit(mut a,compiler,"pair","false"))
+    out.push("}\nfn infix(t: str,js: bool) -> (u64,Infix) {\nif js {\n")
+    let missing = "(0,Infix.Short(false))"
+    out.push(js.emit(mut a,compiler,"t",missing))
+    out.push("} else {\n")
+    out.push(lua.emit(mut a,compiler,"t",missing))
+    out.push("}\n}\n")
+    out
+}
+
+// Run from the package root with blood run quench.system.main -- NEW_DIRECTORY.
+pub fn build() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Fault, std.sys.IoError, std.Malformed } {
+    let args = std.os.args()
+    if args.len() != 1 { fail Fault { message: "expected fresh build directory" } }
+    let dir = std.sys.Fs.resolve(args[0])?
+    if std.sys.Fs.exists(dir)? { fail Fault { message: "build directory exists" } }
+    let files = std.sys.Fs.list(".")?
+    let lookup = syntax_source()
+    std.sys.Fs.make_dir_all(dir)?
+    for file in files {
+        let name = file.name
+        if !name.ends_with(".blood") && name != "package.lock" { continue }
+        let source = if name == "lookup.blood" { lookup.clone() } else { std.sys.Fs.read_text(name)? }
+        std.sys.write_text("$dir/$name",source)?
+    }
+    let cmd = std.sys.command("blood")
+    cmd.cwd = dir.clone()
+    cmd.args = ["--frozen","build","--release","-o","$dir/quench"]
+    let result = std.sys.Process.run(cmd) catch {
+        std.sys.Nonzero { output } => {
+            std.sys.Stdio.eprintln(output.stderr)
+            fail Fault { message: output.stdout.clone() }
+        },
+        _ => ?
+    }
+    std.sys.Stdio.write_out(result.stdout)?
+}

@@ -4,7 +4,7 @@ namespace quench
 // late descents the dynamic tree. Binding the early tree leaves a unary
 // fold whose early input is the remaining tree. Quotation stops traversal.
 @derive(Copy, Eq, Show)
-enum Head { Early, Late, Quote, Left, Right, LaterLeft, LaterRight, Case, LaterCase, Payload, Operand, Operator, Pair, Resolve, Primitive }
+enum Head { Symbol(u64), Early, Late, Quote, Left, Right, LaterLeft, LaterRight, Case, LaterCase, Payload, Operand, Operator, Pair, Resolve, Primitive }
 
 @derive(Copy, Eq, Show)
 enum Form {
@@ -15,6 +15,7 @@ enum Form {
 
 fn head(f: Form) -> Head {
     match f {
+        .Value(.Text(k)) => .Symbol(k),
         .Early => .Early, .Late => .Late, .Quote => .Quote,
         .Left => .Left, .Right => .Right, .LaterLeft => .LaterLeft,
         .LaterRight => .LaterRight, .Case(_) => .Case, .LaterCase => .LaterCase,
@@ -155,10 +156,8 @@ fn specializer() -> Specializer {
     // The fixed generator and interpreter share one arena. Each bound
     // expression reuses its tail after the residual has been lowered.
     let a = Staging { terms: Vec.with_capacity<Term>(256) }
-    let mix = a.specializer()
     let interpreter = a.interpreter()
-    let generator = a.bind(mix,mix,mix)
-    let compiler = a.bind(generator,interpreter)
+    let compiler = a.compiler_for(interpreter)
     Specializer { arena: move a,compiler }
 }
 
@@ -199,4 +198,10 @@ fn Specializer.definition(mut t: Specializer,code: Vec<Op>,i: u64) -> Option<Def
     let d = t.arena.lower(residual)
     t.arena.terms.truncate(mark)
     d
+}
+
+fn Staging.compiler_for(mut a: Staging,interpreter: u64) -> u64 {
+    let mix = a.specializer()
+    let generator = a.bind(mix,mix,mix)
+    a.bind(generator,interpreter)
 }

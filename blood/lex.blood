@@ -219,14 +219,6 @@ fn unquote(token: str,js: bool = false) -> str fails { Fault } {
     text
 }
 
-fn paired(pair: str) -> bool {
-    match pair {
-        "==" | "~=" | "!=" | "<=" | ">=" | ".." | "&&" | "||" | "++" | "--" |
-        "//" | "/*" | ">>" | "<<" | "&=" | "|=" | "^=" | "+=" | "-=" | "/=" | "*=" | "%=" => true,
-        _ => false
-    }
-}
-
 fn regex_start(words: Vec<Token>,s: str) -> bool {
     if words.is_empty() { return true }
     match words[words.len()-1].text(s) {

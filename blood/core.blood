@@ -138,7 +138,7 @@ fn calculate(mut pool: Pool, js: bool, op: Binary, a: V, b: V) -> V fails { Faul
         _ => fail Fault { message: "invalid arithmetic" }
     }
 }
-struct Fault { message: str }
+pub struct Fault { message: str }
 
 fn numeric(v: V) -> bool { v is .Float(_) | .Num(_) }
 fn real(x: f64) -> V { .Float(x.to_bits()) }

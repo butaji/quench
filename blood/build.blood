@@ -1,0 +1,5 @@
+namespace quench.system
+
+pub fn main() fails { quench.Fault, std.sys.IoError, std.Malformed } {
+    provide { std.sys.Host } { quench.build()? }
+}

@@ -1,0 +1,25 @@
+namespace quench
+
+// Spelling, Lua and JS binding powers (zero means absent), semantic action.
+const INFIX: [(str,u64,u64,Infix); 30] = [
+    ("or",1,0,.Short(true)), ("and",2,0,.Short(false)),
+    ("||",0,1,.Short(true)), ("&&",0,2,.Short(false)),
+    ("in",0,7,.Has), ("instanceof",0,7,.Instance),
+    ("===",0,6,.Calc(.StrictEq)), ("!==",0,6,.Calc(.StrictNe)),
+    ("==",3,6,.Calc(.Eq)), ("~=",3,0,.Calc(.Ne)), ("!=",0,6,.Calc(.Ne)),
+    ("<",3,7,.Calc(.Lt)), (">",3,7,.Calc(.Gt)),
+    ("<=",3,7,.Calc(.Le)), (">=",3,7,.Calc(.Ge)),
+    ("|",4,3,.Calc(.Or)), ("^",0,4,.Calc(.Xor)), ("~",5,0,.Calc(.Xor)),
+    ("&",6,5,.Calc(.And)), ("<<",7,8,.Calc(.Shl)), (">>",7,8,.Calc(.Shr)),
+    (">>>",0,8,.Calc(.Unsigned)), ("..",8,0,.Calc(.Cat)),
+    ("+",9,9,.Calc(.Add)), ("-",9,9,.Calc(.Sub)),
+    ("*",10,10,.Calc(.Mul)), ("/",10,10,.Calc(.Div)),
+    ("//",10,0,.Calc(.FloorDiv)), ("%",10,10,.Calc(.Mod)), ("^",12,0,.Calc(.Pow))
+]
+
+const KEYWORDS: [str;22] = ["and","break","do","else","elseif","end","false","for","function",
+    "goto","if","in","local","nil","not","or","repeat","return","then","true","until","while"]
+
+const EXTRA_PAIRS: [str;11] = ["++","--","/*","&=","|=","^=","+=","-=","/=","*=","%="]
+
+fn symbol_pair(s: str) -> bool { s.len() == 2 && !letter(s.byte(0)) }

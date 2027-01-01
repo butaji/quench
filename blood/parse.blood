@@ -56,12 +56,7 @@ fn Parser.bind(mut r: Parser, name: str) -> Slot {
     Slot { depth: 0, index }
 }
 fn lua_identifier(name: str) -> bool {
-    match name {
-        "" | "and" | "break" | "do" | "else" | "elseif" | "end" | "false" | "for" | "function" |
-        "goto" | "if" | "in" | "local" | "nil" | "not" | "or" | "repeat" | "return" | "then" |
-        "true" | "until" | "while" => false,
-        _ => letter(name.byte(0)) && !name.contains("$")
-    }
+    !name.is_empty() && letter(name.byte(0)) && !name.contains("$") && !reserved(name)
 }
 fn Parser.resolve(mut r: Parser, name: str) -> Slot fails { Fault } {
     let i = r.names.len()
@@ -90,31 +85,6 @@ fn Parser.leave(mut r: Parser, n: u64) {
 
 @derive(Copy)
 enum Infix { Calc(Binary), Short(bool), Has, Instance }
-
-fn infix(t: str,js: bool) -> (u64,Infix) {
-    let cmp: u64 = if js { 7 } else { 3 }
-    let eq: u64 = if js { 6 } else { cmp }
-    let shift: u64 = if js { 8 } else { 7 }
-    match t {
-        "or" if !js => (1,.Short(true)), "and" if !js => (2,.Short(false)),
-        "||" if js => (1,.Short(true)), "&&" if js => (2,.Short(false)),
-        "in" if js => (cmp,.Has), "instanceof" if js => (cmp,.Instance),
-        "===" if js => (eq,.Calc(.StrictEq)), "!==" if js => (eq,.Calc(.StrictNe)),
-        "==" => (eq,.Calc(.Eq)), "~=" if !js => (eq,.Calc(.Ne)), "!=" if js => (eq,.Calc(.Ne)),
-        "<" => (cmp,.Calc(.Lt)), ">" => (cmp,.Calc(.Gt)),
-        "<=" => (cmp,.Calc(.Le)), ">=" => (cmp,.Calc(.Ge)),
-        "|" => (if js { 3 } else { 4 },.Calc(.Or)),
-        "^" if js => (4,.Calc(.Xor)), "~" if !js => (5,.Calc(.Xor)),
-        "&" => (if js { 5 } else { 6 },.Calc(.And)),
-        "<<" => (shift,.Calc(.Shl)), ">>" => (shift,.Calc(.Shr)),
-        ">>>" if js => (shift,.Calc(.Unsigned)),
-        ".." if !js => (8,.Calc(.Cat)),
-        "+" => (9,.Calc(.Add)), "-" => (9,.Calc(.Sub)),
-        "*" => (10,.Calc(.Mul)), "/" => (10,.Calc(.Div)),
-        "//" if !js => (10,.Calc(.FloorDiv)), "%" => (10,.Calc(.Mod)),
-        "^" => (12,.Calc(.Pow)), _ => (0,.Short(false))
-    }
-}
 
 fn Parser.combine(mut r: Parser, start: u64, op: Binary) {
     let end = r.p.code.len()

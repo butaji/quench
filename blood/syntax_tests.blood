@@ -1,0 +1,24 @@
+namespace quench
+
+test "one self-applied classifier accepts distinct static languages" {
+    let a = Staging {}
+    let interpreter = a.classifier()
+    let compiler = a.compiler_for(interpreter)
+    let mix = a.specializer()
+    let second = a.bind(mix,mix,interpreter)
+    let hit = a.add(.Value(.Text(5)))
+    let miss = a.add(.Value(.Text(8)))
+    for answer in [3i64,7i64] {
+        let yes = a.answer(answer)
+        let no = a.answer(0)
+        let grammar = a.add(.Case(.Symbol(5)),yes,no)
+        let direct = a.bind(interpreter,grammar,hit)
+        assert a.terms[direct].form == .Value(.Num(answer))
+        for residual in [a.bind(mix,interpreter,grammar),a.bind(second,grammar),a.bind(compiler,grammar)] {
+            let found = a.bind(residual,hit)
+            let other = a.bind(residual,miss)
+            assert a.terms[found] == a.terms[direct]
+            assert a.terms[other].form == .Value(.Num(0))
+        }
+    }
+}
