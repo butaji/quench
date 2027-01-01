@@ -50,7 +50,7 @@ WAYS = {
     "loop": lambda v, a, b: (f"local {v}, {v}_ = {a}, {b}", f"{v}, {v}_ = {v}_, {v}", v)}
 # Where the statements stand, as often as M says.
 PLACES = {"once": "{body}", "known loop": "for {a} = 1, {m} do\n{body}\nend", "known loops": "for {a} = 1, {m} do\nfor {b} = {a} + 1, {m} do\n{body}\nend\nend",
-          "counted loop": "for {a} = 1, n % {m} + 1 do\n{body}\nend", "call": "local function {a}_({a})\n{body}\nend\n{a}_(1)\n{a}_(i)"}
+          "counted loop": "for {a} = 1, n % 3 + 4 * {m} do\n{body}\nend", "call": "local function {a}_({a})\n{body}\nend\n{a}_(1)\n{a}_(i)"}
 # ROUNDS DEPTH are its arguments. Valgrind maps the stack only where its pointer has been, and our code writes below that: so each program goes down there first.
 HEAD = """local n = tonumber((...)) or 9
 local function deep(n) if n > 0 then return 3 - deep(n - 1) end return 0 end
@@ -255,9 +255,9 @@ class Program:
         a, b = self.name("r"), self.name("r")
         place = self.least(PLACES, lambda p: ((p, "place"),))
         self.scope = [{"i": "integer"} | {v: "round" for v, hole in ((a, "{a}"), (b, "{b}")) if hole in PLACES[place]}]
-        body = [PLACES[place].format(a=a, b=b, m=self.least(SIZES[:-2], lambda m: ((m, "size"),)), body="\n".join(self.block(0)))]
+        body = [PLACES[place].format(a=a, b=b, m=self.least(SIZES[:-2], lambda m: ((m, "size"),)), body="\n".join(self.block(0) + self.end))]
         names = [g[0] for g in self.given]
-        lines = [HEAD.replace("{METHODS}", methods()) + SAY, *self.front, "local sum, last = 0", f"local function piece({', '.join(names)})", "local i = 0", "while i < n do i = i + 1", *self.begin, *body, *self.end, "end",
+        lines = [HEAD.replace("{METHODS}", methods()) + SAY, *self.front, "local sum, last = 0", f"local function piece({', '.join(names)})", "local i = 0", "while i < n do i = i + 1", *self.begin, *body, "end",
                  "return i", "end", "local ok, error"]
         lines += [f"ok, error = pcall({', '.join(['piece', *(g[k] for g in self.given)])}) say(ok, error)" for k in ((1, 2) if names else (1,))]
         self.text = "\n".join([*filter(None, lines), f"say({', '.join(self.shown)})", ""])

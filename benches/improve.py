@@ -9,7 +9,7 @@ The judge is the definition as well: benches/probes.py makes programs of it, and
 Each change is tried alone in a tree of its own: qx is built with it, by that qx quench, and by that quench the programs. It is good if
 - tests/check-proofs.qc finds no number against it, nothing of the interpreter is left (tests/jones.qc), and each program prints what it must in each mode,
 - the COSTS together get less: bytes, building, start, memory, the interpreter, and the work of the programs, finished and by default, count the same,
-- none of these gets worse by more than MOST_LOST, and no single program by more than MOST_ONE.
+- none of these gets worse by more than MOST_LOST, and no single program by more than MOST_ONE or MOST_ONCE.
 Each good one is a patch in target/improve/proposals, with its numbers. With --keep the best is put into qc, and the others are tried again on top of it; then there are
 new things left, so all begins anew. Where a round keeps nothing, no change of this kind helps any more. What remains then is told by benches/limit.py: how much of what
 the programs do is needless, and the list of the facts that are missing for it. These need work on a definition.
@@ -37,14 +37,17 @@ import probes
 from callgrind import run_callgrind
 
 WORK = root / "target/improve"
-PROGRAMS = 96
+PROGRAMS = 160
 RUNS = {"interpreter": (20, 1000), "work": (100, 6000), "default": (5000, 6000), "start": (0, 0), "start no-jit": (0, 0)}      # rounds, and how deep the stack goes first
 SOME = 8                # where a run compiles: each so many-th program stands for the others
+SAMPLE = 4              # a change that is worse with each so many-th program isn't asked what it does to the others
 JOB = 50                # seconds that one process may take
 MOST_LOST = 1.005       # of a whole group
-MOST_ONE = 1.1          # of one program
+MOST_ONE = 1.02         # of one program: what it does when it runs
+MOST_ONCE = 1.1         # of one program: what is done once for it, and the pages that it happens to touch
+ONCE = ("building", "memory")
 LEAST_WON = 20          # millionths
-PAGES = 0.05            # memory comes in pages, and which of them a start touches changes with the place of everything: what is nearer is the same
+PAGES = 0.08            # memory comes in pages, and which of them a start touches changes with the place of everything: what is nearer is the same
 RULES = "qc/mix/rules.qc"
 END = '")\n;; The text in front of `=>`'
 PLACES = ["qc/qx/blocks.qc", "qc/on/x86-64.qc", "qc/mix/mix.qc", "qc/print/print.qc", "qc/lua/ahead.qc"]
@@ -162,14 +165,17 @@ def cost(tree, file, known, some):
     return result
 
 
-def costs(tree, known, places=1):
-    """Group -> name -> number, for all programs."""
+def costs(tree, known, places=1, best=None):
+    """Group -> name -> number, for all programs. BEST: what is worse than that with each SAMPLE-th of them isn't asked further."""
     result = {"bytes": {"qx": bytes_in(tree / "target/qx"), "quench": bytes_in(tree / "target/quench")}}
     files = sorted((WORK / "programs").glob("p*.lua"))
     with ThreadPoolExecutor(places) as pool:
-        for of in pool.map(lambda k: cost(tree, files[k], known.setdefault(files[k].stem, {}), k % SOME == 0), range(len(files))):
-            for (group, name), number in of.items():
-                result.setdefault(group, {})[name] = number
+        for part in range(0, len(files), SAMPLE), [k for k in range(len(files)) if k % SAMPLE]:
+            for of in pool.map(lambda k: cost(tree, files[k], known.setdefault(files[k].stem, {}), k % SOME == 0), part):
+                for (group, name), number in of.items():
+                    result.setdefault(group, {})[name] = number
+            if best and compared(result, best)[0] > 0:
+                break
     return result
 
 
@@ -179,15 +185,15 @@ def compared(new, old):
     ratios["memory"] = {k: 1 if abs(r - 1) < PAGES else r for k, r in ratios["memory"].items()}
     means = {g: math.exp(sum(map(math.log, of.values())) / len(of)) for g, of in ratios.items()}
     of = sorted((r, f"{k} {g}") for g, of in ratios.items() for k, r in of.items())
-    return sum(map(math.log, means.values())) / len(means) * 1e6, of[-1][0] < MOST_ONE and max(means.values()) < MOST_LOST, \
+    return sum(map(math.log, means.values())) / len(means) * 1e6, all(r < (MOST_ONCE if g in ONCE else MOST_ONE) for g, of in ratios.items() for r in of.values()) and max(means.values()) < MOST_LOST, \
         " ".join(f"{g} {100 * m - 100:+.3f}%" for g, m in means.items()) + f", from {of[0][1]} {of[0][0]:.3f} to {of[-1][1]} {of[-1][0]:.3f}"
 
 
-def tried(change, best, known):
+def tried(change, best, known, judged=False):
     """Its score, whether it is good, what there is to say, and what all costs with it. None: the time was over."""
     try:
         with tempfile.TemporaryDirectory(prefix="try-", dir=WORK, ignore_cleanup_errors=True) as tree:
-            now = costs(built(Path(tree), change), known)
+            now = costs(built(Path(tree), change), known, best=None if judged else best)
         score, allowed, told = compared(now, best)
         return score, allowed and score < -LEAST_WON, told, now
     except Late:
@@ -226,11 +232,18 @@ def candidates(tree):
             yield from (f"number {file} {name} {new}" for step in STEPS if (new := round(int(value) * step)) != int(value))
 
 
+def found(base):
+    """The candidates: searched once for what is there now."""
+    if not (held := base / "candidates.txt").exists():
+        held.write_text("\n".join(candidates(base)))
+    return held.read_text().splitlines()
+
+
 def based(held):
     """What is measured before any change, or was by an earlier run if nothing has changed since: what the programs print, and what they cost."""
-    base, now = WORK / "try-as-kept", state()
-    if held.exists() and (found := json.loads(held.read_text()))[2] == now:
-        return base, *found[:2]
+    base, now = WORK / "try-the-kept", state()       # as long a name as those of the others: a program reads its own
+    if held.exists() and (said := json.loads(held.read_text()))[2] == now:
+        return base, *said[:2]
     shutil.rmtree(WORK)
     base.mkdir(parents=True)
     subprocess.run(["cc", "-O1", "-o", WORK / "peak", root / "benches/peak.c"], check=True)
@@ -260,14 +273,14 @@ def main():
     try:
         base, known, best = based(held)
         seen = notes.read_text() if notes.exists() else ""
-        new = options.judge or [c for c in candidates(base) if f"{c}    ; " not in seen]
+        new = options.judge or [c for c in found(base) if f"{c}    ; " not in seen]
     except Late:
         sys.exit("there was not even time to measure what is there: more --seconds")
     places = os.cpu_count()
     with ThreadPoolExecutor(places) as pool:
         while new and time.monotonic() < DEADLINE:
             some, new = new[:places], new[places:]
-            results, good = list(pool.map(lambda c: tried(c, best, known), some)), []
+            results, good = list(pool.map(lambda c: tried(c, best, known, options.judge), some)), []
             new = [c for c, r in zip(some, results) if r is None] + new
             for change, (score, fine, told, now) in ((c, r) for c, r in zip(some, results) if r):
                 line = f"{change}    ; {score:+.0f} {told}"
