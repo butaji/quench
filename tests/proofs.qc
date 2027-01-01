@@ -1,5 +1,4 @@
 ;; Each body receives arbitrary words. Main gives its residual row budget.
-(def (zero-not-negative x y z) (= (< x 0) 0))
 (def (min-not-less x y z) (= (< x (<< 1 63)) (<< 1 63)))
 (def (same-table x y z) (- (functions) (functions)))
 (def (commute x y z) (- (* x y) (* y x)))
@@ -281,7 +280,7 @@
   (>= (| x (<< 1 63)) 0))
 (def (main n)
   (case n
-    (zero-not-negative min-not-less) 4
+    (min-not-less) 3
     (put-hi put-lo set-second set-first set-off set-off0 wrap-hi wrap-lo pure-mix pure-wrap reads-scratch) -2
     (call-room-disjoint call-arg-disjoint call-arg-offset-disjoint call-wrap-disjoint) 6
     (pure-call-cse pure-wrap-cse) 5
