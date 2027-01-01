@@ -1248,6 +1248,19 @@
 ;; An object that is compared with what is none is asked for its text, and that of a list shows all that is in it.
 (def (one-text-asked m x) (if (table-being m) (do (shown-by m) (length-asked m 0) (away m))))
 (def (text-asked s by) (if (and (>= s 0) (!= by NIL) (!= (& by 255) K-TABLE)) (each-of s one-text-asked 0)))
+(def (cell-overwritten? pc)
+  (let (f (fn (load8 WALKED 0)) rows (fn-rows f) end (row-at rows (fn-count f)) d (row-d pc))
+    (and (>= pc rows) (< pc end)
+      (rec go (r (+ pc (* ROW (row-width pc))))
+        (if (>= r end) 0
+          (let (op (row-op r))
+            (if (and (= op O-STORE8) (= (row-a r) d) (= (row-b r) 8)) 1
+              (or (u< (- op O-IF) 7) (= op 10) (= op 12) (= op 14) (= op 15)
+                  (and (loads op) (= (row-a r) d))
+                  (and (= op O-MOVE) (= (row-a r) d))
+                  (and (writes op) (= (row-d r) d))
+                  (and (callee r) (not (case (callee r) (lua-cell lua-closure lua-table lua-nothing) 1 0)))) 0
+              (go (+ r (* ROW (row-width r)))))))))))
 (closed (witnessed t i r g)
   (let (pc (pointer (lo (value-of t 0))) p (fact-of-both (int pc) ROW-GIVES) x (argument t i 0) at (call-at pc))
     (if (or (= g lua-len) (and (= g lua-index) (js-length? (key-in (argument t i 1))))) (each-of (seen-what x) length-asked 0))
@@ -1305,7 +1318,8 @@
                                    (one-told-apart m 0) (not-distinct m 0) (join! (fact-place m SHARED-LIST) 0 0 NIL)
                                    (rec go (k 0) (if (< k n) (do (stands-at ep (at arr (+ k 1))) (go (+ k 1)))))))
                       (joined! (fact-place m MADE-WITH) n n PLAIN-VALUE) (join-exact! (fact-place m COVER) n n PLAIN-VALUE) (join! p 1 BELOW-TAG m)))
-      lua-cell (do (join! p 1 BELOW-TAG (| K-VALS (<< (int pc) 8))) (join-value! (word-in (| K-VALS (<< (int pc) 8)) 8) x))
+      lua-cell (do (join! p 1 BELOW-TAG (| K-VALS (<< (int pc) 8)))
+                   (if (not (cell-overwritten? pc)) (join-value! (word-in (| K-VALS (<< (int pc) 8)) 8) x)))
       (if (u< (- g lua-one-0) (* 2 CALL-LIST)) (call-seen p t i (>> (- g lua-one-0) 1) (& (- g lua-one-0) 1) (seen-what x))
         ;; Mix finds out itself what comes out of it.
         (do (join! (fact-place (int pc) GIVES) 0 0 NIL) (if (= g lua-for-first) (value-joined join-exact! (fact-place (int pc) COVER) (argument t i 0))) (let (n (min (arity r) (fn-params (fn g))))
