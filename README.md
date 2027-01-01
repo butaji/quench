@@ -114,12 +114,30 @@ bytecode of PUC Lua, and `math.lua` where it wants a field's name in an error me
 ## Self-improvement
 
 ```sh
-python3 benches/improve.py --forget   # then without --forget, until it says that nothing is left
+python3 benches/improve.py --bootstrap target/qx --forget
+python3 benches/improve.py --bootstrap target/qx
 ```
 
-It needs no benchmark of others, only the definition of the interpreter and programs whose results are known. It searches what mix leaves of the interpreter for
-cheaper ways to write it, tries those rules and the numbers in mix one by one, and keeps what makes the whole cheaper, nothing much worse, and nothing wrong.
-This happens before a binary is shipped, never while one runs.
+Run the command again to resume. Each invocation advances the persisted search
+until it nears its 45-second limit. It builds a self-hosted QX from the current
+QC, asks that QX's `kit/find` for rules, then builds and checks candidates in
+separate trees under `target/improve`. The proof checker, Jones projection test,
+and small Lua and JavaScript fixtures run in no-JIT, default, and AOT modes.
+The search fingerprints QC, those fixtures, the script, and the bootstrap QX;
+if any changes, it discards stale results and starts from the new accepted
+source state. `--forget` clears that state explicitly.
+
+The script never edits QC. It keeps failed candidates, review-ready patches,
+and JSON evidence under `target/improve`. Evidence reports image bytes, AOT
+build instructions, startup instructions, fixture instructions, peak RSS, and
+median fixture time in separate groups. The comparison uses a signed mean of
+log ratios for the deterministic groups, allows the existing five-percent RSS
+page noise, and rejects a worst measured ratio above 1.01. Timing samples are
+reported separately. A review-ready patch is still only a proposal: inspect it,
+apply it deliberately, and run `sh tests/run.sh` before shipping or committing
+the accepted interpreter change. An accepted change changes the source
+fingerprint and starts discovery again; nothing is installed from a sampled
+identity alone.
 
 ## One definition for each decision
 
