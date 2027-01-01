@@ -1,14 +1,26 @@
 namespace quench
 
-// A single consumer binds the destination of a call or assignment.
-// Branch edges stay explicit for relocation and typed regions.
-fn destination(code: Vec<Op>,i: u64,joins: Vec<bool>) -> Option<Op> {
+// A single consumer binds the destination. Each match also proves
+// the number of instructions it covers without an interior entry.
+fn destination(code: Vec<Op>,i: u64,joins: Vec<bool>) -> Option<(Op,u64)> {
     if i+1 >= code.len() || joins[i+1] { return .None }
     let target = sink(code[i+1])
     match code[i] {
-        .Call(n,.Stack) if target is .Ignore | .Local(_) => .Some(.Call(n,target)),
-        .SetKeep if target is .Ignore => .Some(.Set),
-        .Put(k,.Value) if target is .Ignore => .Some(.Put(k,.Neither)),
+        .Call(n,.Stack) if target is .Ignore | .Local(_) => .Some((.Call(n,target),2)),
+        .SetKeep if target is .Ignore => .Some((.Set,2)),
+        .Put(k,.Value) if target is .Ignore => .Some((.Put(k,.Neither),2)),
+        .Load(s) => {
+            if target is .Branch(to) { return .Some((.Test(s,false,to),2)) }
+            if i+2 >= code.len() || joins[i+2] { return .None }
+            if code[i+1] is .Not && code[i+2] is .Unless(to) { return .Some((.Test(s,true,to),3)) }
+            let .Push(.Text(key)) = code[i+1] else { return .None }
+            if code[i+2] is .Method { return .Some((.Bound(s,key),3)) }
+            if !(code[i+2] is .Get) { return .None }
+            if i+3 < code.len() && !joins[i+3] && sink(code[i+3]) is .Local(dest) {
+                return .Some((.ReadInto(s,key,dest),4))
+            }
+            .Some((.Named(s,key),3))
+        },
         _ => .None
     }
 }
@@ -23,17 +35,6 @@ fn rewrite(code: Vec<Op>,i: u64,joins: Vec<bool>) -> u64 {
     if !(code[i+4] is .Drop) { return 0 }
     for k in 1..5 { if joins[i+k] { return 0 } }
     5
-}
-
-// A static name and receiver slot encode a whole read. Binding a method
-// keeps the receiver alive as the implicit first argument.
-fn named_read(code: Vec<Op>,i: u64,joins: Vec<bool>) -> Option<Op> {
-    let .Load(s) = code[i] else { return .None }
-    if i+3 > code.len() || joins[i+1] || joins[i+2] { return .None }
-    let .Push(.Text(key)) = code[i+1] else { return .None }
-    match code[i+2] {
-        .Get => .Some(.Named(s,key)), .Method => .Some(.Bound(s,key)), _ => .None
-    }
 }
 
 // Walk back from the store through exactly one value expression. A join
@@ -78,6 +79,7 @@ fn Program.property_key(mut p: Program,read: u64,mut write: u64,joins: Vec<bool>
 
 fn relocate(op: Op,at: Vec<u64>) -> Op {
     match op {
+        .Test(s,b,t) => .Test(s,b,at[t]),
         .Escape(t,n) => .Escape(at[t],n), .Jump(t) => .Jump(at[t]), .Unless(t) => .Unless(at[t]),
         .Short(b,t) => .Short(b,at[t]), .Attempt(t) => .Attempt(at[t]),
         .Protect(slot,t) => .Protect(slot,at[t]),
@@ -113,10 +115,7 @@ fn Program.compact(mut p: Program,joins: Vec<bool>,mut at: Vec<u64>) -> u64 {
             read += 1
             continue
         }
-        let fused = destination(p.code,read,joins)
-        let size = if fused.is_some() { 2u64 } else { 3u64 }
-        if fused.is_none() { fused = named_read(p.code,read,joins) }
-        if fused is .Some(op) {
+        if destination(p.code,read,joins) is .Some((op,size)) {
             p.code[write] = op
             read += size
             write += 1
@@ -146,7 +145,7 @@ fn boundaries(p: Program) -> Vec<bool> {
     for b in p.bodies { starts[b.start] = true }
     for i in 0..p.code.len() {
         match p.code[i] {
-            .Escape(to,_) | .Jump(to) | .Unless(to) | .Short(_,to) => { starts[to] = true; starts[i+1] = true },
+            .Test(_,_,to) | .Escape(to,_) | .Jump(to) | .Unless(to) | .Short(_,to) => { starts[to] = true; starts[i+1] = true },
             .Finally(clean,end) => { starts[i+1] = true; starts[clean] = true; starts[end] = true },
             .Protect(_,to) | .Attempt(to) => { starts[to] = true; starts[i+1] = true },
             .Ret | .Tail(_) | .ReturnMany(_) | .EndTry => { starts[i+1] = true },

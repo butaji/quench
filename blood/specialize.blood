@@ -32,6 +32,11 @@ fn Residual.lower(mut r: Residual,op: Op,i: u64) {
     match op {
         .Push(v) => r.pending.push(literal(v)),
         .Load(s) => r.bind(i,location(s)),
+        .ReadInto(s,k,dest) => {
+            r.receiver(i,location(s),k,false)
+            let value = r.take()
+            r.source.push("m.frames[frame].locals[$dest] = $value\n")
+        },
         .Named(s,k) | .Bound(s,k) => r.receiver(i,location(s),k,op is .Bound(_,_)),
         .Field(k,method) => {
             let obj = if depth > 0 { r.take() } else { "m.pop()" }

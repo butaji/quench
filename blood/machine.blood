@@ -233,6 +233,11 @@ fn VM.step(mut m: VM,mut p: Program,op: Op,frame: u64) needs { Native, std.Unsaf
         .Recursive(id,slot) => { m.renew(frame,slot)?; m.closure(id,frame)? },
         .Make(id) => m.closure(id,frame)?,
         .Table => { m.collect_if_needed(); let v = m.table(); m.stack.push(v) },
+        .ReadInto(s,k,dest) => {
+            let receiver = m.read_slot(frame,s)
+            let value = m.index(mut p,receiver,.Text(k),true)?
+            m.frames[frame].locals[dest] = value
+        },
         .Named(s,k) | .Bound(s,k) => {
             let receiver = m.read_slot(frame,s)
             let value = m.index(mut p,receiver,.Text(k),true)?

@@ -37,6 +37,12 @@ fn interpret(mut m: VM, mut p: Program, frame: u64, start: u64) -> V needs { Nat
                 if to < ip && m.tier.enabled { m.tier.publish() }
                 ip = to
             },
+            .Test(s,b,to) => {
+                if truth(m.read_slot(frame,s),m.js,m.pool) == b {
+                    if to < ip { m.back_edge() }
+                    ip = to
+                }
+            },
             .Unless(to) => { if m.test_top(false,false) { if to < ip { m.back_edge() }; ip = to } },
             .Short(b,to) => { if m.test_top(true,b) { ip = to } },
             .Call(n,target) => {

@@ -26,6 +26,10 @@ fn instruction(op: Op) -> str {
 fn residual(op: Op, next: u64) -> str {
     match op {
         .Jump(ip) => if ip < next { "m.back_edge()\nip = $ip\n" } else { "ip = $ip\n" },
+        .Test(s,b,ip) => {
+            let edge = if ip < next { "m.back_edge(); " } else { "" }
+            "ip = if truth(${location(s)},m.js,m.pool) == $b { $edge$ip } else { $next }\n"
+        },
         .Unless(ip) => "ip = if m.test_top(false,false) { $ip } else { $next }\n",
         .Short(b,ip) => "ip = if m.test_top(true,$b) { $ip } else { $next }\n",
         .Escape(to,n) => "return V.Escape($to,$n)\n",
@@ -100,7 +104,7 @@ fn print_body(p: Program,b: Body,starts: Vec<bool>,functions: Vec<bool>,mut disp
         if starts[i+1] {
             r.flush()
             match op {
-                .Ret | .Tail(_) | .ReturnMany(_) | .Escape(_,_) | .EndTry | .Protect(_,_) | .Finally(_,_) | .Attempt(_) | .Jump(_) | .Unless(_) | .Short(_,_) => {},
+                .Ret | .Tail(_) | .ReturnMany(_) | .Escape(_,_) | .EndTry | .Protect(_,_) | .Finally(_,_) | .Attempt(_) | .Jump(_) | .Test(_,_,_) | .Unless(_) | .Short(_,_) => {},
                 _ => r.source.push("ip = ${i+1}\n")
             }
             r.source.push("},\n")

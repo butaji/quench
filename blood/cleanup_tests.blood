@@ -27,3 +27,21 @@ test "for in resumes at the increment after cleanup" {
         assert evaluate(src,true,false)? == "2\n"
     }
 }
+
+test "local property destinations preserve callbacks and test both branch polarities" {
+    provide { Native, std.Unsafe } {
+        let src = "local t=setmetatable({},{__index=function(t,k) print(k) return false end}) local x=t.x if x then print(1) end if not x then print(2) end repeat x=true until x"
+        let p = compile(src.clone(),false)?
+        let reads: u64 = 0
+        let tests: u64 = 0
+        for op in p.code {
+            if op is .ReadInto(_,_,_) { reads += 1 }
+            if op is .Test(_,_,_) { tests += 1 }
+        }
+        assert reads == 1 && tests == 3
+        for jit in [false,true] {
+            assert evaluate(src,false,jit)? == "x\n2\n"
+            assert evaluate("var t={x:0};var x=t.x;if(!x){print(2);}if(x){print(1);}",true,jit)? == "2\n"
+        }
+    }
+}
