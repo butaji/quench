@@ -8,7 +8,8 @@
       (one-other-2 f a b))))
 ;; What a function gives in JavaScript is one value in any case. Only statements call so, and take none: there a match makes no array.
 (kin (lua-call-2 (f val) (a val) (b val)) val
-  (if (and JS (= (kind-of f) K-FN) (= (number-of f) js-re-exec)) (js-re-test f a b)
+  (if (and JS (= (facts-say F-CALLEE f (val 6)) 1)) (statement-2 f a b)
+    (and JS (= (kind-of f) K-FN) (= (number-of f) js-re-exec)) (js-re-test f a b)
     JS (lua-one-2 f a b)
     (takes-words? f) (enters f a b 0 0 0 0) (= f 0) (no-function f) (listed-2 f a b)))
 (kin (lua-one-3 (f val) (a val) (b val) (c val)) val (if (takes-words? f) (if (and (not JS) (= (facts-say F-CALLEE (val (number-of f)) (val 3)) 1)) (lib-find-first a b c (val 0)) (one-given (enters f a b c 0 0 0))) (one-other-3 f a b c)))
@@ -291,6 +292,8 @@
 (rare (listed-6 (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val (list-args f (list-with (list-3 a b c) (list-3 d e g))))
 (rare (one-other-0 (f val)) val (lua-first (if (= f 0) (no-function f) (listed-0 f))))
 (rare (one-other-1 (f val) (a val)) val (lua-first (if (= f 0) (no-function f) (listed-1 f a))))
+;; A statement that calls nobody knows whom: all such share the questions which kind of function it is.
+(rare (statement-2 (f val) (a val) (b val)) val (if (and (= (kind-of f) K-FN) (= (number-of f) js-re-exec)) (js-re-test f a b) (lua-one-2 f a b)))
 (rare (one-other-2 (f val) (a val) (b val)) val (if (and JS (= (kind-of f) K-LISTED) (= (number-of f) js-push)) (js-push-any a b) (lua-first (if (= f 0) (no-function f) (listed-2 f a b)))))
 (rare (one-other-3 (f val) (a val) (b val) (c val)) val (lua-first (if (= f 0) (no-function f) (listed-3 f a b c))))
 (rare (one-other-4 (f val) (a val) (b val) (c val) (d val)) val (lua-first (if (= f 0) (no-function f) (listed-4 f a b c d))))

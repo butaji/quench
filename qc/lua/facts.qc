@@ -1558,6 +1558,13 @@
 (def (most-taken s)
   (if (< (many-in s) 2) -1
     (rec go (i 0 n 0) (if (= i (many-in s)) n (let (f (being-at s i)) (if (and (= (& f 255) K-FN) (one-of f)) (go (+ i 1) (max n (fn-params (fn (>> f 8))))) -1))))))
+;; May s be any function, and none of the program's that it is known to be? Then calling it asks the same everywhere.
+(closed (anybodys? s)
+  (or (not (one-of s))
+      (and (is-set s)
+           (rec go (i 0 open 0)
+             (if (= i (many-in s)) open
+               (let (f (being-at s i)) (if (not (one-of f)) (go (+ i 1) 1) (and (is-function f) (u< (>> f 8) (load8 FIRST-LUA 0)) (go (+ i 1) open)))))))))
 ;; Is v a whole number that no register holds as a word yet?
 (def (unwritten? v) (and (formed v) (= (of-form (made-b v)) (of-form int-val)) (not (written-reg v))))
 (closed (heard what v base)
@@ -1572,7 +1579,7 @@
     (= what F-CLASSED) (const 0 INT)
     (= what F-PART) (part-of v base)
     (= what F-EXACT) (const (exact-float-key? v) INT)
-    (= what F-CALLEE) (const (let (k (lo base)) (if (= k 3) (and (known v) (= (lo v) lib-find)) (= k 2) (most-taken (seen-what v)) (one-of-few (seen-what v) (if (>= k 4) (- k 2) k)))) INT)
+    (= what F-CALLEE) (const (let (k (lo base)) (if (= k 3) (and (known v) (= (lo v) lib-find)) (= k 2) (most-taken (seen-what v)) (= k 6) (and (not (known v)) (anybodys? (seen-what v))) (one-of-few (seen-what v) (if (>= k 4) (- k 2) k)))) INT)
     (= what F-ROUND) (if (load8 PROVING 0) base (const (if (and (known v) (< (lo v) 0)) (aot-blocks (lo v)) (and (known v) (= (load1 (+ ROUNDS (lo v)) 0) PROVED))) INT))
     (= what F-BEHIND)
       (if (and (known v) (u< (lo v) 3))
