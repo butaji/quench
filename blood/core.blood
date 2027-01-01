@@ -204,6 +204,7 @@ fn as_float(v: V) -> f64 fails { Fault } {
     if v is .Float(bits) { return std.f64.from_bits(bits) }
     number(v)?.to_f64()
 }
+@inline(always)
 fn floating(op: Binary, x: f64, y: f64,js: bool = true) -> V fails { Fault } {
     match op {
         .Pow => real(std.f64.pow(x,y)),

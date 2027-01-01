@@ -19,18 +19,24 @@ fn VM.invoke_operator(mut m: VM,mut p: Program,method: V,op: Binary,a: V,b: V)
     value
 }
 
-// Keep primitive arithmetic in Blood. A method can execute guest code,
-// so both operand roots must be on the VM stack before it starts.
+// Keep the guarded primitive visible to Blood at a static call site.
+// Coercion and guest calls stay in a single shared slow path.
+@inline(always)
 fn VM.binary(mut m: VM,mut p: Program,op: Binary,a: V,b: V)
     -> V needs { Native, std.Unsafe } fails { Fault } {
     if a is .Float(x) && b is .Float(y) && !op.bitwise() && op != .Cat {
         return floating(op,std.f64.from_bits(x),std.f64.from_bits(y),m.js)?
     }
+    m.binary_slow(mut p,op,a,b)?
+}
+
+fn VM.binary_slow(mut m: VM,mut p: Program,op: Binary,a: V,b: V)
+    -> V needs { Native, std.Unsafe } fails { Fault } {
     if m.js || (numeric(a) && numeric(b)) { return calculate(mut m.pool,m.js,op,a,b)? }
     if op is .Eq | .Ne && (a == b || !(a is .Obj(_)) || !(b is .Obj(_))) {
         return calculate(mut m.pool,false,op,a,b)?
     }
-    if op is .Gt | .Ge { return m.binary(mut p,if op == .Gt { .Lt } else { .Le },b,a)? }
+    if op is .Gt | .Ge { return m.binary_slow(mut p,if op == .Gt { .Lt } else { .Le },b,a)? }
     if op is .Lt | .Le && a is .Text(_) && b is .Text(_) {
         return calculate(mut m.pool,false,op,a,b)?
     }

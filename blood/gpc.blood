@@ -102,6 +102,7 @@ fn Definition.specialize(d: Definition,js: bool) -> ArithmeticPlan {
     ArithmeticPlan { definition: d, guard, result: d.reduce() }
 }
 
+@inline(always)
 fn arithmetic_path(left: V,right: V,alias: bool,guard: ArithmeticGuard,result: Reduction) -> ArithmeticPath {
     let .Num(a) = left else { return .Fallback }
     let b = a
