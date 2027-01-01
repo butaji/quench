@@ -36,6 +36,16 @@
          (said (uncaught why)))
     (if (or (%eq? name EMPTY) (not (pair? said))) said
       (%cons (%cons phase name) (%cdr said)))))
+;; js-run-end calls this only after normal completion, draining jobs and
+;; checking the module promise. The original tracker removes handled promises.
+;; Keep preloads fatal. Their phase is unset until the entry script starts.
+(define (import-rejections p ps oldest)
+  (let ((said (report-rejections p ps oldest)))
+    (if (and (%eq? (%load IMPORT-STATE 0) (quote runtime))
+             (pair? said) (%eq? (%car said) THROWN))
+      ;; Honor an explicit process.exitCode before tagging successful completion.
+      (begin (exit-with (cur-world)) (%cons (quote unhandled-rejection) (%cdr said)))
+      said)))
 ;; Module initialization and linking precede the first evaluation callback.
 (define (import-mod-run rec run fill)
   (let ((body (mod-run-fn rec run fill)))
@@ -78,4 +88,4 @@
        (js-script-by ready (run-program ready) parser tree path (fn () tree) (realm-sc (quote primary))))
       (else (import-run ready parser path tree)))))
 (define (run-import path tree prepath pre goal) (import-scripts js-parse path tree prepath pre goal))
-(list run-import import-uncaught import-mod-run js-unit js-loop)
+(list run-import import-uncaught import-rejections import-mod-run js-unit js-loop)

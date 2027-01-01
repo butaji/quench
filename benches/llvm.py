@@ -43,8 +43,9 @@ def run(command, **how):
 
 
 # The sources with the LLVM printer in them. It prints what mix leaves for a machine that lays no loop out more than once and has no wide registers:
-# both are made of the same rows later.
-CHANGES = [("on/x86-64.qc", "(def LANES 4)", "(def LANES 1)"), ("print/x86.qc", "(def LOOP-COPIES 4)", "(def LOOP-COPIES 1)"),
+# both are made of the same rows later. And it finishes programs only, so the JavaScript that comes from elsewhere, 9 of 12 MB, stays out.
+CHANGES = [("quench/main.qc", '(use "js/import/entry.qc")', "(def (import-js args at pre module) 0)"),
+           ("on/x86-64.qc", "(def LANES 4)", "(def LANES 1)"), ("print/x86.qc", "(def LOOP-COPIES 4)", "(def LOOP-COPIES 1)"),
            ("print/print.qc", "(def (print-from ", "(def (printed-from "),
            ("qx/image.qc", "(def (image name rooms main gap after start end)", "(def (image name rooms main gap after start end) "
             "(let (r (imaged name rooms main gap after start end)) (do (c-told main gap after end) r)))\n(def (imaged name rooms main gap after start end)")]

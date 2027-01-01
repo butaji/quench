@@ -156,6 +156,23 @@ do
     assert(piles[1] == piles[2] and piles[1].next == piles)
   end
 end
+-- a disk that one way takes from the pile that another put it on: the two are one object
+do
+  local function play(rounds)
+    local piles, moved = {}, 0
+    local function push(disk, pile) local top = piles[pile] if top and disk.size >= top.size then error('too big') end disk.next = top piles[pile] = disk end
+    local function pop(pile) local top = piles[pile] piles[pile] = top.next top.next = nil return top end
+    local function move(n, from, to)
+      if n == 1 then push(pop(from), to) moved = moved + 1 return end
+      local other = 6 - from - to
+      move(n - 1, from, other) push(pop(from), to) moved = moved + 1 move(n - 1, other, to)
+    end
+    for at = 4, 1, -1 do push({size = at}, 1) end
+    move(rounds, 1, 2)
+    return moved
+  end
+  for round = 1, 3 do assert(play(3) == 7) end
+end
 -- goto into the round of another one
 local function rounds(m)
   local s, n = "", 0
@@ -988,3 +1005,30 @@ do -- a function that calls itself with its other arguments changed, and ends by
   top[1] = {1}
   assert(down(-3, 1, 2) == -1 and down(2, 1, 2) == down(2, 1, 2) and down(6.5, 1, 2) == down(7, 1, 2))
 end
+
+do -- a division by a number that is known is none
+local function d(v) return v + #"" end
+local hide = {} for _, v in ipairs({1,2,3,4,7,8,10,16,64,1000,1024,65536,1<<32}) do hide[v] = v end
+d = function(v) local q = 0 for k, w in pairs(hide) do if k == v then q = w end end return q end
+local function same(x, y) assert(x == y and math.type(x) == math.type(y)) end
+local function all(a)
+  same(a // 1, a // d(1)) same(a % 1, a % d(1)) same(-(-a // 1), -(-a // d(1)))
+  same(a // 2, a // d(2)) same(a % 2, a % d(2)) same(-(-a // 2), -(-a // d(2)))
+  same(a // 3, a // d(3)) same(a % 3, a % d(3)) same(-(-a // 3), -(-a // d(3)))
+  same(a // 4, a // d(4)) same(a % 4, a % d(4)) same(-(-a // 4), -(-a // d(4)))
+  same(a // 7, a // d(7)) same(a % 7, a % d(7)) same(-(-a // 7), -(-a // d(7)))
+  same(a // 8, a // d(8)) same(a % 8, a % d(8)) same(-(-a // 8), -(-a // d(8)))
+  same(a // 10, a // d(10)) same(a % 10, a % d(10)) same(-(-a // 10), -(-a // d(10)))
+  same(a // 16, a // d(16)) same(a % 16, a % d(16)) same(-(-a // 16), -(-a // d(16)))
+  same(a // 64, a // d(64)) same(a % 64, a % d(64)) same(-(-a // 64), -(-a // d(64)))
+  same(a // 1000, a // d(1000)) same(a % 1000, a % d(1000)) same(-(-a // 1000), -(-a // d(1000)))
+  same(a // 1024, a // d(1024)) same(a % 1024, a % d(1024)) same(-(-a // 1024), -(-a // d(1024)))
+  same(a // 65536, a // d(65536)) same(a % 65536, a % d(65536)) same(-(-a // 65536), -(-a // d(65536)))
+  same(a // 4294967296, a // d(4294967296)) same(a % 4294967296, a % d(4294967296)) same(-(-a // 4294967296), -(-a // d(4294967296)))
+end
+for _, near in ipairs({0, 64, 1000, 1 << 31, 1 << 46, 1 << 47, 1 << 53, 1 << 61, 1 << 62, math.maxinteger}) do
+  for off = -9, 9 do all(near + off) all(-near + off) end
+end
+for a = -40, 40 do all(a) all(a + 0.5) end
+end
+
