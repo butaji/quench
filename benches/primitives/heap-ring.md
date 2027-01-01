@@ -20,3 +20,11 @@ Larger discounts were not safe: at 384 KiB, one paired Splay comparison grew RSS
 The ring is a focused bounded-survivor diagnostic, not a model of the full live graph or allocation shape in Havlak, Splay, or DeltaBlue. Its mapping to those workloads in `primitives.tsv` only prioritizes follow-up work; it does not make this probe a replacement for full-workload gates.
 
 The rejected Linux `HEADROOM` calibration trial and its retained board evidence are documented in [heap-ring-headroom.md](heap-ring-headroom.md).
+
+## High-survival fill-window trial (rejected)
+
+On the private `0150598357` build, I changed only Linux `FILLING` from 1 to 0. The `heap-budget` high-survival branch normally lets a majority-live collection allocate another half of its live set before collecting again. This trial removes that extra half.
+
+The 100,000-step ring continued to print `969772176` in C, AOT, default, and no-JIT. Five interleaved peak-RSS runs showed no material ring change: C 1,036–1,040 KiB, Lua AOT 2,656–2,660 KiB, default 5,260 KiB, and no-JIT 3,980–3,984 KiB. `benches/round.py` instruction slopes were unchanged: Lua 144.83 AOT, 481.43 default, and 809.88 no-JIT per step; JS 275.09, 396.02, and 837.58.
+
+With 15 starts and 3 runs on CPU 1 against the verified per-workload C++ references, DeltaBlue AOT peak RSS fell from 12,300 to 11,176 KiB while its C++ reference was 7,472 KiB. Havlak stayed at 24,084 KiB against 6,656 KiB C++. The full 14-program AOT board met 30/42 checks; the DeltaBlue and Havlak memory gates still missed. The reduction did not close a gate, and the focused ring did not show a measurable RSS change. I restored `FILLING = 1` and rejected the policy change.
