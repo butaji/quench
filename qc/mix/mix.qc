@@ -245,10 +245,10 @@
 ;; Thus floor gives truncation less one for a<0, even at exact multiples.
 (def (bounded-dividend a) (range a (- 0 (<< 1 61)) (<< 1 61)))
 ;; Signed remainders need the quotient, sign correction and another product.
-;; Prefer latency to instruction count on a multiply-add dependency chain.
+;; Where the machine divides about as fast, only a multiply-add dependency chain takes them.
 (def (divides v a quotient)
   (and (> v 1) (< v (<< 1 47))
-       (or (!= (power v) 0) (bounded-dividend a) quotient (>= (lo a) 0)
+       (or SLOW-DIVISION (!= (power v) 0) (bounded-dividend a) quotient (>= (lo a) 0)
            (and (= (made-op a) 24) (or (= (made-op (made-a a)) 26) (= (made-op (made-b a)) 26))))))
 ;; QC division truncates. Bias negative dividends before a right shift unless the low bits are all zero.
 (rare (over a v) (if (power v) (over-power a v (power v)) (over-other a v)))
