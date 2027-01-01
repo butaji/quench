@@ -998,11 +998,12 @@
         (do (store1 p 0 m) m)))))
 ;; Bit k of what decides f, and this number as its argument k.
 (def (number-decides? m k x) (and (& (>> m k) 1) (not (formed x)) (known x) (small? (val (lo x)))))
+(def (near-over? f k x) (and (known x) (small? (val (lo x))) (= k (ends-by f)) (<= (abs-of (- (lo x) (int (decided-constant f k)))) (near-limit f))))
 ;; Argument K, where NEAR stands for the one AT.
 (def (argument-or t i k at near) (if (= k at) near (argument t i k)))
 (def (numbers-known t i n f at near)
   (let (m (decided-by f))
-    (rec go (k 1 h 0) (if (or (> k n) (> k 6)) h (let (x (argument-or t i k at near)) (go (+ k 1) (if (number-decides? m k x) (mingled h (+ (<< (lo x) 3) k)) h)))))))
+    (rec go (k 1 h 0) (if (or (> k n) (> k 6)) h (let (x (argument-or t i k at near)) (go (+ k 1) (if (number-decides? (if (or (= k at) (near-over? f k x)) -1 m) k x) (mingled h (+ (<< (lo x) 3) k)) h)))))))
 (def (made-for-number f h)
   (let (v (if h (version f h) 0))
     (do (if (and v (not (load1 (version-info v) BY-NUMBER))) (do (store1 (version-info v) BY-NUMBER 1) (wake-one v) (user-note (fn v) FOR-NUMBER))) v)))
@@ -1424,8 +1425,8 @@
 ;; good as over. Here the call gives that one what it would get,
 ;; in every walk from the first on that knew the number: what the call passes may be known less later.
 (def NEAR -11) (def NEAR-VERSION -12)      ; second keys: the number, and the version
-(closed (near-called p t i n all f)
-  (let (pc (pointer (lo (value-of t 0))) k (ends-by f) q (fact-place (int pc) NEAR) to (fact-place (int pc) NEAR-VERSION))
+(closed (near-called p t i n all of)
+  (let (f (origin of) pc (pointer (lo (value-of t 0))) k (ends-by f) q (fact-place (int pc) NEAR) to (fact-place (int pc) NEAR-VERSION))
     (if (and (load8 WALKED 0) (= (origin (load8 WALKED 0)) f) (> k 0) (<= k n))
       (let (new (near-end f k (argument t i k)) near (if (and (= (lo new) 0) (some? q)) (const (load8 q 16) VAL) new) v (if (known near) (made-for-number f (numbers-known t i n f k near)) 0))
         (if (and v (!= (lo near) 0))
@@ -1605,7 +1606,7 @@
             (const (if (load8 NEAR-HERE 0) (lo v) 0) INT)))
     (= what F-FITS) (const 1 INT)
     (= what F-SHARED) (const (not (and (own-tables? (seen-what base)) (not (some-of (seen-what base) shared-list?)))) INT)
-    (= what F-ENDS-WITH) (const (ends-by (lo v)) INT)
+    (= what F-ENDS-WITH) (const (ends-by (origin (lo v))) INT)
     (= what F-NEAR-END) (const (load8 (load8 NEAR-HERE 0) 16) VAL)
     (= what F-NUMBERED) (const (if (and (known base) (= (lo base) (load8 (load8 NEAR-HERE 0) 16))) (load8 (fact-place (load8 (load8 NEAR-HERE 0) 0) NEAR-VERSION) 16) 0) INT)
     (= what F-UNWRITTEN) (const (unwritten? v) INT)
