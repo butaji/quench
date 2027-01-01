@@ -14,7 +14,8 @@ local a,b = assert(load(chunk(70 | (3 << 16))))("x", "y")
 assert(a == "x" and b == "y")
 assert(select("#", assert(load(chunk(71)))()) == 0)
 assert(not load(chunk(72 | (2 << 7))))
-assert(not load(chunk(0)))
+assert(select("#", assert(load(chunk(0)))()) == 0) -- MOVE 0,0 followed by RETURN0 is valid
+assert(not load(chunk(127))) -- reserved opcode; reject before execution
 for i=1,#second-1 do assert(not load(second:sub(1,i))) end
 
 -- A loaded chunk can outlive the next 2^16 loads and still have its own

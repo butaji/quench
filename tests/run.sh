@@ -274,6 +274,7 @@ target/check-goals
 (
 target/jones
 target/jones tests/lua.lua
+target/jones tests/lua-extra.lua
 reject() {
     if target/jones reject "$1" 2>target/reject.log; then exit 1; fi
     grep -qx "$2" target/reject.log
@@ -384,6 +385,10 @@ if [ "$host" = linux ]; then
     target/sealed target/lua-test
     if target/sealed target/quench tests/lua.lua 2>/dev/null; then echo "sealed: the JIT got executable memory" >&2; exit 1; fi
 fi
+target/quench --no-jit tests/lua-extra.lua
+target/quench tests/lua-extra.lua
+target/quench aot tests/lua-extra.lua target/lua-extra
+target/lua-extra
 target/quench --no-jit tests/loaded.lua
 target/quench tests/loaded.lua
 target/quench aot tests/loaded.lua target/loaded
