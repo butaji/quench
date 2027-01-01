@@ -9,6 +9,8 @@ The inventory behind the goals: each benchmark is taken apart into algorithms, e
 - [bound.py](bound.py): what bounds a program where instructions stop to tell the time: work, chains of values, branches or memory. `benches/bound.py target/awfy/nbody.lua 1 250000`.
 - No benchmark is needed by [improve.py](improve.py), the loop that lets mix improve itself. Its programs come from the definition of Lua: [probes.py](probes.py). How far a
   program is from its limit, and which missing fact costs how much, [limit.py](limit.py) tells from its own run, and [lacks.py](lacks.py) from how it was made.
+- [cover.py](cover.py): conditions and arms of the compiler that no program needs, with a counter in each. A place it names is only a hint: take it out and measure.
+  `python3 benches/cover.py print/print.qc -- benches/primitives/*.lua tests/*.lua`
 - [primitives.tsv](primitives.tsv): all algorithms, what one step of each is, and which programs share it. Each stands there once.
 - [unified-startup.md](unified-startup.md): Linux x86-64 profile and current validation for one shared Lua/JavaScript executable, including QX-precomputed snapshots, step tables, and the remaining image and projection gates.
 - [RICE.md](RICE.md): a reproducible priority queue for primitive and missing-probe work, with score inputs, workload coverage, and current Linux gate evidence.
