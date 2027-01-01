@@ -24,3 +24,10 @@ test "protected calls preserve arbitrary errors across handlers and cleanup" {
         }
     }
 }
+
+test "native protection depth does not limit ordinary recursive guest calls" {
+    provide { Native, std.Unsafe } {
+        let src = "local function sum(n) if n==0 then return 0 end return 1+sum(n-1) end print(sum(320))"
+        assert evaluate(src,false,false)? == "320\n"
+    }
+}

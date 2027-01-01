@@ -3,16 +3,13 @@ namespace quench
 // Only a non-tail guest call consumes another native activation. The
 // callee and its full open argument list replace the caller's stack span.
 fn call_raw(mut m: VM,mut p: Program,count: u64) -> V needs { Native, std.Unsafe } fails { Fault } {
-    if m.depth >= 256 { fail Fault { message: "C stack overflow" } }
     let base = m.stack.len()-count-1
     let argc = count
     let chain: u64 = 0
-    m.depth += 1
     while true {
         if !m.js && m.stack[base] is .Obj(_) {
-            if chain >= 2000 { m.depth -= 1; fail Fault { message: "__call chain too long" } }
-            let prepared = try m.call_method(base)
-            if prepared is .Err(e) { m.depth -= 1; fail e.clone() }
+            if chain >= 2000 { fail Fault { message: "__call chain too long" } }
+            m.call_method(base)?
             argc += 1
             chain += 1
             continue
@@ -26,7 +23,6 @@ fn call_raw(mut m: VM,mut p: Program,count: u64) -> V needs { Native, std.Unsafe
             argc = n
             continue
         }
-        m.depth -= 1
         if result is .Err(e) { fail e.clone() }
         return result.ok() ?? .Nil
     }
@@ -55,7 +51,7 @@ fn extended_call(mut m: VM,mut p: Program,base: u64,count: u64) -> V needs { Nat
     let function = m.stack[base+1]
     m.stack[base] = m.stack[base+2]
     m.stack[base+2] = function
-    let result = protected_call(mut m,mut p,base+1,count-1)
+    let result = protected_call(mut m,mut p,base+1,count-1)?
     if m.stack[base+1] == .Bool(true) { return result }
     let cause = m.pop()
     let handler = m.stack[base]

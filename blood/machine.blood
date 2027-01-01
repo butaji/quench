@@ -79,7 +79,7 @@ fn Table.backing(t: Table) -> u64 {
 struct Frame { body: u32 = 0, snapshot: u64 = 0, renewable: bool = false, exposed: bool = false, dynamic: bool = false, base: u64 = 0, count: u64 = 0, active: bool = true, parent: u64, locals: Vec<V> }
 struct VM {
     joins: Map<Upvalue,Address> = Map.new<Upvalue,Address>(),
-    depth: u64 = 0,
+    protected_depth: u64 = 0,
     matchers: Vec<Matcher> = [],
     layouts: Vec<Layout> = [], static_names: u64 = 0,
     globals: Map<u64,V> = Map.new<u64,V>(),
@@ -344,7 +344,7 @@ fn invoke_raw(mut m: VM, mut p: Program, count: u64) -> V needs { Native, std.Un
         if !m.js && m.pool.ids.keys_view()[id] == "gsub" { return lua_gsub(mut m,mut p,base+1,count)? }
         if !m.js && m.pool.ids.keys_view()[id] == "load" && count >= 1 { return m.loaded(mut p,base+1,count)? }
         if !m.js && m.pool.ids.keys_view()[id] == "xpcall" { return extended_call(mut m,mut p,base,count)? }
-        if !m.js && m.pool.ids.keys_view()[id] == "pcall" && count > 0 { return protected_call(mut m,mut p,base,count) }
+        if !m.js && m.pool.ids.keys_view()[id] == "pcall" && count > 0 { return protected_call(mut m,mut p,base,count)? }
         if m.js && count == 3 && m.pool.ids.keys_view()[id] == "apply" {
             let args = object(m.pop())?
             let size = m.length(args)
@@ -427,8 +427,11 @@ fn VM.js_step(mut m: VM, op: Op) fails { Fault } {
     }
 }
 
-fn protected_call(mut m: VM,mut p: Program,base: u64,count: u64) -> V needs { Native, std.Unsafe } {
+fn protected_call(mut m: VM,mut p: Program,base: u64,count: u64) -> V needs { Native, std.Unsafe } fails { Fault } {
+    if m.protected_depth >= 200 { fail Fault { message: "C stack overflow" } }
+    m.protected_depth += 1
     let result = try many_call(mut m,mut p,count-1,0)
+    m.protected_depth -= 1
     m.stack[base] = .Bool(result.is_ok())
     if result is .Err(err) {
         m.stack.truncate(base+1)
