@@ -805,7 +805,7 @@
 (def (always-there? m k) (and (table-being m) (some? (fact-of-both m (made-with k))) (stays-there? m k)))
 ;; Once it is there, nobody puts nil there.
 (rare (stays-there? m k)
-  (and (or (> k ANY-KEY) (= k META)) (table-being m) (some? (fact-of-both m (made-with k))) (no-nil? m k) (no-nil? m ANY-KEY)
+  (and (or (> k ANY-KEY) (= k META)) (table-being m) (some? (fact-of-both m k)) (no-nil? m k) (no-nil? m ANY-KEY)
     (or (not (lost? m)) (and (no-nil? UNSEEN k) (no-nil? UNSEEN ANY-KEY)))))
 (rare (no-nil? m k) (let (p (fact-of-both m k) s (being-in p)) (or (not (some? p)) (> (load8 p 16) 0) (< (load8 p 24) 0) (and (< s PLAIN-VALUE) (= (& s 1) 0)))))
 ;; A list only gets longer if nil is never put into it: so it has as many elements as it was made with.
@@ -1062,7 +1062,7 @@
 (rare (set-bit from m k) (rec go (i from) (if (= i (load8 SET-COUNT 0)) 0 (and (= (load8 (set-at i) 0) m) (= (load8 (set-at i) 8) k)) (<< 1 (- i from)) (go (+ i 1)))))
 ;; A write proves presence only if __newindex cannot redirect it.
 (closed (may-be-set? m k)
-  (and (table-being m) (= (many-in m) 1) (from-before? m) (> k 65535) (not (lost? m)) (some? (fact-of-both m (made-with k))) (no-nil? m k) (not (some? (fact-of-both m (made-with k))))
+  (and (table-being m) (= (many-in m) 1) (from-before? m) (> k 65535) (not (lost? m)) (some? (fact-of-both m k)) (no-nil? m k) (not (some? (fact-of-both m (made-with k))))
     (not (redirected? m))
     (not (some? (fact-of-both m ANY-KEY))) (not (some? (fact-of-both m READ-AT-LARGE)))))
 (rare (each-row f x)
@@ -1639,25 +1639,10 @@
   (let (names (loadv ROOTS R-NAMES) n (load8 t 0) size (str-size n) p (frame (>> size 3)))
     (store8 p 0 (header K-STR PLAIN size)) (str-init (val p) n) (copy (+ p BYTES) (+ t 8) n)
     (let (key (if (= n 1) (loadv (letter-slot (load1 p BYTES)) 0) (val p)) i (place-of names key)) (if (< i 0) 0 (int (at (keys-of names) i))))))
-;; Name k is looked up in one of the tables s. Record the set during proving; after convergence, tables that never hold k reserve the place too.
+;; Name k is looked up in one of the tables s. One that never has it keeps the place free too, so that one look answers for them all.
 (def (asked-in s k)
-  (if (and (load8 PROVING 0) (> (many-in s) 1) (> k ANY-KEY)) (lookup-seen s k)))
-(closed (asked-missing)
-  (do (store8 PROVING 0 1)
-      (rec go (i 0 n (load8 KNOWN-COUNT 0))
-        (if (< i n)
-          (let (q (fact-at i) o (load8 q 0) s (load8 q 8))
-            (do (if (and (= (& o 255) K-BYTES) (is-set s) (> (many-in s) 1))
-                  (let (k (>> o 8))
-                    (if (and (> k ANY-KEY) (not (lacks? s k)))
-                      (rec each (j 0)
-                        (if (< j (many-in s))
-                          (let (m (being-at s j))
-                            (do (if (and (table-being m) (not (some? (fact-of-both m (made-with k)))))
-                                  (join! (fact-place m k) 0 0 NIL))
-                                (each (+ j 1)))))))))
-                (go (+ i 1) n)))))
-      (store8 PROVING 0 0)))
+  (if (and (load8 PROVING 0) (> (many-in s) 1) (> k ANY-KEY) (not (lacks? s k)))
+    (rec go (i 0) (if (< i (many-in s)) (do (if (and (table-being (being-at s i)) (not (some? (fact-of-both (being-at s i) (made-with k))))) (join! (fact-place (being-at s i) k) 0 0 NIL)) (go (+ i 1)))))))
 (def (object-behind s k) (let (o (if s (one-behind s (key-in k)) -1)) (if (= o -1) (const -1 INT) (settled o INT))))
 ;; Tables that this program makes, and nobody else can write to.
 (rare (own-tables? s) (and (one-of s) (rec go (i 0) (or (= i (many-in s)) (and (table-being (being-at s i)) (not (lost? (being-at s i))) (go (+ i 1)))))))
@@ -2043,5 +2028,5 @@
     (store8 OWN-AT 0 kept)
     (if (= (load8 GIVEN-UP 0) 0) 
       (do (rec go (n (load8 FIRST-LUA 0)) (if (< n (made)) (let (p (known-fact (+ GETS n) GIVES)) (do (if p (gives-between (fn n) (load8 p 16) (load8 p 24))) (go (+ n 1))))))
-          (each-row needed-here 0) (asked-missing) (places) (rounds-seen) (plain-selves) (distinct-lists) (array-only-calls) (store8 CALL-KIND 0 writes-only-kind) (store8 CALL-DISJOINT 0 call-disjoint?))
+          (each-row needed-here 0) (places) (rounds-seen) (plain-selves) (distinct-lists) (array-only-calls) (store8 CALL-KIND 0 writes-only-kind) (store8 CALL-DISJOINT 0 call-disjoint?))
       (do (store8 WITNESS 0 0) (store8 HEARD 0 0) (store8 EITHER 0 0) (store8 WHOSE-NAME 0 0) (store8 OF-KIND 0 0) (store8 APART-OBJ 0 0) (store8 CALL-KIND 0 0) (store8 CALL-DISJOINT 0 0) (store8 ARR-ONLY-ON 0 0) (clear-givens)))))
