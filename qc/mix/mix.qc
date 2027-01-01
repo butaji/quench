@@ -494,9 +494,18 @@
 (def (apart-loads? a b)
   (and (= (made-op a) ELEMENT-LOAD) (= (made-op b) ELEMENT-LOAD)
        (= (made-a a) (made-a b)) (!= (made-b a) (made-b b))))
-;; What was there before an object was made is another. Where ways meet a register may be older than what they bring.
-(def (newer? a b) (and (< b a) (unused? (fact a)) (or (unused? (fact b)) (not (and (= (made-op b) NONE) (= (made-b b) 4))))))
-(def (apart-roots? a b) (or (newer? a b) (newer? b a)))
+;; What was there before an object was made is another. Where ways meet no object is made: of such a register `made-a` holds the first and the last that they bring, each + 1;
+;; what isn't unused may be any.
+(def (met? x) (and (= (made-op x) NONE) (= (made-b x) 4)))
+(def (first-brought x) (if (met? x) (- (& (made-a x) 0xffffffff) 1) (= (made-op x) 1) (first-brought (made-a x)) x))
+(def (last-brought x) (if (met? x) (max x (- (>> (made-a x) 32) 1)) (= (made-op x) 1) (max x (last-brought (made-a x))) x))
+(def BRINGS-ANY (+ (<< 0xffff 32) 1))
+(def (brings! j x)
+  (let (now (made-a j) first (& now 0xffffffff))
+    (if (= now BRINGS-ANY) 0
+      (store8 (made-entry j) 8 (if (unused? (fact x)) (let (e (+ (first-brought x) 1)) (| (if (or (= first 0) (< e first)) e first) (<< (max (>> now 32) (+ (last-brought x) 1)) 32))) BRINGS-ANY)))))
+(def (newer? a b) (and (< b a) (unused? (fact a)) (< (last-brought b) (first-brought a))))
+(def (apart-roots? a b) (if (< b a) (newer? a b) (newer? b a)))
 (def (apart-objects a b)
   (and (!= a b)
     (or (apart-roots? a b) (< (hi a) (lo b)) (< (hi b) (lo a))
@@ -648,15 +657,15 @@
 ;; THE ONE THAT ENDS FACTS: what entry I says is over if effect W, whose place is OFF behind BASE, may change it. AGAIN: the way behind a rare call gets again what
 ;; stands in objects, so that the usual way, where it comes back, still has it.
 (def (ended? e w base off)
-  (let (b (load8 e 8) at (load8 e 16) op (load8 e 24) v (load8 e 32) object (and (!= b NONE) (= (kind b) VAL)))
+  (let (b (load8 e 8) at (load8 e 16) op (load8 e 24) v (load8 e 32))
     (or (and (not (& w IN-PLACE))
              ;; A number that was loaded may be an address, but not the first word of an object: that says what it is, and is odd.
-             (or (< op 16) (if (= b NONE) (a-room at) (not object)) (and (= op 19) (or (= b NONE) at) (not (and v (non-address? (- v 1)))))))
+             (or (< op 16) (if (= b NONE) (a-room at) (!= (kind b) VAL)) (and (= op 19) (or (= b NONE) at) (not (and v (non-address? (- v 1)))))))
         (case (& w WHERE)
           NO-PLACE 0
           (BEHIND IN-ROOM) (and (> op 2) (meets base off (<< 1 (& (>> w 9) 3)) e))
           IN-KIND (let (k (kind-at b at)) (or (< op 16) (= k 0) (= k (effect-place w))))
-          (not (and (& w SAME-LAYOUTS) (= op 19) (= at 8) object v (known (- v 1))))))))
+          (not (and (& w SAME-LAYOUTS) (= op 19) (= at 8) (!= b NONE) (= (kind b) VAL) v (known (- v 1))))))))
 ;; For --blocks ENDED-BY keeps of an entry who ended it, the function that the last row calls or its operation, and with it the value that is over.
 (room ENDED-BY (<< 1 21))
 (def (ender r) (if (= (row-op r) O-ARGS) (ender (- r ROW)) (callee r) (callee r) (row-op r)))
@@ -1244,6 +1253,7 @@
   (if (load8 v 8)
     (let (x (- (load8 v 8) 1) j (load8 e 16))
       (example-from j x)   ; that of the way that comes first
+      (brings! j x)
       (if (and (load8 ONE-NUMBER 0) (= (load4 e 8) VAL)) (fraction-too x e))
       (if (and (= (load8 e 32) 0) (= (load4 e 8) VAL))
         (let (g (form-of x)) (store8 e 32 g) (if (> g 0) (store8 e 24 (fresh-register (plain-kind g) 4)))))
@@ -3052,7 +3062,7 @@
     (if (< k lim) -1 (let (r (row k)) (if (and (= (row-op r) 19) (= (mem-addr r) addr)) (row-d r) (go (- k 1) lim))))))
 (def (region-push? i)
   (let (r (row i))
-    (if (!= (row-op r) O-STORE8) 0
+    (if (not (known (row-a r))) 0
       (let (addr (mem-addr r))
         (and (> addr 0)
              (rec find-sub (k (- i 1) lim (max 0 (- i 10)) d (row-d r))
@@ -3113,6 +3123,7 @@
 (closed (dead-regions n)
   (rec go (i 0 any 0)
     (if (>= i n) any
+      (!= (row-op (row i)) O-STORE8) (go (+ i 1) any)
       (let (hit
             (if (region-push? i)
               (let (r (row i) addr (mem-addr r) w (find-saved-floor i addr))
