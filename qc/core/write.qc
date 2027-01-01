@@ -594,8 +594,8 @@
       (and (= op 33) (plain-row? r) (u< c 64)) (max 0 (- d c))
       64)))
 ;; The copy at row i always holds what its source holds: both are made once, one right behind the other, and nothing in between reads the copy. It goes.
-(def (same-as x) (let (to (- -2 (load8 (+ (asked-width x) 8) 0))) (if (>= to 0) (same-as to) x)))
-(def (read-at-first p x) (store2 p 0 (same-as (load2 p 0))))
+(def (copied-from-first x) (let (to (- -2 (load8 (+ (asked-width x) 8) 0))) (if (>= to 0) (copied-from-first to) x)))
+(def (read-at-first p x) (store2 p 0 (copied-from-first (load2 p 0))))
 (def (always-copy? i)
   (let (r (row i) from (- (load8 (+ (asked-width (row-a r)) 8) 0) 1))
     (and (= (load8 (+ (asked-width (row-d r)) 8) 0) (+ i 1)) (>= from 0) (< from i)
