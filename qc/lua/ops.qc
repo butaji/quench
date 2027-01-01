@@ -334,9 +334,9 @@
     (let (o (owner-of t) w (if (object-word? o) (| (load8 o 8) (met-as t o)) 0))
       (rec go (s site)
         (let (v (if (= (load8 s 8) w) (loadv (site-slot (site-base o w) s) 0) (val 0)))
-          (if (!= v 0) (do (to-front site s) v)
-            (and (= (load8 s 8) w) (= o t)) (do (to-front site s) (nil-in-slot t site))
-            (and (= (load8 s 24) w) (= (load2 s 18) (class-in o))) (let (v (loadv (load8 s 32) 0)) (do (to-front site s) v))
+          (if (!= v 0) (do (if (!= s site) (to-front site s)) v)
+            (and (= (load8 s 8) w) (= o t)) (do (if (!= s site) (to-front site s)) (nil-in-slot t site))
+            (and (= (load8 s 24) w) (= (load2 s 18) (class-in o))) (let (v (loadv (load8 s 32) 0)) (do (if (!= s site) (to-front site s)) v))
             (following-site s) (go (following-site s))
             (index-learnt-anew t site)))))))
 ;; The next site that says something of tables whose layout word is W and whose class is C, or the last there is: then it is the one to learn.
