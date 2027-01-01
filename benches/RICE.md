@@ -63,12 +63,13 @@ Linux gate rows are fresh measurements against their recorded baseline and retai
 | 44 | `startup and entry` | 22 | JS:crypto, JS:deltablue, JS:earley-boyer, JS:navier-stokes, JS:raytrace, JS:regexp, JS:richards, JS:splay, Lua:bounce, Lua:cd, Lua:deltablue, Lua:havlak, Lua:json, Lua:list, Lua:mandelbrot, Lua:nbody, Lua:permute, Lua:queens, Lua:richards, Lua:sieve, Lua:storage, Lua:towers | 2.0% / 21/22 | 0.35 | 0.35 | 3 | 0.017 | — | js:regexp no-jit/startup |
 | 45 | `bits-to-bytes` | 1 | Lua:mandelbrot | 10.8% / 1/1 | 0.50 | 0.55 | 2 | 0.015 | LUA 1.79x (265f72b83e) | lua:mandelbrot no-jit/runtime |
 | 46 | `orbit` | 1 | Lua:mandelbrot | 10.8% / 1/1 | 0.50 | 0.55 | 2 | 0.015 | LUA 1.00x (265f72b83e) | lua:mandelbrot no-jit/runtime |
-| 47 | `missing js:regexp The program itself read` | 1 | JS:regexp | 69.8% / 1/1 | 0.25 | 0.25 | 5 | 0.0087 | — | js:regexp aot/runtime |
-| 48 | `json-object-append` | 1 | Lua:json | 0.0% / 1/1 | 0.50 | 0.55 | 2 | 0 | LUA 8.15x (f1fce2d923) | lua:json no-jit/runtime |
-| 49 | `missing lua:storage Random sizes` | 1 | Lua:storage | 0.0% / 1/1 | 0.25 | 0.25 | 5 | 0 | — | lua:storage no-jit/runtime |
-| 50 | `swap-recursion` | 1 | Lua:permute | 0.0% / 1/1 | 0.50 | 0.55 | 2 | 0 | LUA 0.50x (265f72b83e) | lua:permute no-jit/runtime |
-| 51 | `task-state` | 1 | JS:richards | 0.0% / 1/1 | 0.50 | 0.55 | 2 | 0 | — | js:richards no-jit/runtime |
-| 52 | `text-scan` | 1 | Lua:json | 0.0% / 1/1 | 0.50 | 0.55 | 2 | 0 | LUA 3.16x (265f72b83e) | lua:json no-jit/runtime |
+| 47 | `plan-walk` | 1 | JS:deltablue | 6.6% / 1/1 | 0.50 | 0.55 | 2 | 0.0091 | — | js:deltablue aot/runtime |
+| 48 | `missing js:regexp The program itself read` | 1 | JS:regexp | 69.8% / 1/1 | 0.25 | 0.25 | 5 | 0.0087 | — | js:regexp aot/runtime |
+| 49 | `json-object-append` | 1 | Lua:json | 0.0% / 1/1 | 0.50 | 0.55 | 2 | 0 | LUA 8.15x (f1fce2d923) | lua:json no-jit/runtime |
+| 50 | `missing lua:storage Random sizes` | 1 | Lua:storage | 0.0% / 1/1 | 0.25 | 0.25 | 5 | 0 | — | lua:storage no-jit/runtime |
+| 51 | `swap-recursion` | 1 | Lua:permute | 0.0% / 1/1 | 0.50 | 0.55 | 2 | 0 | LUA 0.50x (265f72b83e) | lua:permute no-jit/runtime |
+| 52 | `task-state` | 1 | JS:richards | 0.0% / 1/1 | 0.50 | 0.55 | 2 | 0 | — | js:richards no-jit/runtime |
+| 53 | `text-scan` | 1 | Lua:json | 0.0% / 1/1 | 0.50 | 0.55 | 2 | 0 | LUA 3.16x (265f72b83e) | lua:json no-jit/runtime |
 
 ### Awaiting comparable Linux evidence
 
