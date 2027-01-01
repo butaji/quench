@@ -895,13 +895,14 @@
 ;; WISHES: a round that asks what form a slot has at a loop's head would rather know it. Such a loop becomes two: the general one, whose
 ;; rounds start with those tests, and within it, if all hold, one that knows them. A round that breaks a wish goes on in the general one.
 (room GENERAL 8)
-;; Loops within loops multiply the rounds, and a better version of each doubles them: after so many rows no loop becomes two any more.
+;; Loops within loops multiply the rounds, and a better version of each doubles them: after so many rows no loop becomes two any more, nor is one walked round by
+;; round. So the other half of the budget is enough for what is left.
 (room ROWS-DONE 8)
 ;; UNHURRIED: nobody waits for this code. A program that does pays for each row that is walked: about 1 us.
 (given UNHURRIED 8)
 (given MOST-WALKED 8)        ; optional tighter bound: what takes more rows is nothing
 (def (walked-out?) (and (load8 MOST-WALKED 0) (> (load8 ROWS-DONE 0) (load8 MOST-WALKED 0))))
-(def (most-done) (if (and (load8 UNHURRIED 0) (= (load8 MOST-WALKED 0) 0)) VISIT-BUDGET (<< 1 18)))
+(def (most-done) (if (and (load8 UNHURRIED 0) (= (load8 MOST-WALKED 0) 0)) (>> VISIT-BUDGET 1) (<< 1 18)))
 (room WISHES 8)
 ;; A fact shared by every path must hold on the general path too.
 ;; A guarded copy only pays when there is code to run.
@@ -2172,7 +2173,7 @@
       (go-on k t next until end))
     (let (l (load8 LOOPS 0)) (and l (= (load8 l 264) ALL-ROUNDS) (= (load8 l 0) place) (= (load8 l 8) t))) (next-round t (load8 LOOPS 0))
     ;; A fact walk has no code to unroll. Join the rounds once here.
-    (and (not g) (>= place 0) (or (reads-terms? t) (load8 UNHURRIED 0) (and (not (load8 t 40)) (load8 BOUND 0) (counts-known? t at))) (not (load8 PROVING 0)) (all-rounds t place from to until end at)) 0
+    (and (not g) (>= place 0) (or (reads-terms? t) (and (load8 UNHURRIED 0) (< (load8 ROWS-DONE 0) (most-done))) (and (not (load8 t 40)) (load8 BOUND 0) (counts-known? t at))) (not (load8 PROVING 0)) (all-rounds t place from to until end at)) 0
     (and (not g) (>= place 0) (load8 WITNESS 0) (not (load8 t 40)) (by-itself? place at)) (first-round t place from to until end at)
     (let (around-it (settled-around) was (load8 SKIPPED 0) held (load8 BELIEF-AT 0) beliefs (believed (if (load8 t 40) (+ (pointer (lo (value-of t 0))) (if g 1 0) (rec go (l (load8 LOOPS 0)) (if (not l) 0 (and (load8 l 208) (load8 l 216)) 2 (go (load8 l 40))))) 0)) l (space LOOP-HEAD) outer (load8 LOOPS 0) before-it (moves-on 0) mark (trail) learned (load8 SAID-AT 0) before (rows) work (load8 WORK 0) registers (load8 REGISTERS 0) pool (load8 POOL-COUNT 0) arrived (load8 ARRIVED-AT 0))
       (store8 l 248 0) (store8 l 264 0) (store8 l BEFORE-REGS registers) (store8 l SETTLED (if (= (load8 BELIEF-AT 0) held) around-it 0)) (store8 l HOLDS-LOOPS 0) (if (real-loop) (store8 (real-loop) HOLDS-LOOPS 1)) (store8 l 256 (- (load8 LAST-LIMIT 0) 1))

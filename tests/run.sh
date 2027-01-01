@@ -341,6 +341,14 @@ function m:all(n) for _ = 1, n do if self:rows() ~= 100 then return "short" end 
 print(m:all(9000))' >target/roomy.lua
 target/quench aot target/roomy.lua target/roomy
 check_output "ahead (no room)" "full" target/roomy
+# Loops within loops that could each be done round by round: where that would take too many walks, they stay loops.
+awk 'BEGIN {
+    print "local s, n = arg[1] or \"ab\", 0\nfor v in s:gmatch(\".\") do local w = 0 while w < 2 and v ~= n do w = w + 1 local o = {b = w, s = v}"
+    for (i=0;i<24;i++) print "if n < 9 then local u = 0 repeat u = u + 1 o = {k = select(\"#\", u, o.a, v:find(\"b?c\", 1, true) or 0), a = tonumber(\"777\", 16) or 0} local p = {b = #s, s = v} until u >= 5 end"
+    print "if n * 2.5 > (tonumber(o.s) or 0) then goto on end o = {k = o, x = -8.75} ::on:: end end print(#s, n)"
+}' >target/by-rounds.lua
+target/quench aot target/by-rounds.lua target/by-rounds
+check_output "loops in loops" "2	0" target/by-rounds
 # Loops are done ahead, too, but not those that need the arguments, make many objects alike or more than there is room for.
 target/quench aot tests/early.lua target/early
 check_output "loops ahead" "$(printf 'go\t18\t1.5\n2\t3\t3\t25\t8\t8\n17000\t9\t325\nnil\nq\t55\t3')" target/early q
