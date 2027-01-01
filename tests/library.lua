@@ -316,3 +316,22 @@ do
   assert(t[20000][1] > x and #data == 1024*1024)
   collectgarbage("restart")
 end
+
+do
+  -- The plain-list unpack path copies its available prefix and returns nils
+  -- for the rest, without hiding sparse or boxed hash keys.
+  local t = {10, 20, 30}
+  local r = table.pack(table.unpack(t, 2, 5))
+  assert(r.n == 4 and r[1] == 20 and r[2] == 30 and r[3] == nil and r[4] == nil)
+  local empty = table.pack(table.unpack({}, 1, 5))
+  assert(empty.n == 5 and empty[1] == nil and empty[5] == nil)
+  local b = 1 << 47
+  local sparse = {[1] = 11, [3] = 33, [b] = 77}
+  local q = table.pack(table.unpack(sparse, 1, 5))
+  assert(q.n == 5 and q[1] == 11 and q[2] == nil and q[3] == 33 and q[4] == nil and q[5] == nil)
+  local last = table.pack(table.unpack({[b] = 77}, b - 1, b))
+  assert(last.n == 2 and last[1] == nil and last[2] == 77)
+  local negative = {[-1] = 9, [1] = 12}
+  local u = table.pack(table.unpack(negative, 1, 3))
+  assert(u.n == 3 and u[1] == 12 and u[2] == nil and u[3] == nil)
+end

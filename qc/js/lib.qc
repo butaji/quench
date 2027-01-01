@@ -270,6 +270,7 @@
     (store8 ROOTS R-GLOBALS g) (store8 ROOTS R-LOADED (new-table)) (store8 ROOTS R-STRINGS (new-table)) (arg-made)
     (store8 ROOTS R-OBJECT-PROTO o) (store8 ROOTS R-FUNCTION-PROTO methods) (store8 ROOTS R-REGEXP-PROTO re)
     (meta-set methods o) (meta-set re o)
+    (raw-set methods (js-length) (int-word 0))
     (bind-all (JS-GLOBALS))
     (store8 ROOTS R-ERROR-PROTO (js-error-prototype "Error" o))
     (store8 ROOTS R-REFERENCE-PROTO (js-error-prototype "ReferenceError" (loadv ROOTS R-ERROR-PROTO)))
