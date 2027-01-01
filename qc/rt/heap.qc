@@ -333,8 +333,8 @@
   (let (at (load8 HEAP 40) end (load8 HEAP 8) made (load8 HEAP 96))
     (if (and at (> (- end made) WHOLE-FROM))
       (do (emptied at (min made (load8 HEAP 56))) (emptied (max (load8 HEAP 0) (max end (load8 HEAP 64))) (+ at (* SPACES (space-size))))))))
-;; What the parser, mix and the printer wrote for themselves (core/write.qc, TURNS) is read by nobody once they are done. Beside a large heap it goes back with the
-;; compiler's pages: after each of 134 compiles it took 11 of DeltaBlue's 215 ms to fetch it again.
+;; What the parser, mix and the printer wrote for themselves (core/write.qc, TURNS) is read by nobody once they are done. Beside a large heap it goes back then,
+;; though not for each of many compiles in a row: to fetch it again after each of 134 cost DeltaBlue 1,400 page faults. (A collection can come while something is read.)
 (def (turn-away from size) (sys 28 from size 4))
 (rare (turns-away)
   (let (own (& (+ OWN (load8 OWN-AT 0) PAGE -1) (- 0 PAGE)))
@@ -375,7 +375,7 @@
         to (if slides old (or more (>= old new)) at-then paired (if (= old at) (+ at HALF-SPACE) at) (+ new size)))
     (do
       (if (and (not (load8 COLLECTIONS 0)) (load4 (fn 1) 60)) (code-away))
-      (if (and (> used WHOLE-FROM) (not (load8 PAGES-WENT 0))) (do (store8 PAGES-WENT 0 1) (small-pieces 0) (its-pages-away) (turns-away)))
+      (if (and (> used WHOLE-FROM) (not (load8 PAGES-WENT 0))) (do (store8 PAGES-WENT 0 1) (small-pieces 0) (its-pages-away)))
       (if (and grow at) (do (seldom grow) (release-destination at size source)))
       ;; For a copy within the first page, only the occupied half can contain source pointers.
       (if (and paired (= apart 0)) (moving-objects old (load8 HEAP 0)))
