@@ -201,13 +201,26 @@ fn VM.step(mut m: VM, op: Op, frame: u64) fails { Fault } {
             let value = if index < m.frames[frame].count { m.stack[m.frames[frame].base+index] } else { V.Nil }
             m.stack.push(value)
         },
-        .AppendArgs(first,key) => {
-            let table = m.stack[m.stack.len()-1]
+        .Spread(first) => {
             let base = m.frames[frame].base
-            for i in first..m.frames[frame].count {
+            let count = m.frames[frame].count
+            let start = std.num.min(first,count)
+            for i in start..count {
                 let value = m.stack[base+i]
-                m.set(table,.Num(key+(i-first).to_i64()),value)?
+                m.stack.push(value)
             }
+            m.stack.push(.Results(count-start))
+        },
+        .Append => {
+            let n = m.width(1)
+            let base = m.stack.len()-n-2
+            let table = m.stack[base]
+            let key = number(m.stack[base+1])?
+            for i in 0..n {
+                let value = m.stack[base+2+i]
+                m.set(table,.Num(key+i.to_i64()),value)?
+            }
+            m.stack.truncate(base)
         },
         .Keys => m.keys()?,
         .Push(v) => m.stack.push(v),
@@ -281,23 +294,39 @@ fn reset_locals(mut locals: Vec<V>,args: Vec<V>,start: u64,supplied: u64,size: u
     for _ in std.num.max(supplied,reused)..size { locals.push(.Nil) }
 }
 
-fn forward(mut m: VM,p: Program,frame: u64,first: u64,fixed: u64) needs { Native, std.Unsafe } fails { Fault } {
-    let base = m.frames[frame].base
-    let count = m.frames[frame].count
-    let start = std.num.min(first,count)
-    for i in start..count {
-        let value = m.stack[base+i]
-        m.stack.push(value)
+// An open final expression carries its width above the values on the stack.
+fn VM.width(mut m: VM,fixed: u64) -> u64 {
+    if fixed > 0 && m.stack[m.stack.len()-1] is .Results(n) {
+        let _ = m.pop()
+        return fixed-1+n
     }
-    invoke(mut m,p,fixed+count-start)?
+    fixed
 }
 
-fn invoke(mut m: VM,p: Program,count: u64) needs { Native, std.Unsafe } fails { Fault } {
-    let value = call_value(mut m,p,count)?
-    m.stack.push(value)
+fn call_value(mut m: VM,p: Program,count: u64) -> V needs { Native, std.Unsafe } fails { Fault } {
+    let base = m.stack.len()-count-1
+    let value = call_raw(mut m,p,count)?
+    if value is .Results(n) { value = if n == 0 { .Nil } else { m.stack[m.stack.len()-n] } }
+    m.stack.truncate(base)
+    value
 }
 
-fn call_value(mut m: VM, p: Program, count: u64) -> V needs { Native, std.Unsafe } fails { Fault } {
+// wanted == 0 keeps the entire span open for a surrounding list.
+fn many_call(mut m: VM,p: Program,fixed: u64,wanted: u64) needs { Native, std.Unsafe } fails { Fault } {
+    let count = m.width(fixed)
+    let base = m.stack.len()-count-1
+    let value = call_raw(mut m,p,count)?
+    let n: u64 = 1
+    if value is .Results(size) { n = size } else { m.stack.push(value) }
+    let first = m.stack.len()-n
+    let keep = if wanted == 0 { n } else { std.num.min(n,wanted) }
+    for i in 0..keep { m.stack[base+i] = m.stack[first+i] }
+    m.stack.truncate(base+keep)
+    for _ in keep..wanted { m.stack.push(.Nil) }
+    if wanted == 0 { m.stack.push(.Results(n)) }
+}
+
+fn call_raw(mut m: VM, p: Program, count: u64) -> V needs { Native, std.Unsafe } fails { Fault } {
     let base = m.stack.len()-count-1
     let callee = m.stack[base]
     if callee is .Obj(i) && m.heap.kind(i).callable() is .Some(f) { callee = f }
@@ -311,6 +340,7 @@ fn call_value(mut m: VM, p: Program, count: u64) -> V needs { Native, std.Unsafe
         if result is .Ok(v) { value = v }
         if !p.bodies[id].captures { m.vacant.push(frame) }
     } else if callee is .Host(id) {
+        if !m.js && m.pool.ids.keys_view()[id] == "pcall" && count > 0 { return protected_call(mut m,p,base,count) }
         if m.js && count == 3 && m.pool.ids.keys_view()[id] == "apply" {
             let args = object(m.pop())?
             let size = m.length(args)
@@ -324,7 +354,6 @@ fn call_value(mut m: VM, p: Program, count: u64) -> V needs { Native, std.Unsafe
         }
     }
     else { fail Fault { message: "not callable $callee" } }
-    m.stack.truncate(base)
     value
 }
 fn VM.closure(mut m: VM, id: u64, frame: u64) fails { Fault } {
@@ -393,19 +422,15 @@ fn VM.js_step(mut m: VM, op: Op) fails { Fault } {
     }
 }
 
-fn pair_call(mut m: VM, p: Program, count: u64) needs { Native, std.Unsafe } fails { Fault } {
-    let base = m.stack.len()-count-1
-    let callee = m.stack[base]
-    if callee is .Host(id) && m.pool.ids.keys_view()[id] == "pcall" && count > 0 {
-        let result = try invoke(mut m,p,count-1)
-        if result is .Err(err) {
-            while m.stack.len() > base+1 { let _ = m.pop() }
-            let msg = intern(mut m.pool,err.message)
-            m.stack.push(msg)
-        }
-        m.stack[base] = .Bool(result.is_ok())
-    } else {
-        invoke(mut m,p,count)?
-        m.stack.push(.Nil)
+fn protected_call(mut m: VM,p: Program,base: u64,count: u64) -> V needs { Native, std.Unsafe } {
+    let result = try many_call(mut m,p,count-1,0)
+    m.stack[base] = .Bool(result.is_ok())
+    if result is .Err(err) {
+        m.stack.truncate(base+1)
+        let msg = intern(mut m.pool,err.message)
+        m.stack.push(msg)
+        return .Results(2)
     }
+    let n = m.width(1)
+    .Results(n+1)
 }

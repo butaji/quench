@@ -52,14 +52,14 @@ fn VM.host(mut m: VM, id: u64, base: u64, count: u64) -> V fails { Fault } {
                 m.output.push(render(m.pool,m.stack[base+i],m.js))
             }
             m.output.push("\n")
-            .Nil
+            if m.js { .Nil } else { .Results(0) }
         },
         "select" if count > 0 => {
             if a is .Text(k) && m.pool.ids.keys_view()[k].starts_with("#") { return .Num((count-1).to_i64()) }
             let index = number(a)?
             let n = if index < 0 { count.to_i64()+index } else { index }
             if n <= 0 { fail Fault { message: "select index out of range" } }
-            if n.to_u64() < count { m.stack[base+n.to_u64()] } else { .Nil }
+            .Results(count-std.num.min(count,n.to_u64()))
         },
         "tonumber" => {
             if numeric(a) { return a }
@@ -74,7 +74,7 @@ fn VM.host(mut m: VM, id: u64, base: u64, count: u64) -> V fails { Fault } {
             row[0].header.change(.Plain(parent))
             a
         },
-        "assert" if truth(a,m.js,m.pool) => a,
+        "assert" if truth(a,m.js,m.pool) => .Results(count),
         _ => fail Fault { message: render(m.pool,a) }
     }
 }

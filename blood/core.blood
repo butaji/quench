@@ -3,7 +3,7 @@ namespace quench
 // Each payload fits in one machine word. Body and handler indices are
 // bounded by program size, frame indices by activation.
 @derive(Copy, Eq, Show, Hash)
-enum V { Resume, Escape(u32,u32), Nil, Null, Bool(bool), Num(i64), Float(u64), Text(u64), Obj(u64), Closure(u32,u32), Host(u64) }
+enum V { Results(u64), Resume, Escape(u32,u32), Nil, Null, Bool(bool), Num(i64), Float(u64), Text(u64), Obj(u64), Closure(u32,u32), Host(u64) }
 
 @derive(Copy, Eq, Show)
 enum Binary { Add, Sub, Mul, Div, FloorDiv, Pow, Mod, Eq, Ne, StrictEq, StrictNe, Lt, Le, Gt, Ge, Cat, And, Or, Xor, Shr, Shl, Unsigned }
@@ -17,9 +17,9 @@ enum Keep { Neither, Receiver, Value }
 @derive(Copy, Show)
 enum Op {
     Planned(u64), Named(Slot,u64), Bound(Slot,u64), Field(u64,bool), Put(u64,Keep),
-    Regex(u64), Delete, Has, Instance, Global(u64), Publish(u64), Post(bool), Positive, Keys, Args, Vararg(u64), Forward(u64,u64), AppendArgs(u64,i64), SetKeep,
+    Regex(u64), Delete, Has, Instance, Global(u64), Publish(u64), Post(bool), Positive, Keys, Args, Vararg(u64), Spread(u64), Append, SetKeep,
     Finally(u64,u64), Attempt(u64), EndTry, TypeOf, Date, Array, Literal(u64), Pair, Construct, Finish, Throw, Push(V), Load(Slot), Store(Slot), Table, Get, Set, Method, Dup, Drop,
-    Make(u64), Call(u64,Sink), PairCall(u64), Ret, Calc(Binary), Not, Len,
+    Make(u64), Call(u64,Sink), Many(u64,u64), ReturnMany(u64), Ret, Calc(Binary), Not, Len,
     Escape(u64,u64), Jump(u64), Unless(u64), Short(bool,u64), Range(Slot)
 }
 

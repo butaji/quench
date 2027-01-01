@@ -1,0 +1,75 @@
+namespace quench
+
+// Only an unparenthesized call or vararg at the end of a Lua list expands.
+fn Parser.expand(mut r: Parser,wanted: u64) -> bool {
+    if !r.expandable { return false }
+    let last = r.p.code.len()-1
+    match r.p.code[last] {
+        .Call(n,.Stack) | .Many(n,1) => r.p.code[last] = .Many(n,wanted),
+        .Vararg(first) => {
+            if wanted == 0 { r.p.code[last] = .Spread(first) }
+            else { for i in 1..wanted { r.emit(.Vararg(first+i)) } }
+        },
+        _ => return false
+    }
+    true
+}
+
+fn Parser.values(mut r: Parser,wanted: u64) fails { Fault } {
+    let count: u64 = 0
+    while true {
+        r.expr(1)?
+        count += 1
+        if count > wanted { r.emit(.Drop) }
+        if (r.p.js && count >= wanted) || !r.eat(",") { break }
+    }
+    if count < wanted && !r.expand(wanted-count+1) {
+        for _ in count..wanted { r.emit(.Push(.Nil)) }
+    }
+}
+
+fn Parser.return_values(mut r: Parser) fails { Fault } {
+    if r.p.js {
+        if r.peek() == ";" || r.peek() == "}" { r.emit(.Push(.Nil)) } else { r.expr(1)? }
+        r.emit(.Ret)
+        return
+    }
+    match r.peek() {
+        "end" | "else" | "elseif" | "until" | ";" | "" => { r.emit(.ReturnMany(0)); return },
+        _ => {}
+    }
+    let n: u64 = 1
+    r.expr(1)?
+    while r.eat(",") { r.expr(1)?; n += 1 }
+    if r.expand(0) || n > 1 { r.emit(.ReturnMany(n)) } else { r.emit(.Ret) }
+}
+
+fn Parser.assignment(mut r: Parser) fails { Fault } {
+    let targets = Vec.new<Op>()
+    let indexed = false
+    while true {
+        let .Ok(last) = try r.p.code.pop() else { fail Fault { message: "missing lhs" } }
+        match last {
+            .Load(s) => targets.push(.Store(s)),
+            .Get => { indexed = true; targets.push(.Set) },
+            _ => fail Fault { message: "bad assignment" }
+        }
+        if !r.eat(",") { break }
+        r.expr(1)?
+    }
+    r.need("=")?
+    r.values(targets.len())?
+    // Preserve evaluated receivers and keys below the RHS until all reads finish.
+    let saved = r.names.len()
+    let temps = Vec.new<Slot>()
+    if indexed && targets.len() > 1 {
+        for _ in targets { temps.push(r.bind("")) }
+        r.store_list(temps)
+    }
+    for i in 0..targets.len() {
+        let j = targets.len()-1-i
+        if temps.len() > 0 { r.emit(.Load(temps[j])) }
+        r.emit(targets[j])
+    }
+    r.leave(saved)
+}

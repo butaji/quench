@@ -5,7 +5,7 @@ struct Parser {
     globals: Map<str,u64> = Map.new<str,u64>(),
     skip: Map<u64,u64> = Map.new<u64,u64>(), breaks: Vec<u64> = [], continues: Vec<u64> = [],
     source: str, words: Vec<Token>, at: u64 = 0, p: Program, names: Vec<Binding> = [],
-    variadic: bool = true, handlers: u64 = 0, level: u64 = 0, body: u64 = 0
+    expandable: bool = false, variadic: bool = true, handlers: u64 = 0, level: u64 = 0, body: u64 = 0
 }
 
 fn Parser.word(r: Parser,i: u64) -> view str { r.words[i].text(r.source) }
@@ -100,8 +100,11 @@ fn Parser.combine(mut r: Parser, start: u64, op: Binary) {
 
 fn Parser.expr(mut r: Parser, floor: u64) fails { Fault } {
     let start = r.p.code.len()
+    let at = r.at
     r.atom()?
+    let head = r.at
     r.suffix()?
+    let open = !r.p.js && (head < r.at || r.word(at) == "...")
     if r.p.js && (r.peek() == "++" || r.peek() == "--") {
         let op = r.take()?
         r.postfix(op == "++")?
@@ -109,6 +112,7 @@ fn Parser.expr(mut r: Parser, floor: u64) fails { Fault } {
     while true {
         let (prec,op) = infix(r.peek(),r.p.js)
         if prec < floor { break }
+        open = false
         let _ = r.advance()?
         if op is .Short(on) {
             let jump = r.p.code.len()
@@ -124,6 +128,7 @@ fn Parser.expr(mut r: Parser, floor: u64) fails { Fault } {
             }
         }
     }
+    r.expandable = open
     if floor == 1 && r.p.js {
         if r.eat("?") { r.ternary()? }
         if compound_op(r.peek()) { r.compound()? }
@@ -194,16 +199,7 @@ fn Parser.table(mut r: Parser) fails { Fault } {
     r.emit(.Table)
     let i: i64 = 1
     while !r.eat("}") {
-        if r.peek() == "..." {
-            let next = r.at+1
-            let separator = r.word(next) == "," || r.word(next) == ";"
-            if r.word(next) == "}" || (separator && r.word(next+1) == "}") {
-                let first = r.varargs()?
-                r.emit(.AppendArgs(first,i))
-                r.at = next+if separator { 2 } else { 1 }
-                break
-            }
-        }
+        let sequence = false
         r.emit(.Dup)
         if r.eat("[") {
             r.expr(1)?
@@ -213,10 +209,12 @@ fn Parser.table(mut r: Parser) fails { Fault } {
             let name = r.take()?
             r.key(name)
             r.need("=")?
-        } else { r.emit(.Push(.Num(i))); i += 1 }
+        } else { sequence = true; r.emit(.Push(.Num(i))); i += 1 }
         r.expr(1)?
-        r.emit(.Set)
-        if !r.eat(",") && !r.eat(";") { r.need("}")?; break }
+        let more = r.eat(",") || r.eat(";")
+        let append = sequence && r.peek() == "}" && r.expand(0)
+        r.emit(if append { .Append } else { .Set })
+        if !more { r.need("}")?; break }
     }
 }
 
@@ -232,28 +230,23 @@ fn Parser.suffix(mut r: Parser) fails { Fault } {
             r.key(name)
             r.emit(.Method)
             r.args(1)?
-        } else if r.peek() == "(" || quoted(r.peek()) { if r.p.js { r.emit(.Push(.Nil)); r.args(1)? } else { r.args(0)? } }
+        } else if r.peek() == "(" || quoted(r.peek()) || (!r.p.js && r.peek() == "{") { if r.p.js { r.emit(.Push(.Nil)); r.args(1)? } else { r.args(0)? } }
         else { break }
     }
 }
 fn Parser.args(mut r: Parser, base: u64) fails { Fault } {
     let count = base
-    if quoted(r.peek()) { r.atom()?; count += 1 }
+    if quoted(r.peek()) || (!r.p.js && r.peek() == "{") { r.atom()?; count += 1 }
     else {
         r.need("(")?
         if !r.eat(")") {
             while true {
-                if !r.p.js && r.peek() == "..." && r.word(r.at+1) == ")" {
-                    let first = r.varargs()?
-                    r.emit(.Forward(first,count))
-                    r.at += 2
-                    return
-                }
                 r.expr(1)?
                 count += 1
                 if !r.eat(",") { break }
             }
             r.need(")")?
+            if r.expand(0) { r.emit(.Many(count,1)); return }
         }
     }
     r.emit(.Call(count,.Stack))

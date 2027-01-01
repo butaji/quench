@@ -14,7 +14,7 @@ test "Lua varargs in methods, declarations and constructors" {
         let src = "local t={v=9} function t:log(a,...) local x,y,z=... local v={n=select('#',...),a,...,} print(self.v,x,y,z,v.n,v[1],v[2],v[4]) end t:log(3,4,nil,6) t:log()"
         assert evaluate(src,false,true)? == "9\t4\tnil\t6\t3\t3\t4\t6\n9\tnil\tnil\tnil\t0\tnil\tnil\tnil\n"
         let source = print_run(compile(src.clone(),false)?)
-        assert source.contains("forward(mut m,p,frame,") && source.contains("Op.AppendArgs(")
+        assert source.contains("many_call(mut m,p,") && source.contains("Op.Append")
     }
 }
 
@@ -28,5 +28,43 @@ test "Lua varargs are local to their declaring function" {
         let _ = run(mut m,p,0,0)?
         assert m.output == "one\tone\ttwo\n"
         assert evaluate("function f(x){return arguments[1];} print(f(3,8));",true,false)? == "8\n"
+    }
+}
+test "Lua generic iterator stops only on nil and adjusts each result list" {
+    provide { Native, std.Unsafe } {
+        let src = "local function step(s,k) if k==nil then return false,s,9 end if k==false then return 1 end return nil,42 end for k,v in step,7 do print(k,v) k=99 end"
+        for planned in [false,true] {
+            assert evaluate(src,false,planned,planned)? == "false\t7\n1\tnil\n"
+        }
+    }
+}
+
+test "Lua generic iterator evaluates its factory before binding names and honors break" {
+    provide { Native, std.Unsafe } {
+        let src = "local n=4 local function step(s,i) return i+1,s end local function make(s) print(s) return step,s,0 end for n,v in make(n) do print(n,v) if n==2 then break end end print(n)"
+        assert evaluate(src,false,true)? == "4\n1\t4\n2\t4\n4\n"
+    }
+}
+
+test "Lua list adjustment preserves nils and only expands the final bare call" {
+    provide { Native, std.Unsafe } {
+        let src = "local function f() return 1,nil,3,nil end local function z() end local function relay(...) return 'p',... end print(select('#',relay(f())),relay(f())) print((f()),f(),5,(z()),select('#',z())) local t={4,f(),} print(t[1],t[2],t[3],t[4],t[5]) print(true and f())"
+        for planned in [false,true] {
+            assert evaluate(src,false,planned,planned)? == "5\tp\t1\tnil\t3\tnil\n1\t1\t5\tnil\t0\n4\t1\tnil\t3\tnil\n1\n"
+        }
+    }
+}
+
+test "Lua protected calls, select and assert share the caller result span" {
+    provide { Native, std.Unsafe } {
+        let src = "local function f() return 1,nil,3,nil end print(pcall(f)) print(pcall(error,'x')) print(pcall(function() end)) print(select(2,1,2,3,4)) print(assert(true,2,3))"
+        assert evaluate(src,false,true)? == "true\t1\tnil\t3\tnil\nfalse\tx\ntrue\n2\t3\t4\ntrue\t2\t3\n"
+    }
+}
+
+test "Lua simultaneous stores preserve original keys and evaluate excess expressions" {
+    provide { Native, std.Unsafe } {
+        let src = "local i,t,a,b=1,{},11,1 i,t[i],a,b=2,42,b,a print(i,t[1],a,b) local function id(v) return v end i=id{1,2,3}[3],print('extra') print(i)"
+        assert evaluate(src,false,true)? == "2\t42\t1\t11\nextra\n3\n"
     }
 }

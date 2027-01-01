@@ -1,0 +1,42 @@
+namespace quench
+
+fn Parser.store_list(mut r: Parser,slots: Vec<Slot>) {
+    for i in 0..slots.len() { r.emit(.Store(slots[slots.len()-1-i])) }
+}
+
+fn Parser.iterator(mut r: Parser,saved: u64,name: str) fails { Fault } {
+    let names: Vec<str> = [name.clone()]
+    while r.eat(",") { names.push(r.take()?) }
+    r.need("in")?
+    r.values(3)?
+    let next = r.bind("")
+    let state = r.bind("")
+    let control = r.bind("")
+    r.emit(.Store(control))
+    r.emit(.Store(state))
+    r.emit(.Store(next))
+    let slots = Vec.new<Slot>()
+    for item in names {
+        if !lua_identifier(item) { fail Fault { message: "expected iterator variable" } }
+        slots.push(r.bind(item))
+    }
+    let prior = r.loop_state()
+    let start = r.p.code.len()
+    r.emit(.Load(next))
+    r.emit(.Load(state))
+    r.emit(.Load(control))
+    r.emit(.Many(2,slots.len()))
+    r.store_list(slots)
+    // The body can assign to its visible variable without changing the next call.
+    r.emit(.Load(slots[0]))
+    r.emit(.Dup)
+    r.emit(.Store(control))
+    r.emit(.Push(.Nil))
+    r.emit(.Calc(.Ne))
+    let branch = r.branch("do")?
+    r.need("end")?
+    r.emit(.Jump(start))
+    r.patch(branch)
+    r.complete_loop(prior,start)
+    r.leave(saved)
+}
