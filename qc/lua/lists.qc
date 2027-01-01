@@ -48,8 +48,10 @@
       (let (size (- j i))
         (if (not (u< size (- MOST-VALUES 1))) (fails "too many results to unpack")
           (let (n (+ size 1))
-          (if (and (> i 0) (plain-list? t) (<= j (count-of t)))
-            (let (l (fresh-list n)) (copy8 (+ (address l) 16) (+ (int (list-of t)) 8 (<< i 3)) n) l)
+          (if (and (> i 0) (plain-list? t)
+                   (or (<= j (count-of t)) (and (small? (int-word j)) (not (keys-ahead? (list-of t))))))
+            (let (copied (max 0 (min n (- (+ (count-of t) 1) i))) l (list-sized n n copied))
+              (do (if copied (copy8 (+ (address l) 16) (+ (int (list-of t)) 8 (<< i 3)) copied)) l))
             (let (l (fixed-list n)) (rec go (k 0) (if (< k n) (do (list-put l k (get-at t (+ i k))) (go (+ k 1))) l))))))))))
 (closed (concat-strings (list val) (between val) sep i j) val
   (let (total (rec sum (k i n 0)

@@ -7,8 +7,8 @@
 (def (other-step i)
   (case i 0 called-in-table 1 function-there 2 not-null 3 far-place 4 table-get 5 table-set 6 memory-pages 7 memory-grow 8 memory-init 9 memory-copy 10 memory-fill 11 part-dropped
     12 table-init 13 table-copy 14 table-fill 15 table-grow 16 unreachable-trap 17 struct-made 18 array-made 19 struct-there 20 array-length 21 array-got-ref 22 array-put-ref 23 array-fill 24 array-copy 25 array-init 26 array-of-part
-    27 i31-made 28 i31-got 29 ref-fits? 30 ref-cast 31 thrown-again 32 simd-run 33 simd-read 34 simd-write (if (< i 41) (+ (entry-of ARRAY-GETS) (- i 35)) (< i 47) (+ (entry-of ARRAY-PUTS) (- i 41)) NONE)))
-(def OTHER-STEPS 47)
+    27 i31-made 28 i31-got 29 ref-fits? 30 ref-cast 31 thrown-again (if (< i 38) (+ (entry-of ARRAY-GETS) (- i 32)) (< i 44) (+ (entry-of ARRAY-PUTS) (- i 38)) (< i OTHER-STEPS) (+ (entry-of SIMD) (- i 44)) NONE)))
+(def OTHER-STEPS (+ 44 SIMD-COUNT))
 (def NUM-STEPS CORE-STEPS) (def LOAD-STEPS (+ NUM-STEPS NUM-COUNT)) (def STORE-STEPS (+ LOAD-STEPS 14)) (def OTHERS-FROM (+ STORE-STEPS 9)) (def CALL-STEP (+ OTHERS-FROM OTHER-STEPS)) (def CALLS-STEP (+ CALL-STEP 1))
 (def LOOP-STEP (+ CALLS-STEP 1)) (def INSIDE-STEP (+ LOOP-STEP 1))
 (def LAST-STEP (+ INSIDE-STEP 1))      ; the same two calls where what they give is what this function gives

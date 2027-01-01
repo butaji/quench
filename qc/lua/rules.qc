@@ -132,13 +132,13 @@
 (def (list? (v val)) (if (or (number-or-plain? v) (= (facts-say F-ONE v v) 1)) 0 (= (tag-of v) T-MANY)))
 (def (one? (v val)) (not (list? v)))
 ;; Its kind is said, so that a function that gives a list or something else is known to.
-(def (list-sized n count fill) val
-  (let (bytes (+ 16 (<< n 3)) l (allocate K-LIST 2 bytes (if fill bytes 16)))
+(def (list-sized n count prefix) val
+  (let (bytes (+ 16 (<< n 3)) l (allocate K-LIST 2 bytes (+ 16 (<< prefix 3))))
     (store8 l 8 count) (known-as K-LIST (val (| (int (address l)) (<< T-MANY TAG))))))
 (def (list-room n) val (list-sized n 0 0))
 (def (fixed-list n) val (list-sized n n 0))
 ;; Write all values before any allocation can expose them to the collector.
-(def (fresh-list n) val (list-sized n n 1))
+(def (fresh-list n) val (list-sized n n n))
 (def (list-count (l val)) (load8 (address l) 8))
 (def (list-at (l val) i) val (loadv (+ (address l) (<< i 3)) 16))
 ;; A list stands with its tag, so rows that hold its plain address lose it when something is allocated: what a list takes has its word before (`at-hand`).
@@ -623,7 +623,7 @@
         (if (int? k) (let (list (list-of t)) (set-in t k v list (load4 list 8) (not JS))) (field-set t k v slot))
         (if (and (not JS) (= k (loadv ROOTS R-NEWINDEX))) (newindex-comes t)) v)))
 (rare (set-further (t val) (k val) (v val)) val
-  (if JS (if (lua-function? t) (do (raw-set (js-home t) (key-of k) v) v) (no-index t 0))
+  (if JS (if (lua-function? t) (let (key (key-of k)) (if (not (js-fixed-length? t key)) (raw-set (js-home t) key v)) v) (no-index t 0))
     (rec go (t t n MOST-TABLES)
       (let (m (meta t) h (if (= m 0) m (field-get m (loadv ROOTS R-NEWINDEX))))
         (if (= h 0) (no-index t (if (= n MOST-TABLES) 0 UNNAMED))
