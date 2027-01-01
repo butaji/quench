@@ -11,3 +11,13 @@ test "Lua precedence, logical shifts and floor arithmetic agree when folded and 
         }
     }
 }
+
+test "Lua source numerals and tonumber agree on hexadecimal and decimal exponents" {
+    provide { Native, std.Unsafe } {
+        let text = "print(0xF0.0|0xCC.0~0xAA.0&0xFD.0==0xF4) print(.25e+2==25,1.e-1==0.1) print(0X1.8p+1==3,tonumber(' -0x1.2P4 ')==-18) print(tonumber('12e+'),tonumber(''),tonumber('0x'))"
+        assert evaluate(text,false,true)? == "true\ntrue\ttrue\ntrue\ttrue\nnil\tnil\tnil\n"
+    }
+    for s in ["1..2","0x","0x.p1","1e-","1.2.3","1a","0x2p"] {
+        assert (try compile("return $s",false)).is_err()
+    }
+}

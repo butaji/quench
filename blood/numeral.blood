@@ -1,0 +1,106 @@
+namespace quench
+
+fn letter(b: u8) -> bool {
+    (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 95 || b == 36
+}
+
+fn digit(b: u8) -> bool { b >= 48 && b <= 57 }
+fn hex_letter(b: u8) -> bool { (b | 32) >= 97 && (b | 32) <= 102 }
+
+fn hex_digit(b: u8) -> i64 fails { Fault } {
+    if digit(b) { return b.to_i64()-48 }
+    if hex_letter(b) { return (b | 32).to_i64()-87 }
+    fail Fault { message: "bad hex digit" }
+}
+
+fn hexadecimal(s: str,i: u64) -> bool {
+    i+1 < s.len() && s.byte(i) == 48 && (s.byte(i+1) | 32) == 120
+}
+
+fn digits(s: str,mut i: u64,hex: bool) {
+    while i < s.len() && (digit(s.byte(i)) || (hex && hex_letter(s.byte(i)))) { i += 1 }
+}
+
+fn sign_end(s: str,i: u64) -> u64 {
+    if i < s.len() && (s.byte(i) == 43 || s.byte(i) == 45) { i+1 } else { i }
+}
+
+fn numeral_end(s: str,start: u64,js: bool) -> u64 fails { Fault } {
+    let hex = hexadecimal(s,start)
+    let begin = start + (if hex { 2u64 } else { 0u64 })
+    let i = begin
+    digits(s,mut i,hex)
+    let integer = i > begin
+    if i < s.len() && s.byte(i) == 46 && !(js && hex) {
+        i += 1
+        let fraction = i
+        digits(s,mut i,hex)
+        if !integer && i == fraction { fail Fault { message: "missing mantissa" } }
+    } else if !integer { fail Fault { message: "missing digits" } }
+    let marker: u8 = if hex { 112 } else { 101 }
+    if i < s.len() && (s.byte(i) | 32) == marker && !(js && hex) {
+        i = sign_end(s,i+1)
+        let exponent = i
+        digits(s,mut i,false)
+        if i == exponent { fail Fault { message: "missing exponent" } }
+    }
+    if i < s.len() && ((!js && s.byte(i) == 46) || letter(s.byte(i))) {
+        fail Fault { message: "malformed number" }
+    }
+    i
+}
+
+@overflow(wrap)
+fn hex_number(s: str,begin: u64) -> V fails { Fault } {
+    let n: i64 = 0
+    let fraction: f64 = 0.0
+    let shift: i64 = 0
+    let point = false
+    let i = begin+2
+    while i < s.len() && (s.byte(i) | 32) != 112 {
+        if s.byte(i) == 46 { point = true; i += 1; continue }
+        let d = hex_digit(s.byte(i))?
+        n = n*16+d
+        if fraction < 1.0e32 { fraction = fraction*16.0+d.to_f64() }
+        else { shift += 4 }
+        if point { shift -= 4 }
+        i += 1
+    }
+    if i == s.len() && !point { return .Num(n) }
+    if i < s.len() {
+        let negative = s.byte(i+1) == 45
+        i = sign_end(s,i+1)
+        let e: i64 = 0
+        while i < s.len() {
+            if e < (1 << 40) { e = e*10+s.byte(i).to_i64()-48 }
+            i += 1
+        }
+        shift += if negative { -e } else { e }
+    }
+    if fraction == 0.0 { return real(0.0) }
+    if shift < -1022 { fraction *= std.f64.pow(2.0,-1022.0); shift += 1022 }
+    real(fraction*std.f64.pow(2.0,shift.to_f64()))
+}
+
+@overflow(wrap)
+fn numeral(s: str) -> V fails { Fault } {
+    let start = sign_end(s,0)
+    if hexadecimal(s,start) {
+        let v = hex_number(s,start)?
+        if !s.starts_with("-") { return v }
+        if v is .Num(n) { return .Num(-n) }
+        return real(-as_float(v)?)
+    }
+    let parsed: Option<i64> = try std.num.parse_i64(s)
+    if parsed is .Some(n) { return .Num(n) }
+    if (try std.num.parse_f64(s)) is .Ok(f) { return real(f) }
+    fail Fault { message: "bad number $s" }
+}
+
+fn numeric_text(text: str) -> V {
+    let s = text.trim()
+    if (try numeral_end(s,sign_end(s,0),false)) is .Ok(end) && end == s.len() {
+        if (try numeral(s)) is .Ok(value) { return value }
+    }
+    .Nil
+}

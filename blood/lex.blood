@@ -7,27 +7,14 @@ fn Token.text(t: Token,source: str) -> view str from { source } {
     source[t.begin.to_u64()..t.end.to_u64()]
 }
 
-fn digit(b: u8) -> bool { b >= 48 && b <= 57 }
-fn letter(b: u8) -> bool {
-    (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 95 || b == 36
-}
-
 fn scan(s: str, mut i: u64, js: bool) -> view str from { s } fails { Fault } {
     let start = i
     let b = s.byte(i)
     i += 1
     if letter(b) {
         while i < s.len() && (letter(s.byte(i)) || digit(s.byte(i))) { i += 1 }
-    } else if digit(b) {
-        if b == 48 && i < s.len() && s.byte(i) == 120 {
-            i += 1
-            while i < s.len() && (digit(s.byte(i)) || letter(s.byte(i))) { i += 1 }
-        }
-        while i < s.len() && digit(s.byte(i)) { i += 1 }
-        if i+1 < s.len() && s.byte(i) == 46 && digit(s.byte(i+1)) {
-            i += 1
-            while i < s.len() && digit(s.byte(i)) { i += 1 }
-        }
+    } else if digit(b) || (b == 46 && i < s.len() && digit(s.byte(i))) {
+        i = numeral_end(s,start,js)?
     } else if b == 34 || b == 39 {
         while i < s.len() && s.byte(i) != b {
             if s.byte(i) == 92 { i += 1 }
@@ -109,20 +96,6 @@ fn lex(s: str, js: bool) -> Vec<Token> fails { Fault } {
     words.push(Token { begin: i.to_u32(), end: i.to_u32() })
     words
 }
-fn hex_digit(byte: u8) -> i64 fails { Fault } {
-    let b = byte.to_i64()
-    if digit(byte) { return b-48 }
-    if (b | 32) >= 97 && (b | 32) <= 102 { return (b | 32)-87 }
-    fail Fault { message: "bad hex digit" }
-}
-
-@overflow(wrap)
-fn hex(t: str) -> i64 fails { Fault } {
-    let n: i64 = 0
-    for i in 2..t.len() { n = n*16+hex_digit(t.byte(i))? }
-    n
-}
-
 fn long_text(token: str) -> str {
     let width: u64 = 2
     while token.byte(width-1) == 61 { width += 1 }

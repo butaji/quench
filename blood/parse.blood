@@ -149,16 +149,8 @@ fn Parser.atom(mut r: Parser) fails { Fault } {
         return
     }
     if quoted(t) { let value = unquote(t,r.p.js)?; r.key(value.clone()); return }
-    if t.starts_with("0x") { let n = hex(t)?; r.emit(.Push(.Num(n))); return }
-    if digit(t.byte(0)) {
-        if t.contains(".") {
-            let .Ok(x) = try std.num.parse_f64(t) else { fail Fault { message: "bad decimal" } }
-            r.emit(.Push(real(x)))
-            return
-        }
-        let parsed: Option<i64> = try std.num.parse_i64(t)
-        let .Some(n) = parsed else { fail Fault { message: "bad number $t" } }
-        r.emit(.Push(.Num(n)))
+    if !t.is_empty() && (digit(t.byte(0)) || (t.len() > 1 && t.byte(0) == 46 && digit(t.byte(1)))) {
+        r.emit(.Push(numeral(t)?))
         return
     }
     match t {
