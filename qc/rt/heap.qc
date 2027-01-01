@@ -72,7 +72,7 @@
 (def F-ONE-FORM 70)    ; are all numbers under key v of base kept as fractions?
 (def F-CLASSED 72)     ; 0 when nobody asks for classes, as in a finished program
 (def F-ALL-KINDS 76)   ; has the place where V is remembered met as many kinds as it is made for? Asked when code is made: asked by the code it would end what a way that leaves proves
-(def F-EL-SHAPE 78)
+(def F-OUTSIDE 78)
 (def F-PART 74)        ; was v just made by str-part(s, from, m)?
 (def F-EXACT 68)       ; is v a float made directly from a small integer?
 (def F-GIVES 58) (def F-ONE 60)     ; v is what function BASE gives; is v one value, no list of them?
@@ -197,7 +197,7 @@
 (born (known-as kind (v val)) val v)
 (def (word-block kind n) val (object kind 1 (+ 8 (* 8 n))))
 (def (block-room (b val)) (if (= b 0) 0 (- (>> (size-of b) 3) 1)))
-(def (roomy? (b val) n) (<= (<< (+ n 2) 3) (size-of b)))   ; n is below its room: one look at the header size
+(def (roomy? (b val) n) (<= (<< (+ n 2) 19) (load8 b 0)))   ; n is below its room: one look at the header
 
 ;; Copies all that ROOTS, the objects that stay and the stack from STACK on lead to, one behind the other from TO on. Gives the end.
 (closed (survivors to stack)

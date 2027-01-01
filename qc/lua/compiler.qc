@@ -294,6 +294,7 @@
     (= what F-ONE) (const (!= (load8 (equal-place F-ONE v 0) 0) 0) INT)
     (= what F-USUAL) (const (and (usual? (pointer (lo v))) (= (& (load1 (pointer (lo v)) 20) NIL-MET) 0)) INT)
     (= what F-ALL-KINDS) (const (and JS (known v) (site-turns (pointer (lo v))) (all-kinds? (pointer (lo v)) 1)) INT)
+    (= what F-OUTSIDE) (const (and (not JS) (known v) (!= (lo v) 0) (!= (& (load8 (pointer (lo v)) 8) OUTSIDE) 0)) INT)
     (= what F-TURN) (const (+ (load8 TURN 0) 1) INT)
     (= what F-CLASSED) (const 1 INT)
     (= what F-PART) (part-of v base)
@@ -302,11 +303,6 @@
         (let (site (pointer (lo v)) l (site-layout site) p (site-place site))
           (if (and l p (= (site-type site (val l) p) 0) (!= (slot-type (val l) p) 0)) (const 0 INT) (or (not l) (own? (val l)) (= p 0) (> p SHAPED)) (const ANY-SHAPE INT)
             (let (ty (slot-type (val l) p)) (if (& ty 7) (do (if (!= ty ANY-SHAPE) (sealed! (val l))) (const ty INT)) -1)))))
-    (= what F-EL-SHAPE)
-      (let (e (if (load8 EXAMPLES 0) (example base) NO-EXAMPLE))
-        (if (and (!= e NO-EXAMPLE) (call (load8 EXAMPLES 0) e) (table? (val e)))
-          (let (s (load2 (list-of (val e)) 6)) (const (if (and (> s 0) (< s EL-ANY)) s 0) INT))
-          (const 0 INT)))
     ;; what the cell of a method holds: SITES forget their cells when that changes
     (and (> what 255) (= (& what 7) 4))
       (let (cell (load8 (pointer what) 28) f (if cell (loadv cell 0) (val 0)))
@@ -328,12 +324,6 @@
           (and (> seen 0) (< seen 0xffff) (not (and l (fixed? (val l) p))) (<= (fn-count (fn seen)) 40))
             (note-callee v 0 seen))
         (typed-slot v l p 8))
-    (and (> what 255) (= (& what 7) 3))
-      (let (s (>> what 8))
-        (if (= s EL-FLOAT) (being! v (of-form num-val))
-          (= s EL-INT) (do (narrow v AT-HAND -1) v)
-          (= s EL-TABLE) (do (narrow v 1 BELOW-TAG) (being! v K-TABLE))
-          -1))
     ;; What a function has caught: that of this code was asked at its door, that of a method stands in its cell. Its globals are a table whichever closure runs.
     (let (pc (pointer what) n (own-closure base) f (fn n) own (= (holder base) 0) only (if own (val 0) (only-closure base)))
       (if (not (and n (u< (- pc (fn-rows f)) (* ROW (fn-count f))) (= (row-op pc) 39) (= (row-a pc) 0) (>= (row-b pc) 16))) -1
@@ -346,7 +336,7 @@
               (if (and (small? (val uv)) (runs-loop? only)) -1
                 (do (narrow v 1 BELOW-TAG) (being! v K-VALS)
                     (if (not (as-at-door?)) v
-                      (small? (val uv)) (let (t (fresh-register VAL)) (do (put-memory 39 t v 8) (if (= uv LO-30) (narrow t LO-30 HI-30) (narrow t AT-HAND -1)) (remember v 8 39 t) v))
+                      (small? (val uv)) (do (remember v 8 39 (const uv VAL)) v)
                       (let (t (fresh-register VAL)) (do (put-memory 39 t v 8) (caught-table t uv) (remember v 8 39 t) v)))))
             (and (= (user-globals f) off) (= (load8 ANY-GLOBALS 0) 0)) (do (table-caught v) v)
             -1))))))

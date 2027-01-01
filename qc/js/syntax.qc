@@ -299,7 +299,7 @@
 (closed (js-share-array p0 n) val
   (let (arr (room-for K-ARRAY PLAIN (+ 16 (<< n 3)) 0))
     (do (store4 arr 8 n) (store4 arr 12 SHARED)
-        (rec fill (i 0) (if (< i n) (let (v (el-store-grow arr (loadv (+ p0 (<< i 4)) 0))) (do (at-set arr (+ i 1) v) (fill (+ i 1))))))
+        (rec fill (i 0) (if (< i n) (do (at-set arr (+ i 1) (loadv (+ p0 (<< i 4)) 0)) (fill (+ i 1)))))
         (val (| (int arr) (<< T-MANY TAG))))))
 ;; A record: its register, its count and layout in the pool, what was free, where the rows and the pool of its items begin, whether all are plain constants,
 ;; and the same two of the last item.
