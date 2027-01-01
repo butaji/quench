@@ -199,9 +199,10 @@
 (def (owner-of (t val)) val (if (and JS (function-object? t)) (let (h (loadv t 16)) (if (= h 0) t h)) t))
 ;; The slots of some tables stand outside of them. What a site remembers of these has this bit, which their word doesn't: so whoever finds the same word knows that
 ;; the slots stand in the table, and asks no more.
-(def OUTSIDE 4)
-(def (as-met w) (if (< w 0) (| w OUTSIDE) w))
-(def (met-word met) (& met (- -1 (if JS (+ OUTSIDE OF-FUNCTION) OUTSIDE))))
+(def OUTSIDE 4)   ; not in JavaScript: most tables have them outside there, and the word is asked
+(def (same-says-in? word) (or (not JS) (>= word 0)))
+(def (as-met w) (if (and (not JS) (< w 0)) (| w OUTSIDE) w))
+(def (met-word met) (& met (- -1 (if JS OF-FUNCTION OUTSIDE))))
 (def (met-as (t val) (o val)) (if (and JS (!= o t)) OF-FUNCTION 0))
 (def (site-layout site) (met-word (& (met-there site 8) LOW-48)))
 ;; Record the offset from the table or the outside block. Shape facts use the logical slot.
@@ -238,13 +239,16 @@
     (if (>= word 0) (int (known-as K-TABLE t))
       (= (load1 t 0) K-TABLE) (int (known-as K-SLOTS (loadv t FIRST-SLOT))) 0) 0))
 (def (site-slot base site) (+ base (<< (load2 site 16) 3)))
-(def (stands-outside? (t val) word) (and (& word OUTSIDE) (object-word? t) (= (load8 t 8) (^ word OUTSIDE)) (= (load1 t 0) K-TABLE)))
+(def (stands-outside? (t val) word) (and (not JS) (& word OUTSIDE) (object-word? t) (= (load8 t 8) (^ word OUTSIDE)) (= (load1 t 0) K-TABLE)))
 (def (met-base (t val) word)
-  (if (and (object-word? t) (= (load8 t 8) word)) (int (known-as K-TABLE t)) (stands-outside? t word) (int (known-as K-SLOTS (loadv t FIRST-SLOT))) 0))
+  (if JS (matched-base t word) (and (object-word? t) (= (load8 t 8) word)) (int (known-as K-TABLE t)) (stands-outside? t word) (int (known-as K-SLOTS (loadv t FIRST-SLOT))) 0))
 ;; Written out: where both ways to the slots meet, x86-64 needs an instruction more in the usual one to say where they are.
 (def (lua-index-at (t val) site) val
   (let (word (load8 site 8))
-    (if (and (object-word? t) (= (load8 t 8) word)) (slot-met t (int (known-as K-TABLE t)) site)
+    (if (and (object-word? t) (= (load8 t 8) word))
+        (if (same-says-in? word) (slot-met t (int (known-as K-TABLE t)) site)
+          (do (seldom word) (= (load1 t 0) K-TABLE)) (slot-met t (int (known-as K-SLOTS (loadv t FIRST-SLOT))) site)
+          (index-behind t site))
       (and JS (& word OF-FUNCTION)) (index-on-function t site (met-word word))
       (and (= (facts-say F-TURN t t) -1) (do (seldom t) (of-class-met? t site))) (class-slot t site)
       (do (seldom word) (stands-outside? t word)) (slot-met t (int (known-as K-SLOTS (loadv t FIRST-SLOT))) site)
