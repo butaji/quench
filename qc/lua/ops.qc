@@ -11,7 +11,7 @@
 (rare (js-mixed op (a val) (b val)) val (let (x (as-fraction a) y (as-fraction b)) (num-val (case op 0 (f+ x y) 1 (f* x y) (f- x y)))))
 (rare (js-add-other (a val) (b val)) val (if (and (str? a) (str? b)) (str-join a b) (or (str? a) (str? b)) (js-add-str a b) (js-mixed 0 a b)))
 ;; Where nobody can see the form of a and b, one question answers for both: what is no float gives no number (NaN), and so does the result.
-(def (unseen? (a val) (b val)) (if (facts-say F-WALKS (val 0) (val 0)) 1 (form-asked OF-FORMLESS a) 1 (form-asked OF-FORMLESS b) (float? a) 0))
+(def (unseen? (a val) (b val)) (if (form-asked OF-STEPS a) 1 (form-asked OF-FORMLESS a) 1 (form-asked OF-FORMLESS b) (float? a) 0))
 ;; In JavaScript a whole number and the same fraction are one value. So where a fraction is usual the sum is one on all ways, and no way joins that has another form.
 (def (fraction? (a val) (b val)) (and JS (= (facts-say F-FRACTION a b) 1)))
 (def (in-fractions k (a val) (b val)) val (num-val (num-op k (as-fraction a) (as-fraction b))))

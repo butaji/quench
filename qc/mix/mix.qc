@@ -2193,9 +2193,9 @@
 (def ASKED-LATER -3)
 (def ASKED-IN-STEPS -5)
 (def (form-answer what x)
-  (if (or (= what OF-ASTRAY) (= what OF-FORMLESS))
-      (if (or (load8 BOUND 0) (formed x) (known x) (being x)) (int-const 0)   ; a program that is known has more use for what each test teaches
-        (load8 FORMS 0) (int-const (or (= what OF-FORMLESS) (= (load8 ASTRAY 0) (+ x 1))))
+  (if (or (= what OF-ASTRAY) (= what OF-FORMLESS) (= what OF-STEPS))
+      (if (or (load8 BOUND 0) (and (!= what OF-STEPS) (or (formed x) (known x) (being x)))) (int-const 0)   ; a program that is known has more use for what each test teaches
+        (load8 FORMS 0) (int-const (or (!= what OF-ASTRAY) (= (load8 ASTRAY 0) (+ x 1))))
         (load8 OPENING 0) (int-const 0) ASKED-IN-STEPS)
     (load8 HEARD 0) (call (load8 HEARD 0) what 0 0)
     (or (load8 BOUND 0) (load8 OPENING 0)) (const (default-blocks what) INT)
