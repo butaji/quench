@@ -17,8 +17,8 @@
 (def (js-truth (x val))
   (if (int? x) (!= (int-of x) 0)
       (float? x) (u< (- (<< (int (num-of x)) 1) 1) 0xffe0000000000000)   ; neither nought nor NaN: one comparison without the sign
-      (str? x) (!= (str-len x) 0) 1))
-(def (js-text (x val) display) val (known-as K-STR (if (str? x) x (= x 0) (str-text "undefined") (float? x) (fraction-text (num-of x) display) (shown x))))
+      (str? x) (!= (str-len x) 0) (!= x JS-NULL)))
+(def (js-text (x val) display) val (known-as K-STR (if (str? x) x (= x 0) (str-text "undefined") (= x JS-NULL) (str-text "null") (float? x) (fraction-text (num-of x) display) (shown x))))
 (rare (fraction-text (n num) display) val
   (if (and display (= (int n) LOWEST)) (str-text "-0")
     (odd-num n) (str-text (if (not (f= n n)) "NaN" (f< n 0.0) "-Infinity" "Infinity"))
@@ -443,7 +443,7 @@
 (def (js-number (x val)) val
   (if (int? x) x (float? x) (num-val (num-of x))
     (let (n (if (str? x) (text-number x) (boxed? x) (num-val (float (int-of x))) (val 0)))
-      (if n n (= x TRUE) (int-word 1) (or (= x FALSE) (and (str? x) (all-white? x))) (int-word 0) (num-val (num F-NAN))))))
+      (if n n (= x TRUE) (int-word 1) (or (= x FALSE) (= x JS-NULL) (and (str? x) (all-white? x))) (int-word 0) (num-val (num F-NAN))))))
 (quiet (js-integer-other (x val))
   (let (n (js-number x)) (if (int? n) (int-of n)
     (let (a (num-of n)) (if (odd-num a) 0 (trunc (rest-of a 4294967296.0)))))))
@@ -727,7 +727,7 @@
 (def (js-header at field) (if (and (>= at 0) (js-passed? at)) (load4 (+ NOTES (load4 (js-end-of at) 12)) field) 0))
 ;; Receiver coercion belongs to the callee. Only sloppy bodies that
 ;; read this need to replace a missing receiver with the global object.
-(def (js-self (receiver val)) val (if (= receiver 0) (loadv ROOTS R-GLOBALS) receiver))
+(def (js-self (receiver val)) val (if (js-nullish? receiver) (loadv ROOTS R-GLOBALS) receiver))
 (def (js-receiver at)
   (if (and (not (load8 JS-STRICT 0)) (& (js-header at 4) READS-THIS)) (emit js-self 1 1 0)))
 ;; A function may use what is declared behind it. All such names get their registers first, the values stay in place: each `var` (not in `try`, a part

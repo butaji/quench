@@ -14,6 +14,8 @@
 ;; Right below it, so that one short step from there makes them.
 (def FALSE (- AT-HAND 1))
 (def TRUE (- AT-HAND 2))
+(def JS-NULL (- AT-HAND 4))  ; -3 belongs to GONE-KEY
+(def (js-nullish? (v val)) (or (= v 0) (= v JS-NULL)))
 (def (tag-of (v val)) (>> (int v) TAG))
 ;; A whole number of up to 48 bits is its word but for HALF, so words are added and compared as they are. They are the highest words of all.
 (def (small? (v val)) (not (u< (int v) AT-HAND)))

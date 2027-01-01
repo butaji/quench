@@ -647,7 +647,7 @@
         li (if (& fl (| RE-G RE-STICKY)) (max 0 (js-integer (js-re-last-get re))) 0)
         end (if (> li (str-len str)) -1 (re-search prog str li)))
     (if (< end 0)
-      (do (if (& fl (| RE-G RE-STICKY)) (js-re-last-set re 0)) (val 0))
+      (do (if (& fl (| RE-G RE-STICKY)) (js-re-last-set re 0)) (val JS-NULL))
       (let (a (do (if (& fl (| RE-G RE-STICKY)) (js-re-last-set re end))
                   (js-re-make-array (loadv ROOTS R-ARRAY-PROTO) str (load8 RE-NG 0))))
         (if (or (& fl RE-INDICES) (& (load4 (+ (int prog) BYTES) 4) RE-NAMES-BIT))
@@ -671,7 +671,7 @@
         prog (js-re-prog re) fl (js-prog-flags prog))
     (if (not (& fl RE-G))
       (let (end (re-search prog str (js-re-start re str fl)))
-        (if (< end 0) (val 0) (js-re-named re str (js-re-make-array (loadv ROOTS R-ARRAY-PROTO) str (load8 RE-NG 0)))))
+        (if (< end 0) (val JS-NULL) (js-re-named re str (js-re-make-array (loadv ROOTS R-ARRAY-PROTO) str (load8 RE-NG 0)))))
       (let (a (js-instance (loadv ROOTS R-ARRAY-PROTO) (val 0)) sl (str-len str))
         (if (& fl RE-STICKY) (js-re-note re fl -1))
         (let (cnt (rec go (pos 0 n 0)
@@ -681,7 +681,7 @@
                           (let (cs (re-cs 0) ce (re-ce 0))
                             (raw-set a (int-word n) (str-part str cs (- ce cs)))
                             (go (if (= ce cs) (+ ce 1) ce) (+ n 1))))))))
-          (if (= cnt 0) (val 0) (js-sized a cnt)))))))
+          (if (= cnt 0) (val JS-NULL) (js-sized a cnt)))))))
 
 (apart (js-str-search (f val) (l val)) val
   (let (str (js-text (lua-first l) 0) arg (lua-pick l 1)
