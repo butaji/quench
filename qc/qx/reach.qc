@@ -297,6 +297,33 @@
                 (go (+ p 4) targets)))))))
     (store8 OWN-AT 0 mark)))
 
+;; Mix runs the functions that define a form of values (`applied` in mix/mix.qc): three for each, side by side. So their rows stay.
+(def (each-form f)
+  (let (off (load8 (fn 0) 32))
+    (if off (rec go (p (+ (table) off)) (let (g (load8 p 0)) (if g (do (call f g) (call f (+ g 1)) (call f (+ g 2)) (go (+ p 8)))))))))
+;; What an open program's mix may be given: what steps and rows name, a value somewhere outside of `own` files, and the three of each form.
+(def (for-programs? n) (or (part? n) (and (& (fn-notes (fn n)) VALUE) (& (load4 (fn n) 32) GIVEN-AWAY))))
+;; Only those and what they lead to keep a record, rows and a block: a program takes along nothing else. The offset in each function record names its block
+;; in the open image, plus one. Restore its address only when a program reaches it.
+(def (keep-need kind to)
+  (if (and (or (= kind TO-FUNCTION) (= kind TO-VALUE)) (u< to (made))) (keep-rec to)))
+(closed (keep-rec n)
+  (if (not (record-needed n))
+    (let (f (fn n) b (reached-block n))
+      (store1 (+ RECORD-USE n) 0 (| (load1 (+ RECORD-USE n) 0) 2))
+      (if (and (fn-rows f) (or (= (load4 f 44) 2) (and b (asks-form? f))))
+        (rec go (i 0)
+          (if (< i (fn-count f))
+            (let (g (callee (row-at (fn-rows f) i)))
+              (do (if g (keep-rec g)) (go (+ i 1)))))))
+      (if b (each-need b keep-need))
+      (if (& (fn-notes f) FAMILY)
+        (do (if (kin? (+ n 1) n) (keep-rec (+ n 1))) (if (kin? (- n 1) n) (keep-rec (- n 1))))))))
+(closed (programs-reach)
+  (rec go (n FIRST-OWN) (if (< n (made)) (do (store1 (+ RECORD-USE n) 0 (& (load1 (+ RECORD-USE n) 0) -3)) (go (+ n 1)))))
+  (each-form keep-rec)
+  (rec go (n FIRST-OWN) (if (< n (made)) (do (if (for-programs? n) (keep-rec n)) (go (+ n 1))))))
+
 ;; Only what compiles comes to what qx mixes for the blocks of the functions whose rows are kept. That may lead to more of them.
 (closed (mixed-once n)
   (if (load1 (+ HAS-STEPS n) 0) 0 (do (store1 (+ HAS-STEPS n) 0 1) (call (load8 STEPS-MIXED 0) n) 1)))
@@ -304,16 +331,13 @@
   (visit-apart)
   (if (and (load8 STEPS-MIXED 0) (opens?))
     (let (seen (load8 SEEN-COUNT 0))
+      (programs-reach)
       (each-open mixed-once)
-      (rec go (n FIRST-OWN end (made)) (if (< n end) (do (if (and (reached-block n) (asks-form? (fn n))) (mixed-once n)) (go (+ n 1) end))))
+      (rec go (n FIRST-OWN end (made)) (if (< n end) (do (if (and (reached-block n) (record-needed n) (asks-form? (fn n))) (mixed-once n)) (go (+ n 1) end))))
       (if (!= seen (load8 SEEN-COUNT 0)) (blocks-mixed) (call (load8 STEPS-MIXED 0) 0)))))
 ;; Makes all that function MAIN leads to. RULES: what the language says of its objects, which lie from AFTER on, and
 ;; START of those that change; 0 for an open program: its rows may name any text, and its
 ;; mix may be given each function that is a value somewhere outside of `own` files and call the three of each form.
-;; Mix runs the functions that define a form of values (`applied` in mix/mix.qc): three for each, side by side. So their rows stay.
-(def (each-form f)
-  (let (off (load8 (fn 0) 32))
-    (if off (rec go (p (+ (table) off)) (let (g (load8 p 0)) (if g (do (call f g) (call f (+ g 1)) (call f (+ g 2)) (go (+ p 8)))))))))
 (closed (demand main make gap after start rules)
   (store8 MAKE 0 make)
   (store8 RULES 0 rules)
@@ -327,7 +351,7 @@
         (seen-at run 24)
         (if rules (ask-rules ALL-SEEN start 0)
           (if (opens?)
-            (rec go (n FIRST-OWN) (if (< n (made)) (do (if (and (of-run? n run) (or (part? n) (and (& (fn-notes (fn n)) VALUE) (& (load4 (fn n) 32) GIVEN-AWAY)))) (visit-value n)) (go (+ n 1)))))))
+            (rec go (n FIRST-OWN) (if (< n (made)) (do (if (and (of-run? n run) (for-programs? n)) (visit-value n)) (go (+ n 1)))))))
         (seen-at run 32)
         (blocks-mixed)
         (seen-at run 40)

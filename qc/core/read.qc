@@ -123,10 +123,12 @@
 ;; its unused code slot. A written definition already has a row count.
 (room WAITING-TO-WRITE 8)
 (room WAITING-OTHER 8)   ; those of the other language come last: what nobody has asked for until then is there for that one only, and OF-OTHER says so
+(room WAITING-LAST 8)    ; and behind those what of `own` files only that one asks for: a library of its own, whose texts lie behind all that other runs read
+(room OTHERS-NOW 8)
 (rare (need-body n)
   (let (f (fn n))
     (if (and (not (fn-code f)) (not (fn-count f)))
-      (let (to (if (& (load4 f 32) OF-OTHER) WAITING-OTHER WAITING-TO-WRITE)) (do (store8 f 24 (load8 to 0)) (store8 to 0 n))))))
+      (let (to (if (and (load8 OTHERS-NOW 0) (& (load4 f 32) INWARD)) WAITING-LAST (& (load4 f 32) OF-OTHER) WAITING-OTHER WAITING-TO-WRITE)) (do (store8 f 24 (load8 to 0)) (store8 to 0 n))))))
 ;; Not every call is seen in the rows: what is given to it can be anything.
 (def (given-away! n) (let (f (fn n)) (store4 f 32 (| (load4 f 32) GIVEN-AWAY))))
 (def (value-of! n) (let (f (fn n)) (do (need-body n) (note f VALUE) (if (not (load8 OWN-FILE 0)) (given-away! n)))))
@@ -671,15 +673,16 @@
     (finish f 1)))
 
 ;; A row or a step has few bits for the function it names. So those that a `first` file names come first, then those that are named without a call, and behind them the families and
-;; forms that neither take nor give a value of the language, and what is named so in files that others can't name, as no step names those; those of files that others can't name last, as rows that a user
-;; program opens call none of them. The partial page of likely entries goes to the end so new
+;; forms that neither take nor give a value of the language, as no step names those; those of files that others can't name last, as rows that a user
+;; program opens call none of them, and of these those last that are only called, as their records say nothing to anyone. The partial page of likely entries goes to the end so new
 ;; functions share it. Never split a family or form. A constant that already used a function number pins the original order.
 (def (rank-of n)
-  (let (f (fn n))
-    (if (not (or (load1 (fn-code f) 28) (part? n) (& (fn-notes f) FAMILY))) (if (& (load4 f 32) INWARD) 4 3)
-      (and (or (& (load4 f 32) INWARD) (& (fn-notes f) FAMILY) (< (form-part n) 3))
+  (let (f (fn n) named (load1 (fn-code f) 28) family (& (fn-notes f) FAMILY) grouped (or (part? n) family))
+    (if (and (& (load4 f 32) INWARD) (not grouped) (not (& named 2))) (if named 4 5)
+      (not (or named grouped)) 3
+      (and (or family (< (form-part n) 3))
            (not (and (fn-facts f) (or (= (fn-result f) VAL) (rec go (i 0) (and (< i (fn-params f)) (or (= (fact-kind (+ (fn-facts f) (* i FACT))) VAL) (go (+ i 1))))))))) 2
-      (& (load1 (fn-code f) 28) 2) 0
+      (& named 2) 0
       1)))
 ;; From NEXT on stand those of rank WANT, in the order of OLD.
 (def (ranked want old next)
@@ -695,7 +698,7 @@
             split (if (or (<= cut FIRST-OWN) (= cut next) (& (fn-notes (fn cut)) FAMILY) (< (form-part cut) 3)) next cut)
             tail (* FN (- next split)) kept (own tail))
         (copy kept (fn split) tail)
-        (copy (fn (ranked 4 old (ranked 3 old split))) kept tail)))
+        (copy (fn (ranked 5 old (ranked 4 old (ranked 3 old split)))) kept tail)))
     (store8 OWN-AT 0 mark))
   ;; Append the form numbers as one literal while assigning final numbers.
   (let (t (take 8))
@@ -721,7 +724,7 @@
   (at! (+ NAMES 8))
   (rec go () (if (skip-blank) (let (w (read-word) n (do (skip-blank) (number-read)) k (do (skip-blank) (number-read))) (store8 w 24 3) (store8 w 32 (+ n (<< k 16))) (to-other w) (go))))
   (load name)
-  (store8 WAITING-TO-WRITE 0 -1) (store8 WAITING-OTHER 0 -1)
+  (store8 WAITING-TO-WRITE 0 -1) (store8 WAITING-OTHER 0 -1) (store8 WAITING-LAST 0 -1)
   (languages-parted)
   (number-functions)
   (let (w (word (+ "main" 8) 4)) (if (= (what w) 1) (need-body (meaning w)) (wrong "no main")))
@@ -730,15 +733,16 @@
       (if (or (!= (what w) 1) (!= (fn-params (fn (meaning w))) 1)) (wrong "room needs a unary initializer"))
       (if (and (differs w) (not (load8 l 24))) (wrong-word w " differs by language: write rooms for what it fills"))
       (need-body (meaning (+ w (& (load8 l 24) SECOND)))) (go (load8 l 0)))))
-  (rec go (only 0)
-    (let (from (if (> (load8 WAITING-TO-WRITE 0) 0) WAITING-TO-WRITE WAITING-OTHER) n (load8 from 0) only (if (= from WAITING-TO-WRITE) only OF-OTHER))
+  (let (w (word (+ "AT-HAND" 8) 7)) (if (= (what w) 2) (store8 (fn 0) 24 (meaning w))))
+  (rec go (filled 0)
+    (let (from (if (> (load8 WAITING-TO-WRITE 0) 0) WAITING-TO-WRITE (> (load8 WAITING-OTHER 0) 0) WAITING-OTHER WAITING-LAST) n (load8 from 0)
+          filled (if (and (= from WAITING-LAST) (not filled)) (do (rooms-filled (load8 BUILDERS 0)) 1) filled))
+      (if (!= from WAITING-TO-WRITE) (store8 OTHERS-NOW 0 OF-OTHER))
       (if (> n 0) (let (f (fn n))
         (store8 from 0 (fn-code f))
         (store8 FACE 0 (if (& (load4 f 32) OF-OTHER) SECOND 0))
         (if (= (& (fn-notes f) MEMBER) MEMBER) (member f (fn-constants f)) (write n))
-        (store8 FACE 0 0) (store8 f 24 0) (store4 f 32 (| (load4 f 32) only)) (go only)))))
+        (store8 FACE 0 0) (store8 f 24 0) (store4 f 32 (| (load4 f 32) (load8 OTHERS-NOW 0))) (go filled)))))
   (rec go (n FIRST-OWN)
     (if (< n (made)) (do (if (not (fn-count (fn n))) (gone-rows (fn n))) (go (+ n 1)))))
-  (let (w (word (+ "AT-HAND" 8) 7)) (if (= (what w) 2) (store8 (fn 0) 24 (meaning w))))
-  (rooms-filled (load8 BUILDERS 0))
   (meaning (word (+ "main" 8) 4)))

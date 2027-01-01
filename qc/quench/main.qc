@@ -4,7 +4,7 @@
 (use "js/syntax.qc")
 (use "lua/compiler.qc")
 (use "js/lib.qc")
-(use "js/import/entry.qc")
+(own "js/import/entry.qc")
 ;; That file is the first word that is no command and belongs to none.
 (def (fast-no-jit? p)
   (and (= (load1 p 0) '-') (= (load1 p 1) '-') (= (load1 p 2) 'n') (= (load1 p 3) 'o')
