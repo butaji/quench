@@ -4,4 +4,4 @@
 (def MOST-STANDING 1400)    ; rows that code made while its program waits may have before calls in it are left closed
 (def LONG-BITS 31)
 (def FETCH-SHIFT 5)
-(def WALKED-PER-ROUND 1)  ; mix visits paid for by each observed loop round
+(def WALKED-PER-ROUND 4)  ; mix visits paid for by each observed loop round
