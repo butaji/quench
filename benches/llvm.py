@@ -12,11 +12,14 @@ It needs clang-20 and lld-20.
 """
 import argparse
 import bisect
+import hashlib
+import json
 import re
 import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -27,7 +30,8 @@ root = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(root / "bench"))
 from callgrind import run_callgrind
 kit = root / "target/llvm"
-CLANG = ["clang-20", "-O3", "-w", "-fPIE", "-nostdlib", "-static", "-fuse-ld=lld", "-Wl,-z,noseparate-code", "-Wl,--no-rosegment", "-Wl,--build-id=none", "-Wl,-z,norelro"]
+CLANG = ["clang-20", "-O3", "-w", "-fPIE", "-ffunction-sections", "-c"]
+LINK = ["ld.lld-20", "-static", "--gc-sections", "--undefined=entries", "-znoseparate-code", "--no-rosegment", "--build-id=none", "-znorelro"]
 CODE_BELOW = 1 << 28       # the table: an instruction reaches both
 
 
@@ -48,7 +52,8 @@ CHANGES = [("on/x86-64.qc", "(def LANES 4)", "(def LANES 1)"), ("print/x86.qc", 
 
 def build():
     """target/llvm/quench, which writes the rows of each program that it finishes, and those of its own functions."""
-    sources = [p for p in (root / "qc").rglob("*") if p.is_file()] + [root / "target/qx", Path(__file__)]
+    # The printer comes behind the rows: while only that changes, what LLVM made stays.
+    sources = [p for p in (root / "qc").rglob("*") if p.is_file() and p.parent.name not in ("print", "on")] + [Path(__file__)]
     if (kit / "quench.rows").exists() and (kit / "quench.rows").stat().st_mtime > max(p.stat().st_mtime for p in sources):
         return
     run(["rm", "-rf", kit])
@@ -63,12 +68,27 @@ def build():
 
 
 class System:
-    """The functions of Quench itself, read once."""
+    """The functions of Quench itself, read once, and their objects: programs share them, so LLVM makes each once."""
     read = None
 
     def get(self):
-        self.read = self.read or Rows((kit / "quench.rows").read_text())
+        if not self.read:
+            self.read = Rows((kit / "quench.rows").read_text())
+            # Which version of a function one calls is for each program to say.
+            self.read.ir = lambda name: re.sub(r"@F(\d+)\(", r"@n_\1(", self.read.body[name]).removesuffix("\nEND")
+            self.list = kit / "objects.json"
+            self.objects = json.loads(self.list.read_text()) if self.list.exists() else {}
         return self.read
+
+    def made(self, bodies):
+        with SHARED:
+            missing = {n: b for n, b in bodies.items() if n not in self.objects}
+            if missing:
+                shares = parts(missing)
+                for share, made in zip(shares, compiled([module(s) for s in shares])):
+                    self.objects.update({n: str(made) for n in share})
+                self.list.write_text(json.dumps(self.objects))
+        return sorted({self.objects[n] for n in bodies})
 
 
 SYSTEM = System()
@@ -109,14 +129,11 @@ def segments(data):
 
 
 def in_ir(program, system, image):
-    """One text of all functions that the finished program reaches, where its names lie, and the function of each record of the image."""
+    """The functions that the finished program reaches, those of Quench itself and its own; where their names lie, and the function of each record of the image."""
     shipped = {final: now for now, final in system.code.values()}
     done = {n: now if now in program.body else shipped[now] for n, (now, final) in program.code.items()}
-    bodies = {name: program.body.get(name) or system.body[name] for name in set(done.values())}
-    text = [(root / "qc/kit/rows.ll").read_text()]
-    items = sorted({a for t in bodies.values() for a in re.findall(r"@A([0-9a-f]+)\b", t)})
-    text += [f"@A{a} = external hidden global i8" for a in items]
-    text += [re.sub(r"@F(\d+)\(", lambda m: f"@c_{done[int(m[1])]}(", body).removesuffix("\nEND") for body in bodies.values()]
+    named = {name: re.sub(r"@F(\d+)\(", lambda m: f"@c_{done[int(m[1])]}(", program.body[name]).removesuffix("\nEND") for name in set(done.values()) if name in program.body}
+    shared = {name: system.ir(name) for name in set(done.values()) if name not in program.body}
     data = image.read_bytes()
     table = min(s[3] for s in segments(data))
     places = {}
@@ -126,10 +143,54 @@ def in_ir(program, system, image):
             if lies <= at < lies + inside and struct.unpack_from("<Q", data, at)[0] == int(final, 16):
                 places[at] = done[n]
     # Who is only reached through the table stands in a list, so LLVM keeps it, and the image gets its address.
-    named = list(dict.fromkeys(places.values()))
-    text += [f'@entries = hidden constant [{len(named)} x ptr] [{", ".join(f"ptr @c_{name}" for name in named)}], section "records"',
-             "define hidden preserve_nonecc i64 @begun(ptr %v, i64 %sp) #0 {", f"  %r = call preserve_nonecc i64 @c_{done[program.main]}(ptr %v, i64 %sp{', i64 undef' * 7})", "  ret i64 %r", "}"]
-    return "\n".join(text), {"T": table, **{f"A{a}": table + went(int(a, 16), program.moved) for a in items}}, {at: named.index(name) for at, name in places.items()}
+    listed = list(dict.fromkeys(places.values()))
+    start = "\n".join([f'@entries = hidden constant [{len(listed)} x ptr] [{", ".join(f"ptr @c_{name}" for name in listed)}], section "records"',
+                       "define hidden preserve_nonecc i64 @begun(ptr %v, i64 %sp) #0 {", f"  %r = call preserve_nonecc i64 @c_{done[program.main]}(ptr %v, i64 %sp{', i64 undef' * 7})", "  ret i64 %r", "}"])
+    items = {a for t in (*named.values(), *shared.values()) for a in re.findall(r"@A([0-9a-f]+)\b", t)}
+    called = {n for t in shared.values() for n in re.findall(r"@n_(\d+)\(", t)}
+    return named, shared, start, {"T": table, **{f"A{a}": table + went(int(a, 16), program.moved) for a in items}, **{f"n_{n}": f"c_{done[int(n)]}" for n in called}}, {at: listed.index(name) for at, name in places.items()}
+
+
+HEAD = (root / "qc/kit/rows.ll").read_text()
+ONCE = re.compile(r"^(module asm .*|@handler = .*)$", re.M)     # only the start of a program defines these
+PART = 300_000          # bytes of IR: LLVM makes so much in half a second
+
+
+def module(bodies, start=""):
+    """One text for LLVM. Who is called and isn't there is in another one."""
+    text = "\n".join([*(b.replace("define internal ", "define hidden ", 1) for b in bodies.values()), start])
+    there = re.findall(r"@[cn]_\w+", text)
+    head = HEAD + 'module asm ".globl catcher, on_signal"\n' if start else ONCE.sub("", HEAD).replace("declare void @llvm.assume", "@handler = external hidden global i64\ndeclare void @llvm.assume", 1)
+    outside = sorted({n for n in there if n[1] == "n" or n[3:] not in bodies})
+    return "\n".join([head, *(f"@{a} = external hidden global i8" for a in sorted(set(re.findall(r"@(A[0-9a-f]+)\b", text)))),
+                      *(f"declare hidden preserve_nonecc i64 {n}(ptr, {', '.join(['i64'] * 8)}) #0" for n in outside), text])
+
+
+def compiled(texts):
+    """An object of each text. What was made once is kept under what it was made of: LLVM needs half a second for 300 KB."""
+    def one(text):
+        out = kit / "objects" / f"{hashlib.sha256((' '.join(CLANG) + text).encode()).hexdigest()[:24]}.o"
+        if not out.exists():
+            out.with_suffix(".ll").write_text(text)
+            run([*CLANG, out.with_suffix(".ll"), "-o", out.with_suffix(f".{threading.get_ident()}")], stderr=subprocess.PIPE)
+            out.with_suffix(f".{threading.get_ident()}").rename(out)
+            out.with_suffix(".ll").unlink()
+        return out
+    (kit / "objects").mkdir(exist_ok=True)
+    return list(PARTS.map(one, texts))
+
+
+PARTS = ThreadPoolExecutor(4)
+BESIDE = ThreadPoolExecutor(4)
+SHARED = threading.Lock()
+
+
+def parts(bodies):
+    """Shares BODIES out, the largest first, each to the part that has least."""
+    shares = [{} for _ in range(max(1, min(4, sum(map(len, bodies.values())) // PART + 1)))]
+    for name in sorted(bodies, key=lambda n: (-len(bodies[n]), n)):
+        min(shares, key=lambda s: sum(map(len, s.values())))[name] = bodies[name]
+    return shares
 
 
 def joined(image, code, places, out):
@@ -164,15 +225,23 @@ def went(a, moved):
 def made(file, here=kit / "programs"):
     """Finishes FILE both ways. Gives the two programs."""
     here.mkdir(exist_ok=True)
-    aot, image, text, code, other = (here / f"{file.stem}.{end}" for end in ("aot", "image", "ll", "code", "llvm"))
-    run([root / "target/quench", "aot", file, aot])
-    ir, names, places = in_ir(Rows(rows([kit / "quench", "aot", file, image])), SYSTEM.get(), image)
-    if not (other.exists() and text.exists() and text.read_text() == ir):        # LLVM takes minutes for a large program
-        other.unlink(missing_ok=True)
-        text.write_text(ir)
-        run([*CLANG, text, "-o", code, f"-Wl,--image-base={names['T'] - CODE_BELOW}", *(f"-Wl,--defsym={name}={at}" for name, at in names.items())], stderr=subprocess.PIPE)
-    joined(image, code, places, other)
+    aot, image, code, other = (here / f"{file.stem}.{end}" for end in ("aot", "image", "code", "llvm"))
+    ours = BESIDE.submit(run, [root / "target/quench", "aot", file, aot], stderr=subprocess.PIPE)
+    stamp = here / f"{file.stem}.of"
+    of = hashlib.sha256(file.read_bytes() + str((kit / "quench").stat().st_mtime_ns).encode()).hexdigest()
+    if not (other.exists() and stamp.exists() and stamp.read_text() == of):
+        through_llvm(file, image, code, other)
+        stamp.write_text(of)
+    ours.result()
     return aot, other
+
+
+def through_llvm(file, image, code, other):
+    own, shared, start, names, places = in_ir(Rows(rows([kit / "quench", "aot", file, image])), SYSTEM.get(), image)
+    shares = parts(own)
+    objects = [*compiled([module(s, "" if k else start) for k, s in enumerate(shares)]), *SYSTEM.made(shared)]
+    run([*LINK, *objects, "-o", code, f"--image-base={names['T'] - CODE_BELOW}", *(f"--defsym={name}={at}" for name, at in names.items())], stderr=subprocess.PIPE)
+    joined(image, code, places, other)
 
 
 ROUNDS = 20000          # that are counted
