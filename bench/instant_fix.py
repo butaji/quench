@@ -201,6 +201,11 @@ def replay(args, images, tree, state, name, holdout=False):
         if not misses:
             reason = "original miss did not repeat"
         if "updated_llvm" in samples:
+            # Only the matched pair can establish a win for this policy.
+            state["metrics"] = result["candidate"]
+            remaining = [k for k, m in state["metrics"].items() if m["status"] != "pass"]
+            if remaining and not reason:
+                reason = "unconfirmed targets against matching LLVM: " + ", ".join(remaining)
             guard, regression = gate({"aot": samples["clang"], "candidate": llvm}, rounds, [])
             result["llvm_vs_incumbent"] = guard
             if regression:

@@ -72,7 +72,7 @@ class Trial(unittest.TestCase):
             return override.start()
 
         def bootstrap(tree, driver):
-            (tree / "target").mkdir()
+            (tree / "target").mkdir(exist_ok=True)
             (tree / "target/qx").write_text("qx")
 
         def run(*cmd):
@@ -201,6 +201,25 @@ class Trial(unittest.TestCase):
         self.verify.side_effect = RuntimeError("failed Jones")
         self.assertEqual(self.attempt()["status"], "error")
         self.assertFalse((self.tree / "target/quench-llvm").exists())
+
+    def test_partial_improvement_cannot_publish(self):
+        # Candidate beats incumbent by 1.67x, but matching LLVM narrowed
+        # the gap to 1.05x. An absolute gain does not meet the target.
+        for row in self.data["updated_llvm"]:
+            row["full_ns"] = row["setup_ns"] + 630
+        trial = self.attempt()
+        self.assertEqual(trial["status"], "unchanged")
+        self.assertIn("unconfirmed targets", trial["reason"])
+        self.assertEqual(trial["metrics"]["throughput"]["status"], "miss")
+        self.assertNotIn("printer", trial)
+
+    def test_missing_paired_support_cannot_publish(self):
+        for row in self.data["updated_llvm"][:2]:
+            row["full_ns"] = row["setup_ns"] + 600
+        trial = self.attempt()
+        self.assertEqual(trial["status"], "unchanged")
+        self.assertEqual(trial["metrics"]["throughput"]["status"], "inconclusive")
+        self.assertNotIn("printer", trial)
 
     def test_slower_reference_cannot_win(self):
         for row in self.data["updated_llvm"]:

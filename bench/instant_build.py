@@ -7,6 +7,7 @@ import sys
 import time
 
 import improve
+from qc_sources import stage_js
 
 DEADLINE = 0
 # Match the argument lists used by tests/run.sh. Both fixtures inspect argv.
@@ -38,12 +39,13 @@ def run(argv, tree, timeout=30):
 
 
 def stage(tree):
+    stage_js(improve.root, tree)
     for folder in ("qc", "tests"):
         shutil.copytree(improve.root / folder, tree / folder)
 
 
 def build_qx(tree, bootstrap):
-    (tree / "target").mkdir()
+    (tree / "target").mkdir(exist_ok=True)
     run([bootstrap, "qx/main.qc", "target/qx"], tree, 45)
 
 
