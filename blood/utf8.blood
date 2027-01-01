@@ -1,0 +1,175 @@
+namespace quench
+
+const LUA_UTF_MAX: i64 = 0x7fffffff
+const UTF_INVALID: str = "invalid UTF-8 code"
+
+// Lua 5.4 permits the original extended UTF-8 range through 0x7fffffff.
+fn lua_escape(mut out: std.bytes.Bytes,value: u32) {
+    if value < 128 { lua_byte(mut out,value.to_u8()); return }
+    let rest = value
+    let mask: u32 = 63
+    let tail: [u8;5] = [0,0,0,0,0]
+    let n: u64 = 0
+    while rest > mask {
+        tail[n] = (128 | (rest & 63)).to_u8()
+        rest = rest >> 6
+        mask = mask >> 1
+        n += 1
+    }
+    lua_byte(mut out,((255-mask*2-1) | rest).to_u8())
+    while n > 0 { n -= 1; lua_byte(mut out,tail[n]) }
+}
+
+fn VM.utf8_library(mut m: VM) -> V fails { Fault } {
+    let lib = m.table()
+    for name in ["char","codepoint","codes","len","offset"] {
+        let key = intern(mut m.pool,name)
+        let f = m.builtin("utf8.$name")
+        m.set(lib,key,f)?
+    }
+    let bytes: [u8;14] = [91,0,45,127,194,45,253,93,91,128,45,191,93,42]
+    let key = intern(mut m.pool,"charpattern")
+    let pattern = intern(mut m.pool,lua_encode(bytes))
+    m.set(lib,key,pattern)?
+    lib
+}
+
+fn VM.utf8_chars(mut m: VM,base: u64,count: u64) -> V fails { Fault } {
+    let out = std.bytes.Bytes.with_capacity(count)
+    for i in base..base+count {
+        let n = m.lua_integer(m.stack[i])?
+        if n < 0 || n > LUA_UTF_MAX { fail Fault { message: "value out of range" } }
+        lua_escape(mut out,n.to_u32())
+    }
+    let .Ok(text) = try std.bytes.Bytes.into_str(move out) else { assert false; return .Nil }
+    intern(mut m.pool,text)
+}
+
+fn continuation(s: [u8],i: u64) -> bool {
+    i < s.len() && s[i] & 0xc0 == 0x80
+}
+
+const UTF_MIN: [i64;6] = [0,0x80,0x800,0x10000,0x200000,0x4000000]
+
+fn utf8_read(s: [u8],i: u64,lax: bool) -> Option<(u64,i64)> {
+    let lead = s[i]
+    if lead < 0x80 { return .Some((i+1,lead.to_i64())) }
+    if lead < 0xc2 || lead > 0xfd { return .None }
+    let mask: u8 = 0x20
+    let tail: u64 = 1
+    while lead & mask != 0 { mask = mask >> 1; tail += 1 }
+    let code = (lead & (mask-1)).to_i64()
+    let end = i+tail+1
+    for j in i+1..end {
+        if !continuation(s,j) { return .None }
+        code = (code << 6) | (s[j] & 0x3f).to_i64()
+    }
+    if code < UTF_MIN[tail] { return .None }
+    if !lax && (code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) { return .None }
+    .Some((end,code))
+}
+
+fn utf8_start(s: [u8],pos: u64) -> u64 {
+    let i = pos
+    while i > 0 && continuation(s,i) { i -= 1 }
+    i
+}
+
+fn utf8_next(s: [u8],pos: u64) -> u64 {
+    let i = pos
+    while continuation(s,i) { i += 1 }
+    i
+}
+
+fn utf8_offset(s: [u8],distance: i64,start: i64) -> V fails { Fault } {
+    if start < 1 || start > s.len().to_i64()+1 { fail Fault { message: "position out of bounds" } }
+    let i = start.to_u64()-1
+    if distance == 0 { return .Num(utf8_start(s,i).to_i64()+1) }
+    if continuation(s,i) { fail Fault { message: "initial position is a continuation byte" } }
+    let n = distance
+    if n > 0 { n -= 1 }
+    while n < 0 && i > 0 { i = utf8_start(s,i-1); n += 1 }
+    while n > 0 && i < s.len() { i = utf8_next(s,i+1); n -= 1 }
+    if n == 0 { .Num(i.to_i64()+1) } else { .Nil }
+}
+
+fn utf8_step(mut stack: Vec<V>,s: [u8],last: i64,lax: bool) -> V fails { Fault } {
+    if last < 0 { return .Results(0) }
+    let i = utf8_next(s,last.to_u64())
+    if i >= s.len() { return .Results(0) }
+    let .Some((end,code)) = utf8_read(s,i,lax) else { fail Fault { message: UTF_INVALID } }
+    if continuation(s,end) { fail Fault { message: UTF_INVALID } }
+    stack.push(.Num(i.to_i64()+1))
+    stack.push(.Num(code))
+    .Results(2)
+}
+
+fn utf8_range(mut stack: Vec<V>,s: [u8],first: i64,last: i64,lax: bool,points: bool) -> V fails { Fault } {
+    if first < 1 || (!points && first > s.len().to_i64()+1) { fail Fault { message: "initial position out of bounds" } }
+    if last > s.len().to_i64() { fail Fault { message: "final position out of bounds" } }
+    if points && last-first >= LUA_MAX_STACK { fail Fault { message: "string slice too long" } }
+    let i = first.to_u64()-1
+    let count: u64 = 0
+    while i < last.to_u64() {
+        let .Some((end,code)) = utf8_read(s,i,lax) else {
+            if points { fail Fault { message: UTF_INVALID } }
+            stack.push(.Nil)
+            stack.push(.Num(i.to_i64()+1))
+            return .Results(2)
+        }
+        if points { stack.push(.Num(code)) }
+        count += 1
+        i = end
+    }
+    if points { .Results(count) } else { .Num(count.to_i64()) }
+}
+
+fn VM.utf_position(m: VM,v: V,size: i64,default_pos: i64) -> i64 fails { Fault } {
+    if v == .Nil { return default_pos }
+    let n = m.lua_integer(v)?
+    if n < 0 { std.num.max(0,size+n+1) } else { n }
+}
+
+fn VM.utf8_codes(mut m: VM,text: u64,lax: bool) -> V fails { Fault } {
+    if continuation(m.utf_bytes,0) { fail Fault { message: UTF_INVALID } }
+    let step = m.builtin(if lax { "utf8.lax" } else { "utf8.strict" })
+    m.stack.push(step)
+    m.stack.push(.Text(text))
+    m.stack.push(.Num(0))
+    .Results(3)
+}
+
+fn VM.utf8_host(mut m: VM,id: u64,base: u64,count: u64) -> V fails { Fault } {
+    if m.pool.ids.keys_view()[id] == "utf8.char" { return m.utf8_chars(base,count)? }
+    if count == 0 { fail Fault { message: "expected string" } }
+    let text = m.string_id(m.stack[base])?
+    // The iterator's control variable is a byte position. Retain the decoded
+    // subject so a linear traversal doesn't decode the full string per step.
+    if m.utf_subject != .Text(text) {
+        m.utf_subject = .Text(text)
+        m.utf_bytes = lua_decode(m.pool.ids.keys_view()[text])
+    }
+    let size = m.utf_bytes.len().to_i64()
+    let a = if count > 1 { m.stack[base+1] } else { V.Nil }
+    let b = if count > 2 { m.stack[base+2] } else { V.Nil }
+    match m.pool.ids.keys_view()[id] {
+        "utf8.codes" => m.utf8_codes(text,truth(a,false,m.pool))?,
+        "utf8.strict" | "utf8.lax" => {
+            let last: i64 = if (try m.lua_integer(a)) is .Ok(n) { n } else { 0 }
+            let lax = m.pool.ids.keys_view()[id] == "utf8.lax"
+            utf8_step(mut m.stack,m.utf_bytes,last,lax)?
+        },
+        "utf8.offset" => {
+            let n = m.lua_integer(a)?
+            let start = m.utf_position(b,size,if n < 0 { size+1 } else { 1 })?
+            utf8_offset(m.utf_bytes,n,start)?
+        },
+        _ => {
+            let points = m.pool.ids.keys_view()[id] == "utf8.codepoint"
+            let first = m.utf_position(a,size,1)?
+            let last = m.utf_position(b,size,if points { first } else { size })?
+            let lax = count > 3 && truth(m.stack[base+3],false,m.pool)
+            utf8_range(mut m.stack,m.utf_bytes,first,last,lax,points)?
+        }
+    }
+}

@@ -2,7 +2,7 @@ namespace quench
 
 @derive(Copy,Eq)
 enum Guest { Lua, Js, Both }
-const BUILTINS: [(str,Guest); 44] = [
+const BUILTINS: [(str,Guest); 45] = [
     ("arg",.Both),("print",.Both),("tonumber",.Lua),("error",.Lua),("assert",.Lua),
     ("setmetatable",.Lua),("math",.Lua),("_VERSION",.Lua),("bit",.Lua),("bit32",.Lua),
     ("load",.Lua),("pcall",.Lua),("xpcall",.Lua),("io",.Lua),("tostring",.Lua),("console",.Js),("window",.Js),
@@ -10,7 +10,7 @@ const BUILTINS: [(str,Guest); 44] = [
     ("RegExp",.Js),("Date",.Js),("parseInt",.Js),("this",.Js),("Array",.Js),
     ("select",.Lua),("table",.Lua),("next",.Lua),("pairs",.Lua),("ipairs",.Lua),
     ("getmetatable",.Lua),("string",.Lua),("rawget",.Lua),("rawset",.Lua),("rawequal",.Lua),
-    ("rawlen",.Lua),("type",.Lua),("collectgarbage",.Lua),("require",.Lua),("debug",.Lua),("_G",.Lua)
+    ("rawlen",.Lua),("type",.Lua),("collectgarbage",.Lua),("require",.Lua),("debug",.Lua),("utf8",.Lua),("_G",.Lua)
 ]
 const ENV_SLOT: u64 = BUILTINS.len()-1
 const CHUNK_ARGS: u64 = 1u64 << BUILTINS.len()
@@ -42,9 +42,10 @@ fn VM.host(mut m: VM, id: u64, base: u64, count: u64) -> V fails { Fault } {
     let a = if count > 0 { m.stack[base] } else { V.Nil }
     let b = if count > 1 { m.stack[base+1] } else { V.Nil }
     if m.pool.ids.keys_view()[id].starts_with("math.") { return m.math_host(id,base,count)? }
+    if m.pool.ids.keys_view()[id].starts_with("utf8.") { return m.utf8_host(id,base,count)? }
     if bit_function(m.pool,.Host(id)) is .Some(op) { return .Num(bit_apply(op,number(a)?,number(b)?)) }
     match m.pool.ids.keys_view()[id] {
-        "next" | "pairs" | "ipairs" | "ipairsaux" | "pack" | "unpack" => m.table_host(id,base,count)?,
+        "next" | "pairs" | "ipairs" | "ipairsaux" | "pack" | "unpack" | "concat" => m.table_host(id,base,count)?,
         "format" => { let s = m.format(base,count)?; intern(mut m.pool,s.clone()) },
         "byte" | "char" | "len" | "sub" | "reverse" | "rep" | "find" | "match" => m.string_host(id,base,count)?,
         "require" => m.require_library(a)?,
@@ -154,7 +155,8 @@ fn init(mut p: Program, args: Vec<str>, offset: u64, jit: bool = false) -> VM fa
             "_G" => m.table(),
             "debug" => m.library(["upvalueid","upvaluejoin"])?,
             "string" => m.string_library()?,
-            "table" => m.library(["pack","unpack"])?,
+            "utf8" => m.utf8_library()?,
+            "table" => m.library(["pack","unpack","concat"])?,
             "_VERSION" => intern(mut m.pool,"Lua 5.4"),
             "bit" | "console" | "window" | "undefined" => .Nil,
             "Math" => {
@@ -206,8 +208,12 @@ fn VM.format(m: VM, base: u64, count: u64) -> str fails { Fault } {
             i += 1
             if i >= m.pool.ids.keys_view()[id].len() || arg >= count { fail Fault { message: "invalid format" } }
             let kind = m.pool.ids.keys_view()[id].byte(i)
-            if kind != 100 && kind != 115 { fail Fault { message: "unsupported format" } }
-            out.push(render(m.pool,m.stack[base+arg]))
+            let value = m.stack[base+arg]
+            match kind {
+                100 | 115 => out.push(render(m.pool,value)),
+                120 => append_hex(mut out,m.lua_integer(value)?.to_u64()),
+                _ => fail Fault { message: "unsupported format" }
+            }
             arg += 1
             start = i+1
         }
@@ -297,7 +303,7 @@ fn root_mask(root: Roots) -> u64 {
             .Environment => BUILTINS[i].1 != .Js,
             .Prototypes => name == "Object" || name == "Array" || name == "String",
             .Loader => name == "load",
-            .Libraries => name == "debug" || name == "string" || name == "math" || name == "table" || name == "io",
+            .Libraries => name == "utf8" || name == "debug" || name == "string" || name == "math" || name == "table" || name == "io",
             .Strings => name == "string"
         }
         if include { mask |= 1u64 << i }
@@ -312,4 +318,11 @@ fn builtin_binding(i: u64,js: bool) -> Option<(u64,u64)> {
     if item.0 == "getmetatable" { mask |= root_mask(.Strings) }
     if item.0 == "require" { mask |= root_mask(.Libraries) }
     .Some((i,mask))
+}
+
+fn append_hex(mut out: str,value: u64) {
+    let digits = "0123456789abcdef"
+    if value >= 16 { append_hex(mut out,value >> 4) }
+    let i = value & 15
+    out.push(digits[i..i+1])
 }

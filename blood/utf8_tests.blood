@@ -1,0 +1,27 @@
+namespace quench
+
+test "Lua utf8 offsets, captures and codepoints agree on byte positions" {
+    provide { Native, std.Unsafe } {
+        let src = "local u=require'utf8' assert(u==utf8) local s=u.char(0,233,128640) print(u.len(s),u.len(s,-4,-4),u.offset(s,0,3),u.offset(s,-1),u.offset(s,4)) for p,c in u.codes(s) do print(p,c,u.codepoint(s,p)) end for c in string.gmatch(s,u.charpattern) do print(#c) end"
+        for planned in [false,true] {
+            assert evaluate(src,false,planned,planned)? == "3\t1\t2\t4\t8\n1\t0\t0\n2\t233\t233\n4\t128640\t128640\n1\n2\n4\n"
+        }
+    }
+}
+
+test "Lua utf8 lax decoding accepts extended sequences but rejects overlong encodings" {
+    provide { Native, std.Unsafe } {
+        let src = "local u=utf8 local s=u.char(0xd800,0x200000,0x7fffffff) print(u.len(s)) print(u.codepoint(s,1,-1,true)) print(u.len('abc\\xc0\\x80',1,-1,true)) for i,c in u.codes(s,true) do print(i,string.format('%x',c)) end"
+        assert evaluate(src,false,true)? == "nil\t1\n55296\t2097152\t2147483647\nnil\t4\n1\td800\n4\t200000\n9\t7fffffff\n"
+    }
+}
+
+test "Lua utf8 distinguishes empty ranges, errors and interrupted sequences" {
+    provide { Native, std.Unsafe } {
+        let src = "local u=utf8 print(select('#',u.codepoint('a',2,1)),u.offset('a',3)) print(u.len('a\\xE3')) local f=u.codes('') print(select('#',f('',math.mininteger)))"
+        assert evaluate(src,false,false)? == "0\tnil\nnil\t2\n0\n"
+        for src in ["utf8.char(-1)","utf8.char(0x80000000)","utf8.offset('é',1,2)","utf8.codepoint('\\u{dfff}')","utf8.codes('\\x80')","for c in utf8.codes('a\\x80') do end"] {
+            assert (try evaluate(src,false,false)).is_err()
+        }
+    }
+}

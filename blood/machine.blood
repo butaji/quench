@@ -80,6 +80,7 @@ struct Frame { body: u32 = 0, snapshot: u64 = 0, renewable: bool = false, expose
 struct VM {
     joins: Map<Upvalue,Address> = Map.new<Upvalue,Address>(),
     protected_depth: u64 = 0,
+    utf_subject: V = .Nil, utf_bytes: std.bytes.Bytes = std.bytes.Bytes.new(),
     matchers: Vec<Matcher> = [],
     layouts: Vec<Layout> = [], static_names: u64 = 0,
     globals: Map<u64,V> = Map.new<u64,V>(),

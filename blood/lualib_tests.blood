@@ -29,3 +29,17 @@ test "Lua table unpack supports sparse endpoints and rejects oversized spans" {
         assert evaluate(src,false,false)? == "nil\t9\n4\tnil\nfalse\n"
     }
 }
+
+test "Lua table concat joins string and numeric entries over selected ranges" {
+    provide { Native, std.Unsafe } {
+        let src = "print(table.concat({'a',2,3.5,'d'})); print(table.concat({1,2,3,4},':',2,3)); print(table.concat({},'-')); print(table.concat({[2]='x',[3]=4},nil,2,3))"
+        assert evaluate(src,false,true)? == "a23.5d\n2:3\n\nx4\n"
+    }
+}
+
+test "Lua table concat uses indexed lookup and rejects invalid entries" {
+    provide { Native, std.Unsafe } {
+        let src = "local t=setmetatable({[1]='a',[3]='c'},{__index={[2]=7}}) print(table.concat(t,'-',1,3)); print(pcall(table.concat,{'a',true}))"
+        assert evaluate(src,false,true)? == "a-7-c\nfalse\tinvalid value (boolean) at index 2 in table for 'concat'\n"
+    }
+}

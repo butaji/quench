@@ -87,6 +87,32 @@ fn VM.unpack_arguments(mut m: VM,obj: V,low: V,high: V) -> V fails { Fault } {
     .Results(count)
 }
 
+fn concat_piece(m: VM,value: V,index: i64) -> str fails { Fault } {
+    if value is .Text(_) || numeric(value) { return render(m.pool,value) }
+    let kind = lua_type(value)
+    fail Fault { message: "invalid value ($kind) at index $index in table for 'concat'" }
+}
+
+fn VM.concat_arguments(mut m: VM,obj: V,separator: V,low: V,high: V) -> V fails { Fault } {
+    let sep = if separator == .Nil { "" } else { concat_piece(m,separator,0)? }
+    let i = object(obj)?
+    let first = if low == .Nil { 1 } else { m.lua_integer(low)? }
+    let last = if high == .Nil { m.length(i).to_i64() } else { m.lua_integer(high)? }
+    let result = ""
+    if first <= last {
+        let index = first
+        while true {
+            if index != first { result.push(sep) }
+            result.push(concat_piece(m,m.get(obj,.Num(index))?,index)?)
+            if index == last { break }
+            // Avoid wrapping the final index in the full signed integer domain.
+            if index == std.i64.MAX { break }
+            index += 1
+        }
+    }
+    intern(mut m.pool,result)
+}
+
 fn VM.table_host(mut m: VM,id: u64,base: u64,count: u64) -> V fails { Fault } {
     if m.pool.ids.keys_view()[id] == "pack" { return m.pack_arguments(base,count)? }
     if count == 0 { fail Fault { message: "missing table argument" } }
@@ -109,6 +135,12 @@ fn VM.table_host(mut m: VM,id: u64,base: u64,count: u64) -> V fails { Fault } {
         "unpack" => {
             let high = if count > 2 { m.stack[base+2] } else { V.Nil }
             return m.unpack_arguments(obj,previous,high)?
+        },
+        "concat" => {
+            let separator = if count > 1 { m.stack[base+1] } else { V.Nil }
+            let low = if count > 2 { m.stack[base+2] } else { V.Nil }
+            let high = if count > 3 { m.stack[base+3] } else { V.Nil }
+            return m.concat_arguments(obj,separator,low,high)?
         },
         _ => { assert false; return .Nil }
     }
