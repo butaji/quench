@@ -523,7 +523,7 @@
 ;; Is P, what the right side has under `prototype`, among those that x comes from?
 (def (js-is (x val) (p val))
   (if (not (table? p)) (js-is-bad)
-    (table? x) (let (m (meta-in x)) (if (= m p) 1 (= m 0) 0 (js-comes-from (meta-of m) p)))
+    (table? x) (let (m (meta-in x)) (if (= m p) 1 (= m 0) 0 (= (facts-say F-NO-SUB p p) 1) 0 (js-comes-from (meta-of m) p)))
     (is-function (kind-of x)) (js-comes-from (meta-of (js-home x)) p)
     0))
 (rare (js-is-bad) (fails "Right-hand side of 'instanceof' is not callable"))
