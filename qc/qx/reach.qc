@@ -188,7 +188,7 @@
       (if (< p (block-behind b))
         (let (to (load4 p 4) from (+ at (need-at p)))
           (case (need-kind p) TO-ADDRESS (reach from (+ d (- (moved-to (+ (table) to)) (need-behind p))))
-            TO-FUNCTION (reach from (if place (+ d (lies-at to)) (fn-code (fn to))))
+            TO-FUNCTION (do (ensure-fn-num to) (reach from (if place (+ d (lies-at to)) (fn-code (fn to)))))
             TO-WHOLE (store8 from 0 (+ (load8 from 0) (- (moved-to (+ (table) to)) (+ (table) to))))
             TO-OFFSET
               (let (n (- (moved-to (+ (table) to)) (+ (table) TABLE)) w (load4 from 0))

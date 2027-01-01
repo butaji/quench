@@ -181,7 +181,7 @@
       (or (>= i rows)
         (let (r (its-row i) op (row-op r) g (callee r))
           (and (!= op 10) (!= op 12) (!= op 14)
-               (or (not g) (& (fn-notes (fn g)) STILL) (= g (load8 PRINTED-ID 0)) (throws-after? (+ i 1) rows))
+               (or (not g) (do (ensure-fn-num g) (& (fn-notes (fn g)) STILL)) (= g (load8 PRINTED-ID 0)) (throws-after? (+ i 1) rows))
                (go (+ i 1))))))))
 
 ;; A plain copy is read at its source while that stays put, and needs no row at all if it does for as long as the copy is read (+ BIT 30).
@@ -627,7 +627,7 @@
     (if (not tail) (to-memory d))
     (if (not tail) (reload-fixed))
     (if (>= op FIRST-OWN)
-        (let (n (fn-params (fn op)))
+        (let (n (do (ensure-fn-num op) (fn-params (fn op))))
           (if tail (jump-near op) (stepped call-near op))
           (if (> n 0) (passed-over (row-a r) (argument-place 0) ARGUMENT-BITS))
           (if (> n 1) (passed-over (row-b r) (argument-place 1) ARGUMENT-BITS))
@@ -907,7 +907,7 @@
 (def (same-ret? g v)
   (and (> g 0)
     (or (and (= g (load8 PRINTED-ID 0)) (> (load8 RET-KIND 0) 0))
-        (and (fixed v) (!= (constant-of v) 0) (= (fn-lo (fn g)) (constant-of v)) (= (fn-hi (fn g)) (constant-of v))))))
+        (and (fixed v) (!= (constant-of v) 0) (do (ensure-fn-num g) (and (= (fn-lo (fn g)) (constant-of v)) (= (fn-hi (fn g)) (constant-of v))))))))
 (closed (tail-call-at i v stop)
   (let (framed (load8 FRAMED 0))
     (if (> (load8 FRESH-BYTES 0) (if framed 8 0)) -1
@@ -1609,8 +1609,8 @@
       (let (r (row-at (fn-rows f) i) op (row-op r)
             v (if (= op 0) (load8 (+ (fn-constants f) (* 8 (pool-place r))) 0) (and (= op 24) (fixed (row-a r)) (fixed (row-b r))) (+ (constant-of (row-a r)) (constant-of (row-b r))) 0)
             k (- v (fn FIRST-OWN)))
-        (if (u< k (* FN (- (made) FIRST-OWN))) (let (g (+ FIRST-OWN (/ k FN)) to (fn g)) (if (or (fn-count to) (fn-code to)) (needs b 0 TO-VALUE g)))   ; the place where records begin names nobody
-          (and (u< (- v FIRST-OWN) (- limit FIRST-OWN)) (if source (and (fn-rows (fn v)) (not (fn-facts (fn v)))) (or (& (fn-notes (fn v)) VALUE) (entry-only? (fn v)))) (or (load1 (reg-at (row-d r)) 23) (& (fn-notes (fn v)) FAMILY))) (needs b 0 TO-VALUE v))
+        (if (u< k (* FN (- (made) FIRST-OWN))) (let (g (+ FIRST-OWN (/ k FN)) to (fn g)) (do (ensure-fn-num g) (if (or (fn-count to) (fn-code to)) (needs b 0 TO-VALUE g))))   ; the place where records begin names nobody
+          (and (u< (- v FIRST-OWN) (- limit FIRST-OWN)) (do (ensure-fn-num v) (if source (and (fn-rows (fn v)) (not (fn-facts (fn v)))) (or (& (fn-notes (fn v)) VALUE) (entry-only? (fn v))))) (or (load1 (reg-at (row-d r)) 23) (& (fn-notes (fn v)) FAMILY))) (needs b 0 TO-VALUE v))
         (go (+ i 1))))))
 
 ;; Calls stay with their block until its final placement.
