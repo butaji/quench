@@ -8,7 +8,7 @@
 (rare (js-add-str (a val) (b val)) val (if JS (str-join (js-text a 0) (js-text b 0)) (val 0)))
 (rare (js-times-float a b) val (if JS (num-val (f* (float a) (float b))) (val 0)))
 (rare (js-mod-other (a val) (b val)) val (if JS (num-val (rest-of (as-float a) (as-float b))) (val 0)))
-(ahead (js-mixed op (a val) (b val)) val (let (x (as-fraction a) y (as-fraction b)) (num-val (case op 0 (f+ x y) 1 (f* x y) (f- x y)))))
+(rare (js-mixed op (a val) (b val)) val (let (x (as-fraction a) y (as-fraction b)) (num-val (case op 0 (f+ x y) 1 (f* x y) (f- x y)))))
 (ahead (js-add-other (a val) (b val)) val (if (and (str? a) (str? b)) (str-join a b) (or (str? a) (str? b)) (js-add-str a b) (js-mixed 0 a b)))
 ;; Where nobody can see the form of a and b, one question answers for both: what is no float gives no number (NaN), and so does the result.
 (def (unseen? (a val) (b val)) (if (form-asked OF-FORMLESS a) 1 (form-asked OF-FORMLESS b) (float? a) 0))
@@ -52,8 +52,9 @@
     (ints? a b) (num-val (f/ (float (int-of a)) (float (int-of b))))
     (arith A-DIV a b)))
 (def (lua-mod (a val) (b val)) val
-  (if (and (ints? a b) (> (int-of b) 0) (or (not JS) (>= (int-of a) 0)))
-    (int-val (mod-of (int-of a) (int-of b)))
+  (if (and (ints? a b) (> (int-of b) 0))
+    (if (or (not JS) (>= (int-of a) 0)) (int-word (mod-of (int-of a) (int-of b)))
+      (let (r (% (int-of a) (int-of b))) (if (= r 0) (js-mod-other a b) (int-word r))))
     JS (js-mod-other a b)
     (arith A-MOD a b)))
 (def (lua-pow (a val) (b val)) val (arith A-POW a b))

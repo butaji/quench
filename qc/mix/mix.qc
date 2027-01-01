@@ -5,6 +5,7 @@
 ;; Everything mix believes is written through `note!`, so a way, or a trial that didn't pay, is taken back in one step.
 (use "core/bounds.qc")
 (use "qx/blocks.qc")
+(use "core/terms.qc")
 (use "mix/rules.qc")
 (use "mix/examples.qc")
 ;; TRAIL: address and old value of everything that was noted.
@@ -479,7 +480,7 @@
             (or (whole base) (whole b) (not (or (< (+ h n -1) bl) (< (+ bh m -1) l))))))))))
 (def (apart-kinds x p y q) (let (j (kind-at x p) k (kind-at y q)) (and j k (!= j k))))
 ;; Is x + p an element of what y holds, behind its first Q bytes?
-(def (same-kind? x y) (or (= x y) (and (= (kind x) VAL) (= (kind y) VAL) (let (k (kind-at x 0)) (and k (= k (kind-at y 0)))))))
+(def (same-kind? x y) (or (= x y) (and (= (kind x) VAL) (= (kind y) VAL))))
 (def (behind-it x p y q)
   (and (!= x NONE) (!= y NONE) (= (made-op x) 24)
        (let (a (made-a x) b (made-b x) i (if (same-kind? (holder a) y) b (same-kind? (holder b) y) a NONE)) (and (!= i NONE) (>= (+ (at-least i) p) q)))))
@@ -605,9 +606,9 @@
 (def (apply-write-summary w t i)
   (do (if (& w 2) (moves))
       (let (size (<< 1 (& (>> w 6) 3)) off (>>> w 16))
-        (if (& w 4) (overwritten NONE off size)
+        (if (& w 4) (overwritten NONE off size 0)
           (let (arg (simple (argument t i (& (>> w 3) 7))))
-            (overwritten (base-of arg) (+ (added-of arg) off) size))))))
+            (overwritten (base-of arg) (+ (added-of arg) off) size 0))))))
 ;; The way behind a rare call gets again what stands in objects, so that the usual way, where it comes back, still has it.
 (def (restored notes what)
   (let (from (first-entry) end (load8 ENTRY-COUNT 0) work (load8 WORK 0))
@@ -645,12 +646,15 @@
       (if (< i end)
         (let (e (entry i) b (load8 e 8) op (load8 e 24))
           (do (if (and (load8 e 0) (or (< op 16) (and (= op 19) (if (= b NONE) (or (a-room (load8 e 16)) (not (and (load8 e 32) (non-address? (- (load8 e 32) 1))))) (and (load8 e 16) (not (and (load8 e 32) (non-address? (- (load8 e 32) 1))))))) (if (= b NONE) (a-room (load8 e 16)) (!= (kind b) VAL)))) (note! e 0)) (go (+ i 1))))))))
-(def (overwritten base off n)
+(def (overwritten base off n as)
   (let (from (first-entry) stop (entry from))
     (note! FLOOR from)
     (rec go (e (entry (- (load8 ENTRY-COUNT 0) 1)))
       (if (>= e stop)
-        (do (if (and (load8 e 0) (> (load8 e 24) 2) (meets base off n e)) (note! e 0))
+        (do (if (and (load8 e 0) (> (load8 e 24) 2)
+                     (not (and (= as 39) (= (load8 e 24) 19) (= (load8 e 16) 8) (!= (load8 e 8) NONE) (= (kind (load8 e 8)) VAL)))
+                     (meets base off n e))
+              (note! e 0))
             (go (- e 64)))))))
 ;; The program's own memory up to its rooms never changes, except for the globals in the table gap and a few words of its table: where a function's code is (24) and how hot it is (44),
 ;; and in record 0 what is free (8) and the innermost catch (16). OBJECTS: where those begin that a finished program starts from, and their end.
@@ -1005,7 +1009,7 @@
       (do
         (put-memory op v (place-of-base a base) at)
         (let (beside (if (= op 22) (contained base (^ at 4) 18 19) 0))
-          (overwritten base at (size op))
+          (overwritten base at (size op) as)
           (if beside (remember base (^ at 4) 18 (- beside 1))))
         (if e (do (note! e 1) (note! (+ e 32) (+ stored 1)) (if (= as 39) (holds! (>> (- e ENTRIES) 6) stored)))
           (remember base at as stored))))))
@@ -1700,7 +1704,7 @@
           (= op 12) (do (forget-all) (put-call t 0 r 12 0))
           (= op 14) (let (f (value-of t a) x (written-as (value-of t b) VAL)) (forget-all) (put op new f x))
           (= op 52) (let (x (value-of t a))
-                      (if (and (load8 t 40) (known x)) (do (note! (+ t 40) (| LOWEST (load8 t 40))) (local-frame new (lo x)))
+                      (if (and (load8 t 40) (known x)) (do (if (load8 BOUND 0) (note! (+ t 40) (| LOWEST (load8 t 40)))) (local-frame new (lo x)))
                           (load8 t 40) (wrong "dynamic frame in static function\n")
                           (put op new x 0)))
           (put op new 0 0))
@@ -1876,6 +1880,9 @@
 (def (counts-known? t i)
   (let (r (source t i) op (row-op r)) (if (< op 2) (counts-known? t (+ i 1)) (and (= op 37) (or (known (value-of t (row-a r))) (known (value-of t (row-b r))))))))
 (def UNROLLED-ROUNDS 10)
+;; What reads the terms of a rule is static: its loops go on as long as there are terms.
+(def TERMS HIGHEST)
+(def (reads-terms? t) (= (load8 t 40) TERMS))
 (def ALL-ROUNDS -2)
 (def BEFORE-VISITS BEFORE-REGS)  ; ALL-ROUNDS has no loop registers. real-loop skips it.
 (def (all-rounds t place from to until end)
@@ -1888,7 +1895,7 @@
     (store8 l 0 place) (store8 l 8 t) (store8 l 24 k) (store8 l 40 outer) (store8 l 224 from) (store8 l 232 to) (store8 l 264 ALL-ROUNDS) (store8 l SETTLED (settled-around))
     (store8 l BEFORE-VISITS (load8 ROWS-DONE 0))
     (written t from to to k)
-    (store8 LIMIT 0 (min limit (+ work (if (and (load8 t 40) (load8 WITNESS 0)) MOST-LOOP-ROWS MOST-ROUND))))
+    (store8 LIMIT 0 (if (reads-terms? t) limit (min limit (+ work (if (and (load8 t 40) (load8 WITNESS 0)) MOST-LOOP-ROWS MOST-ROUND)))))
     (store8 LOOPS 0 l)
     (next-round t l)
     (store8 LIMIT 0 limit) (store8 LOOPS 0 outer)
@@ -1903,7 +1910,7 @@
     (walk t from to (rest 0 (load8 l 24) 0 t 0 0 0))
     (if (load8 TOO-MANY 0) 0
       ;; Allow one full call per loop row. Discarded work still counts against another round.
-      (and (load8 k 16) (or (= n UNROLLED-ROUNDS)
+      (and (load8 k 16) (not (reads-terms? t)) (or (= n UNROLLED-ROUNDS)
                            (> (- (load8 ROWS-DONE 0) (load8 l BEFORE-VISITS)) (* MOST-LOOP-ROWS MOST-ENTERED))))
         (do (store8 TOO-MANY 0 1) 0)
       (go-on k t (load8 l 0) (+ to 1) 0))))
@@ -1930,7 +1937,7 @@
       (go-on k t next until end))
     (let (l (load8 LOOPS 0)) (and l (= (load8 l 264) ALL-ROUNDS) (= (load8 l 0) place) (= (load8 l 8) t))) (next-round t (load8 LOOPS 0))
     ;; A fact walk has no code to unroll. Join the rounds once here.
-    (and (not g) (>= place 0) (or (load8 UNHURRIED 0) (and (not (load8 t 40)) (load8 BOUND 0) (counts-known? t (+ place 1)))) (not (load8 PROVING 0)) (all-rounds t place from to until end)) 0
+    (and (not g) (>= place 0) (or (reads-terms? t) (load8 UNHURRIED 0) (and (not (load8 t 40)) (load8 BOUND 0) (counts-known? t (+ place 1)))) (not (load8 PROVING 0)) (all-rounds t place from to until end)) 0
     (and (not g) (>= place 0) (load8 WITNESS 0) (not (load8 t 40)) (by-itself? t place to)) (first-round t place from to until end)
     (let (around-it (settled-around) was (load8 SKIPPED 0) held (load8 BELIEF-AT 0) beliefs (believed (if (load8 t 40) (+ (pointer (lo (value-of t 0))) (if g 1 0) (rec go (l (load8 LOOPS 0)) (if (not l) 0 (and (load8 l 208) (load8 l 216)) 2 (go (load8 l 40))))) 0)) l (space LOOP-HEAD) outer (load8 LOOPS 0) before-it (moves-on 0) mark (trail) learned (load8 SAID-AT 0) before (rows) work (load8 WORK 0) registers (load8 REGISTERS 0) pool (load8 POOL-COUNT 0) arrived (load8 ARRIVED-AT 0))
       (store8 l 248 0) (store8 l 264 0) (store8 l BEFORE-REGS registers) (store8 l SETTLED (if (= (load8 BELIEF-AT 0) held) around-it 0)) (store8 l HOLDS-LOOPS 0) (if (real-loop) (store8 (real-loop) HOLDS-LOOPS 1)) (store8 l 256 (- (load8 LAST-LIMIT 0) 1))
@@ -2109,7 +2116,7 @@
       (if (and direct (< bound 0)) 2
         (or (= k n) (and better (not bound))) better
         (let (v (argument t i k) p (+ (fn-facts f) (* k FACT)) b (param-range f k))
-          (if (and bound (or (= (+ v 1) bound) (slots v) (and direct (known v) (frozen (lo v))))) 2
+          (if (and bound (or (= (+ v 1) bound) (slots v) (and direct (known v) (frozen (lo v)) (or (load8 BOUND 0) (not (& (fn-notes f) RARE)))))) 2
             (go (+ k 1) (or better (and (fn-rows f) (fact-uses p) (or (formed v) (< (being v) 0) (> (lo v) (fact-lo b)) (< (hi v) (fact-hi b))))))))))))
 ;; A recursive call can unfold while its static cursor advances inside
 ;; the immutable program. Stop on a repeated or backwards cursor.
@@ -2323,6 +2330,12 @@
     (if (> regs REGISTER-BUDGET) (over-budget "mix function, registers, limit\n" n regs REGISTER-BUDGET))
     (if (load8 COST-FD 0) (record-cost event n (load8 ROWS-DONE 0) rows regs))))
 (room MIX-CYCLE 65536)
+;; What the terms of a rule name is called where they are read, so it is mixed first.
+(def (terms-mixed at end)
+  (if (< at end)
+    (let (w (load8 at 0) g (term-number w))
+      (do (if (and (= (term-kind w) TERM-FUNCTION) (= (load1 (+ MIX-CYCLE g) 0) 0)) (mixed g))
+          (terms-mixed (+ at 8) end)))))
 (def (mixed n)
   (let (f (fn n))
     (if (and (not (& (fn-notes f) VISITED)) (= (load1 (+ MIX-CYCLE n) 0) 0))
@@ -2338,7 +2351,9 @@
                               (if (= (load1 (+ MIX-CYCLE g) 0) 1) (go (+ i 1) 1)
                                 (do (mixed g) (go (+ i 1) cyc))))
                           (go (+ i 1) cyc))))))
+          (if (rule? f) (let (at (pointer (load8 (fn-constants f) 0))) (terms-mixed (+ at 8) (behind-term at))))
           (residual f f 0 0)
+          (store4 f 44 0)
           (store1 (+ MIX-CYCLE n) 0 (if cyc 3 2))
           (mix-cost 1 n f))))))
 
@@ -2394,7 +2409,7 @@
     (if bound (store8 cells 0 (+ (const value (fact-kind (fn-facts f))) 1)))
     (store8 t 0 f) (store8 t 8 cells) (store8 t 16 (space 8)) (store8 t 24 0)
     (store8 (load8 t 16) 0 0)
-    (store8 t 56 0) (store8 t 40 (if bound (load8 cells 0) 0)) (store8 t 48 (= (& (fn-notes f) MEMBER) MEMBER))
+    (store8 t 56 0) (store8 t 40 (if bound (load8 cells 0) (rule? f) TERMS 0)) (store8 t 48 (= (& (fn-notes f) MEMBER) MEMBER))
     (if (load8 FORMS 0) (rec go (i 0) (if (< i (fn-params f)) (let (x (load8 (+ cells (* 8 i)) 0)) (do (if (and x (not (formed (- x 1))) (not (known (- x 1)))) (said (- x 1))) (go (+ i 1)))))))
     (enter t))
   (undo 0)

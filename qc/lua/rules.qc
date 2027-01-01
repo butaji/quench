@@ -530,6 +530,8 @@
     (let (n (int48 b) bytes (+ 16 (<< n 3)) l (allocate K-ARRAY 2 bytes bytes))
       (store8 l 8 n)
       (rec go (i 1) (if (<= i n) (do (store8 (+ (int l) (<< i 3)) 8 v) (go (+ i 1)))))
+      (if (facts-say F-WALKS (val 0) (val 0))
+        (let (f (load8 FUEL 0)) (if (< f -2) (store8 FUEL 0 (min -2 (+ f n))))))
       (list-set t l) (val 0))
     (first-filling b t (int-word 1))))
 (def (first-filling (b val) (t val) (a val)) val

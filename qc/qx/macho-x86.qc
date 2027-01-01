@@ -37,6 +37,7 @@
         (>= p end) (let (at (whole-loops bad free)) (do (rec skip (q p) (if (< q (free-line at)) (do (store1 q 0 1) (skip (+ q 1))))) (store8 FREE-FROM 0 (+ at (<< n 4))) at))
         (go (+ p 1) (if (and (load1 p 0) (or k (not (splits? bad (<< (- p FREE-LINES) 4))))) (+ k 1) 0))))))
 ;; What comes now fills no hole that is left in front.
+(def (start-placed) 0)
 (def (holes-left) (store8 FREE-START 0 (free-line (load8 FREE-FROM 0))))
 (def (other-segment) (let (at (+ (pages (load8 FREE-FROM 0)) PAGE)) (do (store8 FREE-FROM 0 at) (holes-left) at)))
 ;; Tiny sequential byte emitter for the x86-64 Mach-O entry stub.
@@ -62,8 +63,7 @@
         (do (rec go (i (>> (+ head-bytes 15) 4)) (if (< (<< i 4) (+ PAGE table-bytes)) (do (let (f (+ shared (- (& (<< i 4) (- 0 FN)) PAGE))) (store1 (+ FREE-LINES i) 0 (or (< (<< i 4) PAGE) (= (| (load8 f 0) (load8 f 24)) 0)))) (go (+ i 1)))))
             (store8 shared 48 (place-items start end object-bytes)) (store8 shared 56 (moved-to start)) (place-items memory gap text-bytes) (place-items after start object-bytes)))
       (let (data (- (load8 FREE-FROM 0) from) code (+ (load8 FREE-FROM 0) (if open 0 PAGE)) entry 1024
-            entry-dummy (do (store8 FREE-FROM 0 code) (holes-left) (room-in-file 48 0)))
-        (place-code)
+            entry-dummy (do (store8 FREE-FROM 0 code) (holes-left) (room-in-file 48 0) (place-code)))
         (rec go (n FIRST-OWN) (if (< n (made)) (do (if (or open (entry-needed n)) (store8 (record-in shared n) 24 (lies-at n))) (go (+ n 1)))))
         (let (code-size (- (load8 FREE-FROM 0) code) free (pages (load8 FREE-FROM 0))
               payload-off PAGE

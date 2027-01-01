@@ -51,7 +51,9 @@ runs the adjacent `quench aot FILE.lua OUT`.
 
 `target/quench` runs both Lua and JavaScript front-ends (selected by `.js`/`.mjs`/`.cjs` extension).
 Both frontends use the same expression parser, register and scope management, closures, object storage,
-collector, interpreter, specialization and code generation. [JS rules](qc/js/syntax.qc) select the
+collector, interpreter, specialization and code generation. [Lua](qc/lua/grammar.qc) and [JS](qc/js/grammar.qc)
+are each one grammar written as data: words with their strength, and a rule for each part of a program. One small
+[reader](qc/grammar/read.qc) says what a rule does, and mix makes each parser from the two. The JS side has the
 tokens, operations and small library needed for the [examples](tests/basic.js).
 
 ```sh

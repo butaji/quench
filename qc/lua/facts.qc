@@ -216,7 +216,7 @@
 (def INDEX-LINE (- (<< 1 (- LINE-SHIFT 3)) HALF))
 (def (upper-step low old high)
   (if (and (< low old) (< high 0) (> old (- 0 HALF)) (= high (+ old 1)))
-    (if (>= old INDEX-LINE) -1 (+ old old HALF 1)) high))
+    (if (>= old INDEX-LINE) high (+ old old HALF 1)) high))
 ;; Nothing stands right above the whole numbers: who joins it keeps what else is known.
 ;; Its neighbour joins a single one as it is: `true` stands next to `false`, whichever came first.
 (closed (join-bounds! p l h s widen)
@@ -241,7 +241,10 @@
       (if (>= i (fn-count (fn n))) (go (+ n 1) 1)
         (let (r (row-at (fn-rows (fn n)) i) k (- r ROW) op (row-op r))
           (if (and (= (row-op k) O-CONST) (or (and (>= op lua-eq) (<= op lua-le)) (= op lua-band)) (or (= (row-a r) (row-d k)) (= (row-b r) (row-d k))))
-            (store8 (own 8) 0 (row-constant (fn n) (- i 1))))
+            (store8 (own 8) 0 (row-constant (fn n) (- i 1)))
+            (= op lua-for-first)
+              (let (at (last-put (fn n) (row-a r) r))
+                (if (and at (= (row-op at) O-CONST)) (store8 (own 8) 0 (load8 (+ (fn-constants (fn n)) (* 8 (pool-place at))) 0)))))
           (go n (+ i 1))))))
   (store8 THRESHOLDS 8 (own 0))
   (order-bounds (load8 THRESHOLDS 0) (own 0) LOWEST))
