@@ -37,6 +37,17 @@
 ;; What the builder holds as a text of its own.
 (def (text-done (out val)) val (str-part out 0 (str-len out)))
 (closed (append-all (out val) (s val)) val (append-text out s 0 (str-len s)))
+;; What every run asks for by its number stands with the library, whose records it reads too.
+;; The stack has no room left. Any other bad address is a fault of ours. What may not stop halfway (`collect`, `compile-live`) asks for its room first.
+(def STACK-SIZE (<< 1 26))
+(room STACK-TOP 8)
+(closed (overflowed signal info)
+  (let (addr (load8 info 16)
+        base (if (or (= (load8 THREAD 0) 0) (= (load8 THREAD 0) MAIN-THREAD)) (load8 STACK-TOP 0) (load8 THREAD 0)))
+    (if (or (u< (- (+ base STACK-SIZE) addr) (* 3 STACK-SIZE))
+            (u< (- (+ (load8 HEAP 32) (* 2 STACK-SIZE)) addr) (* 4 STACK-SIZE)))
+      (throw (loadv ROOTS R-OVERFLOW)) (sys 231 139))))
+(closed (run-app (l val)) val (do (lua-call-list (loadv ROOTS R-MAIN) l) (val TRUE)))
 (closed (lib-print (f val) (l val)) val
   (let (n (list-count l) line (rec go (i 0 s (text-buffer))
         (if (= i n) (append-all s (letter 10)) (go (+ i 1) (append-all (if i (append-all s (letter (if JS 32 9))) s) (if JS (js-text (list-at l i) 1) (shown (list-at l i))))))))
@@ -412,7 +423,6 @@
                 (survivors start (vals)))
             (do (fixed-objects objects end) start)))
       (spaces! at SPACE-SIZE start start FIRST-BUDGET 0) (store8 HEAP 0 free) 0)))
-(closed (run-app (l val)) val (do (lua-call-list (loadv ROOTS R-MAIN) l) (val TRUE)))
 ;; A finished program reads only the pages that it needs.
 (closed (app sp) (let (from (& (load8 (fn 0) 56) (- 0 PAGE)) end (load8 (fn 0) 8)) (do (resumed 0) (if (> (- end from) AROUND) (pages-alone (pointer from) end)) (lua-main sp 0 run-app))))
 ;; The names that rules of the language look for often are at hand and have their homes.
@@ -452,15 +462,6 @@
 (rare (c-text p) val (str-of p (rec go (n 0) (if (load1 (+ p n) 0) (go (+ n 1)) n))))
 ;; The main function of a chunk, number f.
 (rare (main-closure f) val (if (telling?) (told-closure) (let (c (lua-closure f 1)) (do (store8 c (up-word 0) (loadv ROOTS R-GLOBALS)) c))))
-;; The stack has no room left. Any other bad address is a fault of ours. What may not stop halfway (`collect`, `compile-live`) asks for its room first.
-(def STACK-SIZE (<< 1 26))
-(room STACK-TOP 8)
-(closed (overflowed signal info)
-  (let (addr (load8 info 16)
-        base (if (or (= (load8 THREAD 0) 0) (= (load8 THREAD 0) MAIN-THREAD)) (load8 STACK-TOP 0) (load8 THREAD 0)))
-    (if (or (u< (- (+ base STACK-SIZE) addr) (* 3 STACK-SIZE))
-            (u< (- (+ (load8 HEAP 32) (* 2 STACK-SIZE)) addr) (* 4 STACK-SIZE)))
-      (throw (loadv ROOTS R-OVERFLOW)) (sys 231 139))))
 ;; The name is argument zero. Only the remaining arguments go to the chunk.
 (closed (lua-main sp at run)
   (let (name (c-text (load8 (+ sp 8 (* 8 at)) 0)) n (- (load8 sp 0) at 1) l (fixed-list n) t (loadv ROOTS R-ARG))
