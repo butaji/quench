@@ -136,7 +136,7 @@
 (def (push-at (a val) (v val) known) val
   (let (k (js-length))
     (if known
-      (let (n (max 0 (js-integer (field-at a k known))) next (int-word (+ n 1)))
+      (let (n (max (js-integer (field-at a k known)) 0) next (int-word (+ n 1)))
         (do (raw-set a (int-word n) v) (put-slot a known next) next))
       (let (l0 (layout-of a) p (checked-place l0 k)
             old (slot-get (slot-or-hash a k p))
