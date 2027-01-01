@@ -393,13 +393,6 @@
         (let (op (row-op (lane-row j)))
           (if (and (= op 7) (not (leaves-so? (way-at j)))) 0
             (go (+ j 1) (or stayed (and (= op 2) (round? (+ (* 2 j) 1))) (and (= op 3) (round? (+ (* 2 (lane-if j)) 2)))))))))))
-;; True if a pure loop-local write can be skipped over between two consecutive lanes-stay checks.
-(def (pure-lane-temp? r i)
-  (let (op (row-op r) d (row-d r))
-    (and (or (= op 0) (= op 1) (= op 24) (= op 25) (= op 26) (u< (- op 29) 10) (u< (- op 45) 3))
-         (not (parts? d i (parting-at i)))
-         (> (load4 (life d) 0) (load8 LANE-LOOP 0))
-         (<= (load4 (life d) 4) (load8 LANE-LOOP 8)))))
 (closed (print-lanes f begin)
   (store8 LANE-FN 0 f)
   (bool-find f)
@@ -437,7 +430,7 @@
                       (if (= m 0) (lanes-on w i FROM-START))))
                   (go (- i 1) 0))
             (if (and (writes op) (wide-of (row-d r)))
-              (do (lane-write r i) (go (- i 1) (and tested (pure-lane-temp? r i))))
+              (do (lane-write r i) (go (- i 1) 0))
               (go (- i 1) tested))))))
     (lanes-end)
     (label-here begin)))
