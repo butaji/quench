@@ -318,7 +318,6 @@
         (seen-at run 40)
         (let (other (load8 OTHER-MAIN 0)) (if other (do (store8 OTHER-MAIN 0 0) (go (+ run RUN) other)))))))
 
-
 ;; When a loop rotates a boolean test whose one way sets the true flag and the
 ;; other sets false, both meet before a test of that flag. Skip setting true on
 ;; the continuing way: the loop test already guarantees it.
@@ -395,7 +394,6 @@
                     (if (!= done (+ p 12))
                       (store4 (+ p 12) 0 (| 0x14000000 (& (/ (- done (+ p 12)) 4) 0x3ffffff)))))))))
           (go (+ p 4)))))))
-
 
 ;; A back edge that continues only within a limit has just checked the same
 ;; bound that the loop starts by checking. Go straight to the body on that edge.
@@ -678,201 +676,7 @@
       (= (& w 0xff000010) 0x54000000)
       (= (& w 0x7e000000) 0x34000000)
       (= (& w 0x7e000000) 0x36000000)))
-(def (pc-word? w)
-  (or (= (& w 0xff000000) 0x58000000) (= (& w 0xff000000) 0x5c000000)
-      (= (& w 0xff000000) 0x18000000) (= (& w 0xff000000) 0x98000000)
-      (= (& w 0xff000000) 0xd8000000)))
-(def (no-control? w)
-  (and (not (branch-word? w)) (not (pc-word? w))
-       (!= w 0xd65f03c0) (!= w 0xd61f0000) (!= w 0xd63f0000)))
-;; End of a counted loop: add idx, 1; cmp idx, limit; b.lt head.
-;; When the body doesn't read idx elsewhere, count down so each round ends
-;; with subs and one branch; put the final value back when the loop is done.
-(def (uses-idx? w idx)
-  (if (branch-word? w)
-      (if (or (= (& w 0x7e000000) 0x34000000) (= (& w 0x7e000000) 0x36000000)) (= (& w 31) idx) 0)
-    (= (>> w 24) 0x1e) 0
-    (if (pc-word? w) 1
-      (or (= (& w 31) idx) (= (& (>> w 5) 31) idx)
-          (= (& (>> w 10) 31) idx) (= (& (>> w 16) 31) idx)))))
-;; Only the fallthrough restores the final counter. An early exit would
-;; expose the number of rounds remaining instead of the current index.
-(def (body-clean q lo stop idx)
-  (if (>= q stop) 1
-    (let (w (load4 q 0))
-      (and (not (uses-idx? w idx))
-           (or (no-control? w)
-               (and (branch-word? w) (!= (& w 0xfc000000) 0x94000000)
-                    (let (to (branch-target q w)) (and (>= to lo) (<= to stop)))))
-           (body-clean (+ q 4) lo stop idx)))))
-(def (find-movz p lo idx)
-  (if (< p lo) -1
-    (let (w (load4 p 0))
-      (if (and (= (& w 0xffe0001f) (| 0xd2800000 idx))) p (find-movz (- p 4) lo idx)))))
-(def (guard-target q end idx limit)
-  (if (>= q end) -1
-    (let (w (load4 q 0))
-      (if (uses-idx? w idx)
-        (if (and (= w (| 0xf100001f (<< limit 10) (<< idx 5)))
-                 (< (+ q 4) end)
-                 (let (wb (load4 (+ q 4) 0))
-                   (and (= (& wb 0xff000010) 0x54000000) (or (= (& wb 15) 10) (= (& wb 15) 12)))))
-          q
-          -2)
-        (guard-target (+ q 4) end idx limit)))))
-(def (patch-guard q idx cc)
-  (do (store4 q 0 (| 0xf100001f (<< idx 5)))
-      (store4 (+ q 4) 0 (| (& (load4 (+ q 4) 0) 0xfffffff0) cc))
-      0))
-;; A counted loop ends in add idx,1; cmp idx,limit; b.lt/le head.
-;; Only decode the bound and search the body when all three instructions match.
-(closed (fold-counted at size)
-  (let (end (+ at size))
-    (rec go (p (+ at 8))
-      (if (<= (+ p 12) end)
-        (let (w (load4 p 0) idx (& w 31))
-          (if (and (< idx 31) (= w (| 0x91000400 (<< idx 5) idx)))
-            (let (cmp (load4 p 4) jump (load4 p 8) cond (& jump 15))
-              (if (and (= (& cmp 0xffc003ff) (| 0xf100001f (<< idx 5)))
-                       (= (& jump 0xff000010) 0x54000000) (or (= cond 11) (= cond 13)))
-                (let (to (branch-target (+ p 8) jump))
-                  (if (and (>= to at) (< to p))
-                    (fold-counter at end p idx (& (>> cmp 10) 4095) cond to))))))
-          (go (+ p 4)))))))
-(closed (fold-counter at end p idx lim cond to)
-  (let (mv (find-movz (- to 4) (max at (- to 96)) idx))
-    (if (>= mv 0)
-      (let (start (& (>> (load4 mv 0) 5) 65535) final (+ lim (= cond 13)) count (- final start)
-            gq (guard-target (+ mv 4) to idx lim))
-        (if (and (> count 0) (>= gq -1) (or (= gq -1) (> (branch-target (+ gq 4) (load4 gq 4)) p)))
-          (if (body-clean to to p idx)
-            (do
-              (store4 mv 0 (| (& (load4 mv 0) 0xffe0001f) (<< count 5)))
-              (if (>= gq 0) (patch-guard gq idx 13))
-              (store4 p 0 (| 0xf1000400 (<< idx 5) idx))
-              (store4 p 4 (| 0x54000001 (<< (& (/ (- to (+ p 4)) 4) 0x7ffff) 5)))
-              (store4 p 8 (| 0xd2800000 (<< final 5) idx)))
-            (let (q (scan-idx-body to p to p (+ p 8) idx -2))
-              (if (>= q 0)
-                (let (aw (load4 q 0) bw (load4 q 4) tmp (& aw 31) base (& (>> aw 5) 31)
-                      k (& (>> aw 10) 63) off (mem-offset bw tmp) rt (& bw 31)
-                      newstart (+ (<< start k) off) newlim (+ (<< lim k) off))
-                  (if (and (>= off 0) (<= newstart 65535) (< newlim 4096)
-                           (do (set-idx-ctx at end to p (+ p 8) idx tmp) (body-cold-ok to p q))
-                           (tmp-killed-next? q p tmp))
-                    (do
-                      (store4 mv 0 (| (& (load4 mv 0) 0xffe0001f) (<< newstart 5)))
-                      (if (>= gq 0) (patch-guard gq idx 11))
-                      (store4 q 0 (| 0xf8206800 (& bw 0x400000) (<< idx 16) (<< base 5) rt))
-                      (store4 q 4 (| 0x91000000 (<< (<< 1 k) 10) (<< idx 5) idx))
-                      (store4 p 0 (| 0xf100001f (<< newlim 10) (<< idx 5)))
-                      (store4 p 4 (| 0x54000000 cond (<< (& (/ (- to (+ p 4)) 4) 0x7ffff) 5)))
-                      (store4 p 8 (| 0xd2800000 (<< final 5) idx)))))))))))))
 
-;; A counted loop whose index is used only to address one array slot:
-;;   add idx, 1; cmp idx, limit; b.lt/le head
-;; folds the shift and slot offset into idx, uses a register offset for the
-;; access, keeps the increment in the freed slot, and puts the original final
-;; index back on the way out.
-(def (mem-offset w base)
-  (let (imm (& (>> w 12) 0x1ff))
-    (if (and (= (& w 0xffe00fe0) (| 0xf8400000 (<< base 5))) (= (& imm 0x100) 0))
-        imm
-      (if (and (= (& w 0xffe00fe0) (| 0xf8000000 (<< base 5))) (= (& imm 0x100) 0))
-          imm
-        (if (= (& w 0xffc003e0) (| 0xf9400000 (<< base 5)))
-            (<< (& (>> w 10) 0xfff) 3)
-          (if (= (& w 0xffc003e0) (| 0xf9000000 (<< base 5)))
-              (<< (& (>> w 10) 0xfff) 3)
-            -1))))))
-(def (addr-add? w idx)
-  (and (= (& w 0xffe00000) 0x8b000000) (= (& (>> w 16) 31) idx)
-       (< (& w 31) 31) (< (& (>> w 5) 31) 31)))
-(def (pure-write? w r)
-  (let (rd (& w 31) rn (& (>> w 5) 31) ra (& (>> w 10) 31) rm (& (>> w 16) 31)
-        top (>> w 24))
-    (or
-      (and (or (= (& w 0xffc00000) 0x91000000) (= (& w 0xffc00000) 0xb1000000)
-               (= (& w 0xffc00000) 0xd1000000) (= (& w 0xffc00000) 0xf1000000)
-               (= (& w 0xffc00000) 0x11000000) (= (& w 0xffc00000) 0x31000000)
-               (= (& w 0xffc00000) 0x51000000) (= (& w 0xffc00000) 0x71000000))
-           (= rd r) (!= rn r))
-      (and (or (= top 0x8b) (= top 0xab) (= top 0xcb) (= top 0xeb)
-               (= top 0x0b) (= top 0x2b) (= top 0x4b) (= top 0x6b)
-               (= top 0x8a) (= top 0xaa) (= top 0xca) (= top 0xea)
-               (= top 0x0a) (= top 0x2a) (= top 0x4a) (= top 0x6a)
-               (= top 0x9b) (= top 0x1b) (= top 0x9a) (= top 0x1a))
-           (= rd r) (!= rn r) (!= rm r) (!= ra r))
-      (and (or (= (& w 0xff800000) 0xd2800000) (= (& w 0xff800000) 0x92800000)
-               (= (& w 0xff800000) 0xf2800000) (= (& w 0xff800000) 0x52800000)
-               (= (& w 0xff800000) 0x12800000) (= (& w 0xff800000) 0x72800000))
-           (= rd r))
-      (and (= (& w 0xffc00000) 0xa9400000) (or (= rd r) (= ra r)) (!= rn r))
-      (and (or (= (& w 0xffe00000) 0xf8400000) (= (& w 0xffe00000) 0xf9400000))
-           (= rd r) (!= rn r)))))
-(def (tmp-killed-next? q stop tmp)
-  (if (< (+ q 8) stop)
-    (let (w (load4 (+ q 8) 0))
-      (if (uses-idx? w tmp) (pure-write? w tmp) 0))
-    0))
-(room IDX-CTX 48)
-(def (set-idx-ctx at end to p after idx tmp)
-  (do (store8 IDX-CTX 0 at) (store8 (+ IDX-CTX 8) 0 end)
-      (store8 (+ IDX-CTX 16) 0 to) (store8 (+ IDX-CTX 24) 0 p)
-      (store8 (+ IDX-CTX 32) 0 after) (store8 (+ IDX-CTX 40) 0 (| idx (<< tmp 8)))
-      1))
-(def (cold-safe q steps)
-  (let (at (load8 (+ IDX-CTX 0) 0) end (load8 (+ IDX-CTX 8) 0)
-        to (load8 (+ IDX-CTX 16) 0) p (load8 (+ IDX-CTX 24) 0)
-        after (load8 (+ IDX-CTX 32) 0) v (load8 (+ IDX-CTX 40) 0)
-        idx (& v 255) tmp (& (>> v 8) 255))
-    (if (> steps 160) 0
-      (if (or (< q at) (>= q end)) 0
-        (if (and (>= q to) (< q p)) 1
-          (if (and (>= q p) (<= q after)) 0
-            (let (w (load4 q 0))
-              (if (branch-word? w)
-                  (if (= (& w 0xfc000000) 0x94000000) 0
-                    (let (t (branch-target q w))
-                      (if (= (& w 0xfc000000) 0x14000000)
-                          (cold-safe t (+ steps 1))
-                        (and (cold-safe t (+ steps 1))
-                             (cold-safe (+ q 4) (+ steps 1))))))
-                (if (= w 0xd65f03c0) 1
-                  (if (uses-idx? w idx) 0
-                    (if (no-control? w)
-                        (cold-safe (+ q 4) (+ steps 1))
-                      0)))))))))))
-(def (body-cold-ok q stop pair)
-  (rec go (p q)
-    (if (>= p stop) 1
-      (let (to (branch-target p (load4 p 0)))
-        (and (!= to pair) (!= to (+ pair 4))
-             (or (<= to (load8 IDX-CTX 32)) (cold-safe to 0))
-             (go (+ p 4)))))))
-(def (scan-idx-body q stop to hi after idx found)
-  (if (>= q stop) found
-    (let (w (load4 q 0))
-      (if (branch-word? w)
-          (let (t (branch-target q w))
-            (if (and (!= (& w 0xfc000000) 0x94000000)
-                     (or (and (>= t to) (< t hi)) (> t after)))
-                (scan-idx-body (+ q 4) stop to hi after idx found)
-              -1))
-        (if (pc-word? w) -1
-          (if (addr-add? w idx)
-              (if (>= found 0) -1
-                (let (tmp (& w 31) base (& (>> w 5) 31) k (& (>> w 10) 63)
-                      wb (load4 (+ q 4) 0))
-                  (if (and (<= k 3) (!= tmp idx) (!= base idx) (!= tmp base)
-                           (<= (+ q 8) stop) (>= (mem-offset wb tmp) 0)
-                           (!= (& wb 31) tmp) (!= (& wb 31) idx))
-                      (scan-idx-body (+ q 8) stop to hi after idx q)
-                    -1)))
-            (if (uses-idx? w idx) -1
-              (if (no-control? w)
-                  (scan-idx-body (+ q 4) stop to hi after idx found)
-                -1))))))))
 (closed (fold-self-tail-calls at size)
   (let (end (+ at size)
         rets (rec count (q at n 0)
