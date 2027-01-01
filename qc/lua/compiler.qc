@@ -438,7 +438,7 @@
       (let (i (>> slot 2) v (reg-of src i))
         (if (= (& slot 3) 3)
           (let (t (known-as K-TABLE v))
-            (do (if (not (if JS (table? t) (bare-table? t))) (wrong "bad osr"))
+            (do (if (not (if JS (table? t) (bare-table? t))) (do (sys 1 2 (+ "bad osr\n" 8) 8) (sys 231 1)))   ; no call stands here: it would end what is known
                 (resume-slots (+ p 1) dst src)
                 (store8 (reg-slot dst i) 0 t) 0))
           (do (resume-slots (+ p 1) dst src)

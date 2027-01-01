@@ -1744,7 +1744,7 @@
 ;; Was v made by a form? Then it isn't nil.
 (def (made-by-form? v) (or (formed v) (and (< (being v) PLAIN-VALUE) (= (& (being v) 1) 0))))
 ;; What is 0 exactly when v is: what a copy was made from, or the answer, if it is known.
-(def (tested v)
+(rare (tested v)
   (let (c (rec go (c (written-as v INT)) (if (= (made-op c) 1) (go (made-a c)) c)) p (equal-place 36 c (int-const 0)) none (- (load8 p 0) 1))
     (if (and (load8 p 0) (known none)) (int-const (- 1 (lo none))) c)))
 (def (parting c) (do (moves-on 0) (put 2 0 c 0)))
@@ -2268,7 +2268,7 @@
 ;; LEAVER: code made while the program runs keeps only the usual way of an operation. The language may take what a rare call stands for elsewhere: then
 ;; it writes what is needed there, gives the register with the function's result, and this way is over. Asked 1: does it, where G is called? 2: also where G would be opened?
 (room LEAVER 16)  ; callback and its facts for this walk
-(def (leaves t g asked) (and (load8 LEAVER 0) (call (load8 LEAVER 0) t g asked)))
+(rare (leaves t g asked) (and (load8 LEAVER 0) (call (load8 LEAVER 0) t g asked)))
 (def (closed t i r g to end static)
   (if (leaves t g 1) (goes-away t g) (closed-call t i r g to end static)))
 (def (goes-away t g) (deliver (load8 (root t) 16) (leaves t g 0)))
