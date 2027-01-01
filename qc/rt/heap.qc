@@ -113,7 +113,8 @@
     0))
 ;; A text never changes, so the same two parts joined again give the text made before (rt/str.qc). For the last few: both parts and what they gave.
 ;; It says where they lie, so it is empty after a collection. A program whose rounds give back what they made has none: there nothing is ever left to try.
-(def MOST-JOINS 8)
+(def JOIN-BITS 3)
+(def MOST-JOINS (<< 1 JOIN-BITS))
 (room TEXTS-JOINED (* 24 MOST-JOINS))
 ;; Looking has to pay: so many joins in a row may be new ones, then nobody looks until the next collection.
 (def JOINS-TRIED 64)
