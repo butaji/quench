@@ -3,7 +3,7 @@
 (use "qx/shared.qc")
 (def MACH-CPU 0x0100000c)
 (use "qx/mach.qc")
-(def CODE-LIES (+ 1024 512))     ; in the same page as the entry
+(def CODE-LIES (+ 1024 576))     ; in the same page as the entry
 (def ARGUMENTS-AT 0xd1002027)    ; sub x7, x1, #8: dyld passes argc and argv
 (def ARGUMENTS-KEPT 0xf90000e0)  ; str x0, [x7]
 (def MAP-FLAGS 0xd2820043)       ; mov x3, #0x1002
