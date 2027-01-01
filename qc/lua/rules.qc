@@ -408,7 +408,9 @@
 (def (mod-of a b)
   (if (and (> b 0) (= (& b (- b 1)) 0)) (& a (- b 1))
     (let (r (% a b)) (if (if (> b 0) (< r 0) (> r 0)) (+ r b) r))))
-(def (idiv-of a b) (let (q (/ a b)) (if (and (!= (* q b) a) (< (^ a b) 0)) (- q 1) q)))
+(def (idiv-of a b)
+  (if (and (> b 0) (= (& b (- b 1)) 0)) (/ (& a (- 0 b)) b)
+    (let (q (/ a b)) (if (and (!= (* q b) a) (< (^ a b) 0)) (- q 1) q))))
 (def (shifted a n) (if (<= n -64) 0 (< n 0) (>> a (- 0 n)) (< n 64) (<< a n) 0))
 (def (arithmetic k (a val) (b val)) val
   (if (and JS (or (= k A-MUL) (= k A-UNM)) (ints? a b)) (js-times 1 (int-of a) (if (= k A-MUL) (int-of b) -1))
