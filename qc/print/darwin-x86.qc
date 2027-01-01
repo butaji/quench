@@ -1,6 +1,3 @@
-(use "on/x86-64.qc")
-(use "on/mac.qc")
-(use "print/x86.qc")
 (use "print/bsd.qc")
 ;; Darwin x86-64: BSD syscall number (0x2000000 | n) in rax, args in rdi,rsi,rdx,r10,r8,r9.
 ;; On carry, negate positive errno to match Linux's negative error convention. Emit last instruction first.
@@ -45,4 +42,3 @@
           (do (b 0x49) (b 0x0f) (b 0x45) (b 0xf3) (put-text)         ; cmovnz rsi, r11
               (b 0x48) (b 0x85) (b 0xf6) (put-text)                  ; test rsi, rsi
               (load-word 11 0x601)))))))
-(use "qx/macho-x86.qc")

@@ -1,3 +1,7 @@
+(use "on/x86-64.qc")
+(use "on/mac.qc")
+(use "print/x86.qc")
 (use "print/darwin-x86.qc")
 (use "print/mac-exec.qc")
+(use "qx/macho-x86.qc")
 (use "print/print.qc")

@@ -1,3 +1,8 @@
+(use "on/arm64.qc")
+(use "on/mac.qc")
+(use "print/arm64.qc")
 (use "print/darwin.qc")
+(use "qx/macho.qc")
 (def TARGET-NAME "mac-arm64")
+(use "qx/build.qc")
 (use "qx/command.qc")

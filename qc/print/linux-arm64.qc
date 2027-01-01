@@ -1,6 +1,3 @@
-(use "on/arm64.qc")
-(use "on/linux.qc")
-(use "print/arm64.qc")
 (def HOST-MAC 0)
 (def (codesigned path name) 0)     ; its programs run without a signature
 ;; Linux aarch64: syscall number in x8, arguments in x0..x5.
@@ -34,4 +31,3 @@
   (arm 0x9140431d) (arm 0x9100023f) (arm 0xf940d851) ; uc_mcontext.sp
   (arm 0xaa0103e6) (arm 0xaa0003e7)
   (arm 0x1400000d) (arm 0xf90000d0) (arm 0x10000070))
-(use "qx/elf-arm64.qc")
