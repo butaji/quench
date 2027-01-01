@@ -23,10 +23,9 @@
 ;; Where the program begins: a few bytes beside what every run comes to first.
 (room START-AT 8)
 (def (start-placed) (if (not (load8 START-AT 0)) (store8 START-AT 0 (room-in-file 48 0))))
-;; A page that is read brings up to 64 KB around it, as far as one mapping goes, and a run of an open program needs little of each. So its memory is mapped in
-;; PIECES, and two that lie side by side there change places in the file, else Linux makes one of them again. As many as one page of headers can name
-;; (older Linux reads no more): the records and rows come first, where least of a piece is asked for.
-(def PIECE (<< 1 14))
+;; A page that is read brings up to 64 KB around it, as far as one mapping goes, and a run of an open program needs little of each. So what every run reads is mapped
+;; in PIECES, and two that lie side by side there change places in the file, else Linux makes one of them again. As many as one page of headers can name
+;; (older Linux reads no more). What only a run that compiles reads, the rows from ROWS on and the code at FAR, it parts itself (rt/heap.qc).
 (def MOST-PIECES (/ (- PAGE 64) 56))
 (room PIECES (* 56 MOST-PIECES))
 (room PIECES-LEFT 8)       ; how many more there can be
@@ -36,14 +35,14 @@
 (def (also to p n) (do (copy8 to p (>> n 3)) (+ to n)))
 (def (piece-left) (let (n (- (load8 PIECES-LEFT 0) 1)) (and (>= n 0) (do (store8 PIECES-LEFT 0 n) 1))))
 (def (piece-end at i end) (let (to (- (& (+ at i PIECE) (- 0 PIECE)) at)) (if (and (< to end) (piece-left)) to end)))
-(def (in-pieces file bytes)
+(def (in-pieces file bytes rows far)
   (let (whole (own bytes))
     (copy8 whole file (>> bytes 3)) (store8 PIECES-LEFT 0 (- MOST-PIECES (load2 HEAD 56)))
     (rec each (p (+ HEAD 64) left (load2 HEAD 56) q PIECES)
       (if left
         (let (lies (load8 p 8) at (load8 p 16) end (load8 p 32))
           (each (+ p 56) (- left 1)
-            (if (<= end PIECE) (do (copy8 q p 7) (+ q 56))
+            (if (or (<= end PIECE) (= at rows) (= at far)) (do (copy8 q p 7) (+ q 56))
               (rec go (i 0 q q)
                 (if (>= i end) q
                   (let (mid (piece-end at i end) to (if (= mid end) end (piece-end at mid end)) first (+ lies i))
@@ -88,7 +87,7 @@
         ;; Only an open program has apart code, a page behind the rest.
         (let (apart (load8 FAR-CODE 0) far (if apart (- (& apart (- 0 PAGE)) code) size) whole (if apart (- far PAGE) size))
           (do
-            (if open (do (store8 (+ shared FN) 48 (+ code far)) (store8 (+ shared FN) 56 (- size far)) (lies-in-file lies whole code whole 5) (lies-in-file (+ lies whole) (- size far) (+ code far) (- size far) 5))
+            (if open (do (store8 (+ shared FN) 40 after) (store8 (+ shared FN) 48 (+ code far)) (store8 (+ shared FN) 56 (- size far)) (lies-in-file lies whole code whole 5) (lies-in-file (+ lies whole) (- size far) (+ code far) (- size far) 5))
               (do (store8 (+ shared FN) 48 (pages code)) (store8 (+ shared FN) 56 (& (- (+ code whole) (pages code)) (- 0 PAGE))) (lies-in-file (+ lies data) whole code whole 5)))
             (lies-in-file 0 0 free (- (+ at ROOMS-AT) free) 6)
             (lies-in-file 0 0 (+ at ROOMS-AT) (max rooms PAGE) 6)
@@ -96,7 +95,7 @@
             (store8 FD 0 (sys 2 (+ name 8) 577 0x1ed))
             (if open
               (let (file (own (+ lies size)))
-                (in-pieces file (- (also (also (also (also (also (also file HEAD PAGE) shared table-bytes) memory first) after rest) text whole) (+ text far) (- size far)) file)))
+                (in-pieces file (- (also (also (also (also (also (also file HEAD PAGE) shared table-bytes) memory first) after rest) text whole) (+ text far) (- size far)) file) after (+ code far)))
               (do (put-items gap after end d)
                   (copy8 text HEAD (>> head-bytes 3)) (rec go (i 0) (if (< i table-bytes) (do (every-word (+ shared i) (+ text PAGE i) put-in) (go (+ i PAGE)))))
                   (out text (+ data size)))))))))))

@@ -313,6 +313,9 @@
 ;; What only reads programs lies apart, beside what only compiles them (qx/reach.qc). Its pages are as the file has them, so the system may have them back:
 ;; behind the reading, and whenever so much is moved that reading them again costs nothing beside it. Image writers without such a part leave its place and size 0.
 (rare (apart-away) (sys 28 (load8 (fn 1) 48) (load8 (fn 1) 56) 4))
+;; A run reads a little of the parser and, if it compiles, of many rows and of the compiler: every second PIECE from FROM on stays out of a core dump, so that
+;; each is a mapping of its own.
+(rare (pages-parted from) (let (end (+ (load8 (fn 1) 48) (load8 (fn 1) 56))) (rec go (p (pointer (& from (- 0 PIECE)))) (if (< p end) (do (sys 28 p PIECE 16) (go (+ p (* 2 PIECE))))))))
 (closed (collect want)
   (only-at-run)
   (rec go (i (load8 SOON-NOTED 0))

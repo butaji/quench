@@ -595,6 +595,7 @@
     ;; They get pages of their own: a write beside our records would bring in what lies around those in the file.
     (store8 (fn 0) 0 (/ (pages (* FN (made))) FN)) (store8 FIRST-LUA 0 (made))
     (begun aot)
+    (pages-parted (load8 (fn 1) (if (no-jit? cmd) 48 40)))
     (if (no-jit? cmd) (do (classes-on) (lua-file sp 2))
       aot
         (if (= (load8 sp 0) 4)
