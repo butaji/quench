@@ -1504,7 +1504,7 @@
     (if (or (loader-or-searcher? f) (case f (0 lib-rawset lib-time lib-set-any-metatable) 1 0)) (+ HANDS 8 ACTS)
         JS (case f js-protect (+ KEEPS ACTS) (js-call js-apply) (+ HANDS 8 ACTS) js-object (+ HANDS 8) (js-new-regexp js-pattern js-re-exec js-re-test js-str-match js-str-replace js-str-search) (+ KEEPS HANDS 8 ACTS) (js-new-array js-push js-pop js-shift js-sort) (+ HANDS 4 ACTS)
              ;; What these get is read from lists that the run follows, and so is what was in them.
-             (js-split js-slice js-concat js-splice js-unshift js-reverse) (+ KEEPS 4 ACTS) js-delete (+ HANDS 8 ACTS) (js-resolve js-error) (+ 8 ACTS) js-create-global ACTS (js-join js-show-array js-find) SHOWS LOOKS) LOOKS)))
+             (js-split js-slice js-concat js-splice js-unshift js-reverse) (+ KEEPS 4 ACTS) js-delete (+ HANDS 8 ACTS) (js-resolve js-error) ACTS js-create-global ACTS (js-join js-show-array js-find) SHOWS LOOKS) LOOKS)))
 ;; What only the run can follow, and all that is in it.
 (rare (handed-out s) (if (load8 PROVING 0) (do (next-question) (handed-on s))))
 (def (handed-on s) (each-of s one-handed 0))
@@ -1533,6 +1533,7 @@
       (do (asks-behind R-TYPE-ERROR-PROTO) (join! (fact-place OPEN THROWN) 0 BELOW-TAG K-TABLE)))
     (if (and JS (or (= f js-resolve) (= f js-error)))
       (do (asks-behind R-REFERENCE-PROTO) (asks-behind R-ERROR-PROTO)
+          (join! (fact-place UNSEEN (int (name-of "message"))) 1 BELOW-TAG K-STR)
           (if (= f js-error) (do (asks-behind R-SYNTAX-PROTO) (asks-behind R-TYPE-ERROR-PROTO)))))
     ;; the arrays and patterns that these give are none of the program's tables, and find their methods like all
     (let (root (if JS (case f (js-split js-slice js-concat js-splice js-re-exec js-str-match) R-ARRAY-PROTO (js-new-regexp js-pattern) R-REGEXP-PROTO 0) 0)) (if root (asks-behind root)))
