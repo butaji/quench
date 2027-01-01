@@ -81,9 +81,9 @@ Counts below are raw benchmark gate rows, not attributed primitive wins. Partial
 
 | Suite | Mode | Metric | Pass, complete | Miss, complete | Partial miss | Partial pass, uncredited | Unavailable |
 | --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| js | aot | rss | 1 | 2 | 1 | 2 | 2 |
-| js | aot | runtime | 1 | 2 | 3 | 0 | 2 |
-| js | aot | startup | 3 | 0 | 0 | 3 | 2 |
+| js | aot | rss | 1 | 3 | 0 | 2 | 2 |
+| js | aot | runtime | 1 | 3 | 2 | 0 | 2 |
+| js | aot | startup | 4 | 0 | 0 | 2 | 2 |
 | js | default | rss | 5 | 2 | 0 | 1 | 0 |
 | js | default | runtime | 1 | 6 | 1 | 0 | 0 |
 | js | default | startup | 7 | 0 | 0 | 1 | 0 |

@@ -1,0 +1,12 @@
+   [26ms]  bundle  1 module
+   [22ms]   check  691 lines
+   [75ms] compile  /tmp/quench-board-f5d4fdc2d0/target/tmpxqc9notn/splay.bun-aot  71.0 MB
+         build id  71e98eeef275a038ab08d8abe3b5c920
+splay aot ok first 58.03 ms build 0.171 s
+splay aot start 0.157 ms run 27.243 ms peak 46876 KiB image 100176 bytes
+splay-js-aot ref1 /tmp/splay-dynamic start-ns=157137 limit=678858.75 remove=0 run-ns=27243058 limit=10740620.5 remove=16502437.5 rss-bytes=48001024 limit=28213248 remove=19787776
+splay-js-aot ref2 /tmp/splay-static start-ns=157137 limit=274287 remove=0 run-ns=27243058 limit=8314860 remove=18928198 rss-bytes=48001024 limit=27644928 remove=20356096
+splay-js-aot ref3 /tmp/quench-board-f5d4fdc2d0/target/tmpxqc9notn/splay.bun-aot start-ns=157137 limit=1203006.75 remove=0 run-ns=27243058 limit=11157630.5 remove=16085427.5 rss-bytes=48001024 limit=36713472 remove=11287552
+splay-js-aot body-run-ns=27085921 limit=8314860 remove=18771061
+splay-js-aot init-run-ns=157137 limit=8314860 remove=0
+splay-js-aot init-rss-bytes=393216 limit=27644928 remove=0

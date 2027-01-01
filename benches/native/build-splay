@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+checkout=$(cd "$(dirname "$0")/../.." && pwd)
+out=${1:-"$checkout/target/splay-native"}
+cxx=${CXX:-c++}
+mkdir -p "$(dirname "$out")"
+flags=(-O3 -ffp-contract=off -std=c++17 -Wall -Wextra -Werror)
+if [[ ${STATIC:-0} == 1 ]]; then
+  flags+=(-static)
+fi
+if [[ ${VERIFY:-0} == 1 ]]; then
+  flags+=(-DSPLAY_VERIFY=1)
+fi
+if [[ ${POOL:-1} == 1 ]]; then
+  flags+=(-DSPLAY_POOL=1)
+fi
+timeout 55s "$cxx" "${flags[@]}" \
+  "$checkout/benches/native/splay.cpp" -o "$out"
