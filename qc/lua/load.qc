@@ -46,7 +46,10 @@
                     (sys 11 p (+ n 8))
                     (code-away)
                     (if (int? r) (int48 r) (throw r))))))))))))
-(def (chunk-of (s val)) val (list-1 (main-closure (parse-any (+ (int s) BYTES) (str-len s)))))
+;; The caller can catch errors of a loaded expression.
+(def (chunk-of (s val)) val
+  (if (and (not JS) (block-on B-TOLD)) (store8 REMARKS 0 (| (load8 REMARKS 0) LOADED-TEXT)))
+  (list-1 (main-closure (parse-any (+ (int s) BYTES) (str-len s)))))
 (def (string-name (s val)) val
   (let (n (str-len s) line (rec go (i 0) (if (or (= i n) (= (str-byte s i) 10)) i (go (+ i 1)))) most (if (< line n) 42 45))
     (str-join (str-join (str-text "[string \"") (if (and (= line n) (<= n most)) s (str-join (str-part s 0 (if (< line most) line most)) (str-text "...")))) (str-text "\"]"))))

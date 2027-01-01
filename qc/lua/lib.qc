@@ -101,7 +101,10 @@
 (closed (guarded (h val) (l val)) val
   (let (deep (load8 GUARDS 0) depth (open-depth) was (loadv ROOTS R-HANDLER) n (load8 HANDLING 0) still (load8 UNYIELDING 0) fr (if (telling?) (told-word T-FRAME) (val 0)) in-hook (and (telling?) (!= (told-word T-ASIDE) 0))
         r (do (if (>= deep MOST-GUARDS) (fails "C stack overflow")) (store8 GUARDS 0 (+ deep 1)) (guards (lua-pick l 0)) (handler-set h 0) (catch tried l))
-        r (if (= (lua-pick r 0) FALSE) (do (store8 UNYIELDING 0 still) (if (telling?) (do (told-word! T-FRAME fr) (if (and (not in-hook) (!= (told-word T-ASIDE) 0)) (hook-over)))) (list-2 (val FALSE) (unwound depth (caught-error r)))) r))
+        r (if (= (lua-pick r 0) FALSE) (let (err (do (store8 UNYIELDING 0 still)
+              (if (and n (= r (loadv ROOTS R-OVERFLOW))) (str-text IN-HANDLER) (caught-error r))))
+              ;; A deferred overflow handler still sees the stack that failed.
+              (if (telling?) (do (told-word! T-FRAME fr) (if (and (not in-hook) (!= (told-word T-ASIDE) 0)) (hook-over)))) (list-2 (val FALSE) (unwound depth err))) r))
     (do (store8 GUARDS 0 deep) (handler-set was n) r)))
 (closed (lib-pcall (f val) (l val)) val (do (has-given l 0 "pcall") (guarded (val 0) l)))
 (apart (lib-xpcall (f val) (l val)) val
@@ -117,10 +120,17 @@
       (if (>= i n) (text-done out)
         (let (e (rec far (e i) (if (and (< e n) (!= (str-byte s e) c)) (far (+ e 1)) e)) out (append-text out s i (- e i)))
           (if (= e n) (text-done out) (go (+ e 1) (append-all out with))))))))
+(def (each-substitution (s val) (needle val) (with val)) val
+  (let (n (str-len s) size (str-len needle))
+    (if (= size 0) s
+      (rec go (i 0 out (text-buffer))
+        (let (at (text-in s needle i))
+          (if (< at 0) (text-done (append-text out s i (- n i)))
+            (go (+ at size) (append-all (append-text out s i (- at i)) with))))))))
 (def (readable? (name val)) (let (n (sys 2 (+ (int (path-of name)) BYTES) 0 0)) (if (< n 0) 0 (do (sys 3 n) 1))))
 ;; The first file that is there of those that PATH names, one behind each `;`, with NAME for each `?`. Else nil and all of them.
 (closed (path-searched (name val) (path val) (sep val) (border val)) val
-  (let (name (if (str-len sep) (each-instead name (str-byte sep 0) border) name) path (each-instead path '?' name) n (str-len path))
+  (let (name (if (str-len sep) (each-substitution name sep border) name) path (each-instead path '?' name) n (str-len path))
     (rec go (i 0)
       (let (e (rec far (e i) (if (and (< e n) (!= (str-byte path e) ';')) (far (+ e 1)) e)) file (str-part path i (- e i)))
         (if (readable? file) (list-1 file) (< e n) (go (+ e 1))
@@ -185,13 +195,23 @@
 (def (collector-set i n) val
   (let (usual (case i 8 200 16 100 1) was (^ (load8 COLLECTOR-SET i) usual))
     (do (store8 COLLECTOR-SET i (^ n usual)) (if i (int-word was) (str-text (if was "generational" "incremental"))))))
+;; A move must finish before the program resumes. Charge explicit steps in
+;; KiB against the heap at the start of a cycle. A basic step moves it all.
+(def (collector-step (b val)) val
+  (let (n (>> (<< (int-or 2 "collectgarbage" b 0) 32) 32)
+        left (load8 HEAP STEP-DEBT) work (if left left (heap-used))
+        mul (| 1 (& 1020 (^ (load8 COLLECTOR-SET 16) 100)))
+        next (- work (/ (* n 1024 mul) 100))
+        after (if (and (< n 0) (< next 0)) HIGHEST next))
+    (if (or (not n) (<= after 0)) (do (collected-now) (val TRUE))
+      (do (store8 HEAP STEP-DEBT after) (val FALSE)))))
 (apart (lib-collectgarbage (f val) (a val) (b val)) val
   (let (what (if (= a 0) (str-text "collect") (need-text 1 "collectgarbage" a)))
     (only-at-run)
     (if (load8 DUE 8) (val 0)      ; a finalizer is part of a collection and has nothing to say about it
       (says? what "collect") (do (collected-now) (int-word 0))
       (says? what "count") (num-val (f/ (float (heap-used)) 1024.0))
-      (says? what "step") (do (collected-now) TRUE)     ; each is a whole collection
+      (says? what "step") (collector-step b)
       (says? what "isrunning") (lua-bool (not (load8 STOPPED 0)))
       (says? what "incremental") (collector-set 0 0)
       (says? what "generational") (collector-set 0 1)
@@ -421,7 +441,7 @@
 ;; packs the live objects into the same state format used for a finished program.
 (closed (build-library p)
   (let (scratch (+ OWN (* JS (>> SPACE-SIZE 1))) objects (+ scratch SPACE-SIZE) layouts (+ objects SPACE-SIZE))   ; each language builds in a place of its own
-    (clear-wide ROOTS ROOT-CAPACITY) (clear-wide HEAP 104) (store8 CELL-COUNT 0 0)
+    (clear-wide ROOTS ROOT-CAPACITY) (clear-wide HEAP HEAP-BYTES) (store8 CELL-COUNT 0 0)
     (store8 p 0 (take 0)) (store8 (fn 0) 8 layouts)
     (store8 ROOT-SIZE 0 (fixed-roots)) (spaces! scratch SPACE-SIZE scratch scratch SPACE-SIZE 0) (tables-start)
     ;; It never moves, so that mix can know it.

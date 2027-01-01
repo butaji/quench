@@ -408,11 +408,13 @@
 (rare (list-push (t val) (v val))
   (let (list (list-of t) n (load4 list 8))
     (proto-grows list)
-    ;; Double the room beyond the initial pair. Cap that increment at a page
-    ;; until growing by half needs more, so append stays amortized constant.
+    ;; A last block extends cheaply by one page. When copying is necessary
+    ;; grow by at least half, so repeated appends stay amortized constant.
     (let (list (if (roomy? list (+ n 1)) list
                   (let (extra (max FIRST-ROOM (min (- n FIRST-ROOM) (max (/ PAGE 8) (>> n 1))))
-                        l (block-grown K-ARRAY t list (+ 1 n extra)))
+                        l (if (and (> extra (/ PAGE 8)) (not (lies-in-table? (load8 list 0)))
+                                   (grow-object list (size-of list) PAGE)) list
+                            (block-grown K-ARRAY t list (+ 1 n extra))))
                     (list-set t l) l)))
       (list-end-in list n v)
       ;; the key may have stood among the fields, and the ones behind it still do

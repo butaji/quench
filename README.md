@@ -5,7 +5,7 @@ programs of [AWFY](https://github.com/smarr/are-we-fast-yet) in all three modes.
 
 ## Build and run
 
-QX is the universal QC compiler. Each Quench build includes only the printer and runtime for its host.
+QX is the universal QC compiler. The default Quench build includes only the printer and runtime for its host.
 On Apple Silicon, QX builds [the macOS entry](qc/quench/mac.qc) with ARM64 and Mach-O.
 On x86-64 Linux it builds [the Linux entry](qc/quench/linux.qc) with x86-64 and ELF.
 Pass `--target <platform>` (`mac-arm64`, `linux-x86-64`, `linux-arm64`, or `mac-x86-64`) to cross-build
@@ -46,6 +46,127 @@ in the source file and includes the QC runtime in the executable. Code supplied
 later through `load` or `require` is compiled when loaded. On macOS the AOT
 command signs its output automatically. For a Lua source file, `target/qx FILE.lua OUT`
 runs the adjacent `quench aot FILE.lua OUT`.
+
+## LLVM IR output
+
+On Linux x86-64, build an LLVM-enabled Quench with the current QX. Run the
+following from the repository root after `sh tests/run.sh quick`. Clang 19
+can compile the standalone textual LLVM module directly.
+
+```sh
+target/qx --with-llvm quench/linux.qc target/quench-llvm
+target/quench-llvm aot-llvm tests/cells.lua target/cells.ll
+clang-19 -O2 target/cells.ll -lm -o target/cells-llvm
+target/cells-llvm
+LLVM_QUENCH=target/quench-llvm sh tests/llvm.sh
+```
+
+QX stores the LLVM definitions of closed QC functions in a separate read-only
+segment of this compiler. The default build omits that segment. The
+[LLVM printer](qc/print/llvm.qc) consumes the same specialized results as the
+native printer. The module includes the reachable runtime functions and the
+initial program data. It uses glibc for nonlocal jumps, libm for math,
+the Linux x86-64 system call ABI and Quench's fixed address layout.
+Changing the LLVM target triple alone cannot cross-compile it.
+
+For quick checks, compile with `-O0`. Pass test names after `tests/llvm.sh`
+to run a subset, for example `sh tests/llvm.sh llvm cells threads`. Set
+`CLANG` to the compiler path if `clang-19` is outside your PATH.
+
+### Compare generated Lua programs
+
+From a clean checkout on Linux x86-64, use Rust with Cargo (edition 2024),
+Python 3.10+, `cc`, Clang 19 and an independent PUC Lua 5.4 interpreter.
+The wrapper builds both Quench drivers. Peak RSS measurements require
+Linux `/proc` and permission to trace a child process with `ptrace`.
+
+```sh
+bench/against --matrix --staged --seed 0 --trials 9 --jobs 3 --lua lua5.4 --clang clang-19
+```
+
+The matrix generates one app per size and complexity pair, from XS through
+XXXL on each axis. Omit `--seed 0` for a random starting seed. Add
+`--continuous` to keep running new groups of 49. For a quick correctness
+check of one cell, run
+`bench/against --suite apps --staged --seed 0 --lua lua5.4 --verify-only`.
+
+Each job checks native AOT and Clang-compiled Quench LLVM IR against Lua
+5.4. Clang optimizes the complete module with `-O3 -march=native`.
+Open the printed directory under `target/against/apps-0.*/` for
+`matrix.md`, `matrix.json` and per-seed replays. Reports distinguish
+outright wins from the stricter targets of at most 75% of LLVM's startup
+time, at least twice its throughput and at most 75% of its peak RSS.
+A timed matrix exits 0 when every case meets all targets, 3 for missed
+or uncertain targets and 1 for a failed job. See the
+[benchmark guide](benches/README.md#seeded-lua-against-the-llvm-printer)
+for retries, profiling and the optional `--improve` rule search.
+
+For a live stream that starts the next application as soon as a worker is
+free, use `bench/against --instant --lua lua5.4`. It defaults to three
+workers and continues until interrupted; add `--seed N --count N` for a
+bounded session. Each case is checked against Lua 5.4 and measured against
+the same optimized LLVM image. A confirmed target miss can launch an
+isolated, bounded compiler-rule trial while other workers continue. Only a
+fully verified improvement can become the driver pair for later seeds in
+that session. Trial builds and patches stay under `instant-fixes/`; the QC
+sources in the workspace are not changed. `events.jsonl` records stages and
+times, and `resume.json` lets `bench/against --resume PATH` continue pending
+or deferred seeds in a new output directory.
+
+### Resource settings and workload influences
+
+Version 2 combines three independently sampled workloads in each app.
+
+| Inspiration | Work done by the generated app |
+| --- | --- |
+| JetStream | Decode runs or parse numeric fields from a wire record and serialize a summary during startup |
+| Are We Fast Yet (AWFY) | Traverse sparse graph links, update constraints or integrate a particle step |
+| V8 v7 | Dispatch tasks through rotating slots, score-dependent slots or promotion to the first slot |
+
+These are original Lua workloads inspired by the suites. Their timings
+apply to the generated files. The letters in `--pressure HLL` select high
+launch work, low heap demand and low CPU work, in that order. The
+generator varies wire records, graph and ticket storage, and inner-loop
+ticks separately. Measured startup, RSS and speed can still interact.
+Use a fixed `--rounds` count for comparisons across pressure settings.
+
+Seeds 0–391 exercise all 49 size and complexity pairs at all eight
+pressure settings. Across that corpus the 18 workload combinations
+appear in 136 of the 144 possible combinations with pressure. The
+[pressure tests](tests/test_lua_pressure.py) also inspect seeds
+394, 485, 491, 493, 507, 625, 777 and 958, the first subsequent
+examples of the remaining eight combinations. Run
+`python3 tests/test_lua_pressure.py` to verify the emitted operations
+and the independence of the generator settings.
+
+### Inspect generated Lua 5.4 syntax
+
+Generate all 49 v2 apps and check them with PUC Lua before timing. Pick a
+fresh output directory for each run.
+
+```sh
+python3 bench/lua_grammar.py --seed 0 --lua lua5.4 --out target/corpus
+```
+
+The command runs every file at launch (`0`), after setup (`-1`) and for
+one trip (`1`). A separate parser reads the emitted files. The report in
+`target/corpus/grammar.json` records source hashes, reference answers,
+witness seeds for every target and any gaps. It exits nonzero if any
+target lacks a witness. Change the seed to vary the corpus. Add
+`--matrices 8` for all 392 size, complexity and pressure combinations.
+
+The [syntax ledger](bench/lua_grammar.py) covers all 25 productions in
+[Lua 5.4 §9](https://www.lua.org/manual/5.4/manual.html#9). Its **113
+syntax targets** include the 15 statement forms, 11 expression forms,
+21 binary operators, 4 unary operators and 62 other production and
+optional-form checks. It counts optional elements with and without their
+contents, singleton and longer lists, and the `const` and `close`
+attributes separately. The **17 lexical targets** cover identifiers,
+decimal and hexadecimal numbers including fractions and exponents,
+three string forms, five escape classes and two comment forms.
+These counts describe syntax present across the corpus. They cannot
+establish runtime branch coverage, every combination of constructs,
+every spelling of a literal or exhaustive language conformance.
 
 ## JavaScript subset
 
@@ -108,8 +229,75 @@ See [results and limitations](bench/RESULTS.md) for coverage and Lua timings.
 
 ## Lua 5.4
 
-`sh tests/suite.sh FOLDER` runs the official test suite (lua-5.4.6-tests) in all three modes. 26 of its 28 files pass in each. `calls.lua` stops where it loads
-bytecode of PUC Lua, and `math.lua` where it wants a field's name in an error message: names and lines are known only in programs that name `debug`.
+Use the [official Lua 5.4.6 tests](https://www.lua.org/tests/) from the
+repository root. These commands assume Linux with GNU `timeout`, `xargs`
+and the Rust toolchain described above.
+
+```sh
+sh tests/run.sh quick
+curl -fsSL https://www.lua.org/tests/lua-5.4.6-tests.tar.gz -o target/lua-tests.tar.gz
+echo '63ed5f5bcfd15dfd2f72e04c2f8c10585bb8de9e558df62b335cb9e5c1a4ef34  target/lua-tests.tar.gz' | sha256sum -c -
+tar -xzf target/lua-tests.tar.gz -C target
+suite=target/lua-5.4.6-tests
+sh tests/suite.sh "$suite"
+SUITE_PROFILE=full sh tests/suite.sh "$suite"
+```
+
+The last command currently **exits nonzero**. Quench lacks PUC Lua's
+internal `T` test library (`ltests/`), which `api.lua`, `code.lua` and
+parts of other modules use. The standalone CLI and file tests also
+expect shell execution through `os.execute` and `io.popen`, which Quench
+intentionally does not provide. `attrib.lua` also expects the C shared
+libraries in `libs/` to be built and loadable. `literals.lua` requests a
+Portuguese numeric locale. Quench currently supports only the `C` and
+`POSIX` locales, even on a host with `pt_BR` installed.
+
+| Profile | Default selection | Flags |
+| --- | --- | --- |
+| `portable` | 28 files, 84 jobs | `_port`, `_soft`, `_nomsg` |
+| `host` | Same 28 files | `_soft`, `_nomsg` |
+| `full` | Adds `api` and `main`, 90 jobs | None |
+
+Each file runs independently in no-JIT, default and AOT modes. The
+selection includes `bwcoercion`, a helper loaded by `bitwise`. Five jobs
+run at once by default. Each has a 55-second limit including AOT
+compilation. Use `SUITE_JOBS` to limit concurrency, `SUITE_MODE` to
+select a mode and filenames without `.lua` to select modules.
+
+```sh
+SUITE_JOBS=1 SUITE_MODE=no-jit sh tests/suite.sh "$suite" calls math
+SUITE_PROFILE=full SUITE_MODE=aot sh tests/suite.sh "$suite" big
+SUITE_PROFILE=full SUITE_MODE=default sh tests/suite.sh "$suite" all
+```
+
+`ok` indicates success under the chosen flags. The runner reports known
+early returns as `skip` and omissions as `partial`, naming whether profile
+flags, the missing `T` C test extension or host support caused them. For
+example, `_soft` skips `big` entirely and returns from `verybig` before its
+large-program checks. Only `full` treats reported skips and partials as
+failures. All profiles fail on missing files, errors and timeouts (124).
+
+The latest audit on Linux x86-64 recorded 33 ok, 45 partial and 6 skip jobs
+for portable (84 total), with no failures. The partial count includes
+upstream assertion blocks bypassed by `_soft` and `_port`; it does not imply
+that those assertions ran. Full recorded 45 ok, 33 partial, 6 skip and 6
+failed jobs (90 total). The failures are `files.lua` shell commands and
+`main.lua`'s initial `os.execute` assertion, each in all three modes. The
+per-file output, omission categories and binary fingerprint are in
+[`target/streams/conformance.md`](target/streams/conformance.md).
+
+The separate `all` command runs the upstream aggregate driver and requires
+its final success marker. It shares state, checks return values and tests
+dump/reload across files. It can exceed the time limit. The individual
+jobs exercise the modules in isolation, including both resumptions of
+`big.lua` under `full`. The optional stress file `heavy.lua` is outside
+the upstream driver and the default selections.
+
+Functions created by `load` retain diagnostic information. A
+narrow Lua 5.4 bytecode fallback
+accepts fixed-arity leaf functions with no upvalues whose code directly
+returns parameters. It rejects constants, nested prototypes and other
+instructions without executing foreign bytecode.
 
 ## Self-improvement
 

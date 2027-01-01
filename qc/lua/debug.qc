@@ -70,11 +70,13 @@
 ;; LEVELS: the frames, and between two of them the function of the library that one called and that called the other. One is given as a list: the frame, and 1 if it
 ;; is the one that the frame called. ASKED, who asks, is at 0.
 (def (of-c? (f val)) (and (lua-function? f) (= (about-of f) 0)))
+;; A negative level asks for the depth. Count on this same walk, without
+;; asking for every level from the top of an overflowing stack.
 (closed (level-from (top val) (asked val) n) val
   (let (c (and (!= top 0) (of-c? (loadv top FR-CALLED))) own (and (!= asked 0) (not (and c (= (loadv top FR-CALLED) asked)))))
     (if (and own (= n 0)) (list-2 (val 0) asked)
       (rec go (fr top c c n (- n own))
-        (if (= fr 0) (val 0)
+        (if (= fr 0) (if (< n 0) (int-word (- -1 n)) (val 0))
           (= n 0) (list-2 fr (int-word c))
           c (go fr 0 (- n 1))
           (let (up (loadv fr FR-PARENT)) (go up (and (!= up 0) (!= (loadv fr FR-HOW) (int-word BY-TAIL)) (of-c? (loadv up FR-CALLED))) (- n 1))))))))
@@ -147,15 +149,17 @@
 (def (other-thread? (l val)) (= (raw-kind (lua-pick l 0)) K-THREAD))
 (def (top-of (l val)) val (if (and (other-thread? l) (!= (block-of (lua-pick l 0)) (load8 THREAD 0))) (loadv (loadv (lua-pick l 0) T-TOLD) T-FRAME) (told-word T-FRAME)))
 (def (level-given (f val) (l val) n) val
+  (if (or (not (telling?)) (< n 0)) (val 0) (level-or-depth f l n)))
+(def (level-or-depth (f val) (l val) n) val
   (let (co (other-thread? l) own (and co (= (block-of (lua-pick l 0)) (load8 THREAD 0))))
-    (if (or (not (telling?)) (< n 0)) (val 0) (level-from (top-of l) (if (or own (not co)) f (val 0)) n))))
+    (level-from (top-of l) (if (or own (not co)) f (val 0)) n)))
 
 (apart (lib-traceback (f val) (l val)) val
   (let (co (other-thread? l) m (lua-pick l co) n (lua-pick l (+ co 1)) n (if (= n 0) (- 1 co) (need-int (+ co 2) "traceback" n)))
     (if (and (!= m 0) (not (str? m)) (not (number? m))) m
       (let (out (if (= m 0) (text-buffer) (append-all (append-all (text-buffer) (text-of m)) (str-text "\n"))) out (append-all out (str-text "stack traceback:")))
         (if (not (telling?)) (text-done (append-all out (str-text "\n\t[C]: in ?")))
-          (let (base (main-asked? l) total (rec count (i 0) (if (= (level-given f l i) 0) (+ i base) (count (+ i 1)))) skip (if (> (- total n) 22) (- total n 21) 0))
+          (let (base (main-asked? l) total (+ base (int-of (level-or-depth f l -1))) skip (if (> (- total n) 22) (- total n 21) 0))
             (rec go (i n out out)
               (let (v (if (< i (- total base)) (level-given f l i) (val 0)))
                 (if (and skip (= i (+ n 10))) (go (+ i skip) (append-all (append-all (append-all out (str-text "\n\t...\t(skipping ")) (int-text (- skip 1))) (str-text " levels)")))
@@ -208,7 +212,7 @@
 (def (held-name (f val) i) val (let (d (about-of f)) (if (= d 0) (str-text "") (about-at d D-UPS i))))
 ;; Which variable it is: the cell that all share who hold it. Only the _ENV of the whole text has none.
 (apart (lib-upvalueid (f val) (g val) (n val)) val
-  (let (i (need-int 2 "upvalueid" n) at (held-at (need-function 1 "upvalueid" g) i)) (if (not at) (val 0) (cell-in g at) (loadv g at) (telling?) (told-about (int-word 1)) g)))
+  (let (i (need-int 2 "upvalueid" n) at (held-at (need-function 1 "upvalueid" g) i)) (if (not at) (val 0) (cell-in g at) (loadv g at) (!= (about-of g) 0) (loadv (about-of g) D-ENV) g)))
 (rare (need-held i name (f val) n) (let (at (held-at (need-function i name f) n)) (if at at (int (wrong-argument (+ i 1) name (str-text "invalid upvalue index"))))))
 (def (need-function i name (f val)) val (if (lua-function? f) f (bad-argument i name f "function")))
 (apart (lib-upvaluejoin (f val) (g val) (n val) (h val) (m val)) val

@@ -239,23 +239,36 @@
         (or (holds 38 a b) (strict-order 38 a b) (and (is a 0) (holds-not 36 b a)) (and (>= (lo a) 0) (holds 37 a b))) (yes)
         (or (holds-not 38 a b) (holds 36 a b) (holds 36 b a) (holds 38 b a) (and (>= (lo b) 0) (or (holds-not 37 a b) (holds 37 b a)))) (no) 0))))
 (rare (power v) (if (and (> v 1) (= (& v (- v 1)) 0)) (top-bit v) 0))
-;; n=ceil(log2(v)). The old reciprocal covers bounded signed inputs. A wide nonnegative input uses M=ceil(2^(63+n)/v), so (mulh_signed(a,M)+a)>>(n-1) is floor(a/v). For a<=INT64_MAX, rounding M contributes less than 1/2^n <= 1/v, so the quotient is exact. The wide path excludes powers of two, which use the mask path.
-(def (divides v a)
+;; n = ceil(log2(v)), k = 62+n, M = floor(2^k/v)+1. Rounding moves a/v away
+;; from zero by |a|*(v-r)/(v*2^k), r = 2^k mod v. Keep the error below 1/v,
+;; doubling the precision once if necessary (then v is not a power of two).
+;; Thus floor gives truncation less one for a<0, even at exact multiples.
+(def (bounded-dividend a) (range a (- 0 (<< 1 61)) (<< 1 61)))
+;; Signed remainders need the quotient, sign correction and another product.
+;; Prefer latency to instruction count on a multiply-add dependency chain.
+(def (divides v a quotient)
   (and (> v 2) (< v (<< 1 47))
-    (or (range a (- 0 (<< 1 61)) (<< 1 61))
-        (and (range a 0 HIGHEST) (!= (& v (- v 1)) 0)))))
+       (or (bounded-dividend a)
+           (and (!= (& v (- v 1)) 0)
+                (or quotient (>= (lo a) 0)
+                    (and (= (made-op a) 24) (or (= (made-op (made-a a)) 26) (= (made-op (made-b a)) 26))))))))
 (rare (over a v)
-  (let (n (+ (top-bit (- v 1)) 1) wide (and (range a 0 HIGHEST) (> (hi a) (<< 1 61)))
-        by (rec go (k (+ n (if wide 63 62)) q 0 r 1) (if (= k 0) (+ q 1) (let (r (+ r r) more (not (< r v))) (go (- k 1) (+ q q more) (if more (- r v) r)))))
-        q (if wide (make 34 (make 24 (make 29 a (int-const by)) a) (int-const (- n 1)))
-            (make 35 (make 29 a (int-const by)) (int-const (- n 2)))))
+  (let (n (+ (top-bit (- v 1)) 1)
+        q (rec go (k (+ n 62) q 0 r 1)
+            (if (> k 0)
+              (let (r (+ r r) more (>= r v)) (go (- k 1) (+ q q more) (if more (- r v) r)))
+              (or (bounded-dividend a) (< (- v r) (<< 1 (- n 1))))
+                (make 35 (make 29 a (int-const (+ q 1))) (int-const (- n 2)))
+              ;; The extra bit makes M signed M-2^64, so add a back.
+              (let (by (+ q q (>= (+ r r) v) 1))
+                (make 35 (make 24 (make 29 a (int-const by)) a) (int-const (- n 1)))))))
     (if (< (lo a) 0) (make 25 q (make 35 a (int-const 63))) (do (narrow q 0 (/ (hi a) v)) q))))
 ;; What no identity says: the machine's prices, and floats that hold whole numbers.
 (closed (dearer op a b)
   (let (v (if (one op) 0 (lo b)) whole (and (= (made-op a) 48) (exact-float a)) other (if (known b) (if (exact-float-const? b) (int-const (float-const-int b)) NONE) (and (= (made-op b) 48) (exact-float b)) (made-a b) NONE))
     (case op
-      27 (if (and (known b) (divides v a)) (+ (over a v) 1) 0)
-      28 (if (and (known b) (divides v a)) (let (r (make 25 a (make 26 (over a v) b))) (do (narrow r (if (< (lo a) 0) (- 1 v) 0) (- v 1)) (+ r 1))) 0)
+      27 (if (and (known b) (divides v a 1)) (+ (over a v) 1) 0)
+      28 (if (and (known b) (divides v a 0)) (let (r (make 25 a (make 26 (over a v) b))) (do (narrow r (if (< (lo a) 0) (- 1 v) 0) (- v 1)) (+ r 1))) 0)
       37 (if (and (>= (lo a) 0) (or (and (is a 0) (>= (lo b) 0)) (high-power? b))) (+ (make 38 a b) 1) 0)
       38 (if (and (not (is a 0)) (not (high-power? b)) (>= (^ (lo a) (hi a)) 0) (>= (^ (lo b) (hi b)) 0) (>= (^ (lo a) (lo b)) 0)) (+ (make 37 a b) 1) 0)
       40 (if (or (is b LOWEST) (and (is b 0) (= (made-op a) 48))) (+ a 1) 0)

@@ -398,7 +398,7 @@
 (def (note-site-fn site (v val)) val
   (do (if (function-object? v)
         (let (old (load2 site 22) fn-id (number-of v))
-          (store2 site 22 (if (= old 0) fn-id (= old fn-id) old 0xffff))))
+          (store2 site 22 (if (= old 0) (min fn-id 0xffff) (= old fn-id) old 0xffff))))
       v))
 (closed (index-learnt-here (t val) site) val
   (let (o (owner-of t) cell (if (table? o) (do (if (= (class-in o) NO-CLASS) (class-given o (meta-of o))) (cell-known o (loadv site 0))) 0))

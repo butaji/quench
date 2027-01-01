@@ -19,13 +19,16 @@
 (rare (not-binary why) (int (thrown (str-join (named-binary) (str-join (str-text ": bad binary format (") (str-join (str-text why) (str-text ")")))))))
 (def (named-binary) val
   (let (s (loadv ROOTS R-CHUNK)) (case (byte-or-0 s 0) ('@' '=') (str-part s 1 (- (str-len s) 1)) 27 (str-text "binary string") s)))
+(def (tell-chunk) (store8 REMARKS 0 (| (load8 REMARKS 0) TELLS)))
+(use "lua/undump.qc")
 (closed (parse-dumped p n)
   (let (i (rec go (i 0) (if (and (< i (min n HEAD-SIZE)) (= (load1 (+ p i) 0) (head-byte i))) (go (+ i 1)) i)))
     (if (and (< i n) (< i HEAD-SIZE)) (not-binary (head-fault i))
       (let (at (+ p HEAD-SIZE) left (- n HEAD-SIZE 24) name (if (< left 0) HIGHEST (load8 at 8)) whole (and (>= left 0) (<= (u< left name) 0)) text (if whole (load8 (+ at name) 16) 0))
-        (if (or (not whole) (u< (- left name) text)) (not-binary "truncated chunk")
+        (if (or (not whole) (u< (- left name) text))
+          (if (and (>= n (+ HEAD-SIZE 2)) (= (load1 at 0) 0) (load1 at 1)) (parse-leaf at (+ p n)) (not-binary "truncated chunk"))
           (do (store8 ASKED-FN 0 (>> (load8 at 0) 1)) (store8 STRIPS 0 (& (load8 at 0) 1))
-              (store8 REMARKS 0 (| (load8 REMARKS 0) TELLS))
+              (tell-chunk)
               (store8 ROOTS R-CHUNK (if (load8 STRIPS 0) (str-text "=?") (str-of (+ at 16) name)))
               (let (main (parse (+ at 24 name) text))
                 (if (u< (load8 ASKED-FN 0) (- (+ (load8 TOLD-COUNT 0) 1) (load8 TEXT-TOLD 0))) main (not-binary "corrupted chunk")))))))))
@@ -34,6 +37,8 @@
   (let (i (+ (load8 TEXT-TOLD 0) (load8 ASKED-FN 0)) d (told-about (int-word i)) f (int-of (loadv d D-FN)) n (rec go (n 0) (if (= (about-at d D-UPS (+ n 1)) 0) n (go (+ n 1)))) c (lua-closure f (+ n 1)))
     (do
       (store8 c (up-word n) d)
+      ;; A top-level chunk has no parent to make another copy by number.
+      (if (= i (load8 TEXT-TOLD 0)) (raw-set (told-word T-LIST) (int-word i) (val 0)))
       (rec go (k 0) (if (< k n) (do (store8 c (up-word k) (val 0)) (go (+ k 1)))))
       (rec go (k 0) (if (< k n) (do (if (and (load8 ASKED-FN 0) (!= (up-word k) (load4 (fn f) 44))) (store8 c (up-word k) (lua-cell (val 0)))) (go (+ k 1)))))
       (if n (hold! c (up-word 0) (loadv ROOTS R-GLOBALS)))

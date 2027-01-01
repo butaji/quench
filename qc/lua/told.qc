@@ -17,7 +17,7 @@
 (def D-SOURCE 8) (def D-SHOWN 16) (def D-FIRST 24) (def D-LAST 32) (def D-PARAMS 40) (def D-DOTS 48) (def D-UPS 56)
 (def D-LINES 64) (def D-NAMES 72) (def D-OTHERS 80) (def D-OPS 88) (def D-PLACES 96) (def D-LOCALS 104) (def D-SLOTS 112)
 (def D-GONE 120) (def D-TEXT 128) (def D-FN 136)      ; the first slot that nobody has emptied; the whole text, the number of the function, and how many of its text are in front of it
-(def D-ORDER 144) (def D-WORDS 18)
+(def D-ORDER 144) (def D-ENV 152) (def D-WORDS 19)
 (def L-NAME 0) (def L-FROM 1) (def L-TO 2)
 (def (about-at (d val) which i) val (raw-get (loadv d which) (int-word i)))
 (def (about-at! (d val) which i (v val)) (raw-set (loadv d which) (int-word i) v))
@@ -33,6 +33,7 @@
 ;; Names that say something of the whole text, which is then read once more.
 (def TELLS 1)          ; it asks where it is, or for the text of a function
 (def LETS-GO 2)        ; it can see when a value dies, so none may be held for nothing
+(def LOADED-TEXT 4)   ; parsed by load, callable under pcall
 (room REMARKS 32)       ; what is met, what is known, and the two names for the first
 (def (remarkable) (do (store8 REMARKS 16 (name-of "debug")) (store8 REMARKS 24 (name-of "dump"))))
 (rare (named-here (name val))
@@ -67,7 +68,10 @@
   (let (d (word-block K-VALS D-WORDS) n (+ (load8 TOLD-COUNT 0) 1))
     (do
       (raw-set (told-word T-LIST) (int-word n) d) (store8 TOLD-COUNT 0 n) (s F-ABOUT n)
-      (if (not first) (store8 TEXT-TOLD 0 n)) (store8 d D-ORDER (int-word (- n (load8 TEXT-TOLD 0))))
+      ;; The main function and all its lexical children share an _ENV identity.
+      (if (not first) (store8 TEXT-TOLD 0 n))
+      (store8 d D-ENV (if first (loadv (told-about (int-word (load8 TEXT-TOLD 0))) D-ENV) (word-block K-VALS 1)))
+      (store8 d D-ORDER (int-word (- n (load8 TEXT-TOLD 0))))
       (store8 d D-TEXT (if first (loadv (told-about (int-word (load8 TEXT-TOLD 0))) D-TEXT) (str-of (- (g END) (load8 TOLD-LENGTH 0)) (load8 TOLD-LENGTH 0)))) (store8 PLACED-LINE 0 0)
       (store8 d D-SOURCE (loadv ROOTS R-CHUNK)) (store8 d D-SHOWN (chunk-name (loadv ROOTS R-CHUNK))) (store8 d D-FIRST (int-word first))
       (store8 d D-PARAMS (int-word 0)) (store8 d D-PLACES (int-word 0)) (store8 d D-SLOTS (int-word 0))

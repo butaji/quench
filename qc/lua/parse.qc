@@ -196,6 +196,10 @@
 (closed (both-sides k l mark left test)
   (if (chooses? k) (choice-made (pointer l))
     (let (r (single -1) op (op-of k) op (if JS (null-told op l r) op) r (if (and JS (= op js-is)) (emit-op lua-index r (name-reg r (js-prototype)) -1) r))
+      ;; An operator in the chunk itself can need the name of a bad operand.
+      ;; Merely making a closure does not evaluate its body.
+      (if (and (not JS) (= (g F-LINE) 0) (= (& (load8 REMARKS 8) (| LOADED-TEXT TELLS)) LOADED-TEXT))
+        (do (tell-chunk) (s LEARNED 1)))
       (s F-FREE mark)
       (let (l (uncopied l))
         (if (and JS (= op lua-index)) (seen X-TRUTH (emit-op lua-some (emit-op lua-index r l -1) 0 -1) 0)
@@ -519,7 +523,10 @@
 (room ROWS-AT 8)
 ;; A restarted parse discards the functions and their row storage together.
 (def (rewind-functions first mark) (store8 (fn 0) 0 first) (store8 ROWS-AT 0 mark))
-(def (row-room n) (let (at (load8 ROWS-AT 0)) (do (store8 ROWS-AT 0 (+ at n)) (+ (functions) BEFORE-ROWS at))))
+(def (row-room n)
+  (let (at (load8 ROWS-AT 0))
+    (if (u< (- ROOMS-AT BEFORE-ROWS at) n) (wrong "too many rows\n"))
+    (store8 ROWS-AT 0 (+ at n)) (+ (functions) BEFORE-ROWS at)))
 ;; Tells the interpreter which values end where, in rows that say nothing else. The end of an `if` or loop names A registers, from its place behind
 ;; that row on: written inside, or tested there, and not read behind it. Behind them come those that the next round of a loop doesn't read: A of its row.
 (closed (tell-ends f scratch first)
@@ -576,11 +583,19 @@
 ;; A function of JavaScript always gives one value (function-for); only the body of a `try` gives none where it falls through.
 (def (returned?) (and (row-count) (= (row-op (row-of (- (row-count) 1))) O-RET)))
 (room LAST-TOLD 8)
+;; Loaded chunks with one list of arguments fit in the address space of their rows.
+;; Keep half the function table available to the compiler and to named callees.
+(def (parsed-number)
+  (if (and (not JS) (not (ahead?)) (= (g F-LINE) 0) (>= (g F-FIRST) 0)
+           (>= (* FN (made)) (>> TABLE 1)))
+    (do (row-room (& (- 0 (row-room 0)) (- FN 1))) (number-of-fn (row-room FN)))
+    (not (indexed-function? (made))) (do (syntax "too many functions") 0)
+    (function)))
 (closed (function-end n)
   (if (not (returned?))
     (let (r (emit-op lua-nothing 0 0 -1)) (if (telling?) (do (told-end-line) (emit told-ends (+ (g F-FRAME-AT) 1) (g F-FRAME-AT) r))) (emit O-RET 0 r 0)))
   (if (telling?) (do (told-over) (store8 LAST-TOLD 0 (g F-ABOUT))))
-  (let (number (function))
+  (let (number (parsed-number))
     (if (not (g LEARNED))
       (let (f (fn number) rows (* 8 (row-count)) pool (- (g POOL-TOP) (g F-POOL)) to (+ (row-room (+ 8 rows pool)) 8) c (+ to rows) first (g F-FIRST) loop (< first 0))
         ;; Who can see when a value dies gets registers that hold nothing of others: a frame of so many is emptied first (`frame-end`).

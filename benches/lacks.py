@@ -32,13 +32,14 @@ def lacks(trace):
         yield (WHY[b] if op == NONE else f"{LOADS[op]} " + (f"at {b} of kind {a}" if b < 1 << 32 else "of a room") if op in LOADS else f"operation {op}"), who
 
 
-with TemporaryDirectory() as room:
-    for name in map(Path, sys.argv[1:]):
-        trace = name
-        if name.suffix in (".lua", ".js"):
-            trace = Path(room, "trace")
-            subprocess.run([Path(__file__).parents[1] / "target/quench", "--blocks", trace, "aot", name, Path(room, "program")], check=True)
-        facts, enders = zip(*lacks(trace))
-        asked, ended = Counter(facts), Counter(who for who in enders if who)
-        print(f"{name.name}: {asked.total()} open questions lack " + ", ".join(f"{why} {n}" for why, n in asked.most_common(12))
-              + f"; {ended.total()} facts were there, ended by " + ", ".join(f"{who} {n}" for who, n in ended.most_common(12)))
+if __name__ == "__main__":
+    with TemporaryDirectory() as room:
+        for name in map(Path, sys.argv[1:]):
+            trace = name
+            if name.suffix in (".lua", ".js"):
+                trace = Path(room, "trace")
+                subprocess.run([Path(__file__).parents[1] / "target/quench", "--blocks", trace, "aot", name, Path(room, "program")], check=True)
+            facts, enders = zip(*lacks(trace))
+            asked, ended = Counter(facts), Counter(who for who in enders if who)
+            print(f"{name.name}: {asked.total()} open questions lack " + ", ".join(f"{why} {n}" for why, n in asked.most_common(12))
+                  + f"; {ended.total()} facts were there, ended by " + ", ".join(f"{who} {n}" for who, n in ended.most_common(12)))
