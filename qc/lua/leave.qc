@@ -108,6 +108,10 @@
         (put 9 d leave-code 2) (put-args args 2)
         (store8 WORK 0 work)
         d)))))
+;; The object that the usual way of row R didn't serve is the same in all rows that do this to register A: none of them leaves for it once more.
+(closed (same-left f r g i)
+  (if (< i (fn-count f))
+    (let (q (row-at (fn-rows f) i)) (do (if (and (= (row-op q) (row-op r)) (= (row-a q) (row-a r))) (left-marked q g)) (same-left f r g (+ i (row-width q)))))))
 ;; BY: the function, which code of it has left, and for which operation. Many calls of it may still go on in code that was replaced since: they say nothing against the newest.
 (def (left-note f r by)
   (let (n (& by 65535)) (if (or (= n 0) (compiled? n)) (left-counted f r n (>> by 40) (and n (= (& (>> by 16) 0xffffff) (newest n)))))))
@@ -125,7 +129,7 @@
   (if (= (row-op (- r ROW)) 5) (left-marked (- r ROW) g))
   ;; A name's site and the row that asks it are one step.
   (if (= g FIRST-NIL) (nil-met! (row-at (fn-constants f) (pool-place r)))
-    (do (left-marked (left-row f (if (= (row-op r) O-SITE) (+ r ROW) r) g) g)
+    (do (let (r (if (= (row-op r) O-SITE) (+ r ROW) r)) (do (left-marked (left-row f r g) g) (same-left f r g 0)))
         (let (cn (if n n (left-outmost)))
           (if (and cn (or (not n) counts) (not (= g index-behind))
                    (or (> (load8 (prof cn) COST-SO-FAR) SETTLE-AT)
