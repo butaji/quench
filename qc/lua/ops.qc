@@ -346,8 +346,10 @@
           (index-learnt-here t s))))))
 (closed (index-learnt-here (t val) site) val
   (let (o (owner-of t) cell (if (table? o) (do (if (= (class-in o) NO-CLASS) (class-given o (meta-of o))) (cell-known o (loadv site 0))) 0))
+    ;; Who finds a cell that is there has it for the next of that kind, however much the site has learnt.
     ;; One whose class wasn't known until now may be what the site remembers: then it has learnt nothing.
-    (if (and cell (or (>= (& (load1 site 20) (- UNUSUAL 1)) LEARNS) (and (= cell (load8 site 32)) (matched-base o (met-word (load8 site 24)))))) (loadv cell 0) (index-looked-up t site))))
+    (if (and cell (or (>= (& (load1 site 20) (- UNUSUAL 1)) LEARNS) (and (= cell (load8 site 32)) (matched-base o (met-word (load8 site 24))))))
+      (do (if (not (own? (layout-of o))) (cell-learnt o site (class-in o) cell (met-as t o))) (loadv cell 0)) (index-looked-up t site))))
 (closed (index-looked-up (t val) site) val
   (let (k (loadv site 0) v (lua-index t k) o (owner-of t))
     (do
