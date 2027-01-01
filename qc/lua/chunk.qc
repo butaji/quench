@@ -26,7 +26,7 @@
 (rare (part-in m part) (s POS (+ (g START) (load4 m part))) (a-size))
 (def (notes-at o) (+ (load8 DECODED 0) (<< o 3)))
 (rare (this-chunk) (notes-at (g F-CONT)))
-(apart (constant-at i) val
+(apart (chunk-constant i) val
   (if (not (u< i (part-in (this-chunk) M-CONSTANTS))) (malformed))
   (s POS (+ (g START) (load4 (+ (note-of (g POS)) (* 8 i)) 0)))
   (case (load1 (chunk-bytes 1) 0) 1 (val FALSE) 17 (val TRUE) 3 (int-val (load8 (chunk-bytes 8) 0)) 19 (num-val (num (load8 (chunk-bytes 8) 0))) (4 20) (a-text) (val 0)))
@@ -223,9 +223,9 @@
 (def FIRST-ARITHMETIC 21) (def ARITHMETIC 24) (def LETTERS-EACH 5)
 (def MEANINGS "vb.. vi.. vf.. vk.. vx.. vF.. s... vt.. n... vu.. u... iun. ibc. ibe. ibn. =UN. =ab. =ad. =aN. N... m... .... +ab. +aj. +aK. 1b.- 1b.~ v!.. 1b.# c... C... T... j... ?ab= ?ab< ?abl ?aK= ?ag= ?ag< ?agl ?ga< ?gal ea.. eb.. (... t... r... r... r... L... F... E... .... O... l... f... V... .... .... ")
 (def (next-wide) (>> (load4 (pointer (load8 (this-chunk) M-NOW)) 4) 7))
-(rare (given-constant i) (constant (reg) (constant-at i)))
+(rare (given-constant i) (constant (reg) (chunk-constant i)))
 (rare (given-number n fraction) (constant (reg) (if fraction (num-val (float n)) (int-word n))))
-(rare (name-at-constant i) (let (k (constant-at i)) (if (str? k) (- 0 (int k)) (malformed))))
+(rare (name-at-constant i) (let (k (chunk-constant i)) (if (str? k) (- 0 (int k)) (malformed))))
 (apart (what-is x w)
   (case x 'a' (get (a-in w)) 'b' (get (b-in w)) 'c' (get (c-in w))
     ('u' 'U') (do (variable-at (caught-at (if (= x 'u') (b-in w) (a-in w)))) (single -1))
@@ -255,7 +255,7 @@
 ;; The names that the table in A is given from instruction P on, up to where the constructor is over: registers below it are used again. Its layout at AT has them from the start.
 (apart (names-ahead at a p)
   (let (w (load4 p 0) what (what-in w) ends (or (test? what) (= what I-JUMP) (u< (- what I-RETURN) 3)))
-    (if (and (= what I-SET-FIELD) (= (a-in w) a)) (do (layout-takes at (constant-at (b-in w))) (names-ahead at a (+ p 4)))
+    (if (and (= what I-SET-FIELD) (= (a-in w) a)) (do (layout-takes at (chunk-constant (b-in w))) (names-ahead at a (+ p 4)))
       (and (not ends) (or (> (a-in w) a) (u< (- what I-EVENT) 3) (= what I-LAST))) (names-ahead at a (+ p 4)))))
 (apart (instruction i)
   (let (m (this-chunk) p (pointer (load8 m M-NOW)) w (load4 p 0) op (what-in w) letters (+ MEANINGS 8 (* LETTERS-EACH (if (< op FIRST-ARITHMETIC) op (max (- op ARITHMETIC) FIRST-ARITHMETIC)))) what (load1 letters 0) a (a-in w) b (b-in w) c (c-in w)
@@ -275,7 +275,7 @@
       'n' (rec go (r a) (if (<= r (+ a b)) (do (keep-this r (constant (reg) (val 0))) (go (+ r 1)))))
       'u' (do (remark (caught-at b) ASSIGNED) (variable-at (caught-at b)) (assign-to (e-kind) (e-a) 0 (get a)))
       'N' (let (many (g POOL-TOP) t (new-table-row)) (do (store4 many 0 more) (names-ahead (+ many 8) a (+ p 4)) (keep-this a t)))
-      'm' (do (keep-this (+ a 1) (get b)) (let (o (get (+ a 1))) (keep-this a (if (k-in w) (method-in o (constant-at c)) (op-written lua-index o (get c) -1)))))
+      'm' (do (keep-this (+ a 1) (get b)) (let (o (get (+ a 1))) (keep-this a (if (k-in w) (method-in o (chunk-constant c)) (op-written lua-index o (get c) -1)))))
       'c' (rec go (r (+ a b -2) o (get (+ a b -1))) (if (>= r a) (go (- r 1) (op-written lua-concat (get r) o -1)) (keep-this a o)))
       'C' (do (close-registers a) (cells-over a) (if (!= (what-in (load4 p 4)) I-JUMP) (rec go (r a) (if (< r MOST-REGISTERS) (do (store4 (caught-since r) 0 0) (go (+ r 1)))))))
       'T' (tbc-opens a i)
