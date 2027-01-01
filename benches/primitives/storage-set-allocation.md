@@ -20,7 +20,7 @@ record and `add` function in `small-sets-shared.h`.
 Pinned release source: `1176eb72ac`. QX image SHA-256
 `8a5ec7f3c0c90f63e561c4e460a7203d203b0c69c3f04531b4d231555751a4c0`;
 Quench image SHA-256
-`52c4343da69999a19514362ad0d19d2c8609957858a798dab40d79bf5ffdf655`.
+`270f95cce908a8191c80ddbda23a7ae6f42a53e5b24364bef565a5e755d3dc6c`.
 `benches/round.py --rounds 100` compares 100 and 300 repetitions, with the
 normal Callgrind slope divided by the inventory step. All three Quench modes,
 C, and LuaJIT printed matching answers at one repetition; the round harness
@@ -29,8 +29,8 @@ also checked 100/300 answers across each applicable language mode.
 | Probe | C | AOT | Default | No-JIT | Unit |
 | --- | ---: | ---: | ---: | ---: | --- |
 | `leaf-sizes` | 16.13 | 44.43 | 197.52 | 459.91 | one leaf record |
-| `small-sets-eager` | 10.15 | 205.34 | 1042.49 | 1588.38 | one attempted put |
-| `small-sets` (lazy control) | 5.02 | 180.19 | 1200.24 | 1456.97 | one attempted put |
+| `small-sets-eager` | 10.15 | 205.30 | 1041.48 | 1588.04 | one attempted put |
+| `small-sets` (lazy control) | 5.02 | 180.16 | 1198.65 | 1456.56 | one attempted put |
 
 Eager creation costs more AOT and no-JIT instructions than the lazy control in
 this probe, while default mode is lower. The results preserve the difference
