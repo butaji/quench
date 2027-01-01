@@ -519,8 +519,13 @@
           (and (int? k) (bool-list? t known)) (bool-list-set t k v)
           (and (int? k) (base-0-list? t known)) (at-set (list-of t) (+ (int-of k) 1) v)
           p (put-slot t p v)
+          (and (not JS) (int? k)) (if (!= v 0) (item-put t (list-index k) v))
           (or (!= v 0) (!= (load8 (layout-of t) 72) -1)) (raw-set t k v))
       v)))
+;; Item I of a constructor makes the list so long, whatever is missing in front of it, if no key of its own stands behind that.
+(def (item-put (t val) i (v val))
+  (let (list (list-of t))
+    (if (and (>= i (load4 list 8)) (roomy? list (+ i 1)) (not (keys-ahead? list))) (list-end-in list i v) (raw-set t (list-key i) v))))
 (def (lua-cell (w val)) val (let (v (at-hand w) c (allocate K-VALS 1 16 16)) (do (store8 c 8 v) c)))
 (def (lua-closure f ups) val
   (let (listed (& (fn-notes (fn f)) LISTED) kind (if listed K-LISTED K-FN) bytes (up-word ups)

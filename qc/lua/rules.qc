@@ -593,15 +593,14 @@
           (or (not (table? h)) (let (k (key-of k)) (keeps-own? h k (if (int? k) 0 (field-slot h k))))) (lua-set-index h k v)
           (go h (- n 1)))))))
 (closed (lua-append (t val) (k val) (l val)) val
-  (let (n (count-in l) from (int48 k) had (count-of t) next (and (list? l) (= from (+ had 1)) (not (keys-ahead? (list-of t)))))
+  (let (n (count-in l) from (int48 k) at (- from 1) next (and (!= l 0) (>= at (count-of t)) (not (keys-ahead? (list-of t)))))
     (do
-      (if (and next (not (roomy? (list-of t) (+ had n)))) (list-set t (block-grown K-ARRAY t (list-of t) (+ had n 1))))
+      (if (and next (not (roomy? (list-of t) (+ at n)))) (list-set t (block-grown K-ARRAY t (list-of t) (+ at n 1))))
       (let (list (if next (list-of t) (val 0)))
-        (rec go (i 0 fast next)
+        (rec go (i 0)
           (if (< i n)
-            (let (v (if fast (list-at l i) (lua-pick l i)))
-              (if (and fast (!= v 0)) (do (list-end-in list (+ had i) v) (go (+ i 1) 1))
-                (do (raw-set t (int-word (+ from i)) v) (go (+ i 1) 0))))
+            (let (v (lua-pick l i))
+              (do (if (not next) (do (raw-set t (int-word (+ from i)) v) 0) (!= v 0) (list-end-in list (+ at i) v)) (go (+ i 1))))
             l))))))
 
 ;; TEXT
