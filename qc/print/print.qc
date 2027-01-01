@@ -1157,6 +1157,9 @@
                         (store8 ROW-AT-HAND 0 open) (branch-on c 0 (load8 lp 24) INV-ROW 37 open)
                         (store8 ROW-AT-HAND 0 inc) (print-two iop i i (row-b ir) inc)
                         1)))))))))
+(def (round-at k) (let (open (load8 (loop-at k) 0)) (if (& (opener open) REPEATS) open (round-at (- k 1)))))
+;; Does the way that ends with row i leave the loop around it? Then it runs once, and what stays in the loop keeps its registers.
+(def (out-of-loop? i) (and (looping) (let (op (its-op i)) (or (= op 8) (= op 15) (and (= op 7) (<= (opener (row-place (its-row i))) (round-at (- (load4 LOOP-COUNT 0) 1))))))))
 (closed (print-if open end v)
   (let (place (row-place (its-row open)) two (or (!= place end) (!= v NONE)) behind (label-new) side (home-again) about (if (or (< side (text-for open)) (& (opener open) RARE-ONE)) (opener open) 0) s (keep) c (row-a (its-row open))
         cold-first (& about COLD-FIRST)
@@ -1184,7 +1187,8 @@
                 (print-branch c 1 l2 open)))
           (do
             (begins open 0 (label-new))
-            (if (and (< side COLD) (> (loaded-by other (and two (!= (its-op (- end 1)) 6) (or (= (its-op (- place 1)) 6) (!= v NONE)))) 0))
+            (if (and (< side COLD) (> (if (not two) (loaded-by other 0) (out-of-loop? (- place 1)) (if (out-of-loop? (- end 1)) (loaded-by other 0) 0)
+                                                (loaded-by other (or (out-of-loop? (- end 1)) (and (!= (its-op (- end 1)) 6) (or (= (its-op (- place 1)) 6) (!= v NONE)))))) 0))
                 (let (mine (keep) first (label-new))
                   (store8 SIDE 0 COLD)
                   (back-to other)
@@ -1469,6 +1473,9 @@
                   (store2 ADDRESS 8 limit) (store2 ADDRESS 10 (row-d (its-row store)))
                   (store2 ADDRESS 12 (row-b (its-row store)))
                   (store2 ADDRESS 14 scale))))))))
+;; Behind a loop that only fills, the values stand where it leaves them, its START; what follows wants them as in S, maybe one in memory too.
+(room FILL-STATES 16)
+(def (behind-fill) (do (back-to (load8 FILL-STATES 0)) (agree (load8 FILL-STATES 8) 0 0)))
 (closed (print-repeated open end v)
   (let (calls (& (opener open) CALLS) f (load8 PRINTED 0) l (loop-at (load4 LOOP-COUNT 0)) old (load8 FIXED-COUNT 0)
         words (if calls 0 (needed-in INT open end)) floats (if calls 0 (needed-in NUM open end)))
@@ -1505,7 +1512,7 @@
         ;; A way that leaves the loop goes on in one of the states that are kept.
         (let (old (load8 ELSEWHERE 0)) (do (elsewhere-in KEPT KEPT-AT) (elsewhere-in STATES STATES-AT) (scan-fixed (+ open 1) end) (store8 ELSEWHERE 0 old))))
       (let (start (keep) top (label) before (elsewhere start) simple (load2 ADDRESS 0) last (here-at) notes (load8 NOTED 0) waits (load8 WAITING-COUNT 0))
-        (let (ok (if simple (print-filled (load2 ADDRESS 2) (load2 ADDRESS 4) (load2 ADDRESS 6) (load2 ADDRESS 8) (load2 ADDRESS 10) (load2 ADDRESS 12) (| (= simple 2) (<< (load2 ADDRESS 14) 1)) old) 0))
+        (let (ok (if simple (do (store8 FILL-STATES 0 s) (store8 FILL-STATES 8 start) (print-filled (load2 ADDRESS 2) (load2 ADDRESS 4) (load2 ADDRESS 6) (load2 ADDRESS 8) (load2 ADDRESS 10) (load2 ADDRESS 12) (| (= simple 2) (<< (load2 ADDRESS 14) 1)) old)) 0))
           (if ok
             (do
               (store8 ELSEWHERE 0 before)

@@ -500,7 +500,7 @@
 (def (print-filled base idx step limit value disp once old)
   (let (pb (register-of base) pi (register-of idx) scale (>> once 1) once (& once 1) v (constant-of value) wide (>> 32 scale))
     (if (and (fixed step) (= (constant-of step) 1) (u< pb FLOATS) (u< pi FLOATS) (word-4 disp) (or (fixed limit) (>= (register-of limit) 0)))
-      (let (l (label-new) one (fill-round 1 (<< 1 scale) 0))
+      (let (l (do (behind-fill) (label-new)) one (fill-round 1 (<< 1 scale) 0))
         (if scale (vmem-as 0x7b 0x11 FLOATS) (do (mem 0 0xc6 0 1) (b v) (put-text)))
         (label-here one) (jump 12 l) (rr 0x85 RAX RAX)
         (let (rest (label-new) all (fill-round wide 32 (- wide 1)))

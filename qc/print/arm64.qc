@@ -934,6 +934,7 @@
         s1 (<< scale 10) s2 (<< (+ scale 1) 10) s4 (<< (+ scale 2) 10)
         stride (if (>= step 0) step 2) ; in words, scaled by each address
         last-pair (if (or contig (>= step 0)) 16 13))
+    (behind-fill)
     (label-here done)
     ;; At most seven strided stores remain. Finish pairs before the last single.
     (if contig
