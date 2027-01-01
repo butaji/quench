@@ -203,3 +203,6 @@ for (let i = 0; i < 3; i++) console.log(i < 1 ? joined([i]) : 7, i ? Math.round(
 // A whole sum that has become too long for a word is a number like any other.
 let long = 140737488355327; long += 1;
 console.log(long, long + 1, long + long, long - 1, long * 3, long / 2, long % 7, long | 5, -long, Math.floor(long), long > 1, long + "x");
+// An array that was made with elements gets more by push, and one of them is asked for by its place.
+var pushed = [0, "a"]; for (let i = 0; i < 5; i++) pushed.push(i);
+console.log(pushed[1], pushed[3], pushed[6]);

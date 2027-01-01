@@ -301,6 +301,7 @@
 ;; INDEXED: of a table: all that ever is a key of its list. No fact follows from it while they are searched, so its bounds are exact. COUNTED: somebody asks how long it is.
 ;; COVER: of a table: how many keys from 1 its constructor fills without a gap.
 (def INDEXED -8) (def COUNTED -9) (def COVER -10)
+(def PUSHED -20)       ; something is put behind its last element, so no key tells how long it gets
 ;; Only the interval matters for keys. Once it spans every word, no key can extend it.
 (def (exactly! p l h s) (join-exact! p l h NIL))
 (def (key-of-list m x)
@@ -331,14 +332,14 @@
        (= (load8 (fact-of-both m COVER) 24) (made-count m))))
 (closed (room-within m)
   ;; Of those that stand for many together it only says that one of them might get elements: each would pay for a list that hardly any has.
-  (if (one-of-many? m) 0 (let (p (fact-of-both m INDEXED) b0 (base-0? m) most (+ (load8 p 24) HALF (if b0 1 JS)))
-    (if (indexed-within? m)
+  (if (one-of-many? m) 0 (let (p (fact-of-both m INDEXED) b0 (base-0? m) most (+ (load8 p 24) HALF (if b0 1 JS)) pushed (some? (fact-of-both m PUSHED)))
+    (if (and (not pushed) (indexed-within? m))
       (| (with-room (max most (made-count m))
            (and (not (redirected? m))
                 (or (not (some? (fact-of-both m COUNTED)))
                     (and (no-nil? m ELEMENT) (= (load8 (fact-of-both m COVER) 24) most)))))
          (if b0 BASE-0 0))
-      (filled-before? m) (with-room (made-count m) (not (redirected? m)))
+      (and (not pushed) (filled-before? m)) (with-room (made-count m) (not (redirected? m)))
       (some? (fact-of-both m ELEMENT)) (+ (with-room (max FIRST-ROOM (made-count m)) 0) MAY-MOVE) 0))))
 (rare (list-within m) (if (load8 PROVING 0) 0 (let (l (layout-in m)) (if (= l 0) 0 (more-behind l)))))
 ;; What f says of each of s if all say the same, or -1.
@@ -1525,6 +1526,7 @@
 ;; Arrays: what they do to the elements and the length of the one that they get first.
 (def (joins-length p x) (join! p (int (int-word 0)) -1 (of-form int-val)))
 (def (joins-nil p x) (join! p 0 0 NIL))
+(def (joins-nil-under m k) (if (table-being m) (joins-nil (fact-place m k) 0)))
 ;; Growth, push and pop read length by name. Keep it visible to field-get.
 (def (length-may-change s)
   (at-large s)
@@ -1536,7 +1538,7 @@
     (if (not sized) (at-large s))
     (put-under s (int (js-length)) joins-length 0)
     (if (!= f js-new-array) (each-of s not-distinct 0))
-    (if (and (not sized) (!= f js-push)) (each-of s any-key-of 0))
+    (if (= f js-push) (each-of s joins-nil-under PUSHED) (not sized) (each-of s any-key-of 0))
     (if (or (= f js-pop) (= f js-cut)) (do (put-under s ELEMENT joins-nil 0) (joins-nil p 0) (if (= f js-pop) (join-under! p s ELEMENT)))
       sized (join-value! p (argument t i 1))
       (do (rec go (k 2) (if (<= k n) (do (put-under s ELEMENT join-value! (argument t i k)) (go (+ k 1)))))
