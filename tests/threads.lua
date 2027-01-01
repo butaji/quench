@@ -29,14 +29,12 @@ do -- through pcall, metamethods, iterators, sort and gsub
     local t = setmetatable({}, {__index = function(_, k) return yield(k) end, __add = function(a, b) return yield("add") end})
     print(t.name, t + 1)
     for v in function(_, i) return yield(i) end, nil, "it" do print(v) end
-    -- Lua 5.4 itself can't wait in the functions that sort and gsub call: it needs no more than its answer here.
-    if not arg[1] then
-      local l = {3, 1, 2} table.sort(l, function(a, b) yield("s") return a < b end) assert(l[1] == 1 and l[2] == 2 and l[3] == 3)
-      assert(("abc"):gsub(".", function(c) return yield(c) end) == "xbz")
-    end
+    -- As in Lua 5.4: nobody can wait in the functions that sort and gsub call.
+    print(pcall(table.sort, {3, 1, 2}, function(a, b) yield("s") return a < b end))
+    print(pcall(string.gsub, "abc", ".", function(c) return yield(c) end))
     return "done"
   end)
-  print(co()) local v = co() local back = {name = "N", add = "A", it = "I", I = nil, a = "x", b = false, c = "z"}
+  print(co()) local v = co() local back = {name = "N", add = "A", it = "I", I = nil}
   while true do local a = v v = co(back[v]) if v == "done" then break end end
   print(v)
 end

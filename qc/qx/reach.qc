@@ -146,8 +146,10 @@
   (if (or (= kind TO-VALUE) (= kind TO-FUNCTION))
     (let (b (reached-block to) as (load8 AS 0))
       (if (= as 0) (store8 b 8 3)
-        (and (or (= as 2) (!= (load1 (+ SELDOM-SEEN to) 0) 4)) (not (& (load8 b 8) as))) (do (store8 b 8 (| (load8 b 8) as)) (each-need b as-well)))))
+        (and (or (= as 2) (!= (load1 (+ SELDOM-SEEN to) 0) 4)) (not (& (load8 b 8) as))) (do (store8 b 8 (| (load8 b 8) as)) (if (and (= kind TO-VALUE) (& (fn-notes (fn to)) FAMILY)) (do (kin-as-well to 1) (kin-as-well to -1))) (each-need b as-well)))))
   0)
+;; Who may work out the number of one of a family comes to all.
+(def (kin-as-well n by) (rec go (n n) (if (kin? (+ n by) n) (do (as-well TO-FUNCTION (+ n by)) (go (+ n by))))))
 (def (all-as as i end) (do (store8 AS 0 as) (rec go (i i) (if (< i end) (do (as-well TO-FUNCTION (seen-number i)) (go (+ i 1)))))))
 ;; Each group in the order of first use: small ones, larger ones, then those that work on programs. The segment of the apart ones needs no such
 ;; group, the order of its roots tells more.
@@ -295,12 +297,17 @@
 ;; Makes all that function MAIN leads to. RULES: what the language says of its objects, which lie from AFTER on, and
 ;; START of those that change; 0 for an open program: its rows may name any text, and its
 ;; mix may be given each function that is a value somewhere outside of `own` files and call the three of each form.
+;; Mix runs the functions that define a form of values (`applied` in mix/mix.qc): three for each, side by side. So their rows stay.
+(def (each-form f)
+  (let (off (load8 (fn 0) 32))
+    (if off (rec go (p (+ (table) off)) (let (g (load8 p 0)) (if g (do (call f g) (call f (+ g 1)) (call f (+ g 2)) (go (+ p 8)))))))))
 (closed (demand main make gap after start rules)
   (store8 MAKE 0 make)
   (store8 RULES 0 rules)
   (if rules (do (items-in (behind-table) gap text-bytes) (items-in after (take 0) object-bytes)))
   (rec go (run RUNS from main)
     (do (seen-at run 0) (visit-now from)
+        (if (and (not rules) (opens?)) (each-form visit-open))
         (seen-at run 8) (visit-seldom)
         (seen-at run 16) (visit-apart)
         (seen-at run 24)

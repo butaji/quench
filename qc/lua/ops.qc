@@ -78,15 +78,15 @@
 (def (lua-unm (a val)) val (arithmetic A-UNM a a))
 (def (lua-bnot (a val)) val (bitwise A-BNOT a a))
 ;; text and size
-(def (lua-concat (a val) (b val)) val (if (and (str? a) (str? b)) (str-join a b) (concat-other a b)))
+(def (lua-concat (a val) (b val)) val (finalizers-first) (then-made (if (and (str? a) (str? b)) (str-join a b) (concat-other a b))))
 (closed (concat-other (a val) (b val)) val
   (let (x (text-of a) y (text-of b))
     (if (and (!= x 0) (!= y 0)) (str-join x y)
       (let (m (either-method a b "__concat"))
-        (if (!= m 0) (meta-call-2 m a b) (blames "attempt to concatenate a " (if (= x 0) a b) " value"))))))
+        (if (!= m 0) (meta-call-2 m a b) (blames "attempt to concatenate a " (if (= x 0) a b) " value" (!= x 0)))))))
 (rare (len-other (v val)) val
   (let (m (method-named v (loadv ROOTS R-LEN)))
-    (if (!= m 0) (lua-first (lua-call-1 m v)) (table? v) (int-val (border-of v)) (blames "attempt to get length of a " v " value"))))
+    (if (!= m 0) (lua-first (lua-call-2 m v v)) (table? v) (int-val (border-of v)) (blames "attempt to get length of a " v " value" 0))))
 (def (lua-len (v val)) val
   (if (str? v) (int-val (str-len v))
     (if (= (facts-say F-META (val -1) v) 0) (table? v) (bare? v)) (int-val (count-known v))
@@ -483,11 +483,11 @@
 ;; The low word counts list elements, the high word reserves named slots.
 ;; Allocate the list last so it can grow in place until the next allocation.
 (def (lua-table (layout val) (many val)) val
-  (if (and JS (= (tag-of many) T-MANY)) (plain-table-with layout (val (address many)))
+  (finalizers-first) (then-made (if (and JS (= (tag-of many) T-MANY)) (plain-table-with layout (val (address many)))
     (and (= (facts-say F-ROUND (val B-REGION) (val 0)) 1) (& (int many) IN-REGION)) (table-in-region layout (^ (int many) IN-REGION))
     ;; the usual one: all is known of it but the layout. An object of JS whose names are known gets no room for more.
     (or (= (int many) 0) (and JS (!= (keys-count layout) 0) (= (& (int many) 0xffffffff) 0))) (table-with layout)
-    (table-with-both HEAP layout (int many))))
+    (table-with-both HEAP layout (int many)))))
 (def (table-with-both at (layout val) many) val
   (let (n (& many 0xffffffff) layout (told F-SETTLED layout layout) t (table-expecting at layout (if (and JS (!= (keys-count layout) 0)) 0 (>> many 32))))
     (if (and n (not (room-behind layout))) (store8 t 16 (new-list-at at n))) t))
@@ -523,7 +523,7 @@
 (def (lua-cell (w val)) val (let (v (at-hand w) c (allocate K-VALS 1 16 16)) (do (store8 c 8 v) c)))
 (def (lua-closure f ups) val
   (let (listed (& (fn-notes (fn f)) LISTED) kind (if listed K-LISTED K-FN) bytes (up-word ups)
-        c (allocate-as kind (header kind 2 bytes) bytes bytes))
+        c (do (finalizers-first) (allocate-as kind (header kind 2 bytes) bytes bytes)))
     (do (store8 c 8 f) (if JS (store8 c 16 0)) c)))
 (def (make-closure f listed ups) val
   (let (c (allocate (if listed K-LISTED K-FN) 2 (+ 16 (<< ups 3)) 16)) (do (store8 c 8 f) c)))

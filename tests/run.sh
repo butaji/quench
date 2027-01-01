@@ -418,6 +418,13 @@ pcall(function() for i in function() return 1 end, nil, nil, t do error("closed"
 finds text 'local s = string.format("%%:%s%c%40s!", "abc", 0, "z") assert(s == "%:abc\0" .. string.format("%40s", "z") .. "!") print(#s, s:sub(-2))' "47	z!"
 finds names 'local function pick(t, k) return t[k] end print(_G["ty" .. "pe"](1), pick(math, "ma" .. "x")(3, 4), pick("", "lo" .. "wer")("A"))' "number	4	a"
 finds loads 'print(_G["lo" .. "ad"]("return string.for" .. "mat(\"%d %s\", math.ma" .. "x(3, 4), ...)")("a"))' "4 a"
+# A finished program plans the steps of what it loads, wherever the rows lie in their page: each operation still says how many operands it has.
+finds planned 'local bad = 0
+for i = 1, 100 do
+  local f = load("local d = debug return function(a, b) return (a or 1) + (b or 2) end")()
+  if not pcall(f, 10, nil) then bad = bad + 1 end
+end
+print(bad)' 0
 # A function passed to the runtime can add a name after its reader
 # has already seen the metatable fallback. Later writes widen the value.
 finds late-field 'local t = setmetatable({}, {__index={item=3}})

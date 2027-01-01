@@ -108,6 +108,93 @@ do
   check("a,,b", ",", "a,b", 1, 1)
   check("a.b", ".", "", 3)
 end
+-- What the test suite of Lua 5.4.6 found.
+do
+  local function said(f, ...) local r = table.pack(pcall(f, ...)) for i = 1, r.n do r[i] = tostring(r[i]):gsub("^[%w./]*:%d+: ", "") end print(table.concat(r, "\t")) end
+  said(tonumber) said(tostring) said(type) said(math.type) said(rawequal, 1) said(pcall) said(xpcall, print) said(assert) said(math.max)
+  said(math.random, 1, 2, 3) said(rawlen, 5) said(load) said(load, "return 1", "n", "b") said(load, "\27Lua", "n", "t") said(load, "x=[=") said(load, "\1")
+  said(load, function() error("boo", 0) end) said(load("return x", "n", "t", {x = 7}))
+  said(table.insert, {}, 1, 2, 3) said(table.unpack, setmetatable({}, {__len = function() return 1.5 end})) said(utf8.codes, "\x80")
+  said(string.format, "%0123d", 1) said(string.format, "%.20s|%5s|%-5d|%+.3d|%#x|%q", "abc", "d", 3, 4, 255, 0.1) said(string.format, "%q", {})
+  said(string.format, "%.3a|%5.1f|%#.0f|%i", 1, 2.25, 3, 4)
+  said(setmetatable({}, {__name = "My", __index = error})) said(math.floor, setmetatable({}, {__name = "My"}))
+  print(tonumber("  +1Z ", 36), tonumber("+ 1", 10), ("a\0b"):find("%z"), ("a\0b"):gsub("%Z", "."))
+  print(utf8.offset("alo", 0), utf8.offset("", 0), (string.gsub("abc", "%w", {b = false, c = "x"})), string.gsub("abc", "^b", "x"))
+  print(string.pack("i9", -2):byte(1, -1)) print(string.pack(">I9", -2):byte(1, -1)) print(string.unpack("i16", string.pack("i16", -7)))
+  said(string.unpack, "<I9", ("\xff"):rep(9)) said(string.packsize, "c99999999999999999999") said(string.packsize, ("c268435456"):rep(8))
+  print((-10) ^ 10000, (-10) ^ -10001, 2 ^ -1074, 10 ^ -320 > 0, (-2) ^ 1025, (-1 / 0) ^ 3, (-8) ^ (1 / 3) ~= (-8) ^ (1 / 3))
+  print(table.remove({[0] = "ban"}), table.remove({}, 0), table.remove({1, 2}, 3))
+  said(function() local t = {} for i = 1, 3, {} do t[i] = i end end)
+  for _, v in ipairs{1, 2} do local t = {} for i = 1, v + 2 do t[i] = v end print(#t, t[1], t[v + 2]) end
+  print(xpcall(error, function(m) if m == "a" then error("b", 0) end return m, 2 end, "a")) print(xpcall(error, function(m) error(m, 0) end, "a"))
+end
+-- Coroutines close what is theirs in themselves, after an error too, and handlers come first.
+do
+  local function later(f) return setmetatable({}, {__close = f}) end
+  local co co = coroutine.create(function()
+    local x <close> = later(function(_, e) print("x", e, coroutine.running() == co, pcall(coroutine.close, co)) end) coroutine.yield(1) end)
+  print(coroutine.resume(co)) print(coroutine.close(co)) print(coroutine.status(co), coroutine.close(co))
+  co = coroutine.create(function()
+    local x <close> = later(function(_, e) print("x", e) error("second", 0) end)
+    local y <close> = later(function(_, e) print("y", e) coroutine.yield() end) error("first", 0) end)
+  print(coroutine.resume(co)) print(coroutine.status(co), coroutine.resume(co)) print(coroutine.close(co)) print(coroutine.close(co))
+  co = coroutine.create(function() pcall(function() local x <close> = later(function(_, e) print("in", e) end) coroutine.yield(5) end) print("never") end)
+  print(coroutine.resume(co)) print(coroutine.close(co))
+  print(xpcall(function() local x <close> = later(function(_, e) print("c", e) error("e2", 0) end) error("e1", 0) end, function(m) print("h", m) return "H" .. m end))
+end
+do
+-- The collector, as far as a program sees it.
+  local made = {}
+  local weak, both, keys = setmetatable({}, {__mode = "v"}), setmetatable({}, {__mode = "kv"}), setmetatable({}, {__mode = "k"})
+  for i = 1, 20 do weak[i] = {} both[{}] = i keys[{}] = i end
+  local held = {} weak.held = held keys[held] = "value"
+  for i = 1, 20 do setmetatable({}, {__gc = function() made[#made + 1] = "dead" end}) end
+  collectgarbage() local after = {} collectgarbage()
+  local n, m, k = 0, 0, 0
+  for _ in pairs(weak) do n = n + 1 end for _ in pairs(both) do m = m + 1 end for _ in pairs(keys) do k = k + 1 end
+  print("weak", n < 5, m < 5, k < 5, weak.held == held, keys[held], made[1])
+  collectgarbage("stop") print(collectgarbage("isrunning")) collectgarbage("restart") print(collectgarbage("isrunning"))
+  print(collectgarbage("incremental"), collectgarbage("generational"), collectgarbage("incremental"))
+-- A handler sees the error where it happens, and its own errors too.
+print(xpcall(function() error("inner") end, function(e) return "handled: " .. tostring(e):gsub("^.-: ", "") end))
+print(select(1, xpcall(error, function() error("again") end)))
+print(pcall(xpcall, function() error({}) end, type))
+-- Metatables of values that are no objects.
+debug.setmetatable(10, {__index = function(a, b) return a + b end, __call = function(a, b) return a * b end, __len = function(a) return -a end})
+print((10)[3], (2)(4), #5) debug.setmetatable(10, nil) print((pcall(function() return (1)[1] end)))
+debug.setmetatable(nil, {__index = function() return "nothing" end}) print((nil).x) debug.setmetatable(nil, nil) print((pcall(function(a) return a.x end)))
+local function two() return 1, 2 end print(#{two(),}, #{two();}, #{two(), 3})
+end
+do -- which variable a closure holds
+  local a, b, fs = 1, 2, {}
+  local function f() return a, b end local function g() return b, a end local function set(x) a = x end
+  print(debug.upvalueid(f, 1) == debug.upvalueid(g, 2), debug.upvalueid(f, 1) == debug.upvalueid(f, 2), debug.upvalueid(f, 3), type(debug.upvalueid(f, 1)))
+  for i = 1, 2 do local j = i fs[i] = function() return i + j, a end end
+  print(debug.upvalueid(fs[1], 1) == debug.upvalueid(fs[2], 1), debug.upvalueid(fs[1], 3) == debug.upvalueid(fs[2], 3), debug.upvalueid(fs[1], 3) == debug.upvalueid(f, 1))
+  debug.upvaluejoin(f, 2, g, 2) set(7) print(f()) print(g()) print((pcall(debug.upvaluejoin, f, 3, g, 1)), (pcall(debug.upvaluejoin, print, 1, g, 1)))
+  print(pcall(pairs)) print(pcall(ipairs)) print((pairs(nil)) == next)
+  print(load("local x <const> = 1\nx\n=\n2", "=c")) print(load("local t <const> = {} t[1] = 2 t.x = 3 return t.x + t[1]")())
+end
+
+-- Who is at fault, and where: an operation inside the library has no place, a complaint of the library has that of its caller.
+do
+  local function s(...) print((select(2, pcall(...)))) end
+  s(function() table.sort({1, "a", 3}) end)
+  s(function() ("a"):gsub("(", print) end)
+  s(string.gsub, "a", "a", function() return {} end)
+  s(function() string.gsub("a", "a", function() return {} end) end)
+  s(function() table.sort({1, 2, 3, 4, 5, 6, 7, 8}, function() return true end) end)
+  s(function() coroutine.wrap(function() error("x") end)() end)
+end
+-- `__newindex` comes into the metatable when that is already in use.
+do
+  local m, seen = {}, {}
+  local t = setmetatable({}, m)
+  t[1] = 1
+  m.__newindex = function(_, k, v) seen[#seen + 1] = k end
+  t[2], t.x = 2, 3
+  print(#t, rawget(t, 2), rawget(t, "x"), seen[1], seen[2])
+end
 
 -- Raw IEEE NaNs from unpack must not collide with Quench value tags.
 do

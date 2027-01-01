@@ -281,6 +281,7 @@
       (if (= (lo base) 0) (runs-one v (pointer (load8 OSR-FRAME 0)))
         (let (n (load2 (+ OSR-NOW OSR-HELD (* 2 (lo base))) 0)) (if n (do (narrow v 1 BELOW-TAG) (being! v (| K-FN (<< n 8)))) -1)))
     (= what F-ROUND) (const 0 INT)
+    (= what F-ASKED) (const (asks-collector?) INT)
     (= what F-HAS-INDEX) (const (if (and JS (= (load8 ANY-PROTO-INDEX 0) 0) (or (range v AT-HAND -1) (and (formed v) (or (= (made-b v) int-word) (= (made-b v) int-val))))) 0 2) INT)
     (= what F-SHARED) (const (load8 ANY-SHARED 0) INT)
     (= what F-PLAIN) (const (known-num? v) INT)
@@ -550,15 +551,19 @@
 (def (at-rest) (do (collect 0) (store8 HEAP 8 (allocation-end))))
 (def (each-object f)
   (let (end (load8 HEAP 64)) (rec go (p (load8 HEAP 56)) (if (< p end) (let (next (+ p (size-of (val p)))) (do (call f p) (go next)))))))
-;; A function of the library that stands under a name which nobody asks its table for isn't there: so nothing leads to it.
+;; A function of the library that stands under a name which nobody asks its table for isn't there: so nothing leads to it. Nor is one in a list that nobody asks for.
+(def (of-library? (f val)) (and (is-function (kind-of f)) (< (number-of f) (load8 FIRST-LUA 0))))
 (closed (asked-only p)
   (if (table? (val p))
-    (let (t (val p) l (layout-of t) m (table-id t))
-      (rec go (i 0)
+    (let (t (val p) l (layout-of t) m (table-id t) list (list-of t))
+      (if (not (some? (fact-of-both m IDENTITY))) (rec go (i (count-of t)) (if (> i 0) (do (if (of-library? (at list i)) (at-set list i (val 0))) (go (- i 1))))))
+      ;; A table that holds nothing now is as the empty one, so its names go too.
+      (rec go (i 0 held 0)
         (if (< i (keys-count l))
-          (let (f (nth-slot t i))
-            (if (and (is-function (kind-of f)) (< (number-of f) (load8 FIRST-LUA 0)) (not (asked-for? m (int (named (at (keys-of l) i)))))) (nth-slot-set t i (val 0)))
-            (go (+ i 1))))))))
+          (let (f (nth-slot t i) gone (and (of-library? f) (not (asked-for? m (int (named (at (keys-of l) i)))))))
+            (if gone (nth-slot-set t i (val 0)))
+            (go (+ i 1) (or held (not (or gone (= f 0))))))
+          (if (and i (not held)) (layout-set t (loadv ROOTS R-EMPTY))))))))
 ;; Object p says of its words what mix wants to know; those up to END never change.
 (def (in-stone p next end)
   (let (k (& (kind-of (val p)) (- PART 1))
@@ -575,11 +580,11 @@
 ;; Here a question for the form of an object is one that has an answer.
 (def (forms-open)
   (rec go (p (load8 (fn 1) 8))
-    (let (n (load2 p 0))
+    (let (n (load4 p 0))
       (if n
-        (let (f (fn n))
-          (store4 f 32 (| (load4 f 32) ASKS)) (gives-between f LOWEST HIGHEST)
-          (go (+ p 2)))))))
+        (let (f (fn (& n 65535)))
+          (store4 f 32 (| (load4 f 32) ASKS)) (if (!= (>> n 16) 0) (gives-between f LOWEST HIGHEST))
+          (go (+ p 4)))))))
 ;; A function that is there from the start several times is a function of its own each time: else what is known of one gets mixed with what is known of the
 ;; others, as with constructors that all come from one place. The program gets at most as many rows again as it has.
 (room TWICE-THE-ROWS 8)
