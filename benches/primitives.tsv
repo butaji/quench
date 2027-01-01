@@ -28,6 +28,7 @@ carry	here	64	one digit of 16 bits	Crypto
 grid-sweep	here	16384	one cell, lists begin as whole 0	NavierStokes
 grid	here	1024	one cell, lists hold fractions	NavierStokes
 vector-class	here	1	a sum, a product and a dot product	CD, RayTrace
+vector-default	here	1	a class made by a function, a constructor behind apply, a default for each field	RayTrace
 pair-lists	here	1000	one pair	EarleyBoyer
 text-codes	here	8000	one character	RegExp
 erase	here	1	one replace by a pattern	RegExp

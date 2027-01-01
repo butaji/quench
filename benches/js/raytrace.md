@@ -7,6 +7,7 @@ Draws a scene of two balls and a plane, one ray for each pixel.
 | Algorithm | Where in the program | Primitive |
 | --- | --- | --- |
 | Vector made for one expression | `Vector.add`, `subtract`, `multiplyScalar` | `vector-class` |
+| The same as the program writes it: class function, `apply`, `x ? x : 0` | `Flog.RayTracer.Vector` | `vector-default` |
 | Ray against ball: products and a root | `Sphere.intersect`, `Plane.intersect` | `ray-ball` |
 | Constructor that calls `initialize` with its arguments | `Class.create` | `class-initialize` |
 

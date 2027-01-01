@@ -1,0 +1,6 @@
+7 7 , 0,2 undefinedundefined0 5 0
+1.5 8 ,1 ,2 undefinedundefined1 5 1
+3 9 ,1 ,2 undefinedundefined2 5 2
+8.5 10 ,1 3,2 undefinedundefined3 5 3
+3 11 3,1 ,2 undefinedundefined4 5 4
+

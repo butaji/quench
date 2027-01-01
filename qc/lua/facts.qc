@@ -902,6 +902,8 @@
                                   ; also for one that reads or writes a field: what the called or the table is, and the operation + 65536 * the name,
                                   ; which for a call is the function that it passes, and as which argument << 56
 (def (call-at pc) (+ SEEN-CALLS (* 40 (& (>> (- pc (functions)) 3) (- MOST-SEEN-CALLS 1)))))
+;; Did the search come to this row, which calls? If not, no way leads here.
+(def (walked? pc) (let (at (call-at pc)) (| (load8 at 0) (load8 at 24) (load8 at 32))))
 (room TO-VERSION 8)             ; of the call that is made now
 (room NEAR-HERE 8)                ; and what is known of its version near the end, or 0
 (def (version-at pc f)
@@ -1144,7 +1146,7 @@
       (and (u< (- g lua-one-0) (* 2 CALL-LIST)) (< deep 4))
         (let (to (sole-callee at)
               k (rec go (k 0) (if (fresh-bit? mine (row-arg pc k)) k (go (+ k 1)))))
-          (if (or (< to (load8 FIRST-LUA 0)) (= k 0) (any-of? pc (+ k 1) mine) (>= k (inputs to)) (takes-list? to)) SHOWN
+          (if (or (< to (load8 FIRST-LUA 0)) (not (reached? to)) (= k 0) (any-of? pc (+ k 1) mine) (>= k (inputs to)) (takes-list? to)) SHOWN
             (do (store8 x 24 (born-through to k 0 bits x (+ deep 1))) UNTOUCHED)))
       SHOWN)))
 ;; Goes through function n from row FROM on, where register r holds the table and BITS are set. Gives what is set behind it. -1: nobody gets there and is still
@@ -1160,10 +1162,11 @@
             O-END (if depth (go (+ i 1) (- depth 1) (& bits (load8 top 0)) mine out) (go (+ i 1) 0 bits mine out))
             (O-AGAIN O-LEAVE) (do (if (not (if (= op O-AGAIN) depth (own-loop? rows from i))) (store8 x 0 (& (load8 x 0) bits))) (go (+ i 1) depth -1 mine out))
             O-RET (do (if (fresh-bit? mine (row-a pc)) (store8 x 0 (& (load8 x 0) bits))) (go (+ i 1) depth -1 mine (if (fresh-bit? mine (row-a pc)) out (& out bits))))
-            (let (what (do (store8 x 24 bits) (born-step pc mine x deep)) next (if (is-call op) (behind i pc) (+ i 1)) after (load8 x 24)
+            (if (and (is-call op) (not (walked? pc))) (go (behind i pc) depth -1 mine out)
+             (let (what (do (store8 x 24 bits) (born-step pc mine x deep)) next (if (is-call op) (behind i pc) (+ i 1)) after (load8 x 24)
                   other (and (or (= what ALIAS) (and (writes op) (fresh-bit? mine d))) (or depth (>= d 64))))
               (if (or (= what SHOWN) other) (do (store8 x 0 (& (load8 x 0) after)) (go next depth -1 mine out))
-                (go next depth after (if (= what ALIAS) (set-fbit mine d) (writes op) (clr-fbit mine d) mine) out)))))))))
+                (go next depth after (if (= what ALIAS) (set-fbit mine d) (writes op) (clr-fbit mine d) mine) out))))))))))
 (closed (born-set)
   (let (before (load8 SET-COUNT 0) x (own 32))
     (each-row born-here (int x))
@@ -1226,8 +1229,8 @@
   (if (or (load8 PROVING 0) (!= g lua-index) (<= (lo x) 0)) -1
     (let (pc (lo (value-of t 0)) at (call-at (pointer pc)) p (known-fact pc ROW-GIVES))
       (if (and p (some? p) (> (load8 p 16) 0) (> (load8 at 32) 65536) (or JS (all-pure-index? (load8 at 24) (>> (load8 at 32) 16))) (!= (where-now (being-in p)) -1)) (settled (being-in p) VAL) -1))))
-(closed (witness t i r g)
-  (do (note! TO-VERSION 0) (note! NEAR-HERE 0) (witnessed t i r g)
+(closed (witness t i c g)
+  (do (note! TO-VERSION 0) (note! NEAR-HERE 0) (witnessed t i c g)
       (let (got (object-read t g (argument t i 0))
             got (if (>= got 0) got (same-index-op t i g (argument t i 0))))
         (+ (* 2 (+ got 1))
@@ -1272,7 +1275,7 @@
                   (and (writes op) (= (row-d r) d))
                   (and (callee r) (not (case (callee r) (lua-cell lua-closure lua-table lua-nothing) 1 0)))) 0
               (go (+ r (* ROW (row-width r)))))))))))
-(closed (witnessed t i r g)
+(closed (witnessed t i c g)
   (let (pc (pointer (lo (value-of t 0))) p (fact-of-both (int pc) ROW-GIVES) x (argument t i 0) at (call-at pc))
     (if (or (= g lua-len) (and (= g lua-index) (js-length? (key-in (argument t i 1))))) (each-of (seen-what x) length-asked 0))
     (if (and JS (= g js-eq)) (let (s (seen-what x) o (seen-what (argument t i 1))) (do (text-asked s o) (text-asked o s))))
@@ -1347,7 +1350,7 @@
                    (if (not (cell-overwritten? pc)) (join-value! (word-in (| K-VALS (<< (int pc) 8)) 8) x)))
       (if (u< (- g lua-one-0) (* 2 CALL-LIST)) (call-seen p t i (>> (- g lua-one-0) 1) (& (- g lua-one-0) 1) (seen-what x))
         ;; Mix finds out itself what comes out of it.
-        (do (join! (fact-place (int pc) GIVES) 0 0 NIL) (if (or (= g lua-for-first) (= g lua-fill)) (value-joined join-exact! (fact-place (int pc) COVER) (argument t i 0))) (let (n (min (arity r) (fn-params (fn g))))
+        (do (join! (fact-place (int pc) GIVES) 0 0 NIL) (if (or (= g lua-for-first) (= g lua-fill)) (value-joined join-exact! (fact-place (int pc) COVER) (argument t i 0))) (let (n (min (call-n c) (fn-params (fn g))))
           ;; what an operator gets goes on to a method only, or into the list of the rest
           (if (or (= g lua-each) (= g lua-rest) (= g lua-open-var) (not (methods-known?)))
             (rec go (k 0) (if (< k n) (do (got-away (argument t i k)) (go (+ k 1)))))))))))))
@@ -1791,7 +1794,7 @@
   (rec go (n (load8 FIRST-LUA 0) end (made))
     (if (< n end)
       (do (if (and (reached? n) (not (away? n)) (rec any (i 1) (and (< i (inputs n)) (or (certain (being-in (gets n i))) (any (+ i 1))))))
-            (let (m (function) facts (own (facts-size 7 7)))
+            (let (m (function) facts (facts-room 7 7))
               (store2 (fn m) FN-ARITY 7) (store8 (fn m) 8 n) (store8 (fn m) 16 facts)
               (rec each (i 0) (if (< i 7) (let (g (if (and i (< i (inputs n))) (certain (being-in (gets n i))) 0)) (do (store8 facts (* i FACT) (<< (if g (plain-kind g) VAL) 48)) (each (+ i 1))))))
               (store2 (plain-slot n) 0 m))
@@ -2150,7 +2153,7 @@
   (if JS (rec go (n (load8 FIRST-LUA 0)) (if (< n (made)) (let (mark (load8 OWN-AT 0)) (do (products-told (fn n) (reads-later (fn n))) (store8 OWN-AT 0 mark) (go (+ n 1)))))))
   (thresholds)
   (let (kept (load8 OWN-AT 0) g (loadv ROOTS R-GLOBALS) initial (made))
-    (store8 WITNESS 0 witness) (store8 HEARD 0 heard) (store8 EITHER 0 either) (store8 WHOSE-NAME 0 whose-name) (store8 OF-KIND 0 of-kind) (store8 APART-OBJ 0 objects-apart)
+    (store8 WITNESS 0 witness) (store8 HEARD 0 heard) (store8 EITHER 0 either) (store8 ONE-NUMBER 0 JS) (store8 WHOSE-NAME 0 whose-name) (store8 OF-KIND 0 of-kind) (store8 APART-OBJ 0 objects-apart)
     (store8 OF-TEXTS 0 (table-id (loadv ROOTS R-STRINGS)))
     (store8 SEARCH-WORK 0 0)
     ;; Finish every proof. Price a restart before changing any call target.
