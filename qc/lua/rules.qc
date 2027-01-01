@@ -141,7 +141,7 @@
 ;; holds to its end.
 (def (usual-of op) (if (= op lua-index-at) index-usual 0))
 (def (index-usual (t val) site) val
-  (let (word (load8 site 8)) (if (and (object-word? t) (= (load8 t 8) word) (>= word 0)) (loadv (site-slot (int t) site) 0) (val 0))))
+  (let (word (load8 site 8)) (if (and (object-word? t) (= (load8 t 8) word)) (loadv (site-slot (int t) site) 0) (val 0))))
 (def (chains? op) (case op (lua-add lua-sub lua-mul lua-div) 1 0))
 (def (chain-starts? op (x val) (y val)) (and (chains? op) (not (int? x))))
 (def (in-chain op (x num) (y num)) num (case op lua-add (f+ x y) lua-sub (f- x y) lua-mul (f* x y) (f/ x y)))
