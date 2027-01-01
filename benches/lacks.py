@@ -11,21 +11,25 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 EVENT = struct.Struct("<3QqQ")
+FIRST_OWN = 18432   # the first function; what is below is an operation
 NONE = 65535        # no operation made the value: then it has one of these, as at fresh-register in qc/mix/mix.qc
 WHY = ("", "memory", "another form", "test of a form", "ways met", "system", "loop", "call", "caller", "kept word")
 LOADS = {16: "byte", 17: "two bytes", 18: "four bytes", 19: "word", 39: "value", 64: "element", 65: "word"}
 
 
 def lacks(trace):
-    data, at = trace.read_bytes(), 0
+    data, at, names = trace.read_bytes(), 0, {}
     while at < len(data):
-        event, op, a, b, _ = EVENT.unpack_from(data, at)
+        event, op, a, b, ender = EVENT.unpack_from(data, at)
         at += EVENT.size + (a if event in (5, 10) else 0)
+        if event == 10:
+            names[op] = data[at - a:at].decode()
         if event != 11:
             continue
         if op == NONE and not 0 < b < len(WHY):
             sys.exit(f"{trace}: an open question names no missing fact")
-        yield WHY[b] if op == NONE else f"{LOADS[op]} " + (f"at {b} of kind {a}" if b < 1 << 32 else "of a room") if op in LOADS else f"operation {op}"
+        who = names.get(ender, f"function {ender}") if ender >= FIRST_OWN else "a write" if ender else ""
+        yield (WHY[b] if op == NONE else f"{LOADS[op]} " + (f"at {b} of kind {a}" if b < 1 << 32 else "of a room") if op in LOADS else f"operation {op}"), who
 
 
 with TemporaryDirectory() as room:
@@ -34,5 +38,7 @@ with TemporaryDirectory() as room:
         if name.suffix in (".lua", ".js"):
             trace = Path(room, "trace")
             subprocess.run([Path(__file__).parents[1] / "target/quench", "--blocks", trace, "aot", name, Path(room, "program")], check=True)
-        asked = Counter(lacks(trace))
-        print(f"{name.name}: {asked.total()} open questions lack " + ", ".join(f"{why} {n}" for why, n in asked.most_common(12)))
+        facts, enders = zip(*lacks(trace))
+        asked, ended = Counter(facts), Counter(who for who in enders if who)
+        print(f"{name.name}: {asked.total()} open questions lack " + ", ".join(f"{why} {n}" for why, n in asked.most_common(12))
+              + f"; {ended.total()} facts were there, ended by " + ", ".join(f"{who} {n}" for who, n in ended.most_common(12)))

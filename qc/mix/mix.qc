@@ -607,9 +607,17 @@
           (BEHIND IN-ROOM) (and (> op 2) (meets base off (<< 1 (& (>> w 9) 3)) e))
           IN-KIND (let (k (kind-at b at)) (or (< op 16) (= k 0) (= k (effect-place w))))
           (not (and (& w SAME-LAYOUTS) (= op 19) (= at 8) object v (known (- v 1))))))))
+;; For --blocks ENDED-BY keeps of an entry who ended it, the function that the last row calls or its operation, and with it the value that is over.
+(room ENDED-BY (<< 1 21))
+(def (ender r) (if (= (row-op r) O-ARGS) (ender (- r ROW)) (callee r) (callee r) (row-op r)))
+(rare (enders-told w base off)
+  (rec go (i (first-entry))
+    (if (< i (load8 ENTRY-COUNT 0)) (let (e (entry i)) (do (if (and (load8 e 0) (ended? e w base off)) (store8 (nth ENDED-BY i) 0 (| (ender (row (- (rows) 1))) (<< (load8 e 32) 32)))) (go (+ i 1)))))))
+(only (note! FLOOR) end-facts still-dead)   ; still-dead: where ways meet, what was over on each of them
 (closed (end-facts w base off again)
   (if (!= (& w (| WHERE IN-PLACE)) (| NO-PLACE IN-PLACE))
     (let (end (load8 ENTRY-COUNT 0) from (if (or again (& w (| WHERE SAME-LAYOUTS))) (first-entry) end) work (load8 WORK 0))
+      (if (load8 WITH-BLOCKS 0) (enders-told w base off))
       (note! FLOOR from)
       (rec go (i from)
         (if (< i end)
@@ -1816,8 +1824,8 @@
         (if (and (< (load8 t 40) 0) k) (ensure-fn-num g))
         (if (and (< (load8 t 40) 0) (not (and k (member? g)))) (check-target t f))
         (if k (called t i g c to end)
-          (do (end-facts 0 0 0 0) (put-call t c 10 f) (walk t (call-next c) to end))))
-    (do (end-facts 0 0 0 0) (put-call t c 12 0) (walk t (call-next c) to end))))
+          (do (put-call t c 10 f) (end-facts 0 0 0 0) (walk t (call-next c) to end))))
+    (do (put-call t c 12 0) (end-facts 0 0 0 0) (walk t (call-next c) to end))))
 (rare (given-over t w a)
   (if (load8 ONLY-WORKS 0) (do (store8 t 16 (+ (now-at t a) 1)) 0) (stops? w) (stopped w)
     ;; Its rows may have been mixed before, so what was known in them then is said again.
@@ -1890,7 +1898,7 @@
       (= op 53) (w-gives t w (function-table))
       (let (new (fresh-register (w-kind w) 5))
         (if (= op 13) (do (made! new 13 (w-cell w 32) (w-cell w 48)) (ranged! new 4096 (<< 1 47)) (put op new (w-cell w 32) (w-cell w 48)))
-          (= op 14) (let (x (written-as (w-now t w 48) VAL)) (end-facts 0 0 0 0) (put op new (w-now t w 32) x))
+          (= op 14) (let (x (written-as (w-now t w 48) VAL)) (put op new (w-now t w 32) x) (end-facts 0 0 0 0))
           (= op 52) (if (and (load8 t 40) (known x)) (do (if (load8 BOUND 0) (note! (+ t 40) (| LOWEST (load8 t 40)))) (local-frame new (lo x)))
                         (load8 t 40) (wrong "dynamic frame in static function\n")
                         (put op new x 0))
@@ -1925,17 +1933,22 @@
   (let (c (rec go (c (written-as v INT)) (if (= (made-op c) 1) (go (made-a c)) c)) p (equal-place 36 c (int-const 0)) none (- (load8 p 0) 1))
     (if (and (load8 p 0) (known none)) (int-const (- 1 (lo none))) c)))
 ;; Why question C stays open: the first value it comes from that isn't worked out from others. --blocks tells how that was made, of
-;; what object it was read and where, or the WHY of it.
+;; what object it was read and where, or the WHY of it, and who ended what was known of that place.
 (rare (lacked c n)
   (let (op (made-op c) a (made-a c) b (made-b c) from (and (< n 40) (or (= op 1) (one op) (two op))))
     (if (and from (not (known a))) (lacked a (+ n 1))
       (and from (two op) (not (known b))) (lacked b (+ n 1))
-      (record-cost 11 op (if (or (loads op) (= op ELEMENT-LOAD) (= op READ-WORD)) (& (what-of a) 255) 0) b c))))
+      (record-cost 11 op (if (or (loads op) (= op ELEMENT-LOAD) (= op READ-WORD)) (& (what-of a) 255) 0) b (ended-before a b (if (= op READ-WORD) 19 (= op ELEMENT-LOAD) O-LOADV op) (+ c 1))))))
+(def (ended-before base off op v)
+  (rec go (n (load8 (mem-slot base off op) 0))
+    (if n (let (e (entry (- n 1)) by (load8 (nth ENDED-BY (- n 1)) 0)) (if (and (= (load8 e 8) base) (= (load8 e 16) off) (= (load8 e 24) op) (!= (load8 e 32) v) (= (>> by 32) (load8 e 32))) (& by 65535) (go (load8 e 40)))) 0)))
 ;; THE ONE THAT ASKS. What is known answers question C by itself: 1 yes, -1 no, 0 nobody knows. Then PUT-QUESTION makes the row that asks it, and what follows is the
 ;; way where C holds. OTHERWISE: here begins the other one, with what was known before. WAYS-MET: here both are over. Q: the row that waits for its place, C, the
 ;; trail, the space and the join that was in UNPARTED.
 (def (answer-of c) (if (or (> (lo c) 0) (< (hi c) 0)) 1 (known c) -1 0))
 (def (negated? c) (and (= (made-op c) 36) (known (made-b c)) (= (lo (made-b c)) 0)))
+(only (put 2) put-question read-ways joined)   ; the last two: the parser
+(only (put 3) otherwise other)
 (def (put-question c)
   (let (q (space 40))
     (store8 q 32 (moves-on 0)) (if (load8 WITH-BLOCKS 0) (lacked c 0))

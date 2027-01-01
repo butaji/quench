@@ -467,6 +467,8 @@
       (forget mark))))
 
 (rare (brings-in room v) (let (outside (load8 room 0)) (do (skip-blank) (store8 room 0 v) (load (own-text)) (store8 room 0 outside) (close))))
+;; (only (F C) BY ..): a call of F whose first argument is C stands in the functions BY alone. qx asks it of all rows (qx/kinds.qc).
+(room ONLY-RULES 8)
 (closed (define)
   (case (skip-blank)
     0 0
@@ -474,7 +476,8 @@
       (case c
         'u' (brings-in NAMED-FIRST 0)
         'e' (let (w (read-word)) (means w 2 (read-constant)) (means-other w 2 (read-constant)) (store8 PARTED 0 1) (close))   ; either: one value for each language
-        'o' (brings-in OWN-FILE INWARD)   ; own: use for what quench is for itself
+        'o' (if (= (load1 (load8 w 8) 1) 'w') (brings-in OWN-FILE INWARD)   ; own: use for what quench is for itself
+              (let (l (own 16)) (do (store8 l 0 (load8 ONLY-RULES 0)) (store8 l 8 (text-at)) (store8 ONLY-RULES 0 l) (skip-rest))))
         'r' (if (= (load1 (load8 w 8) 1) 'a') (declare RARE)     ; rare: a function whose call stands on a cold way
               (= (load1 (load8 w 8) 1) 'u') (declare RULE)
               (= (load8 w 16) 4) (let (w (read-word) n (read-constant)) (means w 2 (room-for n)) (close))
@@ -489,7 +492,7 @@
         'w' (declare WORD-TERMS)          ; words: data whose texts are words of a language, each with its number
         'p' (declare (| CLOSED PURE-ALLOC))   ; pure: closed, and all it does is to make what it gives
         'a' (declare (if (= (load1 (load8 w 8) 1) 'h') (| RARE LATE) (| CLOSED RARE)))   ; ahead: open with program facts; apart: closed, few runs ask for it
-        (wrong "no def, data, words, closed, pure, apart, ahead, rare, form, told, born, late, kin, family, room, rooms, either, use, first or own"))
+        (wrong "no def, data, words, closed, pure, apart, ahead, rare, form, told, born, late, kin, family, room, rooms, either, use, first, only or own"))
       (define))))
 ;; (rule (NAME PARAMETERS) TERM ..), or `letters` for one whose texts are letters and no tokens, is a function that is written as data: where the terms stand and the frame with its names are given to the function
 ;; `read-rule`, which says what they do. So mix makes the code of a rule from that one definition, by the first projection of Futamura, and whoever wants to

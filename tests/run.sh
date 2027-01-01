@@ -181,6 +181,11 @@ mixed() {
 mixed 'rooms exceed their arena' '(room HUGE (<< 1 31)) (def (main sp) 0)'
 mixed 'an address meets a number' '(def (main sp) (load8 (<< (load8 sp 0) 3) 0))'
 mixed 'an address meets a number' '(room AT 8) (def (at) (load8 AT 0)) (def (main sp) (do (store8 AT 0 (own-of sp)) (>> (at) 3))) (def (own-of p) (+ p (load8 p 0)))'
+# One place ends facts, one asks: who does it by hand is refused, in mix itself too.
+mixed 'only others may do this in breach' '(only (note! AT) ends) (room AT 8) (def (note! p v) (store8 p 0 v)) (def (ends v) (note! AT v)) (def (breach v) (note! AT v)) (def (main sp) (do (ends 1) (breach 2)))'
+for breach in '(note! FLOOR 0)' '(put 2 0 0 0)' '(put 3 0 0 0)'; do
+    mixed 'only others may do this in breach' "(use \"core/read.qc\") (use \"mix/mix.qc\") (own \"print/$host-live.qc\") (def (breach) $breach) (def (main sp) (breach))"
+done
 mixed 'an argument has another type' '(def (word (v val)) (int v)) (def (main sp) (word (load8 sp 0)))'
 printf '(def JS 0) (def HEARS 0) (own "print/%s-live.qc") (use "../tests/jones.qc")\n' "$host" >target/jones.qc
 build ../target/jones.qc target/jones
