@@ -318,14 +318,15 @@
 ;; A reserved element can still be absent when __newindex receives the write.
 (rare (redirected? m) (and (not JS) (table-being m) (let (meta (fact-of-both m META)) (and (holds? m META) (not (lacks? (being-in meta) (int (loadv ROOTS R-NEWINDEX))))))))
 (closed (room-within m)
-  (let (p (fact-of-both m INDEXED) b0 (base-0? m) most (+ (load8 p 24) HALF (if b0 1 JS)))
+  ;; Of those that stand for many together it only says that one of them might get elements: each would pay for a list that hardly any has.
+  (if (one-of-many? m) 0 (let (p (fact-of-both m INDEXED) b0 (base-0? m) most (+ (load8 p 24) HALF (if b0 1 JS)))
     (if (indexed-within? m)
       (| (with-room (max most (made-count m))
            (and (not (redirected? m))
                 (or (not (some? (fact-of-both m COUNTED)))
                     (and (no-nil? m ELEMENT) (= (load8 (fact-of-both m COVER) 24) most)))))
          (if b0 BASE-0 0))
-      (some? (fact-of-both m ELEMENT)) (+ (with-room (max FIRST-ROOM (made-count m)) 0) MAY-MOVE) 0)))
+      (some? (fact-of-both m ELEMENT)) (+ (with-room (max FIRST-ROOM (made-count m)) 0) MAY-MOVE) 0))))
 (rare (list-within m) (if (load8 PROVING 0) 0 (let (l (layout-in m)) (if (= l 0) 0 (more-behind l)))))
 ;; What f says of each of s if all say the same, or -1.
 (rare (same-in-all s f)
