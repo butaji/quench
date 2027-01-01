@@ -68,8 +68,8 @@
 (def (run-act t) (if (or (not t) (= (act-fn t) (fn execute))) t (run-act (load8 t 24))))
 (def (act-behind t) (let (e (run-act t)) (if e (row-act (load8 e 24)) 0)))
 (def (called-by pc) (if (= (row-op pc) O-CALL) (row-a pc) (row-op pc)))   ; the function that a row calls
-(def (returns-in? op) (u< (- op lua-one-0) (* 2 CALL-LIST)))
-(def (gives-first? op) (and (returns-in? op) (not (& (- op lua-one-0) 1))))
+(def (gives-first? op) (case op (lua-one-0 lua-one-1 lua-one-2 lua-one-3 lua-one-4 lua-one-5 lua-one-6) 1 0))
+(def (returns-in? op) (or (gives-first? op) (case op (lua-call-0 lua-call-1 lua-call-2 lua-call-3 lua-call-4 lua-call-5 lua-call-6) 1 0)))
 (def (behind-row pc) (+ pc (* ROW (row-width pc))))
 (closed (leavable? t k)
   (or (not t)
