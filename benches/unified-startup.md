@@ -132,3 +132,25 @@ The cause was an `overwritten` exemption keyed on an 8-byte store at offset
 fact untouched. Restoring conservative overlap invalidation and the original
 same-kind check made the full `construct.js` AOT output match again. The `as`
 argument was removed from `overwritten` because the broad exemption was removed.
+
+## Post-splice validation (`a452042136`)
+
+This source includes the conservative alias correction from `7a4188baf2`, the
+upper-step candidate fix from `1b12c38727`, and the `str-join-part` splice
+specialization from `a452042136`. The splice probe kept output identical and
+reduced its default Callgrind count from 250.28 to 179.90. Its AOT image fell
+from 98,368 B to 96,768 B, while the shared Quench image grew by 4,096 B.
+
+The full `tests/run.sh` run returned failure at list projection budgets. Both
+reported `#0 UNHURRIED=1` at 699 per-source rows against a limit of 687, a
+12-row excess. The run reached the JavaScript source-dispatch check, which
+passed in all three modes. The built `target/quench` was 3,219,456 B against
+the unchanged 2,424,832 B ceiling, an excess of 794,624 B. The QX image was
+589,824 B.
+
+The eight V8 v7 JavaScript workloads passed all 24 no-JIT, default, and AOT
+output checks against Node. `tests/construct.js` also matched its expected
+output in all three modes. `python3 benches/rice.py --check` passed with 57
+scored rows. The upper-step change is a boundary correction for a live
+threshold candidate and has no separate Sieve size change. Its focused Sieve
+output and timing comparison is recorded in [the Sieve note](lua/sieve.md).
