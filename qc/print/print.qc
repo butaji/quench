@@ -245,6 +245,8 @@
 ;; whoever had the word there before the call has it still. So behind the bits stand, for each of these registers, its word's address, 0 if none was there, -1 for several.
 (given USED-HERE 32)
 (given TOO-EARLY 8)     ; a value is alive over a call to who has no code yet: printed again behind him, this one can do better
+;; A returning function can spare every register. Distinguish no return by a non-address in the first cell.
+(def NO-RETURN -2)
 (given MAY-RETURN 8)    ; 0 if no return or returning tail-call was printed
 (room SPARED-BY (<< 1 21))
 (def (spared-by g) (+ SPARED-BY (* 32 g)))
@@ -282,7 +284,7 @@
 (def (moves-nothing? g) (or (changes-nothing? g) (& (left-alone g) NOTHING-MOVES)))
 (def (leaves-alone n final)
   (let (no-ret (and final (= (load8 MAY-RETURN 0) 0)))
-    (rec go (k 0) (if (< k 4) (let (at (+ (spared-by n) (* 8 k)) v (if no-ret (if k 0 -1) final (^ (load8 (+ USED-HERE (* 8 k)) 0) (if k 0 -1)) 0)) (do (if (!= (load8 at 0) v) (store8 at 0 v)) (go (+ k 1))))))))
+    (rec go (k 0) (if (< k 4) (let (at (+ (spared-by n) (* 8 k)) v (if no-ret (if (= k 1) NO-RETURN k 0 -1) final (^ (load8 (+ USED-HERE (* 8 k)) 0) (if k 0 -1)) 0)) (do (if (!= (load8 at 0) v) (store8 at 0 v)) (go (+ k 1))))))))
 (def (nth-cell-place k) (& (>> CELL-PLACES (* 8 k)) 255))
 (def (cell-place cell) (nth-cell-place (% (>> cell 3) 3)))
 ;; The fixed address that register r was loaded from, or 0.
@@ -695,7 +697,7 @@
 
 (closed (print-call i tail)
   (let (r (its-row i) op (row-op r) d (row-d r) g (callee r) alone (left-alone g)
-        noreturn (or (and g (= alone -1)) (and (not tail) (throws-after? (+ i 1) (fn-count (load8 PRINTED 0)))))
+        noreturn (or (and g (= alone -1) (= (load8 (spared-by g) 8) NO-RETURN)) (and (not tail) (throws-after? (+ i 1) (fn-count (load8 PRINTED 0)))))
         u0 (load8 USED-HERE 0) u1 (load8 USED-HERE 8) u2 (load8 USED-HERE 16) u3 (load8 USED-HERE 24)
         given (rec go (k (if g (fn-params (fn g)) 0) bits 0) (if k (go (- k 1) (| bits (<< 1 (argument-place (- k 1))))) bits)) spare (& alone (^ (| given NOTHING-MOVES) -1)))
     (if (and tail (not noreturn)) (store8 MAY-RETURN 0 1))

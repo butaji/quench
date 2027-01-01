@@ -267,6 +267,7 @@
                 (make 35 (make 24 (make 29 a (int-const by)) a) (int-const (- n 1)))))))
     (if (< (lo a) 0) (make 25 q (make 35 a (int-const 63))) (do (narrow q 0 (/ (hi a) v)) q))))
 ;; What no identity says: the machine's prices, and floats that hold whole numbers.
+(given NAN-BITS 8)       ; 1 for a language that sees them: there a sum with nothing isn't what went in, as the machine makes a signalling NaN a quiet one
 (closed (dearer op a b)
   (let (v (if (one op) 0 (lo b)) whole (and (= (made-op a) 48) (exact-float a)) other (if (known b) (if (exact-float-const? b) (int-const (float-const-int b)) NONE) (and (= (made-op b) 48) (exact-float b)) (made-a b) NONE))
     (case op
@@ -274,9 +275,9 @@
       28 (if (and (known b) (divides v a 0)) (let (r (make 25 a (make 26 (over a v) b))) (do (narrow r (if (< (lo a) 0) (- 1 v) 0) (- v 1)) (+ r 1))) 0)
       37 (if (and (>= (lo a) 0) (or (and (is a 0) (>= (lo b) 0)) (high-power? b))) (+ (make 38 a b) 1) 0)
       38 (if (and (not (is a 0)) (not (high-power? b)) (>= (^ (lo a) (hi a)) 0) (>= (^ (lo b) (hi b)) 0) (>= (^ (lo a) (lo b)) 0)) (+ (make 37 a b) 1) 0)
-      40 (if (or (is b LOWEST) (and (is b 0) (= (made-op a) 48))) (+ a 1) 0)
-      41 (if (is b 0) (+ a 1) 0)
-      42 (if (is b 0x3ff0000000000000) (+ a 1)
+      40 (if (or (and (is b LOWEST) (not (load8 NAN-BITS 0))) (and (is b 0) (= (made-op a) 48))) (+ a 1) 0)
+      41 (if (and (is b 0) (not (load8 NAN-BITS 0))) (+ a 1) 0)
+      42 (if (and (is b 0x3ff0000000000000) (not (load8 NAN-BITS 0))) (+ a 1)
            (is b 0x4000000000000000) (+ (make 40 a a) 1)
            (and (is b 0x3fe0000000000000) (= (made-op a) 48) (exact-float a) (& (known-zeros (made-a a)) 1))
              (+ (make 48 (make 34 (made-a a) (int-const 1)) 0) 1) 0)  ; twice as much is a sum, which is ready sooner
