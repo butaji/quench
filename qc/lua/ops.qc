@@ -112,7 +112,8 @@
       (and (= (load1 v 0) K-STR) (one-letter? v))
     (or (= v 0) (= (tag-of v) T-BOOL))))
 (def (lua-eq (a val) (b val))
-  (if (ints? a b) (= (int-of a) (int-of b))
+  (if (and (word-or-nil? a) (word-or-nil? b)) (= a b)
+    (ints? a b) (= (int-of a) (int-of b))
     ;; facts say that it is no object, so it costs nothing to ask first
     (and (number-or-plain? a) (float? a) (float? b)) (f= (num-of a) (num-of b))
     (= a b) (not (nan-word? a))
@@ -128,7 +129,8 @@
 (def (lua-other (a val) (b val)) (!= a b))
 ;; JavaScript's ==: two of one kind are told apart as by ===, null is equal to itself alone.
 (def (js-eq (a val) (b val))
-  (if (ints? a b) (= (int-of a) (int-of b))
+  (if (and (word-or-nil? a) (word-or-nil? b)) (= a b)
+    (ints? a b) (= (int-of a) (int-of b))
     (or (= a 0) (= b 0)) (= a b)
     (or (and (number? a) (number? b)) (and (str? a) (str? b)) (and (table? a) (table? b))) (lua-eq a b)
     (js-eq-other a b)))
