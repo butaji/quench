@@ -125,7 +125,7 @@ done
 
 # All modes are one projection: a rule asks for a fact, not for the mode. These few places still do, and their number only falls.
 asks=$(grep -rhEo "\(load8 (JIT|CLASSED|LEAVER|LIVE-FN|UNHURRIED|OUTPUT) 0\)" qc | wc -l)
-[ "$asks" -le 16 ] || { echo "$asks places ask for the mode, 16 are left: ask for a fact" >&2; exit 1; }
+[ "$asks" -le 10 ] || { echo "$asks places ask for the mode, 10 are left: ask for a fact" >&2; exit 1; }
 # What was measured on one machine or system changes no other: each builds without the files of the others, and all have the same names.
 for pair in 'x86-64 arm64' 'linux mac'; do
     set -- $pair

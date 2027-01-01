@@ -998,11 +998,16 @@
 (room GENERAL 8)
 ;; Loops within loops multiply the rounds, and a better version of each doubles them: after so many rows no loop becomes two any more.
 (room ROWS-DONE 8)
-;; UNHURRIED: nobody waits for this code. A program that does pays for each row that is walked: about 1 us.
-(given UNHURRIED 8)
+;; MIX-BUDGET: numeric specialization budgets (0 = live defaults): standing rows, round rows, inline rows.
+(given MIX-BUDGET 24)
+(def (standing-limit) (let (v (load8 MIX-BUDGET 0)) (if v v MOST-STANDING)))
+(def (round-limit) (let (v (load8 MIX-BUDGET 8)) (if v v MOST-ROUND)))
+(def (inline-limit) (load8 MIX-BUDGET 16))
+(def (full-budgets!) (do (store8 MIX-BUDGET 0 HIGHEST) (store8 MIX-BUDGET 8 HIGHEST) (store8 MIX-BUDGET 16 HIGHEST)))
+(def (default-budgets!) (do (store8 MIX-BUDGET 0 0) (store8 MIX-BUDGET 8 0) (store8 MIX-BUDGET 16 0)))
 (given MOST-WALKED 8)        ; optional tighter bound: what takes more rows is nothing
 (def (walked-out?) (and (load8 MOST-WALKED 0) (> (load8 ROWS-DONE 0) (load8 MOST-WALKED 0))))
-(def (most-done) (if (and (load8 UNHURRIED 0) (= (load8 MOST-WALKED 0) 0)) VISIT-BUDGET (<< 1 18)))
+(def (most-done) (if (and (> (standing-limit) MOST-STANDING) (= (load8 MOST-WALKED 0) 0)) VISIT-BUDGET (<< 1 18)))
 (room WISHES 8)
 ;; A fact shared by every path must hold on the general path too.
 ;; A guarded copy only pays when there is code to run.
@@ -2183,7 +2188,7 @@
     (if (and (< i (load8 l 264)) (not (load8 l HOLDS-LOOPS)))
       (let (c (load8 (round-read l i) 0) op (& (>> c 1) 127) idx (>> c 32)
             x (if (>= idx 0x10000) (- idx 0x10000) (written-as (now-in (load8 (loop-item l idx) 0)) VAL)))
-        (if (and (or (< idx 0x10000) (load8 UNHURRIED 0) (<= (- (rows) (load8 l 16)) MOST-ROUND) (and (load8 BOUND 0) (!= (act-fn (root (load8 l 8))) (fn (load8 RUNS-BOUND 0)))))
+        (if (and (or (< idx 0x10000) (<= (- (rows) (load8 l 16)) (round-limit)) (and (load8 BOUND 0) (!= (act-fn (root (load8 l 8))) (fn (load8 RUNS-BOUND 0)))))
                  (recall (base-of x) (+ (added-of x) (& (>> c 8) 0xffffff)) op)
                  (not (rec has (k 0) (and (< k (load8 l 32)) (or (= (load8 (loop-item l k) 0) c) (has (+ k 1)))))))
           (let (n (load8 l 32) p (loop-item l n))
@@ -2276,7 +2281,7 @@
       (go-on k t next until end))
     (let (l (load8 LOOPS 0)) (and l (= (load8 l 264) ALL-ROUNDS) (= (load8 l 0) place) (= (load8 l 8) t))) (next-round t (load8 LOOPS 0))
     ;; A fact walk has no code to unroll. Join the rounds once here.
-    (and (not g) (>= place 0) (or (reads-terms? t) (load8 UNHURRIED 0) (and (not (load8 t 40)) (load8 BOUND 0) (counts-known? t at))) (not (load8 PROVING 0)) (all-rounds t place from to until end at)) 0
+    (and (not g) (>= place 0) (or (reads-terms? t) (> (round-limit) MOST-ROUND) (and (not (load8 t 40)) (load8 BOUND 0) (counts-known? t at))) (not (load8 PROVING 0)) (all-rounds t place from to until end at)) 0
     (and (not g) (>= place 0) (load8 WITNESS 0) (not (load8 t 40)) (has-room) (by-itself? place at)) (first-round t place from to until end at)
     (let (around-it (settled-around) was (load8 SKIPPED 0) held (load8 BELIEF-AT 0) beliefs (believed (if (load8 t 40) (+ (pointer (lo (value-of t 0))) (if g 1 0) (rec go (l (load8 LOOPS 0)) (if (not l) 0 (and (load8 l 208) (load8 l 216)) 2 (go (load8 l 40))))) 0)) l (space LOOP-HEAD) outer (load8 LOOPS 0) before-it (moves-on 0) mark (trail) learned (load8 SAID-AT 0) before (rows) work (load8 WORK 0) registers (load8 REGISTERS 0) pool (load8 POOL-COUNT 0) arrived (load8 ARRIVED-AT 0))
       (store8 l 248 0) (store8 l 264 0) (store8 l BEFORE-REGS registers) (store8 l SETTLED (if (= (load8 BELIEF-AT 0) held) around-it 0)) (store8 l HOLDS-LOOPS 0) (if (real-loop) (store8 (real-loop) HOLDS-LOOPS 1)) (store8 l 256 (- (load8 LAST-LIMIT 0) 1))
@@ -2372,7 +2377,7 @@
         (if (goes-in p x what) (store8 l 48 (| (load8 l 48) OPEN-HERE)))
         (if (not (load8 p 48)) (goes-round (load8 p 8) x) (!= (now-in (load8 p 0)) (load8 p 8)) (do (store8 p 48 0) (store8 l 48 (| (load8 l 48) OPEN-HERE))))
         (go (+ i 1)))))
-  (if (and (load8 t 40) (not (load8 l 48)) (or (load8 UNHURRIED 0) (<= (- (rows) (load8 l 16)) MOST-ROUND))) (do (guesses l slot-nearer) (if (load8 l 48) (doubt (load8 l 208)))))
+  (if (and (load8 t 40) (not (load8 l 48)) (<= (- (rows) (load8 l 16)) (round-limit))) (do (guesses l slot-nearer) (if (load8 l 48) (doubt (load8 l 208)))))
   (rec go (i (max (load8 l 64) (load8 FLOOR 0)))
     (if (< i (min (load8 l 56) (load8 l WERE-THERE)))
       (do (if (load8 (entry i) 0) (brings-along l i)) (go (+ i 1)))))
@@ -2490,7 +2495,7 @@
 (def (has-room) (and (< (rows) (>> ROW-BUDGET 2)) (< (load8 REGISTERS 0) MOST-INLINE-REGISTERS)))
 ;; Mix walks about a hundred rows for each row of a bound function that it opens. While the program waits for its code only a small one is worth that, and
 ;; within a loop one a little larger.
-(def (most-bound) (if (load8 UNHURRIED 0) HIGHEST (bound-rows (load8 LOOPS 0))))
+(def (most-bound) (let (v (inline-limit)) (if v v (bound-rows (load8 LOOPS 0)))))
 (room ENTERED 8)         ; exclusive row limit for nested calls, zero outside a bound call
 ;; `rare` is never opened. `ahead`: qx leaves the call, a finished program opens it, and so does code made while one runs, unless it leaves there.
 (def (stays-closed? t g f) (and (& (fn-notes f) RARE) (not (and (& (fn-notes f) LATE) (or (load8 WITNESS 0) (and (load8 HEARD 0) (not (leaves t g 1))))))))
@@ -2505,13 +2510,13 @@
     (and (< (load8 ROWS-DONE 0) (if most (min most (>> VISIT-BUDGET 1)) (>> VISIT-BUDGET 1))) (load8 RUNS-BOUND 0) (load8 BOUND 0) (has-room)
          (fn-rows f) (not (fn-facts f)) (not (stays-closed? t g f))
          (let (lam (some-argument c made-function? 0)
-               unhurried (load8 UNHURRIED 0) for-num (& (load4 f 32) FOR-NUMBER) cnt (fn-count f))
-           (and (or unhurried (not for-num))
-                (let (loops (if (and unhurried (or lam for-num)) 0 (some-row f 0 loop-row?))
-                      fams (if (and unhurried (or lam for-num (not loops))) 0 (some-row f 0 family-call?)))
-                  (and (or unhurried (<= cnt (if (not fams) (leaf-rows loops) (load8 OFTEN 0) (call (load8 OFTEN 0) f) (most-bound))))
+               in-lim (inline-limit) for-num (& (load4 f 32) FOR-NUMBER) cnt (fn-count f))
+           (and (or in-lim (not for-num))
+                (let (loops (if (and in-lim (or lam for-num)) 0 (some-row f 0 loop-row?))
+                      fams (if (and in-lim (or lam for-num (not loops))) 0 (some-row f 0 family-call?)))
+                  (and (<= cnt (if in-lim in-lim (not fams) (leaf-rows loops) (load8 OFTEN 0) (call (load8 OFTEN 0) f) (most-bound)))
                        (or lam for-num (not (and loops fams)))))
-                (or lam (and (or (not (load8 ENTERED 0)) (< (rows) (load8 ENTERED 0)) (and (<= cnt MOST-LEAF) (not (some-row f 0 loop-row?)) (not (some-row f 0 family-call?)))) (or unhurried (< (rows) MOST-STANDING))))))
+                (or lam (and (or (not (load8 ENTERED 0)) (< (rows) (load8 ENTERED 0)) (and (<= cnt MOST-LEAF) (not (some-row f 0 loop-row?)) (not (some-row f 0 family-call?)))) (< (rows) (standing-limit))))))
          (rec go (t t) (or (not t) (and (!= (bound-to t) f) (go (load8 t 24))))))))
 (def (bound-to t) (if (load8 t 40) (pointer (lo (- (& (load8 t 40) HIGHEST) 1))) 0))
 (given PROVING 8)          ; 1 while nothing is printed and only what is known counts
