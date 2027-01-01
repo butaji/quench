@@ -195,6 +195,7 @@
           ;; A first walk may take a single row. Its step precedes every composition using it.
           (if (not (load1 (one-place firstop) 0)) (wrong-row)))
         (store8 (+ NEXT-STEP (<< i 3)) 0 (step-link (load2 p 0) (more-items ops) (= (item-op ops) O-NUMBER))) (store2 p 0 (+ i 1)) (go (+ i 1))))))
+(def (row-number f r) (/ (- r (fn-rows f)) ROW))
 ;; Where the rows end, from R on, if they do what OPS says behind its first item, else 0. D: what the row in front made, SETS: what is read later.
 (closed (goes-with ops r f sets d stored)
   (let (kept (= (item ops) KEEP) ops (if kept (more-items ops) ops))
@@ -215,15 +216,16 @@
         (let (op (row-op r) rest (more-items ops))
           (if (and (= op O-CALL) rest)
                 (let (tail (more-items (more-items rest))) (if (= (item-op rest) (row-a r)) (goes-with tail (+ r (* ROW (row-width r))) f sets (row-d r) (if (handed tail) 0 1)) 0))
-              (and (or (= op (item-op ops)) (= op O-CONST) (if (= op O-AGAIN) (= (load8 FUEL 0) 0) (or (and JS (= op js-settled)) (by-name? r f)))) (or (not (fed ops)) (and (takes? (fed ops) r d) (or kept stored (spent sets (row-number f r) d)))))
+              (and (or (= op (item-op ops)) (= op O-CONST) (if (= op O-AGAIN) (= (load8 FUEL 0) 0) (or (and JS (= op js-settled)) (by-name? r f)))) (or (not (fed ops)) (and (takes? (fed ops) r d) (or kept stored (fed-spent sets f r d)))))
                 (if (and (= op O-AGAIN) rest) (if (goes-with rest (row-at (fn-rows f) (+ (row-place r) 1)) f sets d 1) (+ r ROW) 0)   ; the round goes on with what stands at the loop's head
                   (goes-with rest (+ r ROW) f sets (row-d r) (if (or (handed rest) (forwards-last? rest)) 0 1)))
               0))
       (and (nothing-row r) (or (= (fed ops) 0) (= (row-op r) O-END))) (goes-with ops (+ r ROW) f sets d stored)
       0)))
+;; What stood in front of a constant may live on while the constant itself is spent.
+(def (fed-spent sets f r d) (if (= (row-d (- r ROW)) d) (made-spent sets (row-number f r) d) (spent sets (row-number f r) d)))
 ;; Is the constant in front of row r a name?
 (def (by-name? r f) (let (c (- r ROW)) (if (nothing-row c) (by-name? c f) (str? (loadv (+ (fn-constants f) (<< (pool-place c) 3)) 0)))))
-(def (row-number f r) (/ (- r (fn-rows f)) ROW))
 ;; Only operand W of row r reads d.
 (closed (takes? w r d)
   (let (op (row-op r) n (if (>= op FIRST-OWN) (fn-params (fn op)) (= op O-STORE8) 3 1))
