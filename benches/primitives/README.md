@@ -26,6 +26,8 @@ Use a separate `--out` per experiment to retain results.
 | search, one first-column choice | Queens, Permute | one more occupied column bounds recursive depth |
 | [board-lookup](board-occupancy.md), one candidate square | Queens | rows and two diagonal occupancy lists |
 | [board-restore](board-occupancy.md), one setter call | Queens | three independent occupancy fields are restored |
+| [board-method-search](board-method-search.md), one candidate in recursive method calls | Queens | receiver, list identity and bounds across recursion |
+| [inherited-call](inherited-call.md), one inherited method link call | DeltaBlue, Richards | stable base method lookup across two subclasses |
 | erase, global literal deletion | RegExp, Lua gsub | no captures or callbacks, output length equals input minus matches |
 | grid, 1,024 in-place stencil updates | Navier-Stokes | disjoint buffers, fixed stride, numeric cells, loop-carried left value |
 | [grid-copy](grid-copy.md), two 128 x 128 fields copied with boundary updates | Navier-Stokes | fixed stride, typed cells, writes to both fields |

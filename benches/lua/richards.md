@@ -6,6 +6,7 @@ An operating system's scheduler: tasks with queues of packets.
 
 | Algorithm | Where in the program | Primitive |
 | --- | --- | --- |
+| Method inherited by task blocks | `TaskState:is_task_holding_or_waiting` on `TaskControlBlock` | `inherited-call` |
 | Method calls on objects of several classes | `Scheduler:schedule`, `TaskControlBlock:run_task` | `virtual-calls` |
 | Packets from queue to queue | `RObject:append` | `chain` |
 | Which task may run | `Scheduler:schedule`, `is_task_holding_or_waiting` | `task-ring` |

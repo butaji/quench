@@ -6,6 +6,7 @@ A solver for one-way constraints: plans are lists of objects whose methods are c
 
 | Algorithm | Where in the program | Primitive |
 | --- | --- | --- |
+| Inherited method called on two subclasses | `AbstractConstraint:satisfy` on `UnaryConstraint` and `BinaryConstraint` | `inherited-call` |
 | Method calls on objects of several classes | `Plan:execute`, `Constraint:satisfy` | `virtual-calls` |
 | A chain of multiply, add and store | `ScaleConstraint:execute` | `affine` |
 | A hash map written in Lua, keys are objects | `Dictionary:at`, `at_put` | `hash-buckets` |
