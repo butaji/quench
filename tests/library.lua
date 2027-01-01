@@ -196,6 +196,29 @@ do
   print(#t, rawget(t, 2), rawget(t, "x"), seen[1], seen[2])
 end
 
+-- Alignment reads a field without consuming its value.
+do
+  local fmt = '< !8 > B Xs4 I2 !1 < i2 Xx = B > '
+  local packed = "\1\0\0\0\18\52\254\255\7"
+  for _=1,3 do
+    assert(string.packsize(fmt) == #packed)
+    assert(string.pack(fmt,1,0x1234,-2,7) == packed)
+    local b,u,i,t,pos = string.unpack(fmt,packed)
+    assert(b == 1 and u == 0x1234 and i == -2 and t == 7 and pos == #packed+1)
+  end
+  assert(string.packsize('x\0?') == 1)
+  local function fails(why, f, ...)
+    local ok, err = pcall(f,...)
+    assert(not ok and err:find(why,1,true),err)
+  end
+  fails("invalid next option for option 'X'",string.packsize,"Xc2")
+  fails("missing size for format option 'c'",string.packsize,"Xc")
+  fails("invalid format option '?'",string.packsize,"X?")
+  fails("alignment not power of 2",string.packsize,"!8Xi3")
+  fails("integer overflow",string.pack,">i1",128)
+  fails("data string too short",string.unpack,fmt,packed:sub(1,-2))
+end
+
 -- Raw IEEE NaNs from unpack must not collide with Quench value tags.
 do
   local function bytes(...) return string.char(...) end
