@@ -1,24 +1,51 @@
 namespace suite
 
-// Previously accepted removals are part of both arms of each trial.
-fn policy_text(rows: Vec<str>,omit: Option<u64> = .None) -> str {
+@derive(Copy, Eq)
+enum Strategy { Enabled, Alternative, Omitted }
+
+fn Strategy.prefix(s: Strategy) -> str {
+    match s { .Enabled => "", .Alternative => "~", .Omitted => "-" }
+}
+
+fn Strategy.label(s: Strategy) -> str {
+    match s { .Enabled => "enabled", .Alternative => "alternative", .Omitted => "omitted" }
+}
+
+const ALTERNATIVE: str = " [alternative]"
+struct Selection { row: str, selected: Strategy = .Enabled }
+
+fn Selection.proposals(s: Selection) -> Vec<Strategy> {
+    if s.row.ends_with(ALTERNATIVE) { [.Alternative,.Omitted] } else { [.Omitted] }
+}
+
+fn Selection.trial_key(s: Selection,script: str,mode: str,proposal: Strategy,strategies: bool) -> TrialKey {
+    let id = "$script\t$mode\t${s.row.split(" ")[0]}"
+    if strategies { id.push("\t${s.selected.label()}\t${proposal.label()}") }
+    TrialKey { id: move id, current: s.selected, proposed: proposal }
+}
+
+// Keep the entire plan row intact. In particular, omission after a
+// successful alternative replaces its prefix instead of stacking prefixes.
+fn policy_text(rows: Vec<Selection>) -> str {
     let out = ""
-    for i in 0..rows.len() {
-        if omit is .Some(index) && i == index { out.push("-") }
-        out.push(rows[i])
+    for entry in rows {
+        out.push(entry.selected.prefix())
+        out.push(entry.row)
         out.push("\n")
     }
     out
 }
 
-fn plan_rows(plans: str) -> Vec<str> fails { Invalid } {
+fn plan_rows(plans: str) -> Vec<Selection> fails { Invalid } {
     if !plans.ends_with("\n") { fail Invalid { reason: "expected nonempty --explain output" } }
-    let rows = plans.split("\n")
-    let _ = try rows.pop()
-    for row in rows {
+    let lines = plans.split("\n")
+    let rows = Vec.new<Selection>()
+    for i in 0..(lines.len()-1) {
+        let row = lines[i]
         let parts = row.split(" ")
         let ip: Option<u64> = try std.num.parse_u64(parts[0])
         if parts.len() < 2 || ip is .None { fail Invalid { reason: "invalid plan: $row" } }
+        rows.push(Selection { row: row.clone() })
     }
     move rows
 }
@@ -35,18 +62,18 @@ fn variant(args: Vec<str>,policy: str,build: u64) -> Variant
     Variant { cmd: aot_command(binary,args,7), residual: std.sys.Fs.read_text("$binary.package/main.blood")? }
 }
 
-fn removal(best: Variant,next: Variant,args: Vec<str>,reps: u64,key: str,mut expected: Option<str>,startup: Option<Startup>)
+fn compare_variants(best: Variant,next: Variant,args: Vec<str>,reps: u64,key: TrialKey,mut expected: Option<str>,startup: Option<Startup>)
     -> Preference needs { std.sys.Process, std.sys.Stdio } fails { Invalid, std.sys.IoError } {
     let commands = [best.cmd.clone(),next.cmd.clone()]
     if args[4] == "aot" && best.residual == next.residual {
         // Typed lowering can discharge the plan before it reaches the printer.
         // Verify both binaries but never attribute noise to an absent change.
         for cmd in commands {
-            if startup is .Some(proxy) { let _ = proxy.measure(cmd,key)? }
-            let run = clean_trial(cmd,key)?
-            check_stdout(mut expected,run.result.stdout,key)?
+            if startup is .Some(proxy) { let _ = proxy.measure(cmd,key.id)? }
+            let run = clean_trial(cmd,key.id)?
+            check_stdout(mut expected,run.result.stdout,key.id)?
         }
-        std.sys.Stdio.eprintln("$key: identical residual programs, abstaining")
+        std.sys.Stdio.eprintln("${key.id}: identical residual programs, abstaining")
         return .Abstain
     }
     run_trial(commands,args[2],reps,args[5],key,mut expected,startup)?
@@ -60,6 +87,11 @@ fn learn(input: Vec<str>) needs { std.sys.Process, std.sys.Stdio, std.sys.Fs } f
     }
     let reps = positive(args[3])?
     if reps < 2 { fail Invalid { reason: "learning requires both trial orders" } }
+    search(args,reps,setup)?
+}
+
+fn search(args: Vec<str>,reps: u64,setup: Option<Vec<str>>) needs { std.sys.Process, std.sys.Stdio, std.sys.Fs }
+    fails { Invalid, std.sys.IoError, std.Malformed } {
     let script = args[5]
     let plans = explain_plans(args[1],script)?
     let rows = plan_rows(plans)?
@@ -72,16 +104,21 @@ fn learn(input: Vec<str>) needs { std.sys.Process, std.sys.Stdio, std.sys.Fs } f
     let attempt = "$dir/attempt"
     std.sys.write_text(current,plans)?
     let best = variant(args,current,0)?
-    std.sys.Stdio.write_out(TRIAL_HEADER)?
+    let strategies = plans.contains("$ALTERNATIVE\n")
+    std.sys.Stdio.write_out(trial_header(strategies))?
+    let build: u64 = 0
     for i in 0..rows.len() {
-        let candidate = policy_text(rows,.Some(i))
-        std.sys.write_text(attempt,candidate)?
-        let key = "$script\t${args[4]}\t${rows[i].split(" ")[0]}"
-        let next = variant(args,attempt,i+1)?
-        if removal(best,next,args,reps,key,mut expected,startup)? == .Omitted {
-            rows[i] = "-${rows[i]}"
-            std.sys.write_text(current,candidate)?
-            if args[4] == "aot" { best = move next }
+        for proposal in rows[i].proposals() {
+            let key = rows[i].trial_key(script,args[4],proposal,strategies)
+            rows[i].selected = proposal
+            let candidate = policy_text(rows)
+            std.sys.write_text(attempt,candidate)?
+            build += 1
+            let next = variant(args,attempt,build)?
+            if compare_variants(best,next,args,reps,key,mut expected,startup)? == .Proposed {
+                std.sys.write_text(current,candidate)?
+                if args[4] == "aot" { best = move next }
+            } else { rows[i].selected = key.current }
         }
     }
     std.sys.write_text("$dir/policy",policy_text(rows))?
@@ -89,13 +126,28 @@ fn learn(input: Vec<str>) needs { std.sys.Process, std.sys.Stdio, std.sys.Fs } f
 
 test "learning preserves plan identity and prior decisions" {
     let rows = plan_rows("0 Value\n10 Sweep\n12 Value\n")?
-    assert policy_text(rows,.Some(0)) == "-0 Value\n10 Sweep\n12 Value\n"
-    assert policy_text(rows,.Some(1)) == "0 Value\n-10 Sweep\n12 Value\n"
-    rows[0] = "-0 Value"
-    assert policy_text(rows,.Some(2)) == "-0 Value\n10 Sweep\n-12 Value\n"
+    rows[0].selected = .Omitted
     assert policy_text(rows) == "-0 Value\n10 Sweep\n12 Value\n"
-    let invalid: Option<Vec<str>> = try plan_rows("-0 Value\n")
+    rows[2].selected = .Omitted
+    assert policy_text(rows) == "-0 Value\n10 Sweep\n-12 Value\n"
+    let invalid: Option<Vec<Selection>> = try plan_rows("-0 Value\n")
     assert invalid is .None
+}
+
+test "only an exact capability suffix offers an alternative before omission" {
+    let rows = plan_rows("0 Arbitrary [alternative]\n10 Arbitrary [alternative] extra\n12 Arbitrary[alternative]\n")?
+    let options = rows[0].proposals()
+    assert options.len() == 2 && options[0] == .Alternative && options[1] == .Omitted
+    assert rows[1].proposals().len() == 1 && rows[2].proposals().len() == 1
+    rows[0].selected = .Alternative
+    rows[1].selected = .Omitted
+    assert policy_text(rows).starts_with("~0 Arbitrary [alternative]\n-10 Arbitrary")
+    let key = rows[0].trial_key("guest","aot",.Omitted,true)
+    assert key.id == "guest\taot\t0\talternative\tomitted"
+    assert Preference.Current.label(key) == "alternative" && Preference.Proposed.label(key) == "omitted"
+    rows[0].selected = .Omitted
+    assert policy_text(rows).starts_with("-0 Arbitrary [alternative]\n-10 Arbitrary")
+    assert rows[0].row == "0 Arbitrary [alternative]"
 }
 
 test "learning preserves guest arguments and uses the unmodified engine as oracle" {

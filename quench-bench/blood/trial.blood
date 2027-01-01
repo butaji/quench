@@ -71,11 +71,16 @@ fn trial(args: Vec<str>) needs { std.sys.Process, std.sys.Stdio, std.sys.Fs } fa
     if !planned_ip(explain_plans(args[1],script)?,ip) { fail Invalid { reason: "$script: no plan at $ip" } }
     let commands = trial_pair(args)?
     let expected: Option<str> = .None
-    std.sys.Stdio.write_out(TRIAL_HEADER)?
-    let _ = run_trial(commands,args[2],reps,script,"$script\t${args[4]}\t$ip",mut expected)?
+    std.sys.Stdio.write_out(trial_header(false))?
+    let _ = run_trial(commands,args[2],reps,script,TrialKey { id: "$script\t${args[4]}\t$ip" },mut expected)?
 }
 
-const TRIAL_HEADER: str = "case\tmode\tip\tunit\tenabled\tomitted\tsavings\tcontrol_swing\tpreference\trecommendation\n"
+struct TrialKey { id: str, current: Strategy = .Enabled, proposed: Strategy = .Omitted }
+
+fn trial_header(strategies: bool) -> str {
+    let columns = if strategies { "current\tproposal\tunit\tbaseline\tcandidate" } else { "unit\tenabled\tomitted" }
+    "case\tmode\tip\t$columns\tsavings\tcontrol_swing\tpreference\trecommendation\n"
+}
 
 fn explain_plans(engine: str,script: str) -> str needs { std.sys.Process } fails { Invalid, std.sys.IoError } {
     let inspect = std.sys.command(engine)
@@ -85,7 +90,7 @@ fn explain_plans(engine: str,script: str) -> str needs { std.sys.Process } fails
     move plans.result.stdout
 }
 
-fn run_trial(commands: [std.sys.Command; 2],timer: str,reps: u64,script: str,key: str,mut expected: Option<str>,startup: Option<Startup> = .None)
+fn run_trial(commands: [std.sys.Command; 2],timer: str,reps: u64,script: str,key: TrialKey,mut expected: Option<str>,startup: Option<Startup> = .None)
     -> Preference needs { std.sys.Process, std.sys.Stdio } fails { Invalid, std.sys.IoError } {
     let samples = [Samples {},Samples {}]
     for round in 0..reps {
@@ -110,11 +115,11 @@ fn run_trial(commands: [std.sys.Command; 2],timer: str,reps: u64,script: str,key
 }
 
 @derive(Copy, Eq)
-enum Preference { Enabled, Omitted, Tie, Abstain }
+enum Preference { Current, Proposed, Tie, Abstain }
 
-fn Preference.label(p: Preference) -> str {
+fn Preference.label(p: Preference,key: TrialKey) -> str {
     match p {
-        .Enabled => "enabled", .Omitted => "omitted", .Tie => "tie", .Abstain => "abstain",
+        .Current => key.current.label(), .Proposed => key.proposed.label(), .Tie => "tie", .Abstain => "abstain",
     }
 }
 
@@ -134,13 +139,13 @@ fn paired_cost(a: Vec<u64>,b: Vec<u64>) -> PairedCost {
         swing = std.num.max(swing,difference(b[i],b[i-1]))
     }
     let preference = if a.len() < 2 { Preference.Abstain }
-                     else if a[0] < b[0] { Preference.Enabled }
-                     else if a[0] > b[0] { Preference.Omitted }
+                     else if a[0] < b[0] { Preference.Current }
+                     else if a[0] > b[0] { Preference.Proposed }
                      else { Preference.Tie }
     for i in 0..a.len() {
         let consistent = match preference {
-            .Enabled => a[i] < b[i] && b[i]-a[i] > swing,
-            .Omitted => b[i] < a[i] && a[i]-b[i] > swing,
+            .Current => a[i] < b[i] && b[i]-a[i] > swing,
+            .Proposed => b[i] < a[i] && a[i]-b[i] > swing,
             .Tie => a[i] == b[i],
             .Abstain => false,
         }
@@ -160,17 +165,17 @@ fn recommend(wall: Preference,rss: Preference,startup: Preference = .Tie) -> Pre
 }
 
 test "startup votes alongside wall and RSS and can veto a removal" {
-    assert recommend(.Omitted,.Tie,.Enabled) == .Abstain
-    assert recommend(.Omitted,.Omitted,.Abstain) == .Abstain
-    assert recommend(.Tie,.Tie,.Omitted) == .Omitted
+    assert recommend(.Proposed,.Tie,.Current) == .Abstain
+    assert recommend(.Proposed,.Proposed,.Abstain) == .Abstain
+    assert recommend(.Tie,.Tie,.Proposed) == .Proposed
     assert recommend(.Tie,.Tie,.Tie) == .Abstain
-    assert recommend(.Omitted,.Tie,.Omitted) == .Omitted
+    assert recommend(.Proposed,.Tie,.Proposed) == .Proposed
 }
 
-fn PairedCost.row(cost: PairedCost,key: str,unit: str,enabled: u64,omitted: u64,choice: Preference)
+fn PairedCost.row(cost: PairedCost,key: TrialKey,unit: str,baseline: u64,candidate: u64,choice: Preference)
     needs { std.sys.Stdio } fails { std.sys.IoError } {
-    let savings = omitted.to_f64() - enabled.to_f64()
-    std.sys.Stdio.write_out("$key\t$unit\t$enabled\t$omitted\t$savings\t${cost.swing}\t${cost.preference.label()}\t${choice.label()}\n")?
+    let savings = candidate.to_f64() - baseline.to_f64()
+    std.sys.Stdio.write_out("${key.id}\t$unit\t$baseline\t$candidate\t$savings\t${cost.swing}\t${cost.preference.label(key)}\t${choice.label(key)}\n")?
 }
 
 test "trial compares exact stdout even when the first output is empty" {
@@ -185,8 +190,8 @@ test "trial compares exact stdout even when the first output is empty" {
 
 test "trial needs both orders and a saving larger than control noise in every pair" {
     assert paired_cost([1],[20]).preference == .Abstain
-    assert paired_cost([1,2],[6,7]).preference == .Enabled
-    assert paired_cost([6,7],[1,2]).preference == .Omitted
+    assert paired_cost([1,2],[6,7]).preference == .Current
+    assert paired_cost([6,7],[1,2]).preference == .Proposed
     assert paired_cost([1,2],[1,2]).preference == .Tie
     let noisy = paired_cost([2,4],[4,7])
     assert noisy.swing == 3 && noisy.preference == .Abstain
@@ -195,12 +200,12 @@ test "trial needs both orders and a saving larger than control noise in every pa
 }
 
 test "trial abstains on conflict, uncertain cost or no improvement" {
-    assert recommend(.Omitted,.Enabled) == .Abstain
-    assert recommend(.Enabled,.Abstain) == .Abstain
+    assert recommend(.Proposed,.Current) == .Abstain
+    assert recommend(.Current,.Abstain) == .Abstain
     assert recommend(.Tie,.Tie) == .Abstain
-    assert recommend(.Enabled,.Tie) == .Enabled
-    assert recommend(.Tie,.Omitted) == .Omitted
-    assert recommend(.Omitted,.Omitted) == .Omitted
+    assert recommend(.Current,.Tie) == .Current
+    assert recommend(.Tie,.Proposed) == .Proposed
+    assert recommend(.Proposed,.Proposed) == .Proposed
 }
 
 test "trial requires an exact plan entry and preserves script arguments" {
