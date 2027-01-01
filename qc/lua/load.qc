@@ -40,7 +40,8 @@
             (if small (store8 (+ buf got) 0 0) (> n WHOLE-SOURCE) (small-pieces 0))
             (store8 ROOTS R-CHUNK (if (= name 0) (str-text "=stdin") (str-join (str-text "@") name))) (store8 source 0 p) (store8 source 8 got) (store8 source 16 mode)
             (let (r (read-chunk parse-file (val source)))
-              (if (not small) (sys 11 p (+ n 8)))
+              ;; The code that read it goes back too. To ask for that costs 9 us, more than a small file takes to read, and up to 180 KB are held without it.
+              (if (not small) (do (sys 11 p (+ n 8)) (code-away)))
               (its-pages-away)
               (if (int? r) (int48 r) (throw r)))))))))
 (def (chunk-of (s val)) val (list-1 (main-closure (parse-any (+ (int s) BYTES) (str-len s)))))
@@ -99,4 +100,4 @@
   (let (name (integer-get (loadv ROOTS R-ARG) (int-word 0)) entry (file-parsed name (val 0)))
     (if (<= entry 0) (complain (str-join (str-text "cannot open ") name))
       (ahead?) (do (build-app (if (telling?) (carried-text) entry)) (val TRUE))
-      (do (run-once (fn entry)) (lua-call-list (main-closure entry) l) (val TRUE)))))
+      (do (if (not JS) (raw-set (loadv ROOTS R-ARG) (int-word -1) (c-text (load8 (load8 STACK-TOP 0) 8)))) (run-once (fn entry)) (lua-call-list (main-closure entry) l) (val TRUE)))))

@@ -54,6 +54,31 @@ for round = 1, 3 do
   local function fails(...) local ok, why = pcall(...); say(ok, (tostring(why):match('attempt to %a+ ?%a* %a+ %a+ %a+ value'))) end
   fails(add, {}, 1); fails(add, nil, 1); fails(sum, {k = 1}, {}, 2); fails(sum, {k = 1}, 5, 2); fails(less, {k = {}}, {l = 1}, 2, 3)
 end
+-- Reenter a warmed writeback site from a metamethod, collect, then return to
+-- its outer write. The slow operation must not retain a slot across the call.
+do
+  local object, inside = {k = 1.5}, false
+  local proxy = setmetatable({}, {__mul = function()
+    if not inside then
+      inside = true
+      sum(object, {l = 0.5}, 2)
+      collectgarbage('collect')
+      inside = false
+    end
+    return 1.25
+  end})
+  for i = 1, 300 do sum(object, {l = 1.5}, 0.5) end
+  local got = sum(object, {l = proxy}, 2)
+  collectgarbage('collect')
+  say(got, object.k)
+  local source = {l = 1.5}
+  local indexed = setmetatable({k = 1.5}, {__index = function(_, key)
+    if key == 'k' then source.l = 4.5; return 2.5 end
+  end})
+  sum(indexed, source, 2)
+  indexed.k = nil; source.l = 1.5
+  say(sum(indexed, source, 2), indexed.k)
+end
 -- lists in an object, at places that are worked out, when the list, the place or what stands there is none
 local function all(o, a, b) return o.x[a] and o.y[b + a] and o.z[b - a + 8] end
 local function put(o, a, b, v) o.x[a] = v o.y[b + a] = v o.z[b - a + 8] = v return o.y[b - a] end

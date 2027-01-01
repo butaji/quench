@@ -200,7 +200,7 @@
               (let (v (loadv (usual-place x (int y)) 0))
                 (if (and (nil-asked-late? then (words-left then)) (or (and (= (fed then) FED-B) (!= (item then) TWO-IN)) (chain-starts? (item-op (one-item then)) v v)))
                     (run-chain next then (| (item-op (one-item then)) NIL-TOO (<< live 16)) at f to v held)
-                  (and (or (held-late? then (words-left then)) v) (or (!= (item then) TWO-IN) held)) (do (if (not (handed then)) (store8 (reg-slot at (row-d pc)) 0 v)) (go-on-with next then at f live to v held))
+                  (and v (or (!= (item then) TWO-IN) held)) (do (if (not (handed then)) (store8 (reg-slot at (row-d pc)) 0 v)) (go-on-with next then at f live to v held))
                   (do (found-out pc op then x y at f held) (go-on-with next 0 at f live to (val 0) held))))
             (do (found-out pc op then x y at f held) (go-on-with next 0 at f live to (val 0) held))))
       (and live (not two) (chained? then (words-left then)) (or (waited-for? then (words-left then)) (chain-starts? op (operand ops pc at FED-A last) (operand ops pc at FED-B last))))

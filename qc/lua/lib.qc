@@ -478,7 +478,6 @@
       (if JS (do (at-set (list-of t) 1 name) (js-sized t (+ n 1)))
         (do (store4 (list-of t) 12 BEYOND) (store8 (field-slot t (int-word 0)) 0 name)))
       (rec go (i 0) (if (< i n) (let (a (c-text (load8 (+ sp 16 (* 8 (+ at i))) 0))) (list-put l i a) (at-set (list-of t) (+ i 1 JS) a) (go (+ i 1)))))
-      (if (and (not JS) at) (raw-set t (int-word -1) (c-text (load8 sp 8))))
       (let (r (catch run l))
         (if (= r TRUE) (do (if (not JS) (program-over)) 0)
           (do (write-text 2 (str-join (if JS (str-text "js: ") (str-join (c-text (load8 sp 8)) (str-text ": "))) (str-join (last-words (unwound 0 (caught-error r))) (str-text "\n")))) (if (not JS) (program-over)) 1))))))
