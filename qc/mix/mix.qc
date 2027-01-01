@@ -745,7 +745,8 @@
   (let (p (equal-place g x 0))
     (if (load8 p 0) (- (load8 p 0) 1)
       (let (y (made! (register (plain-kind (- g 2))) g x 0) work (load8 WORK 0)) (put g y x 0) (store8 WORK 0 work) (note! p (+ y 1)) y))))
-(def (form-of x) (rec go (p (load8 FORMS 0)) (let (g (if p (load8 p 0) 0)) (if (= g 0) -1 (plain x g) g (go (+ p 8))))))
+(def (form-of x) (form-in (load8 FORMS 0) x))
+(def (form-in p x) (rec go (p p) (let (g (if p (load8 p 0) 0)) (if (= g 0) -1 (plain x g) g (go (+ p 8))))))
 ;; x as a register that a row has written, of kind k.
 (def (written-as x k)
   (if (not (formed x)) x
@@ -1475,6 +1476,7 @@
           (and (= v 0) (u< (- at ENTRIES) (<< n 6)) (= (& (- at ENTRIES) 63) 0)) (note! at 0))
         (go (+ i 1))))))
 
+(def K-INT 13)     ; the kind of an object that holds a whole number too long for a word: form int-val makes it
 ;; What is known of the object, whichever of two values it is; -1: no object at all.
 ;; What is no object stands below 0: nothing seen yet, nil, any other plain value; and what form g has made, or that or nil.
 (def NOT-SEEN -1) (def NIL -2) (def PLAIN-VALUE -3)
@@ -1494,6 +1496,7 @@
   (let (notes (fn-notes f) at (- f (fn 0)))
     (if (and (& notes FORM) (u< at (* (made) FN))) (of-form (/ at FN)) (- 0 (>>> (<< notes 32) 48)))))
 (def (what-born f kind) (if (and (& (fn-notes f) MAKES) (known kind)) (lo kind) (what-given f)))
+(def (number-form? s) (< s NO-OBJECT))
 (def (what-both a b)
   (if (or (= a b) (= b NOT-SEEN)) a (= a NOT-SEEN) b
     (>= b 0) (if (< a 0) (what-both b a) (objects-both a b))
@@ -1512,7 +1515,7 @@
             (what-of x))
         ;; A tagged constant may name an object too. Keep it when return paths meet.
         (and (= (kind x) VAL) (> (being x) 0)) (being x)
-        (let (g (if (= (kind x) VAL) (form-of x) 0)) (if (> g 0) (of-form g) PLAIN-VALUE)))
+        (let (g (if (= (kind x) VAL) (form-in (form-table) x) 0)) (if (> g 0) (of-form g) PLAIN-VALUE)))
     (and (= (being x) 0) (or (< (hi x) 1) (> (lo x) BELOW-TAG))) PLAIN-VALUE
     (what-of x)))
 ;; It holds an object that is known, or 0: no number.
@@ -1539,13 +1542,17 @@
     (if (not (or (formed x) (known x))) (do (note! ASTRAY (+ x 1)) (note! (+ (load8 g 8) 48) 2)))
     (walk (load8 g 8) (load8 g 32) (load8 g 40) (load8 g 48))
     (store8 LOOPS 0 loops) (store8 GOAL 0 goal) (store8 LIMIT 0 limit)))
+;; What a function gives on two ways. A whole number in a word is a number too, where the other way gives one that may be a fraction.
+(def (given-too a la ha b lb hb)
+  (if (and (number-form? a) (whole-words? b lb hb)) (what-both a SOME-FORM) (and (number-form? b) (whole-words? a la ha)) (what-both SOME-FORM b) (what-both a b)))
+(def (whole-words? s l h) (or (= s K-INT) (and (= s PLAIN-VALUE) (>= l (- -1 BELOW-TAG)) (<= h -1))))
 (def (deliver g x)
   (if (load8 g 0) (note! HELD (load8 g 24)))   ; the frames of those who are left are gone
   (case (load8 g 0)
     JOIN (do (note! (load8 g 16) (+ x 1)) (arrive (load8 g 8)))
     EACH-ON (do (note! (load8 g 16) (+ x 1)) (goes-ahead g x))
     (TEST APART CARRIED) (do (if (= (load8 g 0) CARRIED) (note! (load8 g 64) (+ x 1))) (ask g (if (load8 g 80) (make 36 (written-as x INT) (int-const (- (load8 g 80) 1))) (made-by-form? x) (int-const 1) (tested x)) 0))
-    (let (w (written-as x VAL)) (do (put 8 0 w 0) (learn! RESULT-WHAT (what-both (load8 RESULT-WHAT 0) (seen-what x))) (learn! RESULT-LO (min (load8 RESULT-LO 0) (lo w))) (learn! RESULT-HI (max (load8 RESULT-HI 0) (hi w))))))
+    (let (w (written-as x VAL)) (do (put 8 0 w 0) (learn! RESULT-WHAT (given-too (load8 RESULT-WHAT 0) (load8 RESULT-LO 0) (load8 RESULT-HI 0) (seen-what x) (lo x) (hi x))) (learn! RESULT-LO (min (load8 RESULT-LO 0) (lo w))) (learn! RESULT-HI (max (load8 RESULT-HI 0) (hi w))))))
   0)
 (def (ask g x turned)
   (if (answer-of x) (answer g (!= (> (answer-of x) 0) turned))
@@ -2586,6 +2593,7 @@
           (residual f f 0 0)
           (store4 f 44 0)
           (store1 (+ MIX-CYCLE n) 0 (if cyc 3 2))
+          (if (and (= (fn-result f) VAL) (not (what-given f))) (gives-opened n))
           (mix-cost 1 n f))))))
 
 (rare (clear-givens)
@@ -2600,6 +2608,12 @@
   (store8 WILL-OPEN 0 0)
   (copy8 x (fn n) (/ FN 8))
   (store8 OPENING 0 1) (let (opened (residual (fn n) x 0 0)) (store8 OPENING 0 0) (mix-cost 2 n x) opened))
+;; What function n gives shows often only with the forms opened, and who calls it is mixed next.
+(def (gives-opened n)
+  (let (f (fn n) mark (load8 OWN-AT 0) x (own FN))
+    (store8 HELD-FORM 0 0) (forms-opened n x)
+    (if (not (or (asks-form? f) (load8 HELD-FORM 0))) (gives-what f (fn-notes x)))
+    (store8 HELD-FORM 0 0) (store8 OWN-AT 0 mark)))
 
 ;; Bind the first argument, leaving a callable function of the remaining ones.
 ;; The source stays intact, including when it is mix itself.

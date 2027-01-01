@@ -168,7 +168,7 @@
 ;; Page by page: the system keeps what came in one piece in one piece, and then a run loads all of it for one page that it needs.
 (rare (out at n) (rec go (at at n n) (if (> n 0) (let (done (sys 1 (load8 FD 0) at (min n PAGE))) (if (<= done 0) (sys 231 1) (go (+ at done) (- n done)))))))
 
-(room LAST-GIVEN 8)    ; list of: next, function, lo, hi
+(room LAST-GIVEN 8)    ; list of: next, function, lo, hi, notes
 ;; ONE WAY to a finished program, for quench, qx and what they build from Lua: from function MAIN on all that is asked for is made, by MAKE, and lies in
 ;; file NAME. The texts end at GAP. A program with RULES for its objects is closed: they lie from AFTER on, and those from START on may change. Without
 ;; them it is open: it can still mix, so it takes along what qx mixed from the rows that new facts can improve, and the list of its blocks.
@@ -183,7 +183,7 @@
           (if opens (do (store8 SHIPPED-FROM 0 (int from)) (each-open ship-once)))
           (rec go (n FIRST-OWN) (if (< n (made)) (let (f (fn n) r (if opens (reached-block n) 0)) (do (if (and opens (= (load4 f 44) 2)) 0 (and r (asks-form? f)) (ship f) (do (gone-rows f) (if r (store8 f 8 (load8 (effect-at n) 0))))) (go (+ n 1)))))))
         (if opens
-          (do (rec go (l (load8 LAST-GIVEN 0)) (if l (do (gives-between (fn (load8 l 8)) (load8 l 16) (load8 l 24)) (go (load8 l 0)))))
+          (do (rec go (l (load8 LAST-GIVEN 0)) (if l (do (gives-between (fn (load8 l 8)) (load8 l 16) (load8 l 24)) (gives-what (fn (load8 l 8)) (load8 l 32)) (go (load8 l 0)))))
               (each-form keep-rec)
               (blocks-kept)
               (rec go (n FIRST-OWN) (if (< n (made)) (do (if (fn-rows (fn n)) (store8 (fn n) 0 WITH-QX)) (go (+ n 1)))))))

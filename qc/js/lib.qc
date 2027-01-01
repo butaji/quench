@@ -3,14 +3,19 @@
 ;; What is shared with Lua gets only what the program wrote: no `this`, and numbers where it needs them.
 (rare (js-made-number (x val)) val (js-number x))
 (def (js-math k (f val) (self val) (x val) (y val)) val
-  (let (x (if (number? x) x (js-made-number x)))
+  (let (x (if (or (int? x) (float? x)) x (js-made-number x)))
     (case k 0 (lib-sqrt f x) 1 (lib-abs f x) 2 (lib-floor f x) 3 (lib-ceil f x) (js-curve k f x y))))
 (rare (js-curve k (f val) (x val) (y val)) val
   (case k 4 (lib-sin f x) 5 (lib-cos f x) 6 (lib-tan f x) 7 (lib-asin f x) 8 (lib-acos f x)
     9 (lib-atan f x (val 0)) 10 (lib-atan f x (js-made-number y)) 11 (lib-exp f x) 12 (lib-log f x (val 0)) (lib-random f (val 0) (val 0) (val 0))))
 (family JS-MATH js-math 14)
-(closed (js-max (f val) (l val)) val (lib-max f (lua-rest l 1)))
-(closed (js-min (f val) (l val)) val (lib-min f (lua-rest l 1)))
+;; the number that goes before all others; not a number before every one
+(closed (js-first-of (l val) up) val
+  (rec go (i 1 m (num-val (if up (fneg (num F-INF)) (num F-INF))))
+    (if (>= i (list-count l)) m
+      (let (v (js-number (list-at l i))) (go (+ i 1) (if (if up (lua-lt m v) (lua-lt v m)) v (and (float? v) (not (f= (num-of v) (num-of v)))) v m))))))
+(closed (js-max (f val) (l val)) val (js-first-of l 1))
+(closed (js-min (f val) (l val)) val (js-first-of l 0))
 (closed (js-log (f val) (l val)) val (lib-print f (lua-rest l 1)))
 
 ;; What gives arrays holds the root of their methods.
