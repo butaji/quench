@@ -129,6 +129,9 @@ build "$driver" target/qx.2 qx
 system_build target/qx.2 --costs target/qx.trace "$driver" target/qx.3
 finish target/qx.3 qx
 cmp target/qx target/qx.3
+# Nothing goes around what qx mixed from the interpreter.
+target/qx --blocks target/ways.trace "quench/$host.qc" target/quench.ways
+python3 tests/one-way.py target/ways.trace
 # What the forms of QC mean is the same in machine code.
 build ../tests/seed.qc target/seed-test
 target/seed-test
