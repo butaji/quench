@@ -76,3 +76,7 @@ do -- producer, filter, consumer, hot enough to be compiled
   while true do local _, s, x = resume(p) if not s then break end count = count + 1 sum = sum + x len = len + #s end
   print(count, sum, len, status(p))
 end
+do -- who yields after another one has failed in it has not failed
+  local co = wrap(function() print(pcall(wrap(function() error("x", 0) end))) yield(1) return 2 end)
+  print(co(), co())
+end
