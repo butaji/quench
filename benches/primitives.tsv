@@ -23,6 +23,7 @@ affine	here	64	one link of the chain	DeltaBlue
 splice	here	1	one prefix and slice with a byte read	Splay, Json, RegExp
 vector-append	here	1000	one element	Havlak, DeltaBlue, CD, Richards
 vector-growth	here	1000	one element with capacity growth/copy	Havlak, DeltaBlue, CD, Json
+vector-growth-call	here	1000	one stock-style Vector:append call with alloc_array and dense copy	CD, Havlak, DeltaBlue
 vector-fields	here	1000	one first/last index update	Havlak, DeltaBlue, CD
 vector-read	here	1000	one dense element read	Havlak, DeltaBlue, CD
 hash-buckets	here	1000	one key asked for	Havlak, DeltaBlue
@@ -39,6 +40,8 @@ pair-lists	here	1000	one pair	EarleyBoyer
 text-codes	here	8000	one character	RegExp
 erase	here	1	one replace by a pattern	RegExp
 tree-splay	here	1	one search, 1,000 nodes	Splay
+tree-payload-retain	here	1	one retained depth-five Splay payload tree, arrays and tags read	Splay
+tree-payload-churn	here	1	one temporary depth-five Splay payload tree, arrays and tags read	Splay
 tree	here	64	one key lookup, including 1/64 of a 31-node tree build	Splay, CD, Havlak, Storage, EarleyBoyer
 tree-update	here	400	one put or one remove	CD
 depth-walk	here	1000	one node numbered	Havlak
@@ -77,3 +80,20 @@ flags-fill	here	5000	one flag set in a new list	Sieve
 flags-mark	here	8617	one multiple marked	Sieve
 self-call	here	7828	one call of a method by itself	Permute
 swaps	here	21	two elements of a list swapped	Permute
+unify-walk	here	3053	one call of the matcher on a node or a leaf, bindings looked up	EarleyBoyer
+bind-search	here	280	one link of a list of bindings	EarleyBoyer
+subst-copy	here	113	one node or leaf of a term copied with its bindings	EarleyBoyer
+keep-pairs	here	500	one pair, a fifth of them kept for a while	EarleyBoyer
+parse-states	here	960	one state offered to the set of a position	EarleyBoyer
+class-apply	here	1	one object made through initialize.apply(this, arguments)	RayTrace
+nearest-hit	here	5	one shape asked for a hit, a new record each	RayTrace
+shade-color	here	5	one color method, a new color each	RayTrace
+ray-reflect	here	4	one vector method on the way to a reflected ray	RayTrace
+mark-constraints	here	59	one constraint or variable from the work list	DeltaBlue
+strength-choice	here	64	one constraint chooses its direction by strength	DeltaBlue
+montgomery-reduce	here	40	one digit of 28 bits reduced, a row of 40 added	Crypto
+digit-square	here	40	one row of a square of 40 digits	Crypto
+number-shift	here	120	one digit shifted	Crypto
+border-copy	here	110	one cell of the border of a 32 x 32 grid	NavierStokes
+sweep-solve	here	10240	one cell of one sweep, borders after each	NavierStokes
+payload-tree	here	63	one node of a payload tree	Splay

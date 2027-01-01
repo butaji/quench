@@ -12,7 +12,7 @@
   (let (d (about-of (need-function 1 "dump" g)))
     (if (= d 0) (fails "unable to dump given function")
       (let (bare (if (lua-truth strip) 1 (= (about-at d D-LINES 1) (int-word -1))) name (if bare (str-text "") (loadv d D-SOURCE))
-            out (rec go (i 0 out (text-buffer)) (if (< i HEAD-SIZE) (go (+ i 1) (append-all out (letter (head-byte i)))) out)))
+            out (rec go (i 0 out (text-buffer)) (if (< i HEAD-SIZE) (go (+ i 1) (append-byte out (head-byte i))) out)))
         (text-done (with-length (with-length (add-number out (<< (+ (* 2 (int-of (loadv d D-ORDER))) bare) 16) 8 1 0) name) (loadv d D-TEXT)))))))
 (def (with-length (out val) (s val)) val (append-all (add-number out (str-len s) 8 1 0) s))
 ;; Such letters are read as the text in them.

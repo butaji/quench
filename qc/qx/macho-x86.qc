@@ -2,7 +2,10 @@
 (use "qx/lines.qc")
 (def MACH-CPU 0x301000007)
 (use "qx/mach.qc")
-(def (lies-in-file lies bytes to size rights) 0)
+;; Nothing is mapped from the file: the start copies each page of the table to its own place. How many copies, and of each: from where, how much, where to.
+(room COPIES (+ 8 (* 24 (/ TABLE PAGE))))
+(def (lies-in-file lies bytes to size rights)
+  (let (n (load8 COPIES 0) p (+ COPIES 8 (* 24 n))) (store8 COPIES 0 (+ n 1)) (store8 p 0 lies) (store8 p 8 bytes) (store8 p 16 to)))
 (def (start-placed) 0)
 ;; Tiny sequential byte emitter for the x86-64 Mach-O entry stub.
 (room STUB-AT 8)
@@ -16,6 +19,8 @@
         (sb 0x48) (sb 0x8d) (sb 0x35) (sb4 (- src-off (+ (- (load8 STUB-AT 0) stub-start) 4)))
         (sb 0x48) (sb 0xb9) (sb8 len)
         (sb 0xf3) (sb 0xa4))))
+(def (table-copied off start)
+  (rec go (p (+ COPIES 8) n (load8 COPIES 0)) (if n (do (emit-rep-copy (load8 p 16) (+ off (load8 p 0)) (load8 p 8) start) (go (+ p 24) (- n 1))))))
 (closed (image name rooms main gap after start end)
   (let (at (table) open (= (load8 RULES 0) 0) memory (behind-table) size (pages (* FN (if open (records-kept) (made)))) records (if open at (own-clear size)) shared (own size)
         first (pages (- gap memory)) rest (- (pages end) after))
@@ -63,12 +68,11 @@
             (let (jc-at (- (load8 STUB-AT 0) 4))
               ;; Copy table pages, texts/objects, and code into the mapped arena.
               (sb 0xfc)                                        ; cld
+              (table-copied (- tab-off PAGE) (- ss entry))
               (if open
-                (do (emit-rep-copy at tab-off table-bytes (- ss entry))
-                    (emit-rep-copy memory first-off first (- ss entry))
+                (do (emit-rep-copy memory first-off first (- ss entry))
                     (emit-rep-copy after rest-off rest (- ss entry)))
-                (do (emit-rep-copy at tab-off table-bytes (- ss entry))
-                    (emit-rep-copy from payload-off data (- ss entry))))
+                (emit-rep-copy from payload-off data (- ss entry)))
               (emit-rep-copy code code-off code-size (- ss entry))
               ;; mprotect(code, pages(code-size), PROT_READ|PROT_EXEC=5)
               (sb 0x48) (sb 0xbf) (sb8 (& code (- 0 PAGE)))     ; mov rdi, code page

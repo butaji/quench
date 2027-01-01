@@ -49,8 +49,8 @@
       (put 8 0 d 0))
     (finish f 0)
     (printed w 0 mark)))
-(def (invoke (pc place) at g n live) val
-  (let (p (+ pc ROW) x (nth-arg at (row-d p) 0 n) y (nth-arg at (row-a p) 1 n) z (nth-arg at (row-b p) 2 n))
+(def (invoke (pc place) at g n live (x val)) val
+  (let (p (+ pc ROW) y (nth-arg at (row-a p) 1 n) z (nth-arg at (row-b p) 2 n))
     (if (<= n 3) (if (and live (remembers? g)) (called-at pc g x y z (val 0) (val 0) (val 0)) (val (call g x y z)))
       (let (p (+ p ROW) u (nth-arg at (row-d p) 3 n) v (nth-arg at (row-a p) 4 n) w (nth-arg at (row-b p) 5 n))
         (if (<= n 6) (if (and live (remembers? g)) (called-at pc g x y z u v w) (val (call g x y z u v w)))
