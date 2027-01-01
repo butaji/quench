@@ -49,6 +49,7 @@
         (if (and (u< (| (+ i HALF-WORD) (+ j HALF-WORD)) (* 2 HALF-WORD)) (small? (int-word r)) (or (not signed) (!= r 0))) (int-word r)
           (let (x (f* (num-of a) (num-of b))) (if (f<= x x) (num-val x) (times-seldom a b)))))
     (and JS (ints? a b)) (js-times signed (int-of a) (int-of b))
+    (and JS (small? a) (float? b)) (num-val (f* (float (int48 a)) (num-of b)))
     (and JS (float? a) (float? b)) (num-val (num-op A-MUL (num-of a) (num-of b)))
     JS (js-mixed 1 a b)
     (arithmetic A-MUL a b)))
