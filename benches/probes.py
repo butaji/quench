@@ -6,7 +6,8 @@ benches/probes.py QUENCH FOLDER N      writes N of them there, and says what the
 - FORMS: each way to read a statement and an expression by the rules of qc/lua/grammar.qc, with the signs of LUA-WORDS and the functions of LUA-LIBRARY.
 - KINDS: what each form takes and gives is asked of the definition (--no-jit), once for all kinds of values in each hole; so programs are made that go on.
 - WAYS: how a value comes to where it is asked for. They are the reasons for a lost fact that mix tells (benches/lacks.py), and the known one.
-- Each program is a loop around a few statements. What was used least comes first, form by form and, for each hole of it, way by way.
+- Each program is about little, so that what it is about decides what it costs: a few statements in a loop, which take two kinds and integers, at one of the PLACES.
+  Assignments, signs and reading are in each, and of the other sorts of statements and expressions one. What was used least comes first, form by form and, for each hole of it, way by way.
 - SIZES: how often a known loop goes round, and how much a table or block holds: where one of mix's limits is asked from both sides.
 What a program prints without machine code is what it has to print in the other modes.
 """
@@ -47,6 +48,9 @@ WAYS = {
     "caller": lambda v, a, b: ((v, a, b), "", v),
     "kept word": lambda v, a, b: ("", f"local {v} = {{x = {a}}} if i % 4 == 0 then {v}.x = {b} end", f"{v}.x"),
     "loop": lambda v, a, b: (f"local {v}, {v}_ = {a}, {b}", f"{v}, {v}_ = {v}_, {v}", v)}
+# Where the statements stand, as often as M says.
+PLACES = {"once": "{body}", "known loop": "for {a} = 1, {m} do\n{body}\nend", "known loops": "for {a} = 1, {m} do\nfor {b} = {a} + 1, {m} do\n{body}\nend\nend",
+          "counted loop": "for {a} = 1, n % {m} + 1 do\n{body}\nend", "call": "local function {a}_({a})\n{body}\nend\n{a}_(1)\n{a}_(i)"}
 # ROUNDS DEPTH are its arguments. Valgrind maps the stack only where its pointer has been, and our code writes below that: so each program goes down there first.
 HEAD = """local n = tonumber((...)) or 9
 local function deep(n) if n > 0 then return 3 - deep(n - 1) end return 0 end
@@ -236,7 +240,7 @@ class Table:
 
 def group(form):
     """Ways to say the same count as one."""
-    return "library" if form[1:2] == ("(",) and form[0] != "value" or ":" in form and "m" not in form else form
+    return "library" if form[1:2] == ("(",) and form[0] not in ("value", "function") or ":" in form and "m" not in form else form
 
 
 class Program:
@@ -244,8 +248,14 @@ class Program:
 
     def __init__(self, table, seed, used):
         self.table, self.rng, self.used = table, random.Random(seed), used
-        self.names, self.front, self.begin, self.end, self.given, self.shown, self.scope = 0, [], [], [], [], ["sum", "last"], [{}]
-        body = self.block(0)
+        open_ones = {k for g in table.gives.values() for f, kinds in g if sort(f) == "read" for k in kinds[:1]}
+        self.kinds = {"integer", *self.least([(k, j) for k in sorted(open_ones) for j in table.samples if k != j], lambda pair: (pair, *pair))}
+        self.sorts = {"=", "local", "sign", "read", "name", *(self.least(sorted({sort(f) for f, _ in of}), lambda s: ((s, "sort"),)) for of in (table.does, sum(table.gives.values(), [])))}
+        self.names, self.front, self.begin, self.end, self.given, self.shown = 0, [], [], [], [], ["sum", "last"]
+        a, b = self.name("r"), self.name("r")
+        place = self.least(PLACES, lambda p: ((p, "place"),))
+        self.scope = [{"i": "integer"} | {v: "round" for v, hole in ((a, "{a}"), (b, "{b}")) if hole in PLACES[place]}]
+        body = [PLACES[place].format(a=a, b=b, m=self.least(SIZES[:-2], lambda m: ((m, "size"),)), body="\n".join(self.block(0)))]
         names = [g[0] for g in self.given]
         lines = [HEAD.replace("{METHODS}", methods()) + SAY, *self.front, "local sum, last = 0", f"local function piece({', '.join(names)})", "local i = 0", "while i < n do i = i + 1", *self.begin, *body, *self.end, "end",
                  "return i", "end", "local ok, error"]
@@ -272,8 +282,9 @@ class Program:
         near = [v for s in self.scope for v, k in s.items() if k == kind or (k, kind) == ("round", "integer")]
         if near and self.rng.random() < AGAIN:
             return self.rng.choice(near[-4:])
-        if kind == "iteration" or self.rng.random() < 0.6 - 0.25 * deep and kind in self.table.gives:
-            form, kinds = self.least(self.table.gives[kind], lambda g: (group(g[0]), g[0][0] if g[0][1:2] == ("(",) else g[0][2:4], g[0], g))
+        gives = [g for g in self.table.gives.get(kind, ()) if self.kinds.issuperset(g[1]) and sort(g[0]) in self.sorts]
+        if kind == "iteration" or gives and self.rng.random() < 0.6 - 0.25 * deep:
+            form, kinds = self.least(gives or self.table.gives[kind], lambda g: (group(g[0]), g[0][0] if g[0][1:2] == ("(",) else g[0][2:4], g[0], g))
             return self.filled(form, kinds, deep + 1)[0]
         way = self.least(WAYS, lambda w: ((where, w), (kind, w)))
         counting = [v for s in self.scope for v, k in s.items() if k == "round"]
@@ -332,7 +343,7 @@ class Program:
         self.scope.append({})
         for _ in range(max(1, self.rng.choice(MANY) >> deep)):
             self.before = []
-            form, kinds = self.least([d for d in self.table.does if deep < 2 or "B" not in d[0]], lambda d: (said(d[0]), d[0], d))
+            form, kinds = self.least([d for d in self.table.does if (self.kinds.issuperset(d[1]) or d[1] == ("iteration",)) and sort(d[0]) in self.sorts if deep < 2 or "B" not in d[0]], lambda d: (said(d[0]), d[0], d))
             text, new = self.filled(form, kinds, deep)
             lines += [*self.before, text]
             if form[0] == "local" and form[1] != "function":
@@ -350,6 +361,22 @@ class Program:
 def said(form):
     """What counts as one statement: all calls are, and all that differ only in what they assign to."""
     return tuple(w for w in form if w not in ("value", "field", "[", "]", ".")) if "=" in form else ("call",) if "B" not in form and form[0] != "local" else form
+
+
+def sort(form):
+    """What a statement or an expression is, roughly."""
+    first, rest = form[0], form[1:]
+    if first in ("local", "if", "while", "for", "repeat", "function", "do", "goto"):
+        return first
+    if "=" in form and first != "{":
+        return "="
+    if group(form) == "library" and form[-1] == ")":
+        return "library"
+    if first == "{" or form == ("TABLE",):
+        return "table"
+    if form[-1] in (")", "TEXT", "TABLE") and form != ("(", "E", ")"):
+        return "call"
+    return "read" if form[-1] in ("field", "]") else "sign" if first in ("-", "#", "~", "not") or len(form) == 3 and form[1] not in ("E", ".") else "name"
 
 
 def made(quench, folder, many):
@@ -375,6 +402,6 @@ if __name__ == "__main__":
     for what, all_of in ("statements", table.does), ("expressions", [g for of in table.gives.values() for g in of]):
         for part, those in ("", {f for f, _ in all_of}), (" with the kinds of their holes", set(all_of)):
             print(f"{sum(used[t] > 0 for t in those)} of {len(those)} {what}{part}")
-    holes, kinds = ({k[0] for k in used if len(k) == 2 and k[1] in WAYS and isinstance(k[0], sort)} for sort in (tuple, str))
+    holes, kinds = ({k[0] for k in used if len(k) == 2 and k[1] in WAYS and isinstance(k[0], shape)} for shape in (tuple, str))
     print(f"{sum(used[h, w] > 0 for h in holes for w in WAYS)} of {len(holes) * len(WAYS)} ways to the {len(holes)} holes that were filled,",
           f"{sum(used[k, w] > 0 for k in kinds for w in WAYS)} of {len(kinds) * len(WAYS)} ways of the {len(kinds)} kinds")
