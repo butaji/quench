@@ -2,6 +2,7 @@
 (use "js/import/switch.qc")
 (use "../target/js/full.qc")
 (use "js/import/agent.qc")
+(use "js/import/node.qc")
 ;; The same generated walk sizes then fills a fresh string. Use the shared
 ;; encoder with its four-byte limit, including WTF-8 lone surrogates.
 (apart (rt-utf8-at dst cp at)
@@ -59,8 +60,12 @@
     (rt-reserve 64000)
     (rt-start sp)
     (x-init)
-    (let (pre (if prepath (parse-script-file prepath (rt-sym "script")) RT-NIL)
+    (if (= module 2)
+      (let (path (load8 sp 16))
+        (node-enable)
+        (report-script (x-run-node (rt-cstr path)) path 0))
+      (let (pre (if prepath (parse-script-file prepath (rt-sym "script")) RT-NIL)
           path (load8 sp 16) goal (rt-sym (if module "module" "script"))
           tree (parse-script-file path goal)
           result (x-run-import (rt-cstr path) tree (if prepath (rt-cstr prepath) RT-NIL) pre goal))
-      (report-script result path module))))
+        (report-script result path module)))))

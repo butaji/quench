@@ -88,4 +88,35 @@
        (js-script-by ready (run-program ready) parser tree path (fn () tree) (realm-sc (quote primary))))
       (else (import-run ready parser path tree)))))
 (define (run-import path tree prepath pre goal) (import-scripts js-parse path tree prepath pre goal))
-(list run-import import-uncaught import-rejections import-mod-run js-unit js-loop)
+;; CommonJS entry and identity use the upstream module cache. The main
+;; record is installed before execution, including during circular loads.
+(define (node-common-run r m path)
+  (begin
+    (if (and (%node-mode) (%eq? path (script-abs)))
+      (begin
+        (js-put m (quote id) "." #f)
+        (def-data (process-here r) (quote mainModule) m 7))
+      0)
+    (common-run r m path)))
+(define (node-require r path)
+  (let ((f (require-made r path)))
+    (begin
+      (if (%node-mode) (def-data f (quote main) (js-get (common-held) (script-abs)) 7) 0)
+      f)))
+(define (node-file-failed r path)
+  (if (%node-mode)
+    (file-error r 2 "ENOENT" "no such file or directory" "open" path)
+    (file-failed r path)))
+(define (run-node path)
+  (let* ((ready (js-ready js-parse "*")) (r (run-prim ready)))
+    (js-run-with ready (JSProgram js-parse path (run-lex (run-program ready)))
+      (fn ()
+        (let* ((name (script-abs)) (p (process-here r)) (args (host-words)))
+          (begin
+            (%store IMPORT-STATE 0 (quote runtime))
+            (%store IMPORT-STATE 1 (quote ()))
+            (def-data p (quote execPath) (%car args) 7)
+            (js-delete (realm-g r) (quote require) #f)
+            (if (%null? (file-now name)) (no-module r name) (common-exports r name))
+            (quote ())))))))
+(list run-node run-import node-common-run node-file-failed node-require import-uncaught import-rejections import-mod-run js-unit js-loop)
