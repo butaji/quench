@@ -2000,7 +2000,7 @@
 (def (all-rounds t place from to until end)
   ;; One that fails is remembered with the room that it had, in powers of two: what was too much for the rest that a loop around it had left may fit elsewhere.
   (let (most (if (and (load8 t 40) (load8 WITNESS 0)) MOST-LOOP-ROWS MOST-ROUND) room (- (load8 LIMIT 0) (load8 WORK 0))
-        key (call-key t (+ place 1) (if (< room most) (bits-of (max room 0)) 0)))
+        key (call-key t (+ place 1) (bits-of (max (min room most) 0))))
     (and (< (load8 REGISTERS 0) MOST-INLINE-REGISTERS) (!= (load8 (closed-at key) 0) key) (rounds-from t place from to until end key most))))
 (closed (rounds-from t place from to until end key most)
   (let (at (load8 SPACE-AT 0) l (space LOOP-HEAD) outer (load8 LOOPS 0) unparted (moves-on 0) k (join t) mark (trail) learned (load8 SAID-AT 0) before (rows) work (load8 WORK 0) registers (load8 REGISTERS 0)
