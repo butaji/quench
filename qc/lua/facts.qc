@@ -215,8 +215,9 @@
 ;; words, another unit step opens the range to the end of its tag.
 (def INDEX-LINE (- (<< 1 (- LINE-SHIFT 3)) HALF))
 (def (upper-step low old high)
+  ;; Keep short doubling; when the counter reaches the line, consult candidates.
   (if (and (< low old) (< high 0) (> old (- 0 HALF)) (= high (+ old 1)))
-    (if (>= old INDEX-LINE) high (+ old old HALF 1)) high))
+    (if (>= old INDEX-LINE) (if (= (load8 THRESHOLDS 0) (load8 THRESHOLDS 8)) -1 high) (+ old old HALF 1)) high))
 ;; Nothing stands right above the whole numbers: who joins it keeps what else is known.
 ;; Its neighbour joins a single one as it is: `true` stands next to `false`, whichever came first.
 (closed (join-bounds! p l h s widen)
