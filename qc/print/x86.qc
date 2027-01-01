@@ -565,7 +565,7 @@
 ;; ONE: b is one float for both; where it doesn't lie in both halves already, B-LANE says which half of its register it stands in.
 (closed (slp-emit-two op owner a b one b-lane i)
   (let (b-mode (and one (!= (slp-role b) 3)) to (goal owner FLOATS) p (find-place a FLOATS to 0 0)
-        q (if (= b a) p (find-place b FLOATS (+ FLOATS 1) 0 (bit p))))
+        q (if (= b a) p (find-place b (+ FLOATS 1) (+ FLOATS 1) 0 (bit p))))
     (float-pair (case op 40 0x58 41 0x5c 42 0x59 0x5e) to p (if b-mode (+ FLOATS 1) q))
     (if b-mode (float-pair (if b-lane 0x15 0x14) (+ FLOATS 1) q q))
     (if (!= b a) (ready b q (+ FLOATS 1)))

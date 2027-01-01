@@ -1166,7 +1166,7 @@
     (ready owner p FLOATS)))
 (closed (slp-emit-two op owner a b b-mode b-lane i)
   (let (to (goal owner FLOATS) p (find-place a FLOATS to 0 0)
-        q (if (= b a) p (find-place b FLOATS (+ FLOATS 1) 0 (bit p)))
+        q (if (= b a) p (find-place b (+ FLOATS 1) (+ FLOATS 1) 0 (bit p)))
         code (case op 40 0x4e60d400 41 0x4ee0d400 42 0x6e60dc00 0x6e60fc00))
     (if (not b-mode)
         (arm (| code (<< (& q 31) 16) (<< (& p 31) 5) (& to 31)))
