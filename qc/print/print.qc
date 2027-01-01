@@ -1046,7 +1046,7 @@
 
 ;; How many more of the values that both want the way at hand wants in registers than state S does, or, if a loop goes round this way, how many
 ;; it wants elsewhere.
-(def (loop-start) (if (looping) (load8 (loop-of (round-at (- (load4 LOOP-COUNT 0) 1))) 8) 0))
+(def (loop-start) (if (looping) (let (open (round-at (- (load4 LOOP-COUNT 0) 1))) (if (& (opener open) CALLS) 0 (load8 (loop-of open) 8))) 0))
 (def (loop-mem? start r) (and start (let (h (kept-at start r)) (and (>= h 0) (< (register-in (kept-value start h)) 0)))))
 (def (loaded-by s round)
   (let (st (if round 0 (loop-start)))
