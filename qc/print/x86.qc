@@ -330,6 +330,8 @@
     (and (= op 24) (not (fixed b)) (>= (times-of a i) 0) (< (times-of b i) 0)) (print-two op d b a i)
     ;; What the row changes lies where the result will: no register is taken from another value for it, and nothing moved.
     (and (swaps op) (= b d) (!= a d) (>= (register-of a) 0) (< (times-of b i) 0)) (print-two op d b a i)
+    ;; So it is for a value that nobody reads behind the row, beside one that is still read.
+    (and (swaps op) (!= a d) (alive a) (not (fixed b)) (not (alive b)) (< (times-of b i) 0)) (print-two op d b a i)
     (tests-again op) (print-test op d a b i 0)
     (u< (- op 40) 4) (print-floats op d a b i)
     (u< (- op 27) 3) (print-wide op d a b)

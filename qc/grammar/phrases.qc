@@ -12,7 +12,7 @@
   (A-VALUE A-VALUE call-begins (MANY A-GIVEN A-VALUE give give-one give-last) call-over)
   (A-VALUE (MANY A-TAKEN A-NAME new-local new-parameter) parameters-over A-BLOCK function-seen)
   (A-SAID A-NAME (MANY A-TAKEN A-NAME new-local new-parameter) parameters-over A-BLOCK top-function)
-  (A-SAID A-NAME variable target-kept (MANY A-TAKEN A-NAME new-local new-parameter) parameters-over A-BLOCK target-assigned)
+  (A-SAID A-NAME (ONE variable js-variable) target-kept (MANY A-TAKEN A-NAME new-local new-parameter) parameters-over A-BLOCK target-assigned)
   (A-SAID A-VALUE target-kept (MANY A-TAKEN A-NAME new-local new-parameter) parameters-over A-BLOCK target-assigned)
   (A-SAID A-NAME new-local (MANY A-TAKEN A-NAME new-local new-parameter) parameters-over A-BLOCK function-kept)
   (A-SAID A-VALUE alone)
@@ -23,7 +23,7 @@
   (A-SAID A-VALUE returns) (A-SAID returns) (A-SAID breaks)
   ;; What stands outside of all functions in JavaScript can be named by any of them, also by those in front: a global in Lua.
   (A-SAID A-NAME A-VALUE var-given var-fixed) (A-SAID A-NAME var-fixed)
-  (A-SAID A-NAME variable target-given A-VALUE assigned-to) (A-SAID A-NAME variable target-given (WITH plain-seen 0) assigned-to)
+  (A-SAID A-NAME (ONE variable js-variable) target-given A-VALUE assigned-to) (A-SAID A-NAME (ONE variable js-variable) target-given (WITH plain-seen 0) assigned-to)
   (A-SAID A-NAME new-local A-VALUE (ONE names-born let-over)) (A-SAID A-NAME new-local (ONE no-values no-value) (ONE names-born let-over))
   (A-VALUE table-begins (MANY A-FIELD A-FIELD) table-over) (A-FIELD A-NAME field-named A-VALUE field-given)
   (A-SAID A-VALUE target-kept A-SIGN A-VALUE update-over)

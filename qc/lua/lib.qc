@@ -394,7 +394,7 @@
     (let (texts (new-table)) (raw-set texts (loadv ROOTS R-INDEX) (global "string")) (store8 ROOTS R-STRINGS texts))
     (lib-with (global "coroutine") "wrap" lib-wrap (make-closure (listing lib-wrapped) 1 0))
     (let (m (global "math"))
-      (raw-set m (name-of "pi") (num-val (num 0x400921fb54442d18))) (raw-set m (name-of "huge") (num-val (num 0x7ff0000000000000)))
+      (raw-set m (name-of "pi") (num-val (num PI-BITS))) (raw-set m (name-of "huge") (num-val (num 0x7ff0000000000000)))
       (raw-set m (name-of "maxinteger") (boxed-int HIGHEST)) (raw-set m (name-of "mininteger") (boxed-int LOWEST)))
     (bind-list w (FILE-METHODS))
     (raw-set m (loadv ROOTS R-INDEX) w) (raw-set m (name-of "__name") (str-text "FILE*"))

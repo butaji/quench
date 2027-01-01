@@ -76,7 +76,7 @@
 (def (table-type t) (load4 (pointer t) 24))
 (def (table-wide? t) (load4 (pointer t) 28))
 (closed (table-new n most type wide)
-  (let (t (cells TABLE-SIZE) p (if (> n MOST-ENTRIES) -1 (sys 9 0 (+ PAGE (* 8 (at-most most MOST-ENTRIES))) 3 0x4022 -1 0)))
+  (let (t (cells TABLE-SIZE) p (if (> n MOST-ENTRIES) -1 (sys 9 0 (+ PAGE (* 8 (at-most most MOST-ENTRIES))) 3 MAP-ANON-NORESERVE -1 0)))
     (if (< p 0) (trap "out of memory"))
     (store8 t 0 p) (store8 t 8 n) (store8 t 16 most) (store4 t 24 type) (store4 t 28 wide) (if (moves? type) (root-list-new t)) (int t)))
 (def (entry-at i t) (pointer (+ (load8 (pointer t) 0) (* 8 i))))

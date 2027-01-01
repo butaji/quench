@@ -205,7 +205,7 @@
 ;; The set that was made first with what is in TO, the newest one; 0 if there is no room for one more: then all in it get lost.
 (room SETS-MADE (<< 1 19))
 (closed (the-same to)
-  (rec go (i (& (rec go (i 0 sum 0) (if (< i (many-in to)) (go (+ i 1) (+ sum (>> (* (being-at to i) 0x9e3779b97f4a7c15) 32))) sum)) 65535))
+  (rec go (i (& (rec go (i 0 sum 0) (if (< i (many-in to)) (go (+ i 1) (+ sum (>> (* (being-at to i) GOLDEN-MULTIPLIER) 32))) sum)) 65535))
     (let (place (+ SETS-MADE (<< i 3)) s (load8 place 0))
       (if (= s 0) (let (top (+ (load8 SETS-TOP 0) 8 (* 8 (many-in to)))) (if (> top (- SETS-SIZE (* 8 (+ MOST-IN-SET 2)))) 0 (do (store8 place 0 to) (store8 SETS-TOP 0 top) to)))
         (and (= (many-in s) (many-in to)) (all-among s to)) s
@@ -1064,7 +1064,7 @@
   (let (self (load8 (call-at pc) 8) all (gets v 1))
     (if (or (makes-mixed? v)
             (and (some? (gives v)) (let (s (being-in (gives v))) (and (= (many-in s) 2) (some-of s table-being))))) (int pc)
-      (function-differs? pc v) (^ (load8 (call-at pc) 8) (* (load8 (call-at pc) 32) 0x9e3779b97f4a7c15))
+      (function-differs? pc v) (^ (load8 (call-at pc) 8) (* (load8 (call-at pc) 32) GOLDEN-MULTIPLIER))
       (and (one-of self) (some-of self table-being) (some? all) (!= self (being-in all)) (or (not (one-of (being-in all))) (all-among self (being-in all)))) self
       0)))
 (def (past-body? n i) (or (= i (fn-count (fn n))) (and (= i 0) (not (reached? n)))))
@@ -1156,6 +1156,7 @@
       (and alone (or (= g lua-set-index) (= g lua-field))) (do (store8 x 24 (| bits (born-bit x k))) UNTOUCHED)
       (and alone (= g lua-index))
         (let (bit (born-bit x k)) (if (& bits bit) UNTOUCHED (and JS bit) (do (store8 x 0 (& (load8 x 0) (^ bit -1))) UNTOUCHED) SHOWN))
+      (and JS (= g js-self)) ALIAS
       (if JS (and alone (= g js-linked)) (and (u< (- g lua-one-0) (* 2 CALL-LIST)) (= (load8 at 24) (| K-FN (<< lib-setmetatable 8))) (fresh-bit? mine (row-arg pc 1)) (not (any-of? pc 2 mine))))
         (do (store8 x 24 (| bits (born-bit x META))) ALIAS)
       (and (u< (- g lua-one-0) (* 2 CALL-LIST)) (< deep 4))
@@ -1283,35 +1284,19 @@
 ;; An object that is compared with what is none is asked for its text, and that of a list shows all that is in it.
 (def (one-text-asked m x) (if (table-being m) (do (shown-by m) (length-asked m 0) (away m))))
 (def (text-asked s by) (if (and (>= s 0) (!= by NIL) (!= (& by 255) K-TABLE)) (each-of s one-text-asked 0)))
-(def (uses-reg? from to d)
-  (rec go (r from)
-    (and (< r to) (or (reads-reg? r d) (and (writes (row-op r)) (= (row-d r) d)) (go (+ r (* ROW (row-width r))))))))
-(def (has-try? from to)
-  (rec go (r from) (and (< r to) (or (= (row-op r) 12) (= (row-op r) 14) (go (+ r (* ROW (row-width r))))))))
-(def (keeps-cell? r d) (or (= (callee r) lua-closure) (and (= (row-op r) O-STORE8) (!= (row-a r) d))))
-;; Is what the cell of row PC begins with replaced before anybody can read it? A function that is made with the cell doesn't read it yet, but from there on (HELD 2) any
-;; call may, so then only a straight way counts.
-(closed (cell-overwritten? pc)
-  (let (f (fn (load8 WALKED 0)) rows (fn-rows f) n (fn-count f) end (row-at rows n))
-    (and rows (>= pc rows) (< pc end)
-      (let (d (row-d pc) tries (has-try? rows end))
-        (rec go (r (+ pc (* ROW (row-width pc))) lim end held tries)
-          (if (>= r lim) 0
-            (let (op (row-op r))
-              (if (and (= op O-STORE8) (= (row-a r) d) (= (row-b r) 8) (!= (row-d r) d)) 1
-                (or (and (reads-reg? r d) (not (keeps-cell? r d))) (and (writes op) (= (row-d r) d))
-                    (and held (callee r) (not (case (callee r) (lua-cell lua-closure lua-table lua-nothing) 1 0)))) 0
-                (and (= op O-LOOP) (< held 2))
-                  (let (bp (row-place r) bend (if (and (> bp (/ (- r rows) ROW)) (< bp n)) (row-at rows bp) 0))
-                    (if (not bend) 0
-                      (not (uses-reg? (+ r ROW) bend d)) (go (+ bend ROW) lim held)
-                      (not (uses-reg? (+ bend ROW) lim d)) (go (+ r ROW) bend held)
-                      0))
-                (and (= op O-IF) (< held 2))
-                  (let (bp (branch-end rows (/ (- r rows) ROW)) bend (if (and (> bp (/ (- r rows) ROW)) (< bp n)) (row-at rows bp) 0))
-                    (if (and bend (not (uses-reg? (+ r ROW) bend d))) (go (+ bend ROW) lim held) 0))
-                (or (u< (- op O-IF) 7) (= op 10) (= op 12) (= op 14) (= op 15)) 0
-                (go (+ r (* ROW (row-width r))) lim (if (reads-reg? r d) 2 held))))))))))
+(def (cell-overwritten? pc)
+  (let (f (fn (load8 WALKED 0)) rows (fn-rows f) end (row-at rows (fn-count f)) d (row-d pc))
+    (and (>= pc rows) (< pc end)
+      (rec go (r (+ pc (* ROW (row-width pc))))
+        (if (>= r end) 0
+          (let (op (row-op r))
+            (if (and (= op O-STORE8) (= (row-a r) d) (= (row-b r) 8)) 1
+              (or (u< (- op O-IF) 7) (= op 10) (= op 12) (= op 14) (= op 15)
+                  (and (loads op) (= (row-a r) d))
+                  (and (= op O-MOVE) (= (row-a r) d))
+                  (and (writes op) (= (row-d r) d))
+                  (and (callee r) (not (case (callee r) (lua-cell lua-closure lua-table lua-nothing) 1 0)))) 0
+              (go (+ r (* ROW (row-width r)))))))))))
 (closed (witnessed t i c g)
   (let (pc (pointer (lo (value-of t 0))) p (fact-of-both (int pc) ROW-GIVES) x (argument t i 0) at (call-at pc))
     (if (or (= g lua-len) (and (= g lua-index) (js-length? (key-in (argument t i 1))))) (each-of (seen-what x) length-asked 0))
@@ -1321,7 +1306,7 @@
       (and JS (= g js-linked)) (linked p x (argument t i 1))
       (and JS (= g js-self))
         (do (if (not (and (known x) (= (lo x) 0))) (join-value! p x))
-            (if (and (not (formed x)) (<= (lo x) 0) (>= (hi x) 0))
+            (if (and (may-miss? x) (or (not (unseen-maker? x)) (some? (fact-of-both OPEN NO-RECEIVER))))
               (let (v (loadv ROOTS R-GLOBALS)) (join! p (int v) (int v) (table-id v)))))
       (and JS (= g js-settled)) (join-value! p x)
       (and JS (= g js-next-key)) (do (told-apart (seen-what x)) (at-large (seen-what x)) (join-any! p))   ; it walks through the list as well
@@ -1431,7 +1416,27 @@
       (not one) 0 (takes-list? f) (store8 at 16 (for-so-many f n)) (> n 0) (by-number pc t i n f))
     (if one (version-at pc f) f)))
 ;; A function that stands in the rows is known by its number.
+;; NO-RECEIVER: somewhere a function that isn't known may be called for no object. Only then can `this` of one that got away be the global object.
+(def NO-RECEIVER -25)
+(def (may-miss? x) (and (<= (lo x) 0) (>= (hi x) 0)))
+(def (unseen-maker? x) (let (s (seen-what x)) (or (= s 0) (= s ANYTHING) (among 0 s))))
+;; `f.call` and `f.apply` are tested before they are called as any other method: what stands in the other way was read from F all the same.
+(rare (through-it? f pc m r)
+  (rec go (at (- pc ROW))
+    (and (>= at (fn-rows f))
+         (if (or (= (row-op at) js-calls) (= (row-op at) js-applies)) (and (= (row-a at) m) (= (row-b at) r)) (and (not (and (writes (row-op at)) (= (row-d at) r))) (go (- at ROW)))))))
+;; Is value K that row PC gives an object for certain: the `this` of its own function, or the one that the called method was read from?
+(rare (some-object? pc f k)
+  (let (at (last-put f (row-arg pc k) pc) r (if (and at (= (row-op at) O-MOVE)) (row-a at) (row-arg pc k)) from (last-put f (row-arg pc (- k 1)) pc))
+    (if (and from (= (row-op from) lua-index) (or (= (row-a from) r) (and (= (row-a from) (row-arg pc k)) (or (not at) (< at from))))) 1 (through-it? f pc (row-arg pc (- k 1)) (row-arg pc k)) 1 (rec go (i 0 is 0)
+      (if (= i (fn-count f)) is
+        (let (x (row-at (fn-rows f) i)) (if (and (writes (row-op x)) (= (row-d x) r)) (and (= (row-op x) js-self) (go (+ i 1) 1)) (go (+ i 1) is))))))))
+;; A call may have no object as its value K, N of them are given, and as far as the facts go that may be any.
+(rare (receiver-missed t i k n)
+  (if (if (< n 0) (let (l (argument t i 1) q (if (one-of (seen-what l)) (fact-of-both (seen-what l) FIRST-ITEM) 0)) (not (and q (some? q) (> (load8 q 16) 0)))) (< n k) 1 (let (x (argument t i k)) (if (known x) (= (lo x) 0) (and (may-miss? x) (unseen-maker? x) (not (and (bound-to t) (some-object? (pointer (lo (value-of t 0))) (bound-to t) k)))))))
+    (join! (fact-place OPEN NO-RECEIVER) 0 0 NIL)))
 (closed (call-seen p t i n all s)
+  (if (and JS (or (< n 1) (not (known (argument t i 1))))) (receiver-missed t i 1 n))
   (rec go (k 0)
     (if (< k (many-in s))
       (let (m (being-at s k))
@@ -1563,7 +1568,10 @@
     (if (& what 16) (do (handed-out (table-id (loadv ROOTS R-FILES))) (join-any! (fact-place UNSEEN ANY-KEY))))))
 ;; What a library function gets itself or in a list.
 (def (shown-by s) (do (told-apart s) (each-of s all-shown 0)))
-(def (all-shown m x) (if (list-being m) (each-member m show-member 0)))
+;; A file says itself how it is shown, so that its method stays in the program is asked for here.
+(def (all-shown m x)
+  (if (list-being m) (each-member m show-member 0)
+    (and (not JS) (table-being m)) (if (among (table-id (loadv ROOTS R-FILES)) (being-in (fact-of-both m META))) (fact-of-both (table-id (loadv ROOTS R-FILES)) (int (name-of "__tostring"))))))
 (def (show-member x q) (told-apart (being-in q)))
 (def (mixed-up m x) (if (table-being m) (do (not-distinct m 0) (join-any! (fact-place m ELEMENT)) (any-key-of m 0))))
 ;; The library turns them into texts, and what is in them: nobody else gets any of it.
@@ -1631,7 +1639,9 @@
 (def (blocks? s) (and (> s 0) (!= s ANYTHING) (rec go (k 0) (or (= k (many-in s)) (and (one-of (being-at s k)) (is-function (being-at s k)) (>= (origin (>> (being-at s k) 8)) (load8 FIRST-LUA 0)) (go (+ k 1)))))))
 (closed (library-called p t i n all f)
   ;; The first argument witnesses a call. An unknown target can be any method.
-  (if JS (join-any! (gets f 0)))
+  (if JS (do (join-any! (gets f 0))
+             (case f 0 (receiver-missed t i 1 n) (js-call js-apply) (if (or (< n 1) (some-of (seen-what (argument t i 1)) callable?)) (receiver-missed t i 2 n))
+               js-sort (if (or (< n 1) (and (> n 1) (some-of (seen-what (argument t i 2)) callable?))) (receiver-missed t i 1 0)) (js-str-replace js-eval js-direct) (receiver-missed t i 1 0) 0)))
   (if (and JS (> n 0) (case f (js-protect js-call js-apply) 1 0) (blocks? (seen-what (argument t i 1))))
       (if (= f js-protect) (block-run p t i n) (lib-sends p (argument t i 1) t i n (if (= f js-call) 1 2) all)) (do
   (if (= f lib-setmetatable)
@@ -1671,11 +1681,21 @@
                (let (f (being-at s i)) (if (not (one-of f)) (go (+ i 1) 1) (and (is-function f) (u< (>> f 8) (load8 FIRST-LUA 0)) (go (+ i 1) open)))))))))
 ;; Is v a whole number that no register holds as a word yet?
 (def (unwritten? v) (and (formed v) (= (of-form (made-b v)) (of-form int-val)) (not (written-reg v))))
+(def (common-fact what v base)
+  (if (= what F-BOOL) (const (if (range v TRUE FALSE) 1 0) INT)
+    (= what F-FRACTION) (const (or (fraction-now? v) (fraction-now? base)) INT)
+    (= what F-EXACT) (const (exact-float-key? v) INT)
+    (= what F-WORD) (const (+ (range v AT-HAND 0) (range v AT-HAND -1)) INT)
+    (= what F-PART) (part-of v base)
+    (= what F-UNWRITTEN) (const (unwritten? v) INT)
+    -2))
 (closed (heard what v base)
   (if (u< (- what (fn 0)) (* 65536 FN)) (let (n (/ (- what (fn 0)) FN) i (>> (& what (- FN 1)) 3))
     (if (or (load8 PROVING 0) (>= i (inputs n)) (away? n)) v
       (let (p (gets n i)) (if (some? p) (as-known p v) v))))
-  (if (< what -1) (const (aot-blocks what) INT)
+  (let (c (common-fact what v base))
+    (if (!= c -2) c
+    (< what -1) (const (aot-blocks what) INT)
     (= what F-NO-SUB)
       (const (let (ps (seen-what v))
                (and JS (load8 SUB-PROTO-READY 0) (not (load8 PROVING 0))
@@ -1683,15 +1703,10 @@
                     (not (some? (fact-of-both ps HAS-SUB-KEY))))) INT)
     (= what F-SLOT-TYPE) (const ANY-SHAPE INT)
     (= what F-ASKED) (const (aot-blocks B-WEAK) INT)
-    (= what F-BOOL) (const (if (range v TRUE FALSE) 1 0) INT)
-    (= what F-FRACTION) (const (or (fraction-now? v) (fraction-now? base)) INT)
     (= what F-ONE-FORM) (const (and JS (one-form? (seen-what base) (key-in v))) INT)
     (= what F-CLASSED) (const 0 INT)
     (= what F-DENSE) (const (and (or (and (known v) (= (lo v) 0)) (js-length? (key-in v))) (all-dense? (seen-what base))) INT)
-    (= what F-PART) (part-of v base)
     (for-parts? what) (part-heard what v base)
-    (= what F-EXACT) (const (exact-float-key? v) INT)
-    (= what F-WORD) (const (+ (range v AT-HAND 0) (range v AT-HAND -1)) INT)
     (= what F-CALLEE) (const (let (k (lo base)) (if (= k 3) (and (known v) (= (lo v) lib-find)) (= k 2) (most-taken (seen-what v)) (= k 6) (and (not (known v)) (anybodys? (seen-what v))) (> k 7) (is-library? (seen-what v) k) (one-of-few (seen-what v) (if (>= k 4) (- k 2) k)))) INT)
     (= what F-ROUND) (if (load8 PROVING 0) base (const (if (and (known v) (< (lo v) 0)) (aot-blocks (lo v)) (and (known v) (= (load1 (+ ROUNDS (lo v)) 0) PROVED))) INT))
     (= what F-BEHIND)
@@ -1711,7 +1726,6 @@
     (= what F-ENDS-WITH) (const (ends-by (origin (lo v))) INT)
     (= what F-NEAR-END) (const (load8 (load8 NEAR-HERE 0) 16) VAL)
     (= what F-NUMBERED) (const (if (and (known base) (= (lo base) (load8 (load8 NEAR-HERE 0) 16))) (load8 (fact-place (load8 (load8 NEAR-HERE 0) 0) NEAR-VERSION) 16) 0) INT)
-    (= what F-UNWRITTEN) (const (unwritten? v) INT)
     (or (= what F-GIVES) (= what F-SETTLED)) v
     (= what F-ONE) (const (not (many? (seen-what v) (lo v) (hi v))) INT)
   (let (pc (pointer what) op (if (and (> what F-INSIDE) (not (& what 1))) (row-op pc) 0) s (seen-what base))
@@ -1765,7 +1779,7 @@
                 (do (if (and (or (= op lua-index) (= op lua-set-index)) (not (load8 PROVING 0)) (= what (load8 LAST-IDX 0)))
                       (do (store8 LAST-IDX 0 0) (remember (load8 LAST-IDX 8) (load8 LAST-IDX 16) (load8 LAST-IDX 24) res)))
                     res))))
-      v)))))
+      v))))))
 ;; The name with text t, 0: there is none yet
 (closed (name-with t)
   (let (names (loadv ROOTS R-NAMES) n (load8 t 0) size (str-size n) p (frame (>> size 3)))
