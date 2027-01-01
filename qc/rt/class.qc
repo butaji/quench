@@ -1,7 +1,7 @@
 ;; CLASSES. What stands behind an object is a fact, and only a write that changes it pays. A class is a table that is the __index of a metatable, or a
 ;; metatable with an __index of its own. Once a name was looked for in it, it has a layout that no other table has, whose word 80 holds the numbers of the
 ;; class in both parts, 2 bytes each. The header of an object with such a metatable tells the class: 0 stands for no metatable, NO-CLASS for one that nobody
-;; knows. So one look at the header says which method an object has. Methods stand in CELLS, which the collector keeps up to date.
+;; knows. So one look at the header says which method an object has. Methods stand in CELL-VALUES, which the collector keeps up to date.
 (room CLASSED 8)          ; 0: nobody asks for classes, as in a finished program
 (def MOST-CLASSES 512)
 (def NO-CLASS 0xffff)

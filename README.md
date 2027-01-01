@@ -73,7 +73,7 @@ functions, closures, [constructors and prototype methods](tests/construct.js), d
 for loops with an increment or decrement. It includes `console.log`, selected `Math` functions and
 `scriptArgs`. The argument at index zero names the script or executable.
 
-This is experimental. Finally blocks, jumps across protected scopes and regular expressions are unsupported. Constructors currently require
+This is experimental. Jumps across protected scopes are unsupported. Constructors currently require
 a simple or dotted name and parentheses.
 Array length is set at construction and updated by `push`. Top-level functions that capture only globals are available before their declarations.
 Nested declarations and functions that capture local bindings still depend on declaration order.
@@ -103,7 +103,7 @@ PATH and the original V8 v7 files in DIR. Run one workload per job, for example
 The command compares output with Node and exits nonzero on any failure.
 Use `python3 bench/v8v7.py --measure-aot DIR crypto` for startup and full-run
 medians from the same executable, peak RSS and image size. It reports build time
-and first launch separately. A comparison against C requires `--reference aot`.
+and first launch separately. A comparison against C requires `--reference aot COMMAND`.
 See [results and limitations](bench/RESULTS.md) for coverage and Lua timings.
 
 ## Lua 5.4
