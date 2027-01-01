@@ -186,6 +186,7 @@
                 (let (r (made! (register (result op)) op a b))
                   (note! p (+ r 1))
                   (if (and (= op 24) (known b) (not (in-bits (lo b) (lo b) LONG-BITS))) (put-long-sum r a b) (put op r a b))
+                  (if (and (= op 36) (known b) (range a (& (lo b) -2) (| (lo b) 1))) (kind! r (| INT TWINS)))
                   (if (not (one op)) (bits-for op r a b))
                   (let (z (load8 (bits-at r) 0) o (load8 (bits-at r) 8)
                         ok (and (!= (kind r) NUM) (& (| z o) LOWEST))
@@ -255,8 +256,6 @@
     (case op
       27 (if (and (known b) (divides v a)) (+ (over a v) 1) 0)
       28 (if (and (known b) (divides v a)) (let (r (make 25 a (make 26 (over a v) b))) (do (narrow r (if (< (lo a) 0) (- 1 v) 0) (- v 1)) (+ r 1))) 0)
-      36 (if (and (known b) (& v 1) (not (and (> LANES 1) (load8 LOOPS 0))) (< (lo a) HIGHEST) (= (hi a) (+ (lo a) 1)) (= v (if (& (lo a) 1) (lo a) (hi a))) (or (< v 0) (> v 4095)))
-           (+ (make 30 a (int-const 1)) 1) 0)
       37 (if (and (>= (lo a) 0) (or (and (is a 0) (>= (lo b) 0)) (high-power? b))) (+ (make 38 a b) 1) 0)
       38 (if (and (not (is a 0)) (not (high-power? b)) (>= (^ (lo a) (hi a)) 0) (>= (^ (lo b) (hi b)) 0) (>= (^ (lo a) (lo b)) 0)) (+ (make 37 a b) 1) 0)
       40 (if (or (is b LOWEST) (and (is b 0) (= (made-op a) 48))) (+ a 1) 0)
@@ -1940,6 +1939,7 @@
 (rare (load-step t w) (w-gives t w (load-with (& w 255) (w-now t w 32) (>> w 48) (& (>> w 10) 1))))
 (rare (store-step t w) (make-store (& w 255) (w-now t w 32) (>> w 48) (w-now t w 16)) t)
 (rare (two-step t w) (w-gives t w (moved (make (& w 255) (w-now t w 32) (w-now t w 48)) (w-kind w))))
+(rare (twin-step t w) (let (v (lo (w-now t w 48))) (do (narrow (w-now t w 32) (& v -2) (| v 1)) (two-step t w))))
 (rare (one-step t w) (w-gives t w (moved (make (& w 255) (w-now t w 32) 0) (w-kind w))))
 (def (step-in t (f place) (r place) op a b)
   (let (d (row-d r) k (kind-in f d) w (| op (<< k 8) (<< (cell-of f d) 16)))
@@ -1953,7 +1953,7 @@
                   (= (row-op next) O-MOVE) (= (row-b next) DISTINCT-ELEMENT) (= (row-a next) d) (= (row-d next) d)))
               (load-step t (| plain (<< distinct 10))))
           (stores op) (store-step t plain)
-          (two op) (two-step t (| w (<< (cell-of f b) 48)))
+          (two op) (let (w (| w (<< (cell-of f b) 48))) (if (and (= op 36) (twins? (+ (fn-facts f) (* d FACT)))) (twin-step t w) (two-step t w)))
           (one op) (one-step t w)
           (few-step t (if (= op 13) (| (& w 0xffffffff) (<< a 32) (<< b 48)) (| w (<< (cell-of f b) 48)))))))))
 ;; The others, which are few.
