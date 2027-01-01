@@ -824,10 +824,12 @@
         (clear-bytes (+ b 40) bytes)
         (store8 b 16 bytes)
         (+ b 40)))))
+;; BELIEFS also say which entries its rounds lost: two words in front of them, one bit each.
+(def (lost-none beliefs) (do (store8 beliefs -16 0) (store8 beliefs -8 0)))
 ;; Loops within one that knows more now start from better values: what was believed since UNTIL and has no bound is asked again.
 (def (doubt until)
   (rec go (b (load8 BELIEFS 0))
-    (if (!= (+ b 40) until) (do (rec each (i 0) (if (< i (load8 b 16)) (let (q (+ b i 40)) (if (or (< (load8 q 40) 0) (= (load8 q 16) LOWEST) (= (load8 q 24) HIGHEST)) (if (load8 q 0) (store8 q 0 ASKED-AGAIN))) (each (+ i BELIEF))))) (go (load8 b 0))))))
+    (if (!= (+ b 40) until) (do (lost-none (+ b 40)) (rec each (i 0) (if (< i (load8 b 16)) (let (q (+ b i 40)) (if (or (< (load8 q 40) 0) (= (load8 q 16) LOWEST) (= (load8 q 24) HIGHEST)) (if (load8 q 0) (store8 q 0 ASKED-AGAIN))) (each (+ i BELIEF))))) (go (load8 b 0))))))
 ;; Such a slot is still written in each round. If it begins with a form now, its rounds may keep that; if it had one, only its range is open.
 (def ASKED-AGAIN 3)
 (def (believed-anew q x)
@@ -2056,7 +2058,7 @@
         (if (not (load8 p 48)) (goes-round (load8 p 8) x) (!= (now-in (load8 p 0)) (load8 p 8)) (do (store8 p 48 0) (store8 l 48 (| (load8 l 48) OPEN-HERE))))
         (go (+ i 1)))))
   (if (not (load8 l 48)) (reads-carried l))
-  (if (and (load8 t 40) (not (load8 l 48)) (or (load8 UNHURRIED 0) (<= (- (rows) (load8 l 16)) MOST-ROUND))) (do (guesses l slot-nearer) (if (load8 l 48) (doubt (load8 l 208)))))
+  (if (and (load8 t 40) (not (load8 l 48)) (or (load8 UNHURRIED 0) (<= (- (rows) (load8 l 16)) MOST-ROUND))) (do (guesses l slot-nearer) (if (load8 l 48) (do (doubt (load8 l 208)) (lost-none (load8 l 208))))))
   (rec go (i (max (load8 l 64) (load8 FLOOR 0)))
     (if (< i (min (load8 l 56) (load8 l WERE-THERE)))
       (do (if (load8 (entry i) 0) (brings-along l i)) (go (+ i 1)))))
@@ -2067,7 +2069,7 @@
       (or (and (>= i (load8 FLOOR 0)) (load8 (entry i) 0)) (load1 (+ l 72 (& i 127)) 0)) (go (+ i 1) less)
       (do (let (bit (& i 127) b (load8 l 208))
             (store1 (+ l 72 bit) 0 1)
-            (if b (let (w (+ b (if (< bit 64) -16 -8))) (store8 w 0 (| (load8 w 0) (<< 1 (& bit 63)))))))
+            (if (and b (not (or (load8 l 48) (load8 l 216)))) (let (w (+ b (if (< bit 64) -16 -8))) (store8 w 0 (| (load8 w 0) (<< 1 (& bit 63)))))))
           (go (+ i 1) 1))))
   ;; A failed guess restarts the walk. Its new destinations have no registers yet.
   (if (load8 l 48) (store8 ROUND-COUNT 0 0))
