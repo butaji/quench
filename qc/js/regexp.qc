@@ -637,9 +637,12 @@
           (if (or (= bit 0) (& fl bit)) (int (fail (str-text "Invalid flags supplied to RegExp constructor")))
             (go (+ i 1) (| fl bit))))))))
 ;; The flags in the order of Node's `flags`: d g i m s u y.
+;; Nearly always none or one, and a single letter is a text that is there.
+(def (re-flag k) val (letter (load1 (+ "gimsuyd" 8 k) 0)))
 (def (re-flags-text fl) val
-  (rec go (k 0 b (if (& fl RE-INDICES) (append-text (text-buffer) (str-text "d") 0 1) (text-buffer)))
-    (if (< k 6) (go (+ k 1) (if (& fl (<< 1 k)) (append-text b (str-text "gimsuy") k 1) b)) (text-done b))))
+  (if (= fl 0) (empty-str) (= (& fl (- fl 1)) 0) (re-flag (popcount (- fl 1)))
+    (rec go (k 0 b (if (& fl RE-INDICES) (append-all (text-buffer) (re-flag 6)) (text-buffer)))
+      (if (< k 6) (go (+ k 1) (if (& fl (<< 1 k)) (append-all b (re-flag k)) b)) (text-done b)))))
 
 (def (js-prog-flags (p val)) (if (str? p) (load4 (+ (int p) BYTES) 8) 0))
 (def (js-re-flags (re val)) (js-prog-flags (js-re-prog re)))
