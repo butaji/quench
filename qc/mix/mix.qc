@@ -2740,7 +2740,7 @@
     (let (r (row-at (fn-rows f) i) op (row-op r))
       (if (u< (- op 3) 6) 0 (or (not (writes op)) (!= (row-d r) a)) (just-made f (- i 1) a) (= op 1) (just-made f (- i 1) (row-a r))
         (and (callee r) (& (fn-notes (fn (callee r))) MAKES) 1)))))
-(def MOST-PROMOTED 16)
+(def MOST-PROMOTED 64)
 (def PROMOTE-ENTRY 40)   ; base, off, kind, flags (1 load, 2 store, 4 uncond, 8 mixed, 16 promoted), reg
 (def (prom-at tab k) (+ tab (* k PROMOTE-ENTRY)))
 (def (loop-apart? a b)
@@ -2797,7 +2797,7 @@
         (let (kept (rec pick (k 0 p 0 pn 0)
                      (if (>= k count) p
                        (let (e (prom-at tab k) f (load8 e 24) is-n (& f 32))
-                         (if (and (< p 15) (or (not is-n) (< pn 12)) (= (& f 15) 7) (prom-disjoint? tab count k))
+                         (if (and (< p 24) (or (not is-n) (< pn 20)) (= (& f 15) 7) (prom-disjoint? tab count k))
                            (let (ek (if is-n NUM (load8 e 16)))
                              (do (store8 e 16 ek) (store8 e 24 (| f 16)) (store8 e 32 (fresh-register ek))
                                  (pick (+ k 1) (+ p 1) (+ pn (if is-n 1 0)))))
