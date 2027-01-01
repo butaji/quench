@@ -29,3 +29,45 @@ test "writes require proven own fields and a distinct receiver guard" {
         assert !print_run(compile(missing,false)?).contains("fn doubles")
     }
 }
+
+test "double plans number expressions by operand version and order" {
+    let p = DoublePlan {}
+    let x = p.intern(.Input(.Local(0)))
+    let y = p.intern(.Input(.Local(1)))
+    let first = p.apply(.Sub,x,y)?
+    let repeat = p.apply(.Sub,x,y)?
+    let reverse = p.apply(.Sub,y,x)?
+    let next = p.apply(.Sub,first,y)?
+    assert first == repeat
+    assert first != reverse && first != next
+    p.outputs.push((.Local(0),next))
+    let live = p.live()
+    assert live[first] && live[next] && !live[reverse]
+}
+
+test "static doubles fold through the projected interpreter with bitwise identity" {
+    for js in [false,true] {
+        let p = DoublePlan { js }
+        let x = p.intern(.Bits(1.5f64.to_bits()))
+        let y = p.intern(.Bits(2.0f64.to_bits()))
+        let product = p.apply(.Mul,x,y)?
+        assert p.nodes[product] == .Bits(3.0f64.to_bits())
+        let zero = p.intern(.Bits(0))
+        let negative = p.intern(.Bits((-0.0f64).to_bits()))
+        assert negative != zero
+        assert p.apply(.Mul,negative,x)? == negative
+    }
+}
+
+test "overwritten arithmetic drops its result and keeps its field proof" {
+    let s = Slot { depth: 0,index: 0 }
+    let d = Slot { depth: 0,index: 1 }
+    let p = Program { js: false,code: [.Named(s,3),.Load(d),.Calc(.Mul),.Store(d),
+        .Push(real(2.5f64)),.Store(d)] }
+    let plan = double_plan(p,0,p.code.len())?
+    let out = plan.source(0)?
+    assert out.contains("m.name_at(")
+    assert !out.contains(" * ")
+    assert plan.outputs.len() == 1
+    assert plan.nodes[plan.outputs[0].1] == .Bits(2.5f64.to_bits())
+}

@@ -1,0 +1,46 @@
+namespace quench
+
+fn DoublePlan.source(p: DoublePlan,start: u64) -> str fails { Unsupported } {
+    let out = "fn doubles$start(mut m: VM,frame: u64) -> bool {\n"
+    for n in p.objects {
+        out.push("let .Obj(o$n) = m.frames[frame].locals[$n] else { return false }\n")
+        if p.js { out.push("if !m.heap.kind(o$n).ordinary() { return false }\n") }
+    }
+    for (a,b) in p.distinct { out.push("if o$a == o$b { return false }\n") }
+    for i in 0..p.nodes.len() {
+        if p.nodes[i] is .Input(.Field(n,k)) {
+            out.push("let .Some(.Float(b$i)) = m.name_at(o$n,$k) else { return false }\n")
+        } else if p.nodes[i] is .Input(.Local(n)) {
+            out.push("let .Float(b$i) = m.frames[frame].locals[$n] else { return false }\n")
+        }
+    }
+    let live = p.live()
+    for i in 0..p.nodes.len() {
+        if !live[i] { continue }
+        match p.nodes[i] {
+            .Bits(bits) => out.push("let d$i = std.f64.from_bits($bits)\n"),
+            .Input(_) => out.push("let d$i = std.f64.from_bits(b$i)\n"),
+            .Apply(op,a,b) => {
+                let symbol = arithmetic_symbol(op)?
+                out.push("let d$i = d$a $symbol d$b\n")
+            }
+        }
+    }
+    for (dest,t) in p.outputs {
+        if dest is .Local(n) { out.push("m.frames[frame].locals[$n] = real(d$t)\n") }
+        if dest is .Field(n,k) { out.push("m.store_name(o$n,$k,real(d$t))\n") }
+    }
+    out.push("true\n}\n")
+    out
+}
+
+fn Residual.float_guard(mut r: Residual,p: Program,starts: Vec<Entry>,start: u64,mut helpers: str) -> u64 {
+    if !r.pending.is_empty() { return 0 }
+    let end = float_end(p,starts,start)
+    if end == start { return 0 }
+    let .Ok(plan) = try double_plan(p,start,end) else { return 0 }
+    let .Ok(src) = try plan.source(start) else { return 0 }
+    helpers.push(src)
+    r.source.push("if !doubles$start(mut m,frame) {\n")
+    end
+}

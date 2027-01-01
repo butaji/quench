@@ -35,13 +35,51 @@ fn float_end(p: Program,starts: Vec<Entry>,start: u64) -> u64 {
 enum Place { Local(u64), Field(u64,u64), Temp(u64) }
 
 // The block limit also bounds the number of distinct inputs and versions.
-struct FloatRegion {
-    stack: Vec<(Place,u64)> = []
+@derive(Copy, Eq)
+enum DoubleNode { Input(Place), Bits(u64), Apply(Binary,u64,u64) }
+
+struct DoublePlan {
     objects: Vec<u64> = []
+    js: bool = false
+    distinct: Vec<(u64,u64)> = []
+    nodes: Vec<DoubleNode> = []
+    outputs: Vec<(Place,u64)> = []
+}
+
+struct FloatRegion {
+    stack: Vec<Place> = []
     values: Vec<(Place,u64)> = []
     writes: Vec<Place> = []
-    guards: str = ""
-    body: str = ""
+    plan: DoublePlan = DoublePlan {}
+}
+
+fn DoublePlan.intern(mut p: DoublePlan,node: DoubleNode) -> u64 {
+    for i in 0..p.nodes.len() { if p.nodes[i] == node { return i } }
+    let index = p.nodes.len()
+    p.nodes.push(node)
+    index
+}
+
+fn DoublePlan.apply(mut p: DoublePlan,op: Binary,a: u64,b: u64) -> u64 fails { Unsupported } {
+    if p.nodes[a] is .Bits(x) && p.nodes[b] is .Bits(y) {
+        let pool = Pool {}
+        let .Ok(.Float(bits)) = try fold_binary(mut pool,p.js,op,.Float(x),.Float(y)) else { fail Unsupported {} }
+        return p.intern(.Bits(bits))
+    }
+    p.intern(.Apply(op,a,b))
+}
+
+// Even a dead expression can owe a proof. Retain input guards so a missing
+// field or a non-number still reaches the original code.
+fn DoublePlan.live(p: DoublePlan) -> Vec<bool> {
+    let live = Vec.filled<bool>(p.nodes.len(),false)
+    for (_,i) in p.outputs { live[i] = true }
+    let i = p.nodes.len()
+    while i > 0 {
+        i -= 1
+        if live[i] && p.nodes[i] is .Apply(_,a,b) { live[a] = true; live[b] = true }
+    }
+    live
 }
 
 fn FloatRegion.version(r: FloatRegion,key: Place) -> Option<u64> {
@@ -53,59 +91,43 @@ fn FloatRegion.version(r: FloatRegion,key: Place) -> Option<u64> {
     .None
 }
 
-fn FloatRegion.receiver(mut r: FloatRegion,n: u64,js: bool) fails { Unsupported } {
-    if r.version(.Local(n)).is_some() { fail Unsupported {} }
-    if r.objects.contains(n) { return }
-    r.guards.push("let .Obj(o$n) = m.frames[frame].locals[$n] else { return false }\n")
-    if js { r.guards.push("if !m.heap.kind(o$n).ordinary() { return false }\n") }
-    r.objects.push(n)
-}
-
-fn FloatRegion.read(mut r: FloatRegion,key: Place,i: u64) -> u64 fails { Unsupported } {
+fn FloatRegion.take(mut r: FloatRegion) -> u64 fails { Unsupported } {
+    let .Ok(key) = try r.stack.pop() else { fail Unsupported {} }
     if key is .Temp(t) { return t }
     if r.version(key) is .Some(t) { return t }
-    if key is .Field(n,k) {
-        r.guards.push("let .Some(.Float(b$i)) = m.name_at(o$n,$k) else { return false }\n")
-    } else if key is .Local(n) {
-        if r.objects.contains(n) { fail Unsupported {} }
-        r.guards.push("let .Float(b$i) = m.frames[frame].locals[$n] else { return false }\n")
-    }
-    r.body.push("let d$i = std.f64.from_bits(b$i)\n")
+    if key is .Local(n) && r.plan.objects.contains(n) { fail Unsupported {} }
+    let i = r.plan.intern(.Input(key))
     r.values.push((key,i))
     i
 }
 
-fn FloatRegion.take(mut r: FloatRegion) -> u64 fails { Unsupported } {
-    let .Ok((key,i)) = try r.stack.pop() else { fail Unsupported {} }
-    r.read(key,i)?
-}
-
-fn FloatRegion.emit(mut r: FloatRegion,op: Op,i: u64,js: bool) fails { Unsupported } {
+fn FloatRegion.bind(mut r: FloatRegion,op: Op) fails { Unsupported } {
     match op {
-        .Load(s) => r.stack.push((.Local(s.index),i)),
+        .Load(s) => r.stack.push(.Local(s.index)),
         .Named(s,k) => {
-            r.receiver(s.index,js)?
-            r.stack.push((.Field(s.index,k),i))
+            let n = s.index
+            if r.version(.Local(n)).is_some() { fail Unsupported {} }
+            if !r.plan.objects.contains(n) { r.plan.objects.push(n) }
+            r.stack.push(.Field(n,k))
         },
         .Push(.Float(bits)) => {
-            r.body.push("let d$i = std.f64.from_bits($bits)\n")
-            r.stack.push((.Temp(i),i))
+            let i = r.plan.intern(.Bits(bits))
+            r.stack.push(.Temp(i))
         },
         .Calc(kind) => {
             let b = r.take()?
             let a = r.take()?
-            let symbol = arithmetic_symbol(kind)?
-            r.body.push("let d$i = d$a $symbol d$b\n")
-            r.stack.push((.Temp(i),i))
+            let i = r.plan.apply(kind,a,b)?
+            r.stack.push(.Temp(i))
         },
         .Store(_) | .Put(_,_) => {
             let value = r.take()?
             let dest = if op is .Store(s) {
-                if r.objects.contains(s.index) { fail Unsupported {} }
+                if r.plan.objects.contains(s.index) { fail Unsupported {} }
                 Place.Local(s.index)
             } else {
                 let .Put(k,.Neither) = op else { fail Unsupported {} }
-                let .Ok((.Local(n),_)) = try r.stack.pop() else { fail Unsupported {} }
+                let .Ok(.Local(n)) = try r.stack.pop() else { fail Unsupported {} }
                 // Only overwrite an existing own field proved by a read.
                 if r.version(.Field(n,k)).is_none() { fail Unsupported {} }
                 Place.Field(n,k)
@@ -117,41 +139,21 @@ fn FloatRegion.emit(mut r: FloatRegion,op: Op,i: u64,js: bool) fails { Unsupport
     }
 }
 
-// Delay all observable writes. A failed proof leaves the original inputs
-// and evaluation order intact for the ordinary residual below it.
-fn FloatRegion.finish(mut r: FloatRegion,start: u64) -> str fails { Unsupported } {
+fn double_plan(p: Program,start: u64,end: u64) -> DoublePlan fails { Unsupported } {
+    let r = FloatRegion {}
+    r.plan.js = p.js
+    for i in start..end { r.bind(p.original(i))? }
     if !r.stack.is_empty() { fail Unsupported {} }
     let touched = Vec.new<u64>()
     for dest in r.writes {
         let .Some(t) = r.version(dest) else { fail Unsupported {} }
-        if dest is .Local(n) { r.body.push("m.frames[frame].locals[$n] = real(d$t)\n") }
-        if dest is .Field(n,k) {
-            if !touched.contains(n) {
-                for other in r.objects {
-                    if other != n && !touched.contains(other) {
-                        r.guards.push("if o$n == o$other { return false }\n")
-                    }
-                }
-                touched.push(n)
+        r.plan.outputs.push((dest,t))
+        if dest is .Field(n,_) && !touched.contains(n) {
+            for other in r.plan.objects {
+                if other != n && !touched.contains(other) { r.plan.distinct.push((n,other)) }
             }
-            r.body.push("m.store_name(o$n,$k,real(d$t))\n")
+            touched.push(n)
         }
     }
-    "fn doubles$start(mut m: VM,frame: u64) -> bool {\n${r.guards}${r.body}true\n}\n"
-}
-
-fn float_source(p: Program,start: u64,end: u64) -> str fails { Unsupported } {
-    let r = FloatRegion {}
-    for i in start..end { r.emit(p.original(i),i,p.js)? }
-    r.finish(start)?
-}
-
-fn Residual.float_guard(mut r: Residual,p: Program,starts: Vec<Entry>,start: u64,mut helpers: str) -> u64 {
-    if !r.pending.is_empty() { return 0 }
-    let end = float_end(p,starts,start)
-    if end == start { return 0 }
-    let .Ok(src) = try float_source(p,start,end) else { return 0 }
-    helpers.push(src)
-    r.source.push("if !doubles$start(mut m,frame) {\n")
-    end
+    move r.plan
 }
