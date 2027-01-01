@@ -1524,7 +1524,7 @@
     (lib-pack lib-date) (+ KEEPS 8)
     (lib-open lib-tmpfile lib-popen lib-io-input lib-io-output lib-io-read lib-io-write lib-io-lines lib-next-line lib-file-read lib-file-write lib-file-lines lib-file-close lib-file-shut lib-file-flush lib-setvbuf lib-file-seek) (+ KEEPS 16 ACTS)
     (if (or (loader-or-searcher? f) (case f (0 lib-rawset lib-time lib-set-any-metatable) 1 0)) (+ HANDS 8 ACTS)
-        JS (case f js-protect (+ KEEPS ACTS) (js-call js-apply) (+ HANDS 8 ACTS) js-object (+ HANDS 8) (js-new-regexp js-pattern js-re-exec js-re-test js-str-match js-str-replace js-str-search) (+ KEEPS HANDS 8 ACTS) (js-new-array js-push js-pop js-shift js-sort) (+ HANDS 4 ACTS)
+        JS (case f js-protect (+ KEEPS ACTS) (js-call js-apply) (+ HANDS 8 ACTS) js-object (+ HANDS 8) (js-new-regexp js-pattern js-re-exec js-re-test js-str-match js-str-replace js-str-replace-void js-str-search) (+ KEEPS HANDS 8 ACTS) (js-new-array js-push js-pop js-shift js-sort) (+ HANDS 4 ACTS)
              ;; What these get is read from lists that the run follows, and so is what was in them.
              (js-split js-slice js-concat js-splice js-unshift js-reverse) (+ KEEPS 4 ACTS) js-delete (+ HANDS 8 ACTS) (js-resolve js-error js-const-error js-length-write js-unready js-create-global) ACTS (js-join js-show-array js-find) SHOWS LOOKS) LOOKS)))
 ;; What only the run can follow, and all that is in it.
@@ -1643,7 +1643,7 @@
   ;; The first argument witnesses a call. An unknown target can be any method.
   (if JS (do (join-any! (gets f 0))
              (case f 0 (receiver-missed t i 1 n) (js-call js-apply) (if (or (< n 1) (some-of (seen-what (argument t i 1)) callable?)) (receiver-missed t i 2 n))
-               js-sort (if (or (< n 1) (and (> n 1) (some-of (seen-what (argument t i 2)) callable?))) (receiver-missed t i 1 0)) (js-str-replace js-eval js-direct) (receiver-missed t i 1 0) 0)))
+               js-sort (if (or (< n 1) (and (> n 1) (some-of (seen-what (argument t i 2)) callable?))) (receiver-missed t i 1 0)) (js-str-replace js-str-replace-void) (if (or (< n 1) (and (> n 2) (some-of (seen-what (argument t i 3)) callable?))) (receiver-missed t i 1 0)) (js-eval js-direct) (receiver-missed t i 1 0) 0)))
   (if (and JS (> n 0) (case f (js-protect js-call js-apply) 1 0) (blocks? (seen-what (argument t i 1))))
       (if (= f js-protect) (block-run p t i n) (lib-sends p (argument t i 1) t i n (if (= f js-call) 1 2) all)) (do
   (if (= f lib-setmetatable)
