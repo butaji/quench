@@ -71,7 +71,7 @@
 (def (cell-name c (k val)) (| (<< (int k) 16) c))
 (def (cell-key n) (+ CELL-KEYS (<< n 3) -8))
 (closed (cell-note name)
-  (rec go (h (>> (* name 0x9e3779b97f4a7c15) 48))
+  (rec go (h (>> (* name GOLDEN-MULTIPLIER) 48))
     (let (p (+ CELL-INDEX (<< (& h (- (* 2 MOST-CELLS) 1)) 1)) n (load2 p 0))
       (if (or (= n 0) (= (load8 (cell-key n) 0) name)) p (go (+ h 1))))))
 (closed (cell-for c (k val) (v val))

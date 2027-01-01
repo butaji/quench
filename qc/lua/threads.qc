@@ -11,7 +11,7 @@
   (if (not (load8 THREAD 0))
     (do (store8 THREAD 0 MAIN-THREAD) (store8 THREADS 0 MAIN-THREAD) (store8 MAIN-THREAD T-STATE RUNNING) (store8 MAIN-THREAD T-BOTTOM (load8 HEAP 32)) (thread-new MAIN-THREAD) 0)))
 (closed (block-mapped)
-  (let (size (+ THREAD-BYTES THREAD-BYTES THREAD-GUARD THREAD-GUARD) p (sys 9 0 size 0 0x4022 -1 0) q (+ p THREAD-GUARD))
+  (let (size (+ THREAD-BYTES THREAD-BYTES THREAD-GUARD THREAD-GUARD) p (sys 9 0 size 0 MAP-ANON-NORESERVE -1 0) q (+ p THREAD-GUARD))
     (if (or (map-failed? p) (map-failed? (sys 10 q (+ THREAD-BYTES THREAD-BYTES) 3))) (pointer (int (fails "not enough memory")))
       ;; Both stacks begin on one page.
       (let (b (+ q THREAD-BYTES 2048))
