@@ -1,0 +1,21 @@
+   [65ms]  bundle  1 module
+   [34ms]   check  2,061 lines
+  [251ms] compile  /tmp/quench-f64-js/target/tmpf0a9vp6j/regexp.bun-aot  71.5 MB  5.9k lines/s
+         build id  0f8ba767d11d6e83f9a60b5524ed279c
+regexp no-jit ok run 32.51 ms
+regexp-js-no-jit ref1 /tmp/js-runtimes/node/bin/node --jitless start-ns=1684319 limit=12098688 remove=0 run-ns=30211653 limit=34105700 remove=0 rss-bytes=9162752 limit=13754368 remove=0
+regexp-js-no-jit ref2 /tmp/js-runtimes/quickjs/qjs start-ns=1684319 limit=2144799 remove=0 run-ns=30211653 limit=115238092 remove=0 rss-bytes=9162752 limit=1406976 remove=7755776
+regexp-js-no-jit ref3 env BUN_JSC_useJIT=0 /tmp/js-runtimes/bun/package/bin/bun start-ns=1684319 limit=3982587 remove=0 run-ns=30211653 limit=19687725.5 remove=10523927.5 rss-bytes=9162752 limit=6733824 remove=2428928
+regexp-js-no-jit body-run-ns=28527334 limit=19687725.5 remove=8839608.5
+regexp-js-no-jit init-run-ns=1684319 limit=19687725.5 remove=0
+regexp-js-no-jit init-rss-bytes=1306624 limit=1406976 remove=0
+regexp default ok run 36.04 ms
+regexp-js-default ref1 /tmp/js-runtimes/node/bin/node start-ns=1788206 limit=14409561.75 remove=0 run-ns=30816385 limit=30746144 remove=70241 rss-bytes=9162752 limit=18262016 remove=0
+regexp-js-default ref2 /tmp/js-runtimes/bun/package/bin/bun start-ns=1788206 limit=3519770.25 remove=0 run-ns=30816385 limit=16480279 remove=14336106 rss-bytes=9162752 limit=9852928 remove=0
+regexp-js-default body-run-ns=29028179 limit=16480279 remove=12547900
+regexp-js-default init-run-ns=1788206 limit=16480279 remove=0
+regexp aot ok first 21.00 ms build 2.406 s
+regexp aot start 0.129 ms run 20.241 ms peak 8256 KiB image 1491872 bytes
+regexp-js-aot ref1 /tmp/quench-f64-js/target/tmpf0a9vp6j/regexp.bun-aot start-ns=128634 limit=1557789 remove=0 run-ns=20241351 limit=7395581 remove=12845770 rss-bytes=8454144 limit=23900160 remove=0
+regexp-js-aot body-run-ns=20112717 limit=7395581 remove=12717136
+regexp-js-aot init-run-ns=128634 limit=7395581 remove=0

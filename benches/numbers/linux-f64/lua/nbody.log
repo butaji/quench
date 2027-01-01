@@ -1,0 +1,24 @@
+mode     program      start ms            x      run ms                x      peak KiB             x
+nbody-no-jit ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/nbody.lua start-ns=210077 limit=502357.5 remove=0 run-ns=184115041 limit=195189102.5 remove=0 rss-bytes=901120 limit=863232 remove=37888
+nbody-no-jit ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit -joff target/awfy/nbody.lua start-ns=210077 limit=551804.25 remove=0 run-ns=184115041 limit=134531924 remove=49583117 rss-bytes=901120 limit=1069056 remove=0
+nbody-no-jit body-run-ns=183904964 limit=134531924 remove=49373040
+nbody-no-jit init-run-ns=210077 limit=134531924 remove=0
+nbody-no-jit init-rss-bytes=798720 limit=863232 remove=0
+no-jit   nbody           0.21 /    0.67  0.31 +      184.1 /   269.1  1.46 -        880 /    1124  0.78 -
+no-jit   start 0.31x, 1 of 1; speed 1.46x, 0 of 1; memory 0.78x, 0 of 1
+1 of 3 met
+mode     program      start ms            x      run ms                x      peak KiB             x
+nbody-default ref1 /tmp/quench-runtimes/luajit/usr/bin/luajit target/awfy/nbody.lua start-ns=211489 limit=554313 remove=0 run-ns=16466757 limit=16324548.5 remove=142208.5 rss-bytes=2805760 limit=1069056 remove=1736704
+nbody-default body-run-ns=16255268 limit=16324548.5 remove=0
+nbody-default init-run-ns=211489 limit=16324548.5 remove=0
+nbody-default init-rss-bytes=823296 limit=1069056 remove=0
+default  nbody           0.21 /    0.74  0.29 +       16.5 /    32.6  1.98 -       2740 /    1392  1.97 -
+default  start 0.29x, 1 of 1; speed 1.98x, 0 of 1; memory 1.97x, 0 of 1
+1 of 3 met
+mode     program      start ms            x      run ms                x      peak KiB             x
+nbody-aot ref1 /tmp/quench-runtimes/awfy-cpp-validation-final/nbody start-ns=81853 limit=597781.5 remove=0 run-ns=11055790 limit=6019556 remove=5036234 rss-bytes=393216 limit=1179648 remove=0
+nbody-aot body-run-ns=10973937 limit=6019556 remove=4954381
+nbody-aot init-run-ns=81853 limit=6019556 remove=0
+aot      nbody           0.08 /    0.80  0.10 +       11.1 /    12.0  1.09 -        384 /    1536  0.25 +
+aot      start 0.10x, 1 of 1; speed 1.09x, 0 of 1; memory 0.25x, 1 of 1
+2 of 3 met

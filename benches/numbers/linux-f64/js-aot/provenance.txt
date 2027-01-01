@@ -1,0 +1,3 @@
+AOT override for JS Richards, 15 samples on CPU 4, pinned f64c2296be.
+The main board Richards AOT run is retained in ../js/board-richards.log;
+this override replaces only its noisy 3-sample AOT row.

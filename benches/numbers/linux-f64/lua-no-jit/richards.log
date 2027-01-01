@@ -1,0 +1,7 @@
+mode     program      start ms            x      run ms                x      peak KiB             x
+richards-no-jit ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/richards.lua start-ns=281655 limit=586649.25 remove=0 run-ns=662844816 limit=1047812727.5 remove=0 rss-bytes=1019904 limit=857088 remove=162816
+richards-no-jit ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit -joff target/awfy/richards.lua start-ns=281655 limit=653913 remove=0 run-ns=662844816 limit=737372131.5 remove=0 rss-bytes=1019904 limit=1265664 remove=0
+richards-no-jit init-rss-bytes=1019904 limit=857088 remove=162816
+no-jit   richards        0.28 /    0.78  0.36 +      662.8 /  1474.7  2.22 +        996 /    1116  0.89 -
+no-jit   start 0.36x, 1 of 1; speed 2.22x, 1 of 1; memory 0.89x, 0 of 1
+2 of 3 met

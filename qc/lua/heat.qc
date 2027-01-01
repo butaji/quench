@@ -224,7 +224,7 @@
 (def (price-of f) (* (if JS ROUNDS-PER-VISIT 1) (entry-cost (fn-count f))))
 (def (pays-now? n)
   (let (p (prof n))
-    (and (> (load4 p 4) (<< (price-of (fn n)) (min (load1 p CHANGED) 2))) (> (unspent p) 0))))
+    (> (unspent p) (* WALKED-PER-ROUND (<< (price-of (fn n)) (min (load1 p CHANGED) 2))))))
 ;; Between two looks at a function nothing is decided: so many of its calls are scored at once and then only counted, down to 0.
 (def (uncounted-of p) (load1 p CALLS-LEFT))
 (closed (uncounted? n)

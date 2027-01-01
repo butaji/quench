@@ -33,6 +33,8 @@
 (rare (record n) (let (w (g RECORD-TOP)) (if (> (+ w n) (+ RECORDS RECORDS-SIZE)) (do (syntax "chunk has too many syntax levels") w) (do (s RECORD-TOP (+ w n)) w))))
 (def (record-over w) (s RECORD-TOP w))
 
+(room OUTPUT 8)           ; the file of the program that is being written now, 0 while it runs
+(def (ahead?) (load8 OUTPUT 0))
 (def (row-count) (- (g ROW-TOP) (g F-ROWS)))
 (closed (emit op d a b)
   (let (n (g ROW-TOP))
@@ -52,7 +54,9 @@
     (if (> words 1) (site! at v) (store8 at 0 v))
     (s POOL-TOP (+ at (* 8 words)))
     (emit O-CONST d n (>> n 16)) d))
-(rare (constant d (v val)) (pool-put d (lasting v) (if (str? v) SITE-WORDS 1)))
+;; A name gets room to remember what was found under it once its row stands in a step that looks there (lua/steps.qc). What is run while it is built gets it at once.
+(def (name-put d (v val)) (pool-put d v (if (ahead?) SITE-WORDS 1)))
+(rare (constant d (v val)) (let (v (lasting v)) (if (str? v) (name-put d v) (pool-put d v 1))))
 (def (pool-slot r) (nth (g F-POOL) (pool-place r)))
 (rare (plain-constant n) (pool-put (reg) (val n) 1))
 
@@ -243,12 +247,12 @@
 ;; Local fields can share a guarded slot. Each bucket suggests one row, checked in the current function.
 (closed (name-reg t (v val))
   (let (d (reg))
-    (if (>= t (g F-FRESH)) (pool-put d v SITE-WORDS)
+    (if (>= t (g F-FRESH)) (name-put d v)
       (let (h (name-bucket (<< (^ t (stored-hash v)) 3)) i (load4 h 4) r (row-of i) x (+ r ROW))
         (if (and (< (+ i 1) (row-count)) (= (row-op r) O-CONST) (= (row-a x) t) (= (row-d r) (row-b x))
                  (or (= (row-op x) lua-index) (= (row-op x) lua-set-index)) (= (loadv (pool-slot r) 0) v))
           (do (emit O-CONST d (row-a r) (row-b r)) d)
-          (do (store4 h 4 (row-count)) (pool-put d v SITE-WORDS)))))))
+          (do (store4 h 4 (row-count)) (name-put d v)))))))
 ;; A name behind the value that was seen. Global names also use X-INDEX.
 (def (member-of (name val)) (named-index (single -1) name))
 ;; what is written in Lua waits for the right side
@@ -515,8 +519,6 @@
           (if (not bits) n
             (do (store2 (row-room 2) 0 (+ base (ctz bits)))
                 (each (& bits (- bits 1)) (+ n 1))))))))))
-(room OUTPUT 8)           ; the file of the program that is being written now, 0 while it runs
-(def (ahead?) (load8 OUTPUT 0))
 
 (def (keeps-rows) (or (load8 JIT 0) (ahead?)))
 ;; Once a second walk is needed, only it should commit the remaining functions.

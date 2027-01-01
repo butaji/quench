@@ -1,0 +1,20 @@
+mode     program      start ms            x      run ms                x      peak KiB             x 
+richards-no-jit ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/richards.lua start-ns=303568 limit=648339.75 remove=0 run-ns=895513318 limit=2794372156.5 remove=0 rss-bytes=1069056 limit=863232 remove=205824
+richards-no-jit ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit -joff target/awfy/richards.lua start-ns=303568 limit=676980.75 remove=0 run-ns=895513318 limit=915332815 remove=0 rss-bytes=1069056 limit=1238016 remove=0
+richards-no-jit init-rss-bytes=901120 limit=863232 remove=37888
+no-jit   richards        0.30 /    0.86  0.35 +      895.5 /  1830.7  2.04 +       1044 /    1124  0.93 -
+no-jit   start 0.35x, 1 of 1; speed 2.04x, 1 of 1; memory 0.93x, 0 of 1
+2 of 3 met
+mode     program      start ms            x      run ms                x      peak KiB             x 
+richards-default ref1 /tmp/quench-runtimes/luajit/usr/bin/luajit target/awfy/richards.lua start-ns=265610 limit=626737.5 remove=0 run-ns=103459960 limit=333123212 remove=0 rss-bytes=2940928 limit=2024448 remove=916480
+richards-default init-rss-bytes=1032192 limit=2024448 remove=0
+default  richards        0.27 /    0.84  0.32 +      103.5 /   666.2  6.44 +       2872 /    2636  1.09 -
+default  start 0.32x, 1 of 1; speed 6.44x, 1 of 1; memory 1.09x, 0 of 1
+2 of 3 met
+mode     program      start ms            x      run ms                x      peak KiB             x 
+richards-aot ref1 /tmp/quench-runtimes/awfy-cpp-validation-final/richards start-ns=81463 limit=618122.25 remove=0 run-ns=35052019 limit=22882561 remove=12169458 rss-bytes=393216 limit=1179648 remove=0
+richards-aot body-run-ns=34970556 limit=22882561 remove=12087995
+richards-aot init-run-ns=81463 limit=22882561 remove=0
+aot      richards        0.08 /    0.82  0.10 +       35.1 /    45.8  1.31 -        384 /    1536  0.25 +
+aot      start 0.10x, 1 of 1; speed 1.31x, 0 of 1; memory 0.25x, 1 of 1
+2 of 3 met

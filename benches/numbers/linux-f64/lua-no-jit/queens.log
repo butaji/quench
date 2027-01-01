@@ -1,0 +1,8 @@
+mode     program      start ms            x      run ms                x      peak KiB             x
+queens-no-jit ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/queens.lua start-ns=167152 limit=442642.5 remove=0 run-ns=131868598 limit=177904537.5 remove=0 rss-bytes=798720 limit=863232 remove=0
+queens-no-jit ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit -joff target/awfy/queens.lua start-ns=167152 limit=522810.75 remove=0 run-ns=131868598 limit=129863285 remove=2005313 rss-bytes=798720 limit=1139712 remove=0
+queens-no-jit body-run-ns=131701446 limit=129863285 remove=1838161
+queens-no-jit init-run-ns=167152 limit=129863285 remove=0
+no-jit   queens          0.17 /    0.59  0.28 +      131.9 /   259.7  1.97 -        780 /    1124  0.69 +
+no-jit   start 0.28x, 1 of 1; speed 1.97x, 0 of 1; memory 0.69x, 1 of 1
+2 of 3 met

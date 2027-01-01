@@ -1,0 +1,6 @@
+mode     program      start ms            x      run ms                x      peak KiB             x
+richards-default ref1 /tmp/quench-runtimes/luajit/usr/bin/luajit target/awfy/richards.lua start-ns=255846 limit=634917 remove=0 run-ns=102944124 limit=315891894.5 remove=0 rss-bytes=3162112 limit=2045952 remove=1116160
+richards-default init-rss-bytes=1052672 limit=2045952 remove=0
+default  richards        0.26 /    0.85  0.30 +      102.9 /   631.8  6.14 +       3088 /    2664  1.16 -
+default  start 0.30x, 1 of 1; speed 6.14x, 1 of 1; memory 1.16x, 0 of 1
+2 of 3 met
