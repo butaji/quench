@@ -342,7 +342,7 @@
   (if (load8 PROVING 0) -1
     (let (l (layout-in m) h (if l (load8 l 104) 0))
       (if (or (= h 0) (!= (inside-of l) 0)) -1
-        (= (load8 l 80) OWN-META) (- (header-size h) (<< (& (>> h 8) (- COMPACT 1)) 3)) 0))))
+        (= (load8 l 80) OWN-META) (header-size h) 0))))
 (def (full-count m) (let (w (list-within m)) (if (& w FULL) (>> w 8) -1)))
 ;; Those that a list has from the start are nil until they are written, but for what its constructor puts there.
 (def (all-filled? m) (<= (full-count m) (load8 (fact-of-both m COVER) 24)))
@@ -384,15 +384,8 @@
 (def (one-form? s k) (and (one-of s) (form-of-all s k 0)))
 (def (kept-as-fraction? s k x)
   (and (one-of s) (surely-number? x) (load8 PROVING 0)
-       (form-of-all s k (or (fraction-or-nil? (seen-what x)) (both-forms? s k (| (seen-what x) 1)) (some-has-form? s k)))
+       (form-of-all s k (or (fraction-or-nil? (seen-what x)) (some-has-form? s k)))
        (do (if (& (seen-what x) 1) (put-under s k join-nil! x)) 1)))
-;; One source brings whole numbers only, another what may be either: then fractions are among them. Where all come from one source
-;; that may be either, they are whole as a rule: a count that could grow beyond the small numbers.
-(def (both-forms? s k x)
-  (rec go (i 0)
-    (and (< i (many-in s))
-         (let (p (fact-of-both (being-at s i) k) was (if (some? p) (| (being-in p) 1) 0))
-           (or (and (= x (| SOME-FORM 1)) (= was (| (of-form int-val) 1))) (and (= x (| (of-form int-val) 1)) (= was (| SOME-FORM 1))) (go (+ i 1)))))))
 (def (join-nil! p x) (join! p 0 0 NIL))
 (def (some-has-form? s k) (rec go (i 0) (and (< i (many-in s)) (or (fractions-only? (fact-of-both (being-at s i) k)) (go (+ i 1))))))
 ;; PLACES. Each table is made with a place for every name that ever stands in it, names of functions last: many tables have fields, few have methods. A name has the same place in all of them, so that nobody has to look.
@@ -518,11 +511,6 @@
 (def (any-number k x) (let (n (number-under (load8 x 0) k)) (if (and (< n 0) (not (fixed-field? n))) (store8 x 8 1))))
 (rare (has-number? m) (let (x (fresh 16)) (store8 x 0 m) (store8 x 8 0) (each-that m 1 any-number x) (load8 x 8)))
 ;; First find the last occupied slot across the tables sharing k, then write the same offset to each.
-;; A runtime-allocated table with a non-static metatable reserves one word before unboxed numbers for OWN-META.
-(def (own-meta-slot m)
-  (if (or (from-before? m) (lacks? m META)) 0
-    (let (s (being-in (fact-of-both m META)))
-      (if (and (always-there? m META) (table-being s) (= (many-in s) 1) (from-before? s)) 0 1))))
 (closed (place-behind k x)
   (let (head (load8 (by-name k) 24))
     (rec go (q head far 0 put 0)
@@ -530,7 +518,7 @@
         (let (m (load8 q 0) n (load8 q 16) next (load8 q 24))
           (if (or (<= n 0) (and (from-before? m) (not (shared-table? m)))) (go next far put)
             put (do (store8 q 16 (+ far (= n 1))) (go next far put))
-            (go next (max far (max (farthest m) (+ (places-for m x) (own-meta-slot m)))) put)))
+            (go next (max far (max (farthest m) (places-for m x))) put)))
         (not put) (go head (* -8 (+ far 1)) 1)))))
 (closed (number-alone m k)
   (let (o (object K-BYTES PLAIN 16) n (number-under m k) i (place-of (layout-of (val (>> m 8))) (val k)) v (if (< i 0) (val 0) (nth-slot (val (>> m 8)) i)))
@@ -670,7 +658,7 @@
              (if grows (and (= to 0) (= (keys-count (val l)) 1) (own-tables? m) (fixed-names? m)) (never-moves? m)))
       (let (n (+ (load8 COMPACT-COUNT 0) 1) listed (or grows (>= n MOST-COMPACT) (some? (fact-of-both m IDENTITY))))
         ;; Only an object with fixed fields and no trailing numbers or list has a free tail.
-        (if (or (>= to 0) (and (not listed) (< (load4 l 20) FULL)))
+        (if (or (>= to 0) (and (not listed) (= (load4 l 20) 0)))
           (let (plain (and listed (immediate-list? m l))
                 p (known-fact m ELEMENT) bools (and plain (> (full-count m) 16) p (>= (load8 p 16) TRUE) (<= (load8 p 24) FALSE)))
             (need-block (if listed B-LISTED B-COMPACT))
@@ -679,11 +667,9 @@
             (store4 l 20 (| (load4 l 20) SLIM (if listed LISTED-TOO 0) (if plain PLAIN-LIST 0) (if bools BOOL-LIST 0)))
             (store8 l 80 to)
             (if (not listed)
-              (let (more (more-behind (val l)) numbers (if (< more FULL) more 0)
-                    real-numbers (if (and (= to OWN-META) (> numbers 0)) (- numbers 1) numbers)
-                    tail (+ (plain-tail m l) real-numbers)
-                    bytes (+ (table-bytes (val l) 0 (extra-bytes more)) (if (and (= to OWN-META) (= numbers 0)) 8 0))
-                    clear (- bytes 8 (<< real-numbers 3)) scan (- bytes 8 (<< tail 3)))
+              (let (more (more-behind (val l)) numbers (if (< more FULL) more 0) tail (+ (plain-tail m l) numbers)
+                    bytes (+ (table-bytes (val l) 0 (extra-bytes more)) (if (= to OWN-META) 8 0))
+                    clear (- bytes 8 (<< numbers 3)) scan (- bytes 8 (<< tail 3)))
                 (if clear (need-block B-CLEAR-COMPACT))
                 (if scan (need-block B-SCAN-COMPACT))
                 (store8 l 104 (| (<< n 48) (header K-TABLE (+ COMPACT tail) bytes)))

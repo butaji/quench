@@ -56,7 +56,7 @@
 ;; A compact table with a changing metatable keeps it in its last scanned word.
 ;; Its layout uses the unknown result of ever-behind instead of a shared pointer.
 (def OWN-META -1)
-(def (meta-slot (t val)) (- (+ (int t) (size-of t) -8) (if (block-on B-SUFFIX) (<< (& (load1 t 1) (- COMPACT 1)) 3) 0)))
+(def (meta-slot (t val)) (+ (int t) (size-of t) -8))
 (def (meta-of (t val)) val
   (let (cm (facts-say F-INSIDE (val 1) t))
     (if (> cm 0) (loadv (+ (int t) cm -8) 0)
@@ -142,8 +142,8 @@
 (def (plain-table at bytes numbers (l val) list-at) val
   (let (h (if (block-on B-COMPACT) (load8 l 104) 0))
     (if h
-      (let (size (header-size h) skip (if (and (> numbers 0) (= (load8 l 80) OWN-META)) (- numbers 1) numbers))
-        (allocate-in K-TABLE at h size 8 (if (not (block-on B-CLEAR-COMPACT)) 8 (block-on B-SUFFIX) (- size (<< skip 3)) size)))
+      (let (size (header-size h))
+        (allocate-in K-TABLE at h size 8 (if (not (block-on B-CLEAR-COMPACT)) 8 (block-on B-SUFFIX) (- size (<< numbers 3)) size)))
       (let (inside (if (block-on B-LISTED) (inside-of l) INSIDE) size (table-bytes l inside bytes))
         (let (slim (!= inside INSIDE)
               first (if numbers (+ NUMBERS numbers) (and (block-on B-PLAIN-LIST) slim (& (load4 l 20) PLAIN-LIST)) NUMBERS slim (= (load8 l 80) 0) 1)
