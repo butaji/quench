@@ -205,6 +205,11 @@ echo 'export const value = 42; print(value)' > target/example.mjs
 target/quench target/example.mjs
 ```
 
+For the experimental [CommonJS host](tools/qc-import/README.md#commonjs-and-node-api-facts),
+run `target/quench --node FILE ARGS..`. The same executable loads modules,
+reads local files under the working directory and exposes the process
+environment. Use trusted scripts. Only a subset of Node APIs is available.
+
 The interpreter uses a bounded arena without garbage collection. Each input
 is limited to 4 MiB. Module entry paths must be relative to the working directory.
 See [host limits and optional Intl data](tools/qc-import/README.md).

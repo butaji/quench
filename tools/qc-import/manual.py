@@ -1,26 +1,10 @@
 """Audit declared manual producers against their actual allocation and stores."""
 from collections import Counter
-import os
 from pathlib import Path
-from subprocess import check_output
 import sys
-from tempfile import TemporaryDirectory
 
-from lower import Unsupported, read
-from layouts import Tracking, check, field_class, natural, overlay, verify
-
-
-def made():
-    with TemporaryDirectory() as work:
-        overlay(work)
-        surface = Path(work) / 'qc/kernel/surface.qc'
-        text = surface.read_text()
-        check(text.count('  expand)') == 1, 'unexpected expander entry')
-        query = Path(__file__).with_suffix('.qc').read_text()
-        surface.write_text(text.replace('  expand)', query + ')'))
-        result = check_output([Path('target/release/qx').absolute()], cwd=work,
-                              env={**os.environ, 'EXPAND': 'js', 'ENTRY': '0'}, timeout=20)
-    return read(result.decode())
+from lower import Unsupported
+from layouts import Tracking, check, field_class, natural, surface_query, verify
 
 
 def fields(meta):
@@ -127,7 +111,7 @@ class Manual(Tracking):
         self.made = {}
         self.bindings = {}
         self.marked = []
-        for owners, t, meta, names, init in made():
+        for owners, t, meta, names, init in surface_query(Path(__file__).with_suffix('.qc').read_text()):
             for owner in owners:
                 check(owner not in self.made, 'ambiguous producer')
                 self.made[owner] = (t, fields(meta), names, init)

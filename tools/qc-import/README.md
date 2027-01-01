@@ -69,7 +69,12 @@ weak tables and producers without declarations remain unverified.
 ## Native checks
 
 * The isolated `roots` stage traces real lexer objects, imported globals,
-  interned symbols and QX value stacks. It also exercises a nonmoving
+  interned symbols and QX value stacks. Surface resolves the declared field
+  and signature types. The probe checks live reference parameters at native
+  call boundaries and typed results across a collection. Integer/reference
+  unions such as WeakItem, packed arguments and unresolved signatures stay
+  outside the typed ABI. The emitted body count describes static coverage
+  of this probe only. It also exercises a nonmoving
   collector on these closed graphs. The probe imports WeakBody operations
   and the experimental weak-entry predicate. It checks ephemeron chains,
   weak references, caches, live typed results, dead handles and reuse of
@@ -211,6 +216,32 @@ copies with empty completion and no declarations. The upstream lexer
 resumes at the original source offset after the last closing token.
 Labels and control-flow bodies use the normal substatement parser.
 The standalone syntax parser and tree comparisons keep every node.
+
+## CommonJS and Node API facts
+
+`target/quench --node FILE ARGS..` enters the experimental CommonJS
+host in the same image. FILE immediately follows the switch. Ordinary
+`.cjs` dispatch stays unchanged. The external Node executable is needed
+only for the optional comparison `sh tools/qc-import/node-check.sh target/quench`.
+
+The pinned kernel's `built-in-by` registrations identify module builders.
+A `Builtin` declaration in those builders supplies the name, arity,
+validators and algorithm. When those QC procedures are known, the importer
+binds them in the original method body and submits its local functions to
+QX as `def`. This exposes calls and effects to the normal mixer. Unknown
+procedures use the normal closure route. No assumptions about a JavaScript
+property's value survive lookup. The guest still performs alias and cache
+lookups, observes getters and mutations, and throws through the same code.
+
+The comparison covers CommonJS identity and cache changes, JSON, path
+operations, local UTF-8 file reads, process arguments, environment and
+exit status. This mode exposes the current process environment and confines
+file reads to regular files under the working directory, up to 4 MiB per
+file. Symlinks and paths containing `..` are excluded. It provides a
+subset of the experimental kernel's APIs. Buffer, stdin, writes, child
+processes and networking are unavailable. Some argument errors differ
+from Node in their code, including path's invalid-string TypeError. The
+presence of a module or property alone does not imply host support.
 
 ## Continuation boundary
 
