@@ -315,7 +315,14 @@
   (bounds op (lo a) (hi a) (if (two op) (lo b) 0) (if (two op) (hi b) 0))
   ;; Subtracting a subset of the bits of a only clears those bits.
   (if (and (= op 25) (>= (lo a) 0) (= (made-op b) 30) (or (= a (made-a b)) (= a (made-b b))))
-    (store8 LOW 0 (max 0 (load8 LOW 0)))))
+    (store8 LOW 0 (max 0 (load8 LOW 0))))
+  ;; With its own sign: a ^ s is a or -1 - a, and a rest gets what it is short of, if that is more than it can lack.
+  (if (and (= op 32) (sign-of? b a)) (in-bounds 0 (max (hi a) (- -1 (lo a))))
+    (and (= op 24) (= (made-op b) 30))
+      (let (x (made-a b) y (made-b b) k (if (known x) x y) s (if (known x) y x))
+        (if (and (known k) (sign-of? s a) (>= (lo a) (- 0 (lo k))) (> (lo k) 0)) (in-bounds 0 (max (hi a) (- (lo k) 1)))))))
+(def (sign-of? s a) (and (= (made-op s) 35) (= (made-a s) a) (is (made-b s) 63)))
+(def (in-bounds l h) (both (max l (load8 LOW 0)) (min h (load8 HIGH 0))))
 
 (def ONE-OR-NIL 64)     ; made by a join: it is the word a or 0
 ;; LEARN: register r was tested and is TRUTH (0 or not 0). NARROW: r lies in l..h; what it was made from learns with it, and its plain copy.
@@ -2615,7 +2622,7 @@
 ;; LEAVER: code made while the program runs keeps only the usual way of an operation. The language may take what a rare call stands for elsewhere: then
 ;; it writes what is needed there, gives the register with the function's result, and this way is over. Asked 1: does it, where G is called? 2: also where G would be opened?
 (given LEAVER 16)  ; callback and its facts for this walk
-(rare (leaves t g asked) (and (load8 LEAVER 0) (call (load8 LEAVER 0) t g asked)))
+(rare (leaves t g asked) (let (l (load8 LEAVER 0)) (and l (call l t g asked))))
 (def (closed t i g c to end static)
   (if (leaves t g 1) (goes-away t g) (closed-call t i g c to end static)))
 (def (goes-away t g) (deliver (load8 (root t) 16) (leaves t g 0)))
