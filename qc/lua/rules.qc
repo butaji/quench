@@ -431,36 +431,59 @@
 (closed (float-mod (a num) (b num)) num
   (let (r (rest-of a b)) (if (and (not (f= r 0.0)) (!= (f< r 0.0) (f< b 0.0))) (f+ r b) r)))
 (def (rest-of (a num) (b num)) num (if (or (not (f= b b)) (f= b 0.0) (odd-num a)) (num F-NAN) (odd-num b) a (float-rest a b)))
-;; exact, as C's fmod: takes off the largest b * 2^n that fits, again and again
+;; Exact, as C's fmod: both are whole numbers of the last place of b, and ten more places of a at a time go into what is left. The smallest have no first bit.
 (rare (float-rest (a num) (b num)) num
-  (let (minus (f< a 0.0) x (magnitude a) y (magnitude b)
-        r (rec go (x x)
-            (if (f< x y) x
-              (go (f- x (rec big (n (- (& (>> (int x) 52) 2047) (& (>> (int y) 52) 2047))) (let (z (f* y (two-to n))) (if (f<= z x) z (big (- n 1))))))))))
-    (if (or minus (and (f= r 0.0) (< (int a) 0))) (fneg r) r)))
+  (let (x (int (magnitude a)) y (int (magnitude b)) ex (max 1 (>> x 52)) ey (max 1 (>> y 52)) by (- y (<< (- ey 1) 52)))
+    (if (< x y) a
+      (let (r (f* (float (rec go (n (- ex ey) r (- x (<< (- ex 1) 52)))
+                           (let (r (% r by) k (min n 10)) (if n (go (- n k) (<< r k)) r))))
+                  (two-to (- ey 1075))))
+        (if (< (int a) 0) (fneg r) r)))))
 (closed (two-to n) num (if (> n 1023) (f* (num (<< 2046 52)) (two-to (- n 1023))) (< n -1022) (f* (num (<< 1 52)) (two-to (+ n 1022))) (num (<< (+ n 1023) 52))))
 (def (magnitude (x num)) num (num (& (int x) HIGHEST)))
+;; A product is P and this rest together, without an error: each half of a and b has so few bits that their products have all of theirs.
+(def (upper-half (x num)) num (num (& (int x) (<< -1 27))))
+(def (product-rest (a num) (b num) (p num)) num
+  (let (ah (upper-half a) al (f- a ah) bh (upper-half b) bl (f- b bh)) (f+ (f+ (f+ (f- (f* ah bh) p) (f* ah bl)) (f* al bh)) (f* al bl))))
+;; The same of a sum S.
+(def (sum-rest (a num) (b num) (s num)) num (let (c (f- s a)) (f+ (f- a (f- s c)) (f- b c))))
+;; What is too long for one float is carried beside it: XL and RL are what X and R lack.
 (closed (power-of (a num) (b num)) num
   (let (n (trunc b))
     (if (and (f= (float n) b) (u< (+ n 1024) 2049))
-        (let (x (rec go (n (if (< n 0) (- 0 n) n) x a r 1.0) (if (= n 0) r (go (>> n 1) (f* x x) (if (& n 1) (f* r x) r))))) 
+        (let (x (rec go (n (if (< n 0) (- 0 n) n) x a xl 0.0 r 1.0 rl 0.0)
+                  (if (= n 0) (let (q (f/ 1.0 r) p (f* q r) x (if (f< b 0.0) (f- q (f* q (f+ (f+ (f- p 1.0) (product-rest q r p)) (f* q rl)))) (f+ r rl))) (if (and (f= x x) (not (f= r 0.0))) x (f< b 0.0) q r))
+                    (let (p (f* r x) more (& n 1) square (f* x x))
+                      (go (>> n 1) square (f+ (product-rest x x square) (f* 2.0 (f* x xl))) (if more p r) (if more (f+ (product-rest r x p) (f+ (f* r xl) (f* rl x))) rl))))))
           ;; What is too large to be turned over at once may still leave something if it is taken in two halves.
-          (if (>= n 0) x (< n -1) (if (and (odd-num x) (not (odd-num a))) (let (h (>> (- 0 n) 1)) (f/ (power-of a (float (- 0 h))) (power-of a (float (- (- 0 n) h))))) (f/ 1.0 x)) (f/ 1.0 x)))
+          (if (and (< n -1) (f= x 0.0) (not (odd-num a))) (let (h (>> (- 0 n) 1)) (f/ (power-of a (float (- 0 h))) (power-of a (float (- (- 0 n) h))))) x))
       (and (< (int a) 0) (or (f= b (floor b)) (odd-num a))) (let (x (power-of (num (^ (int a) LOWEST)) b)) (if (and (& n 1) (f= (float n) b)) (fneg x) x))
-      (f= b 0.5) (fsqrt a)
+      (f= b 0.5) (fsqrt (f+ a 0.0))
       (f= a 1.0) a
       (f<= a 0.0) (if (f= a 0.0) (if (f< b 0.0) F-INF 0.0) F-NAN)
-      (exp-of (f* b (log-of a))))))
-;; ln x = e ln 2 + 2 atanh((m-1)/(m+1)), m in 0.7 .. 1.4
+      (let (l (log-of a) p (f* b l)) (exp-with p (f+ (product-rest b l p) (f* b (num (load8 LOG-REST 0)))))))))
+;; ln x = e ln 2 + 2 atanh z, z = (m-1)/(m+1), m in 0.7 .. 1.4. The atanh is z + z (w/3 + w^2/5 ..), w = z^2. LOG-REST: what the float that is given lacks.
+(room LOG-REST 8)
 (closed (log-of (x num)) num
   (if (odd-num x) x
-    (let (e (- (& (>> (int x) 52) 2047) 1023) m (num (| (& (int x) (- (<< 1 52) 1)) (<< 1023 52))) high (f< (num 0x3ff6a09e667f3bcd) m)
-          m (if high (f* m 0.5) m) e (+ e high) z (f/ (f- m 1.0) (f+ m 1.0)) w (f* z z)
-          s (rec go (k 23 s 0.0) (if (< k 1) s (go (- k 2) (f+ (f* s w) (f/ 1.0 (float k)))))))
-      (f+ (f* (float e) (num 0x3fe62e42fefa39ef)) (f* 2.0 (f* z s))))))
-(closed (exp-of (x num)) num
-  (if (f< 709.8 x) F-INF (f< x -745.2) 0.0
-    (let (n (trunc (floor (f+ (f* x (num 0x3ff71547652b82fe)) 0.5))) r (f- (f- x (f* (float n) (num 0x3fe62e42fee00000))) (f* (float n) (num 0x3dea39ef35793c73)))
+    (let (small (f< x (num (<< 1 52))) x (if small (f* x (two-to 54)) x)
+          e (- (& (>> (int x) 52) 2047) 1023 (* small 54)) m (num (| (& (int x) (- (<< 1 52) 1)) (<< 1023 52))) high (f< (num 0x3ff6a09e667f3bcd) m)
+          m (if high (f* m 0.5) m) e (float (+ e high)) up (f- m 1.0) down (f+ m 1.0)
+          z (f/ up down) q (f* z down) zl (f/ (f- (f- (f- up q) (product-rest z down q)) (f* z (f- m (f- down 1.0)))) down)
+          w (f* z z) wl (f+ (product-rest z z w) (f* 2.0 (f* z zl)))
+          s (rec go (k 23 s 0.0) (if (< k 5) s (go (- k 2) (f+ (f* s w) (f/ 1.0 (float k))))))
+          third (num 0x3fd5555555555555) c (f* w third) cl (f+ (f+ (product-rest w third c) (f+ (f* w (num 0x3c75555555555555)) (f* wl third))) (f* (f* w w) s))
+          t (f* z c) tl (f+ (f+ (product-rest z c t) (f* z cl)) (f+ zl (f* zl c)))
+          l2 (f* e (num 0x3fe62e42fee00000)) one (f+ l2 (f* 2.0 z)) two (f+ one (f* 2.0 t))
+          less (f+ (f+ (f- (f* 2.0 z) (f- one l2)) (f- (f* 2.0 t) (f- two one))) (f+ (f* 2.0 tl) (f* e (num 0x3dea39ef35793c76))))
+          all (f+ two less))
+      (store8 LOG-REST 0 (int (f- less (f- all two))))
+      all)))
+;; e ^ (x + rest)
+(def (exp-of (x num)) num (exp-with x 0.0))
+(closed (exp-with (x num) (rest num)) num
+  (if (not (f= x x)) x (f< 709.8 x) F-INF (f< x -745.2) 0.0
+    (let (n (trunc (floor (f+ (f* x (num 0x3ff71547652b82fe)) 0.5))) r (f+ (f- (f- x (f* (float n) (num 0x3fe62e42fee00000))) (f* (float n) (num 0x3dea39ef35793c76))) rest)
           s (rec go (k 14 s 1.0) (if (= k 0) s (go (- k 1) (f+ 1.0 (f/ (f* s r) (float k)))))))
       (f* s (two-to n)))))
 
@@ -517,7 +540,9 @@
       JS (less-mixed a b or-same)
       (let (m (either-method a b name))
         (if (!= m 0) (lua-truth (meta-call-2 m a b))
-          (int (less-fails a b)))))))
+          ;; As the 5.4 that is usual does: who can't say `a <= b` may say `not (b < a)`.
+          (let (m (if or-same (either-method b a "__lt") (val 0)))
+            (if (!= m 0) (not (lua-truth (meta-call-2 m b a))) (int (less-fails a b)))))))))
 ;; i < x, i <= x
 (closed (int-num i (x num) or-same)
   (if (or JS (u< (+ i HALF) (* 2 HALF))) (if or-same (f<= (float i) x) (f< (float i) x))
@@ -609,15 +634,14 @@
           (or (not (table? h)) (let (k (key-of k)) (keeps-own? h k (if (int? k) 0 (field-slot h k))))) (lua-set-index h k v)
           (go h (- n 1)))))))
 (closed (lua-append (t val) (k val) (l val)) val
-  (let (n (count-in l) from (int48 k) had (count-of t) next (and (list? l) (= from (+ had 1)) (not (keys-ahead? (list-of t)))))
+  (let (n (count-in l) from (int48 k) at (- from 1) next (and (!= l 0) (>= at (count-of t)) (not (keys-ahead? (list-of t)))))
     (do
-      (if (and next (not (roomy? (list-of t) (+ had n)))) (list-set t (block-grown K-ARRAY t (list-of t) (+ had n 1))))
+      (if (and next (not (roomy? (list-of t) (+ at n)))) (list-set t (block-grown K-ARRAY t (list-of t) (+ at n 1))))
       (let (list (if next (list-of t) (val 0)))
-        (rec go (i 0 fast next)
+        (rec go (i 0)
           (if (< i n)
-            (let (v (if fast (list-at l i) (lua-pick l i)))
-              (if (and fast (!= v 0)) (do (list-end-in list (+ had i) v) (go (+ i 1) 1))
-                (do (raw-set t (int-word (+ from i)) v) (go (+ i 1) 0))))
+            (let (v (lua-pick l i))
+              (do (if (not next) (do (raw-set t (int-word (+ from i)) v) 0) (!= v 0) (list-end-in list (+ at i) v)) (go (+ i 1))))
             l))))))
 
 ;; TEXT
@@ -630,7 +654,7 @@
 ;; a whole initial value and step make a loop of integers (its limit taken as an integer); else all three are floats
 (def (lua-for-first (b val) (c val) (a val)) val
   (if (and (int? a) (int? b) (int? c))
-    (let (step- (int48 c))
+    (let (step- (int-of c))
       (if (= step- 0) (fails "'for' step is zero")
         (if (if (> step- 0) (<= (int-of a) (int-of b)) (>= (int-of a) (int-of b))) a (val 0))))
     (for-first-other b c a)))
@@ -639,8 +663,8 @@
 ;; all its elements from the start.
 (def MOST-FILLED (<< 1 20))
 (def (lua-fill (b val) (t val) (v val)) val
-  (if (and (int? b) (u< (- (int48 b) 1) MOST-FILLED) (!= v 0) (!= v (int-word 1)))
-    (let (n (int48 b) bytes (+ 16 (<< n 3)) l (allocate K-ARRAY 2 bytes bytes))
+  (if (and (int? b) (u< (- (int-of b) 1) MOST-FILLED) (!= v 0) (!= v (int-word 1)))
+    (let (n (int-of b) bytes (+ 16 (<< n 3)) l (allocate K-ARRAY 2 bytes bytes))
       (store8 l 8 n)
       (rec go (i 1) (if (<= i n) (do (store8 (+ (int l) (<< i 3)) 8 v) (go (+ i 1)))))
       (if (facts-say F-WALKS (val 0) (val 0))

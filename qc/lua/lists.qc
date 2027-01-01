@@ -3,8 +3,8 @@
 (closed (get-at (t val) i) val (lua-index t (int-val i)))
 (closed (put-at (t val) i (v val)) (do (lua-set-index t (int-val i) v) 0))
 (def (length-of (t val)) (let (n (lua-len t)) (if (int? n) (int-of n) (let (w (whole-of (as-number n))) (if (= w 0) (int (fails "object length is not an integer")) (int-of w))))))
-;; Any value whose metatable has what is asked for can stand for a table.
-(def (need-list i name (v val)) val (if (or (table? v) (!= (meta v) 0)) v (bad-argument i name v "table")))
+;; Any value whose metatable has what is asked for can stand for a table. That of texts has no more than __index.
+(def (need-list i name (v val)) val (if (or (table? v) (and (not (str? v)) (!= (meta v) 0))) v (bad-argument i name v "table")))
 (def (plain-list? (t val)) (and (table? t) (no-meta? t)))
 
 (apart (lib-insert (f val) (l val)) val
