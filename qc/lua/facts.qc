@@ -1703,7 +1703,7 @@
 (closed (name-with t)
   (let (names (loadv ROOTS R-NAMES) n (load8 t 0) size (str-size n) p (frame (>> size 3)))
     (store8 p 0 (header K-STR PLAIN size)) (str-init (val p) n) (copy (+ p BYTES) (+ t 8) n)
-    (let (key (if (= n 1) (letter (load1 p BYTES)) (val p)) i (place-of names key)) (if (< i 0) 0 (int (at (keys-of names) i))))))
+    (let (key (if (= n 1) (loadv (letter-slot (load1 p BYTES)) 0) (val p)) i (place-of names key)) (if (< i 0) 0 (int (at (keys-of names) i))))))
 (def (asked-key k) (- -4 k))
 ;; Name k is looked up in one of the tables s. Remember it without writing nil into the value fact,
 ;; so born-set/more-set still see whether nil was ever written; reserve absent places before (places).

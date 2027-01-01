@@ -182,7 +182,7 @@
 ;; A table that is expected to get so many names in all.
 (def (table-expecting at (l val) names) val
   (if (load4 l 20) (table-more at l (more-behind l)) (plain-table at (<< (max 0 (- names (slots-room l))) 3) 0 l 0)))
-(def (tables-start) (do (store8 ROOTS R-EMPTY (new-layout 0 4 0)) (store8 ROOTS R-EMPTY-ARRAY (room-for K-ARRAY 2 16 0)) (store8 ROOTS R-HARMLESS-ARRAY (room-for K-ARRAY 2 16 0)) (store4 (loadv ROOTS R-HARMLESS-ARRAY) 12 HARMLESS) 0))
+(def (tables-start) (do (letters-start) (store8 ROOTS R-EMPTY (new-layout 0 4 0)) (store8 ROOTS R-EMPTY-ARRAY (room-for K-ARRAY 2 16 0)) (store8 ROOTS R-HARMLESS-ARRAY (room-for K-ARRAY 2 16 0)) (store4 (loadv ROOTS R-HARMLESS-ARRAY) 12 HARMLESS) 0))
 
 ;; Only a table used as a key or shown needs an identity. List growth copies it with the count.
 (closed (key-identity (b val))
