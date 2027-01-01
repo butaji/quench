@@ -262,7 +262,7 @@ fn VM.step(mut m: VM,mut p: Program,op: Op,frame: u64) needs { Native, std.Unsaf
         .Set => { let v = m.pop(); let k = m.pop(); let t = m.pop(); m.assign_key(mut p,t,k,v)? },
         .Dup => { let v = m.stack[m.stack.len()-1]; m.stack.push(v) },
         .Drop => { let _ = m.pop() },
-        .Not => { let v = m.pop(); m.stack.push(.Bool(!truth(v,m.js,m.pool))) },
+        .Not => { let v = m.pop(); m.stack.push(unary_value(.Not,v,m.js,m.pool)?) },
         .Range(s) => { let yes = m.range(frame,s)?; m.stack.push(.Bool(yes)) },
         _ => m.js_step(op)?
     }

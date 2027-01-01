@@ -147,7 +147,7 @@ fn Staging.apply(mut a: Staging,f: Form,x: u64,y: u64) -> u64 fails { Fault } {
         .Compute => {
             if arg is .Prefix(kind) {
                 let .Value(v) = pair.form else { fail Fault { message: "expected unary value" } }
-                let result = numeric_unary(kind,v,a.vm.js)?
+                let result = unary_value(kind,v,a.vm.js,a.vm.pool)?
                 return a.add(.Value(result))
             }
             let .Operator(op) = arg else { fail Fault { message: "expected operator" } }

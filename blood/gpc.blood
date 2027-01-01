@@ -133,20 +133,22 @@ fn origin(code: Vec<Op>,floor: u64,at: u64,index: u64) -> Evidence {
         if code[i] is .Load(src) && src.depth == 0 {
             if dest.index == wanted { wanted = src.index }
         } else if code[i] is .Push(v) {
-            if dest.index == wanted {
-                if numeric(v) { return .Known(v) }
-                return .Blocked
-            }
+            if dest.index == wanted { return .Known(v) }
         } else { return .Blocked }
     }
     if i == floor { .Read(wanted) } else { .Blocked }
 }
 
-fn Program.refine_unary(mut p: Program,flow: Flow,end: u64,op: Op) -> bool {
+fn Op.prefix(op: Op) -> Option<Unary> {
+    match op {
+        .Negate => .Some(.Negate), .Complement => .Some(.Complement),
+        .Not => .Some(.Not), _ => .None
+    }
+}
+
+fn Program.refine_unary(mut p: Program,flow: Flow,end: u64,kind: Unary) -> bool {
     if end == flow.start { return false }
-    let .Some(x) = flow.number_fact(p.code,end-1,p.code[end-1]) else { return false }
-    let kind = if op is .Negate { Unary.Negate } else { Unary.Complement }
-    let .Ok(v) = try fold_unary(kind,x,p.js) else { return false }
+    let .Some(v) = flow.fact(p,end-1,p.code[end-1],.Apply(kind)) else { return false }
     p.code[end-1] = .Push(v)
     true
 }
@@ -156,8 +158,8 @@ fn Program.refine_unary(mut p: Program,flow: Flow,end: u64,op: Op) -> bool {
 fn Program.refine(mut p: Program,flow: Flow,end: u64,op: Binary) -> bool {
     if end < flow.start+2 || op == .Cat { return false }
     let start = end-2
-    let left = flow.number_fact(p.code,start,p.code[start])
-    let right = flow.number_fact(p.code,start,p.code[start+1])
+    let left = flow.fact(p,start,p.code[start],.Number)
+    let right = flow.fact(p,start,p.code[start+1],.Number)
     if left is .Some(a) && right is .Some(b) {
         let .Ok(v) = try fold_binary(mut p.strings,p.js,op,a,b) else { return false }
         p.code[start] = .Push(v)
@@ -179,19 +181,30 @@ struct Flow {
     left: u64 = 0, right: u64 = 0, start: u64 = 0, merge: bool = false
 }
 
-// Meet at the demanded local only. Rewind copies in the current block
-// before querying either predecessor, and never follow a loop edge.
-fn Flow.number_fact(f: Flow,code: Vec<Op>,at: u64,arg: Op) -> Option<V> {
-    if arg is .Push(v) && numeric(v) { return .Some(v) }
+// Ask for the consumer's result on each path before joining. Distinct
+// inputs may discharge the same demand. A fault leaves the operation live.
+@derive(Copy)
+enum Demand { Number, Apply(Unary) }
+
+fn Demand.answer(d: Demand,p: Program,v: V) -> Option<V> {
+    if d is .Apply(op) {
+        if op != .Not && !numeric(v) { return .None }
+        if (try fold_unary(op,v,p.js,p.strings)) is .Ok(result) { return .Some(result) }
+    } else if numeric(v) { return .Some(v) }
+    .None
+}
+
+fn Flow.fact(f: Flow,p: Program,at: u64,arg: Op,d: Demand) -> Option<V> {
+    if arg is .Push(v) { return d.answer(p,v) }
     let .Load(s) = arg else { return .None }
     if s.depth != 0 { return .None }
-    let source = origin(code,f.start,at,s.index)
-    if source is .Known(n) { return .Some(n) }
+    let source = origin(p.code,f.start,at,s.index)
+    if source is .Known(n) { return d.answer(p,n) }
     if !f.merge { return .None }
     let .Read(slot) = source else { return .None }
-    let a = origin(code,f.left,f.right-1,slot)
-    let .Known(n) = a else { return .None }
-    // V distinguishes integer and float representations and both zero signs.
-    if origin(code,f.right,f.start,slot) == a { return .Some(n) }
+    let .Known(a) = origin(p.code,f.left,f.right-1,slot) else { return .None }
+    let .Known(b) = origin(p.code,f.right,f.start,slot) else { return .None }
+    let result = d.answer(p,a)
+    if a == b || result == d.answer(p,b) { return result }
     .None
 }

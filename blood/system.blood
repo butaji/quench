@@ -169,7 +169,7 @@ fn Staging.unary_projector(mut a: Staging,compiler: Projections) -> str {
     let result = a.checked(compiler,input)
     let .UnaryValue(op,x) = a.judge(result.term) else { assert false; return "" }
     assert op == input && x == arg
-    "numeric_unary(${a.port(op)},${a.port(x)},js)?"
+    "unary_value(${a.port(op)},${a.port(x)},js,pool)?"
 }
 
 fn projection_source() -> str {
@@ -183,7 +183,7 @@ fn projection_source() -> str {
     out.push("fn Specializer.project(mut t: Specializer,op: Binary,x: Evidence,y: Evidence) -> Option<Definition> {\n")
     out.push("    $body\n}\n")
     out.push("fn fold_binary(mut pool: Pool,js: bool,op: Binary,x: V,y: V) -> V fails { Fault } { $closed }\n")
-    out.push("fn fold_unary(op: Unary,x: V,js: bool) -> V fails { Fault } { $unary }\n")
+    out.push("fn fold_unary(op: Unary,x: V,js: bool,pool: Pool) -> V fails { Fault } { $unary }\n")
     out
 }
 

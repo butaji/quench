@@ -13,7 +13,7 @@ fn fold_binary(mut pool: Pool,js: bool,op: Binary,x: V,y: V) -> V fails { Fault 
     calculate(mut pool,js,op,x,y)?
 }
 
-fn fold_unary(op: Unary,x: V,js: bool) -> V fails { Fault } { numeric_unary(op,x,js)? }
+fn fold_unary(op: Unary,x: V,js: bool,pool: Pool) -> V fails { Fault } { unary_value(op,x,js,pool)? }
 
 fn roots(root: Roots) -> u64 { root_mask(root) }
 

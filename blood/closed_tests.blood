@@ -84,3 +84,27 @@ test "GPC folds unary numeric copies and keeps uncertain operations dynamic" {
         for mode in [false,true] { assert evaluate(src,false,mode,mode)? == "false\n42\n" }
     }
 }
+
+test "GPC joins a demanded truth value even when branch payloads disagree" {
+    provide { Native, std.Unsafe } {
+        for js in [false,true] {
+            let src = if js { "function f(x){var a;if(x){a=1;}else{a=2;}var b=a;return !b;}print(f(true));print(f(false));" }
+                      else { "local function f(x) local a if x then a=0 else a='' end local b=a return not b end print(f(true)) print(f(false))" }
+            let p = compile(src.clone(),js)?
+            for op in p.code { assert !(op is .Not) }
+            for mode in [false,true] { assert evaluate(src,js,mode,mode)? == "false\nfalse\n" }
+        }
+    }
+}
+
+test "GPC preserves divergent truth values, effects and failed conversions" {
+    provide { Native, std.Unsafe } {
+        for js in [false,true] {
+            let src = if js { "function f(x){var a;if(x){a='';}else{a=2;}return !a;}print(f(true));print(f(false));" }
+                      else { "local function f(x) local a if x then a=false else a=0 end return not a end print(f(true)) print(f(false))" }
+            for mode in [false,true] { assert evaluate(src,js,mode,mode)? == "true\nfalse\n" }
+        }
+        let src = "local function f(x) local a if x then a=2 else a=1.5 end return ~a end print(f(true)) print((pcall(f,false))) local a=true local function g() a=false end g() print(not a)"
+        for mode in [false,true] { assert evaluate(src,false,mode,mode)? == "-3\nfalse\ntrue\n" }
+    }
+}
