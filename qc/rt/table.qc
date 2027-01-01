@@ -435,6 +435,8 @@
 (def (note-in-list (t val) bits) (do (list-made t) (let (l (list-of t)) (store4 l 12 (| (load4 l 12) bits))) 0))
 (room ANY-NEWINDEX 8)
 (def (newindex-used) (if (not (load8 ANY-NEWINDEX 0)) (do (store8 ANY-NEWINDEX 0 1) (all-turned))))
+(room ANY-SHARED 8)
+(def (shared-used) (if (not (load8 ANY-SHARED 0)) (do (store8 ANY-SHARED 0 1) (all-turned))))
 (closed (watched (t val)) (do (newindex-used) (note-in-list t (| BEYOND KEYS-AHEAD WATCHED)) (store4 (list-of t) 8 0) 0))
 ;; A metatable in use gets __newindex.
 (rare (newindex-comes (m val))
