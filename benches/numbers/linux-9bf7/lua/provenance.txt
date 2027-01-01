@@ -1,0 +1,5 @@
+Pinned source commit: 9bf78627ff28bb31babfecce87b60ca402bb0176.
+Exact Quench image: 3,080,192 bytes, SHA-256 38a5fad162469c9e247a217d1f68dde61ad3deaad78be789fd6f108b4c13ca3c; copied from the pinned main binary and verified byte-identical before measurement.
+AWFY input bundle: copied from the main `target/awfy` after verifying the exact pinned Quench binary; AWFY commit 715573ac44d59a449eea593ceb3709fcb6b0cbf1 per bench/awfy/bundle.
+Host and method: Linux x86-64, taskset CPU 1; bench/awfy/board.py --starts 15 --runs 3, each workload/mode invocation capped at 58 seconds.
+References: Lua 5.5.0, LuaJIT 2.1.1737090214 in no-JIT/default, and verified per-workload C++ in AOT. Combined per-workload logs are stored here; mode-split logs are not included. Separate 9-run no-JIT checks for JSON, Queens, and Towers are retained under ../diagnostics/lua-no-jit-9 and do not replace the primary 3-run data.

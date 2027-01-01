@@ -27,14 +27,13 @@ ALIASES = {
 # a full-workload gate does not identify how much time this algorithm consumes.
 DIRECT = {"confidence": 0.55, "effort": 2, "proxy": 0.50, "metrics": {"runtime"}}
 UNPROBED = {"confidence": 0.30, "effort": 4, "proxy": 0.25, "metrics": {"runtime"}}
+ALLOCATION_PROBES = (
+    "vector-alloc", "list-build", "tree-arrays", "vector-append",
+    "pair-lists", "ball-step", "tree-splay",
+)
+ALLOCATION_PROFILE = {"confidence": 0.50, "effort": 3, "proxy": 0.45, "metrics": {"runtime", "rss"}}
 PROFILES = {
-    "vector-alloc": {"confidence": 0.50, "effort": 3, "proxy": 0.45, "metrics": {"runtime", "rss"}},
-    "list-build": {"confidence": 0.50, "effort": 3, "proxy": 0.45, "metrics": {"runtime", "rss"}},
-    "tree-arrays": {"confidence": 0.50, "effort": 3, "proxy": 0.45, "metrics": {"runtime", "rss"}},
-    "vector-append": {"confidence": 0.50, "effort": 3, "proxy": 0.45, "metrics": {"runtime", "rss"}},
-    "pair-lists": {"confidence": 0.50, "effort": 3, "proxy": 0.45, "metrics": {"runtime", "rss"}},
-    "ball-step": {"confidence": 0.50, "effort": 3, "proxy": 0.45, "metrics": {"runtime", "rss"}},
-    "tree-splay": {"confidence": 0.50, "effort": 3, "proxy": 0.45, "metrics": {"runtime", "rss"}},
+    **dict.fromkeys(ALLOCATION_PROBES, ALLOCATION_PROFILE),
     "heap-ring": {"confidence": 0.30, "effort": 4, "proxy": 0.25, "metrics": {"rss"}},
 }
 SYSTEM_PROBES = [

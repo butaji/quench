@@ -1,0 +1,38 @@
+mode     program      start ms            x      run ms                x      peak KiB             x 
+bounce-default ref1 /tmp/quench-runtimes/luajit/usr/bin/luajit target/awfy/bounce.lua start-ns=343468 limit=705479.25 remove=0 run-ns=23942159 limit=26752721.5 remove=0 rss-bytes=2244608 limit=1440768 remove=803840
+bounce-default init-rss-bytes=548864 limit=1440768 remove=0
+default  bounce          0.34 /    0.94  0.37 +       23.9 /    53.5  2.23 +       2192 /    1876  1.17 -
+cd-default ref1 /tmp/quench-runtimes/luajit/usr/bin/luajit target/awfy/cd.lua start-ns=500655 limit=886869 remove=0 run-ns=142913659 limit=323624807.5 remove=0 rss-bytes=4825088 limit=9513984 remove=0
+default  cd              0.50 /    1.18  0.42 +      142.9 /   647.2  4.53 +       4712 /   12388  0.38 +
+deltablue-default ref1 /tmp/quench-runtimes/luajit/usr/bin/luajit target/awfy/deltablue.lua start-ns=534816 limit=906737.25 remove=0 run-ns=108540452 limit=123076404 remove=0 rss-bytes=24141824 limit=35610624 remove=0
+default  deltablue       0.53 /    1.21  0.44 +      108.5 /   246.2  2.27 +      23576 /   46368  0.51 +
+havlak-default ref1 /tmp/quench-runtimes/luajit/usr/bin/luajit target/awfy/havlak.lua start-ns=458361 limit=825569.25 remove=0 run-ns=430696576 limit=1620796601.5 remove=0 rss-bytes=37785600 limit=77227008 remove=0
+default  havlak          0.46 /    1.10  0.42 +      430.7 /  3241.6  7.53 +      36900 /  100556  0.37 +
+json-default ref1 /tmp/quench-runtimes/luajit/usr/bin/luajit target/awfy/json.lua start-ns=528286 limit=879643.5 remove=0 run-ns=53148735 limit=72345709.5 remove=0 rss-bytes=4276224 limit=6561792 remove=0
+default  json            0.53 /    1.17  0.45 +       53.1 /   144.7  2.72 +       4176 /    8544  0.49 +
+list-default ref1 /tmp/quench-runtimes/luajit/usr/bin/luajit target/awfy/list.lua start-ns=251990 limit=569170.5 remove=0 run-ns=24828735 limit=60607541.5 remove=0 rss-bytes=1851392 limit=1238016 remove=613376
+list-default init-rss-bytes=401408 limit=1238016 remove=0
+default  list            0.25 /    0.76  0.33 +       24.8 /   121.2  4.88 +       1808 /    1612  1.12 -
+mandelbrot-default ref1 /tmp/quench-runtimes/luajit/usr/bin/luajit target/awfy/mandelbrot.lua start-ns=240222 limit=524906.25 remove=0 run-ns=10913295 limit=17229372.5 remove=0 rss-bytes=1556480 limit=1139712 remove=416768
+mandelbrot-default init-rss-bytes=536576 limit=1139712 remove=0
+default  mandelbrot      0.24 /    0.70  0.34 +       10.9 /    34.5  3.16 +       1520 /    1484  1.02 -
+nbody-default ref1 /tmp/quench-runtimes/luajit/usr/bin/luajit target/awfy/nbody.lua start-ns=270588 limit=563792.25 remove=0 run-ns=16607070 limit=16936360.5 remove=0 rss-bytes=2048000 limit=1069056 remove=978944
+nbody-default init-rss-bytes=540672 limit=1069056 remove=0
+default  nbody           0.27 /    0.75  0.36 +       16.6 /    33.9  2.04 +       2000 /    1392  1.44 -
+permute-default ref1 /tmp/quench-runtimes/luajit/usr/bin/luajit target/awfy/permute.lua start-ns=228104 limit=506053.5 remove=0 run-ns=10305098 limit=117962839 remove=0 rss-bytes=1916928 limit=2629632 remove=0
+default  permute         0.23 /    0.67  0.34 +       10.3 /   235.9 22.89 +       1872 /    3424  0.55 +
+queens-default ref1 /tmp/quench-runtimes/luajit/usr/bin/luajit target/awfy/queens.lua start-ns=221754 limit=512310 remove=0 run-ns=17765906 limit=22894880 remove=0 rss-bytes=1916928 limit=1314816 remove=602112
+queens-default init-rss-bytes=401408 limit=1314816 remove=0
+default  queens          0.22 /    0.68  0.32 +       17.8 /    45.8  2.58 +       1872 /    1712  1.09 -
+richards-default ref1 /tmp/quench-runtimes/luajit/usr/bin/luajit target/awfy/richards.lua start-ns=317869 limit=625873.5 remove=0 run-ns=96102990 limit=312589444 remove=0 rss-bytes=2236416 limit=1944576 remove=291840
+richards-default init-rss-bytes=544768 limit=1944576 remove=0
+default  richards        0.32 /    0.83  0.38 +       96.1 /   625.2  6.51 +       2184 /    2532  0.86 -
+sieve-default ref1 /tmp/quench-runtimes/luajit/usr/bin/luajit target/awfy/sieve.lua start-ns=231258 limit=512347.5 remove=0 run-ns=25005001 limit=32715432 remove=0 rss-bytes=1949696 limit=2445312 remove=0
+default  sieve           0.23 /    0.68  0.34 +       25.0 /    65.4  2.62 +       1904 /    3184  0.60 +
+storage-default ref1 /tmp/quench-runtimes/luajit/usr/bin/luajit target/awfy/storage.lua start-ns=344018 limit=676912.5 remove=0 run-ns=22161845 limit=196115895 remove=0 rss-bytes=3162112 limit=3225600 remove=0
+default  storage         0.34 /    0.90  0.38 +       22.2 /   392.2 17.70 +       3088 /    4200  0.74 +
+towers-default ref1 /tmp/quench-runtimes/luajit/usr/bin/luajit target/awfy/towers.lua start-ns=215185 limit=520459.5 remove=0 run-ns=25323411 limit=32508630 remove=0 rss-bytes=1941504 limit=1363968 remove=577536
+towers-default init-rss-bytes=401408 limit=1363968 remove=0
+default  towers          0.22 /    0.69  0.31 +       25.3 /    65.0  2.57 +       1896 /    1776  1.07 -
+default  start 0.37x, 14 of 14; speed 4.27x, 14 of 14; memory 0.74x, 7 of 14
+35 of 42 met

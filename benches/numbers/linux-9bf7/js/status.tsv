@@ -1,0 +1,11 @@
+workload	command-status	note
+richards	1	All Quench output checks passed; comparison has measured gate misses.
+deltablue	1	All Quench output checks passed; Bun AOT verification failed, native dynamic/static rows retained.
+crypto	1	Bun no-JIT/default/AOT verification failed; compatible refs and candidate-only AOT are separate.
+crypto-valid-refs	1	Candidate outputs pass; compatible no-JIT and default references retained.
+crypto-candidate-aot	0	Candidate-only AOT output check passed; no valid native or Bun AOT reference.
+earley-boyer	1	All Quench output checks passed; measured gates include misses.
+raytrace	1	All Quench output checks passed; measured gates include misses.
+regexp	1	All Quench output checks passed; measured gates include misses.
+splay	1	All Quench output checks passed; measured gates include misses.
+navier-stokes	1	All Quench output checks passed; measured gates include misses.

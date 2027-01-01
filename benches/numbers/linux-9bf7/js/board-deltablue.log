@@ -1,0 +1,16 @@
+deltablue no-jit ok run 4.53 ms
+deltablue-js-no-jit ref1 /tmp/js-runtimes-9bf7/node/bin/node --jitless start-ns=641788 limit=14409642.75 remove=0 run-ns=2469363 limit=10888000.5 remove=0 rss-bytes=1097728 limit=11705344 remove=0
+deltablue-js-no-jit ref2 /tmp/js-runtimes-9bf7/quickjs/qjs start-ns=641788 limit=1287141 remove=0 run-ns=2469363 limit=3120865 remove=0 rss-bytes=1097728 limit=546816 remove=550912
+deltablue-js-no-jit ref3 env BUN_JSC_useJIT=0 /tmp/js-runtimes-9bf7/bun/bun-linux-x64/bun start-ns=641788 limit=3705561.75 remove=0 run-ns=2469363 limit=3459746 remove=0 rss-bytes=1097728 limit=3751936 remove=0
+deltablue-js-no-jit init-rss-bytes=1097728 limit=546816 remove=550912
+deltablue default ok run 3.03 ms
+deltablue-js-default ref1 /tmp/js-runtimes-9bf7/node/bin/node start-ns=582388 limit=11347396.5 remove=0 run-ns=2778419 limit=10381226.5 remove=0 rss-bytes=1191936 limit=13094912 remove=0
+deltablue-js-default ref2 /tmp/js-runtimes-9bf7/bun/bun-linux-x64/bun start-ns=582388 limit=2652639 remove=0 run-ns=2778419 limit=3764210.5 remove=0 rss-bytes=1191936 limit=5314560 remove=0
+deltablue aot ok first 1.71 ms build 1.888 s
+deltablue aot start 0.111 ms run 0.274 ms peak 384 KiB image 237296 bytes
+deltablue-js-aot ref1 /tmp/deltablue-native-dynamic start-ns=110667 limit=761678.25 remove=0 run-ns=273573 limit=486949 remove=0 rss-bytes=393216 limit=1277952 remove=0
+deltablue-js-aot ref2 /tmp/deltablue-native-static start-ns=110667 limit=275860.5 remove=0 run-ns=273573 limit=224103 remove=49470 rss-bytes=393216 limit=1234944 remove=0
+deltablue-js-aot body-run-ns=162906 limit=224103 remove=0
+deltablue-js-aot init-run-ns=110667 limit=224103 remove=0
+  [200ms] compile  /tmp/quench-9bf7/target/tmpn9pr9i3z/deltablue.bun-aot  71.0 MB  2.5k lines/s
+deltablue aot ['/tmp/quench-9bf7/target/tmpn9pr9i3z/deltablue.bun-aot', '0'] status 256, verification failed

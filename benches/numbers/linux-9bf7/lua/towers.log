@@ -1,0 +1,21 @@
+mode     program      start ms            x      run ms                x      peak KiB             x 
+towers-no-jit ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/towers.lua start-ns=206170 limit=435371.25 remove=0 run-ns=181493602 limit=285165214.5 remove=0 rss-bytes=638976 limit=863232 remove=0
+towers-no-jit ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit -joff target/awfy/towers.lua start-ns=206170 limit=514751.25 remove=0 run-ns=181493602 limit=180003215.5 remove=1490386.5 rss-bytes=638976 limit=1155072 remove=0
+towers-no-jit body-run-ns=181287432 limit=180003215.5 remove=1284216.5
+towers-no-jit init-run-ns=206170 limit=180003215.5 remove=0
+no-jit   towers          0.21 /    0.58  0.36 +      181.5 /   360.0  1.98 -        624 /    1124  0.56 +
+no-jit   start 0.36x, 1 of 1; speed 1.98x, 0 of 1; memory 0.56x, 1 of 1
+2 of 3 met
+mode     program      start ms            x      run ms                x      peak KiB             x 
+towers-default ref1 /tmp/quench-runtimes/luajit/usr/bin/luajit target/awfy/towers.lua start-ns=235075 limit=534393 remove=0 run-ns=26150584 limit=33656740.5 remove=0 rss-bytes=1961984 limit=1422336 remove=539648
+towers-default init-rss-bytes=638976 limit=1422336 remove=0
+default  towers          0.24 /    0.71  0.33 +       26.2 /    67.3  2.57 +       1916 /    1852  1.03 -
+default  start 0.33x, 1 of 1; speed 2.57x, 1 of 1; memory 1.03x, 0 of 1
+2 of 3 met
+mode     program      start ms            x      run ms                x      peak KiB             x 
+towers-aot ref1 /tmp/quench-runtimes/awfy-cpp-validation-final/towers start-ns=84046 limit=617288.25 remove=0 run-ns=8047733 limit=4142931.5 remove=3904801.5 rss-bytes=393216 limit=1179648 remove=0
+towers-aot body-run-ns=7963687 limit=4142931.5 remove=3820755.5
+towers-aot init-run-ns=84046 limit=4142931.5 remove=0
+aot      towers          0.08 /    0.82  0.10 +        8.0 /     8.3  1.03 -        384 /    1536  0.25 +
+aot      start 0.10x, 1 of 1; speed 1.03x, 0 of 1; memory 0.25x, 1 of 1
+2 of 3 met

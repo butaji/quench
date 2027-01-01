@@ -1,0 +1,23 @@
+   [46ms]  bundle  1 module
+   [27ms]   check  691 lines
+  [224ms] compile  /tmp/quench-9bf7/target/tmpkvvf_s9_/splay.bun-aot  71.0 MB
+         build id  5665858525c346654e834bfb50a1bed3
+splay no-jit ok run 37.51 ms
+splay-js-no-jit ref1 /tmp/js-runtimes-9bf7/node/bin/node --jitless start-ns=441355 limit=11047799.25 remove=0 run-ns=35730829 limit=57672544 remove=0 rss-bytes=38793216 limit=29151232 remove=9641984
+splay-js-no-jit ref2 /tmp/js-runtimes-9bf7/quickjs/qjs start-ns=441355 limit=872688 remove=0 run-ns=35730829 limit=174678991.5 remove=0 rss-bytes=38793216 limit=37410816 remove=1382400
+splay-js-no-jit ref3 env BUN_JSC_useJIT=0 /tmp/js-runtimes-9bf7/bun/bun-linux-x64/bun start-ns=441355 limit=3039637.5 remove=0 run-ns=35730829 limit=63082019.5 remove=0 rss-bytes=38793216 limit=11747328 remove=27045888
+splay-js-no-jit init-rss-bytes=1081344 limit=11747328 remove=0
+splay default ok run 32.40 ms
+splay-js-default ref1 /tmp/js-runtimes-9bf7/node/bin/node start-ns=461125 limit=10714633.5 remove=0 run-ns=33567919 limit=48002440.5 remove=0 rss-bytes=40300544 limit=31163392 remove=9137152
+splay-js-default ref2 /tmp/js-runtimes-9bf7/bun/bun-linux-x64/bun start-ns=461125 limit=2618786.25 remove=0 run-ns=33567919 limit=29497962 remove=4069957 rss-bytes=40300544 limit=14360576 remove=25939968
+splay-js-default body-run-ns=33106794 limit=29497962 remove=3608832
+splay-js-default init-run-ns=461125 limit=29497962 remove=0
+splay-js-default init-rss-bytes=1081344 limit=14360576 remove=0
+splay aot ok first 15.76 ms build 0.171 s
+splay aot start 0.089 ms run 13.172 ms peak 28420 KiB image 134368 bytes
+splay-js-aot ref1 /tmp/board-d13/splay-dynamic start-ns=89335 limit=773433 remove=0 run-ns=13171839 limit=10027462.5 remove=3144376.5 rss-bytes=29102080 limit=28213248 remove=888832
+splay-js-aot ref2 /tmp/board-d13/splay-static start-ns=89335 limit=228066 remove=0 run-ns=13171839 limit=7873064.5 remove=5298774.5 rss-bytes=29102080 limit=27644928 remove=1457152
+splay-js-aot ref3 /tmp/quench-9bf7/target/tmpkvvf_s9_/splay.bun-aot start-ns=89335 limit=1216985.25 remove=0 run-ns=13171839 limit=13367613.5 remove=0 rss-bytes=29102080 limit=36630528 remove=0
+splay-js-aot body-run-ns=13082504 limit=7873064.5 remove=5209439.5
+splay-js-aot init-run-ns=89335 limit=7873064.5 remove=0
+splay-js-aot init-rss-bytes=393216 limit=27644928 remove=0

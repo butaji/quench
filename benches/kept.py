@@ -18,6 +18,7 @@ from pathlib import Path
 
 root = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(root / "bench"))
+from goals import performance_shares
 from operations import instructions
 
 TABLE = root / "benches/kept.txt"
@@ -30,11 +31,6 @@ JS = "richards deltablue crypto raytrace earley-boyer regexp splay navier-stokes
 # Finishing these takes 3 to 4 seconds each: the tests leave them out, a run without --built counts them.
 SLOW = {("js", name, "aot") for name in ("crypto", "deltablue", "navier-stokes", "raytrace")}
 ROOM = {"memory": 1.05, "start": 1.02, "work": 1.02}
-GOALS = {"memory": 0.75, "start": 0.75, "work": 2}
-
-
-def goal(language, mode, what):
-    return 0.25 if what == "memory" and language == "js" and mode != "aot" else GOALS[what]
 
 
 def command(quench, language, name, mode):
@@ -80,7 +76,8 @@ def met(boards):
             for row in csv.DictReader(file, delimiter="\t"):
                 ratio = {what: float(row[what + "_x" if what + "_x" in row else what]) for what in ("speed", "memory", "startup")}
                 language = "lua" if "speed_x" in row else "js"
-                far = {"memory": goal(language, row["mode"], "memory") / ratio["memory"], "start": GOALS["start"] / ratio["startup"], "work": ratio["speed"] / GOALS["work"]}
+                shares = performance_shares(language, row["mode"])
+                far = {"memory": shares["rss"] / ratio["memory"], "start": shares["startup"] / ratio["startup"], "work": ratio["speed"] * shares["runtime"]}
                 goals = {what: x for what, x in far.items() if x >= 1 and (what, row["program"]) != ("work", "havlak")}
                 # All finished programs start with the same code: for that alone none is built.
                 if row["mode"] != "aot" or len(goals) > 1:
