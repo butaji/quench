@@ -116,7 +116,7 @@
 (def (one-of s) (> s (+ ANYTHING 255)))
 ;; Each row that makes a table stands for a table of its own, and facts tell them apart. Where many rows make objects of one class, those from MOST-MAKERS on
 ;; stand for one together: MADE-LIKE of the row says which, and of that one that it is so. CLASS-ROWS of the class: how many rows it has.
-(def CLASS-ROWS -16) (def CLASS-BUILT -18) (def MADE-LIKE -17) (def MOST-MAKERS 16)
+(def CLASS-ROWS -16) (def CLASS-BUILT -18) (def MADE-LIKE -17) (def MOST-MAKERS 24)
 (def (table-of pc) (let (p (if JS (known-fact (int pc) MADE-LIKE) 0)) (if p (load8 p 16) (| K-TABLE (<< (int pc) 8)))))
 (def (one-of-many? m) (and JS (known-fact m MADE-LIKE)))
 (def (holds-old? m) (and JS (u< (- (>> m 8) KNOWN) (* FACT-COUNT 56))))
@@ -348,7 +348,7 @@
 (def (put-under s k g x)
   (rec go (i 0) (if (< i (many-in s)) (let (m (being-at s i)) (do (if (table-being m) (do (list-asked m k) (call g (if (from-before? m) (fact-of-both m k) (fact-place m k)) x)) (may-be-table m) (call g (fact-place UNSEEN k) x)) (go (+ i 1)))))))
 ;; ONE FORM. All numbers of JavaScript are of one type, so a place where fractions come keeps whole numbers as fractions as well: who reads it knows what
-;; it gets. The first that is surely a fraction, or may be one as well as a whole number, makes it so. What was known of the place is forgotten once and everybody walks again; if somebody still
+;; it gets. The first that is surely a fraction makes it so. What was known of the place is forgotten once and everybody walks again; if somebody still
 ;; brings something else, it stays mixed. A place may hold nil beside its fractions: a copy of an item that is maybe not there brings it.
 (def (fraction-or-nil? b) (= (| b 1) (| (of-form num-val) 1)))
 (def (fractions-only? p) (and (some? p) (fraction-or-nil? (being-in p))))
@@ -378,7 +378,7 @@
 (def (one-form? s k) (and (one-of s) (form-of-all s k 0)))
 (def (kept-as-fraction? s k x)
   (and (one-of s) (surely-number? x) (load8 PROVING 0)
-       (form-of-all s k (or (fraction-or-nil? (seen-what x)) (= (| (seen-what x) 1) (| SOME-FORM 1)) (some-has-form? s k)))
+       (form-of-all s k (or (fraction-or-nil? (seen-what x)) (some-has-form? s k)))
        (do (if (& (seen-what x) 1) (put-under s k join-nil! x)) 1)))
 (def (join-nil! p x) (join! p 0 0 NIL))
 (def (some-has-form? s k) (rec go (i 0) (and (< i (many-in s)) (or (fractions-only? (fact-of-both (being-at s i) k)) (go (+ i 1))))))
@@ -423,12 +423,17 @@
 (def (places-for m x) (max (last-home m x) (or (> (names-in m) ONE-LINE) (lost? m) (some? (fact-of-both m ANY-KEY)) (and (some? (fact-of-both m ELEMENT)) (not (indexed-within? m))))))
 (def (last-with all m x) (do (store8 x 0 0) (store8 x 8 m) (store8 x 16 0) (store8 x 24 all) (each-name m a-method x) (each-name m last-place x) (load8 x 0)))
 (def (given-alone k) (- -1 k))
-(def (given? m k) (or (some? (fact-of-both m (made-with k))) (some? (fact-of-both m (given-alone k)))))
+;; JavaScript keeps a name whose value is null: who writes that under a name without a place makes the object grow, too.
+(def (written-null k) (- -3 k))
+(def (null-written m k) (if (table-being m) (join! (fact-place m (written-null k)) 0 0 NIL)))
+;; Of those that stand for many together only what belongs to them is known.
+(def (given? m k) (or (one-of-many? m) (some? (fact-of-both m (made-with k))) (some? (fact-of-both m (given-alone k)))))
 ;; The numbers' objects stand behind the slots, so that they come along.
 (def (held-by k x) (let (at (- (load8 x 8) 8)) (do (store8 x 8 at) (store8 at 0 (- (- 0 (& (number-under (load8 x 0) k) -8)) 8)))))
 (def (one-counted k x) (store8 x 8 (+ (load8 x 8) 1)))
 (closed (at-home (t val) n m)
-  (let (old (layout-of t) count (keys-count old) l (new-layout n (+ n count (names-in m)) 1) x (fresh 16))
+  ;; A name that is only asked for has a place, too.
+  (let (old (layout-of t) count (keys-count old) x (fresh 16) l (do (store8 x 8 0) (each-name m one-counted x) (new-layout n (+ n count (load8 x 8)) 1)))
     (all-stand m l)
     (rec go (i 0) (if (< i count) (do (if (nth-slot t i) (stands (int (at (keys-of old) i)) (int l))) (go (+ i 1)))))
     (store8 x 0 m) (store8 x 8 0) (each-that m 1 one-counted x)
@@ -1237,6 +1242,7 @@
         (if (= (many-in owner) 1) (join! (fact-place owner (given-alone k)) 0 0 NIL))
         ;; A __newindex method can keep all three arguments and write a different value.
         (if (and (= g lua-set-index) (some-of owner redirected?)) (do (got-away x) (args-away t i 2)))
+        (if (and JS (known v) (= (lo v) 0)) (each-of owner null-written k))
         (if (not (and JS (kept-as-fraction? owner k v))) (put-under owner k join-value! v))
         (if (= k ELEMENT) (each-of owner key-of-list (argument t i 1)))
         (if (and (= g lua-set-index) (or (= k ELEMENT) (= k ANY-KEY))) (each-of owner not-distinct 0))
@@ -1388,8 +1394,12 @@
 ;; What only the run can follow, and all that is in it.
 (rare (handed-out s) (if (load8 PROVING 0) (do (next-question) (handed-on s))))
 (def (handed-on s) (each-of s one-handed 0))
+;; A list that isn't known may be any that got away, or hold what was put there through such a one.
+(def (all-in m) (if (first-asked? m) (each-member m hand-member 0)))
+(rare (handed-every) (do (all-in UNSEEN) (rec go (i 0) (if (< i (load8 LOST-COUNT 0)) (do (all-in (load8 (+ LOST (<< i 3)) 0)) (go (+ i 1)))))))
 (closed (one-handed m x)
   (do (one-away m 0)
+      (if (may-be-table m) (handed-every))
       (if (and (one-of m) (or (table-being m) (list-being m)) (first-asked? m))
         (do (let (p (fact-of-both m META)) (if (some? p) (handed-on (being-in p))))
             (each-member m hand-member 0)))))
@@ -1575,7 +1585,7 @@
 ;; Tables that this program makes, and nobody else can write to.
 (rare (own-tables? s) (and (one-of s) (rec go (i 0) (or (= i (many-in s)) (and (table-being (being-at s i)) (not (lost? (being-at s i))) (go (+ i 1)))))))
 ;; Two names may prefer the same slot. A write to one without a place can grow the table.
-(def (displaced k x) (let (m (load8 x 0)) (if (and (holds? m k) (= (place-under m k) 0)) (store8 x 8 1))))
+(def (displaced k x) (let (m (load8 x 0)) (if (and (or (holds? m k) (and JS (some? (fact-of-both m (written-null k))))) (= (place-under m k) 0)) (store8 x 8 1))))
 (def (fixed-names? m)
   (and (not (some? (fact-of-both m ANY-KEY)))
        (let (x (fresh 16)) (store8 x 0 m) (store8 x 8 0) (each-name m displaced x) (= (load8 x 8) 0))))

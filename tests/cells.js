@@ -43,6 +43,8 @@ data = new Cell(36, data);
 data = new Cell(37, data);
 data = new Cell(38, data);
 data = new Cell(39, data);
+// Names under which nothing but null ever stands have a place as well.
+function emptied(c) { c.red = null; c.green = null; c.blue = null; c.north = null; c.south = null; c.east = null; c.west = null; c.upper = null; c.lower = null; c.inner = null; c.outer = null; c.early = null; c.late = null; return c; }
 function list() { var r = null; for (var i = arguments.length - 1; i >= 0; i--) r = new Cell(arguments[i], r); return r; }
 function first() { return arguments[0]; }
 function work(n) {
@@ -69,6 +71,7 @@ function work(n) {
     total += new Cell(i % 20, data).sum();
     total += new Cell(i % 21, null).sum();
     total += list(1, 2, i % 7).sum() + first(i % 3, data);
+    total += emptied(i % 2 ? data : new Cell(i, data)).sum();
     data.car = i % 5;
   }
   return total;
@@ -77,3 +80,4 @@ console.log(data.sum());
 console.log(work(3000));
 console.log(data.sum());
 console.log(list(new Other(4), 'x').car.only, list(new Other(4), 'x').cdr.car, first('text'), first());
+
