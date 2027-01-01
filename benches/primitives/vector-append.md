@@ -266,3 +266,33 @@ no-JIT from 329.81/426.87 to 333.81/430.87. More importantly, the slot hint
 was computed before the writes; raw writes, conversions, or collection can
 change the layout, so the earlier check does not prove that the slot is still
 valid. Keep the revalidation unless a stable-layout fact covers those effects.
+
+## A nonnegative length at a known slot
+
+On Linux x86-64 at `494d0549a0`, the known-slot arm of `push-at` read the
+length once as an integer `x`, then took `max(0, x)`. QC defines `max(a, b)`
+by testing `a < b`. Writing `max(x, 0)` asks whether the length is negative.
+When the length range starts at zero, mix can answer that question immediately.
+For either order the result is zero for negative inputs and at equality,
+and `x` for positive inputs. Only the constant changes position. The lookup,
+conversion and writes still run once in their original order.
+
+| Instructions per append | C | AOT | Default | No-JIT |
+| --- | ---: | ---: | ---: | ---: |
+| JavaScript before | 11.65 | 69.53 | 99.00 | 417.88 |
+| JavaScript after | 11.65 | 65.53 | 99.00 | 417.88 |
+| Lua both | 11.65 | 26.15 | 40.10 | 201.38 |
+
+The JS AOT probe shrank from 81,776 to 81,712 bytes. Its hot loop dropped
+the comparison against tagged zero. It still costs 5.62 times C. Lua AOT
+stayed at 68,640 bytes. Both Quench executables were 4,861,952 bytes.
+The two builds gave the same answers in every mode. A separate Node check
+also matched all three modes for negative, zero, positive, fractional and
+string lengths passed through single and multiple pushes and a pop.
+
+The measurements used the release QX and Quench built as in `tests/run.sh`,
+copied in that order into `target/round/shared/` before running
+`python3 benches/round.py --code --language js vector-append` and the Lua
+equivalent. The release Quench SHA-256 values were
+`05dd5a121d394b5ef8fed24573449b7757d880e99e3e8e56913caf7dd2cd2850` before and
+`e178b08c4dd87f71d094d5734786a50e34d53a944e7fbcc937707db3ec249ce6` after.
