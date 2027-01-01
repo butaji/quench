@@ -132,7 +132,7 @@ test "addition binds large constants without relaxing product or signed zero gua
 test "removing an audited entry preserves other plans and guest effects" {
     provide { Native, std.Unsafe } {
         for js in [false,true] {
-            let source = if js { "var x=3; print(x+1); print(x*2);" } else { "local x=3 print(x+1) print(x*2)" }
+            let source = if js { "function emit(x){print(x+1);print(x*2);} emit(3);" } else { "local function emit(x) print(x+1) print(x*2) end emit(3)" }
             let p = compile(source.clone(),js,false)?
             let audit = p.mix(true)
             let before = explain(p).split("\n")
@@ -160,5 +160,37 @@ test "a local update can resume its loop directly in either frontend" {
             assert plain == "66\n" && evaluate(source,js,false)? == plain
             assert evaluate(source,js,true)? == plain
         }
+    }
+}
+
+test "local facts feed later definitions and nested consumers without profiling" {
+    provide { Native, std.Unsafe } {
+        for js in [false,true] {
+            let src = if js { "var x=3;var y=x+2;var z=(y*x)-1;print(z);" }
+                      else { "local x=3 local y=x+2 local z=(y*x)-1 print(z)" }
+            let p = compile(src.clone(),js)?
+            for op in p.code { assert !(op is .Calc(_)) }
+            assert evaluate(src,js,false)? == "14\n"
+        }
+    }
+}
+
+test "a call, write or control-flow join invalidates a local fact" {
+    provide { Native, std.Unsafe } {
+        for js in [false,true] {
+            let src = if js { "function change(){x=8;} var x=1;change();var y=x+1;if(y){x=4;}var z=x+1;print(y);print(z);" }
+                      else { "local x=1 local function change() x=8 end x=1 change() local y=x+1 if y then x=4 end local z=x+1 print(y) print(z)" }
+            assert evaluate(src,js,true)? == "9\n5\n"
+        }
+    }
+}
+
+test "refining a local product respects JavaScript signed zero and Lua wraparound" {
+    let js = compile("var x=0;var y=x*(-1);",true)?
+    let found = false
+    for op in js.code { if op is .Push(v) && v == real(-0.0) { found = true } }
+    assert found
+    provide { Native, std.Unsafe } {
+        assert evaluate("local x=9223372036854775807 print(x+1)",false,false)? == "-9223372036854775808\n"
     }
 }

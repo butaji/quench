@@ -29,16 +29,16 @@ fn kernel(op: Binary) -> u64 {
     match op { .Add => 0, .Sub => 1, .Mul => 2, _ => { assert false; 0 } }
 }
 
-fn Tier.publish(mut t: Tier,p: Program) needs { Native, std.Unsafe } {
+// Observe only arithmetic that actually reached the unboxed path.
+// Later or unseen operators retain Blood's integer implementation.
+fn Tier.publish(mut t: Tier) needs { Native, std.Unsafe } {
+    if t.observed == 0 { return }
     t.enabled = false
     if !std.os.linux() || std.os.host_arch_raw() != .Some(.X86_64) { return }
     let bytes = Vec.new<u8>()
-    for trace in p.traces {
-        let .Value(.Scalar(a),_) = trace.plan else { continue }
-        if a.result != .Apply { continue }
-        let op = a.definition.operation
+    for op in [Binary.Add,Binary.Sub,Binary.Mul] {
         let k = kernel(op)
-        if t.offsets[k].is_some() { continue }
+        if (t.observed & (1u8 << k.to_u8())) == 0 { continue }
         t.offsets[k] = .Some(bytes.len())
         emit_native(mut bytes,op)
     }
@@ -88,6 +88,7 @@ fn VM.trace(mut m: VM,mut p: Program,frame: u64,ip: u64,trace: Trace) -> Option<
         .Fallback => m.binary(mut p,d.operation,left,right)?,
         .Return(result) => V.Num(result),
         .Apply(a,b) => {
+            if m.tier.enabled { m.tier.observed |= 1u8 << kernel(d.operation).to_u8() }
             if m.tier.address != 0 && m.tier.offsets[kernel(d.operation)] is .Some(offset) {
                 V.Num(Native.evaluate(m.tier.address+offset,a,b))
             } else { V.Num(integer_op(d.operation,a,b)) }

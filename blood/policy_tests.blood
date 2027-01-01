@@ -1,7 +1,7 @@
 namespace quench
 
 test "policy accepts only the full ordered mix decisions and applies atomically" {
-    let p = compile("local i=1 print(i+3,i-2)",false)?
+    let p = compile("local function emit(i) print(i+3,i-2) end emit(1)",false)?
     let all = explain(p)
     let rows = all.split("\n")
     assert rows.len() == 3

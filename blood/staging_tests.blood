@@ -189,3 +189,15 @@ test "the system projector agrees with tree specialization for changing evidence
         }
     }
 }
+
+test "unreached scalar plans and representation misses do not publish native code" {
+    provide { Native, std.Unsafe } {
+        let src = "local function unused(a) return a*a end local x=0.5 while x<4 do x=x+1 end print(x)"
+        let p = compile(src,false)?
+        assert explain(p).contains("Binary.Mul")
+        let m = init(mut p,[],0,true)?
+        let _ = run(mut m,mut p,0,0)?
+        assert m.tier.observed == 0 && m.tier.address == 0
+        assert m.output == "4.5\n"
+    }
+}

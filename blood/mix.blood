@@ -120,7 +120,9 @@ fn VM.empty_domain(m: VM,frame: u64,first: V,limit: u32,strict: bool) -> bool {
 // The entire decision is made before selecting the execution mechanism.
 // A failed proof leaves the normalized operation in place.
 fn Specializer.plan(mut c: Specializer,p: Program,i: u64) -> Decision {
-    if c.sweep_goal(p.code,i) is .Some(s) { return .Ready(.Indexed(s)) }
+    let op = p.code[i]
+    if !(op is .Load(_) | .Range(_) | .Push(.Num(_)) | .Calc(_)) { return .Residual }
+    if op is .Load(_) | .Range(_) && c.sweep_goal(p.code,i) is .Some(s) { return .Ready(.Indexed(s)) }
     if i+1 < p.code.len() && sink(p.code[i+1]) is .Local(slot) {
         let initial = requirement(p.code[i])
         if initial != .Blocked {

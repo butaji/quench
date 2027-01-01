@@ -103,18 +103,22 @@ fn Program.normalize(mut p: Program) {
 fn Program.compact(mut p: Program,joins: Vec<bool>,mut at: Vec<u64>) -> u64 {
     let read: u64 = 0
     let write: u64 = 0
+    let block: u64 = 0
     while read < p.code.len() {
+        if joins[read] { block = write }
         let site = at[read]
         at[read] = write
-        if destination(p.code,read,joins) is .Some(op) {
-            p.code[write] = op
-            read += 2
-            write += 1
+        if p.code[read] is .Calc(op) && p.refine(block,write,op) {
+            write -= 1
+            read += 1
             continue
         }
-        if named_read(p.code,read,joins) is .Some(op) {
+        let fused = destination(p.code,read,joins)
+        let size = if fused.is_some() { 2u64 } else { 3u64 }
+        if fused.is_none() { fused = named_read(p.code,read,joins) }
+        if fused is .Some(op) {
             p.code[write] = op
-            read += 3
+            read += size
             write += 1
             continue
         }
