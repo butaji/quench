@@ -253,6 +253,7 @@
       t))
 (closed (live-hear what v base)
   (if (= what F-WALKS) (const 0 INT)
+    (= what OF-ROW) (const (- (int (step-for-row (pointer (lo v)))) (table)) INT)
     (< what -1) (const (default-blocks what) INT)
     (= what F-ALIAS)
       (if (and (known v) (>= (lo v) (load8 FIRST-LUA 0)))

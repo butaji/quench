@@ -95,6 +95,16 @@ assert(fails("return 1//0", "attempt to divide by zero") and fails("return 1%0",
 assert(fails("return 'a' + 1", "attempt to add a 'string' with a 'number'") and fails("for i = 'a', 3 do end", "(number expected, got string)"))
 assert(fails("local a <const> = 5 return function() a = 6 end", "attempt to assign to const variable 'a'"))
 assert(fails("local a <foo> = 5", "unknown attribute 'foo'") and fails("(a) = 1", "syntax error near '='"))
+-- What the operand at fault is called follows from the rows in front of it
+for src, name in pairs{["return math.huge << 1"] = "number (field 'huge') has no integer representation", ["return 1 + none"] = "a nil value (global 'none')",
+  ["return 'a' .. none"] = "(global 'none')", ["return 'a' .. {}"] = "a table value", ["local t = {} return #t.x"] = "(field 'x')", ["local t, i = {}, 1 return -t[i]"] = "(field '?')",
+  ["return none.x.y"] = "(global 'none')", ["local t = {} t.x.y = 1"] = "(field 'x')", ["local t = {} return t.x[1]"] = "(field 'x')", ["none()"] = "(global 'none')",
+  ["local t = {} local r = t.x(1, 2, 3, 4, 5, 6) return r"] = "(field 'x')", ["local t = {} return t:x()"] = "(method 'x')", ["none(...)"] = "(global 'none')",
+  ["none(math.max(1))"] = "(global 'none')", ["return ('x')()"] = "a string value (constant 'x')", ["local t = {} return (t.x or t.y) + 1"] = "a nil value",
+  ["local t = {} if t.x then return 1 end return t.x + 1"] = "(field 'x')", ["return pcall(nil) or error(select(2, pcall(nil)), 0)"] = "attempt to call a nil value",
+  ["local function f(t) return t.x.y end for i = 1, 20000 do f{x = {}} end f{}"] = "(field 'x')", ["local function f(t) return t.x + 1 end for i = 1, 20000 do f{x = i} end f{}"] = "(field 'x')"} do
+  assert(fails(src, name), src)
+end
 assert(fails("return 1 2", "<eof> expected near '2'") and fails("break", "break outside loop at line 1"))
 -- Delimiters at every byte in a word, including an escaped quote and a partial close.
 for i = 0, 8 do
