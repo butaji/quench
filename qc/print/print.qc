@@ -318,12 +318,7 @@
           (if (or (< p 0) (& (>> (load8 STAYS-PUT 0) p) 1)) (go (+ i 1))
             (let (m (its-memory r))
               (no-register r)
-              (if (not (rec find (j (+ i 1))
-                         (if (= j n) 0
-                           (let (r2 (nth-alive j) p2 (if (= d r2) -1 (register-of r2)))
-                             (if (and (>= p2 0) (not (slp-paired? r)) (not (slp-paired? r2)) (pair-copy p m p2 (its-memory r2))) (do (no-register r2) 1)
-                               (find (+ j 1)))))))
-                (if (slp-paired? r) (copy-wide-place p m) (copy-place p m)))
+              (if (slp-paired? r) (copy-wide-place p m) (copy-place p m))
               (go (+ i 1)))))
         (made-at-place d RESULT)))))
 (rare (memory-only r) (let (p (register-of r)) (if (>= p 0) (do (if (slp-paired? r) (copy-wide-place p (its-memory r)) (copy-place p (its-memory r))) (no-register r)))))

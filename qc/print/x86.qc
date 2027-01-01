@@ -73,8 +73,6 @@
 (def (vrr map pp w op r v m) (do (vex map pp w r v m) (b op) (pair r m) (put-text)))
 (def (vrm pp op r base disp) (do (vex 1 pp 0 r 0 base) (b op) (memory-at r base disp) (put-text)))
 
-;; What lies in place `from` goes to place `to`; from memory to memory over rdx.
-(def (pair-copy to1 from1 to2 from2) 0)
 ;; 0 into place p and those behind it, N of them at most: how many. It takes the zero that `zero-made` puts in front of all.
 (def (zeros-at p n) (let (words (if (>= n 4) 4 (>= n 2) 2 0)) (do (if words (vrm (if (= words 4) 6 2) 0x7f FLOATS (place-base p) (disp-of p))) words)))
 (def (zero-made) (vrr 1 1 0 0xef FLOATS FLOATS FLOATS))
