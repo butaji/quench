@@ -22,9 +22,13 @@ Use a separate `--out` per experiment to retain results.
 | orbit, up to 50 escape steps | Mandelbrot | an early exit can observe the counter |
 | [pairs](pairs.md), 120 squared distances | NBody, Bounce, RayTrace | disjoint triples, invariant outer point, triangular bounds |
 | [ray-ball](ray-ball.md), sphere and plane hit distances | RayTrace | temporary vector lifetime, fixed field slots, direct intersection arithmetic |
+| [ray-nearest](ray-nearest.md), scalar sphere and plane tests with closest-hit selection | RayTrace | mixed hit formulas, miss filtering, loop-carried minimum |
 | search, one first-column choice | Queens, Permute | one more occupied column bounds recursive depth |
+| [board-lookup](board-occupancy.md), one candidate square | Queens | rows and two diagonal occupancy lists |
+| [board-restore](board-occupancy.md), one setter call | Queens | three independent occupancy fields are restored |
 | erase, global literal deletion | RegExp, Lua gsub | no captures or callbacks, output length equals input minus matches |
 | grid, 1,024 in-place stencil updates | Navier-Stokes | disjoint buffers, fixed stride, numeric cells, loop-carried left value |
+| [grid-copy](grid-copy.md), two 128 x 128 fields copied with boundary updates | Navier-Stokes | fixed stride, typed cells, writes to both fields |
 | advect, 16,384 backtraces and bilinear samples | Navier-Stokes | clamped coordinates, four fixed-stride corners, typed numeric values |
 | project, 16,384 cells over 20 pressure sweeps | Navier-Stokes | bounded grid indices, numeric fields, nonaliasing buffers |
 | prefix, repeated start and shifting search offset | Json, RegExp | each disagreement gives a new necessary byte, word reads must fit the candidate |
@@ -32,6 +36,7 @@ Use a separate `--out` per experiment to retain results.
 | [first-character](first-character.md), scan for a pattern's first byte | RegExp | fixed character, absent from 300-byte texts |
 | [splice](splice.md), slice and prefix at word boundaries | Splay, Json, RegExp | unaligned source, final word within bounds, fresh result |
 | sieve, fill and mark a varying interval | Sieve | growing list, then fixed bounds and boolean stores |
+| [vector-append, vector-growth, vector-fields, vector-read](vector-probes.md) | CD, DeltaBlue, Havlak; JSON's `Vector:append` uses `vector-growth` | combined append, explicit growth/copy, first/last index movement, dense element reads |
 | tree, 31 inserts and 64 searches | Splay, CD, Havlak, Storage, Earley-Boyer | common node layout, nullable children, common lifetime if no node escapes |
 
 These are partial matches. Tree omits rotations and graph joins. Scan omits
@@ -40,6 +45,10 @@ Carry exercises only small integer arithmetic. These probes never replace
 the complete benchmarks in the score.
 
 ## Reading the evidence
+
+The [loop form unboxing note](loop-form-unboxing.md) records a measured
+default-mode regression in a preheader optimization, its guarded correction,
+and the empty-loop trade-off.
 
 Clang builds each handwritten C loop at -O3 with FP contraction disabled.
 Sieve uses scalar marking because LLVM's scatter expansion raised retired

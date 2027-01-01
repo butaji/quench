@@ -8,6 +8,8 @@ Places eight queens, ten times.
 | --- | --- | --- |
 | Free places asked in three lists | `get_row_column` | `board-search` |
 | Mark, call itself, unmark | `place_queen` | `board-search` |
+| Three occupancy lists tested | `get_row_column` | `board-lookup` |
+| Occupancy fields set and restored | `place_queen` | `board-restore` |
 
 ## Numbers
 
