@@ -2130,7 +2130,7 @@
   (if JS (rec go (n (load8 FIRST-LUA 0)) (if (< n (made)) (let (mark (load8 OWN-AT 0)) (do (products-told (fn n) (reads-later (fn n))) (store8 OWN-AT 0 mark) (go (+ n 1)))))))
   (thresholds)
   (let (kept (load8 OWN-AT 0) g (loadv ROOTS R-GLOBALS) initial (made))
-    (store8 WITNESS 0 witness) (store8 HEARD 0 heard) (store8 EITHER 0 either) (store8 WHOSE-NAME 0 whose-name) (store8 OF-KIND 0 of-kind) (store8 APART-OBJ 0 objects-apart)
+    (store8 WITNESS 0 witness) (store8 HEARD 0 heard) (store8 EITHER 0 either) (store8 ONE-NUMBER 0 JS) (store8 WHOSE-NAME 0 whose-name) (store8 OF-KIND 0 of-kind) (store8 APART-OBJ 0 objects-apart)
     (store8 OF-TEXTS 0 (table-id (loadv ROOTS R-STRINGS)))
     (store8 SEARCH-WORK 0 0)
     ;; Finish every proof. Price a restart before changing any call target.

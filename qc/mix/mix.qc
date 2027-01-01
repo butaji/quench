@@ -1080,12 +1080,12 @@
 (def (first-change c) (if (load4 c 4) 0 (do (store4 c 4 1) 1)))
 (rare (unmark p n stride)
   (rec go (i 0) (if (< i n) (do (store4 (load8 (+ p (* i stride)) 0) 4 0) (go (+ i 1))))))
-(def ITEM 64)
+(def ITEM 72)
 (def VALUE-OF 64)
 (def WAY 40)
 (def (new-item g cell of)
   (let (e (on-ways ITEM))
-    (store8 e 0 cell) (store8 e 8 of) (store8 e 16 (fresh-register of 4)) (store8 e 32 0) (store8 e 40 (load8 g 40)) (store8 e 48 0) (store8 e 56 0) (store8 g 40 e) e))
+    (store8 e 0 cell) (store8 e 8 of) (store8 e 16 (fresh-register of 4)) (store8 e 32 0) (store8 e 40 (load8 g 40)) (store8 e 48 0) (store8 e 56 0) (store8 e 64 0) (store8 g 40 e) e))
 (def (item-of g cell of)
   (rec go (e (load8 g 40))
     (if (not e) (new-item g cell of) (= (load8 e 0) cell) e (go (load8 e 40)))))
@@ -1107,9 +1107,9 @@
 (def (forms-meet? a b)
   (let (x (- (load8 a 8) 1) y (- (load8 b 8) 1) constant (same-always? a x))
     (if (= constant (same-always? b y)) (or constant (load8 PROVING 0) (not (or (is-lost? a b) (is-lost? b a))))
-        (let (f (form-of x) g (load8 (load8 b 0) 32)) (or (= f g) (and (< f 1) (< g 1)))))))
+        (let (f (form-of x) e (load8 b 0) g (load8 e 32)) (or (= f g) (and (< f 1) (< g 1)) (and (load8 ONE-NUMBER 0) (> f 0) (> g 0) (if (load8 e 64) (and (not constant) (= (plain-kind f) NUM)) (and (whole-known x) (= (plain-kind g) NUM)))))))))
 (def (is-lost? a b) (and (>= (load8 a 16) (- -1 BELOW-TAG)) (< (load8 a 24) 0) (< (load8 b 16) 0) (> (load8 b 24) BELOW-TAG)))
-(def (same-always? v x) (if (formed x) (known (made-a x)) (= (load8 v 16) (load8 v 24))))
+(def (same-always? v x) (if (formed x) (known (made-a x)) v (= (load8 v 16) (load8 v 24)) (known x)))
 (rare (same-step k a b i bound split-val)
   (or (= i (load8 k 32))
     (let (at (* VALUE-OF i) x (load8 (+ a at) 16) y (load8 (+ b at) 16) known-x (= x (load8 (+ a at) 24)) known-y (= y (load8 (+ b at) 24)) of (load8 (join-item k i) 8))
@@ -1187,16 +1187,27 @@
 (def (value-is! v w)
   (let (x (if w (simple (worked-out (- w 1))) 0))
     (store8 v 0 0) (store8 v 8 (if w (+ x 1) 0)) (store8 v 16 (if w (lo x) 0)) (store8 v 24 (if w (hi x) 0)) (store8 v 32 0) (store8 v 56 (if w (seen-what x) 0))))
+;; Where a language has one kind of number, a whole number that is known is a fraction too: a way that brings it and one that brings a fraction bring
+;; the same form. Until a whole number comes that isn't known, such ways put both down, and the fraction in register 64 of the item.
+(def (whole-known x) (let (h (if (and (known x) (= (kind x) VAL)) (form-of x) 0) n (if (> h 0) (plain x h) 0)) (if (and n (= (kind (- n 1)) INT) (u< (+ (lo (- n 1)) (<< 1 53)) (<< 1 54))) n 0)))
+(def (as-fraction-too n) (if (= (kind (- n 1)) INT) (+ (const (calc 48 (lo (- n 1)) 0) NUM) 1) n))
+(rare (fraction-too x e)
+  (let (n (whole-known x) first (= (load8 e 32) 0) g (form-for NUM))
+    (if n (do (if first (store8 e 64 (fresh-register NUM 4)))
+              (if (load8 e 64) (put 1 (load8 e 64) (- (as-fraction-too n) 1) 0)))
+        (load8 e 64) (do (if (and (not (same-always? 0 x)) (plain x g)) (do (store8 e 32 g) (store8 e 24 (load8 e 64)))) (store8 e 64 0))
+        0)))
 ;; Brings value v to item e: the value itself, and its plain number as long as all have one. What nobody reads there goes when the function is done.
 (def (brought v e)
   (store8 v 0 e)
   (if (load8 v 8)
     (let (x (- (load8 v 8) 1) j (load8 e 16))
       (example-from j x)   ; that of the way that comes first
+      (if (and (load8 ONE-NUMBER 0) (= (load4 e 8) VAL)) (fraction-too x e))
       (if (and (= (load8 e 32) 0) (= (load4 e 8) VAL))
         (let (g (form-of x)) (store8 e 32 g) (if (> g 0) (store8 e 24 (fresh-register (plain-kind g) 4)))))
       (if (> (load8 e 32) 0)
-        (let (n (plain x (load8 e 32)))
+        (let (p (plain x (load8 e 32)) w (if (or p (not (load8 ONE-NUMBER 0)) (!= (plain-kind (load8 e 32)) NUM)) p (whole-known x)) n (if w (if p p (as-fraction-too w)) 0))
           (if n (do (put 1 (load8 e 24) (- n 1) 0) (example-from (load8 e 24) (- n 1)) (store8 v 32 n) (store8 v 40 (lo (- n 1))) (store8 v 48 (hi (- n 1)))) (store8 e 32 -1))))
       (let (y (if (and (formed x) (written-reg x)) (- (written-reg x) 1) x))
         (if (formed y) (put (made-b y) j (made-a y) 0) (!= y j) (put 1 j y 0))))))
@@ -1467,7 +1478,8 @@
   (let (x (load8 e 56))
     (rec go (v (load8 e 48) none 0 kinds 1 room 0 one -1 what NOT-SEEN lo HIGHEST hi LOWEST plo HIGHEST phi LOWEST kz -1 ko -1)
       (if v
-        (let (r (load8 v 8) vl (load8 v 16) vh (load8 v 24))
+        (let (r (load8 v 8) vl (load8 v 16) vh (load8 v 24) n (load8 v 32)
+              bare (if (and (load8 ONE-NUMBER 0) n (!= (kind (- n 1)) (kind (load8 e 24)))) (lo (- (as-fraction-too n) 1)) 0))
           (go (load8 v 0)
               (or none (= r 0))
               (and kinds (load8 v 32) 1)
@@ -1475,7 +1487,7 @@
               (if (or (!= vl vh) (not one)) 0 (or (= vl 0) (= vl one)) one (= one -1) vl 0)
               (what-both what (load8 v 56))
               (min lo vl) (max hi vh)
-              (min plo (load8 v 40)) (max phi (load8 v 48))
+              (min plo (if bare bare (load8 v 40))) (max phi (if bare bare (load8 v 48)))
               (if r (& kz (known-zeros (- r 1))) 0)
               (if r (& ko (known-ones (- r 1))) 0)))
         (if none (note! cell 0)
@@ -2219,6 +2231,7 @@
 (room HEARD 8)
 (room WHOSE-NAME 8)   ; which object a constant is, for whoever knows objects one by one
 (room EITHER 8)            ; what object it is if it is one of two
+(room ONE-NUMBER 8)        ; whether a whole number and the fraction of the same size are one value
 (room OF-KIND 8)           ; and if it is of this kind
 (def NEVER -2)             ; no way leads behind that row
 (room RESULT-WHAT 8)
