@@ -32,7 +32,7 @@
 (def (each-with n once)
   (let (f (fn n))
     (if (and (= (load4 f 44) 2) (record-needed n) (call once n))
-      (rec go (i 0) (if (< i (fn-count f)) (let (g (callee (row-at (fn-rows f) i))) (do (if (and g (or (not (rare g)) (& (fn-notes (fn g)) LATE))) (each-with g once)) (go (+ i 1)))))))))
+      (rec go (i 0) (if (< i (fn-count f)) (let (g (callee (row-at (fn-rows f) i))) (do (if (and g (or (not (rare g)) (opens-seldom? g))) (each-with g once)) (go (+ i 1)))))))))
 (def (each-flagged flag other once)
   (rec go (n FIRST-OWN) (if (< n (made)) (do (if (and (& (load4 (fn n) 32) flag) (= (& (load4 (fn n) 32) OF-OTHER) other)) (each-with n once)) (go (+ n 1))))))
 (rare (each-open once)

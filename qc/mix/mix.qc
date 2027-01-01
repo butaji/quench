@@ -321,7 +321,10 @@
     (and (= op 24) (= (made-op b) 30))
       (let (x (made-a b) y (made-b b) k (if (known x) x y) s (if (known x) y x))
         (if (and (known k) (sign-of? s a) (>= (lo a) (- 0 (lo k))) (> (lo k) 0)) (in-bounds 0 (max (hi a) (- (lo k) 1)))))))
-(def (sign-of? s a) (and (= (made-op s) 35) (= (made-a s) a) (is (made-b s) 63)))
+;; What is not below 0 takes the sign of s by m ^ s.
+(def (sign-of? s a)
+  (and (= (made-op s) 35) (is (made-b s) 63)
+       (or (= (made-a s) a) (and (= (made-op a) 32) (or (and (= (made-b a) s) (>= (lo (made-a a)) 0)) (and (= (made-a a) s) (>= (lo (made-b a)) 0)))))))
 (def (in-bounds l h) (both (max l (load8 LOW 0)) (min h (load8 HIGH 0))))
 
 (def ONE-OR-NIL 64)     ; made by a join: it is the word a or 0
@@ -2485,7 +2488,8 @@
 (def (another? previous k x)
   (let (v (value-of previous k) s (being v)) (or (and (known x) (known v) (u< (lo x) (lo v))) (and (= k 0) (> s 0) (> (being x) 0) (!= s (being x))))))
 (def (tells any k x) (known x))
-(def (untold? any k x) (or (not (known x)) (= (kind x) VAL)))
+;; A value that is no address is a number like others.
+(def (untold? any k x) (or (not (known x)) (and (= (kind x) VAL) (>= (lo x) 4096) (< (lo x) (<< 1 48)))))
 (def (some-argument c p previous) (rec go (k 0) (and (< k (call-n c)) (or (call p previous k (given-in c k)) (go (+ k 1))))))
 ;; OPENING. Charge the operations left by nested calls. Only a call opened with better facts
 ;; counts as at most one operation in its caller. Mandatory unfolding keeps its full cost.
@@ -2543,6 +2547,7 @@
 ;; NEEDED: the witness gives 1 for an operation that the facts say more of than the one in the runtime can know. That one, and what it calls until the
 ;; language has been asked for it, has to be opened: if there is no room left for it, then there is none for what is open around it.
 (given NEEDED 8)
+(given REPLACED 8)       ; where the rows lie that nobody needs once this walk is over: its own take their place
 ;; Beside that it gives twice the register with the result, + 2, where all that the operation does is to give one object: then nothing is left to open.
 ;; Which form does an object have (core/run.qc)? Only a finished program can tell; for all others there is one. What stands behind that question costs
 ;; nothing, so that the others get the same code as without it.
@@ -2574,13 +2579,13 @@
 (closed (call-made t i g c to end)
   (let (entered (enters-bound? t c g) shift (!= entered 0) f (fn (if entered (load8 RUNS-BOUND 0) g)) last (call-last c)
         ;; What only works with numbers that are all known has an answer, be it seldom called or long: it is worked out here, or it stays a call.
-        sum (and (not entered) (works-out? g) (call-n c) (not (& (fn-notes f) TOLD-OF)) (load8 BOUND 0) (= (some-argument c untold? 0) 0))
+        sum (and (not entered) (works-out? g) (call-n c) (not (& (fn-notes f) TOLD-OF)) (or (load8 BOUND 0) (load8 REPLACED 0)) (= (some-argument c untold? 0) 0))
         key (+ (call-key t i g) sum) seldom (and (not sum) (stays-closed? t g f))
         ;; The facts of one that stays closed are not even read: they lie far from those that are opened.
         facts (if entered 1 (or (not (fn-facts f)) (and seldom (not (load8 t 40)))) 0 (call-facts t c f)) static (= facts 2) needed (load8 NEEDED 0) must (and (load8 t 48) (if (load8 BY-PLACE 0) (& (fn-notes f) AT-PLACE) (some-argument c tells 0))))
     (if (and last (= f (act-fn t)) (load8 t 32)) (do (self-again t c) 0)
       (or (not (fn-rows f)) (not (fn-facts f)) (leaves t g 2) seldom (and (load8 BY-PLACE 0) (not (& (fn-notes f) AT-PLACE)))
-          (and (not entered) (not (load8 BOUND 0)) (if (load8 OPENING 0) (not (or (part? g) (and (& (load4 f 32) ASKS) (or (not (& (load4 f 32) ASKS-FORM)) (& (fn-notes (act-fn (root t))) FAMILY) (& (load4 (act-fn (root t)) 32) ASKS-FORM))))) (part? g)))
+          (and (not entered) (not sum) (not (load8 BOUND 0)) (if (load8 OPENING 0) (not (or (part? g) (and (& (load4 f 32) ASKS) (or (not (& (load4 f 32) ASKS-FORM)) (& (fn-notes (act-fn (root t))) FAMILY) (& (load4 (act-fn (root t)) 32) ASKS-FORM))))) (part? g)))
           (and (not static) (not needed) (or (= (load8 (closed-at key) 0) key) (and (load8 OPENING 0) (not (part? g)) (not (has-room)))))
           (and (not entered) (not needed) (not (and must (load8 BY-PLACE 0)))
                (let (previous (on-the-way t f))
@@ -2760,7 +2765,6 @@
     (residual f out 1 value)
     (mix-cost 3 n out) n))
 ;; With no destination the walk ends at its result facts.
-(given REPLACED 8)       ; where the rows lie that nobody needs once this walk is over: its own take their place
 (given UNREAD-ARGS 65536)
 (def (strip-unread-in rows count self-n self-alt own-mask)
   (rec go (i 0)
@@ -3098,7 +3102,7 @@
           (rec go (i 0 ch 0)
             (if (>= i n) ch
               (let (r (row i) op (row-op r))
-                (go (+ i 1) (if (or (= op 1) (= op 54)) (or ch (float-move-step r ok seen)) ch))))))
+                (go (+ i 1) (if (or (= op 1) (= op 54)) (or (float-move-step r ok seen) ch) ch))))))
       (if changed (if (< round 8) (prop (+ round 1)) (if clear-on-lim (clear-bytes (pointer ok) nregs)))))))
 (closed (float-moves params)
   (let (n (rows) nregs (load8 REGISTERS 0) mark (load8 SPACE-AT 0))

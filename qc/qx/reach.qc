@@ -110,16 +110,18 @@
       (if new (do (store8 b 8 1) (store2 (+ SEEN-BLOCKS (* 2 (load8 SEEN-COUNT 0))) 0 n) (store8 SEEN-COUNT 0 (+ (load8 SEEN-COUNT 0) 1))))
       (store8 (+ PLACES (* 8 n)) 0 b)
       (if new (do (block-cost (if (= b fresh) 9 6) n b) (each-need b visit-need)))))
+;; A rare one that mix opens all the same: an `ahead`, or one that only works with numbers, where those are known.
+(def (opens-seldom? g) (or (& (fn-notes (fn g)) LATE) (works-out? g)))
 ;; A machine call needs code. Only a function passed to mix and its open callees need rows.
 (def (visit-open n)
   (visit-now n)
   ;; Until blocks-kept assigns offsets, 1 marks closed and 2 marks open.
   (let (f (fn n))
-    (if (not (load4 f 44)) (do (store4 f 44 1) (if (open-block f) (do (store4 f 44 2) (visit-rows f 0)))))))
+    (if (not (load4 f 44)) (do (store4 f 44 1) (if (or (open-block f) (works-out? n)) (do (store4 f 44 2) (visit-rows f 0)))))))
 (def (visit-rows f i)
   (if (< i (fn-count f))
     (let (g (callee (row-at (fn-rows f) i)))
-      (if g (if (or (and (rare g) (not (& (fn-notes (fn g)) LATE))) (& (load4 (fn g) 32) CLOSED)) (visit g) (visit-open g)))
+      (if g (if (or (and (rare g) (not (opens-seldom? g))) (& (load4 (fn g) 32) CLOSED)) (visit g) (visit-open g)))
       (visit-rows f (+ i 1)))))
 (def (seen-number i) (load2 (+ SEEN-BLOCKS (* 2 i)) 0))
 (def (seen-block i) (reached-block (seen-number i)))

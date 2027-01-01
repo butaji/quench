@@ -1288,6 +1288,16 @@
                   same (if (= c r) 0 (and t (= (row-op t) 36) (= (row-a t) r) (fixed (row-b t)) (= (constant-of (row-b t)) 0)) 1 2)
                   place (row-place (its-row open)) way (case op 2 0 3 1 (if (= place k) 2 (stops (- k 1)) 0 (stops (- place 1)) 1 2)))
               (if (and (< same 2) (< way 2)) (^ same way) (go (- open 1) (- n 1))))))))))
+;; The way that starts at row k knows how the comparison of its `if` with a constant ended: that bounds what was compared.
+(rare (way-tells k)
+  (let (open (if (= (its-op k) 2) k (opener (row-place (its-row k)))) c (if (= (its-op open) 2) (row-a (its-row open)) NONE)
+        at (if (= c NONE) -1 (made-row c)) r (if (>= at 0) (its-row at) 0) yes (= open k))
+    (if (and (>= at 0) (whole-test (row-op r)) (made-once c) (fixed (row-b r)) (not (fixed (row-a r))) (made-once (row-a r)) (not (knows (row-a r))))
+      (let (a (row-a r) v (constant-of (row-b r)))
+        (case (row-op r)
+          36 (if yes (know a a v v))
+          37 (if (not yes) (know a a v HIGHEST) (> v LOWEST) (know a a LOWEST (- v 1)))
+          (if (!= yes (>= v 0)) 0 yes (if (> v 0) (know a a 0 (- v 1))) (know a a v -1)))))))
 ;; The start of the way that is taken for sure by whoever comes from row i to row j, or 0. PASSED: the rows on the way there. TESTED: the two
 ;; ways are open, and this comparison, made in front of j, tells them apart; else NONE.
 (room TESTED 8)
@@ -1309,6 +1319,7 @@
         (store8 KNOWS-COUNT 0 0)
         (let (from (rec go (k i) (if (and (<= (- i k) PROOF-LIMIT) (>= k 0) (u< (its-op k) 2)) (go (- k 1)) k))
               c (if (and (>= from 0) (= (its-op from) 2)) (load8 (known-of (row-a (its-row from)) 4) 8) NONE))
+          (if (and (>= from 0) (u< (- (its-op from) 2) 2)) (way-tells from))
           (rec go (k (+ from 1)) (if (and (<= k i) (<= (load8 KNOWS-COUNT 0) PROOF-LIMIT)) (do (work-out k 4) (go (+ k 1)))))
           (rec go (j j n 0 to 0)
             (let (r (its-row j) op (if (or (= n 32) (> (load8 KNOWS-COUNT 0) PROOF-LIMIT) (>= j cnt)) 8 (row-op r)))

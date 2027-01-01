@@ -408,10 +408,10 @@
 (closed (op-verb k) val (let (m (str-text (op-name k))) (str-part m 2 (- (str-len m) 2))))
 (def (power-of-two? b) (and (> b 0) (= (& b (- b 1)) 0)))
 ;; Both round down. By a number above 0 nothing is asked about the numbers, as that would be a guess each time: with s the sign of a, 0 or -1, a ^ s is a or -1 - a,
-;; which is never below 0, and so is its quotient.
+;; which is never below 0, and so are its quotient and its rest.
 (def (mod-of a b)
   (if (power-of-two? b) (& a (- b 1))
-    (> b 0) (let (r (% a b)) (+ r (& b (>>> r 63))))
+    (> b 0) (let (s (>>> a 63)) (+ (^ (% (^ a s) b) s) (& b s)))
     (let (r (% a b)) (if (> r 0) (+ r b) r))))
 (def (idiv-of a b)
   (if (power-of-two? b) (>>> a (ctz b))
