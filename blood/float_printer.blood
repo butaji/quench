@@ -1,15 +1,20 @@
 namespace quench
 
+// A packed cell cannot hold a float. Resolve each expanded receiver once.
+// No guest calls or layout mutations intervene between proofs and writeback.
 fn DoublePlan.source(p: DoublePlan,start: u64) -> str fails { Unsupported } {
     let out = "fn doubles$start(mut m: VM,frame: u64) -> bool {\n"
     for n in p.objects {
         out.push("let .Obj(o$n) = m.frames[frame].locals[$n] else { return false }\n")
-        if p.js { out.push("if !m.heap.kind(o$n).ordinary() { return false }\n") }
+        out.push("let .Full(p$n) = m.heap.cell(o$n) else { return false }\n")
+        out.push("let l$n = m.heap.expanded[p$n].header.layout()\n")
+        if p.js { out.push("if !m.heap.expanded[p$n].header.kind().ordinary() { return false }\n") }
     }
     for (a,b) in p.distinct { out.push("if o$a == o$b { return false }\n") }
     for i in 0..p.nodes.len() {
         if p.nodes[i] is .Input(.Field(n,k)) {
-            out.push("let .Some(.Float(b$i)) = m.name_at(o$n,$k) else { return false }\n")
+            out.push("let .Some(s${n}_$k) = m.layouts[l$n].lookup($k) else { return false }\n")
+            out.push("let .Float(b$i) = m.heap.expanded[p$n].values.read(s${n}_$k) else { return false }\n")
         } else if p.nodes[i] is .Input(.Local(n)) {
             out.push("let .Float(b$i) = m.frames[frame].locals[$n] else { return false }\n")
         }
@@ -28,7 +33,7 @@ fn DoublePlan.source(p: DoublePlan,start: u64) -> str fails { Unsupported } {
     }
     for (dest,t) in p.outputs {
         if dest is .Local(n) { out.push("m.frames[frame].locals[$n] = real(d$t)\n") }
-        if dest is .Field(n,k) { out.push("m.store_name(o$n,$k,real(d$t))\n") }
+        if dest is .Field(n,k) { out.push("m.heap.expanded[p$n].values.store(s${n}_$k,real(d$t))\n") }
     }
     out.push("true\n}\n")
     out

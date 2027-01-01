@@ -11,7 +11,7 @@ test "numeric residuals reuse typed loads and keep ordered fallback in both lang
             let out = print_run(compile(src.clone(),js)?)
             assert out.contains("fn doubles")
             assert out.contains("if !doubles")
-            assert out.contains("m.name_at(")
+            assert out.contains(".values.read(")
             assert out.contains(".ordinary()") == js
             assert evaluate(src.clone(),js,false)? == evaluate(src,js,true)?
         }
@@ -23,7 +23,8 @@ test "writes require proven own fields and a distinct receiver guard" {
         let src = "local function f(a,b,s) a.x=a.x+b.y*s a.y=a.y+b.x*s a.z=a.z+b.z*s return a.y end local t={x=1.5,y=2.5,z=3.5} print(f(t,t,2.0))"
         let out = print_run(compile(src.clone(),false)?)
         assert out.contains(" == o")
-        assert out.contains("m.store_name(")
+        assert out.contains(".values.store(")
+        assert !out.contains("m.store_name(")
         assert evaluate(src,false,true)? == "15.5\n"
         let missing = "local function f(a,b) a.x=b.y*b.y+b.z*b.z end"
         assert !print_run(compile(missing,false)?).contains("fn doubles")
@@ -66,8 +67,25 @@ test "overwritten arithmetic drops its result and keeps its field proof" {
         .Push(real(2.5f64)),.Store(d)] }
     let plan = double_plan(p,0,p.code.len())?
     let out = plan.source(0)?
-    assert out.contains("m.name_at(")
+    assert out.contains(".values.read(")
     assert !out.contains(" * ")
     assert plan.outputs.len() == 1
     assert plan.nodes[plan.outputs[0].1] == .Bits(2.5f64.to_bits())
+}
+
+test "each receiver and field resolves once across read modify write" {
+    let a = Slot { depth: 0,index: 2 }
+    let b = Slot { depth: 0,index: 3 }
+    let p = Program { js: false,code: [
+        .Load(a),.Named(a,42),.Named(b,42),.Calc(.Add),.Put(42,.Neither),
+        .Load(a),.Named(a,42),.Named(b,42),.Calc(.Mul),.Put(42,.Neither),
+        .Load(a),.Named(a,43),.Named(a,42),.Calc(.Sub),.Put(43,.Neither)
+    ] }
+    let plan = double_plan(p,0,p.code.len())?
+    let out = plan.source(0)?
+    assert out.split(".header.layout()").len() == 3
+    assert out.split(".lookup(").len() == 4
+    assert out.split(".values.store(").len() == 3
+    assert out.contains(".values.read(s2_42)")
+    assert out.contains(".values.store(s2_42,")
 }
