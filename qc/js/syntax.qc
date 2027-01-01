@@ -420,7 +420,7 @@
 (def (js-i32 x) (>>> (<< x 32) 32))
 (rare (all-white? (s val)) (rec go (i 0) (or (= i (str-len s)) (and (white (str-byte s i)) (go (+ i 1))))))
 (def (js-number (x val)) val
-  (if (int? x) x (float? x) (num-val (num-of x))
+  (if (int? x) x (float? x) (num-val (num-of x)) (boxed? x) (num-val (to-num x))
     (let (n (if (str? x) (text-number x) (val 0)))
       (if n n (= x TRUE) (int-word 1) (or (= x FALSE) (and (str? x) (all-white? x))) (int-word 0) (num-val (num F-NAN))))))
 (rare (js-integer-other (x val))
