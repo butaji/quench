@@ -480,11 +480,12 @@
     (if listed TAKES-LIST (+ n 1))))
 (closed (unpack l first n)
   (let (mark (g F-FREE)) (rec go (i 0) (if (< i n) (do (emit lua-pick (+ first i) l (plain-constant i)) (s F-FREE mark) (go (+ i 1)))))))
-;; The rows of functions lie apart from the program's memory: a finished program doesn't need them.
+;; The rows of functions lie apart from the program's memory: a finished program doesn't need them. So much room is for that memory, its code included.
+(def BEFORE-ROWS (<< 1 26))
 (room ROWS-AT 8)
 ;; A restarted parse discards the functions and their row storage together.
 (def (rewind-functions first mark) (store8 (fn 0) 0 first) (store8 ROWS-AT 0 mark))
-(def (row-room n) (let (at (load8 ROWS-AT 0)) (do (store8 ROWS-AT 0 (+ at n)) (+ (functions) (<< 1 24) at))))
+(def (row-room n) (let (at (load8 ROWS-AT 0)) (do (store8 ROWS-AT 0 (+ at n)) (+ (functions) BEFORE-ROWS at))))
 ;; Tells the interpreter which values end where, in rows that say nothing else. The end of an `if` or loop names A registers, from its place behind
 ;; that row on: written inside, or tested there, and not read behind it. Behind them come those that the next round of a loop doesn't read: A of its row.
 (closed (tell-ends f scratch first)

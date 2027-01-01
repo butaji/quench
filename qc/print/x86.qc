@@ -62,6 +62,7 @@
         (if (= v 0) (do (rex 0 r r) (b 0x33) (pair r r))
           (= (>> v 32) 0) (do (rex 0 0 r) (b (+ 0xb8 (& r 7))) (b4 v))
           (word-4 v) (do (rex 1 0 r) (b 0xc7) (pair 0 r) (b4 v))
+          (and (keeps-half) (word-4 (- v (kept-half)))) (do (rex 1 r KEEPS-HALF) (b 0x8d) (memory-at r KEEPS-HALF (- v (kept-half))))
           (do (rex 1 0 r) (b (+ 0xb8 (& r 7))) (waits TO-WHOLE v 0) (b8 v)))
         (put-text)))))
 ;; VEX: map 1 (0x0f) 2 (0x0f38) 3 (0x0f3a); pp 0 none 1 66 2 f3 3 f2
@@ -202,6 +203,7 @@
 (def (print-throw r)
   (do (all-die)
       (b 0xc3) (put-text)
+      (half-again)
       (rm 1 0x8b RSP RDX 16)
       (lea-far RDX TO-ADDRESS (table))
       (passed-over (row-a r) RAX 0)))
@@ -229,7 +231,7 @@
         ;; x - 1 u< -1 - kept is kept u< x + kept.
         (and (= op 38) (fixed b) (= (constant-of b) (- -1 (kept-constant))) (one-less? a i))
           (let (x (row-a (its-row (sum-of a i))) p (place-once x i)) (rr 0x3b KEEPS-CONSTANT RAX) (lea-sum RAX p KEEPS-CONSTANT 0) (ready x p RAX))
-        (and (fixed b) (not (is-kept (constant-of b)))) (let (p (place-once a i)) (with-word 0x3b p (constant-of b)) (ready a p RAX))
+        (and (fixed b) (< (fixed-reg (constant-of b)) 0)) (let (p (place-once a i)) (with-word 0x3b p (constant-of b)) (ready a p RAX))
         (>= (read-here b i) 0) (let (p (find-place a RDX -1 0 0)) (address-of (read-here b i) i (bit-of a)) (mem 1 0x3b p 0) (put-text) (address-ready) (ready a p RDX))
         (let (p (find-place a RAX -1 0 0) q (find-place b RDX -1 0 (bit-of a))) (rr 0x3b p q) (ready a p RAX) (ready b q RDX)))
     (let (over (!= op 45) x (if over b a) y (if over a b) p (float-place x FLOATS -1 0 0 i) q (float-place y (+ FLOATS 1) -1 0 (bit-of x) i))
@@ -251,9 +253,15 @@
 (def SPARE-WORDS 0x3008)
 ;; This register always holds the program's AT-HAND, (fn 0) 24.
 (def KEEPS-CONSTANT 14)
+;; And this one half of it in functions that keep it (see print.qc): the value 0 of Lua and JavaScript, what each whole number and its value differ by.
+(def KEEPS-HALF 13)
+(def HALF-BIT (<< 1 KEEPS-HALF))
+(def (half-again) (do (shift 7 KEEPS-HALF 1) (rr 0x8b KEEPS-HALF KEEPS-CONSTANT)))
+(def (is-half v) (and (= v (kept-half)) (keeps-half)))
+(def (kept-half) (>>> (kept-constant) 1))
 (def (cheap-constant v) (u< (if (< v 0) (- 0 v) v) 2147483648))
 (def (cheap-image v) (near v))
-(def (fixed-reg v) (if (is-kept v) KEEPS-CONSTANT -1))
+(def (fixed-reg v) (if (is-kept v) KEEPS-CONSTANT (is-half v) KEEPS-HALF -1))
 (def (is-kept v) (= v (kept-constant)))
 ;; Are all of the highest bits of a word set? That is one comparison with the lowest such word.
 (def (highest-bits op r i)
@@ -323,7 +331,8 @@
               (do (ri (number-form op) to k) (copy-place to p)))
             (ready a p RAX))
         (if (and (= op 30) (fixed b) (is-kept (^ k -1))) (do (vrr 2 0 1 0xf2 to KEEPS-CONSTANT p) (ready a p RAX))
-        (and (fixed b) (!= p KEEPS-CONSTANT) (not (is-kept k)))
+        (and (u< (- op 24) 2) (fixed b) (is-half (if (= op 24) (- 0 k) k))) (do (rr 0x2b to KEEPS-HALF) (copy-place to p) (ready a p RAX))
+        (and (fixed b) (!= p KEEPS-CONSTANT) (< (fixed-reg k) 0))
           (do (if (address-off? op b) (with-word (whole-code (^ op 1)) to (- 0 k)) (with-word (whole-code op) to k)) (copy-place to p) (ready a p RAX))
         (and (= op 30) (>= (byte-here b a i) 0)) (do (byte-with 0x22 to (byte-here b a i) i) (copy-place to p) (ready a p RAX))
         (let (times (if (= op 24) (times-of b i) -1) r (its-row times) b (if (>= times 0) (come-from (row-a r) i) b) q (find-place b RDX -1 (bit to) (bit-of a)))

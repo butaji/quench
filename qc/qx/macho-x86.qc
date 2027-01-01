@@ -79,6 +79,7 @@
               ;; Set QC registers and call main.
               (sb 0x49) (sb 0xbf) (sb8 (+ at VALUES-AT))       ; mov r15, values stack
               (sb 0x49) (sb 0xbe) (sb8 (kept-constant))        ; mov r14, kept constant
+              (sb 0x4d) (sb 0x89) (sb 0xf5) (sb 0x49) (sb 0xd1) (sb 0xfd) ; mov r13, r14; sar r13, 1
               (sb 0xc4) (sb 0x41) (sb 0xf9) (sb 0x6e) (sb 0xfe) ; vmovq xmm15, r14
               (sb 0xc4) (sb 0x41) (sb 0x7b) (sb 0x12) (sb 0xff) ; vmovddup xmm15, xmm15
               (sb 0x4c) (sb 0x89) (sb 0xe7)                    ; mov rdi, r12

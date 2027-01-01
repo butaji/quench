@@ -18,7 +18,7 @@
       (and (< i (fn-params f))
         (let (p (+ (fn-facts f) (* i FACT)) b (param-range f i))
           (or (and (fact-uses p) (!= (fact-lo b) (fact-hi b))) (go (+ i 1))))))))
-(def (gone-rows f) (do (store8 f 0 0) (store8 f 8 0) (store8 f 16 0) (store4 f 32 (& (load4 f 32) (| KEEPS-LAYOUTS PURE-ALLOC ELDEST)))))
+(def (gone-rows f) (do (store8 f 0 0) (store8 f 8 0) (store8 f 16 0) (store4 f 32 (& (load4 f 32) (| KEEPS-LAYOUTS PURE-ALLOC STARTS-FREE ELDEST)))))
 ;; finish packs rows, constants and facts together. Move the whole span once.
 (def (moved-by f delta)
   (store8 f 0 (+ (fn-rows f) delta)) (store8 f 8 (+ (fn-constants f) delta)) (store8 f 16 (+ (fn-facts f) delta)))
