@@ -2312,7 +2312,6 @@
         (if (goes-in p x what) (store8 l 48 (| (load8 l 48) OPEN-HERE)))
         (if (not (load8 p 48)) (goes-round (load8 p 8) x) (!= (now-in (load8 p 0)) (load8 p 8)) (do (store8 p 48 0) (store8 l 48 (| (load8 l 48) OPEN-HERE))))
         (go (+ i 1)))))
-  (if (not (load8 l 48)) (reads-carried l))
   (if (and (load8 t 40) (not (load8 l 48)) (or (load8 UNHURRIED 0) (<= (- (rows) (load8 l 16)) MOST-ROUND))) (do (guesses l slot-nearer) (if (load8 l 48) (doubt (load8 l 208)))))
   (rec go (i (max (load8 l 64) (load8 FLOOR 0)))
     (if (< i (min (load8 l 56) (load8 l WERE-THERE)))
@@ -2323,6 +2322,8 @@
     (if (= i (max (load8 l 56) (load8 l 64))) (store8 l 48 (| (load8 l 48) (* OPEN-HERE less)))
       (or (and (>= i (load8 FLOOR 0)) (load8 (entry i) 0)) (load1 (+ l 72 (& i 127)) 0)) (go (+ i 1) less)
       (do (store1 (+ l 72 (& i 127)) 0 1) (go (+ i 1) 1))))
+  ;; Only a round that held says which reads go on into the next.
+  (if (not (load8 l 48)) (reads-carried l))
   ;; A failed guess restarts the walk. Its new destinations have no registers yet.
   (if (load8 l 48) (store8 ROUND-COUNT 0 0))
   ;; Save sources that an earlier move will overwrite. The spare byte of each
