@@ -14,12 +14,12 @@
 (def (js-maker (t val) name f (methods val)) val (let (c (bind-lib t name f 1 2)) (do (store8 c 16 0) (store8 c 24 methods) c)))
 (def (js-new (f val)) val (js-instance (loadv f 24) (val 0)))
 (def (js-length) val (loadv ROOTS R-LEN))
-(def (js-size (a val)) (max 0 (js-integer (lua-index a (js-length)))))
+(ahead (js-size (a val)) (max 0 (js-integer (lua-index a (js-length)))))
 (def (js-at (a val) i) val (lua-index a (int-word i)))
 (def (js-put (a val) i (v val)) (raw-set a (int-word i) v))
 (def (js-sized (a val) n) val (do (raw-set a (js-length) (int-word n)) a))
 ;; Argument i as a place in 0..n: one below nought counts from the end, one that isn't there is `none`.
-(def (js-pos (x val) n none) (if (= x 0) none (let (k (js-integer x)) (if (< k 0) (max 0 (+ n k)) (min k n)))))
+(ahead (js-pos (x val) n none) (if (= x 0) none (let (k (js-integer x)) (if (< k 0) (max 0 (+ n k)) (min k n)))))
 (rare (js-place-in (l val) i n none) (js-pos (lua-pick l i) n none))
 
 (closed (js-object (f val) (self val) (x val)) val

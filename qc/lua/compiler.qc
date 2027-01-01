@@ -3,7 +3,7 @@
 (own "lua/facts.qc")
 (own "lua/rounds.qc")
 (own "lua/objects.qc")
-(def (wrong why) (do (sys 1 2 (+ why 8) (load8 why 0)) (sys 231 1)))
+(rare (wrong why) (do (sys 1 2 (+ why 8) (load8 why 0)) (sys 231 1)))
 
 ;; Only the facts vary. Analysis and compilation bind the same interpreter.
 (closed (specialized-entry n)

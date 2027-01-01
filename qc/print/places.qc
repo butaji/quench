@@ -97,7 +97,7 @@
       (let (protected (sys 10 start (- end start) 5))
         (if (< protected 0) protected (flush-exec from size))))))
 ;; CODE THAT IS REPLACED. Those who call it go to its first instruction, which from now on sends them on. Nothing jumps back into these first bytes.
-(def (sent-on from to)
+(rare (sent-on from to)
   (if (!= from to)
     (let (start (& from (- 0 PAGE)))
       (if (< (sys 10 start (- (pages (+ from REST-BYTES)) start) 3) 0) (wrong "cannot open machine code"))
