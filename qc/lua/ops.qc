@@ -140,7 +140,7 @@
     (js-object? a) (if (js-object? b) (= a b) (js-eq-other (js-element-text a) b))
     (js-object? b) (js-eq-other a (js-element-text b))
     (and (str? a) (str? b)) (str-same a b)
-    (f= (js-no-number a) (js-no-number b))))
+    (f= (js-float a) (js-float b))))
 ;; It has no metatable, or one that only says where to look on.
 (def (plain-meta? (t val)) (let (m (meta-of t)) (or (= m 0) (= (meta-word m) (load8 INDEX-ONLY 0)))))
 (rare (tables-equal (a val) (b val))
@@ -257,6 +257,14 @@
       (and (= (facts-say F-TURN t t) -1) (do (seldom t) (of-class-met? t site))) (class-slot t site)
       (do (seldom word) (stands-outside? t word)) (slot-met t (int (known-as K-SLOTS (loadv t FIRST-SLOT))) site)
       (= (facts-say F-TURN t t) -1) (do (seldom t) (from-class t site 0))
+      (= (facts-say F-ALL-KINDS (val site) t) 2) (index-second t (following-site site) site)
+      (index-behind t site))))
+(def (index-second (t val) s site) val
+  (let (word (load8 s 8))
+    (if (and (object-word? t) (= (load8 t 8) word))
+      (if (same-says-in? word) (slot-met t (int (known-as K-TABLE t)) s)
+        (do (seldom word) (= (load1 t 0) K-TABLE)) (slot-met t (int (known-as K-SLOTS (loadv t FIRST-SLOT))) s)
+        (index-behind t site))
       (index-behind t site))))
 (closed (index-on-function (t val) site word) val
   (let (o (owner-of t) base (matched-base o word)) (if base (slot-met o base site) (index-behind t site))))
@@ -283,7 +291,7 @@
 (def (lua-index-inherited (t val) site) val
   (if (and (= (load8 site 24) MET-TEXTS) (!= (facts-say F-TURN t t) -1))
     (if (meets-text? t site) (class-slot t site) (index-learnt t site))
-    (from-class t site (and JS (= (facts-say F-ALL-KINDS (val site) t) 1)))))
+    (from-class t site (and JS (> (facts-say F-ALL-KINDS (val site) t) 0)))))
 ;; As many kinds have been met as sites are made for, and they take turns: their order says nothing any more, and one more look costs less than changing it.
 ;; Kinds that came one after the other, as while objects grow, take no turns: there the code made for the first leaves, and knows what it reads.
 (def (all-kinds? site n) (if (= n KINDS) 1 (following-site site) (all-kinds? (following-site site) (+ n 1)) 0))
@@ -367,28 +375,26 @@
   (if (meets-text? t site) (loadv (load8 site 32) 0)
     ;; Nothing to learn: the length of a text lies in it.
     (and JS (str? t) (= (loadv site 0) (js-length))) (int-word (str-len t))
-    (let (o (owner-of t) w (if (object-word? o) (| (load8 o 8) (met-as t o)) 0))
-      (rec go (s site)
-        (let (v (if (= (load8 s 8) (as-met w)) (loadv (site-slot (site-base o w) s) 0) (val 0)))
-          (if (!= v 0) (do (if (!= s site) (to-front site s)) v)
-            (and (= (load8 s 8) (as-met w)) (= o t)) (do (if (!= s site) (to-front site s)) (nil-in-slot t site))
-            (and (= (load8 s 24) w) (= (load2 s 18) (class-in o))) (let (v (loadv (load8 s 32) 0)) (do (if (!= s site) (to-front site s)) v))
-            (following-site s) (go (following-site s))
-            (index-learnt-anew t site)))))))
-;; The next site that says something of tables whose layout word is W and whose class is C, or the last there is: then it is the one to learn.
-(def (site-for w c site)
-  (rec go (s site n KINDS)
-    (if (or (= (load8 s 8) (as-met w)) (and (= (load8 s 24) w) (= (load2 s 18) c)) (not n)) s
-      (or (= n 1) (and (= (load8 s 8) NOTHING-MET) (= (load8 s 24) NOTHING-MET))) s
-      (go (next-site s) (- n 1)))))
-(rare (index-learnt-anew (t val) site) val
-  (let (o (owner-of t))
-    (if (not (table? o)) (let (s (site-for (met-kind t) 0 site)) (if (and (load8 s 32) (= (load8 s 24) (met-kind t))) (loadv (load8 s 32) 0) (index-looked-up t s)))
-      (let (w (| (layout-word o) (met-as t o)) s (site-for w (class-in o) site) v (if (= (load8 s 8) (as-met w)) (loadv (site-slot (site-base o w) s) 0) (val 0)))
-        (if (!= v 0) v
-          (and (= (load8 s 24) w) (= (load2 s 18) (class-in o)) (load8 s 32)) (loadv (load8 s 32) 0)
-          (and (= (load8 s 8) (as-met w)) (= o t)) (nil-in-slot t s)
-          (index-learnt-here t s))))))
+    (let (o (owner-of t))
+      (if (not (table? o))
+        (let (met (met-kind t))
+          (rec go (s site n KINDS)
+            (if (and (load8 s 32) (= (load8 s 24) met)) (loadv (load8 s 32) 0)
+              (or (= n 1) (and (= (load8 s 8) NOTHING-MET) (= (load8 s 24) NOTHING-MET))) (index-looked-up t s)
+              (go (next-site s) (- n 1)))))
+        (let (w (| (layout-word o) (met-as t o)))
+          (rec go (s site n KINDS)
+            (let (v (if (= (load8 s 8) (as-met w)) (loadv (site-slot (site-base o w) s) 0) (val 0)))
+              (if (!= v 0) (do (if (!= s site) (to-front site s)) v)
+                (and (= (load8 s 8) (as-met w)) (= o t)) (do (if (!= s site) (to-front site s)) (nil-in-slot t s))
+                (and (= (load8 s 24) w) (= (load2 s 18) (class-in o))) (let (v (loadv (load8 s 32) 0)) (do (if (!= s site) (to-front site s)) v))
+                (following-site s) (go (following-site s) (- n 1))
+                (= n 1)
+                  (let (k (loadv site 0) p (if (and (= o t) (str? k)) (home-place o k) 0)
+                        v (if p (loadv (slot-at o p) 0) (val 0)))
+                    (if (!= v 0) v (index-learnt-here t s)))
+                (and (= (load8 s 8) NOTHING-MET) (= (load8 s 24) NOTHING-MET)) (index-learnt-here t s)
+                (index-learnt-here t (next-site s))))))))))
 (def (note-site-fn site (v val)) val
   (do (if (function-object? v)
         (let (old (load2 site 22) fn-id (number-of v))
@@ -398,8 +404,9 @@
   (let (o (owner-of t) cell (if (table? o) (do (if (= (class-in o) NO-CLASS) (class-given o (meta-of o))) (cell-known o (loadv site 0))) 0))
     ;; Who finds a cell that is there has it for the next of that kind, however much the site has learnt.
     ;; One whose class wasn't known until now may be what the site remembers: then it has learnt nothing.
-    (if (and cell (or (>= (& (load1 site 20) (- UNUSUAL 1)) LEARNS) (and (= cell (load8 site 32)) (matched-base o (met-word (load8 site 24))))))
-      (do (if (and JS (not (own? (layout-of o)))) (cell-learnt o site (class-in o) cell (met-as t o))) (note-site-fn site (loadv cell 0))) (index-looked-up t site))))
+    (if cell
+      (do (if (and JS (not (own? (layout-of o)))) (cell-learnt o site (class-in o) cell (met-as t o))) (note-site-fn site (loadv cell 0)))
+      (index-looked-up t site))))
 (closed (index-looked-up (t val) site) val
   (let (k (loadv site 0) v (lua-index t k) o (owner-of t))
     (do

@@ -18,9 +18,9 @@ System: linux-x86_64. A goal that is met has a +.
 
 | Mode | Against | Time, ms | Speed, goal 2.0x | Start, goal 0.75x | Memory, KB | goal 0.75x |
 | --- | --- | --- | --- | --- | --- | --- |
-| no-jit | Lua 5.5.1, LuaJIT without JIT | 181.4 / 391.8 | 2.16 + | 0.41 + | 1244 / 2348 | 0.53 + |
-| default | Lua 5.5.1, LuaJIT | 37.8 / 83.1 | 2.20 + | 0.70 + | 1776 / 2340 | 0.76 - |
-| aot | C++ -O3 | 5.6 / 11.4 | 2.04 + | 0.19 + | 1180 / 3820 | 0.31 + |
+| no-jit | Lua 5.5.1, LuaJIT without JIT | 185.6 / 402.3 | 2.17 + | 0.51 + | 1244 / 2332 | 0.53 + |
+| default | Lua 5.5.1, LuaJIT | 37.8 / 86.5 | 2.29 + | 0.51 + | 1712 / 2336 | 0.73 + |
+| aot | C++ -O3 | 5.3 / 10.9 | 2.06 + | 0.28 + | 1244 / 3840 | 0.32 + |
 
 | Primitive, ns per step | C | aot | default | no-jit | LuaJIT | aot / C |
 | --- | --- | --- | --- | --- | --- | --- |

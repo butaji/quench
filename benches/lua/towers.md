@@ -18,9 +18,9 @@ System: linux-x86_64. A goal that is met has a +.
 
 | Mode | Against | Time, ms | Speed, goal 2.0x | Start, goal 0.75x | Memory, KB | goal 0.75x |
 | --- | --- | --- | --- | --- | --- | --- |
-| no-jit | Lua 5.5.1, LuaJIT without JIT | 283.5 / 573.3 | 2.02 + | 0.39 + | 1180 / 2340 | 0.50 + |
-| default | Lua 5.5.1, LuaJIT | 45.0 / 91.8 | 2.04 + | 0.52 + | 1644 / 2324 | 0.71 + |
-| aot | C++ -O3 | 10.7 / 17.9 | 1.67 - | 0.18 + | 1180 / 3828 | 0.31 + |
+| no-jit | Lua 5.5.1, LuaJIT without JIT | 283.4 / 580.5 | 2.05 + | 0.40 + | 1244 / 2348 | 0.53 + |
+| default | Lua 5.5.1, LuaJIT | 45.5 / 94.7 | 2.08 + | 0.57 + | 1648 / 2332 | 0.71 + |
+| aot | C++ -O3 | 10.1 / 16.7 | 1.65 - | 0.22 + | 1244 / 3848 | 0.32 + |
 
 | Primitive, ns per step | C | aot | default | no-jit | LuaJIT | aot / C |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -33,6 +33,7 @@ System: linux-x86_64. A goal that is met has a +.
 | Mode | Difference | State |
 | --- | --- | --- |
 | aot | A move is as fast as the C version, so what is missing to 2x of C++ lies in the calls: how many levels are opened into one | open, 1.8x |
+| aot | By hand in C with the count of moves in memory 8.5 ms, kept in a register 5.6; ours about 9.7, 2x of C++ is 8.4 | open |
 | default | Three functions were compiled twice, because nil at a list's end was learnt only by leaving the code | closed, 38.8 to 34.2 ms |
 | `chain` probe | For known positive `v` and `0 <= a < 2v`, `a % v` became `d + ((d >>> 63) & v)`, where `d = a - v`. This cut the synthetic hot body from 1,328 to 1,175 bytes; GCC `-O3` uses reciprocal multiply for `%3`. The full-suite candidate passed but added 128 bytes across 14 AWFY AOT images (List +64, Richards and Towers unchanged). Paired 15-run Towers timings overlapped (8.108 ms control, 8.004 ms candidate). | rejected |
 

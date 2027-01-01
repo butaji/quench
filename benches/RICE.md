@@ -26,8 +26,8 @@ Linux gate rows are fresh measurements against their recorded baseline and retai
 | 7 | `heap-ring` | 22 | JS:crypto, JS:deltablue, JS:earley-boyer, JS:navier-stokes, JS:raytrace, JS:regexp, JS:richards, JS:splay, Lua:bounce, Lua:cd, Lua:deltablue, Lua:havlak, Lua:json, Lua:list, Lua:mandelbrot, Lua:nbody, Lua:permute, Lua:queens, Lua:richards, Lua:sieve, Lua:storage, Lua:towers | 29.1% / 22/22 | 0.25 | 0.30 | 4 | 0.12 | — | lua:havlak aot/rss |
 | 8 | `hash-buckets` | 2 | Lua:deltablue, Lua:havlak | 43.1% / 2/2 | 0.50 | 0.55 | 2 | 0.12 | LUA 2.25x (265f72b83e) | lua:havlak aot/runtime |
 | 9 | `virtual-calls` | 4 | JS:deltablue, JS:richards, Lua:deltablue, Lua:richards | 21.5% / 4/4 | 0.50 | 0.55 | 2 | 0.12 | LUA 1.55x (265f72b83e) | lua:richards aot/runtime |
-| 10 | `class-initialize` | 1 | JS:raytrace | 80.8% / 1/1 | 0.50 | 0.55 | 2 | 0.11 | — | js:raytrace aot/runtime |
-| 11 | `ray-ball` | 1 | JS:raytrace | 80.8% / 1/1 | 0.50 | 0.55 | 2 | 0.11 | — | js:raytrace aot/runtime |
+| 10 | `class-initialize` | 1 | JS:raytrace | 80.8% / 1/1 | 0.50 | 0.55 | 2 | 0.11 | JS 1.00x (51ce3bf488) | js:raytrace aot/runtime |
+| 11 | `ray-ball` | 1 | JS:raytrace | 80.8% / 1/1 | 0.50 | 0.55 | 2 | 0.11 | JS 2.63x (51ce3bf488) | js:raytrace aot/runtime |
 | 12 | `list-search` | 1 | JS:earley-boyer | 77.8% / 1/1 | 0.50 | 0.55 | 2 | 0.11 | — | js:earley-boyer aot/runtime |
 | 13 | `rule-rewrite` | 1 | JS:earley-boyer | 77.8% / 1/1 | 0.50 | 0.55 | 2 | 0.11 | — | js:earley-boyer aot/runtime |
 | 14 | `state-sets` | 1 | JS:earley-boyer | 77.8% / 1/1 | 0.50 | 0.55 | 2 | 0.11 | — | js:earley-boyer aot/runtime |

@@ -20,9 +20,9 @@ System: linux-x86_64. A goal that is met has a +.
 
 | Mode | Against | Time, ms | Speed, goal 2.0x | Start, goal 0.75x | Memory, KB | goal 0.75x |
 | --- | --- | --- | --- | --- | --- | --- |
-| no-jit | Lua 5.5.1, LuaJIT without JIT | 1200.8 / 4806.2 | 4.00 + | 0.59 + | 35136 / 78316 | 0.45 + |
-| default | Lua 5.5.1, LuaJIT | 817.1 / 4816.7 | 5.89 + | 0.60 + | 36096 / 74720 | 0.48 + |
-| aot | C++ -O3 | 105.2 / 119.4 | 1.13 - | 0.28 + | 24200 / 8608 | 2.81 - |
+| no-jit | Lua 5.5.1, LuaJIT without JIT | 1274.6 / 5306.0 | 4.16 + | 0.43 + | 35080 / 77112 | 0.45 + |
+| default | Lua 5.5.1, LuaJIT | 824.7 / 4645.8 | 5.63 + | 0.63 + | 36188 / 74752 | 0.48 + |
+| aot | C++ -O3 | 102.3 / 112.9 | 1.10 - | 0.21 + | 24196 / 8616 | 2.81 - |
 
 | Primitive, ns per step | C | aot | default | no-jit | LuaJIT | aot / C |
 | --- | --- | --- | --- | --- | --- | --- |

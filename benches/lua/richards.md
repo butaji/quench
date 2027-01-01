@@ -18,9 +18,9 @@ System: linux-x86_64. A goal that is met has a +.
 
 | Mode | Against | Time, ms | Speed, goal 2.0x | Start, goal 0.75x | Memory, KB | goal 0.75x |
 | --- | --- | --- | --- | --- | --- | --- |
-| no-jit | Lua 5.5.1, LuaJIT without JIT | 1057.2 / 2255.9 | 2.13 + | 0.37 + | 1244 / 2492 | 0.50 + |
-| default | Lua 5.5.1, LuaJIT | 178.2 / 968.9 | 5.44 + | 0.61 + | 2068 / 2476 | 0.84 - |
-| aot | C++ -O3 | 69.6 / 78.2 | 1.12 - | 0.23 + | 1180 / 3824 | 0.31 + |
+| no-jit | Lua 5.5.1, LuaJIT without JIT | 1091.7 / 2289.0 | 2.10 + | 0.48 + | 1244 / 2456 | 0.51 + |
+| default | Lua 5.5.1, LuaJIT | 179.4 / 995.5 | 5.55 + | 0.67 + | 2000 / 2484 | 0.81 - |
+| aot | C++ -O3 | 65.8 / 76.7 | 1.17 - | 0.19 + | 1244 / 3848 | 0.32 + |
 
 | Primitive, ns per step | C | aot | default | no-jit | LuaJIT | aot / C |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -33,6 +33,7 @@ System: linux-x86_64. A goal that is met has a +.
 | Mode | Difference | State |
 | --- | --- | --- |
 | aot | The function of a task is one of four, called through its value | open |
+| aot | By hand in C, with the same objects and queues, 33 ms (gcc) to 42 ms (clang); C++ 77, ours 59 to 66. The schedule loop runs over half of our instructions: truth values stand in words and are tested one by one, fields are read again after ways meet. Cheaper tests alone (5 % fewer instructions) gave no time | open, at most about 2.3x |
 | default | Code made at run time lay on a page of its own each; it lies side by side now | closed, 157 to 146 ms |
 
 

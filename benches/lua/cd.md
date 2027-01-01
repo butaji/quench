@@ -22,9 +22,9 @@ System: linux-x86_64. A goal that is met has a +.
 
 | Mode | Against | Time, ms | Speed, goal 2.0x | Start, goal 0.75x | Memory, KB | goal 0.75x |
 | --- | --- | --- | --- | --- | --- | --- |
-| no-jit | Lua 5.5.1, LuaJIT without JIT | 733.0 / 1644.0 | 2.24 + | 0.46 + | 3312 / 6612 | 0.50 + |
-| default | Lua 5.5.1, LuaJIT | 244.4 / 1367.0 | 5.59 + | 0.60 + | 4400 / 6720 | 0.65 + |
-| aot | C++ -O3 | 38.9 / 42.2 | 1.08 - | 0.19 + | 1180 / 4444 | 0.27 + |
+| no-jit | Lua 5.5.1, LuaJIT without JIT | 658.5 / 1620.9 | 2.46 + | 0.48 + | 3124 / 6616 | 0.47 + |
+| default | Lua 5.5.1, LuaJIT | 248.2 / 1340.9 | 5.40 + | 0.52 + | 4424 / 6620 | 0.67 + |
+| aot | C++ -O3 | 38.4 / 41.8 | 1.09 - | 0.22 + | 1244 / 4392 | 0.28 + |
 
 | Primitive, ns per step | C | aot | default | no-jit | LuaJIT | aot / C |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -79,6 +79,8 @@ checked-field work visible in the hot trace.
 
 | Mode | Difference | State |
 | --- | --- | --- |
+| aot | A fifth of the instructions copied what is alive, about 200 KB, again and again. Who collects often now waits longer, up to four times its budget, and earns that after fewer collections | done: 36.0 to 32.3 ms, peak memory 904 to 1,044 KB |
+| aot | `isInVoxel` takes a quarter of the time: four divides, one after another, by two divisors | open, two or four at once would do |
 | aot | A sum and a product of vectors: 95 instructions against 5 in C, which needs no objects for them. The header of a new object was written through its bare address, so its flags are asked for again (10 instructions). Written as the object: 95 to 83, Storage aot -3.8 % instructions, but CD +3.4 % and DeltaBlue +4 %, since more objects live through each collection (cause open). Known under both names in mix: wrong results with coroutines. Both dropped | open: an object that nobody keeps, the table of the class behind each method |
 | aot, default | A growing list: 34 instructions an element against 10 in C. Growing is written as a seldom way, and it stayed one where the place was known to be the end, so the loop kept its count in memory. Mix now makes it a usual way there: 30 in aot, 42 instead of 65 in default | open: is the list watched, has it room, the count cut to 32 bits, two jumps a round |
 | aot | Insert and remove take 1.7x of C (183 against 111 instructions a step). The largest groups are the nil tests on every node reference, and the colour kept as a pointer to a string that is stored on each change, where C stores one bit | open, read off `round.py --code` |
