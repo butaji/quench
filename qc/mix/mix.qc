@@ -480,7 +480,7 @@
             (or (whole base) (whole b) (not (or (< (+ h n -1) bl) (< (+ bh m -1) l))))))))))
 (def (apart-kinds x p y q) (let (j (kind-at x p) k (kind-at y q)) (and j k (!= j k))))
 ;; Is x + p an element of what y holds, behind its first Q bytes?
-(def (same-kind? x y) (or (= x y) (and (= (kind x) VAL) (= (kind y) VAL))))
+(def (same-kind? x y) (or (= x y) (and (= (kind x) VAL) (= (kind y) VAL) (let (k (kind-at x 0)) (and k (= k (kind-at y 0)))))))
 (def (behind-it x p y q)
   (and (!= x NONE) (!= y NONE) (= (made-op x) 24)
        (let (a (made-a x) b (made-b x) i (if (same-kind? (holder a) y) b (same-kind? (holder b) y) a NONE)) (and (!= i NONE) (>= (+ (at-least i) p) q)))))
@@ -612,9 +612,9 @@
 (def (apply-write-summary w t i)
   (do (if (& w 2) (moves))
       (let (size (<< 1 (& (>> w 6) 3)) off (>>> w 16))
-        (if (& w 4) (overwritten NONE off size 0)
+        (if (& w 4) (overwritten NONE off size)
           (let (arg (simple (argument t i (& (>> w 3) 7))))
-            (overwritten (base-of arg) (+ (added-of arg) off) size 0))))))
+            (overwritten (base-of arg) (+ (added-of arg) off) size))))))
 ;; The way behind a rare call gets again what stands in objects, so that the usual way, where it comes back, still has it.
 (def (restored notes what)
   (let (from (first-entry) end (load8 ENTRY-COUNT 0) work (load8 WORK 0))
@@ -652,15 +652,12 @@
       (if (< i end)
         (let (e (entry i) b (load8 e 8) op (load8 e 24))
           (do (if (and (load8 e 0) (or (< op 16) (and (= op 19) (if (= b NONE) (or (a-room (load8 e 16)) (not (and (load8 e 32) (non-address? (- (load8 e 32) 1))))) (and (load8 e 16) (not (and (load8 e 32) (non-address? (- (load8 e 32) 1))))))) (if (= b NONE) (a-room (load8 e 16)) (!= (kind b) VAL)))) (note! e 0)) (go (+ i 1))))))))
-;; A value is never written over an object's layout (at 8), unless it goes to 8 itself: an object without a layout begins with its first field there.
-(def (overwritten base off n as)
+(def (overwritten base off n)
   (let (from (first-entry) stop (entry from))
     (note! FLOOR from)
     (rec go (e (entry (- (load8 ENTRY-COUNT 0) 1)))
       (if (>= e stop)
-        (do (if (and (load8 e 0) (> (load8 e 24) 2)
-                     (not (and (= as 39) (!= off 8) (or (= (load8 e 24) 19) (= (load8 e 24) 18)) (= (load8 e 16) 8) (!= (load8 e 8) NONE) (= (kind (load8 e 8)) VAL)))
-                     (meets base off n e))
+        (do (if (and (load8 e 0) (> (load8 e 24) 2) (meets base off n e))
               (note! e 0))
             (go (- e 64)))))))
 ;; The program's own memory up to its rooms never changes, except for the globals in the table gap and a few words of its table: where a function's code is (24) and how hot it is (44),
@@ -1024,7 +1021,7 @@
       (do
         (put-memory op v (place-of-base a base) at)
         (let (beside (if (= op 22) (contained base (^ at 4) 18 19) 0))
-          (overwritten base at (size op) as)
+          (overwritten base at (size op))
           (if beside (remember base (^ at 4) 18 (- beside 1))))
         (if e (do (note! e 1) (note! (+ e 32) (+ stored 1)) (if (= as 39) (holds! (>> (- e ENTRIES) 6) stored)))
           (remember base at as stored))))))
@@ -1744,7 +1741,7 @@
 ;; Was v made by a form? Then it isn't nil.
 (def (made-by-form? v) (or (formed v) (and (< (being v) PLAIN-VALUE) (= (& (being v) 1) 0))))
 ;; What is 0 exactly when v is: what a copy was made from, or the answer, if it is known.
-(def (tested v)
+(rare (tested v)
   (let (c (rec go (c (written-as v INT)) (if (= (made-op c) 1) (go (made-a c)) c)) p (equal-place 36 c (int-const 0)) none (- (load8 p 0) 1))
     (if (and (load8 p 0) (known none)) (int-const (- 1 (lo none))) c)))
 (def (parting c) (do (moves-on 0) (put 2 0 c 0)))
@@ -2084,7 +2081,7 @@
 (def NEVER -2)             ; no way leads behind that row
 (room RESULT-WHAT 8)
 (def (argument-register t i n) (row-arg (source t i) n))
-(def (argument t i n) (value-of t (argument-register t i n)))
+(rare (argument t i n) (value-of t (argument-register t i n)))
 ;; Use the callee's existing facts. For raw rows mark all reads once in the argument slots.
 (def (asked-for r p) (if (< r (load8 p 0)) (store8 (nth p r) 8 1)))
 (def (arguments-read f p n)
@@ -2272,7 +2269,7 @@
 ;; LEAVER: code made while the program runs keeps only the usual way of an operation. The language may take what a rare call stands for elsewhere: then
 ;; it writes what is needed there, gives the register with the function's result, and this way is over. Asked 1: does it, where G is called? 2: also where G would be opened?
 (room LEAVER 16)  ; callback and its facts for this walk
-(def (leaves t g asked) (and (load8 LEAVER 0) (call (load8 LEAVER 0) t g asked)))
+(rare (leaves t g asked) (and (load8 LEAVER 0) (call (load8 LEAVER 0) t g asked)))
 (def (closed t i r g to end static)
   (if (leaves t g 1) (goes-away t g) (closed-call t i r g to end static)))
 (def (goes-away t g) (deliver (load8 (root t) 16) (leaves t g 0)))

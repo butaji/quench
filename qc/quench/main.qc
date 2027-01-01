@@ -6,10 +6,8 @@
 (use "js/lib.qc")
 ;; That file is the first word that is no command and belongs to none.
 (def (main args)
-  (if (rec go (i 1)
-        (if (>= i (load8 args 0)) 0
-          (let (w (load8 args (* 8 (+ i 1))))
-            (if (or (command? w "--costs") (command? w "--blocks")) (go (+ i 2))
-              (or (command? w "aot") (command? w "--no-jit")) (go (+ i 1))
-              (js-name? w)))))
-    (other (quench args)) (quench args)))
+  (let (sp (cost-args args) argc (load8 sp 0) cmd (if (> argc 1) (load8 sp 16) (usage))
+        aot (command? cmd "aot") no-jit (command? cmd "--no-jit") at (if (or aot no-jit) 2 1))
+    (if (or (>= at argc) (and aot (!= argc 4))) (usage))
+    (let (js (js-name? (load8 sp (* 8 (+ at 1)))))
+      (if js (other (quench sp aot no-jit at)) (quench sp aot no-jit at)))))

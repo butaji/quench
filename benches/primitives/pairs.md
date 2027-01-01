@@ -35,3 +35,32 @@ The current AVX2 C implementation recorded **10.68 Callgrind instructions per di
 A private JS-only scope test wrapped the same loop in an IIFE. Its counts fell to 166.30 AOT, 283.99 default, and 612.43 no-JIT, with identical answers. The checked-in JS source remains top-level so this probe does not silently change its scope model. The actual NBody pair loop, Bounce `Ball:bounce`, and RayTrace vector/shape methods already run inside functions with local variables. Their shared hot work is object-field reads and numeric arithmetic, not top-level variable lookup.
 
 The focused kernels measured 36.60 instructions per pair for Lua NBody forces, 36.24 per ball step for Lua Bounce, and 473.91 per ray/shape for JS RayTrace. The RayTrace probe also allocates temporary `Vector` values. These are kernel diagnostics and do not identify a single cause for the full-workload gaps.
+
+## Rejected COVER lower-bound trial
+
+I tried deriving `least-count` as `max(made-count, COVER)` for the Lua pairs path. It produced no instruction-count change: C 10.68, AOT 35.29, default 163.13, and no-JIT 493.66 instructions per distance. The trial is rejected on both proof and cost grounds. `COVER` is a globally joined high bound that includes future writes; it does not guarantee a minimum at an earlier read. A lower-bound fact would need a dominating write, no earlier length observation, no conditional or skipped write, no early exit, a nonzero trip, and no alias. A read inside the filling loop is a negative case because future writes cannot justify its current value.
+
+## Pair-forces C layout probe
+
+I compared the checked-in pointer-array/heap layout with a temporary `B b[6]` stack array and unchanged pair arithmetic. Both GCC `-O3 -march=x86-64-v3 -ffp-contract=off -fwrapv` binaries returned `0` at 1 round and `13300` at 100,000 rounds. The exact 10,000-round `run.by_hand` Callgrind total was 3,738,846 instructions, down from 4,002,880 for the heap baseline. The checked-in C reference therefore costs 36.00 instructions per pair; Quench AOT costs 36.60. An earlier 24.60 slope was invalid because dead-code elimination removed work in the short run. This is a workload-specific layout change, not a Quench rule; no source change is proposed.
+
+A d13a7e784d JS scope-control rerun wrapped the entire probe in an IIFE and passed the same checksum checks. Its instruction slopes were 152.35 AOT, 628.68 default, and 606.54 no-JIT, effectively unchanged from the top-level run (152.34, 628.57, 606.46). This wrapper is not a useful fix for the current probe. Earlier private tests used a different function-local shape and are not comparable to this rerun.
+
+The integer loop-vectorizer remains a deferred idea, not a measured rejection. This work did not add an x86 packed-integer operation or loop-vectorization rule; the backend would need those general mechanisms before such a candidate can be evaluated.
+
+## d13a7e784d probe rerun
+
+`benches/round.py --code --language lua pairs` and its JS equivalent passed checksum comparison across C, AOT, default, and no-JIT. On Linux x86-64, the instruction slopes per distance were:
+
+| Probe | C | AOT | Default | No-JIT |
+| --- | ---: | ---: | ---: | ---: |
+| Lua | 10.68 | 35.69 | 168.78 | 493.66 |
+| JS | 10.68 | 152.34 | 628.57 | 606.46 |
+
+The Lua AOT hot path loads each of three coordinate fields from both point objects, subtracts, squares with three scalar `imul`s, and accumulates three times. C does this arithmetic in YMM lanes with packed subtract, multiply, and add instructions. The isolated AOT/C instruction ratio is 3.34x. The JS probe's top-level scope adds global lookup work, so it is not representative of RayTrace's function-local pair loop.
+
+## Field helper scope trial
+
+On the same d13a7e784d worktree, I changed the shared Lua `field-at` helper from `def` to `ahead` to test whether opening its call scope would let mix reuse known field facts. The trial preserved answers in both languages' `pairs` probes and in Lua `pair-forces` across C, AOT, default and no-JIT.
+
+The pair probe counts were unchanged to the displayed precision: Lua AOT/default/no-JIT 35.69/168.78/493.66 and JS 152.34/628.37/606.46. For the related NBody pair-forces kernel, the trial was 36.60/125.69/1174.90 instructions per pair; the original helper measured 36.60/125.70/1174.90. `benches/run.py --language lua pair-forces` measured 2.92/2.97/5.64/64.47 ns per pair in the trial and 2.91/2.98/5.21/61.84 after reverting it (C/AOT/default/no-JIT). The small AOT movement is 0.01 ns and the other timing movements do not show a consistent improvement. I reverted the helper change and rejected this scope trial.

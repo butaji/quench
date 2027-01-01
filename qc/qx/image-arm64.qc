@@ -10,6 +10,9 @@
 (def (other-segment) 0)
 (def (holes-left) 0)
 (def (start-placed) 0) (def (first-placed end) 0)
+;; Where the copy made at launch stands: in the last page of the code where that saves a page of the file. Rows stay in the writable pages.
+(def (launch-at last data rows bytes copied)
+  (if (or (<= (+ data rows bytes) (pages (+ last rows bytes))) (and rows (< (+ last copied) data))) data last))
 (def (launch-data start n table-size release)
   (store4 start 8 0x58000680)  ; ldr x0, 0xd8 <base>
   (store4 start 12 0x58000d21) ; ldr x1, mapped bytes

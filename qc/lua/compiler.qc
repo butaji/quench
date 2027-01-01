@@ -3,7 +3,7 @@
 (own "lua/facts.qc")
 (own "lua/rounds.qc")
 (own "lua/objects.qc")
-(def (wrong why) (do (sys 1 2 (+ why 8) (load8 why 0)) (sys 231 1)))
+(rare (wrong why) (do (sys 1 2 (+ why 8) (load8 why 0)) (sys 231 1)))
 
 ;; Only the facts vary. Analysis and compilation bind the same interpreter.
 (closed (specialized-entry n)
@@ -438,7 +438,7 @@
       (let (i (>> slot 2) v (reg-of src i))
         (if (= (& slot 3) 3)
           (let (t (known-as K-TABLE v))
-            (do (if (not (if JS (table? t) (bare-table? t))) (wrong "bad osr"))
+            (do (if (not (if JS (table? t) (bare-table? t))) (do (sys 1 2 (+ "bad osr\n" 8) 8) (sys 231 1)))   ; no call stands here: it would end what is known
                 (resume-slots (+ p 1) dst src)
                 (store8 (reg-slot dst i) 0 t) 0))
           (do (resume-slots (+ p 1) dst src)
@@ -584,16 +584,11 @@
     (sys 3 (load8 FD 0))
     (if (!= (signed (ahead?)) 0) (wrong "cannot sign program"))))
 (rare (usage) (wrong "usage: quench [--no-jit] FILE ARGS.. or quench aot FILE OUT\n"))
-(def (lua-file sp at)
-  (if (>= at (load8 sp 0)) (usage) (lua-main sp at run-file)))
-(closed (quench args)
-  (let (sp (cost-args args) cmd (if (> (load8 sp 0) 1) (load8 sp 16) (usage)) aot (command? cmd "aot"))
-    ;; They get pages of their own: a write beside our records would bring in what lies around those in the file.
-    (store8 (fn 0) 0 (/ (pages (* FN (made))) FN)) (store8 FIRST-LUA 0 (made))
-    (begun aot)
-    (if (command? cmd "--no-jit") (do (classes-on) (lua-file sp 2))
-      aot
-        (if (= (load8 sp 0) 4)
-          (do (store8 OUTPUT 0 (load8 sp 32)) (lua-file sp 2))
-          (usage))
-      (do (shapes-on) (classes-on) (store8 TURN-HOOK 0 retired) (store8 JIT 0 hot) (store8 COUNTS 0 (step-mark COUNTING)) (store8 CAME-NEAR 0 came-near) (store8 FUEL 0 (- 0 LOOP-FUEL)) (store8 OSR-HOOK 0 osr-try) (store8 LEFT-HOOK 0 left-walk) (lua-file sp 1)))))
+(closed (quench sp aot no-jit at)
+  ;; They get pages of their own: a write beside our records would bring in what lies around those in the file.
+  (store8 (fn 0) 0 (/ (pages (* FN (made))) FN)) (store8 FIRST-LUA 0 (made))
+  (begun aot)
+  (if no-jit (classes-on)
+    aot (store8 OUTPUT 0 (load8 sp 32))
+    (do (shapes-on) (classes-on) (store8 TURN-HOOK 0 retired) (store8 JIT 0 hot) (store8 COUNTS 0 (step-mark COUNTING)) (store8 CAME-NEAR 0 came-near) (store8 FUEL 0 (- 0 LOOP-FUEL)) (store8 OSR-HOOK 0 osr-try) (store8 LEFT-HOOK 0 left-walk)))
+  (lua-main sp at run-file))

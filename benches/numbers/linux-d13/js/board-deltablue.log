@@ -1,0 +1,22 @@
+334 | Object.prototype.inheritsFrom = function (shuper) {
+             ^
+warn: TS100014: this assignment throws if it runs: built-in objects are read-only in a compiled executable
+   at /tmp/quench-pairs/target/tmp9bxwroyt/deltablue.bun-aot.js:334:8
+  [121ms]  bundle  1 module
+  [122ms]   check  1,177 lines
+  [175ms] compile  /tmp/quench-pairs/target/tmp9bxwroyt/deltablue.bun-aot  71.0 MB  2.8k lines/s
+         build id  af90c60ee1d0c908b0eb346fcc584ed9
+deltablue no-jit ok run 3.90 ms
+deltablue-js-no-jit ref1 /tmp/js-runtimes/node/bin/node --jitless start-ns=507535 limit=12383290.5 remove=0 run-ns=2258084 limit=10352574 remove=0 rss-bytes=983040 limit=11686912 remove=0
+deltablue-js-no-jit ref2 /tmp/js-runtimes/quickjs/qjs start-ns=507535 limit=1122965.25 remove=0 run-ns=2258084 limit=3347292 remove=0 rss-bytes=983040 limit=544768 remove=438272
+deltablue-js-no-jit ref3 env BUN_JSC_useJIT=0 /tmp/js-runtimes/bun/package/bin/bun start-ns=507535 limit=4049550.75 remove=0 run-ns=2258084 limit=3835848.5 remove=0 rss-bytes=983040 limit=3227648 remove=0
+deltablue-js-no-jit init-rss-bytes=692224 limit=544768 remove=147456
+deltablue default ok run 3.04 ms
+deltablue-js-default ref1 /tmp/js-runtimes/node/bin/node start-ns=789621 limit=12059034.75 remove=0 run-ns=2885481 limit=11067917.5 remove=0 rss-bytes=1253376 limit=12956672 remove=0
+deltablue-js-default ref2 /tmp/js-runtimes/bun/package/bin/bun start-ns=789621 limit=2941712.25 remove=0 run-ns=2885481 limit=5184597 remove=0 rss-bytes=1253376 limit=4904960 remove=0
+deltablue aot ok first 1.87 ms build 1.928 s
+deltablue aot ['/tmp/quench-pairs/target/tmp9bxwroyt/deltablue.bun-aot', '0'] status 256, verification failed
+
+# Native AOT reference supplement: ../diagnostics/deltablue-native-d13.log
+deltablue-js-aot ref1 /tmp/deltablue-native-dynamic start-ns=305470 limit=1078963.5 remove=0 run-ns=506543 limit=637363 remove=0 rss-bytes=393216 limit=1277952 remove=0
+deltablue-js-aot ref2 /tmp/deltablue-native-static start-ns=305470 limit=570117 remove=0 run-ns=506543 limit=300888.5 remove=205654.5 rss-bytes=393216 limit=1284096 remove=0

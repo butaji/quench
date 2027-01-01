@@ -1,0 +1,111 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+checkout=$(cd "$(dirname "$0")/../.." && pwd)
+out=${1:-"$checkout/target/deltablue-native"}
+cxx=${CXX:-c++}
+source_root="$checkout/bench/are-we-fast-yet/benchmarks/C++/src"
+mkdir -p "$(dirname "$out")"
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/quench-deltablue.XXXXXX")
+trap 'rm -rf "$tmp"' EXIT HUP INT TERM
+
+cp "$source_root/deltablue.cpp" "$tmp/deltablue.cpp"
+cp "$source_root/deltablue.h" "$tmp/deltablue.h"
+mkdir -p "$tmp/som"
+cp "$source_root/som/vector.h" "$tmp/som/vector.h"
+cp "$source_root/som/dictionary.h" "$tmp/som/dictionary.h"
+cp "$source_root/som/identity_dictionary.h" "$tmp/som/identity_dictionary.h"
+
+# V8 v7 projection variables are indexed from zero; AWFY C++ starts at one.
+python3 - "$tmp/deltablue.h" "$tmp/som/vector.h" <<'PY'
+import pathlib
+import sys
+def replace_exact(s, old, new, count=1):
+    actual = s.count(old)
+    if actual != count:
+        raise SystemExit(f"expected {count} occurrences, found {actual}: {old!r}")
+    return s.replace(old, new)
+
+p = pathlib.Path(sys.argv[1])
+s = p.read_text()
+old = "for (int32_t i = 1; i <= n; i += 1) {"
+s = replace_exact(s, old, "for (int32_t i = 0; i < n; i += 1) {")
+s = replace_exact(s, "(i + 1) * 5 + 1000", "i * 5 + 1000")
+s = replace_exact(s, "(i + 1) * 5 + 2000", "i * 5 + 2000")
+chain_cleanup = """    editC->destroyConstraint(&planner);
+    delete plan;
+    delete[] vars;"""
+chain_equivalent = """    // V8 keeps the final edit constraint active until its planner goes away.
+    delete plan;
+    delete[] vars;"""
+s = replace_exact(s, chain_cleanup, chain_equivalent)
+sort_compare = """        return c1->getStrength()->stronger(c2->getStrength()) ? -1 : 1;"""
+sort_order = """        if (c1->getStrength()->stronger(c2->getStrength())) return -1;
+        if (c2->getStrength()->stronger(c1->getStrength())) return 1;
+        return 0;"""
+s = replace_exact(s, sort_compare, sort_order)
+p.write_text(s)
+
+p = pathlib.Path(sys.argv[2])
+s = p.read_text()
+fifo = """  E removeFirst() {
+    if (isEmpty()) {
+      return nullptr;  // Return a default-constructed object for an empty
+                       // vector
+    }
+    _firstIdx += 1;
+    return storage[_firstIdx - 1];
+  }"""
+lifo = """  E removeFirst() {
+    if (isEmpty()) {
+      return nullptr;
+    }
+    // Match the V8 benchmark's Array.pop() worklist order.
+    _lastIdx -= 1;
+    return storage[_lastIdx];
+  }"""
+s = replace_exact(s, fifo, lifo)
+quicksort = """  void sort(std::function<int(const E&, const E&)> c) {
+    if (size() > 0) {
+      sort(_firstIdx, _lastIdx - 1, c);
+    }
+  }"""
+stable = """  void sort(std::function<int(const E&, const E&)> c) {
+    // V8 rescans strengths in priority order and retains insertion order for ties.
+    for (size_t i = _firstIdx + (isEmpty() ? 0 : 1); i < _lastIdx; i += 1) {
+      E value = storage[i];
+      size_t j = i;
+      while (j > _firstIdx && c(value, storage[j - 1]) < 0) {
+        storage[j] = storage[j - 1];
+        j -= 1;
+      }
+      storage[j] = value;
+    }
+  }"""
+s = replace_exact(s, quicksort, stable)
+p.write_text(s)
+PY
+
+cat > "$tmp/main.cpp" <<'CPP'
+#include <cstdlib>
+#include <iostream>
+#include "deltablue.h"
+
+int main(int argc, char** argv) {
+  if (argc != 2) return 2;
+  const int outer = std::atoi(argv[1]);
+  if (outer < 0) return 2;
+  for (int i = 0; i < outer; ++i) {
+    Planner::chainTest(100);
+    Planner::projectionTest(100);
+  }
+  if (outer) std::cout << "DeltaBlue " << outer << '\n';
+  return 0;
+}
+CPP
+
+flags=(-O3 -ffp-contract=off -std=c++17 -Wall -Wextra -Werror)
+if [[ ${STATIC:-0} == 1 ]]; then flags+=(-static); fi
+timeout 55s "$cxx" "${flags[@]}" -I "$tmp" -I "$source_root" \
+  "$tmp/main.cpp" "$tmp/deltablue.cpp" \
+  "$source_root/memory/object_tracker.cpp" -o "$out"

@@ -217,3 +217,20 @@ python3 bench/awfy/compare.py --lua /path/to/lua5.4 --luajit /path/to/luajit \
   --modes lua,luajit,luajit-on,no-jit,default,aot,cpp towers
 python3 bench/v8v7.py /path/to/v8-v7 richards
 ```
+
+### No-JIT RSS: List and JSON
+
+The d13 Linux gate has a 30 KiB no-JIT RSS miss on both List and JSON. List
+peaks at 840 KiB against an 810 KiB limit; JSON peaks at 3336 KiB against
+3306 KiB. The gate launches each program with outer iteration counts 0 and 1
+for output verification and timing; its timed run uses outer count 1 and the
+inner counts from `bench/awfy/programs.txt` (List 1500, JSON 100).
+
+I tested halving the general initial heap size from 16 KiB to 8 KiB in
+`qc/qx/blocks.qc`. On the pinned Lua 5.5.0 / LuaJIT 2.1.1737090214 gate,
+outputs still passed, but peak RSS did not change (840 / 3336 KiB). List
+startup rose from 0.17 to 0.27 ms and runtime from 126.8 to 149.1 ms; JSON
+startup was 0.45 to 0.46 ms and runtime 168.3 to 166.7 ms. I reverted the
+heap change: its virtual reservation was not the resident-page source of the
+miss, and it hurt List. Candidate logs are in `/tmp/board-d13/lua-heap8k/`;
+pinned d13 logs are in `/tmp/board-d13/lua/`.

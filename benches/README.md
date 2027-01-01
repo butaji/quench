@@ -5,6 +5,7 @@ The inventory behind the goals: each benchmark is taken apart into algorithms, e
 - [lua](lua): one page for each of the 14 programs of AWFY. [js](js): one for each of the eight programs of V8 v7.
 - [work.txt](work.txt): instructions of each finished algorithm, those of C, and the answer. The tests run [work.py](work.py), which refuses a build that takes over 2 % more anywhere. Put a gain in with `benches/work.py --write`.
 - [primitives.tsv](primitives.tsv): all algorithms, what one step of each is, and which programs share it. Each stands there once.
+- [unified-startup.md](unified-startup.md): Linux x86-64 profile and current validation for one shared Lua/JavaScript executable, including QX-precomputed snapshots, step tables, and the remaining image and projection gates.
 - [RICE.md](RICE.md): a reproducible priority queue for primitive and missing-probe work, with score inputs, workload coverage, and current Linux gate evidence.
 - [primitives](primitives): hand-written C beside the same workload in Lua or JavaScript. [kernels.py](../bench/kernels.py) counts their instructions.
 - [ftlc.md](ftlc.md): what another compiler does about the same differences, and what came of trying it.
@@ -20,20 +21,19 @@ benches/fill.py linux-x86_64 target/board.txt
 
 The Linux Lua 5.5.0 and LuaJIT comparison in [lua/linux.md](lua/linux.md) is an older diagnostic baseline. Individual Lua pages contain the current 5.5.1 snapshot. Build the per-workload C++ references first with `bench/awfy/build-cpp target/awfy-cpp`; the board's shared C++ harness is only a startup proxy.
 
-`fill.py` writes only between the two marks of each page. The algorithm table and differences remain hand-maintained. The current no-JIT references are Lua 5.5.1 and LuaJIT with `-joff`; default mode uses LuaJIT with JIT on. Pass `--lua /path/to/lua5.4` only to add Lua 5.4 as a legacy no-JIT reference. The Linux number tables are the current Lua 5.5.1 snapshot. Use `benches/round.py --code NAME` to measure one primitive and inspect its hot code. Use `--cpp-dir target/awfy-cpp` to compare AOT against per-workload C++ binaries rather than the shared-harness startup proxy. The binaries are `target/quench` and `target/quench-js`, or those in `--quench DIR`. The number of a primitive is what one step costs once the program is warm. Startup and compilation are excluded.
+`fill.py` writes only between the two marks of each page. The algorithm table and differences remain hand-maintained. The current no-JIT references are Lua 5.5.1 and LuaJIT with `-joff`; default mode uses LuaJIT with JIT on. Pass `--lua /path/to/lua5.4` only to add Lua 5.4 as a legacy no-JIT reference. The Linux number tables are the current Lua 5.5.1 snapshot. Use `benches/round.py --code NAME` to measure one primitive and inspect its hot code. Use `--cpp-dir target/awfy-cpp` to compare AOT against per-workload C++ binaries rather than the shared-harness startup proxy. Both languages use the single `target/quench` binary, or the same named binary in `--quench DIR`; the `.lua` or `.js` source suffix selects the front end. The number of a primitive is what one step costs once the program is warm. Startup and compilation are excluded.
 
 ## Current JavaScript references
 
 Use QuickJS `2026-06-04`, Node `v26.15.1` as the current latest stable release, and Bun `1.5.0`. Node no-JIT runs with `--jitless`. Bun no-JIT uses `BUN_JSC_useJIT=0`; default mode leaves JIT enabled. Bun's machine-code AOT build is `bun build --compile --aot`. The output is a standalone executable containing the Bun runtime, unlike a raw C or C++ executable. Compare execution time and RSS, and report file size separately as a packaged artifact.
 
-The current Linux output and gate results are recorded in [the JavaScript reference board](js/linux.md). The V8 runner checks output against Node and reports startup, run time, and peak RSS against the selected references. To regenerate the normalized gate table, pass the Lua, Lua AOT and JavaScript log directories. Use `--js-baseline` when the JavaScript candidate has a different source commit from the Lua rows. A newer complete JS AOT reference set can replace selected rows with `--js-aot-logs`, and `--js-aot-baseline` records the Quench source used for those rows. For the current Richards reference this is `f5d4fdc2d0`.
+The current Linux output and gate results are recorded in [the JavaScript reference board](js/linux.md). The V8 runner checks output against Node and reports startup, run time, and peak RSS against the selected references. The unified `d13a7e784d` logs for both suites are in [numbers/linux-d13](numbers/linux-d13/); their Lua 5.5.0 measurements are separate from the per-workload Lua 5.5.1 snapshots described above. Each measured startup uses zero work and each full run uses one workload iteration (the JavaScript AOT executable is invoked with `0` and `1`). AOT rows also retain the successful candidate compile and output check in their source log. The gate normalizer uses the explicit expected reference sets from `bench/linux_gates.py`; a missing reference is partial or unavailable, never a pass.
 
 ```sh
-python3 bench/linux_gates.py /path/to/lua-logs /path/to/lua-aot-logs /path/to/js-logs \
-  --baseline 845d5c54cb \
-  --js-baseline f5d4fdc2d0 \
-  --js-aot-logs benches/numbers/aot-overrides \
-  --js-aot-baseline f5d4fdc2d0 \
+python3 bench/linux_gates.py benches/numbers/linux-d13/lua \
+  benches/numbers/linux-d13/lua benches/numbers/linux-d13/js \
+  --baseline d13a7e784d \
+  --js-baseline d13a7e784d \
   -o benches/numbers/linux-gates.tsv
 ```
 
