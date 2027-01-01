@@ -519,11 +519,14 @@
         (do (if (and (= (row-op r) O-AGAIN) (= (row-place r) loop-row)) (store2 (step-of f i) 2 look))
             (go (+ i (row-width r))))))))
 ;; The rounds of each loop are its function's own work. If a loop within others pays, the next round of the outermost one goes on in code.
+;; One that was entered a moment ago is short: its function will be entered again, and then is made as a whole. Where an entry notes the fuel, a look leaves
+;; this mark with the calls that are left uncounted: the next look knows by it that nobody has entered since.
+(def LOOK-MARK (<< 1 15))
 (apart (osr-try f look at)
-  (let (now (>= look LOOKS-NOW) loop-row (& look (- LOOKS-NOW 1)) n (number-of-fn f) p (prof n) looks (load1 p 1) comp (compiled? n) outer (outermost f loop-row))
-    (if now (looks-of f loop-row (+ loop-row 1)) (do (store8 FUEL 0 (- 0 LOOP-FUEL)) (scored! n LOOP-FUEL)))
+  (let (now (>= look LOOKS-NOW) loop-row (& look (- LOOKS-NOW 1)) n (number-of-fn f) p (prof n) looks (load1 p 1) comp (compiled? n) outer (outermost f loop-row) looked-now (| LOOK-MARK (uncounted-of p)) entered-at (load2 p 2) runs-long (or now (= entered-at looked-now) (and (= (uncounted-of p) 0) (< entered-at (>> LOOP-FUEL 1)))))
+    (if now (looks-of f loop-row (+ loop-row 1)) (do (store8 FUEL 0 (- 0 LOOP-FUEL)) (store2 p 2 looked-now) (scored! n LOOP-FUEL)))
     ;; Until it has code, the word for its misses counts the looks.
-    (let (pays (and (>= (unspent p) 0) (or comp (not (steps-of f)) (= looks 255) (>= (* looks LOOP-FUEL) (price-of f)))))
+    (let (pays (and (or comp runs-long) (>= (unspent p) 0) (or comp (not (steps-of f)) (= looks 255) (>= (* looks LOOP-FUEL) (price-of f)))))
       (if (and pays (= outer loop-row)) (osr-now f loop-row at)
         (do (if (and pays (steps-of f)) (looks-of f outer (+ outer (+ 1 LOOKS-NOW)))
                 (and (not comp) (< looks 255)) (store1 p 1 (+ looks 1)))
