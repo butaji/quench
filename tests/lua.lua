@@ -904,3 +904,11 @@ do
   local function each(t) for i = 1, 2 do local f = t[i] f(i) end end
   assert(not pcall(each, {function(x) return x end}))
 end
+do -- == with a literal that is equal to nothing but itself, on either side and with every kind of value
+  local seen = {}
+  for i, x in ipairs({"a", "ab", "", 0, 0/0, true, false, {}, print, n = 0}) do
+    seen[i] = ("a" == x and 1 or 0) + (x ~= "a" and 2 or 0) + (true == x and 4 or 0) + (x == false and 8 or 0) + (nil == x and 16 or 0) + ("" == x and 32 or 0)
+    if x == "a" then assert(i == 1) elseif "ab" == x then assert(i == 2) elseif false == x then assert(i == 7) end
+  end
+  assert(table.concat(seen, " ") == "1 2 34 2 2 6 10 2 2" and not (setmetatable({}, {__eq = function() return true end}) == "a"))
+end
