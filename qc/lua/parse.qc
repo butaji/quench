@@ -40,6 +40,10 @@
   (let (n (g ROW-TOP))
     (row! (row-at PARSE-ROWS n) op d a b) (s ROW-TOP (+ n 1)) (- n (g F-ROWS))))
 (def (row-of n) (row-at PARSE-ROWS (+ n (g F-ROWS))))
+;; Goes on behind it if T holds, else the place waits for `aim!`. That something is there needs no answer of its own: a branch asks just that.
+(closed (emit-if t)
+  (let (last (row-of (- (row-count) 1)))
+    (emit O-IF 0 (if (and (row-count) (= (row-op last) lua-some) (= (row-d last) t)) (do (s ROW-TOP (- (g ROW-TOP) 1)) (row-a last)) t) 0)))
 (def (aim! n to) (s F-FIRST (min n (g F-FIRST))) (place! (row-of n) to))
 ;; Until the loop closes, its target links the pending exits. Row zero cannot be an exit.
 (rare (emit-to op l)
@@ -725,7 +729,7 @@
 (rare (loop-begins) (let (w (record 32)) (do (store8 w W-ROW (loop-row)) w)))
 (def (loop-entered w) (do (store8 w W-OUTER (g F-LOOP)) (s F-LOOP (load8 w W-ROW))))
 (rare (loop-while w truth)
-  (store8 w W-IF (emit O-IF 0 truth 0))
+  (store8 w W-IF (emit-if truth))
   (store8 w W-KEPT (g F-FRESH))
   (registers-back)
   (loop-entered w))
@@ -742,7 +746,7 @@
     (record-over w)))
 (def (loop-until w truth)
   (leave-block)
-  (let (i (emit O-IF 0 truth 0) e (emit O-ELSE 0 0 0))
+  (let (i (emit-if truth) e (emit O-ELSE 0 0 0))
     (aim! i e)
     (loop-ends w e)))
 (def (breaks line)
@@ -750,7 +754,7 @@
     (do (close-from (row-a (row-of (g F-LOOP)))) (rounds-left 0 0) (emit-to O-LEAVE (g F-LOOP)))))
 ;; IF. A record: the row that waits for its place, that of the test, the register tested, how many labels and jumps there were.
 (closed (if-begins truth)
-  (let (w (record 40) i (emit O-IF 0 truth 0))
+  (let (w (record 40) i (emit-if truth))
     (store8 w 0 i) (store8 w 8 i) (store8 w 16 truth) (store8 w 24 (g lua-LABEL-COUNT)) (store8 w 32 (g WAITING-TOP))
     (registers-back)
     w))
