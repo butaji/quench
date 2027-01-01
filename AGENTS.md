@@ -84,6 +84,9 @@ language does otherwise is data or one small function beside the shared one; `JS
 `qc/js/import` is a second JavaScript that only interprets. It goes into the one above part by part: who adds what a part does there takes that part out here in the same commit. Nothing new goes
 into it, and the suite refuses an import that grew. What is missing in the one is added to the one, and works in all three modes.
 
+The one is the base: its values, objects, calls and speed stay, and a feature is reshaped until it fits them, never the other way round. A program that doesn't use a
+feature doesn't pay for it, not in work, memory or start.
+
 ## Rules
 
 - **DRY/SSOT:** each rule and each fact stands in one place, in the code and in what runs. No second form, no caches.

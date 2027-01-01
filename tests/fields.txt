@@ -1,0 +1,12 @@
+5 10 2 4 1 1 2 3 4
+5 undefined undefined 15 5
+4 0 undefined
+6
+0
+3
+1024 512
+9
+2
+4 1 4
+4 0
+1 undefined

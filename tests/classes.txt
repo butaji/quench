@@ -1,0 +1,7 @@
+3 5 5 8 9 true
+8 30 6 5 true true true
+4 10
+true
+4 1 7
+G boo true true
+true
