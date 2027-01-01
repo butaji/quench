@@ -80,6 +80,7 @@ fn number(v: V) -> i64 fails { Fault } {
     if v is .Float(bits) {
         let f = std.f64.from_bits(bits)
         if f >= -9223372036854775808.0 && f < 9223372036854775808.0 && f == std.f64.floor(f) { return f.to_i64() }
+        fail Fault { message: "number has no integer representation" }
     }
     let .Num(n) = v else { fail Fault { message: "expected number, got $v" } }
     n

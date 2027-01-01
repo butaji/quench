@@ -85,7 +85,7 @@ struct VM {
     string_proto: V = .Nil,
     array_proto: V = .Nil,
     tier: Tier = Tier {},
-    vacant: Vec<u64> = [], threshold: u64 = 64,
+    gc_running: bool = true, vacant: Vec<u64> = [], threshold: u64 = 64,
     peak: Footprint = Footprint {},
     pool: Pool, js: bool, stack: Vec<V> = [], frames: Vec<Frame> = [],
     heap: Heap = Heap {}, output: str = ""
@@ -333,7 +333,7 @@ fn call_raw(mut m: VM, mut p: Program, count: u64) -> V needs { Native, std.Unsa
         if result is .Ok(v) { value = v }
         if !p.bodies[id].captures { m.vacant.push(frame) }
     } else if callee is .Host(id) {
-        if !m.js && m.pool.ids.keys_view()[id] == "load" && count >= 1 { return m.loaded(mut p,base+1)? }
+        if !m.js && m.pool.ids.keys_view()[id] == "load" && count >= 1 { return m.loaded(mut p,base+1,count)? }
         if !m.js && m.pool.ids.keys_view()[id] == "pcall" && count > 0 { return protected_call(mut m,mut p,base,count) }
         if m.js && count == 3 && m.pool.ids.keys_view()[id] == "apply" {
             let args = object(m.pop())?

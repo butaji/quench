@@ -21,11 +21,16 @@ fn VM.lua_chars(mut m: VM,base: u64,count: u64) -> V fails { Fault } {
 
 // Lua indices are inclusive and count backwards from the end when negative.
 // Convert to a half-open range without negating the minimum integer.
+fn lua_offset(size: u64,first: i64) -> u64 {
+    if first < 0 { return std.num.max(0,size.to_i64()+first).to_u64() }
+    std.num.max(0,first-1).to_u64()
+}
+
 fn lua_range(size: u64,first: i64,last: i64) -> (u64,u64) {
     let n = size.to_i64()
-    let lo = if first < 0 { std.num.max(0,n+first) } else { std.num.max(0,first-1) }
+    let lo = lua_offset(size,first)
     let hi = if last < 0 { std.num.max(0,n+last+1) } else { std.num.min(n,last) }
-    (std.num.min(lo,hi).to_u64(),hi.to_u64())
+    (std.num.min(lo,hi.to_u64()),hi.to_u64())
 }
 
 fn byte_results(mut stack: Vec<V>,raw: [u8],lo: u64,hi: u64) -> V fails { Fault } {
@@ -79,6 +84,11 @@ fn VM.string_host(mut m: VM,id: u64,base: u64,count: u64) -> V fails { Fault } {
     let a = if count > 1 { m.stack[base+1] } else { V.Nil }
     let b = if count > 2 { m.stack[base+2] } else { V.Nil }
     match m.pool.ids.keys_view()[id] {
+        "find" | "match" => {
+            let find = m.pool.ids.keys_view()[id] == "find"
+            let plain = count > 3 && truth(m.stack[base+3],false,m.pool)
+            m.lua_search(text,a,b,find,plain)?
+        },
         "len" => .Num(m.pool.byte_length(text).to_i64()),
         "sub" => m.lua_slice(text,a,b,false)?,
         "byte" => m.lua_slice(text,a,b,true)?,
@@ -94,7 +104,7 @@ fn VM.string_host(mut m: VM,id: u64,base: u64,count: u64) -> V fails { Fault } {
     }
 }
 
-const STRING_METHODS: [str;7] = ["char","byte","sub","rep","reverse","len","format"]
+const STRING_METHODS: [str;9] = ["find","match","char","byte","sub","rep","reverse","len","format"]
 
 fn VM.string_library(mut m: VM) -> V fails { Fault } {
     let lib = m.table()

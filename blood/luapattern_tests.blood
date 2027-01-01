@@ -1,0 +1,34 @@
+namespace quench
+
+test "Lua patterns return one-based byte offsets, plain matches and empty spans" {
+    provide { Native, std.Unsafe } {
+        let src = "print(string.find('','')) print(('é.a'):find('.',1,true)) print(('abc'):find('^b',2)) print(('abc'):find('c',-1)) print(('abc'):find('',4)) print(('abc'):find('',5)) print(('a\\0a\\0b'):find('\\0b'))"
+        assert evaluate(src,false,true)? == "1\t0\n3\t3\n2\t2\n3\t3\n4\t3\nnil\n4\t5\n"
+    }
+}
+
+test "Lua patterns greedy and shortest matches restore capture offsets" {
+    provide { Native, std.Unsafe } {
+        let src = "print(('abc abc'):find('()(%a+)%s+%2()')) print(('0123456789'):match('(.+(.?)())')) print(('ab12b34b'):match('b.-b')) print(('ab12b34b'):match('b.*b')) print(('aaab'):match('.?b')) print(('======='):match('^(=*)=%1$'))"
+        for planned in [false,true] {
+            assert evaluate(src,false,planned,planned)? == "1\t7\t1\tabc\t8\n0123456789\t\t11\nb12b\nb12b34b\nab\n===\n"
+        }
+    }
+}
+
+test "Lua patterns bracket classes, frontiers and balance use raw bytes" {
+    provide { Native, std.Unsafe } {
+        let src = "print(('foo (a(b)c) d'):match('%b()')) print(('alo 123'):match('%f[%d]%d+%f[%D]')) print(('aba'):find('%f[%z]')) print((']]]ok'):match('[^]]+')) print(('xyA2c!'):match('[A-F%dc]+')) print(('abc\\0\\1\\2c'):find('[\\0-\\2]+')) print(('abc'):match('%%'))"
+        assert evaluate(src,false,false)? == "(a(b)c)\n123\n4\t3\nok\nA2c\n4\t6\nnil\n"
+    }
+}
+
+test "Lua patterns reject malformed classes and invalid captures" {
+    provide { Native, std.Unsafe } {
+        assert evaluate("print(string.find('a','z['))",false,false)? == "nil\n"
+        for p in ["[a","[]","[^]","[a%]","[a%","%b","%ba","%","%f","(.",".)","(%1)","%0"] {
+            let src = "string.find('a','$p')"
+            assert (try evaluate(src,false,false)).is_err()
+        }
+    }
+}

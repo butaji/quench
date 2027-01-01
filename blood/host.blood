@@ -2,7 +2,7 @@ namespace quench
 
 @derive(Copy,Eq)
 enum Guest { Lua, Js, Both }
-const BUILTINS: [(str,Guest); 40] = [
+const BUILTINS: [(str,Guest); 41] = [
     ("arg",.Both),("print",.Both),("tonumber",.Lua),("error",.Lua),("assert",.Lua),
     ("setmetatable",.Lua),("math",.Lua),("_VERSION",.Lua),("bit",.Lua),("bit32",.Lua),
     ("load",.Lua),("pcall",.Lua),("io",.Lua),("tostring",.Lua),("console",.Js),("window",.Js),
@@ -10,7 +10,7 @@ const BUILTINS: [(str,Guest); 40] = [
     ("RegExp",.Js),("Date",.Js),("parseInt",.Js),("this",.Js),("Array",.Js),
     ("select",.Lua),("table",.Lua),("next",.Lua),("pairs",.Lua),("ipairs",.Lua),
     ("getmetatable",.Lua),("string",.Lua),("rawget",.Lua),("rawset",.Lua),("rawequal",.Lua),
-    ("rawlen",.Lua),("type",.Lua),("_G",.Lua)
+    ("rawlen",.Lua),("type",.Lua),("collectgarbage",.Lua),("_G",.Lua)
 ]
 const ENV_SLOT: u64 = BUILTINS.len()-1
 const CHUNK_ARGS: u64 = 1u64 << BUILTINS.len()
@@ -46,7 +46,8 @@ fn VM.host(mut m: VM, id: u64, base: u64, count: u64) -> V fails { Fault } {
     match m.pool.ids.keys_view()[id] {
         "next" | "pairs" | "ipairs" | "ipairsaux" | "pack" | "unpack" => m.table_host(id,base,count)?,
         "format" => { let s = m.format(base,count)?; intern(mut m.pool,s.clone()) },
-        "byte" | "char" | "len" | "sub" | "reverse" | "rep" => m.string_host(id,base,count)?,
+        "byte" | "char" | "len" | "sub" | "reverse" | "rep" | "find" | "match" => m.string_host(id,base,count)?,
+        "collectgarbage" => m.collection(a)?,
         "tostring" => { let s = render(m.pool,a); intern(mut m.pool,s) },
         "type" if count > 0 => intern(mut m.pool,lua_type(a)),
         "rawget" if count >= 2 => m.rawget(object(a)?,b)?,
@@ -214,14 +215,57 @@ fn Program.can_load(p: Program) -> bool {
     false
 }
 
-fn VM.loaded(mut m: VM,mut p: Program,base: u64) -> V fails { Fault } {
-    let .Text(id) = m.stack[base] else { fail Fault { message: "expected string or reader" } }
+
+fn VM.read_chunk(mut m: VM,mut p: Program,reader: V) -> u64 needs { Native, std.Unsafe } fails { Fault } {
+    let source = ""
+    while true {
+        m.stack.push(reader)
+        let part = call_value(mut m,mut p,0)?
+        if part == .Nil { break }
+        let id = m.string_id(part)?
+        if m.pool.ids.keys_view()[id].is_empty() { break }
+        source.push(m.pool.ids.keys_view()[id])
+    }
+    let .Text(id) = intern(mut m.pool,source) else { assert false; return 0 }
+    id
+}
+
+fn VM.load_error(mut m: VM,start: u64,message: V) -> V {
+    m.stack.truncate(start)
+    m.stack.push(.Nil)
+    m.stack.push(message)
+    .Results(2)
+}
+
+fn VM.loaded(mut m: VM,mut p: Program,base: u64,count: u64) -> V needs { Native, std.Unsafe } fails { Fault } {
+    let source = m.stack[base]
+    let end = base+count
+    let id: u64 = 0
+    if source is .Host(_) | .Closure(_,_) {
+        let result = try m.read_chunk(mut p,source)
+        if result is .Err(e) {
+            let message = intern(mut m.pool,e.message)
+            return m.load_error(end,message)
+        }
+        if result is .Ok(key) { id = key }
+    } else { id = m.string_id(source)? }
+    if count >= 3 && m.stack[base+2] != .Nil {
+        let mode = m.string_id(m.stack[base+2])?
+        if !m.pool.ids.keys_view()[mode].contains("t") {
+            let message = intern(mut m.pool,"attempt to load a text chunk (mode is '${m.pool.ids.keys_view()[mode]}')")
+            return m.load_error(end,message)
+        }
+    }
     let i: u64 = 0
     while i < p.chunks.len() && p.chunks[i].id != id { i += 1 }
     if i == p.chunks.len() { append_chunk(mut p,mut m.pool,id) }
     let result = p.chunks[i].result
-    if result is .Closure(_,_) { return result }
-    m.stack.push(.Nil)
-    m.stack.push(result)
-    .Results(2)
+    let .Closure(body,_) = result else { return m.load_error(end,result) }
+    // Share code, never the lexical cell that holds this closure's _ENV.
+    let env = if count >= 4 { m.stack[base+3] } else { m.frames[0].locals[ENV_SLOT] }
+    m.collect_if_needed()
+    let frame = m.activate(Body { start: 0, size: ENV_SLOT+1 },0,0,0)?
+    m.frames[frame].locals[ENV_SLOT] = env
+    m.frames[frame].active = false
+    .Closure(body,frame.to_u32())
 }

@@ -17,3 +17,14 @@ test "Lua load syntax and runtime failures leave later chunks usable" {
         }
     }
 }
+
+test "load readers share syntax with strings and isolate the environment per call" {
+    provide { Native, std.Unsafe } {
+        let src = "local i=0 local function read() i=i+1 if i==1 then return 'return ' elseif i==2 then return 'x,...' end end local a=assert(load(read,'a','t',{x=4})) local b=assert(load('return x,...','b','t',{x=5})) print(a(10,20)) print(b(30)) print(a~=b) local c=assert(load('return x,...','c','t',{x=7})) print(c(11))"
+        let faults = "local a,b=load('return 3','test','b') print(a,type(b)) local c,d=load(function() error('oops',0) end) print(c,type(d)) print(assert(load('return 2'))())"
+        for planned in [false,true] {
+            assert evaluate(src,false,planned,planned)? == "4\t10\t20\n5\t30\ntrue\n7\t11\n"
+            assert evaluate(faults,false,planned,planned)? == "nil\tstring\nnil\tstring\n2\n"
+        }
+    }
+}

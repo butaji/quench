@@ -207,3 +207,10 @@ test "retained string storage competes with slots only at the simultaneous snaps
     assert m.census(exact/1024.0).ends_with("\t1\t0\tmeasure_other_costs")
     assert m.census((exact-1.0)/1024.0).ends_with("\t0\t1\treduce_string_retention_or_slots")
 }
+
+test "Lua manual collection preserves loaded closures even while automatic collection is stopped" {
+    provide { Native, std.Unsafe } {
+        let src = "collectgarbage('stop') print(collectgarbage('isrunning')) local f=assert(load('return x',nil,'t',{x=17})) collectgarbage() print(f()) collectgarbage('restart') print(collectgarbage('isrunning'))"
+        assert evaluate(src,false,true)? == "false\n17\ntrue\n"
+    }
+}

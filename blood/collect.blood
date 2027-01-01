@@ -67,7 +67,11 @@ fn VM.reachable(m: VM) -> Live {
 // Collect at allocation boundaries, before any operands leave the root stack.
 // Double the live set to amortize the next traversal.
 fn VM.collect_if_needed(mut m: VM) {
-    if m.heap.used+m.frames.len()-m.vacant.len() < m.threshold { return }
+    if !m.gc_running || m.heap.used+m.frames.len()-m.vacant.len() < m.threshold { return }
+    m.collect()
+}
+
+fn VM.collect(mut m: VM) {
     let live = m.reachable()
     m.heap.sweep(live.tables)
     m.vacant.clear()
@@ -90,4 +94,20 @@ fn Footprint.bytes(f: Footprint) -> u64 {
 fn Footprint.observe(mut f: Footprint,cells: u64,expanded: u64) {
     let sample = Footprint { cells,expanded }
     if sample.bytes() > f.bytes() { f = sample }
+}
+
+fn VM.collection(mut m: VM,option: V) -> V fails { Fault } {
+    let action = if option is .Text(i) { m.pool.ids.keys_view()[i].clone() }
+        else if option == .Nil { "collect" }
+        else { fail Fault { message: "invalid collectgarbage option" } }
+    match action {
+        "stop" => m.gc_running = false,
+        "restart" => m.gc_running = true,
+        "isrunning" => return .Bool(m.gc_running),
+        "collect" => m.collect(),
+        // The current collector completes one whole cycle in a step.
+        "step" => { m.collect(); return .Bool(true) },
+        _ => fail Fault { message: "invalid collectgarbage option '$action'" }
+    }
+    .Num(0)
 }

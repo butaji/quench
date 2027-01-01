@@ -1,0 +1,270 @@
+namespace quench
+
+// Lua 5.4 limits, independent of the size of the subject.
+const LUA_MAX_CAPTURES: u64 = 32
+const LUA_MATCH_DEPTH: u64 = 200
+
+struct LuaSet { bits: [u64;4] = [0,0,0,0], negate: bool = false }
+
+fn LuaSet.include(mut set: LuaSet,b: u8) {
+    set.bits[b.to_u64()/WORD_BITS] |= 1u64 << (b.to_u64()%WORD_BITS)
+}
+fn LuaSet.has(set: LuaSet,b: u8) -> bool {
+    set.negate != ((set.bits[b.to_u64()/WORD_BITS] & (1u64 << (b.to_u64()%WORD_BITS))) != 0)
+}
+
+fn lua_class(code: u8,b: u8) -> bool {
+    let lower = b >= 'a' && b <= 'z'
+    let upper = b >= 'A' && b <= 'Z'
+    let graphic = b >= '!' && b <= '~'
+    let hit = match code | 32 {
+        'a' => lower || upper, 'c' => b < 32 || b == 127,
+        'd' => digit(b), 'g' => graphic, 'l' => lower,
+        'p' => graphic && !(lower || upper || digit(b)),
+        's' => b == 32 || (b >= 9 && b <= 13), 'u' => upper,
+        'w' => lower || upper || digit(b),
+        'x' => digit(b) || ((b | 32) >= 'a' && (b | 32) <= 'f'),
+        'z' => b == 0, _ => return b == code
+    }
+    hit != (code < 'a')
+}
+
+fn read_lua_set(p: [u8],mut pos: u64) -> LuaSet fails { Fault } {
+    if pos == p.len() || p[pos] != '[' { fail Fault { message: "missing '[' after '%f' in pattern" } }
+    pos += 1
+    let set = LuaSet { negate: pos < p.len() && p[pos] == '^' }
+    if set.negate { pos += 1 }
+    while pos < p.len() {
+        let first = p[pos]
+        pos += 1
+        if first == '%' && pos < p.len() {
+            let code = p[pos]
+            pos += 1
+            for n in 0..256 { if lua_class(code,n.to_u8()) { set.include(n.to_u8()) } }
+        } else if pos+1 < p.len() && p[pos] == '-' && p[pos+1] != ']' {
+            for n in first.to_u64()..p[pos+1].to_u64()+1 { set.include(n.to_u8()) }
+            pos += 2
+        } else { set.include(first) }
+        if pos < p.len() && p[pos] == ']' { pos += 1; return set }
+    }
+    fail Fault { message: "malformed pattern (missing ']')" }
+}
+
+@derive(Copy)
+enum LuaAtom { Any, Literal(u8), Class(u8), Set(u64) }
+@derive(Copy)
+enum LuaStep {
+    Consume(LuaAtom,u8), End, Open(u64), Close(u64), Reference(u64), Balance(u8,u8), Frontier(u64)
+}
+
+struct LuaCapture { start: u64 = 0, end: u64 = 0, position: bool = false }
+struct LuaPattern {
+    anchored: bool, code: Vec<LuaStep> = [], sets: Vec<LuaSet> = [],
+    captures: Vec<LuaCapture> = [], open: Vec<u64> = []
+}
+
+fn LuaPattern.atom(mut program: LuaPattern,atom: LuaAtom,p: [u8],mut pos: u64) {
+    let suffix: u8 = 0
+    if pos < p.len() {
+        match p[pos] {
+            '*' | '+' | '?' | '-' => { suffix = p[pos]; pos += 1 },
+            _ => {}
+        }
+    }
+    program.code.push(.Consume(atom,suffix))
+}
+
+fn LuaPattern.escape(mut program: LuaPattern,p: [u8],mut pos: u64) fails { Fault } {
+    if pos == p.len() { fail Fault { message: "malformed pattern (ends with '%')" } }
+    let code = p[pos]
+    pos += 1
+    if code == 'b' {
+        if pos+2 > p.len() { fail Fault { message: "malformed pattern (missing arguments to '%b')" } }
+        program.code.push(.Balance(p[pos],p[pos+1]))
+        pos += 2
+    } else if code == 'f' {
+        let n = program.sets.len()
+        program.sets.push(read_lua_set(p,mut pos)?)
+        program.code.push(.Frontier(n))
+    } else if digit(code) {
+        let n = code.to_u64()-48
+        if n == 0 || n > program.captures.len() || program.open.contains(n-1) {
+            fail Fault { message: "invalid capture index %$n" }
+        }
+        program.code.push(.Reference(n-1))
+    } else { program.atom(.Class(code),p,mut pos) }
+}
+
+fn LuaPattern.compile_pattern(mut program: LuaPattern,p: [u8]) fails { Fault } {
+    let pos: u64 = if program.anchored { 1 } else { 0 }
+    while pos < p.len() {
+        let byte = p[pos]
+        pos += 1
+        match byte {
+            '(' => {
+                let n = program.captures.len()
+                if n == LUA_MAX_CAPTURES { fail Fault { message: "too many captures" } }
+                let position = pos < p.len() && p[pos] == ')'
+                program.captures.push(LuaCapture { position })
+                program.code.push(.Open(n))
+                if position { pos += 1 } else { program.open.push(n) }
+            },
+            ')' => {
+                let .Ok(n) = try program.open.pop() else { fail Fault { message: "invalid pattern capture" } }
+                program.code.push(.Close(n))
+            },
+            '%' => program.escape(p,mut pos)?,
+            '[' => {
+                pos -= 1
+                let n = program.sets.len()
+                program.sets.push(read_lua_set(p,mut pos)?)
+                program.atom(.Set(n),p,mut pos)
+            },
+            '$' if pos == p.len() => program.code.push(.End),
+            '.' => program.atom(.Any,p,mut pos),
+            _ => program.atom(.Literal(byte),p,mut pos)
+        }
+    }
+}
+
+fn LuaPattern.accepts(program: LuaPattern,atom: LuaAtom,b: u8) -> bool {
+    match atom {
+        .Any => true, .Literal(c) => c == b,
+        .Class(code) => lua_class(code,b), .Set(n) => program.sets[n].has(b)
+    }
+}
+
+fn balanced_end(s: [u8],at: u64,open: u8,close: u8) -> Option<u64> {
+    if at == s.len() || s[at] != open { return .None }
+    let depth: u64 = 1
+    for i in at+1..s.len() {
+        if s[i] == close {
+            depth -= 1
+            if depth == 0 { return .Some(i+1) }
+        } else if s[i] == open { depth += 1 }
+    }
+    .None
+}
+
+fn LuaPattern.repeat(mut program: LuaPattern,s: [u8],at: u64,next: u64,depth: u64,atom: LuaAtom,suffix: u8) -> Option<u64> fails { Fault } {
+    let i = at
+    if suffix == '-' {
+        while true {
+            if program.run(s,i,next,depth)? is .Some(end) { return .Some(end) }
+            if i == s.len() || !program.accepts(atom,s[i]) { return .None }
+            i += 1
+        }
+    }
+    while i < s.len() && program.accepts(atom,s[i]) {
+        i += 1
+        if suffix == '?' { break }
+    }
+    let minimum = if suffix == '+' { at+1 } else { at }
+    while i >= minimum {
+        if program.run(s,i,next,depth)? is .Some(end) { return .Some(end) }
+        if i == minimum { break }
+        i -= 1
+    }
+    .None
+}
+
+// Every capture has a fixed lexical slot. Backtracking replays all later
+// writes before they can be observed, so no copies of the capture set are needed.
+fn LuaPattern.run(mut program: LuaPattern,s: [u8],start: u64,pc: u64,depth: u64) -> Option<u64> fails { Fault } {
+    if depth >= LUA_MATCH_DEPTH { fail Fault { message: "pattern too complex" } }
+    let i = start
+    for j in pc..program.code.len() {
+        let op = program.code[j]
+        match op {
+            .End => { if i != s.len() { return .None } },
+            .Open(n) => { program.captures[n].start = i },
+            .Close(n) => { program.captures[n].end = i },
+            .Balance(a,b) => {
+                let .Some(end) = balanced_end(s,i,a,b) else { return .None }
+                i = end
+            },
+            .Frontier(n) => {
+                let prev: u8 = if i == 0 { 0 } else { s[i-1] }
+                let here: u8 = if i == s.len() { 0 } else { s[i] }
+                if program.sets[n].has(prev) || !program.sets[n].has(here) { return .None }
+            },
+            .Reference(n) => {
+                if program.captures[n].position { return .None }
+                let a = program.captures[n].start
+                let b = program.captures[n].end
+                let size = b-a
+                if size > s.len()-i || std.bytes.common_prefix_len(s[a..b],s[i..i+size]) != size { return .None }
+                i += size
+            },
+            .Consume(atom,suffix) => {
+                if suffix != 0 { return program.repeat(s,i,j+1,depth+1,atom,suffix)? }
+                if i == s.len() || !program.accepts(atom,s[i]) { return .None }
+                i += 1
+            }
+        }
+    }
+    .Some(i)
+}
+
+fn lua_literal(p: [u8]) -> bool {
+    for b in p {
+        match b { '^' | '$' | '*' | '+' | '?' | '.' | '(' | '[' | '%' | '-' => return false, _ => {} }
+    }
+    true
+}
+
+fn literal_find(mut stack: Vec<V>,s: [u8],p: [u8],start: u64) -> V {
+    let lo = if p.len() == 0 { start } else { std.bytes.find(s,start,s.len(),p) }
+    if lo+p.len() > s.len() { return .Nil }
+    stack.push(.Num(lo.to_i64()+1))
+    stack.push(.Num((lo+p.len()).to_i64()))
+    .Results(2)
+}
+
+fn VM.match_results(mut m: VM,s: [u8],program: LuaPattern,lo: u64,hi: u64,find: bool) -> V fails { Fault } {
+    if !program.open.is_empty() { fail Fault { message: "unfinished capture" } }
+    let count = program.captures.len()
+    if find {
+        m.stack.push(.Num(lo.to_i64()+1))
+        m.stack.push(.Num(hi.to_i64()))
+        count += 2
+    } else if count == 0 {
+        let text = lua_encode(s[lo..hi])
+        return intern(mut m.pool,text)
+    }
+    for cap in program.captures {
+        if cap.position { m.stack.push(.Num(cap.start.to_i64()+1)) }
+        else {
+            let text = lua_encode(s[cap.start..cap.end])
+            let value = intern(mut m.pool,text)
+            m.stack.push(value)
+        }
+    }
+    .Results(count)
+}
+
+fn VM.lua_search(mut m: VM,text: u64,pattern: V,initial: V,find: bool,plain: bool) -> V fails { Fault } {
+    let id = m.string_id(pattern)?
+    let offset = if initial == .Nil { 1 } else { m.lua_integer(initial)? }
+    let length = m.pool.byte_length(text)
+    let start = lua_offset(length,offset)
+    if start > length { return .Nil }
+    let literal = find && (plain || lua_literal(m.pool.ids.keys_view()[id]))
+    if literal && m.pool.ids.keys_view()[text].len() == length {
+        return literal_find(mut m.stack,m.pool.ids.keys_view()[text],m.pool.ids.keys_view()[id],start)
+    }
+    let raw = lua_decode(m.pool.ids.keys_view()[text])
+    let source = lua_decode(m.pool.ids.keys_view()[id])
+    if literal { return literal_find(mut m.stack,raw,source,start) }
+    let program = LuaPattern { anchored: m.pool.ids.keys_view()[id].starts_with("^") }
+    // Lua diagnoses a malformed suffix only when its prefix has matched.
+    let parsed = try program.compile_pattern(source)
+    for lo in start..length+1 {
+        if program.run(raw,lo,0,0)? is .Some(hi) {
+            if parsed is .Err(err) { fail err.clone() }
+            return m.match_results(raw,program,lo,hi,find)?
+        }
+        if program.anchored { break }
+    }
+    .Nil
+}
