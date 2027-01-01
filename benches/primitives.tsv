@@ -23,6 +23,7 @@ affine	here	64	one link of the chain	DeltaBlue
 splice	here	1	one prefix and slice with a byte read	Splay, Json, RegExp
 vector-append	here	1000	one element	Havlak, DeltaBlue, CD, Richards
 vector-growth	here	1000	one element with capacity growth/copy	Havlak, DeltaBlue, CD, Json
+vector-growth-call	here	1000	one stock-style Vector:append call with alloc_array and dense copy	CD, Havlak, DeltaBlue
 vector-fields	here	1000	one first/last index update	Havlak, DeltaBlue, CD
 vector-read	here	1000	one dense element read	Havlak, DeltaBlue, CD
 hash-buckets	here	1000	one key asked for	Havlak, DeltaBlue
@@ -39,6 +40,8 @@ pair-lists	here	1000	one pair	EarleyBoyer
 text-codes	here	8000	one character	RegExp
 erase	here	1	one replace by a pattern	RegExp
 tree-splay	here	1	one search, 1,000 nodes	Splay
+tree-payload-retain	here	1	one retained depth-five Splay payload tree, arrays and tags read	Splay
+tree-payload-churn	here	1	one temporary depth-five Splay payload tree, arrays and tags read	Splay
 tree	here	64	one key lookup, including 1/64 of a 31-node tree build	Splay, CD, Havlak, Storage, EarleyBoyer
 tree-update	here	400	one put or one remove	CD
 depth-walk	here	1000	one node numbered	Havlak

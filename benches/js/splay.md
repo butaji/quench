@@ -7,8 +7,12 @@ A tree of 8,000 nodes whose last asked node comes to the root; each node carries
 | Algorithm | Where in the program | Primitive |
 | --- | --- | --- |
 | Way down with turns | `splay_` | `tree-splay` |
-| Small trees made and dropped | `GeneratePayloadTree` | `tree-arrays` |
+| Retained depth-five payload trees, including each leaf array and string | `GeneratePayloadTree`, `SplaySetup` | `tree-payload-retain` |
+| Payload-tree allocation followed by discard | `GeneratePayloadTree`, replaced Splay nodes | `tree-payload-churn` |
 | Number turned into a text | `String(key)` | [number-text](../primitives/number-text.md) |
+
+The focused retained-tree and allocation-churn measurements are in the
+[Splay payload probe notes](../primitives/splay-payload.md).
 
 ## Numbers
 
