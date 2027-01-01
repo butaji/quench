@@ -21,7 +21,7 @@ scan	here	1	one delimiter search	Json, RegExp
 tree-lookup	here	1	one search, about ten nodes	CD
 vector-alloc	here	1	a sum and a product	CD
 virtual-calls	here	64	one call	DeltaBlue, Richards
-inherited-call	here	64	one inherited method link call	DeltaBlue, Richards
+inherited-call	here	64	one inherited method link call	DeltaBlue
 affine	here	64	one link of the chain	DeltaBlue
 splice	here	1	one prefix and slice with a byte read	Splay, Json, RegExp
 vector-append	here	1000	one element	Havlak, DeltaBlue, CD, Richards

@@ -25,5 +25,4 @@ Baseline QX / Quench SHA-256: `5481a0d5679de2b6dd094602d6c43be3d6cb148ef70e31ac2
 
 Validation: `tests/answers.py target/quench` passed for 113 primitive programs
 in no-JIT, default, and AOT at 1, 3, and 40 rounds. `round.py` also checked both
-new probes against C at 100 and 300 rounds. The separate `class-miss.md` note
-records a measured shared QC continuation trial.
+new probes against C at 100 and 300 rounds.

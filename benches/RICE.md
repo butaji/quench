@@ -37,81 +37,84 @@ Linux gate rows are fresh measurements against their recorded baseline and retai
 | 18 | `subst-copy` | 1 | JS:earley-boyer | 91.8% / 1/1 | 0.50 | 0.55 | 2 | 0.13 | — | js:earley-boyer aot/runtime |
 | 19 | `unify-walk` | 1 | JS:earley-boyer | 91.8% / 1/1 | 0.50 | 0.55 | 2 | 0.13 | — | js:earley-boyer aot/runtime |
 | 20 | `virtual-calls` | 4 | JS:deltablue, JS:richards, Lua:deltablue, Lua:richards | 20.0% / 4/4 | 0.50 | 0.55 | 2 | 0.11 | LUA 1.55x (265f72b83e) | lua:richards aot/runtime |
-| 21 | `board-lookup` | 1 | Lua:queens | 71.9% / 1/1 | 0.50 | 0.55 | 2 | 0.099 | — | lua:queens aot/runtime |
-| 22 | `board-restore` | 1 | Lua:queens | 71.9% / 1/1 | 0.50 | 0.55 | 2 | 0.099 | — | lua:queens aot/runtime |
-| 23 | `board-search` | 1 | Lua:queens | 71.9% / 1/1 | 0.50 | 0.55 | 2 | 0.099 | LUA 2.03x (265f72b83e) | lua:queens aot/runtime |
-| 24 | `search` | 2 | Lua:permute, Lua:queens | 35.9% / 2/2 | 0.50 | 0.55 | 2 | 0.099 | — | lua:queens aot/runtime |
-| 25 | `hash-buckets` | 2 | Lua:deltablue, Lua:havlak | 35.9% / 2/2 | 0.50 | 0.55 | 2 | 0.099 | LUA 2.25x (265f72b83e) | lua:havlak aot/runtime |
-| 26 | `short-lists` | 2 | Lua:deltablue, Lua:havlak | 35.9% / 2/2 | 0.50 | 0.55 | 2 | 0.099 | — | lua:havlak aot/runtime |
-| 27 | `work-list` | 2 | Lua:deltablue, Lua:havlak | 35.9% / 2/2 | 0.50 | 0.55 | 2 | 0.099 | — | lua:havlak aot/runtime |
-| 28 | `erase` | 1 | JS:regexp | 66.8% / 1/1 | 0.50 | 0.55 | 2 | 0.092 | JS 3.50x (a2d61ae798) | js:regexp aot/runtime |
-| 29 | `first-character` | 1 | JS:regexp | 66.8% / 1/1 | 0.50 | 0.55 | 2 | 0.092 | — | js:regexp aot/runtime |
-| 30 | `prefix` | 2 | JS:regexp, Lua:json | 33.4% / 2/2 | 0.50 | 0.55 | 2 | 0.092 | — | js:regexp aot/runtime |
-| 31 | `scan` | 2 | JS:regexp, Lua:json | 33.4% / 2/2 | 0.50 | 0.55 | 2 | 0.092 | — | js:regexp aot/runtime |
-| 32 | `text-codes` | 1 | JS:regexp | 66.8% / 1/1 | 0.50 | 0.55 | 2 | 0.092 | JS 5.55x (a2d61ae798) | js:regexp aot/runtime |
-| 33 | `advect` | 1 | JS:navier-stokes | 65.8% / 1/1 | 0.50 | 0.55 | 2 | 0.09 | JS 3.49x (0e36d6ec6e) | js:navier-stokes aot/runtime |
-| 34 | `border-copy` | 1 | JS:navier-stokes | 65.8% / 1/1 | 0.50 | 0.55 | 2 | 0.09 | — | js:navier-stokes aot/runtime |
-| 35 | `grid` | 1 | JS:navier-stokes | 65.8% / 1/1 | 0.50 | 0.55 | 2 | 0.09 | JS 1.44x (a2d61ae798) | js:navier-stokes aot/runtime |
-| 36 | `grid-copy` | 1 | JS:navier-stokes | 65.8% / 1/1 | 0.50 | 0.55 | 2 | 0.09 | — | js:navier-stokes aot/runtime |
-| 37 | `grid-sweep` | 1 | JS:navier-stokes | 65.8% / 1/1 | 0.50 | 0.55 | 2 | 0.09 | JS 4.44x (a2d61ae798) | js:navier-stokes aot/runtime |
-| 38 | `project` | 1 | JS:navier-stokes | 65.8% / 1/1 | 0.50 | 0.55 | 2 | 0.09 | JS 1.82x (0e36d6ec6e) | js:navier-stokes aot/runtime |
-| 39 | `sweep-solve` | 1 | JS:navier-stokes | 65.8% / 1/1 | 0.50 | 0.55 | 2 | 0.09 | — | js:navier-stokes aot/runtime |
-| 40 | `class-apply` | 1 | JS:raytrace | 50.9% / 1/1 | 0.50 | 0.55 | 2 | 0.07 | — | js:raytrace aot/runtime |
-| 41 | `class-initialize` | 1 | JS:raytrace | 50.9% / 1/1 | 0.50 | 0.55 | 2 | 0.07 | JS 1.00x (51ce3bf488) | js:raytrace aot/runtime |
-| 42 | `nearest-hit` | 1 | JS:raytrace | 50.9% / 1/1 | 0.50 | 0.55 | 2 | 0.07 | — | js:raytrace aot/runtime |
-| 43 | `ray-ball` | 1 | JS:raytrace | 50.9% / 1/1 | 0.50 | 0.55 | 2 | 0.07 | JS 2.63x (51ce3bf488) | js:raytrace aot/runtime |
-| 44 | `ray-nearest` | 1 | JS:raytrace | 50.9% / 1/1 | 0.50 | 0.55 | 2 | 0.07 | — | js:raytrace aot/runtime |
-| 45 | `ray-reflect` | 1 | JS:raytrace | 50.9% / 1/1 | 0.50 | 0.55 | 2 | 0.07 | — | js:raytrace aot/runtime |
-| 46 | `shade-color` | 1 | JS:raytrace | 50.9% / 1/1 | 0.50 | 0.55 | 2 | 0.07 | — | js:raytrace aot/runtime |
-| 47 | `vector-default` | 1 | JS:raytrace | 50.9% / 1/1 | 0.50 | 0.55 | 2 | 0.07 | — | js:raytrace aot/runtime |
-| 48 | `pair-lists` | 1 | JS:earley-boyer | 91.8% / 1/1 | 0.45 | 0.50 | 3 | 0.069 | JS 4.17x (a2d61ae798) | js:earley-boyer aot/runtime |
-| 49 | `bits-to-bytes` | 1 | Lua:mandelbrot | 47.5% / 1/1 | 0.50 | 0.55 | 2 | 0.065 | LUA 1.79x (265f72b83e) | lua:mandelbrot default/runtime |
-| 50 | `orbit` | 1 | Lua:mandelbrot | 47.5% / 1/1 | 0.50 | 0.55 | 2 | 0.065 | LUA 1.00x (265f72b83e) | lua:mandelbrot default/runtime |
-| 51 | `pair-keys` | 1 | Lua:cd | 44.4% / 1/1 | 0.50 | 0.55 | 2 | 0.061 | — | lua:cd aot/runtime |
-| 52 | `tree-lookup` | 1 | Lua:cd | 44.4% / 1/1 | 0.50 | 0.55 | 2 | 0.061 | LUA 0.96x (265f72b83e) | lua:cd aot/runtime |
-| 53 | `tree-update` | 1 | Lua:cd | 44.4% / 1/1 | 0.50 | 0.55 | 2 | 0.061 | LUA 1.09x (265f72b83e) | lua:cd aot/runtime |
-| 54 | `voxel-question` | 1 | Lua:cd | 44.4% / 1/1 | 0.50 | 0.55 | 2 | 0.061 | — | lua:cd aot/runtime |
-| 55 | `body-move` | 1 | Lua:nbody | 43.2% / 1/1 | 0.50 | 0.55 | 2 | 0.059 | LUA 6.50x (265f72b83e) | lua:nbody aot/runtime |
-| 56 | `pair-forces` | 1 | Lua:nbody | 43.2% / 1/1 | 0.50 | 0.55 | 2 | 0.059 | LUA 1.02x (265f72b83e) | lua:nbody aot/runtime |
-| 57 | `queue-append` | 1 | Lua:richards | 40.2% / 1/1 | 0.50 | 0.55 | 2 | 0.055 | — | lua:richards aot/runtime |
-| 58 | `task-calls` | 1 | Lua:richards | 40.2% / 1/1 | 0.50 | 0.55 | 2 | 0.055 | — | lua:richards aot/runtime |
-| 59 | `task-ring` | 1 | Lua:richards | 40.2% / 1/1 | 0.50 | 0.55 | 2 | 0.055 | — | lua:richards aot/runtime |
-| 60 | `number-text` | 1 | JS:splay | 39.7% / 1/1 | 0.50 | 0.55 | 2 | 0.055 | — | js:splay default/runtime |
-| 61 | `payload-tree` | 1 | JS:splay | 39.7% / 1/1 | 0.50 | 0.55 | 2 | 0.055 | — | js:splay default/runtime |
-| 62 | `tree-payload-churn` | 1 | JS:splay | 39.7% / 1/1 | 0.50 | 0.55 | 2 | 0.055 | — | js:splay default/runtime |
-| 63 | `tree-payload-retain` | 1 | JS:splay | 39.7% / 1/1 | 0.50 | 0.55 | 2 | 0.055 | — | js:splay default/runtime |
-| 64 | `tree-splay` | 1 | JS:splay | 70.5% / 1/1 | 0.45 | 0.50 | 3 | 0.053 | JS 1.19x (a2d61ae798) | js:splay no-jit/rss |
-| 65 | `depth-walk` | 1 | Lua:havlak | 38.5% / 1/1 | 0.50 | 0.55 | 2 | 0.053 | LUA 4.72x (265f72b83e) | lua:havlak aot/runtime |
-| 66 | `edge-kinds` | 1 | Lua:havlak | 38.5% / 1/1 | 0.50 | 0.55 | 2 | 0.053 | — | lua:havlak aot/runtime |
-| 67 | `hash-insert` | 1 | Lua:havlak | 38.5% / 1/1 | 0.50 | 0.55 | 2 | 0.053 | — | lua:havlak aot/runtime |
-| 68 | `small-sets` | 1 | Lua:havlak | 38.5% / 1/1 | 0.50 | 0.55 | 2 | 0.053 | — | lua:havlak aot/runtime |
-| 69 | `small-sets-eager` | 1 | Lua:havlak | 38.5% / 1/1 | 0.50 | 0.55 | 2 | 0.053 | — | lua:havlak aot/runtime |
-| 70 | `union-find` | 1 | Lua:havlak | 38.5% / 1/1 | 0.50 | 0.55 | 2 | 0.053 | LUA 2.31x (265f72b83e) | lua:havlak aot/runtime |
-| 71 | `affine` | 2 | JS:deltablue, Lua:deltablue | 16.6% / 2/2 | 0.50 | 0.55 | 2 | 0.046 | LUA 1.47x (265f72b83e) | lua:deltablue aot/runtime |
-| 72 | `constraint-choice` | 1 | Lua:deltablue | 33.3% / 1/1 | 0.50 | 0.55 | 2 | 0.046 | — | lua:deltablue aot/runtime |
-| 73 | `plan-run` | 1 | Lua:deltablue | 33.3% / 1/1 | 0.50 | 0.55 | 2 | 0.046 | — | lua:deltablue aot/runtime |
-| 74 | `list-shorter` | 1 | Lua:list | 32.3% / 1/1 | 0.50 | 0.55 | 2 | 0.044 | LUA 1.01x (265f72b83e) | lua:list aot/runtime |
-| 75 | `flags-fill` | 1 | Lua:sieve | 28.7% / 1/1 | 0.50 | 0.55 | 2 | 0.04 | — | lua:sieve aot/runtime |
-| 76 | `flags-mark` | 1 | Lua:sieve | 28.7% / 1/1 | 0.50 | 0.55 | 2 | 0.04 | — | lua:sieve aot/runtime |
-| 77 | `sieve` | 1 | Lua:sieve | 28.7% / 1/1 | 0.50 | 0.55 | 2 | 0.04 | LUA 2.55x (265f72b83e) | lua:sieve aot/runtime |
-| 78 | `vector-alloc` | 1 | Lua:cd | 44.4% / 1/1 | 0.45 | 0.50 | 3 | 0.033 | LUA 6.28x (265f72b83e) | lua:cd aot/runtime |
-| 79 | `pile-move` | 1 | Lua:towers | 20.7% / 1/1 | 0.50 | 0.55 | 2 | 0.028 | LUA 0.94x (265f72b83e) | lua:towers aot/runtime |
-| 80 | `list-build` | 2 | Lua:list, Lua:storage | 16.2% / 2/2 | 0.45 | 0.50 | 3 | 0.024 | LUA 5.21x (265f72b83e) | lua:list aot/runtime |
-| 81 | `ball-step` | 1 | Lua:bounce | 27.3% / 1/1 | 0.45 | 0.50 | 3 | 0.02 | LUA 0.80x (265f72b83e) | lua:bounce default/rss |
-| 82 | `task-state` | 1 | JS:richards | 6.4% / 1/1 | 0.50 | 0.55 | 2 | 0.0088 | — | js:richards no-jit/runtime |
-| 83 | `missing js:regexp The program itself read` | 1 | JS:regexp | 66.8% / 1/1 | 0.25 | 0.25 | 5 | 0.0084 | — | js:regexp aot/runtime |
-| 84 | `startup and entry` | 22 | JS:crypto, JS:deltablue, JS:earley-boyer, JS:navier-stokes, JS:raytrace, JS:regexp, JS:richards, JS:splay, Lua:bounce, Lua:cd, Lua:deltablue, Lua:havlak, Lua:json, Lua:list, Lua:mandelbrot, Lua:nbody, Lua:permute, Lua:queens, Lua:richards, Lua:sieve, Lua:storage, Lua:towers | 0.2% / 21/22 | 0.35 | 0.35 | 3 | 0.0014 | — | js:deltablue no-jit/startup |
-| 85 | `json-object-append` | 1 | Lua:json | 0.0% / 1/1 | 0.50 | 0.55 | 2 | 0 | LUA 8.15x (f1fce2d923) | lua:json no-jit/runtime |
-| 86 | `leaf-sizes` | 1 | Lua:storage | 0.0% / 1/1 | 0.50 | 0.55 | 2 | 0 | — | lua:storage no-jit/runtime |
-| 87 | `mark-constraints` | 1 | JS:deltablue | 0.0% / 1/1 | 0.50 | 0.55 | 2 | 0 | — | js:deltablue no-jit/runtime |
-| 88 | `plan-walk` | 1 | JS:deltablue | 0.0% / 1/1 | 0.50 | 0.55 | 2 | 0 | — | js:deltablue no-jit/runtime |
-| 89 | `random-balls` | 1 | Lua:bounce | 0.0% / 1/1 | 0.50 | 0.55 | 2 | 0 | LUA 1.56x (265f72b83e) | lua:bounce no-jit/runtime |
-| 90 | `self-call` | 1 | Lua:permute | 0.0% / 1/1 | 0.50 | 0.55 | 2 | 0 | — | lua:permute no-jit/runtime |
-| 91 | `strength-choice` | 1 | JS:deltablue | 0.0% / 1/1 | 0.50 | 0.55 | 2 | 0 | — | js:deltablue no-jit/runtime |
-| 92 | `swap-recursion` | 1 | Lua:permute | 0.0% / 1/1 | 0.50 | 0.55 | 2 | 0 | LUA 0.50x (265f72b83e) | lua:permute no-jit/runtime |
-| 93 | `swaps` | 1 | Lua:permute | 0.0% / 1/1 | 0.50 | 0.55 | 2 | 0 | — | lua:permute no-jit/runtime |
-| 94 | `text-scan` | 1 | Lua:json | 0.0% / 1/1 | 0.50 | 0.55 | 2 | 0 | LUA 3.16x (265f72b83e) | lua:json no-jit/runtime |
-| 95 | `tree-arrays` | 1 | Lua:storage | 0.0% / 1/1 | 0.45 | 0.50 | 3 | 0 | LUA 3.52x (265f72b83e) | lua:storage no-jit/runtime |
+| 21 | `inherited-call` | 3 | JS:deltablue, Lua:deltablue, Lua:richards | 24.5% / 3/3 | 0.50 | 0.55 | 2 | 0.1 | — | lua:richards aot/runtime |
+| 22 | `board-lookup` | 1 | Lua:queens | 71.9% / 1/1 | 0.50 | 0.55 | 2 | 0.099 | — | lua:queens aot/runtime |
+| 23 | `board-method-search` | 1 | Lua:queens | 71.9% / 1/1 | 0.50 | 0.55 | 2 | 0.099 | — | lua:queens aot/runtime |
+| 24 | `board-restore` | 1 | Lua:queens | 71.9% / 1/1 | 0.50 | 0.55 | 2 | 0.099 | — | lua:queens aot/runtime |
+| 25 | `board-search` | 1 | Lua:queens | 71.9% / 1/1 | 0.50 | 0.55 | 2 | 0.099 | LUA 2.03x (265f72b83e) | lua:queens aot/runtime |
+| 26 | `search` | 2 | Lua:permute, Lua:queens | 35.9% / 2/2 | 0.50 | 0.55 | 2 | 0.099 | — | lua:queens aot/runtime |
+| 27 | `hash-buckets` | 2 | Lua:deltablue, Lua:havlak | 35.9% / 2/2 | 0.50 | 0.55 | 2 | 0.099 | LUA 2.25x (265f72b83e) | lua:havlak aot/runtime |
+| 28 | `short-lists` | 2 | Lua:deltablue, Lua:havlak | 35.9% / 2/2 | 0.50 | 0.55 | 2 | 0.099 | — | lua:havlak aot/runtime |
+| 29 | `work-list` | 2 | Lua:deltablue, Lua:havlak | 35.9% / 2/2 | 0.50 | 0.55 | 2 | 0.099 | — | lua:havlak aot/runtime |
+| 30 | `erase` | 1 | JS:regexp | 66.8% / 1/1 | 0.50 | 0.55 | 2 | 0.092 | JS 3.50x (a2d61ae798) | js:regexp aot/runtime |
+| 31 | `first-character` | 1 | JS:regexp | 66.8% / 1/1 | 0.50 | 0.55 | 2 | 0.092 | — | js:regexp aot/runtime |
+| 32 | `prefix` | 2 | JS:regexp, Lua:json | 33.4% / 2/2 | 0.50 | 0.55 | 2 | 0.092 | — | js:regexp aot/runtime |
+| 33 | `scan` | 2 | JS:regexp, Lua:json | 33.4% / 2/2 | 0.50 | 0.55 | 2 | 0.092 | — | js:regexp aot/runtime |
+| 34 | `text-codes` | 1 | JS:regexp | 66.8% / 1/1 | 0.50 | 0.55 | 2 | 0.092 | JS 5.55x (a2d61ae798) | js:regexp aot/runtime |
+| 35 | `advect` | 1 | JS:navier-stokes | 65.8% / 1/1 | 0.50 | 0.55 | 2 | 0.09 | JS 3.49x (0e36d6ec6e) | js:navier-stokes aot/runtime |
+| 36 | `border-copy` | 1 | JS:navier-stokes | 65.8% / 1/1 | 0.50 | 0.55 | 2 | 0.09 | — | js:navier-stokes aot/runtime |
+| 37 | `grid` | 1 | JS:navier-stokes | 65.8% / 1/1 | 0.50 | 0.55 | 2 | 0.09 | JS 1.44x (a2d61ae798) | js:navier-stokes aot/runtime |
+| 38 | `grid-copy` | 1 | JS:navier-stokes | 65.8% / 1/1 | 0.50 | 0.55 | 2 | 0.09 | — | js:navier-stokes aot/runtime |
+| 39 | `grid-sweep` | 1 | JS:navier-stokes | 65.8% / 1/1 | 0.50 | 0.55 | 2 | 0.09 | JS 4.44x (a2d61ae798) | js:navier-stokes aot/runtime |
+| 40 | `project` | 1 | JS:navier-stokes | 65.8% / 1/1 | 0.50 | 0.55 | 2 | 0.09 | JS 1.82x (0e36d6ec6e) | js:navier-stokes aot/runtime |
+| 41 | `sweep-solve` | 1 | JS:navier-stokes | 65.8% / 1/1 | 0.50 | 0.55 | 2 | 0.09 | — | js:navier-stokes aot/runtime |
+| 42 | `class-apply` | 1 | JS:raytrace | 50.9% / 1/1 | 0.50 | 0.55 | 2 | 0.07 | — | js:raytrace aot/runtime |
+| 43 | `class-initialize` | 1 | JS:raytrace | 50.9% / 1/1 | 0.50 | 0.55 | 2 | 0.07 | JS 1.00x (51ce3bf488) | js:raytrace aot/runtime |
+| 44 | `nearest-hit` | 1 | JS:raytrace | 50.9% / 1/1 | 0.50 | 0.55 | 2 | 0.07 | — | js:raytrace aot/runtime |
+| 45 | `ray-ball` | 1 | JS:raytrace | 50.9% / 1/1 | 0.50 | 0.55 | 2 | 0.07 | JS 2.63x (51ce3bf488) | js:raytrace aot/runtime |
+| 46 | `ray-nearest` | 1 | JS:raytrace | 50.9% / 1/1 | 0.50 | 0.55 | 2 | 0.07 | — | js:raytrace aot/runtime |
+| 47 | `ray-reflect` | 1 | JS:raytrace | 50.9% / 1/1 | 0.50 | 0.55 | 2 | 0.07 | — | js:raytrace aot/runtime |
+| 48 | `shade-color` | 1 | JS:raytrace | 50.9% / 1/1 | 0.50 | 0.55 | 2 | 0.07 | — | js:raytrace aot/runtime |
+| 49 | `vector-default` | 1 | JS:raytrace | 50.9% / 1/1 | 0.50 | 0.55 | 2 | 0.07 | — | js:raytrace aot/runtime |
+| 50 | `pair-lists` | 1 | JS:earley-boyer | 91.8% / 1/1 | 0.45 | 0.50 | 3 | 0.069 | JS 4.17x (a2d61ae798) | js:earley-boyer aot/runtime |
+| 51 | `bits-to-bytes` | 1 | Lua:mandelbrot | 47.5% / 1/1 | 0.50 | 0.55 | 2 | 0.065 | LUA 1.79x (265f72b83e) | lua:mandelbrot default/runtime |
+| 52 | `orbit` | 1 | Lua:mandelbrot | 47.5% / 1/1 | 0.50 | 0.55 | 2 | 0.065 | LUA 1.00x (265f72b83e) | lua:mandelbrot default/runtime |
+| 53 | `pair-keys` | 1 | Lua:cd | 44.4% / 1/1 | 0.50 | 0.55 | 2 | 0.061 | — | lua:cd aot/runtime |
+| 54 | `tree-lookup` | 1 | Lua:cd | 44.4% / 1/1 | 0.50 | 0.55 | 2 | 0.061 | LUA 0.96x (265f72b83e) | lua:cd aot/runtime |
+| 55 | `tree-update` | 1 | Lua:cd | 44.4% / 1/1 | 0.50 | 0.55 | 2 | 0.061 | LUA 1.09x (265f72b83e) | lua:cd aot/runtime |
+| 56 | `voxel-question` | 1 | Lua:cd | 44.4% / 1/1 | 0.50 | 0.55 | 2 | 0.061 | — | lua:cd aot/runtime |
+| 57 | `body-move` | 1 | Lua:nbody | 43.2% / 1/1 | 0.50 | 0.55 | 2 | 0.059 | LUA 6.50x (265f72b83e) | lua:nbody aot/runtime |
+| 58 | `pair-forces` | 1 | Lua:nbody | 43.2% / 1/1 | 0.50 | 0.55 | 2 | 0.059 | LUA 1.02x (265f72b83e) | lua:nbody aot/runtime |
+| 59 | `scalar-impulse` | 1 | Lua:nbody | 43.2% / 1/1 | 0.50 | 0.55 | 2 | 0.059 | — | lua:nbody aot/runtime |
+| 60 | `queue-append` | 1 | Lua:richards | 40.2% / 1/1 | 0.50 | 0.55 | 2 | 0.055 | — | lua:richards aot/runtime |
+| 61 | `task-calls` | 1 | Lua:richards | 40.2% / 1/1 | 0.50 | 0.55 | 2 | 0.055 | — | lua:richards aot/runtime |
+| 62 | `task-ring` | 1 | Lua:richards | 40.2% / 1/1 | 0.50 | 0.55 | 2 | 0.055 | — | lua:richards aot/runtime |
+| 63 | `number-text` | 1 | JS:splay | 39.7% / 1/1 | 0.50 | 0.55 | 2 | 0.055 | — | js:splay default/runtime |
+| 64 | `payload-tree` | 1 | JS:splay | 39.7% / 1/1 | 0.50 | 0.55 | 2 | 0.055 | — | js:splay default/runtime |
+| 65 | `tree-payload-churn` | 1 | JS:splay | 39.7% / 1/1 | 0.50 | 0.55 | 2 | 0.055 | — | js:splay default/runtime |
+| 66 | `tree-payload-retain` | 1 | JS:splay | 39.7% / 1/1 | 0.50 | 0.55 | 2 | 0.055 | — | js:splay default/runtime |
+| 67 | `tree-splay` | 1 | JS:splay | 70.5% / 1/1 | 0.45 | 0.50 | 3 | 0.053 | JS 1.19x (a2d61ae798) | js:splay no-jit/rss |
+| 68 | `depth-walk` | 1 | Lua:havlak | 38.5% / 1/1 | 0.50 | 0.55 | 2 | 0.053 | LUA 4.72x (265f72b83e) | lua:havlak aot/runtime |
+| 69 | `edge-kinds` | 1 | Lua:havlak | 38.5% / 1/1 | 0.50 | 0.55 | 2 | 0.053 | — | lua:havlak aot/runtime |
+| 70 | `hash-insert` | 1 | Lua:havlak | 38.5% / 1/1 | 0.50 | 0.55 | 2 | 0.053 | — | lua:havlak aot/runtime |
+| 71 | `small-sets` | 1 | Lua:havlak | 38.5% / 1/1 | 0.50 | 0.55 | 2 | 0.053 | — | lua:havlak aot/runtime |
+| 72 | `small-sets-eager` | 1 | Lua:havlak | 38.5% / 1/1 | 0.50 | 0.55 | 2 | 0.053 | — | lua:havlak aot/runtime |
+| 73 | `union-find` | 1 | Lua:havlak | 38.5% / 1/1 | 0.50 | 0.55 | 2 | 0.053 | LUA 2.31x (265f72b83e) | lua:havlak aot/runtime |
+| 74 | `affine` | 2 | JS:deltablue, Lua:deltablue | 16.6% / 2/2 | 0.50 | 0.55 | 2 | 0.046 | LUA 1.47x (265f72b83e) | lua:deltablue aot/runtime |
+| 75 | `constraint-choice` | 1 | Lua:deltablue | 33.3% / 1/1 | 0.50 | 0.55 | 2 | 0.046 | — | lua:deltablue aot/runtime |
+| 76 | `plan-run` | 1 | Lua:deltablue | 33.3% / 1/1 | 0.50 | 0.55 | 2 | 0.046 | — | lua:deltablue aot/runtime |
+| 77 | `list-shorter` | 1 | Lua:list | 32.3% / 1/1 | 0.50 | 0.55 | 2 | 0.044 | LUA 1.01x (265f72b83e) | lua:list aot/runtime |
+| 78 | `flags-fill` | 1 | Lua:sieve | 28.7% / 1/1 | 0.50 | 0.55 | 2 | 0.04 | — | lua:sieve aot/runtime |
+| 79 | `flags-mark` | 1 | Lua:sieve | 28.7% / 1/1 | 0.50 | 0.55 | 2 | 0.04 | — | lua:sieve aot/runtime |
+| 80 | `sieve` | 1 | Lua:sieve | 28.7% / 1/1 | 0.50 | 0.55 | 2 | 0.04 | LUA 2.55x (265f72b83e) | lua:sieve aot/runtime |
+| 81 | `vector-alloc` | 1 | Lua:cd | 44.4% / 1/1 | 0.45 | 0.50 | 3 | 0.033 | LUA 6.28x (265f72b83e) | lua:cd aot/runtime |
+| 82 | `pile-move` | 1 | Lua:towers | 20.7% / 1/1 | 0.50 | 0.55 | 2 | 0.028 | LUA 0.94x (265f72b83e) | lua:towers aot/runtime |
+| 83 | `list-build` | 2 | Lua:list, Lua:storage | 16.2% / 2/2 | 0.45 | 0.50 | 3 | 0.024 | LUA 5.21x (265f72b83e) | lua:list aot/runtime |
+| 84 | `ball-step` | 1 | Lua:bounce | 27.3% / 1/1 | 0.45 | 0.50 | 3 | 0.02 | LUA 0.80x (265f72b83e) | lua:bounce default/rss |
+| 85 | `task-state` | 1 | JS:richards | 6.4% / 1/1 | 0.50 | 0.55 | 2 | 0.0088 | — | js:richards no-jit/runtime |
+| 86 | `missing js:regexp The program itself read` | 1 | JS:regexp | 66.8% / 1/1 | 0.25 | 0.25 | 5 | 0.0084 | — | js:regexp aot/runtime |
+| 87 | `startup and entry` | 22 | JS:crypto, JS:deltablue, JS:earley-boyer, JS:navier-stokes, JS:raytrace, JS:regexp, JS:richards, JS:splay, Lua:bounce, Lua:cd, Lua:deltablue, Lua:havlak, Lua:json, Lua:list, Lua:mandelbrot, Lua:nbody, Lua:permute, Lua:queens, Lua:richards, Lua:sieve, Lua:storage, Lua:towers | 0.2% / 21/22 | 0.35 | 0.35 | 3 | 0.0014 | — | js:deltablue no-jit/startup |
+| 88 | `json-object-append` | 1 | Lua:json | 0.0% / 1/1 | 0.50 | 0.55 | 2 | 0 | LUA 8.15x (f1fce2d923) | lua:json no-jit/runtime |
+| 89 | `leaf-sizes` | 1 | Lua:storage | 0.0% / 1/1 | 0.50 | 0.55 | 2 | 0 | — | lua:storage no-jit/runtime |
+| 90 | `mark-constraints` | 1 | JS:deltablue | 0.0% / 1/1 | 0.50 | 0.55 | 2 | 0 | — | js:deltablue no-jit/runtime |
+| 91 | `plan-walk` | 1 | JS:deltablue | 0.0% / 1/1 | 0.50 | 0.55 | 2 | 0 | — | js:deltablue no-jit/runtime |
+| 92 | `random-balls` | 1 | Lua:bounce | 0.0% / 1/1 | 0.50 | 0.55 | 2 | 0 | LUA 1.56x (265f72b83e) | lua:bounce no-jit/runtime |
+| 93 | `self-call` | 1 | Lua:permute | 0.0% / 1/1 | 0.50 | 0.55 | 2 | 0 | — | lua:permute no-jit/runtime |
+| 94 | `strength-choice` | 1 | JS:deltablue | 0.0% / 1/1 | 0.50 | 0.55 | 2 | 0 | — | js:deltablue no-jit/runtime |
+| 95 | `swap-recursion` | 1 | Lua:permute | 0.0% / 1/1 | 0.50 | 0.55 | 2 | 0 | LUA 0.50x (265f72b83e) | lua:permute no-jit/runtime |
+| 96 | `swaps` | 1 | Lua:permute | 0.0% / 1/1 | 0.50 | 0.55 | 2 | 0 | — | lua:permute no-jit/runtime |
+| 97 | `text-scan` | 1 | Lua:json | 0.0% / 1/1 | 0.50 | 0.55 | 2 | 0 | LUA 3.16x (265f72b83e) | lua:json no-jit/runtime |
+| 98 | `tree-arrays` | 1 | Lua:storage | 0.0% / 1/1 | 0.45 | 0.50 | 3 | 0 | LUA 3.52x (265f72b83e) | lua:storage no-jit/runtime |
 
 ### Awaiting comparable Linux evidence
 
