@@ -102,6 +102,7 @@
 (def GETS 16) (def GIVES 1) (def WHICH 6) (def ROW-GIVES 2) (def META 3) (def GOT-AWAY 0) (def EVERY -1) (def BIRTH -2) (def ELEMENT 4) (def ANY-KEY 5) (def READ-AT-LARGE 7) (def ASKED-HERE 8)
 ;; first keys that are no object
 (def OPEN 1)              ; its fact: what isn't there yet counts as nil by now
+(def THROWN 9)            ;  and this: what the program throws
 (def METHODS 3)           ;  and this: some table may have a method for an operator
 (def UNSEEN 2)            ; put there through a table that isn't known
 ;; One of several objects is a set of them: how many 8, each 8. Its place stands where that of one object would, its kind is the one that all have, or 0.
@@ -400,9 +401,11 @@
         (if q (let (m (load8 q 0)) (do (if (belongs? m k level) (do (store8 x 8 m) (each-name m refused x))) (go (load8 q 24))))))
       (rec go (h 1) (if (= (load8 (+ TAKEN (<< h 3)) 0) k) (go (+ h 1)) (store2 (pointer k) 6 h)))))
 (def (a-method k to) (if (methods-under? (load8 to 8) k) (store8 to 16 1)))
-(def (methods-under? m k) (some-of (being-in (fact-of-both m k)) is-function))
+;; A field that may hold something else, too, is none.
+(def (methods-under? m k) (let (s (being-in (fact-of-both m k))) (and (some-of s is-function) (not (some-of s no-function?)))))
+(def (no-function? m) (not (is-function m)))
 ;; Allow a common lookup of an absent field if its home and the header fit in one line.
-(def (asked-along? m k) (and (not (holds? m k)) (< (home-of (val k)) ONE-LINE)))
+(def (asked-along? m k) (and (not (one-of-many? m)) (not (holds? m k)) (< (home-of (val k)) ONE-LINE)))
 (def (last-place k to) (if (or (load8 to 16) (and (load8 to 24) (asked-along? (load8 to 8) k)) (and (belongs? (load8 to 8) k 0) (or (load8 to 24) (given? (load8 to 8) k)))) (store8 to 0 (max (load8 to 0) (home-of (val k))))))
 ;; In a layout of its own a name whose home is taken gets a place behind all homes.
 (rare (stands k l)
@@ -722,13 +725,16 @@
 (closed (join-pick! p s lo hi i)
   (if (not (many? s lo hi)) (if i (join! p 0 0 NIL) (join! p lo hi s))
     (lists? s lo hi) (join-items! p s i)
-    (do (away s) (join-any! p))))
+    (or (<= s 0) (= s ANYTHING)) (do (away s) (join-any! p))
+    ;; A value stands for itself at 0, and nothing comes behind it.
+    (do (if i (join! p 0 0 NIL) (join! p lo hi NIL))
+        (rec go (k 0) (if (< k (many-in s)) (let (m (being-at s k)) (do (if (list-being m) (join-item! p m i) (may-be-list m) (join-any! p) i 0 (join! p lo hi m)) (go (+ k 1)))))))))
 (def (join-every-item! p l) (do (join-fact! p (fact-of-both l REST)) (rec go (i 0) (let (q (fact-of-both l (+ FIRST-ITEM i))) (if (some? q) (do (join-fact! p q) (go (+ i 1))))))))
 (closed (join-rest! p x)
   (let (s (seen-what x))
     (if (not (many? s (lo x) (hi x))) (join-value! p x)
-      (lists? s (lo x) (hi x)) (rec go (k 0) (if (< k (many-in s)) (do (join-every-item! p (being-at s k)) (go (+ k 1)))))
-      (do (away s) (join-any! p)))))
+      (or (<= s 0) (= s ANYTHING)) (do (away s) (join-any! p))
+      (rec go (k 0) (if (< k (many-in s)) (let (m (being-at s k)) (do (if (list-being m) (join-every-item! p m) (may-be-list m) (join-any! p) (join! p (lo x) (hi x) m)) (go (+ k 1)))))))))
 (closed (put-in-list s at x)
   (rec go (k 0)
     (if (< k (many-in s))
@@ -1214,12 +1220,12 @@
       (and JS (= g js-settled)) (join-value! p x)
       (and JS (= g js-next-key)) (do (told-apart (seen-what x)) (at-large (seen-what x)) (join-any! p))   ; it walks through the list as well
       (and JS (= g js-arguments))
-        (do (handed-out (seen-what x)) (join-rest! (fact-place UNSEEN ELEMENT) x) (array-length-written) (join-any! p))
+        (do (join-rest! (fact-place UNSEEN ELEMENT) x) (array-length-written) (join-any! p))
       ;; the list itself or one like it, but for the first
       (and JS (= g js-passed)) (do (put-in-list (seen-what x) FIRST-ITEM (argument t i 1)) (join-value! p x))
       (and JS (= g js-given)) (join-given! p x (argument t i 1))
       (and JS (= g js-number)) (join-any! p)
-      (and JS (= g js-raise)) (do (got-away x) (join-any! p))
+      (and JS (= g js-raise)) (do (join-value! (fact-place OPEN THROWN) x) (join-any! p))
       (and JS (= g js-result)) (do (if (not (and (known x) (= (lo x) 0))) (join-value! p x)) (join-value! p (argument t i 1)))
     (case g
       lua-index (let (k (key-in (argument t i 1)) owner (property-owner (seen-what x) k)) (do (told-apart (seen-what (argument t i 1))) (row-asks (int pc) owner k) (join-under! p owner k) (if (and (not (never-nil? owner k)) (not (and (= k ELEMENT) (in-list? owner (argument t i 1)))) (or (some? p) (some? (fact-of-both OPEN GIVES)))) (join! p 0 0 NIL))))
@@ -1300,13 +1306,19 @@
     (if (< k (many-in s))
       (let (m (being-at s k))
         (if (and (one-of m) (is-function m)) (let (f (only-version (pointer (lo (value-of t 0))) (origin (>> m 8)) (= (many-in s) 1) t i n)) (do (one-called p t i n all f 0 0) (near-called p t i n all f)))
-          (or (may-be-table m) (table-being m) (is-function m)) (library-called p t i n all 0))
+          (or (may-be-table m) (and (table-being m) (not JS)) (is-function m)) (library-called p t i n all 0))   ; no table of JavaScript can be called
         (go (+ k 1))))))
 ;; A METHOD CALL takes the function from the object that it gives as first argument. So function f gets only those objects that have it under that name.
 (def (may-be-function? q f) (rec go (i 0) (and (< i (many-in (being-in q))) (or (let (m (being-at (being-in q) i)) (if (one-of m) (and (is-function m) (= (origin (>> m 8)) f)) (callable? m) 1 (= m K-FN))) (go (+ i 1))))))
+;; Register a at the row AT holds what register b holds at PC: it is the same one, or b was moved from it nearby.
+(def (held-there? in a at b pc)
+  (or (= a b)
+    (let (p (last-put in b pc))
+      (and p (= (row-op p) O-MOVE) (= (row-a p) a)
+           (rec go (r (+ (min p at) ROW)) (or (>= r (max p at)) (and (not (u< (- (row-op r) O-IF) (- O-CALL O-IF))) (!= (row-d r) a) (go (+ r ROW)))))))))
 (closed (method-name-at t) ; of the call at its row, or 0
   (let (pc (pointer (lo (value-of t 0))) in (bound-to t) wide (= (row-op pc) O-CALL) at (last-put in (if wide (row-d (+ pc ROW)) (row-a pc)) pc)
-        name (if (and at (= (row-op at) lua-index) (= (row-a at) (if wide (row-a (+ pc ROW)) (row-b pc)))) (last-put in (row-b at) at) 0))
+        name (if (and at (= (row-op at) lua-index) (held-there? in (row-a at) at (if wide (row-a (+ pc ROW)) (row-b pc)) pc)) (last-put in (row-b at) at) 0))
     (if (and name (= (row-op name) O-CONST)) (load8 (+ (fn-constants in) (* 8 (pool-place name))) 0) 0)))
 (def (self-for t i f) ; 0: it's no method call, -1: no object has it
   (let (k (method-name-at t) x (argument t i 1)) (if (and k (>= (seen-what x) 0)) (having (seen-what x) k f) 0)))
@@ -1370,7 +1382,9 @@
     (lib-pack lib-date lib-getinfo) (+ KEEPS 8)
     (0 lib-rawset lib-time lib-load lib-loadfile lib-dofile lib-require) (+ HANDS 8 ACTS)
     (lib-open lib-tmpfile lib-popen lib-io-input lib-io-output lib-io-read lib-io-write lib-io-lines lib-next-line lib-file-read lib-file-write lib-file-lines lib-file-close lib-file-shut lib-file-flush lib-file-seek) (+ KEEPS 16 ACTS)
-    (if JS (case f (js-protect js-call) (+ KEEPS ACTS) js-apply (+ HANDS 8 ACTS) js-object (+ HANDS 8) (js-new-regexp js-pattern js-re-exec js-re-test js-str-match js-str-replace js-str-search) (+ KEEPS HANDS 8 ACTS) (js-new-array js-push js-pop js-split js-slice js-concat js-splice js-shift js-unshift js-reverse js-sort) (+ HANDS 4 ACTS) js-delete (+ HANDS 8 ACTS) (js-join js-show-array js-find) HANDS LOOKS) LOOKS)))
+    (if JS (case f (js-protect js-call) (+ KEEPS ACTS) js-apply (+ HANDS 8 ACTS) js-object (+ HANDS 8) (js-new-regexp js-pattern js-re-exec js-re-test js-str-match js-str-replace js-str-search) (+ KEEPS HANDS 8 ACTS) (js-new-array js-push js-pop js-shift js-sort) (+ HANDS 4 ACTS)
+             ;; What these get is read from lists that the run follows, and so is what was in them.
+             (js-split js-slice js-concat js-splice js-unshift js-reverse) (+ KEEPS 4 ACTS) js-delete (+ HANDS 8 ACTS) (js-join js-show-array js-find) KEEPS LOOKS) LOOKS)))
 ;; What only the run can follow, and all that is in it.
 (def (handed-out s) (if (load8 PROVING 0) (do (next-question) (handed-on s))))
 (def (handed-on s) (each-of s one-handed 0))
@@ -1381,16 +1395,19 @@
             (each-member m hand-member 0)))))
 (def (hand-member x q) (handed-on (being-in q)))
 (def (array-length-written) (join-any! (fact-place UNSEEN (int (js-length)))))
-(closed (done-with f t i n)
-  (rec go (k 1) (if (<= k (if (< n 0) 1 n)) (do (shown-by (seen-what (argument t i k))) (go (+ k 1)))))
+;; A library method, too, gets only those objects that have it under the name that was asked for.
+(def (lib-gets t i k self) (if (and (= k 1) (!= self 0)) self (seen-what (argument t i k))))
+(def (lib-gets-away t i n self) (rec go (k 1) (if (<= k (if (< n 0) 1 n)) (do (away (lib-gets t i k self)) (go (+ k 1))))))
+(closed (done-with f t i n self)
+  (rec go (k 1) (if (<= k (if (< n 0) 1 n)) (do (shown-by (lib-gets t i k self)) (go (+ k 1)))))
   (let (what (what-done f))
-    (if (and JS (case f (js-new-array js-push js-pop js-split js-slice js-concat js-splice js-shift js-unshift js-reverse js-sort) 1 0)) (do (array-length-written) (if (!= f js-new-array) (rec go (k 1) (if (<= k (if (< n 0) 1 n)) (do (at-large (seen-what (argument t i k))) (go (+ k 1))))))))
+    (if (and JS (case f (js-new-array js-push js-pop js-split js-slice js-concat js-splice js-shift js-unshift js-reverse js-sort) 1 0)) (do (array-length-written) (if (!= f js-new-array) (rec go (k 1) (if (<= k (if (< n 0) 1 n)) (do (at-large (lib-gets t i k self)) (go (+ k 1))))))))
     ;; the arrays and patterns that these give are none of the program's tables, and find their methods like all
     (let (root (if JS (case f (js-split js-slice js-concat js-splice js-re-exec js-str-match) R-ARRAY-PROTO (js-new-regexp js-pattern) R-REGEXP-PROTO 0) 0)) (if root (asks-behind root)))
-    (if (& what 2) (rec go (k 1) (if (<= k (if (< n 0) 1 n)) (do (handed-out (seen-what (argument t i k))) (go (+ k 1)))))
-      (or (& what 1) (not (methods-known?))) (args-away t i n))
+    (if (& what 2) (rec go (k 1) (if (<= k (if (< n 0) 1 n)) (do (handed-out (lib-gets t i k self)) (go (+ k 1)))))
+      (or (& what 1) (not (methods-known?))) (lib-gets-away t i n self))
     (if (= f lib-getmetatable) (handed-out (table-id (loadv ROOTS R-STRINGS))))
-    (if (& what 4) (do (join-any! (fact-place UNSEEN ELEMENT)) (rec go (k 1) (if (<= k n) (do (each-of (seen-what (argument t i k)) mixed-up 0) (go (+ k 1)))))))
+    (if (& what 4) (do (join-any! (fact-place UNSEEN ELEMENT)) (rec go (k 1) (if (<= k n) (do (each-of (lib-gets t i k self) mixed-up 0) (go (+ k 1)))))))
     (if (& what 8) (join-any! (fact-place UNSEEN ANY-KEY)))
     (if (& what 16) (do (handed-out (table-id (loadv ROOTS R-FILES))) (join-any! (fact-place UNSEEN ANY-KEY))))))
 ;; What a library function gets itself or in a list.
@@ -1422,7 +1439,34 @@
         (do (put-under s ELEMENT joins-nil 0) (join-value! p (argument t i 1)))
       (do (rec go (k 2) (if (<= k n) (do (put-under s ELEMENT join-value! (argument t i k)) (go (+ k 1)))))
           (if (= f js-push) (joins-length p 0) (join-value! p (argument t i 1)))))))
+;; A LIBRARY FUNCTION THAT CALLS ONE OF THE PROGRAM: what f gets as its value k. HOW: 0 nothing, 1 what comes behind it (`call`), 2 what is in a list (`apply`).
+(def (lib-sent q t i n k how)
+  (if (and (> how 0) (or (= k 1) (= how 1)) (< k n)) (join-value! q (argument t i (+ k 1)))
+    (do (join! q 0 0 NIL) (if (and (= how 2) (> k 1) (> n 2)) (join-under! q (seen-what (argument t i 3)) ELEMENT)))))
+(closed (lib-sends p x t i n how all)
+  (let (s (seen-what x))
+    (rec go (k 0)
+      (if (< k (many-in s))
+        (let (f (origin (>> (being-at s k) 8)) own (gets f 0))
+          (do (if (not (some? own)) (wake-one f)) (join-value! own x)
+              (if (& (fn-notes (fn f)) LISTED)
+                  (let (l (list-given f))
+                    (do (lib-sent (fact-place l FIRST-ITEM) t i n 1 how) (rec go (k 2) (if (<= k (max n 2)) (do (lib-sent (fact-place l REST) t i n k how) (go (+ k 1)))))
+                        (join! (gets f 1) (| (<< T-MANY TAG) 1) (| (<< T-MANY TAG) BELOW-TAG) l)))
+                (rec go (k 1) (if (< k (inputs f)) (do (lib-sent (gets f k) t i n k how) (go (+ k 1))))))
+              (let (from (asked (gives f))) (if all (join-fact! p from) (some? from) (join-pick! p (being-in from) (load8 from 16) (load8 from 24) 0)))
+              (go (+ k 1))))))))
+;; A PROTECTED BLOCK gives a list: whether it came through, and what it gave or what was thrown, which may be a text of ours.
+(rare (block-run p t i n)
+  (let (l (| K-LIST (<< (int (pointer (lo (value-of t 0)))) 8)) q (fact-place l (+ FIRST-ITEM 1)))
+    (do (join! (fact-place l FIRST-ITEM) LOWEST HIGHEST PLAIN-VALUE)
+        (join! p (| (<< T-MANY TAG) 1) (| (<< T-MANY TAG) BELOW-TAG) l)
+        (join! q 0 BELOW-TAG K-STR) (join-fact! q (fact-of-both OPEN THROWN))
+        (lib-sends q (argument t i 1) t i n 0 0))))
+(def (blocks? s) (and (> s 0) (!= s ANYTHING) (rec go (k 0) (or (= k (many-in s)) (and (one-of (being-at s k)) (is-function (being-at s k)) (>= (origin (>> (being-at s k) 8)) (load8 FIRST-LUA 0)) (go (+ k 1)))))))
 (closed (library-called p t i n all f)
+  (if (and JS (> n 0) (case f (js-protect js-call js-apply) 1 0) (blocks? (seen-what (argument t i 1))))
+      (if (= f js-protect) (block-run p t i n) (lib-sends p (argument t i 1) t i n (if (= f js-call) 1 2) all)) (do
   ;; The first argument witnesses a call. An unknown target can be any method.
   (if JS (join-any! (gets f 0)))
   (if (= f lib-setmetatable)
@@ -1433,7 +1477,7 @@
     (do (if (or (= f lib-create) (= f lib-wrap)) (need-block B-THREADS))
         (if (= f 0) (join-any! p) (<= (fn-lo (fn f)) (fn-hi (fn f))) (let (s (what-given (fn f)) lo (fn-lo (fn f)) hi (fn-hi (fn f))) (if all (join! p lo hi s) (join-pick! p s lo hi 0))))
         (any-name? f)
-        (done-with f t i n))))
+        (done-with f t i n (if (and JS (> n 0) (!= f 0)) (self-for t i f) 0)))))))
 (rare (args-away t i n) (rec go (k 1) (if (<= k (if (< n 0) 1 n)) (do (got-away (argument t i k)) (go (+ k 1))))))
 
 ;; What it gave: v, with all that is known of it, or NEVER: nobody gets here, as far as is known by now.
@@ -1653,13 +1697,15 @@
   (let (spent (+ (load8 SEARCH-WORK 0) visits))
     (if (> spent SEARCH-BUDGET) (over-budget "fact function, visits, limit\n" n spent SEARCH-BUDGET))
     (store8 SEARCH-WORK 0 spent)))
+;; Nobody gets what a JavaScript program as a whole gives.
+(def (main-number) (number-of (loadv ROOTS R-MAIN)))
 (closed (walked n)
   (let (kept (load8 OWN-AT 0))
     (residual (specialized-entry n) 0 1 (int (fn n)))
     (charge-search n (load8 ROWS-DONE 0))
     (if (load8 COST-FD 0) (record-cost 4 n (load8 ROWS-DONE 0) (load8 KNOWN-COUNT 0) (load8 READERS 0)))
     (if (<= (load8 RESULT-LO 0) (load8 RESULT-HI 0))
-      (do (join! (gives n) (load8 RESULT-LO 0) (load8 RESULT-HI 0) (if (and (= (load8 RESULT-LO 0) (load8 RESULT-HI 0)) (= (load8 RESULT-LO 0) (int (loadv ROOTS R-NOTHING)))) NOTHING (load8 RESULT-WHAT 0))) (if (away? n) (away (load8 RESULT-WHAT 0)))))
+      (do (join! (gives n) (load8 RESULT-LO 0) (load8 RESULT-HI 0) (if (and (= (load8 RESULT-LO 0) (load8 RESULT-HI 0)) (= (load8 RESULT-LO 0) (int (loadv ROOTS R-NOTHING)))) NOTHING (load8 RESULT-WHAT 0))) (if (and (away? n) (not (and JS (= n (main-number))))) (away (load8 RESULT-WHAT 0)))))
     (store8 OWN-AT 0 kept)))
 ;; THE OBJECTS that are there before the program starts say what they hold. V: a value of theirs.
 ;; Objects are known by where they lay when the facts were found. Later they lie elsewhere.

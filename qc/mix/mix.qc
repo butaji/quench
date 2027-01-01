@@ -2099,14 +2099,11 @@
     (set-value t (row-d r) d)
     d))
 (def (root t) (if (load8 t 24) (root (load8 t 24)) t))
-;; A function open several times in a row, as an interpreter is, stands here once: only the nearest is ever asked for.
-;; So does one of two that open each other in turn, as the reader of a row and the operation do: else the way through N rows would grow to N.
-(def (open-as? t f bound) (and (= (act-fn t) f) (= (load8 t 40) bound) (load8 t 24)))
+;; A function open several times in a row, as an interpreter is, or in turn with another, as the reader of a row and the operation are,
+;; doesn't stand here for each time: only the nearest is ever asked for, and the way through N rows would grow to N.
 (def (open-behind t f bound)
   (let (up (load8 t 24))
-    (if (open-as? t f bound) up
-      (and up (open-as? up f bound)) (let (here (space 64)) (do (copy8 here t 8) (store8 here 24 (load8 up 24)) here))
-      t)))
+    (do (if (and up (= (act-fn up) f) (= (load8 up 40) bound) (load8 up 24)) (store8 t 24 (load8 up 24))) t)))
 (def (on-the-way t f) (if (or (not t) (= (act-fn t) (fn (load8 RUNS-BOUND 0)))) 0 (= (act-fn t) f) t (on-the-way (load8 t 24) f)))
 ;; A computed call in a virtual frame must come from its current instruction.
 ;; The cursor is the same static argument that justifies recursive unfolding.
