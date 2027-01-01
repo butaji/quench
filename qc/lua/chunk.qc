@@ -275,7 +275,7 @@
       'n' (rec go (r a) (if (<= r (+ a b)) (do (keep-this r (constant (reg) (val 0))) (go (+ r 1)))))
       'u' (do (remark (caught-at b) ASSIGNED) (variable-at (caught-at b)) (assign-to (e-kind) (e-a) 0 (get a)))
       'N' (let (many (g POOL-TOP) t (new-table-row)) (do (store4 many 0 more) (names-ahead (+ many 8) a (+ p 4)) (keep-this a t)))
-      'm' (let (o (get b) f (if (k-in w) (method-in o (constant-at c)) (op-written lua-index o (get c) -1))) (do (keep-this (+ a 1) o) (keep-this a f)))
+      'm' (do (keep-this (+ a 1) (get b)) (let (o (get (+ a 1))) (keep-this a (if (k-in w) (method-in o (constant-at c)) (op-written lua-index o (get c) -1)))))
       'c' (rec go (r (+ a b -2) o (get (+ a b -1))) (if (>= r a) (go (- r 1) (op-written lua-concat (get r) o -1)) (keep-this a o)))
       'C' (do (close-registers a) (cells-over a) (if (!= (what-in (load4 p 4)) I-JUMP) (rec go (r a) (if (< r MOST-REGISTERS) (do (store4 (caught-since r) 0 0) (go (+ r 1)))))))
       'T' (tbc-opens a i)

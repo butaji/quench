@@ -181,7 +181,7 @@
         (let (d (if (telling?) (about-fn f) (val 0)) c (if (= (row-a r) 0) r (held-from f r (row-a r))))
           (if (and (= (row-a r) 0) (= (row-b r) (user-globals f))) (str-text "upvalue '_ENV'")
             (= d 0) d
-            (or (not c) (!= (row-does c) O-LOADV)) (kind-and-name "local" (about-at d D-LOCALS (+ (* 4 (word-of-cell f r (row-a r))) L-NAME)))
+            (or (not c) (!= (row-does c) O-LOADV)) (name-of-cell f r (row-a r) d to)
             (= (row-a c) 0) (kind-and-name "upvalue" (about-at d D-UPS (- (>> (row-b c) 3) 1)))
             (name-in f r (row-d r))))      ; it only comes back from the frame
       (val 0))))
@@ -193,11 +193,19 @@
     (if (not (call-row? op)) (called-by-op op)
       (let (n (name-in f r d)) (if (and s (!= n 0) (case (row-does s) (lua-index lua-index-at) 1 0) (= (row-a s) (if (= op O-CALL) (row-a at) (row-b at)))) (kind-and-name "method" (name-part n)) n)))))
 (def (about-fn f) val (rec go (i (load8 TOLD-COUNT 0)) (let (d (if i (told-about (int-word i)) (val 0))) (if (or (= d 0) (= (loadv d D-FN) (int-word (number-of-fn f)))) d (go (- i 1))))))
-;; Which word of the frame leads to the cell in register D at row TO.
-(closed (word-of-cell f to d)
-  (rec go (r (steps-of f) fr 0 n 0)
-    (if (>= r to) n
-      (let (op (row-does r)) (go (step-after r) (if (= op told-begins) (row-d r) fr) (if (and (= op O-STORE8) (= (row-d r) d) (= (row-a r) fr)) (- (>> (row-b r) 3) FR-WORDS) n))))))
+;; The local whose cell is in register X at row R: the frame leads to it from one of its words. A chunk of Lua keeps other values there when that is over (chunk.qc):
+;; then it is what was put in last. TO is the row at fault, which says the place.
+(closed (name-of-cell f r x (d val) to) val
+  (rec go (q (steps-of f) fr 0 n 0 in (pointer 0) k 0 place 0)
+    (if (< q to)
+      (let (op (row-does q) here (< q r))
+        (go (step-after q) (if (= op told-begins) (row-d q) fr)
+            (if (and here (= op O-STORE8) (= (row-d q) x) (= (row-a q) fr)) (- (>> (row-b q) 3) FR-WORDS) n)
+            (if (and here (= op O-STORE8) (= (row-a q) x) (= (row-b q) 8)) q in)
+            (case op O-NUMBER (pool-place q) O-CONST (int-of-or-0 (loadv (target-of f q) 0)) 0) (if (= op tells-place) k place)))
+      (let (over (about-at d D-LOCALS (+ (* 4 n) L-TO)))
+        (if (and n (or (= over 0) (<= place (int-of over)))) (kind-and-name "local" (about-at d D-LOCALS (+ (* 4 n) L-NAME)))
+          in (name-in f in (row-d in)) (val 0))))))
 ;; The text that row R puts somewhere, or nil.
 (def (row-text f r) val (let (v (if (case (row-does r) (O-CONST O-SITE) 1 0) (loadv (target-of f r) 0) (val 0))) (if (str? v) v (val 0))))
 (def (called-by-op op) val
