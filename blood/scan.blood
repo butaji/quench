@@ -95,29 +95,14 @@ fn Program.compose_scans(mut p: Program,start: u64) {
 @derive(Copy)
 struct Interval { first: i64,last: i64,base: i64,stop: i64,seed: i64 }
 
-fn VM.interval(m: VM,frame: u64,s: Sweep,scan: Scan) -> Option<Interval> {
-    let .Table(offset,_) = s.action else { return .None }
-    let .Num(first) = m.frames[frame].locals[s.counter] else { return .None }
-    let .Ok(.Num(last)) = try m.operand(frame,s.limit,.Nil) else { return .None }
-    let .Ok(.Num(1)) = try m.operand(frame,s.stride,.Nil) else { return .None }
-    if first <= offset || last < first || last > FACTOR_BOUND { return .None }
-    let seed: i64 = 0
-    if scan.sum is .Some(a) {
-        let .Num(n) = m.frames[frame].locals[a.slot] else { return .None }
-        if m.js {
-            let delta = a.increment ?? last
-            let bound = (ADDEND_BOUND/2)/(last-first+1)
-            if n < -(ADDEND_BOUND/2) || n > ADDEND_BOUND/2 || delta < -bound || delta > bound { return .None }
-        }
-        seed = n
+fn Scan.safe(scan: Scan,first: i64,last: i64,step: i64,offset: i64,seed: i64,stop: i64,js: bool) -> bool {
+    if step != 1 || first <= offset || last < first || last > FACTOR_BOUND || stop > FACTOR_BOUND { return false }
+    if js && scan.sum is .Some(a) {
+        let delta = a.increment ?? last
+        let bound = (ADDEND_BOUND/2)/(last-first+1)
+        if seed < -(ADDEND_BOUND/2) || seed > ADDEND_BOUND/2 || delta < -bound || delta > bound { return false }
     }
-    let stop: i64 = 0
-    if scan.write is .Some(w) {
-        let .Ok(.Num(n)) = try m.operand(frame,w.limit,.Nil) else { return .None }
-        if n > FACTOR_BOUND { return .None }
-        stop = n
-    }
-    .Some(Interval { first,last,base: offset+1,stop,seed })
+    true
 }
 
 // A hit may change the very word being searched. Re-read after the
@@ -163,18 +148,39 @@ fn Scan.apply(scan: Scan,mut words: [u64],bounds: Interval) -> Totals {
     Totals { sum,cursor }
 }
 
-fn VM.scan(mut m: VM,frame: u64,s: Sweep,scan: Scan) -> bool {
-    let .Obj(id) = m.frames[frame].locals[s.target] else { return false }
-    let .Some(bounds) = m.interval(frame,s,scan) else { return false }
-    let row = m.heap.slot(id)
-    if !(row[0].header.kind() is .Default) { return false }
-    let count = if row[0].header is .Rich(cell) { cell.view().flags.count } else { 0u64 }
-    if (std.num.max(bounds.last,bounds.stop)-bounds.base+1).to_u64() > count { return false }
-    let cell = row[0].header.acquire()
+// The printer and interpreter supply the same evidence from registers
+// or frame slots. Failure always precedes the exclusive borrow.
+fn Table.scan(mut t: Table,scan: Scan,first: i64,last: i64,step: i64,offset: i64,seed: i64,stop: i64,js: bool) -> Option<Totals> {
+    if !scan.safe(first,last,step,offset,seed,stop,js) { return .None }
+    if !(t.header.kind() is .Default) { return .None }
+    let count = if t.header is .Rich(cell) { cell.view().flags.count } else { 0u64 }
+    if (std.num.max(last,stop)-offset).to_u64() > count { return .None }
+    let cell = t.header.acquire()
     let data = cell.view_of_mut()
-    let totals = scan.apply(mut data[0].flags.words,bounds)
-    row[0].header = .Rich(move cell)
-    m.frames[frame].locals[s.counter] = .Num(bounds.last+1)
+    let totals = scan.apply(mut data[0].flags.words,Interval { first,last,base: offset+1,stop,seed })
+    t.header = .Rich(move cell)
+    .Some(totals)
+}
+
+fn VM.scan(mut m: VM,frame: u64,s: Sweep,scan: Scan) -> bool {
+    let .Table(offset,_) = s.action else { return false }
+    let .Obj(id) = m.frames[frame].locals[s.target] else { return false }
+    let .Num(first) = m.frames[frame].locals[s.counter] else { return false }
+    let .Ok(.Num(last)) = try m.operand(frame,s.limit,.Nil) else { return false }
+    let .Ok(.Num(step)) = try m.operand(frame,s.stride,.Nil) else { return false }
+    let seed: i64 = 0
+    if scan.sum is .Some(a) {
+        let .Num(n) = m.frames[frame].locals[a.slot] else { return false }
+        seed = n
+    }
+    let stop: i64 = 0
+    if scan.write is .Some(w) {
+        let .Ok(.Num(n)) = try m.operand(frame,w.limit,.Nil) else { return false }
+        stop = n
+    }
+    let row = m.heap.slot(id)
+    let .Some(totals) = row[0].scan(scan,first,last,step,offset,seed,stop,m.js) else { return false }
+    m.frames[frame].locals[s.counter] = .Num(last+1)
     if scan.sum is .Some(a) { m.frames[frame].locals[a.slot] = .Num(totals.sum) }
     if scan.write is .Some(w) && totals.cursor is .Some(next) { m.frames[frame].locals[w.cursor] = .Num(next) }
     true

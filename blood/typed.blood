@@ -234,7 +234,7 @@ fn Region.induction_source(r: Region,e: Evidence,i: u64) -> str fails { Unsuppor
 
 // Preserve the scalar body for failed proofs. A search resumes at the
 // first matching induction value, so the guest may still mutate the table.
-fn Region.bulk(mut r: Region,s: Sweep,i: u64) fails { Unsupported } {
+fn Region.bulk(mut r: Region,s: Sweep,i: u64,p: Program) fails { Unsupported } {
     if s.counter < r.params || r.scope[s.counter] <= i { return }
     let last = r.induction_source(s.limit,i)?
     let step = r.induction_source(s.stride,i)?
@@ -250,6 +250,7 @@ fn Region.bulk(mut r: Region,s: Sweep,i: u64) fails { Unsupported } {
     let access = access_source(mode)
     let call = "row[0].advance($n,$last,$step,$subtract,$access,${r.checked})"
     r.source.push("let row = m.heap.slot(n${s.target})\n")
+    if s.scan != 0 { r.scan_guard(p.scans[s.scan-1],s.counter,i,last,step,subtract)? }
     if mode is .Seek(resume) {
         let read = resume-2
         r.hit = .Some(read)
@@ -264,7 +265,7 @@ fn Region.compile(mut r: Region,p: Program,start: u64,end: u64) -> str fails { U
     for i in start..end {
         r.enter_block(i,loops[i-start])?
         if loops[i-start] != 0 && p.code[i] is .Planned(id) && p.traces[id].plan is .Indexed(s) {
-            r.bulk(s,i)?
+            r.bulk(s,i,p)?
         }
         if p.code[i] is .Ret {
             if r.ends.len() != 1 || r.stack.len() != 1 { fail Unsupported {} }
@@ -285,4 +286,27 @@ fn typed_body(p: Program,b: Body) -> str {
     let r = Region { checked: p.js, params: b.params, inputs: Vec.filled<Kind>(b.params,.Unknown), scope: Vec.filled<u64>(b.size,0), kinds: Vec.filled<Kind>(b.size,.Unknown), ends: [end] }
     let .Ok(src) = try r.compile(p,b.start,end) else { return "" }
     "@overflow(wrap)\nfn typed${b.start}(mut m: VM,frame: u64) -> Option<V> fails { Fault } {\n$src}\n"
+}
+
+// The cursor can be private to the selected arm. Commit only variables
+// already live at the head, so a failed proof still sees pristine locals.
+fn Region.scan_guard(mut r: Region,scan: Scan,counter: u64,i: u64,last: str,step: str,offset: i64) fails { Unsupported } {
+    if r.kinds[counter] != .Integer { return }
+    let seed = "0"
+    let stop = "0"
+    let commit = ""
+    if scan.sum is .Some(a) {
+        if a.slot < r.params || r.scope[a.slot] <= i || r.kinds[a.slot] != .Integer { return }
+        seed = "n${a.slot}"
+        commit.push("$seed = totals.sum\n")
+    }
+    if scan.write is .Some(w) {
+        stop = r.induction_source(w.limit,i)?
+        if r.scope[w.cursor] > i {
+            if r.kinds[w.cursor] != .Integer { return }
+            commit.push("if totals.cursor is .Some(next) { n${w.cursor} = next }\n")
+        }
+    }
+    let call = "row[0].scan(${scan.source()},n$counter,$last,$step,$offset,$seed,$stop,${r.checked})"
+    r.source.push("if $call is .Some(totals) {\n${commit}n$counter = $last+1\nbreak\n}\n")
 }
