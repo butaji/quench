@@ -53,7 +53,8 @@
         (if then then (- -4 (/ (- (end-of next f) (fn-rows f)) ROW))))
     exit))
 (late (ways pc f at yes) (met pc f at (if yes (way pc f at 1) (way pc f at 0))))
-(def (ways-of pc f at op (x val) (y val) (z val))
+;; What its two ways answer meets where it ends: whoever goes on from there does so once, so qx leaves the call.
+(late (ways-of pc f at op (x val) (y val) (z val))
   (let (next (+ pc ROW)) (met next f at (if (int (put-result op pc at x y z)) (way next f at 1) (way next f at 0)))))
 ;; Values that are read no more go, so that what comes behind doesn't depend on which way was taken. Only mix gains by that. The rows say which.
 ;; Versions share immutable 16-bit register lists. END carries the low 32 bits of their address in its own aligned 4 GiB arena.
@@ -95,7 +96,12 @@
 ;; TO: the address of the first step, in a register from step to step. A row says how far behind it its own step stands (`step-to`).
 (def (run-step ops pc at f to (last val)) (run-row pc ops (item-op ops) at f 1 to last))
 ;; Keep the row cursor first through continuations so mix can prove progress even when a helper stays out of line.
-(def (run-part pc at f) (run-row pc 0 (row-op pc) at f 0 0 (val 0)))
+(def (run-part pc at f) (call (+ ROW-READERS (min (row-op pc) ROW-KINDS)) pc at f))
+;; What the interpreter does with a row of each kind, mixed when quench is built: who compiles a program starts behind the questions that the kind answers.
+;; The last is for all that a language calls.
+(def ROW-KINDS 64)
+(def (row-read kind pc at f) (run-row pc 0 (if (= kind ROW-KINDS) (max (row-op pc) FIRST-OWN) kind) at f 0 0 (val 0)))
+(family ROW-READERS row-read (+ ROW-KINDS 1))
 (def (go-on-with pc ops at f live to (last val))
   (if (not live) (run-part pc at f)
     (let (ops (if (skips? ops) (more-items ops) ops))

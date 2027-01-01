@@ -67,7 +67,7 @@
 ;; Lookup speculation is priced in visits across all projections. A missed loop guard
 ;; can lose many rounds. A body cheaper than its entry threshold can widen early.
 (def MOST-GUESSED 128000)
-(def SETTLE-AT (>> MOST-GUESSED 3))
+(def SETTLE-AT (>> MOST-GUESSED 2))
 (def (miss-limit work looping)
   (if (<= work WORTH) LEFT-BEFORE (max LEFT-BEFORE (min (>> work (if looping 8 1)) 255))))
 

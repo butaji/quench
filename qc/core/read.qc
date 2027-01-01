@@ -466,9 +466,10 @@
         'g' (declare (| RARE MAKES))   ; grows: rare, and it only makes room in the object that is its first argument
         'd' (if (= (load1 (load8 w 8) 1) 'a') (declare ONLY-TERMS) (= (skip-blank) '(') (declare 0) (let (w (read-word)) (means w 2 (constants)) (means-other w 2 (load8 OTHER-READ 0)) (close)))
         'c' (declare CLOSED)
+        'w' (declare WORD-TERMS)          ; words: data whose texts are words of a language, each with its number
         'p' (declare (| CLOSED PURE-ALLOC))   ; pure: closed, and all it does is to make what it gives
         'a' (declare (if (= (load1 (load8 w 8) 1) 'h') (| RARE LATE) (| CLOSED RARE)))   ; ahead: open with program facts; apart: closed, few runs ask for it
-        (wrong "no def, closed, pure, apart, ahead, rare, form, told, born, grows, late, kin, family, room, rooms, either, use, first or own"))
+        (wrong "no def, data, words, closed, pure, apart, ahead, rare, form, told, born, grows, late, kin, family, room, rooms, either, use, first or own"))
       (define))))
 ;; (rule (NAME PARAMETERS) TERM ..), or `letters` for one whose texts are letters and no tokens, is a function that is written as data: where the terms stand and the frame with its names are given to the function
 ;; `read-rule`, which says what they do. So mix makes the code of a rule from that one definition, by the first projection of Futamura, and whoever wants to
@@ -484,7 +485,7 @@
 (closed (term-into at head)
   (if (= (skip-blank) '(') (do (on 1) (terms-into at 1))
     (do (store8 at 0
-          (if (= (here) '"') (let (t (read-text)) (term-for TERM-TOKEN (token-number (+ t 8) (load8 t 0)) t))
+          (if (= (here) '"') (let (t (read-text)) (term-for TERM-TOKEN (if (load8 NUMBERED 0) (token-number (+ t 8) (load8 t 0)) 0) t))
             (let (p (text-at) w (read-word) n (meaning w))
               (if (bound w) (term-for TERM-SLOT (- (bound w) 1) (pointer 0))
                 (and head (form-word? w)) (let (k (load1 (load8 w 8) 0)) (do (if (= k '=') (named-next)) (term-for TERM-FORM k (pointer 0))))
@@ -495,9 +496,10 @@
 ;; Its body: the terms, the frame, and then it reads on in a text of ours. (data (NAME) TERM ..) has the address of its terms as its value: it is a table
 ;; for what qx fills before a program exists. No terms get into the image.
 (def READS-RULE (+ "at frame (read-rule at frame letters)) at)" 8))
+(room NUMBERED 8)   ; its texts are words
 (room DATA 8)    ; how much room the terms take
 (def (rule-body f params)
-  (let (data (+ (table) (- ROOMS-AT DATA-SIZE) (load8 DATA 0)) end (terms-into data 0) at (put-constant (int data) INT NONE) frame (put-op 52 (put-constant (max (load8 REGISTERS 0) 1) INT NONE) 0 NONE))
+  (let (data (+ (table) (- ROOMS-AT DATA-SIZE) (load8 DATA 0)) end (do (store8 NUMBERED 0 (!= (load4 f 44) 0xfffffffd)) (terms-into data 0)) at (put-constant (int data) INT NONE) frame (put-op 52 (put-constant (max (load8 REGISTERS 0) 1) INT NONE) 0 NONE))
     (store8 DATA 0 (+ (load8 DATA 0) (- end data))) (if (> (load8 DATA 0) DATA-SIZE) (wrong "too many names"))
     (rec go (i 0) (if (< i params) (do (put 23 i frame (* 8 i)) (go (+ i 1)))))
     (at! READS-RULE) (bind (read-word) at) (bind (read-word) frame)
