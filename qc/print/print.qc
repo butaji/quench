@@ -34,7 +34,7 @@
 
 ;; BEFORE the walk, one look at the shape: where each register is made, which `if` or `loop` an `end` closes, which ways are rare
 ;; and which loops call something whatever way they repeat.
-;; Per-register print state (32 bytes): made-row 4, stands-at 4, alive-at 4, memory-of 4, wanted 4, made-more 1, register-of 1, preferred 1, passed-on 1, promote 1.
+;; Per-register print state (32 bytes): made-row 4, stands-at 4, alive-at 4, memory-of 4, wanted 4, made-more 1, register-of 1, preferred 1, passed-on 1.
 (def REG TURNS-4)
 (def (reg-at r) (+ REG (<< r 5)))
 ;; Per-row shape info (8 bytes): opener/flags 4, cold-from and comparison note 1, called-from 1, loop depth 2.
@@ -1606,31 +1606,6 @@
                     (if (= retries 0) (clear-bytes AGAIN-AT (min 4096 (>> (+ (load8 AGAIN-COUNT 0) 7) 3))))
                     (go (+ retries 1)))))))))
     (let (b (placed (fn n) source limit)) (store8 OWN-AT 0 mark) (block-cost 5 n b) b)))
-;; WHOLE NUMBERS THAT ARE ONLY THE BITS OF FLOATS live in a float register: all that writes one loads or moves a float, and all that reads it wants one.
-(def WRITTEN 1) (def AS-FLOAT 2) (def NOT-FLOAT 4)
-(def (float-read-op op) (or (u< (- op 40) 8) (u< (- op 49) 2)))
-(def (used-as r how) (let (at (reg-at r)) (store1 at 24 (| (load1 at 24) how))))
-(def (float-kept r) (if (= (its-kind r) NUM) AS-FLOAT NOT-FLOAT))
-(def (float-read r row)
-  (let (op (row-op row))
-    (used-as r (if (float-read-op op) AS-FLOAT (= op 1) (float-kept (row-d row)) (and (= op 23) (= r (row-d row))) 0 NOT-FLOAT))))
-;; One that gets NUM may let those that it is moved to or from follow.
-(closed (promote-floats again)
-  (let (f (load8 PRINTED 0) regs (fn-registers f) n (fn-count f))
-    (if again (rec go (r 0) (if (< r regs) (do (store1 (reg-at r) 24 0) (go (+ r 1))))))
-    (let (any-float (rec go (i 0 flt 0)
-                      (if (= i n) flt
-                        (let (row (its-row i) op (row-op row)
-                              is-f (or (float-read-op op) (and (= op 1) (or (= (its-kind (row-a row)) NUM) (= (its-kind (row-d row)) NUM)))))
-                          (if (writes op) (used-as (row-d row) (| WRITTEN (if (= op 19) 0 (= op 1) (| AS-FLOAT (float-kept (row-a row))) NOT-FLOAT))))
-                          (reads row float-read (int row))
-                          (go (+ i 1) (| flt is-f))))))
-      (if (and any-float
-               (rec go (r (fn-params f) any 0)
-                 (if (< r regs)
-                   (if (and (= (its-kind r) INT) (= (load1 (reg-at r) 24) (| WRITTEN AS-FLOAT))) (do (store1 (its-fact r) 6 NUM) (go (+ r 1) 1)) (go (+ r 1) any))
-                   any)))
-        (promote-floats 1)))))
 (closed (scan-returns rows)
   (rec go (i 0 kind 0 rv 0 off 0)
     (if (= i rows) (do (store8 RET-KIND 0 kind) (store8 RET-VAL 0 rv) (store8 RET-OFF 0 off))
@@ -1650,7 +1625,7 @@
     (store8 PRINTED-FN 0 PRINTED-ROWS) (copy8 PRINTED-ROWS (fn-rows f) rows)
     (store8 PRINTED-FN 16 PRINTED-FACTS) (copy8 PRINTED-FACTS (fn-facts f) (fn-registers f))
     (clear-bytes REG (<< (fn-registers f) 5))
-    (promote-floats 0) (clear-bytes USED-HERE 40) (half-chosen f)
+    (clear-bytes USED-HERE 40) (half-chosen f)
     (rec go (side 0) (if (<= side RAREST) (do (store8 (+ LABEL-AT side) 0 0) (store8 (+ TEXT-AT side) 0 (text-end side)) (go (+ side 8))))) (store8 SIDE 0 0)
     (store8 LABEL-COUNT 0 0) (store8 AGAIN-COUNT 0 0) (store8 WAITING-COUNT 0 0) (store8 JUMPS 0 0) (store8 NOTED 0 0) (store8 NOTED 8 0) (store8 KEPT-AT 0 0) (store8 FRESH-BYTES 0 0) (store8 LR-STEP 0 0) (store8 R15-SHIFT 0 0) (store8 FRAMED 0 0) (store8 NO-GC 0 0) (store8 BEGIN-COUNT 0 0) (store8 STATES-AT 0 0) (store8 NATIVE-TOP 0 0) (store8 VALUES-TOP 0 0) (store8 FREE-MASK 0 -1) (store8 KNOWS-COUNT 0 0) (store8 VEC-REG 0 0) (store8 VEC-ROW 0 0)
     (clear-bytes ROW-INFO (<< (+ rows 1) 3))
