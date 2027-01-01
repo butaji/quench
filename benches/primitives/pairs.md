@@ -35,3 +35,18 @@ The current AVX2 C implementation recorded **10.68 Callgrind instructions per di
 A private JS-only scope test wrapped the same loop in an IIFE. Its counts fell to 166.30 AOT, 283.99 default, and 612.43 no-JIT, with identical answers. The checked-in JS source remains top-level so this probe does not silently change its scope model. The actual NBody pair loop, Bounce `Ball:bounce`, and RayTrace vector/shape methods already run inside functions with local variables. Their shared hot work is object-field reads and numeric arithmetic, not top-level variable lookup.
 
 The focused kernels measured 36.60 instructions per pair for Lua NBody forces, 36.24 per ball step for Lua Bounce, and 473.91 per ray/shape for JS RayTrace. The RayTrace probe also allocates temporary `Vector` values. These are kernel diagnostics and do not identify a single cause for the full-workload gaps.
+
+A d13a7e784d JS scope-control rerun wrapped the entire probe in an IIFE and passed the same checksum checks. Its instruction slopes were 152.35 AOT, 628.68 default, and 606.54 no-JIT, effectively unchanged from the top-level run (152.34, 628.57, 606.46). This wrapper is not a useful fix for the current probe. Earlier private tests used a different function-local shape and are not comparable to this rerun.
+
+The integer loop-vectorizer remains a deferred idea, not a measured rejection. This work did not add an x86 packed-integer operation or loop-vectorization rule; the backend would need those general mechanisms before such a candidate can be evaluated.
+
+## d13a7e784d probe rerun
+
+`benches/round.py --code --language lua pairs` and its JS equivalent passed checksum comparison across C, AOT, default, and no-JIT. On Linux x86-64, the instruction slopes per distance were:
+
+| Probe | C | AOT | Default | No-JIT |
+| --- | ---: | ---: | ---: | ---: |
+| Lua | 10.68 | 35.69 | 168.78 | 493.66 |
+| JS | 10.68 | 152.34 | 628.57 | 606.46 |
+
+The Lua AOT hot path loads each of three coordinate fields from both point objects, subtracts, squares with three scalar `imul`s, and accumulates three times. C does this arithmetic in YMM lanes with packed subtract, multiply, and add instructions. The isolated AOT/C instruction ratio is 3.34x. The JS probe's top-level scope adds global lookup work, so it is not representative of RayTrace's function-local pair loop.
