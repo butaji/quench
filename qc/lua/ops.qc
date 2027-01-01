@@ -5,7 +5,7 @@
 (def A-ADD 0) (def A-SUB 1) (def A-MUL 2) (def A-MOD 3) (def A-IDIV 4) (def A-DIV 5) (def A-POW 6)
 (def A-BAND 7) (def A-BOR 8) (def A-BXOR 9) (def A-SHL 10) (def A-SHR 11) (def A-UNM 12) (def A-BNOT 13)
 (def (ints? (a val) (b val)) (and (int? a) (int? b)))
-(rare (js-add-str (a val) (b val)) val (if (js?) (str-join (js-text a 0) (js-text b 0)) (val 0)))
+(rare (js-add-str (a val) (b val)) val (str-join (js-text a 0) (js-text b 0)))
 (rare (js-times-float a b) val (if (js?) (num-val (f* (float a) (float b))) (val 0)))
 (rare (js-mod-other (a val) (b val)) val (if (js?) (num-val (rest-of (as-float a) (as-float b))) (val 0)))
 (ahead (js-mixed op (a val) (b val)) val (let (x (as-fraction a) y (as-fraction b)) (num-val (case op 0 (f+ x y) 1 (f* x y) (f- x y)))))
@@ -13,18 +13,21 @@
 ;; Where nobody can see the form of a and b, one question answers for both: what is no float gives no number (NaN), and so does the result.
 (def (unseen? (a val) (b val)) (if (form-asked OF-FORMLESS a) 1 (form-asked OF-FORMLESS b) (float? a) 0))
 ;; In JavaScript a whole number and the same fraction are one value. So where a fraction is usual the sum is one on all ways, and no way joins that has another form.
-(def (fraction? (a val) (b val)) (and (js?) (= (facts-say F-FRACTION a b) 1)))
+(def (fraction-pair? (a val) (b val)) (= (facts-say F-FRACTION a b) 1))
+(def (fraction? (a val) (b val)) (and (js?) (fraction-pair? a b)))
 (def (in-fractions k (a val) (b val)) val (num-val (num-op k (as-fraction a) (as-fraction b))))
 ;; `small?` is no question for a form: code made while the program runs keeps the way for whole numbers too, as both are the same value.
 (def (as-fraction (v val)) num (if (float? v) (num-of v) (small? v) (float (int48 v)) (as-float v)))
 (def (text? (v val)) (if (float? v) 0 (small? v) 0 (str? v)))
-(def (lua-add (a val) (b val)) val
-  (if (fraction? a b) (if (or (text? a) (text? b)) (js-add-str a b) (in-fractions A-ADD a b))
-    (or (not (js?)) (ints? a b)) (arithmetic A-ADD a b)
+(def (js-add-fast (a val) (b val)) val
+  (if (fraction-pair? a b) (if (or (text? a) (text? b)) (js-add-str a b) (in-fractions A-ADD a b))
+    (ints? a b) (arithmetic A-ADD a b)
     (unseen? a b) (let (x (f+ (num-of a) (num-of b))) (if (f<= x x) (num-val x) (js-add-other a b)))
     (and (float? a) (float? b)) (num-val (num-op A-ADD (num-of a) (num-of b)))
     (and (str? a) (str? b)) (str-join a b)
     (js-add-other a b)))
+(def (lua-add (a val) (b val)) val
+  (if (js?) (js-add-fast a b) (arithmetic A-ADD a b)))
 (def (lua-sub (a val) (b val)) val
   (if (fraction? a b) (in-fractions A-SUB a b)
     (and (js?) (not (ints? a b)))
