@@ -21,6 +21,7 @@
 (def (re-ce g) (load8 (+ RE-CAPS (<< g 4)) 8))
 (def (re-fold c) (if (and (& (load8 RE-FLAGS 0) RE-I) (u< (- c 'A') 26)) (+ c 32) c))
 (def (re-eq a b) (= (re-fold a) (re-fold b)))
+(def (re-alike? s a b many) (rec go (k 0) (or (= k many) (and (re-eq (load1 s (+ a k)) (load1 s (+ b k))) (go (+ k 1))))))
 (def (re-digit c) (u< (- c '0') 10))
 (def (re-word c) (or (re-digit c) (u< (- (| c 32) 'a') 26) (= c '_')))
 (def (re-space c) (or (= c ' ') (= c 9) (= c 10) (= c 11) (= c 12) (= c 13)))
@@ -399,7 +400,7 @@
     R-LOOK (if (= (>= (re-m (+ n RE-NODE) sp 1 s sl) 0) (re-number n)) -1 (re-m (re-to n) sp open s sl))
     R-BACK (let (g (re-number n) from (re-cs g) many (- (re-ce g) from))
              (if (or (< from 0) (< many 0)) (re-m (+ n RE-NODE) sp open s sl)
-               (and (<= (+ sp many) sl) (rec same (k 0) (or (= k many) (and (re-eq (load1 s (+ from k)) (load1 s (+ sp k))) (same (+ k 1)))))) (re-m (+ n RE-NODE) (+ sp many) open s sl) -1))
+               (and (<= (+ sp many) sl) (re-alike? s from sp many)) (re-m (+ n RE-NODE) (+ sp many) open s sl) -1))
     R-CHAR-BACK (if (and (u< (- sp 1) sl) (= (load1 s (- sp 1)) (re-number n))) (re-m (+ n RE-NODE) (- sp 1) open s sl) -1)
     R-SET-BACK (if (and (u< (- sp 1) sl) (re-in? n (load1 s (- sp 1)))) (re-m (+ n RE-SET-NODE) (- sp 1) open s sl) -1)
     R-REP-BACK (re-rep-back n s sp sl open)
@@ -420,7 +421,7 @@
 (def (re-back-at n s sp sl)
   (let (g (re-number n) from (re-cs g) many (- (re-ce g) from) st (- sp many))
     (if (or (< from 0) (< many 0)) sp
-      (if (and (>= st 0) (rec same (k 0) (or (= k many) (and (re-eq (load1 s (+ from k)) (load1 s (+ st k))) (same (+ k 1)))))) st -1))))
+      (if (and (>= st 0) (re-alike? s from st many)) st -1))))
 ;; A repetition that reads backwards, in a lookbehind: the same choices as the forward one, counted to the left.
 (def (re-rep-back n s sp sl open)
   (let (atom (+ n RE-NODE) after (re-behind atom) how (load8 n 8) part (>> how RE-PART) least (- sp (re-number n)) most (& how RE-ANY)
@@ -553,26 +554,21 @@
 (apart (js-new-regexp (f val) (l val)) val
   (js-make-re (loadv f 24) (lua-pick l 1) (lua-pick l 2) (lua-pick l 3)))
 
-(apart (js-re-exec (f val) (re val) (s val)) val
-  (let (str (js-text s 0) prog (js-re-prog re) fl (js-prog-flags prog)
-        li (if (& fl (| RE-G RE-STICKY)) (max 0 (js-integer (js-re-last-get re))) 0)
-        end (if (> li (str-len str)) -1 (re-search prog str li)))
-    (if (< end 0)
-      (do (if (& fl (| RE-G RE-STICKY)) (js-re-last-set re 0)) (val 0))
-      (let (a (do (if (& fl (| RE-G RE-STICKY)) (js-re-last-set re end))
-                  (js-re-make-array (loadv ROOTS R-ARRAY-PROTO) str (load8 RE-NG 0))))
-        (if (or (& fl RE-INDICES) (& (load4 (+ (int prog) BYTES) 4) RE-NAMES-BIT))
-          (js-re-named re str a) a)))))
-
-(apart (js-re-test (f val) (re val) (s val)) val
-  (let (str (js-text s 0) prog (js-re-prog re) fl (js-prog-flags prog)
-        li (if (& fl (| RE-G RE-STICKY)) (max 0 (js-integer (js-re-last-get re))) 0)
-        end (if (> li (str-len str)) -1 (re-search prog str li)))
-    (if (& fl (| RE-G RE-STICKY)) (js-re-last-set re (if (< end 0) 0 end)))
-    (lua-bool (>= end 0))))
-
 ;; lastIndex after a match with g or y: the end of the match, or 0 when there is none.
 (def (js-re-note (re val) fl end) val (if (& fl (| RE-G RE-STICKY)) (js-re-last-set re (if (< end 0) 0 end))))
+(def (js-re-run (re val) (str val))
+  (let (prog (js-re-prog re) fl (js-prog-flags prog)
+        li (if (& fl (| RE-G RE-STICKY)) (max 0 (js-integer (js-re-last-get re))) 0)
+        end (if (> li (str-len str)) -1 (re-search prog str li)))
+    (js-re-note re fl end) end))
+(apart (js-re-exec (f val) (re val) (s val)) val
+  (let (str (js-text s 0) end (js-re-run re str))
+    (if (< end 0) (val 0)
+      (let (a (js-re-make-array (loadv ROOTS R-ARRAY-PROTO) str (load8 RE-NG 0)) prog (js-re-prog re))
+        (if (or (& (js-prog-flags prog) RE-INDICES) (& (load4 (+ (int prog) BYTES) 4) RE-NAMES-BIT))
+          (js-re-named re str a) a)))))
+(apart (js-re-test (f val) (re val) (s val)) val (lua-bool (>= (js-re-run re (js-text s 0)) 0)))
+
 ;; Where a match that is not global begins: lastIndex when it is sticky, which then takes the end of the match.
 (def (js-re-start (re val) (str val) fl)
   (if (& fl RE-STICKY) (let (from (max 0 (js-integer (js-re-last-get re)))) (do (js-re-note re fl (re-search (js-re-prog re) str from)) from)) 0))
