@@ -317,7 +317,7 @@
     (arith k a b)))
 (def (bitwise k (a val) (b val)) val
   (if JS (js-bits k a b) (ints? a b) (int-val (bits-op k (int-of a) (int-of b))) (arith k a b)))
-(def (arith k (a val) (b val)) val
+(ahead (arith k (a val) (b val)) val
   (let (bits (or (u< (- k A-BAND) 5) (= k A-BNOT)) x (if (and bits (str? a)) 0 (as-number a)) y (if (and bits (str? b)) 0 (as-number b)))
     (if (or (= x 0) (= y 0)) (arith-meta k a b x bits)
       bits (int-val (bits-op k (as-int x) (as-int y)))
@@ -442,7 +442,7 @@
           (if (= h 0) h (not (table? h)) (index-with t k h) (= n 0) (fails "'__index' chain too long; possible loop") (go h (- n 1))))))))
 (rare (index-behind-meta (t val) (k val)) val (index-missed t k))   ; as one call, where it costs too much to open it
 ;; Open: what a method call finds behind the object itself is the most useful fact of a finished program.
-(def (index-missed (t val) (k val)) val
+(ahead (index-missed (t val) (k val)) val
   (let (row (facts-say F-BEHIND k t) m (if (= row -1) (meta-in t) (val 0)))
       (if (!= row -1)
         ;; All three answers first: what follows the first way is opened before the second way is, and asks for others.

@@ -2155,6 +2155,8 @@
 ;; within a loop one a little larger.
 (def (most-bound) (if (load8 UNHURRIED 0) HIGHEST (bound-rows (load8 LOOPS 0))))
 (room ENTERED 8)         ; exclusive row limit for nested calls, zero outside a bound call
+;; `rare` is never opened. `ahead`: qx leaves the call, a finished program opens it, and so does code made while one runs, unless it leaves there.
+(def (stays-closed? t g f) (and (& (fn-notes f) RARE) (not (and (& (fn-notes f) LATE) (or (load8 WITNESS 0) (and (load8 HEARD 0) (not (leaves t g 1))))))))
 ;; One that loops and calls stays a function: opened, it would take the room that its own calls need.
 (def (loop-row? f i) (= (row-op (row-at (fn-rows f) i)) 5))
 (def (family-call? f i) (let (g (callee (row-at (fn-rows f) i))) (and g (& (fn-notes (fn g)) FAMILY))))
@@ -2164,7 +2166,7 @@
 (def (enters-bound? t g lam)
   (let (f (fn g) most (load8 MOST-WALKED 0))
     (and (< (load8 ROWS-DONE 0) (if most (min most (>> VISIT-BUDGET 1)) (>> VISIT-BUDGET 1))) (load8 RUNS-BOUND 0) (load8 BOUND 0) (< (load8 REGISTERS 0) MOST-INLINE-REGISTERS)
-         (fn-rows f) (not (fn-facts f)) (or (not (& (fn-notes f) RARE)) (and (& (fn-notes f) LATE) (load8 WITNESS 0)))
+         (fn-rows f) (not (fn-facts f)) (not (stays-closed? t g f))
          (let (unhurried (load8 UNHURRIED 0) for-num (& (load4 f 32) FOR-NUMBER) cnt (fn-count f))
            (and (or unhurried (not for-num))
                 (let (loops (if (and unhurried (or lam for-num)) 0 (some-row f 0 loop-row?))
@@ -2219,7 +2221,7 @@
       (!= v -1) (do (set-value t (row-d r) v) (walk t (behind i r) to end)) (call-made t i r g to end))))
 (closed (call-made t i r g to end)
   (let (key (call-key t i g) lam (some-argument t i r made-function? 0) entered (enters-bound? t g lam) shift (!= entered 0) f (fn (if entered (load8 RUNS-BOUND 0) g)) last (last-call (act-fn t) i)
-        seldom (and (& (fn-notes f) RARE) (not (and (& (fn-notes f) LATE) (load8 WITNESS 0))))
+        seldom (stays-closed? t g f)
         ;; The facts of one that stays closed are not even read: they lie far from those that are opened.
         facts (if entered 1 (or (not (fn-facts f)) (and seldom (not (load8 t 40)))) 0 (call-facts t i r f)) static (= facts 2) needed (load8 NEEDED 0) must (and (load8 t 48) (some-argument t i r tells 0)) previous (if entered 0 (on-the-way t f)))
     (if (and last (= f (act-fn t)) (load8 t 32)) (do (self-again t i r) 0)
