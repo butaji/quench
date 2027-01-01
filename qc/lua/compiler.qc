@@ -619,9 +619,11 @@
     (finished (text (ahead?)) (load8 (fn 0) 40) app compile-asked gap gap start objects-say)
     (sys 3 (load8 FD 0))
     (if (!= (signed (ahead?)) 0) (wrong "cannot sign program"))))
-(rare (usage) (wrong "usage: quench [--no-jit] FILE ARGS.. or quench aot FILE OUT\n"))
+(def QUENCH-USAGE "usage: quench [--costs FILE | --blocks FILE] [--no-jit] [--js] [--preload SCRIPT] [--module] FILE ARGS..\n       quench aot FILE OUT\n.js and .cjs use the optimizing frontend. --js, --preload and .mjs use the ECMAScript interpreter.\n")
+(rare (usage) (wrong QUENCH-USAGE))
 (def (aot? p) (command? p "aot"))
 (def (no-jit? p) (command? p "--no-jit"))
+(def (preload? p) (and (= (load1 p 0) '-') (command? p "--preload")))
 (def (lua-file sp at)
   (if (and (not JS) (not (ahead?)) (alone? sp at)) (let (sp (+ sp (* 8 (- at 1)))) (do (store8 sp 8 (load8 sp (- 16 (* 8 at)))) (store8 sp 0 (- (load8 sp (- 8 (* 8 at))) (- at 1))) (lua-main sp 0 run-alone)))
       (>= at (load8 sp 0)) (usage)
@@ -631,8 +633,8 @@
     (if (< fd 0) 0
       (let (n (sys 8 fd 0 2))
         (if (and keep n) (store8 SOURCE-OPEN 0 fd) (sys 3 fd)) (= n 0)))))
-(closed (quench args)
-  (let (sp (cost-args args) cmd (if (> (load8 sp 0) 1) (load8 sp 16) JS (usage) (+ "\0" 8)) aot (aot? cmd)
+(closed (quench sp)
+  (let (cmd (if (> (load8 sp 0) 1) (load8 sp 16) JS (usage) (+ "\0" 8)) aot (aot? cmd)
         nj (no-jit? cmd) path (if aot 0 nj (if (> (load8 sp 0) 2) (load8 sp 24) 0) cmd))
     (if (and path (not (load8 COST-FD 0)) (empty-file? path 1)) 0
       (do

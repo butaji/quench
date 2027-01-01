@@ -1,0 +1,38 @@
+;; Each radix digit adds a fixed number of bits. Keep a guard and sticky
+;; bit beyond the significand, then round only once in scaled.
+(closed (js-radix bits separators)
+  (let (base (<< 1 bits))
+    (rec go (n 0 e 0)
+      (let (d (hex-digit (peek 0)))
+        (if (not (u< d base)) (syntax "malformed number")
+          (do (skip 1)
+            (let (full (>= n (<< 1 56)) n (if full (| n (!= d 0)) (| (<< n bits) d))
+                  e (if full (+ e bits) e) c (peek 0))
+              (if (and separators (= c '_')) (do (skip 1) (go n e))
+                (u< (hex-digit c) base) (go n e)
+                (starts c (| NAME NUMBER)) (syntax "malformed number")
+                (number-seen (if e (scaled n e 0 0) (int-val n)))))))))))
+
+;; Only copy a decimal if it contains separators. A separator must have
+;; a decimal digit on both sides, within the same part of the literal.
+(rare (js-separated p end)
+  (let (buf (decode-room))
+    (rec go (p p q buf)
+      (if (= p end) (decimal-in buf q 0)
+        (let (c (load1 p 0))
+          (if (!= c '_') (do (store1 q 0 c) (go (+ p 1) (+ q 1)))
+            (and (< (+ p 1) end) (digit? (load1 p -1)) (digit? (load1 p 1))) (go (+ p 1) q)
+            (val 0)))))))
+
+(closed (js-number-word)
+  (if (!= (peek 0) '0') (number-letters 'e' 0)
+    (let (c (peek 1) bits (case (| c 32) 'x' 4 'o' 3 'b' 1 0))
+      (if bits (do (skip 2) (js-radix bits 1))
+        (and (digit? c) (load8 JS-STRICT 0)) (do (skip 2) (syntax "leading zero in strict mode"))
+        (digit? c)
+        (rec legacy (i 1)
+          (let (c (peek i))
+            (if (u< (- c '0') 8) (legacy (+ i 1))
+              (digit? c) (number-letters 'e' 1)
+              (js-radix 3 0))))
+        (number-letters 'e' (= c '_'))))))

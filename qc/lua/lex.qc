@@ -47,13 +47,13 @@
 (rare (semantic (what val)) (int (thrown (at-line (g LINE) what))))
 
 (def (eol? c) (or (= c 10) (= c 13)))
-(def (eol-step a b) (if (and (eol? b) (!= a b)) 2 1))
+(def (eol-step a b) (if (and (eol? b) (!= a b) (or (not JS) (= a 13))) 2 1))
 (rare (newline)
-  (let (a (peek 0) b (peek 1)) (s LINE (+ (g LINE) 1)) (skip (eol-step a b)) (or (= a 13) (= b 13))))
+  (let (a (peek 0) b (peek 1)) (s LINE (+ (g LINE) 1)) (skip (if (and JS (not (eol? a))) 3 (eol-step a b))) (or (= a 13) (= b 13))))
 ;; Leave POS at the next token and return its first byte, or zero at the end.
 (def (blank)
   (let (c (peek 0) c (if (= c 32) (do (skip 1) (peek 0)) c))
-    (if (starts c BLANK) (do (if JS (js:blank) (lua:blank)) (peek 0)) c)))
+    (if (or (starts c BLANK) (and JS (>= c 128))) (do (if JS (js:blank) (lua:blank)) (peek 0)) c)))
 (closed (blanks)
   (let (end (g END))
     (rec go (p (g POS))
@@ -86,18 +86,29 @@
             (= p end) end
             (= (load1 p 0) delim) p
             (go1 (+ p 1))))))))
-(def (scan-text p end delim lines escaped)
+;; UTF-8 encodings of LINE SEPARATOR and PARAGRAPH SEPARATOR. Both are
+;; allowed in string literals but terminate comments and regular expressions.
+(def (js-separator? p end)
+  (and (< p end) (= (load1 p 0) 0xe2) (<= (+ p 3) end) (= (load1 p 1) 0x80) (u< (- (load1 p 2) 0xa8) 2)))
+(def (scan-stop? p end delim lines escaped wide)
+  (let (c (load1 p 0)) (or (= c delim) (and lines (eol? c)) (and escaped (= c 92)) (and wide (js-separator? p end)))))
+;; Unicode line separators stop JS comments, but may occur literally inside a quoted string.
+(def (scan-text p end delim lines escaped) (scan-bytes p end delim lines escaped (and JS lines (not escaped))))
+(def (scan-bytes p end delim lines escaped wide)
   (let (d (* delim 0x0101010101010101))
     (rec go (p p)
       (if (<= (+ p 8) end)
         (let (w (load8 p 0)
-              hits (& (| (if (>= delim 0) (zero-bytes (^ w d)) 0)
+              hits (& (| (if (>= delim 0) (zero-bytes (^ w d)) 0) (if wide (zero-bytes (^ w 0xe2e2e2e2e2e2e2e2)) 0)
                          (& (| (if lines (- w 0x0e0e0e0e0e0e0e0e) 0) (if escaped (- (^ w 0x5c5c5c5c5c5c5c5c) 0x0101010101010101) 0)) (^ w -1))) 0x8080808080808080))
           (if (not hits) (go (+ p 8))
-            (let (at (+ p (>> (ctz hits) 3)) c (load1 at 0)) (if (and lines (< c 14) (not (eol? c)) (!= c delim)) (go (+ at 1)) at))))
-        (= p end) end
-        (let (c (load1 p 0)) (if (or (and lines (eol? c)) (= c delim) (and escaped (= c 92))) p (go (+ p 1))))))))
-(closed (rest-of-line) (s POS (scan-text (g POS) (g END) -1 1 0)))
+            (let (at (+ p (>> (ctz hits) 3)))
+              ;; Only line scanning marks bytes that may not end the scan.
+              (if (or (not lines) (scan-stop? at end delim lines escaped wide)) at (go (+ at 1))))))
+        (or (= p end) (scan-stop? p end delim lines escaped wide)) p
+        (go (+ p 1))))))
+(closed (line-end p end) (scan-text p end -1 1 0))
+(def (rest-of-line) (s POS (line-end (g POS) (g END))))
 ;; at delim ('[' or ']'): how many = until the second delim, or -1
 (rare (long-level delim) (rec go (n 0) (let (c (peek (+ n 1))) (if (= c '=') (go (+ n 1)) (= c delim) n -1))))
 ;; Scan to the closing bracket and report whether the text needs newline normalization.
@@ -141,8 +152,10 @@
             (let (s (if (= n 1) (letter a) (let (s (raw-string n 0)) (store8 s BYTES a) (if long (store8 s (+ BYTES 8) b)) s)))
               (store8 s 8 info) (add-name s))))))
     (intern-name (str-of p n) literal)))
-(def (token-over) (if (and (not JS) (< (g START) (g END))) (s LAST-LINE (g LINE))))      ; the end of the text has none
-(def (token-from) (s START (g POS)))
+(def (token-over) (if (or JS (< (g START) (g END))) (s LAST-LINE (g LINE))))      ; the end of the text has none
+;; In JavaScript only the gap before the token counts, even if the token
+;; itself spans several lines.
+(def (token-from) (if JS (s LAST-LINE (!= (g LAST-LINE) (g LINE)))) (s START (g POS)))
 (def (name-word)
   (let (start (g START) end (g END)
         p (rec go (p (+ start 1)) (if (and (< p end) (starts (load1 p 0) (| NAME NUMBER))) (go (+ p 1)) p))
@@ -177,18 +190,21 @@
                       (do (store1 (+ room n) 0 10) (go (+ p (eol-step a b)) (+ n 1)))
                       (do (store1 (+ room n) 0 a) (go (+ p 1) (+ n 1))))))))
         (string-token room n)))))
-;; A sign may stand behind the letter of the exponent.
-(closed (number-letters exp)
-  (let (end (g END))
-    (rec go (p (g POS))
-      (if (>= p end) (s POS p)
-        (let (c (load1 p 0))
-          (if (and (= (| c 32) exp) (< (+ p 1) end) (let (d (load1 p 1)) (or (= d '+') (= d '-')))) (go (+ p 2))
-            (or (starts c (| NAME NUMBER)) (= c '.')) (go (+ p 1))
-            (s POS p)))))))
-(def (number-seen)
-  (let (v (number-in (g START) (g POS)))
-    (if (= v 0) (syntax "malformed number") (is-token '<number>' v))))
+;; Only the exponent can take a sign. In JS a dot after a fraction
+;; or exponent begins a new token; Lua reads the whole candidate.
+(closed (number-letters exp leading-zero)
+  (let (start (g START) end (g END))
+    (rec go (p start dotted 0 separated 0)
+      (let (c (if (< p end) (load1 p 0) 0))
+        (if (= (| c 32) exp)
+          (let (d (if (< (+ p 1) end) (load1 p 1) 0))
+            (go (+ p (if (or (= d '+') (= d '-')) 2 1)) JS separated))
+          (starts c (| NAME NUMBER)) (go (+ p 1) dotted (or separated (and JS (= c '_'))))
+          (and (= c '.') (not dotted)) (go (+ p 1) JS separated)
+          (do (s POS p)
+            (number-seen (if (and JS separated (not leading-zero)) (js-separated start p) (number-in start p)))))))))
+(def (number-seen (v val))
+  (if (or (= v 0) (and JS (= (peek 0) 92))) (syntax "malformed number") (is-token '<number>' (if (and JS (boxed? v)) (num-val (float (int-of v))) v))))
 
 ;; Who only looks for what stands behind a text asks for its end alone. A newline in it counts as a line, and an error is said: both by DECODE.
 (given PASSES 8)
@@ -217,20 +233,22 @@
 (def (no-brace) (odd-letter "missing '{' in \\u{xxxx}"))
 (def (no-escape) (odd-letter "invalid escape sequence"))
 (def (no-digit) (odd-letter "hexadecimal digit expected"))
-(def (line-ends?) (eol? (peek 0)))
+(def (line-ends?) (or (eol? (peek 0)) (and JS (js-separator? (g POS) (g END)))))
 (def (byte-put p c) (do (store1 p 0 c) 1))
 (rare (hexes n) (rec go (k n v 0) (if (= k 0) v (let (d (hex-digit (peek 0))) (if (< d 0) (no-digit) (do (skip 1) (go (- k 1) (+ (* v 16) d))))))))
 ;; Up to the bracket behind it, which is passed.
-(rare (hex-number)
+(rare (hex-number limit)
   (rec go (v 0 some 0)
     (let (d (hex-digit (peek 0)))
-      (if (>= d 0) (if (> v 0x7ffffff) (odd-letter "UTF-8 value too large") (do (skip 1) (go (+ (* v 16) d) 1)))
+      (if (>= d 0) (if (> v (>> limit 4)) (odd-letter "UTF-8 value too large") (do (skip 1) (go (+ (* v 16) d) 1)))
         (or (not some) (!= (peek 0) '}')) (no-digit)
         (do (skip 1) v)))))
-(rare (decimal)
+;; Lua rejects a value above 255. A JS octal escape stops before the digit that would overflow.
+(rare (digit-escape base)
   (rec go (v 0 k 0)
-    (if (and (< k 3) (digit? (peek 0))) (let (d (- (peek 0) '0')) (do (skip 1) (go (+ (* v 10) d) (+ k 1))))
-      (> v 255) (odd-letter "decimal escape too large") v)))
+    (let (d (- (peek 0) '0'))
+      (if (and (< k 3) (u< d base) (or (= base 10) (< v 32))) (do (skip 1) (go (+ (* v base) d) (+ k 1)))
+        (> v 255) (odd-letter "decimal escape too large") v))))
 (closed (utf8 p v)
   (if (< v 128) (do (store1 p 0 v) 1)
     (let (n (if (< v 0x800) 2 (< v 0x10000) 3 (< v 0x200000) 4 (< v 0x4000000) 5 6))

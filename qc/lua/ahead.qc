@@ -41,7 +41,7 @@
     (if (and (!= g NONE) (case (state-of g) (KNOWN-NOW HERE) (thing-now? g) 0))
       (let (f (now-in-reg g) n (if (is-function (kind-of f)) (number-of f) 0))
         (do (store8 THINGS 0 0) (all-read i thing-read)
-            (if (and (> n 0) (< n (load8 FIRST-LUA 0)) (= (load8 THINGS 0) 1) (case n (lib-load lib-loadfile lib-dofile lib-require) 0 1)) n 0))) 0)))
+            (if (and (> n 0) (< n (load8 FIRST-LUA 0)) (= (load8 THINGS 0) 1) (not (loads-code? n))) n 0))) 0)))
 ;; A FIELD that is read on a way that may not be gone is read again when the program runs: it must still hold the same when all is done.
 (def MOST-FIELDS 256)
 (room FIELDS-READ (* 32 MOST-FIELDS)) (room FIELDS-COUNT 8)   ; table, name, what it holds, the row of the main function to stop at

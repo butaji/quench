@@ -108,7 +108,10 @@
   (let (o (if (table? self) self (function-object? self) (js-home self) (val 0))) (lua-bool (and (!= o 0) (!= (raw-get o (if (number? k) k (named (js-text k 0)))) 0)))))
 (apart (js-show-object (f val) (self val)) val (if (function-object? self) (str-text "function () { [native code] }") (str-text "[object Object]")))
 (closed (js-delete (f val) (t val) (k val)) val
-  (do (raw-set (if (function-object? t) (js-home t) (need-table 1 "delete" t)) (key-of (if (number? k) k (named (js-text k 0)))) (val 0)) (val TRUE)))
+  (let (key (key-of (if (number? k) k (named (js-text k 0)))) world (= t (loadv ROOTS R-GLOBALS)) bindings (loadv ROOTS R-BINDINGS))
+    (if (and world (= (raw-get bindings key) FALSE)) (val FALSE)
+      (do (if world (raw-set bindings key (val 0)))
+          (raw-set (if (function-object? t) (js-home t) (need-table 1 "delete" t)) key (val 0)) (val TRUE)))))
 
 ;; ARRAYS. Only a list that grows can make an array longer, so no other write asks for its length. Who sets `length` first takes away what lies behind it.
 ;; Keep the length lookup and conversion shared on the list growth path.
@@ -222,8 +225,28 @@
     (js-sort-part l spare by 0 n)
     (rec go (i 0) (if (< i n) (do (js-put a i (list-at l i)) (go (+ i 1))))) a))
 
+(closed (js-error (f val) (self val) (message val)) val
+  (js-error-object (field-get (js-home f) (js-prototype)) message))
+(def (js-error-object (proto val) (message val)) val
+  (let (e (js-instance proto (val 0)))
+    (if message (raw-set e (name-of "message") (js-text message 0))) e))
+(closed (js-resolve (f val) (g val) (key val)) val
+  (if (or (field-get g key) (field-get (loadv ROOTS R-BINDINGS) key)) (val 0)
+    (thrown (js-error-object (loadv ROOTS R-REFERENCE-PROTO) (str-join key (str-text " is not defined"))))))
+;; Binding attributes survive even when the value is undefined. Dynamic
+;; assignments can create deletable globals, script declarations cannot.
+(closed (js-create-global (f val) (g val) (key val)) val
+  (let (bindings (loadv ROOTS R-BINDINGS))
+    (if (not (field-get bindings key)) (raw-set bindings key (val TRUE))) (val 0)))
+(def (js-error-prototype name (base val)) val
+  (let (f (global name) p (js-instance base (val 0)) n (name-of name))
+    (js-makes name p)
+    (raw-set (js-home f) (name-of "name") n)
+    (raw-set p (name-of "constructor") f)
+    (raw-set p (name-of "name") n) p))
+(use "js/eval.qc")
 (data (JS-GLOBALS)
-  (R-GLOBALS ("Object" js-object) ("Array" js-new-array ALL) ("RegExp" js-new-regexp ALL-ROOT R-REGEXP-PROTO) ("__RegExp" js-pattern) ("String" js-string) ("Number" js-number-of)
+  (R-GLOBALS ("eval" js-eval) ("SyntaxError" js-error) ("TypeError" js-error) ("Error" js-error) ("ReferenceError" js-error) ("Object" js-object) ("Array" js-new-array ALL) ("RegExp" js-new-regexp ALL-ROOT R-REGEXP-PROTO) ("__RegExp" js-pattern) ("String" js-string) ("Number" js-number-of)
     ("parseInt" js-parse-int) ("parseFloat" js-parse-float) ("isNaN" js-is-nan) ("isFinite" js-is-finite))
   (R-OBJECT-PROTO ("hasOwnProperty" js-has-own) ("toString" js-show-object))
   (R-FUNCTION-PROTO ("call" js-call ALL) ("apply" js-apply ALL))
@@ -248,6 +271,14 @@
     (store8 ROOTS R-OBJECT-PROTO o) (store8 ROOTS R-FUNCTION-PROTO methods) (store8 ROOTS R-REGEXP-PROTO re)
     (meta-set methods o) (meta-set re o)
     (bind-all (JS-GLOBALS))
+    (store8 ROOTS R-ERROR-PROTO (js-error-prototype "Error" o))
+    (store8 ROOTS R-REFERENCE-PROTO (js-error-prototype "ReferenceError" (loadv ROOTS R-ERROR-PROTO)))
+    (store8 ROOTS R-SYNTAX-PROTO (js-error-prototype "SyntaxError" (loadv ROOTS R-ERROR-PROTO)))
+    (store8 ROOTS R-TYPE-ERROR-PROTO (js-error-prototype "TypeError" (loadv ROOTS R-ERROR-PROTO)))
+    (store8 ROOTS R-EVAL (global "eval"))
+    (store8 ROOTS R-BINDINGS (new-table))
+    (js-bind-global (name-of "undefined"))
+    (raw-set g (name-of "this") g) (raw-set g (name-of "globalThis") g)
     (js-makes "Object" o) (js-makes "RegExp" re)
     (store8 ROOTS R-ARRAY-PROTO (field-get (js-home (global "Array")) (js-prototype)))
     (bind-all (JS-METHODS))
