@@ -337,7 +337,7 @@
 ;; Whole numbers stay whole where the product is exact. Nought times what is below nought is -0, which only a float can be: SIGNED,
 ;; if somebody asks for that.
 (def (js-times signed a b) val
-  (if (u< (| (+ a HALF-WORD) (+ b HALF-WORD)) (* 2 HALF-WORD))
+  (if (and (u< (+ a HALF-WORD) (+ (* 2 HALF-WORD) 1)) (u< (+ b HALF-WORD) (+ (* 2 HALF-WORD) 1)))
     (let (r (* a b))
       (if (and (small? (int-word r)) (or (not signed) (!= r 0) (>= (| a b) 0))) (int-word r)
         (js-times-float a b)))
