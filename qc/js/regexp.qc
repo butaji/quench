@@ -369,7 +369,7 @@
 (def (re-called g sp) (let (r (call g sp)) (if (< r 0) -1 r)))   ; so that all ways that failed are one
 ;; What is behind a repetition or a jump: part G of the pattern if that has machine code, else its nodes from N on.
 (def (re-rest n g sp s sl) (if g (re-called g sp) (re-m n sp 1 s sl)))
-(rare (re-try n g sp s sl) (if (re-starts? n s sp sl) (re-rest n g sp s sl) -1))
+(def (re-try n g sp s sl) (if (re-starts? n s sp sl) (re-rest n g sp s sl) -1))
 (def (re-on n sp open s sl) (let (part (re-number n)) (if part (re-called part sp) (re-m (re-to n) sp open s sl))))
 ;; Word AT holds V from here on, as long as this way isn't given up.
 (def (re-holds n at v sp open s sl)

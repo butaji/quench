@@ -33,7 +33,7 @@
     (copy8 to from (>> n 3))
     (rec go (i (& n -8)) (if (< i n) (do (store1 (+ to i) 0 (load1 (+ from i) 0)) (go (+ i 1))) 0))))
 ;; Whole words: what begins in the last one is cleared to its end.
-(rare (clear-bytes p n)
+(def (clear-bytes p n)
   (rec go (p p n n)
     (if (> n 24) (do (store8 p 0 0) (store8 p 8 0) (store8 p 16 0) (store8 p 24 0) (go (+ p 32) (- n 32)))
       (> n 8) (do (store8 p 0 0) (store8 p 8 0) (if (> n 16) (store8 p 16 0) 0))
