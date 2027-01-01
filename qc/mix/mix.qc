@@ -1747,23 +1747,36 @@
 ;; It is there, so its first two words can be loaded.
 (def (there? x) (and (object? x) (> (lo x) 0)))
 ;; Register x holds object s, if s says one. Rows that will be mixed again say so, once where a program is bound: it moves to itself, with s behind it.
-(def IS-THERE 256)      ; said with the kind: it isn't nil
+(def IS-THERE 32)       ; said with the kind, which is below it: it isn't nil
+;; Who it is goes behind these as a number of TOLD-WHO, where objects are known one by one (APART-OBJ). Those that find no number are said without it.
+(def WHO-FROM 64) (def MOST-WHO 1024)
+(room TOLD-WHO (* 8 MOST-WHO))
+(def (who-said s)
+  (if (or (< s 256) (not (load8 APART-OBJ 0))) 0
+    (rec go (k 1)
+      (let (p (+ TOLD-WHO (* 8 k)))
+        (if (= k MOST-WHO) 0
+          (not (load8 p 0)) (do (store8 p 0 s) (* WHO-FROM k))
+          (= (load8 p 0) s) (* WHO-FROM k) (go (+ k 1)))))))
+(def (who-is b) (let (kind (& b (- IS-THERE 1)) s (load8 (+ TOLD-WHO (* 8 (/ b WHO-FROM))) 0)) (if (and (>= b WHO-FROM) (load8 APART-OBJ 0)) s kind)))
 (def (holding x s there)
   (if (or (not s) (formed x) (known x)) x
-    (let (new (and (>= (being x) 0) (= (& (being x) 255) 0)) f (load8 APART-OBJ 0))
+    (let (new (and (>= (being x) 0) (or (= (& (being x) 255) 0) (and (> s 255) (= (being x) (& s 255))))) f (load8 APART-OBJ 0))
       (do (if there (narrow x 1 BELOW-TAG))
           (if new (being! x s))
           (if (and f (= (made-op x) O-LOADV) (= (made-b x) 32) (call f s -3)) (store4 (made-entry x) 0 SLOTS-LOAD))
           (if (if new (or (load8 FORMS 0) (not (load8 OPENING 0))) (and (load8 FORMS 0) (not (load8 BOUND 0)))) (said x))
           x))))
-(def (said x) (if (& (max (being x) 0) 255) (put 1 x x (+ (& (being x) 255) (if (there? x) IS-THERE 0))) 0))
+(def (said x) (if (& (max (being x) 0) 255) (put 1 x x (+ (& (being x) 255) (if (there? x) IS-THERE 0) (who-said (being x)))) 0))
+;; It has become known which one x is: the rows say that too.
+(def (told! x s) (if (!= (being x) s) (do (being! x s) (if (and (load8 FORMS 0) (> s 255) (not (known x)) (not (formed x))) (said x)))))
 ;; What a row does, once it is known which cells it reads and writes: numbers of 16 bits, two in one argument. Each gives the act back, so that one that
 ;; follows another needs nothing kept beside it.
 (def (pair-in x y) (| x (<< y 16)))
 (def (low-of x) (& x 0xffff)) (def (high-of x) (& (>> x 16) 0xffff))
 (rare (const-step t dk v) (put-in-cell t (low-of dk) (const v (high-of dk))) t)
 (rare (move-step t da kb)
-  (let (b (high-of kb)) (put-in-cell t (low-of da) (holding (moved (now-at t (high-of da)) (low-of kb)) (& b 255) (& b IS-THERE)))) t)
+  (let (b (high-of kb)) (put-in-cell t (low-of da) (holding (moved (now-at t (high-of da)) (low-of kb)) (who-is b) (& b IS-THERE)))) t)
 (rare (load-step t da b op) (put-in-cell t (low-of da) (load-with (low-of op) (now-at t (high-of da)) b (high-of op))) t)
 (rare (store-step t da b op) (make-store op (now-at t (high-of da)) b (now-at t (low-of da))) t)
 (rare (two-step t da bk op) (put-in-cell t (low-of da) (moved (make op (now-at t (high-of da)) (now-at t (low-of bk))) (high-of bk))) t)
