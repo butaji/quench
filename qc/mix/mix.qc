@@ -1280,6 +1280,12 @@
                 (narrow x lo hi)
                 (let (at (int-const is) way (if on c (make 32 c (int-const 1))))
                   (+ 1 (moved (make (if up 24 25) at (make 30 way (if up (make 25 x at) (make 25 at x)))) VAL)))))))))))
+;; Rows that were moved in front of a question are done on every way: what they read is known, and nobody reads it again.
+(rare (reads-stay i end)
+  (if (< i end)
+    (let (r (row i) op (row-op r))
+      (do (if (loads op) (let (base (base-of (row-a r)) at (+ (added-of (row-a r)) (row-b r))) (if (not (recall base at op)) (remember base at op (row-d r)))))
+          (reads-stay (+ i 1) end)))))
 ;; The join is done: each landing gets a block around all that was written since the join was opened, and what follows is walked behind it.
 ;; First every way brings along those slots that only others have changed.
 ;; The join that was there before is the one in UNPARTED again, if nobody has come to it yet.
@@ -1305,6 +1311,7 @@
       (let (g (load8 k 16))
         (note! HELD (load8 k 56))
         (landed g)
+        (reads-stay (load8 k 40) (rows))
         (note! (load8 (load8 g 40) 0) one)
         (outer-again k) (given-back k) (join-over k)
         (walk t next to end))

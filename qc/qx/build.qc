@@ -15,7 +15,7 @@
     (store4 f 32 (| (load4 f 32) form))
     (print-from n x 0 (made))
     ;; What it gives with one answer isn't all that it gives with another. So it counts only once all is printed, for a program that has no other.
-    (if (or asks form) (let (l (take 32)) (do (store8 l 0 (load8 LAST-GIVEN 0)) (store8 l 8 n) (store8 l 16 (fn-lo x)) (store8 l 24 (fn-hi x)) (store8 LAST-GIVEN 0 l)))
+    (if (or asks form) (let (l (take 32)) (do (uses-places -1) (store8 l 0 (load8 LAST-GIVEN 0)) (store8 l 8 n) (store8 l 16 (fn-lo x)) (store8 l 24 (fn-hi x)) (store8 LAST-GIVEN 0 l)))
       (gives-between f (fn-lo x) (fn-hi x)))
     (store8 OWN-AT 0 mark)))
 ;; `steps-within` mixed with function n of the interpreter: its number gets a place in front of the rows, which move.

@@ -81,8 +81,21 @@
 ;; for (making a finished program), so the pages of the first aren't mixed with those of the second.
 (def (visit-apart)
   (rec go () (let (k (- (load8 SELDOM-COUNT 0) 1) n (load2 (+ SELDOM (* 2 k)) 0)) (if (>= k 0) (do (store8 SELDOM-COUNT 0 k) (store1 (+ SELDOM-SEEN n) 0 4) (visit-now n) (go))))))
+;; Whoever has its code already says nothing of what it uses.
+(def (made-for-visit n) (store8 USED-HERE 0 -1) (store8 TOO-EARLY 0 0) (call (load8 MAKE 0) n) (leaves-alone n 1))
 (rare (visit-now n)
-  (if (not (or (reached-block n) (= n (load8 OTHER-MAIN 0)))) (let (b (block-end)) (call (load8 MAKE 0) n) (if (fn-code (fn n)) (visit-code n b)))))
+  (if (not (or (reached-block n) (= n (load8 OTHER-MAIN 0))))
+    (let (b (block-end) was (fn-code (fn n)))
+      (made-for-visit n)
+      (let (again (load8 TOO-EARLY 0))
+        (if again (leaves-alone n 0))   ; nobody builds on that until it is done
+        (if (fn-code (fn n)) (visit-code n b))
+        (if again (visited-again n was))))))
+;; What it calls is there now, and what that leaves alone is known.
+(rare (visited-again n was)
+  (let (b (block-end))
+    (store8 (fn n) CODE-WORD was) (made-for-visit n)
+    (store8 (+ PLACES (* 8 n)) 0 b) (store8 b 8 1) (each-need b visit-need)))
 ;; Only the size and relocations survive a build. Restore addresses for reached blocks.
 (def (block-saved f) (+ (load8 (fn 1) 8) (- (>>> (<< (load4 f 44) 32) 32) 1)))   ; behind where the blocks begin, or in the records in front
 (def (saved-block f)
