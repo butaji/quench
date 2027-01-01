@@ -473,7 +473,7 @@
 (def (white c) (or (= c 32) (u< (- c 9) 5)))
 ;; A fraction as a word if it is whole and short enough for one, in JavaScript not if it is -0.
 (def (short-form (x num)) val
-  (if JS (let (n (trunc x)) (if (and (same-integer x n) (small? (int-word n)) (not (= (int x) LOWEST))) (int-word n) (num-val x)))
+  (if JS (let (n (trunc x)) (if (and (small? (int-word n)) (f= (float n) x) (not (= (int x) LOWEST))) (int-word n) (num-val x)))
     (let (v (num-val x) w (whole-of v)) (if (= w 0) v w))))
 ;; Both conversions must agree. Truncation can saturate at HIGHEST, which rounds up to 2^63 as a float.
 (def (same-integer (x num) n) (and (= (trunc x) n) (!= n HIGHEST) (f= (float n) x)))
