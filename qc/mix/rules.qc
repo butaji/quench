@@ -28,6 +28,7 @@ x>>0 => x                         (x>>c)>>d => x>>(c+d) : (c+d)<64  (x>>c)>>d =>
 (x&c)>>d => 0 : (c>>d)==0         (x<<c)>>d => x>>(d-c) : !, -1<x, c<d
 (x|c)>>d => x>>d : (c>>d)==0      (x&c)>>d => x>>d : (c>>d)==(-1>>d)
 (x^c)>>d => x>>d : (c>>d)==0      (x+c)>>d => x>>d : (c>>d)==0, (x&c)==0
+x<<(y&c) => x<<y : (c&63)==63     x>>(y&c) => x>>y : (c&63)==63     x>>>(y&c) => x>>>y : (c&63)==63
 x>>>0 => x                        x>>>c => x>>c : -1<x              (x>>>c)>>>d => x>>>(c+d) : (c+d)<64
 (x<<c)>>>c => x : !               (x|c)>>>d => x>>>d : (c>>d)==0    (x^c)>>>d => x>>>d : (c>>d)==0
 (x<<c)>>>d => x>>(d-c) : !, -1<x, c<d
@@ -156,7 +157,7 @@ x/x => 1 : x                      0/x => 0 : x                      x%x => 0 : x
   (let (w (fresh 56) left (- (made-op a) 23) right (made-op b) list (+ WAYS-AS (load2 (+ WAYS-AS (<< (+ (<< (- op 24) 4) (if (u< left 16) left 0)) 1)) 0)))
     (rec go (l list)
       (let (r (+ WAYS-AS (load2 l 0)))
-        (if (or (= r WAYS-AS) (and (u< (- op 33) 3) (not (and (known b) (u< (lo b) 64))))) 0
+        (if (or (= r WAYS-AS) (and (u< (- op 33) 3) (known b) (not (u< (lo b) 64)))) 0
           (not (or (= (load1 r 1) NAME-X) (= (load1 r 1) right))) (go (+ l 2))
           (let (p (do (rec none (i 0) (if (< i 7) (do (store8 (+ w (* 8 i)) 0 -1) (none (+ i 1))))) (fits-to w (+ r 3) a)) q (if p (fits-to w p b) 0))
             (if (and q (all-sure w (after-term q) (+ r 2) q (max a b))) (+ (built w q) 1) (go (+ l 2)))))))))
