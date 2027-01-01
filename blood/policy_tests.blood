@@ -1,0 +1,20 @@
+namespace quench
+
+test "policy accepts only the full ordered mix decisions and applies atomically" {
+    let p = compile("local i=1 print(i+3,i-2)",false)?
+    let all = explain(p)
+    let rows = all.split("\n")
+    assert rows.len() == 3
+    p.policy(all)?
+    assert (try p.policy("-$all!")).is_err()
+    assert (try p.policy("-${rows[0]}\n")).is_err()
+    assert (try p.policy("${rows[1]}\n${rows[0]}\n")).is_err()
+    assert explain(p) == all
+    p.policy("-$all")?
+    assert explain(p) == "${rows[1]}\n"
+    provide { Native, std.Unsafe } {
+        let m = init(mut p,[],0)?
+        let _ = run(mut m,p,0,0)?
+        assert m.output == "4\t-1\n"
+    }
+}

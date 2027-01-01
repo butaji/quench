@@ -4,9 +4,10 @@ pub fn main() fails { std.sys.IoError, std.Malformed, Fault } {
     provide { std.sys.Host, std.Unsafe, Native } {
         let args = std.os.args()
         let omit = args.len() > 0 && args[0] == "--omit"
+        let policy = args.len() > 0 && args[0] == "--policy"
         let census = args.len() > 0 && args[0] == "--heap-budget"
-        let first: u64 = if omit || census { 2 } else { 0 }
-        if first >= args.len() { fail Fault { message: "expected [--heap-budget KIB | --omit ENTRY] [--no-jit | --aot BINARY] SCRIPT" } }
+        let first: u64 = if omit || policy || census { 2 } else { 0 }
+        if first >= args.len() { fail Fault { message: "expected [--heap-budget KIB | --omit ENTRY | --policy FILE] [--no-jit | --aot BINARY] SCRIPT" } }
         let mode = args[first]
         let aot = mode == "--aot"
         let gaps = mode == "--gaps"
@@ -20,6 +21,12 @@ pub fn main() fails { std.sys.IoError, std.Malformed, Fault } {
         let parsed = try compile(move source,args[i].ends_with(".js"),!gaps)
         if parsed is .Err(e) { std.sys.Stdio.eprintln(e.message); fail e.clone() }
         let .Ok(p) = parsed else { return }
+        if policy {
+            if gaps || plans { fail Fault { message: "expected an execution mode with --policy" } }
+            let text = std.sys.Fs.read_text(args[1])?
+            let applied = try p.policy(text)
+            if applied is .Err(err) { std.sys.Stdio.eprintln(err.message); fail err.clone() }
+        }
         if omit {
             let parsed_entry: Option<u64> = try std.num.parse_u64(args[1])
             let .Some(entry) = parsed_entry else { fail Fault { message: "expected numeric plan entry" } }

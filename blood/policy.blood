@@ -1,0 +1,18 @@
+namespace quench
+
+// Verify the full ordered list before restoring any original instructions.
+fn Program.policy(mut p: Program,text: str) fails { Fault } {
+    let rows = text.split("\n")
+    let omitted = Vec.new<u64>()
+    let n: u64 = 0
+    for i in 0..p.code.len() {
+        let .Planned(id) = p.code[i] else { continue }
+        let line = p.plan_line(i,id)
+        if n >= rows.len() { fail Fault { message: "truncated plan policy" } }
+        if rows[n] == "-$line" { omitted.push(i) }
+        else if rows[n] != line { fail Fault { message: "plan policy mismatch at entry $i" } }
+        n += 1
+    }
+    if rows.len() != n+1 || rows[n] != "" { fail Fault { message: "unexpected policy data" } }
+    for entry in omitted { let _ = p.omit(entry) }
+}

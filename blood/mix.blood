@@ -172,10 +172,12 @@ fn Program.original(p: Program,i: u64) -> Op {
     p.code[i]
 }
 
+fn Program.plan_line(p: Program,i: u64,id: u64) -> str { "$i ${p.traces[id].plan}" }
+
 fn explain(p: Program) -> str {
     let output = ""
     for i in 0..p.code.len() {
-        if p.code[i] is .Planned(id) { output.push("$i ${p.traces[id].plan}\n") }
+        if p.code[i] is .Planned(id) { output.push("${p.plan_line(i,id)}\n") }
     }
     output
 }
