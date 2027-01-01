@@ -48,6 +48,7 @@ def link(parser, runtime):
     # for the wrappers, and reject drift rather than losing diagnostics.
     for caller, old, new in [('stmts-go', 'statement-of', 'list-statement'),
                              ('js-run-end', 'uncaught', 'import-uncaught'),
+                             ('js-run-end', 'report-rejections', 'import-rejections'),
                              ('mod-compile', 'mod-run-fn', 'import-mod-run')]:
         wrapped = rename(result[caller], {old: new})
         if wrapped == result[caller]:
@@ -154,8 +155,7 @@ def lowered(parser, runtime, constructor=Program):
     return p
 
 
-def main(parser, runtime):
-    p = lowered(parser, runtime)
+def emit(p):
     print('(use "js/import/statements.qc")')
     print(*p.out.values(), sep='\n')
     calls = []
@@ -167,4 +167,4 @@ def main(parser, runtime):
 
 
 if __name__ == '__main__':
-    main(*sys.argv[1:])
+    emit(lowered(*sys.argv[1:]))

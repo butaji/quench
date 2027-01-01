@@ -250,7 +250,7 @@
 ;; asks for its value without raising a ReferenceError.
 (def (js-variable (x val))
   (variable x)
-  (if (and (= (e-kind) X-INDEX) (not (field-slot (loadv ROOTS R-GLOBALS) x)))
+  (if (and (= (e-kind) X-INDEX) (not (field-slot (loadv ROOTS R-GLOBALS) x)) (not (field-slot (loadv ROOTS R-BINDINGS) x)))
     (seen X-UNBOUND (e-a) (e-b))))
 (def (js-brackets) (if (!= (e-kind) X-UNBOUND) (in-brackets)))
 (def (js-type-seen mark)
@@ -483,7 +483,7 @@
     (s F-FREE from) (emit-op js-linked t p -1)))
 ;; Where `new` stands, objects begin with all the names that the one before them had when its constructor was over. Each name may still hold nothing then.
 ;; Compiled code finds that layout in the row's constant and has nothing left to do here.
-(def (js-settled (t val) (l val)) val (do (if (and (= (facts-say F-CLASSED (val 0) (val 0)) 1) (load8 CLASSED 0) (!= (layout-of t) l)) (js-settles t l)) t))
+(def (js-settled (t val) (l val)) val (do (if (and (= (facts-say F-CLASSED (val 0) (val 0)) 1) (!= (layout-of t) l)) (js-settles t l)) t))
 (def (js-settled-at (t val) site) val (do (if (!= (layout-of t) (loadv site 0)) (js-settle t site)) t))
 (rare (js-settle (t val) site)
   (let (l (layout-of t) n (keys-count l))

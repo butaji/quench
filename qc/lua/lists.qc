@@ -45,11 +45,12 @@
 (apart (lib-unpack (f val) (t val) (from val) (to val)) val
   (let (i (int-or 2 "unpack" from 1) j (if (= to 0) (length-of t) (need-int 3 "unpack" to)))
     (if (> i j) (lua-nothing)
-      (not (u< (- j i) MOST-VALUES)) (fails "too many results to unpack")
-      (let (n (+ (- j i) 1))
-        (if (and (> i 0) (plain-list? t) (<= j (count-of t)))
-          (let (l (fresh-list n)) (copy8 (+ (address l) 16) (+ (int (list-of t)) 8 (<< i 3)) n) l)
-          (let (l (fixed-list n)) (rec go (k 0) (if (< k n) (do (list-put l k (get-at t (+ i k))) (go (+ k 1))) l))))))))
+      (let (size (- j i))
+        (if (not (u< size (- MOST-VALUES 1))) (fails "too many results to unpack")
+          (let (n (+ size 1))
+          (if (and (> i 0) (plain-list? t) (<= j (count-of t)))
+            (let (l (fresh-list n)) (copy8 (+ (address l) 16) (+ (int (list-of t)) 8 (<< i 3)) n) l)
+            (let (l (fixed-list n)) (rec go (k 0) (if (< k n) (do (list-put l k (get-at t (+ i k))) (go (+ k 1))) l))))))))))
 (closed (concat-strings (list val) (between val) sep i j) val
   (let (total (rec sum (k i n 0)
                 (if (> k j) n
@@ -127,8 +128,22 @@
           j (rec next (j (- j 1)) (if (sorts-before? by x (get-at t j)) (if (< j i) (out-of-order) (next (- j 1))) j)))
       (if (< j i) (let (a (get-at t (- up 1))) (do (swap-in t (- up 1) (get-at t i) i a) i))
         (let (a (get-at t i)) (do (swap-in t i (get-at t j) j a) (go i j)))))))
+;; For a short list of immediate integers, no call or equal-key ordering
+;; is observable. Confirm the entire list before moving its first element.
+(closed (sort-integers (list val) n)
+  (if (rec check (i n) (if (= i 0) 1 (small? (at list i)) (check (- i 1)) 0))
+    (rec next (i 2)
+      (if (> i n) 1
+        (let (x (at list i))
+          (do (rec put (j i)
+                (if (and (> j 1) (< (int x) (int (at list (- j 1)))))
+                  (do (at-set list j (at list (- j 1))) (put (- j 1)))
+                  (at-set list j x)))
+              (next (+ i 1))))))
+    0))
 (apart (lib-sort (f val) (a val) (by val)) val
   (let (t (need-list 1 "sort" a) n (length-of t))
     (if (and (!= by 0) (not (lua-function? by))) (bad-argument 2 "sort" by "function")
       (>= n (<< 1 31)) (wrong-argument 1 "sort" (str-text "array too big"))
+      (and (= by 0) (u< n 17) (plain-list? t) (<= n (count-of t)) (sort-integers (list-of t) n)) (lua-nothing)
       (do (waits-on) (if (of-c? by) (guards by)) (sort-part t by 1 n 0) (waits-for (lua-nothing))))))

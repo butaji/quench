@@ -147,8 +147,8 @@
 
 ;; LAYERS. Each directory of qc is one, known by two letters, behind those it builds on. It changes its own rooms, and of a layer in front only what is `given` there:
 ;; a `room` it just reads. Of a layer behind it names no room, and what compiles (pr, mi, qx) no function either.
-(def LAYERS "on co pr mi qx rt gr lu js qu ki ..")     ; ..: tests, which may all
-(def LAST-LAYER 33) (room LAYER 8)       ; of the file, or of the function that is written
+(def LAYERS "on co pr mi qx rt gr lu js wa qu ki ..")     ; ..: tests, which may all
+(def LAST-LAYER 36) (room LAYER 8)       ; of the file, or of the function that is written
 (room CHANGES-AT 8)    ; where in the text a `room` of another layer is named and, as far as is known, not only read
 (def (layer-of path) (rec go (i 0) (if (or (= i LAST-LAYER) (= (load2 (+ LAYERS i) 8) (load2 path 0))) i (go (+ i 3)))))
 (def (a-room? v) (let (at (- v (table))) (or (u< (- at SMALL-ROOMS) (- SMALL-END SMALL-ROOMS)) (u< (- at ROOMS-AT) (- VALUES-AT ROOMS-AT)))))
