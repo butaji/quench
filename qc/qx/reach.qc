@@ -158,7 +158,7 @@
                 (do (store8 b 8 at))))
             (go (+ i 1) group))))))
 ;; What one of a family is given away for, all are: one that was visited before that came is visited again.
-(def (kin? n of) (and (< n (made)) (>= n FIRST-OWN) (& (fn-notes (fn n)) FAMILY) (= (& (^ (load4 (fn n) 32) (load4 (fn of) 32)) OF-OTHER) 0)))
+(def (kin? n of) (and (< n (made)) (>= n FIRST-OWN) (& (fn-notes (fn n)) FAMILY) (not (& (load4 (fn (max n of)) 32) ELDEST))))
 (rare (visit-kin n of given)
   (if (kin? n of)
     (let (was (load4 (fn n) 32)) (do (if (!= (| was given) was) (do (store4 (fn n) 32 (| was given)) (store1 (+ RECORD-USE n) 0 0))) (visit-value n)))))

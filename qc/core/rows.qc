@@ -143,6 +143,8 @@
 (def ENDS-TOLD INWARD)
 ;; Of functions in QC, in a program of two languages: only the second one asks for it.
 (def OF-OTHER SELFLESS)
+;; The first of its `family`: the one in front of it is no kin.
+(def ELDEST FOR-NUMBER)
 (def (user-note f n) (store4 f 32 (| (load4 f 32) n)))
 (def (user-globals f) (load4 f 44))   ; where in it the table of globals is, or 0
 (def (fn-registers f) (load2 f 36))
