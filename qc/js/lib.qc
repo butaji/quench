@@ -129,11 +129,18 @@
 (def MOST-SIZED (<< 1 20))
 ;; PUSH OF ONE VALUE, its length at `known`. A call opens it where the facts name that place, all others share js-push-any.
 (def (push-at (a val) (v val) known) val
-  (let (k (js-length) p (if known known (checked-place (layout-of a) k))
-        n (max 0 (js-integer (if known (field-at a k known) (slot-get (slot-or-hash a k p)))))
-        next (int-word (+ n 1)))
-    (do (raw-set a (int-word n) v)
-        (if known (do (put-slot a known next) next) (js-length-set a next p)))))
+  (let (k (js-length))
+    (if known
+      (let (n (max 0 (js-integer (field-at a k known))) next (int-word (+ n 1)))
+        (do (raw-set a (int-word n) v) (put-slot a known next) next))
+      (let (l0 (layout-of a) p (checked-place l0 k)
+            old (slot-get (slot-or-hash a k p))
+            n (max 0 (js-integer old))
+            next (int-word (+ n 1)))
+        (do (raw-set a (int-word n) v)
+            (if (and p (small? old) (small? next) (let (l (layout-of a)) (and (= l l0) (= (load8 l 80) 0) (= (load8 l 88) 0))))
+              (do (store8 (slot-at a p) 0 next) next)
+              (js-length-set a next p)))))))
 (closed (js-push-any (a val) (v val)) val (push-at (need-table 1 "push" a) v 0))
 (closed (js-push (f val) (l val)) val
   (if (= (list-count l) 2) (js-push-any (list-at l 0) (list-at l 1))
