@@ -49,7 +49,7 @@
   (rec go (i 0) (or (= i n) (and (= (load8 (+ a i) 0) (load8 (+ b i) 0)) (go (+ i 8))))))
 (def (same-body x y)
   (let (a (fn x) b (fn y))
-    (and (= (& (^ (load8 a 32) (load8 b 32)) (^ (| CLOSED INWARD GIVEN-AWAY KEEPS-LAYOUTS) -1)) 0)
+    (and (= (& (^ (load8 a 32) (load8 b 32)) (^ (| CLOSED INWARD GIVEN-AWAY KEEPS-LAYOUTS STARTS-FREE) -1)) 0)
          (= (fn-result a) (fn-result b)) (= (fn-lo a) (fn-lo b)) (= (fn-hi a) (fn-hi b))
          (same-words (fn-facts a) (fn-facts b) (fact-bytes a))
          ;; What an `end` row holds beside its name is qx's note for mix, if the rows are shipped.
