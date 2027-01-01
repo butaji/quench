@@ -95,7 +95,7 @@
 (rare (visited-again n was)
   (let (b (block-end))
     (store8 (fn n) CODE-WORD was) (made-for-visit n)
-    (store8 (+ PLACES (* 8 n)) 0 b) (store8 b 8 1) (each-need b visit-need)))
+    (store8 (+ PLACES (* 8 n)) 0 b) (store8 b 8 1) (block-cost 9 n b) (each-need b visit-need)))
 ;; Only the size and relocations survive a build. Restore addresses for reached blocks.
 (def (block-saved f) (+ (load8 (fn 1) 8) (- (>>> (<< (load4 f 44) 32) 32) 1)))   ; behind where the blocks begin, or in the records in front
 (def (saved-block f)
