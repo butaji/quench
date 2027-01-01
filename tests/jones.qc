@@ -11,7 +11,7 @@
   (store8 count 0 (+ (load8 count 0) 1)))
 (def (unresolved f i)
   (let (g (callee (row-at (fn-rows f) i)))
-    (or (= g mix) (= g residual) (= g interpret) (= g execute) (= g run-part) (= g run-row) (= g run-step) (= g step-on) (= g go-on-with)
+    (or (= g mix) (= g residual) (= g interpret) (= g execute) (= g run-part) (= g run-row) (= g run-step) (= g go-on-with)
         (= g put-result) (= g feeds) (= g way) (= g past)
         (= g perform) (= g invoke) (= g reg-of) (= g arg-of) (= g calc) (= g increment))))
 (def (emit-checked n source)
@@ -393,7 +393,7 @@
               (if i
                 (do (check (and (< depth 3) (<= i STEP-COUNT)) "wide call step budget\n")
                     (check (= (step-head (items-of (- i 1))) op) "wrong call target\n")
-                    (scan (& (load8 (+ NEXT-STEP (<< (- i 1) 3)) 0) 255) (+ depth 1) (or seen (= i (+ k 1)))))
+                    (scan (link-next (load8 (+ NEXT-STEP (<< (- i 1) 3)) 0)) (+ depth 1) (or seen (= i (+ k 1)))))
                 (check seen "unreachable call step\n")))))
         ;; A closed step ships only code. Check the actual block for calls.
         (if empty

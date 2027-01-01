@@ -22,6 +22,8 @@
 
 ;; Calls in the program being read have rows and no machine code yet.
 (def (takes-over? op (f val)) 0)
+(def (step-rest n) 0)
+(def (usual-of op) 0)
 (def (taken-over at (f val) (a val) (b val) (c val) (d val) (e val) (g val)) 0)
 (def (step-to pc to) (row-op pc))
 (def (steps-at) 0)

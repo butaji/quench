@@ -133,6 +133,11 @@
 ;; the frame goes) waits for nothing. That it is a function that is walked was asked when it was noted. A collection moves objects and ends it (rt/heap.qc).
 ;; These give what register D held before: nothing is written. Asked of the operation, not of the values: a compare at run time is guessed wrong as often as a branch.
 (def (has-forms? op) (u< (- op lua-add) (- (+ lua-bnot 1) lua-add)))
+;; The operation that does what OP does where nothing has to be found out, and gives nil elsewhere. A long step goes on only then: what it asked of the object
+;; holds to its end.
+(def (usual-of op) (if (= op lua-index-at) index-usual 0))
+(def (index-usual (t val) site) val
+  (let (word (load8 site 8)) (if (and (object-word? t) (= (load8 t 8) word) (>= word 0)) (loadv (site-slot (int t) site) 0) (val 0))))
 (def (gives-last? op) (or (= op lua-set-index) (= op lua-field)))
 (def (remembers? op) (u< (- op lua-one-0) 12))
 (def SHORT-CALL 0) (def WIDE-CALL 1) (def FOR-NOTHING 2)
