@@ -24,11 +24,13 @@
 (kin (lua-one-5 (f val) (a val) (b val) (c val) (d val) (e val)) val (if (takes-words? f) (one-given (enters f a b c d e 0)) (known-here? f K-LISTED) (opened-with-list 5 f a b c d e 0) (one-other-5 f a b c d e)))
 (kin (lua-call-5 (f val) (a val) (b val) (c val) (d val) (e val)) val
   (if JS (lua-one-5 f a b c d e) (if (takes-words? f) (enters f a b c d e 0) (= f 0) (no-function f) (listed-5 f a b c d e))))
-(kin (lua-one-6 (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val (if (takes-words? f) (one-given (enters f a b c d e g)) (known-here? f K-LISTED) (opened-with-list 6 f a b c d e g) (one-other-6 f a b c d e g)))
+(kin (lua-one-6 (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val (if (takes-words? f) (one-given (enters f a b c d e g)) (known-here? f K-LISTED) (opened-with-list 6 f a b c d e g) (one-other-6 (called-here f) a b c d e g)))
 (kin (lua-call-6 (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val
-  (if JS (lua-one-6 f a b c d e g) (if (takes-words? f) (enters f a b c d e g) (= f 0) (no-function f) (listed-6 f a b c d e g))))
-(kin (lua-one-list (f val) (l val)) val (if (known-here? f K-FN) (one-given (words-given f l)) (lua-first (list-args f l))))
-(kin (lua-call-list (f val) (l val)) val (list-args f l))
+  (if JS (lua-one-6 f a b c d e g) (if (takes-words? f) (enters f a b c d e g) (= f 0) (none-called f (row-here)) (listed-6 f a b c d e g))))
+(kin (lua-one-list (f val) (l val)) val (if (known-here? f K-FN) (one-given (words-given f l)) (lua-first (list-args (called-here f) l))))
+(kin (lua-call-list (f val) (l val)) val (list-args (called-here f) l))
+;; F, which the row at hand calls. Code that mix makes for a known row doesn't ask: it would cost each call.
+(def (called-here (f val)) val (if (and (not JS) (form-asked OF-ROW (val 1)) (= f 0)) (none-called f (row-here)) f))
 (def CALL-LIST 7)
 (use "core/run.qc")
 (use "core/itself.qc")
@@ -109,6 +111,9 @@
     4 (table? x)
     (and (!= x 0) (!= (tag-of x) T-BOOL) (not (number? x))
          (let (kd (kind-of x)) (and (!= kd K-STR) (!= kd K-TABLE) (!= kd K-THREAD) (!= kd K-VALS))))))
+(room FAULT-AT 8)            ; the row whose operation wasn't the usual one, 0 if no row does it: whoever goes on to what may say what its operand is called writes it
+(def (at-row! row) (store8 FAULT-AT 0 row))
+(def (at-this-row) (if (and (not JS) (block-on B-TOLD)) (at-row! (row-here))))
 ;; What an object is called where it is wrong: as its metatable says under __name.
 (rare (kind-name (v val)) val (let (n (if JS (val 0) (meta-method v "__name"))) (if (and (!= n 0) (str? n)) n (= (raw-kind v) K-VALS) (str-text "light userdata") (type-name v))))
 (rare (blames text (v val) more other) val (misfit text (if JS (kind-name v) (str-join (kind-name v) (str-join (str-text more) (operand-name other)))) (if JS more "")))
@@ -217,10 +222,10 @@
 (def (called-at (pc place) op (f val) (a val) (b val) (c val) (d val) (e val)) val
   (let (n (fn-params (fn op)) a (if (> n 1) a (val 0)) b (if (> n 2) b (val 0)) kind (notes-kind op n) short (!= kind WIDE-CALL) p (site-notes pc))
     (do
-      (if (!= (load8 p 0) (noted-as f kind)) (called-first p f kind))
+      (if (!= (load8 p 0) (noted-as f kind)) (called-first p f kind (row-here)))
       (let (body (load8 p 8) to (load8 p 16))
         (if body (walked-here to (if short (frame-prefix (vals) f a b c) (frame-begun (vals) f a b c d e (val 0))) body p)
-            (do (seldom to) (val (call (if to (int to) op) f a b c d e (val 0)))))))))
+            (do (seldom to) (if (and (not JS) (not to) (= f 0)) (none-called f (row-here)) (val (call (if to (int to) op) f a b c d e (val 0))))))))))
 (def (op-at (pc place) op (x val) (y val) (z val)) val (if (= op lua-index) (let (v (lua-index x y)) (if v v (nil-in-row pc x y))) (val (call op x y z))))
 (def (result-for op (v val)) val (if (& (- op lua-one-0) 1) v (lua-first v)))
 ;; Notes what F leads to: rows to walk, a function to call, or 0 where only the call itself finds out. Calls that write a SHORT frame
@@ -229,7 +234,8 @@
 ;; begin with a step that counts them (lua/heat.qc): this is its mark, and 0 where nothing gets hot.
 (room COUNTS 8)
 (def (notes-of (f val)) (rec go (i (load8 SOON-NOTED 0)) (if i (let (p (+ SOON (- i 1))) (do (if (= (& (load8 p 0) -4) (int f)) (store8 p 0 (int p))) (go (- (load4 p 24) 1)))))))
-(rare (called-first p (f val) kind)
+(rare (called-first p (f val) kind row)
+  (if (and (not JS) (not (lua-function? f))) (none-called f row))
   (let (g (if (= (kind-of f) K-FN) (number-of f) 0) body (fn g)
         fits (and g (<= (fn-registers body) MOST-LEFT) (or (= kind WIDE-CALL) (<= (fn-params body) PREFIX-WORDS))) door (and g (= (fn-code body) (code-of lua-enter)))
         counts (and fits door (load8 COUNTS 0) (uncounted? g)) walked (and fits (or counts (walks? body))))
@@ -240,7 +246,7 @@
         (if (not (load4 p 24)) (do (store4 p 24 (+ (load8 SOON-NOTED 0) 1)) (store8 SOON-NOTED 0 (+ (- p SOON) 1)))))))
 ;; In JavaScript every call counts only the first, so it can wait for the caller of the caller.
 (def (takes-over? op (f val))
-  (and (or JS (& (- op lua-one-0) 1)) (remembers? op) (= (kind-of f) K-FN)
+  (and (or JS (object-word? f) (int (none-called f (row-here)))) (or JS (& (- op lua-one-0) 1)) (remembers? op) (= (kind-of f) K-FN)
        (let (n (number-of f) body (fn n))
          (or (walks? body)
              (and (load8 COUNTS 0) (>= n (load8 FIRST-LUA 0))
@@ -334,7 +340,9 @@
 ;; The same where nothing is compiled while the program runs.
 (def (lua-walk (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val (walked-with f a b c d e g (fn (number-of f))))
 
-(rare (no-function (f val)) val (blames "attempt to call a " f " value" CALLED))
+(rare (no-function (f val)) val (blames "attempt to call a " f " value" UNNAMED))
+;; ROW calls F, which is no function: that is wrong unless its metatable says what to do.
+(rare (none-called (f val) row) val (do (if (or (= f 0) (= (meta-method f "__call") 0)) (do (at-row! row) (blames "attempt to call a " f " value" CALLED))) (val 0)))
 (rare (listed-1 (f val) (a val)) val (list-args f (list-1 a)))
 (rare (listed-2 (f val) (a val) (b val)) val (list-args f (list-2 a b)))
 (rare (listed-3 (f val) (a val) (b val) (c val)) val (list-args f (list-3 a b c)))
@@ -394,11 +402,12 @@
 (def (arithmetic k (a val) (b val)) val
   (if (and JS (or (= k A-MUL) (= k A-UNM)) (ints? a b)) (js-times 1 (int-of a) (if (= k A-MUL) (int-of b) -1))
     (ints? a b) (int-val (int-op k (int-of a) (int-of b)))
-    (and (not JS) (unseen? a b)) (let (x (num-op k (num-of a) (num-of b))) (if (f<= x x) (num-val x) (arith k a b)))
+    (and (not JS) (unseen? a b)) (let (x (num-op k (num-of a) (num-of b))) (if (f<= x x) (num-val x) (arith-here k a b)))
     (or JS (and (float? a) (float? b))) (num-val (num-op k (as-float a) (as-float b)))
-    (arith k a b)))
+    (arith-here k a b)))
 (def (bitwise k (a val) (b val)) val
-  (if JS (js-bits k a b) (ints? a b) (int-val (bits-op k (int-of a) (int-of b))) (arith k a b)))
+  (if JS (js-bits k a b) (ints? a b) (int-val (bits-op k (int-of a) (int-of b))) (arith-here k a b)))
+(def (arith-here k (a val) (b val)) val (do (at-this-row) (arith k a b)))
 (ahead (arith k (a val) (b val)) val
   (let (bits (or (u< (- k A-BAND) 5) (= k A-BNOT)) x (if (and bits (str? a)) 0 (as-number a)) y (if (and bits (str? b)) 0 (as-number b)))
     (if (or (= x 0) (= y 0)) (arith-meta k a b x bits)
@@ -547,16 +556,16 @@
                   (if (= h 0) h (table? h) (if (= (facts-say F-PLACE k h) -1) (index-chain h k) (lua-index h k)) (index-with t k h))))))))))
 ;; T has no k: H, the __index of its metatable, says where to go on
 (rare (index-with (t val) (k val) (h val)) val (if (lua-function? h) (meta-call-2 h t k) (lua-index h k)))
-(rare (no-index (t val)) val (blames "attempt to index a " t " value" 0))
+(rare (no-index (t val) other) val (blames "attempt to index a " t " value" other))
 ;; What is no table: nil fails at once, so what comes behind knows that t was none.
 ;; Facts may know that it is a text or a function, and what it has under k.
 (closed (beyond-index (t val) (k val)) val
-  (if (and (= t 0) (or JS (not (block-on B-BASIC)))) (no-index t)
+  (if (and (= t 0) (or JS (not (block-on B-BASIC)))) (no-index t 0)
     (let (one (facts-say F-STR-METHOD k t)) (if (!= one -1) (val one) (index-other t k)))))
 (rare (index-other (t val) (k val)) val
   (if (and JS (lua-function? t)) (lua-index (js-home t) k)
     (and JS (str? t) (or (int? k) (= k (js-length)))) (if (not (int? k)) (int-word (str-len t)) (u< (int-of k) (str-len t)) (letter (str-byte t (int-of k))) (val 0))
-    (let (h (index-of-meta (meta t))) (if h (index-with t k h) (no-index t)))))
+    (let (h (index-of-meta (meta t))) (if h (index-with t k h) (no-index t 0)))))
 (def (set-index-named (t val) (k val) (w val) known) val
   (if (as-number? known) (do (number-put t known w) w)
     (let (v (at-hand w))
@@ -582,10 +591,10 @@
         (if (int? k) (raw-set t k v) (field-set t k v slot))
         (if (and (not JS) (= k (loadv ROOTS R-NEWINDEX))) (newindex-comes t)) v)))
 (rare (set-further (t val) (k val) (v val)) val
-  (if JS (if (lua-function? t) (do (raw-set (js-home t) (key-of k) v) v) (no-index t))
+  (if JS (if (lua-function? t) (do (raw-set (js-home t) (key-of k) v) v) (no-index t 0))
     (rec go (t t n MOST-TABLES)
       (let (m (meta t) h (if (= m 0) m (field-get m (loadv ROOTS R-NEWINDEX))))
-        (if (= h 0) (no-index t)
+        (if (= h 0) (no-index t (if (= n MOST-TABLES) 0 UNNAMED))
           (lua-function? h) (do (lua-call-3 h t k v) v)
           (= n 0) (misdone "'__newindex' chain too long; possible loop")
           (or (not (table? h)) (let (k (key-of k)) (keeps-own? h k (if (int? k) 0 (field-slot h k))))) (lua-set-index h k v)
