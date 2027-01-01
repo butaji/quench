@@ -95,17 +95,33 @@ Quench-mode checks before Callgrind hit its existing Lua stack overflow.
 The `def` trial was integrated temporarily as `a452042136`. Its full suite
 exposed a list projection regression: `#0 UNHURRIED=1` had 22 source rows,
 3,248 visits, and 699 residual rows against a 687-row per-source limit. The
-no-JIT and default projections both had this 12-row excess. A focused follow-up
-changed `str-join-raw` from `closed` to `apart` while keeping the `str-join-part`
-def fast path. The list body fell to 576 residual rows in both modes, below the
-limit. Visits fell to 3,077 and emitted text fell to 2,355 bytes. The shared
-Linux executable shrank from 3,219,456 to 3,207,168 bytes. The full suite is
-being rerun on this variant before it is kept.
+same 699 rows occurred in both `UNHURRIED=0` and `UNHURRIED=1`. A focused
+follow-up changed `str-join-raw` from `closed` to `apart` while keeping the
+`str-join-part` def fast path. The list body fell to 576 residual rows in both
+UNHURRIED values, below the limit. Visits fell to 3,077 and emitted text fell
+to 2,355 bytes. The shared Linux executable shrank from 3,219,456 to 3,207,168
+bytes, a 12,288-byte reduction. The full suite has now passed all checks except
+the overall Quench image ceiling, at 3,207,168 B against 2,424,832 B.
 
 The splice kernel retained the JS default reduction at
 35.38/315.56/179.90/832.15 instructions per step for C/AOT/default/no-JIT.
 The Lua kernel measured 35.38/256.50/321.43/708.37, compared with
 35.38/249.50/307.47/708.37 with both helpers closed. This focused result adds
 seven Lua AOT instructions and fourteen default instructions. The AOT count is
-four lower than the rejected `def` plus `closed` variant at 260.50. This is not
-a full Lua JSON result.
+four lower than the rejected `def` plus `closed` variant at 260.50.
+
+Five alternating full AWFY JSON runs per mode all returned `Json ok 2`. Median
+times in ms for closed+closed at `0e3027e58d`, def+closed at `a452042136`, and
+def+apart at `38f229d4e0` were:
+
+| Mode | Closed+closed | Def+closed | Def+apart |
+| --- | ---: | ---: | ---: |
+| AOT | 17.37 | 17.35 | 17.35 |
+| Default | 81.06 | 83.05 | 84.21 |
+| No-JIT | 345.46 | 343.50 | 351.26 |
+
+The final split kept AOT flat against def+closed and added 1.16 ms to default
+and 7.76 ms to no-JIT versus closed+closed. The candidate is retained for its
+List projection-budget fix, JS splice kernel default reduction, and 12,288 B
+shared-image reduction. The full Lua JSON measurements are a regression in
+default and no-JIT and remain a material tradeoff.
