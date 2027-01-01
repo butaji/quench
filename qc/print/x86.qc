@@ -329,6 +329,8 @@
             (if (and (= op 24) (!= to p)) (lea to p k)
               (and (= op 24) (= k 1) (= to p)) (inc to)
               (and (= op 25) (!= to p) (word-4 (- 0 k))) (lea to p (- 0 k))
+              ;; x * 3, 5 or 9 is x and x shifted.
+              (and (= op 26) (case k (3 5 9) 1 0) (!= (& p 7) 5)) (lea-sum to p p (top-bit k))
               (= op 26) (do (rex 1 to p) (immediate-bits 0x6b 0x69 to p k) (put-text))
               (do (ri (number-form op) to k) (copy-place to p)))
             (ready a p RAX))

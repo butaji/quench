@@ -253,8 +253,6 @@
 (closed (dearer op a b)
   (let (v (if (one op) 0 (lo b)) whole (and (= (made-op a) 48) (exact-float a)) other (if (known b) (if (exact-float-const? b) (int-const (float-const-int b)) NONE) (and (= (made-op b) 48) (exact-float b)) (made-a b) NONE))
     (case op
-      26 (if (and (known b) (> v 2) (= (& (- v 1) (- v 2)) 0) (< v (<< 1 47)))
-           (+ (make 24 a (make 33 a (int-const (top-bit (- v 1))))) 1) 0)
       27 (if (and (known b) (divides v a)) (+ (over a v) 1) 0)
       28 (if (and (known b) (divides v a)) (let (r (make 25 a (make 26 (over a v) b))) (do (narrow r (if (< (lo a) 0) (- 1 v) 0) (- v 1)) (+ r 1))) 0)
       36 (if (and (known b) (& v 1) (not (and (> LANES 1) (load8 LOOPS 0))) (< (lo a) HIGHEST) (= (hi a) (+ (lo a) 1)) (= v (if (& (lo a) 1) (lo a) (hi a))) (or (< v 0) (> v 4095)))
