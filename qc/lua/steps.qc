@@ -384,6 +384,25 @@
       (and (= op O-MOVE) (= (row-a at) r)) (if (< (first-use f r (+ (row-number f at) 1) (fn-count f)) 0) (filling-loop f at (row-d at) homes) 0)
       (and (reads-reg? at r) (not (names-it? f at r))) 0
       (filling-loop f at r homes))))
+;; THE PLACE WHERE A NAME REMEMBERS is given once its row stands in a step that looks there: code that runs once or never needs none. Each constant has one word
+;; and a row of its own, so what lies further off than there are rows is such a place. Rows that had one word together get one place together: NEW has for
+;; each word the one that took its place.
+(def (has-place? f r) (or (ahead?) (>= (pool-place r) (fn-count f))))
+(def (behind-nothing r) (let (r (+ r ROW)) (if (nothing-row r) (behind-nothing r) r)))
+(closed (places-given f first)
+  (let (n (fn-count f) new (own (* 4 n)) least (+ (fn-constants f) (* 8 n)))
+    (clear-bytes new (align8 (* 4 n)))
+    (rec go (i first)
+      (if (< i (- n 1))
+        (let (r (row-at (fn-rows f) i) next (behind-nothing r) word (+ new (* 4 (pool-place r))))
+          (do (if (and (= (row-op r) O-CONST) (!= (sited (row-op next)) (row-op next)) (= (row-b next) (row-d r)) (not (has-place? f r)) (str? (loadv (nth (fn-constants f) (pool-place r)) 0)))
+                (do (if (not (load4 word 0))
+                      (let (at (max least (row-room 0)))
+                        (do (row-room (+ (- at (row-room 0)) (* 8 SITE-WORDS)))
+                            (site! at (loadv (nth (fn-constants f) (pool-place r)) 0))
+                            (store4 word 0 (>> (- at (fn-constants f)) 3)))))
+                    (store4 r 4 (load4 word 0))))
+              (go (+ i (row-width r)))))))))
 ;; A single constant store covers the fresh list. Pass its value in the initial counter.
 (def (prepare-fill f at t)
   (let (r (pointer (& at (- (<< 1 48) 1))) i (row-d r) start (- r (* 3 ROW)) c (+ r (* 4 ROW)) put (+ c ROW))
@@ -394,8 +413,10 @@
              (= (- (row-place (- c ROW)) 4) (+ (row-number f c) 2))
              (= (row-op c) O-CONST) (= (row-op put) lua-set-index) (= (row-d put) (row-d c)))
       (do (store4 start 4 (pool-place c)) (store2 r 0 lua-fill)))))
+;; What runs ONCE has no later walk to keep its rows for: its steps take their place.
+(def ONCE 3)
 (closed (steps-made f fast steps)
-  (let (mark (load8 OWN-AT 0) n (fn-count f) kept (fn-rows f) loops (= (step-word f) 1) rows (if (or fast (keeps-rows)) (if steps steps (row-room (* ROW n))) kept))
+  (let (mark (load8 OWN-AT 0) n (fn-count f) kept (fn-rows f) loops (= (step-word f) 1) rows (if (and (!= fast ONCE) (or fast (keeps-rows))) (if steps steps (row-room (* ROW n))) kept))
     ;; Until the first walk the step word is one only for a body containing a loop.
     (if (and loops (not (ahead?)))
       (do (if (keeps-rows) (tell-ends f mark -1))
@@ -404,20 +425,20 @@
             (let (r (row-at kept i))
               (if (and (not JS) (= (row-op r) lua-table)) (let (at (do (store8 HOME 0 0) (filling-loop f r (row-d r) 0))) (if at (prepare-fill f at r))))
               (go (+ i (row-width r))))))))
-    (if (or (not fast) loops) (do (if (!= rows kept) (copy rows kept (* n ROW))) (jumps-aimed rows n) (store8 f 0 rows)))
-    (steps-written f rows n (if (and fast loops) LOOPS-ONLY fast))
+    (if (or (not fast) loops) (do (if (not (ahead?)) (places-given f (if fast (first-loop f) 0))) (if (!= rows kept) (copy rows kept (* n ROW))) (jumps-aimed rows n) (store8 f 0 rows)))
+    (steps-written f rows n (if (and fast loops) LOOPS-ONLY (!= fast 0)))
     (store2 f 36 (max (fn-registers f) 7))   ; what a call gives has room
     (store8 OWN-AT 0 mark)
     ;; A large plan was one of the main function's: the system gets all but its first page back.
     (if (> (* 8 n) PAGE) (sys 28 (pages (own 0)) (pages (* 8 n)) 4))
     (store8 f 0 kept)
-    (store8 (- kept 8) 0 (| (int rows) fast))))
+    (store8 (- kept 8) 0 (| (int rows) (= fast 1)))))
 ;; A first walk takes one row at a time, FAST, but what stands in its loops comes round again and is planned: LOOPS-ONLY.
 (def LOOPS-ONLY 2)
 (closed (steps-written f rows n fast)
   (let (source (fn-rows f) base (/ (- rows f) ROW) pool (/ (- (fn-constants f) f) ROW))
     (store8 STEPS-AT 0 (+ (fn (entry-of STEPS)) CODE-WORD))
-    (rec go (i 0 to rows plan (if (!= fast 1) (step-plan f base fast)))
+    (rec go (i 0 to rows plan (if (or (!= fast 1) (= rows source)) (step-plan f base fast)))
       (if (< i n)
         (let (r (row-at source i) op (row-op r) w (row-width r)
               key (if (= fast 1) (single-step r) (load1 (nth plan i) 4)))

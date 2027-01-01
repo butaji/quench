@@ -7,7 +7,7 @@
   (fail (str-join (str-join (str-text "bad argument #") (int-text i)) (str-join (str-join (str-text " to '") (str-text name)) (str-join (str-text "' (") (str-join why (str-text ")")))))))
 (rare (bad-argument i name (v val) wanted) val
   (wrong-argument i name (str-join (str-text wanted) (str-join (str-text " expected, got ") (if (= v 0) (str-text "no value") (type-name v))))))
-(def (number-needed i name (v val)) val (let (n (as-number v)) (if (= n 0) (bad-argument i name v "number") n)))
+(ahead (number-needed i name (v val)) val (let (n (as-number v)) (if (= n 0) (bad-argument i name v "number") n)))
 (def (need-number i name (v val)) num (to-num (number-needed i name v)))
 (ahead (need-int i name (v val)) (if (int? v) (int-of v) (int-needed i name v)))
 (rare (int-needed i name (v val)) (let (w (whole-of (number-needed i name v))) (int-of (if (= w 0) (wrong-argument i name (str-text "number has no integer representation")) w))))
