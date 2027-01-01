@@ -161,3 +161,28 @@ zero, while C and AOT still returned the expected sum. I reverted this trial.
 The baseline recheck returned the same slopes above and `work.py` reported
 zero of one guards over budget. This shortcut does not safely remove the
 remaining JS-to-C instruction gap.
+
+## Compiler work and remaining open facts on 780e227bf3
+
+`benches/round.py --code --build-work --language {lua,js} vector-append`
+counted the AOT build and runtime on the same local Quench image. The compiler
+spent 915,896,612 Callgrind instructions on Lua and 764,068,490 on JS. Runtime
+slopes were:
+
+| Front end | C | AOT | Default | No-JIT | AOT / C |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Lua | 11.65 | 26.15 | 40.07 | 202.25 | 2.24x |
+| JS | 11.65 | 69.56 | 329.81 | 429.87 | 5.97x |
+
+The C AOT probe writes directly into its reserved buffer (7 instructions in
+the hot append loop). Lua's hot append path stores the element and updates the
+length directly; JS's path still resolves the array field and checks the
+generic indexed write. `benches/lacks.py` counted 3,265 Lua and 7,135 JS open
+questions. The largest categories were `ways met` (970 Lua, 2,536 JS), words
+of a room (489, 614), and loop facts (281, 607); caller facts accounted for
+210 and 217. These counts point to broad unresolved facts around loop and
+array access rather than one named primitive.
+
+At 100 rounds, C, AOT, default, and no-JIT all printed `50050000` for each
+front end. Reproduce the compiler and runtime measurements with the command
+above; inspect the open facts with `benches/lacks.py benches/primitives/vector-append.lua benches/primitives/vector-append.js`.
