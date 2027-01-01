@@ -55,6 +55,8 @@ collector, interpreter, specialization and code generation. [Lua](qc/lua/grammar
 are each one grammar written as data: words with their strength, and a rule for each part of a program. One small
 [reader](qc/grammar/read.qc) says what a rule does, and mix makes each parser from the two. The JS side has the
 tokens, operations and small library needed for the [examples](tests/basic.js).
+The same rules also print: [`target/say`](qc/quench/say.qc), built by the tests, says a Lua or JS file again in either language, as far as its
+[phrases](qc/grammar/phrases.qc) go. `target/say file.js lua` prints it, and what it has no phrase for is refused.
 
 ```sh
 target/quench --no-jit tests/basic.js
