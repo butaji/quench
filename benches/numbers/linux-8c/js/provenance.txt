@@ -1,0 +1,6 @@
+Source: 8c482e2b42b5f8e9c4620b331cb9d3e1849812cd.
+Pinned Quench: SHA-256 4b0efcdd8df3dcb5b0e96bf3afa8624c75a6a7463cbe6db07ecbbeecb939310c, 4,853,760 bytes.
+Host/protocol: Linux x86-64, CPU 4 pinned. Eight stock V8 v7 workloads used bench/v8v7.py --runs 3 with a 58-second timeout per workload. All 24 Quench output checks matched Node. Richards AOT also used three runs; no 15-run override was applied.
+Runtimes: Node v26.15.1, Bun 1.5.0, QuickJS 2026-06-04. No-JIT uses Node --jitless, QuickJS, and Bun BUN_JSC_useJIT=0; default uses Node and Bun; AOT uses native dynamic/static and Bun compile --compile --aot where available.
+References: /tmp/v8v7 and the same native references as the 3a1/44a boards. Primary Crypto and DeltaBlue failures remain in their board logs; separate valid-reference fallback logs are included. Partial rows remain partial in linux-gates.tsv. Crypto AOT has no usable reference set; Earley-Boyer and RegExp AOT have no native references. DeltaBlue Bun AOT fails at startup because Object.prototype is read-only in the compiled executable.
+Raw logs are the sibling board-*.log files. No Crypto source was modified.

@@ -7,6 +7,7 @@ Moves a fluid on a grid of 128 x 128 cells.
 | Algorithm | Where in the program | Primitive |
 | --- | --- | --- |
 | Cell from its four neighbours | `lin_solve`, `lin_solve2`, most of the time | `grid-sweep`, `grid` |
+| Two-field copy and boundary handling | `lin_solve2` when `a === 0 && c === 1` | [`grid-copy`](../primitives/grid-copy.js) |
 | Values carried along by the flow | `advect` | [`advect`](../primitives/advect.js) |
 | Differences of neighbours and pressure correction | `project` | [`project`](../primitives/project.js) |
 

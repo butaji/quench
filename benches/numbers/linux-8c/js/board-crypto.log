@@ -1,0 +1,12 @@
+  [251ms]  bundle  1 module
+  [127ms]   check  1,995 lines
+  [402ms] compile  /tmp/quench-board-8c/target/tmpara8pged/crypto.bun-aot  71.3 MB  2.6k lines/s
+         build id  837d3ae56419db73ad4805156a9a6595
+crypto no-jit ok run 24.78 ms
+crypto no-jit ['env', 'BUN_JSC_useJIT=0', '/tmp/js-runtimes-9bf7/bun/bun-linux-x64/bun', PosixPath('/tmp/quench-board-8c/target/tmpara8pged/crypto.start.js')] status 256, verification failed
+crypto default ok run 33.85 ms
+crypto default ['/tmp/js-runtimes-9bf7/bun/bun-linux-x64/bun', PosixPath('/tmp/quench-board-8c/target/tmpara8pged/crypto.start.js')] status 256, verification failed
+crypto aot ok first 4.89 ms build 2.546 s
+crypto aot ['/tmp/quench-board-8c/target/tmpara8pged/crypto.bun-aot', '0'] status 256, verification failed
+
+# task-exit=1 workload=crypto

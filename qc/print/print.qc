@@ -287,7 +287,7 @@
 (def (or-several cell) (if cell cell -1))
 (def (holds-too k cell) (if cell (let (at (+ USED-HERE 8 (* 8 k)) old (load8 at 0)) (store8 at 0 (if (or (= old 0) (= old cell)) cell -1)))))
 (def (used-for p cell)
-  (uses-places (<< 1 p))
+  (if (!= p RESULT) (uses-places (<< 1 p)))
   (rec go (k 0) (if (< k 3) (if (= p (nth-cell-place k)) (holds-too k cell) (go (+ k 1))))))
 (def (used-at p) (if (< p VALUES) (+ NATIVE-USED (- p NATIVE)) (+ VALUES-USED (- p VALUES))))
 (def (lives-now r)
