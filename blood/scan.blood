@@ -14,7 +14,7 @@ fn Sweep.invariant(s: Sweep,n: u64) -> bool {
 }
 
 fn Program.at_plan(p: Program,ip: u64) -> Option<Plan> {
-    if ip < p.code.len() && p.code[ip] is .Planned(id) { return .Some(p.traces[id].plan) }
+    if ip < p.code.len() && p.code[ip] is .Planned(id,_) { return .Some(p.traces[id].plan) }
     .None
 }
 

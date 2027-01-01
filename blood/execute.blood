@@ -3,7 +3,7 @@ fn interpret(mut m: VM, mut p: Program, frame: u64, start: u64) -> V needs { Nat
     let ip = start
     while true {
         let op = p.code[ip]
-        if op is .Planned(id) {
+        if op is .Planned(id,_) {
             let trace = p.traces[id]
             if m.trace(mut p,frame,ip,trace)? is .Some(next) {
                 if next <= ip && m.tier.enabled { m.tier.publish() }

@@ -38,3 +38,18 @@ test "negation agrees for early and late zero and preserves the Lua integer doma
         }
     }
 }
+
+test "mix binds the consumer proof and omitting an interior entry breaks the chain" {
+    provide { Native, std.Unsafe } {
+        let p = compile("local function f(x,y) return x*y+x-y+x end print(f(3,5))",false)?
+        let sites = Vec.new<u64>()
+        for i in 0..p.code.len() {
+            if p.code[i] is .Planned(_,.Previous) { sites.push(i) }
+        }
+        assert sites.len() == 3
+        assert p.omit(sites[1])
+        let m = init(mut p,[],0)?
+        let _ = run(mut m,mut p,0,0)?
+        assert m.output == "16\n"
+    }
+}

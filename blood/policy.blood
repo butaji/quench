@@ -7,7 +7,7 @@ fn Program.policy(mut p: Program,text: str) fails { Fault } {
     let replacements = Vec.new<(u64,Plan)>()
     let n: u64 = 0
     for i in 0..p.code.len() {
-        let .Planned(id) = p.code[i] else { continue }
+        let .Planned(id,_) = p.code[i] else { continue }
         let line = p.plan_line(i,id)
         if n >= rows.len() { fail Fault { message: "truncated plan policy" } }
         if rows[n] == "-$line" { omitted.push(i) }

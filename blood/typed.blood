@@ -266,7 +266,7 @@ fn Region.compile(mut r: Region,p: Program,start: u64,end: u64) -> str fails { U
     let loops = loop_ends(p.code,start,end)?
     for i in start..end {
         r.enter_block(i,loops[i-start])?
-        if loops[i-start] != 0 && p.code[i] is .Planned(id) && p.traces[id].plan is .Indexed(s) {
+        if loops[i-start] != 0 && p.code[i] is .Planned(id,_) && p.traces[id].plan is .Indexed(s) {
             r.bulk(s,i,p)?
         }
         if p.code[i] is .Ret {

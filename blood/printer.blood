@@ -86,7 +86,7 @@ fn print_body(p: Program,b: Body,starts: Vec<Entry>,functions: Vec<bool>,mut dis
             if r.source.len() >= SECTION_BYTES { sections.cut(mut r,i) }
             r.source.push("$i => {\n")
         }
-        let plan: Option<Plan> = if p.code[i] is .Planned(id) { .Some(p.traces[id].plan) } else { .None }
+        let plan: Option<Plan> = if p.code[i] is .Planned(id,_) { .Some(p.traces[id].plan) } else { .None }
         if starts[i] != .Interior && plan is .Some(.Indexed(s)) { r.sweep_guard(s,p) }
         let op = p.original(i)
         if op is .Protect(_,_) | .Attempt(_) | .Finally(_,_) { dispatcher_entry(mut dispatch,i+1,start) }

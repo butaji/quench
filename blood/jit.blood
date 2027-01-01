@@ -100,10 +100,9 @@ fn VM.forward(mut m: VM,mut p: Program,frame: u64,start: u64,first: V)
     -> u64 needs { Native, std.Unsafe } fails { Fault } {
     let ip = start
     let value = first
-    while ip < p.code.len() && p.code[ip] is .Planned(id) {
+    while ip < p.code.len() && p.code[ip] is .Planned(id,.Previous) {
         let .Value(expr,target) = p.traces[id].plan else { break }
         let d = expr.definition()
-        if d.gap.left != .Stack(0) || d.gap.right is .Member(_,_) { break }
         let right = m.operand(frame,d.gap.right,value)?
         value = m.compute(mut p,expr,d.operation,false,value,right)?
         ip += target.width(expr)

@@ -86,6 +86,18 @@ enum Need { Operands, Domain }
 @derive(Copy)
 enum Decision { Residual, Missing(Need,Definition), Ready(Plan) }
 
+// Bind the consumer's proof at its own entry. Omitting a plan restores
+// its original instruction and automatically breaks the chain.
+@derive(Copy, Eq, Show)
+enum Feed { Ordinary, Previous }
+
+fn Plan.feed(plan: Plan) -> Feed {
+    let .Value(expr,_) = plan else { return .Ordinary }
+    let g = expr.definition().gap
+    if g.left == .Stack(0) && !(g.right is .Member(_,_)) { return .Previous }
+    .Ordinary
+}
+
 // Rows describe possible entry points, including fallback entries inside
 // a larger plan. They are static decisions, never execution frequencies.
 fn Plan.entry(plan: Plan,ip: u64) -> u64 {
@@ -131,7 +143,7 @@ fn Specializer.plan(mut c: Specializer,p: Program,i: u64) -> Decision {
         }
     }
     if i < 2 || !(p.code[i] is .Calc(_)) { return .Residual }
-    if p.code[i-2] is .Planned(id) && p.traces[id].plan is .Indexed(_) { return .Residual }
+    if p.code[i-2] is .Planned(id,_) && p.traces[id].plan is .Indexed(_) { return .Residual }
     let .Some(d) = c.definition(p.code,i-2) else { return .Residual }
     if d.gap.blocked() { return .Missing(.Operands,d) }
     let target = sink(p.code[i+1])
@@ -171,14 +183,14 @@ fn Program.mix(mut p: Program,audit: bool = false,start: u64 = 0) -> str {
         }
         let entry = plan.entry(i)
         p.traces.push(Trace { original: p.code[entry],plan })
-        p.code[entry] = .Planned(p.traces.len()-1)
+        p.code[entry] = .Planned(p.traces.len()-1,plan.feed())
     }
     if deferred is .Some(first) { p.compose_scans(first) }
     rows
 }
 
 fn Program.original(p: Program,i: u64) -> Op {
-    if p.code[i] is .Planned(id) { return p.traces[id].original }
+    if p.code[i] is .Planned(id,_) { return p.traces[id].original }
     p.code[i]
 }
 
@@ -205,7 +217,7 @@ fn Program.plan_line(p: Program,i: u64,id: u64) -> str {
 fn explain(p: Program) -> str {
     let output = ""
     for i in 0..p.code.len() {
-        if p.code[i] is .Planned(id) { output.push("${p.plan_line(i,id)}\n") }
+        if p.code[i] is .Planned(id,_) { output.push("${p.plan_line(i,id)}\n") }
     }
     output
 }
@@ -214,7 +226,7 @@ fn explain(p: Program) -> str {
 // Restore the pre-mix entry after planning. Other sites and the cost of
 // analysis and publication stay fixed across paired execution trials.
 fn Program.omit(mut p: Program,entry: u64) -> bool {
-    if entry >= p.code.len() || !(p.code[entry] is .Planned(_)) { return false }
+    if entry >= p.code.len() || !(p.code[entry] is .Planned(_,_)) { return false }
     p.code[entry] = p.original(entry)
     p.compose_scans(0)
     true

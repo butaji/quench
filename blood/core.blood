@@ -16,7 +16,7 @@ enum Keep { Neither, Receiver, Value }
 
 @derive(Copy, Show)
 enum Op {
-    Expire(u64), Site(CallSite), Planned(u64), Named(Slot,u64), ReadInto(Slot,u64,u64), Test(Slot,bool,u64), Bound(Slot,u64), Field(u64,bool), Put(u64,Keep),
+    Expire(u64), Site(CallSite), Planned(u64,Feed), Named(Slot,u64), ReadInto(Slot,u64,u64), Test(Slot,bool,u64), Bound(Slot,u64), Field(u64,bool), Put(u64,Keep),
     Regex(u64), Delete, Has, Instance, Global(u64), Publish(u64), Post(bool), Positive, Keys, Args, Vararg(u64), Spread(u64), Append, SetKeep,
     Protect(u64,u64), Finally(u64,u64), Attempt(u64), EndTry, TypeOf, Date, Array, Literal(u64), Pair, Construct, Finish, Throw, Push(V), Load(Slot), Store(Slot), Table, Get, Set, Method, Dup, Drop,
     Fresh(u64), Recursive(u64,u64), Make(u64), Tail(u64), Call(u64,Sink), Many(u64,u64), ReturnMany(u64), Ret, Calc(Binary), Not, Len, Negate, Complement,
