@@ -1,6 +1,6 @@
 # From workloads to executable cost questions
 
-The [array-write diagnostic](array-write.md) records a rejected shared-list check trial against a four-store operation and includes matching volatile and optimizing C controls.
+The [array-write diagnostic](array-write.md) records a rejected shared-list check trial against a four-store operation and includes one C control with optional forced stores.
 
 Run from the repository root after `sh tests/run.sh` on macOS arm64.
 
