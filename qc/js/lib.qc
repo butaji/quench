@@ -136,8 +136,11 @@
 (def (push-at (a val) (v val) known) val
   (let (k (js-length))
     (if known
-      (let (n (max (js-integer (field-at a k known)) 0) next (int-word (+ n 1)))
-        (do (raw-set a (int-word n) v) (put-slot a known next) next))
+      (if (= (facts-say F-DENSE (val 0) a) 1)
+        (let (list (list-of a) n (load4 list 8) next (int-word (+ n 1)))
+          (do (at-end a list n v) (put-slot a known next) next))
+        (let (n (max (js-integer (field-at a k known)) 0) next (int-word (+ n 1)))
+          (do (raw-set a (int-word n) v) (put-slot a known next) next)))
       (let (l0 (layout-of a) p (checked-place l0 k)
             old (slot-get (slot-or-hash a k p))
             n (max 0 (js-integer old))

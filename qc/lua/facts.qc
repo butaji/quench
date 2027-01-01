@@ -1323,6 +1323,7 @@
         ;; Only an assignment makes an array longer. A constructor's
         ;; field records its own value without widening another field.
         (if (and JS (= g lua-set-index) (or (= k ELEMENT) (= k ANY-KEY))) (length-may-change owner))
+        (if (and JS (= g lua-set-index) (js-length? k)) (each-of owner any-key-of 0))
         (if (method-name? k) (each-of (seen-what v) called-away k)))
       (lua-one-list lua-call-list) (call-seen p t i -1 (= g lua-call-list) (seen-what x))
       lua-append (let (l (argument t i 2) s (seen-what l) key (argument t i 1))
@@ -1532,7 +1533,7 @@
     (if (not sized) (at-large s))
     (put-under s (int (js-length)) joins-length 0)
     (if (!= f js-new-array) (each-of s not-distinct 0))
-    (if (not sized) (each-of s any-key-of 0))
+    (if (and (not sized) (!= f js-push)) (each-of s any-key-of 0))
     (if (or (= f js-pop) (= f js-cut)) (do (put-under s ELEMENT joins-nil 0) (joins-nil p 0) (if (= f js-pop) (join-under! p s ELEMENT)))
       sized (join-value! p (argument t i 1))
       (do (rec go (k 2) (if (<= k n) (do (put-under s ELEMENT join-value! (argument t i k)) (go (+ k 1)))))
@@ -1618,6 +1619,7 @@
     (= what F-FRACTION) (const (or (fraction-now? v) (fraction-now? base)) INT)
     (= what F-ONE-FORM) (const (and JS (one-form? (seen-what base) (key-in v))) INT)
     (= what F-CLASSED) (const 0 INT)
+    (= what F-DENSE) (const (and (or (and (known v) (= (lo v) 0)) (js-length? (key-in v))) (all-dense? (seen-what base))) INT)
     (= what F-PART) (part-of v base)
     (= what F-EXACT) (const (exact-float-key? v) INT)
     (= what F-CALLEE) (const (let (k (lo base)) (if (= k 3) (and (known v) (= (lo v) lib-find)) (= k 2) (most-taken (seen-what v)) (= k 6) (and (not (known v)) (anybodys? (seen-what v))) (one-of-few (seen-what v) (if (>= k 4) (- k 2) k)))) INT)
@@ -1721,10 +1723,18 @@
 (def (fixed-names? m)
   (and (not (some? (fact-of-both m ANY-KEY)))
        (let (x (fresh 16)) (store8 x 0 m) (store8 x 8 0) (each-name m displaced x) (= (load8 x 8) 0))))
+;; A push-only JS array starts empty, only grows via js-push with non-nil elements, and never has length or keys overwritten.
+(def (dense-array? m)
+  (and JS (table-being m) (not (lost? m)) (not (from-before? m))
+       (load8 (fact-of-both m BIRTH) 16) (= (made-count m) 0)
+       (fixed-names? m) (not (some? (fact-of-both m INDEXED)))
+       (some? (fact-of-both m ELEMENT)) (not (some-nil? (fact-of-both m ELEMENT)))))
+(def (all-dense? s)
+  (and (own-tables? s) (rec go (i 0) (or (= i (many-in s)) (and (dense-array? (being-at s i)) (go (+ i 1)))))))
 ;; Each of them has a place for all that it will ever hold from the start, so its slots stay where they are.
 (def (never-moves? s)
   (and (own-tables? s) (rec go (i 0) (or (= i (many-in s)) (let (m (being-at s i))
-    (and (load8 (fact-of-both m BIRTH) 16) (or (not (some? (fact-of-both m ELEMENT))) (> (full-count m) 0)) (fixed-names? m) (go (+ i 1))))))))
+    (and (load8 (fact-of-both m BIRTH) 16) (or (not (some? (fact-of-both m ELEMENT))) (> (full-count m) 0) (dense-array? m)) (fixed-names? m) (go (+ i 1))))))))
 (def (each-under x s k) (rec go (i 0) (if (< i (many-in s)) (do (join-fact! x (fact-of-both (being-at s i) k)) (go (+ i 1))))))
 (def (holds? m k) (let (p (fact-of-both m k)) (and (some? p) (or (!= (load8 p 16) 0) (!= (load8 p 24) 0)))))
 ;; Nothing ever stands under name k in any of the tables s themselves.
