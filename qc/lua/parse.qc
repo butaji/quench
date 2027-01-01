@@ -731,6 +731,8 @@
                 (go (+ w 12) bad)))
             bad (semantic (str-join (str-join (str-text "<goto ") (str-join name (str-join (str-text "> at line ") (int-text (load4 bad 8)))))
                                     (str-join (str-text " jumps into the scope of local '") (str-join (loadv (local (load8 bad 16)) 0) (str-text "'"))))))))
+      ;; At the end of a block no local is there any more: who jumps here may have passed by one that is to be closed.
+      (if (< level (g LOCAL-TOP)) (do (close-from level) (pop-locals level)))
       (if (load8 l 40) (ends-at (- (load8 l 40) 1)))
       (if (& (load8 l 32) BACK) 
         (do (store8 l 48 (+ (loop-row) 1)) (ahead (load4 l 20))
