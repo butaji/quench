@@ -470,7 +470,7 @@
 
 (def (save-values) (rm 1 0x89 R15 RSP -8))
 
-(def (code-space n) (take n))
+(def (code-space n) (let (at (take n)) (do (code-fits (- (+ at n) (if (load8 CODE-END 0) (code-base) (table)))) at)))
 ;; A build takes the room for code from the table, as for all else. While a program runs, the end of that code stands here, and changes places with the
 ;; end of the table while code is placed.
 (room CODE-END 8)

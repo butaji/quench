@@ -1652,10 +1652,10 @@
 (def (splits? bad at) (& (>> bad (& (>> (int at) 4) 3)) 1))
 (def (whole-loops bad end) (rec go (at (& (+ end 15) -16)) (if (splits? bad at) (go (+ at 16)) at)))
 ;; Two addresses followed by instruction bytes (22 bits), rests in front of the entry (2), bad starts (4), literal words (17)
-;; and needs (19). Each wait occupies 32 bytes and each need 8 in a TEXT-SIZE arena.
+;; and needs (19). Each wait occupies 32 bytes and each need 8.
 ;; each need: its kind + 8 * (the bytes between it and the end of its instruction) + 256 * (its place in the block) 4, and to what: a function's
 ;; number, or how far an address lies behind the table 4.
-(def BLOCKS (+ LABELS (* 2 TEXT-SIZE)))
+(room BLOCKS (/ MOST-CODE 8))   ; of all functions of a program
 (room BLOCKS-SIZE 8)
 (def BLOCK 24)
 (def TO-VALUE 0)           ; it needs the function, but there is nothing to correct

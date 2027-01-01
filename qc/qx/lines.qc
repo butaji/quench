@@ -19,7 +19,7 @@
 (def (record-in shared n) (let (i (* FN n)) (+ shared (load4 (+ PAGE-PLACE (& (>> i 10) -4)) 0) (& i (- PAGE 1)))))
 (use "qx/reach.qc")
 ;; The file's memory in lines of 16 bytes. The free ones of the head and of the table are filled first.
-(room FREE-LINES (<< 1 20))
+(room FREE-LINES (/ MOST-CODE 16))
 (room FREE-FROM 8)         ; all from here on is free
 (room FREE-START 8)        ; the first line that is looked at
 (def (free-line at) (+ FREE-LINES (>> (- at (behind-table)) 4)))

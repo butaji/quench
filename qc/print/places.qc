@@ -91,6 +91,8 @@
 ;; empty, and all entries would lie at one place of their pages, where the machine takes one for another.
 (room CODE-SIZE 8)
 (def (code-base) (+ (table) 0x30000000))
+(def MOST-CODE (<< 1 28))
+(def (code-fits end) (if (> end MOST-CODE) (wrong "too much code")))
 (def (page-opened p)
   (do (if (& p (- PAGE 1)) (if (< (sys 10 (& p (- 0 PAGE)) PAGE 3) 0) (wrong "cannot open machine code"))) p))
 (def (code-align) (let (p (code-space 0)) (code-space (- (pages p) p)) (code-space 0)))

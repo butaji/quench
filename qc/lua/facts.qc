@@ -20,7 +20,7 @@
 (room ASKERS (+ 16 ASKERS-SIZE))   ; readers 8, next group 4, first function 4
 (room READERS 8)                   ; count individual dependencies for budgets
 (room ASKERS-TOP 8)
-(room GIVEN-UP 8)         ; the program can ask for any name, since it goes through a table or loads texts
+(room GIVEN-UP 8)         ; the program can ask for any name, since it goes through a table or loads texts, or it is too large for a proof
 (room NEEDED-BLOCKS 8)
 (def (need-block key) (store8 NEEDED-BLOCKS 0 (| (load8 NEEDED-BLOCKS 0) (- 0 key))))
 (def (any-name? f) (case f (lib-next lib-pairs lib-load lib-loadfile lib-dofile lib-require lib-from-preload lib-from-file) (store8 GIVEN-UP 0 1)
@@ -85,10 +85,13 @@
       (if (= n 0) (if create (new-fact place a b) 0)
         (and (= (load8 p 0) a) (= (load8 p 8) b)) p
         (go (& (+ i 1) (- FACT-COUNT 1)))))))
+;; A search that has used nearly all there is gives up: the walk at hand still finds enough.
+(def (nearly-all? used all) (if (and (load8 PROVING 0) (> used (- all (>> all 3)))) (store8 GIVEN-UP 0 1)))
 (def (new-fact place a b)
   (let (new (load8 KNOWN-COUNT 0) q (fact-at new))
     ;; An unsuccessful probe must always find an empty slot.
     (if (>= (+ new 1) FACT-COUNT) (wrong "whole-program fact table full\n"))
+    (nearly-all? new FACT-COUNT)
     (store8 KNOWN-COUNT 0 (+ new 1)) (store4 place 0 (+ new 1))
     (store8 q 0 a) (store8 q 8 b)
     (if (> b META)
@@ -1154,7 +1157,7 @@
 (closed (born-through n r from bits x deep)
   (let (f (fn n) rows (fn-rows f) mark (load8 OWN-AT 0) open (own (* 8 (+ (fn-count f) 1))))
     (rec go (i from depth 0 bits bits mine (<< 1 r) out -1)
-      (if (>= i (fn-count f)) (do (store8 OWN-AT 0 mark) (& out bits))
+      (if (or (>= i (fn-count f)) (and (= depth 0) (= bits -1))) (do (store8 OWN-AT 0 mark) (& out bits))
         (let (pc (row-at rows i) op (row-op pc) top (+ open (* 8 depth)) d (row-d pc))
           (case op
             (O-IF O-LOOP) (do (store8 top 8 bits) (go (+ i 1) (+ depth 1) bits mine out))
@@ -1619,6 +1622,7 @@
     (= what F-ONE-FORM) (const (and JS (one-form? (seen-what base) (key-in v))) INT)
     (= what F-CLASSED) (const 0 INT)
     (= what F-PART) (part-of v base)
+    (for-parts? what) (part-heard what v base)
     (= what F-EXACT) (const (exact-float-key? v) INT)
     (= what F-CALLEE) (const (let (k (lo base)) (if (= k 3) (and (known v) (= (lo v) lib-find)) (= k 2) (most-taken (seen-what v)) (= k 6) (and (not (known v)) (anybodys? (seen-what v))) (one-of-few (seen-what v) (if (>= k 4) (- k 2) k)))) INT)
     (= what F-ROUND) (if (load8 PROVING 0) base (const (if (and (known v) (< (lo v) 0)) (aot-blocks (lo v)) (and (known v) (= (load1 (+ ROUNDS (lo v)) 0) PROVED))) INT))
@@ -1682,6 +1686,7 @@
       (= op 39) (if (one-of s) (let (x (own-fact)) (each-word x s (row-b pc)) (as-known x v)) (let (p (known-fact what ROW-GIVES)) (if p (read-result p v) v)))
       (= op 23) (do (if (load8 PROVING 0) (store8 (call-at pc) 24 s)) (if (and JS (= (row-b pc) 16) (is-function s)) 0   ; a home that the run makes is one of the objects that aren't known
           (one-of s) (rec go (i 0) (if (< i (many-in s)) (do (join-value! (word-in (being-at s i) (row-b pc)) v) (go (+ i 1))))) (wrong "a word of an unknown object is written\n")) v)
+      (= op O-RET) (do (if (load8 PROVING 0) (let (w (written-as v VAL)) (joins-result (origin (load8 PART-NOW 0)) (lo w) (hi w) (seen-what v)))) v)
       (or (>= op FIRST-OWN) (= op 9))
         (let (p (fact-of-both what ROW-GIVES) v (if (and (among 0 (seen-what v)) (methods-known?)) (being! v (if (or (= op lua-concat) (and JS (= op lua-add) (not (sums-numbers? (call-at pc))))) K-STR (and (>= op lua-add) (<= op lua-bnot)) SOME-FORM 0)) v))
           (do (if (and JS (= (| (being v) 1) (| MIXED-FORM 1)) (>= op lua-add) (<= op lua-mod) (!= op lua-div) (whole-as-a-rule? (load8 (call-at pc) 24)) (whole-as-a-rule? (load8 (call-at pc) 8)))
@@ -1841,17 +1846,20 @@
 (def (charge-search n visits)
   (let (spent (+ (load8 SEARCH-WORK 0) visits))
     (if (> spent SEARCH-BUDGET) (over-budget "fact function, visits, limit\n" n spent SEARCH-BUDGET))
+    (nearly-all? spent SEARCH-BUDGET)
     (store8 SEARCH-WORK 0 spent)))
 ;; Nobody gets what a JavaScript program as a whole gives.
 (def (main-number) (number-of (loadv ROOTS R-MAIN)))
 (closed (walked n)
   (let (kept (load8 OWN-AT 0))
-    (residual (specialized-entry n) 0 1 (int (fn n)))
+    (residual (specialized-entry n) 0 1 (int (bound-of n)))
     (charge-search n (load8 ROWS-DONE 0))
     (if (load8 COST-FD 0) (record-cost 4 n (load8 ROWS-DONE 0) (load8 KNOWN-COUNT 0) (load8 READERS 0)))
-    (if (<= (load8 RESULT-LO 0) (load8 RESULT-HI 0))
-      (do (join! (gives n) (load8 RESULT-LO 0) (load8 RESULT-HI 0) (if (and (= (load8 RESULT-LO 0) (load8 RESULT-HI 0)) (= (load8 RESULT-LO 0) (int (loadv ROOTS R-NOTHING)))) NOTHING (load8 RESULT-WHAT 0))) (if (and (away? n) (not (and JS (= n (main-number))))) (away (load8 RESULT-WHAT 0)))))
+    (if (not (a-part? n)) (joins-result n (load8 RESULT-LO 0) (load8 RESULT-HI 0) (load8 RESULT-WHAT 0)))
     (store8 OWN-AT 0 kept)))
+(def (joins-result n l h what)
+  (if (<= l h)
+    (do (join! (gives n) l h (if (and (= l h) (= l (int (loadv ROOTS R-NOTHING)))) NOTHING what)) (if (and (away? n) (not (and JS (= n (main-number))))) (away what)))))
 ;; THE OBJECTS that are there before the program starts say what they hold. V: a value of theirs.
 ;; Objects are known by where they lay when the facts were found. Later they lie elsewhere.
 (def (whose-name (v val)) (if (or (load8 PROVING 0) (is-function (kind-of v))) (being-of v) (kind-of v)))
@@ -1916,7 +1924,7 @@
       (spread)
       (if (load8 GIVEN-UP 0) 0
         (rec go (n (load8 FIRST-LUA 0) any 0)
-          (if (>= n (made)) any
+          (if (or (>= n (made)) (load8 GIVEN-UP 0)) any
             (not (>>> (load8 (walk-word n) 0) (& n 63))) (go (+ (& n -64) 64) any)
             (and (pending? n) (reached? n)) (do (begin-walk n) (store8 WALKED 0 n) (walked n) (spread) (store8 WALKED 0 0) (go (+ n 1) 1))
             (go (+ n 1) any)))
@@ -2162,4 +2170,4 @@
     (if (= (load8 GIVEN-UP 0) 0) 
       (do (rec go (n (load8 FIRST-LUA 0)) (if (< n (made)) (let (p (known-fact (+ GETS n) GIVES)) (do (if p (gives-between (fn n) (load8 p 16) (load8 p 24))) (go (+ n 1))))))
           (each-row needed-here 0) (asked-places) (places) (rounds-seen) (plain-selves) (distinct-lists) (array-only-calls) (float-const-returns) (scan-sub-protos))
-      (do (store8 WITNESS 0 0) (store8 HEARD 0 0) (store8 EITHER 0 0) (store8 WHOSE-NAME 0 0) (store8 OF-KIND 0 0) (store8 APART-OBJ 0 0) (store8 SUB-PROTO-READY 0 0) (clear-givens)))))
+      (do (store8 WITNESS 0 0) (store8 HEARD 0 (if (any-parts?) unproven-heard 0)) (store8 EITHER 0 0) (store8 WHOSE-NAME 0 0) (store8 OF-KIND 0 0) (store8 APART-OBJ 0 0) (store8 SUB-PROTO-READY 0 0) (clear-givens)))))

@@ -503,7 +503,7 @@
 (closed (unpack l first n)
   (let (mark (g F-FREE)) (rec go (i 0) (if (< i n) (do (emit lua-pick (+ first i) l (plain-constant i)) (s F-FREE mark) (go (+ i 1)))))))
 ;; The rows of functions lie apart from the program's memory: a finished program doesn't need them. So much room is for that memory, its code included.
-(def BEFORE-ROWS (<< 1 26))
+(def BEFORE-ROWS MOST-CODE)
 (room ROWS-AT 8)
 ;; A restarted parse discards the functions and their row storage together.
 (def (rewind-functions first mark) (store8 (fn 0) 0 first) (store8 ROWS-AT 0 mark))

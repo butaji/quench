@@ -15,7 +15,7 @@
 (def RAX 13)  ; scratch, leaving x0 free for the result
 (def (code-space n)
   (let (old (load8 CODE-SIZE 0))
-    (if (> (+ old n) (<< 1 28)) (wrong "too much code"))
+    (code-fits (+ old n))
     (store8 CODE-SIZE 0 (+ old (& (+ n 7) -8)))
     (+ (code-base) old)))
 (def (code-open) (page-opened (code-space 0)))
