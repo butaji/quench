@@ -8,6 +8,6 @@
 (def (behind-term at) (let (w (load8 at 0)) (+ at 8 (if (= (term-kind w) TERM-LIST) (term-number w) 0))))
 ;; Where the terms lie: below the rooms, where nothing else ever is, and only while qx works.
 (def DATA-SIZE (<< 1 20))
-;; A function that is a rule says so until mix has made its rows.
-(def (rule? f) (= (load4 f 44) 0xffffffff))
-(def RULE (<< 1 40))
+;; A function that is a rule says so until mix has made its rows: - what it reads, tokens (1) or letters (2), or nothing (3): its terms are data.
+(def (rule? f) (> (load4 f 44) 0xfffffff0))
+(def RULE (<< 1 40)) (def LETTERS (<< 2 40)) (def ONLY-TERMS (<< 3 40))
