@@ -288,7 +288,7 @@
 
 (def (fixed-objects from end) (store8 HEAP 72 from) (store8 HEAP 80 end))
 (room FIRST-LUA 8)
-(room USER 48 build-both)   ; the first object after the texts
+(room USER 48 build-frontends)   ; the first object after the texts
 ;; A closed image keeps its objects in place. In an open image they must be
 ;; movable again for the next specialization. Start in the upper half so the
 ;; first collection can grow from the beginning of the page.
@@ -338,18 +338,20 @@
     (store8 (fn 0) 8 (survivors (load8 p 0) (vals)))
     (fixed-objects 0 0) (moving-objects objects layouts)
     (state)))
-(closed (build-both p)
-  (store8 IS-JS 0 0)
-  (let (lua (build-one p 0) lua-end (load8 (fn 0) 48) next (+ USER 40))
-    (store8 USER 8 lua) (store8 USER 16 lua-end)
-    (clear-bytes ROOTS (root-bytes))
-    (clear-bytes (+ OWN SPACE-SIZE) (* SPACE-SIZE 2))
-    (store8 IS-JS 0 1)
-    (let (js (build-one next 1) js-end (load8 (fn 0) 48))
-      (store8 USER 24 js) (store8 USER 32 js-end)
-      (store8 (fn 0) 56 lua) (store8 (fn 0) 48 lua-end)
+(def FRONTEND-STRIDE 16) (def FRONTEND-START 8) (def FRONTEND-END 16)
+(closed (build-frontend p lang)
+  (let (start (build-one p lang))
+    (store8 USER (+ FRONTEND-START (* lang FRONTEND-STRIDE)) start)
+    (store8 USER (+ FRONTEND-END (* lang FRONTEND-STRIDE)) (load8 (fn 0) 48))))
+(closed (build-frontends p)
+  (do (store8 IS-JS 0 0) (build-frontend p 0)
+      (clear-bytes ROOTS (root-bytes))
+      (clear-bytes (+ OWN SPACE-SIZE) (* SPACE-SIZE 2))
+      (store8 IS-JS 0 1) (build-frontend (+ USER 40) 1)
+      (store8 (fn 0) 56 (load8 USER FRONTEND-START))
+      (store8 (fn 0) 48 (load8 USER FRONTEND-END))
       (store8 IS-JS 0 0)
-      lua)))
+      (load8 USER FRONTEND-START)))
 (def (c-text p) val (str-of p (c-source-length p)))
 ;; The main function of a chunk, number f.
 (rare (main-closure f) val (let (c (lua-closure f 1)) (do (store8 c (up-word 0) (loadv ROOTS R-GLOBALS)) c)))

@@ -31,8 +31,7 @@ def build():
     shared = root / "target/round/shared"
     shared.mkdir(parents=True, exist_ok=True)
     qx_roots = ("core", "mix", "print", "qx", "rt", "on")
-    all_roots = qx_roots + ("js", "lua")
-    sources = [file for folder in all_roots for file in (root / "qc" / folder).rglob("*.qc")]
+    sources = list((root / "qc").rglob("*.qc"))
     qx_sources = [file for folder in qx_roots for file in (root / "qc" / folder).rglob("*.qc")]
     qx, runtime = shared / "qx", shared / "quench"
     with (shared / "build.lock").open("w") as lock:

@@ -178,10 +178,10 @@
 (def (step-pairs) (+ (next-step) (* LUA-STEP-COUNT 8)))
 (def (one-step-base) (+ (step-pairs) (* 2 MAKERS BUCKETS)))
 (def STEP-JS-OFF STEP-TABLE-BYTES)
+(closed (init-step-at p lang)
+  (store8 ACTIVE-STEP 0 (+ p (* lang STEP-JS-OFF))) (store8 IS-JS 0 lang) (steps-start 0))
 (closed (init-step-pair p)
-  (store8 ACTIVE-STEP 0 p) (store8 IS-JS 0 0) (steps-start 0)
-  (store8 ACTIVE-STEP 0 (+ p STEP-JS-OFF)) (store8 IS-JS 0 1) (steps-start 0)
-  (store8 IS-JS 0 0))
+  (init-step-at p 0) (init-step-at p 1) (store8 IS-JS 0 0))
 (room FRONTEND-STEPS (* 2 STEP-TABLE-BYTES) init-step-pair)
 ;; Wide calls already name their target. Give each arity its own chain, as for short calls.
 (def (step-head ops) (if (= (item-op ops) O-CALL) (item-op (more-items ops)) (row-meant (item-op ops))))

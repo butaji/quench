@@ -304,11 +304,14 @@
     (let (r (% a b)) (if (if (> b 0) (< r 0) (> r 0)) (+ r b) r))))
 (def (idiv-of a b) (let (q (/ a b)) (if (and (!= (* q b) a) (< (^ a b) 0)) (- q 1) q)))
 (def (shifted a n) (if (<= n -64) 0 (< n 0) (>> a (- 0 n)) (< n 64) (<< a n) 0))
-(def (arithmetic k (a val) (b val)) val
-  (if (and (js?) (or (= k A-MUL) (= k A-UNM)) (ints? a b)) (js-times 1 (int-of a) (if (= k A-MUL) (int-of b) -1))
-    (ints? a b) (int-val (int-op k (int-of a) (int-of b)))
-    (and (not (js?)) (unseen? a b)) (let (x (num-op k (num-of a) (num-of b))) (if (f<= x x) (num-val x) (arith k a b)))
-    (or (js?) (and (float? a) (float? b))) (num-val (num-op k (as-float a) (as-float b)))
+(def (arithmetic k (a val) (b val)) val (arithmetic-for (js?) k a b))
+(def (integer-arithmetic k (a val) (b val)) val (int-val (int-op k (int-of a) (int-of b))))
+(def (arithmetic-for js k (a val) (b val)) val
+  (if (and js (or (= k A-MUL) (= k A-UNM)) (ints? a b)) (js-times 1 (int-of a) (if (= k A-MUL) (int-of b) -1))
+    (ints? a b) (integer-arithmetic k a b)
+    js (num-val (num-op k (as-float a) (as-float b)))
+    (unseen? a b) (let (x (num-op k (num-of a) (num-of b))) (if (f<= x x) (num-val x) (arith k a b)))
+    (and (float? a) (float? b)) (num-val (num-op k (num-of a) (num-of b)))
     (arith k a b)))
 (def (bitwise k (a val) (b val)) val
   (if (js?) (js-bits k a b) (ints? a b) (int-val (bits-op k (int-of a) (int-of b))) (arith k a b)))

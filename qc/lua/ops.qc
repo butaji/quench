@@ -27,8 +27,8 @@
     (and (str? a) (str? b)) (str-join a b)
     (js-add-other a b)))
 (def (lua-add (a val) (b val)) val
-  (if (js?) (js-add-fast a b) (arithmetic A-ADD a b)))
-(def (lua-sub (a val) (b val)) val (if (js?) (js-sub-value a b) (arithmetic A-SUB a b)))
+  (if (js?) (js-add-fast a b) (arithmetic-for 0 A-ADD a b)))
+(def (lua-sub (a val) (b val)) val (if (js?) (js-sub-value a b) (arithmetic-for 0 A-SUB a b)))
 (def (js-sub-value (a val) (b val)) val
   (if (fraction-pair? a b) (in-fractions A-SUB a b)
     (not (ints? a b))
@@ -37,7 +37,7 @@
     (arithmetic A-SUB a b)))
 (def (lua-mul (a val) (b val)) val (times 1 a b))
 (rare (times-seldom (a val) (b val)) val (if (ints? a b) (js-times 1 (int-of a) (int-of b)) (js-mixed 1 a b)))
-(def (times signed (a val) (b val)) val (if (js?) (js-times-value signed a b) (arithmetic A-MUL a b)))
+(def (times signed (a val) (b val)) val (if (js?) (js-times-value signed a b) (arithmetic-for 0 A-MUL a b)))
 (def (js-times-value signed (a val) (b val)) val
   (if (fraction-pair? a b) (in-fractions A-MUL a b)
     ;; Of numbers that nothing is known of, short whole ones are told by one test; all others than fractions are seldom, as is nought.

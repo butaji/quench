@@ -46,11 +46,12 @@ assumptions and replaces the native entry. AOT compiles all functions
 in the source file and includes the QC runtime in the executable. Code supplied
 later through `load` or `require` is compiled when loaded. On macOS the AOT
 command signs its output automatically. `target/qx FILE OUT` dispatches `.js`, `.mjs`, and `.cjs`
-inputs to JavaScript AOT and other source files to Lua AOT; it runs the adjacent `quench aot FILE OUT`.
+inputs to JavaScript AOT and `.lua` inputs to Lua AOT; other suffixes are QC source files.
+It runs the adjacent `quench aot FILE OUT` for language source files.
 
 ## JavaScript subset
 
-`target/quench` runs both Lua and JavaScript front-ends (selected by `.js`/`.mjs`/`.cjs` extension).
+`target/quench` runs both Lua and JavaScript front-ends. JavaScript is selected by `.js`, `.mjs`, or `.cjs` suffix.
 Both frontends use the same expression parser, register and scope management, closures, object storage,
 collector, interpreter, specialization and code generation. [JS rules](qc/js/syntax.qc) select the
 tokens, operations and small library needed for the [examples](tests/basic.js).
