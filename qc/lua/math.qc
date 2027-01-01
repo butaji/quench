@@ -5,11 +5,11 @@
   (if (whole? x) (let (n (int-of x)) (if (< n 0) (int-val (- 0 n)) (int-val n)))
     (num-val (magnitude (if (float? x) (num-of x) (need-number 1 "abs" x))))))
 (def (lib-floor (f val) (x val)) val
-  (if (int? x) x (boxed? x) x
-    (short-form (floor (if (float? x) (num-of x) (need-number 1 "floor" x))))))
+  (if (int? x) x (float? x) (short-form (floor (num-of x))) (and (not JS) (boxed? x)) x
+    (short-form (floor (need-number 1 "floor" x)))))
 (def (lib-ceil (f val) (x val)) val
-  (if (int? x) x (boxed? x) x
-    (short-form (upwards (if (float? x) (num-of x) (need-number 1 "ceil" x))))))
+  (if (int? x) x (float? x) (short-form (upwards (num-of x))) (and (not JS) (boxed? x)) x
+    (short-form (upwards (need-number 1 "ceil" x)))))
 (def (upwards (x num)) num (fneg (floor (fneg x))))
 ;; the first of all that no other one goes before, or that goes before no other one
 (closed (furthest (l val) name most) val
