@@ -2,6 +2,17 @@
 (use "js/import/switch.qc")
 (use "../target/js/full.qc")
 (use "js/import/agent.qc")
+;; The same generated walk sizes then fills a fresh string. Use the shared
+;; encoder with its four-byte limit, including WTF-8 lone surrogates.
+(apart (rt-utf8-at dst cp at)
+  (rt-check (u< cp 0x200000))
+  (let (n (utf8-size cp))
+    (if (!= dst RT-NIL) (rt-check (= n (utf8 (pointer (rt-writable dst at n)) cp))))
+    (+ at n)))
+(apart (rt-cps-text xs)
+  (let (n (x-cps-write RT-NIL xs 0) dst (rt-blank n))
+    (rt-check (= n (x-cps-write dst xs 0)))
+    (x-os-mark-ascii dst n)))
 (def INPUT-LIMIT (<< 1 22))
 (room INPUT-BYTES (+ INPUT-LIMIT 1))
 (def (script-file path)
