@@ -1,0 +1,21 @@
+  [110ms]  bundle  1 module
+   [58ms]   check  2,061 lines
+  [360ms] compile  /tmp/quench-9bf7/target/tmptkb802vx/regexp.bun-aot  71.5 MB  3.9k lines/s
+         build id  96fc3eeb54b3f3cae11e457d3313cd13
+regexp no-jit ok run 53.37 ms
+regexp-js-no-jit ref1 /tmp/js-runtimes-9bf7/node/bin/node --jitless start-ns=1761055 limit=14936359.5 remove=0 run-ns=33372204 limit=38965623 remove=0 rss-bytes=7004160 limit=13787136 remove=0
+regexp-js-no-jit ref2 /tmp/js-runtimes-9bf7/quickjs/qjs start-ns=1761055 limit=2375170.5 remove=0 run-ns=33372204 limit=111516472 remove=0 rss-bytes=7004160 limit=1419264 remove=5584896
+regexp-js-no-jit ref3 env BUN_JSC_useJIT=0 /tmp/js-runtimes-9bf7/bun/bun-linux-x64/bun start-ns=1761055 limit=4814015.25 remove=0 run-ns=33372204 limit=19875010.5 remove=13497193.5 rss-bytes=7004160 limit=7207936 remove=0
+regexp-js-no-jit body-run-ns=31611149 limit=19875010.5 remove=11736138.5
+regexp-js-no-jit init-run-ns=1761055 limit=19875010.5 remove=0
+regexp-js-no-jit init-rss-bytes=1560576 limit=1419264 remove=141312
+regexp default ok run 37.31 ms
+regexp-js-default ref1 /tmp/js-runtimes-9bf7/node/bin/node start-ns=2004923 limit=12788376 remove=0 run-ns=35965084 limit=30706731 remove=5258353 rss-bytes=7077888 limit=18086912 remove=0
+regexp-js-default ref2 /tmp/js-runtimes-9bf7/bun/bun-linux-x64/bun start-ns=2004923 limit=3350463.75 remove=0 run-ns=35965084 limit=18335148.5 remove=17629935.5 rss-bytes=7077888 limit=10385408 remove=0
+regexp-js-default body-run-ns=33960161 limit=18335148.5 remove=15625012.5
+regexp-js-default init-run-ns=2004923 limit=18335148.5 remove=0
+regexp aot ok first 22.42 ms build 2.058 s
+regexp aot start 0.087 ms run 20.825 ms peak 6232 KiB image 1353456 bytes
+regexp-js-aot ref1 /tmp/quench-9bf7/target/tmptkb802vx/regexp.bun-aot start-ns=87051 limit=1211704.5 remove=0 run-ns=20825338 limit=6131835 remove=14693503 rss-bytes=6381568 limit=23270400 remove=0
+regexp-js-aot body-run-ns=20738287 limit=6131835 remove=14606452
+regexp-js-aot init-run-ns=87051 limit=6131835 remove=0

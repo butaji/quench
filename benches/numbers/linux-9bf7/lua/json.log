@@ -1,0 +1,16 @@
+mode     program      start ms            x      run ms                x      peak KiB             x 
+json-no-jit ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/json.lua start-ns=516488 limit=892840.5 remove=0 run-ns=177435630 limit=268552012 remove=0 rss-bytes=2772992 limit=3416064 remove=0
+json-no-jit ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit -joff target/awfy/json.lua start-ns=516488 limit=915225 remove=0 run-ns=177435630 limit=178784398.5 remove=0 rss-bytes=2772992 limit=4657152 remove=0
+no-jit   json            0.52 /    1.19  0.43 +      177.4 /   357.6  2.02 +       2708 /    4448  0.61 +
+no-jit   start 0.43x, 1 of 1; speed 2.02x, 1 of 1; memory 0.61x, 1 of 1
+3 of 3 met
+mode     program      start ms            x      run ms                x      peak KiB             x 
+json-default ref1 /tmp/quench-runtimes/luajit/usr/bin/luajit target/awfy/json.lua start-ns=509008 limit=861631.5 remove=0 run-ns=53412570 limit=75249977.5 remove=0 rss-bytes=4317184 limit=6868992 remove=0
+default  json            0.51 /    1.15  0.44 +       53.4 /   150.5  2.82 +       4216 /    8944  0.47 +
+default  start 0.44x, 1 of 1; speed 2.82x, 1 of 1; memory 0.47x, 1 of 1
+3 of 3 met
+mode     program      start ms            x      run ms                x      peak KiB             x 
+json-aot ref1 /tmp/quench-runtimes/awfy-cpp-validation-final/json start-ns=89445 limit=634827.75 remove=0 run-ns=8258040 limit=8318972 remove=0 rss-bytes=831488 limit=1582080 remove=0
+aot      json            0.09 /    0.85  0.11 +        8.3 /    16.6  2.01 +        812 /    2060  0.39 +
+aot      start 0.11x, 1 of 1; speed 2.01x, 1 of 1; memory 0.39x, 1 of 1
+3 of 3 met

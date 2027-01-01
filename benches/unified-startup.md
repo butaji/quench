@@ -194,3 +194,11 @@ The full suite passed its proof, projection, dispatch, and per-program image
 checks, then reported the Quench image at exactly 3,207,168 B, unchanged from
 the pinned build. The probe was rejected and the source annotation was
 restored; it produced no binary size saving.
+
+## Rejected 32 KiB image-piece trial
+
+On Linux x86-64 at 9bf78627ff, I changed `qc/qx/image.qc` from 16 KiB to 32 KiB pieces and rebuilt QX itself (`target/qx qx/main.qc target/qx32.0`, then `target/qx32.0 qx/main.qc target/qx32`) before building Quench. The 3,080,192-byte candidate is `target/quench-real32k`, SHA-256 `68b4cbbecd00d4e06dfb49a372a4825ef63bc2e14909e85e1d89b19c4eb9afbb`. Its ELF has 49 RW and 23 RX load segments; the baseline has 70 RW and 2 RX.
+
+Eight alternating peak-RSS runs per image on CPU 1 (same launch commands and inputs) measured list default at 1,944–1,948 KiB baseline versus 1,992–1,996 KiB candidate, bounce default at 2,412 versus 2,456–2,460 KiB, and Richards default at 2,328–2,332 versus 2,364 KiB. JavaScript Richards no-JIT fell from 1,064 to 832 KiB. Startup instruction counts were unchanged: 254,977 for list, 1,137,041 for bounce, 917,279 for Richards, and 2,308,089 for JavaScript Richards. The complete Lua default board stayed at 14/14 startup, 14/14 runtime, and 7/14 RSS passes, the same pass counts as the 16 KiB board. This does not improve the Lua RSS set overall, so the change is rejected.
+
+A 16 KiB rebuild was byte-identical to the baseline (SHA-256 `38a5fad162469c9e247a217d1f68dde61ad3deaad78be789fd6f108b4c13ca3c`). Its repeated RSS differed by file path/inode despite identical bytes and identical `readelf -lW` program headers: the copied rebuild read 1,844–1,848 KiB for list, 2,248 KiB for bounce, 2,164–2,168 KiB for Richards, and 736 KiB for JavaScript Richards. This variance is why the candidate comparison used alternating runs and why the earlier Quench-only 32 KiB attempt (built with the old QX) is discarded. The retained 32 KiB trial log is in [numbers/linux-9bf7/diagnostics/lua-default-real32k.log](numbers/linux-9bf7/diagnostics/lua-default-real32k.log).

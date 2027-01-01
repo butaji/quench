@@ -57,3 +57,65 @@ Compared with the push-only inline `field-set`, the shared two-argument helper c
 The Linux board refresh changed the shared `list-grows` helper to `ahead` and `list-2` to `ahead`. On that exact merged build, the JS probe counted 3,480,216 instructions at 10 rounds, above the original 3,231,513 work value. Moving only the shared `list-grows` helper from `ahead` to `late` reduced the count to 3,321,616. Changing the shared `list-2` helper from `ahead` to `def` removed one 9-instruction call group per append from generated AOT code and brought the count to 3,231,667. That is within the unchanged 1.02 work allowance; the guard value stays 3,231,513.
 
 The final generated slopes are 11.65 C, 295.37 AOT, 420.95 default, and 514.60 no-JIT instructions per element. The exact 9-instruction group was the call that allocated the two-cell argument list for `push`; making the shared helper `def` let mix inline its body. Both changes are general shared rules: neither names the probe nor special-cases JavaScript arrays. The 9d07 baseline image is 3,047,424 bytes; the candidate image is 3,055,616 bytes. The construct edge-output regression and all 61 work guards passed.
+
+## Reusing a verified named-field place
+
+On the 9bf78627ff private snapshot, I tried carrying the numeric place of the
+array's `length` key through `js-push`. The first version had a push-only
+`field-set` path and reduced the JS probe to 279.36/404.99/498.65 AOT,
+default, and no-JIT instructions per appended element, from 295.37/420.95/
+514.60. It passed `round.py` and the unchanged `vector-append.js` work guard,
+but duplicated the length-store path.
+
+The retained trial adds a numeric hint argument to the shared `js-length-set`;
+all other callers pass zero and keep the generic `field-slot` path. Since the
+length key is a string, `js-push` computes `checked-place` directly from the
+current layout, reads `slot-at` when present, and otherwise reads `hash-slot`
+directly (avoiding a second place lookup on the miss path). After appending,
+the shared setter checks `key-at?` against the current layout and obtains a
+fresh `slot-at` only after that check. It carries an integer place across
+element writes, not an interior pointer across possible GC. If the layout no
+longer has the key at that place, it falls back to `field-slot`, including
+its hash path. This keeps one `field-set` definition for array length updates.
+
+The shared setter measured 11.65 C, 273.37 AOT, 399.98 default, and 493.62
+no-JIT instructions per appended element. The probe answers matched in all
+four modes, and `benches/work.py vector-append.js` passed its unchanged guard
+(12.6 instructions per C instruction; 0 of 1 guards over budget). The binary
+image is 3,088,384 bytes, 8,192 bytes larger than the 9bf baseline. I also
+tried factoring the hint check through a separate helper; it measured 305.41/
+420.99/524.65 and was rejected. Moving `js-length-set`, `checked-place`, or
+`key-at?` between `closed` and `def`/`ahead` alone had no measurable effect.
+Factoring the slot-or-hash selection into the shared `slot-or-hash` helper,
+used by both `field-slot` and `js-push`, was also neutral: 273.37/399.98/493.62
+AOT/default/no-JIT, with the same 3,088,384-byte image.
+
+A focused output comparison against the unmodified 9bf runtime covered empty
+push, two arguments, extracted `push.call`, a generic object, and a sparse
+array in default, no-JIT, and AOT. Candidate and baseline outputs matched.
+The initially reported generic-object AOT discrepancy was incomplete: the
+push call alone works in AOT. It needs a preceding native output call. The
+separate regression in `tests/call-effects.js` preserves that minimal context.
+The unchanged vector-append work guard also passed on the merged `e49cc27563`
+control build (after building its runtime from that worktree's source).
+
+## Generic receiver passed through `call`
+
+The minimal two-value-output form is `console.log(1); var o={length:2};
+Array.prototype.push.call(o,4,5); console.log(o.length,o[2]);`. Node, default,
+and no-JIT print `1` then `4 4`; stock 9bf and e49 AOT print `1` then
+`2 undefined`. The three-value form adds `o[3]` to the final log; stock AOT
+prints `2 undefined undefined`. The standalone push call without the preceding
+`console.log` works. Using the push return value does not fix the writes: AOT
+returns `4` while the object remains at length 2.
+
+`what-done` had classified `js-call` as `KEEPS ACTS`, while `js-apply` was
+`HANDS 8 ACTS`. Both forward the receiver and arguments to an arbitrary
+callable; a native callee can mutate or retain a passed table, including one
+that predates the call. Giving `js-call` the same conservative effects as
+`js-apply` fixes the AOT case. `HANDS ACTS` alone still fails, so the `8` bit
+for passing along non-program-owned tables is required here. The change does
+not specialize `push` or the benchmark. The new `tests/call-effects.js`
+regression matches Node in default, no-JIT, and AOT after the fix; stock 9bf
+and e49 pass its JIT modes but fail AOT. The vector-append work guard remains
+under its existing cap (12.6 instructions per C instruction).

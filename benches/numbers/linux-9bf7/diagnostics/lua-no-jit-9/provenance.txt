@@ -1,0 +1,3 @@
+Diagnostic remeasurement of no-JIT near-2x Lua workloads.
+Same candidate binary and references as ../lua/provenance.txt (SHA-256 38a5fad162469c9e247a217d1f68dde61ad3deaad78be789fd6f108b4c13ca3c; 3,080,192 bytes), CPU 1, same AWFY bundle.
+board.py --starts 15 --runs 9, mode no-jit, workloads json, queens, towers. These diagnostic logs are separate and do not replace the 3-run primary board. Queens moved from 2.02x to 1.94x and is considered unstable, Towers moved from 1.98x to 1.94x, and JSON moved from 2.02x to 2.04x; the primary rows remain unchanged.
