@@ -108,3 +108,32 @@ do
   check("a,,b", ",", "a,b", 1, 1)
   check("a.b", ".", "", 3)
 end
+
+-- Raw IEEE NaNs from unpack must not collide with Quench value tags.
+do
+  local function bytes(...) return string.char(...) end
+  local function nan(format, raw)
+    local x = string.unpack(format, raw)
+    assert(type(x) == "number" and math.type(x) == "float" and x ~= x)
+  end
+  nan(">f", bytes(0x7f,0xc0,0,1))
+  nan(">f", bytes(0xff,0xc0,0,1))
+  nan(">f", bytes(0xff,0xff,0xff,0xff))
+  nan(">d", bytes(0x7f,0xf8,0,0,0,0,0,1))
+  nan(">d", bytes(0xff,0xf8,0,0,0,0,0,1))
+  nan(">d", bytes(0xff,0xf9,0,0,0,0,0,0))
+  nan(">d", bytes(0xff,0xff,0,0,0,0,0,0))
+  local exact = {
+    {">f", bytes(0,0,0,0), bytes(0x80,0,0,0), bytes(0x7f,0x80,0,0), bytes(0xff,0x80,0,0)},
+    {">d", bytes(0,0,0,0,0,0,0,0), bytes(0x80,0,0,0,0,0,0,0), bytes(0x7f,0xf0,0,0,0,0,0,0), bytes(0xff,0xf0,0,0,0,0,0,0)},
+  }
+  for _, c in ipairs(exact) do
+    local format, pz, nz, pi, ni = table.unpack(c)
+    local x = string.unpack(format, pz)
+    assert(x == 0 and 1/x == math.huge and string.pack(format, x) == pz)
+    x = string.unpack(format, nz)
+    assert(x == 0 and 1/x == -math.huge and string.pack(format, x) == nz)
+    assert(string.unpack(format, pi) == math.huge and string.pack(format, math.huge) == pi)
+    assert(string.unpack(format, ni) == -math.huge and string.pack(format, -math.huge) == ni)
+  end
+end
