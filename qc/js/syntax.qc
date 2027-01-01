@@ -16,12 +16,11 @@
   (if (int? x) (!= (int-of x) 0)
       (float? x) (let (n (num-of x)) (and (f= n n) (not (f= n 0.0))))
       (str? x) (!= (str-len x) 0) 1))
-(def (js-text (x val) display) val
-  (if (str? x) x (= x 0) (str-text "undefined")
-    (float? x) (let (n (num-of x))
-      (if (and display (= (int n) LOWEST)) (str-text "-0")
-        (odd-num n) (str-text (if (not (f= n n)) "NaN" (f< n 0.0) "-Infinity" "Infinity"))
-        (js-num-text n))) (shown x)))
+(def (js-text (x val) display) val (if (str? x) x (= x 0) (str-text "undefined") (float? x) (fraction-text (num-of x) display) (shown x)))
+(rare (fraction-text (n num) display) val
+  (if (and display (= (int n) LOWEST)) (str-text "-0")
+    (odd-num n) (str-text (if (not (f= n n)) "NaN" (f< n 0.0) "-Infinity" "Infinity"))
+    (js-num-text n)))
 ;; Shortest IEEE-754 binary64 decimal representation via Schubfach (Giulietti 2020).
 ;; G[k] = floor(10^-k * 2^(125 - floor(-k * log2(10)))) + 1, stored in radix 2^63 as (g1, g0) so signed mulh needs no unsigned fixup.
 (room DIGITS2 200 digits2-start)
@@ -157,7 +156,7 @@
   (let (n (- (list-count l) 1))
     (if (int? k) (if (u< (int-of k) n) (list-at l (+ (int-of k) 1)) (val 0))
       (= k (js-length)) (int-word (max n 0))
-      (let (w (key-of k)) (if (int? w) (js-given l w) (field-get (js-arguments l) w))))))
+      (let (w (key-of k)) (if (int? w) (js-given l w) (number? w) (val 0) (field-get (js-arguments l) w))))))
 ;; The same values for another `this`.
 (closed (js-passed (l val) (this val)) val (if (= (lua-first l) this) l (list-with (list-1 this) (lua-rest l 1))))
 (closed (js-call (f val) (l val)) val
@@ -407,7 +406,7 @@
     (let (t (js-instance (loadv ROOTS R-FUNCTION-PROTO) (val 0)))
       (raw-set t (js-prototype) (js-instance (loadv ROOTS R-OBJECT-PROTO) (val 0)))
       (store8 f 16 t) t)))
-(def (js-instance (p val) (many val)) val
+(ahead (js-instance (p val) (many val)) val
   (let (t (lua-table (loadv ROOTS R-EMPTY) many))
     (if (table? p) (meta-set t p)) t))
 ;; A new object is made like every table and then gets its prototype. If that is a class already, the two words of the object say so at once.

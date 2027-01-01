@@ -89,7 +89,8 @@
         ;; A majority survived and the live set exceeds the window. Discount at most
         ;; half the extra live set so a short burst buys less than sustained growth.
         growing (and want (> made HEADROOM) (> live made) (>= freed 0) (< (<< freed 1) made))
-        growth (if growing (- live (min (>> live 1) GROWTH-DISCOUNT)) 0)
+        ;; If next to nothing died, the heap is being filled: what each collection copies then is copied for nothing.
+        growth (if growing (- (+ live (if (< (<< freed 3) made) (* FILLING (>> live 1)))) (min (>> live 1) GROWTH-DISCOUNT)) 0)
         need (max (+ live (max growth want)) (+ all extra)))
     (if (and want (> made HEADROOM) (<= (<< (+ all want) 2) freed) (<= freed (+ made HEADROOM)))
       ;; freed - made is the fall in live bytes. Repeat the interval if another

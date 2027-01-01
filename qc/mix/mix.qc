@@ -706,7 +706,7 @@
 ;; Rows that a bound program may open later name the forms. 1: this walk opens them, and nothing else, for machine code.
 (room OPENING 8)
 ;; The form that s says for certain, or 0.
-(def (certain s) (if (or (& s 1) (>= s SOME-FORM)) 0 (/ (- SOME-FORM s) 2)))
+(def (certain s) (if (or (& s 1) (>= s SOME-FORM)) 0 (+ (/ (- SOME-FORM s) 2) (- FIRST-OWN 1))))
 ;; PLAINER: what does the same as function n, but gets the numbers that it always gets as they are, or 0. Its facts say which. A call that knows whom it
 ;; calls goes there. It has no rows: n stands in the place of its constants. BARE: the function that mix gets is one of those.
 (room PLAINER 24)  ; entries, first function, count before adding plain entries
@@ -1471,7 +1471,7 @@
 ;; What is no object stands below 0: nothing seen yet, nil, any other plain value; and what form g has made, or that or nil.
 (def NOT-SEEN -1) (def NIL -2) (def PLAIN-VALUE -3)
 (def SOME-FORM -8) (def NO-OBJECT -5)     ; one that some form has made; any of these
-(def (of-form g) (- -8 (* 2 g)))
+(def (of-form g) (- SOME-FORM (* 2 (- g (- FIRST-OWN 1)))))   ; counted from the first function, so that it is a short number
 (def (kept-what s) (if (u< (+ s 3) 3) 0 s))
 ;; What a finished function gives; what it gives when its first argument is KIND.
 ;; An entry can be a copy with narrower facts. Only forms in the function table have a number.
@@ -1741,7 +1741,7 @@
 ;; Was v made by a form? Then it isn't nil.
 (def (made-by-form? v) (or (formed v) (and (< (being v) PLAIN-VALUE) (= (& (being v) 1) 0))))
 ;; What is 0 exactly when v is: what a copy was made from, or the answer, if it is known.
-(def (tested v)
+(rare (tested v)
   (let (c (rec go (c (written-as v INT)) (if (= (made-op c) 1) (go (made-a c)) c)) p (equal-place 36 c (int-const 0)) none (- (load8 p 0) 1))
     (if (and (load8 p 0) (known none)) (int-const (- 1 (lo none))) c)))
 (def (parting c) (do (moves-on 0) (put 2 0 c 0)))
@@ -2081,7 +2081,7 @@
 (def NEVER -2)             ; no way leads behind that row
 (room RESULT-WHAT 8)
 (def (argument-register t i n) (row-arg (source t i) n))
-(def (argument t i n) (value-of t (argument-register t i n)))
+(rare (argument t i n) (value-of t (argument-register t i n)))
 ;; Use the callee's existing facts. For raw rows mark all reads once in the argument slots.
 (def (asked-for r p) (if (< r (load8 p 0)) (store8 (nth p r) 8 1)))
 (def (arguments-read f p n)
@@ -2110,7 +2110,11 @@
     (set-value t (row-d r) d)
     d))
 (def (root t) (if (load8 t 24) (root (load8 t 24)) t))
-;; A function open several times in a row, as an interpreter is, stands here once: only the nearest is ever asked for.
+;; A function open several times in a row, as an interpreter is, or in turn with another, as the reader of a row and the operation are,
+;; doesn't stand here for each time: only the nearest is ever asked for, and the way through N rows would grow to N.
+(def (open-behind t f bound)
+  (let (up (load8 t 24))
+    (do (if (and up (= (act-fn up) f) (= (load8 up 40) bound) (load8 up 24)) (store8 t 24 (load8 up 24))) t)))
 (def (on-the-way t f) (if (or (not t) (= (act-fn t) (fn (load8 RUNS-BOUND 0)))) 0 (= (act-fn t) f) t (on-the-way (load8 t 24) f)))
 ;; A computed call in a virtual frame must come from its current instruction.
 ;; The cursor is the same static argument that justifies recursive unfolding.
@@ -2244,7 +2248,7 @@
                        (let (first (space 16) g (space 32) k (join t)) (store8 first 0 mark) (store8 first 8 arrived) (store8 k 72 at) (joins k (cell t d) (if (= (fn-result f) VAL) VAL (source-kind t d))) (store8 g 0 JOIN) (store8 g 8 k) (store8 g 16 (cell t d)) (store8 g 24 (load8 HELD 0)) g))
               inner (space 64) cells (space (* 8 n)))
           (rec go (k 0) (if (< k n) (do (store8 (+ cells (* 8 k)) 0 (if (and entered (= k 0)) bound (and (< (- k shift) (arity r)) (< k (fn-params f))) (+ (argument t i (- k shift)) 1) 0)) (go (+ k 1)))))
-          (store8 inner 0 f) (store8 inner 8 cells) (store8 inner 24 (if (and (= (act-fn t) f) (= (load8 t 40) bound) (load8 t 24)) (load8 t 24) t)) (store8 inner 40 bound) (store8 inner 48 (if must (load8 t 48) 0)) (store8 inner 56 (mingled key bound))
+          (store8 inner 0 f) (store8 inner 8 cells) (store8 inner 24 (open-behind t f bound)) (store8 inner 40 bound) (store8 inner 48 (if must (load8 t 48) 0)) (store8 inner 56 (mingled key bound))
           (store8 inner 16 target)
           (if (and entered (not outer)) (store8 ENTERED 0 (+ before MOST-ROWS)))
           (enter inner)
@@ -2265,7 +2269,7 @@
 ;; LEAVER: code made while the program runs keeps only the usual way of an operation. The language may take what a rare call stands for elsewhere: then
 ;; it writes what is needed there, gives the register with the function's result, and this way is over. Asked 1: does it, where G is called? 2: also where G would be opened?
 (room LEAVER 16)  ; callback and its facts for this walk
-(def (leaves t g asked) (and (load8 LEAVER 0) (call (load8 LEAVER 0) t g asked)))
+(rare (leaves t g asked) (and (load8 LEAVER 0) (call (load8 LEAVER 0) t g asked)))
 (def (closed t i r g to end static)
   (if (leaves t g 1) (goes-away t g) (closed-call t i r g to end static)))
 (def (goes-away t g) (deliver (load8 (root t) 16) (leaves t g 0)))

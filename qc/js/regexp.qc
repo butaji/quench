@@ -516,8 +516,7 @@
 
 (def (re-sub (s val) from n sl) val (if (and (= from 0) (= n sl)) s (str-part s from n)))
 (closed (js-re-make-array (arr-proto val) (str val) ng) val
-  (let (a (table-with-both HEAP (js-re-arr-layout) (+ ng 1)) list (list-of a) sl (str-len str) at (slot-here a 0) asks (asks-shapes? a))
-    (if (table? arr-proto) (meta-set a arr-proto))
+  (let (a (table-with-both HEAP (js-re-arr-layout) (+ ng 1)) list (list-of a) sl (str-len str) at (do (if (table? arr-proto) (meta-set a arr-proto)) (slot-here a 0)) asks (asks-shapes? a))
     (put-known a at asks 1 (int-word (re-cs 0)))
     (put-known a at asks 2 str)
     (put-known a at asks 3 (int-word (+ ng 1)))
@@ -536,10 +535,11 @@
         p (if pre pat is-re (js-re-source pat) (= pat 0) (str-text "") (js-text pat 0))
         fl (if made (load4 (+ (int prog) BYTES) 8) pre (js-integer prog) (re-flags-of (if (= flags 0) (if is-re (js-text (lua-index pat (name-of "flags")) 0) (str-text "")) (js-text flags 0))))
         code (if made prog (re-program-of p fl))
-        re (lua-table (js-re-layout) (val 0)) at (slot-here re 0) asks (asks-shapes? re))
-    (if (table? re-proto) (meta-set re re-proto))
+        text (re-flags-text fl) re (lua-table (js-re-layout) (val 0))
+        ;; Both may make others, and then the object moves: only now is it known where it lies.
+        at (do (if (table? re-proto) (meta-set re re-proto)) (slot-here re 0)) asks (asks-shapes? re))
     (put-known re at asks 1 p)
-    (put-known re at asks 2 (re-flags-text fl))
+    (put-known re at asks 2 text)
     (put-known re at asks 3 code)
     (put-known re at asks 4 (lua-bool (& fl RE-G)))
     (put-known re at asks 5 (lua-bool (& fl RE-I)))

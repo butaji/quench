@@ -35,7 +35,7 @@
 ;; An indexed store can extend the list, changing later bounds checks in the same loop.
 (def (indexed-store? f i) (= (row-op (row-at (fn-rows f) i)) lua-set-index))
 (def (list-once-ended? x) (let (e (example x)) (and (!= e NO-EXAMPLE) (call (load8 EXAMPLES 0) e) (table? (val e)) (list-says? (val e) EMPTIED))))
-(def (fraction-now? x)
+(ahead (fraction-now? x)
   (if (formed x) (= (made-b x) num-val) (= (being x) (of-form num-val)) 1 (load8 EXAMPLES 0) (let (e (example x)) (and (!= e NO-EXAMPLE) (float? (val e)))) 0))
 (def (exact-float-key? x)
   (and (formed x) (= (made-b x) num-val)

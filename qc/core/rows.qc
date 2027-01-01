@@ -16,7 +16,7 @@
 (def (pool-place r) (load4 r 4))   ; a and b together, low half first
 (def (row-place r) (+ (row-d r) (<< (row-b r) 16)))   ; a place in the same function: the number of a row
 ;; Start the function records on a 16 KiB boundary, above the common sizes and tags.
-(def FIRST-OWN 12544)
+(def FIRST-OWN 16640)
 (def NONE 65535)
 (def O-CONST 0) (def O-MOVE 1) (def O-IF 2) (def O-ELSE 3) (def O-END 4) (def O-LOOP 5) (def O-AGAIN 6) (def O-LEAVE 7) (def O-RET 8) (def O-CALL 9)
 (def O-ARGS 11) (def O-STORE8 23) (def O-LOADV 39) (def O-SITE 55) (def O-NUMBER 57) (def O-ROUND 58) (def GONE 63)

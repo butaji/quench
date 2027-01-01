@@ -19,11 +19,11 @@
         entries (own 0) used (image-table entries open after) table-size (if open (load4 (fn 1) 16))
         first (& (+ (- (if rules (load8 at 48) gap) memory) 15) -16) rest (if table-size (& (+ (- end after) 15) -16) 0)
         bytes (+ used first rest) code (code-base) vbase FILE-AT
-        from (if table-size data last)
-        end (pages (+ from table-size bytes)) pad (- end from table-size bytes)
-        lead (- (pages (+ used first)) used first) skip (if (and table-size (<= lead pad)) lead (& pad 15))
+        from (launch-at last data table-size bytes (+ used first)) end (pages (+ from table-size bytes)) pad (- end from table-size bytes)
+        ;; Keep the mapped rows aligned. Spend spare padding up front if it lets us release a whole page.
+        rows (+ from used first) lead (- (pages rows) rows) skip (if (and table-size (<= lead pad)) lead (& pad 15))
         entries-at (+ (- from header) skip)
-        release (if table-size (& (+ skip used first) (- 0 PAGE)) (- end data))
+        release (if table-size (- (& (+ skip rows) (- 0 PAGE)) data) (- end data))
         size (+ from pad 16) h (own size) start (+ h entry)
         d (- (+ h header) code))
     (clear-bytes h size)
