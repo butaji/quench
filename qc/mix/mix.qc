@@ -847,17 +847,7 @@
 (closed (slot-guessed c q l)
   (if (= (load8 q 0) ASKED-AGAIN) (believed-anew q (now-in c)))
   (granted-or-left c q l)
-  (if (not (load8 q 0))
-    (let (x (now-in c))
-      (do (store8 q 16 (being x))
-          (if (and (not (load8 PROVING 0)) (not (formed x)) (not (known x)) (= (kind x) VAL))
-            (let (g (certain (being x)))
-              (if g
-                (let (n (plain x g))
-                  (if n
-                    (let (v (as-form g (- n 1)))
-                      (do (if (and (formed v) (not (written-reg v))) (written-reg! v (+ x 1)))
-                          (note! c (+ v 1)))))))))))
+  (if (not (load8 q 0)) (store8 q 16 (being (now-in c)))
     (let (x (now-in c) g (load8 q 40) n (if (> g 0) (plain x g) 0))
       (if (and (> g 0) (not n)) (believe q -1 LOWEST HIGHEST))
       (let (y (if n (- n 1) (written-as x VAL)) j (fresh-register (if n (plain-kind g) VAL) 4))
