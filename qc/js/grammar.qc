@@ -7,7 +7,7 @@
   ("<<" 8 8 lua-shl) (">>" 8 8 lua-shr) (">>>" 8 8 js-ushr) ("+" 10 10 lua-add) ("-" 10 10 lua-sub) ("*" 11 11 lua-mul) ("/" 11 11 lua-div) ("%" 11 11 lua-mod)
   ("=" 0 WRITES-TO 0) ("+=" 0 WRITES-TO lua-add) ("-=" 0 WRITES-TO lua-sub) ("*=" 0 WRITES-TO lua-mul) ("/=" 0 WRITES-TO lua-div) ("%=" 0 WRITES-TO lua-mod)
   ("&=" 0 WRITES-TO lua-band) ("|=" 0 WRITES-TO lua-bor) ("^=" 0 WRITES-TO lua-bxor) ("<<=" 0 WRITES-TO lua-shl) (">>=" 0 WRITES-TO lua-shr)
-  (">>>=" 0 WRITES-TO js-ushr) ("++" 0 STEPS-BY lua-add) ("--" 0 STEPS-BY lua-sub) "!" "~" "?" ":")
+  (">>>=" 0 WRITES-TO js-ushr) ("++" 0 STEPS-BY lua-add) ("--" 0 STEPS-BY lua-sub) "!" "~" "?" ":" "=>")
 
 ;; A program is JavaScript by how the name of its file ends.
 (def JS-MODULE 2)
@@ -38,7 +38,10 @@
 
 ;; EXPRESSIONS
 (rule (js:expression power test)
-  (deeper 1) (= first (token-now)) (= name (name-seen)) (js:prefix) (js:rest power test first name) (deeper -1))
+  (deeper 1)
+  (or ((when (js-arrow? power)) (js:arrow))
+      ((= first (token-now)) (= name (name-seen)) (js:prefix) (js:rest power test first name)))
+  (deeper -1))
 (rule (js:rest power test first name)
   (js:operators power test first)
   (maybe (when (loosest? power)) (or ("?" (js:choice)) ((when (assigns?)) (js:update name)))))
@@ -123,10 +126,19 @@
        (or ("," (js:fields t)) ((fields-counted t 1))))))
 
 ;; FUNCTIONS
-(rule (js:function method line)
-  "(" (= from (parameters-begin 1)) (maybe (sees "<name>") (js:names-taken from)) ")" (= at (body-seen)) "{" (= n (parameters-over from 0 at))
-  (= outer (js-directives)) (js-receiver at) (functions-made) (js:block) (js-strict-over outer) (closes "}" line) n)
-(rule (js:names-taken from) (new-parameter "<name>" from) (maybe "," (js:names-taken from)))
+(rule (js:arrow) (function-seen (function-read js:function 1 -1 0)))
+(rule (js:function arrow line)
+  (= from (js-parameters arrow))
+  (or ("(" (maybe (sees "<name>") (js:names-taken from arrow)) ")")
+      ((if arrow) (new-parameter "<name>" from arrow)) ((unexpected)))
+  (maybe (if arrow) "=>")
+  (or ((sees "{") (= at (body-seen)) "{" (= n (parameters-over from 0 at))
+       (= outer (js-directives)) (or ((if arrow) (js-arrow-strict from)) ((js-receiver at))) (functions-made)
+       (js:block) (js-strict-over outer) (closes "}" line) n)
+      ((if arrow) (js-arrow-strict from) (= n (parameters-over from 0 -1)) (= mark (free)) (js:expression 0 0) (returns mark (one-value)) n)
+      ((unexpected))))
+(rule (js:names-taken from arrow)
+  (new-parameter "<name>" from arrow) (maybe "," (maybe (sees "<name>") (js:names-taken from arrow))))
 ;; A block that may be left by an error is a function of its own.
 (rule (js:part method line)
   (= at (body-seen)) "{" (part-begins at) (functions-made) (js:block) (closes "}" line) 1)
@@ -163,6 +175,7 @@
   (or ((sees "++" "--") (js:step-first))
       ("new" (js:new))
       ((sees "delete" "void" "typeof" "!" "-" "+" "~" "<number>" "<string>" "[" "/" "/=") (js:expression 0 0) (one-value))
+      ((when (js-arrow? 0)) (js:arrow) (one-value))
       ((js:plain-statement)))
   (maybe "," (registers-back) (js:expressions)))
 (rule (js:plain-statement)
