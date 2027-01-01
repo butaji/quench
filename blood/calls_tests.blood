@@ -13,3 +13,14 @@ test "pending cleanup keeps a call inside the protected scope" {
         assert evaluate(src,false,true)? == "called\nclosed\n3\n"
     }
 }
+
+test "protected calls preserve arbitrary errors across handlers and cleanup" {
+    provide { Native, std.Unsafe } {
+        let src = "local err={x=21} local function raise(v) error(v,0) end local ok,x=pcall(raise,err) print(ok,x==err) print(pcall(raise,nil)) print(xpcall(function(x,y) return x,nil,y end,raise,3,7)) print(xpcall(raise,function(x) collectgarbage() return x.x*2 end,err)) print(xpcall(raise,raise,err))"
+        let close = "local err={} local function f() local x <close> = setmetatable({},{__close=function(self,msg) print(msg==err) end}) error(err,0) end local a,b=pcall(f) print(a,b==err)"
+        for planned in [false,true] {
+            assert evaluate(src,false,planned,planned)? == "false\ttrue\nfalse\tnil\ntrue\t3\tnil\t7\nfalse\t42\nfalse\terror in error handling\n"
+            assert evaluate(close,false,planned,planned)? == "true\nfalse\ttrue\n"
+        }
+    }
+}

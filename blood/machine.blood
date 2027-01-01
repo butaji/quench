@@ -343,6 +343,7 @@ fn invoke_raw(mut m: VM, mut p: Program, count: u64) -> V needs { Native, std.Un
         if !m.js && m.pool.ids.keys_view()[id] == "upvaluejoin" { return m.debug_cell(p,base+1,count,true)? }
         if !m.js && m.pool.ids.keys_view()[id] == "gsub" { return lua_gsub(mut m,mut p,base+1,count)? }
         if !m.js && m.pool.ids.keys_view()[id] == "load" && count >= 1 { return m.loaded(mut p,base+1,count)? }
+        if !m.js && m.pool.ids.keys_view()[id] == "xpcall" { return extended_call(mut m,mut p,base,count)? }
         if !m.js && m.pool.ids.keys_view()[id] == "pcall" && count > 0 { return protected_call(mut m,mut p,base,count) }
         if m.js && count == 3 && m.pool.ids.keys_view()[id] == "apply" {
             let args = object(m.pop())?
@@ -431,7 +432,7 @@ fn protected_call(mut m: VM,mut p: Program,base: u64,count: u64) -> V needs { Na
     m.stack[base] = .Bool(result.is_ok())
     if result is .Err(err) {
         m.stack.truncate(base+1)
-        let msg = intern(mut m.pool,err.message)
+        let msg = err.value(mut m.pool)
         m.stack.push(msg)
         return .Results(2)
     }

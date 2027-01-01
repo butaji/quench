@@ -45,3 +45,25 @@ fn VM.call_method(mut m: VM,base: u64) fails { Fault } {
     }
     m.stack[base] = method
 }
+
+// Root the error handler below the protected result span, including when
+// the callee tail-transfers to another function or triggers collection.
+fn extended_call(mut m: VM,mut p: Program,base: u64,count: u64) -> V needs { Native, std.Unsafe } fails { Fault } {
+    if count < 2 || !(m.stack[base+2] is .Closure(_,_) | .Host(_) | .Matcher(_)) {
+        fail Fault { message: "error handler must be a function" }
+    }
+    let function = m.stack[base+1]
+    m.stack[base] = m.stack[base+2]
+    m.stack[base+2] = function
+    let result = protected_call(mut m,mut p,base+1,count-1)
+    if m.stack[base+1] == .Bool(true) { return result }
+    let cause = m.pop()
+    let handler = m.stack[base]
+    m.stack.push(handler)
+    m.stack.push(cause)
+    let handled = try call_value(mut m,mut p,1)
+    m.stack.truncate(base+2)
+    let value = if handled is .Ok(v) { v } else { intern(mut m.pool,"error in error handling") }
+    m.stack.push(value)
+    .Results(2)
+}

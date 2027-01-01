@@ -2,10 +2,10 @@ namespace quench
 
 @derive(Copy,Eq)
 enum Guest { Lua, Js, Both }
-const BUILTINS: [(str,Guest); 43] = [
+const BUILTINS: [(str,Guest); 44] = [
     ("arg",.Both),("print",.Both),("tonumber",.Lua),("error",.Lua),("assert",.Lua),
     ("setmetatable",.Lua),("math",.Lua),("_VERSION",.Lua),("bit",.Lua),("bit32",.Lua),
-    ("load",.Lua),("pcall",.Lua),("io",.Lua),("tostring",.Lua),("console",.Js),("window",.Js),
+    ("load",.Lua),("pcall",.Lua),("xpcall",.Lua),("io",.Lua),("tostring",.Lua),("console",.Js),("window",.Js),
     ("Math",.Js),("undefined",.Js),("Error",.Js),("String",.Js),("Object",.Js),("alert",.Js),
     ("RegExp",.Js),("Date",.Js),("parseInt",.Js),("this",.Js),("Array",.Js),
     ("select",.Lua),("table",.Lua),("next",.Lua),("pairs",.Lua),("ipairs",.Lua),
@@ -84,6 +84,9 @@ fn VM.host(mut m: VM, id: u64, base: u64, count: u64) -> V fails { Fault } {
         "setmetatable" if count >= 2 => m.set_meta(a,b)?,
         "getmetatable" if count >= 1 => m.get_meta(a),
         "assert" if truth(a,m.js,m.pool) => .Results(count),
+        "assert" if count < 2 => fail Fault { message: "assertion failed!" },
+        "assert" => fail Fault { message: render(m.pool,b),payload: .Some(b) },
+        "error" => fail Fault { message: render(m.pool,a),payload: .Some(a) },
         _ => fail Fault { message: render(m.pool,a) }
     }
 }
@@ -247,7 +250,7 @@ fn VM.loaded(mut m: VM,mut p: Program,base: u64,count: u64) -> V needs { Native,
     if source is .Host(_) | .Closure(_,_) {
         let result = try m.read_chunk(mut p,source)
         if result is .Err(e) {
-            let message = intern(mut m.pool,e.message)
+            let message = e.value(mut m.pool)
             return m.load_error(end,message)
         }
         if result is .Ok(key) { id = key }

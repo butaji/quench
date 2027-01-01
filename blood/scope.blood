@@ -46,7 +46,7 @@ fn protected_scope(mut m: VM,mut p: Program,frame: u64,slot: u64,start: u64,end:
         let cause = V.Nil
         if result is .Err(err) {
             m.stack.truncate(depth)
-            cause = intern(mut m.pool,err.message)
+            cause = err.value(mut m.pool)
         }
         if result is .Ok(v) { m.stack.push(v) }
         let method = m.metamethod(obj,"__close")
