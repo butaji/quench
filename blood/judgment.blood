@@ -4,12 +4,12 @@ namespace quench
 // values, symbolic inputs and already-specialized nested expressions.
 @derive(Copy, Eq, Show)
 enum Judgment {
-    Reject, Frame, Address(u64), Operator(u64), Value(u64),
+    Reject, Frame, Address(u64), Operator(u64), Prefix(u64), Value(u64), UnaryValue(u64,u64),
     Arguments(u64,u64), Expression(u64,u64,u64), NestedArguments, Nested
 }
 
 fn Judgment.scalar(j: Judgment) -> bool {
-    j is .Value(_) | .Expression(_,_,_) | .Nested
+    j is .Value(_) | .UnaryValue(_,_) | .Expression(_,_,_) | .Nested
 }
 
 fn infer(form: Form,x: Judgment,y: Judgment) -> Judgment {
@@ -17,6 +17,10 @@ fn infer(form: Form,x: Judgment,y: Judgment) -> Judgment {
     if form == .Pair && x.scalar() && y.scalar() {
         if x is .Value(a) && y is .Value(b) { return .Arguments(a,b) }
         return .NestedArguments
+    }
+    if form == .Compute && x is .Prefix(op) && y.scalar() {
+        if y is .Value(v) { return .UnaryValue(op,v) }
+        return .Nested
     }
     if form == .Compute && x is .Operator(op) {
         if y is .Arguments(a,b) { return .Expression(op,a,b) }
@@ -32,7 +36,9 @@ fn Staging.judge(a: Staging,i: u64) -> Judgment {
         .Early => .Frame,
         .Quote if t.left < i => match a.terms[t.left].form {
             .Input(.Operation) | .Operator(_) => .Operator(t.left),
-            .Input(_) => .Address(t.left),
+            .Input(.UnaryOp) | .Prefix(_) => .Prefix(t.left),
+            .Input(.X) | .Input(.Y) => .Value(t.left),
+            .Input(.First) | .Input(.Second) => .Address(t.left),
             .Value(_) => .Value(t.left),
             .Operand(e) if e.producer() && !(e is .Known(_)) => .Address(t.left),
             _ => .Reject

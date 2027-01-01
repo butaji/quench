@@ -142,6 +142,15 @@ fn origin(code: Vec<Op>,floor: u64,at: u64,index: u64) -> Evidence {
     if i == floor { .Read(wanted) } else { .Blocked }
 }
 
+fn Program.refine_unary(mut p: Program,flow: Flow,end: u64,op: Op) -> bool {
+    if end == flow.start { return false }
+    let .Some(x) = flow.number_fact(p.code,end-1,p.code[end-1]) else { return false }
+    let kind = if op is .Negate { Unary.Negate } else { Unary.Complement }
+    let .Ok(v) = try fold_unary(kind,x,p.js) else { return false }
+    p.code[end-1] = .Push(v)
+    true
+}
+
 // Each discharged expression becomes one new producer, immediately
 // available to its parent or a later assignment. No repeated whole pass.
 fn Program.refine(mut p: Program,flow: Flow,end: u64,op: Binary) -> bool {
@@ -150,7 +159,7 @@ fn Program.refine(mut p: Program,flow: Flow,end: u64,op: Binary) -> bool {
     let left = flow.number_fact(p.code,start,p.code[start])
     let right = flow.number_fact(p.code,start,p.code[start+1])
     if left is .Some(a) && right is .Some(b) {
-        let .Ok(v) = try calculate(mut p.strings,p.js,op,a,b) else { return false }
+        let .Ok(v) = try fold_binary(mut p.strings,p.js,op,a,b) else { return false }
         p.code[start] = .Push(v)
         return true
     }

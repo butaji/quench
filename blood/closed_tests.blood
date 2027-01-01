@@ -1,0 +1,86 @@
+namespace quench
+
+test "closed numeric ports are values and cannot introduce a frame read" {
+    let a = Staging {}
+    let language = Interpreter { term: a.interpreter() }
+    let p = a.projections(language)
+    let value = a.add(.Input(.X))
+    let q = a.add(.Quote,value)
+    let frame = a.add(.Early)
+    let invalid = a.add(.Resolve,q,frame)
+    assert a.judge(invalid) == .Reject
+    let prefix = a.add(.Input(.UnaryOp),value)
+    let code = a.checked(p,prefix)
+    assert a.judge(code.term) == .UnaryValue(prefix,value)
+    let address = a.add(.Input(.First))
+    let raw = a.add(.Quote,address)
+    let malformed = a.add(.Compute,a.terms[code.term].left,raw)
+    assert a.judge(malformed) == .Reject
+}
+
+test "typed prefix residuals restage inside a dynamic expression" {
+    let a = Staging {}
+    let language = Interpreter { term: a.interpreter() }
+    let p = a.projections(language)
+    let frame = a.add(.Frame)
+    a.vm.frames.push(Frame { parent: 0,locals: [.Num(7)] })
+    let x = a.add(.Operand(.Read(0)))
+    let y = a.add(.Prefix(.Negate),x)
+    let z = a.add(.Prefix(.Complement),y)
+    let source = a.add(.Operator(.Mul),z,x)
+    let residual = a.checked(p,source)
+    assert a.judge(residual.term) == .Nested
+    let direct = a.bind(language.term,source,frame)
+    let result = a.bind(residual.term,frame)
+    assert a.terms[direct].form == .Value(.Num(42))
+    assert a.terms[direct] == a.terms[result]
+    a.vm.frames[0].locals[0] = .Num(8)
+    let again = a.bind(residual.term,frame)
+    assert a.terms[again].form == .Value(.Num(56))
+}
+
+test "generated folds match the checked interpreter including faults and zero signs" {
+    let a = Staging {}
+    let language = Interpreter { term: a.interpreter() }
+    let p = a.projections(language)
+    let frame = a.add(.Frame)
+    let mark = a.terms.len()
+    let pool = Pool {}
+    let pairs: Vec<(V,V)> = [(.Num(7),.Num(3)),(.Num(-1),.Num(0)),(.Num(9223372036854775807),.Num(1)),(.Num(9007199254740993),real(9007199254740992.0)),(real(-0.0),real(2.0))]
+    for js in [false,true] {
+        a.vm.js = js
+        for rule in INFIX {
+            let .Calc(op) = rule.3 else { continue }
+            if op == .Cat { continue }
+            for pair in pairs {
+                let x = a.add(.Value(pair.0))
+                let y = a.add(.Value(pair.1))
+                let input = a.add(.Operator(op),x,y)
+                let code = a.checked(p,input)
+                let b = StageBinding { root: code.term, early: frame, start: frame, late: 0 }
+                let expected = try a.eval(b,code.term)
+                let actual = try fold_binary(mut pool,js,op,pair.0,pair.1)
+                if expected is .Ok(i) {
+                    let .Ok(v) = actual else { assert false; return }
+                    assert a.terms[i].form == .Value(v)
+                } else { assert actual is .Err(_) }
+                a.terms.truncate(mark)
+            }
+        }
+    }
+}
+
+test "GPC folds unary numeric copies and keeps uncertain operations dynamic" {
+    provide { Native, std.Unsafe } {
+        for js in [false,true] {
+            let src = if js { "var n=7;var x=n;n=8;print((-x)*(-6));" }
+                      else { "local n=7 local x=n n=8 print((~-x)*7)" }
+            let p = compile(src.clone(),js)?
+            assert contains_answer(p)
+            for op in p.code { assert !(op is .Negate | .Complement) }
+            for mode in [false,true] { assert evaluate(src,js,mode,mode)? == "42\n" }
+        }
+        let src = "local x=1.5 local function f() return ~x end print((pcall(f))) local t=setmetatable({}, {__unm=function() return 42 end}) print(-t)"
+        for mode in [false,true] { assert evaluate(src,false,mode,mode)? == "false\n42\n" }
+    }
+}

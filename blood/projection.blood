@@ -9,6 +9,12 @@ fn Specializer.project(mut t: Specializer,op: Binary,x: Evidence,y: Evidence) ->
     t.reference.lower_pair(op,x,y)
 }
 
+fn fold_binary(mut pool: Pool,js: bool,op: Binary,x: V,y: V) -> V fails { Fault } {
+    calculate(mut pool,js,op,x,y)?
+}
+
+fn fold_unary(op: Unary,x: V,js: bool) -> V fails { Fault } { numeric_unary(op,x,js)? }
+
 fn roots(root: Roots) -> u64 { root_mask(root) }
 
 fn builtin_slot(name: str,js: bool) -> Option<(u64,u64)> {

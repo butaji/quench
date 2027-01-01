@@ -65,14 +65,18 @@ test "missing proofs and derived relations cannot enter residual code as address
 test "symbolic projection follows the interpreter's operand order" {
     let a = Staging {}
     let language = Interpreter { term: a.interpreter() }
-    assert a.projector(language) == "bind_definition(op,x,y)"
+    let forward = a.projections(language)
+    assert a.projector(forward,false) == "bind_definition(op,x,y)"
+    assert a.projector(forward,true) == "calculate(mut pool,js,op,x,y)?"
     let branch = language.term
     while a.terms[branch].form != .Case(.Operator) { branch = a.terms[branch].right }
     let compute = a.terms[branch].left
     let pair = a.terms[a.terms[compute].right]
     let reverse = a.add(.Pair,pair.right,pair.left)
     a.terms[compute].right = reverse
-    assert a.projector(language) == "bind_definition(op,y,x)"
+    let backward = a.projections(language)
+    assert a.projector(backward,false) == "bind_definition(op,y,x)"
+    assert a.projector(backward,true) == "calculate(mut pool,js,op,y,x)?"
 }
 
 test "deep typed arithmetic closes under all three projections and restaging" {

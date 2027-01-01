@@ -110,7 +110,7 @@ enum Infix { Calc(Binary), Short(bool), Has, Instance }
 fn Parser.combine(mut r: Parser, start: u64, op: Binary) {
     let end = r.p.code.len()
     if end == start + 2 && r.p.code[start] is .Push(a) && r.p.code[start+1] is .Push(b) {
-        if (try calculate(mut r.p.strings,r.p.js,op,a,b)) is .Ok(v) {
+        if (try fold_binary(mut r.p.strings,r.p.js,op,a,b)) is .Ok(v) {
             let _ = try r.p.code.pop()
             r.p.code[start] = .Push(v)
             return

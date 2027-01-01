@@ -148,26 +148,42 @@ fn compile_blood(dir: str,binary: str) needs { std.sys.Process, std.sys.Stdio } 
 // are known. The checked residual supplies all three arguments.
 fn Staging.port(a: Staging,i: u64) -> str {
     let .Input(p) = a.terms[i].form else { assert false; return "" }
-    match p { .Operation => "op", .First => "x", .Second => "y" }
+    match p { .Operation | .UnaryOp => "op", .First | .X => "x", .Second | .Y => "y" }
 }
 
-fn Staging.projector(mut a: Staging,language: Interpreter) -> str {
-    let compiler = a.projections(language)
-    let l = a.add(.Input(.First))
-    let r = a.add(.Input(.Second))
+fn Staging.projector(mut a: Staging,compiler: Projections,closed: bool) -> str {
+    let l = a.add(.Input(if closed { Port.X } else { Port.First }))
+    let r = a.add(.Input(if closed { Port.Y } else { Port.Second }))
     let input = a.add(.Input(.Operation),l,r)
     let result = a.checked(compiler,input)
     let .Expression(op,x,y) = a.judge(result.term) else { assert false; return "" }
-    "bind_definition(${a.port(op)},${a.port(x)},${a.port(y)})"
+    assert op == input && (x == l || x == r) && (y == l || y == r)
+    let args = "${a.port(op)},${a.port(x)},${a.port(y)}"
+    if closed { return "calculate(mut pool,js,$args)?" }
+    "bind_definition($args)"
+}
+
+fn Staging.unary_projector(mut a: Staging,compiler: Projections) -> str {
+    let arg = a.add(.Input(.X))
+    let input = a.add(.Input(.UnaryOp),arg)
+    let result = a.checked(compiler,input)
+    let .UnaryValue(op,x) = a.judge(result.term) else { assert false; return "" }
+    assert op == input && x == arg
+    "numeric_unary(${a.port(op)},${a.port(x)},js)?"
 }
 
 fn projection_source() -> str {
     let a = Staging {}
     let language = Interpreter { term: a.interpreter() }
-    let body = a.projector(language)
+    let compiler = a.projections(language)
+    let body = a.projector(compiler,false)
+    let closed = a.projector(compiler,true)
+    let unary = a.unary_projector(compiler)
     let out = "namespace quench\nstruct Specializer {}\nfn specializer() -> Specializer { Specializer {} }\n"
     out.push("fn Specializer.project(mut t: Specializer,op: Binary,x: Evidence,y: Evidence) -> Option<Definition> {\n")
     out.push("    $body\n}\n")
+    out.push("fn fold_binary(mut pool: Pool,js: bool,op: Binary,x: V,y: V) -> V fails { Fault } { $closed }\n")
+    out.push("fn fold_unary(op: Unary,x: V,js: bool) -> V fails { Fault } { $unary }\n")
     out
 }
 

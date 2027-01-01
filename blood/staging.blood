@@ -4,24 +4,25 @@ namespace quench
 // late descents the dynamic tree. Binding the early tree leaves a unary
 // fold whose early input is the remaining tree. Quotation stops traversal.
 @derive(Copy, Eq, Show)
-enum Head { Symbol(u64), Literal, Early, Late, Quote, Left, Right, LaterLeft, LaterRight, Case, LaterCase, Payload, Operand, Operator, Pair, Resolve, Primitive }
+enum Head { Symbol(u64), Literal, Early, Late, Quote, Left, Right, LaterLeft, LaterRight, Case, LaterCase, Payload, Operand, Operator, Prefix, Pair, Resolve, Primitive }
 
 // Open syntax carries a typed port, never a sample guest payload.
 // The interpreter can inspect a port's head and quote its provenance.
 @derive(Copy, Eq, Show)
-enum Port { Operation, First, Second }
+enum Port { Operation, First, Second, UnaryOp, X, Y }
 
 @derive(Copy, Eq, Show)
 enum Form {
     Input(Port), Symbol(u64),
     Early, Late, Quote, Left, Right, LaterLeft, LaterRight, Case(Head), LaterCase,
     Pair, Graft, Resolve, Compute, Payload,
-    Operand(Evidence), Operator(Binary), Frame, Value(V)
+    Operand(Evidence), Operator(Binary), Prefix(Unary), Frame, Value(V)
 }
 
 fn head(f: Form) -> Head {
     match f {
-        .Input(.Operation) => .Operator, .Input(_) => .Operand,
+        .Input(.Operation) => .Operator, .Input(.First) | .Input(.Second) => .Operand,
+        .Input(.X) | .Input(.Y) => .Literal, .Input(.UnaryOp) | .Prefix(_) => .Prefix,
         .Symbol(k) => .Symbol(k), .Value(_) => .Literal,
         .Early => .Early, .Late => .Late, .Quote => .Quote,
         .Left => .Left, .Right => .Right, .LaterLeft => .LaterLeft,
@@ -85,6 +86,7 @@ fn Staging.interpreter(mut a: Staging) -> u64 {
     let r = a.add(.Right)
     let pair = a.add(.Pair,l,r)
     let read = a.add(.Resolve,s,d)
+    let unary = a.add(.Compute,s,l)
     let op = a.add(.Compute,s,pair)
     // Typed residuals also belong to the input language. Payload extracts
     // a static quotation, so its residual is that same quotation.
@@ -95,6 +97,7 @@ fn Staging.interpreter(mut a: Staging) -> u64 {
     p = a.add(.Case(.Pair),pair,p)
     p = a.add(.Case(.Quote),payload,p)
     p = a.add(.Case(.Early),d,p)
+    p = a.add(.Case(.Prefix),unary,p)
     p = a.add(.Case(.Operator),op,p)
     p = a.add(.Case(.Operand),read,p)
     a.add(.Case(.Literal),s,p)
@@ -142,6 +145,11 @@ fn Staging.apply(mut a: Staging,f: Form,x: u64,y: u64) -> u64 fails { Fault } {
             a.add(.Value(value))
         },
         .Compute => {
+            if arg is .Prefix(kind) {
+                let .Value(v) = pair.form else { fail Fault { message: "expected unary value" } }
+                let result = numeric_unary(kind,v,a.vm.js)?
+                return a.add(.Value(result))
+            }
             let .Operator(op) = arg else { fail Fault { message: "expected operator" } }
             let .Value(l) = a.terms[pair.left].form else { fail Fault { message: "expected left value" } }
             let .Value(r) = a.terms[pair.right].form else { fail Fault { message: "expected right value" } }
@@ -243,7 +251,7 @@ fn Staging.same_code(a: Staging,x: u64,y: u64) -> bool {
     let q = a.terms[y]
     if p.form != q.form { return false }
     match p.form {
-        .Quote => a.same_code(p.left,q.left),
+        .Quote | .Prefix(_) | .Input(.UnaryOp) => a.same_code(p.left,q.left),
         .Resolve | .Compute | .Pair | .Case(_) | .LaterCase | .Graft | .Operator(_) | .Input(.Operation) =>
             a.same_code(p.left,q.left) && a.same_code(p.right,q.right),
         _ => true

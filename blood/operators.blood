@@ -65,6 +65,16 @@ fn negate_numeric(v: V,js: bool) -> V {
     .Num(integer_op(.Sub,0,n))
 }
 
+@derive(Copy, Eq, Show)
+enum Unary { Negate, Complement }
+
+fn numeric_unary(op: Unary,v: V,js: bool) -> V fails { Fault } {
+    match op {
+        .Negate => negate_numeric(v,js),
+        .Complement => .Num(number(v)? ^ -1)
+    }
+}
+
 fn VM.unary(mut m: VM,mut p: Program,op: Op) needs { Native, std.Unsafe } fails { Fault } {
     let value = m.pop()
     let name = match op { .Negate => "__unm", .Complement => "__bnot", _ => "__len" }
@@ -81,10 +91,10 @@ fn VM.unary(mut m: VM,mut p: Program,op: Op) needs { Native, std.Unsafe } fails 
     }
     let result = match op {
         .Len => V.Num(m.raw_length(value)?.to_i64()),
-        .Complement => V.Num(number(value)? ^ -1),
+        .Complement => numeric_unary(.Complement,value,m.js)?,
         .Negate => {
             let v = if !m.js && value is .Text(i) { numeric_text(m.pool.text(i)) } else { value }
-            if numeric(v) { negate_numeric(v,m.js) }
+            if numeric(v) { numeric_unary(.Negate,v,m.js)? }
             else { real(-(if m.js { js_float(m.pool,v)? } else { as_float(v)? })) }
         },
         _ => { assert false; return }

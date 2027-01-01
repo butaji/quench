@@ -116,8 +116,7 @@ fn Program.compact(mut p: Program,joins: Vec<Entry>,mut at: Vec<u64>) -> u64 {
         if joins[read] != .Interior { flow.enter(p.code,joins[read],read,write) }
         let site = at[read]
         at[read] = write
-        if p.code[read] is .Negate && write > flow.start && p.code[write-1] is .Push(v) && numeric(v) {
-            p.code[write-1] = .Push(negate_numeric(v,p.js))
+        if p.code[read] is .Negate | .Complement && p.refine_unary(flow,write,p.code[read]) {
             read += 1
             continue
         }
