@@ -2023,8 +2023,8 @@
 (def ALL-ROUNDS -2)
 (def BEFORE-VISITS BEFORE-REGS)  ; ALL-ROUNDS has no loop registers. real-loop skips it.
 (def (all-rounds t place from to until end)
-  ;; One that fails is remembered with the room that it had, in powers of two: what was too much for the rest that a loop around it had left may fit elsewhere.
-  (let (most (if (and (load8 t 40) (load8 WITNESS 0)) MOST-LOOP-ROWS MOST-ROUND) room (- (load8 LIMIT 0) (load8 WORK 0))
+  ;; One that fails is remembered with the room that it had, in powers of two: what was too much for the rest that a loop around it had left may fit elsewhere. Registers are room too: a row takes one.
+  (let (most (if (and (load8 t 40) (load8 WITNESS 0)) MOST-LOOP-ROWS MOST-ROUND) room (min (- (load8 LIMIT 0) (load8 WORK 0)) (- MOST-INLINE-REGISTERS (load8 REGISTERS 0)))
         key (call-key t (+ place 1) (bits-of (max (min room most) 0))))
     (and (< (load8 REGISTERS 0) MOST-INLINE-REGISTERS) (!= (load8 (closed-at key) 0) key) (rounds-from t place from to until end key most))))
 (closed (rounds-from t place from to until end key most)
@@ -2039,7 +2039,7 @@
     (next-round t l)
     (store8 LIMIT 0 limit) (store8 LOOPS 0 outer)
     (if (load8 TOO-MANY 0)
-        (do (store8 TOO-MANY 0 0) (never-again key) (rewind arrived mark before work registers pool) (undo-in SAID SAID-AT learned) (store8 SPACE-AT 0 at)
+        (do (store8 TOO-MANY 0 0) (store8 (closed-at key) 0 key) (rewind arrived mark before work registers pool) (undo-in SAID SAID-AT learned) (store8 SPACE-AT 0 at)
             (store8 BELIEFS 0 beliefs) (store8 BELIEF-AT 0 belief-at) (store8 GOAL 0 goal) (store8 UNPARTED 0 unparted) (moves-on unparted) 0)
       (do (go-on k t (+ to 1) until end) 1))))
 (def (next-round t l)
@@ -2329,8 +2329,6 @@
 ;; One that is forgotten is tried again, with all that it tries in turn: a small program took 25 s to build when two shared a place. So each has eight places.
 (def (closed-at key)
   (rec go (n 0) (let (at (+ KEPT-CLOSED (<< (& (+ key n) (- MANY-CLOSED 1)) 3)) k (load8 at 0)) (if (or (= k 0) (= k key) (= n 7)) at (go (+ n 1))))))
-;; What failed while registers ran out says nothing of the next time.
-(def (never-again key) (if (< (load8 REGISTERS 0) MOST-INLINE-REGISTERS) (store8 (closed-at key) 0 key)))
 ;; NEEDED: the witness gives 1 for an operation that the facts say more of than the one in the runtime can know. That one, and what it calls until the
 ;; language has been asked for it, has to be opened: if there is no room left for it, then there is none for what is open around it.
 (room NEEDED 8)
@@ -2400,7 +2398,7 @@
           (if (and needed (not (load8 TOO-MANY 0))) (note! NEEDED 0))
           (if (and (or static needed) (load8 TOO-MANY 0)) 0
               (load8 TOO-MANY 0)
-              (do (store8 TOO-MANY 0 0) (store8 GOAL 0 goal) (never-again key) (rewind arrived mark before work registers pool)
+              (do (store8 TOO-MANY 0 0) (store8 GOAL 0 goal) (store8 (closed-at key) 0 key) (rewind arrived mark before work registers pool)
                   (store8 LOOPS 0 loops) (store8 BELIEFS 0 beliefs) (store8 BELIEF-AT 0 belief-at) (store8 SPACE-AT 0 at) (store8 UNPARTED 0 unparted) (moves-on unparted)
                   (closed t i r g to end static))
             (or parts (= asks 1)) 0

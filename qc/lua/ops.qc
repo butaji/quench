@@ -140,7 +140,7 @@
     (js-object? a) (if (js-object? b) (= a b) (js-eq-other (js-element-text a) b))
     (js-object? b) (js-eq-other a (js-element-text b))
     (and (str? a) (str? b)) (str-same a b)
-    (f= (js-float a) (js-float b))))
+    (f= (js-no-number a) (js-no-number b))))
 ;; It has no metatable, or one that only says where to look on.
 (def (plain-meta? (t val)) (let (m (meta-of t)) (or (= m 0) (= (meta-word m) (load8 INDEX-ONLY 0)))))
 (rare (tables-equal (a val) (b val))
