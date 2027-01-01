@@ -170,14 +170,6 @@
   (if (as-number? known) (number-at t known)
     (< known -1) (bool-list-get t k known)
     (or-missed t k (if known (field-at t k known) (val 0)))))
-(rare (el-other (list val) i) val (at list (+ i 1)))
-(def (el-typed (t val) (list val) i) val
-  (let (want (if JS (facts-say F-EL-SHAPE (val 0) t) 0))
-    (if (and (> want 0) (< want EL-ANY))
-      (if (= (load2 list 6) want)
-        (told (+ (<< want 8) 3) (at list (+ i 1)) list)
-        (el-other list i))
-      (told (under-key ELEMENT) (at list (+ i 1)) t))))
 (def (lua-index (t val) (k val)) val
   (if (not (table? t))
     (if (and JS (not (int? k)) (str? t) (= k (js-length))) (int-word (str-len t))
@@ -185,7 +177,7 @@
     (let (known (facts-say F-PLACE k t))
       (if (!= known -1) (index-known t k known)
         (int? k) (let (i (list-index k) list (list-of t))
-                   (or-missed t k (if (u< i (list-count-known t list)) (el-typed t list i) (beside t i))))
+                   (or-missed t k (if (u< i (list-count-known t list)) (told (under-key ELEMENT) (at list (+ i 1)) t) (beside t i))))
         (index-non-int t k)))))
 ;; A name remembers shared layouts only. Slot numbers fit in two bytes (MOST-SHARED).
 ;; Direct layout at 8, slot at 16. Inherited layout at 24, class at 18, method cell at 32.

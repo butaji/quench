@@ -1579,7 +1579,7 @@
         (let (k (lo v) w (load8 BEHIND-ONE (<< k 3))) (if (= k 0) (const w INT) (settled w INT)))
         (const (methods-behind (seen-what base) (key-in v)) INT))
     (= what F-BEHELD) (beheld (seen-what base) v)
-    (or (= what F-USUAL) (= what F-TURN) (= what F-ALL-KINDS) (= what F-EL-SHAPE)) (const 0 INT)
+    (or (= what F-USUAL) (= what F-TURN) (= what F-ALL-KINDS)) (const 0 INT)
     ;; What the whole program knows of the object that a function is called for holds as well where it is opened.
     (= what F-ALIAS)
       (let (p (gets (lo v) 1))

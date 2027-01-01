@@ -91,8 +91,7 @@
 (def (list-set (t val) (l val)) (do (kept-from t) (store8 t 16 l)))   ; another list for a table that may be older
 ;; More than a page is cleared in wide pieces. That is a call, behind which less is known, so it has to be worth it.
 (def (new-list-at at n) val
-  (let (bytes (+ 16 (<< n 3)) r (if (> bytes 4096) (allocate-wide K-ARRAY at 2 bytes 8) (object-in K-ARRAY at 2 bytes)))
-    (do (if (and JS (= (load8 (loadv ROOTS R-EMPTY) 72) -1)) (store2 r 6 EL-ANY)) r)))
+  (let (bytes (+ 16 (<< n 3))) (if (> bytes 4096) (allocate-wide K-ARRAY at 2 bytes 8) (object-in K-ARRAY at 2 bytes))))
 (rare (give-list (t val)) (do (list-set t (new-list-at (grows-in t) 0)) 0))
 (closed (list-made (t val))
   (if (= (list-of t) (loadv ROOTS R-EMPTY-ARRAY)) (give-list t)
@@ -102,7 +101,6 @@
   (let (n (load4 list 8) r (new-list-at (grows-in t) n))
     (do (store4 r 8 n)
         (store4 r 12 (& (load4 list 12) (^ SHARED -1)))
-        (store2 r 6 (load2 list 6))
         (copy (+ (int r) 16) (+ (int list) 16) (<< n 3))
         (list-set t r) r)))
 (closed (goes-beyond (t val) ahead) (do (list-made t) (store4 (list-of t) 12 (| (load4 (list-of t) 12) (if ahead (| BEYOND KEYS-AHEAD) BEYOND)))))
@@ -251,52 +249,6 @@
   (if (and (>> ty 3) (= v 0)) 1
       (case (& ty 7) 1 (float? v) 2 (small? v) 4 (if (>> ty 3) (and (u< (int v) ONE-TAG) (table? v)) (table? v)) 0)))
 (def (val-shape (v val)) (if (= v 0) 8 (float? v) 1 (small? v) 2 (table? v) 4 ANY-SHAPE))
-;; Element shapes in K-ARRAY header bytes 6..7 (unused by GC and grow-object).
-;; Monotonically widening: 0 = empty, 1 = float, 2 = small-int, 4 = table, 7 = any.
-(def EL-FLOAT 1)
-(def EL-INT 2)
-(def EL-TABLE 4)
-(def EL-ANY 7)
-(def (val-el-shape (v val))
-  (if (float? v) EL-FLOAT
-    (small? v) EL-INT
-    (table? v) EL-TABLE
-    EL-ANY))
-(closed (el-promote-floats (list val))
-  (let (n (if (beyond? list) (room-in-list list) (load4 list 8)))
-    (rec go (i 0)
-      (if (< i n)
-        (let (x (at list (+ i 1)))
-          (if (small? x) (at-set list (+ i 1) (num-val (float (int48 x)))))
-          (go (+ i 1)))))
-    (store2 list 6 EL-FLOAT) 0))
-(closed (el-update (list val) (v val)) val
-  (let (old (load2 list 6))
-    (if (= old EL-ANY) v
-      (and JS (= old EL-FLOAT) (small? v)) (num-val (float (int48 v)))
-      (and JS (= old EL-INT) (float? v)) (do (el-promote-floats list) v)
-      (let (add (val-el-shape v) final (if (or (= old 0) (= old add)) add EL-ANY))
-        (do (store2 list 6 final) v)))))
-(rare (el-widen (list val) (v val)) val (el-update list v))
-(rare (el-widen-grow (list val) (v val)) val (el-update list v))
-(def (el-store (list val) (v val)) val
-  (if (or (not JS) (= (facts-say F-SLOT-TYPE (val 0) v) ANY-SHAPE)) v
-    (let (s (load2 list 6))
-      (if (= s EL-ANY) v
-        (and (float? v) (= s EL-FLOAT)) v
-        (and (small? v) (if JS (= s EL-FLOAT) 0)) (num-val (float (int48 v)))
-        (and (small? v) (= s EL-INT)) v
-        (and (table? v) (= s EL-TABLE)) v
-        (if (or (float? v) (small? v) (table? v)) (el-widen list v) (do (store2 list 6 EL-ANY) v))))))
-(def (el-store-grow (list val) (v val)) val
-  (if (or (not JS) (= (facts-say F-SLOT-TYPE (val 0) v) ANY-SHAPE)) v
-    (let (s (load2 list 6))
-      (if (= s EL-ANY) v
-        (and (float? v) (= s EL-FLOAT)) v
-        (and (small? v) (if JS (= s EL-FLOAT) 0)) (num-val (float (int48 v)))
-        (and (small? v) (= s EL-INT)) v
-        (and (table? v) (= s EL-TABLE)) v
-        (if (or (float? v) (small? v) (table? v)) (el-widen-grow list v) (do (store2 list 6 EL-ANY) v))))))
 (closed (wide-enough (l val) shapes) val
   (let (old (load8 l 72) all (| old shapes))
     (if (= all old) l
@@ -402,8 +354,7 @@
 (def (set-in (t val) (k val) (v val) (list val) n raw)
   (let (i (list-index k))
     (if (u< i n)
-      (let (list (if (and JS (facts-say F-SHARED (val 0) t) (shared? list)) (unshare-list t list) list)
-            v (el-store list v))
+      (let (list (if (and JS (facts-say F-SHARED (val 0) t) (shared? list)) (unshare-list t list) list))
         (do (at-set list (+ i 1) v) (if (!= v 0) 0 (do (seldom v) (nil-there t list i n)))))
       raw (list-grows t i k v list n) (grows-or-asks t i k v list n))))
 (def (nil-there (t val) (list val) i n) (if (and (= i (- n 1)) (= (told 12 (val 0) t) (val 0))) (list-ends list i) 0))
@@ -418,7 +369,7 @@
     (do (if (at-end? i list n v) (at-end t list i v) JS (list-beyond t i k v) (set-beyond t i k v))
         (if JS (let (known (facts-say F-PLACE (js-length) t) p (if (> known 0) known (home-place t (js-length))) n (if (as-number? known) (number-at t known) p (loadv (slot-at t p) 0) (val 0))) (if (and (small? n) (u< i (int48 n))) 0 (js-longer t i))) 0))))
 (def (at-end (t val) (list val) n (v val)) (if (roomy? list (+ n 1)) (list-end-in list n v) (list-push t v)))
-(def (list-end-in (list val) n (v val)) (let (v (el-store-grow list v)) (do (at-set list (+ n 1) v) (store4 list 8 (+ n 1)) 0)))
+(def (list-end-in (list val) n (v val)) (do (at-set list (+ n 1) v) (store4 list 8 (+ n 1)) 0))
 (rare (list-beyond (t val) i (k val) (v val))
   (let (list (list-of t) n (load4 list 8) room (room-in-list list))
     (if (and (= i n) (!= v 0) (not (list-says? t WATCHED)))
@@ -428,9 +379,7 @@
           (if (and (not JS) (!= v 0) (not (keys-ahead? list)) (not (list-says? t WATCHED)) (= i (+ n 1)))
             (store4 list 8 (+ i 1))
             (if (not (keys-ahead? list)) (goes-beyond t 1)))
-          (let (v (el-store-grow list v))
-            (do (if (!= i n) (el-store-grow list (val 0)))
-                (at-set list (+ i 1) v) 0)))
+          (at-set list (+ i 1) v) 0)
       (field-set t k v (field-slot t k)))))
 ;; A key so far behind the last may make the list longer: room for that is less than a hash with one key takes.
 (def MOST-GAP 24)
@@ -442,11 +391,10 @@
   (if (lies-in-table? (load8 b 0))
     (do (store4 t 2 (- (int b) (int t))) (store2 b 0 (header K-ARRAY 2 0))))
   (let (bytes (* 8 (+ room 1)) had (size-of b))
-    (if (= b (loadv ROOTS R-EMPTY-ARRAY)) (let (r (object-in K-ARRAY (grows-in t) 2 bytes)) (do (if (and JS (= (load8 (loadv ROOTS R-EMPTY) 72) -1)) (store2 r 6 EL-ANY)) r))
+    (if (= b (loadv ROOTS R-EMPTY-ARRAY)) (object-in K-ARRAY (grows-in t) 2 bytes)
       (grow-object b had (- bytes had)) b
       (let (r (allocate-wide kind (grows-in t) (if (= kind K-ARRAY) 2 1) bytes (size-of b)))
         (copy8-wide (+ (int r) 8) (+ (int b) 8) (block-room b))
-        (if (= kind K-ARRAY) (store2 r 6 (load2 b 6)))
         (if (and (= kind K-ARRAY) (shared? b)) (store4 r 12 (& (load4 r 12) (^ SHARED -1))))
         r))))
 (def FIRST-ROOM 2)
@@ -531,7 +479,7 @@
 (closed (own-layout (t val)) (let (l (layout-of t) n (keys-count l) r (layout-copy l n (+ 4 (* 2 n)) 1)) (do (kept-from t) (layout-set t r) 0)))
 (closed (map-add (t val) (k val) (v val))
   (let (l (layout-of t) n (keys-count l))
-    (if (= n (block-room (keys-of l))) (do (map-again t) (if (u< (list-index k) (room-in-list (list-of t))) (let (list (list-of t) v (el-store-grow list v)) (do (el-store-grow list (val 0)) (at-set list (+ (list-index k) 1) v) 0)) (map-add t k v)))
+    (if (= n (block-room (keys-of l))) (do (map-again t) (if (u< (list-index k) (room-in-list (list-of t))) (do (at-set (list-of t) (+ (list-index k) 1) v) 0) (map-add t k v)))
       (do (if (int? k) (goes-beyond t (>= (list-index k) 0)) (kept-from t)) (if (not (listed-too? l)) (slots-for t (+ n 1))) (store4 l 8 (+ n 1)) (key-put l n k) (nth-slot-set t n v) 0))))
 ;; Reserve space in a map, keeping only keys that have a value and those before the last name that stands at its home: others count on that.
 (def (key-home? (k val) p) (and (str? k) (= (home-of k) p)))
@@ -553,7 +501,6 @@
           (do (if (> room (room-in-list (list-of t))) (list-set t (block-grown K-ARRAY t (list-of t) (+ 1 (max room (<< (room-in-list (list-of t)) 1))))))
               (goes-beyond t 1)
               (let (list (list-of t) slots (slots-place t))
-                (if JS (store2 list 6 EL-ANY))
                 (rec go (i 0)
                   (if (< i end)
                     (let (k (list-index (at keys i)) from (nth slots (+ i 1)) v (loadv from 0))
