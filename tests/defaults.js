@@ -28,3 +28,17 @@ try { dynamic(); } catch (e) { console.log(e.name); }
 try { ((a = a) => a)(); } catch (e) { console.log(e.name); }
 try { ((a = (a = ++hits)) => a)(); } catch (e) { console.log(e.name, hits); }
 try { ((a = halt(), b = ++hits) => ++hits)(); } catch (e) { console.log(e, hits); }
+
+// Formal length stops at the first initializer, independent of the calling convention.
+function sized(x, y = 3, z) {}
+function many(a,b,c,d,e,f,g,h,i,j,k) { return arguments; }
+console.log(sized.length, many.length, ((x=5, y)=>x).length, ((x,y,z)=>z).length);
+console.log(sized.hasOwnProperty("length"));
+function change(f) { "use strict"; f.length = 4; }
+function keyed(f, k) { "use strict"; f[k] = 5; }
+for (var i = 0; i < 1000; i++) sized.length = 2;
+console.log(sized.length);
+try { change(sized); } catch (e) { console.log(e.name); }
+try { keyed(sized, "length"); } catch (e) { console.log(e.name); }
+console.log(delete sized.length, sized.hasOwnProperty("length"));
+try { change(sized); } catch (e) { console.log(e.name, sized.length); }

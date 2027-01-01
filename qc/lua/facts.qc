@@ -1271,15 +1271,15 @@
 (def (never-given? k) (not (or (some? (asked (fact-of-both UNSEEN k))) (some? (asked (fact-of-both UNSEEN ANY-KEY))))))
 (def (js-property-owner m k)
   (if (not (or (= m 0) (= m ANYTHING) (is-function m))) m   ; what is no function owns itself
-    (let (known (and (one-of m) (is-function m)) slot (if known (js-home-slot m) 0) prototype (int (named (js-prototype))))
+    (let (known (and (one-of m) (is-function m)) slot (if known (js-home-slot m) 0) prototype (int (named (js-prototype))) own (or (= k prototype) (js-length? k)))
       (do
         ;; A function that is there from the start gets its first properties now if the program asks for its prototype, as `new` does.
-        (if (and slot (= k prototype) (not (some? slot)))
+        (if (and slot own (not (some? slot)))
           (let (q (asked (fact-place (+ GETS (>> m 8)) WHICH)) v (val (load8 q 16)))
             (if (and (some? q) (= (load8 q 16) (load8 q 24)) (> (load8 q 16) 0) (empty-home? v)) (stands-at (word-in m 16) (js-home v)))))
         (if (and slot (some? slot) (not (some-nil? slot))) (being-in slot)
           ;; without fields of its own it has what all functions have
-          (and known (> k ANY-KEY) (!= k prototype) (never-given? k)) (table-id (loadv ROOTS R-FUNCTION-PROTO))
+          (and known (> k ANY-KEY) (not own) (never-given? k)) (table-id (loadv ROOTS R-FUNCTION-PROTO))
           (do (asks-behind R-FUNCTION-PROTO) (join-any! (fact-place UNSEEN prototype)) 0))))))
 ;; An object that is compared with what is none is asked for its text, and that of a list shows all that is in it.
 (def (one-text-asked m x) (if (table-being m) (do (shown-by m) (length-asked m 0) (away m))))
@@ -1526,7 +1526,7 @@
     (if (or (loader-or-searcher? f) (case f (0 lib-rawset lib-time lib-set-any-metatable) 1 0)) (+ HANDS 8 ACTS)
         JS (case f js-protect (+ KEEPS ACTS) (js-call js-apply) (+ HANDS 8 ACTS) js-object (+ HANDS 8) (js-new-regexp js-pattern js-re-exec js-re-test js-str-match js-str-replace js-str-search) (+ KEEPS HANDS 8 ACTS) (js-new-array js-push js-pop js-shift js-sort) (+ HANDS 4 ACTS)
              ;; What these get is read from lists that the run follows, and so is what was in them.
-             (js-split js-slice js-concat js-splice js-unshift js-reverse) (+ KEEPS 4 ACTS) js-delete (+ HANDS 8 ACTS) (js-resolve js-error js-const-error js-unready js-create-global) ACTS (js-join js-show-array js-find) SHOWS LOOKS) LOOKS)))
+             (js-split js-slice js-concat js-splice js-unshift js-reverse) (+ KEEPS 4 ACTS) js-delete (+ HANDS 8 ACTS) (js-resolve js-error js-const-error js-length-write js-unready js-create-global) ACTS (js-join js-show-array js-find) SHOWS LOOKS) LOOKS)))
 ;; What only the run can follow, and all that is in it.
 (rare (handed-out s) (if (load8 PROVING 0) (do (next-question) (handed-on s))))
 (def (handed-on s) (each-of s one-handed 0))
@@ -1552,11 +1552,11 @@
     (if (and JS (= f js-resolve))
       (let (g (table-id (loadv ROOTS R-GLOBALS)) k (if (>= n 2) (key-in (argument t i 2)) 0))
         (if (> k ANY-KEY) (do (lookup-seen g k) (join! (fact-place g k) 0 0 NIL)) (at-large g))))
-    (if (and JS (case f (js-re-exec js-re-test js-const-error) 1 0))
+    (if (and JS (case f (js-re-exec js-re-test js-const-error js-length-write) 1 0))
       (do (asks-behind R-TYPE-ERROR-PROTO) (join! (fact-place OPEN THROWN) 0 BELOW-TAG K-TABLE)))
-    (if (and JS (case f (js-resolve js-error js-const-error js-unready) 1 0))
+    (if (and JS (case f (js-resolve js-error js-const-error js-length-write js-unready) 1 0))
       (do (if (or (= f js-unready) (= f js-resolve)) (join! (fact-place OPEN THROWN) 0 BELOW-TAG K-TABLE))
-          (if (!= f js-const-error) (asks-behind R-REFERENCE-PROTO)) (asks-behind R-ERROR-PROTO)
+          (if (not (or (= f js-const-error) (= f js-length-write))) (asks-behind R-REFERENCE-PROTO)) (asks-behind R-ERROR-PROTO)
           (join! (fact-place UNSEEN (int (name-of "message"))) 1 BELOW-TAG K-STR)
           (if (= f js-error) (do (asks-behind R-SYNTAX-PROTO) (asks-behind R-TYPE-ERROR-PROTO)))))
     ;; the arrays and patterns that these give are none of the program's tables, and find their methods like all

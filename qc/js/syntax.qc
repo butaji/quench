@@ -187,7 +187,16 @@
 (def (js-named?) (let (i (do (place-kept PLACE) (next) (find (token)))) (do (go-back-to PLACE) (>= i (g F-LOCALS)))))
 (def (no-value fixed r) (if fixed (syntax "initializer expected") (constant r (val 0))))
 (def (let-over fixed i r) (do (if fixed (store1 (local i) 14 CONST)) (locals-born i r 1) (registers-from r 1)))
-(def (js-cuts kind a b r) (if (and (= kind X-INDEX) (= b (- 0 (int (js-length))))) (js-asks js-cut a r (g F-FREE))))
+(def (js-arity (f val)) (>> (load8 f 8) JS-ARITY))
+(def (js-fixed-length? (t val) (k val)) (and (function-object? t) (str? k) (str-same k (js-length))))
+(closed (js-length-write (f val) (t val) (k val)) val
+  (if (js-fixed-length? t (key-of k))
+    (thrown (js-error-object (loadv ROOTS R-TYPE-ERROR-PROTO) (str-text "Cannot assign to read only property 'length'"))) (val 0)))
+(def (js-cuts kind a b r)
+  (if (= kind X-INDEX)
+    (let (length (= b (- 0 (int (js-length)))))
+      (if (and (load8 JS-STRICT 0) (or length (>= b 0))) (js-asks js-length-write a (key-reg a b) (g F-FREE)))
+      (if length (js-asks js-cut a r (g F-FREE))))))
 ;; Preserve the old value before assigning. A local can be both the source
 ;; and the destination. The object and key have already been evaluated.
 (closed (js-step (name val) sign post)
@@ -242,8 +251,10 @@
       (let (k (key-reg a b)) (js-asks (if (load8 JS-STRICT 0) js-resolve js-create-global) a k (g F-FREE))))
     ;; The value itself can capture the target before the write.
     (if (!= kind X-INDEX) (assigned name 1))
-    (js-cuts kind a b r)
-    (if (and (= sign '=') (= kind X-INDEX)) (let (b (if (< b 0) b (uncopied b))) (assign-to kind (uncopied a) b r)) (assign-to kind a b r))
+    (let (item (and (= sign '=') (= kind X-INDEX))
+          b (if (and item (>= b 0)) (uncopied b) b) a (if item (uncopied a) a))
+      (js-cuts kind a b r)
+      (assign-to kind a b r))
     (seen X-VALUE (if (= kind X-VALUE) a r) 0)))
 ;; A global can be present even when its value is undefined. Only names
 ;; without a slot yet need a run-time check. A bare reference under typeof
@@ -468,6 +479,7 @@
   (if (loadv f 16) (loadv f 16)
     (let (t (js-instance (loadv ROOTS R-FUNCTION-PROTO) (val 0)))
       (if (not (js-nonconstructor? f)) (raw-set t (js-prototype) (js-instance (loadv ROOTS R-OBJECT-PROTO) (val 0))))
+      (let (arity (js-arity f)) (if arity (raw-set t (js-length) (int-word (- arity 1)))))
       (store8 f 16 t) t)))
 (ahead (js-instance (p val) (many val)) val
   (let (t (lua-table (loadv ROOTS R-EMPTY) many))
@@ -799,9 +811,11 @@
   (let (stop (g LOCAL-TOP)
         header (if defaults (rec go (w defaults uses (js-header at 4))
                      (if (= w (g RECORD-TOP)) (- INITIALIZERS uses) (go (+ w DEFAULT-SIZE) (| uses (load4 w 20))))) at)
+        ;; js-func.qc param-count stops at the first DefaultPat.
+        length (- (if defaults (load4 defaults 16) stop) (+ from 1))
         n (parameters-over from 0 header))
     (if (not arrow) (js-receiver header))
-    (if defaults (js-initialize from at defaults stop)) n))
+    (if defaults (js-initialize from at defaults stop)) (| n (<< (+ length 1) JS-ARITY))))
 (closed (js-initialize from at defaults stop)
   (let (end (place-kept (record 16)))
     ;; Keep incoming registers intact. Closures can capture later parameters
