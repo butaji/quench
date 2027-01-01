@@ -1,7 +1,11 @@
 ;; LUA'S RULES: what stands behind its operations. This, ops.qc and the library are the only places that know them.
 ;; calls with 2 .. 6 arguments and with a list of them, right behind those of ops.qc: a call's number is that of lua-call-0 + 2 * arguments
 (kin (lua-one-2 (f val) (a val) (b val)) val
-  (let (k (kind-of f)) (if (takes-words? f) (one-given (enters f a b 0 0 0 0)) (and (not JS) (= k K-LISTED) (= (number-of f) lib-assert)) (if (lua-truth a) a (fail b)) (one-other-2 f a b))))
+  (let (k (kind-of f))
+    (if (takes-words? f) (one-given (enters f a b 0 0 0 0))
+      (and (not JS) (= k K-LISTED) (= (number-of f) lib-assert)) (if (lua-truth a) a (fail b))
+      (and JS (= k K-LISTED) (= (number-of f) js-push)) (js-push-one a b)
+      (one-other-2 f a b))))
 ;; What a function gives in JavaScript is one value in any case. Only statements call so, and take none: there a match makes no array.
 (kin (lua-call-2 (f val) (a val) (b val)) val
   (if (and JS (= (kind-of f) K-FN) (= (number-of f) js-re-exec)) (js-re-test f a b)
