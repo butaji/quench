@@ -381,7 +381,18 @@
         (place! r to)))))
 ;; Only fusion rewrites jumps. A single-step walk reads the original rows directly.
 ;; Both forms compact the same rows. Even a recursive caller resumes at the same offset.
-(def (last-put f r end) (rec go (at (- end ROW)) (if (< at (fn-rows f)) 0 (and (writes (row-op at)) (= (row-d at) r)) at (go (- at ROW)))))
+;; Does register r hold at row PC what it held behind row AT? No row in between writes it, nor one further on in a loop that begins in between, and PC is only
+;; reached through AT.
+(closed (holds-still? f r at pc)
+  (rec go (at (+ at ROW) depth 0 end pc)
+    (if (>= at end) 1
+      (let (op (row-op at))
+        (and (not (and (writes op) (= (row-d at) r))) (or depth (>= at pc) (not (or (= op O-ELSE) (= op O-END))))
+          (go (+ at ROW) (+ depth (- (or (= op O-IF) (= op O-LOOP)) (= op O-END))) (if (= op O-LOOP) (max end (row-at (fn-rows f) (row-place at))) end)))))))
+;; The row that gave register r what it holds at row END, or 0: there is none, or it depends on the way.
+(def (last-put f r end)
+  (rec go (at (- end ROW))
+    (if (< at (fn-rows f)) 0 (and (writes (row-op at)) (= (row-d at) r)) (if (holds-still? f r at end) at 0) (go (- at ROW)))))
 (def (one-in? f r pc) (let (at (last-put f r pc)) (and at (= (row-op at) O-CONST) (= (load8 (+ (fn-constants f) (* 8 (pool-place at))) 0) (int (int-word 1))))))
 (def (is-a-branch op) (u< (- op O-IF) 7))
 ;; The first of rows i..end that reads register r before it surely gets another value, or -1.
