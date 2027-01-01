@@ -1,0 +1,82 @@
+namespace quench
+
+fn replacement_text(mut out: std.bytes.Bytes,template: [u8],s: [u8],program: LuaPattern,lo: u64,hi: u64) fails { Fault } {
+    let i: u64 = 0
+    while i < template.len() {
+        let mark = std.bytes.find_byte(template,i,template.len(),'%')
+        out.push_bytes(template[i..mark])
+        if mark == template.len() { break }
+        i = mark+1
+        if i == template.len() || (template[i] != '%' && !digit(template[i])) {
+            fail Fault { message: "invalid use of '%' in replacement string" }
+        }
+        if template[i] == '%' { out.push_byte('%') }
+        else {
+            let cap = program.capture(template[i].to_u64()-48,lo,hi)?
+            if cap.position { out.push_u64(cap.start+1) }
+            else { out.push_bytes(s[cap.start..cap.end]) }
+        }
+        i += 1
+    }
+}
+
+fn replacement_value(mut m: VM,mut p: Program,repl: V,s: [u8],program: LuaPattern,lo: u64,hi: u64) -> V needs { Native, std.Unsafe } fails { Fault } {
+    if repl is .Obj(_) {
+        let key = m.capture_value(s,program.capture(1,lo,hi)?)
+        return m.get(repl,key)?
+    }
+    m.stack.push(repl)
+    let n = m.push_match(s,program,lo,hi,false)?
+    call_value(mut m,mut p,n)?
+}
+
+fn VM.append_replacement(m: VM,mut out: std.bytes.Bytes,value: V,original: [u8]) fails { Fault } {
+    match value {
+        .Nil | .Bool(false) => out.push_bytes(original),
+        .Num(_) | .Float(_) => out.push_str(render(m.pool,value)),
+        .Text(id) => {
+            if m.pool.ids.keys_view()[id].len() == m.pool.byte_length(id) { out.push_str(m.pool.ids.keys_view()[id]) }
+            else { out.push_bytes(lua_decode(m.pool.ids.keys_view()[id])) }
+        },
+        _ => fail Fault { message: "invalid replacement value (a ${lua_type(value)})" }
+    }
+}
+
+fn lua_gsub(mut m: VM,mut p: Program,base: u64,count: u64) -> V needs { Native, std.Unsafe } fails { Fault } {
+    if count < 3 { fail Fault { message: "expected string, pattern and replacement" } }
+    let text = m.string_id(m.stack[base])?
+    let pattern = m.string_id(m.stack[base+1])?
+    let repl = m.stack[base+2]
+    let limit = if count > 3 && m.stack[base+3] != .Nil { m.lua_integer(m.stack[base+3])? }
+                else { m.pool.byte_length(text).to_i64()+1 }
+    let template: Option<std.bytes.Bytes> = if repl is .Closure(_,_) | .Host(_) | .Obj(_) { .None }
+                   else {
+                       let id = m.string_id(repl)?
+                       .Some(lua_decode(m.pool.ids.keys_view()[id]))
+                   }
+    let raw = lua_decode(m.pool.ids.keys_view()[text])
+    let program = lua_pattern(lua_decode(m.pool.ids.keys_view()[pattern]))
+    let out = std.bytes.Bytes.new()
+    let cursor: u64 = 0
+    let n: i64 = 0
+    while n < limit {
+        let .Some((lo,hi)) = program.search(raw,cursor,n > 0)? else { break }
+        out.push_bytes(raw.view_range(cursor,lo))
+        if template is .Some(bytes) { replacement_text(mut out,bytes,raw,program,lo,hi)? }
+        else {
+            let value = replacement_value(mut m,mut p,repl,raw,program,lo,hi)?
+            m.append_replacement(mut out,value,raw.view_range(lo,hi))?
+        }
+        n += 1
+        cursor = hi
+        if program.anchored { break }
+    }
+    let result = V.Text(text)
+    if n > 0 {
+        out.push_bytes(raw.view_range(cursor,raw.len()))
+        result = intern(mut m.pool,lua_encode(out))
+    }
+    m.stack.push(result)
+    m.stack.push(.Num(n))
+    .Results(2)
+}

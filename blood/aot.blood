@@ -1,9 +1,9 @@
 namespace quench
 
-const RUNTIME: [str; 39] = [
-    "bytes.blood","luastring.blood","luapattern.blood","luamath.blood","core.blood","operators.blood","numeral.blood","mix.blood","gpc.blood","judgment.blood","sweep.blood","staging.blood",
+const RUNTIME: [str; 41] = [
+    "bytes.blood","luastring.blood","luapattern.blood","gsub.blood","luamath.blood","core.blood","operators.blood","numeral.blood","mix.blood","gpc.blood","judgment.blood","sweep.blood","staging.blood",
     "layout.blood","patterns.blood","dense.blood","js_host.blood","collect.blood","heap.blood",
-    "machine.blood","scope.blood","lualib.blood","host.blood","package.blood","native.blood","package.lock",
+    "machine.blood","scope.blood","upvalue.blood","lualib.blood","host.blood","package.blood","native.blood","package.lock",
     "parse.blood","statements.blood","environment.blood","lex.blood","lookup.blood","grammar.blood","iterator.blood",
     "results.blood","javascript.blood","attributes.blood","labels.blood","normalize.blood","execute.blood","jit.blood"
 ]

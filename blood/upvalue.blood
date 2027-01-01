@@ -1,0 +1,45 @@
+namespace quench
+
+// A closure sees the activation's live slots until a declaration runs
+// again. Siblings share a view. A new view forwards unchanged slots to
+// their original owner, so no lookup walks the history of a loop.
+fn VM.renew(mut m: VM,frame: u64,index: u64) fails { Fault } {
+    let previous = m.frames[frame].snapshot
+    if previous == 0 {
+        m.frames[frame].renewable = true
+        return
+    }
+    let .Link(target) = m.frames[previous].locals[index] else { assert false; return }
+    let owner = if target == frame { previous } else { target }
+    if m.frames[frame].exposed {
+        let next = m.new_view(frame)?
+        for i in 0..m.frames[previous].locals.len() {
+            let link = m.frames[previous].locals[i]
+            m.frames[next].locals[i] = if link == .Link(frame) { .Link(previous) } else { link }
+        }
+    } else if owner == previous { return }
+    let value = m.frames[frame].locals[index]
+    m.frames[owner].locals[index] = value
+    let active = m.frames[frame].snapshot
+    m.frames[active].locals[index] = .Link(frame)
+}
+
+fn VM.new_view(mut m: VM,frame: u64) -> u64 fails { Fault } {
+    let size = m.frames[frame].locals.len()
+    let parent = m.frames[frame].parent
+    let view_id = m.activate(Body { start: 0,size },parent,0,0)?
+    m.frames[view_id].active = false
+    m.frames[frame].snapshot = view_id
+    m.frames[frame].exposed = false
+    view_id
+}
+
+fn VM.capture(mut m: VM,frame: u64) -> u64 fails { Fault } {
+    if !m.frames[frame].renewable { return frame }
+    if m.frames[frame].snapshot == 0 {
+        let next = m.new_view(frame)?
+        for i in 0..m.frames[next].locals.len() { m.frames[next].locals[i] = .Link(frame) }
+    }
+    m.frames[frame].exposed = true
+    m.frames[frame].snapshot
+}

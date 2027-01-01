@@ -1,0 +1,34 @@
+namespace quench
+
+test "Lua gsub templates expand captures, positions, percent and the whole match" {
+    provide { Native, std.Unsafe } {
+        let src = "print(('abc=xyz'):gsub('(%w+)(%p)(%w+)','%3%2%1-%0-%%')) print(string.gsub('alo alo','()[al]','%1')) print(('abc'):gsub('%w+','%1%0')) print(('abc'):gsub('^',7))"
+        for planned in [false,true] {
+            assert evaluate(src,false,planned,planned)? == "xyz=abc-abc=xyz-%\t1\n12o 56o\t4\nabcabc\t1\n7abc\t1\n"
+        }
+    }
+}
+
+test "Lua gsub handles adjacent empty matches, replacement limits and binary data" {
+    provide { Native, std.Unsafe } {
+        let src = "print(('a b cd'):gsub(' *','-')) print(('abcd'):gsub('.','!',2)) print(('abc'):gsub('','-',0)) print(('abc'):gsub('^x','z')) local s,n=string.gsub('a\\0b','%z','\\255') print(n,s:byte(1,-1))"
+        assert evaluate(src,false,true)? == "-a-b-c-d-\t5\n!!cd\t2\nabc\t0\nabc\t0\n1\t97\t255\t98\n"
+    }
+}
+
+test "Lua gsub invokes closures and uses table entries without treating values as templates" {
+    provide { Native, std.Unsafe } {
+        let src = "local t={a='%0',b=false,c=9} print(('a b c d'):gsub('%w+',t)) local n=0 local function f(i,w,j) n=n+1 if i==1 then return false end return j-i,42 end print(('xx y zzz'):gsub('()(%w+)()',f)) print(n) print(('ab'):gsub('.',function(c) return c:gsub('.',c..c) end))"
+        assert evaluate(src,false,true)? == "%0 b 9 d\t4\nxx 1 3\t3\n3\naabb\t2\n"
+    }
+}
+
+test "Lua gsub reports invalid replacements only when used" {
+    provide { Native, std.Unsafe } {
+        for replacement in ["'%2'","'%x'","'%'","{a=true}","function() return {} end"] {
+            let src = "string.gsub('a','.',$replacement)"
+            assert (try evaluate(src,false,false)).is_err()
+        }
+        assert evaluate("print(('a'):gsub('z','%x'))",false,false)? == "a\t0\n"
+    }
+}

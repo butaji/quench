@@ -104,7 +104,7 @@ fn VM.string_host(mut m: VM,id: u64,base: u64,count: u64) -> V fails { Fault } {
     }
 }
 
-const STRING_METHODS: [str;9] = ["find","match","char","byte","sub","rep","reverse","len","format"]
+const STRING_METHODS: [str;10] = ["gsub","find","match","char","byte","sub","rep","reverse","len","format"]
 
 fn VM.string_library(mut m: VM) -> V fails { Fault } {
     let lib = m.table()

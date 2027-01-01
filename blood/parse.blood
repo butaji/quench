@@ -1,6 +1,6 @@
 namespace quench
 
-struct Binding { attribute: Attribute = .Mutable, start: u64 = 0, name: str, level: u64, index: u64 }
+struct Binding { captured: bool = false, declaration: Option<u64> = .None, attribute: Attribute = .Mutable, start: u64 = 0, name: str, level: u64, index: u64 }
 struct Parser {
     labels: Vec<Label> = [], jumps: Vec<Label> = [],
     globals: Map<str,u64> = Map.new<str,u64>(),
@@ -64,6 +64,7 @@ fn Parser.resolve(mut r: Parser, name: str) -> Slot fails { Fault } {
     while i > 0 {
         i -= 1
         if r.names[i].name == name {
+            if !r.p.js && r.level > r.names[i].level { r.names[i].captured = true }
             if i < BUILTINS.len() {
                 r.p.required |= 1u64 << i
                 if name == "getmetatable" { r.p.required |= 1u64 << r.string_slot }
@@ -86,6 +87,9 @@ fn Parser.resolve(mut r: Parser, name: str) -> Slot fails { Fault } {
 fn Parser.leave(mut r: Parser, n: u64) {
     while r.names.len() > n {
         let .Ok(b) = try r.names.pop() else { assert false; return }
+        if b.captured && b.declaration is .Some(site) {
+            r.p.code[site] = if r.p.code[site] is .Make(id) { .Recursive(id,b.index) } else { .Fresh(b.index) }
+        }
         if b.attribute != .Close { continue }
         r.handlers -= 1
         r.emit(.EndTry)

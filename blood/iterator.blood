@@ -29,7 +29,7 @@ fn Parser.iterator(mut r: Parser,saved: u64,name: str) fails { Fault } {
     r.emit(.Load(state))
     r.emit(.Load(control))
     r.emit(.Many(2,slots.len()))
-    r.store_list(slots)
+    r.initialize(slots,r.names.len()-slots.len())
     // The body can assign to its visible variable without changing the next call.
     r.emit(.Load(slots[0]))
     r.emit(.Dup)
@@ -42,4 +42,11 @@ fn Parser.iterator(mut r: Parser,saved: u64,name: str) fails { Fault } {
     r.patch(branch)
     r.complete_loop(prior,start)
     r.leave(saved)
+}
+
+fn Parser.initialize(mut r: Parser,slots: Vec<Slot>,base: u64) {
+    for i in 0..slots.len() {
+        r.names[base+i].declaration = .Some(r.p.code.len()+slots.len()-1-i)
+    }
+    r.store_list(slots)
 }

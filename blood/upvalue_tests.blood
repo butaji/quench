@@ -1,0 +1,19 @@
+namespace quench
+
+test "Lua loop closures retain each numeric generic while and goto binding" {
+    provide { Native, std.Unsafe } {
+        let src = "local numeric={} for i=1,3 do numeric[i]=function() return i end end local generic={} for k,v in ipairs({'a','b','c'}) do generic[k]=function() return k..v end end local waiting={} local i=0 while i<3 do i=i+1 local x=i*10 waiting[i]=function() return x end end local jumped={} local n=0 ::again:: n=n+1 do local x=n jumped[n]=function() return x end end if n<3 then goto again end print(numeric[1](),numeric[2](),numeric[3]()) print(generic[1](),generic[2](),generic[3]()) print(waiting[1](),waiting[2](),waiting[3]()) print(jumped[1](),jumped[2](),jumped[3]())"
+        for planned in [false,true] {
+            assert evaluate(src,false,planned,planned)? == "1\t2\t3\n1a\t2b\t3c\n10\t20\t30\n1\t2\t3\n"
+        }
+    }
+}
+
+test "Lua nested closures share mutated captures and survive collection" {
+    provide { Native, std.Unsafe } {
+        let src = "local function build() local x=1 local function layer(seed) local y=seed return function(delta) x=x+delta y=y+delta return x,y end end local a=layer(10) local b=layer(20) return a,b,function() return x end end local a,b,read=build() local x,y=a(2) print(x,y) x,y=b(3) print(x,y,read()) local function make() local value=40 return function(delta) value=value+delta return value end end local f=make() local keep={f} f=nil collectgarbage('collect') print(keep[1](1),keep[1](2))"
+        for planned in [false,true] {
+            assert evaluate(src,false,planned,planned)? == "3\t12\n6\t23\t6\n41\t43\n"
+        }
+    }
+}

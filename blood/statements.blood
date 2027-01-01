@@ -45,6 +45,7 @@ fn Parser.named(mut r: Parser, declare: bool) fails { Fault } {
     if declare {
         let slot = r.bind(name)
         r.function(false)?
+        r.names[r.names.len()-1].declaration = .Some(r.p.code.len()-1)
         r.emit(.Store(slot))
         return
     }
@@ -76,6 +77,7 @@ fn Parser.loop_for(mut r: Parser) fails { Fault } {
     let step = r.bind("")
     r.emit(.Store(step))
     r.emit(.Store(limit))
+    r.names[saved].declaration = .Some(r.p.code.len())
     r.emit(.Store(index))
     let prior = r.loop_state()
     let start = r.p.code.len()
@@ -85,7 +87,7 @@ fn Parser.loop_for(mut r: Parser) fails { Fault } {
     r.emit(.Load(index))
     r.emit(.Load(step))
     r.emit(.Calc(.Add))
-    r.emit(.Store(index))
+    r.emit(if r.names[saved].captured { .Fresh(index.index) } else { .Store(index) })
     r.emit(.Jump(start))
     r.patch(branch)
     r.complete_loop(prior,start)
@@ -216,6 +218,7 @@ fn compile_keys(move source: str,js: bool,planned: bool,full: bool = false) -> P
     }
     if !js { r.chunks()? }
     if r.p.code.len() > std.u32.MAX.to_u64() { fail Fault { message: "program too large" } }
+    if !js { r.p.bindings(0) }
     r.p.normalize()
     if planned { let _ = r.p.mix() }
     r.p

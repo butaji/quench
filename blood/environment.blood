@@ -14,11 +14,12 @@ fn Parser.environment_scan(mut r: Parser) {
     }
 }
 
-fn Parser.environment_slot(r: Parser) -> Slot {
+fn Parser.environment_slot(mut r: Parser) -> Slot {
     let i = r.names.len()
     while i > BUILTINS.len() {
         i -= 1
         if r.names[i].name == "_ENV" {
+            if r.level > r.names[i].level { r.names[i].captured = true }
             return Slot { depth: r.level-r.names[i].level, index: r.names[i].index }
         }
     }
@@ -68,6 +69,7 @@ fn Parser.cache_chunk(mut r: Parser,id: u64,dynamic: bool) {
     }
     if dynamic {
         for i in body..r.p.bodies.len() { r.p.bodies[i].dynamic = true }
+        r.p.bindings(start)
         let _ = r.p.mix(false,start)
     }
 }
@@ -100,4 +102,20 @@ fn Parser.chunk(mut r: Parser,move source: str) fails { Fault } {
     if !complete { fail Fault { message: "unexpected end in loaded chunk" } }
     r.emit(.Drop)
     r.emit(.ReturnMany(0))
+}
+
+// Captures outside backward edges live exactly once per activation.
+// Erase their binding barriers before normalization and specialization.
+fn Program.bindings(mut p: Program,start: u64) {
+    let first = p.code.len()
+    let i = first
+    while i > start {
+        i -= 1
+        match p.code[i] {
+            .Jump(to) | .Unless(to) | .Escape(to,_) => first = std.num.min(first,to),
+            .Fresh(index) if i < first && !(i+1 < p.code.len() && p.code[i+1] is .Range(_)) => p.code[i] = .Store(Slot { depth: 0,index }),
+            .Recursive(id,_) if i < first => p.code[i] = .Make(id),
+            _ => {}
+        }
+    }
 }

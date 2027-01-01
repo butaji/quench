@@ -57,9 +57,10 @@ enum LuaStep {
     Consume(LuaAtom,u8), End, Open(u64), Close(u64), Reference(u64), Balance(u8,u8), Frontier(u64)
 }
 
+@derive(Copy)
 struct LuaCapture { start: u64 = 0, end: u64 = 0, position: bool = false }
 struct LuaPattern {
-    anchored: bool, code: Vec<LuaStep> = [], sets: Vec<LuaSet> = [],
+    malformed: Option<str> = .None, anchored: bool, code: Vec<LuaStep> = [], sets: Vec<LuaSet> = [],
     captures: Vec<LuaCapture> = [], open: Vec<u64> = []
 }
 
@@ -221,26 +222,48 @@ fn literal_find(mut stack: Vec<V>,s: [u8],p: [u8],start: u64) -> V {
     .Results(2)
 }
 
-fn VM.match_results(mut m: VM,s: [u8],program: LuaPattern,lo: u64,hi: u64,find: bool) -> V fails { Fault } {
-    if !program.open.is_empty() { fail Fault { message: "unfinished capture" } }
+fn lua_pattern(source: [u8]) -> LuaPattern {
+    let program = LuaPattern { anchored: source.len() > 0 && source[0] == '^' }
+    // Lua diagnoses a malformed suffix only when its prefix has matched.
+    if (try program.compile_pattern(source)) is .Err(err) { program.malformed = .Some(err.message.clone()) }
+    program
+}
+
+fn LuaPattern.search(mut program: LuaPattern,s: [u8],start: u64,after_match: bool) -> Option<(u64,u64)> fails { Fault } {
+    for lo in start..s.len()+1 {
+        if program.run(s,lo,0,0)? is .Some(hi) {
+            if program.malformed is .Some(msg) { fail Fault { message: msg.clone() } }
+            if !after_match || hi != start { return .Some((lo,hi)) }
+        }
+        if program.anchored { break }
+    }
+    .None
+}
+
+fn LuaPattern.capture(program: LuaPattern,n: u64,lo: u64,hi: u64) -> LuaCapture fails { Fault } {
+    if n == 0 || (n == 1 && program.captures.is_empty()) { return LuaCapture { start: lo,end: hi } }
+    if n > program.captures.len() { fail Fault { message: "invalid capture index %$n" } }
+    if program.open.contains(n-1) { fail Fault { message: "unfinished capture" } }
+    program.captures[n-1]
+}
+
+fn VM.capture_value(mut m: VM,s: [u8],cap: LuaCapture) -> V {
+    if cap.position { return .Num(cap.start.to_i64()+1) }
+    let text = lua_encode(s[cap.start..cap.end])
+    intern(mut m.pool,text)
+}
+
+fn VM.push_match(mut m: VM,s: [u8],program: LuaPattern,lo: u64,hi: u64,find: bool) -> u64 fails { Fault } {
     let count = program.captures.len()
     if find {
         m.stack.push(.Num(lo.to_i64()+1))
         m.stack.push(.Num(hi.to_i64()))
-        count += 2
-    } else if count == 0 {
-        let text = lua_encode(s[lo..hi])
-        return intern(mut m.pool,text)
+    } else if count == 0 { count = 1 }
+    for i in 0..count {
+        let value = m.capture_value(s,program.capture(i+1,lo,hi)?)
+        m.stack.push(value)
     }
-    for cap in program.captures {
-        if cap.position { m.stack.push(.Num(cap.start.to_i64()+1)) }
-        else {
-            let text = lua_encode(s[cap.start..cap.end])
-            let value = intern(mut m.pool,text)
-            m.stack.push(value)
-        }
-    }
-    .Results(count)
+    if find { count+2 } else { count }
 }
 
 fn VM.lua_search(mut m: VM,text: u64,pattern: V,initial: V,find: bool,plain: bool) -> V fails { Fault } {
@@ -256,15 +279,7 @@ fn VM.lua_search(mut m: VM,text: u64,pattern: V,initial: V,find: bool,plain: boo
     let raw = lua_decode(m.pool.ids.keys_view()[text])
     let source = lua_decode(m.pool.ids.keys_view()[id])
     if literal { return literal_find(mut m.stack,raw,source,start) }
-    let program = LuaPattern { anchored: m.pool.ids.keys_view()[id].starts_with("^") }
-    // Lua diagnoses a malformed suffix only when its prefix has matched.
-    let parsed = try program.compile_pattern(source)
-    for lo in start..length+1 {
-        if program.run(raw,lo,0,0)? is .Some(hi) {
-            if parsed is .Err(err) { fail err.clone() }
-            return m.match_results(raw,program,lo,hi,find)?
-        }
-        if program.anchored { break }
-    }
-    .Nil
+    let program = lua_pattern(source)
+    let .Some((lo,hi)) = program.search(raw,start,false)? else { return .Nil }
+    .Results(m.push_match(raw,program,lo,hi,find)?)
 }

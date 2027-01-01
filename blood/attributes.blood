@@ -55,6 +55,6 @@ fn Parser.declare(mut r: Parser) fails { Fault } {
         slots.push(r.bind(names[i]))
         r.names[base+i].attribute = attrs[i]
     }
-    r.store_list(slots)
+    r.initialize(slots,base)
     if close is .Some(i) { r.protect(base+i) }
 }

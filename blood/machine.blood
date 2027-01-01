@@ -76,7 +76,7 @@ fn Table.backing(t: Table) -> u64 {
     if t.header.kind() is .Array(_,id) { return id }
     0
 }
-struct Frame { dynamic: bool = false, base: u64 = 0, count: u64 = 0, active: bool = true, parent: u64, locals: Vec<V> }
+struct Frame { snapshot: u64 = 0, renewable: bool = false, exposed: bool = false, dynamic: bool = false, base: u64 = 0, count: u64 = 0, active: bool = true, parent: u64, locals: Vec<V> }
 struct VM {
     layouts: Vec<Layout> = [], static_names: u64 = 0,
     globals: Map<u64,V> = Map.new<u64,V>(),
@@ -166,6 +166,10 @@ fn VM.set(mut m: VM, obj: V, key: V, v: V) fails { Fault } {
 fn VM.scope(m: VM, current: u64, slot: Slot) -> u64 {
     let i = current
     for _ in 0..slot.depth { i = m.frames[i].parent }
+    if slot.depth > 0 && m.frames[i].locals[slot.index] is .Link(owner) {
+        if m.frames[owner].locals[slot.index] is .Link(live) { return live }
+        return owner
+    }
     i
 }
 fn VM.range(m: VM, frame: u64, slot: Slot) -> bool fails { Fault } {
@@ -228,6 +232,8 @@ fn VM.step(mut m: VM, op: Op, frame: u64) fails { Fault } {
         .Push(v) => m.stack.push(v),
         .Load(s) => { let i = m.scope(frame,s); m.stack.push(m.frames[i].locals[s.index]) },
         .Store(s) => { let i = m.scope(frame,s); let v = m.pop(); m.frames[i].locals[s.index] = v },
+        .Fresh(slot) => { m.renew(frame,slot)?; let v = m.pop(); m.frames[frame].locals[slot] = v },
+        .Recursive(id,slot) => { m.renew(frame,slot)?; m.closure(id,frame)? },
         .Make(id) => m.closure(id,frame)?,
         .Table => { m.collect_if_needed(); let v = m.table(); m.stack.push(v) },
         .Named(s,k) | .Bound(s,k) => {
@@ -267,6 +273,9 @@ fn VM.activate(mut m: VM,b: Body,parent: u64,base: u64,count: u64) -> u64 fails 
         m.frames.push(Frame { base,count,parent,locals: Vec.with_capacity<V>(b.size) })
     } else {
         m.frames[frame].active = true
+        m.frames[frame].snapshot = 0
+        m.frames[frame].renewable = false
+        m.frames[frame].exposed = false
         m.frames[frame].base = base
         m.frames[frame].count = count
         m.frames[frame].parent = parent
@@ -333,6 +342,7 @@ fn call_raw(mut m: VM, mut p: Program, count: u64) -> V needs { Native, std.Unsa
         if result is .Ok(v) { value = v }
         if !p.bodies[id].captures { m.vacant.push(frame) }
     } else if callee is .Host(id) {
+        if !m.js && m.pool.ids.keys_view()[id] == "gsub" { return lua_gsub(mut m,mut p,base+1,count)? }
         if !m.js && m.pool.ids.keys_view()[id] == "load" && count >= 1 { return m.loaded(mut p,base+1,count)? }
         if !m.js && m.pool.ids.keys_view()[id] == "pcall" && count > 0 { return protected_call(mut m,mut p,base,count) }
         if m.js && count == 3 && m.pool.ids.keys_view()[id] == "apply" {
@@ -352,7 +362,8 @@ fn call_raw(mut m: VM, mut p: Program, count: u64) -> V needs { Native, std.Unsa
 }
 fn VM.closure(mut m: VM, id: u64, frame: u64) fails { Fault } {
     if m.js { m.collect_if_needed() }
-    let f = V.Closure(id.to_u32(),frame.to_u32())
+    let parent = m.capture(frame)?
+    let f = V.Closure(id.to_u32(),parent.to_u32())
     if !m.js { m.stack.push(f); return }
     let obj = m.table()
     let proto = m.table()

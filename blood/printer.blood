@@ -18,6 +18,7 @@ fn instruction(op: Op) -> str {
         .Literal(i) => "Op.Literal($i)",
         .Push(v) => "Op.Push(${literal(v)})",
         .Load(s) => "Op.Load($s)", .Store(s) => "Op.Store($s)",
+        .Fresh(i) => "Op.Fresh($i)", .Recursive(id,i) => "Op.Recursive($id,$i)",
         .Range(s) => "Op.Range($s)", .Make(i) => "Op.Make($i)",
         .Calc(k) => "Op.Calc($k)", _ => "$op"
     }

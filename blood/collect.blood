@@ -6,6 +6,7 @@ struct Live {
 
 fn Live.mark(mut live: Live, v: V) {
     match v {
+        .Link(i) => live.mark(.Closure(0,i.to_u32())),
         .Obj(i) if !live.tables[i] => { live.tables[i] = true; live.pending.push(v) },
         .Closure(_,frame) => {
             let i = frame.to_u64()
@@ -52,6 +53,8 @@ fn Live.trace(mut live: Live, m: VM) {
         } else if v is .Closure(_,frame) {
             let i = frame.to_u64()
             live.mark(.Closure(0,m.frames[i].parent.to_u32()))
+            let view_id = m.frames[i].snapshot
+            if view_id != 0 { live.mark(.Link(view_id)) }
             for item in m.frames[i].locals { live.mark(item) }
         }
     }
