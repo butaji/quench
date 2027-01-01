@@ -38,7 +38,7 @@ fn bit_apply(op: Binary,a: i64,b: i64,width: i64 = 32) -> i64 {
     ((a & mask).to_u64() >> shift.to_u64()).to_i64()
 }
 
-fn VM.host(mut m: VM, id: u64, base: u64, count: u64) -> V fails { Fault } {
+fn VM.host(mut m: VM,mut p: Program,id: u64,base: u64,count: u64) -> V needs { Native, std.Unsafe } fails { Fault } {
     if m.js && m.pool.text(id) != "print" { return m.js_host(id,base,count)? }
     let a = if count > 0 { m.stack[base] } else { V.Nil }
     let b = if count > 1 { m.stack[base+1] } else { V.Nil }
@@ -47,12 +47,18 @@ fn VM.host(mut m: VM, id: u64, base: u64, count: u64) -> V fails { Fault } {
     if bit_function(m.pool,.Host(id)) is .Some(op) { return .Num(bit_apply(op,number(a)?,number(b)?)) }
     match m.pool.text(id) {
         "next" | "pairs" | "ipairs" | "ipairsaux" | "table.pack" | "table.unpack" | "table.concat" | "table.insert" | "table.remove" => m.table_host(id,base,count)?,
-        "format" => { let s = m.format(base,count)?; intern(mut m.pool,s.clone()) },
+        "format" => { let s = m.format(mut p,base,count)?; m.produced(s) },
         "pack" | "unpack" | "packsize" | "upper" | "lower" | "byte" | "char" | "len" | "sub" | "reverse" | "rep" | "find" | "match" => m.string_host(id,base,count)?,
         "require" => m.require_library(a)?,
         "collectgarbage" => m.collection(a)?,
         "gmatch" => m.gmatch(base,count)?,
-        "tostring" => { let s = render(m.pool,a); intern(mut m.pool,s) },
+        "tostring" => {
+            if count == 0 { fail Fault { message: "bad argument #1 to 'tostring' (value expected)" } }
+            let value = m.lua_display(mut p,a)?
+            if value is .Text(_) { return value }
+            let text = render(m.pool,value)
+            m.produced(text)
+        },
         "type" if count > 0 => intern(mut m.pool,lua_type(a)),
         "rawget" if count >= 2 => m.rawget(object(a)?,b)?,
         "rawset" if count >= 3 => { let v = m.stack[base+2]; m.set(a,b,v)?; a },
@@ -61,8 +67,11 @@ fn VM.host(mut m: VM, id: u64, base: u64, count: u64) -> V fails { Fault } {
         "print" => {
             let first: u64 = if m.js { 1 } else { 0 }
             for i in first..count {
+                let value = m.stack[base+i]
+                if !m.js { value = m.lua_display(mut p,value)? }
                 if i > first { m.output.push("\t") }
-                m.output.push(render(m.pool,m.stack[base+i],m.js))
+                if value is .Text(k) { m.output.push(m.pool.text(k)) }
+                else { m.output.push(render(m.pool,value,m.js)) }
             }
             m.output.push("\n")
             if m.js { .Nil } else { .Results(0) }
@@ -217,7 +226,8 @@ fn VM.install(mut m: VM,obj: V,name: str,symbol: str) fails { Fault } {
     m.set(obj,.Text(key),.Host(id))?
 }
 
-fn VM.format(m: VM, base: u64, count: u64) -> str fails { Fault } {
+fn VM.format(mut m: VM,mut p: Program,base: u64,count: u64) -> str needs { Native, std.Unsafe } fails { Fault } {
+    if count == 0 { fail Fault { message: "expected format" } }
     let .Text(id) = m.stack[base] else { fail Fault { message: "expected format" } }
     let out = ""
     let i: u64 = 0
@@ -231,7 +241,8 @@ fn VM.format(m: VM, base: u64, count: u64) -> str fails { Fault } {
             let kind = m.pool.text(id).byte(i)
             let value = m.stack[base+arg]
             match kind {
-                100 | 115 => out.push(render(m.pool,value)),
+                100 => out.push(render(m.pool,value)),
+                115 => { let text = m.lua_display(mut p,value)?; out.push(render(m.pool,text)) },
                 112 => pointer_text(mut out,value),
                 120 => append_hex(mut out,m.lua_integer(value)?.to_u64()),
                 _ => fail Fault { message: "unsupported format" }

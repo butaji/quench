@@ -370,7 +370,7 @@ fn invoke_raw(mut m: VM, mut p: Program, count: u64) -> V needs { Native, std.Un
             value = call_value(mut m,mut p,count-1)?
         } else {
         if m.js && count > 1 && m.pool.text(id) == "log" { coerce_arg(mut m,mut p,base+2)? }
-        value = m.host(id,base+1,count)?
+        value = m.host(mut p,id,base+1,count)?
         }
     }
     else { fail Fault { message: "not callable $callee" } }

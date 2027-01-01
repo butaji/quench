@@ -149,3 +149,25 @@ fn ascii_case(text: str,upper: bool) -> str {
     let .Ok(s) = try std.bytes.Bytes.into_str(move out) else { assert false; return "" }
     s
 }
+
+// Lua's display conversion may execute guest code. String library arguments
+// still use string_id directly and never consult __tostring.
+fn VM.lua_display(mut m: VM,mut p: Program,value: V) -> V needs { Native, std.Unsafe } fails { Fault } {
+    let method = m.metamethod(value,"__tostring")
+    if method != .Nil {
+        m.stack.push(method)
+        m.stack.push(value)
+        let result = call_value(mut m,mut p,1)?
+        if !(result is .Text(_) || numeric(result)) { fail Fault { message: "'__tostring' must return a string" } }
+        return result
+    }
+    if value is .Text(_) | .Nil | .Bool(_) || numeric(value) { return value }
+    let name = if m.metamethod(value,"__name") is .Text(k) {
+        let label = m.pool.text(k)
+        let end = (try label.find("\x00")).ok() ?? label.len()
+        label[0..end].clone()
+    } else { lua_type(value) }
+    name.push(": ")
+    pointer_text(mut name,value)
+    m.produced(name)
+}

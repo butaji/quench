@@ -25,3 +25,17 @@ test "Lua string repetition preserves byte separators and rejects overflow" {
         }
     }
 }
+
+test "Lua tostring preserves strings and names reference values by stable handle" {
+    provide { Native, std.Unsafe } {
+        let src = "local a,b={},{} local ptr=function(v) return string.format('%p',v) end print(tostring(a)=='table: '..ptr(a),tostring(a)~=tostring(b),tostring(print)=='function: '..ptr(print)) local s=('x'):rep(80) print(ptr(tostring(s))==ptr(s)) local t=setmetatable({}, {__name='Tag\\0rest'}) print(tostring(t)=='Tag: '..ptr(t))"
+        assert evaluate(src,false,true)? == "true\ttrue\ttrue\ntrue\ntrue\n"
+    }
+}
+
+test "Lua tostring print and percent s share metamethod dispatch and result checks" {
+    provide { Native, std.Unsafe } {
+        let src = "local mt={__metatable=false,__tostring=function(x) x.n=x.n+1 return x.n,'extra' end} local t=setmetatable({n=0},mt) print(tostring(t),string.format('%s',t),t) print(type(tostring(t)),(pcall(string.len,t))) mt.__tostring=function() return {} end local ok,msg=pcall(tostring,t) print(ok,msg:find('must return a string')~=nil,(pcall(tostring)))"
+        for planned in [false,true] { assert evaluate(src,false,planned,planned)? == "1\t2\t3\nstring\tfalse\nfalse\ttrue\tfalse\n" }
+    }
+}
