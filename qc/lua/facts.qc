@@ -631,7 +631,7 @@
         ;; Only an object with fixed fields and no trailing numbers or list has a free tail.
         (if (or (>= to 0) (and (not listed) (= (load4 l 20) 0)))
           (let (plain (and listed (immediate-list? m l))
-                p (known-fact m ELEMENT) bools (and plain p (>= (load8 p 16) TRUE) (<= (load8 p 24) FALSE)))
+                p (known-fact m ELEMENT) bools (and plain (> (full-count m) 16) p (>= (load8 p 16) TRUE) (<= (load8 p 24) FALSE)))
             (need-block (if listed B-LISTED B-COMPACT))
             (if plain (need-block B-PLAIN-LIST))
             (if bools (need-block B-BOOL-LIST))
