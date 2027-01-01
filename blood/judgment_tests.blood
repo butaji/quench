@@ -31,3 +31,16 @@ test "static proofs erase arithmetic dispatch from both frontend residuals" {
         }
     }
 }
+
+test "staged identities preserve declaration order and unreduced operators" {
+    let evidence: Vec<Evidence> = [.Read(0),.Read(1),.Known(.Num(0)),.Known(.Num(1)),.Known(.Num(-1))]
+    for row in INFIX {
+        let .Calc(op) = row.3 else { continue }
+        for left in evidence {
+            for right in evidence {
+                let d = Definition { operation: op,gap: goal_gap(left,right) }
+                assert d.identity() == d.reference_identity()
+            }
+        }
+    }
+}

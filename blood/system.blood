@@ -90,6 +90,8 @@ pub fn build() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
     let files = std.sys.Fs.list(".")?
     let lookup = syntax_source()
     let projector = projection_source()
+    projector.push(registry_source())
+    projector.push(identity_source())
     let bundle = bundle_source(lookup,projector)?
     std.sys.Fs.make_dir_all(dir)?
     for file in files {
@@ -152,5 +154,50 @@ fn projection_source() -> str {
     let out = "namespace quench\nstruct Specializer {}\nfn specializer() -> Specializer { Specializer {} }\n"
     out.push("fn Specializer.project(mut t: Specializer,op: Binary,x: Evidence,y: Evidence) -> Option<Definition> {\n")
     out.push("    .Some(Definition { operation: op,gap: goal_gap($x,$y) })\n}\n")
+    out
+}
+
+// Bind visibility, frame offsets and all implicit library dependencies
+// while the registry is static. Only the source spelling remains late.
+fn registry_source() -> str {
+    let a = Staging {}
+    let language = Interpreter { term: a.classifier() }
+    let compiler = a.compiler_for(language)
+    let out = "fn roots(root: Roots) -> u64 {\nmatch root {\n"
+    for root in [Roots.Environment,Roots.Prototypes,Roots.Loader,Roots.Libraries,Roots.Strings] {
+        out.push("$root => ${root_mask(root)},\n")
+    }
+    out.push("}\n}\nfn builtin_slot(name: str,js: bool) -> Option<(u64,u64)> {\nif js {\n")
+    for js in [true,false] {
+        let choices = Cases {}
+        for i in 0..BUILTINS.len() {
+            if builtin_binding(i,js) is .Some(binding) {
+                choices.add(BUILTINS[i].0,".Some((${binding.0},${binding.1}))")
+            }
+        }
+        out.push(choices.emit(mut a,compiler,"name",".None"))
+        if js { out.push("} else {\n") }
+    }
+    out.push("}\n}\n")
+    out
+}
+
+// Partition the ordered rule table by the known operator. Each residual
+// predicate and result still comes from the corresponding typed row.
+fn identity_source() -> str {
+    let out = "fn Definition.identity(d: Definition) -> Reduction {\nmatch d.operation {\n"
+    let emitted = Vec.new<Binary>()
+    for rule in IDENTITIES {
+        let op = rule.0
+        if emitted.contains(op) { continue }
+        emitted.push(op)
+        out.push("$op => {\n")
+        for i in 0..IDENTITIES.len() {
+            if IDENTITIES[i].0 != op { continue }
+            out.push("if d.gap.proves(IDENTITIES[$i].1) { return IDENTITIES[$i].2 }\n")
+        }
+        out.push("},\n")
+    }
+    out.push("_ => {}\n}\n.Apply\n}\n")
     out
 }

@@ -105,8 +105,10 @@ fn init(mut p: Program, args: Vec<str>, offset: u64, jit: bool = false) -> VM fa
             if p.required & 1 != 0 { m.set(locals[0],.Num((i-offset).to_i64()+1),v)? }
         }
     }
-    for i in 1..BUILTINS.len() {
-        if p.required & (1u64 << i) == 0 { continue }
+    let needed = p.required & (CHUNK_ARGS-2)
+    while needed != 0 {
+        let i = needed.trailing_zeros()
+        needed &= needed-1
         locals[i] = match BUILTINS[i].0 {
             "this" if p.js => m.table(),
             "Array" if p.js => {
@@ -167,8 +169,10 @@ fn init(mut p: Program, args: Vec<str>, offset: u64, jit: bool = false) -> VM fa
         }
     }
     if !p.js && locals[ENV_SLOT] is .Obj(_) {
-        for i in 0..BUILTINS.len() {
-            if BUILTINS[i].1 == .Js { continue }
+        let visible = roots(.Environment)
+        while visible != 0 {
+            let i = visible.trailing_zeros()
+            visible &= visible-1
             let key = intern(mut m.pool,BUILTINS[i].0)
             m.set(locals[ENV_SLOT],key,locals[i])?
         }
@@ -214,11 +218,7 @@ fn VM.format(m: VM, base: u64, count: u64) -> str fails { Fault } {
 }
 
 fn Program.can_load(p: Program) -> bool {
-    if p.js { return false }
-    for i in 0..BUILTINS.len() {
-        if BUILTINS[i].0 == "load" { return p.required & (1u64 << i) != 0 }
-    }
-    false
+    !p.js && (p.required & roots(.Loader)) != 0
 }
 
 
@@ -279,8 +279,37 @@ fn VM.loaded(mut m: VM,mut p: Program,base: u64,count: u64) -> V needs { Native,
 fn VM.require_library(m: VM,key: V) -> V fails { Fault } {
     let .Text(id) = key else { fail Fault { message: "module name expected" } }
     let name = m.pool.ids.keys_view()[id]
-    for i in 0..BUILTINS.len() {
-        if BUILTINS[i].0 == name && m.frames[0].locals[i] is .Obj(_) { return m.frames[0].locals[i] }
+    if builtin_slot(name,false) is .Some(binding) {
+        let value = m.frames[0].locals[binding.0]
+        if value is .Obj(_) { return value }
     }
     fail Fault { message: "module '$name' not found" }
+}
+
+@derive(Copy, Eq, Show)
+enum Roots { Environment, Prototypes, Loader, Libraries, Strings }
+
+fn root_mask(root: Roots) -> u64 {
+    let mask: u64 = 0
+    for i in 0..BUILTINS.len() {
+        let name = BUILTINS[i].0
+        let include = match root {
+            .Environment => BUILTINS[i].1 != .Js,
+            .Prototypes => name == "Object" || name == "Array" || name == "String",
+            .Loader => name == "load",
+            .Libraries => name == "debug" || name == "string" || name == "math" || name == "table" || name == "io",
+            .Strings => name == "string"
+        }
+        if include { mask |= 1u64 << i }
+    }
+    mask
+}
+
+fn builtin_binding(i: u64,js: bool) -> Option<(u64,u64)> {
+    let item = BUILTINS[i]
+    if item.1 != .Both && js != (item.1 == .Js) { return .None }
+    let mask = 1u64 << i
+    if item.0 == "getmetatable" { mask |= root_mask(.Strings) }
+    if item.0 == "require" { mask |= root_mask(.Libraries) }
+    .Some((i,mask))
 }

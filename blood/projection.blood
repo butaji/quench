@@ -8,3 +8,14 @@ fn specializer() -> Specializer { Specializer { reference: projection() } }
 fn Specializer.project(mut t: Specializer,op: Binary,x: Evidence,y: Evidence) -> Option<Definition> {
     t.reference.lower_pair(op,x,y)
 }
+
+fn roots(root: Roots) -> u64 { root_mask(root) }
+
+fn builtin_slot(name: str,js: bool) -> Option<(u64,u64)> {
+    for i in 0..BUILTINS.len() {
+        if BUILTINS[i].0 == name { return builtin_binding(i,js) }
+    }
+    .None
+}
+
+fn Definition.identity(d: Definition) -> Reduction { d.reference_identity() }

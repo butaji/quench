@@ -83,6 +83,10 @@ fn Definition.reduce(d: Definition) -> Reduction {
         let .Ok(.Num(n)) = try calculate(mut pool,false,d.operation,.Num(x),.Num(y)) else { return .Fallback }
         return .Constant(n)
     }
+    d.identity()
+}
+
+fn Definition.reference_identity(d: Definition) -> Reduction {
     for rule in IDENTITIES {
         if rule.0 == d.operation && d.gap.proves(rule.1) { return rule.2 }
     }

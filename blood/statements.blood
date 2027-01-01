@@ -205,8 +205,8 @@ fn compile_keys(move source: str,js: bool,planned: bool,full: bool = false) -> P
     let words = lex(source,js)?
     let code = Vec.with_capacity<Op>(words.len())
     let r = Parser { environment: full, source: move source, words: move words, p: Program { js, code: move code } }
-    r.p.bodies.push(Body { start: 0 })
-    r.builtins()
+    r.p.bodies.push(Body { start: 0,size: BUILTINS.len() })
+    if js { r.p.required |= roots(.Prototypes) }
     if js { r.hoist()? } else { r.environment_scan() }
     r.block(false,true)?
     r.need("")?
@@ -228,18 +228,4 @@ fn Parser.predicate(mut r: Parser) fails { Fault } {
     if r.p.js { r.need("(")? }
     r.expr(1)?
     if r.p.js { r.need(")")? }
-}
-
-fn Parser.builtins(mut r: Parser) {
-    let js = r.p.js
-    let guest = if js { Guest.Js } else { Guest.Lua }
-    for item in BUILTINS {
-        let name = item.0
-        let slot = r.bind(if item.1 == .Both || item.1 == guest { name } else { "" })
-        if !js && name == "string" { r.string_slot = slot.index }
-        // Primitive and object lookups also use these implicit prototypes.
-        if js && (name == "Object" || name == "Array" || name == "String") {
-            r.p.required |= 1u64 << slot.index
-        }
-    }
 }

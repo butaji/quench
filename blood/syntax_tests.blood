@@ -21,3 +21,19 @@ test "one self-applied classifier accepts distinct static languages" {
         }
     }
 }
+
+test "staged registry agrees with the declaration for each guest and every dependency" {
+    for root in [Roots.Environment,Roots.Prototypes,Roots.Loader,Roots.Libraries,Roots.Strings] {
+        assert roots(root) == root_mask(root)
+    }
+    for js in [true,false] {
+        for i in 0..BUILTINS.len() { assert builtin_slot(BUILTINS[i].0,js) == builtin_binding(i,js) }
+        assert builtin_slot("missing",js).is_none()
+    }
+}
+
+test "lexical names shadow prebound builtins without installing their libraries" {
+    let p = compile("local require=1 local math=2 local load=3 return require+math+load",false)?
+    assert p.required == 0
+    assert !p.can_load()
+}

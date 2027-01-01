@@ -6,7 +6,7 @@ struct Parser {
     globals: Map<str,u64> = Map.new<str,u64>(),
     skip: Map<u64,u64> = Map.new<u64,u64>(), breaks: Vec<u64> = [], continues: Vec<u64> = [],
     source: str, words: Vec<Token>, at: u64 = 0, p: Program, names: Vec<Binding> = [],
-    string_slot: u64 = 0, environment: bool = false, expandable: bool = false, variadic: bool = true, handlers: u64 = 0, level: u64 = 0, body: u64 = 0
+    environment: bool = false, expandable: bool = false, variadic: bool = true, handlers: u64 = 0, level: u64 = 0, body: u64 = 0
 }
 
 fn Parser.word(r: Parser,i: u64) -> view str { r.words[i].text(r.source) }
@@ -65,17 +65,12 @@ fn Parser.resolve(mut r: Parser, name: str) -> Slot fails { Fault } {
         i -= 1
         if r.names[i].name == name {
             if !r.p.js && r.level > r.names[i].level { r.names[i].captured = true }
-            if i < BUILTINS.len() {
-                r.p.required |= 1u64 << i
-                if name == "getmetatable" { r.p.required |= 1u64 << r.string_slot }
-                if name == "require" {
-                    for j in 0..BUILTINS.len() {
-                        match BUILTINS[j].0 { "debug" | "string" | "math" | "table" | "io" => r.p.required |= 1u64 << j, _ => {} }
-                    }
-                }
-            }
             return Slot { depth: r.level - r.names[i].level, index: r.names[i].index }
         }
+    }
+    if builtin_slot(name,r.p.js) is .Some(binding) {
+        r.p.required |= binding.1
+        return Slot { depth: r.level,index: binding.0 }
     }
     // Free Lua names share nil-initialized slots in the chunk's frame.
     if !r.p.js && lua_identifier(name) {

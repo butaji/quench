@@ -6,9 +6,7 @@ fn Parser.environment_scan(mut r: Parser) {
         let name = word.text(r.source)
         if r.environment || name == "_G" || name == "_ENV" {
             r.environment = true
-            for i in 0..BUILTINS.len() {
-                if BUILTINS[i].1 != .Js { r.p.required |= 1u64 << i }
-            }
+            r.p.required |= roots(.Environment)
             return
         }
     }
@@ -16,7 +14,7 @@ fn Parser.environment_scan(mut r: Parser) {
 
 fn Parser.environment_slot(mut r: Parser) -> Slot {
     let i = r.names.len()
-    while i > BUILTINS.len() {
+    while i > 0 {
         i -= 1
         if r.names[i].name == "_ENV" {
             if r.level > r.names[i].level { r.names[i].captured = true }
@@ -79,8 +77,7 @@ fn append_chunk(mut p: Program,mut pool: Pool,id: u64) {
         p: std.mem.replace(mut p,Program { js: false }) }
     r.p.strings = std.mem.replace(mut pool,Pool {})
     let size = r.p.bodies[0].size
-    r.p.bodies[0].size = 0
-    r.builtins()
+    r.p.bodies[0].size = BUILTINS.len()
     r.cache_chunk(id,true)
     r.p.bodies[0].size = size
     pool = std.mem.replace(mut r.p.strings,Pool {})
@@ -90,7 +87,7 @@ fn append_chunk(mut p: Program,mut pool: Pool,id: u64) {
 fn Parser.chunk(mut r: Parser,move source: str) fails { Fault } {
     let words = lex(source,false)?
     let child = Parser {
-        source: move source, words: move words, environment: r.environment, string_slot: r.string_slot,
+        source: move source, words: move words, environment: r.environment,
         names: r.names.clone(), globals: std.mem.replace(mut r.globals,Map.new<str,u64>()),
         p: std.mem.replace(mut r.p,Program { js: false })
     }
