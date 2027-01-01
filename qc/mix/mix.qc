@@ -606,9 +606,9 @@
 (def (apply-write-summary w t i)
   (do (if (& w 2) (moves))
       (let (size (<< 1 (& (>> w 6) 3)) off (>>> w 16))
-        (if (& w 4) (overwritten NONE off size)
+        (if (& w 4) (overwritten NONE off size 0)
           (let (arg (simple (argument t i (& (>> w 3) 7))))
-            (overwritten (base-of arg) (+ (added-of arg) off) size))))))
+            (overwritten (base-of arg) (+ (added-of arg) off) size 0))))))
 ;; The way behind a rare call gets again what stands in objects, so that the usual way, where it comes back, still has it.
 (def (restored notes what)
   (let (from (first-entry) end (load8 ENTRY-COUNT 0) work (load8 WORK 0))
@@ -646,12 +646,15 @@
       (if (< i end)
         (let (e (entry i) b (load8 e 8) op (load8 e 24))
           (do (if (and (load8 e 0) (or (< op 16) (and (= op 19) (if (= b NONE) (or (a-room (load8 e 16)) (not (and (load8 e 32) (non-address? (- (load8 e 32) 1))))) (and (load8 e 16) (not (and (load8 e 32) (non-address? (- (load8 e 32) 1))))))) (if (= b NONE) (a-room (load8 e 16)) (!= (kind b) VAL)))) (note! e 0)) (go (+ i 1))))))))
-(def (overwritten base off n)
+(def (overwritten base off n as)
   (let (from (first-entry) stop (entry from))
     (note! FLOOR from)
     (rec go (e (entry (- (load8 ENTRY-COUNT 0) 1)))
       (if (>= e stop)
-        (do (if (and (load8 e 0) (> (load8 e 24) 2) (meets base off n e)) (note! e 0))
+        (do (if (and (load8 e 0) (> (load8 e 24) 2)
+                     (not (and (= as 39) (!= off 8) (= (load8 e 24) 19) (= (load8 e 16) 8) (!= (load8 e 8) NONE) (= (kind (load8 e 8)) VAL)))
+                     (meets base off n e))
+              (note! e 0))
             (go (- e 64)))))))
 ;; The program's own memory up to its rooms never changes, except for the globals in the table gap and a few words of its table: where a function's code is (24) and how hot it is (44),
 ;; and in record 0 what is free (8) and the innermost catch (16). OBJECTS: where those begin that a finished program starts from, and their end.
@@ -1006,7 +1009,7 @@
       (do
         (put-memory op v (place-of-base a base) at)
         (let (beside (if (= op 22) (contained base (^ at 4) 18 19) 0))
-          (overwritten base at (size op))
+          (overwritten base at (size op) as)
           (if beside (remember base (^ at 4) 18 (- beside 1))))
         (if e (do (note! e 1) (note! (+ e 32) (+ stored 1)) (if (= as 39) (holds! (>> (- e ENTRIES) 6) stored)))
           (remember base at as stored))))))

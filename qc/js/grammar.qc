@@ -13,7 +13,7 @@
 (letters (js:file) (or (".js" 1) (".mjs" 1) (".cjs" 1)))
 
 ;; LETTERS
-(data (JS-LETTERS) (NAME "azAZ__$$") (NUMBER "09") (QUOTE "''\"\"") (OTHER "..") (BLANK "//")
+(data (JS-LETTERS) (NAME "azAZ__$$") (NUMBER "09") (QUOTE "''\"\"") (OTHER "..") (BLANK "//") (PATTERN-SIGN "//[]\n\n\r\r") (PART-SIGN "$$(+..??[^{}")
   ('b' 8) ('f' 12) ('n' 10) ('r' 13) ('t' 9) ('v' 11) (92 92) (34 34) (39 39))
 (letters (js:blank)
   (blanks) (or ("//" (rest-of-line) (js:blank)) ("/*" (rest-of-comment) (js:blank))))
@@ -24,6 +24,13 @@
       ("u" (utf8 p (hexes 4)))
       ((when (starts (peek 0) NUMBER)) (byte-put p (decimal)))
       ((byte-put p (any)))))
+;; A pattern up to the '/' that ends it, and its flags.
+(letters (js:pattern)
+  (js-pattern-run) (or ("/") ("[" (js:pattern-class) (js:pattern)) ("\\" (js:pattern-letter) (js:pattern)) ("]" (js:pattern)) ((js-open-pattern))))
+(letters (js:pattern-class)
+  (js-pattern-run) (or ("]") ("\\" (js:pattern-letter) (js:pattern-class)) ((sees "/" "[") (any) (js:pattern-class)) ((js-open-pattern))))
+(letters (js:pattern-letter) (or ((when (line-ends?)) (js-open-pattern)) ((any))))
+(letters (js:flags) (maybe (when (ascii-letter?)) (any) (js:flags)))
 
 ;; EXPRESSIONS
 (rule (js:expression power test)
@@ -148,7 +155,7 @@
 (rule (js:expressions)
   (or ((sees "++" "--") (js:step-first))
       ("new" (js:new))
-      ((sees "delete" "void" "typeof" "!" "-" "+" "~" "<number>" "<string>" "/" "/=") (js:expression 0 0) (one-value))
+      ((sees "delete" "void" "typeof" "!" "-" "+" "~" "<number>" "<string>" "[" "/" "/=") (js:expression 0 0) (one-value))
       ((js:plain-statement)))
   (maybe "," (registers-back) (js:expressions)))
 (rule (js:plain-statement)

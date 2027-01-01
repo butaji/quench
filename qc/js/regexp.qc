@@ -1,12 +1,13 @@
 ;; REGULAR EXPRESSIONS IN JAVASCRIPT. A pattern is read once, when its object is made, into a small program: nodes of 16 bytes with what they do, a number and
 ;; how far it is to another node. Matching walks that program and never looks at the pattern again. Nothing is allocated while it runs, so texts don't move.
+(use "js/pattern.qc")
 (def RE-GROUPS 1024)
 (room RE-CAPS (* 16 RE-GROUPS))    ; where each group begins and ends, or -1
 (room RE-MARKS (* 8 RE-GROUPS))    ; where the round of each loop began
-(room RE-MADE (<< 1 18)) (room RE-MADE-AT 8) (room RE-LOOPS 8)
+(def RE-ROOM (<< 1 20)) (def RE-MOST (- RE-ROOM 256)) (room RE-MADE (* 2 RE-ROOM)) (room RE-MADE-AT 8) (room RE-LOOPS 8)
 (room RE-FLAGS 8) (room RE-NG 8)
 (room RE-BACK 8)   ; 1 while the pattern of a lookbehind is read: its reading nodes go from right to left
-(room RE-HAS-NAMES 8) (room RE-NAME-COUNT 8) (room RE-NAME-LIST (* 24 RE-GROUPS))   ; per named group: number, where its name begins, its length
+(room RE-NAME-COUNT 8) (room RE-NAME-LIST (* 24 RE-GROUPS))   ; per named group: number, where its name begins, its length
 (room RE-P 8) (room RE-PL 8)
 (room RE-S 8) (room RE-SL 8)
 (def RE-G 1) (def RE-I 2) (def RE-M 4) (def RE-DOTALL 8) (def RE-UNICODE 16) (def RE-STICKY 32) (def RE-INDICES 64)
@@ -18,32 +19,12 @@
 
 (def (re-cs g) (load8 (+ RE-CAPS (<< g 4)) 0))
 (def (re-ce g) (load8 (+ RE-CAPS (<< g 4)) 8))
-(def (re-pb i) (load1 (load8 RE-P 0) i))
 (def (re-fold c) (if (and (& (load8 RE-FLAGS 0) RE-I) (u< (- c 'A') 26)) (+ c 32) c))
 (def (re-eq a b) (= (re-fold a) (re-fold b)))
 (def (re-digit c) (u< (- c '0') 10))
 (def (re-word c) (or (re-digit c) (u< (- (| c 32) 'a') 26) (= c '_')))
 (def (re-space c) (or (= c ' ') (= c 9) (= c 10) (= c 11) (= c 12) (= c 13)))
 (def (re-nl c) (or (= c 10) (= c 13)))
-(def (re-hex c) (if (re-digit c) (- c '0') (u< (- (| c 32) 'a') 6) (+ (- (| c 32) 'a') 10) -1))
-
-;; Returns decoded escape char at index i (after '\'); stores next index in RE-ESC-NEXT.
-(room RE-ESC-NEXT 8)
-(def (re-esc-char i pe)
-  (let (c (re-pb i))
-    (store8 RE-ESC-NEXT 0 (+ i 1))
-    (case c
-      'n' 10 'b' 8 'r' 13 't' 9 'f' 12 'v' 11 '0' 0
-      'x' (if (<= (+ i 3) pe)
-            (let (h1 (re-hex (re-pb (+ i 1))) h2 (re-hex (re-pb (+ i 2))))
-              (if (and (>= h1 0) (>= h2 0)) (do (store8 RE-ESC-NEXT 0 (+ i 3)) (| (<< h1 4) h2)) c)) c)
-      'u' (if (<= (+ i 5) pe)
-            (let (h1 (re-hex (re-pb (+ i 1))) h2 (re-hex (re-pb (+ i 2)))
-                  h3 (re-hex (re-pb (+ i 3))) h4 (re-hex (re-pb (+ i 4))))
-              (if (and (>= h1 0) (>= h2 0) (>= h3 0) (>= h4 0))
-                (do (store8 RE-ESC-NEXT 0 (+ i 5)) (& (| (<< h1 12) (<< h2 8) (<< h3 4) h4) 255)) c)) c)
-      c)))
-
 
 (def (re-esc-class esc c)
   (case esc
@@ -52,127 +33,6 @@
     's' (re-space c) 'S' (not (re-space c))
     -1))
 
-;; Find end index of [...] starting at '[' index i.
-(def (re-class-end i pe)
-  (rec go (p (+ i 1))
-    (if (>= p pe) pe
-      (let (c (re-pb p))
-        (if (and (= c 92) (< (+ p 1) pe)) (go (+ p 2))
-          (= c ']') (+ p 1)
-          (go (+ p 1)))))))
-
-;; Find matching ')' index for '(' at index i.
-(def (re-paren-end i pe)
-  (rec go (p (+ i 1) d 1)
-    (if (>= p pe) pe
-      (let (c (re-pb p))
-        (if (and (= c 92) (< (+ p 1) pe)) (go (+ p 2) d)
-          (= c '[') (go (re-class-end p pe) d)
-          (= c '(') (go (+ p 1) (+ d 1))
-          (= c ')') (if (= d 1) p (go (+ p 1) (- d 1)))
-          (go (+ p 1) d))))))
-
-;; Find next top-level '|' in [p, pe), or pe.
-(def (re-find-bar p pe)
-  (rec go (i p d 0)
-    (if (>= i pe) pe
-      (let (c (re-pb i))
-        (if (and (= c 92) (< (+ i 1) pe)) (go (+ i 2) d)
-          (= c '[') (go (re-class-end i pe) d)
-          (= c '(') (go (+ i 1) (+ d 1))
-          (= c ')') (go (+ i 1) (max 0 (- d 1)))
-          (and (= d 0) (= c '|')) i
-          (go (+ i 1) d))))))
-
-;; Count capturing group index of '(' at index gpos within the whole pattern.
-(def (re-group-num gpos)
-  (rec go (i 0 n 1)
-    (if (>= i gpos) n
-      (let (c (re-pb i))
-        (if (and (= c 92) (< (+ i 1) gpos)) (go (+ i 2) n)
-          (= c '[') (go (re-class-end i (load8 RE-PL 0)) n)
-          (= c '(') (if (re-capture? i (load8 RE-PL 0)) (go (+ i 1) (+ n 1)) (go (+ i 1) n))
-          (go (+ i 1) n))))))
-;; A '(' that makes a group: not (?: (?= (?! (?<= (?<!. A named group is (?<name>.
-(def (re-capture? i pe)
-  (or (>= (+ i 1) pe) (!= (re-pb (+ i 1)) '?')
-      (and (< (+ i 3) pe) (= (re-pb (+ i 2)) '<') (!= (re-pb (+ i 3)) '=') (!= (re-pb (+ i 3)) '!'))))
-(def (re-named? i pe) (and (< (+ i 2) pe) (= (re-pb (+ i 1)) '?') (= (re-pb (+ i 2)) '<')))
-;; Where the name of a group that begins at j ends: at its '>'.
-(def (re-name-close j pe) (rec go (k j) (if (or (>= k pe) (= (re-pb k) '>')) k (go (+ k 1)))))
-;; The names of the pattern in RE-P, read before its nodes are made: each named group is kept with its number and where its name is.
-(def (re-note-name g a b)
-  (let (k (load8 RE-NAME-COUNT 0) at (+ RE-NAME-LIST (* 24 k)))
-    (rec dup (j 0) (if (< j k) (let (old (+ RE-NAME-LIST (* 24 j))) (if (and (= (- b a) (load8 old 16)) (re-same? (load8 RE-P 0) (load8 old 8) (load8 RE-P 0) a (- b a))) (re-wrong (str-text "Duplicate capture group name")) (dup (+ j 1))))))
-    (if (< k RE-GROUPS) (do (store8 at 0 g) (store8 at 8 a) (store8 at 16 (- b a)) (store8 RE-NAME-COUNT 0 (+ k 1))))))
-;; Gives the number of capturing groups, which is what re-group-num counts up to the end.
-(def (re-scan-names)
-  (let (pe (load8 RE-PL 0))
-    (store8 RE-NAME-COUNT 0 0)
-    (let (groups (rec go (i 0 g 0)
-                   (if (< i pe)
-                     (let (c (re-pb i))
-                       (if (and (= c 92) (< (+ i 1) pe)) (go (+ i 2) g)
-                         (= c '[') (go (re-class-end i pe) g)
-                         (and (= c '(') (re-capture? i pe)) (do (if (re-named? i pe) (re-note-name (+ g 1) (+ i 3) (re-name-close (+ i 3) pe))) (go (+ i 1) (+ g 1)))
-                         (go (+ i 1) g)))
-                     g)))
-      (do (store8 RE-HAS-NAMES 0 (load8 RE-NAME-COUNT 0)) groups))))
-(def (re-same? x i y j n) (rec go (k 0) (or (= k n) (and (= (load1 x (+ i k)) (load1 y (+ j k))) (go (+ k 1))))))
-;; The group whose name is the n bytes at j of y (after re-scan-names), or -1.
-(def (re-name-group y j n)
-  (rec go (k 0)
-    (if (>= k (load8 RE-NAME-COUNT 0)) -1
-      (let (at (+ RE-NAME-LIST (* 24 k)))
-        (if (and (= n (load8 at 16)) (re-same? (load8 RE-P 0) (load8 at 8) y j n)) (load8 at 0) (go (+ k 1)))))))
-;; The group of a \k<name> that begins at p, or -1 when no group has that name.
-(def (re-backref-name p pe)
-  (if (and (< (+ p 3) pe) (= (re-pb (+ p 2)) '<'))
-    (let (c (re-name-close (+ p 3) pe)) (if (< c pe) (re-name-group (load8 RE-P 0) (+ p 3) (- c (+ p 3))) -1))
-    -1))
-
-;; Parse quantifier starting at qpos. Stores min in RE-QMIN, max in RE-QMAX (-1=inf), lazy in RE-QLAZY; returns next pattern index.
-(room RE-QMIN 8) (room RE-QMAX 8) (room RE-QLAZY 8)
-(def (re-parse-num p pe)
-  (rec go (i p v 0 any 0)
-    (if (and (< i pe) (re-digit (re-pb i))) (go (+ i 1) (+ (* v 10) (- (re-pb i) '0')) 1)
-      (do (store8 RE-ESC-NEXT 0 i) (if any v -1)))))
-(def (re-parse-quant p pe)
-  (if (>= p pe) (do (store8 RE-QMIN 0 1) (store8 RE-QMAX 0 1) (store8 RE-QLAZY 0 0) p)
-    (let (c (re-pb p)
-          end (case c
-                '*' (do (store8 RE-QMIN 0 0) (store8 RE-QMAX 0 -1) (+ p 1))
-                '+' (do (store8 RE-QMIN 0 1) (store8 RE-QMAX 0 -1) (+ p 1))
-                '?' (do (store8 RE-QMIN 0 0) (store8 RE-QMAX 0 1) (+ p 1))
-                '{' (let (mn (re-parse-num (+ p 1) pe) i (load8 RE-ESC-NEXT 0))
-                      (if (and (>= mn 0) (< i pe))
-                        (if (= (re-pb i) '}')
-                          (do (store8 RE-QMIN 0 mn) (store8 RE-QMAX 0 mn) (+ i 1))
-                          (= (re-pb i) ',')
-                          (let (mx (re-parse-num (+ i 1) pe) j (load8 RE-ESC-NEXT 0))
-                            (if (and (< j pe) (= (re-pb j) '}'))
-                              (do (store8 RE-QMIN 0 mn) (store8 RE-QMAX 0 mx) (+ j 1))
-                              (do (store8 RE-QMIN 0 1) (store8 RE-QMAX 0 1) p)))
-                          (do (store8 RE-QMIN 0 1) (store8 RE-QMAX 0 1) p))
-                        (do (store8 RE-QMIN 0 1) (store8 RE-QMAX 0 1) p)))
-                (do (store8 RE-QMIN 0 1) (store8 RE-QMAX 0 1) p)))
-      (if (and (> end p) (< end pe) (= (re-pb end) '?'))
-        (do (store8 RE-QLAZY 0 1) (+ end 1))
-        (do (store8 RE-QLAZY 0 0) end)))))
-
-;; End position of the atom starting at p (returns end index in pattern).
-(def (re-atom-end p pe)
-  (let (c (re-pb p))
-    (if (= c '(') (+ (re-paren-end p pe) 1)
-      (= c '[') (re-class-end p pe)
-      (and (= c 92) (< (+ p 1) pe))
-        (let (e (re-pb (+ p 1)))
-          (if (and (= e 'x') (<= (+ p 4) pe)) (+ p 4)
-            (and (= e 'u') (<= (+ p 6) pe)) (+ p 6)
-            (and (= e 'k') (>= (re-backref-name p pe) 0)) (+ (re-name-close (+ p 3) pe) 1)
-            (+ p 2)))
-      (+ p 1))))
-
 ;; MAKING THE PROGRAM.
 (def (re-wrong (what val))   ; Node's message: the pattern and its flags, then what is wrong
   (int (fail (str-join (str-join (str-text "Invalid regular expression: /") (str-join (str-of (load8 RE-P 0) (load8 RE-PL 0)) (str-join (str-text "/") (re-flags-text (load8 RE-FLAGS 0)))))
@@ -180,8 +40,13 @@
 (def (re-kind op) (if (load8 RE-BACK 0) (case op R-CHAR R-CHAR-BACK R-SET R-SET-BACK R-REP R-REP-BACK R-BACK R-BACK-BACK op) op))
 (def (re-put op number to)
   (let (at (load8 RE-MADE-AT 0) n (+ RE-MADE at))
-    (if (> at (- (<< 1 18) 256)) (re-wrong (str-text "too large")))
-    (store8 n 0 (| (re-kind op) (<< number 32))) (store8 n 8 to) (store8 RE-MADE-AT 0 (+ at RE-NODE)) n))
+    (if (> at RE-MOST) (re-wrong (str-text "too large")))
+    (store8 RE-MADE-AT 0 (+ at RE-NODE)) (re-node n op number to)))
+(def (re-node n op number to) (do (store8 n 0 (| (re-kind op) (<< number 32))) (store8 n 8 to) n))
+;; The same in front of what was made from place FROM on. Nodes only know distances, so they may move.
+(def (re-in-front from op number to)
+  (let (at (+ RE-MADE from) last (re-put R-DONE 0 0))
+    (rec go (n last) (if (> n at) (let (before (- n RE-NODE) a (load8 before 0) b (load8 before 8)) (do (store8 n 0 a) (store8 n 8 b) (go before))) (re-node at op number to)))))
 (def (re-here) (+ RE-MADE (load8 RE-MADE-AT 0)))
 (def (re-aim n) (store8 n 8 (- (re-here) n)))
 (def (re-number n) (load4 n 4))
@@ -191,9 +56,6 @@
 (def (re-add! n c) (let (w (re-bits n c)) (store8 w 0 (| (load8 w 0) (<< 1 (& c 63))))))
 (def (re-in? n c) (& (>> (load8 (re-bits n c) 0) (& c 63)) 1))
 (def (re-set) (let (n (re-put R-SET 0 0)) (do (clear-bytes (+ n RE-NODE) 32) (store8 RE-MADE-AT 0 (+ (load8 RE-MADE-AT 0) 32)) n)))
-(def (re-letter? c) (u< (- (| c 32) 'a') 26))
-(def (re-char c)
-  (if (and (& (load8 RE-FLAGS 0) RE-I) (re-letter? c)) (let (n (re-set)) (do (re-add! n (| c 32)) (re-add! n (& c 223)) 0)) (do (re-put R-CHAR c 0) 0)))
 ;; What \d \D \w \W \s \S stand for: qx fills these sets.
 (def (re-class-kind e) (case e 'd' 0 'D' 1 'w' 2 'W' 3 's' 4 5))
 (room RE-CLASS-SETS (* 6 RE-SET-NODE) re-classes-start)
@@ -203,101 +65,180 @@
       (do (rec go (c 0) (if (< c 256) (do (if (> (re-esc-class (load1 (+ "dDwWsS" 8) k) c) 0) (re-add! (+ at (* k RE-SET-NODE)) c)) (go (+ c 1)))))
           (each (+ k 1))))))
 (def (re-class-in n e) (re-join! n (+ RE-CLASS-SETS (* (re-class-kind e) RE-SET-NODE))))
-;; one character of a class at I, and in RE-ESC-NEXT where it ends
-(def (re-one-in i ce) (if (and (= (re-pb i) 92) (< (+ i 1) ce)) (re-esc-char (+ i 1) ce) (do (store8 RE-ESC-NEXT 0 (+ i 1)) (re-pb i))))
-(closed (re-class i ce)
-  (let (n (re-set) neg (and (< i ce) (= (re-pb i) '^')))
-    (rec go (i (if neg (+ i 1) i))
-      (if (< i ce)
-        (if (and (= (re-pb i) 92) (< (+ i 1) ce) (>= (re-esc-class (re-pb (+ i 1)) 0) 0)) (do (re-class-in n (re-pb (+ i 1))) (go (+ i 2)))
-          (let (from (re-one-in i ce) next (load8 RE-ESC-NEXT 0)
-                to (if (and (< (+ next 1) ce) (= (re-pb next) '-')) (re-one-in (+ next 1) ce) from))
-            (rec all (c from) (if (<= c to) (do (re-add! n c) (all (+ c 1)))))
-            (go (load8 RE-ESC-NEXT 0))))))
-    (if (& (load8 RE-FLAGS 0) RE-I) (rec go (c 'a') (if (<= c 'z') (do (if (or (re-in? n c) (re-in? n (- c 32))) (do (re-add! n c) (re-add! n (- c 32)))) (go (+ c 1))))))
-    (if neg (rec go (k 0) (if (< k 4) (let (w (+ n RE-NODE (<< k 3))) (do (store8 w 0 (^ (load8 w 0) -1)) (go (+ k 1)))))))))
-;; The groups in p..e begin anew.
-(closed (re-anew p e) (rec go (c (* 2 (re-group-num p)) end (* 2 (re-group-num e))) (if (< c end) (do (re-put R-UNSET c 0) (go (+ c 1) end)))))
-;; Where the inside of the group at P begins, or 0 for a look-around.
-(def (re-inside p)
-  (if (re-capture? p (load8 RE-PL 0)) (if (re-named? p (load8 RE-PL 0)) (+ (re-name-close (+ p 3) (load8 RE-PL 0)) 1) (+ p 1))
-    (= (re-pb (+ p 2)) ':') (+ p 3) 0))
-;; Does each way through the atom p..e read a character? Then a round of it surely moves.
-(closed (re-eats? p e)
-  (if (re-single? p) 1
-    (or (!= (re-pb p) '(') (not (re-inside p))) 0
-    (rec ways (p (re-inside p))
-      (let (bar (re-find-bar p (- e 1)))
-        (and (rec go (q p) (and (< q bar) (let (end (re-atom-end q bar) next (re-parse-quant end bar) least (load8 RE-QMIN 0)) (or (and least (re-eats? q end)) (go next)))))
-             (or (= bar (- e 1)) (ways (+ bar 1))))))))
-(def (re-lines?) (& (load8 RE-FLAGS 0) RE-M))
-;; A look-around. What stands in a lookbehind is read backwards: its nodes come in reverse order, and each reading node says so.
-(closed (re-look p e behind)
-  (let (old (load8 RE-BACK 0) neg (= (re-pb (+ p (if behind 3 2))) '!') look (do (re-anew p e) (re-put R-LOOK neg 0)))
-    (do (store8 RE-BACK 0 behind) (re-alt (+ p (if behind 4 3)) (- e 1)) (re-put R-DONE 0 0) (store8 RE-BACK 0 old) (re-aim look))))
-(closed (re-atom p e)
-  (let (c (re-pb p))
-    (case c
-      '(' (if (re-capture? p (load8 RE-PL 0))
-              (let (g (re-group-num p) body (re-inside p))
-                (if (>= g RE-GROUPS) (re-wrong (str-text "too many groups")))
-                ;; read backwards, a group's end comes first
-                (if (load8 RE-BACK 0)
-                  (do (re-put R-SAVE (+ (* 2 g) 1) 0) (re-alt body (- e 1)) (re-put R-SAVE (* 2 g) 0))
-                  (do (re-put R-SAVE (* 2 g) 0) (re-alt body (- e 1)) (re-put R-SAVE (+ (* 2 g) 1) 0)))
-                0)
-            (case (re-pb (+ p 2))
-              ':' (re-alt (+ p 3) (- e 1))
-              ;; what its groups hold is given back if the match doesn't go on
-              ('=' '!') (re-look p e 0)
-              '<' (if (or (= (re-pb (+ p 3)) '=') (= (re-pb (+ p 3)) '!')) (re-look p e 1) (re-wrong (str-text "Invalid group")))
-              (re-wrong (str-text "Invalid group"))))
-      '^' (do (re-put (if (re-lines?) R-LINE R-BEGIN) 0 0) 0)
-      '$' (do (re-put (if (re-lines?) R-LINE-END R-END) 0 0) 0)
-      '.' (let (n (re-set)) (rec go (c 0) (if (< c 256) (do (if (or (& (load8 RE-FLAGS 0) RE-DOTALL) (not (re-nl c))) (re-add! n c)) (go (+ c 1))))))
-      '[' (re-class (+ p 1) (- e 1))
-      92 (let (k (re-pb (+ p 1)))
-           (if (= k 'b') (do (re-put R-EDGE 0 0) 0) (= k 'B') (do (re-put R-NO-EDGE 0 0) 0)
-             (and (u< (- k '1') 9) (<= (- k '0') (load8 RE-NG 0))) (do (re-put R-BACK (- k '0') 0) 0)
-             (>= (re-backref-name p e) 0) (do (re-put R-BACK (re-backref-name p e) 0) 0)
-             (>= (re-esc-class k 0) 0) (re-class-in (re-set) k)
-             (re-char (re-esc-char (+ p 1) e))))
-      (re-char c))))
-(def (re-single? p)
-  (case (re-pb p) ('(' '^' '$') 0 92 (let (k (re-pb (+ p 1))) (not (or (= k 'b') (= k 'B') (or (= k 'k') (and (u< (- k '1') 9) (<= (- k '0') (load8 RE-NG 0))))))) 1))
-;; In the second word of a repetition: how often at most, taken as few as can be, and that what follows can't begin with what is repeated: then nothing is given back.
+;; WHAT THE PARTS OF A PATTERN MEAN (js/pattern.qc). Places are kept as distances from RE-MADE. What is needed in another order or more than once is set
+;; aside: it is copied behind all else, and made again from there.
+(def IT-TAKES 1) (def IT-REPEATS 2) (def IT-SINGLE 4) (def IT-LOOKS 8) (def ONE-LETTER 7)
+(def RE-SIDE (+ RE-MADE RE-ROOM))
+(def (re-place) (load8 RE-MADE-AT 0))
+(def (re-aside from) (let (many (- (re-place) from)) (do (copy RE-SIDE (+ RE-MADE from) many) (store8 RE-MADE-AT 0 from) many)))
+(def (re-again from many)
+  (if (> (+ (re-place) many) RE-MOST) (re-wrong (str-text "too large")))
+  (copy (re-here) (+ RE-SIDE from) many) (store8 RE-MADE-AT 0 (+ (re-place) many)))
+(def (re-refused fault)
+  (re-wrong (case fault
+    UNMATCHED (str-text "Unmatched ')'") NO-PART (str-text "Nothing to repeat") LONE-SIGN (str-text "Lone quantifier brackets") NO-COUNT (str-text "Incomplete quantifier")
+    NO-QUANTIFIER (str-text "Invalid quantifier") NO-ORDER (str-text "numbers out of order in {} quantifier") NO-GROUP (str-text "Invalid group")
+    UNCLOSED (str-text "Unterminated group") NO-NAME (str-text "Invalid capture group name") TWICE (str-text "Duplicate capture group name")
+    NO-REFERENCE (str-text "Invalid named reference") NO-SUCH-NAME (str-text "Invalid named capture referenced") BAD-ESCAPE (str-text "Invalid escape")
+    BAD-CODE (str-text "Invalid Unicode escape") BAD-DECIMAL (str-text "Invalid decimal escape") BAD-IN-CLASS (str-text "Invalid class escape")
+    BAD-PROPERTY (str-text "Invalid property name") NO-ESCAPE (str-text "\\ at end of pattern") OPEN-CLASS (str-text "Unterminated character class")
+    BAD-CLASS (str-text "Invalid character class") (str-text "Range out of order in character class"))))
+(def UNMATCHED 0) (def NO-PART 1) (def LONE-SIGN 2) (def NO-COUNT 3) (def NO-QUANTIFIER 4) (def NO-ORDER 5) (def NO-GROUP 6) (def UNCLOSED 7) (def NO-NAME 8)
+(def TWICE 9) (def NO-REFERENCE 10) (def NO-SUCH-NAME 11) (def BAD-ESCAPE 12) (def BAD-CODE 13) (def BAD-DECIMAL 14) (def BAD-IN-CLASS 15) (def BAD-PROPERTY 16)
+(def NO-ESCAPE 17) (def OPEN-CLASS 18) (def BAD-CLASS 19) (def NO-RANGE 20)
+(def (re-flag? f) (& (load8 RE-FLAGS 0) f))
+(def (re-unicode?) (re-flag? RE-UNICODE))
+(def (re-more?) (< (g POS) (g END)))
+(def (re-digit?) (re-digit (peek 0)))
+;; A letter that means itself wherever it stands.
+(def (re-plain c) (and c (not (starts c PART-SIGN))))
+(def (re-plain?) (re-plain (peek 0)))
+;; A letter that another one follows is what most patterns are made of: it isn't repeated.
+(def (re-once?) (and (re-plain?) (re-plain (peek 1)) (not (load8 RE-BACK 0))))
+(def (re-letters) (let (end (g END)) (rec go (p (g POS)) (let (q (+ p 1)) (if (and (< q end) (re-plain (load1 q 0))) (do (re-one (load1 p 0)) (go q)) (s POS p))))))
+(def (re-letter? c) (u< (- (| c 32) 'a') 26))
+
+;; Choices, and parts that follow each other. What a lookbehind looks for is read backwards: each part is set in front of those before it.
+(def (re-both k l) (& k l))
+(def (re-either k l) (| k (& l IT-TAKES)))
+(closed (re-way-over from) (let (try (re-in-front from R-TRY 0 0) jump (re-put R-JUMP 0 0)) (do (re-aim try) jump)))
+(def (re-ways-over jump) (re-aim (pointer jump)))
+(def (re-begins) (| (re-place) (<< (load8 RE-SEEN 0) 32)))
+(def (re-over from a) (if (load8 RE-BACK 0) (let (first (- (& a 0xffffffff) from) many (re-aside from)) (do (re-again first (- many first)) (re-again 0 first)))))
+
+;; One letter.
+(def (re-one c)
+  (if (and (re-flag? RE-I) (re-letter? c)) (let (n (re-set)) (do (re-add! n (| c 32)) (re-add! n (& c 223)))) (re-put R-CHAR c 0))
+  ONE-LETTER)
+(def (re-any)
+  (let (n (re-set)) (do (re-turned n) (if (not (re-flag? RE-DOTALL)) (store8 n RE-NODE -9217)) ONE-LETTER)))
+(def (re-turned n) (rec go (k 0) (if (< k 4) (let (w (+ n RE-NODE (<< k 3))) (do (store8 w 0 (^ (load8 w 0) -1)) (go (+ k 1)))))))
+;; A letter above 127 that was given by its number is several bytes in a text, so WIDE says so.
+(def WIDE (<< 1 24))
+(def (re-wide c) (if (< c 128) c (| c WIDE)))
+(room RE-BYTES 8)
+(def (re-letter c)
+  (if (< c WIDE) (re-one c)
+    (let (n (utf8 RE-BYTES (- c WIDE)))
+      (rec go (k 0) (if (< k n) (do (re-one (load1 (+ RE-BYTES (if (load8 RE-BACK 0) (- n k 1) k)) 0)) (go (+ k 1)))))
+      (| IT-TAKES IT-REPEATS))))
+(def (re-stands op) (do (re-put (if (re-flag? RE-M) (case op R-BEGIN R-LINE R-END R-LINE-END op) op) 0 0) 0))
+
+;; Classes.
+(def (re-class?) (and (re-more?) (>= (re-esc-class (peek 0) 0) 0)))
+(def (re-range?) (and (= (peek 0) '-') (< (+ (g POS) 1) (g END)) (!= (peek 1) ']')))
+(def (re-member-in n a) (if (>= a 0) (re-between n a a)))
+;; A letter of several bytes stands for each byte above 127.
+(def (re-between n a b)
+  (rec go (c (if (> a 255) 128 a) last (min b 255))
+    (if (<= c last) (let (end (min last (| c 63)) w (re-bits n c)) (do (store8 w 0 (| (load8 w 0) (<< (- (<< 2 (- end c)) 1) (& c 63)))) (go (+ end 1) last))))))
+(def (re-range-in n a b)
+  (if (and (>= a 0) (>= b 0)) (do (if (> a b) (re-refused NO-RANGE)) (re-between n a b))
+    (re-unicode?) (re-refused BAD-CLASS)
+    (do (re-add! n '-') (re-member-in n a) (re-member-in n b))))
+(closed (re-set-over n not)
+  (if (re-flag? RE-I) (rec go (c 'a') (if (<= c 'z') (do (if (or (re-in? n c) (re-in? n (- c 32))) (do (re-add! n c) (re-add! n (- c 32)))) (go (+ c 1))))))
+  (if not (re-turned n)) ONE-LETTER)
+
+;; Behind a backslash: with flag u only what has a meaning, else any letter means itself.
+(def (re-hexes? n) (rec go (k 0) (or (= k n) (and (>= (hex-digit (peek k)) 0) (go (+ k 1))))))
+(def (re-odd c fault) (do (if (re-unicode?) (re-refused fault)) (if (= c 92) (skip -1)) c))
+(def (re-control c) (& c 31))
+(def (re-code-read)
+  (rec go (v 0 some 0)
+    (let (d (hex-digit (peek 0)))
+      (if (>= d 0) (do (skip 1) (go (min (+ (* v 16) d) WIDE) 1))
+        (do (if (or (not some) (> v 0x10ffff)) (re-refused BAD-CODE)) v)))))
+(def (re-digits-mean within)
+  (let (c (peek 0))
+    (if (re-unicode?) (do (skip 1) (if (or (!= c '0') (re-digit?)) (re-refused (if within BAD-IN-CLASS (= c '0') BAD-DECIMAL BAD-ESCAPE))) 0)
+      (> c '7') (do (skip 1) c)
+      (rec go (v 0) (let (d (- (peek 0) '0')) (if (and (u< d 8) (< v 32)) (do (skip 1) (go (+ (* v 8) d))) v))))))
+(def (re-means c within)
+  (case c
+    'n' 10 'r' 13 't' 9 'f' 12 'v' 11
+    ('^' '$' 92 '.' '*' '+' '?' '(' ')' '[' ']' '{' '}' '|' '/') c
+    (if (and within (= c 'b')) 8 (and within (= c '-')) c
+      (re-unicode?) (re-refused (case c ('p' 'P') BAD-PROPERTY BAD-ESCAPE))
+      (and within (= c 'k') (re-names?)) (re-refused BAD-ESCAPE)
+      c)))
+
+;; Groups and their names. \2 and \k<name> may stand in front of what they mean, and how many groups there are and if one has a name decides what they are.
+;; Where that is asked too early the pattern is read once more, with its groups and names KNOWN.
+(room RE-SEEN 8) (room RE-KNOWN 8) (room RE-UNSURE 8)
+(def (re-unsure) (do (store8 RE-UNSURE 0 1) 1))
+(def (re-refers?)
+  (let (pos (g POS) n (if (u< (- (peek 0) '1') 9) (re-number-read) 0))
+    (do (s POS pos) (if (<= n (load8 RE-SEEN 0)) (> n 0) (load8 RE-KNOWN 0) (<= n (load8 RE-NG 0)) (re-unsure)))))
+(def (re-names?) (or (re-unicode?) (load8 RE-NAME-COUNT 0) (if (load8 RE-KNOWN 0) 0 (do (re-unsure) 0))))
+(def (re-name-passed) (let (end (g END)) (s POS (rec go (p (g POS)) (if (and (< p end) (or (starts (load1 p 0) (| NAME NUMBER)) (>= (load1 p 0) 128))) (go (+ p 1)) p)))))
+;; A name is where it begins in the pattern and its length.
+(def (re-name-from p)
+  (let (n (- (g POS) p 1)) (do (if (or (= n 0) (re-digit (load1 p 0))) (re-refused NO-NAME)) (| (- p (load8 RE-P 0)) (<< n 32)))))
+(def (re-note-name name)
+  (if (not (load8 RE-KNOWN 0))
+    (let (k (load8 RE-NAME-COUNT 0) at (+ RE-NAME-LIST (* 24 k)) a (& name 0xffffffff) n (>>> name 32))
+      (if (>= (re-name-group (load8 RE-P 0) a n) 0) (re-refused TWICE))
+      (if (< k RE-GROUPS) (do (store8 at 0 (+ (load8 RE-SEEN 0) 1)) (store8 at 8 a) (store8 at 16 n) (store8 RE-NAME-COUNT 0 (+ k 1)))))))
+(def (re-named name)
+  (let (g (re-name-group (load8 RE-P 0) (& name 0xffffffff) (>>> name 32)))
+    (if (>= g 0) g (load8 RE-KNOWN 0) (re-refused NO-SUCH-NAME) (do (re-unsure) 0))))
+(def (re-same? x i y j n) (rec go (k 0) (or (= k n) (and (= (load1 x (+ i k)) (load1 y (+ j k))) (go (+ k 1))))))
+;; The group whose name is the n bytes at j of y, or -1.
+(def (re-name-group y j n)
+  (rec go (k 0)
+    (if (>= k (load8 RE-NAME-COUNT 0)) -1
+      (let (at (+ RE-NAME-LIST (* 24 k)))
+        (if (and (= n (load8 at 16)) (re-same? (load8 RE-P 0) (load8 at 8) y j n)) (load8 at 0) (go (+ k 1)))))))
+(def (re-back g) (do (re-put R-BACK g 0) IT-REPEATS))
+(def (re-group k) (| (& k IT-TAKES) IT-REPEATS))
+;; Read backwards, a group's end comes first.
+(def (re-group-begins)
+  (let (n (+ (load8 RE-SEEN 0) 1))
+    (do (if (>= n RE-GROUPS) (re-wrong (str-text "too many groups"))) (store8 RE-SEEN 0 n) (re-put R-SAVE (+ (* 2 n) (load8 RE-BACK 0)) 0) n)))
+(def (re-group-over n k) (do (re-put R-SAVE (- (+ (* 2 n) 1) (load8 RE-BACK 0)) 0) (re-group k)))
+;; The groups behind number FROM begin anew.
+(closed (re-anew from) (rec go (c (* 2 (+ from 1)) end (* 2 (+ (load8 RE-SEEN 0) 1))) (if (< c end) (do (re-put R-UNSET c 0) (go (+ c 1) end)))))
+;; A look-around: what its groups hold is given back if the match doesn't go on. Till it is over its node keeps how it was read before, and how many groups there were.
+(def (re-look-begins behind not) (let (w (re-put R-LOOK not (| (load8 RE-BACK 0) (<< (load8 RE-SEEN 0) 1)))) (do (store8 RE-BACK 0 behind) (int w))))
+(closed (re-look-over w behind)
+  (let (w (pointer w) before (load8 w 8) from (- (int w) (int RE-MADE)))
+    (re-put R-DONE 0 0) (store8 RE-BACK 0 (& before 1)) (re-aim w)
+    (if (!= (>> before 1) (load8 RE-SEEN 0)) (let (many (re-aside from)) (do (re-anew (>> before 1)) (re-again 0 many))))
+    (if (or behind (re-unicode?)) IT-LOOKS IT-REPEATS)))
+
+;; REPETITION. In the second word of one letter's: how often at most, taken as few as can be, and that what follows can't begin with what is repeated: then
+;; nothing is given back.
 (def RE-ANY 0x7fffffff) (def RE-FEW (<< 1 32)) (def RE-KEEPS (<< 1 33)) (def RE-PART 40)
+(def (re-number-read) (rec go (v 0) (if (re-digit?) (let (d (- (peek 0) '0')) (do (skip 1) (go (min (+ (* v 10) d) RE-ANY)))) v)))
+(def (re-uncounted k) (do (if (re-unicode?) (re-refused (if k NO-COUNT LONE-SIGN))) k))
 ;; One round of a loop: its groups begin anew if there was one before, and it may not stay where it is.
-(closed (re-round p e before)
-  (let (stays (not (re-eats? p e)) k (load8 RE-LOOPS 0))
-    (if before (re-anew p e))
+(closed (re-round many stays groups before)
+  (let (k (load8 RE-LOOPS 0))
+    (if before (re-anew groups))
     (if stays (do (if (>= k RE-GROUPS) (re-wrong (str-text "too many loops"))) (store8 RE-LOOPS 0 (+ k 1)) (re-put R-MARK k 0)))
-    (re-atom p e)
+    (re-again 0 many)
     (if stays (re-put R-MOVED k 0))))
-(closed (re-times p e least most lazy)
-  (if (and (= least 1) (= most 1)) (re-atom p e)
-    (re-single? p) (do (re-put R-REP least (| (if (< most 0) RE-ANY most) (if lazy RE-FEW 0))) (re-atom p e))
-    (do
-      (rec go (n 0) (if (< n least) (do (if n (re-anew p e)) (re-atom p e) (go (+ n 1)))))
-      (if (< most 0) (let (try (re-put (if lazy R-LAZY R-TRY) 0 0)) (do (re-round p e 1) (re-put R-JUMP 0 (- try (re-here))) (re-aim try)))
-        ;; until the end is known each choice leads to the one before it
-        (rec go (n least last 0)
-          (if (< n most) (let (try (re-put (if lazy R-LAZY R-TRY) 0 last)) (do (re-round p e n) (go (+ n 1) (int try))))
-            (rec aim (n last) (if n (let (try (pointer n) more (load8 try 8)) (do (re-aim try) (aim more)))))))))))
-(closed (re-seq p pe)   ; read backwards, the rest comes first
-  (if (< p pe)
-    (let (e (re-atom-end p pe) next (re-parse-quant e pe) least (load8 RE-QMIN 0) most (load8 RE-QMAX 0) lazy (load8 RE-QLAZY 0))
-      (if (load8 RE-BACK 0) (do (re-seq next pe) (re-times p e least most lazy))
-        (do (re-times p e least most lazy) (re-seq next pe))))))
-(closed (re-alt p pe)
-  (let (bar (re-find-bar p pe))
-    (if (= bar pe) (re-seq p pe)
-      (let (try (re-put R-TRY 0 0) jump (do (re-seq p bar) (re-put R-JUMP 0 0))) (do (re-aim try) (re-alt (+ bar 1) pe) (re-aim jump))))))
+(closed (re-repeated a k least most few)
+  (if (not (& k IT-REPEATS)) (re-refused (if (& k IT-LOOKS) NO-QUANTIFIER NO-PART)))
+  (if (> least most) (re-refused NO-ORDER))
+  (if (and (= least 1) (= most 1)) 0
+    (& k IT-SINGLE) (re-in-front (& a 0xffffffff) R-REP least (| most (if few RE-FEW 0)))
+    (let (many (re-aside (& a 0xffffffff)) groups (>>> a 32) stays (not (& k IT-TAKES)))
+      (do
+        (rec go (n 0) (if (< n least) (do (if n (re-anew groups)) (re-again 0 many) (go (+ n 1)))))
+        (if (= most RE-ANY) (let (try (re-put (if few R-LAZY R-TRY) 0 0)) (do (re-round many stays groups 1) (re-put R-JUMP 0 (- try (re-here))) (re-aim try)))
+          ;; until the end is known each choice leads to the one before it
+          (rec go (n least last 0)
+            (if (< n most) (let (try (re-put (if few R-LAZY R-TRY) 0 last)) (do (re-round many stays groups n) (go (+ n 1) (int try))))
+              (rec aim (n last) (if n (let (try (pointer n) more (load8 try 8)) (do (re-aim try) (aim more)))))))))))
+  (if least k 0))
+
 ;; WHAT CAN STAND WHERE. For each of the next places of a match, from node N on, the set of bytes that can stand there. RE-LEAST: so many places are known;
 ;; behind them a match can end, or it isn't known. Each node is asked once for each place.
 (def RE-PLACES 8)
-(room RE-AHEAD (* RE-PLACES RE-SET-NODE)) (room RE-LEAST 8) (room RE-ANCHOR 8) (room RE-ASKED (<< 1 14))
-(def (re-place k) (+ RE-AHEAD (* k RE-SET-NODE)))
+(room RE-AHEAD (* RE-PLACES RE-SET-NODE)) (room RE-LEAST 8) (room RE-ANCHOR 8) (room RE-ASKED (>> RE-ROOM 4))
+(def (re-ahead-at k) (+ RE-AHEAD (* k RE-SET-NODE)))
 (def (re-join! set n) (if (= (load1 n 0) R-CHAR) (re-add! set (re-number n)) (rec go (k 0) (if (< k 4) (let (w (+ set RE-NODE (<< k 3))) (do (store8 w 0 (| (load8 w 0) (load8 (+ n RE-NODE (<< k 3)) 0))) (go (+ k 1))))))))
 (closed (re-ways n k)
   (rec go (n n k k)
@@ -306,11 +247,11 @@
         (& before (<< 1 k)) 0
         (do (store1 asked 0 (| before (<< 1 k)))
             (case (load1 n 0)
-              (R-CHAR R-SET) (do (re-join! (re-place k) n) (go (re-behind n) (+ k 1)))
+              (R-CHAR R-SET) (do (re-join! (re-ahead-at k) n) (go (re-behind n) (+ k 1)))
               R-REP (let (atom (+ n RE-NODE) least (re-number n) most (& (load8 n 8) RE-ANY))
                       (rec times (i 0 k k)
                         (if (>= k (load8 RE-LEAST 0)) 0
-                          (do (if (>= i least) (re-ways (re-behind atom) k)) (if (< i most) (do (if (< k (load8 RE-LEAST 0)) (re-join! (re-place k) atom)) (times (+ i 1) (+ k 1))))))))
+                          (do (if (>= i least) (re-ways (re-behind atom) k)) (if (< i most) (do (if (< k (load8 RE-LEAST 0)) (re-join! (re-ahead-at k) atom)) (times (+ i 1) (+ k 1))))))))
               (R-TRY R-LAZY) (do (re-ways (+ n RE-NODE) k) (go (re-to n) k))
               (R-JUMP R-LOOK) (go (re-to n) k)
               (R-DONE R-BACK) (do (store8 RE-LEAST 0 k) 0)
@@ -337,123 +278,22 @@
 (def (re-best-places least)
   (rec go (k 0 far 0 best 0 most 512)
     (if (= k least) best
-      (let (far (>> (* (+ far 256) (- 256 (re-width (re-place k)))) 8) k (+ k 1)) (if (> far most) (go k far k far) (go k far best most))))))
-;; SYNTAX. What Node refuses is refused here before any node is made, with Node's message. RE-STACK: per open '(', 0 a group, 1 a lookbehind, 2 a lookahead.
-(room RE-STACK RE-GROUPS)
-(def (re-at j pe) (if (< j pe) (re-pb j) 0))
-(def (re-ascii-letter? c) (u< (- (| c 32) 'a') 26))
-(def (re-hex-all? j e) (rec go (q j) (or (>= q e) (and (>= (re-hex (re-pb q)) 0) (go (+ q 1))))))
-(def (re-until j pe ch) (rec go (q j) (if (or (>= q pe) (= (re-pb q) ch)) q (go (+ q 1)))))
-(def (re-brace? i pe) (= (re-at (+ i 2) pe) '{'))
-(def (re-code-value j e) (rec go (q j v 0) (if (or (>= q e) (> v 1114111)) v (go (+ q 1) (+ (* v 16) (re-hex (re-pb q)))))))
-(def (re-brace-ok? i pe) (let (q (re-until (+ i 3) pe '}')) (and (< q pe) (> q (+ i 3)) (re-hex-all? (+ i 3) q) (<= (re-code-value (+ i 3) q) 1114111))))
-(def (re-name-ok? j e) (and (< j e) (not (re-digit (re-pb j))) (rec go (q j) (or (>= q e) (and (or (re-word (re-pb q)) (= (re-pb q) '$') (>= (re-pb q) 128)) (go (+ q 1)))))))
-;; The message of a refused escape at i (a backslash), or 0 when it is read.
-(def (re-esc-err i pe)
-  (let (k (re-pb (+ i 1)) u (& (load8 RE-FLAGS 0) RE-UNICODE))
-    (if (u< (- k '1') 9) (if (<= (- k '0') (load8 RE-NG 0)) 0 (if u 1 0))
-      (case k
-        'x' (if (and (<= (+ i 4) pe) (re-hex-all? (+ i 2) (+ i 4))) 0 (if u 1 0))
-        'u' (if (and u (re-brace? i pe)) (if (re-brace-ok? i pe) 0 2)
-              (and (<= (+ i 6) pe) (re-hex-all? (+ i 2) (+ i 6))) 0
-              u 2 0)
-        'c' (if (and (< (+ i 2) pe) (re-ascii-letter? (re-pb (+ i 2)))) 0 (if u 2 0))
-        'k' (if (or u (load8 RE-HAS-NAMES 0))
-              (if (>= (re-backref-name i pe) 0) 0 (if (= (re-at (+ i 2) pe) '<') 3 4))
-              0)
-        ('p' 'P') (if (and u (not (re-brace? i pe))) 5 0)
-        '0' (if (and u (re-digit (re-at (+ i 2) pe))) 1 0)
-        ('b' 'B' 'd' 'D' 'w' 'W' 's' 'S' 'f' 'n' 'r' 't' 'v' '^' '$' 92 '.' '*' '+' '?' '(' ')' '[' ']' '{' '}' '|' '/' '-') 0
-        (if u 1 0)))))
-(def (re-esc-msg err) val
-  (case err 2 (str-text "Invalid Unicode escape") 3 (str-text "Invalid named capture referenced") 4 (str-text "Invalid named reference")
-    5 (str-text "Invalid property name") (str-text "Invalid escape")))
-;; The index after the escape at i.
-(def (re-esc-end i pe)
-  (let (k (re-pb (+ i 1)) u (& (load8 RE-FLAGS 0) RE-UNICODE))
-    (case k
-      'x' (if (and (<= (+ i 4) pe) (re-hex-all? (+ i 2) (+ i 4))) (+ i 4) (+ i 2))
-      'u' (if (and u (re-brace? i pe)) (+ 1 (re-until (+ i 3) pe '}')) (if (and (<= (+ i 6) pe) (re-hex-all? (+ i 2) (+ i 6))) (+ i 6) (+ i 2)))
-      'c' (if (and (< (+ i 2) pe) (re-ascii-letter? (re-pb (+ i 2)))) (+ i 3) (+ i 2))
-      'k' (if (>= (re-backref-name i pe) 0) (+ 1 (re-name-close (+ i 3) pe)) (+ i 2))
-      ('p' 'P') (if (and u (re-brace? i pe)) (+ 1 (re-until (+ i 3) pe '}')) (+ i 2))
-      (+ i 2))))
-;; The items of a class from k up to its ']' at ce: escapes are read, and a range must go up.
-(def (re-class-check k ce)
-  (let (u (& (load8 RE-FLAGS 0) RE-UNICODE))
-    (rec item (k k)
-      (if (>= k ce) 0
-        (let (esc (and (= (re-pb k) 92) (< (+ k 1) ce)))
-          (if (and esc (>= (re-esc-class (re-pb (+ k 1)) 0) 0))
-            (do (if (and u (< (+ k 3) ce) (= (re-pb (+ k 2)) '-')) (re-wrong (str-text "Invalid character class"))) (item (+ k 2)))
-            (let (err (if esc (re-esc-err k ce) 0))
-              (do (if (> err 0) (re-wrong (re-esc-msg err)))
-                  (let (from (re-one-in k ce) nx (load8 RE-ESC-NEXT 0))
-                    (if (and (< (+ nx 1) ce) (= (re-pb nx) '-'))
-                      (let (fk (+ nx 1) esc2 (and (= (re-pb fk) 92) (< (+ fk 1) ce)))
-                        (if (and esc2 (>= (re-esc-class (re-pb (+ fk 1)) 0) 0))
-                          (do (if u (re-wrong (str-text "Invalid character class"))) (item nx))
-                          (let (err2 (if esc2 (re-esc-err fk ce) 0))
-                            (do (if (> err2 0) (re-wrong (re-esc-msg err2)))
-                                (let (to (re-one-in fk ce))
-                                  (do (if (> from to) (re-wrong (str-text "Range out of order in character class"))) (item (load8 RE-ESC-NEXT 0))))))))
-                      (item nx)))))))))))
-(def (re-quant-ok prev) (if (= prev 1) 0 (if (= prev 3) (re-wrong (str-text "Invalid quantifier")) (re-wrong (str-text "Nothing to repeat")))))
-;; The whole pattern, in the order Node reads it. prev: 0 nothing to repeat yet, 1 an atom, 2 an assertion (^ $ \\b \\B), 3 a lookbehind.
-(def (re-check)
-  (let (pl (load8 RE-PL 0) u (& (load8 RE-FLAGS 0) RE-UNICODE))
-    (rec go (i 0 d 0 prev 0)
-      (if (>= i pl) (if (> d 0) (re-wrong (str-text "Unterminated group")) 0)
-        (let (c (re-pb i))
-          (if (= c 92)
-            (if (>= (+ i 1) pl) (re-wrong (str-text "\\ at end of pattern"))
-              (let (err (re-esc-err i pl))
-                (if (> err 0) (re-wrong (re-esc-msg err))
-                  (go (re-esc-end i pl) d (if (or (= (re-pb (+ i 1)) 'b') (= (re-pb (+ i 1)) 'B')) 2 1)))))
-            (= c '[')
-              (let (ce (rec close (q (+ i 1)) (if (>= q pl) -1 (let (x (re-pb q)) (if (and (= x 92) (< (+ q 1) pl)) (close (+ q 2)) (= x ']') q (close (+ q 1)))))))
-                (do (if (< ce 0) (re-wrong (str-text "Unterminated character class")))
-                    (re-class-check (if (and (< (+ i 1) ce) (= (re-pb (+ i 1)) '^')) (+ i 2) (+ i 1)) ce)
-                    (go (+ ce 1) d 1)))
-            (= c '(')
-              (if (!= (re-at (+ i 1) pl) '?')
-                (do (store1 (+ RE-STACK d) 0 0) (go (+ i 1) (+ d 1) 0))
-                (let (k (re-at (+ i 2) pl))
-                  (if (= k ':') (do (store1 (+ RE-STACK d) 0 0) (go (+ i 3) (+ d 1) 0))
-                    (or (= k '=') (= k '!')) (do (store1 (+ RE-STACK d) 0 2) (go (+ i 3) (+ d 1) 0))
-                    (and (= k '<') (or (= (re-at (+ i 3) pl) '=') (= (re-at (+ i 3) pl) '!'))) (do (store1 (+ RE-STACK d) 0 1) (go (+ i 4) (+ d 1) 0))
-                    (= k '<') (let (close (re-until (+ i 3) pl '>'))
-                                (do (if (or (>= close pl) (not (re-name-ok? (+ i 3) close))) (re-wrong (str-text "Invalid capture group name")))
-                                    (store1 (+ RE-STACK d) 0 0) (go (+ close 1) (+ d 1) 0)))
-                    (re-wrong (str-text "Invalid group")))))
-            (= c ')')
-              (if (= d 0) (re-wrong (str-text "Unmatched ')'"))
-                (let (kind (load1 (+ RE-STACK (- d 1)) 0))
-                  (go (+ i 1) (- d 1) (if (= kind 1) 3 (if (and (= kind 2) u) 3 1)))))
-            (or (= c '*') (= c '+') (= c '?'))
-              (let (e (re-parse-quant i pl)) (do (re-quant-ok prev) (go e d 0)))
-            (= c '{')
-              (let (e (re-parse-quant i pl) mn (load8 RE-QMIN 0) mx (load8 RE-QMAX 0))
-                (if (> e i)
-                  (do (re-quant-ok prev) (if (and (>= mx 0) (> mn mx)) (re-wrong (str-text "numbers out of order in {} quantifier"))) (go e d 0))
-                  (if u (re-wrong (if (= prev 1) (str-text "Incomplete quantifier") (str-text "Lone quantifier brackets")))
-                    (go (+ i 1) d 1))))
-            (or (= c '}') (= c ']')) (if u (re-wrong (str-text "Lone quantifier brackets")) (go (+ i 1) d 1))
-            (= c '|') (go (+ i 1) d 0)
-            (or (= c '^') (= c '$')) (go (+ i 1) d 2)
-            (go (+ i 1) d 1)))))))
-
+      (let (far (>> (* (+ far 256) (- 256 (re-width (re-ahead-at k)))) 8) k (+ k 1)) (if (> far most) (go k far k far) (go k far best most))))))
 ;; The program: a node with the number of groups and how many places say where a match can begin (1: the set behind it, more: the table at the end); then the nodes.
 (closed (re-read (pat val) flags)
-  (store8 RE-P 0 (+ (int pat) BYTES)) (store8 RE-PL 0 (str-len pat)) (store8 RE-FLAGS 0 flags) (store8 RE-MADE-AT 0 0) (store8 RE-LOOPS 0 0) (store8 RE-BACK 0 0)
-  (store8 RE-NG 0 (re-scan-names)) (re-check))
+  (let (pos (g POS) end (g END) p (+ (int pat) BYTES))
+    (store8 RE-P 0 p) (store8 RE-PL 0 (str-len pat)) (store8 RE-FLAGS 0 flags) (store8 RE-NAME-COUNT 0 0) (store8 RE-KNOWN 0 0) (s END (+ p (str-len pat)))
+    (rec go ()
+      (store8 RE-MADE-AT 0 0) (store8 RE-LOOPS 0 0) (store8 RE-BACK 0 0) (store8 RE-SEEN 0 0) (store8 RE-UNSURE 0 0) (s POS p)
+      (re-set) (re:pattern) (re-put R-DONE 0 0) (store8 RE-NG 0 (load8 RE-SEEN 0))
+      (if (load8 RE-UNSURE 0) (do (store8 RE-KNOWN 0 1) (go))))
+    (s POS pos) (s END end)))
 ;; A pattern written in the program is checked where it is read. Its program is made when it is first asked for, and what stands there till then are its flags;
 ;; a finished program begins with it.
 (apart (re-literal-program (pat val) flags) val (if (ahead?) (re-program pat flags 0) (do (re-read pat flags) (int-word flags))))
 (apart (re-program (pat val) flags own) val
   (re-read pat flags)
-  (let (head (re-set) code (re-here) pl (str-len pat))
-    (re-alt 0 pl) (re-put R-DONE 0 0)
+  (let (head RE-MADE code (+ head RE-SET-NODE))
     (let (end (re-here) atom (re-set))
       (rec go (n code)
         (if (< n end)
@@ -469,7 +309,7 @@
             best (if (> anc 1) 0 (re-best-places least))
             tail (if best 256 0) many (- end head)
             places (if best best (> least 0)))
-        (store8 head 0 (| (load8 RE-NG 0) (<< (| (if places (| places (<< (>> anc 1) 8)) 0) (if (load8 RE-HAS-NAMES 0) RE-NAMES-BIT 0)) 32))) (store8 head 8 flags)
+        (store8 head 0 (| (load8 RE-NG 0) (<< (| (if places (| places (<< (>> anc 1) 8)) 0) (if (load8 RE-NAME-COUNT 0) RE-NAMES-BIT 0)) 32))) (store8 head 8 flags)
         (copy (+ head RE-NODE) (+ RE-AHEAD RE-NODE) 32)
         (if best (re-jumps table best))
         (let (t (string-room (+ many tail) own)) (do (copy (+ (int t) BYTES) head many) (copy (+ (int t) BYTES many) table tail) (if (not own) (re-literal t)) t))))))
@@ -766,7 +606,7 @@
 ;; The group whose name is the n bytes at a of repl, in the names of re; 0 when there is none. Reads the names from the source again.
 (def (js-re-name-group (re val) (repl val) a n)
   (let (src (js-re-source re))
-    (do (store8 RE-P 0 (+ (int src) BYTES)) (store8 RE-PL 0 (str-len src)) (re-scan-names)
+    (do (re-read src (js-re-flags re))
         (let (g (re-name-group (+ (int repl) BYTES) a n)) (if (< g 0) 0 g)))))
 ;; match.groups: an object from each name of the pattern to what its group holds. Only a pattern with names has one.
 (def (js-re-has-names (re val)) (!= 0 (& (load4 (+ (int (js-re-prog re)) BYTES) 4) RE-NAMES-BIT)))
@@ -777,7 +617,7 @@
 ;; The groups of the last match, by name: what each group holds, or its [start, end] when pairs.
 (closed (js-re-groups-of (re val) (str val) pairs) val
   (let (src (js-re-source re) obj (new-table))
-    (do (store8 RE-P 0 (+ (int src) BYTES)) (store8 RE-PL 0 (str-len src)) (re-scan-names))
+    (do (re-read src (js-re-flags re)))
     (rec go (k 0)
       (if (< k (load8 RE-NAME-COUNT 0))
         (let (at (+ RE-NAME-LIST (* 24 k)) g (load8 at 0) cs (re-cs g) ce (re-ce g))
