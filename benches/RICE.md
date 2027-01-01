@@ -19,7 +19,7 @@ Linux gate rows are fresh measurements against their recorded baseline and retai
 | ---: | --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | --- | --- |
 | 1 | `pairs` | 3 | JS:raytrace, Lua:bounce, Lua:nbody | 68.1% / 3/3 | 0.50 | 0.55 | 2 | 0.28 | — | js:raytrace aot/runtime |
 | 2 | `vector-append` | 5 | JS:deltablue, Lua:cd, Lua:deltablue, Lua:havlak, Lua:richards | 52.0% / 5/5 | 0.45 | 0.50 | 3 | 0.2 | LUA 3.73x (265f72b83e) | lua:havlak aot/rss |
-| 3 | `heap retention and collection` | 22 | JS:crypto, JS:deltablue, JS:earley-boyer, JS:navier-stokes, JS:raytrace, JS:regexp, JS:richards, JS:splay, Lua:bounce, Lua:cd, Lua:deltablue, Lua:havlak, Lua:json, Lua:list, Lua:mandelbrot, Lua:nbody, Lua:permute, Lua:queens, Lua:richards, Lua:sieve, Lua:storage, Lua:towers | 43.5% / 22/22 | 0.25 | 0.30 | 4 | 0.18 | — | js:regexp no-jit/rss |
+| 3 | `heap-ring` | 22 | JS:crypto, JS:deltablue, JS:earley-boyer, JS:navier-stokes, JS:raytrace, JS:regexp, JS:richards, JS:splay, Lua:bounce, Lua:cd, Lua:deltablue, Lua:havlak, Lua:json, Lua:list, Lua:mandelbrot, Lua:nbody, Lua:permute, Lua:queens, Lua:richards, Lua:sieve, Lua:storage, Lua:towers | 43.5% / 22/22 | 0.25 | 0.30 | 4 | 0.18 | — | js:regexp no-jit/rss |
 | 4 | `tree` | 2 | JS:earley-boyer, JS:splay | 62.8% / 2/2 | 0.50 | 0.55 | 2 | 0.17 | — | js:earley-boyer aot/runtime |
 | 5 | `virtual-calls` | 4 | JS:deltablue, JS:richards, Lua:deltablue, Lua:richards | 29.3% / 4/4 | 0.50 | 0.55 | 2 | 0.16 | LUA 1.55x (265f72b83e) | js:deltablue aot/runtime |
 | 6 | `chain` | 4 | JS:richards, Lua:list, Lua:richards, Lua:towers | 28.5% / 4/4 | 0.50 | 0.55 | 2 | 0.16 | LUA 1.10x (265f72b83e) | lua:towers aot/runtime |
@@ -142,7 +142,7 @@ Mapped to JS:deltablue, Lua:cd, Lua:deltablue, Lua:havlak, Lua:richards. The sco
 
 Next experiment: Separate logical length from capacity in an append probe. Establish the growth rule, then test whether the capacity bound can be hoisted while preserving growth and allocation behavior.
 
-### `heap retention and collection`
+### `heap-ring`
 
 Mapped to JS:crypto, JS:deltablue, JS:earley-boyer, JS:navier-stokes, JS:raytrace, JS:regexp, JS:richards, JS:splay, Lua:bounce, Lua:cd, Lua:deltablue, Lua:havlak, Lua:json, Lua:list, Lua:mandelbrot, Lua:nbody, Lua:permute, Lua:queens, Lua:richards, Lua:sieve, Lua:storage, Lua:towers. The score uses 22 of 22 mapped workloads; its strongest selected evidence is:
 
@@ -154,7 +154,7 @@ Next experiment: Isolate this mapped operation in its existing C and language pr
 
 ## Sensitivity
 
-Halving all existing-probe proxy weights to 0.25 changes the leader from `pairs` to `heap retention and collection`.
+Halving all existing-probe proxy weights to 0.25 leaves `pairs` first in this run; close ranks remain sensitive to effort and attribution assumptions.
 
 This is a prioritization sensitivity check, not new performance evidence.
 

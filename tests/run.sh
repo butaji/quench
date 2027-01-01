@@ -209,6 +209,11 @@ target/say tests/said.js lua >target/said.lua
 target/say target/said.lua js >target/said-again.js
 (echo 'console = {log = print}'; cat target/said.lua) >target/said-run.lua
 for said in tests/said.js target/said.js target/said-run.lua target/said-again.js; do check_output "$said" "$expected" target/quench "$said"; done
+# What would do something else in Lua is not printed, one on each line.
+while IFS= read -r text; do
+    printf '%s\n' "$text" > target/unsaid.js
+    if target/say target/unsaid.js lua >/dev/null 2>&1; then echo "printed with another meaning: $text" >&2; exit 1; fi
+done < tests/unsaid.txt
 # What is no program is refused, one on each line.
 while IFS= read -r text; do
     printf '%s\n' "$text" > target/refused.js
@@ -252,7 +257,7 @@ if [ "$host" = linux ]; then
     if target/sealed target/quench tests/lua.lua 2>/dev/null; then echo "sealed: the JIT got executable memory" >&2; exit 1; fi
 fi
 # The library, and coroutines: the .txt files are what Lua 5.4.6 printed.
-for name in library threads objects loops chains globals; do
+for name in library threads objects loops chains globals cells; do
     printed=$(cat "tests/$name.txt")
     target/quench aot "tests/$name.lua" "target/$name"
     check_output "$name (no JIT)" "$printed" target/quench --no-jit "tests/$name.lua" x

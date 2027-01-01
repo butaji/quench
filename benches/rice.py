@@ -35,12 +35,11 @@ PROFILES = {
     "pair-lists": {"confidence": 0.50, "effort": 3, "proxy": 0.45, "metrics": {"runtime", "rss"}},
     "ball-step": {"confidence": 0.50, "effort": 3, "proxy": 0.45, "metrics": {"runtime", "rss"}},
     "tree-splay": {"confidence": 0.50, "effort": 3, "proxy": 0.45, "metrics": {"runtime", "rss"}},
+    "heap-ring": {"confidence": 0.30, "effort": 4, "proxy": 0.25, "metrics": {"rss"}},
 }
 SYSTEM_PROBES = [
     {"name": "startup and entry", "category": "missing probe", "workloads": "all", "metrics": {"startup"},
      "confidence": 0.35, "effort": 3, "proxy": 0.35},
-    {"name": "heap retention and collection", "category": "missing probe", "workloads": "all", "metrics": {"rss"},
-     "confidence": 0.30, "effort": 4, "proxy": 0.25},
 ]
 
 

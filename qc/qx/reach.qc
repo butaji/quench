@@ -141,6 +141,7 @@
     (place-side run far near 2)
     (place-range far near 0 3 4)
     (store8 run 24 near)
+    (if (and (load8 TWO 0) (= run RUNS)) (first-placed (load8 run 40)))
     (or (< far near) (< (load8 run 32) (load8 run 40)))))
 (def (place-far run) (do (place-range (load8 run 16) (load8 run 24) 3 4 0) (place-range (load8 run 32) (load8 run 40) 3 4 0) 0))
 (def (place-code)
