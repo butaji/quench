@@ -1515,7 +1515,14 @@
 ;; What is known of the object, whichever of two values it is; -1: no object at all.
 ;; What is no object stands below 0: nothing seen yet, nil, any other plain value; and what form g has made, or that or nil.
 (def NOT-SEEN -1) (def NIL -2) (def PLAIN-VALUE -3)
-(def SOME-FORM -8) (def NO-OBJECT -5)     ; one that some form has made; any of these
+;; MIXED-FORM: one that some form has made, and a fraction may be among them. SOME-FORM: so that only whole numbers that grow too long would be fractions.
+(def MIXED-FORM -8) (def SOME-FORM -10) (def NO-OBJECT -5)     ; any of these
+(def (fractional? s) (let (s (& s -2) g (certain s)) (if g (= (plain-kind g) NUM) (= s MIXED-FORM))))
+;; A fraction that was worked out from whole numbers alone, without a division.
+(def (from-whole? n deep)
+  (and (= (kind n) NUM)
+       (case (made-op n) 48 1 42 (from-both? n deep) 40 (from-both? n deep) 41 (from-both? n deep) 0)))
+(def (from-both? n deep) (and deep (from-whole? (made-a n) (- deep 1)) (from-whole? (made-b n) (- deep 1))))
 (def (of-form g) (- SOME-FORM (* 2 (- g (- FIRST-OWN 1)))))   ; counted from the first function, so that it is a short number
 (def (kept-what s) (if (u< (+ s 3) 3) 0 s))
 ;; What a finished function gives; what it gives when its first argument is KIND.
@@ -1529,11 +1536,11 @@
     (>= b 0) (if (< a 0) (what-both b a) (objects-both a b))
     (>= a 0) (if (or (not (kept-what b)) (= (| b 1) (| NO-OBJECT 1))) a (objects-both a b))
     (= b NIL) (what-both b a)
-    (kept-what b) (if (or (= a NIL) (= (| a 1) (| b 1))) (| b 1) (and (< a NO-OBJECT) (< b NO-OBJECT)) (| SOME-FORM (& (| a b) 1)) NO-OBJECT)
+    (kept-what b) (if (or (= a NIL) (= (| a 1) (| b 1))) (| b 1) (and (< a NO-OBJECT) (< b NO-OBJECT)) (| (if (or (fractional? a) (fractional? b)) MIXED-FORM SOME-FORM) (& (| a b) 1)) NO-OBJECT)
     (kept-what a) NO-OBJECT PLAIN-VALUE))
 (def (objects-both a b) (if (= a b) a (load8 EITHER 0) (call (load8 EITHER 0) a b) (< b 0) 0 (= (& a 255) (& b 255)) (& a 255) 0))
 (def (seen-what x)
-  (if (formed x) (of-form (made-b x))
+  (if (formed x) (if (from-whole? (made-a x) 4) SOME-FORM (of-form (made-b x)))
     (known x)
       (if (= (lo x) 0) NIL
         (and (> (lo x) 0) (<= (lo x) BELOW-TAG))

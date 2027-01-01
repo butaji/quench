@@ -75,6 +75,7 @@
 (def F-ALL-KINDS 76)   ; has the place where V is remembered met as many kinds as it is made for? Asked when code is made: asked by the code it would end what a way that leaves proves
 (def F-OUTSIDE 78)
 (def F-NO-NEWINDEX 80)
+(def F-NO-SUB 82)
 (def F-PART 74)        ; was v just made by str-part(s, from, m)?
 (def F-EXACT 68)       ; is v a float made directly from a small integer?
 (def F-ASKED 78)       ; may a finalizer be due? V unless code is made for a program that names none
