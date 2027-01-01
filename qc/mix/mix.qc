@@ -2122,8 +2122,9 @@
     (if (fn-facts f) (let (p (+ (fn-facts f) (* k FACT))) (or (fact-uses p) (fact-last p))) (load8 slot 0)))))
 (def (rewind arrived mark before work registers pool)
   (do (depart arrived) (undo mark) (store8 ROW-COUNT 0 before) (store8 WORK 0 work) (store8 REGISTERS 0 registers) (store8 POOL-COUNT 0 pool)))
+;; A finished function works on values only. What takes a place in the program's rows is the interpreter, and may not be left in one.
 (def (put-call t i r op f)
-  (if (= op 9) (ensure-fn-num f))
+  (if (= op 9) (do (ensure-fn-num f) (if (and (load8 BOUND 0) (& (fn-notes (fn f)) AT-PLACE)) (wrong "the interpreter is left in a finished function\n"))))
   (let (n (arity r) m (if (= op 9) (plainer f) 0) p (space (* 8 (+ n 1))) args (+ p 8)
         ;; one that is only code says how many values it takes, and who gets code only later wants all
         takes (if (and (= op 9) (not (fn-rows (fn f)))) (fn-params (fn f)) 0)
@@ -2395,10 +2396,9 @@
           (terms-mixed (+ at 8) end)))))
 (def (mixed n)
   (let (f (fn n))
-    (if (and (not (& (fn-notes f) VISITED)) (= (load1 (+ MIX-CYCLE n) 0) 0))
+    (if (= (load1 (+ MIX-CYCLE n) 0) 0)
       (do
         (store1 (+ MIX-CYCLE n) 0 1)
-        (note f VISITED)
         (if (member? n) (mix-before n))
         (let (cyc (rec go (i 0 cyc 0)
                     (if (>= i (fn-count f)) cyc
@@ -2491,7 +2491,7 @@
         (finish out (not (or skip (load8 OPENING 0))))
         (store8 out 48 (load8 RESULT-LO 0)) (store8 out 56 (load8 RESULT-HI 0))   ; the first above the second: it never comes back
         (if (and (not (load8 BOUND 0)) (keeps-layouts? out)) (user-note out KEEPS-LAYOUTS))
-        (note out (| VISITED (if (quiet out STILL) STILL (or grows (quiet out (| STILL GROWS MAKES))) GROWS 0) (let (s (load8 RESULT-WHAT 0)) (if (or (= s NOT-SEEN) (> s 255)) 0 (<< (& (- 0 s) 0xffff) 16)))))))))
+        (note out (| (if (quiet out STILL) STILL (or grows (quiet out (| STILL GROWS MAKES))) GROWS 0) (let (s (load8 RESULT-WHAT 0)) (if (or (= s NOT-SEEN) (> s 255)) 0 (<< (& (- 0 s) 0xffff) 16)))))))))
 ;; A WRITE THAT NOBODY READS goes: whatever way goes on from it writes the same place again first. Walks the rows backward with the places that are
 ;; written on every way from here before anything may read them, each like an entry of what is known of memory.
 (def MOST-WRITES 32)

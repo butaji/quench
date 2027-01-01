@@ -581,6 +581,7 @@
     ;; Name the scanner in the ordinary reach trace. Its code already has a price there.
     (if (load8 COST-FD 0) (record-cost 7 updated (load8 NEEDED-BLOCKS 0) (load8 COMPACT-COUNT 0) (load8 METHOD-NAMES 0)))
     (aot-const-args)
+    (store8 ROW-MAKER 0 parse-once)
     (rec go (n (load8 FIRST-LUA 0)) (if (< n (made)) (do (store4 (fn n) 44 0) (go (+ n 1)))))   ; the image keeps its own word there
     (finished (text (ahead?)) (load8 (fn 0) 40) app compile-asked gap gap start objects-say)
     (sys 3 (load8 FD 0))

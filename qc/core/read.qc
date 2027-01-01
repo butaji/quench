@@ -29,18 +29,18 @@
 (def (in-chain op (x num) (y num)) num x)
 (def (num-in (v val)) num (num (int v)))
 (def (chain-ends? (x num)) 0)
-(def (done-alone pc at op from (last val)) 0)
+(def (done-alone (pc place) at op from (last val)) 0)
 (def (chain-val (x num)) val (val 0))
 (def (taken-over at (f val) (a val) (b val) (c val) (d val) (e val) (g val)) 0)
-(def (step-to pc to) (row-op pc))
+(def (step-to (pc place) to) (row-op pc))
 (def (steps-at) 0)
 (def (gives-last? op) 0)
 (def (has-forms? op) 0)
 (def (remembers? op) 0)
 (def (result-for op (v val)) val v)
-(def (op-at pc op (x val) (y val) (z val)) val (val (call op x y z)))
-(def (called-at pc op (x val) (y val) (z val) (u val) (v val) (w val)) val (val (call op x y z)))
-(def (invoke pc at g n live) val
+(def (op-at (pc place) op (x val) (y val) (z val)) val (val (call op x y z)))
+(def (called-at (pc place) op (x val) (y val) (z val) (u val) (v val) (w val)) val (val (call op x y z)))
+(def (invoke (pc place) at g n live) val
   (let (f (fn g) args (frame (frame-size f)))
     (if (!= (fn-params f) n) (wrong "wrong number of arguments"))
     (copy-args (+ pc ROW) at n args 0)
@@ -234,17 +234,25 @@
 (def (depth! n) (store8 STACK-AT 0 n))
 
 ;; A register keeps the first kind it gets; a value that the collector must see stays one.
-(def (made-in to k) (if (= to NONE) (register k) (= (kind to) UNWRITTEN) (kind! to k) (= k VAL) (kind! to k) to))
+;; PLACES. A number that leads into the program which the interpreter goes through is a `place`. Any number may be taken for one, but a place becomes a
+;; plain number only where the text says so, (int p): so whoever gets one says it, and no result of mix may call such a function.
+(def (written-kind r) (said-kind (fact r)))
+(def (is-place r) (= (written-kind r) TO-PLACE))
+(def (made-in to k) (if (= to NONE) (register k) (= (kind to) UNWRITTEN) (kind! to k) (or (= k VAL) (= k TO-PLACE)) (kind! to k) to))
 (def (wants) (register UNWRITTEN))
 (def (put-constant v k to) (put-const (made-in to k) v))
-(def (put-op op a b to) (let (d (made-in to (result op))) (put op d a b) d))
+(def (put-op op a b to)
+  (let (from (is-place a) both (and (u< (- op 24) 15) (is-place b)) d (made-in to (if (and (!= from both) (u< (- op 24) 2)) TO-PLACE (result op))))
+    (if (or (and (or from both) (u< (- op 26) 10)) (and both (= op (if from 24 25)))) (wrong "this can't be done with a place"))
+    (put op d a b) d))
 
 ;; EXPRESSIONS. `to`: the register that wants the value, or NONE. `last`: 0 the value is used here, 1 it is the function's result,
 ;; 2 it is the result of a rec around it. Gives the register that has the value.
+(room RESULT-SAID 8)
 (def (done r to last)
-  (if (= last 1) (do (put 8 0 r 0) r)
+  (if (= last 1) (do (if (and (is-place r) (!= (load8 RESULT-SAID 0) GIVES-PLACE)) (wrong "a place is given back as a plain number")) (put 8 0 r 0) r)
     (or (= to NONE) (= to r)) r
-    (do (put 1 (made-in to (kind r)) r 0) to)))
+    (do (put 1 (made-in to (written-kind r)) r 0) to)))
 (def (used) (ex NONE 0))
 (rare (ex to last)
   (let (c (skip-blank) want (if (= last 1) NONE to))
@@ -266,8 +274,7 @@
     (if (u< LOOP (+ l 1)) (round (- l LOOP) last)
       (= (what w) 1) (let (n (arguments) f (fn (meaning w)))
         (if (!= n (fn-params f)) (wrong "wrong number of arguments"))
-        (fits f n)
-        (let (d (made-in want (fn-result f)))
+        (let (d (made-in want (if (and (fits f n) (= (said-result f) GIVES-PLACE)) TO-PLACE (fn-result f))))
           (need-body (meaning w)) (put 9 d (meaning w) n)
           (put-arguments n)
           (done d to last)))
@@ -289,13 +296,15 @@
   (let (from (- (depth) n))
     (rec go (i 0) (if (< i n) (do (put 11 (pushed (+ from i)) (if (< (+ i 1) n) (pushed (+ from i 1)) NONE) (if (< (+ i 2) n) (pushed (+ from i 2)) NONE)) (go (+ i 3)))))
     (depth! from)))
+; Gives 1 if it gets a place.
 ;; A value is no plain number and a float no whole number, unless the text says so. A constant is what is wanted.
 (def (fits f n)
-  (rec go (i 0)
-    (if (< i n)
-      (do (if (not (fit (pushed (+ (- (depth) n) i)) (fact-kind (+ (fn-facts f) (* i FACT))))) (wrong "an argument has another type"))
-          (go (+ i 1))))))
-(def (fit x wanted) (or (= (kind x) wanted) (and (= (kind x) INT) (= wanted VAL) (constant-made? x (- (rows) 1)))))
+  (rec go (i 0 places 0)
+    (if (= i n) places
+      (let (x (pushed (+ (- (depth) n) i)) k (said-kind (+ (fn-facts f) (* i FACT))))
+        (if (not (fit x k)) (wrong "an argument has another type"))
+        (go (+ i 1) (or places (and (= k TO-PLACE) (is-place x))))))))
+(def (fit x wanted) (or (= (written-kind x) wanted) (and (= wanted TO-PLACE) (= (kind x) INT)) (and (= (kind x) INT) (= wanted VAL) (constant-made? x (- (rows) 1)))))
 (def (constant-made? x i) (and (>= i 0) (let (r (row i)) (if (and (= (row-d r) x) (writes (row-op r))) (= (row-op r) 0) (constant-made? x (- i 1))))))
 
 (closed (operation op n want)
@@ -311,7 +320,7 @@
     15 (let (r (used)) (close) (put 15 0 r 0) r)
     (let (a (used))
       (if (loads op) (let (o (offset)) (close) (memory op (made-in want (result op)) a o))
-        (stores op) (let (o (offset) v (used)) (close) (memory op v a o))
+        (stores op) (let (o (offset) v (used)) (close) (if (is-place v) (wrong "a place is written as a plain number")) (memory op v a o))
         (= n 1) (do (close) (put-op op a 0 want))
         (rec go (a a b (used)) (if (closing) (do (on 1) (put-op op a b want)) (go (put-op op a b NONE) (used))))))))
 ;; What is added to an address: a small number stands in the row, anything else in a register (then from bit 16 on, plus 1).
@@ -326,12 +335,12 @@
 (def (put-turned a to want) (let (d (made-in want INT)) (put 1 d a to) d))
 (closed (sugar op want)
   (let (before (load8 REGISTERS 0) a (used))
-    (if (or (< op 111) (= op 115)) (do
+    (if (or (< op 111) (> op 114)) (do
           (close)
           (case op 107 (put-not a want)
             ;; A number of an address and an address of a number: a word of its own (KINDS).
             115 (put-turned a AS-ADDRESS want)
-            (let (k (- op 108))
+            (let (k (if (= op 116) TO-PLACE (- op 108)))
               ;; The value was made just now for this: only its kind is said. Else it gets a register of its own.
               (if (and (= k INT) (= (kind a) INT)) (put-turned a AS-NUMBER want)
                 (and (= want NONE) (>= a before)) (kind! a k)
@@ -422,7 +431,7 @@
     (rec go (i 0)
       (if (< i n)
         (let (to (pushed (+ record 2 i)) from (pushed (+ mark i)))
-          (if (not (fit from (kind to))) (wrong "a variable of a rec gets another type"))
+          (if (not (fit from (written-kind to))) (wrong "a variable of a rec gets another type"))
           (put 1 to from 0)
           (go (+ i 1)))))
     (depth! mark)
@@ -430,7 +439,8 @@
     0))
 
 ;; DEFINITIONS, first walk
-(rare (type w) (if (= w (word (+ "val" 8) 3)) VAL (= w (word (+ "int" 8) 3)) INT (= w (word (+ "num" 8) 3)) NUM NONE))
+(rare (type w) (if (= w (word (+ "val" 8) 3)) VAL (= w (word (+ "int" 8) 3)) INT (= w (word (+ "num" 8) 3)) NUM (= w (word (+ "place" 8) 5)) TO-PLACE NONE))
+(def (takes-place n r) (if (= r n) 0 (= (said-kind (fact r)) TO-PLACE) AT-PLACE (takes-place n (+ r 1))))
 (closed (declare flag)
   (do (skip-blank)
     (let (w (do (on 1) (read-word)) n (function) f (fn n) mark (depth))
@@ -447,7 +457,7 @@
         (copy8 facts FACTS n) (store8 f 16 facts) (store2 f FN-ARITY n))
       (let (p (do (skip-blank) (text-at)) k (if (or (ends (here)) (only)) NONE (type (read-word))))
         (store4 f 32 (| (& flag (| CLOSED PURE-ALLOC)) (load8 OWN-FILE 0)))
-        (store4 f 40 (| (& flag 0xffff) (<< (if (= k NONE) (do (at! p) INT) k) 8)))
+        (store4 f 40 (| (& flag 0xffff) (takes-place (fn-params f) 0) (<< (if (= k NONE) (do (at! p) INT) (= k TO-PLACE) GIVES-PLACE k) 8)))
         (store8 f 0 (text-at)))
       (if (>= flag RULE) (do (if (< flag ONLY-TERMS) (store4 f 40 (<< VAL 8))) (store4 f 44 (- 0 (>> flag 40))) (mentions (word (+ READS-RULE 10) 9))))
       (skip-rest)
@@ -547,7 +557,7 @@
 (def (member f k)
   (let (of (meaning (fn-rows f)) whole (fn of) n (fn-params f))
     (start)
-    (rec go (i 1) (if (<= i n) (do (register (fact-kind (+ (fn-facts whole) (* i FACT)))) (go (+ i 1)))))
+    (rec go (i 1) (if (<= i n) (do (register (said-kind (+ (fn-facts whole) (* i FACT)))) (go (+ i 1)))))
     (push (put-constant k INT NONE))
     (rec go (i 0) (if (< i n) (do (push i) (go (+ i 1)))))
     (let (d (register (fn-result whole)))
@@ -593,11 +603,11 @@
 (closed (write n)
   (let (f (fn n) facts (fn-facts f) params (fn-params f) mark (depth))
     (start)
-    (store8 OWN-FILE 0 (& (load4 f 32) INWARD))
+    (store8 OWN-FILE 0 (& (load4 f 32) INWARD)) (store8 RESULT-SAID 0 (said-result f))
     (rec go (i 0)
       (if (< i params)
         (let (p (+ facts (* i FACT)))
-          (bind (+ OWN (load4 p 0)) (register (fact-kind p)))
+          (bind (+ OWN (load4 p 0)) (register (said-kind p)))
           (go (+ i 1)))))
     (at! (load8 f 0))
     (if (rule? f) (rule-body f params))
