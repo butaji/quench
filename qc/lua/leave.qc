@@ -54,10 +54,11 @@
             (and (= op 9) (= (row-a r) str-part) (= (row-d r) x) (< (+ i 1) end) (= (row-op (row (+ i 1))) O-ARGS))
               (let (a (row (+ i 1))) (case k 3 (const 1 INT) 0 (row-d a) 1 (row-a a) (row-b a)))
             (go (- i 1) depth)))))))
+;; The site of a name has learnt what it was left for: the next code knows it and may leave again, until all of the function has settled.
 (closed (left-before? n f r g x)
   (let (site (site-before f r))
     (if (or (and (= n 0) (or (= g beside) (= g set-beyond) (= g list-ends)) (some-row f 0 indexed-store?)) (and site (!= g nameless) (not (usual? site))) (settled-down? (if n n (load8 OSR-OF 0)) g)) 1
-      (or (left-marked? (left-row f r g) g) (left-marked? (fn-rows f) g) (and (or (= g beside) (= g index-missed)) (left-marked? (row-walked f r) beside)) (and (= g list-ends) (list-once-ended? x) (do (left-marked r g) 1))))))
+      (or (and (not (and site (= g index-learnt))) (left-marked? (left-row f r g) g)) (left-marked? (fn-rows f) g) (and (or (= g beside) (= g index-missed)) (left-marked? (row-walked f r) beside)) (and (= g list-ends) (list-once-ended? x) (do (left-marked r g) 1))))))
 ;; Nothing stands under a name: code that doesn't answer nil by itself there yet will do so. If it did, this was a rarer case, which is kept.
 (def FIRST-NIL 1)
 (def (left-for f r g) (let (site (if (= g nameless) (site-before f r) 0)) (if (and site (not (& (load1 site 20) NIL-MET))) FIRST-NIL (max g 0))))
