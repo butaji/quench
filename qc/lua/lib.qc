@@ -38,8 +38,8 @@
 (closed (append-all (out val) (s val)) val (append-text out s 0 (str-len s)))
 (closed (lib-print (f val) (l val)) val
   (let (n (list-count l) line (rec go (i 0 s (text-buffer))
-        (if (= i n) (append-all s (letter 10)) (go (+ i 1) (append-all (if i (append-all s (letter (if (js?) 32 9))) s) (if (js?) (js-text (list-at l i) 1) (shown (list-at l i))))))))
-    (do (write-text 1 line) (if (js?) (val 0) (lua-nothing)))))
+        (if (= i n) (append-all s (letter 10)) (go (+ i 1) (append-all (if i (append-all s (letter (if JS 32 9))) s) (if JS (js-text (list-at l i) 1) (shown (list-at l i))))))))
+    (do (write-text 1 line) (if JS (val 0) (lua-nothing)))))
 (apart (lib-warn (f val) (l val)) val
   (let (s (rec go (i 0 s (text-buffer)) (if (= i (list-count l)) (text-done s) (go (+ i 1) (append-all s (need-text (+ i 1) "warn" (list-at l i)))))))
     (do
@@ -279,11 +279,11 @@
         (raw-set p (name-of "cpath") (str-text "")) (raw-set p (name-of "preload") (new-table))
         (arg-made)
         (lib g "load" lib-load 0) (lib g "loadfile" lib-loadfile 0) (lib g "dofile" lib-dofile 0) (lib-with g "require" lib-require 0 p) 0))))
-(def (argument-name) val (name-of (if (js?) "scriptArgs" "arg")))
+(def (argument-name) val (name-of (if JS "scriptArgs" "arg")))
 ;; Lua keeps argv[0] outside its list. Reserve it with a string so layout selection retains the key.
 (def (arg-made)
   (let (t (new-table))
-    (if (not (js?)) (raw-set t (int-word 0) (argument-name)))
+    (if (not JS) (raw-set t (int-word 0) (argument-name)))
     (store8 ROOTS R-ARG t) (raw-set (loadv ROOTS R-GLOBALS) (argument-name) t)))
 
 (def (fixed-objects from end) (store8 HEAP 72 from) (store8 HEAP 80 end))
@@ -297,7 +297,6 @@
   (let (state (load8 (fn 0) 56) size (size-of (val state)) roots (- size 8)
         objects (+ state size) end (load8 (fn 0) 48) at (pages FIRST-HEAP) start (+ at HALF-SPACE))
     (store8 ROOT-SIZE 0 roots) (store8 HEAP 32 (vals)) (copy8 ROOTS (+ state 8) (>> roots 3))
-    (store8 IS-JS 0 (= (load8 ROOTS R-LANG) (int (int-word 1))))
     (let (free (if open
             (do ;; The spent snapshot and any space before new objects are one opaque block.
                 (store8 state 0 (header K-BYTES PLAIN (- (take 0) state)))
@@ -311,39 +310,26 @@
 (def (rule-named root home text) (let (k (name-of text)) (do (store2 k 6 home) (store8 ROOTS root k))))
 ;; QX builds the library in the target arena. OWN is scratch until the collector
 ;; packs the live objects into the same state format used for a finished program.
-;; One setup for both front-ends: names, rule hooks, empty layout, and the library itself.
-(closed (lang-roots js (empty val))
-  (store8 ROOTS R-LANG (int-word js))
-  ;; 410 names plus a quarter spare fit the 512 buckets of the initial index.
-  (store8 ROOTS R-NAMES (new-layout 0 410 0)) (reserved-start)
-  (rule-named R-INDEX INDEX-HOME "__index") (rule-named R-NEWINDEX 2 "__newindex")
-  (rule-named R-EQ (if js 0 3) (if js "prototype" "__eq")) (rule-named R-LEN (if js 1 4) (if js "length" "__len")) (name-of "__metatable")
-  ;; Only the __index transition must keep its identity across the library and
-  ;; user tables. Make it first so it owns the empty layout's shared key array.
-  (let (index (layout-with empty (loadv ROOTS R-INDEX)))
-    (if js (js-library) (library))
-    (store8 empty 48 index)))
 (closed (build-library p)
   (let (objects (+ OWN SPACE-SIZE) layouts (+ objects SPACE-SIZE))
     (store8 p 0 (take 0)) (store8 (fn 0) 8 layouts)
     (store8 ROOT-SIZE 0 (fixed-roots)) (spaces! OWN SPACE-SIZE OWN OWN SPACE-SIZE) (tables-start)
     ;; It never moves, so that mix can know it.
     (store8 ROOTS R-NOTHING (| (<< T-MANY TAG) (int (room-for K-LIST 2 16 0))))
+    ;; 410 names plus a quarter spare fit the 512 buckets of the initial index.
+    (store8 ROOTS R-NAMES (new-layout 0 410 0)) (reserved-start)
     (store8 ROOTS R-OVERFLOW (list-2 (val FALSE) (str-text "stack overflow")))
-    (lang-roots (js?) (loadv ROOTS R-EMPTY))
+    (rule-named R-INDEX INDEX-HOME "__index") (rule-named R-NEWINDEX 2 "__newindex") (rule-named R-EQ (if JS 0 3) (if JS "prototype" "__eq")) (rule-named R-LEN (if JS 1 4) (if JS "length" "__len")) (name-of "__metatable")
+    ;; Only the __index transition must keep its identity across the library and
+    ;; user tables. Make it first so it owns the empty layout's shared key array.
+    (let (empty (loadv ROOTS R-EMPTY) index (layout-with empty (loadv ROOTS R-INDEX)))
+      (if JS (js-library) (library))
+      (store8 empty 48 index))
     ;; Collect permanent data first with the library as roots, then the library itself.
     (fixed-objects objects (load8 HEAP 0)) (moving-objects layouts (take 0))
     (store8 (fn 0) 8 (survivors (load8 p 0) (vals)))
     (fixed-objects 0 0) (moving-objects objects layouts)
     (state)))
-(closed (js-init)
-  (store8 IS-JS 0 1)
-  (clear-bytes FIRST-STEP STEP-TABLE-BYTES)
-  (steps-start 0)
-  (store8 INDEX-ONLY 0 0)
-  (let (empty (new-layout 0 0 0))
-    (store8 ROOTS R-EMPTY empty)
-    (lang-roots 1 empty)))
 (def (c-text p) val (str-of p (rec go (n 0) (if (load1 (+ p n) 0) (go (+ n 1)) n))))
 ;; The main function of a chunk, number f.
 (rare (main-closure f) val (let (c (lua-closure f 1)) (do (store8 c (up-word 0) (loadv ROOTS R-GLOBALS)) c)))
@@ -361,10 +347,10 @@
   (let (name (c-text (load8 (+ sp 8 (* 8 at)) 0)) n (- (load8 sp 0) at 1) l (fixed-list n) t (loadv ROOTS R-ARG))
     (do
       (store8 STACK-TOP 0 sp) (stack-guarded (code-of overflowed) STACK-SIZE)
-      (list-set t (new-list-at HEAP (+ n (js?)))) (count-set t (+ n (js?)))
-      (if (js?) (do (at-set (list-of t) 1 name) (raw-set t (js-length) (int-word (+ n 1))))
+      (list-set t (new-list-at HEAP (+ n JS))) (count-set t (+ n JS))
+      (if JS (do (at-set (list-of t) 1 name) (raw-set t (js-length) (int-word (+ n 1))))
         (do (store4 (list-of t) 12 BEYOND) (store8 (field-slot t (int-word 0)) 0 name)))
-      (rec go (i 0) (if (< i n) (let (a (c-text (load8 (+ sp 16 (* 8 (+ at i))) 0))) (list-put l i a) (at-set (list-of t) (+ i 1 (js?)) a) (go (+ i 1)))))
+      (rec go (i 0) (if (< i n) (let (a (c-text (load8 (+ sp 16 (* 8 (+ at i))) 0))) (list-put l i a) (at-set (list-of t) (+ i 1 JS) a) (go (+ i 1)))))
       (let (r (catch run l))
         (if (= r TRUE) 0
-          (do (write-text 2 (str-join (str-text (if (js?) "js: " "lua: ")) (str-join (shown (unwound 0 (lua-pick r 1))) (str-text "\n")))) 1))))))
+          (do (write-text 2 (str-join (str-text (if JS "js: " "lua: ")) (str-join (shown (unwound 0 (lua-pick r 1))) (str-text "\n")))) 1))))))

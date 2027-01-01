@@ -1,4 +1,3 @@
-(use "js/syntax.qc")
+(def JS 0)
 (use "lua/compiler.qc")
-(use "js/lib.qc")
 (def (main sp) (quench sp))

@@ -1,5 +1,5 @@
 ;; qx FILE OUT builds QC sources under qc/ or invokes the adjacent Quench for Lua.
-;; qx --target PLATFORM FILE OUT builds for any supported platform (shorthands: quench, qx).
+;; qx --target PLATFORM FILE OUT builds for any supported platform (shorthands: quench, quench-js, qx).
 (use "core/read.qc")
 (use "mix/mix.qc")
 (use "print/print.qc")
@@ -29,10 +29,13 @@
   (case tid 1 "qx/mac.qc" 2 "qx/main.qc" 3 "qx/linux-arm64.qc" "qx/mac-x86.qc"))
 (def (target-lua tid)
   (case tid 1 "lua/mac.qc" 2 "lua/linux.qc" 3 "lua/linux-arm64.qc" "lua/mac-x86.qc"))
+(def (target-js tid)
+  (case tid 1 "js/mac.qc" 2 "js/linux.qc" 3 "js/linux-arm64.qc" "js/mac-x86.qc"))
 (def (target-qx-bin tid)
   (case tid 1 "qx-mac-arm64\0" 2 "qx-linux-x86-64\0" 3 "qx-linux-arm64\0" "qx-mac-x86-64\0"))
 (def (resolve-source name tid)
   (if (text-eq name "quench") (target-lua tid)
+    (text-eq name "quench-js") (target-js tid)
     (text-eq name "qx") (target-driver tid)
     name))
 (def (cstr-of t)
