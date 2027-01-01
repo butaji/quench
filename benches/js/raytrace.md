@@ -36,6 +36,7 @@ System: linux-x86_64. A goal that is met has a +.
 | default | A vector is made in memory although it dies in the same expression | open |
 | default | Compiled too early: 20 to 14.5 ms | closed with Richards |
 | aot | Each object made by `Class.create` is allocated, though it dies in the expression; its fields start as a sentinel and are stored again by `initialize` | open |
+| default | The constructor got its arguments as a list, made twice from four values on, and was never opened where it is called | done: `known-here?` and `given-list` (qc/lua/rules.qc), `class-initialize` 35.5 to 15.3 ns. The list itself is still made |
 | aot | Arguments passed by `apply` through `arguments` carry no kind, so the sum of integer fields is checked for overflow to a double on each add | open |
 | aot | Each ray field is a number or a fraction, so every product is tested for its form before it is used | open |
 

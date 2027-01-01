@@ -1,30 +1,33 @@
 ;; LUA'S RULES: what stands behind its operations. This, ops.qc and the library are the only places that know them.
 ;; calls with 2 .. 6 arguments and with a list of them, right behind those of ops.qc: a call's number is that of lua-call-0 + 2 * arguments
+;; Is F a function of the program that is known here, of KIND? Then it is opened with its list, and what becomes of each value is seen.
+(def (known-here? (f val) kind) (and (= (kind-of f) kind) (= (facts-say F-CALLEE f (val 7)) 1)))
+(def (opened-with-list n (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val (one-given (enters f (given-list n a b c d e g) 0 0 0 0 0)))
 (kin (lua-one-2 (f val) (a val) (b val)) val
   (let (k (kind-of f) length-at (if JS (facts-say F-PLACE (loadv ROOTS R-LEN) a) 0))
     (if (takes-words? f) (one-given (enters f a b 0 0 0 0))
       (and (not JS) (= k K-LISTED) (= (number-of f) lib-assert)) (if (lua-truth a) a (fail b))
       (and JS (> length-at 0) (= k K-LISTED) (= (number-of f) js-push) (table? a)) (push-at a b length-at)
-      (one-other-2 f a b))))
+      (known-here? f K-LISTED) (opened-with-list 2 f a b 0 0 0 0) (one-other-2 f a b))))
 ;; What a function gives in JavaScript is one value in any case. Only statements call so, and take none: there a match makes no array.
 (kin (lua-call-2 (f val) (a val) (b val)) val
   (if (and JS (= (facts-say F-CALLEE f (val 6)) 1)) (statement-2 f a b)
     (and JS (= (kind-of f) K-FN) (= (number-of f) js-re-exec)) (js-re-test f a b)
     JS (lua-one-2 f a b)
     (takes-words? f) (enters f a b 0 0 0 0) (= f 0) (no-function f) (listed-2 f a b)))
-(kin (lua-one-3 (f val) (a val) (b val) (c val)) val (if (takes-words? f) (if (and (not JS) (= (facts-say F-CALLEE (val (number-of f)) (val 3)) 1)) (lib-find-first a b c (val 0)) (one-given (enters f a b c 0 0 0))) (one-other-3 f a b c)))
+(kin (lua-one-3 (f val) (a val) (b val) (c val)) val (if (takes-words? f) (if (and (not JS) (= (facts-say F-CALLEE (val (number-of f)) (val 3)) 1)) (lib-find-first a b c (val 0)) (one-given (enters f a b c 0 0 0))) (known-here? f K-LISTED) (opened-with-list 3 f a b c 0 0 0) (one-other-3 f a b c)))
 (kin (lua-call-3 (f val) (a val) (b val) (c val)) val
   (if JS (lua-one-3 f a b c) (if (takes-words? f) (enters f a b c 0 0 0) (= f 0) (no-function f) (listed-3 f a b c))))
-(kin (lua-one-4 (f val) (a val) (b val) (c val) (d val)) val (if (takes-words? f) (if (and (not JS) (= (facts-say F-CALLEE (val (number-of f)) (val 3)) 1)) (lib-find-first a b c d) (one-given (enters f a b c d 0 0))) (one-other-4 f a b c d)))
+(kin (lua-one-4 (f val) (a val) (b val) (c val) (d val)) val (if (takes-words? f) (if (and (not JS) (= (facts-say F-CALLEE (val (number-of f)) (val 3)) 1)) (lib-find-first a b c d) (one-given (enters f a b c d 0 0))) (known-here? f K-LISTED) (opened-with-list 4 f a b c d 0 0) (one-other-4 f a b c d)))
 (kin (lua-call-4 (f val) (a val) (b val) (c val) (d val)) val
   (if JS (lua-one-4 f a b c d) (if (takes-words? f) (enters f a b c d 0 0) (= f 0) (no-function f) (listed-4 f a b c d))))
-(kin (lua-one-5 (f val) (a val) (b val) (c val) (d val) (e val)) val (if (takes-words? f) (one-given (enters f a b c d e 0)) (one-other-5 f a b c d e)))
+(kin (lua-one-5 (f val) (a val) (b val) (c val) (d val) (e val)) val (if (takes-words? f) (one-given (enters f a b c d e 0)) (known-here? f K-LISTED) (opened-with-list 5 f a b c d e 0) (one-other-5 f a b c d e)))
 (kin (lua-call-5 (f val) (a val) (b val) (c val) (d val) (e val)) val
   (if JS (lua-one-5 f a b c d e) (if (takes-words? f) (enters f a b c d e 0) (= f 0) (no-function f) (listed-5 f a b c d e))))
-(kin (lua-one-6 (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val (if (takes-words? f) (one-given (enters f a b c d e g)) (one-other-6 f a b c d e g)))
+(kin (lua-one-6 (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val (if (takes-words? f) (one-given (enters f a b c d e g)) (known-here? f K-LISTED) (opened-with-list 6 f a b c d e g) (one-other-6 f a b c d e g)))
 (kin (lua-call-6 (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val
   (if JS (lua-one-6 f a b c d e g) (if (takes-words? f) (enters f a b c d e g) (= f 0) (no-function f) (listed-6 f a b c d e g))))
-(kin (lua-one-list (f val) (l val)) val (lua-first (list-args f l)))
+(kin (lua-one-list (f val) (l val)) val (if (known-here? f K-FN) (one-given (words-given f l)) (lua-first (list-args f l))))
 (kin (lua-call-list (f val) (l val)) val (list-args f l))
 (def CALL-LIST 7)
 (use "core/run.qc")
@@ -103,6 +106,9 @@
 (def (list-1 (a val)) val (list-put (fresh-list 1) 0 a))
 (def (list-2 (a val) (b val)) val (list-put (list-put (fresh-list 2) 0 a) 1 b))
 (def (list-3 (a val) (b val) (c val)) val (list-put (list-put (list-put (fresh-list 3) 0 a) 1 b) 2 c))
+;; N given values as one list, for a function that takes them so.
+(def (given-list n (a val) (b val) (c val) (d val) (e val) (g val)) val
+  (let (l (fresh-list n)) (rec go (k 0) (if (= k n) l (do (list-put l k (case k 0 a 1 b 2 c 3 d 4 e g)) (go (+ k 1)))))))
 
 ;; FUNCTIONS: header, number in the program's table + identity * 2^32, upvalues. K-LISTED ones take their arguments as one list.
 (def (number-of (f val)) (load4 f 8))
@@ -297,10 +303,10 @@
 (rare (listed-1 (f val) (a val)) val (list-args f (list-1 a)))
 (rare (listed-2 (f val) (a val) (b val)) val (list-args f (list-2 a b)))
 (rare (listed-3 (f val) (a val) (b val) (c val)) val (list-args f (list-3 a b c)))
-(rare (listed-4 (f val) (a val) (b val) (c val) (d val)) val (list-args f (list-with (list-3 a b c) d)))
+(rare (listed-4 (f val) (a val) (b val) (c val) (d val)) val (list-args f (given-list 4 a b c d 0 0)))
 (rare (listed-0 (f val)) val (list-args f (lua-nothing)))
-(rare (listed-5 (f val) (a val) (b val) (c val) (d val) (e val)) val (list-args f (list-with (list-3 a b c) (list-2 d e))))
-(rare (listed-6 (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val (list-args f (list-with (list-3 a b c) (list-3 d e g))))
+(rare (listed-5 (f val) (a val) (b val) (c val) (d val) (e val)) val (list-args f (given-list 5 a b c d e 0)))
+(rare (listed-6 (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val (list-args f (given-list 6 a b c d e g)))
 (rare (one-other-0 (f val)) val (lua-first (if (= f 0) (no-function f) (listed-0 f))))
 (rare (one-other-1 (f val) (a val)) val (lua-first (if (= f 0) (no-function f) (listed-1 f a))))
 ;; A statement that calls nobody knows whom: all such share the questions which kind of function it is.
@@ -310,10 +316,12 @@
 (rare (one-other-4 (f val) (a val) (b val) (c val) (d val)) val (lua-first (if (= f 0) (no-function f) (listed-4 f a b c d))))
 (rare (one-other-5 (f val) (a val) (b val) (c val) (d val) (e val)) val (lua-first (if (= f 0) (no-function f) (listed-5 f a b c d e))))
 (rare (one-other-6 (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val (lua-first (if (= f 0) (no-function f) (listed-6 f a b c d e g))))
-(closed (list-args (f val) (l val)) val
+(def (words-given (f val) (l val)) val (enters f (lua-pick l 0) (lua-pick l 1) (lua-pick l 2) (lua-pick l 3) (lua-pick l 4) (lua-pick l 5)))
+;; Never opened in a finished program: what is known of the list's values stays with the call.
+(rare (list-args (f val) (l val)) val
   (case (kind-of f)
     K-LISTED (enters f l 0 0 0 0 0)
-    K-FN (let (n (list-count l)) (enters f (lua-pick l 0) (lua-pick l 1) (lua-pick l 2) (lua-pick l 3) (lua-pick l 4) (lua-pick l 5)))
+    K-FN (words-given f l)
     (let (m (meta-method f "__call"))
       (if (= m 0) (no-function f)
         (list-args m (list-with (list-1 f) l))))))

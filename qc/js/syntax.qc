@@ -158,7 +158,8 @@
       (= k (js-length)) (int-word (max n 0))
       (let (w (key-of k)) (if (int? w) (js-given l w) (number? w) (val 0) (field-get (js-arguments l l) w))))))
 ;; The same values for another `this`.
-(closed (js-passed (l val) (this val)) val (if (= (lua-first l) this) l (list-with (list-1 this) (lua-rest l 1))))
+(def (js-passed (l val) (this val)) val (if (= (lua-first l) this) l (js-passed-on l this)))
+(rare (js-passed-on (l val) (this val)) val (list-with (list-1 this) (lua-rest l 1)))
 (closed (js-call (f val) (l val)) val
   (lua-call-list (lua-first l) (lua-rest l 1)))
 (closed (js-apply (f val) (l val)) val
