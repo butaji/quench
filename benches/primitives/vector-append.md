@@ -92,12 +92,30 @@ AOT/default/no-JIT, with the same 3,088,384-byte image.
 
 A focused output comparison against the unmodified 9bf runtime covered empty
 push, two arguments, extracted `push.call`, a generic object, and a sparse
-array in default, no-JIT, and AOT. Candidate and baseline outputs matched. The
-smallest existing generic-object AOT discrepancy is
-`var o={length:2}; Array.prototype.push.call(o,4,5); console.log(o.length,o[2]);`:
-Node and both JIT modes print `4 4`, while AOT prints `2 undefined`. The
-unmodified 9bf AOT runtime prints the same `2 undefined`; this trial does not
-introduce that existing multi-argument generic-object behavior.
-
+array in default, no-JIT, and AOT. Candidate and baseline outputs matched.
+The initially reported generic-object AOT discrepancy was incomplete: the
+push call alone works in AOT. It needs a preceding native output call. The
+separate regression in `tests/call-effects.js` preserves that minimal context.
 The unchanged vector-append work guard also passed on the merged `e49cc27563`
 control build (after building its runtime from that worktree's source).
+
+## Generic receiver passed through `call`
+
+The minimal two-value-output form is `console.log(1); var o={length:2};
+Array.prototype.push.call(o,4,5); console.log(o.length,o[2]);`. Node, default,
+and no-JIT print `1` then `4 4`; stock 9bf and e49 AOT print `1` then
+`2 undefined`. The three-value form adds `o[3]` to the final log; stock AOT
+prints `2 undefined undefined`. The standalone push call without the preceding
+`console.log` works. Using the push return value does not fix the writes: AOT
+returns `4` while the object remains at length 2.
+
+`what-done` had classified `js-call` as `KEEPS ACTS`, while `js-apply` was
+`HANDS 8 ACTS`. Both forward the receiver and arguments to an arbitrary
+callable; a native callee can mutate or retain a passed table, including one
+that predates the call. Giving `js-call` the same conservative effects as
+`js-apply` fixes the AOT case. `HANDS ACTS` alone still fails, so the `8` bit
+for passing along non-program-owned tables is required here. The change does
+not specialize `push` or the benchmark. The new `tests/call-effects.js`
+regression matches Node in default, no-JIT, and AOT after the fix; stock 9bf
+and e49 pass its JIT modes but fail AOT. The vector-append work guard remains
+under its existing cap (12.6 instructions per C instruction).
