@@ -246,6 +246,9 @@ printf '(def JS 1) (def HEARS 0) (own "print/%s-live.qc") (use "js/syntax.qc") (
 build ../target/jones-js.qc target/jones-js
 target/jones-js tests/args.js budget >target/args-js.bodies
 test -s target/args-js.bodies
+target/jones-js tests/basic.js
+target/jones-js tests/construct.js
+target/jones-js tests/methods.js
 printf '(use "print/%s-live.qc") (use "../tests/check-proofs.qc")\n' "$host" >target/check-proofs.qc
 build ../target/check-proofs.qc target/check-proofs
 target/check-proofs ../tests/proofs.qc
