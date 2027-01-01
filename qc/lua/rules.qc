@@ -162,7 +162,7 @@
 (def (steps-at) (load8 STEPS-AT 0))
 (def (step-behind to mark) (>> (- (+ to (<< mark 3)) CODE-WORD (table)) 6))
 (def (step-to (pc place) to) (step-behind to (row-op pc)))
-(def (first-step (pc place) at (f place)) (call (step-to pc (steps-at)) pc at f (steps-at)))
+(def (first-step (pc place) at (f place)) (run-steps pc at f (steps-at)))
 (closed (walk-frame steps at body) val
   (do (top-at (frame-end at body))
     (let (v (first-step steps at body)) (if (!= v GONE-ON) (val v) (walk-later)))))
@@ -202,7 +202,7 @@
 ;; Places may share their notes, but only with others that call F in the same way.
 (def (noted-as (f val) kind) (+ (int f) kind))
 (def (for-nothing g) (if JS (case g js-re-exec js-re-test g) g))
-(def (site-notes (pc place)) (+ SOON (<< (& (int pc) (* 8 (- CALL-SITES 1))) 2)))
+(def (site-notes (pc place)) (+ SOON (<< (& (row-noted pc) (* 8 (- CALL-SITES 1))) 2)))
 (def (called-at (pc place) op (f val) (a val) (b val) (c val) (d val) (e val)) val
   (let (n (fn-params (fn op)) a (if (> n 1) a (val 0)) b (if (> n 2) b (val 0)) kind (notes-kind op n) short (!= kind WIDE-CALL) p (site-notes pc))
     (do

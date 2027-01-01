@@ -40,7 +40,7 @@
       (>= p (load8 LIBRARY 0)) (let (g (if (is-function (kind-of (val p))) (load4 p 8) 0)) (do (if (and g (entry-used? g p)) (visit-value g)) (if (and g (not (& (load4 (fn g) 32) CATCHES)) (or (= (fn-code (fn g)) 0) (& (load4 (fn g) 32) SELFLESS)))
       ;; Function properties are public even if the body reads no captures.
       (if (property-cell? p) (seen-word (+ p 16) 16 0)) (words-of p seen-word 0)))))
-    ALL-SEEN (do (if (and (not JS) (reached-block (load8 ROW-MAKER 0))) (signs-seen)) (visit-item p) (layouts-seen (load8 (+ p 8) R-EMPTY)) (caught-seen))
+    ALL-SEEN (do (if (and (not JS) (reached-block parse-once)) (signs-seen)) (visit-item p) (layouts-seen (load8 (+ p 8) R-EMPTY)) (caught-seen))
     (do (words-of p moved-word to)
         (if (= (kind-of (val p)) K-LAYOUT) (do (store8 to 48 (kept-layout (load8 p 48))) (store8 to 56 (kept-layout (load8 p 56))))
           (= p (load8 (fn 0) 56)) (rec go (i 0) (if (< i (>> (root-bytes) 3)) (let (q (+ p 8 (* 8 i))) (do (if (load1 (+ ROOT-USED i) 0) (moved-word q 0 (+ to 8 (* 8 i))) (store8 (+ to 8 (* 8 i)) 0 0)) (go (+ i 1))))))

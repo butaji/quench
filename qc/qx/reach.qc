@@ -101,11 +101,9 @@
 (def (saved-block f)
   (let (src (block-saved f) bytes (- (block-behind (- src 16)) src) b (own (+ 16 bytes)))
     (copy8 (+ b 16) src (>> bytes 3)) (store8 b 0 (- (fn-code f) (code-entry b))) (store8 b 8 0) b))
-(room AT-PLACES 8)      ; whether a finished program got a part of the interpreter: only one that makes rows from texts, ROW-MAKER, needs it
-(room ROW-MAKER 8)
 (closed (visit-code n fresh)
     (let (f (fn n)
-          b (if (load4 f 44) (if (and (load8 RULES 0) (not (fn-rows f)) (& (load4 f 32) ASKS)) (wrong "code of another form in a finished program\n") (do (if (& (fn-notes f) AT-PLACE) (store8 AT-PLACES 0 1)) (saved-block f)))
+          b (if (load4 f 44) (if (and (load8 RULES 0) (not (fn-rows f)) (& (load4 f 32) ASKS)) (wrong "code of another form in a finished program\n") (saved-block f))
                 (and (< fresh (block-end)) (= (+ (load8 fresh 0) (code-entry fresh)) (fn-code f))) fresh (wrong "code without a block\n"))
           new (= (load8 b 8) 0))
       (if new (do (store8 b 8 1) (store2 (+ SEEN-BLOCKS (* 2 (load8 SEEN-COUNT 0))) 0 n) (store8 SEEN-COUNT 0 (+ (load8 SEEN-COUNT 0) 1))))
@@ -293,7 +291,7 @@
     (let (seen (load8 SEEN-COUNT 0))
       (each-open mixed-once)
       (rec go (n FIRST-OWN end (made)) (if (< n end) (do (if (and (reached-block n) (asks-form? (fn n))) (mixed-once n)) (go (+ n 1) end))))
-      (if (!= seen (load8 SEEN-COUNT 0)) (blocks-mixed)))))
+      (if (!= seen (load8 SEEN-COUNT 0)) (blocks-mixed) (call (load8 STEPS-MIXED 0) 0)))))
 ;; Makes all that function MAIN leads to. RULES: what the language says of its objects, which lie from AFTER on, and
 ;; START of those that change; 0 for an open program: its rows may name any text, and its
 ;; mix may be given each function that is a value somewhere outside of `own` files and call the three of each form.
@@ -318,8 +316,7 @@
         (seen-at run 32)
         (blocks-mixed)
         (seen-at run 40)
-        (let (other (load8 OTHER-MAIN 0)) (if other (do (store8 OTHER-MAIN 0 0) (go (+ run RUN) other))))))
-  (if (and rules (load8 AT-PLACES 0) (not (reached-block (load8 ROW-MAKER 0)))) (wrong "the interpreter is left in a finished program\n")))
+        (let (other (load8 OTHER-MAIN 0)) (if other (do (store8 OTHER-MAIN 0 0) (go (+ run RUN) other)))))))
 
 
 ;; When a loop rotates a boolean test whose one way sets the true flag and the

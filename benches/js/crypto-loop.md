@@ -1,5 +1,7 @@
 # One loop, instruction by instruction: the product loop of Crypto
 
+What a C compiler makes of it is the floor, not the goal: quench sees the whole program and defines the lists itself, so it can know more than LLVM is allowed to.
+
 `am3` in [crypto.js](../../bench/v8v7/crypto.js) multiplies a long number by one digit and adds it to another. It is 62 % of all that the finished program does.
 Counted on Linux x86-64 with Callgrind and `--dump-instr=yes`; the rounds that go the usual way, one digit each.
 
@@ -18,9 +20,38 @@ while(--n >= 0) {
 | --- | --- |
 | `quench aot` | 72 |
 | Clang 18 -O3 and GCC -O2, the same halves, the same words in memory | 30 |
-| best by hand | 27 |
+| best by hand, the halves kept | 27 |
+| best by hand with what quench can know | 11 |
 
-## Best by hand
+## Best by hand, with what quench can know
+
+```asm
+round: mov  eax, [T+i*8]      ; a digit, 28 bits
+       imul rax, x
+       lea  rax, [rax+c+2^19] ; takes back what the mark left in c
+       add  rax, [W+i*8]
+       mov  c, rax
+       sar  c, 28
+       and  eax, 0xfffffff
+       add  rax, MARK
+       mov  [W+i*8], rax
+       inc  i
+       jnz  round
+```
+
+It gives the same sums in 1.1 to 1.3 ns a digit, where Clang's loop takes 2.8 to 3.2 ([crypto-loop.s](crypto-loop.s), `am3_whole`).
+
+| What quench has or can have | What LLVM may assume | What it does to the loop |
+| --- | --- | --- |
+| x and each digit have 28 bits and no sign: the language's `&0xfffffff` at the writes, kept as a fact of the list | nothing: a word from memory can be anything, and the source asks for halves | the four products of halves are one: `xl*l + ((m&0x3fff)<<14)` and `(m>>14) + xh*h` are the two ends of `x*d`. 27 to 11 instructions, and every size test goes |
+| one list is all whole numbers: quench defines the list, so its head can say so, and a write that ends it pays | no such place in a C array | 16 instructions: no number is asked what it is |
+| two lists are the same one or have no word in common | two pointers may overlap by any number of bytes | lengths, bounds and the words of `this.array` are read once in front: 20 instructions |
+| `array` of a number is written only where the number is made or grows | any call and any store may change it | 2 instructions: both lists stay in registers |
+| i, j and n go in step, and n rounds fit in both lists | the same, once the loads are out of the way | 2 counters and all bounds become one question in front |
+| nobody collects or looks at the frame inside the round | the same, as there is no frame | 4 writes to the stack go |
+| who calls `am3`: always once per digit of the other number, one row under the other | nothing across such a call through a field | not done by hand: 56 bits of product leave room for 128 rows in a 64-bit word, so a row needs no carry at all and four digits fit in one vector |
+
+## Best by hand, the halves kept
 
 [crypto-loop.s](crypto-loop.s) prints the same sums as the C version, 27 instructions a digit. T and W point behind the last digit, i goes from -n to 0. A digit in memory carries the mark of a whole number, `-2^47`.
 
@@ -54,7 +85,7 @@ round: mov  l, [T+i*8]      ; the digit: its low 32 bits hold no mark
        jnz  round
 ```
 
-## Where the other 45 come from
+## Where the other 45 come from, beside the halves
 
 | Instructions | What they do | Cause | Kind |
 | --- | --- | --- | --- |
@@ -71,5 +102,8 @@ round: mov  l, [T+i*8]      ; the digit: its low 32 bits hold no mark
 
 By kind: 17 facts that were known and got lost, 19 that nobody had, 4 frame writes, 5 of the printer.
 
-**First repair: the 17.** All have one cause. A rare way comes back to the usual one, and behind it only what both know holds. If it went on by itself to the end of
-the round, in one general copy of the rest that all rare ways share, the usual way would keep all it knows, and the frame writes would move to the rare ways too.
+**Tried first, dropped:** a rare way that forgets memory goes on by itself to the end of the round. The usual way kept its facts there, but the eight programs needed
+0 to 3 % more instructions, not fewer, and 20 to 90 % more code. Asking where ways meet is too late.
+
+**Next: ask where the value is born.** The head of a list says that all in it are whole numbers. A loop asks the two lists and their lengths once in front, and its round
+then has no rare way at all.

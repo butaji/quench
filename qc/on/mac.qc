@@ -1,9 +1,9 @@
 ;; What was chosen for macOS. As in on/linux.qc.
 (def PAGE 16384)
 (def VALUES-BYTES (<< 1 26))   ; up to the page that `stack-guarded` closes
-(def WINDOW (<< 1 14))
-(def HEADROOM (<< 1 16))
-(def FILLING 0)            ; while nothing dies, so many halves of the live set more are allocated before the next collection
+(def WINDOW (<< 1 17))
+(def HEADROOM (<< 1 19))
+(def FILLING 4)            ; while nothing dies, so many halves of the live set more are allocated before the next collection
 (def GROWTH-DISCOUNT (<< 1 22))
 (def LIVE-AHEAD 1)
 (def MAP-FIXED-ANON 0x1012)   ; MAP_PRIVATE | MAP_FIXED | MAP_ANON

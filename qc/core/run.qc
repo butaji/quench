@@ -4,6 +4,7 @@
 ;; and what a function returns is what its last step gives.
 (use "core/program.qc")
 (use "qx/blocks.qc")
+(own "core/live.qc")
 (def (reg-slot at r) (+ at (<< r 3)))
 (def (reg-of at r) val (loadv (reg-slot at r) 0))
 (def (arg-of at r) val (if (= r NONE) (val 0) (reg-of at r)))
@@ -57,8 +58,8 @@
   (let (next (+ pc ROW)) (met next f at (if (int (put-result op pc at x y z)) (way next f at 1) (way next f at 0)))))
 ;; Values that are read no more go, so that what comes behind doesn't depend on which way was taken. Only mix gains by that. The rows say which.
 ;; Versions share immutable 16-bit register lists. END carries the low 32 bits of their address in its own aligned 4 GiB arena.
-(def (ended-from (end place) at i n) (ended-at (pointer (+ (| (& (int end) 0xffffffff00000000) (row-place end)) (* 2 i))) at n))
-(def (ended-at p at n) (if n (do (ended-at (+ p 2) at (- n 1)) (store8 (reg-slot at (load2 p 0)) 0 (val 0)))))
+(def (ended-from (end place) at i n) (ended-at (+ (& end 0xffffffff00000000) (row-place end) (* 2 i)) at n))
+(def (ended-at (p place) at n) (if n (do (ended-at (+ p 2) at (- n 1)) (store8 (reg-slot at (load2 p 0)) 0 (val 0)))))
 (def (past (pc place) (f place) at exit)
   (if (not exit) (run-part (+ (end-of pc f) ROW) at f)
     (< exit -1) (run-part (row-at (fn-rows f) (- -3 exit)) at f)
@@ -99,7 +100,7 @@
 ;; whose liveness test covers both inputs can omit the earlier store.
 (def (keeps-last? ops) (and (= (& ops 255) 1) (u< (- (fed ops) 1) (- FED-B 1))))
 ;; What a constant's row gives: the value, or the place of a name (O-SITE).
-(def (pool-value op (pc place) (pool place)) val (let (p (row-at pool (pool-place pc))) (if (= op 0) (loadv p 0) (val p))))
+(def (pool-value op (pc place) (pool place)) val (let (p (row-at pool (pool-place pc))) (if (= op 0) (loadv p 0) (noted-at p))))
 ;; A name marked B stands between a value and the write that puts it under that name: the value goes past it.
 (def (names-key? ops) (= ops (+ O-SITE 1 FED-B)))
 (def (handed ops) (and (!= (fed ops) 0) (not (keeps-last? ops))))
@@ -122,7 +123,7 @@
 (def (go-on-with (pc place) ops at (f place) live to (last val) (held val))
   (if (not live) (run-part pc at f)
     (let (hold (= (item ops) HOLD) ops (if (or hold (skips? ops)) (more-items ops) ops) held (if hold last held))
-      (if ops (run-step ops pc at f live to last held) (int (call (step-to pc to) pc at f to))))))
+      (if ops (run-step ops pc at f live to last held) (int (run-steps pc at f to))))))
 (def GONE-ON 1)            ; no value: a last call is left in LATER
 ;; The next row's place is only worked out where it is needed, so that one register can hold both.
 (def (behind-call (pc place) n) place (+ pc ROW (* ROW (arg-rows n))))
@@ -193,7 +194,7 @@
               v (val (call (item-op set) (reg-of at (row-a (+ from ROW))) (pool-value O-SITE from f) last)))
           (do (if (not (handed nthen)) (store8 (reg-slot at (row-d np)) 0 v)) (go-on-with (+ np ROW) nthen at f live to v held)))
       (and live (names-key? (item ops)))
-        (let (np (+ pc ROW) nthen (more-items then) v (val (call (item-op then) (reg-of at (source-of np FED-A)) (val (row-at f (pool-place pc))) last)))
+        (let (np (+ pc ROW) nthen (more-items then) v (val (call (item-op then) (reg-of at (source-of np FED-A)) (noted-at (row-at f (pool-place pc))) last)))
           (if (handed nthen) (go-on-with (+ np ROW) nthen at f live to v held) (do (if (not (handed nthen)) (store8 (reg-slot at (row-d np)) 0 v)) (go-on-with (+ np ROW) nthen at f live to v held))))
       (or (= op 0) (= op 55))
         (let (x (pool-value op pc (if live f (fn-constants f))))
@@ -225,7 +226,7 @@
       (= op 8) (let (v (operand ops pc at FED-A last)) (if live (int v) (do (store8 at 0 v) -1)))
       (and live (or (< op 8) (= op O-ROUND)))   ; ROUND: O-AGAIN where nobody counts the rounds
         (if (and (= op 6) (let (n (load8 FUEL 0)) (if (and (< n -1) (<= (row-d pc) LOOKS-NOW)) (do (store8 FUEL 0 (+ n 1)) 0) (and (!= n 0) (round-counted (row-d pc))))))
-          (call (load8 OSR-HOOK 0) f (- (row-d pc) 1) at)
+          (loop-seen f (- (row-d pc) 1) at)
           (if (and (= op 2) (int (if (handed ops) last (reg-of at (row-d pc))))) (go-on-with (+ pc ROW) then at f live to (val 0) held)
             (go-on-with (if (and (= op O-ROUND) (= then 0)) (looped-to (row-at f (pool-place pc))) (row-at f (pool-place pc))) (if (= op O-ROUND) then 0) at f live to (if (= op O-ROUND) last (val 0)) held)))
       (case op
@@ -299,6 +300,3 @@
         (if (< (+ k 1) n) (store8 (reg-slot args (+ k 1)) 0 (arg-of at (row-a p))))
         (if (< (+ k 2) n) (store8 (reg-slot args (+ k 2)) 0 (arg-of at (row-b p))))
         (copy-args (+ p ROW) at n args (+ k 3)))))
-;; Run a unary function before it has machine code.
-(def (apply-one n arg)
-  (int (execute (fn n) (val arg) (val 0) (val 0) (val 0) (val 0) (val 0) (val 0))))

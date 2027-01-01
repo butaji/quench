@@ -32,6 +32,6 @@
           (let (m (read-build driver))
             (prepare-build m)
             (store8 WRITE-SUMMARY-FN 0 0)
-            (emit-build m (load8 args 24) print))
+            (emit-build m (load8 args 24) print-opened))
           (wrong "seed only builds its own QX driver\n")))
       (wrong "seed only builds its own QX driver\n"))))

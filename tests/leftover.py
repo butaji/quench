@@ -1,5 +1,5 @@
-"""A finished program holds nothing of the interpreter: what takes a place in the program's rows is refused. Each plant leaves one: qx has to build
-it, and `quench aot` has to refuse every program. Quench goes only through what qx mixed from the interpreter: a qx that leaves a part of it unmixed
+"""A finished program holds nothing of the interpreter: a place in the program's rows that is left for its run is a type error, so qx refuses to build each
+quench that one is planted in. Quench goes only through what qx mixed from the interpreter: a qx that leaves a part of it unmixed
 or takes its rows along has to refuse quench, and one-way.py a quench that goes around it. What qx wrote of the interpreter stays as it is: a write into
 it stops quench (Linux on x86-64)."""
 import concurrent.futures
@@ -12,17 +12,19 @@ QX, HOST = pathlib.Path(sys.argv[1]).resolve(), sys.argv[2]
 LEFT = "(room PLANTED 8)\n(rare (planted (pc place) (x val)) (store8 PLANTED 0 (+ (int pc) (int x))))\n"
 RESULT = "(def (put-result op (pc place) at (x val) (y val) (z val)) val\n"
 SHOWN = "(closed (shown (v val)) val\n"
+READERS = "(call (+ ROW-READERS (min (row-op pc) ROW-KINDS)) pc at f)"
 PLANTS = {
-    "operation": ("core/run.qc", RESULT, RESULT + "  (do (planted pc x) (put-planted op pc at x y z)))\n" + RESULT.replace("put-result", "put-planted")),
-    "library": ("lua/lib.qc", SHOWN, SHOWN + "  (do (planted (pointer 64) v) (shown-planted v)))\n" + SHOWN.replace("shown", "shown-planted")),
+    "operation": ("core/run.qc", RESULT, LEFT + RESULT + "  (do (planted pc x) (put-planted op pc at x y z)))\n" + RESULT.replace("put-result", "put-planted")),
+    "reader": ("core/run.qc", READERS, "(if (= (row-op pc) 1) (row-read 1 pc at f) " + READERS + ")"),
+    "library": ("lua/lib.qc", SHOWN, LEFT + SHOWN + "  (do (planted (pointer 64) v) (shown-planted v)))\n" + SHOWN.replace("shown", "shown-planted")),
 }
 
 UNMIXED = ("qx/reach.qc", "(if (load1 (+ HAS-STEPS n) 0) 0 ", "(if (or (load1 (+ HAS-STEPS n) 0) (& (load4 (fn n) 32) ASKS)) 0 ")
 ROWS = ("qx/shared.qc", "(if (fn-rows (fn n)) (store8 (fn n) 0 WITH-QX))", "0")
-READERS = "(call (+ ROW-READERS (min (row-op pc) ROW-KINDS)) pc at f)"
 SITED = "(sited-rows (fn n) 0 0)"
 WRITTEN = ("lua/compiler.qc", "(if (>= n (load8 FIRST-LUA 0)) " + SITED + ")", SITED)
-AROUND = ("core/run.qc", READERS, "(if (= (row-op pc) 1) (row-read 1 pc at f) " + READERS + ")")
+FIRST = "(val (first-step first at f))"
+AROUND = ("lua/ahead.qc", FIRST, "(val (if (= (row-op first) 1) (row-read (row-d first) first at f) (first-step first at f)))")
 
 def run(place, args, expected=None, refused=None):
     result = subprocess.run(args, cwd=place, capture_output=True, text=True)
@@ -60,16 +62,7 @@ def written():
 
 def left(name):
     file, old, new = PLANTS[name]
-    place = planted(name, file, old, LEFT + new)
-    (place / "one.lua").write_text("local t = {1, 2}\nlocal s = 0\nfor i = 1, #arg + 2 do s = s + (t[i] or 0) end\nprint(s)\n")
-    (place / "hot.lua").write_text("local s=0\nfor i=1,100000 do s=s+i end\nprint(s)\n")
-    subprocess.run([QX, f"quench/{HOST}.qc", "quench"], cwd=place, check=True)
-    run(place, ["./quench", "aot", "one.lua", "one"], refused="the interpreter is left")
-    runs = ([(["--no-jit", "hot.lua"], "5000050000", None),
-             (["hot.lua"], None, "the interpreter is left in a finished function")]
-            if name == "operation" else [(["hot.lua"], "5000050000", None)])
-    for args, expected, refused in runs:
-        run(place, ["./quench", *args], expected, refused)
+    run(planted(name, file, old, new), [QX, f"quench/{HOST}.qc", "quench"], refused="a place would be left in a program")
 
 with concurrent.futures.ThreadPoolExecutor() as pool:
     for job in [pool.submit(refused, "unmixed", UNMIXED, "a function can be opened that qx has not mixed"),

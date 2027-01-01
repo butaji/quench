@@ -1,5 +1,5 @@
 (use "core/read.qc")
-(use "mix/mix.qc")
+(own "mix/mix.qc")
 ;; Compare the same interpreter on untouched source rows and on their residual.
 (def (sample i)
   (case i 0 LOWEST 1 HIGHEST 2 -1 3 0 4 1 5 2 6 255 7 256
