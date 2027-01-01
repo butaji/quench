@@ -136,7 +136,7 @@
 (rule (js:statement)
   (= line (line-now))
   (or (";")
-      ((sees "const" "let" "var") (or ((if (js-declared-before?)) (js:var (for-good? (any)))) ((js:let (for-good? (any))))) (js:end))
+      ((sees "let" "const" "var") (or ((if (js-declared-before?)) (js:var (for-good? (any)))) ((js:let (for-good? (any))))) (js:end))
       ("function" (or ((if (js-read-before?)) (js-past-function)) ((if (not-own-block?)) (js:inner-function)) ((js:top-function))))
       ("return" (= mark (free)) (returns mark (or ((sees "<eof>" "}" ";") (undefined)) ((js:expression 0 0) (one-value)))) (js:end))
       ("if" (js:if))
