@@ -133,7 +133,7 @@ fact untouched. Restoring conservative overlap invalidation and the original
 same-kind check made the full `construct.js` AOT output match again. The `as`
 argument was removed from `overwritten` because the broad exemption was removed.
 
-## Post-splice validation (`a452042136`)
+## Interim splice validation (`a452042136`)
 
 This source includes the conservative alias correction from `7a4188baf2`, the
 upper-step candidate fix from `1b12c38727`, and the `str-join-part` splice
@@ -168,3 +168,20 @@ bytes (59.1% of RW file bytes). This measures byte values only: zero fields may
 be required sparse record contents, so it does not identify removable padding.
 The earlier ship-span profile accounts for 781,584 B of rows, constants, and
 facts; the remaining roughly 750,320 B is table and other image data.
+
+## Projection-safe splice validation (`38f229d4e0`)
+
+The current source keeps the `str-join-part` def fast path and marks
+`str-join-raw` apart. The full suite no longer reports list projection errors.
+The list body is 576 residual rows in both UNHURRIED modes, against 687. The
+full suite reaches only the image-size failure: Quench is 3,207,168 B against
+the unchanged 2,424,832 B ceiling, an excess of 782,336 B. QX remains 589,824 B.
+
+The other suite checks passed, including all 14 AWFY output checks in AOT,
+default, and no-JIT modes, proof and Jones checks, JavaScript source dispatch,
+and per-image ceilings. An independent full-count no-JIT pass matched expected
+output for all 14 AWFY programs. The eight V8 v7 JavaScript workloads passed all
+24 mode checks, and `tests/construct.js` matched in all three modes. The
+separate trailing checks passed with CD at 23.27x and Richards at 18.71x versus
+the 15x threshold. Sieve AOT was 47,808 B against its 120,000 B limit.
+`benches/rice.py --check` passed with 57 scored rows.
