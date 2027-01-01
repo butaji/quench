@@ -58,12 +58,12 @@ IN_STEPS = {"O-SITE", "O-NUMBER", "O-ROUND"}
 def rows_in_c():
     """Each kind of row by number, and the numbers that have their C."""
     text, printer = (root / "qc/core/rows.qc").read_text(), (root / "qc/kit/c.qc").read_text()
-    kinds = {int(n): name for name, n in re.findall(r"^\(def NAMES \"(.*?)\"", text, re.S | re.M) and re.findall(r"(\S+) (\d+) \d+", re.search(r"\(def NAMES \"(.*?)\"", text, re.S)[1]) if int(n) < 64}
+    kinds = {int(n): name for name, n in re.findall(r"(\S+) (\d+) \d+", re.search(r"\(def NAMES \"(.*?)\"", text, re.S)[1]) if int(n) < 64}
     core = text[text.index(";; CORE."): text.index(";; How QC text names them")]
     kinds |= {int(n): name for line in core.splitlines() for n, name in re.findall(r"(?:^;; +|  )(\d+) ([^\s,:(]+)", line)}
     kinds |= {int(n): name for name, n in re.findall(r"\(def (O-\w+|GONE) (\d+)\)", text) if int(n) not in kinds or name in IN_STEPS}
     printed = {int(n) for n in re.findall(r"^#define O(\d+)[( ]", HEADER.read_text(), re.M)} | {int(n) for n in re.findall(r"\(= op (\d+)\)", printer)}
-    return kinds, printed | {n for n, name in kinds.items() if f"(= op {name})" in printer or name in ("call",)}
+    return kinds, printed | {n for n, name in kinds.items() if f"(= op {name})" in printer or name == "call"}        # `callee` knows that one
 
 
 def table_checked():
@@ -84,17 +84,23 @@ CHANGES = [("on/x86-64.qc", "(def LANES 4)", "(def LANES 1)"), ("print/x86.qc", 
 
 
 def build():
-    """target/c/quench, which writes the rows of each program that it finishes, and those of its own functions."""
+    """Promises target/c/quench, which writes the rows of each program that it finishes, and those of its own functions: these."""
     needed()
     table_checked()
     OBJECTS.mkdir(parents=True, exist_ok=True)
+    for folder in ("programs", "small"):
+        run(["rm", "-rf", kit / folder])
+        (kit / folder).mkdir(parents=True)
+    return ThreadPoolExecutor(1).submit(kit_built)
+
+
+def kit_built():
     for old in OBJECTS.iterdir():
         if old.stat().st_mtime < time.time() - DAY:
             old.unlink()
     sources = [p for p in (root / "qc").rglob("*") if p.is_file() and p != HEADER] + [root / "target/qx", Path(__file__)]
     if not (kit / "quench.rows").exists() or (kit / "quench.rows").stat().st_mtime < max(p.stat().st_mtime for p in sources):
-        run(["rm", "-rf", kit])
-        kit.mkdir()
+        run(["rm", "-rf", kit / "qc"])
         run(["cp", "-R", root / "qc", kit / "qc"])
         for file, old, new in CHANGES:
             text = (kit / "qc" / file).read_text()
@@ -230,11 +236,10 @@ def compiled(text, *flags):
 
 def finished(file, system, warm=lambda image: ()):
     """FILE finished both ways, and its image by the kit with what stands where in it. WARM gives those instructions of an image that run often: clang sees all their functions at once."""
-    here = kit / "programs"
-    here.mkdir(exist_ok=True)
-    out = here / str(file.resolve()).replace("/", "_")[-200:]
+    out = kit / "programs" / str(file.resolve()).replace("/", "_")[-200:]
     aot, image = Path(f"{out}.aot"), Path(f"{out}.image")
     run([root / "target/quench", "aot", file, aot], stderr=subprocess.PIPE)
+    system = system.result()
     program = Rows(rows([kit / "quench", "aot", file, image]))
     texts, places = in_c(program, system, image, warm(image))
     Path(f"{out}.c").write_text(texts[0])

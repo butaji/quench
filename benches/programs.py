@@ -22,7 +22,7 @@ OPERATIONS = {
         "int": ["V + {i}", "V - {i}", "V * {c}", "V // {c}", "V % {c}", "V & {i}", "V | {c}", "V ~ {i}", "V << {c} % 8", "V >> 3", "-V", "~V", "math.max(V, {i})", "math.min(V, {c}, {i})",
                 "V // ({i} | 1)", "V % ({i} | 1)", "math.abs(V)", "calls[1](V)"],
         "float": ["math.floor(V * {c})", "math.ceil(V)", "V // 1 | 0"],
-        "string": ["#V", "V:byte(i % #V + 1)", "#(V .. i)", "(V:find('b', 1, true) or 7)", "#V:sub(2, {c})", "#V:rep(3)", "#V:upper()", "#V:gsub('a', 'xy')"],
+        "string": ["#V", "(V:byte(i % 3 + 1) or 0)", "#(V .. i)", "(V:find('b', 1, true) or 7)", "#V:sub(2, {c})", "#V:rep(3)", "#V:upper()", "#V:gsub('a', 'xy')"],
         "table": ["#V", "V[1]", "V[i % 2 + 1]", "sum(V)", "#table.concat(V, ',')", "select('#', table.unpack(V))", "(next(V))", "rawlen(V)", "last(V)"],
         "function": ["V({i})", "V(V({c}))", "select(2, pcall(V, {i}))"],
         "maybe": ["(V and 3 or {i})", "(V == nil and 1 or 2)", "#type(V)"],
@@ -124,7 +124,7 @@ def program(number, seed=1, count=24):
     def filled(text):
         for hole, make in {"{i}": lambda: value("int"), "{f}": lambda: value("float"), "{s}": lambda: value("string"), "{c}": lambda: str(dice.choice([2, 3, 5, 7, 8, 10, 16, 31, 100, 255]))}.items():
             while hole in text:
-                text = text.replace(hole, make(), 1)
+                text = text.replace(hole, alone(make()), 1)
         return text
 
     front, loop = [], []
@@ -145,7 +145,10 @@ def program(number, seed=1, count=24):
     return PROGRAM.format(front="\n".join([NAMED[n] for n in NAMED if n in used] + list(filter(None, front))), loop="\n".join(loop))
 
 
+def alone(value):
+    return value if re.fullmatch(r"[\w.]+", value) else f"({value})"
+
+
 def put(text, letter, value):
     """VALUE in place of each LETTER that stands alone."""
-    value = value if re.fullmatch(r"[\w.]+|\(.*\)", value) else f"({value})"
-    return re.sub(rf"(?<![\w.']){letter}(?![\w'])", lambda _: value, text)
+    return re.sub(rf"(?<![\w.']){letter}(?![\w'])", lambda _: alone(value), text)

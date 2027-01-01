@@ -23,6 +23,9 @@ benches/round.py --code chain              # one algorithm, exact instruction co
 benches/round.py --language js --rounds 100 --code tree-payload-retain # exact 100/300 tree samples
 benches/round.py --build-work --keep chain # AOT compile instructions and saved delta
 benches/lacks.py target/awfy/list.lua     # which fact each branch lacks that mix could not decide
+benches/c.py                              # the loop: programs by chance against the same rows through clang, and the heaviest cause with its smallest program
+benches/c.py --accept                     # from here on that is the state to compare with, and the next round has other programs
+benches/as_c.py                           # does C of every kind of program do the same? --suite FOLDER: the suite of Lua 5.4
 python3 bench/awfy/board.py --lua55 /path/to/lua5.5 --luajit /path/to/luajit --cpp-dir target/awfy-cpp > target/board.txt
 benches/fill.py linux-x86_64 target/board.txt
 ```
