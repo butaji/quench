@@ -79,11 +79,12 @@
 (def F-EXACT 68)       ; is v a float made directly from a small integer?
 (def F-ASKED 78)       ; may a finalizer be due? V unless code is made for a program that names none
 (def F-GIVES 58) (def F-ONE 60)     ; v is what function BASE gives; is v one value, no list of them?
-(def F-WORD 86)      ; is v surely a whole number in a word, or nil? Then only the same word is equal to it
+(def F-WORD 86)      ; 1: v is a whole number in a word, or nil; 2: surely a whole number
 (def F-DENSE 84)     ; a push-only dense JS array whose length equals its list count and whose slots stay inside
 ;; A number cannot be a string or list, but it can be a boxed integer.
 (def (number-or-plain? (v val)) (= (facts-say F-PLAIN v v) 1))
-(def (word-or-nil? (v val)) (= (facts-say F-WORD v v) 1))
+;; Of two such only the same words are equal. Of two whole numbers `ints?` says more, but takes them apart: JS compares those that stand in fields.
+(def (words-or-nil? (a val) (b val)) (let (x (facts-say F-WORD a a) y (facts-say F-WORD b b)) (and (> x 0) (> y 0) (< (+ x y) (+ 4 JS)))))
 (def (kind-of (v val)) (if (number-or-plain? v) 0 (raw-kind v)))
 (def (boxed? (v val)) (if (number-or-plain? v) (object-word? v) (= (raw-kind v) K-INT)))
 (def (header-size h) (& (>> h 16) 0xffffffff))

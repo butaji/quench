@@ -182,6 +182,7 @@
 (def NONTAIL-SELF 2)     ; a non-tail call to itself
 (def AT-PLACE 4)   ; one of its arguments is a `place` in the rows of a program
 (def MOVER 8)      ; `moves`: closed, and of what stands in objects it changes only where others are: the collector
+(def OWN-ONLY 16384)  ; `quiet`: rare, and it writes only into memory of its own, so its way comes back with all that was known
 (def OWNS 16)      ; `fresh` or `frame`: it has memory on the stack, so its last call can't take its place
 (def LASTS 32)     ; it ends in a call: a jump, so nothing that owns stack memory may be opened in it
 (def LISTED 64)    ; its arguments come as one list

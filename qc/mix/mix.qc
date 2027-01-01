@@ -578,7 +578,7 @@
 (def (better a b) (if (< (& a 15) (& b 15)) (better b a) (| a (& b (| SAME-LAYOUTS UNREAD)))))
 (closed (effect-in f)
   (rec go (i 0 e NO-EFFECT)
-    (if (& (fn-notes f) MOVER) MOVING (from-qx? f) (load8 (ahead-words f) 8) (= (| e IS-EFFECT) IS-EFFECT) 0 (= i (fn-count f)) e
+    (if (& (fn-notes f) MOVER) MOVING (& (fn-notes f) OWN-ONLY) (^ NO-EFFECT UNREAD) (from-qx? f) (load8 (ahead-words f) 8) (= (| e IS-EFFECT) IS-EFFECT) 0 (= i (fn-count f)) e
       (let (r (row-at (fn-rows f) i) op (row-op r) g (callee r))
         (go (+ i 1)
           (effects e

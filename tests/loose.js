@@ -15,3 +15,4 @@ function most(a, b) { return a <= b; }
 function ordered(f) { var out = []; for (var i = 0; i < w.length; i++) { var s = ""; for (var j = 0; j < w.length; j++) s += f(w[i], w[j]) ? "1" : "0"; out.push(s); } return out.join("\n"); }
 for (round = 0; round < 300; round++) { ordered(less); ordered(most); }
 console.log(ordered(less)); console.log(ordered(most));
+console.log("123456789012345678" * 1, "0x7fffffffffffffff" - 0, "140737488355328" | 0, -"140737488355329", "1e3" > 999, "abc" >= "abd", 140737488355327 < "140737488355328");
