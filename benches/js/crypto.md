@@ -32,6 +32,8 @@ System: linux-x86_64. A goal that is met has a +.
 
 ## Differences to the best version
 
+The hottest loop beside the best by hand, each extra instruction with its cause: [crypto-loop.md](crypto-loop.md).
+
 | Mode | Difference | State |
 | --- | --- | --- |
 | all | 28 bits times 28 bits don't fit an exact number of JavaScript, so the source multiplies halves: four products where C takes one | open: needs "two halves of one number" as a rule |

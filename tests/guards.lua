@@ -191,3 +191,45 @@ do
     end
     for i = 1, 200 do assert(field({a=i}) == (i < 10 and i+100 or i)) end
 end
+-- What the rows of a callee say of its result holds on each way out of it, whatever came before: each of these gives a table for a long time.
+do
+    local far, odd, M = 3000, 0, {}
+    local function a(k, d) if d > 0 then local r = {v = a(k, d - 1)} if not r.v then odd = odd + 1 end end if k > far then return nil end return {k} end
+    local function b(k, d) if d > 0 then local r = {v = b(k, d - 1)} if r.v == false then odd = odd + 1 end end if k > far then return false else return {k} end end
+    local function c(k, d)
+        if d > 0 then local r = c(k, d - 1) local l = {v = r} if type(l.v) == "number" and r + 1 == k + 1 then odd = odd + 1 end end
+        local t = {k} for i = 1, 2 do if k > far and i == 2 then t = k * 1 else t = {k} end end return t
+    end
+    local function e(k, d)
+        if d > 0 then local r = e(k, d - 1) if k > far and r + 1 == 6 then odd = odd + 1 end end
+        local t, u = {k}, {k} if k > far then u = 5 end for i = 1, 2 do t = u end return t
+    end
+    local function g(k, d) if d > 0 then local r = g(k, d - 1) if type(r) == "number" then odd = odd + 1 end end if k > far then return k end return {k} end
+    local function h(k, d, ...) if d > 0 then local r = {v = h(k, d - 1, ...)} if r.v == 5 then odd = odd + 1 end end if k > far then return ... end return {k} end
+    local function m(k, d)
+        if d > 0 then local r = {v = m(k, d - 1)} if r.v == nil then odd = odd + 1 end end
+        local t = {k} while true do if k > far then t = nil break end if t then break end end return t
+    end
+    local function n(k, d) if d > 0 then local r = {v = n(k, d - 1)} if r.v == 2 then odd = odd + 1 end end if k > far then return select(2, k, 2) end return {k} end
+    local function p(k, d) if d > 0 then local r = p(k, d - 1) if k > far and r + 1 == 6 then odd = odd + 1 end end local t, u, w = 5, {k} if k > far then u = t end w = u return w end
+    local function o(k, d)
+        if d > 0 then local r = {v = o(k, d - 1)} assert(r.v[1] == k) end
+        if k > far then error(k, 0) end if k % 7 == 0 and coroutine.isyieldable() then coroutine.yield(k) end return {k}
+    end
+    local function q(k, d) if d > 0 then local r = {v = q(k, d - 1)} if not r.v then odd = odd + 1 end end local t if k == 0 then return {} end if k > far then t = nil else t = {k} end return t end
+    M.q, M.a, M.b, M.c, M.e, M.g, M.h, M.m, M.n, M.p = q, a, b, c, e, g, h, m, n, p
+    for k = 1, far do
+        local t = {a = M.a(k, 2), b = M.b(k, 2), c = M.c(k, 2), e = M.e(k, 2), g = M.g(k, 2), h = M.h(k, 2, 5, 6), m = M.m(k, 2), n = M.n(k, 2), p = M.p(k, 2), q = M.q(k, 2)}
+        assert(t.a[1] + t.b[1] + t.c[1] + t.e[1] + t.g[1] + t.h[1] + t.m[1] + t.n[1] + t.p[1] + t.q[1] == 10 * k and odd == 0)
+    end
+    for k = far + 1, far + 500 do
+        odd = 0
+        assert(M.a(k, 2) == nil and M.b(k, 2) == false and M.c(k, 2) == k and M.e(k, 2) == 5 and M.g(k, 2) == k and M.h(k, 2, 5, 6) == 5 and M.m(k, 2) == nil and M.n(k, 2) == 2 and M.p(k, 2) == 5 and M.q(k, 2) == nil)
+        assert(odd == 20)
+    end
+    local co = coroutine.wrap(function() local s = 0 for k = 1, far do s = s + o(k, 2)[1] end return "end", s end)
+    local i, x, s = 0 repeat x, s = co() i = i + 1 until x == "end"
+    assert(s == far * (far + 1) // 2 and i == 3 * (far // 7) + 1 and select(2, pcall(o, far + 1, 2)) == far + 1)
+    a = function(k) return k end
+    for k = 1, 50 do assert(a(k, 2) == k) end
+end

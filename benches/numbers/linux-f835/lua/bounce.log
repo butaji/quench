@@ -1,0 +1,17 @@
+mode     program      start ms            x      run ms                x      peak KiB             x 
+bounce-no-jit ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/bounce.lua start-ns=18480171 limit=5555413.5 remove=12924757.5 run-ns=188496313 limit=329909409.5 remove=0 rss-bytes=1396736 limit=955392 remove=441344
+bounce-no-jit ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit -joff target/awfy/bounce.lua start-ns=18480171 limit=5480397.75 remove=12999773.25 run-ns=188496313 limit=1304701532 remove=0 rss-bytes=1396736 limit=1360896 remove=35840
+bounce-no-jit init-rss-bytes=1105920 limit=955392 remove=150528
+no-jit   bounce         18.48 /    7.31  2.53 -      188.5 /   659.8  3.50 +       1364 /    1244  1.10 -
+bounce-default ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/bounce.lua start-ns=441576 limit=692724 remove=0 run-ns=22961097 limit=275885398.5 remove=0 rss-bytes=2002944 limit=961536 remove=1041408
+bounce-default ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit target/awfy/bounce.lua start-ns=441576 limit=735252.75 remove=0 run-ns=22961097 limit=26543598 remove=0 rss-bytes=2002944 limit=1449984 remove=552960
+bounce-default init-rss-bytes=536576 limit=961536 remove=0
+default  bounce          0.44 /    0.92  0.48 +       23.0 /    53.1  2.31 +       1956 /    1252  1.56 -
+bounce-aot ref1 /tmp/quench-runtimes/awfy-cpp-validation-final/bounce start-ns=115614 limit=646033.5 remove=0 run-ns=6755776 limit=6544286 remove=211490 rss-bytes=393216 limit=1179648 remove=0
+bounce-aot body-run-ns=6640162 limit=6544286 remove=95876
+bounce-aot init-run-ns=115614 limit=6544286 remove=0
+aot      bounce          0.12 /    0.86  0.13 +        6.8 /    13.1  1.94 -        384 /    1536  0.25 +
+no-jit   start 2.53x, 0 of 1; speed 3.50x, 1 of 1; memory 1.10x, 0 of 1
+default  start 0.48x, 1 of 1; speed 2.31x, 1 of 1; memory 1.56x, 0 of 1
+aot      start 0.13x, 1 of 1; speed 1.94x, 0 of 1; memory 0.25x, 1 of 1
+5 of 9 met

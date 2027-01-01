@@ -1,0 +1,4 @@
+source: f8355219a5cd0b857c9f0bc4b77bc7669f6f21a4
+binary: 274b8bccb0f1dfebb825d25c42df3c28051362a01d42ad41e2de32ac71045992  /tmp/quench-pairs-f835/target/quench
+node: v26.15.1
+bun: 1.5.0

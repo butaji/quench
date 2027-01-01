@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+#ifndef VECTOR_APPEND_ASM
 double run(long n) {
     long s = 0;
     for (long r = 0; r < n; r++) {
@@ -20,5 +21,8 @@ double run(long n) {
     }
     return s;
 }
+#else
+double run(long n);
+#endif
 
 int main(int c, char **v) { printf("%.0f\n", floor(run(atol(v[1])))); }

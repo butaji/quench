@@ -186,11 +186,11 @@
 (def (few-entry n) (code-of (+ FEW-GIVEN (fn-params (fn n)))))
 ;; Of versions (lua/facts.qc, lua/compiler.qc):
 ;; One version per function number. Original and next number (zero for self and none),
-;; deciding parameters (128 + mask when known), recursion, numeric version, result + 1,
+;; deciding parameters (128 + mask when known), recursion, numeric version,
 ;; then the key that selected the version (objects, a number or a call site).
 (room VERSIONS (* 16 65536))
 (def (version-info n) (+ VERSIONS (<< n 4)))
-(def DECIDED-BY 4) (def CALLS-ITSELF 5) (def BY-NUMBER 6) (def GIVES-ALWAYS 7) (def VERSION-KEY 8)
+(def DECIDED-BY 4) (def CALLS-ITSELF 5) (def BY-NUMBER 6) (def VERSION-KEY 8)
 (def (next-version n) (+ (version-info n) 2))
 ;; Find the matching link or the first empty link. At the limit only an existing key can match.
 (def (version-slot n key limit)

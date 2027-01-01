@@ -1,0 +1,12 @@
+  [330ms]  bundle  1 module
+  [209ms]   check  1,995 lines
+  [385ms] compile  /tmp/quench-pairs-f835/target/tmpw8m17_l9/crypto.bun-aot  71.3 MB  2.2k lines/s
+         build id  f799af08fd39eab03e0985ab19b95620
+crypto no-jit ok run 65.30 ms
+crypto no-jit ['env', 'BUN_JSC_useJIT=0', '/tmp/js-runtimes-9bf7/bun/bun-linux-x64/bun', PosixPath('/tmp/quench-pairs-f835/target/tmpw8m17_l9/crypto.start.js')] status 256, verification failed
+crypto default ok run 26.08 ms
+crypto default ['/tmp/js-runtimes-9bf7/bun/bun-linux-x64/bun', PosixPath('/tmp/quench-pairs-f835/target/tmpw8m17_l9/crypto.start.js')] status 256, verification failed
+crypto aot ok first 8.40 ms build 3.885 s
+crypto aot ['/tmp/quench-pairs-f835/target/tmpw8m17_l9/crypto.bun-aot', '0'] status 256, verification failed
+
+# task-exit=1 workload=crypto
