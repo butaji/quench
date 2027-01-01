@@ -33,6 +33,7 @@ System: linux-x86_64. A goal that is met has a +.
 | Mode | Difference | State |
 | --- | --- | --- |
 | aot | A move is as fast as the C version, so what is missing to 2x of C++ lies in the calls: how many levels are opened into one | open, 1.8x |
+| aot | By hand in C with the count of moves in memory 8.5 ms, kept in a register 5.6; ours about 9.7, 2x of C++ is 8.4 | open |
 | default | Three functions were compiled twice, because nil at a list's end was learnt only by leaving the code | closed, 38.8 to 34.2 ms |
 | `chain` probe | For known positive `v` and `0 <= a < 2v`, `a % v` became `d + ((d >>> 63) & v)`, where `d = a - v`. This cut the synthetic hot body from 1,328 to 1,175 bytes; GCC `-O3` uses reciprocal multiply for `%3`. The full-suite candidate passed but added 128 bytes across 14 AWFY AOT images (List +64, Richards and Towers unchanged). Paired 15-run Towers timings overlapped (8.108 ms control, 8.004 ms candidate). | rejected |
 

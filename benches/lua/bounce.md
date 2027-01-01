@@ -33,7 +33,7 @@ System: linux-x86_64. A goal that is met has a +.
 
 | Mode | Difference | State |
 | --- | --- | --- |
-| aot | A step is as fast as the C version, so 2x of C++ needs a better method than C's: two balls at once, or the coordinates apart from the objects | open |
+| aot | A step is at its best: by hand in C with SSE for both coordinates at once 12.3 ms, two balls at once with AVX2 11.7, all rounds of four balls kept in registers 11.9, plain C 15.8, ours 11.0 to 12.0 (best of 6, same machine). 2x of C++ would be 7.4 ms | at its bound, about 1.3x |
 | aot | Filling the list takes 1.7x of C (75 against 43 instructions a ball). The largest group is building each ball as a heap object: a header word, the allocation check, four field stores and the pointer into the list, about 14 instructions; the collector's zero-scan adds about 1.5 | open, read off `round.py --code` |
 | no-jit | A conditional add multiplied; it masks now. What an operation gives is known from the operation, not compared at run time | closed, 262 to 254 ms |
 | default | Memory: 112 KB of compiler code too many. An order of its functions by calls gives at most 64 KB | open, one way tried and dropped |
