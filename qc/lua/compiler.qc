@@ -281,7 +281,7 @@
       (if (= (lo base) 0) (runs-one v (pointer (load8 OSR-FRAME 0)))
         (let (n (load2 (+ OSR-NOW OSR-HELD (* 2 (lo base))) 0)) (if n (do (narrow v 1 BELOW-TAG) (being! v (| K-FN (<< n 8)))) -1)))
     (= what F-ROUND) (const 0 INT)
-    (= what F-HAS-INDEX) (const (if (and JS (= (load8 ANY-PROTO-INDEX 0) 0) (or (range v AT-HAND -1) (and (formed v) (= (made-b v) int-word)))) 0 2) INT)
+    (= what F-HAS-INDEX) (const (if (and JS (= (load8 ANY-PROTO-INDEX 0) 0) (or (range v AT-HAND -1) (and (formed v) (or (= (made-b v) int-word) (= (made-b v) int-val))))) 0 2) INT)
     (= what F-SHARED) (const (load8 ANY-SHARED 0) INT)
     (= what F-PLAIN) (const (known-num? v) INT)
     (= what F-FRACTION) (const (or (fraction-now? v) (fraction-now? base)) INT)
