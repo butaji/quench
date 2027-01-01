@@ -1,6 +1,7 @@
 namespace quench
 
 fn VM.meta(m: VM,value: V) -> V {
+    if value is .Text(_) { return m.string_proto }
     if value is .Obj(i) && m.heap.kind(i) is .Meta(id) { return .Obj(id) }
     .Nil
 }

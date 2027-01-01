@@ -7,18 +7,34 @@ fn Parser.environment_scan(mut r: Parser) {
         if name == "_G" || name == "_ENV" {
             r.environment = true
             for i in 0..BUILTINS.len() {
-                if lua_builtin(BUILTINS[i]) { r.p.required |= 1u64 << i }
+                if BUILTINS[i].1 != .Js { r.p.required |= 1u64 << i }
             }
             return
         }
     }
 }
 
+fn Parser.environment_slot(r: Parser) -> Slot {
+    let i = r.names.len()
+    while i > BUILTINS.len() {
+        i -= 1
+        if r.names[i].name == "_ENV" {
+            return Slot { depth: r.level-r.names[i].level, index: r.names[i].index }
+        }
+    }
+    Slot { depth: r.level,index: ENV_SLOT }
+}
+
 fn Parser.reference(mut r: Parser,name: str) fails { Fault } {
+    if r.environment && name == "_ENV" {
+        r.emit(.Load(r.environment_slot()))
+        return
+    }
     let s = r.resolve(name)?
     if r.environment && s.depth == r.level && (s.index < BUILTINS.len() || r.globals.lookup(name) == .Some(s.index)) {
-        r.emit(.Load(Slot { depth: r.level, index: ENV_SLOT }))
-        if name != "_ENV" { r.key(name); r.emit(.Get) }
+        r.emit(.Load(r.environment_slot()))
+        r.key(name)
+        r.emit(.Get)
     } else { r.emit(.Load(s)) }
 }
 
@@ -53,7 +69,7 @@ fn Parser.chunks(mut r: Parser) fails { Fault } {
 fn Parser.chunk(mut r: Parser,move source: str) fails { Fault } {
     let words = lex(source,false)?
     let child = Parser {
-        source: move source, words: move words, environment: r.environment,
+        source: move source, words: move words, environment: r.environment, string_slot: r.string_slot,
         names: r.names.clone(), globals: std.mem.replace(mut r.globals,Map.new<str,u64>()),
         p: std.mem.replace(mut r.p,Program { js: false })
     }

@@ -117,3 +117,27 @@ fn VM.table_host(mut m: VM,id: u64,base: u64,count: u64) -> V fails { Fault } {
     m.stack.push(value)
     .Results(2)
 }
+
+fn lua_type(value: V) -> str {
+    match value {
+        .Nil => "nil", .Bool(_) => "boolean", .Num(_) | .Float(_) => "number",
+        .Text(_) => "string", .Obj(_) => "table", .Closure(_,_) | .Host(_) => "function",
+        _ => { assert false; "" }
+    }
+}
+
+fn VM.raw_length(m: VM,value: V) -> u64 fails { Fault } {
+    if value is .Text(i) {
+        return if m.js { m.pool.ids.keys_view()[i].len() } else { m.pool.byte_length(i) }
+    }
+    m.length(object(value)?)
+}
+
+fn VM.rawget(m: VM,i: u64,key: V) -> V fails { Fault } {
+    if key is .Float(_) && (try number(key)) is .Ok(n) { return m.rawget(i,.Num(n))? }
+    if key is .Num(n) && n > 0 && n.to_u64() <= m.length(i) {
+        let v = m.element(i,n.to_u64()-1)
+        if v != .Nil { return v }
+    }
+    m.field(i,key) ?? .Nil
+}

@@ -1,0 +1,111 @@
+namespace quench
+
+fn VM.math_library(mut m: VM) -> V fails { Fault } {
+    let lib = m.table()
+    for name in ["abs","acos","asin","atan","ceil","cos","deg","exp","floor","fmod","log","max",
+                 "min","modf","rad","sin","sqrt","tan","tointeger","type","ult"] {
+        let key = intern(mut m.pool,name)
+        let f = m.builtin("math.$name")
+        m.set(lib,key,f)?
+    }
+    for entry in [("mininteger",V.Num(std.i64.MIN)),("maxinteger",V.Num(std.i64.MAX)),
+                  ("pi",real(std.f64.PI)),("huge",real(std.f64.INFINITY))] {
+        let key = intern(mut m.pool,entry.0)
+        m.set(lib,key,entry.1)?
+    }
+    lib
+}
+
+fn VM.lua_float(m: VM,v: V) -> f64 fails { Fault } {
+    if v is .Text(k) { return as_float(numeric_text(m.pool.ids.keys_view()[k]))? }
+    as_float(v)?
+}
+
+// Lua keeps an integral result as a float when it exceeds the integer range.
+fn integral_result(x: f64) -> V {
+    let value = real(x)
+    if (try number(value)) is .Ok(n) { return .Num(n) }
+    value
+}
+
+fn VM.math_split(mut m: VM,v: V) -> V fails { Fault } {
+    let whole = v
+    let fraction = 0.0
+    if !(v is .Num(_)) {
+        let x = m.lua_float(v)?
+        let ip = std.f64.trunc(x)
+        whole = integral_result(ip)
+        if x != ip { fraction = x-ip }
+    }
+    m.stack.push(whole)
+    m.stack.push(real(fraction))
+    .Results(2)
+}
+
+fn VM.extreme(mut m: VM,base: u64,count: u64,order: Binary) -> V fails { Fault } {
+    let best = m.stack[base]
+    for i in base+1..base+count {
+        let item = m.stack[i]
+        if calculate(mut m.pool,false,order,item,best)? == .Bool(true) { best = item }
+    }
+    best
+}
+
+fn VM.math_log(m: VM,x: f64,base: V) -> f64 fails { Fault } {
+    if base == .Nil { return std.f64.ln(x) }
+    let b = m.lua_float(base)?
+    if b == 2.0 { return std.f64.log2(x) }
+    if b == 10.0 { return std.f64.log10(x) }
+    std.f64.ln(x)/std.f64.ln(b)
+}
+
+fn VM.math_float(m: VM,id: u64,x: f64,b: V) -> V fails { Fault } {
+    match m.pool.ids.keys_view()[id] {
+        "math.floor" => integral_result(std.f64.floor(x)),
+        "math.ceil" => integral_result(std.f64.ceil(x)),
+        "math.sin" => real(std.f64.sin(x)),
+        "math.cos" => real(std.f64.cos(x)),
+        "math.tan" => real(std.f64.tan(x)),
+        "math.asin" => real(std.f64.asin(x)),
+        "math.acos" => real(std.f64.acos(x)),
+        "math.atan" => real(std.f64.atan2(x,if b == .Nil { 1.0 } else { m.lua_float(b)? })),
+        "math.deg" => real(x*(180.0/std.f64.PI)),
+        "math.rad" => real(x*(std.f64.PI/180.0)),
+        "math.sqrt" => real(std.f64.sqrt(x)),
+        "math.exp" => real(std.f64.exp(x)),
+        "math.log" => real(m.math_log(x,b)?),
+        _ => fail Fault { message: "unknown math function" }
+    }
+}
+
+@overflow(wrap)
+fn VM.math_host(mut m: VM,id: u64,base: u64,count: u64) -> V fails { Fault } {
+    if count == 0 { fail Fault { message: "value expected" } }
+    let a = m.stack[base]
+    let b = if count > 1 { m.stack[base+1] } else { V.Nil }
+    match m.pool.ids.keys_view()[id] {
+        "math.type" => match a {
+            .Num(_) => intern(mut m.pool,"integer"),
+            .Float(_) => intern(mut m.pool,"float"),
+            _ => .Nil
+        },
+        "math.tointeger" => if (try m.lua_integer(a)) is .Ok(n) { .Num(n) } else { .Nil },
+        "math.ult" => .Bool(m.lua_integer(a)?.to_u64() < m.lua_integer(b)?.to_u64()),
+        "math.min" => m.extreme(base,count,.Lt)?,
+        "math.max" => m.extreme(base,count,.Gt)?,
+        "math.modf" => m.math_split(a)?,
+        "math.floor" | "math.ceil" if a is .Num(_) => a,
+        "math.abs" => {
+            if a is .Num(n) { return .Num(if n < 0 { -n } else { n }) }
+            real(std.f64.abs(m.lua_float(a)?))
+        },
+        "math.fmod" => {
+            if a is .Num(x) && b is .Num(y) {
+                if y == 0 { fail Fault { message: "zero divisor" } }
+                return .Num(if y == -1 { 0 } else { x%y })
+            }
+            real(m.lua_float(a)? % m.lua_float(b)?)
+        },
+        _ => m.math_float(id,m.lua_float(a)?,b)?
+    }
+}

@@ -93,3 +93,33 @@ fn VM.string_host(mut m: VM,id: u64,base: u64,count: u64) -> V fails { Fault } {
         _ => { assert false; .Nil }
     }
 }
+
+const STRING_METHODS: [str;7] = ["char","byte","sub","rep","reverse","len","format"]
+
+fn VM.string_library(mut m: VM) -> V fails { Fault } {
+    let lib = m.table()
+    for name in STRING_METHODS {
+        let key = intern(mut m.pool,name)
+        let f = m.builtin(name)
+        m.set(lib,key,f)?
+    }
+    m.string_proto = m.table()
+    m.index_key = intern(mut m.pool,"__index")
+    let meta = m.string_proto
+    let index = m.index_key
+    m.set(meta,index,lib)?
+    lib
+}
+
+fn VM.string_method(m: VM,id: u64) -> V fails { Fault } {
+    if m.string_proto is .Obj(meta) {
+        let lib = m.field(meta,m.index_key) ?? .Nil
+        if lib == .Nil { return .Nil }
+        return m.get(lib,.Text(id))?
+    }
+    // A program without access to the library cannot observe its table.
+    for name in STRING_METHODS {
+        if m.pool.ids.keys_view()[id] == name { return .Host(id) }
+    }
+    .Nil
+}

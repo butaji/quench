@@ -1,13 +1,18 @@
 namespace quench
 
-const BUILTINS: [str; 35] = ["arg","print","tonumber","error","assert","setmetatable","math","_VERSION","bit","bit32","load","pcall","io","tostring","console","window","Math","undefined","Error","String","Object","alert","RegExp","Date","parseInt","this","Array","select","table","next","pairs","ipairs","getmetatable","string","_G"]
+@derive(Copy,Eq)
+enum Guest { Lua, Js, Both }
+const BUILTINS: [(str,Guest); 40] = [
+    ("arg",.Both),("print",.Both),("tonumber",.Lua),("error",.Lua),("assert",.Lua),
+    ("setmetatable",.Lua),("math",.Lua),("_VERSION",.Lua),("bit",.Lua),("bit32",.Lua),
+    ("load",.Lua),("pcall",.Lua),("io",.Lua),("tostring",.Lua),("console",.Js),("window",.Js),
+    ("Math",.Js),("undefined",.Js),("Error",.Js),("String",.Js),("Object",.Js),("alert",.Js),
+    ("RegExp",.Js),("Date",.Js),("parseInt",.Js),("this",.Js),("Array",.Js),
+    ("select",.Lua),("table",.Lua),("next",.Lua),("pairs",.Lua),("ipairs",.Lua),
+    ("getmetatable",.Lua),("string",.Lua),("rawget",.Lua),("rawset",.Lua),("rawequal",.Lua),
+    ("rawlen",.Lua),("type",.Lua),("_G",.Lua)
+]
 const ENV_SLOT: u64 = BUILTINS.len()-1
-fn lua_builtin(name: str) -> bool {
-    match name {
-        "this" | "Math" | "console" | "window" | "undefined" | "Error" | "String" | "Object" | "Array" | "RegExp" | "Date" | "parseInt" | "alert" => false,
-        _ => true
-    }
-}
 const CHUNK_ARGS: u64 = 1u64 << BUILTINS.len()
 
 // These operations require no host effects. A closed region may bind
@@ -36,25 +41,18 @@ fn VM.host(mut m: VM, id: u64, base: u64, count: u64) -> V fails { Fault } {
     if m.js && m.pool.ids.keys_view()[id] != "print" { return m.js_host(id,base,count)? }
     let a = if count > 0 { m.stack[base] } else { V.Nil }
     let b = if count > 1 { m.stack[base+1] } else { V.Nil }
+    if m.pool.ids.keys_view()[id].starts_with("math.") { return m.math_host(id,base,count)? }
     if bit_function(m.pool,.Host(id)) is .Some(op) { return .Num(bit_apply(op,number(a)?,number(b)?)) }
     match m.pool.ids.keys_view()[id] {
         "next" | "pairs" | "ipairs" | "ipairsaux" | "pack" | "unpack" => m.table_host(id,base,count)?,
         "format" => { let s = m.format(base,count)?; intern(mut m.pool,s.clone()) },
         "byte" | "char" | "len" | "sub" | "reverse" | "rep" => m.string_host(id,base,count)?,
-        "cos" => real(std.f64.cos(as_float(a)?)),
-        "sin" => real(std.f64.sin(as_float(a)?)),
         "tostring" => { let s = render(m.pool,a); intern(mut m.pool,s) },
-        "sqrt" => real(std.f64.sqrt(as_float(a)?)),
-        "abs" => { let n = number(a)?; .Num(if n < 0 { -n } else { n }) },
-        "floor" => .Num(std.f64.floor(as_float(a)?).to_i64()),
-        "max" if count > 0 => {
-            let best = a
-            for i in 1..count {
-                let v = m.stack[base+i]
-                if calculate(mut m.pool,false,.Lt,best,v)? == .Bool(true) { best = v }
-            }
-            best
-        },
+        "type" if count > 0 => intern(mut m.pool,lua_type(a)),
+        "rawget" if count >= 2 => m.rawget(object(a)?,b)?,
+        "rawset" if count >= 3 => { let v = m.stack[base+2]; m.set(a,b,v)?; a },
+        "rawequal" if count >= 2 => calculate(mut m.pool,false,.Eq,a,b)?,
+        "rawlen" => .Num(m.raw_length(a)?.to_i64()),
         "print" => {
             let first: u64 = if m.js { 1 } else { 0 }
             for i in first..count {
@@ -99,7 +97,7 @@ fn init(mut p: Program, args: Vec<str>, offset: u64, jit: bool = false) -> VM fa
     }
     for i in 1..BUILTINS.len() {
         if p.required & (1u64 << i) == 0 { continue }
-        locals[i] = match BUILTINS[i] {
+        locals[i] = match BUILTINS[i].0 {
             "this" if p.js => m.table(),
             "Array" if p.js => {
                 let obj = m.table()
@@ -142,7 +140,7 @@ fn init(mut p: Program, args: Vec<str>, offset: u64, jit: bool = false) -> VM fa
                 obj
             },
             "_G" => m.table(),
-            "string" => m.library(["char","byte","sub","rep","reverse","len","format"])?,
+            "string" => m.string_library()?,
             "table" => m.library(["pack","unpack"])?,
             "_VERSION" => intern(mut m.pool,"Lua 5.4"),
             "bit" | "console" | "window" | "undefined" => .Nil,
@@ -152,15 +150,15 @@ fn init(mut p: Program, args: Vec<str>, offset: u64, jit: bool = false) -> VM fa
                 m.set(math,e,real(std.f64.exp(1.0)))?
                 math
             },
-            "math" => m.library(["sqrt","abs","floor","max","cos","sin"])?,
+            "math" => m.math_library()?,
             "bit32" => m.library(["band","bxor","rshift","lshift"])?,
-            _ => m.builtin(BUILTINS[i])
+            _ => m.builtin(BUILTINS[i].0)
         }
     }
     if !p.js && locals[ENV_SLOT] is .Obj(_) {
         for i in 0..BUILTINS.len() {
-            if !lua_builtin(BUILTINS[i]) { continue }
-            let key = intern(mut m.pool,BUILTINS[i])
+            if BUILTINS[i].1 == .Js { continue }
+            let key = intern(mut m.pool,BUILTINS[i].0)
             m.set(locals[ENV_SLOT],key,locals[i])?
         }
     }

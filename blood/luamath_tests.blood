@@ -1,0 +1,34 @@
+namespace quench
+
+test "Lua math preserves integer limits and wraps absolute minimum" {
+    provide { Native, std.Unsafe } {
+        let src = "local a,b=math.mininteger,math.maxinteger print(math.abs(a)==a,math.floor(b)==b,math.ceil(a)==a,math.ult(b,a),math.ult(-1,1)) print(math.type(a),math.type(0.0),math.type('10'),math.type(math.abs('-4'))) print(math.tointeger('0x2a'),math.tointeger(3.25),math.tointeger(math.huge))"
+        for planned in [false,true] {
+            assert evaluate(src,false,planned,planned)? == "true\ttrue\ttrue\ttrue\tfalse\ninteger\tfloat\tnil\tfloat\n42\tnil\tnil\n"
+        }
+    }
+}
+
+test "Lua math adjusts integral and fractional results independently" {
+    provide { Native, std.Unsafe } {
+        let src = "local i,f=math.modf(-2.5) print(i,f,math.type(i),math.type(f)) local j,g=math.modf(math.huge) print(j==math.huge,g==0,math.type(math.floor(j))) print(math.ceil(-2.5),math.floor(-2.5),math.fmod(-7,3),math.fmod(-7.5,3),math.fmod(math.mininteger,-1))"
+        assert evaluate(src,false,true)? == "-2\t-0.5\tinteger\tfloat\ntrue\ttrue\tfloat\n-2\t-3\t-1\t-1.5\t0\n"
+    }
+}
+
+test "Lua math extrema preserve first ties and support multiple values" {
+    provide { Native, std.Unsafe } {
+        let src = "print(math.min(9,2,-3,1),math.max(1,3,9,2),math.max('a','z'),math.type(math.min(2.0,2)))"
+        assert evaluate(src,false,false)? == "-3\t9\tz\tfloat\n"
+        for invalid in ["math.max()","math.type()","math.fmod(7,0)","math.ceil('bad')"] {
+            assert (try evaluate(invalid,false,false)).is_err()
+        }
+    }
+}
+
+test "Lua math trigonometry, exponential and logarithm functions" {
+    provide { Native, std.Unsafe } {
+        let src = "local m=math local function close(a,b) return m.abs(a-b)<0.0000001 end print(close(m.cos(0),1),close(m.sin(m.rad(90)),1),close(m.tan(m.pi/4),1)) print(close(m.deg(m.atan(1,0)),90),close(m.asin(1),m.acos(0))) print(close(m.log(m.exp(1)),1),close(m.log(9,3),2),m.log(8,2)==3,m.log(100,10)==2,m.sqrt('25')==5)"
+        assert evaluate(src,false,true)? == "true\ttrue\ttrue\ntrue\ttrue\ntrue\ttrue\ttrue\ttrue\ttrue\n"
+    }
+}

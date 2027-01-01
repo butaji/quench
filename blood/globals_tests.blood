@@ -38,3 +38,18 @@ test "Lua loaded literals share globals, isolate lexical names and report syntax
         assert evaluate(src,false,true)? == "3\t1\tnil\t3\nnil\ttrue\nreturn 7\n"
     }
 }
+
+test "Lua lexical environments scope free references and captured writes" {
+    let src = "local log=print x=1 local function build(t) local _ENV<const> = t return function() x=x+1 return x end end local f=build({x=3}) log(f(),f(),x) do local _ENV={x=7} log(x) end log(x)"
+    provide { Native, std.Unsafe } {
+        for planned in [false,true] { assert evaluate(src,false,planned,planned)? == "4\t5\t1\n7\n1\n" }
+    }
+    assert (try compile("local _ENV<const> = {} _ENV=nil",false)).is_err()
+}
+
+test "Lua raw operations bypass index fallback and expose shared string methods" {
+    let src = "local a=setmetatable({1},{__index={x=4}}) print(a.x,rawget(a,'x'),rawequal(rawset(a,'x',7),a),rawlen(a),rawget(a,1.0)) print(type(print),type(1),type({}),type(nil)) print(getmetatable('').__index==string) string.demo=function(s) return s..'!' end print(('a'):demo())"
+    provide { Native, std.Unsafe } {
+        assert evaluate(src,false,true)? == "4\tnil\ttrue\t1\t1\nfunction\tnumber\ttable\tnil\ntrue\na!\n"
+    }
+}

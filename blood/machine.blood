@@ -105,6 +105,7 @@ fn VM.table(mut m: VM) -> V {
 fn VM.get(m: VM, obj: V, key: V) -> V fails { Fault } {
     if key is .Float(_) && (try number(key)) is .Ok(index) { return m.get(obj,.Num(index))? }
     if obj is .Text(s) && key is .Text(k) {
+        if !m.js { return m.string_method(k)? }
         if m.js && m.pool.ids.keys_view()[k] == "length" { return .Num(utf16_length(m.pool.ids.keys_view()[s])) }
         if m.js && m.string_proto is .Obj(p) && m.field(p,key) is .Some(method) { return method }
         return .Host(k)
@@ -255,7 +256,7 @@ fn VM.step(mut m: VM, op: Op, frame: u64) fails { Fault } {
         .Not => { let v = m.pop(); m.stack.push(.Bool(!truth(v,m.js,m.pool))) },
         .Len => {
             let v = m.pop()
-            let n = if v is .Text(i) { if m.js { m.pool.ids.keys_view()[i].len() } else { m.pool.byte_length(i) } } else { m.length(object(v)?) }
+            let n = m.raw_length(v)?
             m.stack.push(.Num(n.to_i64()))
         },
         .Range(s) => { let yes = m.range(frame,s)?; m.stack.push(.Bool(yes)) },

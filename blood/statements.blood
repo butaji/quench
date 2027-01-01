@@ -204,8 +204,11 @@ fn compile_keys(move source: str,js: bool,planned: bool) -> Program fails { Faul
     let code = Vec.with_capacity<Op>(words.len())
     let r = Parser { source: move source, words: move words, p: Program { js, code: move code } }
     r.p.bodies.push(Body { start: 0 })
-    for name in BUILTINS {
-        let slot = r.bind(if js && (name == "select" || name == "table" || name == "next" || name == "pairs" || name == "ipairs" || name == "string" || name == "getmetatable" || name == "_G") { "" } else { name })
+    let guest = if js { Guest.Js } else { Guest.Lua }
+    for item in BUILTINS {
+        let name = item.0
+        let slot = r.bind(if item.1 == .Both || item.1 == guest { name } else { "" })
+        if !js && name == "string" { r.string_slot = slot.index }
         // Primitive and object lookups also use these implicit prototypes.
         if js && (name == "Object" || name == "Array" || name == "String") {
             r.p.required |= 1u64 << slot.index
