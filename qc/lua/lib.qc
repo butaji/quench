@@ -67,7 +67,7 @@
 (closed (raw-get (t val) (k val)) val (let (k (key-of k)) (if (int? k) (integer-get t k) (slot-get (field-slot t k)))))
 (apart (lib-rawget (f val) (t val) (k val)) val (raw-get (need-table 1 "rawget" t) k))
 (apart (lib-rawset (f val) (t val) (k val) (w val)) val
-  (let (k (key-of k) v (at-hand w) t (need-table 1 "rawset" t)) (do (raw-put t k v (if (int? k) 0 (field-slot t k))) t)))
+  (let (k (key-of k) v (at-hand w) t (need-table 1 "rawset" t)) (do (raw-put t k v (if (int? k) 0 (field-slot t k))) (if (and (not JS) (= k (loadv ROOTS R-NEWINDEX))) (newindex-comes t)) t)))
 (apart (lib-getmetatable (f val) (v val)) val (let (m (meta v)) (if (= m 0) m (let (own (under m (name-like "__metatable"))) (if (= own 0) m own)))))
 ;; Open: which metatable an object gets is what the facts of a finished program begin with.
 (def (lib-setmetatable (f val) (t val) (m val)) val
