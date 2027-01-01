@@ -342,7 +342,8 @@
         (do
           (if more (do (seldom more) (sys 11 (if (< old (+ source size)) source (- source PAGE)) (+ span PAGE))))
           (store8 HELD-FROM 0 0)
-          (spaces! at-then size-then to end (+ budget (if (not (and stays want)) 0 (>> live (if (< (<< freed 3) made) 0 SLID-AHEAD)))) stays)
+          ;; A budget leaves room for a copy. A heap that slides needs none: new objects get as much as is alive, and the whole budget or more only while it grows.
+          (spaces! at-then size-then to end (if (not (and stays want)) budget (< (<< freed 3) made) (+ budget live) (< (<< freed 1) made) budget live) stays)
           ;; From now on the heap stays here: nobody needs the other spaces.
           (if (and stays (not slides)) (do (seldom slides) (emptied at-then to) (emptied (load8 HEAP 8) (+ at-then (* SPACES size-then)))))
           ;; A full next window will force a new arena. Drop the empty destination now.
