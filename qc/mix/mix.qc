@@ -487,7 +487,13 @@
 ;; The least i can be, if it is no more than 1 << 60, or LOWEST. An index was compared as i - 1, and that says more of it.
 (def (at-least i)
   (if (range i 0 (<< 1 60)) (lo i)
-    (and (= (made-op i) 33) (is (made-b i) 3)) (let (k (made-a i) sum (and (= (made-op k) 24) (known (made-b k))) j (- (load8 (equal-place 24 (if sum (made-a k) k) (int-const (- (if sum (lo (made-b k)) 0) 1))) 0) 1)) (if (and (!= j -1) (range j 0 (<< 1 32))) (<< (+ (lo j) 1) 3) LOWEST))
+    (and (= (made-op i) 33) (is (made-b i) 3))
+      (let (k (made-a i) sum (and (= (made-op k) 24) (known (made-b k)))
+            x (if sum (made-a k) k) add (if sum (lo (made-b k)) 0)
+            j1 (- (load8 (equal-place 24 x (int-const (- add 1))) 0) 1))
+        (if (and (!= j1 -1) (range j1 0 (<< 1 32))) (<< (+ (lo j1) 1) 3)
+          (let (j2 (- (load8 (equal-place 24 x (int-const (- add 2))) 0) 1))
+            (if (and (!= j2 -1) (range j2 0 (<< 1 32))) (<< (+ (lo j2) 2) 3) LOWEST))))
     LOWEST))
 ;; Objects of two kinds, or an object and a room.
 (def (apart-from x p y q)
@@ -652,7 +658,7 @@
     (rec go (e (entry (- (load8 ENTRY-COUNT 0) 1)))
       (if (>= e stop)
         (do (if (and (load8 e 0) (> (load8 e 24) 2)
-                     (not (and (= as 39) (!= off 8) (= (load8 e 24) 19) (= (load8 e 16) 8) (!= (load8 e 8) NONE) (= (kind (load8 e 8)) VAL)))
+                     (not (and (= as 39) (!= off 8) (or (= (load8 e 24) 19) (= (load8 e 24) 18)) (= (load8 e 16) 8) (!= (load8 e 8) NONE) (= (kind (load8 e 8)) VAL)))
                      (meets base off n e))
               (note! e 0))
             (go (- e 64)))))))
