@@ -15,7 +15,7 @@ normalized rows are in [linux-gates.tsv](../numbers/linux-gates.tsv). JS rows
 use baseline `f5d4fdc2d0`. Lua rows retain their separate `845d5c54cb`
 baseline. Richards, RayTrace and Navier-Stokes have native references for AOT.
 Richards uses dynamic and static C; RayTrace and Navier-Stokes use dynamic and
-static C++ plus Bun AOT. The other five workloads have no native C/C++ reference. Their AOT rows are
+static C++ plus Bun AOT. The other four workloads without a native reference have no native C/C++ comparison. Their AOT rows are
 marked with that missing reference in the TSV.
 
 Run one workload per bounded invocation from the built candidate snapshot:
@@ -56,7 +56,7 @@ uses Node. These failed Bun references are recorded as missing in the TSV.
 | RayTrace | RSS | Runtime | Startup passes; runtime misses native C++ and Bun AOT; RSS misses static C++ |
 | Earley-Boyer | Runtime, RSS | Runtime, RSS | Runtime miss against Bun AOT; native reference missing |
 | RegExp | Runtime, RSS | Runtime | Runtime miss against Bun AOT; native reference missing |
-| Splay | Runtime, RSS | Runtime, RSS | Runtime and RSS miss against Bun AOT; native reference missing |
+| Splay | Runtime, RSS | Runtime, RSS | Startup passes; runtime misses both refs, RSS misses static C++ but passes Bun AOT |
 | Navier-Stokes | Runtime, RSS | Runtime | Startup passes; runtime misses C++ and Bun AOT, RSS misses C++ |
 
 The 15-sample Navier-Stokes rerun on `0e36d6ec6e` measured QX AOT at 0.128 ms
@@ -82,8 +82,16 @@ three-sample run measured 0.163 ms startup and 0.199 ms runtime. It narrowly
 missed both the default runtime gate against Bun and the AOT runtime gate
 against static C. This spread is recorded as run variation.
 
+The 15-sample Splay AOT reference board on pinned f5d4fdc2d0 measured QX at
+0.157 ms startup, 27.243 ms runtime and 46,876 KiB peak RSS. Static C++
+measured 0.366 ms, 16.630 ms and 35,996 KiB; dynamic C++ measured 0.905 ms,
+21.481 ms and 36,736 KiB. Bun AOT measured 1.604 ms, 22.315 ms and 47,804
+KiB. Splay passed startup and missed runtime and RSS against the tightest
+static C++ limits. The exact run is saved at
+[`board-splay.log`](../numbers/aot-overrides/board-splay.log).
+
 The Bun AOT images include the Bun runtime, so their file sizes are packaged
 artifacts rather than raw native code sizes. The six workloads with successful
-Bun AOT reference checks all passed startup. Five passed RSS, with Splay
-missing it. Five missed the runtime gate, while Richards passed all three
-gates against the complete C and Bun reference set.
+Bun AOT reference checks all passed startup. Five passed RSS; Splay missed
+against static C++. Five missed the runtime gate, while Richards passed all
+three gates against the complete C and Bun reference set.

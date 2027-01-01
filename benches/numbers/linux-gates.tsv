@@ -194,6 +194,6 @@ js	splay	no-jit	rss	1.37411461687	1	0.25	ratio	f5d4fdc2d0	measured	board-splay.l
 js	splay	default	startup	0.145318039515	1	0.75	ratio	f5d4fdc2d0	measured	board-splay.log:14;ref-lines=13,14;limiter=bun;reference=3.03896e+06
 js	splay	default	runtime	1.82420904805	1	0.5	ratio	f5d4fdc2d0	measured	board-splay.log:14;ref-lines=13,14;limiter=bun;reference=2.66643e+07
 js	splay	default	rss	1.09754185964	1	0.25	ratio	f5d4fdc2d0	measured	board-splay.log:14;ref-lines=13,14;limiter=bun;reference=5.74874e+07
-js	splay	aot	startup	0.07889726166	1	0.75	ratio	f5d4fdc2d0	measured	board-splay.log:20;ref-lines=20;limiter=bun-aot;reference=1.90751e+06;missing_ref=native C/C++
-js	splay	aot	runtime	0.990050150525	1	0.5	ratio	f5d4fdc2d0	measured	board-splay.log:20;ref-lines=20;limiter=bun-aot;reference=2.55808e+07;missing_ref=native C/C++
-js	splay	aot	rss	0.980587398544	1	0.75	ratio	f5d4fdc2d0	measured	board-splay.log:20;ref-lines=20;limiter=bun-aot;reference=4.89513e+07;missing_ref=native C/C++
+js	splay	aot	startup	0.429669470299358	1	0.75	ratio	f5d4fdc2d0	measured	aot-overrides/board-splay.log:8;ref-lines=7,8,9;limiter=native-c-static;reference=365716
+js	splay	aot	runtime	1.638215075178656	1	0.5	ratio	f5d4fdc2d0	measured	aot-overrides/board-splay.log:8;ref-lines=7,8,9;limiter=native-c-static;reference=1.66297e+07
+js	splay	aot	rss	1.302255806200689	1	0.75	ratio	f5d4fdc2d0	measured	aot-overrides/board-splay.log:8;ref-lines=7,8,9;limiter=native-c-static;reference=3.68599e+07
