@@ -510,8 +510,8 @@
 (def (wide-byte map op d a b x) (do (vex map 5 0 d a b) (b op) (pair d b) (b x) (put-text)))
 (def (wide-does op) (case op (1 24 25 30 31 32 33 34 36 37) 1 (40 41 42 43 44 45 46 47 48 50 54) 1 0))
 (def (wide-two op d a b)
-  (case op 24 (ymm-op 1 0xd4 d a b) 25 (ymm-op 1 0xfb d a b) 30 (ymm-op 1 0xdb d a b) 31 (ymm-op 1 0xeb d a b) 32 (ymm-op 1 0xef d a b)
-    36 (ymm-op 2 0x29 d a b) 37 (ymm-op 2 0x37 d b a)
+  (case op 24 (ymm-op 1 (if (load8 LANE-NARROW 0) 0xfd 0xd4) d a b) 25 (ymm-op 1 (if (load8 LANE-NARROW 0) 0xf9 0xfb) d a b) 30 (ymm-op 1 0xdb d a b) 31 (ymm-op 1 0xeb d a b) 32 (ymm-op 1 0xef d a b)
+    36 (if (load8 LANE-NARROW 0) (ymm-op 1 0x75 d a b) (ymm-op 2 0x29 d a b)) 37 (if (load8 LANE-NARROW 0) (ymm-op 1 0x65 d b a) (ymm-op 2 0x37 d b a))
     40 (ymm-op 1 0x58 d a b) 41 (ymm-op 1 0x5c d a b) 42 (ymm-op 1 0x59 d a b) 43 (ymm-op 1 0x5e d a b)
     (wide-byte 1 0xc2 d a b (- op 45))))
 (def (wide-shift op d a n) (do (vex 1 5 0 0 d a) (b 0x73) (pair (if (= op 33) 6 2) a) (b n) (put-text)))
@@ -570,7 +570,8 @@
 (def (wide-and d a b) (ymm-op 1 0xdb d a b))
 (def (wide-without d a b) (ymm-op 1 0xdf d b a))      ; a, but not where b is
 (def (wide-with d mask) (ymm-op 1 0xeb d d mask))
-(def (wide-pick d new mask) (wide-byte 3 0x4b d d new (<< mask 4)))
+(def (wide-pick d new mask) (wide-byte 3 0x4c d d new (<< mask 4)))
+(def (wide-keep d new mask) (wide-byte 3 0x4c d new d (<< mask 4)))    ; the other way: d stays where the mask is
 ;; To label L if some lane of MASK is on (ON 1) or none is.
 (def (wide-any mask on l) (do (jump (+ 4 on) l) (b 0x85) (b 0xc0) (put-text) (vrr 1 5 0 0x50 RAX 0 mask)))
 (def (wide-count n l) (if l (do (jump 12 l) (b 0x48) (b 0x83) (b 0xe9) (b 0x01) (put-text)) (load-word 1 n)))
