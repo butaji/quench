@@ -98,7 +98,7 @@
 (room COLLECTIONS 8)
 (def (next-window budget)
   (if (<= WINDOW INITIAL) budget
-    (let (n (load8 COLLECTIONS 0)) (store8 COLLECTIONS 0 (+ n 1)) (window-of budget n (if (load8 (fn 1) 40) (>> WINDOW 1) WINDOW)))))
+    (let (n (load8 COLLECTIONS 0)) (store8 COLLECTIONS 0 (+ n 1)) (window-of budget n (if (load8 (fn 1) 40) (>> WINDOW 1) (max WINDOW (min HEADROOM (<< budget 2))))))))
 ;; ROUNDS of loops give back what they made (lua/rounds.qc): objects from the address HELD-FROM on, but not those from further up, are held by nobody older.
 (room HELD-FROM 8)
 (def NOTHING-HELD (- (<< 1 47) 1))
