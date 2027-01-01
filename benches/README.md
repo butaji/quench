@@ -16,6 +16,7 @@ The inventory behind the goals: each benchmark is taken apart into algorithms, e
 benches/run.py pile-move ball-step
 benches/run.py --language lua --write
 benches/round.py --code chain              # one algorithm, exact instruction counts and hot code
+benches/round.py --build-work --keep chain # AOT compile instructions and saved delta
 benches/lacks.py target/awfy/list.lua     # which fact each branch lacks that mix could not decide
 python3 bench/awfy/board.py --lua55 /path/to/lua5.5 --luajit /path/to/luajit --cpp-dir target/awfy-cpp > target/board.txt
 benches/fill.py linux-x86_64 target/board.txt
@@ -25,17 +26,19 @@ The Linux Lua 5.5.0 and LuaJIT comparison in [lua/linux.md](lua/linux.md) is an 
 
 `fill.py` writes only between the two marks of each page. The algorithm table and differences remain hand-maintained. The current no-JIT references are Lua 5.5.1 and LuaJIT with `-joff`; default mode uses LuaJIT with JIT on. Pass `--lua /path/to/lua5.4` only to add Lua 5.4 as a legacy no-JIT reference. The Linux number tables are the current Lua 5.5.1 snapshot. Use `benches/round.py --code NAME` to measure one primitive and inspect its hot code. Use `--cpp-dir target/awfy-cpp` to compare AOT against per-workload C++ binaries rather than the shared-harness startup proxy. Both languages use the single `target/quench` binary, or the same named binary in `--quench DIR`; the `.lua` or `.js` source suffix selects the front end. The number of a primitive is what one step costs once the program is warm. Startup and compilation are excluded.
 
+`benches/round.py --build-work NAME` counts the instructions spent compiling that primitive to AOT, separately from its runtime slope. The flag uses the same AOT build command as the normal round and reports the delta from a value previously saved by `--build-work --keep`. Older `kept.json` files without a build count remain valid.
+
 ## Current JavaScript references
 
 Use QuickJS `2026-06-04`, Node `v26.15.1` as the current latest stable release, and Bun `1.5.0`. Node no-JIT runs with `--jitless`. Bun no-JIT uses `BUN_JSC_useJIT=0`; default mode leaves JIT enabled. Bun's machine-code AOT build is `bun build --compile --aot`. The output is a standalone executable containing the Bun runtime, unlike a raw C or C++ executable. Compare execution time and RSS, and report file size separately as a packaged artifact.
 
-The current Linux output and gate results use the shared `114993aa08` Lua+JavaScript binary. The exact 3,227,648-byte image has SHA-256 `cc297e0eea71618016d3e85838b1e4199d06da3367a4eeb58cf04f4bf70a016d`. Raw logs and provenance are in [numbers/linux-114](numbers/linux-114/); [numbers/linux-c41b](numbers/linux-c41b/), [numbers/linux-9bf7](numbers/linux-9bf7/), [numbers/linux-9d07](numbers/linux-9d07/) and [numbers/linux-122](numbers/linux-122/) remain earlier checkpoints. The Lua board uses Lua 5.5.0, LuaJIT 2.1.1737090214 and per-workload C++ references, with 15 starts and 3 runs per workload/mode. The JavaScript board uses Node v26.15.1, QuickJS 2026-06-04, Bun 1.5.0 and available native C++ references, with 3 samples per workload/mode. Each startup uses zero work and each full run uses one workload iteration (JavaScript AOT uses `0` and `1`). All 24 Quench JavaScript outputs match Node. Lua has complete references for all 42 workload-mode groups. JavaScript has 18 complete groups, 5 partial groups and 1 unavailable group: Crypto's Bun reference outputs fail, DeltaBlue's Bun AOT output fails, and Earley-Boyer and RegExp have no native AOT reference. Partial and unavailable comparisons are not full-reference passes.
+The current Linux gate results use the shared `f8355219a5` Lua+JavaScript binary. The exact 4,403,200-byte image has SHA-256 `274b8bccb0f1dfebb825d25c42df3c28051362a01d42ad41e2de32ac71045992`. Raw logs and provenance are in [numbers/linux-f835](numbers/linux-f835/); [numbers/linux-114](numbers/linux-114/), [numbers/linux-c41b](numbers/linux-c41b/), [numbers/linux-9bf7](numbers/linux-9bf7/), [numbers/linux-9d07](numbers/linux-9d07/) and [numbers/linux-122](numbers/linux-122/) remain earlier checkpoints. The Lua board uses Lua 5.5.0, LuaJIT 2.1.1737090214 and per-workload C++ references, with 15 starts and 3 runs per workload/mode. The JavaScript board uses Node v26.15.1, QuickJS 2026-06-04, Bun 1.5.0 and available native C++ references, with 3 samples per workload/mode. Each startup uses zero work and each full run uses one workload iteration (JavaScript AOT uses `0` and `1`). All 24 Quench JavaScript outputs match Node. Lua has complete references for all 42 workload-mode groups. JavaScript has 18 complete groups, 5 partial groups and 1 unavailable group: Crypto's Bun reference outputs fail, DeltaBlue's Bun AOT output fails, and Earley-Boyer and RegExp have no native AOT reference. Partial and unavailable comparisons are not full-reference passes. Strict full-reference workload-mode passes are 22/66, down from 25/66 on 114993aa08; the three lost passes are Lua Richards default RSS, Storage no-JIT RSS and Towers no-JIT runtime.
 
 ```sh
-python3 bench/linux_gates.py benches/numbers/linux-114/lua \
-  benches/numbers/linux-114/lua benches/numbers/linux-114/js \
-  --baseline 114993aa08 \
-  --js-baseline 114993aa08 \
+python3 bench/linux_gates.py benches/numbers/linux-f835/lua \
+  benches/numbers/linux-f835/lua benches/numbers/linux-f835/js \
+  --baseline f8355219a5 \
+  --js-baseline f8355219a5 \
   -o benches/numbers/linux-gates.tsv
 ```
 

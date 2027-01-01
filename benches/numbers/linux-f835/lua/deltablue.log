@@ -1,0 +1,16 @@
+mode     program      start ms            x      run ms                x      peak KiB             x 
+deltablue-no-jit ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/deltablue.lua start-ns=545702 limit=965776.5 remove=0 run-ns=113996816 limit=239150552.5 remove=0 rss-bytes=22671360 limit=29352960 remove=0
+deltablue-no-jit ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit -joff target/awfy/deltablue.lua start-ns=545702 limit=1044194.25 remove=0 run-ns=113996816 limit=180836962 remove=0 rss-bytes=22671360 limit=35656704 remove=0
+no-jit   deltablue       0.55 /    1.29  0.42 +      114.0 /   361.7  3.17 +      22140 /   38220  0.58 +
+deltablue-default ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/deltablue.lua start-ns=619054 limit=848276.25 remove=0 run-ns=109049087 limit=230807684.5 remove=0 rss-bytes=24166400 limit=29340672 remove=0
+deltablue-default ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit target/awfy/deltablue.lua start-ns=619054 limit=892323 remove=0 run-ns=109049087 limit=154038670.5 remove=0 rss-bytes=24166400 limit=36860928 remove=0
+default  deltablue       0.62 /    1.13  0.55 +      109.0 /   308.1  2.83 +      23600 /   38204  0.62 +
+deltablue-aot ref1 /tmp/quench-runtimes/awfy-cpp-validation-final/deltablue start-ns=87502 limit=633122.25 remove=0 run-ns=9033980 limit=5442475 remove=3591505 rss-bytes=14299136 limit=5738496 remove=8560640
+deltablue-aot body-run-ns=8946478 limit=5442475 remove=3504003
+deltablue-aot init-run-ns=87502 limit=5442475 remove=0
+deltablue-aot init-rss-bytes=393216 limit=5738496 remove=0
+aot      deltablue       0.09 /    0.84  0.10 +        9.0 /    10.9  1.20 -      13964 /    7472  1.87 -
+no-jit   start 0.42x, 1 of 1; speed 3.17x, 1 of 1; memory 0.58x, 1 of 1
+default  start 0.55x, 1 of 1; speed 2.83x, 1 of 1; memory 0.62x, 1 of 1
+aot      start 0.10x, 1 of 1; speed 1.20x, 0 of 1; memory 1.87x, 0 of 1
+7 of 9 met
