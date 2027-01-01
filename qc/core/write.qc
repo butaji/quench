@@ -582,7 +582,7 @@
 ;; clears only bits that nobody asks for is a copy. WIDTHS: for each register that number 8, and the row that alone makes it + 1, 8.
 (room WIDTHS 24)   ; their place, how many the row at hand asks of what it reads, whether a number grew
 (def (asked-width r) (+ (load8 WIDTHS 0) (* 16 r)))
-(def (asked-of r x) (let (w (asked-width r)) (if (< (load8 w 0) (load8 WIDTHS 8)) (do (store8 w 0 (load8 WIDTHS 8)) (store8 WIDTHS 16 1)))))
+(def (bits-wanted r x) (let (w (asked-width r)) (if (< (load8 w 0) (load8 WIDTHS 8)) (do (store8 w 0 (load8 WIDTHS 8)) (store8 WIDTHS 16 1)))))
 ;; The constant that row r has on its right side, or NOTHING where that is none.
 (def (right-side r nothing) (let (at (if (= (row-b r) NONE) 0 (load8 (asked-width (row-b r)) 8))) (if (and (> at 0) (= (row-op (row (- at 1))) O-CONST)) (load8 (+ POOL (* 8 (pool-place (row (- at 1))))) 0) nothing)))
 (def (low-mask? v) (and (> v 0) (= (& v (+ v 1)) 0)))
@@ -628,7 +628,7 @@
           (go (+ i 1)))))
     (rec again ()
       (store8 WIDTHS 16 0)
-      (rec go (i (- n 1)) (if (>= i 0) (let (r (row i)) (do (if (!= (row-op r) GONE) (do (store8 WIDTHS 8 (bits-asked r)) (reads r asked-of 0))) (go (- i 1))))))
+      (rec go (i (- n 1)) (if (>= i 0) (let (r (row i)) (do (if (!= (row-op r) GONE) (do (store8 WIDTHS 8 (bits-asked r)) (reads r bits-wanted 0))) (go (- i 1))))))
       (if (load8 WIDTHS 16) (again)))
     (rec go (i 0)
       (if (< i n)
