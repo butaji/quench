@@ -49,6 +49,8 @@ console.log(x + x++);
 console.log(x);
 console.log(-6 % 2, 1 / (-6 % 2), 0 / 0, 1 / 0, -1 / 0, -0, "s" + (-6 % 2));
 console.log(1 / -0, -2 * 0, 1 / (-2 * 0));
+function square(x) { return x * x; }
+console.log(1 / square(-0), square(1 / 0), square(-1 / 0), square(0 / 0), square(-3));
 let v = 4, w = 1;
 console.log(++v, --v, v, w = v = 9);
 console.log(v += (v = 3), v);

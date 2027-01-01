@@ -48,6 +48,20 @@ A d13a7e784d JS scope-control rerun wrapped the entire probe in an IIFE and pass
 
 The integer loop-vectorizer remains a deferred idea, not a measured rejection. This work did not add an x86 packed-integer operation or loop-vectorization rule; the backend would need those general mechanisms before such a candidate can be evaluated.
 
+## Same-register square signed-zero fact
+
+On the private `0150598357` baseline, the JS AOT `pairs` probe used a multiplication path that checked whether each result could be negative zero. A product whose two operands are the same register is a square, and a square cannot be `-0`: `-0 * -0` is `+0`. `products-told` now accepts that existing `js-product` path when the operands match, alongside the existing proof that signed zero is unobservable. This avoids repeating the signed-zero check for squares; coercions and mixed-type operations still use their normal paths.
+
+`benches/round.py --code --language js pairs` preserved the checksum and measured these instructions per distance before and after:
+
+| Mode | Before | After |
+| --- | ---: | ---: |
+| AOT | 152.34 | 145.93 |
+| Default | 238.23 | 229.22 |
+| No-JIT | 585.38 | 585.38 |
+
+The Lua probe was unchanged at 10.68 / 35.30 / 163.79 / 489.91 instructions per distance (C/AOT/default/no-JIT). `benches/work.py --write pairs.js` reduced its saved requirement from 18,524,798 to 17,755,449 instructions; the C comparison remains 0 of 1. A basic JS regression now checks negative zero, both infinities, NaN, and a negative finite square against Node. Default, no-JIT, and AOT outputs match `tests/basic.txt`.
+
 ## d13a7e784d probe rerun
 
 `benches/round.py --code --language lua pairs` and its JS equivalent passed checksum comparison across C, AOT, default, and no-JIT. On Linux x86-64, the instruction slopes per distance were:
