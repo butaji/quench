@@ -1541,7 +1541,9 @@
   (as-known p v))
 (closed (as-known p v)
   (if (not (some? p)) NEVER
-    (formed v) (if (= (load8 p 16) (load8 p 24)) (const (load8 p 16) VAL) v)
+    (formed v)
+      (let (l (load8 p 16) h (load8 p 24))
+        (if (= l h) (const l VAL) (do (if (and (= (kind (made-a v)) INT) (>= l AT-HAND) (>= h l) (< h 0)) (narrow (made-a v) (int48 (val l)) (int48 (val h)))) v)))
     (known v) (let (one (one-of (being v)))
                 (if (and (= one 0) (= (where-now (being-in p)) (lo v))) (being! v (being-in p))
                   ;; which function it is stands in the object itself
