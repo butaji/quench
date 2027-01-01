@@ -450,7 +450,7 @@
     (store8 ROOTS R-NOTHING (| (<< T-MANY TAG) (int (room-for K-LIST 2 16 0))))
     ;; 410 names plus a quarter spare fit the 512 buckets of the initial index.
     (store8 ROOTS R-NAMES (new-layout 0 410 0)) (reserved-start)
-    (store8 ROOTS R-OVERFLOW (list-2 (val FALSE) (str-text "stack overflow")))
+    (store8 ROOTS R-OVERFLOW (list-2 (val FALSE) (str-text "stack overflow"))) (store8 ROOTS R-NO-MEMORY (list-2 (val FALSE) (str-text "not enough memory")))
     (rule-named R-INDEX INDEX-HOME "__index") (rule-named R-NEWINDEX 2 "__newindex") (rule-named R-EQ (if JS 0 3) (if JS "prototype" "__eq")) (rule-named R-LEN (if JS 1 4) (if JS "length" "__len")) (name-of "__metatable")
     (store8 ROOTS R-TYPE-NIL (name-of (if JS "undefined" "nil")))
     (store8 ROOTS R-TYPE-BOOL (name-of "boolean"))

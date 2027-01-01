@@ -150,7 +150,7 @@
 (def (lua-lt (a val) (b val)) (if (ints? a b) (< (int-of a) (int-of b)) (and (float? a) (float? b)) (f< (num-of a) (num-of b)) (less a b "__lt")))
 (def (lua-le (a val) (b val)) (if (ints? a b) (<= (int-of a) (int-of b)) (and (float? a) (float? b)) (f<= (num-of a) (num-of b)) (less a b "__le")))
 ;; tables, functions, cells
-(def (or-missed (t val) (k val) (v val)) val (if (or v (= (facts-say F-META (val -1) t) 0) (and JS (= (facts-say F-HAS-INDEX k t) 0))) v (index-missed t k)))
+(def (or-missed (t val) (k val) (v val)) val (if (or v (= (facts-say F-META (val -1) t) 0) (= (facts-say F-HAS-INDEX k t) 0)) v (index-missed t k)))
 (ahead (index-non-int (t val) (k val)) val
   (if (= (facts-say F-EXACT k k) 1)
     (let (w (whole-of k)) (or-missed t w (integer-get t w)))

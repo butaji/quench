@@ -61,7 +61,7 @@
 (def R-TYPES (+ R-METHODS 32))
 (def R-TYPE-NIL R-TYPES) (def R-TYPE-BOOL (+ R-TYPES 8)) (def R-TYPE-NUM (+ R-TYPES 16)) (def R-TYPE-STR (+ R-TYPES 24))
 (def R-TYPE-TABLE (+ R-TYPES 32)) (def R-TYPE-FN (+ R-TYPES 40)) (def R-TYPE-USER (+ R-TYPES 48)) (def R-TYPE-THREAD (+ R-TYPES 56))
-(def (fixed-roots) (+ R-TYPES 64))
+(def (fixed-roots) (+ R-NO-MEMORY 8))
 
 (def (number? (v val)) (or (int? v) (float? v) (boxed? v)))
 (quiet (js-float (v val)) num (if JS (to-num (js-number v)) 0.0))
