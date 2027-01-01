@@ -13,6 +13,9 @@
 ;; Where the copy made at launch stands: in the last page of the code where that saves a page of the file. Rows stay in the writable pages.
 (def (launch-at last data rows bytes copied)
   (if (or (<= (+ data rows bytes) (pages (+ last rows bytes))) (and rows (< (+ last copied) data))) data last))
+(def (b-rel from to) (| 0x14000000 (& (>> (- to from) 2) 0x3ffffff)))
+(def (cbz-rel r from to) (| 0xb4000000 r (<< (& (>> (- to from) 2) 0x7ffff) 5)))
+(def (ldr-rel r from to) (| 0x58000000 r (<< (& (>> (- to from) 2) 0x7ffff) 5)))
 (def (launch-data start n table-size release)
   (store4 start 8 0x58000680)  ; ldr x0, 0xd8 <base>
   (store4 start 12 0x58000d21) ; ldr x1, mapped bytes
@@ -22,7 +25,7 @@
   (store4 start 40 0x58000588) ; ldr x8, 0xd8 <base>
   (store4 start 44 0xeb08001f) ; cmp x0, x8
   (store4 start 48 0x540004e1) ; b.ne fail
-  (store4 start 56 0xaa0803f5)  ; mov x21, x8
+  (store4 start 56 (if (load8 TWO 0) (b-rel 56 492) 0xaa0803f5))  ; mov x21, x8 (or phase-1 check)
   (store4 start 60 0x5800052a)  ; ldr x10, 0xe0 <entries offset>
   (store4 start 64 0x8b0a012b)  ; add x11, x9, x10
   ;; Load the next entry at the tail. A zero record ends the table and leaves x11 at the texts.
@@ -83,7 +86,21 @@
   (store4 start 476 (if release 0x17ffffcc 0x17ffffd0))
   (store4 start 480 0x4e080e7f) ; dup v31.2d, x19
   (store4 start 484 0x91402319) ; add x25, x24, #0x8000
-  (store4 start 488 0x17ffffaf)) ; b 164
+  (store4 start 488 0x17ffffaf) ; b 164
+  (if (load8 TWO 0)
+    (do (store4 start 492 0xaa0803f5)                 ; mov x21, x8
+        (store4 start 496 0xa9bf27e7)                 ; stp x7, x9, [sp, #-16]!
+        (store4 start 500 (ldr-rel 4 500 232))        ; ldr x4, stack base
+        (store4 start 504 0xaa0403ef)                 ; mov x15, x4
+        (store4 start 508 0xd2a80000)                 ; mov x0, #0x40000000
+        (store4 start 512 0x8b0002b6)                 ; add x22, x21, x0
+        (store4 start 516 (ldr-rel 16 516 248))       ; ldr x16, main
+        (store4 start 520 0x8b090210)                 ; add x16, x16, x9
+        (store4 start 524 0xd63f0200)                 ; blr x16
+        (store4 start 528 (cbz-rel 0 528 208))        ; cbz x0, exit
+        (store4 start 532 0xa8c127e7)                 ; ldp x7, x9, [sp], #16
+        (store4 start 536 0xaa1503e8)                 ; mov x8, x21
+        (store4 start 540 (b-rel 540 60)))))          ; b 60
 ;; Texts and fixed objects precede the live heap. Leave offset zero for the unreached mark.
 (def (packed gap after state end)
   (let (at (behind-table) texts (items-placed at gap text-bytes (+ at 8))
