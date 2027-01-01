@@ -250,10 +250,32 @@ TIMED = 0.02            # seconds that a program runs at least when it is timed
 NOISE = 1.04
 
 
+def with_stack(program):
+    """A copy that first touches 1 MB of its stack, page by page: Valgrind only lets it grow with the stack pointer, and a function that calls nothing
+    writes below that without moving it."""
+    data = bytearray(program.read_bytes())
+    entry, heads = struct.unpack_from("<QQ", data, 24)
+    every = segments(data)
+    at = max(s[3] + s[6] for s in every) + 0xffff & -0x10000
+    touch = bytes.fromhex("4889e0b9000100004881ec0010000048830c2400ffc975f04889c449bb") + struct.pack("<Q", entry) + bytes.fromhex("41ffe3")
+    data += bytes(-len(data) % 4096)
+    lies = len(data)
+    data += touch + bytes(-len(touch) % 8)
+    struct.pack_into("<QQ", data, 24, at, len(data))
+    struct.pack_into("<Q", data, 40, 0)
+    struct.pack_into("<H", data, 56, len(every) + 1)
+    for s in sorted([*every, (1, 5, lies, at, at, len(touch), len(touch), 4096)], key=lambda s: s[3]):
+        data += struct.pack("<IIQQQQQQ", *s)
+    out = program.with_name(program.name + ".counted")
+    out.write_bytes(data)
+    out.chmod(0o755)
+    return out
+
+
 def counted(program, rounds):
     """What ROUNDS of it print, and how often each instruction runs."""
     with tempfile.NamedTemporaryFile() as out:
-        done = run_callgrind([program, str(rounds)], out.name, extra=["--dump-instr=yes"])
+        done = run_callgrind([with_stack(program), str(rounds)], out.name, extra=["--dump-instr=yes"])
         done.check_returncode()
         often, at = {}, 0
         text = Path(out.name).read_text()
