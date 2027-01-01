@@ -823,6 +823,22 @@
     (if (!= (+ b 24) until) (do (rec each (i 0) (if (< i (load8 b 16)) (let (q (+ b i 24)) (if (or (< (load8 q 40) 0) (= (load8 q 16) LOWEST) (= (load8 q 24) HIGHEST)) (if (load8 q 0) (store8 q 0 ASKED-AGAIN))) (each (+ i BELIEF))))) (go (load8 b 0))))))
 ;; Such a slot is still written in each round. If it begins with a form now, its rounds may keep that; if it had one, only its range is open.
 (def ASKED-AGAIN 3)
+;; What is certain without a walk: a slot that nobody reads at the loop's head before it is written keeps nothing there, and one that each round counts on is a number that
+;; grows. Believing that they stay as they are would cost a walk of the whole loop each time. One that stays and whose fields each round reads is asked
+;; for its kind once, in front, if it is now an object. The language knows the rows: (call g rows pc slot) says 1, 2, 3, or 0 if it can't tell.
+(given IN-ROUNDS 8)
+(def UNREAD-SLOT 4)
+(def (kind-at-hand x)
+  (let (e (if (or (not (load8 EXAMPLES 0)) (known x) (formed x) (being x)) 0 (example x)))
+    (if (and (> e 0) (<= e BELOW-TAG) (call (load8 EXAMPLES 0) e)) (load1 (pointer e) 0) 0)))
+(def (slots-in-rounds t l)
+  (let (g (load8 IN-ROUNDS 0) f (load8 l 200) pc (pointer (lo (value-of t 0))) b (bound-to t))
+    (if (and g f (= (row-op pc) 5))
+      (rec go (i 0 q (load8 l 208))
+        (if (< i (load8 f 8))
+          (let (how (if (load8 q 0) 0 (call g b pc i)))
+            (do (if (= how 3) (let (k (kind-at-hand (now-in (+ (load8 f 0) (* 8 i))))) (if (and k (leaves-head? l)) (store8 q 32 (+ SAME-KIND k))))
+                  how (store8 q 0 (if (= how 1) UNREAD-SLOT ASKED-AGAIN))) (go (+ i 1) (+ q BELIEF)))))))))
 (def (believed-anew q x)
   (let (g (load8 q 40) f (if (> g 0) g (form-of x)) n (if (> f 0) (plain x f) 0))
     (store8 q 0 1)
@@ -851,6 +867,8 @@
       (formed-or-leaves (load8 l 8) LOOP-HEAD-ROW x w))
     (if (and (load8 q 0) (> (load8 q 32) 0) (!= (load8 q 40) w) (leaves-head? l)) (believe q w LOWEST HIGHEST))))
 (closed (slot-guessed c q l)
+  (if (= (load8 q 0) UNREAD-SLOT) (do (note! c (+ (const 0 VAL) 1)) (store8 q 8 (load8 c 0))) (slot-believed c q l)))
+(def (slot-believed c q l)
   (if (= (load8 q 0) ASKED-AGAIN) (believed-anew q (now-in c)))
   (granted-or-left c q l)
   (if (not (load8 q 0))
@@ -877,7 +895,8 @@
         (store4 q 48 j) (store4 q 52 y)
         (note! c (+ (if n (as-form g j) j) 1)))))
   (store8 q 8 (load8 c 0)))
-(closed (slot-kept c q l)
+(closed (slot-kept c q l) (if (!= (load8 q 0) UNREAD-SLOT) (slot-stays c q l)))
+(def (slot-stays c q l)
   (if (load8 q 0) (granted-or-left c q l))
   (let (x (now-in c) e (- (load8 q 8) 1) broken (load8 l 48))
     (store8 l 48 (| broken 1))
@@ -2221,6 +2240,7 @@
           (let (e (entry i))
             (if (not (load8 e 0)) (store1 (+ l 72 (& i 127)) 0 1))
             (go (+ i 1)))))
+      (if (load8 t 40) (slots-in-rounds t l))
       (let (round-space (load8 SPACE-AT 0))
       ;; The first general round prices a guarded copy. Once it is too
       ;; large, widening the same loop cannot buy another attempt.
@@ -2292,7 +2312,6 @@
         (if (goes-in p x what) (store8 l 48 (| (load8 l 48) OPEN-HERE)))
         (if (not (load8 p 48)) (goes-round (load8 p 8) x) (!= (now-in (load8 p 0)) (load8 p 8)) (do (store8 p 48 0) (store8 l 48 (| (load8 l 48) OPEN-HERE))))
         (go (+ i 1)))))
-  (if (not (load8 l 48)) (reads-carried l))
   (if (and (load8 t 40) (not (load8 l 48)) (or (load8 UNHURRIED 0) (<= (- (rows) (load8 l 16)) MOST-ROUND))) (do (guesses l slot-nearer) (if (load8 l 48) (doubt (load8 l 208)))))
   (rec go (i (max (load8 l 64) (load8 FLOOR 0)))
     (if (< i (min (load8 l 56) (load8 l WERE-THERE)))
@@ -2303,6 +2322,8 @@
     (if (= i (max (load8 l 56) (load8 l 64))) (store8 l 48 (| (load8 l 48) (* OPEN-HERE less)))
       (or (and (>= i (load8 FLOOR 0)) (load8 (entry i) 0)) (load1 (+ l 72 (& i 127)) 0)) (go (+ i 1) less)
       (do (store1 (+ l 72 (& i 127)) 0 1) (go (+ i 1) 1))))
+  ;; Only a round that held says which reads go on into the next.
+  (if (not (load8 l 48)) (reads-carried l))
   ;; A failed guess restarts the walk. Its new destinations have no registers yet.
   (if (load8 l 48) (store8 ROUND-COUNT 0 0))
   ;; Save sources that an earlier move will overwrite. The spare byte of each
