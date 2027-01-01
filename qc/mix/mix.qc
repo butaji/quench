@@ -2029,18 +2029,19 @@
 (def TERMS HIGHEST)
 (def (reads-terms? t) (= (load8 t 40) TERMS))
 (def ALL-ROUNDS -2)
-(def BEFORE-VISITS BEFORE-REGS)  ; ALL-ROUNDS has no loop registers. real-loop skips it.
+(def BEFORE-ROUNDS BEFORE-REGS)  ; ALL-ROUNDS has no loop registers. real-loop skips it.
 (def (all-rounds t place from to until end)
-  ;; One that fails is remembered with the room that it had, in powers of two: what was too much for the rest that a loop around it had left may fit elsewhere. Registers are room too: a row takes one.
-  (let (most (if (and (load8 t 40) (load8 WITNESS 0)) MOST-LOOP-ROWS MOST-ROUND) room (min (- (load8 LIMIT 0) (load8 WORK 0)) (- MOST-INLINE-REGISTERS (load8 REGISTERS 0)))
-        key (call-key t (+ place 1) (bits-of (max (min room most) 0))))
+  ;; One that fails is remembered with the room that it had, in powers of two: what was too much for the rest that a loop around it had left may fit elsewhere. Registers are room too, but of their own: a loop
+  ;; takes many more of them than it leaves work. Where they end nothing is opened, so what fails there says nothing about a place that has enough.
+  (let (most (if (and (load8 t 40) (load8 WITNESS 0)) MOST-LOOP-ROWS MOST-ROUND) room (min (- (load8 LIMIT 0) (load8 WORK 0)) most) registers (- MOST-INLINE-REGISTERS (load8 REGISTERS 0))
+        key (call-key t (+ place 1) (+ (bits-of (max room 0)) (<< (bits-of (max registers 0)) 5))))
     (and (< (load8 REGISTERS 0) MOST-INLINE-REGISTERS) (!= (load8 (closed-at key) 0) key) (rounds-from t place from to until end key most))))
 (closed (rounds-from t place from to until end key most)
   (let (at (load8 SPACE-AT 0) l (space LOOP-HEAD) outer (load8 LOOPS 0) unparted (moves-on 0) k (join t) mark (trail) learned (load8 SAID-AT 0) before (rows) work (load8 WORK 0) registers (load8 REGISTERS 0)
         pool (load8 POOL-COUNT 0) arrived (load8 ARRIVED-AT 0) limit (load8 LIMIT 0) beliefs (load8 BELIEFS 0) belief-at (load8 BELIEF-AT 0) goal (load8 GOAL 0))
     (clear-bytes l LOOP-HEAD)
     (store8 l 0 place) (store8 l 8 t) (store8 l 24 k) (store8 l 40 outer) (store8 l 224 from) (store8 l 232 to) (store8 l 264 ALL-ROUNDS) (store8 l SETTLED (settled-around))
-    (store8 l BEFORE-VISITS (load8 ROWS-DONE 0))
+    (store8 l BEFORE-ROUNDS before)
     (written t from to to k)
     (store8 LIMIT 0 (if (reads-terms? t) limit (min limit (+ work most))))
     (store8 LOOPS 0 l)
@@ -2056,9 +2057,9 @@
     (written t from to (load8 l 0) k)   ; the next round reads it
     (walk t from to (rest 0 (load8 l 24) 0 t 0 0 0))
     (if (load8 TOO-MANY 0) 0
-      ;; Allow one full call per loop row. Discarded work still counts against another round.
+      ;; All that a round saves is its counter: beside more than MOST-ROUND-ROWS rows that is nothing, and each would be there as often as there are rounds.
       (and (load8 k 16) (not (reads-terms? t)) (or (= n UNROLLED-ROUNDS)
-                           (> (- (load8 ROWS-DONE 0) (load8 l BEFORE-VISITS)) (* MOST-LOOP-ROWS MOST-ENTERED))))
+                           (> (- (rows) (load8 l BEFORE-ROUNDS)) (* n MOST-ROUND-ROWS))))
         (do (store8 TOO-MANY 0 1) 0)
       (go-on k t (load8 l 0) (+ to 1) 0))))
 ;; THE FIRST ROUND BY ITSELF. What it finds out and no round changes is known when the loop begins: what a value is, where its words lie, how many there are.
