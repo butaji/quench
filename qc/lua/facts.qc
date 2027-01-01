@@ -1216,9 +1216,13 @@
           ;; without fields of its own it has what all functions have
           (and known (> k ANY-KEY) (!= k prototype) (never-given? k)) (table-id (loadv ROOTS R-FUNCTION-PROTO))
           (do (asks-behind R-FUNCTION-PROTO) (join-any! (fact-place UNSEEN prototype)) 0))))))
+;; An object that is compared with what is none is asked for its text, and that of a list shows all that is in it.
+(def (one-text-asked m x) (if (table-being m) (do (shown-by m) (length-asked m 0) (away m))))
+(def (text-asked s by) (if (and (>= s 0) (!= by NIL) (!= (& by 255) K-TABLE)) (each-of s one-text-asked 0)))
 (closed (witnessed t i r g)
   (let (pc (pointer (lo (value-of t 0))) p (fact-of-both (int pc) ROW-GIVES) x (argument t i 0) at (call-at pc))
     (if (or (= g lua-len) (and (= g lua-index) (js-length? (key-in (argument t i 1))))) (each-of (seen-what x) length-asked 0))
+    (if (and JS (= g js-eq)) (let (s (seen-what x) o (seen-what (argument t i 1))) (do (text-asked s o) (text-asked o s))))
     (store8 at 24 (seen-what x)) (if (or (= g lua-set-index) (= g lua-field) (and JS (= g lua-add))) (store8 at 8 (seen-what (argument t i 1)))) (store8 at 32 (| g (case g (lua-index lua-set-index lua-field) (<< (key-in (argument t i 1)) 16) 0)))
     (if
       (and JS (= g js-linked)) (linked p x (argument t i 1))

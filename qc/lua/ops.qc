@@ -115,6 +115,21 @@
     (and (not JS) (facts-say F-EQ-OR-META a a)) (and (not (and (plain-meta? a) (plain-meta? b))) (tables-equal a b))
     0))
 (def (lua-ne (a val) (b val)) (lua-flip (lua-eq a b)))
+;; JavaScript's ==: two of one kind are told apart as by ===, null is equal to itself alone.
+(def (js-eq (a val) (b val))
+  (if (ints? a b) (= (int-of a) (int-of b))
+    (or (= a 0) (= b 0)) (= a b)
+    (or (and (number? a) (number? b)) (and (str? a) (str? b)) (and (table? a) (table? b))) (lua-eq a b)
+    (js-eq-other a b)))
+(def (js-ne (a val) (b val)) (lua-flip (js-eq a b)))
+;; An object is asked for its text. Of all others the numbers are compared.
+(def (js-object? (v val)) (not (or (number? v) (str? v) (= v 0) (= (tag-of v) T-BOOL))))
+(rare (js-eq-other (a val) (b val))
+  (if (not JS) 0
+    (js-object? a) (if (js-object? b) (= a b) (js-eq-other (js-element-text a) b))
+    (js-object? b) (js-eq-other a (js-element-text b))
+    (and (str? a) (str? b)) (str-same a b)
+    (f= (js-float a) (js-float b))))
 ;; It has no metatable, or one that only says where to look on.
 (def (plain-meta? (t val)) (let (m (meta-of t)) (or (= m 0) (= (meta-word m) (load8 INDEX-ONLY 0)))))
 (rare (tables-equal (a val) (b val))
