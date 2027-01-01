@@ -1800,7 +1800,9 @@
     (store8 LABEL-COUNT 0 0) (store8 AGAIN-COUNT 0 0) (store8 WAITING-COUNT 0 0) (store8 JUMPS 0 0) (store8 NOTED 0 0) (store8 NOTED 8 0) (store8 KEPT-AT 0 0) (store8 FRESH-BYTES 0 0) (store8 LR-STEP 0 0) (store8 R15-SHIFT 0 0) (store8 FRAMED 0 0) (store8 NO-GC 0 0) (store8 BEGIN-COUNT 0 0) (store8 STATES-AT 0 0) (store8 NATIVE-TOP 0 0) (store8 VALUES-TOP 0 0) (store8 FREE-MASK 0 -1) (store8 KNOWS-COUNT 0 0) (store8 VEC-REG 0 0) (store8 VEC-ROW 0 0)
     (clear-bytes ROW-INFO (<< (+ rows 1) 3))
     (mark-booleans rows (fn-registers f))
-    (rec go (r 0) (if (< r params) (do (if (!= (its-kind r) NUM) (store1 (reg-at r) 22 (+ (argument-place r) 1))) (go (+ r 1)))))
+    ;; What still comes in front wants its arguments where they came in: others take those registers last.
+    (store8 ELSEWHERE 0 0)
+    (rec go (r 0) (if (< r params) (do (if (!= (its-kind r) NUM) (let (p (argument-place r)) (do (store1 (reg-at r) 22 (+ p 1)) (if (fact-uses (its-fact r)) (store8 ELSEWHERE 0 (| (load8 ELSEWHERE 0) (bit p))))))) (go (+ r 1)))))
     (rec go (k 0) (if (and (> LANES 1) (< k (load8 LANED 8))) (do (label) (go (+ k 1)))))
     (shape rows source)
     (rec go (r params) (if (< r (fn-registers f)) (let (cell (from-cell r)) (do (if (and cell (& (>> (choices INT) (cell-place cell)) 1)) (store1 (reg-at r) 22 (+ (cell-place cell) 1))) (go (+ r 1))))))

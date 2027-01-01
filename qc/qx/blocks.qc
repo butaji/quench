@@ -34,6 +34,7 @@
 (def MOST-ROUND-ROWS 2048) ; rows that one round of it leaves, before those go that nobody reads. At 1024 pair-forces takes 1.6 times as long; a round of Havlak that leaves 3000 is only 20 KB more.
 (def MOST-SPLIT 5000)      ; rows in a general loop before making a guarded copy. At 2000 Mandelbrot takes twice as long.
 (def MOST-ROUND 64)        ; a round whose number isn't known; with 80 the largest compile of Queens takes 170 KB more
+(def MOST-LEAF 18)         ; user rows of a function that calls nobody: open it costs no more than to call it, so it needs no room among the next
 (def MOST-ROWS 1024)       ; count every emitted row from the first bound call, including constants and arguments
 
 ;; Row limits while the caller waits for code.

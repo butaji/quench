@@ -371,7 +371,7 @@
 (def (surely-number? x) (or (range x (- 0 HALF HALF) -1) (< (seen-what x) NO-OBJECT)))
 (def (may-have-form? m k) (and (table-being m) (or (= k ELEMENT) (and (> k ANY-KEY) (not (from-before? m)) (not (holds-old? m)))) (not (lost? m))))
 ;; What stands in a list from before gets the form right now.
-(def (list-turned (l val)) (rec go (i (list-count l)) (if i (let (x (at l i)) (do (if (small? x) (at-set l i (num-val (float (int48 x))))) (go (- i 1)))))))
+(def (list-turned (l val)) (rec go (i (load4 l 8)) (if i (let (x (at l i)) (do (if (small? x) (at-set l i (num-val (float (int48 x))))) (go (- i 1)))))))
 (def (formed-anew k) (- -2 k))
 (closed (form-of-all s k yes)     ; is each fractions only, with YES: or becomes it now?
   (rec go (i 0)
@@ -1111,7 +1111,7 @@
   (let (from (load8 SET-COUNT 0) n (do (each-row set-here from) (load8 SET-COUNT 0)))
     (if (= n from) 0
       (let (x (own 32) mark (load8 OWN-AT 0) first (load8 FIRST-LUA 0))
-        (rec go (i first) (if (< i (made)) (do (store8 (+ AT-START (* 8 i)) 0 (if (away? i) 0 -1)) (go (+ i 1)))))
+        (rec go (i first) (if (< i (made)) (do (store8 (+ AT-START (* 8 i)) 0 (if (or (away? i) (some? (fact-of-both (+ GETS i) SENT))) 0 -1)) (go (+ i 1)))))
         (store8 x 0 from)
         (rec round ()
           (store8 AT-START 0 0) (store8 x 24 0)
@@ -1542,12 +1542,13 @@
 (def (lib-sent q t i n k how)
   (if (and (> how 0) (or (= k 1) (= how 1)) (< k n)) (join-value! q (argument t i (+ k 1)))
     (do (join! q 0 0 NIL) (if (and (= how 2) (> k 1) (> n 2)) (join-under! q (seen-what (argument t i 3)) ELEMENT)))))
+(def SENT -19)   ; of a function: the library calls it, so no row of the program says what is set before
 (closed (lib-sends p x t i n how all)
   (let (s (seen-what x))
     (rec go (k 0)
       (if (< k (many-in s))
         (let (f (origin (>> (being-at s k) 8)) own (gets f 0))
-          (do (if (not (some? own)) (wake-one f)) (join-value! own x)
+          (do (if (not (some? own)) (wake-one f)) (join-value! own x) (join! (fact-place (+ GETS f) SENT) 0 0 NIL)
               (if (& (fn-notes (fn f)) LISTED)
                   (let (l (list-given f))
                     (do (lib-sent (fact-place l FIRST-ITEM) t i n 1 how) (rec go (k 2) (if (<= k (max n 2)) (do (lib-sent (fact-place l REST) t i n k how) (go (+ k 1)))))
@@ -1622,6 +1623,7 @@
     (= what F-DENSE) (const (and (or (and (known v) (= (lo v) 0)) (js-length? (key-in v))) (all-dense? (seen-what base))) INT)
     (= what F-PART) (part-of v base)
     (= what F-EXACT) (const (exact-float-key? v) INT)
+    (= what F-WORD) (const (+ (range v AT-HAND 0) (range v AT-HAND -1)) INT)
     (= what F-CALLEE) (const (let (k (lo base)) (if (= k 3) (and (known v) (= (lo v) lib-find)) (= k 2) (most-taken (seen-what v)) (= k 6) (and (not (known v)) (anybodys? (seen-what v))) (one-of-few (seen-what v) (if (>= k 4) (- k 2) k)))) INT)
     (= what F-ROUND) (if (load8 PROVING 0) base (const (if (and (known v) (< (lo v) 0)) (aot-blocks (lo v)) (and (known v) (= (load1 (+ ROUNDS (lo v)) 0) PROVED))) INT))
     (= what F-BEHIND)

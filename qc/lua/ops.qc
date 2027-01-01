@@ -6,9 +6,9 @@
 (def A-BAND 7) (def A-BOR 8) (def A-BXOR 9) (def A-SHL 10) (def A-SHR 11) (def A-UNM 12) (def A-BNOT 13)
 (def (ints? (a val) (b val)) (and (int? a) (int? b)))
 (rare (js-add-str (a val) (b val)) val (if JS (str-join (js-text a 0) (js-text b 0)) (val 0)))
-(rare (js-times-float a b) val (if JS (num-val (f* (float a) (float b))) (val 0)))
-(rare (js-mod-other (a val) (b val)) val (if JS (num-val (rest-of (as-float a) (as-float b))) (val 0)))
-(rare (js-mixed op (a val) (b val)) val (let (x (as-fraction a) y (as-fraction b)) (num-val (case op 0 (f+ x y) 1 (f* x y) (f- x y)))))
+(quiet (js-times-float a b) val (if JS (num-val (f* (float a) (float b))) (val 0)))
+(quiet (js-mod-other (a val) (b val)) val (if JS (num-val (rest-of (as-float a) (as-float b))) (val 0)))
+(quiet (js-mixed op (a val) (b val)) val (let (x (as-fraction a) y (as-fraction b)) (num-val (case op 0 (f+ x y) 1 (f* x y) (f- x y)))))
 (def (js-add-other (a val) (b val)) val (if (and (str? a) (str? b)) (str-join a b) (or (str? a) (str? b)) (js-add-str a b) (js-mixed 0 a b)))
 ;; Two numbers of known forms, or what is seldom: no form is asked for twice.
 (def (fractions-op k (x num) (y num)) val (num-val (num-op k x y)))
@@ -112,7 +112,8 @@
       (and (= (load1 v 0) K-STR) (one-letter? v))
     (or (= v 0) (= (tag-of v) T-BOOL))))
 (def (lua-eq (a val) (b val))
-  (if (ints? a b) (= (int-of a) (int-of b))
+  (if (words-or-nil? a b) (= a b)
+    (ints? a b) (= (int-of a) (int-of b))
     ;; facts say that it is no object, so it costs nothing to ask first
     (and (number-or-plain? a) (float? a) (float? b)) (f= (num-of a) (num-of b))
     (= a b) (not (nan-word? a))
@@ -127,7 +128,8 @@
 (def (lua-other (a val) (b val)) (!= a b))
 ;; JavaScript's ==: two of one kind are told apart as by ===, null is equal to itself alone.
 (def (js-eq (a val) (b val))
-  (if (ints? a b) (= (int-of a) (int-of b))
+  (if (words-or-nil? a b) (= a b)
+    (ints? a b) (= (int-of a) (int-of b))
     (or (= a 0) (= b 0)) (= a b)
     (or (and (number? a) (number? b)) (and (str? a) (str? b)) (and (table? a) (table? b))) (lua-eq a b)
     (js-eq-other a b)))
