@@ -28,12 +28,13 @@
 
 ;; Only the builder sees spare bytes. A string exposed to Lua must end in zero padding.
 (closed (text-buffer) val (let (s (str-room 32)) (store4 s 8 0) s))
+(def (buffer-for (out val) used end) val
+  (if (<= (+ BYTES end) (size-of out)) out
+    (let (r (str-room (max end (* 2 used)))) (copy (+ (int r) BYTES) (+ (int out) BYTES) used) r)))
 (closed (append-text (out val) (s val) from n) val
-  (let (used (str-len out) end (+ used n)
-        r (if (<= (+ BYTES end) (size-of out)) out
-            (let (r (str-room (max end (* 2 used)))) (copy (+ (int r) BYTES) (+ (int out) BYTES) used) r)))
-    (bytes-in r used s from n)
-    (store4 r 8 end) r))
+  (let (used (str-len out) end (+ used n) r (buffer-for out used end)) (bytes-in r used s from n) (store4 r 8 end) r))
+(closed (append-byte (out val) c) val
+  (let (used (str-len out) r (buffer-for out used (+ used 1))) (store1 (+ (int r) used) BYTES c) (store4 r 8 (+ used 1)) r))
 ;; What the builder holds as a text of its own.
 (def (text-done (out val)) val (str-part out 0 (str-len out)))
 (closed (append-all (out val) (s val)) val (append-text out s 0 (str-len s)))
@@ -50,7 +51,7 @@
 (closed (run-app (l val)) val (do (lua-call-list (loadv ROOTS R-MAIN) l) (val TRUE)))
 (closed (lib-print (f val) (l val)) val
   (let (n (list-count l) line (rec go (i 0 s (text-buffer))
-        (if (= i n) (append-all s (letter 10)) (go (+ i 1) (append-all (if i (append-all s (letter (if JS 32 9))) s) (if JS (js-text (list-at l i) 1) (shown (list-at l i))))))))
+        (if (= i n) (append-byte s 10) (go (+ i 1) (append-all (if i (append-byte s (if JS 32 9)) s) (if JS (js-text (list-at l i) 1) (shown (list-at l i))))))))
     (do (write-text 1 line) (if JS (val 0) (lua-nothing)))))
 (apart (lib-warn (f val) (l val)) val
   (let (s (rec go (i 0 s (text-buffer)) (if (= i (list-count l)) (text-done s) (go (+ i 1) (append-all s (need-text (+ i 1) "warn" (list-at l i)))))))
@@ -303,12 +304,12 @@
       (if (not (f= x x)) (str-text "(0/0)") (odd-num x) (str-text (if (f< x 0.0) "-1e9999" "1e9999")) (let (b (fresh 64)) (str-of b (hex-float x -1 0 b)))))
     (whole? v) (if (= (int-of v) LOWEST) (str-text "0x8000000000000000") (int-text (int-of v)))
     (not (str? v)) (if (or (= v 0) (= (tag-of v) T-BOOL)) (shown v) (wrong-argument arg "format" (str-text "value has no literal form")))
-    (rec go (i 0 out (append-all (text-buffer) (letter 34)))
-      (if (= i (str-len v)) (text-done (append-all out (letter 34)))
+    (rec go (i 0 out (append-byte (text-buffer) 34))
+      (if (= i (str-len v)) (text-done (append-byte out 34))
         (let (c (str-byte v i))
           (go (+ i 1)
-            (if (or (= c 34) (= c 92) (= c 10)) (append-text (append-all out (letter 92)) v i 1)
-              (or (< c 32) (= c 127)) (append-all (append-all out (letter 92)) (padded (int-text c) (if (digit? (byte-or-0 v (+ i 1))) 3 1) 0 1))
+            (if (or (= c 34) (= c 92) (= c 10)) (append-text (append-byte out 92) v i 1)
+              (or (< c 32) (= c 127)) (append-all (append-byte out 92) (padded (int-text c) (if (digit? (byte-or-0 v (+ i 1))) 3 1) 0 1))
               (append-text out v i 1))))))))
 
 (apart (lib-clock (f val)) val
