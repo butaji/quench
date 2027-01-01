@@ -126,6 +126,9 @@ done
 # All modes are one projection: a rule asks for a fact, not for the mode. These few places still do, and their number only falls.
 asks=$(grep -rhEo "\(load8 (JIT|CLASSED|LEAVER|UNHURRIED|OUTPUT) 0\)" qc | wc -l)
 [ "$asks" -le 6 ] || { echo "$asks places ask for the mode, 6 are left: ask for a fact" >&2; exit 1; }
+# There is one JavaScript. What is left of the imported one goes into it part by part, and only shrinks.
+second=$(find qc/js/import tools/qc-import -type f -exec cat {} + | wc -l)
+[ "$second" -le 3836 ] || { echo "the second JavaScript has $second lines, 3836 are left: add it to the one (AGENTS.md, JavaScript, says where) and take it out here" >&2; exit 1; }
 # What was measured on one machine or system changes no other: each builds without the files of the others, and all have the same names.
 for pair in 'x86-64 arm64' 'linux mac'; do
     set -- $pair

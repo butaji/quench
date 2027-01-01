@@ -59,6 +59,25 @@ fact, never for the mode. What isn't known doesn't fire. The one real difference
 - The parser writes flat rows in one pass. A table has a list part and a layout; a map with many keys is a layout that has become a hash.
 - The collector copies everything that is alive, or, in a heap of more than 2 MB, slides it together where it lies ([qc/rt/slide.qc](qc/rt/slide.qc)).
 
+## JavaScript
+
+**One JavaScript, and it shares all it can.** It is the whole of ECMAScript on the rows, values, tables, collector, coroutines and compiler that Lua and WebAssembly use. What a
+language does otherwise is data or one small function beside the shared one; `JS` is a fact that mix folds, so the other language pays nothing. Test262 says what is missing.
+
+| what | where it stands, and where more of it goes |
+|---|---|
+| words, signs, letters, what the syntax is | [qc/js/grammar.qc](qc/js/grammar.qc), read by [qc/grammar](qc/grammar); Unicode as tables of ranges |
+| what the syntax means, in rows | [qc/js/syntax.qc](qc/js/syntax.qc), on the functions of [qc/lua/parse.qc](qc/lua/parse.qc): one pass, no tree |
+| operations on values | [qc/lua/rules.qc](qc/lua/rules.qc), what only JS does in [qc/js/number.qc](qc/js/number.qc) |
+| objects, classes, arrays, Map and Set | tables and layouts of [qc/rt](qc/rt): a prototype is a metatable |
+| generators, async functions | coroutines, [qc/lua/threads.qc](qc/lua/threads.qc) |
+| errors, sorting, text and numbers | with those of Lua in [qc/lua](qc/lua) |
+| typed arrays, ArrayBuffer, `WebAssembly` | memory and objects of [qc/wasm](qc/wasm), one kind of bytes outside the heap |
+| the library | [qc/js/lib.qc](qc/js/lib.qc) |
+
+`qc/js/import` is a second JavaScript that only interprets. It goes into the one above part by part: who adds what a part does there takes that part out here in the same commit. Nothing new goes
+into it, and the suite refuses an import that grew. What is missing in the one is added to the one, and works in all three modes.
+
 ## Rules
 
 - **DRY/SSOT:** each rule and each fact stands in one place, in the code and in what runs. No second form, no caches.
