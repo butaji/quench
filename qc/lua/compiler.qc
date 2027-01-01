@@ -570,11 +570,12 @@
   (if (>= at (load8 sp 0)) (usage) (lua-main sp at run-file)))
 (closed (quench args)
   (let (sp (cost-args args) cmd (if (> (load8 sp 0) 1) (load8 sp 16) (usage)) aot (command? cmd "aot"))
-    (store8 FIRST-LUA 0 (made))
+    ;; They get pages of their own: a write beside our records would bring in what lies around those in the file.
+    (store8 (fn 0) 0 (/ (pages (* FN (made))) FN)) (store8 FIRST-LUA 0 (made))
     (resumed aot)
     (if (command? cmd "--no-jit") (do (classes-on) (lua-file sp 2))
       aot
         (if (= (load8 sp 0) 4)
           (do (store8 OUTPUT 0 (load8 sp 32)) (lua-file sp 2))
           (wrong (if JS "usage: quench-js aot FILE.js OUT\n" "usage: quench aot FILE.lua OUT\n")))
-      (do (shapes-on) (classes-on) (user-note (fn str-part) PURE-ALLOC) (store8 TURN-HOOK 0 retired) (store8 JIT 0 hot) (store8 COUNTS 0 (step-mark (- (entry-of COUNTING) (entry-of STEPS)))) (store8 CAME-NEAR 0 came-near) (store8 FUEL 0 (- 0 LOOP-FUEL)) (store8 OSR-HOOK 0 osr-try) (store8 LEFT-HOOK 0 left-walk) (lua-file sp 1)))))
+      (do (shapes-on) (classes-on) (store8 TURN-HOOK 0 retired) (store8 JIT 0 hot) (store8 COUNTS 0 (step-mark (- (entry-of COUNTING) (entry-of STEPS)))) (store8 CAME-NEAR 0 came-near) (store8 FUEL 0 (- 0 LOOP-FUEL)) (store8 OSR-HOOK 0 osr-try) (store8 LEFT-HOOK 0 left-walk) (lua-file sp 1)))))

@@ -107,11 +107,13 @@
       (store8 HELD-FROM 0 (min (load8 HELD-FROM 0) (if (u< (- (int t) new) (- (load8 HEAP 0) new)) (int t) 0))))
     0))
 ;; A text never changes, so the same two parts joined again give the text made before (rt/str.qc). For the last few: both parts and what they gave.
-;; It says where they lie, so it is empty after a collection. A program whose rounds give back what they made has none.
+;; It says where they lie, so it is empty after a collection. A program whose rounds give back what they made has none: there nothing is ever left to try.
 (def MOST-JOINS 8)
 (room TEXTS-JOINED (* 24 MOST-JOINS))
-(def (joins-forgotten) (clear-bytes TEXTS-JOINED (* 24 MOST-JOINS)))
-(def (joins-kept?) (not (block-on B-ROUND)))
+;; Looking has to pay: so many joins in a row may be new ones, then nobody looks until the next collection.
+(def JOINS-TRIED 64)
+(room JOINS-LEFT 8)
+(def (joins-forgotten) (if (not (block-on B-ROUND)) (do (store8 JOINS-LEFT 0 JOINS-TRIED) (clear-bytes TEXTS-JOINED (* 24 MOST-JOINS)))))
 ;; A REGION of its own has the objects that are dead when the round that makes them ends, though others of the same round stay (lua/rounds.qc). It shares the middle
 ;; space with new objects, and a collection in the middle of a round empties it: what is alive then goes on in the heap.
 ;; Free, limit, how far from its start the open round began, start, how much has found no room, how much it may take.
@@ -225,6 +227,9 @@
 (def (within-here q from size)
   (let (p (load8 q 16))
     (and (u< (- p from) size) (= (load2 p 0) (header K-WITHIN (/ FIRST-SLOT 8) 0)) (= (load8 (- p FIRST-SLOT) 0) q))))
+;; Objects that hold no values, as texts, often lie side by side: what comes behind those from Q on.
+(def (behind-plain q end)
+  (rec go (q q) (let (h (if (< q (load8 end 0)) (load8 q 0) 0)) (if (= (& h 0xff00) (<< PLAIN 8)) (go (+ q (header-size h))) q))))
 ;; One loop for objects and words: so an object's kind is asked once for both ends of its values. A loop within a loop was 3 % slower on x86-64 (aot CD, Havlak).
 (closed (updated q end)
   (let (from (load8 HEAP 16) size (load8 HEAP 24))
@@ -254,7 +259,7 @@
                       (do (rec each (at (+ q 16)) (if (< at next) (do (update-word at from size) (each (+ at 8)))))
                           (go next next next))
                       (go (+ q (* 8 first)) next next))
-                (= first PLAIN) (go next next next)
+                (= first PLAIN) (let (next (behind-plain next end)) (go next next next))
                 (go (+ q 8) (- next (* 8 (- first NUMBERS))) next)))
             q))))))
 ;; COROUTINES (lua/threads.qc). All their blocks, the one that is running, those that nobody needs any more, and how many are in use.

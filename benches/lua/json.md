@@ -16,14 +16,13 @@ System: linux-x86_64. A goal that is met has a +.
 
 | Mode | Against | Time, ms | Speed, goal 2.0x | Start, goal 0.75x | Memory, KB | goal 0.75x |
 | --- | --- | --- | --- | --- | --- | --- |
-| no-jit | Lua 5.5.1, LuaJIT without JIT | 296.8 / 637.9 | 2.15 + | 0.52 + | 3100 / 5752 | 0.54 + |
-| default | LuaJIT | 107.4 / 267.0 | 2.49 + | 0.52 + | 4880 / 9668 | 0.50 + |
-| aot | C++ -O3 | 21.4 / 49.8 | 2.33 + | 0.21 + | 1240 / 4172 | 0.30 + |
+| no-jit | Lua 5.5.1, LuaJIT without JIT | 276.7 / 608.6 | 2.20 + | 0.47 + | 3024 / 5656 | 0.53 + |
+| default | LuaJIT | 95.8 / 244.6 | 2.55 + | 0.51 + | 4940 / 9856 | 0.50 + |
+| aot | C++ -O3 | 14.5 / 39.8 | 2.74 + | 0.21 + | 1244 / 4124 | 0.30 + |
 
 | Primitive, ns per step | C | aot | default | no-jit | LuaJIT | aot / C |
 | --- | --- | --- | --- | --- | --- | --- |
 | `text-scan` | 0.87 | 2.75 | 2.97 | 36.37 | 14.58 | 3.2 |
-| `json-object-append` | 1.97 | 16.06 | 18.83 | 122.14 | 67.97 | 8.2 |
 <!-- end -->
 
 ## Differences to the best version

@@ -263,6 +263,9 @@
 (def (put-slot (t val) p (v val)) val
   (if (or (= (facts-say F-SLOT-TYPE (val 0) v) ANY-SHAPE) (= (load8 (layout-of t) 72) -1)) 0 (put-shaped t p v))
   (store8 (slot-here t p) 0 v) v)
+;; The same for many values of one table: where its places begin and whether anybody asks is found out once.
+(def (asks-shapes? (t val)) (!= (load8 (layout-of t) 72) -1))
+(def (put-known (t val) at asks p (v val)) (do (if asks (put-shaped t p v) 0) (store8 (+ at (<< p 3)) 0 v)))
 (def (put-shaped (t val) p (v val)) (if (not (fits? (slot-type (layout-of t) p) v)) (record-shape t p v)))
 ;; a layout with the first n keys of l and room for more
 ;; A layout that comes from l asks for shapes if l does: all come from the empty one, and who wants them says it there. What stood in the tables made so far isn't known.

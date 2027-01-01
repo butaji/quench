@@ -36,29 +36,35 @@
   (store8 (+ to n) -8 (load8 (+ from n) -8)))
 (def (few-bytes (s val) from n)
   (let (at (min from (- (align8 (str-len s)) 8))) (& (>> (load8 (+ (int s) at) BYTES) (<< (- from at) 3)) (- (<< 1 (<< n 3)) 1))))
-(closed (str-part (s val) from n) val (if (= n 0) (empty-str) (= n 1) (letter (str-byte s from)) (let (r (str-room n)) (do (if (< n 8) (store8 r BYTES (few-bytes s from n)) (copy-over (+ (int r) BYTES) (+ (int s) BYTES from) n)) r))))
+;; N bytes of text S from FROM on go into text R behind AT others. What lies behind them in R isn't written yet, and is zero behind the last ones.
+(closed (bytes-in (r val) at (s val) from n)
+  (let (to (+ (int r) BYTES at))
+    (if (>= n 8) (copy-over to (+ (int s) BYTES from) n)
+      (<= n 0) 0
+      (<= (+ BYTES at 8) (size-of r)) (store8 to 0 (few-bytes s from n))
+      (copy to (+ (int s) BYTES from) n))))
+(pure (str-part (s val) from n) val (if (= n 0) (empty-str) (= n 1) (letter (str-byte s from)) (let (r (str-room n)) (do (if (< n 8) (store8 r BYTES (few-bytes s from n)) (copy-over (+ (int r) BYTES) (+ (int s) BYTES from) n)) r))))
 (closed (str-join-part (a val) (s val) from m) val
   (let (n (str-len a))
-    (if (= m 0) (known-as K-STR a) (= n 0) (str-part s from m)
+    (if (= m 0) (known-as K-STR a) (= n 0) (if (= m (str-len s)) (known-as K-STR s) (str-part s from m))
       (let (r (str-room (+ n m)))
         (do (if (<= n 8) (store8 (+ (int r) BYTES) 0 (load8 (+ (int a) BYTES) 0))
               (<= n 16) (do (store8 (+ (int r) BYTES) 0 (load8 (+ (int a) BYTES) 0))
                             (store8 (+ (int r) BYTES) 8 (load8 (+ (int a) BYTES) 8)))
               (copy8 (+ (int r) BYTES) (+ (int a) BYTES) (>> (+ n 7) 3)))
             (if (< m 8)
-              (let (w (few-bytes s from m))
+              (let (w (if (= m (str-len s)) (load8 s BYTES) (few-bytes s from m)))
                 (if (<= (+ n 8) (align8 (+ n m)))
                   (store8 (+ (int r) BYTES n) 0 w)
                   (let (p (+ (int r) BYTES (& n -8)))
                     (store8 p 0 (| (load8 p 0) (<< w (<< (& n 7) 3)))))))
               (copy-over (+ (int r) BYTES n) (+ (int s) BYTES from) m)) r)))))
-;; Whether it keeps joins the program decides, so its rows stay; but nothing is won by opening them.
-(rare (str-join-raw (a val) (b val)) val
-  (let (n (str-len a) m (str-len b) p (+ TEXTS-JOINED (* 24 (& (^ (>> (int a) 3) (>> (int b) 4)) (- MOST-JOINS 1)))))
-    (if (= n 0) (known-as K-STR b) (= m 0) (known-as K-STR a)
-      (not (joins-kept?)) (str-join-part a b 0 m)
-      (and (= (load8 p 0) (int a)) (= (load8 p 8) (int b))) (known-as K-STR (loadv p 16))
-      (let (r (str-join-part a b 0 m)) (do (store8 p 0 (int a)) (store8 p 8 (int b)) (store8 p 16 (int r)) r)))))
+;; Looks for the same join made before, as long as that pays (rt/heap.qc).
+(rare (join-again (a val) (b val)) val
+  (let (p (+ TEXTS-JOINED (* 24 (& (^ (>> (int a) 3) (>> (int b) 4)) (- MOST-JOINS 1)))) left (load8 JOINS-LEFT 0))
+    (if (and (= (load8 p 0) (int a)) (= (load8 p 8) (int b))) (do (store8 JOINS-LEFT 0 JOINS-TRIED) (known-as K-STR (loadv p 16)))
+      (let (r (str-join-part a b 0 (str-len b))) (do (store8 JOINS-LEFT 0 (- left 1)) (store8 p 0 (int a)) (store8 p 8 (int b)) (store8 p 16 (int r)) r)))))
+(closed (str-join-raw (a val) (b val)) val (if (load8 JOINS-LEFT 0) (join-again a b) (str-join-part a b 0 (str-len b))))
 (def (str-join (a val) (b val)) val
   (if (= (facts-say F-PART b (val 3)) 1)
     (str-join-part a (told F-PART b (val 0)) (facts-say F-PART b (val 1)) (facts-say F-PART b (val 2)))

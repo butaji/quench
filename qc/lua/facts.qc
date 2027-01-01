@@ -441,8 +441,8 @@
     (store8 p 16
       (if (and (not (lost? m)) (always-there? m k)
                (or (from-before? m) (lacks? m META) (always-there? m META)) (not (some? (fact-of-both m ANY-KEY))) (not (some? (fact-of-both m READ-AT-LARGE))))
-        (if (= (load8 q 16) (load8 q 24))
-          (if (and (not (from-before? m)) (small? (val (load8 q 16)))) (fixed-field (load8 q 16)) 0)
+        (if (and (= (load8 q 16) (load8 q 24)) (not (from-before? m)) (small? (val (load8 q 16))))
+          (fixed-field (load8 q 16))
           g (if (= (plain-kind g) NUM) 1 2) 0) 0))))
 ;; One among them that has no such number: then none of them has.
 (closed (all-or-none m k x)
@@ -1331,7 +1331,7 @@
     (lib-pack lib-date lib-getinfo) (+ KEEPS 8)
     (0 lib-rawset lib-time lib-load lib-loadfile lib-dofile lib-require) (+ HANDS 8 ACTS)
     (lib-open lib-tmpfile lib-popen lib-io-input lib-io-output lib-io-read lib-io-write lib-io-lines lib-next-line lib-file-read lib-file-write lib-file-lines lib-file-close lib-file-shut lib-file-flush lib-file-seek) (+ KEEPS 16 ACTS)
-    (if JS (case f (js-protect js-call) (+ KEEPS ACTS) js-apply (+ HANDS 8 ACTS) js-object (+ HANDS 8) (js-new-regexp js-re-exec js-re-test js-str-match js-str-replace js-str-search) (+ KEEPS HANDS 8 ACTS) (js-new-array js-push js-pop js-split js-slice js-concat js-splice js-shift js-unshift js-reverse js-sort) (+ HANDS 4 ACTS) js-delete (+ HANDS 8 ACTS) (js-join js-show-array js-find) HANDS LOOKS) LOOKS)))
+    (if JS (case f (js-protect js-call) (+ KEEPS ACTS) js-apply (+ HANDS 8 ACTS) js-object (+ HANDS 8) (js-new-regexp js-pattern js-re-exec js-re-test js-str-match js-str-replace js-str-search) (+ KEEPS HANDS 8 ACTS) (js-new-array js-push js-pop js-split js-slice js-concat js-splice js-shift js-unshift js-reverse js-sort) (+ HANDS 4 ACTS) js-delete (+ HANDS 8 ACTS) (js-join js-show-array js-find) HANDS LOOKS) LOOKS)))
 ;; What only the run can follow, and all that is in it.
 (def (handed-out s) (if (load8 PROVING 0) (do (next-question) (handed-on s))))
 (def (handed-on s) (each-of s one-handed 0))
@@ -1347,7 +1347,7 @@
   (let (what (what-done f))
     (if (and JS (case f (js-new-array js-push js-pop js-split js-slice js-concat js-splice js-shift js-unshift js-reverse js-sort) 1 0)) (do (array-length-written) (if (!= f js-new-array) (rec go (k 1) (if (<= k (if (< n 0) 1 n)) (do (at-large (seen-what (argument t i k))) (go (+ k 1))))))))
     ;; the arrays and patterns that these give are none of the program's tables, and find their methods like all
-    (let (root (if JS (case f (js-split js-slice js-concat js-splice js-re-exec js-str-match) R-ARRAY-PROTO js-new-regexp R-REGEXP-PROTO 0) 0)) (if root (asks-behind root)))
+    (let (root (if JS (case f (js-split js-slice js-concat js-splice js-re-exec js-str-match) R-ARRAY-PROTO (js-new-regexp js-pattern) R-REGEXP-PROTO 0) 0)) (if root (asks-behind root)))
     (if (& what 2) (rec go (k 1) (if (<= k (if (< n 0) 1 n)) (do (handed-out (seen-what (argument t i k))) (go (+ k 1)))))
       (or (& what 1) (not (methods-known?))) (args-away t i n))
     (if (= f lib-getmetatable) (handed-out (table-id (loadv ROOTS R-STRINGS))))
@@ -1557,7 +1557,7 @@
 
 ;; THE ROUNDS. What function n gets goes to the interpreter as facts of its arguments.
 ;; The first call or escape wakes a function. Looking for either must not create facts.
-(def (reached? n) (or (not (load8 WITNESS 0)) (known-fact (+ GETS n) GETS) (known-fact (+ GETS n) GOT-AWAY)))
+(rare (reached? n) (or (not (load8 WITNESS 0)) (known-fact (+ GETS n) GETS) (known-fact (+ GETS n) GOT-AWAY)))
 ;; Who only gets numbers in some place, and only from those who know it, gets them as they are.
 (closed (plain-selves)
   (plain-entries (load8 FIRST-LUA 0) (made))
@@ -1823,7 +1823,6 @@
                 (go (+ n 1) changed)))))))))
 (closed (program-seen)
   (clear-givens)
-  (user-note (fn str-part) PURE-ALLOC)
   (if JS (rec go (n (load8 FIRST-LUA 0)) (if (< n (made)) (let (mark (load8 OWN-AT 0)) (do (products-told (fn n) (reads-later (fn n))) (store8 OWN-AT 0 mark) (go (+ n 1)))))))
   (thresholds)
   (let (kept (load8 OWN-AT 0) g (loadv ROOTS R-GLOBALS) initial (made))

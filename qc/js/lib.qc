@@ -215,7 +215,7 @@
         (js-bind re-proto "exec" js-re-exec 0)
         (js-bind re-proto "test" js-re-test 0)
         (let (re-c (js-maker g "RegExp" js-new-regexp re-proto) rh (new-table))
-          (raw-set g (name-of "__RegExp") re-c)
+          (js-bind g "__RegExp" js-pattern 0)
           (meta-set rh (loadv ROOTS R-FUNCTION-PROTO))
           (raw-set rh (js-prototype) re-proto) (store8 re-c 16 rh))
         (js-maker t "match" js-str-match re-proto)
