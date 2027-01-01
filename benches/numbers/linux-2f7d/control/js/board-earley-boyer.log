@@ -1,0 +1,60 @@
+792 | 	if ((new RegExp("^["+allowedChars+"]*$", "i")).test(s))
+                ^
+warn: TS100058: the pattern of this regular expression isn't a constant, so it may be compiled when the program runs
+   at /tmp/quench-selector-e03-control/target/tmpy70trwy0/earley-boyer.bun-aot.js:792:11
+
+2164 |     return new RegExp(sc_string2jsstring(re));
+                      ^
+warn: TS100058: the pattern of this regular expression isn't a constant, so it may be compiled when the program runs
+   at /tmp/quench-selector-e03-control/target/tmpy70trwy0/earley-boyer.bun-aot.js:2164:16
+
+2195 | 	   reg = new RegExp(re.source);
+                     ^
+warn: TS100058: the pattern of this regular expression isn't a constant, so it may be compiled when the program runs
+   at /tmp/quench-selector-e03-control/target/tmpy70trwy0/earley-boyer.bun-aot.js:2195:15
+
+2197 |        reg = new RegExp(sc_string2jsstring(re));
+                        ^
+warn: TS100058: the pattern of this regular expression isn't a constant, so it may be compiled when the program runs
+   at /tmp/quench-selector-e03-control/target/tmpy70trwy0/earley-boyer.bun-aot.js:2197:18
+
+2213 | 	  reg = new RegExp(re.source, "g");
+                    ^
+warn: TS100058: the pattern of this regular expression isn't a constant, so it may be compiled when the program runs
+   at /tmp/quench-selector-e03-control/target/tmpy70trwy0/earley-boyer.bun-aot.js:2213:14
+
+2215 |        reg = new RegExp(sc_string2jsstring(re), "g");
+                        ^
+warn: TS100058: the pattern of this regular expression isn't a constant, so it may be compiled when the program runs
+   at /tmp/quench-selector-e03-control/target/tmpy70trwy0/earley-boyer.bun-aot.js:2215:18
+
+2225 | 	      new RegExp(sc_string2jsstring(re)));
+                  ^
+warn: TS100058: the pattern of this regular expression isn't a constant, so it may be compiled when the program runs
+   at /tmp/quench-selector-e03-control/target/tmpy70trwy0/earley-boyer.bun-aot.js:2225:12
+  [252ms]  bundle  1 module
+  [436ms]   check  4,981 lines
+  [2.11s] compile  /tmp/quench-selector-e03-control/target/tmpy70trwy0/earley-boyer.bun-aot  80.8 MB  1.8k lines/s
+         build id  a3e47fd9a594a5022968bd98aff6c192
+earley-boyer no-jit ok run 29.89 ms
+earley-boyer-js-no-jit ref1 /tmp/js-runtimes-9bf7/node/bin/node --jitless start-ns=4600005 limit=14714573.25 remove=0 run-ns=29009048 limit=28908797 remove=100251 rss-bytes=7598080 limit=14340096 remove=0
+earley-boyer-js-no-jit ref2 /tmp/js-runtimes-9bf7/quickjs/qjs start-ns=4600005 limit=5833446 remove=0 run-ns=29009048 limit=42197373 remove=0 rss-bytes=7598080 limit=2823168 remove=4774912
+earley-boyer-js-no-jit ref3 env BUN_JSC_useJIT=0 /tmp/js-runtimes-9bf7/bun/bun-linux-x64/bun start-ns=4600005 limit=6673924.5 remove=0 run-ns=29009048 limit=22727001.5 remove=6282046.5 rss-bytes=7598080 limit=6142976 remove=1455104
+earley-boyer-js-no-jit body-run-ns=24409043 limit=22727001.5 remove=1682041.5
+earley-boyer-js-no-jit init-run-ns=4600005 limit=22727001.5 remove=0
+earley-boyer-js-no-jit init-rss-bytes=2002944 limit=2823168 remove=0
+earley-boyer default ok run 36.99 ms
+earley-boyer-js-default ref1 /tmp/js-runtimes-9bf7/node/bin/node start-ns=4391982 limit=15286981.5 remove=0 run-ns=34436291 limit=26552739.5 remove=7883551.5 rss-bytes=8667136 limit=17517568 remove=0
+earley-boyer-js-default ref2 /tmp/js-runtimes-9bf7/bun/bun-linux-x64/bun start-ns=4391982 limit=5947271.25 remove=0 run-ns=34436291 limit=17498883.5 remove=16937407.5 rss-bytes=8667136 limit=9692160 remove=0
+earley-boyer-js-default body-run-ns=30044309 limit=17498883.5 remove=12545425.5
+earley-boyer-js-default init-run-ns=4391982 limit=17498883.5 remove=0
+earley-boyer aot ok first 51.28 ms build 1.689 s
+earley-boyer aot start 0.136 ms run 51.528 ms peak 10720 KiB image 2687728 bytes
+earley-boyer-js-aot ref1 /tmp/board-d13/earley-boyer-dynamic start-ns=136125 limit=409584.75 remove=0 run-ns=51527991 limit=1846424 remove=49681567 rss-bytes=10977280 limit=10125312 remove=851968
+earley-boyer-js-aot ref2 /tmp/board-d13/earley-boyer-static start-ns=136125 limit=372651.75 remove=0 run-ns=51527991 limit=1868692.5 remove=49659298.5 rss-bytes=10977280 limit=10103808 remove=873472
+earley-boyer-js-aot ref3 /tmp/quench-selector-e03-control/target/tmpy70trwy0/earley-boyer.bun-aot start-ns=136125 limit=2028876 remove=0 run-ns=51527991 limit=3935238.5 remove=47592752.5 rss-bytes=10977280 limit=20659200 remove=0
+earley-boyer-js-aot body-run-ns=51391866 limit=1846424 remove=49545442
+earley-boyer-js-aot init-run-ns=136125 limit=1846424 remove=0
+earley-boyer-js-aot init-rss-bytes=491520 limit=10103808 remove=0
+
+# task-exit=1 workload=earley-boyer

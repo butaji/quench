@@ -1,0 +1,9 @@
+mode     program      start ms            x      run ms                x      peak KiB             x 
+bounce-default ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/bounce.lua start-ns=821729 limit=684920.25 remove=136808.75 run-ns=25922845 limit=273886737 remove=0 rss-bytes=2039808 limit=955392 remove=1084416
+bounce-default ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit target/awfy/bounce.lua start-ns=821729 limit=755737.5 remove=65991.5 run-ns=25922845 limit=27100781.5 remove=0 rss-bytes=2039808 limit=1520640 remove=519168
+bounce-default init-rss-bytes=729088 limit=955392 remove=0
+default  bounce          0.82 /    0.91  0.90 -       25.9 /    54.2  2.09 +       1992 /    1244  1.60 -
+default  start 0.90x, 0 of 1; speed 2.09x, 1 of 1; memory 1.60x, 0 of 1
+1 of 3 met
+
+# task-exit=0 workload=bounce mode=default

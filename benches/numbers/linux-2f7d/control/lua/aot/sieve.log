@@ -1,0 +1,9 @@
+mode     program      start ms            x      run ms                x      peak KiB             x 
+sieve-aot ref1 /tmp/quench-runtimes/awfy-cpp-validation-final/sieve start-ns=71337 limit=603580.5 remove=0 run-ns=8771905 limit=6294550.5 remove=2477354.5 rss-bytes=393216 limit=1179648 remove=0
+sieve-aot body-run-ns=8700568 limit=6294550.5 remove=2406017.5
+sieve-aot init-run-ns=71337 limit=6294550.5 remove=0
+aot      sieve           0.07 /    0.80  0.09 +        8.8 /    12.6  1.44 -        384 /    1536  0.25 +
+aot      start 0.09x, 1 of 1; speed 1.44x, 0 of 1; memory 0.25x, 1 of 1
+2 of 3 met
+
+# task-exit=0 workload=sieve mode=aot

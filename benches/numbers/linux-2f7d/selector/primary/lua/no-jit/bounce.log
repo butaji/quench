@@ -1,0 +1,9 @@
+mode     program      start ms            x      run ms                x      peak KiB             x 
+bounce-no-jit ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/bounce.lua start-ns=355195 limit=673675.5 remove=0 run-ns=186065720 limit=272570256 remove=0 rss-bytes=1036288 limit=961536 remove=74752
+bounce-no-jit ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit -joff target/awfy/bounce.lua start-ns=355195 limit=738078 remove=0 run-ns=186065720 limit=215413681 remove=0 rss-bytes=1036288 limit=1360896 remove=0
+bounce-no-jit init-rss-bytes=1036288 limit=961536 remove=74752
+no-jit   bounce          0.36 /    0.90  0.40 +      186.1 /   430.8  2.32 +       1012 /    1252  0.81 -
+no-jit   start 0.40x, 1 of 1; speed 2.32x, 1 of 1; memory 0.81x, 0 of 1
+2 of 3 met
+
+# task-exit=0 workload=bounce mode=no-jit

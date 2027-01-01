@@ -1,0 +1,10 @@
+mode     program      start ms            x      run ms                x      peak KiB             x 
+deltablue-aot ref1 /tmp/quench-runtimes/awfy-cpp-validation-final/deltablue start-ns=86480 limit=651600 remove=0 run-ns=8895733 limit=5573583.5 remove=3322149.5 rss-bytes=13332480 limit=5738496 remove=7593984
+deltablue-aot body-run-ns=8809253 limit=5573583.5 remove=3235669.5
+deltablue-aot init-run-ns=86480 limit=5573583.5 remove=0
+deltablue-aot init-rss-bytes=393216 limit=5738496 remove=0
+aot      deltablue       0.09 /    0.87  0.10 +        8.9 /    11.1  1.25 -      13020 /    7472  1.74 -
+aot      start 0.10x, 1 of 1; speed 1.25x, 0 of 1; memory 1.74x, 0 of 1
+1 of 3 met
+
+# task-exit=0 workload=deltablue mode=aot

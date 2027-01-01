@@ -1,0 +1,24 @@
+   [66ms]  bundle  1 module
+   [30ms]   check  691 lines
+  [177ms] compile  /tmp/quench-selector-e03-control/target/tmpku3l0k6r/splay.bun-aot  71.0 MB
+         build id  8519361166776397c28712faf0cbd090
+splay no-jit ok run 98.86 ms
+splay-js-no-jit ref1 /tmp/js-runtimes-9bf7/node/bin/node --jitless start-ns=1437737 limit=14169725.25 remove=0 run-ns=73178383 limit=81277024.5 remove=0 rss-bytes=38277120 limit=29152256 remove=9124864
+splay-js-no-jit ref2 /tmp/js-runtimes-9bf7/quickjs/qjs start-ns=1437737 limit=1041369.75 remove=396367.25 run-ns=73178383 limit=231940036 remove=0 rss-bytes=38277120 limit=37408768 remove=868352
+splay-js-no-jit ref3 env BUN_JSC_useJIT=0 /tmp/js-runtimes-9bf7/bun/bun-linux-x64/bun start-ns=1437737 limit=4348930.5 remove=0 run-ns=73178383 limit=85874211.5 remove=0 rss-bytes=38277120 limit=11236352 remove=27040768
+splay-js-no-jit init-rss-bytes=425984 limit=11236352 remove=0
+splay default ok run 65.62 ms
+splay-js-default ref1 /tmp/js-runtimes-9bf7/node/bin/node start-ns=882110 limit=13982014.5 remove=0 run-ns=60509326 limit=46479318.5 remove=14030007.5 rss-bytes=39018496 limit=30883840 remove=8134656
+splay-js-default ref2 /tmp/js-runtimes-9bf7/bun/bun-linux-x64/bun start-ns=882110 limit=3918552 remove=0 run-ns=60509326 limit=34423963.5 remove=26085362.5 rss-bytes=39018496 limit=14054400 remove=24964096
+splay-js-default body-run-ns=59627216 limit=34423963.5 remove=25203252.5
+splay-js-default init-run-ns=882110 limit=34423963.5 remove=0
+splay-js-default init-rss-bytes=724992 limit=14054400 remove=0
+splay aot ok first 11.55 ms build 0.220 s
+splay aot start 0.120 ms run 10.509 ms peak 24960 KiB image 138656 bytes
+splay-js-aot ref1 /tmp/board-d13/splay-dynamic start-ns=120021 limit=1155436.5 remove=0 run-ns=10508914 limit=10586095 remove=0 rss-bytes=25559040 limit=28213248 remove=0
+splay-js-aot ref2 /tmp/board-d13/splay-static start-ns=120021 limit=426906 remove=0 run-ns=10508914 limit=8775034 remove=1733880 rss-bytes=25559040 limit=27644928 remove=0
+splay-js-aot ref3 /tmp/quench-selector-e03-control/target/tmpku3l0k6r/splay.bun-aot start-ns=120021 limit=2182145.25 remove=0 run-ns=10508914 limit=17493654 remove=0 rss-bytes=25559040 limit=34857984 remove=0
+splay-js-aot body-run-ns=10388893 limit=8775034 remove=1613859
+splay-js-aot init-run-ns=120021 limit=8775034 remove=0
+
+# task-exit=1 workload=splay

@@ -1,0 +1,8 @@
+mode     program      start ms            x      run ms                x      peak KiB             x 
+permute-no-jit ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/permute.lua start-ns=183898 limit=454172.25 remove=0 run-ns=144275807 limit=243586785 remove=0 rss-bytes=708608 limit=860160 remove=0
+permute-no-jit ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit -joff target/awfy/permute.lua start-ns=183898 limit=505947.75 remove=0 run-ns=144275807 limit=171211809.5 remove=0 rss-bytes=708608 limit=1056768 remove=0
+no-jit   permute         0.18 /    0.61  0.30 +      144.3 /   342.4  2.37 +        692 /    1120  0.62 +
+no-jit   start 0.30x, 1 of 1; speed 2.37x, 1 of 1; memory 0.62x, 1 of 1
+3 of 3 met
+
+# task-exit=0 workload=permute mode=no-jit

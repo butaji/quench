@@ -1,0 +1,9 @@
+mode     program      start ms            x      run ms                x      peak KiB             x 
+cd-aot ref1 /tmp/quench-runtimes/awfy-cpp-validation-final/cd start-ns=83967 limit=605788.5 remove=0 run-ns=18159159 limit=10254816.5 remove=7904342.5 rss-bytes=1110016 limit=1766400 remove=0
+cd-aot body-run-ns=18075192 limit=10254816.5 remove=7820375.5
+cd-aot init-run-ns=83967 limit=10254816.5 remove=0
+aot      cd              0.08 /    0.81  0.10 +       18.2 /    20.5  1.13 -       1084 /    2300  0.47 +
+aot      start 0.10x, 1 of 1; speed 1.13x, 0 of 1; memory 0.47x, 1 of 1
+2 of 3 met
+
+# task-exit=0 workload=cd mode=aot
