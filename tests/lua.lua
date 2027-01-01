@@ -196,6 +196,23 @@ do
     assert(piles[1] == piles[2] and piles[1].next == piles)
   end
 end
+-- a disk that one way takes from the pile that another put it on: the two are one object
+do
+  local function play(rounds)
+    local piles, moved = {}, 0
+    local function push(disk, pile) local top = piles[pile] if top and disk.size >= top.size then error('too big') end disk.next = top piles[pile] = disk end
+    local function pop(pile) local top = piles[pile] piles[pile] = top.next top.next = nil return top end
+    local function move(n, from, to)
+      if n == 1 then push(pop(from), to) moved = moved + 1 return end
+      local other = 6 - from - to
+      move(n - 1, from, other) push(pop(from), to) moved = moved + 1 move(n - 1, other, to)
+    end
+    for at = 4, 1, -1 do push({size = at}, 1) end
+    move(rounds, 1, 2)
+    return moved
+  end
+  for round = 1, 3 do assert(play(3) == 7) end
+end
 -- goto into the round of another one
 local function rounds(m)
   local s, n = "", 0
