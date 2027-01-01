@@ -15,7 +15,7 @@
 (told (facts-say what (v val) (base val)) -1)
 ;; 1 in a finished program. Only that has objects whose form was chosen for them, so nothing else asks which one an object has: a finished program makes
 ;; the functions that do ask anew.
-(told (form-asked what (v val)) 0)
+(told (form-asked what (v val)) (if (= what B-JS) -1 0))
 ;; Two questions about the form of v itself, which mix answers. Is nothing known of it?
 (def OF-FORMLESS -3) (def OF-ASTRAY -5) (def OF-SET-JS -7)   ; the questions of qx/blocks.qc are powers of two
 (def (for-lang n) (form-asked OF-SET-JS (val n)))

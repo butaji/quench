@@ -172,18 +172,25 @@
 ;; The steps that begin with an operation, the longest first: each link holds a saving, the remaining five items and the next index + 1.
 (def BUCKETS 32)
 (def STEP-TABLE-BYTES (+ (* 3 FED-D) (* LUA-STEP-COUNT 8) (* 2 MAKERS BUCKETS)))
-(room FIRST-STEP STEP-TABLE-BYTES steps-start)
-(def NEXT-STEP (+ FIRST-STEP (* 2 FED-D)))
-(def PAIRS (+ NEXT-STEP (* LUA-STEP-COUNT 8)))
-(def ONE-STEP (+ PAIRS (* 2 MAKERS BUCKETS)))
+(room ACTIVE-STEP 8)
+(def (step-base) (load8 ACTIVE-STEP 0))
+(def (next-step) (+ (step-base) (* 2 FED-D)))
+(def (step-pairs) (+ (next-step) (* LUA-STEP-COUNT 8)))
+(def (one-step-base) (+ (step-pairs) (* 2 MAKERS BUCKETS)))
+(def STEP-JS-OFF STEP-TABLE-BYTES)
+(closed (init-step-pair p)
+  (store8 ACTIVE-STEP 0 p) (store8 IS-JS 0 0) (steps-start 0)
+  (store8 ACTIVE-STEP 0 (+ p STEP-JS-OFF)) (store8 IS-JS 0 1) (steps-start 0)
+  (store8 IS-JS 0 0))
+(room FRONTEND-STEPS (* 2 STEP-TABLE-BYTES) init-step-pair)
 ;; Wide calls already name their target. Give each arity its own chain, as for short calls.
 (def (step-head ops) (if (= (item-op ops) O-CALL) (item-op (more-items ops)) (row-meant (item-op ops))))
 ;; Rows with no step can lie outside the item encoding. The last byte is always zero.
-(def (one-place op) (let (i (step-index op)) (+ ONE-STEP (if (u< i FED-D) i (- FED-D 1)))))
-(def (first-place op) (+ FIRST-STEP (<< (- (just op) 1) 1)))
+(def (one-place op) (let (i (step-index op)) (+ (one-step-base) (if (u< i FED-D) i (- FED-D 1)))))
+(def (first-place op) (+ (step-base) (<< (- (just op) 1) 1)))
 ;; Each maker branches on the operation after it. A longer maker follows the shorter one first.
 ;; Every bucket ends in the original steps. The full match handles collisions and skipped rows.
-(def (step-bucket head next) (+ PAIRS (* 2 (+ (* BUCKETS (- head (+ (step-count) 1))) (& next (- BUCKETS 1))))))
+(def (step-bucket head next) (+ (step-pairs) (* 2 (+ (* BUCKETS (- head (+ (step-count) 1))) (& next (- BUCKETS 1))))))
 (closed (product-place p h ops)
   (let (old (load2 p 0) rest (more-items ops) next (just (row-meant (item-op rest))))
     (if (and (> old (step-count)) (!= old h)) (product-place (step-bucket old next) h rest)
@@ -206,7 +213,7 @@
           (store1 (one-place firstop) 0 (+ i 1))
           ;; A first walk may take a single row. Its step precedes every composition using it.
           (if (not (load1 (one-place firstop) 0)) (wrong-row)))
-        (store8 (+ NEXT-STEP (<< i 3)) 0 (step-link (load2 p 0) (more-items ops) (= (item-op ops) O-NUMBER))) (store2 p 0 (+ i 1)) (go (+ i 1)))))))
+        (store8 (+ (next-step) (<< i 3)) 0 (step-link (load2 p 0) (more-items ops) (= (item-op ops) O-NUMBER))) (store2 p 0 (+ i 1)) (go (+ i 1)))))))
 (def (row-number f r) (/ (- r (fn-rows f)) ROW))
 ;; Where the rows end, from R on, if they do what OPS says behind its first item, else 0. D: what the row in front made, SETS: what is read later.
 (closed (goes-with ops r f sets d stored)
@@ -262,7 +269,7 @@
                 (if (<= h (step-count)) h (find (load2 (step-bucket h next) 0) (more-items next)))))
     (rec go (k head best 0)
       (if (= k 0) (if best best (wrong-row))
-        (let (link (load8 (+ NEXT-STEP (<< (- k 1) 3)) 0) rest (>> (<< link 6) 14)
+        (let (link (load8 (+ (next-step) (<< (- k 1) 3)) 0) rest (>> (<< link 6) 14)
               end (if (and (= (- k 1) (- SQUARE-TEST (* (js?) 8))) (!= (row-a r) (row-b r))) 0
                       (and (< link 0) (not (and numbers (>= (at-hand-number r f) 0)))) 0 rest (step-end rest r f sets) (+ r ROW)))
           (go (& link 255)

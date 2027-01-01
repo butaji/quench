@@ -4,6 +4,7 @@ The inventory behind the goals: each benchmark is taken apart into algorithms, e
 
 - [lua](lua): one page for each of the 14 programs of AWFY. [js](js): one for each of the eight programs of V8 v7.
 - [primitives.tsv](primitives.tsv): all algorithms, what one step of each is, and which programs share it. Each stands there once.
+- [unified-startup.md](unified-startup.md): Linux x86-64 evidence for QX-precomputed Lua and JavaScript snapshots and step tables in one binary.
 - [RICE.md](RICE.md): a reproducible priority queue for primitive and missing-probe work, with score inputs, workload coverage, and current Linux gate evidence.
 - [primitives](primitives): hand-written C beside the same workload in Lua or JavaScript. [kernels.py](../bench/kernels.py) counts their instructions.
 - [ftlc.md](ftlc.md): what another compiler does about the same differences, and what came of trying it.

@@ -288,7 +288,7 @@
 
 (def (fixed-objects from end) (store8 HEAP 72 from) (store8 HEAP 80 end))
 (room FIRST-LUA 8)
-(room USER 8 build-library)   ; the first object after the texts
+(room USER 48 build-both)   ; the first object after the texts
 ;; A closed image keeps its objects in place. In an open image they must be
 ;; movable again for the next specialization. Start in the upper half so the
 ;; first collection can grow from the beginning of the page.
@@ -298,6 +298,8 @@
         objects (+ state size) end (load8 (fn 0) 48) at (pages FIRST-HEAP) start (+ at HALF-SPACE))
     (store8 ROOT-SIZE 0 roots) (store8 HEAP 32 (vals)) (copy8 ROOTS (+ state 8) (>> roots 3))
     (store8 IS-JS 0 (= (load8 ROOTS R-LANG) (int (int-word 1))))
+    (store8 LANG-JS 0 (+ (load8 IS-JS 0) 1))
+    (store8 ACTIVE-STEP 0 (+ FRONTEND-STEPS (* (load8 IS-JS 0) STEP-TABLE-BYTES)))
     (let (free (if open
             (do ;; The spent snapshot and any space before new objects are one opaque block.
                 (store8 state 0 (header K-BYTES PLAIN (- (take 0) state)))
@@ -323,32 +325,31 @@
   (let (index (layout-with empty (loadv ROOTS R-INDEX)))
     (if js (js-library) (library))
     (store8 empty 48 index)))
-(closed (build-library p)
+(closed (build-one p js)
   (let (objects (+ OWN SPACE-SIZE) layouts (+ objects SPACE-SIZE))
     (store8 p 0 (take 0)) (store8 (fn 0) 8 layouts)
     (store8 ROOT-SIZE 0 (fixed-roots)) (spaces! OWN SPACE-SIZE OWN OWN SPACE-SIZE) (tables-start)
     ;; It never moves, so that mix can know it.
     (store8 ROOTS R-NOTHING (| (<< T-MANY TAG) (int (room-for K-LIST 2 16 0))))
     (store8 ROOTS R-OVERFLOW (list-2 (val FALSE) (str-text "stack overflow")))
-    (lang-roots (js?) (loadv ROOTS R-EMPTY))
+    (let (empty (new-layout 0 0 0)) (do (store8 ROOTS R-EMPTY empty) (lang-roots js empty)))
     ;; Collect permanent data first with the library as roots, then the library itself.
     (fixed-objects objects (load8 HEAP 0)) (moving-objects layouts (take 0))
     (store8 (fn 0) 8 (survivors (load8 p 0) (vals)))
     (fixed-objects 0 0) (moving-objects objects layouts)
     (state)))
-(closed (js-init open)
-  (store8 IS-JS 0 1)
-  (clear-bytes FIRST-STEP STEP-TABLE-BYTES)
-  (steps-start 0)
-  (store8 INDEX-ONLY 0 0)
-  (let (empty (new-layout 0 0 0))
-    (store8 ROOTS R-EMPTY empty)
-    (lang-roots 1 empty)
-    (if (not open)
-      (let (from (take 0) end (survivors from (vals)) at (pages FIRST-HEAP) start (+ at HALF-SPACE))
-        (take (- end from))
-        (fixed-objects from end)
-        (spaces! at SPACE-SIZE start start FIRST-BUDGET)))))
+(closed (build-both p)
+  (store8 IS-JS 0 0)
+  (let (lua (build-one p 0) lua-end (load8 (fn 0) 48) next (+ USER 40))
+    (store8 USER 8 lua) (store8 USER 16 lua-end)
+    (clear-bytes ROOTS (root-bytes))
+    (clear-bytes (+ OWN SPACE-SIZE) (* SPACE-SIZE 2))
+    (store8 IS-JS 0 1)
+    (let (js (build-one next 1) js-end (load8 (fn 0) 48))
+      (store8 USER 24 js) (store8 USER 32 js-end)
+      (store8 (fn 0) 56 lua) (store8 (fn 0) 48 lua-end)
+      (store8 IS-JS 0 0)
+      lua)))
 (def (c-text p) val (str-of p (c-source-length p)))
 ;; The main function of a chunk, number f.
 (rare (main-closure f) val (let (c (lua-closure f 1)) (do (store8 c (up-word 0) (loadv ROOTS R-GLOBALS)) c)))
