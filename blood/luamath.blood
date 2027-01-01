@@ -2,6 +2,8 @@ namespace quench
 
 fn VM.math_library(mut m: VM) -> V fails { Fault } {
     let lib = m.library(.Math)?
+    let (x,y) = m.fresh_seed()
+    m.random.seed(x,y)
     for entry in [("mininteger",V.Num(std.i64.MIN)),("maxinteger",V.Num(std.i64.MAX)),
                   ("pi",real(std.f64.PI)),("huge",real(std.f64.INFINITY))] {
         let key = intern(mut m.pool,entry.0)
@@ -74,6 +76,8 @@ fn VM.math_float(m: VM,id: u64,x: f64,b: V) -> V fails { Fault } {
 
 @overflow(wrap)
 fn VM.math_host(mut m: VM,id: u64,base: u64,count: u64) -> V fails { Fault } {
+    if m.pool.text(id) == "math.random" { return m.math_random(base,count)? }
+    if m.pool.text(id) == "math.randomseed" { return m.math_randomseed(base,count)? }
     if count == 0 { fail Fault { message: "value expected" } }
     let a = m.stack[base]
     let b = if count > 1 { m.stack[base+1] } else { V.Nil }
@@ -102,4 +106,81 @@ fn VM.math_host(mut m: VM,id: u64,base: u64,count: u64) -> V fails { Fault } {
         },
         _ => m.math_float(id,m.lua_float(a)?,b)?
     }
+}
+
+// Lua 5.4 uses xoshiro256** with a 128-bit seed and 16 warm-up steps.
+struct LuaRandom { a: u64 = 0, b: u64 = 0, c: u64 = 0, d: u64 = 0 }
+
+@overflow(wrap)
+fn LuaRandom.next(mut state: LuaRandom) -> u64 {
+    let product = state.b*5
+    let result = ((product << 7) | (product >> 57))*9
+    let shifted = state.b << 17
+    state.c ^= state.a
+    state.d ^= state.b
+    state.b ^= state.c
+    state.a ^= state.d
+    state.c ^= shifted
+    state.d = (state.d << 45) | (state.d >> 19)
+    result
+}
+
+fn LuaRandom.seed(mut state: LuaRandom,x: i64,y: i64) {
+    state = LuaRandom { a: x.to_u64(),b: 0xff,c: y.to_u64() }
+    for _ in 0..16 { let _ = state.next() }
+}
+
+// Only the host reads the clock. Explicit guest seeds never rewind
+// the source of fresh pairs used by zero-argument randomseed.
+fn Program.clock_seed(p: Program) -> u64 needs { std.sys.Clock } {
+    if !p.js && p.required & roots(.Math) != 0 {
+        return std.sys.Clock.now()
+    }
+    0
+}
+
+fn VM.fresh_seed(mut m: VM) -> (i64,i64) {
+    let x = m.seed_stream.next()
+    (x.to_i64(),m.seed_stream.next().to_i64())
+}
+
+fn VM.math_randomseed(mut m: VM,base: u64,count: u64) -> V fails { Fault } {
+    let (x,y) = if count == 0 { m.fresh_seed() } else {
+        let first = m.lua_integer(m.stack[base])?
+        let second = if count > 1 && m.stack[base+1] != .Nil { m.lua_integer(m.stack[base+1])? } else { 0 }
+        (first,second)
+    }
+    m.random.seed(x,y)
+    m.stack.push(.Num(x))
+    m.stack.push(.Num(y))
+    .Results(2)
+}
+
+// Keep the smallest low-bit mask covering the interval, rejecting the
+// excess values. Unsigned subtraction covers even the full signed domain.
+@overflow(wrap)
+fn LuaRandom.interval(mut state: LuaRandom,first: u64,low: i64,high: i64) -> V fails { Fault } {
+    if low > high { fail Fault { message: "interval is empty" } }
+    let width = high.to_u64()-low.to_u64()
+    if width == 0 { return .Num(low) }
+    let mask = std.u64.MAX >> width.leading_zeros()
+    let offset = first & mask
+    while offset > width { offset = state.next() & mask }
+    .Num((low.to_u64()+offset).to_i64())
+}
+
+const LUA_FLOAT_BITS: u64 = 53
+
+fn VM.math_random(mut m: VM,base: u64,count: u64) -> V fails { Fault } {
+    // Lua consumes this draw even when argument validation fails.
+    let draw = m.random.next()
+    if count == 0 { return real((draw >> (64-LUA_FLOAT_BITS)).to_f64()/(1u64 << LUA_FLOAT_BITS).to_f64()) }
+    if count > 2 { fail Fault { message: "wrong number of arguments" } }
+    let first = m.lua_integer(m.stack[base])?
+    if count == 1 {
+        if first == 0 { return .Num(draw.to_i64()) }
+        return m.random.interval(draw,1,first)?
+    }
+    let high = m.lua_integer(m.stack[base+1])?
+    m.random.interval(draw,first,high)?
 }

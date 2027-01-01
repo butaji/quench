@@ -1,0 +1,22 @@
+namespace quench
+
+test "debug getinfo observes call site names and stack levels" {
+    provide { Native, std.Unsafe } {
+        let src = "local function F(a,...) local d = debug.getinfo(1) print(d.name,d.namewhat,d.func==F,d.nparams,d.isvararg,d.what,d.currentline) end\nlocal alias=F alias() local t={x=F} t:x() print(debug.getinfo(1,'S').what,debug.getinfo(3)==nil)"
+        for planned in [false,true] {
+            assert evaluate(src,false,planned,planned)? == "alias\tlocal\ttrue\t1\ttrue\tLua\t1\nx\tmethod\ttrue\t1\ttrue\tLua\t1\nmain\ttrue\n"
+        }
+    }
+}
+
+test "debug getinfo distinguishes Lua and native tail calls" {
+    provide { Native, std.Unsafe } {
+        let src = "local d=require'debug' local function info() return d.getinfo(1,'nt') end local function pass() return info() end local t=pass() local f=d.getinfo(info,'uf') print(t.istailcall,t.name,f.func==info,f.nups,f.what) print((pcall(d.getinfo,1,'x')),d.getinfo(0,'S').what)"
+        assert evaluate(src,false,true)? == "true\tnil\ttrue\t1\tnil\nfalse\tC\n"
+    }
+}
+
+test "shadowed library bindings need no call site metadata" {
+    let p = compile("local function require() end require()",false)?
+    for op in p.code { assert !(op is .Site(_)) }
+}

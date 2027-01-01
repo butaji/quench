@@ -23,7 +23,7 @@ test "one self-applied classifier accepts distinct static languages" {
 }
 
 test "staged registry agrees with the declaration for each guest and every dependency" {
-    for root in [Roots.Environment,Roots.Prototypes,Roots.Loader,Roots.Libraries,Roots.Strings] {
+    for root in ROOTS {
         assert roots(root) == root_mask(root)
     }
     for js in [true,false] {

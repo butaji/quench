@@ -16,17 +16,16 @@ enum Keep { Neither, Receiver, Value }
 
 @derive(Copy, Show)
 enum Op {
-    Planned(u64), Named(Slot,u64), ReadInto(Slot,u64,u64), Test(Slot,bool,u64), Bound(Slot,u64), Field(u64,bool), Put(u64,Keep),
+    Site(CallSite), Planned(u64), Named(Slot,u64), ReadInto(Slot,u64,u64), Test(Slot,bool,u64), Bound(Slot,u64), Field(u64,bool), Put(u64,Keep),
     Regex(u64), Delete, Has, Instance, Global(u64), Publish(u64), Post(bool), Positive, Keys, Args, Vararg(u64), Spread(u64), Append, SetKeep,
     Protect(u64,u64), Finally(u64,u64), Attempt(u64), EndTry, TypeOf, Date, Array, Literal(u64), Pair, Construct, Finish, Throw, Push(V), Load(Slot), Store(Slot), Table, Get, Set, Method, Dup, Drop,
     Fresh(u64), Recursive(u64,u64), Make(u64), Tail(u64), Call(u64,Sink), Many(u64,u64), ReturnMany(u64), Ret, Calc(Binary), Not, Len, Negate, Complement,
     Escape(u64,u64), Jump(u64), Unless(u64), Short(bool,u64), Range(Slot)
 }
 
-struct Body { outer: u64 = 0, upvalues: Vec<Slot> = [], dynamic: bool = false, start: u64, size: u64 = 0, params: u64 = 0, captures: bool = false }
-struct Chunk { id: u64, result: V }
+struct Body { variadic: bool = false, first_line: u64 = 0, last_line: u64 = 0, outer: u64 = 0, upvalues: Vec<Slot> = [], dynamic: bool = false, start: u64, size: u64 = 0, params: u64 = 0, captures: bool = false }
 struct Program {
-    chunks: Vec<Chunk> = [],
+    chunks: Map<u64,V> = Map.new<u64,V>(),
     required: u64 = 0,
     scans: Vec<Scan> = [], traces: Vec<Trace> = [],
     code: Vec<Op> = [], bodies: Vec<Body> = [], strings: Pool = Pool {}, js: bool
@@ -64,7 +63,16 @@ fn Pool.join(mut pool: Pool,left: u64,right: u64) -> V {
 
 fn render(strings: Pool, v: V,js: bool = false) -> str {
     match v {
-        .Float(bits) => "${std.f64.from_bits(bits)}",
+        .Float(bits) => {
+            let n = std.f64.from_bits(bits)
+            if js {
+                if n != n { return "NaN" }
+                if n == std.f64.INFINITY { return "Infinity" }
+                if n == -std.f64.INFINITY { return "-Infinity" }
+                if n == 0.0 { return "0" }
+            }
+            "$n"
+        },
         .Text(i) => strings.text(i).to_owned(), .Num(n) => "$n", .Bool(b) => "$b",
         .Nil => if js { "undefined" } else { "nil" }, .Null => "null", _ => "$v"
     }
@@ -72,7 +80,7 @@ fn render(strings: Pool, v: V,js: bool = false) -> str {
 
 fn truth(v: V, js: bool, strings: Pool) -> bool {
     match v {
-        .Float(bits) => !js || std.f64.from_bits(bits) != 0.0,
+        .Float(bits) => { let x = std.f64.from_bits(bits); !js || (x != 0.0 && x == x) },
         .Nil | .Null => false, .Bool(b) => b, .Num(n) => !js || n != 0,
         .Text(i) => !js || !strings.text(i).is_empty(), _ => true
     }
@@ -95,9 +103,14 @@ fn integer_op(op: Binary,x: i64,y: i64) -> i64 {
 
 @overflow(wrap)
 fn quotient(op: Binary,x: i64,y: i64,js: bool) -> V fails { Fault } {
-    if y == 0 { fail Fault { message: if op == .Mod { "attempt to perform 'n%0'" } else { "attempt to divide by zero" } } }
-    if y == -1 { return .Num(if op == .Mod { 0 } else { -x }) }
-    let r = x % y
+    if y == 0 {
+        if js && op == .Mod { return real(x.to_f64() % y.to_f64()) }
+        fail Fault { message: if op == .Mod { "attempt to perform 'n%0'" } else { "attempt to divide by zero" } }
+    }
+    if y == -1 && op != .Mod { return .Num(-x) }
+    let r = if y == -1 { 0i64 } else { x % y }
+    // Only a negative exact multiple needs a signed result.
+    if js && op == .Mod && x < 0 && r == 0 { return real(-0.0) }
     let adjust = !js && r != 0 && (r < 0) != (y < 0)
     if op == .Mod { return .Num(if adjust { r+y } else { r }) }
     .Num(x/y - (if adjust { 1 } else { 0 }))
@@ -167,7 +180,7 @@ fn floating(op: Binary, x: f64, y: f64,js: bool = true) -> V fails { Fault } {
         .Pow => real(std.f64.pow(x,y)),
         .FloorDiv => real(std.f64.floor(x/y)),
         .Mod => {
-            let r = x-std.f64.trunc(x/y)*y
+            let r = x % y
             real(if !js && r != 0.0 && (r < 0.0) != (y < 0.0) { r+y } else { r })
         },
         .Add => real(x+y), .Sub => real(x-y), .Mul => real(x*y), .Div => real(x/y),

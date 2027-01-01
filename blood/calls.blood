@@ -15,7 +15,7 @@ fn call_raw(mut m: VM,mut p: Program,count: u64) -> V needs { Native, std.Unsafe
             continue
         }
         chain = 0
-        let result = try invoke_raw(mut m,mut p,argc)
+        let result = if m.calls.is_empty() { try invoke_raw(mut m,mut p,argc) } else { try debug_invoke(mut m,mut p,argc) }
         if result is .Ok(.Tail(n)) {
             let first = m.stack.len()-n-1
             for i in 0..n+1 { m.stack[base+i] = m.stack[first+i] }

@@ -11,6 +11,7 @@ fn literal(v: V) -> str {
 
 fn instruction(op: Op) -> str {
     match op {
+        .Site(site) => "Op.Site($site)",
         .Vararg(i) => "Op.Vararg($i)", .Spread(i) => "Op.Spread($i)",
         .Global(i) => "Op.Global($i)", .Publish(i) => "Op.Publish($i)", .Post(b) => "Op.Post($b)",
         .Put(k,keep) => "Op.Put($k,$keep)",
@@ -123,7 +124,7 @@ fn print_run(p: Program) -> str {
     if p.can_load() {
         dispatch.push("if m.frames[frame].dynamic { return interpret(mut m,mut p,frame,start)? }\n")
     } else {
-        source.push("fn append_chunk(mut p: Program,mut pool: Pool,id: u64) { assert false }\n")
+        source.push("fn append_chunk(mut p: Program,mut pool: Pool,id: u64) -> V { assert false; .Nil }\n")
     }
     dispatch.push("match start {\n")
     for b in p.bodies {
@@ -140,10 +141,12 @@ fn escape(t: str) -> str {
 fn print_main(p: Program) -> str {
     let s = "pub fn main() fails { Fault, std.sys.IoError } {\nprovide { std.sys.Host, std.Unsafe, Native } {\nlet p = Program { js: ${p.js}, required: ${p.required} }\n"
     for b in p.bodies {
-        s.push("p.bodies.push(Body { start: ${b.start}, size: ${b.size}, params: ${b.params}, captures: ${b.captures} })\n")
+        s.push("p.bodies.push(Body { start: ${b.start}, size: ${b.size}, params: ${b.params}, variadic: ${b.variadic}, first_line: ${b.first_line}, last_line: ${b.last_line}, captures: ${b.captures} })\n")
         for slot in b.upvalues { s.push("p.bodies[p.bodies.len()-1].upvalues.push($slot)\n") }
     }
-    for c in p.chunks { s.push("p.chunks.push(Chunk { id: ${c.id}, result: ${literal(c.result)} })\n") }
+    for i in 0..p.chunks.len() {
+        s.push("p.chunks.insert(${p.chunks.keys_view()[i]},${literal(p.chunks.values_view()[i])})\n")
+    }
     for values in p.strings.arrays {
         s.push("p.strings.arrays.push([")
         for v in values { s.push("${literal(v)},") }
@@ -156,6 +159,6 @@ fn print_main(p: Program) -> str {
             s.push("] { let _ = p.strings.ids.ensure_str(t.0,t.1) }\n")
         }
     }
-    s.push("let m = init(mut p,std.os.args(),0)?\nlet _ = run(mut m,mut p,0,0)?\nm.write_output()?\n}\n}\n")
+    s.push("let seed = p.clock_seed()\nlet m = init(mut p,std.os.args(),0,false,seed)?\nlet _ = run(mut m,mut p,0,0)?\nm.write_output()?\n}\n}\n")
     s
 }

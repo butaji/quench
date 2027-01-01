@@ -78,6 +78,8 @@ fn Table.backing(t: Table) -> u64 {
 }
 struct Frame { body: u32 = 0, snapshot: u64 = 0, renewable: bool = false, exposed: bool = false, dynamic: bool = false, base: u64 = 0, count: u64 = 0, active: bool = true, parent: u64, locals: Vec<V> }
 struct VM {
+    calls: Vec<DebugFrame> = [], site: CallSite = CallSite {},
+    random: LuaRandom = LuaRandom {}, seed_stream: std.rand.Rng = std.rand.seeded(0),
     string_generation: u64 = 0,
     joins: Map<Upvalue,Address> = Map.new<Upvalue,Address>(),
     protected_depth: u64 = 0,
@@ -250,6 +252,7 @@ fn VM.step(mut m: VM,mut p: Program,op: Op,frame: u64) needs { Native, std.Unsaf
             m.assign_key(mut p,obj,.Text(k),value,true)?
             if keep is .Value { m.stack.push(value) }
         },
+        .Site(site) => m.site = site,
         .Get => m.property(mut p,false)?,
         .Method => m.property(mut p,true)?,
         .Set => { let v = m.pop(); let k = m.pop(); let t = m.pop(); m.assign_key(mut p,t,k,v)? },
@@ -346,6 +349,7 @@ fn invoke_raw(mut m: VM, mut p: Program, count: u64) -> V needs { Native, std.Un
         if result is .Ok(v) { value = v }
         if !p.bodies[id].captures { m.vacant.push(frame) }
     } else if callee is .Host(id) {
+        if !m.js && m.pool.text(id) == "getinfo" { return m.get_info(p,base+1,count)? }
         if !m.js && m.pool.text(id) == "upvalueid" { return m.debug_cell(p,base+1,count,false)? }
         if !m.js && m.pool.text(id) == "upvaluejoin" { return m.debug_cell(p,base+1,count,true)? }
         if !m.js && m.pool.text(id) == "gsub" { return lua_gsub(mut m,mut p,base+1,count)? }

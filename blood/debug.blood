@@ -64,3 +64,110 @@ fn VM.debug_cell(mut m: VM,p: Program,base: u64,count: u64,join: bool) -> V fail
     let a = m.resolve_cell(m.captured(x.function,x.slot))
     .Identity(a.frame.to_u32(),a.index.to_u32())
 }
+
+@derive(Copy,Show)
+enum Origin { Unknown, Local, Upvalue, Global, Method, Field, Tail }
+@derive(Copy,Show)
+struct CallSite { name: u32 = 0, origin: Origin = .Unknown, line: u32 = 0 }
+@derive(Copy)
+struct DebugFrame { function: V, site: CallSite = CallSite {} }
+
+// A Lua tail transfer replaces its frame. A native target instead runs
+// inside the returning Lua frame, which remains visible to getinfo.
+fn debug_invoke(mut m: VM,mut p: Program,count: u64) -> V needs { Native, std.Unsafe } fails { Fault } {
+    let function = m.stack[m.stack.len()-count-1]
+    m.calls.push(DebugFrame { function,site: m.site })
+    m.site = CallSite {}
+    let result = try invoke_raw(mut m,mut p,count)
+    if result is .Ok(.Tail(n)) {
+        if m.stack[m.stack.len()-n-1] is .Host(_) | .Matcher(_) {
+            result = try call_raw(mut m,mut p,n)
+        } else { m.site = CallSite { origin: .Tail } }
+    }
+    let _ = try m.calls.pop()
+    if result is .Err(e) { fail e.clone() }
+    result.ok() ?? .Nil
+}
+
+fn VM.info_field(mut m: VM,table: V,key: str,value: V) fails { Fault } {
+    let k = intern(mut m.pool,key)
+    m.set(table,k,value)?
+}
+
+fn VM.info_text(mut m: VM,table: V,key: str,text: str) fails { Fault } {
+    let v = intern(mut m.pool,text)
+    m.info_field(table,key,v)?
+}
+
+fn VM.info_signature(mut m: VM,p: Program,t: V,f: V) fails { Fault } {
+    let params: u64 = 0
+    let variadic = true
+    let ups: u64 = if f is .Matcher(_) { 3 } else { 0 }
+    if f is .Closure(id,_) {
+        params = p.bodies[id].params
+        variadic = p.bodies[id].variadic
+        ups = p.bodies[id].upvalues.len()
+    }
+    m.info_field(t,"nparams",.Num(params.to_i64()))?
+    m.info_field(t,"isvararg",.Bool(variadic))?
+    m.info_field(t,"nups",.Num(ups.to_i64()))?
+}
+
+fn VM.info_source(mut m: VM,p: Program,t: V,f: V) fails { Fault } {
+    let first: i64 = -1
+    let last: i64 = -1
+    if f is .Closure(id,_) {
+        first = p.bodies[id].first_line.to_i64()
+        last = p.bodies[id].last_line.to_i64()
+        m.info_text(t,"what",if first == 0 { "main" } else { "Lua" })?
+    } else {
+        m.info_text(t,"what","C")?
+        m.info_text(t,"source","=[C]")?
+        m.info_text(t,"short_src","[C]")?
+    }
+    m.info_field(t,"linedefined",.Num(first))?
+    m.info_field(t,"lastlinedefined",.Num(last))?
+}
+
+fn Origin.namewhat(o: Origin) -> str {
+    match o {
+        .Local => "local", .Upvalue => "upvalue", .Global => "global",
+        .Method => "method", .Field => "field", _ => ""
+    }
+}
+
+fn VM.get_info(mut m: VM,p: Program,base: u64,count: u64) -> V fails { Fault } {
+    if count == 0 { fail Fault { message: "function or level expected" } }
+    let f = m.stack[base]
+    let frame = DebugFrame { function: f }
+    let line: i64 = -1
+    if !(f is .Closure(_,_) | .Host(_) | .Matcher(_)) {
+        let level = m.lua_integer(f)?
+        if level < 0 || level.to_u64() >= m.calls.len() { return .Nil }
+        let i = m.calls.len()-1-level.to_u64()
+        frame = m.calls[i]
+        if frame.function is .Closure(_,_) && i+1 < m.calls.len() { line = m.calls[i+1].site.line.to_i64() }
+    }
+    let options = if count > 1 { m.stack[base+1] } else { V.Nil }
+    let what = if options == .Nil { "flnSrtu" } else { render(m.pool,options) }
+    for i in 0..what.len() {
+        if what.byte(i) >= 128 || !"flnSrtuL".contains(what[i..i+1]) { fail Fault { message: "invalid option" } }
+    }
+    m.collect_if_needed()
+    let t = m.table()
+    if what.contains("n") {
+        let kind = frame.site.origin.namewhat()
+        if !kind.is_empty() { m.info_field(t,"name",.Text(frame.site.name.to_u64()))? }
+        m.info_text(t,"namewhat",kind)?
+    }
+    if what.contains("f") { m.info_field(t,"func",frame.function)? }
+    if what.contains("t") { m.info_field(t,"istailcall",.Bool(frame.site.origin is .Tail))? }
+    if what.contains("l") { m.info_field(t,"currentline",.Num(line))? }
+    if what.contains("u") { m.info_signature(p,t,frame.function)? }
+    if what.contains("S") { m.info_source(p,t,frame.function)? }
+    if what.contains("r") {
+        m.info_field(t,"ftransfer",.Num(0))?
+        m.info_field(t,"ntransfer",.Num(0))?
+    }
+    t
+}

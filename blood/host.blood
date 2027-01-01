@@ -92,8 +92,8 @@ fn VM.host(mut m: VM, id: u64, base: u64, count: u64) -> V fails { Fault } {
     }
 }
 
-fn init(mut p: Program, args: Vec<str>, offset: u64, jit: bool = false) -> VM fails { Fault } {
-    let m = VM { pool: std.mem.replace<Pool>(mut p.strings,Pool {}), js: p.js }
+fn init(mut p: Program, args: Vec<str>, offset: u64, jit: bool = false, seed: u64 = 0) -> VM fails { Fault } {
+    let m = VM { seed_stream: std.rand.seeded(seed), pool: std.mem.replace<Pool>(mut p.strings,Pool {}), js: p.js }
     m.tier.enabled = jit && !p.traces.is_empty()
     m.layouts.push(Layout {})
     m.static_names = m.pool.ids.len()
@@ -153,7 +153,7 @@ fn init(mut p: Program, args: Vec<str>, offset: u64, jit: bool = false) -> VM fa
                 obj
             },
             "_G" => m.table(),
-            "debug" => m.library(.Debug)?,
+            "debug" => { m.calls.push(DebugFrame { function: .Closure(0,0) }); m.library(.Debug)? },
             "string" => m.string_library()?,
             "utf8" => m.utf8_library()?,
             "table" => m.library(.Table)?,
@@ -192,12 +192,12 @@ enum Library { JsString, Debug, Table, JsMath, Bit, Math, Utf8, String }
 fn Library.methods(lib: Library) -> Vec<str> {
     match lib {
         .JsString => ["fromCharCode"],
-        .Debug => ["upvalueid","upvaluejoin"],
+        .Debug => ["getinfo","upvalueid","upvaluejoin"],
         .Table => ["pack","unpack","concat","insert","remove"],
         .JsMath => ["log","pow","sqrt","abs","max","min","floor"],
         .Bit => ["band","bxor","rshift","lshift"],
         .Math => ["abs","acos","asin","atan","ceil","cos","deg","exp","floor","fmod","log","max",
-                 "min","modf","rad","sin","sqrt","tan","tointeger","type","ult"],
+                 "min","modf","rad","random","randomseed","sin","sqrt","tan","tointeger","type","ult"],
         .Utf8 => ["char","codepoint","codes","len","offset"],
         .String => ["pack","unpack","packsize","upper","lower","gmatch","gsub","find","match","char","byte","sub","rep","reverse","len","format"]
     }
@@ -289,10 +289,10 @@ fn VM.loaded(mut m: VM,mut p: Program,base: u64,count: u64) -> V needs { Native,
             return m.load_error(end,message)
         }
     }
-    let i: u64 = 0
-    while i < p.chunks.len() && p.chunks[i].id != id { i += 1 }
-    if i == p.chunks.len() { append_chunk(mut p,mut m.pool,id) }
-    let result = p.chunks[i].result
+    let result = match p.chunks.lookup(id) {
+        .Some(cached) => cached,
+        .None => append_chunk(mut p,mut m.pool,id)
+    }
     let .Closure(body,_) = result else { return m.load_error(end,result) }
     // Share code, never the lexical cell that holds this closure's _ENV.
     let env = if count >= 4 { m.stack[base+3] } else { m.frames[0].locals[ENV_SLOT] }
@@ -314,7 +314,8 @@ fn VM.require_library(m: VM,key: V) -> V fails { Fault } {
 }
 
 @derive(Copy, Eq, Show)
-enum Roots { Environment, Prototypes, Loader, Libraries, Strings }
+enum Roots { Environment, Prototypes, Loader, Libraries, Strings, Math, Debug }
+const ROOTS: [Roots;7] = [.Environment,.Prototypes,.Loader,.Libraries,.Strings,.Math,.Debug]
 
 fn root_mask(root: Roots) -> u64 {
     let mask: u64 = 0
@@ -325,7 +326,7 @@ fn root_mask(root: Roots) -> u64 {
             .Prototypes => name == "Object" || name == "Array" || name == "String",
             .Loader => name == "load",
             .Libraries => name == "utf8" || name == "debug" || name == "string" || name == "math" || name == "table" || name == "io",
-            .Strings => name == "string"
+            .Math => name == "math", .Debug => name == "debug", .Strings => name == "string"
         }
         if include { mask |= 1u64 << i }
     }

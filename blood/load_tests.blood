@@ -28,3 +28,17 @@ test "load readers share syntax with strings and isolate the environment per cal
         }
     }
 }
+
+test "load indexes success and error by source identity without sharing environments" {
+    let p = compile("load('return x') load('return x') load(')') load(')')",false)?
+    assert p.chunks.len() == 2
+    provide { Native, std.Unsafe } {
+        let src = "local f=load for i=1,300 do local s='return x+'..i local a=f(s,nil,nil,{x=7}) local b=f(s,nil,nil,{x=9}) assert(a() == i+7 and b() == i+9 and a~=b) end print('ok')"
+        assert evaluate(src,false,true)? == "ok\n"
+    }
+}
+
+test "a lexical load binding cannot enable chunk compilation" {
+    let p = compile("local function load(x) return x end return load('return 1')",false)?
+    assert !p.can_load() && p.chunks.is_empty()
+}

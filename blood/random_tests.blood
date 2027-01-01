@@ -1,0 +1,27 @@
+namespace quench
+
+test "Lua seeded xoshiro draws use high bits for floats and reject excess interval values" {
+    provide { Native, std.Unsafe } {
+        let src = "local r=math.random print(math.randomseed(1007)) print(r(0),math.tointeger(r()*2^53),r(6),r(-17,15),r(math.mininteger,math.maxinteger),r(math.mininteger,0)) assert(not pcall(r,-1)) print(r(0))"
+        for planned in [false,true] {
+            assert evaluate(src,false,planned,planned)? == "1007\t0\n8822622750169614806\t6634102293313292\t3\t-17\t-2568801631508699351\t-677403741011985088\n-5582196474830243429\n"
+        }
+    }
+}
+
+test "Lua randomseed returns both replayable seed words and accepts a nil second argument" {
+    provide { Native, std.Unsafe } {
+        let src = "local s,r=math.randomseed,math.random local x,y=s() local a,b=r(0),r() s(x,y) print(a==r(0),b==r()) print(s(-12,345)) print(r(0)) s('1007',nil) print(r(0)) s(math.mininteger,math.maxinteger) print(r(0))"
+        assert evaluate(src,false,true)? == "true\ttrue\n-12\t345\n-7321349279851183130\n8822622750169614806\n4931236310698186802\n"
+    }
+}
+
+test "Lua random handles singleton ranges and rejects invalid intervals and arguments" {
+    provide { Native, std.Unsafe } {
+        let src = "local r=math.random print(r(1),r(0,0),r(-8,-8),r(math.mininteger,math.mininteger))"
+        assert evaluate(src,false,false)? == "1\t0\t-8\t-9223372036854775808\n"
+        for bad in ["math.random(1,2,3)","math.random(0,-1)","math.random(1.5)","math.randomseed(nil)","math.randomseed(3,0.5)"] {
+            assert (try evaluate(bad,false,true)).is_err()
+        }
+    }
+}

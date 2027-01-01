@@ -2,11 +2,12 @@ namespace quench
 
 struct Binding { captured: bool = false, declaration: Option<u64> = .None, attribute: Attribute = .Mutable, start: u64 = 0, name: str, level: u64, index: u64 }
 struct Parser {
+    debugging: bool = false, line_start: u64 = 0, line_number: u64 = 1,
     labels: Vec<Label> = [], jumps: Vec<Label> = [],
     globals: Map<str,u64> = Map.new<str,u64>(),
     skip: Map<u64,u64> = Map.new<u64,u64>(), breaks: Vec<u64> = [], continues: Vec<u64> = [],
     source: str, words: Vec<Token>, at: u64 = 0, p: Program, names: Vec<Binding> = [],
-    environment: bool = false, expandable: bool = false, variadic: bool = true, handlers: u64 = 0, level: u64 = 0, body: u64 = 0, line_offset: u64 = 0
+    environment: bool = false, expandable: bool = false, handlers: u64 = 0, level: u64 = 0, body: u64 = 0, line_offset: u64 = 0
 }
 
 fn Parser.word(r: Parser,i: u64) -> view str { r.words[i].text(r.source) }
@@ -156,7 +157,7 @@ fn Parser.key(mut r: Parser, name: str) {
     r.emit(.Push(v))
 }
 fn Parser.varargs(mut r: Parser) -> u64 fails { Fault } {
-    if !r.variadic { fail Fault { message: "cannot use ... outside a vararg function" } }
+    if !r.p.bodies[r.body].variadic { fail Fault { message: "cannot use ... outside a vararg function" } }
     if r.body == 0 { r.p.required |= CHUNK_ARGS }
     r.p.bodies[r.body].params
 }
@@ -253,6 +254,8 @@ fn Parser.suffix(mut r: Parser) fails { Fault } {
     }
 }
 fn Parser.args(mut r: Parser, base: u64) fails { Fault } {
+    let site = if r.debugging { r.call_site() } else { CallSite {} }
+    let open = false
     let count = base
     if quoted(r.peek()) || (!r.p.js && r.peek() == "{") { r.atom()?; count += 1 }
     else {
@@ -264,8 +267,37 @@ fn Parser.args(mut r: Parser, base: u64) fails { Fault } {
                 if !r.eat(",") { break }
             }
             r.need(")")?
-            if r.expand(0) { r.emit(.Many(count,1)); return }
+            open = r.expand(0)
         }
     }
-    r.emit(.Call(count,.Stack))
+    if r.debugging { r.emit(.Site(site)) }
+    r.emit(if open { .Many(count,1) } else { .Call(count,.Stack) })
+}
+
+// Call sites are captured before parsing the arguments, while their
+// producer and lexical bindings are still visible.
+fn Parser.call_site(mut r: Parser) -> CallSite {
+    let line = r.source_line().to_u32()
+    let i = r.p.code.len()-1
+    let op = r.p.code[i]
+    if op is .Load(slot) {
+        let origin = Origin.Global
+        let word = ""
+        for b in r.names {
+            if b.index == slot.index && b.level+slot.depth == r.level {
+                origin = if slot.depth == 0 { .Local } else { .Upvalue }
+                word = b.name.clone()
+                break
+            }
+        }
+        if origin is .Global { word = r.word(r.at-1).to_owned() }
+        let .Text(id) = intern(mut r.p.strings,word) else { assert false; return CallSite {} }
+        return CallSite { line,name: id.to_u32(),origin }
+    }
+    if op is .Get | .Method && r.p.code[i-1] is .Push(.Text(id)) {
+        let global = i >= 2 && r.p.code[i-2] is .Load(s) && s.index == ENV_SLOT && s.depth == r.level
+        let origin = if op is .Method { Origin.Method } else if global { Origin.Global } else { Origin.Field }
+        return CallSite { line,name: id.to_u32(),origin }
+    }
+    CallSite { line }
 }

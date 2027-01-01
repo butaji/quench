@@ -167,7 +167,7 @@ fn registry_source() -> str {
     let language = Interpreter { term: a.classifier() }
     let compiler = a.compiler_for(language)
     let out = "fn roots(root: Roots) -> u64 {\nmatch root {\n"
-    for root in [Roots.Environment,Roots.Prototypes,Roots.Loader,Roots.Libraries,Roots.Strings] {
+    for root in ROOTS {
         out.push("$root => ${root_mask(root)},\n")
     }
     out.push("}\n}\nfn builtin_slot(name: str,js: bool) -> Option<(u64,u64)> {\nif js {\n")

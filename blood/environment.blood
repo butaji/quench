@@ -5,6 +5,7 @@ fn Parser.environment_scan(mut r: Parser) {
     for word in r.words {
         let name = word.text(r.source)
         if r.environment || name == "_G" || name == "_ENV" {
+            r.debugging = true
             r.environment = true
             r.p.required |= roots(.Environment)
             return
@@ -40,54 +41,52 @@ fn Parser.reference(mut r: Parser,name: str) fails { Fault } {
 // Literal chunks are ordinary variadic bodies. Compile them with only the
 // chunk scope visible and leave dispatch to the runtime identity of load.
 fn Parser.chunks(mut r: Parser) fails { Fault } {
-    let inputs = Vec.new<u64>()
     for i in 0..r.words.len()-1 {
         if r.word(i) != "load" { continue }
         let j = if r.word(i+1) == "(" { i+2 } else { i+1 }
         if !quoted(r.word(j)) { continue }
         let text = unquote(r.word(j))?
         let .Text(id) = intern(mut r.p.strings,text) else { continue }
-        if !inputs.contains(id) { inputs.push(id) }
+        if r.p.chunks.lookup(id).is_none() { let _ = r.cache_chunk(id,false) }
     }
-    for id in inputs { r.cache_chunk(id,false) }
 }
 
-fn Parser.cache_chunk(mut r: Parser,id: u64,dynamic: bool) {
+fn Parser.cache_chunk(mut r: Parser,id: u64,dynamic: bool) -> V {
     let source = "(...)\n${r.p.strings.text(id)}\nend"
     let start = r.p.code.len()
     let body = r.p.bodies.len()
     let result = try r.chunk(move source)
-    if result is .Err(e) {
+    let value = if result is .Err(e) {
         r.p.code.truncate(start)
         r.p.bodies.truncate(body)
-        let message = intern(mut r.p.strings,e.message)
-        r.p.chunks.push(Chunk { id, result: message })
-    } else {
-        r.p.chunks.push(Chunk { id, result: .Closure(body.to_u32(),0) })
-    }
+        intern(mut r.p.strings,e.message)
+    } else { V.Closure(body.to_u32(),0) }
+    r.p.chunks.insert(id,value)
     if dynamic {
         for i in body..r.p.bodies.len() { r.p.bodies[i].dynamic = true }
         r.p.bindings(start)
         let _ = r.p.mix(false,start)
     }
+    value
 }
 
-fn append_chunk(mut p: Program,mut pool: Pool,id: u64) {
+fn append_chunk(mut p: Program,mut pool: Pool,id: u64) -> V {
     let r = Parser { source: "", words: [], environment: true,
         p: std.mem.replace(mut p,Program { js: false }) }
     r.p.strings = std.mem.replace(mut pool,Pool {})
     let size = r.p.bodies[0].size
     r.p.bodies[0].size = BUILTINS.len()
-    r.cache_chunk(id,true)
+    let value = r.cache_chunk(id,true)
     r.p.bodies[0].size = size
     pool = std.mem.replace(mut r.p.strings,Pool {})
     p = move r.p
+    value
 }
 
 fn Parser.chunk(mut r: Parser,move source: str) fails { Fault } {
     let words = lex(source,false)?
     let child = Parser {
-        source: move source, words: move words, environment: r.environment, line_offset: 1,
+        source: move source, words: move words, debugging: true, environment: r.environment, line_offset: 1,
         names: r.names.clone(), globals: std.mem.replace(mut r.globals,Map.new<str,u64>()),
         p: std.mem.replace(mut r.p,Program { js: false })
     }

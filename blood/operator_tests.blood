@@ -74,3 +74,14 @@ test "table replacement calls index function on missing captures" {
         assert evaluate(src,false,false)? == "AB CD\t2\n"
     }
 }
+
+test "JS remainder preserves negative zero and NaN through folding and runtime calls" {
+    provide { Native, std.Unsafe } {
+        let src = "function f(x,y){var z=x%y;print(z);print(1/z);if(!z){print(1);}} var a=-44;var b=2;print(1/(a%b));f(a,b);f(a,0);f(-2.5,0.5);"
+        for jit in [false,true] {
+            assert evaluate(src,true,jit)? == "-Infinity\n0\n-Infinity\n1\nNaN\nNaN\n1\n0\n-Infinity\n1\n"
+            assert evaluate("var x=-44;print(x%5);print(1/(x%-1));",true,jit)? == "-4\n-Infinity\n"
+            assert evaluate("print(-44%2) print(pcall(function() return -44%0 end)==false)",false,jit)? == "0\ntrue\n"
+        }
+    }
+}

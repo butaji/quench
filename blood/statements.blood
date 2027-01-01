@@ -1,8 +1,6 @@
 namespace quench
 
 fn Parser.function(mut r: Parser, method: bool) fails { Fault } {
-    let variadic = r.variadic
-    r.variadic = false
     let saved = r.names.len()
     let loops = r.loop_state()
     let outer = r.body
@@ -11,13 +9,14 @@ fn Parser.function(mut r: Parser, method: bool) fails { Fault } {
     r.emit(.Jump(0))
     r.body = r.p.bodies.len()
     r.p.bodies.push(Body { start: skip+1,outer })
+    if r.debugging && r.at > 0 { r.p.bodies[r.body].first_line = r.source_line() }
     r.level += 1
     r.need("(")?
     if r.p.js { let _ = r.bind("this") }
     if method { let _ = r.bind("self") }
     if !r.eat(")") {
         while true {
-            if !r.p.js && r.eat("...") { r.variadic = true; break }
+            if !r.p.js && r.eat("...") { r.p.bodies[r.body].variadic = true; break }
             let name = r.take()?
             let _ = r.bind(name)
             if !r.eat(",") { break }
@@ -27,6 +26,7 @@ fn Parser.function(mut r: Parser, method: bool) fails { Fault } {
     r.p.bodies[r.body].params = r.names.len()-saved
     if r.p.js { r.need("{")?; r.hoist()? }
     r.block(false,true)?
+    if r.debugging && r.p.bodies[r.body].first_line != 0 { r.p.bodies[r.body].last_line = r.source_line() }
     r.need(if r.p.js { "}" } else { "end" })?
     if r.breaks.len() != loops.0 || r.continues.len() != loops.1 {
         fail Fault { message: "break or continue outside loop" }
@@ -34,7 +34,6 @@ fn Parser.function(mut r: Parser, method: bool) fails { Fault } {
     if r.p.js { r.emit(.Push(.Nil)); r.emit(.Ret) } else { r.emit(.ReturnMany(0)) }
     r.patch(skip)
     r.emit(.Make(r.body))
-    r.variadic = variadic
     r.body = outer
     r.level -= 1
     r.leave(saved)
@@ -201,11 +200,11 @@ fn compile(move source: str, js: bool, planned: bool = true) -> Program fails { 
     if !js { return compile_keys(lua_encode(source),false,planned)? }
     compile_keys(move source,true,planned)?
 }
-fn compile_keys(move source: str,js: bool,planned: bool,full: bool = false) -> Program fails { Fault } {
+fn compile_keys(move source: str,js: bool,planned: bool,full: bool = false,debugging: bool = false) -> Program fails { Fault } {
     let words = lex(source,js)?
     let code = Vec.with_capacity<Op>(words.len())
-    let r = Parser { environment: full, source: move source, words: move words, p: Program { js, code: move code } }
-    r.p.bodies.push(Body { start: 0,size: BUILTINS.len() })
+    let r = Parser { debugging,environment: full, source: move source, words: move words, p: Program { js, code: move code } }
+    r.p.bodies.push(Body { start: 0,variadic: !js,size: BUILTINS.len() })
     if js { r.p.required |= roots(.Prototypes) }
     if js { r.hoist()? } else { r.environment_scan() }
     r.block(false,true)?
@@ -213,10 +212,13 @@ fn compile_keys(move source: str,js: bool,planned: bool,full: bool = false) -> P
     if r.continues.len() != 0 || r.breaks.len() != 0 { fail Fault { message: "break outside while" } }
     r.emit(.Push(.Nil))
     r.emit(.Ret)
-    if !js && !r.environment && r.p.can_load() {
-        return compile_keys(move r.source,false,planned,true)?
+    let load = r.p.can_load()
+    if !js && !r.debugging {
+        if load || (r.p.required & roots(.Debug)) != 0 {
+            return compile_keys(move r.source,false,planned,load,true)?
+        }
     }
-    if !js { r.chunks()? }
+    if load { r.chunks()? }
     if r.p.code.len() > std.u32.MAX.to_u64() { fail Fault { message: "program too large" } }
     if !js { r.p.bindings(0) }
     r.p.normalize()
