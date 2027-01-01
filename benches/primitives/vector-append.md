@@ -229,3 +229,40 @@ gcc -O3 -std=c11 -fwrapv -march=x86-64-v3 -no-pie -D VECTOR_APPEND_ASM \
 
 The C control was compiled with the same flags without the macro and assembly
 file. The Callgrind slope is `(300-round total - 100-round total) / 200000`.
+
+## Two-way constant push ablation
+
+This disposable JS probe appends alternating known integers through the same
+`push` path, then reads every element. Save the source as
+`/tmp/vector-append-trick.js` and run
+`target/quench /tmp/vector-append-trick.js 1`; it prints `10500`. The timed
+probe matched in AOT, default, and no-JIT modes.
+
+```js
+var rounds = +scriptArgs[1];
+var sum = 0;
+for (var r = 0; r < rounds; ++r) {
+  var list = [];
+  for (var i = 0; i < 1000; ++i) {
+    if (i & 1) list.push(1); else list.push(2);
+  }
+  for (var j = 0; j < list.length; ++j) sum += list[j];
+}
+console.log(sum);
+```
+
+The source is a temporary probe, not a new benchmark or gate. On the `ec2af3d305`
+private build, the baseline and the guarded `split-val` extension had identical
+slopes: C 2.64, AOT 71.07, default 331.81, and no-JIT 461.38 instructions per
+append. The extension prevented differing known INT values from merging at an
+unbound split landing outside proving mode. It changed no measured work, so I
+rejected it. The ordinary `vector-append` baseline on that build was 11.65 C,
+69.56 AOT, 329.81 default, and 426.87 no-JIT instructions per append.
+
+I also tried using the previously checked `length` slot directly in
+`js-length-set`, skipping its `key-at?` revalidation after `push`'s raw element
+writes. On the ordinary probe that kept AOT at 69.56 but increased default and
+no-JIT from 329.81/426.87 to 333.81/430.87. More importantly, the slot hint
+was computed before the writes; raw writes, conversions, or collection can
+change the layout, so the earlier check does not prove that the slot is still
+valid. Keep the revalidation unless a stable-layout fact covers those effects.
