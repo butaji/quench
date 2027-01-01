@@ -1022,7 +1022,7 @@
 ;; which way it goes depends on the key read there, so the branch is taken at random). Both words can be read before the compare, as long as
 ;; the proving load's offset reaches the farther of the two: the object is at least that long, so none of them faults. The printer then makes no
 ;; jump: the compare sets the flags, and a conditional move picks the word. Any other test keeps its branch.
-(def (known-word? x base i k) (let (l (loaded-at x i)) (and (>= l 0) (= (row-a (its-row l)) base) (>= (row-b (its-row l)) k))))
+(def (known-word? x base i k) (let (l (loaded-at x i)) (and (>= l 0) (= (row-a (its-row l)) base) (or (= (choice-target?) 2) (>= (row-b (its-row l)) k)))))
 ;; The load of one arm, from row i to e (behind it): the load itself, or a load into a temporary that only the move behind it copies. Else -1.
 (def (choice-load i e)
   (let (r (its-row i))

@@ -1,0 +1,11 @@
+Pinned source: 937a08bbe3b10af247e8ee177476d4c1ee99e56d
+Pinned Quench SHA-256: 9a6d0a2dabf0fa6053cec4754b19ec3b9da34389ef6643ec1c9b17ca6c14f627
+Pinned Quench size: 4,870,144 bytes
+Pinned QX SHA-256: f323b0ff89d6ba9c33d350b11bea5b0d2b5cb202810c277890f876378a7e81ca
+Lua 5.5.0: /tmp/quench-runtimes/lua-5.5.0/src/lua
+LuaJIT: 2.1.1737090214, /tmp/quench-runtimes/luajit/usr/bin/luajit
+Lua C++ references: /tmp/quench-runtimes/awfy-cpp-validation-final
+Lua protocol: CPU 1, nice 10, 15 starts and 3 runs per workload/mode, one bounded 58-second command per row
+JavaScript: Node v26.15.1, QuickJS reference bundle, Bun 1.5.0
+JavaScript reference paths: /tmp/js-runtimes-9bf7, native references: /tmp/board-d13 and /tmp/deltablue-native-{dynamic,static}
+JavaScript protocol: CPU 4, 3 runs per workload, one bounded 58-second command per row
