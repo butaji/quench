@@ -6,8 +6,6 @@
   (let (r (catch reader source) p (load8 DECODED 0))
     (if p (do (sys 11 p (load8 DECODED 8)) (store8 DECODED 0 0))) r))
 (def (parse-file (source val)) val (int-word (parse (load8 source 0) (load8 source 8))))
-;; What only reads programs lies apart, beside what only compiles them (qx/reach.qc). A program is read once, before it runs: then the system may have those
-;; pages back. Image writers without such a part leave its place and size 0.
 ;; Return the entry number or zero if the file could not be opened. Release the mapping even on a syntax error.
 (closed (file-parsed (name val))
   (let (fd (sys 2 (+ (int (path-of name)) BYTES) 0 0))
@@ -22,6 +20,7 @@
                   (store8 (+ buf got) 0 0)
                   (store8 ROOTS R-CHUNK name) (store8 source 0 buf) (store8 source 8 got)
                   (let (r (read-chunk parse-file (val source)))
+                    (sys 28 (load8 (fn 1) 48) (load8 (fn 1) 56) 4)
                     (if (int? r) (int48 r) (throw r))))))
             (let (p (sys 9 0 (+ n 8) 1 2 fd 0))
               (sys 3 fd)
@@ -30,7 +29,7 @@
                   (store8 ROOTS R-CHUNK name) (store8 source 0 p) (store8 source 8 n)
                   (let (r (read-chunk parse-file (val source)))
                     (sys 11 p (+ n 8))
-                    (sys 28 (load8 (fn 1) 48) (load8 (fn 1) 56) 4)
+                    (apart-away)
                     (if (int? r) (int48 r) (throw r))))))))))))
 (def (chunk-of (s val)) val (list-1 (main-closure (parse (+ (int s) BYTES) (str-len s)))))
 (def (string-name (s val)) val
@@ -57,8 +56,12 @@
 (rare (file-main (name val)) val (let (entry (file-parsed name)) (if entry (list-1 (main-closure entry)) (says "cannot open " name ""))))
 (apart (lib-loadfile (f val) (a val) (mode val) (env val)) val (let (name (need-text 1 "loadfile" a)) (do (only-at-run) (in-env (catch file-main name) env))))
 (apart (lib-dofile (f val) (a val)) val (do (only-at-run) (lua-call-0 (lua-first (file-main (need-text 1 "dofile" a))))))
+;; The program's own function is entered once. Only what may compile a loop in it still asks for its rows; nobody else finds any.
+(def (run-once f)
+  (if (not (and (keeps-rows) (= (step-word f) 1)))
+    (do (steps-made f ONCE 0) (if (keeps-rows) (store4 f 32 (- (load4 f 32) (fn-count f)))))))
 (closed (run-file (l val)) val
   (let (name (integer-get (loadv ROOTS R-ARG) (int-word 0)) entry (file-parsed name))
     (if (not entry) (fail (str-join (str-text "cannot open ") name))
       (ahead?) (do (build-app entry) (val TRUE))
-      (do (lua-call-list (main-closure entry) l) (val TRUE)))))
+      (do (run-once (fn entry)) (lua-call-list (main-closure entry) l) (val TRUE)))))
