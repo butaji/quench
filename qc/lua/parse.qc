@@ -183,23 +183,22 @@
 (def (chooses? k) (u< (- (op-of k) EACH-OF) 2))
 (def (left-side test) (if (chooses? (g TOK)) (int (choice-of (g TOK) test)) (before-next)))
 (def (tests-on k test) (and (chooses? k) test))
-;; What == asks when its right side, R, is null or both sides are guaranteed numbers: then it is ===.
+;; What == asks when both sides are guaranteed numbers: then it is ===.
 (def (number-op? op)
   (case op (lua-band lua-bor lua-bxor lua-shl lua-shr js-ushr lua-bnot lua-sub lua-mul lua-div lua-mod lua-unm js-number) 1 0))
-(def (null-told op l r)
+(def (numeric-told op l r)
   (case op (js-eq js-ne)
     (let (n (row-count) at (row-of (- n 1)))
       (if (and (made-for r) (= (row-op at) O-CONST)
-               (or (= (loadv (pool-slot at) 0) (val 0))
-                   (and (>= n 2) (number? (loadv (pool-slot at) 0))
-                        (let (prev (row-of (- n 2))) (and (= (row-d prev) l) (number-op? (row-op prev)))))))
+               (>= n 2) (number? (loadv (pool-slot at) 0))
+               (let (prev (row-of (- n 2))) (and (= (row-d prev) l) (number-op? (row-op prev)))))
         (if (= op js-eq) lua-eq lua-ne) op))
     op))
 ;; The row that makes what stands in register R, looked for from AT up.
 (def (row-making r at) (if (= (row-d at) r) at (row-making r (- at ROW))))
 (closed (both-sides k l mark left test)
   (if (chooses? k) (choice-made (pointer l))
-    (let (r (single -1) op (op-of k) op (if JS (null-told op l r) op) r (if (and JS (= op js-is)) (emit-op lua-index r (name-reg r (js-prototype)) -1) r))
+    (let (r (single -1) op (op-of k) op (if JS (numeric-told op l r) op) r (if (and JS (= op js-is)) (emit-op lua-index r (name-reg r (js-prototype)) -1) r))
       (s F-FREE mark)
       (let (l (uncopied l))
         (if (and JS (= op lua-index)) (seen X-TRUTH (emit-op lua-some (emit-op lua-index r l -1) 0 -1) 0)
@@ -891,7 +890,7 @@
     X-UP 0                                ; only in the first walk, before it seen known to be a cell
     (X-INDEX X-UNBOUND) (set a (key-reg a b) r)
     (syntax "syntax error")))
-(def (not-const i (name val)) (if (load1 (local i) 14) (semantic (str-join (str-text "attempt to assign to const variable '") (str-join name (str-text "'"))))))
+(def (not-const i (name val)) (if (load1 (local i) 14) (if JS (js-const-write) (semantic (str-join (str-text "attempt to assign to const variable '") (str-join name (str-text "'")))))))
 ;; A completed assignment before the first capture needs no cell unless control can come back.
 (def (assigned (name val) done)
   (let (i (find name))

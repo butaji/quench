@@ -75,7 +75,7 @@
       ("delete" (js:expression UNARY 0) (deleted mark))
       ((sees "++" "--") (js:step-first))
       ("new" (js:new))
-      ("null" (plain-seen 0) (js:suffixes -1))
+      ("null" (plain-seen JS-NULL) (js:suffixes -1))
       ("true" (plain-seen TRUE) (js:suffixes -1))
       ("false" (plain-seen FALSE) (js:suffixes -1))
       ((sees "[") (js:array) (js:suffixes -1))
@@ -197,7 +197,7 @@
 (rule (js:round-of-do) (= c (body-begins)) (js:body) (body-over c))
 ;; Gives the name that it declares last.
 (rule (js:var fixed)
-  (= name (js:binding)) (maybe "=" (js:expression 0 0) (var-given name (one-value))) (var-fixed fixed name) (or ("," (js:var fixed)) (name)))
+  (= name (js:binding)) (or ("=" (js:expression 0 0) (var-given name fixed (one-value))) ((if fixed) (no-value fixed 0)) (0)) (or ("," (js:var fixed)) (name)))
 (rule (js:let fixed)
   (= r (reg)) (= i (new-local (js:binding) 0)) (or ("=" (js:expression 0 0) (single r)) ((no-value fixed r))) (let-over fixed i r) (maybe "," (js:let fixed)))
 (rule (js:inner-function)

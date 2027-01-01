@@ -61,3 +61,14 @@ do
   assert(id ~= d.upvalueid(two, 1))
   assert(d.upvalueid(child1, 1) ~= d.upvalueid(child2, 1))
 end
+-- Crossing either end of the immediate integer range must still find the hash key.
+do
+    local function check(t, a)
+        for i = 1, 9 do
+            assert(t[a + (i - 1)] == (i == 7 and "boxed" or nil))
+        end
+    end
+    local b = 1 << 47
+    check({[b] = "boxed"}, b - 6)
+    check({[-b - 1] = "boxed"}, -b - 7)
+end
