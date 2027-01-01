@@ -2,7 +2,6 @@
 ;; metatable with an __index of its own. Once a name was looked for in it, it has a layout that no other table has, whose word 80 holds the numbers of the
 ;; class in both parts, 2 bytes each. The header of an object with such a metatable tells the class: 0 stands for no metatable, NO-CLASS for one that nobody
 ;; knows. So one look at the header says which method an object has. Methods stand in CELL-VALUES, which the collector keeps up to date.
-(room CLASSED 8)          ; 0: nobody asks for classes, as in a finished program
 (def MOST-CLASSES 512)
 (def NO-CLASS 0xffff)
 (room CLASS-COUNT 8)
@@ -23,11 +22,11 @@
 ;; In JS the prototype itself occupies the metadata slot and supplies the class at offset 80.
 ;; Most metatables hold nothing but __index. One comparison tells them by their layout, which is remembered when the first is met.
 (given INDEX-ONLY 8)
-(def (classes-on) (do (store8 CLASSED 0 1) (if (not JS) (store8 INDEX-ONLY 0 (int (layout-with (loadv ROOTS R-EMPTY) (loadv ROOTS R-INDEX)))))))
+(def (classes-on) (if (not JS) (store8 INDEX-ONLY 0 (int (layout-with (loadv ROOTS R-EMPTY) (loadv ROOTS R-INDEX))))))
 (def (class-in (t val)) (load2 t 6))
 (def (class-put (t val) c) (store2 t 6 c))
-(closed (class-given (t val) (m val))
-  (if (load8 CLASSED 0)
+(rare (class-given (t val) (m val))
+  (if (block-on B-CLASSES)
     (do (class-put t (if (= m 0) 0 (class-known m)))
         (if (load8 (layout-of t) 80) (class-written (layout-of t) (val 0) (val 1))))))
 (closed (class-known (m val))
@@ -51,7 +50,7 @@
 (def (relied c) (let (p (+ CLASS-TURNS c)) (if (> (load1 p 0) MOST-TURNS) 0 (do (if (not (load1 p 0)) (store1 p 0 1)) 1))))
 ;; Something is written into a class: only what others found there, or didn't find, was counted on.
 (rare (class-written (l val) (old val) (v val))
-  (if (and (load8 CLASSED 0) (!= old v) (or JS (= old 0) (function-object? old) (load2 l 82)))
+  (if (and (block-on B-CLASSES) (!= old v) (or JS (= old 0) (function-object? old) (load2 l 82)))
     (do (class-turned (load2 l 80)) (class-turned (load2 l 82)))))
 (closed (class-turned c)
   (if (and c (load1 (+ CLASS-TURNS c) 0))
