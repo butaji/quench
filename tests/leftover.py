@@ -1,7 +1,7 @@
 """A finished program holds nothing of the interpreter: a place in the program's rows that is left for its run is a type error, so qx refuses to build each
 quench that one is planted in. Quench goes only through what qx mixed from the interpreter: a qx that leaves a part of it unmixed
-has to refuse quench, and one-way.py a quench that goes around it. What qx wrote into the interpreter's rows stays as it is: a write into them stops
-quench (Linux on x86-64)."""
+or takes its rows along has to refuse quench, and one-way.py a quench that goes around it. What qx wrote of the interpreter stays as it is: a write into
+it stops quench (Linux on x86-64)."""
 import concurrent.futures
 import pathlib
 import shutil
@@ -20,6 +20,7 @@ PLANTS = {
 }
 
 UNMIXED = ("qx/reach.qc", "(if (load1 (+ HAS-STEPS n) 0) 0 ", "(if (or (load1 (+ HAS-STEPS n) 0) (& (load4 (fn n) 32) ASKS)) 0 ")
+ROWS = ("qx/shared.qc", "(if (fn-rows (fn n)) (store8 (fn n) 0 WITH-QX))", "0")
 SITED = "(sited-rows (fn n) 0 0)"
 WRITTEN = ("lua/compiler.qc", "(if (>= n (load8 FIRST-LUA 0)) " + SITED + ")", SITED)
 FIRST = "(val (first-step first at f))"
@@ -42,10 +43,10 @@ def planted(name, file, old, new):
     (place / "qc" / file).write_text(text.replace(old, new))
     return place
 
-def unmixed():
-    place = planted("unmixed", *UNMIXED)
+def refused(name, plant, message):
+    place = planted(name, *plant)
     subprocess.run([QX, "qx/main.qc", "qx"], cwd=place, check=True)
-    run(place, ["./qx", f"quench/{HOST}.qc", "quench"], refused="rows are kept that qx has not mixed")
+    run(place, ["./qx", f"quench/{HOST}.qc", "quench"], refused=message)
 
 def around():
     place = planted("around", *AROUND)
@@ -61,8 +62,9 @@ def written():
 
 def left(name):
     file, old, new = PLANTS[name]
-    run(planted(name, file, old, new), [QX, f"quench/{HOST}.qc", "quench"], refused="the interpreter would be left in a program")
+    run(planted(name, file, old, new), [QX, f"quench/{HOST}.qc", "quench"], refused="a place would be left in a program")
 
 with concurrent.futures.ThreadPoolExecutor() as pool:
-    for job in [pool.submit(unmixed), pool.submit(around), *([pool.submit(written)] if HOST == "linux" else []), *(pool.submit(left, name) for name in PLANTS)]:
+    for job in [pool.submit(refused, "unmixed", UNMIXED, "a function can be opened that qx has not mixed"),
+                pool.submit(refused, "rows", ROWS, "rows of the interpreter are left in an open program"), pool.submit(around), *([pool.submit(written)] if HOST == "linux" else []), *(pool.submit(left, name) for name in PLANTS)]:
         job.result()

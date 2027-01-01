@@ -1,6 +1,6 @@
 ;; mix FILE FUNCTION: what mix makes of a function. With no function: rows before and after of the whole program.
 (use "core/show.qc")
-(use "mix/mix.qc")
+(own "mix/mix.qc")
 (def (total) (rec go (n FIRST-OWN s 0) (if (< n (made)) (go (+ n 1) (+ s (fn-count (fn n)))) s)))
 (def (main sp)
   (let (m (read (text (load8 sp 16))))

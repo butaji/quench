@@ -245,8 +245,8 @@
 (def (wants) (register UNWRITTEN))
 (def (put-constant v k to) (put-const (made-in to k) v))
 (def (put-op op a b to)
-  (let (from (is-place a) both (and (u< (- op 24) 15) (is-place b)) d (made-in to (if (and (!= from both) (u< (- op 24) 2)) TO-PLACE (result op))))
-    (if (or (and (or from both) (u< (- op 26) 10)) (and both (= op (if from 24 25)))) (wrong "this can't be done with a place"))
+  (let (from (is-place a) both (and (u< (- op 24) 15) (is-place b)) d (made-in to (if (and (!= from both) (or (u< (- op 24) 2) (= op 30))) TO-PLACE (result op))))
+    (if (or (and (or from both) (!= op 30) (u< (- op 26) 10)) (and both (= op (if from 24 25)))) (wrong "this can't be done with a place"))
     (put op d a b) d))
 
 ;; EXPRESSIONS. `to`: the register that wants the value, or NONE. `last`: 0 the value is used here, 1 it is the function's result,
@@ -304,6 +304,8 @@
   (let (from (- (depth) n))
     (rec go (i 0) (if (< i n) (do (put 11 (pushed (+ from i)) (if (< (+ i 1) n) (pushed (+ from i 1)) NONE) (if (< (+ i 2) n) (pushed (+ from i 2)) NONE)) (go (+ i 3)))))
     (depth! from)))
+;; A place in the interpreted program becomes no number and goes to nobody unknown, who is of no family: so all that is made of it is known to mix. `rare` isn't opened, `own` is trusted.
+(def (kept-place x) (if (and (is-place x) (not (load8 OWN-FILE 0)) (!= (& (fn-notes (load8 WRITTEN-FN 0)) (| RARE LATE)) RARE)) (wrong "a place would be left in a program")))
 ; Gives 1 if it gets a place.
 ;; A value is no plain number and a float no whole number, unless the text says so. A constant is what is wanted.
 (def (fits f n)
@@ -312,12 +314,16 @@
       (let (x (pushed (+ (- (depth) n) i)) k (said-kind (+ (fn-facts f) (* i FACT))))
         (if (not (fit x k)) (wrong "an argument has another type"))
         (go (+ i 1) (or places (and (= k TO-PLACE) (is-place x))))))))
-(def (fit x wanted) (or (= (written-kind x) wanted) (and (= wanted TO-PLACE) (= (kind x) INT)) (and (= (kind x) INT) (= wanted VAL) (constant-made? x (- (rows) 1)))))
-(def (constant-made? x i) (and (>= i 0) (let (r (row i)) (if (and (= (row-d r) x) (writes (row-op r))) (= (row-op r) 0) (constant-made? x (- i 1))))))
+(def (fit x wanted) (or (= (written-kind x) wanted) (and (= wanted TO-PLACE) (= (kind x) INT)) (and (= (kind x) INT) (= wanted VAL) (maker-of x 0))))
+;; The newest row that writes X, if it does OP.
+(def (maker-of x op) (rec go (i (- (rows) 1)) (and (>= i 0) (let (r (row i)) (if (and (= (row-d r) x) (writes (row-op r))) (if (= (row-op r) op) r 0) (go (- i 1)))))))
+(def (of-family? x)
+  (let (r (maker-of x 24) c (if r (maker-of (row-a r) 0) 0) n (if c (load8 (+ POOL (* 8 (pool-place c))) 0) 0)) (and (function-number? n) (!= (& (fn-notes (fn n)) FAMILY) 0))))
 
 (closed (operation op n want)
   (case op
     10 (let (n (arguments) f (pushed (- (depth) n)) d (made-in want INT))
+      (rec go (i 1) (if (and (< i n) (not (of-family? f))) (do (kept-place (pushed (+ (- (depth) n) i))) (go (+ i 1)))))
       (put 10 d f (- n 1))
       (put-arguments (- n 1))
       (depth! (- (depth) 1))
@@ -350,7 +356,7 @@
             115 (put-turned a AS-ADDRESS want)
             (let (k (- op 108))
               ;; The value was made just now for this: only its kind is said. Else it gets a register of its own.
-              (if (and (= k INT) (= (kind a) INT)) (put-turned a AS-NUMBER want)
+              (if (and (= k INT) (= (kind a) INT)) (do (kept-place a) (put-turned a AS-NUMBER want))
                 (and (= want NONE) (>= a before)) (kind! a k)
                 (let (d (made-in want k)) (put 1 d a 0) d)))))
       (let (b (used))

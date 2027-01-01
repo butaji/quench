@@ -5,8 +5,7 @@
 
 ;; P3: bind mix to itself; project-with applies the resulting generator to any interpreter and program.
 (def (generator) (let (m (fn mix)) (mix m (int m))))
-(rare (mixes-with gen x) (apply-one gen x))   ; stays here, in an `own` file: it runs rows
-(def (project-with gen interpreter program) (mixes-with (mixes-with gen (int interpreter)) program))
+(def (project-with gen interpreter program) (apply-one (apply-one gen (int interpreter)) program))
 (def (project interpreter program) (project-with (generator) interpreter program))
 
 ;; Only the machine code outlives the temporary functions.

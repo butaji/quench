@@ -188,6 +188,9 @@ mixed 'an argument has another type' "$result (def (main sp) (shown (+ sp 8)))"
 mixed 'an argument has another type' "$result (def (run (pc place)) (shown pc)) (def (main sp) (run (pointer sp)))"
 mixed 'an argument has another type' "$result (def (main sp) (shown (if (load8 sp 0) (made-so sp) sp)))"
 mixed 'only mix makes a result' "$result (def (too x) result (+ x 8)) (def (main sp) (+ (shown (made-so sp)) (shown (too sp))))"
+# And a place in a program becomes no number, and goes to nobody unknown.
+mixed 'a place would be left in a program' '(def (at (pc place)) (int pc)) (def (main sp) (at (pointer sp)))'
+mixed 'a place would be left in a program' '(def (at (pc place)) (call (load8 pc 0) pc)) (def (main sp) (at (pointer sp)))'
 printf '(def JS 0) (def HEARS 0) (own "print/%s-live.qc") (use "../tests/jones.qc")\n' "$host" >target/jones.qc
 build ../target/jones.qc target/jones
 printf '(def JS 1) (def HEARS 0) (own "print/%s-live.qc") (use "js/syntax.qc") (use "../tests/jones.qc") (use "js/lib.qc")\n' "$host" >target/jones-js.qc
@@ -297,7 +300,7 @@ if [ "$host" = linux ]; then
     if target/sealed target/quench tests/lua.lua 2>/dev/null; then echo "sealed: the JIT got executable memory" >&2; exit 1; fi
 fi
 # The library, and coroutines: the .txt files are what Lua 5.4.6 printed.
-for name in library threads objects loops chains globals cells updates; do
+for name in library threads objects rounds loops chains globals cells updates; do
     printed=$(cat "tests/$name.txt")
     target/quench aot "tests/$name.lua" "target/$name"
     check_output "$name (no JIT)" "$printed" target/quench --no-jit "tests/$name.lua" x

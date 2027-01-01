@@ -112,6 +112,7 @@
 (def (lanes? n) (u< (- n (load8 LANED 0)) (load8 LANED 8)))
 ;; The table of such a function: eight numbers, eight results, and what doesn't fit into the registers, at most four words of
 ;; each.
+(room LANE-NARROW 8)         ; 1: the one at hand computes numbers of 16 bits, and what it begins with lies where its results will
 (def LANE-RESULTS 64)
 (def MOST-RESULTS 8)
 (def LANE-TABLE 320)

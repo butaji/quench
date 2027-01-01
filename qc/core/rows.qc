@@ -86,7 +86,7 @@
     35 (>>> a b) 36 (= a b) 37 (< a b) 38 (u< a b) 40 (f+ a b) 41 (f- a b) 42 (f* a b) 43 (f/ a b) 44 (fsqrt a) 45 (f= a b) 46 (f< a b)
     47 (f<= a b) 48 (float a) 49 (trunc a) 50 (floor a) 54 a 61 (ctz a) 0))
 
-;; FACTS are a second list, 8 bytes per register followed by 16 per parameter.
+;; FACTS are a second list, 8 bytes per register, and in front of them 16 per parameter.
 ;;   last 4       the last row that reads it, moved to the loop's `end` where a loop inside its life reads it: the printer needs no other walk
 ;;   uses 2       how many rows read it
 ;;   kind 1       where it may live: 0 a word the collector must see (it may be an address), 1 a plain number, 2 a float
@@ -121,7 +121,8 @@
 ;;   rows 8, constants 8, facts 8, code 8 (machine code; 0 = none yet), count 4 (rows), registers 2, params 2, notes 2, what its result is below 0 (as in mix.qc) 2, open image block offset + 1 (4); of a function of the user: where it keeps the globals,
 ;;   lo 8, hi 8: what its result lies in
 ;; CLOSED: no user fact can improve it. It is shipped as machine code and the fact of its result; rows = 0.
-;; OPEN: user facts can still simplify it. It is shipped as machine code and rows. qx works out which; nobody writes it down.
+;; OPEN: user facts can still simplify it. It is shipped as machine code and, in place of its rows, which stay with qx, as what qx mixed from them: rows is
+;; then WITH-QX, constants where its words stand (mix/mix.qc), and of its facts only those of the parameters are left. qx works out which; nobody writes it down.
 ;; Written beside a function by hand is only what can't be proven: RARE (`rare` in place of `def`), the way to it is cold and its call stays a call.
 (def FN-BITS 6) (def FN 64)
 ;; Between core operations and FIRST-OWN, the first page may hold mutable globals.
@@ -130,6 +131,8 @@
 (def (fn-rows (f place)) place (load8 f 0))
 (def (fn-constants (f place)) place (load8 f 8))
 (def (fn-facts (f place)) (load8 f 16))
+(def WITH-QX 1)
+(def (from-qx? f) (= (fn-rows f) WITH-QX))
 (def CODE-WORD 24)
 (def (fn-code (f place)) (load8 f CODE-WORD))
 ;; INWARD: it comes from an `own` file, one that works on programs. A function that only such ones name as a value, as what is done with each row, never
@@ -161,8 +164,8 @@
 (def FN-ARITY 38)
 (def (fn-params (f place)) (load2 f FN-ARITY))
 (def (facts-size regs params) (+ (* regs FACT) (* params 16)))
-(def (fact-bytes f) (facts-size (fn-registers f) (fn-params f)))
-(def (param-range f i) (+ (fn-facts f) (facts-size (fn-registers f) i)))
+(def (param-range f i) (- (fn-facts f) (* 16 (- (fn-params f) i))))
+(def (body-bytes f) (+ (- (fn-facts f) (fn-rows f)) (* FACT (fn-registers f))))   ; rows, constants and facts, which lie together
 (def (fn-notes (f place)) (load4 f 40))
 (def (fn-result f) (let (k (said-result f)) (if (> k UNWRITTEN) INT k)))
 ;; `place`: one if it was given one, else a plain number. `result`, which takes no place.
