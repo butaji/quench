@@ -59,7 +59,8 @@
 (def (fixed-roots) (+ R-TYPES 64))
 
 (def (number? (v val)) (or (int? v) (float? v) (boxed? v)))
-(def (as-float (v val)) num (if JS (if (float? v) (num-of v) (int? v) (float (int-of v)) (js-float v)) (num-of v)))
+(rare (js-no-number (v val)) num (if JS (js-float v) 0.0))
+(def (as-float (v val)) num (if JS (if (float? v) (num-of v) (int? v) (float (int-of v)) (js-no-number v)) (num-of v)))
 (def (to-num (v val)) num (if (float? v) (num-of v) (float (int-of v))))
 
 (rare (fail (what val)) val (val (throw (list-2 (val FALSE) what))))
