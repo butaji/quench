@@ -979,7 +979,7 @@
               (store8 q 0 1) (slot-what q e) (slot-what q x)
               (if (and n m) (do (believe q g (lo (- m 1)) (hi (- m 1))) (wider q g (- n 1)))
                 (and (= (tag (lo x)) (tag (hi x))) (= (tag (lo x)) (tag (lo e))) (= (tag (lo x)) (tag (hi e))))
-                  (believe q -1 (tag (lo x)) (| (hi x) BELOW-TAG))
+                  (believe q -1 (if (and (= (tag (lo x)) 0) (> (lo x) 0) (> (lo e) 0)) 1 (tag (lo x))) (| (hi x) BELOW-TAG))
                 (believe q -1 LOWEST HIGHEST))))
       (let (g (load8 q 40) n (if (> g 0) (plain x g) 0))
         (if (and (> g 0) (not n)) (believe q -1 LOWEST HIGHEST)

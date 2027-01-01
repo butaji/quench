@@ -117,7 +117,7 @@
 
 ;; Calls g with each register that row r reads, and x.
 (def (reads r g x) (operands r g x 0))
-;; Core opcodes 0..63 that read fields d (+2), a (+4), and b (+6).
+;; Core opcodes 0..63 that read fields d (+2), a (+4), and b (+6). None reads d or b that doesn't read a.
 (def READS-D 0x0000000000f00800)
 (def READS-A 0x7f57ffffffffcd06)
 (def READS-B 0x0000ef7fff004800)
@@ -126,9 +126,10 @@
 (def (operands r g x where)
   (let (op (row-op r))
     (if (< op FIRST-OWN)
-      (or (and (& (>> READS-D op) 1) (read1 (+ r 2) g x where))
-          (and (& (>> READS-A op) 1) (read1 (+ r 4) g x where))
-          (and (& (>> READS-B op) 1) (read1 (+ r 6) g x where)))
+      (and (& (>> READS-A op) 1)
+           (or (and (& (>> READS-D op) 1) (read1 (+ r 2) g x where))
+               (read1 (+ r 4) g x where)
+               (and (& (>> READS-B op) 1) (read1 (+ r 6) g x where))))
       (let (n (fn-params (fn op)))
         (or (and (> n 2) (read1 (+ r 2) g x where))
             (and (> n 0) (read1 (+ r 4) g x where))
