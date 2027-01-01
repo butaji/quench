@@ -21,3 +21,8 @@ shared-size primitive slopes (C / Quench AOT instructions per step) were:
 These shares are estimates of mapped regions, not full-workload attribution.
 The sparse fill counterexample and rejected dynamic-fill trial are recorded in
 [`lua-fill-sparse.md`](lua-fill-sparse.md).
+
+These primitive slopes use each standalone source file as written. They do not
+include the deep-recursion `START` prelude that `benches/run.py` adds to its
+timed benchmark programs, so the two measurement scopes can produce different
+slopes even with the same runtime image.

@@ -9,6 +9,7 @@ Finds the loops of a control flow graph.
 | Sets joined and found | `UnionFindNode:find_set` | `union-find` |
 | A hash map written in Lua, keys are objects | `Dictionary:at`, `at_put` | `hash-buckets` |
 | Growing lists | `Vector:append` | `vector-append` |
+| Capacity growth with the stock array helper and append method | `Vector:append`, `alloc_array` | `vector-growth-call` |
 | First/last index movement | `Vector:append`, `remove_first` | `vector-fields` |
 | Dense list element reads | `Vector:each`, `has_some` | `vector-read` |
 | Walk in depth first | `HavlakLoopFinder:do_dfs` | `depth-walk` |

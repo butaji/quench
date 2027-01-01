@@ -300,7 +300,8 @@
                 (= op 31) (bits-note! a (^ nl -1) (& (^ v -1) nl))
                 (and (= op 33) (> v 0) (< v 64)) (let (m (>> -1 v) val (>> nl v)) (bits-note! a (& m (^ val -1)) (& m val)))
                 (and (or (= op 34) (= op 35)) (> v 0) (< v 64)) (let (m (<< -1 v) val (<< nl v)) (bits-note! a (& m (^ val -1)) (& m val))))))
-        (if (and (= nl nh) (or (u< (- op 36) 3) (= op 45))) (learned op a b nl)
+        (if (and (= nl 1) (= a b) (or (= op 45) (= op 47))) (number-made a)
+          (and (= nl nh) (or (u< (- op 36) 3) (= op 45))) (learned op a b nl)
           (= op 1) (narrow a nl nh)
           (and (= op ONE-OR-NIL) (> nl 0)) (narrow r a a)
           (and (= op 30) (known b) (< (lo b) 0) (!= (lo b) LOWEST) (= (& (lo b) (- 0 (lo b))) (- 0 (lo b))))
@@ -336,6 +337,11 @@
           (and (= op 33) (known b))
             (let (v (lo b))
               (if (and (> v 0) (< v 64) (= (>>> (<< (lo a) v) v) (lo a)) (= (>>> (<< (hi a) v) v) (hi a))) (narrow a (>>> nl v) (>>> nh v)))))))))
+;; r is a number, so all that it was made from were: no word that stands for none, as nothing (0) does behind the constant that fractions are kept with.
+(def (number-made r)
+  (let (op (made-op r) a (made-a r))
+    (if (u< (- op 40) 4) (do (number-made a) (number-made (made-b r)))
+      (and (= op 1) (= (kind r) NUM) (!= (kind a) NUM) (= (made-op a) 24) (known (made-b a)) (let (x (num (lo (made-b a)))) (not (f= x x)))) (learn (made-a a) 1))))
 ;; If a + b cannot wrap, l <= a + b <= h implies l - max(b) <= a <= h - min(b).
 ;; A difference that wrapped gives no bound on that side.
 (def (summand a b l h)
@@ -1004,14 +1010,11 @@
             r))))))
 ;; The register that holds the address now.
 (def (place-of-base a base) (if (= base NONE) NONE (and (= (made-op a) 24) (known (made-b a))) (made-a a) a))
+;; Words of the rooms stand together, in every program: those of one page share the address in front of them. How far behind it AT is; 0 for all others, which may move apart.
+(def (in-page at) (let (off (- at (int (table)))) (if (and (>= off (+ ROOMS-AT 32768)) (u< off 0x78000000)) (& at 4095) 0)))
 (def (put-memory op d base at)
-  (if (= base NONE)
-    (let (off (- at (int (table))))
-      (if (and (>= off (+ ROOMS-AT 32768)) (u< off 0x78000000))
-        (put op d (int-const (& at -4096)) (& at 4095))
-        (put op d (int-const at) 0)))
-    (u< at 65536) (put op d (holder base) at)
-    (put op d (make 24 base (int-const at)) 0)))
+  (if (and (!= base NONE) (u< at 65536)) (put op d (holder base) at)
+    (let (off (in-page at) page (int-const (- at off))) (put op d (if (= base NONE) page (make 24 base page)) off))))
 (def (same-bits? v stored)
   (and v (or (= v (+ stored 1)) (= (holder (- v 1)) (holder stored)) (and (known stored) (is (- v 1) (lo stored))))))
 (def (same-word? base at as stored e)

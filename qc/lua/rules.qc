@@ -3,11 +3,13 @@
 ;; Is F a function of the program that is known here, of KIND? Then it is opened with its list, and what becomes of each value is seen.
 (def (known-here? (f val) kind) (and (= (kind-of f) kind) (= (facts-say F-CALLEE f (val 7)) 1)))
 (def (opened-with-list n (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val (one-given (enters f (given-list n a b c d e g) 0 0 0 0 0)))
+;; Where the length of what a push gets stands. Nobody else may ask: no fact was kept for him.
+(def (length-at (a val)) (facts-say F-PLACE (loadv ROOTS R-LEN) a))
 (kin (lua-one-2 (f val) (a val) (b val)) val
-  (let (k (kind-of f) length-at (if JS (facts-say F-PLACE (loadv ROOTS R-LEN) a) 0))
+  (let (k (kind-of f))
     (if (takes-words? f) (one-given (enters f a b 0 0 0 0))
       (and (not JS) (= k K-LISTED) (= (number-of f) lib-assert)) (if (lua-truth a) a (fail b))
-      (and JS (or (> length-at 0) (= (facts-say F-CALLEE f (val 8)) 1)) (= k K-LISTED) (= (number-of f) js-push) (table? a)) (if (> length-at 0) (push-at a b length-at) (js-push-any a b))
+      (and JS (= k K-LISTED) (= (number-of f) js-push) (table? a) (or (> (length-at a) 0) (= (facts-say F-CALLEE f (val 8)) 1))) (if (> (length-at a) 0) (push-at a b (length-at a)) (js-push-any a b))
       (known-here? f K-LISTED) (opened-with-list 2 f a b 0 0 0 0) (one-other-2 f a b))))
 ;; What a function gives in JavaScript is one value in any case. Only statements call so, and take none: there a match makes no array.
 (kin (lua-call-2 (f val) (a val) (b val)) val
@@ -195,6 +197,9 @@
   (let (word (load8 site 8)) (and (object-word? t) (= (load8 t 8) word) (same-says-in? word))))
 (def (usual-place (t val) site) (site-slot (int t) site))
 (rare (found-again (pc place) at (f place)) val (op-at pc lua-index-at (reg-of at (row-a pc)) (val (row-at f (pool-place (- pc ROW)))) (val 0)))
+;; A fraction takes the place of a fraction: what the layout says of that place holds as before.
+(def (put-like (o val) site (v val)) val
+  (let (base (met-base o (load8 site 8))) (if base (do (store8 (site-slot base site) 0 v) v) (lua-set-at o site v))))
 (def (chains? op) (case op (lua-add lua-sub lua-mul lua-div) 1 0))
 (def (chain-starts? op (x val) (y val)) (and (chains? op) (not (int? x))))
 (def (in-chain op (x num) (y num)) num (case op lua-add (f+ x y) lua-sub (f- x y) lua-mul (f* x y) (f/ x y)))
@@ -281,7 +286,7 @@
 ;; One that calls itself has versions for the numbers near its end (lua/compiler.qc).
 (def (kth k (a val) (b val) (c val) (d val) (e val) (g val)) val (case k 1 a 2 b 3 c 4 d 5 e 6 g (val 0)))
 (def (direct-call target (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val
-  (let (id (facts-say F-ALIAS (val target) a))
+  (let (f (told F-CALLED f (val target)) id (facts-say F-ALIAS (val target) a))
     (told F-GIVES (if (and (> id 0) (fits-param? target 0 f) (fits-param? target 1 a) (fits-param? target 2 b) (fits-param? target 3 c) (fits-param? target 4 d) (fits-param? target 5 e) (fits-param? target 6 g))
       (let (k (facts-say F-ENDS-WITH (val target) (val 0)))
         (if (= k 0) (val (call id f a b c d e g)) (toward-end (| id (<< target 16) (<< k 32)) f a b c d e g)))

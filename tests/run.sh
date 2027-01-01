@@ -223,6 +223,8 @@ twice=$(grep -ohE '\bF-[A-Z-]+ [0-9]+\b' qc/core/parts.qc qc/rt/heap.qc qc/lua/c
 python3 tests/test_goals.py
 python3 tests/test_improve.py
 python3 tests/test_linux_gates.py
+python3 tests/test_parts.py
+python3 tests/test_round.py
 build ../target/goals.qc target/check-goals
 target/check-goals
 (
@@ -614,7 +616,12 @@ for job in $jobs; do wait "$job" || status=1; done
 # Both take less than a 15th of what the interpreter does: counted on Linux, where other work on the machine doesn't change it, else the quickest of five runs.
 cost() {
     if [ "$host" = linux ]; then
-        valgrind --main-stacksize=200000000 --tool=callgrind --callgrind-out-file=/dev/null "$@" 2>&1 | awk '/refs/ { gsub(",", "", $NF); print $NF }'
+        # Where the stack lies decides if Valgrind lets a program begin at all (bench/callgrind.py): one that has not printed its 1 tries the next place.
+        for place in 0 512 1024 1536 2048 2560 3072 3584 4096; do
+            counted=$(START=$(printf "%${place}s") valgrind --main-stacksize=200000000 --tool=callgrind --callgrind-out-file=/dev/null "$@" 2>&1)
+            ! printf '%s\n' "$counted" | grep -qx 1 || break
+        done
+        printf '%s\n' "$counted" | awk '/refs/ { gsub(",", "", $NF); print $NF }'
     else
         "$@" | tail -1
     fi

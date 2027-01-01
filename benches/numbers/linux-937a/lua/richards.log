@@ -1,0 +1,27 @@
+mode     program      start ms            x      run ms                x      peak KiB             x 
+richards-no-jit ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/richards.lua start-ns=277789 limit=577102.5 remove=0 run-ns=661546594 limit=1056097386.5 remove=0 rss-bytes=1249280 limit=863232 remove=386048
+richards-no-jit ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit -joff target/awfy/richards.lua start-ns=277789 limit=614163 remove=0 run-ns=661546594 limit=763860038.5 remove=0 rss-bytes=1249280 limit=1238016 remove=11264
+richards-no-jit init-rss-bytes=1118208 limit=863232 remove=254976
+no-jit   richards        0.28 /    0.77  0.36 +      661.5 /  1527.7  2.31 +       1220 /    1124  1.09 -
+no-jit   start 0.36x, 1 of 1; speed 2.31x, 1 of 1; memory 1.09x, 0 of 1
+2 of 3 met
+
+# task-exit=0 workload=richards mode=no-jit
+mode     program      start ms            x      run ms                x      peak KiB             x 
+richards-default ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/richards.lua start-ns=407655 limit=585019.5 remove=0 run-ns=95328886 limit=1059802184 remove=0 rss-bytes=2097152 limit=841728 remove=1255424
+richards-default ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit target/awfy/richards.lua start-ns=407655 limit=622140 remove=0 run-ns=95328886 limit=317779631 remove=0 rss-bytes=2097152 limit=2009088 remove=88064
+richards-default init-rss-bytes=634880 limit=841728 remove=0
+default  richards        0.41 /    0.78  0.52 +       95.3 /   635.6  6.67 +       2048 /    1096  1.87 -
+default  start 0.52x, 1 of 1; speed 6.67x, 1 of 1; memory 1.87x, 0 of 1
+2 of 3 met
+
+# task-exit=0 workload=richards mode=default
+mode     program      start ms            x      run ms                x      peak KiB             x 
+richards-aot ref1 /tmp/quench-runtimes/awfy-cpp-validation-final/richards start-ns=83956 limit=602423.25 remove=0 run-ns=34136534 limit=21357129.5 remove=12779404.5 rss-bytes=393216 limit=1179648 remove=0
+richards-aot body-run-ns=34052578 limit=21357129.5 remove=12695448.5
+richards-aot init-run-ns=83956 limit=21357129.5 remove=0
+aot      richards        0.08 /    0.80  0.10 +       34.1 /    42.7  1.25 -        384 /    1536  0.25 +
+aot      start 0.10x, 1 of 1; speed 1.25x, 0 of 1; memory 0.25x, 1 of 1
+2 of 3 met
+
+# task-exit=0 workload=richards mode=aot
