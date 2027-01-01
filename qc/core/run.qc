@@ -10,7 +10,7 @@
 ;; the same for argument K of N
 (def (nth-arg at r k n) val (if (< k n) (reg-of at r) (val 0)))
 ;; What the row at pc of a program gives or stores, from the object at BASE. A language that knows more of it than its value may say so to mix.
-(told (told pc (v val) (base val)) val v)
+(told (told (pc place) (v val) (base val)) val v)
 ;; a question of the language itself, which its facts answer; without them nobody knows
 (told (facts-say what (v val) (base val)) -1)
 ;; 1 in a finished program. Only that has objects whose form was chosen for them, so nothing else asks which one an object has: a finished program makes
@@ -22,45 +22,45 @@
 ;; A step ends there and the next row goes on by its own, so no step holds once more for such ways what follows.
 (def (astray? (v val)) (form-asked OF-ASTRAY v))
 (def (block-on key) (form-asked key (val 0)))
-(told (deopt-info what pc f) 0)
-(def (interpret f at) val
+(told (deopt-info what (pc place) (f place)) 0)
+(def (interpret (f place) at) val
   (run-part (fn-rows f) at f)
   (reg-of at 0))
-(def (put-result op pc at (x val) (y val) (z val)) val
+(def (put-result op (pc place) at (x val) (y val) (z val)) val
   (let (v (told pc (val (call op x y z)) (val 0)))
     (store8 (reg-slot at (row-d pc)) 0 v) v))
 ;; One way of the `if` at pc, and what comes behind both, unless that way jumped. If another `if` comes right behind, each way answers it by itself:
 ;; what it knows may tell.
 (def YES -2)
 (def NO -3)
-(def (end-of pc f)
+(def (end-of (pc place) (f place)) place
   (row-at (fn-rows f) (branch-end (fn-rows f) (/ (- pc (fn-rows f)) ROW))))
-(def (way pc f at yes)
+(def (way (pc place) (f place) at yes)
   (let (e (row-at (fn-rows f) (row-place pc))
         exit (if yes (run-part (+ pc ROW) at f)
                (= (row-op e) 3) (run-part (+ e ROW) at f)
                0))
     (if exit exit (following pc f at))))
-(def (following pc f at)
+(def (following (pc place) (f place) at)
   (let (end (end-of pc f) next (+ end ROW))
     (ended-from end at 0 (row-a end))
     (if (!= (row-op next) 2) 0 (int (reg-of at (row-a next))) YES NO)))
 ;; Both ways of an `if`, up to where they meet. If they have answered the `if` behind it, the ways of that one are gone too, so that all meet again
 ;; behind the last: what comes there is run, and mixed, once. Then the exit says where that is.
-(def (met pc f at exit)
+(def (met (pc place) (f place) at exit)
   (if (< exit -1)
       (let (next (+ (end-of pc f) ROW) then (ways next f at (= exit YES)))
         (if then then (- -4 (/ (- (end-of next f) (fn-rows f)) ROW))))
     exit))
-(late (ways pc f at yes) (met pc f at (if yes (way pc f at 1) (way pc f at 0))))
+(late (ways (pc place) (f place) at yes) (met pc f at (if yes (way pc f at 1) (way pc f at 0))))
 ;; What its two ways answer meets where it ends: whoever goes on from there does so once, so qx leaves the call.
-(late (ways-of pc f at op (x val) (y val) (z val))
+(late (ways-of (pc place) (f place) at op (x val) (y val) (z val))
   (let (next (+ pc ROW)) (met next f at (if (int (put-result op pc at x y z)) (way next f at 1) (way next f at 0)))))
 ;; Values that are read no more go, so that what comes behind doesn't depend on which way was taken. Only mix gains by that. The rows say which.
 ;; Versions share immutable 16-bit register lists. END carries the low 32 bits of their address in its own aligned 4 GiB arena.
-(def (ended-from end at i n) (ended-at (pointer (+ (| (& (int end) 0xffffffff00000000) (row-place end)) (* 2 i))) at n))
+(def (ended-from (end place) at i n) (ended-at (pointer (+ (| (& (int end) 0xffffffff00000000) (row-place end)) (* 2 i))) at n))
 (def (ended-at p at n) (if n (do (ended-at (+ p 2) at (- n 1)) (store8 (reg-slot at (load2 p 0)) 0 (val 0)))))
-(def (past pc f at exit)
+(def (past (pc place) (f place) at exit)
   (if (not exit) (run-part (+ (end-of pc f) ROW) at f)
     (< exit -1) (run-part (row-at (fn-rows f) (- -3 exit)) at f)
     exit))
@@ -79,8 +79,8 @@
 ;; this one from word to word, so a rest may only go on by one with a smaller number.
 (def (words-left ops) (if (= ops 0) 1 (let (rest (>> ops ITEM-BITS)) (if (= (item rest) LINK) (+ 2 (>> rest ITEM-BITS)) (words-left rest)))))
 (def (fed ops) (& ops FED-B))
-(def (source-of pc which) (load2 (+ pc (>> which (- ITEM-BITS 3))) 0))
-(def (operand ops pc at which (last val)) val
+(def (source-of (pc place) which) (load2 (+ pc (>> which (- ITEM-BITS 3))) 0))
+(def (operand ops (pc place) at which (last val)) val
   (if (= (fed ops) which) last (reg-of at (source-of pc which))))
 (def KEEP 64)
 (def DROP FED-B)          ; no operation bits either: nobody reads the result of the call in front, so it is neither looked at nor stored
@@ -91,7 +91,7 @@
 (def TWO-IN (+ KEEP FED-A))
 (def PUT-BACK (+ KEEP FED-B))
 ;; A step that ends early stores what it holds, for the row that would have taken it.
-(def (held-stored ops pc at (held val))
+(def (held-stored ops (pc place) at (held val))
   (if (or (not ops) (= (item ops) HOLD)) 0
     (= (item ops) TWO-IN) (store8 (reg-slot at (row-a pc)) 0 held)
     (held-stored (more-items ops) (if (skips? ops) pc (+ pc ROW)) at held)))
@@ -100,7 +100,7 @@
 ;; whose liveness test covers both inputs can omit the earlier store.
 (def (keeps-last? ops) (and (= (& ops 255) 1) (u< (- (fed ops) 1) (- FED-B 1))))
 ;; What a constant's row gives: the value, or the place of a name (O-SITE).
-(def (pool-value op pc pool) val (let (p (row-at pool (pool-place pc))) (if (= op 0) (loadv p 0) (val p))))
+(def (pool-value op (pc place) (pool place)) val (let (p (row-at pool (pool-place pc))) (if (= op 0) (loadv p 0) (val p))))
 ;; A name marked B stands between a value and the write that puts it under that name: the value goes past it.
 (def (names-key? ops) (= ops (+ O-SITE 1 FED-B)))
 (def (handed ops) (and (!= (fed ops) 0) (not (keeps-last? ops))))
@@ -112,21 +112,21 @@
 ;; (`takes-over?`, `taken-over`), else it is deferred.
 (def (item-op ops) (let (i (- (& ops (- FED-D 1)) 1)) (if (< i 64) i (+ i STEP-GAP))))
 ;; TO: the address of the first step, in a register from step to step. A row says how far behind it its own step stands (`step-to`).
-(def (run-step ops pc at f live to (last val) (held val)) (run-row pc ops (+ (item-op (if (= (item ops) TWO-IN) (more-items ops) ops)) (<< live 16)) at f to last held))
+(def (run-step ops (pc place) at (f place) live to (last val) (held val)) (run-row pc ops (+ (item-op (if (= (item ops) TWO-IN) (more-items ops) ops)) (<< live 16)) at f to last held))
 ;; Keep the row cursor first through continuations so mix can prove progress even when a helper stays out of line.
-(def (run-part pc at f) (call (+ ROW-READERS (min (row-op pc) ROW-KINDS)) pc at f))
+(def (run-part (pc place) at (f place)) (call (+ ROW-READERS (min (row-op pc) ROW-KINDS)) pc at f))
 ;; What the interpreter does with a row of each kind, mixed when quench is built: who compiles a program starts behind the questions that the kind answers.
 ;; The last is for all that a language calls.
 (def ROW-KINDS 64)
-(def (row-read kind pc at f) (run-row pc 0 (if (= kind ROW-KINDS) (max (row-op pc) FIRST-OWN) kind) at f 0 (val 0) (val 0)))
+(def (row-read kind (pc place) at (f place)) (run-row pc 0 (if (= kind ROW-KINDS) (max (row-op pc) FIRST-OWN) kind) at f 0 (val 0) (val 0)))
 (family ROW-READERS row-read (+ ROW-KINDS 1))
-(def (go-on-with pc ops at f live to (last val) (held val))
+(def (go-on-with (pc place) ops at (f place) live to (last val) (held val))
   (if (not live) (run-part pc at f)
     (let (hold (= (item ops) HOLD) ops (if (or hold (skips? ops)) (more-items ops) ops) held (if hold last held))
       (if ops (run-step ops pc at f live to last held) (int (call (step-to pc to) pc at f to))))))
 (def GONE-ON 1)            ; no value: a last call is left in LATER
 ;; The next row's place is only worked out where it is needed, so that one register can hold both.
-(def (behind-call pc n) (+ pc ROW (* ROW (arg-rows n))))
+(def (behind-call (pc place) n) place (+ pc ROW (* ROW (arg-rows n))))
 ;; Behind a call a constant costs less than a word kept in memory over it.
 (def (to-behind g to) (if (remembers? g) (steps-at) to))
 (def LOOKS-NOW 16384)   ; added to a LOOK: this round is looked at, whoever spent the rounds
@@ -139,14 +139,14 @@
 (def (waited-for? ops left) (and ops left (or (= (item ops) TWO-IN) (let (then (more-items ops)) (waited-for? then (words-left then))))))
 (def (chain-rest ops live) (let (then (more-items (one-item ops))) (if (chained? then (words-left then)) (chain-rest then (words-left then)) then)))
 (def (chain-rows ops live bytes) (let (then (more-items (one-item ops))) (if (chained? then (words-left then)) (chain-rows then (words-left then) (+ bytes ROW)) bytes)))
-(def (chain-made ops live pc at (last num) (held val)) num
+(def (chain-made ops live (pc place) at (last num) (held val)) num
   (let (two (= (item ops) TWO-IN) ops (one-item ops) then (more-items ops)
         x (if two (num-in held) (= (fed ops) FED-A) last (num-in (reg-of at (row-a pc)))) y (if (= (fed ops) FED-B) last (num-in (reg-of at (row-b pc))))
         r (in-chain (item-op ops) x y))
     (if (chained? then (words-left then)) (chain-made then (words-left then) (+ pc ROW) at r held) r)))
 (def (number-next? ops) (or (= (item ops) HOLD) (and (handed (one-item ops)) (chains? (item-op (one-item ops))))))
 ;; A row that does an operation of the language.
-(def (run-own pc ops how at f to (last val) (held val))
+(def (run-own (pc place) ops how at (f place) to (last val) (held val))
   (let (two (= (item ops) TWO-IN) ops (if two (more-items ops) ops) op (& how 65535) then (more-items ops) live (if (>> how 16) (words-left then) 0))
     (let (y (operand ops pc at FED-B last) x (if two held (operand ops pc at FED-A last)) z (operand ops pc at FED-D last))
       (if live
@@ -161,7 +161,7 @@
         (if (feeds pc (+ pc ROW) 2) (past (+ pc ROW) f at (ways-of pc f at op x y z))
             (do (put-result op pc at x y z) (run-part (+ pc ROW) at f)))))))
 ;; HOW: the operation, and above it LIVE. Nobody reads a count of what is still to come but mix.
-(def (run-row pc ops how at f to (last val) (held val))
+(def (run-row (pc place) ops how at (f place) to (last val) (held val))
   (let (two (= (item ops) TWO-IN) whole ops ops (if two (more-items ops) ops) op (& how 65535) then (more-items ops) live (if (>> how 16) (words-left then) 0))
     (if (and live (or (> (>> how 16) 1) (number-next? then)) (usual-of op))
         (let (x (operand ops pc at FED-A last) y (operand ops pc at FED-B last) v (val (call (usual-of op) x y)) next (+ pc ROW))
@@ -230,15 +230,15 @@
 ;; Where the loop at hand begins, if a step ends with its round: the next step goes on from here at once and doesn't wait until the place in the row
 ;; is loaded. Only another loop than the last one waits.
 (room LOOP-TOP 8)
-(rare (looped-miss p) (do (store8 LOOP-TOP 0 p) p))
-(def (looped-to p) (let (q (load8 LOOP-TOP 0)) (if (= p q) q (looped-miss p))))
-(def (perform op pc at ops (last val)) val
+(rare (looped-miss (p place)) place (do (store8 LOOP-TOP 0 (pointer (int p))) p))
+(def (looped-to (p place)) place (let (q (load8 LOOP-TOP 0)) (if (= p q) q (looped-miss p))))
+(def (perform op (pc place) at ops (last val)) val
   (if (stores op)
     (let (p (+ (pointer (int (operand ops pc at FED-A last))) (row-b pc)) x (int (told pc (reg-of at (row-d pc)) (reg-of at (row-a pc)))))
       (do (case op 20 (store1 p 0 x) 21 (store2 p 0 x) 22 (store4 p 0 x) (store8 p 0 x)) (val 0)))
     (handed (more-items ops)) (made-by op pc at ops last)
     (do (store8 (reg-slot at (row-d pc)) 0 (made-by op pc at ops last)) (val 0))))
-(def (made-by op pc at ops (last val)) val
+(def (made-by op (pc place) at ops (last val)) val
   (let (b (row-b pc) x (int (operand ops pc at FED-A last)) p (+ (pointer x) b))
     (case op
       14 (val (catch x (reg-of at b)))
@@ -250,16 +250,16 @@
       (val (calc op x (int (reg-of at b)))))))
 ;; Entry for the register calling convention. The first argument is the
 ;; program, followed by the seven values of a call.
-(def (execute f (w val) (x val) (y val) (z val) (a val) (b val) (c val)) val
+(def (execute (f place) (w val) (x val) (y val) (z val) (a val) (b val) (c val)) val
   (let (at (frame (frame-size f)))
     (store8 at 0 w)
     (entered f at x y z a b c)
     (interpret f at)))
-(def (frame-size f) (let (n (fn-registers f)) (if (< n 7) 7 n)))
-(def (entered f at (x val) (y val) (z val) (a val) (b val) (c val))
+(def (frame-size (f place)) (let (n (fn-registers f)) (if (< n 7) 7 n)))
+(def (entered (f place) at (x val) (y val) (z val) (a val) (b val) (c val))
   (given f at 8 x) (given f at 16 y) (given f at 24 z)
   (given f at 32 a) (given f at 40 b) (given f at 48 c))
-(def (given f at i (x val)) (store8 (+ at i) 0 (told (+ f i) x (val 0))))
+(def (given (f place) at i (x val)) (store8 (+ at i) 0 (told (+ f i) x (val 0))))
 ;; A call that is left for later: the function and its values. Nothing is allocated before it is made.
 (room LATER 72)
 ;; FUEL: while a program is built, how many more rounds and calls may be done for it; at 1 it has asked for too much, or for what only the run has.
@@ -274,12 +274,12 @@
 (rare (counted-down n) (if (= n 1) (throw 0) (store8 FUEL 0 (- n 1))))
 (def (counted) (let (n (load8 FUEL 0)) (if (> n 0) (counted-down n))))
 (def (only-at-run) (if (> (load8 FUEL 0) 0) (do (store8 FUEL 0 1) (throw 0))))
-(def (feeds pc behind op) (and (= (row-op behind) op) (= (row-a behind) (row-d pc))))
+(def (feeds (pc place) (behind place) op) (and (= (row-op behind) op) (= (row-a behind) (row-d pc))))
 ;; Is nothing left to do from row R on but to give back what register D holds?
-(def (gives-back d r f)
+(def (gives-back d (r place) (f place))
   (if (u< (- (row-op r) 3) 2) (gives-back d (+ (if (= (row-op r) 3) (row-at (fn-rows f) (row-place r)) r) ROW) f)
     (and (= (row-op r) 8) (= (row-a r) d))))
-(def (copy-args p at n args k)
+(def (copy-args (p place) at n args k)
   (if (< k n)
     (do (store8 (reg-slot args k) 0 (arg-of at (row-d p)))
         (if (< (+ k 1) n) (store8 (reg-slot args (+ k 1)) 0 (arg-of at (row-a p))))

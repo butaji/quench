@@ -83,9 +83,11 @@
 (def (saved-block f)
   (let (src (block-saved f) bytes (- (block-behind (- src 16)) src) b (own (+ 16 bytes)))
     (copy8 (+ b 16) src (>> bytes 3)) (store8 b 0 (- (fn-code f) (code-entry b))) (store8 b 8 0) b))
+(room AT-PLACES 8)      ; whether a finished program got a part of the interpreter: only one that makes rows from texts, ROW-MAKER, needs it
+(room ROW-MAKER 8)
 (closed (visit-code n fresh)
     (let (f (fn n)
-          b (if (load4 f 44) (if (and (load8 RULES 0) (not (fn-rows f)) (& (load4 f 32) ASKS)) (wrong "code of another form in a finished program\n") (saved-block f))
+          b (if (load4 f 44) (if (and (load8 RULES 0) (not (fn-rows f)) (& (load4 f 32) ASKS)) (wrong "code of another form in a finished program\n") (do (if (& (fn-notes f) AT-PLACE) (store8 AT-PLACES 0 1)) (saved-block f)))
                 (and (< fresh (block-end)) (= (+ (load8 fresh 0) (code-entry fresh)) (fn-code f))) fresh (wrong "code without a block\n"))
           new (= (load8 b 8) 0))
       (if new (do (store8 b 8 1) (store2 (+ SEEN-BLOCKS (* 2 (load8 SEEN-COUNT 0))) 0 n) (store8 SEEN-COUNT 0 (+ (load8 SEEN-COUNT 0) 1))))
@@ -263,7 +265,8 @@
             (rec go (n FIRST-OWN) (if (< n (made)) (do (if (and (of-run? n run) (or (part? n) (and (& (fn-notes (fn n)) VALUE) (& (load4 (fn n) 32) GIVEN-AWAY)))) (visit-value n)) (go (+ n 1)))))))
         (seen-at run 32) (visit-apart)
         (seen-at run 40)
-        (let (other (load8 OTHER-MAIN 0)) (if other (do (store8 OTHER-MAIN 0 0) (go (+ run RUN) other)))))))
+        (let (other (load8 OTHER-MAIN 0)) (if other (do (store8 OTHER-MAIN 0 0) (go (+ run RUN) other))))))
+  (if (and rules (load8 AT-PLACES 0) (not (reached-block (load8 ROW-MAKER 0)))) (wrong "the interpreter is left in a finished program\n")))
 
 
 ;; When a loop rotates a boolean test whose one way sets the true flag and the

@@ -55,7 +55,7 @@
   (clear-bytes (fn mark) (- (fn (made)) (fn mark)))
   (store8 (fn 0) 0 mark))
 
-(def (invoke pc at g n live) val
+(def (invoke (pc place) at g n live) val
   (let (p (+ pc ROW) x (nth-arg at (row-d p) 0 n) y (nth-arg at (row-a p) 1 n) z (nth-arg at (row-b p) 2 n))
     (if (<= n 3) (if (and live (remembers? g)) (called-at pc g x y z (val 0) (val 0) (val 0)) (val (call g x y z)))
       (let (p (+ p ROW) u (nth-arg at (row-d p) 3 n) v (nth-arg at (row-a p) 4 n) w (nth-arg at (row-b p) 5 n))

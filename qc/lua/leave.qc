@@ -16,7 +16,9 @@
 (def (left-marked r g) (let (b (left-bit r g) w (left-word b)) (store8 w 0 (| (load8 w 0) (<< 1 (& b 63))))))
 ;; The interpreter walks a copy of the rows.
 (def (row-walked f r) (+ (steps-of f) (- r (fn-rows f))))
-(rare (beside-in-row (t val) i pc) val (let (v (beside t i)) (do (if (not v) (left-marked pc beside)) v)))
+;; A row that read beside the list of a table and got nil is noted, for code that is made of it later.
+(rare (nil-in-row (pc place) (t val) (k val)) val
+  (do (if (and (table? t) (int? k) (not (u< (list-index k) (load4 (list-of t) 8)))) (left-marked (pointer (int pc)) beside)) (val 0)))
 (def (left-marked? r g) (let (b (left-bit r g)) (& (>> (load8 (left-word b) 0) (& b 63)) 1)))
 ;; So does one at whose name the interpreter has met a new field, something that is no table, or objects of many layouts.
 (def (usual? site) (and (not (site-turns site)) (< (& (load1 site 20) (- NIL-MET 1)) 4)))
