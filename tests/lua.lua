@@ -933,3 +933,30 @@ do -- a name read in front of arithmetic that finds nothing in the table: the me
   assert(not ok and text:find("nil") and o.k == k, text)
   assert(0/0 ~= steps(o, met(0/0), 0.5, 2.5) and asked == 5)
 end
+do -- a function that calls itself with its other arguments changed, and ends by calling another one: near the end and beyond it
+  local moves, wrong = 0, 0
+  local top = {{}, {}, {}}
+  local function move(from, to)
+    local d = table.remove(top[from])
+    if top[to][#top[to]] and top[to][#top[to]] < d then wrong = wrong + 1 end
+    top[to][#top[to] + 1] = d
+    moves = moves + 1
+  end
+  local function disks(n, from, to)
+    if n == 1 then move(from, to)
+    else
+      local other = 6 - from - to
+      disks(n - 1, from, other) move(from, to) disks(n - 1, other, to)
+    end
+  end
+  for n = 1, 9 do
+    for i = n, 1, -1 do top[1][#top[1] + 1] = i end
+    moves = 0
+    disks(n, 1, 3) disks(n, 3, 2)
+    assert(moves == 2 * (2 ^ n - 1) and wrong == 0 and #top[2] == n and top[2][n] == 1)
+    top[2] = {}
+  end
+  local function down(n, a, b) if n <= 0 then move(1, 1) return a - b end return down(n - 1, 6 - a - b, a) + down(n - 2, b, 6 - a - b) end
+  top[1] = {1}
+  assert(down(-3, 1, 2) == -1 and down(2, 1, 2) == down(2, 1, 2) and down(6.5, 1, 2) == down(7, 1, 2))
+end
