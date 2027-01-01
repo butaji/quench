@@ -2390,6 +2390,10 @@
 ;; Bind the first argument, leaving a callable function of the remaining ones.
 ;; The source stays intact, including when it is mix itself.
 (room WILL-OPEN 8)
+;; What code asks at its door holds until something writes there. Nobody reads this register, but a word behind it is known from the start: as long as that
+;; stands, no call and no write came in between that could have reached the first word of an object.
+(room AT-DOOR 8)
+(def (as-at-door?) (recall (load8 AT-DOOR 0) 8 39))
 (def (mix f value)
   (if (or (not (fn-rows f)) (not (fn-params f))) (wrong "no open parameter to bind\n"))
   (let (n (function) out (fn n))
@@ -2422,6 +2426,7 @@
           (if (and x (> (lo (- x 1)) 0)) (do (if lay (remember (- x 1) 8 19 (const lay INT)))
                     (if (& raw 1) (do (remember (- x 1) 24 39 (const 0 VAL)) (remember (- x 1) 6 17 (const 0 INT))))))
           (go (+ i 1)))))
+    (if (load8 HEARD 0) (let (x (fresh-register VAL)) (do (store8 AT-DOOR 0 x) (remember x 8 39 x))))
     (rec go (i 0) (if (< i 8) (do (if (and (load8 BARE 0) (certain (load8 (+ GIVEN (<< i 3)) 0))) (store8 (+ cells (* 8 i)) 0 (let (s (certain (load8 (+ GIVEN (<< i 3)) 0)) b (given-range f i)) (+ (as-form s (if (= (fact-lo b) (fact-hi b)) (const (fact-lo b) (plain-kind s)) (- (load8 (+ cells (* 8 i)) 0) 1))) 1)))) (go (+ i 1)))))
     (if bound (store8 cells 0 (+ (const value (fact-kind (fn-facts f))) 1)))
     (store8 t 0 f) (store8 t 8 cells) (store8 t 16 (space 8)) (store8 t 24 0)
