@@ -1,0 +1,26 @@
+334 | Object.prototype.inheritsFrom = function (shuper) {
+             ^
+warn: TS100014: this assignment throws if it runs: built-in objects are read-only in a compiled executable
+   at /tmp/quench-f64-js/target/tmpcnc20geq/deltablue.bun-aot.js:334:8
+  [140ms]  bundle  1 module
+   [99ms]   check  1,177 lines
+  [198ms] compile  /tmp/quench-f64-js/target/tmpcnc20geq/deltablue.bun-aot  71.0 MB  2.7k lines/s
+         build id  416a6aad149feef6d717aff2141e127a
+deltablue no-jit ok run 3.09 ms
+deltablue-js-no-jit ref1 /tmp/js-runtimes/node/bin/node --jitless start-ns=600135 limit=12383013.75 remove=0 run-ns=2464446 limit=10311648.5 remove=0 rss-bytes=925696 limit=11708416 remove=0
+deltablue-js-no-jit ref2 /tmp/js-runtimes/quickjs/qjs start-ns=600135 limit=1167267 remove=0 run-ns=2464446 limit=3130375 remove=0 rss-bytes=925696 limit=547840 remove=377856
+deltablue-js-no-jit ref3 env BUN_JSC_useJIT=0 /tmp/js-runtimes/bun/package/bin/bun start-ns=600135 limit=3710918.25 remove=0 run-ns=2464446 limit=3560308.5 remove=0 rss-bytes=925696 limit=3227648 remove=0
+deltablue-js-no-jit init-rss-bytes=794624 limit=547840 remove=246784
+deltablue default ok run 3.87 ms
+deltablue-js-default ref1 /tmp/js-runtimes/node/bin/node start-ns=512052 limit=10661973.75 remove=0 run-ns=2786492 limit=9965140.5 remove=0 rss-bytes=1376256 limit=12859392 remove=0
+deltablue-js-default ref2 /tmp/js-runtimes/bun/package/bin/bun start-ns=512052 limit=2811045.75 remove=0 run-ns=2786492 limit=5467429 remove=0 rss-bytes=1376256 limit=4971520 remove=0
+deltablue aot ok first 1.65 ms build 1.902 s
+deltablue aot ['/tmp/quench-f64-js/target/tmpcnc20geq/deltablue.bun-aot', '0'] status 256, verification failed
+
+# Supplemental native-only DeltaBlue AOT reference; see ../diagnostics/deltablue-native.log.
+deltablue aot ok first 1.70 ms build 1.906 s
+deltablue aot start 0.083 ms run 0.288 ms peak 384 KiB image 250688 bytes
+deltablue-js-aot ref1 /tmp/deltablue-native-dynamic start-ns=82995 limit=703615.5 remove=0 run-ns=287713 limit=485252 remove=0 rss-bytes=393216 limit=1277952 remove=0
+deltablue-js-aot ref2 /tmp/deltablue-native-static start-ns=82995 limit=256519.5 remove=0 run-ns=287713 limit=223196.5 remove=64516.5 rss-bytes=393216 limit=1333248 remove=0
+deltablue-js-aot body-run-ns=204718 limit=223196.5 remove=0
+deltablue-js-aot init-run-ns=82995 limit=223196.5 remove=0

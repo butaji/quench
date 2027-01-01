@@ -384,6 +384,25 @@
       (and (= op O-MOVE) (= (row-a at) r)) (if (< (first-use f r (+ (row-number f at) 1) (fn-count f)) 0) (filling-loop f at (row-d at) homes) 0)
       (and (reads-reg? at r) (not (names-it? f at r))) 0
       (filling-loop f at r homes))))
+;; THE PLACE WHERE A NAME REMEMBERS is given once its row stands in a step that looks there: code that runs once or never needs none. Each constant has one word
+;; and a row of its own, so what lies further off than there are rows is such a place. Rows that had one word together get one place together: NEW has for
+;; each word the one that took its place.
+(def (has-place? f r) (or (ahead?) (>= (pool-place r) (fn-count f))))
+(def (behind-nothing r) (let (r (+ r ROW)) (if (nothing-row r) (behind-nothing r) r)))
+(closed (places-given f first)
+  (let (n (fn-count f) new (own (* 4 n)) least (+ (fn-constants f) (* 8 n)))
+    (clear-bytes new (align8 (* 4 n)))
+    (rec go (i first)
+      (if (< i (- n 1))
+        (let (r (row-at (fn-rows f) i) next (behind-nothing r) word (+ new (* 4 (pool-place r))))
+          (do (if (and (= (row-op r) O-CONST) (!= (sited (row-op next)) (row-op next)) (= (row-b next) (row-d r)) (not (has-place? f r)) (str? (loadv (nth (fn-constants f) (pool-place r)) 0)))
+                (do (if (not (load4 word 0))
+                      (let (at (max least (row-room 0)))
+                        (do (row-room (+ (- at (row-room 0)) (* 8 SITE-WORDS)))
+                            (site! at (loadv (nth (fn-constants f) (pool-place r)) 0))
+                            (store4 word 0 (>> (- at (fn-constants f)) 3)))))
+                    (store4 r 4 (load4 word 0))))
+              (go (+ i (row-width r)))))))))
 ;; A single constant store covers the fresh list. Pass its value in the initial counter.
 (def (prepare-fill f at t)
   (let (r (pointer (& at (- (<< 1 48) 1))) i (row-d r) start (- r (* 3 ROW)) c (+ r (* 4 ROW)) put (+ c ROW))
@@ -404,7 +423,7 @@
             (let (r (row-at kept i))
               (if (and (not JS) (= (row-op r) lua-table)) (let (at (do (store8 HOME 0 0) (filling-loop f r (row-d r) 0))) (if at (prepare-fill f at r))))
               (go (+ i (row-width r))))))))
-    (if (or (not fast) loops) (do (if (!= rows kept) (copy rows kept (* n ROW))) (jumps-aimed rows n) (store8 f 0 rows)))
+    (if (or (not fast) loops) (do (if (not (ahead?)) (places-given f (if fast (first-loop f) 0))) (if (!= rows kept) (copy rows kept (* n ROW))) (jumps-aimed rows n) (store8 f 0 rows)))
     (steps-written f rows n (if (and fast loops) LOOPS-ONLY fast))
     (store2 f 36 (max (fn-registers f) 7))   ; what a call gives has room
     (store8 OWN-AT 0 mark)

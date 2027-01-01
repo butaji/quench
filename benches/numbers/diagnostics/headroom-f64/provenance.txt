@@ -1,0 +1,4 @@
+Rejected Linux HEADROOM trial, based on f64c2296be.
+Control image: 3,133,440 bytes, SHA256 0a85344fcb3f87112b9ec4de19b49386182002c8f2c95cb834c6db0040b3e340.
+Trial image: 3,133,440 bytes, SHA256 f87b0ca6a542e29cfdb8bebdf59cb417a717f30622c1baeba21cd0342df52559; only qc/on/linux.qc HEADROOM changed from 1<<19 to 1<<18.
+Lua full-board logs: 15 startup trials, 3 full-run trials, CPU 1. JS Splay/DeltaBlue comparisons: 5 paired board repetitions, 15 starts and 3 runs, CPU 4. Long Queens control/trial logs and timing comparison are also retained here.

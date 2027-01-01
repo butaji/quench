@@ -1,0 +1,19 @@
+  [163ms]  bundle  1 module
+   [95ms]   check  836 lines
+  [207ms] compile  /tmp/quench-f64-js/target/tmpllwd5392/richards.bun-aot  70.9 MB
+         build id  810ffd1ed2743878e1f7fd2088f86387
+richards no-jit ok run 3.09 ms
+richards-js-no-jit ref1 /tmp/js-runtimes/node/bin/node --jitless start-ns=414796 limit=11821295.25 remove=0 run-ns=1545060 limit=10040955.5 remove=0 rss-bytes=663552 limit=11623424 remove=0
+richards-js-no-jit ref2 /tmp/js-runtimes/quickjs/qjs start-ns=414796 limit=1032282 remove=0 run-ns=1545060 limit=1882939.5 remove=0 rss-bytes=663552 limit=497664 remove=165888
+richards-js-no-jit ref3 env BUN_JSC_useJIT=0 /tmp/js-runtimes/bun/package/bin/bun start-ns=414796 limit=3465696 remove=0 run-ns=1545060 limit=3039754 remove=0 rss-bytes=663552 limit=3096576 remove=0
+richards-js-no-jit init-rss-bytes=663552 limit=497664 remove=165888
+richards default ok run 2.92 ms
+richards-js-default ref1 /tmp/js-runtimes/node/bin/node start-ns=438331 limit=10690488.75 remove=0 run-ns=1611621 limit=10916868 remove=0 rss-bytes=1114112 limit=14488576 remove=0
+richards-js-default ref2 /tmp/js-runtimes/bun/package/bin/bun start-ns=438331 limit=2662517.25 remove=0 run-ns=1611621 limit=3083109.5 remove=0 rss-bytes=1114112 limit=4577280 remove=0
+richards aot ok first 0.41 ms build 0.191 s
+richards aot start 0.080 ms run 0.234 ms peak 384 KiB image 137952 bytes
+richards-js-aot ref1 /tmp/board-d13/richards-dynamic start-ns=80481 limit=282884.25 remove=0 run-ns=234053 limit=219691.5 remove=14361.5 rss-bytes=393216 limit=393216 remove=0
+richards-js-aot ref2 /tmp/board-d13/richards-static start-ns=80481 limit=226504.5 remove=0 run-ns=234053 limit=164898.5 remove=69154.5 rss-bytes=393216 limit=473088 remove=0
+richards-js-aot ref3 /tmp/quench-f64-js/target/tmpllwd5392/richards.bun-aot start-ns=80481 limit=1470004.5 remove=0 run-ns=234053 limit=940878.5 remove=0 rss-bytes=393216 limit=11664384 remove=0
+richards-js-aot body-run-ns=153572 limit=164898.5 remove=0
+richards-js-aot init-run-ns=80481 limit=164898.5 remove=0

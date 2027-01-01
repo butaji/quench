@@ -174,7 +174,7 @@
       (store8 p COST-SO-FAR (* WALKED-PER-ROUND paid))
       (check (not (pays-now? n)) "spent loop work counted twice\n")
       ;; Work that is not spent yet has to cover the price, and more than that.
-      (scored! n (/ (price-of (fn n)) WALKED-PER-ROUND))
+      (scored! n (price-of (fn n)))
       (check (not (pays-now? n)) "entry compiled before its price was earned\n")
       (scored! n 1)
       (check (pays-now? n) "entry still delayed after repayment\n")
