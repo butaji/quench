@@ -200,7 +200,7 @@
                   (and v (or (!= (item then) TWO-IN) held)) (do (if (not (handed then)) (store8 (reg-slot at (row-d pc)) 0 v)) (go-on-with next then at f live to v held))
                   (do (found-out pc op then x y at f held) (go-on-with next 0 at f live to (val 0) held))))
             (do (found-out pc op then x y at f held) (go-on-with next 0 at f live to (val 0) held))))
-      (and live (not two) (chained? then (words-left then)) (or (waited-for? then (words-left then)) (chain-starts? op (operand ops pc at FED-A last) (operand ops pc at FED-B last))))
+      (and live (not two) (chains? op) (chained? then (words-left then)) (or (waited-for? then (words-left then)) (chain-starts? op (operand ops pc at FED-A last) (operand ops pc at FED-B last))))
         (run-chain pc ops how at f to last held)
       (>= op FIRST-OWN) (run-own pc whole how at f to last held)
       (and live (= (item ops) PUT-BACK))
