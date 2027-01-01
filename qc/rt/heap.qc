@@ -37,7 +37,8 @@
 (def K-WITHIN (+ K-ARRAY PART))   ; a list that was made with its table and lies in it, behind the slots
 ;; What lies in a table has in place of `first` how many words it is from the table's start.
 (def (lies-in-table? h) (& h PART))
-(def (object-word? (v val)) (u< (- (int v) 1) LOW-48))
+;; Of 1 to 2^48 - 1 only the sum with AT-HAND is above it, a word that each processor keeps in a register.
+(def (object-word? (v val)) (u< AT-HAND (+ (int v) AT-HAND)))
 (def (raw-kind (v val)) (if (object-word? v) (load1 v 0) 0))
 (def (function-object? (v val)) (is-function (raw-kind v)))
 (def (closure-kind n) (if (& (fn-notes (fn n)) LISTED) K-LISTED K-FN))
@@ -74,6 +75,7 @@
 (def F-ALL-KINDS 76)   ; has the place where V is remembered met as many kinds as it is made for? Asked when code is made: asked by the code it would end what a way that leaves proves
 (def F-OUTSIDE 78)
 (def F-NO-NEWINDEX 80)
+(def F-NO-SUB 82)
 (def F-PART 74)        ; was v just made by str-part(s, from, m)?
 (def F-EXACT 68)       ; is v a float made directly from a small integer?
 (def F-ASKED 78)       ; may a finalizer be due? V unless code is made for a program that names none

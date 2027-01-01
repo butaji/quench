@@ -4,10 +4,8 @@
 
 (closed (write-text fd (s val)) (only-at-run) (sys 1 fd (+ (int s) BYTES) (str-len s)))
 (rare (wrong-argument i name (why val)) val
-  (let (i (if JS i (- i (by-method?))) name (str-join (str-text "'") (str-join (if JS (str-text name) (called-name name)) (str-text "'"))))
-    (complain (str-join (if i (str-join (str-text "bad argument #") (str-join (int-text i) (str-join (str-text " to ") name)))
-                          (str-join (str-text "calling ") (str-join name (str-text " on bad self"))))
-                        (str-join (str-text " (") (str-join why (str-text ")")))))))
+  (let (i (if JS i (- i (by-method?))) name (framed "'" (if JS (str-text name) (called-name name)) "'"))
+    (complain (str-join (if i (str-join (framed "bad argument #" (int-text i) " to ") name) (framed "calling " name " on bad self")) (framed " (" why ")")))))
 (rare (bad-argument i name (v val) wanted) val
   (wrong-argument i name (str-join (str-text wanted) (str-join (str-text " expected, got ") (if (= v 0) (str-text "no value") (kind-name v))))))
 (ahead (number-needed i name (v val)) val (let (n (as-number v)) (if (= n 0) (bad-argument i name v "number") n)))
@@ -217,10 +215,11 @@
           (if left (copy at (+ (int s) BYTES) n)
             (do (copy at (+ (int s) BYTES) front) (copy (+ at more front) (+ (int s) BYTES front) (- n front))))
           r)))))
-;; FORMATS. A conversion is `%`, flags, a width, a precision and a letter; the letter says which of them it may have. Gives 0 for a letter that is none.
-(def FORMAT-LETTERS "-+#0 123456789.") (def LONGEST-FORMAT 21)
-(def (flags-for c) (case c ('a' 'A' 'e' 'E' 'f' 'g' 'G') "-+#0 " ('d' 'i') "-+0 " 'u' "-0" ('o' 'x' 'X') "-#0" ('c' 'p' 's') "-" 'q' "" 0))
-(def (passes-over (s val) i t) (rec go (i i) (let (c (byte-or-0 s i)) (if (and c (rec in (k 0) (and (< k (load8 t 0)) (or (= (load1 (+ t k) 8) c) (in (+ k 1)))))) (go (+ i 1)) i))))
+;; FORMATS. A conversion is `%`, flags, a width, a precision and a letter; the letter says which of them it may have. Gives -1 for a letter that is none.
+(def LONGEST-FORMAT 21)
+(def FLAG-LEFT 1) (def FLAG-PLUS 2) (def FLAG-ALT 4) (def FLAG-ZERO 8) (def FLAG-BLANK 16)
+(def (format-flag c) (case c '-' FLAG-LEFT '+' FLAG-PLUS '#' FLAG-ALT '0' FLAG-ZERO ' ' FLAG-BLANK 0))
+(def (flags-for c) (case c ('a' 'A' 'e' 'E' 'f' 'g' 'G') 31 ('d' 'i') (+ FLAG-LEFT FLAG-PLUS FLAG-ZERO FLAG-BLANK) 'u' (+ FLAG-LEFT FLAG-ZERO) ('o' 'x' 'X') (+ FLAG-LEFT FLAG-ALT FLAG-ZERO) ('c' 'p' 's') FLAG-LEFT 'q' 0 -1))
 (def (two-at-most (s val) i) (+ i (if (digit? (byte-or-0 s i)) (+ 1 (digit? (byte-or-0 s (+ i 1)))) 0)))
 (def (says-of text (s val) from to more) val (says text (str-part s from (- (min to (str-len s)) from)) more))
 (apart (lib-format (f val) (l val)) val
@@ -230,25 +229,22 @@
         (!= (str-byte s i) '%') (go (+ i 1) from arg out)
         (= (byte-or-0 s (+ i 1)) '%') (go (+ i 2) (+ i 2) arg (append-text out s from (- (+ i 1) from)))
         (let (out (append-text out s from (- i from))
-              start i i (+ i 1) end (passes-over s i FORMAT-LETTERS) c (byte-or-0 s end) may (flags-for c)
-              flags (if may (passes-over s i may) i)
+              start i i (+ i 1) end (rec go (i i) (let (c (byte-or-0 s i)) (if (or (format-flag c) (digit? c) (= c '.')) (go (+ i 1)) i))) c (byte-or-0 s end) may (flags-for c)
+              seen (rec go (i i seen 0) (let (f (& (format-flag (byte-or-0 s i)) may)) (if f (go (+ i 1) (| seen f)) (+ (<< i 5) seen)))) flags (>> seen 5)
               w (if (= (byte-or-0 s flags) '0') flags (two-at-most s flags)) point (and (= (byte-or-0 s w) '.') (case c ('c' 'p' 'q') 0 1))
               p (if point (two-at-most s (+ w 1)) w) v (lua-pick l arg))
           (if (>= arg (list-count l)) (wrong-argument (+ arg 1) "format" (str-text "no value"))
             (> (- end i) LONGEST-FORMAT) (fails "invalid format (too long)")
-            (not may) (says-of "invalid conversion '" s start (+ end 1) "' to 'format'")
+            (< may 0) (says-of "invalid conversion '" s start (+ end 1) "' to 'format'")
             (and (= c 'q') (!= end i)) (fails "specifier '%q' cannot have modifiers")
             (!= p end) (says-of "invalid conversion specification: '" s start (+ end 1) "'")
-            (let (left (flag s i flags '-') exact (and point (case c ('a' 'A' 'e' 'E' 'f' 'g' 'G') 0 1))
-                  t (formatted c v (+ arg 1) (if point (whole-in s (+ w 1) p) -1) (flag s i flags '#') (!= end i))
-                  t (if (= (byte-or-0 t 0) '-') t (flag s i flags '+') (str-join (letter '+') t) (flag s i flags ' ') (str-join (letter ' ') t) t))
+            (let (left (& seen FLAG-LEFT) exact (and point (case c ('a' 'A' 'e' 'E' 'f' 'g' 'G') 0 1))
+                  t (formatted c v (+ arg 1) (if point (whole-in s (+ w 1) p) -1) (& seen FLAG-ALT) (!= end i))
+                  t (if (= (byte-or-0 t 0) '-') t (& seen FLAG-PLUS) (str-join (letter '+') t) (& seen FLAG-BLANK) (str-join (letter ' ') t) t))
               (go (+ end 1) (+ end 1) (+ arg 1)
-                (append-all out (padded t (whole-in s flags w) left (and (flag s i flags '0') (not left) (not exact) (digit? (byte-or-0 t (front-of t))))))))))))))
+                (append-all out (padded t (whole-in s flags w) left (and (& seen FLAG-ZERO) (not left) (not exact) (digit? (byte-or-0 t (front-of t))))))))))))))
 (def (byte-or-0 (s val) i) (if (< i (str-len s)) (str-byte s i) 0))
-(def (flag (s val) from to c) (rec go (i from) (if (>= i to) 0 (= (str-byte s i) c) 1 (go (+ i 1)))))
 (def (whole-in (s val) from to) (rec go (i from n 0) (if (< i to) (go (+ i 1) (+ (* n 10) (- (str-byte s i) '0'))) n)))
-;; A whole number with its sign or 0x in front and at least P digits; nought has none if none are asked for.
-(def (whole-formatted front (t val) n p) val (str-join (str-text front) (if (and (= p 0) (= n 0)) (str-text "") (padded t p 0 1))))
 (def (unsigned-text n) val (if (>= n 0) (int-text n) (let (q (unsigned-over n 10)) (str-join (int-text q) (int-text (- n (* q 10)))))))
 ;; ALT: the flag #. CHANGED: something stands between the % and the letter.
 (closed (formatted c (v val) arg p alt changed) val
@@ -257,18 +253,18 @@
           (if (not changed) s
             (rec has (i 0) (and (< i (str-len s)) (or (= (str-byte s i) 0) (has (+ i 1))))) (wrong-argument arg "format" (str-text "string contains zeros"))
             (and (>= p 0) (< p (str-len s))) (str-part s 0 p) s))
-    ('d' 'i') (let (n (need-int arg "format" v) t (int-text n)) (if (< n 0) (whole-formatted "-" (str-part t 1 (- (str-len t) 1)) n p) (whole-formatted "" t n p)))
-    'u' (let (n (need-int arg "format" v)) (whole-formatted "" (unsigned-text n) n p))
-    ('x' 'X') (let (n (need-int arg "format" v)) (whole-formatted (if (not (and alt n)) "" (= c 'x') "0x" "0X") (hex-text n (if (= c 'x') 0 16) 1) n p))
-    'o' (let (n (need-int arg "format" v) t (octal-text n)) (whole-formatted "" (if (and alt n) (str-join (letter '0') t) t) (or n alt) p))
+    ('d' 'i' 'u' 'x' 'X' 'o')
+      (let (n (need-int arg "format" v) hex (= (| c 32) 'x') minus (and (< n 0) (case c ('d' 'i') 1 0))
+            t (if hex (hex-text n (if (= c 'x') 0 16) 1) (!= c 'o') (unsigned-text (if minus (- 0 n) n)) (and alt n) (str-join (letter '0') (octal-text n)) (octal-text n)))
+        ;; A precision is the least number of digits. Nought has none if none are asked for.
+        (str-join (str-text (if minus "-" (not (and hex alt n)) "" (= c 'x') "0x" "0X")) (if (or (!= p 0) n (and alt (= c 'o'))) (padded t p 0 1) (str-text ""))))
     'c' (letter (& (need-int arg "format" v) 255))
-    'f' (let (b (fresh 2048) n (fixed-text (need-number arg "format" v) (if (< p 0) 6 p) b)) (with-point b n (and alt (= p 0))))
-    ('g' 'G') (let (b (fresh 2048) n (short-text (need-number arg "format" v) (if (< p 0) 6 p) alt b)) (in-case c b n))
-    ('e' 'E') (let (b (fresh 2048) n (power-form (need-number arg "format" v) (if (< p 0) 6 p) alt b)) (in-case c b n))
-    ('a' 'A') (let (b (fresh 256) n (hex-float (need-number arg "format" v) p alt b)) (in-case c b n))
+    ('a' 'A' 'e' 'E' 'f' 'g' 'G')
+      (let (x (need-number arg "format" v) b (fresh 2048) q (if (< p 0) 6 p))
+        (in-case c b (case c ('a' 'A') (hex-float x p alt b) ('e' 'E') (power-form x q alt b) ('g' 'G') (short-text x q alt b)
+                       (- (pointed (+ b (fixed-text x q b)) (and alt (= p 0) (not (odd-num x)))) b))))
     'q' (in-quotes arg v)
     (if (or (= v 0) (number? v) (!= (tag-of v) 0)) (str-text "(null)") (place-text v))))
-(def (with-point b n yes) val (if (and yes (digit? (load1 (+ b n) -1))) (do (store1 (+ b n) 0 '.') (str-of b (+ n 1))) (str-of b n)))
 ;; Where an object is, as far as a program can see: it moves, so this is made of its number. Short texts that are the same are one object for Lua.
 (closed (place-text (v val)) val
   (str-join (str-text "0x") (hex-text (if (and (str? v) (<= (str-len v) SHORT-TEXT)) (+ (<< (str-len v) 40) (str-hash v)) (+ 0x55550000 (* 32 (identity-of v)))) 0 14)))
@@ -306,8 +302,8 @@
 
 (apart (lib-clock (f val)) val
   (let (t (fresh 16)) (do (only-at-run) (sys 228 2 t) (num-val (f+ (float (load8 t 0)) (f/ (float (load8 t 8)) 1000000000.0))))))
-(def (program-over) (do (all-finalized) (all-written)))
-(apart (lib-exit (f val) (c val) (closes val)) val (let (n (if (= c 0) 0 (= c TRUE) 0 (= c FALSE) 1 (need-int 1 "exit" c))) (do (only-at-run) (if (lua-truth closes) (do (unwound 0 (val 0)) (all-finalized))) (all-written) (sys 231 n) c)))
+(def (program-over) (do (all-finalized) (waiting-written)))
+(apart (lib-exit (f val) (c val) (closes val)) val (let (n (if (= c 0) 0 (= c TRUE) 0 (= c FALSE) 1 (need-int 1 "exit" c))) (do (only-at-run) (if (lua-truth closes) (do (unwound 0 (val 0)) (all-finalized))) (waiting-written) (sys 231 n) c)))
 
 (def (listing f) (do (note (fn f) LISTED) f))
 ;; A LIBRARY IS DATA: for each table, a name or the number of its root, and then its rows: names, the function for them (each next name has the next

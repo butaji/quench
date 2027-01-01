@@ -162,7 +162,7 @@
   (let (a (simple a0) b (if (one op) 0 (simple b0)) ka (known a) kb (or (one op) (known b)))
     (if (and ka kb (gives? op (lo a) (lo b))) (const (calc op (lo a) (lo b)) (result op))
       ;; A constant goes last. Give commutative integer expressions one key.
-      (and (or ka (and (not kb) (> a b) (< op 40))) (case op (24 26 29 30 31 32 36 40 42 45) 1 0)) (made-new op b a)
+      (and (or ka (and (not kb) (> a b))) (case op (24 26 29 30 31 32 36 40 42 45) 1 0)) (made-new op b a)
       (and (= op 36) kb (= (lo b) 0) (boxed-float? a)) (int-const 0)
       (and (= op 38) kb (= (lo b) (<< 0xfff9 48)) (float-bits? a)) (int-const 1)
       (made-new op (if (and (= op 36) kb (= (lo b) 0)) (tested a) a) b))))
@@ -235,7 +235,7 @@
       (if (= a b) (no)
         (and (>= (| (^ (lo a) (hi a)) (^ (lo b) (hi b))) 0) (u< (hi a) (lo b))) (yes)
         (and (>= (| (^ (lo a) (hi a)) (^ (lo b) (hi b))) 0) (not (u< (lo a) (hi b)))) (no)
-        (or (holds 38 a b) (strict-order 38 a b) (and (>= (lo a) 0) (holds 37 a b))) (yes)
+        (or (holds 38 a b) (strict-order 38 a b) (and (is a 0) (holds-not 36 b a)) (and (>= (lo a) 0) (holds 37 a b))) (yes)
         (or (holds-not 38 a b) (holds 36 a b) (holds 36 b a) (holds 38 b a) (and (>= (lo b) 0) (or (holds-not 37 a b) (holds 37 b a)))) (no) 0))))
 (rare (power v) (if (and (> v 1) (= (& v (- v 1)) 0)) (top-bit v) 0))
 ;; n=ceil(log2(v)). The old reciprocal covers bounded signed inputs. A wide nonnegative input uses M=ceil(2^(63+n)/v), so (mulh_signed(a,M)+a)>>(n-1) is floor(a/v). For a<=INT64_MAX, rounding M contributes less than 1/2^n <= 1/v, so the quotient is exact. The wide path excludes powers of two, which use the mask path.
@@ -383,7 +383,8 @@
            (>= (lo a) 0) (let (h (hi a)) (narrow a (lo b) HIGHEST) (narrow b LOWEST h)))
          (and (not truth) (>= (lo a) 0)) (narrow b 0 (hi a))
          (and (not truth) (< (hi b) 0)) (let (h (hi a)) (narrow a (lo b) -1) (if (< h 0) (narrow b LOWEST h)))
-         (and truth (< (hi b) 0) (< (hi a) 0)) (let (l (lo a)) (if (> (hi b) LOWEST) (narrow a LOWEST (- (hi b) 1))) (narrow b (+ l 1) -1)))
+         ;; Above a word with the highest bit are only such words.
+         (and truth (< (hi a) 0)) (let (l (lo a)) (if (and (< (hi b) 0) (> (hi b) LOWEST)) (narrow a LOWEST (- (hi b) 1))) (narrow b (+ l 1) -1)))
     45 (if (and truth (known b) (!= (& (lo b) HIGHEST) 0)
                 (or (< (& (>> (lo b) 52) 2047) 2047) (= (& (lo b) 0xfffffffffffff) 0)))
          (narrow a (lo b) (lo b)))
@@ -804,7 +805,7 @@
 (def (formed-or-leaves t why x g) (let (is (fresh-register INT 3)) (do (put (+ g 1) is x 0) (holds-or-leaves t why is x (of-form g)))))
 ;; X is an object of kind K from here on, for its whole life: whoever brings anything else leaves.
 (def (kind-or-leaves t why x k)
-  (do (holds-or-leaves t why (make 38 (make 24 (moved x INT) (int-const -1)) (int-const BELOW-TAG)) x 0)
+  (do (holds-or-leaves t why (let (k (int-const (kept-constant))) (make 38 k (make 24 (moved x INT) k))) x 0)
       (holds-or-leaves t why (make 36 (make-load 16 x 0) (int-const k)) x k)))
 (rare (holds-or-leaves t why is x what)
   (let (mark (trail) was (load8 UNPARTED 0) from (parting is))
@@ -1169,7 +1170,7 @@
 (def (word-of x c cell)
   (let (op (& (>> c 1) 127) off (& (>> c 8) 0xffffff))
     (if (or (there? x) (recall (base-of x) (+ (added-of x) off) op)) (make-load op x off)
-      (let (a (written-as x INT) o (object-at cell) r (make-load op (make 24 o (make 26 (make 25 a o) (make 38 (make 25 a (int-const 1)) (int-const BELOW-TAG)))) off))
+      (let (a (written-as x INT) o (object-at cell) r (make-load op (make 24 o (make 26 (make 25 a o) (let (k (int-const (kept-constant))) (make 38 k (make 24 a k))))) off))
         (do (remember (base-of x) (+ (added-of x) off) op r) r)))))
 (def (round-word x c) (word-of x c (memory-cell c)))
 (def (round-loaded a x c) (do (round-word x c) a))
@@ -1514,7 +1515,14 @@
 ;; What is known of the object, whichever of two values it is; -1: no object at all.
 ;; What is no object stands below 0: nothing seen yet, nil, any other plain value; and what form g has made, or that or nil.
 (def NOT-SEEN -1) (def NIL -2) (def PLAIN-VALUE -3)
-(def SOME-FORM -8) (def NO-OBJECT -5)     ; one that some form has made; any of these
+;; MIXED-FORM: one that some form has made, and a fraction may be among them. SOME-FORM: so that only whole numbers that grow too long would be fractions.
+(def MIXED-FORM -8) (def SOME-FORM -10) (def NO-OBJECT -5)     ; any of these
+(def (fractional? s) (let (s (& s -2) g (certain s)) (if g (= (plain-kind g) NUM) (= s MIXED-FORM))))
+;; A fraction that was worked out from whole numbers alone, without a division.
+(def (from-whole? n deep)
+  (and (= (kind n) NUM)
+       (case (made-op n) 48 1 42 (from-both? n deep) 40 (from-both? n deep) 41 (from-both? n deep) 0)))
+(def (from-both? n deep) (and deep (from-whole? (made-a n) (- deep 1)) (from-whole? (made-b n) (- deep 1))))
 (def (of-form g) (- SOME-FORM (* 2 (- g (- FIRST-OWN 1)))))   ; counted from the first function, so that it is a short number
 (def (kept-what s) (if (u< (+ s 3) 3) 0 s))
 ;; What a finished function gives; what it gives when its first argument is KIND.
@@ -1528,11 +1536,11 @@
     (>= b 0) (if (< a 0) (what-both b a) (objects-both a b))
     (>= a 0) (if (or (not (kept-what b)) (= (| b 1) (| NO-OBJECT 1))) a (objects-both a b))
     (= b NIL) (what-both b a)
-    (kept-what b) (if (or (= a NIL) (= (| a 1) (| b 1))) (| b 1) (and (< a NO-OBJECT) (< b NO-OBJECT)) (| SOME-FORM (& (| a b) 1)) NO-OBJECT)
+    (kept-what b) (if (or (= a NIL) (= (| a 1) (| b 1))) (| b 1) (and (< a NO-OBJECT) (< b NO-OBJECT)) (| (if (or (fractional? a) (fractional? b)) MIXED-FORM SOME-FORM) (& (| a b) 1)) NO-OBJECT)
     (kept-what a) NO-OBJECT PLAIN-VALUE))
 (def (objects-both a b) (if (= a b) a (load8 EITHER 0) (call (load8 EITHER 0) a b) (< b 0) 0 (= (& a 255) (& b 255)) (& a 255) 0))
 (def (seen-what x)
-  (if (formed x) (of-form (made-b x))
+  (if (formed x) (if (from-whole? (made-a x) 4) SOME-FORM (of-form (made-b x)))
     (known x)
       (if (= (lo x) 0) NIL
         (and (> (lo x) 0) (<= (lo x) BELOW-TAG))
@@ -2029,18 +2037,19 @@
 (def TERMS HIGHEST)
 (def (reads-terms? t) (= (load8 t 40) TERMS))
 (def ALL-ROUNDS -2)
-(def BEFORE-VISITS BEFORE-REGS)  ; ALL-ROUNDS has no loop registers. real-loop skips it.
+(def BEFORE-ROUNDS BEFORE-REGS)  ; ALL-ROUNDS has no loop registers. real-loop skips it.
 (def (all-rounds t place from to until end)
-  ;; One that fails is remembered with the room that it had, in powers of two: what was too much for the rest that a loop around it had left may fit elsewhere. Registers are room too: a row takes one.
-  (let (most (if (and (load8 t 40) (load8 WITNESS 0)) MOST-LOOP-ROWS MOST-ROUND) room (min (- (load8 LIMIT 0) (load8 WORK 0)) (- MOST-INLINE-REGISTERS (load8 REGISTERS 0)))
-        key (call-key t (+ place 1) (bits-of (max (min room most) 0))))
+  ;; One that fails is remembered with the room that it had, in powers of two: what was too much for the rest that a loop around it had left may fit elsewhere. Registers are room too, but of their own: a loop
+  ;; takes many more of them than it leaves work. Where they end nothing is opened, so what fails there says nothing about a place that has enough.
+  (let (most (if (and (load8 t 40) (load8 WITNESS 0)) MOST-LOOP-ROWS MOST-ROUND) room (min (- (load8 LIMIT 0) (load8 WORK 0)) most) registers (- MOST-INLINE-REGISTERS (load8 REGISTERS 0))
+        key (call-key t (+ place 1) (+ (bits-of (max room 0)) (<< (bits-of (max registers 0)) 5))))
     (and (< (load8 REGISTERS 0) MOST-INLINE-REGISTERS) (!= (load8 (closed-at key) 0) key) (rounds-from t place from to until end key most))))
 (closed (rounds-from t place from to until end key most)
   (let (at (load8 SPACE-AT 0) l (space LOOP-HEAD) outer (load8 LOOPS 0) unparted (moves-on 0) k (join t) mark (trail) learned (load8 SAID-AT 0) before (rows) work (load8 WORK 0) registers (load8 REGISTERS 0)
         pool (load8 POOL-COUNT 0) arrived (load8 ARRIVED-AT 0) limit (load8 LIMIT 0) beliefs (load8 BELIEFS 0) belief-at (load8 BELIEF-AT 0) goal (load8 GOAL 0))
     (clear-bytes l LOOP-HEAD)
     (store8 l 0 place) (store8 l 8 t) (store8 l 24 k) (store8 l 40 outer) (store8 l 224 from) (store8 l 232 to) (store8 l 264 ALL-ROUNDS) (store8 l SETTLED (settled-around))
-    (store8 l BEFORE-VISITS (load8 ROWS-DONE 0))
+    (store8 l BEFORE-ROUNDS before)
     (written t from to to k)
     (store8 LIMIT 0 (if (reads-terms? t) limit (min limit (+ work most))))
     (store8 LOOPS 0 l)
@@ -2056,9 +2065,9 @@
     (written t from to (load8 l 0) k)   ; the next round reads it
     (walk t from to (rest 0 (load8 l 24) 0 t 0 0 0))
     (if (load8 TOO-MANY 0) 0
-      ;; Allow one full call per loop row. Discarded work still counts against another round.
+      ;; All that a round saves is its counter: beside more than MOST-ROUND-ROWS rows that is nothing, and each would be there as often as there are rounds.
       (and (load8 k 16) (not (reads-terms? t)) (or (= n UNROLLED-ROUNDS)
-                           (> (- (load8 ROWS-DONE 0) (load8 l BEFORE-VISITS)) (* MOST-LOOP-ROWS MOST-ENTERED))))
+                           (> (- (rows) (load8 l BEFORE-ROUNDS)) (* n MOST-ROUND-ROWS))))
         (do (store8 TOO-MANY 0 1) 0)
       (go-on k t (load8 l 0) (+ to 1) 0))))
 ;; THE FIRST ROUND BY ITSELF. What it finds out and no round changes is known when the loop begins: what a value is, where its words lie, how many there are.
