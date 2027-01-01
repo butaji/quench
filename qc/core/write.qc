@@ -597,7 +597,7 @@
 (def (times-written r) (+ (load8 COPIED 8) (load8 REGISTERS 0) r))   ; 0, 1, or more than 1
 (def (copy-seen d a) (if (> (load1 (times-written d) 0) 1) (do (copy-noted d) (copy-noted a))))
 ;; What is written once stays apart, but for a sum: its reader may take it in as it is, a comparison into its jump for one.
-(def (copy-tried d a) (let (x (copy-bit d) y (copy-bit a)) (if (and (>= x 0) (>= y 0) (or (> (load4 (copy-word y) 28) 1) (= (load4 (copy-word y) 20) 24))) (made-one (as-one y) (as-one x)))))
+(def (copy-tried d a) (let (x (copy-bit d) y (copy-bit a)) (if (and (>= x 0) (>= y 0) (or (> (load4 (copy-word y) 28) 1) (let (op (load4 (copy-word y) 20)) (or (u< (- op 24) 12) (u< (- op 40) 4))))) (made-one (as-one y) (as-one x)))))
 (closed (copies-joined)
   (let (n (rows))
     (if (rec has-copy (i 0) (and (< i n) (let (r (row i)) (or (and (= (row-op r) 1) (= (kind (row-d r)) (kind (row-a r)))) (has-copy (+ i 1))))))

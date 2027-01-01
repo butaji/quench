@@ -1,0 +1,4 @@
+crypto aot ok first 5.03 ms build 1.627 s
+crypto aot start 0.100 ms run 3.436 ms peak 928 KiB image 945824 bytes
+
+# task-exit=0 workload=crypto-candidate-aot

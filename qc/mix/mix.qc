@@ -223,7 +223,7 @@
   (let (new (known b))
     (case op
       36 (if (or (= a b) (renamed? a b) (renamed? b a)) (yes)
-           (or (< (hi a) (lo b)) (< (hi b) (lo a))) (no) new 0
+           (or (< (hi a) (lo b)) (< (hi b) (lo a))) (no)
            (or (holds 36 a b) (holds 36 b a)
                (and (holds-not 37 a b) (holds-not 37 b a))
                (and (holds-not 38 a b) (holds-not 38 b a))) (yes)
@@ -234,7 +234,7 @@
                (and (>= (lo a) 0) (>= (lo b) 0) (holds-not 38 a b))) (no) 0)
       (if (= a b) (no)
         (and (>= (| (^ (lo a) (hi a)) (^ (lo b) (hi b))) 0) (u< (hi a) (lo b))) (yes)
-        (and (>= (| (^ (lo a) (hi a)) (^ (lo b) (hi b))) 0) (not (u< (lo a) (hi b)))) (no) new 0
+        (and (>= (| (^ (lo a) (hi a)) (^ (lo b) (hi b))) 0) (not (u< (lo a) (hi b)))) (no)
         (or (holds 38 a b) (strict-order 38 a b) (and (>= (lo a) 0) (holds 37 a b))) (yes)
         (or (holds-not 38 a b) (holds 36 a b) (holds 36 b a) (holds 38 b a) (and (>= (lo b) 0) (or (holds-not 37 a b) (holds 37 b a)))) (no) 0))))
 (rare (power v) (if (and (> v 1) (= (& v (- v 1)) 0)) (top-bit v) 0))
@@ -1438,7 +1438,7 @@
        (rec go (i 1) (or (= i 5) (let (q (+ p (* 8 i)) was (- e (* 16 (- 5 i)))) (and (= (load8 was 0) q) (= (load8 was 8) (load8 q 0)) (go (+ i 1))))))))
 (closed (all-know first)
   (let (start (+ first WAY) end (+ start (<< (load8 first 8) 4)))
-    (rec ways (way first)
+    (rec ways (way (load8 first 0))
       (if way
         (let (mark (trail))
           (knows-again way)
@@ -2306,11 +2306,12 @@
 (def (made-function? any k x) (and k (not (known x)) (> (being x) 65535) (= (& (being x) 255) 11)))
 (room OFTEN 24) ; asks per callee up to which size it is opened; behind it how often the caller was called, and how many rows may be walked for it
 ;; Reserve half the visit budget for completing the open calls and their continuations.
-(def (enters-bound? t g lam)
+(def (enters-bound? t c r g)
   (let (f (fn g) most (load8 MOST-WALKED 0))
     (and (< (load8 ROWS-DONE 0) (if most (min most (>> VISIT-BUDGET 1)) (>> VISIT-BUDGET 1))) (load8 RUNS-BOUND 0) (load8 BOUND 0) (< (load8 REGISTERS 0) MOST-INLINE-REGISTERS)
          (fn-rows f) (not (fn-facts f)) (not (stays-closed? t g f))
-         (let (unhurried (load8 UNHURRIED 0) for-num (& (load4 f 32) FOR-NUMBER) cnt (fn-count f))
+         (let (lam (some-argument c r made-function? 0)
+               unhurried (load8 UNHURRIED 0) for-num (& (load4 f 32) FOR-NUMBER) cnt (fn-count f))
            (and (or unhurried (not for-num))
                 (let (loops (if (and unhurried (or lam for-num)) 0 (some-row f 0 loop-row?))
                       fams (if (and unhurried (or lam for-num (not loops))) 0 (some-row f 0 family-call?)))
@@ -2364,15 +2365,17 @@
       (= v ASKED-LATER) (let (work (load8 WORK 0) d (put-call t i r 9 g)) (do (store8 WORK 0 work) (store8 ASKED-FORM 0 (+ d 1)) (set-value t (row-d r) d) (walk t (behind i r) to end)))
       (!= v -1) (do (set-value t (row-d r) v) (walk t (behind i r) to end)) (call-made t i r g to end))))
 (closed (call-made t i r g to end)
-  (let (c (args-looked-up t i r) key (call-key t i g) lam (some-argument c r made-function? 0) entered (enters-bound? t g lam) shift (!= entered 0) f (fn (if entered (load8 RUNS-BOUND 0) g)) last (last-call (act-fn t) i)
+  (let (c (args-looked-up t i r) key (call-key t i g) entered (enters-bound? t c r g) shift (!= entered 0) f (fn (if entered (load8 RUNS-BOUND 0) g)) last (last-call (act-fn t) i)
         seldom (stays-closed? t g f)
         ;; The facts of one that stays closed are not even read: they lie far from those that are opened.
-        facts (if entered 1 (or (not (fn-facts f)) (and seldom (not (load8 t 40)))) 0 (call-facts t c r f)) static (= facts 2) needed (load8 NEEDED 0) must (and (load8 t 48) (if (load8 BY-PLACE 0) (& (fn-notes f) AT-PLACE) (some-argument c r tells 0))) previous (if entered 0 (on-the-way t f)))
+        facts (if entered 1 (or (not (fn-facts f)) (and seldom (not (load8 t 40)))) 0 (call-facts t c r f)) static (= facts 2) needed (load8 NEEDED 0) must (and (load8 t 48) (if (load8 BY-PLACE 0) (& (fn-notes f) AT-PLACE) (some-argument c r tells 0))))
     (if (and last (= f (act-fn t)) (load8 t 32)) (do (self-again t i r) 0)
       (or (not (fn-rows f)) (not (fn-facts f)) (leaves t g 2) seldom (and (load8 BY-PLACE 0) (not (& (fn-notes f) AT-PLACE)))
           (and (not entered) (not (load8 BOUND 0)) (if (load8 OPENING 0) (not (or (part? g) (and (& (load4 f 32) ASKS) (or (not (& (load4 f 32) ASKS-FORM)) (& (fn-notes (act-fn (root t))) FAMILY) (& (load4 (act-fn (root t)) 32) ASKS-FORM))))) (part? g)))
           (and (not static) (not needed) (= (load8 (closed-at key) 0) key))
-          (and previous (not needed) (not (and must (load8 BY-PLACE 0))) (not (if static (and (arity r) (advances previous (given-in c 0))) (some-argument c r another? previous))))
+          (and (not entered) (not needed) (not (and must (load8 BY-PLACE 0)))
+               (let (previous (on-the-way t f))
+                 (and previous (not (if static (and (arity r) (advances previous (given-in c 0))) (some-argument c r another? previous))))))
           (and (not entered) (& (fn-notes f) OWNS) (or (& (load4 f 32) FRAMES) (& (fn-notes (act-fn (root t))) LASTS)))
           ;; Initial mixing must not depend on which callees qx has already printed. What stands at a place in a program's rows may not be left there, however little room is left.
           (and (not static) (not needed) (not must) (not (and (load8 BOUND 0) (& (fn-notes f) AT-PLACE))) (or (& (fn-notes f) NONTAIL-SELF)

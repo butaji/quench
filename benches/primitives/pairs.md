@@ -88,3 +88,18 @@ The AOT disassembly attributes the hot recurring work to array element reads: ea
 I tried opening the generic `lua-index` helper, then the shared `lua-index-at` and `index-known` helpers, one at a time, to let mix specialize constant array indexes more directly. The JS counts stayed at 152.33/239.23/587.84. The Lua pairs counts stayed at 35.29/163.13/487.69, and Lua pair-forces stayed at 36.60/120.00/1,157.90. Output checks and the `work.py` guard passed. These helper-scope changes did not remove the generated access checks, so I reverted them and rejected this trial. A loop-invariant cache for repeated immutable reads would be a separate, larger compiler change.
 
 The same square fact was rechecked against the `595d8adf03` board: AOT fell from 152.34 to 145.93 instructions per distance, default from 238.23 to 229.22, and no-JIT stayed at 603.13. A five-run RayTrace check on the `0150598357` baseline and square-only `61c5c3dbcd` candidate measured no-JIT at 10.772 and 11.390 ms, default at 12.294 and 11.875 ms, and AOT at 1.036 ms for both; RSS matched. All outputs matched. These noisy timings do not support a speed claim.
+
+## fcf3967e42 call-analysis and missing-fact probe
+
+On a private `fcf3967e42` build, `benches/round.py --code` verified identical pair checksums in C, AOT, default, and no-JIT. The instruction slopes per squared distance were:
+
+| Probe | C | AOT | Default | No-JIT |
+| --- | ---: | ---: | ---: | ---: |
+| Lua | 10.68 | 34.01 | 161.04 | 490.53 |
+| JS | 10.68 | 30.81 | 215.34 | 614.96 |
+
+I moved the `made-function?` argument scan into `enters-bound?`, after its row-budget, bound-state, register-budget, callee-rows, facts, and stays-closed guards. `args-looked-up` already snapshots the call arguments. The scan reads them through `given-in` → `in-short` → `simple`, which can create a constant register, so moving it changes when that register is created. I also moved the read-only `on-the-way` frame scan into the one rejection clause that uses it, after that clause's `entered`, `needed`, and by-place guards. The pair counts and checksums stayed unchanged. With the same `target/quench aot <source> <image>` command, same input and output paths, and CPU 3 under `bench/callgrind.py`, Lua build work fell from 612,547,177 to 605,768,495 instructions (−1.1%), and JS from 1,495,363,525 to 1,480,421,555 (−1.0%).
+
+A separate shortcut that removed `or-missed` from the `i < list-count` branch was rejected. `list-count` does not prove every earlier slot is nonnil: removing a middle value leaves a hole while later values remain. On that candidate, Lua `{1,2,3}` with `t[2]=nil` and `__index` returning `99` changed from `99, 3` to `nil, 3`. A JS sparse array with an inherited `Array.prototype[1] = 44` changed from `44, 5` to `undefined, 5`. The branch must retain its missing-value behavior unless the existing facts prove a no-nil list.
+
+`benches/lacks.py` counted the same open questions before and after the call-analysis change: 3,023 for `pairs.lua`, 7,602 for `pairs.js`, and 2,028 for `vector-alloc.lua`. `vector-alloc.lua` also remained at 5.00/87.21/247.87/1,367.46 C/AOT/default/no-JIT instructions per coordinate on both builds. The most common missing fact was `ways met` (1,168, 2,256, and 462 respectively), followed by a word of a room (654, 1,121, 270) and loop facts (224, 536, 103). These counts describe open questions, not instructions or proven optimization opportunities. `benches/work.py --quench target/round/shared/quench pairs.js pairs.lua` passed its saved work/output guards (3.4× and 3.9× versus C). Lua and JS sparse-hole and inherited-index cases matched the fcf baseline in default, no-JIT, and AOT.
