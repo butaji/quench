@@ -223,7 +223,7 @@
   (let (new (known b))
     (case op
       36 (if (or (= a b) (renamed? a b) (renamed? b a)) (yes)
-           (or (< (hi a) (lo b)) (< (hi b) (lo a))) (no) new 0
+           (or (< (hi a) (lo b)) (< (hi b) (lo a))) (no)
            (or (holds 36 a b) (holds 36 b a)
                (and (holds-not 37 a b) (holds-not 37 b a))
                (and (holds-not 38 a b) (holds-not 38 b a))) (yes)
@@ -234,7 +234,7 @@
                (and (>= (lo a) 0) (>= (lo b) 0) (holds-not 38 a b))) (no) 0)
       (if (= a b) (no)
         (and (>= (| (^ (lo a) (hi a)) (^ (lo b) (hi b))) 0) (u< (hi a) (lo b))) (yes)
-        (and (>= (| (^ (lo a) (hi a)) (^ (lo b) (hi b))) 0) (not (u< (lo a) (hi b)))) (no) new 0
+        (and (>= (| (^ (lo a) (hi a)) (^ (lo b) (hi b))) 0) (not (u< (lo a) (hi b)))) (no)
         (or (holds 38 a b) (strict-order 38 a b) (and (is a 0) (holds-not 36 b a)) (and (>= (lo a) 0) (holds 37 a b))) (yes)
         (or (holds-not 38 a b) (holds 36 a b) (holds 36 b a) (holds 38 b a) (and (>= (lo b) 0) (or (holds-not 37 a b) (holds 37 b a)))) (no) 0))))
 (rare (power v) (if (and (> v 1) (= (& v (- v 1)) 0)) (top-bit v) 0))
@@ -1438,7 +1438,7 @@
        (rec go (i 1) (or (= i 5) (let (q (+ p (* 8 i)) was (- e (* 16 (- 5 i)))) (and (= (load8 was 0) q) (= (load8 was 8) (load8 q 0)) (go (+ i 1))))))))
 (closed (all-know first)
   (let (start (+ first WAY) end (+ start (<< (load8 first 8) 4)))
-    (rec ways (way first)
+    (rec ways (way (load8 first 0))
       (if way
         (let (mark (trail))
           (knows-again way)
