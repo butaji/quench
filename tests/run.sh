@@ -135,6 +135,8 @@ for name, fmt, arch in checks:
         entry, count = struct.unpack_from("<HH", d, 54)
         assert entry == 56 and 0 < entry * count <= 4096, f"{name}: ELF program headers exceed one page"
 '
+# What macOS gets on x86-64 is read, and run as far as that goes without a Mac.
+[ "$host" != linux ] || python3 tests/mach.py target/qx target/xplat-quench-mac-x86-64
 rm -f target/xplat-quench-mac-arm64 target/xplat-quench-linux-x86-64 target/xplat-quench-linux-arm64 target/xplat-quench-mac-x86-64
 ) & jobs="$jobs $!"
 (
@@ -175,16 +177,24 @@ target/spill
 # A number that is used as an address, one that an address becomes on its way through a room, and a number as a value of the language.
 mixed() {
     printf '(use "core/rows.qc") %s\n' "$2" >target/mixed.qc
-    if target/qx ../target/mixed.qc target/mixed >target/mixed.log 2>&1; then exit 1; fi
+    if target/qx "${3+$3/../}../target/mixed.qc" target/mixed >target/mixed.log 2>&1; then exit 1; fi
     grep -q "$1" target/mixed.log
 }
 mixed 'rooms exceed their arena' '(room HUGE (<< 1 31)) (def (main sp) 0)'
 mixed 'an address meets a number' '(def (main sp) (load8 (<< (load8 sp 0) 3) 0))'
 mixed 'an address meets a number' '(room AT 8) (def (at) (load8 AT 0)) (def (main sp) (do (store8 AT 0 (own-of sp)) (>> (at) 3))) (def (own-of p) (+ p (load8 p 0)))'
 # One place ends facts, one asks: who does it by hand is refused, in mix itself too.
-mixed 'only others may do this in breach' '(only (note! AT) ends) (room AT 8) (def (note! p v) (store8 p 0 v)) (def (ends v) (note! AT v)) (def (breach v) (note! AT v)) (def (main sp) (do (ends 1) (breach 2)))'
+mixed 'breach: only others may do this' '(room AT 8) (only (note! AT) ends) (def (note! p v) (store8 p 0 v)) (def (ends v) (note! AT v)) (def (breach v) (note! AT v)) (def (main sp) (do (ends 1) (breach 2)))'
 for breach in '(note! FLOOR 0)' '(put 2 0 0 0)' '(put 3 0 0 0)'; do
-    mixed 'only others may do this in breach' "(use \"core/read.qc\") (use \"mix/mix.qc\") (own \"print/$host-live.qc\") (def (breach) $breach) (def (main sp) (breach))"
+    mixed 'breach: only others may do this' "(use \"core/read.qc\") (use \"mix/mix.qc\") (own \"print/$host-live.qc\") (def (breach) $breach) (def (main sp) (breach))"
+done
+# What a layer may name and change: mix names nothing of the runtime, neither its rooms nor what writes them, and nobody changes what is no `given` of mix.
+runtime="(def JS 0) (def HEARS 0) (own \"print/$host-live.qc\") (use \"lua/compiler.qc\") (def (main sp) (breach))"
+mixed 'HEAP is of a layer behind' "$runtime (def (breach) (store8 HEAP 0 0))" mix
+mixed 'HEAP is of a layer behind' "$runtime (def MINE HEAP) (def (breach) (load8 MINE 0))" mix
+mixed 'collect is of a layer behind' "$runtime (def (breach) (collect 0))" mix
+for breach in '(store8 LOOPS 0 1)' '(let (p LOOPS) (load8 p 0))' '(clear-bytes LOOPS 8)'; do
+    mixed 'a room of another layer is only read' "(use \"core/read.qc\") (use \"mix/mix.qc\") (def (breach) $breach) (def (main sp) (breach))" lua
 done
 mixed 'an argument has another type' '(def (word (v val)) (int v)) (def (main sp) (word (load8 sp 0)))'
 # Only mix makes a result: what is printed is no number, no place in a program, and nothing that another function calls one.
@@ -207,13 +217,19 @@ test -s target/args-js.bodies
 printf '(use "print/%s-live.qc") (use "../tests/check-proofs.qc")\n' "$host" >target/check-proofs.qc
 build ../target/check-proofs.qc target/check-proofs
 target/check-proofs ../tests/proofs.qc
+# Each question about facts has a number of its own.
+twice=$(grep -ohE '\bF-[A-Z-]+ [0-9]+\b' qc/core/parts.qc qc/rt/heap.qc qc/lua/compiler.qc | sort -u | sed 's/.* //' | sort | uniq -d)
+[ -z "$twice" ] || { echo "two questions have the number $twice" >&2; exit 1; }
 python3 tests/test_goals.py
 python3 tests/test_improve.py
 python3 tests/test_linux_gates.py
+python3 tests/test_parts.py
+python3 tests/test_round.py
 build ../target/goals.qc target/check-goals
 target/check-goals
 (
 target/jones
+target/jones tests/lua.lua
 reject() {
     if target/jones reject "$1" 2>target/reject.log; then exit 1; fi
     grep -qx "$2" target/reject.log
@@ -235,7 +251,7 @@ reject frame 'dynamic frame in static function'
 reject source 'source address escaped specialization'
 echo "Jones, GPC and projection checks passed"
 ) & jobs="$jobs $!"
-for name in basic blocks given-on linked construct call-effects fields-set loose methods owners shared sized try regexp; do (
+for name in basic blocks given-on linked construct call-effects fields-set loose turned methods owners shared sized try regexp; do (
     expected=$(cat "tests/$name.txt")
     check_output "$name (no JIT)" "$expected" target/quench --no-jit "tests/$name.js"
     check_output "$name (default)" "$expected" target/quench "tests/$name.js"
@@ -297,6 +313,10 @@ target/guards-aot no-overflow
 # A function can have more rows than the 16-bit register count.
 awk 'BEGIN { print "local x=1"; for (i=0;i<37000;i++) print "x=x+1"; print "assert(x==37001)" }' >target/long.lua
 target/quench --no-jit target/long.lua
+# A loop that is longer than one walk goes in parts.
+awk 'BEGIN { print "x = 0 function f(a) x = x + a end for _, v in ipairs(arg) do"; for (i=0;i<1200;i++) print "f(v // 1)"; print "end print(x)" }' >target/long-loop.lua
+target/quench aot target/long-loop.lua target/long-loop
+check_output "long loop (aot)" 3600 target/long-loop 1 2
 target/quench --no-jit tests/lua.lua
 target/quench tests/lua.lua
 target/qx tests/lua.lua target/lua-test
@@ -390,6 +410,19 @@ check_output "orbit (mixed exits)" 242915 target/orbit 10000
 awk 'BEGIN { print "local t={}"; for (i=1;i<=8000;i++) printf "t[%d]=\"abc%d\"\n", i, i; print "print(#t, t[8000])" }' >target/many.lua
 target/quench aot target/many.lua target/many
 check_output "many (aot)" "8000	abc8000" target/many
+# A function too long for one walk is made in parts, in both languages: locals, loops, `break`, closures and `return` go from part to part.
+awk 'BEGIN { print "local t,n={},#arg\nlocal function f(a)\n local x,g=a,function(y) n=n+y return n end\n for k=1,4 do"
+    for (i=0;i<300;i++) printf " x=(x*3+k+%d)%%1009 t[x%%7]=(t[k] or 0)+x if x==%d then break end if x==%d then goto on end if x==%d then return g(x) end\n", i, i, i+50, i+99
+    print " ::on:: end return x+g(1),#t end\nfor i=1,40 do print(f(i)) end" }' >target/parts.lua
+awk 'BEGIN { print "var t=[],n=scriptArgs.length-1; function f(a) { var x=a, g=function(y) { n+=y; return n }; for (var k=1; k<5; k++) {"
+    for (i=0;i<300;i++) printf " x=(x*3+k+%d)%%1009; t[x%%7]=(t[k]||0)+x; if (x==%d) break; if (x==%d) continue; if (x==%d) return g(x);\n", i, i, i+50, i+99
+    print "} return x+g(1)+t.length }\nfor (var i=1; i<41; i++) console.log(f(i))" }' >target/parts.js
+for parts in target/parts.lua target/parts.js; do
+    target/quench aot "$parts" target/parts
+    result=$(target/quench --no-jit "$parts")
+    check_output "$parts (default)" "$result" target/quench "$parts"
+    check_output "$parts (aot)" "$result" target/parts
+done
 # A finished program keeps what it can ask for, also by a name that it makes: of the library, and of what loads texts.
 finds() {
     echo "$2" > target/$1.lua
@@ -567,6 +600,8 @@ if [ "$host" = linux ] || [ "$host" = mac ]; then
      python3 bench/operations.py target/quench "$@" --gaps target/operations.qc >target/operations.cost) &
     jobs="$jobs $!"
 fi
+# A fact that mix only believes gives another answer in one mode.
+(cd ../.. && python3 tests/answers.py >target/answers.cost) & jobs="$jobs $!"
 # No goal that was met may be lost: memory, startup and counted work of all 22 programs in all modes.
 # No algorithm of the benchmarks may take more instructions than it did, nor print anything else.
 if [ "$host" = linux ]; then
@@ -582,13 +617,31 @@ for job in $jobs; do wait "$job" || status=1; done
 # A finished program holds only what it reaches: neither the parser nor mix.
 # A finished program knows what its objects hold: closing one runtime function whose result says that made CD 3 times slower and Richards 12 times.
 # The loop and the print in front must not end what is done ahead, nor that all stands in a function: that made Richards 40 times slower.
-# Both take less than a 15th of the interpreter's time; the quickest of five runs counts.
-knows() {
-    (../quench --no-jit "$1-timed.lua" 1 "$2" | tail -1; for run in 1 2 3 4 5; do "../aot/$1-timed" 1 "$2" | tail -1; done) |
-        awk -v name="$1" 'NR == 1 { steps = $1 } NR == 2 || (NR > 2 && $1 < best) { best = $1 } END { if (best * 15 > steps) { print name " (aot): only " steps / best " times as fast as the interpreter"; exit 1 } }' >&2
+# Both take less than a 15th of what the interpreter does: counted on Linux, where other work on the machine doesn't change it, else the quickest of five runs.
+cost() {
+    if [ "$host" = linux ]; then
+        # Where the stack lies decides if Valgrind lets a program begin at all (bench/callgrind.py): one that has not printed its 1 tries the next place.
+        for place in 0 512 1024 1536 2048 2560 3072 3584 4096; do
+            counted=$(START=$(printf "%${place}s") valgrind --main-stacksize=200000000 --tool=callgrind --callgrind-out-file=/dev/null "$@" 2>&1) || :
+            ! printf '%s\n' "$counted" | grep -qx 1 || break
+        done
+        printf '%s\n' "$counted" | awk '/refs/ { gsub(",", "", $NF); print $NF }'
+    else
+        "$@" | tail -1
+    fi
 }
-knows cd 100
-knows richards 12
+knows() {
+    (cost ../quench --no-jit "$1-timed.lua" 1 "$2"; for run in 1 ${3:-}; do cost "../aot/$1-timed" 1 "$2"; done) |
+        awk -v name="$1" 'NR == 1 { steps = $1 } NR == 2 || (NR > 2 && $1 < best) { best = $1 } END { if (NR < 2 || best * 15 > steps) { print name " (aot): only " steps / best " times as fast as the interpreter"; exit 1 } }' >&2
+}
+if [ "$host" = linux ]; then
+    knows cd 20 & one=$!
+    knows richards 2
+    wait "$one"
+else
+    knows cd 100 "2 3 4 5"
+    knows richards 12 "2 3 4 5"
+fi
 [ "$host" = mac ] || [ "$(wc -c < ../aot/sieve)" -lt 120000 ] || { echo "sieve (aot): too large" >&2; exit 1; }
 for cost in ../operations.cost ../work.cost ../kept.cost; do [ ! -f $cost ] || cat $cost; done
 echo "qx $(wc -c < ../qx | tr -d " ") bytes, quench $(wc -c < ../quench | tr -d " ") bytes, 14 AWFY programs passed in all 3 modes"

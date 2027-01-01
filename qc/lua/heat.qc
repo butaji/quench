@@ -194,7 +194,7 @@
 (def (next-version n) (+ (version-info n) 2))
 ;; Find the matching link or the first empty link. At the limit only an existing key can match.
 (def (version-slot n key limit)
-  (rec go (p (next-version n) count 0)
+  (rec go (p (next-version n) count (if (in-parts? (fn n)) limit 0))
     (let (m (load2 p 0))
       (if (not m) (if (< count limit) p) (= (load8 (version-info m) VERSION-KEY) key) p
         (go (next-version m) (+ count 1))))))

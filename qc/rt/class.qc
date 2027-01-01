@@ -1,7 +1,7 @@
 ;; CLASSES. What stands behind an object is a fact, and only a write that changes it pays. A class is a table that is the __index of a metatable, or a
 ;; metatable with an __index of its own. Once a name was looked for in it, it has a layout that no other table has, whose word 80 holds the numbers of the
 ;; class in both parts, 2 bytes each. The header of an object with such a metatable tells the class: 0 stands for no metatable, NO-CLASS for one that nobody
-;; knows. So one look at the header says which method an object has. Methods stand in CELLS, which the collector keeps up to date.
+;; knows. So one look at the header says which method an object has. Methods stand in CELL-VALUES, which the collector keeps up to date.
 (room CLASSED 8)          ; 0: nobody asks for classes, as in a finished program
 (def MOST-CLASSES 512)
 (def NO-CLASS 0xffff)
@@ -18,11 +18,11 @@
   (let (c (class-in t) was (if (u< (- c 1) (- MOST-CLASSES 1)) (load8 (class-layout c) 0) 0))
     (if (and was (>= had (keys-count (val was))) (<= (keys-count l) MOST-SETTLED) (not (own? l))) (class-settles c (settled-as l)) 0)))
 ;; Every site that counts on a class, and how often all of them had to forget.
-(room SITES 8)
+(given SITES 8)
 (room TURN 8)
 ;; In JS the prototype itself occupies the metadata slot and supplies the class at offset 80.
 ;; Most metatables hold nothing but __index. One comparison tells them by their layout, which is remembered when the first is met.
-(room INDEX-ONLY 8)
+(given INDEX-ONLY 8)
 (def (classes-on) (do (store8 CLASSED 0 1) (if (not JS) (store8 INDEX-ONLY 0 (int (layout-with (loadv ROOTS R-EMPTY) (loadv ROOTS R-INDEX)))))))
 (def (class-in (t val)) (load2 t 6))
 (def (class-put (t val) c) (store2 t 6 c))
@@ -64,7 +64,7 @@
     (if s (let (next (& (load8 s 40) LOW-48)) (do (store1 s 20 0) (store2 s 18 0) (store8 s 24 NOTHING-MET) (store8 s 32 0) (store8 s 40 0) (go (pointer (- next 1)))))))
   (store8 SITES 0 0)
   (if (load8 TURN-HOOK 0) (call (load8 TURN-HOOK 0))))
-(room TURN-HOOK 8)
+(given TURN-HOOK 8)
 ;; Another __index in a metatable that has one: objects that have it say so nowhere, so no class is relied on any more.
 (closed (index-changed)
   (if (relied 0) (do (rec go (c 0) (if (< c MOST-CLASSES) (do (store1 (+ CLASS-TURNS c) 0 (+ MOST-TURNS 1)) (go (+ c 1))))) (all-turned))))

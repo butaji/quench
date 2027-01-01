@@ -1,0 +1,20 @@
+   [92ms]  bundle  1 module
+   [77ms]   check  836 lines
+  [142ms] compile  /tmp/quench-board-8c/target/tmpp46nkd2s/richards.bun-aot  70.9 MB
+         build id  b8b1fcdfd3c4e2ebedea58f75368eb13
+richards no-jit ok run 2.45 ms
+richards-js-no-jit ref1 /tmp/js-runtimes-9bf7/node/bin/node --jitless start-ns=731113 limit=12117570 remove=0 run-ns=2019555 limit=10523020.5 remove=0 rss-bytes=487424 limit=11650048 remove=0
+richards-js-no-jit ref2 /tmp/js-runtimes-9bf7/quickjs/qjs start-ns=731113 limit=997428.75 remove=0 run-ns=2019555 limit=1914001 remove=105554 rss-bytes=487424 limit=510976 remove=0
+richards-js-no-jit ref3 env BUN_JSC_useJIT=0 /tmp/js-runtimes-9bf7/bun/bun-linux-x64/bun start-ns=731113 limit=3856014 remove=0 run-ns=2019555 limit=3380557 remove=0 rss-bytes=487424 limit=3096576 remove=0
+richards-js-no-jit body-run-ns=1288442 limit=1914001 remove=0
+richards-js-no-jit init-run-ns=731113 limit=1914001 remove=0
+richards default ok run 2.20 ms
+richards-js-default ref1 /tmp/js-runtimes-9bf7/node/bin/node start-ns=533995 limit=12605137.5 remove=0 run-ns=1962549 limit=11179480.5 remove=0 rss-bytes=622592 limit=14482432 remove=0
+richards-js-default ref2 /tmp/js-runtimes-9bf7/bun/bun-linux-x64/bun start-ns=533995 limit=3530331 remove=0 run-ns=1962549 limit=3584073.5 remove=0 rss-bytes=622592 limit=4674560 remove=0
+richards aot ok first 1.48 ms build 0.172 s
+richards aot start 0.090 ms run 0.134 ms peak 384 KiB image 150432 bytes
+richards-js-aot ref1 /tmp/board-d13/richards-dynamic start-ns=89996 limit=280007.25 remove=0 run-ns=133952 limit=210633 remove=0 rss-bytes=393216 limit=393216 remove=0
+richards-js-aot ref2 /tmp/board-d13/richards-static start-ns=89996 limit=250570.5 remove=0 run-ns=133952 limit=178949.5 remove=0 rss-bytes=393216 limit=473088 remove=0
+richards-js-aot ref3 /tmp/quench-board-8c/target/tmpp46nkd2s/richards.bun-aot start-ns=89996 limit=1316344.5 remove=0 run-ns=133952 limit=881033.5 remove=0 rss-bytes=393216 limit=11590656 remove=0
+
+# task-exit=1 workload=richards

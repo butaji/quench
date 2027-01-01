@@ -1,0 +1,22 @@
+  [260ms]  bundle  1 module
+  [110ms]   check  836 lines
+  [297ms] compile  /tmp/quench-eqpairs-44a/target/tmp9jl5nx2_/richards.bun-aot  70.9 MB
+         build id  0ce65908d0229d26b13aa01ab9447d2e
+richards no-jit ok run 3.62 ms
+richards-js-no-jit ref1 /tmp/js-runtimes-9bf7/node/bin/node --jitless start-ns=1299750 limit=12465660 remove=0 run-ns=2054979 limit=9657626 remove=0 rss-bytes=503808 limit=11625472 remove=0
+richards-js-no-jit ref2 /tmp/js-runtimes-9bf7/quickjs/qjs start-ns=1299750 limit=1121306.25 remove=178443.75 run-ns=2054979 limit=1827104.5 remove=227874.5 rss-bytes=503808 limit=510976 remove=0
+richards-js-no-jit ref3 env BUN_JSC_useJIT=0 /tmp/js-runtimes-9bf7/bun/bun-linux-x64/bun start-ns=1299750 limit=3672242.25 remove=0 run-ns=2054979 limit=3242103.5 remove=0 rss-bytes=503808 limit=3096576 remove=0
+richards-js-no-jit body-run-ns=755229 limit=1827104.5 remove=0
+richards-js-no-jit init-run-ns=1299750 limit=1827104.5 remove=0
+richards default ok run 3.21 ms
+richards-js-default ref1 /tmp/js-runtimes-9bf7/node/bin/node start-ns=547726 limit=11597568.75 remove=0 run-ns=1886805 limit=11038473 remove=0 rss-bytes=770048 limit=14321664 remove=0
+richards-js-default ref2 /tmp/js-runtimes-9bf7/bun/bun-linux-x64/bun start-ns=547726 limit=3210024.75 remove=0 run-ns=1886805 limit=3430192 remove=0 rss-bytes=770048 limit=4314112 remove=0
+richards aot ok first 1.43 ms build 0.170 s
+richards aot start 0.085 ms run 0.297 ms peak 384 KiB image 149536 bytes
+richards-js-aot ref1 /tmp/board-d13/richards-dynamic start-ns=85078 limit=287848.5 remove=0 run-ns=297448 limit=255014.5 remove=42433.5 rss-bytes=393216 limit=393216 remove=0
+richards-js-aot ref2 /tmp/board-d13/richards-static start-ns=85078 limit=229170.75 remove=0 run-ns=297448 limit=169681 remove=127767 rss-bytes=393216 limit=473088 remove=0
+richards-js-aot ref3 /tmp/quench-eqpairs-44a/target/tmp9jl5nx2_/richards.bun-aot start-ns=85078 limit=1399983.75 remove=0 run-ns=297448 limit=773156 remove=0 rss-bytes=393216 limit=11713536 remove=0
+richards-js-aot body-run-ns=212370 limit=169681 remove=42689
+richards-js-aot init-run-ns=85078 limit=169681 remove=0
+
+# task-exit=1 workload=richards

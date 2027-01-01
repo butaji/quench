@@ -6,9 +6,9 @@
 (def A-BAND 7) (def A-BOR 8) (def A-BXOR 9) (def A-SHL 10) (def A-SHR 11) (def A-UNM 12) (def A-BNOT 13)
 (def (ints? (a val) (b val)) (and (int? a) (int? b)))
 (rare (js-add-str (a val) (b val)) val (if JS (str-join (js-text a 0) (js-text b 0)) (val 0)))
-(rare (js-times-float a b) val (if JS (num-val (f* (float a) (float b))) (val 0)))
+(quiet (js-times-float a b) val (if JS (num-val (f* (float a) (float b))) (val 0)))
 (rare (js-mod-other (a val) (b val)) val (if JS (num-val (rest-of (as-float a) (as-float b))) (val 0)))
-(rare (js-mixed op (a val) (b val)) val (let (x (as-fraction a) y (as-fraction b)) (num-val (case op 0 (f+ x y) 1 (f* x y) (f- x y)))))
+(quiet (js-mixed op (a val) (b val)) val (let (x (as-fraction a) y (as-fraction b)) (num-val (case op 0 (f+ x y) 1 (f* x y) (f- x y)))))
 (def (js-add-other (a val) (b val)) val (if (and (str? a) (str? b)) (str-join a b) (or (str? a) (str? b)) (js-add-str a b) (js-mixed 0 a b)))
 ;; Two numbers of known forms, or what is seldom: no form is asked for twice.
 (def (fractions-op k (x num) (y num)) val (num-val (num-op k x y)))
@@ -57,19 +57,19 @@
 (def (lua-div (a val) (b val)) val
   (if (and (not JS) (unseen? a b))
       (let (x (f/ (num-of a) (num-of b)))
-        (if (f<= x x) (num-val x) (ints? a b) (num-val (f/ (float (int-of a)) (float (int-of b)))) (arith A-DIV a b)))
+        (if (f<= x x) (num-val x) (ints? a b) (num-val (f/ (float (int-of a)) (float (int-of b)))) (arith-here A-DIV a b)))
     (or JS (and (float? a) (float? b))) (num-val (f/ (as-float a) (as-float b)))
     (ints? a b) (num-val (f/ (float (int-of a)) (float (int-of b))))
-    (arith A-DIV a b)))
+    (arith-here A-DIV a b)))
 (def (lua-mod (a val) (b val)) val
   (if (and (ints? a b) (> (int-of b) 0))
     (if (or (not JS) (>= (int-of a) 0)) (let (r (mod-of (int-of a) (int-of b))) (if JS (int-word r) (int-val r)))
       (let (r (% (int-of a) (int-of b))) (if (= r 0) (js-mod-other a b) (int-word r))))
     JS (js-mod-other a b)
-    (arith A-MOD a b)))
-(def (lua-pow (a val) (b val)) val (if JS (num-val (power-of (as-float a) (as-float b))) (arith A-POW a b)))
+    (arith-here A-MOD a b)))
+(def (lua-pow (a val) (b val)) val (if JS (num-val (power-of (as-float a) (as-float b))) (arith-here A-POW a b)))
 (def (lua-idiv (a val) (b val)) val
-  (if (and (ints? a b) (!= (int-of b) 0) (!= (int-of b) -1)) (int-val (idiv-of (int-of a) (int-of b))) (arith A-IDIV a b)))
+  (if (and (ints? a b) (!= (int-of b) 0) (!= (int-of b) -1)) (int-val (idiv-of (int-of a) (int-of b))) (arith-here A-IDIV a b)))
 (def (lua-band (a val) (b val)) val (bitwise A-BAND a b))
 (def (lua-bor (a val) (b val)) val (bitwise A-BOR a b))
 (def (lua-bxor (a val) (b val)) val (bitwise A-BXOR a b))
@@ -78,7 +78,7 @@
 (def (lua-unm (a val)) val (arithmetic A-UNM a a))
 (def (lua-bnot (a val)) val (bitwise A-BNOT a a))
 ;; text and size
-(def (lua-concat (a val) (b val)) val (finalizers-first) (then-made (if (and (str? a) (str? b)) (str-join a b) (concat-other a b))))
+(def (lua-concat (a val) (b val)) val (finalizers-first) (then-made (if (and (str? a) (str? b)) (str-join a b) (do (at-this-row) (concat-other a b)))))
 (closed (concat-other (a val) (b val)) val
   (let (x (text-of a) y (text-of b))
     (if (and (!= x 0) (!= y 0)) (str-join x y)
@@ -90,7 +90,7 @@
 (def (lua-len (v val)) val
   (if (str? v) (int-val (str-len v))
     (if (= (facts-say F-META (val -1) v) 0) (table? v) (bare? v)) (int-val (count-known v))
-    (len-other v)))
+    (do (at-this-row) (len-other v))))
 ;; truth: 0 or not
 (def (lua-truth (v val)) (if (= v 0) 0 (= v FALSE) 0 JS (js-truth v) 1))
 (closed (plain-add-if (c val) (k val) (x val)) val (if (lua-truth c) (lua-add x k) x))
@@ -112,23 +112,24 @@
       (and (= (load1 v 0) K-STR) (one-letter? v))
     (or (= v 0) (= (tag-of v) T-BOOL))))
 (def (lua-eq (a val) (b val))
-  (if (ints? a b) (= (int-of a) (int-of b))
+  (if (words-or-nil? a b) (= a b)
+    (ints? a b) (= (int-of a) (int-of b))
     ;; facts say that it is no object, so it costs nothing to ask first
     (and (number-or-plain? a) (float? a) (float? b)) (f= (num-of a) (num-of b))
     (= a b) (not (nan-word? a))
     ;; A literal on the right can settle equality by identity alone.
     (str? b) (if (or (one-letter? b) (not (str? a))) 0 (str-same a b))
     (plain-eq? b) 0
-    (not (and (table? b) (table? a))) (raw-equal a b)
-    (and (not JS) (facts-say F-EQ-OR-META a a)) (and (not (and (plain-meta? a) (plain-meta? b))) (tables-equal a b))
-    0))
+    (and (not JS) (facts-say F-EQ-OR-META a a) (table? b) (table? a)) (and (not (and (plain-meta? a) (plain-meta? b))) (tables-equal a b))
+    (raw-equal a b)))
 (def (lua-ne (a val) (b val)) (lua-flip (lua-eq a b)))
 ;; == with a literal on the right that is equal to nothing but itself (plain-eq?).
 (def (lua-same (a val) (b val)) (= a b))
 (def (lua-other (a val) (b val)) (!= a b))
 ;; JavaScript's ==: two of one kind are told apart as by ===, null is equal to itself alone.
 (def (js-eq (a val) (b val))
-  (if (ints? a b) (= (int-of a) (int-of b))
+  (if (words-or-nil? a b) (= a b)
+    (ints? a b) (= (int-of a) (int-of b))
     (or (= a 0) (= b 0)) (= a b)
     (or (and (number? a) (number? b)) (and (str? a) (str? b)) (and (table? a) (table? b))) (lua-eq a b)
     (js-eq-other a b)))
@@ -177,9 +178,10 @@
 (def (lua-index (t val) (k val)) val
   (if (not (table? t))
     (if (and JS (not (int? k)) (str? t) (= k (js-length))) (int-word (str-len t))
-      (let (one (if (!= t 0) (facts-say F-STR-METHOD k t) -1)) (if (!= one -1) (val one) (beyond-index t k))))
+      (let (one (if (!= t 0) (facts-say F-STR-METHOD k t) -1)) (if (!= one -1) (val one) (do (at-this-row) (beyond-index t k)))))
     (let (known (facts-say F-PLACE k t))
-      (if (!= known -1) (index-known t k known)
+      (if (and JS (= (facts-say F-DENSE k t) 1)) (int-word (load4 (list-of t) 8))
+        (!= known -1) (index-known t k known)
         (int? k) (let (i (list-index k) list (list-of t))
                    (or-missed t k (if (u< i (list-count-known t list)) (told (under-key ELEMENT) (at list (+ i 1)) t) (beside t i))))
         (index-non-int t k)))))
@@ -377,7 +379,7 @@
     (and JS (str? t) (= (loadv site 0) (js-length))) (int-word (str-len t))
     (let (o (owner-of t))
       (if (not (table? o))
-        (let (met (met-kind t))
+        (let (met (do (at-row! (+ site AT-NAME)) (met-kind t)))
           (rec go (s site n KINDS)
             (if (and (load8 s 32) (= (load8 s 24) met)) (loadv (load8 s 32) 0)
               (or (= n 1) (and (= (load8 s 8) NOTHING-MET) (= (load8 s 24) NOTHING-MET))) (index-looked-up t s)
@@ -407,7 +409,7 @@
     (if (and cell (or (>= (& (load1 site 20) (- UNUSUAL 1)) LEARNS) (and (= cell (load8 site 32)) (matched-base o (met-word (load8 site 24))))))
       (do (if (and JS (not (own? (layout-of o)))) (cell-learnt o site (class-in o) cell (met-as t o))) (note-site-fn site (loadv cell 0))) (index-looked-up t site))))
 (closed (index-looked-up (t val) site) val
-  (let (k (loadv site 0) v (lua-index t k) o (owner-of t))
+  (let (k (loadv site 0) v (if (or JS (table? t)) (lua-index t k) (beyond-index t k)) o (owner-of t))
     (do
       (if (not (table? o)) (let (met (met-kind t)) (if (not (and met (str? k) (common-learnt met site k v))) (unusual! site)))
         (and (function-object? v) (str? k) (let (p (name-place o k)) (and p (alike-so-far? site o p)))) 0
@@ -452,7 +454,7 @@
           (go (next-site s) (- n 1)))))))
 (closed (set-looked-up (t val) site (o val) (v val)) val
   (let (k (loadv site 0) p (if (str? k) (name-place o k) 0))
-    (do (if p (remember-name site o p (met-as t o)) (unusual! site)) (lua-set-index t k v))))
+    (do (if p (remember-name site o p (met-as t o)) (unusual! site)) (if (or JS (table? t)) (lua-set-index t k v) (do (at-row! (+ site AT-NAME)) (set-other t k v))))))
 ;; A field that always holds one kind of number has a place behind the slots of its table, where the number stands as it is. KNOWN is how
 ;; far, a multiple of 8 below 0, + 1 for floats. That of a table that is there from the start lies in an object of its own, and KNOWN is its address,
 ;; since only addresses move on when the finished program is laid out, no distances.
@@ -493,7 +495,7 @@
     (if (and n (not (room-behind layout))) (store8 t 16 (new-list-at at n))) t))
 (ahead (table-in-region (layout val) many) val (table-with-both REGION layout many))
 (rare (set-other (t val) (k val) (w val))
-  (if (= t 0) (no-index t) (set-further t k (at-hand w))))
+  (if (= t 0) (no-index t 0) (set-further t k (at-hand w))))
 (def (special-list-set (t val) (k val) (w val) (list val) known)
   (if (and (bool-list? t known) (u< (list-index k) (list-count-known t list)))
     (bool-list-set t k w)
@@ -503,7 +505,7 @@
 (def (in-its-form (t val) (k val) (w val)) val (if (and JS (= (facts-say F-ONE-FORM k t) 1) (!= w 0)) (num-val (as-fraction w)) w))
 (def (lua-set-index (t val) (k val) (v val)) val
   (let (known (facts-say F-PLACE k t) w (in-its-form t k v))
-    (do (if (not (table? t)) (set-other t k w)
+    (do (if (not (table? t)) (do (at-this-row) (set-other t k w))
           (and (u< (+ known 6) 6) (int? k))
             (let (list (list-of t))
               (if (< known -1) (special-list-set t k (at-hand w) list known)

@@ -14,7 +14,7 @@
         (do (newline) (go))))))
 (def (js-truth (x val))
   (if (int? x) (!= (int-of x) 0)
-      (float? x) (let (n (num-of x)) (and (f= n n) (not (f= n 0.0))))
+      (float? x) (u< (- (<< (int (num-of x)) 1) 1) 0xffe0000000000000)   ; neither nought nor NaN: one comparison without the sign
       (str? x) (!= (str-len x) 0) 1))
 (def (js-text (x val) display) val (known-as K-STR (if (str? x) x (= x 0) (str-text "undefined") (float? x) (fraction-text (num-of x) display) (shown x))))
 (rare (fraction-text (n num) display) val
@@ -346,7 +346,7 @@
 ;; THE SIGN OF NOUGHT is heard by few: not by operations on bits, nor in a sum with what is never -0 itself. A product that nobody asks for it is `js-product`.
 (def (js-product (a val) (b val)) val (times 0 a b))
 ;; A non-negative whole number modulo a positive small whole number is always a small whole number in [0, b - 1].
-(rare (js-mod-int-other (a val) (b val)) val (if JS (int-word (trunc (rest-of (as-float a) (as-float b)))) (val 0)))
+(quiet (js-mod-int-other (a val) (b val)) val (if JS (int-word (trunc (rest-of (as-float a) (as-float b)))) (val 0)))
 (def (js-int-mod (a val) (b val)) val
   (if (and (ints? a b) (> (int-of b) 0) (>= (int-of a) 0)) (int-word (mod-of (int-of a) (int-of b)))
     (js-mod-int-other a b)))
@@ -420,9 +420,10 @@
 (def (js-i32 x) (>>> (<< x 32) 32))
 (rare (all-white? (s val)) (rec go (i 0) (or (= i (str-len s)) (and (white (str-byte s i)) (go (+ i 1))))))
 (def (js-number (x val)) val
-  (let (n (as-number x))
-    (if n n (= x TRUE) (int-word 1) (or (= x FALSE) (and (str? x) (all-white? x))) (int-word 0) (num-val (num F-NAN)))))
-(rare (js-integer-other (x val))
+  (if (int? x) x (float? x) (num-val (num-of x))
+    (let (n (if (str? x) (text-number x) (val 0)))
+      (if n n (= x TRUE) (int-word 1) (or (= x FALSE) (and (str? x) (all-white? x))) (int-word 0) (num-val (num F-NAN))))))
+(quiet (js-integer-other (x val))
   (let (n (js-number x)) (if (int? n) (int-of n)
     (let (a (num-of n)) (if (odd-num a) 0 (trunc (rest-of a 4294967296.0)))))))
 (def (js-integer (x val))
@@ -537,6 +538,7 @@
 ;; A note: the place behind the token that it is for 4, what it is 4, the next note of the body 4, the line 4.
 (def NOTES-SIZE (<< 1 26))
 (room NOTES NOTES-SIZE) (room NOTES-END 8)
+(def (js-read-from p) (store8 NOTES-END 0 0) (store8 SOURCE-AT 0 p) (clear-wide FUNCTION-ENDS 4096))
 (def NAMES-VAR 1) (def NAMES-OWN 2) (def NAMES-INNER 3) (def NAMES-FUNCTION 4) (def NAMES-ARGUMENTS 5)
 ;; What the bodies name, all together: a bit for each hash. A variable of the script that none of them names needs no field, it lives in a register.
 (room TOP-USED 512)

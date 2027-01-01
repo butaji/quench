@@ -1,0 +1,23 @@
+mode     program      start ms            x      run ms                x      peak KiB             x
+richards-no-jit ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/richards.lua start-ns=284008 limit=593011.5 remove=0 run-ns=653585049 limit=1059936366 remove=0 rss-bytes=1343488 limit=832512 remove=510976
+richards-no-jit ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit -joff target/awfy/richards.lua start-ns=284008 limit=662326.5 remove=0 run-ns=653585049 limit=748248685 remove=0 rss-bytes=1343488 limit=1262592 remove=80896
+richards-no-jit init-rss-bytes=1212416 limit=832512 remove=379904
+no-jit   richards        0.28 /    0.79  0.36 +      653.6 /  1496.5  2.29 +       1312 /    1084  1.21 -
+no-jit   start 0.36x, 1 of 1; speed 2.29x, 1 of 1; memory 1.21x, 0 of 1
+2 of 3 met
+
+mode     program      start ms            x      run ms                x      peak KiB             x
+richards-default ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/richards.lua start-ns=409167 limit=600064.5 remove=0 run-ns=93886537 limit=1059518163 remove=0 rss-bytes=2011136 limit=863232 remove=1147904
+richards-default ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit target/awfy/richards.lua start-ns=409167 limit=649143.75 remove=0 run-ns=93886537 limit=317967285 remove=0 rss-bytes=2011136 limit=2024448 remove=0
+richards-default init-rss-bytes=643072 limit=863232 remove=0
+default  richards        0.41 /    0.80  0.51 +       93.9 /   635.9  6.77 +       1964 /    1124  1.75 -
+default  start 0.51x, 1 of 1; speed 6.77x, 1 of 1; memory 1.75x, 0 of 1
+2 of 3 met
+
+mode     program      start ms            x      run ms                x      peak KiB             x
+richards-aot ref1 /tmp/quench-runtimes/awfy-cpp-validation-final/richards start-ns=82845 limit=626880 remove=0 run-ns=36120270 limit=21135201.5 remove=14985068.5 rss-bytes=393216 limit=1179648 remove=0
+richards-aot body-run-ns=36037425 limit=21135201.5 remove=14902223.5
+richards-aot init-run-ns=82845 limit=21135201.5 remove=0
+aot      richards        0.08 /    0.84  0.10 +       36.1 /    42.3  1.17 -        384 /    1536  0.25 +
+aot      start 0.10x, 1 of 1; speed 1.17x, 0 of 1; memory 0.25x, 1 of 1
+2 of 3 met

@@ -59,3 +59,8 @@ function wind(n) {
   return 7;
 }
 try { console.log(wind(0)); wind(1); } catch (e) {console.log(e);}
+// Who calls a function through a protected block has set no field before.
+var late = {a: 1};
+function guarded(f) { var r; try { r = f(); } catch (e) { r = "ERR"; } console.log(r); }
+guarded(function () { return 5; });
+guarded(function () { late.c++; return late.c; });

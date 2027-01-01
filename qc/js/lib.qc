@@ -3,14 +3,19 @@
 ;; What is shared with Lua gets only what the program wrote: no `this`, and numbers where it needs them.
 (rare (js-made-number (x val)) val (js-number x))
 (def (js-math k (f val) (self val) (x val) (y val)) val
-  (let (x (if (number? x) x (js-made-number x)))
+  (let (x (if (or (int? x) (float? x)) x (js-made-number x)))
     (case k 0 (lib-sqrt f x) 1 (lib-abs f x) 2 (lib-floor f x) 3 (lib-ceil f x) (js-curve k f x y))))
 (rare (js-curve k (f val) (x val) (y val)) val
   (case k 4 (lib-sin f x) 5 (lib-cos f x) 6 (lib-tan f x) 7 (lib-asin f x) 8 (lib-acos f x)
     9 (lib-atan f x (val 0)) 10 (lib-atan f x (js-made-number y)) 11 (lib-exp f x) 12 (lib-log f x (val 0)) (lib-random f (val 0) (val 0) (val 0))))
 (family JS-MATH js-math 14)
-(closed (js-max (f val) (l val)) val (lib-max f (lua-rest l 1)))
-(closed (js-min (f val) (l val)) val (lib-min f (lua-rest l 1)))
+;; the number that goes before all others; not a number before every one
+(closed (js-first-of (l val) up) val
+  (rec go (i 1 m (num-val (if up (fneg (num F-INF)) (num F-INF))))
+    (if (>= i (list-count l)) m
+      (let (v (js-number (list-at l i))) (go (+ i 1) (if (if up (lua-lt m v) (lua-lt v m)) v (and (float? v) (not (f= (num-of v) (num-of v)))) v m))))))
+(closed (js-max (f val) (l val)) val (js-first-of l 1))
+(closed (js-min (f val) (l val)) val (js-first-of l 0))
 (closed (js-log (f val) (l val)) val (lib-print f (lua-rest l 1)))
 
 ;; What gives arrays holds the root of their methods.
@@ -42,7 +47,7 @@
 (apart (js-char-at (f val) (self val) (x val)) val (let (s (js-text self 0) i (js-integer x)) (js-some s i (u< i (str-len s)))))
 (def (js-code-at (f val) (self val) (x val)) val (let (s (js-text self 0) i (js-integer x)) (if (u< i (str-len s)) (int-val (str-byte s i)) (num-val (num F-NAN)))))
 (apart (js-from-codes (f val) (l val)) val
-  (rec go (i 1 s (text-buffer)) (if (= i (list-count l)) (text-done s) (go (+ i 1) (append-all s (letter (& (js-integer (list-at l i)) 255)))))))
+  (rec go (i 1 s (text-buffer)) (if (= i (list-count l)) (text-done s) (go (+ i 1) (append-byte s (& (js-integer (list-at l i)) 255))))))
 (apart (js-substring (f val) (self val) (x val) (y val)) val
   (let (s (js-text self 0) n (str-len s) a (max 0 (min n (js-integer x))) b (if y (max 0 (min n (js-integer y))) n))
     (js-some s (min a b) (- (max a b) (min a b)))))
@@ -127,20 +132,25 @@
       (if (and size (u< (- (int-of len) FIRST-ROOM) MOST-SIZED) (not (roomy? (list-of a) (int-of len)))) (list-set a (block-grown K-ARRAY a (list-of a) (+ 1 (int-of len)))))
       (js-length-set a len 0) a)))
 (def MOST-SIZED (<< 1 20))
+;; The length, OLD until now at place P of layout WAS (0: nowhere known), is NEXT: a plain write where nobody counts on what stood there.
+(def (length-becomes (a val) (k val) (was val) p (old val) (next val)) val
+  (if (and p (small? old) (small? next) (let (l (layout-of a)) (and (= l was) (= (load8 l 80) 0) (= (load8 l 88) 0))))
+    (do (store8 (slot-at a p) 0 next) next)
+    (js-length-set a next p)))
 ;; PUSH OF ONE VALUE, its length at `known`. A call opens it where the facts name that place, all others share js-push-any.
 (def (push-at (a val) (v val) known) val
   (let (k (js-length))
     (if known
-      (let (n (max 0 (js-integer (field-at a k known))) next (int-word (+ n 1)))
-        (do (raw-set a (int-word n) v) (put-slot a known next) next))
+      (if (= (facts-say F-DENSE (val 0) a) 1)
+        (let (list (list-of a) n (load4 list 8) next (int-word (+ n 1)))
+          (do (at-end a list n v) (put-slot a known next) next))
+        (let (n (max (js-integer (field-at a k known)) 0) next (int-word (+ n 1)))
+          (do (raw-set a (int-word n) v) (put-slot a known next) next)))
       (let (l0 (layout-of a) p (checked-place l0 k)
             old (slot-get (slot-or-hash a k p))
             n (max 0 (js-integer old))
             next (int-word (+ n 1)))
-        (do (raw-set a (int-word n) v)
-            (if (and p (small? old) (small? next) (let (l (layout-of a)) (and (= l l0) (= (load8 l 80) 0) (= (load8 l 88) 0))))
-              (do (store8 (slot-at a p) 0 next) next)
-              (js-length-set a next p)))))))
+        (do (raw-set a (int-word n) v) (length-becomes a k l0 p old next))))))
 (closed (js-push-any (a val) (v val)) val (push-at (need-table 1 "push" a) v 0))
 (closed (js-push (f val) (l val)) val
   (if (= (list-count l) 2) (js-push-any (list-at l 0) (list-at l 1))
@@ -151,10 +161,10 @@
           (do (raw-set a (int-word (+ n (- i 1))) (list-at l i)) (go (+ i 1)))
           (js-length-set a (int-word (+ n (- i 1))) p))))))
 (closed (js-pop (f val) (self val)) val
-  (let (a (need-table 1 "pop" self) k (js-length) n (max 0 (js-integer (field-get a k))))
+  (let (a (need-table 1 "pop" self) k (js-length) was (layout-of a) p (checked-place was k) old (slot-get (slot-or-hash a k p)) n (max 0 (js-integer old)))
     (if (= n 0) (val 0)
-      (let (last (int-word (- n 1)) v (lua-index a last))
-        (raw-set a last (val 0)) (js-length-set a last 0) v))))
+      (let (last (int-word (- n 1)) list (list-of a) v (if (and (u< (- n 1) (load4 list 8)) (at list n)) (at list n) (lua-index a last)))
+        (raw-set a last (val 0)) (length-becomes a k was p old last) v))))
 (apart (js-shift (f val) (self val)) val
   (let (a (need-table 1 "shift" self) n (js-size a) first (js-at a 0))
     (if (= n 0) (val 0)

@@ -103,6 +103,10 @@
 ;; What the text says of it, for the reader: a PLACE is a plain number that leads into the program which the interpreter goes through,
 ;; a RESULT one that leads to what mix made, the only thing that is printed.
 (def (said-kind f) (load1 f 6))
+(def TWINS 4)   ; of an `=` with a constant: the other value is that or its neighbour, 2n and 2n + 1, as true and false are. So its lowest bit answers
+(def (twins? f) (& (load1 f 6) TWINS))
+(def UNUSED 16)   ; of an address: nothing stood there before, because a function that is `born` writes so into what it makes
+(def (unused? f) (& (load1 f 6) UNUSED))
 (def (fact-place-in f) (load1 f 7))
 (def (fn-places (f place)) (let (n (fn-registers f) k (if n (fact-place-in (fn-facts f)) 0)) (if k k n)))
 (def VAL 0)
@@ -125,8 +129,8 @@
 ;; then WITH-QX, constants where its words stand (mix/mix.qc), and of its facts only those of the parameters are left. qx works out which; nobody writes it down.
 ;; Written beside a function by hand is only what can't be proven: RARE (`rare` in place of `def`), the way to it is cold and its call stays a call.
 (def FN-BITS 6) (def FN 64)
-;; Between core operations and FIRST-OWN, the first page may hold mutable globals.
-(def SMALL-ROOMS (* (+ GONE 1) FN))
+;; Core operations have no records, so what every run changes stands behind the first two, in their page.
+(def SMALL-ROOMS (* 2 FN))
 (def SMALL-END 16384)
 (def (fn-rows (f place)) place (load8 f 0))
 (def (fn-constants (f place)) place (load8 f 8))
@@ -170,11 +174,15 @@
 (def (said-result f) (let (k (& (>> (fn-notes f) 8) 3)) (if (< k UNWRITTEN) k (& (fn-notes f) AT-PLACE) TO-PLACE TO-RESULT)))
 (def (fn-lo f) (load8 f 48))
 (def (fn-hi f) (load8 f 56))
+;; Bits 16 to 31 of the notes say what it gives (mix/mix.qc `what-given`); 0: nothing is known of it. Opened, a form shows the one inside it: what was known before stays.
+(def (gives-what f notes) (if (not (& (fn-notes f) 0xffff0000)) (store4 f 40 (| (fn-notes f) (& notes 0xffff0000)))))
 (def (gives-between f lo hi) (do (store8 f 48 lo) (store8 f 56 hi)))
 (def (note f n) (store4 f 40 (| (fn-notes f) n)))
 (def RARE 1)
 (def NONTAIL-SELF 2)     ; a non-tail call to itself
 (def AT-PLACE 4)   ; one of its arguments is a `place` in the rows of a program
+(def MOVER 8)      ; `moves`: closed, and of what stands in objects it changes only where others are: the collector
+(def OWN-ONLY 16384)  ; `quiet`: rare, and it writes only into memory of its own, so its way comes back with all that was known
 (def OWNS 16)      ; `fresh` or `frame`: it has memory on the stack, so its last call can't take its place
 (def LASTS 32)     ; it ends in a call: a jump, so nothing that owns stack memory may be opened in it
 (def LISTED 64)    ; its arguments come as one list

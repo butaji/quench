@@ -1,0 +1,5 @@
+Source: 44a06cb8fafbfa36465393b21e7b48543e89dfc8 (noidentity signed-zero rule removal).
+Pinned Quench image: /tmp/board-noid/quench-noid; SHA-256 9fba387686ffb5b318a3809223f53e40c538fa4d199a7f5671e0309a2f2b7a38; 4,931,584 bytes.
+Host/protocol: Linux x86-64, CPU 1 pinned with taskset and nice +10. 14 workloads x 3 modes; every workload/mode was a separate board.py process bounded by timeout 58s, 15 startup samples and 3 runtime samples. All 42 exited 0.
+References: Lua 5.5.0 at /tmp/quench-runtimes/lua-5.5.0/src/lua; LuaJIT 2.1.1737090214 at /tmp/quench-runtimes/luajit/usr/bin/luajit (-joff for no-jit, JIT enabled for default); verified per-workload C++ at /tmp/quench-runtimes/awfy-cpp-validation-final for AOT.
+Raw logs: per-mode /tmp/board-noid/lua/<workload>/<mode>.log; combined /tmp/board-noid/lua/<workload>.log; normalized summary /tmp/board-noid/lua.tsv. Fixture hashes: /tmp/board-noid/fixtures.sha256. No samples were replaced or cherry-picked.

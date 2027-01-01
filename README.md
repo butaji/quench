@@ -73,7 +73,7 @@ functions, closures, [constructors and prototype methods](tests/construct.js), d
 for loops with an increment or decrement. It includes `console.log`, selected `Math` functions and
 `scriptArgs`. The argument at index zero names the script or executable.
 
-This is experimental. Finally blocks, jumps across protected scopes and regular expressions are unsupported. Constructors currently require
+This is experimental. Jumps across protected scopes are unsupported. Constructors currently require
 a simple or dotted name and parentheses.
 Array length is set at construction and updated by `push`. Top-level functions that capture only globals are available before their declarations.
 Nested declarations and functions that capture local bindings still depend on declaration order.
@@ -103,7 +103,7 @@ PATH and the original V8 v7 files in DIR. Run one workload per job, for example
 The command compares output with Node and exits nonzero on any failure.
 Use `python3 bench/v8v7.py --measure-aot DIR crypto` for startup and full-run
 medians from the same executable, peak RSS and image size. It reports build time
-and first launch separately. A comparison against C requires `--reference aot`.
+and first launch separately. A comparison against C requires `--reference aot COMMAND`.
 See [results and limitations](bench/RESULTS.md) for coverage and Lua timings.
 
 ## Lua 5.4
@@ -130,11 +130,14 @@ source state. `--forget` clears that state explicitly.
 The script never edits QC. It keeps failed candidates, review-ready patches,
 and JSON evidence under `target/improve`. Evidence reports image bytes, AOT
 build instructions, startup instructions, fixture instructions, startup and
-fixture peak RSS, and both median times in separate groups. Startup peak RSS
-and elapsed times are diagnostics. Fixture peak RSS and deterministic
-instruction and image measures feed the comparison, which uses a signed mean
-of log ratios, allows the existing five-percent RSS page noise, and rejects a
-worst measured ratio above 1.01. A review-ready patch is still only a proposal:
+fixture peak RSS, and both median times in separate groups. The score averages
+log ratios for image bytes, AOT build work, fixture instructions and fixture
+peak RSS. Startup instructions and startup peak RSS can veto a candidate.
+Each potential winner also runs a separate sum loop in all six language and
+mode combinations. The script checks the answers at two input sizes and
+compares the extra instructions between them. That comparison can only veto
+a candidate. Ratios above 1.01 fail, with a five-percent noise allowance for
+RSS. Elapsed times are diagnostics. A review-ready patch is still only a proposal:
 inspect it, apply it deliberately, and run `sh tests/run.sh` before shipping
 or committing the accepted interpreter change. An accepted change changes the source
 fingerprint and starts discovery again; nothing is installed from a sampled
@@ -169,7 +172,7 @@ integers. All such arguments are true in Lua, so the residual of
 `if x then return x else return 123 end` must match a direct return of `x`.
 The test compares both bodies and executes the emitted code.
 
-Both JIT and AOT use [the same projection](qc/mix/project.qc). They bind
+Both JIT and AOT use [the same projection](qc/lua/project.qc). They bind
 the function directly to `execute`, the entry used by `--no-jit`. The Jones
 suite also generates a compiler through self-application and compares
 its output with direct binding. [The design notes](VISION.md) describe

@@ -20,3 +20,5 @@ after 0
 undefined
 after 1
 false
+5
+NaN

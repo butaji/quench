@@ -2,11 +2,11 @@
 (use "core/program.qc")
 
 ;; The memory of the tools; the program's memory (take) holds only what the program needs when it runs.
-(room ROW-COUNT 8)
-(room WORK 8)             ; how many of the rows do something: no constant, copy, block or argument
-(room POOL-COUNT 8)
-(room REGISTERS 8)
-(room OWN-AT 8)
+(given ROW-COUNT 8)
+(given WORK 8)             ; how many of the rows do something: no constant, copy, block or argument
+(given POOL-COUNT 8)
+(given REGISTERS 8)
+(given OWN-AT 8)
 (room ANY 8)
 (room WANTED 8)
 (room PARAMS-NOW 8)
@@ -18,12 +18,13 @@
 (room late-ROW 8)
 (room AT-ROW 8)
 (room OF-FACTS 8)
-;; Two work areas meet inside a 16 KiB page. The first also serves
+;; Two work areas meet inside a page, be it one of 4 KB or of 16: so far behind its start. The first also serves
 ;; stacks growing down from OWN while the second grows up.
 (def WORK-PAD 8192)
-(def WORK-SIZE (+ (<< 1 28) WORK-PAD))
+(def MID-PAGE 10240)
+(def WORK-SIZE (+ (<< 1 28) MID-PAGE))
 (def SIDE-SPACE (<< 1 24))
-(room TURNS-1 (+ (* 2 WORK-SIZE) SIDE-SPACE))
+(given TURNS-1 (+ (<< 1 29) SIDE-SPACE (<< 1 15)))
 (def OWN (+ TURNS-1 WORK-SIZE SIDE-SPACE))
 (def (own n) (let (a (load8 OWN-AT 0)) (store8 OWN-AT 0 (+ a (align8 n))) (+ OWN a)))
 (def (facts-room registers params) (+ (own (facts-size registers params)) (* 16 params)))
@@ -39,6 +40,7 @@
     (if (> n 24) (do (store8 p 0 0) (store8 p 8 0) (store8 p 16 0) (store8 p 24 0) (go (+ p 32) (- n 32)))
       (> n 8) (do (store8 p 0 0) (store8 p 8 0) (if (> n 16) (store8 p 16 0) 0))
       (> n 0) (store8 p 0 0) 0)))
+(def (forgotten mark) (do (clear-bytes (fn mark) (- (fn (made)) (fn mark))) (store8 (fn 0) 0 mark)))
 ;; For whole tables. Objects and frames are nearly always short: one more test for them costs up to 6 %.
 (closed (clear-wide p n)
   (rec go (p p n n)
@@ -70,21 +72,21 @@
 ;; TURNS. Mix walks, passes go over the rows that it wrote, the printer prints them: never two at a time. So what each keeps for itself, written before it
 ;; is read, lies in the same memory: that of a compile is what the largest of them needs, not the sum.
 ;; Each stack can skip a side area.
-(def ARG-BYTES (+ (<< 1 21) SIDE-SPACE WORK-PAD))
-(room TURNS-2 (+ ARG-BYTES (<< 1 28)))
-(room TURNS-3 (<< 1 27))
-(room TURNS-4 (* 32 65536))
-(room TURNS-5 (<< 1 27))
-(room TURNS-6 (<< 1 24))
-(room TURNS-8 (* 4 65536))
-(room TURNS-9 (* 16 65536))
+(def ARG-BYTES (+ (<< 1 21) SIDE-SPACE MID-PAGE))
+(given TURNS-2 (+ (<< 1 21) SIDE-SPACE (<< 1 28) (<< 1 14)))
+(given TURNS-3 (<< 1 27))
+(given TURNS-4 (* 32 65536))
+(given TURNS-5 (<< 1 27))
+(given TURNS-6 (<< 1 24))
+(given TURNS-8 (* 4 65536))
+(given TURNS-9 (* 16 65536))
 
-(room ROWS (<< 1 24))
-(room ENTRIES (<< 1 24))
-(room POOL (<< 1 22))
-(room RANGES (* 65536 16))
+(given ROWS (<< 1 24))
+(given ENTRIES (<< 1 24))
+(given POOL (<< 1 22))
+(given RANGES (* 65536 16))
 (def (range-at r) (+ RANGES (* r 16)))
-(room FACTS (* 65536 FACT))
+(given FACTS (* 65536 FACT))
 
 (def (start) (store8 ROW-COUNT 0 0) (store8 WORK 0 0) (store8 POOL-COUNT 0 0) (store8 REGISTERS 0 0))
 (def (rows) (load8 ROW-COUNT 0))
@@ -172,6 +174,7 @@
 (def (reads-later f) (read-later f 0 -1))
 ;; START skips the straight prefix for scope ends. NEED is negative for spent results, zero for scopes alone,
 ;; or the destination for the live register mask of each row, including reads on the next round.
+(def (has-set? op) (or (u< (- op 2) 4) (= op GONE)))
 (closed (read-later f start need)
   (let (n (fn-count f) rows (fn-rows f) words (>> (+ (fn-registers f) 63) 6)
         sets (- (own (* 8 (+ (- n start) words))) (* 8 start)) now (entry-set f sets))
@@ -182,7 +185,7 @@
           ;; Argument rows belong to their call. Read them after killing its destination.
           (if (= op O-ARGS) (if (< need 0) (store8 (nth sets i) 0 0))
             (do
-              (if (u< (- op 2) 4)
+              (if (has-set? op)
                 (let (set (own (* 8 words)))
                   (both-sets set now (if (= op 2) (pointer (load8 (nth sets (row-place r)) 0)) 0) words)
                   (store8 (nth sets i) 0 (int set))
@@ -191,7 +194,7 @@
                 (if (or (= op 6) (= op 8) (= op 15)) (both-sets now 0 0 words)
                   (= op 7) (both-sets now (pointer (load8 (nth sets (row-place r)) 0)) 0 words)))
               (if (writes op) (take-out (row-d r) now))
-              (if (and (< need 0) (not (u< (- op 2) 4))) (store8 (nth sets i) 0 (and i (still-read now rows i))))
+              (if (and (< need 0) (not (has-set? op))) (store8 (nth sets i) 0 (and i (still-read now rows i))))
               (reads r put-into (int now))
               (if (wide-call? op)
                 (rec more (k (+ i 1)) (if (and (< k n) (= (row-op (row-at rows k)) O-ARGS)) (do (reads (row-at rows k) put-into (int now)) (more (+ k 1))))))))
@@ -202,7 +205,7 @@
 (def (round-reads rows sets words from end outer need)
   (rec go (i from)
     (if (< i end)
-      (let (r (row-at rows i) p (nth sets i) set (if (or (< need 0) (u< (- (row-op r) 2) 4)) (load8 p 0) 7))
+      (let (r (row-at rows i) p (nth sets i) set (if (or (< need 0) (has-set? (row-op r))) (load8 p 0) 7))
         (if (and outer (> need 0)) (let (m (nth need i)) (store8 m 0 (| (load8 m 0) (load8 outer 0)))))
         (if outer
           (if (> set 7) (both-sets (pointer set) (pointer set) outer words)
@@ -329,7 +332,7 @@
 
 (def (only-needed f)
   (let (n (rows) params (fn-params f) registers (load8 REGISTERS 0))
-    (rec go (i 0) (if (< i registers) (do (store8 (fact i) 0 (<< (if (< i params) (said-kind (fact i)) (kind i)) 48)) (store8 (+ NEW-REGISTERS (* 8 i)) 0 (if (< i params) (+ i 1) 0)) (go (+ i 1)))))
+    (rec go (i 0) (if (< i registers) (do (store8 (fact i) 0 (<< (said-kind (fact i)) 48)) (store8 (+ NEW-REGISTERS (* 8 i)) 0 (if (< i params) (+ i 1) 0)) (go (+ i 1)))))
     (read-from n)
     (needless (- n 1))))
 
@@ -456,10 +459,10 @@
   (rec go (i 0 m m)
     (if (< i (load8 WAITS 0)) (let (x (late-waiting i)) (if (call is x a b) (go 0 (made-now x to m)) (go (+ i 1) m))) m)))
 (def (changes? x a b) (let (r (late-made-by x)) (rec go (i a) (and (< i b) (or (let (q (row i)) (and (writes (row-op q)) (or (= (row-d q) (row-a r)) (= (row-d q) (row-b r))))) (go (+ i 1)))))))
-;; Who reads or writes memory works out such an address for nothing: it is made again wherever it is asked, and no way waits for it.
+;; Who reads or writes memory works out such an address for nothing, if nothing in it is far: it is made again wherever it is asked, and no way waits for it.
 (def (address-only? x)
   (let (y (late-made-by x) shift (= (row-op y) 33))
-    (and (!= (row-op y) 1) (or (not shift) (u< (constant-in (row-b y)) 4))
+    (and (!= (row-op y) 1) (if shift (u< (constant-in (row-b y)) 4) (not (and (constant? (row-b y)) (not (word-4 (constant-in (row-b y)))))))
          (rec go (n (load8 (about x) 24))
            (or (= n 0)
              (let (r (row (load8 n 0)) op (row-op r))
@@ -841,7 +844,7 @@
       (rec go (i 0)
         (if (< i registers)
           (let (new (new-register i))
-            (if (!= new -1) (store8 (+ facts (* new FACT)) 0 (<< (if (< i params) (said-kind (fact i)) (kind i)) 48)))
+            (if (!= new -1) (store8 (+ facts (* new FACT)) 0 (<< (said-kind (fact i)) 48)))
             (go (+ i 1)))))
       (store8 f 0 to) (store8 f 8 pool) (store8 f 16 facts) (store4 f 32 (| m (& (load4 f 32) (| CLOSED INWARD GIVEN-AWAY PURE-ALLOC STARTS-FREE OF-OTHER ELDEST)))) (store2 f 36 k)
       (join-loads to m params)

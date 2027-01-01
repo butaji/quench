@@ -139,7 +139,7 @@
 (def (first-print) (clear-bytes SHORT (load8 JUMPS 0)))
 (def (scan-flip h c j e) 0)
 (def (jump-size) (if (= (load1 (here-at) 0) 0xeb) 2 5))
-(def (waits-here) (and (load8 WAITING-COUNT 0) (= (load8 (wait-at (- (load8 WAITING-COUNT 0) 1)) 0) (+ (here-at) 1))))
+(def (jumps-here) (!= (load1 (here-at) 0) 0xc3))     ; or it returns at once
 
 (def (memory-bits r) (| (<< (& (>> r 3) 1) 2) (if (= (load8 MEMORY 0) NOWHERE) 0 (| (if (= (load8 MEMORY 8) NOWHERE) 0 (<< (& (>> (load8 MEMORY 8) 3) 1) 1)) (& (>> (load8 MEMORY 0) 3) 1)))))
 (def (memory-form r behind)
@@ -275,12 +275,17 @@
   (let (at (sum-of c i) s (its-row at))
     (if (and (>= at 0) (= (row-op s) 30) (fixed (row-b s)) (= (constant-of (row-b s)) 1))
       (let (at (sum-of (row-a s) i) s (its-row at)) (if (and (>= at 0) (= (row-op s) 34) (not (fixed (row-b s))) (not (fixed (row-a s)))) at 0)) 0)))
+(def (test-lowest x i)
+  (let (at (read-here x i))
+    (if (>= at 0) (do (address-of at i 0) (mem 0 0xf6 0 1) (b 1) (put-text) (address-ready))
+      (let (p (place-once x i)) (rex 1 0 p) (b 0xf6) (pair 0 p) (b 1) (put-text) (ready x p RAX)))))
 ;; Jumps to label l when register c, read by the row behind row i, is 0 (WHEN 0) or not 0 (WHEN 1). The jump is printed before places for
 ;; the operands are chosen: what is loaded again for them stands in front of it, on both ways.
 (def (branch-on c when l r op i)
   (if (highest-bits op r i)
       (let (s (its-row (sum-of (row-a r) i)) p (find-place (row-a s) RAX -1 0 0) v (<< (constant-of (row-b r)) (constant-of (row-b s))) kept (is-kept v))
         (jump (if when 3 2) l) (rr 0x3b p (if kept KEEPS-CONSTANT RDX)) (if (not kept) (load-word RDX v)) (ready (row-a s) p RAX))
+    (and (= op 36) (twins? (its-fact (row-d r)))) (do (jump (if (^ (& (constant-of (row-b r)) 1) when) 4 5) l) (test-lowest (row-a r) i))
     (whole-test op) (do (jump (^ (condition-of op (row-a r) (row-b r) i) (not when)) l) (compare op (row-a r) (row-b r) i))
     (or (= op 46) (= op 47)) (do (jump (^ (& (condition op) 15) (not when)) l) (compare op (row-a r) (row-b r) i))
     (and (= op 45) (= (row-a r) (row-b r))) (do (jump (if when 11 10) l) (compare op (row-a r) (row-b r) i))   ; no number
@@ -290,11 +295,13 @@
       (let (s (its-row (one-bit-of c i)) p (do (jump (if when 2 3) l) (find-place (row-a s) RAX -1 0 0)) q (find-place (row-b s) RDX -1 0 (bit-of (row-a s))))
         (rr 0x1a3 q p) (ready (row-a s) p RAX) (ready (row-b s) q RDX))
     (let (at (sum-of c i) s (its-row at) n (if (and (>= at 0) (fixed (row-b s))) (constant-of (row-b s)) 0)
-          high (and n (= (row-op s) 34) (is-kept (<< -1 n))) bits (and n (= (row-op s) 30) (word-4 n)) x (if (or high bits) (row-a s) c))
+          high (and n (= (row-op s) 34) (is-kept (<< -1 n))) bits (and n (= (row-op s) 30) (word-4 n)) x (if (or high bits) (row-a s) c)
+          m (if (and bits (not (fixed x)) (not (alive x))) (loaded-at x i) -1))
 ;; What is only asked whether it is 0: no register is made for it.
       (jump (if when 5 4) l)
       (if (and (>= at 0) (not bits) (not high) (= (row-op s) 30) (not (fixed (row-b s))) (not (fixed (row-a s))))
         (test-both (row-a s) (row-b s) i)
+      (and (>= m 0) (= (its-op m) 18)) (do (address-of m i 0) (mem 0 0xf7 0 4) (b4 n) (put-text) (address-ready))
       (let (p (place-once x i))
         (if bits (do (rex 1 0 p) (b 0xf7) (pair 0 p) (b4 n) (put-text)) (rr 0x85 p (if high KEEPS-CONSTANT p)))
         (ready x p RAX))))))
@@ -320,7 +327,7 @@
     (and (= op 24) (not (fixed b)) (>= (times-of a i) 0) (< (times-of b i) 0)) (print-two op d b a i)
     ;; What the row changes lies where the result will: no register is taken from another value for it, and nothing moved.
     (and (swaps op) (= b d) (!= a d) (>= (register-of a) 0) (< (times-of b i) 0)) (print-two op d b a i)
-    (tests-again op) (print-test op d a b i)
+    (tests-again op) (print-test op d a b i 0)
     (u< (- op 40) 4) (print-floats op d a b i)
     (u< (- op 27) 3) (print-wide op d a b)
     (u< (- op 33) 3) (print-shift op d a b i)
@@ -390,12 +397,14 @@
     (if (and (!= op 29) (fixed b)) (load-word q (constant-of b)) (ready b q RDX))
     (copy-place RAX p)
     (ready a p RAX)))
-(def (print-test op d a b i)
+(def (print-test op d a b i opposite)
+  (let (at (unlike-row op a b i) r (its-row at))
+  (if (>= at 0) (print-test (row-op r) d (row-a r) (row-b r) i (not opposite))
   (let (to (goal d RAX))
     (if (= op 45) (do (rr 0x23 to RDX) (rr 0x1b6 RDX RDX) (rex 0 0 RDX) (code 0x19b) (pair 0 RDX) (put-text)))
     (rr 0x1b6 to RAX)
-    (rex 0 0 RAX) (code (+ 0x190 (& (condition-of op a b i) 15))) (pair 0 RAX) (put-text)
-    (compare op a b i)))
+    (rex 0 0 RAX) (code (+ 0x190 (^ (& (condition-of op a b i) 15) opposite))) (pair 0 RAX) (put-text)
+    (compare op a b i)))))
 (def (print-floats op d a b i)
   (let (to (goal d FLOATS) p (float-place a FLOATS to 0 0 i) q (float-place b (+ FLOATS 1) -1 (bit to) (bit-of a) i))
     (with-float 3 (case op 40 0x58 41 0x5c 42 0x59 0x5e) to p b q i)
@@ -470,7 +479,7 @@
 
 (def (save-values) (rm 1 0x89 R15 RSP -8))
 
-(def (code-space n) (take n))
+(def (code-space n) (let (at (take n)) (do (code-fits (- (+ at n) (if (load8 CODE-END 0) (code-base) (table)))) at)))
 ;; A build takes the room for code from the table, as for all else. While a program runs, the end of that code stands here, and changes places with the
 ;; end of the table while code is placed.
 (room CODE-END 8)
@@ -495,7 +504,7 @@
 (def (print-filled base idx step limit value disp once old)
   (let (pb (register-of base) pi (register-of idx) scale (>> once 1) once (& once 1) v (constant-of value) wide (>> 32 scale))
     (if (and (fixed step) (= (constant-of step) 1) (u< pb FLOATS) (u< pi FLOATS) (word-4 disp) (or (fixed limit) (>= (register-of limit) 0)))
-      (let (l (label-new) one (fill-round 1 (<< 1 scale) 0))
+      (let (l (do (behind-fill) (label-new)) one (fill-round 1 (<< 1 scale) 0))
         (if scale (vmem-as 0x7b 0x11 FLOATS) (do (mem 0 0xc6 0 1) (b v) (put-text)))
         (label-here one) (jump 12 l) (rr 0x85 RAX RAX)
         (let (rest (label-new) all (fill-round wide 32 (- wide 1)))
@@ -580,7 +589,6 @@
 (def (wide-any mask on l) (do (jump (+ 4 on) l) (b 0x85) (b 0xc0) (put-text) (vrr 1 5 0 0x50 RAX 0 mask)))
 (def (wide-count n l) (if l (do (jump 12 l) (b 0x48) (b 0x83) (b 0xe9) (b 0x01) (put-text)) (load-word 1 n)))
 (def (wide-back) (do (b 0xc3) (put-text)))
-(def (wide-not d a) (do (wide-without d d a) (wide-ones d)))
 ;; Two floats at once (print/print.qc finds them): the owner's register holds both, the owner itself below, its mate above.
 (def (has-slp) 1)
 (def (slp-price) 1)

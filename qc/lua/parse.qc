@@ -10,11 +10,11 @@
 ;; Rows grow up and locals down in TURNS-2. Arguments and name buckets
 ;; start below the constants. Field links skip the capture flags.
 (def CAPTURE-COUNT SIDE-SPACE)
-(def CAUGHT (+ (- OWN WORK-PAD) 512))
 (def PARSE-ROWS (+ TURNS-2 ARG-BYTES))
 (def NAME-BUCKETS 128)
 (def NEAR-ARGS 64)
 (def HEADS (- OWN (* 2 NEAR-ARGS) (* 8 NAME-BUCKETS)))
+(def CAUGHT (- HEADS 384))
 (room KNOWN-LOCALS 8)
 (def ROW-TOP 48) (def POOL-TOP 56) (def LOCAL-TOP 64) (def BORN 72) (def LEARNED 80)
 (def BY-FUNCTION 1)
@@ -42,7 +42,7 @@
 (def (ahead?) (load8 OUTPUT 0))
 (def (row-count) (- (g ROW-TOP) (g F-ROWS)))
 (closed (emit op d a b)
-  (told-row op d a b)
+  (told-row op)
   (let (n (g ROW-TOP))
     (row! (row-at PARSE-ROWS n) op d a b) (s ROW-TOP (+ n 1)) (- n (g F-ROWS))))
 (def (row-of n) (row-at PARSE-ROWS (+ n (g F-ROWS))))
@@ -201,6 +201,18 @@
         (if (and JS (= op lua-index)) (seen X-TRUTH (emit-op lua-some (emit-op lua-index r l -1) 0 -1) 0)
           (case k ('>' '>=') 1 0) (seen X-TRUTH (emit-op op r l -1) 0)
           ;; Put literals on the right. Two tables must keep their order for __eq.
+          ;; Fold typeof x === '<type>' (and !==, ==, !=) directly to js-is-type.
+          (and JS (or (= op lua-eq) (= op lua-ne) (= op js-eq) (= op js-ne)) (>= (row-count) 2)
+               (let (at (row-of (- (row-count) 1)) ty (- at ROW))
+                 (and (= (row-op at) O-CONST) (made-for r) (= (row-op ty) js-typeof) (= (row-d ty) l)
+                      (>= (js-type-code (loadv (pool-slot at) 0)) 0))))
+            (let (at (row-of (- (row-count) 1)) ty (- at ROW)
+                  code (js-type-code (loadv (pool-slot at) 0))
+                  src (row-a ty))
+              (do (s ROW-TOP (- (g ROW-TOP) 2))
+                  (let (kr (let (k (reg)) (if (= k src) (reg) k))
+                        t (emit-op js-is-type src (constant kr (int-word code)) -1))
+                    (seen X-TRUTH (if (or (= op lua-ne) (= op js-ne)) (emit-op lua-flip t 0 -1) t) 0))))
           ;; Lua already combines a comparison with its branch in one step.
           (and JS (= op js-eq)) (seen X-TRUTH (emit-op js-eq l r -1) 0)
           (and JS (= op js-ne)) (seen X-TRUTH (emit-op lua-flip (emit-op js-eq l r -1) 0 -1) 0)
@@ -279,7 +291,7 @@
   (named-index (single -1) name))
 ;; what is written in Lua waits for the right side
 (def (item-seen t k) (seen X-INDEX t k))
-(def (method-of o (name val)) (let (k (name-reg o name)) (do (emit lua-index k o k) (if (not JS) (store8 METHOD-ROW 0 (g ROW-TOP))) k)))
+(def (method-of o (name val)) (let (k (name-reg o name)) (do (emit lua-index k o k) k)))
 (def (no-arguments) (syntax "function arguments expected"))
 
 ;; f(first, ..): up to MOST-ARGS go by reg, more or an open end as a list
@@ -451,7 +463,7 @@
 
 ;; FUNCTIONS. self: the local that the function is the value of, or -2 - i if local i holds what its own `self` is, or -1. Gives the reg of the new function.
 ;; The note of the first function in the body, or 0 (js-names).
-(room FUNCTIONS 8)
+(given FUNCTIONS 8)
 ;; TEXT is the rule that reads it. A global one of JavaScript that catches nothing goes where its name says, and gives 0.
 (closed (function-read text method self (global val))
   (let (outer (fresh PARSER-SIZE) mine (frame (min (g LOCAL-TOP) MAX-UPVALUES)) line (g LINE) first (made) mark (load8 ROWS-AT 0))
@@ -503,7 +515,7 @@
 (closed (unpack l first n)
   (let (mark (g F-FREE)) (rec go (i 0) (if (< i n) (do (emit lua-pick (+ first i) l (plain-constant i)) (s F-FREE mark) (go (+ i 1)))))))
 ;; The rows of functions lie apart from the program's memory: a finished program doesn't need them. So much room is for that memory, its code included.
-(def BEFORE-ROWS (<< 1 26))
+(def BEFORE-ROWS MOST-CODE)
 (room ROWS-AT 8)
 ;; A restarted parse discards the functions and their row storage together.
 (def (rewind-functions first mark) (store8 (fn 0) 0 first) (store8 ROWS-AT 0 mark))
@@ -983,7 +995,7 @@
   (if HEARS (store8 HEARD-TOP 0 0))
   (clear-wide HEADS (* 8 NAME-BUCKETS))
   (s POS p) (s END (+ p n)) (if (telling?) (store8 TOLD-LENGTH 0 n)) (s LINE 1) (s BORN 0) (s DEPTH 0) (s RECORD-TOP RECORDS)
-  (if JS (do (store8 PASSES 0 0) (store8 NOTES-END 0 0) (store8 SOURCE-AT 0 p) (clear-wide FUNCTION-ENDS 4096)))
+  (if JS (do (store8 PASSES 0 0) (js-read-from p)))
   (s ROW-TOP 0) (s POOL-TOP (own 0)) (s LOCAL-TOP 0) (store8 NAMED 0 1) (store8 NAMED 8 NAMED) (s ARG-TOP 0) (s FRAME-TOP 0) (s BLOCK-COUNT 0) (s lua-LABEL-COUNT 0) (s WAITING-TOP 0)
   (new-local (name-of "_ENV") 0)
   (function-start -1 (fresh 8) 0)

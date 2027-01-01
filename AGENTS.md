@@ -16,7 +16,10 @@ text -> parser -> rows -> mix -> fewer rows with facts -> printer -> machine cod
   It also checks the types: it refuses code whose facts don't fit.
 - **A plain word is a number or an address, never both.** How it is used says which, also through calls and rooms, and qx refuses a program where the two
   meet ([qc/qx/kinds.qc](qc/qx/kinds.qc)). `(int p)` and `(pointer n)` turn one into the other. Only a constant may stand where a value of the language is wanted.
-- **Only mix makes a result.** `result` is a type: printers take nothing else, and qx refuses whatever would leave a way back into the interpreter.
+- **Only mix makes a result.** `result` is a type: printers take nothing else, and qx refuses a place in a program, or a row of the
+  interpreter, that would be left in one.
+- **Pure unless said.** Each folder of qc is a layer. It changes its own rooms, names none of a layer behind it, and changes of those in front only what
+  is declared `given` there: these are the hidden arguments, and `grep '(given'` lists them. The reader refuses the rest.
 - **mix and the printer know nothing about Lua.** What can't be proven, such as "this way is rare", is stated beside the function.
 
 ## Facts are never lost
@@ -29,7 +32,7 @@ caller and callee, the printer, the collector.
    facts it needs, up to a limit; beyond that, the two most alike become one.
 3. **Write:** only a write ends a fact, and only the facts about what it wrote. What a function changes is worked out once (`effect-in`), and one place ends
    facts by it (`end-facts`).
-4. **Question:** one place asks (`put-question`), and only what no fact answers (`answer-of`). It names the fact that is missing.
+4. **Question:** one place asks (`put-question`), and only what no fact answers (`answer-of`). With `--blocks` it names the fact that is missing.
 
 ## Three modes, one definition
 
@@ -45,13 +48,14 @@ fact, never for the mode. What isn't known doesn't fire. The one real difference
 
 - `qx` optimizes all system programs to the limit. `quench` only does (the system parts the user's program needs) x (the user's program).
 - A system block is **closed** (no user fact can improve it: machine code and the fact of its result) or **open** (what qx mixed from its rows, and what lies
-  ahead of each that decides). qx works out which. The rows themselves stay with qx, which refuses to write a quench that holds any.
+  ahead of each that decides). qx works out which. The interpreter's rows stay with qx, which refuses to write a quench that holds any.
 - The Rust seed only interprets QC, to start the first build. No Rust in a finished binary.
 
 ## Lua
 
 - The whole language and its library, as the test suite of 5.4 asks for them ([tests/suite.sh](tests/suite.sh)). Who names `debug` is told where it is
-  ([qc/lua/told.qc](qc/lua/told.qc)); nobody else pays for that.
+  ([qc/lua/told.qc](qc/lua/told.qc)); nobody else pays for that. What an operand at fault is called is worked out from its rows when that happens
+  ([qc/lua/debug.qc](qc/lua/debug.qc)), for all that is there as rows: functions of a finished program aren't, and its messages say no name.
 - The parser writes flat rows in one pass. A table has a list part and a layout; a map with many keys is a layout that has become a hash.
 - The collector copies everything that is alive, or, in a heap of more than 2 MB, slides it together where it lies ([qc/rt/slide.qc](qc/rt/slide.qc)).
 
