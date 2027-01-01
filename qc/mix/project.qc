@@ -3,6 +3,11 @@
 (use "print/print.qc")
 (use "mix/lanes.qc")
 
+;; P3: bind mix to itself; project-with applies the resulting generator to any interpreter and program.
+(def (generator) (let (m (fn mix)) (mix m (int m))))
+(def (project-with gen interpreter program) (apply-one (apply-one gen (int interpreter)) program))
+(def (project interpreter program) (project-with (generator) interpreter program))
+
 ;; Only the machine code outlives the temporary functions.
 (def (compile interpreter program)
   (let (mark (made)) (store8 WILL-OPEN 0 1) (printed (mix interpreter (int program)) program mark)))

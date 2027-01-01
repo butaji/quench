@@ -1,8 +1,4 @@
 (use "lua/compiler.qc")
-;; The three projections, one behind the other.
-(def (generator) (let (m (fn mix)) (mix m (int m))))
-(def (project-with gen interpreter program) (apply-one (apply-one gen (int interpreter)) program))
-(def (project interpreter program) (project-with (generator) interpreter program))
 (def (check b msg) (if (not b) (wrong msg)))
 ;; Fail on the first extra visit, before the image walker reads past the object.
 (def (image-word q offset count)
