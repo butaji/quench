@@ -152,7 +152,8 @@
       (not q) (if (!= to p) (copy8 to p words))
       (not p) (if (!= to q) (copy8 to q words))
       (rec go (k 0) (if (< k words) (do (store8 (nth to k) 0 (| (load8 (nth p k) 0) (load8 (nth q k) 0))) (go (+ k 1))))))))
-;; For any other row: whether what is forwarded into it is read again behind it: 1 for what the row in front made, 2 for what that one, a constant, let pass.
+;; For any other row: whether what is forwarded into it is read again behind it: 1 for what the row in front made, 2 for what that one, a constant, let pass,
+;; and 4 for its A beside a B that the row in front made.
 ;; A fused step can cross END and a call's argument rows. Neither holds a result register.
 (def (made-before rows i)
   (let (r (row-at rows (- i 1)) op (row-op r))
@@ -160,9 +161,11 @@
 (def (still-read set rows i)
   (let (r (row-at rows i) op (row-op r))
     (| (in-set set (made-before rows i))
-       (if (and (= (row-op (- r ROW)) O-CONST) (>= op FIRST-OWN) (>= (fn-params (fn op)) 2) (= (made-before rows (- i 1)) (row-b r))) (<< (in-set set (row-b r)) 1) 0))))
-(def (spent sets i d) (let (set (load8 (nth sets i) 0)) (not (if (> set 3) (in-set (pointer set) d) set))))
-(def (made-spent sets i d) (let (set (load8 (nth sets i) 0)) (not (if (> set 3) (in-set (pointer set) d) (& set 1)))))
+       (if (and (= (row-op (- r ROW)) O-CONST) (>= op FIRST-OWN) (>= (fn-params (fn op)) 2) (= (made-before rows (- i 1)) (row-b r))) (<< (in-set set (row-b r)) 1) 0)
+       (if (and (>= op FIRST-OWN) (= (made-before rows i) (row-b r)) (in-set set (row-a r))) 4 0))))
+(def (spent sets i d) (let (set (load8 (nth sets i) 0)) (not (if (> set 7) (in-set (pointer set) d) (& set 3)))))
+(def (made-spent sets i d) (let (set (load8 (nth sets i) 0)) (not (if (> set 7) (in-set (pointer set) d) (& set 1)))))
+(def (a-spent sets i) (not (& (load8 (nth sets i) 0) 4)))
 ;; The working set after the last row slot holds live inputs when the walk reaches the front.
 (def (entry-set f sets) (nth sets (fn-count f)))
 ;; The backward walk fills each entry before any earlier branch can use it.
@@ -199,11 +202,11 @@
 (def (round-reads rows sets words from end outer need)
   (rec go (i from)
     (if (< i end)
-      (let (r (row-at rows i) p (nth sets i) set (if (or (< need 0) (u< (- (row-op r) 2) 4)) (load8 p 0) 3))
+      (let (r (row-at rows i) p (nth sets i) set (if (or (< need 0) (u< (- (row-op r) 2) 4)) (load8 p 0) 7))
         (if (and outer (> need 0)) (let (m (nth need i)) (store8 m 0 (| (load8 m 0) (load8 outer 0)))))
         (if outer
-          (if (> set 3) (both-sets (pointer set) (pointer set) outer words)
-            (< set 3) (store8 p 0 (| set (still-read outer rows i)))))
+          (if (> set 7) (both-sets (pointer set) (pointer set) outer words)
+            (< set 7) (store8 p 0 (| set (still-read outer rows i)))))
         (if (= (row-op r) O-LOOP)
           (do (round-reads rows sets words (+ i 1) (row-place r) (pointer set) need) (go (row-place r)))
           (go (+ i (row-width r))))))))

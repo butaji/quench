@@ -2576,7 +2576,8 @@
       (let (r (row i) op (row-op r) c (if (or (loads op) (stores op) (= op 1)) (alone-owner (row-a r)) 0) o (begun-at i next))
         (do
           (if o (store8 ALONE 40 o) (and (load8 ALONE 40) (> i end)) (store8 ALONE 40 0))
-          (if (and c (= op 1)) (if (or (= (alone-owner (row-d r)) c) (= (load8 (alone-writes (row-d r)) 0) 1)) (store8 (nth (load8 ALONE 8) (row-d r)) 0 c) (alone-not c))
+          (if (= op GONE) 0
+            (and c (= op 1)) (if (or (= (alone-owner (row-d r)) c) (= (load8 (alone-writes (row-d r)) 0) 1)) (store8 (nth (load8 ALONE 8) (row-d r)) 0 c) (alone-not c))
             (and c (< (row-b r) (* 8 MOST-WORDS)) (= (& (row-b r) 7) 0) (or (= op 19) (= op 39)) (row-b r)) (alone-says c r (if (= op 39) 3 1))
             (and c (< (row-b r) (* 8 MOST-WORDS)) (= (& (row-b r) 7) 0) (= op 23))
               (do (alone-leaks (row-d r) 0) (if (known (row-d r)) 0 (alone-says c r (if (= (kind (row-d r)) VAL) 2 (= (kind (row-d r)) INT) 12 4))))
