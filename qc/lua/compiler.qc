@@ -165,15 +165,17 @@
 (def (end-of-steps n k step)
   (let (r (row-at (fn-rows (fn n)) (decided-at n k)) op (row-op r) c (int (decided-constant n k)))
     (if (= (= (row-a r) k) (= (< step 0) (= op lua-lt))) (if (or (= op lua-lt) (= op lua-le)) (+ c step) c) c)))
-;; Does f return behind row i without a call or a loop?
-(def (soon-over? f i)
+;; Does f return behind row i without a loop, branch, or more than one call?
+(def (soon-over? f i calls)
   (or (>= i (fn-count f))
     (let (r (row-at (fn-rows f) i))
-      (case (row-op r) 8 1 (5 7) 0 3 (soon-over? f (row-place r)) (and (not (family-call? f i)) (soon-over? f (+ i (row-width r))))))))
+      (case (row-op r) 8 1 (2 5 7) 0 3 (soon-over? f (row-place r) calls)
+        (let (c (+ calls (if (family-call? f i) 1 0)))
+          (and (<= c 1) (soon-over? f (+ i (row-width r)) c)))))))
 (def (short-end? f i)
   (let (r (row-at (fn-rows f) i) next (+ r ROW))
     (and (= (row-op next) 2) (= (row-a next) (row-d r))
-      (or (and (!= (row-op r) lua-ne) (soon-over? f (+ i 2))) (and (case (row-op r) (lua-ne lua-lt) 1 0) (soon-over? f (+ (row-place next) 1)))))))
+      (or (and (!= (row-op r) lua-ne) (soon-over? f (+ i 2) 0)) (and (case (row-op r) (lua-ne lua-lt) 1 0) (soon-over? f (+ (row-place next) 1) 0))))))
 ;; What x is more than the number that it was made of, or 0. Taking that out of its word adds HALF, which may be one with the step.
 (def (steps-by x)
   (let (x (if (formed x) (made-a x) x))
@@ -602,16 +604,24 @@
 (def (no-jit? p) (command? p "--no-jit"))
 (def (lua-file sp at)
   (if (>= at (load8 sp 0)) (usage) (lua-main sp at run-file)))
+(def (empty-file? path)
+  (let (fd (sys 2 path 0 0))
+    (if (< fd 0) 0
+      (let (b (fresh 8) n (sys 0 fd b 1))
+        (sys 3 fd) (= n 0)))))
 (closed (quench args)
-  (let (sp (cost-args args) cmd (if (> (load8 sp 0) 1) (load8 sp 16) (usage)) aot (aot? cmd))
-    ;; Each part is a question to the system. A run of Lua that compiles nothing is far below its goal for memory, and its start is short.
-    (let (compiles (not (no-jit? cmd))) (if (or JS compiles) (all-parted compiles)))
-    ;; They get pages of their own: a write beside our records would bring in what lies around those in the file.
-    (if (= PAGE 4096) (store8 (fn 0) 0 (/ (pages (* FN (made))) FN))) (store8 FIRST-LUA 0 (made))
-    (begun aot)
-    (if (no-jit? cmd) (do (classes-on) (lua-file sp 2))
-      aot
-        (if (= (load8 sp 0) 4)
-          (do (store8 OUTPUT 0 (load8 sp 32)) (lua-file sp 2))
-          (usage))
-      (do (shapes-on) (classes-on) (store8 TURN-HOOK 0 retired) (store8 JIT 0 hot) (store8 COUNTS 0 (step-mark COUNTING)) (store8 CAME-NEAR 0 came-near) (store8 FUEL 0 (- 0 LOOP-FUEL)) (store8 OSR-HOOK 0 osr-try) (store8 LEFT-HOOK 0 left-walk) (lua-file sp 1)))))
+  (let (sp (cost-args args) cmd (if (> (load8 sp 0) 1) (load8 sp 16) (usage)) aot (aot? cmd)
+        nj (no-jit? cmd) path (if aot 0 nj (if (> (load8 sp 0) 2) (load8 sp 24) 0) cmd))
+    (if (and path (not (load8 COST-FD 0)) (empty-file? path)) 0
+      (do
+        ;; Each part is a question to the system. A run of Lua that compiles nothing is far below its goal for memory, and its start is short.
+        (let (compiles (not nj)) (if (or JS compiles) (all-parted compiles)))
+        ;; They get pages of their own: a write beside our records would bring in what lies around those in the file.
+        (if (= PAGE 4096) (store8 (fn 0) 0 (/ (pages (* FN (made))) FN))) (store8 FIRST-LUA 0 (made))
+        (begun aot)
+        (if nj (do (classes-on) (lua-file sp 2))
+          aot
+            (if (= (load8 sp 0) 4)
+              (do (store8 OUTPUT 0 (load8 sp 32)) (lua-file sp 2))
+              (usage))
+          (do (shapes-on) (classes-on) (store8 TURN-HOOK 0 retired) (store8 JIT 0 hot) (store8 COUNTS 0 (step-mark COUNTING)) (store8 CAME-NEAR 0 came-near) (store8 FUEL 0 (- 0 LOOP-FUEL)) (store8 OSR-HOOK 0 osr-try) (store8 LEFT-HOOK 0 left-walk) (lua-file sp 1)))))))
