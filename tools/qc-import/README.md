@@ -32,6 +32,28 @@ SYNTAX_CLI=/tmp/parser tools/qc-import/test.sh cli /tmp/experimental-qc
 tools/qc-import/test.sh inventory /tmp/experimental-qc
 ```
 
+## Optional allocation layout proof
+
+After preparing the checkout, run the following two steps separately.
+
+```sh
+tools/qc-import/test.sh expand /tmp/experimental-qc
+tools/qc-import/test.sh layouts /tmp/experimental-qc
+```
+
+The second step uses a temporary Surface overlay. Each fixed constructor
+retains its source binding and declared physical slots through expansion,
+renaming and lowering. The verifier checks the generated initialization,
+packs candidate reference masks into 16-bit words and rejects mismatches
+or unsupported layouts. A union slot is marked if any alternative can
+hold a reference. The mask alone cannot establish that a particular
+value in that slot is live. Removing only these annotations must reproduce
+every byte of the ordinary `full.qc`. The stage prints the counts and owners
+of explicit `%alloc` sites that have no declaration. These remain opaque.
+A site count measures syntax in emitted QC, not runtime allocations or
+live bytes. It also excludes storage obtained via copy, growth and raw
+memory adapters. The check installs no runtime tracing or GC hooks.
+
 ## Native checks
 
 * The isolated `roots` stage traces real lexer objects, imported globals,
