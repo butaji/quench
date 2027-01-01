@@ -251,7 +251,7 @@ reject frame 'dynamic frame in static function'
 reject source 'source address escaped specialization'
 echo "Jones, GPC and projection checks passed"
 ) & jobs="$jobs $!"
-for name in basic blocks given-on linked construct call-effects fields-set loose methods owners shared sized try regexp; do (
+for name in basic blocks given-on linked construct call-effects fields-set loose turned methods owners shared sized try regexp; do (
     expected=$(cat "tests/$name.txt")
     check_output "$name (no JIT)" "$expected" target/quench --no-jit "tests/$name.js"
     check_output "$name (default)" "$expected" target/quench "tests/$name.js"
@@ -313,6 +313,10 @@ target/guards-aot no-overflow
 # A function can have more rows than the 16-bit register count.
 awk 'BEGIN { print "local x=1"; for (i=0;i<37000;i++) print "x=x+1"; print "assert(x==37001)" }' >target/long.lua
 target/quench --no-jit target/long.lua
+# A loop that is longer than one walk goes in parts.
+awk 'BEGIN { print "x = 0 function f(a) x = x + a end for _, v in ipairs(arg) do"; for (i=0;i<1200;i++) print "f(v // 1)"; print "end print(x)" }' >target/long-loop.lua
+target/quench aot target/long-loop.lua target/long-loop
+check_output "long loop (aot)" 3600 target/long-loop 1 2
 target/quench --no-jit tests/lua.lua
 target/quench tests/lua.lua
 target/qx tests/lua.lua target/lua-test
@@ -325,7 +329,7 @@ if [ "$host" = linux ]; then
     if target/sealed target/quench tests/lua.lua 2>/dev/null; then echo "sealed: the JIT got executable memory" >&2; exit 1; fi
 fi
 # The library, and coroutines: the .txt files are what Lua 5.4.6 printed.
-for name in library threads objects rounds loops chains globals cells updates; do
+for name in library threads objects rounds loops chains globals cells updates chunks; do
     printed=$(cat "tests/$name.txt")
     target/quench aot "tests/$name.lua" "target/$name"
     check_output "$name (no JIT)" "$printed" target/quench --no-jit "tests/$name.lua" x
@@ -620,7 +624,7 @@ cost() {
     if [ "$host" = linux ]; then
         # Where the stack lies decides if Valgrind lets a program begin at all (bench/callgrind.py): one that has not printed its 1 tries the next place.
         for place in 0 512 1024 1536 2048 2560 3072 3584 4096; do
-            counted=$(START=$(printf "%${place}s") valgrind --main-stacksize=200000000 --tool=callgrind --callgrind-out-file=/dev/null "$@" 2>&1)
+            counted=$(START=$(printf "%${place}s") valgrind --main-stacksize=200000000 --tool=callgrind --callgrind-out-file=/dev/null "$@" 2>&1) || :
             ! printf '%s\n' "$counted" | grep -qx 1 || break
         done
         printf '%s\n' "$counted" | awk '/refs/ { gsub(",", "", $NF); print $NF }'

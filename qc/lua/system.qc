@@ -132,7 +132,7 @@
           s (taken t (min end LONGEST-NUMBER) 0))
       (if (> end LONGEST-NUMBER) (val 0) (as-number s)))))
 (closed (read-one (t val) (how val) i) val
-  (if (number? how) (read-many t (as-int how 0))
+  (if (number? how) (read-many t (as-int how UNNAMED))
     (let (s (need-text i "read" how) c (byte-or-0 s (= (byte-or-0 s 0) '*')))
       (case c 'l' (read-line t 0) 'L' (read-line t 1) 'a' (read-all t) 'n' (number-read t) (wrong-argument i "read" (str-text "invalid format"))))))
 ;; what the formats behind the first SKIP values of l ask for, up to the first that finds nothing

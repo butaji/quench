@@ -1,8 +1,6 @@
 #!/bin/sh
 # The test suite of Lua 5.4 (lua.org/tests, lua-5.4.6-tests.tar.gz), each file in all three modes, four at a time: tests/suite.sh FOLDER [FILE ..]
 # It runs as on any system that isn't asked for more than ISO C has (_port), and without what needs an hour or a terminal (_soft, _nomsg).
-# Two files stop early: calls.lua reads machine code of PUC Lua, and math.lua wants the name of a field in a message of a program that doesn't name
-# `debug`. Only those that do know names and lines (lua/told.qc): nobody else pays for them.
 set -u
 if [ "$1" = one ]; then
     name=$3 mode=$4 work=$(mktemp -d)

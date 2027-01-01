@@ -4,7 +4,11 @@ import subprocess
 import time
 
 
-def run_callgrind(command, output, *, extra=(), timeout=50, cwd=None):
+def run_callgrind(command, output, *, extra=(), **rest):
+    return run_valgrind(["--tool=callgrind", "--smc-check=all", f"--callgrind-out-file={output}", *extra], command, **rest)
+
+
+def run_valgrind(tool, command, *, timeout=50, cwd=None):
     """Retry only exact Quench stack-overflow reports, within one time budget."""
     deadline = time.monotonic() + timeout
     last = None
@@ -16,9 +20,7 @@ def run_callgrind(command, output, *, extra=(), timeout=50, cwd=None):
         # A fresh page placement keeps that write in bounds without changing the measured work.
         child_env = {**os.environ, "START": "x" * start}
         last = subprocess.run(
-            ["valgrind", "--tool=callgrind", "--smc-check=all",
-             "--main-stacksize=200000000", f"--callgrind-out-file={output}",
-             *extra, *command],
+            ["valgrind", "--main-stacksize=200000000", *tool, *command],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
             timeout=remaining, env=child_env, cwd=cwd,
         )

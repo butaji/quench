@@ -80,9 +80,12 @@
 (def F-EXACT 68)       ; is v a float made directly from a small integer?
 (def F-ASKED 96)       ; may a finalizer be due? V unless code is made for a program that names none
 (def F-GIVES 58) (def F-ONE 60)     ; v is what function BASE gives; is v one value, no list of them?
+(def F-WORD 86)      ; 1: v is a whole number in a word, or nil; 2: surely a whole number
 (def F-DENSE 84)     ; a push-only dense JS array whose length equals its list count and whose slots stay inside
 ;; A number cannot be a string or list, but it can be a boxed integer.
 (def (number-or-plain? (v val)) (= (facts-say F-PLAIN v v) 1))
+;; Of two such only the same words are equal. Of two whole numbers `ints?` says more, but takes them apart: JS compares those that stand in fields.
+(def (words-or-nil? (a val) (b val)) (let (x (facts-say F-WORD a a) y (facts-say F-WORD b b)) (and (> x 0) (> y 0) (< (+ x y) (+ 4 JS)))))
 (def (kind-of (v val)) (if (number-or-plain? v) 0 (raw-kind v)))
 (def (boxed? (v val)) (if (number-or-plain? v) (object-word? v) (= (raw-kind v) K-INT)))
 (def (header-size h) (& (>> h 16) 0xffffffff))
@@ -324,6 +327,11 @@
 (room PAGES-WENT 8)
 (rare (compiler-away) (if (<= (- (load8 HEAP 8) (load8 HEAP 96)) WHOLE-FROM) (its-pages-away) (store8 PAGES-WENT 0 0)))
 (def (its-pages-away) (sys 28 (load8 (fn 1) 48) (load4 (fn 1) 56) 4))
+;; What compiles needs much for itself. Where the last collection copied a large heap from, and where the next one copies it to, nothing stands: that goes back first.
+(rare (rest-away)
+  (let (at (load8 HEAP 40) end (load8 HEAP 8) made (load8 HEAP 96))
+    (if (and at (> (- end made) WHOLE-FROM))
+      (do (emptied at (min made (load8 HEAP 56))) (emptied (max end (load8 HEAP 64)) (+ at (* SPACES (space-size))))))))
 ;; What the parser, mix and the printer wrote for themselves (core/write.qc, TURNS) is read by nobody once they are done. Beside a large heap it goes back then.
 (def (turn-away from size) (sys 28 from size 4))
 (rare (turns-away)
@@ -388,8 +396,14 @@
             (store8 HEAP 40 0)))))))
 ;; Forward what lies in a table through its table. A forwarding address is even.
 (def (carried p)
-  (let (h (load8 p 0)) (if (& h 1) (carried-off p h) (pointer h))))
-(closed (carried-off p h)
+  (let (h (load8 p 0))
+    (if (not (& h 1)) (pointer h)
+      (let (n (header-size h))
+        (if (and (not (lies-in-table? h)) (<= n 32))
+          (let (to (load8 HEAP 48))
+            (do (store8 HEAP 48 (+ to n)) (copy-four to p) (store8 p 0 to) to))
+          (carried-off p h))))))
+(rare (carried-off p h)
   (if (lies-in-table? h)
     (let (at (<< (& (>> h 8) 255) 3)) (+ at (carried (- p at))))
     (copy-object p h)))

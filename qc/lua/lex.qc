@@ -157,7 +157,7 @@
 (rare (no-word) (if (= (g POS) (g END)) (s TOK '<eof>') (do (skip 1) (syntax "unexpected symbol"))))
 ;; One byte that can't be shown is said by its number.
 (rare (shown-near from n) val
-  (let (c (load1 from 0)) (if (and (= n 1) (not (u< (- c 32) 95))) (str-join (str-text "<\\") (str-join (int-text c) (letter '>'))) (str-of from n))))
+  (let (c (load1 from 0)) (if (not (u< (- c 32) 95)) (str-join (str-text "<\\") (str-join (int-text c) (letter '>'))) (str-of from n))))
 (room DECODED 16)
 (def (decode-room)
   (if (load8 DECODED 0) (load8 DECODED 0)
@@ -188,7 +188,7 @@
             (s POS p)))))))
 (def (number-seen)
   (let (v (number-in (g START) (g POS)))
-    (if (= v 0) (syntax "malformed number") (is-token '<number>' (if (and JS (boxed? v)) (num-val (float (int-of v))) v)))))
+    (if (= v 0) (syntax "malformed number") (is-token '<number>' v))))
 
 ;; Who only looks for what stands behind a text asks for its end alone. A newline in it counts as a line, and an error is said: both by DECODE.
 (given PASSES 8)

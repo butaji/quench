@@ -33,8 +33,8 @@
   (let (n (list-count l))
     (do
       (rec go (i 0) (if (< i n) (do (if (u< (need-int (+ i 1) "char" (list-at l i)) 256) 0 (wrong-argument (+ i 1) "char" (str-text "value out of range"))) (go (+ i 1)))))
-      (if (= n 1) (letter (as-int (list-at l 0) 0))
-        (let (r (str-room n)) (rec go (i 0) (if (< i n) (do (store1 (+ (int r) i) BYTES (as-int (list-at l i) 0)) (go (+ i 1))) r)))))))
+      (if (= n 1) (letter (as-int (list-at l 0) UNNAMED))
+        (let (r (str-room n)) (rec go (i 0) (if (< i n) (do (store1 (+ (int r) i) BYTES (as-int (list-at l i) UNNAMED)) (go (+ i 1))) r)))))))
 (def MOST-PACKED (<< 1 31))
 (apart (lib-rep (f val) (a val) (b val) (c val)) val
   (let (s (need-text 1 "rep" a) times (need-int 2 "rep" b) between (if (= c 0) (str-text "") (need-text 3 "rep" c)) n (str-len s) m (str-len between) one (+ n m))
