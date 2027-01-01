@@ -19,8 +19,10 @@
       (do (store8 ASKED-FN 0 0) (store8 STRIPS 0 0) (parse p n)))))
 (def WHOLE-SOURCE (<< 1 16))   ; reading so long a text uses up memory as it comes (on/linux.qc)
 ;; Return the entry number, or what the system says, which is not above zero, if the file could not be read. MODE says what may be in it. Release the mapping even on a syntax error.
+(room SOURCE-OPEN 8)   ; the file that quench was started with, which has been looked at and is open, or 0
 (closed (file-parsed (name val) (mode val))
-  (let (fd (sys 2 (+ (int (path-of name)) BYTES) 0 0))
+  (let (open (load8 SOURCE-OPEN 0) fd (if open open (sys 2 (+ (int (path-of name)) BYTES) 0 0)))
+    (store8 SOURCE-OPEN 0 0)
     (if (< fd 0) fd
       (let (n (sys 8 fd 0 2))
         (if (< n 0) (do (sys 3 fd) n)

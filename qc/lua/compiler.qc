@@ -617,15 +617,15 @@
 (def (no-jit? p) (command? p "--no-jit"))
 (def (lua-file sp at)
   (if (>= at (load8 sp 0)) (usage) (lua-main sp at run-file)))
-(def (empty-file? path)
+(def (empty-file? path keep)
   (let (fd (sys 2 path 0 0))
     (if (< fd 0) 0
-      (let (b (fresh 8) n (sys 0 fd b 1))
-        (sys 3 fd) (= n 0)))))
+      (let (n (sys 8 fd 0 2))
+        (if (and keep n) (store8 SOURCE-OPEN 0 fd) (sys 3 fd)) (= n 0)))))
 (closed (quench args)
   (let (sp (cost-args args) cmd (if (> (load8 sp 0) 1) (load8 sp 16) (usage)) aot (aot? cmd)
         nj (no-jit? cmd) path (if aot 0 nj (if (> (load8 sp 0) 2) (load8 sp 24) 0) cmd))
-    (if (and path (not (load8 COST-FD 0)) (empty-file? path)) 0
+    (if (and path (not (load8 COST-FD 0)) (empty-file? path 1)) 0
       (do
         ;; Each part is a question to the system. A run of Lua that compiles nothing is far below its goal for memory, and its start is short.
         (let (compiles (not nj)) (if (or JS compiles) (all-parted compiles)))
