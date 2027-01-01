@@ -2642,9 +2642,9 @@
       (if g (if (rare g) g 0) (or (< op 2) (loads op) (one op) (two op) (= op 60)) (first-called f (+ i 1) to) 0))))
 ;; What the interpreter walks today has code of its own tomorrow: such a function is called through the word that holds its code.
 ;; The one whose code is made now has it once that runs.
-(given LIVE-FN 8)
+(def (compiling-entry t) (let (r (root t) rb (load8 RUNS-BOUND 0)) (if (and rb (= (act-fn r) (fn rb))) (bound-to r) 0)))
 (def (gets-code? f) (and (load8 LEAVER 0) (fn-rows f) (not (fn-facts f))))
-(def (waits-for-code? f) (and (gets-code? f) (!= f (fn (load8 LIVE-FN 0)))))
+(def (waits-for-code? t f) (and (gets-code? f) (!= f (compiling-entry t))))
 (def (closed-call t i g c to end static)
   (store8 CALL-NOW 0 c)
   (ensure-fn-num g)
@@ -2659,7 +2659,7 @@
         (if (and cse (load8 cp 0))
           (do (put-in-cell t (call-d c) (- (load8 cp 0) 1)) (walk t (call-next c) to end))
           (do
-            (let (what (if (call-n c) (what-born f (argument t i 0)) (what-given f)) d (if (waits-for-code? f) (put-call t c 10 (const g INT)) (put-call t c 9 g)))
+            (let (what (if (call-n c) (what-born f (argument t i 0)) (what-given f)) d (if (waits-for-code? t f) (put-call t c 10 (const g INT)) (put-call t c 9 g)))
                 (if cse (do (made! d g a0 a1) (note! cp (+ d 1))))
                 (ended-by-call (effect-of g) t i (restores? g))
                 (if (not (& (fn-notes f) TOLD-OF)) (being! (ranged! d (fn-lo f) (fn-hi f)) what))   ; a language may say more of it later
