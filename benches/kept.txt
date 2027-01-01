@@ -9,7 +9,7 @@ js earley-boyer no-jit start=39900283/44664495 work=423692394/432166241
 js navier-stokes aot memory=2936/3082 start=1073/6706
 js navier-stokes default memory=5020/5704 start=4394201/14328916
 js navier-stokes no-jit start=4365826/7796117 work=383969685/418526956
-js raytrace aot memory=596/2483 start=1068/6161
+js raytrace aot memory=596/2483 start=1068/6161 work=5136700/5239434
 js raytrace default memory=2668/6670 start=4518952/14121725
 js raytrace no-jit memory=856/879 start=4195256/8740116 work=137198928/183846563
 js regexp aot memory=6196/6273 start=1028/4680

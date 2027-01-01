@@ -29,7 +29,9 @@ SHORT = dict(bounce=20, cd=2, deltablue=50, json=1, list=100, mandelbrot=50, nbo
 LUA = {line.split()[0]: line.split()[2] for line in (root / "bench/awfy/programs.txt").read_text().splitlines()}
 JS = "richards deltablue crypto raytrace earley-boyer regexp splay navier-stokes".split()
 # Finishing these takes 3 to 4 seconds each: the tests leave them out, a run without --built counts them.
-SLOW = {("js", name, "aot") for name in ("crypto", "deltablue", "navier-stokes", "raytrace")}
+SLOW = {("js", name, "aot") for name in ("crypto", "deltablue", "navier-stokes")}
+# Its goal is open, but its objects stay in pieces only while nobody asks who they are: what made one whole took 7 times the work, and no other program told.
+PIECES = ("js", "raytrace", "aot")
 ROOM = {"memory": 1.05, "start": 1.02, "work": 1.02}
 
 
@@ -83,6 +85,8 @@ def met(boards):
                 shares = performance_shares(language, row["mode"])
                 far = {"memory": shares["rss"] / ratio["memory"], "start": shares["startup"] / ratio["startup"], "work": ratio["speed"] * shares["runtime"]}
                 goals = {what: x for what, x in far.items() if x >= 1 and (what, row["program"]) != ("work", "havlak")}
+                if (language, row["program"], row["mode"]) == PIECES:
+                    goals.setdefault("work", 1)
                 # All finished programs start with the same code: for that alone none is built.
                 if row["mode"] != "aot" or len(goals) > 1:
                     room[language, row["program"], row["mode"]] = goals

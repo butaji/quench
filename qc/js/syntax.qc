@@ -16,7 +16,7 @@
   (if (int? x) (!= (int-of x) 0)
       (float? x) (u< (- (<< (int (num-of x)) 1) 1) 0xffe0000000000000)   ; neither nought nor NaN: one comparison without the sign
       (str? x) (!= (str-len x) 0) 1))
-(def (js-text (x val) display) val (known-as K-STR (if (str? x) x (= x 0) (str-text "undefined") (float? x) (fraction-text (num-of x) display) (shown x))))
+(def (js-text (x val) display) val (known-as K-STR (if (str? x) x (= x 0) (str-text "undefined") (float? x) (fraction-text (num-of x) display) (js-object? x) (js-show-object (val 0) x) (shown x))))
 (rare (fraction-text (n num) display) val
   (if (and display (= (int n) LOWEST)) (str-text "-0")
     (odd-num n) (str-text (if (not (f= n n)) "NaN" (f< n 0.0) "-Infinity" "Infinity"))

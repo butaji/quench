@@ -212,5 +212,5 @@ for (let i = 0; i < 2; i++) console.log(plus({x: i})); console.log(plus(6 / 0));
 for (let i = 0; i < 3; i++) { [], (i == i ? i * i : 6); if (i % 2 == 1) console.log(i); }
 // A block that is protected sees what was not set on the way to it.
 var half = {}; if (joined([]) == "x") half.x = 1; try { console.log(half.x); } catch (e) {}
-// What is added is asked for its text, and so who it is.
-console.log(typeof ("" + {x: undefined, y: joined([])}));
+// The text of an object tells nothing of it, so none has to keep who it is.
+console.log("" + {x: undefined, y: joined([])}, String({x: 1}));

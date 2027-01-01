@@ -139,3 +139,9 @@ do -- `<=` of who has only `<`
   local c = 0 for i = 1, 300 do if le(n(i % 7), n(3)) then c = c + 1 end end
   print(le(n(1), n(2)), le(n(2), n(1)), n(1) >= n(1), c)
 end
+-- A table that a finished program has from the start gets its metatable only at the run.
+do
+  local C={__len=function() return 9 end}
+  local v=setmetatable({x=#arg>9 and 1 or 7},C) print(#v,v.x)
+  local w={#arg>9 and 1 or 7} print(#w) setmetatable(w,C) print(#w) setmetatable(w,nil) print(#w)
+end
