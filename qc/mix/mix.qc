@@ -1878,9 +1878,9 @@
           NONE)))))
 ;; Every register that is written in rows i..end and read after row BEHIND gets a value in join k.
 ;; qx has worked that out for each `if` and `loop` of the interpreter: in front of its rows, behind the number of the one that begins, stand cells and kinds.
-;; The row that ends it says how many and, + 1, where, both numbers of 4 bytes.
+;; The `end` row says how many and, + 1, where, both numbers of 4 bytes. A function that is a loop itself ends behind its last row, where none stands.
 (def (written t i end behind k)
-  (let (rows (fn-rows (act-fn t)) e (row-at rows end) at (if (and (= end behind) (from-qx? rows)) (pool-place e) 0) l (if at (- (+ rows (* 4 at)) (load4 rows -4) 12) 0))
+  (let (f (act-fn t) rows (fn-rows f) e (row-at rows end) at (if (and (= end behind) (< end (fn-count f)) (= (row-op e) 4) (from-qx? rows)) (pool-place e) 0) l (if at (- (+ rows (* 4 at)) (load4 rows -4) 12) 0))
     (if (and at (u< (- i (load4 l 0)) 2))
       (rec go (n (row-d e) p (+ l 4)) (if n (do (joins k (cell-at t (load2 p 0)) (load2 p 2)) (go (- n 1) (+ p 4)))))
       (do (written-in t i end behind k 0) (unmark (join-item k 0) (load8 k 32) 16)))))

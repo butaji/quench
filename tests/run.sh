@@ -223,6 +223,12 @@ for name in basic blocks linked construct call-effects loose methods owners shar
     target/quench aot "tests/$name.js" "target/$name-js"
     check_output "$name (aot)" "$expected" "target/$name-js"
 ) & jobs="$jobs $!"; done
+# What is compiled while a program runs comes in the later rounds only.
+(
+for said in "richards Richards 1" "deltablue DeltaBlue 1" "crypto Crypto 2" "raytrace RayTrace 1" "earley-boyer EarleyBoyer 2" "regexp RegExp 1" "splay Splay 1" "navier-stokes NavierStokes 1"; do
+    check_output "$said (default, 7 rounds)" "${said#* }" target/quench "bench/v8v7/${said%% *}.js" 7
+done
+) & jobs="$jobs $!"
 (
 target/quench aot tests/args.js target/args-js
 check_output "JS arguments (no JIT)" "2 one" target/quench --no-jit tests/args.js one

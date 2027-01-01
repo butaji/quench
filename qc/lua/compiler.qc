@@ -69,6 +69,8 @@
     (if JS (products-told f sets))
     (if ext (entry-slots f loop-row ext (load8 (nth sets loop-row) 0)))
     (let (live (load8 (entry-set f sets) 0)) (store8 OWN-AT 0 mark) live)))
+;; Only the program's own functions: the rows of the interpreter stay as qx wrote them, and `written` in mix reads there what qx has worked out.
+(def (program-sited n) (if (>= n (load8 FIRST-LUA 0)) (sited-rows (fn n) 0 0)))
 (def F-OSR 40)
 (def F-HOLDS 41)           ; v is what register BASE holds where a running loop is entered
 ;; What a running loop is compiled for: its row, for each live register its number and form, the functions that its closure
@@ -310,14 +312,14 @@
     (and (> what 255) (= (& what 7) 4))
       (let (cell (load8 (pointer what) 28) f (if cell (loadv cell 0) (val 0)))
         (if (= (raw-kind f) K-FN)
-          (do (if (>= (number-of f) (load8 FIRST-LUA 0)) (sited-rows (fn (number-of f)) 0 0))
+          (do (program-sited (number-of f))
               (runs-one v cell))
           -1))
     ;; a slot that keeps its function
     (and (> what 255) (= (& what 7) 6))
       (let (site (pointer (- what 6)) seen (load2 site 22) l (site-layout site))
         (if (and l (> seen 0) (< seen 0xffff) (fixed? (val l) (site-place site)))
-          (do (sited-rows (fn seen) 0 0) (narrow v 1 BELOW-TAG) (being! v (| (closure-kind seen) (<< seen 8))))
+          (do (program-sited seen) (narrow v 1 BELOW-TAG) (being! v (| (closure-kind seen) (<< seen 8))))
           (typed-slot v l (site-place site) 0)))
     (and (> what 255) (= (& what 7) 2))
       (let (site (pointer (- what 2)) seen (load2 site 22) l (site-layout site) p (site-place site))
@@ -333,7 +335,7 @@
         (let (off (row-b pc) k (>> (- off 16) 3) uk (if (and (or own (!= only 0)) (< k 4)) (load8 (upvals n k) 0) 0) uv (load8 (upvals n (& k 3)) 8)
               uk (if (or own (= uk 0) (and (!= uk K-TABLE) (!= uk K-VALS) (in-upvalue only off uk uv))) uk 0))
           (if (= uk 1) (if (runs-loop? only) -1 (const uv VAL))
-            (= uk K-FN) (do (if (>= uv (load8 FIRST-LUA 0)) (sited-rows (fn uv) 0 0)) (narrow v 1 BELOW-TAG) (being! v (| K-FN (<< uv 8))))
+            (= uk K-FN) (do (program-sited uv) (narrow v 1 BELOW-TAG) (being! v (| K-FN (<< uv 8))))
             (= uk K-TABLE) (caught-table v uv)
             (= uk K-VALS)
               (if (and (small? (val uv)) (runs-loop? only)) -1
@@ -344,7 +346,7 @@
             (and (= (user-globals f) off) (= (load8 ANY-GLOBALS 0) 0)) (do (table-caught v) v)
             -1))))))
 (def (note-callee v k id)
-  (do (sited-rows (fn id) 0 0)
+  (do (program-sited id)
       (note! (equal-place CALLEE-OF v k) (+ 1 (ranged! (made! (register INT) CALLEE-OF v k) id id)))))
 (def (callee-seen? v id i)
   (if (= i 0) 0
