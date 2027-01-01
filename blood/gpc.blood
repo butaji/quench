@@ -150,9 +150,19 @@ fn local_integer(code: Vec<Op>,floor: u64,at: u64,arg: Op) -> Option<i64> {
 fn Program.refine(mut p: Program,block: u64,end: u64,op: Binary) -> bool {
     if end < block+2 || op == .Cat { return false }
     let start = end-2
-    let .Some(a) = local_integer(p.code,block,start,p.code[start]) else { return false }
-    let .Some(b) = local_integer(p.code,block,start,p.code[start+1]) else { return false }
-    let .Ok(v) = try calculate(mut p.strings,p.js,op,.Num(a),.Num(b)) else { return false }
-    p.code[start] = .Push(v)
-    true
+    let left = local_integer(p.code,block,start,p.code[start])
+    let right = local_integer(p.code,block,start,p.code[start+1])
+    if left is .Some(a) && right is .Some(b) {
+        let .Ok(v) = try calculate(mut p.strings,p.js,op,.Num(a),.Num(b)) else { return false }
+        p.code[start] = .Push(v)
+        return true
+    }
+    // Two reads prove the operands are independent stack pushes. Leave
+    // Calc in place so mix owns the dynamic proof and the original sink.
+    if !(p.code[start] is .Load(_) && p.code[start+1] is .Load(_)) { return false }
+    let (site,n) = if left is .Some(a) { (start,a) } else if right is .Some(b) { (start+1,b) } else { return false }
+    // A literal outside the JS guard would discard a viable scalar plan.
+    if p.js && !admits(js_guard(op).left,n) { return false }
+    p.code[site] = .Push(.Num(n))
+    false
 }

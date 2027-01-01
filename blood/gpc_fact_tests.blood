@@ -1,0 +1,61 @@
+namespace quench
+
+test "GPC binds one copied integer on either side without folding the dynamic argument" {
+    provide { Native, std.Unsafe } {
+        for js in [false,true] {
+            let source = if js { "function f(x){var k=0;var z=k;k=9;return z+x;} function g(x){var k=1;return x*k;} print(f(17));print(g(21));" }
+                         else { "local function f(x) local k=0 local z=k k=9 return z+x end local function g(x) local k=1 return x*k end print(f(17)) print(g(21))" }
+            let p = compile(source.clone(),js)?
+            let count: u64 = 0
+            for trace in p.traces {
+                if trace.plan is .Value(.Scalar(a),_) {
+                    let gap = a.definition.gap
+                    if a.definition.operation == .Add {
+                        assert gap.left == .Known(.Num(0)) && gap.right is .Read(_)
+                        assert a.result == .Right
+                    } else {
+                        assert gap.left is .Read(_) && gap.right == .Known(.Num(1))
+                        assert a.result == .Left
+                    }
+                    count += 1
+                }
+            }
+            assert count == 2
+            for planned in [false,true] { assert evaluate(source,js,planned,planned)? == "17\n21\n" }
+        }
+    }
+}
+
+test "GPC partial facts preserve a JS wide product plan and a signed zero fallback" {
+    let p = compile("function f(x){var k=99999999;return k*x;} function g(x){var z=0;return x*z;}",true)?
+    let count: u64 = 0
+    for trace in p.traces {
+        if trace.plan is .Value(.Scalar(a),_) {
+            if a.result == .Constant(0) {
+                assert a.enter([.Nil,.Num(-1)]) == .Fallback
+                assert a.enter([.Nil,.Num(1)]) == .Return(0)
+            } else {
+                assert a.definition.gap.left is .Read(_) && a.definition.gap.right is .Read(_)
+            }
+            count += 1
+        }
+    }
+    assert count == 2
+}
+
+test "GPC partial facts stop at joins, calls and nested stack producers" {
+    provide { Native, std.Unsafe } {
+        for js in [false,true] {
+            let src = if js { "function f(x){var k=1;if(x){k=2;}return k+x;} function g(x){var k=1;function change(){k=5;return x;} return change()+k;}print(f(3));print(g(4));" }
+                      else { "local function f(x) local k=1 if x then k=2 end return k+x end local function g(x) local k=1 local function change() k=5 return x end return change()+k end print(f(3)) print(g(4))" }
+            for planned in [false,true] { assert evaluate(src,js,planned,planned)? == "5\n9\n" }
+        }
+    }
+}
+
+test "GPC leaves an effectful read ordered and a dynamic Lua product dispatchable" {
+    provide { Native, std.Unsafe } {
+        let src = "local k local obj=setmetatable({}, {__index=function() k=9 return 5 end,__mul=function(v,n) return n+7 end}) k=1 print(obj.a+k) k=0 print(obj*k)"
+        for planned in [false,true] { assert evaluate(src,false,planned,planned)? == "14\n7\n" }
+    }
+}
