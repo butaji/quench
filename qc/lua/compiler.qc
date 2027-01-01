@@ -302,7 +302,7 @@
     (= what F-CALLEE)
       (if (= (lo base) 3) (const (and (not JS) (known v) (= (lo v) lib-find)) INT)
         (= (lo base) 7) (const (>= (>> (being v) 8) (load8 FIRST-LUA 0)) INT)
-        (= (lo base) 8) (const (and JS (= (being v) (| K-LISTED (<< js-push 8)))) INT)
+        (> (lo base) 7) (const (is-library? (being v) (lo base)) INT)
         (case (lo base) (0 1 4 5) (let (at (load8 (equal-place CALLEE-OF v (lo base)) 0)) (if at (const (lo (- at 1)) INT) -1)) -1))
     (= what F-UNWRITTEN) (const (unwritten? v) INT)
     (= what F-GIVES)
