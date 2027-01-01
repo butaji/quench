@@ -265,7 +265,9 @@
           (do (emit O-CONST d (row-a r) (row-b r)) d)
           (do (store4 h 4 (row-count)) (name-put d v)))))))
 ;; A name behind the value that was seen. Global names also use X-INDEX.
-(def (member-of (name val)) (named-index (single -1) name))
+(def (member-of (name val))
+  (if (and (not JS) (or (= (int name) (load8 SHARES 8)) (= (int name) (load8 SHARES 16))) (not (load8 SHARES 0))) (do (store8 SHARES 0 1) (s LEARNED 1)))
+  (named-index (single -1) name))
 ;; what is written in Lua waits for the right side
 (def (item-seen t k) (seen X-INDEX t k))
 (def (method-of o (name val)) (let (k (name-reg o name)) (emit-op lua-index o k k)))
@@ -386,8 +388,10 @@
     n))
 (def (capture-flag i) (- CAUGHT (& (load4 (local i) 8) (- CAPTURE-COUNT 1))))
 (def (cell? i) (= (load1 (capture-flag i) 0) CELL))
+;; A text that names `debug.upvalueid` or `debug.upvaluejoin` can tell which variable a closure holds: then all that are caught share cells, whoever writes them.
+(room SHARES 24)     ; does it? and the two names
 (def (remark i what)
-  (let (p (capture-flag i) old (load1 p 0) new (| old what))
+  (let (p (capture-flag i) old (load1 p 0) new (| old what (if (and (not JS) (= what BY-FUNCTION) i (load8 SHARES 0)) ASSIGNED 0)))
     (store1 p 0 new)
     (if (and (!= old new) (or (= new CELL) (= what WHOLE) (and (= what ASSIGNED) (load1 (local i) 15))))
       (if (or (= (g LEARNED) 0) (< i (g LEARNED))) (s LEARNED (+ i 1))))))
@@ -813,6 +817,7 @@
 (def (is-item? w) (= (load8 w 0) X-INDEX))
 (def (target-given (x val))
   (if (not-target? (e-kind)) (syntax "syntax error"))
+  (if (and (not JS) (!= x 0) (!= (e-kind) X-INDEX)) (let (i (find x)) (if (>= i 0) (not-const i x))))
   (if (!= x 0) (named-by x (e-kind) (e-a) (e-b) 0))
   (target-kept))
 (def (assign-kept w r) (do (record-over w) (assign-to (load8 w 0) (load8 w 8) (load8 w 16) r)))
@@ -832,12 +837,13 @@
     X-UP 0                                ; only in the first walk, before it seen known to be a cell
     X-INDEX (set a (key-reg a b) r)
     (syntax "syntax error")))
+(def (not-const i (name val)) (if (load1 (local i) 14) (semantic (str-join (str-text "attempt to assign to const variable '") (str-join name (str-text "'"))))))
 ;; A completed assignment before the first capture needs no cell unless control can come back.
 (def (assigned (name val) done)
   (let (i (find name))
     (if (>= i 0)
-      (if (load1 (local i) 14) (semantic (str-join (str-text "attempt to assign to const variable '") (str-join name (str-text "'"))))
-        (or (not done) (< i (g F-LOCALS)) (>= (g F-LOOP) 0) (g lua-LABEL-COUNT) (load1 (capture-flag i) 0)) (remark i ASSIGNED)))))
+      (do (not-const i name)
+        (if (or (not done) (< i (g F-LOCALS)) (>= (g F-LOOP) 0) (g lua-LABEL-COUNT) (load1 (capture-flag i) 0)) (remark i ASSIGNED))))))
 ;; A call alone. JavaScript also lets a value stand alone.
 ;; Nobody hears what a call in JavaScript gives: the row stays the one that gives all.
 (def (alone) (case (e-kind) X-CALL (if (not JS) (single -1)) X-MANY (if (not (e-b)) (syntax "syntax error")) (if JS (single -1) (syntax "syntax error"))))
@@ -922,6 +928,7 @@
 ;; THE WHOLE TEXT p..p+n as a function whose single upvalue is _ENV. Gives its number.
 (closed (parse p n)
   (store8 KNOWN-LOCALS 0 0)
+  (if (not JS) (do (store8 SHARES 0 0) (store8 SHARES 8 (name-of "upvalueid")) (store8 SHARES 16 (name-of "upvaluejoin"))))
   (s SEEN-LABELS-KNOWN 0)
   (let (first (made) mark (load8 ROWS-AT 0))
     (rec again ()

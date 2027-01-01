@@ -82,6 +82,19 @@
     (do (if (table? v) (meta-set v m) (str? v) (store8 ROOTS R-STRINGS m)
           (do (if (= (loadv ROOTS R-BASIC) 0) (store8 ROOTS R-BASIC (new-table))) (raw-set (loadv ROOTS R-BASIC) (int-word (basic-kind v)) m)))
         v)))
+
+;; WHAT A CLOSURE HOLDS. Number I of F, as a place in it, or 0.
+(def (held-at (f val) i) (if (and (lua-function? f) (u< (- i 1) (- (>> (size-of f) 3) 2))) (+ 8 (* 8 i)) 0))
+(def (cell-in (f val) at) (let (c (loadv f at)) (and (object-word? c) (= (raw-kind c) K-VALS))))
+;; Which variable it is: the cell that all share who hold it. What has none is held by this closure alone.
+(apart (lib-upvalueid (f val) (g val) (n val)) val
+  (let (i (need-int 2 "upvalueid" n) at (held-at (need-function 1 "upvalueid" g) i)) (if (not at) (val 0) (cell-in g at) (loadv g at) g)))
+(rare (need-held i name (f val) n) (let (at (held-at (need-function i name f) n)) (if at at (int (wrong-argument (+ i 1) name (str-text "invalid upvalue index"))))))
+(def (need-function i name (f val)) val (if (lua-function? f) f (bad-argument i name f "function")))
+(apart (lib-upvaluejoin (f val) (g val) (n val) (h val) (m val)) val
+  (let (i (need-int 2 "upvaluejoin" n) k (need-int 4 "upvaluejoin" m) at (need-held 1 "upvaluejoin" g i) from (need-held 3 "upvaluejoin" h k))
+    (if (and (cell-in g at) (cell-in h from)) (do (store8 g at (loadv h from)) (lua-nothing))
+      (wrong-argument 1 "upvaluejoin" (str-text "Lua function expected")))))
 ;; Open: which metatable an object gets is what the facts of a finished program begin with.
 (def (lib-setmetatable (f val) (t val) (m val)) val
   (if (not (table? t)) (bad-argument 1 "setmetatable" t "table")
@@ -166,11 +179,11 @@
       (let (i (need-int 1 "select" a) i (if (< i 0) (+ n i 1) i))
         (if (<= i 0) (wrong-argument 1 "select" (str-text "index out of range")) (lua-rest l (min i (+ n 1))))))))
 ;; Behind their number these hold the function that they give to a loop.
-(def (lib-ipairs (f val) (v val)) val (list-3 (loadv f 16) v (int-word 0)))
+(def (lib-ipairs (f val) (l val)) val (let (v (has-given l 0 "ipairs")) (list-3 (loadv f 16) v (int-word 0))))
 (def (lib-next-element (f val) (t val) (i val)) val
   (let (i (int-val (+ (need-int 2 "for iterator" i) 1)) v (lua-index t i)) (if (= v 0) v (list-2 i v))))
-(def (lib-pairs (f val) (v val)) val
-  (let (m (meta-method v "__pairs"))
+(def (lib-pairs (f val) (l val)) val
+  (let (v (has-given l 0 "pairs") m (meta-method v "__pairs"))
     (if (= m 0) (list-3 (loadv f 16) v (val 0))
       (let (r (lua-call-1 m v)) (list-3 (lua-pick r 0) (lua-pick r 1) (lua-pick r 2))))))
 (def (says? (s val) t) (str-same s (str-text t)))
@@ -333,7 +346,7 @@
 (def (standard-made n) val (let (t (file-of n)) (do (standard-set n t) t)))
 (data (LUA-LIBRARY)
   (R-GLOBALS ("print" lib-print ALL) ("type" lib-type ALL) ("tostring" lib-tostring ALL) ("tonumber" lib-tonumber ALL) ("error" lib-error) ("assert" lib-assert ALL)
-    ("pcall" lib-pcall ALL) ("xpcall" lib-xpcall ALL) ("select" lib-select ALL) ("pairs" lib-pairs ROOT R-NEXT) ("ipairs" lib-ipairs STEP lib-next-element)
+    ("pcall" lib-pcall ALL) ("xpcall" lib-xpcall ALL) ("select" lib-select ALL) ("pairs" lib-pairs ALL-ROOT R-NEXT) ("ipairs" lib-ipairs ALL-STEP lib-next-element)
     ("getmetatable" lib-getmetatable) ("setmetatable" lib-setmetatable) ("rawequal" lib-rawequal ALL) ("rawlen" lib-rawlen) ("rawget" lib-rawget)
     ("rawset" lib-rawset) ("collectgarbage" lib-collectgarbage) ("warn" lib-warn ALL))
   ("string" ("len" lib-len) ("sub" lib-sub) ("byte" lib-byte) ("char" lib-char ALL) ("upper" lib-upper) ("lower" lib-lower) ("rep" lib-rep)
@@ -352,7 +365,8 @@
     ("output" lib-io-output) ("type" lib-io-type) ("flush" lib-file-flush) ("tmpfile" lib-tmpfile) ("popen" lib-popen))
   ("utf8" ("char" lib-utf8-char ALL) ("len" lib-utf8-len) ("codepoint" lib-codepoint) ("offset" lib-utf8-offset) ("codes" lib-codes))
   ("package" ("searchpath" lib-searchpath) ("loadlib" lib-loadlib))
-  ("debug" ("traceback" lib-traceback) ("getinfo" lib-getinfo) ("sethook" lib-sethook) ("getmetatable" lib-own-metatable) ("setmetatable" lib-set-any-metatable)))
+  ("debug" ("traceback" lib-traceback) ("getinfo" lib-getinfo) ("sethook" lib-sethook) ("getmetatable" lib-own-metatable) ("setmetatable" lib-set-any-metatable)
+    ("upvalueid" lib-upvalueid) ("upvaluejoin" lib-upvaluejoin)))
 (data (FILE-METHODS) ("read" lib-file-read ALL) ("write" lib-file-write ALL) ("lines" lib-file-lines ALL-STEP lib-next-line) ("close" lib-file-close) ("seek" lib-file-seek)
   ("flush" lib-file-flush) ("setvbuf" lib-file-flush))
 (data (LOADERS) ("load" lib-load ALL) ("loadfile" lib-loadfile ALL) ("dofile" lib-dofile))

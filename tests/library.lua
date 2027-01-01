@@ -165,3 +165,13 @@ print((10)[3], (2)(4), #5) debug.setmetatable(10, nil) print((pcall(function() r
 debug.setmetatable(nil, {__index = function() return "nothing" end}) print((nil).x) debug.setmetatable(nil, nil) print((pcall(function(a) return a.x end)))
 local function two() return 1, 2 end print(#{two(),}, #{two();}, #{two(), 3})
 end
+do -- which variable a closure holds
+  local a, b, fs = 1, 2, {}
+  local function f() return a, b end local function g() return b, a end local function set(x) a = x end
+  print(debug.upvalueid(f, 1) == debug.upvalueid(g, 2), debug.upvalueid(f, 1) == debug.upvalueid(f, 2), debug.upvalueid(f, 3), type(debug.upvalueid(f, 1)))
+  for i = 1, 2 do local j = i fs[i] = function() return i + j, a end end
+  print(debug.upvalueid(fs[1], 1) == debug.upvalueid(fs[2], 1), debug.upvalueid(fs[1], 3) == debug.upvalueid(fs[2], 3), debug.upvalueid(fs[1], 3) == debug.upvalueid(f, 1))
+  debug.upvaluejoin(f, 2, g, 2) set(7) print(f()) print(g()) print((pcall(debug.upvaluejoin, f, 3, g, 1)), (pcall(debug.upvaluejoin, print, 1, g, 1)))
+  print(pcall(pairs)) print(pcall(ipairs)) print((pairs(nil)) == next)
+  print(load("local x <const> = 1\nx\n=\n2", "=c")) print(load("local t <const> = {} t[1] = 2 t.x = 3 return t.x + t[1]")())
+end
