@@ -2549,7 +2549,7 @@
 (room REPLACED 8)       ; where the rows lie that nobody needs once this walk is over: its own take their place
 (def (residual f out bound value)
   (store8 LEAVER 8 0)
-  (store8 EQUAL-START 0 (min 32768 (>> (most-done) 6)))
+  (clear-bytes CONSTANTS 2048) (store8 EQUAL-START 0 (min 32768 (>> (most-done) 6)))
   (start)
   (store8 LAST-LIMIT 0 0) (store8 HELD 0 0) (store8 BOUND 0 bound) (store8 FORMS 0 (if (or bound (and (= f out) (= (& (fn-notes f) MEMBER) MEMBER))) (form-table) 0)) (store8 BELIEFS 0 0) (store8 BELIEF-AT 0 0) (store8 GENERAL 0 0) (store8 WISHES 0 0)
   (store8 ROWS-DONE 0 0) (store8 UNPARTED 0 0) (store8 SAID-AT 0 0) (store8 SPACE-AT 0 0) (store8 LOOPS 0 0) (store8 GOAL 0 0) (store8 ARRIVED-AT 0 0) (store8 LIMIT 0 60000) (store8 TOO-MANY 0 0) (store8 RESULT-LO 0 HIGHEST) (store8 RESULT-HI 0 LOWEST) (store8 RESULT-WHAT 0 -1)
