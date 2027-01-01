@@ -14,7 +14,8 @@
         (if (and (< end size) (every-word p p zero-word)) (go end n)
           (do (if (= at n) (clear-bytes (+ shared at) PAGE)) (every-word p (+ shared at) put-in)
               (store4 (+ PAGE-PLACE (>> i 10)) 0 at)
-              (lies-in-file (+ lies at) PAGE (+ (table) i) (if (= end size) (- TABLE i) PAGE) 6)
+              (if (= i 0) (lies-in-file (+ lies at) SMALL-ROOMS (table) SMALL-END 6)   ; rooms follow the first two
+                (lies-in-file (+ lies at) PAGE (+ (table) i) (if (= end size) (- TABLE i) PAGE) 6))
               (go end (max n (+ at PAGE)))))))))
 (def (record-in shared n) (let (i (* FN n)) (+ shared (load4 (+ PAGE-PLACE (& (>> i 10) -4)) 0) (& i (- PAGE 1)))))
 (use "qx/reach.qc")

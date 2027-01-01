@@ -19,7 +19,7 @@
       (rec go (i OWN-RECORDS) (if (< i size) (do (store4 (+ PAGE-PLACE (>> i 10)) 0 (- (+ i PAGE) OWN-RECORDS)) (go (+ i PAGE)))))
       (- (+ size PAGE) OWN-RECORDS)))
 (def (table-in-file size)
-  (do (lies-in-file PAGE PAGE (table) PAGE 6) (lies-in-file (* 2 PAGE) (- size OWN-RECORDS) (+ (table) OWN-RECORDS) (- size OWN-RECORDS) 6) (lies-in-file 0 0 (+ (table) size) (- TABLE size) 6)))
+  (do (lies-in-file PAGE PAGE (table) SMALL-END 6) (lies-in-file (* 2 PAGE) (- size OWN-RECORDS) (+ (table) OWN-RECORDS) (- size OWN-RECORDS) 6) (lies-in-file 0 0 (+ (table) size) (- TABLE size) 6)))
 ;; Where the program begins: a few bytes beside what every run comes to first.
 (room START-AT 8)
 (def (start-placed) (if (not (load8 START-AT 0)) (store8 START-AT 0 (room-in-file 64 0))))

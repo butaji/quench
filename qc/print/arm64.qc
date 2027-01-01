@@ -178,7 +178,7 @@
     (if (and (= base NOWHERE) (in-items (pointer disp)) (base24-safe size disp))
         (do (access-at write size r 24 0) (arm-note TO-OFFSET disp))
       (and (= base NOWHERE) (in-items (pointer disp))) (do (access-at write size r 16 0) (load-word 16 disp))
-      (= base NOWHERE) (do (if (u< (- disp (table)) PAGE) (access-at write size r 21 (- disp (table))) (access-at write size r 22 (- disp (+ (table) ROOMS-AT)))) (arm-note TO-FIXED disp))
+      (= base NOWHERE) (do (if (u< (- disp (table)) SMALL-END) (access-at write size r 21 (- disp (table))) (access-at write size r 22 (- disp (+ (table) ROOMS-AT)))) (arm-note TO-FIXED disp))
       (= index NOWHERE) (access-at write size r base disp)
       (!= disp 0) (do (ins (| (access-code write size r) (if scale 0x207800 0x206800)) r 16 index)
                       (lea 16 base disp))
