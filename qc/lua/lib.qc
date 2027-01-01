@@ -246,7 +246,6 @@
                 (append-all out (padded t (whole-in s flags w) left (and (flag s i flags '0') (not left) (not exact) (digit? (byte-or-0 t (front-of t))))))))))))))
 (def (byte-or-0 (s val) i) (if (< i (str-len s)) (str-byte s i) 0))
 (def (flag (s val) from to c) (rec go (i from) (if (>= i to) 0 (= (str-byte s i) c) 1 (go (+ i 1)))))
-(def (number-end (s val) i) (if (digit? (byte-or-0 s i)) (number-end s (+ i 1)) i))
 (def (whole-in (s val) from to) (rec go (i from n 0) (if (< i to) (go (+ i 1) (+ (* n 10) (- (str-byte s i) '0'))) n)))
 ;; A whole number with its sign or 0x in front and at least P digits; nought has none if none are asked for.
 (def (whole-formatted front (t val) n p) val (str-join (str-text front) (if (and (= p 0) (= n 0)) (str-text "") (padded t p 0 1))))
