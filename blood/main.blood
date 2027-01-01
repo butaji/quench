@@ -6,7 +6,7 @@ pub fn main() fails { std.sys.IoError, std.Malformed, Fault } {
         let omit = args.len() > 0 && args[0] == "--omit"
         let census = args.len() > 0 && args[0] == "--heap-budget"
         let first: u64 = if omit || census { 2 } else { 0 }
-        if first >= args.len() { fail Fault { message: "expected [--heap-budget KIB | --omit ENTRY] [--no-jit | --aot DIR] SCRIPT" } }
+        if first >= args.len() { fail Fault { message: "expected [--heap-budget KIB | --omit ENTRY] [--no-jit | --aot BINARY] SCRIPT" } }
         let mode = args[first]
         let aot = mode == "--aot"
         let gaps = mode == "--gaps"
@@ -27,7 +27,7 @@ pub fn main() fails { std.sys.IoError, std.Malformed, Fault } {
         }
         if gaps { std.sys.Stdio.write_out(p.mix(true))?; return }
         if plans { std.sys.Stdio.write_out(explain(p))?; return }
-        if aot { emit_package(p,args[first+1])?; return }
+        if aot { executable(p,args[first+1])?; return }
         let m = init(mut p,args,i+1,!plain)?
         let result = try run(mut m,p,0,0)
         m.tier.close()

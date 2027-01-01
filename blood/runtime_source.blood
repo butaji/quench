@@ -1,0 +1,8 @@
+namespace quench
+
+// During development read the local package. The staged executable carries
+// the exact same source snapshot, so AOT works outside the source checkout.
+fn runtime_source(file: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let root = if std.sys.Fs.exists("blood/package.blood")? { "blood" } else { "." }
+    std.sys.Fs.read_text("$root/$file")?
+}

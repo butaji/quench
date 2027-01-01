@@ -89,16 +89,25 @@ pub fn build() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
     if std.sys.Fs.exists(dir)? { fail Fault { message: "build directory exists" } }
     let files = std.sys.Fs.list(".")?
     let lookup = syntax_source()
+    let bundle = bundle_source()?
     std.sys.Fs.make_dir_all(dir)?
     for file in files {
         let name = file.name
         if !name.ends_with(".blood") && name != "package.lock" { continue }
-        let source = if name == "lookup.blood" { lookup.clone() } else { std.sys.Fs.read_text(name)? }
+        let source = match name {
+            "lookup.blood" => lookup.clone(),
+            "runtime_source.blood" => bundle.clone(),
+            _ => std.sys.Fs.read_text(name)?
+        }
         std.sys.write_text("$dir/$name",source)?
     }
+    compile_blood(dir,"$dir/quench")?
+}
+
+fn compile_blood(dir: str,binary: str) needs { std.sys.Process, std.sys.Stdio } fails { std.sys.IoError, Fault } {
     let cmd = std.sys.command("blood")
     cmd.cwd = dir.clone()
-    cmd.args = ["--frozen","build","--release","-o","$dir/quench"]
+    cmd.args = ["--frozen","build","--release","-o",binary.clone()]
     let result = std.sys.Process.run(cmd) catch {
         std.sys.Nonzero { output } => {
             std.sys.Stdio.eprintln(output.stderr)

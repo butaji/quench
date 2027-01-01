@@ -2,21 +2,13 @@ namespace suite
 
 fn build_aot(engine: str, source: str, binary: str, omit: Option<str> = .None)
     needs { std.sys.Fs, std.sys.Process } fails { Invalid, std.sys.IoError } {
-    let dir = "$binary.package"
     let emit = std.sys.command(std.sys.Fs.resolve(engine)?)
     emit.cwd = "../../blood"
     if omit is .Some(ip) { emit.args.push("--omit"); emit.args.push(ip.clone()) }
     emit.args.push("--aot")
-    emit.args.push(dir.clone())
+    emit.args.push(std.sys.Fs.resolve(binary)?)
     emit.args.push(std.sys.Fs.resolve(source)?)
-    let _ = timed(emit, "emit $source")?
-    let build = std.sys.command("blood")
-    build.cwd = move dir
-    build.args.push("build")
-    build.args.push("--release")
-    build.args.push("-o")
-    build.args.push(binary.clone())
-    let _ = timed(build, "compile $binary")?
+    let _ = timed(emit, "compile $source")?
 }
 
 fn aot_dir(path: str) -> str needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
