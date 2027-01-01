@@ -66,7 +66,7 @@
 (def (list? (v val)) (if (or (number-or-plain? v) (= (facts-say F-ONE v v) 1)) 0 (= (tag-of v) T-MANY)))
 (def (one? (v val)) (not (list? v)))
 ;; Its kind is said, so that a function that gives a list or something else is known to.
-(ahead (list-sized n count fill) val
+(def (list-sized n count fill) val
   (let (bytes (+ 16 (<< n 3)) l (allocate K-LIST 2 bytes (if fill bytes 16)))
     (store8 l 8 count) (known-as K-LIST (val (| (int (address l)) (<< T-MANY TAG))))))
 (def (list-room n) val (list-sized n 0 0))
