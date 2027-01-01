@@ -11,9 +11,9 @@ fn build_aot(engine: str, source: str, binary: str, omit: Option<str> = .None)
     let _ = timed(emit, "compile $source")?
 }
 
-fn aot_dir(path: str) -> str needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+fn new_dir(path: str) -> str needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
     let dir = std.sys.Fs.resolve(path)?
-    if std.sys.Fs.exists(dir)? { fail Invalid { reason: "use a new directory for AOT" } }
+    if std.sys.Fs.exists(dir)? { fail Invalid { reason: "use a new directory: $dir" } }
     std.sys.Fs.make_dir_all(dir)?
     dir
 }
@@ -24,7 +24,7 @@ fn build_awfy(args: Vec<str>) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio
         fail Invalid { reason: "usage: suite --build-awfy ENGINE NEW_DIR [NAME[:INNER] ...]" }
     }
     let cases = selected_awfy(args, 3)?
-    let engine = Engine { kind: .Aot, name: "aot", program: aot_dir(args[2])? }
+    let engine = Engine { kind: .Aot, name: "aot", program: new_dir(args[2])? }
     for case in cases {
         let binary = invocation(engine, case, "1", case.inner).program
         build_aot(args[1], case.source, binary)?
@@ -40,7 +40,7 @@ fn build_analogues(args: Vec<str>) needs { std.sys.Fs, std.sys.Process, std.sys.
     }
     let counts = fixed_counts(positive(args[3])?)
     let cases = selected_pairs(args, 4)?
-    let tools = FixedTools { aot: aot_dir(args[2])? }
+    let tools = FixedTools { aot: new_dir(args[2])? }
     let sources = "${tools.aot}/sources"
     generate_analogues(cases, counts, sources)?
     for pair in cases {

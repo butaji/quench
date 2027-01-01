@@ -1,0 +1,74 @@
+namespace suite
+
+// Every trial changes only the current entry. Previously accepted removals
+// are part of both arms, including their policy read and validation costs.
+fn policy_text(rows: Vec<str>,omit: Option<u64> = .None) -> str {
+    let out = ""
+    for i in 0..rows.len() {
+        if omit is .Some(index) && i == index { out.push("-") }
+        out.push(rows[i])
+        out.push("\n")
+    }
+    out
+}
+
+fn plan_rows(plans: str) -> Vec<str> fails { Invalid } {
+    if !plans.ends_with("\n") { fail Invalid { reason: "expected nonempty --explain output" } }
+    let rows = plans.split("\n")
+    let _ = try rows.pop()
+    for row in rows {
+        let parts = row.split(" ")
+        let ip: Option<u64> = try std.num.parse_u64(parts[0])
+        if parts.len() < 2 || ip is .None { fail Invalid { reason: "invalid plan: $row" } }
+    }
+    move rows
+}
+
+fn learn(args: Vec<str>) needs { std.sys.Process, std.sys.Stdio, std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    if args.len() < 7 || (args[4] != "default" && args[4] != "no-jit") {
+        fail Invalid { reason: "usage: suite --learn ENGINE GNU_TIME REPS (default|no-jit) SCRIPT NEW_DIR [ARGS...]" }
+    }
+    let reps = positive(args[3])?
+    if reps < 2 { fail Invalid { reason: "learning requires both trial orders" } }
+    let script = args[5]
+    let plans = explain_plans(args[1],script)?
+    let rows = plan_rows(plans)?
+    let dir = new_dir(args[6])?
+    let baseline = clean_trial(trial_command(args,script),script)?
+    let expected: Option<str> = .Some(move baseline.result.stdout)
+    let current = "$dir/current"
+    let attempt = "$dir/attempt"
+    let commands = [trial_command(args,script,"--policy",current),trial_command(args,script,"--policy",attempt)]
+    std.sys.write_text(current,plans)?
+    std.sys.Stdio.write_out(TRIAL_HEADER)?
+    for i in 0..rows.len() {
+        let candidate = policy_text(rows,.Some(i))
+        std.sys.write_text(attempt,candidate)?
+        let key = "$script\t${args[4]}\t${rows[i].split(" ")[0]}"
+        if run_trial(commands,args[2],reps,script,key,mut expected)? == .Omitted {
+            rows[i] = "-${rows[i]}"
+            std.sys.write_text(current,candidate)?
+        }
+    }
+    std.sys.write_text("$dir/policy",policy_text(rows))?
+}
+
+test "learning preserves plan identity and prior decisions" {
+    let rows = plan_rows("0 Value\n10 Sweep\n12 Value\n")?
+    assert policy_text(rows,.Some(0)) == "-0 Value\n10 Sweep\n12 Value\n"
+    assert policy_text(rows,.Some(1)) == "0 Value\n-10 Sweep\n12 Value\n"
+    rows[0] = "-0 Value"
+    assert policy_text(rows,.Some(2)) == "-0 Value\n10 Sweep\n-12 Value\n"
+    assert policy_text(rows) == "-0 Value\n10 Sweep\n12 Value\n"
+    let invalid: Option<Vec<str>> = try plan_rows("-0 Value\n")
+    assert invalid is .None
+}
+
+test "learning preserves guest arguments and uses the unmodified engine as oracle" {
+    let args: Vec<str> = ["--learn","engine","time","2","no-jit","x.lua","dir","a","b"]
+    let plain = trial_command(args,args[5]).args
+    assert plain.len() == 4 && plain[0] == "--no-jit" && plain[1] == "x.lua" && plain[3] == "b"
+    args[4] = "default"
+    let cmd = trial_command(args,args[5],"--policy","dir/current").args
+    assert cmd.len() == 5 && cmd[0] == "--policy" && cmd[1] == "dir/current" && cmd[2] == "x.lua" && cmd[3] == "a"
+}

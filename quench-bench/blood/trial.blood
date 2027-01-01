@@ -1,10 +1,11 @@
 namespace suite
 
-fn trial_command(args: Vec<str>, omit: bool) -> std.sys.Command {
+fn trial_command(args: Vec<str>, script: str, flag: str = "", value: str = "") -> std.sys.Command {
     let cmd = std.sys.command(args[1])
-    if omit { cmd.args.push("--omit"); cmd.args.push(args[5].clone()) }
+    if flag != "" { cmd.args.push(flag.clone()); cmd.args.push(value.clone()) }
     if args[4] == "no-jit" { cmd.args.push("--no-jit") }
-    for i in 6..args.len() { cmd.args.push(args[i].clone()) }
+    cmd.args.push(script.clone())
+    for i in 7..args.len() { cmd.args.push(args[i].clone()) }
     cmd
 }
 
@@ -19,10 +20,15 @@ fn planned_ip(plans: str, ip: str) -> bool {
 
 struct TrialSamples { wall: Vec<u64> = [], rss: Vec<u64> = [] }
 
+fn clean_trial(cmd: std.sys.Command,label: str) -> Timed needs { std.sys.Process } fails { Invalid, std.sys.IoError } {
+    let run = timed(cmd,label)?
+    if run.result.stderr != "" { fail Invalid { reason: "$label: ${run.result.stderr}" } }
+    move run
+}
+
 fn TrialSamples.collect(mut samples: TrialSamples, cmd: std.sys.Command, timer: str, label: str, mut expected: Option<str>)
     needs { std.sys.Process } fails { Invalid, std.sys.IoError } {
-    let wall = timed(cmd,label)?
-    if wall.result.stderr != "" { fail Invalid { reason: "$label: ${wall.result.stderr}" } }
+    let wall = clean_trial(cmd,label)?
     check_stdout(mut expected,wall.result.stdout,label)?
     let peak = timed(rss_command(cmd,timer),label)?
     check_stdout(mut expected,peak.result.stdout,label)?
@@ -40,8 +46,8 @@ fn check_stdout(mut expected: Option<str>,actual: str,label: str) fails { Invali
 // lowering can already discharge a plan, leaving identical source.
 fn trial_pair(args: Vec<str>) -> [std.sys.Command; 2]
     needs { std.sys.Process, std.sys.Fs } fails { Invalid, std.sys.IoError, std.Malformed } {
-    if args[4] != "aot" { return [trial_command(args,false),trial_command(args,true)] }
-    let root = aot_dir(args[7])?
+    if args[4] != "aot" { return [trial_command(args,args[6]),trial_command(args,args[6],"--omit",args[5])] }
+    let root = new_dir(args[7])?
     let on = "$root/enabled"
     let off = "$root/omitted"
     build_aot(args[1],args[6],on)?
@@ -64,28 +70,39 @@ fn trial(args: Vec<str>) needs { std.sys.Process, std.sys.Stdio, std.sys.Fs } fa
     let reps = positive(args[3])?
     let script = args[6]
     let ip = args[5]
-    let inspect = std.sys.command(args[1])
+    if !planned_ip(explain_plans(args[1],script)?,ip) { fail Invalid { reason: "$script: no plan at $ip" } }
+    let commands = trial_pair(args)?
+    let expected: Option<str> = .None
+    std.sys.Stdio.write_out(TRIAL_HEADER)?
+    let _ = run_trial(commands,args[2],reps,script,"$script\t${args[4]}\t$ip",mut expected)?
+}
+
+const TRIAL_HEADER: str = "case\tmode\tip\tunit\tenabled\tomitted\tsavings\tcontrol_swing\tpreference\trecommendation\n"
+
+fn explain_plans(engine: str,script: str) -> str needs { std.sys.Process } fails { Invalid, std.sys.IoError } {
+    let inspect = std.sys.command(engine)
     inspect.args.push("--explain")
     inspect.args.push(script.clone())
-    let plans = timed(inspect,script)?
-    if !planned_ip(plans.result.stdout,ip) { fail Invalid { reason: "$script: no plan at $ip" } }
-    let commands = trial_pair(args)?
+    let plans = clean_trial(inspect,script)?
+    move plans.result.stdout
+}
+
+fn run_trial(commands: [std.sys.Command; 2],timer: str,reps: u64,script: str,key: str,mut expected: Option<str>)
+    -> Preference needs { std.sys.Process, std.sys.Stdio } fails { Invalid, std.sys.IoError } {
     let samples = [TrialSamples {},TrialSamples {}]
-    let expected: Option<str> = .None
     for round in 0..reps {
         for offset in 0..2 {
             let i = (round+offset)%2
-            samples[i].collect(commands[i],args[2],script,mut expected)?
+            samples[i].collect(commands[i],timer,script,mut expected)?
         }
     }
-    let key = "$script\t${args[4]}\t$ip"
     // Assess pairs before median sorts away their execution order.
     let wall = paired_cost(samples[0].wall,samples[1].wall)
     let rss = paired_cost(samples[0].rss,samples[1].rss)
     let choice = recommend(wall.preference,rss.preference)
-    std.sys.Stdio.write_out("case\tmode\tip\tunit\tenabled\tomitted\tsavings\tcontrol_swing\tpreference\trecommendation\n")?
     wall.row(key,"wall_ns",median(mut samples[0].wall),median(mut samples[1].wall),choice)?
     rss.row(key,"peak_kib",median(mut samples[0].rss),median(mut samples[1].rss),choice)?
+    choice
 }
 
 @derive(Copy, Eq)
@@ -175,9 +192,9 @@ test "trial requires an exact plan entry and preserves script arguments" {
     assert !planned_ip("10 Value\n","1")
     assert !planned_ip("10 Value\n","0")
     let args: Vec<str> = ["--trial","engine","time","2","no-jit","0","file.js","a","b"]
-    let omit = trial_command(args,true).args
+    let omit = trial_command(args,args[6],"--omit",args[5]).args
     assert omit.len() == 6 && omit[0] == "--omit" && omit[1] == "0" && omit[2] == "--no-jit" && omit[5] == "b"
     args[4] = "default"
-    let run = trial_command(args,false).args
+    let run = trial_command(args,args[6]).args
     assert run.len() == 3 && run[0] == "file.js" && run[1] == "a" && run[2] == "b"
 }

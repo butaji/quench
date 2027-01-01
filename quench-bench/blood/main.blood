@@ -92,6 +92,7 @@ fn dispatch(args: Vec<str>) needs { std.sys.Env, std.sys.Fs, std.sys.Process, st
             "--gaps" => { gaps(args)?; return },
             "--goals" => { goals(args)?; return },
             "--trial" => { trial(args)?; return },
+            "--learn" => { learn(args)?; return },
             "--feedback" => { feedback(args)?; return },
             "--build-awfy" => { build_awfy(args)?; return },
             "--build-analogues" => { build_analogues(args)?; return },
