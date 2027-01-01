@@ -482,10 +482,10 @@ def main():
         parser.error('use PUC Lua 5.4 with --lua')
     args.out.mkdir(parents=True, exist_ok=False)
     cases = []
-    for seed in range(args.seed, args.seed + args.matrices * len(lua_programs.LEVELS)**2):
+    for seed in range(args.seed, args.seed + args.matrices * lua_programs.MATRIX_SIZE):
         spec = lua_programs.coverage(seed, 'apps', generator='v2')
         path = args.out / f'{seed}.lua'
-        path.write_text(lua_programs.program(seed, 'apps', generator='v2'))
+        path.write_text(lua_programs.render(seed, spec))
         outputs = {}
         for n in ('0', '-1', '1'):
             output = subprocess.check_output([args.lua, path, n], timeout=10)

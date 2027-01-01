@@ -155,7 +155,6 @@
 ;; Two or four words at once, that many words behind MEMORY. vmovdqu: 0x6f from memory, 0x7f to it.
 (def (at-once op words behind)
   (let (disp (load8 MEMORY 24)) (store8 MEMORY 24 (+ disp (* 8 behind))) (vmem-as (if (= words 4) 0x7e 0x7a) op FLOATS) (store8 MEMORY 24 disp)))
-(def WIDEST 4)
 (def (print-zeros a n count i)
   (let (words (if (>= count 4) 4 2))
     (choose-address a n i 0)
@@ -330,6 +329,8 @@
     (and (= op 24) (not (fixed b)) (>= (times-of a i) 0) (< (times-of b i) 0)) (print-two op d b a i)
     ;; What the row changes lies where the result will: no register is taken from another value for it, and nothing moved.
     (and (swaps op) (= b d) (!= a d) (>= (register-of a) 0) (< (times-of b i) 0)) (print-two op d b a i)
+    ;; So it is for a value that nobody reads behind the row, beside one that is still read.
+    (and (swaps op) (!= a d) (alive a) (not (fixed b)) (not (alive b)) (< (times-of b i) 0)) (print-two op d b a i)
     (tests-again op) (print-test op d a b i 0)
     (u< (- op 40) 4) (print-floats op d a b i)
     (u< (- op 27) 3) (print-wide op d a b)
@@ -525,7 +526,6 @@
 (def WIDE-FREE 0x7ffc)
 (def (ymm-op map op d a b) (vrr map 5 0 op d a b))
 (def (wide-byte map op d a b x) (do (vex map 5 0 d a b) (b op) (pair d b) (b x) (put-text)))
-(def (wide-does op) (case op (1 24 25 30 31 32 33 34 36 37) 1 (40 41 42 43 44 45 46 47 48 50 54) 1 0))
 (def (wide-two op d a b)
   (case op 24 (ymm-op 1 (if (load8 LANE-NARROW 0) 0xfd 0xd4) d a b) 25 (ymm-op 1 (if (load8 LANE-NARROW 0) 0xf9 0xfb) d a b) 30 (ymm-op 1 0xdb d a b) 31 (ymm-op 1 0xeb d a b) 32 (ymm-op 1 0xef d a b)
     36 (if (load8 LANE-NARROW 0) (ymm-op 1 0x75 d a b) (ymm-op 2 0x29 d a b)) 37 (if (load8 LANE-NARROW 0) (ymm-op 1 0x65 d b a) (ymm-op 2 0x37 d b a))
@@ -594,7 +594,6 @@
 (def (wide-count n l) (if l (do (jump 12 l) (b 0x48) (b 0x83) (b 0xe9) (b 0x01) (put-text)) (load-word 1 n)))
 (def (wide-back) (do (b 0xc3) (put-text)))
 ;; Two floats at once (print/print.qc finds them): the owner's register holds both, the owner itself below, its mate above.
-(def (has-slp) 1)
 (def (slp-price) 1)
 (def (has-double) 1)
 (rare (slp-emit-twice d base off by i)

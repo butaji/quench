@@ -59,6 +59,12 @@ fact, never for the mode. What isn't known doesn't fire. The one real difference
 - The parser writes flat rows in one pass. A table has a list part and a layout; a map with many keys is a layout that has become a hash.
 - The collector copies everything that is alive, or, in a heap of more than 2 MB, slides it together where it lies ([qc/rt/slide.qc](qc/rt/slide.qc)).
 
+## Front-ends
+
+A front-end gives three things: a reader that turns its source into rows, the operations that it has beyond the core ones as plain QC functions, and the names of its library as data. Mix, the
+printers, heap and collector, throwing, default mode and finished programs are shared. WebAssembly is such a front-end ([qc/wasm](qc/wasm)): its functions become the same rows, its structs and
+arrays live in the shared heap as one more kind.
+
 ## JavaScript
 
 **One JavaScript, and it shares all it can.** It is the whole of ECMAScript on the rows, values, tables, collector, coroutines and compiler that Lua and WebAssembly use. What a

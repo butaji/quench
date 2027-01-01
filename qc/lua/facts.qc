@@ -1568,7 +1568,10 @@
     (if (& what 16) (do (handed-out (table-id (loadv ROOTS R-FILES))) (join-any! (fact-place UNSEEN ANY-KEY))))))
 ;; What a library function gets itself or in a list.
 (def (shown-by s) (do (told-apart s) (each-of s all-shown 0)))
-(def (all-shown m x) (if (list-being m) (each-member m show-member 0)))
+;; A file says itself how it is shown, so that its method stays in the program is asked for here.
+(def (all-shown m x)
+  (if (list-being m) (each-member m show-member 0)
+    (and (not JS) (table-being m)) (if (among (table-id (loadv ROOTS R-FILES)) (being-in (fact-of-both m META))) (fact-of-both (table-id (loadv ROOTS R-FILES)) (int (name-of "__tostring"))))))
 (def (show-member x q) (told-apart (being-in q)))
 (def (mixed-up m x) (if (table-being m) (do (not-distinct m 0) (join-any! (fact-place m ELEMENT)) (any-key-of m 0))))
 ;; The library turns them into texts, and what is in them: nobody else gets any of it.
