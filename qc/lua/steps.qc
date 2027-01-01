@@ -202,11 +202,12 @@
 (def (step-bucket head next) (+ PAIRS (* 2 (+ (* BUCKETS (- head (+ STEP-COUNT 1))) (& next (- BUCKETS 1))))))
 (closed (product-place p h ops)
   (let (old (load2 p 0) rest (more-items ops) next (just (row-meant (item-op rest))))
-    (if (and (> old STEP-COUNT) (!= old h))
-        (let (r (more-items rest)) (if r (step-bucket old (just (row-meant (item-op r)))) p))
+    (if (and (> old STEP-COUNT) (!= old h)) (product-place (step-bucket old next) h rest)
       (do (if (!= h old)
             (do (store2 p 0 h) (rec go (i 0) (if (< i BUCKETS) (do (store2 (step-bucket h i) 0 old) (go (+ i 1)))))))
-          (step-bucket h next)))))
+          ;; A longer maker that stands there already goes on with the operation behind: the step joins its bucket.
+          (let (at (step-bucket h next) longer (load2 at 0) r (more-items rest))
+            (if (and (> longer STEP-COUNT) r) (step-bucket longer (just (row-meant (item-op r)))) at))))))
 ;; The explicit steps starting with a constant share the first maker (O-CONST).
 (def (product? k) (u< (- k PRODUCTS) (* MAKERS TAKERS)))
 (closed (steps-start first)
