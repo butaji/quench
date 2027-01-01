@@ -1,0 +1,17 @@
+  [248ms]  bundle  1 module
+  [108ms]   check  836 lines
+  [297ms] compile  /tmp/quench-pairs/target/tmppjlj9_hj/richards.bun-aot  70.9 MB
+         build id  94aa984245ad3535b9c8a4eddd0f4964
+richards no-jit ok run 3.13 ms
+richards-js-no-jit ref1 /tmp/js-runtimes/node/bin/node --jitless start-ns=416829 limit=11425716 remove=0 run-ns=1446241 limit=9547684.5 remove=0 rss-bytes=589824 limit=11632640 remove=0
+richards-js-no-jit ref2 /tmp/js-runtimes/quickjs/qjs start-ns=416829 limit=1098778.5 remove=0 run-ns=1446241 limit=1881246.5 remove=0 rss-bytes=589824 limit=509952 remove=79872
+richards-js-no-jit ref3 env BUN_JSC_useJIT=0 /tmp/js-runtimes/bun/package/bin/bun start-ns=416829 limit=3680489.25 remove=0 run-ns=1446241 limit=2961920.5 remove=0 rss-bytes=589824 limit=3096576 remove=0
+richards-js-no-jit init-rss-bytes=552960 limit=509952 remove=43008
+richards default ok run 2.90 ms
+richards-js-default ref1 /tmp/js-runtimes/node/bin/node start-ns=399232 limit=12079419.75 remove=0 run-ns=1695856 limit=10370125 remove=0 rss-bytes=917504 limit=13110272 remove=0
+richards-js-default ref2 /tmp/js-runtimes/bun/package/bin/bun start-ns=399232 limit=2936402.25 remove=0 run-ns=1695856 limit=3499436.5 remove=0 rss-bytes=917504 limit=4641792 remove=0
+richards aot ok first 1.47 ms build 0.198 s
+richards aot start 0.095 ms run 0.132 ms peak 384 KiB image 127360 bytes
+richards-js-aot ref1 /tmp/board-d13/richards-dynamic start-ns=95043 limit=287045.25 remove=0 run-ns=131879 limit=247718.5 remove=0 rss-bytes=393216 limit=393216 remove=0
+richards-js-aot ref2 /tmp/board-d13/richards-static start-ns=95043 limit=274164 remove=0 run-ns=131879 limit=169415.5 remove=0 rss-bytes=393216 limit=476160 remove=0
+richards-js-aot ref3 /tmp/quench-pairs/target/tmppjlj9_hj/richards.bun-aot start-ns=95043 limit=1349709.75 remove=0 run-ns=131879 limit=823947.5 remove=0 rss-bytes=393216 limit=11713536 remove=0

@@ -1,0 +1,9 @@
+crypto no-jit ok run 26.84 ms
+crypto-js-no-jit ref1 /tmp/js-runtimes/node/bin/node --jitless start-ns=1140870 limit=13958821.5 remove=0 run-ns=24144683 limit=38162127.5 remove=0 rss-bytes=1376256 limit=11785216 remove=0
+crypto-js-no-jit ref2 /tmp/js-runtimes/quickjs/qjs start-ns=1140870 limit=1967531.25 remove=0 run-ns=24144683 limit=33492952.5 remove=0 rss-bytes=1376256 limit=576512 remove=799744
+crypto-js-no-jit init-rss-bytes=983040 limit=576512 remove=406528
+crypto default ok run 12.95 ms
+crypto-js-default ref1 /tmp/js-runtimes/node/bin/node start-ns=1171977 limit=11392802.25 remove=0 run-ns=12800659 limit=15453154 remove=0 rss-bytes=3203072 limit=14602240 remove=0
+# Candidate-only AOT measurement (Bun AOT reference failed in board-crypto.log).
+crypto aot ok first 5.01 ms build 1.692 s
+crypto aot start 0.086 ms run 3.607 ms peak 864 KiB image 868160 bytes

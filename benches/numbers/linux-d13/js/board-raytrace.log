@@ -1,0 +1,24 @@
+  [166ms]  bundle  1 module
+  [103ms]   check  1,201 lines
+  [220ms] compile  /tmp/quench-pairs/target/tmp1ih3y3lv/raytrace.bun-aot  71.2 MB  2.4k lines/s
+         build id  2714a61d93eeb16f39d923879e0962c3
+raytrace no-jit ok run 11.18 ms
+raytrace-js-no-jit ref1 /tmp/js-runtimes/node/bin/node --jitless start-ns=651402 limit=12990801 remove=0 run-ns=11185346 limit=15062652.5 remove=0 rss-bytes=851968 limit=12189696 remove=0
+raytrace-js-no-jit ref2 /tmp/js-runtimes/quickjs/qjs start-ns=651402 limit=1439921.25 remove=0 run-ns=11185346 limit=12740491.5 remove=0 rss-bytes=851968 limit=530432 remove=321536
+raytrace-js-no-jit ref3 env BUN_JSC_useJIT=0 /tmp/js-runtimes/bun/package/bin/bun start-ns=651402 limit=3479697 remove=0 run-ns=11185346 limit=10869004 remove=316342 rss-bytes=851968 limit=5623808 remove=0
+raytrace-js-no-jit body-run-ns=10533944 limit=10869004 remove=0
+raytrace-js-no-jit init-run-ns=651402 limit=10869004 remove=0
+raytrace-js-no-jit init-rss-bytes=696320 limit=530432 remove=165888
+raytrace default ok run 13.20 ms
+raytrace-js-default ref1 /tmp/js-runtimes/node/bin/node start-ns=1029543 limit=11751162 remove=0 run-ns=12012343 limit=15212909 remove=0 rss-bytes=2547712 limit=15381504 remove=0
+raytrace-js-default ref2 /tmp/js-runtimes/bun/package/bin/bun start-ns=1029543 limit=2914379.25 remove=0 run-ns=12012343 limit=8482345.5 remove=3529997.5 rss-bytes=2547712 limit=6908928 remove=0
+raytrace-js-default body-run-ns=10982800 limit=8482345.5 remove=2500454.5
+raytrace-js-default init-run-ns=1029543 limit=8482345.5 remove=0
+raytrace aot ok first 2.90 ms build 2.154 s
+raytrace aot start 0.088 ms run 1.382 ms peak 560 KiB image 421632 bytes
+raytrace-js-aot ref1 /tmp/board-d13/raytrace-dynamic start-ns=87822 limit=828612 remove=0 run-ns=1381943 limit=552573.5 remove=829369.5 rss-bytes=573440 limit=1179648 remove=0
+raytrace-js-aot ref2 /tmp/board-d13/raytrace-static start-ns=87822 limit=231777 remove=0 run-ns=1381943 limit=271434 remove=1110509 rss-bytes=573440 limit=556032 remove=17408
+raytrace-js-aot ref3 /tmp/quench-pairs/target/tmp1ih3y3lv/raytrace.bun-aot start-ns=87822 limit=1619952.75 remove=0 run-ns=1381943 limit=1225177.5 remove=156765.5 rss-bytes=573440 limit=14782464 remove=0
+raytrace-js-aot body-run-ns=1294121 limit=271434 remove=1022687
+raytrace-js-aot init-run-ns=87822 limit=271434 remove=0
+raytrace-js-aot init-rss-bytes=393216 limit=556032 remove=0

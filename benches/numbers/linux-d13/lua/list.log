@@ -1,0 +1,16 @@
+mode     program      start ms            x      run ms                x      peak KiB             x 
+list-no-jit ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/list.lua start-ns=172700 limit=432585 remove=0 run-ns=126804246 limit=220677324.5 remove=0 rss-bytes=860160 limit=829440 remove=30720
+list-no-jit ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit -joff target/awfy/list.lua start-ns=172700 limit=503379 remove=0 run-ns=126804246 limit=171480722 remove=0 rss-bytes=860160 limit=1139712 remove=0
+list-no-jit init-rss-bytes=614400 limit=829440 remove=0
+no-jit   list            0.17 /    0.58  0.30 +      126.8 /   343.0  2.70 +        840 /    1080  0.78 -
+list-default ref1 /tmp/quench-runtimes/luajit/usr/bin/luajit target/awfy/list.lua start-ns=193982 limit=507150 remove=0 run-ns=25609295 limit=57624727.5 remove=0 rss-bytes=2637824 limit=1238016 remove=1399808
+list-default init-rss-bytes=614400 limit=1238016 remove=0
+default  list            0.19 /    0.68  0.29 +       25.6 /   115.2  4.50 +       2576 /    1612  1.60 -
+list-aot ref1 /tmp/quench-runtimes/awfy-cpp-validation-final/list start-ns=76064 limit=605871 remove=0 run-ns=6836796 limit=4683936 remove=2152860 rss-bytes=393216 limit=1179648 remove=0
+list-aot body-run-ns=6760732 limit=4683936 remove=2076796
+list-aot init-run-ns=76064 limit=4683936 remove=0
+aot      list            0.08 /    0.81  0.09 +        6.8 /     9.4  1.37 -        384 /    1536  0.25 +
+no-jit   start 0.30x, 1 of 1; speed 2.70x, 1 of 1; memory 0.78x, 0 of 1
+default  start 0.29x, 1 of 1; speed 4.50x, 1 of 1; memory 1.60x, 0 of 1
+aot      start 0.09x, 1 of 1; speed 1.37x, 0 of 1; memory 0.25x, 1 of 1
+6 of 9 met
