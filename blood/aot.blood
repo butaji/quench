@@ -1,17 +1,17 @@
 namespace quench
 
-const RUNTIME: [str; 45] = [
-    "bytes.blood","luastring.blood","luapattern.blood","gsub.blood","gmatch.blood","luamath.blood","core.blood","operators.blood","numeral.blood","mix.blood","gpc.blood","judgment.blood","sweep.blood","staging.blood",
+const RUNTIME: [str; 46] = [
+    "bytes.blood","luastring.blood","luapattern.blood","gsub.blood","gmatch.blood","luamath.blood","core.blood","operators.blood","numeral.blood","mix.blood","gpc.blood","judgment.blood","sweep.blood","staging.blood","projection.blood",
     "layout.blood","patterns.blood","dense.blood","js_host.blood","collect.blood","weak.blood","heap.blood",
     "machine.blood","calls.blood","scope.blood","upvalue.blood","debug.blood","lualib.blood","host.blood","package.blood","native.blood","package.lock",
     "parse.blood","statements.blood","environment.blood","lex.blood","lookup.blood","grammar.blood","iterator.blood",
     "results.blood","javascript.blood","attributes.blood","labels.blood","normalize.blood","execute.blood","jit.blood"
 ]
 
-fn bundle_source(lookup: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+fn bundle_source(lookup: str,projector: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     let out = "namespace quench\nfn runtime_source(file: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {\nmatch file {\n"
     for file in RUNTIME {
-        let text = if file == "lookup.blood" { lookup.clone() } else { runtime_source(file)? }
+        let text = if file == "lookup.blood" { lookup.clone() } else if file == "projection.blood" { projector.clone() } else { runtime_source(file)? }
         out.push("\"$file\" => \"${escape(text)}\",\n")
     }
     out.push("_ => { assert false; \"\" }\n}\n}\n")

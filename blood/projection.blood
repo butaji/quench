@@ -1,0 +1,10 @@
+namespace quench
+
+// Reference implementation. The system build binds the static tree once.
+struct Specializer { reference: Projection }
+
+fn specializer() -> Specializer { Specializer { reference: projection() } }
+
+fn Specializer.project(mut t: Specializer,op: Binary,x: Evidence,y: Evidence) -> Option<Definition> {
+    t.reference.lower_pair(op,x,y)
+}

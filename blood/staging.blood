@@ -150,15 +150,15 @@ fn Staging.bind(mut a: Staging,root: u64,early: u64,late: u64 = 0) -> u64 {
     index
 }
 
-struct Specializer { arena: Staging, compiler: Compiler }
+struct Projection { arena: Staging, compiler: Compiler }
 
-fn specializer() -> Specializer {
+fn projection() -> Projection {
     // The fixed generator and interpreter share one arena. Each bound
     // expression reuses its tail after the residual has been lowered.
     let a = Staging { terms: Vec.with_capacity<Term>(256) }
     let interpreter = Interpreter { term: a.interpreter() }
     let compiler = a.compiler_for(interpreter)
-    Specializer { arena: move a,compiler }
+    Projection { arena: move a,compiler }
 }
 
 fn Specializer.definition(mut t: Specializer,code: Vec<Op>,i: u64) -> Option<Definition> {
@@ -175,6 +175,10 @@ fn Specializer.definition(mut t: Specializer,code: Vec<Op>,i: u64) -> Option<Def
         x = .Stack(1)
         y = .Stack(0)
     } else if x == .Blocked { x = .Stack(0) }
+    t.project(op,x,y)
+}
+
+fn Projection.lower_pair(mut t: Projection,op: Binary,x: Evidence,y: Evidence) -> Option<Definition> {
     let mark = t.arena.terms.len()
     let l = t.arena.add(.Operand(x))
     let r = t.arena.add(.Operand(y))
@@ -222,4 +226,16 @@ fn Staging.generate(mut a: Staging,generator: Generator,language: Interpreter) -
 
 fn Staging.residualize(mut a: Staging,compiler: Compiler,program: u64) -> ResidualCode {
     ResidualCode { term: a.bind(compiler.term,program) }
+}
+
+fn Staging.same_code(a: Staging,x: u64,y: u64) -> bool {
+    let p = a.terms[x]
+    let q = a.terms[y]
+    if p.form != q.form { return false }
+    match p.form {
+        .Early => true,
+        .Quote => p.left == q.left,
+        .Resolve | .Compute | .Pair => a.same_code(p.left,q.left) && a.same_code(p.right,q.right),
+        _ => false
+    }
 }

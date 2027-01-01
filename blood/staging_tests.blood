@@ -29,20 +29,8 @@ test "staging generates the assignment compiler by self-application" {
     assert a.terms[next].form == .Value(.Num(-14))
 }
 
-fn Staging.same_code(a: Staging,x: u64,y: u64) -> bool {
-    let p = a.terms[x]
-    let q = a.terms[y]
-    if p.form != q.form { return false }
-    match p.form {
-        .Early => true,
-        .Quote => p.left == q.left,
-        .Resolve | .Compute | .Pair => a.same_code(p.left,q.left) && a.same_code(p.right,q.right),
-        _ => false
-    }
-}
-
 test "staging Jones identity on nested typed arithmetic residuals" {
-    let t = specializer()
+    let t = projection()
     let compiler = t.compiler.term
     let a = move t.arena
     a.vm.frames.push(Frame { parent: 0,locals: [.Num(6),.Num(3)] })
@@ -184,6 +172,20 @@ test "a dynamic pair preserves evaluation order and noncommutative operands" {
             assert explain(p).contains("Evidence.Stack { 0: 1 }")
             assert evaluate(src,js,false)? == "-1\n4\n"
             assert evaluate(src,js,true)? == evaluate(src,js,false,false)?
+        }
+    }
+}
+
+test "the system projector agrees with tree specialization for changing evidence" {
+    let reference = projection()
+    let compiler = specializer()
+    let inputs: Vec<Evidence> = [.Read(5),.Read(7),.Known(.Num(0)),.Stack(0),.Capture(Slot { depth: 1,index: 2 }),.Blocked]
+    for row in INFIX {
+        let .Calc(op) = row.3 else { continue }
+        for x in inputs {
+            for y in inputs {
+                assert compiler.project(op,x,y) == reference.lower_pair(op,x,y)
+            }
         }
     }
 }

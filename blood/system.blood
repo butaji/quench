@@ -89,13 +89,15 @@ pub fn build() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
     if std.sys.Fs.exists(dir)? { fail Fault { message: "build directory exists" } }
     let files = std.sys.Fs.list(".")?
     let lookup = syntax_source()
-    let bundle = bundle_source(lookup)?
+    let projector = projection_source()
+    let bundle = bundle_source(lookup,projector)?
     std.sys.Fs.make_dir_all(dir)?
     for file in files {
         let name = file.name
         if !name.ends_with(".blood") && name != "package.lock" { continue }
         let source = match name {
             "lookup.blood" => lookup.clone(),
+            "projection.blood" => projector.clone(),
             "runtime_source.blood" => bundle.clone(),
             _ => std.sys.Fs.read_text(name)?
         }
@@ -116,4 +118,39 @@ fn compile_blood(dir: str,binary: str) needs { std.sys.Process, std.sys.Stdio } 
         _ => ?
     }
     std.sys.Stdio.write_out(result.stdout)?
+}
+
+// Head observes only Operator and Operand, never their payloads. Track
+// quotation origins so even a change in operand order survives staging.
+fn Staging.input_name(a: Staging,read: u64,l: u64,r: u64) -> str {
+    let address = a.terms[a.terms[read].left]
+    assert address.form == .Quote
+    if address.left == l { return "x" }
+    assert address.left == r
+    "y"
+}
+
+fn projection_source() -> str {
+    let a = Staging {}
+    let language = Interpreter { term: a.interpreter() }
+    let compiler = a.compiler_for(language)
+    let l = a.add(.Operand(.Read(0)))
+    let r = a.add(.Operand(.Read(1)))
+    let input = a.add(.Operator(.Add),l,r)
+    let result = a.residualize(compiler,input).term
+    let direct = a.first(language,input)
+    let second = a.second(language)
+    let via_second = a.residualize(second,input)
+    let again = a.residualize(compiler,result)
+    assert a.same_code(result,direct.term) && a.same_code(result,via_second.term)
+    assert a.same_code(result,again.term) && a.lower(result).is_some()
+    let expr = a.terms[result]
+    assert a.terms[expr.left].left == input
+    let pair = a.terms[expr.right]
+    let x = a.input_name(pair.left,l,r)
+    let y = a.input_name(pair.right,l,r)
+    let out = "namespace quench\nstruct Specializer {}\nfn specializer() -> Specializer { Specializer {} }\n"
+    out.push("fn Specializer.project(mut t: Specializer,op: Binary,x: Evidence,y: Evidence) -> Option<Definition> {\n")
+    out.push("    .Some(Definition { operation: op,gap: goal_gap($x,$y) })\n}\n")
+    out
 }
