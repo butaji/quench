@@ -478,6 +478,10 @@ if [ "$host" = linux ] || [ "$host" = mac ]; then
      python3 bench/operations.py target/quench "$@" --gaps target/operations.qc >target/operations.cost) &
     jobs="$jobs $!"
 fi
+# No algorithm of the benchmarks may take more instructions than it did, nor print anything else.
+if [ "$host" = linux ]; then
+    (cd ../.. && python3 benches/work.py >target/work.cost) & jobs="$jobs $!"
+fi
 status=0
 for job in $jobs; do wait "$job" || status=1; done
 [ "$status" = 0 ] || exit 1
@@ -494,5 +498,5 @@ knows() {
 knows cd 100
 knows richards 12
 [ "$host" = mac ] || [ "$(wc -c < ../aot/sieve)" -lt 120000 ] || { echo "sieve (aot): too large" >&2; exit 1; }
-[ ! -f ../operations.cost ] || cat ../operations.cost
+for cost in ../operations.cost ../work.cost; do [ ! -f $cost ] || cat $cost; done
 echo "qx $(wc -c < ../qx | tr -d " ") bytes, quench $(wc -c < ../quench | tr -d " ") bytes, 14 AWFY programs passed in all 3 modes"

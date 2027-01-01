@@ -53,7 +53,7 @@
     (arith A-DIV a b)))
 (def (lua-mod (a val) (b val)) val
   (if (and (ints? a b) (> (int-of b) 0))
-    (if (or (not JS) (>= (int-of a) 0)) (int-word (mod-of (int-of a) (int-of b)))
+    (if (or (not JS) (>= (int-of a) 0)) (let (r (mod-of (int-of a) (int-of b))) (if JS (int-word r) (int-val r)))
       (let (r (% (int-of a) (int-of b))) (if (= r 0) (js-mod-other a b) (int-word r))))
     JS (js-mod-other a b)
     (arith A-MOD a b)))

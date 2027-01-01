@@ -62,19 +62,22 @@ BUDGET = {
 }
 
 
-def count(binary, mode, name, rounds):
-    flags = ["--no-jit"] if mode == "no-jit" else []
+def instructions(command):
+    """What it takes, and what it prints."""
     # Code that calls nothing may write further below the stack pointer than valgrind lets the stack grow by itself.
     # Only a fresh page shows that, so another start of the stack counts the same program.
     for start in range(0, 4096, 512):
-        result = subprocess.run([*VALGRIND, binary, *flags, OPS, str(rounds), name], env={**os.environ, "START": "x" * start},
-                                capture_output=True, text=True, timeout=50)
+        result = subprocess.run([*VALGRIND, *command], env={**os.environ, "START": "x" * start}, capture_output=True, text=True, timeout=50)
         if "stack overflow" not in result.stderr:
             break
     found = re.search(r"Collected : (\d+)", result.stderr)
     if result.returncode or not found:
-        raise RuntimeError(f"{name} ({mode}): {result.stderr[-300:]}")
-    return int(found[1])
+        raise RuntimeError(f"{' '.join(map(str, command))}: {result.stderr[-300:]}")
+    return int(found[1]), result.stdout.strip()
+
+
+def count(binary, mode, name, rounds):
+    return instructions([binary, *(["--no-jit"] if mode == "no-jit" else []), OPS, str(rounds), name])[0]
 
 
 # Both launches pay for loading the suite and, by default, compiling the hot code.
