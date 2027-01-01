@@ -14,8 +14,16 @@
   (let (d (about-of (need-function 1 "dump" g)))
     (if (= d 0) (fails "unable to dump given function")
       (let (bare (if (lua-truth strip) 1 (= (about-at d D-LINES 1) (int-word -1))) name (if bare (str-text "") (loadv d D-SOURCE))
+            body (loadv d D-FROM) order (if body 1 (int-of (loadv d D-ORDER))) text (loadv d D-TEXT)
             out (rec go (i 0 out (text-buffer)) (if (< i HEAD-SIZE) (go (+ i 1) (append-byte out (head-byte i))) out)))
-        (text-done (with-length (with-length (add-number out (<< (+ (* 2 (int-of (loadv d D-ORDER))) bare) 16) 8 1 0) name) (loadv d D-TEXT)))))))
+        (text-done (with-length (with-length (add-number out (<< (+ (* 2 order) bare) 16) 8 1 0) name)
+                     (if body (dump-body d text) text)))))))
+;; The sole child of a new chunk, at the same line and with the original source name.
+(rare (dump-body (d val) (text val)) val
+  (let (at (int-of (loadv d D-FROM)) end (int-of (loadv d D-TO))
+        out (rec go (n (int-of (loadv d D-FIRST)) out (text-buffer))
+              (if (> n 1) (go (- n 1) (append-byte out 10)) out)))
+    (text-done (append-text (append-all out (str-text "return function")) text at (- end at)))))
 (def (with-length (out val) (s val)) val (append-all (add-number out (str-len s) 8 1 0) s))
 ;; Such letters are read as the text in them.
 (rare (not-binary why) (int (thrown (str-join (named-binary) (str-join (str-text ": bad binary format (") (str-join (str-text why) (str-text ")")))))))
