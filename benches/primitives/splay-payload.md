@@ -30,6 +30,22 @@ array/string reads, while Quench retains tagged-slot decoding, pointer-range
 checks and calls on the field path. This is a focused payload comparison, not
 a measurement of the full Splay tree algorithm.
 
+## Default-mode window sizes
+
+A larger low/high window reduced the default-mode slope as hot code became
+available: retained/churn measured 147,814 / 106,200 instructions per tree at
+100→300 rounds, 61,332 / 56,837 at 500→1,000, and 33,123 / 28,694 at
+3,000→5,000. No-JIT at 3,000→5,000 measured 94,328 / 90,899. These are
+`run_callgrind` instruction slopes from `run.START['js']` plus the probe, on
+Quench SHA-256 `d5b8516ec67c09b32d3662b71964759d3cb150f0427d0cc7c74f2c6ceb017c7f`.
+Checksums matched for every window. The first short default window includes
+JIT compilation work and must not be read as a warm-loop cost.
+
+The independent native `--costs` run emitted its first two blocks (2,545 B)
+at 254 retained / 318 churn rounds; the next two blocks (3,368 B) appeared at
+1,230 rounds in both. Four blocks were still emitted at 30,000 rounds. This
+confirms the tree-size contribution depends on the sampled window.
+
 The 91 primitive scripts matched across no-JIT, default and AOT at rounds 1,
 3 and 40 using `tests/answers.py`. Both payload probes also matched C and all
 Quench modes at rounds 63, 64 and 65, across the retention ring boundary; the
