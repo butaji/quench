@@ -254,7 +254,7 @@
 (def (unused-body x) (absent x))
 (def (plus-offset k x) (+ (plus-one x) k))
 (def (main sp)
-  (resumed 1) (if JS (js-init)) (store8 LANG-JS 0 (+ (load8 IS-JS 0) 1)) (open-rows)
+  (resumed 1) (if JS (js-init 1)) (store8 LANG-JS 0 (+ (load8 IS-JS 0) 1)) (open-rows)
   ;; A growing index keeps short bounds. A singleton, a non-unit change
   ;; or a value outside the integer tag still uses the original threshold.
   (let (z (- 0 HALF) x INDEX-LINE)

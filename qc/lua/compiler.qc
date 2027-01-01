@@ -535,12 +535,21 @@
     (take (- end (take 0)))
     (store8 (fn 0) 56 state) (store8 (fn 0) 48 end) state))
 ;; Here a question for the form of an object is one that has an answer.
+;; Only functions asking per-program layout/block questions need ASKS; B-JS is fixed for the whole run.
+(def (asks-layout? f)
+  (rec go (i 0)
+    (and (< i (fn-count f))
+         (let (r (row-at (fn-rows f) i) g (callee r))
+           (or (and g (& (fn-notes (fn g)) TOLD-OF) (= (fn-params (fn g)) 2)
+                    (let (at (last-put f (row-a r) r))
+                      (not (and at (= (row-op at) O-CONST) (= (load8 (+ (fn-constants f) (* 8 (pool-place at))) 0) B-JS)))))
+               (go (+ i (row-width r))))))))
 (def (forms-open)
   (rec go (p (load8 (fn 1) 8))
     (let (n (load2 p 0))
       (if n
         (let (f (fn n))
-          (store4 f 32 (| (load4 f 32) ASKS)) (gives-between f LOWEST HIGHEST)
+          (if (asks-layout? f) (do (store4 f 32 (| (load4 f 32) ASKS)) (gives-between f LOWEST HIGHEST)))
           (go (+ p 2)))))))
 ;; A function that is there from the start several times is a function of its own each time: else what is known of one gets mixed with what is known of the
 ;; others, as with constructors that all come from one place. The program gets at most as many rows again as it has.
@@ -580,7 +589,7 @@
     ;; They get pages of their own: a write beside our records would bring in what lies around those in the file.
     (store8 (fn 0) 0 (/ (pages (* FN (made))) FN)) (store8 FIRST-LUA 0 (made))
     (resumed aot)
-    (if (js-path? (load8 (+ sp 8 (* 8 at)) 0)) (js-init))
+    (if (js-path? (load8 (+ sp 8 (* 8 at)) 0)) (js-init aot))
     (store8 LANG-JS 0 (+ (load8 IS-JS 0) 1))
     (if no-jit (do (classes-on) (lua-main sp 2 run-file))
       aot (do (store8 OUTPUT 0 (load8 sp 32)) (lua-main sp 2 run-file))
