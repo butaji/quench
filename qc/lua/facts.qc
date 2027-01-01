@@ -441,8 +441,8 @@
     (store8 p 16
       (if (and (not (lost? m)) (always-there? m k)
                (or (from-before? m) (lacks? m META) (always-there? m META)) (not (some? (fact-of-both m ANY-KEY))) (not (some? (fact-of-both m READ-AT-LARGE))))
-        (if (= (load8 q 16) (load8 q 24))
-          (if (and (not (from-before? m)) (small? (val (load8 q 16)))) (fixed-field (load8 q 16)) 0)
+        (if (and (= (load8 q 16) (load8 q 24)) (not (from-before? m)) (small? (val (load8 q 16))))
+          (fixed-field (load8 q 16))
           g (if (= (plain-kind g) NUM) 1 2) 0) 0))))
 ;; One among them that has no such number: then none of them has.
 (closed (all-or-none m k x)
