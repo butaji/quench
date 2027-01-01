@@ -676,6 +676,8 @@ false nil
 false attempt to perform arithmetic on a nil value
 false nil
 false attempt to perform arithmetic on a table value
+227.75 227.75
+11.5 11.5
 true true true nil 
 true true true true 
 true nil true nil 

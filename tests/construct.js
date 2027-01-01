@@ -426,3 +426,14 @@ console.log(walk(4).join(" "), walk(1).join(" "));
 // A single field can hold integer and float forms; preserve signed zero and special values.
 function floatForm(v) { var o = {x:0.5}; o.x = v; return 1 / o.x; }
 console.log(floatForm(-0), floatForm(0), floatForm(-1/0), floatForm(1/0), floatForm(0/0), floatForm(2));
+// A prototype miss falls back before the chained write creates an own field.
+(function () {
+  function Base() { this.k = 2.5; }
+  function Obj() { this.k = 1.5; }
+  Obj.prototype = new Base();
+  var o = new Obj(), p = {l: 1.5};
+  function sum(a, b, x) { a.k = a.k + x * b.l; return a.k; }
+  for (var i = 0; i < 300; i++) sum(o, p, 0.5);
+  delete o.k;
+  console.log(sum(o, p, 0.5), o.k, Obj.prototype.k);
+})();
