@@ -151,7 +151,7 @@
                    (step-on pc then (behind-call pc n) at f live (if live (to-behind g to) to) (if live (let (v (invoke pc at g n 1)) (if (and (remembers? g) (not (dropped? then))) (result-for g v) v)) (told pc (invoke pc at g n 0) (val 0))))))
       (= op 8) (let (v (operand ops pc at FED-A last)) (if live (int v) (do (store8 at 0 v) -1)))
       (and live (or (< op 8) (= op O-ROUND)))   ; ROUND: O-AGAIN where nobody counts the rounds
-        (if (and (= op 6) (load8 FUEL 0) (round-counted (row-d pc)))
+        (if (and (= op 6) (let (n (load8 FUEL 0)) (if (< n -1) (do (store8 FUEL 0 (+ n 1)) 0) (and (!= n 0) (round-counted (row-d pc))))))
           (call (load8 OSR-HOOK 0) f (- (row-d pc) 1) at)
           (if (and (= op 2) (int (if (handed ops) last (reg-of at (row-d pc))))) (go-on-with (+ pc ROW) then at f live to (val 0))
             (go-on-with (if (and (= op O-ROUND) (= then 0)) (looped-to (row-at f (pool-place pc))) (row-at f (pool-place pc))) (if (= op O-ROUND) then 0) at f live to (if (= op O-ROUND) last (val 0)))))

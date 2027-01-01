@@ -140,6 +140,7 @@
 (def FOR-NUMBER 0x01000000) (def CATCHES 0x02000000) (def SELFLESS 0x04000000)
 ;; Of functions in QC, also of those that are shipped without rows: whatever it changes, no object that was there gets another layout.
 (def KEEPS-LAYOUTS CATCHES)
+(def ENDS-TOLD INWARD)
 ;; Of functions in QC, in a program of two languages: only the second one asks for it.
 (def OF-OTHER SELFLESS)
 (def (user-note f n) (store4 f 32 (| (load4 f 32) n)))

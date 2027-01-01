@@ -466,15 +466,17 @@
 ;; that row on: written inside, or tested there, and not read behind it. Behind them come those that the next round of a loop doesn't read: A of its row.
 (closed (tell-ends f scratch first)
   ;; Only a loop needs discovery. Argument rows have their own opcode.
-  (let (rows (fn-rows f) n (fn-count f)
-        first (if (>= first 0) first
-                (rec scan (i 0)
-                  (if (or (= i n) (case (row-op (row-at rows i)) (O-IF O-LOOP) 1 0)) i (scan (+ i 1))))))
-    (if (< first n)
-      (let (mark (load8 OWN-AT 0))
-        (store8 OWN-AT 0 scratch)
-        (scope-ends f (read-later f first 0) first n 0 -1)
-        (store8 OWN-AT 0 mark)))))
+  (if (not (& (load4 f 32) ENDS-TOLD))
+    (do (user-note f ENDS-TOLD)
+        (let (rows (fn-rows f) n (fn-count f)
+              first (if (>= first 0) first
+                      (rec scan (i 0)
+                        (if (or (= i n) (case (row-op (row-at rows i)) (O-IF O-LOOP) 1 0)) i (scan (+ i 1))))))
+          (if (< first n)
+            (let (mark (load8 OWN-AT 0))
+              (store8 OWN-AT 0 scratch)
+              (scope-ends f (read-later f first 0) first n 0 -1)
+              (store8 OWN-AT 0 mark)))))))
 ;; Merge each child's writes once. A loop that stands in no other can be entered while it runs.
 (closed (scope-ends f sets from stop parent entry)
   (let (rows (fn-rows f) words (>> (+ (fn-registers f) 63) 6))
@@ -531,7 +533,7 @@
         (store4 f 44 (globals-in (g F-UPS)))
         (store8 f 24 (code-of lua-enter))
         ;; A straight callee can be opened before its first call. Prepare loops with their first steps.
-        (if (and (!= first HIGHEST) (keeps-rows) (or (ahead?) (not loop))) (tell-ends f (- (g F-POOL) OWN) first))))
+        (if (and (!= first HIGHEST) (keeps-rows) (ahead?)) (tell-ends f (- (g F-POOL) OWN) first))))
     (s ROW-TOP (g F-ROWS)) (s POOL-TOP (g F-POOL)) (pop-locals (g F-LOCALS))
     number))
 
