@@ -100,9 +100,10 @@
       (let (fall (- freed made)) (if (and (>= fall PAGE) (< fall live)) made freed))
       (max (if (< need (>> HALF-SPACE 2)) FIRST-BUDGET (pages (max need INITIAL)))
            (kept-window made)))))
-;; What a collection costs whatever is alive buys room: the more of them there have been, the longer it is to the next, up to WINDOW.
+;; What a collection costs whatever is alive buys room: the more of them there have been, the longer it is to the next, up to MOST: WINDOW, or half of it
+;; as long as no machine code of the program runs, its rows lie unread: the interpreter does twice the work for each object, so a collection weighs half.
 (def EARNED 512)
-(def (window-of budget collections) (if (<= budget FIRST-BUDGET) budget (max budget (pages (min WINDOW (* EARNED collections))))))
+(def (window-of budget collections most) (if (<= budget FIRST-BUDGET) budget (max budget (pages (min most (* EARNED collections))))))
 (def SPACE-UNIT (<< 1 20))
 
 ;; A negative question names one bit. QX assumes an open program can start threads and register closers.
