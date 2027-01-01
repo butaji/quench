@@ -254,7 +254,7 @@
     (check last "cannot read benchmark\n")
     (check (and (<= first last) (= (+ last 1) (made))) "missing parsed functions\n")
     (rec budget (b 1)
-      (store8 UNHURRIED 0 b)
+      (if b (full-budgets!) (default-budgets!))
       (let (compiler (apply-one (generator) (int entry)))
         (check (same-body compiler (mix (fn mix) (int entry))) "P2 differs from P3 compiler\n")
         (rec go (i first)
