@@ -318,14 +318,15 @@
 ;; A reserved element can still be absent when __newindex receives the write.
 (rare (redirected? m) (and (not JS) (table-being m) (let (meta (fact-of-both m META)) (and (holds? m META) (not (lacks? (being-in meta) (int (loadv ROOTS R-NEWINDEX))))))))
 (closed (room-within m)
-  (let (p (fact-of-both m INDEXED) b0 (base-0? m) most (+ (load8 p 24) HALF (if b0 1 JS)))
+  ;; Of those that stand for many together it only says that one of them might get elements: each would pay for a list that hardly any has.
+  (if (one-of-many? m) 0 (let (p (fact-of-both m INDEXED) b0 (base-0? m) most (+ (load8 p 24) HALF (if b0 1 JS)))
     (if (indexed-within? m)
       (| (with-room (max most (made-count m))
            (and (not (redirected? m))
                 (or (not (some? (fact-of-both m COUNTED)))
                     (and (no-nil? m ELEMENT) (= (load8 (fact-of-both m COVER) 24) most)))))
          (if b0 BASE-0 0))
-      (some? (fact-of-both m ELEMENT)) (+ (with-room (max FIRST-ROOM (made-count m)) 0) MAY-MOVE) 0)))
+      (some? (fact-of-both m ELEMENT)) (+ (with-room (max FIRST-ROOM (made-count m)) 0) MAY-MOVE) 0))))
 (rare (list-within m) (if (load8 PROVING 0) 0 (let (l (layout-in m)) (if (= l 0) 0 (more-behind l)))))
 ;; What f says of each of s if all say the same, or -1.
 (rare (same-in-all s f)
@@ -1334,7 +1335,7 @@
   (let (k (method-name-at t) x (argument t i 1)) (if (and k (>= (seen-what x) 0)) (having (seen-what x) k f) 0)))
 (closed (having s k f)
   (rec go (i 0 found -1)
-    (if (= i (many-in s)) found
+    (if (= i (many-in s)) (if (= found 0) ANYTHING found)   ; only what nothing is known of
       (let (m (being-at s i) q (own-fact)) (do (join-under! q (property-owner m k) k) (go (+ i 1) (if (not (may-be-function? q f)) found (= found -1) m (either found m))))))))
 ;; The list in which function f gets what it is called with. The first stands for itself, as `this` does; of the others only what they all may be is known.
 (def (list-given f) (| K-LIST (<< (int (fn f)) 8)))
@@ -1381,8 +1382,8 @@
 ;; WHAT A LIBRARY FUNCTION DOES with the objects it gets. It only looks at them, as long as no table has a method that it may call, but for these, and any
 ;; function that isn't known: they keep them, call them or give them back; some do that with what is in them, or give a table that the program hasn't made.
 ;; LOOKS, or the sum of: 1 it keeps them, 2 also what is in them, 4 it writes elements, 8 it gives tables that the program hasn't made, 16 files,
-;; 32 it calls a function that isn't known or writes into what was there before.
-(def LOOKS 0) (def KEEPS 1) (def HANDS 2) (def ACTS 32)
+;; 32 it calls a function that isn't known or writes into what was there before, 64 it looks at all that is in them too.
+(def LOOKS 0) (def KEEPS 1) (def HANDS 2) (def ACTS 32) (def SHOWS 64)
 (closed (what-done f)
   (case f
     (lib-next lib-pairs lib-ipairs lib-next-element lib-rawget lib-unpack lib-getmetatable) HANDS
@@ -1394,21 +1395,21 @@
     (lib-open lib-tmpfile lib-popen lib-io-input lib-io-output lib-io-read lib-io-write lib-io-lines lib-next-line lib-file-read lib-file-write lib-file-lines lib-file-close lib-file-shut lib-file-flush lib-file-seek) (+ KEEPS 16 ACTS)
     (if JS (case f (js-protect js-call) (+ KEEPS ACTS) js-apply (+ HANDS 8 ACTS) js-object (+ HANDS 8) (js-new-regexp js-pattern js-re-exec js-re-test js-str-match js-str-replace js-str-search) (+ KEEPS HANDS 8 ACTS) (js-new-array js-push js-pop js-shift js-sort) (+ HANDS 4 ACTS)
              ;; What these get is read from lists that the run follows, and so is what was in them.
-             (js-split js-slice js-concat js-splice js-unshift js-reverse) (+ KEEPS 4 ACTS) js-delete (+ HANDS 8 ACTS) (js-join js-show-array js-find) KEEPS LOOKS) LOOKS)))
+             (js-split js-slice js-concat js-splice js-unshift js-reverse) (+ KEEPS 4 ACTS) js-delete (+ HANDS 8 ACTS) (js-join js-show-array js-find) SHOWS LOOKS) LOOKS)))
 ;; What only the run can follow, and all that is in it.
 (rare (handed-out s) (if (load8 PROVING 0) (do (next-question) (handed-on s))))
 (def (handed-on s) (each-of s one-handed 0))
 ;; A list that isn't known may be any that got away, or hold what was put there through such a one.
-(def (all-in m) (if (first-asked? m) (each-member m hand-member 0)))
-(rare (handed-every) (do (all-in UNSEEN) (rec go (i 0) (if (< i (load8 LOST-COUNT 0)) (do (all-in (load8 (+ LOST (<< i 3)) 0)) (go (+ i 1)))))))
+(def (all-in m f) (if (first-asked? m) (each-member m f 0)))
+(rare (every-lost f) (do (all-in UNSEEN f) (rec go (i 0) (if (< i (load8 LOST-COUNT 0)) (do (all-in (load8 (+ LOST (<< i 3)) 0) f) (go (+ i 1)))))))
 (closed (one-handed m x)
   (do (one-away m 0)
-      (if (may-be-table m) (handed-every))
+      (if (may-be-table m) (every-lost hand-member))
       (if (and (one-of m) (or (table-being m) (list-being m)) (first-asked? m))
         (do (let (p (fact-of-both m META)) (if (some? p) (handed-on (being-in p))))
             (each-member m hand-member 0)))))
 (def (hand-member x q) (handed-on (being-in q)))
-(def (array-length-written) (join-any! (fact-place UNSEEN (int (js-length)))))
+(def (array-length-written) (joins-length (fact-place UNSEEN (int (js-length))) 0))
 ;; A library method, too, gets only those objects that have it under the name that was asked for.
 (def (lib-gets t i k self) (if (and (= k 1) (!= self 0)) self (seen-what (argument t i k))))
 (def (lib-gets-away t i n self) (rec go (k 1) (if (<= k (if (< n 0) 1 n)) (do (away (lib-gets t i k self)) (go (+ k 1))))))
@@ -1418,6 +1419,7 @@
     (if (and JS (case f (js-new-array js-push js-pop js-split js-slice js-concat js-splice js-shift js-unshift js-reverse js-sort) 1 0)) (do (array-length-written) (if (!= f js-new-array) (rec go (k 1) (if (<= k (if (< n 0) 1 n)) (do (at-large (lib-gets t i k self)) (go (+ k 1))))))))
     ;; the arrays and patterns that these give are none of the program's tables, and find their methods like all
     (let (root (if JS (case f (js-split js-slice js-concat js-splice js-re-exec js-str-match) R-ARRAY-PROTO (js-new-regexp js-pattern) R-REGEXP-PROTO 0) 0)) (if root (asks-behind root)))
+    (if (& what SHOWS) (rec go (k 1) (if (<= k (if (< n 0) 1 n)) (do (shown-through (lib-gets t i k self)) (go (+ k 1))))))
     (if (& what 2) (rec go (k 1) (if (<= k (if (< n 0) 1 n)) (do (handed-out (lib-gets t i k self)) (go (+ k 1)))))
       (or (& what 1) (not (methods-known?))) (lib-gets-away t i n self))
     (if (= f lib-getmetatable) (handed-out (table-id (loadv ROOTS R-STRINGS))))
@@ -1429,6 +1431,13 @@
 (def (all-shown m x) (if (list-being m) (each-member m show-member 0)))
 (def (show-member x q) (told-apart (being-in q)))
 (def (mixed-up m x) (if (table-being m) (do (not-distinct m 0) (join-any! (fact-place m ELEMENT)) (any-key-of m 0))))
+;; The library turns them into texts, and what is in them: nobody else gets any of it.
+(rare (shown-through s) (if (load8 PROVING 0) (do (next-question) (through-each s))))
+(def (through-each s) (each-of s one-through 0))
+(closed (one-through m x)
+  (if (may-be-table m) (every-lost through-member)
+    (and (or (table-being m) (list-being m)) (first-asked? m)) (do (one-told-apart m 0) (one-at-large m 0) (each-member m through-member 0))))
+(def (through-member x q) (through-each (being-in q)))
 ;; Object o gets m as its metatable.
 (def (linked p o m)
   (do (put-under (seen-what o) META join-value! m)
@@ -1569,7 +1578,7 @@
       (= op 23) (do (if (load8 PROVING 0) (store8 (call-at pc) 24 s)) (if (and JS (= (row-b pc) 16) (is-function s)) 0   ; a home that the run makes is one of the objects that aren't known
           (one-of s) (rec go (i 0) (if (< i (many-in s)) (do (join-value! (word-in (being-at s i) (row-b pc)) v) (go (+ i 1))))) (wrong "a word of an unknown object is written\n")) v)
       (or (>= op FIRST-OWN) (= op 9))
-        (let (p (fact-of-both what ROW-GIVES) v (if (and (among 0 (seen-what v)) (methods-known?)) (being! v (if (and (= op lua-concat) (not JS)) K-STR (and (>= op lua-add) (<= op lua-bnot) (or (not JS) (> op lua-add) (sums-numbers? (call-at pc)))) SOME-FORM 0)) v))
+        (let (p (fact-of-both what ROW-GIVES) v (if (and (among 0 (seen-what v)) (methods-known?)) (being! v (if (or (= op lua-concat) (and JS (= op lua-add) (not (sums-numbers? (call-at pc))))) K-STR (and (>= op lua-add) (<= op lua-bnot)) SOME-FORM 0)) v))
           (do (if (and (load8 PROVING 0) (known-fact what GIVES)) (join-value! p v))
               (let (res (read-result p v))
                 (do (if (and (or (= op lua-index) (= op lua-set-index)) (not (load8 PROVING 0)) (= what (load8 LAST-IDX 0)))

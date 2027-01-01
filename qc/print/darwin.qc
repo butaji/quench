@@ -1,4 +1,4 @@
-(def HOST-MAC 1)
+(use "print/bsd.qc")
 ;; Darwin's BSD calls take x0..x5 and the number in x16. The QC system
 ;; arguments arrive in x7,x6,x2,x10,x8,x9. Emit last instruction first.
 (def (bsd n) (do (arm 0xda803400) (arm 0xd4001001) (load-word 16 n))) ;; cneg on carry
@@ -14,7 +14,7 @@
             (bsd 197)
             (copy-place 5 9) (copy-place 4 8) (copy-place 14 4)
             (arm 0x9a8a1063) (arm 0xf27b015f) (load-word 3 0x1002))
-        (bsd (case n 0 3 1 4 2 5 3 6 8 199 10 74 11 73 13 46 28 75 59 59 61 7 231 1 1002 5 87 10 82 128 96 116 (wrong "unknown system call"))))
+        (bsd (bsd-call n)))
         (if (= n 13) (signal-entry))
         (if (= n 2) (do (arm 0x9a8b0021) (arm 0xf100003f) (load-word 11 0x601)))
         (if (= n 61) (copy-place 3 10))

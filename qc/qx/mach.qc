@@ -1,0 +1,18 @@
+;; MACH-O: the header of a file with an entry, its writable pages from DATA to END, and the empty page of its signature. Only the dynamic linker is needed: the program makes its own system calls.
+(def (mach-segment p name addr size off bytes prot)
+  (store4 p 0 0x19) (store4 p 4 72) (copy (+ p 8) (+ name 8) (load8 name 0))
+  (store8 p 24 addr) (store8 p 32 size) (store8 p 40 off) (store8 p 48 bytes)
+  (store4 p 56 prot) (store4 p 60 prot))
+(def (file-begun h entry data end)
+  (let (base (<< 1 32) dyld (+ h 320) path "/usr/lib/dyld")
+    (store4 h 0 0xfeedfacf) (store8 h 4 MACH-CPU) (store4 h 12 2)
+    (store4 h 16 7) (store4 h 20 368) (store4 h 24 0x200085)
+    (mach-segment (+ h 32) "__PAGEZERO" 0 base 0 0 0)
+    (mach-segment (+ h 104) "__TEXT" base data 0 data 5)
+    (mach-segment (+ h 176) "__DATA" (+ base data) (- end data) data (- end data) 3)
+    (mach-segment (+ h 248) "__LINKEDIT" (+ base end) PAGE end 16 1)
+    (store4 dyld 0 14) (store4 dyld 4 32) (store4 dyld 8 12) (copy (+ dyld 12) (+ path 8) (load8 path 0))
+    (store4 dyld 32 0x80000028) (store4 dyld 36 24) (store8 dyld 40 entry)
+    ;; LC_BUILD_VERSION. Target the macOS 15 ABI with deployment from macOS 11.
+    (store4 dyld 56 50) (store4 dyld 60 24) (store4 dyld 64 1)
+    (store4 dyld 68 0xb0000) (store4 dyld 72 0xf0000)))
