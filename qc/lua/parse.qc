@@ -165,15 +165,22 @@
 (def (chooses? k) (u< (- (op-of k) EACH-OF) 2))
 (def (left-side test) (if (chooses? (g TOK)) (int (choice-of (g TOK) test)) (before-next)))
 (def (tests-on k test) (and (chooses? k) test))
+;; What == asks when its right side, R, is null: then it is ===.
+(def (null-told op r)
+  (case op (js-eq js-ne)
+      (let (at (row-of (- (row-count) 1))) (if (and (made-for r) (= (row-op at) O-CONST) (= (loadv (pool-slot at) 0) (val 0))) (if (= op js-eq) lua-eq lua-ne) op))
+    op))
 (closed (both-sides k l mark left test)
   (if (chooses? k) (choice-made (pointer l))
-    (let (r (single -1) op (op-of k) r (if (and JS (= op js-is)) (emit-op lua-index r (name-reg r (js-prototype)) -1) r))
+    (let (r (single -1) op (op-of k) op (if JS (null-told op r) op) r (if (and JS (= op js-is)) (emit-op lua-index r (name-reg r (js-prototype)) -1) r))
       (s F-FREE mark)
       (let (l (uncopied l))
         (if (and JS (= op lua-index)) (seen X-TRUTH (emit-op lua-some (emit-op lua-index r l -1) 0 -1) 0)
           (case k ('>' '>=') 1 0) (seen X-TRUTH (emit-op op r l -1) 0)
           ;; Put literals on the right. Two tables must keep their order for __eq.
           ;; Lua already combines a comparison with its branch in one step.
+          (and JS (= op js-eq)) (seen X-TRUTH (emit-op js-eq l r -1) 0)
+          (and JS (= op js-ne)) (seen X-TRUTH (emit-op lua-flip (emit-op js-eq l r -1) 0 -1) 0)
           (or (= op lua-eq) (= op lua-ne))
             (let (at (row-of (- (row-count) 1)))
               (seen X-TRUTH

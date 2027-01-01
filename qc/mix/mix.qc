@@ -1296,7 +1296,10 @@
         (outer-again k) (given-back k) (join-over k)
         (walk t next to end))
       (do
-    (if n (blocks at n (load8 k 40) from))
+    (if n (let (other (load8 k 88))
+      (do (blocks at n (load8 k 40) from)
+          ;; The other join from the same row parted behind these blocks.
+          (if other (do (store8 other 88 0) (store8 other 40 (+ (load8 other 40) n)))))))
     ;; After relocation the landing rows are consecutive. Reuse their numbers as links in closing order.
     (rec go (i (- n 1) g (rec reverse (g (load8 k 16) last 0)
                           (if g (do (store8 g 32 last) (reverse (load8 g 24) g)) last)))
@@ -1354,6 +1357,8 @@
       (rec go (e (load8 g 40)) (if e (do (if (& (load8 e 0) LED) (landed-lead g (^ (load8 e 0) LED)) (& (load8 e 0) 1) (landed-word g e (load8 e 0))) (go (load8 e 40))))))))
 ;; What a slot that only others have changed holds on the ways that left it alone: each of them may know more of it than was known in front.
 (def (a-word? c) (& c (| LED 1)))
+;; What item E is behind the join stands there from now on. Where one way knows nothing of it, nobody does.
+(def (remember-landed e base at op) (let (cell (space 8)) (do (landed-item e cell) (if (load8 cell 0) (remember base at op (- (load8 cell 0) 1))))))
 (def (landed-lead g j)
   (let (e (entry (- j 1)) up (load8 e 48) item (rec go (i (load8 g 40)) (if (or (not i) (= (load8 i 0) (| LED j))) i (go (load8 i 40)))))
     (if (load8 (entry (- up 1)) 48) (landed-lead g up))
@@ -1361,7 +1366,7 @@
       (if (and x item (all-bring? g item))
         (let (base (base-of (- x 1)) at (+ (added-of (- x 1)) (load8 e 16)) op (load8 e 24))
           (if (and (!= base (load8 e 8)) (not (recall base at op)))
-            (let (cell (space 8)) (do (landed-item item cell) (remember base at op (- (load8 cell 0) 1))))))))))
+            (remember-landed item base at op)))))))
 (def (left-alone? g e) (and (not (a-word? (load8 e 0))) (not (all-bring? g e)) (load8 (load8 e 56) 8)))
 (def (brings? way e) (rec go (v (load8 e 48)) (and v (or (on-way? way v) (go (load8 v 0))))))
 (closed (others-know g)
@@ -1384,7 +1389,7 @@
   (if (all-bring? g e)
     (let (inv (& c INV-WORD) x (if inv (simple (& (>> c 32) 65535)) (now-in (load8 (+ WAYS (>> c 32)) 0))) off (& (>> c 8) 0xffffff) op (& (>> c 1) 127))
       (if (and (not (formed x)) (not (known x)) (not (recall (base-of x) (+ (added-of x) off) op)))
-        (let (cell (space 8)) (do (landed-item e cell) (remember (base-of x) (+ (added-of x) off) op (- (load8 cell 0) 1))))))))
+        (remember-landed e (base-of x) (+ (added-of x) off) op)))))
 ;; What every way has learned of a register still holds: the widest of its ranges, what object it is, and the rows that all have made.
 ;; So does what all say of the memory with the same registers: that was there before they parted.
 (def (alive-cell? p) (and (u< (- p ENTRIES) (<< 1 24)) (= (& (- p ENTRIES) 63) 0)))
@@ -2155,6 +2160,8 @@
 ;; within a loop one a little larger.
 (def (most-bound) (if (load8 UNHURRIED 0) HIGHEST (bound-rows (load8 LOOPS 0))))
 (room ENTERED 8)         ; exclusive row limit for nested calls, zero outside a bound call
+;; `rare` is never opened. `ahead`: qx leaves the call, a finished program opens it, and so does code made while one runs, unless it leaves there.
+(def (stays-closed? t g f) (and (& (fn-notes f) RARE) (not (and (& (fn-notes f) LATE) (or (load8 WITNESS 0) (and (load8 HEARD 0) (not (leaves t g 1))))))))
 ;; One that loops and calls stays a function: opened, it would take the room that its own calls need.
 (def (loop-row? f i) (= (row-op (row-at (fn-rows f) i)) 5))
 (def (family-call? f i) (let (g (callee (row-at (fn-rows f) i))) (and g (& (fn-notes (fn g)) FAMILY))))
@@ -2164,7 +2171,7 @@
 (def (enters-bound? t g lam)
   (let (f (fn g) most (load8 MOST-WALKED 0))
     (and (< (load8 ROWS-DONE 0) (if most (min most (>> VISIT-BUDGET 1)) (>> VISIT-BUDGET 1))) (load8 RUNS-BOUND 0) (load8 BOUND 0) (< (load8 REGISTERS 0) MOST-INLINE-REGISTERS)
-         (fn-rows f) (not (fn-facts f)) (or (not (& (fn-notes f) RARE)) (and (& (fn-notes f) LATE) (load8 WITNESS 0)))
+         (fn-rows f) (not (fn-facts f)) (not (stays-closed? t g f))
          (let (unhurried (load8 UNHURRIED 0) for-num (& (load4 f 32) FOR-NUMBER) cnt (fn-count f))
            (and (or unhurried (not for-num))
                 (let (loops (if (and unhurried (or lam for-num)) 0 (some-row f 0 loop-row?))
@@ -2219,7 +2226,7 @@
       (!= v -1) (do (set-value t (row-d r) v) (walk t (behind i r) to end)) (call-made t i r g to end))))
 (closed (call-made t i r g to end)
   (let (key (call-key t i g) lam (some-argument t i r made-function? 0) entered (enters-bound? t g lam) shift (!= entered 0) f (fn (if entered (load8 RUNS-BOUND 0) g)) last (last-call (act-fn t) i)
-        seldom (and (& (fn-notes f) RARE) (not (and (& (fn-notes f) LATE) (load8 WITNESS 0))))
+        seldom (stays-closed? t g f)
         ;; The facts of one that stays closed are not even read: they lie far from those that are opened.
         facts (if entered 1 (or (not (fn-facts f)) (and seldom (not (load8 t 40)))) 0 (call-facts t i r f)) static (= facts 2) needed (load8 NEEDED 0) must (and (load8 t 48) (some-argument t i r tells 0)) previous (if entered 0 (on-the-way t f)))
     (if (and last (= f (act-fn t)) (load8 t 32)) (do (self-again t i r) 0)
