@@ -24,51 +24,9 @@
 (def (its-kind r) (fact-kind (its-fact r)))
 ;; The running program's table has a fixed address, just like a literal.
 (def (literal-at i) (let (r (its-row i)) (if (= (row-op r) 53) (int (table)) (load8 (+ (fn-constants (load8 PRINTED 0)) (* 8 (pool-place r))) 0))))
-;; Registers that can only hold Lua's true or false: one bit tells them apart.
+;; The words that are true and false.
 (def BOOL-FALSE 0xfffeffffffffffff)
 (def BOOL-TRUE 0xfffefffffffffffe)
-(def (boolean-only r) (load1 (reg-at r) 27))
-(def (boolean-value v) (if (= v BOOL-TRUE) 1 (= v BOOL-FALSE)))
-(closed (boolean-pass rows regs)
-  (do
-    (rec scan (i 0)
-      (if (< i rows)
-        (let (row (its-row i) op (row-op row))
-          (if (and (or (= op 1) (= op 54)) (not (boolean-only (row-a row))))
-            (let (at (reg-at (row-d row))) (store1 at 26 (| (load1 at 26) 8))))
-          (scan (+ i 1)))))
-    (rec each (r 0 changed 0)
-      (if (= r regs) changed
-        (let (at (reg-at r) st (load1 at 26) have (load1 at 27))
-          (if (& st 8) (store1 at 26 (& st 7)))
-          (if (and (not have) (or (= st 2) (= st 3)))
-            (do (store1 at 27 1) (each (+ r 1) 1))
-            (each (+ r 1) changed)))))))
-(def (grow-booleans rows regs)
-  (if (boolean-pass rows regs) (grow-booleans rows regs) 0))
-(def (finish-booleans regs)
-  (rec finish (r 0) (if (< r regs) (do (store1 (reg-at r) 26 0) (finish (+ r 1))))))
-(closed (mark-booleans rows regs)
-  (do
-    ;; Bits: 1 true/false constants write it, 2 copies write it, 4 something else writes it, 8 non-boolean copy in current pass.
-    (let (any-bool (rec first (i 0 b 0)
-                     (if (= i rows) b
-                       (let (row (its-row i) op (row-op row) d (row-d row))
-                         (if (writes op)
-                           (let (at (reg-at d) old (load1 at 26)
-                                 is-b (and (= op 0) (boolean-value (literal-at i))))
-                             (store1 at 26 (if is-b (| old 1) (or (= op 1) (= op 54)) (| old 2) (| old 4)))
-                             (first (+ i 1) (| b is-b)))
-                           (first (+ i 1) b))))))
-      (if any-bool
-        ;; Registers written only by true/false constants are boolean at once.
-        (let (cand (rec seed (r 0 c 0 s 0)
-                     (if (= r regs) (and s c)
-                       (let (at (reg-at r) st (load1 at 26))
-                         (if (= st 1) (do (store1 at 27 1) (seed (+ r 1) c 1))
-                           (seed (+ r 1) (or c (= st 2) (= st 3)) s))))))
-          (if cand (grow-booleans rows regs)))))
-    (finish-booleans regs)))
 (def (argument-place i) (& (>> 0x030b0a0908010607 (* 8 i)) 15))
 (def (system-place i) (& (>> 0x09080a02060700 (* 8 i)) 15))
 (def ARGUMENT-BITS 0xfca)
@@ -1785,7 +1743,6 @@
     (rec go (side 0) (if (<= side RAREST) (do (store8 (+ LABEL-AT side) 0 0) (store8 (+ TEXT-AT side) 0 (text-end side)) (go (+ side 8))))) (store8 SIDE 0 0)
     (store8 LABEL-COUNT 0 0) (store8 AGAIN-COUNT 0 0) (store8 WAITING-COUNT 0 0) (store8 JUMPS 0 0) (store8 NOTED 0 0) (store8 NOTED 8 0) (store8 KEPT-AT 0 0) (store8 FRESH-BYTES 0 0) (store8 LR-STEP 0 0) (store8 R15-SHIFT 0 0) (store8 FRAMED 0 0) (store8 NO-GC 0 0) (store8 BEGIN-COUNT 0 0) (store8 STATES-AT 0 0) (store8 NATIVE-TOP 0 0) (store8 VALUES-TOP 0 0) (store8 FREE-MASK 0 -1) (store8 KNOWS-COUNT 0 0) (store8 VEC-REG 0 0) (store8 VEC-ROW 0 0)
     (clear-bytes ROW-INFO (<< (+ rows 1) 3))
-    (mark-booleans rows (fn-registers f))
     (rec go (r 0) (if (< r params) (do (if (!= (its-kind r) NUM) (store1 (reg-at r) 22 (+ (argument-place r) 1))) (go (+ r 1)))))
     (rec go (k 0) (if (and (> LANES 1) (< k (load8 LANED 8))) (do (label) (go (+ k 1)))))
     (shape rows source)
