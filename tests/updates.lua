@@ -12,7 +12,7 @@ local function both(a, b, x) local was = a.k; a.k = was + x * b.l; return was, a
 local function say(...) local t = {} for i = 1, select('#', ...) do local v = select(i, ...); t[i] = type(v) == 'table' and 'table' or tostring(v) end print(table.concat(t, ' ')) end
 -- sums of products: what is no fraction may stand anywhere in them
 local function sums(a, b, c, d) local p = a * b + c local q = (a - b) / c * d local r = a + b - c * d local s = d - a * b * c return p, q, r, s, p - q + r end
-local function shown(v) return v ~= v and 'nan' or math.type(v) == 'float' and string.format('%.10g f', v) or v end
+local function shown(v) return v ~= v and 'nan' or type(v) == 'table' and 'table' or math.type(v) == 'float' and string.format('%.10g f', v) or v end
 for round = 1, 3 do
   for _, a in ipairs{1.5, 2, '3', number, 0 / 0} do
     for _, b in ipairs{0.5, -4, '5', number} do
@@ -53,4 +53,22 @@ for round = 1, 3 do
   say(add({k = 0 / 0}, 1) ~= 1, add({k = math.maxinteger}, 1), sub({k = math.mininteger}, 1), add({k = 2 ^ 53}, 1) == 2 ^ 53)
   local function fails(...) local ok, why = pcall(...); say(ok, (tostring(why):match('attempt to %a+ ?%a* %a+ %a+ %a+ value'))) end
   fails(add, {}, 1); fails(add, nil, 1); fails(sum, {k = 1}, {}, 2); fails(sum, {k = 1}, 5, 2); fails(less, {k = {}}, {l = 1}, 2, 3)
+end
+-- lists in an object, at places that are worked out, when the list, the place or what stands there is none
+local function all(o, a, b) return o.x[a] and o.y[b + a] and o.z[b - a + 8] end
+local function put(o, a, b, v) o.x[a] = v o.y[b + a] = v o.z[b - a + 8] = v return o.y[b - a] end
+local function row() return setmetatable({1, false, 3, '4', 5.5}, {__index = function(_, k) log[#log + 1] = 'r' .. tostring(shown(k)) return k ~= 9 and 'at' end, __newindex = function(_, k, v) log[#log + 1] = 'w' .. tostring(shown(k)) end}) end
+local place = setmetatable({}, {__add = function(a, b) log[#log + 1] = 'add' return 2 end, __sub = function(a, b) log[#log + 1] = 'sub' return 3 end})
+local o = {x = {}, y = {}, z = {}}
+for i = 1, 16 do o.x[i] = i ~= 7 o.y[i] = i ~= 9 and i o.z[i] = i end
+for i = 1, 300 do all(o, i % 8 + 1, i % 5 + 1) put(o, i % 8 + 1, i % 5 + 1, i % 3 > 0) end
+for _, o in ipairs{o, {x = row(), y = row(), z = row()}, {x = 'text', y = {1, 2, 3}, z = {}}, {x = {1, 2, 3}, z = {1}}, {x = {true, true}, y = {4, 5, 6}, z = 7}} do
+  for _, a in ipairs{1, 2, 2.0, 1.5, '1', -3, place} do
+    for _, b in ipairs{1, 3, 0.5, '2'} do
+      log = {}
+      local fine, got = pcall(all, o, a, b)
+      local wrote, back = pcall(put, o, a, b, true)
+      say(fine, fine and tostring(shown(got)), wrote, wrote and tostring(shown(back)), table.concat(log, ' '))
+    end
+  end
 end
