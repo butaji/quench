@@ -243,7 +243,9 @@
 ;; Written out: where both ways to the slots meet, x86-64 needs an instruction more in the usual one to say where they are.
 (def (lua-index-at (t val) site) val
   (let (word (load8 site 8))
-    (if (and (object-word? t) (= (load8 t 8) word))
+    (if (and (not JS) (= (facts-say F-OUTSIDE (val site) t) 1))
+        (if (stands-outside? t word) (slot-met t (int (known-as K-SLOTS (loadv t FIRST-SLOT))) site) (index-behind t site))
+      (and (object-word? t) (= (load8 t 8) word))
         (if (same-says-in? word) (slot-met t (int (known-as K-TABLE t)) site)
           (do (seldom word) (= (load1 t 0) K-TABLE)) (slot-met t (int (known-as K-SLOTS (loadv t FIRST-SLOT))) site)
           (index-behind t site))
