@@ -1680,6 +1680,7 @@
 (def (source t i) (row-at (fn-rows (act-fn t)) i))
 (def (source-kind t r) (if (= r NONE) INT (fact-kind (+ (fn-facts (act-fn t)) (* r FACT)))))
 (def (source-last t r) (fact-last (+ (fn-facts (act-fn t)) (* r FACT))))
+(def (function-number? n) (and (>= n FIRST-OWN) (u< n (made))))
 
 (room LIMIT 8)
 (room TOO-MANY 8)
@@ -1700,9 +1701,11 @@
         7 (arrive (load8 (left-loop t (row-place r)) 24))
         ;; Its rows may have been mixed before, so what was known in them then is said again.
         8 (let (x (value-of t a)) (let (s (what-born (act-fn t) (value-of t 0))) (deliver (load8 t 16) (holding x s (> s 0)))))
-        10 (let (f (written-as (value-of t a) INT))
-             (if (and (< (load8 t 40) 0) (not (and (known f) (member? (lo f))))) (check-target t f))
-             (if (known f) (called t i r (lo f) to end)
+        10 (let (f (written-as (value-of t a) INT) k (known f) g (lo f))
+             (if (and k (not (function-number? g))) (wrong "call outside the function table\n"))
+             (if (and (< (load8 t 40) 0) k) (ensure-fn-num g))
+             (if (and (< (load8 t 40) 0) (not (and k (member? g)))) (check-target t f))
+             (if k (called t i r g to end)
                (do (forget-all) (put-call t i r 10 f) (walk t (behind i r) to end))))
         15 (do (put 15 0 (written-as (value-of t a) INT) 0) 0)
         (if (callee r) (called t i r (callee r) to end) (do (step t r op a b) (walk t (+ i 1) to end)))))))
@@ -2150,7 +2153,6 @@
 ;; A computed call in a virtual frame must come from its current instruction.
 ;; The cursor is the same static argument that justifies recursive unfolding.
 (def (check-target t target)
-  (ensure-fn-num target)
   (let (p (bound-to t) pc (value-of t 0) r (pointer (lo pc)))
     (ensure-fn-ptr p)
     (if (not (and (u< (- p (fn FIRST-OWN)) (- (fn (made)) (fn FIRST-OWN))) (= (& p (- FN 1)) 0)
