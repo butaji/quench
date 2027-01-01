@@ -40,7 +40,8 @@
   (if (int? x) x
     (let (n (js-float x) b (floor n))
       (num-val (if (f<= 0.5 (f- n b)) (if (f= b -1.0) (fneg 0.0) (f+ b 1.0)) b)))))
-(def (js-pow (f val) (self val) (a val) (b val)) val (lua-pow (js-number a) (js-number b)))
+(def (js-power (f val) (a val) (b val)) val (lua-pow (js-number a) (js-number b)))
+(def (js-pow (f val) (self val) (a val) (b val)) val (js-power f a b))
 
 ;; TEXTS
 (def (js-some (s val) from n) val (known-as K-STR (str-part s from (max 0 n))))
@@ -226,7 +227,8 @@
     (rec go (i 0) (if (< i n) (do (js-put a i (list-at l i)) (go (+ i 1))))) a))
 
 (closed (js-error (f val) (self val) (message val)) val
-  (js-error-object (field-get (js-home f) (js-prototype)) message))
+  (if (and (table? self) (js-comes-from self (loadv ROOTS R-ERROR-PROTO))) (do (if message (raw-set self (name-of "message") (js-text message 0))) self)
+    (js-error-object (field-get (js-home f) (js-prototype)) message)))
 (def (js-error-object (proto val) (message val)) val
   (let (e (js-instance proto (val 0)))
     (if message (raw-set e (name-of "message") (js-text message 0))) e))
@@ -262,7 +264,7 @@
     ("match" js-str-match ALL-ROOT R-REGEXP-PROTO) ("search" js-str-search ALL-ROOT R-REGEXP-PROTO) ("replace" js-str-replace))
   (R-ARRAY-PROTO ("slice" js-slice ALL-ROOT R-ARRAY-PROTO) ("concat" js-concat ALL-ROOT R-ARRAY-PROTO) ("splice" js-splice ALL-ROOT R-ARRAY-PROTO)
     ("push" js-push ALL) ("pop" js-pop) ("shift" js-shift) ("unshift" js-unshift ALL) ("reverse" js-reverse)
-    ("join" js-join) ("toString" js-show-array) ("indexOf" js-find ALL) ("sort" js-sort)))
+    ("@@iterator" js-array-items) ("join" js-join) ("toString" js-show-array) ("indexOf" js-find ALL) ("sort" js-sort)))
 ;; A maker's own properties, with what its objects get.
 (def (js-makes name (p val)) (let (h (new-table)) (do (meta-set h (loadv ROOTS R-FUNCTION-PROTO)) (raw-set h (js-prototype) p) (store8 (global name) 16 h))))
 (closed (js-library)
@@ -282,6 +284,8 @@
     (js-makes "Object" o) (js-makes "RegExp" re)
     (store8 ROOTS R-ARRAY-PROTO (field-get (js-home (global "Array")) (js-prototype)))
     (bind-all (JS-METHODS))
+    (store8 ROOTS R-ARRAY-ITEMS (raw-get (loadv ROOTS R-ARRAY-PROTO) (js-iterator-key)))
+    (let (s (new-table)) (do (raw-set s (name-of "iterator") (js-iterator-key)) (raw-set g (name-of "Symbol") s)))
     (bind-lib (js-home (global "String")) "fromCharCode" js-from-codes ALL 0)
     (raw-set g (name-of "NaN") (num-val (num F-NAN))) (raw-set g (name-of "Infinity") (num-val (num F-INF)))
     (let (m (global "Math"))

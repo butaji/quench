@@ -64,8 +64,8 @@
 (def R-ERROR-PROTO (+ R-NO-MEMORY 8)) (def R-REFERENCE-PROTO (+ R-NO-MEMORY 16))
 (def R-BINDINGS (+ R-NO-MEMORY 24))
 (def R-SYNTAX-PROTO (+ R-NO-MEMORY 32)) (def R-EVAL (+ R-NO-MEMORY 40)) (def R-EVALUATING (+ R-NO-MEMORY 48))
-(def R-TYPE-ERROR-PROTO (+ R-NO-MEMORY 56))
-(def (fixed-roots) (+ R-NO-MEMORY (if JS 64 8)))
+(def R-TYPE-ERROR-PROTO (+ R-NO-MEMORY 56)) (def R-ARRAY-ITEMS (+ R-NO-MEMORY 64))
+(def (fixed-roots) (+ R-NO-MEMORY (if JS 72 8)))
 
 (def (number? (v val)) (or (int? v) (float? v) (boxed? v)))
 (quiet (js-float (v val)) num (if JS (to-num (js-number v)) 0.0))
