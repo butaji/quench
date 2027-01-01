@@ -27,7 +27,6 @@
 (def (astray? (v val)) (form-asked OF-ASTRAY v))
 (def (block-on key) (form-asked key (val 0)))
 ;; The row that is being run, for who has to say where something went wrong. 0 in a finished program: nothing is left of its rows. Asked with 1, also where mix knows it.
-(def OF-ROW -524288)
 (def (row-here) (form-asked OF-ROW (val 0)))
 (def (interpret (f place) at) val
   (run-part (fn-rows f) at f)
@@ -157,8 +156,6 @@
 ;; and the row in front is done again.
 (def NIL-TOO 32768)
 (def (nil-asked-late? ops left) (and (chained? ops left) (or (= (item ops) TWO-IN) (let (then (more-items ops)) (and (chained? then (words-left then)) (or (= (fed ops) FED-A) (waited-for? then (words-left then))))))))
-;; What is held for a chain is asked for nothing by that chain too, if all up to there only reads names and makes fractions.
-(def (held-late? ops left) (and (= (item ops) HOLD) left (let (then (more-items ops)) (held-for-chain? then (words-left then) 0))))
 (def (held-for-chain? ops left behind)
   (and ops left
     (if (= (item ops) TWO-IN) (and behind (chained? ops left))

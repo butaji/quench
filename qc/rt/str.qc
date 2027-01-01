@@ -70,7 +70,6 @@
     (str-join-part a (told F-PART b (val 0)) (facts-say F-PART b (val 1)) (facts-say F-PART b (val 2)))
     (str-join-raw a b)))
 (def (str-byte (s val) i) (load1 (+ (int s) i) BYTES))
-(def GOLDEN-MULTIPLIER 0x9e3779b97f4a7c15)
 (def (scrambled h) (let (x (* (^ h (>> h 32)) GOLDEN-MULTIPLIER)) (^ x (>> x 29))))
 (def (hash-word h word) (scrambled (^ h word)))
 ;; A text without a hash has bit 0 in the word of each layout (rt/table.qc), so that one is nobody else's: no name is looked for in vain because of it.

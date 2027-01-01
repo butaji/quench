@@ -12,6 +12,7 @@ from collections import Counter
 from pathlib import Path
 
 import against
+from instant import DRIVERS, digest, driver_hashes, save
 import lua_programs
 
 ROOT = against.ROOT
@@ -26,28 +27,14 @@ POLICY = "qc/qx/blocks.qc"
 BUDGETS = {"call": "MOST-OPEN", "loop": "MOST-LOOP-ROWS", "ways met": "MOST-ASKING"}
 
 
-def digest(path):
-    h = hashlib.sha256()
-    with path.open("rb") as file:
-        while block := file.read(1 << 20):
-            h.update(block)
-    return h.hexdigest()
-
-
 def compiler_base():
     return improve.fingerprint(ROOT / "target/qx")
-
-
-def save(path, data):
-    temp = path.with_suffix(".tmp")
-    temp.write_text(json.dumps(data, indent=2) + "\n")
-    temp.replace(path)
 
 
 def confirmed(report):
     n = len(report["samples"]["aot"])
     return [name for name, m in report["metrics"].items()
-            if n >= 5 and m["status"] == "miss" and m["pairs_met"] * 5 <= n]
+            if m["status"] == "miss" and against.supported(n - m["pairs_met"], n)]
 
 
 def proposals(text, counts, misses):
@@ -108,8 +95,7 @@ def discard(tree):
 
 
 def baseline(args, case):
-    return dict(compiler=compiler_base(), quench=digest(args.quench),
-                printer=digest(args.printer), source=digest(case / "program.lua"),
+    return dict(compiler=compiler_base(), **driver_hashes(args), source=digest(case / "program.lua"),
                 report=digest(case / "times.json"), aot=digest(case / "aot"), clang=digest(case / "clang"))
 
 
@@ -142,7 +128,7 @@ def prepare(args, case, seed, cpu, report, tree, misses):
         previous = json.loads((base / "state.json").read_text())
         if (previous["status"] != "accepted" or digest(base / POLICY) != previous["policy"]
                 or previous["inputs"]["compiler"] != compiler_base()
-                or any(previous["drivers"][key] != report["sha256"][key] for key in ("quench", "printer"))):
+                or any(previous["drivers"][key] != report["sha256"][key] for key in DRIVERS)):
             raise ValueError("parent trial changed")
     choices = list(proposals((base / POLICY).read_text(), counts, misses))
     if not choices:
@@ -185,10 +171,11 @@ def replay(args, images, tree, state, name, holdout=False):
     source = Path(state["source"])
     if holdout:
         # Independent input from the same generator, with a bounded source size.
-        config = (state["seed"] ^ 0x5A5A, "apps", "XS", "XS", args.generator, "auto")
+        seed = state["seed"] ^ 0x5A5A
+        spec = lua_programs.coverage(seed, "apps", "XS", "XS", args.generator)
         source = tree / "holdout.lua"
-        source.write_text(lua_programs.program(*config))
-        rounds = lua_programs.recommended_rounds(*config)
+        source.write_text(lua_programs.render(seed, spec))
+        rounds = lua_programs.rounds_for(spec)
         for label, driver in (("aot", args.quench), ("candidate", tree / "target/quench")):
             images[label] = tree / f"holdout-{label}"
             against.run(driver, "aot", source, images[label])
@@ -208,7 +195,7 @@ def replay(args, images, tree, state, name, holdout=False):
         if "updated_llvm" in samples:
             # Only the matched pair can establish a win for this policy.
             state["metrics"] = result["candidate"]
-            remaining = [k for k, m in state["metrics"].items() if m["status"] != "pass"]
+            remaining = against.unmet(state["metrics"])
             if remaining and not reason:
                 reason = "unconfirmed targets against matching LLVM: " + ", ".join(remaining)
             guard, regression = gate({"aot": samples["clang"], "candidate": llvm}, rounds, [])
@@ -262,14 +249,9 @@ def advance(args, case, tree, state):
     elif phase == "emit":
         against.run(printer, "aot-llvm", case / "program.lua", tree / "program.ll")
         return "optimize"
-    elif phase == "optimize":
-        against.run(args.clang, *against.FLAGS, "-emit-llvm", "-c", tree / "program.ll",
-                    "-o", tree / "program.bc")
-        return "link"
-    elif phase == "link":
-        against.run(args.clang, *against.FLAGS, "-Xclang", "-disable-llvm-passes",
-                    tree / "program.bc", "-lm", "-o", tree / "clang")
-        return "confirm"
+    elif phase in ("optimize", "link"):
+        against.run(*against.clang_steps(args.clang, tree / "program.ll", tree / "clang")[phase])
+        return "link" if phase == "optimize" else "confirm"
     elif phase == "confirm":
         images["updated_llvm"] = tree / "clang"
         reason = replay(args, images, tree, state, phase)
@@ -302,7 +284,7 @@ def attempt(args, case, seed, cpu, deadline):
         inputs = baseline(args, case)
         if getattr(args, "compiler_base", inputs["compiler"]) != inputs["compiler"]:
             raise ValueError("compiler sources changed since session began")
-        for label in ("quench", "printer", "source"):
+        for label in (*DRIVERS, "source"):
             if inputs[label] != report["sha256"][label]:
                 raise ValueError(f"stale {label}")
         if report["seed"] != seed:

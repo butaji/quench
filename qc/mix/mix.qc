@@ -104,7 +104,7 @@
 (room EQUAL EQUAL-BYTES)
 (room EQUAL-START 8)
 (def (equal-place op a b)
-  (let (hash (* (^ (+ (<< op 32) (<< b 16)) a) 0x9e3779b97f4a7c15) first (^ hash (>>> hash 32)))
+  (let (hash (* (^ (+ (<< op 32) (<< b 16)) a) GOLDEN-MULTIPLIER) first (^ hash (>>> hash 32)))
     (rec go (size (load8 EQUAL-START 0) h first i first tries 4)
       (let (p (+ (- EQUAL 4096) (+ size (& (<< i 3) (- size 8)))) r (load8 p 0))
         (if (or (= r 0) (let (m (made-entry (- r 1))) (and (= (load4 m 0) op) (= (load8 m 8) a) (= (load8 m 16) b)))) p
@@ -121,7 +121,7 @@
   (let (p (equal-place 0 v k))
     (if (load8 p 0) (- (load8 p 0) 1)
       ;; Another constant that is still there keeps its place: this one looks further. One that is pushed out is made again, and then two equal values look different.
-      (rec go (i (>> (* (+ v k) 0x9e3779b97f4a7c15) 54) tries 256)
+      (rec go (i (>> (* (+ v k) GOLDEN-MULTIPLIER) 54) tries 256)
         (let (at (+ CONSTANTS (<< (& i 1023) 1)) had (- (load2 at 0) 1) mine (and (load8 BOUND 0) (constant-is? had v k)))
           (if (and tries (not mine) (load8 BOUND 0) (>= had 0) (< had (load8 REGISTERS 0)) (= (made-op had) 0)) (go (+ i 1) (- tries 1))
             (let (r (if mine had (new-const v k))) (do (store2 at 0 (+ r 1)) (note! p (+ r 1)) r))))))))
@@ -2535,7 +2535,7 @@
 ;; known there only gets less. Identify the path by row number, callee and binding. Addresses vary between runs and change which entries collide.
 (def MANY-CLOSED 512)
 (room KEPT-CLOSED (* MANY-CLOSED 8))
-(def (mingled a b) (let (x (* (^ a b) 0x9e3779b97f4a7c15)) (^ x (>> x 32))))
+(def (mingled a b) (let (x (* (^ a b) GOLDEN-MULTIPLIER)) (^ x (>> x 32))))
 (def (call-key t i g) (mingled (+ (load8 t 56) (<< (load8 GENERAL 0) 24)) (+ (<< g 32) i)))
 ;; One that is forgotten is tried again, with all that it tries in turn: a small program took 25 s to build when two shared a place. So each has eight places.
 (def (closed-at key)
@@ -2762,17 +2762,18 @@
 ;; With no destination the walk ends at its result facts.
 (given REPLACED 8)       ; where the rows lie that nobody needs once this walk is over: its own take their place
 (given UNREAD-ARGS 65536)
-(def (strip-unread-args)
+(def (strip-unread-in rows count self-n self-alt own-mask)
   (rec go (i 0)
-    (if (< i (rows))
-      (let (r (row i))
+    (if (< i count)
+      (let (r (row-at rows i))
         (if (and (= (row-op r) 9) (not (gets-code? (fn (row-a r)))))
-          (let (mask (load1 UNREAD-ARGS (row-a r)))
+          (let (mask (if (and self-n (or (= (row-a r) self-n) (= (row-a r) self-alt))) own-mask (load1 UNREAD-ARGS (row-a r))))
             (if mask
               (rec each (k 0)
                 (if (< k (min (row-b r) 8))
-                  (do (if (& mask (<< 1 k)) (store2 (row (+ i 1 (/ k 3))) (case (% k 3) 0 2 1 4 6) NONE)) (each (+ k 1))))))))
+                  (do (if (& mask (<< 1 k)) (store2 (row-at rows (+ i 1 (/ k 3))) (case (% k 3) 0 2 1 4 6) NONE)) (each (+ k 1))))))))
         (go (+ i (row-width r)))))))
+(def (strip-unread-args) (strip-unread-in (row 0) (rows) 0 0 0))
 (def (residual f out bound value) result
   (store8 LEAVER 8 0)
   (clear-bytes CONSTANTS 2048) (store8 EQUAL-START 0 (min 32768 (>> (most-done) 4)))
@@ -3082,6 +3083,23 @@
 (def (fbget base i) (load1 (pointer (+ base i)) 0))
 (def (fbset base i v) (store1 (pointer (+ base i)) 0 v))
 (closed (float-ban x ok) (fbset ok x 0))
+(def (float-move-step r ok seen)
+  (let (d (row-d r) a (row-a r))
+    (if seen
+      (let (sd (or (= (kind d) NUM) (fbget seen d)) sa (or (= (kind a) NUM) (fbget seen a))
+            nd (and (fbget ok d) (= (fbget seen d) 0) sa) na (and (fbget ok a) (= (fbget seen a) 0) sd))
+        (do (if nd (fbset seen d 1)) (if na (fbset seen a 1)) (or nd na)))
+      (let (od (fbget ok d) oa (fbget ok a)
+            bd (and od (!= (kind a) NUM) (= oa 0)) ba (and oa (!= (kind d) NUM) (= od 0)))
+        (do (if bd (fbset ok d 0)) (if ba (fbset ok a 0)) (or bd ba))))))
+(def (float-prop n ok seen clear-on-lim nregs)
+  (rec prop (round 0)
+    (let (changed
+          (rec go (i 0 ch 0)
+            (if (>= i n) ch
+              (let (r (row i) op (row-op r))
+                (go (+ i 1) (if (or (= op 1) (= op 54)) (or ch (float-move-step r ok seen)) ch))))))
+      (if changed (if (< round 8) (prop (+ round 1)) (if clear-on-lim (clear-bytes (pointer ok) nregs)))))))
 (closed (float-moves params)
   (let (n (rows) nregs (load8 REGISTERS 0) mark (load8 SPACE-AT 0))
     (if (= nregs 0) 0
@@ -3109,37 +3127,8 @@
                   (p1 (+ i 1))))))
           (if (rec any-ok (r params) (if (>= r nregs) 0 (fbget ok r) 1 (any-ok (+ r 1))))
             (do
-              (rec p2 (round 0)
-                (let (changed
-                      (rec go (i 0 ch 0)
-                        (if (>= i n) ch
-                          (let (r (row i) op (row-op r))
-                            (if (or (= op 1) (= op 54))
-                              (let (d (row-d r) a (row-a r) od (fbget ok d) oa (fbget ok a)
-                                    bd (and od (!= (kind a) NUM) (= oa 0))
-                                    ba (and oa (!= (kind d) NUM) (= od 0)))
-                                (do (if bd (fbset ok d 0))
-                                    (if ba (fbset ok a 0))
-                                    (go (+ i 1) (or ch bd ba))))
-                              (go (+ i 1) ch))))))
-                  ;; A disqualifying use may still be travelling along a chain of copies.
-                  (if changed (if (< round 8) (p2 (+ round 1)) (clear-bytes (pointer ok) nregs)))))
-              (rec p3 (round 0)
-                (let (changed
-                      (rec go (i 0 ch 0)
-                        (if (>= i n) ch
-                          (let (r (row i) op (row-op r))
-                            (if (or (= op 1) (= op 54))
-                              (let (d (row-d r) a (row-a r)
-                                    sd (or (= (kind d) NUM) (fbget seen d))
-                                    sa (or (= (kind a) NUM) (fbget seen a))
-                                    nd (and (fbget ok d) (= (fbget seen d) 0) sa)
-                                    na (and (fbget ok a) (= (fbget seen a) 0) sd))
-                                (do (if nd (fbset seen d 1))
-                                    (if na (fbset seen a 1))
-                                    (go (+ i 1) (or ch nd na))))
-                              (go (+ i 1) ch))))))
-                  (if (and changed (< round 8)) (p3 (+ round 1)))))
+              (float-prop n ok 0 1 nregs)
+              (float-prop n ok seen 0 nregs)
               (rec p4 (r 0)
                 (if (< r nregs)
                   (do (if (and (fbget ok r) (fbget seen r)) (kind! r NUM))

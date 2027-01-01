@@ -9,6 +9,7 @@
 (def HALF (<< 1 47))        ; the word of a whole number at hand is the number less this
 (def NUMBERS-FROM (+ HALF (<< 1 31)))   ; what row 57 holds is its word and this
 (def T-MANY 0xfffd)        ; the upper 16 bits of a value: 0 and this one stand before an address that the collector moves
+(def GOLDEN-MULTIPLIER 0x9e3779b97f4a7c15)
 (def (row-op (r place)) (load2 r 0))
 (def (row-d (r place)) (load2 r 2))
 (def (row-a (r place)) (load2 r 4))

@@ -1316,6 +1316,8 @@
       (and JS (= g js-passed)) (do (put-in-list (seen-what x) FIRST-ITEM (argument t i 1)) (join-value! p x))
       (and JS (= g js-given)) (join-given! p x (argument t i 1))
       (and JS (= g js-number)) (if (and (number-seen? x) (or (formed x) (> (lo x) 0) (< (hi x) 0))) (join-value! p x) (join! p LOWEST HIGHEST (if (and (number-seen? x) (not (fractional? (seen-what x)))) SOME-FORM MIXED-FORM)))   ; a number, also of nothing and of a text
+      (and JS (= g js-constructor))
+        (do (asks-behind R-TYPE-ERROR-PROTO) (join! (fact-place OPEN THROWN) 0 BELOW-TAG K-TABLE) (join-value! p x))
       (and JS (= g js-raise)) (do (join-value! (fact-place OPEN THROWN) x) (join-any! p))
       (and JS (= g js-result)) (do (if (not (and (known x) (= (lo x) 0))) (join-value! p x)) (join-value! p (argument t i 1)))
       (and JS (= g lua-band)

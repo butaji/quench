@@ -1,0 +1,10 @@
+25 3 4
+10
+36
+720
+54 undefined undefined
+true true
+5
+15
+undefined object true
+true 1 0

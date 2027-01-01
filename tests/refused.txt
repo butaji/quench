@@ -34,3 +34,12 @@ return;
 if (true) { return 1; }
 try { return 1; } finally {}
 try {} catch (e) { return; } finally {}
+var fn = (x,x) => x;
+var fn = (a,b,,) => 0;
+var fn = (a+b) => a;
+var fn = x /* */ => x;
+var fn = (x) /* */ => x;
+var fn = 0 + x => x;
+var fn = (this) => this;
+var fn = (arguments) => { 'use strict'; };
+"use strict"; var f = eval => 1;
