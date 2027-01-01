@@ -325,6 +325,11 @@
 ;; There they go at the next collection.
 (rare (compiler-away) (if (<= (- (load8 HEAP 8) (load8 HEAP 96)) WHOLE-FROM) (its-pages-away) 0))
 (def (its-pages-away) (sys 28 (load8 (fn 1) 48) (load4 (fn 1) 56) 4))
+;; What compiles needs much for itself. Where the last collection copied a large heap from, and where the next one copies it to, nothing stands: that goes back first.
+(rare (rest-away)
+  (let (at (load8 HEAP 40) end (load8 HEAP 8) made (load8 HEAP 96))
+    (if (and at (> (- end made) WHOLE-FROM))
+      (do (emptied at (min made (load8 HEAP 56))) (emptied (max end (load8 HEAP 64)) (+ at (* SPACES (space-size))))))))
 ;; What the parser, mix and the printer wrote for themselves (core/write.qc, TURNS) is read by nobody once they are done. Beside a large heap it goes back then.
 (def (turn-away from size) (sys 28 from size 4))
 (rare (turns-away)
