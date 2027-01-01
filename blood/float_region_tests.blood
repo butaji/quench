@@ -89,3 +89,29 @@ test "each receiver and field resolves once across read modify write" {
     assert out.contains(".values.read(s2_42)")
     assert out.contains(".values.store(s2_42,")
 }
+
+test "a pure unary target is proved once for two calls and keeps a slow path" {
+    provide { Native, std.Unsafe } {
+        for js in [false,true] {
+            let src = if js {
+                "function f(g,a){var x=a.x*a.x+a.y*a.y;var y=g(x);var z=g(y);return z;}print(f(Math.sqrt,{x:3.0,y:4.0})>2);"
+            } else {
+                "local function f(g,a) local x=a.x*a.x+a.y*a.y local y=g(x) local z=g(y) return z end print(f(math.sqrt,{x=3.0,y=4.0})>2)"
+            }
+            let out = print_run(compile(src.clone(),js)?)
+            assert out.split("real_function(").len() == 2
+            assert out.split(".compute(d").len() == 3
+            assert out.contains("call_value(")
+            assert evaluate(src,js,false)? == "true\n"
+        }
+    }
+}
+
+test "unary host recognition respects language and result representation" {
+    assert real_function("sqrt",true) == .Some(.Sqrt)
+    assert real_function("math.sqrt",false) == .Some(.Sqrt)
+    assert real_function("sqrt",false) == .None
+    assert real_function("math.floor",false) == .None
+    assert real_function("math.random",false) == .None
+    assert real_function("log",true) == .Some(.Ln)
+}

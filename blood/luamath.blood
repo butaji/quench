@@ -55,22 +55,42 @@ fn VM.math_log(m: VM,x: f64,base: V) -> f64 fails { Fault } {
     std.f64.ln(x)/std.f64.ln(b)
 }
 
+// Only total, effect-free operations on one proven double may cross a
+// numeric region. The interpreter and specializer use the same domain.
+@derive(Copy,Eq)
+enum RealFunction { Sqrt, Sin, Cos, Tan, Asin, Acos, Exp, Ln }
+
+fn real_function(name: str,js: bool) -> Option<RealFunction> {
+    if js {
+        return match name { "sqrt" => .Some(.Sqrt), "log" => .Some(.Ln), _ => .None }
+    }
+    match name {
+        "math.sqrt" => .Some(.Sqrt), "math.sin" => .Some(.Sin), "math.cos" => .Some(.Cos),
+        "math.tan" => .Some(.Tan), "math.asin" => .Some(.Asin), "math.acos" => .Some(.Acos),
+        "math.exp" => .Some(.Exp), _ => .None
+    }
+}
+
+fn RealFunction.compute(f: RealFunction,x: f64) -> f64 {
+    match f {
+        .Sqrt => std.f64.sqrt(x), .Sin => std.f64.sin(x), .Cos => std.f64.cos(x),
+        .Tan => std.f64.tan(x), .Asin => std.f64.asin(x), .Acos => std.f64.acos(x),
+        .Exp => std.f64.exp(x), .Ln => std.f64.ln(x)
+    }
+}
+
 fn VM.math_float(m: VM,id: u64,x: f64,b: V) -> V fails { Fault } {
     match m.pool.text(id) {
         "math.floor" => integral_result(std.f64.floor(x)),
         "math.ceil" => integral_result(std.f64.ceil(x)),
-        "math.sin" => real(std.f64.sin(x)),
-        "math.cos" => real(std.f64.cos(x)),
-        "math.tan" => real(std.f64.tan(x)),
-        "math.asin" => real(std.f64.asin(x)),
-        "math.acos" => real(std.f64.acos(x)),
         "math.atan" => real(std.f64.atan2(x,if b == .Nil { 1.0 } else { m.lua_float(b)? })),
         "math.deg" => real(x*(180.0/std.f64.PI)),
         "math.rad" => real(x*(std.f64.PI/180.0)),
-        "math.sqrt" => real(std.f64.sqrt(x)),
-        "math.exp" => real(std.f64.exp(x)),
         "math.log" => real(m.math_log(x,b)?),
-        _ => fail Fault { message: "unknown math function" }
+        _ => {
+            let .Some(f) = real_function(m.pool.text(id),false) else { fail Fault { message: "unknown math function" } }
+            real(f.compute(x))
+        }
     }
 }
 

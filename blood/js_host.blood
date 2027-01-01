@@ -41,8 +41,6 @@ fn VM.js_host(mut m: VM, id: u64, base: u64, count: u64) -> V fails { Fault } {
         "parseInt" => parse_integer(render(m.pool,a,m.js),b)?,
         "max" => real(std.f64.max(as_float(a)?,as_float(b)?)),
         "floor" => real(std.f64.floor(as_float(a)?)),
-        "sqrt" => real(std.f64.sqrt(as_float(a)?)),
-        "log" => real(std.f64.ln(as_float(a)?)),
         "pow" => real(std.f64.pow(as_float(a)?,as_float(b)?)),
         "toFixed" | "toPrecision" => {
             let x = as_float(receiver)?
@@ -53,7 +51,12 @@ fn VM.js_host(mut m: VM, id: u64, base: u64, count: u64) -> V fails { Fault } {
             let rounded = std.f64.round(x*scale)/scale
             intern(mut m.pool,"$rounded")
         },
-        _ => fail Fault { message: "unsupported host call ${m.pool.text(id)}" }
+        _ => {
+            let .Some(f) = real_function(m.pool.text(id),true) else {
+                fail Fault { message: "unsupported host call ${m.pool.text(id)}" }
+            }
+            real(f.compute(as_float(a)?))
+        }
     }
 }
 

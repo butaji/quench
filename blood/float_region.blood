@@ -13,6 +13,12 @@ fn float_end(p: Program,starts: Vec<Entry>,start: u64) -> u64 {
             let .Value(_,target) = p.traces[id].plan else { break }
             if !(target is .Local(_) | .Stack) { break }
         }
+        if depth == 0 && end > start && real_call(p,i) is .Some(c) {
+            if !straight(starts,i,c.next-i) || starts[c.next] == .Resume { break }
+            i = c.next
+            end = i
+            continue
+        }
         match p.original(i) {
             .Load(s) if s.depth == 0 => depth += 1,
             .Named(s,_) if s.depth == 0 => { depth += 1; evidence = true },
@@ -36,9 +42,10 @@ enum Place { Local(u64), Field(u64,u64), Temp(u64) }
 
 // The block limit also bounds the number of distinct inputs and versions.
 @derive(Copy, Eq)
-enum DoubleNode { Input(Place), Bits(u64), Apply(Binary,u64,u64) }
+enum DoubleNode { Input(Place), Bits(u64), Apply(Binary,u64,u64), Invoke(u64,u64) }
 
 struct DoublePlan {
+    targets: Vec<Slot> = []
     objects: Vec<u64> = []
     js: bool = false
     distinct: Vec<(u64,u64)> = []
@@ -77,6 +84,7 @@ fn DoublePlan.live(p: DoublePlan) -> Vec<bool> {
     let i = p.nodes.len()
     while i > 0 {
         i -= 1
+        if live[i] && p.nodes[i] is .Invoke(_,a) { live[a] = true }
         if live[i] && p.nodes[i] is .Apply(_,a,b) { live[a] = true; live[b] = true }
     }
     live
@@ -132,17 +140,55 @@ fn FloatRegion.bind(mut r: FloatRegion,op: Op) fails { Unsupported } {
                 if r.version(.Field(n,k)).is_none() { fail Unsupported {} }
                 Place.Field(n,k)
             }
-            r.values.push((dest,value))
-            if !r.writes.contains(dest) { r.writes.push(dest) }
+            r.write(dest,value)
         },
         _ => fail Unsupported {}
     }
 }
 
+@derive(Copy)
+struct RealCall { target: Slot, input: u64, output: u64, next: u64 }
+
+// Keep the language's receiver convention in the normalized input. The
+// residual sees just the target, argument and destination.
+fn real_call(p: Program,i: u64) -> Option<RealCall> {
+    let argc: u64 = if p.js { 2 } else { 1 }
+    let last = i+argc+1
+    if last >= p.code.len() { return .None }
+    let .Load(target) = p.code[i] else { return .None }
+    if p.js && !(p.code[i+1] is .Push(.Nil)) { return .None }
+    let .Load(s) = p.code[last-1] else { return .None }
+    let .Call(n,.Local(dest)) = p.code[last] else { return .None }
+    if n != argc || s.depth != 0 { return .None }
+    .Some(RealCall { target,input: s.index,output: dest,next: last+1 })
+}
+
+fn FloatRegion.invoke(mut r: FloatRegion,c: RealCall) fails { Unsupported } {
+    if c.target.depth == 0 && r.version(.Local(c.target.index)).is_some() { fail Unsupported {} }
+    if r.plan.objects.contains(c.output) { fail Unsupported {} }
+    let .Some(arg) = r.version(.Local(c.input)) else { fail Unsupported {} }
+    let id: u64 = 0
+    while id < r.plan.targets.len() && r.plan.targets[id] != c.target { id += 1 }
+    if id == r.plan.targets.len() { r.plan.targets.push(c.target) }
+    let value = r.plan.intern(.Invoke(id,arg))
+    r.write(.Local(c.output),value)
+}
+
+fn FloatRegion.write(mut r: FloatRegion,dest: Place,value: u64) {
+    r.values.push((dest,value))
+    if !r.writes.contains(dest) { r.writes.push(dest) }
+}
+
 fn double_plan(p: Program,start: u64,end: u64) -> DoublePlan fails { Unsupported } {
     let r = FloatRegion {}
     r.plan.js = p.js
-    for i in start..end { r.bind(p.original(i))? }
+    let i = start
+    while i < end {
+        if r.stack.is_empty() && real_call(p,i) is .Some(c) && c.next <= end {
+            r.invoke(c)?
+            i = c.next
+        } else { r.bind(p.original(i))?; i += 1 }
+    }
     if !r.stack.is_empty() { fail Unsupported {} }
     let touched = Vec.new<u64>()
     for dest in r.writes {

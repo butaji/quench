@@ -2,8 +2,19 @@ namespace quench
 
 // A packed cell cannot hold a float. Resolve each expanded receiver once.
 // No guest calls or layout mutations intervene between proofs and writeback.
+fn DoublePlan.targets_source(p: DoublePlan,mut out: str) {
+    if p.targets.is_empty() { return }
+    out.push("if !m.calls.is_empty() || !m.joins.is_empty() { return false }\n")
+    for i in 0..p.targets.len() {
+        let target = location(p.targets[i])
+        out.push("let .Host(h$i) = $target else { return false }\n")
+        out.push("let .Some(f$i) = real_function(m.pool.text(h$i),${p.js}) else { return false }\n")
+    }
+}
+
 fn DoublePlan.source(p: DoublePlan,start: u64) -> str fails { Unsupported } {
     let out = "fn doubles$start(mut m: VM,frame: u64) -> bool {\n"
+    p.targets_source(mut out)
     for n in p.objects {
         out.push("let .Obj(o$n) = m.frames[frame].locals[$n] else { return false }\n")
         out.push("let .Full(p$n) = m.heap.cell(o$n) else { return false }\n")
@@ -25,6 +36,7 @@ fn DoublePlan.source(p: DoublePlan,start: u64) -> str fails { Unsupported } {
         match p.nodes[i] {
             .Bits(bits) => out.push("let d$i = std.f64.from_bits($bits)\n"),
             .Input(_) => out.push("let d$i = std.f64.from_bits(b$i)\n"),
+            .Invoke(id,a) => out.push("let d$i = f$id.compute(d$a)\n"),
             .Apply(op,a,b) => {
                 let symbol = arithmetic_symbol(op)?
                 out.push("let d$i = d$a $symbol d$b\n")
