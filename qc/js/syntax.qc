@@ -248,7 +248,6 @@
 ;; A global can be present even when its value is undefined. Only names
 ;; without a slot yet need a run-time check. A bare reference under typeof
 ;; asks for its value without raising a ReferenceError.
-(def X-UNBOUND 9)
 (def (js-variable (x val))
   (variable x)
   (if (and (= (e-kind) X-INDEX) (not (field-slot (loadv ROOTS R-GLOBALS) x)))

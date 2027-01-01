@@ -23,7 +23,7 @@
 (room GIVEN-UP 8)         ; the program can ask for any name, since it goes through a table or loads texts
 (room NEEDED-BLOCKS 8)
 (def (need-block key) (store8 NEEDED-BLOCKS 0 (| (load8 NEEDED-BLOCKS 0) (- 0 key))))
-(def (loads-code? f) (case f (js-eval js-direct lib-load lib-loadfile lib-dofile lib-require) 1 0))
+(def (loads-code? f) (or (and JS (case f (js-eval js-direct) 1 0)) (case f (lib-load lib-loadfile lib-dofile lib-require) 1 0)))
 (def (loader-or-searcher? f) (or (loads-code? f) (case f (lib-from-preload lib-from-file) 1 0)))
 (def (any-name? f)
   (if (or (loader-or-searcher? f) (= f lib-next) (= f lib-pairs)) (store8 GIVEN-UP 0 1)

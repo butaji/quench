@@ -87,7 +87,7 @@
             (= (load1 p 0) delim) p
             (go1 (+ p 1))))))))
 (def (scan-stop? p end delim lines escaped wide)
-  (let (c (load1 p 0)) (or (= c delim) (and lines (eol? c)) (and escaped (= c 92)) (and wide (js-separator? p end)))))
+  (let (c (load1 p 0)) (or (= c delim) (and lines (eol? c)) (and escaped (= c 92)) (and JS wide (js-separator? p end)))))
 ;; Unicode line separators stop JS comments, but may occur literally inside a quoted string.
 (def (scan-text p end delim lines escaped) (scan-bytes p end delim lines escaped (and JS lines (not escaped))))
 (def (scan-bytes p end delim lines escaped wide)

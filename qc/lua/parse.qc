@@ -85,6 +85,7 @@
 (def X-CALL 6)       ; the call at row-of a, whose results stand in reg b
 (def X-MANY 7)       ; a list or one value in reg a, b: it's from a call
 (def X-PAREN 8)      ; (e): a value, not a variable, so it can't be assigned to
+(def X-UNBOUND 9)    ; JavaScript global reference requiring a name check
 
 (def (into to) (if (< to 0) (reg) to))
 (rare (emit-op op a b to) (let (d (into to)) (emit op d a b) d))
