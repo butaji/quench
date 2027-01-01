@@ -817,7 +817,7 @@
     (let (to (goal d RAX) p (find-place a RAX to 0 0) r (fixed-reg (- 0 (constant-of b)))
           code (| (if (= op 24) 0xcb000000 0x8b000000) (<< r 16)))
       (ins code to p 0) (ready a p RAX))
-    (and (u< (- op 24) 2) (fixed b) (relocating) (address-of-word (- 0 (constant-of b))))
+    (address-off? op b)
     (let (to (goal d RAX) p (find-place a RAX to (bit RDX) 0))
       (ins (if (= op 24) 0xcb000000 0x8b000000) to p RDX)
       (load-word RDX (- 0 (constant-of b)))
