@@ -53,7 +53,8 @@
         (if then then (- -4 (/ (- (end-of next f) (fn-rows f)) ROW))))
     exit))
 (late (ways pc f at yes) (met pc f at (if yes (way pc f at 1) (way pc f at 0))))
-(def (ways-of pc f at op (x val) (y val) (z val))
+;; What its two ways answer meets where it ends: whoever goes on from there does so once, so qx leaves the call.
+(late (ways-of pc f at op (x val) (y val) (z val))
   (let (next (+ pc ROW)) (met next f at (if (int (put-result op pc at x y z)) (way next f at 1) (way next f at 0)))))
 ;; Values that are read no more go, so that what comes behind doesn't depend on which way was taken. Only mix gains by that. The rows say which.
 ;; Versions share immutable 16-bit register lists. END carries the low 32 bits of their address in its own aligned 4 GiB arena.
