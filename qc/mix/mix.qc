@@ -1678,7 +1678,9 @@
 (def (cell-of (f place) r) (if (u< (- r 1) (- NONE 1)) (let (k (fact-place-in (+ (fn-facts f) (* r FACT)))) (if k (- k 1) r)) r))
 (def (cell-at t k) (+ (load8 t 8) (* 8 k)))
 (def (cell t r) (cell-at t (cell-of (act-fn t) r)))
-(def (now-at t k) (if (= k NONE) (int-const 0) (let (v (load8 (cell-at t k) 0)) (if v (simple (- v 1)) (int-const 0)))))
+(def (in-cell t k) (if (= k NONE) 0 (load8 (cell-at t k) 0)))
+(def (in-short v) (if v (simple (- v 1)) (int-const 0)))
+(def (now-at t k) (in-short (in-cell t k)))
 (def (value-of t r) (now-at t (cell-of (act-fn t) r)))
 (def (put-in-cell t k new) (note! (cell-at t k) (+ new 1)))
 (def (set-value t r new) (put-in-cell t (cell-of (act-fn t) r) new))
@@ -1702,11 +1704,12 @@
 ;; has mixed `steps-within` with each of its functions, and the number of that code stands in front of the rows.
 (def (steps-from t i)
   (let (f (act-fn t) r (row-at (fn-rows f) i))
-    (if (not (u< (- r (load8 MAPPED-ROWS 0)) (load8 MAPPED-ROWS 8))) (row-steps r f t)
+    (if (not (from-qx? r)) (row-steps r f t)
       (not (steps-on? (row-op r))) i
-      (block-begins? r f) (let (n (load8 (fn-rows f) -8)) (do (ensure-fn-num n) (call n t i)))
+      (block-begins? r f) (let (n (load4 (fn-rows f) -8)) (do (ensure-fn-num n) (call n t i)))
       (wrong "the interpreter is read where qx has mixed nothing\n"))))
 (room BY-PLACE 8)   ; 1: an act is opened for the places that it gets, and for no number
+(def (from-qx? r) (u< (- r (load8 MAPPED-ROWS 0)) (load8 MAPPED-ROWS 8)))
 (def (steps-on? op) (or (< op 2) (= op 11) (loads op) (stores op) (two op) (one op)))
 ;; Mix comes to a row from elsewhere only if the one in front decides where it goes on, or says what such a one passes on.
 (def (block-begins? (r place) (f place))
@@ -1747,23 +1750,36 @@
 ;; It is there, so its first two words can be loaded.
 (def (there? x) (and (object? x) (> (lo x) 0)))
 ;; Register x holds object s, if s says one. Rows that will be mixed again say so, once where a program is bound: it moves to itself, with s behind it.
-(def IS-THERE 256)      ; said with the kind: it isn't nil
+(def IS-THERE 32)       ; said with the kind, which is below it: it isn't nil
+;; Who it is goes behind these as a number of TOLD-WHO, where objects are known one by one (APART-OBJ). Those that find no number are said without it.
+(def WHO-FROM 64) (def MOST-WHO 1024)
+(room TOLD-WHO (* 8 MOST-WHO))
+(def (who-said s)
+  (if (or (< s 256) (not (load8 APART-OBJ 0))) 0
+    (rec go (k 1)
+      (let (p (+ TOLD-WHO (* 8 k)))
+        (if (= k MOST-WHO) 0
+          (not (load8 p 0)) (do (store8 p 0 s) (* WHO-FROM k))
+          (= (load8 p 0) s) (* WHO-FROM k) (go (+ k 1)))))))
+(def (who-is b) (let (kind (& b (- IS-THERE 1)) s (load8 (+ TOLD-WHO (* 8 (/ b WHO-FROM))) 0)) (if (and kind (>= b WHO-FROM) (load8 APART-OBJ 0)) s kind)))
 (def (holding x s there)
   (if (or (not s) (formed x) (known x)) x
-    (let (new (and (>= (being x) 0) (= (& (being x) 255) 0)) f (load8 APART-OBJ 0))
+    (let (new (and (>= (being x) 0) (or (= (& (being x) 255) 0) (and (> s 255) (= (being x) (& s 255))))) f (load8 APART-OBJ 0))
       (do (if there (narrow x 1 BELOW-TAG))
           (if new (being! x s))
           (if (and f (= (made-op x) O-LOADV) (= (made-b x) 32) (call f s -3)) (store4 (made-entry x) 0 SLOTS-LOAD))
           (if (if new (or (load8 FORMS 0) (not (load8 OPENING 0))) (and (load8 FORMS 0) (not (load8 BOUND 0)))) (said x))
           x))))
-(def (said x) (if (& (max (being x) 0) 255) (put 1 x x (+ (& (being x) 255) (if (there? x) IS-THERE 0))) 0))
+(def (said x) (if (& (max (being x) 0) 255) (put 1 x x (+ (& (being x) 255) (if (there? x) IS-THERE 0) (who-said (being x)))) 0))
+;; It has become known which one x is: the rows say that too.
+(def (told! x s) (if (!= (being x) s) (do (being! x s) (if (and (load8 FORMS 0) (> s 255) (not (known x)) (not (formed x))) (said x)))))
 ;; What a row does, once it is known which cells it reads and writes: all in one word, W: operation 8, kind of the result 2, if the element is distinct 1,
 ;; and from bit 16 on 16 each: cell that is written or stored, first cell, and the second one or what else the row says. Each gives the act back, so that one
 ;; that follows another needs nothing kept beside it.
 (def (w-cell w at) (& (>> w at) 0xffff)) (def (w-now t w at) (now-at t (w-cell w at))) (def (w-kind w) (& (>> w 8) 3))
 (def (w-gives t w x) (put-in-cell t (w-cell w 16) x) t)
 (rare (const-step t w v) (w-gives t w (const v (w-kind w))))
-(rare (move-step t w) (w-gives t w (let (b (>> w 48)) (holding (moved (w-now t w 32) (w-kind w)) (& b 255) (& b IS-THERE)))))
+(rare (move-step t w) (w-gives t w (let (b (>> w 48)) (holding (moved (w-now t w 32) (w-kind w)) (who-is b) (& b IS-THERE)))))
 (rare (load-step t w) (w-gives t w (load-with (& w 255) (w-now t w 32) (>> w 48) (& (>> w 10) 1))))
 (rare (store-step t w) (make-store (& w 255) (w-now t w 32) (>> w 48) (w-now t w 16)) t)
 (rare (two-step t w) (w-gives t w (moved (make (& w 255) (w-now t w 32) (w-now t w 48)) (w-kind w))))
@@ -1861,9 +1877,13 @@
           (= d NONE) (go (+ k 1) w)
           NONE)))))
 ;; Every register that is written in rows i..end and read after row BEHIND gets a value in join k.
+;; qx has worked that out for each `if` and `loop` of the interpreter: in front of its rows, behind the number of the one that begins, stand cells and kinds.
+;; The row that ends it says how many and, + 1, where, both numbers of 4 bytes.
 (def (written t i end behind k)
-  (written-in t i end behind k 0)
-  (unmark (join-item k 0) (load8 k 32) 16))
+  (let (rows (fn-rows (act-fn t)) e (row-at rows end) at (if (and (= end behind) (from-qx? rows)) (pool-place e) 0) l (if at (- (+ rows (* 4 at)) (load4 rows -4) 12) 0))
+    (if (and at (u< (- i (load4 l 0)) 2))
+      (rec go (n (row-d e) p (+ l 4)) (if n (do (joins k (cell-at t (load2 p 0)) (load2 p 2)) (go (- n 1) (+ p 4)))))
+      (do (written-in t i end behind k 0) (unmark (join-item k 0) (load8 k 32) 16)))))
 (def (written-in t i end behind k for-loop)
   (let (rows (fn-rows (act-fn t)) stop (row-at rows end))
     (rec go (r (row-at rows i))
@@ -2162,6 +2182,9 @@
 (room RESULT-WHAT 8)
 (def (argument-register t i n) (row-arg (source t i) n))
 (rare (argument t i n) (value-of t (argument-register t i n)))
+;; The arguments of the call that is done now are looked up once: C lists them.
+(def (args-looked-up t i r) (let (n (arity r) c (space (* 8 n))) (rec go (k 0) (if (< k n) (do (store8 (nth c k) 0 (in-cell t (cell-of (act-fn t) (argument-register t i k)))) (go (+ k 1))) c))))
+(def (given-in c k) (in-short (load8 (nth c k) 0)))
 ;; Use the callee's existing facts. For raw rows mark all reads once in the argument slots.
 (def (asked-for r p) (if (< r (load8 p 0)) (store8 (nth p r) 8 1)))
 (def (arguments-read f p n)
@@ -2211,12 +2234,12 @@
       (wrong "call outside the bound program\n"))))
 ;; Word 40 holds the bound register plus one. Its sign marks a virtual frame.
 ;; 0 leaves a call, 1 allows inlining, 2 requires it.
-(def (call-facts t i r f)
+(def (call-facts t c r f)
   (let (bound (load8 t 40) direct (callee r) n (min (arity r) (fn-params f)))
     (rec go (k 0 better 0)
       (if (and direct (< bound 0)) 2
         (or (= k n) (and better (not bound))) better
-        (let (v (argument t i k) p (+ (fn-facts f) (* k FACT)) b (param-range f k))
+        (let (v (given-in c k) p (+ (fn-facts f) (* k FACT)) b (param-range f k))
           (if (and bound (or (= (+ v 1) bound) (slots v) (and direct (known v) (frozen (lo v)) (or (load8 BOUND 0) (not (& (fn-notes f) RARE)))))) 2
             (go (+ k 1) (or better (and (fn-rows f) (fact-uses p) (or (formed v) (< (being v) 0) (> (lo v) (fact-lo b)) (< (hi v) (fact-hi b))))))))))))
 ;; A recursive call can unfold while its static cursor advances inside
@@ -2228,7 +2251,7 @@
 (def (another? previous k x)
   (let (v (value-of previous k) s (being v)) (or (and (known x) (known v) (u< (lo x) (lo v))) (and (= k 0) (> s 0) (> (being x) 0) (!= s (being x))))))
 (def (tells any k x) (known x))
-(def (some-argument t i r p previous) (rec go (k 0) (and (< k (arity r)) (or (call p previous k (argument t i k)) (go (+ k 1))))))
+(def (some-argument c r p previous) (rec go (k 0) (and (< k (arity r)) (or (call p previous k (given-in c k)) (go (+ k 1))))))
 ;; OPENING. Charge the operations left by nested calls. Only a call opened with better facts
 ;; counts as at most one operation in its caller. Mandatory unfolding keeps its full cost.
 ;; A small function that neither loops nor calls is less work opened than called: with time enough it needs no room.
@@ -2306,15 +2329,15 @@
       (= v ASKED-LATER) (let (work (load8 WORK 0) d (put-call t i r 9 g)) (do (store8 WORK 0 work) (store8 ASKED-FORM 0 (+ d 1)) (set-value t (row-d r) d) (walk t (behind i r) to end)))
       (!= v -1) (do (set-value t (row-d r) v) (walk t (behind i r) to end)) (call-made t i r g to end))))
 (closed (call-made t i r g to end)
-  (let (key (call-key t i g) lam (some-argument t i r made-function? 0) entered (enters-bound? t g lam) shift (!= entered 0) f (fn (if entered (load8 RUNS-BOUND 0) g)) last (last-call (act-fn t) i)
+  (let (c (args-looked-up t i r) key (call-key t i g) lam (some-argument c r made-function? 0) entered (enters-bound? t g lam) shift (!= entered 0) f (fn (if entered (load8 RUNS-BOUND 0) g)) last (last-call (act-fn t) i)
         seldom (stays-closed? t g f)
         ;; The facts of one that stays closed are not even read: they lie far from those that are opened.
-        facts (if entered 1 (or (not (fn-facts f)) (and seldom (not (load8 t 40)))) 0 (call-facts t i r f)) static (= facts 2) needed (load8 NEEDED 0) must (and (load8 t 48) (if (load8 BY-PLACE 0) (& (fn-notes f) AT-PLACE) (some-argument t i r tells 0))) previous (if entered 0 (on-the-way t f)))
+        facts (if entered 1 (or (not (fn-facts f)) (and seldom (not (load8 t 40)))) 0 (call-facts t c r f)) static (= facts 2) needed (load8 NEEDED 0) must (and (load8 t 48) (if (load8 BY-PLACE 0) (& (fn-notes f) AT-PLACE) (some-argument c r tells 0))) previous (if entered 0 (on-the-way t f)))
     (if (and last (= f (act-fn t)) (load8 t 32)) (do (self-again t i r) 0)
       (or (not (fn-rows f)) (not (fn-facts f)) (leaves t g 2) seldom (and (load8 BY-PLACE 0) (not (& (fn-notes f) AT-PLACE)))
           (and (not entered) (not (load8 BOUND 0)) (if (load8 OPENING 0) (not (or (part? g) (and (& (load4 f 32) ASKS) (or (not (& (load4 f 32) ASKS-FORM)) (& (fn-notes (act-fn (root t))) FAMILY) (& (load4 (act-fn (root t)) 32) ASKS-FORM))))) (part? g)))
           (and (not static) (not needed) (= (load8 (closed-at key) 0) key))
-          (and previous (not needed) (not (and must (load8 BY-PLACE 0))) (not (if static (and (arity r) (advances previous (argument t i 0))) (some-argument t i r another? previous))))
+          (and previous (not needed) (not (and must (load8 BY-PLACE 0))) (not (if static (and (arity r) (advances previous (given-in c 0))) (some-argument c r another? previous))))
           (and (not entered) (& (fn-notes f) OWNS) (or (& (load4 f 32) FRAMES) (& (fn-notes (act-fn (root t))) LASTS)))
           ;; Initial mixing must not depend on which callees qx has already printed.
           (and (not static) (not needed) (not must) (or (& (fn-notes f) NONTAIL-SELF)
@@ -2335,7 +2358,7 @@
                        stop (apart (if truth APART CARRIED) t next d stop to end)
                        (let (first (space 16) g (space 32) k (join t)) (store8 first 0 mark) (store8 first 8 arrived) (store8 k 72 at) (joins k (cell t d) (if (= (fn-result f) VAL) VAL (source-kind t d))) (store8 g 0 JOIN) (store8 g 8 k) (store8 g 16 (cell t d)) (store8 g 24 (load8 HELD 0)) g))
               inner (space 64) cells (space (* 8 n)))
-          (rec go (k 0) (if (< k n) (do (store8 (+ cells (* 8 k)) 0 (if (and entered (= k 0)) bound (and (< (- k shift) (arity r)) (< k (fn-params f))) (+ (argument t i (- k shift)) 1) 0)) (go (+ k 1)))))
+          (rec go (k 0) (if (< k n) (do (store8 (+ cells (* 8 k)) 0 (if (and entered (= k 0)) bound (and (< (- k shift) (arity r)) (< k (fn-params f))) (+ (given-in c (- k shift)) 1) 0)) (go (+ k 1)))))
           (store8 inner 0 f) (store8 inner 8 cells) (store8 inner 24 (open-behind t f bound)) (store8 inner 40 bound) (store8 inner 48 (if must (load8 t 48) 0)) (store8 inner 56 (mingled key bound))
           (store8 inner 16 target)
           (if (and entered (not outer)) (store8 ENTERED 0 (+ before MOST-ROWS)))
