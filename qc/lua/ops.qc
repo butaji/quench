@@ -148,7 +148,7 @@
 (def (lua-index (t val) (k val)) val (index-from t k (pointer 0)))
 (def (index-from (t val) (k val) pc) val
   (if (not (table? t))
-    (if (and JS (str? t) (= k (js-length))) (int-word (str-len t))
+    (if (and JS (not (int? k)) (str? t) (= k (js-length))) (int-word (str-len t))
       (let (one (if (!= t 0) (facts-say F-STR-METHOD k t) -1)) (if (!= one -1) (val one) (beyond-index t k))))
     (let (known (facts-say F-PLACE k t))
       (if (!= known -1) (index-known t k known)
