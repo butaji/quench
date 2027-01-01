@@ -775,7 +775,6 @@
     (if (load8 p 0) (- (load8 p 0) 1)
       (let (y (made! (register (plain-kind (- g 2))) g x 0) work (load8 WORK 0)) (put g y x 0) (store8 WORK 0 work) (note! p (+ y 1)) y))))
 (def (form-of x) (rec go (p (load8 FORMS 0)) (let (g (if p (load8 p 0) 0)) (if (= g 0) -1 (plain x g) g (go (+ p 8))))))
-(def (proven-form-of x) (rec go (p (load8 FORMS 0)) (let (g (if p (load8 p 0) 0)) (if (= g 0) -1 (proven-form? x g) g (go (+ p 8))))))
 ;; x as a register that a row has written, of kind k.
 (def (written-as x k)
   (if (not (formed x)) x
@@ -1517,7 +1516,6 @@
         ;; A tagged constant may name an object too. Keep it when return paths meet.
         (and (= (kind x) VAL) (> (being x) 0)) (being x)
         (let (g (if (= (kind x) VAL) (form-of x) 0)) (if (> g 0) (of-form g) PLAIN-VALUE)))
-    (and (= (being x) 0) (boxed-float? x)) (let (g (proven-form-of x)) (if (> g 0) (of-form g) PLAIN-VALUE))
     (and (= (being x) 0) (or (< (hi x) 1) (> (lo x) BELOW-TAG))) PLAIN-VALUE
     (what-of x)))
 ;; It holds an object that is known, or 0: no number.
