@@ -10,16 +10,7 @@ All eight workloads passed output verification against Node in no-JIT, default, 
 
 ## Results
 
-| Workload | No-JIT gate misses | Default gate misses | AOT gate result |
-| --- | --- | --- | --- |
-| Richards | RSS | — | Passes startup, runtime, and RSS against dynamic/static C and Bun AOT using the 15-sample override |
-| DeltaBlue | RSS | — | Partial: native dynamic/static C references retained; startup and RSS pass, runtime misses static C; Bun AOT output verification failed |
-| Crypto | RSS (partial references) | — (partial references) | Unavailable: Bun reference output verification failed and no native C/C++ reference is available |
-| RayTrace | RSS | Runtime | Startup and RSS pass; runtime misses dynamic/static C++ and Bun AOT |
-| Earley-Boyer | Runtime, RSS | Runtime, RSS | Startup and RSS pass against Bun AOT; runtime misses; native reference unavailable |
-| RegExp | Runtime, RSS | Runtime | Startup and RSS pass against Bun AOT; runtime misses; native reference unavailable |
-| Splay | RSS | Runtime, RSS | Startup passes; runtime and RSS miss static C++, RSS passes Bun AOT |
-| Navier-Stokes | RSS | Runtime | Startup passes; runtime and RSS miss native C++ references |
+The generated [JavaScript per-workload gate cost ratios](../RICE.md#javascript-per-workload-gate-cost-ratios) are the current result table. It shows no-JIT, default, and AOT startup, runtime, and RSS ratios from the same normalized gate rows used by the RICE queue.
 
 Crypto's Bun reference output failed because the fixture assigns the undeclared global `setupEngine`. DeltaBlue's Bun AOT output failed because its compiled executable makes `Object.prototype` read-only. The native-only DeltaBlue AOT supplement is preserved under [`numbers/linux-f64/diagnostics`](../numbers/linux-f64/diagnostics/) and combined into its workload log for normalization; it does not create a separate workload. Missing references remain marked partial or unavailable in the TSV.
 

@@ -58,6 +58,18 @@ def gate_status(row):
     return ("partial-" + measured) if partial else measured
 
 
+def gate_ratio_text(row):
+    status = gate_status(row)
+    if status == "unavailable":
+        return "—"
+    ratio = float(row["actual"])
+    if status in ("miss", "partial-miss"):
+        marker = "*" if status == "partial-miss" else ""
+        return f"**{ratio:.3f}×**{marker}"
+    marker = "†" if status == "partial-pass" else ""
+    return f"{ratio:.3f}×{marker}"
+
+
 def slug(label):
     key = re.sub(r"[^a-z0-9]", "", label.lower())
     return ALIASES.get(key, re.sub(r"[^a-z0-9]+", "-", label.lower()).strip("-"))
@@ -287,6 +299,28 @@ def render(gate_rows, evidence):
     for suite, mode in sorted({(suite, mode) for suite, mode, _ in full_counts}):
         lines.append(f"| {suite} | {mode} | " + " | ".join(
             str(full_counts[(suite, mode, status)]) for status in ("pass", "fail", "partial", "unavailable")) + " |")
+
+    raw_modes = ("no-jit", "default", "aot")
+    raw_metrics = ("startup", "runtime", "rss")
+    gate_lookup = {(row["suite"].lower(), slug(row["workload"]), row["mode"], row["metric"].lower()): row
+                   for row in gate_rows}
+    lines += ["", "## Per-workload gate cost ratios", "",
+              "Each cell reports `Quench / reference` against the gate row’s recorded reference; lower is better. Bold ratios miss that row’s gate limit. `*` marks a partial-reference miss (a lower bound), `†` a partial-reference pass (uncredited), and `—` an unavailable comparison.", ""]
+    for suite, title in (("js", "JavaScript"), ("lua", "Lua")):
+        workloads = sorted({slug(row["workload"]) for row in gate_rows if row["suite"].lower() == suite})
+        if not workloads:
+            continue
+        columns = [f"{mode} {metric}" for mode in raw_modes for metric in raw_metrics]
+        lines += [f"### {title} per-workload gate cost ratios", "",
+                  "| Workload | " + " | ".join(columns) + " |",
+                  "| --- | " + " | ".join("---:" for _ in columns) + " |"]
+        for work in workloads:
+            cells = []
+            for mode in raw_modes:
+                for metric in raw_metrics:
+                    row = gate_lookup.get((suite, work, mode, metric))
+                    cells.append(gate_ratio_text(row) if row else "—")
+            lines.append("| " + work + " | " + " | ".join(cells) + " |")
 
     leaders = scored[:3]
     lines += ["", "## Leader evidence and next experiments", ""]
