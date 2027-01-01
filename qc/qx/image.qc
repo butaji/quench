@@ -25,7 +25,7 @@
 (def (start-placed) (if (not (load8 START-AT 0)) (store8 START-AT 0 (room-in-file 48 0))))
 ;; Writes the program to file NAME, a text that ends in 0. ROOMS is the size of its rooms, MAIN the function that it starts with: it gets the
 ;; address where Linux put the count of arguments, and what it gives is the exit status. Its memory is that up to GAP, the texts, and that from AFTER
-;; to END: the rows and blocks of an open program, the objects of a closed one, and those from START on are the ones that it changes.
+;; to END: the rows and blocks of an open program, which it can't change, the objects of a closed one, and those from START on are the ones that it changes.
 (def (image name rooms main gap after start end)
   (let (at (table) open (= (load8 RULES 0) 0) memory (behind-table) size (pages (* FN (if open (records-kept) (made)))) records (if open at (own-clear size)) shared (own size)
         first (pages (- gap memory)) rest (- (pages end) after))
@@ -56,7 +56,7 @@
         (store4 stub 30 0xe8e78948)                                                ; mov rdi, rsp; call main
         (store4 stub 34 (- (lies-at main) (+ entry 38)))
         (store8 stub 38 0x0f000000e7b8c789) (store1 stub 46 5)                     ; mov edi, eax; mov eax, 231; syscall
-        (if open (do (lies-in-file (+ PAGE table-bytes) first memory first 6) (lies-in-file (+ PAGE table-bytes first) rest after rest 6)))
+        (if open (do (lies-in-file (+ PAGE table-bytes) first memory first 6) (lies-in-file (+ PAGE table-bytes first) rest after rest 4)))
         (if data (lies-in-file lies data from data 6))
         ;; Only an open program has apart code, a page behind the rest.
         (let (apart (load8 FAR-CODE 0) far (if apart (- (& apart (- 0 PAGE)) code) size) whole (if apart (- far PAGE) size))
