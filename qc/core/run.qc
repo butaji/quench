@@ -92,7 +92,7 @@
 (def PUT-BACK (+ KEEP FED-B))
 ;; A step that ends early stores what it holds, for the row that would have taken it.
 (def (held-stored ops pc at (held val))
-  (if (not ops) 0
+  (if (or (not ops) (= (item ops) HOLD)) 0
     (= (item ops) TWO-IN) (store8 (reg-slot at (row-a pc)) 0 held)
     (held-stored (more-items ops) (if (skips? ops) pc (+ pc ROW)) at held)))
 (def (skips? ops) (or (= (item ops) KEEP) (dropped? ops)))
@@ -135,6 +135,8 @@
 (def (one-item ops) (if (= (item ops) TWO-IN) (more-items ops) ops))
 ;; LEFT, `words-left`, is for mix alone, which goes on as long as a number gets smaller.
 (def (chained? ops left) (let (ops (one-item ops)) (and left (!= (item ops) KEEP) (handed ops) (chains? (item-op ops)))))
+;; Is something held that the chain in OPS takes? Then whoever starts without a fraction has most to do again, but nothing is kept for them.
+(def (waited-for? ops left) (and ops left (or (= (item ops) TWO-IN) (let (then (more-items ops)) (waited-for? then (words-left then))))))
 (def (chain-rest ops live) (let (then (more-items (one-item ops))) (if (chained? then (words-left then)) (chain-rest then (words-left then)) then)))
 (def (chain-rows ops live bytes) (let (then (more-items (one-item ops))) (if (chained? then (words-left then)) (chain-rows then (words-left then) (+ bytes ROW)) bytes)))
 (def (chain-made ops live pc at (last num) (held val)) num
@@ -142,6 +144,7 @@
         x (if two (num-in held) (= (fed ops) FED-A) last (num-in (reg-of at (row-a pc)))) y (if (= (fed ops) FED-B) last (num-in (reg-of at (row-b pc))))
         r (in-chain (item-op ops) x y))
     (if (chained? then (words-left then)) (chain-made then (words-left then) (+ pc ROW) at r held) r)))
+(def (number-next? ops) (or (= (item ops) HOLD) (and (handed (one-item ops)) (chains? (item-op (one-item ops))))))
 ;; A row that does an operation of the language.
 (def (run-own pc ops how at f to (last val) (held val))
   (let (two (= (item ops) TWO-IN) ops (if two (more-items ops) ops) op (& how 65535) then (more-items ops) live (if (>> how 16) (words-left then) 0))
@@ -160,11 +163,11 @@
 ;; HOW: the operation, and above it LIVE. Nobody reads a count of what is still to come but mix.
 (def (run-row pc ops how at f to (last val) (held val))
   (let (two (= (item ops) TWO-IN) whole ops ops (if two (more-items ops) ops) op (& how 65535) then (more-items ops) live (if (>> how 16) (words-left then) 0))
-    (if (and (> (>> how 16) 1) (usual-of op))
+    (if (and live (or (> (>> how 16) 1) (number-next? then)) (usual-of op))
         (let (x (operand ops pc at FED-A last) y (operand ops pc at FED-B last) v (val (call (usual-of op) x y)) next (+ pc ROW))
           (if v (do (if (not (handed then)) (store8 (reg-slot at (row-d pc)) 0 v)) (go-on-with next then at f live to v held))
             (let (v (op-at pc op x y (val 0))) (store8 (reg-slot at (row-d pc)) 0 v) (held-stored then next at held) (go-on-with next 0 at f live to v held))))
-      (and live (not two) (chained? then (words-left then)) (chain-starts? op (operand ops pc at FED-A last) (operand ops pc at FED-B last)))
+      (and live (not two) (chained? then (words-left then)) (or (waited-for? then (words-left then)) (chain-starts? op (operand ops pc at FED-A last) (operand ops pc at FED-B last))))
         (let (rest (chain-rest ops (>> how 16)) bytes (chain-rows ops (>> how 16) ROW) r (chain-made ops (>> how 16) pc at (num-in last) held))
           (if (chain-ends? r)
               (let (v (chain-val r) end (+ pc bytes))
