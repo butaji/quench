@@ -108,11 +108,16 @@ fn Slots.take_names(mut s: Slots) -> Slots {
 }
 
 fn VM.name_at(m: VM,i: u64,id: u64) -> Option<V> {
-    let layout = m.heap.layout(i)
-    let .Some(slot) = m.layouts[layout].lookup(id) else { return .None }
     let v = match m.heap.cell(i) {
-        .Record(_,a,b) => widen(if slot == 0 { a } else { b }),
-        .Full(p) => m.heap.expanded[p].values.read(slot),
+        .Record(layout,a,b) => {
+            let .Some(slot) = m.layouts[layout].lookup(id) else { return .None }
+            widen(if slot == 0 { a } else { b })
+        },
+        .Full(p) => {
+            let layout = m.heap.expanded[p].header.layout()
+            let .Some(slot) = m.layouts[layout].lookup(id) else { return .None }
+            m.heap.expanded[p].values.read(slot)
+        },
         _ => return .None
     }
     if v == .Nil && !m.js { return .None }

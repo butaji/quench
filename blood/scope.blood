@@ -65,7 +65,12 @@ fn protected_scope(mut m: VM,mut p: Program,frame: u64,slot: u64,start: u64,end:
 // at that point in the chain, including the original key and value.
 fn VM.index(mut m: VM,mut p: Program,receiver: V,key: V,known: bool = false)
     -> V needs { Native, std.Unsafe } fails { Fault } {
-    if !m.js && receiver is .Obj(i) && m.heap.kind(i) is .Meta(_) {
+    // Lua consults __index only on a miss. A hit needs no behavior,
+    // prototype or callback checks, even for tables with metatables.
+    if !m.js && receiver is .Obj(i) {
+        let own = if known && key is .Text(k) { m.name_at(i,k) ?? .Nil }
+                  else { m.rawget(i,key)? }
+        if own != .Nil || !(m.heap.kind(i) is .Meta(_)) { return own }
         return m.index_event(mut p,receiver,key,.None)?
     }
     if known && key is .Text(k) { return m.named(receiver,k)? }
@@ -84,9 +89,9 @@ fn VM.index_event(mut m: VM,mut p: Program,receiver: V,key: V,write: Option<V>)
     -> V needs { Native, std.Unsafe } fails { Fault } {
     let target = receiver
     let name = if write.is_some() { "__newindex" } else { "__index" }
-    for _ in 0..2000 {
+    for step in 0..2000 {
         let id = object(target)?
-        let own = m.rawget(id,key)?
+        let own = if step == 0 && write.is_none() { V.Nil } else { m.rawget(id,key)? }
         let method = if own != .Nil { V.Nil }
                      else if write.is_some() { m.metamethod(target,name) }
                      else { m.parent(id) }
