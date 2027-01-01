@@ -395,30 +395,6 @@
                       (store4 (+ p 12) 0 (| 0x14000000 (& (/ (- done (+ p 12)) 4) 0x3ffffff)))))))))
           (go (+ p 4)))))))
 
-;; A back edge that continues only within a limit has just checked the same
-;; bound that the loop starts by checking. Go straight to the body on that edge.
-(closed (fold-loop-bounds at size)
-  (let (end (+ at size))
-    (rec go (p (+ at 8))
-      (if (> (+ p 4) end)
-        0
-        (let (w (load4 p 0))
-          (if (= (& w 0xff000010) 0x54000000)
-            (let (off (sext19 w)
-                  to (+ p (* 4 off))
-                  cc (& w 15))
-              (if (and (< off -1) (>= to at) (<= (+ to 8) end)
-                       (let (cmp (load4 (- p 4) 0) top (load4 to 0) br (load4 (+ to 4) 0)
-                             rn (>> (& cmp 0x3e0) 5) rm (>> (& cmp 0x1f0000) 16)
-                             want (if (= cc 13) 11 (if (= cc 11) 13 (if (= cc 9) 3 (if (= cc 3) 9 -1)))))
-                         (and (= (& cmp 0xffe0fc1f) 0xeb00001f)
-                              (= (& top 0xffe0fc1f) 0xeb00001f)
-                              (= (>> (& top 0x3e0) 5) rm)
-                              (= (>> (& top 0x1f0000) 16) rn)
-                              (= (& br 0xff00001f) (| 0x54000000 want)))))
-                (store4 p 0 (| (& w 0xff00001f) (<< (& (+ off 2) 0x7ffff) 5))))))
-          (go (+ p 4)))))))
-
 ;; A counted loop that walks a table by index can keep its address in the
 ;; index register and count down in the limit register. Its head add then runs
 ;; only as preheader setup, and each round does a post-index load.
