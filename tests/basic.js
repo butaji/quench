@@ -194,3 +194,7 @@ console.log("\a\z\x41\u0042\u{43}\
 // What one of two ways leaves is no copy of a local that could go.
 function ways(w, a, o) { console.log(w ? 1 : w, 2, a || w, 3, a && w, o[w ? a : w], (w ? 1 : w) + 2); }
 ways(3, 1, [4, 5, 6]); ways(0, 2, [4, 5, 6]);
+// Who turns an array into a text asks how long it is.
+function joined(a) { a[0] = 5; return a.join("-"); }
+var late = []; for (let i = 0; i < 3; i++) late[i] = i;
+console.log(joined([]), joined([]), late.join(), late.indexOf(2));

@@ -1510,7 +1510,7 @@
 (def (through-each s) (each-of s one-through 0))
 (closed (one-through m x)
   (if (may-be-table m) (every-lost through-member)
-    (and (or (table-being m) (list-being m)) (first-asked? m)) (do (one-told-apart m 0) (one-at-large m 0) (each-member m through-member 0))))
+    (and (or (table-being m) (list-being m)) (first-asked? m)) (do (length-asked m 0) (one-at-large m 0) (each-member m through-member 0))))
 (def (through-member x q) (through-each (being-in q)))
 ;; Object o gets m as its metatable.
 (def (linked p o m)
