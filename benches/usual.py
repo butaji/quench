@@ -3,8 +3,8 @@
 
 benches/usual.py [--seed N] [--check]
 
-The programs are made by chance from what Lua has (programs.py), with an empty one and one that prints; each runs with and without machine code. --check writes nothing
-and says how many pages of code programs of another seed touch. Linux x86-64 with Callgrind; takes some 20 seconds. What the file says changes no result of any
+The programs are made by chance from what Lua and JS have (programs.py, tests/odd.py), with an empty one and one that prints; each runs with and without machine code. --check writes nothing
+and says how many pages of code programs of another seed touch. Linux x86-64 with Callgrind; takes some 10 seconds. What the file says changes no result of any
 program, and a file that is old only costs pages."""
 import argparse
 import bisect
@@ -12,11 +12,15 @@ import collections
 import re
 import struct
 import subprocess
+import sys
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from programs import program
+
+sys.path.append(str(Path(__file__).resolve().parent.parent / "tests"))
+import odd
 
 ROOT = Path(__file__).resolve().parent.parent
 FILE = ROOT / "qc/quench/usual.txt"
@@ -80,25 +84,31 @@ def main():
         subprocess.run([ROOT / "target/qx", "--blocks", place / "trace", "quench/linux.qc", quench], cwd=ROOT, check=True)
         names, places = functions(place / "trace")
         starts = [start for start, _, _ in places]
-        texts = [program(number, options.seed) for number in range(24)] + ["", "print(1)"]
-        for number, text in enumerate(texts):
-            (place / f"{number}.lua").write_text(text or "-- nothing\n")
-        runs = [(number, mode) for number in range(len(texts)) for mode in (0, 1)]
+        texts = {"lua": [program(number, options.seed) for number in range(24)] + ["-- nothing\n", "print(1)"],
+                 "js": ["\n".join(odd.text(odd.Maker(100 * options.seed + number).program())) for number in range(24)] + ["// nothing\n", "print(1)"]}
+        for language in texts:
+            for number, text in enumerate(texts[language]):
+                (place / f"{number}.{language}").write_text(text)
+        runs = [(f"{number}.{language}", mode) for language in texts for number in range(len(texts[language])) for mode in (0, 1)]
 
         def run(job):
-            number, mode = job
-            return executed([quench, *["--no-jit"][:mode], place / f"{number}.lua", "300" if mode else "3000"], place / f"{number}.{mode}")
+            name, mode = job
+            return executed([quench, *["--no-jit"][:mode], place / name, "300" if mode else "3000"], place / f"{name}.{mode}")
         with ThreadPoolExecutor(4) as pool:
             found = list(pool.map(run, runs))
     if options.check:
-        for mode in (0, 1):
-            pages = [len({at >> 12 for at, _ in placed_addresses(run, starts, places)}) for run, job in zip(found, runs) if job[1] == mode]
-            print(f"{'no-jit' if mode else 'default'}: {sum(pages) / len(pages):.0f} pages of code on average, {pages[-1]} to print")
+        for language in texts:
+            for mode in (0, 1):
+                pages = [len({at >> 12 for at, _ in placed_addresses(run, starts, places)}) for run, job in zip(found, runs) if job[1] == mode and job[0].endswith("." + language)]
+                print(f"{language} {'no-jit' if mode else 'default'}: {sum(pages) / len(pages):.0f} pages of code on average, {pages[-1]} to print")
         return
-    count = collections.Counter()
-    for run in found:
-        count.update({number for _, number in placed_addresses(run, starts, places) if number in names})
-    FILE.write_text("".join(f"{names[number]}\n" for number, runs in sorted(count.items(), key=lambda item: (-item[1], item[0])) if runs >= LEAST))
+    count, by = collections.Counter(), collections.defaultdict(set)
+    for run, job in zip(found, runs):
+        for number in {number for _, number in placed_addresses(run, starts, places) if number in names}:
+            count[number] += 1
+            by[number].add(job[0].split(".")[1])
+    # What both languages run comes first, so neither of them reads past what is only the other's.
+    FILE.write_text("".join(f"{names[number]}\n" for number, runs in sorted(count.items(), key=lambda item: (-len(by[item[0]]), -item[1], item[0])) if runs >= LEAST))
 
 
 if __name__ == "__main__":
