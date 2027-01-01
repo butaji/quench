@@ -1,0 +1,23 @@
+   [58ms]  bundle  1 module
+   [32ms]   check  2,061 lines
+  [204ms] compile  /tmp/quench-board-7abd/target/tmphus0dn_9/regexp.bun-aot  71.5 MB  7.0k lines/s
+         build id  df31537071d620f702c49a77cb4c6618
+regexp no-jit ok run 30.82 ms
+regexp-js-no-jit ref1 /tmp/js-runtimes-9bf7/node/bin/node --jitless start-ns=1982236 limit=11271009.75 remove=0 run-ns=29904517 limit=34551284.5 remove=0 rss-bytes=6438912 limit=13693952 remove=0
+regexp-js-no-jit ref2 /tmp/js-runtimes-9bf7/quickjs/qjs start-ns=1982236 limit=2099518.5 remove=0 run-ns=29904517 limit=113967672 remove=0 rss-bytes=6438912 limit=1405952 remove=5032960
+regexp-js-no-jit ref3 env BUN_JSC_useJIT=0 /tmp/js-runtimes-9bf7/bun/bun-linux-x64/bun start-ns=1982236 limit=3973997.25 remove=0 run-ns=29904517 limit=19787409 remove=10117108 rss-bytes=6438912 limit=6746112 remove=0
+regexp-js-no-jit body-run-ns=27922281 limit=19787409 remove=8134872
+regexp-js-no-jit init-run-ns=1982236 limit=19787409 remove=0
+regexp-js-no-jit init-rss-bytes=962560 limit=1405952 remove=0
+regexp default ok run 30.92 ms
+regexp-js-default ref1 /tmp/js-runtimes-9bf7/node/bin/node start-ns=1795104 limit=12678863.25 remove=0 run-ns=29532357 limit=27711103 remove=1821254 rss-bytes=6578176 limit=18139136 remove=0
+regexp-js-default ref2 /tmp/js-runtimes-9bf7/bun/bun-linux-x64/bun start-ns=1795104 limit=3763026.75 remove=0 run-ns=29532357 limit=14922023.5 remove=14610333.5 rss-bytes=6578176 limit=9785344 remove=0
+regexp-js-default body-run-ns=27737253 limit=14922023.5 remove=12815229.5
+regexp-js-default init-run-ns=1795104 limit=14922023.5 remove=0
+regexp aot ok first 19.61 ms build 1.995 s
+regexp aot start 0.101 ms run 17.845 ms peak 6124 KiB image 1319536 bytes
+regexp-js-aot ref1 /tmp/quench-board-7abd/target/tmphus0dn_9/regexp.bun-aot start-ns=100982 limit=1271673.75 remove=0 run-ns=17845338 limit=5919293.5 remove=11926044.5 rss-bytes=6270976 limit=22099968 remove=0
+regexp-js-aot body-run-ns=17744356 limit=5919293.5 remove=11825062.5
+regexp-js-aot init-run-ns=100982 limit=5919293.5 remove=0
+
+# task-exit=1 workload=regexp
