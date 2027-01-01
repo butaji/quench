@@ -1049,3 +1049,4 @@ do
   do local c <close> = setmetatable({}, M) x = x * 2 end
   assert(x == 30 and math.type(x) == "integer" and tonumber("z", 36) == 35 and tonumber("8", 8) == nil and not pcall(tonumber, 8, 8) and tonumber("0x1p4") == 16.0)
 end
+assert(tostring(io.stdout):sub(1, 6) == "file (")
