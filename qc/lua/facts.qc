@@ -247,7 +247,7 @@
       (if (> h h0) (learn! (+ p 24) (if (not widen) h (<= h (| h0 BELOW-TAG)) (next-bound (upper-step l0 h0 h) (| h0 BELOW-TAG)) (= h 0) h HIGHEST)))
       (learn! (+ p 32) (+ both 1)))))
 (def (join-fact! p q) (if (some? q) (join! p (load8 q 16) (load8 q 24) (being-in q))))
-(def (join-any! p) (join! p LOWEST HIGHEST 0))
+(rare (join-any! p) (join! p LOWEST HIGHEST 0))
 ;; Versions copy their original comparisons. Keep the thresholds once, before any version is made.
 ;; A literal used only as data must not slow convergence of unrelated ranges.
 (room THRESHOLDS 16)
@@ -328,7 +328,7 @@
       (some? (fact-of-both m ELEMENT)) (+ (with-room (max FIRST-ROOM (made-count m)) 0) MAY-MOVE) 0)))
 (rare (list-within m) (if (load8 PROVING 0) 0 (let (l (layout-in m)) (if (= l 0) 0 (more-behind l)))))
 ;; What f says of each of s if all say the same, or -1.
-(def (same-in-all s f)
+(rare (same-in-all s f)
   (if (own-tables? s) (rec go (i (- (many-in s) 1) x (call f (being-at s 0))) (if (or (< i 1) (= x -1)) x (= x (call f (being-at s i))) (go (- i 1) x) -1)) -1))
 (def (list-stands m) (let (w (list-within m)) (if (or (< w FULL) (& w MAY-MOVE)) -1 (list-from (layout-in m)))))
 (def (inside-in m) (let (l (layout-in m)) (if (= l 0) INSIDE (inside-of l))))
@@ -390,7 +390,7 @@
 ;; A table's own names come first, then those that it might get, then the names of functions. Only names that are as much a table's own keep each other off.
 ;; If a table might get more than a cache line of them, its own are those that are given to it where it is made, or where nothing else can be meant.
 (def ONE-LINE 8)
-(def (belongs? m k level) (case level 0 (and (holds? m k) (or (given? m k) (<= (names-in m) ONE-LINE))) 1 (holds? m k) 1))
+(rare (belongs? m k level) (case level 0 (and (holds? m k) (or (given? m k) (<= (names-in m) ONE-LINE))) 1 (holds? m k) 1))
 (def (names-in m) (let (x (fresh 16)) (store8 x 0 m) (store8 x 8 0) (each-name m one-more x) (load8 x 8)))
 (def (one-more k x) (if (holds? (load8 x 0) k) (store8 x 8 (+ (load8 x 8) 1))))
 (def (refused k to) (if (and (home-of (val k)) (belongs? (load8 to 8) k (load8 to 16))) (store8 (+ TAKEN (<< (home-of (val k)) 3)) 0 (load8 to 0))))
@@ -460,7 +460,7 @@
 (def (number-under m k) (load8 (number-fact m k) 16))
 (def (at-large s) (each-of s one-at-large 0))
 (def (one-at-large m x) (if (table-being m) (join! (fact-place m READ-AT-LARGE) 0 0 NIL)))
-(def (each-field f x)
+(rare (each-field f x)
   (rec go (i 0) (if (< i (load8 KNOWN-COUNT 0)) (let (q (fact-at i)) (do (if (and (table-being (load8 q 0)) (> (load8 q 8) 65535) (some? q)) (call f (load8 q 0) (load8 q 8) x)) (go (+ i 1)))))))
 ;; Keep the scanned tail available for a metatable installed after construction.
 ;; Link fields by name once, even if slot assignment retries. Word 24 is unused in both records.
@@ -481,7 +481,7 @@
         (do (if (and n (among m s) (rec any (i 0) (and (< i (many-in s)) (or (!= (number-under (being-at s i) k) n) (and i (from-before? m)) (any (+ i 1)))))) (do (store8 (number-fact m k) 16 0) (store8 x 0 1)))
             (go (load8 q 48)))))))
 (def (farther k x) (let (n (number-under (load8 x 0) k)) (if (not (fixed-field? n)) (store8 x 8 (max (load8 x 8) (>> (- 0 (& n -8)) 3))))))
-(def (farthest m) (let (x (fresh 16)) (store8 x 0 m) (store8 x 8 0) (each-that m 1 farther x) (load8 x 8)))
+(rare (farthest m) (let (x (fresh 16)) (store8 x 0 m) (store8 x 8 0) (each-that m 1 farther x) (load8 x 8)))
 ;; First find the last occupied slot across the tables sharing k, then write the same offset to each.
 (closed (place-behind k x)
   (let (head (load8 (by-name k) 24))
@@ -712,7 +712,7 @@
     ;; A key never moves in its layout, whether it is at home there or not.
     (let (p (place-under (being-at s 0) k))
       (rec go (i 1) (if (or (= p 0) (and (< i (many-in s)) (!= (place-under (being-at s i) k) p))) -1 (< i (many-in s)) (go (+ i 1)) p)))))
-(def (place-under m k) (let (l (if (table-being m) (layout-in m) (val 0))) (if (= l 0) 0 (+ 1 (place-of l (val k))))))
+(rare (place-under m k) (let (l (if (table-being m) (layout-in m) (val 0))) (if (= l 0) 0 (+ 1 (place-of l (val k))))))
 ;; LISTS of values, by the row that makes them. The puts stand right behind it. What comes from another list or call may be in any place behind those.
 (def NOTHING (| K-LIST 512))
 (def REST 63) (def FIRST-ITEM 64)
@@ -724,7 +724,7 @@
     (if (not (one-of l)) (join-any! p) (some? q) (join-fact! p q) (do (join-fact! p (fact-of-both l REST)) (join! p 0 0 NIL)))))
 ;; Lists only, all of them known.
 (def (lists? s lo hi) (and (>= lo (<< T-MANY TAG)) (<= hi (| (<< T-MANY TAG) BELOW-TAG)) (and (> s 0) (rec go (k 0) (or (= k (many-in s)) (and (list-being (being-at s k)) (go (+ k 1))))))))
-(def (join-items! p s i) (rec go (k 0) (if (< k (many-in s)) (do (join-item! p (being-at s k) i) (go (+ k 1))))))
+(rare (join-items! p s i) (rec go (k 0) (if (< k (many-in s)) (do (join-item! p (being-at s k) i) (go (+ k 1))))))
 ;; The value at i of what s may be, which lies between lo and hi, joins p.
 (def (number-seen? x) (< (seen-what x) PLAIN-VALUE))
 (closed (join-pick! p s lo hi i)
@@ -834,7 +834,7 @@
         (rec go (i 0) (if (< i (load8 LOST-COUNT 0)) (do (join-asked p (load8 (+ LOST (<< i 3)) 0) k) (go (+ i 1))))))))
 ;; EVERY announces the first value of each member. Only a member
 ;; already holding a value needs its own reader for subsequent changes.
-(def (each-member m g x)
+(rare (each-member m g x)
   (rec go (q (load8 (fact-of-both m EVERY) 48))
     (if q (do (if (some? q) (call g x (asked q))) (go (load8 q 48))))))
 ;; Escaped tables share a first-write subscription for each key, including the wildcard.
@@ -1196,7 +1196,7 @@
 ;; An object that isn't known may ask this prototype for what it lacks. That gives nobody a way to write there.
 (def (asks-behind root) (let (m (loadv ROOTS root)) (join! (fact-of-both UNSEEN META) (int m) (int m) (table-id m))))
 ;; The ordinary receiver owns its fields. A function stores them in its first cell. K: the name that is read, 0 for a write.
-(def (property-owner m k)
+(rare (property-owner m k)
   (if (and JS (not (table-being m)))
     (rec go (i 1 owner (js-property-owner (being-at m 0) k))
       (if (< i (many-in m)) (go (+ i 1) (either owner (js-property-owner (being-at m i) k))) owner))
@@ -1287,7 +1287,7 @@
 (def (called-away s k)
   (if (and (table-being s) (= k (int (loadv ROOTS R-NEWINDEX)))) (join-any! (fact-place s ANY-KEY))
     (not (and (table-being s) (= k (int (loadv ROOTS R-INDEX))))) (one-away s 0)))
-(def (got-away x) (away (seen-what x)))
+(rare (got-away x) (away (seen-what x)))
 ;; Metatable m may have more in it than __index. A table can be called only if it has a method for that.
 (rare (some-of s f) (rec go (i 0) (and (< i (many-in s)) (or (call f (being-at s i)) (go (+ i 1))))))
 ;; The two methods that files have do nothing but what is known of them.

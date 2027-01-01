@@ -77,7 +77,7 @@
 (def SHARED (<< 1 27))
 ;; Its last element was taken away once: whoever reads or writes here meets nil at times, and code made for this list answers that itself.
 (def EMPTIED (<< 1 26))
-(def (shared? (list val)) (& (load4 list 12) SHARED))
+(def (shared? (list val)) (& (load4 list 12) SHARED))   ; only in JavaScript, but asked of any: so what grows and hashes is there once for both
 (def (list-says? (t val) bit) (& (load4 (list-of t) 12) bit))
 (def R-HARMLESS-ARRAY (+ R-LUA 152))   ; the list of metatables that hold no numbers
 (def (numberless? (m val)) (= (list-of m) (loadv ROOTS R-EMPTY-ARRAY)))
@@ -96,7 +96,7 @@
 (closed (list-made (t val))
   (if (= (list-of t) (loadv ROOTS R-EMPTY-ARRAY)) (give-list t)
     (= (list-of t) (loadv ROOTS R-HARMLESS-ARRAY)) (do (give-list t) (store4 (list-of t) 12 HARMLESS))
-    (and JS (shared? (list-of t))) (do (unshare-list t (list-of t)) 0) 0))
+    (shared? (list-of t)) (do (unshare-list t (list-of t)) 0) 0))
 (rare (unshare-list (t val) (list val)) val
   (let (n (load4 list 8) r (new-list-at (grows-in t) n))
     (do (store4 r 8 n)
@@ -349,20 +349,21 @@
     (if (< i 0) 0 (slot-at t (+ i 1)))))
 
 (def (raw-set (t val) (k val) (v val)) (let (list (list-of t)) (set-in t k v list (load4 list 8) 1)))
+;; A value over another in its place is the usual write. All else stands once for those who can't know which it is.
 (def (set-in (t val) (k val) (v val) (list val) n raw)
   (let (i (list-index k))
     (if (u< i n)
       (let (list (if (and JS (facts-say F-SHARED (val 0) t) (shared? list)) (unshare-list t list) list))
-        (do (at-set list (+ i 1) v) (if (!= v 0) 0 (do (seldom v) (if (and (= i (- n 1)) (= (told 12 (val 0) t) (val 0))) (list-ends list i) 0)))))
-      raw (list-grows t i k v list n)
-      (grows-or-asks t i k v list n))))
+        (do (at-set list (+ i 1) v) (if (!= v 0) 0 (do (seldom v) (nil-there t list i n)))))
+      raw (list-grows t i k v list n) (grows-or-asks t i k v list n))))
+(def (nil-there (t val) (list val) i n) (if (and (= i (- n 1)) (= (told 12 (val 0) t) (val 0))) (list-ends list i) 0))
 (def (at-end? i (list val) n (v val)) (and (= i n) (!= v 0) (not (keys-ahead? list))))   ; a WATCHED one never is
 ;; Two functions, so that the first, which touches nothing but the list, says so.
-(late (list-grows (t val) i (k val) (v val) (list val) n)
+(ahead (list-grows (t val) i (k val) (v val) (list val) n)
   (let (i (rarely i))   ; where both are the same i goes on: it need not wait for what was written there last
     (if (at-end? i list n v) (at-end t list i v) (list-beyond t i k v))))
 ;; An array that has been told its size, or that fills up in front of its end, stays as long as it is.
-(late (grows-or-asks (t val) i (k val) (v val) (list val) n)
+(ahead (grows-or-asks (t val) i (k val) (v val) (list val) n)
   (let (i (rarely i))
     (do (if (at-end? i list n v) (at-end t list i v) JS (list-beyond t i k v) (set-beyond t i k v))
         (if JS (let (known (facts-say F-PLACE (js-length) t) p (if (> known 0) known (home-place t (js-length))) n (if (as-number? known) (number-at t known) p (loadv (slot-at t p) 0) (val 0))) (if (and (small? n) (u< i (int48 n))) 0 (js-longer t i))) 0))))
@@ -393,7 +394,7 @@
       (grow-object b had (- bytes had)) b
       (let (r (allocate-wide kind (grows-in t) (if (= kind K-ARRAY) 2 1) bytes (size-of b)))
         (copy8-wide (+ (int r) 8) (+ (int b) 8) (block-room b))
-        (if (and JS (= kind K-ARRAY) (shared? b)) (store4 r 12 (& (load4 r 12) (^ SHARED -1))))
+        (if (and (= kind K-ARRAY) (shared? b)) (store4 r 12 (& (load4 r 12) (^ SHARED -1))))
         r))))
 (def FIRST-ROOM 2)
 (grows (list-push (t val) (v val))

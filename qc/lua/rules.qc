@@ -1,16 +1,16 @@
 ;; LUA'S RULES: what stands behind its operations. This, ops.qc and the library are the only places that know them.
 ;; calls with 2 .. 6 arguments and with a list of them, right behind those of ops.qc: a call's number is that of lua-call-0 + 2 * arguments
 (kin (lua-one-2 (f val) (a val) (b val)) val
-  (let (k (kind-of f)) (if (takes-words? f) (one-given (enters f a b 0 0 0 0)) (and (= k K-LISTED) (= (number-of f) lib-assert)) (if (lua-truth a) a (fail b)) (one-other-2 f a b))))
+  (let (k (kind-of f)) (if (takes-words? f) (one-given (enters f a b 0 0 0 0)) (and (not JS) (= k K-LISTED) (= (number-of f) lib-assert)) (if (lua-truth a) a (fail b)) (one-other-2 f a b))))
 ;; What a function gives in JavaScript is one value in any case. Only statements call so, and take none: there a match makes no array.
 (kin (lua-call-2 (f val) (a val) (b val)) val
   (if (and JS (= (kind-of f) K-FN) (= (number-of f) js-re-exec)) (js-re-test f a b)
     JS (lua-one-2 f a b)
     (takes-words? f) (enters f a b 0 0 0 0) (= f 0) (no-function f) (listed-2 f a b)))
-(kin (lua-one-3 (f val) (a val) (b val) (c val)) val (if (takes-words? f) (if (= (facts-say F-CALLEE (val (number-of f)) (val 3)) 1) (lib-find-first a b c (val 0)) (one-given (enters f a b c 0 0 0))) (one-other-3 f a b c)))
+(kin (lua-one-3 (f val) (a val) (b val) (c val)) val (if (takes-words? f) (if (and (not JS) (= (facts-say F-CALLEE (val (number-of f)) (val 3)) 1)) (lib-find-first a b c (val 0)) (one-given (enters f a b c 0 0 0))) (one-other-3 f a b c)))
 (kin (lua-call-3 (f val) (a val) (b val) (c val)) val
   (if JS (lua-one-3 f a b c) (if (takes-words? f) (enters f a b c 0 0 0) (= f 0) (no-function f) (listed-3 f a b c))))
-(kin (lua-one-4 (f val) (a val) (b val) (c val) (d val)) val (if (takes-words? f) (if (= (facts-say F-CALLEE (val (number-of f)) (val 3)) 1) (lib-find-first a b c d) (one-given (enters f a b c d 0 0))) (one-other-4 f a b c d)))
+(kin (lua-one-4 (f val) (a val) (b val) (c val) (d val)) val (if (takes-words? f) (if (and (not JS) (= (facts-say F-CALLEE (val (number-of f)) (val 3)) 1)) (lib-find-first a b c d) (one-given (enters f a b c d 0 0))) (one-other-4 f a b c d)))
 (kin (lua-call-4 (f val) (a val) (b val) (c val) (d val)) val
   (if JS (lua-one-4 f a b c d) (if (takes-words? f) (enters f a b c d 0 0) (= f 0) (no-function f) (listed-4 f a b c d))))
 (kin (lua-one-5 (f val) (a val) (b val) (c val) (d val) (e val)) val (if (takes-words? f) (one-given (enters f a b c d e 0)) (one-other-5 f a b c d e)))
@@ -85,7 +85,7 @@
       (do (copy (+ (address r) (<< at 3) 16) (+ (address x) (<< from 3) 16) (<< n 3)) (list-counts r (+ at n))))))
 (closed (list-with (l val) (x val)) val (part-to (part-to (list-room (+ (list-count l) (count-in x))) l 0) x 0))
 (def (list-1 (a val)) val (list-put (fresh-list 1) 0 a))
-(def (list-2 (a val) (b val)) val (list-put (list-put (fresh-list 2) 0 a) 1 b))
+(ahead (list-2 (a val) (b val)) val (list-put (list-put (fresh-list 2) 0 a) 1 b))
 (def (list-3 (a val) (b val) (c val)) val (list-put (list-put (list-put (fresh-list 3) 0 a) 1 b) 2 c))
 
 ;; FUNCTIONS: header, number in the program's table + identity * 2^32, upvalues. K-LISTED ones take their arguments as one list.
@@ -374,7 +374,7 @@
 (def (white c) (or (= c 32) (u< (- c 9) 5)))
 ;; Both conversions must agree. Truncation can saturate at HIGHEST, which rounds up to 2^63 as a float.
 (def (same-integer (x num) n) (and (= (trunc x) n) (!= n HIGHEST) (f= (float n) x)))
-(def (whole-of (v val)) val
+(ahead (whole-of (v val)) val
   (if (whole? v) v
     (float? v) (let (x (num-of v) n (trunc x)) (if (same-integer x n) (int-val n) (val 0)))
     (val 0)))

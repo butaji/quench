@@ -60,7 +60,7 @@
       (let (r (% (int-of a) (int-of b))) (if (= r 0) (js-mod-other a b) (int-word r))))
     JS (js-mod-other a b)
     (arith A-MOD a b)))
-(def (lua-pow (a val) (b val)) val (arith A-POW a b))
+(def (lua-pow (a val) (b val)) val (if JS (num-val (power-of (as-float a) (as-float b))) (arith A-POW a b)))
 (def (lua-idiv (a val) (b val)) val
   (if (and (ints? a b) (!= (int-of b) 0) (!= (int-of b) -1)) (int-val (idiv-of (int-of a) (int-of b))) (arith A-IDIV a b)))
 (def (lua-band (a val) (b val)) val (bitwise A-BAND a b))
@@ -354,15 +354,11 @@
             (and (= (load8 s 24) w) (= (load2 s 18) (class-in o))) (let (v (loadv (load8 s 32) 0)) (do (if (!= s site) (to-front site s)) v))
             (following-site s) (go (following-site s))
             (index-learnt-anew t site)))))))
-;; Full: each behind the first is given up in its turn, so what was met only at the start makes place for what comes now.
-(def (site-at s k) (rec go (s s k k) (if k (go (following-site s) (- k 1)) s)))
-(def (more-turned site) (let (n (+ (& (site-turns site) 15) 1)) (do (store2 site 54 n) (+ (% n (- KINDS 1)) 1))))
 ;; The next site that says something of tables whose layout word is W and whose class is C, or the last there is: then it is the one to learn.
 (def (site-for w c site)
   (rec go (s site n KINDS)
     (if (or (= (load8 s 8) w) (and (= (load8 s 24) w) (= (load2 s 18) c)) (not n)) s
-      (and (= (load8 s 8) NOTHING-MET) (= (load8 s 24) NOTHING-MET)) s
-      (= n 1) (site-at site (more-turned site))
+      (or (= n 1) (and (= (load8 s 8) NOTHING-MET) (= (load8 s 24) NOTHING-MET))) s
       (go (next-site s) (- n 1)))))
 (rare (index-learnt-anew (t val) site) val
   (let (o (owner-of t))
@@ -526,7 +522,7 @@
 (kin (lua-one-0 (f val)) val (if (takes-words? f) (one-given (enters f 0 0 0 0 0 0)) (one-other-0 f)))
 (kin (lua-call-0 (f val)) val (if (takes-words? f) (enters f 0 0 0 0 0 0) (= f 0) (no-function f) (listed-0 f)))
 (kin (lua-one-1 (f val) (a val)) val
-  (let (k (kind-of f)) (if (takes-words? f) (one-given (enters f a 0 0 0 0 0)) (and (= k K-LISTED) (= (number-of f) lib-assert)) (if (lua-truth a) a (fails "assertion failed!")) (one-other-1 f a))))
+  (let (k (kind-of f)) (if (takes-words? f) (one-given (enters f a 0 0 0 0 0)) (and (not JS) (= k K-LISTED) (= (number-of f) lib-assert)) (if (lua-truth a) a (fails "assertion failed!")) (one-other-1 f a))))
 (kin (lua-call-1 (f val) (a val)) val (if (takes-words? f) (enters f a 0 0 0 0 0) (= f 0) (no-function f) (listed-1 f a)))
 (use "lua/rules.qc")
 
