@@ -118,7 +118,7 @@
 ;; CLOSED: no user fact can improve it. It is shipped as machine code and the fact of its result; rows = 0.
 ;; OPEN: user facts can still simplify it. It is shipped as machine code and rows. qx works out which; nobody writes it down.
 ;; Written beside a function by hand is only what can't be proven: RARE (`rare` in place of `def`), the way to it is cold and its call stays a call.
-(def FN 64)
+(def FN-BITS 6) (def FN 64)
 ;; Between core operations and FIRST-OWN, the first page may hold mutable globals.
 (def SMALL-ROOMS (* (+ GONE 1) FN))
 (def SMALL-END 16384)
