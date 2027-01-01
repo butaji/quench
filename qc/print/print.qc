@@ -1464,7 +1464,7 @@
     (if (and (= (load8 SIDE 0) 0) (< k AGAIN-LIMIT) (> n first) (< n MOST-NOTES) (= (note-end notes) last) (always-taken? notes) (= (note-to notes) h))
       (let (test (- n 1) c (- (note-end test) h) j (note-to test) e (- last (note-size notes)))
         (if (not (load8 PRINTED-ONCE 0))
-          (if (and (not (always-taken? test)) (<= (note-size test) 4) (<= c MOST-AGAIN) (>= j (note-end test)) (< j e) (< (+ (- e j) c) 128) (stay-short? e c first n))
+          (if (and (not (always-taken? test)) (<= (note-size test) 6) (<= c MOST-AGAIN) (>= j (note-end test)) (< j e) (< (+ (- e j) c) 128) (stay-short? e c first n))
             (put-into k AGAIN-AT) (take-out k AGAIN-AT)))
         (if (in-set AGAIN-AT k) (tests-again-at h e c j first waits top))))))
 ;; For a short scan, repeat the entire path from J through the copied test.

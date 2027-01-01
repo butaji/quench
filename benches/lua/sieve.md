@@ -31,7 +31,8 @@ System: linux-x86_64. A goal that is met has a +.
 | Mode | Difference | State |
 | --- | --- | --- |
 | aot | The primitive fills its list from index 2 on and takes 2.5x of C. The program fills from 1 and is as fast as C | open: a list may begin at 2 |
-| aot | As fast as C, so 2x of C++ needs fewer marks than C++ makes, or a cheaper one: bits in place of bytes, or marking from i * i on when that is proven to be the same | open |
+| aot | Each mark waited for the one before it and asked if it was the last | done: four marks at once with one question (`four-at-once`, qc/print/laid.qc), 18.7 to 15.6 ms |
+| aot | Best hand-written C on the same machine, same work: four marks at once 14 ms, and the next prime found eight flags at a time 13 ms, against 23.5 ms of C++. So about 1.8x is what this algorithm allows, 2.0x would need 11.7 ms | evidence; what is left is mostly wrongly guessed ends of short loops |
 
 
 ## Source and QC evidence
