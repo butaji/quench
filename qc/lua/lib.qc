@@ -31,7 +31,7 @@
   (let (used (str-len out) end (+ used n)
         r (if (<= (+ BYTES end) (size-of out)) out
             (let (r (str-room (max end (* 2 used)))) (copy (+ (int r) BYTES) (+ (int out) BYTES) used) r)))
-    (copy (+ (int r) BYTES used) (+ (int s) BYTES from) n)
+    (bytes-in r used s from n)
     (store4 r 8 end) r))
 ;; What the builder holds as a text of its own.
 (def (text-done (out val)) val (str-part out 0 (str-len out)))

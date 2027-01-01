@@ -637,9 +637,12 @@
           (if (or (= bit 0) (& fl bit)) (int (fail (str-text "Invalid flags supplied to RegExp constructor")))
             (go (+ i 1) (| fl bit))))))))
 ;; The flags in the order of Node's `flags`: d g i m s u y.
+;; Nearly always none or one, and a single letter is a text that is there.
+(def (re-flag k) val (letter (load1 (+ "gimsuyd" 8 k) 0)))
 (def (re-flags-text fl) val
-  (rec go (k 0 b (if (& fl RE-INDICES) (append-text (text-buffer) (str-text "d") 0 1) (text-buffer)))
-    (if (< k 6) (go (+ k 1) (if (& fl (<< 1 k)) (append-text b (str-text "gimsuy") k 1) b)) (text-done b))))
+  (if (= fl 0) (empty-str) (= (& fl (- fl 1)) 0) (re-flag (popcount (- fl 1)))
+    (rec go (k 0 b (if (& fl RE-INDICES) (append-all (text-buffer) (re-flag 6)) (text-buffer)))
+      (if (< k 6) (go (+ k 1) (if (& fl (<< 1 k)) (append-all b (re-flag k)) b)) (text-done b)))))
 
 (def (js-prog-flags (p val)) (if (str? p) (load4 (+ (int p) BYTES) 8) 0))
 (def (js-re-flags (re val)) (js-prog-flags (js-re-prog re)))
@@ -673,11 +676,11 @@
 
 (def (re-sub (s val) from n sl) val (if (and (= from 0) (= n sl)) s (str-part s from n)))
 (closed (js-re-make-array (arr-proto val) (str val) ng) val
-  (let (a (lua-table (js-re-arr-layout) (val (+ ng 1))) list (list-of a) sl (str-len str))
+  (let (a (lua-table (js-re-arr-layout) (val (+ ng 1))) list (list-of a) sl (str-len str) at (slot-here a 0) asks (asks-shapes? a))
     (if (table? arr-proto) (meta-set a arr-proto))
-    (put-slot a 1 (int-word (re-cs 0)))
-    (put-slot a 2 str)
-    (put-slot a 3 (int-word (+ ng 1)))
+    (put-known a at asks 1 (int-word (re-cs 0)))
+    (put-known a at asks 2 str)
+    (put-known a at asks 3 (int-word (+ ng 1)))
     (rec go (g 0 len 0 beyond 0)
       (if (<= g ng)
         (let (cs (re-cs g) ce (re-ce g) v (if (and (>= cs 0) (>= ce cs)) (re-sub str cs (- ce cs) sl) (val 0)))
@@ -693,21 +696,23 @@
         p (if pre pat is-re (js-re-source pat) (= pat 0) (str-text "") (js-text pat 0))
         fl (if made (load4 (+ (int prog) BYTES) 8) pre (js-integer prog) (re-flags-of (if (= flags 0) (if is-re (js-text (lua-index pat (name-of "flags")) 0) (str-text "")) (js-text flags 0))))
         code (if made prog (re-program-of p fl))
-        re (lua-table (js-re-layout) (val 0)))
+        re (lua-table (js-re-layout) (val 0)) at (slot-here re 0) asks (asks-shapes? re))
     (if (table? re-proto) (meta-set re re-proto))
-    (put-slot re 1 p)
-    (put-slot re 2 (re-flags-text fl))
-    (put-slot re 3 code)
-    (put-slot re 4 (lua-bool (& fl RE-G)))
-    (put-slot re 5 (lua-bool (& fl RE-I)))
-    (put-slot re 6 (lua-bool (& fl RE-M)))
-    (put-slot re 7 (int-word 0))
-    (put-slot re 8 (lua-bool (& fl RE-DOTALL)))
-    (put-slot re 9 (lua-bool (& fl RE-STICKY)))
-    (put-slot re 10 (lua-bool (& fl RE-INDICES)))
-    (put-slot re 11 (lua-bool (& fl RE-UNICODE)))
+    (put-known re at asks 1 p)
+    (put-known re at asks 2 (re-flags-text fl))
+    (put-known re at asks 3 code)
+    (put-known re at asks 4 (lua-bool (& fl RE-G)))
+    (put-known re at asks 5 (lua-bool (& fl RE-I)))
+    (put-known re at asks 6 (lua-bool (& fl RE-M)))
+    (put-known re at asks 7 (int-word 0))
+    (put-known re at asks 8 (lua-bool (& fl RE-DOTALL)))
+    (put-known re at asks 9 (lua-bool (& fl RE-STICKY)))
+    (put-known re at asks 10 (lua-bool (& fl RE-INDICES)))
+    (put-known re at asks 11 (lua-bool (& fl RE-UNICODE)))
     re))
 
+;; A literal: PROG is its program or, until that is needed, its flags.
+(apart (js-pattern (f val) (self val) (pat val) (prog val)) val (js-make-re (loadv ROOTS R-REGEXP-PROTO) pat (val 0) prog))
 (apart (js-new-regexp (f val) (l val)) val
   (js-make-re (loadv f 24) (lua-pick l 1) (lua-pick l 2) (lua-pick l 3)))
 
@@ -825,9 +830,7 @@
     (js-text (lua-first (lua-call-list f a)) 0)))
 (def (str-splice (str val) cs ce (rstr val)) val
   (let (sl (str-len str) rn (str-len rstr) tail (- sl ce) r (str-room (+ cs rn tail)))
-    (copy (+ (int r) BYTES) (+ (int str) BYTES) cs)
-    (copy (+ (int r) BYTES cs) (+ (int rstr) BYTES) rn)
-    (copy (+ (int r) BYTES cs rn) (+ (int str) BYTES ce) tail)
+    (bytes-in r 0 str 0 cs) (bytes-in r cs rstr 0 rn) (bytes-in r (+ cs rn) str ce tail)
     r))
 (apart (js-str-replace (f val) (self val) (pat-arg val) (repl val)) val
   (let (str (js-text self 0) sl (str-len str) is-fn (and (not (str? repl)) (function-object? repl))
