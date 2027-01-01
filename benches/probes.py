@@ -41,7 +41,7 @@ MOST_LOADED = 10000      # texts in one run: a program has room for 39000 functi
 WAYS = {
     "known": lambda v, a, b: ("", "", a),
     "memory": lambda v, a, b: (f"local {v} = held({{x = {a}, y = {b}}})", "", f"{v}.x"),
-    "element": lambda v, a, b: (f"local {v} = held({{{', '.join((a, b) * 8)}}})", "", f"{v}[{{round}}]"),
+    "element": lambda v, a, b: (f"local {v} = held({{{', '.join((a, b) * (SIZES[-1] // 2))}}})", "", f"{v}[{{round}}]"),
     "ways met": lambda v, a, b: ("", f"local {v} if i % 3 == 0 then {v} = {a} else {v} = {b} end", v),
     "system": lambda v, a, b: (f"local {v} if n % 2 == 0 then {v} = {a} else {v} = {b} end", "", v),
     "call": lambda v, a, b: (f"local function {v}(k) if k > 0 then return {v}(k - 1) end return {a} end", "", f"{v}(i % 2)"),
@@ -51,7 +51,9 @@ WAYS = {
 # Where the statements stand, as often as M says.
 PLACES = {"once": "{body}", "known loop": "for {a} = 1, {m} do\n{body}\nend", "known loops": "for {a} = 1, {m} do\nfor {b} = {a} + 1, {m} do\n{body}\nend\nend",
           "counted loop": "for {a} = 1, n % 3 + {m} + 5 do\n{body}\nend",
-          "loop that adds": "local {a} = 2\nwhile {a} <= n % 3 + {m} + 5 do\n{body}\n{a} = {a} + i % 2 + 1\nend", "call": "local function {a}_({a})\n{body}\nend\n{a}_(1)\n{a}_(i)"}
+          "loop that adds": "for {a} = 1, {m} do\nlocal {b} = {a}\nwhile {b} <= {m} do\n{body}\n{b} = {b} + 1\nend\nend", "call": "local function {a}_({a})\n{body}\nend\n{a}_(1)\n{a}_(i)"}
+# What it does there with the element of a list V that a loop made: a place where a value goes through memory is asked for each.
+ACCESS = ("", "{v}[{r}] = {x}", "last = {v}[{r}]")
 # ROUNDS DEPTH are its arguments. Valgrind maps the stack only where its pointer has been, and our code writes below that: so each program goes down there first.
 HEAD = """local n = tonumber((...)) or 9
 local function deep(n) if n > 0 then return 3 - deep(n - 1) end return 0 end
@@ -254,9 +256,15 @@ class Program:
         self.sorts = {"=", "local", "sign", "read", "name", *(self.least(sorted({sort(f) for f, _ in of}), lambda s: ((s, "sort"),)) for of in (table.does, sum(table.gives.values(), [])))}
         self.names, self.front, self.begin, self.end, self.given, self.shown = 0, [], [], [], [], ["sum", "last"]
         a, b = self.name("r"), self.name("r")
-        place = self.least(PLACES, lambda p: ((p, "place"),))
+        place, many, access = self.least(itertools.product(PLACES, SIZES, ACCESS), lambda p: ((*p, "place"), *zip(p, ("place", "size", "access"))))
         self.scope = [{"i": "integer"} | {v: "round" for v, hole in ((a, "{a}"), (b, "{b}")) if hole in PLACES[place]}]
-        body = [PLACES[place].format(a=a, b=b, m=self.least(SIZES[:-2], lambda m: ((m, "size"),)), body="\n".join(self.block(0) + self.end))]
+        body = self.block(0) + self.end
+        if access:
+            v, kind, at = self.name(), self.rng.choice(sorted(self.kinds)), ["i % 16 + 1", *(r for r, k in self.scope[0].items() if k == "round")][-1]
+            self.front.append(f"local {v} = {{}} for k = 1, {SIZES[-1]} do {v}[k] = {self.literal(kind)} end")
+            self.shown.append(f"{v}[2]")
+            body.append(access.format(v=v, r=at, x=self.literal(kind)))
+        body = [PLACES[place].format(a=a, b=b, m=many, body="\n".join(body))]
         names = [g[0] for g in self.given]
         lines = [HEAD.replace("{METHODS}", methods()) + SAY, *self.front, "local sum, last = 0", f"local function piece({', '.join(names)})", "local i = 0", "while i < n do i = i + 1", *self.begin, *body, "end",
                  "return i", "end", "local ok, error"]

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Lets mix improve itself. Nothing but the definition of the language and of its interpreter is needed: no program that somebody wrote, and nobody's goal.
 
-benches/improve.py [--seconds N] [--keep] [--forget] [--judge CHANGE]      (again and again, until it says that nothing is left)
+benches/improve.py [--seconds N] [--keep] [--forget] [--judge CHANGE] [--part I/N] [--from FOLDER]      (again and again, until it says that nothing is left)
 
 What mix knows is data: the lines of IDENTITIES (mix/rules.qc), and the numbers that say how far it goes (PLACES). A change is one more line or another number.
 Lines come from kit/find.qc: it mixes the interpreter, and searches for all that is left of it whether there is a cheaper way to write it.
@@ -37,10 +37,10 @@ import probes
 from callgrind import run_callgrind
 
 WORK = root / "target/improve"
-PROGRAMS = 160
-RUNS = {"interpreter": (20, 1000), "work": (100, 6000), "default": (5000, 6000), "start": (0, 0), "start no-jit": (0, 0)}      # rounds, and how deep the stack goes first
-SOME = 8                # where a run compiles: each so many-th program stands for the others
-SAMPLE = 4              # a change that is worse with each so many-th program isn't asked what it does to the others
+PROGRAMS = 320
+RUNS = {"interpreter": (20, 1000), "work": (100, 6000), "default": (1500, 6000), "start": (0, 0), "start no-jit": (0, 0)}      # rounds, and how deep the stack goes first
+SOME = 16               # where a run compiles: each so many-th program stands for the others
+SAMPLE = 8              # a change that is worse with each so many-th program isn't asked what it does to the others
 JOB = 50                # seconds that one process may take
 MOST_LOST = 1.005       # of a whole group
 MOST_ONE = 1.02         # of one program: what it does when it runs
@@ -156,7 +156,13 @@ def cost(tree, file, known, some):
         if mode not in known:
             said = printed([*interpreter, *RUNS[mode]])
             known[mode] = said if printed(command) == said else None
-        if known[mode] is not None and (number := counted(command, known[mode])):
+            try:
+                number = known[mode] and counted(command, known[mode])
+            except ValueError:                         # it takes too long to be asked each time
+                known[mode] = number = ""
+        else:
+            number = known[mode] and counted(command, known[mode])
+        if number:
             result[mode, name] = number
     if known["work"] is not None:
         visits = sum(event[2] for event in struct.iter_unpack("<5Q", (place / "costs").read_bytes()) if event[0] < 5)
@@ -264,6 +270,8 @@ def main():
     options.add_argument("--keep", action="store_true", help="put what is good into qc")
     options.add_argument("--forget", action="store_true", help="what was tried and measured")
     options.add_argument("--judge", action="append", help="only says what it thinks of this change, written as in tried.txt, or `patch FILE`")
+    options.add_argument("--part", default="1/1", metavar="I/N", help="only each N-th candidate, where N machines share the work; their proposals come together by --from")
+    options.add_argument("--from", type=Path, dest="folder", metavar="FOLDER", help="the candidates are the proposals that lie there")
     options = options.parse_args()
     DEADLINE = time.monotonic() + options.seconds
     WORK.mkdir(parents=True, exist_ok=True)
@@ -273,7 +281,9 @@ def main():
     try:
         base, known, best = based(held)
         seen = notes.read_text() if notes.exists() else ""
-        new = options.judge or [c for c in found(base) if f"{c}    ; " not in seen]
+        part, parts = map(int, options.part.split("/"))
+        new = [p.read_text().splitlines()[0] for p in sorted(options.folder.glob("*.patch"))] if options.folder else found(base)[part - 1::parts]
+        new = options.judge or [c for c in new if f"{c}    ; " not in seen]
     except Late:
         sys.exit("there was not even time to measure what is there: more --seconds")
     places = os.cpu_count()

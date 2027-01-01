@@ -8,8 +8,9 @@ and whether anything from outside (the system, the arguments) has come into it. 
 - dead           nobody asks for the register that it makes: it belongs behind the question that leads to who does,
 - held           a register has its value already,
 - asked again    this very question was answered before,
+- turned         an answer that is worked on once more, or asked about, where its own question could have been put so that it is what is wanted,
 - decided        a question that always goes the same way, and nothing from outside reaches it: some fact decides it; with all that is done only for it.
-  These four are PROVABLE on the way that the run took. What it only was seen to do, where perhaps another run needs it, is OBSERVED:
+  These five are PROVABLE on the way that the run took. What it only was seen to do, where perhaps another run needs it, is OBSERVED:
 - unread         a store that nobody read again; the collector might have,
 - one way        a question that always went the same way, with all that is done only for it,
 - loaded again   a word that was loaded before and hasn't changed since,
@@ -38,7 +39,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "bench"))
 from callgrind import run_valgrind
 
-PROVABLE, OBSERVED = ("dead", "held", "asked again", "decided"), ("unread", "one way", "loaded again", "moved")
+PROVABLE, OBSERVED = ("dead", "held", "asked again", "turned", "decided"), ("unread", "one way", "loaded again", "moved")
 NEEDED, SEEN, PROVEN = 3, 2, 1           # how much somebody needs it
 ROUNDS = (0, 20, 31)     # the start, an even and an odd number: what a program does is not the same with both
 DEPTH = 6000
@@ -157,6 +158,7 @@ class Followed:
         registers, holds, memory, loaded, answered = {}, Counter(), {}, set(), {}
         bottom = next((a for _, m in self.run for k, a, _ in m if k == "S"), 0)
         self.own, self.made, self.met, self.asked, wrote = [], {}, {}, {}, {}
+        answers = set()                     # 0 or 1, as a question left it in a register
         for at, asks in self.run:
             text, read, written, part, sort, _ = image.at(at)
             own, got = "", []
@@ -190,6 +192,11 @@ class Followed:
                 if value is None:
                     value = numbers[key] = fresh(any(outside[v] for v in values) or any(outside[v] for v in got))
                     self.made[value] = (at, values, got)
+            if text.startswith("set"):
+                answers.add(value)
+            elif not sort and values and not got and answers.issuperset(values):
+                own = own or ("" if text.startswith("movzx") else "turned")
+                answers.add(value)
             for n, r in enumerate(written):
                 new = numbers.setdefault((value, n), fresh(outside[value])) if n else value
                 if n and value in self.made:
@@ -316,7 +323,7 @@ def summed(job):
         start, *_, last = followed(called, image, ROUNDS, Path(folder))
     sorts, facts = Counter(s or "needed" for s, _ in last.sorts), Counter()
     for (at, asks), (sort, who) in zip(last.run, last.sorts):
-        if sort in ("dead", "unread", "held", "loaded again") or sort not in ("", "moved") and who is None:
+        if sort in ("dead", "unread", "held", "turned", "loaded again") or sort not in ("", "moved") and who is None:
             where, word = last.place(at, asks[0][1]) if asks else ("registers", None)
             facts[sort, f"{last.image.function(at)}: {last.image.at(at)[5].split(' ')[0]}, {where}", "", word] += 1
         elif sort and sort != "moved":
