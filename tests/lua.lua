@@ -1050,3 +1050,20 @@ do
   assert(x == 30 and math.type(x) == "integer" and tonumber("z", 36) == 35 and tonumber("8", 8) == nil and not pcall(tonumber, 8, 8) and tonumber("0x1p4") == 16.0)
 end
 assert(tostring(io.stdout):sub(1, 6) == "file (")
+-- Loops with a known number of rounds: in one line, four at a time, none; and a mask that only the value behind the loop needs.
+do
+  local function rounds(n)
+    local x, y = 5, 0
+    for j = 1, n do
+      local s, u = x, j
+      for k = 1, 50 do s = ((s * 57 + k) ~ j) & 65535 end
+      for k = 3, 123 do u = (u * 31 - k) & 0xffffff end
+      for k = 1, 0 do u = u + 1 end
+      y = y + s % 13 + u % 7
+      x = (x + s) & 65535
+    end
+    return x, y
+  end
+  local x, y = rounds(tonumber("1000"))
+  assert(x == 15301 and y == 9327)
+end

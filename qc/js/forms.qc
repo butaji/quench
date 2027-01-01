@@ -131,11 +131,11 @@
 (def (writes-over? how) (= (& how 7) BINDS-ANY))
 (closed (name-bound (name val) x how)
   (case (& how 7)
-    BINDS-LET (let (i (let-place name)) (do (if (< i 0) (let-given i x) (do (early-asked i name) (locals-born i x 1) (s F-FRESH (g F-FREE)))) (if (& how FOR-GOOD) (store1 (local (if (< i 0) (- -1 i) i)) 14 CONST))))
-    BINDS-VAR (do (var-given name x) (var-fixed (& how FOR-GOOD) name))
+    BINDS-LET (let (i (let-place name)) (do (if (< i 0) (let-given i x) (do (early-asked i name (& how FOR-GOOD)) (locals-born i x 1) (s F-FRESH (g F-FREE)))) (if (& how FOR-GOOD) (store1 (local (if (< i 0) (- -1 i) i)) 14 CONST))))
+    BINDS-VAR (var-given name (& how FOR-GOOD) x)
     BINDS-ANY (do (js-variable name) (assigned name 1) (assign-to (e-kind) (e-a) (e-b) x))
-    BINDS-OWN (own-name name)
-    (top-name name (& how 1) (>> (& how 2) 1))))
+    BINDS-OWN (own-name name 0)
+    (top-name name (& how 1) (& how FOR-GOOD) (>> (& how 2) 1))))
 (def (element-over mark how) (case (& how 7) (BINDS-VAR BINDS-ANY) (s F-FREE mark) 0))
 ;; What a pattern names, without what it does.
 (def (names-of how) (do (js:element -1 how) 0))
@@ -180,7 +180,7 @@
 
 ;; LET, before its time: a function in front of a declaration can name what is declared. MISSED has for each name, by its hash, when a function last named it
 ;; without having it, and what it found. If that is no older than the block of the declaration, the function around is read again, and the block begins with
-;; that name. EARLY: these names, by the place of the block: what follows 4, the block 4, the name 8.
+;; that name. EARLY: these names, by the place of the block: what follows 4, twice the block and whether it is a constant 4, the name 8.
 (def NAMES-MISSED 1024)
 (room MISSED (* 8 NAMES-MISSED))
 (room TIMES 8)
@@ -189,14 +189,15 @@
 (def (js-missed (name val) i) (if (g F-FRAME) (let (p (missed-at name)) (do (store4 p 0 (time-now)) (store4 p 4 (+ i 1))))))
 (room EARLY 1024)
 (def (early-of at) (+ EARLY (<< (& at 255) 2)))
-(closed (early-noted at (name val))
+(closed (early-noted at (name val) fixed)
   (let (n (+ (load8 NOTES-END 0) 16) p (+ NOTES n) head (early-of at))
     (if (>= n NOTES-SIZE) (syntax "too many names"))
-    (store8 NOTES-END 0 n) (store4 p 0 (load4 head 0)) (store4 p 4 at) (store8 p 8 name) (store4 head 0 n)))
+    (store8 NOTES-END 0 n) (store4 p 0 (load4 head 0)) (store4 p 4 (+ at at fixed)) (store8 p 8 name) (store4 head 0 n)))
 (def BORN-EARLY 2)
 ;; Its number comes from the other end, so that what is known of all other locals stays with them.
-(def (early-local (name val) n)
+(def (early-local (name val) n fixed)
   (let (r (reg) i (new-local name r))
+    (if fixed (store1 (local i) 14 CONST))
     (s BORN (- (g BORN) 1)) (store4 (local i) 8 (- CAPTURE-COUNT 1 (& (>> n 4) 4095)))
     (constant r (val 0)) (store1 (capture-flag i) 0 CELL) (store1 (local i) 15 BORN-EARLY) (born i)))
 (closed (js-block-names)
@@ -204,7 +205,7 @@
     (store8 b 48 at) (store8 b 56 (time-now))
     (if (load4 (early-of at) 0)
       (do (rec go (n (load4 (early-of at) 0))
-            (if n (let (p (+ NOTES n)) (do (if (= (load4 p 4) at) (early-local (loadv p 8) n)) (go (load4 p 0))))))
+            (if n (let (p (+ NOTES n)) (do (if (= (>> (load4 p 4) 1) at) (early-local (loadv p 8) n (& (load4 p 4) 1))) (go (load4 p 0))))))
           (s F-FRESH (g F-FREE))))))
 ;; Gives the local, or -1 - it if the block began with it.
 (closed (let-place (name val))
@@ -212,14 +213,14 @@
     (if (and (>= i (load8 b 8)) (= (load1 (local i) 15) BORN-EARLY)) (do (s BORN (+ (g BORN) 1)) (- -1 i))
       (new-local name 0))))
 ;; Local I has its value now: who named it so far did so before its time.
-(closed (early-asked i (name val))
+(closed (early-asked i (name val) fixed)
   (let (b (g FRAME-TOP) p (missed-at name))
-    (if (and (> (load4 p 0) (load8 b 56)) (<= (load4 p 4) (load8 b 8))) (do (early-noted (load8 b 48) name) (learnt-of i)))))
+    (if (and (> (load4 p 0) (load8 b 56)) (<= (load4 p 4) (load8 b 8))) (do (early-noted (load8 b 48) name (!= fixed 0)) (learnt-of i)))))
 (def (learnt-of i) (if (or (= (g LEARNED) 0) (< i (g LEARNED))) (s LEARNED (+ i 1))))
 (def (let-given i r) (do (variable-at (- -1 i)) (assign-to (e-kind) (e-a) (e-b) r)))
 (def (let-over fixed i (name val) r)
-  (if (< i 0) (do (let-given i r) (s F-FREE r) (if fixed (store1 (local (- -1 i)) 14 CONST)))
-    (do (early-asked i name) (if fixed (store1 (local i) 14 CONST)) (locals-born i r 1) (registers-from r 1))))
+  (if (< i 0) (do (let-given i r) (s F-FREE r))
+    (do (early-asked i name fixed) (if fixed (store1 (local i) 14 CONST)) (locals-born i r 1) (registers-from r 1))))
 (def (locals-now) (g LOCAL-TOP))
 ;; What a function caught in this round of a loop stays as it is: the next round gets cells of its own.
 (closed (rounds-apart from to)

@@ -222,7 +222,7 @@
 ;; x += y is x = x + y, and x++ is x = x + 1 if x is a number.
 (def ARE-NUMBERS (| (| (| (| (<< 1 IS-MINUS) (<< 1 IS-ZERO)) (| (<< 1 IS-PLUS) (<< 1 IS-BIG))) (| (| (<< 1 IS-DEEP) (<< 1 IS-SHORT)) (| (<< 1 IS-LONG) (<< 1 IS-MINUS-ZERO)))) (<< 1 IS-NONE)))
 (def (shorter long js) (rec go (q (signs-of js)) (if (and (= (+ (load1 q 3) 1) (load1 long 3)) (same-letters (+ q 8) (+ long 8) (load1 q 3))) q (go (+ q 16)))))
-(closed (written-out n by)
+(closed (changed-in-place n by)
   (let (x (said-room 40) s (pointer n))
     (do (must (plain? (part-said n 0)) "what stands on the left would be asked twice")
         (store8 x 0 (phrase-of both-sides)) (store8 x 8 3) (store8 x 16 (part-said n 0)) (store8 x 24 (int (shorter (pointer (part-said n 1)) (language)))) (store8 x 32 by)
@@ -230,7 +230,7 @@
 (closed (stepped-out n)
   (let (js (language) form (sign-form (shorter (pointer (part-said n 1)) js) js) x (kinds-of (part-said n 0)))
     (if (< (load8 TURN-NOW 0) 2) (place-gets (part-said n 0) (kinds-given js form form x (its-bit IS-PLUS)))
-      (do (must (only? x ARE-NUMBERS) "++ and -- make a number of what is none") (written-out n (node-of (phrase-of literal) (int (int-word 1)) 0))))))
+      (do (must (only? x ARE-NUMBERS) "++ and -- make a number of what is none") (changed-in-place n (node-of (phrase-of literal) (int (int-word 1)) 0))))))
 (closed (said-kinds n i w)
   (case w
     ITS-NAME-TAKEN-BLOCK (named-function (part-said n 0) n (part-said n 1) (part-said n 2))
@@ -241,7 +241,7 @@
       (let (f (part-said n 1)) (if (= (shape-of (phrase-in f)) ITS-TAKEN-BLOCK) (named-function (part-said n 0) f (part-said f 0) (part-said f 1)) (name-gets (part-said n 0) (kinds-of f))))
     ITS-NAME (name-gets (part-said n 0) (its-bit IS-NONE))
     ITS-VALUE-VALUE (let (k (kinds-of (part-said n 1))) (place-gets (part-said n 0) k))
-    ITS-VALUE-SIGN-VALUE (written-out n (part-said n 2))
+    ITS-VALUE-SIGN-VALUE (changed-in-place n (part-said n 2))
     ITS-SAID (each-of-many (part-said n 0) kinds-of)
     A-BLOCK (kinds-of (part-said n 0))
     ITS-VALUE-SIGN (stepped-out n)

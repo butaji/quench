@@ -257,7 +257,7 @@
   (= line (line-now))
   (or (";")
       ((sees "let" "const" "var") (or ((if (js-declared-before?)) (js:var (for-good? (any)))) ((js:let (for-good? (any))))) (js:end))
-      ("class" (= name (name-seen)) (or ((if (js-top)) (js:class) (var-given name (one-value))) ((= r (reg)) (= i (let-place name)) (js:class) (single r) (let-over 0 i name r))))
+      ("class" (= name (name-seen)) (or ((if (js-top)) (js:class) (var-given name 0 (one-value))) ((= r (reg)) (= i (let-place name)) (js:class) (single r) (let-over 0 i name r))))
       ((when (label-here?)) (= w (label-begins "<name>")) ":" (js:statement) (label-over w))
       ("function" (or ((if (js-read-before?)) (js-past-function)) ((if (not-own-block?)) (js:inner-function)) ((js:top-function))))
       ("return" (js-return-allowed) (= mark (free)) (returns mark (or ((when (begins-line?)) (undefined)) ((sees "<eof>" "}" ";") (undefined)) ((js:comma) (one-value)))) (js:end))
@@ -298,7 +298,7 @@
 ;; Gives the name that it declares last.
 (rule (js:var fixed)
   (or ((sees "{" "[") (js:pattern-given (BINDS-VAR-or fixed)))
-      ((= name (js:binding)) (maybe "=" (js:expression 0 0) (var-given name (one-value))) (var-fixed fixed name)))
+      ((= name (js:binding)) (or ("=" (js:expression 0 0) (var-given name fixed (one-value))) ((if fixed) (no-value fixed 0)) (0))))
   (maybe "," (js:var fixed)))
 (rule (js:let fixed)
   (or ((sees "{" "[") (js:pattern-given (BINDS-LET-or fixed)))

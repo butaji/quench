@@ -23,6 +23,30 @@
 ;; Where the program begins: a few bytes beside what every run comes to first.
 (room START-AT 8)
 (def (start-placed) (if (not (load8 START-AT 0)) (store8 START-AT 0 (room-in-file 64 0))))
+;; WHAT LIES OUTSIDE the program's own memory and goes into the file too: from 0, to 8, rights 16. The pages between are left out where many hold nothing.
+(room ALSO-IN-FILE (* 24 64)) (room OUTSIDE-COUNT 8)
+(def (outside-too from to rights) (let (p (+ ALSO-IN-FILE (* 24 (load8 OUTSIDE-COUNT 0)))) (do (store8 p 0 from) (store8 p 8 (pages to)) (store8 p 16 rights) (store8 OUTSIDE-COUNT 0 (+ (load8 OUTSIDE-COUNT 0) 1)))))
+(def NOTHING-FOR (* 64 PAGE))
+;; Linux knows which pages were ever touched: of each 8 bytes, one of the highest two is set.
+(room PAGED-IN PAGE) (room PAGED-IN-AT 8) (room PAGED-IN-FD 8)
+(def (paged-in? p)
+  (let (k (/ p PAGE) from (& k -512))
+    (if (not (load8 PAGED-IN-FD 0)) (store8 PAGED-IN-FD 0 (sys 2 (+ "/proc/self/pagemap\0" 8) 0 0)))
+    (if (!= from (load8 PAGED-IN-AT 0)) (do (store8 PAGED-IN-AT 0 from) (if (!= (sys 17 (load8 PAGED-IN-FD 0) PAGED-IN 4096 (* 8 from)) 4096) (store8 PAGED-IN-AT 0 0))))
+    (or (not (load8 PAGED-IN-AT 0)) (>> (load8 (nth PAGED-IN (& k 511)) 0) 62))))
+(def (next-held p to) (if (or (>= p to) (and (paged-in? p) (not (every-word (pointer p) (pointer p) zero-word)))) (min p to) (next-held (+ p PAGE) to)))
+;; F gets each piece: its place in the file, bytes there, address, size, rights. Gives the place behind the last.
+(def (each-outside f lies)
+  (rec go (i 0 lies lies)
+    (if (= i (load8 OUTSIDE-COUNT 0)) lies
+      (let (p (+ ALSO-IN-FILE (* 24 i)) to (load8 p 8))
+        (rec piece (at (load8 p 0) lies lies)
+          (if (>= at to) (go (+ i 1) lies)
+            (let (full (rec on (full at) (let (q (next-held full to)) (if (and (< q to) (< (- q full) NOTHING-FOR)) (on (min to (+ q PAGE))) full))) next (next-held full to) bytes (pages (- full at)))
+              (do (call f lies bytes at (- next at) (load8 p 16)) (piece next (+ lies bytes))))))))))
+(def (outside-written lies bytes at size rights) (out (pointer at) bytes))
+(def (outside-counted lies bytes at size rights) (store8 OUTSIDE-PIECES 0 (+ (load8 OUTSIDE-PIECES 0) 1)))
+(room OUTSIDE-PIECES 8)
 ;; Writes the program to file NAME, a text that ends in 0. ROOMS is the size of its rooms, MAIN the function that it starts with: it gets the
 ;; address where Linux put the count of arguments, and what it gives is the exit status. Its memory is that up to GAP, the texts, and that from AFTER
 ;; to END: the rows and blocks of an open program, which it can't change, the objects of a closed one, and those from START on are the ones that it changes.
@@ -33,15 +57,15 @@
     (store2 HEAD 56 0)
     (if open (lies-in-file 0 PAGE (- at PAGE) PAGE 6))
     (let (table-bytes (if open (do (table-in-file size) (open-table records size shared)) (table-segments records size PAGE shared)) from (if open (+ after rest) memory) lies (if open (+ PAGE table-bytes first rest) 0)
-          head-bytes (+ 64 (* 56 (+ (load2 HEAD 56) 5))))   ; the names of all segments
+          head-bytes (+ 64 (* 56 (+ (load2 HEAD 56) 5 (do (each-outside outside-counted 0) (load8 OUTSIDE-PIECES 0))))))   ; the names of all segments
       (start-lines from (if open from (+ memory PAGE table-bytes)))
       (if (not open)
         (do (lines-freed shared head-bytes table-bytes) (all-placed shared memory gap after start end)))
       ;; CODE STANDS APART: it can't be written, and what can be written never runs. The page where a finished program's data ends holds its first code
       ;; too, but in memory it is there twice, at two addresses. That of an open one begins where its first page brings as much behind it as the system gives.
-      (let (data (- (load8 FREE-FROM 0) from) code (if open (& (+ (load8 FREE-FROM 0) AROUND -1) (- 0 AROUND)) (+ (load8 FREE-FROM 0) PAGE)) entry (do (store8 FREE-FROM 0 code) (holes-left) (place-code) (load8 START-AT 0)))
+      (let (data (- (load8 FREE-FROM 0) from) code (if open (whole-around (load8 FREE-FROM 0)) (+ (load8 FREE-FROM 0) PAGE)) entry (do (store8 FREE-FROM 0 code) (holes-left) (place-code) (load8 START-AT 0)))
       (codes-told shared)
-      (let (size (if open (pages (- (load8 FREE-FROM 0) code)) (- (load8 FREE-FROM 0) code)) free (pages (load8 FREE-FROM 0)) text (own-clear (+ data size)) d (- text from) to-code (- (+ text data) code) stub (+ entry to-code))
+      (let (size (if open (pages (- (load8 FREE-FROM 0) code)) (- (load8 FREE-FROM 0) code)) free (pages (load8 FREE-FROM 0)) text (own-clear (pages (+ data size))) d (- text from) to-code (- (+ text data) code) stub (+ entry to-code))
         (put-code to-code)
         (store8 shared 8 free)
         (store8 shared 40 rooms)
@@ -71,9 +95,10 @@
               (let (p (+ at (<< 1 32)))
                 (store8 (+ shared FN) 32 p)
                 (lies-in-file (+ lies whole (- size far)) (ir-size) p (ir-size) 4)))
+            (each-outside lies-in-file (pages (+ data size)))
             (store8 FD 0 (sys 2 (+ name 8) 577 0x1ed))
             (if open
               (do (out HEAD PAGE) (out shared table-bytes) (out memory first) (out after rest) (out text whole) (out (+ text far) (- size far)) (if (load8 IR-OUT 0) (out (load8 IR-OUT 0) (ir-size))))
               (do (put-items gap after end d)
                   (copy8 text HEAD (>> head-bytes 3)) (rec go (i 0) (if (< i table-bytes) (do (every-word (+ shared i) (+ text PAGE i) put-in) (go (+ i PAGE)))))
-                  (out text (+ data size)))))))))))
+                  (out text (if (load8 OUTSIDE-COUNT 0) (pages (+ data size)) (+ data size))) (each-outside outside-written 0))))))))))

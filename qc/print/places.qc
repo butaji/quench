@@ -92,6 +92,7 @@
       (if (<= (load8 SIDE 0) CALLING) (let (at (+ NOTED (load8 SIDE 0))) (store8 at 0 (- (load8 at 0) 1))))
       (load8 (+ JUMP-TO (load8 SIDE 0)) 0)))
 (def (pages n) (& (+ n (- PAGE 1)) (- 0 PAGE)))
+(def (whole-around n) (& (+ n AROUND -1) (- 0 AROUND)))
 ;; Code made while a program runs has a part of the memory to itself, and each lies right behind the last: a page of its own for each would be half
 ;; empty, and all entries would lie at one place of their pages, where the machine takes one for another.
 (given CODE-SIZE 8)

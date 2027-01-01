@@ -191,9 +191,9 @@
 (closed (js-step (name val) sign post)
   (let (kind (e-kind) a (e-a) b (e-b))
     (if (not-target? kind) (syntax "invalid increment"))
-    (if (!= kind X-INDEX) (assigned name 1))
     (let (old (if (not post) (single -1) (let (from (if (= kind X-VALUE) a (single (reg)))) (emit-op js-number from from (reg))))
           new (emit-op lua-sub old (constant (reg) (int-word (if (= sign '++') -1 1))) -1))   ; a difference: + would join texts
+      (if (!= kind X-INDEX) (assigned name 1))
       (js-cuts kind a b new)
       (assign-to kind a b new)
       (seen X-VALUE (if post old (= kind X-VALUE) a new) 0))))
@@ -535,12 +535,13 @@
 (def (js-top) (and (= (g F-LOCALS) 1) (= (g F-FRAME) 0) (js-own-block)))
 (def (js-read-before?) (and (js-own-block) (not (js-top))))
 (def (not-own-block?) (not (js-own-block)))
-(def (var-given (name val) r) (do (assigned name 1) (variable name) (assign-to (e-kind) (e-a) (e-b) r)))
+(def (var-given (name val) fixed r)
+  (if fixed (let (i (find name)) (if (and (>= i 0) (load1 (capture-flag i) 0)) (remark i ASSIGNED))) (assigned name 1))
+  (variable name) (assign-to (e-kind) (e-a) (e-b) r))
 (def (js-bind-global (name val))
   (let (g (loadv ROOTS R-GLOBALS))
     (if (not (field-slot g name)) (raw-set g name (val 0)))
     (raw-set (loadv ROOTS R-BINDINGS) name (val FALSE))))
-(def (var-fixed fixed (name val)) (if fixed (let (i (find name)) (if (>= i (g F-LOCALS)) (store1 (local i) 14 CONST)))))
 (def (top-function (name val) r) (if r (do (variable name) (assign-to (e-kind) (e-a) (e-b) r))))
 (def (own-function-named (name val)) (do (assigned name 1) (find name)))
 (def (own-function-self i) (if (cell? i) -1 i))
@@ -591,7 +592,7 @@
     outer))
 (def (js-read-again) (do (store8 PASSES 0 0) (store8 JS-STRICT 0 (eval-strict?))))
 (def (js-read-from p) (store8 NOTES-END 0 0) (store8 SOURCE-AT 0 p) (store8 AHEAD-AT 0 0) (store8 LEAPS 0 0) (clear-wide FUNCTION-ENDS 4096) (clear-wide EARLY 1024) (clear-wide TOP-USED 512) (clear-wide MARKS 4096))
-(def NAMES-VAR 1) (def NAMES-INNER 3) (def NAMES-FUNCTION 4) (def NAMES-LEXICAL 5)
+(def NAMES-VAR 1) (def NAMES-INNER 3) (def NAMES-FUNCTION 4) (def NAMES-LEXICAL 5) (def NAMES-CONST 6)
 ;; What the bodies name, all together: a bit for each hash. A variable of the script that none of them names needs no field, it lives in a register.
 (room TOP-USED 512)
 (def (top-mark (s val)) (let (b (& (str-hash s) 4095) p (+ TOP-USED (>> b 3))) (store1 p 0 (| (load1 p 0) (<< 1 (& b 7))))))
@@ -676,14 +677,16 @@
                   (let (said (& (js-does prev) ENDED) last (if said (js-noted (if (!= depth 0) NAMES-INNER NAMES-FUNCTION) last) last))
                     (do (js-past-function) (go '}' (if said -1 names) list last)))
                 (and (= k '{') (body-begins? prev)) (do (js-past-body (if (= prev '=>') head 0)) (go '}' names list last))
-                (let (what (if word 0 (= k 'var') NAMES-VAR (and top (= depth 0) (case k ('let' 'const' 'class') 1 0)) NAMES-LEXICAL (and (= k ',') (= names depth)) list 0)
+                (let (what (if word 0 (= k 'var') NAMES-VAR (and top (= depth 0) (case k ('let' 'const' 'class') 1 0)) (if (= k 'const') NAMES-CONST NAMES-LEXICAL) (and (= k ',') (= names depth)) list 0)
                       last (if what (js-noted what last) last))
                   (do (js-scan-next prev)
                       (go k (if (and what (!= k 'class')) depth (or (< (- (load8 AHEAD-AT 0) deep) names) (and (= k ';') (= depth names))) -1 names) (if what what list) last)))))))))
     (store8 PASSES 0 outer)))
 ;; A name or a pattern, as the places of the notes have it.
-(def (own-names) (if (comes? '<name>') (own-name (token)) (names-of BINDS-OWN)))
-(def (top-names lexical visible) (if (comes? '<name>') (top-name (token) lexical visible) (names-of (+ BINDS-TOP lexical (* 2 (!= visible 0))))))
+(def (own-names) (if (comes? '<name>') (own-name (token) 0) (names-of BINDS-OWN)))
+(def (top-names kind visible)
+  (let (lexical (>= kind NAMES-LEXICAL) fixed (if (= kind NAMES-CONST) FOR-GOOD 0))
+    (if (comes? '<name>') (top-name (token) lexical fixed visible) (names-of (+ BINDS-TOP lexical fixed (* 2 (!= visible 0)))))))
 ;; The functions of a body are there from its start: those of the note that `js-names` found and behind it.
 (closed (functions-made)
   (let (n (load8 FUNCTIONS 0))
@@ -716,16 +719,16 @@
       (rec add (i (load4 (+ NOTES head) 8) visible (or (top-used? world) (top-used? (name-of "eval"))))
         (if i
           (let (p (+ NOTES i)) (js-to-note p) (next)
-              (top-names (= (load4 p 4) NAMES-LEXICAL) visible)
+              (top-names (load4 p 4) visible)
               (add (load4 p 8) visible))))
       (go-back-to start) (record-over start) (s F-FRESH (g F-FREE)) (if (eval-env) (eval-locals)))))
 ;; A name that the script declares: one that no function names lives in a register.
-(closed (top-name (name val) lexical visible)
+(closed (top-name (name val) lexical fixed visible)
   (if (< (find name) (g F-LOCALS))
-    (if (if (eval-env) (eval-local? lexical name) visible lexical (and (= (top-used? name) 0) (< (g F-FREE) 48)))
-      (own-name name)
+    (if (or lexical (if (eval-env) (eval-local? name) (and (not visible) (= (top-used? name) 0) (< (g F-FREE) 48))))
+      (own-name name fixed)
       (if (not (eval-env)) (js-bind-global name)))))
-(def (own-name (name val)) (if (< (find name) (g F-LOCALS)) (let (r (reg) i (new-local name r)) (do (constant r (val 0)) (born i)))))
+(def (own-name (name val) fixed) (if (< (find name) (g F-LOCALS)) (let (r (reg) i (new-local name r)) (do (if fixed (store1 (local i) 14 CONST)) (constant r (val 0)) (born i)))))
 ;; The place of a body, which is read once before it is translated.
 (def (body-seen)
   (let (at (js-here)) (do (if (not (js-passed? at)) (do (place-kept PLACE) (js-past-body 0) (go-back-to PLACE))) at)))
@@ -737,7 +740,7 @@
 (def (js-receiver at)
   (if (and (not (load8 JS-STRICT 0)) (& (js-header at 4) READS-THIS)) (emit js-self 1 1 0)))
 ;; A function may use what is declared behind it. All such names get their registers first, the values stay in place: each `var` (not in `try`, a part
-;; of the function around it), each function, and what the body's own block declares behind a function. Gives the note of its first function.
+;; of the function around it), each function and the body's lexical bindings. Gives the note of its first function.
 (closed (js-names at part)
   (let (args (name-of "arguments") start (place-kept (record 16))
         functions (rec go (n (js-header at 8) functions 0)
@@ -752,3 +755,8 @@
   (let (nl (layout-of t) n (keys-count nl))
     (if (and (not (own? nl)) (>= n (keys-count l)) (<= n MOST-SETTLED) (!= (meta-of t) (loadv ROOTS R-OBJECT-PROTO)))
       (class-settles (class-wanted t) (val (settled-as nl))))))
+;; A const write fails only when reached, after evaluating the right hand side.
+(closed (js-const-error (f val) (a val) (b val)) val
+  (thrown (js-error-object (loadv ROOTS R-TYPE-ERROR-PROTO) (str-text "Assignment to constant variable."))))
+(rare (js-const-write)
+  (let (r (g F-FREE)) (js-asks js-const-error 0 0 r) (single -1) (s F-FREE r)))
