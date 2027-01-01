@@ -212,7 +212,7 @@
 (def (join-exact! p l h s) (join-bounds! p l h s 0))
 ;; A short index can still determine the list layout. Double the number
 ;; of values covered from zero. Once the counter has passed a line of
-;; words, another unit step opens the range to the end of its tag.
+;; words, its upper end goes to the next threshold as any other.
 (def INDEX-LINE (- (<< 1 (- LINE-SHIFT 3)) HALF))
 (def (upper-step low old high)
   (if (and (< low old) (< high 0) (> old (- 0 HALF)) (= high (+ old 1)))
