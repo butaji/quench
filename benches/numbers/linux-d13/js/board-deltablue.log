@@ -16,3 +16,7 @@ deltablue-js-default ref1 /tmp/js-runtimes/node/bin/node start-ns=789621 limit=1
 deltablue-js-default ref2 /tmp/js-runtimes/bun/package/bin/bun start-ns=789621 limit=2941712.25 remove=0 run-ns=2885481 limit=5184597 remove=0 rss-bytes=1253376 limit=4904960 remove=0
 deltablue aot ok first 1.87 ms build 1.928 s
 deltablue aot ['/tmp/quench-pairs/target/tmp9bxwroyt/deltablue.bun-aot', '0'] status 256, verification failed
+
+# Native AOT reference supplement: ../diagnostics/deltablue-native-d13.log
+deltablue-js-aot ref1 /tmp/deltablue-native-dynamic start-ns=281454 limit=826666.5 remove=0 run-ns=372091 limit=511135.5 remove=0 rss-bytes=393216 limit=1277952 remove=0
+deltablue-js-aot ref2 /tmp/deltablue-native-static start-ns=281454 limit=318036.75 remove=0 run-ns=372091 limit=267278 remove=104813 rss-bytes=393216 limit=1284096 remove=0
