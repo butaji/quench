@@ -201,6 +201,18 @@
         (if (and JS (= op lua-index)) (seen X-TRUTH (emit-op lua-some (emit-op lua-index r l -1) 0 -1) 0)
           (case k ('>' '>=') 1 0) (seen X-TRUTH (emit-op op r l -1) 0)
           ;; Put literals on the right. Two tables must keep their order for __eq.
+          ;; Fold typeof x === '<type>' (and !==, ==, !=) directly to js-is-type.
+          (and JS (or (= op lua-eq) (= op lua-ne) (= op js-eq) (= op js-ne)) (>= (row-count) 2)
+               (let (at (row-of (- (row-count) 1)) ty (- at ROW))
+                 (and (= (row-op at) O-CONST) (made-for r) (= (row-op ty) js-typeof) (= (row-d ty) l)
+                      (>= (js-type-code (loadv (pool-slot at) 0)) 0))))
+            (let (at (row-of (- (row-count) 1)) ty (- at ROW)
+                  code (js-type-code (loadv (pool-slot at) 0))
+                  src (row-a ty))
+              (do (s ROW-TOP (- (g ROW-TOP) 2))
+                  (let (kr (let (k (reg)) (if (= k src) (reg) k))
+                        t (emit-op js-is-type src (constant kr (int-word code)) -1))
+                    (seen X-TRUTH (if (or (= op lua-ne) (= op js-ne)) (emit-op lua-flip t 0 -1) t) 0))))
           ;; Lua already combines a comparison with its branch in one step.
           (and JS (= op js-eq)) (seen X-TRUTH (emit-op js-eq l r -1) 0)
           (and JS (= op js-ne)) (seen X-TRUTH (emit-op lua-flip (emit-op js-eq l r -1) 0 -1) 0)
