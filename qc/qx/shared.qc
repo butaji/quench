@@ -145,7 +145,7 @@
       (let (from (+ records (load4 r 16)) code (- records (load4 r 20) 1) base (load8 r 32) bytes (- (load8 r 8) base))
         (store8 OPEN-INFO 0 records) (store8 OPEN-INFO 8 from) (store8 OPEN-INFO 16 code)
         (store8 OPEN-INFO 24 (+ records (load4 from -4))) (store8 OPEN-INFO 32 (load4 from -8))
-        (clear-bytes CHUNKS-OPEN 64)
+        (clear-bytes CHUNKS-OPEN 256)
         (store8 MAPPED-ROWS 0 from) (store8 MAPPED-ROWS 8 bytes)
         (store8 r 8 (+ from bytes)) (store8 r 24 0))
       (not (load8 MAPPED-ROWS 8)) (do (store8 MAPPED-ROWS 0 (table)) (store8 MAPPED-ROWS 8 (- (fn-code (fn steps-within)) (int (table))))))))
