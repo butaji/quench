@@ -729,13 +729,14 @@
 ;; 0: k stands in none of the tables s, p: at place p of each, -1: only the run can tell
 ;; (nor may the program know where __newindex stands: who writes it has more to do)
 ;; below -1: it stands as a number behind the slots of each, above 32 bits: at this address
-(def (number-from m n)
-  (if (not (alone-number? n)) n
+;; The slots of a table that was there from the start lie apart from it, and its numbers behind them: BEHIND-SLOTS less says so.
+(def (number-from s n)
+  (if (not (alone-number? n)) (if (or (fixed-field? n) (not (some-of s from-before?))) n (- n BEHIND-SLOTS))
     (let (to (to-now (- (- 0 (& n -8)) 8))) (if (= to -1) (wrong "a number has no place yet\n") (+ to 8 (& n 1))))))
 (def (alike? s k) (rec go (i 1) (or (>= i (many-in s)) (and (= (number-under (being-at s i) k) (number-under (being-at s 0) k)) (go (+ i 1))))))
 (closed (place-of-all s k)
   (if (<= k ANY-KEY) -1 (not (or (load8 PROVING 0) (alike? s k))) (wrong "a plain number is asked for by who doesn't know it\n")
-      (and (table-being (being-at s 0)) (number-under (being-at s 0) k)) (number-from (being-at s 0) (number-under (being-at s 0) k)) (lacks? s k) 0
+      (and (table-being (being-at s 0)) (number-under (being-at s 0) k)) (number-from s (number-under (being-at s 0) k)) (lacks? s k) 0
       (or (= (many-in s) 0) (= k (int (loadv ROOTS R-NEWINDEX)))) -1
     ;; A key never moves in its layout, whether it is at home there or not.
     (let (p (place-under (being-at s 0) k))
