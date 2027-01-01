@@ -78,7 +78,7 @@ fn Table.backing(t: Table) -> u64 {
 }
 struct Frame { body: u32 = 0, snapshot: u64 = 0, renewable: bool = false, exposed: bool = false, dynamic: bool = false, base: u64 = 0, count: u64 = 0, active: bool = true, parent: u64, locals: Vec<V> }
 struct VM {
-    threads: Vec<Fiber> = [], running: u64 = 0, scheduled: u64 = std.u64.MAX,
+    threads: Vec<Fiber> = [], free_threads: Vec<u64> = [], running: u64 = 0, scheduled: u64 = std.u64.MAX,
     calls: Vec<DebugFrame> = [], site: CallSite = CallSite {},
     random: LuaRandom = LuaRandom {}, seed_stream: std.rand.Rng = std.rand.seeded(0),
     joins: Map<Upvalue,Address> = Map.new<Upvalue,Address>(),

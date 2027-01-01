@@ -83,11 +83,11 @@ fn print_body(p: Program,b: Body,starts: Vec<Entry>,functions: Vec<bool>,mut dis
     let end = p.code.len()
     if start > 0 && p.code[start-1] is .Jump(stop) { end = stop }
     let name = "body$start"
-    let typed = if p.can_suspend() { "" } else { typed_body(p,b) }
+    let typed = typed_body(p,b)
     let entry = "$typed${signature(name)}"
     let r = Residual {}
     let sections = Sections { first: start }
-    if !typed.is_empty() { entry.push("if typed$start(mut m,frame)? is .Some(result) { return result }\n") }
+    if !typed.is_empty() { entry.push("if start == $start && typed$start(mut m,frame)? is .Some(result) { return result }\n") }
     dispatcher_entry(mut dispatch,start,start)
     let i = start
     while i < end {
