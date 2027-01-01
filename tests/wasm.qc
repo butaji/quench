@@ -1,7 +1,7 @@
 ;; A script of the official WebAssembly tests, as tests/wasm.py writes it: words of 8 bytes, and texts of a length and bytes. Of each command that does something else than it
 ;; should, three words are written: which, what went wrong, and what came. The file that is built names JS, HEARS and the printer.
 (use "lua/compiler.qc")
-(use "wasm/heat.qc")
+(use "wasm/ahead.qc")
 (room SCRIPT-AT 8) (room COMMAND 8)
 (room INSTANCES (* 8 8192)) (room INSTANCE-COUNT 8) (room REGISTERED 65536) (room REGISTERED-COUNT 8)
 (def (script-word) (let (p (pointer (load8 SCRIPT-AT 0))) (do (store8 SCRIPT-AT 0 (+ (load8 SCRIPT-AT 0) 8)) (load8 p 0))))
@@ -16,7 +16,7 @@
 (def (complained what got) (let (a (fresh 32)) (do (store8 a 0 (load8 COMMAND 0)) (store8 a 8 what) (store8 a 16 got) (sys 1 1 a 24))))
 (def (complained-text what t) (do (complained what (- 0 (load8 (pointer t) 0))) (sys 1 1 (+ t 8) (load8 (pointer t) 0))))
 (def (file-made (path val)) val
-  (let (fd (sys 2 (+ (pointer (int path)) 8) 0 0) n (sys 8 fd 0 2) p (sys 9 0 (+ n 8) 1 2 fd 0)) (do (sys 3 fd) (val (module-made (pointer p) n)))))
+  (let (fd (sys 2 (+ (pointer (int path)) 8) 0 0) n (sys 8 fd 0 2) p (sys 9 0 (+ n 8) 1 2 fd 0)) (do (sys 3 fd) (val (if (ahead?) (module-read (pointer p) n) (module-made (pointer p) n))))))
 (room THREW 8)
 ;; What F gives for A, or 0 and in THREW what it throws.
 (def (first-of-throw (a val)) val (do (store8 THREW 0 0) (let (r (call (load8 (pointer (int a)) 0) (loadv (pointer (int a)) 8))) (do (store8 THREW 0 1) (val r)))))
@@ -56,12 +56,47 @@
             (let (m (instance (script-word)) name (script-text) e (if m (export-named (pointer m) (pointer name)) 0) g (pointer (if e (load8 (pointer e) 16) (int (fresh 24)))))
               (do (store8 THREW 0 0) (store8 WORDS-PASSED 0 (load8 g 8)) (outcome (load8 g 0)))))
           (go (+ i 1)))))))
-(closed (frames-over signal info) (exhausted))
+;; THE SCRIPT AS A FINISHED PROGRAM: what reads modules and looks names up is done here, and what came of it stands in the command in place of what it asked for.
+(def (command-word p x) (store8 p 0 x))
+(def (outcome-skipped) (case (script-word) 0 0 1 (script-text) (let (n (script-word) ways (script-word)) (store8 SCRIPT-AT 0 (+ (load8 SCRIPT-AT 0) (* 16 n ways))))))
+(def (stays-text t) (let (n (+ (load8 t 0) 8) to (stays n)) (do (copy to t n) to)))
+(closed (script-ahead)
+  (let (what (script-word) at (pointer (load8 SCRIPT-AT 0)))
+    (if what
+      (do
+        (case what
+          1 (let (path (script-text) v (wasm-tried file-made (val (int path))) n (load8 INSTANCE-COUNT 0) threw (load8 THREW 0))
+              (do (store8 (nth INSTANCES n) 0 v) (store8 INSTANCE-COUNT 0 (+ n 1))
+                  (store8 at 8 (if threw (int (stays-text (pointer threw))) 0)) (store8 at 16 (if threw 0 (acts-count v))) (if (not threw) (store8 at 24 (int (let (k (* 8 6 (acts-count v)) to (cells k)) (do (copy to (acts-of v) k) to)))))))
+          2 (let (k (script-word) t (script-text) n (load8 REGISTERED-COUNT 0)) (do (store8 (nth REGISTERED (* 2 n)) 0 (int t)) (store8 (nth REGISTERED (+ 1 (* 2 n))) 0 (instance k)) (store8 REGISTERED-COUNT 0 (+ n 1))))
+          (let (m (instance (script-word)) name (script-text) e (if m (export-named (pointer m) (pointer name)) 0) item (if e (load8 (pointer e) 16) 0))
+            (do (store8 at 0 item) (if (= what 3) (do (if item (as-value item)) (let (n (script-word)) (store8 SCRIPT-AT 0 (+ (load8 SCRIPT-AT 0) (* 8 n)))))))))
+        (if (!= what 2) (outcome-skipped))
+        (script-ahead)))))
+(def (acts-again (p val)) (do (acts-done (pointer (load8 (pointer (int p)) 24)) (load8 (pointer (int p)) 16)) (val 0)))
+(closed (script-run i)
+  (store8 COMMAND 0 i)
+  (let (what (script-word) at (pointer (load8 SCRIPT-AT 0)))
+    (if what
+      (do
+        (case what
+          1 (do (script-text) (let (v (wasm-tried acts-again (val (int at)))) (do (if (load8 at 8) (store8 THREW 0 (load8 at 8))) (outcome v))))
+          2 (do (script-word) (script-text))
+          3 (let (item (script-word) name (script-text) n (script-word) from (load8 SCRIPT-AT 0) a (fresh 24))
+              (do (store8 SCRIPT-AT 0 (+ from (* 8 n))) (store8 a 0 item) (store8 a 8 from) (store8 a 16 n)
+                  (outcome (if item (wasm-tried invoked (val (int a))) (do (complained 4 0) 0)))))
+          (let (g (pointer (script-word)) name (script-text)) (do (store8 THREW 0 0) (store8 WORDS-PASSED 0 (load8 g 8)) (outcome (load8 g 0)))))
+        (script-run (+ i 1))))))
+(closed (script-app sp) (do (app-begun sp) (store8 SCRIPT-AT 0 (load8 (STARTS) 0)) (script-run 0) 0))
+(def (script-finished n)
+  (areas-begun) (store8 DEFERS 0 1)
+  (let (to (cells n)) (do (copy to (load8 SCRIPT-AT 0) n) (store8 SCRIPT-AT 0 to) (script-ahead) (starts-from (int to) 0) (wasm-finished script-app))))
 (def (main sp)
   (let (fd (sys 2 (pointer (load8 sp 16)) 0 0) n (sys 8 fd 0 2))
     (store8 SCRIPT-AT 0 (sys 9 0 (+ n 8) 1 2 fd 0))
     (store8 ASK-IMPORT 0 found-import)
+    (if (and (> (load8 sp 0) 2) (not (u< (- (load1 (load8 sp 24) 0) '0') 10))) (store8 OUTPUT 0 (load8 sp 24)))
     (stack-guarded (fn-code (fn frames-over)) (<< 1 26))
-    (begun 1) (store8 MORE-ROOTS 0 roots-listed)
-    (if (> (load8 sp 0) 2) (let (n (- (load1 (load8 sp 24) 0) '0')) (do (store8 CALLS-HOT 0 n) (store8 LOOPS-HOT 0 n))))
-    (run-script) 0))
+    (store8 FIRST-LUA 0 (made)) (begun 1) (store8 MORE-ROOTS 0 roots-listed)
+    (if (and (> (load8 sp 0) 2) (not (ahead?))) (let (n (- (load1 (load8 sp 24) 0) '0')) (do (store8 CALLS-HOT 0 n) (store8 LOOPS-HOT 0 n))))
+    (if (ahead?) (script-finished n) (run-script)) 0))
