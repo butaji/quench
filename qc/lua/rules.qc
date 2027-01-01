@@ -195,6 +195,9 @@
   (let (word (load8 site 8)) (and (object-word? t) (= (load8 t 8) word) (same-says-in? word))))
 (def (usual-place (t val) site) (site-slot (int t) site))
 (rare (found-again (pc place) at (f place)) val (op-at pc lua-index-at (reg-of at (row-a pc)) (val (row-at f (pool-place (- pc ROW)))) (val 0)))
+;; A fraction takes the place of a fraction: what the layout says of that place holds as before.
+(def (put-like (o val) site (v val)) val
+  (let (base (met-base o (load8 site 8))) (if base (do (store8 (site-slot base site) 0 v) v) (lua-set-at o site v))))
 (def (chains? op) (case op (lua-add lua-sub lua-mul lua-div) 1 0))
 (def (chain-starts? op (x val) (y val)) (and (chains? op) (not (int? x))))
 (def (in-chain op (x num) (y num)) num (case op lua-add (f+ x y) lua-sub (f- x y) lua-mul (f* x y) (f/ x y)))
