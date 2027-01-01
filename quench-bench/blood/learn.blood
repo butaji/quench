@@ -35,25 +35,28 @@ fn variant(args: Vec<str>,policy: str,build: u64) -> Variant
     Variant { cmd: aot_command(binary,args,7), residual: std.sys.Fs.read_text("$binary.package/main.blood")? }
 }
 
-fn removal(best: Variant,next: Variant,args: Vec<str>,reps: u64,key: str,mut expected: Option<str>)
+fn removal(best: Variant,next: Variant,args: Vec<str>,reps: u64,key: str,mut expected: Option<str>,startup: Option<Startup>)
     -> Preference needs { std.sys.Process, std.sys.Stdio } fails { Invalid, std.sys.IoError } {
     let commands = [best.cmd.clone(),next.cmd.clone()]
     if args[4] == "aot" && best.residual == next.residual {
         // Typed lowering can discharge the plan before it reaches the printer.
         // Verify both binaries but never attribute noise to an absent change.
         for cmd in commands {
+            if startup is .Some(proxy) { let _ = proxy.measure(cmd,key)? }
             let run = clean_trial(cmd,key)?
             check_stdout(mut expected,run.result.stdout,key)?
         }
         std.sys.Stdio.eprintln("$key: identical residual programs, abstaining")
         return .Abstain
     }
-    run_trial(commands,args[2],reps,args[5],key,mut expected)?
+    run_trial(commands,args[2],reps,args[5],key,mut expected,startup)?
 }
 
-fn learn(args: Vec<str>) needs { std.sys.Process, std.sys.Stdio, std.sys.Fs } fails { Invalid, std.sys.IoError, std.Malformed } {
+fn learn(input: Vec<str>) needs { std.sys.Process, std.sys.Stdio, std.sys.Fs } fails { Invalid, std.sys.IoError, std.Malformed } {
+    let args = input.clone()
+    let setup = startup_args(mut args)?
     if args.len() < 7 || (args[4] != "default" && args[4] != "no-jit" && args[4] != "aot") {
-        fail Invalid { reason: "usage: suite --learn ENGINE GNU_TIME REPS (default|no-jit|aot) SCRIPT NEW_DIR [ARGS...]" }
+        fail Invalid { reason: "usage: suite --learn ENGINE GNU_TIME REPS [--startup COUNT ARGS...] (default|no-jit|aot) SCRIPT NEW_DIR [ARGS...]" }
     }
     let reps = positive(args[3])?
     if reps < 2 { fail Invalid { reason: "learning requires both trial orders" } }
@@ -61,7 +64,9 @@ fn learn(args: Vec<str>) needs { std.sys.Process, std.sys.Stdio, std.sys.Fs } fa
     let plans = explain_plans(args[1],script)?
     let rows = plan_rows(plans)?
     let dir = new_dir(args[6])?
-    let baseline = clean_trial(trial_command(args,script),script)?
+    let reference = trial_command(args,script)
+    let startup = startup_reference(reference,args.len()-7,setup,script)?
+    let baseline = clean_trial(reference,script)?
     let expected: Option<str> = .Some(move baseline.result.stdout)
     let current = "$dir/current"
     let attempt = "$dir/attempt"
@@ -73,7 +78,7 @@ fn learn(args: Vec<str>) needs { std.sys.Process, std.sys.Stdio, std.sys.Fs } fa
         std.sys.write_text(attempt,candidate)?
         let key = "$script\t${args[4]}\t${rows[i].split(" ")[0]}"
         let next = variant(args,attempt,i+1)?
-        if removal(best,next,args,reps,key,mut expected)? == .Omitted {
+        if removal(best,next,args,reps,key,mut expected,startup)? == .Omitted {
             rows[i] = "-${rows[i]}"
             std.sys.write_text(current,candidate)?
             if args[4] == "aot" { best = move next }

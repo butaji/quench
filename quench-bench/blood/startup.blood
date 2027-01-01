@@ -1,0 +1,65 @@
+namespace suite
+
+// Counted arguments leave every guest flag (including "--") available to
+// both invocations. The remaining command line has the ordinary learn layout.
+fn startup_args(mut args: Vec<str>) -> Option<Vec<str>> fails { Invalid } {
+    if args.len() < 5 || args[4] != "--startup" { return .None }
+    if args.len() == 5 { fail Invalid { reason: "missing startup count" } }
+    let count = std.num.parse_u64(args[5]) ?? args.len()
+    if count > args.len()-6 { fail Invalid { reason: "expected --startup COUNT [ARGS...] before MODE" } }
+    let setup = Vec.new<str>()
+    let mode = 6+count
+    for i in 6..mode { setup.push(args[i].clone()) }
+    let tail = args.len()-mode
+    for i in 0..tail { args[4+i] = args[mode+i].clone() }
+    args.truncate(4+tail)
+    .Some(move setup)
+}
+
+struct Startup { workload_count: u64, setup: Vec<str>, stdout: str }
+
+fn startup_command(work: std.sys.Command,workload_count: u64,setup: Vec<str>) -> std.sys.Command {
+    let cmd = work.clone()
+    cmd.args.truncate(cmd.args.len()-workload_count)
+    for arg in setup { cmd.args.push(arg.clone()) }
+    cmd
+}
+
+fn startup_reference(work: std.sys.Command,count: u64,setup: Option<Vec<str>>,label: str)
+    -> Option<Startup> needs { std.sys.Process } fails { Invalid, std.sys.IoError } {
+    let .Some(args) = setup else { return .None }
+    let cmd = startup_command(work,count,args)
+    if cmd.args == work.args { fail Invalid { reason: "startup and workload arguments must differ" } }
+    let baseline = clean_trial(cmd,"$label startup")?
+    .Some(Startup { workload_count: count, setup: args.clone(), stdout: move baseline.result.stdout })
+}
+
+fn Startup.measure(proxy: Startup,work: std.sys.Command,label: str)
+    -> u64 needs { std.sys.Process } fails { Invalid, std.sys.IoError } {
+    let cmd = startup_command(work,proxy.workload_count,proxy.setup)
+    let run = clean_trial(cmd,"$label startup")?
+    if run.result.stdout != proxy.stdout { fail Invalid { reason: "$label: startup stdout changed during trial" } }
+    run.elapsed
+}
+
+test "startup changes only guest arguments in native and interpreted runs" {
+    let args: Vec<str> = ["--learn","q","t","2","--startup","3","1","2","1","no-jit","x.lua","dir","3","10","1"]
+    let .Some(setup) = startup_args(mut args)? else { assert false; return }
+    assert args.len() == 10 && args[4] == "no-jit" && args[7] == "3"
+    let work = trial_command(args,args[5],"--policy","file")
+    let start = startup_command(work,args.len()-7,setup)
+    assert start.args[0] == "--policy" && start.args[2] == "--no-jit" && start.args[3] == "x.lua"
+    assert start.args[4] == "1" && start.args[5] == "2" && work.args[5] == "10"
+    let native = startup_command(aot_command("exe",args,7),3,setup)
+    assert native.program == "exe" && native.args.len() == 3 && native.args[1] == "2"
+}
+
+test "startup supports an empty setup and never consumes workload flags" {
+    let args: Vec<str> = ["--learn","q","t","2","--startup","0","default","x.lua","dir","--startup"]
+    let .Some(setup) = startup_args(mut args)? else { assert false; return }
+    assert setup.is_empty() && args[7] == "--startup"
+    assert startup_args(mut args)? is .None
+    let bad: Vec<str> = ["--learn","q","t","2","--startup","100","default","x.lua","dir"]
+    let invalid: Option<Option<Vec<str>>> = try startup_args(mut bad)
+    assert invalid is .None
+}
