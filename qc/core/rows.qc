@@ -105,6 +105,8 @@
 (def (said-kind f) (load1 f 6))
 (def TWINS 4)   ; of an `=` with a constant: the other value is that or its neighbour, 2n and 2n + 1, as true and false are. So its lowest bit answers
 (def (twins? f) (& (load1 f 6) TWINS))
+(def UNUSED 16)   ; of an address: nothing stood there before, because a function that is `born` writes so into what it makes
+(def (unused? f) (& (load1 f 6) UNUSED))
 (def (fact-place-in f) (load1 f 7))
 (def (fn-places (f place)) (let (n (fn-registers f) k (if n (fact-place-in (fn-facts f)) 0)) (if k k n)))
 (def VAL 0)
@@ -179,6 +181,7 @@
 (def RARE 1)
 (def NONTAIL-SELF 2)     ; a non-tail call to itself
 (def AT-PLACE 4)   ; one of its arguments is a `place` in the rows of a program
+(def MOVER 8)      ; `moves`: closed, and of what stands in objects it changes only where others are: the collector
 (def OWNS 16)      ; `fresh` or `frame`: it has memory on the stack, so its last call can't take its place
 (def LASTS 32)     ; it ends in a call: a jump, so nothing that owns stack memory may be opened in it
 (def LISTED 64)    ; its arguments come as one list
