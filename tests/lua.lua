@@ -1032,3 +1032,20 @@ end
 for a = -40, 40 do all(a) all(a + 0.5) end
 end
 
+-- a method for one operation says nothing about the others, and each is found however it came into the metatable
+do
+  local function unknown(i) return ({3, 2.5, "7", setmetatable({n = 5}, M)})[i] end
+  M = {__close = function() end, __eq = function() return true end}
+  local function all(f) local r = {} for i = 1, 4 do local ok, v = pcall(f, unknown(i)) r[i] = ok and (type(v) == "table" and "t" .. v.n or tostring(v)) or "-" end return table.concat(r, " ") end
+  local add, cat, len, band = function(x) return x + 1 end, function(x) return x .. "!" end, function(x) return #x end, function(x) return (x | 1) & 7 end
+  assert(all(add) == "4 3.5 8 -" and all(cat) == "3! 2.5! 7! -" and all(len) == "- - 1 0" and all(band) == "3 - - -")
+  M.__concat = function(a, b) return setmetatable({n = 6}, M) end
+  assert(all(cat) == "3! 2.5! 7! t6" and all(add) == "4 3.5 8 -")
+  M["__" .. "add"] = function(a, b) return {n = 9} end
+  rawset(M, "__len", function() return "long" end)
+  for _, k in ipairs {"__bor", "__band"} do M[k] = function(a, b) return setmetatable({n = k == "__bor" and 1 or 2}, M) end end
+  assert(all(add) == "4 3.5 8 t9" and all(len) == "- - 1 long" and all(band) == "3 - - t2")
+  local x = tonumber(arg and arg[99] or "12") x = (x + 3) & 255
+  do local c <close> = setmetatable({}, M) x = x * 2 end
+  assert(x == 30 and math.type(x) == "integer" and tonumber("z", 36) == 35 and tonumber("8", 8) == nil and not pcall(tonumber, 8, 8) and tonumber("0x1p4") == 16.0)
+end

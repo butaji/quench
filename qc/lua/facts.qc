@@ -1394,7 +1394,7 @@
         ;; Mix finds out itself what comes out of it.
         (do (join! (fact-place (int pc) GIVES) 0 0 NIL) (if (or (= g lua-for-first) (= g lua-fill)) (value-joined join-exact! (fact-place (int pc) COVER) (argument t i 0))) (let (n (min (call-n c) (fn-params (fn g))))
           ;; what an operator gets goes on to a method only, or into the list of the rest
-          (if (or (= g lua-each) (= g lua-rest) (= g lua-open-var) (not (methods-known?)))
+          (if (or (= g lua-each) (= g lua-rest) (= g lua-open-var) (not (no-method-for? g)))
             (rec go (k 0) (if (< k n) (do (got-away (argument t i k)) (go (+ k 1)))))))))))))
 ;; The runtime calls what stands under __name. A table under __index is only asked. One under __newindex can receive any key.
 (def (called-away s k)
@@ -1409,13 +1409,20 @@
   (if (and (!= m UNSEEN) (not (table-being m))) (>= m 0)
     (or (and (!= m UNSEEN) (lost? m) (methods? UNSEEN))
       (rec go (q (load8 (fact-of-both m EVERY) 48))
-        ;; A table under __newindex redirects writes even when no method can be called.
-        (and q (or (and (some? q)
-                     (let (k (load8 q 8) s (being-in q))
-                       (or (= k (int (loadv ROOTS R-NEWINDEX)))
-                           (if (= k ANY-KEY) (or (some-of s table-being) (some-of s callable?))
-                             (and (method-name? k) (!= k (int (loadv ROOTS R-INDEX))) (some-of s callable?))))))
-                 (go (load8 q 48))))))))
+        (and q (or (holds-method? q) (go (load8 q 48))))))))
+;; A table under __newindex redirects writes even when no method can be called.
+(def (holds-method? q)
+  (and (some? q)
+    (let (k (load8 q 8) s (being-in q))
+      (or (= k (int (loadv ROOTS R-NEWINDEX)))
+          (if (= k ANY-KEY) (or (some-of s table-being) (some-of s callable?))
+            (and (method-name? k) (!= k (int (loadv ROOTS R-INDEX))) (some-of s callable?)))))))
+;; Each method that a metatable may have is noted under its name, so that one for `==` or a variable <close> says nothing about a sum. Is there a new one?
+(closed (new-methods? m)
+  (if (and (!= m UNSEEN) (not (table-being m))) (if (< m 0) 0 (method-new? ANY-KEY))
+    (rec go (q (load8 (fact-of-both m EVERY) 48) new (and (!= m UNSEEN) (lost? m) (new-methods? UNSEEN)))
+      (if q (go (load8 q 48) (if (holds-method? q) (| (method-new? (load8 q 8)) new) new)) new))))
+(def (method-new? k) (let (p (fact-of-both OPEN k)) (if (some? p) 0 (do (join! p 0 0 NIL) (join! (fact-place OPEN METHODS) 0 0 NIL) 1))))
 (closed (only-version pc f one t i n)
   (let (at (call-at pc) one (and one (>= f (load8 FIRST-LUA 0))))
     (store8 at 0 (if one f 0)) (store8 at 8 0)
@@ -1491,6 +1498,11 @@
           (do (join-exact! q (lo near) (lo near) NIL) (join-exact! to v v NIL) (one-called p t i n all v k near)))))
     (if (and (some? q) (= (load8 q 16) (load8 q 24)) (= (load8 to 16) (load8 to 24))) (note! NEAR-HERE (int q)))))
 (rare (methods-known?) (or JS (not (some? (fact-of-both OPEN METHODS)))))
+;; No table has a method for what this row does: then it gives what the operation itself gives.
+(rare (no-method-for? op)
+  (or (methods-known?)
+    (let (t (method-for op))
+      (and t (not (some? (fact-of-both OPEN ANY-KEY))) (let (k (name-with t)) (not (and k (some? (fact-of-both OPEN k)))))))))
 ;; WHAT A LIBRARY FUNCTION DOES with the objects it gets. It only looks at them, as long as no table has a method that it may call, but for these, and any
 ;; function that isn't known: they keep them, call them or give them back; some do that with what is in them, or give a table that the program hasn't made.
 ;; LOOKS, or the sum of: 1 it keeps them, 2 also what is in them, 4 it writes elements, 8 it gives tables that the program hasn't made, 16 files,
@@ -1745,7 +1757,7 @@
           (one-of s) (rec go (i 0) (if (< i (many-in s)) (do (join-value! (word-in (being-at s i) (row-b pc)) v) (go (+ i 1))))) (wrong "a word of an unknown object is written\n")) v)
       (= op O-RET) (do (if (load8 PROVING 0) (let (w (written-as v VAL)) (joins-result (origin (load8 PART-NOW 0)) (lo w) (hi w) (seen-what v)))) v)
       (or (>= op FIRST-OWN) (= op 9))
-        (let (p (fact-of-both what ROW-GIVES) v (if (and (among 0 (seen-what v)) (methods-known?)) (being! v (if (or (= op lua-concat) (and JS (= op lua-add) (not (sums-numbers? (call-at pc))))) K-STR (and (>= op lua-add) (<= op lua-bnot)) SOME-FORM 0)) v))
+        (let (p (fact-of-both what ROW-GIVES) v (if (and (among 0 (seen-what v)) (no-method-for? op)) (being! v (if (or (= op lua-concat) (and JS (= op lua-add) (not (sums-numbers? (call-at pc))))) K-STR (and (>= op lua-add) (<= op lua-bnot)) SOME-FORM 0)) v))
           (do (if (and JS (= (| (being v) 1) (| MIXED-FORM 1)) (>= op lua-add) (<= op lua-mod) (!= op lua-div) (whole-as-a-rule? (load8 (call-at pc) 24)) (whole-as-a-rule? (load8 (call-at pc) 8)))
                 (being! v (| SOME-FORM (& (being v) 1))))
               (if (and (load8 PROVING 0) (known-fact what GIVES)) (join-value! p v))
@@ -1971,12 +1983,12 @@
                       (go (+ i 1)))))))))))
 (room OF-TEXTS 8)             ; the metatable of texts, where it was when the facts were found
 ;; Check the metatable facts together once the round settles. Some came from objects built ahead of time.
-(closed (has-methods?)
-  (rec go (i 0)
-    (and (< i (load8 KNOWN-COUNT 0))
+(closed (more-methods?)
+  (rec go (i 0 new 0)
+    (if (>= i (load8 KNOWN-COUNT 0)) new
       (let (p (fact-at i) m (load8 p 0))
-        (or (and (= (load8 p 8) META) (or (= m UNSEEN) (table-being m)) (some? p) (some-of (being-in p) methods?))
-            (go (+ i 1)))))))
+        (go (+ i 1) (if (and (= (load8 p 8) META) (or (= m UNSEEN) (table-being m)) (some? p))
+                      (let (s (being-in p)) (rec each (k 0 new new) (if (< k (many-in s)) (each (+ k 1) (| (new-methods? (being-at s k)) new)) new))) new))))))
 (closed (searched (g val))
   (do
     (store8 PROVING 0 1)
@@ -1994,7 +2006,7 @@
             (and (pending? n) (reached? n)) (do (begin-walk n) (store8 WALKED 0 n) (walked n) (spread) (store8 WALKED 0 0) (go (+ n 1) 1))
             (go (+ n 1) any)))
           (round)
-        (and (not JS) (methods-known?) (has-methods?)) (do (join! (fact-place OPEN METHODS) 0 0 NIL) (round))
+        (and (not JS) (more-methods?)) (round)
         (not (some? (fact-of-both OPEN GIVES))) (do (join! (fact-of-both OPEN GIVES) 0 0 NIL) (round))))
     (store8 PROVING 0 0)))
 (def (filled-by f pc r) (let (at (& (filling-loop f pc r 1) (- (<< 1 48) 1))) (if at (+ (load8 (fact-place at COVER) 16) HALF) 0)))

@@ -1,0 +1,17 @@
+mode     program      start ms            x      run ms                x      peak KiB             x 
+list-no-jit ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/list.lua start-ns=180121 limit=450086.25 remove=0 run-ns=135652630 limit=229995385.5 remove=0 rss-bytes=823296 limit=860160 remove=0
+list-no-jit ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit -joff target/awfy/list.lua start-ns=180121 limit=511024.5 remove=0 run-ns=135652630 limit=171984421.5 remove=0 rss-bytes=823296 limit=1139712 remove=0
+no-jit   list            0.18 /    0.60  0.30 +      135.7 /   344.0  2.54 +        804 /    1120  0.72 +
+no-jit   start 0.30x, 1 of 1; speed 2.54x, 1 of 1; memory 0.72x, 1 of 1
+3 of 3 met
+
+# task-exit=0 workload=list mode=no-jit
+mode     program      start ms            x      run ms                x      peak KiB             x 
+list-default ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/list.lua start-ns=367554 limit=487807.5 remove=0 run-ns=26759054 limit=213465595.5 remove=0 rss-bytes=1671168 limit=857088 remove=814080
+list-default ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit target/awfy/list.lua start-ns=367554 limit=561238.5 remove=0 run-ns=26759054 limit=60217190 remove=0 rss-bytes=1671168 limit=1238016 remove=433152
+list-default init-rss-bytes=405504 limit=857088 remove=0
+default  list            0.37 /    0.65  0.57 +       26.8 /   120.4  4.50 +       1632 /    1116  1.46 -
+default  start 0.57x, 1 of 1; speed 4.50x, 1 of 1; memory 1.46x, 0 of 1
+2 of 3 met
+
+# task-exit=0 workload=list mode=default

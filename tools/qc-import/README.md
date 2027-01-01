@@ -69,7 +69,12 @@ weak tables and producers without declarations remain unverified.
 ## Native checks
 
 * The isolated `roots` stage traces real lexer objects, imported globals,
-  interned symbols and QX value stacks. It also exercises a nonmoving
+  interned symbols and QX value stacks. Surface resolves the declared field
+  and signature types. The probe checks live reference parameters at native
+  call boundaries and typed results across a collection. Integer/reference
+  unions such as WeakItem, packed arguments and unresolved signatures stay
+  outside the typed ABI. The emitted body count describes static coverage
+  of this probe only. It also exercises a nonmoving
   collector on these closed graphs. The probe imports WeakBody operations
   and the experimental weak-entry predicate. It checks ephemeron chains,
   weak references, caches, live typed results, dead handles and reuse of

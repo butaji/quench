@@ -116,7 +116,7 @@
 (def (mixed-here? t u g) (let (n (fn-params (act-fn t))) (and (known-num? (value-of t (- n 1))) (known-num? (value-of t (- n 2))) (do (if u (left-marked (fn-rows (bound-to u)) g)) 1))))
 (def (str-here? t) (or (= (& (being (value-of t 0)) 255) K-STR) (= (& (being (value-of t 1)) 255) K-STR)))
 (closed (leave-way t g asked)
-  (let (u (row-act t) n (load8 LIVE-FN 0))
+  (let (u (row-act t) ce (compiling-entry t) n (if ce (origin (number-of-fn ce)) 0))
     (if (or (not (or (< g 0) (>= (leaves? g) (max asked 1)))) (and (or (= g arith) (= g less)) (mixed-here? t u g)) (and (= g js-add-str) (str-here? t)) (not u) (not (leavable? u 0)) (left-before? n (bound-to u) (pointer (lo (value-of u 0))) (max g 0) (value-of t 0))) 0
       (if asked 1 (let (work (load8 WORK 0) many (left-at u 0) d (fresh-register VAL 7) args (space 16))
         (store8 args 0 (written-as (int-const (- many 1)) INT)) (store8 args 8 (written-as (int-const (| (<< (left-for (bound-to u) (pointer (lo (value-of u 0))) g) 40) (if n (| n (<< (newest n) 16)) 0))) INT))

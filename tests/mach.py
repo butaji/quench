@@ -9,6 +9,10 @@ import struct
 import subprocess
 import sys
 
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "bench"))
+from qc_sources import stage_generated
+
 QX = pathlib.Path(sys.argv[1]).resolve()
 TESTS = pathlib.Path("tests")
 ENTRY, PAGE, RECORDS, ROOMS = 1024, 16384, 128, 1 << 30
@@ -63,9 +67,10 @@ checked(pathlib.Path(sys.argv[2]))
 place = pathlib.Path("target/mach")
 shutil.rmtree(place, ignore_errors=True)
 shutil.copytree("qc", place / "qc")
-shutil.copytree("target/js", place / "target/js", ignore=lambda at, names: [name for name in names if name != "full.qc"])   # the one generated file that qc/ uses
-for ours, theirs in (("print/linux-x86", "print/darwin-x86"), ("print/linux-exec", "print/mac-exec"), ("js/import/linux", "js/import/mac")):
-    shutil.copy(place / f"qc/{ours}.qc", place / f"qc/{theirs}.qc")
+stage_generated(ROOT, place)
+shutil.copy(place / "qc/js/import/linux.qc", place / "qc/js/import/mac.qc")
+for ours, theirs in (("linux-x86", "darwin-x86"), ("linux-exec", "mac-exec")):
+    shutil.copy(place / f"qc/print/{ours}.qc", place / f"qc/print/{theirs}.qc")
 subprocess.run([QX, "qx/mac-x86.qc", "qx"], cwd=place, check=True)
 subprocess.run(["./qx", "quench/mac-x86.qc", "quench"], cwd=place, check=True)
 quench = linux(place / "quench")
