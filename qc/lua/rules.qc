@@ -3,13 +3,11 @@
 ;; Is F a function of the program that is known here, of KIND? Then it is opened with its list, and what becomes of each value is seen.
 (def (known-here? (f val) kind) (and (= (kind-of f) kind) (= (facts-say F-CALLEE f (val 7)) 1)))
 (def (opened-with-list n (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val (one-given (enters f (given-list n a b c d e g) 0 0 0 0 0)))
-;; Where the length of what a push gets stands. Nobody else may ask: no fact was kept for him.
-(def (length-at (a val)) (facts-say F-PLACE (loadv ROOTS R-LEN) a))
 (kin (lua-one-2 (f val) (a val) (b val)) val
   (let (k (kind-of f))
     (if (takes-words? f) (one-given (enters f a b 0 0 0 0))
       (and (not JS) (= k K-LISTED) (= (number-of f) lib-assert)) (if (lua-truth a) a (fail b))
-      (and JS (= k K-LISTED) (= (number-of f) js-push) (table? a) (or (> (length-at a) 0) (= (facts-say F-CALLEE f (val 8)) 1))) (if (> (length-at a) 0) (push-at a b (length-at a)) (js-push-any a b))
+      (and JS (= k K-LISTED) (= (number-of f) js-push) (table? a) (or (> (length-at a) 0) (= (facts-say F-CALLEE f (val js-push)) 1))) (if (> (length-at a) 0) (push-at a b (length-at a)) (js-push-any a b))
       (known-here? f K-LISTED) (opened-with-list 2 f a b 0 0 0 0) (one-other-2 f a b))))
 ;; What a function gives in JavaScript is one value in any case. Only statements call so, and take none: there a match makes no array.
 (kin (lua-call-2 (f val) (a val) (b val)) val
