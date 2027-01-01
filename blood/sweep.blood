@@ -125,6 +125,8 @@ fn Table.seek(t: Table,start: u64,end: u64,stride: u64) -> Option<u64> {
 // advance proves the last index plus the positive stride is representable.
 @overflow(wrap)
 fn overwrite_stride(mut words: [u64],start: u64,end: u64,stride: u64,value: bool) {
+    // State the slice bound in bits so the loop comparison proves every word access.
+    assert end <= words.len()*WORD_BITS
     let i = start
     let turn = stride%WORD_BITS
     let back = (WORD_BITS-turn)%WORD_BITS
