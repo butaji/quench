@@ -217,7 +217,7 @@
 ;; The rows of a loop are walked twice as often as others.
 ;; How many entries or rounds pay for one row that mix walks. That takes about 200 ns in JavaScript, whose operations open into more, and a round gains some 30.
 (def ROUNDS-PER-VISIT 12)
-(def (price-of f) (<< (* (if JS ROUNDS-PER-VISIT 1) (entry-cost (fn-count f))) (!= (& (load4 f 32) HAS-LOOP) 0)))
+(def (price-of f) (* (if JS (<< ROUNDS-PER-VISIT (!= (& (load4 f 32) HAS-LOOP) 0)) 1) (entry-cost (fn-count f))))
 (def (pays-now? n)
   (let (p (prof n))
     (and (> (load4 p 4) (<< (price-of (fn n)) (min (load1 p CHANGED) 2))) (> (unspent p) 0))))
