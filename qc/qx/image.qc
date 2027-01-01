@@ -58,6 +58,13 @@
 ;; Where the program begins: a few bytes beside what every run comes to first.
 (room START-AT 8)
 (def (start-placed) (if (not (load8 START-AT 0)) (store8 START-AT 0 (room-in-file 48 0))))
+;; Linux reads a file in windows of 64 KB. What a run of the first language comes to ends where a window ends, so it opens no more of them than it fills:
+;; all that stands there already goes on by as many pages as are missing, FIRST-BY bytes.
+(room FIRST-BY 8)
+(def (first-placed end)
+  (let (by (& (- 0 (load8 FREE-FROM 0)) 0xf000))
+    (do (rec go (i 0) (if (< i end) (let (b (seen-block i)) (do (if (> (load8 b 8) 7) (store8 b 8 (+ (load8 b 8) by))) (go (+ i 1))))))
+        (store8 FIRST-BY 0 by) (store8 START-AT 0 (+ (load8 START-AT 0) by)) (store8 FREE-FROM 0 (+ (load8 FREE-FROM 0) by)) (holes-left))))
 (rare (holes-left) (store8 FREE-START 0 (free-line (load8 FREE-FROM 0))))
 (def (other-segment) (let (at (+ (pages (load8 FREE-FROM 0)) PAGE)) (do (store8 FREE-FROM 0 at) (holes-left) at)))
 ;; Writes the program to file NAME, a text that ends in 0. ROOMS is the size of its rooms, MAIN the function that it starts with: it gets the
@@ -77,7 +84,7 @@
             (store8 shared 48 (place-items start end object-bytes)) (store8 shared 56 (moved-to start)) (place-items memory gap text-bytes) (place-items after start object-bytes)))
       ;; CODE STANDS APART: it can't be written, and what can be written never runs. The page where a finished program's data ends holds its first code
       ;; too, but in memory it is there twice, at two addresses.
-      (let (data (- (load8 FREE-FROM 0) from) code (+ (load8 FREE-FROM 0) (if open 0 PAGE)) entry (do (store8 FREE-FROM 0 code) (holes-left) (place-code) (load8 START-AT 0)))
+      (let (data (- (load8 FREE-FROM 0) from) code (+ (load8 FREE-FROM 0) (if open 0 PAGE)) entry (do (store8 FREE-FROM 0 code) (holes-left) (place-code) (load8 START-AT 0)) code (+ code (load8 FIRST-BY 0)))
       (rec go (n FIRST-OWN) (if (< n (made)) (do (if (used? n) (store8 (record-in shared n) 24 (lies-at n))) (go (+ n 1)))))
       (if (opens?) (holes-filled shared))
       (let (size (if open (pages (- (load8 FREE-FROM 0) code)) (- (load8 FREE-FROM 0) code)) free (pages (load8 FREE-FROM 0)) text (own-clear (+ data size)) d (- text from) to-code (- (+ text data) code) stub (+ entry to-code))

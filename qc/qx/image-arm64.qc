@@ -9,7 +9,7 @@
   (code-space bytes))
 (def (other-segment) 0)
 (def (holes-left) 0)
-(def (start-placed) 0)
+(def (start-placed) 0) (def (first-placed end) 0)
 (def (launch-data start n table-size release)
   (store4 start 8 0x58000680)  ; ldr x0, 0xd8 <base>
   (store4 start 12 0x58000d21) ; ldr x1, mapped bytes
