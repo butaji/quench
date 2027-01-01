@@ -251,6 +251,7 @@
 (room HALF-KEPT 8)
 (def STARTS-FREELY (<< 1 4))     ; the stack's register is never given away: its bit says that a function asks for no constant
 (def (keeps-half) (load8 HALF-KEPT 0))
+(room RAN-SHORT 8)               ; how often a value on the usual way went to memory because no register was free
 (room HALF-WANTED 32)            ; in each text: does anything behind here, before the function returns, want the constant?
 (def (half-wanted wanted) (do (store8 (+ HALF-WANTED (load8 SIDE 0)) 0 wanted) wanted))
 (def (of-user? n) (and (load8 FIRST-LUA 0) (>= n (load8 FIRST-LUA 0))))     ; no step
@@ -261,8 +262,12 @@
     (and (or (of-user? n) (not (rec go (i 0) (and (< i (fn-count f)) (or (and (= (callee (row-at (fn-rows f) i)) 0) (last-call f i)) (go (+ i 1)))))))
       (do (user-note (fn n) STARTS-FREE) 1))))
 (def (half-chosen f)
+  (store8 RAN-SHORT 0 0)
   (let (keeps (and HALF-BIT (not (promises? (load8 PRINTED-ID 0) f))))
     (do (store8 HALF-KEPT 0 keeps) (rec go (side 0) (if (<= side RAREST) (do (store8 (+ HALF-WANTED side) 0 1) (go (+ side 8))))) (if keeps (do (uses-places STARTS-FREELY) (used-for KEEPS-HALF -1))))))
+;; One register more is worth more than the constant: printed again, this one uses it and lays the constant there for who comes next.
+(def (half-regretted)
+  (if (and (keeps-half) (> (load8 RAN-SHORT 0) 1)) (do (user-note (fn (load8 PRINTED-ID 0)) STARTS-FREE) (store8 TOO-EARLY 0 1))))
 ;; Lays it there for the call of n, 0 if nobody knows who that is.
 (def (half-for n alone)
   (if (and HALF-BIT (not (keeps-half)) (not (& alone STARTS-FREELY))
@@ -410,6 +415,7 @@
                             t (load8 (+ TOUCHED (* 8 p)) 0))
                         (if (or (= best -1) (> m bm) (and (= m bm) (< t bt))) (go next p m t) (go next best bm bt)))))
                 r (owner p) rem (remat-row r at))
+            (if (and (!= kind NUM) (= (load8 SIDE 0) 0)) (store8 RAN-SHORT 0 (+ (load8 RAN-SHORT 0) 1)))
             (if (>= rem 0)
               (let (row (its-row rem)) (print-load (row-op row) r (row-a row) (row-b row) rem))
               (memory-only r))
@@ -1818,6 +1824,7 @@
     (rec go (k 0) (if (and (> LANES 1) (< k (load8 LANED 8))) (do (print-lanes (fn (+ (load8 LANED 0) k)) k) (go (+ k 1)))))
     (store8 SIDE 0 0)
     (all-die)
+    (half-regretted)
     (store8 OWN-AT 0 mark)))
 ;; ROW-LEVEL 2x64-BIT IEEE-EXACT SLP DISCOVERY AND EMISSION (e.g. ARM64 NEON .2d).
 (room VEC-REG 8)  ; ptr to u32[regs]: (partner << 2) | role (0=none, 1=owner/lane0, 2=mate/lane1, 3=one float in both)
