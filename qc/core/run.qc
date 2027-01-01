@@ -9,6 +9,8 @@
 (def (reg-of at r) val (loadv (reg-slot at r) 0))
 (def (arg-of at r) val (if (= r NONE) (val 0) (reg-of at r)))
 ;; the same for argument K of N
+;; The first value of a call whose first row of arguments is P: what the row in front made, if the step feeds it.
+(def (first-arg (p place) at n ops (last val)) val (if (fed ops) last (nth-arg at (row-d p) 0 n)))
 (def (nth-arg at r k n) val (if (< k n) (reg-of at r) (val 0)))
 ;; What the row at pc of a program gives or stores, from the object at BASE. A language that knows more of it than its value may say so to mix.
 (told (told (pc place) (v val) (base val)) val v)
@@ -228,12 +230,12 @@
       (= op 1) (let (v (reg-of at (row-a pc))) (if (not (handed then)) (store8 (reg-slot at (row-d pc)) 0 v)) (go-on-with (+ pc ROW) then at f live to v held))
       (= op 9) (let (g (if live (item-op then) (row-a pc)) n (if live (item (more-items then)) (row-b pc)) then (more-items (more-items then)))
                  (if (and live (= then TAIL))
-                     (let (p (+ pc ROW) q (+ p ROW) f (reg-of at (row-d p)))
+                     (let (p (+ pc ROW) q (+ p ROW) f (first-arg p at n ops last))
                        (if (takes-over? g f)
                          (taken-over at f (nth-arg at (row-a p) 1 n) (nth-arg at (row-b p) 2 n) (nth-arg at (row-d q) 3 n) (nth-arg at (row-a q) 4 n) (nth-arg at (row-b q) 5 n)
                            (nth-arg at (row-d (+ q ROW)) 6 n))
                          (do (store8 LATER 0 (rarely g)) (copy-args p at n (+ LATER 8) 0) GONE-ON)))
-                   (let (v (if live (let (v (invoke pc at g n 1)) (if (and (remembers? g) (not (dropped? then))) (result-for g v) v)) (told pc (invoke pc at g n 0) (val 0)))) (if (not (handed then)) (store8 (reg-slot at (row-d pc)) 0 v)) (go-on-with (behind-call pc n) then at f live (if live (to-behind g to) to) v held))))
+                   (let (v (if live (let (v (invoke pc at g n 1 (first-arg (+ pc ROW) at n ops last))) (if (and (remembers? g) (not (dropped? then))) (result-for g v) v)) (told pc (invoke pc at g n 0 (first-arg (+ pc ROW) at n 0 last)) (val 0)))) (if (not (handed then)) (store8 (reg-slot at (row-d pc)) 0 v)) (go-on-with (behind-call pc n) then at f live (if live (to-behind g to) to) v held))))
       (= op 8) (let (v (operand ops pc at FED-A last)) (if live (int v) (do (store8 at 0 v) -1)))
       (and live (or (< op 8) (= op O-ROUND)))   ; ROUND: O-AGAIN where nobody counts the rounds
         (if (and (= op 6) (let (n (load8 FUEL 0)) (if (and (< n -1) (<= (row-d pc) LOOKS-NOW)) (do (store8 FUEL 0 (+ n 1)) 0) (and (!= n 0) (round-counted (row-d pc))))))
@@ -242,7 +244,7 @@
             (go-on-with (if (and (= op O-ROUND) (= then 0)) (looped-to (row-at f (pool-place pc))) (row-at f (pool-place pc))) (if (= op O-ROUND) then 0) at f live to (if (= op O-ROUND) last (val 0)) held)))
       (case op
         2 (past pc f at (ways pc f at (int (reg-of at (row-a pc)))))
-        10 (do (store8 (reg-slot at (row-d pc)) 0 (told pc (invoke pc at (int (reg-of at (row-a pc))) (row-b pc) 0) (val 0)))
+        10 (do (store8 (reg-slot at (row-d pc)) 0 (told pc (invoke pc at (int (reg-of at (row-a pc))) (row-b pc) 0 (first-arg (+ pc ROW) at (row-b pc) 0 last)) (val 0)))
                (run-part (behind-call pc (row-b pc)) at f))
         (3 4) 0
         (6 7) (+ (row-place pc) 1)
