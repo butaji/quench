@@ -176,11 +176,15 @@ def historical_probe():
 
 def missing_probes():
     probes = []
+    all_workloads = set()
     for language in ("lua", "js"):
         for page in sorted((ROOT / f"benches/{language}").glob("*.md")):
             if page.name in ("README.md", "linux.md"):
                 continue
-            for algorithm, where, prim in page_algorithms(page):
+            algorithms = page_algorithms(page)
+            if algorithms:
+                all_workloads.add((language, page.stem))
+            for algorithm, where, prim in algorithms:
                 if ("no primitive yet" in prim.lower() or "no probe yet" in prim.lower()
                         or prim.strip().lower() == "none yet"):
                     work = page.stem
@@ -188,11 +192,8 @@ def missing_probes():
                     probes.append({"name": key, "category": "missing algorithm probe", "workloads": [(language, work)],
                                    "metrics": {"runtime"}, "confidence": 0.25, "effort": 5, "proxy": 0.25,
                                    "algorithm": algorithm, "where": where})
-    all_workloads = sorted({(lang, page.stem) for lang in ("lua", "js")
-                            for page in (ROOT / f"benches/{lang}").glob("*.md")
-                            if page.name not in ("README.md", "linux.md")})
     for probe in SYSTEM_PROBES:
-        probes.append({**probe, "workloads": all_workloads})
+        probes.append({**probe, "workloads": sorted(all_workloads)})
     return probes
 
 
