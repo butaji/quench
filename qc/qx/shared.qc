@@ -107,9 +107,9 @@
 (def HAS-WRITE (<< 1 29))
 (def UNBOUNDED (<< 1 30))
 (def LAYOUTS-KEPT (<< 1 31))
-(def OPEN-CHUNK-SHIFT 6)
+(def OPEN-CHUNK-SHIFT 4)
 (room OPEN-INFO 40)    ; 0: records, 8: from, 16: code, 24: dir, 32: chunks
-(room CHUNKS-OPEN 64)  ; 512 bits = up to 32,768 functions
+(room CHUNKS-OPEN 256) ; 2048 bits = up to 32,768 functions
 (rare (open-chunk c)
   (let (byte (>> c 3) bit (<< 1 (& c 7)))
     (store1 CHUNKS-OPEN byte (| (load1 CHUNKS-OPEN byte) bit)))
