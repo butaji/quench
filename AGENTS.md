@@ -48,7 +48,7 @@ fact, never for the mode. What isn't known doesn't fire. The one real difference
 
 - The whole language; of the library only what AWFY uses.
 - The parser writes flat rows in one pass. A table has a list part and a layout; a map with many keys is a layout that has become a hash.
-- The collector copies everything that is alive.
+- The collector copies everything that is alive, or, in a heap of more than 2 MB, slides it together where it lies ([qc/rt/slide.qc](qc/rt/slide.qc)).
 
 ## Rules
 
