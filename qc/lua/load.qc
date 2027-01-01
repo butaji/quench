@@ -1,8 +1,9 @@
 ;; LUA FROM TEXT while the program runs: `load`, `require` and the file that quench is started with.
 (first "lua/steps.qc")
+(use "lua/numbers.qc")
 ;; All decoded tokens fit in the source suffix starting at the first one.
 ;; Release that scratch space even when a syntax error unwinds the parser.
-(rare (read-chunk reader (source val)) val
+(rare (chunk-once reader (source val)) val
   (let (r (catch reader source) p (load8 DECODED 0))
     (if p (do (sys 11 p (load8 DECODED 8)) (store8 DECODED 0 0))) (if (= r 0) (val (throw 0)) r)))   ; it is for the run only
 ;; A file may begin with a mark of its letters, and with a line for the system.

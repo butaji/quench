@@ -580,6 +580,7 @@
   (if (not (returned?))
     (let (r (emit-op lua-nothing 0 0 -1)) (if (telling?) (do (told-end-line) (emit told-ends (+ (g F-FRAME-AT) 1) (g F-FRAME-AT) r))) (emit O-RET 0 r 0)))
   (if (telling?) (do (told-over) (store8 LAST-TOLD 0 (g F-ABOUT))))
+  (if (and (not JS) (load8 NUMBERS-END 0) (>= (made) (load8 NUMBERS-END 0))) (do (store8 NUMBERS-OUT 0 1) (syntax "too many functions")))
   (let (number (function))
     (if (not (g LEARNED))
       (let (f (fn number) rows (* 8 (row-count)) pool (- (g POOL-TOP) (g F-POOL)) to (+ (row-room (+ 8 rows pool)) 8) c (+ to rows) first (g F-FIRST) loop (< first 0))
@@ -731,6 +732,8 @@
                 (go (+ w 12) bad)))
             bad (semantic (str-join (str-join (str-text "<goto ") (str-join name (str-join (str-text "> at line ") (int-text (load4 bad 8)))))
                                     (str-join (str-text " jumps into the scope of local '") (str-join (loadv (local (load8 bad 16)) 0) (str-text "'"))))))))
+      ;; At the end of a block no local is there any more: who jumps here may have passed by one that is to be closed.
+      (if (< level (g LOCAL-TOP)) (do (close-from level) (pop-locals level)))
       (if (load8 l 40) (ends-at (- (load8 l 40) 1)))
       (if (& (load8 l 32) BACK) 
         (do (store8 l 48 (+ (loop-row) 1)) (ahead (load4 l 20))
