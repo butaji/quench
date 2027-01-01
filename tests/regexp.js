@@ -48,3 +48,9 @@ function own(){var n=0,x={exec:function(s){n+=s.length;return 1;}};for(var i=0;i
 function mixed(){var l=[/b/g,{lastIndex:0,exec:function(s){this.lastIndex+=s.length;}}],o=[];for(var i=0;i<100;i++){var x=l[i%2];x.exec("abab");o.push(x.lastIndex);}return o.join();}
 function late(){var r=/c/g,o=[];for(var i=0;i<100;i++){if(i==60)r.exec=function(s){this.lastIndex=77;};r.exec("abcabc");o.push(r.lastIndex);}return o.join();}
 console.log(heard()===undefined, own(), mixed().length, late().length, heard().length);
+// how a pattern may be written: letters by number, references in front of their groups, names, and what Node refuses
+console.log(/(?<=\u0416\u0417)a/.exec("ЖЗa") !== null, /[\u0400-\u04ff]+/.exec("ab Жук!")[0], /\u{1F600}?x/u.exec("😀x")[0].length > 1, /\cA\101\0/.test("\x01A\x00"), /(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)\10/.test("abcdefghijj"));
+console.log(/\k<n>(?<n>a)\2(b)/.exec("ab")[0], /(?:\2b|(a)(b))+/.exec("abbb")[0], /a{,2}|{|]/.exec("x{")[0]);
+function refused(all, flags) { for (var i = 0; i < all.length; i++) try { new RegExp(all[i], flags); console.log(all[i], "read"); } catch (e) { console.log(("" + e).replace("SyntaxError: ", "")); } }
+refused(["a**", "(?<a>x)(?<a>y)", "a{2,1}", "[b-a]", "(?<=a)*", "(", "a)", "[a", "(?a)", "\\", "(?<1>a)", "(?<n>a)\\k<m>"], "");
+refused(["a{", "]", "\\2(a)", "\\01", "[\\d-x]", "\\u{110000}", "\\-", "\\c", "{1}"], "u");

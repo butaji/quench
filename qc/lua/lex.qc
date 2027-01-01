@@ -31,7 +31,8 @@
 (def (peek n) (let (p (+ (g POS) n)) (if (u< p (g END)) (load1 p 0) 0)))
 (def (skip n) (s POS (+ (g POS) n)))
 ;; What a letter begins, and what it means behind a backslash: BLANK is what stands between two words, SIGN any other that begins only a sign, OTHER one that may begin more.
-(def NAME 1) (def NUMBER 2) (def SIGN 4) (def OTHER 8) (def BLANK 16) (def QUOTE 32)
+;; PATTERN-SIGN may end a regular expression or its class, or hide what does; PART-SIGN means more than itself in one.
+(def NAME 1) (def NUMBER 2) (def SIGN 4) (def OTHER 8) (def BLANK 16) (def QUOTE 32) (def PATTERN-SIGN 64) (def PART-SIGN 128)
 (rooms BEGINS-WITH 512 begins-start)
 (def (begins-start at) (letters-filled at (pointer (if JS (JS-LETTERS) (LUA-LETTERS)))))
 (def (starts c kind) (& (load1 (+ BEGINS-WITH c) 0) kind))

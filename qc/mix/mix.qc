@@ -652,7 +652,7 @@
     (rec go (e (entry (- (load8 ENTRY-COUNT 0) 1)))
       (if (>= e stop)
         (do (if (and (load8 e 0) (> (load8 e 24) 2)
-                     (not (and (= as 39) (= (load8 e 24) 19) (= (load8 e 16) 8) (!= (load8 e 8) NONE) (= (kind (load8 e 8)) VAL)))
+                     (not (and (= as 39) (!= off 8) (= (load8 e 24) 19) (= (load8 e 16) 8) (!= (load8 e 8) NONE) (= (kind (load8 e 8)) VAL)))
                      (meets base off n e))
               (note! e 0))
             (go (- e 64)))))))
