@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """One round on an algorithm, from an edit in qc/ to the answer, in seconds: builds what the edit touched and counts instructions beside C.
 
-benches/round.py [--code] [--keep] [--build-work] [--language js] name ...
+benches/round.py [--code] [--keep] [--build-work] [--language js] [--rounds N] name ...
 
 Counts are exact and don't disturb each other, so several trees can do their rounds at the same time. Times are taken alone, with run.py. `before` is the
 state that --keep noted last. --code adds the machine code of the hottest straight runs, C's and ours: how often each is run per step, and what it costs.
@@ -61,14 +61,32 @@ def counted(command, rounds, file):
             words = line.split()
             at[int(words[0], 16)] += int(words[-1])
         called = line.startswith("calls=")
-    return at
+    return at, done.stdout.strip()
 
 
-def per_step(ways, name, steps):
+def sample_rounds(mode, steps, rounds=None):
+    return max(1, STEPS[mode] // steps) if rounds is None else rounds
+
+
+def verify_answers(name, jobs, measured, modes):
+    grouped = {}
+    for turns in (1, 3):
+        for mode in modes:
+            count = jobs[mode, turns]
+            grouped.setdefault(count, set()).add(measured[mode, turns][1])
+    for count, answers in grouped.items():
+        if len(answers) != 1:
+            raise SystemExit(f"{name}: the answers differ at {count} rounds")
+
+
+def per_step(ways, name, steps, rounds=None):
     """What each way costs at each address, per step."""
-    jobs = {(mode, turns): max(1, STEPS[mode] // steps) * turns for mode in ways for turns in (3, 1)}
+    jobs = {(mode, turns): sample_rounds(mode, steps, rounds) * turns
+            for mode in ways for turns in (3, 1)}
     with ThreadPoolExecutor(4) as pool:
-        counts = dict(zip(jobs, pool.map(lambda job: counted(ways[job[0]], jobs[job], out / f"{name}.{job[0]}.{job[1]}.callgrind"), jobs)))
+        measured = dict(zip(jobs, pool.map(lambda job: counted(ways[job[0]], jobs[job], out / f"{name}.{job[0]}.{job[1]}.callgrind"), jobs)))
+    verify_answers(name, jobs, measured, ways)
+    counts = {job: measured[job][0] for job in jobs}
     return {mode: {at: (n - counts[mode, 1][at]) / 2 / jobs[mode, 1] / steps for at, n in counts[mode, 3].items()} for mode in ways}
 
 
@@ -99,13 +117,16 @@ def show(title, binary, counts):
 
 
 def main():
-    options = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    options.add_argument("--code", action="store_true")
-    options.add_argument("--keep", action="store_true")
-    options.add_argument("--build-work", action="store_true", help="count the AOT compiler's Callgrind instructions")
-    options.add_argument("--language", choices=["lua", "js"], default="lua")
-    options.add_argument("names", nargs="+")
-    options = options.parse_args()
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--code", action="store_true")
+    parser.add_argument("--keep", action="store_true")
+    parser.add_argument("--build-work", action="store_true", help="count the AOT compiler's Callgrind instructions")
+    parser.add_argument("--language", choices=["lua", "js"], default="lua")
+    parser.add_argument("--rounds", type=int, help="use exactly N and 3N program rounds for low/high Callgrind samples")
+    parser.add_argument("names", nargs="+")
+    options = parser.parse_args()
+    if options.rounds is not None and options.rounds < 1:
+        parser.error("--rounds must be positive")
     global out
     out = root / "target/round" / options.language
     table, start = inventory(options.names), time.time()
@@ -124,7 +145,7 @@ def main():
         answers = {mode: timed(command, 7)[1] for mode, command in ways.items()}
         if len(set(answers.values())) > 1:
             sys.exit(f"{name}.{options.language}: the answers differ across round.py modes: {answers}")
-        counts = per_step(ways, name, int(table[name]["steps"]))
+        counts = per_step(ways, name, int(table[name]["steps"]), options.rounds)
         totals = {mode: sum(count.values()) for mode, count in counts.items()}
         old = before.get(name, {})
         print(f"{name:<22}" + "".join(f"{f'{old[m]:.2f} -> ' if m in old and m != 'C' else '':>11}{totals[m]:>7.2f}" for m in MODES), flush=True)
@@ -142,4 +163,5 @@ def main():
     print(f"built in {built - start:.1f} s, answered in {time.time() - start:.1f} s", file=sys.stderr)
 
 
-main()
+if __name__ == "__main__":
+    main()
