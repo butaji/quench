@@ -36,7 +36,7 @@
 (def PRODUCTS 186)            ; the first of them
 (def (at-hand-number r f) (let (n (- (int (loadv (+ (fn-constants f) (<< (pool-place r) 3)) 0)) (- 0 HALF))) (if (u< n (<< 1 32)) n -1)))
 (def JS-STEPS (+ PRODUCTS (* MAKERS TAKERS)))   ; the first of those that only JavaScript has
-(def STEP-COUNT (- JS-STEPS (* JS (- 32 16))))
+(def STEP-COUNT (- JS-STEPS (* JS (- 32 23))))
 (def (numbered rest) (two-rows (just O-NUMBER) rest))
 ;; JS omits compositions absent from 383,000 rows of 509 programs. Both the family and
 ;; the planner use consecutive indices. Only their definition needs the original number.
@@ -62,7 +62,14 @@
     12 (two-rows (just lua-mul) (as-d lua-set-index))
     13 (six-rows (just lua-mul) (as-b lua-add) (as-a lua-mul) KEEP (as-d lua-set-index) (as-a O-MOVE))
     14 (two-rows (just lua-index) (as-b lua-sub))
-    (numbered (four-rows (as-b lua-add) KEEP (as-b lua-index) (as-a lua-add)))))
+    15 (numbered (four-rows (as-b lua-add) KEEP (as-b lua-index) (as-a lua-add)))
+    16 (three-rows (just O-CONST) (as-b lua-field) (just O-RET))
+    17 (four-rows (just O-CONST) (as-b lua-index) (as-a lua-not) (as-a O-IF))
+    18 (six-rows (just O-CONST) (as-b lua-index) (just O-CONST) (as-b lua-index) (as-b lua-lt) (as-a O-IF))
+    19 (six-rows (just O-CONST) (as-b lua-index) (just O-CONST) (as-b lua-index) (as-a lua-lt) (as-a O-IF))
+    20 (five-rows (just O-CONST) (as-b lua-set-index) (just O-MOVE) (just O-CONST) (as-b lua-index))
+    21 (five-rows (just O-CALL) (just lua-one-2) 3 (just O-CONST) (as-b lua-field))
+    (four-rows (just O-CONST) (as-b lua-index) (just O-CONST) (as-b lua-set-index))))
 ;; Nobody asks for this one. It names those between so that they get numbers side by side (`first` in lua/load.qc).
 (def (calls-in-order) (do lua-one-2 lua-call-2 lua-one-3 lua-call-3 lua-one-4 lua-call-4 lua-one-5 lua-call-5 lua-one-6 lua-call-6 lua-one-list lua-call-list))
 (def (ops-of k)
@@ -195,7 +202,8 @@
 (def (step-bucket head next) (+ PAIRS (* 2 (+ (* BUCKETS (- head (+ STEP-COUNT 1))) (& next (- BUCKETS 1))))))
 (closed (product-place p h ops)
   (let (old (load2 p 0) rest (more-items ops) next (just (row-meant (item-op rest))))
-    (if (and (> old STEP-COUNT) (!= old h)) (product-place (step-bucket old next) h rest)
+    (if (and (> old STEP-COUNT) (!= old h))
+        (let (r (more-items rest)) (if r (step-bucket old (just (row-meant (item-op r)))) p))
       (do (if (!= h old)
             (do (store2 p 0 h) (rec go (i 0) (if (< i BUCKETS) (do (store2 (step-bucket h i) 0 old) (go (+ i 1)))))))
           (step-bucket h next)))))
