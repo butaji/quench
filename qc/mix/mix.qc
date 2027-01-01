@@ -104,7 +104,7 @@
 (room EQUAL EQUAL-BYTES)
 (room EQUAL-START 8)
 (def (equal-place op a b)
-  (let (hash (* (^ (+ (<< op 32) (<< b 16)) a) 0x9e3779b97f4a7c15) first (^ hash (>>> hash 32)))
+  (let (hash (* (^ (+ (<< op 32) (<< b 16)) a) GOLDEN-MULTIPLIER) first (^ hash (>>> hash 32)))
     (rec go (size (load8 EQUAL-START 0) h first i first tries 4)
       (let (p (+ (- EQUAL 4096) (+ size (& (<< i 3) (- size 8)))) r (load8 p 0))
         (if (or (= r 0) (let (m (made-entry (- r 1))) (and (= (load4 m 0) op) (= (load8 m 8) a) (= (load8 m 16) b)))) p
@@ -121,7 +121,7 @@
   (let (p (equal-place 0 v k))
     (if (load8 p 0) (- (load8 p 0) 1)
       ;; Another constant that is still there keeps its place: this one looks further. One that is pushed out is made again, and then two equal values look different.
-      (rec go (i (>> (* (+ v k) 0x9e3779b97f4a7c15) 54) tries 256)
+      (rec go (i (>> (* (+ v k) GOLDEN-MULTIPLIER) 54) tries 256)
         (let (at (+ CONSTANTS (<< (& i 1023) 1)) had (- (load2 at 0) 1) mine (and (load8 BOUND 0) (constant-is? had v k)))
           (if (and tries (not mine) (load8 BOUND 0) (>= had 0) (< had (load8 REGISTERS 0)) (= (made-op had) 0)) (go (+ i 1) (- tries 1))
             (let (r (if mine had (new-const v k))) (do (store2 at 0 (+ r 1)) (note! p (+ r 1)) r))))))))
@@ -2535,7 +2535,7 @@
 ;; known there only gets less. Identify the path by row number, callee and binding. Addresses vary between runs and change which entries collide.
 (def MANY-CLOSED 512)
 (room KEPT-CLOSED (* MANY-CLOSED 8))
-(def (mingled a b) (let (x (* (^ a b) 0x9e3779b97f4a7c15)) (^ x (>> x 32))))
+(def (mingled a b) (let (x (* (^ a b) GOLDEN-MULTIPLIER)) (^ x (>> x 32))))
 (def (call-key t i g) (mingled (+ (load8 t 56) (<< (load8 GENERAL 0) 24)) (+ (<< g 32) i)))
 ;; One that is forgotten is tried again, with all that it tries in turn: a small program took 25 s to build when two shared a place. So each has eight places.
 (def (closed-at key)

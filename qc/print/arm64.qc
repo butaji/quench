@@ -293,7 +293,6 @@
       (access-row 0 (access-size op) to))
     (address-ready)))
 ;; Clear four words (32 bytes) at a time with stp q0, q0 after movi v0.2d, #0.
-(def WIDEST 4)
 (closed (print-zeros a n count i)
   (choose-address a n i 0)
   (let (base (load8 MEMORY 0) index (load8 MEMORY 8) scale (load8 MEMORY 16) disp (load8 MEMORY 24)
@@ -1039,7 +1038,6 @@
 ;; NEON 4x64-bit lanes (paired 128-bit vectors: d and d+16). 0..1 are scratch (v0..v1, v16..v17);
 ;; 2..13 are allocatable (v2..v13, v18..v29); 14 is private temporary (v14, v30); 15 and 31 hold broadcasts.
 (def WIDE-FREE 0x3ffc)
-(def (wide-does op) (case op (1 24 25 30 31 32 33 34 36 37) 1 (40 41 42 43 44 45 46 47 48 50 54) 1 0))
 ;; Both halves read one broadcast register. ins keeps the low five bits, so
 ;; BROADCAST alone also leaves the second source field clear for unary operations.
 (def BROADCAST 32)
@@ -1163,7 +1161,6 @@
     (arm 0x54ffffa3) (arm 0xeb09015f) (arm 0x9101014a) (arm 0xd50b7b2a)
     (copy-place 10 7) (ins 0x8b000000 9 7 6)))
 ;; Row-level 2x64-bit IEEE-exact NEON .2d SLP hooks (used by print/print.qc).
-(def (has-slp) 1)
 (def (slp-price) 0)
 (def (has-double) 0)         ; its instructions take one half of a register for both
 (def (slp-emit-twice d base off by i) 0)
