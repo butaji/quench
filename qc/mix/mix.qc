@@ -2244,7 +2244,7 @@
         facts (if entered 1 (or (not (fn-facts f)) (and seldom (not (load8 t 40)))) 0 (call-facts t i r f)) static (= facts 2) needed (load8 NEEDED 0) must (and (load8 t 48) (some-argument t i r tells 0)) previous (if entered 0 (on-the-way t f)))
     (if (and last (= f (act-fn t)) (load8 t 32)) (do (self-again t i r) 0)
       (or (not (fn-rows f)) (not (fn-facts f)) (leaves t g 2) seldom
-          (and (not entered) (not (load8 BOUND 0)) (!= (part? g) (load8 OPENING 0)))
+          (and (not entered) (not (load8 BOUND 0)) (if (load8 OPENING 0) (not (or (part? g) (& (load4 f 32) ASKS))) (part? g)))
           (and (not static) (not needed) (= (load8 (closed-at key) 0) key))
           (and previous (not needed) (not (if static (and (arity r) (advances previous (argument t i 0))) (some-argument t i r another? previous))))
           (and (not entered) (& (fn-notes f) OWNS) (or (& (load4 f 32) FRAMES) (& (fn-notes (act-fn (root t))) LASTS)))
@@ -2260,7 +2260,7 @@
             asks (if (and static (not last)) 0 (flow t next d to)) flows (load8 FLOWS 0)
             truth (and (>= (fn-lo f) 0) (<= (fn-hi f) 1)) stop (if (or asks static (> (fn-lo f) 0) (< (fn-hi f) 0)) 0 (tested-later t next d)))
         (let (parts (and (= (load8 t 48) 1) (not asks) (not stop) (not (real-loop)) (<= (fn-count f) MOST-ROUND) (ahead-of t d next to end)))
-        (if (not static) (store8 LIMIT 0 (+ work (if (or needed must parts) MOST-ENTERED (or (load8 t 48) (load8 GENERAL 0)) MOST-ASKING (and entered (& (load4 (fn g) 32) FOR-NUMBER) (some-row (fn g) 0 family-call?)) MOST-FOR-NUMBER entered MOST-ENTERED (and (load8 BOUND 0) (or (not (in-round)) (asks-more f) (& (fn-notes f) LATE))) MOST-ASKING (if (and (not facts) (> (fn-params f) 1) (load8 BOUND 0)) MOST-PASSED MOST-OPEN)))))
+        (if (not static) (store8 LIMIT 0 (+ work (if (or needed must parts) MOST-ENTERED (and (load8 OPENING 0) (not (part? g))) MOST-ANSWERED (or (load8 t 48) (load8 GENERAL 0)) MOST-ASKING (and entered (& (load4 (fn g) 32) FOR-NUMBER) (some-row (fn g) 0 family-call?)) MOST-FOR-NUMBER entered MOST-ENTERED (and (load8 BOUND 0) (or (not (in-round)) (asks-more f) (& (fn-notes f) LATE))) MOST-ASKING (if (and (not facts) (> (fn-params f) 1) (load8 BOUND 0)) MOST-PASSED MOST-OPEN)))))
         (let (target (if (= asks 1) flows
                        parts parts
                        asks (question t i i d asks to end)
@@ -2272,6 +2272,7 @@
           (store8 inner 16 target)
           (if (and entered (not outer)) (store8 ENTERED 0 (+ before MOST-ROWS)))
           (enter inner)
+          (if (and (load8 OPENING 0) (not (part? g)) (> (- (rows) before) ROWS-ANSWERED)) (store8 TOO-MANY 0 1))
           (store8 LIMIT 0 limit)
           (if entered (store8 ENTERED 0 outer))
           (if (= facts 1) (store8 WORK 0 (min (load8 WORK 0) (+ work 1))))
