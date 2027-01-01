@@ -45,3 +45,20 @@ At `845d5c54cb` on Linux x86-64, `target/aot/mandelbrot` was **64,320 bytes**. T
 Floating operations and numeric specialization use [`qc/lua/ops.qc`](../../qc/lua/ops.qc), [`qc/mix/mix.qc`](../../qc/mix/mix.qc) and [`qc/print/x86.qc`](../../qc/print/x86.qc). Inspect whether recurrence values retain floating kinds, constants 2.0 and 4.0 remain known, and the escape condition remains in the loop. Pixel coordinates and escape counts vary at runtime.
 
 The verified short run `target/aot/mandelbrot 1 1` printed `Mandelbrot ok 1`. A named recurrence-body disassembly and Linux timing, RSS and C++ comparison are pending.
+
+## Shared arithmetic dispatch trial
+
+At `a42afd3439`, a Jones projection of the Lua workload reported a peak of 583,534 row visits, 6,784 residual rows and 29,309 emitted text bytes. After `a0f4f3f939` split Lua multiplication and subtraction at one outer JavaScript-mode check, the same projection reported 468,927 peak visits, 4,388 residual rows and 20,410 text bytes. The residual body shrank by 30.4%. The projection still misses the visit budget by 28,772.
+
+The orbit timing used the same optimized `benches/primitives/orbit.c` source and `benches/run.py` command in both worktrees. The measured ns per step were:
+
+| Revision | C | AOT | Default | No JIT |
+| --- | ---: | ---: | ---: | ---: |
+| `a42afd3439` before the split | 53.52 | 51.52 | 52.55 | 379.30 |
+| `a0f4f3f939` after the split | 52.52 | 52.47 | 53.48 | 379.42 |
+
+The projection has fewer visits and less emitted text. The orbit timings do not show a runtime improvement.
+
+I also tried splitting Lua division and the truth predicate. Division changed the Mandelbrot projection by 222 visits and no emitted bytes, so that change was dropped. The truth split preserved nil and false behavior but produced the same projection. An earlier form that dispatched to JavaScript truth before those checks failed the JavaScript `false || 5` case and was reverted. Equality checks reach the JavaScript-mode branch only in the table metamethod fallback, after the common primitive cases.
+
+To reproduce the projection numbers, run `target/jones target/awfy/mandelbrot.lua budget` and pass its output to `python3 bench/budgets.py --gaps /tmp/mandelbrot-projection.qc mandelbrot`. For the primitive timing run `python3 benches/run.py --quench /tmp/quench-before-times/target --language lua orbit` and repeat with the current Quench directory.
