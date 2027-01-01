@@ -155,8 +155,7 @@ def lowered(parser, runtime, constructor=Program):
     return p
 
 
-def main(parser, runtime):
-    p = lowered(parser, runtime)
+def emit(p):
     print('(use "js/import/statements.qc")')
     print(*p.out.values(), sep='\n')
     calls = []
@@ -168,4 +167,4 @@ def main(parser, runtime):
 
 
 if __name__ == '__main__':
-    main(*sys.argv[1:])
+    emit(lowered(*sys.argv[1:]))
