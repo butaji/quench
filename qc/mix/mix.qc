@@ -2580,6 +2580,8 @@
             (and c (< (row-b r) (* 8 MOST-WORDS)) (= (& (row-b r) 7) 0) (or (= op 19) (= op 39)) (row-b r)) (alone-says c r (if (= op 39) 3 1))
             (and c (< (row-b r) (* 8 MOST-WORDS)) (= (& (row-b r) 7) 0) (= op 23))
               (do (alone-leaks (row-d r) 0) (if (known (row-d r)) 0 (alone-says c r (if (= (kind (row-d r)) VAL) 2 (= (kind (row-d r)) INT) 12 4))))
+            (and c (< (row-b r) (* 8 MOST-WORDS)) (u< (- op 20) 3))
+              (do (alone-leaks (row-d r) 0) (let (w (+ (alone-object c) 32 (& (row-b r) -8))) (store8 w 0 (| (load8 w 0) 16))))
             (not (and (= op 24) (load8 ALONE 40) (= (alone-owner (row-a r)) (load8 ALONE 40)))) (reads r alone-leaks 0))
           (go (+ i 1) (if o (load8 (alone-object o) 16) end) (if o (+ next 1) next)))))))
 ;; The object whose making begins at row i, if it is the next one, or 0.
@@ -2591,7 +2593,7 @@
     (if c
       (let (o (alone-object c))
         (do
-          (rec each (k 0) (if (< k MOST-WORDS) (let (w (load8 (+ o (* 8 k)) 32)) (do (if (and (& w 1) (& w 2) (& w 4)) (store8 o 8 1)) (each (+ k 1))))))
+          (rec each (k 0) (if (< k MOST-WORDS) (let (w (load8 (+ o (* 8 k)) 32)) (do (if (and (& w 1) (or (& w 16) (and (& w 2) (& w 4)))) (store8 o 8 1)) (each (+ k 1))))))
           (if (not (load8 o 8))
             (rec each (k 0) (if (< k MOST-WORDS) (let (p (+ o 32 (* 8 k)) w (load8 p 0)) (do (if (& w 1) (store8 p 0 (<< (+ 1 (fresh-register (if (& w 2) VAL (= (& w 12) 4) NUM INT))) 8))) (each (+ k 1)))))))
           (go (- c 1)))))))
@@ -2601,8 +2603,9 @@
       (let (r (row i) op (row-op r) c (if (or (loads op) (stores op)) (alone-owner (row-a r)) 0) o (begun-at i next) next (if o (+ next 1) next) o (if (and o (load8 (alone-object o) 8)) 0 o) end (if o (load8 (alone-object o) 16) end))
         (do
           (if (and c (not (load8 (alone-object c) 8)))
-                (let (w (>> (load8 (alone-word c r) 0) 8))
-                  (if (= op 23) (if w (row! r O-MOVE (- w 1) (row-d r) 0) (store2 r 0 GONE)) (row! r O-MOVE (row-d r) (- w 1) 0)))
+                (if (u< (- op 20) 3) (store2 r 0 GONE)
+                  (let (w (>> (load8 (alone-word c r) 0) 8))
+                    (if (= op 23) (if w (row! r O-MOVE (- w 1) (row-d r) 0) (store2 r 0 GONE)) (row! r O-MOVE (row-d r) (- w 1) 0))))
               (and (<= i end) (or (= op O-ARGS) (stores op) (callee r) (u< (- op 2) 6))) (store2 r 0 GONE))
           (go (+ i 1) end (or any (!= o 0)) next))))))
 ;; It only does what those do that have one of these notes. GROWS: it may also write to what it has just made, and a number into a word of a room.
