@@ -170,14 +170,6 @@ struct Flow {
     left: u64 = 0, right: u64 = 0, start: u64 = 0, merge: bool = false
 }
 
-fn Flow.enter(mut f: Flow,code: Vec<Op>,entry: Entry,read: u64,write: u64) {
-    f.left = f.right
-    f.right = f.start
-    f.start = write
-    // Jump operands remain in original coordinates until relocation.
-    f.merge = entry == .Forward && f.right > f.left && code[f.right-1] is .Jump(to) && to == read
-}
-
 // Meet at the demanded local only. Rewind copies in the current block
 // before querying either predecessor, and never follow a loop edge.
 fn Flow.integer(f: Flow,code: Vec<Op>,at: u64,arg: Op) -> Option<i64> {

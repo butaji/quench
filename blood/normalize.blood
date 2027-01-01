@@ -171,3 +171,11 @@ fn boundaries(p: Program) -> Vec<Entry> {
     }
     starts
 }
+
+fn Flow.enter(mut f: Flow,code: Vec<Op>,entry: Entry,read: u64,write: u64) {
+    f.left = f.right
+    f.right = f.start
+    f.start = write
+    // Jump operands remain in original coordinates until relocation.
+    f.merge = entry == .Forward && f.right > f.left && code[f.right-1] is .Jump(to) && to == read
+}
