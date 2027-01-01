@@ -67,3 +67,9 @@ function f(this) {}
 "use strict"; var arguments;
 var f = (yi\u0065ld) => { "use strict"; };
 function f(a, a) { "use strict"; }
+function f(x=1,x){}
+function f(x,x=2){}
+function f(x=1) { "use strict"; }
+var f=(x=1)=>{ "use strict"; };
+var f=(x=1,y=)=>0;
+function f(x=1) { let x; }
