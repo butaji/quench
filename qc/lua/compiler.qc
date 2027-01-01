@@ -124,9 +124,11 @@
 ;; What the shapes say of v, which slot p of a table of layout l holds; where nil is among them only once v is known to be another: PAST is 8 then.
 (closed (typed-slot v l p past)
   (let (ty (if (or (not l) (own? (val l)) (= p 0) (> p SHAPED)) ANY-SHAPE (& (slot-type (val l) p) (^ past -1))))
-    (if (or (= ty 1) (= ty 2) (= ty 4))
+    (if (or (= ty 1) (= ty 2) (= ty 4) (= ty 10) (= ty 12))
       (do (sealed! (val l))
-          (if (= ty 1) (being! v (of-form num-val)) (= ty 2) (do (narrow v AT-HAND -1) v) (do (narrow v 1 BELOW-TAG) (being! v K-TABLE))))
+          (if (= ty 1) (being! v (of-form num-val))
+            (or (= ty 2) (= ty 10)) (do (narrow v AT-HAND (if (= ty 2) -1 0)) v)
+            (do (narrow v (if (= ty 4) 1 0) BELOW-TAG) (being! v K-TABLE))))
       -1)))
 ;; VERSIONS BY NUMBER (lua/facts.qc) of functions that have code of their own. One has the rows of its function and is made right behind the code that asks for it.
 ;; What is known of the function's other arguments changes only when its code is made again: then new versions are made too.
@@ -134,7 +136,7 @@
 (room ASKED-NUMBERED 8)      ; the first of them that has no code yet
 ;; NEAR THE END. A function that calls itself spends nearly all its time a few calls before the end, which a comparison with a constant decides. There a
 ;; version for the number holds all calls that are still to come.
-(def (near-limit) (if (and (load8 WITNESS 0) (= (most-bound) HIGHEST)) 4 2))
+(def (near-limit) 4)
 ;; The argument that says when function n comes to its end, or 0.
 (rare (ends-by n) (rec go (k 1) (if (= k 7) 0 (ends-with? n k) k (go (+ k 1)))))
 ;; The number from which on a call of n with x as argument k is as good as over, if x gets nearer to it from round to round, else 0.
@@ -295,6 +297,7 @@
     (= what F-USUAL) (const (and (usual? (pointer (lo v))) (= (& (load1 (pointer (lo v)) 20) NIL-MET) 0)) INT)
     (= what F-ALL-KINDS) (const (and JS (known v) (site-turns (pointer (lo v))) (all-kinds? (pointer (lo v)) 1)) INT)
     (= what F-OUTSIDE) (const (and (not JS) (known v) (!= (lo v) 0) (!= (& (load8 (pointer (lo v)) 8) OUTSIDE) 0)) INT)
+    (= what F-NO-NEWINDEX) (const (and (not JS) (= (load8 ANY-NEWINDEX 0) 0)) INT)
     (= what F-TURN) (const (+ (load8 TURN 0) 1) INT)
     (= what F-CLASSED) (const 1 INT)
     (= what F-PART) (part-of v base)

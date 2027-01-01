@@ -73,6 +73,7 @@
 (def F-CLASSED 72)     ; 0 when nobody asks for classes, as in a finished program
 (def F-ALL-KINDS 76)   ; has the place where V is remembered met as many kinds as it is made for? Asked when code is made: asked by the code it would end what a way that leaves proves
 (def F-OUTSIDE 78)
+(def F-NO-NEWINDEX 80)
 (def F-PART 74)        ; was v just made by str-part(s, from, m)?
 (def F-EXACT 68)       ; is v a float made directly from a small integer?
 (def F-GIVES 58) (def F-ONE 60)     ; v is what function BASE gives; is v one value, no list of them?
@@ -97,7 +98,7 @@
 (room COLLECTIONS 8)
 (def (next-window budget)
   (if (<= WINDOW INITIAL) budget
-    (let (n (load8 COLLECTIONS 0)) (store8 COLLECTIONS 0 (+ n 1)) (window-of budget n))))
+    (let (n (load8 COLLECTIONS 0)) (store8 COLLECTIONS 0 (+ n 1)) (window-of budget n (if (load8 (fn 1) 40) (>> WINDOW 1) WINDOW)))))
 ;; ROUNDS of loops give back what they made (lua/rounds.qc): objects from the address HELD-FROM on, but not those from further up, are held by nobody older.
 (room HELD-FROM 8)
 (def NOTHING-HELD (- (<< 1 47) 1))
