@@ -61,7 +61,7 @@
         ;; Only an open program has apart code, a page behind the rest.
         (let (apart (load8 FAR-CODE 0) far (if apart (- (& apart (- 0 PAGE)) code) size) whole (if apart (- far PAGE) size))
           (do
-            (if open (do (store8 (+ shared FN) 40 after) (store8 (+ shared FN) 48 (+ code far)) (store4 (+ shared FN) 56 (- size far)) (store4 (+ shared FN) 60 far) (lies-in-file lies whole code whole 5) (lies-in-file (+ lies whole) (- size far) (+ code far) (- size far) 5))
+            (if open (do (store8 (+ shared FN) 16 (load8 STEPS-CODE 0)) (store8 (+ shared FN) 40 after) (store8 (+ shared FN) 48 (+ code far)) (store4 (+ shared FN) 56 (- size far)) (store4 (+ shared FN) 60 far) (lies-in-file lies whole code whole 5) (lies-in-file (+ lies whole) (- size far) (+ code far) (- size far) 5))
               (do (store8 (+ shared FN) 48 (pages code)) (store8 (+ shared FN) 56 (& (- (+ code whole) (pages code)) (- 0 PAGE))) (lies-in-file (+ lies data) whole code whole 5)))
             (lies-in-file 0 0 free (- (+ at ROOMS-AT) free) 6)
             (lies-in-file 0 0 (+ at ROOMS-AT) (max rooms PAGE) 6)

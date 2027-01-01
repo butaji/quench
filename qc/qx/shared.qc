@@ -20,18 +20,25 @@
           (or (and (fact-uses p) (!= (fact-lo b) (fact-hi b))) (go (+ i 1))))))))
 (def (gone-rows f) (do (store8 f 0 0) (store8 f 8 0) (store8 f 16 0) (store4 f 32 (& (load4 f 32) (| KEEPS-LAYOUTS PURE-ALLOC ELDEST)))))
 ;; finish packs rows, constants and facts together. Move the whole span once.
+(def (moved-by f delta)
+  (store8 f 0 (+ (fn-rows f) delta)) (store8 f 8 (+ (fn-constants f) delta)) (store8 f 16 (+ (fn-facts f) delta)))
 (def (ship f)
-  (let (rows (fn-rows f) end (+ (fn-facts f) (fact-bytes f)) delta (- (moved-in rows (- end rows)) rows))
-    (store8 f 0 (+ rows delta)) (store8 f 8 (+ (fn-constants f) delta)) (store8 f 16 (+ (fn-facts f) delta))))
+  (let (rows (fn-rows f) front (if (and (load8 STEPS-MIXED 0) (opens?)) 8 0) bytes (- (+ (fn-facts f) (fact-bytes f)) rows) to (moved-in (- rows front) (+ bytes front)))
+    (if (and front (not (load1 (+ HAS-STEPS (number-of-fn f)) 0))) (wrong "rows are kept that qx has not mixed\n"))
+    (moved-by f (- (+ to front) rows))))
 ;; What mix opens for a user program lies together: each function that asks for facts, then all that it calls, then what is ours alone. The rest is opened
-;; only for a finished program. What lies from FROM on has been moved.
-(def (shipped? f from) (u< (- (fn-rows f) from) (- (take 0) from)))
-(def (ship-with n from)
+;; only for a finished program. ONCE does something with a function, and says 0 if it did so before.
+(def (each-with n once)
   (let (f (fn n))
-    (if (and (= (load4 f 44) 2) (not (shipped? f from)))
-      (do (ship f)
-          (rec go (i 0) (if (< i (fn-count f)) (let (g (callee (row-at (fn-rows f) i))) (do (if (and g (or (not (rare g)) (& (fn-notes (fn g)) LATE))) (ship-with g from)) (go (+ i 1))))))))))
-(rare (ship-those flag other from) (rec go (n FIRST-OWN) (if (< n (made)) (do (if (and (& (load4 (fn n) 32) flag) (= (& (load4 (fn n) 32) OF-OTHER) other)) (ship-with n from)) (go (+ n 1))))))
+    (if (and (= (load4 f 44) 2) (call once n))
+      (rec go (i 0) (if (< i (fn-count f)) (let (g (callee (row-at (fn-rows f) i))) (do (if (and g (or (not (rare g)) (& (fn-notes (fn g)) LATE))) (each-with g once)) (go (+ i 1)))))))))
+(def (each-flagged flag other once)
+  (rec go (n FIRST-OWN) (if (< n (made)) (do (if (and (& (load4 (fn n) 32) flag) (= (& (load4 (fn n) 32) OF-OTHER) other)) (each-with n once)) (go (+ n 1))))))
+(rare (each-open once)
+  (rec half (other 0) (if (<= other OF-OTHER) (do (each-flagged ASKS other once) (each-flagged INWARD other once) (each-flagged (- 0 1) other once) (half (+ other OF-OTHER))))))
+(room SHIPPED-FROM 8)   ; what lies from here on has been moved
+(closed (ship-once n)
+  (let (f (fn n)) (if (u< (- (fn-rows f) (load8 SHIPPED-FROM 0)) (- (take 0) (load8 SHIPPED-FROM 0))) 0 (do (ship f) 1))))
 ;; The offset in each function record names its block in the open image, plus one.
 ;; Restore its address only when a program reaches it.
 (def (keep-need kind to)
@@ -140,7 +147,8 @@
         (store8 OPEN-INFO 24 (+ records (load4 from -4))) (store8 OPEN-INFO 32 (load4 from -8))
         (clear-bytes CHUNKS-OPEN 64)
         (store8 MAPPED-ROWS 0 from) (store8 MAPPED-ROWS 8 bytes)
-        (store8 r 8 (+ from bytes)) (store8 r 24 0)))))
+        (store8 r 8 (+ from bytes)) (store8 r 24 0))
+      (not (load8 MAPPED-ROWS 8)) (do (store8 MAPPED-ROWS 0 (table)) (store8 MAPPED-ROWS 8 (- (fn-code (fn steps-within)) (int (table))))))))
 (rare (open-all-rows)
   (open-rows)
   (let (chunks (load8 OPEN-INFO 32))
@@ -171,7 +179,7 @@
       (let (after (pages (take 0)) opens (opens?))
         (store8 (fn 0) 8 after) (store8 (fn 1) 0 gap)
         (let (from (take 0) wf (if opens (load8 WRITE-SUMMARY-FN 0) 0))
-          (rec half (other 0) (if (and opens (<= other OF-OTHER)) (do (ship-those ASKS other from) (ship-those INWARD other from) (ship-those (- 0 1) other from) (half (+ other OF-OTHER)))))
+          (if opens (do (store8 SHIPPED-FROM 0 (int from)) (each-open ship-once)))
           (rec go (n FIRST-OWN) (if (< n (made)) (let (f (fn n) r (if opens (reached-block n) 0)) (do (if (and opens (= (load4 f 44) 2)) 0 (and r (asks-form? f)) (ship f) (let (cw (if (and wf r) (call wf f) 0)) (do (gone-rows f) (if (= (& cw 5) 1) (store8 f 8 (| cw (<< 1 63))))))) (go (+ n 1)))))))
         (if opens
           (do (rec go (l (load8 LAST-GIVEN 0)) (if l (do (gives-between (fn (load8 l 8)) (load8 l 16) (load8 l 24)) (go (load8 l 0)))))

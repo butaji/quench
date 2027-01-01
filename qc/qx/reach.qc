@@ -48,10 +48,15 @@
 ;; Apart functions and what no others before them need go last, into a segment of their own: a run that never compiles loads nothing of it.
 ;; The address of that segment.
 (room FAR-CODE 8)
+;; Behind them, in pieces as small as can be, stands what qx mixed with the interpreter's functions: a run needs few of these. HAS-STEPS: 1 for such a
+;; function, 2 for what was made of it.
+(room STEPS-CODE 8)
+(room HAS-STEPS 65536)
 ;; A program of two languages is laid out as two: first all that a run of the first one comes to, then what only the other one asks for. OTHER-MAIN is where
 ;; that one begins, 0 if there is none or if its turn has come. Each has its blocks in the order of their first call: where they start, where those
 ;; that are called rarely start, the apart ones, those that the library's values lead to, what is apart behind these, and where that ends.
 (room OTHER-MAIN 8)
+(room STEPS-MIXED 8)     ; what makes the code for each block of an open function, if qx does
 (room TWO 8)             ; 1 if there are two: then OF-OTHER says of a function that only the other one asks for it
 (def RUN 48)
 (room RUNS (* 3 RUN))
@@ -149,16 +154,17 @@
   (rec go (mark 1)
     (do (place-range (load8 run 16) (load8 run 24) 3 4 mark) (place-range (load8 run 32) (load8 run 40) 3 4 mark)
         (if (= mark 1) (go 2) 0))))
+(def (place-steps run) (do (place-range (load8 run 32) (load8 run 40) 4 5 2) 0))
 (def (place-code)
   (let (next (load8 (+ RUNS RUN) 0) end (load8 SEEN-COUNT 0))
     (if (load8 TWO 0)
       (do (all-as 2 next end) (all-as 4 next (load8 (+ RUNS RUN) 16)) (store8 AS 0 0) (store8 (seen-block 0) 8 3) (each-need (seen-block 0) as-well)))
-    (if (each-run place-near) (do (store8 FAR-CODE 0 (other-segment)) (each-run place-far)))))
+    (if (each-run place-near) (do (store8 FAR-CODE 0 (other-segment)) (each-run place-far) (store8 STEPS-CODE 0 (other-segment)) (each-run place-steps)))))
 (closed (place-range from end group behind mark)
   (rec go (i from group group)
     (if (= group behind) 0 (= i end) (go from (+ group 1))
       (let (n (seen-number i) b (reached-block n) size (block-bytes b) f (fn n))
-        (do (if (if (= group 3) (and (< (load8 b 8) 4) (or (= mark 2) (= (load8 b 8) 1))) (and (if (= mark 1) (= (load8 b 8) 1) (& (load8 b 8) mark)) (= group (if (& (load4 f 32) DEFER-FLAGS) 2 (or (> size (<< FIRST-LINES LINE-SHIFT)) (!= (& (fn-notes f) FIRST-NOTES) FIRST-NOTES))))))
+        (do (if (if (>= group 3) (and (< (load8 b 8) 4) (= (= group 4) (= (load1 (+ HAS-STEPS n) 0) 2)) (or (= mark 2) (= (load8 b 8) 1))) (and (if (= mark 1) (= (load8 b 8) 1) (& (load8 b 8) mark)) (= group (if (& (load4 f 32) DEFER-FLAGS) 2 (or (> size (<< FIRST-LINES LINE-SHIFT)) (!= (& (fn-notes f) FIRST-NOTES) FIRST-NOTES))))))
               (let (at (room-in-file size (& (load1 b 19) 15)))
                 (do (store8 b 8 at))))
             (go (+ i 1) group))))))
@@ -252,6 +258,16 @@
                 (go (+ p 4) targets)))))))
     (store8 OWN-AT 0 mark)))
 
+;; Only what compiles comes to what qx mixes for the blocks of the functions whose rows are kept. That may lead to more of them.
+(closed (mixed-once n)
+  (if (load1 (+ HAS-STEPS n) 0) 0 (do (store1 (+ HAS-STEPS n) 0 1) (call (load8 STEPS-MIXED 0) n) 1)))
+(def (blocks-mixed)
+  (visit-apart)
+  (if (and (load8 STEPS-MIXED 0) (opens?))
+    (let (seen (load8 SEEN-COUNT 0))
+      (each-open mixed-once)
+      (rec go (n FIRST-OWN end (made)) (if (< n end) (do (if (and (reached-block n) (asks-form? (fn n))) (mixed-once n)) (go (+ n 1) end))))
+      (if (!= seen (load8 SEEN-COUNT 0)) (blocks-mixed)))))
 ;; Makes all that function MAIN leads to. RULES: what the language says of its objects, which lie from AFTER on, and
 ;; START of those that change; 0 for an open program: its rows may name any text, and its
 ;; mix may be given each function that is a value somewhere outside of `own` files and call the three of each form.
@@ -267,7 +283,8 @@
         (if rules (ask-rules ALL-SEEN start 0)
           (if (opens?)
             (rec go (n FIRST-OWN) (if (< n (made)) (do (if (and (of-run? n run) (or (part? n) (and (& (fn-notes (fn n)) VALUE) (& (load4 (fn n) 32) GIVEN-AWAY)))) (visit-value n)) (go (+ n 1)))))))
-        (seen-at run 32) (visit-apart)
+        (seen-at run 32)
+        (blocks-mixed)
         (seen-at run 40)
         (let (other (load8 OTHER-MAIN 0)) (if other (do (store8 OTHER-MAIN 0 0) (go (+ run RUN) other))))))
   (if (and rules (load8 AT-PLACES 0) (not (reached-block (load8 ROW-MAKER 0)))) (wrong "the interpreter is left in a finished program\n")))
