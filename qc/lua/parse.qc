@@ -125,9 +125,10 @@
 
 ;; Such a copy was for nothing if no row behind it writes the variable. The one that takes it asks, when all that comes between is there: then the row goes, and
 ;; what it takes is the variable. A copy that was read before stays.
-(rare (uncopied t) (if (and JS (>= t (g F-FRESH)) (load4 (copy-note t) 0)) (copy-undone t) t))
-(closed (copy-undone t)
-  (rec go (i (- (min (row-count) (load4 (copy-note t) 0)) 1))
+(rare (uncopied t) (if (and JS (>= t (g F-FRESH)) (load4 (copy-note t) 0)) (copy-undone t (let (at (load4 (copy-note t) 0)) (do (store4 (copy-note t) 0 0) at))) t))
+;; The note is gone once it was asked: one answer stands until the next copy.
+(closed (copy-undone t at)
+  (rec go (i (- (min (row-count) at) 1))
     (let (r (row-of i))
       (if (< i 0) t
         (and (= (row-d r) t) (writes (row-op r)))
