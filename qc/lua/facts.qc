@@ -384,7 +384,7 @@
 (def (one-form? s k) (and (one-of s) (form-of-all s k 0)))
 (def (kept-as-fraction? s k x)
   (and (one-of s) (surely-number? x) (load8 PROVING 0)
-       (form-of-all s k (or (fraction-or-nil? (seen-what x)) (some-has-form? s k)))
+       (form-of-all s k (or (fraction-or-nil? (seen-what x)) (= (| (seen-what x) 1) (| SOME-FORM 1)) (some-has-form? s k)))
        (do (if (& (seen-what x) 1) (put-under s k join-nil! x)) 1)))
 (def (join-nil! p x) (join! p 0 0 NIL))
 (def (some-has-form? s k) (rec go (i 0) (and (< i (many-in s)) (or (fractions-only? (fact-of-both (being-at s i) k)) (go (+ i 1))))))
