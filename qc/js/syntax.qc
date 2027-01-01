@@ -567,3 +567,6 @@
   (let (nl (layout-of t) n (keys-count nl))
     (if (and (not (own? nl)) (>= n (keys-count l)) (<= n MOST-SETTLED) (!= (meta-of t) (loadv ROOTS R-OBJECT-PROTO)))
       (class-settles (class-wanted t) (val (settled-as nl))))))
+;; Is the token the first on its line? A comment in front may have gone over more than one.
+(def (begins-line?)
+  (rec go (p (- (g START) 1)) (let (c (load1 p 0)) (if (eol? c) 1 (<= c 32) (go (- p 1)) (and (= c '/') (= (load1 (- p 1) 0) '*'))))))
