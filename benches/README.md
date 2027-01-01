@@ -20,6 +20,7 @@ benches/run.py --language lua --write
 benches/round.py --code chain              # one algorithm, exact instruction counts and hot code
 benches/round.py --language js --rounds 100 --code tree-payload-retain # exact 100/300 tree samples
 benches/round.py --build-work --keep chain # AOT compile instructions and saved delta
+benches/round.py --quench target/quench --code --language js grid-copy # pin one binary
 benches/lacks.py target/awfy/list.lua     # which fact each branch lacks that mix could not decide
 python3 bench/awfy/board.py --lua55 /path/to/lua5.5 --luajit /path/to/luajit --cpp-dir target/awfy-cpp > target/board.txt
 benches/fill.py linux-x86_64 target/board.txt
@@ -29,7 +30,7 @@ The Linux Lua 5.5.0 and LuaJIT comparison in [lua/linux.md](lua/linux.md) is an 
 
 `fill.py` writes only between the two marks of each page. The algorithm table and differences remain hand-maintained. The page-level no-JIT snapshot uses Lua 5.5.1 and LuaJIT with `-joff`; default mode uses LuaJIT with JIT on. Pass `--lua /path/to/lua5.4` only to add Lua 5.4 as a legacy no-JIT reference. The current Linux gate dataset below uses Lua 5.5.0; the per-page Lua 5.5.1 tables are historical snapshots. Use `benches/round.py --code NAME` to measure one primitive and inspect its hot code. Use `--cpp-dir target/awfy-cpp` to compare AOT against per-workload C++ binaries rather than the shared-harness startup proxy. Both languages use the single `target/quench` binary, or the same named binary in `--quench DIR`; the `.lua` or `.js` source suffix selects the front end. The number of a primitive is what one step costs once the program is warm. Startup and compilation are excluded.
 
-`benches/round.py --build-work NAME` counts the instructions spent compiling that primitive to AOT, separately from its runtime slope. The flag uses the same AOT build command as the normal round and reports the delta from a value previously saved by `--build-work --keep`. Older `kept.json` files without a build count remain valid.
+`benches/round.py --quench PATH` lets you measure a pinned Quench binary directly; PATH can be the executable or its directory, and this skips the shared-runtime build. `benches/round.py --build-work NAME` counts the instructions spent compiling that primitive to AOT, separately from its runtime slope. The flag uses the same AOT build command as the normal round and reports the delta from a value previously saved by `--build-work --keep`. Older `kept.json` files without a build count remain valid.
 
 ## Current JavaScript references
 
