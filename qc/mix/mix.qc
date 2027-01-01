@@ -1017,7 +1017,8 @@
         (put op d (int-const (& at -4096)) (& at 4095))
         (put op d (int-const at) 0)))
     (u< at 65536) (put op d (holder base) at)
-    (put op d (make 24 base (int-const at)) 0)))
+    ;; A far word is one of several that stand together: they share the address in front of them.
+    (let (near (if (u< (+ at (<< 1 31)) (<< 1 32)) 0 (& at 4095))) (put op d (make 24 base (int-const (- at near))) near))))
 (def (same-bits? v stored)
   (and v (or (= v (+ stored 1)) (= (holder (- v 1)) (holder stored)) (and (known stored) (is (- v 1) (lo stored))))))
 (def (same-word? base at as stored e)

@@ -457,10 +457,10 @@
   (rec go (i 0 m m)
     (if (< i (load8 WAITS 0)) (let (x (late-waiting i)) (if (call is x a b) (go 0 (made-now x to m)) (go (+ i 1) m))) m)))
 (def (changes? x a b) (let (r (late-made-by x)) (rec go (i a) (and (< i b) (or (let (q (row i)) (and (writes (row-op q)) (or (= (row-d q) (row-a r)) (= (row-d q) (row-b r))))) (go (+ i 1)))))))
-;; Who reads or writes memory works out such an address for nothing: it is made again wherever it is asked, and no way waits for it.
+;; Who reads or writes memory works out such an address for nothing, if nothing in it is far: it is made again wherever it is asked, and no way waits for it.
 (def (address-only? x)
   (let (y (late-made-by x) shift (= (row-op y) 33))
-    (and (!= (row-op y) 1) (or (not shift) (u< (constant-in (row-b y)) 4))
+    (and (!= (row-op y) 1) (if shift (u< (constant-in (row-b y)) 4) (not (and (constant? (row-b y)) (not (word-4 (constant-in (row-b y)))))))
          (rec go (n (load8 (about x) 24))
            (or (= n 0)
              (let (r (row (load8 n 0)) op (row-op r))
