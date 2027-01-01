@@ -9,7 +9,7 @@
 (data (JS-PARTS) (A-VALUE js:expression) (A-VALUE js:suffixed 1) (A-BLOCK js:block) (A-FIELD js:fields 1) (A-GIVEN js:argument-list) (A-TAKEN js:names-taken))
 (data (LUA-BEGINS) (0 lua:statement) (0 lua:statements) (0 lua:prefix) (0 lua:fields) (A-VALUE lua:suffixes) (A-VALUE lua:operator))
 (data (JS-BEGINS) (0 js:statement) (0 js:prefix) (0 js:fields) (A-VALUE js:suffixes) (A-VALUE js:operator))
-(data (GIVING-SIGN) "=")
+(words (GIVING-SIGN) "=")
 (rooms GUIDES (* PHRASE-BYTES MOST-PHRASES) guides-start)
 (rooms SAYINGS (* SAID-BYTES MOST-PHRASES) sayings-start)
 (def (guides-start at) (phrases-filled at (pointer (PHRASES))))

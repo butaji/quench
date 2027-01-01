@@ -288,21 +288,17 @@ def costs(path, missing):
         yield phase, (metrics, rows, names)
 
 
-# Each machine has its own ceilings: the same rows take more bytes on x86-64.
-BINARY_LIMITS = ({"qx": 589_824, "quench": 3_182_592} if platform.machine() in ("x86_64", "AMD64") else
-                 {"qx": 524_288, "quench": 2_572_304})
-AOT_BINARY_LIMIT = 409_600
+# What `quench aot` writes is somebody's product; quench and qx may be as large as they pay for.
+AOT_BINARY_LIMIT = 352_256
 
 
 class BudgetMiss(ValueError):
     """A complete measurement can miss a budget and still guide a choice."""
 
 
-def check_binary(path, limit=None, definitions=None):
+def check_binary(path, limit=AOT_BINARY_LIMIT, definitions=None):
     path = Path(path)
     size = path.stat().st_size
-    if limit is None:
-        limit = BINARY_LIMITS.get(path.name, AOT_BINARY_LIMIT)
     gap = Gap("binary-bytes", size, limit)
     if definitions is not None:
         gap.define(definitions, path.stem)

@@ -1,6 +1,6 @@
 ;; LUA, as data: its words, and a rule for each part of a program. What the rules call means what they read (parse.qc).
 (use "grammar/read.qc")
-(data (LUA-WORDS) ("and" 2 2 EACH-OF) "break" "do" "else" "elseif" "end" "false" "for" "function" "goto" "if" "in" "local" "nil" "not" ("or" 1 1 ONE-OF)
+(words (LUA-WORDS) ("and" 2 2 EACH-OF) "break" "do" "else" "elseif" "end" "false" "for" "function" "goto" "if" "in" "local" "nil" "not" ("or" 1 1 ONE-OF)
   "repeat" "return" "then" "true" "until" "while"
   ("<" 3 3 lua-lt) (">" 3 3 lua-lt) ("<=" 3 3 lua-le) (">=" 3 3 lua-le) ("~=" 3 3 lua-ne) ("==" 3 3 lua-eq)
   ("|" 4 4 lua-bor) ("~" 5 5 lua-bxor) ("&" 6 6 lua-band) ("<<" 7 7 lua-shl) (">>" 7 7 lua-shr)

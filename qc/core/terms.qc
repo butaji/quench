@@ -10,4 +10,4 @@
 (def DATA-SIZE (<< 1 20))
 ;; A function that is a rule says so until mix has made its rows: - what it reads, tokens (1) or letters (2), or nothing (3): its terms are data.
 (def (rule? f) (> (load4 f 44) 0xfffffff0))
-(def RULE (<< 1 40)) (def LETTERS (<< 2 40)) (def ONLY-TERMS (<< 3 40))
+(def RULE (<< 1 40)) (def LETTERS (<< 2 40)) (def ONLY-TERMS (<< 3 40)) (def WORD-TERMS (<< 4 40))
