@@ -739,11 +739,11 @@
                         (if (= (lua-pick r 0) FALSE) (warned (str-join (str-text "error in __gc (") (str-join (shown (lua-pick r 1)) (str-text ")")))))))
                     (go))))))
         (store8 DUE 0 0) (store8 DUE 8 0))))
-;; The program ends: all that has one is due.
+;; The program ends: all that has one is due, but what the finalizers make from here on isn't. One of them may end the program too: the others come all the same.
 (closed (all-finalized)
-  (if (and (asks-collector?) (!= (gc-word A-KEPT) 0))
-    (let (kept (gc-word A-KEPT) n (count-of kept))
-      (do (gc-word! A-KEPT (val 0))
+  (if (and (asks-collector?) (!= (gc-word A-DUE) 0))
+    (let (kept (gc-word A-KEPT) n (if (or (= kept 0) (load8 DUE 24)) 0 (count-of kept)))
+      (do (store8 DUE 24 1) (store8 DUE 8 0)
           (rec go (i 1) (if (<= i n) (do (list-push (gc-word A-DUE) (at (list-of kept) i)) (go (+ i 1)))))
           (store8 DUE 0 1) (finalized)))))
 ;; An error while closing takes the place of the one before.
@@ -754,7 +754,9 @@
 (closed (caught-error (r val)) val
   (let (inside (load8 HANDLING 0))
     (do (store8 HANDLING 0 0)
-        (if (or (!= r (loadv ROOTS R-OVERFLOW)) (= (loadv ROOTS R-HANDLER) 0)) (lua-pick r 1)
-          inside (str-text IN-HANDLER)
-          (caught-error (catch fail (lua-pick r 1)))))))
+        (if (!= r (loadv ROOTS R-OVERFLOW)) (lua-pick r 1)
+          (or inside (load8 NO-ROOM 0)) (str-text IN-HANDLER)
+          (let (what (if JS (lua-pick r 1) (with-place (lua-pick r 1) 1)))
+            (if (= (loadv ROOTS R-HANDLER) 0) what (let (r (do (store8 NO-ROOM 0 1) (catch fail what))) (do (store8 NO-ROOM 0 0) (caught-error r)))))))))
+(room NO-ROOM 8)       ; 1 while a handler is told that the stack has ended: it ends only once
 (def (handler-set (h val) n) (do (store8 ROOTS R-HANDLER h) (store8 HANDLES 0 (if (= h 0) 0 handled)) (store8 HANDLING 0 n)))

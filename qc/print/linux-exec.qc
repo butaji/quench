@@ -11,3 +11,6 @@
 (def (signed path) 0)
 ;; how the library opens files: the number of the call, and what is added to the way they are used if they are made new, or written behind their end
 (def OPEN-AS 2) (def OPEN-NEW 576) (def OPEN-MORE 1088)
+;; Two ends of a pipe, to read and to write, that no other program gets: 4 bytes each
+(def (pipe-made at) (sys 293 at 0x80000))
+(def (terminal? fd) (= (sys 16 fd 0x5401 (fresh 128)) 0))

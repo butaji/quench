@@ -43,7 +43,7 @@
               v)))))))
 (apart (lib-pack (f val) (l val)) val
   (let (t (new-table)) (do (if (list-count l) (lua-append t (int-word 1) l)) (raw-set t (named (str-text "n")) (int-word (list-count l))) t)))
-(def MOST-VALUES 1000000)
+(def MOST-VALUES 999990)
 (apart (lib-unpack (f val) (t val) (from val) (to val)) val
   (let (i (int-or 2 "unpack" from 1) j (if (= to 0) (length-of t) (need-int 3 "unpack" to)))
     (if (> i j) (lua-nothing)

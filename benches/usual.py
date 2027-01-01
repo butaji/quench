@@ -3,8 +3,8 @@
 
 benches/usual.py [--seed N] [--check]
 
-The programs are made by chance from what Lua and JS have (programs.py, tests/odd.py), with an empty one and one that prints; each runs with and without machine code. --check writes nothing
-and says how many pages of code programs of another seed touch. Linux x86-64 with Callgrind; takes some 10 seconds. What the file says changes no result of any
+The programs are made by chance from what Lua and JS have (programs.py, tests/odd.py), with an empty one, one that prints and the tests; each runs with and without machine code. --check writes nothing
+and says how many pages of code programs of another seed touch. Linux x86-64 with Callgrind; takes some 40 seconds. What the file says changes no result of any
 program, and a file that is old only costs pages."""
 import argparse
 import bisect
@@ -73,6 +73,14 @@ def executed(command, out):
     return found
 
 
+def soon_over(quench, file):
+    """Callgrind takes some fifty times as long."""
+    try:
+        return subprocess.run([quench, "--no-jit", file], capture_output=True, timeout=0.5) is not None
+    except subprocess.TimeoutExpired:
+        return False
+
+
 def main():
     options = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     options.add_argument("--seed", type=int, default=1)
@@ -87,6 +95,8 @@ def main():
         texts = {"lua": [program(number, options.seed) for number in range(24)] + ["-- nothing\n", "print(1)"],
                  "js": ["\n".join(odd.text(odd.Maker(100 * options.seed + number).program())) for number in range(24)] + ["// nothing\n", "print(1)"]}
         for language in texts:
+            # What few programs by chance do, methods above all, the tests do.
+            texts[language] += [file.read_text() for file in sorted((ROOT / "tests").glob("*." + language)) if soon_over(quench, file)]
             for number, text in enumerate(texts[language]):
                 (place / f"{number}.{language}").write_text(text)
         runs = [(f"{number}.{language}", mode) for language in texts for number in range(len(texts[language])) for mode in (0, 1)]
@@ -107,8 +117,13 @@ def main():
         for number in {number for _, number in placed_addresses(run, starts, places) if number in names}:
             count[number] += 1
             by[number].add(job[0].split(".")[1])
-    # What both languages run comes first, so neither of them reads past what is only the other's.
-    FILE.write_text("".join(f"{names[number]}\n" for number, runs in sorted(count.items(), key=lambda item: (-len(by[item[0]]), -item[1], item[0])) if runs >= LEAST))
+    # Lua has a part of its own in front, then comes what both run, then what JavaScript has (qx/reach.qc): in each part what the most need lies towards what both
+    # run, so that either language has one piece. The steps of the interpreter stand at the outer ends: what starts and reads programs is needed first, and all of it.
+    def rank(item):
+        number, runs = item
+        steps, side = names[number].startswith("STEPS "), -1 if by[number] == {"lua"} else len(by[number]) % 2
+        return side * (1 + steps), runs if side < 0 else -runs, number
+    FILE.write_text("".join(f"{names[number]}\n" for number, runs in sorted(count.items(), key=rank) if runs >= LEAST))
 
 
 if __name__ == "__main__":
