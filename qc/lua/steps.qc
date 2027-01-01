@@ -101,7 +101,7 @@
 (def (altered op n) (six-rows TWO-IN (as-b op) PUT-BACK n (as-d lua-set-at) DROP))
 (def (back-by op) (five-rows (as-a op) PUT-BACK 3 (as-d lua-set-at) DROP))
 ;; Long ones, of both languages: o.k = o.k - a * p.l * b, o.k + a * p.l * b and o.k + a * p.l, then o.k - a and o.k + a.
-(def (told-row-step i) (if JS (if (= i 0) (just js-is-type) (js-steps 0)) (just (case i 0 tells-place 1 told-begins 2 told-ends 3 told-tail 4 told-about 5 told-arg 6 told-given told-results))))
+(def (told-row-step i) (if JS (case i 0 (just js-is-type) 1 (just js-self) (js-steps 0)) (just (case i 0 tells-place 1 told-begins 2 told-ends 3 told-tail 4 told-about 5 told-arg 6 told-given told-results))))
 (def (shared-step i) (if (>= i JS-STEPS) (+ LONG-STEPS (- i JS-STEPS)) i))      ; behind the long ones JavaScript has its first once more, so that both have as many
 ;; The last three: o.k - p.l, o.k + p.l and o.k * p.l.
 ;; Behind them lists in an object: o.k[a + b] read and written, o.k[a] asked, and a place found by two steps of arithmetic.
@@ -420,18 +420,32 @@
 (def (one-put? at r) (and (= (row-op at) lua-set-index) (= (row-a at) r) (!= (row-b at) r) (!= (row-d at) r)))
 ;; Or it goes into another table first, as in t[i] = {}, and row HOME does that. Then t[i] is the same list as long as neither t nor i changes, and nobody looks
 ;; at it as long as no function is called and nothing else is read.
-(room HOME 8)
-(def (at-home? at) (let (h (load8 HOME 0)) (and (= (row-op at) lua-index) (= (row-a at) (row-a h)) (= (row-b at) (row-b h)))))
-(def (disturbs? at)
+(room HOME 16)
+(def (const-val f reg at)
+  (let (k (last-put f reg at)) (if (and k (= (row-op k) O-CONST)) (loadv (+ (fn-constants f) (<< (pool-place k) 3)) 0) (val 0))))
+(def (at-home? f at)
+  (let (h (load8 HOME 0))
+    (and (= (row-op at) lua-index) (= (row-a at) (load8 HOME 8))
+         (or (= (row-b at) (row-b h))
+             (and (= (row-op h) lua-field)
+                  (let (c (const-val f (row-b h) h)) (and (!= c 0) (= c (const-val f (row-b at) at)))))))))
+(def (disturbs? f at)
   (let (h (load8 HOME 0) op (row-op at))
-    (and h (or (and (writes op) (!= op lua-set-index) (or (= (row-d at) (row-a h)) (= (row-d at) (row-b h))))
-               (not (or (<= op O-RET) (scalar-op? op) (= op lua-set-index) (at-home? at)))))))
+    (and h (or (and (writes op) (!= op lua-set-index)
+                    (or (= (row-d at) (load8 HOME 8)) (and (= (row-op h) lua-set-index) (= (row-d at) (row-b h)))))
+               (not (or (<= op O-RET) (scalar-op? op) (= op lua-set-index) (at-home? f at)))))))
+(def (moves-home? at)
+  (let (h (load8 HOME 0) op (row-op at) g (runs-now at) obj (load8 HOME 8))
+    (and h (or (and (= op O-MOVE) (= (row-a at) obj))
+               (and (= (row-op h) lua-field) g (u< (- g lua-one-0) (* 2 CALL-LIST))
+                    (= (load8 (call-at at) 24) (| K-FN (<< lib-setmetatable 8)))
+                    (= (row-arg at 1) obj))))))
 ;; Has a row in front of AT, on each way there, taken the list from its home into the register that AT writes to?
 (def (from-home? f at)
   (rec go (q (- at ROW) closed 0)
     (if (<= q (load8 HOME 0)) 0
       (let (op (row-op q))
-        (if (and (writes op) (!= op lua-set-index) (= (row-d q) (row-a at))) (and (= closed 0) (at-home? q))
+        (if (and (writes op) (!= op lua-set-index) (= (row-d q) (row-a at))) (and (= closed 0) (at-home? f q))
           (go (- q ROW) (max 0 (case op (O-END O-ELSE) (+ closed (or (= op O-END) (= closed 0))) (O-IF O-LOOP) (- closed 1) closed))))))))
 ;; Do rows i..end, a round of loop l, put something into list r under number k on each way? -1: somebody else may see the list, or the round may end early.
 ;; (What is put somewhere stays in its register.)
@@ -440,7 +454,7 @@
     (if (>= i end) put
       (let (at (row-at (fn-rows f) i) op (row-op at) to (row-place at))
         (if (or (one-put? at r) (and (load8 HOME 0) (= op lua-set-index) (from-home? f at))) (go (+ i 1) (or put (= (row-b at) k)))
-          (disturbs? at) -1
+          (disturbs? f at) -1
           (or (reads-reg? at r) (= op O-RET) (and (load8 HOME 0) (= op lua-set-index)) (and (writes op) (!= op lua-set-index) (or (= (row-d at) r) (= (row-d at) k))) (and (= op O-LEAVE) (>= to (row-place (row-at (fn-rows f) l)))) (and (= op O-AGAIN) (<= to l))) -1
           (= op O-LOOP) (if (< (puts? f (+ i 1) to r k l) 0) -1 (go (+ to 1) put))
           (= op O-IF)
@@ -458,9 +472,14 @@
           (if (and (= (row-op (+ at ROW)) O-IF) (= (row-op loop-) O-LOOP) (!= i r) (one-in? f i at) (one-in? f (row-b at) at) (not (reads-reg? at r))
                    (> (puts? f (+ l 1) (- (row-place loop-) 4) r i l) 0))
             (| (int at) (<< r 48)) 0))
-      (and (= op lua-set-index) (= (row-d at) r) (!= (row-a at) r) (!= (row-b at) r))
-        (if (or (not homes) (load8 HOME 0) (not (methods-known?)) (not (own-tables? (load8 (call-at at) 24))) (not (lacks? (load8 (call-at at) 24) META))) 0 (do (store8 HOME 0 at) (filling-loop f at (if (< (first-use f r (+ (row-number f at) 1) (fn-count f)) 0) -1 r) homes)))
-      (or (is-a-branch op) (disturbs? at) (and (writes op) (= (row-d at) r))) 0
+      (and (or (= op lua-set-index) (= op lua-field)) (= (row-d at) r) (!= (row-a at) r) (!= (row-b at) r))
+        (if (or (not homes) (load8 HOME 0) (not (methods-known?)) (not (own-tables? (load8 (call-at at) 24)))
+                (and (= op lua-set-index) (not (lacks? (load8 (call-at at) 24) META)))) 0
+          (do (store8 HOME 0 at) (store8 HOME 8 (row-a at))
+              (filling-loop f at (if (< (first-use f r (+ (row-number f at) 1) (fn-count f)) 0) -1 r) homes)))
+      (and (moves-home? at) (not (reads-reg? at r)))
+        (do (store8 HOME 8 (row-d at)) (filling-loop f at r homes))
+      (or (is-a-branch op) (disturbs? f at) (and (writes op) (= (row-d at) r))) 0
       (and (= op O-MOVE) (= (row-a at) r)) (if (< (first-use f r (+ (row-number f at) 1) (fn-count f)) 0) (filling-loop f at (row-d at) homes) 0)
       (and (reads-reg? at r) (not (names-it? f at r))) 0
       (filling-loop f at r homes))))

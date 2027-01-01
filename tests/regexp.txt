@@ -389,3 +389,5 @@ Invalid regular expression: /\u{110000}/u: Invalid Unicode escape
 Invalid regular expression: /\-/u: Invalid escape
 Invalid regular expression: /\c/u: Invalid Unicode escape
 Invalid regular expression: /{1}/u: Nothing to repeat
+true true true true true
+foo

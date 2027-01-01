@@ -1,0 +1,27 @@
+;; One nonmoving arena for one test process. Reserve address space according
+;; to the input byte count. Only written pages become resident.
+(def RT-LIMIT (<< 1 28))
+(room RT-ARENA 24)  ; base, capacity in bytes, symbol table slots
+(room RT-NEXT 8)
+(def RT-NIL LOWEST)
+(def (rt-check ok) (if (not ok) (sys 231 91)) 0)
+(def (rt-slots) (load8 RT-ARENA 16))
+(def (rt-space) (load8 RT-ARENA 0))
+(def (rt-names) (+ (rt-space) (load8 RT-ARENA 8)))
+(apart (rt-reserve n)
+  (let (size (min RT-LIMIT (+ (<< 1 22) (* 4096 n)))
+        slots (<< 1 (max 10 (min 17 (bits-of n))))
+        p (map-room (+ size (* 8 slots))))
+    (rt-check (and (= (rt-space) 0) (> p 0)))
+    (store8 RT-ARENA 0 p) (store8 RT-ARENA 8 size) (store8 RT-ARENA 16 slots)))
+(def (rt-handle? w) (and (= (& w 7) 1) (u< (- w RT-NIL 1) (load8 RT-NEXT 0))))
+(def (rt-object w) val
+  (rt-check (rt-handle? w))
+  (val (+ (rt-space) (- w RT-NIL 1))))
+(def (rt-new k n)
+  (if (not (rt-space)) (rt-reserve 0))
+  (let (a (load8 RT-NEXT 0))
+    (if (or (< n 8) (> n (- (load8 RT-ARENA 8) a))) (sys 231 94))
+    (store8 RT-NEXT 0 (+ a n))
+    (store8 (+ (rt-space) a) 0 (header k PLAIN n))
+    (+ RT-NIL a 1)))
