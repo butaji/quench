@@ -8,7 +8,8 @@ Lines come from kit/find.qc: it mixes the interpreter, and searches for all that
 Each change is tried alone on top of those kept: qx is built with it, by that qx quench, and by that quench the programs. It stays if
 - tests/check-proofs.qc finds no number against it, and each program prints what it must,
 - the COSTS together get less: bytes, building, start, memory, the interpreter, and finished programs count the same, whatever they consist of,
-- and none of them gets worse by more than MOST_LOST.
+- none of them gets worse by more than MOST_LOST,
+- and no goal is lost that was met (benches/kept.py), nor does a finished program get too large: a number that helps short runs can spoil long ones.
 With what was kept there are new things left, so all begins anew. Where a round keeps nothing, no change of this kind helps any more: that is the limit of what
 these rules and numbers can do on this machine, and what still lies above C (benches/work.py) needs another definition.
 What was tried stands in target/improve/tried.txt, what was kept in qc itself. Then run tests/run.sh, which knows much more programs, and commit.
@@ -24,12 +25,14 @@ import shutil
 import struct
 import subprocess
 import sys
+import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 root = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(root / "bench"), str(root / "benches")]
+import kept
 import run
 from operations import run_callgrind
 
@@ -45,8 +48,8 @@ NUMBER = re.compile(r"\(def ((?:MOST|FEW|WORTH|LONG|LEAST)[A-Z-]*) (\d+)\)")
 STEPS = [0.5, 0.8, 1.25, 2]
 
 
-def call(command, folder):
-    done = subprocess.run(list(map(str, command)), cwd=folder, capture_output=True, text=True, errors="replace", timeout=30)
+def call(command, folder, seconds=30):
+    done = subprocess.run(list(map(str, command)), cwd=folder, capture_output=True, text=True, errors="replace", timeout=seconds)
     if done.returncode:
         raise ValueError((done.stderr or done.stdout)[-200:].strip())
     return done
@@ -87,8 +90,7 @@ def applied(tree, change):
 
 def built(tree, change=None):
     """A tree of its own with the change, its qx, and the quench made by that."""
-    shutil.rmtree(tree, ignore_errors=True)
-    (tree / "target").mkdir(parents=True)
+    (tree / "target").mkdir()
     shutil.copytree(root / "qc", tree / "qc")
     shutil.copytree(root / "tests", tree / "tests")
     if change:
@@ -140,13 +142,31 @@ def compared(new, old):
     return sum(means) / len(means) * 1e6, worst, ratio
 
 
-def tried(change, best, place, known):
-    tree = WORK / f"try-{place}"
+def folder(name):
+    """A new one. All names are equally long, for a program reads its own."""
+    return tempfile.TemporaryDirectory(prefix=name, dir=WORK, ignore_cleanup_errors=True)
+
+
+def tried(change, best, known):
     try:
-        now = costs(built(tree, change), known)
+        with folder("try-") as tree:
+            now = costs(built(Path(tree), change), known)
         return *compared(now, best), now
     except (ValueError, subprocess.TimeoutExpired) as why:
         return math.inf, str(why).replace("\n", " ")[:100], math.inf, None
+
+
+def refused(change):
+    """Which goal it loses."""
+    try:
+        with folder("try-") as tree:
+            quench, images = built(Path(tree), change) / "target/quench", []
+            call([sys.executable, root / "benches/kept.py", "--quench", quench], root, 60)
+            for name in kept.LUA:
+                images += kept.command(quench, "lua", name, "aot")
+            call([sys.executable, root / "bench/budgets.py", "--gaps", Path(tree) / "gaps.qc", "--binary", *images], root)
+    except (ValueError, subprocess.TimeoutExpired) as why:
+        return str(why).replace("\n", " ")[-150:]
 
 
 def candidates(tree):
@@ -177,10 +197,12 @@ def main():
     seen = {line.split("    ; ")[0] for line in notes.read_text().splitlines()} if notes.exists() else set()
     subprocess.run(["cc", "-O1", "-o", WORK / "peak", root / "benches/peak.c"], check=True)
     # Short jobs, one after the other: the base stays as long as its definition does.
-    base, held = WORK / "base-", WORK / "base.json"
+    base, held = WORK / "base-as-kept", WORK / "base.json"
     known, best, text = json.loads(held.read_text()) if held.exists() else ({}, None, None)
     now = {str(f.relative_to(root)): hashlib.sha1(f.read_bytes()).hexdigest() for f in sorted((root / "qc").rglob("*.qc"))}
     if text != now:
+        shutil.rmtree(base, ignore_errors=True)
+        base.mkdir()
         best = costs(built(base), known)
         held.write_text(json.dumps([known, best, now]))
     new = [c for c in candidates(base) if c not in seen]
@@ -188,15 +210,22 @@ def main():
     with ThreadPoolExecutor(places) as pool, open(notes, "a") as log:
         while new and time.monotonic() - begun < options.seconds - 15:
             some, new = new[:places], new[places:]
-            results = list(pool.map(lambda c: tried(c, best, some.index(c), known), some))
-            for change, (score, worst, ratio, _) in zip(some, results):
-                print(f"{change}    ; {score:+.0f}, worst {worst} {ratio:.4f}", file=log, flush=True)
-            good = sorted((score, change, now) for change, (score, _, ratio, now) in zip(some, results) if score < -LEAST_WON and ratio < MOST_LOST)
+            results = list(pool.map(lambda c: tried(c, best, known), some))
+            good = []
+            for change, (score, worst, ratio, now) in zip(some, results):
+                if score < -LEAST_WON and ratio < MOST_LOST:
+                    good.append((score, change, now))
+                else:
+                    print(f"{change}    ; {score:+.0f}, worst {worst} {ratio:.4f}", file=log, flush=True)
             if good:     # one at a time: two may be worth less together, so the others come again
-                score, change, best = good[0]   # the next job measures it again as its base
-                applied(root, change)
-                print(f"kept: {change}    ; {score:+.0f}", flush=True)
-                new = [c for _, c, _ in good[1:]] + new
+                score, change, now = min(good, key=lambda g: g[0])
+                why = refused(change)
+                new = [c for _, c, _ in good if c != change] + new
+                print(f"{change}    ; {score:+.0f}, {why or 'kept'}", file=log, flush=True)
+                if not why:
+                    best = now       # the next job measures it again as its base
+                    applied(root, change)
+                    print(f"kept: {change}    ; {score:+.0f}", flush=True)
     print(f"{len(new)} changes left to be tried" if new else "nothing is left to be tried. If something was kept since --forget, begin anew with that.")
 
 

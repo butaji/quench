@@ -52,6 +52,9 @@ x<u1 => x==0                      x<uc => (x==-1)==0 : -2<x, x<c
 x/x => 1 : x                      0/x => 0 : x                      x%x => 0 : x
 (x^c)<u(y^c) => x<y : c, (c<<1)==0  x<(y+c) => (x+(0-c))<y : !, @(x+(0-c))
 (x+c)<y => x<(y+(0-c)) : !, @(y+(0-c))
+((x+c)*d)+e => (d*x)+(e-d) : (c*d)==(0-d)
+(x+(y+c))+d => (y+x)+(c+d)
+(x&c)|d => ((c-d)&x)+d : (c&d)==d
 ")
 ;; The text in front of `=>`, each way round, then what stands after-term it and what has to be sure, in bytes: an operation in front of its two sides, or a name, or
 ;; a number. In front of that its length and how its right side must be made. LISTS: for each operation and each one that its left side was made by, the rules that may fit.

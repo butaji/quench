@@ -2168,7 +2168,7 @@
 ;; RUNS-BOUND: what a bound program's functions are run by. One of them is called by opening that, bound to it, if it isn't on its way.
 (room RUNS-BOUND 8)
 ;; Even a discounted call needs 16-bit register names.
-(def MOST-INLINE-REGISTERS 20480)
+(def MOST-INLINE-REGISTERS 25600)
 ;; Mix walks about a hundred rows for each row of a bound function that it opens. While the program waits for its code only a small one is worth that, and
 ;; within a loop one a little larger.
 (def (most-bound) (if (load8 UNHURRIED 0) HIGHEST (bound-rows (load8 LOOPS 0))))
@@ -2477,7 +2477,7 @@
         (note out (| VISITED (if (quiet out STILL) STILL (or grows (quiet out (| STILL GROWS MAKES))) GROWS 0) (let (s (load8 RESULT-WHAT 0)) (if (or (= s NOT-SEEN) (> s 255)) 0 (<< (& (- 0 s) 0xffff) 16)))))))))
 ;; A WRITE THAT NOBODY READS goes: whatever way goes on from it writes the same place again first. Walks the rows backward with the places that are
 ;; written on every way from here before anything may read them, each like an entry of what is known of memory.
-(def MOST-WRITES 32)
+(def MOST-WRITES 3)
 (def WRITES TURNS-8)
 (def (wrote-at s i) (+ s 8 (* 40 i)))
 (def (places-kept) (let (n (+ 8 (* 40 (load8 WRITES 0))) s (space n)) (do (copy s WRITES n) s)))
