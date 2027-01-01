@@ -80,7 +80,8 @@
           head-bytes (+ 64 (* 56 (+ (load2 HEAD 56) 5))))   ; the names of all segments
       (store8 FREE-FROM 0 (if open from (+ memory PAGE table-bytes))) (store8 FREE-START 0 FREE-LINES)
       (if (not open)
-        (do (rec go (i (>> (+ head-bytes 15) 4)) (if (< (<< i 4) (+ PAGE table-bytes)) (do (let (f (+ shared (- (& (<< i 4) (- 0 FN)) PAGE))) (store1 (+ FREE-LINES i) 0 (or (< (<< i 4) PAGE) (= (| (load8 f 0) (load8 f 24)) 0)))) (go (+ i 1)))))
+        ;; The second record says where the code lies that the system may have back (rt/heap.qc): nothing else goes there.
+        (do (store8 (+ shared FN) 0 1) (rec go (i (>> (+ head-bytes 15) 4)) (if (< (<< i 4) (+ PAGE table-bytes)) (do (let (f (+ shared (- (& (<< i 4) (- 0 FN)) PAGE))) (store1 (+ FREE-LINES i) 0 (or (< (<< i 4) PAGE) (= (| (load8 f 0) (load8 f 24)) 0)))) (go (+ i 1)))))
             (store8 shared 48 (place-items start end object-bytes)) (store8 shared 56 (moved-to start)) (place-items memory gap text-bytes) (place-items after start object-bytes)))
       ;; CODE STANDS APART: it can't be written, and what can be written never runs. The page where a finished program's data ends holds its first code
       ;; too, but in memory it is there twice, at two addresses.
@@ -107,7 +108,7 @@
         (let (apart (load8 FAR-CODE 0) far (if apart (- (& apart (- 0 PAGE)) code) size) whole (if apart (- far PAGE) size))
           (do
             (if open (do (store8 (+ shared FN) 48 (+ code far)) (store8 (+ shared FN) 56 (- size far)) (lies-in-file lies whole code whole 5) (lies-in-file (+ lies whole) (- size far) (+ code far) (- size far) 5))
-              (lies-in-file (+ lies data) whole code whole 5))
+              (do (store8 (+ shared FN) 48 (pages code)) (store8 (+ shared FN) 56 (& (- (+ code whole) (pages code)) (- 0 PAGE))) (lies-in-file (+ lies data) whole code whole 5)))
             (lies-in-file 0 0 free (- (+ at ROOMS-AT) free) 6)
             (lies-in-file 0 0 (+ at ROOMS-AT) (max rooms PAGE) 6)
             (lies-in-file 0 0 (+ at VALUES-AT) ROOMS-AT 6)
