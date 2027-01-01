@@ -2466,16 +2466,15 @@
     (if (and out (not skip)) (do (overwritten-first) (undo 0)))
     (if (and (load8 TOO-MANY 0) (not (walked-out?))) (wrong "specialization exceeded the row limit\n"))
     (if out
-      (let (grows (and (not bound) (quiet f (| STILL GROWS MAKES))) freed (if skip 0 (let (mark (load8 OWN-AT 0))   ; what these passes need for themselves lies where the walk had its notes
-            (let (freed (do (store8 OWN-AT 0 (- SPACE OWN)) (nested) (alone-here)))
-              (do (only-needed out) (offsets-moved (fn-params out)) (if (load8 REPLACED 0) (copies-joined)) (store8 OWN-AT 0 mark) freed)))))
+      (let (grows (and (not bound) (quiet f (| STILL GROWS MAKES))))
+        (if (not skip)
+          (let (mark (load8 OWN-AT 0))   ; what these passes need for themselves lies where the walk had its notes
+            (do (store8 OWN-AT 0 (- SPACE OWN)) (nested) (alone-here) (only-needed out) (offsets-moved (fn-params out)) (if (load8 REPLACED 0) (copies-joined)) (store8 OWN-AT 0 mark))))
         (if (load8 REPLACED 0) (store8 OWN-AT 0 (- (load8 REPLACED 0) OWN)))
         (finish out (not (or skip (load8 OPENING 0))))
         (store8 out 48 (load8 RESULT-LO 0)) (store8 out 56 (load8 RESULT-HI 0))   ; the first above the second: it never comes back
         (if (and (not (load8 BOUND 0)) (keeps-layouts? out)) (user-note out KEEPS-LAYOUTS))
-        (note out (| VISITED (if (quiet out STILL) STILL (or grows (quiet out (| STILL GROWS MAKES))) GROWS 0) (let (s (load8 RESULT-WHAT 0)) (if (or (= s NOT-SEEN) (> s 255)) 0 (<< (& (- 0 s) 0xffff) 16)))))
-        (if (and freed (not skip) (not bound) (not (load8 ALONE 64)))
-          (do (store8 ALONE 64 1) (residual out out 0 0) (store8 ALONE 64 0)))))))
+        (note out (| VISITED (if (quiet out STILL) STILL (or grows (quiet out (| STILL GROWS MAKES))) GROWS 0) (let (s (load8 RESULT-WHAT 0)) (if (or (= s NOT-SEEN) (> s 255)) 0 (<< (& (- 0 s) 0xffff) 16)))))))))
 ;; A WRITE THAT NOBODY READS goes: whatever way goes on from it writes the same place again first. Walks the rows backward with the places that are
 ;; written on every way from here before anything may read them, each like an entry of what is known of memory.
 (def MOST-WRITES 32)
@@ -2522,8 +2521,8 @@
 ;; AN OBJECT THAT NOBODY ELSE GETS needs no memory, as a struct of C that lies in registers: each of its words is a register then. Where a new object is
 ;; made shows in the rows as a question for room, with a call of the collector if there is none. All that is done with the object must be reads and writes of
 ;; its words. What only another such object holds may go too, once that is gone.
-(def ALONE-SIZE 72)
-(room ALONE ALONE-SIZE)         ; of each register how often it is written, 1 + the object it stands for, 1 + the object whose making gives it; the objects; how many; the one being made; whether read; scratch; re-mixing
+(def ALONE-SIZE 64)
+(room ALONE ALONE-SIZE)         ; of each register how often it is written, 1 + the object it stands for, 1 + the object whose making gives it; the objects; how many; the one being made; whether read; scratch
 (def MOST-WORDS 32)
 (def OBJECT (+ 32 (* 8 MOST-WORDS)))   ; its first row, 1 if somebody else gets it, the last row of its making, from 32 on of each word: 1 read, 2 a value, 4 a number, 8 not only floats, + 256 * (1 + register)
 (def (alone-writes d) (nth (load8 ALONE 0) d))
@@ -2567,7 +2566,7 @@
       (let (r (row k) op (row-op r))
         (if (stores op) (and (= op 23) (= (row-a r) d) (= (row-b r) 0))
           (and (not (callee r)) (not (u< (- op 2) 7)) (not (= op 10)) (not (= op 12)) (not (= op 15)) (go (+ k 1))))))))
-(def (alone-here) (let (mark (load8 SPACE-AT 0) again (alone-round)) (do (store8 SPACE-AT 0 mark) (if again (do (alone-here) 1) 0))))
+(def (alone-here) (let (mark (load8 SPACE-AT 0) again (alone-round)) (do (store8 SPACE-AT 0 mark) (if again (alone-here)))))
 (closed (alone-round)
   (let (n (rows) first (rec any (i 0) (if (>= i n) -1 (>= (makes-one i) 0) i (any (+ i 1)))))
     (if (< first 0) 0
