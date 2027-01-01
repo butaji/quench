@@ -23,8 +23,9 @@
 (def (moved-by f delta)
   (store8 f 0 (+ (fn-rows f) delta)) (store8 f 8 (+ (fn-constants f) delta)) (store8 f 16 (+ (fn-facts f) delta)))
 (def (ship f)
-  (let (rows (fn-rows f) front (if (and (load8 STEPS-MIXED 0) (opens?)) (+ 8 (load4 rows -4)) 0) bytes (- (+ (fn-facts f) (fact-bytes f)) rows) to (moved-in (- rows front) (+ bytes front)))
-    (if (and front (not (load1 (+ HAS-STEPS (number-of-fn f)) 0))) (wrong "rows are kept that qx has not mixed\n"))
+  (let (rows (fn-rows f) bytes (- (+ (fn-facts f) (fact-bytes f)) rows)
+        front (if (not (and (load8 STEPS-MIXED 0) (opens?))) 0 (load1 (+ HAS-STEPS (number-of-fn f)) 0) (+ 8 (load4 rows -4)) (wrong "rows are kept that qx has not mixed\n"))
+        to (moved-in (- rows front) (+ bytes front)))
     (moved-by f (- (+ to front) rows))))
 ;; What mix opens for a user program lies together: each function that asks for facts, then all that it calls, then what is ours alone. The rest is opened
 ;; only for a finished program. ONCE does something with a function, and says 0 if it did so before.
@@ -139,6 +140,8 @@
           (open-chunk c))))))
 (def (ensure-fn-ptr f) (ensure-fn-num (/ (- f (fn 0)) FN)))
 ;; On ARM64 bind the records directory to the mapped rows on first use; chunks unpack lazily.
+;; Elsewhere they end before the first code. `open-chunk` has some, which `steps-within` has not: a record that nobody asks for holds other things in the
+;; file. That one is named here because qx reads only what is named, and mixes it with each function of the interpreter.
 (rare (open-rows)
   (let (r (fn 1) records (load8 r 24))
     (if records
@@ -148,9 +151,7 @@
         (clear-bytes CHUNKS-OPEN 256)
         (store8 MAPPED-ROWS 0 from) (store8 MAPPED-ROWS 8 bytes)
         (store8 r 8 (+ from bytes)) (store8 r 24 0))
-      ;; Code begins behind the rows. `walk` always has some. `steps-within`, which only qx mixes, is read because
-      ;; it is named here, and has some only if a program calls it.
-      (not (load8 MAPPED-ROWS 8)) (do (store8 MAPPED-ROWS 0 (table)) (store8 MAPPED-ROWS 8 (- (max (fn-code (fn walk)) (fn-code (fn steps-within))) (int (table))))))))
+      (and (not (load8 MAPPED-ROWS 8)) (fn steps-within)) (do (store8 MAPPED-ROWS 0 (table)) (store8 MAPPED-ROWS 8 (- (fn-code (fn open-chunk)) (int (table))))))))
 (rare (open-all-rows)
   (open-rows)
   (let (chunks (load8 OPEN-INFO 32))
