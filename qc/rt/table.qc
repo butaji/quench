@@ -38,7 +38,8 @@
 (def R-HANDLER (+ R-LUA 176))   ; what `xpcall` has for errors
 (def R-METHODS (+ R-LUA 184))   ; what stands behind each under each of METHOD-NAMES, a row of words for each name
 (def (compact? (t val)) (let (at (facts-say F-INSIDE (val 0) t)) (if (>= at 0) (= at 0) (block-on B-COMPACT) (& (load1 t 1) COMPACT) 0)))
-(def (inside-of (l val)) (let (w (load4 l 20)) (if (& w SLIM) (if (& w LISTED-TOO) (- INSIDE 8) 0) INSIDE)))
+(def LISTED-INSIDE (- INSIDE 8))
+(def (inside-of (l val)) (let (w (load4 l 20)) (if (& w SLIM) (if (& w LISTED-TOO) LISTED-INSIDE 0) INSIDE)))
 (def (inside (t val)) (let (at (facts-say F-INSIDE (val 0) t)) (if (>= at 0) at (compact? t) 0 (if (block-on B-LISTED) (< (load8 t 8) 0) 0) (inside-of (layout-of t)) INSIDE)))
 (def (listed-too? (l val)) (and (block-on B-LISTED) (& (load4 l 20) LISTED-TOO)))
 ;; Only a program has tables that begin otherwise, and only it knows more of one: then the way to the values is worked out from that.
@@ -366,7 +367,8 @@
 (def (at-end? i (list val) n (v val)) (and (= i n) (!= v 0) (not (keys-ahead? list))))   ; a WATCHED one never is
 ;; Two functions, so that the first, which touches nothing but the list, says so.
 (late (list-grows (t val) i (k val) (v val) (list val) n)
-  (let (i (rarely i))   ; where both are the same i goes on: it need not wait for what was written there last
+  ;; Keep the current index only when the value and listed layout facts prove it; growth/end checks still run below.
+  (let (i (if (and (number-or-plain? v) (= (facts-say F-INSIDE (val 0) t) LISTED-INSIDE)) i (rarely i)))
     (if (at-end? i list n v) (at-end t list i v) (list-beyond t i k v))))
 ;; An array that has been told its size, or that fills up in front of its end, stays as long as it is.
 (ahead (grows-or-asks (t val) i (k val) (v val) (list val) n)
