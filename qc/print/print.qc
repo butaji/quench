@@ -424,6 +424,7 @@
 (def FIXED-LIMIT 5)
 (room FIXED-ENTRIES (* 16 FIXED-LIMIT))
 (room FIXED-COUNT 8)
+(room FIXED-NEEDS 16) ; how many registers what the loop makes takes at one time, whole numbers and fractions: these stay free
 (room FIXED-SAFE 8)  ; no calls (0), rare calls only (1), or no fixed registers (2)
 (room GLOBAL-FIX 8)
 (def (in-image-value v) (u< (- v (+ (table) TABLE)) (<< 1 25)))
@@ -438,7 +439,7 @@
     (let (k (its-kind r) v (constant-of r)
           allowed (if (and (load8 FIXED-SAFE 0) (!= k NUM)) (& FREE-WORDS 0x0f000020) (choices k))
           p (free-in (& allowed (^ (| SPARE-WORDS (load8 ELSEWHERE 0)) -1))))
-      (if (and v (>= p 0)
+      (if (and v (>= p 0) (or (load8 GLOBAL-FIX 0) (> (free-count k (load8 FIXED-NEEDS (* 8 (= k NUM)))) 0))
                (if (load8 GLOBAL-FIX 0)
                    (and (in-image-value v) (not (and (= k INT) (cheap-image v))) (>= (load2 (its-fact r) 4) 16))
                  (if (load8 FIXED-SAFE 0)
@@ -1171,6 +1172,13 @@
 (def (round-at k) (let (open (load8 (loop-at k) 0)) (if (& (opener open) REPEATS) open (round-at (- k 1)))))
 ;; Does the way that ends with row i leave the loop around it? Then it runs once, and what stays in the loop keeps its registers.
 (def (out-of-loop? i) (and (looping) (let (op (its-op i)) (or (= op 8) (= op 15) (and (= op 7) (<= (opener (row-place (its-row i))) (round-at (- (load4 LOOP-COUNT 0) 1))))))))
+;; The same of one that goes on behind row K, where at most something moves before the loop is left.
+(def (falls-out? k)
+  (and (looping)
+    (let (op (its-op k))
+      (if (or (< op 2) (= op GONE)) (falls-out? (+ k 1))
+        (= op 4) (or (= (opener k) (round-at (- (load4 LOOP-COUNT 0) 1))) (falls-out? (+ k 1)))
+        (out-of-loop? k)))))
 (closed (print-if open end v)
   (let (place (row-place (its-row open)) two (or (!= place end) (!= v NONE)) behind (label-new) side (home-again) about (if (or (< side (text-for open)) (& (opener open) RARE-ONE)) (opener open) 0) s (keep) c (row-a (its-row open))
         cold-first (& about COLD-FIRST)
@@ -1199,7 +1207,7 @@
           (do
             (begins open 0 (label-new))
             (if (and (< side COLD) (> (if (not two) (loaded-by other 0) (out-of-loop? (- place 1)) (if (out-of-loop? (- end 1)) (loaded-by other 0) 0)
-                                                (loaded-by other (or (out-of-loop? (- end 1)) (and (!= (its-op (- end 1)) 6) (or (= (its-op (- place 1)) 6) (!= v NONE)))))) 0))
+                                                (loaded-by other (or (out-of-loop? (- end 1)) (and (not (stops (- end 1))) (falls-out? (+ end 1))) (and (!= (its-op (- end 1)) 6) (or (= (its-op (- place 1)) 6) (!= v NONE)))))) 0))
                 (let (mine (keep) first (label-new))
                   (store8 SIDE 0 COLD)
                   (back-to other)
@@ -1518,6 +1526,7 @@
                   (let (had (liked r) p (if (and (< read 2) (<= (free-count (its-kind r) (if (= (its-kind r) NUM) floats words)) 0)) -1 (and (>= had 0) (= (owner had) -1) (& (>> (choices (its-kind r)) had) 1)) had (free-in (& (choices (its-kind r)) (^ SPARE-WORDS -1)))))
                     (if (>= p 0) (do (give-register r p) (if (not (made-once r)) (no-memory r) (& (opener open) MAY-CALL) (its-memory r))) (its-memory r))))
                 (go (+ r 1) read)))))
+      (store8 FIXED-NEEDS 0 words) (store8 FIXED-NEEDS 8 floats)
       (store8 FIXED-SAFE 0 (loop-calls (+ open 1) end 0))
       (if (< (load8 FIXED-SAFE 0) 2)
         ;; A way that leaves the loop goes on in one of the states that are kept.
