@@ -152,11 +152,6 @@
     (if (>= c FIXED) (do (told-number (fixed-of t (- c FIXED))) (store8 AFTER 0 (+ p 1)))
       (>= c LEAF) (do (name-told (- c LEAF)) (store8 AFTER 0 (+ p 1)))
       (do (if (not top) (tell "(")) (term-told (+ p 1) t 0) (sign-told c) (term-told (load8 AFTER 0) t 0) (if (not top) (tell ")"))))))
-(def (atom-told a) (if (= (load8 a 0) FIXED) (told-number (load8 a 8)) (name-told (- (load8 a 0) LEAF))))
-(closed (way-told)
-  (let (op (load8 SHORTER 0) o (load8 SHORTER 24) turned (load8 SHORTER 40))
-    (do (if (and o turned) (do (atom-told (load8 SHORTER 32)) (sign-told o))) (if o (tell "(")) (atom-told (load8 SHORTER 8)) (if op (do (sign-told op) (atom-told (load8 SHORTER 16)))) (if o (tell ")"))
-        (if (and o (not turned)) (do (sign-told o) (atom-told (load8 SHORTER 32)))))))
 ;; THE RULE. Each constant of what was found gets a name, c d e, those of the shorter way a formula in these, and where the two differ for other constants the
 ;; weakest condition is searched that leaves those out. All by trying: a case is a set of constants, and is right if both sides are equal for some numbers.
 (def CASES 3000) (def PER-CASE 24) (def ENOUGH-CASES 40)
