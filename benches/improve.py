@@ -41,6 +41,7 @@ PROGRAMS = 320
 RUNS = {"interpreter": (20, 1000), "work": (100, 6000), "default": (1500, 6000), "start": (0, 0), "start no-jit": (0, 0)}      # rounds, and how deep the stack goes first
 SOME = 16               # where a run compiles: each so many-th program stands for the others
 SAMPLE = 8              # a change that is worse with each so many-th program isn't asked what it does to the others
+SHORT = 5               # and a program in its first run: what takes longer isn't asked at all
 JOB = 50                # seconds that one process may take
 MOST_LOST = 1.005       # of a whole group
 MOST_ONE = 1.02         # of one program: what it does when it runs
@@ -86,9 +87,9 @@ def bytes_in(file):
     return sum(struct.unpack_from("<Q", data, at + 56 * i + 32)[0] for i in range(n))
 
 
-def printed(command):
+def printed(command, seconds=JOB):
     """All that it prints, but for where something lies, which is nobody's business. None: it ends with an error."""
-    done = within(JOB, lambda left: subprocess.run(list(map(str, command)), capture_output=True, timeout=left))
+    done = within(seconds, lambda left: subprocess.run(list(map(str, command)), capture_output=True, timeout=left))
     return None if done.returncode else re.sub(r"0x\w+", "", done.stdout.decode("latin1"))
 
 
@@ -154,9 +155,9 @@ def cost(tree, file, known, some):
     for mode, command in modes.items():
         command = [*command, *RUNS[mode]]
         if mode not in known:
-            said = printed([*interpreter, *RUNS[mode]])
-            known[mode] = said if printed(command) == said else None
             try:
+                said = printed([*interpreter, *RUNS[mode]], SHORT)
+                known[mode] = said if printed(command, SHORT) == said else None
                 number = known[mode] and counted(command, known[mode])
             except ValueError:                         # it takes too long to be asked each time
                 known[mode] = number = ""

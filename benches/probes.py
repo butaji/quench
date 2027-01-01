@@ -399,7 +399,7 @@ def made(quench, folder, many):
             seed, now = seed + 1, used.copy()
             file.write_text(Program(table, seed, now).text)
             try:
-                done = subprocess.run([quench, "--no-jit", file.name, "9", "0"], cwd=folder, capture_output=True, text=True, timeout=2, errors="replace")
+                done = subprocess.run([quench, "--no-jit", file.name, "100", "0"], cwd=folder, capture_output=True, text=True, timeout=2, errors="replace")
             except subprocess.TimeoutExpired:
                 continue
             if not done.returncode and "boolean\tfalse" not in done.stdout[:14]:
