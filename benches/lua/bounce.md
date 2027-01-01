@@ -19,9 +19,9 @@ System: linux-x86_64. A goal that is met has a +.
 
 | Mode | Against | Time, ms | Speed, goal 2.0x | Start, goal 0.75x | Memory, KB | goal 0.75x |
 | --- | --- | --- | --- | --- | --- | --- |
-| no-jit | Lua 5.5.1, LuaJIT without JIT | 326.0 / 688.2 | 2.11 + | 0.42 + | 1244 / 2612 | 0.48 + |
-| default | Lua 5.5.1, LuaJIT | 45.1 / 98.8 | 2.19 + | 0.57 + | 1896 / 2580 | 0.73 + |
-| aot | C++ -O3 | 12.2 / 14.8 | 1.21 - | 0.17 + | 1244 / 3840 | 0.32 + |
+| no-jit | Lua 5.5.1, LuaJIT without JIT | 317.7 / 672.0 | 2.12 + | 0.48 + | 1244 / 2612 | 0.48 + |
+| default | Lua 5.5.1, LuaJIT | 47.7 / 144.3 | 3.03 + | 0.72 + | 1800 / 2592 | 0.69 + |
+| aot | C++ -O3 | 13.7 / 14.9 | 1.09 - | 0.19 + | 1176 / 3836 | 0.31 + |
 
 | Primitive, ns per step | C | aot | default | no-jit | LuaJIT | aot / C |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -33,7 +33,8 @@ System: linux-x86_64. A goal that is met has a +.
 
 | Mode | Difference | State |
 | --- | --- | --- |
-| aot | A step is at its best: by hand in C with SSE for both coordinates at once 12.3 ms, two balls at once with AVX2 11.7, all rounds of four balls kept in registers 11.9, plain C 15.8, ours 11.0 to 12.0 (best of 6, same machine). 2x of C++ would be 7.4 ms | at its bound, about 1.3x |
+| aot | All 50 rounds of 8 balls at once, 32 bits for each number, kept in registers: `benches/native/bounce-rounds.c` takes 6.5 to 7.2 ms in all, of which 2.1 fill the list (ours 1.5). Needed: 7.4 ms. It asks for the two loops to change places: the balls are distinct and a step touches only its own ball, both are known facts here. Four balls at once are not enough (11.9), nor two coordinates (12.3) | open, 2x exists |
+| aot | The four seldom ways of a step stood in the middle of the loop as soon as one held a question of its own: 12.1 to 19.7 ms with the same number of instructions | closed: a way counts all it stores, except one with a loop or one that goes round |
 | aot | Filling the list takes 1.7x of C (75 against 43 instructions a ball). The largest group is building each ball as a heap object: a header word, the allocation check, four field stores and the pointer into the list, about 14 instructions; the collector's zero-scan adds about 1.5 | open, read off `round.py --code` |
 | no-jit | A conditional add multiplied; it masks now. What an operation gives is known from the operation, not compared at run time | closed, 262 to 254 ms |
 | default | Memory: 112 KB of compiler code too many. An order of its functions by calls gives at most 64 KB | open, one way tried and dropped |
