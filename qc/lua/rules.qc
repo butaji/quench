@@ -405,12 +405,10 @@
 (rare (less-fails (a val) (b val)) val
   (let (s (type-name a) t (type-name b))
     (if (str-same s t) (says "attempt to compare two " s " values") (says "attempt to compare " (str-join s (str-join (str-text " with ") t)) ""))))
-(def (below or-same (x num) (y num)) (if or-same (f<= x y) (f< x y)))
 (def (less (a val) (b val) name)
   (let (or-same (= (load1 name 11) 'e'))
     (if (and (number? a) (number? b))
-        (if (float? b) (if (or JS (small? a)) (below or-same (as-fraction a) (num-of b)) (int-num (int-of a) (num-of b) or-same))
-          (float? a) (if (or JS (small? b)) (below or-same (num-of a) (as-fraction b)) (num-int (num-of a) (int-of b) or-same))
+        (if (float? b) (int-num (int-of a) (num-of b) or-same) (float? a) (num-int (num-of a) (int-of b) or-same)
           or-same (<= (int-of a) (int-of b)) (< (int-of a) (int-of b)))
       (and (str? a) (str? b)) (if or-same (not (str-less b a)) (str-less a b))
       (let (m (either-method a b name))
