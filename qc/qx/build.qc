@@ -1,7 +1,7 @@
 ;; qx FILE OUT builds QC sources under qc/ or hands a program in another language to the Quench beside it.
 ;; qx --target PLATFORM FILE OUT builds for any supported platform (shorthands: quench, qx).
 (use "core/read.qc")
-(use "mix/mix.qc")
+(own "mix/mix.qc")
 (use "print/print.qc")
 (use "qx/kinds.qc")
 (def (mixed-and-printed n)
@@ -11,9 +11,9 @@
       (print-opened n)))
 ;; The rows that stay in the program are those that its own mix can still open.
 (closed (print-opened n)
-  (let (f (fn n) mark (load8 OWN-AT 0) x (own FN) asks (asks-form? f) form (do (store8 HELD-FORM 0 0) (forms-opened n x) (if asks 0 (load8 HELD-FORM 0))))
+  (let (f (fn n) mark (load8 OWN-AT 0) x (own FN) asks (asks-form? f) opened (do (store8 HELD-FORM 0 0) (forms-opened n x)) form (if asks 0 (load8 HELD-FORM 0)))
     (store4 f 32 (| (load4 f 32) form))
-    (print-from n x 0 (made))
+    (print-from n opened 0 (made))
     ;; What it gives with one answer isn't always all that it gives with another: where it is less, it counts only once all is printed, for a program that has no other.
     (if (or asks form) (do (uses-places -1) (if (or (!= (fn-lo x) (fn-lo f)) (!= (fn-hi x) (fn-hi f))) (let (l (take 32)) (do (store8 l 0 (load8 LAST-GIVEN 0)) (store8 l 8 n) (store8 l 16 (fn-lo x)) (store8 l 24 (fn-hi x)) (store8 LAST-GIVEN 0 l)))))
       (gives-between f (fn-lo x) (fn-hi x)))
@@ -28,7 +28,21 @@
         (let (r (source t i) op (row-op r))
           (store4 (+ refs (* 4 i)) 0 (- at from))
           (go (- i 1) (if (= op 2) (if-ahead at t i refs) (= op 5) (loop-ahead at t i (row-place r)) (or (callee r) (= op 10) (= op 12)) (call-ahead at t i refs) at)))))))
+;; A PLACE in a program of the user is only asked while mix walks (core/read.qc says what else may be done with it): it is given to who is opened as well, by who was
+;; given one. So no result has a way back into the interpreter. Of the families only ROW-READERS is bound: a step runs rows.
+(def (is-opened? g) (and (= (load4 g 44) 2) (not (stays-closed? 0 0 g))))
+(def (leaves-place? f i)
+  (let (r (row-at (fn-rows f) i) g (if (callee r) (fn (callee r)) 0))
+    (and g (= (& (fn-notes g) (| AT-PLACE TOLD-OF)) AT-PLACE) (not (and (& (fn-notes f) AT-PLACE) (is-opened? g)))
+         (do (tell "a place would be left in a program:") (tell-row r) (tell "\n") (sys 231 1)))))
+(rare (places-stay n)
+  (let (f (fn n) notes (fn-notes f))
+    (if (and (reached-block n) (fn-rows f) (not (& (load4 f 32) INWARD))
+             (or (not (& notes AT-PLACE)) (and (is-opened? f) (or (not (& notes FAMILY)) (u< (- n ROW-READERS) (+ ROW-KINDS 1))))))
+      (some-row f 0 leaves-place?))))
 (rare (steps-mixed n)
+  (if (not n) (rec go (n FIRST-OWN) (if (< n (made)) (do (places-stay n) (go (+ n 1))))) (steps-of-one n)))
+(def (steps-of-one n)
   (let (f (fn n) told (told-ahead f) bytes (body-bytes f) to (take (+ bytes 8)) w (function) m (fn w) name (word (+ "steps-within" 8) 12) by (fn (meaning name)))
     (copy8 (+ to 8) (fn-rows f) (/ bytes 8)) (moved-by f (- (+ to 8) (fn-rows f))) (store8 to 0 told) (store4 (- to told) 4 w)
     (store8 m 0 name) (store2 m FN-ARITY (fn-params by)) (store4 m 40 (| (fn-notes by) MEMBER)) (user-note m ELDEST)

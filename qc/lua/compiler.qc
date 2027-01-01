@@ -1,4 +1,5 @@
-(use "lua/ahead.qc")
+(use "lua/system.qc")
+(own "lua/ahead.qc")
 (own "mix/project.qc")
 (own "lua/facts.qc")
 (own "lua/rounds.qc")
@@ -31,7 +32,7 @@
 ;; A function of the language that asks which form an object has gets its code once more, with the answer.
 (def (made-anew n)
   (let (f (fn n) mark (load8 OWN-AT 0) end (made) hears (load8 HEARD 0) x (fn (function)))
-    (store8 HEARD 0 form-heard) (forms-opened n x) (print-from end x 0 (load8 FIRST-LUA 0)) (store8 HEARD 0 hears)
+    (store8 HEARD 0 form-heard) (print-from end (forms-opened n x) 0 (load8 FIRST-LUA 0)) (store8 HEARD 0 hears)
     (let (code (fn-code x)) (forgotten end) (store4 f 44 0) (store8 f 24 code) (store8 OWN-AT 0 mark))))
 ;; One part of a pattern (js/regexp.qc): the matcher bound to its nodes.
 (def (compile-pattern n)
@@ -49,12 +50,9 @@
       (do (store8 f 24 (if (not (reached? from)) 0 (and code (plainer n)) (door (plainer n)) (compile-now from)))
           (store8 OWN-AT 0 mark)))))
 (closed (compile-guard n id)
-  (let (mark (load8 OWN-AT 0) m (made) g (mix (fn guard-call) (int (guard-spec n id))))
-    (print-code g 0)
-    (let (code (fn-code (fn g)))
-      (forgotten m)
-      (store8 OWN-AT 0 mark)
-      code)))
+  (let (mark (load8 OWN-AT 0) m (made) code (printed (mix (fn guard-call) (int (guard-spec n id))) 0 m))
+    (store8 OWN-AT 0 mark)
+    code))
 (closed (sited-rows f loop-row ext)
   (tell-ends f (load8 OWN-AT 0) -1)
   (let (mark (load8 OWN-AT 0) sets (reads-later f) n (- (fn-count f) 1) rows (fn-rows f) pool (fn-constants f))
@@ -167,7 +165,7 @@
   (let (r (row-at (fn-rows (fn n)) (decided-at n k)) op (row-op r) c (int (decided-constant n k)))
     (if (= (= (row-a r) k) (= (< step 0) (= op lua-lt))) (if (or (= op lua-lt) (= op lua-le)) (+ c step) c) c)))
 ;; Row R of F is known to call one function, and that isn't F.
-(def (calls-other? (r place) f) (and (= (most-bound) HIGHEST) (let (v (load8 (call-at (pointer (int r))) 16)) (or (= v 0) (!= (fn (origin v)) f)))))
+(def (calls-other? r f) (and (= (most-bound) HIGHEST) (let (v (load8 (call-at r) 16)) (or (= v 0) (!= (fn (origin v)) f)))))
 ;; Does f return behind row i without a loop, or a call that may be of itself?
 (def (soon-over? f i)
   (or (>= i (fn-count f))
@@ -471,14 +469,14 @@
           (do (resume-slots (+ p 1) dst src)
               (store8 (reg-slot dst i) 0 (case (& slot 3) 1 (int-word (int48 v)) 2 (num-val (num-of v)) (told F-HOLDS v (val i)))) 0))))))
 ;; What stands around a loop goes on behind it: of what comes to the end of its arm, behind the whole `if`. RUN: row R runs, else it is only passed.
-(late (run-outwards r at f run) (if (or (not run) (= (run-part r at f) 0)) (past-arm r at f)))
-(def (past-arm r at f)
+(late (run-outwards (r place) at (f place) run) (if (or (not run) (= (run-part r at f) 0)) (past-arm r at f)))
+(def (past-arm (r place) at (f place))
   (let (op (row-op r))
     (if (>= r (row-at (fn-rows f) (fn-count f))) 0
       (= op O-END) (run-outwards (+ r ROW) at f 1)
       (= op O-ELSE) (run-outwards (row-at (fn-rows f) (+ (row-place r) 1)) at f 1)
       (run-outwards (+ (if (or (= op O-IF) (= op O-LOOP)) (end-of r f) r) (* ROW (row-width r))) at f 0))))
-(def (osr-entry f ext) val
+(def (osr-entry (f place) ext) val
   (let (spec (facts-say F-OSR (val 0) (val 0)) pc (load8 spec 0) at (frame (frame-size f)))
     (resume-slots (+ spec 8) at ext)
     (run-outwards pc at f 1)
@@ -613,7 +611,6 @@
     ;; Name the scanner in the ordinary reach trace. Its code already has a price there.
     (if (load8 COST-FD 0) (record-cost 7 updated (load8 NEEDED-BLOCKS 0) (load8 COMPACT-COUNT 0) (load8 METHOD-NAMES 0)))
     (aot-const-args)
-    (store8 ROW-MAKER 0 parse-once)
     (rec go (n (load8 FIRST-LUA 0)) (if (< n (made)) (do (store4 (fn n) 44 0) (go (+ n 1)))))   ; the image keeps its own word there
     (finished (text (ahead?)) (load8 (fn 0) 40) app compile-asked gap gap start objects-say)
     (sys 3 (load8 FD 0))

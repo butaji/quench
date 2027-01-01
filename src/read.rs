@@ -112,7 +112,7 @@ fn load(path: PathBuf, root: &Path, seen: &mut Vec<PathBuf>, names: &mut Names, 
         let mut rest = rest.into_iter();
         let (what, body) = (rest.next().ok_or_else(|| bad("an empty form"))?, rest.collect::<Vec<_>>());
         match (head.as_str(), what) {
-            ("use", Form::Text(t)) => load(root.join(String::from_utf8_lossy(&t).as_ref()), root, seen, names, defs)?,
+            ("use" | "own", Form::Text(t)) => load(root.join(String::from_utf8_lossy(&t).as_ref()), root, seen, names, defs)?,
             ("room", Form::Word(n, _)) => {
                 // What fills it behind that belongs to mix, which the seed leaves out.
                 let size = constant(&body[..1.min(body.len())], names, &file)?;
@@ -160,7 +160,7 @@ fn constant(body: &[Form], names: &mut Names, file: &str) -> Res<u64> {
     Ok(crate::run::value(&s.all(body, false)?))
 }
 
-fn is_type(w: &str) -> bool { matches!(w, "int" | "num" | "val" | "place") }
+fn is_type(w: &str) -> bool { matches!(w, "int" | "num" | "val" | "place" | "result") }
 
 fn function(d: Def, names: &mut Names) -> Res<Function> {
     let mut s = Scope { names, file: &d.file, vars: Vec::new(), slots: 0, loops: Vec::new() };
@@ -234,7 +234,7 @@ impl Scope<'_> {
             return Ok(Node::Call(f, self.inside(rest)?, last));
         }
         match (head.as_str(), rest) {
-            ("int" | "num" | "val" | "pointer" | "place", [x]) => self.one(x, last),
+            ("int" | "num" | "val" | "pointer", [x]) => self.one(x, last),
             ("do", _) => self.all(rest, last),
             ("let", [Form::List(bs, _), body @ ..]) => {
                 let (depth, sets) = (self.vars.len(), self.sets(bs, line)?);

@@ -45,7 +45,7 @@ if rebuild target/qx $seed qc/qx qc/mix qc/print qc/core; then
     rm -f target/qx.0 target/qx.new
     if rebuild target/qx $seed; then
         cargo build --release --quiet
-        # The seed-only entry leaves mix out; QX makes the production compiler.
+        # The seed-only entry only opens with mix; QX makes the production compiler.
         target/release/seed "qc/$driver" "$driver" target/qx.0
     else
         # Rebuild twice so quick edits keep the same addresses as a clean build.
@@ -139,7 +139,7 @@ rm -f target/xplat-quench-mac-arm64 target/xplat-quench-linux-x86-64 target/xpla
 ) & jobs="$jobs $!"
 (
 target/release/seed tests/seed.qc
-# qx made without mix, by itself, and by that one again: the first and the last are the same, byte for byte. (The one in between
+# qx made with mix only opening, by itself, and by that one again: the first and the last are the same, byte for byte. (The one in between
 # lies at other addresses, because its maker already lies where it would.)
 rm -f target/qx.2 target/qx.3
 build "$driver" target/qx.2 qx
@@ -182,6 +182,17 @@ mixed 'rooms exceed their arena' '(room HUGE (<< 1 31)) (def (main sp) 0)'
 mixed 'an address meets a number' '(def (main sp) (load8 (<< (load8 sp 0) 3) 0))'
 mixed 'an address meets a number' '(room AT 8) (def (at) (load8 AT 0)) (def (main sp) (do (store8 AT 0 (own-of sp)) (>> (at) 3))) (def (own-of p) (+ p (load8 p 0)))'
 mixed 'an argument has another type' '(def (word (v val)) (int v)) (def (main sp) (word (load8 sp 0)))'
+# Only mix makes a result: what is printed is no number, no place in a program, and nothing that another function calls one.
+result='(def (shown (r result)) (load8 r 0)) (def (made-so x) result x)'
+mixed 'an argument has another type' "$result (def (main sp) (shown (+ sp 8)))"
+mixed 'an argument has another type' "$result (def (run (pc place)) (shown pc)) (def (main sp) (run (pointer sp)))"
+mixed 'an argument has another type' "$result (def (main sp) (shown (if (load8 sp 0) (made-so sp) sp)))"
+mixed 'only mix makes a result' "$result (def (too x) result (+ x 8)) (def (main sp) (+ (shown (made-so sp)) (shown (too sp))))"
+# And a place in a program becomes no number, and goes to nobody unknown.
+mixed 'a place would be left in a program' '(def (at (pc place)) (int pc)) (def (main sp) (at (pointer sp)))'
+mixed 'a place would be left in a program' '(def (at (pc place)) (call (load8 pc 0) pc)) (def (main sp) (at (pointer sp)))'
+mixed 'a place would be left in a program' '(def (at (pc place)) (int (val pc))) (def (main sp) (at (pointer sp)))'
+mixed 'a place would be left in a program' '(def (at (pc place)) (sys 3 pc)) (def (main sp) (at (pointer sp)))'
 printf '(def JS 0) (def HEARS 0) (own "print/%s-live.qc") (use "../tests/jones.qc")\n' "$host" >target/jones.qc
 build ../target/jones.qc target/jones
 printf '(def JS 1) (def HEARS 0) (own "print/%s-live.qc") (use "js/syntax.qc") (use "../tests/jones.qc") (use "js/lib.qc")\n' "$host" >target/jones-js.qc
