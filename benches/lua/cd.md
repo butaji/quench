@@ -12,6 +12,8 @@ Simulated aircraft: finds collisions with a grid of cells and red-black trees.
 | Full vector construction, plus, scale and dot | `Vector3D` | `vector-class` |
 | Growing lists | `Vector:append` | `vector-append` |
 | Cells of the grid, looked for in a tree | `CollisionDetector:put_into_map` | `tree-lookup` |
+| Does a way touch a cell of the grid | `CollisionDetector:is_in_voxel` | `voxel-question` |
+| Cells in a tree, found by a point | `Vector2D:compare_to`, `RedBlackTree:get`, `put` | `pair-keys` |
 
 ## Numbers
 

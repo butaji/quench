@@ -97,6 +97,18 @@
       K-TABLE (if (and (not JS) (= (meta-of v) (loadv ROOTS R-FILES))) (loadv ROOTS R-TYPE-USER) (loadv ROOTS R-TYPE-TABLE))
       K-THREAD (loadv ROOTS R-TYPE-THREAD) K-VALS (loadv ROOTS R-TYPE-USER)
       (loadv ROOTS R-TYPE-FN))))
+(def (js-type-code (v val))
+  (if (not (str? v)) -1
+    (rec go (i 0) (if (= i 6) -1 (str-same v (loadv ROOTS (+ R-TYPES (<< i 3)))) i (go (+ i 1))))))
+(def (js-is-type (x val) (k val))
+  (case (int-of k)
+    0 (= x 0)
+    1 (= (tag-of x) T-BOOL)
+    2 (number? x)
+    3 (str? x)
+    4 (table? x)
+    (and (!= x 0) (!= (tag-of x) T-BOOL) (not (number? x))
+         (let (kd (kind-of x)) (and (!= kd K-STR) (!= kd K-TABLE) (!= kd K-THREAD) (!= kd K-VALS))))))
 ;; What an object is called where it is wrong: as its metatable says under __name.
 (rare (kind-name (v val)) val (let (n (if JS (val 0) (meta-method v "__name"))) (if (and (!= n 0) (str? n)) n (= (raw-kind v) K-VALS) (str-text "light userdata") (type-name v))))
 (rare (blames text (v val) more other) val (misfit text (if JS (kind-name v) (str-join (kind-name v) (str-join (str-text more) (operand-name other)))) (if JS more "")))
@@ -504,15 +516,16 @@
 (def (key-of (k val)) val (if (float? k) (float-key k) k))
 (rare (float-key (k val)) val (let (w (whole-of k)) (if (= w 0) k w)))
 ;; An empty first bucket rules out the string, even when a metatable supplies the answer.
+(def (surely-without? (t val) (k val)) (and (str? k) (not (perhaps-in? (layout-of t) k))))
 (def (looked-up (t val) (k val)) val
-  (if (and (str? k) (not (perhaps-in? (layout-of t) k))) (val 0)
+  (if (surely-without? t k) (val 0)
     (let (key (key-of k)) (if (int? key) (integer-get t key) (slot-get (hash-slot t key))))))
 (rare (index-away (t val) (k val)) val (let (v (looked-up t k)) (if v v (index-missed t k))))
 ;; From table to table, where no fact says how the way goes on. It may lead back to where it was.
 (def MOST-TABLES 2000)
 (rare (index-chain (t val) (k val)) val
   (rec go (t t n MOST-TABLES)
-    (let (v (looked-up t k))
+    (let (v (if (surely-without? t k) (val 0) (looked-up t k)))
       (if v v
         (let (h (index-of-meta (meta-of t)))
           (if (= h 0) h (not (table? h)) (index-with t k h) (= n 0) (misdone "'__index' chain too long; possible loop") (go h (- n 1))))))))

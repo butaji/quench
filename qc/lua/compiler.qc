@@ -320,6 +320,7 @@
     (= what F-NO-NEWINDEX) (const (and (not JS) (= (load8 ANY-NEWINDEX 0) 0)) INT)
     (= what F-TURN) (const (+ (load8 TURN 0) 1) INT)
     (= what F-CLASSED) (const 1 INT)
+    (= what F-DENSE) (const 0 INT)
     (= what F-PART) (part-of v base)
     (= what F-SLOT-TYPE)
       (if (or (not (known v)) (= (lo v) 0)) -1
@@ -559,13 +560,13 @@
   (if (table? (val p))
     (let (t (val p) l (layout-of t) m (table-id t) list (list-of t))
       (if (not (some? (fact-of-both m IDENTITY))) (rec go (i (count-of t)) (if (> i 0) (do (if (of-library? (at list i)) (at-set list i (val 0))) (go (- i 1))))))
-      ;; A table that holds nothing now is as the empty one, so its names go too.
-      (rec go (i 0 held 0)
+      ;; A table of the library that holds nothing now is as the empty one, so its names go too. One of the program may get values for them yet.
+      (rec go (i 0 held 0 went 0)
         (if (< i (keys-count l))
           (let (f (nth-slot t i) gone (and (of-library? f) (not (asked-for? m (int (named (at (keys-of l) i)))))))
             (if gone (nth-slot-set t i (val 0)))
-            (go (+ i 1) (or held (not (or gone (= f 0))))))
-          (if (and i (not held)) (layout-set t (loadv ROOTS R-EMPTY))))))))
+            (go (+ i 1) (or held (not (or gone (= f 0)))) (or went gone)))
+          (if (and went (not held)) (layout-set t (loadv ROOTS R-EMPTY))))))))
 ;; Object p says of its words what mix wants to know; those up to END never change.
 (def (in-stone p next end)
   (let (k (& (kind-of (val p)) (- PART 1))
