@@ -35,3 +35,12 @@ function None() { this.list = new Array(); }
 None.prototype.add = function (x) { this.list.push(x); return this.list.length; };
 var sized = new Sized(half * 10), five = new Five(), none = new None();
 console.log(sized.add(7), sized.list[5], sized.list[0], five.add(8), five.list[5], five.list[0], none.add(9), none.list[0], none.list[5]);
+// The last one goes: of none, of one, of some behind a gap, and of a list that is longer than what it holds.
+None.prototype.last = function () { return this.list.pop(); };
+None.prototype.set = function (i, x) { this.list[i] = x; return this.list.length; };
+Sized.prototype.last = function () { return this.list.pop(); };
+var some = new None();
+console.log(some.last(), some.list.length, some.add(1), some.last(), some.list.length, some.last(), some.list.length);
+console.log(some.add(1), some.add(2), some.set(half * 10, 6), some.last(), some.list.length, some.last(), some.list.length);
+console.log(some.last(), some.last(), some.last(), some.list.length, some.add(7), some.list[1], some.list[2], some.last(), some.last(), some.last(), some.list.length);
+console.log(sized.last(), sized.list.length, sized.last(), sized.list.length, sized.add(3), sized.list[4], sized.list[5]);

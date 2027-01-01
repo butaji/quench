@@ -302,7 +302,7 @@
     (= what F-CALLEE)
       (if (= (lo base) 3) (const (and (not JS) (known v) (= (lo v) lib-find)) INT)
         (= (lo base) 7) (const (>= (>> (being v) 8) (load8 FIRST-LUA 0)) INT)
-        (= (lo base) 8) (const (and JS (= (being v) (| K-LISTED (<< js-push 8)))) INT)
+        (> (lo base) 7) (const (is-library? (being v) (lo base)) INT)
         (case (lo base) (0 1 4 5) (let (at (load8 (equal-place CALLEE-OF v (lo base)) 0)) (if at (const (lo (- at 1)) INT) -1)) -1))
     (= what F-UNWRITTEN) (const (unwritten? v) INT)
     (= what F-GIVES)
@@ -419,7 +419,7 @@
 (def (in-part? p from) (u< (- p (load8 HEAP from)) (- (load8 HEAP (if (= from 96) 0 (+ from 8))) (load8 HEAP from))))
 (def (at-hand-now? p) (and (= (& p 7) 0) (or (u< (- p (load8 FRAME-AT 0)) 512) (in-part? p 56) (in-part? p 96) (in-part? p 72))))
 (def (examples-in at) (do (store8 ONE-NUMBER 0 JS) (store8 FRAME-AT 0 at) (store8 EXAMPLES 0 at-hand-now?)))
-(def (compiled-away) (do (compiler-away) (if (> (- (load8 HEAP 8) (load8 HEAP 96)) WHOLE-FROM) (turns-away))))
+(def (compiled-away) (let (went (load8 PAGES-WENT 0)) (do (compiler-away) (if (and went (not (load8 PAGES-WENT 0))) (turns-away)))))   ; the heap is large, and was collected since the last one
 (apart (compile-live n at)
   (if at (do (copy8 (+ GIVEN-EXAMPLES 8) at 7) (examples-in (int at))))
   (rest-away) (numbered-room) (if (not JS) (stays-known n)) (store2 (next-version n) 0 0)

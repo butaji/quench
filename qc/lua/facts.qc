@@ -1604,6 +1604,8 @@
 ;; What it gave: v, with all that is known of it, or NEVER: nobody gets here, as far as is known by now.
 ;; The function K (0..3) of at most 4 that s stands for, or -1.
 ;; Three or four targets are only split when their combined rows are small.
+;; Is what S says function N of the library?
+(def (is-library? s n) (and JS (= (>> s 8) n) (or (= (& s 255) K-FN) (= (& s 255) K-LISTED))))
 (def (one-of-few s k)
   (let (m (many-in s))
     (if (and (>= m 2) (<= m 4) (< k m)
@@ -1644,7 +1646,7 @@
     (for-parts? what) (part-heard what v base)
     (= what F-EXACT) (const (exact-float-key? v) INT)
     (= what F-WORD) (const (+ (range v AT-HAND 0) (range v AT-HAND -1)) INT)
-    (= what F-CALLEE) (const (let (k (lo base)) (if (= k 3) (and (known v) (= (lo v) lib-find)) (= k 2) (most-taken (seen-what v)) (= k 6) (and (not (known v)) (anybodys? (seen-what v))) (one-of-few (seen-what v) (if (>= k 4) (- k 2) k)))) INT)
+    (= what F-CALLEE) (const (let (k (lo base)) (if (= k 3) (and (known v) (= (lo v) lib-find)) (= k 2) (most-taken (seen-what v)) (= k 6) (and (not (known v)) (anybodys? (seen-what v))) (> k 7) (is-library? (seen-what v) k) (one-of-few (seen-what v) (if (>= k 4) (- k 2) k)))) INT)
     (= what F-ROUND) (if (load8 PROVING 0) base (const (if (and (known v) (< (lo v) 0)) (aot-blocks (lo v)) (and (known v) (= (load1 (+ ROUNDS (lo v)) 0) PROVED))) INT))
     (= what F-BEHIND)
       (if (and (known v) (u< (lo v) 3))

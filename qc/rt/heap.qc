@@ -333,7 +333,8 @@
   (let (at (load8 HEAP 40) end (load8 HEAP 8) made (load8 HEAP 96))
     (if (and at (> (- end made) WHOLE-FROM))
       (do (emptied at (min made (load8 HEAP 56))) (emptied (max (load8 HEAP 0) (max end (load8 HEAP 64))) (+ at (* SPACES (space-size))))))))
-;; What the parser, mix and the printer wrote for themselves (core/write.qc, TURNS) is read by nobody once they are done. Beside a large heap it goes back then.
+;; What the parser, mix and the printer wrote for themselves (core/write.qc, TURNS) is read by nobody once they are done. Beside a large heap it goes back then,
+;; though not for each of many compiles in a row: to fetch it again after each of 134 cost DeltaBlue 1,400 page faults. (A collection can come while something is read.)
 (def (turn-away from size) (sys 28 from size 4))
 (rare (turns-away)
   (let (own (& (+ OWN (load8 OWN-AT 0) PAGE -1) (- 0 PAGE)))
