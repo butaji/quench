@@ -198,3 +198,5 @@ ways(3, 1, [4, 5, 6]); ways(0, 2, [4, 5, 6]);
 function joined(a) { a[0] = 5; return a.join("-"); }
 var late = []; for (let i = 0; i < 3; i++) late[i] = i;
 console.log(joined([]), joined([]), late.join(), late.indexOf(2));
+// A call as one of two values, in a loop.
+for (let i = 0; i < 3; i++) console.log(i < 1 ? joined([i]) : 7, i ? Math.round(i) : i);
