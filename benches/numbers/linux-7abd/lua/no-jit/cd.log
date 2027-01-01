@@ -1,0 +1,8 @@
+mode     program      start ms            x      run ms                x      peak KiB             x 
+cd-no-jit ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/cd.lua start-ns=469388 limit=857853 remove=0 run-ns=446552983 limit=646484661.5 remove=0 rss-bytes=3436544 limit=3809280 remove=0
+cd-no-jit ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit -joff target/awfy/cd.lua start-ns=469388 limit=874551 remove=0 run-ns=446552983 limit=488733598.5 remove=0 rss-bytes=3436544 limit=4488192 remove=0
+no-jit   cd              0.47 /    1.14  0.41 +      446.6 /   977.5  2.19 +       3356 /    4960  0.68 +
+no-jit   start 0.41x, 1 of 1; speed 2.19x, 1 of 1; memory 0.68x, 1 of 1
+3 of 3 met
+
+# task-exit=0 workload=cd mode=no-jit

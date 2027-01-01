@@ -1,0 +1,21 @@
+mode     program      start ms            x      run ms                x      peak KiB             x 
+mandelbrot-no-jit ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/mandelbrot.lua start-ns=202855 limit=533911.5 remove=0 run-ns=94639917 limit=80819411 remove=13820506 rss-bytes=839680 limit=863232 remove=0
+mandelbrot-no-jit ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit -joff target/awfy/mandelbrot.lua start-ns=202855 limit=524357.25 remove=0 run-ns=94639917 limit=79589559.5 remove=15050357.5 rss-bytes=839680 limit=1059840 remove=0
+mandelbrot-no-jit body-run-ns=94437062 limit=79589559.5 remove=14847502.5
+mandelbrot-no-jit init-run-ns=202855 limit=79589559.5 remove=0
+no-jit   mandelbrot      0.20 /    0.70  0.29 +       94.6 /   159.2  1.68 -        820 /    1124  0.73 +
+no-jit   start 0.29x, 1 of 1; speed 1.68x, 0 of 1; memory 0.73x, 1 of 1
+2 of 3 met
+
+# task-exit=0 workload=mandelbrot mode=no-jit
+mode     program      start ms            x      run ms                x      peak KiB             x 
+mandelbrot-default ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/mandelbrot.lua start-ns=350848 limit=512489.25 remove=0 run-ns=30878215 limit=80221190.5 remove=0 rss-bytes=1454080 limit=860160 remove=593920
+mandelbrot-default ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit target/awfy/mandelbrot.lua start-ns=350848 limit=521803.5 remove=0 run-ns=30878215 limit=16211296 remove=14666919 rss-bytes=1454080 limit=1145856 remove=308224
+mandelbrot-default body-run-ns=30527367 limit=16211296 remove=14316071
+mandelbrot-default init-run-ns=350848 limit=16211296 remove=0
+mandelbrot-default init-rss-bytes=520192 limit=860160 remove=0
+default  mandelbrot      0.35 /    0.68  0.51 +       30.9 /    32.4  1.05 -       1420 /    1120  1.27 -
+default  start 0.51x, 1 of 1; speed 1.05x, 0 of 1; memory 1.27x, 0 of 1
+1 of 3 met
+
+# task-exit=0 workload=mandelbrot mode=default
