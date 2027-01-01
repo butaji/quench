@@ -1580,6 +1580,8 @@
 ;; Word V stands at AT as it is. If it is an address, with a tag above it or none, the image may move what lies there.
 (def (address-of-word v)
   (let (p (>> (<< v 16) 16)) (if (and (near (pointer p)) (or (= p v) (>= (>> v 48) 0xfff0))) (pointer p) 0)))
+;; A sum that takes off the address of an item, which a file moves: it stands by itself then, not as the number below 0.
+(rare (address-off? op b) (and (u< (- op 24) 2) (fixed b) (in-items (pointer (- 0 (constant-of b))))))
 (def (needs-whole b at v)
   (let (p (address-of-word v)) (if p (needs b at TO-WHOLE (- p (table))))))
 ;; A function's number as a constant is a need if it is used as a value somewhere and here by more than arithmetic, and so is the address of its record.
