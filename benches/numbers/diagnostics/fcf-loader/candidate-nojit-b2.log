@@ -1,0 +1,19 @@
+mode     program      start ms            x      run ms                x      peak KiB             x 
+json-no-jit ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/json.lua start-ns=765664 limit=947403.75 remove=0 run-ns=158611212 limit=265825061.5 remove=0 rss-bytes=2363392 limit=3403776 remove=0
+json-no-jit ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit -joff target/awfy/json.lua start-ns=765664 limit=925635.75 remove=0 run-ns=158611212 limit=193964901.5 remove=0 rss-bytes=2363392 limit=4482048 remove=0
+no-jit   json            0.77 /    1.23  0.62 +      158.6 /   387.9  2.45 +       2308 /    4432  0.52 +
+list-no-jit ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/list.lua start-ns=449237 limit=457897.5 remove=0 run-ns=159221334 limit=231848090.5 remove=0 rss-bytes=393216 limit=860160 remove=0
+list-no-jit ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit -joff target/awfy/list.lua start-ns=449237 limit=545037 remove=0 run-ns=159221334 limit=182220354 remove=0 rss-bytes=393216 limit=1164288 remove=0
+no-jit   list            0.45 /    0.61  0.74 +      159.2 /   364.4  2.29 +        384 /    1120  0.34 +
+mandelbrot-no-jit ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/mandelbrot.lua start-ns=448656 limit=494252.25 remove=0 run-ns=94890520 limit=82297467.5 remove=12593052.5 rss-bytes=401408 limit=844800 remove=0
+mandelbrot-no-jit ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit -joff target/awfy/mandelbrot.lua start-ns=448656 limit=596008.5 remove=0 run-ns=94890520 limit=77331004.5 remove=17559515.5 rss-bytes=401408 limit=1062912 remove=0
+mandelbrot-no-jit body-run-ns=94441864 limit=77331004.5 remove=17110859.5
+mandelbrot-no-jit init-run-ns=448656 limit=77331004.5 remove=0
+no-jit   mandelbrot      0.45 /    0.66  0.68 +       94.9 /   154.7  1.63 -        392 /    1100  0.36 +
+nbody-no-jit ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/nbody.lua start-ns=452592 limit=521466.75 remove=0 run-ns=156122781 limit=204478428 remove=0 rss-bytes=393216 limit=863232 remove=0
+nbody-no-jit ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit -joff target/awfy/nbody.lua start-ns=452592 limit=688901.25 remove=0 run-ns=156122781 limit=132737202 remove=23385579 rss-bytes=393216 limit=1065984 remove=0
+nbody-no-jit body-run-ns=155670189 limit=132737202 remove=22932987
+nbody-no-jit init-run-ns=452592 limit=132737202 remove=0
+no-jit   nbody           0.45 /    0.70  0.65 +      156.1 /   265.5  1.70 -        384 /    1124  0.34 +
+no-jit   start 0.67x, 4 of 4; speed 1.98x, 2 of 4; memory 0.38x, 4 of 4
+10 of 12 met

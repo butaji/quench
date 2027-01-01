@@ -1,0 +1,23 @@
+Invocation status: 0
+mode     program      start ms            x      run ms                x      peak KiB             x 
+queens-no-jit ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/queens.lua start-ns=169826 limit=442785 remove=0 run-ns=121414706 limit=193553822.5 remove=0 rss-bytes=806912 limit=863232 remove=0
+queens-no-jit ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit -joff target/awfy/queens.lua start-ns=169826 limit=523606.5 remove=0 run-ns=121414706 limit=130720518.5 remove=0 rss-bytes=806912 limit=1164288 remove=0
+no-jit   queens          0.17 /    0.59  0.29 +      121.4 /   261.4  2.15 +        788 /    1124  0.70 +
+no-jit   start 0.29x, 1 of 1; speed 2.15x, 1 of 1; memory 0.70x, 1 of 1
+3 of 3 met
+Invocation status: 0
+mode     program      start ms            x      run ms                x      peak KiB             x 
+queens-default ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/queens.lua start-ns=385352 limit=485127 remove=0 run-ns=20345308 limit=187910292.5 remove=0 rss-bytes=1720320 limit=841728 remove=878592
+queens-default ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit target/awfy/queens.lua start-ns=385352 limit=550129.5 remove=0 run-ns=20345308 limit=25781079.5 remove=0 rss-bytes=1720320 limit=1256448 remove=463872
+queens-default init-rss-bytes=393216 limit=841728 remove=0
+default  queens          0.39 /    0.65  0.60 +       20.3 /    51.6  2.53 +       1680 /    1096  1.53 -
+default  start 0.60x, 1 of 1; speed 2.53x, 1 of 1; memory 1.53x, 0 of 1
+2 of 3 met
+Invocation status: 0
+mode     program      start ms            x      run ms                x      peak KiB             x 
+queens-aot ref1 /tmp/quench-runtimes/awfy-cpp-validation-final/queens start-ns=80281 limit=665953.5 remove=0 run-ns=3682132 limit=2574747.5 remove=1107384.5 rss-bytes=393216 limit=1179648 remove=0
+queens-aot body-run-ns=3601851 limit=2574747.5 remove=1027103.5
+queens-aot init-run-ns=80281 limit=2574747.5 remove=0
+aot      queens          0.08 /    0.89  0.09 +        3.7 /     5.1  1.40 -        384 /    1536  0.25 +
+aot      start 0.09x, 1 of 1; speed 1.40x, 0 of 1; memory 0.25x, 1 of 1
+2 of 3 met

@@ -1,0 +1,15 @@
+mode     program      start ms            x      run ms                x      peak KiB             x 
+permute-no-jit ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/permute.lua start-ns=778033 limit=427545 remove=350488 run-ns=150643759 limit=237677777.5 remove=0 rss-bytes=393216 limit=863232 remove=0
+permute-no-jit ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit -joff target/awfy/permute.lua start-ns=778033 limit=492337.5 remove=285695.5 run-ns=150643759 limit=172716068 remove=0 rss-bytes=393216 limit=1041408 remove=0
+no-jit   permute         0.78 /    0.57  1.36 -      150.6 /   345.4  2.29 +        384 /    1124  0.34 +
+queens-no-jit ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/queens.lua start-ns=410579 limit=429993 remove=0 run-ns=115166140 limit=175408850 remove=0 rss-bytes=393216 limit=857088 remove=0
+queens-no-jit ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit -joff target/awfy/queens.lua start-ns=410579 limit=538937.25 remove=0 run-ns=115166140 limit=126112895 remove=0 rss-bytes=393216 limit=1158144 remove=0
+no-jit   queens          0.41 /    0.57  0.72 +      115.2 /   252.2  2.19 +        384 /    1116  0.34 +
+richards-no-jit ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/richards.lua start-ns=518011 limit=572550.75 remove=0 run-ns=666611933 limit=1069824427 remove=0 rss-bytes=790528 limit=838656 remove=0
+richards-no-jit ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit -joff target/awfy/richards.lua start-ns=518011 limit=628848 remove=0 run-ns=666611933 limit=751990653.5 remove=0 rss-bytes=790528 limit=1259520 remove=0
+no-jit   richards        0.52 /    0.76  0.68 +      666.6 /  1504.0  2.26 +        772 /    1092  0.71 +
+sieve-no-jit ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/sieve.lua start-ns=477330 limit=445512 remove=31818 run-ns=125378678 limit=194415573.5 remove=0 rss-bytes=393216 limit=958464 remove=0
+sieve-no-jit ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit -joff target/awfy/sieve.lua start-ns=477330 limit=527197.5 remove=0 run-ns=125378678 limit=170606223 remove=0 rss-bytes=393216 limit=2334720 remove=0
+no-jit   sieve           0.48 /    0.59  0.80 -      125.4 /   341.2  2.72 +        384 /    1248  0.31 +
+no-jit   start 0.85x, 2 of 4; speed 2.36x, 4 of 4; memory 0.40x, 4 of 4
+10 of 12 met

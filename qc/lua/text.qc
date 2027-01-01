@@ -320,7 +320,7 @@
             (if (> (+ at size) n) (wrong-argument 2 "unpack" (str-text "data string too short"))
               (case kind
                 ('i' 'I') (go (+ at size) (list-with out (int-val (number-packed t at size little (= kind 'i')))))
-                'd' (let (w (number-packed t at size little 0)) (go (+ at size) (list-with out (num-val (if (= size 4) (wide-float w) (num w))))))
+                'd' (let (w (number-packed t at size little 0) raw (if (= size 4) (wide-float w) (num w)) x (if (f= raw raw) raw (num F-NAN))) (go (+ at size) (list-with out (num-val x))))
                 'c' (go (+ at size) (list-with out (str-part t at size)))
                 's' (let (m (number-packed t at size little 0) at (+ at size)) (if (u< (- n at) m) (wrong-argument 2 "unpack" (str-text "data string too short")) (go (+ at m) (list-with out (str-part t at m)))))
                 'z' (let (end (rec far (i at) (if (>= i n) -1 (str-byte t i) (far (+ i 1)) i))) (if (< end 0) (wrong-argument 2 "unpack" (str-text "unfinished string for format 'z'")) (go (+ end 1) (list-with out (str-part t at (- end at))))))
