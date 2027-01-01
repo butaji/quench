@@ -1288,27 +1288,30 @@
     (and (< r to) (or (reads-reg? r d) (and (writes (row-op r)) (= (row-d r) d)) (go (+ r (* ROW (row-width r))))))))
 (def (has-try? from to)
   (rec go (r from) (and (< r to) (or (= (row-op r) 12) (= (row-op r) 14) (go (+ r (* ROW (row-width r))))))))
+(def (keeps-cell? r d) (or (= (callee r) lua-closure) (and (= (row-op r) O-STORE8) (!= (row-a r) d))))
+;; Is what the cell of row PC begins with replaced before anybody can read it? A function that is made with the cell doesn't read it yet, but from there on (HELD 2) any
+;; call may, so then only a straight way counts.
 (closed (cell-overwritten? pc)
   (let (f (fn (load8 WALKED 0)) rows (fn-rows f) n (fn-count f) end (row-at rows n))
     (and rows (>= pc rows) (< pc end)
       (let (d (row-d pc) tries (has-try? rows end))
-        (rec go (r (+ pc (* ROW (row-width pc))) lim end)
+        (rec go (r (+ pc (* ROW (row-width pc))) lim end held tries)
           (if (>= r lim) 0
             (let (op (row-op r))
               (if (and (= op O-STORE8) (= (row-a r) d) (= (row-b r) 8) (!= (row-d r) d)) 1
-                (or (reads-reg? r d) (and (writes op) (= (row-d r) d))
-                    (and tries (callee r) (not (case (callee r) (lua-cell lua-closure lua-table lua-nothing) 1 0)))) 0
-                (= op O-LOOP)
+                (or (and (reads-reg? r d) (not (keeps-cell? r d))) (and (writes op) (= (row-d r) d))
+                    (and held (callee r) (not (case (callee r) (lua-cell lua-closure lua-table lua-nothing) 1 0)))) 0
+                (and (= op O-LOOP) (< held 2))
                   (let (bp (row-place r) bend (if (and (> bp (/ (- r rows) ROW)) (< bp n)) (row-at rows bp) 0))
                     (if (not bend) 0
-                      (not (uses-reg? (+ r ROW) bend d)) (go (+ bend ROW) lim)
-                      (not (uses-reg? (+ bend ROW) lim d)) (go (+ r ROW) bend)
+                      (not (uses-reg? (+ r ROW) bend d)) (go (+ bend ROW) lim held)
+                      (not (uses-reg? (+ bend ROW) lim d)) (go (+ r ROW) bend held)
                       0))
-                (= op O-IF)
+                (and (= op O-IF) (< held 2))
                   (let (bp (branch-end rows (/ (- r rows) ROW)) bend (if (and (> bp (/ (- r rows) ROW)) (< bp n)) (row-at rows bp) 0))
-                    (if (and bend (not (uses-reg? (+ r ROW) bend d))) (go (+ bend ROW) lim) 0))
+                    (if (and bend (not (uses-reg? (+ r ROW) bend d))) (go (+ bend ROW) lim held) 0))
                 (or (u< (- op O-IF) 7) (= op 10) (= op 12) (= op 14) (= op 15)) 0
-                (go (+ r (* ROW (row-width r))) lim)))))))))
+                (go (+ r (* ROW (row-width r))) lim (if (reads-reg? r d) 2 held))))))))))
 (closed (witnessed t i c g)
   (let (pc (pointer (lo (value-of t 0))) p (fact-of-both (int pc) ROW-GIVES) x (argument t i 0) at (call-at pc))
     (if (or (= g lua-len) (and (= g lua-index) (js-length? (key-in (argument t i 1))))) (each-of (seen-what x) length-asked 0))
