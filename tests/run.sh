@@ -309,6 +309,10 @@ target/guards-aot no-overflow
 # A function can have more rows than the 16-bit register count.
 awk 'BEGIN { print "local x=1"; for (i=0;i<37000;i++) print "x=x+1"; print "assert(x==37001)" }' >target/long.lua
 target/quench --no-jit target/long.lua
+# A loop that is longer than one walk goes in parts.
+awk 'BEGIN { print "x = 0 function f(a) x = x + a end for _, v in ipairs(arg) do"; for (i=0;i<1200;i++) print "f(v // 1)"; print "end print(x)" }' >target/long-loop.lua
+target/quench aot target/long-loop.lua target/long-loop
+check_output "long loop (aot)" 3600 target/long-loop 1 2
 target/quench --no-jit tests/lua.lua
 target/quench tests/lua.lua
 target/qx tests/lua.lua target/lua-test
