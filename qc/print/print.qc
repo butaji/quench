@@ -1049,7 +1049,7 @@
 ;; Where a loop begins with most registers taken, a value in memory lies there for want of one. Where it begins with few, a call left it there, and the next who reads it loads it anyway.
 (def CROWDED 8)
 (def (crowded start) (if (and start (>= (rec go (i 0 n 0) (if (= i (load8 start 0)) n (go (+ i 1) (+ n (>= (register-in (kept-value start i)) 0))))) CROWDED)) start 0))
-(def (loop-start) (if (looping) (crowded (load8 (loop-of (round-at (- (load4 LOOP-COUNT 0) 1))) 8)) 0))
+(def (loop-start) (if (looping) (let (l (loop-of (round-at (- (load4 LOOP-COUNT 0) 1)))) (if (& (opener (load8 l 0)) CALLS) (crowded (load8 l 8)) (load8 l 8))) 0))
 (def (loop-mem? start r) (and start (let (h (kept-at start r)) (and (>= h 0) (< (register-in (kept-value start h)) 0)))))
 (def (loaded-by s round)
   (let (st (if round 0 (loop-start)))
@@ -1497,9 +1497,12 @@
 ;; Behind a loop that only fills, the values stand where it leaves them, its START; what follows wants them as in S, maybe one in memory too.
 (room FILL-STATES 16)
 (def (behind-fill) (do (back-to (load8 FILL-STATES 0)) (agree (load8 FILL-STATES 8) 0 0)))
+;; A loop inside takes the registers for its own. What the rounds of the outer one read only on rare ways would be loaded and stored around it each time.
+(def (loop-inside? open end) (rec go (i (+ open 1)) (and (< i end) (or (and (= (its-op i) 5) (& (opener i) REPEATS)) (go (+ i 1))))))
 (closed (print-repeated open end v)
   (let (calls (& (opener open) CALLS) f (load8 PRINTED 0) l (loop-at (load4 LOOP-COUNT 0)) old (load8 FIXED-COUNT 0)
-        words (if calls 0 (needed-in INT open end)) floats (if calls 0 (needed-in NUM open end)))
+        full (if (and (not calls) (loop-inside? open end)) 64 0)
+        words (if calls 0 (+ full (needed-in INT open end))) floats (if calls 0 (+ full (needed-in NUM open end))))
     (store8 GOES-FAR 0 (or (!= v NONE) (leaves-far? open end) (all-straight end)))
     (if (or calls (& (opener open) MAY-CALL)) (store2 ADDRESS 0 0) (note-simple-loop open end))
     (read-often f open end)
