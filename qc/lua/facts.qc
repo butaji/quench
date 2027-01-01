@@ -326,7 +326,7 @@
 (def (put-under s k g x)
   (rec go (i 0) (if (< i (many-in s)) (let (m (being-at s i)) (do (if (table-being m) (do (list-asked m k) (call g (if (from-before? m) (fact-of-both m k) (fact-place m k)) x)) (may-be-table m) (call g (fact-place UNSEEN k) x)) (go (+ i 1)))))))
 ;; ONE FORM. All numbers of JavaScript are of one type, so a place where fractions come keeps whole numbers as fractions as well: who reads it knows what
-;; it gets. The first that is surely a fraction makes it so. What was known of the place is forgotten once and everybody walks again; if somebody still
+;; it gets. The first that is surely a fraction, or may be one as well as a whole number, makes it so. What was known of the place is forgotten once and everybody walks again; if somebody still
 ;; brings something else, it stays mixed. A place may hold nil beside its fractions: a copy of an item that is maybe not there brings it.
 (def (fraction-or-nil? b) (= (| b 1) (| (of-form num-val) 1)))
 (def (fractions-only? p) (and (some? p) (fraction-or-nil? (being-in p))))
@@ -356,7 +356,7 @@
 (def (one-form? s k) (and (one-of s) (form-of-all s k 0)))
 (def (kept-as-fraction? s k x)
   (and (one-of s) (surely-number? x) (load8 PROVING 0)
-       (form-of-all s k (or (fraction-or-nil? (seen-what x)) (some-has-form? s k)))
+       (form-of-all s k (or (fraction-or-nil? (seen-what x)) (= (| (seen-what x) 1) (| SOME-FORM 1)) (some-has-form? s k)))
        (do (if (& (seen-what x) 1) (put-under s k join-nil! x)) 1)))
 (def (join-nil! p x) (join! p 0 0 NIL))
 (def (some-has-form? s k) (rec go (i 0) (and (< i (many-in s)) (or (fractions-only? (fact-of-both (being-at s i) k)) (go (+ i 1))))))
