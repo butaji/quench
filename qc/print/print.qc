@@ -885,20 +885,22 @@
                (if (or (= op GONE) (= op 0) (only-block k op)) (go (+ k 1) last)
                  (or (= op 1) (one op) (two op)) (go (+ k 1) (max last (fact-last (its-fact (row-d (its-row k))))))
                  (and (= op 2) (<= last k)) k -1))))
-    (if (and (>= j 0) (not (& (opener j) (| PREDICATED COLD-FIRST COLD-SECOND RARE-ONE))) (>= (leaving-way j) 0) (<= (opener (left-to j (leaving-way j))) open)) j -1)))
-;; Which way of the `if` at j only leaves: 0, 1, or -1: none. Who comes to the loop's end leaves it too.
+    (if (and (>= j 0) (not (& (opener j) (| PREDICATED COLD-FIRST COLD-SECOND RARE-ONE))) (>= (leaving-way j) 0) (or (returns-there? j (leaving-way j)) (<= (opener (left-to j (leaving-way j))) open))) j -1)))
+;; Which way of the `if` at j only leaves, for behind the loop or the whole function: 0, 1, or -1: none. Who comes to the loop's end leaves it too.
 (def (leaving-way j)
   (let (place (row-place (its-row j)) end (closed-by j) last (and (= (its-op (+ end 1)) 4) (= (its-op (opener (+ end 1))) 5)))
     (if (only-leaves (+ j 1) place last) 0 (only-leaves (if (= place end) end (+ place 1)) end last) 1 -1)))
-(def (only-leaves i end last) (if (= i end) last (let (op (its-op i)) (if (or (< op 2) (= op GONE)) (only-leaves (+ i 1) end last) (= op 7) (= (+ i 1) end) 0))))
+(def (only-leaves i end last) (if (= i end) last (let (op (its-op i)) (if (or (< op 2) (= op GONE)) (only-leaves (+ i 1) end last) (or (= op 7) (= op 8)) (= (+ i 1) end) 0))))
+(def (returns-there? j way) (= (its-op (left-last j way)) 8))
 ;; The way that leaves the `if` at j begins behind row START and ends before row END. The `end` where it goes on may not be that of a block within the
 ;; loop, as that one is no longer open where the loop repeats.
 (def (left-start j way) (let (place (row-place (its-row j))) (if (not way) j (= (closed-by j) place) (- place 1) place)))
 (def (left-last j way) (- (if way (closed-by j) (row-place (its-row j))) 1))
 (def (left-to j way) (let (i (left-last j way)) (if (and (> i (left-start j way)) (= (its-op i) 7)) (row-place (its-row i)) (+ (closed-by j) 1))))
 (def (left-from j way)
-  (let (i (left-last j way) start (left-start j way) to (left-to j way) l (loop-of (opener to)))
-    (way-to (- i (and (> i start) (= (its-op i) 7))) start to (load8 l 32) (load8 l 16) (load8 l 40))))
+  (if (returns-there? j way) (print-rows (left-last j way) (left-start j way))
+    (let (i (left-last j way) start (left-start j way) to (left-to j way) l (loop-of (opener to)))
+      (way-to (- i (and (> i start) (= (its-op i) 7))) start to (load8 l 32) (load8 l 16) (load8 l 40)))))
 ;; The way that stays begins here, in the state of the loop's start.
 (def (stays-from open side)
   (if (and (load2 (row-info open) 6) (!= (leaving-way open) side))
@@ -1486,7 +1488,7 @@
                 swapped (!= (row-b c) idx) limit (if swapped (row-b c) (row-a c)))
             (if (and (!= base NONE) (< (made-row base) open) (not (fixed base))
                      (!= idx NONE) (not (fixed idx)) (not (alive idx)) (or (not swapped) (= (row-a c) idx))
-                     (= (leaving-way test) swapped) (or (fixed limit) (and (< (made-row limit) open) (made-once limit))))
+                     (= (leaving-way test) swapped) (not (returns-there? test swapped)) (or (fixed limit) (and (< (made-row limit) open) (made-once limit))))
               (fill-step open end store test base idx limit (| swapped (if byte 2 0))))))))))
 ;; ADDRESS is scratch until print-filled. A test in front may store nothing.
 (closed (fill-step open end store test base idx limit info)

@@ -1067,3 +1067,12 @@ do
   local x, y = rounds(tonumber("1000"))
   assert(x == 15301 and y == 9327)
 end
+-- A number too large for its word gets an object of its own before the list that takes it is looked at: to make that one may move the list.
+do
+  local function last(a, ...) return 2, select(2, ...), a end
+  for i = 1, 20000 do
+    local y = (1 << 62) + i
+    local c, b, a = last(y, nil, i)
+    assert(c == 2 and b == i and a == y)
+  end
+end
