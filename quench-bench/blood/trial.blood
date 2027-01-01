@@ -1,8 +1,7 @@
 namespace suite
 
 fn trial_command(args: Vec<str>, script: str, flag: str = "", value: str = "") -> std.sys.Command {
-    let cmd = std.sys.command(args[1])
-    if flag != "" { cmd.args.push(flag.clone()); cmd.args.push(value.clone()) }
+    let cmd = engine_command(args[1],flag,value)
     if args[4] == "no-jit" { cmd.args.push("--no-jit") }
     cmd.args.push(script.clone())
     for i in 7..args.len() { cmd.args.push(args[i].clone()) }
@@ -51,16 +50,17 @@ fn trial_pair(args: Vec<str>) -> [std.sys.Command; 2]
     let on = "$root/enabled"
     let off = "$root/omitted"
     build_aot(args[1],args[6],on)?
-    build_aot(args[1],args[6],off,.Some(args[5].clone()))?
+    build_aot(args[1],args[6],off,"--omit",args[5])?
     if std.sys.Fs.read_text("$on.package/main.blood")? == std.sys.Fs.read_text("$off.package/main.blood")? {
         fail Invalid { reason: "identical residual programs at entry ${args[5]}" }
     }
-    let commands = [std.sys.command(on),std.sys.command(off)]
-    for i in 8..args.len() {
-        commands[0].args.push(args[i].clone())
-        commands[1].args.push(args[i].clone())
-    }
-    commands
+    [aot_command(on,args,8),aot_command(off,args,8)]
+}
+
+fn aot_command(binary: str,args: Vec<str>,first: u64) -> std.sys.Command {
+    let cmd = std.sys.command(binary)
+    for i in first..args.len() { cmd.args.push(args[i].clone()) }
+    cmd
 }
 
 fn trial(args: Vec<str>) needs { std.sys.Process, std.sys.Stdio, std.sys.Fs } fails { Invalid, std.sys.IoError, std.Malformed } {

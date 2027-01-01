@@ -1,10 +1,15 @@
 namespace suite
 
-fn build_aot(engine: str, source: str, binary: str, omit: Option<str> = .None)
+fn engine_command(engine: str,flag: str,value: str) -> std.sys.Command {
+    let cmd = std.sys.command(engine)
+    if flag != "" { cmd.args.push(flag.clone()); cmd.args.push(value.clone()) }
+    cmd
+}
+
+fn build_aot(engine: str, source: str, binary: str, flag: str = "", value: str = "")
     needs { std.sys.Fs, std.sys.Process } fails { Invalid, std.sys.IoError } {
-    let emit = std.sys.command(std.sys.Fs.resolve(engine)?)
+    let emit = engine_command(std.sys.Fs.resolve(engine)?,flag,value)
     emit.cwd = "../../blood"
-    if omit is .Some(ip) { emit.args.push("--omit"); emit.args.push(ip.clone()) }
     emit.args.push("--aot")
     emit.args.push(std.sys.Fs.resolve(binary)?)
     emit.args.push(std.sys.Fs.resolve(source)?)

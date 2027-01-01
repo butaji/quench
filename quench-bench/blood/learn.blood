@@ -1,7 +1,6 @@
 namespace suite
 
-// Every trial changes only the current entry. Previously accepted removals
-// are part of both arms, including their policy read and validation costs.
+// Previously accepted removals are part of both arms of each trial.
 fn policy_text(rows: Vec<str>,omit: Option<u64> = .None) -> str {
     let out = ""
     for i in 0..rows.len() {
@@ -24,9 +23,37 @@ fn plan_rows(plans: str) -> Vec<str> fails { Invalid } {
     move rows
 }
 
-fn learn(args: Vec<str>) needs { std.sys.Process, std.sys.Stdio, std.sys.Fs } fails { Invalid, std.sys.IoError } {
-    if args.len() < 7 || (args[4] != "default" && args[4] != "no-jit") {
-        fail Invalid { reason: "usage: suite --learn ENGINE GNU_TIME REPS (default|no-jit) SCRIPT NEW_DIR [ARGS...]" }
+struct Variant { cmd: std.sys.Command, residual: str = "" }
+
+// Compile each policy once, outside timed execution. Retain the winning
+// executable for the next round, even when several proposals lose in a row.
+fn variant(args: Vec<str>,policy: str,build: u64) -> Variant
+    needs { std.sys.Process, std.sys.Fs } fails { Invalid, std.sys.IoError, std.Malformed } {
+    if args[4] != "aot" { return Variant { cmd: trial_command(args,args[5],"--policy",policy) } }
+    let binary = "$policy-$build"
+    build_aot(args[1],args[5],binary,"--policy",policy)?
+    Variant { cmd: aot_command(binary,args,7), residual: std.sys.Fs.read_text("$binary.package/main.blood")? }
+}
+
+fn removal(best: Variant,next: Variant,args: Vec<str>,reps: u64,key: str,mut expected: Option<str>)
+    -> Preference needs { std.sys.Process, std.sys.Stdio } fails { Invalid, std.sys.IoError } {
+    let commands = [best.cmd.clone(),next.cmd.clone()]
+    if args[4] == "aot" && best.residual == next.residual {
+        // Typed lowering can discharge the plan before it reaches the printer.
+        // Verify both binaries but never attribute noise to an absent change.
+        for cmd in commands {
+            let run = clean_trial(cmd,key)?
+            check_stdout(mut expected,run.result.stdout,key)?
+        }
+        std.sys.Stdio.eprintln("$key: identical residual programs, abstaining")
+        return .Abstain
+    }
+    run_trial(commands,args[2],reps,args[5],key,mut expected)?
+}
+
+fn learn(args: Vec<str>) needs { std.sys.Process, std.sys.Stdio, std.sys.Fs } fails { Invalid, std.sys.IoError, std.Malformed } {
+    if args.len() < 7 || (args[4] != "default" && args[4] != "no-jit" && args[4] != "aot") {
+        fail Invalid { reason: "usage: suite --learn ENGINE GNU_TIME REPS (default|no-jit|aot) SCRIPT NEW_DIR [ARGS...]" }
     }
     let reps = positive(args[3])?
     if reps < 2 { fail Invalid { reason: "learning requires both trial orders" } }
@@ -38,16 +65,18 @@ fn learn(args: Vec<str>) needs { std.sys.Process, std.sys.Stdio, std.sys.Fs } fa
     let expected: Option<str> = .Some(move baseline.result.stdout)
     let current = "$dir/current"
     let attempt = "$dir/attempt"
-    let commands = [trial_command(args,script,"--policy",current),trial_command(args,script,"--policy",attempt)]
     std.sys.write_text(current,plans)?
+    let best = variant(args,current,0)?
     std.sys.Stdio.write_out(TRIAL_HEADER)?
     for i in 0..rows.len() {
         let candidate = policy_text(rows,.Some(i))
         std.sys.write_text(attempt,candidate)?
         let key = "$script\t${args[4]}\t${rows[i].split(" ")[0]}"
-        if run_trial(commands,args[2],reps,script,key,mut expected)? == .Omitted {
+        let next = variant(args,attempt,i+1)?
+        if removal(best,next,args,reps,key,mut expected)? == .Omitted {
             rows[i] = "-${rows[i]}"
             std.sys.write_text(current,candidate)?
+            if args[4] == "aot" { best = move next }
         }
     }
     std.sys.write_text("$dir/policy",policy_text(rows))?
@@ -71,4 +100,11 @@ test "learning preserves guest arguments and uses the unmodified engine as oracl
     args[4] = "default"
     let cmd = trial_command(args,args[5],"--policy","dir/current").args
     assert cmd.len() == 5 && cmd[0] == "--policy" && cmd[1] == "dir/current" && cmd[2] == "x.lua" && cmd[3] == "a"
+}
+
+test "AOT learning runs the executable with only guest arguments" {
+    let args: Vec<str> = ["--learn","engine","time","2","aot","x.lua","dir","a","--no-jit"]
+    let cmd = aot_command("dir/attempt-1",args,7)
+    assert cmd.program == "dir/attempt-1"
+    assert cmd.args.len() == 2 && cmd.args[0] == "a" && cmd.args[1] == "--no-jit"
 }
