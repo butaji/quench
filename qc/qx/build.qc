@@ -141,7 +141,6 @@
 ;; Both entries share reading and emission. Only native QX reaches this production wrapper.
 (closed (read-build name)
   (store8 UNHURRIED 0 1)
-  (if (>= PAGE SMALL-END) (store8 ROOMS 24 SMALL-ROOMS))
   (read name))
 (closed (prepare-build m)
   (let (w (word (+ "open-rows" 8) 9))

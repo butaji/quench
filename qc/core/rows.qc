@@ -129,8 +129,8 @@
 ;; then WITH-QX, constants where its words stand (mix/mix.qc), and of its facts only those of the parameters are left. qx works out which; nobody writes it down.
 ;; Written beside a function by hand is only what can't be proven: RARE (`rare` in place of `def`), the way to it is cold and its call stays a call.
 (def FN-BITS 6) (def FN 64)
-;; Between core operations and FIRST-OWN, the first page may hold mutable globals.
-(def SMALL-ROOMS (* (+ GONE 1) FN))
+;; Core operations have no records, so what every run changes stands behind the first two, in their page.
+(def SMALL-ROOMS (* 2 FN))
 (def SMALL-END 16384)
 (def (fn-rows (f place)) place (load8 f 0))
 (def (fn-constants (f place)) place (load8 f 8))
