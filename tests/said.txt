@@ -7,7 +7,7 @@ true
 say "hi"
 \
 16
-15
+-3
 false
 true
 5
@@ -18,3 +18,5 @@ true
 1
 1.5
 more
+0,1,2,end
+a1.5-2

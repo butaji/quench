@@ -51,19 +51,15 @@
 (def (many-from? p at top) (many-here? p (+ at (many-size p))))
 ;; One statement where a block may stand is a block of one.
 (def (one-said n) (let (s (said-room 24) l (said-room 16)) (do (store8 l 0 1) (store8 l 8 n) (store8 s 0 (phrase-of block-over)) (store8 s 8 1) (store8 s 16 (int l)) (int s))))
-;; SIGNS of a language: token 1, left 1, right 1, length 1, which operation of OPERATIONS 4, letters 8.
-(data (OPERATIONS) lua-add lua-sub lua-mul lua-div lua-mod lua-idiv lua-pow lua-lt lua-le lua-eq lua-ne lua-band lua-bor lua-bxor lua-shl lua-shr lua-concat js-ushr EACH-OF ONE-OF lua-index js-is)
+;; SIGNS of a language: token 1, left 1, right 1, length 1, does it choose 1, letters 8.
 (rooms SIGNS 1024 signs-start)
 (def (signs-start at) (do (store8 SEARCH 56 0) (each-entry (pointer (if JS (JS-WORDS) (LUA-WORDS))) sign-filled at)))
 (def (sign-filled at k t own)
-  (if (and own (> (value-at own 3) 0))
-    (let (n (load8 SEARCH 56) s (+ at (* 16 n)) ops (pointer (OPERATIONS)))
-      (do (store8 SEARCH 56 (+ n 1)) (store1 s 0 k) (store1 s 1 (value-at own 1)) (store1 s 2 (value-at own 2)) (store1 s 3 (load8 t 0)) (copy (+ s 8) (+ t 8) (load8 t 0))
-        (store4 s 4 (rec go (i 1) (if (= (term-number (load8 ops (* 8 i))) (value-at own 3)) (+ i (if (value-at own 1) 0 64)) (> i 40) 0 (go (+ i 1)))))))))
+  (if (and own (> (value-at own 3) 0) (<= (load8 t 0) 8))
+    (let (n (load8 SEARCH 56) s (+ at (* 16 n)))
+      (do (store8 SEARCH 56 (+ n 1)) (store1 s 0 k) (store1 s 1 (value-at own 1)) (store1 s 2 (value-at own 2)) (store1 s 3 (load8 t 0)) (store1 s 4 (<= (value-at own 3) ONE-OF)) (copy (+ s 8) (+ t 8) (load8 t 0))))))
 (def (sign-at k) (rec go (s SIGNS) (if (= (load1 s 3) 0) (pointer 0) (= (load1 s 0) k) s (go (+ s 16)))))
 (def (sign-known k) (!= (int (sign-at k)) 0))
-(def (sign-like s) (let (same (rec go (q SIGNS) (if (= (load1 q 3) 0) (pointer 0) (and (= (load8 q 8) (load8 s 8)) (= (load4 q 4) (load4 s 4))) q (go (+ q 16)))))
-  (if (int same) same (rec go (q SIGNS) (if (= (load1 q 3) 0) (pointer 0) (= (load4 q 4) (load4 s 4)) q (go (+ q 16)))))))
 ;; PRINTING: the words of the phrase in this language, with its parts where they belong.
 ;; A blank waits until the next word comes: none stands behind an opening bracket or in front of what ends a part.
 (room LAST-OUT 16)
@@ -71,8 +67,8 @@
   (if (= n 0) 0
     (let (c (load1 p 0) last (load8 LAST-OUT 0))
       (if (and (= n 1) (= c ' ')) (do (store8 LAST-OUT 8 1) 0)
-        (do (if (and (load8 LAST-OUT 8) (case c (10 ')' ']' ',' ';' ':' '.') 0 1) (case last ('(' '[' '.' '!') 0 1)) (sys 1 1 (+ " " 8) 1))
-            (store8 LAST-OUT 8 0) (store8 LAST-OUT 0 (load1 (+ p n) -1)) (sys 1 1 p n) 0)))))
+        (do (if (and (load8 LAST-OUT 8) (or (> n 1) (case c (10 ')' ']' ',' ';' ':' '.') 0 1)) (case last ('(' '[' '.' '!') 0 1)) (sys 1 1 (+ " " 8) 1))
+            (store8 LAST-OUT 8 0) (store8 LAST-OUT 0 (if (> n 1) 0 c)) (sys 1 1 p n) 0)))))
 (def (text-out t) (put-out (+ t 8) (load8 t 0)))
 (def (new-line in) (do (store8 LAST-OUT 8 0) (text-out "\n") (rec go (i 0) (if (< i in) (do (text-out "  ") (go (+ i 1)))))))
 (def (word-out (v val) quoted)
@@ -84,21 +80,16 @@
 ;; The same parts in another phrase of this language: where its own has no words here.
 (def (kinds-same? g h) (and (= (load1 g (- PHRASE-BYTES 1)) (load1 h (- PHRASE-BYTES 1))) (rec go (i 0 k 0) (let (a (load1 (part-at g i) 0) b (load1 (part-at h k) 0)) (if (= a A-FUNCTION) (go (+ i 1) k) (= b A-FUNCTION) (go i (+ k 1)) (!= a b) 0 (= a 0) 1 (go (+ i 1) (+ k 1)))))))
 (def (said-with i) (if (load1 (sayings-of i) 0) i (rec go (k 0) (if (= k MOST-PHRASES) -1 (and (load1 (phrase k) 0) (load1 (sayings-of k) 0) (kinds-same? (phrase i) (phrase k))) k (go (+ k 1))))))
-;; x += y, where a language has no such sign, is x = x + y.
-(def (written-out s)
-  (let (x (said-room 40) y (said-room 32))
-    (do (store8 x 0 (phrase-of both-sides)) (store8 x 8 3) (store8 x 16 (load8 s 16)) (store8 x 24 (int (rec go (q SIGNS) (if (= (+ (load4 q 4) 64) (load4 (pointer (load8 s 24)) 4)) q (go (+ q 16)))))) (store8 x 32 (load8 s 32))
-        (store8 y 0 (+ (phrase-of update-over) 1)) (store8 y 8 2) (store8 y 16 (load8 s 16)) (store8 y 24 (int x)) (int y))))
 (def (blank-behind o) (store8 LAST-OUT 8 (case (load1 o 1) ('(' '[' 0) 0 1)))
 (def (said-out n in)
   (let (s (pointer n) i (load8 s 0) w (said-with i))
-    (if (< w 0) (if (= i (phrase-of update-over)) (said-out (written-out s) in) (do (sys 1 2 (+ "a phrase has no words here\\n" 8) 27) (sys 231 1)))
+    (if (< w 0) (do (sys 1 2 (+ "a phrase has no words here\n" 8) 27) (sys 231 1))
       (rec go (o (sayings-of w) k 2)
         (let (c (load1 o 0) part (load8 s (* 8 k)))
           (if (= c 0) 0
             (case c
               A-NAME (do (word-out (val part) (= i 0)) (blank-behind o) (go (+ o 1) (+ k 1)))
-              A-SIGN (let (s (sign-like (pointer part))) (do (text-out " ") (put-out (+ s 8) (load1 s 3)) (text-out " ") (go (+ o 1) (+ k 1))))
+              A-SIGN (let (s (pointer part)) (do (text-out " ") (put-out (+ s 8) (load1 s 3)) (text-out " ") (go (+ o 1) (+ k 1))))
               A-BLOCK (do (let (l (pointer (load8 (pointer part) 16))) (each-said l (+ in 1))) (new-line in) (go (+ o 1) (+ k 1)))
               (A-GIVEN A-TAKEN A-FIELD) (do (listed-out (pointer part) (!= c A-TAKEN) in) (go (+ o 1) (+ k 1)))
               A-VALUE (let (around (loose? s k)) (do (if around (text-out "(")) (said-out part in) (if around (text-out ")")) (blank-behind o) (go (+ o 1) (+ k 1))))
@@ -109,5 +100,5 @@
 (def (loose? s k)
   (let (x (pointer (load8 s (* 8 k))) i (load8 s 0))
     (if (!= (load8 x 0) (phrase-of both-sides)) 0 (= i (phrase-of both-sides))
-      (let (outer (sign-like (pointer (load8 s 24))) inner (sign-like (pointer (load8 x 24)))) (if (= k 2) (> (load1 outer 1) (load1 inner 2)) (<= (load1 inner 1) (load1 outer 2))))
+      (let (outer (pointer (load8 s 24)) inner (pointer (load8 x 24))) (if (= k 2) (> (load1 outer 1) (load1 inner 2)) (<= (load1 inner 1) (load1 outer 2))))
       (or (= i (phrase-of negated)) (= i (phrase-of denied))))))
