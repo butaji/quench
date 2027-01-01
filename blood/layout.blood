@@ -107,6 +107,11 @@ fn Slots.take_names(mut s: Slots) -> Slots {
     }
 }
 
+@inline(always)
+fn VM.expanded_slot(m: VM,row: u64,id: u64) -> Option<u64> {
+    m.layouts[m.heap.expanded[row].header.layout()].lookup(id)
+}
+
 fn VM.name_at(m: VM,i: u64,id: u64) -> Option<V> {
     let v = match m.heap.cell(i) {
         .Record(layout,a,b) => {
@@ -114,8 +119,7 @@ fn VM.name_at(m: VM,i: u64,id: u64) -> Option<V> {
             widen(if slot == 0 { a } else { b })
         },
         .Full(p) => {
-            let layout = m.heap.expanded[p].header.layout()
-            let .Some(slot) = m.layouts[layout].lookup(id) else { return .None }
+            let .Some(slot) = m.expanded_slot(p,id) else { return .None }
             m.heap.expanded[p].values.read(slot)
         },
         _ => return .None

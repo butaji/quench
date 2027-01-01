@@ -96,19 +96,28 @@ fn VM.assign_key(mut m: VM,mut p: Program,receiver: V,key: V,value: V,known: boo
 fn VM.write_key(mut m: VM,mut p: Program,receiver: V,key: V,value: V,known: bool,suspend: bool)
     -> V needs { Native, std.Unsafe } fails { Fault } {
     if !m.js && receiver is .Obj(i) && m.heap.kind(i) is .Meta(_) {
-        return m.index_event(mut p,receiver,key,.Some(value),.Nil,suspend)?
+        // Metatables are expanded. Only a present, non-nil own slot
+        // discharges __newindex. A deleted slot still owes the callback.
+        if known && key is .Text(k) && m.heap.cell(i) is .Full(row) {
+            if m.expanded_slot(row,k) is .Some(slot) && m.heap.expanded[row].values.read(slot) != .Nil {
+                m.heap.expanded[row].values.store(slot,value)
+                return .Nil
+            }
+            return m.index_event(mut p,receiver,key,.Some(value),.Nil,suspend)?
+        }
+        return m.index_event(mut p,receiver,key,.Some(value),.Nil,suspend,false)?
     } else if known && key is .Text(k) { m.store_name(object(receiver)?,k,value) }
     else { m.set(receiver,key,value)? }
     .Nil
 }
 
-fn VM.index_event(mut m: VM,mut p: Program,receiver: V,key: V,write: Option<V>,prior: V,suspend: bool)
+fn VM.index_event(mut m: VM,mut p: Program,receiver: V,key: V,write: Option<V>,prior: V,suspend: bool,missing: bool = true)
     -> V needs { Native, std.Unsafe } fails { Fault } {
     let target = receiver
     let name = if write.is_some() { "__newindex" } else { "__index" }
     for step in 0..2000 {
         let id = object(target)?
-        let own = if step == 0 && write.is_none() { V.Nil } else { m.rawget(id,key)? }
+        let own = if step == 0 && missing { V.Nil } else { m.rawget(id,key)? }
         let method = if own != .Nil { V.Nil }
                      else if write.is_some() { m.metamethod(target,name) }
                      else { m.parent(id) }
@@ -155,6 +164,18 @@ fn VM.finish_access(mut m: VM,frame: u64,sink: Sink,method: bool,receiver: V,val
     if method { m.stack.push(receiver) }
 }
 
+// Receiver diagnostics are only needed on the exceptional edge. The key
+// has already been evaluated, including any guest calls it makes.
+@inline(always)
+fn VM.check_receiver(m: VM,receiver: V,site: CallSite) fails { Fault } {
+    if !(receiver is .Obj(_) | .Text(_)) {
+        let kind = lua_type(receiver)
+        let origin = site.origin.namewhat()
+        let name = m.pool.text(site.name.to_u64())
+        fail Fault { message: "attempt to index a $kind value ($origin '$name')" }
+    }
+}
+
 fn VM.access(mut m: VM,mut p: Program,frame: u64,op: Op,next: u64)
     -> V needs { Native, std.Unsafe } fails { Fault } {
     let suspend = next != 0 && m.scheduled == frame
@@ -173,12 +194,7 @@ fn VM.access(mut m: VM,mut p: Program,frame: u64,op: Op,next: u64)
     if op is .Put(_,.Value) { m.stack.push(value) }
     let sink = if op is .ReadInto(_,_,dest) { Sink.Local(dest) } else if write { Sink.Ignore } else { Sink.Stack }
     let known = !(op is .Get | .IndexAt(_) | .Method | .Set)
-    if op is .IndexAt(site) && !(receiver is .Obj(_) | .Text(_)) {
-        let kind = lua_type(receiver)
-        let origin = site.origin.namewhat()
-        let name = m.pool.text(site.name.to_u64())
-        fail Fault { message: "attempt to index a $kind value ($origin '$name')" }
-    }
+    if op is .IndexAt(site) { m.check_receiver(receiver,site)? }
     let result = if write { m.write_key(mut p,receiver,key,value,known,suspend)? }
                  else { m.index(mut p,receiver,key,known,.Nil,suspend)? }
     if result is .Request(n) { return m.request(frame,next,n,.Property(sink,method)) }

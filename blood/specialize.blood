@@ -71,10 +71,11 @@ fn Residual.lower(mut r: Residual,op: Op,i: u64) {
             let d = Definition { operation: kind,gap: goal_gap(.Stack(1),.Stack(0)) }
             r.expression(.Primitive(d),i,.Stack)
         },
-        .Get if depth >= 2 => {
+        .Get | .IndexAt(_) if depth >= 2 => {
             let key = r.take()
             let obj = r.take()
             r.flush()
+            if op is .IndexAt(site) { r.source.push("m.check_receiver($obj,$site)?\n") }
             r.bind(i,"m.index(mut p,$obj,$key)?")
         },
         .Set if depth >= 3 => {

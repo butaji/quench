@@ -15,3 +15,15 @@ test "index diagnostics preserve effects, assignment and metamethod payloads" {
         check_fiber(src,"false\t1\ttrue\n8\nfalse\ttrue\n")?
     }
 }
+
+test "a dynamic key with a named receiver stays virtual in AOT" {
+    let p = compile("local function get(t,k) local x=t.items[k] return x end print(get({items={9}},1))",false)?
+    let source = print_run(p)
+    assert source.contains("m.check_receiver(")
+    assert !source.contains("m.step(mut p,Op.IndexAt")
+}
+
+test "own slots bypass newindex until deletion, including a yielding fallback" {
+    let src = "local t=setmetatable({x=1},{__newindex=function(a,k,v) coroutine.yield(k,v) rawset(a,k,v) end}) local f=coroutine.wrap(function() t.x=2 print(t.x) t.x=nil t.x=3 t.x=4 return t.x end) print(f()) print(f())"
+    provide { Native, std.Unsafe } { check_fiber(src,"2\nx\t3\n4\n")? }
+}
