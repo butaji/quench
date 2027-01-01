@@ -85,9 +85,10 @@
 (rare (complain (what val)) val (fail (if JS what (with-place what 0))))          ; an error of this program's place, which goes in front if it is told
 ;; The same of an operation.
 (rare (misdone text) val (misfit text (str-text "") ""))
-(rare (misfit text (a val) more) val (let (what (str-join (str-text text) (str-join a (str-text more)))) (fail (if JS what (with-place what 1)))))
+(rare (framed text (a val) more) val (str-join (str-text text) (str-join a (str-text more))))
+(rare (misfit text (a val) more) val (let (what (framed text a more)) (fail (if JS what (with-place what 1)))))
 (rare (fails text) val (complain (str-text text)))
-(rare (says text (a val) more) val (complain (str-join (str-text text) (str-join a (str-text more)))))
+(rare (says text (a val) more) val (complain (framed text a more)))
 (def (type-name (v val)) val
   (if (= v 0) (loadv ROOTS R-TYPE-NIL)
     (= (tag-of v) T-BOOL) (loadv ROOTS R-TYPE-BOOL)
@@ -456,7 +457,7 @@
 (rare (arith-fails k (a val) (b val) (x val) bits) val
   (if bits (blames "attempt to perform bitwise operation on a " (if (number? a) b a) " value" (number? a))
     (or (str? a) (str? b))  ; a string that is no number: lua's string metamethods say which operation and both types
-      (complain (str-join (str-text "attempt to ") (str-join (op-verb k) (str-join (str-text " a '") (str-join (type-name a) (str-join (str-text "' with a '") (str-join (type-name b) (str-text "'"))))))))
+      (complain (str-join (framed "attempt to " (op-verb k) " a '") (str-join (type-name a) (framed "' with a '" (type-name b) "'"))))
     (blames "attempt to perform arithmetic on a " (if (= x 0) a b) " value" (!= x 0))))
 ;; Not `rare`: facts that no table has a method for this leave only the error, so what an operation gives stays known to be a number.
 (rare (meta-call-2 (m val) (a val) (b val)) val (lua-first (lua-call-2 m a b)))

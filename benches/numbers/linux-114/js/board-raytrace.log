@@ -1,0 +1,23 @@
+  [104ms]  bundle  1 module
+   [92ms]   check  1,201 lines
+  [247ms] compile  /tmp/quench-114/target/tmpzroack6m/raytrace.bun-aot  71.2 MB  2.7k lines/s
+         build id  5defbef213045267a0b8bef1ec237b43
+raytrace no-jit ok run 12.11 ms
+raytrace-js-no-jit ref1 /tmp/js-runtimes-9bf7/node/bin/node --jitless start-ns=1138637 limit=11798040 remove=0 run-ns=10705793 limit=15543993 remove=0 rss-bytes=786432 limit=12176384 remove=0
+raytrace-js-no-jit ref2 /tmp/js-runtimes-9bf7/quickjs/qjs start-ns=1138637 limit=1407531.75 remove=0 run-ns=10705793 limit=12897152.5 remove=0 rss-bytes=786432 limit=530432 remove=256000
+raytrace-js-no-jit ref3 env BUN_JSC_useJIT=0 /tmp/js-runtimes-9bf7/bun/bun-linux-x64/bun start-ns=1138637 limit=3389817 remove=0 run-ns=10705793 limit=11151695 remove=0 rss-bytes=786432 limit=5624832 remove=0
+raytrace-js-no-jit init-rss-bytes=532480 limit=530432 remove=2048
+raytrace default ok run 11.70 ms
+raytrace-js-default ref1 /tmp/js-runtimes-9bf7/node/bin/node start-ns=702059 limit=10538255.25 remove=0 run-ns=12195319 limit=14209696 remove=0 rss-bytes=1908736 limit=15611904 remove=0
+raytrace-js-default ref2 /tmp/js-runtimes-9bf7/bun/bun-linux-x64/bun start-ns=702059 limit=3020214 remove=0 run-ns=12195319 limit=9402622.5 remove=2792696.5 rss-bytes=1908736 limit=6844416 remove=0
+raytrace-js-default body-run-ns=11493260 limit=9402622.5 remove=2090637.5
+raytrace-js-default init-run-ns=702059 limit=9402622.5 remove=0
+raytrace aot ok first 2.29 ms build 2.208 s
+raytrace aot start 0.102 ms run 0.988 ms peak 524 KiB image 479264 bytes
+raytrace-js-aot ref1 /tmp/board-d13/raytrace-dynamic start-ns=102294 limit=754309.5 remove=0 run-ns=988310 limit=504355.5 remove=483954.5 rss-bytes=536576 limit=1179648 remove=0
+raytrace-js-aot ref2 /tmp/board-d13/raytrace-static start-ns=102294 limit=218707.5 remove=0 run-ns=988310 limit=206992 remove=781318 rss-bytes=536576 limit=556032 remove=0
+raytrace-js-aot ref3 /tmp/quench-114/target/tmpzroack6m/raytrace.bun-aot start-ns=102294 limit=1290888.75 remove=0 run-ns=988310 limit=1130885 remove=0 rss-bytes=536576 limit=14917632 remove=0
+raytrace-js-aot body-run-ns=886016 limit=206992 remove=679024
+raytrace-js-aot init-run-ns=102294 limit=206992 remove=0
+
+# task-exit=1 workload=raytrace

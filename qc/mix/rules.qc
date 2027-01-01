@@ -46,7 +46,7 @@ x<(y+1) => (y<x)==0 : !           (x+-1)<y => (y<x)==0 : !          (x>>c)<d => 
 (x>>>c)<0 => x<0                  (x<<c)<0 => x<0 : !               (x*c)<0 => x<0 : !, 0<c
 c<(x>>>d) => ((c<<d)|((1<<d)-1))<x : ((c<<d)>>>d)==c
 c<(x>>d) => ((c<<d)|((1<<d)-1))<ux : -1<c, 0<d, ((c<<d)>>d)==c
-x<u1 => x==0                      x<uc => (x==-1)==0 : -2<x, x<c
+0<ux => (x==0)==0                 x<u1 => x==0                      x<uc => (x==-1)==0 : -2<x, x<c
 (x-y)+(y-z) => x-z                (x-z)-(y-z) => x-y                (x-y)-(x-z) => z-y
 (x*c)+x => x*(c+1)                x*x => x : -1<x, x<2              (x|c)^c => x&(c^-1)
 x/x => 1 : x                      0/x => 0 : x                      x%x => 0 : x
@@ -151,10 +151,19 @@ x/x => 1 : x                      0/x => 0 : x                      x%x => 0 : x
               (and names (= t 30) (= bl bh) (= (& (^ (known-zeros (bound-as w u)) -1) bl) 0)) (both 0 0)
               (bounds t al ah bl bh))
             (and ok ok2 (exact? t al ah bl bh)))))))
+(closed (rule-found w p)
+  (let (t (load1 p 0))
+    (if (>= t NAME-X) (do (store8 READ-ON 0 (+ p 1)) (bound-as w t))
+      (let (a (rule-found w (+ p 1)) b (rule-found w (load8 READ-ON 0)) on (load8 READ-ON 0))
+        (do (store8 READ-ON 0 on)
+            (if (or (< a 0) (< b 0)) -1
+              (let (a (simple a) b (simple b) r (load8 (equal-place t a b) 0)
+                    r (if (or r (not (case t (24 26 29 30 31 32 36 40 42 45) 1 0))) r (load8 (equal-place t b a) 0)))
+                (- r 1))))))))
 (def (all-sure w p left right newest)
   (rec go (p p)
     (case (load1 p 0) 0 1 EXACT (and (lies-in w left) (lies-in w right) (go (+ p 1)))
-      EXISTS (and (< (built w (+ p 1)) newest) (go (load8 READ-ON 0)))
+      EXISTS (let (r (rule-found w (+ p 1))) (and (>= r 0) (< r newest) (go (load8 READ-ON 0))))
       (do (lies-in w p) (and (or (> (load8 LOW 0) 0) (< (load8 HIGH 0) 0) (and (= (load1 p 0) NAME-X) (known-ones (bound-as w NAME-X)))) (go (load8 READ-ON 0)))))))
 (closed (ruled op a b)
   (let (w (fresh 64) left (- (made-op a) 23) right (made-op b) list (+ WAYS-AS (load2 (+ WAYS-AS (<< (+ (<< (- op 24) 4) (if (u< left 16) left 0)) 1)) 0)))

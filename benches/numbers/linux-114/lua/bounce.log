@@ -1,0 +1,24 @@
+Invocation status: 0
+mode     program      start ms            x      run ms                x      peak KiB             x 
+bounce-no-jit ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/bounce.lua start-ns=358251 limit=639371.25 remove=0 run-ns=190075252 limit=272741636 remove=0 rss-bytes=1257472 limit=961536 remove=295936
+bounce-no-jit ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit -joff target/awfy/bounce.lua start-ns=358251 limit=715326 remove=0 run-ns=190075252 limit=208504028.5 remove=0 rss-bytes=1257472 limit=1357824 remove=0
+bounce-no-jit init-rss-bytes=1126400 limit=961536 remove=164864
+no-jit   bounce          0.36 /    0.85  0.42 +      190.1 /   417.0  2.19 +       1228 /    1252  0.98 -
+no-jit   start 0.42x, 1 of 1; speed 2.19x, 1 of 1; memory 0.98x, 0 of 1
+2 of 3 met
+Invocation status: 0
+mode     program      start ms            x      run ms                x      peak KiB             x 
+bounce-default ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/bounce.lua start-ns=393654 limit=626617.5 remove=0 run-ns=23895577 limit=269195408.5 remove=0 rss-bytes=1880064 limit=961536 remove=918528
+bounce-default ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit target/awfy/bounce.lua start-ns=393654 limit=693010.5 remove=0 run-ns=23895577 limit=26008488.5 remove=0 rss-bytes=1880064 limit=1434624 remove=445440
+bounce-default init-rss-bytes=540672 limit=961536 remove=0
+default  bounce          0.39 /    0.84  0.47 +       23.9 /    52.0  2.18 +       1836 /    1252  1.47 -
+default  start 0.47x, 1 of 1; speed 2.18x, 1 of 1; memory 1.47x, 0 of 1
+2 of 3 met
+Invocation status: 0
+mode     program      start ms            x      run ms                x      peak KiB             x 
+bounce-aot ref1 /tmp/quench-runtimes/awfy-cpp-validation-final/bounce start-ns=76366 limit=595963.5 remove=0 run-ns=8889124 limit=5362070.5 remove=3527053.5 rss-bytes=393216 limit=1179648 remove=0
+bounce-aot body-run-ns=8812758 limit=5362070.5 remove=3450687.5
+bounce-aot init-run-ns=76366 limit=5362070.5 remove=0
+aot      bounce          0.08 /    0.79  0.10 +        8.9 /    10.7  1.21 -        384 /    1536  0.25 +
+aot      start 0.10x, 1 of 1; speed 1.21x, 0 of 1; memory 0.25x, 1 of 1
+2 of 3 met
