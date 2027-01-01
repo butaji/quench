@@ -576,6 +576,8 @@ if [ "$host" = linux ] || [ "$host" = mac ]; then
      python3 bench/operations.py target/quench "$@" --gaps target/operations.qc >target/operations.cost) &
     jobs="$jobs $!"
 fi
+# A fact that mix only believes gives another answer in one mode.
+(cd ../.. && python3 tests/answers.py >target/answers.cost) & jobs="$jobs $!"
 # No goal that was met may be lost: memory, startup and counted work of all 22 programs in all modes.
 # No algorithm of the benchmarks may take more instructions than it did, nor print anything else.
 if [ "$host" = linux ]; then
