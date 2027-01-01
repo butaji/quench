@@ -221,9 +221,9 @@
     (if (< n (load8 FIRST-LUA 0)) (most-bound)
       (<= (fn-count f) (round-rows f)) HIGHEST
       (opened-to f))))
-;; Use the same budget as mix when choosing between opening a call and calling its compiled body.
+;; Use the same budget as mix when choosing between opening a call and calling its compiled body. So what the rounds of a loop pay for counts here as well.
 (def (calls-lua? f i) (returns-in? (called-by (row-at (fn-rows f) i))))
-(def (opened-to f) (if (not (some-row f 0 calls-lua?)) (leaf-rows (some-row f 0 loop-row?)) (some-row f 0 loop-row?) (round-rows f) (compiled? (number-of-fn f)) MOST-FREQUENT (frequent-rows (load4 (prof (number-of-fn f)) 4) (max 1 (load8 OFTEN 8)))))
+(def (opened-to f) (if (not (some-row f 0 calls-lua?)) (leaf-rows (some-row f 0 loop-row?)) (some-row f 0 loop-row?) (round-rows f) (compiled? (number-of-fn f)) (max MOST-FREQUENT (round-rows f)) (frequent-rows (load4 (prof (number-of-fn f)) 4) (max 1 (load8 OFTEN 8)))))
 ;; v is the function that stands in CELL.
 (def (runs-one v cell)
   (let (n (number-of (loadv cell 0)))
