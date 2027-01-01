@@ -1,0 +1,66 @@
+namespace quench
+
+@derive(Copy,Eq,Hash)
+struct Upvalue { function: V, slot: Slot }
+@derive(Copy)
+struct Address { frame: u64,index: u64 }
+
+// Keep a joined cell anchored in the captured view. It can move from the
+// live activation into that view when the enclosing declaration runs again.
+fn VM.captured(m: VM,f: V,s: Slot) -> Address {
+    if !m.joins.is_empty() && m.joins.lookup(Upvalue { function: f,slot: s }) is .Some(a) { return a }
+    let .Closure(_,parent) = f else { assert false; return Address { frame: 0,index: 0 } }
+    let i = parent.to_u64()
+    for _ in 1..s.depth { i = m.frames[i].parent }
+    Address { frame: i,index: s.index }
+}
+
+fn VM.resolve_cell(m: VM,a: Address) -> Address {
+    let i = a.frame
+    if m.frames[i].locals[a.index] is .Link(owner) {
+        i = owner
+        if m.frames[owner].locals[a.index] is .Link(live) { i = live }
+    }
+    Address { frame: i,index: a.index }
+}
+
+fn VM.address(m: VM,frame: u64,s: Slot) -> Address {
+    if s.depth == 0 { return Address { frame,index: s.index } }
+    let f = V.Closure(m.frames[frame].body,m.frames[frame].parent.to_u32())
+    m.resolve_cell(m.captured(f,s))
+}
+
+fn VM.read_slot(m: VM,frame: u64,s: Slot) -> V {
+    let a = m.address(frame,s)
+    m.frames[a.frame].locals[a.index]
+}
+
+fn VM.upvalue(m: VM,p: Program,base: u64) -> Option<Upvalue> fails { Fault } {
+    let function = m.stack[base]
+    let .Closure(id,_) = function else { fail Fault { message: "Lua function expected" } }
+    let index = m.lua_integer(m.stack[base+1])?
+    if index <= 0 || index.to_u64() > p.bodies[id].upvalues.len() { return .None }
+    .Some(Upvalue { function,slot: p.bodies[id].upvalues[index.to_u64()-1] })
+}
+
+fn VM.debug_cell(mut m: VM,p: Program,base: u64,count: u64,join: bool) -> V fails { Fault } {
+    if count < 2 || (join && count < 4) { fail Fault { message: "missing argument" } }
+    if !join && m.stack[base] is .Matcher(i) {
+        let n = m.lua_integer(m.stack[base+1])?
+        if n < 1 || n > 3 { return .Nil }
+        return .NativeCell(i.to_u32(),n.to_u32())
+    }
+    if !join && m.stack[base] is .Host(_) { return .Nil }
+    let .Some(x) = m.upvalue(p,base)? else {
+        if join { fail Fault { message: "invalid upvalue index" } }
+        return .Nil
+    }
+    if join {
+        let .Some(y) = m.upvalue(p,base+2)? else { fail Fault { message: "invalid upvalue index" } }
+        let address = m.captured(y.function,y.slot)
+        m.joins.insert(x,address)
+        return .Results(0)
+    }
+    let a = m.resolve_cell(m.captured(x.function,x.slot))
+    .Identity(a.frame.to_u32(),a.index.to_u32())
+}

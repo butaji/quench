@@ -1,0 +1,74 @@
+namespace quench
+
+struct WeakEntry { table: u64, key: V, value: V, dependent: bool }
+
+fn Live.alive(live: Live,v: V) -> bool {
+    match v {
+        .Obj(i) => live.tables[i],
+        .Matcher(_) | .Closure(_,_) => live.functions.lookup(v).is_some(),
+        _ => true
+    }
+}
+
+// A weak key must be reached independently before the value can keep
+// anything alive. In particular the value may point back to the key.
+fn Live.weak_table(mut live: Live,m: VM,i: u64,meta: u64) -> bool {
+    if m.mode_key == .Nil { return false }
+    let .Some(.Text(id)) = m.field(meta,m.mode_key) else { return false }
+    let keys = m.pool.ids.keys_view()[id].contains("k")
+    let values = m.pool.ids.keys_view()[id].contains("v")
+    if !keys && !values { return false }
+    let key = V.Nil
+    while true {
+        let .Ok((k,v)) = try m.raw_successor(i,key) else { assert false; break }
+        if k == .Nil { break }
+        if !keys { live.mark(k) }
+        if !values && live.alive(k) { live.mark(v) }
+        else { live.weak.push(WeakEntry { table: i,key: k,value: v,dependent: !values }) }
+        key = k
+    }
+    true
+}
+
+fn Live.converge(mut live: Live,m: VM) {
+    while true {
+        live.drain(m)
+        let progress = false
+        for i in 0..m.joins.len() {
+            let frame = m.joins.values_view()[i].frame
+            if live.frames[frame] || !live.alive(m.joins.keys_view()[i].function) { continue }
+            live.mark(.Link(frame))
+            progress = true
+        }
+        for i in 0..live.weak.len() {
+            let e = live.weak[i]
+            if !e.dependent || !live.alive(e.key) || live.alive(e.value) { continue }
+            let value = e.value
+            live.mark(value)
+            progress = true
+        }
+        if !progress { break }
+    }
+}
+
+fn VM.clear_weak(mut m: VM,live: Live) {
+    let dead = Vec.new<Upvalue>()
+    for key in m.joins.keys_view() { if !live.alive(key.function) { dead.push(key) } }
+    for key in dead { let _ = m.joins.remove(key) }
+    for e in live.weak {
+        if live.alive(e.key) && live.alive(e.value) { continue }
+        if e.key is .Num(n) && n > 0 && n.to_u64() <= m.length(e.table) {
+            let row = m.heap.slot(e.table)
+            row[0].put(n.to_u64()-1,.Nil)
+        } else if e.key is .Text(k) && k < m.static_names {
+            m.store_name(e.table,k,.Nil)
+        } else {
+            let row = m.heap.slot(e.table)
+            row[0].header.remove_index(e.key)
+        }
+    }
+}
+
+fn VM.back_edge(mut m: VM) {
+    if m.gc_running && m.pool.ids.len() >= m.string_limit { m.collect() }
+}

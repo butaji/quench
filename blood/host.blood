@@ -2,7 +2,7 @@ namespace quench
 
 @derive(Copy,Eq)
 enum Guest { Lua, Js, Both }
-const BUILTINS: [(str,Guest); 41] = [
+const BUILTINS: [(str,Guest); 43] = [
     ("arg",.Both),("print",.Both),("tonumber",.Lua),("error",.Lua),("assert",.Lua),
     ("setmetatable",.Lua),("math",.Lua),("_VERSION",.Lua),("bit",.Lua),("bit32",.Lua),
     ("load",.Lua),("pcall",.Lua),("io",.Lua),("tostring",.Lua),("console",.Js),("window",.Js),
@@ -10,7 +10,7 @@ const BUILTINS: [(str,Guest); 41] = [
     ("RegExp",.Js),("Date",.Js),("parseInt",.Js),("this",.Js),("Array",.Js),
     ("select",.Lua),("table",.Lua),("next",.Lua),("pairs",.Lua),("ipairs",.Lua),
     ("getmetatable",.Lua),("string",.Lua),("rawget",.Lua),("rawset",.Lua),("rawequal",.Lua),
-    ("rawlen",.Lua),("type",.Lua),("collectgarbage",.Lua),("_G",.Lua)
+    ("rawlen",.Lua),("type",.Lua),("collectgarbage",.Lua),("require",.Lua),("debug",.Lua),("_G",.Lua)
 ]
 const ENV_SLOT: u64 = BUILTINS.len()-1
 const CHUNK_ARGS: u64 = 1u64 << BUILTINS.len()
@@ -47,7 +47,9 @@ fn VM.host(mut m: VM, id: u64, base: u64, count: u64) -> V fails { Fault } {
         "next" | "pairs" | "ipairs" | "ipairsaux" | "pack" | "unpack" => m.table_host(id,base,count)?,
         "format" => { let s = m.format(base,count)?; intern(mut m.pool,s.clone()) },
         "byte" | "char" | "len" | "sub" | "reverse" | "rep" | "find" | "match" => m.string_host(id,base,count)?,
+        "require" => m.require_library(a)?,
         "collectgarbage" => m.collection(a)?,
+        "gmatch" => m.gmatch(base,count)?,
         "tostring" => { let s = render(m.pool,a); intern(mut m.pool,s) },
         "type" if count > 0 => intern(mut m.pool,lua_type(a)),
         "rawget" if count >= 2 => m.rawget(object(a)?,b)?,
@@ -145,6 +147,7 @@ fn init(mut p: Program, args: Vec<str>, offset: u64, jit: bool = false) -> VM fa
                 obj
             },
             "_G" => m.table(),
+            "debug" => m.library(["upvalueid","upvaluejoin"])?,
             "string" => m.string_library()?,
             "table" => m.library(["pack","unpack"])?,
             "_VERSION" => intern(mut m.pool,"Lua 5.4"),
@@ -268,4 +271,13 @@ fn VM.loaded(mut m: VM,mut p: Program,base: u64,count: u64) -> V needs { Native,
     m.frames[frame].locals[ENV_SLOT] = env
     m.frames[frame].active = false
     .Closure(body,frame.to_u32())
+}
+
+fn VM.require_library(m: VM,key: V) -> V fails { Fault } {
+    let .Text(id) = key else { fail Fault { message: "module name expected" } }
+    let name = m.pool.ids.keys_view()[id]
+    for i in 0..BUILTINS.len() {
+        if BUILTINS[i].0 == name && m.frames[0].locals[i] is .Obj(_) { return m.frames[0].locals[i] }
+    }
+    fail Fault { message: "module '$name' not found" }
 }

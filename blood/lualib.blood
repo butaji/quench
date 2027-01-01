@@ -120,8 +120,9 @@ fn VM.table_host(mut m: VM,id: u64,base: u64,count: u64) -> V fails { Fault } {
 
 fn lua_type(value: V) -> str {
     match value {
+        .Identity(_,_) | .NativeCell(_,_) => "userdata",
         .Nil => "nil", .Bool(_) => "boolean", .Num(_) | .Float(_) => "number",
-        .Text(_) => "string", .Obj(_) => "table", .Closure(_,_) | .Host(_) => "function",
+        .Text(_) => "string", .Obj(_) => "table", .Closure(_,_) | .Host(_) | .Matcher(_) => "function",
         _ => { assert false; "" }
     }
 }

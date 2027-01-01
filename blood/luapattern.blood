@@ -222,8 +222,8 @@ fn literal_find(mut stack: Vec<V>,s: [u8],p: [u8],start: u64) -> V {
     .Results(2)
 }
 
-fn lua_pattern(source: [u8]) -> LuaPattern {
-    let program = LuaPattern { anchored: source.len() > 0 && source[0] == '^' }
+fn lua_pattern(source: [u8],anchor: bool = true) -> LuaPattern {
+    let program = LuaPattern { anchored: anchor && source.len() > 0 && source[0] == '^' }
     // Lua diagnoses a malformed suffix only when its prefix has matched.
     if (try program.compile_pattern(source)) is .Err(err) { program.malformed = .Some(err.message.clone()) }
     program

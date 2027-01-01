@@ -1,0 +1,22 @@
+namespace quench
+
+test "weak key dependencies close transitively without retaining unreachable cycles" {
+    provide { Native, std.Unsafe } {
+        let src = "local e=setmetatable({},{__mode='k'}) local a,b,c={},{},{} e[a]={b} e[b]={c} e[c]={a} b=nil c=nil collectgarbage() print(e[e[e[a][1]][1]][1]==a) a=nil collectgarbage() print(next(e))"
+        for planned in [false,true] { assert evaluate(src,false,planned,planned)? == "true\nnil\n" }
+    }
+}
+
+test "weak values clear dense and named slots but keep strings and live objects" {
+    provide { Native, std.Unsafe } {
+        let src = "local w=setmetatable({},{__mode='kv'}) local k={} w[1]={} w.x={} w.foo=k w[k]={} w[3]='string' collectgarbage() print(w[1],w.x,w.foo==k,w[k],w[3])"
+        assert evaluate(src,false,true)? == "nil\tnil\ttrue\tnil\tstring\n"
+    }
+}
+
+test "joined cells stay live only as long as the receiving closure" {
+    provide { Native, std.Unsafe } {
+        let src = "local d=require'debug' local w=setmetatable({},{__mode='v'}) local function make(n) return function() return n end end local f,g=make(3),make(5) d.upvaluejoin(f,1,g,1) print(d.upvalueid(f,1)==d.upvalueid(g,1)) w[1]=f g=nil collectgarbage() print(f()) f=nil collectgarbage() print(w[1])"
+        for planned in [false,true] { assert evaluate(src,false,planned,planned)? == "true\n5\nnil\n" }
+    }
+}

@@ -17,7 +17,7 @@ fn Residual.bind(mut r: Residual,i: u64,expression: str) {
 
 fn location(s: Slot) -> str {
     if s.depth == 0 { return "m.frames[frame].locals[${s.index}]" }
-    "m.frames[m.scope(frame,$s)].locals[${s.index}]"
+    "m.read_slot(frame,$s)"
 }
 
 fn Residual.receiver(mut r: Residual,i: u64,obj: str,k: u64,method: bool) {
@@ -140,7 +140,7 @@ fn Residual.deliver(mut r: Residual,target: Sink,i: u64,next: u64) {
         },
         .Repeat(slot,to) => {
             r.flush()
-            r.source.push("m.frames[frame].locals[$slot] = v$i\nip = $to\n")
+            r.source.push("m.frames[frame].locals[$slot] = v$i\nm.back_edge()\nip = $to\n")
         },
         .Local(slot) => r.source.push("m.frames[frame].locals[$slot] = v$i\n"),
         .Stack => r.pending.push("v$i"),

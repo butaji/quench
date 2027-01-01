@@ -32,10 +32,11 @@ fn interpret(mut m: VM, mut p: Program, frame: u64, start: u64) -> V needs { Nat
             .Calc(kind) => m.binary_step(mut p,kind)?,
             .Ret => return m.pop(),
             .Jump(to) => {
+                if to < ip { m.back_edge() }
                 if to < ip && m.tier.enabled { m.tier.publish(p) }
                 ip = to
             },
-            .Unless(to) => { if m.test_top(false,false) { ip = to } },
+            .Unless(to) => { if m.test_top(false,false) { if to < ip { m.back_edge() }; ip = to } },
             .Short(b,to) => { if m.test_top(true,b) { ip = to } },
             .Call(n,target) => {
                 let value = call_value(mut m,mut p,n)?

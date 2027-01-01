@@ -68,6 +68,11 @@ fn Parser.resolve(mut r: Parser, name: str) -> Slot fails { Fault } {
             if i < BUILTINS.len() {
                 r.p.required |= 1u64 << i
                 if name == "getmetatable" { r.p.required |= 1u64 << r.string_slot }
+                if name == "require" {
+                    for j in 0..BUILTINS.len() {
+                        match BUILTINS[j].0 { "debug" | "string" | "math" | "table" | "io" => r.p.required |= 1u64 << j, _ => {} }
+                    }
+                }
             }
             return Slot { depth: r.level - r.names[i].level, index: r.names[i].index }
         }

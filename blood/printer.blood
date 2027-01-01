@@ -25,7 +25,7 @@ fn instruction(op: Op) -> str {
 }
 fn residual(op: Op, next: u64) -> str {
     match op {
-        .Jump(ip) => "ip = $ip\n",
+        .Jump(ip) => if ip < next { "m.back_edge()\nip = $ip\n" } else { "ip = $ip\n" },
         .Unless(ip) => "ip = if m.test_top(false,false) { $ip } else { $next }\n",
         .Short(b,ip) => "ip = if m.test_top(true,$b) { $ip } else { $next }\n",
         .Escape(to,n) => "return V.Escape($to,$n)\n",
@@ -136,6 +136,7 @@ fn print_main(p: Program) -> str {
     let s = "pub fn main() fails { Fault, std.sys.IoError } {\nprovide { std.sys.Host, std.Unsafe, Native } {\nlet p = Program { js: ${p.js}, required: ${p.required} }\n"
     for b in p.bodies {
         s.push("p.bodies.push(Body { start: ${b.start}, size: ${b.size}, params: ${b.params}, captures: ${b.captures} })\n")
+        for slot in b.upvalues { s.push("p.bodies[p.bodies.len()-1].upvalues.push($slot)\n") }
     }
     for c in p.chunks { s.push("p.chunks.push(Chunk { id: ${c.id}, result: ${literal(c.result)} })\n") }
     for values in p.strings.arrays {

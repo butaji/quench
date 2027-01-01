@@ -3,12 +3,12 @@ namespace quench
 // Each payload fits in one machine word. Body and handler indices are
 // bounded by program size, frame indices by activation.
 @derive(Copy, Eq, Show, Hash)
-enum V { Link(u64), Results(u64), Resume, Escape(u32,u32), Nil, Null, Bool(bool), Num(i64), Float(u64), Text(u64), Obj(u64), Closure(u32,u32), Host(u64) }
+enum V { Identity(u32,u32), NativeCell(u32,u32), Matcher(u64), Link(u64), Results(u64), Resume, Escape(u32,u32), Nil, Null, Bool(bool), Num(i64), Float(u64), Text(u64), Obj(u64), Closure(u32,u32), Host(u64) }
 
 @derive(Copy, Eq, Show)
 enum Binary { Add, Sub, Mul, Div, FloorDiv, Pow, Mod, Eq, Ne, StrictEq, StrictNe, Lt, Le, Gt, Ge, Cat, And, Or, Xor, Shr, Shl, Unsigned }
 
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, Hash)
 struct Slot { depth: u64, index: u64 }
 
 @derive(Copy, Show)
@@ -23,7 +23,7 @@ enum Op {
     Escape(u64,u64), Jump(u64), Unless(u64), Short(bool,u64), Range(Slot)
 }
 
-struct Body { dynamic: bool = false, start: u64, size: u64 = 0, params: u64 = 0, captures: bool = false }
+struct Body { outer: u64 = 0, upvalues: Vec<Slot> = [], dynamic: bool = false, start: u64, size: u64 = 0, params: u64 = 0, captures: bool = false }
 struct Chunk { id: u64, result: V }
 struct Program {
     chunks: Vec<Chunk> = [],

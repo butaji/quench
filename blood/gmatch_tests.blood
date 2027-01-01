@@ -1,0 +1,24 @@
+namespace quench
+
+test "Lua gmatch resumes capture lists independently across aliases and nested loops" {
+    provide { Native, std.Unsafe } {
+        let src = "local a=('k1 k2'):gmatch('(%a)(%d)') local b=string.gmatch('xy','.') local c=a print(c()) collectgarbage() print(b()) print(a()) print(b()) print(select('#',a()),select('#',c())) for x in ('ab'):gmatch('.') do for y in ('12'):gmatch('.') do print(x..y) end end"
+        for planned in [false,true] {
+            assert evaluate(src,false,planned,planned)? == "k\t1\nx\nk\t2\ny\n0\t0\na1\na2\nb1\nb2\n"
+        }
+    }
+}
+
+test "Lua gmatch handles empty matches, optional starts and a literal leading caret" {
+    provide { Native, std.Unsafe } {
+        let src = "for i in ('ab'):gmatch('()') do print(i) end for w in ('11 21 31'):gmatch('%d+',-4) do print(w) end print(select('#',('abc'):gmatch('%w*',4)()),select('#',('abc'):gmatch('%w*',5)())) print(('a^b'):gmatch('^.')())"
+        assert evaluate(src,false,true)? == "1\n2\n3\n1\n31\n1\t0\n^b\n"
+    }
+}
+
+test "Lua gmatch suppresses an empty match at the previous endpoint and defers pattern errors" {
+    provide { Native, std.Unsafe } {
+        let src = "local n=0 for w in ('aa bb'):gmatch('%w*') do n=n+1 end print(n) local bad=('x'):gmatch('[') local ok=pcall(bad) print(ok)"
+        assert evaluate(src,false,false)? == "2\nfalse\n"
+    }
+}

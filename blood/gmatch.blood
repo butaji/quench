@@ -1,0 +1,42 @@
+namespace quench
+
+enum Matcher { Running(Box<MatchCursor>), Done }
+
+struct MatchCursor {
+    text: std.bytes.Bytes, pattern: LuaPattern, start: u64, after_match: bool = false
+}
+
+fn VM.gmatch(mut m: VM,base: u64,count: u64) -> V fails { Fault } {
+    if count < 2 { fail Fault { message: "expected string and pattern" } }
+    let subject = m.string_id(m.stack[base])?
+    let source = m.string_id(m.stack[base+1])?
+    let offset = if count > 2 && m.stack[base+2] != .Nil { m.lua_integer(m.stack[base+2])? } else { 1 }
+    let length = m.pool.byte_length(subject)
+    let start = lua_offset(length,offset)
+    let index = m.matchers.len()
+    if start > length { m.matchers.push(.Done) }
+    else {
+        let text = lua_decode(m.pool.ids.keys_view()[subject])
+        // Unlike find and match, gmatch treats a leading caret as a literal.
+        let pattern = lua_pattern(lua_decode(m.pool.ids.keys_view()[source]),false)
+        m.matchers.push(.Running(Box.new(MatchCursor { text: move text,pattern: move pattern,start })))
+    }
+    .Matcher(index)
+}
+
+fn MatchCursor.advance(mut state: MatchCursor,mut m: VM) -> V fails { Fault } {
+    let hit = state.pattern.search(state.text,state.start,state.after_match)?
+    let .Some((lo,hi)) = hit else { return .Results(0) }
+    state.start = hi
+    state.after_match = true
+    .Results(m.push_match(state.text,state.pattern,lo,hi,false)?)
+}
+
+fn VM.match_next(mut m: VM,index: u64) -> V fails { Fault } {
+    let .Running(cell) = std.mem.replace<Matcher>(mut m.matchers[index],.Done) else { return .Results(0) }
+    let state = cell.view_of_mut()
+    let result = try state[0].advance(mut m)
+    if result is .Ok(.Results(0)) { return .Results(0) }
+    m.matchers[index] = .Running(move cell)
+    match result { .Ok(value) => value, .Err(err) => fail err.clone() }
+}

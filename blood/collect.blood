@@ -1,14 +1,17 @@
 namespace quench
 
 struct Live {
+    weak: Vec<WeakEntry> = [], functions: Map<V,bool> = Map.new<V,bool>(), track_functions: bool = false,
     tables: Vec<bool>, frames: Vec<bool>, pending: Vec<V> = [], expanded: u64 = 0
 }
 
 fn Live.mark(mut live: Live, v: V) {
     match v {
+        .Matcher(_) => live.functions.insert(v,true),
         .Link(i) => live.mark(.Closure(0,i.to_u32())),
         .Obj(i) if !live.tables[i] => { live.tables[i] = true; live.pending.push(v) },
-        .Closure(_,frame) => {
+        .Closure(body,frame) => {
+            if body != 0 && live.track_functions { live.functions.insert(v,true) }
             let i = frame.to_u64()
             if !live.frames[i] { live.frames[i] = true; live.pending.push(v) }
         },
@@ -24,6 +27,10 @@ fn Live.trace(mut live: Live, m: VM) {
     for i in 0..m.frames.len() {
         if m.frames[i].active { live.mark(.Closure(0,i.to_u32())) }
     }
+    live.converge(m)
+}
+
+fn Live.drain(mut live: Live,m: VM) {
     while (try live.pending.pop()) is .Ok(v) {
         if v is .Obj(i) {
             match m.heap.cell(i) {
@@ -34,7 +41,10 @@ fn Live.trace(mut live: Live, m: VM) {
             live.expanded += 1
             let row = m.heap.at(i)
             if row[0].header.kind() is .Callable(f) { live.mark(f) }
-            if row[0].header.kind() is .Meta(id) { live.mark(.Obj(id)) }
+            if row[0].header.kind() is .Meta(id) {
+                live.mark(.Obj(id))
+                if live.weak_table(m,i,id) { continue }
+            }
             if row[0].header.kind() is .Plain(parent) { live.mark(parent) }
             match row[0].values {
                 .Inline(a,b) => { live.mark(a); live.mark(b) },
@@ -61,7 +71,7 @@ fn Live.trace(mut live: Live, m: VM) {
 }
 
 fn VM.reachable(m: VM) -> Live {
-    let live = Live { tables: Vec.filled<bool>(m.heap.size,false),
+    let live = Live { track_functions: !m.joins.is_empty() || m.mode_key != .Nil, tables: Vec.filled<bool>(m.heap.size,false),
                       frames: Vec.filled<bool>(m.frames.len(),false) }
     live.trace(m)
     live
@@ -76,6 +86,11 @@ fn VM.collect_if_needed(mut m: VM) {
 
 fn VM.collect(mut m: VM) {
     let live = m.reachable()
+    m.clear_weak(live)
+    for i in 0..m.matchers.len() {
+        if live.functions.lookup(.Matcher(i)).is_none() { m.matchers[i] = .Done }
+    }
+    if m.string_limit != std.u64.MAX { m.string_limit = m.pool.ids.len()+64 }
     m.heap.sweep(live.tables)
     m.vacant.clear()
     for i in 0..m.frames.len() {

@@ -10,7 +10,7 @@ fn Parser.function(mut r: Parser, method: bool) fails { Fault } {
     let skip = r.p.code.len()
     r.emit(.Jump(0))
     r.body = r.p.bodies.len()
-    r.p.bodies.push(Body { start: skip+1 })
+    r.p.bodies.push(Body { start: skip+1,outer })
     r.level += 1
     r.need("(")?
     if r.p.js { let _ = r.bind("this") }

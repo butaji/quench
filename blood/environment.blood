@@ -28,15 +28,15 @@ fn Parser.environment_slot(mut r: Parser) -> Slot {
 
 fn Parser.reference(mut r: Parser,name: str) fails { Fault } {
     if r.environment && name == "_ENV" {
-        r.emit(.Load(r.environment_slot()))
+        let env = r.environment_slot(); r.read_binding(env)
         return
     }
     let s = r.resolve(name)?
     if r.environment && s.depth == r.level && (s.index < BUILTINS.len() || r.globals.lookup(name) == .Some(s.index)) {
-        r.emit(.Load(r.environment_slot()))
+        let env = r.environment_slot(); r.read_binding(env)
         r.key(name)
         r.emit(.Get)
-    } else { r.emit(.Load(s)) }
+    } else { r.read_binding(s) }
 }
 
 // Literal chunks are ordinary variadic bodies. Compile them with only the
@@ -118,4 +118,21 @@ fn Program.bindings(mut p: Program,start: u64) {
             _ => {}
         }
     }
+}
+
+// Lua numbers upvalues in lexical order of first use, including those
+// forwarded through enclosing functions that never read them directly.
+fn Parser.read_binding(mut r: Parser,s: Slot) {
+    if !r.p.js {
+        let body = r.body
+        let depth = s.depth
+        while depth > 0 {
+            let slot = Slot { depth,index: s.index }
+            if r.p.bodies[body].upvalues.contains(slot) { break }
+            r.p.bodies[body].upvalues.push(slot)
+            body = r.p.bodies[body].outer
+            depth -= 1
+        }
+    }
+    r.emit(.Load(s))
 }

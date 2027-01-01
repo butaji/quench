@@ -105,6 +105,7 @@ fn VM.deliver(mut m: VM,frame: u64,target: Sink,value: V,next: u64) -> u64 {
         },
         .Repeat(slot,to) => {
             m.frames[frame].locals[slot.to_u64()] = value
+            m.back_edge()
             return to.to_u64()
         },
         .Local(slot) => m.frames[frame].locals[slot] = value,

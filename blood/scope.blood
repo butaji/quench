@@ -21,6 +21,10 @@ fn VM.set_meta(mut m: VM,value: V,meta: V) -> V fails { Fault } {
     let id = object(value)?
     if m.metamethod(value,"__metatable") != .Nil { fail Fault { message: "cannot change a protected metatable" } }
     if m.index_key == .Nil { m.index_key = intern(mut m.pool,"__index") }
+    if m.mode_key == .Nil { m.mode_key = intern(mut m.pool,"__mode") }
+    if meta is .Obj(table) && m.field(table,m.mode_key).is_some() {
+        m.string_limit = m.pool.ids.len()+64
+    }
     let kind = if meta == .Nil { Behavior.Default } else { Behavior.Meta(object(meta)?) }
     let row = m.heap.slot(id)
     row[0].header.change(kind)
