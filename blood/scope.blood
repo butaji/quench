@@ -73,7 +73,7 @@ fn VM.invoke_close(mut m: VM,mut p: Program,obj: V,cause: V) needs { Native, std
 // Lua raw operations and constructor initialization bypass these events.
 // A table handler redirects the receiver; a function gets the receiver
 // at that point in the chain, including the original key and value.
-fn VM.index(mut m: VM,mut p: Program,receiver: V,key: V,known: bool = false,prior: V = .Nil)
+fn VM.index(mut m: VM,mut p: Program,receiver: V,key: V,known: bool = false,prior: V = .Nil,suspend: bool = false)
     -> V needs { Native, std.Unsafe } fails { Fault } {
     // Lua consults __index only on a miss. A hit needs no behavior,
     // prototype or callback checks, even for tables with metatables.
@@ -81,7 +81,7 @@ fn VM.index(mut m: VM,mut p: Program,receiver: V,key: V,known: bool = false,prio
         let own = if known && key is .Text(k) { m.name_at(i,k) ?? .Nil }
                   else { m.rawget(i,key)? }
         if own != .Nil || !(m.heap.kind(i) is .Meta(_)) { return own }
-        return m.index_event(mut p,receiver,key,.None,prior)?
+        return m.index_event(mut p,receiver,key,.None,prior,suspend)?
     }
     if known && key is .Text(k) { return m.named(receiver,k)? }
     m.get(receiver,key)?
@@ -89,13 +89,19 @@ fn VM.index(mut m: VM,mut p: Program,receiver: V,key: V,known: bool = false,prio
 
 fn VM.assign_key(mut m: VM,mut p: Program,receiver: V,key: V,value: V,known: bool = false)
     needs { Native, std.Unsafe } fails { Fault } {
-    if !m.js && receiver is .Obj(i) && m.heap.kind(i) is .Meta(_) {
-        let _ = m.index_event(mut p,receiver,key,.Some(value))?
-    } else if known && key is .Text(k) { m.store_name(object(receiver)?,k,value) }
-    else { m.set(receiver,key,value)? }
+    let _ = m.write_key(mut p,receiver,key,value,known,false)?
 }
 
-fn VM.index_event(mut m: VM,mut p: Program,receiver: V,key: V,write: Option<V>,prior: V = .Nil)
+fn VM.write_key(mut m: VM,mut p: Program,receiver: V,key: V,value: V,known: bool,suspend: bool)
+    -> V needs { Native, std.Unsafe } fails { Fault } {
+    if !m.js && receiver is .Obj(i) && m.heap.kind(i) is .Meta(_) {
+        return m.index_event(mut p,receiver,key,.Some(value),.Nil,suspend)?
+    } else if known && key is .Text(k) { m.store_name(object(receiver)?,k,value) }
+    else { m.set(receiver,key,value)? }
+    .Nil
+}
+
+fn VM.index_event(mut m: VM,mut p: Program,receiver: V,key: V,write: Option<V>,prior: V,suspend: bool)
     -> V needs { Native, std.Unsafe } fails { Fault } {
     let target = receiver
     let name = if write.is_some() { "__newindex" } else { "__index" }
@@ -115,13 +121,15 @@ fn VM.index_event(mut m: VM,mut p: Program,receiver: V,key: V,write: Option<V>,p
             // property path virtual, even through a table-valued __index.
             let base = m.stack.len()
             if prior != .Nil { m.stack.push(prior) }
-            if receiver != target { m.stack.push(receiver) }
+            if suspend || receiver != target { m.stack.push(receiver) }
             m.stack.push(method)
             m.stack.push(target)
             m.stack.push(key)
             if write is .Some(value) { m.stack.push(value) }
+            let count: u64 = if write.is_some() { 3 } else { 2 }
+            if suspend { return .Request(count) }
             m.protected_depth += 1
-            let result = try call_value(mut m,mut p,if write.is_some() { 3 } else { 2 })
+            let result = try call_value(mut m,mut p,count)
             m.protected_depth -= 1
             if result.is_ok() { m.stack.truncate(base) }
             if result is .Err(e) { fail e.clone() }
@@ -130,4 +138,42 @@ fn VM.index_event(mut m: VM,mut p: Program,receiver: V,key: V,write: Option<V>,p
         target = method
     }
     fail Fault { message: "'$name' chain too long; possible loop" }
+}
+
+fn Gap.has_member(g: Gap) -> bool { g.left is .Member(_,_) || g.right is .Member(_,_) }
+
+fn Op.accesses(op: Op) -> bool {
+    op is .Named(_,_) | .Bound(_,_) | .ReadInto(_,_,_) | .Field(_,_) | .Put(_,_) | .Get | .Method | .Set
+}
+
+// The original receiver is the last root below a suspended callback.
+// A colon call needs it even if a different table supplied the method.
+fn VM.finish_access(mut m: VM,frame: u64,sink: Sink,method: bool,receiver: V,value: V) {
+    let _ = m.deliver(frame,sink,value,0)
+    if method { m.stack.push(receiver) }
+}
+
+fn VM.access(mut m: VM,mut p: Program,frame: u64,op: Op,next: u64)
+    -> V needs { Native, std.Unsafe } fails { Fault } {
+    let suspend = next != 0 && m.scheduled == frame
+    let method = op is .Method | .Bound(_,_) | .Field(_,true)
+    let write = op is .Put(_,_) | .Set
+    let value = if write { m.pop() } else { V.Nil }
+    let key = match op {
+        .ReadInto(_,k,_) | .Named(_,k) | .Bound(_,k) | .Field(k,_) | .Put(k,_) => V.Text(k),
+        _ => m.pop()
+    }
+    let receiver = match op {
+        .ReadInto(s,_,_) | .Named(s,_) | .Bound(s,_) => m.read_slot(frame,s),
+        .Put(_,.Receiver) => m.stack[m.stack.len()-1],
+        _ => m.pop()
+    }
+    if op is .Put(_,.Value) { m.stack.push(value) }
+    let sink = if op is .ReadInto(_,_,dest) { Sink.Local(dest) } else if write { Sink.Ignore } else { Sink.Stack }
+    let known = !(op is .Get | .Method | .Set)
+    let result = if write { m.write_key(mut p,receiver,key,value,known,suspend)? }
+                 else { m.index(mut p,receiver,key,known,.Nil,suspend)? }
+    if result is .Request(n) { return m.request(frame,next,n,.Property(sink,method)) }
+    m.finish_access(frame,sink,method,receiver,result)
+    .Resume
 }

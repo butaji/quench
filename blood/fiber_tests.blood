@@ -67,3 +67,25 @@ test "only escaped bodies need suspension entries" {
     let loaded = compile("local f=load('return 1') print(f())",false)?
     assert print_run(loaded).contains("m.request(")
 }
+
+test "yielding property methods retain self through redirect and tail calls" {
+    provide { Native, std.Unsafe } {
+        let src = "local proxy=setmetatable({}, {__index=function(_,k) coroutine.yield(k) return function(self,n) return self.x+n end end}) local co=coroutine.wrap(function() return setmetatable({x=40},{__index=proxy}):add(2) end) print(co()) collectgarbage() print(co())"
+        check_fiber(src,"add\n42\n")?
+    }
+}
+
+test "scheduled members resume forwarded expressions and writes without replay" {
+    provide { Native, std.Unsafe } {
+        let src = "local n=0 local t=setmetatable({}, {__index=function(_,k) n=n+1 return coroutine.yield(k) end,__newindex=function(a,k,v) coroutine.yield(k,v) rawset(a,k,v) end}) local co=coroutine.wrap(function(x) t.v=1+x+t.a+t.b return t.v,n end) print(co(2)) print(co(3)) collectgarbage() print(co(4)) print(co())"
+        check_fiber(src,"a\nb\nv\t10\n10\t2\n")?
+        assert print_run(compile(src,false)?).contains("m.access(")
+    }
+}
+
+test "loaded environment callbacks suspend at each access under pcall" {
+    provide { Native, std.Unsafe } {
+        let src = "local e=setmetatable({}, {__index=function(_,k) coroutine.yield(k) error(17) end,__newindex=function(_,k,v) coroutine.yield(k,v) end}) local f=assert(load('x=5 return y',nil,'t',e)) local co=coroutine.wrap(function() return pcall(f) end) print(co()) collectgarbage() print(co()) print(co())"
+        check_fiber(src,"x\t5\ny\nfalse\t17\n")?
+    }
+}

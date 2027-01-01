@@ -14,6 +14,8 @@ fn instruction(op: Op) -> str {
         .Site(site) => "Op.Site($site)",
         .Vararg(i) => "Op.Vararg($i)", .Spread(i) => "Op.Spread($i)",
         .Global(i) => "Op.Global($i)", .Publish(i) => "Op.Publish($i)", .Post(b) => "Op.Post($b)",
+        .ReadInto(s,k,d) => "Op.ReadInto($s,$k,$d)", .Named(s,k) => "Op.Named($s,$k)",
+        .Bound(s,k) => "Op.Bound($s,$k)", .Field(k,m) => "Op.Field($k,$m)",
         .Put(k,keep) => "Op.Put($k,$keep)",
         .Regex(i) => "Op.Regex($i)",
         .Literal(i) => "Op.Literal($i)",
@@ -43,7 +45,7 @@ fn residual(op: Op, next: u64) -> str {
         .Ret => "return m.pop()\n",
         .Many(n,wanted) => "many_call(mut m,mut p,$n,$wanted)?\n",
         .ReturnMany(n) => "return V.Results(m.width($n))\n",
-        _ => "m.step(mut p,${instruction(op)},frame)?\n"
+        _ => "let _ = m.step(mut p,${instruction(op)},frame)?\n"
     }
 }
 // Blood resolves local bindings recursively. Bound the number of producers
@@ -60,7 +62,10 @@ fn Program.resume_sites(p: Program,mut starts: Vec<Entry>,functions: Vec<bool>) 
     let nested_end: u64 = 0
     for i in 0..p.code.len() {
         if functions[i+1] && p.code[i] is .Jump(stop) && stop > nested_end { nested_end = stop }
-        if (root || i < nested_end) && p.code[i] is .Call(_,_) | .Many(_,_) { starts[i+1] = .Resume }
+        if root || i < nested_end {
+            let op = p.original(i)
+            if op.accesses() || op is .Call(_,_) | .Many(_,_) { starts[i+1] = .Resume }
+        }
     }
 }
 
@@ -109,11 +114,14 @@ fn print_body(p: Program,b: Body,starts: Vec<Entry>,functions: Vec<bool>,mut dis
         let op = p.original(i)
         if starts[i+1] == .Resume {
             dispatcher_entry(mut dispatch,i+1,start)
-            r.pause(op,i+1)
+            if !op.accesses() { r.pause(op,i+1) }
         }
         if op is .Protect(_,_) | .Attempt(_) | .Finally(_,_) { dispatcher_entry(mut dispatch,i+1,start) }
         if op is .Finally(clean,_) { dispatcher_entry(mut dispatch,clean,start) }
-        if plan is .Some(.Initial(initial,target)) && starts[i+1] == .Interior {
+        if starts[i+1] == .Resume && op.accesses() {
+            r.flush()
+            r.source.push("let event = m.access(mut p,frame,${instruction(op)},${i+1})?\nif event is .Request(_) { return event }\n")
+        } else if plan is .Some(.Initial(initial,target)) && starts[i+1] == .Interior {
             let first = evidence_source(initial,"V.Nil")
             r.source.push("let v$i = $first\n")
             r.deliver(target,i,i+2)

@@ -55,7 +55,10 @@ fn interpret(mut m: VM, mut p: Program, frame: u64, start: u64) -> V needs { Nat
                 many_call(mut m,mut p,n,wanted)?
             },
             .ReturnMany(n) => return .Results(m.width(n)),
-            _ => m.step(mut p,op,frame)?
+            _ => {
+                let result = m.step(mut p,op,frame,ip)?
+                if result is .Request(_) { return result }
+            }
         }
     }
     .Nil

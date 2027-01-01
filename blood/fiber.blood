@@ -4,7 +4,7 @@ namespace quench
 enum FiberState { New, Running, Suspended, Dead }
 
 @derive(Copy,Show)
-enum ReturnMode { One(Sink), Many(u64), Scope(u64), Protected(bool) }
+enum ReturnMode { One(Sink), Property(Sink,bool), Many(u64), Scope(u64), Protected(bool) }
 
 @derive(Copy,Show)
 struct ReturnPoint { frame: u64, ip: u64, base: u64, mode: ReturnMode }
@@ -203,6 +203,11 @@ fn VM.fiber_return(mut m: VM,mut p: Program,point: ReturnPoint,value: V)
         .One(sink) => {
             let v = m.accept_one(point.base,value)
             next = m.deliver(point.frame,sink,v,next)
+        },
+        .Property(sink,method) => {
+            let v = m.accept_one(point.base,value)
+            let receiver = m.pop()
+            m.finish_access(point.frame,sink,method,receiver,v)
         },
         .Many(n) => m.accept_many(point.base,n,value),
         .Scope(slot) => {

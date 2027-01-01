@@ -78,6 +78,7 @@ fn VM.trace(mut m: VM,mut p: Program,frame: u64,ip: u64,trace: Trace) -> Option<
         return .Some(m.deliver(frame,target,.Num(n),ip+target.width(expr)))
     }
     let d = expr.definition()
+    if m.scheduled == frame && d.gap.has_member() { return .None }
     let left = m.input(mut p,frame,d.gap.left,.Nil)?
     let right = m.input(mut p,frame,d.gap.right,left)?
     let live = d.gap.live()
@@ -98,6 +99,7 @@ fn VM.forward(mut m: VM,mut p: Program,frame: u64,start: u64,first: V)
     while ip < p.code.len() && p.code[ip] is .Planned(id,.Previous) {
         let .Value(expr,target) = p.traces[id].plan else { break }
         let d = expr.definition()
+        if m.scheduled == frame && d.gap.has_member() { break }
         let right = m.input(mut p,frame,d.gap.right,value)?
         value = m.compute(mut p,expr,d.operation,false,value,right)?
         ip += target.width(expr)
