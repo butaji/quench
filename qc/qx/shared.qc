@@ -83,7 +83,7 @@
       (if (< n (made))
         (let (f (fn n))
           (if (or (fn-rows f) (entry-needed n)) (keep-rec n))
-          (mark (+ n 1) (if (asks-form? f) (do (store2 p 0 n) (+ p 2)) p)))
+          (mark (+ n 1) (if (or (asks-form? f) (& (load4 f 32) HOLDS-FORM)) (do (store2 p 0 n) (+ p 2)) p)))
         (do (store2 p 0 0) (take (- (+ p 2) start)))))
     (store8 HOLE 0 (fn FIRST-OWN))
     (rec go (i 0)

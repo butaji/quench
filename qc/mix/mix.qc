@@ -711,6 +711,7 @@
 (def (form-table) (let (offset (load8 (fn 0) 32)) (if offset (+ (table) offset) 0)))
 ;; Rows that a bound program may open later name the forms. 1: this walk opens them, and nothing else, for machine code.
 (room OPENING 8)
+(room HELD-FORM 8)        ; HOLDS-FORM if one that asks for the form was opened in this walk
 ;; The form that s says for certain, or 0.
 (def (certain s) (if (or (& s 1) (>= s SOME-FORM)) 0 (+ (/ (- SOME-FORM s) 2) (- FIRST-OWN 1))))
 ;; PLAINER: what does the same as function n, but gets the numbers that it always gets as they are, or 0. Its facts say which. A call that knows whom it
@@ -2244,7 +2245,7 @@
         facts (if entered 1 (or (not (fn-facts f)) (and seldom (not (load8 t 40)))) 0 (call-facts t i r f)) static (= facts 2) needed (load8 NEEDED 0) must (and (load8 t 48) (some-argument t i r tells 0)) previous (if entered 0 (on-the-way t f)))
     (if (and last (= f (act-fn t)) (load8 t 32)) (do (self-again t i r) 0)
       (or (not (fn-rows f)) (not (fn-facts f)) (leaves t g 2) seldom
-          (and (not entered) (not (load8 BOUND 0)) (if (load8 OPENING 0) (not (or (part? g) (& (load4 f 32) ASKS))) (part? g)))
+          (and (not entered) (not (load8 BOUND 0)) (if (load8 OPENING 0) (not (or (part? g) (and (& (load4 f 32) ASKS) (or (not (& (load4 f 32) ASKS-FORM)) (& (fn-notes (act-fn (root t))) FAMILY) (& (load4 (act-fn (root t)) 32) ASKS-FORM))))) (part? g)))
           (and (not static) (not needed) (= (load8 (closed-at key) 0) key))
           (and previous (not needed) (not (if static (and (arity r) (advances previous (argument t i 0))) (some-argument t i r another? previous))))
           (and (not entered) (& (fn-notes f) OWNS) (or (& (load4 f 32) FRAMES) (& (fn-notes (act-fn (root t))) LASTS)))
@@ -2272,7 +2273,8 @@
           (store8 inner 16 target)
           (if (and entered (not outer)) (store8 ENTERED 0 (+ before MOST-ROWS)))
           (enter inner)
-          (if (and (load8 OPENING 0) (not (part? g)) (> (- (rows) before) ROWS-ANSWERED)) (store8 TOO-MANY 0 1))
+          (if (and (load8 OPENING 0) (not (part? g)))
+            (do (if (& (load4 f 32) ASKS-FORM) (store8 HELD-FORM 0 HOLDS-FORM)) (if (> (- (rows) before) ROWS-ANSWERED) (store8 TOO-MANY 0 1))))
           (store8 LIMIT 0 limit)
           (if entered (store8 ENTERED 0 outer))
           (if (= facts 1) (store8 WORK 0 (min (load8 WORK 0) (+ work 1))))

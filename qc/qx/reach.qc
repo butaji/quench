@@ -85,7 +85,7 @@
     (copy8 (+ b 16) src (>> bytes 3)) (store8 b 0 (- (fn-code f) (code-entry b))) (store8 b 8 0) b))
 (closed (visit-code n fresh)
     (let (f (fn n)
-          b (if (load4 f 44) (saved-block f)
+          b (if (load4 f 44) (if (and (load8 RULES 0) (not (fn-rows f)) (& (load4 f 32) ASKS)) (wrong "code of another form in a finished program\n") (saved-block f))
                 (and (< fresh (block-end)) (= (+ (load8 fresh 0) (code-entry fresh)) (fn-code f))) fresh (wrong "code without a block\n"))
           new (= (load8 b 8) 0))
       (if new (do (store8 b 8 1) (store2 (+ SEEN-BLOCKS (* 2 (load8 SEEN-COUNT 0))) 0 n) (store8 SEEN-COUNT 0 (+ (load8 SEEN-COUNT 0) 1))))

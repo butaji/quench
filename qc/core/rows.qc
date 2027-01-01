@@ -141,6 +141,9 @@
 ;; Of functions in QC, also of those that are shipped without rows: whatever it changes, no object that was there gets another layout.
 (def KEEPS-LAYOUTS CATCHES)
 (def ENDS-TOLD INWARD)
+;; Of steps of the interpreter: code opened at print holds the answer of a question for the form, and there are no rows to make it again. None gets into a
+;; finished program, which has a form of its own.
+(def HOLDS-FORM HAS-LOOP)
 ;; Of functions in QC, in a program of two languages: only the second one asks for it.
 (def OF-OTHER SELFLESS)
 ;; The first of its `family`: the one in front of it is no kin.
