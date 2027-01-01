@@ -317,9 +317,14 @@
 (rare (code-away) (let (far (load8 (fn 1) 48) usual (load4 (fn 1) 60)) (sys 28 (- far usual) (+ usual (load4 (fn 1) 56)) 4)))
 ;; Beside a small heap the compiler's own pages are much, so they go as soon as it is done. Beside a large one reading them again costs more than they take.
 (rare (compiler-away) (if (<= (- (load8 HEAP 8) (load8 HEAP 96)) WHOLE-FROM) (sys 28 (load8 (fn 1) 48) (load4 (fn 1) 56) 4) 0))
+;; What the parser, mix and the printer wrote for themselves (core/write.qc, TURNS) is read by nobody once they are done. Beside a large heap it goes back then.
+(def (turn-away from size) (sys 28 from size 4))
+(rare (turns-away)
+  (let (own (& (+ OWN (load8 OWN-AT 0) PAGE -1) (- 0 PAGE)))
+    (do (turn-away own (- (+ OWN WORK-SIZE) own)) (turn-away TURNS-2 (+ ARG-BYTES (<< 1 28))) (turn-away TURNS-3 (<< 1 27)))))
 ;; Linux reads what lies up to 64 KB around a page that is read too, but no further than a mapping goes, and a run needs little of each place. So every second part of
-;; BY bytes stays out of a core dump: then each is a mapping of its own. Each call takes time: single pages are for runs that compile nothing,
-;; and those leave the compiler's code as it is: they read little of it, all at once.
+;; BY bytes stays out of a core dump: then each is a mapping of its own. Each call takes time: single pages are for runs that compile nothing.
+;; The library lies beside the compiler: in one piece each function of it that a run uses would bring 64 KB.
 ;; The second record says where an open program's rows and the apart code lie, and how long that and the code of a usual run before it are (qx/image.qc).
 (def (mapped-by from end by) (rec go (p (pointer (& from (- 0 by)))) (if (< p end) (do (sys 28 p by 16) (go (+ p (* 2 by)))))))
 (def WHOLE-FROM (<< 1 18))   ; a heap of so much is used up whole: then the system may give it in large pieces
@@ -327,7 +332,7 @@
   (let (rows (load8 (fn 1) 40) far (load8 (fn 1) 48) near (- far (load4 (fn 1) 60)) by (if compiles (<< 1 14) PAGE))
     (if rows
       (do (small-pieces 1) (mapped-by near far by) (code-away) (mapped-by (fn FIRST-OWN) (fn (made)) by)
-          (if compiles (mapped-by far (load8 (fn 1) 16) by))))))
+          (mapped-by far (load8 (fn 1) 16) (<< 1 14))))))
 ;; The rows are parted when the first function gets hot: many runs end before.
 (rare (rows-parted)
   (let (rows (load8 (fn 1) 40) far (load8 (fn 1) 48))

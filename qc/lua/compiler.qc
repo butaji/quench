@@ -126,9 +126,10 @@
 ;; What the shapes say of v, which slot p of a table of layout l holds; where nil is among them only once v is known to be another: PAST is 8 then.
 (closed (typed-slot v l p past)
   (let (ty (if (or (not l) (own? (val l)) (= p 0) (> p SHAPED)) ANY-SHAPE (& (slot-type (val l) p) (^ past -1))))
-    (if (or (= ty 1) (= ty 2) (= ty 4) (= ty 10) (= ty 12))
+    (if (or (= ty 1) (= ty 2) (= ty 3) (= ty 4) (= ty 10) (= ty 12))
       (do (sealed! (val l))
           (if (= ty 1) (being! v (of-form num-val))
+            (= ty 3) (being! v SOME-FORM)
             (or (= ty 2) (= ty 10)) (do (narrow v AT-HAND (if (= ty 2) -1 0)) v)
             (do (narrow v (if (= ty 4) 1 0) BELOW-TAG) (being! v K-TABLE))))
       -1)))
@@ -399,6 +400,7 @@
 (def (in-part? p from) (u< (- p (load8 HEAP from)) (- (load8 HEAP (if (= from 96) 0 (+ from 8))) (load8 HEAP from))))
 (def (at-hand-now? p) (and (= (& p 7) 0) (or (u< (- p (load8 FRAME-AT 0)) 512) (in-part? p 56) (in-part? p 96) (in-part? p 72))))
 (def (examples-in at) (do (store8 FRAME-AT 0 at) (store8 EXAMPLES 0 at-hand-now?)))
+(def (compiled-away) (do (compiler-away) (if (> (- (load8 HEAP 8) (load8 HEAP 96)) WHOLE-FROM) (turns-away))))
 (apart (compile-live n at)
   (if at (do (copy8 (+ GIVEN-EXAMPLES 8) at 7) (examples-in (int at))))
   (numbered-room) (store2 (next-version n) 0 0)
@@ -431,7 +433,7 @@
     (if (< (publish from (- (code-close) from)) 0) (wrong "cannot publish machine code"))
     ;; Who called the old body without a guard had proven what it asked, and what is asked only gets less.
     (if body (do (sent-on body (fn-code (fn (alias-of n)))) (if (!= door body) (sent-on door (fn-code (fn n))))))
-    (compiler-away)))
+    (compiled-away)))
 (def (came-near n) (let (p (prof n) hits (+ (load4 p NEAR-HITS) 1)) (do (store4 p NEAR-HITS hits) (if (= hits (ripe-at n)) (compile-live n (pointer 0))))))
 ;; Mix follows the frozen list of live registers. Its low two bits tell how to recover each value.
 (closed (entry-slots f loop-row ext live)
@@ -510,7 +512,7 @@
         (if (< b end) (do (link b 0) (go (block-behind b) end))))
       (store8 kept 8 code) (store8 kept 0 (load8 OSR-KEPT 0)) (store8 OSR-KEPT 0 kept)
       (if (< (publish from (- (code-close) from)) 0) (wrong "cannot publish machine code"))
-      (compiler-away) code)))
+      (compiled-away) code)))
 ;; A loop within others is made with them, once: its code begins at the head of the outermost one.
 (def (outermost f i) (rec go (k 0) (let (r (row-at (fn-rows f) k)) (if (or (= k i) (and (= (row-op r) O-LOOP) (> (row-place r) i))) k (go (+ k (row-width r)))))))
 ;; What the rows that go back to the head of a loop say from now on.

@@ -36,8 +36,7 @@
           head-bytes (+ 64 (* 56 (+ (load2 HEAD 56) 5))))   ; the names of all segments
       (store8 FREE-FROM 0 (if open from (+ memory PAGE table-bytes))) (store8 FREE-START 0 FREE-LINES)
       (if (not open)
-        ;; The second record says where the code lies that the system may have back (rt/heap.qc): nothing else goes there.
-        (do (store8 (+ shared FN) 0 1) (lines-freed shared head-bytes table-bytes) (all-placed shared memory gap after start end)))
+        (do (lines-freed shared head-bytes table-bytes) (all-placed shared memory gap after start end)))
       ;; CODE STANDS APART: it can't be written, and what can be written never runs. The page where a finished program's data ends holds its first code
       ;; too, but in memory it is there twice, at two addresses.
       (let (data (- (load8 FREE-FROM 0) from) code (+ (load8 FREE-FROM 0) (if open 0 PAGE)) entry (do (store8 FREE-FROM 0 code) (holes-left) (place-code) (load8 START-AT 0)))

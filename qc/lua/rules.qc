@@ -505,7 +505,7 @@
 (def (set-index-named (t val) (k val) (w val) known) val
   (if (as-number? known) (do (number-put t known w) w)
     (let (v (at-hand w))
-      (do (if (and (> known 0) (or (= (facts-say F-EQ-OR-META k t) 0) (no-meta? t) (loadv (slot-at t known) 0)))
+      (do (if (and (> known 0) (or JS (= (facts-say F-EQ-OR-META k t) 0) (no-meta? t) (loadv (slot-at t known) 0)))
             (put-slot t known v)
             (set-field t k v))
           v))))
