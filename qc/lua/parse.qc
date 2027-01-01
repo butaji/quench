@@ -150,6 +150,8 @@
             (copy8 (- r ROW) r 1) (go (+ i 1))))))
   (if (and (> (g F-FIRST) at) (!= (g F-FIRST) HIGHEST)) (s F-FIRST (- (g F-FIRST) 1)))
   (s ROW-TOP (- (g ROW-TOP) 1)))
+;; What one of two ways leaves in D is no such copy: on the other way something else stands there.
+(def (single-of-way d) (do (single d) (store4 (copy-note d) 0 0)))
 (def UNARY 12)
 ;; What `and` and `or` do, and the signs that write to what stands on their left.
 (def EACH-OF 1) (def ONE-OF 2)
@@ -247,7 +249,7 @@
     w))
 (closed (choice-made w)
   (let (d (load8 w C-TO) test (load8 w C-TEST) truths (or test (and (load8 w C-RAW) (= (e-kind) X-TRUTH))))
-    (if truths (do (if (not (load8 w C-OWN)) (store2 (row-of (load8 w C-COPY)) 0 O-MOVE)) (settle (truth) d)) (single d))
+    (if truths (do (if (not (load8 w C-OWN)) (store2 (row-of (load8 w C-COPY)) 0 O-MOVE)) (settle (truth) d)) (single-of-way d))
     (aim! (load8 w C-OTHER) (emit O-END 0 0 0))
     (s F-FREE (+ d 1))
     (record-over w)

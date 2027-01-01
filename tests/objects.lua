@@ -138,3 +138,10 @@ do
   local v=setmetatable({x=#arg>9 and 1 or 7},C) print(#v,v.x)
   local w={#arg>9 and 1 or 7} print(#w) setmetatable(w,C) print(#w) setmetatable(w,nil) print(#w)
 end
+do -- `<=` of who has only `<`
+  local C = {__lt = function(a, b) return a.v < b.v end}
+  local function n(v) return setmetatable({v = v}, C) end
+  local function le(a, b) return a <= b end
+  local c = 0 for i = 1, 300 do if le(n(i % 7), n(3)) then c = c + 1 end end
+  print(le(n(1), n(2)), le(n(2), n(1)), n(1) >= n(1), c)
+end

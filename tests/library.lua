@@ -224,3 +224,22 @@ do
     assert(string.unpack(format, ni) == -math.huge and string.pack(format, -math.huge) == ni)
   end
 end
+
+-- How long the list of a constructor is, whatever is missing in it.
+do
+  local function v(...) return #{...} end
+  print(#{nil, 0}, #{nil, nil, 3}, #{1, nil, nil, 4}, #{n = 1, nil, 2}, #{{}, nil, math.abs(0)}, #table.pack(nil, 2), #{(function() return nil, 1 end)()})
+  print(v(nil, 0), v(nil, nil, 3), v(1, nil, nil, 4), v(1, nil, nil), v(1, nil, 3, nil), pcall(table.concat, {nil, 0}))
+end
+-- Bounds at the far ends.
+print(("abc"):sub(19, math.mininteger) == "", ("abc"):sub(math.mininteger, math.maxinteger), ("abc"):sub(2, math.mininteger) == "", ("abc"):byte(2, math.mininteger))
+-- The smallest numbers, what is none, and powers and logarithms to the last place.
+do
+  local nan = 0 / 0
+  for _, b in ipairs{1e-320, -5e-324, 3.0, 2^-1022} do print(string.format("%.17g %.17g %.17g", math.fmod(21.16, b), -21.16 % b, 1e-310 % b)) end
+  print(nan^nan ~= nan^nan, 2^nan ~= 2^nan, nan^0, math.exp(nan) ~= 0, (-0.0)^0.5, (-0.0)^3, 2^-1074, 10^-3 == 0.001, 3^4 == 81)
+  for _, x in ipairs{1.37^1000, 1.05^-30, 1e300^0.3, (1 + 2^-20)^1e7, math.log(5e-324), math.log(1.001), math.log(1000, 10), math.log(2^0.5, 2), math.log(243, 3), math.sin(1.7e9), math.cos(1e15)} do io.write(string.format("%.14g ", x)) end
+  io.write(1.0, " ", -0.0, " ", 2^40, " ", 7, "\n")
+end
+print(math.max("10"), math.max("a", "b"), math.min({}) ~= nil, pcall(math.min, 1, "2"))
+print((pcall(table.concat, "text")))

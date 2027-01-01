@@ -302,7 +302,7 @@
 ;; INDEXED: of a table: all that ever is a key of its list. No fact follows from it while they are searched, so its bounds are exact. COUNTED: somebody asks how long it is.
 ;; COVER: of a table: how many keys from 1 its constructor fills without a gap.
 (def INDEXED -8) (def COUNTED -9) (def COVER -10)
-;; APPENDED: of a table: what a call gives is its last element. `lua-append` puts it there and knows lists of the usual form only.
+;; APPENDED: of a table: what a call gives is its last element. `lua-append` puts it there and knows lists of the usual form only. In JavaScript `push` does it, and no key tells how long the list gets.
 (def APPENDED -20)
 (def (one-appended m x) (if (table-being m) (join! (fact-place m APPENDED) 0 0 NIL)))
 (def (appended? m) (some? (fact-of-both m APPENDED)))
@@ -336,14 +336,14 @@
        (= (load8 (fact-of-both m COVER) 24) (made-count m))))
 (closed (room-within m)
   ;; Of those that stand for many together it only says that one of them might get elements: each would pay for a list that hardly any has.
-  (if (one-of-many? m) 0 (let (p (fact-of-both m INDEXED) b0 (base-0? m) most (+ (load8 p 24) HALF (if b0 1 JS)))
-    (if (indexed-within? m)
+  (if (one-of-many? m) 0 (let (p (fact-of-both m INDEXED) b0 (base-0? m) most (+ (load8 p 24) HALF (if b0 1 JS)) pushed (and JS (appended? m)))
+    (if (and (not pushed) (indexed-within? m))
       (| (with-room (max most (made-count m))
            (and (not (redirected? m))
                 (or (not (some? (fact-of-both m COUNTED)))
                     (and (no-nil? m ELEMENT) (= (load8 (fact-of-both m COVER) 24) most)))))
          (if b0 BASE-0 0))
-      (filled-before? m) (with-room (made-count m) (not (redirected? m)))
+      (and (not pushed) (filled-before? m)) (with-room (made-count m) (not (redirected? m)))
       (some? (fact-of-both m ELEMENT)) (+ (with-room (max FIRST-ROOM (made-count m)) 0) MAY-MOVE) 0))))
 (rare (list-within m) (if (load8 PROVING 0) 0 (let (l (layout-in m)) (if (= l 0) 0 (more-behind l)))))
 ;; What f says of each of s if all say the same, or -1.
@@ -1111,7 +1111,8 @@
             O-END (go (+ i 1) (- depth 1) (& bits (load8 top 0)))
             lua-set-index (go (+ i 1) depth (| bits (if (= (many-in (load8 at 24)) 1) (set-bit (load8 x 0) (load8 at 24) (>> (load8 at 32) 16)) 0)))
             lua-index (do (store8 x 8 (>> (load8 at 32) 16)) (store8 x 16 bits) (each-of (load8 at 24) missed-by (int x)) (go (+ i 1) depth bits))
-            (do (if (is-call op) (if (load8 at 0) (starts-with (version-of-call at) bits) (each-of (load8 at 24) starts-as bits)))
+            ;; A protected block, or who is called by `call`, is the first argument: it starts here as well.
+            (do (if (is-call op) (do (if (load8 at 0) (starts-with (version-of-call at) bits) (each-of (load8 at 24) starts-as bits)) (if JS (each-of (load8 at 8) starts-as bits))))
                 (go (+ i 1) depth bits))))))))
 ;; The one function that is called for certain, or 0.
 (rare (sole-callee at) (let (who (load8 at 24)) (if (load8 at 0) (version-of-call at) (and (one-of who) (= (many-in who) 1) (is-function who)) (>> who 8) 0)))
@@ -1275,7 +1276,7 @@
           ;; without fields of its own it has what all functions have
           (and known (> k ANY-KEY) (!= k prototype) (never-given? k)) (table-id (loadv ROOTS R-FUNCTION-PROTO))
           (do (asks-behind R-FUNCTION-PROTO) (join-any! (fact-place UNSEEN prototype)) 0))))))
-;; An object that is compared with what is none is asked for its text, and that of a list shows all that is in it.
+;; An object that is added, or compared with what is none, is asked for its text, and that of a list shows all that is in it.
 (def (one-text-asked m x) (if (table-being m) (do (shown-by m) (length-asked m 0) (away m))))
 (def (text-asked s by) (if (and (>= s 0) (!= by NIL) (!= (& by 255) K-TABLE)) (each-of s one-text-asked 0)))
 (def (cell-overwritten? pc)
@@ -1294,7 +1295,7 @@
 (closed (witnessed t i c g)
   (let (pc (pointer (lo (value-of t 0))) p (fact-of-both (int pc) ROW-GIVES) x (argument t i 0) at (call-at pc))
     (if (or (= g lua-len) (and (= g lua-index) (js-length? (key-in (argument t i 1))))) (each-of (seen-what x) length-asked 0))
-    (if (and JS (= g js-eq)) (let (s (seen-what x) o (seen-what (argument t i 1))) (do (text-asked s o) (text-asked o s))))
+    (if (and JS (or (= g js-eq) (= g lua-add))) (let (s (seen-what x) o (seen-what (argument t i 1)) sum (= g lua-add)) (do (text-asked s (if sum K-STR o)) (text-asked o (if sum K-STR s)))))
     (store8 at 24 (seen-what x)) (if (or (= g lua-set-index) (= g lua-field) (and JS (>= g lua-add) (<= g lua-mod))) (store8 at 8 (seen-what (argument t i 1)))) (store8 at 32 (| g (case g (lua-index lua-set-index lua-field) (<< (key-in (argument t i 1)) 16) 0)))
     (if
       (and JS (= g js-linked)) (linked p x (argument t i 1))
@@ -1323,7 +1324,9 @@
                       (and (formed x) (or (= (made-b x) int-word) (= (made-b x) int-val)) (>= (lo (made-a x)) 0) (< (hi (made-a x)) HALF))))))
         (let (n (int-of (val (lo (argument t i 1))))) (join! p (int (int-word 0)) (int (int-word (- n 1))) PLAIN-VALUE))
     (case g
-      lua-index (let (k (key-in (argument t i 1)) owner (property-owner (seen-what x) k)) (do (told-apart (seen-what (argument t i 1))) (row-asks (int pc) owner k) (join-under! p owner k) (if (and (not (never-nil? owner k)) (not (and (= k ELEMENT) (in-list? owner (argument t i 1)))) (or (some? p) (some? (fact-of-both OPEN GIVES)))) (join! p 0 0 NIL))))
+      lua-index (let (k (key-in (argument t i 1)) owner (property-owner (seen-what x) k)) (do (told-apart (seen-what (argument t i 1))) (row-asks (int pc) owner k) (join-under! p owner k)
+        ;; A fraction is no object, so only the range says that it comes here too. In JavaScript it has nothing under any name.
+        (if (or (and JS (one-of (seen-what x)) (not (range x 0 BELOW-TAG))) (and (not (never-nil? owner k)) (not (and (= k ELEMENT) (in-list? owner (argument t i 1)))) (or (some? p) (some? (fact-of-both OPEN GIVES))))) (join! p 0 0 NIL))))
       (lua-set-index lua-field) (let (owner (property-owner (seen-what x) 0) k (key-in (argument t i 1)) v (argument t i 2))
         (told-apart (seen-what (argument t i 1)))
         (row-asks (int pc) owner k)
@@ -1523,7 +1526,7 @@
 (def (through-each s) (each-of s one-through 0))
 (closed (one-through m x)
   (if (may-be-table m) (every-lost through-member)
-    (and (or (table-being m) (list-being m)) (first-asked? m)) (do (one-told-apart m 0) (one-at-large m 0) (each-member m through-member 0))))
+    (and (or (table-being m) (list-being m)) (first-asked? m)) (do (length-asked m 0) (one-at-large m 0) (each-member m through-member 0))))
 (def (through-member x q) (through-each (being-in q)))
 ;; Object o gets m as its metatable.
 (def (linked p o m)
@@ -1549,7 +1552,7 @@
     (if (not sized) (at-large s))
     (put-under s (int (js-length)) joins-length 0)
     (if (!= f js-new-array) (each-of s not-distinct 0))
-    (if (and (not sized) (!= f js-push)) (each-of s any-key-of 0))
+    (if (= f js-push) (each-of s one-appended 0) (not sized) (each-of s any-key-of 0))
     (if (or (= f js-pop) (= f js-cut)) (do (put-under s ELEMENT joins-nil 0) (joins-nil p 0) (if (= f js-pop) (join-under! p s ELEMENT)))
       sized (join-value! p (argument t i 1))
       (do (rec go (k 2) (if (<= k n) (do (put-under s ELEMENT join-value! (argument t i k)) (go (+ k 1)))))
@@ -1806,8 +1809,8 @@
         (if (= l h) (const l VAL) (do (if (and (= (kind (made-a v)) INT) (>= l AT-HAND) (>= h l) (< h 0) (u< (- h l) (<< 1 31))) (narrow (made-a v) (int48 (val l)) (int48 (val h)))) v)))
     (known v) (let (one (one-of (being v)))
                 (if (and (= one 0) (= (where-now (being-in p)) (lo v))) (being! v (being-in p))
-                  ;; which function it is stands in the object itself
-                  (and (= one 0) (= (kind v) VAL) (is-function (kind-of (val (lo v))))) (being! v (being-of (val (lo v)))) v))
+                  ;; Which function it is stands in the object itself. A truth is a number that is no value.
+                  (and (= one 0) (= (kind v) VAL) (> (lo v) NONE) (is-function (kind-of (val (lo v))))) (being! v (being-of (val (lo v)))) v))
     (and (not (some-nil? p)) (>= (where-now (being-in p)) 0)) (settled (being-in p) VAL)
     (do (narrow v (load8 p 16) (load8 p 24))
         (let (s (if (and (= (being-in p) PLAIN-VALUE) (not (many? PLAIN-VALUE (load8 p 16) (load8 p 24)))) NO-OBJECT (being-in p))) (if s (told! v (what-with s (what-of v)))))

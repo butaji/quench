@@ -193,7 +193,9 @@
 (closed (power-text g q)
   (let (a (if (< g 0) (- 0 g) g) q (do (store1 q 0 'e') (store1 q 1 (if (< g 0) '-' '+')) (if (>= a 100) (do (store1 q 2 (+ '0' (/ a 100))) (+ q 3)) (+ q 2))))
     (do (store1 q 0 (+ '0' (% (/ a 10) 10))) (store1 q 1 (+ '0' (% a 10))) (+ q 2))))
-(closed (num-text (x num)) val
+;; MARKED: what looks like a whole number ends in `.0`. Only what is written to a file does without.
+(def (num-text (x num)) val (num-text-of x 1))
+(closed (num-text-of (x num) marked) val
   (let (out (fresh 64) n (short-text x 14 0 out)
-        plain (rec go (i 0) (if (= i n) 1 (let (c (load1 (+ out i) 0)) (if (or (digit? c) (= c '-')) (go (+ i 1)) 0)))))
+        plain (and marked (rec go (i 0) (if (= i n) 1 (let (c (load1 (+ out i) 0)) (if (or (digit? c) (= c '-')) (go (+ i 1)) 0))))))
     (if plain (do (store1 (+ out n) 0 '.') (store1 (+ out n) 1 '0') (str-of out (+ n 2))) (str-of out n))))

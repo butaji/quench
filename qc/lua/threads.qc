@@ -67,7 +67,7 @@
 (def (thread-stopped (t val)) (let (b (block-of t)) (if (or (= b 0) (= (load8 b T-STATE) FAILED)) "cannot resume dead coroutine" (= (load8 b T-STATE) SUSPENDED) (if (>= (load8 GUARDS 0) MOST-GUARDS) "C stack overflow" 0) "cannot resume non-suspended coroutine")))
 (closed (goes-on (t val) (l val)) val
   (let (b (block-of t) from (load8 THREAD 0))
-    (do (store8 COMING 8 0) (store8 from T-STATE NORMAL) (store8 b T-RESUMER from)
+    (do (store8 from T-STATE NORMAL) (store8 b T-RESUMER from)
       (let (still (load8 UNYIELDING 0) deep (load8 GUARDS 0) told (loadv ROOTS R-TOLD)
             r (do (store8 UNYIELDING 0 0) (store8 GUARDS 0 (+ deep 1)) (if (telling?) (store8 ROOTS R-TOLD (loadv t T-TOLD))) (passed-to b l)))
         (do (store8 UNYIELDING 0 still) (store8 GUARDS 0 deep) (if (telling?) (store8 ROOTS R-TOLD told)) r)))))
@@ -80,7 +80,7 @@
   (let (b (load8 THREAD 0))
     (if (or (= b 0) (= b MAIN-THREAD)) (misdone "attempt to yield from outside a coroutine")
       (or (= (load8 b T-ENTRY) 0) (load8 UNYIELDING 0)) (misdone "attempt to yield across a C-call boundary")     ; it is being closed, or a function of the library waits for what it called
-      (do (store8 b T-STATE SUSPENDED) (passed-to (load8 b T-RESUMER) l)))))
+      (do (store8 b T-STATE SUSPENDED) (store8 COMING 8 0) (passed-to (load8 b T-RESUMER) l)))))
 (apart (lib-wrap (f val) (g val)) val (let (t (thread-made "wrap" g) w (make-closure (number-of (loadv f 16)) 1 1)) (do (store8 w 16 t) w)))
 (apart (lib-wrapped (f val) (l val)) val
   (let (t (loadv f 16) why (thread-stopped t))

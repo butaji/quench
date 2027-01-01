@@ -1,7 +1,7 @@
 ;; TEXTS AND PATTERNS: what the library does with strings. A string may move whenever an object is made, so only `matched`, which makes none, uses addresses.
 (use "lua/lib.qc")
 (def (text-from i n) (if (> i 0) i (= i 0) 1 (< (+ n i) 0) 1 (+ n i 1)))
-(def (text-to j n) (if (> j n) n (>= j 0) j (+ n j 1)))
+(def (text-to j n) (if (> j n) n (>= j 0) j (max 0 (+ n j 1))))
 (def (int-or i name (v val) other) (if (= v 0) other (need-int i name v)))
 (def (byte-val c) val (int-word c))
 

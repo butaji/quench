@@ -191,3 +191,26 @@ function RE_ERR(p, f) { try { new RegExp(p, f); return "ok"; } catch (e) { retur
 console.log(RE_ERR("*", ""), "|", RE_ERR("[z-a]", ""), "|", RE_ERR("\\q", "u"), "|", RE_ERR("(?<a>x)(?<a>y)", ""));
 console.log("\a\z\x41\u0042\u{43}\
 " + 'D' === "azABCD", "\v".charCodeAt(0), 0x1F + .5 + 1e3);
+// What one of two ways leaves is no copy of a local that could go.
+function ways(w, a, o) { console.log(w ? 1 : w, 2, a || w, 3, a && w, o[w ? a : w], (w ? 1 : w) + 2); }
+ways(3, 1, [4, 5, 6]); ways(0, 2, [4, 5, 6]);
+// Who turns an array into a text asks how long it is.
+function joined(a) { a[0] = 5; return a.join("-"); }
+var late = []; for (let i = 0; i < 3; i++) late[i] = i;
+console.log(joined([]), joined([]), late.join(), late.indexOf(2));
+// A call as one of two values, in a loop.
+for (let i = 0; i < 3; i++) console.log(i < 1 ? joined([i]) : 7, i ? Math.round(i) : i);
+// A whole sum that has become too long for a word is a number like any other.
+let long = 140737488355327; long += 1;
+console.log(long, long + 1, long + long, long - 1, long * 3, long / 2, long % 7, long | 5, -long, Math.floor(long), long > 1, long + "x");
+// An array that was made with elements gets more by push, and one of them is asked for by its place.
+var pushed = [0, "a"]; for (let i = 0; i < 5; i++) pushed.push(i);
+console.log(pushed[1], pushed[3], pushed[6]);
+// What is no object may be a fraction too, and has nothing under a name.
+function plus(v) { return v.x + 1; }
+for (let i = 0; i < 2; i++) console.log(plus({x: i})); console.log(plus(6 / 0));
+for (let i = 0; i < 3; i++) { [], (i == i ? i * i : 6); if (i % 2 == 1) console.log(i); }
+// A block that is protected sees what was not set on the way to it.
+var half = {}; if (joined([]) == "x") half.x = 1; try { console.log(half.x); } catch (e) {}
+// What is added is asked for its text, and so who it is.
+console.log(typeof ("" + {x: undefined, y: joined([])}));

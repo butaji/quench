@@ -281,3 +281,8 @@ local function scan(n)
   return sum
 end
 for n = 0, 65 do local k = (n+1)//2 assert(scan(n) == k*k) end
+do -- a step that is no small number, once it is an object and once a fact
+  print("steps") for i = 0, 1, -(1 << 50) do print("never", i) end
+  for i = 1 << 50, 0, -(1 << 49) do print(i) end for i = 5, 0, math.mininteger do print(i) end
+  for i = 1, 3, math.maxinteger do print(i) end
+end
