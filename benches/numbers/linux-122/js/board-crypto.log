@@ -1,0 +1,10 @@
+  [131ms]  bundle  1 module
+   [92ms]   check  1,995 lines
+  [272ms] compile  /tmp/quench-122/target/tmpe4fnn_ty/crypto.bun-aot  71.3 MB  4.0k lines/s
+         build id  cae9a81467671503f6006eb547d83c4e
+crypto no-jit ok run 25.13 ms
+crypto no-jit ['env', 'BUN_JSC_useJIT=0', '/tmp/js-runtimes/bun/package/bin/bun', PosixPath('/tmp/quench-122/target/tmpe4fnn_ty/crypto.start.js')] status 256, verification failed
+crypto default ok run 16.63 ms
+crypto default ['/tmp/js-runtimes/bun/package/bin/bun', PosixPath('/tmp/quench-122/target/tmpe4fnn_ty/crypto.start.js')] status 256, verification failed
+crypto aot ok first 6.08 ms build 1.708 s
+crypto aot ['/tmp/quench-122/target/tmpe4fnn_ty/crypto.bun-aot', '0'] status 256, verification failed

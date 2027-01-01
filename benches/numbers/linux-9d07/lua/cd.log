@@ -1,0 +1,18 @@
+mode     program      start ms            x      run ms                x      peak KiB             x
+cd-no-jit ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/cd.lua start-ns=427735 limit=894207.75 remove=0 run-ns=439013919 limit=641525538.5 remove=0 rss-bytes=3022848 limit=4064256 remove=0
+cd-no-jit ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit -joff target/awfy/cd.lua start-ns=427735 limit=1008267.75 remove=0 run-ns=439013919 limit=485459577.5 remove=0 rss-bytes=3022848 limit=4482048 remove=0
+no-jit   cd              0.43 /    1.19  0.36 +      439.0 /   970.9  2.21 +       2952 /    5292  0.56 +
+no-jit   start 0.36x, 1 of 1; speed 2.21x, 1 of 1; memory 0.56x, 1 of 1
+3 of 3 met
+mode     program      start ms            x      run ms                x      peak KiB             x
+cd-default ref1 /tmp/quench-runtimes/luajit/usr/bin/luajit target/awfy/cd.lua start-ns=424921 limit=887546.25 remove=0 run-ns=140073553 limit=312646746.5 remove=0 rss-bytes=5074944 limit=9692160 remove=0
+default  cd              0.42 /    1.18  0.36 +      140.1 /   625.3  4.46 +       4956 /   12620  0.39 +
+default  start 0.36x, 1 of 1; speed 4.46x, 1 of 1; memory 0.39x, 1 of 1
+3 of 3 met
+mode     program      start ms            x      run ms                x      peak KiB             x
+cd-aot ref1 /tmp/quench-runtimes/awfy-cpp-validation-final/cd start-ns=95795 limit=624949.5 remove=0 run-ns=19008450 limit=10307671 remove=8700779 rss-bytes=786432 limit=1704960 remove=0
+cd-aot body-run-ns=18912655 limit=10307671 remove=8604984
+cd-aot init-run-ns=95795 limit=10307671 remove=0
+aot      cd              0.10 /    0.83  0.11 +       19.0 /    20.6  1.08 -        768 /    2220  0.35 +
+aot      start 0.11x, 1 of 1; speed 1.08x, 0 of 1; memory 0.35x, 1 of 1
+2 of 3 met

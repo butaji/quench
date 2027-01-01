@@ -1,0 +1,22 @@
+mode     program      start ms            x      run ms                x      peak KiB             x
+bounce-no-jit ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/bounce.lua start-ns=317128 limit=679226.25 remove=0 run-ns=194399658 limit=280488170.5 remove=0 rss-bytes=1019904 limit=961536 remove=58368
+bounce-no-jit ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit -joff target/awfy/bounce.lua start-ns=317128 limit=725421 remove=0 run-ns=194399658 limit=214264185 remove=0 rss-bytes=1019904 limit=1413120 remove=0
+bounce-no-jit init-rss-bytes=888832 limit=961536 remove=0
+no-jit   bounce          0.32 /    0.91  0.35 +      194.4 /   428.5  2.20 +        996 /    1252  0.80 -
+no-jit   start 0.35x, 1 of 1; speed 2.20x, 1 of 1; memory 0.80x, 0 of 1
+2 of 3 met
+mode     program      start ms            x      run ms                x      peak KiB             x
+bounce-default ref1 /tmp/quench-runtimes/luajit/usr/bin/luajit target/awfy/bounce.lua start-ns=304629 limit=706387.5 remove=0 run-ns=32173762 limit=29586391.5 remove=2587370.5 rss-bytes=2748416 limit=1449984 remove=1298432
+bounce-default body-run-ns=31869133 limit=29586391.5 remove=2282741.5
+bounce-default init-run-ns=304629 limit=29586391.5 remove=0
+bounce-default init-rss-bytes=888832 limit=1449984 remove=0
+default  bounce          0.30 /    0.94  0.32 +       32.2 /    59.2  1.84 -       2684 /    1888  1.42 -
+default  start 0.32x, 1 of 1; speed 1.84x, 0 of 1; memory 1.42x, 0 of 1
+1 of 3 met
+mode     program      start ms            x      run ms                x      peak KiB             x
+bounce-aot ref1 /tmp/quench-runtimes/awfy-cpp-validation-final/bounce start-ns=78708 limit=607185.75 remove=0 run-ns=8881501 limit=5420032 remove=3461469 rss-bytes=393216 limit=1179648 remove=0
+bounce-aot body-run-ns=8802793 limit=5420032 remove=3382761
+bounce-aot init-run-ns=78708 limit=5420032 remove=0
+aot      bounce          0.08 /    0.81  0.10 +        8.9 /    10.8  1.22 -        384 /    1536  0.25 +
+aot      start 0.10x, 1 of 1; speed 1.22x, 0 of 1; memory 0.25x, 1 of 1
+2 of 3 met

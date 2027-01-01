@@ -1,0 +1,19 @@
+mode     program      start ms            x      run ms                x      peak KiB             x
+towers-no-jit ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/towers.lua start-ns=161724 limit=453165.75 remove=0 run-ns=179810564 limit=294035087 remove=0 rss-bytes=532480 limit=860160 remove=0
+towers-no-jit ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit -joff target/awfy/towers.lua start-ns=161724 limit=513098.25 remove=0 run-ns=179810564 limit=181866419 remove=0 rss-bytes=532480 limit=1167360 remove=0
+no-jit   towers          0.16 /    0.60  0.27 +      179.8 /   363.7  2.02 +        520 /    1120  0.46 +
+no-jit   start 0.27x, 1 of 1; speed 2.02x, 1 of 1; memory 0.46x, 1 of 1
+3 of 3 met
+mode     program      start ms            x      run ms                x      peak KiB             x
+towers-default ref1 /tmp/quench-runtimes/luajit/usr/bin/luajit target/awfy/towers.lua start-ns=170788 limit=513797.25 remove=0 run-ns=25504062 limit=32905035.5 remove=0 rss-bytes=2191360 limit=1354752 remove=836608
+towers-default init-rss-bytes=532480 limit=1354752 remove=0
+default  towers          0.17 /    0.69  0.25 +       25.5 /    65.8  2.58 +       2140 /    1764  1.21 -
+default  start 0.25x, 1 of 1; speed 2.58x, 1 of 1; memory 1.21x, 0 of 1
+2 of 3 met
+mode     program      start ms            x      run ms                x      peak KiB             x
+towers-aot ref1 /tmp/quench-runtimes/awfy-cpp-validation-final/towers start-ns=81823 limit=628104.75 remove=0 run-ns=7954323 limit=4256973.5 remove=3697349.5 rss-bytes=393216 limit=1179648 remove=0
+towers-aot body-run-ns=7872500 limit=4256973.5 remove=3615526.5
+towers-aot init-run-ns=81823 limit=4256973.5 remove=0
+aot      towers          0.08 /    0.84  0.10 +        8.0 /     8.5  1.07 -        384 /    1536  0.25 +
+aot      start 0.10x, 1 of 1; speed 1.07x, 0 of 1; memory 0.25x, 1 of 1
+2 of 3 met

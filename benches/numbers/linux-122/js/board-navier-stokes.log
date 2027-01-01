@@ -1,0 +1,22 @@
+  [107ms]  bundle  1 module
+   [75ms]   check  692 lines
+  [178ms] compile  /tmp/quench-122/target/tmpzy_zy_i8/navier-stokes.bun-aot  71.0 MB
+         build id  75c6792ef2d0902ded260f90d286c0ce
+navier-stokes no-jit ok run 20.38 ms
+navier-stokes-js-no-jit ref1 /tmp/js-runtimes/node/bin/node --jitless start-ns=594046 limit=11568920.25 remove=0 run-ns=19154361 limit=35694403.5 remove=0 rss-bytes=2998272 limit=13297664 remove=0
+navier-stokes-js-no-jit ref2 /tmp/js-runtimes/quickjs/qjs start-ns=594046 limit=1114425.75 remove=0 run-ns=19154361 limit=20873071.5 remove=0 rss-bytes=2998272 limit=1025024 remove=1973248
+navier-stokes-js-no-jit ref3 env BUN_JSC_useJIT=0 /tmp/js-runtimes/bun/package/bin/bun start-ns=594046 limit=3209604 remove=0 run-ns=19154361 limit=20285550.5 remove=0 rss-bytes=2998272 limit=3653632 remove=0
+navier-stokes-js-no-jit init-rss-bytes=815104 limit=1025024 remove=0
+navier-stokes default ok run 23.30 ms
+navier-stokes-js-default ref1 /tmp/js-runtimes/node/bin/node start-ns=610801 limit=11508379.5 remove=0 run-ns=22618864 limit=23025501.5 remove=0 rss-bytes=4993024 limit=16198656 remove=0
+navier-stokes-js-default ref2 /tmp/js-runtimes/bun/package/bin/bun start-ns=610801 limit=3090647.25 remove=0 run-ns=22618864 limit=13778510 remove=8840354 rss-bytes=4993024 limit=6211584 remove=0
+navier-stokes-js-default body-run-ns=22008063 limit=13778510 remove=8229553
+navier-stokes-js-default init-run-ns=610801 limit=13778510 remove=0
+navier-stokes aot ok first 5.55 ms build 1.609 s
+navier-stokes aot start 0.097 ms run 4.683 ms peak 2888 KiB image 1378432 bytes
+navier-stokes-js-aot ref1 /tmp/board-d13/navier-dynamic start-ns=96936 limit=346783.5 remove=0 run-ns=4682630 limit=1491508.5 remove=3191121.5 rss-bytes=2957312 limit=1179648 remove=1777664
+navier-stokes-js-aot ref2 /tmp/board-d13/navier-static start-ns=96936 limit=266434.5 remove=0 run-ns=4682630 limit=1411623 remove=3271007 rss-bytes=2957312 limit=1069056 remove=1888256
+navier-stokes-js-aot ref3 /tmp/quench-122/target/tmpzy_zy_i8/navier-stokes.bun-aot start-ns=96936 limit=1378741.5 remove=0 run-ns=4682630 limit=1620318 remove=3062312 rss-bytes=2957312 limit=14060544 remove=0
+navier-stokes-js-aot body-run-ns=4585694 limit=1411623 remove=3174071
+navier-stokes-js-aot init-run-ns=96936 limit=1411623 remove=0
+navier-stokes-js-aot init-rss-bytes=393216 limit=1069056 remove=0

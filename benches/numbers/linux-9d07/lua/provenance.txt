@@ -1,0 +1,5 @@
+Pinned source commit: 9d07efbe432d2456faa30db291237a68a0469ef2 (private checkout /tmp/quench-9d07).
+Exact Quench binary: SHA256 51f1ebd4724ec61793ba6a659732441872ffdcab3b050fe9e58550787e5a758b; 3,047,424 bytes. Copied from the pinned main binary and verified byte-identical before measurement.
+AWFY inputs: generated in the pinned private worktree by `sh bench/awfy/bundle`; 14 Lua programs from the pinned AWFY sources.
+References: Lua 5.5.0 at /tmp/quench-runtimes/lua-5.5.0/src/lua; LuaJIT 2.1.1737090214 at /tmp/quench-runtimes/luajit/usr/bin/luajit; per-program C++ references in /tmp/quench-runtimes/awfy-cpp-validation-final.
+Method: `bench/awfy/board.py`, 15 starts and 3 runs, taskset CPU 1, no-jit/default/aot. Each workload/mode was a separate invocation with a 58-second cap. Only the combined per-workload logs are stored in this directory.

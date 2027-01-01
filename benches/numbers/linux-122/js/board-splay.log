@@ -1,0 +1,23 @@
+   [48ms]  bundle  1 module
+   [27ms]   check  691 lines
+  [183ms] compile  /tmp/quench-122/target/tmpy3c0uj4a/splay.bun-aot  71.0 MB
+         build id  b2c3f9a227b7fdd30e72616349f84668
+splay no-jit ok run 39.41 ms
+splay-js-no-jit ref1 /tmp/js-runtimes/node/bin/node --jitless start-ns=366522 limit=12050266.5 remove=0 run-ns=39507209 limit=59942977 remove=0 rss-bytes=38694912 limit=29193216 remove=9501696
+splay-js-no-jit ref2 /tmp/js-runtimes/quickjs/qjs start-ns=366522 limit=872192.25 remove=0 run-ns=39507209 limit=189934907 remove=0 rss-bytes=38694912 limit=37396480 remove=1298432
+splay-js-no-jit ref3 env BUN_JSC_useJIT=0 /tmp/js-runtimes/bun/package/bin/bun start-ns=366522 limit=3068421 remove=0 run-ns=39507209 limit=71900976.5 remove=0 rss-bytes=38694912 limit=11190272 remove=27504640
+splay-js-no-jit init-rss-bytes=811008 limit=11190272 remove=0
+splay default ok run 39.86 ms
+splay-js-default ref1 /tmp/js-runtimes/node/bin/node start-ns=426353 limit=12700071.75 remove=0 run-ns=38218287 limit=43381481 remove=0 rss-bytes=41066496 limit=31095808 remove=9970688
+splay-js-default ref2 /tmp/js-runtimes/bun/package/bin/bun start-ns=426353 limit=3126738.75 remove=0 run-ns=38218287 limit=30484558 remove=7733729 rss-bytes=41066496 limit=14059520 remove=27006976
+splay-js-default body-run-ns=37791934 limit=30484558 remove=7307376
+splay-js-default init-run-ns=426353 limit=30484558 remove=0
+splay-js-default init-rss-bytes=876544 limit=14059520 remove=0
+splay aot ok first 16.58 ms build 0.174 s
+splay aot start 0.083 ms run 14.849 ms peak 28420 KiB image 135264 bytes
+splay-js-aot ref1 /tmp/board-d13/splay-dynamic start-ns=83415 limit=779930.25 remove=0 run-ns=14849037 limit=10438281.5 remove=4410755.5 rss-bytes=29102080 limit=28213248 remove=888832
+splay-js-aot ref2 /tmp/board-d13/splay-static start-ns=83415 limit=221899.5 remove=0 run-ns=14849037 limit=8413103.5 remove=6435933.5 rss-bytes=29102080 limit=27644928 remove=1457152
+splay-js-aot ref3 /tmp/quench-122/target/tmpy3c0uj4a/splay.bun-aot start-ns=83415 limit=1273545 remove=0 run-ns=14849037 limit=14760728 remove=88309 rss-bytes=29102080 limit=36959232 remove=0
+splay-js-aot body-run-ns=14765622 limit=8413103.5 remove=6352518.5
+splay-js-aot init-run-ns=83415 limit=8413103.5 remove=0
+splay-js-aot init-rss-bytes=393216 limit=27644928 remove=0

@@ -456,6 +456,10 @@
         (apart-loads? (holder a) (holder b))
         (let (f (load8 APART-OBJ 0) x (being a) y (being b))
           (and f (!= x y) (call f x y))))))
+(def (static-room? p)
+  (let (at (- p (table)))
+    (or (and (>= at SMALL-ROOMS) (< at (* FIRST-OWN FN)))
+        (and (not (u< at ROOMS-AT)) (u< at VALUES-AT)))))
 (def (meets base off n e)
   (let (b (load8 e 8) o (load8 e 16) m (size (load8 e 24)))
     (if (or (= (load8 e 24) 3) (= (load8 e 24) 4))
@@ -466,6 +470,8 @@
             (and (= rel 2) (= (load8 e 24) 3) (!= base NONE) (= (kind base) VAL) (>= off 16)) (and (< off (+ o 8)) (< o (+ off n)))
             1))
       (= b base) (and (< off (+ o m)) (< o (+ off n)))
+      (and (= b NONE) (static-room? o) (!= base NONE) (= (kind base) VAL)) 0
+      (and (= base NONE) (static-room? off) (!= b NONE) (= (kind b) VAL)) 0
       (and (!= b NONE) (!= base NONE) (= (kind b) VAL) (= (kind base) VAL))
         (and (< off (+ o m)) (< o (+ off n)) (not (apart-objects b base)))
       (let (wb (if (!= b NONE) (whose b) NONE) wbase (if (!= base NONE) (whose base) NONE))

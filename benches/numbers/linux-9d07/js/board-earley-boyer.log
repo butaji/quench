@@ -1,0 +1,55 @@
+792 | 	if ((new RegExp("^["+allowedChars+"]*$", "i")).test(s))
+                ^
+warn: TS100058: the pattern of this regular expression isn't a constant, so it may be compiled when the program runs
+   at /tmp/quench-9d07/target/tmpjpw6x5ak/earley-boyer.bun-aot.js:792:11
+
+2164 |     return new RegExp(sc_string2jsstring(re));
+                      ^
+warn: TS100058: the pattern of this regular expression isn't a constant, so it may be compiled when the program runs
+   at /tmp/quench-9d07/target/tmpjpw6x5ak/earley-boyer.bun-aot.js:2164:16
+
+2195 | 	   reg = new RegExp(re.source);
+                     ^
+warn: TS100058: the pattern of this regular expression isn't a constant, so it may be compiled when the program runs
+   at /tmp/quench-9d07/target/tmpjpw6x5ak/earley-boyer.bun-aot.js:2195:15
+
+2197 |        reg = new RegExp(sc_string2jsstring(re));
+                        ^
+warn: TS100058: the pattern of this regular expression isn't a constant, so it may be compiled when the program runs
+   at /tmp/quench-9d07/target/tmpjpw6x5ak/earley-boyer.bun-aot.js:2197:18
+
+2213 | 	  reg = new RegExp(re.source, "g");
+                    ^
+warn: TS100058: the pattern of this regular expression isn't a constant, so it may be compiled when the program runs
+   at /tmp/quench-9d07/target/tmpjpw6x5ak/earley-boyer.bun-aot.js:2213:14
+
+2215 |        reg = new RegExp(sc_string2jsstring(re), "g");
+                        ^
+warn: TS100058: the pattern of this regular expression isn't a constant, so it may be compiled when the program runs
+   at /tmp/quench-9d07/target/tmpjpw6x5ak/earley-boyer.bun-aot.js:2215:18
+
+2225 | 	      new RegExp(sc_string2jsstring(re)));
+                  ^
+warn: TS100058: the pattern of this regular expression isn't a constant, so it may be compiled when the program runs
+   at /tmp/quench-9d07/target/tmpjpw6x5ak/earley-boyer.bun-aot.js:2225:12
+  [130ms]  bundle  1 module
+  [380ms]   check  4,981 lines
+  [2.02s] compile  /tmp/quench-9d07/target/tmpjpw6x5ak/earley-boyer.bun-aot  80.8 MB  2.0k lines/s
+         build id  098ec799b6f7f963f0c68e3f1da76d49
+earley-boyer no-jit ok run 28.15 ms
+earley-boyer-js-no-jit ref1 /tmp/js-runtimes/node/bin/node --jitless start-ns=3153485 limit=12875756.25 remove=0 run-ns=29896767 limit=26576050 remove=3320717 rss-bytes=7712768 limit=14314496 remove=0
+earley-boyer-js-no-jit ref2 /tmp/js-runtimes/quickjs/qjs start-ns=3153485 limit=5517819 remove=0 run-ns=29896767 limit=39816353 remove=0 rss-bytes=7712768 limit=2825216 remove=4887552
+earley-boyer-js-no-jit ref3 env BUN_JSC_useJIT=0 /tmp/js-runtimes/bun/package/bin/bun start-ns=3153485 limit=5054213.25 remove=0 run-ns=29896767 limit=21832532.5 remove=8064234.5 rss-bytes=7712768 limit=6077440 remove=1635328
+earley-boyer-js-no-jit body-run-ns=26743282 limit=21832532.5 remove=4910749.5
+earley-boyer-js-no-jit init-run-ns=3153485 limit=21832532.5 remove=0
+earley-boyer-js-no-jit init-rss-bytes=2228224 limit=2825216 remove=0
+earley-boyer default ok run 33.89 ms
+earley-boyer-js-default ref1 /tmp/js-runtimes/node/bin/node start-ns=3181257 limit=13658631 remove=0 run-ns=35765865 limit=26283729 remove=9482136 rss-bytes=9031680 limit=17708032 remove=0
+earley-boyer-js-default ref2 /tmp/js-runtimes/bun/package/bin/bun start-ns=3181257 limit=4902987.75 remove=0 run-ns=35765865 limit=15773067 remove=19992798 rss-bytes=9031680 limit=9133056 remove=0
+earley-boyer-js-default body-run-ns=32584608 limit=15773067 remove=16811541
+earley-boyer-js-default init-run-ns=3181257 limit=15773067 remove=0
+earley-boyer aot ok first 20.80 ms build 10.355 s
+earley-boyer aot start 0.259 ms run 16.135 ms peak 13008 KiB image 2764000 bytes
+earley-boyer-js-aot ref1 /tmp/quench-9d07/target/tmpjpw6x5ak/earley-boyer.bun-aot start-ns=258700 limit=2097559.5 remove=0 run-ns=16134817 limit=2944710 remove=13190107 rss-bytes=13320192 limit=21657600 remove=0
+earley-boyer-js-aot body-run-ns=15876117 limit=2944710 remove=12931407
+earley-boyer-js-aot init-run-ns=258700 limit=2944710 remove=0

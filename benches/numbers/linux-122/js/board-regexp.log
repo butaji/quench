@@ -1,0 +1,21 @@
+   [95ms]  bundle  1 module
+   [51ms]   check  2,061 lines
+  [243ms] compile  /tmp/quench-122/target/tmpw096m_ai/regexp.bun-aot  71.5 MB  5.3k lines/s
+         build id  9da878a5811e71b3a93a644c5893469c
+regexp no-jit ok run 33.31 ms
+regexp-js-no-jit ref1 /tmp/js-runtimes/node/bin/node --jitless start-ns=1771281 limit=12629010 remove=0 run-ns=31809473 limit=34778349.5 remove=0 rss-bytes=8159232 limit=13700096 remove=0
+regexp-js-no-jit ref2 /tmp/js-runtimes/quickjs/qjs start-ns=1771281 limit=2161323.75 remove=0 run-ns=31809473 limit=112078934.5 remove=0 rss-bytes=8159232 limit=1406976 remove=6752256
+regexp-js-no-jit ref3 env BUN_JSC_useJIT=0 /tmp/js-runtimes/bun/package/bin/bun start-ns=1771281 limit=3769927.5 remove=0 run-ns=31809473 limit=20256653.5 remove=11552819.5 rss-bytes=8159232 limit=6732800 remove=1426432
+regexp-js-no-jit body-run-ns=30038192 limit=20256653.5 remove=9781538.5
+regexp-js-no-jit init-run-ns=1771281 limit=20256653.5 remove=0
+regexp-js-no-jit init-rss-bytes=1511424 limit=1406976 remove=104448
+regexp default ok run 33.17 ms
+regexp-js-default ref1 /tmp/js-runtimes/node/bin/node start-ns=1756539 limit=12900303.75 remove=0 run-ns=33355835 limit=31157240 remove=2198595 rss-bytes=9728000 limit=18239488 remove=0
+regexp-js-default ref2 /tmp/js-runtimes/bun/package/bin/bun start-ns=1756539 limit=3436694.25 remove=0 run-ns=33355835 limit=14725553.5 remove=18630281.5 rss-bytes=9728000 limit=9799680 remove=0
+regexp-js-default body-run-ns=31599296 limit=14725553.5 remove=16873742.5
+regexp-js-default init-run-ns=1756539 limit=14725553.5 remove=0
+regexp aot ok first 21.27 ms build 2.025 s
+regexp aot start 0.103 ms run 19.733 ms peak 7528 KiB image 2124528 bytes
+regexp-js-aot ref1 /tmp/quench-122/target/tmpw096m_ai/regexp.bun-aot start-ns=102545 limit=1447988.25 remove=0 run-ns=19733339 limit=6621031.5 remove=13112307.5 rss-bytes=7708672 limit=23900160 remove=0
+regexp-js-aot body-run-ns=19630794 limit=6621031.5 remove=13009762.5
+regexp-js-aot init-run-ns=102545 limit=6621031.5 remove=0

@@ -359,7 +359,7 @@
 (def (nil-there (t val) (list val) i n) (if (and (= i (- n 1)) (= (told 12 (val 0) t) (val 0))) (list-ends list i) 0))
 (def (at-end? i (list val) n (v val)) (and (= i n) (!= v 0) (not (keys-ahead? list))))   ; a WATCHED one never is
 ;; Two functions, so that the first, which touches nothing but the list, says so.
-(ahead (list-grows (t val) i (k val) (v val) (list val) n)
+(late (list-grows (t val) i (k val) (v val) (list val) n)
   (let (i (rarely i))   ; where both are the same i goes on: it need not wait for what was written there last
     (if (at-end? i list n v) (at-end t list i v) (list-beyond t i k v))))
 ;; An array that has been told its size, or that fills up in front of its end, stays as long as it is.

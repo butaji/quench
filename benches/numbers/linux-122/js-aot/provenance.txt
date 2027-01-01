@@ -1,0 +1,2 @@
+Pinned source and exact binary are recorded in ../js/provenance.txt.
+Richards AOT was remeasured with 15 trials on CPU 4 using bench/v8v7.py --runs 15. It used the same native dynamic/static and Bun AOT references as the 3-run board. The 3-run primary log remains in ../js/board-richards.log.

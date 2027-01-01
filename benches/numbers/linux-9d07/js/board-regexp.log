@@ -1,0 +1,21 @@
+   [51ms]  bundle  1 module
+   [98ms]   check  2,061 lines
+  [209ms] compile  /tmp/quench-9d07/target/tmpa4jopgq4/regexp.bun-aot  71.5 MB  5.7k lines/s
+         build id  60f805872e9b1b70ffde1a6eb15394eb
+regexp no-jit ok run 32.46 ms
+regexp-js-no-jit ref1 /tmp/js-runtimes/node/bin/node --jitless start-ns=1631650 limit=11995571.25 remove=0 run-ns=30593517 limit=33665534 remove=0 rss-bytes=8183808 limit=13753344 remove=0
+regexp-js-no-jit ref2 /tmp/js-runtimes/quickjs/qjs start-ns=1631650 limit=2122002 remove=0 run-ns=30593517 limit=110214080 remove=0 rss-bytes=8183808 limit=1417216 remove=6766592
+regexp-js-no-jit ref3 env BUN_JSC_useJIT=0 /tmp/js-runtimes/bun/package/bin/bun start-ns=1631650 limit=3364750.5 remove=0 run-ns=30593517 limit=19328748 remove=11264769 rss-bytes=8183808 limit=6732800 remove=1451008
+regexp-js-no-jit body-run-ns=28961867 limit=19328748 remove=9633119
+regexp-js-no-jit init-run-ns=1631650 limit=19328748 remove=0
+regexp-js-no-jit init-rss-bytes=1490944 limit=1417216 remove=73728
+regexp default ok run 32.53 ms
+regexp-js-default ref1 /tmp/js-runtimes/node/bin/node start-ns=1649016 limit=11754495.75 remove=0 run-ns=31907609 limit=27598040.5 remove=4309568.5 rss-bytes=8204288 limit=18275328 remove=0
+regexp-js-default ref2 /tmp/js-runtimes/bun/package/bin/bun start-ns=1649016 limit=3088484.25 remove=0 run-ns=31907609 limit=14618405.5 remove=17289203.5 rss-bytes=8204288 limit=9852928 remove=0
+regexp-js-default body-run-ns=30258593 limit=14618405.5 remove=15640187.5
+regexp-js-default init-run-ns=1649016 limit=14618405.5 remove=0
+regexp aot ok first 21.07 ms build 2.025 s
+regexp aot start 0.089 ms run 19.402 ms peak 7408 KiB image 1350960 bytes
+regexp-js-aot ref1 /tmp/quench-9d07/target/tmpa4jopgq4/regexp.bun-aot start-ns=88603 limit=1424027.25 remove=0 run-ns=19401684 limit=5774371.5 remove=13627312.5 rss-bytes=7585792 limit=24102912 remove=0
+regexp-js-aot body-run-ns=19313081 limit=5774371.5 remove=13538709.5
+regexp-js-aot init-run-ns=88603 limit=5774371.5 remove=0

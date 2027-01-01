@@ -85,7 +85,7 @@
       (do (copy (+ (address r) (<< at 3) 16) (+ (address x) (<< from 3) 16) (<< n 3)) (list-counts r (+ at n))))))
 (closed (list-with (l val) (x val)) val (part-to (part-to (list-room (+ (list-count l) (count-in x))) l 0) x 0))
 (def (list-1 (a val)) val (list-put (fresh-list 1) 0 a))
-(ahead (list-2 (a val) (b val)) val (list-put (list-put (fresh-list 2) 0 a) 1 b))
+(def (list-2 (a val) (b val)) val (list-put (list-put (fresh-list 2) 0 a) 1 b))
 (def (list-3 (a val) (b val) (c val)) val (list-put (list-put (list-put (fresh-list 3) 0 a) 1 b) 2 c))
 
 ;; FUNCTIONS: header, number in the program's table + identity * 2^32, upvalues. K-LISTED ones take their arguments as one list.
@@ -408,8 +408,7 @@
 (def (less (a val) (b val) name)
   (let (or-same (= (load1 name 11) 'e'))
     (if (and (number? a) (number? b))
-        (if (float? b) (if (small? a) (if or-same (f<= (float (int48 a)) (num-of b)) (f< (float (int48 a)) (num-of b))) (int-num (int-of a) (num-of b) or-same))
-          (float? a) (if (small? b) (if or-same (f<= (num-of a) (float (int48 b))) (f< (num-of a) (float (int48 b)))) (num-int (num-of a) (int-of b) or-same))
+        (if (float? b) (int-num (int-of a) (num-of b) or-same) (float? a) (num-int (num-of a) (int-of b) or-same)
           or-same (<= (int-of a) (int-of b)) (< (int-of a) (int-of b)))
       (and (str? a) (str? b)) (if or-same (not (str-less b a)) (str-less a b))
       (let (m (either-method a b name))
