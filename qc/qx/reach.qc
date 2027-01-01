@@ -122,6 +122,7 @@
 ;; group, the order of its roots tells more.
 (def (each-run f) (rec go (run RUNS any 0) (if (load8 run 40) (go (+ run RUN) (| any (call f run))) any)))
 (rare (place-side run far near mark)
+  (if (> mark (load8 TWO 0)) (start-placed))
   (rec go (from 0 to 2)
     (if (< from to)
       (do (place-range (load8 run 0) (load8 run 8) from to mark) (place-range (load8 run 8) far from to mark) (place-range near (load8 run 32) from to mark) (go to 3))

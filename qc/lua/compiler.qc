@@ -222,7 +222,7 @@
       (frequent-rows (load4 (prof n) 4) (max 1 (load8 OFTEN 8))))))
 ;; Use the same budget as mix when choosing between opening a call and calling its compiled body.
 (def (calls-lua? f i) (returns-in? (called-by (row-at (fn-rows f) i))))
-(def (opened-to f) (if (some-row f 0 calls-lua?) (round-rows f) (leaf-rows (some-row f 0 loop-row?))))
+(def (opened-to f) (if (not (some-row f 0 calls-lua?)) (leaf-rows (some-row f 0 loop-row?)) (some-row f 0 loop-row?) (round-rows f) (frequent-rows (load4 (prof (number-of-fn f)) 4) (max 1 (load8 OFTEN 8)))))
 ;; v is the function that stands in CELL.
 (def (runs-one v cell)
   (let (n (number-of (loadv cell 0)))
@@ -234,7 +234,7 @@
     (< what -1) (const (default-blocks what) INT)
     (= what F-ALIAS)
       (if (and (known v) (>= (lo v) (load8 FIRST-LUA 0)))
-        (let (id (alias-of (lo v))) (if (and id (or (goes-live? (lo v)) (and (< (most-bound) HIGHEST) (> (fn-count (fn (lo v))) (opened-to (fn (lo v))))))) (const id INT) -1))
+        (let (id (alias-of (lo v))) (if (and id (or (goes-live? (lo v)) (and (< (most-bound) HIGHEST) (or (>= (rows) MOST-STANDING) (> (fn-count (fn (lo v))) (opened-to (fn (lo v)))))))) (const id INT) -1))
         -1)
     (= what F-FITS)
       (if (not (known v)) (const 0 INT)

@@ -54,6 +54,9 @@
         (>= p end) (let (at (whole-loops bad free)) (do (rec skip (q p) (if (< q (free-line at)) (do (store1 q 0 1) (skip (+ q 1))))) (store8 FREE-FROM 0 (+ at (<< n 4))) at))
         (go (+ p 1) (if (and (load1 p 0) (or k (not (splits? bad (<< (- p FREE-LINES) 4))))) (+ k 1) 0))))))
 ;; What comes now fills no hole that is left in front.
+;; Where the program begins: a few bytes beside what every run comes to first.
+(room START-AT 8)
+(def (start-placed) (if (not (load8 START-AT 0)) (store8 START-AT 0 (room-in-file 48 0))))
 (rare (holes-left) (store8 FREE-START 0 (free-line (load8 FREE-FROM 0))))
 (def (other-segment) (let (at (+ (pages (load8 FREE-FROM 0)) PAGE)) (do (store8 FREE-FROM 0 at) (holes-left) at)))
 ;; Writes the program to file NAME, a text that ends in 0. ROOMS is the size of its rooms, MAIN the function that it starts with: it gets the
@@ -73,8 +76,7 @@
             (store8 shared 48 (place-items start end object-bytes)) (store8 shared 56 (moved-to start)) (place-items memory gap text-bytes) (place-items after start object-bytes)))
       ;; CODE STANDS APART: it can't be written, and what can be written never runs. The page where a finished program's data ends holds its first code
       ;; too, but in memory it is there twice, at two addresses.
-      (let (data (- (load8 FREE-FROM 0) from) code (+ (load8 FREE-FROM 0) (if open 0 PAGE)) entry (do (store8 FREE-FROM 0 code) (holes-left) (room-in-file 48 0)))
-      (place-code)
+      (let (data (- (load8 FREE-FROM 0) from) code (+ (load8 FREE-FROM 0) (if open 0 PAGE)) entry (do (store8 FREE-FROM 0 code) (holes-left) (place-code) (load8 START-AT 0)))
       (rec go (n FIRST-OWN) (if (< n (made)) (do (if (or open (entry-needed n)) (store8 (record-in shared n) 24 (lies-at n))) (go (+ n 1)))))
       (let (size (if open (pages (- (load8 FREE-FROM 0) code)) (- (load8 FREE-FROM 0) code)) free (pages (load8 FREE-FROM 0)) text (own-clear (+ data size)) d (- text from) to-code (- (+ text data) code) stub (+ entry to-code))
         (put-code to-code)

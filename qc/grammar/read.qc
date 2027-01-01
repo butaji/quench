@@ -8,48 +8,53 @@
 ;;   (maybe term ..)     one way or none
 ;;   (any)               passes the token that is there, and gives its number
 ;;   (closes "word" line)  passes the token that ends what began in this line
+;; A rule by `letters` reads no tokens but what they are made of: there a text is the letters that come next.
 (use "core/terms.qc")
-(def (read-rule at v) val (in-turn (+ at 8) (behind-term at) v))
-(def (in-turn at end v) val
+(def (read-rule at v by) val (in-turn (+ at 8) (behind-term at) v by))
+(def (in-turn at end v by) val
   (if (= at end) (val 0)
-    (let (x (term-read at v) next (behind-term at)) (if (= next end) x (in-turn next end v)))))
-(def (term-read at v) val
+    (let (x (term-read at v by) next (behind-term at)) (if (= next end) x (in-turn next end v by)))))
+(def (term-read at v by) val
   (let (w (load8 at 0))
     (case (term-kind w)
       TERM-SLOT (loadv (+ v (* 8 (term-number w))) 0)
-      TERM-TOKEN (call need-token w)
-      TERM-LIST (list-read (+ at 8) (behind-term at) v)
+      TERM-TOKEN (if by (if (spelled? w) (gone-past w by) (val (no-digit))) (call need-token w))
+      TERM-LIST (list-read (+ at 8) (behind-term at) v by)
       TERM-FUNCTION (val (term-number w))
       (val (>>> w 4)))))
-(def (list-read at end v) val
+(def (list-read at end v by) val
   (let (w (load8 at 0) next (+ at 8))
-    (if (= (term-kind w) TERM-FUNCTION) (meant next end (term-number w) v)
+    (if (= (term-kind w) TERM-FUNCTION) (meant next end (term-number w) v by)
       (case (term-number w)
-        '=' (let (x (term-read (+ next 8) v)) (do (store8 (+ v (* 8 (term-number (load8 next 0)))) 0 x) x))
-        'o' (ways-read next end v)
-        'm' (if (begins? next v) (way-read next end v) (val 0))
-        'a' (val (call any-passed))
-        (do (call pass-end (load8 next 0) (int (term-read (+ next 8) v))) (val 0))))))
-(def (ways-read at end v) val
+        '=' (let (x (term-read (+ next 8) v by)) (do (store8 (+ v (* 8 (term-number (load8 next 0)))) 0 x) x))
+        'o' (ways-read next end v by)
+        'm' (if (begins? next v by) (way-read next end v by) (val 0))
+        'a' (val (if by (letter-passed) (call any-passed)))
+        (do (call pass-end (load8 next 0) (int (term-read (+ next 8) v by))) (val 0))))))
+(def (ways-read at end v by) val
   (if (= at end) (val 0)
-    (if (begins? (+ at 8) v) (way-read (+ at 8) (behind-term at) v) (ways-read (behind-term at) end v))))
+    (if (begins? (+ at 8) v by) (way-read (+ at 8) (behind-term at) v by) (ways-read (behind-term at) end v by))))
 (def (asks at) (let (w (load8 at 0)) (if (= (term-kind w) TERM-LIST) (let (f (load8 at 8)) (if (= (term-kind f) TERM-FORM) (case (term-number f) ('s' 'w' 'i') (term-number f) 0) 0)) 0)))
-(def (begins? at v)
+(def (begins? at v by)
   (let (w (load8 at 0))
-    (if (= (term-kind w) TERM-TOKEN) (call comes? (term-number w))
-      (case (asks at) 0 1 's' (sees-one (+ at 16) (behind-term at)) (int (term-read (+ at 16) v))))))
-(def (way-read at end v) val
-  (if (= (term-kind (load8 at 0)) TERM-TOKEN) (let (x (call pass-token (load8 at 0))) (if (= (+ at 8) end) (val x) (in-turn (+ at 8) end v)))
-    (asks at) (in-turn (behind-term at) end v)
-    (in-turn at end v)))
-(def (sees-one at end) (if (= at end) 0 (or (call comes? (term-number (load8 at 0))) (sees-one (+ at 8) end))))
-(def (meant a end f v) val
+    (if (= (term-kind w) TERM-TOKEN) (here? w by)
+      (case (asks at) 0 1 's' (sees-one (+ at 16) (behind-term at) by) (int (term-read (+ at 16) v by))))))
+(def (way-read at end v by) val
+  (if (= (term-kind (load8 at 0)) TERM-TOKEN) (let (x (gone-past (load8 at 0) by)) (if (= (+ at 8) end) (val x) (in-turn (+ at 8) end v by)))
+    (asks at) (in-turn (behind-term at) end v by)
+    (in-turn at end v by)))
+(def (sees-one at end by) (if (= at end) 0 (or (here? (load8 at 0) by) (sees-one (+ at 8) end by))))
+(def (here? w by) (if by (spelled? w) (call comes? (term-number w))))
+(def (gone-past w by) val (if by (do (skip (load8 (term-place w) 0)) (val 0)) (call pass-token w)))
+(def (spelled? w) (let (t (term-place w)) (and (<= (+ (g POS) (load8 t 0)) (g END)) (same-letters (g POS) (+ t 8) (load8 t 0)))))
+(def (letter-passed) (let (c (peek 0)) (do (skip 1) c)))
+(def (meant a end f v by) val
   (if (= a end) (val (call f))
-    (let (x (term-read a v) b (behind-term a))
+    (let (x (term-read a v by) b (behind-term a))
       (if (= b end) (val (call f x))
-        (let (y (term-read b v) c (behind-term b))
+        (let (y (term-read b v by) c (behind-term b))
           (if (= c end) (val (call f x y))
-            (let (z (term-read c v) d (behind-term c))
+            (let (z (term-read c v by) d (behind-term c))
               (if (= d end) (val (call f x y z))
-                (let (u (term-read d v) e (behind-term d))
-                  (if (= e end) (val (call f x y z u)) (val (call f x y z u (term-read e v)))))))))))))
+                (let (u (term-read d v by) e (behind-term d))
+                  (if (= e end) (val (call f x y z u)) (val (call f x y z u (term-read e v by)))))))))))))

@@ -4,9 +4,8 @@
 (use "lua/compiler.qc")
 (use "js/lib.qc")
 (def (js-name? p)
-  (rec go (p p dot p)
-    (let (c (load1 p 0))
-      (if c (go (+ p 1) (if (= c '.') p dot)) (or (command? dot ".js") (command? dot ".mjs") (command? dot ".cjs"))))))
+  (rec go (q p dot p)
+    (if (load1 q 0) (go (+ q 1) (if (= (load1 q 0) '.') q dot)) (do (s POS dot) (s END q) (and (int (js:file)) (= (g POS) q))))))
 ;; `cost-args` removes the optional leading trace pair before mode and source parsing.
 (def (main args)
   (let (sp (cost-args args) argc (load8 sp 0) cmd (if (> argc 1) (load8 sp 16) (usage))

@@ -187,3 +187,5 @@ console.log(/(?<=(\d))x/d.exec("1x").indices[1][0], "aaa".replace(/(?<n>a)/y, fu
 console.log(/a/uy.flags, /a/gu.unicode, new RegExp("a", "dgimsuy").flags);
 function RE_ERR(p, f) { try { new RegExp(p, f); return "ok"; } catch (e) { return ("" + e).replace("SyntaxError: ", ""); } }
 console.log(RE_ERR("*", ""), "|", RE_ERR("[z-a]", ""), "|", RE_ERR("\\q", "u"), "|", RE_ERR("(?<a>x)(?<a>y)", ""));
+console.log("\a\z\x41\u0042\u{43}\
+" + 'D' === "azABCD", "\v".charCodeAt(0), 0x1F + .5 + 1e3);

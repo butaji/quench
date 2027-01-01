@@ -36,7 +36,7 @@
 (def PRODUCTS 186)            ; the first of them
 (def (at-hand-number r f) (let (n (- (int (loadv (+ (fn-constants f) (<< (pool-place r) 3)) 0)) (- 0 HALF))) (if (u< n (<< 1 32)) n -1)))
 (def JS-STEPS (+ PRODUCTS (* MAKERS TAKERS)))   ; the first of those that only JavaScript has
-(def STEP-COUNT (- JS-STEPS (* JS (- 32 6))))
+(def STEP-COUNT (- JS-STEPS (* JS (- 32 9))))
 (def (numbered rest) (two-rows (just O-NUMBER) rest))
 ;; JS omits compositions absent from 383,000 rows of 509 programs. Both the family and
 ;; the planner use consecutive indices. Only their definition needs the original number.
@@ -52,7 +52,10 @@
   (case i 0 (three-rows (just O-MOVE) (just O-CONST) (as-b lua-add))
     1 (numbered (three-rows (as-b lua-add) KEEP (as-b lua-index))) 2 (numbered (four-rows (as-b lua-add) KEEP (as-b lua-index) (as-b lua-add)))
     3 (numbered (two-rows (as-b lua-shl) (as-b lua-add))) 4 (numbered (two-rows (as-b lua-shr) (as-b lua-add)))
-    (numbered (two-rows (as-b lua-band) (as-d lua-set-index)))))
+    5 (numbered (two-rows (as-b lua-band) (as-d lua-set-index)))
+    6 (numbered (two-rows (as-b lua-add) (round-if lua-le)))
+    7 (numbered (two-rows (as-b lua-add) (round-if lua-lt)))
+    (three-rows (just lua-mul) KEEP (as-d lua-set-index))))
 ;; Nobody asks for this one. It names those between so that they get numbers side by side (`first` in lua/load.qc).
 (def (calls-in-order) (do lua-one-2 lua-call-2 lua-one-3 lua-call-3 lua-one-4 lua-call-4 lua-one-5 lua-call-5 lua-one-6 lua-call-6 lua-one-list lua-call-list))
 (def (ops-of k)

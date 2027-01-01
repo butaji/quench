@@ -2,7 +2,7 @@
 (first "lua/steps.qc")
 ;; All decoded tokens fit in the source suffix starting at the first one.
 ;; Release that scratch space even when a syntax error unwinds the parser.
-(def (read-chunk reader (source val)) val
+(rare (read-chunk reader (source val)) val
   (let (r (catch reader source) p (load8 DECODED 0))
     (if p (do (sys 11 p (load8 DECODED 8)) (store8 DECODED 0 0))) r))
 (def (parse-file (source val)) val (int-word (parse (load8 source 0) (load8 source 8))))
@@ -35,7 +35,7 @@
         r (do (store8 ROOTS R-CHUNK name) (read-chunk chunk-of text)))
     (if big (sys 11 (int text) n))
     (in-env r env)))
-(def (chunk-name (s val)) val (case (byte-or-0 s 0) ('=' '@') (str-part s 1 (- (str-len s) 1)) (string-name s)))
+(rare (chunk-name (s val)) val (case (byte-or-0 s 0) ('=' '@') (str-part s 1 (- (str-len s) 1)) (string-name s)))
 (def (pieces (f val)) val
   (rec go (out (text-buffer)) (let (s (lua-one-0 f)) (if (or (= s 0) (and (str? s) (= (str-len s) 0))) (text-done out) (str? s) (go (append-all out s)) (fails "reader function must return a string")))))
 ;; Has a text been given something else than a table for its globals?
@@ -43,7 +43,7 @@
 ;; the function in the list r, with other globals if env isn't nil; or the error in it
 (def (in-env (r val) (env val)) val
   (if (= (list-count r) 1) (do (if (!= env 0) (do (if (not (table? env)) (store8 ANY-GLOBALS 0 1)) (store8 (list-at r 0) 16 env))) r) (do (store8 (address r) 16 0) r)))
-(def (file-main (name val)) val (let (entry (file-parsed name)) (if entry (list-1 (main-closure entry)) (says "cannot open " name ""))))
+(rare (file-main (name val)) val (let (entry (file-parsed name)) (if entry (list-1 (main-closure entry)) (says "cannot open " name ""))))
 (apart (lib-loadfile (f val) (a val) (mode val) (env val)) val (let (name (need-text 1 "loadfile" a)) (do (only-at-run) (in-env (catch file-main name) env))))
 (apart (lib-dofile (f val) (a val)) val (do (only-at-run) (lua-call-0 (lua-first (file-main (need-text 1 "dofile" a))))))
 (closed (run-file (l val)) val
