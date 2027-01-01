@@ -57,12 +57,13 @@ def target(language):
     return out
 
 
-def finished(name, folder, language, quench):
+def finished(name, folder, language, quench, build_runner=None):
     out = target(language)
     source = out / f"{name}.{language}"
     first, end, rest = (folder / source.name).read_text().partition("\nend\n")
     source.write_text(first + end + START[language] + rest if "load(" in first else START[language] + first + end + rest)      # who loads texts late is interpreted
-    subprocess.run([quench, "aot", source, out / name], check=True)
+    command = [quench, "aot", source, out / name]
+    (build_runner or subprocess.check_call)(command)
     return out / name
 
 
@@ -79,9 +80,9 @@ def by_hand(name, folder, out):
     return c
 
 
-def commands(name, folder, language, binaries):
+def commands(name, folder, language, binaries, build_runner=None):
     quench = Path(binaries) / "quench"
-    aot, source = finished(name, folder, language, quench), target(language) / f"{name}.{language}"
+    aot, source = finished(name, folder, language, quench, build_runner), target(language) / f"{name}.{language}"
     rival = [shutil.which("luajit")] if language == "lua" else [shutil.which("bun"), "--preload", here / "args.js"]
     return {"C": by_hand(name, folder, target(language)), "aot": [[aot]], "default": [[quench, source]], "no-jit": [[quench, "--no-jit", source]], "rival": [[*rival, source]] if rival[0] else []}
 

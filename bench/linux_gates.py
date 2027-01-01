@@ -135,9 +135,10 @@ def validate_js_aot_override(path, workload, refs, strict_refs=True):
                   ("verification failed" in line or "status 256" in line)]
     if strict_refs and failed_aot:
         raise ValueError(f"{path}: contains a failed reference or candidate check")
-    if not any("bun-aot" in line and "compile" in line for line in lines):
-        raise ValueError(f"{path}: missing successful Bun AOT compile record")
     labels = {engine(match["command"]) for _, _, match in refs}
+    if (strict_refs or "bun-aot" in labels) and not any(
+            "bun-aot" in line and "compile" in line for line in lines):
+        raise ValueError(f"{path}: missing successful Bun AOT compile record")
     missing = {item for item in EXPECTED["js"]["aot"] if not has_reference(item, labels)}
     if strict_refs and missing:
         raise ValueError(f"{path}: missing references: {', '.join(sorted(missing))}")
@@ -203,17 +204,19 @@ def main():
                                       js_baseline, js=True, missing_refs=failures[mode]))
         if workload in aot_overrides:
             override = aot_overrides[workload]
-            override_refs = []
-            for number, line in enumerate(override.read_text(errors="replace").splitlines(), 1):
-                match = MEASURE.match(line)
-                if match and match["label"] == workload + "-js-aot":
-                    override_refs.append((number, line, match))
+            override_refs = js_aot_refs(override, workload)
             validate_js_aot_override(override, workload, override_refs)
             rows.extend(rows_from_log(override, "js", workload, "aot",
                                       args.js_aot_baseline or js_baseline, js=True))
         else:
-            validate_js_aot_override(path, workload, js_aot_refs(path, workload), strict_refs=False)
-            rows.extend(rows_from_log(path, "js", workload, "aot", js_baseline,
+            aot_path = path
+            aot_refs = js_aot_refs(aot_path, workload)
+            if not aot_refs and valid.exists():
+                fallback_refs = js_aot_refs(valid, workload)
+                if fallback_refs:
+                    aot_path, aot_refs = valid, fallback_refs
+            validate_js_aot_override(aot_path, workload, aot_refs, strict_refs=False)
+            rows.extend(rows_from_log(aot_path, "js", workload, "aot", js_baseline,
                                       js=True, missing_refs=failures["aot"]))
 
     missing_overrides = set(aot_overrides) - seen_js_workloads

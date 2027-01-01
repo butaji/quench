@@ -161,3 +161,108 @@ zero, while C and AOT still returned the expected sum. I reverted this trial.
 The baseline recheck returned the same slopes above and `work.py` reported
 zero of one guards over budget. This shortcut does not safely remove the
 remaining JS-to-C instruction gap.
+
+## Compiler work and remaining open facts on 780e227bf3
+
+`benches/round.py --code --build-work --language {lua,js} vector-append`
+counted the AOT build and runtime on the same local Quench image. The compiler
+spent 915,896,612 Callgrind instructions on Lua and 764,068,490 on JS. Runtime
+slopes were:
+
+| Front end | C | AOT | Default | No-JIT | AOT / C |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Lua | 11.65 | 26.15 | 40.07 | 202.25 | 2.24x |
+| JS | 11.65 | 69.56 | 329.81 | 429.87 | 5.97x |
+
+The C AOT probe writes directly into its reserved buffer (7 instructions in
+the hot append loop). Lua's hot append path stores the element and updates the
+length directly; JS's path still resolves the array field and checks the
+generic indexed write. `benches/lacks.py` counted 3,265 Lua and 7,135 JS open
+questions. The largest categories were `ways met` (970 Lua, 2,536 JS), words
+of a room (489, 614), and loop facts (281, 607); caller facts accounted for
+210 and 217. These counts point to broad unresolved facts around loop and
+array access rather than one named primitive.
+
+At 100 rounds, C, AOT, default, and no-JIT all printed `50050000` for each
+front end. Reproduce the compiler and runtime measurements with the command
+above; inspect the open facts with `benches/lacks.py benches/primitives/vector-append.lua benches/primitives/vector-append.js`.
+
+## Handwritten x86-64 append loop on afb4a223b6
+
+`vector-append-x86_64.S` supplies the same `double run(long)` routine as the C
+control. `VECTOR_APPEND_ASM` omits only the C `run` body, so the executable
+keeps the existing C `main` and output formatting. The assembly starts each
+round at capacity 0, reallocates to 4 and doubles at each full boundary through
+1024, writes values 1 through 1000, reduces the array, and frees it. The sum
+uses four AVX2 lanes, matching the x86-64-v3 code generation target used by the
+C control. It preserves the System V callee-saved registers and has no
+per-element stack spills.
+
+Both executables matched at 0, 1, 7, and 100 rounds (`0`, `500500`,
+`3503500`, and `50050000`). Callgrind totals at 100 and 300 rounds gave these
+slopes per appended element:
+
+| Implementation | 100 rounds | 300 rounds | Instructions / element |
+| --- | ---: | ---: | ---: |
+| C control | 1,305,838 | 3,635,837 | 11.65 |
+| x86-64 assembly | 810,229 | 2,149,028 | 6.69 |
+
+The assembly's append body is four instructions: increment length, store the
+value, compare against the current batch limit, and branch. It checks capacity
+once at each full boundary, not on every element. The C compiler's hot loop
+uses seven instructions per append, with amortized allocation work accounting
+for the 11.65 slope. Lua AOT's recurring element path has the store and length
+update plus its list-capacity checks. JS AOT additionally resolves the array
+backing store and performs generic index and length checks; those hot groups
+include a 16-instruction slot-resolution path and an 11-instruction growth
+check. The captured AOT append paths showed no stack spills; their excess is
+the checks and generic array access rather than register spilling. Full probe
+slopes were 26.15 Lua AOT and 69.56 JS AOT instructions per element.
+
+Rebuild the hand-written variant with the common driver using:
+
+```sh
+gcc -O3 -std=c11 -fwrapv -march=x86-64-v3 -no-pie -D VECTOR_APPEND_ASM \
+  benches/primitives/vector-append.c benches/primitives/vector-append-x86_64.S \
+  -lm -o target/vector-append-asm
+```
+
+The C control was compiled with the same flags without the macro and assembly
+file. The Callgrind slope is `(300-round total - 100-round total) / 200000`.
+
+## Two-way constant push ablation
+
+This disposable JS probe appends alternating known integers through the same
+`push` path, then reads every element. Save the source as
+`/tmp/vector-append-trick.js` and run
+`target/quench /tmp/vector-append-trick.js 1`; it prints `10500`. The timed
+probe matched in AOT, default, and no-JIT modes.
+
+```js
+var rounds = +scriptArgs[1];
+var sum = 0;
+for (var r = 0; r < rounds; ++r) {
+  var list = [];
+  for (var i = 0; i < 1000; ++i) {
+    if (i & 1) list.push(1); else list.push(2);
+  }
+  for (var j = 0; j < list.length; ++j) sum += list[j];
+}
+console.log(sum);
+```
+
+The source is a temporary probe, not a new benchmark or gate. On the `ec2af3d305`
+private build, the baseline and the guarded `split-val` extension had identical
+slopes: C 2.64, AOT 71.07, default 331.81, and no-JIT 461.38 instructions per
+append. The extension prevented differing known INT values from merging at an
+unbound split landing outside proving mode. It changed no measured work, so I
+rejected it. The ordinary `vector-append` baseline on that build was 11.65 C,
+69.56 AOT, 329.81 default, and 426.87 no-JIT instructions per append.
+
+I also tried using the previously checked `length` slot directly in
+`js-length-set`, skipping its `key-at?` revalidation after `push`'s raw element
+writes. On the ordinary probe that kept AOT at 69.56 but increased default and
+no-JIT from 329.81/426.87 to 333.81/430.87. More importantly, the slot hint
+was computed before the writes; raw writes, conversions, or collection can
+change the layout, so the earlier check does not prove that the slot is still
+valid. Keep the revalidation unless a stable-layout fact covers those effects.

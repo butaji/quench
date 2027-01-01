@@ -12,7 +12,6 @@
 (def (compile interpreter program)
   (let (mark (made)) (store8 WILL-OPEN 0 1) (printed (mix interpreter (int program)) program mark)))
 ;; Function N of the user, now f, passes itself and already-compiled callees nothing they don't read. Not where other code may take its place.
-(room UNREAD-ARGS 65536)
 (def (unread-unpassed f n)
   (let (own-mask (rec m (k 0 acc 0) (if (= k (min (fn-params f) 8)) acc (m (+ k 1) (| acc (if (= (fact-uses (+ (fn-facts f) (* k FACT))) 0) (<< 1 k) 0))))))
     (if (!= (load1 UNREAD-ARGS n) own-mask) (store1 UNREAD-ARGS n own-mask))

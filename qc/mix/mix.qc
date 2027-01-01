@@ -161,7 +161,7 @@
 (def (make-word op a0 b0)
   (let (a (simple a0) b (if (one op) 0 (simple b0)) ka (known a) kb (or (one op) (known b)))
     (if (and ka kb (gives? op (lo a) (lo b))) (const (calc op (lo a) (lo b)) (result op))
-      ;; A constant goes last. Give commutative integer expressions one key.
+      ;; A constant goes last. Give commutative expressions one key.
       (and (or ka (and (not kb) (> a b))) (case op (24 26 29 30 31 32 36 40 42 45) 1 0)) (made-new op b a)
       (and (= op 36) kb (= (lo b) 0) (boxed-float? a)) (int-const 0)
       (and (= op 38) kb (= (lo b) (<< 0xfff9 48)) (float-bits? a)) (int-const 1)
@@ -2661,6 +2661,18 @@
     (mix-cost 3 n out) n))
 ;; With no destination the walk ends at its result facts.
 (room REPLACED 8)       ; where the rows lie that nobody needs once this walk is over: its own take their place
+(room UNREAD-ARGS 65536)
+(def (strip-unread-args)
+  (rec go (i 0)
+    (if (< i (rows))
+      (let (r (row i))
+        (if (and (= (row-op r) 9) (not (gets-code? (fn (row-a r)))))
+          (let (mask (load1 UNREAD-ARGS (row-a r)))
+            (if mask
+              (rec each (k 0)
+                (if (< k (min (row-b r) 8))
+                  (do (if (& mask (<< 1 k)) (store2 (row (+ i 1 (/ k 3))) (case (% k 3) 0 2 1 4 6) NONE)) (each (+ k 1))))))))
+        (go (+ i (row-width r)))))))
 (def (residual f out bound value)
   (store8 LEAVER 8 0)
   (clear-bytes CONSTANTS 2048) (store8 EQUAL-START 0 (min 32768 (>> (most-done) 6)))
@@ -2703,7 +2715,7 @@
       (let (grows (and (not bound) (not (from-qx? f)) (quiet f (| STILL GROWS MAKES))))   ; of ours its notes say that
         (if (not skip)
           (let (mark (load8 OWN-AT 0))   ; what these passes need for themselves lies where the walk had its notes
-            (do (store8 OWN-AT 0 (- SPACE OWN)) (nested) (alone-here) (promote-loops) (only-needed out) (offsets-moved (fn-params out)) (if (load8 REPLACED 0) (copies-joined)) (store8 OWN-AT 0 mark))))
+            (do (store8 OWN-AT 0 (- SPACE OWN)) (nested) (alone-here) (promote-loops) (if (load8 REPLACED 0) (strip-unread-args)) (only-needed out) (offsets-moved (fn-params out)) (if (load8 REPLACED 0) (copies-joined)) (store8 OWN-AT 0 mark))))
         (if (load8 REPLACED 0) (store8 OWN-AT 0 (- (load8 REPLACED 0) OWN)))
         (finish out (not (or skip (load8 OPENING 0))))
         (store8 out 48 (load8 RESULT-LO 0)) (store8 out 56 (load8 RESULT-HI 0))   ; the first above the second: it never comes back

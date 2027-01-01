@@ -20,7 +20,7 @@ System: linux-x86_64. A goal that is met has a +.
 | --- | --- | --- | --- | --- | --- | --- |
 | no-jit | Lua 5.5.1, LuaJIT without JIT | 225.1 / 510.4 | 2.27 + | 0.43 + | 1176 / 2332 | 0.50 + |
 | default | Lua 5.5.1, LuaJIT | 50.6 / 353.0 | 6.98 + | 0.50 + | 1540 / 2340 | 0.66 + |
-| aot | C++ -O3 | 12.8 / 33.7 | 2.63 + | 0.19 + | 1176 / 3836 | 0.31 + |
+| aot | C++ -O3 | 12.8 / 33.7 | 2.63 + | 0.21 + | 1176 / 3836 | 0.31 + |
 
 | Primitive, ns per step | C | aot | default | no-jit | LuaJIT | aot / C |
 | --- | --- | --- | --- | --- | --- | --- |

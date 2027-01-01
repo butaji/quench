@@ -1,0 +1,16 @@
+mode     program      start ms            x      run ms                x      peak KiB             x 
+queens-no-jit ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/queens.lua start-ns=196576 limit=463335.75 remove=0 run-ns=120834829 limit=179042077.5 remove=0 rss-bytes=765952 limit=860160 remove=0
+queens-no-jit ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit -joff target/awfy/queens.lua start-ns=196576 limit=542587.5 remove=0 run-ns=120834829 limit=130571630.5 remove=0 rss-bytes=765952 limit=1145856 remove=0
+no-jit   queens          0.20 /    0.62  0.32 +      120.8 /   261.1  2.16 +        748 /    1120  0.67 +
+queens-default ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/queens.lua start-ns=296517 limit=464064.75 remove=0 run-ns=19331637 limit=179746366.5 remove=0 rss-bytes=1785856 limit=863232 remove=922624
+queens-default ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit target/awfy/queens.lua start-ns=296517 limit=523269 remove=0 run-ns=19331637 limit=23868167 remove=0 rss-bytes=1785856 limit=1256448 remove=529408
+queens-default init-rss-bytes=405504 limit=863232 remove=0
+default  queens          0.30 /    0.62  0.48 +       19.3 /    47.7  2.47 +       1744 /    1124  1.55 -
+queens-aot ref1 /tmp/quench-runtimes/awfy-cpp-validation-final/queens start-ns=75944 limit=615305.25 remove=0 run-ns=10042951 limit=2527015 remove=7515936 rss-bytes=393216 limit=1179648 remove=0
+queens-aot body-run-ns=9967007 limit=2527015 remove=7439992
+queens-aot init-run-ns=75944 limit=2527015 remove=0
+aot      queens          0.08 /    0.82  0.09 +       10.0 /     5.1  0.50 -        384 /    1536  0.25 +
+no-jit   start 0.32x, 1 of 1; speed 2.16x, 1 of 1; memory 0.67x, 1 of 1
+default  start 0.48x, 1 of 1; speed 2.47x, 1 of 1; memory 1.55x, 0 of 1
+aot      start 0.09x, 1 of 1; speed 0.50x, 0 of 1; memory 0.25x, 1 of 1
+7 of 9 met
