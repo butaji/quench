@@ -504,15 +504,16 @@
 (def (key-of (k val)) val (if (float? k) (float-key k) k))
 (rare (float-key (k val)) val (let (w (whole-of k)) (if (= w 0) k w)))
 ;; An empty first bucket rules out the string, even when a metatable supplies the answer.
+(def (surely-without? (t val) (k val)) (and (str? k) (not (perhaps-in? (layout-of t) k))))
 (def (looked-up (t val) (k val)) val
-  (if (and (str? k) (not (perhaps-in? (layout-of t) k))) (val 0)
+  (if (surely-without? t k) (val 0)
     (let (key (key-of k)) (if (int? key) (integer-get t key) (slot-get (hash-slot t key))))))
 (rare (index-away (t val) (k val)) val (let (v (looked-up t k)) (if v v (index-missed t k))))
 ;; From table to table, where no fact says how the way goes on. It may lead back to where it was.
 (def MOST-TABLES 2000)
 (rare (index-chain (t val) (k val)) val
   (rec go (t t n MOST-TABLES)
-    (let (v (looked-up t k))
+    (let (v (if (surely-without? t k) (val 0) (looked-up t k)))
       (if v v
         (let (h (index-of-meta (meta-of t)))
           (if (= h 0) h (not (table? h)) (index-with t k h) (= n 0) (misdone "'__index' chain too long; possible loop") (go h (- n 1))))))))
