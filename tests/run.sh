@@ -96,6 +96,8 @@ fi
 # All modes are one projection: a rule asks for a fact, not for the mode. These few places still do, and their number only falls.
 asks=$(grep -rhEo "\(load8 (JIT|CLASSED|LEAVER|LIVE-FN|UNHURRIED|OUTPUT) 0\)" qc | wc -l)
 [ "$asks" -le 24 ] || { echo "$asks places ask for the mode, 24 are left: ask for a fact" >&2; exit 1; }
+# Each question about facts has a number of its own. Two shared one, and a long function was asked about the lists of JS.
+[ -z "$(grep -rhEo "\(def F-[A-Z-]+ [0-9]+\)" qc | sort -k 3 | uniq -d -f 2)" ] || { echo "two facts have the same number" >&2; exit 1; }
 # What was measured on one machine or system changes no other: each builds without the files of the others, and all have the same names.
 for pair in 'x86-64 arm64' 'linux mac'; do
     set -- $pair
@@ -306,6 +308,8 @@ target/guards-aot no-overflow
 # A function can have more rows than the 16-bit register count.
 awk 'BEGIN { print "local x=1"; for (i=0;i<37000;i++) print "x=x+1"; print "assert(x==37001)" }' >target/long.lua
 target/quench --no-jit target/long.lua
+target/quench aot target/long.lua target/long
+target/long
 target/quench --no-jit tests/lua.lua
 target/quench tests/lua.lua
 target/qx tests/lua.lua target/lua-test
