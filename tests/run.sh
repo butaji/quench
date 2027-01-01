@@ -602,7 +602,7 @@ cost() {
     fi
 }
 knows() {
-    (cost ../quench --no-jit "$1-timed.lua" 1 "$2"; for run in 1 $3; do cost "../aot/$1-timed" 1 "$2"; done) |
+    (cost ../quench --no-jit "$1-timed.lua" 1 "$2"; for run in 1 ${3:-}; do cost "../aot/$1-timed" 1 "$2"; done) |
         awk -v name="$1" 'NR == 1 { steps = $1 } NR == 2 || (NR > 2 && $1 < best) { best = $1 } END { if (NR < 2 || best * 15 > steps) { print name " (aot): only " steps / best " times as fast as the interpreter"; exit 1 } }' >&2
 }
 if [ "$host" = linux ]; then
