@@ -224,3 +224,12 @@ do
     assert(string.unpack(format, ni) == -math.huge and string.pack(format, -math.huge) == ni)
   end
 end
+-- The text of a whole number, around each length and with its sign.
+do
+  local n=1
+  while n<math.maxinteger//10 do
+    for _,m in ipairs{n-1,n,n+1,n*9,-n,1-n,-n*9} do local s=""..m assert(math.tointeger(tonumber(s))==m and #s==#string.format("%.0f",m<(1<<53) and m>-(1<<53) and m or 0) or m>=(1<<53) or m<=-(1<<53),s) end
+    n=n*10
+  end
+  assert(math.mininteger.."" == "-9223372036854775808" and math.maxinteger.."" == "9223372036854775807" and -0 .."" == "0")
+end

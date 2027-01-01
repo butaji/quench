@@ -155,7 +155,17 @@
     (if (and (= (load8 b 0) 0) (!= p end)) p
       (do (store1 p -1 (+ '0' (big-over b 10))) (go (- p 1))))))
 
+;; A number of up to seven digits and its sign have room in a word. Halves, pairs and digits are parted all at once, the first one lowest; then the zeros in front go.
 (closed (int-text n) val
+  (let (neg (< n 0) m (if neg (- 0 n) n))
+    (if (u< m 10000000)
+      (let (q (/ m 10000) x (+ q (<< (- m (* q 10000)) 32)) q (& (>> (* x 10486) 20) 0x7f0000007f) x (+ q (<< (- x (* q 100)) 16))
+            q (& (>> (* x 103) 10) 0xf000f000f000f) x (+ q (<< (- x (* q 10)) 8))
+            none (& (ctz (| x (<< 1 56))) -8) w (>> (+ x 0x3030303030303030) none) k (- 8 (>> none 3)))
+        (if neg (word-text (+ (<< w 8) '-') (+ k 1)) (= k 1) (letter w) (word-text w k)))
+      (wide-text n))))
+(def (word-text w k) val (let (s (str-room k)) (do (store8 s BYTES w) s)))
+(rare (wide-text n) val
   (let (b (fresh 24) neg (< n 0) at (rec go (n (if neg n (- 0 n)) p (+ b 24)) (let (p (- p 1)) (do (store1 p 0 (- '0' (% n 10))) (if (> n -10) p (go (/ n 10) p)))))
         at (if neg (do (store1 at -1 '-') (- at 1)) at))
     (str-of at (- (+ b 24) at))))
