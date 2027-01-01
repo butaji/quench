@@ -123,12 +123,15 @@
 ;; its unused code slot. A written definition already has a row count.
 (room WAITING-TO-WRITE 8)
 (room WAITING-OTHER 8)   ; those of the other language come last: what nobody has asked for until then is there for that one only, and OF-OTHER says so
-(room WAITING-LAST 8)    ; and behind those what of `own` files only that one asks for: a library of its own, whose texts lie behind all that other runs read
-(room OTHERS-NOW 8)
+;; Behind those, and behind what the rooms are filled with, comes what only the other language asks of `own` files: no program takes it along, and few runs read its texts.
+(room WAITING-LAST 8)
+(room ASKED-BY 8)        ; OF-OTHER while one that is there for the other language only is written
 (rare (need-body n)
   (let (f (fn n))
     (if (and (not (fn-code f)) (not (fn-count f)))
-      (let (to (if (and (load8 OTHERS-NOW 0) (& (load4 f 32) INWARD)) WAITING-LAST (& (load4 f 32) OF-OTHER) WAITING-OTHER WAITING-TO-WRITE)) (do (store8 f 24 (load8 to 0)) (store8 to 0 n))))))
+      (let (to (if (and (load8 ASKED-BY 0) (& (load4 f 32) INWARD)) WAITING-LAST (& (load4 f 32) OF-OTHER) WAITING-OTHER WAITING-TO-WRITE))
+        (store4 f 32 (| (load4 f 32) (load8 ASKED-BY 0)))
+        (store8 f 24 (load8 to 0)) (store8 to 0 n)))))
 ;; Not every call is seen in the rows: what is given to it can be anything.
 (def (given-away! n) (let (f (fn n)) (store4 f 32 (| (load4 f 32) GIVEN-AWAY))))
 (def (value-of! n) (let (f (fn n)) (do (need-body n) (note f VALUE) (if (not (load8 OWN-FILE 0)) (given-away! n)))))
@@ -737,12 +740,11 @@
   (rec go (filled 0)
     (let (from (if (> (load8 WAITING-TO-WRITE 0) 0) WAITING-TO-WRITE (> (load8 WAITING-OTHER 0) 0) WAITING-OTHER WAITING-LAST) n (load8 from 0)
           filled (if (and (= from WAITING-LAST) (not filled)) (do (rooms-filled (load8 BUILDERS 0)) 1) filled))
-      (if (!= from WAITING-TO-WRITE) (store8 OTHERS-NOW 0 OF-OTHER))
       (if (> n 0) (let (f (fn n))
-        (store8 from 0 (fn-code f))
+        (store8 from 0 (fn-code f)) (store8 ASKED-BY 0 (& (load4 f 32) OF-OTHER))
         (store8 FACE 0 (if (& (load4 f 32) OF-OTHER) SECOND 0))
         (if (= (& (fn-notes f) MEMBER) MEMBER) (member f (fn-constants f)) (write n))
-        (store8 FACE 0 0) (store8 f 24 0) (store4 f 32 (| (load4 f 32) (load8 OTHERS-NOW 0))) (go filled)))))
+        (store8 FACE 0 0) (store8 f 24 0) (go filled)))))
   (rec go (n FIRST-OWN)
     (if (< n (made)) (do (if (not (fn-count (fn n))) (gone-rows (fn n))) (go (+ n 1)))))
   (meaning (word (+ "main" 8) 4)))
