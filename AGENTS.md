@@ -18,6 +18,8 @@ text -> parser -> rows -> mix -> fewer rows with facts -> printer -> machine cod
   meet ([qc/qx/kinds.qc](qc/qx/kinds.qc)). `(int p)` and `(pointer n)` turn one into the other. Only a constant may stand where a value of the language is wanted.
 - **Only mix makes a result.** `result` is a type: printers take nothing else, and qx refuses a place in a program, or a row of the
   interpreter, that would be left in one.
+- **Pure unless said.** Each folder of qc is a layer. It changes its own rooms, names none of a layer behind it, and changes of those in front only what
+  is declared `given` there: these are the hidden arguments, and `grep '(given'` lists them. The reader refuses the rest.
 - **mix and the printer know nothing about Lua.** What can't be proven, such as "this way is rare", is stated beside the function.
 
 ## Facts are never lost
