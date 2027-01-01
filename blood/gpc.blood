@@ -109,3 +109,35 @@ fn arithmetic_path(left: V,right: V,alias: bool,guard: ArithmeticGuard,result: R
         .Left => .Return(a), .Right => .Return(b), .Apply => .Apply(a,b)
     }
 }
+
+// A block-local query over the already reduced prefix. Only literal
+// assignments and effect-free reads may separate a fact from its use.
+// Bound the search even for programs with thousands of distinct locals.
+fn local_integer(code: Vec<Op>,floor: u64,at: u64,arg: Op) -> Option<i64> {
+    if arg is .Push(.Num(n)) { return .Some(n) }
+    let .Load(s) = arg else { return .None }
+    if s.depth != 0 { return .None }
+    let i = at
+    while i > floor && at-i < 2*WINDOW {
+        i -= 1
+        if code[i] is .Push(_) | .Load(_) { continue }
+        let .Store(dest) = code[i] else { return .None }
+        if dest.depth != 0 || i <= floor { return .None }
+        i -= 1
+        let .Push(.Num(n)) = code[i] else { return .None }
+        if dest.index == s.index { return .Some(n) }
+    }
+    .None
+}
+
+// Each discharged expression becomes one new producer, immediately
+// available to its parent or a later assignment. No repeated whole pass.
+fn Program.refine(mut p: Program,block: u64,end: u64,op: Binary) -> bool {
+    if end < block+2 || !(op is .Add | .Sub | .Mul) { return false }
+    let start = end-2
+    let .Some(a) = local_integer(p.code,block,start,p.code[start]) else { return false }
+    let .Some(b) = local_integer(p.code,block,start,p.code[start+1]) else { return false }
+    let .Ok(v) = try calculate(mut p.strings,p.js,op,.Num(a),.Num(b)) else { return false }
+    p.code[start] = .Push(v)
+    true
+}
