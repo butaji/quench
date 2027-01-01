@@ -595,7 +595,7 @@
                   (if (& gn STILL) (go (+ i 1) acc moved)
                     (and (& gn (| GROWS MAKES)) (not (enlarges? gn))) (go (+ i 1) acc 2)
                     (and (< depth 1) (!= (fn g) f) (fn-rows (fn g)))
-                      (let (cw (call-write-summary-at (fn g) (+ depth 1)))
+                      (let (cw (if (from-qx? (fn g)) (load8 (ahead-words (fn g)) 8) (call-write-summary-at (fn g) (+ depth 1))))
                         (if (= cw 0) 0
                           (let (s (if (& cw 4) (& cw -3)
                                     (let (p (& (>> cw 3) 7))
@@ -616,20 +616,20 @@
               (go (+ i 1) acc moved))))))))
 (rare (write-summary-of f)
   (if (!= (leaves-less (fn-notes f)) 2) 0
-    (from-qx? (fn-rows f)) (load8 (ahead-words f) 8)
+    (from-qx? f) (load8 (ahead-words f) 8)
     (fn-rows f) (call-write-summary-at f 0)
     (let (w (fn-constants f)) (if (< w 0) (& w (^ (<< 1 63) -1)) 0))))
 (def (pure-no-loads-at? f depth)
   (let (n (fn-count f))
-    (and (fn-rows f) n (<= n 32)
+    (if (from-qx? f) (& (load8 (ahead-words f) 0) WORKS-OUT) (and (fn-rows f) n (<= n 32)
       (rec go (i 0)
         (or (= i n)
           (let (r (row-at (fn-rows f) i) op (row-op r) g (callee r))
             (and (not (loads op)) (not (stores op))
                  (or (not g) (and (< depth 1) (!= (fn g) f) (pure-no-loads-at? (fn g) (+ depth 1))))
                  (!= op 4) (not (u< (- op 14) 2)) (!= op 10) (!= op 12) (!= op 52) (!= op 56) (!= op 59)
-                 (go (+ i 1)))))))))
-(def (pure-no-loads? f) (if (from-qx? (fn-rows f)) (& (load8 (ahead-words f) 0) WORKS-OUT) (pure-no-loads-at? f 0)))
+                 (go (+ i 1))))))))))
+(def (pure-no-loads? f) (pure-no-loads-at? f 0))
 (def (apply-write-summary w t i)
   (do (if (& w 2) (moves))
       (let (size (<< 1 (& (>> w 6) 3)) off (>>> w 16))
@@ -688,7 +688,7 @@
 (def MOST-STONE (<< 1 16))
 (def FOREVER 128)
 (def (stone p) (+ IN-STONE (>> (- p (load8 OBJECTS 0)) 3)))
-(room MAPPED-ROWS 16)  ; where the interpreter's rows, constants and facts lie, which never change, and how many bytes: outside the arena or from the table on
+(room MAPPED-ROWS 16)  ; where outside the arena lies what qx wrote of the interpreter, which never changes, and how many bytes
 (room FIXED-WORDS 16)        ; where words begin that a language says stay as they are, and how many bytes
 (def (frozen p)
   (let (at (- p (table)))
@@ -1593,7 +1593,8 @@
 ;; WHAT LIES AHEAD of a row that decides, in a few words: where a value goes, what the rows that may be passed over write, who is called there at once.
 ;; It is worked out here and nowhere else: by qx for each of the interpreter's rows, which quench doesn't have, and for those of a program when it is asked.
 ;; AT: where the words of row i stand, REFS: for each row of the function, how far from AHEAD-WORDS those of an `if` stand, or 0 if nobody keeps them.
-(def (ahead-words f) (- (fn-rows f) 8 (load4 (fn-rows f) -4)))
+;; A function of ours has these in place of its rows, so what reads rows gets only those of a program.
+(def (ahead-words f) (fn-constants f))
 (def (written-here) (+ SPACE (load8 SPACE-AT 0)))
 (def (stays-here at end) (do (space (- end at)) at))
 ;; A list: how many 4, then a cell 2 and its kind 2 for each register that is written in rows i..stop and read after row BEHIND.
@@ -1606,11 +1607,12 @@
         (let (r (source t i) d (row-d r)) (go (+ i 1) (if (and (writes (row-op r)) (!= d NONE) (> (source-last t d) behind) (first-change (cell t d))) (one-listed p f d) p)))
         (do (rec each (q (+ at 4)) (if (< q p) (do (store4 (cell-at t (load2 q 0)) 4 0) (each (+ q 4))))) (store4 at 0 (/ (- p at 4) 4)) p)))))
 (def (join-all t k l) (rec go (n (load4 l 0) p (+ l 4)) (if n (do (joins k (cell-at t (load2 p 0)) (load2 p 2)) (go (- n 1) (+ p 4))))))
-;; A WAY: where register d goes from row i on, if nothing else needs it. Its steps 2, how it ends 2, row 4 and words 4 of the `if` that ends it, the constant that
-;; it is compared with there, + 1, or 0: 8; for each step its row 2, turned around 1, compared 1, register 4. A question may already be open for one of these.
+;; A WAY: where register d goes from row i on, if nothing else needs it. Its steps 2, how it ends 2; if it leads somewhere, its last row 4, the constant that
+;; it is compared with there, + 1, or 0: 8; if that is an `if`, the words of that 4 and for each step its row 2, turned around 1, compared 1, register 4: a question
+;; may already be open for one of these.
 (def NO-WAY 0) (def GIVEN-BACK 2) (def ASKED 4)   ; + 1: turned around
-(def WAY-STEPS 24)
-(def (behind-way w) (+ w WAY-STEPS (* 8 (load2 w 0))))
+(def WAY-STEPS 20)
+(def (behind-way w) (+ w (case (& (load2 w 2) 6) NO-WAY 4 GIVEN-BACK 16 (+ WAY-STEPS (* 8 (load2 w 0))))))
 (def (way-ahead at t i d refs)
   (let (f (act-fn t))
     (rec go (i i d d turned 0 against 0 p (+ at WAY-STEPS))
@@ -1621,7 +1623,7 @@
             (if (pool-word f r) (go (+ i 2) (row-d r2) 0 (+ (pool-word f r) 1) n) (go (+ i 2) (row-d r2) (not turned) against n))
           (and (= op 1) (= (source-last t d) i) (= (source-kind t w) (source-kind t d))) (go (+ i 1) w turned against n)
           (let (asks (and (= op 2) (= (row-a r) d)) end (if (or (= op 0) (= d NONE) (!= (source-last t d) i)) NO-WAY asks (+ ASKED turned) (= op 8) (+ GIVEN-BACK turned) NO-WAY))
-            (do (store2 at 0 (/ (- n at WAY-STEPS) 8)) (store2 at 2 end) (store4 at 4 i) (store4 at 8 (if (and asks refs) (load4 refs (* 4 i)) 0)) (store8 at 16 against) n)))))))
+            (do (store2 at 0 (/ (- n at WAY-STEPS) 8)) (store2 at 2 end) (store4 at 4 i) (store8 at 8 against) (store4 at 16 (if (and asks refs) (load4 refs (* 4 i)) 0)) (behind-way at))))))))
 (def (pool-word f r) (load8 (+ (fn-constants f) (* 8 (pool-place r))) 0))
 ;; Row i, or the one where it goes on from there if it only ends something.
 (def (goes-on-at f i) (if (= i (fn-count f)) i (let (r (row-at (fn-rows f) i)) (case (row-op r) 3 (goes-on-at f (row-place r)) 4 (goes-on-at f (+ i 1)) i))))
@@ -1630,12 +1632,13 @@
 (def (after-ahead at t i stop refs)
   (let (f (act-fn t) d (asked-behind t i stop) a (writes-ahead (do (store4 at 0 d) (one-listed (+ at 4) f d)) t i stop stop)
         w (way-ahead a t (+ stop 1) (if (and (!= d NONE) (= (source-kind t d) INT)) d NONE) refs))
-    (writes-ahead w t i (+ stop 1) (if (>= (load2 a 2) ASKED) (load4 a 4) HIGHEST))))
+    (if (>= (load2 a 2) ASKED) (writes-ahead w t i (+ stop 1) (load4 a 4)) w)))
 (def (after-all a) (+ a 8)) (def (after-way a) (behind-list (after-all a))) (def (after-rest a) (behind-way (after-way a)))
-;; Of an `if`: where its other way begins - 1 2, where both end 2, who is called before anything else on one way 4, and on the other 4, what comes behind it.
+;; Of an `if`: where its other way begins - 1 2, where both end 2, who is called before anything else on one way 2, and on the other 2, what comes behind it.
 (def (if-ahead at t i refs)
   (let (f (act-fn t) e (row-place (source t i)) stop (else-end f e))
-    (do (store2 at 0 e) (store2 at 2 stop) (store4 at 4 (first-called f (+ i 1) e)) (store4 at 8 (first-called f (if (= e stop) e (+ e 1)) stop)) (after-ahead (+ at 12) t i stop refs))))
+    (do (store2 at 0 e) (store2 at 2 stop) (store2 at 4 (first-called f (+ i 1) e)) (store2 at 6 (first-called f (if (= e stop) e (+ e 1)) stop)) (after-ahead (if-behind at) t i stop refs))))
+(def (if-behind w) (+ w 8))
 (def (if-words t i at) (if at at (let (at (written-here)) (stays-here at (if-ahead at t i 0)))))
 ;; Of a call: what its LEADS are 8, where its result goes; if that is tested later, what comes behind what stands in front of that.
 (def (call-ahead at t i refs)
@@ -1648,7 +1651,7 @@
         (writes-ahead (writes-ahead (+ at 8) t (+ place 1) to to) t (+ place 1) to place))))
 (def (loop-words t i to at) (if at at (let (at (written-here)) (stays-here at (loop-ahead at t i to)))))
 (def (loop-behind a) (+ a 8)) (def (loop-within a) (behind-list (loop-behind a)))
-;; Of a function: 1 if it calls itself last, 2 if what it calls asks a language, 4 if it only works something out; one place that it writes 8 (write-summary-of);
+;; Of a function: 1 if it calls itself last, 2 if what it calls asks a language, 4 if it only works something out 4, which function does what its rows say 4; one place that it writes 8 (write-summary-of);
 ;; which parameters change when it calls itself.
 (def LOOPS-ITSELF 1) (def ASKS-BELOW 2) (def WORKS-OUT 4)
 (def (self-ahead at t)
@@ -1657,17 +1660,17 @@
       (if (= i (fn-count f)) (do (store8 at 0 any) (store8 at 8 0) (store4 at 16 (/ (- p at 20) 4)) p)
         (self-call? f i) (go (+ i 1) LOOPS-ITSELF (rec each (k 0 p p) (if (< k (fn-params f)) (each (+ k 1) (if (!= (row-arg (source t i) k) k) (one-listed p f k) p)) p)))
         (go (+ i 1) any p)))))
-(def (self-words t) (if (from-qx? (fn-rows (act-fn t))) (ahead-words (act-fn t)) (let (at (written-here)) (stays-here at (self-ahead at t)))))
+(def (self-words t) (if (from-qx? (act-fn t)) (ahead-words (act-fn t)) (let (at (written-here)) (stays-here at (self-ahead at t)))))
 
 ;; Does the way W lead to a question? 0: its register needs a value here. 1: to the target FLOWS. 2: to an `if` that asks it, and nobody has opened that question yet.
 (room FLOWS 8)
 (def (flow t w)
-  (let (end (load2 w 2) g (load8 GOAL 0) g (if (and g (= (load8 g 56) t)) g 0))
+  (let (end (load2 w 2) g (load8 GOAL 0) g (if (and g (>= end ASKED) (= (load8 g 56) t)) g 0))
     (rec go (n (if g (load2 w 0) 0) p (+ w WAY-STEPS))
-      (if n (if (and (= (load2 p 0) (load8 g 72)) (= (load4 p 4) (load8 g 64))) (flows-to g (load1 p 2) (if (load1 p 3) (load8 w 16) 0)) (go (- n 1) (+ p 8)))
+      (if n (if (and (= (load2 p 0) (load8 g 72)) (= (load4 p 4) (load8 g 64))) (flows-to g (load1 p 2) (if (load1 p 3) (load8 w 8) 0)) (go (- n 1) (+ p 8)))
         (case (& end 6)
           ASKED 2
-          GIVEN-BACK (let (g (load8 t 16) turned (& end 1) against (load8 w 16))
+          GIVEN-BACK (let (g (load8 t 16) turned (& end 1) against (load8 w 8))
             (if (= (load8 g 0) TEST) (flows-to g turned against)
               (or turned against) 0
               (do (store8 FLOWS 0 g) 1)))
@@ -1679,12 +1682,12 @@
 (room GOAL 8)
 ;; Opens the question that way W leads to, about register d, which stands at row UNTIL. REST: what is written until there and still read behind it.
 (def (question t w d until rest to end)
-  (let (i (load4 w 4) words (if-words t i (if (load4 w 8) (+ (ahead-words (act-fn t)) (load4 w 8)) 0)) behind (after t (+ words 12) (+ (load2 words 2) 1) to end) yes (join t))
+  (let (i (load4 w 4) words (if-words t i (if (load4 w 16) (+ (ahead-words (act-fn t)) (load4 w 16)) 0)) behind (after t (if-behind words) (+ (load2 words 2) 1) to end) yes (join t))
     (if rest (join-all t yes rest))
     (let (no (join t))
       (if rest (join-all t no rest))
       (let (g (split-by TEST yes no behind i t d until))
-        (store8 g 40 (& (load2 w 2) 1)) (store8 g 80 (load8 w 16)) (store8 g 96 (load4 words 0))
+        (store8 g 40 (& (load2 w 2) 1)) (store8 g 80 (load8 w 8)) (store8 g 96 (load4 words 0))
         (store8 GOAL 0 g)
         g))))
 (def SPLIT 104)
@@ -1768,11 +1771,11 @@
 ;; Up to where, and what comes behind it, stand in rooms while the rows are done that decide nothing: what qx has mixed for these has nothing to keep.
 (room WALKS-TO 8) (room WALKS-END 8)
 (closed (walk t i to end)
-  (let (f (act-fn t) rows (fn-rows f))
+  (let (f (act-fn t))
     (store8 WALKS-TO 0 to) (store8 WALKS-END 0 end)
     (if (or (>= i to) (over-limit?)) (walk-over t i)
-      (from-qx? rows) (let (n (load4 rows -8)) (do (ensure-fn-num n) (call n t i)))
-      (block (row-at rows i) f t i 0))))
+      (from-qx? f) (let (n (load4 (ahead-words f) 4)) (do (ensure-fn-num n) (call n t i)))
+      (block (row-at (fn-rows f) i) f t i 0))))
 ;; Where a block of rows ends: the row that decides, and from bit 16 on how many were done before it. Counts them, and says if the way ends in front of it.
 (def (block-at (r place) i (f place)) (let (at (/ (- r (fn-rows f)) ROW)) (| at (<< (- at i) 16))))
 (def (at-row w) (& w 0xffff))
@@ -1785,7 +1788,6 @@
 (def (stopped w) (if (>= (at-row w) (load8 WALKS-TO 0)) (ended (load8 WALKS-END 0)) (do (store8 TOO-MANY 0 1) 0)))
 (def (over-limit?) (or (load8 TOO-MANY 0) (> (load8 WORK 0) (load8 LIMIT 0)) (walked-out?)))
 (room BY-PLACE 8)   ; 1: an act is opened for the places that it gets, and for no number
-(def (from-qx? r) (u< (- r (load8 MAPPED-ROWS 0)) (load8 MAPPED-ROWS 8)))
 ;; What ends a row's way, or asks where it goes on. All others do something, and then comes the next.
 (def (steps-on? op) (and (< op FIRST-OWN) (or (< op 2) (= op 11) (> op 12)) (!= op 15)))
 ;; Mix comes to a row from elsewhere only if the one in front decides where it goes on, or says what such a one passes on; to a loop also for its next round.
@@ -1794,7 +1796,7 @@
 (def (next-block (r place) (end place) (f place)) place
   (if (or (>= r end) (and (block-begins? r f) (!= (row-op r) 11) (not (u< (- (row-op r) 3) 2)))) r (next-block (+ r ROW) end f)))
 ;; What the rows from i on do, up to one that decides where it goes on, and what that decides. Nobody reads the interpreter's rows for it: qx has mixed
-;; this with each of its functions, and the number of that code stands in front of the rows.
+;; this with each of its functions, and the number of that code stands in the words.
 (def (steps-within (f place) t i)
   (let (last (row-at (fn-rows f) (fn-count f)) r (next-block (fn-rows f) last f))
     (if (< r last) (blocks-between r last f t i) 0)))
@@ -1817,17 +1819,17 @@
       8 (given-over t w a)
       (if (or (callee r) (= op 10) (= op 12))
           (let (i (at-row w) n (arity r) how (call-how f r i) g (if (= op 10) a (callee r)))
-            (if (or (> n ARGS-SAID) (not ours)) (call-read t w g how (call-leads f r i 0))
+            (if (not ours) (call-read t w g how (call-leads f r i 0))
               (call-said t w g how at (args-said f r 0) (args-said f r 3) (args-said f r 6))))
         (way-ends t w op (if (= op 15) a (row-place r)) at)))))
 ;; WHAT A CALL'S ROWS SAY, in words. HOW: cell of the result 16, its kind 2, if that is given back at once 1, 1 a computed call and 2 one of the system 2, how many
 ;; arguments. LEADS: row behind it 16, where what follows a later test of the result begins 16 (ASK: not looked for yet), register of the result.
 ;; Each argument 19: cell 16, kind 2, and 1 if there is none.
-(def ARGS-SAID 9) (def ASK 0xffff)
+(def ASK 0xffff)
 (def (call-how (f place) (r place) i) (| (cell-of f (row-d r)) (<< (kind-in f (row-d r)) 16) (<< (last-call f i) 18) (<< (case (row-op r) 10 1 12 2 0) 19) (<< (arity r) 21)))
 (def (call-leads (f place) (r place) i look) (let (next (behind i r)) (| next (<< (if look (tested-later f next (row-d r)) ASK) 16) (<< (row-d r) 32))))
-;; How far from AHEAD-WORDS the words of row i stand. Qx needs to know that only while it mixes, so that stands in front of them and doesn't stay.
-(def (words-ahead (f place) i) (load4 (pointer (- (+ (int (fn-rows f)) (* 4 i)) 8 (load4 (fn-rows f) -4) (align8 (* 4 (fn-count f))))) 0))
+;; How far from AHEAD-WORDS the words of row i stand. While qx mixes they stand in front of the rows, and in front of them for each row how far that is.
+(def (words-ahead (f place) i) (load4 (pointer (- (+ (int (fn-rows f)) (* 4 i)) 8 (load8 (fn-rows f) -8) (align8 (* 4 (fn-count f))))) 0))
 (def (arg-said (f place) (r place) k) (if (< k (arity r)) (let (a (row-arg r k)) (| (cell-of f a) (<< (if (= a NONE) 4 (kind-in f a)) 16))) 0))
 (def (args-said (f place) (r place) k) (| (arg-said f r k) (<< (arg-said f r (+ k 1)) 19) (<< (arg-said f r (+ k 2)) 38)))
 ;; C, the call that is done now: HOW 8, LEADS 8, words on what lies ahead 8 or 0, and for each argument what stands in its cell 4 and its kind 4.
@@ -1985,7 +1987,7 @@
     (if (or (known c) (> (lo c) 0) (< (hi c) 0))
           (let (behind (rest 3 0 0 t (+ stop 1) to end)) (if (and (known c) (= (lo c) 0)) (walk t other stop behind) (walk t (+ i 1) e behind)))
       (load8 ONLY-WORKS 0) 0
-      (let (at (if-words t i (if at (+ (ahead-words (act-fn t)) at) 0)) yes (goes-away-by t (load4 at 4)) no (if yes 0 (goes-away-by t (load4 at 8))))
+      (let (at (if-words t i (if at (+ (ahead-words (act-fn t)) at) 0)) yes (goes-away-by t (load2 at 4)) no (if yes 0 (goes-away-by t (load2 at 6))))
       (if (or yes no)
         (let (was (load8 UNPARTED 0) from (parting c) mark (trail))
           (if yes (goes-away t yes))
@@ -1997,7 +1999,7 @@
           (let (behind (rest 3 0 0 t (+ stop 1) to end)) (if yes (walk t other stop behind) (walk t (+ i 1) e behind))))
       (let (turned (and (= (made-op c) 36) (known (made-b c)) (= (lo (made-b c)) 0))
             c (if turned (tested (made-a c)) c)
-            behind (after t (+ at 12) (+ stop 1) to end)
+            behind (after t (if-behind at) (+ stop 1) to end)
             from (parting c) mark (trail) room (load8 SPACE-AT 0) work (load8 WORK 0))
         (learn c 1)
         (if turned (walk t other stop behind) (walk t (+ i 1) e behind))
@@ -2407,7 +2409,7 @@
 ;; Split only short calls while results stay known or keep their form. Reserve the full step budget for these and mandatory calls.
 ;; The code of a function that asks what a language knows was made before that knew the program.
 (def (asks-more f)
-  (or (& (load4 f 32) ASKS) (and (load8 HEARD 0) (& (fn-notes f) FAMILY) (if (from-qx? (fn-rows f)) (& (load8 (ahead-words f) 0) ASKS-BELOW) (some-row f 0 asks-through)))))
+  (or (& (load4 f 32) ASKS) (and (load8 HEARD 0) (& (fn-notes f) FAMILY) (if (from-qx? f) (& (load8 (ahead-words f) 0) ASKS-BELOW) (some-row f 0 asks-through)))))
 (def (asks-through f i)
   (let (g (callee (row-at (fn-rows f) i)))
     (and g (not (rare g)) (& (load4 (fn g) 32) ASKS))))
@@ -2668,7 +2670,7 @@
     (if (and out (not skip)) (do (overwritten-first) (undo 0)))
     (if (and (load8 TOO-MANY 0) (not (walked-out?))) (wrong "specialization exceeded the row limit\n"))
     (if out
-      (let (grows (and (not bound) (quiet f (| STILL GROWS MAKES))))
+      (let (grows (and (not bound) (not (from-qx? f)) (quiet f (| STILL GROWS MAKES))))   ; of ours its notes say that
         (if (not skip)
           (let (mark (load8 OWN-AT 0))   ; what these passes need for themselves lies where the walk had its notes
             (do (store8 OWN-AT 0 (- SPACE OWN)) (nested) (alone-here) (promote-loops) (only-needed out) (offsets-moved (fn-params out)) (if (load8 REPLACED 0) (copies-joined)) (store8 OWN-AT 0 mark))))

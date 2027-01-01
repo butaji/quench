@@ -18,8 +18,8 @@
     (if (or asks form) (do (uses-places -1) (if (or (!= (fn-lo x) (fn-lo f)) (!= (fn-hi x) (fn-hi f))) (let (l (take 32)) (do (store8 l 0 (load8 LAST-GIVEN 0)) (store8 l 8 n) (store8 l 16 (fn-lo x)) (store8 l 24 (fn-hi x)) (store8 LAST-GIVEN 0 l)))))
       (gives-between f (fn-lo x) (fn-hi x)))
     (store8 OWN-AT 0 mark)))
-;; `steps-within` mixed with function n of the interpreter: its number gets a place in front of the rows, which move.
-;; In front of that stands what lies ahead of each row that decides (mix/mix.qc): mix finds it in an act that holds nothing.
+;; `steps-within` mixed with function n of the interpreter. In front of the rows, which move, stands then what lies ahead of each that decides (mix/mix.qc), and
+;; how many bytes that is: mix finds it in an act that holds nothing.
 (rare (told-ahead f)
   (let (t (take (+ 16 (* 8 (fn-registers f)))) n (fn-count f) refs (take (align8 (* 4 n))) from (take 0))
     (store8 t 0 f) (store8 t 8 (+ t 16)) (clear-bytes (+ t 16) (* 8 (fn-registers f)))
@@ -27,15 +27,15 @@
       (if (< i 0) (do (take (- at from)) (store8 from 0 (| (load8 from 0) (if (some-row f 0 asks-through) ASKS-BELOW 0) (if (pure-no-loads? f) WORKS-OUT 0))) (store8 from 8 (call-write-summary-at f 0)) (- (take 0) from))
         (let (r (source t i) op (row-op r))
           (store4 (+ refs (* 4 i)) 0 (- at from))
-          (go (- i 1) (align8 (if (= op 2) (if-ahead at t i refs) (= op 5) (loop-ahead at t i (row-place r)) (or (callee r) (= op 10) (= op 12)) (call-ahead at t i refs) at))))))))
+          (go (- i 1) (if (= op 2) (if-ahead at t i refs) (= op 5) (loop-ahead at t i (row-place r)) (or (callee r) (= op 10) (= op 12)) (call-ahead at t i refs) at)))))))
 (rare (steps-mixed n)
-  (let (f (fn n) told (told-ahead f) bytes (- (+ (fn-facts f) (fact-bytes f)) (fn-rows f)) to (take (+ bytes 8)) w (function) m (fn w) name (word (+ "steps-within" 8) 12) by (fn (meaning name)))
-    (copy8 (+ to 8) (fn-rows f) (/ bytes 8)) (moved-by f (- (+ to 8) (fn-rows f))) (store4 to 0 w) (store4 to 4 told)
+  (let (f (fn n) told (told-ahead f) bytes (body-bytes f) to (take (+ bytes 8)) w (function) m (fn w) name (word (+ "steps-within" 8) 12) by (fn (meaning name)))
+    (copy8 (+ to 8) (fn-rows f) (/ bytes 8)) (moved-by f (- (+ to 8) (fn-rows f))) (store8 to 0 told) (store4 (- to told) 4 w)
     (store8 m 0 name) (store2 m FN-ARITY (fn-params by)) (store4 m 40 (| (fn-notes by) MEMBER)) (user-note m ELDEST)
     (member m (int f)) (mix-before w)
     (let (at (block-end))
       (store8 BY-PLACE 0 1) (mixed-and-printed w) (store8 BY-PLACE 0 0)
-      (store4 m 40 (& (fn-notes m) (^ MEMBER -1))) (store1 (+ RECORD-USE w) 0 1) (store1 (+ HAS-STEPS w) 0 2) (visit-code w at))))
+      (store4 m 40 (& (fn-notes m) (^ MEMBER -1))) (store1 (+ RECORD-USE w) 0 CALLED-ONLY) (store1 (+ HAS-STEPS w) 0 2) (visit-code w at))))
 (def (text-eq a b) (let (n (load8 a 0)) (and (= n (load8 b 0)) (same (+ a 8) (+ b 8) n))))
 (def TARGETS "1mac-arm64\01darwin-arm64\01mac\02linux-x86-64\02linux-x86_64\02linux\03linux-arm64\03linux-aarch64\04mac-x86-64\04darwin-x86_64\04mac-x86_64\04mac-x86\0\0")
 (rare (target-id t)

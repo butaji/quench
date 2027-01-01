@@ -4,8 +4,9 @@
 (room WRITE-SUMMARY-FN 8)
 (def (opens?) (let (n (load8 OPEN-ROWS-FN 0)) (and n (reached-block n))))
 (room IMAGE-FLOOR 8)
-;; A function can need an entry at startup (bit 0), a record for later specialization (bit 1), or both.
+;; A function can need an entry at startup (bit 0), a record for later specialization (bit 1), or both. CALLED-ONLY: who mixes calls it, and no program takes it along.
 (room RECORD-USE 65536)
+(def CALLED-ONLY 4)
 (def (entry-needed n) (& (load1 (+ RECORD-USE n) 0) 1))
 (def (record-needed n) (& (load1 (+ RECORD-USE n) 0) 2))
 
@@ -22,11 +23,11 @@
 ;; finish packs rows, constants and facts together. Move the whole span once.
 (def (moved-by f delta)
   (store8 f 0 (+ (fn-rows f) delta)) (store8 f 8 (+ (fn-constants f) delta)) (store8 f 16 (+ (fn-facts f) delta)))
+;; What goes into an open program of a function that it can open: what qx mixed from the rows, and the facts of the parameters.
 (def (ship f)
-  (let (rows (fn-rows f) bytes (- (+ (fn-facts f) (fact-bytes f)) rows)
-        front (if (not (and (load8 STEPS-MIXED 0) (opens?))) 0 (load1 (+ HAS-STEPS (number-of-fn f)) 0) (+ 8 (load4 rows -4)) (wrong "rows are kept that qx has not mixed\n"))
-        to (moved-in (- rows front) (+ bytes front)))
-    (moved-by f (- (+ to front) rows))))
+  (if (not (load1 (+ HAS-STEPS (number-of-fn f)) 0)) (wrong "a function can be opened that qx has not mixed\n"))
+  (let (told (load8 (fn-rows f) -8) ranges (* 16 (fn-params f)) facts (+ ranges (moved-in (param-range f 0) (+ ranges (* FACT (max 1 (fn-params f)))))))
+    (store8 f 8 (moved-in (- (fn-rows f) 8 told) told)) (store8 f 16 facts)))
 ;; What mix opens for a user program lies together: each function that asks for facts, then all that it calls, then what is ours alone. The rest is opened
 ;; only for a finished program. ONCE does something with a function, and says 0 if it did so before.
 (def (each-with n once)
@@ -39,7 +40,7 @@
   (rec half (other 0) (if (<= other OF-OTHER) (do (each-flagged ASKS other once) (each-flagged INWARD other once) (each-flagged (- 0 1) other once) (half (+ other OF-OTHER))))))
 (room SHIPPED-FROM 8)   ; what lies from here on has been moved
 (closed (ship-once n)
-  (let (f (fn n)) (if (u< (- (fn-rows f) (load8 SHIPPED-FROM 0)) (- (take 0) (load8 SHIPPED-FROM 0))) 0 (do (ship f) 1))))
+  (let (f (fn n)) (if (>= (fn-facts f) (load8 SHIPPED-FROM 0)) 0 (do (ship f) 1))))
 ;; The offset in each function record names its block in the open image, plus one.
 ;; Restore its address only when a program reaches it.
 (def (keep-need kind to)
@@ -101,8 +102,8 @@
             (let (b (reached-block n) data (+ b 16) bytes (- (block-behind b) data) hole (hole-for data bytes) to (if hole hole (moved-in data bytes)))
               (store4 (fn n) 44 (+ (- to start) 1))))
           (go (+ i 1)))))))
-;; Even headers are negative twice the number skipped or two aligned offsets into
-;; the row area (below ROOMS-AT). Facts and code follow as two more 32-bit offsets.
+;; Even headers are negative twice the number skipped or two aligned offsets, of words
+;; and facts (below ROOMS-AT). That of the code follows behind four bytes of nothing.
 ;; Closed records reuse the zero row count for an odd tag, a 28-bit code offset
 ;; plus one, a flag omitting the default result bounds and one for a function that keeps layouts.
 (def HAS-WRITE (<< 1 29))
@@ -128,7 +129,7 @@
               (if wide (gives-between f LOWEST HIGHEST))
               (go (+ src (+ base-sz (if has-w 8 0))) (+ f FN)))
             (< w 0) (go (+ src 8) (+ f (* (- 0 w) (/ FN 2))))
-            (do (store8 f 0 (+ from (load4 src 0))) (store8 f 8 (+ from (load4 src 4))) (store8 f 16 (+ from (load4 src 8)))
+            (do (store8 f 0 WITH-QX) (store8 f 8 (+ from (load4 src 0))) (store8 f 16 (+ from (load4 src 4)))
                 (if (load4 src 12) (store8 f 24 (+ code (load4 src 12))))
                 (copy8 (+ f 32) (+ src 16) 4)
                 (go (+ src 48) (+ f FN)))))))))
@@ -139,9 +140,8 @@
         (if (= (& (load1 CHUNKS-OPEN (>> c 3)) (<< 1 (& c 7))) 0)
           (open-chunk c))))))
 (def (ensure-fn-ptr f) (ensure-fn-num (/ (- f (fn 0)) FN)))
-;; On ARM64 bind the records directory to the mapped rows on first use; chunks unpack lazily.
-;; Elsewhere they end before the first code. `open-chunk` has some, which `steps-within` has not: a record that nobody asks for holds other things in the
-;; file. That one is named here because qx reads only what is named, and mixes it with each function of the interpreter.
+;; On ARM64 bind the records directory to what the file keeps of the functions on first use; chunks unpack lazily.
+;; `steps-within` is named here because qx reads only what is named, and mixes it with each function of the interpreter.
 (rare (open-rows)
   (let (r (fn 1) records (load8 r 24))
     (if records
@@ -151,7 +151,7 @@
         (clear-bytes CHUNKS-OPEN 256)
         (store8 MAPPED-ROWS 0 from) (store8 MAPPED-ROWS 8 bytes)
         (store8 r 8 (+ from bytes)) (store8 r 24 0))
-      (and (not (load8 MAPPED-ROWS 8)) (fn steps-within)) (do (store8 MAPPED-ROWS 0 (table)) (store8 MAPPED-ROWS 8 (- (fn-code (fn open-chunk)) (int (table))))))))
+      (fn steps-within))))
 (rare (open-all-rows)
   (open-rows)
   (let (chunks (load8 OPEN-INFO 32))
@@ -187,7 +187,9 @@
         (if opens
           (do (rec go (l (load8 LAST-GIVEN 0)) (if l (do (gives-between (fn (load8 l 8)) (load8 l 16) (load8 l 24)) (go (load8 l 0)))))
               (each-form keep-rec)
-              (blocks-kept)))
+              (blocks-kept)
+              (rec go (n FIRST-OWN) (if (< n (made)) (do (if (fn-rows (fn n)) (store8 (fn n) 0 WITH-QX)) (go (+ n 1)))))))
+        (rec go (n FIRST-OWN) (if (< n (made)) (if (> (fn-rows (fn n)) WITH-QX) (wrong "rows of the interpreter are left in an open program\n") (go (+ n 1)))))
         (image name rooms main gap after (take 0) (take 0))))))
 (rare (own-clear n) (let (p (own n)) (do (clear-bytes p n) p)))
 

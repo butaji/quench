@@ -1762,7 +1762,7 @@
   (rec go (n (load8 FIRST-LUA 0) end (made))
     (if (< n end)
       (do (if (and (reached? n) (not (away? n)) (rec any (i 1) (and (< i (inputs n)) (or (certain (being-in (gets n i))) (any (+ i 1))))))
-            (let (m (function) facts (own (facts-size 7 7)))
+            (let (m (function) facts (facts-room 7 7))
               (store2 (fn m) FN-ARITY 7) (store8 (fn m) 8 n) (store8 (fn m) 16 facts)
               (rec each (i 0) (if (< i 7) (let (g (if (and i (< i (inputs n))) (certain (being-in (gets n i))) 0)) (do (store8 facts (* i FACT) (<< (if g (plain-kind g) VAL) 48)) (each (+ i 1))))))
               (store2 (plain-slot n) 0 m))

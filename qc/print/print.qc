@@ -258,7 +258,7 @@
 ;; Who has no code yet may promise it before.
 (closed (promises? n f)
   (or (promised? n)
-    (and (or (of-user? n) (not (rec go (i 0) (and (< i (fn-count f)) (or (and (= (callee (row-at (fn-rows f) i)) 0) (last-call f i)) (go (+ i 1)))))))
+    (and (not (from-qx? f)) (or (of-user? n) (not (rec go (i 0) (and (< i (fn-count f)) (or (and (= (callee (row-at (fn-rows f) i)) 0) (last-call f i)) (go (+ i 1)))))))
       (do (user-note (fn n) STARTS-FREE) 1))))
 (def (half-chosen f)
   (let (keeps (and HALF-BIT (not (promises? (load8 PRINTED-ID 0) f))))
