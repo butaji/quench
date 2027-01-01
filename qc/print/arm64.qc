@@ -5,7 +5,7 @@
 (use "print/places.qc")
 ;; Only linked instructions can be folded. Literal words follow the code.
 (def (fold-block at size)
-  (fold-loops at size) (fold-true-loops at size) (fold-top-loops at size)
+  (fold-loops at size)
  (fold-step-loops at size) (fold-base-disp at size)
  (fold-peepholes at size) (fold-dup-fpload at size))
 (def (flush-exec from size) (sys 0x80000000 (& from -64) (+ size (& from 63))))
