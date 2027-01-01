@@ -1,0 +1,31 @@
+namespace quench
+
+test "numeric residuals reuse typed loads and keep ordered fallback in both languages" {
+    provide { Native, std.Unsafe } {
+        for js in [false,true] {
+            let src = if js {
+                "function f(a,b){var x=a.x-b.x;var y=a.y-b.y;var z=x*x+y*y;return z;}print(f({x:1.5,y:2.5},{x:0.5,y:0.5}));"
+            } else {
+                "local function f(a,b) local x=a.x-b.x local y=a.y-b.y local z=x*x+y*y return z end print(f({x=1.5,y=2.5},{x=0.5,y=0.5}))"
+            }
+            let out = print_run(compile(src.clone(),js)?)
+            assert out.contains("fn doubles")
+            assert out.contains("if !doubles")
+            assert out.contains("m.name_at(")
+            assert out.contains(".ordinary()") == js
+            assert evaluate(src.clone(),js,false)? == evaluate(src,js,true)?
+        }
+    }
+}
+
+test "writes require proven own fields and a distinct receiver guard" {
+    provide { Native, std.Unsafe } {
+        let src = "local function f(a,b,s) a.x=a.x+b.y*s a.y=a.y+b.x*s a.z=a.z+b.z*s return a.y end local t={x=1.5,y=2.5,z=3.5} print(f(t,t,2.0))"
+        let out = print_run(compile(src.clone(),false)?)
+        assert out.contains(" == o")
+        assert out.contains("m.store_name(")
+        assert evaluate(src,false,true)? == "15.5\n"
+        let missing = "local function f(a,b) a.x=b.y*b.y+b.z*b.z end"
+        assert !print_run(compile(missing,false)?).contains("fn doubles")
+    }
+}

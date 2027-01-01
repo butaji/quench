@@ -213,8 +213,10 @@ fn VM.remove_field(mut m: VM,i: u64,key: V) {
 // Normalization proves that id belongs to the static pool. Ordinary
 // receivers have no host override. An inherited field uses the same layout
 // lookup as an own field, even across a change in prototype behavior.
+fn Behavior.ordinary(b: Behavior) -> bool { b is .Default | .Plain(_) | .Meta(_) }
+
 fn VM.named(m: VM,obj: V,id: u64) -> V fails { Fault } {
     let .Obj(i) = obj else { return m.get(obj,.Text(id))? }
-    if !(m.heap.kind(i) is .Default | .Plain(_) | .Meta(_)) { return m.get(obj,.Text(id))? }
+    if !m.heap.kind(i).ordinary() { return m.get(obj,.Text(id))? }
     m.inherited(i,.Text(id),true)?
 }

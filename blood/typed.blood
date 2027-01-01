@@ -69,17 +69,20 @@ fn Region.numeric_expr(mut r: Region) -> Expr fails { Unsupported } {
 fn Expr.real_source(e: Expr) -> str {
     if e.kind == .Integer { "(${e.text}).to_f64()" } else { e.text.clone() }
 }
+fn arithmetic_symbol(op: Binary) -> str fails { Unsupported } {
+    match op {
+        .Add => "+", .Sub => "-", .Mul => "*", .Div => "/", .Le => "<=", .Lt => "<",
+        .Ge => ">=", .Gt => ">", .Eq | .StrictEq => "==", .Ne | .StrictNe => "!=",
+        _ => fail Unsupported {}
+    }
+}
 fn Region.arithmetic(mut r: Region,op: Binary,i: u64) fails { Unsupported } {
     let y = r.numeric_expr()?
     let x = r.numeric_expr()?
     let real = op == .Div || x.kind == .Double || y.kind == .Double
     let a = if real { x.real_source() } else { x.text.clone() }
     let b = if real { y.real_source() } else { y.text.clone() }
-    let symbol = match op {
-        .Add => "+", .Sub => "-", .Mul => "*", .Div => "/", .Le => "<=", .Lt => "<",
-        .Ge => ">=", .Gt => ">", .Eq | .StrictEq => "==", .Ne | .StrictNe => "!=",
-        _ => fail Unsupported {}
-    }
+    let symbol = arithmetic_symbol(op)?
     let kind = if !(op is .Add | .Sub | .Mul | .Div) { Kind.Boolean }
                else if real { Kind.Double } else { Kind.Integer }
     if !r.checked && kind == .Boolean && x.kind != y.kind {
