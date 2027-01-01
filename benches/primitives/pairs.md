@@ -107,3 +107,9 @@ A separate shortcut that removed `or-missed` from the `i < list-count` branch wa
 ## Rejected caller-local argument scratch
 
 I separately tried moving the argument snapshot from `space` to `(fresh 64)` when the call has at most eight arguments. Pair outputs and `--code` checks passed; Lua counts were unchanged, and JS default moved from 215.34 to 215.31 instructions per distance with other modes unchanged. The build Callgrind run then failed with Quench's `js: stack overflow` while processing `pairs.js`. Since this adds 64 bytes to every active `call-made` frame and produced no useful work reduction, I rejected the stack-local scratch trial.
+
+## Rejected empty-join guard
+
+On the private `0b0e8827a6` tree, after upstream `220bf8b8e5` began replaying only the other ways in `all-know`, I tried skipping the body when the first way's entry count is zero. This is sound: both loops over that way's `[start,end)` entries are empty, and each `knows-again` only records temporary `note!` writes that `undo mark` restores, including repeated writes to one address. No `alive-cell?` test or entry merge can survive the empty range. A temporary `--costs` event counted the calls before the guard; the tested workloads had no empty joins at all: `pairs.js` 0/5,432, `pairs.lua` 0/2,041, `vector-alloc.lua` 0/1,592, `vector-class.lua` 0/1,727, `vector-class.js` 0/3,335, and `pair-forces.lua` 0/4,188.
+
+The guard preserved generated output and checksums in both pair probes. `round.py --code` remained at JS 10.68/30.81/215.22/614.95 and Lua 10.68/34.01/161.03/490.51 C/AOT/default/no-JIT instructions per squared distance. With identical `target/quench aot <source> /tmp/empty-pairs-<language>-build.aot` commands under Callgrind on CPU 3, compiler work rose from 1,488,055,894 to 1,488,066,758 instructions for JS and from 606,820,006 to 606,824,088 for Lua. Since the guard never fired in these workloads and added work, I reverted it.
