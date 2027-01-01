@@ -6,3 +6,5 @@
 ;; Run a unary function before it has machine code.
 (rare (apply-one n arg)
   (int (execute (fn n) (val arg) (val 0) (val 0) (val 0) (val 0) (val 0) (val 0))))
+;; What a row with a name has noted stands beside the constants: data of the run, no row.
+(def (noted-at (p place)) val (val p))

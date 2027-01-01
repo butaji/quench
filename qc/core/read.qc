@@ -306,6 +306,7 @@
     (depth! from)))
 ;; A place in the interpreted program becomes no number and goes to nobody unknown, who is of no family: so all that is made of it is known to mix. `rare` isn't opened, `own` is trusted.
 (def (kept-place x) (if (and (is-place x) (not (load8 OWN-FILE 0)) (!= (& (fn-notes (load8 WRITTEN-FN 0)) (| RARE LATE)) RARE)) (wrong "a place would be left in a program")))
+(def (kept-places n) (if n (do (kept-place (pushed (- (depth) n))) (kept-places (- n 1)))))
 ; Gives 1 if it gets a place.
 ;; A value is no plain number and a float no whole number, unless the text says so. A constant is what is wanted.
 (def (fits f n)
@@ -323,15 +324,15 @@
 (closed (operation op n want)
   (case op
     10 (let (n (arguments) f (pushed (- (depth) n)) d (made-in want INT))
-      (rec go (i 1) (if (and (< i n) (not (of-family? f))) (do (kept-place (pushed (+ (- (depth) n) i))) (go (+ i 1)))))
+      (if (not (of-family? f)) (kept-places (- n 1)))
       (put 10 d f (- n 1))
       (put-arguments (- n 1))
       (depth! (- (depth) 1))
       d)
     (51 53) (do (close) (put-op op 0 0 want))
-    12 (let (n (arguments) d (made-in want INT)) (put 12 d 0 n) (put-arguments n) d)
+    12 (let (n (arguments) d (made-in want INT)) (kept-places n) (put 12 d 0 n) (put-arguments n) d)
     13 (let (k (read-constant) d (made-in want INT)) (close) (put 13 d k (>> k 16)) d)
-    15 (let (r (used)) (close) (put 15 0 r 0) r)
+    15 (let (r (used)) (close) (kept-place r) (put 15 0 r 0) r)
     (let (a (used))
       (if (loads op) (let (o (offset)) (close) (memory op (made-in want (result op)) a o))
         (stores op) (let (o (offset) v (used)) (close) (if (is-place v) (wrong "a place is written as a plain number")) (memory op v a o))
@@ -354,9 +355,9 @@
           (case op 107 (put-not a want)
             ;; A number of an address and an address of a number: a word of its own (KINDS).
             115 (put-turned a AS-ADDRESS want)
-            (let (k (- op 108))
+            (let (k (do (kept-place a) (- op 108)))
               ;; The value was made just now for this: only its kind is said. Else it gets a register of its own.
-              (if (and (= k INT) (= (kind a) INT)) (do (kept-place a) (put-turned a AS-NUMBER want))
+              (if (and (= k INT) (= (kind a) INT)) (put-turned a AS-NUMBER want)
                 (and (= want NONE) (>= a before)) (kind! a k)
                 (let (d (made-in want k)) (put 1 d a 0) d)))))
       (let (b (used))

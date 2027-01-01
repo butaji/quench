@@ -191,6 +191,8 @@ mixed 'only mix makes a result' "$result (def (too x) result (+ x 8)) (def (main
 # And a place in a program becomes no number, and goes to nobody unknown.
 mixed 'a place would be left in a program' '(def (at (pc place)) (int pc)) (def (main sp) (at (pointer sp)))'
 mixed 'a place would be left in a program' '(def (at (pc place)) (call (load8 pc 0) pc)) (def (main sp) (at (pointer sp)))'
+mixed 'a place would be left in a program' '(def (at (pc place)) (int (val pc))) (def (main sp) (at (pointer sp)))'
+mixed 'a place would be left in a program' '(def (at (pc place)) (sys 3 pc)) (def (main sp) (at (pointer sp)))'
 printf '(def JS 0) (def HEARS 0) (own "print/%s-live.qc") (use "../tests/jones.qc")\n' "$host" >target/jones.qc
 build ../target/jones.qc target/jones
 printf '(def JS 1) (def HEARS 0) (own "print/%s-live.qc") (use "js/syntax.qc") (use "../tests/jones.qc") (use "js/lib.qc")\n' "$host" >target/jones-js.qc

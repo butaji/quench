@@ -100,7 +100,7 @@
 ;; whose liveness test covers both inputs can omit the earlier store.
 (def (keeps-last? ops) (and (= (& ops 255) 1) (u< (- (fed ops) 1) (- FED-B 1))))
 ;; What a constant's row gives: the value, or the place of a name (O-SITE).
-(def (pool-value op (pc place) (pool place)) val (let (p (row-at pool (pool-place pc))) (if (= op 0) (loadv p 0) (val p))))
+(def (pool-value op (pc place) (pool place)) val (let (p (row-at pool (pool-place pc))) (if (= op 0) (loadv p 0) (noted-at p))))
 ;; A name marked B stands between a value and the write that puts it under that name: the value goes past it.
 (def (names-key? ops) (= ops (+ O-SITE 1 FED-B)))
 (def (handed ops) (and (!= (fed ops) 0) (not (keeps-last? ops))))
@@ -194,7 +194,7 @@
               v (val (call (item-op set) (reg-of at (row-a (+ from ROW))) (pool-value O-SITE from f) last)))
           (do (if (not (handed nthen)) (store8 (reg-slot at (row-d np)) 0 v)) (go-on-with (+ np ROW) nthen at f live to v held)))
       (and live (names-key? (item ops)))
-        (let (np (+ pc ROW) nthen (more-items then) v (val (call (item-op then) (reg-of at (source-of np FED-A)) (val (row-at f (pool-place pc))) last)))
+        (let (np (+ pc ROW) nthen (more-items then) v (val (call (item-op then) (reg-of at (source-of np FED-A)) (noted-at (row-at f (pool-place pc))) last)))
           (if (handed nthen) (go-on-with (+ np ROW) nthen at f live to v held) (do (if (not (handed nthen)) (store8 (reg-slot at (row-d np)) 0 v)) (go-on-with (+ np ROW) nthen at f live to v held))))
       (or (= op 0) (= op 55))
         (let (x (pool-value op pc (if live f (fn-constants f))))
