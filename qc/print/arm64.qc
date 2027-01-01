@@ -170,7 +170,6 @@
   (let (floor (load8 IMAGE-FLOOR 0) d (- disp floor))
     (and floor (>= d 0) (= (& d (- (<< 1 size) 1)) 0)
          (u< d (- (if (= size 3) 0x18000 (<< 4096 size)) 256)))))
-(def (cheap-image v) (base24-safe 3 v))
 (closed (access-row write size r)
   (let (base (load8 MEMORY 0) index (load8 MEMORY 8) scale (load8 MEMORY 16) disp (load8 MEMORY 24))
     (if (and (= base NOWHERE) (in-items (pointer disp)) (base24-safe size disp))

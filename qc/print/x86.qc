@@ -263,7 +263,6 @@
 (def (is-half v) (and (= v (kept-half)) (keeps-half) (half-wanted 1)))
 (def (kept-half) (>>> (kept-constant) 1))
 (def (cheap-constant v) (u< (if (< v 0) (- 0 v) v) 2147483648))
-(def (cheap-image v) (near v))
 (def (fixed-reg v) (if (is-kept v) KEEPS-CONSTANT (is-half v) KEEPS-HALF -1))
 (def (is-kept v) (= v (kept-constant)))
 ;; Are all of the highest bits of a word set? That is one comparison with the lowest such word.
