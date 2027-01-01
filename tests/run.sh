@@ -26,12 +26,12 @@ system_build() {
         "$@"
     fi
 }
-check_output() {
+check_output() (
     label=$1 expected=$2
     shift 2
     result=$("$@") || { echo "$label: failed" >&2; return 1; }
     [ "$result" = "$expected" ] || { echo "$label: wrong output" >&2; return 1; }
-}
+)
 # Quick runs reuse current executables. The full suite always builds both from source.
 mode=${1-}
 case "$mode" in quick|build|prepare|compiler) reuse=1 ;; *) reuse=0 ;; esac
