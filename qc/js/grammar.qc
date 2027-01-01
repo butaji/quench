@@ -9,6 +9,22 @@
   ("&=" 0 WRITES-TO lua-band) ("|=" 0 WRITES-TO lua-bor) ("^=" 0 WRITES-TO lua-bxor) ("<<=" 0 WRITES-TO lua-shl) (">>=" 0 WRITES-TO lua-shr)
   (">>>=" 0 WRITES-TO js-ushr) ("++" 0 STEPS-BY lua-add) ("--" 0 STEPS-BY lua-sub) "!" "~" "?" ":")
 
+;; A program is JavaScript by how the name of its file ends.
+(letters (js:file) (or (".js" 1) (".mjs" 1) (".cjs" 1)))
+
+;; LETTERS
+(data (JS-LETTERS) (NAME "azAZ__$$") (NUMBER "09") (QUOTE "''\"\"") (OTHER "..") (BLANK "//")
+  ('b' 8) ('f' 12) ('n' 10) ('r' 13) ('t' 9) ('v' 11) (92 92) (34 34) (39 39))
+(letters (js:blank)
+  (blanks) (or ("//" (rest-of-line) (js:blank)) ("/*" (rest-of-comment) (js:blank))))
+(letters (js:escape p)
+  (or ((when (line-ends?)) (newline) 0)
+      ("x" (byte-put p (hexes 2)))
+      ("u{" (utf8 p (hex-number)))
+      ("u" (utf8 p (hexes 4)))
+      ((when (starts (peek 0) NUMBER)) (byte-put p (decimal)))
+      ((byte-put p (any)))))
+
 ;; EXPRESSIONS
 (rule (js:expression power test)
   (deeper 1) (= first (token-now)) (= name (name-seen)) (js:prefix) (js:operators power test first)

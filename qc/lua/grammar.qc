@@ -7,6 +7,20 @@
   (".." 9 8 lua-concat) ("+" 10 10 lua-add) ("-" 10 10 lua-sub) ("*" 11 11 lua-mul) ("/" 11 11 lua-div) ("//" 11 11 lua-idiv) ("%" 11 11 lua-mod)
   ("^" 14 13 lua-pow) "=" ":" "::" "." "...")
 
+;; LETTERS
+(data (LUA-LETTERS) (NAME "azAZ__") (NUMBER "09") (QUOTE "''\"\"") (OTHER "[[..") (BLANK "--")
+  ('a' 7) ('b' 8) ('f' 12) ('n' 10) ('r' 13) ('t' 9) ('v' 11) (92 92) (34 34) (39 39))
+(letters (lua:blank)
+  (blanks) (maybe "--" (or ((when (long? (peek 0))) (long-comment)) ((rest-of-line))) (lua:blank)))
+;; What no single letter means. Gives how many bytes it has written to p.
+(letters (lua:escape p)
+  (or ((when (line-ends?)) (newline) (byte-put p 10))
+      ("x" (byte-put p (hexes 2)))
+      ("z" (blanks) 0)
+      ("u" (or ("{" (utf8 p (hex-number))) ((no-brace))))
+      ((when (starts (peek 0) NUMBER)) (byte-put p (decimal)))
+      ((no-escape))))
+
 ;; EXPRESSIONS
 (rule (lua:expression power test)
   (deeper 1) (= first (token-now)) (lua:prefix) (lua:operators power test first) (deeper -1))

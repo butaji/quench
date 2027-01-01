@@ -440,7 +440,7 @@
         (store4 f 32 (| (& flag (| CLOSED PURE-ALLOC)) (load8 OWN-FILE 0)))
         (store4 f 40 (| (& flag 0xffff) (<< (if (= k NONE) (do (at! p) INT) k) 8)))
         (store8 f 0 (text-at)))
-      (if (>= flag RULE) (do (if (= flag RULE) (store4 f 40 (<< VAL 8))) (store4 f 44 -1) (mentions (word (+ READS-RULE 10) 9))))
+      (if (>= flag RULE) (do (if (< flag ONLY-TERMS) (store4 f 40 (<< VAL 8))) (store4 f 44 (- 0 (>> flag 40))) (mentions (word (+ READS-RULE 10) 9))))
       (skip-rest)
       (store8 BY 0 0)
       (forget mark))))
@@ -461,16 +461,16 @@
         'f' (case (load1 (load8 w 8) 1) 'o' (declare FORM) 'i' (brings-in NAMED-FIRST 2) (family))   ; first: use for a file with the names that few bits must do for
         'k' (declare FAMILY)
         't' (declare TOLD-OF)
-        'l' (declare LATE)
+        'l' (declare (if (= (load1 (load8 w 8) 1) 'e') LETTERS LATE))
         'b' (declare MAKES)
         'g' (declare (| RARE MAKES))   ; grows: rare, and it only makes room in the object that is its first argument
-        'd' (if (= (load1 (load8 w 8) 1) 'a') (declare (+ RULE 1)) (= (skip-blank) '(') (declare 0) (let (w (read-word)) (means w 2 (constants)) (means-other w 2 (load8 OTHER-READ 0)) (close)))
+        'd' (if (= (load1 (load8 w 8) 1) 'a') (declare ONLY-TERMS) (= (skip-blank) '(') (declare 0) (let (w (read-word)) (means w 2 (constants)) (means-other w 2 (load8 OTHER-READ 0)) (close)))
         'c' (declare CLOSED)
         'p' (declare (| CLOSED PURE-ALLOC))   ; pure: closed, and all it does is to make what it gives
         'a' (declare (if (= (load1 (load8 w 8) 1) 'h') (| RARE LATE) (| CLOSED RARE)))   ; ahead: open with program facts; apart: closed, few runs ask for it
         (wrong "no def, closed, pure, apart, ahead, rare, form, told, born, grows, late, kin, family, room, rooms, either, use, first or own"))
       (define))))
-;; (rule (NAME PARAMETERS) TERM ..) is a function that is written as data: where the terms stand and the frame with its names are given to the function
+;; (rule (NAME PARAMETERS) TERM ..), or `letters` for one whose texts are letters and no tokens, is a function that is written as data: where the terms stand and the frame with its names are given to the function
 ;; `read-rule`, which says what they do. So mix makes the code of a rule from that one definition, by the first projection of Futamura, and whoever wants to
 ;; do something else with a rule, as print what it reads, reads the same terms. A name that is no parameter is there from its first (= name ..) on.
 ;; What a rule may begin with besides a function: read-rule knows them by their first letter.
@@ -494,14 +494,15 @@
 (def (named-next) (let (p (text-at) name (read-word)) (do (if (not (bound name)) (bind name (register INT))) (at! p))))
 ;; Its body: the terms, the frame, and then it reads on in a text of ours. (data (NAME) TERM ..) has the address of its terms as its value: it is a table
 ;; for what qx fills before a program exists. No terms get into the image.
-(def READS-RULE (+ "at frame (read-rule at frame)) at)" 8))
+(def READS-RULE (+ "at frame (read-rule at frame letters)) at)" 8))
 (room DATA 8)    ; how much room the terms take
 (def (rule-body f params)
   (let (data (+ (table) (- ROOMS-AT DATA-SIZE) (load8 DATA 0)) end (terms-into data 0) at (put-constant (int data) INT NONE) frame (put-op 52 (put-constant (max (load8 REGISTERS 0) 1) INT NONE) 0 NONE))
     (store8 DATA 0 (+ (load8 DATA 0) (- end data))) (if (> (load8 DATA 0) DATA-SIZE) (wrong "too many names"))
     (rec go (i 0) (if (< i params) (do (put 23 i frame (* 8 i)) (go (+ i 1)))))
     (at! READS-RULE) (bind (read-word) at) (bind (read-word) frame)
-    (if (= (fn-result f) INT) (at! (+ READS-RULE 30)))))
+    (bind (word (+ READS-RULE 29) 7) (put-constant (= (load4 f 44) 0xfffffffe) INT NONE))
+    (if (= (fn-result f) INT) (at! (+ READS-RULE 38)))))
 ;; (family NAME F n) gives n consecutive functions. Save the source name and
 ;; the first argument k in place of rows and constants until F is numbered.
 (def (family)
