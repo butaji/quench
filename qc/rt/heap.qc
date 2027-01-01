@@ -117,7 +117,8 @@
     0))
 ;; A text never changes, so the same two parts joined again give the text made before (rt/str.qc). For the last few: both parts and what they gave.
 ;; It says where they lie, so it is empty after a collection. A program whose rounds give back what they made has none: there nothing is ever left to try.
-(def MOST-JOINS 8)
+(def JOIN-BITS 3)
+(def MOST-JOINS (<< 1 JOIN-BITS))
 (room TEXTS-JOINED (* 24 MOST-JOINS))
 ;; Looking has to pay: so many joins in a row may be new ones, then nobody looks until the next collection.
 (def JOINS-TRIED 64)
@@ -331,7 +332,7 @@
 (rare (rest-away)
   (let (at (load8 HEAP 40) end (load8 HEAP 8) made (load8 HEAP 96))
     (if (and at (> (- end made) WHOLE-FROM))
-      (do (emptied at (min made (load8 HEAP 56))) (emptied (max end (load8 HEAP 64)) (+ at (* SPACES (space-size))))))))
+      (do (emptied at (min made (load8 HEAP 56))) (emptied (max (load8 HEAP 0) (max end (load8 HEAP 64))) (+ at (* SPACES (space-size))))))))
 ;; What the parser, mix and the printer wrote for themselves (core/write.qc, TURNS) is read by nobody once they are done. Beside a large heap it goes back then.
 (def (turn-away from size) (sys 28 from size 4))
 (rare (turns-away)

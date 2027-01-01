@@ -61,7 +61,7 @@
               (copy-over (+ (int r) BYTES n) (+ (int s) BYTES from) m)) r)))))
 ;; Looks for the same join made before, as long as that pays (rt/heap.qc).
 (rare (join-again (a val) (b val)) val
-  (let (p (+ TEXTS-JOINED (* 24 (& (^ (>> (int a) 3) (>> (int b) 4)) (- MOST-JOINS 1)))) left (load8 JOINS-LEFT 0))
+  (let (p (+ TEXTS-JOINED (* 24 (>> (* (+ (int a) (<< (int b) 1)) GOLDEN-MULTIPLIER) (- 64 JOIN-BITS)))) left (load8 JOINS-LEFT 0))
     (if (and (= (load8 p 0) (int a)) (= (load8 p 8) (int b))) (do (store8 JOINS-LEFT 0 JOINS-TRIED) (known-as K-STR (loadv p 16)))
       (let (r (str-join-part a b 0 (str-len b))) (do (store8 JOINS-LEFT 0 (- left 1)) (store8 p 0 (int a)) (store8 p 8 (int b)) (store8 p 16 (int r)) r)))))
 (closed (str-join-raw (a val) (b val)) val (if (load8 JOINS-LEFT 0) (join-again a b) (str-join-part a b 0 (str-len b))))
@@ -70,7 +70,8 @@
     (str-join-part a (told F-PART b (val 0)) (facts-say F-PART b (val 1)) (facts-say F-PART b (val 2)))
     (str-join-raw a b)))
 (def (str-byte (s val) i) (load1 (+ (int s) i) BYTES))
-(def (scrambled h) (let (x (* (^ h (>> h 32)) 0x9e3779b97f4a7c15)) (^ x (>> x 29))))
+(def GOLDEN-MULTIPLIER 0x9e3779b97f4a7c15)
+(def (scrambled h) (let (x (* (^ h (>> h 32)) GOLDEN-MULTIPLIER)) (^ x (>> x 29))))
 (def (hash-word h word) (scrambled (^ h word)))
 ;; A text without a hash has bit 0 in the word of each layout (rt/table.qc), so that one is nobody else's: no name is looked for in vain because of it.
 (def (nonzero-hash h) (| (& h 0xffffffff) 0x80000000 (= (& h 63) 0)))

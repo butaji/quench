@@ -51,6 +51,12 @@ START = {"lua": "local function deep(n) if n > 0 then return 3 - deep(n - 1) end
          "js": "(function deep(n) { return n > 0 ? 3 - deep(n - 1) : 0; })(9000);\n"}
 
 
+def quench_path(path):
+    """Resolve either a target directory or a pinned Quench executable."""
+    path = Path(path).absolute()
+    return path / "quench" if path.is_dir() else path
+
+
 def target(language):
     out = root / "target/benches" / language
     out.mkdir(parents=True, exist_ok=True)
@@ -81,7 +87,7 @@ def by_hand(name, folder, out):
 
 
 def commands(name, folder, language, binaries, build_runner=None):
-    quench = Path(binaries) / "quench"
+    quench = quench_path(binaries)
     aot, source = finished(name, folder, language, quench, build_runner), target(language) / f"{name}.{language}"
     rival = [shutil.which("luajit")] if language == "lua" else [shutil.which("bun"), "--preload", here / "args.js"]
     return {"C": by_hand(name, folder, target(language)), "aot": [[aot]], "default": [[quench, source]], "no-jit": [[quench, "--no-jit", source]], "rival": [[*rival, source]] if rival[0] else []}

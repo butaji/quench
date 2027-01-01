@@ -7,7 +7,7 @@ A tree of small lists.
 | Algorithm | Where in the program | Primitive |
 | --- | --- | --- |
 | A tree of lists | `build_tree_depth` | `tree-arrays` |
-| Random sizes | `Random:next` | none yet |
+| Random leaf sizes | `Random:next`, leaf `{n = ...}` | `leaf-sizes` |
 
 ## Numbers
 
@@ -42,4 +42,4 @@ At `845d5c54cb`, peak row visits were 111,980. The largest function had 124 sour
 
 In the baseline output directory, `./quench --no-jit awfy/storage.lua 1 1` and `./aot/storage 1 1` both printed `Storage ok 1`.
 
-Next, specialize depth and child count, then confirm the recursive construction visits exactly 5,461 nodes while retaining each leaf's PRNG-derived value. Track allocation and collector rows separately so any native arena optimization does not get mistaken for equivalent GC work.
+The [leaf-size probe](../primitives/storage-set-allocation.md) now isolates all 4,096 PRNG-sized leaf records per tree. The C control uses a typed contiguous array; its printed checksum includes all leaf sizes and the final generator state.

@@ -423,3 +423,6 @@ console.log(walk(4).join(" "), walk(1).join(" "));
   var sized = new Array(3), split = "x".split("");
   console.log(empty, pushed, last, a.length, called, o.length, o[1], generic, sized.length, split.length);
 })();
+// A single field can hold integer and float forms; preserve signed zero and special values.
+function floatForm(v) { var o = {x:0.5}; o.x = v; return 1 / o.x; }
+console.log(floatForm(-0), floatForm(0), floatForm(-1/0), floatForm(1/0), floatForm(0/0), floatForm(2));
