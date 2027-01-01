@@ -775,7 +775,6 @@
     (if (load8 p 0) (- (load8 p 0) 1)
       (let (y (made! (register (plain-kind (- g 2))) g x 0) work (load8 WORK 0)) (put g y x 0) (store8 WORK 0 work) (note! p (+ y 1)) y))))
 (def (form-of x) (rec go (p (load8 FORMS 0)) (let (g (if p (load8 p 0) 0)) (if (= g 0) -1 (plain x g) g (go (+ p 8))))))
-(def (proven-form-of x) (rec go (p (load8 FORMS 0)) (let (g (if p (load8 p 0) 0)) (if (= g 0) -1 (proven-form? x g) g (go (+ p 8))))))
 ;; x as a register that a row has written, of kind k.
 (def (written-as x k)
   (if (not (formed x)) x
@@ -1517,7 +1516,6 @@
         ;; A tagged constant may name an object too. Keep it when return paths meet.
         (and (= (kind x) VAL) (> (being x) 0)) (being x)
         (let (g (if (= (kind x) VAL) (form-of x) 0)) (if (> g 0) (of-form g) PLAIN-VALUE)))
-    (and (= (being x) 0) (boxed-float? x)) (let (g (proven-form-of x)) (if (> g 0) (of-form g) PLAIN-VALUE))
     (and (= (being x) 0) (or (< (hi x) 1) (> (lo x) BELOW-TAG))) PLAIN-VALUE
     (what-of x)))
 ;; It holds an object that is known, or 0: no number.
@@ -1682,6 +1680,7 @@
 (def (source t i) (row-at (fn-rows (act-fn t)) i))
 (def (source-kind t r) (if (= r NONE) INT (fact-kind (+ (fn-facts (act-fn t)) (* r FACT)))))
 (def (source-last t r) (fact-last (+ (fn-facts (act-fn t)) (* r FACT))))
+(def (function-number? n) (and (>= n FIRST-OWN) (u< n (made))))
 
 (room LIMIT 8)
 (room TOO-MANY 8)
@@ -1702,9 +1701,11 @@
         7 (arrive (load8 (left-loop t (row-place r)) 24))
         ;; Its rows may have been mixed before, so what was known in them then is said again.
         8 (let (x (value-of t a)) (let (s (what-born (act-fn t) (value-of t 0))) (deliver (load8 t 16) (holding x s (> s 0)))))
-        10 (let (f (written-as (value-of t a) INT))
-             (if (and (< (load8 t 40) 0) (not (and (known f) (member? (lo f))))) (check-target t f))
-             (if (known f) (called t i r (lo f) to end)
+        10 (let (f (written-as (value-of t a) INT) k (known f) g (lo f))
+             (if (and k (not (function-number? g))) (wrong "call outside the function table\n"))
+             (if (and (< (load8 t 40) 0) k) (ensure-fn-num g))
+             (if (and (< (load8 t 40) 0) (not (and k (member? g)))) (check-target t f))
+             (if k (called t i r g to end)
                (do (forget-all) (put-call t i r 10 f) (walk t (behind i r) to end))))
         15 (do (put 15 0 (written-as (value-of t a) INT) 0) 0)
         (if (callee r) (called t i r (callee r) to end) (do (step t r op a b) (walk t (+ i 1) to end)))))))
@@ -2124,8 +2125,9 @@
     (if (fn-facts f) (let (p (+ (fn-facts f) (* k FACT))) (or (fact-uses p) (fact-last p))) (load8 slot 0)))))
 (def (rewind arrived mark before work registers pool)
   (do (depart arrived) (undo mark) (store8 ROW-COUNT 0 before) (store8 WORK 0 work) (store8 REGISTERS 0 registers) (store8 POOL-COUNT 0 pool)))
+;; A finished function works on values only. What takes a place in the program's rows is the interpreter, and may not be left in one.
 (def (put-call t i r op f)
-  (if (= op 9) (ensure-fn-num f))
+  (if (= op 9) (do (ensure-fn-num f) (if (and (load8 BOUND 0) (& (fn-notes (fn f)) AT-PLACE)) (wrong "the interpreter is left in a finished function\n"))))
   (let (n (arity r) m (if (= op 9) (plainer f) 0) p (space (* 8 (+ n 1))) args (+ p 8)
         ;; one that is only code says how many values it takes, and who gets code only later wants all
         takes (if (and (= op 9) (not (fn-rows (fn f)))) (fn-params (fn f)) 0)
@@ -2152,7 +2154,6 @@
 ;; A computed call in a virtual frame must come from its current instruction.
 ;; The cursor is the same static argument that justifies recursive unfolding.
 (def (check-target t target)
-  (ensure-fn-num target)
   (let (p (bound-to t) pc (value-of t 0) r (pointer (lo pc)))
     (ensure-fn-ptr p)
     (if (not (and (u< (- p (fn FIRST-OWN)) (- (fn (made)) (fn FIRST-OWN))) (= (& p (- FN 1)) 0)
@@ -2397,10 +2398,9 @@
           (terms-mixed (+ at 8) end)))))
 (def (mixed n)
   (let (f (fn n))
-    (if (and (not (& (fn-notes f) VISITED)) (= (load1 (+ MIX-CYCLE n) 0) 0))
+    (if (= (load1 (+ MIX-CYCLE n) 0) 0)
       (do
         (store1 (+ MIX-CYCLE n) 0 1)
-        (note f VISITED)
         (if (member? n) (mix-before n))
         (let (cyc (rec go (i 0 cyc 0)
                     (if (>= i (fn-count f)) cyc
@@ -2493,7 +2493,7 @@
         (finish out (not (or skip (load8 OPENING 0))))
         (store8 out 48 (load8 RESULT-LO 0)) (store8 out 56 (load8 RESULT-HI 0))   ; the first above the second: it never comes back
         (if (and (not (load8 BOUND 0)) (keeps-layouts? out)) (user-note out KEEPS-LAYOUTS))
-        (note out (| VISITED (if (quiet out STILL) STILL (or grows (quiet out (| STILL GROWS MAKES))) GROWS 0) (let (s (load8 RESULT-WHAT 0)) (if (or (= s NOT-SEEN) (> s 255)) 0 (<< (& (- 0 s) 0xffff) 16)))))))))
+        (note out (| (if (quiet out STILL) STILL (or grows (quiet out (| STILL GROWS MAKES))) GROWS 0) (let (s (load8 RESULT-WHAT 0)) (if (or (= s NOT-SEEN) (> s 255)) 0 (<< (& (- 0 s) 0xffff) 16)))))))))
 ;; A WRITE THAT NOBODY READS goes: whatever way goes on from it writes the same place again first. Walks the rows backward with the places that are
 ;; written on every way from here before anything may read them, each like an entry of what is known of memory.
 (def MOST-WRITES 32)

@@ -121,8 +121,8 @@
 (room STEPS-AT 8)          ; written where rows get their steps: a program without them needs none
 (def (steps-at) (load8 STEPS-AT 0))
 (def (step-behind to mark) (>> (- (+ to (<< mark 3)) CODE-WORD (table)) 6))
-(def (step-to pc to) (step-behind to (row-op pc)))
-(def (first-step pc at f) (call (step-to pc (steps-at)) pc at f (steps-at)))
+(def (step-to (pc place) to) (step-behind to (row-op pc)))
+(def (first-step (pc place) at (f place)) (call (step-to pc (steps-at)) pc at f (steps-at)))
 (closed (walk-frame steps at body) val
   (do (top-at (frame-end at body))
     (let (v (first-step steps at body)) (if (!= v GONE-ON) (val v) (walk-later)))))
@@ -147,7 +147,7 @@
 (def (in-chain op (x num) (y num)) num (case op lua-add (f+ x y) lua-sub (f- x y) lua-mul (f* x y) (f/ x y)))
 (def (one-of-chain op (x val) (y val)) val (case op lua-add (lua-add x y) lua-sub (lua-sub x y) lua-mul (lua-mul x y) (lua-div x y)))
 ;; What a chain failed at asks the frame again, so that nothing has to be kept for it.
-(ahead (done-alone pc at op from (last val))
+(ahead (done-alone (pc place) at op from (last val))
   (store8 (reg-slot at (row-d pc)) 0 (one-of-chain op (if (= from FED-A) last (reg-of at (row-a pc))) (if (= from FED-B) last (reg-of at (row-b pc))))))
 (def (num-in (v val)) num (num-of v))
 (def (chain-ends? (x num)) (f<= x x))
@@ -160,15 +160,15 @@
 ;; Places may share their notes, but only with others that call F in the same way.
 (def (noted-as (f val) kind) (+ (int f) kind))
 (def (for-nothing g) (if JS (case g js-re-exec js-re-test g) g))
-(def (site-notes pc) (+ SOON (<< (& (int pc) (* 8 (- CALL-SITES 1))) 2)))
-(def (called-at pc op (f val) (a val) (b val) (c val) (d val) (e val)) val
+(def (site-notes (pc place)) (+ SOON (<< (& (int pc) (* 8 (- CALL-SITES 1))) 2)))
+(def (called-at (pc place) op (f val) (a val) (b val) (c val) (d val) (e val)) val
   (let (n (fn-params (fn op)) a (if (> n 1) a (val 0)) b (if (> n 2) b (val 0)) kind (notes-kind op n) short (!= kind WIDE-CALL) p (site-notes pc))
     (do
       (if (!= (load8 p 0) (noted-as f kind)) (called-first p f kind))
       (let (body (load8 p 8) to (load8 p 16))
         (if body (walked-here to (if short (frame-prefix (vals) f a b c) (frame-begun (vals) f a b c d e (val 0))) body p)
             (do (seldom to) (val (call (if to (int to) op) f a b c d e (val 0)))))))))
-(def (op-at pc op (x val) (y val) (z val)) val (if (= op lua-index) (index-from x y pc) (val (call op x y z))))
+(def (op-at (pc place) op (x val) (y val) (z val)) val (if (= op lua-index) (let (v (lua-index x y)) (if v v (nil-in-row pc x y))) (val (call op x y z))))
 (def (result-for op (v val)) val (if (& (- op lua-one-0) 1) v (lua-first v)))
 ;; Notes what F leads to: rows to walk, a function to call, or 0 where only the call itself finds out. Calls that write a SHORT frame
 ;; walk only what gets all its parameters so. In-place steps are final. Keep the entry operation beside the link to avoid a dependent load.

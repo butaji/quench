@@ -8,13 +8,13 @@
 (def ROW 8)
 (def HALF (<< 1 47))        ; the word of a whole number at hand is the number less this
 (def T-MANY 0xfffd)        ; the upper 16 bits of a value: 0 and this one stand before an address that the collector moves
-(def (row-op r) (load2 r 0))
-(def (row-d r) (load2 r 2))
-(def (row-a r) (load2 r 4))
-(def (row-b r) (load2 r 6))
-(def (row-at rows i) (+ rows (* i ROW)))
-(def (pool-place r) (load4 r 4))   ; a and b together, low half first
-(def (row-place r) (+ (row-d r) (<< (row-b r) 16)))   ; a place in the same function: the number of a row
+(def (row-op (r place)) (load2 r 0))
+(def (row-d (r place)) (load2 r 2))
+(def (row-a (r place)) (load2 r 4))
+(def (row-b (r place)) (load2 r 6))
+(def (row-at (rows place) i) place (+ rows (* i ROW)))
+(def (pool-place (r place)) (load4 r 4))   ; a and b together, low half first
+(def (row-place (r place)) (+ (row-d r) (<< (row-b r) 16)))   ; a place in the same function: the number of a row
 ;; Start the function records on a 16 KiB boundary, above the common sizes and tags.
 (def FIRST-OWN 16640)
 (def NONE 65535)
@@ -22,12 +22,12 @@
 (def O-ARGS 11) (def O-STORE8 23) (def O-LOADV 39) (def O-SITE 55) (def O-NUMBER 57) (def O-ROUND 58) (def GONE 63)
 (def (align8 n) (& (+ n 7) -8))
 (def (arg-rows n) (/ (+ n 2) 3))
-(def (row-width r) (if (= (row-op r) O-CALL) (+ 1 (arg-rows (row-b r))) 1))
+(def (row-width (r place)) (if (= (row-op r) O-CALL) (+ 1 (arg-rows (row-b r))) 1))
 (def (wide-call? op) (u< (- op O-CALL) 2))
 (def (is-call op) (or (wide-call? op) (>= op FIRST-OWN)))
 ;; A collector updates a value, never a plain copy of its address.
 (def (may-move op) (or (is-call op) (= op 14)))
-(def (branch-end rows i) (let (e (row-place (row-at rows i))) (if (= (row-op (row-at rows e)) O-ELSE) (row-place (row-at rows e)) e)))
+(def (branch-end (rows place) i) (let (e (row-place (row-at rows i))) (if (= (row-op (row-at rows e)) O-ELSE) (row-place (row-at rows e)) e)))
 
 ;; CORE. "place" is d + 65536 * b. A number named n is a plain number, not a register.
 ;;  0 const d k      d = the function's constant k = a + 65536 * b
@@ -76,7 +76,7 @@
   f+ 40 2 f- 41 2 f* 42 2 f/ 43 2 fsqrt 44 1 f= 45 2 f< 46 2 f<= 47 2 float 48 1 trunc 49 1 floor 50 1 rarely 54 1 ctz 61 1
   vals 51 0 frame 52 1 functions 53 0 top-at 56 1 top-moves 59 1 seldom 60 1
   call 10 1 sys 12 1 fresh 13 1 catch 14 2 throw 15 1
-  let 100 0 rec 101 0 do 102 0 if 103 0 case 104 0 and 105 0 or 106 0 not 107 1 val 108 1 int 109 1 num 110 1 > 111 2 <= 112 2 >= 113 2 != 114 2 pointer 115 1 ")
+  let 100 0 rec 101 0 do 102 0 if 103 0 case 104 0 and 105 0 or 106 0 not 107 1 val 108 1 int 109 1 num 110 1 place 116 1 > 111 2 <= 112 2 >= 113 2 != 114 2 pointer 115 1 ")
 
 ;; What the operations without memory and effects mean, for whole numbers and floats: the interpreter, mix and the reader all ask here.
 ;; A division by 0 or of the lowest number by -1 has no result: x86-64 stops there.
@@ -99,12 +99,15 @@
 (def (fact-hi f) (load8 f 8))
 (def (fact-last f) (load4 f 0))
 (def (fact-uses f) (load2 f 4))
-(def (fact-kind f) (load1 f 6))
+(def (fact-kind f) (& (load1 f 6) 3))
+;; What the text says of it, for the reader: a PLACE is a plain number that leads into the program which the interpreter goes through.
+(def (said-kind f) (load1 f 6))
 (def (fact-place-in f) (load1 f 7))
-(def (fn-places f) (let (n (fn-registers f) k (if n (fact-place-in (fn-facts f)) 0)) (if k k n)))
+(def (fn-places (f place)) (let (n (fn-registers f) k (if n (fact-place-in (fn-facts f)) 0)) (if k k n)))
 (def VAL 0)
 (def INT 1)
 (def NUM 2)
+(def TO-PLACE 5)   ; INT and 4
 (def LOWEST (<< 1 63))
 (def HIGHEST (- LOWEST 1))
 ;; For unsigned values of at most 53 bits, conversion is exact even just below a power of two.
@@ -122,11 +125,11 @@
 ;; Between core operations and FIRST-OWN, the first page may hold mutable globals.
 (def SMALL-ROOMS (* (+ GONE 1) FN))
 (def SMALL-END 16384)
-(def (fn-rows f) (load8 f 0))
-(def (fn-constants f) (load8 f 8))
-(def (fn-facts f) (load8 f 16))
+(def (fn-rows (f place)) place (load8 f 0))
+(def (fn-constants (f place)) place (load8 f 8))
+(def (fn-facts (f place)) (load8 f 16))
 (def CODE-WORD 24)
-(def (fn-code f) (load8 f CODE-WORD))
+(def (fn-code (f place)) (load8 f CODE-WORD))
 ;; INWARD: it comes from an `own` file, one that works on programs. A function that only such ones name as a value, as what is done with each row, never
 ;; gets into a program: only the others are GIVEN-AWAY.
 ;; CLOSED, INWARD and GIVEN-AWAY belong to the definition. The call and frame flags are recomputed when finish replaces the rows.
@@ -134,7 +137,7 @@
 (def PURE-ALLOC 0x00200000) ; `pure`: closed, and it only makes what it gives, so it goes where nobody reads that
 (def HAS-LOOP 0x00400000) ; user function contains a loop
 (def ASKS-FORM 0x00800000) ; two-argument told call. ROWS holds at most 2^21 rows.
-(def (fn-count f) (& (load4 f 32) (- PURE-ALLOC 1)))
+(def (fn-count (f place)) (& (load4 f 32) (- PURE-ALLOC 1)))
 ;; Of functions of the user: SELFLESS, it never reads its first argument. CATCHES, it reads what it has caught.
 ;; FOR-NUMBER: it was made for one number, which decides what it does.
 (def FOR-NUMBER 0x01000000) (def CATCHES 0x02000000) (def SELFLESS 0x04000000)
@@ -150,21 +153,23 @@
 (def ELDEST FOR-NUMBER)
 (def (user-note f n) (store4 f 32 (| (load4 f 32) n)))
 (def (user-globals f) (load4 f 44))   ; where in it the table of globals is, or 0
-(def (fn-registers f) (load2 f 36))
+(def (fn-registers (f place)) (load2 f 36))
 (def FN-ARITY 38)
-(def (fn-params f) (load2 f FN-ARITY))
+(def (fn-params (f place)) (load2 f FN-ARITY))
 (def (facts-size regs params) (+ (* regs FACT) (* params 16)))
 (def (fact-bytes f) (facts-size (fn-registers f) (fn-params f)))
 (def (param-range f i) (+ (fn-facts f) (facts-size (fn-registers f) i)))
-(def (fn-notes f) (load4 f 40))
-(def (fn-result f) (& (>> (fn-notes f) 8) 3))
+(def (fn-notes (f place)) (load4 f 40))
+(def (fn-result f) (let (k (said-result f)) (if (= k GIVES-PLACE) INT k)))
+(def (said-result f) (& (>> (fn-notes f) 8) 3))
+(def GIVES-PLACE 3)   ; `place`: one if it was given one, else a plain number
 (def (fn-lo f) (load8 f 48))
 (def (fn-hi f) (load8 f 56))
 (def (gives-between f lo hi) (do (store8 f 48 lo) (store8 f 56 hi)))
 (def (note f n) (store4 f 40 (| (fn-notes f) n)))
 (def RARE 1)
 (def NONTAIL-SELF 2)     ; a non-tail call to itself
-(def VISITED 4)    ; mixing has begun, including when it has finished
+(def AT-PLACE 4)   ; one of its arguments is a `place` in the rows of a program
 (def STILL 8)
 (def GROWS 16384)   ; the same, but it may make objects, so the collector may move those that are there
 (def OWNS 16)      ; `fresh` or `frame`: it has memory on the stack, so its last call can't take its place

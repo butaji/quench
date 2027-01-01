@@ -94,7 +94,7 @@ pub fn program(file: &str) -> Res<Program> {
     let root = path.ancestors().find(|p| p.file_name().is_some_and(|n| n == "qc")).map_or_else(|| "qc".into(), Path::to_path_buf);
     let (mut names, mut defs, mut seen) = (Names::default(), Vec::new(), Vec::new());
     load(path.to_path_buf(), &root, &mut seen, &mut names, &mut defs)?;
-    let main = names.functions.get("main").ok_or("no main")?.0;
+    let main = names.functions.get("seed-main").or_else(|| names.functions.get("main")).ok_or("no main")?.0;
     let functions = defs.into_iter().map(|d| function(d, &mut names)).collect::<Res<Vec<_>>>()?;
     Ok(Program { functions, main })
 }
@@ -160,7 +160,7 @@ fn constant(body: &[Form], names: &mut Names, file: &str) -> Res<u64> {
     Ok(crate::run::value(&s.all(body, false)?))
 }
 
-fn is_type(w: &str) -> bool { matches!(w, "int" | "num" | "val") }
+fn is_type(w: &str) -> bool { matches!(w, "int" | "num" | "val" | "place") }
 
 fn function(d: Def, names: &mut Names) -> Res<Function> {
     let mut s = Scope { names, file: &d.file, vars: Vec::new(), slots: 0, loops: Vec::new() };
@@ -234,7 +234,7 @@ impl Scope<'_> {
             return Ok(Node::Call(f, self.inside(rest)?, last));
         }
         match (head.as_str(), rest) {
-            ("int" | "num" | "val" | "pointer", [x]) => self.one(x, last),
+            ("int" | "num" | "val" | "pointer" | "place", [x]) => self.one(x, last),
             ("do", _) => self.all(rest, last),
             ("let", [Form::List(bs, _), body @ ..]) => {
                 let (depth, sets) = (self.vars.len(), self.sets(bs, line)?);

@@ -443,20 +443,17 @@
   (and (= (load1 code 0) R-CHAR) (= (load1 (+ code RE-NODE) 0) R-DONE)))
 ;; Looks for a match of the program at HEAD in text S from FROM on. Gives where it ends, and its groups in RE-CAPS, or -1.
 (def (re-found at end) (do (store8 RE-CAPS 0 at) (store8 RE-CAPS 8 end) end))
-;; The next place from SP on where a match can begin, or -1.
-(def (re-next head sp s sl)
-  (let (raw (load4 head 4) places (& raw 255))
-    (if (> places 1)
-      (let (jumps (- (+ head (load4 head -8)) 256))
-        (rec skip (p (+ sp (- places 1))) (if (>= p sl) -1 (let (far (load1 jumps (load1 s p))) (if far (skip (+ p far)) (- p (- places 1)))))))
-      (or (not places) (and (& raw 256) (= sp 0))) (if (> sp sl) -1 sp)
-      (let (code (+ head RE-SET-NODE)
-            p (if (= (load1 code 0) R-CHAR) (re-first s sp sl (re-number code)) (rec skip (p sp) (if (and (< p sl) (not (re-in? head (load1 s p)))) (skip (+ p 1)) p))))
-        (if (< p sl) p (and (& raw 512) (= p sl)) p -1)))))
 (def (re-seek head from s sl)
   (let (code (+ head RE-SET-NODE))
     (rec go (sp from)
-      (let (sp (re-next head sp s sl))
+      ;; the next place from SP on where a match can begin, or -1
+      (let (sp (let (raw (load4 head 4) places (& raw 255))
+                 (if (> places 1)
+                   (let (jumps (- (+ head (load4 head -8)) 256))
+                     (rec skip (p (+ sp (- places 1))) (if (>= p sl) -1 (let (far (load1 jumps (load1 s p))) (if far (skip (+ p far)) (- p (- places 1)))))))
+                   (or (not places) (and (& raw 256) (= sp 0))) (if (> sp sl) -1 sp)
+                   (let (p (if (= (load1 code 0) R-CHAR) (re-first s sp sl (re-number code)) (rec skip (p sp) (if (and (< p sl) (not (re-in? head (load1 s p)))) (skip (+ p 1)) p))))
+                     (if (< p sl) p (and (& raw 512) (= p sl)) p -1)))))
         (if (< sp 0) -1
           (let (end (do (re-no-groups 2 (* 2 (load4 head 0))) (re-m code sp 0 s sl)))
             (if (>= end 0) (re-found sp end)
