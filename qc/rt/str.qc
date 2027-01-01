@@ -44,7 +44,7 @@
       (<= (+ BYTES at 8) (size-of r)) (store8 to 0 (few-bytes s from n))
       (copy to (+ (int s) BYTES from) n))))
 (pure (str-part (s val) from n) val (if (= n 0) (empty-str) (= n 1) (letter (str-byte s from)) (let (r (str-room n)) (do (if (< n 8) (store8 r BYTES (few-bytes s from n)) (copy-over (+ (int r) BYTES) (+ (int s) BYTES from) n)) r))))
-(closed (str-join-part (a val) (s val) from m) val
+(def (str-join-part (a val) (s val) from m) val
   (let (n (str-len a))
     (if (= m 0) (known-as K-STR a) (= n 0) (if (= m (str-len s)) (known-as K-STR s) (str-part s from m))
       (let (r (str-room (+ n m)))

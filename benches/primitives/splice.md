@@ -62,3 +62,30 @@ RegExp workload, two one-run diagnostics had median no-JIT/default times of
 51.27 and 61.83 ms before, and 53.93 and 63.17 ms after, with enough spread
 that they do not show a whole-workload AOT gain. The generated RegExp image
 was 1,047,584 bytes before and after.
+
+## 7a4188baf2 call-scope trial
+
+I changed `str-join-part` from `closed` to `def` so callers can specialize its
+known values. The JS splice probe kept its checksum in C, AOT, default, and
+no-JIT. Callgrind instructions per step were:
+
+| Mode | Closed | Def | Change |
+| --- | ---: | ---: | ---: |
+| Optimized C | 35.38 | 35.38 | 0.00 |
+| AOT | 314.56 | 315.56 | +1.00 |
+| Default | 250.28 | 179.90 | -70.38 |
+| No-JIT | 831.15 | 831.15 | 0.00 |
+
+Three alternating `benches/run.py --language js splice` pairs measured
+default at 7.45/7.54/7.49 ns per step for `closed` and 5.80/5.92/5.85 for
+`def`. AOT medians were 10.60 and 10.34 ns; no-JIT medians were 37.43 and
+35.32 ns. Those wall times are secondary to the instruction counts. The
+generated splice AOT image fell from 98,368 to 96,768 bytes, and total emitted
+AOT text fell from 28,005 to 26,380 bytes. The relevant change is the function
+scope; the measurement does not isolate which generated body accounts for
+each byte or instruction. The shared Linux `quench` image grew by 4,096 bytes,
+from 3,215,360 to 3,219,456; `qx` stayed at 589,824 bytes.
+
+With the `def` version, full V8 v7 RegExp and Splay outputs matched Node 26.15.1
+in AOT, default, and no-JIT. The Lua splice probe also matched its C and
+Quench-mode checks before Callgrind hit its existing Lua stack overflow.
