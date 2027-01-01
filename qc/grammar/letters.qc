@@ -5,6 +5,7 @@
   (token-over) (= c (blank)) (token-from)
   (or ((when (starts c NAME)) (name-word))
       ((when (starts c NUMBER)) (number-word))
+      ((when (more-name? c)) (wide-name))
       ((when (starts c SIGN)) (sign-from c))
       ((when (starts c QUOTE)) (quoted-text c))
       ((when (starts c OTHER))
@@ -12,6 +13,8 @@
             ((when (brackets? c)) (long-text))
             ((sign-from c))))
       ((no-word))))
+(def (more-name? c) (and JS (js-id-extra? c)))
+(def (wide-name) (if JS (js-wide-name)))
 (def (number-word) (if JS (js-number-word) (number-letters (if (hex?) 'p' 'e') 0)))
 ;; What qx fills from the letters of the language: pairs of letters, each from one to the other, for a kind; or what one means.
 (def (letters-filled to letters)

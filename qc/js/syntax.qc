@@ -451,10 +451,14 @@
 (def (js-prototype) val (loadv ROOTS R-EQ))
 ;; A function's first cell holds its properties, created only on first use.
 (def (empty-home? (f val)) (and (> (size-of f) 16) (= (load8 f 16) 0)))
+(def (js-nonconstructor? (f val)) (& (load8 f 8) JS-ARROW))
+(def (js-constructor (f val)) val
+  (if (and (function-object? f) (not (js-nonconstructor? f))) f
+    (thrown (js-error-object (loadv ROOTS R-TYPE-ERROR-PROTO) (str-text "not a constructor")))))
 (def (js-home (f val)) val
   (if (loadv f 16) (loadv f 16)
     (let (t (js-instance (loadv ROOTS R-FUNCTION-PROTO) (val 0)))
-      (raw-set t (js-prototype) (js-instance (loadv ROOTS R-OBJECT-PROTO) (val 0)))
+      (if (not (js-nonconstructor? f)) (raw-set t (js-prototype) (js-instance (loadv ROOTS R-OBJECT-PROTO) (val 0))))
       (store8 f 16 t) t)))
 (ahead (js-instance (p val) (many val)) val
   (let (t (lua-table (loadv ROOTS R-EMPTY) many))
@@ -490,6 +494,7 @@
     w))
 (def (new-from w) (load8 w 32))
 (closed (new-over w listed)
+  (emit-op js-constructor (arg (load8 w 32)) 0 -1)
   (js-call-over (load8 w 24) (load8 w 32) listed)
   (let (t (load8 w 8) at (load8 w 16) r (single -1) site (reg))
     (emit O-CONST site at (>> at 16)) (emit js-settled t t site)
@@ -550,7 +555,17 @@
 (rare (js-comes-from (o val) (p val))
   (rec go (o o) (and (!= o 0) (or (= o p) (go (meta-of o))))))
 (def (named-function-over i) (do (variable-at i) (let (f (single -1)) (do (leave-block) (s F-FREE (+ f 1)) (seen X-VALUE f 0)))))
-(def (new-parameter (name val) from) (new-local name (+ 1 (- (g LOCAL-TOP) from))))
+(def (new-parameter (name val) from arrow)
+  (if (and (or arrow (load8 JS-STRICT 0)) (!= name (name-of " ")) (>= (find name) from)) (syntax "invalid parameter"))
+  (new-local name (+ 1 (- (g LOCAL-TOP) from))))
+;; A body directive also applies to the names already read.
+(def (js-strict-parameters from outer)
+  (if (and (not outer) (load8 JS-STRICT 0))
+    (rec go (i (+ from 1))
+      (if (< i (g LOCAL-TOP))
+        (let (x (loadv (local i) 0))
+          (if (and (!= x (name-of " ")) (or (js-strict-binding? x) (!= (find x) i))) (syntax "invalid strict parameter"))
+          (go (+ i 1)))))))
 ;; LOOK AHEADS. A body is read once before it is translated, at the latest when its names are needed. By the place of its `{` stand that place + 1 (0 is
 ;; none), where its `}` ends, the line there, and its first note. Each text clears all.
 (room FUNCTION-ENDS 4096) (room SOURCE-AT 8)

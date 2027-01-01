@@ -16,7 +16,8 @@
 (def D-SOURCE 8) (def D-SHOWN 16) (def D-FIRST 24) (def D-LAST 32) (def D-PARAMS 40) (def D-DOTS 48) (def D-UPS 56)
 (def D-LINES 64) (def D-PLACES 72) (def D-LOCALS 80) (def D-SLOTS 88)
 (def D-GONE 96) (def D-TEXT 104) (def D-FN 112)      ; the first slot that nobody has emptied; the whole text, the number of the function, and how many of its text are in front of it
-(def D-ORDER 120) (def D-LIST 128) (def D-ENV 136) (def D-WORDS 18)      ; chunk environment identity, then the block of all functions in its text
+(def D-ORDER 120) (def D-LIST 128) (def D-ENV 136) (def D-WORDS 19)      ; chunk environment identity, then the block of all functions in its text
+(def D-FROM 144) (def D-TO 152)      ; bounds of a function that can stand alone in a dump
 (def L-NAME 0) (def L-FROM 1) (def L-TO 2)
 (def (about-at (d val) which i) val (raw-get (loadv d which) (int-word i)))
 (def (about-at! (d val) which i (v val)) (raw-set (loadv d which) (int-word i) v))
@@ -81,6 +82,12 @@
 (rare (told-start params many)
   (let (d (about-here) fr (reserve 2))
     (do (s F-FRAME-AT fr) (store8 d D-PARAMS (int-word params)) (store8 d D-DOTS (val (if many TRUE FALSE))) (emit told-begins fr 0 many))))
+;; From the opening parenthesis through the closing end. No captures, implicit self or recursive local name.
+(def (token-at) (g START))
+(def (told-span at method)
+  (if (and (telling?) (not method) (= (g F-SELF) -1) (= (g F-UPS) 0) (= (g F-ABOUT) (load8 TOLD-COUNT 0)))
+    (let (d (about-here) text (- (g END) (load8 TOLD-LENGTH 0)))
+      (do (store8 d D-FROM (int-word (- at text))) (store8 d D-TO (int-word (- (g POS) text)))))))
 (rare (told-over)
   (let (d (about-here) ups (loadv d D-UPS))
     (do (store8 PLACED-LINE 0 0) (store8 d D-LAST (int-word (if (= (loadv d D-FIRST) (int-word 0)) 0 (g LAST-LINE))))

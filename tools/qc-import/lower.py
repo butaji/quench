@@ -211,7 +211,7 @@ class Lower:
                     room = table + '-room'
                     self.out[table] = '\n'.join([
                         q('data', q(table), *terms),
-                        q('def', q(fill, 'to'), q('rt-fill-list', 'to', q(table))),
+                        q('def', q(fill, 'to'), q('term-words', 'to', q(table))),
                         q('room', room, 4 * len(data), fill)])
                     self.tables[key] = q('x-list-from-words', room, len(data))
                 return self.tables[key]

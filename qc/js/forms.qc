@@ -27,10 +27,10 @@
     (store8 PASSES 0 outer)))
 (def (arrow-behind?)
   (if (case (peek 0) ('.' '(' ')' ',' ';' '[') 1 0) 0
-    (let (p (g POS) line (g LINE) is (and (= (blank) '=') (= (peek 1) '>'))) (do (s POS p) (s LINE line) is))))
-(def (arrow-here?) (case (g TOK) '<name>' (arrow-behind?) '(' (and (marked? (js-here)) (shut-before? '=>')) 0))
+    (let (p (g POS) line (g LINE) is (and (= (blank) '=') (= (peek 1) '>') (= (g LINE) line))) (do (s POS p) (s LINE line) is))))
+(def (arrow-here? power) (and (loosest? power) (case (g TOK) '<name>' (arrow-behind?) '(' (and (marked? (js-here)) (shut-before? '=>')) 0)))
 (def (pattern-here?) (case (g TOK) ('[' '{') (and (marked? (js-here)) (shut-before? '=')) 0))
-(closed (shut-before? sign) (do (place-kept PLACE) (bracket-passed) (let (is (comes? sign)) (do (go-back-to PLACE) is))))
+(closed (shut-before? sign) (do (place-kept PLACE) (bracket-passed) (let (is (and (comes? sign) (or (= sign '=') (not (begins-line?))))) (do (go-back-to PLACE) is))))
 ;; What stands behind `=` up to what ends this part of a pattern or list.
 (closed (element-passed)
   (let (deep (load8 AHEAD-AT 0) outer (load8 PASSES 0))
@@ -80,9 +80,6 @@
 (def (tagged-over w from) (do (helped js-pieces-over (load8 w 0) -1 (load8 w 0)) (record-over w)))
 
 ;; NAMES AND KEYS. A key is minus a name, or a register.
-(closed (word-as-name) val
-  (if (not (word-letter? (load1 (g START) 0))) (do (unexpected) (val 0))
-    (let (x (identifier (g START) (- (g POS) (g START)) 1 (g END))) (do (next) x))))
 (def (key-name k) (if (< k 0) (val (- 0 k)) (do (unexpected) (val 0))))
 (def (digit-text? (v val)) (and (str? v) (digit? (str-byte v 0))))
 (closed (key-known (v val))
@@ -155,7 +152,7 @@
     (let (r (reg) b (key-reg x k))
       (emit lua-index r x b) (if (>= rest 0) (helped js-drop-field rest b rest)) (s F-FREE (+ r 1)) r)))
 (closed (key-passed)
-  (if (comes? '[') (do (bracket-passed) 0) (case (g TOK) ('<string>' '<number>') 1 0) (do (next) 0) (- 0 (int (js:name)))))
+  (if (comes? '[') (do (bracket-passed) 0) (case (g TOK) ('<string>' '<number>') 1 0) (do (next) 0) (- 0 (int (js:property)))))
 (def (items-begin x how) (if (only-names? how) -1 (helped js-items-of x -1 -1)))
 (def (nth-item f it n how) (if (only-names? how) -1 (let (r (reg)) (do (helped f it (constant (reg) (int-word n)) r) (s F-FREE (+ r 1)) r))))
 (def (item-taken it n how) (nth-item js-nth-item it n how))
@@ -174,7 +171,7 @@
     (store8 w 16 0)
     (rec go ()
       (if (not (or (comes? ')') (comes? '<eof>')))
-        (do (if (comes? '...') (store8 w 16 1)) (new-parameter (name-of " ") from) (element-passed) (if (comes? ',') (next)) (go))))
+        (do (if (comes? '...') (store8 w 16 1)) (new-parameter (name-of " ") from 0) (element-passed) (if (comes? ',') (next)) (go))))
     w))
 (def REST-LAST 1) (def FOR-ARROW 2)
 (def (rest-with w) (if w (load8 (pointer w) 16) 0))
@@ -377,7 +374,7 @@
 (def (maker-begins method) (if (and (= method MAKER) (not (extends?))) (fields-set)))
 (closed (plain-maker)
   (if (not (extends?)) (let (n (plain-begins)) (do (fields-set) n))
-    (let (from (parameters-begin 1) n (do (new-parameter (name-of " ") from) (parameters-over from REST-LAST NO-BODY)) mark (g F-FREE) from (super-begins))
+    (let (from (parameters-begin 1) n (do (new-parameter (name-of " ") from 0) (parameters-over from REST-LAST NO-BODY)) mark (g F-FREE) from (super-begins))
       (seen X-VALUE 2 0) (spread-given from (spread-begins from))
       (js-call-over mark from 1) (super-over) n)))
 (def (super-begins)

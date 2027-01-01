@@ -27,7 +27,6 @@
 (def (astray? (v val)) (form-asked OF-ASTRAY v))
 (def (block-on key) (form-asked key (val 0)))
 ;; The row that is being run, for who has to say where something went wrong. 0 in a finished program: nothing is left of its rows. Asked with 1, also where mix knows it.
-(def OF-ROW -524288)
 (def (row-here) (form-asked OF-ROW (val 0)))
 (def (interpret (f place) at) val
   (run-part (fn-rows f) at f)
