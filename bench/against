@@ -1,0 +1,22 @@
+#!/bin/sh
+# Build the two drivers only when needed. Each seed uses the same drivers.
+set -eu
+cd "$(dirname "$0")/.."
+case "${1-}" in -h|--help) exec python3 bench/against.py "$@" ;; esac
+export QUENCH_AGAINST_WRAPPER=1
+for option in "$@"; do
+    if [ "$option" = --instant ] || [ "$option" = --resume ]; then
+        echo "Starting live Lua search" >&2
+        if [ -x target/quench ] && [ -x target/quench-llvm ] && [ -x target/qx ] &&
+           [ -z "$(find qc \( -type f -o -path qc/quench \) \( -newer target/quench -o -newer target/quench-llvm -o -newer target/qx \) -print -quit)" ]; then
+            exec python3 bench/against.py "$@"
+        fi
+        break
+    fi
+done
+sh tests/run.sh quick tests/cells.lua >/dev/null
+if [ ! -x target/quench-llvm ] || [ target/quench -nt target/quench-llvm ]; then
+    target/qx --with-llvm quench/linux.qc target/quench-llvm.new
+    mv target/quench-llvm.new target/quench-llvm
+fi
+exec python3 bench/against.py "$@"

@@ -31,9 +31,13 @@
   (let (h (loadv ROOTS R-HANDLER) n (load8 HANDLING 0) r (catch parked v)) (do (handler-set h n) r))))
 ;; The first time somebody goes on in a new one, he does it in a copy of what `entrance` had on its stack, and never comes back from there.
 (def ENTRANCE 128)
+(def T-COPY-LIVED 112)       ; QC continuation function number
 (closed (at-entrance (x val)) val
   (let (b (load8 COMING 0) from (load8 (fn 0) 16) to (- b (- ENTRANCE (& from 8))))
-    (do (copy8 to from (- (>> ENTRANCE 3) 1)) (store8 to CAUGHT-VALUES (load8 b T-BOTTOM)) (store8 b T-RECORD to) x)))
+    (do (copy8 to from (- (>> ENTRANCE 3) 1))
+        (store8 to CAUGHT-VALUES (load8 b T-BOTTOM))
+        (store8 to T-COPY-LIVED lived)
+        (store8 b T-RECORD to) x)))
 (rare (entrance) val (let (l (catch at-entrance (val 0))) (if (= l 0) l (lived l))))
 (closed (body-of (l val)) val (list-args (loadv (load8 THREAD 0) T-FUNCTION) l))
 (closed (lived (l val)) val
