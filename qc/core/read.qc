@@ -88,6 +88,7 @@
         (and (= (load8 w 16) n) (same (load8 w 8) p n)) w
         (go (load8 w 0))))))
 (def SECOND 48)
+(room PARTED 8)        ; 1 if there are two: an `either` was read
 (room BEGINS-OTHER 8)  ; the function that `other` calls
 (room FACE 8)          ; SECOND while the other language is read
 (def (what w) (load4 (+ w (load8 FACE 0)) 24))
@@ -441,11 +442,11 @@
     (let (w (do (open) (read-word)) c (load1 (load8 w 8) 0))
       (case c
         'u' (brings-in NAMED-FIRST 0)
-        'e' (let (w (read-word)) (means w 2 (read-constant)) (means-other w 2 (read-constant)) (close))   ; either: one value for each language
+        'e' (let (w (read-word)) (means w 2 (read-constant)) (means-other w 2 (read-constant)) (store8 PARTED 0 1) (close))   ; either: one value for each language
         'o' (brings-in OWN-FILE INWARD)   ; own: use for what quench is for itself
         'r' (if (= (load1 (load8 w 8) 1) 'a') (declare RARE)     ; rare: a function whose call stands on a cold way
               (= (load8 w 16) 4) (let (w (read-word) n (read-constant)) (means w 2 (room-for n)) (close))
-              (let (w (read-word) n (constants) m (load8 OTHER-READ 0) by (read-word)) (means w 2 (int (filled n by 1))) (means-other w 2 (int (filled m by SECOND))) (close)))
+              (let (w (read-word) n (constants) m (load8 OTHER-READ 0) by (read-word)) (means w 2 (int (filled n by 1))) (if (load8 PARTED 0) (means-other w 2 (int (filled m by SECOND)))) (close)))
         'f' (case (load1 (load8 w 8) 1) 'o' (declare FORM) 'i' (brings-in NAMED-FIRST 2) (family))   ; first: use for a file with the names that few bits must do for
         'k' (declare FAMILY)
         't' (declare TOLD-OF)
