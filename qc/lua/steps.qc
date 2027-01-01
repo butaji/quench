@@ -200,13 +200,16 @@
 ;; Each maker branches on the operation after it. A longer maker follows the shorter one first.
 ;; Every bucket ends in the original steps. The full match handles collisions and skipped rows.
 (def (step-bucket head next) (+ PAIRS (* 2 (+ (* BUCKETS (- head (+ STEP-COUNT 1))) (& next (- BUCKETS 1))))))
+;; The bucket of head H for OPS, or of the heads that took its place: it is read in the same order (step-for).
+(closed (bucket-of h ops)
+  (let (rest (more-items ops) p (if rest (step-bucket h (just (row-meant (item-op rest)))) (wrong-row)) below (load2 p 0))
+    (if (> below STEP-COUNT) (bucket-of below rest) p)))
 (closed (product-place p h ops)
-  (let (old (load2 p 0) rest (more-items ops) next (just (row-meant (item-op rest))))
-    (if (and (> old STEP-COUNT) (!= old h))
-        (let (r (more-items rest)) (if r (step-bucket old (just (row-meant (item-op r)))) p))
+  (let (old (load2 p 0) rest (more-items ops))
+    (if (and (> old STEP-COUNT) (!= old h)) (product-place (step-bucket old (just (row-meant (item-op rest)))) h rest)
       (do (if (!= h old)
             (do (store2 p 0 h) (rec go (i 0) (if (< i BUCKETS) (do (store2 (step-bucket h i) 0 old) (go (+ i 1)))))))
-          (step-bucket h next)))))
+          (bucket-of h ops)))))
 ;; The explicit steps starting with a constant share the first maker (O-CONST).
 (def (product? k) (u< (- k PRODUCTS) (* MAKERS TAKERS)))
 (closed (steps-start first)
