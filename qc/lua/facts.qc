@@ -255,6 +255,7 @@
   (store8 THRESHOLDS 0 (own 0))
   ;; Keep short index ranges within one cache line of words before widening to a distant comparison.
   (store8 (own 8) 0 (- INDEX-LINE JS))
+  (store8 (own 8) 0 (- 0 HALF))
   ;; What is small stays small: products and sums of short numbers need no look at the result.
   (rec go (by 8) (if (< by 32) (do (store8 (own 8) 0 (int (int-word (<< 1 by)))) (store8 (own 8) 0 (int (int-word (- 0 (<< 1 by))))) (go (+ by 8)))))
   (rec go (n (load8 FIRST-LUA 0) i 1)
@@ -1288,7 +1289,7 @@
              (and (known b) (int? (val (lo b))) (> (int-of (val (lo b))) 0)
                   (or (= g js-int-mod)
                       (and (not (formed x)) (range x AT-HAND -1) (>= (int48 (val (lo x))) 0))
-                      (and (formed x) (= (made-b x) int-word) (>= (lo (made-a x)) 0))))))
+                      (and (formed x) (or (= (made-b x) int-word) (= (made-b x) int-val)) (>= (lo (made-a x)) 0) (< (hi (made-a x)) HALF))))))
         (let (n (int-of (val (lo (argument t i 1))))) (join! p (int (int-word 0)) (int (int-word (- n 1))) PLAIN-VALUE))
     (case g
       lua-index (let (k (key-in (argument t i 1)) owner (property-owner (seen-what x) k)) (do (told-apart (seen-what (argument t i 1))) (row-asks (int pc) owner k) (join-under! p owner k) (if (and (not (never-nil? owner k)) (not (and (= k ELEMENT) (in-list? owner (argument t i 1)))) (or (some? p) (some? (fact-of-both OPEN GIVES)))) (join! p 0 0 NIL))))
