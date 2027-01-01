@@ -1,4 +1,4 @@
-# The product loop of Crypto by hand (crypto-loop.md): am3(digits, x, sum digits, carry, n), System V. 27 instructions a digit.
+# The product loop of Crypto by hand (crypto-loop.md): am3(digits, x, sum digits, carry, n), System V. 27 instructions a digit, am3_whole 11.
 .intel_syntax noprefix
 .globl am3
 am3: # rdi t, rsi x, rdx w, rcx c, r8 n
@@ -42,3 +42,24 @@ am3: # rdi t, rsi x, rdx w, rcx c, r8 n
  pop rbp
  pop rbx
  ret
+.globl am3_whole
+am3_whole:
+ lea rdi,[rdi+r8*8]
+ lea rdx,[rdx+r8*8]
+ neg r8
+ sub rcx,0x80000
+ movabs r11,-0x800000000000
+2: mov eax,[rdi+r8*8]
+ imul rax,rsi
+ lea rax,[rax+rcx+0x80000]
+ add rax,[rdx+r8*8]
+ mov rcx,rax
+ sar rcx,28
+ and eax,0xfffffff
+ add rax,r11
+ mov [rdx+r8*8],rax
+ inc r8
+ jnz 2b
+ lea rax,[rcx+0x80000]
+ ret
+.section .note.GNU-stack,"",@progbits
