@@ -1,0 +1,15 @@
+mode     program      start ms            x      run ms                x      peak KiB             x 
+havlak-no-jit ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/havlak.lua start-ns=408646 limit=795555 remove=0 run-ns=718781487 limit=2138149173 remove=0 rss-bytes=35930112 limit=56503296 remove=0
+havlak-no-jit ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit -joff target/awfy/havlak.lua start-ns=408646 limit=877526.25 remove=0 run-ns=718781487 limit=1854636950 remove=0 rss-bytes=35930112 limit=77227008 remove=0
+no-jit   havlak          0.41 /    1.06  0.39 +      718.8 /  3709.3  5.16 +      35088 /   73572  0.48 +
+havlak-default ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/havlak.lua start-ns=525232 limit=805431.75 remove=0 run-ns=447298418 limit=2296942104.5 remove=0 rss-bytes=36966400 limit=56389632 remove=0
+havlak-default ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit target/awfy/havlak.lua start-ns=525232 limit=830775 remove=0 run-ns=447298418 limit=1625101255 remove=0 rss-bytes=36966400 limit=77325312 remove=0
+default  havlak          0.53 /    1.07  0.49 +      447.3 /  3250.2  7.27 +      36100 /   73424  0.49 +
+mode     program      start ms            x      run ms                x      peak KiB             x 
+havlak-aot ref1 /tmp/quench-runtimes/awfy-cpp-validation-final/havlak start-ns=246772 limit=698748.75 remove=0 run-ns=54925722 limit=29780354.5 remove=25145367.5 rss-bytes=24621056 limit=5111808 remove=19509248
+havlak-aot body-run-ns=54678950 limit=29780354.5 remove=24898595.5
+havlak-aot init-run-ns=246772 limit=29780354.5 remove=0
+havlak-aot init-rss-bytes=393216 limit=5111808 remove=0
+aot      havlak          0.25 /    0.93  0.26 +       54.9 /    59.6  1.08 -      24044 /    6656  3.61 -
+aot      start 0.26x, 1 of 1; speed 1.08x, 0 of 1; memory 3.61x, 0 of 1
+1 of 3 met

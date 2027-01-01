@@ -1,0 +1,21 @@
+   [88ms]  bundle  1 module
+   [79ms]   check  836 lines
+  [184ms] compile  /tmp/quench-pairs-f835/target/tmphmy9z9mc/richards.bun-aot  70.9 MB
+         build id  2fe3987c2adde7694dc2488050be1178
+richards no-jit ok run 2.29 ms
+richards-js-no-jit ref1 /tmp/js-runtimes-9bf7/node/bin/node --jitless start-ns=634496 limit=11585331 remove=0 run-ns=2314800 limit=9029087.5 remove=0 rss-bytes=598016 limit=11592704 remove=0
+richards-js-no-jit ref2 /tmp/js-runtimes-9bf7/quickjs/qjs start-ns=634496 limit=980055 remove=0 run-ns=2314800 limit=1815382 remove=499418 rss-bytes=598016 limit=509952 remove=88064
+richards-js-no-jit ref3 env BUN_JSC_useJIT=0 /tmp/js-runtimes-9bf7/bun/bun-linux-x64/bun start-ns=634496 limit=3386541 remove=0 run-ns=2314800 limit=3055406 remove=0 rss-bytes=598016 limit=3096576 remove=0
+richards-js-no-jit body-run-ns=1680304 limit=1815382 remove=0
+richards-js-no-jit init-run-ns=634496 limit=1815382 remove=0
+richards-js-no-jit init-rss-bytes=598016 limit=509952 remove=88064
+richards default ok run 2.99 ms
+richards-js-default ref1 /tmp/js-runtimes-9bf7/node/bin/node start-ns=553794 limit=11201322.75 remove=0 run-ns=1827305 limit=10175476.5 remove=0 rss-bytes=614400 limit=14434304 remove=0
+richards-js-default ref2 /tmp/js-runtimes-9bf7/bun/bun-linux-x64/bun start-ns=553794 limit=2787715.5 remove=0 run-ns=1827305 limit=3505955.5 remove=0 rss-bytes=614400 limit=4675584 remove=0
+richards aot ok first 1.50 ms build 0.166 s
+richards aot start 0.074 ms run 0.116 ms peak 384 KiB image 149408 bytes
+richards-js-aot ref1 /tmp/board-d13/richards-dynamic start-ns=73661 limit=288510 remove=0 run-ns=116336 limit=209275.5 remove=0 rss-bytes=393216 limit=393216 remove=0
+richards-js-aot ref2 /tmp/board-d13/richards-static start-ns=73661 limit=251712 remove=0 run-ns=116336 limit=162705.5 remove=0 rss-bytes=393216 limit=473088 remove=0
+richards-js-aot ref3 /tmp/quench-pairs-f835/target/tmphmy9z9mc/richards.bun-aot start-ns=73661 limit=1363087.5 remove=0 run-ns=116336 limit=771388 remove=0 rss-bytes=393216 limit=12143616 remove=0
+
+# task-exit=1 workload=richards
