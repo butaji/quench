@@ -98,19 +98,22 @@
   (let (c (load1 p 0)) (or (= c delim) (and lines (eol? c)) (and escaped (= c 92)) (and wide (js-separator? p end)))))
 ;; Unicode line separators stop JS comments, but may occur literally inside a quoted string.
 (def (scan-text p end delim lines escaped) (scan-bytes p end delim lines escaped (and JS lines (not escaped))))
+(def (scan-bytes-loop p end delim d has-delim lines escaped wide)
+  (rec go (p p)
+    (if (<= (+ p 8) end)
+      (let (w (load8 p 0)
+            hits (& (| (if has-delim (zero-bytes (^ w d)) 0) (if wide (zero-bytes (^ w 0xe2e2e2e2e2e2e2e2)) 0)
+                       (& (| (if lines (- w 0x0e0e0e0e0e0e0e0e) 0) (if escaped (- (^ w 0x5c5c5c5c5c5c5c5c) 0x0101010101010101) 0)) (^ w -1))) 0x8080808080808080))
+        (if (not hits) (go (+ p 8))
+          (let (at (+ p (>> (ctz hits) 3)))
+            ;; Only line scanning marks bytes that may not end the scan.
+            (if (or (not lines) (scan-stop? at end delim lines escaped wide)) at (go (+ at 1))))))
+      (or (= p end) (scan-stop? p end delim lines escaped wide)) p
+      (go (+ p 1)))))
 (def (scan-bytes p end delim lines escaped wide)
-  (let (d (* delim 0x0101010101010101))
-    (rec go (p p)
-      (if (<= (+ p 8) end)
-        (let (w (load8 p 0)
-              hits (& (| (if (>= delim 0) (zero-bytes (^ w d)) 0) (if wide (zero-bytes (^ w 0xe2e2e2e2e2e2e2e2)) 0)
-                         (& (| (if lines (- w 0x0e0e0e0e0e0e0e0e) 0) (if escaped (- (^ w 0x5c5c5c5c5c5c5c5c) 0x0101010101010101) 0)) (^ w -1))) 0x8080808080808080))
-          (if (not hits) (go (+ p 8))
-            (let (at (+ p (>> (ctz hits) 3)))
-              ;; Only line scanning marks bytes that may not end the scan.
-              (if (or (not lines) (scan-stop? at end delim lines escaped wide)) at (go (+ at 1))))))
-        (or (= p end) (scan-stop? p end delim lines escaped wide)) p
-        (go (+ p 1))))))
+  (if (>= delim 0)
+    (scan-bytes-loop p end delim (* delim 0x0101010101010101) 1 lines escaped wide)
+    (scan-bytes-loop p end delim 0 0 lines escaped wide)))
 (closed (line-end p end) (scan-text p end -1 1 0))
 (def (rest-of-line) (s POS (line-end (g POS) (g END))))
 ;; at delim ('[' or ']'): how many = until the second delim, or -1
