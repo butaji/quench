@@ -63,6 +63,10 @@ checked(pathlib.Path(sys.argv[2]))
 place = pathlib.Path("target/mach")
 shutil.rmtree(place, ignore_errors=True)
 shutil.copytree("qc", place / "qc")
+js = place / "target/js"
+js.mkdir(parents=True)
+shutil.copy("target/js/full.qc", js / "full.qc")
+shutil.copy(place / "qc/js/import/linux.qc", place / "qc/js/import/mac.qc")
 for ours, theirs in (("linux-x86", "darwin-x86"), ("linux-exec", "mac-exec")):
     shutil.copy(place / f"qc/print/{ours}.qc", place / f"qc/print/{theirs}.qc")
 subprocess.run([QX, "qx/mac-x86.qc", "qx"], cwd=place, check=True)
