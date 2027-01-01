@@ -85,7 +85,7 @@
       (do (copy (+ (address r) (<< at 3) 16) (+ (address x) (<< from 3) 16) (<< n 3)) (list-counts r (+ at n))))))
 (closed (list-with (l val) (x val)) val (part-to (part-to (list-room (+ (list-count l) (count-in x))) l 0) x 0))
 (def (list-1 (a val)) val (list-put (fresh-list 1) 0 a))
-(ahead (list-2 (a val) (b val)) val (list-put (list-put (fresh-list 2) 0 a) 1 b))
+(def (list-2 (a val) (b val)) val (list-put (list-put (fresh-list 2) 0 a) 1 b))
 (def (list-3 (a val) (b val) (c val)) val (list-put (list-put (list-put (fresh-list 3) 0 a) 1 b) 2 c))
 
 ;; FUNCTIONS: header, number in the program's table + identity * 2^32, upvalues. K-LISTED ones take their arguments as one list.
