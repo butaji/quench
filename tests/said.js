@@ -19,3 +19,4 @@ if (z > 3) console.log("more"); else console.log("less");
 let text = ""; let k = 0;
 while (k < 3) { text += k + ","; k += 1; }
 console.log(text + "end"); console.log("a" + 1.5 + -2);
+for (let d = 3; d > 0; --d) { let part = ""; for (let j = 0; j < d; j++) part += j; console.log(part); }

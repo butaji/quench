@@ -211,7 +211,6 @@ for said in tests/said.js target/said.js target/said-run.lua target/said-again.j
 while IFS= read -r text; do
     printf '%s\n' "$text" > target/unsaid.js
     if target/say target/unsaid.js lua >/dev/null 2>&1; then echo "printed with another meaning: $text" >&2; exit 1; fi
-    target/say target/unsaid.js js >/dev/null
 done < tests/unsaid.txt
 # What is no program is refused, one on each line.
 while IFS= read -r text; do

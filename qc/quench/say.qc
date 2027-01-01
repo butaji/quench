@@ -16,8 +16,8 @@
 (def (sayings-start at) (sayings-filled at GUIDES (pointer (if JS (JS-PARTS) (LUA-PARTS))) (pointer (if JS (JS-BEGINS) (LUA-BEGINS))) (term-place (load8 (pointer (GIVING-SIGN)) 8))))
 (use "grammar/say.qc")
 (use "grammar/same.qc")
-(def (all-heard?) (rec go (i 0) (or (= i (load8 HEARD-TOP 0)) (and (= (load8 (heard-part i) 0) A-SAID) (go (+ i 1))))))
-(def (all-out) (rec go (i 0) (if (< i (load8 HEARD-TOP 0)) (do (said-out (load8 (heard-part i) 8) 0) (text-out "\n") (go (+ i 1))) 0)))
+(def (all-heard?) (rec go (i 0) (or (= i (load8 HEARD-TOP 0)) (and (part-fits? A-SAID (load8 (heard-part i) 0)) (go (+ i 1))))))
+(def (all-out) (rec go (i 0) (if (< i (load8 HEARD-TOP 0)) (do (said-out (as-part A-SAID (heard-part i)) 0) (text-out "\n") (go (+ i 1))) 0)))
 (closed (say-file (l val)) val
   (let (name (integer-get (loadv ROOTS R-ARG) (int-word 0)) entry (file-parsed name)) (val TRUE)))
 (def (spoken args asks) (let (sp (cost-args args)) (do (store8 (fn 0) 0 (/ (pages (* FN (made))) FN)) (store8 FIRST-LUA 0 (made)) (begun 0) (classes-on) (if asks (lua-main sp 1 asked-all) (lua-main sp 1 say-file)))))

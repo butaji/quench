@@ -8,17 +8,35 @@
 (def (phrase i) (+ GUIDES (* i PHRASE-BYTES)))
 (def (part-of-phrases? f) (rec go (p GUIDES) (if (= p (phrase MOST-PHRASES)) 0 (and (= (load1 p 0) A-FUNCTION) (or (= (load2 p 2) f) (= (load2 p 4) f) (= (load2 p 6) f))) 1 (part-calls? p f) 1 (go (+ p 16)))))
 (def (part-calls? p f) (and (load1 p 1) (or (= (load2 p 2) f) (= (load2 p 4) f) (= (load2 p 6) f))))
-(def (phrase-heard f (x val)) (if (part-of-phrases? f) (do (heard-put (+ 1024 f) (int x)) (phrase-ends 0)) 0))
+(def (phrase-heard f (x val)) (if (part-of-phrases? f) (do (if (= f parameters-over) (store8 LAST-FUNCTION 0 (said-here))) (heard-put (+ 1024 f) (if (= f enter-block) (said-here) (int x))) (phrase-ends 0)) 0))
 ;; The first phrase that ends with f.
 (def (phrase-of f) (rec go (i 0) (if (is-part? (part-at (phrase i) (- (phrase-length (phrase i)) 1)) f 1) i (go (+ i 1)))))
 (def (phrase-length g) (rec go (n 0) (if (load1 (part-at g n) 0) (go (+ n 1)) n)))
 (def (phrase-ends i)
   (if (or (= i MOST-PHRASES) (= (load1 (phrase i) 0) 0)) 0
     (let (top (load8 HEARD-TOP 0) from (heard-as (phrase i) (- (phrase-length (phrase i)) 1) top))
-      (if (>= from 0) (let (n (said-new (phrase i) i from top)) (do (store8 HEARD-TOP 0 from) (heard-put (load1 (phrase i) (- PHRASE-BYTES 1)) n)))
+      (if (and (>= from 0) (can-be-said? i from)) (let (n (said-new (phrase i) i from top)) (do (store8 HEARD-TOP 0 from) (heard-put (load1 (phrase i) (- PHRASE-BYTES 1)) (said-plainly n))))
         (phrase-ends (+ i 1))))))
+;; A var of a function belongs to all of it. Each round of a for has names of its own, which a function made there would keep.
+(room LAST-FUNCTION 8)
+(def (closes-with? i f) (is-part? (part-at (phrase i) (- (phrase-length (phrase i)) 1)) f 1))
+(def (can-be-said? i from)
+  (if (closes-with? i var-fixed) (if JS (js-top) 1) (closes-with? i leave-block) (< (load8 LAST-FUNCTION 0) (load8 (heard-part from) 8)) 1))
+;; for (a; b; c) d is { a; while (b) { d; c } }, and ++x alone is x++.
+(def (said-plainly n)
+  (let (s (pointer n))
+    (if (= (load8 s 0) (+ (phrase-of js-step) 1)) (node-of (phrase-of js-step) (load8 s 24) (load8 s 16))
+      (not (closes-with? (load8 s 0) leave-block)) n
+      (let (b (pointer (load8 s 32)))
+        (do (store8 b 16 (joined (load8 b 16) (load8 s 40)))
+            (node-of BLOCK-ALONE (node-of (phrase-of block-over) (joined (load8 s 16) (list-of-one (node-of (phrase-of loop-over) (load8 s 24) (int b)))) 0) 0))))))
+(def (node-of i a b) (let (s (said-room 32)) (do (store8 s 0 i) (store8 s 8 (if b 2 1)) (store8 s 16 a) (store8 s 24 b) (int s))))
+(def (list-of-one n) (let (l (said-room 16)) (do (store8 l 0 1) (store8 l 8 n) (int l))))
+(def (joined a b)
+  (let (a (pointer a) b (pointer b) n (load8 a 0) m (load8 b 0) l (said-room (* 8 (+ n m 1))))
+    (do (store8 l 0 (+ n m)) (copy (+ l 8) (+ a 8) (* 8 n)) (copy (+ l 8 (* 8 n)) (+ b 8) (* 8 m)) (int l))))
 ;; From where on the parts up to TOP are parts 0..i of phrase g, or -1.
-(def (part-fits? part what) (or (= what part) (and (= part A-BLOCK) (= what A-SAID))))
+(def (part-fits? part what) (or (= what part) (and (= part A-BLOCK) (= what A-SAID)) (and (= part A-SAID) (= what A-BLOCK))))
 (def (heard-as g i top)
   (if (< i 0) top
     (let (p (part-at g i) what (if (> top 0) (load8 (heard-part (- top 1)) 0) 0))
@@ -30,10 +48,11 @@
 (def (many-size p) (if (load2 p 2) 2 1))
 (def (many-here? p top)
   (if (< top (many-size p)) 0
-    (let (q (heard-part (- top (many-size p)))) (and (= (load8 q 0) (load1 p 1)) (or (= (load2 p 2) 0) (part-calls? p (- (load8 q 16) 1024)))))))
+    (let (q (heard-part (- top (many-size p)))) (and (part-fits? (load1 p 1) (load8 q 0)) (or (= (load2 p 2) 0) (part-calls? p (- (load8 q 16) 1024)))))))
 ;; What is said: the phrase 8, how many parts 8, each part 8; of MANY parts their number 8 and each.
 (room SAID-MEMORY (<< 1 24))
 (room SAID-TOP 8)
+(def (said-here) (+ (int SAID-MEMORY) (load8 SAID-TOP 0)))
 (def (said-room n) (let (at (load8 SAID-TOP 0)) (do (store8 SAID-TOP 0 (+ at n)) (+ SAID-MEMORY at))))
 (def (said-new g i from top)
   (let (n (phrase-length g) s (said-room (* 8 (+ n 2))))
@@ -43,14 +62,16 @@
           (let (p (part-at g k))
             (if (load1 p 1)
                   (let (many (rec count (c 0) (if (and (<= (+ at (* (many-size p) (+ c 1))) top) (many-from? p (+ at (* (many-size p) c)) top)) (count (+ c 1)) c)) l (said-room (* 8 (+ many 1))))
-                    (do (store8 l 0 many) (rec each (c 0) (if (< c many) (do (store8 l (* 8 (+ c 1)) (load8 (heard-part (+ at (* c (many-size p)))) 8)) (each (+ c 1)))))
+                    (do (store8 l 0 many) (rec each (c 0) (if (< c many) (do (store8 l (* 8 (+ c 1)) (as-part (load1 p 1) (heard-part (+ at (* c (many-size p)))))) (each (+ c 1)))))
                         (store8 s (* 8 (+ m 2)) (int l)) (go (+ k 1) (+ at (* many (many-size p))) (+ m 1))))
                 (= (load1 p 0) A-FUNCTION) (go (+ k 1) (+ at 1) m)
-                (do (store8 s (* 8 (+ m 2)) (if (and (= (load1 p 0) A-BLOCK) (= (load8 (heard-part at) 0) A-SAID)) (one-said (load8 (heard-part at) 8)) (load8 (heard-part at) 8))) (go (+ k 1) (+ at 1) (+ m 1)))))))
+                (do (store8 s (* 8 (+ m 2)) (as-part (load1 p 0) (heard-part at))) (go (+ k 1) (+ at 1) (+ m 1)))))))
       (int s))))
 (def (many-from? p at top) (many-here? p (+ at (many-size p))))
-;; One statement where a block may stand is a block of one.
-(def (one-said n) (let (s (said-room 24) l (said-room 16)) (do (store8 l 0 1) (store8 l 8 n) (store8 s 0 (phrase-of block-over)) (store8 s 8 1) (store8 s 16 (int l)) (int s))))
+;; One statement where a block may stand is a block of one, and a block may stand where a statement does.
+(def (one-said n) (node-of (phrase-of block-over) (list-of-one n) 0))
+(def (as-part part h)
+  (let (what (load8 h 0) n (load8 h 8)) (if (and (= part A-BLOCK) (= what A-SAID)) (one-said n) (and (= part A-SAID) (= what A-BLOCK)) (node-of BLOCK-ALONE n 0) n)))
 ;; SIGNS of a language: token 1, left 1, right 1, length 1, does it choose 1, letters 8.
 (rooms SIGNS 1024 signs-start)
 (def (signs-start at) (do (store8 SEARCH 56 0) (each-entry (pointer (if JS (JS-WORDS) (LUA-WORDS))) sign-filled at)))

@@ -12,3 +12,5 @@ function none() {} console.log(none());
 console.log(1 / 3 > 0, 0.3333333333333333);
 let o = { a: 1 }; console.log(!o.constructor);
 let z = 0; while (z < 1) z += 1; console.log(-z);
+let s = "5"; s++;
+function kept(n) { var x = n; return x; } console.log(kept(1));
