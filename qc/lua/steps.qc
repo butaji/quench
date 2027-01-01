@@ -1,6 +1,7 @@
 ;; STEPS OF LUA: which rows, and which rows behind one another, qx binds the interpreter to. This only says what is worth a step of its own; what each
 ;; does is the interpreter's, bound to those rows by mix.
 (use "lua/parse.qc")
+(use "lua/chunk.qc")
 (def (step-index op) (if (< op 64) op (- op STEP-GAP)))
 (def (just op) (let (i (step-index op)) (if (u< i (- FED-D 1)) (+ i 1) (wrong-row))))
 (def (two-rows a b) (| a (<< b ITEM-BITS)))

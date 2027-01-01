@@ -14,9 +14,8 @@
 (def BINARY 27)        ; what is no text but was made by `string.dump` begins with it
 (def (parse-any p n)
   (let (binary (and n (= (load1 p 0) BINARY)))
-    (if JS (parse p n) (not (block-on B-TOLD)) (if binary (int (thrown (str-text "bad binary format (truncated chunk)"))) (parse p n))
-      binary (parse-dumped p n)
-      (do (store8 ASKED-FN 0 0) (store8 STRIPS 0 0) (parse p n)))))
+    (if (not JS) (do (store8 ASKED-FN 0 0) (store8 STRIPS 0 0)))
+    (if (and (not JS) binary) (parse-dumped p n) (parse p n))))
 (def WHOLE-SOURCE (<< 1 16))   ; reading so long a text uses up memory as it comes (on/linux.qc)
 ;; Return the entry number, or what the system says, which is not above zero, if the file could not be read. MODE says what may be in it. Release the mapping even on a syntax error.
 (room SOURCE-OPEN 8)   ; the file that quench was started with, which has been looked at and is open, or 0
@@ -69,7 +68,7 @@
 (room ANY-GLOBALS 8)
 ;; the function in the list r, with other globals if l gives them at place K, nil too; or the error in it
 (rare (in-env (r val) (l val) k) val
-  (if (= (list-count r) 1) (let (env (lua-pick l k)) (do (if (> (list-count l) k) (do (if (not (table? env)) (store8 ANY-GLOBALS 0 1)) (if (not (telling?)) (store8 (list-at r 0) 16 env) (held-at (list-at r 0) 1) (hold! (list-at r 0) 16 env)))) r)) (do (store8 (address r) 16 0) r)))
+  (if (= (list-count r) 1) (let (env (lua-pick l k)) (do (if (> (list-count l) k) (do (if (not (table? env)) (store8 ANY-GLOBALS 0 1)) (if (or (not (telling?)) (held-at (list-at r 0) 1)) (hold! (list-at r 0) 16 env)))) r)) (do (store8 (address r) 16 0) r)))
 ;; L: its name, and what may be in it
 (rare (file-main (l val)) val
   (let (name (list-at l 0) entry (file-parsed name (list-at l 1)))
@@ -81,15 +80,10 @@
   (if (not (and (keeps-rows) (= (step-word f) 1)))
     (do (steps-made f ONCE 0) (if (keeps-rows) (store4 f 32 (- (load4 f 32) (fn-count f)))))))
 ;; Nothing can be proven of a text that tells, so nothing of it is done before it runs: the finished program is one that loads it.
-;; Its brackets have more signs between them than stand side by side anywhere in it.
 (rare (carried-text)
-  (let (text (loadv (told-about (int-word (load8 TEXT-TOLD 0))) D-TEXT)
-        signs (rec go (i 0 run 0 most 0) (if (= i (str-len text)) (+ most 1) (let (run (if (= (str-byte text i) '=') (+ run 1) 0)) (go (+ i 1) run (max run most)))))
-        marks (rec go (n signs s (str-text "")) (if n (go (- n 1) (str-join s (letter '='))) s))
-        s (str-join (str-text "return load(") (str-join (in-brackets-of marks text) (str-join (letter ',') (str-join (in-brackets-of marks (loadv ROOTS R-CHUNK)) (str-text ")(...)"))))))
-    (do (store8 ROOTS R-TOLD (val 0)) (store8 REMARKS 0 0) (store8 REMARKS 8 0) (parse (+ (int s) BYTES) (str-len s)))))
-(def (in-brackets-of (marks val) (s val)) val
-  (str-join (str-join (letter '[') (str-join marks (str-text "[\n"))) (str-join s (str-join (letter ']') (str-join marks (letter ']'))))))
+  (let (s (str-join (str-text "return load(") (str-join (in-quotes 1 (loadv (told-about (int-word (load8 TEXT-TOLD 0))) D-TEXT)) (str-join (letter ',') (str-join (in-quotes 1 (loadv ROOTS R-CHUNK)) (str-text ")(...)"))))))
+    (do (store8 ROOTS R-TOLD (val 0)) (store8 REMARKS 0 0) (store8 REMARKS 8 0) (int48 (read-chunk text-parsed s)))))
+(def (text-parsed (s val)) val (int-word (parse (+ (int s) BYTES) (str-len s))))
 (closed (run-file (l val)) val
   (let (name (integer-get (loadv ROOTS R-ARG) (int-word 0)) entry (file-parsed name (val 0)))
     (if (<= entry 0) (complain (str-join (str-text "cannot open ") name))

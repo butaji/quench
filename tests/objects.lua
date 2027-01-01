@@ -132,3 +132,9 @@ for i=0,4 do
 end
 for _,k in ipairs(kept) do print(k.a,k.b,k.m) end
 end
+-- A table that a finished program has from the start gets its metatable only at the run.
+do
+  local C={__len=function() return 9 end}
+  local v=setmetatable({x=#arg>9 and 1 or 7},C) print(#v,v.x)
+  local w={#arg>9 and 1 or 7} print(#w) setmetatable(w,C) print(#w) setmetatable(w,nil) print(#w)
+end
