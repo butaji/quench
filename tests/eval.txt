@@ -3,3 +3,10 @@
 true 2
 8 9 true undefined
 3 undefined 18
+true 1 1
+TypeError 2
+TypeError 1
+5
+TypeError 3
+TypeError 1 7
+10

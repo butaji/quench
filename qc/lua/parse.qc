@@ -891,7 +891,7 @@
     X-UP 0                                ; only in the first walk, before it seen known to be a cell
     (X-INDEX X-UNBOUND) (set a (key-reg a b) r)
     (syntax "syntax error")))
-(def (not-const i (name val)) (if (load1 (local i) 14) (semantic (str-join (str-text "attempt to assign to const variable '") (str-join name (str-text "'"))))))
+(def (not-const i (name val)) (if (load1 (local i) 14) (if JS (js-const-write) (semantic (str-join (str-text "attempt to assign to const variable '") (str-join name (str-text "'")))))))
 ;; A completed assignment before the first capture needs no cell unless control can come back.
 (def (assigned (name val) done)
   (let (i (find name))
