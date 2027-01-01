@@ -317,6 +317,11 @@
 (rare (code-away) (let (far (load8 (fn 1) 48) usual (load4 (fn 1) 60)) (sys 28 (- far usual) (+ usual (load4 (fn 1) 56)) 4)))
 ;; Beside a small heap the compiler's own pages are much, so they go as soon as it is done. Beside a large one reading them again costs more than they take.
 (rare (compiler-away) (if (<= (- (load8 HEAP 8) (load8 HEAP 96)) WHOLE-FROM) (sys 28 (load8 (fn 1) 48) (load4 (fn 1) 56) 4) 0))
+;; What the parser, mix and the printer wrote for themselves (core/write.qc, TURNS) is read by nobody once they are done. Beside a large heap it goes back then.
+(def (turn-away from size) (sys 28 from size 4))
+(rare (turns-away)
+  (let (own (& (+ OWN (load8 OWN-AT 0) PAGE -1) (- 0 PAGE)))
+    (do (turn-away own (- (+ OWN WORK-SIZE) own)) (turn-away TURNS-2 (+ ARG-BYTES (<< 1 28))) (turn-away TURNS-3 (<< 1 27)))))
 ;; Linux reads what lies up to 64 KB around a page that is read too, but no further than a mapping goes, and a run needs little of each place. So every second part of
 ;; BY bytes stays out of a core dump: then each is a mapping of its own. Each call takes time: single pages are for runs that compile nothing,
 ;; and those leave the compiler's code as it is: they read little of it, all at once.
