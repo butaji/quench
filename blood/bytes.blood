@@ -55,8 +55,13 @@ fn V.content(v: V) -> V {
 }
 
 fn VM.produced(mut m: VM,text: str) -> V {
-    let .Text(id) = intern(mut m.pool,text) else { assert false; return .Nil }
-    if m.pool.byte_length(id) <= 40 { return .Text(id) }
-    m.string_generation += 1
-    .Text((m.string_generation << 32) | id)
+    let result = intern(mut m.pool,text)
+    m.pool.fresh_string(result)
+}
+
+fn Pool.fresh_string(mut pool: Pool,result: V) -> V {
+    let .Text(id) = result else { assert false; return .Nil }
+    if pool.byte_length(id) <= 40 { return result }
+    pool.string_generation += 1
+    .Text((pool.string_generation << 32) | id)
 }

@@ -87,20 +87,47 @@ fn VM.trace(mut m: VM,mut p: Program,frame: u64,ip: u64,trace: Trace) -> Option<
     } else { m.operand(frame,d.gap.right,left)? }
     let live = d.gap.live()
     if live != 0 { m.stack.truncate(m.stack.len()-live) }
+    let result = m.compute(mut p,expr,d.operation,d.gap.right == .SameAsLeft,left,right)?
+    let next = ip+target.width(expr)
+    if target == .Stack { return .Some(m.forward(mut p,frame,next,result)?) }
+    .Some(m.deliver(frame,target,result,next))
+}
+
+// An adjacent one-input residual consumes the previous result directly.
+// Keep the original entry valid for jumps, policies and dynamic loading.
+// Effectful reads must see a rooted left operand on the guest stack.
+fn VM.forward(mut m: VM,mut p: Program,frame: u64,start: u64,first: V)
+    -> u64 needs { Native, std.Unsafe } fails { Fault } {
+    let ip = start
+    let value = first
+    while ip < p.code.len() && p.code[ip] is .Planned(id) {
+        let .Value(expr,target) = p.traces[id].plan else { break }
+        let d = expr.definition()
+        if d.gap.left != .Stack(0) || d.gap.right is .Member(_,_) { break }
+        let right = m.operand(frame,d.gap.right,value)?
+        value = m.compute(mut p,expr,d.operation,false,value,right)?
+        ip += target.width(expr)
+        if target != .Stack { return m.deliver(frame,target,value,ip) }
+    }
+    m.stack.push(value)
+    ip
+}
+
+fn VM.compute(mut m: VM,mut p: Program,expr: Expression,op: Binary,alias: bool,left: V,right: V)
+    -> V needs { Native, std.Unsafe } fails { Fault } {
     let path = if expr is .Scalar(p) {
-        arithmetic_path(left,right,d.gap.right == .SameAsLeft,p.guard,p.result)
+        arithmetic_path(left,right,alias,p.guard,p.result)
     } else { ArithmeticPath.Fallback }
-    let value = match path {
-        .Fallback => m.binary(mut p,d.operation,left,right)?,
+    match path {
+        .Fallback => m.binary(mut p,op,left,right)?,
         .Return(result) => V.Num(result),
         .Apply(a,b) => {
-            if m.tier.enabled { m.tier.observed |= 1u8 << kernel(d.operation).to_u8() }
-            if m.tier.address != 0 && m.tier.offsets[kernel(d.operation)] is .Some(offset) {
+            if m.tier.enabled { m.tier.observed |= 1u8 << kernel(op).to_u8() }
+            if m.tier.address != 0 && m.tier.offsets[kernel(op)] is .Some(offset) {
                 V.Num(Native.evaluate(m.tier.address+offset,a,b))
-            } else { V.Num(integer_op(d.operation,a,b)) }
+            } else { V.Num(integer_op(op,a,b)) }
         }
     }
-    .Some(m.deliver(frame,target,value,ip+target.width(expr)))
 }
 
 fn VM.deliver(mut m: VM,frame: u64,target: Sink,value: V,next: u64) -> u64 {

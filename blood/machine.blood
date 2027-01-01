@@ -80,7 +80,6 @@ struct Frame { body: u32 = 0, snapshot: u64 = 0, renewable: bool = false, expose
 struct VM {
     calls: Vec<DebugFrame> = [], site: CallSite = CallSite {},
     random: LuaRandom = LuaRandom {}, seed_stream: std.rand.Rng = std.rand.seeded(0),
-    string_generation: u64 = 0,
     joins: Map<Upvalue,Address> = Map.new<Upvalue,Address>(),
     protected_depth: u64 = 0,
     utf_subject: V = .Nil, utf_bytes: std.bytes.Bytes = std.bytes.Bytes.new(),

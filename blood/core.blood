@@ -44,6 +44,7 @@ struct Program {
 struct Join { left: u64, right: u64, result: V }
 
 struct Pool {
+    string_generation: u64 = 0,
     recent: [Option<Join>; 2] = [.None,.None],
     arrays: Vec<Vec<V>> = [],
     ids: Map<str,u64> = Map.new<str,u64>()
@@ -68,6 +69,27 @@ fn Pool.join(mut pool: Pool,left: u64,right: u64) -> V {
     pool.recent[1] = pool.recent[0]
     pool.recent[0] = .Some(Join { left,right,result })
     result
+}
+
+// The cache stores bytes. Lua preserves the operand for empty appends,
+// and gives each newly constructed long result its own identity.
+fn Pool.concat(mut pool: Pool,a: V,b: V,js: bool) -> V fails { Fault } {
+    let result = if a is .Text(x) && b is .Text(y) {
+        if !js {
+            if pool.byte_length(x) == 0 { return b }
+            if pool.byte_length(y) == 0 { return a }
+        }
+        pool.join(x & TEXT_MASK,y & TEXT_MASK)
+    } else {
+        if !js && (!(numeric(a) || a is .Text(_)) || !(numeric(b) || b is .Text(_))) {
+            fail Fault { message: "invalid concatenation" }
+        }
+        let text = render(pool,a,js)
+        text.push(render(pool,b,js))
+        intern(mut pool,text)
+    }
+    if js { return result }
+    pool.fresh_string(result)
 }
 
 fn render(strings: Pool, v: V,js: bool = false) -> str {
@@ -125,14 +147,21 @@ fn quotient(op: Binary,x: i64,y: i64,js: bool) -> V fails { Fault } {
     .Num(x/y - (if adjust { 1 } else { 0 }))
 }
 
+fn Binary.bitwise(op: Binary) -> bool {
+    op is .And | .Or | .Xor | .Shr | .Shl | .Unsigned
+}
+
 fn calculate(mut pool: Pool, js: bool, op: Binary, a: V, b: V) -> V fails { Fault } {
-    if op is .And | .Or | .Xor | .Shr | .Shl | .Unsigned {
+    if op.bitwise() {
         if !js { return .Num(bit_apply(op,number(a)?,number(b)?,64)) }
         return js_bits(op,as_float(a)?,as_float(b)?)
     }
     if !js && op is .Lt | .Gt | .Le | .Ge | .Eq | .Ne {
         if a is .Num(n) && b is .Float(bits) { return .Bool(mixed_compare(op,n,std.f64.from_bits(bits),false)) }
         if b is .Num(n) && a is .Float(bits) { return .Bool(mixed_compare(op,n,std.f64.from_bits(bits),true)) }
+    }
+    if op == .Cat || (js && op == .Add && (a is .Text(_) || b is .Text(_))) {
+        return pool.concat(a,b,js)?
     }
     if js && op == .Div { return real(js_float(pool,a)? / js_float(pool,b)?) }
     if op is .Div | .Pow || ((a is .Float(_) || b is .Float(_)) && numeric(a) && numeric(b)) {
@@ -143,15 +172,6 @@ fn calculate(mut pool: Pool, js: bool, op: Binary, a: V, b: V) -> V fails { Faul
     }
     if op is .Eq | .StrictEq { return .Bool(a.content() == b.content()) }
     if op is .Ne | .StrictNe { return .Bool(a.content() != b.content()) }
-    if !js && op == .Cat && (!(numeric(a) || a is .Text(_)) || !(numeric(b) || b is .Text(_))) {
-        fail Fault { message: "invalid concatenation" }
-    }
-    if op == .Cat || (js && op == .Add && (a is .Text(_) || b is .Text(_))) {
-        if a is .Text(x) && b is .Text(y) { return pool.join(x,y) }
-        let s = render(pool,a,js)
-        s.push(render(pool,b,js))
-        return intern(mut pool,s)
-    }
     if a is .Text(i) && b is .Text(j) {
         match op {
             .Lt => return .Bool(pool.text(i) < pool.text(j)), .Gt => return .Bool(pool.text(i) > pool.text(j)),

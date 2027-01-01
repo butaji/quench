@@ -23,6 +23,9 @@ fn VM.invoke_operator(mut m: VM,mut p: Program,method: V,op: Binary,a: V,b: V)
 // so both operand roots must be on the VM stack before it starts.
 fn VM.binary(mut m: VM,mut p: Program,op: Binary,a: V,b: V)
     -> V needs { Native, std.Unsafe } fails { Fault } {
+    if a is .Float(x) && b is .Float(y) && !op.bitwise() && op != .Cat {
+        return floating(op,std.f64.from_bits(x),std.f64.from_bits(y),m.js)?
+    }
     if m.js || (numeric(a) && numeric(b)) { return calculate(mut m.pool,m.js,op,a,b)? }
     if op is .Eq | .Ne && (a == b || !(a is .Obj(_)) || !(b is .Obj(_))) {
         return calculate(mut m.pool,false,op,a,b)?
@@ -53,6 +56,15 @@ fn VM.binary_step(mut m: VM,mut p: Program,op: Binary) needs { Native, std.Unsaf
     m.stack.push(value)
 }
 
+// Subtracting from zero loses the sign of a positive zero. Keep one
+// rule for both static operands and dynamic values in either frontend.
+fn negate_numeric(v: V,js: bool) -> V {
+    if v is .Float(bits) { return real(-std.f64.from_bits(bits)) }
+    let .Num(n) = v else { assert false; return .Nil }
+    if js && (n == 0 || !admits(ADDENDS,n)) { return real(-n.to_f64()) }
+    .Num(integer_op(.Sub,0,n))
+}
+
 fn VM.unary(mut m: VM,mut p: Program,op: Op) needs { Native, std.Unsafe } fails { Fault } {
     let value = m.pop()
     let name = match op { .Negate => "__unm", .Complement => "__bnot", _ => "__len" }
@@ -71,8 +83,9 @@ fn VM.unary(mut m: VM,mut p: Program,op: Op) needs { Native, std.Unsafe } fails 
         .Len => V.Num(m.raw_length(value)?.to_i64()),
         .Complement => V.Num(number(value)? ^ -1),
         .Negate => {
-            let v = if value is .Text(i) { numeric_text(m.pool.text(i)) } else { value }
-            if v is .Num(n) { V.Num(integer_op(.Sub,0,n)) } else { real(-as_float(v)?) }
+            let v = if !m.js && value is .Text(i) { numeric_text(m.pool.text(i)) } else { value }
+            if numeric(v) { negate_numeric(v,m.js) }
+            else { real(-(if m.js { js_float(m.pool,v)? } else { as_float(v)? })) }
         },
         _ => { assert false; return }
     }

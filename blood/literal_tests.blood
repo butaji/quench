@@ -121,3 +121,12 @@ test "a constructor keeps its receiver rooted while the value producer allocates
         assert evaluate(src,true,false)? == "12\n"
     }
 }
+
+test "Lua long concatenations share bytes but preserve distinct identity and empty appends" {
+    provide { Native, std.Unsafe } {
+        let src = "local function addr(s) return string.format('%p',s) end local a=('a'):rep(40) local x=a..'b' local y=a..'b' local t={[x]=9} print(x==y,t[y],addr(x)~=addr(y),addr(x)==addr(x..''),addr(x)==addr(''..x)) print(1.5 .. 2.5)"
+        for planned in [false,true] {
+            assert evaluate(src,false,planned,planned)? == "true\t9\ttrue\ttrue\ttrue\n1.52.5\n"
+        }
+    }
+}

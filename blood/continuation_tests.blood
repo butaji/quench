@@ -1,0 +1,40 @@
+namespace quench
+
+test "adjacent residuals forward dynamic values across representation changes" {
+    provide { Native, std.Unsafe } {
+        for js in [false,true] {
+            let src = if js { "function f(x,y){return x*y+0.5-y>4.5;}print(f(6,2));print(f(1.25,3.5));" }
+                      else { "local function f(x,y) return x*y+0.5-y>4.5 end print(f(6,2)) print(f(1.25,3.5))" }
+            for planned in [false,true] { assert evaluate(src,js,planned,planned)? == "true\nfalse\n" }
+        }
+    }
+}
+
+test "forwarding respects effectful right operands and recursive arithmetic fallback" {
+    provide { Native, std.Unsafe } {
+        let src = "local k=3 local t=setmetatable({}, {__index=function() collectgarbage() k=8 return 4 end}) local a=setmetatable({}, {__add=function(x,y) return y*2 end}) print(1+k+t.x+k) print(a+k+k+k)"
+        for planned in [false,true] { assert evaluate(src,false,planned,planned)? == "16\n32\n" }
+    }
+}
+
+test "float fast path preserves signed zero bit operations and unordered comparisons" {
+    provide { Native, std.Unsafe } {
+        let lua = "local function f(x,y) print(x&y,x//y,x%y,x<y) end f(6.0,4.0)"
+        let js = "function f(x,y){print(1/(x*y));print(x*y===x*y);print(x|y);}f(0.5,-0.0);f(0/0,0.5);"
+        for planned in [false,true] {
+            assert evaluate(lua,false,planned,planned)? == "4\t1.0\t2.0\tfalse\n"
+            assert evaluate(js,true,planned,planned)? == "-Infinity\ntrue\n0\nNaN\nfalse\n0\n"
+        }
+    }
+}
+
+test "negation agrees for early and late zero and preserves the Lua integer domain" {
+    provide { Native, std.Unsafe } {
+        for planned in [false,true] {
+            let js = "function neg(x){return -x;}print(1/-0);print(1/neg(0));print(1/neg(-0.0));"
+            assert evaluate(js,true,planned,planned)? == "-Infinity\n-Infinity\nInfinity\n"
+            let lua = "local s='42' print(-s,math.type(-s),-math.mininteger)"
+            assert evaluate(lua,false,planned,planned)? == "-42\tinteger\t-9223372036854775808\n"
+        }
+    }
+}

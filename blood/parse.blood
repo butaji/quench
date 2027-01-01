@@ -203,14 +203,13 @@ fn Parser.atom(mut r: Parser) fails { Fault } {
         "typeof" if r.p.js => { r.expr(11)?; r.emit(.TypeOf) },
         "[" => r.array()?,
         "new" if r.p.js => r.construct()?,
-        "~" | "-" if !r.p.js => {
+        "~" if r.p.js => { r.expr(11)?; r.emit(.Push(.Num(-1))); r.emit(.Calc(.Xor)) },
+        "-" | "~" => {
             r.expr(11)?
             r.emit(if t == "~" { .Complement } else { .Negate })
         },
-        "~" => { r.expr(11)?; r.emit(.Push(.Num(-1))); r.emit(.Calc(.Xor)) },
         "{" => { if r.p.js { r.js_object()? } else { r.table()? } },
         "function" => r.function(false)?,
-        "-" => { r.emit(.Push(.Num(0))); r.expr(11)?; r.emit(.Calc(.Sub)) },
         "not" | "!" | "#" => { r.expr(11)?; r.emit(if t == "#" { .Len } else { .Not }) },
         _ => {
             if r.p.js && letter(t.byte(0)) && (try r.resolve(t)).is_err() {
