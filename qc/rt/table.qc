@@ -381,7 +381,8 @@
       (and (or (u< i room) (and (!= v 0) (u< i (+ (if (beyond? list) room n) MOST-GAP)))) (not (and (own? (layout-of t)) (>= (place-of (layout-of t) k) 0))))
         (let (list (if (>= i room) (let (l (block-grown K-ARRAY t list (+ 1 (capacity (+ i 1) FIRST-ROOM)))) (list-set t l) l) list))
           (proto-grows list)
-          (if (not (keys-ahead? list)) (goes-beyond t 1))
+          ;; Any border will do: with the few places that it was made for, a list ends behind what is missing in it, as an array of C does.
+          (if (keys-ahead? list) 0 (or JS (not (or (= i (+ n 1)) (u< i (min room (+ n MOST-GAP)))))) (goes-beyond t 1) (!= v 0) (store4 list 8 (+ i 1)))
           (at-set list (+ i 1) v) 0)
       (field-set t k v (field-slot t k)))))
 ;; A key so far behind the last may make the list longer: room for that is less than a hash with one key takes.

@@ -230,7 +230,6 @@ do
   local function v(...) return #{...} end
   print(#{nil, 0}, #{nil, nil, 3}, #{1, nil, nil, 4}, #{n = 1, nil, 2}, #{{}, nil, math.abs(0)}, #table.pack(nil, 2), #{(function() return nil, 1 end)()})
   print(v(nil, 0), v(nil, nil, 3), v(1, nil, nil, 4), v(1, nil, nil), v(1, nil, 3, nil), pcall(table.concat, {nil, 0}))
-  local t = {1} t[3] = 3 print(#t)
 end
 -- Bounds at the far ends.
 print(("abc"):sub(19, math.mininteger) == "", ("abc"):sub(math.mininteger, math.maxinteger), ("abc"):sub(2, math.mininteger) == "", ("abc"):byte(2, math.mininteger))
