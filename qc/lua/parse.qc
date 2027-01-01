@@ -186,6 +186,8 @@
                         (let (prev (row-of (- n 2))) (and (= (row-d prev) l) (number-op? (row-op prev)))))))
         (if (= op js-eq) lua-eq lua-ne) op))
     op))
+;; The row that makes what stands in register R, looked for from AT up.
+(def (row-making r at) (if (= (row-d at) r) at (row-making r (- at ROW))))
 (closed (both-sides k l mark left test)
   (if (chooses? k) (choice-made (pointer l))
     (let (r (single -1) op (op-of k) op (if JS (null-told op l r) op) r (if (and JS (= op js-is)) (emit-op lua-index r (name-reg r (js-prototype)) -1) r))
@@ -198,12 +200,14 @@
           (and JS (= op js-eq)) (seen X-TRUTH (emit-op js-eq l r -1) 0)
           (and JS (= op js-ne)) (seen X-TRUTH (emit-op lua-flip (emit-op js-eq l r -1) 0 -1) 0)
           (or (= op lua-eq) (= op lua-ne))
-            (let (at (row-of (- (row-count) 1)))
+            (let (turned (case left ('<number>' '<string>' 'nil' 'true' 'false' 'null') 1 0) at (row-of (- (row-count) 1)) at (if turned (row-making l at) at)
+                  said (and (or turned (made-for r)) (= (row-op at) O-CONST)) v (if said (loadv (pool-slot at) 0) (val 0))
+                  op (if (not (and said (plain-eq? v))) op (= op lua-eq) lua-same lua-other))
               (seen X-TRUTH
-                (if (and (or JS (not test)) (made-for r) (= (row-op at) O-CONST) (= (loadv (pool-slot at) 0) (val 0)))
-                  (do (s ROW-TOP (- (g ROW-TOP) 1)) (emit-op (if (= op lua-eq) lua-flip lua-some) l 0 -1))
-                  (case left ('<number>' '<string>' 'nil' 'true' 'false' 'null') 1 0)
-                    (emit-op op r l -1) (emit-op op l r -1)) 0))
+                (if (and (or JS (not test)) said (not turned) (= v (val 0)))
+                  (do (s ROW-TOP (- (g ROW-TOP) 1)) (emit-op (if (= op lua-same) lua-flip lua-some) l 0 -1))
+                  turned (emit-op op r l -1)
+                  (emit-op op l r -1)) 0))
           (or (= op lua-lt) (= op lua-le) (and JS (= op js-is))) (seen X-TRUTH (emit-op op l r -1) 0)
           (seen X-VALUE (emit-op op l r -1) 0))))))
 ;; a and b, a or b: b is only worked out when a doesn't decide. Truth values stay truth values as long as both sides are some.

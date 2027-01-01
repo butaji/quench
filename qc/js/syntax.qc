@@ -158,7 +158,8 @@
       (= k (js-length)) (int-word (max n 0))
       (let (w (key-of k)) (if (int? w) (js-given l w) (number? w) (val 0) (field-get (js-arguments l l) w))))))
 ;; The same values for another `this`.
-(closed (js-passed (l val) (this val)) val (if (= (lua-first l) this) l (list-with (list-1 this) (lua-rest l 1))))
+(def (js-passed (l val) (this val)) val (if (= (lua-first l) this) l (js-passed-on l this)))
+(rare (js-passed-on (l val) (this val)) val (list-with (list-1 this) (lua-rest l 1)))
 (closed (js-call (f val) (l val)) val
   (lua-call-list (lua-first l) (lua-rest l 1)))
 (closed (js-apply (f val) (l val)) val
@@ -366,7 +367,7 @@
 (def (deaf? f sets k x most)
   (let (r (row-at (fn-rows f) k) op (row-op r))
     (or (on-bits? op)
-      (case op (lua-eq lua-ne js-eq lua-lt lua-le lua-truth lua-not) 1 0)
+      (case op (lua-eq lua-ne lua-same lua-other js-eq lua-lt lua-le lua-truth lua-not) 1 0)
       (and (> most 0)
         (or (and (or (= op lua-add) (= op lua-sub)) (!= (row-a r) (row-b r)) (never-below? f k (if (= (row-a r) x) (row-b r) (row-a r)) most))
             (and (or (= op lua-add) (= op lua-sub) (= op lua-mul) (= op js-product) (= op O-MOVE)) (unsigned-nought? f sets k (- most 1))))))))
