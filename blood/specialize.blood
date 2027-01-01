@@ -60,7 +60,8 @@ fn Residual.lower(mut r: Residual,op: Op,i: u64) {
         .Calc(kind) if depth >= 2 => {
             let b = r.take()
             let a = r.take()
-            r.bind(i,"calculate(mut m.pool,m.js,$kind,$a,$b)?")
+            r.flush()
+            r.bind(i,"m.binary(p,$kind,$a,$b)?")
         },
         .Get if depth >= 2 => {
             let key = r.take()
@@ -121,8 +122,9 @@ fn Residual.operands(mut r: Residual,d: Definition,i: u64) {
 
 fn Residual.expression(mut r: Residual,expr: Expression,i: u64,target: Sink) {
     r.operands(expr.definition(),i)
+    r.flush()
     match expr {
-        .Primitive(d) => r.source.push("let v$i = calculate(mut m.pool,m.js,${d.operation},a$i,b$i)?\n"),
+        .Primitive(d) => r.source.push("let v$i = m.binary(p,${d.operation},a$i,b$i)?\n"),
         .Scalar(p) => r.scalar(p,i)
     }
     r.deliver(target,i,i+target.width(expr))
@@ -155,7 +157,7 @@ fn Residual.scalar(mut r: Residual,p: ArithmeticPlan,i: u64) {
     let result = reduction_source(p.result)
     r.source.push("let v$i = match arithmetic_path($a,b$i,$alias,${p.guard},$result) {\n")
     r.source.push(".Return(n) => V.Num(n), .Apply(x,y) => V.Num(integer_op(${d.operation},x,y)),\n")
-    r.source.push(".Fallback => calculate(mut m.pool,m.js,${d.operation},$a,b$i)? }\n")
+    r.source.push(".Fallback => m.binary(p,${d.operation},$a,b$i)? }\n")
 }
 
 fn straight(starts: Vec<bool>,i: u64,width: u64) -> bool {

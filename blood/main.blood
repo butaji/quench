@@ -39,7 +39,7 @@ pub fn main() fails { std.sys.IoError, std.Malformed, Fault } {
         let m = init(mut p,args,i+1,!plain)?
         let result = try run(mut m,p,0,0)
         m.tier.close()
-        if result is .Err(err) { std.sys.Stdio.eprintln(err.message); fail err }
+        if result is .Err(err) { m.write_output()?; std.sys.Stdio.eprintln(err.message); fail err }
         if census { std.sys.Stdio.eprintln(m.census(budget)) }
         m.write_output()?
     }

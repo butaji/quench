@@ -247,18 +247,7 @@ fn VM.step(mut m: VM, op: Op, frame: u64) fails { Fault } {
         .Set => { let v = m.pop(); let k = m.pop(); let t = m.pop(); m.set(t,k,v)? },
         .Dup => { let v = m.stack[m.stack.len()-1]; m.stack.push(v) },
         .Drop => { let _ = m.pop() },
-        .Calc(kind) => {
-            let b = m.pop()
-            let a = m.pop()
-            let v = calculate(mut m.pool,m.js,kind,a,b)?
-            m.stack.push(v)
-        },
         .Not => { let v = m.pop(); m.stack.push(.Bool(!truth(v,m.js,m.pool))) },
-        .Len => {
-            let v = m.pop()
-            let n = m.raw_length(v)?
-            m.stack.push(.Num(n.to_i64()))
-        },
         .Range(s) => { let yes = m.range(frame,s)?; m.stack.push(.Bool(yes)) },
         _ => m.js_step(op)?
     }

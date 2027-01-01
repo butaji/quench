@@ -19,7 +19,7 @@ enum Op {
     Planned(u64), Named(Slot,u64), Bound(Slot,u64), Field(u64,bool), Put(u64,Keep),
     Regex(u64), Delete, Has, Instance, Global(u64), Publish(u64), Post(bool), Positive, Keys, Args, Vararg(u64), Spread(u64), Append, SetKeep,
     Protect(u64,u64), Finally(u64,u64), Attempt(u64), EndTry, TypeOf, Date, Array, Literal(u64), Pair, Construct, Finish, Throw, Push(V), Load(Slot), Store(Slot), Table, Get, Set, Method, Dup, Drop,
-    Make(u64), Call(u64,Sink), Many(u64,u64), ReturnMany(u64), Ret, Calc(Binary), Not, Len,
+    Make(u64), Call(u64,Sink), Many(u64,u64), ReturnMany(u64), Ret, Calc(Binary), Not, Len, Negate, Complement,
     Escape(u64,u64), Jump(u64), Unless(u64), Short(bool,u64), Range(Slot)
 }
 
@@ -91,7 +91,6 @@ fn integer_op(op: Binary,x: i64,y: i64) -> i64 {
 }
 
 @overflow(wrap)
-@overflow(wrap)
 fn quotient(op: Binary,x: i64,y: i64,js: bool) -> V fails { Fault } {
     if y == 0 { fail Fault { message: if op == .Mod { "attempt to perform 'n%0'" } else { "attempt to divide by zero" } } }
     if y == -1 { return .Num(if op == .Mod { 0 } else { -x }) }
@@ -115,6 +114,9 @@ fn calculate(mut pool: Pool, js: bool, op: Binary, a: V, b: V) -> V fails { Faul
     }
     if op is .Eq | .StrictEq { return .Bool(a == b) }
     if op is .Ne | .StrictNe { return .Bool(a != b) }
+    if !js && op == .Cat && (!(numeric(a) || a is .Text(_)) || !(numeric(b) || b is .Text(_))) {
+        fail Fault { message: "invalid concatenation" }
+    }
     if op == .Cat || (js && op == .Add && (a is .Text(_) || b is .Text(_))) {
         if a is .Text(x) && b is .Text(y) { return pool.join(x,y) }
         let s = render(pool,a,js)

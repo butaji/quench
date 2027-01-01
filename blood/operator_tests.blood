@@ -21,3 +21,17 @@ test "Lua source numerals and tonumber agree on hexadecimal and decimal exponent
         assert (try compile("return $s",false)).is_err()
     }
 }
+
+test "Lua operator methods preserve operand order and convert comparison results" {
+    provide { Native, std.Unsafe } {
+        let src = "local mt={__add=function(a,b) return a.n+b end,__sub=function(a,b) return a-b.n end,__lt=function(a,b) return a.n<b.n end,__eq=function(a,b) return a.n==b.n end,__concat=function(a,b) return a.n..b end} local a,b,c=setmetatable({n=5},mt),setmetatable({n=6},mt),setmetatable({n=5},mt) print(a+4,8-b,a<b,a>b,a==c,a~=b,a..'!')"
+        for planned in [true,false] { assert evaluate(src,false,planned,planned)? == "9\t2\ttrue\tfalse\ttrue\ttrue\t5!\n" }
+    }
+}
+
+test "Lua unary operators dispatch independently of subtraction and xor" {
+    provide { Native, std.Unsafe } {
+        let src = "local mt={__unm=function(a) return -a.n end,__bnot=function(a) return ~a.n end,__len=function(a) return a.n end} local a=setmetatable({n=5},mt) print(-a,~a,#a,rawlen(a)) print('10'+2,'3'//'2','4'*'6') getmetatable('').__band=function(a,b) return tonumber(a)&tonumber(b) end print('3'&'7')"
+        for planned in [true,false] { assert evaluate(src,false,planned,planned)? == "-5\t-6\t5\t0\n12\t1\t24\n3\n" }
+    }
+}

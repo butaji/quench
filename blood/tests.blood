@@ -124,7 +124,7 @@ test "AOT emits separate functions and keeps local arithmetic off the operand st
     let source = print_run(p)
     assert source.contains("fn body0(")
     assert source.contains("fn body1(")
-    assert source.contains("calculate(mut m.pool")
+    assert source.contains("m.binary(p,")
     assert !source.contains("m.step(Op.Calc")
     assert !source.contains("p.code[")
 }

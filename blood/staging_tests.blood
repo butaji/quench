@@ -96,7 +96,7 @@ test "one staged predicate handles both frontends and late representation change
             let p = compile(src.clone(),js)?
             assert explain(p).contains("Primitive")
             assert explain(p).contains("SameAsLeft")
-            assert print_run(p).contains("calculate(mut m.pool,m.js,Binary.Lt")
+            assert print_run(p).contains("m.binary(p,Binary.Lt")
             let plain = evaluate(src,js,false,false)?
             assert plain == "3\n7\n"
             assert evaluate(src,js,false)? == plain
