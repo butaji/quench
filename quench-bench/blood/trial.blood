@@ -23,15 +23,17 @@ fn TrialSamples.collect(mut samples: TrialSamples, cmd: std.sys.Command, timer: 
     needs { std.sys.Process } fails { Invalid, std.sys.IoError } {
     let wall = timed(cmd,label)?
     if wall.result.stderr != "" { fail Invalid { reason: "$label: ${wall.result.stderr}" } }
+    check_stdout(mut expected,wall.result.stdout,label)?
     let peak = timed(rss_command(cmd,timer),label)?
-    if expected is .None { expected = .Some(wall.result.stdout.clone()) }
-    if expected is .Some(output) {
-        if wall.result.stdout != output || peak.result.stdout != output {
-            fail Invalid { reason: "$label: stdout changed during trial" }
-        }
-    }
+    check_stdout(mut expected,peak.result.stdout,label)?
     samples.wall.push(wall.elapsed)
     samples.rss.push(parse_rss(peak.result.stderr,label)?)
+}
+
+fn check_stdout(mut expected: Option<str>,actual: str,label: str) fails { Invalid } {
+    if expected is .Some(output) {
+        if output != actual { fail Invalid { reason: "$label: stdout changed during trial" } }
+    } else { expected = .Some(actual.clone()) }
 }
 
 // Use the same printer and release build as the benchmark driver. Typed
@@ -77,15 +79,95 @@ fn trial(args: Vec<str>) needs { std.sys.Process, std.sys.Stdio, std.sys.Fs } fa
         }
     }
     let key = "$script\t${args[4]}\t$ip"
-    std.sys.Stdio.write_out("case\tmode\tip\tunit\tenabled\tomitted\tsavings\n")?
-    trial_row(key,"wall_ns",median(mut samples[0].wall),median(mut samples[1].wall))?
-    trial_row(key,"peak_kib",median(mut samples[0].rss),median(mut samples[1].rss))?
+    // Assess pairs before median sorts away their execution order.
+    let wall = paired_cost(samples[0].wall,samples[1].wall)
+    let rss = paired_cost(samples[0].rss,samples[1].rss)
+    let choice = recommend(wall.preference,rss.preference)
+    std.sys.Stdio.write_out("case\tmode\tip\tunit\tenabled\tomitted\tsavings\tcontrol_swing\tpreference\trecommendation\n")?
+    wall.row(key,"wall_ns",median(mut samples[0].wall),median(mut samples[1].wall),choice)?
+    rss.row(key,"peak_kib",median(mut samples[0].rss),median(mut samples[1].rss),choice)?
 }
 
-fn trial_row(key: str, unit: str, enabled: u64, omitted: u64)
+@derive(Copy, Eq)
+enum Preference { Enabled, Omitted, Tie, Abstain }
+
+fn Preference.label(p: Preference) -> str {
+    match p {
+        .Enabled => "enabled", .Omitted => "omitted", .Tie => "tie", .Abstain => "abstain",
+    }
+}
+
+@derive(Copy)
+struct PairedCost { swing: u64, preference: Preference }
+
+fn difference(a: u64,b: u64) -> u64 {
+    std.num.max(a,b)-std.num.min(a,b)
+}
+
+// Alternating AB and BA exposes order effects. Require every pair to
+// beat the largest change between consecutive runs of either variant.
+fn paired_cost(a: Vec<u64>,b: Vec<u64>) -> PairedCost {
+    let swing: u64 = 0
+    for i in 1..a.len() {
+        swing = std.num.max(swing,difference(a[i],a[i-1]))
+        swing = std.num.max(swing,difference(b[i],b[i-1]))
+    }
+    let preference = if a.len() < 2 { Preference.Abstain }
+                     else if a[0] < b[0] { Preference.Enabled }
+                     else if a[0] > b[0] { Preference.Omitted }
+                     else { Preference.Tie }
+    for i in 0..a.len() {
+        let consistent = match preference {
+            .Enabled => a[i] < b[i] && b[i]-a[i] > swing,
+            .Omitted => b[i] < a[i] && a[i]-b[i] > swing,
+            .Tie => a[i] == b[i],
+            .Abstain => false,
+        }
+        if !consistent { preference = .Abstain; break }
+    }
+    PairedCost { swing, preference }
+}
+
+fn recommend(wall: Preference,rss: Preference) -> Preference {
+    if wall == .Tie && rss != .Tie { return rss }
+    if wall != .Tie && (rss == .Tie || rss == wall) { return wall }
+    .Abstain
+}
+
+fn PairedCost.row(cost: PairedCost,key: str,unit: str,enabled: u64,omitted: u64,choice: Preference)
     needs { std.sys.Stdio } fails { std.sys.IoError } {
     let savings = omitted.to_f64() - enabled.to_f64()
-    std.sys.Stdio.write_out("$key\t$unit\t$enabled\t$omitted\t$savings\n")?
+    std.sys.Stdio.write_out("$key\t$unit\t$enabled\t$omitted\t$savings\t${cost.swing}\t${cost.preference.label()}\t${choice.label()}\n")?
+}
+
+test "trial compares exact stdout even when the first output is empty" {
+    let expected: Option<str> = .None
+    check_stdout(mut expected,"","test")?
+    check_stdout(mut expected,"","test")?
+    check_stdout(mut expected,"\n","test") catch {
+        Invalid { reason } => { assert reason.contains("stdout changed"); return }
+    }
+    assert false
+}
+
+test "trial needs both orders and a saving larger than control noise in every pair" {
+    assert paired_cost([1],[20]).preference == .Abstain
+    assert paired_cost([1,2],[6,7]).preference == .Enabled
+    assert paired_cost([6,7],[1,2]).preference == .Omitted
+    assert paired_cost([1,2],[1,2]).preference == .Tie
+    let noisy = paired_cost([2,4],[4,7])
+    assert noisy.swing == 3 && noisy.preference == .Abstain
+    assert paired_cost([1,2],[2,3]).preference == .Abstain
+    assert paired_cost([2,2,7],[6,6,3]).preference == .Abstain
+}
+
+test "trial abstains on conflict, uncertain cost or no improvement" {
+    assert recommend(.Omitted,.Enabled) == .Abstain
+    assert recommend(.Enabled,.Abstain) == .Abstain
+    assert recommend(.Tie,.Tie) == .Abstain
+    assert recommend(.Enabled,.Tie) == .Enabled
+    assert recommend(.Tie,.Omitted) == .Omitted
+    assert recommend(.Omitted,.Omitted) == .Omitted
 }
 
 test "trial requires an exact plan entry and preserves script arguments" {
