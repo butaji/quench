@@ -1,7 +1,7 @@
 -- a.k = a.k - x * b.l * y and the like, done as one step: also where a read, a sum or the write is not the usual one.
 local log = {}
 local number = setmetatable({}, {__mul = function(a, b) log[#log + 1] = '*'; return 2 end, __add = function(a, b) log[#log + 1] = '+'; return 3 end,
-  __sub = function(a, b) log[#log + 1] = '-'; return 4 end})
+  __sub = function(a, b) log[#log + 1] = '-'; return 4 end, __div = function(a, b) log[#log + 1] = '/'; return 5 end})
 local function less(a, b, x, y) a.k = a.k - x * b.l * y; return a.k end
 local function more(a, b, x, y) a.k = a.k + x * b.l * y; return a.k end
 local function sum(a, b, x) a.k = a.k + x * b.l; return a.k end
@@ -10,7 +10,21 @@ local function sub(a, x) a.k = a.k - x; return a.k end
 -- the old value is read again behind the step
 local function both(a, b, x) local was = a.k; a.k = was + x * b.l; return was, a.k end
 local function say(...) local t = {} for i = 1, select('#', ...) do local v = select(i, ...); t[i] = type(v) == 'table' and 'table' or tostring(v) end print(table.concat(t, ' ')) end
+-- sums of products: what is no fraction may stand anywhere in them
+local function sums(a, b, c, d) local p = a * b + c local q = (a - b) / c * d local r = a + b - c * d local s = d - a * b * c return p, q, r, s, p - q + r end
+local function shown(v) return v ~= v and 'nan' or math.type(v) == 'float' and string.format('%.10g f', v) or v end
 for round = 1, 3 do
+  for _, a in ipairs{1.5, 2, '3', number, 0 / 0} do
+    for _, b in ipairs{0.5, -4, '5', number} do
+      for _, c in ipairs{0.25, 3, number} do
+        for _, d in ipairs{1.25, 7} do
+          log = {}
+          local p, q, r, s, t = sums(a, b, c, d)
+          say(shown(p), shown(q), shown(r), shown(s), shown(t), table.concat(log))
+        end
+      end
+    end
+  end
   for _, k in ipairs{1.5, 2, '3', number} do
     for _, l in ipairs{0.5, 4, '5', number} do
       for _, x in ipairs{0.25, 3} do

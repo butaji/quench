@@ -130,26 +130,47 @@
 ;; Behind a call a constant costs less than a word kept in memory over it.
 (def (to-behind g to) (if (remembers? g) (steps-at) to))
 (def LOOKS-NOW 16384)   ; added to a LOOK: this round is looked at, whoever spent the rounds
+;; A CHAIN: operations on fractions, each of which takes what the one in front made. What is no fraction makes no number, and that goes through to the end: so one question
+;; there answers for all of them. If the answer is no, the first is done by itself, and what is behind it may be a chain again.
+(def (one-item ops) (if (= (item ops) TWO-IN) (more-items ops) ops))
+;; LEFT, `words-left`, is for mix alone, which goes on as long as a number gets smaller.
+(def (chained? ops left) (let (ops (one-item ops)) (and left (!= (item ops) KEEP) (handed ops) (chains? (item-op ops)))))
+(def (chain-rest ops live) (let (then (more-items (one-item ops))) (if (chained? then (words-left then)) (chain-rest then (words-left then)) then)))
+(def (chain-rows ops live bytes) (let (then (more-items (one-item ops))) (if (chained? then (words-left then)) (chain-rows then (words-left then) (+ bytes ROW)) bytes)))
+(def (chain-made ops live pc at (last num) (held val)) num
+  (let (two (= (item ops) TWO-IN) ops (one-item ops) then (more-items ops)
+        x (if two (num-in held) (= (fed ops) FED-A) last (num-in (reg-of at (row-a pc)))) y (if (= (fed ops) FED-B) last (num-in (reg-of at (row-b pc))))
+        r (in-chain (item-op ops) x y))
+    (if (chained? then (words-left then)) (chain-made then (words-left then) (+ pc ROW) at r held) r)))
+;; A row that does an operation of the language.
+(def (run-own pc ops how at f to (last val) (held val))
+  (let (two (= (item ops) TWO-IN) ops (if two (more-items ops) ops) op (& how 65535) then (more-items ops) live (if (>> how 16) (words-left then) 0))
+    (let (y (operand ops pc at FED-B last) x (if two held (operand ops pc at FED-A last)) z (operand ops pc at FED-D last))
+      (if live
+          (if (= then TAIL) (if (takes-over? op x) (taken-over at x (if (= (fn-params (+ (functions) (* op FN))) 1) 0 y) 0 0 0 0 0) (do (store8 LATER 0 (rarely op)) (store8 LATER 8 x) (store8 LATER 16 y) (store8 LATER 24 z) GONE-ON))
+            ;; With three inputs D is also the third argument, unless forwarded. KEEP requires a write.
+            (let (v (if (remembers? op) (let (v (called-at pc op x y z (val 0) (val 0) (val 0))) (if (dropped? then) v (result-for op v))) (op-at pc op x y z)))
+              (if (and then (has-forms? op) (astray? v)) (do (store8 (reg-slot at (row-d pc)) 0 v) (held-stored then (+ pc ROW) at held) (go-on-with (+ pc ROW) 0 at f live to v held))
+                (or (handed then) (forwards-last? then) (and (not (keeps-last? then)) (!= (item then) KEEP) (!= (fed ops) FED-D) (gives-last? op)))
+                (go-on-with (+ pc ROW) then at f live to v held)
+                (do (if (not (handed then)) (store8 (reg-slot at (row-d pc)) 0 v)) (go-on-with (+ pc ROW) then at f live (to-behind op to) v held)))))
+        ;; Only rows from if through return can take the result as a test or end the call.
+        (if (feeds pc (+ pc ROW) 2) (past (+ pc ROW) f at (ways-of pc f at op x y z))
+            (do (put-result op pc at x y z) (run-part (+ pc ROW) at f)))))))
 ;; HOW: the operation, and above it LIVE. Nobody reads a count of what is still to come but mix.
 (def (run-row pc ops how at f to (last val) (held val))
-  (let (two (= (item ops) TWO-IN) ops (if two (more-items ops) ops) op (& how 65535) then (more-items ops) live (if (>> how 16) (words-left then) 0))
+  (let (two (= (item ops) TWO-IN) whole ops ops (if two (more-items ops) ops) op (& how 65535) then (more-items ops) live (if (>> how 16) (words-left then) 0))
     (if (and (> (>> how 16) 1) (usual-of op))
         (let (x (operand ops pc at FED-A last) y (operand ops pc at FED-B last) v (val (call (usual-of op) x y)) next (+ pc ROW))
           (if v (do (if (not (handed then)) (store8 (reg-slot at (row-d pc)) 0 v)) (go-on-with next then at f live to v held))
             (let (v (op-at pc op x y (val 0))) (store8 (reg-slot at (row-d pc)) 0 v) (held-stored then next at held) (go-on-with next 0 at f live to v held))))
-      (>= op FIRST-OWN)
-        (let (y (operand ops pc at FED-B last) x (if two held (operand ops pc at FED-A last)) z (operand ops pc at FED-D last))
-          (if live
-              (if (= then TAIL) (if (takes-over? op x) (taken-over at x (if (= (fn-params (+ (functions) (* op FN))) 1) 0 y) 0 0 0 0 0) (do (store8 LATER 0 (rarely op)) (store8 LATER 8 x) (store8 LATER 16 y) (store8 LATER 24 z) GONE-ON))
-                ;; With three inputs D is also the third argument, unless forwarded. KEEP requires a write.
-                (let (v (if (remembers? op) (let (v (called-at pc op x y z (val 0) (val 0) (val 0))) (if (dropped? then) v (result-for op v))) (op-at pc op x y z)))
-                  (if (and then (has-forms? op) (astray? v)) (do (store8 (reg-slot at (row-d pc)) 0 v) (held-stored then (+ pc ROW) at held) (go-on-with (+ pc ROW) 0 at f live to v held))
-                    (or (handed then) (forwards-last? then) (and (not (keeps-last? then)) (!= (item then) KEEP) (!= (fed ops) FED-D) (gives-last? op)))
-                    (go-on-with (+ pc ROW) then at f live to v held)
-                    (do (if (not (handed then)) (store8 (reg-slot at (row-d pc)) 0 v)) (go-on-with (+ pc ROW) then at f live (to-behind op to) v held)))))
-            ;; Only rows from if through return can take the result as a test or end the call.
-            (if (feeds pc (+ pc ROW) 2) (past (+ pc ROW) f at (ways-of pc f at op x y z))
-                (do (put-result op pc at x y z) (run-part (+ pc ROW) at f)))))
+      (and live (not two) (chained? then (words-left then)) (chain-starts? op (operand ops pc at FED-A last) (operand ops pc at FED-B last)))
+        (let (rest (chain-rest ops (>> how 16)) bytes (chain-rows ops (>> how 16) ROW) r (chain-made ops (>> how 16) pc at (num-in last) held))
+          (if (chain-ends? r)
+              (let (v (chain-val r) end (+ pc bytes))
+                (do (if (not (handed rest)) (store8 (reg-slot at (row-d (- end ROW))) 0 v)) (go-on-with end rest at f (words-left rest) to v held)))
+            (do (done-alone pc at op (fed ops) last) (held-stored then (+ pc ROW) at held) (go-on-with (+ pc ROW) 0 at f live to (val 0) held))))
+      (>= op FIRST-OWN) (run-own pc whole how at f to last held)
       (and live (= (item ops) PUT-BACK))
         (let (from (- pc (* ROW (item then))) set (more-items then) np (+ pc ROW) nthen (more-items set)
               v (val (call (item-op set) (reg-of at (row-a (+ from ROW))) (pool-value O-SITE from f) last)))
