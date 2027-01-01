@@ -223,7 +223,7 @@
       (opened-to f))))
 ;; Use the same budget as mix when choosing between opening a call and calling its compiled body.
 (def (calls-lua? f i) (returns-in? (called-by (row-at (fn-rows f) i))))
-(def (opened-to f) (if (not (some-row f 0 calls-lua?)) (leaf-rows (some-row f 0 loop-row?)) (some-row f 0 loop-row?) (round-rows f) (frequent-rows (load4 (prof (number-of-fn f)) 4) (max 1 (load8 OFTEN 8)))))
+(def (opened-to f) (if (not (some-row f 0 calls-lua?)) (leaf-rows (some-row f 0 loop-row?)) (some-row f 0 loop-row?) (round-rows f) (compiled? (number-of-fn f)) MOST-FREQUENT (frequent-rows (load4 (prof (number-of-fn f)) 4) (max 1 (load8 OFTEN 8)))))
 ;; v is the function that stands in CELL.
 (def (runs-one v cell)
   (let (n (number-of (loadv cell 0)))
@@ -403,6 +403,7 @@
       (store8 HEARD 0 0) (store8 LEAVER 0 0)
       (store8 LIVE-FN 0 0)
       (wears-out (+ (prof n) 1) (charge-compilation n before) (some-row (fn n) 0 loop-row?))
+      (store1 (prof n) CALLS-LEFT 0)
       (store8 (fn n) 24 (published n code)))
     (rec go (b BLOCKS end (+ BLOCKS (load8 BLOCKS-SIZE 0)))
       (if (< b end) (do (link b 0) (go (block-behind b) end))))
