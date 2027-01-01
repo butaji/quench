@@ -13,7 +13,7 @@
 (def (upwards (x num)) num (fneg (floor (fneg x))))
 ;; the first of all that no other one goes before, or that goes before no other one
 (closed (furthest (l val) name most) val
-  (rec go (i 1 m (number-needed 1 name (lua-pick l 0)))
+  (rec go (i 1 m (number-needed 1 name (has-given l 0 name)))
     (if (< i (list-count l)) (let (v (number-needed (+ i 1) name (list-at l i))) (go (+ i 1) (if (if most (lua-lt m v) (lua-lt v m)) v m))) m)))
 (closed (lib-max (f val) (l val)) val (furthest l "max" 1))
 (closed (lib-min (f val) (l val)) val (furthest l "min" 0))
@@ -73,8 +73,8 @@
   (let (v (number-needed 1 "modf" x))
     (if (whole? v) (list-2 v (num-val 0.0))
       (let (x (num-of v) n (if (f< x 0.0) (upwards x) (floor x))) (list-2 (let (w (whole-of (num-val n))) (if (= w 0) (num-val n) w)) (num-val (if (f= x n) 0.0 (f- x n))))))))
-(apart (lib-tointeger (f val) (x val)) val (whole-of (as-number x)))
-(apart (lib-math-type (f val) (x val)) val (if (whole? x) (str-text "integer") (float? x) (str-text "float") (= x 0) (wrong-argument 1 "type" (str-text "value expected")) (val 0)))
+(apart (lib-tointeger (f val) (l val)) val (whole-of (as-number (has-given l 0 "tointeger"))))
+(apart (lib-math-type (f val) (l val)) val (let (x (has-given l 0 "type")) (if (whole? x) (str-text "integer") (float? x) (str-text "float") (val 0))))
 (apart (lib-ult (f val) (a val) (b val)) val (lua-bool (u< (need-int 1 "ult" a) (need-int 2 "ult" b))))
 
 ;; RANDOM NUMBERS as Lua 5.4 makes them (xoshiro256**), so the same seed gives the same ones. All zero: nobody has asked yet.
@@ -85,10 +85,13 @@
   (let (s0 (load8 CHANCE 0) s1 (load8 CHANCE 8) s2 (^ (load8 CHANCE 16) s0) s3 (^ (load8 CHANCE 24) s1))
     (do (store8 CHANCE 8 (^ s1 s2)) (store8 CHANCE 0 (^ s0 s3)) (store8 CHANCE 16 (^ s2 (<< s1 17))) (store8 CHANCE 24 (turned-left s3 45))
         (* (turned-left (* s1 5) 7) 9))))
-(def (seeded-now) (let (t (fresh 16)) (do (sys 228 1 t) (seeded (^ (load8 t 8) (<< (load8 t 0) 30)) (int t)))))
-(apart (lib-random (f val) (a val) (b val)) val
+(def (seeded-now) (let (t (fresh 16)) (do (sys 228 1 t) (seeded-with (^ (load8 t 8) (<< (load8 t 0) 30)) (^ (load8 t 0) (<< (load8 t 8) 20))))))
+;; Gives the two halves of the seed: with them the same numbers come again.
+(def (seeded-with a b) val (do (seeded a b) (let (x (int-val a) y (at-hand x)) (list-2 y (int-val b)))))
+(apart (lib-random (f val) (a val) (b val) (more val)) val
   (do
     (only-at-run)
+    (if (!= more 0) (int (fails "wrong number of arguments")))
     (if (= (load8 CHANCE 8) 0) (if (= (| (load8 CHANCE 0) (load8 CHANCE 16) (load8 CHANCE 24)) 0) (seeded-now)))
     (let (x (chance))
       (if (= a 0) (num-val (f* (float (>> x 11)) (num 0x3ca0000000000000)))
@@ -101,5 +104,4 @@
   (do
     (only-at-run)
     (if (= a 0) (seeded-now)
-      (seeded (need-int 1 "randomseed" a) (int-or 2 "randomseed" b 0)))
-    (lua-nothing)))
+      (seeded-with (need-int 1 "randomseed" a) (int-or 2 "randomseed" b 0)))))

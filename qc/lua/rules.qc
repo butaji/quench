@@ -59,7 +59,9 @@
 (rare (says text (a val) more) val (fail (str-join (str-text text) (str-join a (str-text more)))))
 (def (type-text (v val)) (if (= v 0) "nil" (= (tag-of v) T-BOOL) "boolean" (number? v) "number" (case (kind-of v) K-STR "string" K-TABLE (if (= (meta-of v) (loadv ROOTS R-FILES)) "userdata" "table") K-THREAD "thread" "function")))
 (def (type-name (v val)) val (str-text (type-text v)))
-(rare (blames text (v val) more) val (says text (type-name v) more))
+;; What an object is called where it is wrong: as its metatable says under __name.
+(rare (kind-name (v val)) val (let (n (if JS (val 0) (meta-method v "__name"))) (if (and (!= n 0) (str? n)) n (type-name v))))
+(rare (blames text (v val) more) val (says text (kind-name v) more))
 
 ;; LISTS: none or several values as one word, an object with the tag T-MANY: header, count, values
 (def K-LIST 17)
@@ -352,7 +354,10 @@
 (closed (power-of (a num) (b num)) num
   (let (n (trunc b))
     (if (and (f= (float n) b) (u< (+ n 1024) 2049))
-        (let (x (rec go (n (if (< n 0) (- 0 n) n) x a r 1.0) (if (= n 0) r (go (>> n 1) (f* x x) (if (& n 1) (f* r x) r))))) (if (< n 0) (f/ 1.0 x) x))
+        (let (x (rec go (n (if (< n 0) (- 0 n) n) x a r 1.0) (if (= n 0) r (go (>> n 1) (f* x x) (if (& n 1) (f* r x) r))))) 
+          ;; What is too large to be turned over at once may still leave something if it is taken in two halves.
+          (if (>= n 0) x (< n -1) (if (and (odd-num x) (not (odd-num a))) (let (h (>> (- 0 n) 1)) (f/ (power-of a (float (- 0 h))) (power-of a (float (- (- 0 n) h))))) (f/ 1.0 x)) (f/ 1.0 x)))
+      (and (< (int a) 0) (or (f= b (floor b)) (odd-num a))) (let (x (power-of (num (^ (int a) LOWEST)) b)) (if (and (& n 1) (f= (float n) b)) (fneg x) x))
       (f= b 0.5) (fsqrt a)
       (f= a 1.0) a
       (f<= a 0.0) (if (f= a 0.0) (if (f< b 0.0) F-INF 0.0) F-NAN)
@@ -531,13 +536,13 @@
     (let (step- (int48 c))
       (if (= step- 0) (fails "'for' step is zero")
         (if (if (> step- 0) (<= (int-of a) (int-of b)) (>= (int-of a) (int-of b))) a (val 0))))
-    (table? c) (first-filling b c a)
     (for-first-other b c a)))
-;; Table t instead of a step of 1: this loop puts something under each number from 1 on, and nobody sees t before it ends (`filling-loop`). So its list has
+;; Table t stands where else the step does, which is 1, as is where it begins: this loop puts something under each number from 1 on, and nobody
+;; sees t before it ends (`filling-loop`). So its list has
 ;; all its elements from the start.
 (def MOST-FILLED (<< 1 20))
 (def (lua-fill (b val) (t val) (v val)) val
-  (if (and (int? b) (u< (- (int48 b) 1) MOST-FILLED) (!= v 0))
+  (if (and (int? b) (u< (- (int48 b) 1) MOST-FILLED) (!= v 0) (!= v (int-word 1)))
     (let (n (int48 b) bytes (+ 16 (<< n 3)) l (allocate K-ARRAY 2 bytes bytes))
       (store8 l 8 n)
       (rec go (i 1) (if (<= i n) (do (store8 (+ (int l) (<< i 3)) 8 v) (go (+ i 1)))))
@@ -609,7 +614,17 @@
 (closed (closed-one (err val)) val
   (let (top (loadv ROOTS R-OPEN) v (loadv top 16))
     (do (store8 ROOTS R-OPEN (loadv top 24)) (if (lua-truth v) (lua-call-2 (meta-method v "__close") v err)) TRUE)))
+;; What handler H makes of an error, and of its own errors, until it makes none. None at all: 0. It has no second chance where the stack ends.
+(def MOST-HANDLED 200)
+(closed (replied (l val)) val (list-2 (val TRUE) (lua-first (lua-call-1 (list-at l 0) (list-at l 1)))))
+(closed (handled (h val) (err val)) val
+  (if (= h 0) err
+    (rec go (err err n 0)
+      (let (r (catch replied (list-2 h err)))
+        (if (!= (list-at r 0) FALSE) (list-at r 1)
+          (or (= r (loadv ROOTS R-OVERFLOW)) (= n MOST-HANDLED)) (str-text "error in error handling")
+          (go (list-at r 1) (+ n 1)))))))
 ;; An error while closing takes the place of the one before.
-(closed (unwound depth (err val)) val
+(closed (unwound depth (err val) (h val)) val
   (if (or (not (block-on B-CLOSE)) (<= (open-depth) depth)) err
-    (let (r (catch closed-one err)) (unwound depth (if (= r TRUE) err (lua-pick r 1))))))
+    (let (r (catch closed-one err)) (unwound depth (if (= r TRUE) err (handled h (lua-pick r 1))) h))))

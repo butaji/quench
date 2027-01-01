@@ -36,25 +36,33 @@
   (let (n (str-len s) line (rec go (i 0) (if (or (= i n) (= (str-byte s i) 10)) i (go (+ i 1)))) most (if (< line n) 42 45))
     (str-join (str-join (str-text "[string \"") (if (and (= line n) (<= n most)) s (str-join (str-part s 0 (if (< line most) line most)) (str-text "...")))) (str-text "\"]"))))
 (def LOCAL-TEXT 256)
-(apart (lib-load (f val) (a val) (name val) (mode val) (env val)) val
+;; Programs come as text. What begins as Lua's own binary form does is none that could be read here.
+(rare (bad-mode (s val) (mode val)) val
+  (let (binary (= (byte-or-0 s 0) 27) mode (if (= mode 0) (str-text "bt") mode))
+    (if (rec has (i 0) (and (< i (str-len mode)) (or (= (str-byte mode i) (if binary 'b' 't')) (has (+ i 1))))) (if binary (str-text "bad binary format (truncated chunk)") (val 0))
+      (str-join (str-text (if binary "attempt to load a binary chunk (mode is '" "attempt to load a text chunk (mode is '")) (str-join mode (str-text "')"))))))
+(apart (lib-load (f val) (l val)) val
   ;; Parsing needs a stable address. Copy moving strings into the frame if they fit.
   ;; Release larger copies even when a syntax error unwinds the parser.
-  (let (s (if (lua-function? a) (pieces a) (need-text 1 "load" a)) n (if (lasts? s) 0 (size-of s)) big (> n LOCAL-TEXT)
-        name (if (!= name 0) (chunk-name (need-text 2 "load" name)) (lua-function? a) (str-text "=(load)") (string-name s))
-        text (if n (let (p (if big (map-room n) (fresh LOCAL-TEXT))) (copy8 p (int s) (>> n 3)) (val p)) s)
-        r (do (store8 ROOTS R-CHUNK name) (read-chunk chunk-of text)))
-    (if big (sys 11 (int text) n))
-    (in-env r env)))
+  (let (a (lua-pick l 0) name (lua-pick l 1) mode (lua-pick l 2) s (if (lua-function? a) (catch pieces a) (or (str? a) (number? a)) (text-of a) (bad-argument 1 "load" a "function"))
+        bad (if (str? s) (bad-mode s (if (= mode 0) mode (need-text 3 "load" mode))) (list-at s 1)))
+    (if (or (not (str? s)) (!= bad 0)) (list-2 (val 0) bad)
+      (let (n (if (lasts? s) 0 (size-of s)) big (> n LOCAL-TEXT)
+            name (if (!= name 0) (chunk-name (need-text 2 "load" name)) (lua-function? a) (str-text "=(load)") (string-name s))
+            text (if n (let (p (if big (map-room n) (fresh LOCAL-TEXT))) (copy8 p (int s) (>> n 3)) (val p)) s)
+            r (do (store8 ROOTS R-CHUNK name) (read-chunk chunk-of text)))
+        (if big (sys 11 (int text) n))
+        (in-env r l 3)))))
 (rare (chunk-name (s val)) val (case (byte-or-0 s 0) ('=' '@') (str-part s 1 (- (str-len s) 1)) (string-name s)))
 (def (pieces (f val)) val
   (rec go (out (text-buffer)) (let (s (lua-one-0 f)) (if (or (= s 0) (and (str? s) (= (str-len s) 0))) (text-done out) (str? s) (go (append-all out s)) (fails "reader function must return a string")))))
 ;; Has a text been given something else than a table for its globals?
 (room ANY-GLOBALS 8)
-;; the function in the list r, with other globals if env isn't nil; or the error in it
-(rare (in-env (r val) (env val)) val
-  (if (= (list-count r) 1) (do (if (!= env 0) (do (if (not (table? env)) (store8 ANY-GLOBALS 0 1)) (store8 (list-at r 0) 16 env))) r) (do (store8 (address r) 16 0) r)))
+;; the function in the list r, with other globals if l gives them at place K, nil too; or the error in it
+(rare (in-env (r val) (l val) k) val
+  (if (= (list-count r) 1) (let (env (lua-pick l k)) (do (if (> (list-count l) k) (do (if (not (table? env)) (store8 ANY-GLOBALS 0 1)) (store8 (list-at r 0) 16 env))) r)) (do (store8 (address r) 16 0) r)))
 (rare (file-main (name val)) val (let (entry (file-parsed name)) (if entry (list-1 (main-closure entry)) (says "cannot open " name ""))))
-(apart (lib-loadfile (f val) (a val) (mode val) (env val)) val (let (name (need-text 1 "loadfile" a)) (do (only-at-run) (in-env (catch file-main name) env))))
+(apart (lib-loadfile (f val) (l val)) val (let (name (need-text 1 "loadfile" (lua-pick l 0))) (do (only-at-run) (in-env (catch file-main name) l 2))))
 (apart (lib-dofile (f val) (a val)) val (do (only-at-run) (lua-call-0 (lua-first (file-main (need-text 1 "dofile" a))))))
 ;; The program's own function is entered once. Only what may compile a loop in it still asks for its rows; nobody else finds any.
 (def (run-once f)

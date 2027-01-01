@@ -445,7 +445,8 @@
                             (store4 word 0 (>> (- at (fn-constants f)) 3)))))
                     (store4 r 4 (load4 word 0))))
               (go (+ i (row-width r)))))))))
-;; A single constant store covers the fresh list. Pass its value in the initial counter.
+;; The loop begins with `lua-fill`, which gets the table in place of the step. Both that and where it begins are known to be 1, so the initial counter can say what
+;; the list holds if a single constant store covers it. It stays 1 if the loop puts its own, or nothing but 1.
 (def (prepare-fill f at t)
   (let (r (pointer (& at (- (<< 1 48) 1))) i (row-d r) start (- r (* 3 ROW)) c (+ r (* 4 ROW)) put (+ c ROW))
     (store2 r 6 (>>> at 48))
@@ -454,7 +455,8 @@
              (= (row-op (- r ROW)) O-CONST) (!= (row-d (- r ROW)) i)
              (= (- (row-place (- c ROW)) 4) (+ (row-number f c) 2))
              (= (row-op c) O-CONST) (= (row-op put) lua-set-index) (= (row-d put) (row-d c)))
-      (do (store4 start 4 (pool-place c)) (store2 r 0 lua-fill)))))
+      (store4 start 4 (pool-place c)))
+    (store2 r 0 lua-fill)))
 ;; What runs ONCE has no later walk to keep its rows for: its steps take their place.
 (def ONCE 3)
 (closed (steps-made f fast steps)

@@ -90,7 +90,7 @@
         (go (+ i 1) inner)))))
 (def (scalar-op? op)
   (or (and (>= op lua-add) (<= op lua-bnot))
-      (case op (lua-len lua-eq lua-ne lua-lt lua-le lua-not lua-bool lua-truth lua-flip lua-some lua-for-first lua-for-last lua-for-next lua-mark lua-floor lua-floor-back lua-free) 1 0)))
+      (case op (lua-len lua-eq lua-ne lua-lt lua-le lua-not lua-bool lua-truth lua-flip lua-some lua-for-first lua-fill lua-for-last lua-for-next lua-mark lua-floor lua-floor-back lua-free) 1 0)))
 (closed (new-in? f pc depth)
   (let (op (row-op pc))
     (if (not (can-stay? f pc depth)) 0

@@ -170,7 +170,7 @@
 (apart (lib-file-lines (f val) (l val)) val (lines-of f (need-file "lines" (lua-pick l 0)) (lua-rest l 1) 0))
 (apart (lib-io-lines (f val) (l val)) val
   (let (a (lua-pick l 0) rest (lua-rest l 1)) (if (= a 0) (lines-of f (standard 0) rest 0) (let (t (open-or-fail (need-text 1 "lines" a) "r")) (list-with (list-3 (lines-of f t rest 1) (val 0) (val 0)) t)))))
-(apart (lib-file-text (f val) (t val)) val (if (= (file-word t 1) (int-word -1)) (str-text "file (closed)") (str-join (str-text "file (0x") (str-join (hex-text (+ 0x55550000 (* 32 (identity-of t))) 0 12) (str-text ")")))))
+(apart (lib-file-text (f val) (t val)) val (if (= (file-word t 1) (int-word -1)) (str-text "file (closed)") (str-join (str-text "file (") (str-join (place-text t) (str-text ")")))))
 
 ;; UTF-8
 (def (utf8-size c) (if (< c 128) 1 (< c 0x800) 2 (< c 0x10000) 3 (< c 0x200000) 4 (< c 0x4000000) 5 6))
@@ -202,7 +202,7 @@
       (let (l (list-room (- (+ j 1) i)))
         (rec go (i (- i 1)) (if (>= i j) l (let (x (utf8-at s i (lua-truth d))) (if (< x 0) (fails "invalid UTF-8 code") (do (list-add l (int-word (>> x 3))) (go (+ i (& x 7))))))))))))
 (apart (lib-utf8-offset (f val) (a val) (b val) (c val)) val
-  (let (s (need-text 1 "offset" a) len (str-len s) n (need-int 2 "offset" b) i (- (place-from (int-or 3 "offset" c (if (> n 0) 1 (+ len 1))) len) 1))
+  (let (s (need-text 1 "offset" a) len (str-len s) n (need-int 2 "offset" b) i (- (place-from (int-or 3 "offset" c (if (>= n 0) 1 (+ len 1))) len) 1))
     (if (not (u< i (+ len 1))) (wrong-argument 3 "offset" (str-text "position out of bounds"))
       (= n 0) (int-word (+ (code-start s i) 1))
       (inside-code? s i) (fails "initial position is a continuation byte")
@@ -210,13 +210,13 @@
       (rec go (i i n (- n 1)) (if (= n 0) (int-word (+ i 1)) (>= i len) (val 0) (go (rec far (i (+ i 1)) (if (inside-code? s i) (far (+ i 1)) i)) (- n 1)))))))
 (def (code-start (s val) i) (if (and (> i 0) (inside-code? s i)) (code-start s (- i 1)) i))
 (def (inside-code? (s val) i) (goes-on? (byte-or-0 s i)))
-(apart (lib-codes (f val) (a val) (b val)) val (list-3 (if (lua-truth b) (loadv f 24) (loadv f 16)) (need-text 1 "codes" a) (int-word 0)))
-(closed (next-code (s val) i lax) val
-  (let (n (str-len s) i (rec go (i i) (if (and (< i n) (goes-on? (str-byte s i))) (go (+ i 1)) i)))
-    (if (>= i n) (val 0)
+(apart (lib-codes (f val) (a val) (b val)) val (let (s (need-text 1 "codes" a)) (if (inside-code? s 0) (wrong-argument 1 "codes" (str-text "invalid UTF-8 code")) (list-3 (if (lua-truth b) (loadv f 24) (loadv f 16)) s (int-word 0)))))
+(closed (next-code (s val) (i val) lax) val
+  (let (n (str-len s) i (rec go (i (if (whole? i) (int-of i) 0)) (if (and (u< i n) (goes-on? (str-byte s i))) (go (+ i 1)) i)))
+    (if (not (u< i n)) (val 0)
       (let (x (utf8-at s i lax)) (if (or (< x 0) (inside-code? s (+ i (& x 7)))) (fails "invalid UTF-8 code") (list-2 (int-word (+ i 1)) (int-word (>> x 3))))))))
-(apart (lib-next-code (f val) (s val) (i val)) val (next-code s (int-of i) 0))
-(apart (lib-next-code-lax (f val) (s val) (i val)) val (next-code s (int-of i) 1))
+(apart (lib-next-code (f val) (s val) (i val)) val (next-code s i 0))
+(apart (lib-next-code-lax (f val) (s val) (i val)) val (next-code s i 1))
 
 ;; DEBUG, as far as there is anything to tell
 (apart (lib-traceback (f val) (a val)) val (if (and (!= a 0) (not (str? a)) (not (number? a))) a (str-join (if (= a 0) (str-text "") (str-join (text-of a) (str-text "\n"))) (str-text "stack traceback:\n\t[C]: in ?"))))

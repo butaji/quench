@@ -35,12 +35,12 @@
       (rec go (i 0) (if (< i n) (do (if (u< (need-int (+ i 1) "char" (list-at l i)) 256) 0 (wrong-argument (+ i 1) "char" (str-text "value out of range"))) (go (+ i 1)))))
       (if (= n 1) (letter (as-int (list-at l 0)))
         (let (r (str-room n)) (rec go (i 0) (if (< i n) (do (store1 (+ (int r) i) BYTES (as-int (list-at l i))) (go (+ i 1))) r)))))))
-(def MOST-BYTES (<< 1 31))
+(def MOST-PACKED (<< 1 31))
 (apart (lib-rep (f val) (a val) (b val) (c val)) val
   (let (s (need-text 1 "rep" a) times (need-int 2 "rep" b) between (if (= c 0) (str-text "") (need-text 3 "rep" c)) n (str-len s) m (str-len between) one (+ n m))
     (if (or (<= times 0) (and (= one 0))) (str-text "")
       (= times 1) s
-      (>= times (/ MOST-BYTES one)) (fails "resulting string too large")
+      (>= times (/ MOST-PACKED one)) (fails "resulting string too large")
       (let (size (- (* one times) m))
         (if (= size 1) (if n s between)
           (let (r (str-room size) at (+ (int r) BYTES))
@@ -67,7 +67,7 @@
 (def (in-class? c kind)
   (let (yes (case (| kind 32)
               'a' (alpha? c) 'd' (digit? c) 'l' (u< (- c 'a') 26) 'u' (u< (- c 'A') 26) 's' (white c) 'w' (or (alpha? c) (digit? c))
-              'x' (>= (hex-digit c) 0) 'p' (plain-sign? c) 'c' (or (u< c 32) (= c 127)) 'g' (u< (- c 33) 94) -1))
+              'x' (>= (hex-digit c) 0) 'p' (plain-sign? c) 'c' (or (u< c 32) (= c 127)) 'g' (u< (- c 33) 94) 'z' (= c 0) -1))
     (if (= yes -1) (= c kind) (= (& kind 32) 0) (= yes 0) (!= yes 0))))
 ;; where the item at p ends, and whether it takes c
 (closed (item-end m p)
@@ -223,9 +223,13 @@
         (let (e (do (store8 m 32 0) (matched m i 0)))
           (if (and (>= e 0) (!= e last)) (do (store8 f 32 (int-word e)) (store8 f 40 (int-word e)) (captured m s i e (lua-nothing)))
             (go (+ i 1))))))))
-;; what stands for the match from..to: r is a text, a table or a function
-(closed (put-instead (out val) (r val) m (s val) from to) val
-  (if (str? r)
+;; What table or function r has for the match from..to, nil if that stays as it is. For any match a text r has itself, in which captures are named.
+(closed (instead-of (r val) m (s val) from to) val
+  (if (str? r) r
+    (let (v (if (table? r) (lua-index r (capture-of m 0 s from to)) (lua-first (lua-call-list r (as-list (captured m s from to (lua-nothing)))))))
+      (if (not (lua-truth v)) (val 0) (or (str? v) (number? v)) (text-of v) (says "invalid replacement value (a " (type-name v) ")")))))
+(closed (put-instead (out val) (r val) (v val) m (s val) from to) val
+  (if (not (str? r)) (append-all out v)
       (rec go (i 0 out out)
         (if (>= i (str-len r)) out
           (!= (str-byte r i) '%') (let (e (rec far (e i) (if (and (< e (str-len r)) (!= (str-byte r e) '%')) (far (+ e 1)) e))) (go e (append-text out r i (- e i))))
@@ -234,32 +238,31 @@
               (if (= c '%') (append-text out r i 1)
                 (= c '0') (append-text out s from (- to from))
                 (digit? c) (append-all out (text-of (capture-of m (- c '1') s from to)))
-                (fails "invalid use of '%' in replacement string"))))))
-    (let (key (capture-of m 0 s from to)
-          v (if (table? r) (lua-index r key) (lua-first (lua-call-list r (as-list (captured m s from to (lua-nothing)))))))
-      (if (not (lua-truth v)) (append-text out s from (- to from))
-        (or (str? v) (number? v)) (append-all out (text-of v))
-        (says "invalid replacement value (a " (type-name v) ")")))))
+                (fails "invalid use of '%' in replacement string"))))))))
 (apart (lib-gsub (f val) (a val) (b val) (r val) (d val)) val
-  (let (s (need-text 1 "gsub" a) p (need-text 2 "gsub" b) most (int-or 4 "gsub" d HIGHEST) r (if (number? r) (text-of r) r) n (str-len s)
-        fixed (and (> (str-len p) 0) (= (str-byte p 0) '^')) m (fresh MATCH-SIZE))
+  (let (s (need-text 1 "gsub" a) p (need-text 2 "gsub" b) r (if (number? r) (text-of r) r) n (str-len s)
+        fixed (and (> (str-len p) 0) (= (str-byte p 0) '^')) most (let (most (int-or 4 "gsub" d HIGHEST)) (if fixed (min 1 most) most)) m (fresh MATCH-SIZE))
     (if (not (or (str? r) (table? r) (lua-function? r))) (bad-argument 3 "gsub" r "string/function/table")
       (and (>= most n) (str? r) (= (str-len r) 0) (= (str-len p) 1) (plain-text? p))
         (let (out (without-byte s (str-byte p 0))) (list-2 out (int-word (- n (str-len out)))))
       (rec go (i 0 from 0 last -1 count 0 out (val 0))      ; FROM: what isn't copied yet
         (let (e (if (or (>= count most) (> i n)) -1 (matched (match-on m s p fixed) i 0)) hit (and (>= e 0) (!= e last)))
-          (if hit (let (out (append-text (if (= out 0) (text-buffer) out) s from (- i from)) out (put-instead out r m s i e))
-                    (if fixed (gsub-done out s e (+ count 1)) (go e e e (+ count 1) out)))
-            (or fixed (>= i n) (>= count most)) (if (= count 0) (list-2 s (int-word 0)) (gsub-done out s from count))
+          (if hit (let (v (instead-of r m s i e))
+                    (if (= v 0) (go e from e (+ count 1) out)
+                      (go e e e (+ count 1) (put-instead (append-text (if (= out 0) (text-buffer) out) s from (- i from)) r v m s i e))))
+            (or fixed (>= i n) (>= count most)) (list-2 (if (= out 0) s (text-done (append-text out s from (- n from)))) (int-word count))
             (go (+ i 1) from last count out)))))))
-(def (gsub-done (out val) (s val) from count) val (list-2 (text-done (append-text out s from (- (str-len s) from))) (int-word count)))
 
 ;; PACKING. A format is read item by item into the words at o: the place in it, whether the lowest byte comes first, the most that a place is aligned to,
 ;; and then of the item: what it is, its size, and how many bytes go before it.
 (def (option o i) (load8 (+ o (<< i 3)) 0))
 (def (option-set o i v) (store8 (+ o (<< i 3)) 0 v))
 (def (options o) (do (option-set o 0 0) (option-set o 1 1) (option-set o 2 1) o))
-(def (number-there o (s val) other) (let (i (option o 0) end (number-end s i)) (if (= end i) other (do (option-set o 0 end) (whole-in s i end)))))
+(def MOST-SAID 0x7fffffff)
+(def (number-there o (s val) other)      ; as far as it stays below MOST-SAID
+  (let (i (option o 0))
+    (if (not (digit? (byte-or-0 s i))) other
+      (rec go (i i x 0) (let (c (byte-or-0 s i)) (if (and (digit? c) (<= x (/ (- MOST-SAID 9) 10))) (go (+ i 1) (+ (* 10 x) (- c '0'))) (do (option-set o 0 i) x)))))))
 (def (size-there o (s val) other) (let (n (number-there o s other)) (if (u< (- n 1) 16) n (int (fail (str-join (str-text "integral size (") (str-join (int-text n) (str-text ") out of limits [1,16]"))))))))
 (def SKIPS ' ')
 (closed (next-option o (s val) at)      ; gives 0 at the end; AT: how far the packed text is
@@ -280,8 +283,8 @@
 (def (gap-before o size at)
   (let (n (min size (option o 2))) (if (<= n 1) 0 (!= (& n (- n 1)) 0) (int (fails "format asks for alignment not power of 2")) (& (- 0 at) (- n 1)))))
 (def (add-zeros (out val) n) val (rec go (n n out out) (if (> n 0) (go (- n 1) (append-all out (letter 0))) out)))
-(def (add-number (out val) n size little) val
-  (let (b (fresh 16)) (do (rec go (i 0 n n) (if (< i size) (do (store1 (+ b (if little i (- size 1 i))) 0 n) (go (+ i 1) (if (< i 7) (>> n 8) (if (< n 0) -1 0)))))) (append-bytes out b size))))
+(def (add-number (out val) n size little signed-) val
+  (let (b (fresh 16)) (do (rec go (i 0 n n) (if (< i size) (do (store1 (+ b (if little i (- size 1 i))) 0 n) (go (+ i 1) (if signed- (>>> n 8) (>> n 8)))))) (append-bytes out b size))))
 (closed (append-bytes (out val) p n) val (rec go (i 0 out out) (if (< i n) (go (+ i 1) (append-all out (letter (load1 (+ p i) 0)))) out)))
 (def (narrowed (x num)) (let (w (int x) sign (<< (>> w 63) 31) e (- (& (>> w 52) 2047) 1023) m (& w (- (<< 1 52) 1)))    ; a float of 32 bits, rounded to even
   (if (= e 1024) (| sign 0x7f800000 (if m 0x400000 0)) (< e -150) sign
@@ -298,19 +301,20 @@
             ('i' 'I') (let (n (need-int i "pack" v))
                 (if (and (< size 8) (if (= kind 'i') (let (most (<< 1 (- (* 8 size) 1))) (not (u< (+ n most) (* 2 most)))) (!= (>> n (* 8 size)) 0)))
                     (wrong-argument i "pack" (str-text (if (= kind 'i') "integer overflow" "unsigned overflow")))
-                  (go i (add-number out n size little))))
-            'd' (let (x (need-number i "pack" v)) (go i (add-number out (if (= size 4) (narrowed x) (int x)) size little)))
-            's' (let (t (need-text i "pack" v)) (if (and (< size 8) (>> (str-len t) (* 8 size))) (wrong-argument i "pack" (str-text "string length does not fit in given size")) (go i (append-all (add-number out (str-len t) size little) t))))
+                  (go i (add-number out n size little (= kind 'i')))))
+            'd' (let (x (need-number i "pack" v)) (go i (add-number out (if (= size 4) (narrowed x) (int x)) size little 0)))
+            's' (let (t (need-text i "pack" v)) (if (and (< size 8) (>> (str-len t) (* 8 size))) (wrong-argument i "pack" (str-text "string length does not fit in given size")) (go i (append-all (add-number out (str-len t) size little 0) t))))
             'c' (let (t (need-text i "pack" v)) (if (> (str-len t) size) (wrong-argument i "pack" (str-text "string longer than given size")) (go i (add-zeros (append-all out t) (- size (str-len t))))))
             'z' (let (t (need-text i "pack" v)) (if (rec has (k 0) (and (< k (str-len t)) (or (= (str-byte t k) 0) (has (+ k 1))))) (wrong-argument i "pack" (str-text "string contains zeros")) (go i (append-all (append-all out t) (letter 0)))))
             'x' (go arg (append-all out (letter 0)))
             (go arg out)))))))
 (apart (lib-packsize (f val) (a val)) val
   (let (s (need-text 1 "packsize" a) o (options (fresh 48)))
-    (rec go (at 0) (if (not (next-option o s at)) (int-word at) (case (option o 3) ('s' 'z') (wrong-argument 1 "packsize" (str-text "variable-length format")) (go (+ at (option o 5) (option o 4))))))))
+    (rec go (at 0) (if (not (next-option o s at)) (int-word at) (case (option o 3) ('s' 'z') (wrong-argument 1 "packsize" (str-text "variable-length format")) 
+      (let (end (+ at (option o 5) (option o 4))) (if (> end MOST-SAID) (wrong-argument 1 "packsize" (str-text "format result too large")) (go end))))))))
 (def (number-packed (s val) at size little signed-)
-  (let (n (rec go (i (- size 1) n 0) (if (< i 0) n (let (c (str-byte s (+ at (if little i (- size 1 i))))) (go (- i 1) (if (< i 8) (| (<< n 8) c) n))))) out (- 64 (* 8 size)))
-    (if (and signed- (> out 0)) (>>> (<< n out) out) n)))
+  (let (n (rec go (i (- size 1) n 0) (if (< i 0) n (let (c (str-byte s (+ at (if little i (- size 1 i))))) (go (- i 1) (if (< i 8) (| (<< n 8) c) n))))) out (- 64 (* 8 size)) n (if (and signed- (> out 0)) (>>> (<< n out) out) n) more (if (and signed- (< n 0)) 255 0))
+    (rec go (i 8) (if (>= i size) n (!= (str-byte s (+ at (if little i (- size 1 i)))) more) (int (says "" (int-text size) "-byte integer does not fit into Lua Integer")) (go (+ i 1))))))
 (apart (lib-string-unpack (f val) (a val) (b val) (c val)) val
   (let (s (need-text 1 "unpack" a) t (need-text 2 "unpack" b) n (str-len t) from (- (text-from (int-or 3 "unpack" c 1) n) 1) o (options (fresh 48)))
     (if (> from n) (wrong-argument 3 "unpack" (str-text "initial position out of string"))

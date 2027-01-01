@@ -2,7 +2,7 @@
 (use "lua/lib.qc")
 (closed (get-at (t val) i) val (lua-index t (int-val i)))
 (closed (put-at (t val) i (v val)) (do (lua-set-index t (int-val i) v) 0))
-(def (length-of (t val)) (let (n (lua-len t)) (if (int? n) (int-of n) (as-int n))))
+(def (length-of (t val)) (let (n (lua-len t)) (if (int? n) (int-of n) (let (w (whole-of (as-number n))) (if (= w 0) (int (fails "object length is not an integer")) (int-of w))))))
 ;; Any value whose metatable has what is asked for can stand for a table.
 (def (need-list i name (v val)) val (if (or (table? v) (!= (meta v) 0)) v (bad-argument i name v "table")))
 (def (plain-list? (t val)) (and (table? t) (no-meta? t)))
@@ -26,13 +26,11 @@
 (def (copy-back p q n) (rec go (i (- n 1)) (if (>= i 0) (do (store8 (+ q (<< i 3)) 0 (load8 (+ p (<< i 3)) 0)) (go (- i 1))))))
 (apart (lib-remove (f val) (a val) (at val)) val
   (let (t (need-list 1 "remove" a))
-    (if (and (= at 0) (plain-list? t))
-      (let (list (list-of t) n (load4 list 8))
-        (if (= n 0) (val 0)
-          (let (v (at list n))
-            (do (at-set list n (val 0))
-                (if (and (> n 1) (= (at list (- n 1)) 0)) (list-ends list (- n 1)) (store4 list 8 (- n 1)))
-                v))))
+    (if (and (= at 0) (plain-list? t) (> (count-of t) 0))
+      (let (list (list-of t) n (load4 list 8) v (at list n))
+        (do (at-set list n (val 0))
+            (if (and (> n 1) (= (at list (- n 1)) 0)) (list-ends list (- n 1)) (store4 list 8 (- n 1)))
+            v))
       (let (n (length-of t) i (int-or 2 "remove" at n))
         (do
           (if (and (!= i n) (u< n (- i 1))) (int (wrong-argument 2 "remove" (str-text "position out of bounds"))))

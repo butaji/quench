@@ -41,7 +41,7 @@
 (rare (syntax what) (syntax-near (str-text what) (g START) (g POS)))
 (rare (syntax-near (what val) from to)
   (let (x (at-line (g LINE) (str-join what (str-text " near ")))
-        near (if (and (= from to) (= to (g END))) (str-text "<eof>") (str-join (str-text "'") (str-join (str-of from (- to from)) (str-text "'")))))
+        near (if (and (= from to) (= to (g END))) (str-text "<eof>") (str-join (str-text "'") (str-join (shown-near from (- to from)) (str-text "'")))))
     (int (fail (str-join x near)))))
 ;; an error without a token, as lua's semantic errors
 (rare (semantic (what val)) (int (fail (at-line (g LINE) what))))
@@ -148,9 +148,15 @@
         x (do (s POS p) (identifier start (- p start) 0 end)))
     (if (small? x) (s TOK (int48 x)) (is-token '<name>' x))))
 (def (hex?) (= (| (peek 1) 32) 'x'))
-(def (long? c) (and (= c '[') (case (peek 1) ('[' '=') (>= (long-level '[') 0) 0)))
+;; `[=` begins nothing else, so there the second bracket has to come. A comment that begins so is one of a line.
+(def (brackets? c) (and (= c '[') (case (peek 1) ('[' '=') 1 0)))
+(def (long? c) (and (brackets? c) (>= (long-level '[') 0)))
+(rare (no-long) (let (end (rec go (n 1) (if (= (peek n) '=') (go (+ n 1)) n))) (do (skip end) (syntax "invalid long string delimiter"))))
 (def (number-behind? c) (and (= c '.') (starts (peek 1) NUMBER)))
 (rare (no-word) (if (= (g POS) (g END)) (s TOK '<eof>') (do (skip 1) (syntax "unexpected symbol"))))
+;; One byte that can't be shown is said by its number.
+(rare (shown-near from n) val
+  (let (c (load1 from 0)) (if (and (= n 1) (not (u< (- c 32) 95))) (str-join (str-text "<\\") (str-join (int-text c) (letter '>'))) (str-of from n))))
 (room DECODED 16)
 (def (decode-room)
   (if (load8 DECODED 0) (load8 DECODED 0)
@@ -159,7 +165,7 @@
 (def (long-comment)
   (let (level (long-level '[')) (do (skip (+ level 2)) (long-end level "unfinished long comment (starting at line " (g LINE)))))
 (closed (long-text)
-  (let (level (long-level '[') line (g LINE) from (do (skip (+ level 2)) (if (eol? (peek 0)) (newline)) (g POS))
+  (let (level (if (long? '[') (long-level '[') (no-long)) line (g LINE) from (do (skip (+ level 2)) (if (eol? (peek 0)) (newline)) (g POS))
         cr (long-end level "unfinished long string (starting at line " line) to (- (g POS) level 2))
     (if (not cr) (string-token from (- to from))
       (let (room (decode-room)

@@ -6,7 +6,7 @@
 (rare (wrong-argument i name (why val)) val
   (fail (str-join (str-join (str-text "bad argument #") (int-text i)) (str-join (str-join (str-text " to '") (str-text name)) (str-join (str-text "' (") (str-join why (str-text ")")))))))
 (rare (bad-argument i name (v val) wanted) val
-  (wrong-argument i name (str-join (str-text wanted) (str-join (str-text " expected, got ") (if (= v 0) (str-text "no value") (type-name v))))))
+  (wrong-argument i name (str-join (str-text wanted) (str-join (str-text " expected, got ") (if (= v 0) (str-text "no value") (kind-name v))))))
 (ahead (number-needed i name (v val)) val (let (n (as-number v)) (if (= n 0) (bad-argument i name v "number") n)))
 (def (need-number i name (v val)) num (to-num (number-needed i name v)))
 (ahead (need-int i name (v val)) (if (int? v) (int-of v) (int-needed i name v)))
@@ -23,7 +23,7 @@
     (or (str? v) (number? v)) (text-of v)
     (let (m (meta-method v "__tostring"))
       (if (!= m 0) (let (r (lua-first (lua-call-1 m v))) (if (str? r) r (fails "'__tostring' must return a string")))
-        (str-join (str-join (type-name v) (str-text ": 0x")) (hex-text (+ 0x55550000 (* 32 (identity-of v))) 0 14))))))
+        (str-join (str-join (kind-name v) (str-text ": ")) (place-text v))))))
 
 ;; Only the builder sees spare bytes. A string exposed to Lua must end in zero padding.
 (closed (text-buffer) val (let (s (str-room 32)) (store4 s 8 0) s))
@@ -47,22 +47,25 @@
       (if (says? s "@on") (do (store8 WARNS 0 1) 0) (says? s "@off") (do (store8 WARNS 0 0) 0) (load8 WARNS 0) (do (write-text 2 (str-join (str-text "Lua warning: ") (str-join s (letter 10)))) 0) 0)
       (lua-nothing))))
 (room WARNS 8)
-(def (lib-type (f val) (v val)) val (type-name v))
-(closed (lib-tostring (f val) (v val)) val (shown v))
-(closed (lib-tonumber (f val) (v val) (base val)) val (if (= base 0) (as-number v) (number-to v (need-int 2 "tonumber" base))))
+;; The first of the values in l, which has to be given, even if it is nil. So what asks for it gets a list, which knows how many there are.
+(def (has-given (l val) i name) val (if (< i (list-count l)) (list-at l i) (wrong-argument (+ i 1) name (str-text "value expected"))))
+(def (lib-type (f val) (l val)) val (type-name (has-given l 0 "type")))
+(closed (lib-tostring (f val) (l val)) val (shown (has-given l 0 "tostring")))
+(closed (lib-tonumber (f val) (l val)) val
+  (let (v (has-given l 0 "tonumber") base (lua-pick l 1)) (if (= base 0) (as-number v) (number-to v (need-int 2 "tonumber" base)))))
 (closed (number-to (v val) base) val
   (if (not (str? v)) (bad-argument 1 "tonumber" v "string") (> (- base 2) 34) (wrong-argument 2 "tonumber" (str-text "base out of range"))
     (let (n (str-len v)
           end (rec go (i n) (if (and (> i 0) (white (str-byte v (- i 1)))) (go (- i 1)) i))
           i (rec go (i 0) (if (and (< i end) (white (str-byte v i))) (go (+ i 1)) i))
-          neg (and (< i end) (= (str-byte v i) '-')) i (+ i neg))
+          neg (= (byte-or-0 v i) '-') i (+ i (or neg (= (byte-or-0 v i) '+'))))
       (if (>= i end) (val 0)
         (rec go (i i x 0)
           (if (= i end) (int-val (if neg (- 0 x) x))
             (let (d (sign-value (str-byte v i))) (if (u< d base) (go (+ i 1) (+ (* x base) d)) (val 0)))))))))
 (def (sign-value c) (if (digit? c) (- c '0') (u< (- (| c 32) 'a') 26) (- (| c 32) 87) -1))
-(apart (lib-rawequal (f val) (a val) (b val)) val (lua-bool (raw-equal a b)))
-(apart (lib-rawlen (f val) (v val)) val (if (table? v) (int-word (border-of v)) (str? v) (int-word (str-len v)) (wrong-argument 1 "rawlen" (str-text "table or string expected"))))
+(apart (lib-rawequal (f val) (l val)) val (let (a (has-given l 0 "rawequal") b (has-given l 1 "rawequal")) (lua-bool (raw-equal a b))))
+(apart (lib-rawlen (f val) (v val)) val (if (table? v) (int-word (border-of v)) (str? v) (int-word (str-len v)) (bad-argument 1 "rawlen" v "table or string")))
 (def (need-table i name (v val)) val (if (table? v) v (bad-argument i name v "table")))
 (closed (raw-get (t val) (k val)) val (let (k (key-of k)) (if (int? k) (integer-get t k) (slot-get (field-slot t k)))))
 (apart (lib-rawget (f val) (t val) (k val)) val (raw-get (need-table 1 "rawget" t) k))
@@ -78,37 +81,71 @@
 
 (apart (lib-error (f val) (v val)) val (fail v))
 (def (lib-assert (f val) (l val)) val
-  (let (v (lua-pick l 0)) (if (lua-truth v) l (< (list-count l) 2) (fails "assertion failed!") (fail (list-at l 1)))))
+  (let (v (has-given l 0 "assert")) (if (lua-truth v) l (< (list-count l) 2) (fails "assertion failed!") (fail (list-at l 1)))))
 (use "lua/math.qc")
 
 ;; What is thrown is what pcall gives: false and the error.
 (closed (tried (l val)) val (list-with (list-1 (val TRUE)) (list-args (lua-pick l 0) (lua-rest l 1))))
 (closed (lib-pcall (f val) (l val)) val
-  (let (depth (open-depth) r (catch tried l)) (if (= (lua-pick r 0) FALSE) (list-2 (val FALSE) (unwound depth (lua-pick r 1))) r)))
+  (let (depth (do (has-given l 0 "pcall") (open-depth)) r (catch tried l)) (if (= (lua-pick r 0) FALSE) (list-2 (val FALSE) (unwound depth (lua-pick r 1) (val 0))) r)))
 (apart (lib-xpcall (f val) (l val)) val
-  (let (depth (open-depth) r (catch tried (list-with (list-1 (lua-pick l 0)) (lua-rest l 2))))
-    (if (= (lua-pick r 0) FALSE) (list-with (list-1 (val FALSE)) (lua-call-1 (lua-pick l 1) (unwound depth (lua-pick r 1)))) r)))
+  (let (depth (if (lua-function? (lua-pick l 1)) (open-depth) (int (bad-argument 2 "xpcall" (lua-pick l 1) "function"))) r (catch tried (list-with (list-1 (lua-pick l 0)) (lua-rest l 2))))
+    (if (= (lua-pick r 0) FALSE) (list-2 (val FALSE) (unwound depth (handled (lua-pick l 1) (lua-pick r 1)) (lua-pick l 1))) r)))
 (def (as-list (x val)) val (part-to (list-room (count-in x)) x 0))
 
-;; f has the table `package` behind its number.
+;; MODULES. `require` asks each function in package.searchers for a loader: it gives one and what goes with it, or a text that says where it looked.
+;; They have the table `package` behind their number.
+(def (package-field (f val) name) val (field-get (loadv f 16) (name-of name)))
+(def (each-instead (s val) c (with val)) val       ; s with text WITH for each byte c
+  (let (n (str-len s))
+    (rec go (i 0 out (text-buffer))
+      (if (>= i n) (text-done out)
+        (let (e (rec far (e i) (if (and (< e n) (!= (str-byte s e) c)) (far (+ e 1)) e)) out (append-text out s i (- e i)))
+          (if (= e n) (text-done out) (go (+ e 1) (append-all out with))))))))
+(def (readable? (name val)) (let (n (sys 2 (+ (int (path-of name)) BYTES) 0 0)) (if (< n 0) 0 (do (sys 3 n) 1))))
+;; The first file that is there of those that PATH names, one behind each `;`, with NAME for each `?`. Else nil and all of them.
+(closed (path-searched (name val) (path val) (sep val) (border val)) val
+  (let (name (if (str-len sep) (each-instead name (str-byte sep 0) border) name) path (each-instead path '?' name) n (str-len path))
+    (rec go (i 0)
+      (let (e (rec far (e i) (if (and (< e n) (!= (str-byte path e) ';')) (far (+ e 1)) e)) file (str-part path i (- e i)))
+        (if (readable? file) (list-1 file) (< e n) (go (+ e 1))
+          (list-2 (val 0) (str-join (str-text "no file '") (str-join (each-instead path ';' (str-text "'\n\tno file '")) (letter 39)))))))))
+(apart (lib-searchpath (f val) (a val) (b val) (c val) (d val)) val
+  (let (name (need-text 1 "searchpath" a) path (need-text 2 "searchpath" b) sep (if (= c 0) (letter '.') (need-text 3 "searchpath" c)) border (if (= d 0) (letter '/') (need-text 4 "searchpath" d)))
+    (do (only-at-run) (path-searched name path sep border))))
+(def (file-of-module (f val) (name val) field) val
+  (let (path (package-field f field)) (if (str? path) (path-searched name path (letter '.') (letter '/')) (says "'package." (str-text field) "' must be a string"))))
+(apart (lib-from-preload (f val) (a val)) val
+  (let (name (need-text 1 "require" a) all (package-field f "preload") v (if (table? all) (field-get all name) (val 0)))
+    (if (= v 0) (str-join (str-text "no field package.preload['") (str-join name (str-text "']"))) (list-2 v (str-text ":preload:")))))
+(rare (not-loaded (name val) (file val) (why val)) val
+  (fail (str-join (str-join (str-text "error loading module '") (str-join name (str-text "' from file '"))) (str-join file (str-join (str-text "':\n\t") why)))))
+(apart (lib-from-file (f val) (a val)) val
+  (let (name (need-text 1 "require" a) found (file-of-module f name "path") file (lua-pick found 0))
+    (if (= file 0) (lua-pick found 1)
+      (let (r (catch file-main file)) (if (= (list-count r) 1) (list-2 (list-at r 0) file) (not-loaded name file (shown (list-at r 1))))))))
+;; Libraries of machine code are looked for, but there is no way to load one.
+(def NO-LIBRARIES "dynamic libraries not enabled; check your Lua installation")
+(apart (lib-from-library (f val) (a val)) val
+  (let (name (need-text 1 "require" a) found (file-of-module f name "cpath") file (lua-pick found 0)) (if (= file 0) (lua-pick found 1) (not-loaded name file (str-text NO-LIBRARIES)))))
+;; A module inside another may also be in the library of the outermost one.
+(apart (lib-from-outer (f val) (a val)) val
+  (let (name (need-text 1 "require" a) dot (text-in name (letter '.') 0))
+    (if (< dot 0) (lua-nothing)
+      (let (found (file-of-module f (str-part name 0 dot) "cpath") file (lua-pick found 0)) (if (= file 0) (lua-pick found 1) (not-loaded name file (str-text NO-LIBRARIES)))))))
+(apart (lib-loadlib (f val)) val (list-3 (val 0) (str-text NO-LIBRARIES) (str-text "absent")))
 (apart (lib-require (f val) (a val)) val
-  (let (name (need-text 1 "require" a) loaded (loadv ROOTS R-LOADED) known (field-get loaded name))
-    (if (!= known 0) known
-      (let (package (loadv f 16) before (field-get package (str-text "preload")) ready (if (table? before) (field-get before name) (val 0)) path (field-get package (str-text "path")))
-        (if (!= ready 0) (required name (lua-one-2 ready name (str-text ":preload:")))
-          (rec go (i 0)
-            (if (or (not (str? path)) (>= i (str-len path))) (fail (str-join (str-text "module '") (str-join name (str-text "' not found"))))
-              (let (end (rec far (e i) (if (and (< e (str-len path)) (!= (str-byte path e) ';')) (far (+ e 1)) e)) file (place-named path i end name) entry (file-parsed file))
-                (if entry (required name (lua-one-2 (main-closure entry) name file)) (go (+ end 1)))))))))))
-(def (required (name val) (v val)) val
-  (let (loaded (loadv ROOTS R-LOADED) v (if (= v 0) (field-get loaded name) v) v (if (= v 0) (val TRUE) v)) (do (raw-set loaded name v) v)))
-;; path from i to end, with the name for each ?; a dot in it is a border between folders
-(def (place-named (path val) i end (name val)) val
-  (let (i (if (and (= (byte-or-0 path i) '.') (= (byte-or-0 path (+ i 1)) '/')) (+ i 2) i))
-    (rec go (i i out (text-buffer))
-      (if (>= i end) (text-done out)
-        (!= (str-byte path i) '?') (go (+ i 1) (append-text out path i 1))
-        (go (+ i 1) (rec put (k 0 out out) (if (= k (str-len name)) out (put (+ k 1) (if (= (str-byte name k) '.') (append-all out (letter '/')) (append-text out name k 1))))))))))
+  (let (name (need-text 1 "require" a) loaded (loadv ROOTS R-LOADED) known (raw-get loaded name))
+    (if (lua-truth known) known
+      (let (searchers (do (only-at-run) (package-field f "searchers")))
+        (if (not (table? searchers)) (fails "'package.searchers' must be a table")
+          (rec go (i 1 said (text-buffer))
+            (let (s (raw-get searchers (int-word i)))
+              (if (= s 0) (fail (str-join (str-text "module '") (str-join name (str-join (str-text "' not found:") (text-done said)))))
+                (let (r (lua-call-1 s name) first (lua-first r) with (lua-pick r 1))
+                  (if (lua-function? first)
+                      (let (v (lua-one-2 first name with)) (do (if (!= v 0) (raw-set loaded name v)) (if (= (raw-get loaded name) 0) (raw-set loaded name (val TRUE))) (list-2 (raw-get loaded name) with)))
+                    (go (+ i 1) (if (str? first) (append-all (append-all said (str-text "\n\t")) first) said))))))))))))
 
 (apart (lib-select (f val) (l val)) val
   (let (n (- (list-count l) 1) a (lua-pick l 0))
@@ -118,7 +155,7 @@
 ;; Behind their number these hold the function that they give to a loop.
 (def (lib-ipairs (f val) (v val)) val (list-3 (loadv f 16) v (int-word 0)))
 (def (lib-next-element (f val) (t val) (i val)) val
-  (let (i (int-word (+ (int-of i) 1)) v (lua-index t i)) (if (= v 0) v (list-2 i v))))
+  (let (i (int-val (+ (need-int 2 "for iterator" i) 1)) v (lua-index t i)) (if (= v 0) v (list-2 i v))))
 (def (lib-pairs (f val) (v val)) val
   (let (m (meta-method v "__pairs"))
     (if (= m 0) (list-3 (loadv f 16) v (val 0))
@@ -138,16 +175,24 @@
 (closed (lib-next (f val) (t val) (k val)) val (if (table? t) (next-pair t k) (bad-argument 1 "next" t "table")))
 
 ;; TEXTS
+;; Zeros go behind what stands in front of the digits: a sign, a blank and 0x.
+(def (front-of (s val)) (let (i (case (byte-or-0 s 0) ('-' '+' ' ') 1 0)) (+ i (if (and (= (byte-or-0 s i) '0') (= (| (byte-or-0 s (+ i 1)) 32) 'x')) 2 0))))
 (closed (padded (s val) width left zero) val
   (let (n (str-len s) more (- width n))
     (if (<= more 0) s
       (= width 1) (letter (if zero '0' ' '))
-      (let (r (str-room width) at (+ (int r) BYTES) sign- (and zero (> n 0) (not (digit? (str-byte s 0)))))
+      (let (r (str-room width) at (+ (int r) BYTES) front (if zero (front-of s) 0))
         (do
           (rec go (i 0) (if (< i width) (do (store1 (+ at i) 0 (if zero '0' ' ')) (go (+ i 1)))))
           (if left (copy at (+ (int s) BYTES) n)
-            (do (if sign- (store1 at 0 (str-byte s 0))) (copy (+ at more sign-) (+ (int s) BYTES sign-) (- n sign-))))
+            (do (copy at (+ (int s) BYTES) front) (copy (+ at more front) (+ (int s) BYTES front) (- n front))))
           r)))))
+;; FORMATS. A conversion is `%`, flags, a width, a precision and a letter; the letter says which of them it may have. Gives 0 for a letter that is none.
+(def FORMAT-LETTERS "-+#0 123456789.") (def LONGEST-FORMAT 21)
+(def (flags-for c) (case c ('a' 'A' 'e' 'E' 'f' 'g' 'G') "-+#0 " ('d' 'i') "-+0 " 'u' "-0" ('o' 'x' 'X') "-#0" ('c' 'p' 's') "-" 'q' "" 0))
+(def (passes-over (s val) i t) (rec go (i i) (let (c (byte-or-0 s i)) (if (and c (rec in (k 0) (and (< k (load8 t 0)) (or (= (load1 (+ t k) 8) c) (in (+ k 1)))))) (go (+ i 1)) i))))
+(def (two-at-most (s val) i) (+ i (if (digit? (byte-or-0 s i)) (+ 1 (digit? (byte-or-0 s (+ i 1)))) 0)))
+(def (says-of text (s val) from to more) val (says text (str-part s from (- (min to (str-len s)) from)) more))
 (apart (lib-format (f val) (l val)) val
   (let (s (need-text 1 "format" (lua-pick l 0)) n (str-len s))
     (rec go (i 0 from 0 arg 1 out (text-buffer))
@@ -155,55 +200,73 @@
         (!= (str-byte s i) '%') (go (+ i 1) from arg out)
         (= (byte-or-0 s (+ i 1)) '%') (go (+ i 2) (+ i 2) arg (append-text out s from (- (+ i 1) from)))
         (let (out (append-text out s from (- i from))
-              i (+ i 1)
-              flags (rec more (i i) (case (byte-or-0 s i) ('-' '0' '+' ' ' '#') (more (+ i 1)) i))
-              left (flag s i flags '-') zero (flag s i flags '0') plus (flag s i flags '+')
-              w (number-end s flags) width (whole-in s flags w)
-              point (= (byte-or-0 s w) '.') p (if point (number-end s (+ w 1)) w) digits- (if point (whole-in s (+ w 1) p) -1)
-              c (byte-or-0 s p) v (lua-pick l arg))
-          (if (>= arg (list-count l)) (bad-argument (+ arg 1) "format" (val 0) (case c 's' "string" "number"))
-            (go (+ p 1) (+ p 1) (+ arg 1) (append-all out (padded (plussed (formatted c v (+ arg 1) digits-) (and plus (!= c 's'))) width left (and zero (not left) (!= c 's')))))))))))
-(def (plussed (s val) plus) val (if (and plus (!= (str-byte s 0) '-')) (str-join (str-text "+") s) s))
+              start i i (+ i 1) end (passes-over s i FORMAT-LETTERS) c (byte-or-0 s end) may (flags-for c)
+              flags (if may (passes-over s i may) i)
+              w (if (= (byte-or-0 s flags) '0') flags (two-at-most s flags)) point (and (= (byte-or-0 s w) '.') (case c ('c' 'p' 'q') 0 1))
+              p (if point (two-at-most s (+ w 1)) w) v (lua-pick l arg))
+          (if (>= arg (list-count l)) (wrong-argument (+ arg 1) "format" (str-text "no value"))
+            (> (- end i) LONGEST-FORMAT) (fails "invalid format (too long)")
+            (not may) (says-of "invalid conversion '" s start (+ end 1) "' to 'format'")
+            (and (= c 'q') (!= end i)) (fails "specifier '%q' cannot have modifiers")
+            (!= p end) (says-of "invalid conversion specification: '" s start (+ end 1) "'")
+            (let (left (flag s i flags '-') exact (and point (case c ('a' 'A' 'e' 'E' 'f' 'g' 'G') 0 1))
+                  t (formatted c v (+ arg 1) (if point (whole-in s (+ w 1) p) -1) (flag s i flags '#') (!= end i))
+                  t (if (= (byte-or-0 t 0) '-') t (flag s i flags '+') (str-join (letter '+') t) (flag s i flags ' ') (str-join (letter ' ') t) t))
+              (go (+ end 1) (+ end 1) (+ arg 1)
+                (append-all out (padded t (whole-in s flags w) left (and (flag s i flags '0') (not left) (not exact) (digit? (byte-or-0 t (front-of t))))))))))))))
 (def (byte-or-0 (s val) i) (if (< i (str-len s)) (str-byte s i) 0))
 (def (flag (s val) from to c) (rec go (i from) (if (>= i to) 0 (= (str-byte s i) c) 1 (go (+ i 1)))))
 (def (number-end (s val) i) (if (digit? (byte-or-0 s i)) (number-end s (+ i 1)) i))
 (def (whole-in (s val) from to) (rec go (i from n 0) (if (< i to) (go (+ i 1) (+ (* n 10) (- (str-byte s i) '0'))) n)))
-(closed (formatted c (v val) arg p) val
+;; A whole number with its sign or 0x in front and at least P digits; nought has none if none are asked for.
+(def (whole-formatted front (t val) n p) val (str-join (str-text front) (if (and (= p 0) (= n 0)) (str-text "") (padded t p 0 1))))
+(def (unsigned-text n) val (if (>= n 0) (int-text n) (let (q (unsigned-over n 10)) (str-join (int-text q) (int-text (- n (* q 10)))))))
+;; ALT: the flag #. CHANGED: something stands between the % and the letter.
+(closed (formatted c (v val) arg p alt changed) val
   (case c
-    's' (let (s (shown v)) (if (and (>= p 0) (< p (str-len s))) (str-part s 0 p) s))
-    ('d' 'i') (let (s (int-text (need-int arg "format" v))) (if (> p 0) (padded s p 0 1) s))
-    'x' (hex-text (need-int arg "format" v) 0 (if (> p 0) p 1))
-    'X' (hex-text (need-int arg "format" v) 16 (if (> p 0) p 1))
+    's' (let (s (shown v))
+          (if (not changed) s
+            (rec has (i 0) (and (< i (str-len s)) (or (= (str-byte s i) 0) (has (+ i 1))))) (wrong-argument arg "format" (str-text "string contains zeros"))
+            (and (>= p 0) (< p (str-len s))) (str-part s 0 p) s))
+    ('d' 'i') (let (n (need-int arg "format" v) t (int-text n)) (if (< n 0) (whole-formatted "-" (str-part t 1 (- (str-len t) 1)) n p) (whole-formatted "" t n p)))
+    'u' (let (n (need-int arg "format" v)) (whole-formatted "" (unsigned-text n) n p))
+    ('x' 'X') (let (n (need-int arg "format" v)) (whole-formatted (if (not (and alt n)) "" (= c 'x') "0x" "0X") (hex-text n (if (= c 'x') 0 16) 1) n p))
+    'o' (let (n (need-int arg "format" v) t (octal-text n)) (whole-formatted "" (if (and alt n) (str-join (letter '0') t) t) (or n alt) p))
     'c' (letter (& (need-int arg "format" v) 255))
-    'f' (let (b (fresh 2048) n (fixed-text (need-number arg "format" v) (if (< p 0) 6 p) b)) (str-of b n))
-    ('g' 'G') (let (b (fresh 2048) n (short-text (need-number arg "format" v) (if (< p 0) 6 p) b)) (in-case c b n))
-    ('e' 'E') (let (b (fresh 2048) n (power-form (need-number arg "format" v) (if (< p 0) 6 p) b)) (in-case c b n))
-    ('a' 'A') (let (b (fresh 64) n (hex-float (need-number arg "format" v) b)) (in-case c b n))
-    'o' (octal-text (need-int arg "format" v))
-    'u' (int-text (need-int arg "format" v))
-    'q' (in-quotes v)
-    'p' (if (or (= v 0) (number? v) (!= (tag-of v) 0)) (str-text "(null)") (str-join (str-text "0x") (hex-text (+ 0x55550000 (* 32 (identity-of v))) 0 14)))
-    (fail (str-join (str-text "invalid conversion '%") (str-join (if c (letter c) (str-text "")) (str-text "' to 'format'"))))))
+    'f' (let (b (fresh 2048) n (fixed-text (need-number arg "format" v) (if (< p 0) 6 p) b)) (with-point b n (and alt (= p 0))))
+    ('g' 'G') (let (b (fresh 2048) n (short-text (need-number arg "format" v) (if (< p 0) 6 p) alt b)) (in-case c b n))
+    ('e' 'E') (let (b (fresh 2048) n (power-form (need-number arg "format" v) (if (< p 0) 6 p) alt b)) (in-case c b n))
+    ('a' 'A') (let (b (fresh 256) n (hex-float (need-number arg "format" v) p alt b)) (in-case c b n))
+    'q' (in-quotes arg v)
+    (if (or (= v 0) (number? v) (!= (tag-of v) 0)) (str-text "(null)") (place-text v))))
+(def (with-point b n yes) val (if (and yes (digit? (load1 (+ b n) -1))) (do (store1 (+ b n) 0 '.') (str-of b (+ n 1))) (str-of b n)))
+;; Where an object is, as far as a program can see: it moves, so this is made of its number. Short texts that are the same are one object for Lua.
+(closed (place-text (v val)) val
+  (str-join (str-text "0x") (hex-text (if (and (str? v) (<= (str-len v) SHORT-TEXT)) (+ (<< (str-len v) 40) (str-hash v)) (+ 0x55550000 (* 32 (identity-of v)))) 0 14)))
+(def SHORT-TEXT 40)
 
 (closed (in-case c b n) val
   (do (if (< c 'a') (rec go (i 0) (if (< i n) (do (let (k (load1 (+ b i) 0)) (if (u< (- k 'a') 26) (store1 (+ b i) 0 (- k 32)))) (go (+ i 1)))))) (str-of b n)))
 (closed (octal-text n) val (let (b (fresh 24)) (rec go (n n p (+ b 24)) (let (p (- p 1)) (do (store1 p 0 (+ '0' (& n 7))) (if (>> n 3) (go (>> n 3) p) (str-of p (- (+ b 24) p))))))))
 ;; like C's %.{p}e and %a
-(closed (power-form (x num) p out)
+(closed (power-form (x num) p alt out)
   (if (odd-num x) (odd-text x out)
-    (let (end (+ (fresh 2000) 2000) n (+ p 1) g (digits-of x n end)) (- (power-text g (digits-text (- end n) n 0 (- 0 p) (sign-text x out))) out))))
-(closed (hex-float (x num) out)
+    (let (end (+ (fresh 2000) 2000) n (+ p 1) g (digits-of x n end)) (- (power-text g (pointed (digits-text (- end n) n 0 (- 0 p) (sign-text x out)) (and alt (= p 0)))) out))))
+;; M: the digit in front of the point and 13 behind it. Only P are wanted: what is half a unit goes to the even one.
+(closed (hex-float (x num) p alt out)
   (if (odd-num x) (odd-text x out)
-    (let (w (& (int x) HIGHEST) e (>> w 52) m (& w (- (<< 1 52) 1)) o (sign-text x out)
-          o (do (store1 o 0 '0') (store1 o 1 'x') (store1 o 2 (if e '1' '0')) (if m (store1 o 3 '.')) (+ o 3 (!= m 0)))
-          o (rec go (o o m m) (if m (do (store1 o 0 (load1 (+ HEX 8 (>> m 48)) 0)) (go (+ o 1) (& (<< m 4) (- (<< 1 52) 1)))) o))
+    (let (w (& (int x) HIGHEST) e (>> w 52) m (+ (& w (- (<< 1 52) 1)) (<< (!= e 0) 52)) drop (if (u< p 13) (* 4 (- 13 p)) 0) unit (<< 1 drop)
+          rest (& m (- unit 1)) m (+ (- m rest) (if (and drop (or (> (* 2 rest) unit) (and (= (* 2 rest) unit) (& (>> m drop) 1)))) unit 0))
+          o (sign-text x out) low (- (<< 1 52) 1) behind (& m low)
+          o (do (store1 o 0 '0') (store1 o 1 'x') (store1 o 2 (+ '0' (>> m 52))) (pointed (+ o 3) (or behind alt (> p 0))))
+          o (rec go (o o m behind k 0) (if (or m (< k p)) (do (store1 o 0 (load1 (+ HEX 8 (>> m 48)) 0)) (go (+ o 1) (& (<< m 4) low) (+ k 1))) o))
           e (if (= w 0) 0 (= e 0) -1022 (- e 1023)) t (int-text e))
       (do (store1 o 0 'p') (store1 o 1 '+') (let (o (+ o 1 (>= e 0))) (do (copy o (+ (int t) BYTES) (str-len t)) (- (+ o (str-len t)) out)))))))
-(closed (in-quotes (v val)) val
+(closed (in-quotes arg (v val)) val
   (if (float? v) (let (x (num-of v))
-      (if (not (f= x x)) (str-text "(0/0)") (odd-num x) (str-text (if (f< x 0.0) "-1e9999" "1e9999")) (let (b (fresh 64)) (str-of b (hex-float x b)))))
+      (if (not (f= x x)) (str-text "(0/0)") (odd-num x) (str-text (if (f< x 0.0) "-1e9999" "1e9999")) (let (b (fresh 64)) (str-of b (hex-float x -1 0 b)))))
     (whole? v) (if (= (int-of v) LOWEST) (str-text "0x8000000000000000") (int-text (int-of v)))
-    (not (str? v)) (if (or (= v 0) (= (tag-of v) T-BOOL)) (shown v) (fails "value has no literal form"))
+    (not (str? v)) (if (or (= v 0) (= (tag-of v) T-BOOL)) (shown v) (wrong-argument arg "format" (str-text "value has no literal form")))
     (rec go (i 0 out (append-all (text-buffer) (letter 34)))
       (if (= i (str-len v)) (text-done (append-all out (letter 34)))
         (let (c (str-byte v i))
@@ -244,9 +307,9 @@
   (let (t (new-table) k (name-of name)) (do (raw-set (loadv ROOTS R-GLOBALS) k t) (raw-set (loadv ROOTS R-LOADED) k t) t)))
 (def (standard-made n) val (let (t (file-of n)) (do (standard-set n t) t)))
 (data (LUA-LIBRARY)
-  (R-GLOBALS ("print" lib-print ALL) ("type" lib-type) ("tostring" lib-tostring) ("tonumber" lib-tonumber) ("error" lib-error) ("assert" lib-assert ALL)
+  (R-GLOBALS ("print" lib-print ALL) ("type" lib-type ALL) ("tostring" lib-tostring ALL) ("tonumber" lib-tonumber ALL) ("error" lib-error) ("assert" lib-assert ALL)
     ("pcall" lib-pcall ALL) ("xpcall" lib-xpcall ALL) ("select" lib-select ALL) ("pairs" lib-pairs ROOT R-NEXT) ("ipairs" lib-ipairs STEP lib-next-element)
-    ("getmetatable" lib-getmetatable) ("setmetatable" lib-setmetatable) ("rawequal" lib-rawequal) ("rawlen" lib-rawlen) ("rawget" lib-rawget)
+    ("getmetatable" lib-getmetatable) ("setmetatable" lib-setmetatable) ("rawequal" lib-rawequal ALL) ("rawlen" lib-rawlen) ("rawget" lib-rawget)
     ("rawset" lib-rawset) ("collectgarbage" lib-collectgarbage) ("warn" lib-warn ALL))
   ("string" ("len" lib-len) ("sub" lib-sub) ("byte" lib-byte) ("char" lib-char ALL) ("upper" lib-upper) ("lower" lib-lower) ("rep" lib-rep)
     ("reverse" lib-reverse) ("format" lib-format ALL) ("find" lib-find) ("match" lib-match) ("gmatch" lib-gmatch STEP lib-next-match)
@@ -256,17 +319,18 @@
   ("table" ("insert" lib-insert ALL) ("remove" lib-remove) ("concat" lib-concat) ("unpack" lib-unpack) ("pack" lib-pack ALL) ("sort" lib-sort) ("move" lib-move))
   ("math" ("sqrt" lib-sqrt) ("abs" lib-abs) ("floor" lib-floor) ("ceil" lib-ceil) ("max" lib-max ALL) ("min" lib-min ALL) ("sin" lib-sin) ("cos" lib-cos)
     ("tan" lib-tan) ("asin" lib-asin) ("acos" lib-acos) ("atan" lib-atan) ("exp" lib-exp) ("log" lib-log) ("deg" lib-deg) ("rad" lib-rad)
-    ("fmod" lib-fmod) ("modf" lib-modf) ("tointeger" lib-tointeger) ("type" lib-math-type) ("ult" lib-ult) ("random" lib-random) ("randomseed" lib-randomseed))
+    ("fmod" lib-fmod) ("modf" lib-modf) ("tointeger" lib-tointeger ALL) ("type" lib-math-type ALL) ("ult" lib-ult) ("random" lib-random) ("randomseed" lib-randomseed))
   ("os" ("clock" lib-clock) ("time" lib-time) ("date" lib-date) ("exit" lib-exit) ("getenv" lib-getenv) ("remove" lib-os-remove) ("rename" lib-os-rename)
     ("tmpname" lib-tmpname) ("difftime" lib-difftime) ("setlocale" lib-setlocale) ("execute" lib-execute))
   (R-FILES ("__tostring" lib-file-text) ("__close" lib-file-shut))
   ("io" ("read" lib-io-read ALL) ("write" lib-io-write ALL) ("lines" lib-io-lines ALL-STEP lib-next-line) ("open" lib-open) ("close" lib-file-close) ("input" lib-io-input)
     ("output" lib-io-output) ("type" lib-io-type) ("flush" lib-file-flush) ("tmpfile" lib-tmpfile) ("popen" lib-popen))
   ("utf8" ("char" lib-utf8-char ALL) ("len" lib-utf8-len) ("codepoint" lib-codepoint) ("offset" lib-utf8-offset) ("codes" lib-codes))
+  ("package" ("searchpath" lib-searchpath) ("loadlib" lib-loadlib))
   ("debug" ("traceback" lib-traceback) ("getinfo" lib-getinfo) ("sethook" lib-sethook) ("getmetatable" lib-getmetatable) ("setmetatable" lib-setmetatable)))
 (data (FILE-METHODS) ("read" lib-file-read ALL) ("write" lib-file-write ALL) ("lines" lib-file-lines ALL-STEP lib-next-line) ("close" lib-file-close) ("seek" lib-file-seek)
   ("flush" lib-file-flush) ("setvbuf" lib-file-flush))
-(data (LOADERS) ("load" lib-load) ("loadfile" lib-loadfile) ("dofile" lib-dofile))
+(data (LOADERS) ("load" lib-load ALL) ("loadfile" lib-loadfile ALL) ("dofile" lib-dofile))
 (def (global name) val (raw-get (loadv ROOTS R-GLOBALS) (name-of name)))
 (closed (library)
   (let (g (new-table) loaded (new-table) m (new-table) w (new-table))
@@ -285,12 +349,15 @@
     (let (u (global "utf8") c (make-closure lib-codes 0 2))
       (store8 c 16 (make-closure lib-next-code 0 0)) (store8 c 24 (make-closure lib-next-code-lax 0 0)) (raw-set u (name-of "codes") c)
       (raw-set u (name-of "charpattern") (let (s (str-room 14)) (do (store8 s BYTES 0x5dfd2dc27f2d005b) (store8 s (+ BYTES 8) 0x2a5dbf2d805b) s))))
-    (let (p (part "package"))
+    (let (p (global "package") s (new-table))
       (raw-set p (name-of "loaded") loaded) (raw-set p (name-of "path") (str-text "./?.lua;./?/init.lua"))
-      (raw-set p (name-of "cpath") (str-text "")) (raw-set p (name-of "preload") (new-table))
+      (raw-set p (name-of "cpath") (str-text "./?.so")) (raw-set p (name-of "preload") (new-table)) (raw-set p (name-of "config") (str-text "/\n;\n?\n!\n-\n"))
+      (raw-set s (int-word 1) (closure-with lib-from-preload p)) (raw-set s (int-word 2) (closure-with lib-from-file p)) (raw-set s (int-word 3) (closure-with lib-from-library p)) (raw-set s (int-word 4) (closure-with lib-from-outer p))
+      (raw-set p (name-of "searchers") s)
       (arg-made)
       (bind-list g (LOADERS)) (lib-with g "require" lib-require p) 0)))
-(def (lib-with (t val) name f (x val)) (let (c (make-closure f 0 1)) (do (store8 c 16 x) (raw-set t (name-of name) c))))
+(def (closure-with f (x val)) val (let (c (make-closure f 0 1)) (do (store8 c 16 x) c)))
+(def (lib-with (t val) name f (x val)) (raw-set t (name-of name) (closure-with f x)))
 (def (argument-name) val (name-of (if JS "scriptArgs" "arg")))
 ;; Lua keeps argv[0] outside its list. Reserve it with a string so layout selection retains the key.
 (def (arg-made)
@@ -367,4 +434,4 @@
       (rec go (i 0) (if (< i n) (let (a (c-text (load8 (+ sp 16 (* 8 (+ at i))) 0))) (list-put l i a) (at-set (list-of t) (+ i 1 JS) a) (go (+ i 1)))))
       (let (r (catch run l))
         (if (= r TRUE) 0
-          (do (write-text 2 (str-join (str-text (if JS "js: " "lua: ")) (str-join (shown (unwound 0 (lua-pick r 1))) (str-text "\n")))) 1))))))
+          (do (write-text 2 (str-join (str-text (if JS "js: " "lua: ")) (str-join (shown (unwound 0 (lua-pick r 1) (val 0))) (str-text "\n")))) 1))))))

@@ -264,12 +264,12 @@
 ;; COROUTINES (lua/threads.qc). All their blocks, the one that is running, those that nobody needs any more, and how many are in use.
 (room THREADS 8) (room THREAD 8) (room FREE-THREADS 8) (room THREAD-COUNT 8)
 ;; A block: the next one, the catch to go on from, the end and the start of its values, who resumed it or the next free one, its state, whether this collection
-;; has seen it, and three values: its object, what is to be closed, its function; then whether it has run since the last collection. Its stack of values begins behind them.
-(def T-NEXT 0) (def T-RECORD 8) (def T-TOP 16) (def T-BOTTOM 24) (def T-RESUMER 32) (def T-STATE 40) (def T-SEEN 48) (def T-OBJECT 56) (def T-OPEN 64) (def T-FUNCTION 72) (def T-RAN 80)
+;; has seen it, and three values: its object, what is to be closed, its function; then whether it has run since the last collection, and the catch around its function. Its stack of values begins behind them.
+(def T-NEXT 0) (def T-RECORD 8) (def T-TOP 16) (def T-BOTTOM 24) (def T-RESUMER 32) (def T-STATE 40) (def T-SEEN 48) (def T-OBJECT 56) (def T-OPEN 64) (def T-FUNCTION 72) (def T-RAN 80) (def T-ENTRY 88)
 (def THREAD-VALUES 96)
 (def THREAD-BYTES (<< 1 24))   ; of each stack
 (room MAIN-THREAD THREAD-VALUES)
-(def SUSPENDED 1) (def RUNNING 2) (def NORMAL 3)
+(def SUSPENDED 1) (def RUNNING 2) (def NORMAL 3) (def FAILED 4)
 (def (block-free b)
   (do (store8 b T-STATE 0) (store8 THREAD-COUNT 0 (- (load8 THREAD-COUNT 0) 1)) (store8 b T-RESUMER (load8 FREE-THREADS 0)) (store8 FREE-THREADS 0 b)))
 ;; One that waits is needed as long as somebody has its object: what lies on its stack may lead to the next. Objects are scanned up to END.
@@ -277,7 +277,7 @@
   (rec go (c (load8 THREADS 0) more 0 end end)
     (if c
       (let (state (load8 c T-STATE))
-        (if (or (= state 0) (load8 c T-SEEN) (and (= state SUSPENDED) (& (load8 (load8 c T-OBJECT) 0) 1))) (go (load8 c T-NEXT) more end)
+        (if (or (= state 0) (load8 c T-SEEN) (and (or (= state SUSPENDED) (= state FAILED)) (& (load8 (load8 c T-OBJECT) 0) 1))) (go (load8 c T-NEXT) more end)
           (do
             (store8 c T-SEEN 1) (updated-range (+ c T-OBJECT) (+ c T-FUNCTION 8))
             (if (!= c (load8 THREAD 0)) (updated-range (load8 c T-BOTTOM) (load8 c T-TOP)))

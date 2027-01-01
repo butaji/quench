@@ -108,3 +108,37 @@ do
   check("a,,b", ",", "a,b", 1, 1)
   check("a.b", ".", "", 3)
 end
+-- What the test suite of Lua 5.4.6 found.
+do
+  local function said(f, ...) local r = table.pack(pcall(f, ...)) for i = 1, r.n do r[i] = tostring(r[i]):gsub("^[%w./]*:%d+: ", "") end print(table.concat(r, "\t")) end
+  said(tonumber) said(tostring) said(type) said(math.type) said(rawequal, 1) said(pcall) said(xpcall, print) said(assert) said(math.max)
+  said(math.random, 1, 2, 3) said(rawlen, 5) said(load) said(load, "return 1", "n", "b") said(load, "\27Lua", "n", "t") said(load, "x=[=") said(load, "\1")
+  said(load, function() error("boo", 0) end) said(load("return x", "n", "t", {x = 7}))
+  said(table.insert, {}, 1, 2, 3) said(table.unpack, setmetatable({}, {__len = function() return 1.5 end})) said(utf8.codes, "\x80")
+  said(string.format, "%0123d", 1) said(string.format, "%.20s|%5s|%-5d|%+.3d|%#x|%q", "abc", "d", 3, 4, 255, 0.1) said(string.format, "%q", {})
+  said(string.format, "%.3a|%5.1f|%#.0f|%i", 1, 2.25, 3, 4)
+  said(setmetatable({}, {__name = "My", __index = error})) said(math.floor, setmetatable({}, {__name = "My"}))
+  print(tonumber("  +1Z ", 36), tonumber("+ 1", 10), ("a\0b"):find("%z"), ("a\0b"):gsub("%Z", "."))
+  print(utf8.offset("alo", 0), utf8.offset("", 0), (string.gsub("abc", "%w", {b = false, c = "x"})), string.gsub("abc", "^b", "x"))
+  print(string.pack("i9", -2):byte(1, -1)) print(string.pack(">I9", -2):byte(1, -1)) print(string.unpack("i16", string.pack("i16", -7)))
+  said(string.unpack, "<I9", ("\xff"):rep(9)) said(string.packsize, "c99999999999999999999") said(string.packsize, ("c268435456"):rep(8))
+  print((-10) ^ 10000, (-10) ^ -10001, 2 ^ -1074, 10 ^ -320 > 0, (-2) ^ 1025, (-1 / 0) ^ 3, (-8) ^ (1 / 3) ~= (-8) ^ (1 / 3))
+  print(table.remove({[0] = "ban"}), table.remove({}, 0), table.remove({1, 2}, 3))
+  said(function() local t = {} for i = 1, 3, {} do t[i] = i end end)
+  for _, v in ipairs{1, 2} do local t = {} for i = 1, v + 2 do t[i] = v end print(#t, t[1], t[v + 2]) end
+  print(xpcall(error, function(m) if m == "a" then error("b", 0) end return m, 2 end, "a")) print(xpcall(error, function(m) error(m, 0) end, "a"))
+end
+-- Coroutines close what is theirs in themselves, after an error too, and handlers come first.
+do
+  local function later(f) return setmetatable({}, {__close = f}) end
+  local co co = coroutine.create(function()
+    local x <close> = later(function(_, e) print("x", e, coroutine.running() == co, pcall(coroutine.close, co)) end) coroutine.yield(1) end)
+  print(coroutine.resume(co)) print(coroutine.close(co)) print(coroutine.status(co), coroutine.close(co))
+  co = coroutine.create(function()
+    local x <close> = later(function(_, e) print("x", e) error("second", 0) end)
+    local y <close> = later(function(_, e) print("y", e) coroutine.yield() end) error("first", 0) end)
+  print(coroutine.resume(co)) print(coroutine.status(co), coroutine.resume(co)) print(coroutine.close(co)) print(coroutine.close(co))
+  co = coroutine.create(function() pcall(function() local x <close> = later(function(_, e) print("in", e) end) coroutine.yield(5) end) print("never") end)
+  print(coroutine.resume(co)) print(coroutine.close(co))
+  print(xpcall(function() local x <close> = later(function(_, e) print("c", e) error("e2", 0) end) error("e1", 0) end, function(m) print("h", m) return "H" .. m end))
+end

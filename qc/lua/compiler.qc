@@ -531,14 +531,16 @@
 (def (at-rest) (do (collect 0) (store8 HEAP 8 (allocation-end))))
 (def (each-object f)
   (let (end (load8 HEAP 64)) (rec go (p (load8 HEAP 56)) (if (< p end) (let (next (+ p (size-of (val p)))) (do (call f p) (go next)))))))
-;; A function of the library that stands under a name which nobody asks its table for isn't there: so nothing leads to it.
+;; A function of the library that stands under a name which nobody asks its table for isn't there: so nothing leads to it. Nor is one in a list that nobody asks for.
+(def (of-library? (f val)) (and (is-function (kind-of f)) (< (number-of f) (load8 FIRST-LUA 0))))
 (closed (asked-only p)
   (if (table? (val p))
-    (let (t (val p) l (layout-of t) m (table-id t))
+    (let (t (val p) l (layout-of t) m (table-id t) list (list-of t))
+      (if (not (some? (fact-of-both m IDENTITY))) (rec go (i (count-of t)) (if (> i 0) (do (if (of-library? (at list i)) (at-set list i (val 0))) (go (- i 1))))))
       (rec go (i 0)
         (if (< i (keys-count l))
           (let (f (nth-slot t i))
-            (if (and (is-function (kind-of f)) (< (number-of f) (load8 FIRST-LUA 0)) (not (asked-for? m (int (named (at (keys-of l) i)))))) (nth-slot-set t i (val 0)))
+            (if (and (of-library? f) (not (asked-for? m (int (named (at (keys-of l) i)))))) (nth-slot-set t i (val 0)))
             (go (+ i 1))))))))
 ;; Object p says of its words what mix wants to know; those up to END never change.
 (def (in-stone p next end)

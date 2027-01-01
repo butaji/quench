@@ -9,7 +9,7 @@
       ((when (starts c QUOTE)) (quoted-text c))
       ((when (starts c OTHER))
         (or ((when (number-behind? c)) (number-word))
-            ((when (long? c)) (long-text))
+            ((when (brackets? c)) (long-text))
             ((sign-from c))))
       ((no-word))))
 (letters (number-word) (number-seen (number-letters (or ((when (hex?)) 'p') ('e')))))

@@ -23,7 +23,7 @@
 (room GIVEN-UP 8)         ; the program can ask for any name, since it goes through a table or loads texts
 (room NEEDED-BLOCKS 8)
 (def (need-block key) (store8 NEEDED-BLOCKS 0 (| (load8 NEEDED-BLOCKS 0) (- 0 key))))
-(def (any-name? f) (case f (lib-next lib-pairs lib-load lib-loadfile lib-dofile lib-require) (store8 GIVEN-UP 0 1) 0))
+(def (any-name? f) (case f (lib-next lib-pairs lib-load lib-loadfile lib-dofile lib-require lib-from-preload lib-from-file) (store8 GIVEN-UP 0 1) 0))
 (def (fact-at i) (+ KNOWN (* 56 i)))
 (rare (fact-of-both a b) (asked (fact-place a b)))
 (closed (asked p)
@@ -261,7 +261,7 @@
         (let (r (row-at (fn-rows (fn n)) i) k (- r ROW) op (row-op r))
           (if (and (= (row-op k) O-CONST) (or (and (>= op lua-eq) (<= op lua-le)) (= op lua-band)) (or (= (row-a r) (row-d k)) (= (row-b r) (row-d k))))
             (store8 (own 8) 0 (row-constant (fn n) (- i 1)))
-            (= op lua-for-first)
+            (or (= op lua-for-first) (= op lua-fill))
               (let (at (last-put (fn n) (row-a r) r))
                 (if (and at (= (row-op at) O-CONST)) (store8 (own 8) 0 (load8 (+ (fn-constants (fn n)) (* 8 (pool-place at))) 0)))))
           (go n (+ i 1))))))
@@ -1308,7 +1308,7 @@
       lua-cell (do (join! p 1 BELOW-TAG (| K-VALS (<< (int pc) 8))) (join-value! (word-in (| K-VALS (<< (int pc) 8)) 8) x))
       (if (u< (- g lua-one-0) (* 2 CALL-LIST)) (call-seen p t i (>> (- g lua-one-0) 1) (& (- g lua-one-0) 1) (seen-what x))
         ;; Mix finds out itself what comes out of it.
-        (do (join! (fact-place (int pc) GIVES) 0 0 NIL) (if (= g lua-for-first) (value-joined join-exact! (fact-place (int pc) COVER) (argument t i 0))) (let (n (min (arity r) (fn-params (fn g))))
+        (do (join! (fact-place (int pc) GIVES) 0 0 NIL) (if (or (= g lua-for-first) (= g lua-fill)) (value-joined join-exact! (fact-place (int pc) COVER) (argument t i 0))) (let (n (min (arity r) (fn-params (fn g))))
           ;; what an operator gets goes on to a method only, or into the list of the rest
           (if (or (= g lua-each) (= g lua-rest) (= g lua-open-var) (not (methods-known?)))
             (rec go (k 0) (if (< k n) (do (got-away (argument t i k)) (go (+ k 1)))))))))))))
@@ -1419,7 +1419,7 @@
     (lib-pcall lib-xpcall lib-gsub lib-concat lib-create lib-resume lib-yield lib-wrap lib-wrapped lib-close) (+ KEEPS ACTS)
     (lib-insert lib-remove lib-sort lib-move) (+ HANDS 4 ACTS)
     (lib-pack lib-date lib-getinfo) (+ KEEPS 8)
-    (0 lib-rawset lib-time lib-load lib-loadfile lib-dofile lib-require) (+ HANDS 8 ACTS)
+    (0 lib-rawset lib-time lib-load lib-loadfile lib-dofile lib-require lib-from-preload lib-from-file) (+ HANDS 8 ACTS)
     (lib-open lib-tmpfile lib-popen lib-io-input lib-io-output lib-io-read lib-io-write lib-io-lines lib-next-line lib-file-read lib-file-write lib-file-lines lib-file-close lib-file-shut lib-file-flush lib-file-seek) (+ KEEPS 16 ACTS)
     (if JS (case f js-protect (+ KEEPS ACTS) (js-call js-apply) (+ HANDS 8 ACTS) js-object (+ HANDS 8) (js-new-regexp js-pattern js-re-exec js-re-test js-str-match js-str-replace js-str-search) (+ KEEPS HANDS 8 ACTS) (js-new-array js-push js-pop js-shift js-sort) (+ HANDS 4 ACTS)
              ;; What these get is read from lists that the run follows, and so is what was in them.
@@ -1955,7 +1955,7 @@
                      (or (and (= (load8 at 0) 0) (= who 0))
                          (and (>= cal (load8 FIRST-LUA 0)) (< cal (made)) (arr-only? cal))))
                  (or (u< (- g lua-add) (+ (- lua-le lua-add) 1))
-                     (case g (lua-not lua-len lua-concat lua-table lua-closure lua-cell lua-for-first lua-for-last lua-for-next lua-mark lua-free lua-floor lua-floor-back lua-nothing lua-first lua-pick lua-rest lua-list) 1 0)) 1
+                     (case g (lua-not lua-len lua-concat lua-table lua-closure lua-cell lua-for-first lua-fill lua-for-last lua-for-next lua-mark lua-free lua-floor lua-floor-back lua-nothing lua-first lua-pick lua-rest lua-list) 1 0)) 1
                  0)
                (go (+ i 1))))))))
 (closed (array-only-calls)
