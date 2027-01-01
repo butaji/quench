@@ -6,30 +6,32 @@ import random
 # in eight consecutive matrices. No prior timings influence these settings.
 BANDS = ("LLL", "HHL", "LHH", "HLH", "LLH", "LHL", "HHH", "HLL")
 
+# Axis, low range, high range. Draw order is part of the seeded corpus.
+RANGES = {
+    'records': (0, (3, 23), (600, 1400)),
+    'nodes': (1, (32, 256), (164000, 320000)),
+    'retained': (1, (3, 24), (128, 1024)),
+    'burst': (1, (1, 2), (3, 9)),
+    'interval': (1, (64, 256), (8, 48)),
+    'ticks': (2, (1, 4), (48, 160)),
+}
+
 
 def profile(seed, band="auto"):
+    default = BANDS[seed % len(BANDS)]
     if band == "auto":
-        band = BANDS[seed % len(BANDS)]
+        band = default
     if band not in BANDS:
         raise ValueError("unknown pressure band")
-    default = BANDS[seed % len(BANDS)]
     r = random.Random(f"apps-v2/profile/{seed}")
-
-    def draw(axis, name, low, high):
-        # Keep every unrelated choice fixed when varying one resource.
+    draws = {}
+    for name, (axis, low, high) in RANGES.items():
+        # Always consume the original draw so switching one axis leaves the rest unchanged.
         bounds = {"L": low, "H": high}
-        value = r.randint(*bounds[default[axis]])
-        if default[axis] == band[axis]:
-            return value
-        return random.Random(f"apps-v2/{name}/{seed}").randint(*bounds[band[axis]])
-
-    return dict(band=band,
-                records=draw(0, "records", (3, 23), (600, 1400)),
-                nodes=draw(1, "nodes", (32, 256), (164000, 320000)),
-                retained=draw(1, "retained", (3, 24), (128, 1024)),
-                burst=draw(1, "burst", (1, 2), (3, 9)),
-                interval=draw(1, "interval", (64, 256), (8, 48)),
-                ticks=draw(2, "ticks", (1, 4), (48, 160)),
+        draws[name] = r.randint(*bounds[default[axis]])
+        if default[axis] != band[axis]:
+            draws[name] = random.Random(f"apps-v2/{name}/{seed}").randint(*bounds[band[axis]])
+    return dict(band=band, **draws,
                 step=r.randrange(3, 1024, 2), factor=r.randrange(3, 256, 2),
                 distribution=r.choice(("uniform", "clustered", "skewed")),
                 placement=r.choice(("before-stages", "after-stages", "after-app")),

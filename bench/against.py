@@ -2,7 +2,6 @@
 """Compare seeded Lua programs under Quench AOT and Clang on Quench’s LLVM IR."""
 
 import argparse
-import hashlib
 import json
 import os
 import platform
@@ -82,21 +81,25 @@ def run(*cmd, want=None, probe=False):
     return out
 
 
+def clang_steps(clang, ir, image):
+    # Optimize the module once. Both ordinary runs and resumable fixes then
+    # generate machine code from that bitcode without repeating the IR passes.
+    bc = ir.with_suffix(".bc")
+    return {"optimize": (clang, *FLAGS, "-emit-llvm", "-c", ir, "-o", bc),
+            "link": (clang, *FLAGS, "-Xclang", "-disable-llvm-passes", bc, "-lm", "-o", image)}
+
+
 def link(args, ir, image):
     global deadline
-    if args.staged:
-        # Same optimization and machine-code settings. Run the IR pipeline
-        # exactly once and hand optimized bitcode to Clang for code generation.
-        deadline = time.monotonic() + 58
-        bitcode = ir.with_suffix(".bc")
-        instant.event(args, ir.parent.name, "optimize", ir_bytes=ir.stat().st_size)
-        run(args.clang, *FLAGS, "-emit-llvm", "-c", ir, "-o", bitcode)
-        deadline = time.monotonic() + 58
-        instant.event(args, ir.parent.name, "link")
-        run(args.clang, *FLAGS, "-Xclang", "-disable-llvm-passes", bitcode, "-lm", "-o", image)
-        deadline = time.monotonic() + 58
-    else:
+    if not args.staged:
         run(args.clang, *FLAGS, ir, "-lm", "-o", image)
+        return
+    for stage, command in clang_steps(args.clang, ir, image).items():
+        deadline = time.monotonic() + instant.STAGE_SECONDS
+        details = {"ir_bytes": ir.stat().st_size} if stage == "optimize" else {}
+        instant.event(args, ir.parent.name, stage, **details)
+        run(*command)
+    deadline = time.monotonic() + instant.STAGE_SECONDS
 
 
 def build(args, case, source):
@@ -109,7 +112,7 @@ def build(args, case, source):
         run(args.before, "aot", source, images["before"])
     ir = case / "program.ll"
     if args.staged:
-        deadline = time.monotonic() + 52
+        deadline = time.monotonic() + instant.BUILD_SECONDS
     instant.event(args, case.name, "llvm")
     run(args.printer, "aot-llvm", source, ir)
     link(args, ir, images["clang"])
@@ -180,6 +183,18 @@ def mad(xs):
     return statistics.median(abs(x - mid) for x in xs)
 
 
+def meets(native, llvm):
+    return WIN_NUM * native <= WIN_DEN * llvm
+
+
+def supported(count, total):
+    return total >= 5 and count * 5 >= total * 4
+
+
+def unmet(metrics):
+    return [name for name in TARGETS if metrics.get(name, {}).get("status") != "pass"]
+
+
 def assess(samples, rounds):
     metrics = {}
     for metric, target in TARGETS.items():
@@ -187,7 +202,6 @@ def assess(samples, rounds):
         values = {}
         for name in ("aot", "clang"):
             rows = samples[name]
-            starts = [row["startup_ns"] for row in rows]
             if metric == "throughput":
                 baseline = [row.get("setup_ns", row["startup_ns"]) for row in rows]
                 xs = [row["full_ns"] - b for row, b in zip(rows, baseline)]
@@ -198,50 +212,30 @@ def assess(samples, rounds):
             elif metric == "memory":
                 xs = [row["peak_kib"] for row in rows]
             else:
-                xs = starts
+                xs = [row["startup_ns"] for row in rows]
             if min(xs) <= 0 and name not in noise:
                 noise.append(name)
             values[name] = xs
-        a, b = values.values()
         result = dict(target=target, status="unmeasurable", ratio=None, noisy=noise,
                       outright="unmeasurable", pairs_won=0, pairs_lost=0)
         metrics[metric] = result
         if noise:
             continue
-        if metric == "throughput":
-            a, b = b, a
-        ratio = statistics.median(a) / statistics.median(b)
-        def meets(native, llvm):
-            # Compare raw costs in all three cases. Equality at 11:10 counts.
-            return WIN_NUM * native <= WIN_DEN * llvm
-        def supported(count):
-            return len(a) >= 5 and count * 5 >= len(a) * 4
-        # Lower elapsed time or peak memory wins. A tie counts for neither side.
         native, llvm = values.values()
+        n = len(native)
+        a, b = map(statistics.median, (native, llvm))
+        # Compare raw costs for all metrics. Only reporting inverts work time.
         won = sum(x < y for x, y in zip(native, llvm))
         lost = sum(x > y for x, y in zip(native, llvm))
-        comparison = "inconclusive"
-        if statistics.median(native) < statistics.median(llvm) and supported(won):
-            comparison = "win"
-        elif statistics.median(native) > statistics.median(llvm) and supported(lost):
-            comparison = "loss"
-        elif ratio == 1 and supported(len(a) - won - lost):
-            comparison = "tie"
-        result.update(outright=comparison, pairs_won=won, pairs_lost=lost)
         wins = sum(meets(x, y) for x, y in zip(native, llvm))
-        enough = meets(statistics.median(native), statistics.median(llvm))
-        status = "miss" if not enough else "pass" if supported(wins) else "inconclusive"
-        result.update(status=status, ratio=ratio, pairs_met=wins)
-        for name, xs in values.items():
-            mid = statistics.median(xs)
-            result[name] = rounds * 1e9 / mid if metric == "throughput" else mid
+        comparison = "win" if a < b else "loss" if a > b else "tie"
+        count = {"win": won, "loss": lost, "tie": n - won - lost}[comparison]
+        status = "miss" if not meets(a, b) else "pass" if supported(wins, n) else "inconclusive"
+        speed = metric == "throughput"
+        result.update(outright=comparison if supported(count, n) else "inconclusive",
+                      pairs_won=won, pairs_lost=lost, status=status, ratio=b / a if speed else a / b,
+                      pairs_met=wins, aot=rounds * 1e9 / a if speed else a, clang=rounds * 1e9 / b if speed else b)
     return metrics
-
-
-def discard_build(case, images):
-    # Only paths produced by this invocation in its newly reserved directory.
-    for path in [*images.values(), case / "program.ll", case / "program.bc", case / "aot.blocks"]:
-        path.unlink(missing_ok=True)
 
 
 def compare(args, seed, case, cpu):
@@ -254,22 +248,21 @@ def compare(args, seed, case, cpu):
             run(image, want=want)
         print(f"{case} {len(want.splitlines())} signed divmod pairs agree with Python")
         return True
-    config = (seed, args.suite, args.size, args.complexity, args.generator, args.pressure)
-    rounds = args.rounds or lua_programs.recommended_rounds(*config)
-    meta = dict(lua_programs.coverage(*config), seed=seed, rounds=rounds, win_factor=WIN,
+    spec = lua_programs.coverage(seed, args.suite, args.size, args.complexity, args.generator, args.pressure)
+    rounds = args.rounds or lua_programs.rounds_for(spec)
+    meta = dict(spec, seed=seed, rounds=rounds, win_factor=WIN,
                 oracle=args.lua or "Quench --no-jit",
                 clang=args.version, host=platform.platform(), cpu=cpu, flags=FLAGS, staged=args.staged)
-    text = lua_programs.program(*config)
+    text = lua_programs.render(seed, spec)
     source.write_text(text)
     if args.generator == "v2":
         import lua_grammar
         meta["grammar"] = lua_grammar.coverage(text)
         meta["throughput_baseline"] = "setup_ns"
-    meta["sha256"] = {label: hashlib.sha256(path.read_bytes()).hexdigest()
-                      for label, path in (("source", source), ("quench", args.quench), ("printer", args.printer))}
+    meta["sha256"] = dict(source=instant.digest(source), **instant.driver_hashes(args))
     if args.instant and any(meta["sha256"][k] != value for k, value in args.driver_sha.items()):
         raise RuntimeError("compiler drivers changed during the search")
-    (case / "case.json").write_text(json.dumps(meta, indent=2) + "\n")
+    instant.save(case / "case.json", meta)
     instant.event(args, seed, "generated", size=meta["size"], complexity=meta["complexity"],
                   band=meta.get("pressure", {}).get("band"))
     images = build(args, case, source)
@@ -279,7 +272,7 @@ def compare(args, seed, case, cpu):
     elapsed = time.monotonic() - started
     if samples is None:
         if args.compact:
-            discard_build(case, images)
+            instant.cleanup(case)
         print(f"{case} verified in {elapsed:.2f}s", flush=True)
         return True
     metrics = assess(samples, rounds)
@@ -288,20 +281,20 @@ def compare(args, seed, case, cpu):
     if (args.rounds is None and metrics["throughput"]["status"] == "unmeasurable"
             and deadline - time.monotonic() > 5 * (elapsed - built) + 2):
         calibration = dict(meta, samples=samples, metrics=metrics)
-        (case / "calibration.json").write_text(json.dumps(calibration, indent=2) + "\n")
+        instant.save(case / "calibration.json", calibration)
         rounds *= 4
         print(f"{case} retrying noisy throughput at {rounds} trips", flush=True)
         meta["rounds"] = rounds
-        (case / "case.json").write_text(json.dumps(meta, indent=2) + "\n")
+        instant.save(case / "case.json", meta)
         replay = case / "replay.txt"
         replay.write_text(f"{replay.read_text().strip()} --rounds {rounds}\n")
         samples = measure(args, images, source, rounds)
         metrics = assess(samples, rounds)
         elapsed = time.monotonic() - started
-    misses = [name for name, m in metrics.items() if m["status"] != "pass"]
+    misses = unmet(metrics)
     report = dict(meta, passed=not misses, misses=misses, metrics=metrics, samples=samples,
                   build_seconds=built, elapsed_seconds=elapsed)
-    (case / "times.json").write_text(json.dumps(report, indent=2) + "\n")
+    instant.save(case / "times.json", report)
     results = []
     for name, m in metrics.items():
         ratio = f'{m["ratio"]:.3f}x' if m["ratio"] is not None else ",".join(m["noisy"])
@@ -310,7 +303,7 @@ def compare(args, seed, case, cpu):
     if args.code or (misses and not args.instant):
         diagnose(case, images, args.code)
     elif not misses and args.compact:
-        discard_build(case, images)
+        instant.cleanup(case)
     return not misses
 
 
@@ -349,9 +342,7 @@ def save_matrix(path, rows):
             counts.append(f"{len(hits)}/{len(targets)} {kind}")
         coverage = [f"Source coverage across {len(evidence)} generated files — " + ", ".join(counts) + ".", "",
                     "These counts include sources with build errors. Bands describe launch, heap and CPU pressure.", ""]
-    temp = path.with_suffix(".tmp")
-    temp.write_text(json.dumps(report, indent=2) + "\n")
-    temp.replace(path)
+    instant.save(path, report)
     table = ["# Lua apps · Quench AOT / LLVM", "", *coverage,
              f"{WIN}× wins on all three metrics — {report['status']['pass']} of {len(measured)} measured cases.", "",
              f"{WIN}× wins by metric — " + ", ".join(f"{k} {v}" for k, v in passes.items()), "",
@@ -422,7 +413,7 @@ def matrix(args, pool, cores):
         except (ValueError, KeyError, TypeError) as error:
             raise RuntimeError(f"{args.retry} is not a matrix report") from error
     else:
-        selected = range(args.seed, args.seed + len(lua_programs.LEVELS)**2)
+        selected = range(args.seed, args.seed + lua_programs.MATRIX_SIZE)
     if not selected:
         print("No unpassed cases in this matrix.")
         return 0
@@ -451,7 +442,7 @@ def matrix(args, pool, cores):
                 job = argparse.Namespace(**vars(args))
                 job.rounds = saved_rounds[seed]
                 job.command = [*getattr(args, "command", []), "--rounds", str(job.rounds)]
-            future = pool.submit(stream, job, [seed], cpu, time.monotonic() + 52)
+            future = pool.submit(stream, job, [seed], cpu, time.monotonic() + instant.BUILD_SECONDS)
             pending[future] = (seed, cpu)
     for cpu in cores:
         submit(cpu)
@@ -492,7 +483,7 @@ def main():
     parser.add_argument("--pressure", choices=("auto", *lua_pressure.BANDS), default="auto",
                         help="launch, heap, CPU pressure in that order, e.g. HLL")
     parser.add_argument("--suite", choices=("legacy", "mixed", "lua54", "stress", "apps"))
-    parser.add_argument("--size", choices=("auto", "small", "medium", "large", "huge", *lua_programs.LEVELS), default="auto")
+    parser.add_argument("--size", choices=("auto", *lua_programs.SIZES, *lua_programs.LEVELS), default="auto")
     parser.add_argument("--complexity", choices=("auto", "simple", "complex", *lua_programs.LEVELS), default="auto")
     parser.add_argument("--compact", action="store_true", help="discard passing builds (automatic in continuous mode)")
     parser.add_argument("--continuous", action="store_true", help="repeat bounded batches until interrupted or a check fails")
@@ -523,7 +514,7 @@ def main():
     if args.matrix:
         if args.edges or args.count is not None or (args.size, args.complexity) != ("auto", "auto"):
             parser.error("--matrix selects all sizes and complexities, omit --count, --edges, --size and --complexity")
-        args.count = len(levels)**2
+        args.count = lua_programs.MATRIX_SIZE
     if args.matrix or args.size in levels or args.complexity in levels or args.generator == "v2" or args.pressure != "auto":
         if args.suite not in (None, "apps"):
             parser.error("--matrix and XS through XXXL require --suite apps")
@@ -590,7 +581,7 @@ def main():
                 return 130
             args.seed += args.count
     started = time.monotonic()
-    deadline = started + 52
+    deadline = started + instant.BUILD_SECONDS
     if (args.instant or args.suite in ("apps", "lua54")) and run(args.lua, "-e", "print(_VERSION)").strip() != b"Lua 5.4":
         parser.error("use --lua PATH with a Lua 5.4 interpreter")
     args.version = run(args.clang, "--version").decode().splitlines()[0]
@@ -619,7 +610,7 @@ def main():
     summary = [result(case) for case in cases]
     if cases:
         path = cases[0] / "batch.json"
-        path.write_text(json.dumps(dict(requested=len(seeds), cases=summary), indent=2) + "\n")
+        instant.save(path, dict(requested=len(seeds), cases=summary))
         print(f"Batch report {path}", flush=True)
     misses = sum(row["status"] == "miss" for row in summary)
     print(f"{count}/{len(seeds)} completed, {misses} missed targets, {len(seeds)-count} failed or unfinished"
