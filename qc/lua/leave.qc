@@ -103,7 +103,7 @@
 (closed (leave-way t g asked)
   (let (u (row-act t) n (load8 LIVE-FN 0))
     (if (or (not (or (< g 0) (>= (leaves? g) (max asked 1)))) (and (or (= g arith) (= g less)) (mixed-here? t u g)) (and (= g js-add-str) (str-here? t)) (not u) (not (leavable? u 0)) (left-before? n (bound-to u) (pointer (lo (value-of u 0))) (max g 0) (value-of t 0))) 0
-      (if asked 1 (let (work (load8 WORK 0) many (left-at u 0) d (fresh-register VAL) args (space 16))
+      (if asked 1 (let (work (load8 WORK 0) many (left-at u 0) d (fresh-register VAL 7) args (space 16))
         (store8 args 0 (written-as (int-const (- many 1)) INT)) (store8 args 8 (written-as (int-const (| (<< (left-for (bound-to u) (pointer (lo (value-of u 0))) g) 40) (if n (| n (<< (newest n) 16)) 0))) INT))
         (put 9 d leave-code 2) (put-args args 2)
         (store8 WORK 0 work)

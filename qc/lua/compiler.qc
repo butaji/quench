@@ -344,7 +344,7 @@
                 (do (narrow v 1 BELOW-TAG) (being! v K-VALS)
                     (if (not (as-at-door?)) v
                       (small? (val uv)) (do (remember v 8 39 (const uv VAL)) v)
-                      (let (t (fresh-register VAL)) (do (put-memory 39 t v 8) (caught-table t uv) (remember v 8 39 t) v)))))
+                      (let (t (fresh-register VAL 1)) (do (put-memory 39 t v 8) (caught-table t uv) (remember v 8 39 t) v)))))
             (and (= (user-globals f) off) (= (load8 ANY-GLOBALS 0) 0)) (do (table-caught v) v)
             -1))))))
 (def (note-callee v k id)

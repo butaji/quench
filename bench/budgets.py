@@ -1,4 +1,5 @@
 """Check the two Jones projections. Each record describes one printed body."""
+from collections import Counter
 from pathlib import Path
 import platform
 import re
@@ -198,6 +199,8 @@ def check(name, data, definitions=None):
 # One event at a boundary the compiler already visits. A fact walk has
 # no output rows. A reached block may have been printed in an earlier build.
 EVENT = struct.Struct("<5Q")
+NONE = 65535    # no operation made the value: event 11 says WHY it is unknown, as fresh-register in qc/mix/mix.qc has them
+WHY = ("", "memory", "form", "test", "join", "system", "loop", "call", "caller", "kept word")
 PHASE = ("", "initial", "open", "bind", "facts", "print", "reach")
 
 
@@ -208,7 +211,13 @@ def costs(path, missing):
     groups = {}
     layout = None
     pending = None
+    asked = Counter()
     for kind, n, a, b, c in EVENT.iter_unpack(data):
+        if kind == 11:
+            if n == NONE and not 0 < b < len(WHY):
+                raise ValueError(f"{path} an open question names no missing fact")
+            asked[WHY[b] if n == NONE else "memory" if a or n in (16, 17, 18, 19, 39, 64, 65) else "operation"] += 1
+            continue
         # visit-now immediately consumes the block it asked MAKE to emit.
         # Temporary function numbers may change. Compare all three costs.
         if kind == 9:
@@ -235,6 +244,7 @@ def costs(path, missing):
         groups.setdefault(PHASE[kind], []).append((a, b, c, n))
     if len(groups.get("compact", ())) != (layout[2] if layout else 0):
         raise ValueError(f"{path} incomplete compact layouts")
+    print(path.stem, "open questions lack", *(f"{why}={n}" for why, n in asked.most_common()))
     if layout is not None:
         scanner, blocks, compact, methods = layout
         if "reach" not in groups:
