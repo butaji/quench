@@ -37,7 +37,8 @@
 (def K-WITHIN (+ K-ARRAY PART))   ; a list that was made with its table and lies in it, behind the slots
 ;; What lies in a table has in place of `first` how many words it is from the table's start.
 (def (lies-in-table? h) (& h PART))
-(def (object-word? (v val)) (u< (- (int v) 1) LOW-48))
+;; Of 1 to 2^48 - 1 only the sum with AT-HAND is above it, a word that each processor keeps in a register.
+(def (object-word? (v val)) (u< AT-HAND (+ (int v) AT-HAND)))
 (def (raw-kind (v val)) (if (object-word? v) (load1 v 0) 0))
 (def (function-object? (v val)) (is-function (raw-kind v)))
 (def (closure-kind n) (if (& (fn-notes (fn n)) LISTED) K-LISTED K-FN))
