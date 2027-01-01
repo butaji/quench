@@ -352,9 +352,9 @@
 (def (field-given w k n) (do (emit lua-field (single -1) (load8 w 0) k) n))
 (closed (field-named w (name val))
   (named-here name)
-  (let (k (plain-constant (int name)) at (+ (load8 w 8) 8) l (loadv at 0))
-    (if (< (place-of l name) 0) (let (r (layout-with l name)) (if r (store8 at 0 r))))
-    k))
+  (layout-takes (+ (load8 w 8) 8) name)
+  (plain-constant (int name)))
+(def (layout-takes at (name val)) (let (l (loadv at 0)) (if (< (place-of l name) 0) (let (r (layout-with l name)) (if r (store8 at 0 r))))))
 ;; The next of the list: the last one may be several, also if a separator stands behind it.
 (closed (field-placed w n)
   (let (t (load8 w 0))
