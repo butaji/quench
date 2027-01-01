@@ -165,7 +165,9 @@ fn projection() -> Projection {
     // expression reuses its tail after the residual has been lowered.
     let a = Staging { terms: Vec.with_capacity<Term>(256) }
     let interpreter = Interpreter { term: a.interpreter() }
-    let compiler = a.compiler_for(interpreter)
+    let mix = a.specializer()
+    let generator = a.third(mix)
+    let compiler = a.generate(generator,interpreter)
     Projection { arena: move a,compiler }
 }
 
@@ -204,11 +206,6 @@ fn Projection.lower_pair(mut t: Projection,op: Binary,x: Evidence,y: Evidence) -
     d
 }
 
-fn Staging.compiler_for(mut a: Staging,interpreter: Interpreter) -> Compiler {
-    let generator = a.third()
-    a.generate(generator,interpreter)
-}
-
 // Only the object language has a common tree representation. At the Blood
 // boundary each projection consumes and produces a distinct kind of code.
 @derive(Copy)
@@ -220,18 +217,15 @@ struct Generator { term: u64 }
 @derive(Copy)
 struct ResidualCode { term: u64 }
 
-fn Staging.first(mut a: Staging,language: Interpreter,program: u64) -> ResidualCode {
-    let mix = a.specializer()
+fn Staging.first(mut a: Staging,mix: u64,language: Interpreter,program: u64) -> ResidualCode {
     ResidualCode { term: a.bind(mix,language.term,program) }
 }
 
-fn Staging.second(mut a: Staging,language: Interpreter) -> Compiler {
-    let mix = a.specializer()
+fn Staging.second(mut a: Staging,mix: u64,language: Interpreter) -> Compiler {
     Compiler { term: a.bind(mix,mix,language.term) }
 }
 
-fn Staging.third(mut a: Staging) -> Generator {
-    let mix = a.specializer()
+fn Staging.third(mut a: Staging,mix: u64) -> Generator {
     Generator { term: a.bind(mix,mix,mix) }
 }
 
@@ -244,14 +238,15 @@ fn Staging.residualize(mut a: Staging,compiler: Compiler,program: u64) -> Residu
 }
 
 fn Staging.same_code(a: Staging,x: u64,y: u64) -> bool {
+    if x == y { return true }
     let p = a.terms[x]
     let q = a.terms[y]
     if p.form != q.form { return false }
     match p.form {
-        .Early => true,
-        .Quote => p.left == q.left,
-        .Resolve | .Compute | .Pair | .Case(_) => a.same_code(p.left,q.left) && a.same_code(p.right,q.right),
-        _ => false
+        .Quote => a.same_code(p.left,q.left),
+        .Resolve | .Compute | .Pair | .Case(_) | .LaterCase | .Graft | .Operator(_) | .Input(.Operation) =>
+            a.same_code(p.left,q.left) && a.same_code(p.right,q.right),
+        _ => true
     }
 }
 
@@ -259,18 +254,21 @@ fn Staging.same_code(a: Staging,x: u64,y: u64) -> bool {
 // independent specialization routes and the residual fixed point before
 // a backend sees the result. None of these checks run in the guest VM.
 @derive(Copy)
-struct Projections { language: Interpreter, second: Compiler, generated: Compiler }
+struct Projections { mix: u64, language: Interpreter, second: Compiler, generated: Compiler }
 
 fn Staging.projections(mut a: Staging,language: Interpreter) -> Projections {
-    let second = a.second(language)
-    let generated = a.compiler_for(language)
-    Projections { language,second,generated }
+    let mix = a.specializer()
+    let second = a.second(mix,language)
+    let generator = a.third(mix)
+    let generated = a.generate(generator,language)
+    assert a.same_code(second.term,generated.term)
+    Projections { mix,language,second,generated }
 }
 
 fn Staging.checked(mut a: Staging,p: Projections,input: u64) -> ResidualCode {
     let result = a.residualize(p.generated,input)
     let mark = a.terms.len()
-    let direct = a.first(p.language,input)
+    let direct = a.first(p.mix,p.language,input)
     let second = a.residualize(p.second,input)
     let again = a.residualize(p.generated,result.term)
     assert a.same_code(result.term,direct.term)

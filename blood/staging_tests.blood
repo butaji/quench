@@ -201,3 +201,22 @@ test "unreached scalar plans and representation misses do not publish native cod
         assert m.output == "4.5\n"
     }
 }
+
+test "projection equality compares independent quotations and their labels" {
+    let a = Staging {}
+    let language = Interpreter { term: a.classifier() }
+    let p = a.projections(language)
+    let first = a.answer(7)
+    let second = a.answer(7)
+    let other = a.answer(8)
+    assert first != second && a.same_code(first,second)
+    assert !a.same_code(first,other)
+    let x = a.add(.Case(.Symbol(1)),first,other)
+    let y = a.add(.Case(.Symbol(1)),second,other)
+    let z = a.add(.Case(.Symbol(2)),second,other)
+    let code = a.checked(p,x)
+    let copy = a.checked(p,y)
+    let changed = a.checked(p,z)
+    assert a.same_code(code.term,copy.term)
+    assert !a.same_code(code.term,changed.term)
+}
