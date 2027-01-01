@@ -198,12 +198,17 @@
   (let (s (if (u< (- op 36) 3) (compared op a b) 0) r (if s s (u< (- op 24) 15) (ruled op (rule-word a) (rule-word b)) 0)) (if r r (dearer op a b))))
 (def (yes) (+ (int-const 1) 1))
 (def (no) (+ (int-const 0) 1))
-;; A comparison learned on this path can settle a different comparison
-;; even when the two intervals overlap.
-(def (holds op a b) (let (n (load8 (equal-place op a b) 0)) (and n (is (- n 1) 1))))
-(def (holds-not op a b) (let (n (load8 (equal-place op a b) 0)) (and n (is (- n 1) 0))))
-;; On an integer path a <= b and a != b imply a < b.
-(def (strict-order op a b) (and (holds-not op b a) (or (holds-not 36 a b) (holds-not 36 b a))))
+;; What a question asked before says of this one, even when the two intervals overlap: 1 yes, -1 no, 0 nothing. Two that are equal are asked in one order
+;; (make-word). A question of two is one fact, however it is asked: BEFORE: op a b or op b a says it, or that they aren't equal.
+(def (answered-before op a b) (let (n (load8 (equal-place op a b) 0)) (if n (answer-of (- n 1)) 0)))
+(def (equal-before a b) (if (or (known a) (and (not (known b)) (> a b))) (answered-before 36 b a) (answered-before 36 a b)))
+(def (before op a b)
+  (let (l (answered-before op a b))
+    (if l l
+      (let (g (answered-before op b a) e (if (> g 0) 1 (equal-before a b)))
+        (if (> e 0) -1 (and (< g 0) (< e 0)) 1 0)))))
+(def (equal-by op a b)
+  (let (l (answered-before op a b) g (answered-before op b a)) (if (or (> l 0) (> g 0)) -1 (and (< l 0) (< g 0)) 1 0)))
 ;; Conversion can round the integer, but the result is always integral.
 (def (exact-float a) (range (made-a a) (- 0 (<< 1 53)) (<< 1 53)))
 (closed (exact-float-const? r)
@@ -220,23 +225,18 @@
 (def (surely r i) (and (>= i 0) (if (and (= (row-op (row i)) 54) (= (row-d (row i)) r)) (store1 (row i) 0 1) (surely r (- i 1)))))
 ;; What is already sure of a comparison: by what the two lie in, or by one that was made before.
 (closed (compared op a b)
-  (let (new (known b))
-    (case op
-      36 (if (or (= a b) (renamed? a b) (renamed? b a)) (yes)
-           (or (< (hi a) (lo b)) (< (hi b) (lo a))) (no)
-           (or (holds 36 a b) (holds 36 b a)
-               (and (holds-not 37 a b) (holds-not 37 b a))
-               (and (holds-not 38 a b) (holds-not 38 b a))) (yes)
-           (or (holds-not 36 a b) (holds-not 36 b a) (holds 37 a b) (holds 37 b a) (holds 38 a b) (holds 38 b a)) (no) 0)
-      37 (if (< (hi a) (lo b)) (yes) (or (= a b) (>= (lo a) (hi b))) (no) new 0
-           (or (strict-order 37 a b) (holds 37 a b) (and (>= (lo a) 0) (>= (lo b) 0) (holds 38 a b))) (yes)
-           (or (bounded-by b a) (holds 36 a b) (holds 36 b a) (holds 37 b a) (holds-not 37 a b)
-               (and (>= (lo a) 0) (>= (lo b) 0) (holds-not 38 a b))) (no) 0)
-      (if (= a b) (no)
-        (and (>= (| (^ (lo a) (hi a)) (^ (lo b) (hi b))) 0) (u< (hi a) (lo b))) (yes)
-        (and (>= (| (^ (lo a) (hi a)) (^ (lo b) (hi b))) 0) (not (u< (lo a) (hi b)))) (no)
-        (or (holds 38 a b) (strict-order 38 a b) (and (is a 0) (holds-not 36 b a)) (and (>= (lo a) 0) (holds 37 a b))) (yes)
-        (or (holds-not 38 a b) (holds 36 a b) (holds 36 b a) (holds 38 b a) (and (>= (lo b) 0) (or (holds-not 37 a b) (holds 37 b a)))) (no) 0))))
+  (let (signs (and (>= (^ (lo a) (hi a)) 0) (>= (^ (lo b) (hi b)) 0))
+        is (case op
+             36 (if (or (= a b) (renamed? a b) (renamed? b a)) 1
+                  (or (< (hi a) (lo b)) (< (hi b) (lo a))) -1
+                  (let (e (equal-before a b) s (if e e (equal-by 37 a b))) (if s s (equal-by 38 a b))))
+             37 (if (< (hi a) (lo b)) 1 (or (= a b) (>= (lo a) (hi b)) (bounded-by b a)) -1 (known b) 0
+                  (let (s (before 37 a b)) (if (or s (< (lo a) 0) (< (lo b) 0)) s (before 38 a b))))
+             (if (= a b) -1
+               (and signs (u< (hi a) (lo b))) 1
+               (and signs (not (u< (lo a) (hi b)))) -1
+               (let (u (before 38 a b) s (if u 0 (before 37 a b))) (if u u (if (>= (if (> s 0) (lo a) (lo b)) 0) s 0))))))
+    (case is 1 (yes) -1 (no) 0)))
 (rare (power v) (if (and (> v 1) (= (& v (- v 1)) 0)) (top-bit v) 0))
 ;; n=ceil(log2(v)). The old reciprocal covers bounded signed inputs. A wide nonnegative input uses M=ceil(2^(63+n)/v), so (mulh_signed(a,M)+a)>>(n-1) is floor(a/v). For a<=INT64_MAX, rounding M contributes less than 1/2^n <= 1/v, so the quotient is exact. The wide path excludes powers of two, which use the mask path.
 (def (divides v a)
@@ -468,7 +468,7 @@
 (def (apart-objects a b)
   (and (!= a b)
     (or (< (hi a) (lo b)) (< (hi b) (lo a))
-        (holds-not 36 a b) (holds-not 36 b a)
+        (< (equal-before a b) 0)
         (apart-kinds a 0 b 0)
         (let (la (recall a 8 19) lb (recall b 8 19))
           (and la lb (known (- la 1)) (known (- lb 1)) (!= (lo (- la 1)) (lo (- lb 1)))))
@@ -869,7 +869,7 @@
             ;; j < b proves j + 1 fits and stays at most b. A failed edge restarts without the guess.
             (let (j (load4 q 48) b (load8 l 256))
               (if (and (= (load8 l 248) (+ j 1)) (!= y j) (> (hi y) (lo b))
-                       (not (and (= (made-op y) 24) (= (made-a y) j) (is (made-b y) 1) (holds 37 j b))))
+                       (not (and (= (made-op y) 24) (= (made-a y) j) (is (made-b y) 1) (> (answered-before 37 j b) 0))))
                   (do (store8 l 248 -1) (store8 l 48 (| (load8 l 48) OPEN-HERE))))
               (goes-round j y))))))))
 
