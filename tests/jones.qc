@@ -162,7 +162,7 @@
   (rec phase (i 0)
     (if (< i 64)
       (let (samples (rec count (j i k 0)
-                       (if (< j 8192) (count (+ j 64) (+ k (watch? j 0))) k)))
+                       (if (< j 8192) (count (+ j 64) (+ k (watch? 0 j 0))) k)))
         (check (= samples 2) "biased entry samples\n")
         (phase (+ i 1)))))
   ;; A value read only to decide a branch still needs its guard, even when
