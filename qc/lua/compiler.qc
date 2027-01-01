@@ -3,14 +3,17 @@
 (own "lua/project.qc")
 (own "lua/facts.qc")
 (own "lua/rounds.qc")
+(own "lua/parts.qc")
 (own "lua/objects.qc")
 
 ;; Only the facts vary. Analysis and compilation bind the same interpreter.
 (closed (specialized-entry n)
   (ensure-fn-num execute)
-  (let (entry (fn execute) whole (load8 WITNESS 0))
-    (if (not whole) (clear-givens))
-    (if (or whole (load8 JIT 0))
+  (ensure-fn-num part-entry)
+  (let (part (a-part? n) entry (if part (fn part-entry) (fn execute)) whole (load8 WITNESS 0))
+    (store8 PART-NOW 0 (if part n 0))
+    (if (or part (not whole)) (clear-givens))
+    (if (and (or whole (load8 JIT 0)) (not part))
       (do (copy8 GIVEN-RANGE (param-range entry 0) 16)
           (store8 GIVEN-RANGES 0 entry)
           (if whole (whole-facts n) (observed-facts n))))
@@ -18,7 +21,7 @@
 (closed (compile-now n)
   (store8 RUNS-BOUND 0 execute)
   (store8 PRINTED-SOURCE 0 n)
-  (let (mark (load8 OWN-AT 0) code (compile (specialized-entry n) (fn n)))
+  (let (mark (load8 OWN-AT 0) code (compile (specialized-entry n) (bound-of n)))
     (store8 PRINTED-SOURCE 0 0)
     (store8 OWN-AT 0 mark)
     code))
@@ -317,6 +320,7 @@
     (= what F-NO-NEWINDEX) (const (and (not JS) (= (load8 ANY-NEWINDEX 0) 0)) INT)
     (= what F-TURN) (const (+ (load8 TURN 0) 1) INT)
     (= what F-CLASSED) (const 1 INT)
+    (= what F-DENSE) (const 0 INT)
     (= what F-PART) (part-of v base)
     (= what F-SLOT-TYPE)
       (if (or (not (known v)) (= (lo v) 0)) -1
@@ -469,14 +473,6 @@
                 (store8 (reg-slot dst i) 0 t) 0))
           (do (resume-slots (+ p 1) dst src)
               (store8 (reg-slot dst i) 0 (case (& slot 3) 1 (int-word (int48 v)) 2 (num-val (num-of v)) (told F-HOLDS v (val i)))) 0))))))
-;; What stands around a loop goes on behind it: of what comes to the end of its arm, behind the whole `if`. RUN: row R runs, else it is only passed.
-(late (run-outwards (r place) at (f place) run) (if (or (not run) (= (run-part r at f) 0)) (past-arm r at f)))
-(def (past-arm (r place) at (f place))
-  (let (op (row-op r))
-    (if (>= r (row-at (fn-rows f) (fn-count f))) 0
-      (= op O-END) (run-outwards (+ r ROW) at f 1)
-      (= op O-ELSE) (run-outwards (row-at (fn-rows f) (+ (row-place r) 1)) at f 1)
-      (run-outwards (+ (if (or (= op O-IF) (= op O-LOOP)) (end-of r f) r) (* ROW (row-width r))) at f 0))))
 (def (osr-entry (f place) ext) val
   (let (spec (facts-say F-OSR (val 0) (val 0)) pc (load8 spec 0) at (frame (frame-size f)))
     (resume-slots (+ spec 8) at ext)
@@ -564,13 +560,13 @@
   (if (table? (val p))
     (let (t (val p) l (layout-of t) m (table-id t) list (list-of t))
       (if (not (some? (fact-of-both m IDENTITY))) (rec go (i (count-of t)) (if (> i 0) (do (if (of-library? (at list i)) (at-set list i (val 0))) (go (- i 1))))))
-      ;; A table that holds nothing now is as the empty one, so its names go too.
-      (rec go (i 0 held 0)
+      ;; A table of the library that holds nothing now is as the empty one, so its names go too. One of the program may get values for them yet.
+      (rec go (i 0 held 0 went 0)
         (if (< i (keys-count l))
           (let (f (nth-slot t i) gone (and (of-library? f) (not (asked-for? m (int (named (at (keys-of l) i)))))))
             (if gone (nth-slot-set t i (val 0)))
-            (go (+ i 1) (or held (not (or gone (= f 0))))))
-          (if (and i (not held)) (layout-set t (loadv ROOTS R-EMPTY))))))))
+            (go (+ i 1) (or held (not (or gone (= f 0)))) (or went gone)))
+          (if (and went (not held)) (layout-set t (loadv ROOTS R-EMPTY))))))))
 ;; Object p says of its words what mix wants to know; those up to END never change.
 (def (in-stone p next end)
   (let (k (& (kind-of (val p)) (- PART 1))
@@ -608,7 +604,7 @@
   (store8 TWICE-THE-ROWS 0 (* 2 (load8 ROWS-AT 0)))
   (each-object own-function)
   (let (gap (load8 LIBRARY 0)
-        start (do (open-all-rows) (forms-open) (program-seen) (if JS (patterns-parted)) (if (not (load8 GIVEN-UP 0)) (do (store8 ROOTS R-LOADED 0) (each-object asked-only))) (let (at (state)) (do (metatables-now) at))))
+        start (do (open-all-rows) (forms-open) (parts-made) (program-seen) (if JS (patterns-parted)) (if (not (load8 GIVEN-UP 0)) (do (store8 ROOTS R-LOADED 0) (each-object asked-only))) (let (at (state)) (do (metatables-now) at))))
     ;; Name the scanner in the ordinary reach trace. Its code already has a price there.
     (if (load8 COST-FD 0) (record-cost 7 updated (load8 NEEDED-BLOCKS 0) (load8 COMPACT-COUNT 0) (load8 METHOD-NAMES 0)))
     (aot-const-args)

@@ -399,6 +399,19 @@ check_output "orbit (mixed exits)" 242915 target/orbit 10000
 awk 'BEGIN { print "local t={}"; for (i=1;i<=8000;i++) printf "t[%d]=\"abc%d\"\n", i, i; print "print(#t, t[8000])" }' >target/many.lua
 target/quench aot target/many.lua target/many
 check_output "many (aot)" "8000	abc8000" target/many
+# A function too long for one walk is made in parts, in both languages: locals, loops, `break`, closures and `return` go from part to part.
+awk 'BEGIN { print "local t,n={},#arg\nlocal function f(a)\n local x,g=a,function(y) n=n+y return n end\n for k=1,4 do"
+    for (i=0;i<300;i++) printf " x=(x*3+k+%d)%%1009 t[x%%7]=(t[k] or 0)+x if x==%d then break end if x==%d then goto on end if x==%d then return g(x) end\n", i, i, i+50, i+99
+    print " ::on:: end return x+g(1),#t end\nfor i=1,40 do print(f(i)) end" }' >target/parts.lua
+awk 'BEGIN { print "var t=[],n=scriptArgs.length-1; function f(a) { var x=a, g=function(y) { n+=y; return n }; for (var k=1; k<5; k++) {"
+    for (i=0;i<300;i++) printf " x=(x*3+k+%d)%%1009; t[x%%7]=(t[k]||0)+x; if (x==%d) break; if (x==%d) continue; if (x==%d) return g(x);\n", i, i, i+50, i+99
+    print "} return x+g(1)+t.length }\nfor (var i=1; i<41; i++) console.log(f(i))" }' >target/parts.js
+for parts in target/parts.lua target/parts.js; do
+    target/quench aot "$parts" target/parts
+    result=$(target/quench --no-jit "$parts")
+    check_output "$parts (default)" "$result" target/quench "$parts"
+    check_output "$parts (aot)" "$result" target/parts
+done
 # A finished program keeps what it can ask for, also by a name that it makes: of the library, and of what loads texts.
 finds() {
     echo "$2" > target/$1.lua

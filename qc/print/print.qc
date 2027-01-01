@@ -287,7 +287,7 @@
 (def (or-several cell) (if cell cell -1))
 (def (holds-too k cell) (if cell (let (at (+ USED-HERE 8 (* 8 k)) old (load8 at 0)) (store8 at 0 (if (or (= old 0) (= old cell)) cell -1)))))
 (def (used-for p cell)
-  (uses-places (<< 1 p))
+  (if (!= p RESULT) (uses-places (<< 1 p)))
   (rec go (k 0) (if (< k 3) (if (= p (nth-cell-place k)) (holds-too k cell) (go (+ k 1))))))
 (def (used-at p) (if (< p VALUES) (+ NATIVE-USED (- p NATIVE)) (+ VALUES-USED (- p VALUES))))
 (def (lives-now r)
@@ -739,6 +739,10 @@
   (and (>= at 0) (made-once c) (tests-again (row-op r)) (same-since (row-a r) at i 0)
        (or (fixed (row-b r)) (= (row-b r) (row-a r)) (same-since (row-b r) at i 0))))
 
+;; The comparison whose answer is only asked here if it is 0, or -1: then the opposite one is asked at once.
+(def (unlike-row op a b i)
+  (let (at (if (and (= op 36) (fixed b) (not (fixed a)) (= (constant-of b) 0) (not (alive a))) (made-row a) -1))
+    (if (and (>= at 0) (whole-test (its-op at)) (testable? a at (its-row at) i)) at -1)))
 ;; Testing a comparison against zero reverses the branch.
 (def (print-branch c when l i)
   (do (store8 ROW-AT-HAND 0 i)
@@ -1652,10 +1656,10 @@
 (def (splits? bad at) (& (>> bad (& (>> (int at) 4) 3)) 1))
 (def (whole-loops bad end) (rec go (at (& (+ end 15) -16)) (if (splits? bad at) (go (+ at 16)) at)))
 ;; Two addresses followed by instruction bytes (22 bits), rests in front of the entry (2), bad starts (4), literal words (17)
-;; and needs (19). Each wait occupies 32 bytes and each need 8 in a TEXT-SIZE arena.
+;; and needs (19). Each wait occupies 32 bytes and each need 8.
 ;; each need: its kind + 8 * (the bytes between it and the end of its instruction) + 256 * (its place in the block) 4, and to what: a function's
 ;; number, or how far an address lies behind the table 4.
-(def BLOCKS (+ LABELS (* 2 TEXT-SIZE)))
+(given BLOCKS (/ MOST-CODE 8))   ; of all functions of a program
 (given BLOCKS-SIZE 8)
 (def BLOCK 24)
 (def TO-VALUE 0)           ; it needs the function, but there is nothing to correct

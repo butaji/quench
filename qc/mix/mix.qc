@@ -835,7 +835,18 @@
 (closed (slot-guessed c q l)
   (if (= (load8 q 0) ASKED-AGAIN) (believed-anew q (now-in c)))
   (granted-or-left c q l)
-  (if (not (load8 q 0)) (store8 q 16 (being (now-in c)))
+  (if (not (load8 q 0))
+    (let (x (now-in c))
+      (do (store8 q 16 (being x))
+          ;; Preserve the tagged value when a form wish can keep it live at a side exit.
+          (if (and (= (load8 q 32) 0) (not (load8 PROVING 0)) (not (formed x)) (not (known x)) (= (kind x) VAL))
+            (let (g (certain (being x)))
+              (if g
+                (let (n (plain x g))
+                  (if n
+                    (let (v (as-form g (- n 1)))
+                      (do (if (and (formed v) (not (written-reg v))) (written-reg! v (+ x 1)))
+                          (note! c (+ v 1)))))))))))
     (let (x (now-in c) g (load8 q 40) n (if (> g 0) (plain x g) 0))
       (if (and (> g 0) (not n)) (believe q -1 LOWEST HIGHEST))
       (let (y (if n (- n 1) (written-as x VAL)) j (fresh-register (if n (plain-kind g) VAL) 4))
@@ -1542,17 +1553,13 @@
     (if (not (or (formed x) (known x))) (do (note! ASTRAY (+ x 1)) (note! (+ (load8 g 8) 48) 2)))
     (walk (load8 g 8) (load8 g 32) (load8 g 40) (load8 g 48))
     (store8 LOOPS 0 loops) (store8 GOAL 0 goal) (store8 LIMIT 0 limit)))
-;; What a function gives on two ways. A whole number in a word is a number too, where the other way gives one that may be a fraction.
-(def (given-too a la ha b lb hb)
-  (if (and (number-form? a) (whole-words? b lb hb)) (what-both a SOME-FORM) (and (number-form? b) (whole-words? a la ha)) (what-both SOME-FORM b) (what-both a b)))
-(def (whole-words? s l h) (or (= s K-INT) (and (= s PLAIN-VALUE) (>= l (- -1 BELOW-TAG)) (<= h -1))))
 (def (deliver g x)
   (if (load8 g 0) (note! HELD (load8 g 24)))   ; the frames of those who are left are gone
   (case (load8 g 0)
     JOIN (do (note! (load8 g 16) (+ x 1)) (arrive (load8 g 8)))
     EACH-ON (do (note! (load8 g 16) (+ x 1)) (goes-ahead g x))
     (TEST APART CARRIED) (do (if (= (load8 g 0) CARRIED) (note! (load8 g 64) (+ x 1))) (ask g (if (load8 g 80) (make 36 (written-as x INT) (int-const (- (load8 g 80) 1))) (made-by-form? x) (int-const 1) (tested x)) 0))
-    (let (w (written-as x VAL)) (do (put 8 0 w 0) (learn! RESULT-WHAT (given-too (load8 RESULT-WHAT 0) (load8 RESULT-LO 0) (load8 RESULT-HI 0) (seen-what x) (lo x) (hi x))) (learn! RESULT-LO (min (load8 RESULT-LO 0) (lo w))) (learn! RESULT-HI (max (load8 RESULT-HI 0) (hi w))))))
+    (let (w (written-as x VAL)) (do (put 8 0 w 0) (learn! RESULT-WHAT (what-both (load8 RESULT-WHAT 0) (seen-what x))) (learn! RESULT-LO (min (load8 RESULT-LO 0) (lo w))) (learn! RESULT-HI (max (load8 RESULT-HI 0) (hi w))))))
   0)
 (def (ask g x turned)
   (if (answer-of x) (answer g (!= (> (answer-of x) 0) turned))
@@ -2737,23 +2744,21 @@
 ;; AN OBJECT THAT NOBODY ELSE GETS needs no memory, as a struct of C that lies in registers: each of its words is a register then. Where a new object is
 ;; made shows in the rows as a question for room, with a call of the collector if there is none. All that is done with the object must be reads and writes of
 ;; its words. What only another such object holds may go too, once that is gone.
-(def ALONE-SIZE 64)
-(room ALONE ALONE-SIZE)         ; of each register how often it is written, 1 + the object it stands for, 1 + the object whose making gives it; the objects; how many; the one being made; whether read; scratch
+(def ALONE-SIZE 56)
+(room ALONE ALONE-SIZE)         ; of each register how often it is written, 1 + the object it stands for, 1 + the object whose making gives it; the objects; how many; the one being made; one past last read
 (def MOST-WORDS 32)
 (def OBJECT (+ 40 (* 8 MOST-WORDS)))   ; its first row, 1 if somebody else gets it, the last row of its making, parent object id (0 = root), written-mask, from 40 on of each word: 1 read, 2 a value, 4 a number, 8 not only floats, + 256 * (1 + register)
 (def (alone-writes d) (nth (load8 ALONE 0) d))
 (def (alone-owner d) (load8 (nth (load8 ALONE 8) d) 0))
 (def (alone-made d) (load8 (nth (load8 ALONE 16) d) 0))
 (def (alone-reads d) (load8 (nth (load8 ALONE 48) d) 0))
-(closed (alone-read d x) (store8 (nth (load8 ALONE 48) d) 0 1))
-(closed (alone-uses x d) (if (= x d) (store8 ALONE 56 1)))
-(def (alone-reads-reg? r d) (do (store8 ALONE 56 0) (reads r alone-uses d) (load8 ALONE 56)))
+(closed (alone-read d i) (store8 (nth (load8 ALONE 48) d) 0 (+ i 1)))
 (closed (dead-before? j1 j2 d)
   (rec go (k (+ j1 1) depth 0)
     (if (= k j2) (= depth 0)
       (let (r (row k) op (row-op r))
         (if (= op GONE) (go (+ k 1) depth)
-          (or (= op 14) (alone-reads-reg? r d)) 0
+          (or (= op 14) (reads-reg? r d)) 0
           (or (= op 2) (= op 5)) (go (+ k 1) (+ depth 1))
           (= op 3) (and (> depth 0) (go (+ k 1) depth))
           (= op 4) (and (> depth 0) (go (+ k 1) (- depth 1)))
@@ -2761,22 +2766,25 @@
           (go (+ k 1) depth))))))
 (def (alone-object c) (+ (load8 ALONE 24) (* (- c 1) OBJECT)))
 (def (alone-word c r) (+ (alone-object c) 40 (row-b r)))
-(def (alone-root c) (if (= c 0) 0 (let (p (load8 (alone-object c) 24)) (if p (alone-root p) c))))
-(def (alone-join a b) (let (ra (alone-root a) rb (alone-root b)) (if (and ra rb (!= ra rb)) (store8 (alone-object rb) 24 ra) 0)))
+(def (alone-root c) (if (= c 0) 0 (let (p (load8 (alone-object c) 24)) (if p p c))))
 (def (alone-not c) (if c (let (r (alone-root c)) (do (store8 (alone-object c) 8 1) (store8 (alone-object r) 8 1)))))
 (def (alone-leaks r x) (let (c (alone-root (alone-owner r))) (do (alone-not c) (if (and (alone-made r) (!= (alone-made r) (load8 ALONE 40)) (not (known r))) (alone-not (alone-made r))))))
 ;; Straight-line path from end of allocation (exclusive) to merge move mv-i (exclusive) without touching p or looping/throwing.
-(closed (alone-straight? end mv-i p pre-loop?)
-  (rec go (k (+ end 1) depth 0)
-    (if (= k mv-i) (if pre-loop? (>= depth 0) (= depth 0))
+(closed (alone-straight? c mv-i p)
+  (rec go (k (+ (load8 (alone-object c) 16) 1) depth 0)
+    (if (= k mv-i) (= depth 0)
       (> k mv-i) 0
       (let (r (row k) op (row-op r))
         (if (= op GONE) (go (+ k 1) depth)
-          (or (and (callee r) (not (rare (callee r)))) (= op 8) (= op 10) (= op 12) (= op 14) (= op 15) (alone-reads-reg? r p)) 0
+          (or (and (callee r) (not (rare (callee r)))) (= op 8) (= op 10) (= op 12) (= op 14) (= op 15) (reads-reg? r p)) 0
           (or (= op 2) (= op 5)) (go (+ k 1) (+ depth 1))
           (= op 3) (and (> depth 0) (go (+ k 1) depth))
           (= op 4) (and (> depth 0) (go (+ k 1) (- depth 1)))
-          (or (= op 6) (= op 7)) (and (> depth 0) (> (row-place r) end) (< (row-place r) mv-i) (go (+ k 1) depth))
+          (= op O-AGAIN) 0
+          (= op O-LEAVE) (and (> depth 0) (> (row-place r) (load8 (alone-object c) 16)) (< (row-place r) mv-i) (go (+ k 1) depth))
+          ;; A conditional store cannot prove that every new object initializes the word.
+          (and (= depth 0) (= op O-STORE8) (= (alone-owner (row-a r)) c))
+            (let (o (alone-object c)) (store8 o 32 (| (load8 o 32) (<< 1 (>> (row-b r) 3)))) (go (+ k 1) depth))
           (go (+ k 1) depth))))))
 ;; Propagate alone-owner across single-write O-MOVE copies.
 (closed (alone-prop n)
@@ -2786,58 +2794,45 @@
         (if (and (= op 1) (alone-owner (row-a r)) (= (load8 (alone-writes (row-d r)) 0) 1) (= (alone-owner (row-d r)) 0))
           (do (store8 (nth (load8 ALONE 8) (row-d r)) 0 (alone-owner (row-a r))) (go (+ i 1) 1))
           (go (+ i 1) changed))))))
-;; Reject any merged root if between an allocation's start and its merge move any row reads another member of the same root.
-(closed (alone-alias-ok? x pair)
-  (let (root (& pair 0xffffffff) c (>> pair 32) o (alone-owner x))
-    (if (and o (!= o c) (= (alone-root o) root)) (store8 ALONE 56 1))))
-(closed (alone-check-overlap first mv-i c root)
-  (rec go (k (+ first 1))
-    (if (>= k mv-i) 1
-      (let (r (row k) op (row-op r))
-        (if (= op GONE) (go (+ k 1))
-          (do (store8 ALONE 56 0) (reads r alone-alias-ok? (| root (<< c 32)))
-              (if (load8 ALONE 56) 0 (go (+ k 1)))))))))
-;; Single O(n) pass collecting phi registers whose every write is an O-MOVE from a straight-line alone allocation (or itself).
-(closed (alone-first-loop n)
-  (rec go (i 0 best n)
-    (if (>= i n) best
-      (let (r (row i))
-        (go (+ i 1) (if (= (row-op r) 8) (min best (row-place r)) best))))))
-(closed (alone-merges n)
+;; A fresh allocation and all its copies must end at the move into the loop register.
+;; Thus two live loop registers can never share an allocation.
+(closed (alone-merges n last)
   (do
     (rec prop (k 0) (if (and (< k 4) (alone-prop n)) (prop (+ k 1))))
-    (let (nregs (+ (load8 REGISTERS 0) 1) bytes (* 8 (+ (load8 REGISTERS 0) 1)) cand (space bytes) first-loop (alone-first-loop n))
+    (let (nregs (+ (load8 REGISTERS 0) 1) bytes (* 8 (+ (load8 REGISTERS 0) 1)) cand (space bytes))
       (do
         (clear-bytes cand bytes)
+        (clear-bytes last bytes)
+        (rec uses (d 0)
+          (if (< d nregs)
+            (let (c (alone-owner d) at (nth last c))
+              (if c (store8 at 0 (max (load8 at 0) (alone-reads d))))
+              (uses (+ d 1)))))
         (rec scan (i 0)
           (if (< i n)
             (let (r (row i) op (row-op r))
               (do
                 (if (and (!= op GONE) (writes op))
                   (let (p (row-d r) cur (load8 (nth cand p) 0))
-                    (if (and (> (load8 (alone-writes p) 0) 1) (= (alone-owner p) 0) (!= cur -1))
+                    (if (and (alone-reads p) (> (load8 (alone-writes p) 0) 1) (= (alone-owner p) 0) (!= cur -1))
                       (if (!= op 1) (store8 (nth cand p) 0 -1)
                         (= (row-a r) p) 0
-                        (let (c (alone-owner (row-a r)) pre (and (= cur 0) c (< (load8 (alone-object c) 0) first-loop)))
-                          (if (and c (alone-straight? (load8 (alone-object c) 16) i p pre))
-                            (if (= cur 0) (store8 (nth cand p) 0 c) (alone-join cur c))
+                        (let (c (alone-owner (row-a r)))
+                          (if (and c (= (+ i 1) (load8 (nth last c) 0))
+                                   (or (= cur 0) (<= (load8 (nth last cur) 0) (load8 (alone-object c) 0)))
+                                   (alone-straight? c i p))
+                            (store8 (nth cand p) 0 c)
                             (store8 (nth cand p) 0 -1)))))))
                 (scan (+ i 1))))))
-        (rec apply (p 0 m 0)
-          (if (< p nregs)
-            (let (c (load8 (nth cand p) 0))
-              (if (> c 0)
-                (do (store8 (nth (load8 ALONE 8) p) 0 (alone-root c)) (apply (+ p 1) 1))
-                (apply (+ p 1) m)))
-            (if m
-              (rec chk (i 0)
-                (if (< i n)
-                  (let (r (row i) op (row-op r))
-                    (do (if (and (= op 1) (!= (row-a r) (row-d r)))
-                          (let (c (alone-owner (row-a r)) dst (alone-owner (row-d r)) root (alone-root c))
-                            (if (and c dst (= root (alone-root dst)) (not (alone-check-overlap (load8 (alone-object c) 0) i c root)))
-                              (alone-not root))))
-                        (chk (+ i 1)))))))))))))
+        ;; Only a fully checked register can join its disjoint objects.
+        (rec apply (i 0)
+          (if (< i n)
+            (let (r (row i) p (row-d r))
+              (if (and (= (row-op r) O-MOVE) (!= (row-a r) p) (> (load8 (nth cand p) 0) 0))
+                (let (root (load8 (nth cand p) 0) c (alone-owner (row-a r)))
+                  (if (!= c root) (store8 (alone-object c) 24 root))
+                  (store8 (nth (load8 ALONE 8) p) 0 root)))
+              (apply (+ i 1)))))))))
 ;; The block at row i asks if there is room: one way is a rare call that makes some, the other moves the end of what is in use, and both give register d. The first
 ;; write behind it goes through d and writes a header, so what d holds is a new object. Gives d, or -1.
 (def (makes-one i)
@@ -2861,14 +2856,15 @@
 (closed (alone-round)
   (let (n (rows) first (rec any (i 0) (if (>= i n) -1 (>= (makes-one i) 0) i (any (+ i 1)))))
     (if (< first 0) 0
-      (let (bytes (* 8 (+ (load8 REGISTERS 0) 1)) at (space (* 5 bytes)) last (+ at (* 4 bytes)))
+      (let (bytes (* 8 (+ (load8 REGISTERS 0) 1)) at (space (* 5 bytes)) used (+ at (* 3 bytes)) last (+ at (* 4 bytes)))
         (do
           (clear-bytes at (* 5 bytes))
-          (store8 ALONE 0 at) (store8 ALONE 8 (+ at bytes)) (store8 ALONE 16 (+ at (* 2 bytes))) (store8 ALONE 32 0) (store8 ALONE 40 0) (store8 ALONE 48 (+ at (* 3 bytes)))
+          (store8 ALONE 0 at) (store8 ALONE 8 (+ at bytes)) (store8 ALONE 16 (+ at (* 2 bytes))) (store8 ALONE 32 0) (store8 ALONE 40 0) (store8 ALONE 48 used)
           (rec go (i 0)
             (if (< i n)
               (let (r (row i) op (row-op r))
                 (do
+                  (if (!= op GONE) (reads r alone-read i))
                   (if (and (!= op GONE) (writes op))
                     (let (d (row-d r) prev (load8 (nth last d) 0))
                       (do
@@ -2877,10 +2873,13 @@
                           (store8 (alone-writes d) 0 (+ (load8 (alone-writes d) 0) 1)))
                         (store8 (nth last d) 0 (if (or (= op 0) (= op 1)) (+ i 1) 0)))))
                   (go (+ i 1))))))
+          ;; Ignore copies with no readers when taking last uses.
+          (clear-bytes last bytes)
+          (store8 ALONE 48 last)
           (rec rd (i 0)
             (if (< i n)
               (let (r (row i))
-                (do (if (!= (row-op r) GONE) (reads r alone-read 0))
+                (do (if (and (!= (row-op r) GONE) (or (!= (row-op r) O-MOVE) (load8 (nth used (row-d r)) 0))) (reads r alone-read i))
                     (rd (+ i 1))))))
           (store8 ALONE 24 (space 0))
           (rec go (i first)
@@ -2892,7 +2891,7 @@
                       (do (clear-bytes o OBJECT) (store8 ALONE 32 c) (store8 o 0 i) (store8 o 16 end) (store8 (nth (load8 ALONE 8) d) 0 c)
                           (rec in (k i) (if (< k end) (let (r (row k)) (do (if (and (writes (row-op r)) (not (alone-owner (row-d r)))) (store8 (nth (load8 ALONE 16) (row-d r)) 0 c)) (in (+ k 1)))))))))
                   (go (+ i 1))))))
-          (if (load8 ALONE 32) (do (alone-merges n) (alone-seen n) (alone-words) (alone-written n)) 0))))))
+          (if (load8 ALONE 32) (do (alone-merges n used) (alone-seen n) (alone-words) (alone-written n)) 0))))))
 (closed (alone-seen n)
   (rec go (i 0 end 0 next 1)
     (if (< i n)
@@ -2900,11 +2899,11 @@
         (do
           (if o (store8 ALONE 40 o) (and (load8 ALONE 40) (> i end)) (store8 ALONE 40 0))
           (if (= op GONE) 0
-            (and c (= op 1)) (if (= (alone-reads (row-d r)) 0) 0 (or (= (alone-root (alone-owner (row-d r))) c) (= (load8 (alone-writes (row-d r)) 0) 1)) (if (= (alone-owner (row-d r)) 0) (store8 (nth (load8 ALONE 8) (row-d r)) 0 c0) 0) (alone-not c))
+            ;; Only copies accounted for before joining may share the object's words.
+            (and c (= op 1)) (if (and (alone-reads (row-d r)) (!= (alone-root (alone-owner (row-d r))) c)) (alone-not c))
             (and c (< (row-b r) (* 8 MOST-WORDS)) (= (& (row-b r) 7) 0) (or (= op 19) (= op 39)) (row-b r)) (alone-says c r (if (= op 39) 3 1))
             (and c (< (row-b r) (* 8 MOST-WORDS)) (= (& (row-b r) 7) 0) (= op 23))
               (do (alone-leaks (row-d r) 0)
-                  (let (mo (+ (alone-object c0) 32)) (store8 mo 0 (| (load8 mo 0) (<< 1 (>> (row-b r) 3)))))
                   (if (known (row-d r)) 0 (alone-says c r (if (= (kind (row-d r)) VAL) 2 (= (kind (row-d r)) INT) 12 4))))
             (and c (< (row-b r) (* 8 MOST-WORDS)) (u< (- op 20) 3))
               (do (alone-leaks (row-d r) 0) (let (w (+ (alone-object c) 40 (& (row-b r) -8))) (store8 w 0 (| (load8 w 0) 16))))

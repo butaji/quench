@@ -2,6 +2,8 @@ name	folder	steps	step	benches
 sieve	here	11000	one field marked or asked	Sieve
 swap-recursion	here	8660	one call with its swaps	Permute
 board-search	here	876	one place asked	Queens
+board-lookup	here	64	one candidate square tested	Queens
+board-restore	here	16	one row/diagonal update call	Queens
 search	here	1	one first-column choice with its subtree search	Queens, Permute
 list-shorter	here	1000	one link of both lists	List
 list-build	here	1000	one node	List, Storage
@@ -20,6 +22,9 @@ virtual-calls	here	64	one call	DeltaBlue, Richards
 affine	here	64	one link of the chain	DeltaBlue
 splice	here	1	one prefix and slice with a byte read	Splay, Json, RegExp
 vector-append	here	1000	one element	Havlak, DeltaBlue, CD, Richards
+vector-growth	here	1000	one element with capacity growth/copy	Havlak, DeltaBlue, CD, Json
+vector-fields	here	1000	one first/last index update	Havlak, DeltaBlue, CD
+vector-read	here	1000	one dense element read	Havlak, DeltaBlue, CD
 hash-buckets	here	1000	one key asked for	Havlak, DeltaBlue
 union-find	here	1000	one node	Havlak
 tree-arrays	here	5461	one list	Storage
@@ -27,6 +32,7 @@ big-multiply-add	here	40	one digit of 28 bits	Crypto
 carry	here	64	one digit of 16 bits	Crypto
 grid-sweep	here	16384	one cell, lists begin as whole 0	NavierStokes
 grid	here	1024	one cell, lists hold fractions	NavierStokes
+grid-copy	here	16384	one cell copied in both fields, including boundaries	NavierStokes
 vector-class	here	1	a sum, a product and a dot product	CD, RayTrace
 vector-default	here	1	a class made by a function, a constructor behind apply, a default for each field	RayTrace
 pair-lists	here	1000	one pair	EarleyBoyer
@@ -45,6 +51,7 @@ list-search	here	860	one link of a list of pairs visited	EarleyBoyer
 state-sets	here	200	one configuration added to a set	EarleyBoyer
 class-initialize	here	8	one object made by Class.create	RayTrace
 ray-ball	here	2	one ray against one shape	RayTrace
+ray-nearest	here	1	one ray over three shapes reduced to its nearest hit	RayTrace
 digit-shifts	here	160	one digit moved by a shift, or summed	Crypto
 quotient-digit	here	1600	one digit of the modulus multiplied and added, in am	Crypto
 first-character	here	300	one character scanned for a pattern's first character	RegExp
@@ -54,3 +61,19 @@ advect	here	16384	one cell backtraced and bilinearly interpolated	NavierStokes
 project	here	16384	one cell projected after twenty pressure sweeps	NavierStokes
 heap-ring	here	1	one retained cell allocated and displaced in a bounded ring	Crypto, DeltaBlue, EarleyBoyer, NavierStokes, RayTrace, RegExp, Richards, Splay, Bounce, CD, Havlak, Json, List, Mandelbrot, NBody, Permute, Queens, Sieve, Storage, Towers
 plan-walk	here	110	one constraint of a plan executed	DeltaBlue
+voxel-question	here	576	does a way touch a cell of the grid	CD
+pair-keys	here	456	one comparison of two points in a tree of 256	CD
+task-ring	here	64	one task asked if it may run	Richards
+task-calls	here	60	one task run: packet taken, its function called	Richards
+queue-append	here	64	one packet to the end of a queue	Richards
+plan-run	here	116	one constraint of a plan executed, equal or scaled	DeltaBlue
+work-list	here	63	one element put in and taken out	DeltaBlue, Havlak
+short-lists	here	200	one object with a list of one or two, made and let go	DeltaBlue, Havlak
+constraint-choice	here	64	one constraint asked for its way	DeltaBlue
+small-sets	here	400	one number put into a set of up to three	Havlak
+edge-kinds	here	750	one edge: number of its start, which list	Havlak
+hash-insert	here	800	one put, half of them new keys	Havlak
+flags-fill	here	5000	one flag set in a new list	Sieve
+flags-mark	here	8617	one multiple marked	Sieve
+self-call	here	7828	one call of a method by itself	Permute
+swaps	here	21	two elements of a list swapped	Permute

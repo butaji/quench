@@ -164,9 +164,9 @@
 ;; No match keeps the input. No pointer into it survives allocation.
 (closed (without-byte (s val) c) val
   (let (n (str-len s) src (+ (int s) BYTES) first (byte-at-or-end src 0 n c))
-    (if (= first n) s
-      (let (out (str-room n) dst (+ (int out) BYTES))
-        (copy dst src first)
+    (if (= first n) (known-as K-STR s)
+      (let (out (str-room n) src (+ (int s) BYTES) dst (+ (int out) BYTES))
+        (if (> first 0) (if (< first 8) (store8 dst 0 (few-bytes s 0 first)) (copy-over dst src first)))
         (let (size (if (< n 64)
                      (rec fill-short (i (+ first 1) j first)
                        (if (>= i n) j

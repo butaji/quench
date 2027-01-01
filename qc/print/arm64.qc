@@ -15,7 +15,7 @@
 (def RAX 13)  ; scratch, leaving x0 free for the result
 (def (code-space n)
   (let (old (load8 CODE-SIZE 0))
-    (if (> (+ old n) (<< 1 28)) (wrong "too much code"))
+    (code-fits (+ old n))
     (store8 CODE-SIZE 0 (+ old (& (+ n 7) -8)))
     (+ (code-base) old)))
 (def (code-open) (page-opened (code-space 0)))
@@ -781,7 +781,8 @@
           t (if neg neg r))
       (compare (row-op t) (row-a t) (row-b t) (goal d RAX) (!= neg 0) 0 i (if right a b)))
     (tests-again op)
-    (compare op a b (goal d RAX) 0 0 i -1)
+    (let (at (unlike-row op a b i) r (its-row at))
+      (if (>= at 0) (compare (row-op r) (row-a r) (row-b r) (goal d RAX) 1 0 i -1) (compare op a b (goal d RAX) 0 0 i -1)))
     (and (= op 32) (fixed b) (= (constant-of b) -1))
     (let (to (goal d RAX) p (find-place a RAX to 0 0))
       (ins 0xaa200000 to 31 p) (ready a p RAX))

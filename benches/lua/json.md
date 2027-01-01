@@ -8,6 +8,7 @@ Reads a text of JSON into objects.
 | --- | --- | --- |
 | Text read character by character | `Parser:read` | `text-scan` |
 | Objects and lists made | `JsonObject:add`, `JsonArray:add`, `Vector:append` | [json-object-append](../primitives/json-object-append.lua) |
+| List growth and copy | `JsonArray:add`, `Vector:append` | `vector-growth` |
 
 ## Numbers
 
