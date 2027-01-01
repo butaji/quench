@@ -313,7 +313,7 @@
     (= what F-ONE) (const (!= (load8 (equal-place F-ONE v 0) 0) 0) INT)
     (= what F-USUAL) (const (and (usual? (pointer (lo v))) (= (& (load1 (pointer (lo v)) 20) NIL-MET) 0)) INT)
     (= what F-ALL-KINDS)
-      (const (if (and JS (known v) (site-turns (pointer (lo v))))
+      (const (if (and (known v) (site-turns (pointer (lo v))))
                (let (s (following-site (pointer (lo v))))
                  (if (not s) 0 (!= (load8 s 8) NOTHING-MET) 2 (all-kinds? (pointer (lo v)) 1)))
                0) INT)
