@@ -410,14 +410,14 @@
 (def (at-hand (v val)) val
   (if (= (facts-say F-UNWRITTEN v v) 1) (let (n (int-of v)) (if (small? (int-word n)) v (boxed-int n))) v))
 (def (no-newindex? (m val))
-  (or JS (= m 0) (= (meta-word m) (load8 INDEX-ONLY 0)) (not (perhaps-in? (meta-layout m) (loadv ROOTS R-NEWINDEX)))))
+  (or JS (= (facts-say F-NO-NEWINDEX (val 0) (val 0)) 1) (= m 0) (= (meta-word m) (load8 INDEX-ONLY 0)) (not (perhaps-in? (meta-layout m) (loadv ROOTS R-NEWINDEX)))))
 (def (lua-set-at (t val) site (w val)) val
   (let (v (at-hand w) base (met-base t (load8 site 8)))
     (do (if base
           (let (ty (facts-say F-SLOT-TYPE (val site) v))
             (if (fits? (if (= ty -1) (load1 site 21) ty) v)
               (let (p (site-slot base site))
-                (if (or (= (facts-say F-META (val 0) t) 0) (= ty 1) (= ty 2) (= ty 4) (loadv p 0) (no-newindex? (loadv t 24)))
+                (if (or (= (facts-say F-META (val 0) t) 0) (= ty 1) (= ty 2) (= ty 4) (= (facts-say F-NO-NEWINDEX (val 0) (val 0)) 1) (loadv p 0) (no-newindex? (loadv t 24)))
                   (store8 p 0 v)
                   (set-learnt t site v)))
               (set-learnt t site v)))
@@ -428,7 +428,7 @@
 ;; Where two kinds take turns, code made while the program runs knows both. S is the next site.
 (def (set-second (t val) s site (v val)) val
   (let (base (met-base t (load8 s 8)))
-    (if (and base (fits? (load1 s 21) v) (or (loadv (site-slot base s) 0) (no-newindex? (loadv t 24)))) (do (store8 (site-slot base s) 0 v) v) (set-learnt t site v))))
+    (if (and base (fits? (load1 s 21) v) (or (= (facts-say F-NO-NEWINDEX (val 0) (val 0)) 1) (loadv (site-slot base s) 0) (no-newindex? (loadv t 24)))) (do (store8 (site-slot base s) 0 v) v) (set-learnt t site v))))
 (late (set-on-function (t val) site (v val)) val
   (let (base (matched-base (owner-of t) (met-word (load8 site 8))) ty (facts-say F-SLOT-TYPE (val site) v))
     (if (and base (fits? (if (= ty -1) (load1 site 21) ty) v)) (do (store8 (site-slot base site) 0 v) v) (set-learnt t site v))))
@@ -497,7 +497,7 @@
           (and (u< (+ known 6) 6) (int? k))
             (let (list (list-of t))
               (if (< known -1) (special-list-set t k (at-hand w) list known)
-                (set-in t k (at-hand w) list (list-count-known t list) (= (facts-say F-META (val -1) t) 0))))
+                (set-in t k (at-hand w) list (list-count-known t list) (or (= (facts-say F-META (val -1) t) 0) (= (facts-say F-NO-NEWINDEX (val 0) (val 0)) 1)))))
           (set-index-named t k w known))
         v)))
 ;; The same for a table that is just being made: nothing stands there, and it has no metatable yet.
