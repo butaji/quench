@@ -1010,14 +1010,11 @@
             r))))))
 ;; The register that holds the address now.
 (def (place-of-base a base) (if (= base NONE) NONE (and (= (made-op a) 24) (known (made-b a))) (made-a a) a))
+;; Words of the rooms stand together, in every program: those of one page share the address in front of them. How far behind it AT is; 0 for all others, which may move apart.
+(def (in-page at) (let (off (- at (int (table)))) (if (and (>= off (+ ROOMS-AT 32768)) (u< off 0x78000000)) (& at 4095) 0)))
 (def (put-memory op d base at)
-  (if (= base NONE)
-    (let (off (- at (int (table))))
-      (if (and (>= off (+ ROOMS-AT 32768)) (u< off 0x78000000))
-        (put op d (int-const (& at -4096)) (& at 4095))
-        (put op d (int-const at) 0)))
-    (u< at 65536) (put op d (holder base) at)
-    (put op d (make 24 base (int-const at)) 0)))
+  (if (and (!= base NONE) (u< at 65536)) (put op d (holder base) at)
+    (let (off (in-page at) page (int-const (- at off))) (put op d (if (= base NONE) page (make 24 base page)) off))))
 (def (same-bits? v stored)
   (and v (or (= v (+ stored 1)) (= (holder (- v 1)) (holder stored)) (and (known stored) (is (- v 1) (lo stored))))))
 (def (same-word? base at as stored e)
