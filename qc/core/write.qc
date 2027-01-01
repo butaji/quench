@@ -18,12 +18,13 @@
 (room late-ROW 8)
 (room AT-ROW 8)
 (room OF-FACTS 8)
-;; Two work areas meet inside a 16 KiB page. The first also serves
+;; Two work areas meet inside a page, be it one of 4 KB or of 16: so far behind its start. The first also serves
 ;; stacks growing down from OWN while the second grows up.
 (def WORK-PAD 8192)
-(def WORK-SIZE (+ (<< 1 28) WORK-PAD))
+(def MID-PAGE 10240)
+(def WORK-SIZE (+ (<< 1 28) MID-PAGE))
 (def SIDE-SPACE (<< 1 24))
-(given TURNS-1 (+ (* 2 WORK-SIZE) SIDE-SPACE))
+(given TURNS-1 (+ (<< 1 29) SIDE-SPACE (<< 1 15)))
 (def OWN (+ TURNS-1 WORK-SIZE SIDE-SPACE))
 (def (own n) (let (a (load8 OWN-AT 0)) (store8 OWN-AT 0 (+ a (align8 n))) (+ OWN a)))
 (def (facts-room registers params) (+ (own (facts-size registers params)) (* 16 params)))
@@ -71,8 +72,8 @@
 ;; TURNS. Mix walks, passes go over the rows that it wrote, the printer prints them: never two at a time. So what each keeps for itself, written before it
 ;; is read, lies in the same memory: that of a compile is what the largest of them needs, not the sum.
 ;; Each stack can skip a side area.
-(def ARG-BYTES (+ (<< 1 21) SIDE-SPACE WORK-PAD))
-(given TURNS-2 (+ ARG-BYTES (<< 1 28)))
+(def ARG-BYTES (+ (<< 1 21) SIDE-SPACE MID-PAGE))
+(given TURNS-2 (+ (<< 1 21) SIDE-SPACE (<< 1 28) (<< 1 14)))
 (given TURNS-3 (<< 1 27))
 (given TURNS-4 (* 32 65536))
 (given TURNS-5 (<< 1 27))
@@ -173,6 +174,7 @@
 (def (reads-later f) (read-later f 0 -1))
 ;; START skips the straight prefix for scope ends. NEED is negative for spent results, zero for scopes alone,
 ;; or the destination for the live register mask of each row, including reads on the next round.
+(def (has-set? op) (or (u< (- op 2) 4) (= op GONE)))
 (closed (read-later f start need)
   (let (n (fn-count f) rows (fn-rows f) words (>> (+ (fn-registers f) 63) 6)
         sets (- (own (* 8 (+ (- n start) words))) (* 8 start)) now (entry-set f sets))
@@ -183,7 +185,7 @@
           ;; Argument rows belong to their call. Read them after killing its destination.
           (if (= op O-ARGS) (if (< need 0) (store8 (nth sets i) 0 0))
             (do
-              (if (u< (- op 2) 4)
+              (if (has-set? op)
                 (let (set (own (* 8 words)))
                   (both-sets set now (if (= op 2) (pointer (load8 (nth sets (row-place r)) 0)) 0) words)
                   (store8 (nth sets i) 0 (int set))
@@ -192,7 +194,7 @@
                 (if (or (= op 6) (= op 8) (= op 15)) (both-sets now 0 0 words)
                   (= op 7) (both-sets now (pointer (load8 (nth sets (row-place r)) 0)) 0 words)))
               (if (writes op) (take-out (row-d r) now))
-              (if (and (< need 0) (not (u< (- op 2) 4))) (store8 (nth sets i) 0 (and i (still-read now rows i))))
+              (if (and (< need 0) (not (has-set? op))) (store8 (nth sets i) 0 (and i (still-read now rows i))))
               (reads r put-into (int now))
               (if (wide-call? op)
                 (rec more (k (+ i 1)) (if (and (< k n) (= (row-op (row-at rows k)) O-ARGS)) (do (reads (row-at rows k) put-into (int now)) (more (+ k 1))))))))
@@ -203,7 +205,7 @@
 (def (round-reads rows sets words from end outer need)
   (rec go (i from)
     (if (< i end)
-      (let (r (row-at rows i) p (nth sets i) set (if (or (< need 0) (u< (- (row-op r) 2) 4)) (load8 p 0) 7))
+      (let (r (row-at rows i) p (nth sets i) set (if (or (< need 0) (has-set? (row-op r))) (load8 p 0) 7))
         (if (and outer (> need 0)) (let (m (nth need i)) (store8 m 0 (| (load8 m 0) (load8 outer 0)))))
         (if outer
           (if (> set 7) (both-sets (pointer set) (pointer set) outer words)

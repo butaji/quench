@@ -1,0 +1,90 @@
+#!/usr/bin/env python3
+"""Writes qc/quench/usual.txt: the functions of quench, those first that the most programs run. qx lays them out in this order, so a run reads few pages.
+
+benches/usual.py [--seed N] [--check]
+
+The programs are made by chance from what Lua has (programs.py), with an empty one and one that prints; each runs with and without machine code. --check writes nothing
+and says how many pages of code programs of another seed touch. Linux x86-64 with Callgrind; takes some 20 seconds. What the file says changes no result of any
+program, and a file that is old only costs pages."""
+import argparse
+import bisect
+import collections
+import re
+import struct
+import subprocess
+import tempfile
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+from programs import program
+
+ROOT = Path(__file__).resolve().parent.parent
+FILE = ROOT / "qc/quench/usual.txt"
+EVENT = struct.Struct("<5Q")
+NAME, PLACED = 10, 12
+LEAST = 2      # so many runs have to need it
+
+
+def functions(trace):
+    """The names of all functions by their number, and where the code of each lies: start, bytes, number."""
+    data, at, names, places = trace.read_bytes(), 0, {}, []
+    while at < len(data):
+        event, number, first, second, _ = EVENT.unpack_from(data, at)
+        at += EVENT.size
+        if event == NAME:
+            names[number] = data[at:at + first].decode()
+        elif event == PLACED:
+            places.append((first, second, number))
+        at += first if event in (5, NAME) else 0
+    first = {}
+    for number in sorted(names):
+        first.setdefault(names[number], number)
+    return {number: f"{name} {number - first[name]}" for number, name in names.items()}, sorted(places)
+
+
+def executed(command, out):
+    """The addresses of all instructions that it ran. Code that writes far below the stack can end Valgrind: then those until there."""
+    subprocess.run(["valgrind", "--tool=callgrind", "--dump-instr=yes", f"--callgrind-out-file={out}", *command], capture_output=True)
+    last, found = 0, set()
+    for line in out.open():
+        if place := re.match(r"(0x[0-9a-f]+|[+-]\d+|\*) ", line):
+            word = place[1]
+            last = int(word, 16) if word[0] == "0" else last + (0 if word == "*" else int(word))
+            found.add(last)
+    return found
+
+
+def main():
+    options = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    options.add_argument("--seed", type=int, default=1)
+    options.add_argument("--check", action="store_true")
+    options = options.parse_args()
+    with tempfile.TemporaryDirectory() as place:
+        place = Path(place)
+        quench = place / "quench"
+        subprocess.run([ROOT / "target/qx", "--blocks", place / "trace", "quench/linux.qc", quench], cwd=ROOT, check=True)
+        names, places = functions(place / "trace")
+        starts = [start for start, _, _ in places]
+        texts = [program(number, options.seed) for number in range(24)] + ["", "print(1)"]
+        for number, text in enumerate(texts):
+            (place / f"{number}.lua").write_text(text or "-- nothing\n")
+        runs = [(number, mode) for number in range(len(texts)) for mode in (0, 1)]
+
+        def run(job):
+            number, mode = job
+            return executed([quench, *["--no-jit"][:mode], place / f"{number}.lua", "300" if mode else "3000"], place / f"{number}.{mode}")
+        with ThreadPoolExecutor(4) as pool:
+            found = list(pool.map(run, runs))
+    if options.check:
+        for mode in (0, 1):
+            pages = [len({at >> 12 for at in run if starts[0] <= at < starts[-1]}) for run, job in zip(found, runs) if job[1] == mode]
+            print(f"{'no-jit' if mode else 'default'}: {sum(pages) / len(pages):.0f} pages of code on average, {pages[-1]} to print")
+        return
+    count = collections.Counter()
+    for run in found:
+        count.update({number for at in run for start, size, number in [places[bisect.bisect(starts, at) - 1]] if start <= at < start + size and number in names})
+    FILE.write_text("".join(f"{names[number]}\n" for number, runs in sorted(count.items(), key=lambda item: (-item[1], item[0])) if runs >= LEAST))
+
+
+if __name__ == "__main__":
+    main()

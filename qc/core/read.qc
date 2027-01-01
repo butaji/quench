@@ -150,9 +150,10 @@
 (room CHANGES-AT 8)    ; where in the text a `room` of another layer is named and, as far as is known, not only read
 (def (layer-of path) (rec go (i 0) (if (or (= i LAST-LAYER) (= (load2 (+ LAYERS i) 8) (load2 path 0))) i (go (+ i 3)))))
 (def (a-room? v) (let (at (- v (table))) (or (u< (- at SMALL-ROOMS) (- SMALL-END SMALL-ROOMS)) (u< (- at ROOMS-AT) (- VALUES-AT ROOMS-AT)))))
+(def (compiles? layer) (u< (- layer 6) 9))
 (def (in-reach w room)
   (let (of (load1 w 29) me (load8 LAYER 0))
-    (if (and (> of me) (or room (and (u< (- me 6) 9) (> of 12)))) (wrong-word w " is of a layer behind"))
+    (if (and (> of me) (or room (and (compiles? me) (> of 12)))) (wrong-word w " is of a layer behind"))
     (if (and (< of me) (load1 w 30) (!= me LAST-LAYER)) (store8 CHANGES-AT 0 (- (text-at) (load8 w 16))))))
 (rare (only-read) (let (p (load8 CHANGES-AT 0)) (if p (do (at! p) (wrong "a room of another layer is only read")))))
 
@@ -608,23 +609,25 @@
       (put-arguments (+ n 1))
       (put 8 0 d 0))
     (finish f 1)))
-;; Small globals share the table header page when it has room after the core operations.
-;; In that page, limit compiler scratch to one function record per room.
-;; Leave half the remaining space for later globals when placing runtime rooms.
-;; Large rooms start at 512 MiB so code can name the others in four bytes.
+;; Every run uses what doesn't only compile: its small rooms share the page of the first records, and the first larger one of the runtime, the roots, begins
+;; at the end of that page, as few of them are ever used. Large rooms start at 512 MiB so code can name the others in four bytes.
+(def RUNTIME 15)
+(def SMALL-MOST 384)
+(def ROOTS-FROM 3584)
 (def SMALL-MED (<< 1 20))
 (def LARGE-ROOMS (<< 1 29))
-(given ROOMS 40)
+(given ROOMS 48)
 (def (roomed n)
-  (let (gap (load8 ROOMS 24) size (if (<= n 1024) (& (+ n 7) -8) (& (+ n 15) -16))
-        left (- SMALL-END gap (load8 ROOMS 8))
-        cursor (if (and (<= size left) (<= size (if (not gap) 1024 (load8 OWN-FILE 0) FN (>> left 1)))) 8
+  (let (size (if (<= n 1024) (& (+ n 7) -8) (& (+ n 15) -16)) of (load8 LAYER 0)
+        cursor (if (and (not (compiles? of)) (<= size SMALL-MOST) (<= (+ (load8 ROOMS 8) size) ROOTS-FROM)) 8
+                 (and (= of RUNTIME) (<= (+ (load8 ROOMS 24) size) SMALL-END)) 24
+                 (and (<= size 1024) (<= (+ (load8 ROOMS 40) size) SMALL-END)) 40
                  (and (<= size 16384) (<= (+ (load8 ROOMS 32) size) SMALL-MED)) 32
                  (< size (<< 1 24)) 16 0)
         at (load8 ROOMS cursor))
     (if (or (u< size n) (u< (- (if cursor LARGE-ROOMS (- VALUES-AT ROOMS-AT)) at) size)) (wrong "rooms exceed their arena"))
     (store8 ROOMS cursor (+ at size))
-    (+ (table) (if (and gap (= cursor 8)) gap ROOMS-AT) at)))
+    (+ (table) (case cursor (8 24) 0 ROOMS-AT) at)))
 
 ;; "a.qc" is read from qc/a.qc, once.
 (closed (load name)
@@ -705,7 +708,7 @@
 ;; Reads the program that starts in file NAME (a text) and everything it uses. Gives the number of its main.
 (closed (read name)
   (program (pointer PROGRAM-AT))
-  (store8 ROOMS 0 LARGE-ROOMS) (store8 ROOMS 16 SMALL-MED) (store8 ROOMS 32 SMALL-END)
+  (store8 ROOMS 0 LARGE-ROOMS) (store8 ROOMS 16 SMALL-MED) (store8 ROOMS 8 SMALL-ROOMS) (store8 ROOMS 24 ROOTS-FROM) (store8 ROOMS 32 SMALL-END)
   (at! (+ NAMES 8))
   (rec go () (if (skip-blank) (let (w (read-word) n (do (skip-blank) (number-read)) k (do (skip-blank) (number-read))) (store8 w 24 3) (store8 w 32 (+ n (<< k 16))) (to-other w) (go))))
   (load name)
