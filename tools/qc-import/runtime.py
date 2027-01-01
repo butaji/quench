@@ -19,6 +19,28 @@ UNAVAILABLE = set(('os-die os-fork os-stack-room? heap-apart os-cwd os-env-list 
 MEMORY = {'%write', '%read', '%move', '%peek', '%poke', '%word'}
 
 
+def fused_cps(loop):
+    """Keep the upstream UTF-16 traversal, changing only its byte accumulator."""
+    # Sizing and writing traverse the same immutable inputs. Never duplicate
+    # arbitrary calls or a read of the old accumulator if the source changes.
+    def pure(x):
+        if isinstance(x, str):
+            return x in ('cps', '0')
+        return x and x[0] in ('if', '%null?', '%said-bool', '%car', '%cdr',
+                              'u16-pair-here?', 'u16-pair') and all(map(pure, x[1:]))
+
+    def step(x):
+        match x:
+            case ['cps-push', tail, ['utf8-push', cp, 'acc']] if pure(tail) and pure(cp):
+                return ['cps-write', 'dst', tail, ['%utf8-at', 'dst', cp, 'acc']]
+        raise Unsupported('unexpected cps-push step')
+
+    match loop:
+        case ['fn', ['cps', 'acc'], ['if', ['%null?', 'cps'] as end, 'acc', ['if', test, yes, no]]] if pure(test):
+            return ['fn', ['dst', 'cps', 'acc'], ['if', end, 'acc', ['if', test, step(yes), step(no)]]]
+    raise Unsupported('unexpected cps-push loop')
+
+
 def link(parser, runtime):
     """Rename only conflicting parser bindings and their dependent definitions."""
     def rename(x, names):
@@ -44,6 +66,13 @@ def link(parser, runtime):
         names.update((k, 'parser-' + k) for k in conflicts)
     result = {names.get(k, k): rename(v, names) for k, v in parser.items()}
     result.update(runtime)
+    # Only the direct producer/consumer pair can avoid materializing a byte list.
+    match result['str-of-cps']:
+        case ['fn', ['cps'], ['if', a, x, ['if', b, y, ['tbuild', ['cps-push', 'cps', ['quote', []]]]]]] if 'cps-write' not in result:
+            result['cps-write'] = fused_cps(result['cps-push'])
+            result['str-of-cps'] = ['fn', ['cps'], ['if', a, x, ['if', b, y, ['%cps-text', 'cps']]]]
+        case _:
+            raise Unsupported('unexpected str-of-cps consumer')
     # Interpose only at the requested call sites. Preserve the original callee
     # for the wrappers, and reject drift rather than losing diagnostics.
     for caller, old, new in [('stmts-go', 'statement-of', 'list-statement'),
@@ -107,6 +136,10 @@ class Program(Lower):
                         x = [h, name, '0', ['fn', args, error]]
                     case _:
                         raise Unsupported('unexpected host collection hook')
+            if h == '%cps-text':
+                self.use('cps-write')
+                self.use('os-mark-ascii')
+                return q('rt-cps-text', self.expr(a[0], env))
             if h in MEMORY:
                 return q('rt-' + h[1:], *(q('int', self.expr(v, env)) for v in a))
             if h in ADAPTERS:
@@ -135,7 +168,7 @@ class Program(Lower):
 def lowered(parser, runtime, constructor=Program):
     RUNTIME.update(('seg-ask seg-mark seg-bind state word poke peek addr block-at ptr? small? '
                     'head read write put32 put64 get32 get64 grown copy move blank sys-clock '
-                    'sbits single frem fpow sys-env sys-args clock f32').split())
+                    'sbits single frem fpow sys-env sys-args clock f32 utf8-at').split())
     FLOAT_OPS['%fsqrt'] = 'fsqrt'
     sys.setrecursionlimit(30000)
 

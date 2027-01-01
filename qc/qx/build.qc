@@ -140,7 +140,7 @@
     (store8 OWN-AT 0 mark)))
 ;; Both entries share reading and emission. Only native QX reaches this production wrapper.
 (closed (read-build name)
-  (store8 UNHURRIED 0 1)
+  (full-budgets!)
   (read name))
 ;; The functions that most programs run, each by its name and by how far it stands behind that in its family; benches/usual.py writes them. A name that is
 ;; gone says nothing, and who is missing comes last.
