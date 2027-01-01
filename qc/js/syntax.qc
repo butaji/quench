@@ -343,6 +343,11 @@
     (js-times-float a b)))
 ;; THE SIGN OF NOUGHT is heard by few: not by operations on bits, nor in a sum with what is never -0 itself. A product that nobody asks for it is `js-product`.
 (def (js-product (a val) (b val)) val (times 0 a b))
+;; A non-negative whole number modulo a positive small whole number is always a small whole number in [0, b - 1].
+(rare (js-mod-int-other (a val) (b val)) val (if JS (int-word (trunc (rest-of (as-float a) (as-float b)))) (val 0)))
+(def (js-int-mod (a val) (b val)) val
+  (if (and (ints? a b) (> (int-of b) 0) (>= (int-of a) 0)) (int-word (mod-of (int-of a) (int-of b)))
+    (js-mod-int-other a b)))
 (def (on-bits? op) (case op (lua-band lua-bor lua-bxor lua-shl lua-shr lua-bnot js-ushr) 1 0))
 (def (parts-ways? op) (and (u< (- op O-IF) 7) (!= op O-END)))
 ;; Is register X at row K never -0? Asks the row in front that made it.
@@ -374,12 +379,41 @@
           (takes-in? rows k d) (and (deaf? f sets k d most) (or (and (= (made-before rows k) d) (spent sets k d)) (= (row-d r) d) (go (+ k (row-width r)))))
           (or (and (writes op) (= (row-d r) d)) (go (+ k (row-width r)))))))))
 ;; A square is never -0: even -0 * -0 is +0.
+(def (const-in-block f r end)
+  (rec go (at (- end ROW))
+    (if (< at (fn-rows f)) 0
+      (let (op (row-op at))
+        (if (or (is-a-branch op) (= op O-END)) 0
+          (and (writes op) (= (row-d at) r)) (if (= op O-CONST) at 0)
+          (go (- at ROW)))))))
+(def (const-int-ge? f at lo)
+  (and at (= (row-op at) O-CONST)
+    (let (c (val (row-constant f (/ (- (int at) (int (fn-rows f))) ROW))))
+      (and (int? c) (>= (int-of c) lo)))))
+(closed (nonneg-int-reg? f x)
+  (and (>= x (fn-params f))
+    (let (rows (fn-rows f) n (fn-count f))
+      (rec go (i 0 depth 0 seen 0)
+        (if (>= i n) seen
+          (let (r (row-at rows i) op (row-op r) next (+ i (row-width r))
+                d2 (if (or (= op O-IF) (= op O-LOOP)) (+ depth 1) (= op O-END) (- depth 1) depth))
+            (if (and (not seen) (takes-in? rows i x)) 0
+              (and (writes op) (= (row-d r) x))
+                (let (ok (or (const-int-ge? f r 0)
+                             (and (= op O-MOVE) (const-int-ge? f (const-in-block f (row-a r) r) 0))
+                             (and seen (= op lua-add)
+                                  (or (and (= (row-a r) x) (const-int-ge? f (const-in-block f (row-b r) r) 0))
+                                      (and (= (row-b r) x) (const-int-ge? f (const-in-block f (row-a r) r) 0))))))
+                  (if (and ok (or seen (= depth 0))) (go next d2 1) 0))
+              (go next d2 seen))))))))
 (def (products-told f sets)
   (let (rows (fn-rows f))
     (rec go (i 0)
       (if (< i (fn-count f))
         (let (r (row-at rows i))
           (do (if (and (= (row-op r) lua-mul) (or (= (row-a r) (row-b r)) (unsigned-nought? f sets i 3))) (do (store2 r 0 js-product) (if (steps-of f) (store8 (- rows 8) 0 (steps-of f)))))
+              (if (and (= (row-op r) lua-mod) (const-int-ge? f (const-in-block f (row-b r) r) 1) (nonneg-int-reg? f (row-a r)))
+                (do (store2 r 0 js-int-mod) (if (steps-of f) (store8 (- rows 8) 0 (steps-of f)))))
               (go (+ i (row-width r)))))))))
 (def (js-i32 x) (>>> (<< x 32) 32))
 (rare (all-white? (s val)) (rec go (i 0) (or (= i (str-len s)) (and (white (str-byte s i)) (go (+ i 1))))))
