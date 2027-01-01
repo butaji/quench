@@ -235,7 +235,7 @@
       (if (= a b) (no)
         (and (>= (| (^ (lo a) (hi a)) (^ (lo b) (hi b))) 0) (u< (hi a) (lo b))) (yes)
         (and (>= (| (^ (lo a) (hi a)) (^ (lo b) (hi b))) 0) (not (u< (lo a) (hi b)))) (no) new 0
-        (or (holds 38 a b) (strict-order 38 a b) (and (>= (lo a) 0) (holds 37 a b))) (yes)
+        (or (holds 38 a b) (strict-order 38 a b) (and (is a 0) (holds-not 36 b a)) (and (>= (lo a) 0) (holds 37 a b))) (yes)
         (or (holds-not 38 a b) (holds 36 a b) (holds 36 b a) (holds 38 b a) (and (>= (lo b) 0) (or (holds-not 37 a b) (holds 37 b a)))) (no) 0))))
 (rare (power v) (if (and (> v 1) (= (& v (- v 1)) 0)) (top-bit v) 0))
 ;; n=ceil(log2(v)). The old reciprocal covers bounded signed inputs. A wide nonnegative input uses M=ceil(2^(63+n)/v), so (mulh_signed(a,M)+a)>>(n-1) is floor(a/v). For a<=INT64_MAX, rounding M contributes less than 1/2^n <= 1/v, so the quotient is exact. The wide path excludes powers of two, which use the mask path.
@@ -383,7 +383,8 @@
            (>= (lo a) 0) (let (h (hi a)) (narrow a (lo b) HIGHEST) (narrow b LOWEST h)))
          (and (not truth) (>= (lo a) 0)) (narrow b 0 (hi a))
          (and (not truth) (< (hi b) 0)) (let (h (hi a)) (narrow a (lo b) -1) (if (< h 0) (narrow b LOWEST h)))
-         (and truth (< (hi b) 0) (< (hi a) 0)) (let (l (lo a)) (if (> (hi b) LOWEST) (narrow a LOWEST (- (hi b) 1))) (narrow b (+ l 1) -1)))
+         ;; Above a word with the highest bit are only such words.
+         (and truth (< (hi a) 0)) (let (l (lo a)) (if (and (< (hi b) 0) (> (hi b) LOWEST)) (narrow a LOWEST (- (hi b) 1))) (narrow b (+ l 1) -1)))
     45 (if (and truth (known b) (!= (& (lo b) HIGHEST) 0)
                 (or (< (& (>> (lo b) 52) 2047) 2047) (= (& (lo b) 0xfffffffffffff) 0)))
          (narrow a (lo b) (lo b)))
@@ -804,7 +805,7 @@
 (def (formed-or-leaves t why x g) (let (is (fresh-register INT 3)) (do (put (+ g 1) is x 0) (holds-or-leaves t why is x (of-form g)))))
 ;; X is an object of kind K from here on, for its whole life: whoever brings anything else leaves.
 (def (kind-or-leaves t why x k)
-  (do (holds-or-leaves t why (make 38 (make 24 (moved x INT) (int-const -1)) (int-const BELOW-TAG)) x 0)
+  (do (holds-or-leaves t why (let (k (int-const (kept-constant))) (make 38 k (make 24 (moved x INT) k))) x 0)
       (holds-or-leaves t why (make 36 (make-load 16 x 0) (int-const k)) x k)))
 (rare (holds-or-leaves t why is x what)
   (let (mark (trail) was (load8 UNPARTED 0) from (parting is))
@@ -1169,7 +1170,7 @@
 (def (word-of x c cell)
   (let (op (& (>> c 1) 127) off (& (>> c 8) 0xffffff))
     (if (or (there? x) (recall (base-of x) (+ (added-of x) off) op)) (make-load op x off)
-      (let (a (written-as x INT) o (object-at cell) r (make-load op (make 24 o (make 26 (make 25 a o) (make 38 (make 25 a (int-const 1)) (int-const BELOW-TAG)))) off))
+      (let (a (written-as x INT) o (object-at cell) r (make-load op (make 24 o (make 26 (make 25 a o) (let (k (int-const (kept-constant))) (make 38 k (make 24 a k))))) off))
         (do (remember (base-of x) (+ (added-of x) off) op r) r)))))
 (def (round-word x c) (word-of x c (memory-cell c)))
 (def (round-loaded a x c) (do (round-word x c) a))
