@@ -339,8 +339,9 @@
         (and (= op 30) (>= (byte-here b a i) 0)) (do (byte-with 0x22 to (byte-here b a i) i) (copy-place to p) (ready a p RAX))
         (let (times (if (= op 24) (times-of b i) -1) r (its-row times) b (if (>= times 0) (come-from (row-a r) i) b) q (find-place b RDX -1 (bit to) (bit-of a)))
           (if (>= times 0) (lea-sum to p q (constant-of (row-b r)))
-            (and (= op 24) (!= to p) (!= (& p 7) 5)) (lea-sum to p q 0)   ; 5 and 13 are no base without a distance
-            (and (= op 24) (!= to p) (!= (& q 7) 5)) (lea-sum to q p 0)
+            ;; rbp and r13 can't be a base without a distance.
+            (and (= op 24) (!= to p) (!= (& p 7) 5)) (lea-sum to p q 0)
+            (and (= op 24) (!= to p) (!= to q) (!= (& q 7) 5)) (lea-sum to q p 0)
             (and (= to q) (!= p q)) (if (swaps op) (rr (whole-code op) to p) (do (copy-place to RAX) (rr (whole-code op) RAX q) (copy-place RAX p)))
             (do (rr (whole-code op) to q) (copy-place to p)))
           (ready b q RDX)
