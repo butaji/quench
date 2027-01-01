@@ -489,17 +489,25 @@
       (store8 kept 8 code) (store8 kept 0 (load8 OSR-KEPT 0)) (store8 OSR-KEPT 0 kept)
       (if (< (publish from (- (code-close) from)) 0) (wrong "cannot publish machine code"))
       code)))
-(apart (osr-try f loop-row at)
-  (store8 FUEL 0 (- 0 LOOP-FUEL))
-  (let (n (number-of-fn f) p (prof n) looks (load1 p 1) comp (compiled? n))
-    (do (scored! n LOOP-FUEL)
-        ;; Until it has code, the word for its misses counts the looks.
-        (if (and (>= (unspent p) 0)
-                 (if comp 1
-                   (or (not (steps-of f)) (= looks 255) (>= (* looks LOOP-FUEL) (price-of f)))))
-          (osr-now f loop-row at)
-          (let (step (step-of f loop-row))
-            (do (if (and (not comp) (< looks 255)) (store1 p 1 (+ looks 1))) (int (first-step step at f))))))))
+;; A loop within others is made with them, once: its code begins at the head of the outermost one.
+(def (outermost f i) (rec go (k 0) (let (r (row-at (fn-rows f) k)) (if (or (= k i) (and (= (row-op r) O-LOOP) (> (row-place r) i))) k (go (+ k (row-width r)))))))
+;; What the rows that go back to the head of a loop say from now on.
+(def (looks-of f loop-row look)
+  (rec go (i loop-row)
+    (if (< i (row-place (row-at (fn-rows f) loop-row)))
+      (let (r (row-at (fn-rows f) i))
+        (do (if (and (= (row-op r) O-AGAIN) (= (row-place r) loop-row)) (store2 (step-of f i) 2 look))
+            (go (+ i (row-width r))))))))
+;; The rounds of each loop are its function's own work. If a loop within others pays, the next round of the outermost one goes on in code.
+(apart (osr-try f look at)
+  (let (now (>= look LOOKS-NOW) loop-row (& look (- LOOKS-NOW 1)) n (number-of-fn f) p (prof n) looks (load1 p 1) comp (compiled? n) outer (outermost f loop-row))
+    (if now (looks-of f loop-row (+ loop-row 1)) (do (store8 FUEL 0 (- 0 LOOP-FUEL)) (scored! n LOOP-FUEL)))
+    ;; Until it has code, the word for its misses counts the looks.
+    (let (pays (and (>= (unspent p) 0) (or comp (not (steps-of f)) (= looks 255) (>= (* looks LOOP-FUEL) (price-of f)))))
+      (if (and pays (= outer loop-row)) (osr-now f loop-row at)
+        (do (if (and pays (steps-of f)) (looks-of f outer (+ outer (+ 1 LOOKS-NOW)))
+                (and (not comp) (< looks 255)) (store1 p 1 (+ looks 1)))
+            (int (first-step (step-of f loop-row) at f)))))))
 (def (osr-now f loop-row at)
   (let (id (let (old (load8 OSR-FN 0)) (if old old (let (n (function)) (store2 (fn n) FN-ARITY 1) (store8 OSR-FN 0 n) n)))
         code (compile-osr f loop-row at))

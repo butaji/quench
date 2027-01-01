@@ -51,13 +51,22 @@ START = {"lua": "local function deep(n) if n > 0 then return 3 - deep(n - 1) end
          "js": "(function deep(n) { return n > 0 ? 3 - deep(n - 1) : 0; })(9000);\n"}
 
 
-def commands(name, folder, language, binaries):
+def target(language):
     out = root / "target/benches" / language
     out.mkdir(parents=True, exist_ok=True)
+    return out
+
+
+def finished(name, folder, language, quench):
+    out = target(language)
     source = out / f"{name}.{language}"
     first, end, rest = (folder / source.name).read_text().partition("\nend\n")
     source.write_text(first + end + START[language] + rest if "load(" in first else START[language] + first + end + rest)      # who loads texts late is interpreted
-    quench = Path(binaries) / "quench"
+    subprocess.run([quench, "aot", source, out / name], check=True)
+    return out / name
+
+
+def by_hand(name, folder, out):
     machine = [] if platform.machine() == "arm64" else ["-march=x86-64-v3", "-no-pie"]
     c = []
     cpp = folder / f"{name}.cpp"
@@ -67,9 +76,14 @@ def commands(name, folder, language, binaries):
             c.append([out / f"{name}.{compiler}"])
             standard = ["-std=c++17"] if cpp.exists() else []
             subprocess.run([compiler, *standard, "-O3", *machine, "-ffp-contract=off", "-fwrapv", native, "-o", *c[-1], "-lm"], check=True)
-    subprocess.run([quench, "aot", source, out / name], check=True)
+    return c
+
+
+def commands(name, folder, language, binaries):
+    quench = Path(binaries) / "quench"
+    aot, source = finished(name, folder, language, quench), target(language) / f"{name}.{language}"
     rival = [shutil.which("luajit")] if language == "lua" else [shutil.which("bun"), "--preload", here / "args.js"]
-    return {"C": c, "aot": [[out / name]], "default": [[quench, source]], "no-jit": [[quench, "--no-jit", source]], "rival": [[*rival, source]] if rival[0] else []}
+    return {"C": by_hand(name, folder, target(language)), "aot": [[aot]], "default": [[quench, source]], "no-jit": [[quench, "--no-jit", source]], "rival": [[*rival, source]] if rival[0] else []}
 
 
 def main():

@@ -53,7 +53,7 @@
     (arith A-DIV a b)))
 (def (lua-mod (a val) (b val)) val
   (if (and (ints? a b) (> (int-of b) 0))
-    (if (or (not JS) (>= (int-of a) 0)) (int-word (mod-of (int-of a) (int-of b)))
+    (if (or (not JS) (>= (int-of a) 0)) (let (r (mod-of (int-of a) (int-of b))) (if JS (int-word r) (int-val r)))
       (let (r (% (int-of a) (int-of b))) (if (= r 0) (js-mod-other a b) (int-word r))))
     JS (js-mod-other a b)
     (arith A-MOD a b)))
@@ -149,7 +149,7 @@
 (def (lua-index (t val) (k val)) val (index-from t k (pointer 0)))
 (def (index-from (t val) (k val) pc) val
   (if (not (table? t))
-    (if (and JS (str? t) (= k (js-length))) (int-word (str-len t))
+    (if (and JS (not (int? k)) (str? t) (= k (js-length))) (int-word (str-len t))
       (let (one (if (!= t 0) (facts-say F-STR-METHOD k t) -1)) (if (!= one -1) (val one) (beyond-index t k))))
     (let (known (facts-say F-PLACE k t))
       (if (!= known -1) (index-known t k known)
