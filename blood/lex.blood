@@ -69,6 +69,7 @@ fn lex(s: str, js: bool) -> Vec<Token> fails { Fault } {
     if s.len() > std.u32.MAX.to_u64() { fail Fault { message: "source too large" } }
     let words = Vec.with_capacity<Token>(std.num.min(s.len()/BYTES_PER_TOKEN,INITIAL_TOKEN_LIMIT))
     let i: u64 = 0
+    if !js && s.starts_with("#!") { while i < s.len() && !newline(s.byte(i)) { i += 1 } }
     while i < s.len() {
         if s.byte(i) <= 32 { i += 1; continue }
         let begin = i.to_u32()

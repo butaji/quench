@@ -20,6 +20,6 @@ const INFIX: [(str,u64,u64,Infix); 30] = [
 const KEYWORDS: [str;22] = ["and","break","do","else","elseif","end","false","for","function",
     "goto","if","in","local","nil","not","or","repeat","return","then","true","until","while"]
 
-const EXTRA_PAIRS: [str;11] = ["++","--","/*","&=","|=","^=","+=","-=","/=","*=","%="]
+const EXTRA_PAIRS: [str;12] = ["::","++","--","/*","&=","|=","^=","+=","-=","/=","*=","%="]
 
 fn symbol_pair(s: str) -> bool { s.len() == 2 && !letter(s.byte(0)) }

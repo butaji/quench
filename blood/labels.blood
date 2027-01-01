@@ -1,0 +1,55 @@
+namespace quench
+
+struct Label { name: str, site: u64, locals: u64, handlers: u64, body: u64 }
+
+@derive(Copy)
+struct Block { labels: u64, jumps: u64, locals: u64, handlers: u64 }
+
+fn Parser.label(mut r: Parser,jump: bool) fails { Fault } {
+    let name = r.take()?
+    if !lua_identifier(name) { fail Fault { message: "expected label name" } }
+    let label = Label { name: name.clone(), site: r.p.code.len(), locals: r.names.len(), handlers: r.handlers, body: r.body }
+    if jump {
+        r.jumps.push(move label)
+        r.emit(.Jump(0))
+        return
+    }
+    r.need("::")?
+    for prior in r.labels {
+        if prior.body == r.body && prior.name == name { fail Fault { message: "label '$name' already defined" } }
+    }
+    r.labels.push(move label)
+}
+
+// Resolve in the innermost block first. An unresolved jump leaving a
+// block can see only locals declared before the block started.
+fn Parser.resolve_jumps(mut r: Parser,b: Block,keep: bool,boundary: bool) fails { Fault } {
+    let write = b.jumps
+    for i in b.jumps..r.jumps.len() {
+        let found = false
+        for j in b.labels..r.labels.len() {
+            if r.jumps[i].name != r.labels[j].name { continue }
+            let l = r.labels[j]
+            // A terminal label lies outside the scope of the block's locals.
+            let terminal = !keep && l.site == r.p.code.len()
+            let locals = if terminal { b.locals } else { l.locals }
+            if r.jumps[i].locals < locals {
+                let name = r.names[r.jumps[i].locals].name
+                fail Fault { message: "goto '${l.name}' jumps into the scope of local '$name'" }
+            }
+            let depth = if terminal { b.handlers } else { l.handlers }
+            let target = if terminal { l.site+(r.handlers-b.handlers) } else { l.site }
+            let exits = r.jumps[i].handlers-depth
+            r.p.code[r.jumps[i].site] = if exits == 0 { .Jump(target) } else { .Escape(target,exits) }
+            found = true
+            break
+        }
+        if found { continue }
+        if boundary { fail Fault { message: "no visible label '${r.jumps[i].name}' for goto" } }
+        r.jumps[i].locals = std.num.min(r.jumps[i].locals,b.locals)
+        if i != write { r.jumps[write] = r.jumps[i].clone() }
+        write += 1
+    }
+    r.jumps.truncate(write)
+    r.labels.truncate(b.labels)
+}

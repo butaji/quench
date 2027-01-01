@@ -1,0 +1,20 @@
+namespace quench
+
+test "Lua labels use lexical scope and reject entering local bindings" {
+    for src in ["goto x do ::x:: end","do ::x:: end goto x","::x:: ::x::","::x:: do ::x:: end",
+        "goto x local y=1 ::x:: print(y)","do local x,y goto l end local a ::l:: print(a)",
+        "repeat goto l local a ::l:: until a","::x:: local function f() goto x end"] {
+        assert (try compile(src.clone(),false)).is_err()
+    }
+    provide { Native, std.Unsafe } {
+        let src = "#!/usr/bin/lua\nlocal x=0 ::again:: local y assert(y==nil) y=2 x=x+1 if x<3 then goto again end do goto finish local z=4 ::finish::; end print(x,y)"
+        assert evaluate(src,false,true)? == "3\t2\n"
+    }
+}
+
+test "Lua goto exits close scopes before resuming at the target" {
+    provide { Native, std.Unsafe } {
+        let src = "local mt={__close=function(t) print(t[1]) end} do local x<close> = setmetatable({1},mt) do local y<close> = setmetatable({2},mt) goto out end end ::out:: print(3)"
+        for planned in [false,true] { assert evaluate(src,false,planned,planned)? == "2\n1\n3\n" }
+    }
+}

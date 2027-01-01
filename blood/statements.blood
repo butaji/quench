@@ -26,7 +26,7 @@ fn Parser.function(mut r: Parser, method: bool) fails { Fault } {
     }
     r.p.bodies[r.body].params = r.names.len()-saved
     if r.p.js { r.need("{")?; r.hoist()? }
-    r.block()?
+    r.block(false,true)?
     r.need(if r.p.js { "}" } else { "end" })?
     if r.breaks.len() != loops.0 || r.continues.len() != loops.1 {
         fail Fault { message: "break or continue outside loop" }
@@ -127,6 +127,8 @@ fn Parser.assign(mut r: Parser) fails { Fault } {
     r.assignment()?
 }
 fn Parser.statement(mut r: Parser) fails { Fault } {
+    if !r.p.js && r.eat("goto") { r.label(true)?; return }
+    if !r.p.js && r.eat("::") { r.label(false)?; return }
     if r.p.js && r.peek() == "{" { r.js_body()?; return }
     if r.p.js && r.peek() == "function" && r.skip.lookup(r.at) is .Some(next) { r.at = next; return }
     if r.p.js && r.eat("continue") { r.continues.push(r.p.code.len()); r.emit(.Escape(0,r.handlers)); return }
@@ -180,8 +182,8 @@ fn Parser.statement(mut r: Parser) fails { Fault } {
     } else if r.eat("do") { r.block()?; r.need("end")? }
     else { r.assign()? }
 }
-fn Parser.block(mut r: Parser,keep: bool = false) fails { Fault } {
-    let saved = r.names.len()
+fn Parser.block(mut r: Parser,keep: bool = false,boundary: bool = false) fails { Fault } {
+    let b = Block { labels: r.labels.len(), jumps: r.jumps.len(), locals: r.names.len(), handlers: r.handlers }
     while true {
         match r.peek() {
             "case" | "default" if r.p.js => break,
@@ -190,7 +192,8 @@ fn Parser.block(mut r: Parser,keep: bool = false) fails { Fault } {
             _ => r.statement()?
         }
     }
-    if !keep { r.leave(saved) }
+    if r.labels.len() != b.labels || r.jumps.len() != b.jumps { r.resolve_jumps(b,keep,boundary)? }
+    if !keep { r.leave(b.locals) }
 }
 fn compile(move source: str, js: bool, planned: bool = true) -> Program fails { Fault } {
     let words = lex(source,js)?
@@ -205,7 +208,7 @@ fn compile(move source: str, js: bool, planned: bool = true) -> Program fails { 
         }
     }
     if js { r.hoist()? } else { r.environment_scan() }
-    r.block()?
+    r.block(false,true)?
     r.need("")?
     if r.continues.len() != 0 || r.breaks.len() != 0 { fail Fault { message: "break outside while" } }
     r.emit(.Push(.Nil))
