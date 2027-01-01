@@ -126,8 +126,14 @@ fn Table.seek(t: Table,start: u64,end: u64,stride: u64) -> Option<u64> {
 @overflow(wrap)
 fn overwrite_stride(mut words: [u64],start: u64,end: u64,stride: u64,value: bool) {
     let i = start
+    let turn = stride%WORD_BITS
+    let back = (WORD_BITS-turn)%WORD_BITS
+    let bit = 1u64 << (i%WORD_BITS)
+    let mask = if value { bit } else { ~bit }
     while i < end {
-        overwrite_bit(mut words,i,value)
+        let word = i/WORD_BITS
+        if value { words[word] |= mask } else { words[word] &= mask }
+        mask = (mask << turn) | (mask >> back)
         i += stride
     }
 }

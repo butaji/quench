@@ -7,6 +7,9 @@ enum Kind { Unknown, Integer, Double, Boolean, BitFunction, Object, Parameter(u6
 struct Expr { kind: Kind, text: str }
 struct Unsupported {}
 struct Region {
+    // The successful edge of Seek proves exactly one following Get truthy.
+    // The witness belongs to its instruction, never to the mutable table.
+    hit: Option<u64> = .None,
     checked: bool, params: u64, scope: Vec<u64>, kinds: Vec<Kind>, inputs: Vec<Kind>,
     captures: Vec<Slot> = [], ends: Vec<u64>, stack: Vec<Expr> = [], source: str = ""
 }
@@ -111,6 +114,8 @@ fn Region.index(mut r: Region,write: bool,i: u64) fails { Unsupported } {
     // Match on a borrowed slot. A field of a temporary slice after &&
     // materializes an owned header, including its packed words.
     let flags = "read$i[0].header"
+    let witnessed = !write && r.hit == .Some(i)
+    if witnessed { r.source.push("let test$i = if hit$i { true } else {\n") }
     r.source.push("let key$i: i64 = $k\nlet read$i = m.heap.at($id)\n")
     let bound = "key$i > 0 && !read$i.is_empty() && $flags is .Rich(bits$i) && key$i.to_u64() <= bits$i.view().flags.count"
     let offset = "key$i.to_u64()-1"
@@ -119,6 +124,7 @@ fn Region.index(mut r: Region,write: bool,i: u64) fails { Unsupported } {
         r.source.push("if $bound { let row = m.heap.slot($id); row[0].put($offset,V.Bool($v)) } else { m.set(V.Obj($id),V.Num(key$i),V.Bool($v))? }\n")
     } else {
         r.source.push("let test$i = if $bound { bits$i.view().flags.test($offset) } else { truth(m.get(V.Obj($id),V.Num(key$i))?,m.js,m.pool) }\n")
+        if witnessed { r.source.push("test$i\n}\n"); r.hit = .None }
         r.stack.push(Expr { kind: .Boolean, text: "test$i" })
     }
 }
@@ -242,8 +248,15 @@ fn Region.bulk(mut r: Region,s: Sweep,i: u64) fails { Unsupported } {
     let .Table(subtract,mode) = s.action else { return }
     if s.target >= r.params { return }
     let access = access_source(mode)
-    let stop = if mode is .Fill(_) { "break" } else { "if done > $last { break }" }
-    r.source.push("let row = m.heap.slot(n${s.target}); if row[0].advance($n,$last,$step,$subtract,$access,${r.checked}) is .Some(done) { $n = done; $stop }\n")
+    let call = "row[0].advance($n,$last,$step,$subtract,$access,${r.checked})"
+    r.source.push("let row = m.heap.slot(n${s.target})\n")
+    if mode is .Seek(resume) {
+        let read = resume-2
+        r.hit = .Some(read)
+        r.source.push("let hit$read = if $call is .Some(done) { $n = done; if done > $last { break }; true } else { false }\n")
+    } else {
+        r.source.push("if $call is .Some(done) { $n = done; break }\n")
+    }
 }
 
 fn Region.compile(mut r: Region,p: Program,start: u64,end: u64) -> str fails { Unsupported } {
