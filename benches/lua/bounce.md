@@ -33,7 +33,7 @@ System: linux-x86_64. A goal that is met has a +.
 
 | Mode | Difference | State |
 | --- | --- | --- |
-| aot | All 50 rounds of 8 balls at once, 32 bits for each number, kept in registers: `benches/native/bounce-rounds.c` takes 6.5 to 7.2 ms in all, of which 2.1 fill the list (ours 1.5). Needed: 7.4 ms. It asks for the two loops to change places: the balls are distinct and a step touches only its own ball, both are known facts here. Four balls at once are not enough (11.9), nor two coordinates (12.3) | open, 2x exists |
+| aot | All 50 rounds of 8 balls at once, 32 bits for each number, kept in registers: `benches/native/bounce-rounds.c` takes 6.5 to 7.2 ms in all, of which 2.1 fill the list (ours 1.5). Needed: 7.4 ms. It asks for the two loops to change places: the balls are distinct and a step touches only its own ball, both are known facts here. Four balls at once are not enough (11.9), nor two coordinates (12.3) | closed: a loop over distinct objects does all rounds of 16 at once (`qc/mix/each.qc`), 13.4 to 7.0 ms |
 | aot | The four seldom ways of a step stood in the middle of the loop as soon as one held a question of its own: 12.1 to 19.7 ms with the same number of instructions | closed: a way counts all it stores, except one with a loop or one that goes round |
 | aot | Filling the list takes 1.7x of C (75 against 43 instructions a ball). The largest group is building each ball as a heap object: a header word, the allocation check, four field stores and the pointer into the list, about 14 instructions; the collector's zero-scan adds about 1.5 | open, read off `round.py --code` |
 | no-jit | A conditional add multiplied; it masks now. What an operation gives is known from the operation, not compared at run time | closed, 262 to 254 ms |
