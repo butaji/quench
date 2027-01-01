@@ -26,6 +26,7 @@
 (def (usual-of op) 0)
 (def (usual-place (x val) y) (int x))
 (def (found-again (pc place) at (f place)) val (val 0))
+(def (put-like (o val) site (v val)) val (val 0))
 (def (chains? op) 0)
 (def (chain-starts? op (x val) (y val)) 0)
 (def (in-chain op (x num) (y num)) num x)
@@ -42,7 +43,7 @@
 (def (result-for op (v val)) val v)
 (def (op-at (pc place) op (x val) (y val) (z val)) val (val (call op x y z)))
 (def (called-at (pc place) op (x val) (y val) (z val) (u val) (v val) (w val)) val (val (call op x y z)))
-(def (invoke (pc place) at g n live) val
+(def (invoke (pc place) at g n live (x val)) val
   (let (f (fn g) args (frame (frame-size f)))
     (if (!= (fn-params f) n) (wrong "wrong number of arguments"))
     (copy-args (+ pc ROW) at n args 0)

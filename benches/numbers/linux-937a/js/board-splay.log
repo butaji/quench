@@ -1,0 +1,24 @@
+   [50ms]  bundle  1 module
+   [30ms]   check  691 lines
+  [124ms] compile  /tmp/quench-board-937a/target/tmp_skgehto/splay.bun-aot  71.0 MB
+         build id  aca3d65fc48f53bd3516297446c5f427
+splay no-jit ok run 66.53 ms
+splay-js-no-jit ref1 /tmp/js-runtimes-9bf7/node/bin/node --jitless start-ns=803121 limit=12126561.75 remove=0 run-ns=63894337 limit=67692199 remove=0 rss-bytes=37998592 limit=29157376 remove=8841216
+splay-js-no-jit ref2 /tmp/js-runtimes-9bf7/quickjs/qjs start-ns=803121 limit=938442.75 remove=0 run-ns=63894337 limit=207486349 remove=0 rss-bytes=37998592 limit=37389312 remove=609280
+splay-js-no-jit ref3 env BUN_JSC_useJIT=0 /tmp/js-runtimes-9bf7/bun/bun-linux-x64/bun start-ns=803121 limit=4136959.5 remove=0 run-ns=63894337 limit=87651021.5 remove=0 rss-bytes=37998592 limit=11190272 remove=26808320
+splay-js-no-jit init-rss-bytes=487424 limit=11190272 remove=0
+splay default ok run 62.73 ms
+splay-js-default ref1 /tmp/js-runtimes-9bf7/node/bin/node start-ns=570761 limit=12604146.75 remove=0 run-ns=62978887 limit=57770944.5 remove=5207942.5 rss-bytes=38711296 limit=31152128 remove=7559168
+splay-js-default ref2 /tmp/js-runtimes-9bf7/bun/bun-linux-x64/bun start-ns=570761 limit=3658346.25 remove=0 run-ns=62978887 limit=34700642.5 remove=28278244.5 rss-bytes=38711296 limit=14048256 remove=24663040
+splay-js-default body-run-ns=62408126 limit=34700642.5 remove=27707483.5
+splay-js-default init-run-ns=570761 limit=34700642.5 remove=0
+splay-js-default init-rss-bytes=634880 limit=14048256 remove=0
+splay aot ok first 12.03 ms build 0.172 s
+splay aot start 0.092 ms run 11.958 ms peak 24964 KiB image 134192 bytes
+splay-js-aot ref1 /tmp/board-d13/splay-dynamic start-ns=91638 limit=848742 remove=0 run-ns=11958119 limit=10503537 remove=1454582 rss-bytes=25563136 limit=28213248 remove=0
+splay-js-aot ref2 /tmp/board-d13/splay-static start-ns=91638 limit=241278.75 remove=0 run-ns=11958119 limit=8672406 remove=3285713 rss-bytes=25563136 limit=27644928 remove=0
+splay-js-aot ref3 /tmp/quench-board-937a/target/tmp_skgehto/splay.bun-aot start-ns=91638 limit=1430299.5 remove=0 run-ns=11958119 limit=15738515 remove=0 rss-bytes=25563136 limit=36148224 remove=0
+splay-js-aot body-run-ns=11866481 limit=8672406 remove=3194075
+splay-js-aot init-run-ns=91638 limit=8672406 remove=0
+
+# task-exit=1 workload=splay

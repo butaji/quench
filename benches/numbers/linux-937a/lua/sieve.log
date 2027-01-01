@@ -1,0 +1,26 @@
+mode     program      start ms            x      run ms                x      peak KiB             x 
+sieve-no-jit ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/sieve.lua start-ns=230648 limit=471493.5 remove=0 run-ns=121788485 limit=198467020.5 remove=0 rss-bytes=798720 limit=961536 remove=0
+sieve-no-jit ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit -joff target/awfy/sieve.lua start-ns=230648 limit=548146.5 remove=0 run-ns=121788485 limit=169783959.5 remove=0 rss-bytes=798720 limit=2325504 remove=0
+no-jit   sieve           0.23 /    0.63  0.37 +      121.8 /   339.6  2.79 +        780 /    1252  0.62 +
+no-jit   start 0.37x, 1 of 1; speed 2.79x, 1 of 1; memory 0.62x, 1 of 1
+3 of 3 met
+
+# task-exit=0 workload=sieve mode=no-jit
+mode     program      start ms            x      run ms                x      peak KiB             x 
+sieve-default ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/sieve.lua start-ns=289526 limit=446210.25 remove=0 run-ns=20613438 limit=194911461.5 remove=0 rss-bytes=1667072 limit=930816 remove=736256
+sieve-default ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit target/awfy/sieve.lua start-ns=289526 limit=494373 remove=0 run-ns=20613438 limit=33715221.5 remove=0 rss-bytes=1667072 limit=2417664 remove=0
+sieve-default init-rss-bytes=393216 limit=930816 remove=0
+default  sieve           0.29 /    0.59  0.49 +       20.6 /    67.4  3.27 +       1628 /    1212  1.34 -
+default  start 0.49x, 1 of 1; speed 3.27x, 1 of 1; memory 1.34x, 0 of 1
+2 of 3 met
+
+# task-exit=0 workload=sieve mode=default
+mode     program      start ms            x      run ms                x      peak KiB             x 
+sieve-aot ref1 /tmp/quench-runtimes/awfy-cpp-validation-final/sieve start-ns=76456 limit=613006.5 remove=0 run-ns=8355960 limit=6252218 remove=2103742 rss-bytes=393216 limit=1179648 remove=0
+sieve-aot body-run-ns=8279504 limit=6252218 remove=2027286
+sieve-aot init-run-ns=76456 limit=6252218 remove=0
+aot      sieve           0.08 /    0.82  0.09 +        8.4 /    12.5  1.50 -        384 /    1536  0.25 +
+aot      start 0.09x, 1 of 1; speed 1.50x, 0 of 1; memory 0.25x, 1 of 1
+2 of 3 met
+
+# task-exit=0 workload=sieve mode=aot
