@@ -106,9 +106,10 @@
 (def (lua-not (v val)) (lua-flip (lua-truth v)))
 (def (lua-bool t) val (val (if t TRUE FALSE)))
 (def (lua-some (v val)) (!= v 0))
+(def (one-letter? (s val)) (= (load4 s 8) 1))     ; there is one text for each letter
 (def (plain-eq? (v val))
   (if (u< (- (int v) 1) LOW-48)
-      (and (= (load1 v 0) K-STR) (= (load4 v 8) 1))
+      (and (= (load1 v 0) K-STR) (one-letter? v))
     (or (= v 0) (= (tag-of v) T-BOOL))))
 (def (lua-eq (a val) (b val))
   (if (ints? a b) (= (int-of a) (int-of b))
@@ -116,8 +117,8 @@
     (and (number-or-plain? a) (float? a) (float? b)) (f= (num-of a) (num-of b))
     (= a b) (not (nan-word? a))
     ;; A literal on the right can settle equality by identity alone.
+    (str? b) (if (or (one-letter? b) (not (str? a))) 0 (str-same a b))
     (plain-eq? b) 0
-    (and (str? b) (str? a)) (str-same a b)
     (not (and (table? b) (table? a))) (raw-equal a b)
     (and (not JS) (facts-say F-EQ-OR-META a a)) (and (not (and (plain-meta? a) (plain-meta? b))) (tables-equal a b))
     0))

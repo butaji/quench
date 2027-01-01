@@ -251,6 +251,8 @@
 (room HALF-KEPT 8)
 (def STARTS-FREELY (<< 1 4))     ; the stack's register is never given away: its bit says that a function asks for no constant
 (def (keeps-half) (load8 HALF-KEPT 0))
+(room HALF-WANTED 32)            ; in each text: does anything behind here, before the function returns, want the constant?
+(def (half-wanted wanted) (do (store8 (+ HALF-WANTED (load8 SIDE 0)) 0 wanted) wanted))
 (def (of-user? n) (and (load8 FIRST-LUA 0) (>= n (load8 FIRST-LUA 0))))     ; no step
 (def (promised? n) (& (load4 (fn n) 32) STARTS-FREE))
 ;; Who has no code yet may promise it before.
@@ -260,7 +262,7 @@
       (do (user-note (fn n) STARTS-FREE) 1))))
 (def (half-chosen f)
   (let (keeps (and HALF-BIT (not (promises? (load8 PRINTED-ID 0) f))))
-    (do (store8 HALF-KEPT 0 keeps) (if keeps (do (uses-places STARTS-FREELY) (used-for KEEPS-HALF -1))))))
+    (do (store8 HALF-KEPT 0 keeps) (rec go (side 0) (if (<= side RAREST) (do (store8 (+ HALF-WANTED side) 0 1) (go (+ side 8))))) (if keeps (do (uses-places STARTS-FREELY) (used-for KEEPS-HALF -1))))))
 ;; Lays it there for the call of n, 0 if nobody knows who that is.
 (def (half-for n alone)
   (if (and HALF-BIT (not (keeps-half)) (not (& alone STARTS-FREELY))
@@ -689,7 +691,8 @@
     (if (and g (not tail) (not (reached-block g)) (> (load8 ALIVE-COUNT 0) (!= (alive d) 0))) (store8 TOO-EARLY 0 1))
     (if (not tail) (to-memory d spare (not (moves-nothing? g)) g))
     (if (not tail) (reload-fixed spare))
-    (if (and (keeps-half) (not tail) (not (& alone HALF-BIT))) (half-again))
+    (if (and (keeps-half) (not tail) (not (& alone HALF-BIT)) (load8 (+ HALF-WANTED (load8 SIDE 0)) 0)) (half-again))
+    (half-wanted 1)
     (if (>= op FIRST-OWN)
         (let (n (do (ensure-fn-num op) (fn-params (fn op))))
           (if tail (jump-near op) (stepped call-near op))
@@ -841,7 +844,7 @@
       (ready a p RAX))))
 
 (def (print-return v)
-  (do (return-instruction)
+  (do (half-wanted 0) (return-instruction)
       (if (load8 FRAMED 0) (restore-values))
       (passed-over v RESULT 0)))
 

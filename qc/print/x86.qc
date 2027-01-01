@@ -62,7 +62,7 @@
         (if (= v 0) (do (rex 0 r r) (b 0x33) (pair r r))
           (= (>> v 32) 0) (do (rex 0 0 r) (b (+ 0xb8 (& r 7))) (b4 v))
           (word-4 v) (do (rex 1 0 r) (b 0xc7) (pair 0 r) (b4 v))
-          (and (keeps-half) (word-4 (- v (kept-half)))) (do (rex 1 r KEEPS-HALF) (b 0x8d) (memory-at r KEEPS-HALF (- v (kept-half))))
+          (and (keeps-half) (word-4 (- v (kept-half))) (half-wanted 1)) (do (rex 1 r KEEPS-HALF) (b 0x8d) (memory-at r KEEPS-HALF (- v (kept-half))))
           (do (rex 1 0 r) (b (+ 0xb8 (& r 7))) (waits TO-WHOLE v 0) (b8 v)))
         (put-text)))))
 ;; VEX: map 1 (0x0f) 2 (0x0f38) 3 (0x0f3a); pp 0 none 1 66 2 f3 3 f2
@@ -99,7 +99,7 @@
 (def (vload-far r v) (do (vex 1 3 0 r 0 0) (b 0x10) (rip-rel r TO-WORD v 0) (put-text)))
 (def (same-text l) (and (label-at l) (= (text-with (label-at l)) (load8 SIDE 0))))
 (def (jump cc l)
-  (flush-stack)
+  (flush-stack) (half-wanted 1)
   (let (n (load8 JUMPS 0))
     (if (>= n JUMP-LIMIT) (over-budget "function, jumps, limit\n" (load8 PRINTED-ID 0) (+ n 1) JUMP-LIMIT))
     (store8 JUMPS 0 (+ n 1))
@@ -201,7 +201,7 @@
     (shift 4 RAX 6)))
 
 (def (print-throw r)
-  (do (all-die)
+  (do (all-die) (half-wanted 0)
       (b 0xc3) (put-text)
       (half-again)
       (rm 1 0x8b RSP RDX 16)
@@ -258,8 +258,8 @@
 (def HALF-BIT (<< 1 KEEPS-HALF))
 (def (call-answer ext) (do (b 0xff) (pair ext RAX) (put-text)))     ; where to is in the answer's register
 (def (answer-loaded) (do (mem 1 0x8b RAX 0) (put-text)))
-(def (half-again) (do (shift 7 KEEPS-HALF 1) (rr 0x8b KEEPS-HALF KEEPS-CONSTANT)))
-(def (is-half v) (and (= v (kept-half)) (keeps-half)))
+(def (half-again) (do (rex 1 0 KEEPS-HALF) (b (+ 0xb8 (& KEEPS-HALF 7))) (b8 (kept-half)) (put-text)))
+(def (is-half v) (and (= v (kept-half)) (keeps-half) (half-wanted 1)))
 (def (kept-half) (>>> (kept-constant) 1))
 (def (cheap-constant v) (u< (if (< v 0) (- 0 v) v) 2147483648))
 (def (cheap-image v) (near v))
