@@ -82,11 +82,12 @@ static inline u64 as_word(double x) { return __builtin_bit_cast(u64, x); }
 typedef double __v2df __attribute__((vector_size(16)));
 
 // `catch` leaves on the stack where to go on, the stack of values and the catch around it, as the machine code does (qc/print/x86.qc `catch-call`), and a throw
-// goes there. Who calls keeps rbp.
-CC u64 catcher(u64 *V, u64 function, u64 argument);
+// goes there. Who calls keeps rbp. The stack of values behind it is the one that was left there: a new coroutine begins in a copy of that, with one of its own.
+struct caught { u64 value, *values; };
+CC struct caught catcher(u64 *V, u64 function, u64 argument);
 __asm__("catcher: push %rbp; push %rbp; push T+16(%rip); push %r12; lea 1f(%rip), %rax; push %rax; mov %rsp, T+16(%rip); lea T(%rip), %rax; shl $6, %r13;"
-        "mov 24(%rax,%r13), %rax; mov %r14, %r13; call *%rax; add $8, %rsp; 1: pop %r12; pop T+16(%rip); pop %rbp; pop %rbp; ret");
-#define CATCH(d, f, x, top) SET(d, catcher(V + top, U(r##f), U(r##x)))
+        "mov 24(%rax,%r13), %rax; mov %r14, %r13; call *%rax; add $8, %rsp; 1: pop %rdx; pop T+16(%rip); pop %rbp; pop %rbp; ret");
+#define CATCH(d, f, x, top) { struct caught got = catcher(V + top, U(r##f), U(r##x)); V = got.values - top; r##d = got.value; }
 
 static inline u64 kernel(u64 n, u64 a, u64 b, u64 c, u64 d, u64 e, u64 f) {
     register u64 r10 __asm__("r10") = d, r8 __asm__("r8") = e, r9 __asm__("r9") = f;

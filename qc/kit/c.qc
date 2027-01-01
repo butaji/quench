@@ -31,6 +31,7 @@
 (def (c-moves? r) (let (g (callee r)) (or (= (row-op r) 10) (= (row-op r) 14) (and g (not (moves-nothing? g))))))
 (def (c-over? r i) (let (l (c-life r)) (and (< (load8 l 0) i) (>= (load8 l 8) (if (wide-call? (row-op (c-row i))) (behind i (c-row i)) (+ i 1))))))
 (def (c-crosses? f r) (rec go (i 0) (and (< i (fn-count f)) (or (and (c-moves? (c-row i)) (not (last-call f i)) (c-over? r i)) (go (+ i 1))))))
+(def (c-reads? f r) (rec go (i 0) (and (< i (fn-count f)) (or (reads-reg? (c-row i) r) (go (+ i 1))))))
 (def (c-constant? f r) (let (i (unique-writer f r)) (and (>= i 0) (= (row-op (c-row i)) O-CONST))))
 (def (c-together? a b) (and (<= (load8 a 0) (load8 b 8)) (<= (load8 b 0) (load8 a 8))))
 ;; Two that are never alive at the same time share a place. Gives how many there are.
@@ -84,7 +85,7 @@
       (do (if (twins? (+ (fn-facts f) (* d FACT))) (if (= op 36) (do (c-with "TWINS(" a) (c-and (row-b r)) (c-say ")"))))
           (c-with "O" op) (c-with "(" d) (c-and a) (c-and (if (= op 13) (pool-place r) (row-b r))) (c-say ")")))
     (c-byte 10)))
-;; A range of addresses says nothing of what the image moves.
+;; A range of addresses says nothing of what the image moves, and one of a parameter that nobody reads is none: who calls may give anything.
 (def (c-between r lo hi) (if (not (or (and (= lo LOWEST) (= hi HIGHEST)) (near (pointer lo)))) (do (c-with "BETWEEN(" r) (c-say ",") (c-hex lo) (c-say ",") (c-hex hi) (c-say ")"))))
 (def (some-op? f from to) (rec go (i 0) (and (< i (fn-count f)) (or (and (>= (row-op (c-row i)) from) (<= (row-op (c-row i)) to)) (go (+ i 1))))))
 (closed (c-function code n f)
@@ -95,7 +96,7 @@
         (if (< r (fn-registers f))
           (let (num (= (fact-kind (+ (fn-facts f) (* r FACT))) NUM))
             (do (c-with (if num "double r" "u64 r") r)
-                (if (< r params) (do (c-with (if num "=F(p" "=(p") r) (c-say ");") (if (not num) (let (b (param-range f r)) (c-between r (fact-lo b) (fact-hi b))))) (c-say "=0;"))
+                (if (< r params) (do (c-with (if num "=F(p" "=(p") r) (c-say ");") (if (and (not num) (c-reads? f r)) (let (b (param-range f r)) (c-between r (fact-lo b) (fact-hi b))))) (c-say "=0;"))
                 (go (+ r 1))))))
       (rec go (i 0) (if (< i (fn-count f)) (let (r (c-row i)) (do (if (= (row-op r) 13) (do (c-with "ROOM(" (row-d r)) (c-and (pool-place r)) (c-say ")"))) (go (+ i 1))))))
       (c-byte 10)
