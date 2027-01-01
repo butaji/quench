@@ -173,6 +173,8 @@ build ../tests/seed.qc target/seed-test
 target/seed-test
 build ../tests/apart.qc target/apart
 target/apart
+build ../tests/dead-regions.qc target/dead-regions
+check_output "dead regions" "$(printf '130\n0\n123\n0')" sh -c 'target/dead-regions 2>&1'
 # Loop constants must survive when more floats are live than there are registers.
 awk 'BEGIN {
     print "(use \"core/rows.qc\") (room A 256) (rare (work p n) (rec go (j 0) (if (< j n) (let ("
