@@ -417,13 +417,14 @@
 (closed (float-mod (a num) (b num)) num
   (let (r (rest-of a b)) (if (and (not (f= r 0.0)) (!= (f< r 0.0) (f< b 0.0))) (f+ r b) r)))
 (def (rest-of (a num) (b num)) num (if (or (not (f= b b)) (f= b 0.0) (odd-num a)) (num F-NAN) (odd-num b) a (float-rest a b)))
-;; exact, as C's fmod: takes off the largest b * 2^n that fits, again and again
+;; Exact, as C's fmod: both are whole numbers of the last place of b, and ten more places of a at a time go into what is left. The smallest have no first bit.
 (rare (float-rest (a num) (b num)) num
-  (let (minus (f< a 0.0) x (magnitude a) y (magnitude b)
-        r (rec go (x x)
-            (if (f< x y) x
-              (go (f- x (rec big (n (- (& (>> (int x) 52) 2047) (& (>> (int y) 52) 2047))) (let (z (f* y (two-to n))) (if (f<= z x) z (big (- n 1))))))))))
-    (if (or minus (and (f= r 0.0) (< (int a) 0))) (fneg r) r)))
+  (let (x (int (magnitude a)) y (int (magnitude b)) ex (max 1 (>> x 52)) ey (max 1 (>> y 52)) by (- y (<< (- ey 1) 52)))
+    (if (< x y) a
+      (let (r (f* (float (rec go (n (- ex ey) r (- x (<< (- ex 1) 52)))
+                           (let (r (% r by) k (min n 10)) (if n (go (- n k) (<< r k)) r))))
+                  (two-to (- ey 1075))))
+        (if (< (int a) 0) (fneg r) r)))))
 (closed (two-to n) num (if (> n 1023) (f* (num (<< 2046 52)) (two-to (- n 1023))) (< n -1022) (f* (num (<< 1 52)) (two-to (+ n 1022))) (num (<< (+ n 1023) 52))))
 (def (magnitude (x num)) num (num (& (int x) HIGHEST)))
 (closed (power-of (a num) (b num)) num
