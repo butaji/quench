@@ -357,6 +357,7 @@
 ;; it gets. The first that is surely a fraction makes it so. What was known of the place is forgotten once and everybody walks again; if somebody still
 ;; brings something else, it stays mixed. A place may hold nil beside its fractions: a copy of an item that is maybe not there brings it.
 (def (fraction-or-nil? b) (= (| b 1) (| (of-form num-val) 1)))
+(def (may-be-fraction? k x) (let (b (seen-what x)) (or (fraction-or-nil? b) (and (= k ELEMENT) (= (| b 1) (| SOME-FORM 1)) (not (range x AT-HAND -1))))))
 (def (fractions-only? p) (and (some? p) (fraction-or-nil? (being-in p))))
 (def (surely-number? x) (or (range x (- 0 HALF HALF) -1) (< (seen-what x) NO-OBJECT)))
 (def (may-have-form? m k) (and (table-being m) (or (= k ELEMENT) (and (> k ANY-KEY) (not (from-before? m)) (not (holds-old? m)))) (not (lost? m))))
@@ -384,7 +385,7 @@
 (def (one-form? s k) (and (one-of s) (form-of-all s k 0)))
 (def (kept-as-fraction? s k x)
   (and (one-of s) (surely-number? x) (load8 PROVING 0)
-       (form-of-all s k (or (fraction-or-nil? (seen-what x)) (some-has-form? s k)))
+       (form-of-all s k (or (may-be-fraction? k x) (some-has-form? s k)))
        (do (if (& (seen-what x) 1) (put-under s k join-nil! x)) 1)))
 (def (join-nil! p x) (join! p 0 0 NIL))
 (def (some-has-form? s k) (rec go (i 0) (and (< i (many-in s)) (or (fractions-only? (fact-of-both (being-at s i) k)) (go (+ i 1))))))
