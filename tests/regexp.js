@@ -54,3 +54,11 @@ console.log(/\k<n>(?<n>a)\2(b)/.exec("ab")[0], /(?:\2b|(a)(b))+/.exec("abbb")[0]
 function refused(all, flags) { for (var i = 0; i < all.length; i++) try { new RegExp(all[i], flags); console.log(all[i], "read"); } catch (e) { console.log(("" + e).replace("SyntaxError: ", "")); } }
 refused(["a**", "(?<a>x)(?<a>y)", "a{2,1}", "[b-a]", "(?<=a)*", "(", "a)", "[a", "(?a)", "\\", "(?<1>a)", "(?<n>a)\\k<m>"], "");
 refused(["a{", "]", "\\2(a)", "\\01", "[\\d-x]", "\\u{110000}", "\\-", "\\c", "{1}"], "u");
+function invalidReceiver(re) {
+  try { RegExp.prototype.exec.call(re, "x"); }
+  catch (e) { return e instanceof TypeError; }
+}
+console.log(invalidReceiver({}), invalidReceiver(2), invalidReceiver(null), invalidReceiver("foo"), invalidReceiver({__prog: "fake"}));
+var extraField = /foo/g;
+extraField.extra = 1;
+console.log(extraField.exec("foo")[0]);

@@ -108,7 +108,9 @@
 (def UNBOUNDED (<< 1 30))
 (def OPEN-CHUNK-SHIFT 4)
 (room OPEN-INFO 40)    ; 0: records, 8: from, 16: code, 24: dir, 32: chunks
-(room CHUNKS-OPEN 256) ; 2048 bits = up to 32,768 functions
+(def OPEN-CHUNKS (>> (- 65536 FIRST-OWN) OPEN-CHUNK-SHIFT))
+(def CHUNK-MAP (>> (+ OPEN-CHUNKS 7) 3))
+(room CHUNKS-OPEN CHUNK-MAP)
 (rare (open-chunk c)
   (let (byte (>> c 3) bit (<< 1 (& c 7)))
     (store1 CHUNKS-OPEN byte (| (load1 CHUNKS-OPEN byte) bit)))
@@ -145,7 +147,7 @@
       (let (from (+ records (load4 r 16)) code (- records (load4 r 20) 1) base (load8 r 32) bytes (- (load8 r 8) base))
         (store8 OPEN-INFO 0 records) (store8 OPEN-INFO 8 from) (store8 OPEN-INFO 16 code)
         (store8 OPEN-INFO 24 (+ records (load4 from -4))) (store8 OPEN-INFO 32 (load4 from -8))
-        (clear-bytes CHUNKS-OPEN 256)
+        (clear-bytes CHUNKS-OPEN CHUNK-MAP)
         (store8 MAPPED-ROWS 0 from) (store8 MAPPED-ROWS 8 bytes)
         (store8 r 8 (+ from bytes)) (store8 r 24 0))
       (fn steps-within))))
