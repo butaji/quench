@@ -2999,7 +2999,8 @@
                                     (if ba (fbset ok a 0))
                                     (go (+ i 1) (or ch bd ba))))
                               (go (+ i 1) ch))))))
-                  (if (and changed (< round 8)) (p2 (+ round 1)))))
+                  ;; A disqualifying use may still be travelling along a chain of copies.
+                  (if changed (if (< round 8) (p2 (+ round 1)) (clear-bytes (pointer ok) nregs)))))
               (rec p3 (round 0)
                 (let (changed
                       (rec go (i 0 ch 0)
