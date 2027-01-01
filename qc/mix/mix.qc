@@ -222,12 +222,14 @@
 ;; `rarely x` is x under another name. Where x turns out to be what it is asked for, nothing was in doubt, so the way isn't cold.
 (def (renamed? r x) (and (= (made-op r) 54) (= (made-a r) x) (do (surely r (- (load8 ROW-COUNT 0) 1)) 1)))
 (def (surely r i) (and (>= i 0) (if (and (= (row-op (row i)) 54) (= (row-d (row i)) r)) (store1 (row i) 0 1) (surely r (- i 1)))))
+(def (from-float? r) (if (= (made-op r) 1) (from-float? (made-a r)) (= (made-op r) 48)))
 ;; What is already sure of a comparison: by what the two lie in, or by one that was made before.
 (closed (compared op a b)
   (let (signs (and (>= (^ (lo a) (hi a)) 0) (>= (^ (lo b) (hi b)) 0))
         is (case op
              36 (if (or (= a b) (renamed? a b) (renamed? b a)) 1
-                  (or (< (hi a) (lo b)) (< (hi b) (lo a))) -1
+                  (or (< (hi a) (lo b)) (< (hi b) (lo a))
+                      (and (is b LOWEST) (from-float? a)) (and (is a LOWEST) (from-float? b))) -1
                   (let (e (equal-before a b) s (if e e (equal-by 37 a b))) (if s s (equal-by 38 a b))))
              37 (if (< (hi a) (lo b)) 1 (or (= a b) (>= (lo a) (hi b)) (bounded-by b a)) -1 (known b) 0
                   (let (s (before 37 a b)) (if (or s (< (lo a) 0) (< (lo b) 0)) s (before 38 a b))))
@@ -264,7 +266,7 @@
              (+ (make 48 (make 34 (made-a a) (int-const 1)) 0) 1) 0)  ; twice as much is a sum, which is ready sooner
       43 (let (e (& (>> v 52) 2047)) (if (and (known b) (= (& v 0xfffffffffffff) 0) (> e 1) (< e 2046)) (+ (make 42 a (const (| (& v LOWEST) (<< (- 2046 e) 52)) NUM)) 1) 0))
       49 (if (and (= (made-op a) 48) (exact-float a)) (+ (made-a a) 1) 0)
-      50 (if (or (= (made-op a) 48) (= (made-op a) 50)) (+ a 1) 0)
+      50 (if (or (= (made-op a) 48) (= (made-op a) 50)) (+ a 1) (floor-int-div a))
       29 (if (and (>= (lo a) 0) (>= (lo b) 0) (muls-fit (lo a) (hi a) (lo b) (hi b))) (no) 0)
       (45 46 47) (if (and (= a b) (= (made-op a) 48)) (if (= op 46) (no) (yes))
                    (and whole (!= other NONE))
@@ -273,6 +275,24 @@
                      (let (ai (int-const (float-const-int a)) bi (made-a b))
                        (if (= op 47) (+ (make 36 (make 37 bi ai) (int-const 0)) 1) (+ (make (- op 9) ai bi) 1)))
                    0)
+      0)))
+
+(def (floor-int-div a)
+  (let (op (made-op a) x (if (or (= op 42) (= op 43)) (made-a a) NONE) y (if (or (= op 42) (= op 43)) (made-b a) NONE))
+    (if (and (!= x NONE) (= (made-op x) 48)
+             (let (xi (made-a x)) (and (>= (lo xi) 0) (<= (hi xi) (<< 1 51)))))
+      (let (xi (made-a x))
+        (if (= op 43)
+          (if (and (= (made-op y) 48) (let (yi (made-a y)) (and (>= (lo yi) 1) (<= (hi yi) (<< 1 51)))))
+            (+ (make 48 (make 27 xi (made-a y)) 0) 1)
+            (and (known y) (exact-float-const? y) (>= (float-const-int y) 1) (<= (float-const-int y) (<< 1 51)))
+              (+ (make 48 (make 27 xi (int-const (float-const-int y))) 0) 1)
+            0)
+          (if (known y)
+            (let (bits (lo y) e (& (>> bits 52) 2047) k (- 1023 e))
+              (if (and (= (& bits LOWEST) 0) (= (& bits 0xfffffffffffff) 0) (>= k 1) (< k 64))
+                (+ (make 48 (make 34 xi (int-const k)) 0) 1) 0))
+            0)))
       0)))
 
 (def (between op a b)
@@ -398,7 +418,7 @@
          (narrow a (lo b) (lo b)))
     0))
 
-;; MEMORY: what is known to stand where. An entry: alive 8, base register (NONE: the address is known) 8, bytes added 8, operation 8, value 8.
+;; MEMORY: what is known to stand where. An entry: alive 8 (1, or NESTED), base register (NONE: the address is known) 8, bytes added 8, operation 8, value 8.
 ;; Operation 1 or 2: that value of the base register itself, as a plain number or a float (`moved`). Only the last 128 are asked. FLOOR: all entries before it are dead.
 (room TRAIL-AT 8)
 (given SAID-AT 8)
@@ -433,6 +453,8 @@
     (if (>= i known) m
       (let (e (entry i) op (load8 e 24))
         (go (+ i 1) (if (and (load8 e 48) (or (= op 18) (and (= op 39) (load8 e 56))) (led-to (+ i 1))) (do (store8 (on-ways VALUE-OF) 0 (| LED (+ i 1))) (+ m 1)) m))))))
+(def NESTED 2)             ; such an entry's base lies in another object
+(def (alive! e) (note! e (if (nested? (load8 e 8)) NESTED 1)))
 (def (remember base off op v)
   (let (n (load8 ENTRY-COUNT 0) e (entry n) slot (mem-slot base off op))
     (note! (+ e 56) 0)
@@ -440,7 +462,7 @@
     (if (= op 39) (holds! n v))
     (note! ENTRY-COUNT (+ n 1))
     (note! (+ e 40) (load8 slot 0)) (note! slot (+ n 1))
-    (note! (+ e 8) base) (note! (+ e 16) off) (note! (+ e 24) op) (note! (+ e 32) (+ v 1)) (note! e 1)))
+    (note! (+ e 8) base) (note! (+ e 16) off) (note! (+ e 24) op) (note! (+ e 32) (+ v 1)) (alive! e)))
 (def (value-cell? p n) (and (u< (- p ENTRIES) (<< n 6)) (= (& (- p ENTRIES) 63) 32) (load8 (- p 32) 0) (>= (load8 (- p 8) 0) 16)))
 ;; Which entry says what stands at base + off, and what that is, + 1.
 (def (standing base off op)
@@ -490,8 +512,13 @@
 (def (behind-root x)
   (if (and (= (made-op x) 1) (!= (kind (made-a x)) NUM)) (behind-root (made-a x))
     (and (= (made-op x) 24) (known (made-b x))) (+ (lo (made-b x)) (behind-root (made-a x))) 0))
+;; An object may lie in another, as a list in its table: what stands in it stands in that one too, whatever kind the two are of. Who asks says that one for BASE.
+(def (nested? x) (and (!= x NONE) (or (= (made-op x) 24) (= (made-op x) 1)) (= (kind x) VAL) (!= (behind-root x) 0) (= (kind (root-of x)) VAL)))
 (def (meets base off n e)
-  (let (b (load8 e 8) o (load8 e 16) m (size (load8 e 24)))
+  (let (b (load8 e 8) o (load8 e 16))
+    (if (= (load8 e 0) NESTED) (meets-at base off n (root-of b) (+ o (behind-root b)) e) (meets-at base off n b o e))))
+(closed (meets-at base off n b o e)
+  (let (m (size (load8 e 24)))
     (if (or (= (load8 e 24) 3) (= (load8 e 24) 4))
         (let (kb (kind-at b 0) kbase (kind-at base off) f (load8 APART-OBJ 0) rel (if (and f kbase) (call f (being b) (- -3 kbase)) 0))
           (if (and (= base NONE) (a-room off)) 0
@@ -634,7 +661,8 @@
     (if (< i (load8 ENTRY-COUNT 0)) (let (e (entry i)) (do (if (and (load8 e 0) (ended? e w base off)) (store8 (nth ENDED-BY i) 0 (| (ender (row (- (rows) 1))) (<< (load8 e 32) 32)))) (go (+ i 1)))))))
 (only (note! FLOOR) end-facts still-dead)   ; still-dead: where ways meet, what was over on each of them
 (closed (end-facts w base off again)
-  (if (!= (& w (| WHERE IN-PLACE)) (| NO-PLACE IN-PLACE))
+  (if (= (& w (| WHERE IN-PLACE)) (| NO-PLACE IN-PLACE)) 0
+    (nested? base) (end-facts w (root-of base) (+ off (behind-root base)) again)
     (let (end (load8 ENTRY-COUNT 0) from (if (or again (& w (| WHERE SAME-LAYOUTS))) (first-entry) end) work (load8 WORK 0))
       (if (load8 WITH-BLOCKS 0) (enders-told w base off))
       (note! FLOOR from)
@@ -910,7 +938,8 @@
             (let (g (let (g (form-of x)) (if (> g 0) g (form-of e))) n (if (> g 0) (plain x g) 0) m (if (> g 0) (plain e g) 0))
               (store8 q 0 1) (slot-what q e) (slot-what q x)
               (if (and n m) (do (believe q g (lo (- m 1)) (hi (- m 1))) (wider q g (- n 1)))
-                (and (= (tag (lo x)) (tag (hi x))) (= (tag (lo x)) (tag (lo e))) (= (tag (lo x)) (tag (hi e)))) (believe q -1 (tag (lo x)) (| (hi x) BELOW-TAG))
+                (and (= (tag (lo x)) (tag (hi x))) (= (tag (lo x)) (tag (lo e))) (= (tag (lo x)) (tag (hi e))))
+                  (believe q -1 (if (and (= (tag (lo x)) 0) (> (lo x) 0) (> (lo e) 0)) 1 (tag (lo x))) (| (hi x) BELOW-TAG))
                 (believe q -1 LOWEST HIGHEST))))
       (let (g (load8 q 40) n (if (> g 0) (plain x g) 0))
         (if (and (> g 0) (not n)) (believe q -1 LOWEST HIGHEST)
@@ -1055,7 +1084,7 @@
         (let (beside (if (= op 22) (contained base (^ at 4) 18 19) 0))
           (end-facts (| BEHIND IN-PLACE (<< (- op 20) 9)) base at 0)
           (if beside (remember base (^ at 4) 18 (- beside 1))))
-        (if e (do (note! e 1) (note! (+ e 32) (+ stored 1)) (if (= as 39) (holds! (>> (- e ENTRIES) 6) stored)))
+        (if e (do (alive! e) (note! (+ e 32) (+ stored 1)) (if (= as 39) (holds! (>> (- e ENTRIES) 6) stored)))
           ;; What a way writes down in a variable of the system is for others: a loop that kept it would hand it from round to round.
           (if (not (and (= base NONE) (known stored))) (remember base at as stored)))))))
 
@@ -2746,7 +2775,7 @@
         (if n (effect! n (effect-in f)))
         (if (not skip)
           (let (mark (load8 OWN-AT 0))   ; what these passes need for themselves lies where the walk had its notes
-            (do (store8 OWN-AT 0 (- SPACE OWN)) (nested) (alone-here) (if (load8 REPLACED 0) (strip-unread-args)) (only-needed out) (float-moves (fn-params out)) (offsets-moved (fn-params out)) (if (load8 REPLACED 0) (copies-joined)) (store8 OWN-AT 0 mark))))
+            (do (store8 OWN-AT 0 (- SPACE OWN)) (nested) (alone-here) (dead-regions (rows)) (if (load8 REPLACED 0) (strip-unread-args)) (only-needed out) (float-moves (fn-params out)) (offsets-moved (fn-params out)) (if (load8 REPLACED 0) (copies-joined)) (store8 OWN-AT 0 mark))))
         (if (load8 REPLACED 0) (store8 OWN-AT 0 (- (load8 REPLACED 0) OWN)))
         (finish out (not (or skip (load8 OPENING 0))))
         (store8 out 48 (load8 RESULT-LO 0)) (store8 out 56 (load8 RESULT-HI 0))   ; the first above the second: it never comes back
@@ -2768,7 +2797,8 @@
 (def (written-in? e s) (rec go (i 0) (and (< i (load8 s 0)) (let (o (wrote-at s i)) (or (and (= (load8 o 8) (load8 e 8)) (= (load8 o 16) (load8 e 16)) (>= (load8 o 24) (load8 e 24))) (go (+ i 1)))))))
 ;; The rows are final here, so an address may be followed through a copy into the sum it was made by.
 (def (sum-behind r) (if (and (= (made-op r) 1) (= (made-op (made-a r)) 24)) (made-a r) r))
-(def (not-read? e r) (let (x (sum-behind (row-a r))) (not (meets (base-of x) (+ (added-of x) (row-b r)) (size (row-op r)) e))))
+(def (not-read? e r) (let (x (sum-behind (row-a r)) base (base-of x) off (+ (added-of x) (row-b r)) in (nested? base))
+  (not (meets (if in (root-of base) base) (if in (+ off (behind-root base)) off) (size (row-op r)) e))))
 (def (not-on? e d) (!= (load8 e 8) d))
 (closed (overwritten-first)
   (let (n (rows) mark (load8 SPACE-AT 0) behind (space (* 8 (+ n 1))) e (space 40))
@@ -3005,6 +3035,109 @@
                     (if (stores op) (if w (row! r O-MOVE (- w 1) (row-d r) 0) (store2 r 0 GONE)) (row! r O-MOVE (row-d r) (- w 1) 0))))
               (and (<= i end) (or (= op O-ARGS) (stores op) (callee r) (u< (- op 2) 6))) (store2 r 0 GONE))
           (go (+ i 1) end (or any (!= o 0)) next))))))
+;; A REGION bracket (lua-floor .. lua-free .. lua-floor-back) whose body never reads or writes REGION
+;; and makes only rare calls can drop its save/restore stores; only-needed sweeps the dead loads.
+(def (mem-addr r) (if (known (row-a r)) (+ (lo (row-a r)) (row-b r)) 0))
+(def (reg-load-at? k addr d)
+  (let (r (row k)) (and (= (row-op r) 19) (= (mem-addr r) addr) (= (row-d r) d))))
+(def (find-reg-load from d addr)
+  (rec go (k (- from 1) lim (max 0 (- from 10)))
+    (if (< k lim) 0 (reg-load-at? k addr d) 1 (go (- k 1) lim))))
+(def (find-saved-floor from addr)
+  (rec go (k (- from 1) lim (max 0 (- from 10)))
+    (if (< k lim) -1 (let (r (row k)) (if (and (= (row-op r) 19) (= (mem-addr r) addr)) (row-d r) (go (- k 1) lim))))))
+(def (region-push? i)
+  (let (r (row i))
+    (if (!= (row-op r) O-STORE8) 0
+      (let (addr (mem-addr r))
+        (and (> addr 0)
+             (rec find-sub (k (- i 1) lim (max 0 (- i 10)) d (row-d r))
+               (and (>= k lim)
+                    (let (rk (row k))
+                      (if (and (= (row-op rk) O-MOVE) (= (row-d rk) d))
+                        (find-sub (- k 1) lim (row-a rk))
+                        (if (and (= (row-op rk) 25) (= (row-d rk) d))
+                          (and (find-reg-load k (row-a rk) (- addr 16))
+                               (find-reg-load k (row-b rk) (+ addr 8)))
+                          (find-sub (- k 1) lim d)))))))))))
+(def (region-free-if? k addr)
+  (let (r (row k))
+    (if (!= (row-op r) 4) -1
+      (let (open (rec scan (j (- k 1) lim (max 0 (- k 8)))
+                   (if (< j lim) -1
+                     (= (row-op (row j)) 2) j
+                     (and (!= (row-op (row j)) GONE) (not (is-call (row-op (row j)))) (!= (row-op (row j)) 11)) -1
+                     (scan (- j 1) lim))))
+        (if (or (< open 0) (!= (row-place (row open)) k)
+                (not (rec has-rare (j (+ open 1))
+                       (if (>= j k) 0
+                         (let (rj (row j)) (if (and (callee rj) (rare (callee rj))) 1 (has-rare (+ j 1)))))))) -1
+          (rec has-cmp (j (- open 1) lim (max 0 (- open 8)) c (row-a (row open)))
+            (if (< j lim) -1
+              (let (rj (row j))
+                (if (and (= (row-op rj) 36) (= (row-d rj) c))
+                  (if (and (known (row-b rj)) (= (lo (row-b rj)) 0))
+                    (has-cmp (- j 1) lim (row-a rj))
+                    (if (or (find-reg-load j (row-a rj) (+ addr 16))
+                            (find-reg-load j (row-b rj) (+ addr 16)))
+                      open -1))
+                  (has-cmp (- j 1) lim c))))))))))
+(def (same-floor? a b i)
+  (or (= a b)
+      (rec go (x a n 4)
+        (and (> n 0)
+             (rec find (k (- i 1) lim (max 0 (- i 20)))
+               (and (>= k lim)
+                    (let (r (row k))
+                      (if (and (= (row-op r) O-MOVE) (= (row-d r) x))
+                        (or (= (row-a r) b) (go (row-a r) (- n 1)))
+                        (find (- k 1) lim)))))))))
+(def (region-touches? r addr depth)
+  (let (op (row-op r) a (if (stores op) (mem-addr r) 0))
+    (or (and (stores op) a (u< (- a (- addr 16)) 40))
+        (and (callee r) (not (rare (callee r))))
+        (= op 10) (= op 12) (= op 14) (and (= depth 0) (or (= op 8) (= op 15))))))
+(def (region-kill-if open end)
+  (rec go (k open) (if (<= k end) (do (store2 (row k) 0 GONE) (go (+ k 1))))))
+(def (find-floor-restore j n addr w)
+  (rec go (k (+ j 1) lim (min n (+ j 5)))
+    (if (>= k lim) -1
+      (let (rk (row k) op (row-op rk))
+        (if (and (= op O-STORE8) (= (mem-addr rk) addr) (same-floor? (row-d rk) w k)) k
+          (or (= op GONE) (= op O-MOVE) (= op 0)) (go (+ k 1) lim)
+          -1)))))
+(closed (dead-regions n)
+  (rec go (i 0 any 0)
+    (if (>= i n) any
+      (let (hit
+            (if (region-push? i)
+              (let (r (row i) addr (mem-addr r) w (find-saved-floor i addr))
+                (if (>= w 0)
+                  (rec scan (j (+ i 1) depth 0 bend 0)
+                    (if (>= j n) 0
+                      (let (rj (row j) op (row-op rj))
+                        (if (= op GONE) (scan (+ j 1) depth bend)
+                          (and (= op O-STORE8) (= (mem-addr rj) (- addr 16)))
+                            (let (k (find-floor-restore j n addr w))
+                              (if (< k 0) 0
+                                (let (free-end (rec fend (m (- j 1) lim (max 0 (- j 24)))
+                                                 (if (< m lim) -1 (and (= (row-op (row m)) 4) (>= (region-free-if? m addr) 0)) m (fend (- m 1) lim)))
+                                      free-open (if (>= free-end 0) (region-free-if? free-end addr) -1))
+                                  (do (store2 r 0 GONE) (store2 rj 0 GONE) (store2 (row k) 0 GONE)
+                                      (if (>= free-open 0) (region-kill-if free-open free-end))
+                                      1))))
+                          (region-touches? rj addr depth) 0
+                          (or (= op 2) (= op 5))
+                            (let (nb (if (> depth 0) bend (let (p (row-place rj)) (if (and (= op 2) (= (row-op (row p)) 3)) (row-place (row p)) p))))
+                              (scan (+ j 1) (+ depth 1) nb))
+                          (= op 3) (if (> depth 0) (scan (+ j 1) depth bend) 0)
+                          (= op 4) (if (> depth 0) (scan (+ j 1) (- depth 1) bend) 0)
+                          (= op 7) (if (and (> depth 0) (<= (row-place rj) bend)) (scan (+ j 1) depth bend) 0)
+                          (= op 6) 0
+                          (scan (+ j 1) depth bend)))))
+                  0))
+              0))
+        (go (+ i 1) (or any hit))))))
 ;; A VAL register that only carries 64-bit floats between NUM registers (via O-MOVE / float O-CONST)
 ;; never holds a heap pointer; promoting its kind to NUM eliminates redundant fmov x <-> d round-trips.
 (def (fbget base i) (load1 (pointer (+ base i)) 0))

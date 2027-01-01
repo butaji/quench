@@ -419,7 +419,7 @@
 (def (in-part? p from) (u< (- p (load8 HEAP from)) (- (load8 HEAP (if (= from 96) 0 (+ from 8))) (load8 HEAP from))))
 (def (at-hand-now? p) (and (= (& p 7) 0) (or (u< (- p (load8 FRAME-AT 0)) 512) (in-part? p 56) (in-part? p 96) (in-part? p 72))))
 (def (examples-in at) (do (store8 ONE-NUMBER 0 JS) (store8 FRAME-AT 0 at) (store8 EXAMPLES 0 at-hand-now?)))
-(def (compiled-away) (do (compiler-away) (if (> (- (load8 HEAP 8) (load8 HEAP 96)) WHOLE-FROM) (turns-away))))
+(def (compiled-away) (let (went (load8 PAGES-WENT 0)) (do (compiler-away) (if (and went (not (load8 PAGES-WENT 0))) (turns-away)))))   ; the heap is large, and was collected since the last one
 (apart (compile-live n at)
   (if at (do (copy8 (+ GIVEN-EXAMPLES 8) at 7) (examples-in (int at))))
   (rest-away) (numbered-room) (if (not JS) (stays-known n)) (store2 (next-version n) 0 0)
@@ -464,6 +464,7 @@
         (let (v (reg-of ext i))
           (store1 p 0 (+ (<< i 2) (if (small? v) 1 (float? v) 2 (if JS (table? v) (bare? v)) 3 0)))
           (go (+ i 1) (+ p 1)))))))
+(def (slot-left src i) (do (if (and i (not JS)) (store8 (reg-slot src i) 0 (val 0))) 0))      ; what the frame before still held would be alive until the function ends
 (def (resume-slots p dst src)
   (let (slot (load1 p 0))
     (if (!= slot 255)
@@ -472,9 +473,9 @@
           (let (t (known-as K-TABLE v))
             (do (if (not (if JS (table? t) (bare-table? t))) (do (sys 1 2 (+ "bad osr\n" 8) 8) (sys 231 1)))   ; no call stands here: it would end what is known
                 (resume-slots (+ p 1) dst src)
-                (store8 (reg-slot dst i) 0 t) 0))
+                (store8 (reg-slot dst i) 0 t) (slot-left src i)))
           (do (resume-slots (+ p 1) dst src)
-              (store8 (reg-slot dst i) 0 (case (& slot 3) 1 (int-word (int48 v)) 2 (num-val (num-of v)) (told F-HOLDS v (val i)))) 0))))))
+              (store8 (reg-slot dst i) 0 (case (& slot 3) 1 (int-word (int48 v)) 2 (num-val (num-of v)) (told F-HOLDS v (val i)))) (slot-left src i)))))))
 (def (osr-entry (f place) ext) val
   (let (spec (facts-say F-OSR (val 0) (val 0)) pc (load8 spec 0) at (frame (frame-size f)))
     (resume-slots (+ spec 8) at ext)

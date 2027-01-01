@@ -1,0 +1,164 @@
+Pinned Quench SHA-256: 91502fe4ca23c5e252104cb59807f7a38bb7826075ba0c64eb6a050be7a085a8
+Command: PATH=/tmp/vg-trixie/usr/bin:$HOME/.cargo/bin:$PATH VALGRIND_LIB=/tmp/vg-trixie/usr/libexec/valgrind timeout 58s taskset -c 4 python3 benches/round.py --code --language lua --rounds 1000 --quench /workspace/quench/target/quench scalar-impulse
+C/Lua checksum controls at rounds 0, 1, 7, 100: 7104, 6600, 3576, -43296
+
+instructions per step                  C               aot           default            no-jit
+scalar-impulse                      2.38             16.25             63.94            249.25
+built in 0.0 s, answered in 1.5 s
+
+== scalar-impulse, C
+-- 0.12 times per step, 19 instructions, 2.38
+  401160:	vsubsd xmm15,xmm12,xmm13
+  401165:	vsubsd xmm14,xmm14,xmm7
+  401169:	add    esi,0x1
+  40116c:	vsubsd xmm3,xmm3,xmm6
+  401170:	vsubsd xmm2,xmm2,xmm5
+  401174:	vsubsd xmm1,xmm1,xmm4
+  401178:	vaddsd xmm0,xmm0,xmm8
+  40117d:	vaddsd xmm12,xmm15,xmm9
+  401182:	vsubsd xmm15,xmm11,xmm8
+  401187:	vaddsd xmm14,xmm14,xmm5
+  40118b:	vaddsd xmm3,xmm3,xmm4
+  40118f:	vaddsd xmm2,xmm2,QWORD PTR [rip+0xfc1]        # 0x402158
+  401197:	vsubsd xmm1,xmm1,QWORD PTR [rip+0xfc1]        # 0x402160
+  40119f:	vaddsd xmm11,xmm15,xmm7
+  4011a3:	vsubsd xmm15,xmm10,xmm9
+  4011a8:	vaddsd xmm0,xmm0,QWORD PTR [rip+0xfb8]        # 0x402168
+  4011b0:	vaddsd xmm10,xmm15,xmm6
+  4011b4:	cmp    edi,esi
+  4011b6:	jne    0x401160
+
+== scalar-impulse, aot
+-- 0.12 times per step, 130 instructions, 16.25
+ 14000412520:	mov    rbx,QWORD PTR [rcx+0x28]
+ 14000412524:	mov    rdi,QWORD PTR [rcx+0x30]
+ 14000412528:	test   rbx,rbx
+ 1400041252b:	je     0x14000413294
+ 14000412531:	vmovsd xmm5,QWORD PTR [rbx+0x20]
+ 14000412537:	test   rdi,rdi
+ 1400041253a:	je     0x140004132b5
+ 14000412540:	vmovsd xmm4,QWORD PTR [rdi+0x20]
+ 14000412546:	vsubsd xmm5,xmm5,xmm4
+ 1400041254b:	vmovsd xmm2,QWORD PTR [rbx+0x30]
+ 14000412551:	vmovsd xmm3,QWORD PTR [rdi+0x28]
+ 14000412557:	vmulsd xmm6,xmm5,xmm3
+ 1400041255c:	vmulsd xmm6,xmm6,QWORD PTR [rip+0xecb]        # 0x14000413430
+ 14000412565:	vsubsd xmm2,xmm2,xmm6
+ 1400041256a:	vmovsd QWORD PTR [rbx+0x30],xmm2
+ 14000412570:	vmovsd xmm2,QWORD PTR [rdi+0x30]
+ 14000412576:	vmovsd xmm6,QWORD PTR [rbx+0x28]
+ 1400041257c:	vmulsd xmm5,xmm5,xmm6
+ 14000412581:	vmulsd xmm5,xmm5,QWORD PTR [rip+0xea6]        # 0x14000413430
+ 1400041258a:	vaddsd xmm2,xmm2,xmm5
+ 1400041258f:	vmovsd QWORD PTR [rdi+0x30],xmm2
+ 14000412595:	mov    rbx,QWORD PTR [rcx+0x38]
+ 14000412599:	test   rbx,rbx
+ 1400041259c:	je     0x140004132d6
+ 140004125a2:	vmovsd xmm6,QWORD PTR [rbx+0x20]
+ 140004125a8:	vsubsd xmm4,xmm4,xmm6
+ 140004125ad:	vmovsd xmm5,QWORD PTR [rbx+0x28]
+ 140004125b3:	vmulsd xmm7,xmm4,xmm5
+ 140004125b8:	vmulsd xmm7,xmm7,QWORD PTR [rip+0xe6f]        # 0x14000413430
+ 140004125c1:	vsubsd xmm2,xmm2,xmm7
+ 140004125c6:	vmovsd QWORD PTR [rdi+0x30],xmm2
+ 140004125cc:	vmovsd xmm2,QWORD PTR [rbx+0x30]
+ 140004125d2:	vmulsd xmm3,xmm3,xmm4
+ 140004125d7:	vmulsd xmm3,xmm3,QWORD PTR [rip+0xe50]        # 0x14000413430
+ 140004125e0:	vaddsd xmm2,xmm2,xmm3
+ 140004125e5:	vmovsd QWORD PTR [rbx+0x30],xmm2
+ 140004125eb:	mov    rdi,QWORD PTR [rcx+0x40]
+ 140004125ef:	test   rdi,rdi
+ 140004125f2:	je     0x140004132f7
+ 140004125f8:	vmovsd xmm4,QWORD PTR [rdi+0x20]
+ 140004125fe:	vsubsd xmm6,xmm6,xmm4
+ 14000412603:	vmovsd xmm3,QWORD PTR [rdi+0x28]
+ 14000412609:	vmulsd xmm7,xmm6,xmm3
+ 1400041260e:	vmulsd xmm7,xmm7,QWORD PTR [rip+0xe19]        # 0x14000413430
+ 14000412617:	vsubsd xmm2,xmm2,xmm7
+ 1400041261c:	vmovsd QWORD PTR [rbx+0x30],xmm2
+ 14000412622:	vmovsd xmm2,QWORD PTR [rdi+0x30]
+ 14000412628:	vmulsd xmm5,xmm5,xmm6
+ 1400041262d:	vmulsd xmm5,xmm5,QWORD PTR [rip+0xdfa]        # 0x14000413430
+ 14000412636:	vaddsd xmm2,xmm2,xmm5
+ 1400041263b:	vmovsd QWORD PTR [rdi+0x30],xmm2
+ 14000412641:	mov    rbx,QWORD PTR [rcx+0x48]
+ 14000412645:	test   rbx,rbx
+ 14000412648:	je     0x14000413318
+ 1400041264e:	vmovsd xmm6,QWORD PTR [rbx+0x20]
+ 14000412654:	vsubsd xmm4,xmm4,xmm6
+ 14000412659:	vmovsd xmm5,QWORD PTR [rbx+0x28]
+ 1400041265f:	vmulsd xmm7,xmm4,xmm5
+ 14000412664:	vmulsd xmm7,xmm7,QWORD PTR [rip+0xdc3]        # 0x14000413430
+ 1400041266d:	vsubsd xmm2,xmm2,xmm7
+ 14000412672:	vmovsd QWORD PTR [rdi+0x30],xmm2
+ 14000412678:	vmovsd xmm2,QWORD PTR [rbx+0x30]
+ 1400041267e:	vmulsd xmm3,xmm3,xmm4
+ 14000412683:	vmulsd xmm3,xmm3,QWORD PTR [rip+0xda4]        # 0x14000413430
+ 1400041268c:	vaddsd xmm2,xmm2,xmm3
+ 14000412691:	vmovsd QWORD PTR [rbx+0x30],xmm2
+ 14000412697:	mov    rdi,QWORD PTR [rcx+0x50]
+ 1400041269b:	test   rdi,rdi
+ 1400041269e:	je     0x14000413339
+ 140004126a4:	vmovsd xmm4,QWORD PTR [rdi+0x20]
+ 140004126aa:	vsubsd xmm6,xmm6,xmm4
+ 140004126af:	vmovsd xmm3,QWORD PTR [rdi+0x28]
+ 140004126b5:	vmulsd xmm7,xmm6,xmm3
+ 140004126ba:	vmulsd xmm7,xmm7,QWORD PTR [rip+0xd6d]        # 0x14000413430
+ 140004126c3:	vsubsd xmm2,xmm2,xmm7
+ 140004126c8:	vmovsd QWORD PTR [rbx+0x30],xmm2
+ 140004126ce:	vmovsd xmm2,QWORD PTR [rdi+0x30]
+ 140004126d4:	vmulsd xmm5,xmm5,xmm6
+ 140004126d9:	vmulsd xmm5,xmm5,QWORD PTR [rip+0xd4e]        # 0x14000413430
+ 140004126e2:	vaddsd xmm2,xmm2,xmm5
+ 140004126e7:	vmovsd QWORD PTR [rdi+0x30],xmm2
+ 140004126ed:	mov    rbx,QWORD PTR [rcx+0x58]
+ 140004126f1:	test   rbx,rbx
+ 140004126f4:	je     0x1400041335a
+ 140004126fa:	vmovsd xmm6,QWORD PTR [rbx+0x20]
+ 14000412700:	vsubsd xmm4,xmm4,xmm6
+ 14000412705:	vmovsd xmm5,QWORD PTR [rbx+0x28]
+ 1400041270b:	vmulsd xmm7,xmm4,xmm5
+ 14000412710:	vmulsd xmm7,xmm7,QWORD PTR [rip+0xd17]        # 0x14000413430
+ 14000412719:	vsubsd xmm2,xmm2,xmm7
+ 1400041271e:	vmovsd QWORD PTR [rdi+0x30],xmm2
+ 14000412724:	vmovsd xmm2,QWORD PTR [rbx+0x30]
+ 1400041272a:	vmulsd xmm3,xmm3,xmm4
+ 1400041272f:	vmulsd xmm3,xmm3,QWORD PTR [rip+0xcf8]        # 0x14000413430
+ 14000412738:	vaddsd xmm2,xmm2,xmm3
+ 1400041273d:	vmovsd QWORD PTR [rbx+0x30],xmm2
+ 14000412743:	mov    rdi,QWORD PTR [rcx+0x60]
+ 14000412747:	test   rdi,rdi
+ 1400041274a:	je     0x1400041337b
+ 14000412750:	vmovsd xmm4,QWORD PTR [rdi+0x20]
+ 14000412756:	vsubsd xmm6,xmm6,xmm4
+ 1400041275b:	vmovsd xmm3,QWORD PTR [rdi+0x28]
+ 14000412761:	vmulsd xmm7,xmm6,xmm3
+ 14000412766:	vmulsd xmm7,xmm7,QWORD PTR [rip+0xcc1]        # 0x14000413430
+ 1400041276f:	vsubsd xmm2,xmm2,xmm7
+ 14000412774:	vmovsd QWORD PTR [rbx+0x30],xmm2
+ 1400041277a:	vmovsd xmm2,QWORD PTR [rdi+0x30]
+ 14000412780:	vmulsd xmm5,xmm5,xmm6
+ 14000412785:	vmulsd xmm5,xmm5,QWORD PTR [rip+0xca2]        # 0x14000413430
+ 1400041278e:	vaddsd xmm2,xmm2,xmm5
+ 14000412793:	vmovsd QWORD PTR [rdi+0x30],xmm2
+ 14000412799:	mov    rbx,QWORD PTR [rcx+0x68]
+ 1400041279d:	test   rbx,rbx
+ 140004127a0:	je     0x1400041339c
+ 140004127a6:	vmovsd xmm5,QWORD PTR [rbx+0x20]
+ 140004127ac:	vsubsd xmm4,xmm4,xmm5
+ 140004127b1:	vmovsd xmm6,QWORD PTR [rbx+0x28]
+ 140004127b7:	vmulsd xmm5,xmm4,xmm6
+ 140004127bc:	vmulsd xmm5,xmm5,QWORD PTR [rip+0xc6b]        # 0x14000413430
+ 140004127c5:	vsubsd xmm2,xmm2,xmm5
+ 140004127ca:	vmovsd QWORD PTR [rdi+0x30],xmm2
+ 140004127d0:	vmovsd xmm2,QWORD PTR [rbx+0x30]
+ 140004127d6:	vmulsd xmm3,xmm3,xmm4
+ 140004127db:	vmulsd xmm3,xmm3,QWORD PTR [rip+0xc4c]        # 0x14000413430
+ 140004127e4:	vaddsd xmm2,xmm2,xmm3
+ 140004127e9:	vmovsd QWORD PTR [rbx+0x30],xmm2
+ 140004127ef:	cmp    rbp,rsi
+ 140004127f2:	jge    0x140004133bd
+ 140004127f8:	inc    rbp
+ 140004127fb:	jmp    0x14000412520
+
+exit=0

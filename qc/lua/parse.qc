@@ -489,7 +489,7 @@
   (let (d (reg))
     (emit lua-closure d (plain-constant f) (plain-constant (+ ups (telling?))))
     (s F-FREE (+ d 1))
-    (if (telling?) (do (emit O-STORE8 (emit-op told-about (pool-put (reg) (int-word (load8 LAST-TOLD 0)) 1) 0 -1) d (up-word ups)) (s F-FREE (+ d 1))))
+    (if (telling?) (do (emit O-STORE8 (emit-op told-about (pool-put (reg) (int-word (load8 LAST-TOLD 0)) 1) (g F-FRAME-AT) -1) d (up-word ups)) (s F-FREE (+ d 1))))
     (rec go (k 0)
       (if (< k ups)
         (let (m (g F-FREE)) (emit O-STORE8 (catch-word (load4 (capture-at mine k) 0)) d (up-word k)) (s F-FREE m) (go (+ k 1)))))

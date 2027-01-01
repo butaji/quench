@@ -53,7 +53,7 @@
   (let (addr (load8 info 16)
         base (if (or (= (load8 THREAD 0) 0) (= (load8 THREAD 0) MAIN-THREAD)) (load8 STACK-TOP 0) (load8 THREAD 0)))
     (if (or (u< (- (+ base STACK-SIZE) addr) (* 3 STACK-SIZE))
-            (u< (- (+ (load8 HEAP 32) (* 2 STACK-SIZE)) addr) (* 4 STACK-SIZE)))
+            (u< (- (+ (load8 HEAP 32) VALUES-BYTES STACK-SIZE) addr) (+ VALUES-BYTES (* 2 STACK-SIZE))))
       (throw (loadv ROOTS R-OVERFLOW)) (sys 231 139))))
 (closed (run-app (l val)) val (do (lua-call-list (loadv ROOTS R-MAIN) l) (val TRUE)))
 (closed (lib-print (f val) (l val)) val
