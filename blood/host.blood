@@ -45,9 +45,9 @@ fn VM.host(mut m: VM, id: u64, base: u64, count: u64) -> V fails { Fault } {
     if m.pool.text(id).starts_with("utf8.") { return m.utf8_host(id,base,count)? }
     if bit_function(m.pool,.Host(id)) is .Some(op) { return .Num(bit_apply(op,number(a)?,number(b)?)) }
     match m.pool.text(id) {
-        "next" | "pairs" | "ipairs" | "ipairsaux" | "pack" | "unpack" | "concat" | "insert" | "remove" => m.table_host(id,base,count)?,
+        "next" | "pairs" | "ipairs" | "ipairsaux" | "table.pack" | "table.unpack" | "table.concat" | "table.insert" | "table.remove" => m.table_host(id,base,count)?,
         "format" => { let s = m.format(base,count)?; intern(mut m.pool,s.clone()) },
-        "upper" | "lower" | "byte" | "char" | "len" | "sub" | "reverse" | "rep" | "find" | "match" => m.string_host(id,base,count)?,
+        "pack" | "unpack" | "packsize" | "upper" | "lower" | "byte" | "char" | "len" | "sub" | "reverse" | "rep" | "find" | "match" => m.string_host(id,base,count)?,
         "require" => m.require_library(a)?,
         "collectgarbage" => m.collection(a)?,
         "gmatch" => m.gmatch(base,count)?,
@@ -156,7 +156,7 @@ fn init(mut p: Program, args: Vec<str>, offset: u64, jit: bool = false) -> VM fa
             "debug" => m.library(["upvalueid","upvaluejoin"])?,
             "string" => m.string_library()?,
             "utf8" => m.utf8_library()?,
-            "table" => m.library(["pack","unpack","concat","insert","remove"])?,
+            "table" => m.library(["pack","unpack","concat","insert","remove"],"table.")?,
             "_VERSION" => intern(mut m.pool,"Lua 5.4"),
             "bit" | "console" | "window" | "undefined" => .Nil,
             "Math" => {
@@ -186,11 +186,11 @@ fn VM.builtin(mut m: VM, name: str) -> V {
     let .Text(id) = intern(mut m.pool,name) else { assert false; return .Nil }
     .Host(id)
 }
-fn VM.library(mut m: VM, names: Vec<str>) -> V fails { Fault } {
+fn VM.library(mut m: VM, names: Vec<str>,prefix: str = "") -> V fails { Fault } {
     let obj = m.table()
     for name in names {
         let key = intern(mut m.pool,name)
-        let f = m.builtin(name)
+        let f = if prefix.is_empty() { m.builtin(name) } else { m.builtin("${prefix}$name") }
         m.set(obj,key,f)?
     }
     obj

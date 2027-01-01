@@ -158,7 +158,7 @@ fn VM.remove_argument(mut m: VM,base: u64,count: u64) -> V fails { Fault } {
 }
 
 fn VM.table_host(mut m: VM,id: u64,base: u64,count: u64) -> V fails { Fault } {
-    if m.pool.text(id) == "pack" { return m.pack_arguments(base,count)? }
+    if m.pool.text(id) == "table.pack" { return m.pack_arguments(base,count)? }
     if count == 0 { fail Fault { message: "missing table argument" } }
     let obj = m.stack[base]
     let previous = if count > 1 { m.stack[base+1] } else { V.Nil }
@@ -176,18 +176,18 @@ fn VM.table_host(mut m: VM,id: u64,base: u64,count: u64) -> V fails { Fault } {
             let index = V.Num(integer_op(.Add,m.lua_integer(previous)?,1))
             (index,m.get(obj,index)?)
         },
-        "unpack" => {
+        "table.unpack" => {
             let high = if count > 2 { m.stack[base+2] } else { V.Nil }
             return m.unpack_arguments(obj,previous,high)?
         },
-        "concat" => {
+        "table.concat" => {
             let separator = if count > 1 { m.stack[base+1] } else { V.Nil }
             let low = if count > 2 { m.stack[base+2] } else { V.Nil }
             let high = if count > 3 { m.stack[base+3] } else { V.Nil }
             return m.concat_arguments(obj,separator,low,high)?
         },
-        "insert" => return m.insert_argument(base,count)?,
-        "remove" => return m.remove_argument(base,count)?,
+        "table.insert" => return m.insert_argument(base,count)?,
+        "table.remove" => return m.remove_argument(base,count)?,
         _ => { assert false; return .Nil }
     }
     if value == .Nil { return .Nil }

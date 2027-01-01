@@ -84,6 +84,14 @@ fn VM.string_host(mut m: VM,id: u64,base: u64,count: u64) -> V fails { Fault } {
     let a = if count > 1 { m.stack[base+1] } else { V.Nil }
     let b = if count > 2 { m.stack[base+2] } else { V.Nil }
     match m.pool.text(id) {
+        "pack" | "unpack" | "packsize" => {
+            let fmt = PackFormat { bytes: lua_decode(m.pool.text(text)) }
+            match m.pool.text(id) {
+                "packsize" => fmt.size()?,
+                "pack" => m.lua_pack(mut fmt,base+1,base+count)?,
+                _ => m.lua_unpack(mut fmt,a,b)?
+            }
+        },
         "find" | "match" => {
             let find = m.pool.text(id) == "find"
             let plain = count > 3 && truth(m.stack[base+3],false,m.pool)
@@ -109,7 +117,7 @@ fn VM.string_host(mut m: VM,id: u64,base: u64,count: u64) -> V fails { Fault } {
     }
 }
 
-const STRING_METHODS: [str;13] = ["upper","lower","gmatch","gsub","find","match","char","byte","sub","rep","reverse","len","format"]
+const STRING_METHODS: [str;16] = ["pack","unpack","packsize","upper","lower","gmatch","gsub","find","match","char","byte","sub","rep","reverse","len","format"]
 
 fn VM.string_library(mut m: VM) -> V fails { Fault } {
     let lib = m.table()

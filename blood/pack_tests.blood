@@ -1,0 +1,34 @@
+namespace quench
+
+test "Lua pack uses byte widths, mixed byte orders and alignment" {
+    provide { Native, std.Unsafe } {
+        let src = "local f='>!4bXi4i4<I2' local s=f:pack(-1,258,259) print(f:packsize(),#s) print(s:byte(1,-1)) print(f:unpack(s)) print(('!4>i4'):unpack(s,2)) print(('I2'):unpack(s,-2))"
+        for jit in [false,true] {
+            assert evaluate(src,false,jit)? == "10\t10\n255\t0\t0\t0\t0\t0\t1\t2\t3\t1\n-1\t258\t259\t11\n258\t9\n259\t11\n"
+        }
+    }
+}
+
+test "Lua pack sign-extends oversized integers and preserves floating point bits" {
+    provide { Native, std.Unsafe } {
+        let src = "local f='>i16<I16fd' local s=string.pack(f,-1,-1,-1.5,2000.25) assert(s:sub(1,24)==('\\xff'):rep(24) and s:sub(25,32)==('\\0'):rep(8)) local a,b,c,d,p=string.unpack(f,s) print(a,b,c==-1.5,d==2000.25,p) print(table.unpack(table.pack(3,4)))"
+        assert evaluate(src,false,true)? == "-1\t-1\ttrue\ttrue\t45\n3\t4\n"
+    }
+}
+
+test "Lua pack strings include length prefixes, zero termination and fixed padding" {
+    provide { Native, std.Unsafe } {
+        let src = "local f='>s2zc3' local s=string.pack(f,'a\\0','bc','x') print(s:byte(1,-1)) local a,b,c,p=string.unpack(f,s) print(a=='a\\0',b,c=='x\\0\\0',p)"
+        assert evaluate(src,false,false)? == "0\t2\t97\t0\t98\t99\t0\t120\t0\t0\ntrue\tbc\ttrue\t11\n"
+    }
+}
+
+test "Lua pack rejects invalid formats, short data and out-of-range fields" {
+    provide { Native, std.Unsafe } {
+        for src in ["string.packsize('Xc2')","string.packsize('z')","string.pack('!4i3',1)","string.pack('b',128)",
+                    "string.pack('I2',-1)","string.pack('z','a\\0')","string.unpack('z','abc')","string.unpack('s1','\\3a')",
+                    "string.unpack('>i9','\\1'..('\\0'):rep(8))","string.packsize(('c268435456'):rep(8))"] {
+            assert (try evaluate(src,false,false)).is_err()
+        }
+    }
+}

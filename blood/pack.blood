@@ -1,0 +1,227 @@
+namespace quench
+
+// Native Lua ABI on the supported little-endian LP64 targets.
+const LUA_WORD: u64 = 8
+const PACK_LIMIT: u64 = 16
+const PACK_MAX: u64 = std.i32.MAX.to_u64()
+
+@derive(Copy, Eq)
+enum PackKind { Signed, Unsigned, Float, Fixed, Sized, Terminated, Pad, Align }
+
+@derive(Copy)
+struct PackField { kind: PackKind, width: u64, little: bool, padding: u64 }
+
+struct PackFormat {
+    bytes: std.bytes.Bytes, index: u64 = 0, little: bool = true, alignment: u64 = 1
+}
+
+fn PackFormat.peek(f: PackFormat) -> u8 {
+    if f.index < f.bytes.len() { f.bytes.view_of()[f.index] } else { 0 }
+}
+
+fn PackFormat.width(mut f: PackFormat,default_width: u64) -> u64 fails { Fault } {
+    if !digit(f.peek()) {
+        if default_width == 0 { fail Fault { message: "missing size for format option 'c'" } }
+        return default_width
+    }
+    let size: u64 = 0
+    while digit(f.peek()) && size <= (PACK_MAX-9)/10 {
+        size = size*10 + (f.peek()-'0').to_u64()
+        f.index += 1
+    }
+    if default_width != 0 && (size == 0 || size > PACK_LIMIT) {
+        fail Fault { message: "integral size ($size) out of limits [1,$PACK_LIMIT]" }
+    }
+    size
+}
+
+fn PackFormat.option(mut f: PackFormat) -> (PackKind,u64) fails { Fault } {
+    let op = f.peek()
+    f.index += 1
+    match op {
+        'b' => (.Signed,1), 'B' => (.Unsigned,1),
+        'h' => (.Signed,2), 'H' => (.Unsigned,2),
+        'l' | 'j' => (.Signed,LUA_WORD),
+        'L' | 'J' | 'T' => (.Unsigned,LUA_WORD),
+        'i' => (.Signed,f.width(4)?),
+        'I' => (.Unsigned,f.width(4)?),
+        'f' => (.Float,4), 'd' | 'n' => (.Float,8),
+        's' => (.Sized,f.width(LUA_WORD)?),
+        'c' => (.Fixed,f.width(0)?),
+        'z' => (.Terminated,0),
+        'x' => (.Pad,1), 'X' => (.Align,0),
+        '<' | '>' | '=' => { f.little = op != '>'; (.Pad,0) },
+        '!' => { let n = f.width(LUA_WORD)?; f.alignment = n; (.Pad,0) },
+        ' ' | 0 => (.Pad,0),
+        _ => {
+            let name = lua_encode(f.bytes.view_range(f.index-1,f.index))
+            fail Fault { message: "invalid format option '$name'" }
+        }
+    }
+}
+
+fn PackFormat.field(mut f: PackFormat,pos: u64) -> PackField fails { Fault } {
+    let (kind,width) = f.option()?
+    let padding: u64 = 0
+    let align = width
+    if kind == .Align {
+        let (other,n) = f.option()?
+        if other == .Fixed || n == 0 { fail Fault { message: "invalid next option for option 'X'" } }
+        align = n
+    }
+    if kind != .Fixed && align > 1 {
+        align = std.num.min(align,f.alignment)
+        let mask = align-1
+        if align & mask != 0 { fail Fault { message: "format asks for alignment not power of 2" } }
+        padding = (align-(pos & mask)) & mask
+    }
+    PackField { kind,width,little: f.little,padding }
+}
+
+fn PackFormat.size(mut f: PackFormat) -> V fails { Fault } {
+    let pos: u64 = 0
+    while f.peek() != 0 {
+        let item = f.field(pos)?
+        if item.kind is .Sized | .Terminated { fail Fault { message: "variable-length format" } }
+        pos += item.padding+item.width
+        if pos > PACK_MAX { fail Fault { message: "format result too large" } }
+    }
+    .Num(pos.to_i64())
+}
+
+fn PackField.byte_index(item: PackField,i: u64) -> u64 {
+    if item.little { i } else { item.width-1-i }
+}
+
+fn PackField.extension(item: PackField,bits: u64) -> u8 {
+    if item.kind == .Signed && bits.to_i64() < 0 { 255 } else { 0 }
+}
+
+fn PackField.write_bits(item: PackField,mut out: std.bytes.Bytes,bits: u64) {
+    for i in 0..item.width {
+        let shift = item.byte_index(i)
+        let b = if shift < LUA_WORD { (bits >> (shift*8)).to_u8() } else { item.extension(bits) }
+        out.push_byte(b)
+    }
+}
+
+fn PackField.integer(item: PackField,n: i64) -> u64 fails { Fault } {
+    if item.width < LUA_WORD {
+        let limit = 1i64 << (item.width*8).to_i64()
+        if item.kind == .Signed {
+            if n < -(limit/2) || n >= limit/2 { fail Fault { message: "integer overflow" } }
+        } else if n < 0 || n >= limit { fail Fault { message: "unsigned overflow" } }
+    }
+    n.to_u64()
+}
+
+fn PackField.read_bits(item: PackField,data: [u8],start: u64) -> u64 fails { Fault } {
+    let bits: u64 = 0
+    for i in 0..item.width {
+        let b = data[start+item.byte_index(i)]
+        if i < LUA_WORD { bits |= b.to_u64() << (i*8) }
+        else if b != item.extension(bits) { fail Fault { message: "${item.width}-byte integer does not fit into Lua Integer" } }
+    }
+    if item.kind == .Signed && item.width < LUA_WORD {
+        let top = item.width*8
+        if bits & (1u64 << (top-1)) != 0 { bits |= std.u64.MAX << top }
+    }
+    bits
+}
+
+fn PackField.write_text(item: PackField,mut out: std.bytes.Bytes,text: [u8]) fails { Fault } {
+    let n = text.len()
+    if item.kind == .Sized {
+        if item.width < LUA_WORD && n >= (1u64 << (item.width*8)) {
+            fail Fault { message: "string length does not fit in given size" }
+        }
+        item.write_bits(mut out,n)
+        out.push_bytes(text)
+    } else if item.kind == .Fixed {
+        if n > item.width { fail Fault { message: "string longer than given size" } }
+        out.push_bytes(text)
+        for _ in n..item.width { out.push_byte(0) }
+    } else {
+        for b in text { if b == 0 { fail Fault { message: "string contains zeros" } } }
+        out.push_bytes(text)
+        out.push_byte(0)
+    }
+}
+
+fn VM.pack_field(mut m: VM,mut out: std.bytes.Bytes,item: PackField,value: V) fails { Fault } {
+    match item.kind {
+        .Signed | .Unsigned => item.write_bits(mut out,item.integer(m.lua_integer(value)?)?),
+        .Float => {
+            let x = m.lua_float(value)?
+            let bits = if item.width == 4 { x.to_f32().to_bits().to_u64() } else { x.to_bits() }
+            item.write_bits(mut out,bits)
+        },
+        .Fixed | .Sized | .Terminated => {
+            let id = m.string_id(value)?
+            let text = lua_decode(m.pool.text(id))
+            item.write_text(mut out,text)?
+        },
+        .Pad | .Align => { for _ in 0..item.width { out.push_byte(0) } }
+    }
+}
+
+fn VM.lua_pack(mut m: VM,mut fmt: PackFormat,base: u64,end: u64) -> V fails { Fault } {
+    let out = std.bytes.Bytes.new()
+    let arg = base
+    while fmt.peek() != 0 {
+        let item = fmt.field(out.len())?
+        for _ in 0..item.padding { out.push_byte(0) }
+        let value = if arg < end { m.stack[arg] } else { V.Nil }
+        m.pack_field(mut out,item,value)?
+        if !(item.kind is .Pad | .Align) { arg += 1 }
+    }
+    let text = lua_encode(out)
+    m.produced(text)
+}
+
+fn VM.unpack_field(mut m: VM,item: PackField,data: [u8],mut pos: u64) -> V fails { Fault } {
+    let start = pos
+    pos += item.width
+    match item.kind {
+        .Signed | .Unsigned => .Num(item.read_bits(data,start)?.to_i64()),
+        .Float => {
+            let bits = item.read_bits(data,start)?
+            if item.width == 4 { real(std.f32.from_bits(bits.to_u32()).to_f64()) }
+            else { .Float(bits) }
+        },
+        .Fixed => m.produced(lua_encode(data[start..pos])),
+        .Sized => {
+            let n = item.read_bits(data,start)?
+            if n > data.len()-pos { fail Fault { message: "data string too short" } }
+            let begin = pos
+            pos += n
+            m.produced(lua_encode(data[begin..pos]))
+        },
+        .Terminated => {
+            while pos < data.len() && data[pos] != 0 { pos += 1 }
+            if pos == data.len() { fail Fault { message: "unfinished string for format 'z'" } }
+            pos += 1
+            m.produced(lua_encode(data[start..pos-1]))
+        },
+        .Pad | .Align => .Nil
+    }
+}
+
+fn VM.lua_unpack(mut m: VM,mut fmt: PackFormat,subject: V,index: V) -> V fails { Fault } {
+    let id = m.string_id(subject)?
+    let first = if index == .Nil { 1 } else { m.lua_integer(index)? }
+    let data = lua_decode(m.pool.text(id))
+    let pos = lua_offset(data.len(),first)
+    if pos > data.len() { fail Fault { message: "initial position out of string" } }
+    let base = m.stack.len()
+    while fmt.peek() != 0 {
+        let item = fmt.field(pos)?
+        if item.padding+item.width > data.len()-pos { fail Fault { message: "data string too short" } }
+        pos += item.padding
+        let value = m.unpack_field(item,data,mut pos)?
+        if value != .Nil { m.stack.push(value) }
+        if m.stack.len()-base >= LUA_MAX_STACK.to_u64() { fail Fault { message: "too many results" } }
+    }
+    m.stack.push(.Num(pos.to_i64()+1))
+    .Results(m.stack.len()-base)
+}
