@@ -209,9 +209,10 @@
 (room LEFT-HOOK 8)
 (rare (leave-code many from) val (val (call (load8 LEFT-HOOK 0) many from)))
 ;; Are there no rounds left before the running loop, if it has a LOOK, is looked at? Whoever counts none pays one test.
+(def LOOKS-NOW 16384)   ; added to a LOOK: this round is looked at, whoever spent the rounds
 (rare (round-counted look)
   (let (n (load8 FUEL 0))
-    (if (> n 0) (do (counted-down n) 0) (= n -1) look (do (store8 FUEL 0 (+ n 1)) 0))))
+    (if (> n 0) (do (counted-down n) 0) (or (= n -1) (> look LOOKS-NOW)) look (do (store8 FUEL 0 (+ n 1)) 0))))
 (rare (counted-down n) (if (= n 1) (throw 0) (store8 FUEL 0 (- n 1))))
 (def (counted) (let (n (load8 FUEL 0)) (if (> n 0) (counted-down n))))
 (def (only-at-run) (if (> (load8 FUEL 0) 0) (do (store8 FUEL 0 1) (throw 0))))
