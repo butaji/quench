@@ -176,6 +176,7 @@
   (let (m (read name) w (word (+ "open-rows" 8) 9))
     (do (if best (kinds-told))
         (store8 OPEN-ROWS-FN 0 (if (= (what w) 1) (meaning w) 0))
+        (store8 OTHER-MAIN 0 (load8 BEGINS-OTHER 0)) (store8 TWO 0 (!= (load8 BEGINS-OTHER 0) 0))
         (store8 WRITE-SUMMARY-FN 0 (if best write-summary-of 0))
         (if best (narrow-call-params m))
         (finished (text out-name) (load8 ROOMS 0) m (if best mixed-and-printed print) (take 0) 0 0 0) 0)))

@@ -486,10 +486,6 @@
       (store8 kept 8 code) (store8 kept 0 (load8 OSR-KEPT 0)) (store8 OSR-KEPT 0 kept)
       (if (< (publish from (- (code-close) from)) 0) (wrong "cannot publish machine code"))
       code)))
-;; The first step of a call that is only counted (lua/heat.qc). It stands behind the others, so that a mark can name it.
-(def (counted-first k pc at f to)
-  (do (count-call! (number-of-fn f) (loadv at 0)) (first-step pc at f)))
-(family COUNTING counted-first 1)
 (apart (osr-try f loop-row at)
   (store8 FUEL 0 (- 0 LOOP-FUEL))
   (let (n (number-of-fn f) p (prof n) looks (load1 p 1) comp (compiled? n))
@@ -556,7 +552,7 @@
   (store8 FIXED-WORDS 0 (int (+ ROOTS R-INDEX))) (store8 FIXED-WORDS 8 (- R-NEXT R-INDEX))
   (store8 TWICE-THE-ROWS 0 (* 2 (load8 ROWS-AT 0)))
   (each-object own-function)
-  (let (gap (load8 USER 0)
+  (let (gap (load8 LIBRARY 0)
         start (do (open-rows) (forms-open) (program-seen) (if JS (patterns-parted)) (if (not (load8 GIVEN-UP 0)) (do (store8 ROOTS R-LOADED 0) (each-object asked-only))) (let (at (state)) (do (metatables-now) at))))
     ;; Name the scanner in the ordinary reach trace. Its code already has a price there.
     (if (load8 COST-FD 0) (record-cost 7 updated (load8 NEEDED-BLOCKS 0) (load8 COMPACT-COUNT 0) (load8 METHOD-NAMES 0)))
@@ -572,10 +568,11 @@
   (let (sp (cost-args args) cmd (if (> (load8 sp 0) 1) (load8 sp 16) (usage)) aot (command? cmd "aot"))
     ;; They get pages of their own: a write beside our records would bring in what lies around those in the file.
     (store8 (fn 0) 0 (/ (pages (* FN (made))) FN)) (store8 FIRST-LUA 0 (made))
+    (store8 (fn 0) 56 (load8 LIBRARY 8)) (store8 (fn 0) 48 (load8 LIBRARY 16))
     (resumed aot)
     (if (command? cmd "--no-jit") (do (classes-on) (lua-file sp 2))
       aot
         (if (= (load8 sp 0) 4)
           (do (store8 OUTPUT 0 (load8 sp 32)) (lua-file sp 2))
           (wrong (if JS "usage: quench-js aot FILE.js OUT\n" "usage: quench aot FILE.lua OUT\n")))
-      (do (shapes-on) (classes-on) (store8 TURN-HOOK 0 retired) (store8 JIT 0 hot) (store8 COUNTS 0 (step-mark (- (entry-of COUNTING) (entry-of STEPS)))) (store8 CAME-NEAR 0 came-near) (store8 FUEL 0 (- 0 LOOP-FUEL)) (store8 OSR-HOOK 0 osr-try) (store8 LEFT-HOOK 0 left-walk) (lua-file sp 1)))))
+      (do (shapes-on) (classes-on) (store8 TURN-HOOK 0 retired) (store8 JIT 0 hot) (store8 COUNTS 0 (step-mark COUNTING)) (store8 CAME-NEAR 0 came-near) (store8 FUEL 0 (- 0 LOOP-FUEL)) (store8 OSR-HOOK 0 osr-try) (store8 LEFT-HOOK 0 left-walk) (lua-file sp 1)))))
