@@ -1520,7 +1520,8 @@
   (let (s (seen-what (argument t i 1))
         sized (and (= f js-new-array) (= n 2) (let (a (argument t i 2)) (or (formed a) (range a AT-HAND -1) (number-seen? a)))))
     (told-apart s)   ; the library asks for its list
-    (length-may-change s)
+    (if (not sized) (at-large s))
+    (put-under s (int (js-length)) joins-length 0)
     (if (!= f js-new-array) (each-of s not-distinct 0))
     (if (not sized) (each-of s any-key-of 0))
     (if (or (= f js-pop) (= f js-cut)) (do (put-under s ELEMENT joins-nil 0) (joins-nil p 0) (if (= f js-pop) (join-under! p s ELEMENT)))
