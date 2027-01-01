@@ -79,7 +79,7 @@ checked-field work visible in the hot trace.
 
 | Mode | Difference | State |
 | --- | --- | --- |
-| aot | A fifth of the instructions copied what is alive, about 200 KB, again and again. Who collects often now waits longer, up to twice the budget, and earns that after fewer collections | done: 36.0 to 32.3 ms, peak memory 904 to 1,044 KB |
+| aot | A fifth of the instructions copied what is alive, about 200 KB, again and again. Who collects often now waits longer, up to four times its budget, and earns that after fewer collections | done: 36.0 to 32.3 ms, peak memory 904 to 1,044 KB |
 | aot | `isInVoxel` takes a quarter of the time: four divides, one after another, by two divisors | open, two or four at once would do |
 | aot | A sum and a product of vectors: 95 instructions against 5 in C, which needs no objects for them. The header of a new object was written through its bare address, so its flags are asked for again (10 instructions). Written as the object: 95 to 83, Storage aot -3.8 % instructions, but CD +3.4 % and DeltaBlue +4 %, since more objects live through each collection (cause open). Known under both names in mix: wrong results with coroutines. Both dropped | open: an object that nobody keeps, the table of the class behind each method |
 | aot, default | A growing list: 34 instructions an element against 10 in C. Growing is written as a seldom way, and it stayed one where the place was known to be the end, so the loop kept its count in memory. Mix now makes it a usual way there: 30 in aot, 42 instead of 65 in default | open: is the list watched, has it room, the count cut to 32 bits, two jumps a round |
