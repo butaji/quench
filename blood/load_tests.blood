@@ -42,3 +42,29 @@ test "a lexical load binding cannot enable chunk compilation" {
     let p = compile("local function load(x) return x end return load('return 1')",false)?
     assert !p.can_load() && p.chunks.is_empty()
 }
+
+test "dynamic code collection preserves nested closures, sibling environments and static chunks" {
+    provide { Native, std.Unsafe } {
+        let src = "local f=load local t={} local s='return '..'function(x) return x+k end' for i=1,4000 do local p=f('return '..i) assert(p()==i) if i==3 or i==800 then t[i]=f(s,nil,nil,{k=i})() end end print(t[3](4),t[800](1),load('return 17')())"
+        let p = compile(src,false)?
+        let m = init(mut p,[],0)?
+        let _ = run(mut m,mut p,0,0)?
+        assert m.output == "7\t801\t17\n"
+        assert p.cache.entries.len() < 1000 && p.bodies.len() < 1000
+        assert p.code.len() < 2*CACHE_WINDOW
+    }
+}
+
+test "a dynamic caller resumes safely when load crosses its code budget" {
+    provide { Native, std.Unsafe } {
+        let src = "local f=load local outer=f([[local sum=0 for i=1,1200 do sum=sum+load('return '..i)() end return sum]]) print(outer()) local x=f('return 99999') print(x(),outer())"
+        assert evaluate(src,false,true)? == "720600\n99999\t720600\n"
+    }
+}
+
+test "expired local slots do not retain dynamic functions in weak values" {
+    provide { Native, std.Unsafe } {
+        let src = "local w=setmetatable({},{__mode='v'}) local f=load for i=1,1200 do local p=f('return '..i) w[1]=p end collectgarbage() print(w[1]==nil)"
+        assert evaluate(src,false,true)? == "true\n"
+    }
+}

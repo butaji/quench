@@ -160,8 +160,11 @@ fn VM.set(mut m: VM, obj: V, key: V, v: V) fails { Fault } {
         if index <= size {
             m.detach(i)
             let row = m.heap.slot(i)
-            if index == size { row[0].header.remove_index(key) }
             row[0].put(index,v)
+            if index == size && row[0].header.has_sparse() {
+                row[0].header.remove_index(key)
+                if !m.js { row[0].promote_suffix(size+1) }
+            }
             return
         }
     }
@@ -252,6 +255,7 @@ fn VM.step(mut m: VM,mut p: Program,op: Op,frame: u64) needs { Native, std.Unsaf
             m.assign_key(mut p,obj,.Text(k),value,true)?
             if keep is .Value { m.stack.push(value) }
         },
+        .Expire(slot) => m.frames[frame].locals[slot] = .Nil,
         .Site(site) => m.site = site,
         .Get => m.property(mut p,false)?,
         .Method => m.property(mut p,true)?,
@@ -352,6 +356,7 @@ fn invoke_raw(mut m: VM, mut p: Program, count: u64) -> V needs { Native, std.Un
         if !m.js && m.pool.text(id) == "getinfo" { return m.get_info(p,base+1,count)? }
         if !m.js && m.pool.text(id) == "upvalueid" { return m.debug_cell(p,base+1,count,false)? }
         if !m.js && m.pool.text(id) == "upvaluejoin" { return m.debug_cell(p,base+1,count,true)? }
+        if !m.js && m.pool.text(id) == "table.move" { return m.table_move(mut p,base+1,count)? }
         if !m.js && m.pool.text(id) == "gsub" { return lua_gsub(mut m,mut p,base+1,count)? }
         if !m.js && m.pool.text(id) == "load" && count >= 1 { return m.loaded(mut p,base+1,count)? }
         if !m.js && m.pool.text(id) == "xpcall" { return extended_call(mut m,mut p,base,count)? }

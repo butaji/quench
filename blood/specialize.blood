@@ -30,6 +30,7 @@ fn Residual.receiver(mut r: Residual,i: u64,obj: str,k: u64,method: bool) {
 fn Residual.lower(mut r: Residual,op: Op,i: u64) {
     let depth = r.pending.len()
     match op {
+        .Expire(slot) => r.source.push("m.frames[frame].locals[$slot] = V.Nil\n"),
         .Push(v) => r.pending.push(literal(v)),
         .Load(s) => r.bind(i,location(s)),
         .ReadInto(s,k,dest) => {

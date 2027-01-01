@@ -2,6 +2,7 @@ namespace quench
 
 struct Binding { captured: bool = false, declaration: Option<u64> = .None, attribute: Attribute = .Mutable, start: u64 = 0, name: str, level: u64, index: u64 }
 struct Parser {
+    root_env: u64 = ENV_SLOT,
     debugging: bool = false, line_start: u64 = 0, line_number: u64 = 1,
     labels: Vec<Label> = [], jumps: Vec<Label> = [],
     globals: Map<str,u64> = Map.new<str,u64>(),
@@ -85,11 +86,16 @@ fn Parser.resolve(mut r: Parser, name: str) -> Slot fails { Fault } {
     let context = r.context(start)
     fail Fault { message: "unbound $name after $context near token ${r.at}" }
 }
-fn Parser.leave(mut r: Parser, n: u64) {
+fn Parser.leave(mut r: Parser, n: u64,release: bool = false) {
     while r.names.len() > n {
         let .Ok(b) = try r.names.pop() else { assert false; return }
         if b.captured && b.declaration is .Some(site) {
             r.p.code[site] = if r.p.code[site] is .Make(id) { .Recursive(id,b.index) } else { .Fresh(b.index) }
+        }
+        // Dead local values must not turn weak table entries into roots.
+        // Captured bindings retain their cells until the last closure dies.
+        if release && !b.captured && b.attribute != .Close && b.declaration.is_some() {
+            r.emit(.Expire(b.index))
         }
         if b.attribute != .Close { continue }
         r.handlers -= 1
@@ -295,7 +301,7 @@ fn Parser.call_site(mut r: Parser) -> CallSite {
         return CallSite { line,name: id.to_u32(),origin }
     }
     if op is .Get | .Method && r.p.code[i-1] is .Push(.Text(id)) {
-        let global = i >= 2 && r.p.code[i-2] is .Load(s) && s.index == ENV_SLOT && s.depth == r.level
+        let global = i >= 2 && r.p.code[i-2] is .Load(s) && s.index == r.root_env && s.depth == r.level
         let origin = if op is .Method { Origin.Method } else if global { Origin.Global } else { Origin.Field }
         return CallSite { line,name: id.to_u32(),origin }
     }

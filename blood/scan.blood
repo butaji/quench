@@ -70,6 +70,8 @@ fn Program.compose(p: Program,s: Sweep,first: u64) -> Option<Scan> {
         scan.write = s.scatter(a.definition,inner)
         if scan.write.is_none() { return .None }
         i = inner.exit
+        // The proven integer cursor cannot hold a guest reference.
+        if i < end && p.code[i] is .Expire(slot) && slot == inner.counter { i += 1 }
     }
     if i != end || i == first { return .None }
     if scan.sum is .Some(add) && scan.write is .Some(store) {

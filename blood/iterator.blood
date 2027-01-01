@@ -41,7 +41,7 @@ fn Parser.iterator(mut r: Parser,saved: u64,name: str) fails { Fault } {
     r.emit(.Jump(start))
     r.patch(branch)
     r.complete_loop(prior,start)
-    r.leave(saved)
+    r.leave(saved,true)
 }
 
 fn Parser.initialize(mut r: Parser,slots: Vec<Slot>,base: u64) {

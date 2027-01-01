@@ -148,3 +148,15 @@ fn Table.truncate(mut t: Table,count: u64) {
         value => t.values = value
     }
 }
+
+// Closing a gap can make a whole suffix contiguous, notably after a
+// right-to-left move. Transfer each key once without firing Lua events.
+fn Table.promote_suffix(mut t: Table,size: u64) {
+    let next = size
+    while true {
+        let .Some(value) = t.header.take_index(.Num(next.to_i64()+1)) else { break }
+        if value == .Nil { break }
+        t.put(next,value)
+        next += 1
+    }
+}

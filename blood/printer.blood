@@ -124,7 +124,7 @@ fn print_run(p: Program) -> str {
     if p.can_load() {
         dispatch.push("if m.frames[frame].dynamic { return interpret(mut m,mut p,frame,start)? }\n")
     } else {
-        source.push("fn append_chunk(mut p: Program,mut pool: Pool,id: u64) -> V { assert false; .Nil }\n")
+        source.push("fn append_chunk(mut p: Program,mut m: VM,id: u64) -> V { assert false; .Nil }\n")
     }
     dispatch.push("match start {\n")
     for b in p.bodies {

@@ -16,7 +16,7 @@ enum Keep { Neither, Receiver, Value }
 
 @derive(Copy, Show)
 enum Op {
-    Site(CallSite), Planned(u64), Named(Slot,u64), ReadInto(Slot,u64,u64), Test(Slot,bool,u64), Bound(Slot,u64), Field(u64,bool), Put(u64,Keep),
+    Expire(u64), Site(CallSite), Planned(u64), Named(Slot,u64), ReadInto(Slot,u64,u64), Test(Slot,bool,u64), Bound(Slot,u64), Field(u64,bool), Put(u64,Keep),
     Regex(u64), Delete, Has, Instance, Global(u64), Publish(u64), Post(bool), Positive, Keys, Args, Vararg(u64), Spread(u64), Append, SetKeep,
     Protect(u64,u64), Finally(u64,u64), Attempt(u64), EndTry, TypeOf, Date, Array, Literal(u64), Pair, Construct, Finish, Throw, Push(V), Load(Slot), Store(Slot), Table, Get, Set, Method, Dup, Drop,
     Fresh(u64), Recursive(u64,u64), Make(u64), Tail(u64), Call(u64,Sink), Many(u64,u64), ReturnMany(u64), Ret, Calc(Binary), Not, Len, Negate, Complement,
@@ -24,7 +24,16 @@ enum Op {
 }
 
 struct Body { variadic: bool = false, first_line: u64 = 0, last_line: u64 = 0, outer: u64 = 0, upvalues: Vec<Slot> = [], dynamic: bool = false, start: u64, size: u64 = 0, params: u64 = 0, captures: bool = false }
+@derive(Copy)
+struct Loaded { source: u64, body: u64, count: u64, width: u64 }
+
+struct CodeCache {
+    entries: Vec<Loaded> = [], free: Vec<u64> = [],
+    start: u64 = 0, traces: u64 = 0, scans: u64 = 0, limit: u64 = 0
+}
+
 struct Program {
+    cache: CodeCache = CodeCache {},
     chunks: Map<u64,V> = Map.new<u64,V>(),
     required: u64 = 0,
     scans: Vec<Scan> = [], traces: Vec<Trace> = [],

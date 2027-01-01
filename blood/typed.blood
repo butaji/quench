@@ -135,6 +135,7 @@ fn Region.value(mut r: Region,op: Op,i: u64) fails { Unsupported } {
         .Push(.Float(bits)) => r.stack.push(Expr { kind: .Double, text: "std.f64.from_bits($bits)" }),
         .Push(.Bool(b)) => r.stack.push(Expr { kind: .Boolean, text: "$b" }),
         .Load(s) => { let x = r.slot(s,i)?; r.stack.push(move x) },
+        .Expire(_) => {}, // Unboxed locals cannot retain a guest heap reference.
         .Store(s) => r.assign(s,i)?,
         .Range(s) => r.range(s,i)?,
         .Calc(k) => r.arithmetic(k,i)?,

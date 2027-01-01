@@ -175,16 +175,22 @@ fn VM.write_field(mut m: VM,i: u64,input: V,v: V) {
     row[0].header = .Rich(move cell)
 }
 fn Header.remove_index(mut h: Header,key: V) {
-    if !h.has_sparse() { return }
+    let _ = h.take_index(key)
+}
+
+fn Header.take_index(mut h: Header,key: V) -> Option<V> {
+    if !h.has_sparse() { return .None }
+    let result: Option<V> = .None
     let cell = h.acquire()
     let f = cell.take()
     if f.sparse.take() is .Some(dict) {
         let values = dict.take()
-        let _ = values.remove(key)
+        result = values.remove(key)
         if !values.is_empty() { dict.set(move values); f.sparse = .Some(move dict) }
     }
     cell.set(move f)
     h = .Rich(move cell)
+    result
 }
 
 fn Header.has_sparse(h: Header) -> bool {

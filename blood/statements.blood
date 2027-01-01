@@ -167,7 +167,7 @@ fn Parser.statement(mut r: Parser) fails { Fault } {
         let condition = r.p.code.len()
         r.need("until")?
         r.expr(1)?
-        r.leave(saved)
+        r.leave(saved,true)
         r.emit(.Unless(begin))
         r.complete_loop(prior,condition)
     }
@@ -194,7 +194,7 @@ fn Parser.block(mut r: Parser,keep: bool = false,boundary: bool = false) fails {
         }
     }
     if r.labels.len() != b.labels || r.jumps.len() != b.jumps { r.resolve_jumps(b,keep,boundary)? }
-    if !keep { r.leave(b.locals) }
+    if !keep { r.leave(b.locals,!boundary && !r.p.js) }
 }
 fn compile(move source: str, js: bool, planned: bool = true) -> Program fails { Fault } {
     if !js { return compile_keys(lua_encode(source),false,planned)? }

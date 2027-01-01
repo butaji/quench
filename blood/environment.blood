@@ -22,7 +22,7 @@ fn Parser.environment_slot(mut r: Parser) -> Slot {
             return Slot { depth: r.level-r.names[i].level, index: r.names[i].index }
         }
     }
-    Slot { depth: r.level,index: ENV_SLOT }
+    Slot { depth: r.level,index: r.root_env }
 }
 
 fn Parser.reference(mut r: Parser,name: str) fails { Fault } {
@@ -60,25 +60,28 @@ fn Parser.cache_chunk(mut r: Parser,id: u64,dynamic: bool) -> V {
         r.p.code.truncate(start)
         r.p.bodies.truncate(body)
         intern(mut r.p.strings,e.message)
-    } else { V.Closure(body.to_u32(),0) }
-    r.p.chunks.insert(id,value)
-    if dynamic {
-        for i in body..r.p.bodies.len() { r.p.bodies[i].dynamic = true }
+    } else if dynamic {
+        let root = r.p.register_chunk(id,start,body)
         r.p.bindings(start)
         let _ = r.p.mix(false,start)
-    }
+        V.Closure(root.to_u32(),0)
+    } else { V.Closure(body.to_u32(),0) }
+    r.p.chunks.insert(id,value)
     value
 }
 
-fn append_chunk(mut p: Program,mut pool: Pool,id: u64) -> V {
+fn append_chunk(mut p: Program,mut m: VM,id: u64) -> V {
+    if !p.cache.entries.is_empty() && p.code.len() >= p.cache.limit && m.gc_running {
+        p.trim_chunks(mut m)
+    }
     let r = Parser { source: "", words: [], environment: true,
         p: std.mem.replace(mut p,Program { js: false }) }
-    r.p.strings = std.mem.replace(mut pool,Pool {})
+    r.p.strings = std.mem.replace(mut m.pool,Pool {})
     let size = r.p.bodies[0].size
     r.p.bodies[0].size = BUILTINS.len()
     let value = r.cache_chunk(id,true)
     r.p.bodies[0].size = size
-    pool = std.mem.replace(mut r.p.strings,Pool {})
+    m.pool = std.mem.replace(mut r.p.strings,Pool {})
     p = move r.p
     value
 }
@@ -86,7 +89,7 @@ fn append_chunk(mut p: Program,mut pool: Pool,id: u64) -> V {
 fn Parser.chunk(mut r: Parser,move source: str) fails { Fault } {
     let words = lex(source,false)?
     let child = Parser {
-        source: move source, words: move words, debugging: true, environment: r.environment, line_offset: 1,
+        source: move source, words: move words, root_env: LOADED_ENV, debugging: true, environment: r.environment, line_offset: 1,
         names: r.names.clone(), globals: std.mem.replace(mut r.globals,Map.new<str,u64>()),
         p: std.mem.replace(mut r.p,Program { js: false })
     }
@@ -131,4 +134,85 @@ fn Parser.read_binding(mut r: Parser,s: Slot) {
         }
     }
     r.emit(.Load(s))
+}
+
+// Each entry owns the entire parsed chunk, including nested functions.
+// A single-body chunk can reuse any dead body number without moving a
+// live closure or remapping a nested function's lexical parent.
+fn Program.register_chunk(mut p: Program,id: u64,start: u64,first: u64) -> u64 {
+    if p.cache.limit == 0 {
+        p.cache.start = start
+        p.cache.traces = p.traces.len()
+        p.cache.scans = p.scans.len()
+        p.cache.limit = start+CACHE_WINDOW
+    }
+    let count = p.bodies.len()-first
+    for i in first..p.bodies.len() { p.bodies[i].dynamic = true }
+    let body = first
+    if count == 1 && (try p.cache.free.pop()) is .Ok(slot) {
+        let .Ok(b) = try p.bodies.pop() else { assert false; return 0 }
+        p.bodies[slot] = move b
+        body = slot
+        let .Jump(make) = p.code[start] else { assert false; return 0 }
+        p.code[make] = .Make(body)
+    }
+    p.cache.entries.push(Loaded { source: id,body,count,width: p.code.len()-start })
+    body
+}
+
+const CACHE_WINDOW: u64 = 4096
+
+// Nested closures and captured views trace their load environment via
+// parent frames. Never move instructions during a call from dynamic code.
+fn Program.trim_chunks(mut p: Program,mut m: VM) {
+    let budget = std.num.max(CACHE_WINDOW,m.heap.used)
+    m.collect()
+    let pinned: u64 = 0
+    let keep = Vec.filled<bool>(p.bodies.len(),false)
+    for frame in m.frames {
+        if !frame.dynamic { continue }
+        if frame.active {
+            pinned = std.num.max(pinned,p.bodies[frame.body.to_u64()].start)
+        } else if frame.parent == 0 && !frame.locals.is_empty() {
+            keep[frame.body.to_u64()] = true
+        }
+    }
+    p.compact_chunks(keep,pinned)
+    p.cache.limit = p.code.len()+std.num.max(budget,p.code.len()-p.cache.start)
+}
+
+// Reuse normalization's relocation and rederive plans from original ops.
+// Neither the static prefix nor live closure identities change.
+fn Program.compact_chunks(mut p: Program,keep: Vec<bool>,pinned: u64) {
+    let at = Vec.filled<u64>(p.code.len()+1,0)
+    let read = p.cache.start
+    let write = read
+    let kept: u64 = 0
+    for i in 0..p.cache.entries.len() {
+        let c = p.cache.entries[i]
+        if read < pinned || keep[c.body] {
+            p.cache.entries[kept] = c
+            kept += 1
+            for pos in read..read+c.width {
+                at[pos] = write
+                p.code[write] = p.original(pos)
+                write += 1
+            }
+            for b in c.body..c.body+c.count { p.bodies[b].start = at[p.bodies[b].start] }
+        } else {
+            let _ = p.chunks.remove(c.source)
+            for b in c.body..c.body+c.count {
+                p.bodies[b] = Body { start: 0 }
+                p.cache.free.push(b)
+            }
+        }
+        read += c.width
+    }
+    assert read == p.code.len()
+    p.cache.entries.truncate(kept)
+    p.code.truncate(write)
+    for i in p.cache.start..write { p.code[i] = relocate(p.code[i],at) }
+    p.traces.truncate(p.cache.traces)
+    p.scans.truncate(p.cache.scans)
+    let _ = p.mix(false,p.cache.start)
 }

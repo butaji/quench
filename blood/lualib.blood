@@ -220,3 +220,34 @@ fn VM.rawget(m: VM,i: u64,key: V) -> V fails { Fault } {
     }
     m.field(i,key) ?? .Nil
 }
+
+// Validate both endpoints before running any guest code. For nonempty
+// intervals the distance fits once the element count has been bounded.
+fn move_count(first: i64,last: i64,target: i64) -> i64 fails { Fault } {
+    if last < first { return 0 }
+    if first <= 0 && last >= std.i64.MAX+first {
+        fail Fault { message: "too many elements to move" }
+    }
+    let distance = last-first
+    if target > std.i64.MAX-distance { fail Fault { message: "destination wrap around" } }
+    distance+1
+}
+
+fn VM.table_move(mut m: VM,mut p: Program,base: u64,count: u64)
+    -> V needs { Native, std.Unsafe } fails { Fault } {
+    if count < 4 { fail Fault { message: "integer expected" } }
+    let source = m.stack[base]
+    let first = m.lua_integer(m.stack[base+1])?
+    let last = m.lua_integer(m.stack[base+2])?
+    let target = m.lua_integer(m.stack[base+3])?
+    let dest = if count > 4 && m.stack[base+4] != .Nil { m.stack[base+4] } else { source }
+    if !(source is .Obj(_)) || !(dest is .Obj(_)) { fail Fault { message: "table expected" } }
+    let n = move_count(first,last,target)?
+    let reverse = target > first && target <= last && m.binary(mut p,.Eq,source,dest)? == .Bool(true)
+    for i in 0..n.to_u64() {
+        let offset = if reverse { n-1-i.to_i64() } else { i.to_i64() }
+        let value = m.index(mut p,source,.Num(first+offset))?
+        m.assign_key(mut p,dest,.Num(target+offset),value)?
+    }
+    dest
+}

@@ -64,3 +64,36 @@ test "Lua table insert and remove reject invalid positions" {
         assert evaluate(src,false,true)? == "false\tfalse\tfalse\tfalse\ntrue\tnil\t2\t1\t2\n"
     }
 }
+
+test "Lua table.move keeps overlapping arrays contiguous in both directions" {
+    provide { Native, std.Unsafe } {
+        let src = "local a={1,2,3} print(table.move(a,1,3,3)==a,#a,table.concat(a,',')) table.move(a,3,5,1,a) print(table.concat(a,',')) local b={true,false,true} table.move(b,1,3,3,nil) print(#b,b[4],b[5]) local t={5,6} print(table.move({},2,1,3,t)==t,#t) table.move({1,nil},1,2,1,t) print(t[1],t[2])"
+        for jit in [false,true] {
+            assert evaluate(src,false,jit)? == "true\t5\t1,2,1,2,3\n1,2,3,2,3\n5\tfalse\ttrue\ntrue\t2\n1\tnil\n"
+        }
+    }
+}
+
+test "Lua table.move honors equality and interleaves reads and writes in overlap order" {
+    provide { Native, std.Unsafe } {
+        let src = "local log={} local a=setmetatable({},{__eq=function() return true end,__index=function(_,k) log[#log+1]=k return k*10 end}) local b=setmetatable({},{__newindex=function(_,k,v) log[#log+1]=k+v end}) table.move(a,1,3,2,b) print(table.concat(log,',')) table.move(a,1,2,0,b) print(table.concat(log,','))"
+        assert evaluate(src,false,true)? == "3,34,2,23,1,12\n3,34,2,23,1,12,1,10,2,21\n"
+    }
+}
+
+test "Lua table.move bounds huge ranges before callbacks and propagates callback errors" {
+    provide { Native, std.Unsafe } {
+        let src = "local lo,hi=math.mininteger,math.maxinteger local a=setmetatable({},{__index=function(_,k) return k end,__newindex=function(t,k,v) print(k,v) error(t) end}) local ok,e=pcall(table.move,a,lo,-2,-5) print(ok,e==a) local b=table.move({[hi]=42},hi,hi,lo,{}) print(b[lo])"
+        assert evaluate(src,false,true)? == "9223372036854775801\t-2\nfalse\ttrue\n42\n"
+        for bad in ["table.move({},0,math.maxinteger,1)","table.move({},math.mininteger,-1,0)","table.move({},1,2,math.maxinteger)","table.move({},1,0,0,false)"] {
+            assert (try evaluate(bad,false,true)).is_err()
+        }
+    }
+}
+
+test "Lua filling a sparse gap promotes only contiguous keys and preserves metadata" {
+    provide { Native, std.Unsafe } {
+        let src = "local t=setmetatable({[5]='e',[4]='d',[3]='c',[7]='g',name='t'},{__index={other=8}}) t[1]='a' t[2]='b' print(#t,table.concat(t),t[7],t.name,t.other) t[6]='f' print(#t,table.concat(t))"
+        assert evaluate(src,false,false)? == "5\tabcde\tg\tt\t8\n7\tabcdefg\n"
+    }
+}
