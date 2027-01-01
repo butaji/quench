@@ -127,6 +127,9 @@
     (let (a (frame 2))
       (store8 a 8 (int-word 42))
       (check (= (call p2 a) (int-word 42)) "Lua interpreter result failed\n"))))
+;; A running program can't change its functions' rows and facts. Here F gets its own.
+(rare (made-mine f)
+  (let (rows (fn-rows f) bytes (- (+ (fn-facts f) (fact-bytes f)) rows) to (take bytes)) (copy8 to rows (/ bytes 8)) (moved-by f (- to rows))))
 (def (check-lua gen)
   (let (source "return function(x) if x then return x else return 123 end end" n (made)
         chunk-id (parse (+ source 8) (load8 source 0))
@@ -137,6 +140,7 @@
     (observe-entry n at 0)
     (let (op (specialized-entry n) id (fn identity))
       (check (and (= op base) (= (load8 GIVEN-RANGES 0) base)) "missing observed ranges\n")
+      (made-mine id)
       (rec go (i 0) (if (< i 2) (do (store1 (+ (fn-facts id) (* i FACT)) 6 (fact-kind (+ (fn-facts op) (* (+ i 1) FACT)))) (go (+ i 1)))))
       (copy8 (param-range id 0) (+ GIVEN-RANGE 16) 4)
       (store8 JIT 0 0)
@@ -437,6 +441,7 @@
       (native b) (native c)
       (check (and (= (call b 23) 26) (= (call b 100) 109) (= (call c 23) 20)) "P1 failed\n")))
   ;; The same argument facts must yield the same rows and facts.
+  (made-mine (fn probe)) (made-mine (fn direct))
   (let (p (param-range (fn probe) 1) d (param-range (fn direct) 0))
     (store8 p 0 0) (store8 p 8 50)
     (store8 d 0 0) (store8 d 8 50)

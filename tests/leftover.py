@@ -1,6 +1,7 @@
 """A finished program holds nothing of the interpreter: what takes a place in the program's rows is refused. Each plant leaves one: qx has to build
 it, and `quench aot` has to refuse every program. Quench goes only through what qx mixed from the interpreter: a qx that leaves a part of it unmixed
-has to refuse quench, and one-way.py a quench that goes around it."""
+has to refuse quench, and one-way.py a quench that goes around it. What qx wrote into the interpreter's rows stays as it is: a write into them stops
+quench (Linux on x86-64)."""
 import concurrent.futures
 import pathlib
 import shutil
@@ -18,11 +19,13 @@ PLANTS = {
 
 UNMIXED = ("qx/reach.qc", "(if (load1 (+ HAS-STEPS n) 0) 0 ", "(if (or (load1 (+ HAS-STEPS n) 0) (& (load4 (fn n) 32) ASKS)) 0 ")
 READERS = "(call (+ ROW-READERS (min (row-op pc) ROW-KINDS)) pc at f)"
+SITED = "(sited-rows (fn n) 0 0)"
+WRITTEN = ("lua/compiler.qc", "(if (>= n (load8 FIRST-LUA 0)) " + SITED + ")", SITED)
 AROUND = ("core/run.qc", READERS, "(if (= (row-op pc) 1) (row-read 1 pc at f) " + READERS + ")")
 
 def run(place, args, expected=None, refused=None):
     result = subprocess.run(args, cwd=place, capture_output=True, text=True)
-    if refused:
+    if refused is not None:
         if result.returncode == 0 or refused not in result.stdout + result.stderr:
             sys.exit(f"leftover: {args} was not refused: {result.returncode} {result.stdout}{result.stderr}")
     elif result.returncode or result.stdout.strip() != expected:
@@ -47,6 +50,13 @@ def around():
     subprocess.run([QX, "--blocks", "ways.trace", f"quench/{HOST}.qc", "quench"], cwd=place, check=True)
     run(place, [sys.executable, pathlib.Path(__file__).resolve().parent / "one-way.py", "ways.trace"], refused="reached beside the mixed ones")
 
+def written():
+    place = planted("written", *WRITTEN)
+    (place / "root.js").write_text("var s = 0, o = { g: Math.sqrt }\nfunction f(o, x) { return o.g(x) }\nfor (var i = 0; i < 300000; i++) s += f(o, i)\nconsole.log(Math.floor(s))\n")
+    subprocess.run([QX, f"quench/{HOST}.qc", "quench"], cwd=place, check=True)
+    run(place, [pathlib.Path("target/quench").resolve(), "root.js"], "109544237")
+    run(place, ["./quench", "root.js"], refused="")
+
 def left(name):
     file, old, new = PLANTS[name]
     place = planted(name, file, old, LEFT + new)
@@ -61,5 +71,5 @@ def left(name):
         run(place, ["./quench", *args], expected, refused)
 
 with concurrent.futures.ThreadPoolExecutor() as pool:
-    for job in [pool.submit(unmixed), pool.submit(around), *(pool.submit(left, name) for name in PLANTS)]:
+    for job in [pool.submit(unmixed), pool.submit(around), *([pool.submit(written)] if HOST == "linux" else []), *(pool.submit(left, name) for name in PLANTS)]:
         job.result()
