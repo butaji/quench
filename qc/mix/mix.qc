@@ -247,12 +247,15 @@
 ;; Signed remainders need the quotient, sign correction and another product.
 ;; Prefer latency to instruction count on a multiply-add dependency chain.
 (def (divides v a quotient)
-  (and (> v 2) (< v (<< 1 47))
-       (or (bounded-dividend a)
-           (and (!= (& v (- v 1)) 0)
-                (or quotient (>= (lo a) 0)
-                    (and (= (made-op a) 24) (or (= (made-op (made-a a)) 26) (= (made-op (made-b a)) 26))))))))
-(rare (over a v)
+  (and (> v 1) (< v (<< 1 47))
+       (or (!= (power v) 0) (bounded-dividend a) quotient (>= (lo a) 0)
+           (and (= (made-op a) 24) (or (= (made-op (made-a a)) 26) (= (made-op (made-b a)) 26))))))
+;; QC division truncates. Bias negative dividends before a right shift unless the low bits are all zero.
+(rare (over a v) (if (power v) (over-power a v (power v)) (over-other a v)))
+(rare (over-power a v k)
+  (let (q (make 35 (if (or (>= (lo a) 0) (= (& (known-zeros a) (- v 1)) (- v 1))) a (make 24 a (make 34 (make 35 a (int-const 63)) (int-const (- 64 k))))) (int-const k)))
+    (do (narrow q (/ (lo a) v) (/ (hi a) v)) q)))
+(rare (over-other a v)
   (let (n (+ (top-bit (- v 1)) 1)
         q (rec go (k (+ n 62) q 0 r 1)
             (if (> k 0)
