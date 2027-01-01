@@ -1,4 +1,0 @@
-Native standalone measurements, separate from the 3-run v8v7.py comparison.
-15 startup and 15 run samples per binary; all outputs verified as DeltaBlue 1.
-dynamic: startup 1.031 ms, run 0.976 ms, peak 1664 KiB, image 79720 bytes
-static: startup 0.476 ms, run 0.497 ms, peak 1672 KiB, image 2326424 bytes
