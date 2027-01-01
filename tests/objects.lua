@@ -138,3 +138,16 @@ do
   local v=setmetatable({x=#arg>9 and 1 or 7},C) print(#v,v.x)
   local w={#arg>9 and 1 or 7} print(#w) setmetatable(w,C) print(#w) setmetatable(w,nil) print(#w)
 end
+-- An operator calls what stands under its name in the metatable of either side.
+do
+  local V,kept={} local function new(x) return setmetatable({x=x},V) end
+  V.__add=function(a,b) return new((a.x or 0)+(type(b)=="number" and b or b.x)) end
+  V.__sub=function(a,b) kept=b return nil,1 end
+  V.__mul=function(a,b) return type(a)..type(b) end
+  V.__concat=function(a,b) return {a,b} end
+  V.__lt=function(a,b) return a.x<b.x end
+  local v,w=new(1),new(0.5) for i=1,9 do v=v+w v=v+i end
+  print(v.x,v-w,kept==w,v*2,2*v,v*"a",#(v.."s"),("s"..v)[2].x,v<w,w<v,(pcall(function() return v<=w end)))
+  for _,name in ipairs{"__div","__unm"} do V[name]=function(a,b) return b.x end end print(v/w,-v)
+  setmetatable(v,{__add=function() return "other" end}) print(v+w,(w+v).x,(pcall(function() return v-1 end)))
+end

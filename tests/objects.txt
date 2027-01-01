@@ -52,3 +52,6 @@ nil	nil	1
 1
 9
 1
+50.5	nil	true	tablenumber	numbertable	tablestring	2	50.5	false	true	false
+0.5	50.5
+other	51.0	false

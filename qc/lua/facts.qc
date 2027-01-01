@@ -1341,7 +1341,7 @@
         ;; field records its own value without widening another field.
         (if (and JS (= g lua-set-index) (or (= k ELEMENT) (= k ANY-KEY))) (length-may-change owner))
         (if (and JS (= g lua-set-index) (js-length? k)) (each-of owner any-key-of 0))
-        (if (method-name? k) (each-of (seen-what v) called-away k)))
+        (if (method-name? k) (called-away (seen-what v) k owner)))
       (lua-one-list lua-call-list) (call-seen p t i -1 (= g lua-call-list) (seen-what x))
       lua-append (let (l (argument t i 2) s (seen-what l) key (argument t i 1))
         (do (join-any! p)
@@ -1368,14 +1368,55 @@
                    (if (not (cell-overwritten? pc)) (join-value! (word-in (| K-VALS (<< (int pc) 8)) 8) x)))
       (if (u< (- g lua-one-0) (* 2 CALL-LIST)) (call-seen p t i (>> (- g lua-one-0) 1) (& (- g lua-one-0) 1) (seen-what x))
         ;; Mix finds out itself what comes out of it.
-        (do (join! (fact-place (int pc) GIVES) 0 0 NIL) (if (or (= g lua-for-first) (= g lua-fill)) (value-joined join-exact! (fact-place (int pc) COVER) (argument t i 0))) (let (n (min (call-n c) (fn-params (fn g))))
+        (do (if (not (from-method? t i g (min (call-n c) (fn-params (fn g))))) (join! (fact-place (int pc) GIVES) 0 0 NIL)) (if (or (= g lua-for-first) (= g lua-fill)) (value-joined join-exact! (fact-place (int pc) COVER) (argument t i 0))) (let (n (min (call-n c) (fn-params (fn g))))
           ;; what an operator gets goes on to a method only, or into the list of the rest
-          (if (or (= g lua-each) (= g lua-rest) (= g lua-open-var) (not (methods-known?)))
-            (rec go (k 0) (if (< k n) (do (got-away (argument t i k)) (go (+ k 1)))))))))))))
+          (if (or (= g lua-each) (= g lua-rest) (= g lua-open-var) (and (not (methods-known?)) (not (operator-met p t i g n))))
+            (do (if (from-method? t i g n) (join-any! p)) (rec go (k 0) (if (< k n) (do (got-away (argument t i k)) (go (+ k 1))))))))))))))
+;; AN OPERATOR calls what stands under its name in the metatable of either operand, and nobody else does that. So where both are numbers, texts or tables that are known
+;; each of these functions gets them as from any call. Where one isn't known that name is AT LARGE: who stands under it may be called by anybody with anything.
+(def OPERATORS 19)
+(def (operator-of g)
+  (case g (lua-add lua-add-if) A-ADD lua-sub A-SUB lua-mul A-MUL lua-mod A-MOD lua-idiv A-IDIV lua-div A-DIV lua-pow A-POW lua-band A-BAND lua-bor A-BOR lua-bxor A-BXOR lua-shl A-SHL lua-shr A-SHR
+    lua-unm A-UNM lua-bnot A-BNOT lua-concat 14 lua-lt 15 lua-le 16 (lua-eq lua-ne) 17 lua-len 18 -1))
+(def (operator-key i) (int (name-with (case i 14 "__concat" 15 "__lt" 16 "__le" 17 "__eq" 18 "__len" (op-name i)))))
+(def (is-operator? k) (rec go (i 0) (and (< i OPERATORS) (or (= (operator-key i) k) (go (+ i 1))))))
+(def (not-operand? m) (and (>= m 0) (!= m K-STR) (or (not (table-being m)) (lost? m))))
+(def (no-method? m) (and (!= m NIL) (or (not (is-function m)) (not (one-of m)) (< (>> m 8) (load8 FIRST-LUA 0)) (!= (& (fn-notes (fn (>> m 8))) LISTED) 0))))
+;; If one of the two is a table for sure, all that the row gives comes from a method, or nothing does. It may still find numbers later: then GIVES says so.
+(def (own-all? x) (and (range x 1 BELOW-TAG) (own-tables? (seen-what x))))
+(def (from-method? t i g n)
+  (and (not JS) (<= n 2) (u< (operator-of g) 15) (or (own-all? (argument t i 0)) (own-all? (argument t i (- n 1))))))
+(closed (operator-met p t i g n)
+  (let (o (operator-of g) k (if (>= o 0) (operator-key o) 0))
+    (if (or JS (not k)) 0
+      (let (a (argument t i 0) b (argument t i (- n 1)) x (seen-what a) y (seen-what b) metas (own-fact) under (own-fact) strange (or (> n 2) (some-of x not-operand?) (some-of y not-operand?))
+            known (and (not strange)
+                       (do (join-under! metas x META) (join-under! metas y META) (if (some? metas) (join-under! under (being-in metas) k))
+                           (or (not (some? under)) (case o (15 16 17) 1 18 0 (and (from-method? t i g n) (not (known-fact (lo (value-of t 0)) GIVES))))))
+                       (not (and (some? under) (some-of (being-in under) no-method?)))))
+        (if (not known) (do (if (or strange (some-of x table-being) (some-of y table-being)) (goes-at-large k)) 0)
+          (do (if (some? under) (each-of (being-in under) method-gets (int (pair-of a b (if (< o 15) p 0))))) 1))))))
+;; Some stood there before any row was walked, so those that are there now go with it.
+(rare (goes-at-large k)
+  (join! (fact-place OPEN k) 0 0 NIL)
+  (if (load8 PROVING 0)
+    (rec go (i 0) (if (< i (load8 KNOWN-COUNT 0)) (let (q (fact-at i)) (do (if (and (= (load8 q 8) k) (!= (load8 q 0) OPEN) (some? q)) (each-of (being-in q) one-away 0)) (go (+ i 1))))))))
+(def (pair-of a b p) (let (x (own 24)) (do (store8 x 0 a) (store8 x 8 b) (store8 x 16 (int p)) x)))
+(closed (method-gets m x)
+  (if (is-function m)
+    (let (f (origin (>> m 8)) own (gets f 0) from (asked (gives f)) p (pointer (load8 (pointer x) 16)))
+      (if (not (some? own)) (wake-one f)) (join! own 1 BELOW-TAG m)
+      (if (and p (some? from)) (join-pick! p (being-in from) (load8 from 16) (load8 from 24) 0))
+      (rec go (k 1)
+        (if (< k (inputs f))
+          (do (if (> k 2) (join! (gets f k) 0 0 NIL) (let (v (load8 (pointer x) (* 8 (- k 1)))) (if (away? f) (got-away v) (join-value! (gets f k) v)))) (go (+ k 1))))))))
 ;; The runtime calls what stands under __name. A table under __index is only asked. One under __newindex can receive any key.
-(def (called-away s k)
-  (if (and (table-being s) (= k (int (loadv ROOTS R-NEWINDEX)))) (join-any! (fact-place s ANY-KEY))
-    (not (and (table-being s) (= k (int (loadv ROOTS R-INDEX))))) (one-away s 0)))
+(def (called-away s k owner)
+  (if (and (not JS) (not (among (table-id (loadv ROOTS R-STRINGS)) owner)) (not (some-of owner may-be-table)) (is-operator? k) (not (some? (fact-of-both OPEN k)))) 0
+    (rec go (i 0)
+      (if (< i (many-in s))
+        (let (m (being-at s i) table (table-being m))
+          (do (if (and table (= k (int (loadv ROOTS R-NEWINDEX)))) (join-any! (fact-place m ANY-KEY)) (not (and table (= k (int (loadv ROOTS R-INDEX))))) (one-away m 0)) (go (+ i 1))))))))
 (rare (got-away x) (away (seen-what x)))
 ;; Metatable m may have more in it than __index. A table can be called only if it has a method for that.
 (rare (some-of s f) (rec go (i 0) (and (< i (many-in s)) (or (call f (being-at s i)) (go (+ i 1))))))
@@ -1929,7 +1970,7 @@
                     (let (key (at (keys-of l) i) k (if (str? key) (int (named key)) ELEMENT) x (nth-slot v i))
                       (if (and key x)
                         (do (stands-at (fact-of-both s k) x)
-                            (if (method-name? k) (called-away (being-of x) k))
+                            (if (method-name? k) (called-away (being-of x) k s))
                             (if (and (!= k ELEMENT) (not (one-of-many? s))) (join! (fact-place s (made-with k)) 0 0 NIL))))
                       (go (+ i 1)))))))))))
 (room OF-TEXTS 8)             ; the metatable of texts, where it was when the facts were found
