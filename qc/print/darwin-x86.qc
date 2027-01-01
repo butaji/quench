@@ -1,4 +1,4 @@
-(def HOST-MAC 1)
+(use "print/bsd.qc")
 ;; Darwin x86-64: BSD syscall number (0x2000000 | n) in rax, args in rdi,rsi,rdx,r10,r8,r9.
 ;; On carry, negate positive errno to match Linux's negative error convention. Emit last instruction first.
 (def (bsd-x86 n)
@@ -37,7 +37,7 @@
               (b 0x4d) (b 0x0f) (b 0x45) (b 0xd3) (put-text)         ; cmovnz r10, r11
               (b 0x41) (b 0xf6) (b 0xc2) (b 0x20) (put-text)         ; test r10b, 0x20 (MAP_ANON)
               (load-word 11 0x1002))
-          (bsd-x86 (case n 0 3 1 4 2 5 3 6 8 199 10 74 11 73 13 46 28 75 59 59 61 7 231 1 1002 5 87 10 82 128 96 116 (wrong "unknown system call"))))
+          (bsd-x86 (bsd-call n)))
         (if (= n 2)
           (do (b 0x49) (b 0x0f) (b 0x45) (b 0xf3) (put-text)         ; cmovnz rsi, r11
               (b 0x48) (b 0x85) (b 0xf6) (put-text)                  ; test rsi, rsi
