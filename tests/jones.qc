@@ -52,11 +52,12 @@
     (and (= (& (^ (load8 a 32) (load8 b 32)) (^ (| CLOSED INWARD GIVEN-AWAY KEEPS-LAYOUTS) -1)) 0)
          (= (fn-result a) (fn-result b)) (= (fn-lo a) (fn-lo b)) (= (fn-hi a) (fn-hi b))
          (same-words (fn-facts a) (fn-facts b) (fact-bytes a))
-         (same-words (fn-rows a) (fn-rows b) (* ROW (fn-count a)))
+         ;; What an `end` row holds beside its name is qx's note for mix, if the rows are shipped.
          (rec go (i 0)
            (or (= i (fn-count a))
              (let (r (row-at (fn-rows a) i) k (* 8 (pool-place r)))
-               (and (or (!= (row-op r) 0) (= (load8 (+ (fn-constants a) k) 0) (load8 (+ (fn-constants b) k) 0))) (go (+ i 1)))))))))
+               (and (or (= (row-op r) 4) (= (load8 r 0) (load8 (row-at (fn-rows b) i) 0)))
+                    (or (!= (row-op r) 0) (= (load8 (+ (fn-constants a) k) 0) (load8 (+ (fn-constants b) k) 0))) (go (+ i 1)))))))))
 ;; A program in the compact call convention used by the Lua parser.
 (def (increment (x val) (k val)) val (val (+ (int x) (int k))))
 (def (straight (x val) (b val) (c val) (d val) (e val) (g val) (h val)) val (let (k 3) (val (+ (int x) k))))
