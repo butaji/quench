@@ -1,6 +1,8 @@
 namespace quench
 
 fn Parser.function(mut r: Parser, method: bool) fails { Fault } {
+    let variadic = r.variadic
+    r.variadic = false
     let saved = r.names.len()
     let loops = r.loop_state()
     let outer = r.body
@@ -15,6 +17,7 @@ fn Parser.function(mut r: Parser, method: bool) fails { Fault } {
     if method { let _ = r.bind("self") }
     if !r.eat(")") {
         while true {
+            if !r.p.js && r.eat("...") { r.variadic = true; break }
             let name = r.take()?
             let _ = r.bind(name)
             if !r.eat(",") { break }
@@ -32,6 +35,7 @@ fn Parser.function(mut r: Parser, method: bool) fails { Fault } {
     r.emit(.Ret)
     r.patch(skip)
     r.emit(.Make(r.body))
+    r.variadic = variadic
     r.body = outer
     r.level -= 1
     r.leave(saved)
@@ -51,7 +55,13 @@ fn Parser.declare(mut r: Parser) fails { Fault } {
                 else { r.emit(.Push(.Nil)) }
                 continue
             }
+            let start = r.at
             r.expr(1)?
+            if r.at == start+1 && r.word(start) == "..." && r.peek() != "," {
+                let first = r.p.bodies[r.body].params
+                for j in i+1..names.len() { r.emit(.Vararg(first+j-i)) }
+                break
+            }
         }
     } else { for _ in 0..names.len() { r.emit(.Push(.Nil)) } }
     let base = r.p.bodies[r.body].size
@@ -217,7 +227,7 @@ fn compile(move source: str, js: bool, planned: bool = true) -> Program fails { 
     let r = Parser { source: move source, words: move words, p: Program { js, code: move code } }
     r.p.bodies.push(Body { start: 0 })
     for name in BUILTINS {
-        let slot = r.bind(name)
+        let slot = r.bind(if js && name == "select" { "" } else { name })
         // Primitive and object lookups also use these implicit prototypes.
         if js && (name == "Object" || name == "Array" || name == "String") {
             r.p.required |= 1u64 << slot.index

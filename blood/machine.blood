@@ -191,11 +191,23 @@ fn VM.step(mut m: VM, op: Op, frame: u64) fails { Fault } {
         .Args => {
             let base = m.frames[frame].base
             let count = m.frames[frame].count
-            let args = m.stack.slice(base+2,base+1+count)
+            let args = m.stack.slice(base+1,base+count)
             m.array()
             let index = object(m.stack[m.stack.len()-1])?
             let row = m.heap.slot(index)
             row[0].install(move args)
+        },
+        .Vararg(index) => {
+            let value = if index < m.frames[frame].count { m.stack[m.frames[frame].base+index] } else { V.Nil }
+            m.stack.push(value)
+        },
+        .AppendArgs(first,key) => {
+            let table = m.stack[m.stack.len()-1]
+            let base = m.frames[frame].base
+            for i in first..m.frames[frame].count {
+                let value = m.stack[base+i]
+                m.set(table,.Num(key+(i-first).to_i64()),value)?
+            }
         },
         .Keys => m.keys()?,
         .Push(v) => m.stack.push(v),
@@ -256,7 +268,7 @@ fn VM.activate(mut m: VM,b: Body,parent: u64,base: u64,count: u64) -> u64 fails 
         m.frames[frame].parent = parent
     }
     let supplied = std.num.min(count,b.params)
-    reset_locals(mut m.frames[frame].locals,m.stack,base+1,supplied,b.size)
+    reset_locals(mut m.frames[frame].locals,m.stack,base,supplied,b.size)
     frame
 }
 
@@ -267,6 +279,17 @@ fn reset_locals(mut locals: Vec<V>,args: Vec<V>,start: u64,supplied: u64,size: u
     for i in supplied..reused { locals[i] = .Nil }
     for i in reused..supplied { locals.push(args[start+i]) }
     for _ in std.num.max(supplied,reused)..size { locals.push(.Nil) }
+}
+
+fn forward(mut m: VM,p: Program,frame: u64,first: u64,fixed: u64) needs { Native, std.Unsafe } fails { Fault } {
+    let base = m.frames[frame].base
+    let count = m.frames[frame].count
+    let start = std.num.min(first,count)
+    for i in start..count {
+        let value = m.stack[base+i]
+        m.stack.push(value)
+    }
+    invoke(mut m,p,fixed+count-start)?
 }
 
 fn invoke(mut m: VM,p: Program,count: u64) needs { Native, std.Unsafe } fails { Fault } {
@@ -281,7 +304,7 @@ fn call_value(mut m: VM, p: Program, count: u64) -> V needs { Native, std.Unsafe
     let value = V.Nil
     if callee is .Closure(body,parent) {
         let id = body.to_u64()
-        let frame = m.activate(p.bodies[id],parent.to_u64(),base,count)?
+        let frame = m.activate(p.bodies[id],parent.to_u64(),base+1,count)?
         let result = try run(mut m,p,frame,p.bodies[id].start)
         m.frames[frame].active = false
         if result is .Err(e) { fail e.clone() }

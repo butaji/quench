@@ -1,6 +1,7 @@
 namespace quench
 
-const BUILTINS: [str; 27] = ["arg","print","tonumber","error","assert","setmetatable","math","_VERSION","bit","bit32","load","pcall","io","tostring","console","window","Math","undefined","Error","String","Object","alert","RegExp","Date","parseInt","this","Array"]
+const BUILTINS: [str; 28] = ["arg","print","tonumber","error","assert","setmetatable","math","_VERSION","bit","bit32","load","pcall","io","tostring","console","window","Math","undefined","Error","String","Object","alert","RegExp","Date","parseInt","this","Array","select"]
+const CHUNK_ARGS: u64 = 1u64 << BUILTINS.len()
 
 // These operations require no host effects. A closed region may bind
 // their identity once, while an ordinary invocation resolves it by name.
@@ -53,6 +54,13 @@ fn VM.host(mut m: VM, id: u64, base: u64, count: u64) -> V fails { Fault } {
             m.output.push("\n")
             .Nil
         },
+        "select" if count > 0 => {
+            if a is .Text(k) && m.pool.ids.keys_view()[k].starts_with("#") { return .Num((count-1).to_i64()) }
+            let index = number(a)?
+            let n = if index < 0 { count.to_i64()+index } else { index }
+            if n <= 0 { fail Fault { message: "select index out of range" } }
+            if n.to_u64() < count { m.stack[base+n.to_u64()] } else { .Nil }
+        },
         "tonumber" => {
             if a is .Num(_) { return a }
             if a is .Text(i) {
@@ -80,13 +88,13 @@ fn init(mut p: Program, args: Vec<str>, offset: u64, jit: bool = false) -> VM fa
     m.layouts.push(Layout {})
     m.static_names = m.pool.ids.len()
     let locals = Vec.filled<V>(p.bodies[0].size,.Nil)
-    if p.required & 1 != 0 {
-        let argv = m.table()
+    if p.required & (1 | CHUNK_ARGS) != 0 {
+        if p.required & 1 != 0 { locals[0] = m.table() }
         for i in offset..args.len() {
             let v = intern(mut m.pool,args[i])
-            m.set(argv,.Num((i-offset).to_i64()+1),v)?
+            if p.required & CHUNK_ARGS != 0 { m.stack.push(v) }
+            if p.required & 1 != 0 { m.set(locals[0],.Num((i-offset).to_i64()+1),v)? }
         }
-        locals[0] = argv
     }
     for i in 1..BUILTINS.len() {
         if p.required & (1u64 << i) == 0 { continue }
@@ -145,7 +153,7 @@ fn init(mut p: Program, args: Vec<str>, offset: u64, jit: bool = false) -> VM fa
             _ => m.builtin(BUILTINS[i])
         }
     }
-    m.frames.push(Frame { parent: 0, locals: move locals })
+    m.frames.push(Frame { parent: 0, count: m.stack.len(), locals: move locals })
     m
 }
 fn VM.builtin(mut m: VM, name: str) -> V {
