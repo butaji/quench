@@ -508,6 +508,81 @@
       (= (& w 0x7e000000) 0x34000000)
       (= (& w 0x7e000000) 0x36000000)))
 
+(def (pc-word? w)
+  (or (= (& w 0xff000000) 0x58000000) (= (& w 0xff000000) 0x5c000000)
+      (= (& w 0xff000000) 0x18000000) (= (& w 0xff000000) 0x98000000)
+      (= (& w 0xff000000) 0xd8000000)))
+(def (no-control? w)
+  (and (not (branch-word? w)) (not (pc-word? w))
+       (!= w 0xd65f03c0) (!= w 0xd61f0000) (!= w 0xd63f0000)))
+;; End of a counted loop: add idx, 1; cmp idx, limit; b.lt head.
+;; When the body doesn't read idx elsewhere, count down so each round ends
+;; with subs and one branch; put the final value back when the loop is done.
+(def (uses-idx? w idx)
+  (if (branch-word? w)
+      (if (or (= (& w 0x7e000000) 0x34000000) (= (& w 0x7e000000) 0x36000000)) (= (& w 31) idx) 0)
+    (= (>> w 24) 0x1e) 0
+    (if (pc-word? w) 1
+      (or (= (& w 31) idx) (= (& (>> w 5) 31) idx)
+          (= (& (>> w 10) 31) idx) (= (& (>> w 16) 31) idx)))))
+;; Only the fallthrough restores the final counter. An early exit would
+;; expose the number of rounds remaining instead of the current index.
+(def (body-clean q lo stop idx)
+  (if (>= q stop) 1
+    (let (w (load4 q 0))
+      (and (not (uses-idx? w idx))
+           (or (no-control? w)
+               (and (branch-word? w) (!= (& w 0xfc000000) 0x94000000)
+                    (let (to (branch-target q w)) (and (>= to lo) (<= to stop)))))
+           (body-clean (+ q 4) lo stop idx)))))
+(def (find-movz p lo idx)
+  (if (< p lo) -1
+    (let (w (load4 p 0))
+      (if (and (= (& w 0xffe0001f) (| 0xd2800000 idx))) p (find-movz (- p 4) lo idx)))))
+(def (guard-target q end idx limit)
+  (if (>= q end) -1
+    (let (w (load4 q 0))
+      (if (uses-idx? w idx)
+        (if (and (= w (| 0xf100001f (<< limit 10) (<< idx 5)))
+                 (< (+ q 4) end)
+                 (let (wb (load4 (+ q 4) 0))
+                   (and (= (& wb 0xff000010) 0x54000000) (or (= (& wb 15) 10) (= (& wb 15) 12)))))
+          q
+          -2)
+        (guard-target (+ q 4) end idx limit)))))
+(def (patch-guard q idx cc)
+  (do (store4 q 0 (| 0xf100001f (<< idx 5)))
+      (store4 (+ q 4) 0 (| (& (load4 (+ q 4) 0) 0xfffffff0) cc))
+      0))
+;; A counted loop ends in add idx,1; cmp idx,limit; b.lt/le head.
+;; Only decode the bound and search the body when all three instructions match.
+(closed (fold-counted at size)
+  (let (end (+ at size))
+    (rec go (p (+ at 8))
+      (if (<= (+ p 12) end)
+        (let (w (load4 p 0) idx (& w 31))
+          (if (and (< idx 31) (= w (| 0x91000400 (<< idx 5) idx)))
+            (let (cmp (load4 p 4) jump (load4 p 8) cond (& jump 15))
+              (if (and (= (& cmp 0xffc003ff) (| 0xf100001f (<< idx 5)))
+                       (= (& jump 0xff000010) 0x54000000) (or (= cond 11) (= cond 13)))
+                (let (to (branch-target (+ p 8) jump))
+                  (if (and (>= to at) (< to p))
+                    (fold-counter at end p idx (& (>> cmp 10) 4095) cond to))))))
+          (go (+ p 4)))))))
+(closed (fold-counter at end p idx lim cond to)
+  (let (mv (find-movz (- to 4) (max at (- to 96)) idx))
+    (if (>= mv 0)
+      (let (start (& (>> (load4 mv 0) 5) 65535) final (+ lim (= cond 13)) count (- final start)
+            gq (guard-target (+ mv 4) to idx lim))
+        (if (and (> count 0) (>= gq -1) (or (= gq -1) (> (branch-target (+ gq 4) (load4 gq 4)) p)))
+          (if (body-clean to to p idx)
+            (do
+              (store4 mv 0 (| (& (load4 mv 0) 0xffe0001f) (<< count 5)))
+              (if (>= gq 0) (patch-guard gq idx 13))
+              (store4 p 0 (| 0xf1000400 (<< idx 5) idx))
+              (store4 p 4 (| 0x54000001 (<< (& (/ (- to (+ p 4)) 4) 0x7ffff) 5)))
+              (store4 p 8 (| 0xd2800000 (<< final 5) idx)))))))))
+
 ;; Mark incoming branches once, only for a block with a pair worth folding.
 ;; No rewrite below adds a branch. A removed jump only points at the next word.
 (closed (jump-marks at end)
