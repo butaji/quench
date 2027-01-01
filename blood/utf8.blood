@@ -42,7 +42,7 @@ fn VM.utf8_chars(mut m: VM,base: u64,count: u64) -> V fails { Fault } {
         lua_escape(mut out,n.to_u32())
     }
     let .Ok(text) = try std.bytes.Bytes.into_str(move out) else { assert false; return .Nil }
-    intern(mut m.pool,text)
+    m.produced(text)
 }
 
 fn continuation(s: [u8],i: u64) -> bool {
@@ -140,23 +140,23 @@ fn VM.utf8_codes(mut m: VM,text: u64,lax: bool) -> V fails { Fault } {
 }
 
 fn VM.utf8_host(mut m: VM,id: u64,base: u64,count: u64) -> V fails { Fault } {
-    if m.pool.ids.keys_view()[id] == "utf8.char" { return m.utf8_chars(base,count)? }
+    if m.pool.text(id) == "utf8.char" { return m.utf8_chars(base,count)? }
     if count == 0 { fail Fault { message: "expected string" } }
     let text = m.string_id(m.stack[base])?
     // The iterator's control variable is a byte position. Retain the decoded
     // subject so a linear traversal doesn't decode the full string per step.
     if m.utf_subject != .Text(text) {
         m.utf_subject = .Text(text)
-        m.utf_bytes = lua_decode(m.pool.ids.keys_view()[text])
+        m.utf_bytes = lua_decode(m.pool.text(text))
     }
     let size = m.utf_bytes.len().to_i64()
     let a = if count > 1 { m.stack[base+1] } else { V.Nil }
     let b = if count > 2 { m.stack[base+2] } else { V.Nil }
-    match m.pool.ids.keys_view()[id] {
+    match m.pool.text(id) {
         "utf8.codes" => m.utf8_codes(text,truth(a,false,m.pool))?,
         "utf8.strict" | "utf8.lax" => {
             let last: i64 = if (try m.lua_integer(a)) is .Ok(n) { n } else { 0 }
-            let lax = m.pool.ids.keys_view()[id] == "utf8.lax"
+            let lax = m.pool.text(id) == "utf8.lax"
             utf8_step(mut m.stack,m.utf_bytes,last,lax)?
         },
         "utf8.offset" => {
@@ -165,7 +165,7 @@ fn VM.utf8_host(mut m: VM,id: u64,base: u64,count: u64) -> V fails { Fault } {
             utf8_offset(m.utf_bytes,n,start)?
         },
         _ => {
-            let points = m.pool.ids.keys_view()[id] == "utf8.codepoint"
+            let points = m.pool.text(id) == "utf8.codepoint"
             let first = m.utf_position(a,size,1)?
             let last = m.utf_position(b,size,if points { first } else { size })?
             let lax = count > 3 && truth(m.stack[base+3],false,m.pool)

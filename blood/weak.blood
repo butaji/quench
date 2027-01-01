@@ -15,8 +15,8 @@ fn Live.alive(live: Live,v: V) -> bool {
 fn Live.weak_table(mut live: Live,m: VM,i: u64,meta: u64) -> bool {
     if m.mode_key == .Nil { return false }
     let .Some(.Text(id)) = m.field(meta,m.mode_key) else { return false }
-    let keys = m.pool.ids.keys_view()[id].contains("k")
-    let values = m.pool.ids.keys_view()[id].contains("v")
+    let keys = m.pool.text(id).contains("k")
+    let values = m.pool.text(id).contains("v")
     if !keys && !values { return false }
     let key = V.Nil
     while true {

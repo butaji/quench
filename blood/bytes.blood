@@ -34,10 +34,29 @@ fn lua_length(text: str) -> u64 {
     n
 }
 
-fn Pool.byte_length(pool: Pool,id: u64) -> u64 { pool.ids.values_view()[id] }
+fn Pool.byte_length(pool: Pool,id: u64) -> u64 { pool.ids.values_view()[id & TEXT_MASK] }
 
 fn VM.write_output(m: VM) needs { std.sys.Stdio } fails { std.sys.IoError } {
     if m.js { std.sys.Stdio.write_out(m.output)?; return }
     let out = lua_decode(m.output)
     std.sys.Stdio.write_out(out.view_of())?
+}
+
+// The low word identifies immutable bytes. A fresh long Lua string
+// can share those bytes while keeping its own observable identity.
+const TEXT_MASK: u64 = 0xffffffff
+
+@inline(always)
+fn Pool.text(pool: Pool,id: u64) -> view str from { pool } { pool.ids.keys_view()[id & TEXT_MASK] }
+
+@inline(always)
+fn V.content(v: V) -> V {
+    if v is .Text(id) { .Text(id & TEXT_MASK) } else { v }
+}
+
+fn VM.produced(mut m: VM,text: str) -> V {
+    let .Text(id) = intern(mut m.pool,text) else { assert false; return .Nil }
+    if m.pool.byte_length(id) <= 40 { return .Text(id) }
+    m.string_generation += 1
+    .Text((m.string_generation << 32) | id)
 }

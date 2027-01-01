@@ -17,7 +17,7 @@ fn VM.math_library(mut m: VM) -> V fails { Fault } {
 }
 
 fn VM.lua_float(m: VM,v: V) -> f64 fails { Fault } {
-    if v is .Text(k) { return as_float(numeric_text(m.pool.ids.keys_view()[k]))? }
+    if v is .Text(k) { return as_float(numeric_text(m.pool.text(k)))? }
     as_float(v)?
 }
 
@@ -60,7 +60,7 @@ fn VM.math_log(m: VM,x: f64,base: V) -> f64 fails { Fault } {
 }
 
 fn VM.math_float(m: VM,id: u64,x: f64,b: V) -> V fails { Fault } {
-    match m.pool.ids.keys_view()[id] {
+    match m.pool.text(id) {
         "math.floor" => integral_result(std.f64.floor(x)),
         "math.ceil" => integral_result(std.f64.ceil(x)),
         "math.sin" => real(std.f64.sin(x)),
@@ -83,7 +83,7 @@ fn VM.math_host(mut m: VM,id: u64,base: u64,count: u64) -> V fails { Fault } {
     if count == 0 { fail Fault { message: "value expected" } }
     let a = m.stack[base]
     let b = if count > 1 { m.stack[base+1] } else { V.Nil }
-    match m.pool.ids.keys_view()[id] {
+    match m.pool.text(id) {
         "math.type" => match a {
             .Num(_) => intern(mut m.pool,"integer"),
             .Float(_) => intern(mut m.pool,"float"),

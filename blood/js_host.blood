@@ -15,7 +15,7 @@ fn VM.js_host(mut m: VM, id: u64, base: u64, count: u64) -> V fails { Fault } {
     let receiver = m.stack[base]
     let a = if count > 1 { m.stack[base+1] } else { V.Nil }
     let b = if count > 2 { m.stack[base+2] } else { V.Nil }
-    match m.pool.ids.keys_view()[id] {
+    match m.pool.text(id) {
         "Object" => receiver,
         "toString" => { let text = render(m.pool,receiver,m.js); intern(mut m.pool,text) },
         "Array" => m.new_array(base,count,a)?,
@@ -47,13 +47,13 @@ fn VM.js_host(mut m: VM, id: u64, base: u64, count: u64) -> V fails { Fault } {
         "toFixed" | "toPrecision" => {
             let x = as_float(receiver)?
             let digits = number(a)?
-            let places = if m.pool.ids.keys_view()[id] == "toFixed" || x == 0.0 { digits }
+            let places = if m.pool.text(id) == "toFixed" || x == 0.0 { digits }
                 else { digits-1-std.f64.floor(std.f64.log10(x)).to_i64() }
             let scale = std.f64.pow(10.0,places.to_f64())
             let rounded = std.f64.round(x*scale)/scale
             intern(mut m.pool,"$rounded")
         },
-        _ => fail Fault { message: "unsupported host call ${m.pool.ids.keys_view()[id]}" }
+        _ => fail Fault { message: "unsupported host call ${m.pool.text(id)}" }
     }
 }
 
@@ -128,7 +128,7 @@ fn VM.keys(mut m: VM) fails { Fault } {
 
 fn js_float(pool: Pool,v: V) -> f64 fails { Fault } {
     if v is .Text(i) {
-        if (try std.num.parse_f64(pool.ids.keys_view()[i])) is .Ok(x) { return x }
+        if (try std.num.parse_f64(pool.text(i))) is .Ok(x) { return x }
     }
     as_float(v)?
 }
@@ -146,7 +146,7 @@ fn VM.split(mut m: VM, text: V, delimiter: V) -> V fails { Fault } {
 }
 
 fn VM.characters(mut m: VM,id: u64,receiver: V,a: V,b: V) -> V fails { Fault } {
-    let method = m.pool.ids.keys_view()[id].clone()
+    let method = m.pool.text(id).to_owned()
     let n = number(a)?
     if method == "fromCharCode" {
         let .Some(c) = std.text.Char.check((n & 65535).to_u32()) else { fail Fault { message: "invalid character" } }

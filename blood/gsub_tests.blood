@@ -32,3 +32,10 @@ test "Lua gsub reports invalid replacements only when used" {
         assert evaluate("print(('a'):gsub('z','%x'))",false,false)? == "a\t0\n"
     }
 }
+
+test "long string content and substitution identity have separate lifetimes" {
+    provide { Native,std.Unsafe } {
+        let src = "local s=string.rep('a',100) local r=string.gsub(s,'.',function(x) return x end) local same=string.gsub(r,'.',{}) local function ptr(v) return string.format('%p',v) end local t={[r]='yes'} print(s==r,rawequal(r,s),#r,t[s],ptr(s)~=ptr(r),ptr(same)==ptr(r),string.sub(r,1,3))"
+        assert evaluate(src,false,true)? == "true\ttrue\t100\tyes\ttrue\ttrue\taaa\n"
+    }
+}

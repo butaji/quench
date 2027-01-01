@@ -17,7 +17,7 @@ fn parse_pattern(source: str) -> Pattern fails { Fault } {
 
 fn VM.pattern(mut m: VM, key: u64) fails { Fault } {
     if !m.patterns.contains(key) {
-        let pat = parse_pattern(m.pool.ids.keys_view()[key])?
+        let pat = parse_pattern(m.pool.text(key))?
         m.patterns.insert(key,move pat)
     }
     m.collect_if_needed()
@@ -74,7 +74,7 @@ fn VM.regex_method(mut m: VM,id: u64,receiver: V,a: V,b: V) -> V fails { Fault }
     let i = object(a)?
     let .Regex(key,_) = m.heap.kind(i) else { fail Fault { message: "expected regexp" } }
     let .Some(re) = m.patterns.get_view(key) else { fail Fault { message: "missing regexp" } }
-    let method = m.pool.ids.keys_view()[id].clone()
+    let method = m.pool.text(id).to_owned()
     let text = render(m.pool,receiver,m.js)
     let parts = string_matches(re,text,method,render(m.pool,b,m.js))
     if method == "replace" { return intern(mut m.pool,parts[0]) }

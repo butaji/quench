@@ -115,7 +115,7 @@ fn Footprint.observe(mut f: Footprint,cells: u64,expanded: u64) {
 }
 
 fn VM.collection(mut m: VM,option: V) -> V fails { Fault } {
-    let action = if option is .Text(i) { m.pool.ids.keys_view()[i].clone() }
+    let action = if option is .Text(i) { m.pool.text(i).to_owned() }
         else if option == .Nil { "collect" }
         else { fail Fault { message: "invalid collectgarbage option" } }
     match action {

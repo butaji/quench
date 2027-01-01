@@ -290,12 +290,12 @@ fn VM.lua_search(mut m: VM,text: u64,pattern: V,initial: V,find: bool,plain: boo
     let length = m.pool.byte_length(text)
     let start = lua_offset(length,offset)
     if start > length { return .Nil }
-    let literal = find && (plain || lua_literal(m.pool.ids.keys_view()[id]))
-    if literal && m.pool.ids.keys_view()[text].len() == length {
-        return literal_find(mut m.stack,m.pool.ids.keys_view()[text],m.pool.ids.keys_view()[id],start)
+    let literal = find && (plain || lua_literal(m.pool.text(id)))
+    if literal && m.pool.text(text).len() == length {
+        return literal_find(mut m.stack,m.pool.text(text),m.pool.text(id),start)
     }
-    let raw = lua_decode(m.pool.ids.keys_view()[text])
-    let source = lua_decode(m.pool.ids.keys_view()[id])
+    let raw = lua_decode(m.pool.text(text))
+    let source = lua_decode(m.pool.text(id))
     if literal { return literal_find(mut m.stack,raw,source,start) }
     let program = lua_pattern(source)
     let .Some((lo,hi)) = program.search(raw,start,false)? else { return .Nil }

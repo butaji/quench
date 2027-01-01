@@ -119,7 +119,8 @@ fn VM.name_at(m: VM,i: u64,id: u64) -> Option<V> {
     return .Some(v)
 }
 
-fn VM.field(m: VM,i: u64,key: V) -> Option<V> {
+fn VM.field(m: VM,i: u64,input: V) -> Option<V> {
+    let key = input.content()
     if key is .Text(id) && id < m.static_names {
         return m.name_at(i,id)
     }
@@ -156,7 +157,8 @@ fn VM.store_name(mut m: VM,i: u64,id: u64,v: V) {
     }
 }
 
-fn VM.write_field(mut m: VM,i: u64,key: V,v: V) {
+fn VM.write_field(mut m: VM,i: u64,input: V,v: V) {
+    let key = input.content()
     if key is .Text(id) && id < m.static_names {
         m.store_name(i,id,v); return
     }

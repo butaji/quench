@@ -53,7 +53,7 @@ fn Parser.chunks(mut r: Parser) fails { Fault } {
 }
 
 fn Parser.cache_chunk(mut r: Parser,id: u64,dynamic: bool) {
-    let source = "(...)\n${r.p.strings.ids.keys_view()[id]}\nend"
+    let source = "(...)\n${r.p.strings.text(id)}\nend"
     let start = r.p.code.len()
     let body = r.p.bodies.len()
     let result = try r.chunk(move source)

@@ -16,9 +16,9 @@ fn VM.gmatch(mut m: VM,base: u64,count: u64) -> V fails { Fault } {
     let index = m.matchers.len()
     if start > length { m.matchers.push(.Done) }
     else {
-        let text = lua_decode(m.pool.ids.keys_view()[subject])
+        let text = lua_decode(m.pool.text(subject))
         // Unlike find and match, gmatch treats a leading caret as a literal.
-        let pattern = lua_pattern(lua_decode(m.pool.ids.keys_view()[source]),false)
+        let pattern = lua_pattern(lua_decode(m.pool.text(source)),false)
         m.matchers.push(.Running(Box.new(MatchCursor { text: move text,pattern: move pattern,start })))
     }
     .Matcher(index)

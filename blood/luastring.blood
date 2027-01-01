@@ -16,7 +16,7 @@ fn VM.lua_chars(mut m: VM,base: u64,count: u64) -> V fails { Fault } {
         lua_byte(mut out,byte.to_u8())
     }
     let .Ok(text) = try std.bytes.Bytes.into_str(move out) else { assert false; return .Nil }
-    intern(mut m.pool,text)
+    m.produced(text)
 }
 
 // Lua indices are inclusive and count backwards from the end when negative.
@@ -46,15 +46,15 @@ fn VM.lua_slice(mut m: VM,id: u64,a: V,b: V,codes: bool) -> V fails { Fault } {
     let (lo,hi) = lua_range(size,first,last)
     if lo == hi { return if codes { .Results(0) } else { intern(mut m.pool,"") } }
     if !codes && hi-lo == size { return .Text(id) }
-    let text = if size == m.pool.ids.keys_view()[id].len() {
-        if codes { return byte_results(mut m.stack,m.pool.ids.keys_view()[id],lo,hi)? }
-        m.pool.ids.keys_view()[id][lo..hi].clone()
+    let text = if size == m.pool.text(id).len() {
+        if codes { return byte_results(mut m.stack,m.pool.text(id),lo,hi)? }
+        m.pool.text(id)[lo..hi].clone()
     } else {
-        let raw = lua_decode(m.pool.ids.keys_view()[id])
+        let raw = lua_decode(m.pool.text(id))
         if codes { return byte_results(mut m.stack,raw,lo,hi)? }
         lua_encode(raw.view_range(lo,hi))
     }
-    intern(mut m.pool,text)
+    m.produced(text)
 }
 
 fn VM.lua_repeat(mut m: VM,id: u64,times: V,separator: V) -> V fails { Fault } {
@@ -65,27 +65,27 @@ fn VM.lua_repeat(mut m: VM,id: u64,times: V,separator: V) -> V fails { Fault } {
     if width > std.i32.MAX.to_u64()/n.to_u64() { fail Fault { message: "resulting string too large" } }
     if n == 1 { return .Text(id) }
     let text = if sep is .Some(k) {
-        let size = m.pool.ids.keys_view()[id].len()*n.to_u64() + m.pool.ids.keys_view()[k].len()*(n-1).to_u64()
+        let size = m.pool.text(id).len()*n.to_u64() + m.pool.text(k).len()*(n-1).to_u64()
         let result = std.text.with_capacity(size)
-        result.push(m.pool.ids.keys_view()[id])
+        result.push(m.pool.text(id))
         for _ in 1..n.to_u64() {
-            result.push(m.pool.ids.keys_view()[k])
-            result.push(m.pool.ids.keys_view()[id])
+            result.push(m.pool.text(k))
+            result.push(m.pool.text(id))
         }
         result
-    } else { std.text.repeat(m.pool.ids.keys_view()[id],n.to_u64()) }
-    intern(mut m.pool,text)
+    } else { std.text.repeat(m.pool.ids.keys_view()[id & TEXT_MASK],n.to_u64()) }
+    m.produced(text)
 }
 
 fn VM.string_host(mut m: VM,id: u64,base: u64,count: u64) -> V fails { Fault } {
-    if m.pool.ids.keys_view()[id] == "char" { return m.lua_chars(base,count)? }
+    if m.pool.text(id) == "char" { return m.lua_chars(base,count)? }
     if count == 0 { fail Fault { message: "expected string" } }
     let text = m.string_id(m.stack[base])?
     let a = if count > 1 { m.stack[base+1] } else { V.Nil }
     let b = if count > 2 { m.stack[base+2] } else { V.Nil }
-    match m.pool.ids.keys_view()[id] {
+    match m.pool.text(id) {
         "find" | "match" => {
-            let find = m.pool.ids.keys_view()[id] == "find"
+            let find = m.pool.text(id) == "find"
             let plain = count > 3 && truth(m.stack[base+3],false,m.pool)
             m.lua_search(text,a,b,find,plain)?
         },
@@ -94,16 +94,16 @@ fn VM.string_host(mut m: VM,id: u64,base: u64,count: u64) -> V fails { Fault } {
         "byte" => m.lua_slice(text,a,b,true)?,
         "rep" => m.lua_repeat(text,a,b)?,
         "upper" | "lower" => {
-            let upper = m.pool.ids.keys_view()[id] == "upper"
-            let result = ascii_case(m.pool.ids.keys_view()[text],upper)
-            intern(mut m.pool,result)
+            let upper = m.pool.text(id) == "upper"
+            let result = ascii_case(m.pool.text(text),upper)
+            m.produced(result)
         },
         "reverse" => {
-            let raw = lua_decode(m.pool.ids.keys_view()[text])
+            let raw = lua_decode(m.pool.text(text))
             let bytes = std.bytes.Bytes.into_vec(move raw)
             bytes.reverse()
             let reversed = lua_encode(bytes)
-            intern(mut m.pool,reversed)
+            m.produced(reversed)
         },
         _ => { assert false; .Nil }
     }
@@ -133,7 +133,7 @@ fn VM.string_method(m: VM,id: u64) -> V fails { Fault } {
         return m.get(lib,.Text(id))?
     }
     // A program without access to the library cannot observe its table.
-    if string_builtin(m.pool.ids.keys_view()[id]) { .Host(id) } else { .Nil }
+    if string_builtin(m.pool.text(id)) { .Host(id) } else { .Nil }
 }
 
 // The C locale changes only ASCII, so high bytes of the encoded string

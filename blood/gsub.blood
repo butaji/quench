@@ -35,8 +35,8 @@ fn VM.append_replacement(m: VM,mut out: std.bytes.Bytes,value: V,original: [u8])
         .Nil | .Bool(false) => out.push_bytes(original),
         .Num(_) | .Float(_) => out.push_str(render(m.pool,value)),
         .Text(id) => {
-            if m.pool.ids.keys_view()[id].len() == m.pool.byte_length(id) { out.push_str(m.pool.ids.keys_view()[id]) }
-            else { out.push_bytes(lua_decode(m.pool.ids.keys_view()[id])) }
+            if m.pool.text(id).len() == m.pool.byte_length(id) { out.push_str(m.pool.text(id)) }
+            else { out.push_bytes(lua_decode(m.pool.text(id))) }
         },
         _ => fail Fault { message: "invalid replacement value (a ${lua_type(value)})" }
     }
@@ -52,19 +52,21 @@ fn lua_gsub(mut m: VM,mut p: Program,base: u64,count: u64) -> V needs { Native, 
     let template: Option<std.bytes.Bytes> = if repl is .Closure(_,_) | .Host(_) | .Matcher(_) | .Obj(_) { .None }
                    else {
                        let id = m.string_id(repl)?
-                       .Some(lua_decode(m.pool.ids.keys_view()[id]))
+                       .Some(lua_decode(m.pool.text(id)))
                    }
-    let raw = lua_decode(m.pool.ids.keys_view()[text])
-    let program = lua_pattern(lua_decode(m.pool.ids.keys_view()[pattern]))
+    let raw = lua_decode(m.pool.text(text))
+    let program = lua_pattern(lua_decode(m.pool.text(pattern)))
     let out = std.bytes.Bytes.new()
     let cursor: u64 = 0
+    let changed = false
     let n: i64 = 0
     while n < limit {
         let .Some((lo,hi)) = program.search(raw,cursor,n > 0)? else { break }
         out.push_bytes(raw.view_range(cursor,lo))
-        if template is .Some(bytes) { replacement_text(mut out,bytes,raw,program,lo,hi)? }
+        if template is .Some(bytes) { changed = true; replacement_text(mut out,bytes,raw,program,lo,hi)? }
         else {
             let value = replacement_value(mut m,mut p,repl,raw,program,lo,hi)?
+            if value != .Nil && value != .Bool(false) { changed = true }
             m.append_replacement(mut out,value,raw.view_range(lo,hi))?
         }
         n += 1
@@ -72,9 +74,9 @@ fn lua_gsub(mut m: VM,mut p: Program,base: u64,count: u64) -> V needs { Native, 
         if program.anchored { break }
     }
     let result = V.Text(text)
-    if n > 0 {
+    if changed {
         out.push_bytes(raw.view_range(cursor,raw.len()))
-        result = intern(mut m.pool,lua_encode(out))
+        result = m.produced(lua_encode(out))
     }
     m.stack.push(result)
     m.stack.push(.Num(n))

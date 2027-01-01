@@ -19,7 +19,7 @@ const CHUNK_ARGS: u64 = 1u64 << BUILTINS.len()
 // their identity once, while an ordinary invocation resolves it by name.
 fn bit_function(pool: Pool,v: V) -> Option<Binary> {
     let .Host(id) = v else { return .None }
-    match pool.ids.keys_view()[id] {
+    match pool.text(id) {
         "band" => .Some(.And), "bxor" => .Some(.Xor),
         "lshift" => .Some(.Shl), "rshift" => .Some(.Shr), _ => .None
     }
@@ -38,13 +38,13 @@ fn bit_apply(op: Binary,a: i64,b: i64,width: i64 = 32) -> i64 {
 }
 
 fn VM.host(mut m: VM, id: u64, base: u64, count: u64) -> V fails { Fault } {
-    if m.js && m.pool.ids.keys_view()[id] != "print" { return m.js_host(id,base,count)? }
+    if m.js && m.pool.text(id) != "print" { return m.js_host(id,base,count)? }
     let a = if count > 0 { m.stack[base] } else { V.Nil }
     let b = if count > 1 { m.stack[base+1] } else { V.Nil }
-    if m.pool.ids.keys_view()[id].starts_with("math.") { return m.math_host(id,base,count)? }
-    if m.pool.ids.keys_view()[id].starts_with("utf8.") { return m.utf8_host(id,base,count)? }
+    if m.pool.text(id).starts_with("math.") { return m.math_host(id,base,count)? }
+    if m.pool.text(id).starts_with("utf8.") { return m.utf8_host(id,base,count)? }
     if bit_function(m.pool,.Host(id)) is .Some(op) { return .Num(bit_apply(op,number(a)?,number(b)?)) }
-    match m.pool.ids.keys_view()[id] {
+    match m.pool.text(id) {
         "next" | "pairs" | "ipairs" | "ipairsaux" | "pack" | "unpack" | "concat" | "insert" | "remove" => m.table_host(id,base,count)?,
         "format" => { let s = m.format(base,count)?; intern(mut m.pool,s.clone()) },
         "upper" | "lower" | "byte" | "char" | "len" | "sub" | "reverse" | "rep" | "find" | "match" => m.string_host(id,base,count)?,
@@ -67,7 +67,7 @@ fn VM.host(mut m: VM, id: u64, base: u64, count: u64) -> V fails { Fault } {
             if m.js { .Nil } else { .Results(0) }
         },
         "select" if count > 0 => {
-            if a is .Text(k) && m.pool.ids.keys_view()[k].starts_with("#") { return .Num((count-1).to_i64()) }
+            if a is .Text(k) && m.pool.text(k).starts_with("#") { return .Num((count-1).to_i64()) }
             let index = number(a)?
             let n = if index < 0 { count.to_i64()+index } else { index }
             if n <= 0 { fail Fault { message: "select index out of range" } }
@@ -75,11 +75,11 @@ fn VM.host(mut m: VM, id: u64, base: u64, count: u64) -> V fails { Fault } {
         },
         "tonumber" if b != .Nil => {
             let .Text(i) = a else { fail Fault { message: "string expected" } }
-            radix_integer(m.pool.ids.keys_view()[i],m.lua_integer(b)?)?
+            radix_integer(m.pool.text(i),m.lua_integer(b)?)?
         },
         "tonumber" if count > 0 => {
             if numeric(a) { return a }
-            if a is .Text(i) { return numeric_text(m.pool.ids.keys_view()[i]) }
+            if a is .Text(i) { return numeric_text(m.pool.text(i)) }
             .Nil
         },
         "setmetatable" if count >= 2 => m.set_meta(a,b)?,
@@ -202,15 +202,16 @@ fn VM.format(m: VM, base: u64, count: u64) -> str fails { Fault } {
     let i: u64 = 0
     let start = i
     let arg: u64 = 1
-    while i < m.pool.ids.keys_view()[id].len() {
-        if m.pool.ids.keys_view()[id].byte(i) == 37 {
-            out.push(m.pool.ids.keys_view()[id][start..i])
+    while i < m.pool.text(id).len() {
+        if m.pool.text(id).byte(i) == 37 {
+            out.push(m.pool.text(id)[start..i])
             i += 1
-            if i >= m.pool.ids.keys_view()[id].len() || arg >= count { fail Fault { message: "invalid format" } }
-            let kind = m.pool.ids.keys_view()[id].byte(i)
+            if i >= m.pool.text(id).len() || arg >= count { fail Fault { message: "invalid format" } }
+            let kind = m.pool.text(id).byte(i)
             let value = m.stack[base+arg]
             match kind {
                 100 | 115 => out.push(render(m.pool,value)),
+                112 => pointer_text(mut out,value),
                 120 => append_hex(mut out,m.lua_integer(value)?.to_u64()),
                 _ => fail Fault { message: "unsupported format" }
             }
@@ -219,7 +220,7 @@ fn VM.format(m: VM, base: u64, count: u64) -> str fails { Fault } {
         }
         i += 1
     }
-    out.push(m.pool.ids.keys_view()[id][start..i])
+    out.push(m.pool.text(id)[start..i])
     out
 }
 
@@ -235,8 +236,8 @@ fn VM.read_chunk(mut m: VM,mut p: Program,reader: V) -> u64 needs { Native, std.
         let part = call_value(mut m,mut p,0)?
         if part == .Nil { break }
         let id = m.string_id(part)?
-        if m.pool.ids.keys_view()[id].is_empty() { break }
-        source.push(m.pool.ids.keys_view()[id])
+        if m.pool.text(id).is_empty() { break }
+        source.push(m.pool.text(id))
     }
     let .Text(id) = intern(mut m.pool,source) else { assert false; return 0 }
     id
@@ -260,11 +261,11 @@ fn VM.loaded(mut m: VM,mut p: Program,base: u64,count: u64) -> V needs { Native,
             return m.load_error(end,message)
         }
         if result is .Ok(key) { id = key }
-    } else { id = m.string_id(source)? }
+    } else { id = m.string_id(source)? & TEXT_MASK }
     if count >= 3 && m.stack[base+2] != .Nil {
         let mode = m.string_id(m.stack[base+2])?
-        if !m.pool.ids.keys_view()[mode].contains("t") {
-            let message = intern(mut m.pool,"attempt to load a text chunk (mode is '${m.pool.ids.keys_view()[mode]}')")
+        if !m.pool.text(mode).contains("t") {
+            let message = intern(mut m.pool,"attempt to load a text chunk (mode is '${m.pool.text(mode)}')")
             return m.load_error(end,message)
         }
     }
@@ -284,7 +285,7 @@ fn VM.loaded(mut m: VM,mut p: Program,base: u64,count: u64) -> V needs { Native,
 
 fn VM.require_library(m: VM,key: V) -> V fails { Fault } {
     let .Text(id) = key else { fail Fault { message: "module name expected" } }
-    let name = m.pool.ids.keys_view()[id]
+    let name = m.pool.text(id)
     if builtin_slot(name,false) is .Some(binding) {
         let value = m.frames[0].locals[binding.0]
         if value is .Obj(_) { return value }
@@ -325,4 +326,20 @@ fn append_hex(mut out: str,value: u64) {
     if value >= 16 { append_hex(mut out,value >> 4) }
     let i = value & 15
     out.push(digits[i..i+1])
+}
+
+// Stable guest handles keep the host's address space private. Separate
+// namespaces prevent collisions between equally numbered VM stores.
+fn pointer_text(mut out: str,v: V) {
+    let id = match v {
+        .Text(i) => { out.push("0x1"); i },
+        .Obj(i) => { out.push("0x2"); i },
+        .Closure(body,parent) => { out.push("0x3"); (body.to_u64() << 32) | parent.to_u64() },
+        .Host(i) => { out.push("0x4"); i },
+        .Matcher(i) => { out.push("0x5"); i },
+        .Identity(a,b) => { out.push("0x6"); (a.to_u64() << 32) | b.to_u64() },
+        .NativeCell(a,b) => { out.push("0x7"); (a.to_u64() << 32) | b.to_u64() },
+        _ => { out.push("(null)"); return }
+    }
+    append_hex(mut out,id)
 }

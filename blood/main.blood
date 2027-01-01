@@ -58,7 +58,7 @@ fn heap_limit(text: str) -> f64 fails { Fault } {
 // and payload, excluding map capacity, buckets and allocator overhead.
 fn Pool.text_bytes(p: Pool) -> u64 {
     let total = p.ids.len()*std.mem.size_of<str>()
-    for i in 0..p.ids.len() { total += p.ids.keys_view()[i].len() }
+    for i in 0..p.ids.len() { total += p.text(i).len() }
     total
 }
 

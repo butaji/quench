@@ -25,7 +25,7 @@ fn VM.binary(mut m: VM,mut p: Program,op: Binary,a: V,b: V)
     -> V needs { Native, std.Unsafe } fails { Fault } {
     if m.js || (numeric(a) && numeric(b)) { return calculate(mut m.pool,m.js,op,a,b)? }
     if op is .Eq | .Ne && (a == b || !(a is .Obj(_)) || !(b is .Obj(_))) {
-        return .Bool((a == b) == (op == .Eq))
+        return calculate(mut m.pool,false,op,a,b)?
     }
     if op is .Gt | .Ge { return m.binary(mut p,if op == .Gt { .Lt } else { .Le },b,a)? }
     if op is .Lt | .Le && a is .Text(_) && b is .Text(_) {
@@ -39,8 +39,8 @@ fn VM.binary(mut m: VM,mut p: Program,op: Binary,a: V,b: V)
     if method == .Nil { method = m.metamethod(b,name) }
     if method != .Nil { return m.invoke_operator(mut p,method,op,a,b)? }
     if op is .Add | .Sub | .Mul | .Mod | .Div | .FloorDiv | .Pow {
-        let x = if a is .Text(i) { numeric_text(m.pool.ids.keys_view()[i]) } else { a }
-        let y = if b is .Text(i) { numeric_text(m.pool.ids.keys_view()[i]) } else { b }
+        let x = if a is .Text(i) { numeric_text(m.pool.text(i)) } else { a }
+        let y = if b is .Text(i) { numeric_text(m.pool.text(i)) } else { b }
         return calculate(mut m.pool,false,op,x,y)?
     }
     calculate(mut m.pool,false,op,a,b)?
@@ -71,7 +71,7 @@ fn VM.unary(mut m: VM,mut p: Program,op: Op) needs { Native, std.Unsafe } fails 
         .Len => V.Num(m.raw_length(value)?.to_i64()),
         .Complement => V.Num(number(value)? ^ -1),
         .Negate => {
-            let v = if value is .Text(i) { numeric_text(m.pool.ids.keys_view()[i]) } else { value }
+            let v = if value is .Text(i) { numeric_text(m.pool.text(i)) } else { value }
             if v is .Num(n) { V.Num(integer_op(.Sub,0,n)) } else { real(-as_float(v)?) }
         },
         _ => { assert false; return }

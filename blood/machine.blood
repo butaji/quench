@@ -78,6 +78,7 @@ fn Table.backing(t: Table) -> u64 {
 }
 struct Frame { body: u32 = 0, snapshot: u64 = 0, renewable: bool = false, exposed: bool = false, dynamic: bool = false, base: u64 = 0, count: u64 = 0, active: bool = true, parent: u64, locals: Vec<V> }
 struct VM {
+    string_generation: u64 = 0,
     joins: Map<Upvalue,Address> = Map.new<Upvalue,Address>(),
     protected_depth: u64 = 0,
     utf_subject: V = .Nil, utf_bytes: std.bytes.Bytes = std.bytes.Bytes.new(),
@@ -111,21 +112,21 @@ fn VM.get(m: VM, obj: V, key: V) -> V fails { Fault } {
     if key is .Float(_) && (try number(key)) is .Ok(index) { return m.get(obj,.Num(index))? }
     if obj is .Text(s) && key is .Text(k) {
         if !m.js { return m.string_method(k)? }
-        if m.js && m.pool.ids.keys_view()[k] == "length" { return .Num(utf16_length(m.pool.ids.keys_view()[s])) }
+        if m.js && m.pool.text(k) == "length" { return .Num(utf16_length(m.pool.text(s))) }
         if m.js && m.string_proto is .Obj(p) && m.field(p,key) is .Some(method) { return method }
         return .Host(k)
     }
     if m.js && numeric(obj) && key is .Text(k) {
-        return match m.pool.ids.keys_view()[k] { "toString" | "toPrecision" | "toFixed" => .Host(k), _ => .Nil }
+        return match m.pool.text(k) { "toString" | "toPrecision" | "toFixed" => .Host(k), _ => .Nil }
     }
     let i = object(obj)?
-    if m.heap.kind(i) is .Regex(_,_) && key is .Text(k) && m.pool.ids.keys_view()[k] == "exec" { return .Host(k) }
+    if m.heap.kind(i) is .Regex(_,_) && key is .Text(k) && m.pool.text(k) == "exec" { return .Host(k) }
     if m.heap.kind(i) is .Array(extent,_) {
         if key is .Num(n) && n >= 0 && n.to_u64() < m.length(i) { return m.element(i,n.to_u64()) }
-        if key is .Text(k) && m.pool.ids.keys_view()[k] == "length" { return .Num(std.num.max(extent,m.length(i)).to_i64()) }
-        if key is .Text(k) && (m.pool.ids.keys_view()[k] == "push" || m.pool.ids.keys_view()[k] == "pop") { return .Host(k) }
+        if key is .Text(k) && m.pool.text(k) == "length" { return .Num(std.num.max(extent,m.length(i)).to_i64()) }
+        if key is .Text(k) && (m.pool.text(k) == "push" || m.pool.text(k) == "pop") { return .Host(k) }
     }
-    if m.js && m.heap.kind(i).callable().is_some() && key is .Text(k) && (m.pool.ids.keys_view()[k] == "call" || m.pool.ids.keys_view()[k] == "apply") { return .Host(k) }
+    if m.js && m.heap.kind(i).callable().is_some() && key is .Text(k) && (m.pool.text(k) == "call" || m.pool.text(k) == "apply") { return .Host(k) }
     m.inherited(i,key,false)?
 }
 
@@ -340,21 +341,21 @@ fn invoke_raw(mut m: VM, mut p: Program, count: u64) -> V needs { Native, std.Un
         if result is .Ok(v) { value = v }
         if !p.bodies[id].captures { m.vacant.push(frame) }
     } else if callee is .Host(id) {
-        if !m.js && m.pool.ids.keys_view()[id] == "upvalueid" { return m.debug_cell(p,base+1,count,false)? }
-        if !m.js && m.pool.ids.keys_view()[id] == "upvaluejoin" { return m.debug_cell(p,base+1,count,true)? }
-        if !m.js && m.pool.ids.keys_view()[id] == "gsub" { return lua_gsub(mut m,mut p,base+1,count)? }
-        if !m.js && m.pool.ids.keys_view()[id] == "load" && count >= 1 { return m.loaded(mut p,base+1,count)? }
-        if !m.js && m.pool.ids.keys_view()[id] == "xpcall" { return extended_call(mut m,mut p,base,count)? }
-        if !m.js && m.pool.ids.keys_view()[id] == "pcall" && count > 0 { return protected_call(mut m,mut p,base,count)? }
-        if m.js && count == 3 && m.pool.ids.keys_view()[id] == "apply" {
+        if !m.js && m.pool.text(id) == "upvalueid" { return m.debug_cell(p,base+1,count,false)? }
+        if !m.js && m.pool.text(id) == "upvaluejoin" { return m.debug_cell(p,base+1,count,true)? }
+        if !m.js && m.pool.text(id) == "gsub" { return lua_gsub(mut m,mut p,base+1,count)? }
+        if !m.js && m.pool.text(id) == "load" && count >= 1 { return m.loaded(mut p,base+1,count)? }
+        if !m.js && m.pool.text(id) == "xpcall" { return extended_call(mut m,mut p,base,count)? }
+        if !m.js && m.pool.text(id) == "pcall" && count > 0 { return protected_call(mut m,mut p,base,count)? }
+        if m.js && count == 3 && m.pool.text(id) == "apply" {
             let args = object(m.pop())?
             let size = m.length(args)
             for j in 0..size { let arg = m.element(args,j); m.stack.push(arg) }
             value = call_value(mut m,mut p,size+1)?
-        } else if m.js && count > 1 && m.pool.ids.keys_view()[id] == "call" {
+        } else if m.js && count > 1 && m.pool.text(id) == "call" {
             value = call_value(mut m,mut p,count-1)?
         } else {
-        if m.js && count > 1 && m.pool.ids.keys_view()[id] == "log" { coerce_arg(mut m,mut p,base+2)? }
+        if m.js && count > 1 && m.pool.text(id) == "log" { coerce_arg(mut m,mut p,base+2)? }
         value = m.host(id,base+1,count)?
         }
     }
@@ -392,7 +393,7 @@ fn VM.js_step(mut m: VM, op: Op) fails { Fault } {
     match op {
         .SetKeep => { let v = m.pop(); let k = m.pop(); let t = m.pop(); m.set(t,k,v)?; m.stack.push(v) },
         .Global(id) => {
-            let .Some(v) = m.globals.lookup(id) else { fail Fault { message: "unbound ${m.pool.ids.keys_view()[id]}" } }
+            let .Some(v) = m.globals.lookup(id) else { fail Fault { message: "unbound ${m.pool.text(id)}" } }
             m.stack.push(v)
         },
         .Publish(id) => { let v = m.pop(); m.globals.insert(id,v) },
