@@ -1281,6 +1281,13 @@
       (and JS (= g js-number)) (join-any! p)
       (and JS (= g js-raise)) (do (join-value! (fact-place OPEN THROWN) x) (join-any! p))
       (and JS (= g js-result)) (do (if (not (and (known x) (= (lo x) 0))) (join-value! p x)) (join-value! p (argument t i 1)))
+      (and JS (or (= g lua-mod) (= g js-int-mod))
+           (let (b (argument t i 1))
+             (and (known b) (int? (val (lo b))) (> (int-of (val (lo b))) 0)
+                  (or (= g js-int-mod)
+                      (and (not (formed x)) (range x AT-HAND -1) (>= (int48 (val (lo x))) 0))
+                      (and (formed x) (= (made-b x) int-word) (>= (lo (made-a x)) 0))))))
+        (let (n (int-of (val (lo (argument t i 1))))) (join! p (int (int-word 0)) (int (int-word (- n 1))) PLAIN-VALUE))
     (case g
       lua-index (let (k (key-in (argument t i 1)) owner (property-owner (seen-what x) k)) (do (told-apart (seen-what (argument t i 1))) (row-asks (int pc) owner k) (join-under! p owner k) (if (and (not (never-nil? owner k)) (not (and (= k ELEMENT) (in-list? owner (argument t i 1)))) (or (some? p) (some? (fact-of-both OPEN GIVES)))) (join! p 0 0 NIL))))
       (lua-set-index lua-field) (let (owner (property-owner (seen-what x) 0) k (key-in (argument t i 1)) v (argument t i 2))
