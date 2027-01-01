@@ -21,6 +21,7 @@ Use a separate `--out` per experiment to retain results.
 | carry, 64 multiply and carry steps | Crypto | unsigned 16-bit limbs, bounded carry and product |
 | orbit, up to 50 escape steps | Mandelbrot | an early exit can observe the counter |
 | [pairs](pairs.md), 120 squared distances | NBody, Bounce, RayTrace | disjoint triples, invariant outer point, triangular bounds |
+| [scalar-impulse](scalar-impulse.md), 8 ring edges and 16 velocity writes | NBody | loop-carried velocity, aliased wraparound pair, fixed body fields |
 | [ray-ball](ray-ball.md), sphere and plane hit distances | RayTrace | temporary vector lifetime, fixed field slots, direct intersection arithmetic |
 | [ray-nearest](ray-nearest.md), scalar sphere and plane tests with closest-hit selection | RayTrace | mixed hit formulas, miss filtering, loop-carried minimum |
 | search, one first-column choice | Queens, Permute | one more occupied column bounds recursive depth |

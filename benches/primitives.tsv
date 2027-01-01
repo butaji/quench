@@ -1,4 +1,5 @@
 name	folder	steps	step	benches
+scalar-impulse	here	8	one directed scalar impulse on an aliased body pair	NBody
 sieve	here	11000	one field marked or asked	Sieve
 swap-recursion	here	8660	one call with its swaps	Permute
 board-search	here	876	one place asked	Queens
