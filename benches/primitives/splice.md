@@ -50,7 +50,7 @@ the code counts fell from 200.58 to 193.58 instructions per step in AOT,
 387.66 to 380.66 in default, and 1,294.83 to 1,287.83 in no-JIT. C stayed at
 35.38. Its checksum matched in all modes, the full test suite passed, and the
 system images stayed at 585,728 / 2,027,520 / 2,068,480 bytes for qx, quench,
-and quench-js. The same one-word copy preserves padding for left strings of
+and quench for JavaScript. The same one-word copy preserves padding for left strings of
 length one through eight.
 
 Paired `benches/run.py --language js splice` diagnostics measured C/AOT/default/

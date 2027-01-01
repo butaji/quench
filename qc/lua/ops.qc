@@ -5,56 +5,56 @@
 (def A-ADD 0) (def A-SUB 1) (def A-MUL 2) (def A-MOD 3) (def A-IDIV 4) (def A-DIV 5) (def A-POW 6)
 (def A-BAND 7) (def A-BOR 8) (def A-BXOR 9) (def A-SHL 10) (def A-SHR 11) (def A-UNM 12) (def A-BNOT 13)
 (def (ints? (a val) (b val)) (and (int? a) (int? b)))
-(rare (js-add-str (a val) (b val)) val (if (js?) (str-join (js-text a 0) (js-text b 0)) (val 0)))
-(rare (js-times-float a b) val (if (js?) (num-val (f* (float a) (float b))) (val 0)))
-(rare (js-mod-other (a val) (b val)) val (if (js?) (num-val (rest-of (as-float a) (as-float b))) (val 0)))
+(rare (js-add-str (a val) (b val)) val (if JS (str-join (js-text a 0) (js-text b 0)) (val 0)))
+(rare (js-times-float a b) val (if JS (num-val (f* (float a) (float b))) (val 0)))
+(rare (js-mod-other (a val) (b val)) val (if JS (num-val (rest-of (as-float a) (as-float b))) (val 0)))
 (ahead (js-mixed op (a val) (b val)) val (let (x (as-fraction a) y (as-fraction b)) (num-val (case op 0 (f+ x y) 1 (f* x y) (f- x y)))))
 (ahead (js-add-other (a val) (b val)) val (if (and (str? a) (str? b)) (str-join a b) (or (str? a) (str? b)) (js-add-str a b) (js-mixed 0 a b)))
 ;; Where nobody can see the form of a and b, one question answers for both: what is no float gives no number (NaN), and so does the result.
 (def (unseen? (a val) (b val)) (if (form-asked OF-FORMLESS a) 1 (form-asked OF-FORMLESS b) (float? a) 0))
 ;; In JavaScript a whole number and the same fraction are one value. So where a fraction is usual the sum is one on all ways, and no way joins that has another form.
-(def (fraction? (a val) (b val)) (and (js?) (= (facts-say F-FRACTION a b) 1)))
+(def (fraction? (a val) (b val)) (and JS (= (facts-say F-FRACTION a b) 1)))
 (def (in-fractions k (a val) (b val)) val (num-val (num-op k (as-fraction a) (as-fraction b))))
 ;; `small?` is no question for a form: code made while the program runs keeps the way for whole numbers too, as both are the same value.
 (def (as-fraction (v val)) num (if (float? v) (num-of v) (small? v) (float (int48 v)) (as-float v)))
 (def (text? (v val)) (if (float? v) 0 (small? v) 0 (str? v)))
 (def (lua-add (a val) (b val)) val
   (if (fraction? a b) (if (or (text? a) (text? b)) (js-add-str a b) (in-fractions A-ADD a b))
-    (or (not (js?)) (ints? a b)) (arithmetic A-ADD a b)
+    (or (not JS) (ints? a b)) (arithmetic A-ADD a b)
     (unseen? a b) (let (x (f+ (num-of a) (num-of b))) (if (f<= x x) (num-val x) (js-add-other a b)))
     (and (float? a) (float? b)) (num-val (num-op A-ADD (num-of a) (num-of b)))
     (and (str? a) (str? b)) (str-join a b)
     (js-add-other a b)))
 (def (lua-sub (a val) (b val)) val
   (if (fraction? a b) (in-fractions A-SUB a b)
-    (and (js?) (not (ints? a b)))
+    (and JS (not (ints? a b)))
       (if (unseen? a b) (let (x (f- (num-of a) (num-of b))) (if (f<= x x) (num-val x) (js-mixed 2 a b)))
         (and (float? a) (float? b)) (num-val (num-op A-SUB (num-of a) (num-of b))) (js-mixed 2 a b))
     (arithmetic A-SUB a b)))
 (def (lua-mul (a val) (b val)) val (times 1 a b))
-(rare (times-seldom (a val) (b val)) val (if (and (js?) (ints? a b)) (js-times 1 (int-of a) (int-of b)) (js-mixed 1 a b)))
+(rare (times-seldom (a val) (b val)) val (if (and JS (ints? a b)) (js-times 1 (int-of a) (int-of b)) (js-mixed 1 a b)))
 (def (times signed (a val) (b val)) val
   (if (fraction? a b) (in-fractions A-MUL a b)
     ;; Of numbers that nothing is known of, short whole ones are told by one test; all others than fractions are seldom, as is nought.
-    (and (js?) (unseen? a b))
+    (and JS (unseen? a b))
       (let (i (int48 a) j (int48 b) r (* i j))
         (if (and (u< (| (+ i HALF-WORD) (+ j HALF-WORD)) (* 2 HALF-WORD)) (small? (int-word r)) (or (not signed) (!= r 0))) (int-word r)
           (let (x (f* (num-of a) (num-of b))) (if (f<= x x) (num-val x) (times-seldom a b)))))
-    (and (js?) (ints? a b)) (js-times signed (int-of a) (int-of b))
-    (and (js?) (float? a) (float? b)) (num-val (num-op A-MUL (num-of a) (num-of b)))
-    (js?) (js-mixed 1 a b)
+    (and JS (ints? a b)) (js-times signed (int-of a) (int-of b))
+    (and JS (float? a) (float? b)) (num-val (num-op A-MUL (num-of a) (num-of b)))
+    JS (js-mixed 1 a b)
     (arithmetic A-MUL a b)))
 (def (lua-div (a val) (b val)) val
-  (if (and (not (js?)) (unseen? a b))
+  (if (and (not JS) (unseen? a b))
       (let (x (f/ (num-of a) (num-of b)))
         (if (f<= x x) (num-val x) (ints? a b) (num-val (f/ (float (int-of a)) (float (int-of b)))) (arith A-DIV a b)))
-    (or (js?) (and (float? a) (float? b))) (num-val (f/ (as-float a) (as-float b)))
+    (or JS (and (float? a) (float? b))) (num-val (f/ (as-float a) (as-float b)))
     (ints? a b) (num-val (f/ (float (int-of a)) (float (int-of b))))
     (arith A-DIV a b)))
 (def (lua-mod (a val) (b val)) val
-  (if (and (ints? a b) (> (int-of b) 0) (or (not (js?)) (>= (int-of a) 0)))
+  (if (and (ints? a b) (> (int-of b) 0) (or (not JS) (>= (int-of a) 0)))
     (int-val (mod-of (int-of a) (int-of b)))
-    (js?) (js-mod-other a b)
+    JS (js-mod-other a b)
     (arith A-MOD a b)))
 (def (lua-pow (a val) (b val)) val (arith A-POW a b))
 (def (lua-idiv (a val) (b val)) val
@@ -81,7 +81,7 @@
     (if (= (facts-say F-META (val -1) v) 0) (table? v) (bare? v)) (int-val (count-known v))
     (len-other v)))
 ;; truth: 0 or not
-(def (lua-truth (v val)) (if (= v 0) 0 (= v FALSE) 0 (js?) (js-truth v) 1))
+(def (lua-truth (v val)) (if (= v 0) 0 (= v FALSE) 0 JS (js-truth v) 1))
 (closed (plain-add-if (c val) (k val) (x val)) val (if (lua-truth c) (lua-add x k) x))
 (def (lua-add-if (c val) (k val) (x val)) val
   (if (int? x)
@@ -108,7 +108,7 @@
     (plain-eq? b) 0
     (and (str? b) (str? a)) (str-same a b)
     (not (and (table? b) (table? a))) (raw-equal a b)
-    (and (not (js?)) (facts-say F-EQ-OR-META a a)) (and (not (and (plain-meta? a) (plain-meta? b))) (tables-equal a b))
+    (and (not JS) (facts-say F-EQ-OR-META a a)) (and (not (and (plain-meta? a) (plain-meta? b))) (tables-equal a b))
     0))
 (def (lua-ne (a val) (b val)) (lua-flip (lua-eq a b)))
 ;; It has no metatable, or one that only says where to look on.
@@ -118,7 +118,7 @@
 (def (lua-lt (a val) (b val)) (if (ints? a b) (< (int-of a) (int-of b)) (and (float? a) (float? b)) (f< (num-of a) (num-of b)) (less a b "__lt")))
 (def (lua-le (a val) (b val)) (if (ints? a b) (<= (int-of a) (int-of b)) (and (float? a) (float? b)) (f<= (num-of a) (num-of b)) (less a b "__le")))
 ;; tables, functions, cells
-(def (or-missed (t val) (k val) (v val)) val (if (or v (= (facts-say F-META (val -1) t) 0) (and (js?) (= (facts-say F-HAS-INDEX k t) 0))) v (index-missed t k)))
+(def (or-missed (t val) (k val) (v val)) val (if (or v (= (facts-say F-META (val -1) t) 0) (and JS (= (facts-say F-HAS-INDEX k t) 0))) v (index-missed t k)))
 (ahead (index-non-int (t val) (k val)) val
   (if (= (facts-say F-EXACT k k) 1)
     (let (w (whole-of k)) (or-missed t w (integer-get t w)))
@@ -148,7 +148,7 @@
 (def (lua-index (t val) (k val)) val (index-from t k (pointer 0)))
 (def (index-from (t val) (k val) pc) val
   (if (not (table? t))
-    (if (and (js?) (str? t) (= k (js-length))) (int-word (str-len t))
+    (if (and JS (str? t) (= k (js-length))) (int-word (str-len t))
       (let (one (if (!= t 0) (facts-say F-STR-METHOD k t) -1)) (if (!= one -1) (val one) (beyond-index t k))))
     (let (known (facts-say F-PLACE k t))
       (if (!= known -1) (index-known t k known)
@@ -172,9 +172,9 @@
 (def (met-there site at) (let (w (load8 site at)) (if (= w NOTHING-MET) 0 w)))
 ;; In JavaScript a function keeps what is stored on it in a table of its own. A site that has met one has this bit in what it remembers, and looks there.
 (def OF-FUNCTION 2)
-(def (owner-of (t val)) val (if (and (js?) (function-object? t)) (let (h (loadv t 16)) (if (= h 0) t h)) t))
-(def (met-word met) (if (js?) (& met (- -1 OF-FUNCTION)) met))
-(def (met-as (t val) (o val)) (if (and (js?) (!= o t)) OF-FUNCTION 0))
+(def (owner-of (t val)) val (if (and JS (function-object? t)) (let (h (loadv t 16)) (if (= h 0) t h)) t))
+(def (met-word met) (if JS (& met (- -1 OF-FUNCTION)) met))
+(def (met-as (t val) (o val)) (if (and JS (!= o t)) OF-FUNCTION 0))
 (def (site-layout site) (met-word (& (met-there site 8) LOW-48)))
 ;; Record the offset from the table or the outside block. Shape facts use the logical slot.
 (def (site-prefix word) (if (>= word 0) (>> INSIDE 3) 0))
@@ -214,7 +214,7 @@
 (def (lua-index-at (t val) site) val
   (let (word (load8 site 8))
     (if (not (and (object-word? t) (= (load8 t 8) word)))
-        (if (and (js?) (& word OF-FUNCTION)) (index-on-function t site (met-word word))
+        (if (and JS (& word OF-FUNCTION)) (index-on-function t site (met-word word))
           (= (facts-say F-TURN t t) -1) (do (seldom t) (from-class t site 0)) (index-behind t site))
       (>= word 0) (slot-met t (int (known-as K-TABLE t)) site)
       (do (seldom word) (= (load1 t 0) K-TABLE)) (slot-met t (int (known-as K-SLOTS (loadv t FIRST-SLOT))) site)
@@ -232,7 +232,7 @@
 (def (nil-met! site) (store1 site 20 (| (load1 site 20) NIL-MET)))
 (def (unusual! site) (store1 site 20 (| (load1 site 20) UNUSUAL)))
 (def (index-of-meta (m val)) val
-  (if (or (js?) (= m 0)) m (= (meta-word m) (load8 INDEX-ONLY 0)) (loadv m FIRST-SLOT) (index-in m)))
+  (if (or JS (= m 0)) m (= (meta-word m) (load8 INDEX-ONLY 0)) (loadv m FIRST-SLOT) (index-in m)))
 (rare (index-in (m val)) val
   (let (k (loadv ROOTS R-INDEX) l (meta-layout m))
     (if (key-at? l k INDEX-HOME)
@@ -244,7 +244,7 @@
 (def (lua-index-inherited (t val) site) val
   (if (and (= (load8 site 24) MET-TEXTS) (!= (facts-say F-TURN t t) -1))
     (if (meets-text? t site) (class-slot t site) (index-learnt t site))
-    (from-class t site (and (js?) (= (facts-say F-ALL-KINDS (val site) t) 1)))))
+    (from-class t site (and JS (= (facts-say F-ALL-KINDS (val site) t) 1)))))
 ;; As many kinds have been met as sites are made for, and they take turns: their order says nothing any more, and one more look costs less than changing it.
 ;; Kinds that came one after the other, as while objects grow, take no turns: there the code made for the first leaves, and knows what it reads.
 (def (all-kinds? site n) (if (= n KINDS) 1 (following-site site) (all-kinds? (following-site site) (+ n 1)) 0))
@@ -259,8 +259,8 @@
 ;; MORE: whether the sites behind are asked before what learns.
 (def (from-class (t val) site more) val
   (if (and (matched-base t (load8 site 24)) (= (class-in t) (load2 site 18)) (stands?)) (class-slot t site)
-      (and (js?) (!= (load8 site 24) NOTHING-MET) (& (load8 site 24) OF-FUNCTION) (behind-function? t site) (stands?)) (class-slot t site)
-      (and (js?) more) (from-more t site)
+      (and JS (!= (load8 site 24) NOTHING-MET) (& (load8 site 24) OF-FUNCTION) (behind-function? t site) (stands?)) (class-slot t site)
+      (and JS more) (from-more t site)
     (index-learnt t site)))
 (def (behind-function? (t val) site) (let (o (owner-of t)) (and (matched-base o (met-word (load8 site 24))) (= (class-in o) (load2 site 18)))))
 (rare (index-behind (t val) site) val (lua-index-inherited t site))
@@ -269,10 +269,10 @@
   (let (c (load2 site 46)) (or (and c (= c (class-in t)) (stands?)) (bare-table? t))))
 ;; What the class has under the name of a slot that holds nothing yet is learnt too: a new object has all slots that those before it got in the end.
 (rare (nameless (t val) site) val
-  (if (and (js?) (= (load8 site 24) (load8 site 8)) (= (load2 site 18) (class-in t)) (stands?)) (loadv (load8 site 32) 0) (nameless-learnt t site)))
+  (if (and JS (= (load8 site 24) (load8 site 8)) (= (load2 site 18) (class-in t)) (stands?)) (loadv (load8 site 32) 0) (nameless-learnt t site)))
 (closed (nameless-learnt (t val) site) val
   (let (k (loadv site 0) v (do (nil-met! site) (index-missed t k)))
-    (do (if (and (= v 0) (more-learnt? site)) (behind-learnt t site k 0 0)) (if (and (js?) (!= v 0) (more-learnt? site)) (behind-learnt t site k 1 0)) v)))
+    (do (if (and (= v 0) (more-learnt? site)) (behind-learnt t site k 0 0)) (if (and JS (!= v 0) (more-learnt? site)) (behind-learnt t site k 1 0)) v)))
 (def (more-learnt? site) (let (n (load1 site 20)) (and (< (& n (- UNUSUAL 1)) LEARNS) (do (store1 site 20 (+ n 1)) 1))))
 (def (counted! site) (if (not (load8 site 40)) (do (store8 site 40 (+ (load8 SITES 0) 1)) (store8 SITES 0 site))))
 ;; Looks for name k in the classes behind t. Each of them is counted on from now on, up to the one that has it. ABSENT says that t's layout has no such name.
@@ -287,10 +287,10 @@
             (if (or (= own NO-CLASS) (not (relied own))) 0
               (let (p (name-place h k) v (if p (loadv (slot-at h p) 0) (val 0)))
                 (if (= v 0) (go h (class-wanted h) (+ i 1))
-                  (and absent (or (js?) (function-object? v)))
+                  (and absent (or JS (function-object? v)))
                     (cell-learnt t site first (cell-for first k v) as))))))))))
 ;; What texts have in common, or functions.
-(def (met-kind (t val)) (if (str? t) MET-TEXTS (and (js?) (function-object? t)) MET-FUNCTIONS 0))
+(def (met-kind (t val)) (if (str? t) MET-TEXTS (and JS (function-object? t)) MET-FUNCTIONS 0))
 (closed (common-learnt met site (k val) (v val))
   (let (h (index-of-meta (loadv ROOTS (if (= met MET-TEXTS) R-STRINGS R-FUNCTION-PROTO))) own (if (and (load8 CLASSED 0) (table? h)) (class-made h 80) NO-CLASS))
     (if (or (= own NO-CLASS) (not (function-object? v)) (not (relied own)) (not (more-learnt? site))) 0
@@ -326,7 +326,7 @@
 (rare (index-learnt (t val) site) val
   (if (meets-text? t site) (loadv (load8 site 32) 0)
     ;; Nothing to learn: the length of a text lies in it.
-    (and (js?) (str? t) (= (loadv site 0) (js-length))) (int-word (str-len t))
+    (and JS (str? t) (= (loadv site 0) (js-length))) (int-word (str-len t))
     (let (o (owner-of t) w (if (object-word? o) (| (load8 o 8) (met-as t o)) 0))
       (rec go (s site)
         (let (v (if (= (load8 s 8) w) (loadv (site-slot (site-base o w) s) 0) (val 0)))
@@ -354,7 +354,7 @@
     ;; Who finds a cell that is there has it for the next of that kind, however much the site has learnt.
     ;; One whose class wasn't known until now may be what the site remembers: then it has learnt nothing.
     (if (and cell (or (>= (& (load1 site 20) (- UNUSUAL 1)) LEARNS) (and (= cell (load8 site 32)) (matched-base o (met-word (load8 site 24))))))
-      (do (if (and (js?) (not (own? (layout-of o)))) (cell-learnt o site (class-in o) cell (met-as t o))) (loadv cell 0)) (index-looked-up t site))))
+      (do (if (and JS (not (own? (layout-of o)))) (cell-learnt o site (class-in o) cell (met-as t o))) (loadv cell 0)) (index-looked-up t site))))
 (closed (index-looked-up (t val) site) val
   (let (k (loadv site 0) v (lua-index t k) o (owner-of t))
     (do
@@ -372,7 +372,7 @@
 (def (at-hand (v val)) val
   (if (= (facts-say F-UNWRITTEN v v) 1) (let (n (int-of v)) (if (small? (int-word n)) v (boxed-int n))) v))
 (def (no-newindex? (m val))
-  (or (js?) (= m 0) (= (meta-word m) (load8 INDEX-ONLY 0)) (not (perhaps-in? (meta-layout m) (loadv ROOTS R-NEWINDEX)))))
+  (or JS (= m 0) (= (meta-word m) (load8 INDEX-ONLY 0)) (not (perhaps-in? (meta-layout m) (loadv ROOTS R-NEWINDEX)))))
 (def (lua-set-at (t val) site (w val)) val
   (let (v (at-hand w) base (matched-base t (load8 site 8)))
     (do (if base
@@ -383,7 +383,7 @@
                   (store8 p 0 v)
                   (set-learnt t site v)))
               (set-learnt t site v)))
-          (and (js?) (& (load8 site 8) OF-FUNCTION)) (set-on-function t site v)
+          (and JS (& (load8 site 8) OF-FUNCTION)) (set-on-function t site v)
           (and (!= (facts-say F-TURN t t) -1) (following-site site)) (set-second t (following-site site) site v)
           (set-learnt t site v))
         v)))
@@ -435,13 +435,13 @@
 ;; The low word counts list elements, the high word reserves named slots.
 ;; Allocate the list last so it can grow in place until the next allocation.
 (def (lua-table (layout val) (many val)) val
-  (if (and (js?) (= (tag-of many) T-MANY)) (let (t (table-with layout)) (do (store8 t 16 (val (address many))) t))
+  (if (and JS (= (tag-of many) T-MANY)) (let (t (table-with layout)) (do (store8 t 16 (val (address many))) t))
     (and (= (facts-say F-ROUND (val B-REGION) (val 0)) 1) (& (int many) IN-REGION)) (table-in-region layout (^ (int many) IN-REGION))
     ;; the usual one: all is known of it but the layout. An object of JS whose names are known gets no room for more.
-    (or (= (int many) 0) (and (js?) (!= (keys-count layout) 0) (= (& (int many) 0xffffffff) 0))) (table-with layout)
+    (or (= (int many) 0) (and JS (!= (keys-count layout) 0) (= (& (int many) 0xffffffff) 0))) (table-with layout)
     (table-with-both HEAP layout (int many))))
 (def (table-with-both at (layout val) many) val
-  (let (n (& many 0xffffffff) layout (told F-SETTLED layout layout) t (table-expecting at layout (if (and (js?) (!= (keys-count layout) 0)) 0 (>> many 32))))
+  (let (n (& many 0xffffffff) layout (told F-SETTLED layout layout) t (table-expecting at layout (if (and JS (!= (keys-count layout) 0)) 0 (>> many 32))))
     (if (and n (not (room-behind layout))) (store8 t 16 (new-list-at at n))) t))
 (ahead (table-in-region (layout val) many) val (table-with-both REGION layout many))
 (rare (set-other (t val) (k val) (w val))
@@ -452,7 +452,7 @@
     (and (base-0-list? t known) (u< (int-of k) (list-count-known t list)))
     (at-set list (+ (int-of k) 1) w)
     (set-in t k w list (list-count-known t list) (= (facts-say F-META (val -1) t) 0))))
-(def (in-its-form (t val) (k val) (w val)) val (if (and (js?) (= (facts-say F-ONE-FORM k t) 1) (!= w 0)) (num-val (as-fraction w)) w))
+(def (in-its-form (t val) (k val) (w val)) val (if (and JS (= (facts-say F-ONE-FORM k t) 1) (!= w 0)) (num-val (as-fraction w)) w))
 (def (lua-set-index (t val) (k val) (v val)) val
   (let (known (facts-say F-PLACE k t) w (in-its-form t k v))
     (do (if (not (table? t)) (set-other t k w)
@@ -476,7 +476,7 @@
 (def (lua-closure f ups) val
   (let (listed (& (fn-notes (fn f)) LISTED) kind (if listed K-LISTED K-FN) bytes (up-word ups)
         c (allocate-as kind (header kind 2 bytes) bytes bytes))
-    (do (store8 c 8 f) (if (js?) (store8 c 16 0)) c)))
+    (do (store8 c 8 f) (if JS (store8 c 16 0)) c)))
 (def (make-closure f listed ups) val
   (let (c (allocate (if listed K-LISTED K-FN) 2 (+ 16 (<< ups 3)) 16)) (do (store8 c 8 f) c)))
 ;; lists: none or several values as one word
@@ -497,7 +497,7 @@
 (def (takes-words? (f val)) (or (= (kind-of f) K-FN) (!= (facts-say F-VERSION (val 1) (val 0)) -1)))
 ;; calls with 0 and 1 arguments: only the first result, and behind it all of them. Those with more go on in the same order in rules.qc.
 ;; What a function gives where one value is asked for. In JavaScript it never gives more or less.
-(def (one-given (x val)) val (if (js?) x (lua-first x)))
+(def (one-given (x val)) val (if JS x (lua-first x)))
 (kin (lua-one-0 (f val)) val (if (takes-words? f) (one-given (enters f 0 0 0 0 0 0)) (one-other-0 f)))
 (kin (lua-call-0 (f val)) val (if (takes-words? f) (enters f 0 0 0 0 0 0) (= f 0) (no-function f) (listed-0 f)))
 (kin (lua-one-1 (f val) (a val)) val

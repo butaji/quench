@@ -57,7 +57,7 @@ if rebuild target/qx $seed qc/qx qc/mix qc/print qc/core; then
     rm -f target/qx-mac-arm64 target/qx-linux-x86-64 target/qx-linux-arm64 target/qx-mac-x86-64
 fi
 if rebuild target/quench target/qx qc; then
-    system_build target/qx --costs target/lua.trace "lua/$host.qc" target/quench.new
+    system_build target/qx --costs target/lua.trace "quench/$host.qc" target/quench.new
     finish target/quench.new quench
     mv target/quench.new target/quench
 fi

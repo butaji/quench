@@ -32,7 +32,7 @@ def build(language):
     if not qx.exists() or qx.stat().st_mtime < max(sources[f] for f in ("core", "mix", "print", "qx", "rt", "on")):
         subprocess.run([root / "target/qx", "qx/main.qc", qx], cwd=root, check=True)
     if not (out / name).exists() or (out / name).stat().st_mtime < max(qx.stat().st_mtime, *sources.values()):
-        subprocess.run([qx, "lua/linux.qc", out / name], cwd=root, check=True)
+        subprocess.run([qx, "quench/linux.qc", out / name], cwd=root, check=True)
 
 
 def counted(command, rounds, file):

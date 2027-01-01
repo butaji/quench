@@ -1,4 +1,4 @@
-;; qx FILE OUT builds QC sources under qc/ or invokes the adjacent Quench for Lua.
+;; qx FILE OUT builds QC sources under qc/ or hands a program in another language to the Quench beside it.
 ;; qx --target PLATFORM FILE OUT builds for any supported platform (shorthands: quench, qx).
 (use "core/read.qc")
 (use "mix/mix.qc")
@@ -19,20 +19,18 @@
       (gives-between f (fn-lo x) (fn-hi x)))
     (store8 OWN-AT 0 mark)))
 (def (text-eq a b) (let (n (load8 a 0)) (and (= n (load8 b 0)) (same (+ a 8) (+ b 8) n))))
-(def (target-id t)
-  (if (or (text-eq t "mac-arm64") (text-eq t "darwin-arm64") (text-eq t "mac")) 1
-    (or (text-eq t "linux-x86-64") (text-eq t "linux-x86_64") (text-eq t "linux")) 2
-    (or (text-eq t "linux-arm64") (text-eq t "linux-aarch64")) 3
-    (or (text-eq t "mac-x86-64") (text-eq t "darwin-x86_64") (text-eq t "mac-x86_64") (text-eq t "mac-x86")) 4
-    0))
-(def (target-driver tid)
+(def TARGETS "1mac-arm64\01darwin-arm64\01mac\02linux-x86-64\02linux-x86_64\02linux\03linux-arm64\03linux-aarch64\04mac-x86-64\04darwin-x86_64\04mac-x86_64\04mac-x86\0\0")
+(rare (target-id t)
+  (rec go (p (+ TARGETS 8))
+    (if (= (load1 p 0) 0) 0 (command? (+ p 1) t) (- (load1 p 0) '0') (go (rec end (p p) (if (load1 p 0) (end (+ p 1)) (+ p 1)))))))
+(rare (target-driver tid)
   (case tid 1 "qx/mac.qc" 2 "qx/main.qc" 3 "qx/linux-arm64.qc" "qx/mac-x86.qc"))
-(def (target-lua tid)
-  (case tid 1 "lua/mac.qc" 2 "lua/linux.qc" 3 "lua/linux-arm64.qc" "lua/mac-x86.qc"))
+(def (target-quench tid)
+  (case tid 1 "quench/mac.qc" 2 "quench/linux.qc" 3 "quench/linux-arm64.qc" "quench/mac-x86.qc"))
 (def (target-qx-bin tid)
   (case tid 1 "qx-mac-arm64\0" 2 "qx-linux-x86-64\0" 3 "qx-linux-arm64\0" "qx-mac-x86-64\0"))
 (def (resolve-source name tid)
-  (if (text-eq name "quench") (target-lua tid)
+  (if (text-eq name "quench") (target-quench tid)
     (text-eq name "qx") (target-driver tid)
     name))
 (def (cstr-of t)
@@ -80,7 +78,7 @@
         (if (= tid 0) (wrong "unknown target (use mac-arm64, linux-x86-64, linux-arm64, or mac-x86-64)"))
         (build-for (text (load8 sp 8)) tid (resolve-source (text (load8 sp 32)) tid) (load8 sp 40)))
       (let (n (load8 a1 0))
-        (if (and (> n 4) (= (load4 (+ a1 n) 4) 0x61756c2e))
+        (if (not (and (> n 3) (command? (+ a1 n 5) ".qc")))
           (let (bin (path-beside (text (load8 sp 8)) "quench\0") args (fresh 40))
             (if (load8 COST-FD 0) (wrong "measure quench aot directly\n"))
             (store8 args 0 bin) (store8 args 8 (+ "aot\0" 8))
@@ -173,6 +171,7 @@
   (let (m (read name) w (word (+ "open-rows" 8) 9))
     (do (if best (kinds-told))
         (store8 OPEN-ROWS-FN 0 (if (= (what w) 1) (meaning w) 0))
+        (store8 OTHER-MAIN 0 (load8 BEGINS-OTHER 0)) (store8 TWO 0 (load8 PARTED 0))
         (store8 WRITE-SUMMARY-FN 0 (if best write-summary-of 0))
         (if best (narrow-call-params m))
         (finished (text out-name) (load8 ROOMS 0) m (if best mixed-and-printed print) (take 0) 0 0 0) 0)))

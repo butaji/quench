@@ -1609,7 +1609,7 @@
       (let (r (row-at (fn-rows f) i) op (row-op r)
             v (if (= op 0) (load8 (+ (fn-constants f) (* 8 (pool-place r))) 0) (and (= op 24) (fixed (row-a r)) (fixed (row-b r))) (+ (constant-of (row-a r)) (constant-of (row-b r))) 0)
             k (- v (fn FIRST-OWN)))
-        (if (u< k (* FN (- (made) FIRST-OWN))) (needs b 0 TO-VALUE (+ FIRST-OWN (/ k FN)))
+        (if (u< k (* FN (- (made) FIRST-OWN))) (let (g (+ FIRST-OWN (/ k FN)) to (fn g)) (if (or (fn-count to) (fn-code to)) (needs b 0 TO-VALUE g)))   ; the place where records begin names nobody
           (and (u< (- v FIRST-OWN) (- limit FIRST-OWN)) (if source (and (fn-rows (fn v)) (not (fn-facts (fn v)))) (or (& (fn-notes (fn v)) VALUE) (entry-only? (fn v)))) (or (load1 (reg-at (row-d r)) 23) (& (fn-notes (fn v)) FAMILY))) (needs b 0 TO-VALUE v))
         (go (+ i 1))))))
 

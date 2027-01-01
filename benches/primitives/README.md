@@ -70,7 +70,7 @@ A guest trace omits functions that QX has already compiled. Get their
 bodies from the build trace, using the same source revision and target.
 
 ```sh
-target/qx --blocks target/lua.blocks lua/mac.qc target/lua-probe
+target/qx --blocks target/lua.blocks quench/mac.qc target/lua-probe
 python3 bench/kernels.py --blocks target/lua.blocks --mc /opt/homebrew/opt/llvm/bin/llvm-mc text-in byte-at-or-end
 ```
 

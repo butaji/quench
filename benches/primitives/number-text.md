@@ -16,7 +16,7 @@ Reproduce the comparison from the repository root with Node 26 or another Node r
 g++ -O3 -ffp-contract=off -fwrapv benches/primitives/number-text.cpp -o /tmp/number-text
 
 diff <(/tmp/number-text strings) <(node -e 'globalThis.scriptArgs=[null,process.argv[1]];require("./benches/primitives/number-text.js")' strings)
-diff <(/tmp/number-text strings) <(target/quench-js --no-jit benches/primitives/number-text.js strings)
+diff <(/tmp/number-text strings) <(target/quench --no-jit benches/primitives/number-text.js strings)
 ```
 
 ## Linux timing

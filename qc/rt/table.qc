@@ -67,7 +67,7 @@
     (if (= cm 0) 0
       (> cm 0) (store8 (+ (int t) cm -8) 0 m)
       (and (compact? t) (= (of-number t 8) OWN-META)) (store8 (meta-slot t) 0 m)
-      (= (inside t) INSIDE) (do (if (and (not (js?)) (or (= (load1 t 1) 0) (not (surely-harmless? m)))) (meta-changes t m)) (store8 t 24 m) (if (< (load1 t 1) NUMBERS) (store1 t 1 (= m 0))) (if (!= (facts-say F-TURN t m) 0) (class-given t m))) 0)))
+      (= (inside t) INSIDE) (do (if (and (not JS) (or (= (load1 t 1) 0) (not (surely-harmless? m)))) (meta-changes t m)) (store8 t 24 m) (if (< (load1 t 1) NUMBERS) (store1 t 1 (= m 0))) (if (!= (facts-say F-TURN t m) 0) (class-given t m))) 0)))
 (def BEYOND (<< 1 31))     ; with the identity
 (def KEYS-AHEAD (<< 1 30))
 ;; WATCHED: a table whose metatable has __newindex. Its list counts nothing, so whoever writes an element that isn't known to be there finds that out
@@ -96,7 +96,7 @@
 (closed (list-made (t val))
   (if (= (list-of t) (loadv ROOTS R-EMPTY-ARRAY)) (give-list t)
     (= (list-of t) (loadv ROOTS R-HARMLESS-ARRAY)) (do (give-list t) (store4 (list-of t) 12 HARMLESS))
-    (and (js?) (shared? (list-of t))) (do (unshare-list t (list-of t)) 0) 0))
+    (and JS (shared? (list-of t))) (do (unshare-list t (list-of t)) 0) 0))
 (rare (unshare-list (t val) (list val)) val
   (let (n (load4 list 8) r (new-list-at (grows-in t) n))
     (do (store4 r 8 n)
@@ -246,7 +246,10 @@
 (def (val-shape (v val)) (if (= v 0) 8 (float? v) 1 (small? v) 2 (table? v) 4 ANY-SHAPE))
 (closed (wide-enough (l val) shapes) val
   (let (old (load8 l 72) all (| old shapes))
-    (if (= all old) l (>= old 0) (do (store8 l 72 all) l)
+    (if (= all old) l
+      (>= old 0)
+        (let (n (keys-count l) mask (if (and (> n 0) (<= n SHAPED) (= (load8 l 88) 0)) (- (<< 1 (shape-at (+ n 1))) 1) 0))
+          (store8 l 72 (if (and mask (= (& all mask) mask)) -1 all)) l)
       (loadv l 96) (wide-enough (loadv l 96) shapes)
       (let (r (layout-twin l)) (do (store8 r 72 (& all (- LOWEST 1))) (store8 l 96 r) r)))))
 ;; one with the same keys in the same places
@@ -270,7 +273,12 @@
 ;; a layout with the first n keys of l and room for more
 ;; A layout that comes from l asks for shapes if l does: all come from the empty one, and who wants them says it there. What stood in the tables made so far isn't known.
 (def (shapes-on) (store8 (loadv ROOTS R-EMPTY) 72 NO-SHAPES))
-(def (shapes-from (l val)) (let (s (load8 l 72)) (if (= s -1) (if (= (load8 (loadv ROOTS R-EMPTY) 72) -1) -1 (- LOWEST 1)) (& s (- LOWEST 1)))))
+(def (shapes-from (l val))
+  (let (s (load8 l 72))
+    (if (= s -1)
+      (if (= (load8 (loadv ROOTS R-EMPTY) 72) -1) -1
+        (| NO-SHAPES (- (<< 1 (shape-at (+ (min (keys-count l) SHAPED) 1))) 1)))
+      (& s (- LOWEST 1)))))
 (closed (layout-copy (l val) n room own) val
   (let (r (new-layout n room own) from (keys-of l))
     (store4 r 20 (load4 l 20))   ; the same lies behind the slots of its table
@@ -297,9 +305,9 @@
     (do (store4 r 8 count) (store4 r 12 p) (key-put r p k) (store8 r 56 (loadv l 48)) (store8 l 48 r) (store8 r 80 (load8 l 80)) (store8 r 88 (load8 l 88)) r)))
 
 ;; Tagged integers 1 through count are consecutive. All other keys fall outside the unsigned range.
-(def (list-base) (- 1 (js?)))
-(def (list-index (k val)) (if (int? k) (- (int-of k) (list-base)) -1))
-(def (list-key i) val (int-word (+ i (list-base))))
+(def LIST-BASE (- 1 JS))
+(def (list-index (k val)) (if (int? k) (- (int-of k) LIST-BASE) -1))
+(def (list-key i) val (int-word (+ i LIST-BASE)))
 (def (integer-get (t val) (k val)) val
   (let (i (list-index k) list (list-of t)) (if (u< i (load4 list 8)) (at list (+ i 1)) (beside t i))))
 ;; Field slots are interior pointers. Read or update before any allocation can move the table.
@@ -330,7 +338,7 @@
         (if v v
           (let (l (layout-of t))
             (if (not (own? l)) v
-              (let (k (int-word (+ i (list-base))) p (place-for l k (scrambled (int k)) 0)) (if (< p 0) (val 0) (nth-slot t p))))))))))
+              (let (k (int-word (+ i LIST-BASE)) p (place-for l k (scrambled (int k)) 0)) (if (< p 0) (val 0) (nth-slot t p))))))))))
 (rare (hash-slot (t val) (k val))
   (let (i (place-of (layout-of t) k))
     (if (< i 0) 0 (slot-at t (+ i 1)))))
@@ -339,7 +347,7 @@
 (def (set-in (t val) (k val) (v val) (list val) n raw)
   (let (i (list-index k))
     (if (u< i n)
-      (let (list (if (and (js?) (facts-say F-SHARED (val 0) t) (shared? list)) (unshare-list t list) list))
+      (let (list (if (and JS (facts-say F-SHARED (val 0) t) (shared? list)) (unshare-list t list) list))
         (do (at-set list (+ i 1) v) (if (!= v 0) 0 (do (seldom v) (if (and (= i (- n 1)) (= (told 12 (val 0) t) (val 0))) (list-ends list i) 0)))))
       raw (list-grows t i k v list n)
       (grows-or-asks t i k v list n))))
@@ -351,8 +359,8 @@
 ;; An array that has been told its size, or that fills up in front of its end, stays as long as it is.
 (late (grows-or-asks (t val) i (k val) (v val) (list val) n)
   (let (i (rarely i))
-    (do (if (at-end? i list n v) (at-end t list i v) (js?) (list-beyond t i k v) (set-beyond t i k v))
-        (if (js?) (let (known (facts-say F-PLACE (js-length) t) p (if (> known 0) known (home-place t (js-length))) n (if (as-number? known) (number-at t known) p (loadv (slot-at t p) 0) (val 0))) (if (and (small? n) (u< i (int48 n))) 0 (js-longer t i))) 0))))
+    (do (if (at-end? i list n v) (at-end t list i v) JS (list-beyond t i k v) (set-beyond t i k v))
+        (if JS (let (known (facts-say F-PLACE (js-length) t) p (if (> known 0) known (home-place t (js-length))) n (if (as-number? known) (number-at t known) p (loadv (slot-at t p) 0) (val 0))) (if (and (small? n) (u< i (int48 n))) 0 (js-longer t i))) 0))))
 (def (at-end (t val) (list val) n (v val)) (if (roomy? list (+ n 1)) (list-end-in list n v) (list-push t v)))
 (def (list-end-in (list val) n (v val)) (do (at-set list (+ n 1) v) (store4 list 8 (+ n 1)) 0))
 (rare (list-beyond (t val) i (k val) (v val))
@@ -361,7 +369,7 @@
         (list-push t v)
       (and (or (u< i room) (and (!= v 0) (u< i (+ (if (beyond? list) room n) MOST-GAP)))) (not (and (own? (layout-of t)) (>= (place-of (layout-of t) k) 0))))
         (let (list (if (>= i room) (let (l (block-grown K-ARRAY t list (+ 1 (capacity (+ i 1) FIRST-ROOM)))) (list-set t l) l) list))
-          (if (and (not (js?)) (!= v 0) (not (keys-ahead? list)) (not (list-says? t WATCHED)) (= i (+ n 1)))
+          (if (and (not JS) (!= v 0) (not (keys-ahead? list)) (not (list-says? t WATCHED)) (= i (+ n 1)))
             (store4 list 8 (+ i 1))
             (if (not (keys-ahead? list)) (goes-beyond t 1)))
           (at-set list (+ i 1) v) 0)
@@ -380,7 +388,7 @@
       (grow-object b had (- bytes had)) b
       (let (r (allocate-wide kind (grows-in t) (if (= kind K-ARRAY) 2 1) bytes (size-of b)))
         (copy8-wide (+ (int r) 8) (+ (int b) 8) (block-room b))
-        (if (and (js?) (= kind K-ARRAY) (shared? b)) (store4 r 12 (& (load4 r 12) (^ SHARED -1))))
+        (if (and JS (= kind K-ARRAY) (shared? b)) (store4 r 12 (& (load4 r 12) (^ SHARED -1))))
         r))))
 (def FIRST-ROOM 2)
 (grows (list-push (t val) (v val))
@@ -438,12 +446,12 @@
         (let (p (slot-place t slot))
           (if (and (load8 l 88) (fixed? l p)) (no-longer-fixed t p v))
           (if (= (load8 l 72) -1) (store8 slot 0 v) (put-slot t p v)) 0))
-      (and (= v 0) (not (js?))) 0
+      (and (= v 0) (not JS)) 0
       (if (own? l) (map-add t k v)
         (listed-too? l) (do (map-again t) (map-add t k v))
         (let (r (if (str? k) (layout-with l k) (val 0)))
           (if (= r 0) (do (own-layout t) (map-add t k v))
-            (let (r (layout-behind l r)) (do (slots-for t (keys-count r)) (layout-set t r) (put-slot t (+ (added-at r) 1) v) (if (and (js?) (class-in t)) (class-grows t (keys-count l) r) 0)))))))))
+            (let (r (layout-behind l r)) (do (slots-for t (keys-count r)) (layout-set t r) (put-slot t (+ (added-at r) 1) v) (if (and JS (class-in t)) (class-grows t (keys-count l) r) 0)))))))))
 ;; The first spill needs only n slots. Subsequent growth doubles the block.
 (closed (slots-for (t val) n)
   (let (word (layout-word t) out (out-in word)

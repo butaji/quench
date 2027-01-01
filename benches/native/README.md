@@ -38,7 +38,7 @@ as startup:
 
 ```sh
 benches/native/make-v8-richards-repeat /tmp/v8v7 /tmp/richards-repeat.js
-target/quench-js aot /tmp/richards-repeat.js /tmp/richards-qx-repeat
+target/quench aot /tmp/richards-repeat.js /tmp/richards-qx-repeat
 python3 benches/native/measure-richards-body.py \
   /tmp/richards-qx-repeat /tmp/richards-dynamic /tmp/richards-static \
   --count 100 --runs 15
