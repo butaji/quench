@@ -1542,17 +1542,13 @@
     (if (not (or (formed x) (known x))) (do (note! ASTRAY (+ x 1)) (note! (+ (load8 g 8) 48) 2)))
     (walk (load8 g 8) (load8 g 32) (load8 g 40) (load8 g 48))
     (store8 LOOPS 0 loops) (store8 GOAL 0 goal) (store8 LIMIT 0 limit)))
-;; What a function gives on two ways. A whole number in a word is a number too, where the other way gives one that may be a fraction.
-(def (given-too a la ha b lb hb)
-  (if (and (number-form? a) (whole-words? b lb hb)) (what-both a SOME-FORM) (and (number-form? b) (whole-words? a la ha)) (what-both SOME-FORM b) (what-both a b)))
-(def (whole-words? s l h) (or (= s K-INT) (and (= s PLAIN-VALUE) (>= l (- -1 BELOW-TAG)) (<= h -1))))
 (def (deliver g x)
   (if (load8 g 0) (note! HELD (load8 g 24)))   ; the frames of those who are left are gone
   (case (load8 g 0)
     JOIN (do (note! (load8 g 16) (+ x 1)) (arrive (load8 g 8)))
     EACH-ON (do (note! (load8 g 16) (+ x 1)) (goes-ahead g x))
     (TEST APART CARRIED) (do (if (= (load8 g 0) CARRIED) (note! (load8 g 64) (+ x 1))) (ask g (if (load8 g 80) (make 36 (written-as x INT) (int-const (- (load8 g 80) 1))) (made-by-form? x) (int-const 1) (tested x)) 0))
-    (let (w (written-as x VAL)) (do (put 8 0 w 0) (learn! RESULT-WHAT (given-too (load8 RESULT-WHAT 0) (load8 RESULT-LO 0) (load8 RESULT-HI 0) (seen-what x) (lo x) (hi x))) (learn! RESULT-LO (min (load8 RESULT-LO 0) (lo w))) (learn! RESULT-HI (max (load8 RESULT-HI 0) (hi w))))))
+    (let (w (written-as x VAL)) (do (put 8 0 w 0) (learn! RESULT-WHAT (what-both (load8 RESULT-WHAT 0) (seen-what x))) (learn! RESULT-LO (min (load8 RESULT-LO 0) (lo w))) (learn! RESULT-HI (max (load8 RESULT-HI 0) (hi w))))))
   0)
 (def (ask g x turned)
   (if (answer-of x) (answer g (!= (> (answer-of x) 0) turned))
