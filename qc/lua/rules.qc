@@ -1,6 +1,9 @@
 ;; LUA'S RULES: what stands behind its operations. This, ops.qc and the library are the only places that know them.
 ;; calls with 2 .. 6 arguments and with a list of them, right behind those of ops.qc: a call's number is that of lua-call-0 + 2 * arguments
 ;; Is F a function of the program that is known here, of KIND? Then it is opened with its list, and what becomes of each value is seen.
+;; Functions of the library that take all values as a list, and have a way of their own for those that stand there: 1 find, 2 max, 3 min, 0 any other.
+(def (library-known n) (if JS (case n js-max 2 js-min 3 0) (case n lib-find 1 lib-max 2 lib-min 3 0)))
+(def (extreme-of (f val)) (and (= (kind-of f) K-LISTED) (> (facts-say F-CALLEE (val (number-of f)) (val 3)) 1)))
 (def (known-here? (f val) kind) (and (= (kind-of f) kind) (= (facts-say F-CALLEE f (val 7)) 1)))
 (def (opened-with-list n (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val (one-given (enters f (given-list n a b c d e g) 0 0 0 0 0)))
 ;; Where the length of what a push gets stands. Nobody else may ask: no fact was kept for him.
@@ -10,14 +13,15 @@
     (if (takes-words? f) (one-given (enters f a b 0 0 0 0))
       (and (not JS) (= k K-LISTED) (= (number-of f) lib-assert)) (if (lua-truth a) a (fail b))
       (and JS (= k K-LISTED) (= (number-of f) js-push) (table? a) (or (> (length-at a) 0) (= (facts-say F-CALLEE f (val 8)) 1))) (if (> (length-at a) 0) (push-at a b (length-at a)) (js-push-any a b))
+      (and (not JS) (extreme-of f)) (lib-extreme f a b)
       (known-here? f K-LISTED) (opened-with-list 2 f a b 0 0 0 0) (one-other-2 f a b))))
 ;; What a function gives in JavaScript is one value in any case. Only statements call so, and take none: there a match makes no array.
 (kin (lua-call-2 (f val) (a val) (b val)) val
   (if (and JS (= (facts-say F-CALLEE f (val 6)) 1)) (statement-2 f a b)
     (and JS (= (kind-of f) K-FN) (= (number-of f) js-re-exec)) (js-re-test f a b)
     JS (lua-one-2 f a b)
-    (takes-words? f) (enters f a b 0 0 0 0) (= f 0) (no-function f) (listed-2 f a b)))
-(kin (lua-one-3 (f val) (a val) (b val) (c val)) val (if (takes-words? f) (if (and (not JS) (= (facts-say F-CALLEE (val (number-of f)) (val 3)) 1)) (lib-find-first a b c (val 0)) (one-given (enters f a b c 0 0 0))) (known-here? f K-LISTED) (opened-with-list 3 f a b c 0 0 0) (one-other-3 f a b c)))
+    (takes-words? f) (enters f a b 0 0 0 0) (extreme-of f) (lib-extreme f a b) (= f 0) (no-function f) (listed-2 f a b)))
+(kin (lua-one-3 (f val) (a val) (b val) (c val)) val (if (takes-words? f) (if (and (not JS) (= (facts-say F-CALLEE (val (number-of f)) (val 3)) 1)) (lib-find-first a b c (val 0)) (one-given (enters f a b c 0 0 0))) (and JS (extreme-of f)) (js-extreme f b c) (known-here? f K-LISTED) (opened-with-list 3 f a b c 0 0 0) (one-other-3 f a b c)))
 (kin (lua-call-3 (f val) (a val) (b val) (c val)) val
   (if JS (lua-one-3 f a b c) (if (takes-words? f) (enters f a b c 0 0 0) (= f 0) (no-function f) (listed-3 f a b c))))
 (kin (lua-one-4 (f val) (a val) (b val) (c val) (d val)) val (if (takes-words? f) (if (and (not JS) (= (facts-say F-CALLEE (val (number-of f)) (val 3)) 1)) (lib-find-first a b c d) (one-given (enters f a b c d 0 0))) (known-here? f K-LISTED) (opened-with-list 4 f a b c d 0 0) (one-other-4 f a b c d)))

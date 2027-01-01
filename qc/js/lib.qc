@@ -13,7 +13,9 @@
 (closed (js-first-of (l val) up) val
   (rec go (i 1 m (num-val (if up (fneg (num F-INF)) (num F-INF))))
     (if (>= i (list-count l)) m
-      (let (v (js-number (list-at l i))) (go (+ i 1) (if (if up (lua-lt m v) (lua-lt v m)) v (and (float? v) (not (f= (num-of v) (num-of v)))) v m))))))
+      (go (+ i 1) (js-further m (js-number (list-at l i)) up)))))
+(def (js-further (m val) (v val) up) val (if (and (float? v) (not (f= (num-of v) (num-of v)))) v (further m v up)))
+(late (js-extreme (f val) (a val) (b val)) val (js-further (js-number a) (js-number b) (= (number-of f) js-max)))
 (closed (js-max (f val) (l val)) val (js-first-of l 1))
 (closed (js-min (f val) (l val)) val (js-first-of l 0))
 (closed (js-log (f val) (l val)) val (lib-print f (lua-rest l 1)))

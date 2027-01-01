@@ -11,10 +11,13 @@
   (if (int? x) x (boxed? x) x
     (let (y (num-val (upwards (if (float? x) (num-of x) (need-number 1 "ceil" x)))) w (whole-of y)) (if (= w 0) y w))))
 (def (upwards (x num)) num (fneg (floor (fneg x))))
+(def (further (m val) (v val) most) val (if (if most (lua-lt m v) (lua-lt v m)) v m))
+(late (lib-extreme (f val) (a val) (b val)) val
+  (let (most (= (number-of f) lib-max) name (if most "max" "min")) (further (number-needed 1 name a) (number-needed 2 name b) most)))
 ;; the first of all that no other one goes before, or that goes before no other one
 (closed (furthest (l val) name most) val
   (rec go (i 1 m (number-needed 1 name (has-given l 0 name)))
-    (if (< i (list-count l)) (let (v (number-needed (+ i 1) name (list-at l i))) (go (+ i 1) (if (if most (lua-lt m v) (lua-lt v m)) v m))) m)))
+    (if (< i (list-count l)) (let (v (number-needed (+ i 1) name (list-at l i))) (go (+ i 1) (further m v most))) m)))
 (closed (lib-max (f val) (l val)) val (furthest l "max" 1))
 (closed (lib-min (f val) (l val)) val (furthest l "min" 0))
 ;; x = n * pi/2 + r, pi/2 in two parts; then the series of the sine or cosine of r, |r| < pi/4

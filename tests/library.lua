@@ -233,3 +233,13 @@ do
   end
   assert(math.mininteger.."" == "-9223372036854775808" and math.maxinteger.."" == "9223372036854775807" and -0 .."" == "0")
 end
+-- The larger and the smaller of two have a way of their own.
+do
+  local max,min=math.max,math.min
+  local function of(f,a,b) return f(a,b) end
+  for i=1,3 do
+    assert(math.type(math.max(2,2.0))=="integer" and math.type(math.min(2.0,2))=="float" and math.max("10",9)==10 and max(1,0/0)==1 and min(0/0,1)~=min(0/0,1))
+    assert(of(max,i,2.5)==(i>2 and 3 or 2.5) and of(min,i,2.5)==(i>2 and 2.5 or i) and select("#",math.max(1,i))==1 and max(1,5,3)==5)
+    print(pcall(math.max,1,nil)) print(pcall(function() return math.min({},i) end))
+  end
+end
