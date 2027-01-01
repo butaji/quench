@@ -64,7 +64,7 @@ def gate_ratio_text(row):
         return "—"
     ratio = float(row["actual"])
     if status in ("miss", "partial-miss"):
-        marker = "*" if status == "partial-miss" else ""
+        marker = r"\*" if status == "partial-miss" else ""
         return f"**{ratio:.3f}×**{marker}"
     marker = "†" if status == "partial-pass" else ""
     return f"{ratio:.3f}×{marker}"
@@ -311,7 +311,7 @@ def render(gate_rows, evidence):
         if not workloads:
             continue
         columns = [f"{mode} {metric}" for mode in raw_modes for metric in raw_metrics]
-        lines += [f"### {title} per-workload gate cost ratios", "",
+        lines += ["", f"### {title} per-workload gate cost ratios", "",
                   "| Workload | " + " | ".join(columns) + " |",
                   "| --- | " + " | ".join("---:" for _ in columns) + " |"]
         for work in workloads:

@@ -27,15 +27,15 @@ The Linux Lua 5.5.0 and LuaJIT comparison in [lua/linux.md](lua/linux.md) is an 
 
 Use QuickJS `2026-06-04`, Node `v26.15.1` as the current latest stable release, and Bun `1.5.0`. Node no-JIT runs with `--jitless`. Bun no-JIT uses `BUN_JSC_useJIT=0`; default mode leaves JIT enabled. Bun's machine-code AOT build is `bun build --compile --aot`. The output is a standalone executable containing the Bun runtime, unlike a raw C or C++ executable. Compare execution time and RSS, and report file size separately as a packaged artifact.
 
-The current Linux output and gate results use the shared `f64c2296be` Lua+JavaScript binary. The exact 3,133,440-byte image has SHA256 `0a85344fcb3f87112b9ec4de19b49386182002c8f2c95cb834c6db0040b3e340`. Raw logs and provenance are in [numbers/linux-f64](numbers/linux-f64/); [numbers/linux-d13](numbers/linux-d13/) remains the previous checkpoint. The Lua board uses Lua 5.5.0, LuaJIT 2.1.1737090214 and per-workload C++ references. The JavaScript board uses Node v26.15.1, QuickJS 2026-06-04, Bun 1.5.0 and native C references where available. Each measured startup uses zero work and each full run uses one workload iteration (JavaScript AOT uses `0` and `1`). Richards AOT uses the retained 15-sample override. DeltaBlue keeps a partial native AOT comparison because Bun AOT output verification failed. Missing references are partial or unavailable, never a pass.
+The current Linux output and gate results use the shared `122ffa7e20` Lua+JavaScript binary. The exact 3,162,112-byte image has SHA256 `ebaaca658c4d9fd7fbbe09824f2ce173fea422da43c557bf63623742b9dc9c5a`. Raw logs and provenance are in [numbers/linux-122](numbers/linux-122/); [numbers/linux-f64](numbers/linux-f64/) remains the previous checkpoint. The Lua board uses Lua 5.5.0, LuaJIT 2.1.1737090214 and per-workload C++ references. The JavaScript board uses Node v26.15.1, QuickJS 2026-06-04, Bun 1.5.0 and native C references where available. Each measured startup uses zero work and each full run uses one workload iteration (JavaScript AOT uses `0` and `1`). Richards AOT uses the retained 15-sample override. DeltaBlue keeps a partial native AOT comparison because Bun AOT output verification failed. Missing references are partial or unavailable, never a pass.
 
 ```sh
-python3 bench/linux_gates.py benches/numbers/linux-f64/lua \
-  benches/numbers/linux-f64/lua benches/numbers/linux-f64/js \
-  --baseline f64c2296be \
-  --js-baseline f64c2296be \
-  --js-aot-logs benches/numbers/linux-f64/js-aot \
-  --js-aot-baseline f64c2296be \
+python3 bench/linux_gates.py benches/numbers/linux-122/lua \
+  benches/numbers/linux-122/lua benches/numbers/linux-122/js \
+  --baseline 122ffa7e20 \
+  --js-baseline 122ffa7e20 \
+  --js-aot-logs benches/numbers/linux-122/js-aot \
+  --js-aot-baseline 122ffa7e20 \
   -o benches/numbers/linux-gates.tsv
 ```
 

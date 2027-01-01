@@ -1,0 +1,11 @@
+workload	command-status	note
+richards	1	3-run AOT timing gate misses; 15-run override retained in js-aot/board-richards.log
+splay	1	Output checks passed; measured gate misses remain
+regexp	1	Output checks passed; measured gate misses remain
+navier-stokes	1	Output checks passed; measured gate misses remain
+raytrace	1	Output checks passed; measured gate misses remain
+earley-boyer	1	Output checks passed; measured gate misses remain
+deltablue	1	Bun AOT compatibility verification failed; native-only AOT supplement retained
+crypto	1	Bun no-JIT/default/AOT compatibility verification failed; valid stock refs and candidate-only AOT are separate
+crypto-valid-refs	1	Node/QuickJS/Node comparison retained; no-JIT RSS gate miss
+crypto-candidate-aot	0	Candidate-only AOT output check passed
