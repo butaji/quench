@@ -55,9 +55,9 @@
              (all))
         34 (if k (if (= (< al 0) (< ah 0)) (both (>> al bl) (>> ah bl)) (= (& bl 63) 0) (all) (both 0 (>> -1 bl)))
              (and (>= bl 0) (< bh 64) (>= al 0)) (both (>> al bh) (>> ah bl))
-             (and (> bl 0) (< bh 64)) (both 0 (>> -1 bl)) (all))
+             (and (> bl 0) (< bh 64)) (both 0 (>> -1 bl)) (>= al 0) (both 0 ah) (all))
         35 (if k (both (>>> al bl) (>>> ah bl))
-             (and (>= bl 0) (< bh 64)) (both (>>> al (if (>= al 0) bh bl)) (>>> ah (if (>= ah 0) bl bh))) (all))
+             (and (>= bl 0) (< bh 64)) (both (>>> al (if (>= al 0) bh bl)) (>>> ah (if (>= ah 0) bl bh))) (both (min al 0) (max ah -1)))
         (all)))))
 ;; Bits of signed numbers: the result needs no more of them than the wider one.
 (def (wide al ah bl bh)
