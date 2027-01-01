@@ -3,7 +3,7 @@
 (data (JS-WORDS) "break" "else" "false" "for" "function" "if" "let" "const" "var" "null" "return" "true" "while" "typeof" "new" "try" "catch" "throw" "do"
   "switch" "case" "default" ("in" 7 7 lua-index) ("instanceof" 7 7 js-is) "delete" "void" "continue" "finally"
   ("||" 1 1 ONE-OF) ("&&" 2 2 EACH-OF) ("|" 3 3 lua-bor) ("^" 4 4 lua-bxor) ("&" 5 5 lua-band)
-  ("==" 6 6 lua-eq) ("===" 6 6 lua-eq) ("!=" 6 6 lua-ne) ("!==" 6 6 lua-ne) ("<" 7 7 lua-lt) (">" 7 7 lua-lt) ("<=" 7 7 lua-le) (">=" 7 7 lua-le)
+  ("==" 6 6 js-eq) ("===" 6 6 lua-eq) ("!=" 6 6 js-ne) ("!==" 6 6 lua-ne) ("<" 7 7 lua-lt) (">" 7 7 lua-lt) ("<=" 7 7 lua-le) (">=" 7 7 lua-le)
   ("<<" 8 8 lua-shl) (">>" 8 8 lua-shr) (">>>" 8 8 js-ushr) ("+" 10 10 lua-add) ("-" 10 10 lua-sub) ("*" 11 11 lua-mul) ("/" 11 11 lua-div) ("%" 11 11 lua-mod)
   ("=" 0 WRITES-TO 0) ("+=" 0 WRITES-TO lua-add) ("-=" 0 WRITES-TO lua-sub) ("*=" 0 WRITES-TO lua-mul) ("/=" 0 WRITES-TO lua-div) ("%=" 0 WRITES-TO lua-mod)
   ("&=" 0 WRITES-TO lua-band) ("|=" 0 WRITES-TO lua-bor) ("^=" 0 WRITES-TO lua-bxor) ("<<=" 0 WRITES-TO lua-shl) (">>=" 0 WRITES-TO lua-shr)
