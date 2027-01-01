@@ -127,3 +127,50 @@ builds and Bun. The exact board output for Quench `b499530514` is in
 Callgrind recorded 3,147,641 instructions with the per-pixel barrier and
 3,144,176 in a temporary build without it. The barrier keeps each pixel color
 observable; it added about 0.1% to this measured total.
+
+## Splay reference
+
+splay.cpp follows V8 7.0.276.38's seeded Splay workload. It runs the same
+Jenkins 32-bit random stream, inserts 8,000 nodes, performs 80 insert/remove
+modifications, and leaves 8,000 sorted, unique keys. Each node retains the
+depth-5 payload tree: 63 payload objects with 32 leaf arrays containing
+0..9 and the original “String for key <String(key)> in leaf node” text.
+The shared js-number-string.hpp helper preserves ECMAScript's key text.
+
+The default native build uses a monotonic arena. It keeps dummy splay nodes and
+removed payloads until the process exits, matching the benchmark's GC-visible
+allocation pattern. An opaque root input keeps payload stores observable while
+the timed build performs the original size and sorted-key checks. Use
+POOL=0 to compare standard heap allocation. VERIFY=1 builds a separate slow
+verification binary that checks every payload array and string.
+
+Build and verify the default pool references:
+
+```sh
+benches/native/build-splay /tmp/splay-dynamic
+STATIC=1 benches/native/build-splay /tmp/splay-static
+VERIFY=1 benches/native/build-splay /tmp/splay-verify
+/tmp/splay-dynamic 0
+/tmp/splay-dynamic 1
+/tmp/splay-static 0
+/tmp/splay-static 1
+/tmp/splay-verify 1
+PATH=/tmp/js-runtimes/node/bin:$PATH python3 bench/v8v7.py \
+  --reference aot /tmp/splay-dynamic \
+  --reference aot /tmp/splay-static \
+  --bun-aot /tmp/js-runtimes/bun/package/bin/bun --runs 15 /tmp/v8v7 splay
+```
+
+The pinned f5d4fdc2d0 board passed all native and QX startup/full output
+checks with Node v26.15.1. QX AOT measured 0.157 ms startup, 27.243 ms run,
+and 46,876 KiB peak RSS. Static C++ measured 0.366 ms, 16.630 ms, and
+35,996 KiB. The dynamic C++ reference measured 0.905 ms, 21.481 ms, and
+36,736 KiB. Bun AOT measured 1.604 ms, 22.315 ms, and 47,804 KiB. QX passed
+startup and missed the half-reference runtime target and three-quarter RSS
+target against static C++. The exact 15-run output is in
+[numbers/aot-overrides/board-splay.log](../numbers/aot-overrides/board-splay.log).
+
+In 21 alternating single-run native launches, the pool median was 21.95 ms
+versus 31.24 ms for standard heap allocation. The pool p90 was 31.56 ms and
+the heap p90 was 62.79 ms; both samples had large host-load outliers. The
+board uses the pool reference.
