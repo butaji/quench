@@ -155,9 +155,9 @@ mixed 'rooms exceed their arena' '(room HUGE (<< 1 31)) (def (main sp) 0)'
 mixed 'an address meets a number' '(def (main sp) (load8 (<< (load8 sp 0) 3) 0))'
 mixed 'an address meets a number' '(room AT 8) (def (at) (load8 AT 0)) (def (main sp) (do (store8 AT 0 (own-of sp)) (>> (at) 3))) (def (own-of p) (+ p (load8 p 0)))'
 mixed 'an argument has another type' '(def (word (v val)) (int v)) (def (main sp) (word (load8 sp 0)))'
-printf '(def JS 0) (own "print/%s-live.qc") (use "../tests/jones.qc")\n' "$host" >target/jones.qc
+printf '(def JS 0) (def HEARS 0) (own "print/%s-live.qc") (use "../tests/jones.qc")\n' "$host" >target/jones.qc
 build ../target/jones.qc target/jones
-printf '(def JS 1) (own "print/%s-live.qc") (use "js/syntax.qc") (use "../tests/jones.qc") (use "js/lib.qc")\n' "$host" >target/jones-js.qc
+printf '(def JS 1) (def HEARS 0) (own "print/%s-live.qc") (use "js/syntax.qc") (use "../tests/jones.qc") (use "js/lib.qc")\n' "$host" >target/jones-js.qc
 build ../target/jones-js.qc target/jones-js
 printf '(use "print/%s-live.qc") (use "../tests/check-proofs.qc")\n' "$host" >target/check-proofs.qc
 build ../target/check-proofs.qc target/check-proofs
@@ -198,6 +198,15 @@ done
 target/quench aot tests/args.js target/args-js
 check_output "JS arguments (no JIT)" "2 one" target/quench --no-jit tests/args.js one
 check_output "JS arguments (default)" "3 two" target/quench tests/args.js two three
+# The grammars say a program again in either language, and it does the same.
+printf '(own "print/%s-live.qc") (use "quench/say.qc")\n' "$host" >target/say.qc
+build ../target/say.qc target/say
+expected=$(cat tests/said.txt)
+target/say tests/said.js >target/said.js
+target/say tests/said.js lua >target/said.lua
+target/say target/said.lua js >target/said-again.js
+(echo 'console = {log = print}'; cat target/said.lua) >target/said-run.lua
+for said in tests/said.js target/said.js target/said-run.lua target/said-again.js; do check_output "$said" "$expected" target/quench "$said"; done
 # What is no program is refused, one on each line.
 while IFS= read -r text; do
     printf '%s\n' "$text" > target/refused.js
@@ -228,7 +237,7 @@ if [ "$host" = linux ]; then
     if target/sealed target/quench tests/lua.lua 2>/dev/null; then echo "sealed: the JIT got executable memory" >&2; exit 1; fi
 fi
 # The library, and coroutines: the .txt files are what Lua 5.4.6 printed.
-for name in library threads objects loops chains globals; do
+for name in library threads objects loops chains globals cells; do
     printed=$(cat "tests/$name.txt")
     target/quench aot "tests/$name.lua" "target/$name"
     check_output "$name (no JIT)" "$printed" target/quench --no-jit "tests/$name.lua" x

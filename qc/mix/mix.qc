@@ -782,15 +782,18 @@
 (def (form-taken t x asked)
   (let (e (if (load8 EXAMPLES 0) (example x) NO-EXAMPLE) g (if (= e NO-EXAMPLE) -1 (form-of (const e VAL))))
     (and (not (wish x (if (> g 0) g asked))) (> g 0) (not (let (is (applied (+ g 1) x)) (and is (known (- is 1))))) (let (why (load8 (load8 FORMS 0) 0)) (and (leaves t why 1) (do (formed-or-leaves t why x g) 1))))))
-(def (formed-or-leaves t why x g)
-  (let (is (fresh-register INT) mark (trail) was (load8 UNPARTED 0))
-    (put (+ g 1) is x 0)
-    (let (from (parting is))
-      (place! (row from) (put 3 0 0 0))
-      (goes-away t why)
-      (undo mark)
-      (place! (row (row-place (row from))) (put 4 0 0 0))
-      (being! x (of-form g)) (one-way-on was))))
+(def (formed-or-leaves t why x g) (let (is (fresh-register INT)) (do (put (+ g 1) is x 0) (holds-or-leaves t why is x (of-form g)))))
+;; X is an object of kind K from here on, for its whole life: whoever brings anything else leaves.
+(def (kind-or-leaves t why x k)
+  (do (holds-or-leaves t why (make 38 (make 24 (moved x INT) (int-const -1)) (int-const BELOW-TAG)) x 0)
+      (holds-or-leaves t why (make 36 (make-load 16 x 0) (int-const k)) x k)))
+(rare (holds-or-leaves t why is x what)
+  (let (mark (trail) was (load8 UNPARTED 0) from (parting is))
+    (place! (row from) (put 3 0 0 0))
+    (goes-away t why)
+    (undo mark)
+    (place! (row (row-place (row from))) (put 4 0 0 0))
+    (learn is 1) (if what (being! x what)) (one-way-on was)))
 ;; A call of one of the three: gives the result + 1, or 0.
 (def (form-call t g x)
   (case (if (load8 FORMS 0) (form-part g) 3)
@@ -846,18 +849,20 @@
 ;; stays one, and whoever brings another form goes on in the interpreter from its head.
 (def (leaves-head? l) (and (not (load8 l 216)) (>= (load8 l 0) 0) (leaves (load8 l 8) LOOP-HEAD-ROW 1)))
 (def LOOP-HEAD-ROW -1)
+(def SAME-KIND (<< 1 24))     ; a wish above it: not a form, but an object of that kind
 (def (has-form? x g) (or (formed x) (known x) (= (being x) (of-form g))))
 ;; Afterwards x has form W. If it is known to have another, the wish is over.
 (def (granted-or-left c q l)
   (let (w (load8 q 32) x (now-in c))
-    (if (or (<= w 0) (not (leaves-head? l)) (and (has-form? x w) (plain x w))) 0
+    (if (> w SAME-KIND) (if (load8 q 0) (store8 q 32 -1) (not (object? x)) (kind-or-leaves (load8 l 8) LOOP-HEAD-ROW x (- w SAME-KIND)))
+      (or (<= w 0) (not (leaves-head? l)) (and (has-form? x w) (plain x w))) 0
       (has-form? x w) (store8 q 32 -1)
       (formed-or-leaves (load8 l 8) LOOP-HEAD-ROW x w))
     (if (and (load8 q 0) (> (load8 q 32) 0) (!= (load8 q 40) w) (leaves-head? l)) (believe q w LOWEST HIGHEST))))
 (closed (slot-guessed c q l)
   (if (= (load8 q 0) ASKED-AGAIN) (believed-anew q (now-in c)))
   (granted-or-left c q l)
-  (if (load8 q 0)
+  (if (not (load8 q 0)) (store8 q 16 (being (now-in c)))
     (let (x (now-in c) g (load8 q 40) n (if (> g 0) (plain x g) 0))
       (if (and (> g 0) (not n)) (believe q -1 LOWEST HIGHEST))
       (let (y (if n (- n 1) (written-as x VAL)) j (fresh-register (if n (plain-kind g) VAL)))
@@ -875,7 +880,10 @@
   (let (x (now-in c) e (- (load8 q 8) 1) broken (load8 l 48))
     (store8 l 48 (| broken 1))
     (if (not (load8 q 0))
-          (if (or (= x e) (= (+ x 1) (load8 q 8))) (store8 l 48 broken)
+          (if (or (= x e) (= (+ x 1) (load8 q 8)))
+              ;; What each round asks of a value that stays, the loop asks once in front.
+              (if (and (= (load8 q 32) 0) (= (load8 q 16) 0) (u< (- (being x) 1) 255) (leaves-head? l)) (store8 q 32 (+ SAME-KIND (being x)))
+                (store8 l 48 broken))
             (let (g (let (g (form-of x)) (if (> g 0) g (form-of e))) n (if (> g 0) (plain x g) 0) m (if (> g 0) (plain e g) 0))
               (store8 q 0 1) (slot-what q e) (slot-what q x)
               (if (and n m) (do (believe q g (lo (- m 1)) (hi (- m 1))) (wider q g (- n 1)))
@@ -2214,9 +2222,11 @@
       (!= v -1) (do (set-value t (row-d r) v) (walk t (behind i r) to end)) (call-made t i r g to end))))
 (closed (call-made t i r g to end)
   (let (key (call-key t i g) lam (some-argument t i r made-function? 0) entered (enters-bound? t g lam) shift (!= entered 0) f (fn (if entered (load8 RUNS-BOUND 0) g)) last (last-call (act-fn t) i)
-        facts (if entered 1 (fn-facts f) (call-facts t i r f) 0) static (= facts 2) needed (load8 NEEDED 0) must (and (load8 t 48) (some-argument t i r tells 0)) previous (if entered 0 (on-the-way t f)))
+        seldom (and (& (fn-notes f) RARE) (not (and (& (fn-notes f) LATE) (load8 WITNESS 0))))
+        ;; The facts of one that stays closed are not even read: they lie far from those that are opened.
+        facts (if entered 1 (or (not (fn-facts f)) (and seldom (not (load8 t 40)))) 0 (call-facts t i r f)) static (= facts 2) needed (load8 NEEDED 0) must (and (load8 t 48) (some-argument t i r tells 0)) previous (if entered 0 (on-the-way t f)))
     (if (and last (= f (act-fn t)) (load8 t 32)) (do (self-again t i r) 0)
-      (or (not (fn-rows f)) (not (fn-facts f)) (leaves t g 2) (and (& (fn-notes f) RARE) (not (and (& (fn-notes f) LATE) (load8 WITNESS 0))))
+      (or (not (fn-rows f)) (not (fn-facts f)) (leaves t g 2) seldom
           (and (not entered) (not (load8 BOUND 0)) (!= (part? g) (load8 OPENING 0)))
           (and (not static) (not needed) (= (load8 (closed-at key) 0) key))
           (and previous (not needed) (not (if static (and (arity r) (advances previous (argument t i 0))) (some-argument t i r another? previous))))
@@ -2384,6 +2394,10 @@
 ;; Bind the first argument, leaving a callable function of the remaining ones.
 ;; The source stays intact, including when it is mix itself.
 (room WILL-OPEN 8)
+;; What code asks at its door holds until something writes there. Nobody reads this register, but a word behind it is known from the start: as long as that
+;; stands, no call and no write came in between that could have reached the first word of an object.
+(room AT-DOOR 8)
+(def (as-at-door?) (recall (load8 AT-DOOR 0) 8 39))
 (def (mix f value)
   (if (or (not (fn-rows f)) (not (fn-params f))) (wrong "no open parameter to bind\n"))
   (let (n (function) out (fn n))
@@ -2416,6 +2430,7 @@
           (if (and x (> (lo (- x 1)) 0)) (do (if lay (remember (- x 1) 8 19 (const lay INT)))
                     (if (& raw 1) (do (remember (- x 1) 24 39 (const 0 VAL)) (remember (- x 1) 6 17 (const 0 INT))))))
           (go (+ i 1)))))
+    (if (load8 HEARD 0) (let (x (fresh-register VAL)) (do (store8 AT-DOOR 0 x) (remember x 8 39 x))))
     (rec go (i 0) (if (< i 8) (do (if (and (load8 BARE 0) (certain (load8 (+ GIVEN (<< i 3)) 0))) (store8 (+ cells (* 8 i)) 0 (let (s (certain (load8 (+ GIVEN (<< i 3)) 0)) b (given-range f i)) (+ (as-form s (if (= (fact-lo b) (fact-hi b)) (const (fact-lo b) (plain-kind s)) (- (load8 (+ cells (* 8 i)) 0) 1))) 1)))) (go (+ i 1)))))
     (if bound (store8 cells 0 (+ (const value (fact-kind (fn-facts f))) 1)))
     (store8 t 0 f) (store8 t 8 cells) (store8 t 16 (space 8)) (store8 t 24 0)

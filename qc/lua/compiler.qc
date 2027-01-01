@@ -108,7 +108,7 @@
   (rec go (k 0)
     (or (= k 4)
       (let (kind (load8 (upvals target k) 0))
-        (and (or (= kind 0) (and (!= f 0) (!= kind K-TABLE) (in-upvalue f (+ 16 (<< k 3)) kind (load8 (upvals target k) 8)))) (go (+ k 1)))))))
+        (and (or (= kind 0) (and (!= f 0) (!= kind K-TABLE) (!= kind K-VALS) (in-upvalue f (+ 16 (<< k 3)) kind (load8 (upvals target k) 8)))) (go (+ k 1)))))))
 (closed (self-guard target i)
   (let (pp (param-prof target i) l (load8 pp 0) h (load8 pp 8) k (load8 pp 16) lay (load8 pp 24))
     (if (and (= l LO-U30) (= h HI-30)) -1
@@ -221,15 +221,20 @@
     (if (< n (load8 FIRST-LUA 0)) (most-bound)
       (<= (fn-count f) (round-rows f)) HIGHEST
       (opened-to f))))
-;; Use the same budget as mix when choosing between opening a call and calling its compiled body.
+;; Use the same budget as mix when choosing between opening a call and calling its compiled body. So what the rounds of a loop pay for counts here as well.
 (def (calls-lua? f i) (returns-in? (called-by (row-at (fn-rows f) i))))
-(def (opened-to f) (if (not (some-row f 0 calls-lua?)) (leaf-rows (some-row f 0 loop-row?)) (some-row f 0 loop-row?) (round-rows f) (compiled? (number-of-fn f)) MOST-FREQUENT (frequent-rows (load4 (prof (number-of-fn f)) 4) (max 1 (load8 OFTEN 8)))))
+(def (opened-to f) (if (not (some-row f 0 calls-lua?)) (leaf-rows (some-row f 0 loop-row?)) (some-row f 0 loop-row?) (round-rows f) (compiled? (number-of-fn f)) (max MOST-FREQUENT (round-rows f)) (frequent-rows (load4 (prof (number-of-fn f)) 4) (max 1 (load8 OFTEN 8)))))
 ;; v is the function that stands in CELL.
 (def (runs-one v cell)
   (let (n (number-of (loadv cell 0)))
     (do (note! (equal-place CLOSURE-OF v 0) (+ 1 (ranged! (made! (register INT) CLOSURE-OF v 0) (int cell) (int cell))))
         (narrow v 1 BELOW-TAG) (being! v (| K-FN (<< n 8))))))
 (def (runs-loop? (f val)) (and (load8 OSR-FRAME 0) (= f (loadv (pointer (load8 OSR-FRAME 0)) 0))))
+;; Its layout and that it has no metatable was asked at the door of the code.
+(def (caught-table t seen)
+  (do (table-caught t)
+      (if (as-at-door?) (do (if (& seen -2) (remember t 8 19 (const (& seen -2) INT))) (if (& seen 1) (do (remember t 24 39 (const 0 VAL)) (remember t 6 17 (const 0 INT))))))
+      t))
 (closed (live-hear what v base)
   (if (= what F-WALKS) (const 0 INT)
     (< what -1) (const (default-blocks what) INT)
@@ -320,10 +325,16 @@
     (let (pc (pointer what) n (own-closure base) f (fn n) own (= (holder base) 0) only (if own (val 0) (only-closure base)))
       (if (not (and n (u< (- pc (fn-rows f)) (* ROW (fn-count f))) (= (row-op pc) 39) (= (row-a pc) 0) (>= (row-b pc) 16))) -1
         (let (off (row-b pc) k (>> (- off 16) 3) uk (if (and (or own (!= only 0)) (< k 4)) (load8 (upvals n k) 0) 0) uv (load8 (upvals n (& k 3)) 8)
-              uk (if (or own (= uk 0) (and (!= uk K-TABLE) (in-upvalue only off uk uv))) uk 0))
+              uk (if (or own (= uk 0) (and (!= uk K-TABLE) (!= uk K-VALS) (in-upvalue only off uk uv))) uk 0))
           (if (= uk 1) (if (runs-loop? only) -1 (const uv VAL))
             (= uk K-FN) (do (if (>= uv (load8 FIRST-LUA 0)) (sited-rows (fn uv) 0 0)) (narrow v 1 BELOW-TAG) (being! v (| K-FN (<< uv 8))))
-            (= uk K-TABLE) (do (table-caught v) (if (& uv -2) (remember v 8 19 (const (& uv -2) INT))) (if (& uv 1) (do (remember v 24 39 (const 0 VAL)) (remember v 6 17 (const 0 INT)))) v)
+            (= uk K-TABLE) (caught-table v uv)
+            (= uk K-VALS)
+              (if (and (small? (val uv)) (runs-loop? only)) -1
+                (do (narrow v 1 BELOW-TAG) (being! v K-VALS)
+                    (if (not (as-at-door?)) v
+                      (small? (val uv)) (do (remember v 8 39 (const uv VAL)) v)
+                      (let (t (fresh-register VAL)) (do (put-memory 39 t v 8) (caught-table t uv) (remember v 8 39 t) v)))))
             (and (= (user-globals f) off) (= (load8 ANY-GLOBALS 0) 0)) (do (table-caught v) v)
             -1))))))
 (def (note-callee v k id)
