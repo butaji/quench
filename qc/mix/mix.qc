@@ -1263,11 +1263,12 @@
         (let (dead-e (entry known) floor-e (entry (load8 FLOOR 0))
               src-start (+ TRAIL (<< mark 4)) src-end (+ src-start (<< n 4)) way-start (+ way WAY)
               ;; A cell that was noted more than once is there once: until all are, it holds where that is.
+              ;; Of an entry that is over stays that it is, else an old one would stand there, and its link: others lie behind it.
               to-end (rec go (src src-start to way-start)
                        (if (= src src-end) to
                          (let (from (load8 src 0) now (load8 from 0))
                            (if (or (if (u< (- from SPACE) (<< 1 28)) (>= from k)
-                                     (and (u< (- from ENTRIES) (<< 1 24)) (or (< from floor-e) (and (>= from dead-e) (= (load8 (+ ENTRIES (& (- from ENTRIES) -64)) 0) 0)))))
+                                     (and (u< (- from ENTRIES) (<< 1 24)) (or (< from floor-e) (and (>= from dead-e) (case (& (- from ENTRIES) 63) (0 40) 0 1) (= (load8 (+ ENTRIES (& (- from ENTRIES) -64)) 0) 0)))))
                                    (and (u< (- now way-start) (- to way-start)) (= (load8 (pointer now) 0) (int from))))
                              (go (+ src 16) to)
                              (do (store8 to 0 from) (store8 to 8 now) (store8 from 0 to) (go (+ src 16) (+ to 16)))))))

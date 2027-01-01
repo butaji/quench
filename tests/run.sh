@@ -602,6 +602,8 @@ if [ "$host" = linux ] || [ "$host" = mac ]; then
 fi
 # A fact that mix only believes gives another answer in one mode.
 (cd ../.. && python3 tests/answers.py >target/answers.cost) & jobs="$jobs $!"
+# A fact that is lost where two share a place in a table costs time in one build and not in the next.
+(cd ../.. && python3 tests/chance.py $host >target/chance.cost) & jobs="$jobs $!"
 # No goal that was met may be lost: memory, startup and counted work of all 22 programs in all modes.
 # No algorithm of the benchmarks may take more instructions than it did, nor print anything else.
 if [ "$host" = linux ]; then
