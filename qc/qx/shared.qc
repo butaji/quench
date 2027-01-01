@@ -1,5 +1,6 @@
 (use "core/write.qc")
 (room FD 8)
+(def (open-output path) (store8 FD 0 (sys 2 path 577 420)) (load8 FD 0))
 (room OPEN-ROWS-FN 8)
 (def (opens?) (let (n (load8 OPEN-ROWS-FN 0)) (and n (reached-block n))))
 ;; A function can need an entry at startup (bit 0), a record for later specialization (bit 1), or both. CALLED-ONLY: who mixes calls it, and no program takes it along.

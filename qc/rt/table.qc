@@ -61,17 +61,21 @@
 ;; Its layout uses the unknown result of ever-behind instead of a shared pointer.
 (def OWN-META -1)
 (def (meta-slot (t val)) (+ (int t) (size-of t) -8))
+(def (slim-table? (t val))
+  (let (at (facts-say F-INSIDE (val 0) t))
+    (if (>= at 0) (!= at INSIDE)
+      (and (block-on B-LISTED) (< (load8 t 8) 0) (& (load4 (layout-of t) 20) SLIM)))))
 (def (meta-of (t val)) val
   (let (cm (facts-say F-INSIDE (val 1) t))
     (if (> cm 0) (loadv (+ (int t) cm -8) 0)
       (compact? t) (let (m (of-number t 8)) (if (= m OWN-META) (loadv (meta-slot t) 0) m))
-      (= (inside t) INSIDE) (loadv t 24) (loadv (layout-of t) 80))))
+      (not (slim-table? t)) (loadv t 24) (loadv (layout-of t) 80))))
 (def (meta-set (t val) (m val))
   (let (cm (facts-say F-INSIDE (val 1) t))
     (if (= cm 0) 0
       (> cm 0) (store8 (+ (int t) cm -8) 0 m)
       (and (compact? t) (= (of-number t 8) OWN-META)) (store8 (meta-slot t) 0 m)
-      (= (inside t) INSIDE) (do (if (and (not JS) (or (= (load1 t 1) 0) (not (surely-harmless? m)))) (meta-changes t m)) (if (and JS (!= (facts-say F-TURN t m) 0) (!= m 0) (not (list-says? m HARMLESS))) (js-proto-watch m)) (store8 t 24 m) (if (< (load1 t 1) NUMBERS) (store1 t 1 (= m 0))) (if (!= (facts-say F-TURN t m) 0) (class-given t m))) 0)))
+      (not (slim-table? t)) (do (if (and (not JS) (or (= (load1 t 1) 0) (not (surely-harmless? m)))) (meta-changes t m)) (if (and JS (!= (facts-say F-TURN t m) 0) (!= m 0) (not (list-says? m HARMLESS))) (js-proto-watch m)) (store8 t 24 m) (if (< (load1 t 1) NUMBERS) (store1 t 1 (= m 0))) (if (!= (facts-say F-TURN t m) 0) (class-given t m))) 0)))
 (def BEYOND (<< 1 31))     ; with the identity
 (def KEYS-AHEAD (<< 1 30))
 ;; LIST gets an element. Is it that of a prototype, then from now on an index that is missed may be found there. In a finished program nobody relies on that.
@@ -413,11 +417,13 @@
 (rare (list-push (t val) (v val))
   (let (list (list-of t) n (load4 list 8))
     (proto-grows list)
-    ;; Double the room beyond the initial pair. Cap that increment at a page
-    ;; until growing by half needs more, so append stays amortized constant.
+    ;; A last block extends cheaply by one page. When copying is necessary
+    ;; grow by at least half, so repeated appends stay amortized constant.
     (let (list (if (roomy? list (+ n 1)) list
                   (let (extra (max FIRST-ROOM (min (- n FIRST-ROOM) (max (/ PAGE 8) (>> n 1))))
-                        l (block-grown K-ARRAY t list (+ 1 n extra)))
+                        l (if (and (> extra (/ PAGE 8)) (not (lies-in-table? (load8 list 0)))
+                                   (grow-object list (size-of list) PAGE)) list
+                            (block-grown K-ARRAY t list (+ 1 n extra))))
                     (list-set t l) l)))
       (list-end-in list n v)
       ;; the key may have stood among the fields, and the ones behind it still do

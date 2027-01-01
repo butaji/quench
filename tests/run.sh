@@ -42,7 +42,7 @@ rebuild() {
     [ "$reuse" = 0 ] || [ ! -f "$out" ] || ! newer=$(find "$@" -newer "$out" -print -quit) || [ -n "$newer" ]
 }
 seed="Cargo.toml Cargo.lock src"
-if rebuild target/qx $seed qc/qx qc/mix qc/print qc/core; then
+if rebuild target/qx $seed qc/qx qc/mix qc/print qc/core qc/quench; then
     rm -f target/qx.0 target/qx.new
     if rebuild target/qx $seed; then
         cargo build --release --quiet
@@ -125,7 +125,7 @@ done
 
 # All modes are one projection: a rule asks for a fact, not for the mode. These few places still do, and their number only falls.
 asks=$(grep -rhEo "\(load8 (JIT|CLASSED|LEAVER|LIVE-FN|UNHURRIED|OUTPUT) 0\)" qc | wc -l)
-[ "$asks" -le 24 ] || { echo "$asks places ask for the mode, 24 are left: ask for a fact" >&2; exit 1; }
+[ "$asks" -le 16 ] || { echo "$asks places ask for the mode, 16 are left: ask for a fact" >&2; exit 1; }
 # What was measured on one machine or system changes no other: each builds without the files of the others, and all have the same names.
 for pair in 'x86-64 arm64' 'linux mac'; do
     set -- $pair
@@ -261,11 +261,20 @@ python3 tests/test_parts.py
 python3 tests/test_round.py
 python3 tests/test_usual.py
 if [ "$host" = linux ]; then python3 tests/test_native_earley.py; fi
+python3 tests/test_lua_programs.py
+python3 tests/test_lua_grammar.py
+python3 tests/test_lua_pressure.py
+if [ "$host" = linux ]; then
+    python3 tests/test_instant_fix.py
+    python3 tests/test_against_instant.py
+    sh tests/test_suite.sh
+fi
 build ../target/goals.qc target/check-goals
 target/check-goals
 (
 target/jones
 target/jones tests/lua.lua
+target/jones tests/lua-extra.lua
 reject() {
     if target/jones reject "$1" 2>target/reject.log; then exit 1; fi
     grep -qx "$2" target/reject.log
@@ -376,8 +385,16 @@ if [ "$host" = linux ]; then
     target/sealed target/lua-test
     if target/sealed target/quench tests/lua.lua 2>/dev/null; then echo "sealed: the JIT got executable memory" >&2; exit 1; fi
 fi
+target/quench --no-jit tests/lua-extra.lua
+target/quench tests/lua-extra.lua
+target/quench aot tests/lua-extra.lua target/lua-extra
+target/lua-extra
+target/quench --no-jit tests/loaded.lua
+target/quench tests/loaded.lua
+target/quench aot tests/loaded.lua target/loaded
+target/loaded
 # The library, and coroutines: the .txt files are what Lua 5.4.6 printed.
-for name in library threads objects rounds loops chains globals cells updates chunks rest-away reloads let-go; do
+for name in library threads objects rounds loops chains globals cells updates chunks rest-away reloads let-go loop-close; do
     printed=$(cat "tests/$name.txt")
     target/quench aot "tests/$name.lua" "target/$name"
     check_output "$name (no JIT)" "$printed" target/quench --no-jit "tests/$name.lua" x
@@ -435,6 +452,40 @@ target/late
 awk 'BEGIN { printf "print(#(\""; for (i=0;i<70000;i++) printf "x"; print "\" .. arg[1]))" }' >target/large-string.lua
 target/quench aot target/large-string.lua target/large-string
 check_output "large string (aot)" 70002 target/large-string ab
+# A descriptor read only from a syscall argument row is live on every iteration.
+printf '%s\n' 'assert(io.write("a", "b", "c"))' >target/write-args.lua
+check_output "write args (no jit)" abc target/quench --no-jit target/write-args.lua </dev/null
+check_output "write args (default)" abc target/quench target/write-args.lua </dev/null
+target/quench aot target/write-args.lua target/write-args
+check_output "write args (aot)" abc target/write-args </dev/null
+target/quench --no-jit tests/queue-roots.lua 400
+target/quench tests/queue-roots.lua 400
+target/quench aot tests/queue-roots.lua target/queue-roots
+target/queue-roots 400
+# Alternate growing and dropping lists, then force a copy with four survivors.
+echo 'local n, keep = tonumber(arg[1]), {}
+for j = 1, 12 do
+  local t = {}
+  for i = 1, n // j do t[i] = i + j end
+  keep[j % 4] = t
+  if j == 6 then collectgarbage() end
+end
+collectgarbage()
+for j = 9, 12 do
+  local t = keep[j % 4]
+  assert(#t == n // j and t[1] == 1 + j and t[#t] == #t + j)
+end' >target/growing-lists.lua
+target/quench aot target/growing-lists.lua target/growing-lists
+target/growing-lists 262144
+# An interrupted append can require a replacement larger than all survivors.
+echo 'local a, b = {}, {}
+for i = 1, tonumber(arg[1]) do
+  a[i] = i * 2
+  if i % 512 == 0 then b[i // 512] = {i} end
+end
+print(#a, #b, a[#a], b[#b][1])' >target/interleaved.lua
+target/quench aot target/interleaved.lua target/interleaved
+check_output "growth after slide" "524288	1024	1048576	524288" target/interleaved 524288
 # A join can bring more moves than the printer can prove in one branch.
 awk 'BEGIN {
     printf "local x=tonumber(arg[1]) local a0"

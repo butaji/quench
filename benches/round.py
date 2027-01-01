@@ -57,8 +57,9 @@ def build():
     return runtime
 
 
-def counted(command, rounds, file):
-    done = run_callgrind([*command, str(rounds)], file, extra=("--dump-instr=yes", "--compress-pos=no"))
+def counted(command, rounds, file, deadline=None):
+    timeout = 50 if deadline is None else deadline - time.monotonic()
+    done = run_callgrind([*command, str(rounds)], file, timeout=timeout, extra=("--dump-instr=yes", "--compress-pos=no"))
     if done.returncode:
         sys.exit(f"{command[0]}: {done.stderr[-300:]}")
     at, called = collections.Counter(), False
@@ -85,12 +86,12 @@ def verify_answers(name, jobs, measured, modes):
             raise SystemExit(f"{name}: the answers differ at {count} rounds")
 
 
-def per_step(ways, name, steps, rounds=None):
+def per_step(ways, name, steps, rounds=None, *, deadline=None):
     """What each way costs at each address, per step."""
     jobs = {(mode, turns): sample_rounds(mode, steps, rounds) * turns
             for mode in ways for turns in (3, 1)}
     with ThreadPoolExecutor(4) as pool:
-        measured = dict(zip(jobs, pool.map(lambda job: counted(ways[job[0]], jobs[job], out / f"{name}.{job[0]}.{job[1]}.callgrind"), jobs)))
+        measured = dict(zip(jobs, pool.map(lambda job: counted(ways[job[0]], jobs[job], out / f"{name}.{job[0]}.{job[1]}.callgrind", deadline), jobs)))
     verify_answers(name, jobs, measured, ways)
     counts = {job: measured[job][0] for job in jobs}
     return {mode: {at: (n - counts[mode, 1][at]) / 2 / jobs[mode, 1] / steps for at, n in counts[mode, 3].items()} for mode in ways}

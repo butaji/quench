@@ -35,7 +35,7 @@ root = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(root / "bench"), str(root / "benches")]
 import probes
 from callgrind import run_callgrind
-from qc_sources import qc_sources
+from qc_sources import qc_sources, stage_js
 
 WORK = root / "target/improve"
 PROGRAMS = 320
@@ -126,6 +126,7 @@ def applied(tree, change):
 def built(tree, change=None):
     """A tree of its own with the change, its qx, and the quench made by that."""
     (tree / "target").mkdir()
+    stage_js(root, tree)
     shutil.copytree(root / "qc", tree / "qc")
     shutil.copytree(root / "tests", tree / "tests")
     if change:

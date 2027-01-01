@@ -3,6 +3,12 @@
 ;; of the rule wraps, x that it isn't 0, @ that the program had it before what it stands for. A rule for x+y holds for y+x too. Each rule is checked
 ;; with numbers (tests/check-proofs.qc).
 (def IDENTITIES "
+((((x&c)*d)+e)^y)&c => (((x*d)+e)^y)&c : (c&(c+1))==0
+((((x&c)*d)^e)^y)&c => (((x*d)^e)^y)&c : (c&(c+1))==0
+((x&c)+y)&c => (x+y)&c : (c&(c+1))==0
+(x+(y+c))&d => (x+y)&d : (d&(d+1))==0, (c&d)==0
+((x*c)-y)*d => (x*(c*d))-(y*d)
+((x*c)-y)<<d => (x*(c<<d))-(y<<d)
 x+0 => x                          (x+c)+d => x+(c+d)                (x+c)+(y+d) => (x+y)+(c+d)
 x+(y-x) => y                      x+(0-y) => x-y                    (x^-1)+1 => 0-x
 ((x+c)+y)+d => x+y : (c+d)==0     ((x+c)-y)+d => x-y : (c+d)==0     (x-(y+c))+c => x-y
@@ -60,7 +66,9 @@ x/x => 1 : x                      0/x => 0 : x                      x%x => 0 : x
 ;; a number. In front of that its length and how its right side must be made. LISTS: for each operation and each one that its left side was made by, the rules that may fit.
 (def NAME-X 64) (def NAME-N 67) (def NAME-C 68) (def NAME-P 70) (def NAME-E 71) (def EXISTS 126) (def EXACT 127) (def NAUGHT 130)
 (def LISTS 512)
-(room WAYS-AS 4096 rules-read)
+;; The masks on multiply-add and multiply-xor chains take the rule text
+;; and its index to 4216 bytes. check-index checks every entry against the room.
+(room WAYS-AS 4608 rules-read)
 (room RULE-TEXT 8)
 (room TURNS 16)
 (def (coming) (let (p (load8 RULE-TEXT 0) c (load1 p 0)) (if (and c (<= c 32)) (do (store8 RULE-TEXT 0 (+ p 1)) (coming)) c)))

@@ -12,6 +12,24 @@ failure() {
     run_cli "$@" 2>err || status=$?
     test "$status" = "$expected"
 }
+# A rejected promise is reported after successful evaluation. An actual
+# throw, setup error, module failure or explicit exit remains distinct.
+echo 'Promise.reject(new TypeError("pending"));' > rejected.js
+failure 5 rejected.js
+grep -q 'TypeError: pending' err
+echo 'let p = Promise.reject(1); Promise.resolve().then(() => p.catch(() => {}));' > late.js
+run_cli late.js
+failure 1 --preload rejected.js late.js
+failure 1 --module rejected.js
+echo 'await Promise.reject(new TypeError("module"));' > module.js
+failure 4 --module module.js
+echo 'Promise.reject(1); throw new RangeError("synchronous");' > abrupt.js
+failure 4 abrupt.js
+grep -qx 'js: abrupt.js: runtime RangeError' err
+echo 'process.exit(5);' > exit.js
+failure 96 exit.js
+echo 'process.exitCode = 5; Promise.reject(1);' > exit.js
+failure 96 exit.js
 echo 'print(scriptArgs.length, scriptArgs[0], scriptArgs[1]);' > args.js
 test "$(run_cli args.js one two)" = '3 args.js one'
 cat > main.js <<'JS'
@@ -125,6 +143,30 @@ async function value() {
 print(await value());
 JS
 test "$(run_cli --module awaited.mjs)" = 42
+# Check byte-width boundaries, lone surrogates, pair grouping across calls,
+# and JS argument validation before the imported byte accumulator runs.
+cat > points.js <<'JS'
+function check(b) { if (!b) throw Error("WTF-8 mismatch"); }
+const x = [0,127,128,0x7ff,0x800,0xd7ff,0xd800,0x20,0xdfff,0xffff,0x10000,0x10ffff,0xdbff,0xdfff];
+const y = String.fromCodePoint(...x);
+const z = [0,127,128,0x7ff,0x800,0xd7ff,0xd800,0x20,0xdfff,0xffff,0xd800,0xdc00,0xdbff,0xdfff,0xdbff,0xdfff];
+check(y.length===z.length);
+for(let i=0;i<z.length;i++)check(y.charCodeAt(i)===z[i]);
+check(y.codePointAt(10)===0x10000);
+check(y.codePointAt(12)===0x10ffff);
+check(y.codePointAt(14)===0x10ffff);
+let p=String.fromCodePoint(0xdc00,0xd800,0xd800,0xdc00,0xdbff);
+check(p.length===5 && p.codePointAt(0)===0xdc00 && p.codePointAt(1)===0xd800 && p.codePointAt(2)===0x10000 && p.codePointAt(4)===0xdbff);
+for(const c of [-1,0x110000,NaN,Infinity,-Infinity,1.1]) {
+  let bad=false;try {String.fromCodePoint(1,2,c,4)}catch(e){bad=e instanceof RangeError;}
+  check(bad);
+}
+let a=[];for(let i=0;i<10000;++i) a[i]=i===9999?0xd800:0x10ffff;
+let s=String.fromCodePoint.apply(null,a)+String.fromCodePoint(0xdc00,0x7f);
+check(s.length===20001 && s.codePointAt(19998)===0x10000 && s.charCodeAt(20000)===127);
+print("OK");
+JS
+test "$(run_cli points.js)" = OK
 # Raw key identity leaves JS strict equality, SameValue and SameValueZero distinct.
 cat > equality.js <<'JS'
 const a = NaN, b = 0/0, n = -0;

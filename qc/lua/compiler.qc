@@ -5,6 +5,7 @@
 (own "lua/rounds.qc")
 (own "lua/parts.qc")
 (own "lua/objects.qc")
+(own "print/llvm-image.qc")
 
 ;; Only the facts vary. Analysis and compilation bind the same interpreter.
 (closed (specialized-entry n)
@@ -28,7 +29,7 @@
 ;; What a finished program asks for: of its functions only its own have no machine code yet, and those that get plain numbers.
 (closed (aot-blocks pc)
   (if (and (load8 PROVING 0) (selected? (- 0 CHOSEN) pc)) 1
-    (and (load8 GIVEN-UP 0) (default-blocks pc)) 1
+    (and (load8 GIVEN-UP 0) (!= pc B-CLASSES) (default-blocks pc)) 1
     (selected? (load8 NEEDED-BLOCKS 0) pc)))
 (def (form-heard pc v base) (if (< pc -1) (const (aot-blocks pc) INT) -1))
 ;; A function of the language that asks which form an object has gets its code once more, with the answer.
@@ -44,6 +45,7 @@
     (store8 f 24 (printed (mix (if (fn-registers f) (fn re-whole) (fn re-part)) (int (fn-constants f))) 0 m))
     (store8 OWN-AT 0 mark)))
 (closed (compile-asked n)
+  (if (load8 IR-OUT 0) (store8 IR-OUT 16 n))
   (if (and JS (pattern-part? n)) (compile-pattern n)
     (and (< n (load8 FIRST-LUA 0)) (asks-form? (fn n))) (made-anew n) (compile-own n)))
 (def (compile-own n)
@@ -616,12 +618,18 @@
     (if (load8 COST-FD 0) (record-cost 7 updated (load8 NEEDED-BLOCKS 0) (load8 COMPACT-COUNT 0) (load8 METHOD-NAMES 0)))
     (aot-const-args)
     (rec go (n (load8 FIRST-LUA 0)) (if (< n (made)) (do (store4 (fn n) 44 0) (go (+ n 1)))))   ; the image keeps its own word there
-    (finished (text (ahead?)) (load8 (fn 0) 40) app compile-asked gap gap start objects-say)
+    (if (load8 IR-MODE 0)
+      (let (end (take 0))
+        (ir-begin) (store8 IMAGE-FLOOR 0 gap)
+        (demand app compile-asked gap gap start objects-say)
+        (ir-image (ahead?) app gap start end))
+      (finished (text (ahead?)) (load8 (fn 0) 40) app compile-asked gap gap start objects-say))
     (sys 3 (load8 FD 0))
     (if (!= (signed (ahead?)) 0) (wrong "cannot sign program"))))
-(def QUENCH-USAGE "usage: quench [--costs FILE | --blocks FILE] [--no-jit] [--js] [--preload SCRIPT] [--module] FILE ARGS..\n       quench aot FILE OUT\n.js and .cjs use the optimizing frontend. --js, --preload and .mjs use the ECMAScript interpreter.\n")
+(room IR-MODE 8)
+(def (aot? p) (or (command? p "aot") (command? p "aot-llvm")))
+(def QUENCH-USAGE "usage: quench [--costs FILE | --blocks FILE] [--no-jit] [--js] [--preload SCRIPT] [--module] FILE ARGS..\n       quench aot|aot-llvm FILE OUT\n.js and .cjs use the optimizing frontend. --js, --preload and .mjs use the ECMAScript interpreter.\n")
 (rare (usage) (wrong QUENCH-USAGE))
-(def (aot? p) (command? p "aot"))
 (def (no-jit? p) (command? p "--no-jit"))
 (def (preload? p) (and (= (load1 p 0) '-') (command? p "--preload")))
 (def (lua-file sp at)
@@ -646,6 +654,8 @@
         (if nj (do (classes-on) (lua-file sp 2))
           aot
             (if (= (load8 sp 0) 4)
-              (do (store8 OUTPUT 0 (load8 sp 32)) (lua-file sp 2))
+              (do (if (command? cmd "aot-llvm")
+                    (if (not (load8 (fn 1) 32)) (wrong "rebuild quench using qx --with-llvm\n") (store8 IR-MODE 0 1)))
+                  (store8 OUTPUT 0 (load8 sp 32)) (lua-file sp 2))
               (usage))
           (do (shapes-on) (classes-on) (store8 TURN-HOOK 0 retired) (store8 JIT 0 hot) (store8 COUNTS 0 (step-mark COUNTING)) (store8 CAME-NEAR 0 came-near) (store8 FUEL 0 (- 0 LOOP-FUEL)) (store8 OSR-HOOK 0 osr-try) (store8 LEFT-HOOK 0 left-walk) (lua-file sp 1)))))))

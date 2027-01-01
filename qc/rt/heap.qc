@@ -197,10 +197,16 @@
 (born (object-in kind at first bytes) val (allocate-in kind at (header kind first bytes) bytes 8 bytes))
 (def (room-for kind first bytes own) val (if own (object kind first bytes) (let (p (take bytes)) (do (store8 p 0 (header kind first bytes)) (val p)))))
 (def (allocation-end) (+ (load8 HEAP 96) (- (new-room (space-size)) INITIAL)))
-;; Keep small rounds inside the shared page. In the middle space the next allocation checks the budget.
+;; An in-place extension leaves no garbage. In the middle space allow the
+;; largest growing block plus the usual headroom, so the next small allocation
+;; need not copy that block. Adding each extension to the limit would let dead lists pile up.
 (closed (grow-object (b val) had more)
   (let (end (+ (int b) had) new (load8 HEAP 96))
-    (if (and (= end (load8 HEAP 0)) (> end new) (<= (+ end more) (if (= new (load8 HEAP 64)) (load8 HEAP 8) (- (allocation-end) SPARE)))) (longer HEAP b end more)
+    (if (and (= end (load8 HEAP 0)) (> end new))
+      (let (limit (load8 HEAP 8) together (= new (load8 HEAP 64)) room (if together limit (- (allocation-end) SPARE)))
+        (if (<= (+ end more) room)
+          (do (if (and (not together) (> had HEADROOM)) (store8 HEAP 8 (max limit (min room (+ new had more HEADROOM)))))
+              (longer HEAP b end more)) 0))
       (and (= end (load8 REGION 0)) (of-round? b) (<= (+ end more) (load8 REGION 8))) (longer REGION b end more)
       0)))
 (def (longer at (b val) end more) (do (store8 at 0 (+ end more)) (clear-wide end more) (store8 b 0 (+ (load8 b 0) (<< more 16))) 1))
@@ -393,6 +399,8 @@
           (if more (do (seldom more) (sys 11 (if (< old (+ source size)) source (- source PAGE)) (+ span PAGE))))
           (store8 HELD-FROM 0 0)
           ;; A budget leaves room for a copy. A heap that slides needs none: new objects get as much as is alive, and the whole budget or more only while it grows.
+          ;; A pending list can exceed the live set. Always leave room for it
+          ;; or a second slide will find nothing to reclaim and repeat forever.
           (spaces! at-then size-then to end (if (not (and stays want)) budget (max want (if (< (<< freed 3) made) (+ budget live) (< (<< freed 1) made) budget live))) stays)
           ;; From now on the heap stays here: nobody needs the other spaces.
           (if (and stays (not slides)) (do (seldom slides) (emptied at-then to) (emptied (load8 HEAP 8) (+ at-then (* SPACES size-then)))))

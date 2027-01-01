@@ -25,6 +25,8 @@
 (def (arg-rows n) (/ (+ n 2) 3))
 (def (row-width (r place)) (if (= (row-op r) O-CALL) (+ 1 (arg-rows (row-b r))) 1))
 (def (wide-call? op) (u< (- op O-CALL) 2))
+;; System calls also have trailing argument rows.
+(def (with-args? op) (or (wide-call? op) (= op 12)))
 (def (is-call op) (or (wide-call? op) (>= op FIRST-OWN)))
 ;; A collector updates a value, never a plain copy of its address.
 (def (may-move op) (or (is-call op) (= op 14)))

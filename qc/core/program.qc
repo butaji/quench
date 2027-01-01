@@ -6,7 +6,11 @@
 (def (made) (load8 (fn 0) 0))
 ;; Where the functions of the program begin that a tool works on: those before are its own, and records of its own that no run needs have other data in their place.
 (given FIRST-LUA 8)
-(def (function) (let (n (made)) (store8 (fn 0) 0 (+ n 1)) (gives-between (fn n) LOWEST HIGHEST) n))
+(def (indexed-function? n) (u< n (/ TABLE FN)))
+(def (function)
+  (let (n (made))
+    (if (not (indexed-function? n)) (wrong "too many functions\n"))
+    (store8 (fn 0) 0 (+ n 1)) (gives-between (fn n) LOWEST HIGHEST) n))
 (def (take n) (let (at (load8 (fn 0) 8)) (store8 (fn 0) 8 (+ at (align8 n))) at))
 (def (rare f) (& (fn-notes (fn f)) RARE))
 ;; Which definition of a form g is: 0, 1 or 2; 3: none.

@@ -275,10 +275,13 @@
   (let (at (sum-of c i) s (its-row at))
     (if (and (>= at 0) (= (row-op s) 30) (fixed (row-b s)) (= (constant-of (row-b s)) 1))
       (let (at (sum-of (row-a s) i) s (its-row at)) (if (and (>= at 0) (= (row-op s) 34) (not (fixed (row-b s))) (not (fixed (row-a s)))) at 0)) 0)))
+(def (test-bits p n)
+  (rex 1 0 p) (b (if (u< n 256) 0xf6 0xf7)) (pair 0 p)
+  (if (u< n 256) (b n) (b4 n)) (put-text))
 (def (test-lowest x i)
   (let (at (read-here x i))
     (if (>= at 0) (do (address-of at i 0) (mem 0 0xf6 0 1) (b 1) (put-text) (address-ready))
-      (let (p (place-once x i)) (rex 1 0 p) (b 0xf6) (pair 0 p) (b 1) (put-text) (ready x p RAX)))))
+      (let (p (place-once x i)) (test-bits p 1) (ready x p RAX)))))
 ;; Jumps to label l when register c, read by the row behind row i, is 0 (WHEN 0) or not 0 (WHEN 1). The jump is printed before places for
 ;; the operands are chosen: what is loaded again for them stands in front of it, on both ways.
 (def (branch-on c when l r op i)
@@ -303,7 +306,7 @@
         (test-both (row-a s) (row-b s) i)
       (and (>= m 0) (= (its-op m) 18)) (do (address-of m i 0) (mem 0 0xf7 0 4) (b4 n) (put-text) (address-ready))
       (let (p (place-once x i))
-        (if bits (do (rex 1 0 p) (b 0xf7) (pair 0 p) (b4 n) (put-text)) (rr 0x85 p (if high KEEPS-CONSTANT p)))
+        (if bits (test-bits p n) (rr 0x85 p (if high KEEPS-CONSTANT p)))
         (ready x p RAX))))))
 ;; A byte that only row i reads, beside a value that is no more than a byte: the instruction reads it by itself.
 (def (a-byte? x) (let (at (if (and (made-once x) (not (fixed x))) (made-row x) -1) s (its-row at)) (and (>= at 0) (or (= (row-op s) 16) (and (= (row-op s) 30) (or (a-byte? (row-a s)) (a-byte? (row-b s))))))))
@@ -334,7 +337,8 @@
     (let (to (goal d RAX) k (if (fixed b) (constant-of b) LOWEST) p (find-place a RAX to 0 0))
       (if (word-4 k)
           (do
-            (if (and (= op 24) (!= to p)) (lea to p k)
+            (if (and (= op 30) (or (= k 255) (= k 65535))) (rr (if (= k 255) 0x1b6 0x1b7) to p)
+              (and (= op 24) (!= to p)) (lea to p k)
               (and (= op 24) (= k 1) (= to p)) (inc to)
               (and (= op 25) (!= to p) (word-4 (- 0 k))) (lea to p (- 0 k))
               (and (= op 26) (or (= k 3) (= k 5) (= k 9)) (!= (& p 7) 5)) (lea-sum to p p (top-bit (- k 1)))

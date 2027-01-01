@@ -35,6 +35,20 @@
 (def (wide-div-high x y z) (/ (& x 9223372036854775807) 140737488355327))
 (def (wide-mod-pow2 x y z) (% (& x 9223372036854775807) 64))
 (def (signed-mod31 x y z) (% x 31))
+;; A product, sum and xor all preserve equality modulo a power of two.
+(def (product-add-mask x y z)
+  (- (& (^ (+ (* (& x 65535) 37) -123) y) 65535) (& (^ (+ (* x 37) -123) y) 65535)))
+(def (product-xor-mask x y z)
+  (- (& (^ (^ (* (& x 255) -5) 7) y) 255) (& (^ (^ (* x -5) 7) y) 255)))
+(def (product-gapped-mask x y z) (& (^ (+ (* (& x 35) 37) -123) y) 35))
+(def (sum-mask x y z) (- (& (+ (& x 65535) y) 65535) (& (+ x y) 65535)))
+(def (sum-mask-offset x y z) (- (& (+ x (+ y 65536)) 65535) (& (+ x y) 65535)))
+(def (products-apart x y z) (- (* (- (* x 13) y) 7) (- (* x 91) (* y 7))))
+(def (shift-apart x y z) (- (<< (- (* x 23) y) 2) (- (* x 92) (<< y 2))))
+(def (signed-div3 x y z) (/ x 3))
+(def (signed-div-high x y z) (/ x 140737488355327))
+(def (signed-mod-near x y z)
+  (let (m (* (/ x 997) 997)) (% (+ m (- (% y 3) 1)) 997)))
 (def (wide-mod-neighbours x y z)
   (let (a (& x 9223372036854775807) m (* (/ (& x 9223372036854775807) 31) 31))
     (and (= (% (- m 1) 31) (if (< a 31) -1 30)) (= (% m 31) 0) (= (% (+ m 1) 31) 1))))
@@ -293,8 +307,10 @@
     negative-boundary 0
     clear-subset 2
     (mask-join) 1
+    product-gapped-mask 0
+    (product-add-mask product-xor-mask sum-mask sum-mask-offset products-apart shift-apart) 2
     (same-table commute cross difference telescoping xor-bijection odd-scale self-divide zero-dividend negative-mod unsigned-bias mask-disjoint bool-product nan-free upper-product self-remainder same-origin align-add-mask tag-disjoint-eq known-zero-and disjoint-add-tag sub-align-mask mul-align-mask join-known-bits sub-mul-align bits-to-range bits-to-range-hi bits-to-range-neg xor-cancel-common) 2
-    (wide-mod wide-div wide-mod-high wide-div-high wide-mod-pow2 signed-mod31 wide-mod-neighbours) 0
+    (wide-mod wide-div wide-mod-high wide-div-high wide-mod-pow2 signed-mod31 signed-div3 signed-div-high signed-mod-near wide-mod-neighbours) 0
     (branch-single-bit) 7
     (branch-mask-align bits-branch-nonneg) 8
     (factor bit-toggle shift-mask truncate shift-bound floor-int nonzero-mul sub-add-cancel) 3

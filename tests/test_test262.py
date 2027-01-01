@@ -87,6 +87,19 @@ class Runner(unittest.TestCase):
                       b"js: case.js: SyntaxError: unexpected token", b"Uncaught TypeError"):
             self.assertEqual(result(process(4, wrong)), "fail")
 
+    def test_host_notifications(self):
+        done = b"Test262:AsyncTestComplete\n"
+        note = process(5, b"arbitrary guest error", done)
+        self.assertEqual(test262.verdict(note, None, False), ("pass", "arbitrary guest error"))
+        self.assertEqual(test262.verdict(note, None, True)[0], "fail")
+        self.assertEqual(test262.verdict(note, None, False, module=True)[0], "fail")
+        for phase in ("parse", "resolution", "runtime"):
+            error = {"phase": phase, "type": "TypeError"}
+            self.assertEqual(test262.verdict(note, error, False)[0], "fail")
+        for result in (process(5), process(1, note.stderr), process(96, note.stderr),
+                       process(0, stdout=b"Test262:AsyncTestFailure:boom\n")):
+            self.assertEqual(test262.verdict(result, None, bool(result.stdout))[0], "fail")
+
     def test_module_origin(self):
         root = self.suite / "test"
         file = root / "nested" / "entry.js"

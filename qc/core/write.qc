@@ -173,41 +173,58 @@
 (def (entry-set f sets) (nth sets (fn-count f)))
 ;; The backward walk fills each entry before any earlier branch can use it.
 (def (reads-later f) (read-later f 0 -1))
-;; START skips the straight prefix for scope ends. NEED is negative for spent results, zero for scopes alone,
+(def ACROSS-CALLS -2)
+(def LOOP-ENTRIES -3)
+;; Merging the entire loop input into every call keeps dead objects alive.
+;; For collector roots, follow the actual back edges until loop inputs agree.
+(def (same-live? a b words)
+  (rec go (k 0) (or (= k words) (and (= (load8 (nth a k) 0) (load8 (nth b k) 0)) (go (+ k 1))))))
+(def (live-set sets i words again)
+  (if again (pointer (load8 (nth sets i) 0)) (own (* 8 words))))
+;; START skips the straight prefix for scope ends. NEED is ACROSS-CALLS for the full set
+;; of registers live across each call, LOOP-ENTRIES for precise loop inputs, -1 for spent results, zero for scopes alone,
 ;; or the destination for the live register mask of each row, including reads on the next round.
 (def (has-set? op) (or (u< (- op 2) 4) (= op GONE)))
 (closed (read-later f start need)
   (let (n (fn-count f) rows (fn-rows f) words (>> (+ (fn-registers f) 63) 6)
         sets (- (own (* 8 (+ (- n start) words))) (* 8 start)) now (entry-set f sets))
     (both-sets now 0 0 words)
-    (rec go (i (- n 1) first n)
+    (rec go (i (- n 1) first n again 0)
       (if (>= i start)
-        (let (r (row-at rows i) op (row-op r))
+        (let (r (row-at rows i) op (row-op r)
+              first (if (and (= op O-LOOP) (or (not again) (not (same-live? now (pointer (load8 (nth sets i) 0)) words)))) i first))
           ;; Argument rows belong to their call. Read them after killing its destination.
           (if (= op O-ARGS) (if (< need 0) (store8 (nth sets i) 0 0))
             (do
               (if (has-set? op)
-                (let (set (own (* 8 words)))
+                (let (set (live-set sets i words again))
                   (both-sets set now (if (= op 2) (pointer (load8 (nth sets (row-place r)) 0)) 0) words)
                   (store8 (nth sets i) 0 (int set))
                   (if (= op 2) (both-sets now set 0 words)
                     (= op 3) (both-sets now (pointer (load8 (nth sets (row-place r)) 0)) 0 words)))
-                (if (or (= op 6) (= op 8) (= op 15)) (both-sets now 0 0 words)
+                (if (and again (= op O-AGAIN)) (both-sets now (pointer (load8 (nth sets (row-place r)) 0)) 0 words)
+                  (or (= op 6) (= op 8) (= op 15)) (both-sets now 0 0 words)
                   (= op 7) (both-sets now (pointer (load8 (nth sets (row-place r)) 0)) 0 words)))
               (if (writes op) (take-out (row-d r) now))
-              (if (and (< need 0) (not (has-set? op))) (store8 (nth sets i) 0 (and i (still-read now rows i))))
+              (if (and (>= need ACROSS-CALLS) (< need 0) (not (has-set? op)))
+                (store8 (nth sets i) 0
+                  (if (= need ACROSS-CALLS)
+                    (if (may-move op) (let (set (live-set sets i words again)) (both-sets set now 0 words) (int set)) 7)
+                    (and i (still-read now rows i)))))
               (reads r put-into (int now))
-              (if (wide-call? op)
+              (if (with-args? op)
                 (rec more (k (+ i 1)) (if (and (< k n) (= (row-op (row-at rows k)) O-ARGS)) (do (reads (row-at rows k) put-into (int now)) (more (+ k 1))))))))
-          (if (> need 0) (store8 (nth need i) 0 (load8 now 0)))
-          (go (- i 1) (if (= op O-LOOP) i first)))
-        (do (if (< first n) (round-reads rows sets words first n 0 need)) sets)))))
+          (if (> need 0) (store8 (nth (pointer need) i) 0 (load8 now 0)))
+          (go (- i 1) first again))
+        (= first n) sets
+        (<= need ACROSS-CALLS) (do (both-sets now 0 0 words) (go (- n 1) n 1))
+        (do (round-reads rows sets words first n 0 need) sets)))))
 ;; A loop header already includes the reads of every enclosing loop.
 (def (round-reads rows sets words from end outer need)
   (rec go (i from)
     (if (< i end)
       (let (r (row-at rows i) p (nth sets i) set (if (or (< need 0) (has-set? (row-op r))) (load8 p 0) 7))
-        (if (and outer (> need 0)) (let (m (nth need i)) (store8 m 0 (| (load8 m 0) (load8 outer 0)))))
+        (if (and outer (> need 0)) (let (m (nth (pointer need) i)) (store8 m 0 (| (load8 m 0) (load8 outer 0)))))
         (if outer
           (if (> set 7) (both-sets (pointer set) (pointer set) outer words)
             (< set 7) (store8 p 0 (| set (still-read outer rows i)))))

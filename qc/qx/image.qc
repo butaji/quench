@@ -85,9 +85,14 @@
             (lies-in-file 0 0 free (- (+ at ROOMS-AT) free) 6)
             (lies-in-file 0 0 (+ at ROOMS-AT) (max rooms PAGE) 6)
             (lies-in-file 0 0 (+ at VALUES-AT) ROOMS-AT 6)
+            ;; LLVM sources live outside the program arena, in a read-only segment.
+            (if (and open (load8 IR-OUT 0))
+              (let (p (+ at (<< 1 32)))
+                (store8 (+ shared FN) 32 p)
+                (lies-in-file (+ lies whole (- size far)) (ir-size) p (ir-size) 4)))
             (store8 FD 0 (sys 2 (+ name 8) 577 0x1ed))
             (if open
-              (do (out HEAD PAGE) (out shared table-bytes) (out memory first) (out after rest) (out text whole) (out (+ text far) (- size far)))
+              (do (out HEAD PAGE) (out shared table-bytes) (out memory first) (out after rest) (out text whole) (out (+ text far) (- size far)) (if (load8 IR-OUT 0) (out (load8 IR-OUT 0) (ir-size))))
               (do (put-items gap after end d)
                   (copy8 text HEAD (>> head-bytes 3)) (rec go (i 0) (if (< i table-bytes) (do (every-word (+ shared i) (+ text PAGE i) put-in) (go (+ i PAGE)))))
                   (out text (+ data size)))))))))))

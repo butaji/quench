@@ -262,7 +262,7 @@
           (let (r (row-at (fn-rows f) i) op (if (= (row-op r) O-CALL) (row-a r) (row-op r)))
             (or (and (remembers? op) (soon-made? (site-notes (row-at (steps-of f) i)) n)) (go (+ i (row-width r))))))))))
 (def (soon-made? p n)
-  (let (g (load8 p 8) m (if g (number-of-fn g) (load8 p 16))) (and (>= m (load8 FIRST-LUA 0)) (!= m n) (not (compiled? m)) (> (* 2 (load4 (prof m) 4)) (price-of (fn m))))))
+  (let (g (load8 p 8) m (if g (number-of-fn g) (load8 p 16))) (and (>= m (load8 FIRST-LUA 0)) (< m (made)) (!= m n) (not (compiled? m)) (> (* 2 (load4 (prof m) 4)) (price-of (fn m))))))
 (apart (hot-at n at)
   (let (p (prof n) hits (load1 p 0) f (loadv at 0)
         chg (observe-entry n at hits)

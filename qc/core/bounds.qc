@@ -44,6 +44,7 @@
              (or (< ah 0) (< bh 0)) (both (max (if (< ah 0) al LOWEST) (if (< bh 0) bl LOWEST)) -1)
              (wide al ah bl bh))
         32 (if (and k (= bl -1)) (both (^ ah -1) (^ al -1))
+             (and (= bl -1) (= bh 0)) (both (min al (^ ah -1)) (max ah (^ al -1)))
              (and (>= al 0) (>= bl 0)) (both 0 (- (<< 2 (top-bit (| ah bh))) 1))
              (and (< ah 0) (< bh 0)) (both 0 (- (<< 2 (top-bit (| (^ al -1) (^ bl -1)))) 1))
              (or (and (>= al 0) (< bh 0)) (and (< ah 0) (>= bl 0)))

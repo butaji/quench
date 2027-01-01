@@ -1,0 +1,19 @@
+#!/bin/sh
+# Build the two drivers only when needed. Each seed uses the same drivers.
+set -eu
+cd "$(dirname "$0")/.."
+case "${1-}" in -h|--help) exec python3 bench/against.py "$@" ;; esac
+export QUENCH_AGAINST_WRAPPER=1
+for option in "$@"; do
+    if [ "$option" = --instant ] || [ "$option" = --resume ]; then
+        echo "Starting live Lua search" >&2
+        break
+    fi
+done
+# Use the shared freshness checks including the generated JS frontend.
+sh tests/run.sh build >/dev/null
+if [ ! -x target/quench-llvm ] || [ target/quench -nt target/quench-llvm ]; then
+    target/qx --with-llvm quench/linux.qc target/quench-llvm.new
+    mv target/quench-llvm.new target/quench-llvm
+fi
+exec python3 bench/against.py "$@"

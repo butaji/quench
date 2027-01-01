@@ -9,8 +9,8 @@ step=${1:-all}
 case "$step:$#" in
     prepare:2) timeout 55 "$here/build.sh" "$repo" "$2"; exit ;;
     all:0) upstream="$work/upstream"; timeout 55 "$here/build.sh" "$repo" "$upstream" ;;
-    roots:2|lexer:2|parser:2|cli:2|inventory:2|expand:2|runtime:2) upstream=$(realpath "$2") ;;
-    *) echo "usage: $0 [prepare|roots|lexer|parser|cli|inventory|expand|runtime DIRECTORY]" >&2; exit 2 ;;
+    layouts:2|roots:2|lexer:2|parser:2|cli:2|inventory:2|expand:2|runtime:2) upstream=$(realpath "$2") ;;
+    *) echo "usage: $0 [prepare|layouts|roots|lexer|parser|cli|inventory|expand|runtime DIRECTORY]" >&2; exit 2 ;;
 esac
 qx=${QX:-$repo/target/qx}
 if [ ! -x "$qx" ]; then
@@ -32,20 +32,32 @@ for d in "$repo"/qc/*; do ln -s "$d" "$work/qc/"; done
 if [ "$step" = roots ]; then
     EXPAND=js-parser ENTRY='(define obs-name tkind) (list tok-first js-src tsrc tkind theld obs-name)' \
         timeout 20 target/release/qx > "$work/roots.exp"
-    python3 -B "$here/roots.py" "$work/roots.exp" > "$work/qc/root-data.qc"
+    expand qc/kernel/lib/weak.qc "wt-blank wt-fill wt-val wt-key wt-cap" > "$work/weak.exp"
+    python3 -B "$here/roots.py" "$work/roots.exp" "$work/weak.exp" > "$work/qc/root-data.qc"
     cd "$work"
     timeout 25 "$qx" roots.qc roots
     timeout 5 ./roots
-    echo "Root observation checks passed"
+    echo "Root and collection checks passed"
     exit
 fi
-if [ "$step" = expand ]; then
-    EXPAND=js-parser ENTRY="$(cat "$here/statements.qc")" timeout 30 target/release/qx > "$work/parser.exp"
+if [ "$step" = expand ] || [ "$step" = layouts ]; then
+    surface="$upstream"
+    if [ "$step" = layouts ]; then
+        sha256sum --quiet -c linked.sha256
+        surface="$work/surface"
+        python3 -B "$here/layouts.py" overlay "$surface"
+    fi
+    extract() (cd "$surface"; timeout 30 "$upstream/target/release/qx")
+    EXPAND=js-parser ENTRY="$(cat "$here/statements.qc")" extract > "$work/parser.exp"
     # The kernel already has tree-names for modules. Keep qx's requested
     # builtin analysis distinct from that binding.
     EXPAND=js ENTRY="$(sed -e 's/(define (tree-names /(define (import-names /' \
                            -e 's/(define (plain-name? /(define (direct-name? /' qc/qx/js-names.qc
-                       cat "$here/execute.qc")" timeout 30 target/release/qx > "$work/execute.exp"
+                       cat "$here/execute.qc")" extract > "$work/execute.exp"
+    if [ "$step" = layouts ]; then
+        timeout 35 python3 -B "$here/layouts.py" verify "$work/parser.exp" "$work/execute.exp"
+        exit
+    fi
     timeout 35 python3 -B "$here/runtime.py" "$work/parser.exp" "$work/execute.exp" > "$work/full.qc"
     mv "$work/full.qc" full.qc
     sha256sum full.qc inputs.sha256 "$here/runtime.py" "$here/lower.py" "$here/execute.qc" "$here/statements.qc" > linked.sha256

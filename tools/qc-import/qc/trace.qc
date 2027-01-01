@@ -1,6 +1,6 @@
 ;; One stopped arena, indexed by word offset. Each object start has a state
 ;; (1 opaque, 2 declared, 3 visited), a reference mask and a worklist slot.
-;; This metadata is separate from guest memory. No collector is installed.
+;; This metadata is separate from guest memory. No production hooks.
 (room OBS-GRAPH 40) ; base, snapshot bytes, discovered, processed, blocked
 (def (obs-extent) (load8 OBS-GRAPH 8))
 (def (obs-meta w) (+ (load8 OBS-GRAPH 0) (- w RT-NIL 1)))
@@ -17,7 +17,7 @@
       (if (< at n)
         (let (h (load8 (+ (rt-space) at) 0) size (header-size h))
           (obs-verify (and (>= size 8) (= (& size 7) 0) (<= size (- n at))) 82)
-          (store8 (+ p at) 0 1) (go (+ at size)))))))
+          (if (& h 255) (store8 (+ p at) 0 1)) (go (+ at size)))))))
 (apart (obs-end)
   (obs-verify (= (load8 RT-NEXT 0) (obs-extent)) 83)
   (obs-verify (= (sys 11 (load8 OBS-GRAPH 0) (* 3 (obs-extent))) 0) 84))
@@ -53,7 +53,7 @@
                       (K-STR K-BYTES) PLAIN (do (obs-block) PLAIN))
         fields (header k first n))
     (obs-range (+ p (values-at fields)) (+ p (values-to fields))
-      (if (= k K-ARRAY) -1 (load8 (+ (obs-meta w) (obs-extent)) 0)))))
+      (if (= k K-ARRAY) -1 (obs-weak? w) 0 (obs-mask w)))))
 (apart (obs-drain)
   (rec go (i (load8 OBS-GRAPH 24))
     (if (< i (load8 OBS-GRAPH 16))
