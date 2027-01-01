@@ -612,7 +612,7 @@
 ;; a whole initial value and step make a loop of integers (its limit taken as an integer); else all three are floats
 (def (lua-for-first (b val) (c val) (a val)) val
   (if (and (int? a) (int? b) (int? c))
-    (let (step- (int48 c))
+    (let (step- (int-of c))
       (if (= step- 0) (fails "'for' step is zero")
         (if (if (> step- 0) (<= (int-of a) (int-of b)) (>= (int-of a) (int-of b))) a (val 0))))
     (for-first-other b c a)))
@@ -621,8 +621,8 @@
 ;; all its elements from the start.
 (def MOST-FILLED (<< 1 20))
 (def (lua-fill (b val) (t val) (v val)) val
-  (if (and (int? b) (u< (- (int48 b) 1) MOST-FILLED) (!= v 0) (!= v (int-word 1)))
-    (let (n (int48 b) bytes (+ 16 (<< n 3)) l (allocate K-ARRAY 2 bytes bytes))
+  (if (and (int? b) (u< (- (int-of b) 1) MOST-FILLED) (!= v 0) (!= v (int-word 1)))
+    (let (n (int-of b) bytes (+ 16 (<< n 3)) l (allocate K-ARRAY 2 bytes bytes))
       (store8 l 8 n)
       (rec go (i 1) (if (<= i n) (do (store8 (+ (int l) (<< i 3)) 8 v) (go (+ i 1)))))
       (if (facts-say F-WALKS (val 0) (val 0))
