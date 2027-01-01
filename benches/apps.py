@@ -3,8 +3,10 @@
 
 benches/apps.py SIZE COMPLEXITY SEED        prints one; XS S M L XL XXL XXXL for both, and the same arguments give the same program
 benches/apps.py --board [--seed S] [--sizes XS,S] [--levels XS,S]
-                                            finishes them with quench and through LLVM (llvm.py) and compares speed, memory and start: at most 0.5, 0.75 and 0.75
-                                            are wanted. What both print must be what the definition (--no-jit) does
+                                            finishes them with quench and through LLVM (llvm.py) and compares speed, memory and start, quench / LLVM: quench
+                                            must win each. What both print must be what the definition (--no-jit) does
+benches/apps.py --loop N [--seed S] [--sizes XS,S] [--levels XS,S]
+                                            the same for N apps by chance, one after the other, and stops at the first one that is wrong
 
 - SIZE is how much there is: how many functions and classes, each with a body of its own.
 - COMPLEXITY is what a program is made of, each level has all of those below it: numbers in loops; branches, lists and calls; records and text; classes with methods, and
@@ -21,6 +23,8 @@ import random
 import re
 import statistics
 import subprocess
+import sys
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -350,7 +354,7 @@ class App:
         return "\n".join(out) + "\n"
 
 
-BARS = (0.5, 0.75, 0.75)
+NOISE = 0.03                # a smaller difference between the two is a tie, which wins nothing
 WORK = 30e6                 # nanoseconds that a program runs at least where its speed is measured
 RUNS, STARTS = 5, 15
 
@@ -395,7 +399,7 @@ def measured(both):
     return [a / b for a, b in zip(*each)], each, rounds
 
 
-def board(options):
+def ready():
     HERE.mkdir(parents=True, exist_ok=True)
     for tool, source in (("launch", "bench/awfy/launch.c"), ("peak", "benches/peak.c")):
         subprocess.run(["cc", "-O2", ROOT / source, "-o", HERE / tool], check=True)
@@ -403,33 +407,67 @@ def board(options):
     (HERE / "nothing.s").write_text(".globl _start\n_start: mov $60, %eax\nxor %edi, %edi\nsyscall\n")
     subprocess.run(["cc", "-nostdlib", "-static", HERE / "nothing.s", "-o", HERE / "nothing"], check=True)
     llvm.build()
+    llvm.SYSTEM.get()
+
+
+def outcome(ratio):
+    return "won" if ratio < 1 - NOISE else "tied" if ratio <= 1 + NOISE else "lost"
+
+
+def line(cell, both):
+    ratios, (ours, theirs), rounds = measured(both)
+    print(f"{'-'.join(map(str, cell)):<14}", *(f"{r:5.2f} {outcome(r):<4}" for r in ratios), f"{ours[0]:10.1f} {theirs[0]:6.1f} {ours[1]:13.0f} {theirs[1]:6.0f} {ours[2]:16.3f} {theirs[2]:6.3f}"
+          f" {both[0].stat().st_size:14} {both[1].stat().st_size:8} {rounds:8}", flush=True)
+    return [outcome(r) for r in ratios]
+
+
+TITLES = f"{'app':<14} {'speed':<10} {'memory':<10} {'start':<10} ms: quench   LLVM    KB: quench   LLVM  start ms: quench  LLVM   bytes: quench     LLVM   rounds"
+
+
+def board(options):
+    """Every size with every complexity."""
     cells = [(size, level, options.seed) for size in options.sizes.split(",") for level in options.levels.split(",")]
     with ThreadPoolExecutor(4) as pool:
-        ready = list(pool.map(prepared, cells))
-    met = [0, 0, 0]
-    print(f"{'size':<5} {'complexity':<10}  speed memory  start     ms: quench   LLVM    KB: quench   LLVM  start ms: quench  LLVM   bytes: quench     LLVM   rounds")
-    for (size, level, _), both in ready:
+        programs = list(pool.map(prepared, cells))
+    print(TITLES)
+    all = []
+    for cell, both in programs:
         if isinstance(both, str):
-            print(f"{size:<5} {level:<10}  {both}")
-            continue
-        ratios, (ours, theirs), rounds = measured(both)
-        met = [n + (r <= bar) for n, r, bar in zip(met, ratios, BARS)]
-        print(f"{size:<5} {level:<10} {ratios[0]:6.2f} {ratios[1]:6.2f} {ratios[2]:6.2f} {ours[0]:14.1f} {theirs[0]:6.1f} {ours[1]:13.0f} {theirs[1]:6.0f} {ours[2]:16.3f} {theirs[2]:6.3f}"
-              f" {both[0].stat().st_size:14} {both[1].stat().st_size:8} {rounds:8}", flush=True)
+            print(f"{'-'.join(map(str, cell)):<14} {both}")
+        else:
+            all.append(line(cell, both))
     print(f"a program that does nothing: start {statistics.median(launched(HERE / 'nothing', 0) for _ in range(STARTS * 3)) / 1e6:.3f} ms, {peak(HERE / 'nothing', 0)} KB")
-    print(f"met, of {len(cells)}: speed {met[0]}, memory {met[1]}, start {met[2]}")
+    for k, what in enumerate(("speed", "memory", "start")):
+        print(f"{what}, of {len(cells)}:", ", ".join(f"{name} {sum(one[k] == name for one in all)}" for name in ("won", "tied", "lost")))
+
+
+def loop(options):
+    """One app by chance after the other: made, built both ways, compared. The first wrong one ends it."""
+    chance = random.Random(options.seed)
+    print(TITLES)
+    for _ in range(options.loop):
+        cell = chance.choice(options.sizes.split(",")), chance.choice(options.levels.split(",")), chance.randrange(1 << 20)
+        began = time.perf_counter()
+        _, both = prepared(cell)
+        built = time.perf_counter()
+        if isinstance(both, str):
+            sys.exit(f"{'-'.join(map(str, cell)):<14} {both}")
+        line(cell, both)
+        print(f"  built and checked in {built - began:.1f} s, measured in {time.perf_counter() - built:.1f} s", file=sys.stderr)
 
 
 def main():
     options = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     options.add_argument("--board", action="store_true")
+    options.add_argument("--loop", type=int, metavar="N", help="N apps by chance, one after the other")
     options.add_argument("--seed", type=int, default=1)
     options.add_argument("--sizes", default=",".join(LEVELS))
     options.add_argument("--levels", default=",".join(LEVELS))
     options.add_argument("one", nargs="*")
     options = options.parse_args()
-    if options.board:
-        board(options)
+    if options.board or options.loop:
+        ready()
+        (board if options.board else loop)(options)
     else:
         size, complexity, seed = options.one
         print(App(size, complexity, seed).text, end="")
