@@ -6,7 +6,7 @@ namespace quench
 enum V { Resume, Escape(u32,u32), Nil, Null, Bool(bool), Num(i64), Float(u64), Text(u64), Obj(u64), Closure(u32,u32), Host(u64) }
 
 @derive(Copy, Eq, Show)
-enum Binary { Add, Sub, Mul, Div, Mod, Eq, Ne, StrictEq, StrictNe, Lt, Le, Gt, Ge, Cat, And, Or, Xor, Shr, Shl, Unsigned }
+enum Binary { Add, Sub, Mul, Div, FloorDiv, Pow, Mod, Eq, Ne, StrictEq, StrictNe, Lt, Le, Gt, Ge, Cat, And, Or, Xor, Shr, Shl, Unsigned }
 
 @derive(Copy, Eq, Show)
 struct Slot { depth: u64, index: u64 }
@@ -89,13 +89,24 @@ fn integer_op(op: Binary,x: i64,y: i64) -> i64 {
 }
 
 @overflow(wrap)
+@overflow(wrap)
+fn quotient(op: Binary,x: i64,y: i64,js: bool) -> V fails { Fault } {
+    if y == 0 { fail Fault { message: if op == .Mod { "attempt to perform 'n%0'" } else { "attempt to divide by zero" } } }
+    if y == -1 { return .Num(if op == .Mod { 0 } else { -x }) }
+    let r = x % y
+    let adjust = !js && r != 0 && (r < 0) != (y < 0)
+    if op == .Mod { return .Num(if adjust { r+y } else { r }) }
+    .Num(x/y - (if adjust { 1 } else { 0 }))
+}
+
 fn calculate(mut pool: Pool, js: bool, op: Binary, a: V, b: V) -> V fails { Fault } {
-    if js && (op == .And || op == .Or || op == .Xor || op == .Shr || op == .Shl || op == .Unsigned) {
+    if op is .And | .Or | .Xor | .Shr | .Shl | .Unsigned {
+        if !js { return .Num(bit_apply(op,number(a)?,number(b)?,64)) }
         return js_bits(op,as_float(a)?,as_float(b)?)
     }
     if js && op == .Div { return real(js_float(pool,a)? / js_float(pool,b)?) }
-    if op == .Div || ((a is .Float(_) || b is .Float(_)) && numeric(a) && numeric(b)) {
-        return floating(op,as_float(a)?,as_float(b)?)?
+    if op is .Div | .Pow || ((a is .Float(_) || b is .Float(_)) && numeric(a) && numeric(b)) {
+        return floating(op,as_float(a)?,as_float(b)?,js)?
     }
     if js && (op is .Eq | .Ne) && (a is .Nil | .Null) && (b is .Nil | .Null) {
         return .Bool(op == .Eq)
@@ -122,12 +133,8 @@ fn calculate(mut pool: Pool, js: bool, op: Binary, a: V, b: V) -> V fails { Faul
     }
     match op {
         .Add | .Sub | .Mul => .Num(integer_op(op,x,y)),
-        .And => .Num(x & y), .Or => .Num(x | y), .Xor => .Num(x ^ y), .Shr => .Num(x >> (y & 31)),
+        .FloorDiv | .Mod => quotient(op,x,y,js)?,
         .Lt => .Bool(x < y), .Le => .Bool(x <= y), .Gt => .Bool(x > y), .Ge => .Bool(x >= y),
-        .Mod if y != 0 => {
-            let r = x % y
-            .Num(if !js && r != 0 && (r < 0) != (y < 0) { r + y } else { r })
-        },
         _ => fail Fault { message: "invalid arithmetic" }
     }
 }
@@ -139,9 +146,14 @@ fn as_float(v: V) -> f64 fails { Fault } {
     if v is .Float(bits) { return std.f64.from_bits(bits) }
     number(v)?.to_f64()
 }
-fn floating(op: Binary, x: f64, y: f64) -> V fails { Fault } {
+fn floating(op: Binary, x: f64, y: f64,js: bool = true) -> V fails { Fault } {
     match op {
-        .Mod => real(x-std.f64.trunc(x/y)*y),
+        .Pow => real(std.f64.pow(x,y)),
+        .FloorDiv => real(std.f64.floor(x/y)),
+        .Mod => {
+            let r = x-std.f64.trunc(x/y)*y
+            real(if !js && r != 0.0 && (r < 0.0) != (y < 0.0) { r+y } else { r })
+        },
         .Add => real(x+y), .Sub => real(x-y), .Mul => real(x*y), .Div => real(x/y),
         .Eq | .StrictEq => .Bool(x == y), .Ne | .StrictNe => .Bool(x != y),
         .Lt => .Bool(x < y), .Le => .Bool(x <= y), .Gt => .Bool(x > y), .Ge => .Bool(x >= y),

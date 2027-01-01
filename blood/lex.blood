@@ -54,6 +54,28 @@ fn scan(s: str, mut i: u64, js: bool) -> view str from { s } fails { Fault } {
 // Bound speculative reservation for comment-heavy and literal-heavy input.
 const BYTES_PER_TOKEN: u64 = 4
 const INITIAL_TOKEN_LIMIT: u64 = 4096
+fn newline(b: u8) -> bool { b == 10 || b == 13 }
+
+fn after_newline(s: str,i: u64) -> u64 {
+    if i+1 < s.len() && newline(s.byte(i+1)) && s.byte(i+1) != s.byte(i) { return i+2 }
+    i+1
+}
+
+// A malformed opener only starts an ordinary line comment after "--".
+fn long_end(s: str,open: u64,comment: bool) -> u64 fails { Fault } {
+    let i = open+1
+    while i < s.len() && s.byte(i) == 61 { i += 1 }
+    if i >= s.len() || s.byte(i) != 91 {
+        if !comment && i > open+1 { fail Fault { message: "invalid long string delimiter" } }
+        return open+1
+    }
+    let close = "]"
+    close.push(s[open+1..i])
+    close.push("]")
+    let .Ok(end) = try s.find_from(close,i+1) else { fail Fault { message: "unfinished long bracket" } }
+    end+close.len()
+}
+
 fn lex(s: str, js: bool) -> Vec<Token> fails { Fault } {
     if s.len() > std.u32.MAX.to_u64() { fail Fault { message: "source too large" } }
     let words = Vec.with_capacity<Token>(std.num.min(s.len()/BYTES_PER_TOKEN,INITIAL_TOKEN_LIMIT))
@@ -66,14 +88,15 @@ fn lex(s: str, js: bool) -> Vec<Token> fails { Fault } {
             if token == "/=" { i -= 1 }
             scan_regex(s,mut i)?
         } else if (js && token == "//") || (!js && token == "-" && i < s.len() && s.byte(i) == 45) {
-            if !js && i+2 < s.len() && s.byte(i+1) == 91 && s.byte(i+2) == 91 {
-                let .Ok(close) = try s.find_from("]]",i+3) else { fail Fault { message: "open comment" } }
-                i = close+2
-            } else { while i < s.len() && s.byte(i) != 10 { i += 1 } }
+            if !js { i += 1 }
+            if !js && i < s.len() && s.byte(i) == 91 {
+                let end = long_end(s,i,true)?
+                if end > i+1 { i = end; continue }
+            }
+            while i < s.len() && !newline(s.byte(i)) { i += 1 }
             continue
-        } else if !js && token == "[" && i+2 < s.len() && s.byte(i) == 61 && s.byte(i+1) == 61 && s.byte(i+2) == 91 {
-            let .Ok(close) = try s.find_from("]==]",i+3) else { fail Fault { message: "open string" } }
-            i = close+4
+        } else if !js && token == "[" {
+            i = long_end(s,i-1,false)?
         } else if js && token == "/*" {
             let .Ok(end) = try s.find_from("*/", i) else { fail Fault { message: "open comment" } }
             i = end + 2
@@ -84,50 +107,116 @@ fn lex(s: str, js: bool) -> Vec<Token> fails { Fault } {
     words.push(Token { begin: i.to_u32(), end: i.to_u32() })
     words
 }
+fn hex_digit(byte: u8) -> i64 fails { Fault } {
+    let b = byte.to_i64()
+    if digit(byte) { return b-48 }
+    if (b | 32) >= 97 && (b | 32) <= 102 { return (b | 32)-87 }
+    fail Fault { message: "bad hex digit" }
+}
+
+@overflow(wrap)
 fn hex(t: str) -> i64 fails { Fault } {
     let n: i64 = 0
-    for i in 2..t.len() {
-        let b = t.byte(i).to_i64()
-        if digit(t.byte(i)) { n = n*16+b-48 }
-        else if (b | 32) >= 97 && (b | 32) <= 102 { n = n*16+(b | 32)-87 }
-        else { fail Fault { message: "bad hex literal" } }
-    }
+    for i in 2..t.len() { n = n*16+hex_digit(t.byte(i))? }
     n
 }
 
-fn unquote(token: str) -> str fails { Fault } {
-    if token.starts_with("[==[") {
-        let start: u64 = if token.byte(4) == 10 { 5 } else { 4 }
-        return token[start..token.len()-4].clone()
-    }
+fn long_text(token: str) -> str {
+    let width: u64 = 2
+    while token.byte(width-1) == 61 { width += 1 }
+    let end = token.len()-width
+    let i = if newline(token.byte(width)) { after_newline(token,width) } else { width }
+    if !token[i..end].contains("\r") { return token[i..end].clone() }
     let out = ""
+    let start = i
+    while i < end {
+        if !newline(token.byte(i)) { i += 1; continue }
+        out.push(token[start..i])
+        out.push("\n")
+        i = after_newline(token,i)
+        start = i
+    }
+    out.push(token[start..end])
+    out
+}
+
+fn escape_code(s: str,mut i: u64,js: bool) -> i64 fails { Fault } {
+    let braces = !js && s.byte(i) == 117
+    let width: u64 = if s.byte(i) == 117 { 4 } else { 2 }
+    i += 1
+    if braces {
+        if s.byte(i) != 123 { fail Fault { message: "expected { after unicode escape" } }
+        i += 1
+    }
+    let start = i
+    let n: i64 = 0
+    while i+1 < s.len() {
+        if braces && s.byte(i) == 125 && i > start { i += 1; return n }
+        n = n*16 + hex_digit(s.byte(i))?
+        if n > 0x10ffff { fail Fault { message: "invalid scalar" } }
+        i += 1
+        if !braces && i-start == width { return n }
+    }
+    fail Fault { message: "incomplete escape" }
+}
+
+fn decimal_escape(s: str,mut i: u64) -> u8 fails { Fault } {
+    let n: u64 = 0
+    let limit = i+3
+    while i < limit && digit(s.byte(i)) { n = n*10+s.byte(i).to_u64()-48; i += 1 }
+    if n > 255 { fail Fault { message: "decimal escape too large" } }
+    n.to_u8()
+}
+
+fn decode_escape(s: str,mut i: u64,js: bool,mut out: std.bytes.Bytes) fails { Fault } {
+    let b = s.byte(i)
+    if b == 117 || b == 120 {
+        let n = escape_code(s,mut i,js)?
+        if !js && b == 120 { out.push_byte(n.to_u8()); return }
+        let .Some(c) = std.text.Char.check(n.to_u32()) else { fail Fault { message: "invalid scalar" } }
+        let text = ""
+        std.text.push_char(mut text,c)
+        out.push_str(text)
+        return
+    }
+    if !js && digit(b) { out.push_byte(decimal_escape(s,mut i)?); return }
+    if newline(b) && !js { i = after_newline(s,i); out.push_byte(10); return }
+    i += 1
+    match b {
+        97 if !js => out.push_byte(7), 98 => out.push_byte(8), 102 => out.push_byte(12),
+        110 => out.push_byte(10), 114 => out.push_byte(13), 116 => out.push_byte(9),
+        118 if !js => out.push_byte(11),
+        122 if !js => {
+            while s.byte(i) == 32 || (s.byte(i) >= 9 && s.byte(i) <= 13) { i += 1 }
+        },
+        34 | 39 | 92 => out.push_byte(b),
+        _ if js => {
+            let start = i-1
+            while !s.is_char_boundary(i) { i += 1 }
+            out.push_str(s[start..i])
+        },
+        _ => fail Fault { message: "invalid escape" }
+    }
+}
+
+fn unquote(token: str,js: bool = false) -> str fails { Fault } {
+    if token.starts_with("[") { return long_text(token) }
+    let out = std.bytes.Bytes.new()
     let i: u64 = 1
     let start = i
     while i+1 < token.len() {
-        if token.byte(i) == 92 {
-            out.push(token[start..i])
-            i += 1
-            let ch = token.byte(i)
-            match ch {
-                98 => out.push("\x08"), 102 => out.push("\x0c"),
-                110 => out.push("\n"), 114 => out.push("\r"), 116 => out.push("\t"),
-                34 | 39 | 92 | 47 => out.push(token[i..i+1]),
-                117 | 120 => {
-                    let width: u64 = if ch == 117 { 4 } else { 2 }
-                    if i+width+1 >= token.len() { fail Fault { message: "bad escape" } }
-                    let code = hex(token[i-1..i+1+width])?
-                    let .Some(c) = std.text.Char.check(code.to_u32()) else { fail Fault { message: "invalid scalar" } }
-                    std.text.push_char(mut out,c)
-                    i += width
-                },
-                _ => out.push(token[i..i+1])
-            }
-            start = i+1
-        }
+        let b = token.byte(i)
+        if !js && newline(b) { fail Fault { message: "newline in short string" } }
         i += 1
+        if b != 92 { continue }
+        out.push_str(token[start..i-1])
+        decode_escape(token,mut i,js,mut out)?
+        start = i
     }
-    out.push(token[start..i])
-    out
+    if start == 1 { return token[start..i].clone() }
+    out.push_str(token[start..i])
+    let .Ok(text) = try std.bytes.Bytes.into_str(move out) else { fail Fault { message: "non-UTF-8 string" } }
+    text
 }
 
 fn paired(pair: str) -> bool {

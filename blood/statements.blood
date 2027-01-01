@@ -61,7 +61,7 @@ fn Parser.declare(mut r: Parser) fails { Fault } {
     }
 }
 
-fn Parser.named(mut r: Parser) fails { Fault } {
+fn Parser.named(mut r: Parser, declare: bool) fails { Fault } {
     let name = r.take()?
     let method = r.eat(":")
     if method || r.eat(".") {
@@ -72,7 +72,7 @@ fn Parser.named(mut r: Parser) fails { Fault } {
         r.function(method)?
         r.emit(.Set)
     } else {
-        let slot = r.bind(name)
+        let slot = if declare { r.bind(name) } else { r.resolve(name)? }
         r.function(false)?
         r.emit(.Store(slot))
     }
@@ -154,9 +154,9 @@ fn Parser.statement(mut r: Parser) fails { Fault } {
     if r.p.js && r.eat("try") { r.attempt()?; return }
     if r.p.js && r.eat("var") { r.variable()?; return }
     if r.p.js && r.eat("throw") { r.expr(1)?; r.emit(.Throw); return }
-    if r.eat("local") || r.eat("let") || r.eat("const") {
-        if r.eat("function") { r.named()? } else { r.declare()? }
-    } else if r.eat("function") { r.named()? }
+    if r.eat("local") || (r.p.js && (r.eat("let") || r.eat("const"))) {
+        if r.eat("function") { r.named(true)? } else { r.declare()? }
+    } else if r.eat("function") { r.named(r.p.js)? }
     else if r.eat("return") {
         if r.peek() == "end" || r.peek() == ";" { r.emit(.Push(.Nil)) } else { r.expr(1)? }
         r.emit(.Ret)
@@ -203,7 +203,8 @@ fn Parser.block(mut r: Parser) fails { Fault } {
     let saved = r.names.len()
     while true {
         match r.peek() {
-            "case" | "default" | "" | "end" | "elseif" | "until" | "else" | "}" => break,
+            "case" | "default" if r.p.js => break,
+            "" | "end" | "elseif" | "until" | "else" | "}" => break,
             ";" => { r.at += 1 },
             _ => r.statement()?
         }

@@ -1,0 +1,27 @@
+namespace quench
+
+test "Lua long brackets match levels and normalize line endings" {
+    provide { Native, std.Unsafe } {
+        let src = "--[=[ ]] \nignored ]=] print[[\r\na\r\nb\n\rc]] --[=line\rprint[===[x]==]y]===] print[=[]=]"
+        assert evaluate(src,false,false)? == "a\nb\nc\nx]==]y\n\n"
+    }
+    for src in ["print[===x","--[==[ ]=]","return [[missing"] {
+        assert (try compile(src.clone(),false)).is_err()
+    }
+}
+
+test "Lua byte escapes compose UTF-8 and respect digit boundaries" {
+    assert unquote("'\\09912\\99ab\\x00\\0'")? == "c12cab\x00\x00"
+    assert unquote("'\\195\\xA9'")? == "é"
+    assert unquote("'\\u{1F680}\\u{000000041}'")? == "🚀A"
+    assert unquote("'\\a\\b\\f\\n\\r\\t\\v'")? == "\x07\x08\x0c\n\r\t\x0b"
+    assert unquote("'a\\z \n\r\t\x0b\x0cb\\\r\nc\\\nd'")? == "ab\nc\nd"
+    assert unquote("'\\é'",true)? == "é"
+    assert unquote("'\\u0041\\/\\xFF'",true)? == "A/ÿ"
+}
+
+test "Lua invalid escapes and physical newlines fail compilation" {
+    for src in ["'\\256'","'\\xG0'","'\\x1'","'\\u{}'","'\\u{1'","'\\u0001'","'\\q'","'\\/'","'a\nb'"] {
+        assert (try compile(src.clone(),false)).is_err()
+    }
+}

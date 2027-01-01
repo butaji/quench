@@ -170,7 +170,7 @@ fn Parser.js_object(mut r: Parser) fails { Fault } {
     while !r.eat("}") {
         let name = r.take()?
         r.emit(.Dup)
-        if quoted(name) { let s = unquote(name)?; r.key(s.clone()) } else { r.key(name) }
+        if quoted(name) { let s = unquote(name,true)?; r.key(s.clone()) } else { r.key(name) }
         if r.eat(":") { r.expr(1)? } else { r.function(false)? }
         r.emit(.Set)
         if !r.eat(",") { r.need("}")?; break }
@@ -205,7 +205,9 @@ fn Parser.compound(mut r: Parser) fails { Fault } {
     if last is .Get { r.emit(.Pair) }
     r.emit(last)
     r.expr(1)?
-    r.emit(.Calc(binary(op[0..op.len()-1])))
+    let (_,kind) = infix(op[0..op.len()-1],true)
+    let .Calc(binary) = kind else { fail Fault { message: "invalid compound operator" } }
+    r.emit(.Calc(binary))
     match last {
         .Global(id) => { r.emit(.Dup); r.emit(.Publish(id)) }, .Load(s) => { r.emit(.Dup); r.emit(.Store(s)) }, .Get => r.emit(.SetKeep),
         _ => fail Fault { message: "invalid assignment ${r.at} ($last)" }

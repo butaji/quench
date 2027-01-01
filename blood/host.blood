@@ -12,13 +12,16 @@ fn bit_function(pool: Pool,v: V) -> Option<Binary> {
     }
 }
 
-fn bit_apply(op: Binary,a: i64,b: i64) -> i64 {
-    if op == .And { return (a & b) & 0xffffffff }
-    if op == .Xor { return (a ^ b) & 0xffffffff }
-    if b <= -32 || b >= 32 { return 0 }
-    let left = (op == .Shl) != (b < 0)
+@overflow(wrap)
+fn bit_apply(op: Binary,a: i64,b: i64,width: i64 = 32) -> i64 {
+    let mask: i64 = if width == 32 { 0xffffffff } else { -1 }
+    if op == .And { return (a & b) & mask }
+    if op == .Or { return (a | b) & mask }
+    if op == .Xor { return (a ^ b) & mask }
+    if b <= -width || b >= width { return 0 }
     let shift = if b < 0 { -b } else { b }
-    if left { (a << shift) & 0xffffffff } else { (a & 0xffffffff) >> shift }
+    if (op == .Shl) != (b < 0) { return (a << shift) & mask }
+    ((a & mask).to_u64() >> shift.to_u64()).to_i64()
 }
 
 fn VM.host(mut m: VM, id: u64, base: u64, count: u64) -> V fails { Fault } {

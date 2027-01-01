@@ -1,0 +1,26 @@
+namespace quench
+
+test "Lua free names share the chunk frame across scopes and closures" {
+    provide { Native, std.Unsafe } {
+        let src = "local function read() return x end print(read()) do function set(v) x=v end end set(4) local x=5 print(read()) set(nil) print(read()) print(x)"
+        for planned in [false,true] {
+            assert evaluate(src,false,planned,planned)? == "nil\n4\nnil\n5\n"
+        }
+    }
+}
+
+test "Lua function statements assign existing bindings" {
+    provide { Native, std.Unsafe } {
+        let src = "local f do function f() return t.v end end t={v=7} function t:get() return self.v end print(f()) print(t:get())"
+        assert evaluate(src,false,true)? == "7\n7\n"
+    }
+}
+
+test "Lua free names respect language-specific keywords" {
+    provide { Native, std.Unsafe } {
+        let src = "new=4 typeof=new null=typeof let=null case=let print(case)"
+        assert evaluate(src,false,false)? == "4\n"
+        assert (try compile("return end",false)).is_err()
+        assert (try evaluate("print(missing);",true,false)).is_err()
+    }
+}

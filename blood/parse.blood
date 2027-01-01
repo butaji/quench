@@ -2,6 +2,7 @@ namespace quench
 
 struct Binding { name: str, level: u64, index: u64 }
 struct Parser {
+    globals: Map<str,u64> = Map.new<str,u64>(),
     skip: Map<u64,u64> = Map.new<u64,u64>(), breaks: Vec<u64> = [], continues: Vec<u64> = [],
     source: str, words: Vec<Token>, at: u64 = 0, p: Program, names: Vec<Binding> = [],
     handlers: u64 = 0, level: u64 = 0, body: u64 = 0
@@ -54,6 +55,14 @@ fn Parser.bind(mut r: Parser, name: str) -> Slot {
     r.names.push(Binding { name: name.clone(), level: r.level, index })
     Slot { depth: 0, index }
 }
+fn lua_identifier(name: str) -> bool {
+    match name {
+        "" | "and" | "break" | "do" | "else" | "elseif" | "end" | "false" | "for" | "function" |
+        "goto" | "if" | "in" | "local" | "nil" | "not" | "or" | "repeat" | "return" | "then" |
+        "true" | "until" | "while" => false,
+        _ => letter(name.byte(0)) && !name.contains("$")
+    }
+}
 fn Parser.resolve(mut r: Parser, name: str) -> Slot fails { Fault } {
     let i = r.names.len()
     while i > 0 {
@@ -63,6 +72,14 @@ fn Parser.resolve(mut r: Parser, name: str) -> Slot fails { Fault } {
             return Slot { depth: r.level - r.names[i].level, index: r.names[i].index }
         }
     }
+    // Free Lua names share nil-initialized slots in the chunk's frame.
+    if !r.p.js && lua_identifier(name) {
+        if r.globals.lookup(name) is .Some(index) { return Slot { depth: r.level, index } }
+        let index = r.p.bodies[0].size
+        r.p.bodies[0].size += 1
+        r.globals.insert(name.clone(),index)
+        return Slot { depth: r.level, index }
+    }
     let start = if r.at > 5 { r.at-5 } else { 0 }
     let context = r.context(start)
     fail Fault { message: "unbound $name after $context near token ${r.at}" }
@@ -71,21 +88,31 @@ fn Parser.leave(mut r: Parser, n: u64) {
     while r.names.len() > n { let _ = try r.names.pop() }
 }
 
-fn precedence(t: str) -> u64 {
+@derive(Copy)
+enum Infix { Calc(Binary), Short(bool), Has, Instance }
+
+fn infix(t: str,js: bool) -> (u64,Infix) {
+    let cmp: u64 = if js { 7 } else { 3 }
+    let eq: u64 = if js { 6 } else { cmp }
+    let shift: u64 = if js { 8 } else { 7 }
     match t {
-        "or" | "||" => 1, "and" | "&&" => 2,
-        "|" => 3, "^" => 4, "&" => 5,
-        "===" | "!==" | "==" | "~=" | "!=" => 6,
-        "in" | "instanceof" | "<" | ">" | "<=" | ">=" => 7,
-        "<<" | ">>>" | ">>" | ".." => 8, "+" | "-" => 9, "*" | "/" | "%" => 10, _ => 0
-    }
-}
-fn binary(t: str) -> Binary {
-    match t {
-        "<<" => .Shl, ">>>" => .Unsigned, "|" => .Or, "^" => .Xor, "&" => .And, ">>" => .Shr,
-        "+" => .Add, "-" => .Sub, "/" => .Div, "*" => .Mul, "%" => .Mod,
-        "===" => .StrictEq, "!==" => .StrictNe, "==" => .Eq, "~=" | "!=" => .Ne, "<" => .Lt, "<=" => .Le,
-        ">" => .Gt, ">=" => .Ge, _ => .Cat
+        "or" if !js => (1,.Short(true)), "and" if !js => (2,.Short(false)),
+        "||" if js => (1,.Short(true)), "&&" if js => (2,.Short(false)),
+        "in" if js => (cmp,.Has), "instanceof" if js => (cmp,.Instance),
+        "===" if js => (eq,.Calc(.StrictEq)), "!==" if js => (eq,.Calc(.StrictNe)),
+        "==" => (eq,.Calc(.Eq)), "~=" if !js => (eq,.Calc(.Ne)), "!=" if js => (eq,.Calc(.Ne)),
+        "<" => (cmp,.Calc(.Lt)), ">" => (cmp,.Calc(.Gt)),
+        "<=" => (cmp,.Calc(.Le)), ">=" => (cmp,.Calc(.Ge)),
+        "|" => (if js { 3 } else { 4 },.Calc(.Or)),
+        "^" if js => (4,.Calc(.Xor)), "~" if !js => (5,.Calc(.Xor)),
+        "&" => (if js { 5 } else { 6 },.Calc(.And)),
+        "<<" => (shift,.Calc(.Shl)), ">>" => (shift,.Calc(.Shr)),
+        ">>>" if js => (shift,.Calc(.Unsigned)),
+        ".." if !js => (8,.Calc(.Cat)),
+        "+" => (9,.Calc(.Add)), "-" => (9,.Calc(.Sub)),
+        "*" => (10,.Calc(.Mul)), "/" => (10,.Calc(.Div)),
+        "//" if !js => (10,.Calc(.FloorDiv)), "%" => (10,.Calc(.Mod)),
+        "^" => (12,.Calc(.Pow)), _ => (0,.Short(false))
     }
 }
 
@@ -109,19 +136,22 @@ fn Parser.expr(mut r: Parser, floor: u64) fails { Fault } {
         let op = r.take()?
         r.postfix(op == "++")?
     }
-    while precedence(r.peek()) >= floor {
-        let t = r.take()?
-        let prec = precedence(t)
-        if prec <= 2 {
+    while true {
+        let (prec,op) = infix(r.peek(),r.p.js)
+        if prec < floor { break }
+        let _ = r.advance()?
+        if op is .Short(on) {
             let jump = r.p.code.len()
-            r.emit(.Short(prec == 1,0))
+            r.emit(.Short(on,0))
             r.expr(prec+1)?
             r.patch(jump)
         } else {
-            r.expr(if t == ".." { prec } else { prec+1 })?
-            if t == "in" { r.emit(.Has) }
-            else if t == "instanceof" { r.emit(.Instance) }
-            else { r.combine(start,binary(t)) }
+            let right = op is .Calc(.Cat) | .Calc(.Pow)
+            r.expr(if right { prec } else { prec+1 })?
+            match op {
+                .Has => r.emit(.Has), .Instance => r.emit(.Instance),
+                .Calc(kind) => r.combine(start,kind), _ => { assert false }
+            }
         }
     }
     if floor == 1 && r.p.js {
@@ -131,7 +161,7 @@ fn Parser.expr(mut r: Parser, floor: u64) fails { Fault } {
     }
 }
 
-fn quoted(t: str) -> bool { t.starts_with("[==[") || t.starts_with("'") || t.starts_with("\"") }
+fn quoted(t: str) -> bool { (t.len() > 1 && t.starts_with("[")) || t.starts_with("'") || t.starts_with("\"") }
 fn Parser.key(mut r: Parser, name: str) {
     let v = intern(mut r.p.strings,name)
     r.emit(.Push(v))
@@ -143,7 +173,7 @@ fn Parser.atom(mut r: Parser) fails { Fault } {
         r.emit(.Regex(id))
         return
     }
-    if quoted(t) { let value = unquote(t)?; r.key(value.clone()); return }
+    if quoted(t) { let value = unquote(t,r.p.js)?; r.key(value.clone()); return }
     if t.starts_with("0x") { let n = hex(t)?; r.emit(.Push(.Num(n))); return }
     if digit(t.byte(0)) {
         if t.contains(".") {
@@ -157,7 +187,7 @@ fn Parser.atom(mut r: Parser) fails { Fault } {
         return
     }
     match t {
-        "nil" => r.emit(.Push(.Nil)), "null" => r.emit(.Push(.Null)),
+        "nil" => r.emit(.Push(.Nil)), "null" if r.p.js => r.emit(.Push(.Null)),
         "true" | "false" => r.emit(.Push(.Bool(t == "true"))),
         "(" => { r.expr(1)?; if r.p.js { while r.eat(",") { r.emit(.Drop); r.expr(1)? } }; r.need(")")? },
         "++" | "--" => {
@@ -176,9 +206,9 @@ fn Parser.atom(mut r: Parser) fails { Fault } {
         "arguments" if r.p.js && r.level > 0 => r.emit(.Args),
         "+" if r.p.js => { r.expr(11)?; r.emit(.Positive) },
         "delete" if r.p.js => { r.expr(11)?; r.delete_property()? },
-        "typeof" => { r.expr(11)?; r.emit(.TypeOf) },
+        "typeof" if r.p.js => { r.expr(11)?; r.emit(.TypeOf) },
         "[" => r.array()?,
-        "new" => r.construct()?,
+        "new" if r.p.js => r.construct()?,
         "~" => { r.expr(11)?; r.emit(.Push(.Num(-1))); r.emit(.Calc(.Xor)) },
         "{" => { if r.p.js { r.js_object()? } else { r.table()? } },
         "function" => r.function(false)?,
