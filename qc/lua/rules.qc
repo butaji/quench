@@ -442,7 +442,7 @@
           (if (= h 0) h (not (table? h)) (index-with t k h) (= n 0) (fails "'__index' chain too long; possible loop") (go h (- n 1))))))))
 (rare (index-behind-meta (t val) (k val)) val (index-missed t k))   ; as one call, where it costs too much to open it
 ;; Open: what a method call finds behind the object itself is the most useful fact of a finished program.
-(def (index-missed (t val) (k val)) val
+(ahead (index-missed (t val) (k val)) val
   (let (row (facts-say F-BEHIND k t) m (if (= row -1) (meta-in t) (val 0)))
       (if (!= row -1)
         ;; All three answers first: what follows the first way is opened before the second way is, and asks for others.
