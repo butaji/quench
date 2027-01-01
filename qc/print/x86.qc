@@ -139,7 +139,7 @@
 (def (first-print) (clear-bytes SHORT (load8 JUMPS 0)))
 (def (scan-flip h c j e) 0)
 (def (jump-size) (if (= (load1 (here-at) 0) 0xeb) 2 5))
-(def (waits-here) (and (load8 WAITING-COUNT 0) (= (load8 (wait-at (- (load8 WAITING-COUNT 0) 1)) 0) (+ (here-at) 1))))
+(def (jumps-here) (!= (load1 (here-at) 0) 0xc3))     ; or it returns at once
 
 (def (memory-bits r) (| (<< (& (>> r 3) 1) 2) (if (= (load8 MEMORY 0) NOWHERE) 0 (| (if (= (load8 MEMORY 8) NOWHERE) 0 (<< (& (>> (load8 MEMORY 8) 3) 1) 1)) (& (>> (load8 MEMORY 0) 3) 1)))))
 (def (memory-form r behind)
@@ -295,11 +295,13 @@
       (let (s (its-row (one-bit-of c i)) p (do (jump (if when 2 3) l) (find-place (row-a s) RAX -1 0 0)) q (find-place (row-b s) RDX -1 0 (bit-of (row-a s))))
         (rr 0x1a3 q p) (ready (row-a s) p RAX) (ready (row-b s) q RDX))
     (let (at (sum-of c i) s (its-row at) n (if (and (>= at 0) (fixed (row-b s))) (constant-of (row-b s)) 0)
-          high (and n (= (row-op s) 34) (is-kept (<< -1 n))) bits (and n (= (row-op s) 30) (word-4 n)) x (if (or high bits) (row-a s) c))
+          high (and n (= (row-op s) 34) (is-kept (<< -1 n))) bits (and n (= (row-op s) 30) (word-4 n)) x (if (or high bits) (row-a s) c)
+          m (if (and bits (not (fixed x)) (not (alive x))) (loaded-at x i) -1))
 ;; What is only asked whether it is 0: no register is made for it.
       (jump (if when 5 4) l)
       (if (and (>= at 0) (not bits) (not high) (= (row-op s) 30) (not (fixed (row-b s))) (not (fixed (row-a s))))
         (test-both (row-a s) (row-b s) i)
+      (and (>= m 0) (= (its-op m) 18)) (do (address-of m i 0) (mem 0 0xf7 0 4) (b4 n) (put-text) (address-ready))
       (let (p (place-once x i))
         (if bits (do (rex 1 0 p) (b 0xf7) (pair 0 p) (b4 n) (put-text)) (rr 0x85 p (if high KEEPS-CONSTANT p)))
         (ready x p RAX))))))
@@ -502,7 +504,7 @@
 (def (print-filled base idx step limit value disp once old)
   (let (pb (register-of base) pi (register-of idx) scale (>> once 1) once (& once 1) v (constant-of value) wide (>> 32 scale))
     (if (and (fixed step) (= (constant-of step) 1) (u< pb FLOATS) (u< pi FLOATS) (word-4 disp) (or (fixed limit) (>= (register-of limit) 0)))
-      (let (l (label-new) one (fill-round 1 (<< 1 scale) 0))
+      (let (l (do (behind-fill) (label-new)) one (fill-round 1 (<< 1 scale) 0))
         (if scale (vmem-as 0x7b 0x11 FLOATS) (do (mem 0 0xc6 0 1) (b v) (put-text)))
         (label-here one) (jump 12 l) (rr 0x85 RAX RAX)
         (let (rest (label-new) all (fill-round wide 32 (- wide 1)))

@@ -38,7 +38,8 @@
 (def R-HANDLER (+ R-LUA 176))   ; what `xpcall` has for errors
 (def R-METHODS (+ R-LUA 184))   ; what stands behind each under each of METHOD-NAMES, a row of words for each name
 (def (compact? (t val)) (let (at (facts-say F-INSIDE (val 0) t)) (if (>= at 0) (= at 0) (block-on B-COMPACT) (& (load1 t 1) COMPACT) 0)))
-(def (inside-of (l val)) (let (w (load4 l 20)) (if (& w SLIM) (if (& w LISTED-TOO) (- INSIDE 8) 0) INSIDE)))
+(def LISTED-INSIDE (- INSIDE 8))
+(def (inside-of (l val)) (let (w (load4 l 20)) (if (& w SLIM) (if (& w LISTED-TOO) LISTED-INSIDE 0) INSIDE)))
 (def (inside (t val)) (let (at (facts-say F-INSIDE (val 0) t)) (if (>= at 0) at (compact? t) 0 (if (block-on B-LISTED) (< (load8 t 8) 0) 0) (inside-of (layout-of t)) INSIDE)))
 (def (listed-too? (l val)) (and (block-on B-LISTED) (& (load4 l 20) LISTED-TOO)))
 ;; Only a program has tables that begin otherwise, and only it knows more of one: then the way to the values is worked out from that.
@@ -302,12 +303,13 @@
       (if (= x 0) (if (and name (< n MOST-NAMES) (< many MOST-SHARED)) (layout-new l k) x)
         (let (key (at (keys-of x) (added-at x))) (or (= key k) (and (not name) (same-contents key k)))) x
         (go (loadv x 56) (+ many 1))))))
-;; The first shared layout gives a name its preferred slot. Later layouts use it if free and nearby.
-(def GAP 8)
+;; The first shared layout gives a name its preferred slot. Later layouts use it if free and near: each slot that they pass over is a word less in every table. A name
+;; that is further off gets a new one: the library names some that a program has in many tables, and has but one table itself.
+(def GAP 1)
 (rare (layout-new (l val) (k val)) val
   (let (keys (keys-of l) n (keys-count l)
-        h (if (home-of k) (- (home-of k) 1) (do (store2 k 6 (+ n 1)) n))
-        p (if (or (> h (+ n GAP)) (and (< h n) (!= (at keys h) 0))) n h) count (if (< p n) n (+ p 1))
+        h (if (u< (- (home-of k) 1) (+ n GAP 1)) (- (home-of k) 1) (do (store2 k 6 (+ n 1)) n))
+        p (if (and (< h n) (!= (at keys h) 0)) n h) count (if (< p n) n (+ p 1))
         r (if (and (= (loadv l 48) 0) (>= p n) (<= count (block-room keys)))
             (let (r (room-for K-LAYOUT 4 LAYOUT-ROOM 0)) (do (store8 r 64 (load8 l 64)) (store8 r 72 (shapes-from l)) (store8 r 16 (load8 l 16)) (store8 r 32 keys) (store8 r 40 (index-of l)) r))
             (layout-copy l n (* 2 count) 0)))
@@ -365,7 +367,8 @@
 (def (at-end? i (list val) n (v val)) (and (= i n) (!= v 0) (not (keys-ahead? list))))   ; a WATCHED one never is
 ;; Two functions, so that the first, which touches nothing but the list, says so.
 (late (list-grows (t val) i (k val) (v val) (list val) n)
-  (let (i (rarely i))   ; where both are the same i goes on: it need not wait for what was written there last
+  ;; Keep the current index only when the value and listed layout facts prove it; growth/end checks still run below.
+  (let (i (if (and (number-or-plain? v) (= (facts-say F-INSIDE (val 0) t) LISTED-INSIDE)) i (rarely i)))
     (if (at-end? i list n v) (at-end t list i v) (list-beyond t i k v))))
 ;; An array that has been told its size, or that fills up in front of its end, stays as long as it is.
 (ahead (grows-or-asks (t val) i (k val) (v val) (list val) n)

@@ -36,3 +36,31 @@ local function g(d)
 end
 for i = 1, 3000 do g(i % 5) end
 print(out)
+
+-- A function in a list: what its call gives it, what it has caught, and what depends on the way.
+do
+  local n, more=#arg, #arg>1
+  local function same(x) return x end
+  local l={function(self) return n, #self end, function(self) return same("s") end, function() return more end}
+  print(l[1](l), l[2](l), l[3](l))
+  local a={name="a", f=function(s) return "f"..s.name end, g=function(s) return "g"..s.name end}
+  local b={name="b"}
+  local f=function(s) return "h"..s.name end
+  if more then f=a.f end
+  print(f(a))
+  local k="f"
+  for i=1,2 do f=a[k] print(f(a)) k="g" end
+  f=a.f
+  for i=1,2 do print(f(a)) f=a.g end
+  local o=a
+  f=o.f o=b print(f(o))
+  -- several values from a call, given to one of two functions
+  local function two(...) local x,y=... return y end
+  f=two if more then f=same end
+  print(f(table.unpack({n,"y"})))
+  -- what a call gives is the last element
+  local function past(x) return x>n end
+  local z={[0]=past(0),past(1)}
+  local bits={past(n),past(n),past(n),past(n),past(n),past(n),past(n),past(n+1)}
+  print(z[0],z[1],bits[1],bits[8],bits[n+1])
+end

@@ -2,10 +2,10 @@
 ;; end. Only between them its registers stand in memory, those that are still read, and the facts say of each what it brings.
 (def MOST-AT-ONCE 4096)
 (def (in-parts? (f place)) (> (fn-count f) MOST-AT-ONCE))
-(def F-TO-PART 94)      ; which part goes on behind row BASE, -1: this one
-(def F-LEFT 86) (def F-FOUND 88)   ; v is what slot BASE of a part is left with, or found with
-(def F-GAVE 90)         ; v is what function BASE gave
-(def F-HERE 92)         ; the part that is made
+(def F-TO-PART 98)      ; which part goes on behind row BASE, -1: this one
+(def F-LEFT 100) (def F-FOUND 102)   ; v is what slot BASE of a part is left with, or found with
+(def F-GAVE 104)         ; v is what function BASE gave
+(def F-HERE 106)        ; the part that is made
 (def (part-behind (pc place) (f place)) (if (in-parts? f) (int (told F-TO-PART (val -1) (val (int pc)))) -1))
 ;; A part is told by a list, for what is read at an address is known: its first row 8, its number 2, its slots 2 each, NONE.
 (def (part-number (l place)) (load2 l 8))

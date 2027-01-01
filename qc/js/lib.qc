@@ -47,7 +47,7 @@
 (apart (js-char-at (f val) (self val) (x val)) val (let (s (js-text self 0) i (js-integer x)) (js-some s i (u< i (str-len s)))))
 (def (js-code-at (f val) (self val) (x val)) val (let (s (js-text self 0) i (js-integer x)) (if (u< i (str-len s)) (int-val (str-byte s i)) (num-val (num F-NAN)))))
 (apart (js-from-codes (f val) (l val)) val
-  (rec go (i 1 s (text-buffer)) (if (= i (list-count l)) (text-done s) (go (+ i 1) (append-all s (letter (& (js-integer (list-at l i)) 255)))))))
+  (rec go (i 1 s (text-buffer)) (if (= i (list-count l)) (text-done s) (go (+ i 1) (append-byte s (& (js-integer (list-at l i)) 255))))))
 (apart (js-substring (f val) (self val) (x val) (y val)) val
   (let (s (js-text self 0) n (str-len s) a (max 0 (min n (js-integer x))) b (if y (max 0 (min n (js-integer y))) n))
     (js-some s (min a b) (- (max a b) (min a b)))))

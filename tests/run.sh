@@ -135,6 +135,8 @@ for name, fmt, arch in checks:
         entry, count = struct.unpack_from("<HH", d, 54)
         assert entry == 56 and 0 < entry * count <= 4096, f"{name}: ELF program headers exceed one page"
 '
+# What macOS gets on x86-64 is read, and run as far as that goes without a Mac.
+[ "$host" != linux ] || python3 tests/mach.py target/qx target/xplat-quench-mac-x86-64
 rm -f target/xplat-quench-mac-arm64 target/xplat-quench-linux-x86-64 target/xplat-quench-linux-arm64 target/xplat-quench-mac-x86-64
 ) & jobs="$jobs $!"
 (
@@ -221,6 +223,8 @@ twice=$(grep -ohE '\bF-[A-Z-]+ [0-9]+\b' qc/core/parts.qc qc/rt/heap.qc qc/lua/c
 python3 tests/test_goals.py
 python3 tests/test_improve.py
 python3 tests/test_linux_gates.py
+python3 tests/test_parts.py
+python3 tests/test_round.py
 build ../target/goals.qc target/check-goals
 target/check-goals
 (
@@ -596,6 +600,8 @@ if [ "$host" = linux ] || [ "$host" = mac ]; then
      python3 bench/operations.py target/quench "$@" --gaps target/operations.qc >target/operations.cost) &
     jobs="$jobs $!"
 fi
+# A fact that mix only believes gives another answer in one mode.
+(cd ../.. && python3 tests/answers.py >target/answers.cost) & jobs="$jobs $!"
 # No goal that was met may be lost: memory, startup and counted work of all 22 programs in all modes.
 # No algorithm of the benchmarks may take more instructions than it did, nor print anything else.
 if [ "$host" = linux ]; then
@@ -611,13 +617,31 @@ for job in $jobs; do wait "$job" || status=1; done
 # A finished program holds only what it reaches: neither the parser nor mix.
 # A finished program knows what its objects hold: closing one runtime function whose result says that made CD 3 times slower and Richards 12 times.
 # The loop and the print in front must not end what is done ahead, nor that all stands in a function: that made Richards 40 times slower.
-# Both take less than a 15th of the interpreter's time; the quickest of five runs counts.
-knows() {
-    (../quench --no-jit "$1-timed.lua" 1 "$2" | tail -1; for run in 1 2 3 4 5; do "../aot/$1-timed" 1 "$2" | tail -1; done) |
-        awk -v name="$1" 'NR == 1 { steps = $1 } NR == 2 || (NR > 2 && $1 < best) { best = $1 } END { if (best * 15 > steps) { print name " (aot): only " steps / best " times as fast as the interpreter"; exit 1 } }' >&2
+# Both take less than a 15th of what the interpreter does: counted on Linux, where other work on the machine doesn't change it, else the quickest of five runs.
+cost() {
+    if [ "$host" = linux ]; then
+        # Where the stack lies decides if Valgrind lets a program begin at all (bench/callgrind.py): one that has not printed its 1 tries the next place.
+        for place in 0 512 1024 1536 2048 2560 3072 3584 4096; do
+            counted=$(START=$(printf "%${place}s") valgrind --main-stacksize=200000000 --tool=callgrind --callgrind-out-file=/dev/null "$@" 2>&1)
+            ! printf '%s\n' "$counted" | grep -qx 1 || break
+        done
+        printf '%s\n' "$counted" | awk '/refs/ { gsub(",", "", $NF); print $NF }'
+    else
+        "$@" | tail -1
+    fi
 }
-knows cd 100
-knows richards 12
+knows() {
+    (cost ../quench --no-jit "$1-timed.lua" 1 "$2"; for run in 1 ${3:-}; do cost "../aot/$1-timed" 1 "$2"; done) |
+        awk -v name="$1" 'NR == 1 { steps = $1 } NR == 2 || (NR > 2 && $1 < best) { best = $1 } END { if (NR < 2 || best * 15 > steps) { print name " (aot): only " steps / best " times as fast as the interpreter"; exit 1 } }' >&2
+}
+if [ "$host" = linux ]; then
+    knows cd 20 & one=$!
+    knows richards 2
+    wait "$one"
+else
+    knows cd 100 "2 3 4 5"
+    knows richards 12 "2 3 4 5"
+fi
 [ "$host" = mac ] || [ "$(wc -c < ../aot/sieve)" -lt 120000 ] || { echo "sieve (aot): too large" >&2; exit 1; }
 for cost in ../operations.cost ../work.cost ../kept.cost; do [ ! -f $cost ] || cat $cost; done
 echo "qx $(wc -c < ../qx | tr -d " ") bytes, quench $(wc -c < ../quench | tr -d " ") bytes, 14 AWFY programs passed in all 3 modes"
