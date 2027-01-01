@@ -676,3 +676,143 @@ false nil
 false attempt to perform arithmetic on a nil value
 false nil
 false attempt to perform arithmetic on a table value
+true true true nil 
+true true true true 
+true nil true nil 
+true true true 1 
+true false true nil 
+true false true 1 
+true nil true nil 
+true true true nil 
+true true true nil 
+true true true 1 
+true true true nil 
+true true true nil 
+true nil true nil 
+true nil true true 
+true true true nil 
+true nil true nil 
+true nil true nil 
+true true true true 
+true true true nil 
+true true true 1 
+true nil true true 
+true nil true false 
+true nil true true 
+true nil true true 
+true nil true true add sub sub
+true true true true add sub add sub sub
+true true true true add sub add sub sub
+true true true true add sub add sub sub
+true false true at w8 r0
+true at true true r10 w10
+true at true at r1.5 f r7.5 f w1.5 f w7.5 f r-0.5 f
+true false true 1 r9 w9
+true false true at w7 r-1
+true false true 1 r9 w9
+true at true at r2.5 f r6.5 f w2.5 f w6.5 f r-1.5 f
+true at true at r8 w8 r0
+true at true at r7 f w7 f r-1 f
+true false true 1 r9 f w9 f
+true at true at r2.5 f r6.5 f w2.5 f w6.5 f r-1.5 f
+true at true at r8 f w8 f r0 f
+true at true at r1.5 f r2.5 f r7.5 f w1.5 f w2.5 f w7.5 f r-0.5 f
+true at true at r1.5 f r4.5 f r9.5 f w1.5 f w4.5 f w9.5 f r1.5 f
+true at true at r1.5 f r7 f w1.5 f w7 f r-1 f
+true at true at r1.5 f r3.5 f r8.5 f w1.5 f w3.5 f w8.5 f r0.5 f
+true at true at r1 r8 w1 w8 r0
+true at true true r1 r10 w1 w10
+true at true at r1 r1.5 f r7.5 f w1 w1.5 f w7.5 f r-0.5 f
+true false true 1 r1 r9 w1 w9
+true at true true r-3 r-2 r12 w-3 w-2 w12
+true at true at r-3 r0 r14 w-3 w0 w14 r6
+true at true at r-3 r-2.5 f r11.5 f w-3 w-2.5 f w11.5 f r3.5 f
+true at true true r-3 r-1 r13 w-3 w-1 w13
+true at true true rtable add sub r11 wtable add sub w11 sub
+true at true true rtable add sub r11 wtable add sub w11 sub
+true at true true rtable add sub r11 wtable add sub w11 sub
+true at true true rtable add sub r11 wtable add sub w11 sub
+true nil false false 
+true nil false false 
+true nil false false 
+true nil false false 
+true nil false false 
+true nil false false 
+true nil false false 
+true nil false false 
+true nil false false 
+true nil false false 
+true nil false false 
+true nil false false 
+true nil false false 
+true nil false false 
+true nil false false 
+true nil false false 
+true nil false false 
+true nil false false 
+true nil false false 
+true nil false false 
+true nil false false 
+true nil false false 
+true nil false false 
+true nil false false 
+true nil false false 
+true nil false false 
+true nil false false 
+true nil false false 
+false false false false 
+false false false false 
+false false false false 
+false false false false 
+false false false false 
+false false false false 
+false false false false 
+false false false false 
+false false false false 
+false false false false 
+false false false false 
+false false false false 
+true nil false false 
+false false false false 
+false false false false 
+false false false false 
+true nil false false 
+false false false false 
+false false false false 
+false false false false 
+true nil false false 
+false false false false 
+false false false false 
+false false false false 
+true nil false false add
+false false false false add add
+false false false false add add
+false false false false add add
+false false false false 
+true nil false false 
+true nil false false 
+false false false false 
+false false false false 
+true nil false false 
+true nil false false 
+false false false false 
+false false false false 
+false false false false 
+false false false false 
+false false false false 
+true nil false false 
+true nil false false 
+false false false false 
+true nil false false 
+true nil false false 
+false false false false 
+false false false false 
+false false false false 
+true nil false false 
+true nil false false 
+true nil false false 
+true nil false false 
+true nil false false add sub
+false false false false add sub add sub
+false false false false add sub add sub
+false false false false add sub add sub
