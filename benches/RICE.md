@@ -21,22 +21,22 @@ Linux gate rows are fresh measurements against their recorded baseline and retai
 | 2 | `vector-append` | 5 | JS:deltablue, Lua:cd, Lua:deltablue, Lua:havlak, Lua:richards | 52.0% / 5/5 | 0.45 | 0.50 | 3 | 0.2 | LUA 3.73x (265f72b83e) | lua:havlak aot/rss |
 | 3 | `heap retention and collection` | 22 | JS:crypto, JS:deltablue, JS:earley-boyer, JS:navier-stokes, JS:raytrace, JS:regexp, JS:richards, JS:splay, Lua:bounce, Lua:cd, Lua:deltablue, Lua:havlak, Lua:json, Lua:list, Lua:mandelbrot, Lua:nbody, Lua:permute, Lua:queens, Lua:richards, Lua:sieve, Lua:storage, Lua:towers | 43.5% / 22/22 | 0.25 | 0.30 | 4 | 0.18 | — | js:regexp no-jit/rss |
 | 4 | `tree` | 2 | JS:earley-boyer, JS:splay | 62.8% / 2/2 | 0.50 | 0.55 | 2 | 0.17 | — | js:earley-boyer aot/runtime |
-| 5 | `chain` | 4 | JS:richards, Lua:list, Lua:richards, Lua:towers | 28.5% / 4/4 | 0.50 | 0.55 | 2 | 0.16 | LUA 1.10x (265f72b83e) | lua:towers aot/runtime |
-| 6 | `splice` | 3 | JS:regexp, JS:splay, Lua:json | 35.7% / 3/3 | 0.50 | 0.55 | 2 | 0.15 | — | js:regexp aot/runtime |
-| 7 | `virtual-calls` | 4 | JS:deltablue, JS:richards, Lua:deltablue, Lua:richards | 26.2% / 4/4 | 0.50 | 0.55 | 2 | 0.14 | LUA 1.55x (265f72b83e) | lua:deltablue aot/runtime |
+| 5 | `virtual-calls` | 4 | JS:deltablue, JS:richards, Lua:deltablue, Lua:richards | 29.3% / 4/4 | 0.50 | 0.55 | 2 | 0.16 | LUA 1.55x (265f72b83e) | js:deltablue aot/runtime |
+| 6 | `chain` | 4 | JS:richards, Lua:list, Lua:richards, Lua:towers | 28.5% / 4/4 | 0.50 | 0.55 | 2 | 0.16 | LUA 1.10x (265f72b83e) | lua:towers aot/runtime |
+| 7 | `splice` | 3 | JS:regexp, JS:splay, Lua:json | 35.7% / 3/3 | 0.50 | 0.55 | 2 | 0.15 | — | js:regexp aot/runtime |
 | 8 | `list-search` | 1 | JS:earley-boyer | 85.7% / 1/1 | 0.50 | 0.55 | 2 | 0.12 | — | js:earley-boyer aot/runtime |
 | 9 | `rule-rewrite` | 1 | JS:earley-boyer | 85.7% / 1/1 | 0.50 | 0.55 | 2 | 0.12 | — | js:earley-boyer aot/runtime |
 | 10 | `state-sets` | 1 | JS:earley-boyer | 85.7% / 1/1 | 0.50 | 0.55 | 2 | 0.12 | — | js:earley-boyer aot/runtime |
 | 11 | `hash-buckets` | 2 | Lua:deltablue, Lua:havlak | 41.6% / 2/2 | 0.50 | 0.55 | 2 | 0.11 | LUA 2.25x (265f72b83e) | lua:havlak aot/runtime |
-| 12 | `class-initialize` | 1 | JS:raytrace | 80.4% / 1/1 | 0.50 | 0.55 | 2 | 0.11 | — | js:raytrace aot/runtime |
-| 13 | `ray-ball` | 1 | JS:raytrace | 80.4% / 1/1 | 0.50 | 0.55 | 2 | 0.11 | — | js:raytrace aot/runtime |
-| 14 | `vector-class` | 1 | JS:raytrace | 80.4% / 1/1 | 0.50 | 0.55 | 2 | 0.11 | JS 4.66x (a2d61ae798) | js:raytrace aot/runtime |
-| 15 | `random-balls` | 1 | Lua:bounce | 75.6% / 1/1 | 0.50 | 0.55 | 2 | 0.1 | LUA 1.56x (265f72b83e) | lua:bounce aot/runtime |
-| 16 | `advect` | 1 | JS:navier-stokes | 69.3% / 1/1 | 0.50 | 0.55 | 2 | 0.095 | JS 3.49x (0e36d6ec6e) | js:navier-stokes aot/runtime |
-| 17 | `grid` | 1 | JS:navier-stokes | 69.3% / 1/1 | 0.50 | 0.55 | 2 | 0.095 | JS 1.44x (a2d61ae798) | js:navier-stokes aot/runtime |
-| 18 | `grid-sweep` | 1 | JS:navier-stokes | 69.3% / 1/1 | 0.50 | 0.55 | 2 | 0.095 | JS 4.44x (a2d61ae798) | js:navier-stokes aot/runtime |
-| 19 | `project` | 1 | JS:navier-stokes | 69.3% / 1/1 | 0.50 | 0.55 | 2 | 0.095 | JS 1.82x (0e36d6ec6e) | js:navier-stokes aot/runtime |
-| 20 | `affine` | 2 | JS:deltablue, Lua:deltablue | 34.0% / 2/2 | 0.50 | 0.55 | 2 | 0.094 | LUA 1.47x (265f72b83e) | lua:deltablue aot/runtime |
+| 12 | `affine` | 2 | JS:deltablue, Lua:deltablue | 40.3% / 2/2 | 0.50 | 0.55 | 2 | 0.11 | LUA 1.47x (265f72b83e) | js:deltablue aot/runtime |
+| 13 | `class-initialize` | 1 | JS:raytrace | 80.4% / 1/1 | 0.50 | 0.55 | 2 | 0.11 | — | js:raytrace aot/runtime |
+| 14 | `ray-ball` | 1 | JS:raytrace | 80.4% / 1/1 | 0.50 | 0.55 | 2 | 0.11 | — | js:raytrace aot/runtime |
+| 15 | `vector-class` | 1 | JS:raytrace | 80.4% / 1/1 | 0.50 | 0.55 | 2 | 0.11 | JS 4.66x (a2d61ae798) | js:raytrace aot/runtime |
+| 16 | `random-balls` | 1 | Lua:bounce | 75.6% / 1/1 | 0.50 | 0.55 | 2 | 0.1 | LUA 1.56x (265f72b83e) | lua:bounce aot/runtime |
+| 17 | `advect` | 1 | JS:navier-stokes | 69.3% / 1/1 | 0.50 | 0.55 | 2 | 0.095 | JS 3.49x (0e36d6ec6e) | js:navier-stokes aot/runtime |
+| 18 | `grid` | 1 | JS:navier-stokes | 69.3% / 1/1 | 0.50 | 0.55 | 2 | 0.095 | JS 1.44x (a2d61ae798) | js:navier-stokes aot/runtime |
+| 19 | `grid-sweep` | 1 | JS:navier-stokes | 69.3% / 1/1 | 0.50 | 0.55 | 2 | 0.095 | JS 4.44x (a2d61ae798) | js:navier-stokes aot/runtime |
+| 20 | `project` | 1 | JS:navier-stokes | 69.3% / 1/1 | 0.50 | 0.55 | 2 | 0.095 | JS 1.82x (0e36d6ec6e) | js:navier-stokes aot/runtime |
 | 21 | `erase` | 1 | JS:regexp | 67.2% / 1/1 | 0.50 | 0.55 | 2 | 0.092 | JS 3.50x (a2d61ae798) | js:regexp aot/runtime |
 | 22 | `first-character` | 1 | JS:regexp | 67.2% / 1/1 | 0.50 | 0.55 | 2 | 0.092 | — | js:regexp aot/runtime |
 | 23 | `prefix` | 2 | JS:regexp, Lua:json | 33.6% / 2/2 | 0.50 | 0.55 | 2 | 0.092 | — | js:regexp aot/runtime |
