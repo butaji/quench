@@ -139,6 +139,12 @@ do
   do if n == 1 then goto done end ::skip:: n = n + 2 end
   ::done:: assert(n == 1)
 end
+-- over a variable that is to be closed, to the end of the block
+do
+  local closed = 0
+  local function once(skip) for i = 1, 3 do if skip[i] then goto next end local x <close> = setmetatable({}, {__close = function() closed = closed + i end}) ::next:: end return closed end
+  assert(once({true, false, true}) == 2 and once({}) == 8)
+end
 -- goto into the round of another one
 local function rounds(m)
   local s, n = "", 0

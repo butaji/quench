@@ -8,11 +8,10 @@ For each the instructions of a round and the time of it, finished / LLVM, and fo
 TIME DECIDES: LLVM lays loops out several times and uses wide registers, which may be more instructions in less time. Where both take the same time within
 NOISE, which is what a busy machine adds, the instructions tell. LLVM sees only the rows that mix has left: where both are slow, this can't say so.
 Both programs are the same image but for their code, so start and memory can be compared, too.
-With ALONE=1 in the environment LLVM gets each function mixed by itself: the rows from before mix proves anything of the whole program. It needs clang-20 and lld-20.
+It needs clang-20 and lld-20.
 """
 import argparse
 import bisect
-import os
 import re
 import struct
 import subprocess
@@ -27,8 +26,7 @@ from programs import program
 root = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(root / "bench"))
 from callgrind import run_callgrind
-ALONE = bool(os.environ.get("ALONE"))        # each function by itself: LLVM gets the rows from before mix proves anything of the whole program
-kit = root / ("target/llvm-alone" if ALONE else "target/llvm")
+kit = root / "target/llvm"
 CLANG = ["clang-20", "-O3", "-w", "-fPIE", "-nostdlib", "-static", "-fuse-ld=lld", "-Wl,-z,noseparate-code", "-Wl,--no-rosegment", "-Wl,--build-id=none", "-Wl,-z,norelro"]
 CODE_BELOW = 1 << 28       # the table: an instruction reaches both
 
@@ -46,9 +44,6 @@ CHANGES = [("on/x86-64.qc", "(def LANES 4)", "(def LANES 1)"), ("print/x86.qc", 
            ("print/print.qc", "(def (print-from ", "(def (printed-from "),
            ("qx/image.qc", "(def (image name rooms main gap after start end)", "(def (image name rooms main gap after start end) "
             "(let (r (imaged name rooms main gap after start end)) (do (c-told main gap after end) r)))\n(def (imaged name rooms main gap after start end)")]
-
-if ALONE:
-    CHANGES += [("lua/facts.qc", "(if (telling?) (store8 GIVEN-UP 0 1))", "(store8 GIVEN-UP 0 1)")]
 
 
 def build():

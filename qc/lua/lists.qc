@@ -28,9 +28,7 @@
   (let (t (need-list 1 "remove" a))
     (if (and (= at 0) (plain-list? t) (> (count-of t) 0))
       (let (list (list-of t) n (load4 list 8) v (at list n))
-        (do (at-set list n (val 0))
-            (if (and (> n 1) (= (at list (- n 1)) 0)) (list-ends list (- n 1)) (store4 list 8 (- n 1)))
-            v))
+        (do (list-drops list n) v))
       (let (n (length-of t) i (int-or 2 "remove" at n))
         (do
           (if (and (!= i n) (u< n (- i 1))) (int (wrong-argument 2 "remove" (str-text "position out of bounds"))))

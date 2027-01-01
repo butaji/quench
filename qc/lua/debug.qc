@@ -136,7 +136,7 @@
   (let (n (- n 1))
     (if (< n (max FIRST-OWN (load8 FIRST-LUA 0))) 0
       (> (int (fn-rows (fn n))) (table)) (if (steps-of (fn n)) n (walked-below n))
-      (keeps-rows) (walked-below n) 0)))
+      (or (keeps-rows) (& (load1 (number-state n) 0) NUMBER-FREE)) (walked-below n) 0)))
 ;; The one among whose steps R is.
 (closed (walked-fn r)
   (rec go (n (walked-below (made)) best (pointer 0))

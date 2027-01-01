@@ -495,7 +495,7 @@
   (let (n (& many 0xffffffff) layout (told F-SETTLED layout layout) t (table-expecting at layout (if (and JS (!= (keys-count layout) 0)) 0 (>> many 32))))
     (if (and n (not (room-behind layout))) (store8 t 16 (new-list-at at n))) t))
 (ahead (table-in-region (layout val) many) val (table-with-both REGION layout many))
-(rare (set-other (t val) (k val) (w val) row)
+(closed (set-other (t val) (k val) (w val) row)
   (from-row! row)
   (if (= t 0) (no-index t 0) (set-further t k (at-hand w))))
 (def (special-list-set (t val) (k val) (w val) (list val) known)
@@ -552,9 +552,12 @@
 (def (one-given (x val)) val (if JS x (lua-first x)))
 (kin (lua-one-0 (f val)) val (if (takes-words? f) (one-given (enters f 0 0 0 0 0 0)) (one-other-0 f)))
 (kin (lua-call-0 (f val)) val (if (takes-words? f) (enters f 0 0 0 0 0 0) (= f 0) (no-function f) (listed-0 f)))
+;; Where the length of what a push gets stands. Nobody else may ask: no fact was kept for him.
+(def (length-at (a val)) (facts-say F-PLACE (loadv ROOTS R-LEN) a))
+(def (pops? (f val) (a val)) (and JS (= (facts-say F-CALLEE f (val js-pop)) 1) (table? a) (> (length-at a) 0)))
 (kin (lua-one-1 (f val) (a val)) val
-  (let (k (kind-of f)) (if (takes-words? f) (one-given (enters f a 0 0 0 0 0)) (and (not JS) (= k K-LISTED) (= (number-of f) lib-assert)) (if (lua-truth a) a (fails "assertion failed!")) (one-other-1 f a))))
-(kin (lua-call-1 (f val) (a val)) val (if (takes-words? f) (enters f a 0 0 0 0 0) (= f 0) (no-function f) (listed-1 f a)))
+  (let (k (kind-of f)) (if (and JS (pops? f a)) (pop-at a (length-at a)) (takes-words? f) (one-given (enters f a 0 0 0 0 0)) (and (not JS) (= k K-LISTED) (= (number-of f) lib-assert)) (if (lua-truth a) a (fails "assertion failed!")) (one-other-1 f a))))
+(kin (lua-call-1 (f val) (a val)) val (if (and JS (pops? f a)) (pop-at a (length-at a)) (takes-words? f) (enters f a 0 0 0 0 0) (= f 0) (no-function f) (listed-1 f a)))
 (use "lua/rules.qc")
 
 ;; ROUNDS (lua/rounds.qc). Round n begins: where its objects will lie, nil if nothing is known of it.

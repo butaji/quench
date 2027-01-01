@@ -2,8 +2,10 @@
 ;; Lua's own begin with, so that what isn't one, or is of another kind of lua, is known at once.
 ;;   the head, 2*(the number of the function - 1) + (is nothing told of it?) behind two bytes of 0, which Lua's own never has there (chunk.qc), the length of the name, the name, the length of the text, the text
 (def HEAD-SIZE 31)
-(def (head-word i) (case i 0 0x9319005461754c1b 1 0x0808040a1a0a0d 0x5678))      ; "\27Lua", 5.4, 0, "\x19\x93\r\n\x1a\n", the sizes of a step, an integer and a float; then the integer 0x5678 and the float 370.5
-(def (head-byte i) (& (>> (if (< i 8) (head-word 0) (< i 15) (head-word 1) (< i 23) (head-word 2) (int 370.5)) (* 8 (if (< i 8) i (< i 15) (- i 8) (< i 23) (- i 15) (- i 23)))) 255))
+;; "\27Lua", 5.4, 0, "\x19\x93\r\n\x1a\n", the sizes of a step, an integer and a float; then the integer 0x5678 and the float 370.5. That integer is made from two
+;; halves: as one it could be the number of a function (need-constants), and then one that isn't in the file.
+(def (head-byte i)
+  (if (= i 15) 0x78 (= i 16) 0x56 (< i 15) (& (>> (if (< i 8) 0x9319005461754c1b 0x0808040a1a0a0d) (* 8 (& i 7))) 255) (< i 23) 0 (& (>> (int 370.5) (* 8 (- i 23))) 255)))
 (def (head-fault i)
   (if (< i 4) "not a binary chunk" (< i 5) "version mismatch" (< i 6) "format mismatch" (< i 12) "corrupted chunk" (< i 13) "instruction size mismatch" (< i 14) "lua_Integer size mismatch"
     (< i 15) "lua_Number size mismatch" (< i 23) "integer format mismatch" "float format mismatch"))

@@ -158,11 +158,13 @@
         (if (< i (list-count l))
           (do (raw-set a (int-word (+ n (- i 1))) (list-at l i)) (go (+ i 1)))
           (js-length-set a (int-word (+ n (- i 1))) p))))))
-(closed (js-pop (f val) (self val)) val
-  (let (a (need-table 1 "pop" self) k (js-length) was (layout-of a) p (checked-place was k) old (slot-get (slot-or-hash a k p)) n (max 0 (js-integer old)))
+;; The last one goes, the length at KNOWN as for `push-at`.
+(def (pop-at (a val) known) val
+  (let (k (js-length) was (if known (val 0) (layout-of a)) p (if known known (checked-place was k)) old (if known (field-at a k known) (slot-get (slot-or-hash a k p))) n (max 0 (js-integer old)))
     (if (= n 0) (val 0)
-      (let (last (int-word (- n 1)) list (list-of a) v (if (and (u< (- n 1) (load4 list 8)) (at list n)) (at list n) (lua-index a last)))
-        (raw-set a last (val 0)) (length-becomes a k was p old last) v))))
+      (let (last (int-word (- n 1)) list (list-of a) many (load4 list 8) x (if (u< (- n 1) many) (at list n) (val 0)) v (if x x (lua-index a last)))
+        (if (and x (= n many) (not (and (facts-say F-SHARED (val 0) a) (shared? list)))) (list-drops list n) (raw-set a last (val 0))) (if known (put-slot a known last) (length-becomes a k was p old last)) v))))
+(closed (js-pop (f val) (self val)) val (pop-at (need-table 1 "pop" self) 0))
 (apart (js-shift (f val) (self val)) val
   (let (a (need-table 1 "shift" self) n (js-size a) first (js-at a 0))
     (if (= n 0) (val 0)

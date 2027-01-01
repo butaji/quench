@@ -1046,11 +1046,19 @@
 
 ;; How many more of the values that both want the way at hand wants in registers than state S does, or, if a loop goes round this way, how many
 ;; it wants elsewhere.
+;; Where a loop begins with most registers taken, a value in memory lies there for want of one. Where it begins with few, a call left it there, and the next who reads it loads it anyway.
+(def CROWDED 8)
+(def (crowded start) (if (and start (>= (rec go (i 0 n 0) (if (= i (load8 start 0)) n (go (+ i 1) (+ n (>= (register-in (kept-value start i)) 0))))) CROWDED)) start 0))
+(def (loop-start) (if (looping) (crowded (load8 (loop-of (round-at (- (load4 LOOP-COUNT 0) 1))) 8)) 0))
+(def (loop-mem? start r) (and start (let (h (kept-at start r)) (and (>= h 0) (< (register-in (kept-value start h)) 0)))))
 (def (loaded-by s round)
-  (rec go (i 0 n 0)
-    (if (= i (load8 s 0)) n
-      (let (e (kept-value s i) r (kept-register e))
-        (go (+ i 1) (+ n (if (not (alive r)) 0 round (!= (register-of r) (register-in e)) (- (>= (register-of r) 0) (>= (register-in e) 0)))))))))
+  (let (st (if round 0 (loop-start)))
+    (rec go (i 0 n 0)
+      (if (= i (load8 s 0)) n
+        (let (e (kept-value s i) r (kept-register e))
+          (go (+ i 1) (+ n (if (not (alive r)) 0 round (!= (register-of r) (register-in e))
+                               (let (d (- (>= (register-of r) 0) (>= (register-in e) 0)))
+                                 (if (loop-mem? st r) (- 0 d) d))))))))))
 ;; The way from behind row STOP to row i, which goes on as `leads-on` says. If it becomes a rare one only behind some row, because others have
 ;; left it by then, the rest goes to the other text.
 (def (way-to i stop end behind s v)
@@ -1199,8 +1207,9 @@
                 (print-branch c 1 l2 open)))
           (do
             (begins open 0 (label-new))
-            (if (and (< side COLD) (> (if (not two) (loaded-by other 0) (out-of-loop? (- place 1)) (if (out-of-loop? (- end 1)) (loaded-by other 0) 0)
-                                                (loaded-by other (or (out-of-loop? (- end 1)) (and (!= (its-op (- end 1)) 6) (or (= (its-op (- place 1)) 6) (!= v NONE)))))) 0))
+            (if (and (< side COLD) (> (if (out-of-loop? (- place 1)) (if (and two (out-of-loop? (- end 1))) (loaded-by other 0) 0)
+                                          (not two) (loaded-by other 0)
+                                          (loaded-by other (or (out-of-loop? (- end 1)) (and (!= (its-op (- end 1)) 6) (or (= (its-op (- place 1)) 6) (!= v NONE)))))) 0))
                 (let (mine (keep) first (label-new))
                   (store8 SIDE 0 COLD)
                   (back-to other)
