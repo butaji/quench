@@ -224,3 +224,72 @@ do
     assert(string.unpack(format, ni) == -math.huge and string.pack(format, -math.huge) == ni)
   end
 end
+
+-- Short integer lists, and the generic paths for observable comparisons.
+do
+  for n = 0, 17 do
+    local a = {tag="array"}
+    for i = 1, n do a[i] = (n-i) // 2 - 4 end
+    table.sort(a)
+    assert(a.tag == "array" and #a == n)
+    for i = 1, n do assert(a[i] == (i-1) // 2 - 4) end
+  end
+  local a = {3, 0, -1, (1 << 47)-1, -(1 << 47)}
+  table.sort(a)
+  assert(a[1] == -(1 << 47) and a[5] == (1 << 47)-1)
+  local b = {3, -1, math.maxinteger, 0.25, math.mininteger}
+  table.sort(b)
+  assert(b[1] == math.mininteger and b[3] == 0.25 and b[5] == math.maxinteger)
+  local calls = 0
+  table.sort(a, function(x,y) calls = calls + 1 return x > y end)
+  assert(calls > 0 and a[1] == (1 << 47)-1)
+  local backing = {4, 1, 3, 2, 99}
+  local proxy = setmetatable({}, {__len=function() return 4 end,
+                                  __index=backing, __newindex=backing})
+  table.sort(proxy)
+  assert(table.concat(backing, ",") == "1,2,3,4,99" and next(proxy) == nil)
+  local sparse = setmetatable({4, 1, nil, 2}, {__len=function() return 4 end})
+  assert(not pcall(table.sort, sparse))
+  assert(not pcall(table.sort, "abc"))
+end
+-- Explicit GC steps must progress while automatic collection is stopped.
+do
+  local mode = collectgarbage("incremental")
+  collectgarbage("stop")
+  local function steps(kib)
+    collectgarbage("collect")
+    local t = {}
+    for i=1,1000 do t[i] = {i} end
+    local weak = setmetatable({t}, {__mode="v"})
+    t = nil
+    local n = 1
+    while not collectgarbage("step", kib) do
+      n = n + 1
+      assert(n < 10000)
+    end
+    assert(weak[1] == nil)
+    return n
+  end
+  local small = steps(1)
+  assert(steps(16) < small)
+  assert(not pcall(collectgarbage, "step", {}))
+  assert(not collectgarbage("isrunning"))
+  collectgarbage("restart")
+  collectgarbage(mode)
+  assert(collectgarbage("isrunning"))
+end
+-- A hot Lua wrapper can call a library function after heap growth released
+-- the startup arena. Library functions have no Lua profiling slot.
+do
+  local function usage() return collectgarbage("count") end
+  local data = string.rep("a", 1024*1024)
+  collectgarbage()
+  collectgarbage("stop")
+  local x = usage()
+  local t = {}
+  for i=1,20000 do
+    t[i] = {usage()}
+  end
+  assert(t[20000][1] > x and #data == 1024*1024)
+  collectgarbage("restart")
+end

@@ -34,6 +34,17 @@ tools/qc-import/test.sh inventory /tmp/experimental-qc
 
 ## Native checks
 
+* The isolated `roots` stage traces real lexer objects, imported globals,
+  interned symbols and QX value stacks. It also exercises a nonmoving
+  collector on these closed graphs. The probe imports WeakBody operations
+  and the experimental weak-entry predicate. It checks ephemeron chains,
+  weak references, caches, live typed results, dead handles and reuse of
+  the dead suffix. Interior holes are coalesced but remain unavailable
+  for allocation. Unknown strong layouts, malformed weak references and
+  suspended activations abort collection before changing guest objects.
+  Complete stack and object layouts for arbitrary scripts remain unproven.
+  The check leaves the production runtime and its `$262.gc()` behavior unchanged.
+
 * All 102 explicit lexer definitions, the shared UTF and calendar functions
   and token accessors are selected for lowering. The driver compares 80
   tokens across nine streams with the upstream walker, including lexical

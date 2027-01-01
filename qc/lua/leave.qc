@@ -81,7 +81,7 @@
     (if (not p)
       (let (p (own (+ 16 (* 8 (fn-count f)))) masks (+ p 16) mark (load8 OWN-AT 0))
         (store8 p 0 f) (store8 p 8 (load8 LEAVER 8)) (store8 LEAVER 8 p)
-        (read-later f 0 masks) (store8 OWN-AT 0 mark) masks)
+        (read-later f 0 (int masks)) (store8 OWN-AT 0 mark) masks)
       (= (load8 p 0) f) (+ p 16)
       (go (load8 p 8)))))
 ;; For a loop's first guesses (slots-in-rounds, mix/mix.qc): 1 if nobody reads register i at the head of the loop at PC before it is written, 2 if it counts the rounds,
