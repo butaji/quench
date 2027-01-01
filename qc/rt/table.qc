@@ -351,7 +351,7 @@
           (let (l (layout-of t))
             (if (not (own? l)) v
               (let (k (int-word (+ i LIST-BASE)) p (place-for l k (scrambled (int k)) 0)) (if (< p 0) (val 0) (nth-slot t p))))))))))
-(rare (hash-slot (t val) (k val))
+(quiet (hash-slot (t val) (k val))
   (let (i (place-of (layout-of t) k))
     (if (< i 0) 0 (slot-at t (+ i 1)))))
 

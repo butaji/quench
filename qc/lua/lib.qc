@@ -7,7 +7,7 @@
   (let (i (if JS i (- i (by-method?))) name (framed "'" (if JS (str-text name) (called-name name)) "'"))
     (complain (str-join (if i (str-join (framed "bad argument #" (int-text i) " to ") name) (framed "calling " name " on bad self")) (framed " (" why ")")))))
 (rare (bad-argument i name (v val) wanted) val
-  (wrong-argument i name (str-join (str-text wanted) (str-join (str-text " expected, got ") (if (= v 0) (str-text "no value") (kind-name v))))))
+  (wrong-argument i name (str-join (str-text wanted) (str-join (str-text " expected, got ") (if (if JS (!= v 0) (or (!= v 0) (was-given? i))) (kind-name v) (str-text "no value"))))))
 (ahead (number-needed i name (v val)) val (let (n (as-number v)) (if (= n 0) (bad-argument i name v "number") n)))
 (def (need-number i name (v val)) num (to-num (number-needed i name v)))
 (ahead (need-int i name (v val)) (if (int? v) (int-of v) (int-needed i name v)))
