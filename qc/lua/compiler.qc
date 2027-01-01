@@ -166,17 +166,15 @@
 (def (end-of-steps n k step)
   (let (r (row-at (fn-rows (fn n)) (decided-at n k)) op (row-op r) c (int (decided-constant n k)))
     (if (= (= (row-a r) k) (= (< step 0) (= op lua-lt))) (if (or (= op lua-lt) (= op lua-le)) (+ c step) c) c)))
-;; Does f return behind row i without a loop, branch, or more than one call?
-(def (soon-over? f i calls)
+;; Does f return behind row i without a call or a loop?
+(def (soon-over? f i)
   (or (>= i (fn-count f))
     (let (r (row-at (fn-rows f) i))
-      (case (row-op r) 8 1 (2 5 7) 0 3 (soon-over? f (row-place r) calls)
-        (let (c (+ calls (if (family-call? f i) 1 0)))
-          (and (<= c 1) (soon-over? f (+ i (row-width r)) c)))))))
+      (case (row-op r) 8 1 (5 7) 0 3 (soon-over? f (row-place r)) (and (not (family-call? f i)) (soon-over? f (+ i (row-width r))))))))
 (def (short-end? f i)
   (let (r (row-at (fn-rows f) i) next (+ r ROW))
     (and (= (row-op next) 2) (= (row-a next) (row-d r))
-      (or (and (!= (row-op r) lua-ne) (soon-over? f (+ i 2) 0)) (and (case (row-op r) (lua-ne lua-lt) 1 0) (soon-over? f (+ (row-place next) 1) 0))))))
+      (or (and (!= (row-op r) lua-ne) (soon-over? f (+ i 2))) (and (case (row-op r) (lua-ne lua-lt) 1 0) (soon-over? f (+ (row-place next) 1)))))))
 ;; What x is more than the number that it was made of, or 0. Taking that out of its word adds HALF, which may be one with the step.
 (def (steps-by x)
   (let (x (if (formed x) (made-a x) x))
