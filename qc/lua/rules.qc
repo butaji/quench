@@ -317,7 +317,7 @@
     (arith k a b)))
 (def (bitwise k (a val) (b val)) val
   (if JS (js-bits k a b) (ints? a b) (int-val (bits-op k (int-of a) (int-of b))) (arith k a b)))
-(ahead (arith k (a val) (b val)) val
+(def (arith k (a val) (b val)) val
   (let (bits (or (u< (- k A-BAND) 5) (= k A-BNOT)) x (if (and bits (str? a)) 0 (as-number a)) y (if (and bits (str? b)) 0 (as-number b)))
     (if (or (= x 0) (= y 0)) (arith-meta k a b x bits)
       bits (int-val (bits-op k (as-int x) (as-int y)))
