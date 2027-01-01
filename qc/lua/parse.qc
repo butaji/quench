@@ -1006,7 +1006,7 @@
   (store8 MAIN-CATCHES 0 0) (store8 ENV-LOCAL 0 0)
   (if (and (not JS) n (= (load1 p 0) BINARY)) (chunk-read p n) (text-read)))
 ;; A text that assigns _ENV begins with `local _ENV = _ENV`. Gives that local.
-(def (own-env) (let (r (emit-op O-LOADV 0 (up-word 0) -1) i (new-local (loadv (local 0) 0) 0)) (do (s F-FRESH (g F-FREE)) (locals-born i r 1) i)))
+(rare (own-env) (let (r (emit-op O-LOADV 0 (up-word 0) -1) i (new-local (loadv (local 0) 0) 0)) (do (s F-FRESH (g F-FREE)) (locals-born i r 1) i)))
 (def (text-read)
   (function-start -1 (fresh 8) 0)
   (up-of 0)
