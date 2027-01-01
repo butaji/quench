@@ -418,7 +418,7 @@
          (narrow a (lo b) (lo b)))
     0))
 
-;; MEMORY: what is known to stand where. An entry: alive 8, base register (NONE: the address is known) 8, bytes added 8, operation 8, value 8.
+;; MEMORY: what is known to stand where. An entry: alive 8 (1, or NESTED), base register (NONE: the address is known) 8, bytes added 8, operation 8, value 8.
 ;; Operation 1 or 2: that value of the base register itself, as a plain number or a float (`moved`). Only the last 128 are asked. FLOOR: all entries before it are dead.
 (room TRAIL-AT 8)
 (given SAID-AT 8)
@@ -453,6 +453,8 @@
     (if (>= i known) m
       (let (e (entry i) op (load8 e 24))
         (go (+ i 1) (if (and (load8 e 48) (or (= op 18) (and (= op 39) (load8 e 56))) (led-to (+ i 1))) (do (store8 (on-ways VALUE-OF) 0 (| LED (+ i 1))) (+ m 1)) m))))))
+(def NESTED 2)             ; such an entry's base lies in another object
+(def (alive! e) (note! e (if (nested? (load8 e 8)) NESTED 1)))
 (def (remember base off op v)
   (let (n (load8 ENTRY-COUNT 0) e (entry n) slot (mem-slot base off op))
     (note! (+ e 56) 0)
@@ -460,7 +462,7 @@
     (if (= op 39) (holds! n v))
     (note! ENTRY-COUNT (+ n 1))
     (note! (+ e 40) (load8 slot 0)) (note! slot (+ n 1))
-    (note! (+ e 8) base) (note! (+ e 16) off) (note! (+ e 24) op) (note! (+ e 32) (+ v 1)) (note! e 1)))
+    (note! (+ e 8) base) (note! (+ e 16) off) (note! (+ e 24) op) (note! (+ e 32) (+ v 1)) (alive! e)))
 (def (value-cell? p n) (and (u< (- p ENTRIES) (<< n 6)) (= (& (- p ENTRIES) 63) 32) (load8 (- p 32) 0) (>= (load8 (- p 8) 0) 16)))
 ;; Which entry says what stands at base + off, and what that is, + 1.
 (def (standing base off op)
@@ -510,8 +512,13 @@
 (def (behind-root x)
   (if (and (= (made-op x) 1) (!= (kind (made-a x)) NUM)) (behind-root (made-a x))
     (and (= (made-op x) 24) (known (made-b x))) (+ (lo (made-b x)) (behind-root (made-a x))) 0))
+;; An object may lie in another, as a list in its table: what stands in it stands in that one too, whatever kind the two are of. Who asks says that one for BASE.
+(def (nested? x) (and (!= x NONE) (or (= (made-op x) 24) (= (made-op x) 1)) (= (kind x) VAL) (!= (behind-root x) 0) (= (kind (root-of x)) VAL)))
 (def (meets base off n e)
-  (let (b (load8 e 8) o (load8 e 16) m (size (load8 e 24)))
+  (let (b (load8 e 8) o (load8 e 16))
+    (if (= (load8 e 0) NESTED) (meets-at base off n (root-of b) (+ o (behind-root b)) e) (meets-at base off n b o e))))
+(closed (meets-at base off n b o e)
+  (let (m (size (load8 e 24)))
     (if (or (= (load8 e 24) 3) (= (load8 e 24) 4))
         (let (kb (kind-at b 0) kbase (kind-at base off) f (load8 APART-OBJ 0) rel (if (and f kbase) (call f (being b) (- -3 kbase)) 0))
           (if (and (= base NONE) (a-room off)) 0
@@ -649,7 +656,8 @@
     (if (< i (load8 ENTRY-COUNT 0)) (let (e (entry i)) (do (if (and (load8 e 0) (ended? e w base off)) (store8 (nth ENDED-BY i) 0 (| (ender (row (- (rows) 1))) (<< (load8 e 32) 32)))) (go (+ i 1)))))))
 (only (note! FLOOR) end-facts still-dead)   ; still-dead: where ways meet, what was over on each of them
 (closed (end-facts w base off again)
-  (if (!= (& w (| WHERE IN-PLACE)) (| NO-PLACE IN-PLACE))
+  (if (= (& w (| WHERE IN-PLACE)) (| NO-PLACE IN-PLACE)) 0
+    (nested? base) (end-facts w (root-of base) (+ off (behind-root base)) again)
     (let (end (load8 ENTRY-COUNT 0) from (if (or again (& w (| WHERE SAME-LAYOUTS))) (first-entry) end) work (load8 WORK 0))
       (if (load8 WITH-BLOCKS 0) (enders-told w base off))
       (note! FLOOR from)
@@ -1070,7 +1078,7 @@
         (let (beside (if (= op 22) (contained base (^ at 4) 18 19) 0))
           (end-facts (| BEHIND IN-PLACE (<< (- op 20) 9)) base at 0)
           (if beside (remember base (^ at 4) 18 (- beside 1))))
-        (if e (do (note! e 1) (note! (+ e 32) (+ stored 1)) (if (= as 39) (holds! (>> (- e ENTRIES) 6) stored)))
+        (if e (do (alive! e) (note! (+ e 32) (+ stored 1)) (if (= as 39) (holds! (>> (- e ENTRIES) 6) stored)))
           ;; What a way writes down in a variable of the system is for others: a loop that kept it would hand it from round to round.
           (if (not (and (= base NONE) (known stored))) (remember base at as stored)))))))
 
@@ -2777,7 +2785,8 @@
 (def (written-in? e s) (rec go (i 0) (and (< i (load8 s 0)) (let (o (wrote-at s i)) (or (and (= (load8 o 8) (load8 e 8)) (= (load8 o 16) (load8 e 16)) (>= (load8 o 24) (load8 e 24))) (go (+ i 1)))))))
 ;; The rows are final here, so an address may be followed through a copy into the sum it was made by.
 (def (sum-behind r) (if (and (= (made-op r) 1) (= (made-op (made-a r)) 24)) (made-a r) r))
-(def (not-read? e r) (let (x (sum-behind (row-a r))) (not (meets (base-of x) (+ (added-of x) (row-b r)) (size (row-op r)) e))))
+(def (not-read? e r) (let (x (sum-behind (row-a r)) base (base-of x) off (+ (added-of x) (row-b r)) in (nested? base))
+  (not (meets (if in (root-of base) base) (if in (+ off (behind-root base)) off) (size (row-op r)) e))))
 (def (not-on? e d) (!= (load8 e 8) d))
 (closed (overwritten-first)
   (let (n (rows) mark (load8 SPACE-AT 0) behind (space (* 8 (+ n 1))) e (space 40))
