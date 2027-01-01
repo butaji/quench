@@ -84,13 +84,14 @@
     (if (and (!= x 0) (!= y 0)) (str-join x y)
       (let (m (either-method a b "__concat"))
         (if (!= m 0) (meta-call-2 m a b) (blames "attempt to concatenate a " (if (= x 0) a b) " value" (!= x 0)))))))
-(rare (len-other (v val)) val
+(rare (len-other (v val) row) val
+  (from-row! row)
   (let (m (method-named v (loadv ROOTS R-LEN)))
     (if (!= m 0) (lua-first (lua-call-2 m v v)) (table? v) (int-val (border-of v)) (blames "attempt to get length of a " v " value" 0))))
 (def (lua-len (v val)) val
   (if (str? v) (int-val (str-len v))
     (if (= (facts-say F-META (val -1) v) 0) (table? v) (bare? v)) (int-val (count-known v))
-    (do (at-this-row) (len-other v))))
+    (len-other v (this-row))))
 ;; truth: 0 or not
 (def (lua-truth (v val)) (if (= v 0) 0 (= v FALSE) 0 JS (js-truth v) 1))
 (closed (plain-add-if (c val) (k val) (x val)) val (if (lua-truth c) (lua-add x k) x))
@@ -454,7 +455,7 @@
           (go (next-site s) (- n 1)))))))
 (closed (set-looked-up (t val) site (o val) (v val)) val
   (let (k (loadv site 0) p (if (str? k) (name-place o k) 0))
-    (do (if p (remember-name site o p (met-as t o)) (unusual! site)) (if (or JS (table? t)) (lua-set-index t k v) (do (at-row! (+ site AT-NAME)) (set-other t k v))))))
+    (do (if p (remember-name site o p (met-as t o)) (unusual! site)) (if (or JS (table? t)) (lua-set-index t k v) (set-other t k v (+ site AT-NAME))))))
 ;; A field that always holds one kind of number has a place behind the slots of its table, where the number stands as it is. KNOWN is how
 ;; far, a multiple of 8 below 0, + 1 for floats. That of a table that is there from the start lies in an object of its own, and KNOWN is its address,
 ;; since only addresses move on when the finished program is laid out, no distances.
@@ -494,7 +495,8 @@
   (let (n (& many 0xffffffff) layout (told F-SETTLED layout layout) t (table-expecting at layout (if (and JS (!= (keys-count layout) 0)) 0 (>> many 32))))
     (if (and n (not (room-behind layout))) (store8 t 16 (new-list-at at n))) t))
 (ahead (table-in-region (layout val) many) val (table-with-both REGION layout many))
-(closed (set-other (t val) (k val) (w val))
+(closed (set-other (t val) (k val) (w val) row)
+  (from-row! row)
   (if (= t 0) (no-index t 0) (set-further t k (at-hand w))))
 (def (special-list-set (t val) (k val) (w val) (list val) known)
   (if (and (bool-list? t known) (u< (list-index k) (list-count-known t list)))
@@ -505,7 +507,7 @@
 (def (in-its-form (t val) (k val) (w val)) val (if (and JS (= (facts-say F-ONE-FORM k t) 1) (!= w 0)) (num-val (as-fraction w)) w))
 (def (lua-set-index (t val) (k val) (v val)) val
   (let (known (facts-say F-PLACE k t) w (in-its-form t k v))
-    (do (if (not (table? t)) (do (at-this-row) (set-other t k w))
+    (do (if (not (table? t)) (set-other t k w (this-row))
           (and (u< (+ known 6) 6) (int? k))
             (let (list (list-of t))
               (if (< known -1) (special-list-set t k (at-hand w) list known)

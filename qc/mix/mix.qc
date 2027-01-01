@@ -106,7 +106,7 @@
 (def (equal-place op a b)
   (let (hash (* (^ (+ (<< op 32) (<< b 16)) a) 0x9e3779b97f4a7c15) first (^ hash (>>> hash 32)))
     (rec go (size (load8 EQUAL-START 0) h first i first tries 4)
-      (let (p (+ EQUAL (- size 4096) (& (<< i 3) (- size 8))) r (load8 p 0))
+      (let (p (+ (- EQUAL 4096) (+ size (& (<< i 3) (- size 8)))) r (load8 p 0))
         (if (or (= r 0) (let (m (made-entry (- r 1))) (and (= (load4 m 0) op) (= (load8 m 8) a) (= (load8 m 16) b)))) p
           (or (!= tries 1) (= size (<< 1 20))) (go size h (+ i (| 1 (>> h 16))) (- tries 1))
           (go (* 2 size) (>> h 3) (>> h 3) 4))))))
@@ -2692,7 +2692,7 @@
         (go (+ i (row-width r)))))))
 (def (residual f out bound value) result
   (store8 LEAVER 8 0)
-  (clear-bytes CONSTANTS 2048) (store8 EQUAL-START 0 (min 32768 (>> (most-done) 6)))
+  (clear-bytes CONSTANTS 2048) (store8 EQUAL-START 0 (min 32768 (>> (most-done) 4)))
   (start)
   (store8 LAST-LIMIT 0 0) (store8 HELD 0 0) (store8 BOUND 0 bound) (store8 FORMS 0 (if (or bound (and (= f out) (= (& (fn-notes f) MEMBER) MEMBER))) (form-table) 0)) (store8 BELIEFS 0 0) (store8 BELIEF-AT 0 0) (store8 GENERAL 0 0) (store8 WISHES 0 0)
   (store8 ROWS-DONE 0 0) (store8 UNPARTED 0 0) (store8 SAID-AT 0 0) (store8 SPACE-AT 0 0) (store8 LOOPS 0 0) (store8 GOAL 0 0) (store8 ARRIVED-AT 0 0) (store8 LIMIT 0 60000) (store8 TOO-MANY 0 0) (store8 RESULT-LO 0 HIGHEST) (store8 RESULT-HI 0 LOWEST) (store8 RESULT-WHAT 0 -1)

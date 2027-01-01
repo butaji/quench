@@ -557,6 +557,7 @@
 (def (each-object f)
   (let (end (load8 HEAP 64)) (rec go (p (load8 HEAP 56)) (if (< p end) (let (next (+ p (size-of (val p)))) (do (call f p) (go next)))))))
 ;; A function of the library that stands under a name which nobody asks its table for isn't there: so nothing leads to it. Nor is one in a list that nobody asks for.
+;; In Lua a text isn't there either: `package` has 300 bytes of them. What a metatable says the runtime reads without asking here, and so much of JavaScript's objects.
 (def (of-library? (f val)) (and (is-function (kind-of f)) (< (number-of f) (load8 FIRST-LUA 0))))
 ;; The first word of an object never changes, so a table that may get a metatable doesn't say there that it has none.
 (def (says-bare p) (if (and (bare? (val p)) (not (lacks? (table-id (val p)) META))) (store1 p 1 0) 0))
@@ -567,9 +568,10 @@
       ;; A table of the library that holds nothing now is as the empty one, so its names go too. One of the program may get values for them yet.
       (rec go (i 0 held 0 went 0)
         (if (< i (keys-count l))
-          (let (f (nth-slot t i) gone (and (of-library? f) (not (asked-for? m (int (named (at (keys-of l) i)))))))
+          (let (f (nth-slot t i) key (at (keys-of l) i)
+                gone (and (str? key) (or (of-library? f) (and (not JS) (str? f) (not (method-name? (int key))))) (not (asked-for? m (int (named key))))))
             (if gone (nth-slot-set t i (val 0)))
-            (go (+ i 1) (or held (not (or gone (= f 0)))) (or went gone)))
+            (go (+ i 1) (or held (not (or (= f 0) (and gone (not (str? f)))))) (or went gone)))
           (if (and went (not held)) (layout-set t (loadv ROOTS R-EMPTY))))))))
 ;; Object p says of its words what mix wants to know; those up to END never change.
 (def (in-stone p next end)
