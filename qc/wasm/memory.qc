@@ -1,6 +1,7 @@
 ;; MEMORIES AND TABLES. A memory is the number of the address where it begins: that stays, so it is a constant for the code of its module. In front of it, in a page
 ;; of its own, stand how many bytes it has -8, the most pages -16, and if its addresses have 64 bits -24.
 (use "wasm/num.qc")
+(use "wasm/types.qc")
 (def PASSED-BYTES 65536)
 (room WORDS-PASSED PASSED-BYTES)         ; words that find no register: of calls and of operations on many things
 (def (word-passed i) (load8 (nth WORDS-PASSED i) 0))
@@ -63,11 +64,11 @@
   (let (to (word-passed 0) v (* (& (word-passed 1) 255) 0x0101010101010101) n (word-passed 2) m (word-passed 3))
     (if (not (span-in? to n (memory-bytes m))) (outside)
       (let (p (pointer (+ m to))) (rec go (i 0) (if (<= (+ i 8) n) (do (store8 (+ p i) 0 v) (go (+ i 8))) (< i n) (do (store1 (+ p i) 0 v) (go (+ i 1)))))))))
-;; A PART is what the module brings along for a memory or a table: how many 0, where they stand 8; dropped it has none. CELL: where the number of its address stands.
+;; A PART is what the module brings along for a memory or a table: where they stand 0, how many 8; dropped it has none.
 (closed (memory-init x y)
-  (let (to (word-passed 0) from (word-passed 1) n (word-passed 2) m (word-passed 3) part (pointer (load8 (pointer (word-passed 4)) 0)))
-    (if (not (and (span-in? to n (memory-bytes m)) (span-in? from n (load8 part 0)))) (outside) (bytes-moved (pointer (+ m to)) (pointer (+ (load8 part 8) from)) n))))
-(def (data-dropped x y) (store8 (pointer (load8 (pointer (word-passed 0)) 0)) 0 0))
+  (let (to (word-passed 0) from (word-passed 1) n (word-passed 2) m (word-passed 3) part (pointer (word-passed 4)))
+    (if (not (and (span-in? to n (memory-bytes m)) (span-in? from n (load8 part 8)))) (outside) (bytes-moved (pointer (+ m to)) (pointer (+ (load8 part 0) from)) n))))
+(def (part-dropped x y) (store8 (pointer (word-passed 0)) 8 0))
 
 ;; A TABLE: where its words stand 0, how many 8, the most 16, their type 24, if its indices have 64 bits 28.
 (def TABLE-SIZE 40) (def MOST-ENTRIES 10000000)
@@ -77,12 +78,12 @@
 (closed (table-new n most type wide)
   (let (t (cells TABLE-SIZE) p (if (> n MOST-ENTRIES) -1 (sys 9 0 (+ PAGE (* 8 (at-most most MOST-ENTRIES))) 3 0x4022 -1 0)))
     (if (< p 0) (trap "out of memory"))
-    (store8 t 0 p) (store8 t 8 n) (store8 t 16 most) (store4 t 24 type) (store4 t 28 wide) (int t)))
+    (store8 t 0 p) (store8 t 8 n) (store8 t 16 most) (store4 t 24 type) (store4 t 28 wide) (if (moves? type) (root-list-new t)) (int t)))
 (def (entry-at i t) (pointer (+ (load8 (pointer t) 0) (* 8 i))))
 (rare (outside-table) (trap "out of bounds table access"))
 (def (table-got i t text) (if (u< i (table-count t)) (load8 (entry-at i t) 0) (trap text)))
-(def (table-get i t) (if (u< i (table-count t)) (load8 (entry-at i t) 0) (outside-table)))
-(def (table-set i t v) (if (u< i (table-count t)) (store8 (entry-at i t) 0 v) (outside-table)))
+(def (table-get i t) val (if (u< i (table-count t)) (loadv (entry-at i t) 0) (val (outside-table))))
+(def (table-set i t (v val)) (if (u< i (table-count t)) (store8 (entry-at i t) 0 v) (outside-table)))
 (def (entries-set i t n v) (if n (do (store8 (entry-at i t) 0 v) (entries-set (+ i 1) t (- n 1) v))))
 (closed (table-grow x y)
   (let (v (word-passed 0) n (word-passed 1) t (word-passed 2) had (table-count t))
@@ -95,5 +96,4 @@
     (if (not (and (span-in? to n (table-count a)) (span-in? from n (table-count b)))) (outside-table) (bytes-moved (entry-at to a) (entry-at from b) (* 8 n)))))
 (closed (table-init x y)
   (let (to (word-passed 0) from (word-passed 1) n (word-passed 2) t (word-passed 3) part (pointer (word-passed 4)))
-    (if (not (and (span-in? to n (table-count t)) (span-in? from n (load8 part 0)))) (outside-table) (bytes-moved (entry-at to t) (pointer (+ (load8 part 8) (* 8 from))) (* 8 n)))))
-(def (element-dropped x y) (store8 (pointer (word-passed 0)) 0 0))
+    (if (not (and (span-in? to n (table-count t)) (span-in? from n (load8 part 8)))) (outside-table) (bytes-moved (entry-at to t) (pointer (+ (load8 part 0) (* 8 from))) (* 8 n)))))
