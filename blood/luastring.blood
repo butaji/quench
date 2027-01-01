@@ -117,15 +117,8 @@ fn VM.string_host(mut m: VM,id: u64,base: u64,count: u64) -> V fails { Fault } {
     }
 }
 
-const STRING_METHODS: [str;16] = ["pack","unpack","packsize","upper","lower","gmatch","gsub","find","match","char","byte","sub","rep","reverse","len","format"]
-
 fn VM.string_library(mut m: VM) -> V fails { Fault } {
-    let lib = m.table()
-    for name in STRING_METHODS {
-        let key = intern(mut m.pool,name)
-        let f = m.builtin(name)
-        m.set(lib,key,f)?
-    }
+    let lib = m.library(.String)?
     m.string_proto = m.table()
     m.index_key = intern(mut m.pool,"__index")
     let meta = m.string_proto

@@ -1,13 +1,7 @@
 namespace quench
 
 fn VM.math_library(mut m: VM) -> V fails { Fault } {
-    let lib = m.table()
-    for name in ["abs","acos","asin","atan","ceil","cos","deg","exp","floor","fmod","log","max",
-                 "min","modf","rad","sin","sqrt","tan","tointeger","type","ult"] {
-        let key = intern(mut m.pool,name)
-        let f = m.builtin("math.$name")
-        m.set(lib,key,f)?
-    }
+    let lib = m.library(.Math)?
     for entry in [("mininteger",V.Num(std.i64.MIN)),("maxinteger",V.Num(std.i64.MAX)),
                   ("pi",real(std.f64.PI)),("huge",real(std.f64.INFINITY))] {
         let key = intern(mut m.pool,entry.0)

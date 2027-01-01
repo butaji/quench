@@ -194,3 +194,21 @@ test "refining a local product respects JavaScript signed zero and Lua wraparoun
         assert evaluate("local x=9223372036854775807 print(x+1)",false,false)? == "-9223372036854775808\n"
     }
 }
+
+test "the product partition agrees with direct evaluation at each boundary" {
+    for x in [-FACTOR_BOUND,-1i64,0i64,1i64,FACTOR_BOUND] {
+        assert factor_mask(x) == product_mask(x)
+    }
+}
+
+test "copy facts are time sensitive and cannot move exceptions into mix" {
+    provide { Native, std.Unsafe } {
+        for jit in [false,true] {
+            let src = "local a=7 local b=a a=3 local c=b%a print(c<<2) local d=0 print(pcall(function() return b//d end) == false)"
+            assert evaluate(src,false,jit)? == "4\ntrue\n"
+            assert evaluate("var a=7;var b=a;a=3;var c=b%a;print(c<<2);",true,jit)? == "4\n"
+        }
+    }
+    let p = compile("local a=7 local b=a a=3 local c=b%a return c<<2",false)?
+    for i in 0..p.code.len() { assert !(p.original(i) is .Calc(_)) }
+}

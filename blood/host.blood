@@ -125,7 +125,7 @@ fn init(mut p: Program, args: Vec<str>, offset: u64, jit: bool = false) -> VM fa
                 obj
             },
             "String" if p.js => {
-                let obj = m.library(["fromCharCode"])?
+                let obj = m.library(.JsString)?
                 let proto = m.table()
                 let key = intern(mut m.pool,"prototype")
                 m.set(obj,key,proto)?
@@ -153,20 +153,20 @@ fn init(mut p: Program, args: Vec<str>, offset: u64, jit: bool = false) -> VM fa
                 obj
             },
             "_G" => m.table(),
-            "debug" => m.library(["upvalueid","upvaluejoin"])?,
+            "debug" => m.library(.Debug)?,
             "string" => m.string_library()?,
             "utf8" => m.utf8_library()?,
-            "table" => m.library(["pack","unpack","concat","insert","remove"],"table.")?,
+            "table" => m.library(.Table)?,
             "_VERSION" => intern(mut m.pool,"Lua 5.4"),
             "bit" | "console" | "window" | "undefined" => .Nil,
             "Math" => {
-                let math = m.library(["log","pow","sqrt","abs","max","min","floor"])?
+                let math = m.library(.JsMath)?
                 let e = intern(mut m.pool,"E")
                 m.set(math,e,real(std.f64.exp(1.0)))?
                 math
             },
             "math" => m.math_library()?,
-            "bit32" => m.library(["band","bxor","rshift","lshift"])?,
+            "bit32" => m.library(.Bit)?,
             _ => m.builtin(BUILTINS[i].0)
         }
     }
@@ -186,14 +186,34 @@ fn VM.builtin(mut m: VM, name: str) -> V {
     let .Text(id) = intern(mut m.pool,name) else { assert false; return .Nil }
     .Host(id)
 }
-fn VM.library(mut m: VM, names: Vec<str>,prefix: str = "") -> V fails { Fault } {
-    let obj = m.table()
-    for name in names {
-        let key = intern(mut m.pool,name)
-        let f = if prefix.is_empty() { m.builtin(name) } else { m.builtin("${prefix}$name") }
-        m.set(obj,key,f)?
+@derive(Copy,Eq,Show)
+enum Library { JsString, Debug, Table, JsMath, Bit, Math, Utf8, String }
+
+fn Library.methods(lib: Library) -> Vec<str> {
+    match lib {
+        .JsString => ["fromCharCode"],
+        .Debug => ["upvalueid","upvaluejoin"],
+        .Table => ["pack","unpack","concat","insert","remove"],
+        .JsMath => ["log","pow","sqrt","abs","max","min","floor"],
+        .Bit => ["band","bxor","rshift","lshift"],
+        .Math => ["abs","acos","asin","atan","ceil","cos","deg","exp","floor","fmod","log","max",
+                 "min","modf","rad","sin","sqrt","tan","tointeger","type","ult"],
+        .Utf8 => ["char","codepoint","codes","len","offset"],
+        .String => ["pack","unpack","packsize","upper","lower","gmatch","gsub","find","match","char","byte","sub","rep","reverse","len","format"]
     }
-    obj
+}
+
+fn Library.symbol(lib: Library,name: str) -> str {
+    match lib {
+        .Table => "table.$name", .Math => "math.$name", .Utf8 => "utf8.$name", _ => name.clone()
+    }
+}
+
+// Only the pool indices and mutable tables depend on the user program.
+fn VM.install(mut m: VM,obj: V,name: str,symbol: str) fails { Fault } {
+    let key = m.pool.ids.ensure_str(name,name.len())
+    let id = if name == symbol { key } else { m.pool.ids.ensure_str(symbol,symbol.len()) }
+    m.set(obj,.Text(key),.Host(id))?
 }
 
 fn VM.format(m: VM, base: u64, count: u64) -> str fails { Fault } {

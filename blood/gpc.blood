@@ -48,10 +48,12 @@ fn accepts(g: ArithmeticGuard,x: i64,y: i64) -> bool {
 
 // Split the unknown factor by sign. The guard has constant truth throughout
 // each interval, so join all successful paths by union, preserving holes.
-fn compatible_factors(g: ArithmeticGuard,known: i64) -> u8 {
-    if !g.product { return if admits(g.left,known) { g.right } else { 0 } }
+const SIGNS: [i64;3] = [-1,0,1]
+
+fn product_mask(known: i64) -> u8 {
+    let g = js_guard(.Mul)
     let mask = 0u8
-    for sample in [-1i64,0i64,1i64] {
+    for sample in SIGNS {
         if accepts(g,known,sample) { mask = mask | sign_class(sample) }
     }
     mask
@@ -69,7 +71,8 @@ fn Definition.requirements(d: Definition,js: bool) -> Option<ArithmeticGuard> {
     if b == .SameAsLeft { return .Some(ArithmeticGuard { left: g.left }) }
     let known = if a is .Known(_) { a } else { b }
     let .Known(.Num(n)) = known else { return .Some(g) }
-    let mask = compatible_factors(g,n)
+    if !admits(g.left,n) { return .None }
+    let mask = if g.product { factor_mask(n) } else { g.right }
     if mask == 0 { return .None }
     if a == known { return .Some(ArithmeticGuard { right: mask }) }
     .Some(ArithmeticGuard { left: mask })
@@ -79,9 +82,8 @@ fn Definition.reduce(d: Definition) -> Reduction {
     let a = d.gap.left
     let b = d.gap.right
     if a is .Known(.Num(x)) && b is .Known(.Num(y)) {
-        let pool = Pool {}
-        let .Ok(.Num(n)) = try calculate(mut pool,false,d.operation,.Num(x),.Num(y)) else { return .Fallback }
-        return .Constant(n)
+        if !(d.operation is .Add | .Sub | .Mul) { return .Fallback }
+        return .Constant(integer_op(d.operation,x,y))
     }
     d.identity()
 }
@@ -121,6 +123,7 @@ fn local_integer(code: Vec<Op>,floor: u64,at: u64,arg: Op) -> Option<i64> {
     if arg is .Push(.Num(n)) { return .Some(n) }
     let .Load(s) = arg else { return .None }
     if s.depth != 0 { return .None }
+    let wanted = s.index
     let i = at
     while i > floor && at-i < 2*WINDOW {
         i -= 1
@@ -128,8 +131,16 @@ fn local_integer(code: Vec<Op>,floor: u64,at: u64,arg: Op) -> Option<i64> {
         let .Store(dest) = code[i] else { return .None }
         if dest.depth != 0 || i <= floor { return .None }
         i -= 1
-        let .Push(.Num(n)) = code[i] else { return .None }
-        if dest.index == s.index { return .Some(n) }
+        // Rewind a copy to the source's value at the copy site, never
+        // its current value. Every step consumes at least one instruction.
+        if code[i] is .Load(src) && src.depth == 0 {
+            if dest.index == wanted { wanted = src.index }
+        } else if code[i] is .Push(v) {
+            if dest.index == wanted {
+                if v is .Num(n) { return .Some(n) }
+                return .None
+            }
+        } else { return .None }
     }
     .None
 }
@@ -137,7 +148,7 @@ fn local_integer(code: Vec<Op>,floor: u64,at: u64,arg: Op) -> Option<i64> {
 // Each discharged expression becomes one new producer, immediately
 // available to its parent or a later assignment. No repeated whole pass.
 fn Program.refine(mut p: Program,block: u64,end: u64,op: Binary) -> bool {
-    if end < block+2 || !(op is .Add | .Sub | .Mul) { return false }
+    if end < block+2 || op == .Cat { return false }
     let start = end-2
     let .Some(a) = local_integer(p.code,block,start,p.code[start]) else { return false }
     let .Some(b) = local_integer(p.code,block,start,p.code[start+1]) else { return false }

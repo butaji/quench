@@ -147,9 +147,9 @@ fn print_main(p: Program) -> str {
     }
     for i in 0..p.strings.ids.len() {
         if i%BLOCK_LIMIT == 0 { s.push("for t in [") }
-        s.push("\"${escape(p.strings.ids.keys_view()[i])}\",")
+        s.push("(\"${escape(p.strings.ids.keys_view()[i])}\",${p.strings.byte_length(i)}u64),")
         if (i+1)%BLOCK_LIMIT == 0 || i+1 == p.strings.ids.len() {
-            s.push("] { let _ = intern(mut p.strings,t) }\n")
+            s.push("] { let _ = p.strings.ids.ensure_str(t.0,t.1) }\n")
         }
     }
     s.push("let m = init(mut p,std.os.args(),0)?\nlet _ = run(mut m,mut p,0,0)?\nm.write_output()?\n}\n}\n")

@@ -91,7 +91,9 @@ pub fn build() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
     let lookup = syntax_source()
     let projector = projection_source()
     projector.push(registry_source())
+    projector.push(library_source())
     projector.push(identity_source())
+    projector.push(factor_source())
     projector.push(class_source())
     let bundle = bundle_source(lookup,projector)?
     std.sys.Fs.make_dir_all(dir)?
@@ -217,9 +219,35 @@ fn class_source() -> str {
     let language = Interpreter { term: a.classifier() }
     let compiler = a.compiler_for(language)
     let methods = Cases {}
-    for name in STRING_METHODS { methods.add(name,"true") }
+    for name in Library.String.methods() { methods.add(name,"true") }
     out.push("fn string_builtin(name: str) -> bool {\n")
     out.push(methods.emit(mut a,compiler,"name","false"))
     out.push("}\n")
+    out
+}
+
+// Resolve namespaces once. Keep a compact constant stream so the
+// residual does not duplicate table insertion.
+fn library_source() -> str {
+    let out = "fn VM.library(mut m: VM,lib: Library) -> V fails { Fault } {\nlet obj = m.table()\nmatch lib {\n"
+    for lib in [Library.JsString,Library.Debug,Library.Table,Library.JsMath,Library.Bit,
+                Library.Math,Library.Utf8,Library.String] {
+        out.push("$lib => { for entry in [")
+        for name in lib.methods() {
+            let symbol = lib.symbol(name)
+            out.push("(\"$name\",\"$symbol\"),")
+        }
+        out.push("] { m.install(obj,entry.0,entry.1)? } },\n")
+    }
+    out.push("}\nobj\n}\n")
+    out
+}
+
+// Once both magnitudes fit, product legality depends only on signs.
+// Evaluate all nine paths now and retain one lookup for a known factor.
+fn factor_source() -> str {
+    let out = "fn factor_mask(n: i64) -> u8 {\nmatch sign_class(n) {\n"
+    for sample in SIGNS { out.push("${sign_class(sample)} => ${product_mask(sample)},\n") }
+    out.push("_ => { assert false; 0 }\n}\n}\n")
     out
 }

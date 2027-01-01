@@ -21,12 +21,7 @@ fn lua_escape(mut out: std.bytes.Bytes,value: u32) {
 }
 
 fn VM.utf8_library(mut m: VM) -> V fails { Fault } {
-    let lib = m.table()
-    for name in ["char","codepoint","codes","len","offset"] {
-        let key = intern(mut m.pool,name)
-        let f = m.builtin("utf8.$name")
-        m.set(lib,key,f)?
-    }
+    let lib = m.library(.Utf8)?
     let bytes: [u8;14] = [91,0,45,127,194,45,253,93,91,128,45,191,93,42]
     let key = intern(mut m.pool,"charpattern")
     let pattern = intern(mut m.pool,lua_encode(bytes))
