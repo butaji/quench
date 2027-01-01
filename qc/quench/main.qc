@@ -35,6 +35,8 @@
                         (if (or pre (>= (+ i 2) argc)) (usage)
                           (go (+ i 2) 1 (load8 sp (* 8 (+ i 2))) module compiling))
                       (command? w "--module") (go (+ i 1) 1 pre 1 compiling)
+                      (command? w "--node")
+                        (if (or full compiling (>= (+ i 1) argc)) (usage) (other (import-js sp (+ i 1) 0 2)))
                       (command? w "--js") (go (+ i 1) 1 pre module compiling)
                       (quench sp))
                 (and full compiling) (usage)
