@@ -1,6 +1,7 @@
 ;; THE FILE of a finished program: a header, then its memory exactly as it lies at its addresses. So loading is mapping, and nothing is set up at
 ;; the start: a page comes from the file when it is first used.
 (use "qx/shared.qc")
+(def HOLED 1)
 
 (room HEAD (<< 1 15))
 ;; `bytes` of the file from place `lies` on will be seen at address `to`, and zeros behind them up to `size`. What goes on where the segment
@@ -63,7 +64,7 @@
 ;; address where Linux put the count of arguments, and what it gives is the exit status. Its memory is that up to GAP, the texts, and that from AFTER
 ;; to END: the rows and blocks of an open program, the objects of a closed one, and those from START on are the ones that it changes.
 (def (image name rooms main gap after start end)
-  (let (at (table) open (= (load8 RULES 0) 0) memory (behind-table) size (pages (* FN (made))) records (if open at (own-clear size)) shared (own size)
+  (let (at (table) open (= (load8 RULES 0) 0) memory (behind-table) size (pages (* FN (if open (records-kept) (made)))) records (if open at (own-clear size)) shared (own size)
         first (pages (- gap memory)) rest (- (pages end) after) near (if open (read-records size) 0))
     (if (not open) (do (image-header records) (rec go (n FIRST-OWN) (if (< n (made)) (do (if (entry-needed n) (let (f (+ records (* FN n))) (do (store8 f 24 n) (store2 f FN-ARITY (fn-params (fn n))) (store4 f 40 (fn-notes (fn n)))))) (go (+ n 1)))))))
     (store2 HEAD 56 0)
@@ -77,7 +78,8 @@
       ;; CODE STANDS APART: it can't be written, and what can be written never runs. The page where a finished program's data ends holds its first code
       ;; too, but in memory it is there twice, at two addresses.
       (let (data (- (load8 FREE-FROM 0) from) code (+ (load8 FREE-FROM 0) (if open 0 PAGE)) entry (do (store8 FREE-FROM 0 code) (holes-left) (place-code) (load8 START-AT 0)))
-      (rec go (n FIRST-OWN) (if (< n (made)) (do (if (or open (entry-needed n)) (store8 (record-in shared n) 24 (lies-at n))) (go (+ n 1)))))
+      (rec go (n FIRST-OWN) (if (< n (made)) (do (if (used? n) (store8 (record-in shared n) 24 (lies-at n))) (go (+ n 1)))))
+      (if (opens?) (holes-filled shared))
       (let (size (if open (pages (- (load8 FREE-FROM 0) code)) (- (load8 FREE-FROM 0) code)) free (pages (load8 FREE-FROM 0)) text (own-clear (+ data size)) d (- text from) to-code (- (+ text data) code) stub (+ entry to-code))
         (put-code to-code)
         (store8 shared 8 free)

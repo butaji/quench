@@ -20,7 +20,6 @@ sh tests/run.sh quick                     # Lua regression tests
 sh tests/run.sh quick bounce              # short verified AWFY run
 sh tests/run.sh quick bounce 1500         # full Bounce workload
 sh tests/run.sh quick path/to/file.lua 42 # pass arguments to a Lua file
-sh tests/run.sh quick path/to/file.js 42 # select JavaScript by source suffix
 ```
 
 Run `sh tests/run.sh` on Apple Silicon macOS or x86-64 Linux. It builds the Rust seed, bootstraps
@@ -38,25 +37,26 @@ target/quench aot target/awfy/cd.lua target/aot/cd
 target/aot/cd 1 250 1
 ```
 
-The same `target/quench` executable accepts both front ends. `.js`, `.mjs` and `.cjs` source paths select JavaScript; all other source paths select Lua. `--no-jit` interprets rows of the selected front end. The default mode scores entries and loop rounds.
+`--no-jit` interprets Lua rows. The default mode scores entries and loop rounds.
 Once a function is hot, the JIT samples its arguments and captured values.
 Only arguments live on entry can require a parameter guard. A miss runs
 the interpreter. After enough misses the compiler widens the failing
 assumptions and replaces the native entry. AOT compiles all functions
 in the source file and includes the QC runtime in the executable. Code supplied
 later through `load` or `require` is compiled when loaded. On macOS the AOT
-command signs its output automatically. `target/qx FILE OUT` compiles `.qc` files as QC.
-For other source paths it runs the adjacent `quench aot FILE OUT`, which uses
-the same source selection as the runtime.
+command signs its output automatically. For a Lua source file, `target/qx FILE.lua OUT`
+runs the adjacent `quench aot FILE.lua OUT`.
 
 ## JavaScript subset
 
-`target/quench` runs both Lua and JavaScript front-ends. Both use the same
-expression parser, register and scope management, closures, object storage,
-collector, interpreter, specialization and code generation. [Lua](qc/lua/grammar.qc) and [JS](qc/js/grammar.qc)
+`target/quench` runs both Lua and JavaScript front-ends (selected by `.js`/`.mjs`/`.cjs` extension).
+Both frontends use the same expression parser, register and scope management, closures, object storage,
+collector, interpreter, specialization and code generation. [Lua](qc/lua/grammar.qc) and [JS](qc/js/grammar.qc) and [regular expressions](qc/js/pattern.qc)
 are each one grammar written as data: words with their strength, and a rule for each part of a program. One small
 [reader](qc/grammar/read.qc) says what a rule does, and mix makes each parser from the two. The JS side has the
 tokens, operations and small library needed for the [examples](tests/basic.js).
+The same rules also print: [`target/say`](qc/quench/say.qc), built by the tests, says a Lua or JS file again in either language, as far as its
+[phrases](qc/grammar/phrases.qc) go. `target/say file.js lua` prints it, and what it has no phrase for is refused.
 
 ```sh
 target/quench --no-jit tests/basic.js

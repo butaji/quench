@@ -155,10 +155,12 @@ mixed 'rooms exceed their arena' '(room HUGE (<< 1 31)) (def (main sp) 0)'
 mixed 'an address meets a number' '(def (main sp) (load8 (<< (load8 sp 0) 3) 0))'
 mixed 'an address meets a number' '(room AT 8) (def (at) (load8 AT 0)) (def (main sp) (do (store8 AT 0 (own-of sp)) (>> (at) 3))) (def (own-of p) (+ p (load8 p 0)))'
 mixed 'an argument has another type' '(def (word (v val)) (int v)) (def (main sp) (word (load8 sp 0)))'
-printf '(def JS 0)\n(own "print/%s-live.qc") (use "../tests/jones.qc")\n' "$host" >target/jones.qc
+printf '(def JS 0) (def HEARS 0) (own "print/%s-live.qc") (use "../tests/jones.qc")\n' "$host" >target/jones.qc
 build ../target/jones.qc target/jones
-printf '(def JS 1)\n(use "js/syntax.qc")\n(own "print/%s-live.qc")\n(use "../tests/jones.qc")\n(use "js/lib.qc")\n' "$host" >target/jones-js.qc
+printf '(def JS 1) (def HEARS 0) (own "print/%s-live.qc") (use "js/syntax.qc") (use "../tests/jones.qc") (use "js/lib.qc")\n' "$host" >target/jones-js.qc
 build ../target/jones-js.qc target/jones-js
+target/jones-js tests/args.js budget >target/args-js.bodies
+test -s target/args-js.bodies
 printf '(use "print/%s-live.qc") (use "../tests/check-proofs.qc")\n' "$host" >target/check-proofs.qc
 build ../target/check-proofs.qc target/check-proofs
 target/check-proofs ../tests/proofs.qc
@@ -167,8 +169,6 @@ build ../target/goals.qc target/check-goals
 target/check-goals
 (
 target/jones
-target/jones-js tests/args.js budget >target/args-js.bodies
-test -s target/args-js.bodies
 reject() {
     if target/jones reject "$1" 2>target/reject.log; then exit 1; fi
     grep -qx "$2" target/reject.log
@@ -200,6 +200,15 @@ done
 target/quench aot tests/args.js target/args-js
 check_output "JS arguments (no JIT)" "2 one" target/quench --no-jit tests/args.js one
 check_output "JS arguments (default)" "3 two" target/quench tests/args.js two three
+# The grammars say a program again in either language, and it does the same.
+printf '(own "print/%s-live.qc") (use "quench/say.qc")\n' "$host" >target/say.qc
+build ../target/say.qc target/say
+expected=$(cat tests/said.txt)
+target/say tests/said.js >target/said.js
+target/say tests/said.js lua >target/said.lua
+target/say target/said.lua js >target/said-again.js
+(echo 'console = {log = print}'; cat target/said.lua) >target/said-run.lua
+for said in tests/said.js target/said.js target/said-run.lua target/said-again.js; do check_output "$said" "$expected" target/quench "$said"; done
 # What is no program is refused, one on each line.
 while IFS= read -r text; do
     printf '%s\n' "$text" > target/refused.js
@@ -218,8 +227,9 @@ check_output "qx dispatches .cjs AOT" "2 one" target/args-qx.lua one
 target/qx tests/args.js target/args-from-qx.lua
 check_output "qx dispatches .js AOT" "2 two" target/args-from-qx.lua two
 check_output "JS --costs" "2 one" target/quench --costs target/dispatch-js.trace tests/args.js one
+check_output "JS --blocks" "2 one" target/quench --blocks target/dispatch-js.blocks tests/args.js one
 check_output "Lua --costs" "$(printf 'Lua fallback\ttests/basic.js')" target/quench --costs target/dispatch-lua.trace tests/lua-fallback.txt tests/basic.js
-echo "JavaScript source dispatch passed in all 3 modes"
+echo "Basic JavaScript passed in all 3 modes"
 ) & jobs="$jobs $!"
 (
 without=$([ "$host" = mac ] && echo no-overflow) || true
@@ -285,7 +295,8 @@ check_output "goes round" "0
 1
 1
 1" target/goes-round
-# Thousands of calls that go on in replaced code must not have the newest made again: this took 2.2 seconds, and takes 0.01.
+# K-VALS observation sees a cell at entry, but recursion can overwrite it before the caller reads it.
+# Keep the sum load live after each nested call, even when it held an integer at entry.
 echo 'local sum, calls = 0, 0
 local function f(a, b) calls = calls + 1 if calls > 12000 then return 1 end local x = f(a, b - 1) sum = (sum + (tonumber(x) or 1)) % 100003 return a end
 for r = 1, 10 do calls = 0 f(4, 2.5) end print(sum)' >target/deep.lua
@@ -492,6 +503,10 @@ if [ "$host" = linux ] || [ "$host" = mac ]; then
      python3 bench/operations.py target/quench "$@" --gaps target/operations.qc >target/operations.cost) &
     jobs="$jobs $!"
 fi
+# No algorithm of the benchmarks may take more instructions than it did, nor print anything else.
+if [ "$host" = linux ]; then
+    (cd ../.. && python3 benches/work.py >target/work.cost) & jobs="$jobs $!"
+fi
 status=0
 for job in $jobs; do wait "$job" || status=1; done
 [ "$status" = 0 ] || exit 1
@@ -508,5 +523,5 @@ knows() {
 knows cd 100
 knows richards 12
 [ "$host" = mac ] || [ "$(wc -c < ../aot/sieve)" -lt 120000 ] || { echo "sieve (aot): too large" >&2; exit 1; }
-[ ! -f ../operations.cost ] || cat ../operations.cost
+for cost in ../operations.cost ../work.cost; do [ ! -f $cost ] || cat $cost; done
 echo "qx $(wc -c < ../qx | tr -d " ") bytes, quench $(wc -c < ../quench | tr -d " ") bytes, 14 AWFY programs passed in all 3 modes"

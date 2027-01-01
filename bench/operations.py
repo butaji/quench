@@ -8,14 +8,16 @@ an open failure. Regression, gross launch and previously met targets are hard li
 --gaps writes QC bounds in whole instructions for the measured batches.
 """
 import argparse
+import os
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import re
+import subprocess
 import sys
 
 from budgets import ceiling, native_cost
-from goals import Gap
 from callgrind import run_callgrind
+from goals import Gap
 
 OPS = Path(__file__).resolve().parents[1] / "benches/primitives/ops.lua"
 ROUNDS = {"no-jit": 4000, "default": 200000}
@@ -59,13 +61,17 @@ BUDGET = {
 }
 
 
-def count(binary, mode, name, rounds):
-    flags = ["--no-jit"] if mode == "no-jit" else []
-    result = run_callgrind([binary, *flags, OPS, str(rounds), name], "/dev/null")
+def instructions(command):
+    """What it takes, and what it prints."""
+    result = run_callgrind(command, "/dev/null")
     found = re.search(r"Collected : (\d+)", result.stderr)
     if result.returncode or not found:
-        raise RuntimeError(f"{name} ({mode}): {result.stderr[-300:]}")
-    return int(found[1])
+        raise RuntimeError(f"{' '.join(map(str, command))}: {result.stderr[-300:]}")
+    return int(found[1]), result.stdout.strip()
+
+
+def count(binary, mode, name, rounds):
+    return instructions([binary, *(["--no-jit"] if mode == "no-jit" else []), OPS, str(rounds), name])[0]
 
 
 # Both launches pay for loading the suite and, by default, compiling the hot code.

@@ -136,13 +136,16 @@ all mode checks, but changed from the d13 baseline 35.38/315.56/179.90/832.15
 to 35.38/334.53/304.28/832.15. The generated Lua splice body therefore showed
 no gap closed by this scope change, while JS AOT and default regressed. I
 rejected it and restored the `def` definition. The `str-join-raw` apart scope
-remains necessary for the d13 List projection result: 576 residual rows under
-the 687-row limit, with 3,077 visits. No source change means no executable-size
-change from d13.
+was preserved for the d13 List projection result: 576 residual rows under the
+687-row limit, with 3,077 visits. This earlier trial did not test closing both
+helpers together. The follow-up closed+closed trial recovered seven AOT
+instructions per splice step (69,994 over 10,000 steps), bringing the strict
+`splice.lua` work gate back under its recorded threshold. Keep both helpers
+closed and reject the earlier apart scope for this gate.
 
 The pinned d13 Lua JSON gate was refreshed against Lua 5.5.0, LuaJIT 2.1.1737090214,
-and the per-workload C++ references in `/tmp/quench-runtimes/awfy-cpp-validation-final`.
-With 15 starts and 3 runs, Quench JSON was 168.3/59.7/8.2 ms in no-JIT/default/AOT;
-all three outputs were `Json ok 2`. This is the d13 comparison point for the
-trial; its unchanged Lua instruction counts gave no basis for claiming a JSON
-improvement. The full 14-workload logs are in `/tmp/board-d13/lua/`.
+and the per-workload C++ references. With 15 starts and 3 runs, Quench JSON was
+168.3/59.7/8.2 ms in no-JIT/default/AOT; all three outputs were `Json ok 1`.
+This is the d13 comparison point for the trial; its unchanged Lua instruction
+counts gave no basis for claiming a JSON improvement. The committed full
+14-workload logs are in `benches/numbers/linux-d13/lua/`.

@@ -9,7 +9,7 @@
 (rare (js-times-float a b) val (if JS (num-val (f* (float a) (float b))) (val 0)))
 (rare (js-mod-other (a val) (b val)) val (if JS (num-val (rest-of (as-float a) (as-float b))) (val 0)))
 (rare (js-mixed op (a val) (b val)) val (let (x (as-fraction a) y (as-fraction b)) (num-val (case op 0 (f+ x y) 1 (f* x y) (f- x y)))))
-(ahead (js-add-other (a val) (b val)) val (if (and (str? a) (str? b)) (str-join a b) (or (str? a) (str? b)) (js-add-str a b) (js-mixed 0 a b)))
+(rare (js-add-other (a val) (b val)) val (if (and (str? a) (str? b)) (str-join a b) (or (str? a) (str? b)) (js-add-str a b) (js-mixed 0 a b)))
 ;; Where nobody can see the form of a and b, one question answers for both: what is no float gives no number (NaN), and so does the result.
 (def (unseen? (a val) (b val)) (if (form-asked OF-FORMLESS a) 1 (form-asked OF-FORMLESS b) (float? a) 0))
 ;; In JavaScript a whole number and the same fraction are one value. So where a fraction is usual the sum is one on all ways, and no way joins that has another form.
@@ -32,7 +32,10 @@
         (and (float? a) (float? b)) (num-val (num-op A-SUB (num-of a) (num-of b))) (js-mixed 2 a b))
     (arithmetic A-SUB a b)))
 (def (lua-mul (a val) (b val)) val (times 1 a b))
-(rare (times-seldom (a val) (b val)) val (if (and JS (ints? a b)) (js-times 1 (int-of a) (int-of b)) (js-mixed 1 a b)))
+(rare (times-seldom (a val) (b val)) val
+  (if (and JS (small? a) (float? b)) (num-val (f* (float (int48 a)) (num-of b)))
+    (and JS (float? a) (small? b)) (num-val (f* (num-of a) (float (int48 b))))
+    (and JS (ints? a b)) (js-times 1 (int-of a) (int-of b)) (js-mixed 1 a b)))
 (def (times signed (a val) (b val)) val
   (if (fraction? a b) (in-fractions A-MUL a b)
     ;; Of numbers that nothing is known of, short whole ones are told by one test; all others than fractions are seldom, as is nought.
@@ -53,7 +56,7 @@
     (arith A-DIV a b)))
 (def (lua-mod (a val) (b val)) val
   (if (and (ints? a b) (> (int-of b) 0))
-    (if (or (not JS) (>= (int-of a) 0)) (int-word (mod-of (int-of a) (int-of b)))
+    (if (or (not JS) (>= (int-of a) 0)) (let (r (mod-of (int-of a) (int-of b))) (if JS (int-word r) (int-val r)))
       (let (r (% (int-of a) (int-of b))) (if (= r 0) (js-mod-other a b) (int-word r))))
     JS (js-mod-other a b)
     (arith A-MOD a b)))
@@ -149,7 +152,7 @@
 (def (lua-index (t val) (k val)) val (index-from t k (pointer 0)))
 (def (index-from (t val) (k val) pc) val
   (if (not (table? t))
-    (if (and JS (str? t) (= k (js-length))) (int-word (str-len t))
+    (if (and JS (not (int? k)) (str? t) (= k (js-length))) (int-word (str-len t))
       (let (one (if (!= t 0) (facts-say F-STR-METHOD k t) -1)) (if (!= one -1) (val one) (beyond-index t k))))
     (let (known (facts-say F-PLACE k t))
       (if (!= known -1) (index-known t k known)
@@ -331,9 +334,9 @@
     (let (o (owner-of t) w (if (object-word? o) (| (load8 o 8) (met-as t o)) 0))
       (rec go (s site)
         (let (v (if (= (load8 s 8) w) (loadv (site-slot (site-base o w) s) 0) (val 0)))
-          (if (!= v 0) (do (to-front site s) v)
-            (and (= (load8 s 8) w) (= o t)) (do (to-front site s) (nil-in-slot t site))
-            (and (= (load8 s 24) w) (= (load2 s 18) (class-in o))) (let (v (loadv (load8 s 32) 0)) (do (to-front site s) v))
+          (if (!= v 0) (do (if (!= s site) (to-front site s)) v)
+            (and (= (load8 s 8) w) (= o t)) (do (if (!= s site) (to-front site s)) (nil-in-slot t site))
+            (and (= (load8 s 24) w) (= (load2 s 18) (class-in o))) (let (v (loadv (load8 s 32) 0)) (do (if (!= s site) (to-front site s)) v))
             (following-site s) (go (following-site s))
             (index-learnt-anew t site)))))))
 ;; The next site that says something of tables whose layout word is W and whose class is C, or the last there is: then it is the one to learn.
@@ -400,7 +403,7 @@
   (let (o (owner-of t) w (if (table? o) (| (layout-word o) (met-as t o)) 0))
     (rec go (s site n KINDS)
       (let (known (load8 s 8) p (if (= known w) (site-slot (site-base o w) s) 0))
-        (if (and p (fits? (load1 s 21) v) (or (loadv p 0) (no-newindex? (meta-of o)))) (do (store8 p 0 v) (to-front site s) v)
+        (if (and p (fits? (load1 s 21) v) (or (loadv p 0) (no-newindex? (meta-of o)))) (do (store8 p 0 v) (if (!= s site) (to-front site s)) v)
           (or p (= known NOTHING-MET) (not w) (= n 1)) (set-looked-up t s o v)
           (go (next-site s) (- n 1)))))))
 (closed (set-looked-up (t val) site (o val) (v val)) val
@@ -436,7 +439,7 @@
 ;; The low word counts list elements, the high word reserves named slots.
 ;; Allocate the list last so it can grow in place until the next allocation.
 (def (lua-table (layout val) (many val)) val
-  (if (and JS (= (tag-of many) T-MANY)) (let (t (table-with layout)) (do (store8 t 16 (val (address many))) t))
+  (if (and JS (= (tag-of many) T-MANY)) (plain-table-with layout (val (address many)))
     (and (= (facts-say F-ROUND (val B-REGION) (val 0)) 1) (& (int many) IN-REGION)) (table-in-region layout (^ (int many) IN-REGION))
     ;; the usual one: all is known of it but the layout. An object of JS whose names are known gets no room for more.
     (or (= (int many) 0) (and JS (!= (keys-count layout) 0) (= (& (int many) 0xffffffff) 0))) (table-with layout)

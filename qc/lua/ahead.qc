@@ -26,13 +26,13 @@
 (room UNKNOWN 8)
 (def (unknown-read r x) (if (not (known-now? r)) (store8 UNKNOWN 0 1)))
 ;; A call reads what the rows behind it say.
-(def (all-read i f) (rec go (k i) (if (< k (row-behind i)) (do (reads (main-row k) f 0) (go (+ k 1))))))
+(rare (all-read i f) (rec go (k i) (if (< k (row-behind i)) (do (reads (main-row k) f 0) (go (+ k 1))))))
 (def (all-known? i)
   (do (store8 UNKNOWN 0 0) (all-read i unknown-read)
       (= (load8 UNKNOWN 0) 0)))
 ;; An object of the program, or the function that calls: what is done ahead later may change it. A row may also give a number that is no value: a truth or a 16-bit function number.
 (def (thing-now? r) (let (v (now-in-reg r)) (and (> (int v) NONE) (= (tag-of v) 0) (not (str? v)))))
-(def (thing? r) (case (state-of r) NO-THING 0 (KNOWN-NOW HERE) (thing-now? r) 1))
+(rare (thing? r) (case (state-of r) NO-THING 0 (KNOWN-NOW HERE) (thing-now? r) 1))
 ;; A CALL of the library that gets nothing but values changes nothing here, so it may also run later. Only those that load texts can.
 (room THINGS 8)
 (def (thing-read r x) (if (thing? r) (store8 THINGS 0 (+ (load8 THINGS 0) 1))))
@@ -75,7 +75,7 @@
         (let (v (field-now (field-table i) (field-key i))) (if (and (= (tag-of v) 0) (not (str? v)) (!= (int (field-key i)) (load8 MAIN 24))) (here! r v) NO-THING))
       (case (library-call i) (lib-getmetatable) SOME-THING NO-THING))))
 (def (here! r (v val)) (do (store8 (reg-slot (load8 MAIN 8) (row-d r)) 0 v) HERE))
-(def (gives! i) (let (r (main-row i)) (if (writes (row-op r)) (let (to (gives-now i)) (knows! (row-d r) to)))))
+(rare (gives! i) (let (r (main-row i)) (if (writes (row-op r)) (let (to (gives-now i)) (knows! (row-d r) to)))))
 ;; It shows plain values outside: of all that it reads only the function is an object.
 (def (only-outside? i) (case (library-call i) (lib-print lib-io-write lib-clock) 1 0))
 ;; A LOOP is done as a whole if it needs nothing unknown: what it reads or writes that was there before is known, and none of it is the name arg.
@@ -231,7 +231,7 @@
 (def MOST-OPENED 8)           ; all starts again after each
 (def (how-called i) (let (r (main-row i)) (- (if (= (row-op r) O-CALL) (row-a r) (row-op r)) lua-one-0)))
 (def (passed i k) (let (r (main-row i)) (if (= (row-op r) O-CALL) (load2 (+ r ROW (* ROW (/ k 3))) (+ 2 (* 2 (% k 3)))) (load2 r (+ 4 (* 2 k))))))
-(def (pool-count f) (rec go (i 0 most 0) (if (= i (fn-count f)) most (let (r (row-at (fn-rows f) i)) (go (+ i 1) (if (= (row-op r) O-CONST) (max most (+ (pool-place r) 1)) most))))))
+(rare (pool-count f) (rec go (i 0 most 0) (if (= i (fn-count f)) most (let (r (row-at (fn-rows f) i)) (go (+ i 1) (if (= (row-op r) O-CONST) (max most (+ (pool-place r) 1)) most))))))
 (def (some-op f from end op) (rec go (i from) (and (< i end) (or (= (row-op (row-at (fn-rows f) i)) op) (go (+ i 1))))))
 ;; Nothing but the end of the program comes behind row i.
 (def (last-call? i) (let (k (row-behind i)) (= (row-op (main-row (if (= (row-op (main-row k)) lua-nothing) (+ k 1) k))) O-RET)))

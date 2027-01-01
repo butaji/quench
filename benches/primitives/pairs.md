@@ -36,6 +36,14 @@ A private JS-only scope test wrapped the same loop in an IIFE. Its counts fell t
 
 The focused kernels measured 36.60 instructions per pair for Lua NBody forces, 36.24 per ball step for Lua Bounce, and 473.91 per ray/shape for JS RayTrace. The RayTrace probe also allocates temporary `Vector` values. These are kernel diagnostics and do not identify a single cause for the full-workload gaps.
 
+## Rejected COVER lower-bound trial
+
+I tried deriving `least-count` as `max(made-count, COVER)` for the Lua pairs path. It produced no instruction-count change: C 10.68, AOT 35.29, default 163.13, and no-JIT 493.66 instructions per distance. The trial is rejected on both proof and cost grounds. `COVER` is a globally joined high bound that includes future writes; it does not guarantee a minimum at an earlier read. A lower-bound fact would need a dominating write, no earlier length observation, no conditional or skipped write, no early exit, a nonzero trip, and no alias. A read inside the filling loop is a negative case because future writes cannot justify its current value.
+
+## Pair-forces C layout probe
+
+I compared the checked-in pointer-array/heap layout with a temporary `B b[6]` stack array and unchanged pair arithmetic. Both GCC `-O3 -march=x86-64-v3 -ffp-contract=off -fwrapv` binaries returned `0` at 1 round and `13300` at 100,000 rounds. The exact 10,000-round `run.by_hand` Callgrind total was 3,738,846 instructions, down from 4,002,880 for the heap baseline. The checked-in C reference therefore costs 36.00 instructions per pair; Quench AOT costs 36.60. An earlier 24.60 slope was invalid because dead-code elimination removed work in the short run. This is a workload-specific layout change, not a Quench rule; no source change is proposed.
+
 A d13a7e784d JS scope-control rerun wrapped the entire probe in an IIFE and passed the same checksum checks. Its instruction slopes were 152.35 AOT, 628.68 default, and 606.54 no-JIT, effectively unchanged from the top-level run (152.34, 628.57, 606.46). This wrapper is not a useful fix for the current probe. Earlier private tests used a different function-local shape and are not comparable to this rerun.
 
 The integer loop-vectorizer remains a deferred idea, not a measured rejection. This work did not add an x86 packed-integer operation or loop-vectorization rule; the backend would need those general mechanisms before such a candidate can be evaluated.

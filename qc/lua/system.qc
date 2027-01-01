@@ -1,8 +1,8 @@
 ;; THE LIBRARY'S WAY OUT: os, io, and what else isn't a computation. Time is UTC.
 (use "lua/text.qc")
 (use "lua/threads.qc")
-(def (set-named (t val) name (v val)) (do (raw-set t (named (str-text name)) v) 0))
-(def (path-of (s val)) val (if (& (str-len s) 7) s (str-join s (letter 0))))
+(rare (set-named (t val) name (v val)) (do (raw-set t (named (str-text name)) v) 0))
+(rare (path-of (s val)) val (if (& (str-len s) 7) s (str-join s (letter 0))))
 (def (error-text n) val
   (str-text (case n 1 "Operation not permitted" 2 "No such file or directory" 9 "Bad file descriptor" 13 "Permission denied" 17 "File exists" 20 "Not a directory" 21 "Is a directory" 39 "Directory not empty"
     "Input/output error")))
@@ -51,12 +51,12 @@
     (let (t (need-table 1 "time" a) y (date-field t "year" LOWEST) m (date-field t "month" LOWEST) d (date-field t "day" LOWEST)
           s (+ (* 86400 (days-until y (- m 1) d)) (* 3600 (date-field t "hour" 12)) (* 60 (date-field t "min" 0)) (date-field t "sec" 0)))
       (do (date-in t (date-of (fresh 64) s)) (int-val s)))))
-(def (two-digits (out val) n) val (append-all out (padded (int-text n) 2 0 1)))
+(rare (two-digits (out val) n) val (append-all out (padded (int-text n) 2 0 1)))
 (def (day-name d) (case (date-at d 6) 0 "Sunday" 1 "Monday" 2 "Tuesday" 3 "Wednesday" 4 "Thursday" 5 "Friday" "Saturday"))
 (def (month-name d) (case (date-at d 1) 0 "January" 1 "February" 2 "March" 3 "April" 4 "May" 5 "June" 6 "July" 7 "August" 8 "September" 9 "October" 10 "November" "December"))
 (def (short-name (out val) name) val (append-text out (str-text name) 0 3))
 ;; the week of the year that the date is in: of the year that its Thursday lies in
-(def (thursday at d) (date-of at (* 86400 (+ (days-until (date-at d 0) (date-at d 1) (date-at d 2)) (- 3 (% (+ (date-at d 6) 6) 7))))))
+(rare (thursday at d) (date-of at (* 86400 (+ (days-until (date-at d 0) (date-at d 1) (date-at d 2)) (- 3 (% (+ (date-at d 6) 6) 7))))))
 (closed (dated (out val) d t c) val
   (case c
     'Y' (append-all out (int-text (date-at d 0))) 'y' (two-digits out (% (date-at d 0) 100)) 'C' (two-digits out (/ (date-at d 0) 100))

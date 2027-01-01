@@ -134,6 +134,11 @@
     (do (store8 l 64 1) (store8 l 72 -1) (store8 l 8 count) (store8 l 16 (- size 1)) (store8 l 24 own) (store8 l 32 keys) (store8 l 40 index) l)))
 (def (table-bytes (l val) inside bytes) (+ inside 8 (* 8 (slots-room l)) bytes))
 ;; A list inside the table is at LIST-AT. Install its address once, before filling it.
+(def (plain-table-with (l val) (list val)) val
+  (let (inside (if (block-on B-LISTED) (inside-of l) INSIDE) size (table-bytes l inside 0)
+        slim (!= inside INSIDE) first (if slim (= (load8 l 80) 0) 1)
+        t (allocate-in K-TABLE HEAP (header K-TABLE first size) size 24 size))
+    (do (store8 t 8 (if slim (+ (int l) OUT) (int l))) (store8 t 16 list) t)))
 (def (plain-table at bytes numbers (l val) list-at) val
   (let (h (if (block-on B-COMPACT) (load8 l 104) 0))
     (if h

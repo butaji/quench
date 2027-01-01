@@ -91,7 +91,7 @@
 (def (page-opened p)
   (do (if (& p (- PAGE 1)) (if (< (sys 10 (& p (- 0 PAGE)) PAGE 3) 0) (wrong "cannot open machine code"))) p))
 (def (code-align) (let (p (code-space 0)) (code-space (- (pages p) p)) (code-space 0)))
-(def (publish from size)
+(rare (publish from size)
   (let (start (& from (- 0 PAGE)) end (pages (+ from (if size size 1))))
     (if (and (= size 0) (= (& from (- PAGE 1)) 0)) 0
       (let (protected (sys 10 start (- end start) 5))

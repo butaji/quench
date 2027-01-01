@@ -253,14 +253,16 @@
 (def (plus-offset k x) (+ (plus-one x) k))
 (def (main sp)
   (begun 1) (open-rows)
-  ;; Empty thresholds keep unbounded counters; a candidate must not be skipped.
+  ;; A growing index keeps short bounds. Past a line of words, a singleton, a non-unit
+  ;; change or a value outside the integer tag uses the original threshold.
   (let (z (- 0 HALF) x INDEX-LINE)
     (check (and (= (upper-step z (+ z 1) (+ z 2)) (+ z 3))
-                (= (upper-step z x (+ x 1)) -1)
+                (= (upper-step z x (+ x 1)) (+ x 1))
                 (= (upper-step x x (+ x 1)) (+ x 1))
                 (= (upper-step z x (+ x 2)) (+ x 2))
                 (= (upper-step 1 2 3) 3)) "counter widening\n"))
-  (let (start (load8 THRESHOLDS 0) end (load8 THRESHOLDS 8) p (own 8) z (- 0 HALF) old INDEX-LINE high (+ old 1) candidate (+ old 2))
+  (let (start (load8 THRESHOLDS 0) end (load8 THRESHOLDS 8) p (own 8)
+        z (- 0 HALF) old INDEX-LINE high (+ old 1) candidate (+ old 2))
     (store8 p 0 candidate) (store8 THRESHOLDS 0 p) (store8 THRESHOLDS 8 (+ p 8))
     (check (= (next-bound (upper-step z old high) (+ old 100)) candidate) "counter threshold\n")
     (store8 THRESHOLDS 0 start) (store8 THRESHOLDS 8 end))

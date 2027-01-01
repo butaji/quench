@@ -44,7 +44,7 @@
       (<= (+ BYTES at 8) (size-of r)) (store8 to 0 (few-bytes s from n))
       (copy to (+ (int s) BYTES from) n))))
 (pure (str-part (s val) from n) val (if (= n 0) (empty-str) (= n 1) (letter (str-byte s from)) (let (r (str-room n)) (do (if (< n 8) (store8 r BYTES (few-bytes s from n)) (copy-over (+ (int r) BYTES) (+ (int s) BYTES from) n)) r))))
-(def (str-join-part (a val) (s val) from m) val
+(closed (str-join-part (a val) (s val) from m) val
   (let (n (str-len a))
     (if (= m 0) (known-as K-STR a) (= n 0) (if (= m (str-len s)) (known-as K-STR s) (str-part s from m))
       (let (r (str-room (+ n m)))
@@ -64,7 +64,7 @@
   (let (p (+ TEXTS-JOINED (* 24 (& (^ (>> (int a) 3) (>> (int b) 4)) (- MOST-JOINS 1)))) left (load8 JOINS-LEFT 0))
     (if (and (= (load8 p 0) (int a)) (= (load8 p 8) (int b))) (do (store8 JOINS-LEFT 0 JOINS-TRIED) (known-as K-STR (loadv p 16)))
       (let (r (str-join-part a b 0 (str-len b))) (do (store8 JOINS-LEFT 0 (- left 1)) (store8 p 0 (int a)) (store8 p 8 (int b)) (store8 p 16 (int r)) r)))))
-(apart (str-join-raw (a val) (b val)) val (if (load8 JOINS-LEFT 0) (join-again a b) (str-join-part a b 0 (str-len b))))
+(closed (str-join-raw (a val) (b val)) val (if (load8 JOINS-LEFT 0) (join-again a b) (str-join-part a b 0 (str-len b))))
 (def (str-join (a val) (b val)) val
   (if (= (facts-say F-PART b (val 3)) 1)
     (str-join-part a (told F-PART b (val 0)) (facts-say F-PART b (val 1)) (facts-say F-PART b (val 2)))
