@@ -7,6 +7,7 @@
 
 ;; Only the facts vary. Analysis and compilation bind the same interpreter.
 (closed (specialized-entry n)
+  (ensure-fn-num execute)
   (let (entry (fn execute) whole (load8 WITNESS 0))
     (if (not whole) (clear-givens))
     (if (or whole (load8 JIT 0))
@@ -34,6 +35,7 @@
     (let (code (fn-code x)) (forgotten end) (store4 f 44 0) (store8 f 24 code) (store8 OWN-AT 0 mark))))
 ;; One part of a pattern (js/regexp.qc): the matcher bound to its nodes.
 (def (compile-pattern n)
+  (open-rows)
   (let (f (fn n) mark (load8 OWN-AT 0) m (made))
     (clear-givens) (store8 RUNS-BOUND 0 0) (store8 WILL-OPEN 0 1)
     (store8 f 24 (printed (mix (if (fn-registers f) (fn re-whole) (fn re-part)) (int (fn-constants f))) 0 m))
@@ -575,7 +577,7 @@
   (store8 TWICE-THE-ROWS 0 (* 2 (load8 ROWS-AT 0)))
   (each-object own-function)
   (let (gap (load8 LIBRARY 0)
-        start (do (open-rows) (forms-open) (program-seen) (if JS (patterns-parted)) (if (not (load8 GIVEN-UP 0)) (do (store8 ROOTS R-LOADED 0) (each-object asked-only))) (let (at (state)) (do (metatables-now) at))))
+        start (do (open-all-rows) (forms-open) (program-seen) (if JS (patterns-parted)) (if (not (load8 GIVEN-UP 0)) (do (store8 ROOTS R-LOADED 0) (each-object asked-only))) (let (at (state)) (do (metatables-now) at))))
     ;; Name the scanner in the ordinary reach trace. Its code already has a price there.
     (if (load8 COST-FD 0) (record-cost 7 updated (load8 NEEDED-BLOCKS 0) (load8 COMPACT-COUNT 0) (load8 METHOD-NAMES 0)))
     (aot-const-args)

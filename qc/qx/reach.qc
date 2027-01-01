@@ -141,7 +141,6 @@
     (place-side run far near 2)
     (place-range far near 0 3 4)
     (store8 run 24 near)
-    (if (and (load8 TWO 0) (= run RUNS)) (first-placed (load8 run 40)))
     (or (< far near) (< (load8 run 32) (load8 run 40)))))
 (def (place-far run) (do (place-range (load8 run 16) (load8 run 24) 3 4 0) (place-range (load8 run 32) (load8 run 40) 3 4 0) 0))
 (def (place-code)
@@ -188,7 +187,7 @@
       (if (< p (block-behind b))
         (let (to (load4 p 4) from (+ at (need-at p)))
           (case (need-kind p) TO-ADDRESS (reach from (+ d (- (moved-to (+ (table) to)) (need-behind p))))
-            TO-FUNCTION (reach from (if place (+ d (lies-at to)) (fn-code (fn to))))
+            TO-FUNCTION (do (ensure-fn-num to) (reach from (if place (+ d (lies-at to)) (fn-code (fn to)))))
             TO-WHOLE (store8 from 0 (+ (load8 from 0) (- (moved-to (+ (table) to)) (+ (table) to))))
             TO-OFFSET
               (let (n (- (moved-to (+ (table) to)) (+ (table) TABLE)) w (load4 from 0))
