@@ -84,6 +84,16 @@
         (read-later f 0 masks) (store8 OWN-AT 0 mark) masks)
       (= (load8 p 0) f) (+ p 16)
       (go (load8 p 8)))))
+;; For a loop's first guesses (slots-in-rounds, mix/mix.qc): 1 if nobody reads register i at the head of the loop at PC before it is written, 2 if it counts the rounds,
+;; 3 if it stays and its fields are read there.
+(def (in-rounds f pc i)
+  (if (or (>= (fn-registers f) 63) (>= i (fn-registers f))) 0
+    (not (& (>> (load8 (nth (live-masks f) (+ (row-number f pc) 1)) 0) i) 1)) 1
+    (rec go (r (+ pc ROW) end (row-at (fn-rows f) (row-place pc)) how 0)
+      (if (>= r end) how
+        (let (op (row-op r))
+          (if (and (writes op) (= (row-d r) i)) (if (= op lua-for-next) 2 0)
+            (go (+ r (* ROW (row-width r))) end (if (and (= (row-a r) i) (case op (lua-index lua-index-at lua-index-inherited lua-set-index lua-set-at) 1 0)) 3 how))))))))
 (closed (left-at t k)
   (if (not t) k
     (let (pc (pointer (lo (value-of t 0))) f (bound-to t) at (value-of t 1) next (if k (behind-row pc) (= (row-op pc) 5) (+ pc ROW) (= (row-op (- pc ROW)) O-SITE) (- pc ROW) pc) i (/ (- next (fn-rows f)) ROW) d (if k (row-d pc) 63) out (+ LEFT-FRAMES (* k LEFT-ROOM))
@@ -92,10 +102,10 @@
       (rec go (bits live numbers 0)
         (if bits
           (let (r (ctz bits) v (make-load 39 at (<< r 3)) number (unwritten? v))
-            (make-store 23 base (+ 8 (<< r 3)) (if number (made-a v) v))
+            (make-store 23 base (+ 8 (<< r 3)) (if number (made-a v) v) 0)
             (go (& bits (- bits 1)) (| numbers (<< number r))))
-          (if numbers (make-store 23 base AS-NUMBERS (int-const numbers)))))
-      (make-store 23 base 0 (int-const (| (<< (origin (number-of-fn f)) LEFT-FUNCTION) (<< i 8) d (if (and k (gives-first? (called-by pc))) 64 0))))
+          (if numbers (make-store 23 base AS-NUMBERS (int-const numbers) 0))))
+      (make-store 23 base 0 (int-const (| (<< (origin (number-of-fn f)) LEFT-FUNCTION) (<< i 8) d (if (and k (gives-first? (called-by pc))) 64 0))) 0)
       (left-at (act-behind t) (+ k 1)))))
 ;; T calls `arith` with its last two parameters. Known to be numbers they are of two kinds, always.
 (def (mixed-here? t u g) (let (n (fn-params (act-fn t))) (and (known-num? (value-of t (- n 1))) (known-num? (value-of t (- n 2))) (do (if u (left-marked (fn-rows (bound-to u)) g)) 1))))

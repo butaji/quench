@@ -33,8 +33,8 @@
   (let (n (list-count l))
     (do
       (rec go (i 0) (if (< i n) (do (if (u< (need-int (+ i 1) "char" (list-at l i)) 256) 0 (wrong-argument (+ i 1) "char" (str-text "value out of range"))) (go (+ i 1)))))
-      (if (= n 1) (letter (as-int (list-at l 0) 0))
-        (let (r (str-room n)) (rec go (i 0) (if (< i n) (do (store1 (+ (int r) i) BYTES (as-int (list-at l i) 0)) (go (+ i 1))) r)))))))
+      (if (= n 1) (letter (as-int (list-at l 0) UNNAMED))
+        (let (r (str-room n)) (rec go (i 0) (if (< i n) (do (store1 (+ (int r) i) BYTES (as-int (list-at l i) UNNAMED)) (go (+ i 1))) r)))))))
 (def MOST-PACKED (<< 1 31))
 (apart (lib-rep (f val) (a val) (b val) (c val)) val
   (let (s (need-text 1 "rep" a) times (need-int 2 "rep" b) between (if (= c 0) (str-text "") (need-text 3 "rep" c)) n (str-len s) m (str-len between) one (+ n m))
@@ -171,7 +171,8 @@
                      (rec fill-short (i (+ first 1) j first)
                        (if (>= i n) j
                          (let (b (load1 src i))
-                           (do (store1 dst j b) (fill-short (+ i 1) (+ j (!= b c)))))))
+                           (if (= b c) (fill-short (+ i 1) j)
+                             (do (store1 dst j b) (fill-short (+ i 1) (+ j 1)))))))
                      (rec fill (i (+ first 1) j first)
                        (if (>= i n) j
                          (let (hit (byte-at-or-end src i n c) span (- hit i))
@@ -285,10 +286,10 @@
               1))))))
 (def (gap-before o size at)
   (let (n (min size (option o 2))) (if (<= n 1) 0 (!= (& n (- n 1)) 0) (int (fails "format asks for alignment not power of 2")) (& (- 0 at) (- n 1)))))
-(def (add-zeros (out val) n) val (rec go (n n out out) (if (> n 0) (go (- n 1) (append-all out (letter 0))) out)))
+(def (add-zeros (out val) n) val (rec go (n n out out) (if (> n 0) (go (- n 1) (append-byte out 0)) out)))
 (def (add-number (out val) n size little signed-) val
   (let (b (fresh 16)) (do (rec go (i 0 n n) (if (< i size) (do (store1 (+ b (if little i (- size 1 i))) 0 n) (go (+ i 1) (if signed- (>>> n 8) (>> n 8)))))) (append-bytes out b size))))
-(closed (append-bytes (out val) p n) val (rec go (i 0 out out) (if (< i n) (go (+ i 1) (append-all out (letter (load1 (+ p i) 0)))) out)))
+(closed (append-bytes (out val) p n) val (rec go (i 0 out out) (if (< i n) (go (+ i 1) (append-byte out (load1 (+ p i) 0))) out)))
 (def (narrowed (x num)) (let (w (int x) sign (<< (>> w 63) 31) e (- (& (>> w 52) 2047) 1023) m (& w (- (<< 1 52) 1)))    ; a float of 32 bits, rounded to even
   (if (= e 1024) (| sign 0x7f800000 (if m 0x400000 0)) (< e -150) sign
     (let (drop (if (< e -126) (- -97 e) 29) m (if (< e -126) (| m (<< 1 52)) m) r (>> m drop) rest (& m (- (<< 1 drop) 1)) half (<< 1 (- drop 1)) up (or (> rest half) (and (= rest half) (& r 1)))
@@ -308,8 +309,8 @@
             'd' (let (x (need-number i "pack" v)) (go i (add-number out (if (= size 4) (narrowed x) (int x)) size little 0)))
             's' (let (t (need-text i "pack" v)) (if (and (< size 8) (>> (str-len t) (* 8 size))) (wrong-argument i "pack" (str-text "string length does not fit in given size")) (go i (append-all (add-number out (str-len t) size little 0) t))))
             'c' (let (t (need-text i "pack" v)) (if (> (str-len t) size) (wrong-argument i "pack" (str-text "string longer than given size")) (go i (add-zeros (append-all out t) (- size (str-len t))))))
-            'z' (let (t (need-text i "pack" v)) (if (rec has (k 0) (and (< k (str-len t)) (or (= (str-byte t k) 0) (has (+ k 1))))) (wrong-argument i "pack" (str-text "string contains zeros")) (go i (append-all (append-all out t) (letter 0)))))
-            'x' (go arg (append-all out (letter 0)))
+            'z' (let (t (need-text i "pack" v)) (if (rec has (k 0) (and (< k (str-len t)) (or (= (str-byte t k) 0) (has (+ k 1))))) (wrong-argument i "pack" (str-text "string contains zeros")) (go i (append-byte (append-all out t) 0))))
+            'x' (go arg (append-byte out 0))
             (go arg out)))))))
 (apart (lib-packsize (f val) (a val)) val
   (let (s (need-text 1 "packsize" a) o (options (fresh 48)))

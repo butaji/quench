@@ -30,6 +30,10 @@
 ;; Only the two unconditional words can be cleared together.
 (rare (clear-pair p flag)
   (if flag (store8 p 232 0)) (store8 p 240 0) (store8 p 248 0) (store8 p 256 1))
+(rare (flag-word p) (if (& (load4 p 0) 0x40000000) 7 3))
+(rare (clear-high-byte p) (store1 p 3 0))
+(rare (old-after-store p) (let (x (load4 p 0)) (store1 p 3 0) (if (& x 0x40000000) 13 17)))
+(rare (old-after-call p) (let (x (load4 p 0)) (clear-high-byte p) (if (& x 0x40000000) 19 23)))
 
 (def (test n)
   (case n
@@ -62,6 +66,10 @@
     23 (and (= (ctz 0) 64) (= (ctz -1) 0)
          (rec bit (i 0 x 1) (and (= (ctz x) i) (or (= i 64) (bit (+ i 1) (<< x 1))))))
     24 (let (p (fresh 16)) (store8 p 0 (int 3.0)) (store8 p 8 (int 2.0)) (f= (dot p 4.0 5.0) 22.0))
+    25 (let (p (fresh 8))
+         (store8 p 0 0x40000000)
+         (and (= (flag-word p) 7) (= (old-after-store p) 13) (= (flag-word p) 3)
+              (do (store8 p 0 0x40000000) (= (old-after-call p) 19)) (= (flag-word p) 3)))
     2))
 (def (plus a b) (+ a b))
 (family KINDS plus 3)

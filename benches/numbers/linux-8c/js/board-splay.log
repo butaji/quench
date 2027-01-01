@@ -1,0 +1,24 @@
+   [53ms]  bundle  1 module
+   [28ms]   check  691 lines
+  [175ms] compile  /tmp/quench-board-8c/target/tmpgvzzp7mv/splay.bun-aot  71.0 MB
+         build id  879f6f64b998e7051baf79ea057b1eef
+splay no-jit ok run 60.48 ms
+splay-js-no-jit ref1 /tmp/js-runtimes-9bf7/node/bin/node --jitless start-ns=743041 limit=12167910.75 remove=0 run-ns=61717636 limit=65270763.5 remove=0 rss-bytes=38023168 limit=29166592 remove=8856576
+splay-js-no-jit ref2 /tmp/js-runtimes-9bf7/quickjs/qjs start-ns=743041 limit=971514.75 remove=0 run-ns=61717636 limit=194763700 remove=0 rss-bytes=38023168 limit=37386240 remove=636928
+splay-js-no-jit ref3 env BUN_JSC_useJIT=0 /tmp/js-runtimes-9bf7/bun/bun-linux-x64/bun start-ns=743041 limit=3858184.5 remove=0 run-ns=61717636 limit=81950858 remove=0 rss-bytes=38023168 limit=11190272 remove=26832896
+splay-js-no-jit init-rss-bytes=495616 limit=11190272 remove=0
+splay default ok run 60.14 ms
+splay-js-default ref1 /tmp/js-runtimes-9bf7/node/bin/node start-ns=580235 limit=13063727.25 remove=0 run-ns=62441157 limit=55756142.5 remove=6685014.5 rss-bytes=38690816 limit=31195136 remove=7495680
+splay-js-default ref2 /tmp/js-runtimes-9bf7/bun/bun-linux-x64/bun start-ns=580235 limit=3507158.25 remove=0 run-ns=62441157 limit=34351073.5 remove=28090083.5 rss-bytes=38690816 limit=13966336 remove=24724480
+splay-js-default body-run-ns=61860922 limit=34351073.5 remove=27509848.5
+splay-js-default init-run-ns=580235 limit=34351073.5 remove=0
+splay-js-default init-rss-bytes=614400 limit=13966336 remove=0
+splay aot ok first 11.40 ms build 0.181 s
+splay aot start 0.095 ms run 10.353 ms peak 24964 KiB image 136240 bytes
+splay-js-aot ref1 /tmp/board-d13/splay-dynamic start-ns=94503 limit=872838.75 remove=0 run-ns=10353260 limit=10761836.5 remove=0 rss-bytes=25563136 limit=28213248 remove=0
+splay-js-aot ref2 /tmp/board-d13/splay-static start-ns=94503 limit=232497.75 remove=0 run-ns=10353260 limit=8448684 remove=1904576 rss-bytes=25563136 limit=27644928 remove=0
+splay-js-aot ref3 /tmp/quench-board-8c/target/tmpgvzzp7mv/splay.bun-aot start-ns=94503 limit=1417499.25 remove=0 run-ns=10353260 limit=15723376.5 remove=0 rss-bytes=25563136 limit=36630528 remove=0
+splay-js-aot body-run-ns=10258757 limit=8448684 remove=1810073
+splay-js-aot init-run-ns=94503 limit=8448684 remove=0
+
+# task-exit=1 workload=splay

@@ -1,0 +1,5 @@
+Source: 8c482e2b42b5f8e9c4620b331cb9d3e1849812cd.
+Pinned Quench: SHA-256 4b0efcdd8df3dcb5b0e96bf3afa8624c75a6a7463cbe6db07ecbbeecb939310c, 4,853,760 bytes.
+Host/protocol: Linux x86-64, CPU 1 pinned with nice +10. Fourteen AWFY workloads ran in no-jit, default, and AOT, 15 startup samples and 3 full-run samples per workload/mode. Every job had a 58-second timeout; all 42 exited 0.
+References: Lua 5.5.0 at /tmp/quench-runtimes/lua-5.5.0/src/lua, LuaJIT 2.1.1737090214 at /tmp/quench-runtimes/luajit/usr/bin/luajit, and per-workload C++ under /tmp/quench-runtimes/awfy-cpp-validation-final.
+Combined logs are sibling *.log files. Separate mode logs are retained in /tmp/board-8c/lua/{no-jit,default,aot}. Fixture hashes are in ../fixtures.sha256. Normalized rows are ../linux-gates.tsv.

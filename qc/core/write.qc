@@ -18,12 +18,13 @@
 (room late-ROW 8)
 (room AT-ROW 8)
 (room OF-FACTS 8)
-;; Two work areas meet inside a 16 KiB page. The first also serves
+;; Two work areas meet inside a page, be it one of 4 KB or of 16: so far behind its start. The first also serves
 ;; stacks growing down from OWN while the second grows up.
 (def WORK-PAD 8192)
-(def WORK-SIZE (+ (<< 1 28) WORK-PAD))
+(def MID-PAGE 10240)
+(def WORK-SIZE (+ (<< 1 28) MID-PAGE))
 (def SIDE-SPACE (<< 1 24))
-(given TURNS-1 (+ (* 2 WORK-SIZE) SIDE-SPACE))
+(given TURNS-1 (+ (<< 1 29) SIDE-SPACE (<< 1 15)))
 (def OWN (+ TURNS-1 WORK-SIZE SIDE-SPACE))
 (def (own n) (let (a (load8 OWN-AT 0)) (store8 OWN-AT 0 (+ a (align8 n))) (+ OWN a)))
 (def (facts-room registers params) (+ (own (facts-size registers params)) (* 16 params)))
@@ -71,8 +72,8 @@
 ;; TURNS. Mix walks, passes go over the rows that it wrote, the printer prints them: never two at a time. So what each keeps for itself, written before it
 ;; is read, lies in the same memory: that of a compile is what the largest of them needs, not the sum.
 ;; Each stack can skip a side area.
-(def ARG-BYTES (+ (<< 1 21) SIDE-SPACE WORK-PAD))
-(given TURNS-2 (+ ARG-BYTES (<< 1 28)))
+(def ARG-BYTES (+ (<< 1 21) SIDE-SPACE MID-PAGE))
+(given TURNS-2 (+ (<< 1 21) SIDE-SPACE (<< 1 28) (<< 1 14)))
 (given TURNS-3 (<< 1 27))
 (given TURNS-4 (* 32 65536))
 (given TURNS-5 (<< 1 27))
@@ -457,10 +458,10 @@
   (rec go (i 0 m m)
     (if (< i (load8 WAITS 0)) (let (x (late-waiting i)) (if (call is x a b) (go 0 (made-here x 0 to m)) (go (+ i 1) m))) m)))
 (def (changes? x a b) (let (r (late-made-by x)) (rec go (i a) (and (< i b) (or (let (q (row i)) (and (writes (row-op q)) (or (= (row-d q) (row-a r)) (= (row-d q) (row-b r))))) (go (+ i 1)))))))
-;; Who reads or writes memory works out such an address for nothing: it is made again wherever it is asked, and no way waits for it.
+;; Who reads or writes memory works out such an address for nothing, if nothing in it is far: it is made again wherever it is asked, and no way waits for it.
 (def (address-only? x)
   (let (y (late-made-by x) shift (= (row-op y) 33))
-    (and (!= (row-op y) 1) (or (not shift) (u< (constant-in (row-b y)) 4))
+    (and (!= (row-op y) 1) (if shift (u< (constant-in (row-b y)) 4) (not (and (constant? (row-b y)) (not (word-4 (constant-in (row-b y)))))))
          (rec go (n (load8 (about x) 24))
            (or (= n 0)
              (let (r (row (load8 n 0)) op (row-op r))

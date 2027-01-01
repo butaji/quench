@@ -1,0 +1,57 @@
+792 | 	if ((new RegExp("^["+allowedChars+"]*$", "i")).test(s))
+                ^
+warn: TS100058: the pattern of this regular expression isn't a constant, so it may be compiled when the program runs
+   at /tmp/quench-board-937a/target/tmprae4pkbu/earley-boyer.bun-aot.js:792:11
+
+2164 |     return new RegExp(sc_string2jsstring(re));
+                      ^
+warn: TS100058: the pattern of this regular expression isn't a constant, so it may be compiled when the program runs
+   at /tmp/quench-board-937a/target/tmprae4pkbu/earley-boyer.bun-aot.js:2164:16
+
+2195 | 	   reg = new RegExp(re.source);
+                     ^
+warn: TS100058: the pattern of this regular expression isn't a constant, so it may be compiled when the program runs
+   at /tmp/quench-board-937a/target/tmprae4pkbu/earley-boyer.bun-aot.js:2195:15
+
+2197 |        reg = new RegExp(sc_string2jsstring(re));
+                        ^
+warn: TS100058: the pattern of this regular expression isn't a constant, so it may be compiled when the program runs
+   at /tmp/quench-board-937a/target/tmprae4pkbu/earley-boyer.bun-aot.js:2197:18
+
+2213 | 	  reg = new RegExp(re.source, "g");
+                    ^
+warn: TS100058: the pattern of this regular expression isn't a constant, so it may be compiled when the program runs
+   at /tmp/quench-board-937a/target/tmprae4pkbu/earley-boyer.bun-aot.js:2213:14
+
+2215 |        reg = new RegExp(sc_string2jsstring(re), "g");
+                        ^
+warn: TS100058: the pattern of this regular expression isn't a constant, so it may be compiled when the program runs
+   at /tmp/quench-board-937a/target/tmprae4pkbu/earley-boyer.bun-aot.js:2215:18
+
+2225 | 	      new RegExp(sc_string2jsstring(re)));
+                  ^
+warn: TS100058: the pattern of this regular expression isn't a constant, so it may be compiled when the program runs
+   at /tmp/quench-board-937a/target/tmprae4pkbu/earley-boyer.bun-aot.js:2225:12
+  [104ms]  bundle  1 module
+  [380ms]   check  4,981 lines
+  [1.97s] compile  /tmp/quench-board-937a/target/tmprae4pkbu/earley-boyer.bun-aot  80.8 MB  2.0k lines/s
+         build id  1aeb3d96b046abc9d2b65b54a7f5df4b
+earley-boyer no-jit ok run 28.31 ms
+earley-boyer-js-no-jit ref1 /tmp/js-runtimes-9bf7/node/bin/node --jitless start-ns=3463812 limit=12449142 remove=0 run-ns=27009614 limit=27300111.5 remove=0 rss-bytes=7393280 limit=14402560 remove=0
+earley-boyer-js-no-jit ref2 /tmp/js-runtimes-9bf7/quickjs/qjs start-ns=3463812 limit=5867478.75 remove=0 run-ns=27009614 limit=39606581.5 remove=0 rss-bytes=7393280 limit=2811904 remove=4581376
+earley-boyer-js-no-jit ref3 env BUN_JSC_useJIT=0 /tmp/js-runtimes-9bf7/bun/bun-linux-x64/bun start-ns=3463812 limit=5565471.75 remove=0 run-ns=27009614 limit=22332301.5 remove=4677312.5 rss-bytes=7393280 limit=6078464 remove=1314816
+earley-boyer-js-no-jit body-run-ns=23545802 limit=22332301.5 remove=1213500.5
+earley-boyer-js-no-jit init-run-ns=3463812 limit=22332301.5 remove=0
+earley-boyer-js-no-jit init-rss-bytes=1744896 limit=2811904 remove=0
+earley-boyer default ok run 32.79 ms
+earley-boyer-js-default ref1 /tmp/js-runtimes-9bf7/node/bin/node start-ns=3316150 limit=13691327.25 remove=0 run-ns=34575471 limit=25073204 remove=9502267 rss-bytes=8364032 limit=17532928 remove=0
+earley-boyer-js-default ref2 /tmp/js-runtimes-9bf7/bun/bun-linux-x64/bun start-ns=3316150 limit=5264154 remove=0 run-ns=34575471 limit=16695813 remove=17879658 rss-bytes=8364032 limit=9426944 remove=0
+earley-boyer-js-default body-run-ns=31259321 limit=16695813 remove=14563508
+earley-boyer-js-default init-run-ns=3316150 limit=16695813 remove=0
+earley-boyer aot ok first 10.08 ms build 13.538 s
+earley-boyer aot start 0.203 ms run 8.557 ms peak 11040 KiB image 2877312 bytes
+earley-boyer-js-aot ref1 /tmp/quench-board-937a/target/tmprae4pkbu/earley-boyer.bun-aot start-ns=203397 limit=2006312.25 remove=0 run-ns=8557203 limit=3237796.5 remove=5319406.5 rss-bytes=11304960 limit=21826560 remove=0
+earley-boyer-js-aot body-run-ns=8353806 limit=3237796.5 remove=5116009.5
+earley-boyer-js-aot init-run-ns=203397 limit=3237796.5 remove=0
+
+# task-exit=1 workload=earley-boyer
