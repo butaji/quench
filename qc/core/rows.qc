@@ -103,6 +103,8 @@
 ;; What the text says of it, for the reader: a PLACE is a plain number that leads into the program which the interpreter goes through,
 ;; a RESULT one that leads to what mix made, the only thing that is printed.
 (def (said-kind f) (load1 f 6))
+(def TWINS 4)   ; of an `=` with a constant: the other value is that or its neighbour, 2n and 2n + 1, as true and false are. So its lowest bit answers
+(def (twins? f) (& (load1 f 6) TWINS))
 (def (fact-place-in f) (load1 f 7))
 (def (fn-places (f place)) (let (n (fn-registers f) k (if n (fact-place-in (fn-facts f)) 0)) (if k k n)))
 (def VAL 0)
@@ -170,6 +172,8 @@
 (def (said-result f) (let (k (& (>> (fn-notes f) 8) 3)) (if (< k UNWRITTEN) k (& (fn-notes f) AT-PLACE) TO-PLACE TO-RESULT)))
 (def (fn-lo f) (load8 f 48))
 (def (fn-hi f) (load8 f 56))
+;; Bits 16 to 31 of the notes say what it gives (mix/mix.qc `what-given`); 0: nothing is known of it. Opened, a form shows the one inside it: what was known before stays.
+(def (gives-what f notes) (if (not (& (fn-notes f) 0xffff0000)) (store4 f 40 (| (fn-notes f) (& notes 0xffff0000)))))
 (def (gives-between f lo hi) (do (store8 f 48 lo) (store8 f 56 hi)))
 (def (note f n) (store4 f 40 (| (fn-notes f) n)))
 (def RARE 1)

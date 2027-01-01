@@ -7,7 +7,7 @@
 (def A-KEPT 24) (def A-DUE 32)   ; lists in tables: who has a finalizer, as they came, and whose is due
 (def (gc-word n) val (loadv (loadv ROOTS R-ASKED) n))
 (def (gc-word! n (v val)) (store8 (loadv ROOTS R-ASKED) n v))
-(room DUE 24)        ; is one due? is one being called? what was made last, as a number: it holds nothing
+(given DUE 24)        ; is one due? is one being called? what was made last, as a number: it holds nothing
 (room WEAK 24)       ; where the list of weak tables and their modes begins, it grows down, its end; and where the objects to be looked at begin
 (def WEAK-KEYS 1) (def WEAK-VALUES 2)
 (def GONE-KEY (- AT-HAND 3))     ; stands for a dead key: no word of a program, so nobody finds it, and the next map leaves it out

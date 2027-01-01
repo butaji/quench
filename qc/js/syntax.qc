@@ -420,8 +420,9 @@
 (def (js-i32 x) (>>> (<< x 32) 32))
 (rare (all-white? (s val)) (rec go (i 0) (or (= i (str-len s)) (and (white (str-byte s i)) (go (+ i 1))))))
 (def (js-number (x val)) val
-  (let (n (as-number x))
-    (if n n (= x TRUE) (int-word 1) (or (= x FALSE) (and (str? x) (all-white? x))) (int-word 0) (num-val (num F-NAN)))))
+  (if (int? x) x (float? x) (num-val (num-of x))
+    (let (n (if (str? x) (text-number x) (val 0)))
+      (if n n (= x TRUE) (int-word 1) (or (= x FALSE) (and (str? x) (all-white? x))) (int-word 0) (num-val (num F-NAN))))))
 (rare (js-integer-other (x val))
   (let (n (js-number x)) (if (int? n) (int-of n)
     (let (a (num-of n)) (if (odd-num a) 0 (trunc (rest-of a 4294967296.0)))))))
@@ -537,6 +538,7 @@
 ;; A note: the place behind the token that it is for 4, what it is 4, the next note of the body 4, the line 4.
 (def NOTES-SIZE (<< 1 26))
 (room NOTES NOTES-SIZE) (room NOTES-END 8)
+(def (js-read-from p) (store8 NOTES-END 0 0) (store8 SOURCE-AT 0 p) (clear-wide FUNCTION-ENDS 4096))
 (def NAMES-VAR 1) (def NAMES-OWN 2) (def NAMES-INNER 3) (def NAMES-FUNCTION 4) (def NAMES-ARGUMENTS 5)
 ;; What the bodies name, all together: a bit for each hash. A variable of the script that none of them names needs no field, it lives in a register.
 (room TOP-USED 512)

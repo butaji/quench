@@ -278,9 +278,9 @@
 ;; A call that is left for later: the function and its values. Nothing is allocated before it is made.
 (room LATER 72)
 ;; FUEL: while a program is built, how many more rounds and calls may be done for it; at 1 it has asked for too much, or for what only the run has.
-(room FUEL 8)
-(room OSR-HOOK 8)
-(room LEFT-HOOK 8)
+(given FUEL 8)
+(given OSR-HOOK 8)
+(given LEFT-HOOK 8)
 (rare (leave-code many from) val (val (call (load8 LEFT-HOOK 0) many from)))
 ;; Are there no rounds left before the running loop, if it has a LOOK, is looked at? Whoever counts none pays one test.
 (rare (round-counted look)

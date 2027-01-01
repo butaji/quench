@@ -7,7 +7,7 @@
   (let (k (kind-of f) length-at (if JS (facts-say F-PLACE (loadv ROOTS R-LEN) a) 0))
     (if (takes-words? f) (one-given (enters f a b 0 0 0 0))
       (and (not JS) (= k K-LISTED) (= (number-of f) lib-assert)) (if (lua-truth a) a (fail b))
-      (and JS (> length-at 0) (= k K-LISTED) (= (number-of f) js-push) (table? a)) (push-at a b length-at)
+      (and JS (or (> length-at 0) (= (facts-say F-CALLEE f (val 8)) 1)) (= k K-LISTED) (= (number-of f) js-push) (table? a)) (if (> length-at 0) (push-at a b length-at) (js-push-any a b))
       (known-here? f K-LISTED) (opened-with-list 2 f a b 0 0 0 0) (one-other-2 f a b))))
 ;; What a function gives in JavaScript is one value in any case. Only statements call so, and take none: there a match makes no array.
 (kin (lua-call-2 (f val) (a val) (b val)) val
@@ -31,8 +31,7 @@
 (kin (lua-call-list (f val) (l val)) val (list-args f l))
 (def CALL-LIST 7)
 (use "core/run.qc")
-;; Quench extends its own program in place.
-(def (table) (functions))
+(use "core/itself.qc")
 (use "rt/table.qc")
 (use "lua/number.qc")
 

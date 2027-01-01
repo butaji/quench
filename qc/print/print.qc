@@ -11,7 +11,7 @@
 
 (room PRINTED 8)          ; the function, with rows and facts of its own
 (room PRINTED-ID 8)
-(room PRINTED-SOURCE 8)
+(given PRINTED-SOURCE 8)
 (room RET-KIND 8)         ; 0 = varies, 1 = same constant, 2 = same constant-address loadv right before ret
 (room RET-VAL 8)
 (room RET-OFF 8)
@@ -240,8 +240,8 @@
 ;; they needn't go to memory and come back. A function that calls who isn't known leaves none alone.
 ;; A word at a fixed address gets the same register in every function, one of CELL-PLACES by its address. Where such a register only ever held that word,
 ;; whoever had the word there before the call has it still. So behind the bits stand, for each of these registers, its word's address, 0 if none was there, -1 for several.
-(room USED-HERE 32)
-(room TOO-EARLY 8)     ; a value is alive over a call to who has no code yet: printed again behind him, this one can do better
+(given USED-HERE 32)
+(given TOO-EARLY 8)     ; a value is alive over a call to who has no code yet: printed again behind him, this one can do better
 (room SPARED-BY (<< 1 21))
 (def (spared-by g) (+ SPARED-BY (* 32 g)))
 (def (uses-places bits) (store8 USED-HERE 0 (| (load8 USED-HERE 0) bits)))
@@ -1656,7 +1656,7 @@
 ;; each need: its kind + 8 * (the bytes between it and the end of its instruction) + 256 * (its place in the block) 4, and to what: a function's
 ;; number, or how far an address lies behind the table 4.
 (def BLOCKS (+ LABELS (* 2 TEXT-SIZE)))
-(room BLOCKS-SIZE 8)
+(given BLOCKS-SIZE 8)
 (def BLOCK 24)
 (def TO-VALUE 0)           ; it needs the function, but there is nothing to correct
 (def (instruction-bytes b) (& (load4 b 16) 0x3fffff))

@@ -191,7 +191,7 @@
     (if (= v 0) (syntax "malformed number") (is-token '<number>' (if (and JS (boxed? v)) (num-val (float (int-of v))) v)))))
 
 ;; Who only looks for what stands behind a text asks for its end alone. A newline in it counts as a line, and an error is said: both by DECODE.
-(room PASSES 8)
+(given PASSES 8)
 (closed (quoted-text end)
   (let (start (+ (g POS) 1) limit (g END) passes (and JS (load8 PASSES 0)))
     (rec go (from start)

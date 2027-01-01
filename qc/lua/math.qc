@@ -2,13 +2,13 @@
 (def (lib-sqrt (f val) (x val)) val
   (num-val (fsqrt (if (float? x) (num-of x) (need-number 1 "sqrt" x)))))
 (def (lib-abs (f val) (x val)) val
-  (if (whole? x) (let (n (int-of x)) (if (< n 0) (int-val (- 0 n)) x))
+  (if (whole? x) (let (n (int-of x)) (if (< n 0) (int-val (- 0 n)) (int-val n)))
     (num-val (magnitude (if (float? x) (num-of x) (need-number 1 "abs" x))))))
 (def (lib-floor (f val) (x val)) val
-  (if (or (int? x) (boxed? x)) x
+  (if (int? x) x (boxed? x) x
     (let (y (num-val (floor (if (float? x) (num-of x) (need-number 1 "floor" x)))) w (whole-of y)) (if (= w 0) y w))))
 (def (lib-ceil (f val) (x val)) val
-  (if (or (int? x) (boxed? x)) x
+  (if (int? x) x (boxed? x) x
     (let (y (num-val (upwards (if (float? x) (num-of x) (need-number 1 "ceil" x)))) w (whole-of y)) (if (= w 0) y w))))
 (def (upwards (x num)) num (fneg (floor (fneg x))))
 ;; the first of all that no other one goes before, or that goes before no other one
