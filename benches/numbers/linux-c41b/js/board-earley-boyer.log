@@ -1,0 +1,55 @@
+792 | 	if ((new RegExp("^["+allowedChars+"]*$", "i")).test(s))
+                ^
+warn: TS100058: the pattern of this regular expression isn't a constant, so it may be compiled when the program runs
+   at /tmp/quench-c41b/target/tmpd9w0p6hp/earley-boyer.bun-aot.js:792:11
+
+2164 |     return new RegExp(sc_string2jsstring(re));
+                      ^
+warn: TS100058: the pattern of this regular expression isn't a constant, so it may be compiled when the program runs
+   at /tmp/quench-c41b/target/tmpd9w0p6hp/earley-boyer.bun-aot.js:2164:16
+
+2195 | 	   reg = new RegExp(re.source);
+                     ^
+warn: TS100058: the pattern of this regular expression isn't a constant, so it may be compiled when the program runs
+   at /tmp/quench-c41b/target/tmpd9w0p6hp/earley-boyer.bun-aot.js:2195:15
+
+2197 |        reg = new RegExp(sc_string2jsstring(re));
+                        ^
+warn: TS100058: the pattern of this regular expression isn't a constant, so it may be compiled when the program runs
+   at /tmp/quench-c41b/target/tmpd9w0p6hp/earley-boyer.bun-aot.js:2197:18
+
+2213 | 	  reg = new RegExp(re.source, "g");
+                    ^
+warn: TS100058: the pattern of this regular expression isn't a constant, so it may be compiled when the program runs
+   at /tmp/quench-c41b/target/tmpd9w0p6hp/earley-boyer.bun-aot.js:2213:14
+
+2215 |        reg = new RegExp(sc_string2jsstring(re), "g");
+                        ^
+warn: TS100058: the pattern of this regular expression isn't a constant, so it may be compiled when the program runs
+   at /tmp/quench-c41b/target/tmpd9w0p6hp/earley-boyer.bun-aot.js:2215:18
+
+2225 | 	      new RegExp(sc_string2jsstring(re)));
+                  ^
+warn: TS100058: the pattern of this regular expression isn't a constant, so it may be compiled when the program runs
+   at /tmp/quench-c41b/target/tmpd9w0p6hp/earley-boyer.bun-aot.js:2225:12
+  [165ms]  bundle  1 module
+  [409ms]   check  4,981 lines
+  [2.04s] compile  /tmp/quench-c41b/target/tmpd9w0p6hp/earley-boyer.bun-aot  80.8 MB  1.9k lines/s
+         build id  00400ca7ada0d4111dc2bb0f22966ef6
+earley-boyer no-jit ok run 29.40 ms
+earley-boyer-js-no-jit ref1 /tmp/js-runtimes-9bf7/node/bin/node --jitless start-ns=3444744 limit=13441614 remove=0 run-ns=27820025 limit=26568163 remove=1251862 rss-bytes=7323648 limit=14394368 remove=0
+earley-boyer-js-no-jit ref2 /tmp/js-runtimes-9bf7/quickjs/qjs start-ns=3444744 limit=5637572.25 remove=0 run-ns=27820025 limit=40099655 remove=0 rss-bytes=7323648 limit=2839552 remove=4484096
+earley-boyer-js-no-jit ref3 env BUN_JSC_useJIT=0 /tmp/js-runtimes-9bf7/bun/bun-linux-x64/bun start-ns=3444744 limit=5229069 remove=0 run-ns=27820025 limit=21335568.5 remove=6484456.5 rss-bytes=7323648 limit=6134784 remove=1188864
+earley-boyer-js-no-jit body-run-ns=24375281 limit=21335568.5 remove=3039712.5
+earley-boyer-js-no-jit init-run-ns=3444744 limit=21335568.5 remove=0
+earley-boyer-js-no-jit init-rss-bytes=1732608 limit=2839552 remove=0
+earley-boyer default ok run 35.02 ms
+earley-boyer-js-default ref1 /tmp/js-runtimes-9bf7/node/bin/node start-ns=3314788 limit=13128061.5 remove=0 run-ns=34428018 limit=25050715 remove=9377303 rss-bytes=8224768 limit=17878016 remove=0
+earley-boyer-js-default ref2 /tmp/js-runtimes-9bf7/bun/bun-linux-x64/bun start-ns=3314788 limit=4823570.25 remove=0 run-ns=34428018 limit=17673181.5 remove=16754836.5 rss-bytes=8224768 limit=9553920 remove=0
+earley-boyer-js-default body-run-ns=31113230 limit=17673181.5 remove=13440048.5
+earley-boyer-js-default init-run-ns=3314788 limit=17673181.5 remove=0
+earley-boyer aot ok first 15.18 ms build 11.621 s
+earley-boyer aot start 0.272 ms run 12.490 ms peak 10392 KiB image 2751840 bytes
+earley-boyer-js-aot ref1 /tmp/quench-c41b/target/tmpd9w0p6hp/earley-boyer.bun-aot start-ns=271980 limit=1935375.75 remove=0 run-ns=12489611 limit=2774788.5 remove=9714822.5 rss-bytes=10641408 limit=21897216 remove=0
+earley-boyer-js-aot body-run-ns=12217631 limit=2774788.5 remove=9442842.5
+earley-boyer-js-aot init-run-ns=271980 limit=2774788.5 remove=0

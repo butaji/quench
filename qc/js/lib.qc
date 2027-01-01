@@ -123,17 +123,26 @@
     (if (not size) (rec go (i 0) (if (< i n) (do (raw-set a (int-word i) (list-at l (+ i 1))) (go (+ i 1))))))
     (let (len (if size (whole-of x) (int-word n)))
       (if (or (not len) (not (u< (int-of len) 4294967296))) (fails "invalid array length"))
-      ;; room for all at once: who names a size fills it
-      (if (and size (u< (- (int-of len) FIRST-ROOM) MOST-SIZED)) (list-set a (block-grown K-ARRAY a (list-of a) (+ 1 (int-of len)))))
+      ;; room for all at once: who names a size fills it. A list that lies in its table with enough of it stays there: code may rely on its place
+      (if (and size (u< (- (int-of len) FIRST-ROOM) MOST-SIZED) (not (roomy? (list-of a) (int-of len)))) (list-set a (block-grown K-ARRAY a (list-of a) (+ 1 (int-of len)))))
       (js-length-set a len 0) a)))
 (def MOST-SIZED (<< 1 20))
+;; PUSH OF ONE VALUE, its length at `known`. A call opens it where the facts name that place, all others share js-push-any.
+(def (push-at (a val) (v val) known) val
+  (let (k (js-length) p (if known known (checked-place (layout-of a) k))
+        n (max 0 (js-integer (if known (field-at a k known) (slot-get (slot-or-hash a k p)))))
+        next (int-word (+ n 1)))
+    (do (raw-set a (int-word n) v)
+        (if known (do (put-slot a known next) next) (js-length-set a next p)))))
+(closed (js-push-any (a val) (v val)) val (push-at (need-table 1 "push" a) v 0))
 (closed (js-push (f val) (l val)) val
-  (let (a (need-table 1 "push" (lua-first l)) k (js-length) p (checked-place (layout-of a) k)
-        n (max 0 (js-integer (slot-get (slot-or-hash a k p)))))
-    (rec go (i 1)
-      (if (< i (list-count l))
-        (do (raw-set a (int-word (+ n (- i 1))) (list-at l i)) (go (+ i 1)))
-        (js-length-set a (int-word (+ n (- i 1))) p)))))
+  (if (= (list-count l) 2) (js-push-any (list-at l 0) (list-at l 1))
+    (let (a (need-table 1 "push" (lua-first l)) k (js-length) p (checked-place (layout-of a) k)
+          n (max 0 (js-integer (slot-get (slot-or-hash a k p)))))
+      (rec go (i 1)
+        (if (< i (list-count l))
+          (do (raw-set a (int-word (+ n (- i 1))) (list-at l i)) (go (+ i 1)))
+          (js-length-set a (int-word (+ n (- i 1))) p))))))
 (closed (js-pop (f val) (self val)) val
   (let (a (need-table 1 "pop" self) k (js-length) n (max 0 (js-integer (field-get a k))))
     (if (= n 0) (val 0)

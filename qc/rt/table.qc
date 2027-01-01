@@ -69,9 +69,11 @@
     (if (= cm 0) 0
       (> cm 0) (store8 (+ (int t) cm -8) 0 m)
       (and (compact? t) (= (of-number t 8) OWN-META)) (store8 (meta-slot t) 0 m)
-      (= (inside t) INSIDE) (do (if (and (not JS) (or (= (load1 t 1) 0) (not (surely-harmless? m)))) (meta-changes t m)) (store8 t 24 m) (if (< (load1 t 1) NUMBERS) (store1 t 1 (= m 0))) (if (!= (facts-say F-TURN t m) 0) (class-given t m))) 0)))
+      (= (inside t) INSIDE) (do (if (and (not JS) (or (= (load1 t 1) 0) (not (surely-harmless? m)))) (meta-changes t m)) (if (and JS (!= (facts-say F-TURN t m) 0) (!= m 0) (not (list-says? m HARMLESS))) (js-proto-watch m)) (store8 t 24 m) (if (< (load1 t 1) NUMBERS) (store1 t 1 (= m 0))) (if (!= (facts-say F-TURN t m) 0) (class-given t m))) 0)))
 (def BEYOND (<< 1 31))     ; with the identity
 (def KEYS-AHEAD (<< 1 30))
+;; LIST gets an element. Is it that of a prototype, then from now on an index that is missed may be found there. In a finished program nobody relies on that.
+(def (proto-grows (list val)) (if (and JS (!= (facts-say F-TURN list list) 0) (& (load4 list 12) HARMLESS)) (proto-index-used)))
 ;; WATCHED: a table whose metatable has __newindex. Its list counts nothing, so whoever writes an element that isn't known to be there finds that out
 ;; where a list has to grow, and no other write has to ask. HARMLESS says of a metatable in use that it has none; if it gets one, its tables are looked for.
 (def WATCHED (<< 1 29))
@@ -244,12 +246,12 @@
 (def SHAPED 15) (def ANY-SHAPE 15) (def NO-SHAPES (<< 1 60))
 (def (shape-at p) (<< (- p 1) 2))
 (def (slot-type (l val) p)
-  (let (ts (load8 l 72)) (if (= ts -1) ANY-SHAPE (> p SHAPED) (if (fixed? l p) 0 ANY-SHAPE) (let (s (& (>> ts (shape-at p)) 15) one (& s 7)) (if (& one (- one 1)) ANY-SHAPE s)))))
+  (let (ts (load8 l 72)) (if (= ts -1) ANY-SHAPE (> p SHAPED) (if (fixed? l p) 0 ANY-SHAPE) (let (s (& (>> ts (shape-at p)) 15) one (& s 7)) (if (and (& one (- one 1)) (!= one 3)) ANY-SHAPE s)))))
 (def (fits? ty (v val)) (if (= ty ANY-SHAPE) 1 (fits-shape? ty v)))
 ;; Behind the question for nil one bound tells an object: 0 is out already, and with it the way that comes out is one range.
 (late (fits-shape? ty (v val))
   (if (and (>> ty 3) (= v 0)) 1
-      (case (& ty 7) 1 (float? v) 2 (small? v) 4 (if (>> ty 3) (and (u< (int v) ONE-TAG) (table? v)) (table? v)) 0)))
+      (case (& ty 7) 1 (float? v) 2 (small? v) 3 (or (float? v) (small? v)) 4 (if (>> ty 3) (and (u< (int v) ONE-TAG) (table? v)) (table? v)) 0)))
 (def (val-shape (v val)) (if (= v 0) 8 (float? v) 1 (small? v) 2 (table? v) 4 ANY-SHAPE))
 (closed (wide-enough (l val) shapes) val
   (let (old (load8 l 72) all (| old shapes))
@@ -370,7 +372,7 @@
   (let (i (rarely i))
     (do (if (at-end? i list n v) (at-end t list i v) JS (list-beyond t i k v) (set-beyond t i k v))
         (if JS (let (known (facts-say F-PLACE (js-length) t) p (if (> known 0) known (home-place t (js-length))) n (if (as-number? known) (number-at t known) p (loadv (slot-at t p) 0) (val 0))) (if (and (small? n) (u< i (int48 n))) 0 (js-longer t i))) 0))))
-(def (at-end (t val) (list val) n (v val)) (if (roomy? list (+ n 1)) (list-end-in list n v) (list-push t v)))
+(def (at-end (t val) (list val) n (v val)) (do (proto-grows list) (if (roomy? list (+ n 1)) (list-end-in list n v) (list-push t v))))
 (def (list-end-in (list val) n (v val)) (do (at-set list (+ n 1) v) (store4 list 8 (+ n 1)) 0))
 (rare (list-beyond (t val) i (k val) (v val))
   (let (list (list-of t) n (load4 list 8) room (room-in-list list))
@@ -378,6 +380,7 @@
         (list-push t v)
       (and (or (u< i room) (and (!= v 0) (u< i (+ (if (beyond? list) room n) MOST-GAP)))) (not (and (own? (layout-of t)) (>= (place-of (layout-of t) k) 0))))
         (let (list (if (>= i room) (let (l (block-grown K-ARRAY t list (+ 1 (capacity (+ i 1) FIRST-ROOM)))) (list-set t l) l) list))
+          (proto-grows list)
           (if (and (not JS) (!= v 0) (not (keys-ahead? list)) (not (list-says? t WATCHED)) (= i (+ n 1)))
             (store4 list 8 (+ i 1))
             (if (not (keys-ahead? list)) (goes-beyond t 1)))
@@ -402,6 +405,7 @@
 (def FIRST-ROOM 2)
 (grows (list-push (t val) (v val))
   (let (list (list-of t) n (load4 list 8))
+    (proto-grows list)
     ;; Double the room beyond the initial pair. Cap that increment at a page
     ;; until growing by half needs more, so append stays amortized constant.
     (let (list (if (roomy? list (+ n 1)) list
@@ -437,12 +441,23 @@
 (closed (border-of (t val))
   (if (list-says? t WATCHED) (rec go (n 0) (if (integer-get t (list-key n)) (go (+ n 1)) n)) (count-of t)))
 (def (note-in-list (t val) bits) (do (list-made t) (let (l (list-of t)) (store4 l 12 (| (load4 l 12) bits))) 0))
-(closed (watched (t val)) (do (note-in-list t (| BEYOND KEYS-AHEAD WATCHED)) (store4 (list-of t) 8 0) 0))
+(room ANY-NEWINDEX 8)
+(def (newindex-used) (if (not (load8 ANY-NEWINDEX 0)) (do (store8 ANY-NEWINDEX 0 1) (all-turned))))
+(room ANY-SHARED 8)
+(def (shared-used) (if (not (load8 ANY-SHARED 0)) (do (store8 ANY-SHARED 0 1) (all-turned))))
+(room ANY-PROTO-INDEX 8)
+(def (proto-index-used) (if (not (load8 ANY-PROTO-INDEX 0)) (do (store8 ANY-PROTO-INDEX 0 1) (all-turned))))
+(rare (js-proto-watch (m val))
+  (if (numberless? m) (harmless-now m)
+    (or (count-of m) (beyond? (list-of m))) (do (proto-index-used) 0)
+    (note-in-list m HARMLESS)))
+(closed (watched (t val)) (do (newindex-used) (note-in-list t (| BEYOND KEYS-AHEAD WATCHED)) (store4 (list-of t) 8 0) 0))
 ;; A metatable in use gets __newindex.
 (rare (newindex-comes (m val))
-  (if (or (asks-collector?) (list-says? m HARMLESS))      ; where the collector is asked for something none is known to be harmless
+  (do (newindex-used)
+    (if (or (asks-collector?) (list-says? m HARMLESS))      ; where the collector is asked for something none is known to be harmless
     (do (list-made m) (let (l (list-of m)) (store4 l 12 (& (load4 l 12) (^ HARMLESS -1))))
-        (collect 0) (watched-in m (load8 HEAP 56) (load8 HEAP 64)) (watched-in m (load8 HEAP 72) (load8 HEAP 80)))))
+        (collect 0) (watched-in m (load8 HEAP 56) (load8 HEAP 64)) (watched-in m (load8 HEAP 72) (load8 HEAP 80))))))
 (closed (watched-in (m val) p end)
   (if (< p end)
     (do (let (t (val p)) (if (and (= (raw-kind t) K-TABLE) (= (meta-of t) m) (not (list-says? t WATCHED))) (watched t)))
@@ -484,7 +499,7 @@
 (closed (map-add (t val) (k val) (v val))
   (let (l (layout-of t) n (keys-count l))
     (if (= n (block-room (keys-of l))) (do (map-again t) (if (u< (list-index k) (room-in-list (list-of t))) (do (at-set (list-of t) (+ (list-index k) 1) v) 0) (map-add t k v)))
-      (do (if (int? k) (goes-beyond t (>= (list-index k) 0)) (kept-from t)) (if (not (listed-too? l)) (slots-for t (+ n 1))) (store4 l 8 (+ n 1)) (key-put l n k) (nth-slot-set t n v) 0))))
+      (do (if (int? k) (do (proto-grows (list-of t)) (goes-beyond t (>= (list-index k) 0))) (kept-from t)) (if (not (listed-too? l)) (slots-for t (+ n 1))) (store4 l 8 (+ n 1)) (key-put l n k) (nth-slot-set t n v) 0))))
 ;; Reserve space in a map, keeping only keys that have a value and those before the last name that stands at its home: others count on that.
 (def (key-home? (k val) p) (and (str? k) (= (home-of k) p)))
 ;; Count past holes without scanning more list cells than the map could justify on its own.

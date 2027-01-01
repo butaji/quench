@@ -38,6 +38,18 @@ class LinuxGateCompleteness(unittest.TestCase):
         self.assertIn("quickjs", rows[0][10])
         self.assertIn("bun-no-jit", rows[0][10])
 
+    def test_lua_default_uses_only_the_matched_luajit_reference(self):
+        path = self.log(
+            "sample-default ref1 /tmp/lua-5.5.1 start-ns=1 limit=0.1 "
+            "run-ns=1 limit=0.1 rss-bytes=1 limit=0.1\n"
+            "sample-default ref2 /tmp/luajit start-ns=1 limit=2 "
+            "run-ns=1 limit=2 rss-bytes=1 limit=2\n"
+        )
+        rows = gates.rows_from_log(path, "lua", "sample", "default", "base")
+        self.assertTrue(all("ref-lines=2" in row[10] for row in rows))
+        self.assertTrue(all("limiter=luajit" in row[10] for row in rows))
+        self.assertTrue(all("missing_ref=" not in row[10] for row in rows))
+
     def test_one_verified_native_variant_satisfies_aot(self):
         path = self.log(
             "sample-js-aot ref1 /tmp/awfy-static-current "

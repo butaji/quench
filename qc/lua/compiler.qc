@@ -69,6 +69,8 @@
     (if JS (products-told f sets))
     (if ext (entry-slots f loop-row ext (load8 (nth sets loop-row) 0)))
     (let (live (load8 (entry-set f sets) 0)) (store8 OWN-AT 0 mark) live)))
+;; Only the program's own functions: the rows of the interpreter stay as qx wrote them, and `written` in mix reads there what qx has worked out.
+(def (program-sited n) (if (>= n (load8 FIRST-LUA 0)) (sited-rows (fn n) 0 0)))
 (def F-OSR 40)
 (def F-HOLDS 41)           ; v is what register BASE holds where a running loop is entered
 ;; What a running loop is compiled for: its row, for each live register its number and form, the functions that its closure
@@ -124,22 +126,25 @@
 ;; What the shapes say of v, which slot p of a table of layout l holds; where nil is among them only once v is known to be another: PAST is 8 then.
 (closed (typed-slot v l p past)
   (let (ty (if (or (not l) (own? (val l)) (= p 0) (> p SHAPED)) ANY-SHAPE (& (slot-type (val l) p) (^ past -1))))
-    (if (or (= ty 1) (= ty 2) (= ty 4))
+    (if (or (= ty 1) (= ty 2) (= ty 3) (= ty 4) (= ty 10) (= ty 12))
       (do (sealed! (val l))
-          (if (= ty 1) (being! v (of-form num-val)) (= ty 2) (do (narrow v AT-HAND -1) v) (do (narrow v 1 BELOW-TAG) (being! v K-TABLE))))
+          (if (= ty 1) (being! v (of-form num-val))
+            (= ty 3) (being! v SOME-FORM)
+            (or (= ty 2) (= ty 10)) (do (narrow v AT-HAND (if (= ty 2) -1 0)) v)
+            (do (narrow v (if (= ty 4) 1 0) BELOW-TAG) (being! v K-TABLE))))
       -1)))
 ;; VERSIONS BY NUMBER (lua/facts.qc) of functions that have code of their own. One has the rows of its function and is made right behind the code that asks for it.
 ;; What is known of the function's other arguments changes only when its code is made again: then new versions are made too.
 (room FREE-NUMBERED 16)      ; numbers for functions to come, from and to: mixing gives back all that it takes itself
 (room ASKED-NUMBERED 8)      ; the first of them that has no code yet
 ;; NEAR THE END. A function that calls itself spends nearly all its time a few calls before the end, which a comparison with a constant decides. There a
-;; version for the number holds all calls that are still to come.
-(def (near-limit) (if (and (load8 WITNESS 0) (= (most-bound) HIGHEST)) 4 2))
+;; version for the number holds all calls that are still to come. The rounds of a loop multiply them: who may walk only so much begins nearer to the end.
+(def (near-limit n) (if (and (< (most-bound) HIGHEST) (some-row (fn n) 0 loop-row?)) 2 4))
 ;; The argument that says when function n comes to its end, or 0.
 (rare (ends-by n) (rec go (k 1) (if (= k 7) 0 (ends-with? n k) k (go (+ k 1)))))
 ;; The number from which on a call of n with x as argument k is as good as over, if x gets nearer to it from round to round, else 0.
 (def (near-end n k x)
-  (let (step (steps-by x) way (if (< step 0) -1 1)) (const (if (= step 0) 0 (- (end-of-steps n k way) (* way (near-limit)))) VAL)))
+  (let (step (steps-by x) way (if (< step 0) -1 1)) (const (if (= step 0) 0 (- (end-of-steps n k way) (* way (near-limit n)))) VAL)))
 (def (abs-of n) (max n (- 0 n)))
 (def (ends-with? n k) (and (< k (fn-params (fn n))) (parameter-only? n k) (calls-itself? n) (let (at (decided-at n k)) (and at (short-end? (fn n) at)))))
 ;; The versions are made once it came near its end so often that they pay for their making; till then its code counts that.
@@ -254,13 +259,13 @@
             (const (if (fits-arg? base target i) 1 (or (goes-live? target) (and (alias-of target) (> (fn-count (fn target)) (most-bound)))) (self-guard target i) 0) INT))))
     (= what F-NUMBERED)
       (let (n (>> (lo v) 3) k (& (lo v) 7))
-        (const (if (and (ends-with? n k) (ripe? n) (known base) (not (formed base)) (<= (abs-of (- (lo base) (int (decided-constant n k)))) (near-limit))) (number-version n (+ (<< (lo base) 3) k)) 0) INT))
+        (const (if (and (ends-with? n k) (ripe? n) (known base) (not (formed base)) (<= (abs-of (- (lo base) (int (decided-constant n k)))) (near-limit n))) (number-version n (+ (<< (lo base) 3) k)) 0) INT))
     ;; The argument that says when function v comes to its end, if it calls itself.
     (= what F-ENDS-WITH) (const (if (alias-of (lo v)) (ends-by (lo v)) 0) INT)
     ;; The number from which on a call of itself is as good as over, if this argument gets nearer to it from round to round.
     (= what F-NEAR-END)
       (let (n (>> (lo v) 3) k (& (lo v) 7) near (if (= (decided-by n) 128) (const 0 VAL) (near-end n k base)) way (if (< (steps-by base) 0) -1 1))
-        (do (if (!= (lo near) 0) (rec go (i (near-limit)) (if (and (> i 0) (ripe? n)) (do (number-version n (+ (<< (+ (lo near) (* i way)) 3) k)) (go (- i 1))))))
+        (do (if (!= (lo near) 0) (rec go (i (near-limit n)) (if (and (> i 0) (ripe? n)) (do (number-version n (+ (<< (+ (lo near) (* i way)) 3) k)) (go (- i 1))))))
             near))
     (= what F-META)
       (let (m (recall (base-of base) (+ (added-of base) 24) 39)
@@ -275,8 +280,8 @@
         (let (n (load2 (+ OSR-NOW OSR-HELD (* 2 (lo base))) 0)) (if n (do (narrow v 1 BELOW-TAG) (being! v (| K-FN (<< n 8)))) -1)))
     (= what F-ROUND) (const 0 INT)
     (= what F-ASKED) (const (asks-collector?) INT)
-    (= what F-HAS-INDEX) (const 2 INT)
-    (= what F-SHARED) (const 1 INT)
+    (= what F-HAS-INDEX) (const (if (and JS (= (load8 ANY-PROTO-INDEX 0) 0) (or (range v AT-HAND -1) (and (formed v) (= (made-b v) int-word)))) 0 2) INT)
+    (= what F-SHARED) (const (load8 ANY-SHARED 0) INT)
     (= what F-PLAIN) (const (known-num? v) INT)
     (= what F-FRACTION) (const (or (fraction-now? v) (fraction-now? base)) INT)
     (= what F-EXACT) (const (exact-float-key? v) INT)
@@ -285,6 +290,7 @@
     (= what F-BOOL) (const (if (range v TRUE FALSE) 1 0) INT)
     (= what F-CALLEE)
       (if (= (lo base) 3) (const (and (not JS) (known v) (= (lo v) lib-find)) INT)
+        (= (lo base) 7) (const (>= (>> (being v) 8) (load8 FIRST-LUA 0)) INT)
         (case (lo base) (0 1 4 5) (let (at (load8 (equal-place CALLEE-OF v (lo base)) 0)) (if at (const (lo (- at 1)) INT) -1)) -1))
     (= what F-UNWRITTEN) (const (unwritten? v) INT)
     (= what F-GIVES)
@@ -294,7 +300,13 @@
         v)
     (= what F-ONE) (const (!= (load8 (equal-place F-ONE v 0) 0) 0) INT)
     (= what F-USUAL) (const (and (usual? (pointer (lo v))) (= (& (load1 (pointer (lo v)) 20) NIL-MET) 0)) INT)
-    (= what F-ALL-KINDS) (const (and JS (known v) (site-turns (pointer (lo v))) (all-kinds? (pointer (lo v)) 1)) INT)
+    (= what F-ALL-KINDS)
+      (const (if (and JS (known v) (site-turns (pointer (lo v))))
+               (let (s (following-site (pointer (lo v))))
+                 (if (not s) 0 (!= (load8 s 8) NOTHING-MET) 2 (all-kinds? (pointer (lo v)) 1)))
+               0) INT)
+    (= what F-OUTSIDE) (const (and (not JS) (known v) (!= (lo v) 0) (!= (& (load8 (pointer (lo v)) 8) OUTSIDE) 0)) INT)
+    (= what F-NO-NEWINDEX) (const (and (not JS) (= (load8 ANY-NEWINDEX 0) 0)) INT)
     (= what F-TURN) (const (+ (load8 TURN 0) 1) INT)
     (= what F-CLASSED) (const 1 INT)
     (= what F-PART) (part-of v base)
@@ -307,14 +319,14 @@
     (and (> what 255) (= (& what 7) 4))
       (let (cell (load8 (pointer what) 28) f (if cell (loadv cell 0) (val 0)))
         (if (= (raw-kind f) K-FN)
-          (do (if (>= (number-of f) (load8 FIRST-LUA 0)) (sited-rows (fn (number-of f)) 0 0))
+          (do (program-sited (number-of f))
               (runs-one v cell))
           -1))
     ;; a slot that keeps its function
     (and (> what 255) (= (& what 7) 6))
       (let (site (pointer (- what 6)) seen (load2 site 22) l (site-layout site))
         (if (and l (> seen 0) (< seen 0xffff) (fixed? (val l) (site-place site)))
-          (do (sited-rows (fn seen) 0 0) (narrow v 1 BELOW-TAG) (being! v (| (closure-kind seen) (<< seen 8))))
+          (do (program-sited seen) (narrow v 1 BELOW-TAG) (being! v (| (closure-kind seen) (<< seen 8))))
           (typed-slot v l (site-place site) 0)))
     (and (> what 255) (= (& what 7) 2))
       (let (site (pointer (- what 2)) seen (load2 site 22) l (site-layout site) p (site-place site))
@@ -330,18 +342,18 @@
         (let (off (row-b pc) k (>> (- off 16) 3) uk (if (and (or own (!= only 0)) (< k 4)) (load8 (upvals n k) 0) 0) uv (load8 (upvals n (& k 3)) 8)
               uk (if (or own (= uk 0) (and (!= uk K-TABLE) (!= uk K-VALS) (in-upvalue only off uk uv))) uk 0))
           (if (= uk 1) (if (runs-loop? only) -1 (const uv VAL))
-            (= uk K-FN) (do (if (>= uv (load8 FIRST-LUA 0)) (sited-rows (fn uv) 0 0)) (narrow v 1 BELOW-TAG) (being! v (| K-FN (<< uv 8))))
+            (= uk K-FN) (do (program-sited uv) (narrow v 1 BELOW-TAG) (being! v (| K-FN (<< uv 8))))
             (= uk K-TABLE) (caught-table v uv)
             (= uk K-VALS)
               (if (and (small? (val uv)) (runs-loop? only)) -1
                 (do (narrow v 1 BELOW-TAG) (being! v K-VALS)
                     (if (not (as-at-door?)) v
                       (small? (val uv)) (do (remember v 8 39 (const uv VAL)) v)
-                      (let (t (fresh-register VAL)) (do (put-memory 39 t v 8) (caught-table t uv) (remember v 8 39 t) v)))))
+                      (let (t (fresh-register VAL 1)) (do (put-memory 39 t v 8) (caught-table t uv) (remember v 8 39 t) v)))))
             (and (= (user-globals f) off) (= (load8 ANY-GLOBALS 0) 0)) (do (table-caught v) v)
             -1))))))
 (def (note-callee v k id)
-  (do (sited-rows (fn id) 0 0)
+  (do (program-sited id)
       (note! (equal-place CALLEE-OF v k) (+ 1 (ranged! (made! (register INT) CALLEE-OF v k) id id)))))
 (def (callee-seen? v id i)
   (if (= i 0) 0
@@ -392,6 +404,7 @@
 (def (in-part? p from) (u< (- p (load8 HEAP from)) (- (load8 HEAP (if (= from 96) 0 (+ from 8))) (load8 HEAP from))))
 (def (at-hand-now? p) (and (= (& p 7) 0) (or (u< (- p (load8 FRAME-AT 0)) 512) (in-part? p 56) (in-part? p 96) (in-part? p 72))))
 (def (examples-in at) (do (store8 FRAME-AT 0 at) (store8 EXAMPLES 0 at-hand-now?)))
+(def (compiled-away) (do (compiler-away) (if (> (- (load8 HEAP 8) (load8 HEAP 96)) WHOLE-FROM) (turns-away))))
 (apart (compile-live n at)
   (if at (do (copy8 (+ GIVEN-EXAMPLES 8) at 7) (examples-in (int at))))
   (numbered-room) (store2 (next-version n) 0 0)
@@ -423,7 +436,8 @@
       (if (< b end) (do (link b 0) (go (block-behind b) end))))
     (if (< (publish from (- (code-close) from)) 0) (wrong "cannot publish machine code"))
     ;; Who called the old body without a guard had proven what it asked, and what is asked only gets less.
-    (if body (do (sent-on body (fn-code (fn (alias-of n)))) (if (!= door body) (sent-on door (fn-code (fn n))))))))
+    (if body (do (sent-on body (fn-code (fn (alias-of n)))) (if (!= door body) (sent-on door (fn-code (fn n))))))
+    (compiled-away)))
 (def (came-near n) (let (p (prof n) hits (+ (load4 p NEAR-HITS) 1)) (do (store4 p NEAR-HITS hits) (if (= hits (ripe-at n)) (compile-live n (pointer 0))))))
 ;; Mix follows the frozen list of live registers. Its low two bits tell how to recover each value.
 (closed (entry-slots f loop-row ext live)
@@ -502,7 +516,7 @@
         (if (< b end) (do (link b 0) (go (block-behind b) end))))
       (store8 kept 8 code) (store8 kept 0 (load8 OSR-KEPT 0)) (store8 OSR-KEPT 0 kept)
       (if (< (publish from (- (code-close) from)) 0) (wrong "cannot publish machine code"))
-      code)))
+      (compiled-away) code)))
 ;; A loop within others is made with them, once: its code begins at the head of the outermost one.
 (def (outermost f i) (rec go (k 0) (let (r (row-at (fn-rows f) k)) (if (or (= k i) (and (= (row-op r) O-LOOP) (> (row-place r) i))) k (go (+ k (row-width r)))))))
 ;; What the rows that go back to the head of a loop say from now on.
@@ -513,11 +527,14 @@
         (do (if (and (= (row-op r) O-AGAIN) (= (row-place r) loop-row)) (store2 (step-of f i) 2 look))
             (go (+ i (row-width r))))))))
 ;; The rounds of each loop are its function's own work. If a loop within others pays, the next round of the outermost one goes on in code.
+;; One that was entered a moment ago is short: its function will be entered again, and then is made as a whole. Where an entry notes the fuel, a look leaves
+;; this mark with the calls that are left uncounted: the next look knows by it that nobody has entered since.
+(def LOOK-MARK (<< 1 15))
 (apart (osr-try f look at)
-  (let (now (>= look LOOKS-NOW) loop-row (& look (- LOOKS-NOW 1)) n (number-of-fn f) p (prof n) looks (load1 p 1) comp (compiled? n) outer (outermost f loop-row))
-    (if now (looks-of f loop-row (+ loop-row 1)) (do (store8 FUEL 0 (- 0 LOOP-FUEL)) (scored! n LOOP-FUEL)))
+  (let (now (>= look LOOKS-NOW) loop-row (& look (- LOOKS-NOW 1)) n (number-of-fn f) p (prof n) looks (load1 p 1) comp (compiled? n) outer (outermost f loop-row) looked-now (| LOOK-MARK (uncounted-of p)) entered-at (load2 p 2) runs-long (or now (= entered-at looked-now) (and (= (uncounted-of p) 0) (< entered-at (>> LOOP-FUEL 1)))))
+    (if now (looks-of f loop-row (+ loop-row 1)) (do (store8 FUEL 0 (- 0 LOOP-FUEL)) (store2 p 2 looked-now) (scored! n LOOP-FUEL)))
     ;; Until it has code, the word for its misses counts the looks.
-    (let (pays (and (>= (unspent p) 0) (or comp (not (steps-of f)) (= looks 255) (>= (* looks LOOP-FUEL) (price-of f)))))
+    (let (pays (and (or comp runs-long) (>= (unspent p) 0) (or comp (not (steps-of f)) (= looks 255) (>= (* looks LOOP-FUEL) (price-of f)))))
       (if (and pays (= outer loop-row)) (osr-now f loop-row at)
         (do (if (and pays (steps-of f)) (looks-of f outer (+ outer (+ 1 LOOKS-NOW)))
                 (and (not comp) (< looks 255)) (store1 p 1 (+ looks 1)))
@@ -586,6 +603,7 @@
     ;; Name the scanner in the ordinary reach trace. Its code already has a price there.
     (if (load8 COST-FD 0) (record-cost 7 updated (load8 NEEDED-BLOCKS 0) (load8 COMPACT-COUNT 0) (load8 METHOD-NAMES 0)))
     (aot-const-args)
+    (store8 ROW-MAKER 0 parse-once)
     (rec go (n (load8 FIRST-LUA 0)) (if (< n (made)) (do (store4 (fn n) 44 0) (go (+ n 1)))))   ; the image keeps its own word there
     (finished (text (ahead?)) (load8 (fn 0) 40) app compile-asked gap gap start objects-say)
     (sys 3 (load8 FD 0))
@@ -595,15 +613,24 @@
 (def (no-jit? p) (command? p "--no-jit"))
 (def (lua-file sp at)
   (if (>= at (load8 sp 0)) (usage) (lua-main sp at run-file)))
+(def (empty-file? path)
+  (let (fd (sys 2 path 0 0))
+    (if (< fd 0) 0
+      (let (b (fresh 8) n (sys 0 fd b 1))
+        (sys 3 fd) (= n 0)))))
 (closed (quench args)
-  (let (sp (cost-args args) cmd (if (> (load8 sp 0) 1) (load8 sp 16) (usage)) aot (aot? cmd))
-    (all-parted (not (no-jit? cmd)))
-    ;; They get pages of their own: a write beside our records would bring in what lies around those in the file.
-    (store8 (fn 0) 0 (/ (pages (* FN (made))) FN)) (store8 FIRST-LUA 0 (made))
-    (begun aot)
-    (if (no-jit? cmd) (do (classes-on) (lua-file sp 2))
-      aot
-        (if (= (load8 sp 0) 4)
-          (do (store8 OUTPUT 0 (load8 sp 32)) (lua-file sp 2))
-          (usage))
-      (do (shapes-on) (classes-on) (store8 TURN-HOOK 0 retired) (store8 JIT 0 hot) (store8 COUNTS 0 (step-mark COUNTING)) (store8 CAME-NEAR 0 came-near) (store8 FUEL 0 (- 0 LOOP-FUEL)) (store8 OSR-HOOK 0 osr-try) (store8 LEFT-HOOK 0 left-walk) (lua-file sp 1)))))
+  (let (sp (cost-args args) cmd (if (> (load8 sp 0) 1) (load8 sp 16) (usage)) aot (aot? cmd)
+        nj (no-jit? cmd) path (if aot 0 nj (if (> (load8 sp 0) 2) (load8 sp 24) 0) cmd))
+    (if (and path (not (load8 COST-FD 0)) (empty-file? path)) 0
+      (do
+        ;; Each part is a question to the system. A run of Lua that compiles nothing is far below its goal for memory, and its start is short.
+        (let (compiles (not nj)) (if (or JS compiles) (all-parted compiles)))
+        ;; They get pages of their own: a write beside our records would bring in what lies around those in the file.
+        (if (= PAGE 4096) (store8 (fn 0) 0 (/ (pages (* FN (made))) FN))) (store8 FIRST-LUA 0 (made))
+        (begun aot)
+        (if nj (do (classes-on) (lua-file sp 2))
+          aot
+            (if (= (load8 sp 0) 4)
+              (do (store8 OUTPUT 0 (load8 sp 32)) (lua-file sp 2))
+              (usage))
+          (do (shapes-on) (classes-on) (store8 TURN-HOOK 0 retired) (store8 JIT 0 hot) (store8 COUNTS 0 (step-mark COUNTING)) (store8 CAME-NEAR 0 came-near) (store8 FUEL 0 (- 0 LOOP-FUEL)) (store8 OSR-HOOK 0 osr-try) (store8 LEFT-HOOK 0 left-walk) (lua-file sp 1)))))))

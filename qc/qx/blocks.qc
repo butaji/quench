@@ -24,12 +24,14 @@
 
 ;; Maximum work left by opening a block, in rows.
 (def MOST-OPEN 28)
+(def MOST-ANSWERED 16)     ; one that stayed a call while its questions had no answer: so much may be left of it with them
+(def ROWS-ANSWERED 30)
 (def MOST-PASSED 34)       ; remove a multi-argument call whose input facts are unchanged
 (def MOST-ASKING 80)       ; a question to the language or a call outside loops
 (def MOST-ENTERED 400)     ; a bound function or step
 (def MOST-FOR-NUMBER 20)   ; recursive specialization on a number
-(def MOST-LOOP-ROWS 625)   ; work spent unfolding a known loop
-(def MOST-SPLIT 4000)      ; rows in a general loop before making a guarded copy. At 2000 Mandelbrot takes twice as long.
+(def MOST-LOOP-ROWS 500)   ; work spent unfolding a known loop
+(def MOST-SPLIT 5000)      ; rows in a general loop before making a guarded copy. At 2000 Mandelbrot takes twice as long.
 (def MOST-ROUND 64)        ; a round whose number isn't known; with 80 the largest compile of Queens takes 170 KB more
 (def MOST-ROWS 1024)       ; count every emitted row from the first bound call, including constants and arguments
 
@@ -55,7 +57,7 @@
 ;; A score is entries plus loop rounds. Mix walks about 120 rows for each row of a function, in Lua and JavaScript alike (22 programs measured), and walking
 ;; one costs as much as an entry or a round of a larger function gains, which goes only one way through it. A small one is gone through as a whole: there
 ;; price and gain grow together, and the score is the same for all sizes.
-(def WORTH 8000)
+(def WORTH 2000)
 (def SMALL-BLOCK 40)
 (def WALKED-PER-ROW 120)
 (def LOOP-FUEL 2048)  ; rounds until a running loop is looked at
@@ -98,9 +100,10 @@
       (let (fall (- freed made)) (if (and (>= fall PAGE) (< fall live)) made freed))
       (max (if (< need (>> HALF-SPACE 2)) FIRST-BUDGET (pages (max need INITIAL)))
            (kept-window made)))))
-;; What a collection costs whatever is alive buys room: the more of them there have been, the longer it is to the next, up to WINDOW.
-(def EARNED 512)
-(def (window-of budget collections) (if (<= budget FIRST-BUDGET) budget (max budget (pages (min WINDOW (* EARNED collections))))))
+;; What a collection costs whatever is alive buys room: the more of them there have been, the longer it is to the next, up to MOST: WINDOW, or four times the budget if that is more, and half of WINDOW
+;; as long as no machine code of the program runs, its rows lie unread: the interpreter does twice the work for each object, so a collection weighs half.
+(def EARNED 4096)
+(def (window-of budget collections most) (if (<= budget FIRST-BUDGET) budget (max budget (pages (min most (* EARNED collections))))))
 (def SPACE-UNIT (<< 1 20))
 
 ;; A negative question names one bit. QX assumes an open program can start threads and register closers.

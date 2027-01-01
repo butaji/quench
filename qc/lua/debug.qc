@@ -150,7 +150,7 @@
   (let (co (other-thread? l) own (and co (= (block-of (lua-pick l 0)) (load8 THREAD 0))))
     (if (or (not (telling?)) (< n 0)) (val 0) (level-from (top-of l) (if (or own (not co)) f (val 0)) n))))
 
-(closed (lib-traceback (f val) (l val)) val
+(apart (lib-traceback (f val) (l val)) val
   (let (co (other-thread? l) m (lua-pick l co) n (lua-pick l (+ co 1)) n (if (= n 0) (- 1 co) (need-int (+ co 2) "traceback" n)))
     (if (and (!= m 0) (not (str? m)) (not (number? m))) m
       (let (out (if (= m 0) (text-buffer) (append-all (append-all (text-buffer) (text-of m)) (str-text "\n"))) out (append-all out (str-text "stack traceback:")))
@@ -171,7 +171,7 @@
     (str-join (str-text "\n\t") (str-join at (str-join who (if (and (not c) (= (loadv fr FR-HOW) (int-word BY-TAIL))) (str-text "\n\t(...tail calls...)") (str-text "")))))))
 
 (def (asks-for? (what val) c) (rec go (i 0) (and (< i (str-len what)) (or (= (str-byte what i) c) (go (+ i 1))))))
-(closed (lib-getinfo (f val) (l val)) val
+(apart (lib-getinfo (f val) (l val)) val
   (let (co (other-thread? l) x (lua-pick l co) what (lua-pick l (+ co 1)) what (if (= what 0) (str-text "flnSrutL") (need-text (+ co 2) "getinfo" what))
         bad (or (asks-for? what '>') (rec go (i 0) (and (< i (str-len what)) (or (not (asks-for? (str-text "SlnrutLf") (str-byte what i))) (go (+ i 1))))))
         v (if (lua-function? x) (val 0) (level-given f l (need-int (+ co 1) "getinfo" x))) g (if (lua-function? x) x (= v 0) v (level-function v)))
@@ -207,17 +207,17 @@
 (def (hold! (f val) at (v val)) (if (cell-in f at) (store8 (loadv f at) 8 v) (store8 f at v)))
 (def (held-name (f val) i) val (let (d (about-of f)) (if (= d 0) (str-text "") (about-at d D-UPS i))))
 ;; Which variable it is: the cell that all share who hold it. Only the _ENV of the whole text has none.
-(closed (lib-upvalueid (f val) (g val) (n val)) val
+(apart (lib-upvalueid (f val) (g val) (n val)) val
   (let (i (need-int 2 "upvalueid" n) at (held-at (need-function 1 "upvalueid" g) i)) (if (not at) (val 0) (cell-in g at) (loadv g at) (telling?) (told-about (int-word 1)) g)))
 (rare (need-held i name (f val) n) (let (at (held-at (need-function i name f) n)) (if at at (int (wrong-argument (+ i 1) name (str-text "invalid upvalue index"))))))
 (def (need-function i name (f val)) val (if (lua-function? f) f (bad-argument i name f "function")))
-(closed (lib-upvaluejoin (f val) (g val) (n val) (h val) (m val)) val
+(apart (lib-upvaluejoin (f val) (g val) (n val) (h val) (m val)) val
   (let (i (need-int 2 "upvaluejoin" n) k (need-int 4 "upvaluejoin" m) at (need-held 1 "upvaluejoin" g i) from (need-held 3 "upvaluejoin" h k))
     (if (= (about-of g) 0) (wrong-argument 1 "upvaluejoin" (str-text "Lua function expected")) (= (about-of h) 0) (wrong-argument 3 "upvaluejoin" (str-text "Lua function expected"))
       (do (store8 g at (loadv h from)) (lua-nothing)))))
-(closed (lib-getupvalue (f val) (g val) (n val)) val
+(apart (lib-getupvalue (f val) (g val) (n val)) val
   (let (i (need-int 2 "getupvalue" n) at (held-at (need-function 1 "getupvalue" g) i)) (if at (list-2 (held-name g i) (held-value g at)) (lua-nothing))))
-(closed (lib-setupvalue (f val) (l val)) val
+(apart (lib-setupvalue (f val) (l val)) val
   (let (g (lua-pick l 0) i (need-int 2 "setupvalue" (lua-pick l 1)) v (has-given l 2 "setupvalue") at (held-at (need-function 1 "setupvalue" g) i))
     (if (not at) (lua-nothing) (do (hold! g at v) (held-name g i)))))
 
@@ -248,28 +248,28 @@
 (def (level-asked name (f val) (l val)) val
   (let (co (other-thread? l) n (need-int (+ co 1) name (lua-pick l co)) v (level-given f l n))
     (if (= v 0) (wrong-argument (+ co 1) name (str-text "level out of range")) (and (= (level-frame v) 0) (not co)) (list-2 (told-word T-FRAME) (int-word 1)) v)))
-(closed (lib-getlocal (f val) (l val)) val
+(apart (lib-getlocal (f val) (l val)) val
   (let (co (other-thread? l) x (lua-pick l co) n (need-int (+ co 2) "getlocal" (lua-pick l (+ co 1))))
     (if (lua-function? x) (let (d (about-of x) s (if (or (= d 0) (> n (about-count d D-PARAMS)) (= (about-at d D-LINES 1) (int-word -1))) 0 (local-slot d (val 0) n))) (if s (slot-name d s) (val 0)))
       (let (w (local-place (level-asked "getlocal" f l) n)) (if (= w 0) w (list-2 (list-at w 2) (loadv (list-at w 0) (int-of (list-at w 1)))))))))
-(closed (lib-setlocal (f val) (l val)) val
+(apart (lib-setlocal (f val) (l val)) val
   (let (co (other-thread? l) v (level-asked "setlocal" f l) n (need-int (+ co 2) "setlocal" (lua-pick l (+ co 1))) x (has-given l (+ co 2) "setlocal") w (local-place v n))
     (if (= w 0) w (do (store8 (list-at w 0) (int-of (list-at w 1)) x) (list-at w 2)))))
 
 ;; What is told of thread CO, who asks for his own or for that of another.
 (def (told-for (l val)) val (if (other-thread? l) (if (= (block-of (lua-pick l 0)) (load8 THREAD 0)) (loadv ROOTS R-TOLD) (loadv (lua-pick l 0) T-TOLD)) (loadv ROOTS R-TOLD)))
 (def (thread-of (l val)) val (if (other-thread? l) (lua-pick l 0) (this-thread)))
-(closed (lib-sethook (f val) (l val)) val
+(apart (lib-sethook (f val) (l val)) val
   (let (co (other-thread? l) h (lua-pick l co) mask (lua-pick l (+ co 1)) n (lua-pick l (+ co 2)) n (if (= n 0) 0 (need-int (+ co 3) "sethook" n)))
     (if (not (telling?)) (lua-nothing)
       (let (m (if (= mask 0) (str-text "") (need-text (+ co 2) "sethook" mask)) bits (if (= h 0) 0 (| (* ON-CALL (asks-for? m 'c')) (* ON-RETURN (asks-for? m 'r')) (* ON-LINE (asks-for? m 'l')) (* ON-COUNT (> n 0)))) to (told-for l))
         (do (raw-set (hooks) (thread-of l) (if bits h (val 0))) (store8 to (if (= (loadv to T-ASIDE) 0) T-MASK T-ASIDE) (int-word bits)) (store8 to T-COUNT (int-word n)) (store8 to T-SINCE (int-word 0)) (lua-nothing))))))
-(closed (lib-gethook (f val) (l val)) val
+(apart (lib-gethook (f val) (l val)) val
   (let (h (if (telling?) (raw-get (hooks) (thread-of l)) (val 0)))
     (if (= h 0) h
       (let (m (hook-mask l)) (list-3 h (str-join (str-text (if (& m ON-CALL) "c" "")) (str-join (str-text (if (& m ON-RETURN) "r" "")) (str-text (if (& m ON-LINE) "l" "")))) (loadv (told-for l) T-COUNT))))))
 (def (hook-mask (l val)) (let (to (told-for l) m (loadv to T-ASIDE)) (int-of (if (= m 0) (loadv to T-MASK) m))))
-(closed (lib-getregistry (f val)) val (if (telling?) (registry) (new-table)))
+(apart (lib-getregistry (f val)) val (if (telling?) (registry) (new-table)))
 ;; No object of this library has room for values of its own.
-(closed (lib-getuservalue (f val)) val (val 0))
-(closed (lib-setuservalue (f val) (u val)) val (if (file? u) (val 0) (bad-argument 1 "setuservalue" u "userdata")))
+(apart (lib-getuservalue (f val)) val (val 0))
+(apart (lib-setuservalue (f val) (u val)) val (if (file? u) (val 0) (bad-argument 1 "setuservalue" u "userdata")))

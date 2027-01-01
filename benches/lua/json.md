@@ -11,14 +11,16 @@ Reads a text of JSON into objects.
 
 ## Numbers
 
+Current Linux gate cost ratios are in [the Lua section of RICE](../RICE.md#lua-per-workload-gate-cost-ratios). The table below is historical.
+
 <!-- numbers -->
 System: linux-x86_64. A goal that is met has a +.
 
 | Mode | Against | Time, ms | Speed, goal 2.0x | Start, goal 0.75x | Memory, KB | goal 0.75x |
 | --- | --- | --- | --- | --- | --- | --- |
-| no-jit | Lua 5.5.1, LuaJIT without JIT | 283.2 / 595.2 | 2.10 + | 0.47 + | 3180 / 5844 | 0.54 + |
-| default | LuaJIT | 102.1 / 243.5 | 2.38 + | 0.48 + | 4996 / 9692 | 0.52 + |
-| aot | C++ -O3 | 16.7 / 41.4 | 2.48 + | 0.21 + | 1176 / 4124 | 0.29 + |
+| no-jit | Lua 5.5.1, LuaJIT without JIT | 273.4 / 611.9 | 2.24 + | 0.47 + | 2680 / 5648 | 0.47 + |
+| default | Lua 5.5.1, LuaJIT | 116.6 / 273.3 | 2.34 + | 0.71 + | 4140 / 5768 | 0.72 + |
+| aot | C++ -O3 | 14.9 / 40.7 | 2.73 + | 0.19 + | 1244 / 4104 | 0.30 + |
 
 | Primitive, ns per step | C | aot | default | no-jit | LuaJIT | aot / C |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -30,6 +32,7 @@ System: linux-x86_64. A goal that is met has a +.
 | Mode | Difference | State |
 | --- | --- | --- |
 | aot | A character read and compared takes 3.7x of C | open, all goals met |
+| no-jit | `x == 'a'` went through the whole of == (numbers, NaN, text, `__eq`), 2.8 million times a run. The parser now says when the literal is equal to nothing but itself (a text of one character, nil, a truth value, on either side), and the row only compares two words | done: 297.7M to 268.5M instructions, 298.8 to about 272 ms; finished program 2.7 % fewer instructions |
 
 
 ## Source and QC evidence

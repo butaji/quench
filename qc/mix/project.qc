@@ -3,6 +3,11 @@
 (use "print/print.qc")
 (use "mix/lanes.qc")
 
+;; P3: bind mix to itself; project-with applies the resulting generator to any interpreter and program.
+(def (generator) (let (m (fn mix)) (mix m (int m))))
+(def (project-with gen interpreter program) (apply-one (apply-one gen (int interpreter)) program))
+(def (project interpreter program) (project-with (generator) interpreter program))
+
 ;; Only the machine code outlives the temporary functions.
 (def (compile interpreter program)
   (let (mark (made)) (store8 WILL-OPEN 0 1) (printed (mix interpreter (int program)) program mark)))
@@ -29,6 +34,7 @@
     (if (and program (= (fact-uses (fn-facts (fn open))) 0)) (user-note program SELFLESS))
     (if (and program (not (gets-code? program))) (unread-unpassed (fn open) (/ (- program (functions)) FN)))
     (if (> LANES 1) (laned (fn open)))
+    (compiler-away)   ; what mixes isn't needed while this is printed
     (print-code open program)
     (if (> LANES 1) (store8 LANED 8 0))
     (let (code (fn-code (fn open)))
@@ -50,7 +56,7 @@
   (clear-bytes (fn mark) (- (fn (made)) (fn mark)))
   (store8 (fn 0) 0 mark))
 
-(def (invoke pc at g n live) val
+(def (invoke (pc place) at g n live) val
   (let (p (+ pc ROW) x (nth-arg at (row-d p) 0 n) y (nth-arg at (row-a p) 1 n) z (nth-arg at (row-b p) 2 n))
     (if (<= n 3) (if (and live (remembers? g)) (called-at pc g x y z (val 0) (val 0) (val 0)) (val (call g x y z)))
       (let (p (+ p ROW) u (nth-arg at (row-d p) 3 n) v (nth-arg at (row-a p) 4 n) w (nth-arg at (row-b p) 5 n))

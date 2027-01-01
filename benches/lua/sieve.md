@@ -10,14 +10,16 @@ Finds the primes up to 5,000.
 
 ## Numbers
 
+Current Linux gate cost ratios are in [the Lua section of RICE](../RICE.md#lua-per-workload-gate-cost-ratios). The table below is historical.
+
 <!-- numbers -->
 System: linux-x86_64. A goal that is met has a +.
 
 | Mode | Against | Time, ms | Speed, goal 2.0x | Start, goal 0.75x | Memory, KB | goal 0.75x |
 | --- | --- | --- | --- | --- | --- | --- |
-| no-jit | Lua 5.5.1, LuaJIT without JIT | 214.5 / 560.0 | 2.61 + | 0.41 + | 1176 / 2488 | 0.47 + |
-| default | LuaJIT | 39.9 / 97.4 | 2.44 + | 0.41 + | 2028 / 4304 | 0.47 + |
-| aot | C++ -O3 | 19.6 / 24.3 | 1.24 - | 0.26 + | 1240 / 3868 | 0.32 + |
+| no-jit | Lua 5.5.1, LuaJIT without JIT | 211.4 / 569.0 | 2.69 + | 0.47 + | 1244 / 2464 | 0.50 + |
+| default | Lua 5.5.1, LuaJIT | 42.1 / 107.7 | 2.56 + | 0.56 + | 1636 / 2464 | 0.66 + |
+| aot | C++ -O3 | 16.0 / 24.6 | 1.54 - | 0.21 + | 1244 / 3848 | 0.32 + |
 
 | Primitive, ns per step | C | aot | default | no-jit | LuaJIT | aot / C |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -29,7 +31,9 @@ System: linux-x86_64. A goal that is met has a +.
 | Mode | Difference | State |
 | --- | --- | --- |
 | aot | The primitive fills its list from index 2 on and takes 2.5x of C. The program fills from 1 and is as fast as C | open: a list may begin at 2 |
-| aot | As fast as C, so 2x of C++ needs fewer marks than C++ makes, or a cheaper one: bits in place of bytes, or marking from i * i on when that is proven to be the same | open |
+| aot | Each mark waited for the one before it and asked if it was the last | done: four marks at once with one question (`four-at-once`, qc/print/laid.qc), 18.7 to 15.6 ms |
+| aot | The hot loops lie in the text of the ways that call something, whose loops were placed by luck: 15 or 19 ms for the same instructions | done: loops there count too if one line of 64 bytes can hold them (`all-notes`, qc/print/print.qc) |
+| aot | Best hand-written C on the same machine, same work: four marks at once 14 ms, and the next prime found eight flags at a time 13 ms, against 23.5 ms of C++. So about 1.8x is what this algorithm allows, 2.0x would need 11.7 ms | evidence; what is left is mostly wrongly guessed ends of short loops |
 
 
 ## Source and QC evidence

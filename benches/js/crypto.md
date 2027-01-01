@@ -13,6 +13,8 @@ Encrypts and decrypts a text with RSA: long numbers of 28 bits a digit.
 
 ## Numbers
 
+Current Linux gate cost ratios are in [the JavaScript section of RICE](../RICE.md#javascript-per-workload-gate-cost-ratios). The table below is historical.
+
 <!-- numbers -->
 System: linux-x86_64. A goal that is met has a +.
 

@@ -1,0 +1,5 @@
+Pinned source commit: c41b778c406c8bae1e34de1bbd68f49bbe98f96a.
+Exact Quench image copied from /workspace/quench/target/quench before measuring; SHA-256 9fa540c03442ed11d05581b057affbc317f50d8a59eec4c70ad4b52677bf188b, size 3,170,304 bytes. Copied image verified byte-identical with sha256sum.
+AWFY input bundle: target/awfy from the pinned main worktree; bench/awfy/bundle pins 715573ac44d59a449eea593ceb3709fcb6b0cbf1.
+Host and method: Linux x86-64, taskset CPU 1. Each workload/mode was run with bench/awfy/board.py --starts 15 --runs 3 and an independent 58-second timeout.
+References: Lua 5.5.0 at /tmp/quench-runtimes/lua-5.5.0/src/lua; LuaJIT 2.1.1737090214 at /tmp/quench-runtimes/luajit/usr/bin/luajit (-joff for no-jit, JIT enabled for default); verified per-workload C++ at /tmp/quench-runtimes/awfy-cpp-validation-final for AOT. board.py performed output verification.

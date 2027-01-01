@@ -118,7 +118,7 @@
         i (if (or on (and (not (load8 w 40)) (<= n MOST-ARGS))) (emit O-IF 0 (emit-op (if on js-applies js-calls) m f -1) 0) 0)
         this (arg (+ from 2))
         e (if i (do (if on (s-arg (+ from 2) (emit-op js-passed (g F-MANY) this -1))) (js-one-call (+ from 1) (if on 1 (- n 1)) on mark) (emit O-ELSE 0 0 0)) 0)
-        d (do (if e (aim! i e)) (if on (do (s F-FREE (+ this 1)) (s-arg (+ from 2) this) (arg! (emit-op js-arguments (g F-MANY) 0 -1)))) (js-one-call from (+ n on) 0 mark)))
+        d (do (if e (aim! i e)) (if on (do (s F-FREE (+ this 1)) (s-arg (+ from 2) this) (arg! (emit-op js-arguments (g F-MANY) (g F-MANY) -1)))) (js-one-call from (+ n on) 0 mark)))
     (if e (aim! e (emit O-END 0 0 0)))
     (s ARG-TOP from) (record-over w) (seen X-VALUE d 0)))
 (def (s-arg i r) (store2 (arg-at i) 0 r))
@@ -156,9 +156,10 @@
   (let (n (- (list-count l) 1))
     (if (int? k) (if (u< (int-of k) n) (list-at l (+ (int-of k) 1)) (val 0))
       (= k (js-length)) (int-word (max n 0))
-      (let (w (key-of k)) (if (int? w) (js-given l w) (number? w) (val 0) (field-get (js-arguments l) w))))))
+      (let (w (key-of k)) (if (int? w) (js-given l w) (number? w) (val 0) (field-get (js-arguments l l) w))))))
 ;; The same values for another `this`.
-(closed (js-passed (l val) (this val)) val (if (= (lua-first l) this) l (list-with (list-1 this) (lua-rest l 1))))
+(def (js-passed (l val) (this val)) val (if (= (lua-first l) this) l (js-passed-on l this)))
+(rare (js-passed-on (l val) (this val)) val (list-with (list-1 this) (lua-rest l 1)))
 (closed (js-call (f val) (l val)) val
   (lua-call-list (lua-first l) (lua-rest l 1)))
 (closed (js-apply (f val) (l val)) val
@@ -166,8 +167,9 @@
         a (list-put (if (> n MOST-VALUES) (fails "too many arguments") (fresh-list (+ n 1))) 0 (lua-pick l 1)))
     (rec go (i 0) (if (< i n) (do (list-put a (+ i 1) (lua-index args (int-word i))) (go (+ i 1)))))
     (lua-call-list (lua-first l) a)))
-(closed (js-arguments (l val)) val
-  (let (n (max 0 (- (list-count l) 1)) t (js-instance (loadv ROOTS R-OBJECT-PROTO) (val n)))
+;; T: the table that gets them; the list itself stands for a new one.
+(closed (js-arguments (t val) (l val)) val
+  (let (n (max 0 (- (list-count l) 1)) t (if (table? t) t (new-table)))
     (rec go (i 0) (if (< i n) (do (raw-set t (int-word i) (list-at l (+ i 1))) (go (+ i 1)))))
     (js-sized t n)))
 ;; What a call gives its function as `this`: the object whose field it is.
@@ -237,8 +239,7 @@
     (js-cuts kind a b r)
     (if (and (= sign '=') (= kind X-INDEX)) (let (b (if (< b 0) b (uncopied b))) (assign-to kind (uncopied a) b r)) (assign-to kind a b r))
     (seen X-VALUE (if (= kind X-VALUE) a r) 0)))
-(def (js-typeof (x val)) val
-  (if (= x 0) (str-text "undefined") (table? x) (str-text "object") (type-name x)))
+(def (js-typeof (x val)) val (type-name x))
 ;; A record: what is asked, whether an arm was found, the loop, and the one around it.
 (closed (switch-begins x)
   (let (w (record 32))
@@ -298,7 +299,7 @@
 (def (js-plain-const? (v val)) (or (= v 0) (= (tag-of v) T-BOOL) (small? v) (float? v)))
 (closed (js-share-array p0 n) val
   (let (arr (room-for K-ARRAY PLAIN (+ 16 (<< n 3)) 0))
-    (do (store4 arr 8 n) (store4 arr 12 SHARED)
+    (do (shared-used) (store4 arr 8 n) (store4 arr 12 SHARED)
         (rec fill (i 0) (if (< i n) (do (at-set arr (+ i 1) (loadv (+ p0 (<< i 4)) 0)) (fill (+ i 1)))))
         (val (| (int arr) (<< T-MANY TAG))))))
 ;; A record: its register, its count and layout in the pool, what was free, where the rows and the pool of its items begin, whether all are plain constants,
@@ -337,13 +338,18 @@
 ;; Whole numbers stay whole where the product is exact. Nought times what is below nought is -0, which only a float can be: SIGNED,
 ;; if somebody asks for that.
 (def (js-times signed a b) val
-  (if (u< (| (+ a HALF-WORD) (+ b HALF-WORD)) (* 2 HALF-WORD))
+  (if (and (u< (+ a HALF-WORD) (+ (* 2 HALF-WORD) 1)) (u< (+ b HALF-WORD) (+ (* 2 HALF-WORD) 1)))
     (let (r (* a b))
       (if (and (small? (int-word r)) (or (not signed) (!= r 0) (>= (| a b) 0))) (int-word r)
         (js-times-float a b)))
     (js-times-float a b)))
 ;; THE SIGN OF NOUGHT is heard by few: not by operations on bits, nor in a sum with what is never -0 itself. A product that nobody asks for it is `js-product`.
 (def (js-product (a val) (b val)) val (times 0 a b))
+;; A non-negative whole number modulo a positive small whole number is always a small whole number in [0, b - 1].
+(rare (js-mod-int-other (a val) (b val)) val (if JS (int-word (trunc (rest-of (as-float a) (as-float b)))) (val 0)))
+(def (js-int-mod (a val) (b val)) val
+  (if (and (ints? a b) (> (int-of b) 0) (>= (int-of a) 0)) (int-word (mod-of (int-of a) (int-of b)))
+    (js-mod-int-other a b)))
 (def (on-bits? op) (case op (lua-band lua-bor lua-bxor lua-shl lua-shr lua-bnot js-ushr) 1 0))
 (def (parts-ways? op) (and (u< (- op O-IF) 7) (!= op O-END)))
 ;; Is register X at row K never -0? Asks the row in front that made it.
@@ -361,7 +367,7 @@
 (def (deaf? f sets k x most)
   (let (r (row-at (fn-rows f) k) op (row-op r))
     (or (on-bits? op)
-      (case op (lua-eq lua-ne js-eq lua-lt lua-le lua-truth lua-not) 1 0)
+      (case op (lua-eq lua-ne lua-same lua-other js-eq lua-lt lua-le lua-truth lua-not) 1 0)
       (and (> most 0)
         (or (and (or (= op lua-add) (= op lua-sub)) (!= (row-a r) (row-b r)) (never-below? f k (if (= (row-a r) x) (row-b r) (row-a r)) most))
             (and (or (= op lua-add) (= op lua-sub) (= op lua-mul) (= op js-product) (= op O-MOVE)) (unsigned-nought? f sets k (- most 1))))))))
@@ -374,19 +380,48 @@
         (if (or (>= k n) (parts-ways? op) (= op O-END)) (rec all (k 0) (or (>= k n) (and (or (not (takes-in? rows k d)) (deaf? f sets k d most)) (all (+ k (row-width (row-at rows k)))))))
           (takes-in? rows k d) (and (deaf? f sets k d most) (or (and (= (made-before rows k) d) (spent sets k d)) (= (row-d r) d) (go (+ k (row-width r)))))
           (or (and (writes op) (= (row-d r) d)) (go (+ k (row-width r)))))))))
+;; A square is never -0: even -0 * -0 is +0.
+(def (const-in-block f r end)
+  (rec go (at (- end ROW))
+    (if (< at (fn-rows f)) 0
+      (let (op (row-op at))
+        (if (or (is-a-branch op) (= op O-END)) 0
+          (and (writes op) (= (row-d at) r)) (if (= op O-CONST) at 0)
+          (go (- at ROW)))))))
+(def (const-int-ge? f at lo)
+  (and at (= (row-op at) O-CONST)
+    (let (c (val (row-constant f (/ (- (int at) (int (fn-rows f))) ROW))))
+      (and (int? c) (>= (int-of c) lo)))))
+(closed (nonneg-int-reg? f x)
+  (and (>= x (fn-params f))
+    (let (rows (fn-rows f) n (fn-count f))
+      (rec go (i 0 depth 0 seen 0)
+        (if (>= i n) seen
+          (let (r (row-at rows i) op (row-op r) next (+ i (row-width r))
+                d2 (if (or (= op O-IF) (= op O-LOOP)) (+ depth 1) (= op O-END) (- depth 1) depth))
+            (if (and (not seen) (takes-in? rows i x)) 0
+              (and (writes op) (= (row-d r) x))
+                (let (ok (or (const-int-ge? f r 0)
+                             (and (= op O-MOVE) (const-int-ge? f (const-in-block f (row-a r) r) 0))
+                             (and seen (= op lua-add)
+                                  (or (and (= (row-a r) x) (const-int-ge? f (const-in-block f (row-b r) r) 0))
+                                      (and (= (row-b r) x) (const-int-ge? f (const-in-block f (row-a r) r) 0))))))
+                  (if (and ok (or seen (= depth 0))) (go next d2 1) 0))
+              (go next d2 seen))))))))
 (def (products-told f sets)
   (let (rows (fn-rows f))
     (rec go (i 0)
       (if (< i (fn-count f))
         (let (r (row-at rows i))
-          (do (if (and (= (row-op r) lua-mul) (unsigned-nought? f sets i 3)) (do (store2 r 0 js-product) (if (steps-of f) (store8 (- rows 8) 0 (steps-of f)))))
+          (do (if (and (= (row-op r) lua-mul) (or (= (row-a r) (row-b r)) (unsigned-nought? f sets i 3))) (do (store2 r 0 js-product) (if (steps-of f) (store8 (- rows 8) 0 (steps-of f)))))
+              (if (and (= (row-op r) lua-mod) (const-int-ge? f (const-in-block f (row-b r) r) 1) (nonneg-int-reg? f (row-a r)))
+                (do (store2 r 0 js-int-mod) (if (steps-of f) (store8 (- rows 8) 0 (steps-of f)))))
               (go (+ i (row-width r)))))))))
 (def (js-i32 x) (>>> (<< x 32) 32))
 (rare (all-white? (s val)) (rec go (i 0) (or (= i (str-len s)) (and (white (str-byte s i)) (go (+ i 1))))))
 (def (js-number (x val)) val
   (let (n (as-number x))
     (if n n (= x TRUE) (int-word 1) (or (= x FALSE) (and (str? x) (all-white? x))) (int-word 0) (num-val (num F-NAN)))))
-(rare (js-float (x val)) num (to-num (js-number x)))
 (rare (js-integer-other (x val))
   (let (n (js-number x)) (if (int? n) (int-of n)
     (let (a (num-of n)) (if (odd-num a) 0 (trunc (rest-of a 4294967296.0)))))))
@@ -398,7 +433,8 @@
   (let (count (& y 31)) (int-word (case k A-SHR (>>> (js-i32 x) count) A-SHL (js-i32 (<< x count)) (js-i32 (bits-op k x y))))))
 (closed (js-bits-other k (a val) (b val)) val (js-bits-of k (js-integer a) (js-integer b)))
 (def (js-bits k (a val) (b val)) val (if (ints? a b) (js-bits-of k (int-of a) (int-of b)) (js-bits-other k a b)))
-(def (js-ushr (a val) (b val)) val (int-word (>> (& (js-integer a) 0xffffffff) (& (js-integer b) 31))))
+(closed (js-ushr-other (a val) (b val)) val (int-word (>> (& (js-integer a) 0xffffffff) (& (js-integer b) 31))))
+(def (js-ushr (a val) (b val)) val (if (ints? a b) (int-word (>> (& (int-of a) 0xffffffff) (& (int-of b) 31))) (js-ushr-other a b)))
 (def (js-prototype) val (loadv ROOTS R-EQ))
 ;; A function's first cell holds its properties, created only on first use.
 (def (empty-home? (f val)) (and (> (size-of f) 16) (= (load8 f 16) 0)))

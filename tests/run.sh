@@ -42,10 +42,11 @@ rebuild() {
 }
 seed="Cargo.toml Cargo.lock src"
 if rebuild target/qx $seed qc/qx qc/mix qc/print qc/core; then
+    rm -f target/qx.0 target/qx.new
     if rebuild target/qx $seed; then
         cargo build --release --quiet
-        # The slow seed leaves mix out; the qx that it writes makes the real one.
-        target/release/seed "qc/$driver" "$driver" target/qx.0 plain
+        # The seed-only entry leaves mix out; QX makes the production compiler.
+        target/release/seed "qc/$driver" "$driver" target/qx.0
     else
         # Rebuild twice so quick edits keep the same addresses as a clean build.
         target/qx "$driver" target/qx.0
@@ -54,9 +55,24 @@ if rebuild target/qx $seed qc/qx qc/mix qc/print qc/core; then
     target/qx.0 "$driver" target/qx.new
     finish target/qx.new qx
     mv target/qx.new target/qx
+    rm -f target/qx-reject.new
+    rm -f target/qx-reject.log
+    if target/qx "$driver" target/qx-reject.new plain >/dev/null 2>target/qx-reject.log; then
+        echo "QX accepted a seed-only argument" >&2
+        exit 1
+    fi
+    grep -F "usage: qx FILE.qc OUT" target/qx-reject.log >/dev/null
+    [ ! -e target/qx-reject.new ]
+    rm -f target/qx-target-reject.log
+    if target/qx --target >/dev/null 2>target/qx-target-reject.log; then
+        echo "QX accepted an incomplete target argument" >&2
+        exit 1
+    fi
+    grep -F "usage: qx --target PLATFORM FILE OUT" target/qx-target-reject.log >/dev/null
     rm -f target/qx-mac-arm64 target/qx-linux-x86-64 target/qx-linux-arm64 target/qx-mac-x86-64
 fi
 if rebuild target/quench target/qx qc; then
+    rm -f target/quench.new target/quench.3
     system_build target/qx --costs target/lua.trace "quench/$host.qc" target/quench.new
     finish target/quench.new quench
     mv target/quench.new target/quench
@@ -125,10 +141,21 @@ rm -f target/xplat-quench-mac-arm64 target/xplat-quench-linux-x86-64 target/xpla
 target/release/seed tests/seed.qc
 # qx made without mix, by itself, and by that one again: the first and the last are the same, byte for byte. (The one in between
 # lies at other addresses, because its maker already lies where it would.)
+rm -f target/qx.2 target/qx.3
 build "$driver" target/qx.2 qx
 system_build target/qx.2 --costs target/qx.trace "$driver" target/qx.3
 finish target/qx.3 qx
 cmp target/qx target/qx.3
+rm -f target/quench.3
+target/qx.3 "quench/$host.qc" target/quench.3
+finish target/quench.3 quench
+cmp target/quench target/quench.3
+# Nothing goes around what qx mixed from the interpreter.
+target/qx --blocks target/ways.trace "quench/$host.qc" target/quench.ways
+python3 tests/one-way.py target/ways.trace
+python3 benches/lacks.py target/ways.trace
+# And nothing of the interpreter stays in a finished program.
+python3 tests/leftover.py target/qx "$host"
 # What the forms of QC mean is the same in machine code.
 build ../tests/seed.qc target/seed-test
 target/seed-test
@@ -184,18 +211,25 @@ reject words 'function, block bytes, limit'
 reject links 'function, relocations, limit'
 reject recursion 'static call escaped specialization'
 reject call 'call outside the bound program'
+reject ztarget 'call outside the function table'
 reject table 'whole-program fact table full'
 reject frame 'dynamic frame in static function'
 reject source 'source address escaped specialization'
 echo "Jones, GPC and projection checks passed"
 ) & jobs="$jobs $!"
-for name in basic blocks linked construct call-effects loose methods owners shared try regexp; do (
+for name in basic blocks given-on linked construct call-effects loose methods owners shared sized try regexp; do (
     expected=$(cat "tests/$name.txt")
     check_output "$name (no JIT)" "$expected" target/quench --no-jit "tests/$name.js"
     check_output "$name (default)" "$expected" target/quench "tests/$name.js"
     target/quench aot "tests/$name.js" "target/$name-js"
     check_output "$name (aot)" "$expected" "target/$name-js"
 ) & jobs="$jobs $!"; done
+# What is compiled while a program runs comes in the later rounds only.
+(
+for said in "richards Richards 1" "deltablue DeltaBlue 1" "crypto Crypto 2" "raytrace RayTrace 1" "earley-boyer EarleyBoyer 2" "regexp RegExp 1" "splay Splay 1" "navier-stokes NavierStokes 1"; do
+    check_output "$said (default, 7 rounds)" "${said#* }" target/quench "bench/v8v7/${said%% *}.js" 7
+done
+) & jobs="$jobs $!"
 (
 target/quench aot tests/args.js target/args-js
 check_output "JS arguments (no JIT)" "2 one" target/quench --no-jit tests/args.js one

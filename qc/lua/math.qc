@@ -2,7 +2,7 @@
 (def (lib-sqrt (f val) (x val)) val
   (num-val (fsqrt (if (float? x) (num-of x) (need-number 1 "sqrt" x)))))
 (def (lib-abs (f val) (x val)) val
-  (if (whole? x) (let (n (int-of x) sign (>>> n 63)) (int-val (^ (+ n sign) sign)))
+  (if (whole? x) (let (n (int-of x)) (if (< n 0) (int-val (- 0 n)) x))
     (num-val (magnitude (if (float? x) (num-of x) (need-number 1 "abs" x))))))
 (def (lib-floor (f val) (x val)) val
   (if (or (int? x) (boxed? x)) x

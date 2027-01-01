@@ -76,7 +76,7 @@
 (closed (raw-get (t val) (k val)) val (let (k (key-of k)) (if (int? k) (integer-get t k) (slot-get (field-slot t k)))))
 (apart (lib-rawget (f val) (t val) (k val)) val (raw-get (need-table 1 "rawget" t) k))
 (apart (lib-rawset (f val) (t val) (k val) (w val)) val
-  (let (k (key-of k) v (at-hand w) t (need-table 1 "rawset" t)) (do (raw-put t k v (if (int? k) 0 (field-slot t k))) t)))
+  (let (k (key-of k) v (at-hand w) t (need-table 1 "rawset" t)) (do (raw-put t k v (if (int? k) 0 (field-slot t k))) (if (and (not JS) (= k (loadv ROOTS R-NEWINDEX))) (newindex-comes t)) t)))
 (apart (lib-getmetatable (f val) (v val)) val (let (m (meta v)) (if (= m 0) m (let (own (under m (name-like "__metatable"))) (if (= own 0) m own)))))
 ;; Of any value, and without asking the metatable whether that may be.
 (apart (lib-own-metatable (f val) (v val)) val (meta v))
@@ -401,7 +401,6 @@
     (store8 ROOTS R-ARG t) (raw-set (loadv ROOTS R-GLOBALS) (argument-name) t)))
 
 (def (fixed-objects from end) (store8 HEAP 72 from) (store8 HEAP 80 end))
-(room FIRST-LUA 8)
 (rooms LIBRARY 24 build-library)   ; the first object behind the texts, the state that a run starts from, its end
 ;; A closed image keeps its objects in place. In an open image they must be
 ;; movable again for the next specialization. Start in the upper half so the
@@ -435,6 +434,14 @@
     (store8 ROOTS R-NAMES (new-layout 0 410 0)) (reserved-start)
     (store8 ROOTS R-OVERFLOW (list-2 (val FALSE) (str-text "stack overflow")))
     (rule-named R-INDEX INDEX-HOME "__index") (rule-named R-NEWINDEX 2 "__newindex") (rule-named R-EQ (if JS 0 3) (if JS "prototype" "__eq")) (rule-named R-LEN (if JS 1 4) (if JS "length" "__len")) (name-of "__metatable")
+    (store8 ROOTS R-TYPE-NIL (name-of (if JS "undefined" "nil")))
+    (store8 ROOTS R-TYPE-BOOL (name-of "boolean"))
+    (store8 ROOTS R-TYPE-NUM (name-of "number"))
+    (store8 ROOTS R-TYPE-STR (name-of "string"))
+    (store8 ROOTS R-TYPE-TABLE (name-of (if JS "object" "table")))
+    (store8 ROOTS R-TYPE-FN (name-of "function"))
+    (store8 ROOTS R-TYPE-USER (name-of "userdata"))
+    (store8 ROOTS R-TYPE-THREAD (name-of "thread"))
     ;; Only the __index transition must keep its identity across the library and
     ;; user tables. Make it first so it owns the empty layout's shared key array.
     (let (empty (loadv ROOTS R-EMPTY) index (layout-with empty (loadv ROOTS R-INDEX)))

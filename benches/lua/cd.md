@@ -8,20 +8,23 @@ Simulated aircraft: finds collisions with a grid of cells and red-black trees.
 | --- | --- | --- |
 | Search in a balanced tree | `RedBlackTree:find_node` | `tree-lookup` |
 | Insert, remove and turn in the tree | `RedBlackTree:put`, `remove` | `tree-update` |
-| Vectors, each a new object | `Vector2D`, `Vector3D` | `vector-alloc` |
+| One-coordinate vector evolution, with only `x` observed | `Vector3D` | `vector-alloc` |
+| Full vector construction, plus, scale and dot | `Vector3D` | `vector-class` |
 | Growing lists | `Vector:append` | `vector-append` |
 | Cells of the grid, looked for in a tree | `CollisionDetector:put_into_map` | `tree-lookup` |
 
 ## Numbers
+
+Current Linux gate cost ratios are in [the Lua section of RICE](../RICE.md#lua-per-workload-gate-cost-ratios). The table below is historical.
 
 <!-- numbers -->
 System: linux-x86_64. A goal that is met has a +.
 
 | Mode | Against | Time, ms | Speed, goal 2.0x | Start, goal 0.75x | Memory, KB | goal 0.75x |
 | --- | --- | --- | --- | --- | --- | --- |
-| no-jit | Lua 5.5.1, LuaJIT without JIT | 612.4 / 1614.6 | 2.64 + | 0.32 + | 3008 / 6748 | 0.45 + |
-| default | LuaJIT | 269.0 / 1273.0 | 4.73 + | 0.45 + | 5164 / 12972 | 0.40 + |
-| aot | C++ -O3 | 36.4 / 41.5 | 1.14 - | 0.19 + | 1240 / 4408 | 0.28 + |
+| no-jit | Lua 5.5.1, LuaJIT without JIT | 658.5 / 1620.9 | 2.46 + | 0.48 + | 3124 / 6616 | 0.47 + |
+| default | Lua 5.5.1, LuaJIT | 248.2 / 1340.9 | 5.40 + | 0.52 + | 4424 / 6620 | 0.67 + |
+| aot | C++ -O3 | 38.4 / 41.8 | 1.09 - | 0.22 + | 1244 / 4392 | 0.28 + |
 
 | Primitive, ns per step | C | aot | default | no-jit | LuaJIT | aot / C |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -31,10 +34,53 @@ System: linux-x86_64. A goal that is met has a +.
 | `vector-append` | 0.55 | 2.05 | 2.78 | 11.46 | 4.89 | 3.7 |
 <!-- end -->
 
+## Vector construction probes
+
+`vector-alloc.lua` is a separate one-coordinate observation: it evolves
+three-field vectors but prints only `x`, so C removes the unobserved `y` and
+`z` work. `vector-class.lua` mirrors the JS `vector-class.js` workload and
+uses the full three-coordinate `Vector3D` with add, scale and dot. Both
+languages use the same `vector-class.c` checksum. At 100,000 rounds, C, Lua,
+and JS each print `13,847,378` for `vector-class`.
+The work guard generator keeps its normal auto-sized 10,000-round Lua case
+(`2,218,277` Quench instructions, `289,570` C instructions, answer
+`1,259,985`); I did not hand-edit that generated row.
+
+The exact c41 baseline `round.py --code` slopes, in instructions per round,
+were:
+
+| Probe | C | Lua AOT | Lua default | Lua no-JIT | JS AOT | JS default | JS no-JIT |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `vector-alloc.lua` | 5.00 | 95.71 | 253.54 | 1357.74 | — | — | — |
+| `vector-class.lua` / `.js` | 15.00 | 123.81 | 306.60 | 1664.09 | 72.71 | 382.45 | 1702.60 |
+
+These are measurements of `c41b778c40`, before upstream `96045a18c7` added
+float folding. They record the baseline for this primitive comparison; the
+newer compiler needs a fresh measurement before using these numbers to judge
+a later optimization.
+
+`round.py --code` shows why the gap remains. The C loop is 15 instructions
+per round: three adds, three multiplies for scaling, three multiplies and two
+adds for the dot product, one sum add, and the loop counter/branch. Lua AOT's
+hot trace has 123.81 instructions per round. Each of the two new vectors per
+round needs a bump-pointer capacity check and object/header/field stores. The
+trace also retains layout and nil checks before reading the vector fields.
+Those object and checked-field operations are absent from the C register loop.
+
+I tested small shared-scope changes to `field-get` / `field-set`, `lua-table`,
+`table-with-both`, `js-linked`, `meta-set`, and `js-settled`. None reduced
+AOT or default instructions on the relevant probe. `lua-table` ahead added
+34 no-JIT instructions to `vector-alloc`, `meta-set` ahead added 12, and
+`js-linked` ahead added 24 no-JIT instructions to JS `vector-class`. I
+reverted these changes. The scope edits did not remove the allocation and
+checked-field work visible in the hot trace.
+
 ## Differences to the best version
 
 | Mode | Difference | State |
 | --- | --- | --- |
+| aot | A fifth of the instructions copied what is alive, about 200 KB, again and again. Who collects often now waits longer, up to four times its budget, and earns that after fewer collections | done: 36.0 to 32.3 ms, peak memory 904 to 1,044 KB |
+| aot | `isInVoxel` takes a quarter of the time: four divides, one after another, by two divisors | open, two or four at once would do |
 | aot | A sum and a product of vectors: 95 instructions against 5 in C, which needs no objects for them. The header of a new object was written through its bare address, so its flags are asked for again (10 instructions). Written as the object: 95 to 83, Storage aot -3.8 % instructions, but CD +3.4 % and DeltaBlue +4 %, since more objects live through each collection (cause open). Known under both names in mix: wrong results with coroutines. Both dropped | open: an object that nobody keeps, the table of the class behind each method |
 | aot, default | A growing list: 34 instructions an element against 10 in C. Growing is written as a seldom way, and it stayed one where the place was known to be the end, so the loop kept its count in memory. Mix now makes it a usual way there: 30 in aot, 42 instead of 65 in default | open: is the list watched, has it room, the count cut to 32 bits, two jumps a round |
 | aot | Insert and remove take 1.7x of C (183 against 111 instructions a step). The largest groups are the nil tests on every node reference, and the colour kept as a pointer to a string that is stored on each change, where C stores one bit | open, read off `round.py --code` |

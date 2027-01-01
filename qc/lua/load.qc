@@ -17,6 +17,7 @@
     (if JS (parse p n) (not (block-on B-TOLD)) (if binary (int (thrown (str-text "bad binary format (truncated chunk)"))) (parse p n))
       binary (parse-dumped p n)
       (do (store8 ASKED-FN 0 0) (store8 STRIPS 0 0) (parse p n)))))
+(def WHOLE-SOURCE (<< 1 16))   ; reading so long a text uses up memory as it comes (on/linux.qc)
 ;; Return the entry number, or what the system says, which is not above zero, if the file could not be read. MODE says what may be in it. Release the mapping even on a syntax error.
 (closed (file-parsed (name val) (mode val))
   (let (fd (sys 2 (+ (int (path-of name)) BYTES) 0 0))
@@ -39,6 +40,7 @@
               (if (< p 0) p
                 (let (source (fresh 24))
                   (store8 source 16 mode)
+                  (if (> n WHOLE-SOURCE) (small-pieces 0))
                   (store8 ROOTS R-CHUNK (str-join (str-text "@") name)) (store8 source 0 p) (store8 source 8 n)
                   (let (r (read-chunk parse-file (val source)))
                     (sys 11 p (+ n 8))

@@ -10,14 +10,16 @@ All orders of six numbers, by swaps and calls of itself.
 
 ## Numbers
 
+Current Linux gate cost ratios are in [the Lua section of RICE](../RICE.md#lua-per-workload-gate-cost-ratios). The table below is historical.
+
 <!-- numbers -->
 System: linux-x86_64. A goal that is met has a +.
 
 | Mode | Against | Time, ms | Speed, goal 2.0x | Start, goal 0.75x | Memory, KB | goal 0.75x |
 | --- | --- | --- | --- | --- | --- | --- |
-| no-jit | Lua 5.5.1, LuaJIT without JIT | 259.9 / 553.8 | 2.13 + | 0.49 + | 1176 / 2356 | 0.50 + |
-| default | LuaJIT | 14.3 / 42.7 | 2.99 + | 0.41 + | 1860 / 2736 | 0.68 + |
-| aot | C++ -O3 | 7.8 / 23.3 | 2.99 + | 0.19 + | 1176 / 3856 | 0.30 + |
+| no-jit | Lua 5.5.1, LuaJIT without JIT | 270.7 / 583.9 | 2.16 + | 0.39 + | 1244 / 2312 | 0.54 + |
+| default | Lua 5.5.1, LuaJIT | 15.5 / 38.8 | 2.50 + | 0.72 + | 1736 / 2340 | 0.74 + |
+| aot | C++ -O3 | 6.5 / 22.5 | 3.46 + | 0.20 + | 1244 / 3840 | 0.32 + |
 
 | Primitive, ns per step | C | aot | default | no-jit | LuaJIT | aot / C |
 | --- | --- | --- | --- | --- | --- | --- |

@@ -3,7 +3,7 @@ js crypto default memory=3136/5226 start=9792855/22256488
 js crypto no-jit start=9712005/16554553 work=471246284/480671209
 js deltablue aot memory=448/2400 start=1058/5667
 js deltablue default memory=1212/5050 start=3457731/11787719 work=40331448/47389451
-js deltablue no-jit start=3399056/6889978 work=36732848/43895753
+js deltablue no-jit memory=816/858 start=3399056/6889978 work=36732848/43895753
 js earley-boyer default start=40722234/47721367
 js earley-boyer no-jit start=39900283/44664495 work=423692394/432166241
 js navier-stokes aot memory=2936/3082 start=1073/6706
@@ -11,7 +11,8 @@ js navier-stokes default memory=5020/5704 start=4394201/14328916
 js navier-stokes no-jit start=4365826/7796117 work=383969685/418526956
 js raytrace aot memory=596/2483 start=1068/6161
 js raytrace default memory=2668/6670 start=4518952/14121725
-js raytrace no-jit start=4195256/8740116 work=137198928/183846563
+js raytrace no-jit memory=856/879 start=4195256/8740116 work=137198928/183846563
+js regexp aot memory=6196/6273 start=1028/4680
 js regexp default memory=7900/8586 start=20590624/27576728
 js regexp no-jit start=20535331/24446822 work=478253534/516513816
 js richards aot memory=220/1375 start=1047/5235 work=516760/527095

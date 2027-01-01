@@ -11,14 +11,16 @@ Places eight queens, ten times.
 
 ## Numbers
 
+Current Linux gate cost ratios are in [the Lua section of RICE](../RICE.md#lua-per-workload-gate-cost-ratios). The table below is historical.
+
 <!-- numbers -->
 System: linux-x86_64. A goal that is met has a +.
 
 | Mode | Against | Time, ms | Speed, goal 2.0x | Start, goal 0.75x | Memory, KB | goal 0.75x |
 | --- | --- | --- | --- | --- | --- | --- |
-| no-jit | Lua 5.5.1, LuaJIT without JIT | 189.2 / 367.6 | 1.94 - | 0.47 + | 1176 / 2360 | 0.50 + |
-| default | LuaJIT | 34.5 / 78.0 | 2.26 + | 0.38 + | 2160 / 2900 | 0.74 + |
-| aot | C++ -O3 | 7.1 / 10.6 | 1.49 - | 0.19 + | 1176 / 3864 | 0.30 + |
+| no-jit | Lua 5.5.1, LuaJIT without JIT | 185.6 / 402.3 | 2.17 + | 0.51 + | 1244 / 2332 | 0.53 + |
+| default | Lua 5.5.1, LuaJIT | 37.8 / 86.5 | 2.29 + | 0.51 + | 1712 / 2336 | 0.73 + |
+| aot | C++ -O3 | 5.3 / 10.9 | 2.06 + | 0.28 + | 1244 / 3840 | 0.32 + |
 
 | Primitive, ns per step | C | aot | default | no-jit | LuaJIT | aot / C |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -31,6 +33,9 @@ System: linux-x86_64. A goal that is met has a +.
 | --- | --- | --- |
 | aot | Three questions one after the other are three branches, each guessed wrong half of the time. One branch for all three makes C 24 % faster (gcc 46.3 to 38.3 ms, clang 36.8 to 29.8) | done: a list of truth values is read as a word of 0 or 1, and mix asks for all three words at once where reading ahead can't fail. Queens 12 % faster in time (25 pairs), with 11 % more instructions |
 | aot | nil and false are two comparisons where the list isn't proven to hold only truth values | open; closed in Queens itself |
+| aot | When `a and b and c` became one question, what b and c had read was forgotten at the join and read again in each row of the board | done: `reads-stay` (qc/mix/mix.qc). 7.3 to 6.2 ms |
+| aot | Every value went to memory and back around a call. In C, keeping the three list addresses in registers over the call takes the same search from 5.2 to 4.3 ms | done: each finished function notes which registers it and its callees leave alone, and which only ever held one word from a fixed address (`SPARED-BY`, qc/print/print.qc). 6.2 to 5.8 ms |
+| aot | `movzx; and; test` where C has `and` with the byte in memory | done: `byte-here` (qc/print/x86.qc). 5.8 to 5.0 ms, 2.2x of C++ |
 | no-jit | A call takes about 110 instructions, and branches are guessed wrong | open |
 
 

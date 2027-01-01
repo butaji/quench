@@ -8,9 +8,12 @@ Keeps a chain and a projection of constraints satisfied while values change.
 | --- | --- | --- |
 | Method of an object chosen by its class | `Constraint` and its four kinds | `virtual-calls` |
 | List that grows and is read by index | `OrderedCollection`, `Plan` | `vector-append` |
+| A plan walked: each constraint writes one variable | `Plan.execute` | `plan-walk` |
 | Value goes down a chain of links | `Plan.execute`, `ScaleConstraint.execute` | `affine` |
 
 ## Numbers
+
+Current Linux gate cost ratios are in [the JavaScript section of RICE](../RICE.md#javascript-per-workload-gate-cost-ratios). The table below is historical.
 
 <!-- numbers -->
 System: linux-x86_64. A goal that is met has a +.
@@ -31,6 +34,8 @@ System: linux-x86_64. A goal that is met has a +.
 | --- | --- | --- |
 | default | Compiled too early: 7.0 ms, 4.7 now | closed with Richards |
 | aot | A constraint can be one of many classes, so its fields are found at run time | open |
+| aot | The second mixing knew only the kind of an object, so each write of a variable ended what was known of the list that the plan walks. Rows say now which object it is: `plan-walk` 35 to 30 instructions per constraint, as many as C++ | closed |
+| aot | In the program itself a rare call in the loop (arithmetic of a scale constraint) still ends it: list, count and length are loaded again in each round. Loading them again behind rare calls in the second mixing keeps them, EarleyBoyer needs 3.6 % less, but `digit-shifts`, `project` and `grid` 25 to 35 % more: too much goes round | open |
 
 ## Source and hot path
 
