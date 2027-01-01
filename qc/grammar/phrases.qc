@@ -6,7 +6,7 @@
 (def A-VALUE 1) (def A-NAME 2) (def A-SIGN 3) (def A-BLOCK 4) (def A-SAID 7) (def A-GIVEN 8) (def A-TAKEN 9) (def A-FIELD 10)
 (def ONE 20) (def WITH 21) (def MANY 22)
 (data (PHRASES)
-  (A-VALUE A-NAME literal) (A-VALUE A-NAME variable) (A-VALUE (WITH plain-seen 0)) (A-VALUE (WITH plain-seen TRUE)) (A-VALUE (WITH plain-seen FALSE))
+  (A-VALUE A-NAME literal) (A-SAID A-BLOCK) (A-VALUE A-NAME variable) (A-VALUE (WITH plain-seen 0)) (A-VALUE (WITH plain-seen TRUE)) (A-VALUE (WITH plain-seen FALSE))
   (A-VALUE A-VALUE in-brackets) (A-VALUE A-VALUE A-SIGN A-VALUE both-sides) (A-VALUE A-VALUE negated) (A-VALUE A-VALUE denied)
   (A-VALUE A-VALUE A-NAME (ONE member-of named-index)) (A-VALUE A-VALUE A-VALUE (ONE item-seen js-item-of))
   (A-VALUE A-VALUE call-begins (MANY A-GIVEN A-VALUE give give-one give-last) call-over)
@@ -18,6 +18,8 @@
   (A-SAID A-VALUE alone)
   (A-SAID A-VALUE if-begins A-BLOCK else-begins A-BLOCK if-over) (A-SAID A-VALUE if-begins A-BLOCK (ONE if-over if-dropped))
   (A-SAID loop-begins A-VALUE loop-while A-BLOCK loop-over)
+  (A-SAID enter-block (MANY A-SAID A-SAID) loop-begins A-VALUE loop-while A-BLOCK (MANY A-SAID A-SAID) loop-over leave-block)
+  (A-SAID A-VALUE A-SIGN js-step) (A-SAID A-SIGN A-VALUE js-step)
   (A-SAID A-VALUE returns) (A-SAID returns) (A-SAID breaks)
   ;; What stands outside of all functions in JavaScript can be named by any of them, also by those in front: a global in Lua.
   (A-SAID A-NAME A-VALUE var-given var-fixed) (A-SAID A-NAME var-fixed)
@@ -28,7 +30,8 @@
   (A-SAID A-VALUE (ONE target-given target-kept) A-VALUE (ONE assigned-to update-over))
   (A-BLOCK block-begins (MANY A-SAID A-SAID) block-over))
 ;; What qx makes of a phrase for reading: 16 bytes for each part: what it is 1, how often 1 (1: MANY), two functions, 2 each, and the number given 8.
-(def PHRASE-BYTES 192) (def MOST-PHRASES 40)
+(def BLOCK-ALONE 1)   ; the second phrase: no call ends it
+(def PHRASE-BYTES 192) (def MOST-PHRASES 48)
 (def A-FUNCTION 15)
 (def (wide-number w) (>>> w 4))
 (def (names-function? w) (and (or (= (term-kind w) TERM-NUMBER) (= (term-kind w) TERM-FUNCTION)) (u< (- (term-number w) FIRST-OWN) 32768)))

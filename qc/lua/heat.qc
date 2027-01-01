@@ -158,14 +158,14 @@
 (closed (guard-miss n at)
   (let (p (prof n))
     (if (and (affords? n) (worn-out? (+ p 1)))
-      (let (settled (> (load8 p COST-SO-FAR) SETTLE-AT))
+      (let (settled (> (load8 p COST-SO-FAR) SETTLE-AT) twice (>= (newest n) 2))
         (rec go (i 1)
           (if (< i (fn-params (fn n)))
             (let (pp (param-prof n i) v (loadv (+ at (* 8 i)) 0)
                   lo (load8 pp 0) hi (load8 pp 8) k (load8 pp 16) lay (load8 pp 24))
               (if (and settled (!= k K-TABLE) (!= k K-FN)) (widen-argument pp)
                 (in-range v lo hi k lay) 0
-                settled (widen-argument pp)
+                (or settled twice) (widen-argument pp)
                 (and (= v 0) (= lo 1) (> k 0) (!= k (of-form num-val))) (store8 pp 0 0)
                 (and (= k K-TABLE) (!= lay 0) (object-word? v) (= (load1 v 0) K-TABLE))
                   (let (l (& lay -2)) (store8 pp 24 (| (if (and l (= (load8 v 8) l)) l 0) (if (and (& lay 1) (= (load8 v 24) 0)) 1 0))))
@@ -223,7 +223,7 @@
 ;; The rows of a loop are walked twice as often as others.
 ;; How many entries or rounds pay for one row that mix walks. That takes about 200 ns in JavaScript, whose operations open into more, and a round gains some 30.
 (def ROUNDS-PER-VISIT 12)
-(def (price-of f) (* (if JS (<< ROUNDS-PER-VISIT (!= (& (load4 f 32) HAS-LOOP) 0)) 1) (entry-cost (fn-count f))))
+(def (price-of f) (* (if JS ROUNDS-PER-VISIT 1) (entry-cost (fn-count f))))
 (def (pays-now? n)
   (let (p (prof n))
     (and (> (load4 p 4) (<< (price-of (fn n)) (min (load1 p CHANGED) 2))) (> (unspent p) 0))))

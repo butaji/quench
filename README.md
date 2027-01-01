@@ -57,6 +57,8 @@ are each one grammar written as data: words with their strength, and a rule for 
 tokens, operations and small library needed for the [examples](tests/basic.js).
 The same rules also print: [`target/say`](qc/quench/say.qc), built by the tests, says a Lua or JS file again in either language, as far as its
 [phrases](qc/grammar/phrases.qc) go. `target/say file.js lua` prints it, and what it has no phrase for is refused.
+Both languages [run each operation on sample values](qc/grammar/same.qc): an operation is printed as the one that gives the same for all kinds
+of values that it can get there, and where none does, the program is refused. Whole numbers are taken to stay below 2^53.
 
 ```sh
 target/quench --no-jit tests/basic.js

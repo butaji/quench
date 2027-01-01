@@ -207,6 +207,11 @@ target/say tests/said.js lua >target/said.lua
 target/say target/said.lua js >target/said-again.js
 (echo 'console = {log = print}'; cat target/said.lua) >target/said-run.lua
 for said in tests/said.js target/said.js target/said-run.lua target/said-again.js; do check_output "$said" "$expected" target/quench "$said"; done
+# What would do something else in Lua is not printed, one on each line.
+while IFS= read -r text; do
+    printf '%s\n' "$text" > target/unsaid.js
+    if target/say target/unsaid.js lua >/dev/null 2>&1; then echo "printed with another meaning: $text" >&2; exit 1; fi
+done < tests/unsaid.txt
 # What is no program is refused, one on each line.
 while IFS= read -r text; do
     printf '%s\n' "$text" > target/refused.js
