@@ -2159,7 +2159,7 @@
 ;; RUNS-BOUND: what a bound program's functions are run by. One of them is called by opening that, bound to it, if it isn't on its way.
 (room RUNS-BOUND 8)
 ;; Even a discounted call needs 16-bit register names.
-(def MOST-INLINE-REGISTERS 16384)
+(def MOST-INLINE-REGISTERS 20480)
 ;; Mix walks about a hundred rows for each row of a bound function that it opens. While the program waits for its code only a small one is worth that, and
 ;; within a loop one a little larger.
 (def (most-bound) (if (load8 UNHURRIED 0) HIGHEST (bound-rows (load8 LOOPS 0))))
