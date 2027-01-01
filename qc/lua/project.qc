@@ -30,7 +30,8 @@
     (store8 REPLACED 0 0)
     (if (and program (= (fact-uses (fn-facts (fn open))) 0)) (user-note program SELFLESS))
     (if (and program (not (gets-code? program))) (unread-unpassed (fn open) (/ (- program (functions)) FN)))
-    (if (> LANES 1) (laned (fn open)))
+    ;; Only native instructions have local lane labels. LLVM vectorizes the scalar rows.
+    (if (and (> LANES 1) (not (load8 IR-OUT 0))) (laned (fn open)))
     (compiler-away)   ; what mixes isn't needed while this is printed
     (print-from open opened program (made))
     (if (> LANES 1) (store8 LANED 8 0))

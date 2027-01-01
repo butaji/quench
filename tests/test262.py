@@ -11,6 +11,9 @@ Preloaded harness.js and case.js use the same realm,
 with the strict directive applied only to case.js. Raw tests and parse
 negatives get no harness. Use --modules for module fixtures, --typed-errors
 for runtime and resolution diagnostics, and --agents for CanBlock settings.
+Synchronous script completion and HostPromiseRejectionTracker notifications
+are distinct. Report notified variants separately. Notifications never satisfy
+negative expectations and still fail async tests and modules.
 Unsupported tests still affect the exit code.
 """
 import argparse
@@ -22,6 +25,7 @@ from pathlib import Path
 import re
 import stat
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
 
 import yaml
@@ -76,8 +80,6 @@ CAN_BLOCK = {"CanBlockIsTrue": b"true", "CanBlockIsFalse": b"false"}
 
 
 def unsupported(flags, negative, modules=False, typed=False, agents=False):
-    # .mjs currently selects the script grammar. A script rejection cannot
-    # establish a module parse or resolution error.
     if "module" in flags and not modules:
         return "module"
     settings = CAN_BLOCK.keys() & flags
@@ -110,7 +112,15 @@ def prelude(harness, meta):
     return setup + b"".join((harness / name).read_bytes() + b"\n" for name in names)
 
 
-def verdict(run, negative, asynchronous, filename="case.js"):
+# Quench reserves this status for a normally completed script whose job
+# queue still had an unhandled rejection. Guest process exit is unavailable.
+NOTIFIED = 5
+
+
+def verdict(run, negative, asynchronous, filename="case.js", module=False):
+    notified = (run.returncode == NOTIFIED and not module and not asynchronous
+                and bool(run.stderr))
+    completed = not run.returncode or notified
     # syntax-near in qc/lua/lex.qc. A generic exit 1, including an uncaught
     # thrown string "SyntaxError", is not evidence of a parse error.
     if negative and negative["phase"] in TYPED_EXITS:
@@ -120,7 +130,7 @@ def verdict(run, negative, asynchronous, filename="case.js"):
         trailer = os.fsencode(f"\njs: {filename}: {phase} {error}\n")
         if run.returncode == TYPED_EXITS[phase] and run.stderr.endswith(trailer):
             return "pass", ""
-        if not run.returncode:
+        if completed:
             return "fail", f"expected {phase} {error}"
     elif negative:
         if (filename == "case.js" and run.returncode == 1 and b"too many " not in run.stderr
@@ -130,8 +140,10 @@ def verdict(run, negative, asynchronous, filename="case.js"):
         if (run.returncode == 2 and b"too many " not in run.stderr
                 and re.match(rb"js: " + re.escape(os.fsencode(filename)) + rb": SyntaxError: \S", run.stderr)):
             return "pass", ""
-        if not run.returncode:
+        if completed:
             return "fail", "expected parse SyntaxError"
+    if notified:
+        return "pass", run.stderr.decode(errors="replace")
     if run.returncode:
         detail = run.stderr[:240].decode(errors="replace").strip()
         return "fail", f"exit {run.returncode} {detail}"
@@ -195,7 +207,7 @@ def check(path, suite, command, timeout, modules=False, typed=False, agents=Fals
                 try:
                     run = subprocess.run([*command, filename], cwd=cwd, timeout=timeout,
                                          stdin=subprocess.DEVNULL, capture_output=True)
-                    results.append((mode, *verdict(run, negative, "async" in flags, filename)))
+                    results.append((mode, *verdict(run, negative, "async" in flags, filename, module)))
                 except subprocess.TimeoutExpired:
                     results.append((mode, "timeout", f"{timeout}s"))
     except (OSError, ValueError, KeyError, TypeError, yaml.YAMLError) as error:
@@ -233,12 +245,18 @@ def main():
     worker = partial(check, suite=suite, command=command, timeout=args.timeout, modules=args.modules,
                      typed=args.typed_errors, agents=args.agents)
     totals = Counter()
+    notifications = 0
     with ThreadPoolExecutor(args.j) as pool:
         for path, results in zip(paths, pool.map(worker, paths)):
             for mode, status, detail in results:
                 totals[status] += 1
-                if status != "pass":
+                if status == "pass" and detail:
+                    notifications += 1
+                    print("unhandled-rejection", path.relative_to(suite / "test"), mode, detail, file=sys.stderr)
+                elif status != "pass":
                     print(status, path.relative_to(suite / "test"), mode, detail)
+    if notifications:
+        print(f"{notifications} passed variants with unhandled rejection notifications", file=sys.stderr)
     print(len(paths), "files,", sum(totals.values()), "variants,",
           ", ".join(f"{totals[s]} {s}" for s in ("pass", "fail", "unsupported", "timeout", "error")))
     return int(totals["pass"] != sum(totals.values()))

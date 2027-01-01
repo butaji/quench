@@ -48,6 +48,7 @@ def link(parser, runtime):
     # for the wrappers, and reject drift rather than losing diagnostics.
     for caller, old, new in [('stmts-go', 'statement-of', 'list-statement'),
                              ('js-run-end', 'uncaught', 'import-uncaught'),
+                             ('js-run-end', 'report-rejections', 'import-rejections'),
                              ('mod-compile', 'mod-run-fn', 'import-mod-run')]:
         wrapped = rename(result[caller], {old: new})
         if wrapped == result[caller]:

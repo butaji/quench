@@ -341,7 +341,7 @@
         (steps-made body fast (steps-of body))
         (if (and (not fast) (not (keeps-rows)))
           (do (store8 WALK-CODE 0 (code-of lua-walk)) (store8 body 24 (load8 WALK-CODE 0))))))
-    (if (and (load8 JIT 0) (call (load8 JIT 0) n f a b c d e g))
+    (if (and (load8 JIT 0) (indexed-function? n) (call (load8 JIT 0) n f a b c d e g))
       (val (call (alias-of n) f a b c d e g))
       (walked-with f a b c d e g body))))
 ;; Code that is replaced sends its callers on to this: they gave only the K values that it takes.
@@ -405,11 +405,13 @@
   (case k A-ADD "__add" A-SUB "__sub" A-MUL "__mul" A-MOD "__mod" A-IDIV "__idiv" A-DIV "__div" A-POW "__pow"
     A-BAND "__band" A-BOR "__bor" A-BXOR "__bxor" A-SHL "__shl" A-SHR "__shr" A-UNM "__unm" "__bnot"))
 (closed (op-verb k) val (let (m (str-text (op-name k))) (str-part m 2 (- (str-len m) 2))))
+(def (power-of-two? b) (and (> b 0) (= (& b (- b 1)) 0)))
 (def (mod-of a b)
-  (if (and (> b 0) (= (& b (- b 1)) 0)) (& a (- b 1))
+  (if (power-of-two? b) (& a (- b 1))
     (let (r (% a b)) (if (if (> b 0) (< r 0) (> r 0)) (+ r b) r))))
+;; Arithmetic right shift rounds down, including negative dividends.
 (def (idiv-of a b)
-  (if (and (> b 0) (= (& b (- b 1)) 0)) (/ (& a (- 0 b)) b)
+  (if (power-of-two? b) (>>> a (ctz b))
     (let (q (/ a b)) (if (and (!= (* q b) a) (< (^ a b) 0)) (- q 1) q))))
 (def (shifted a n) (if (<= n -64) 0 (< n 0) (>> a (- 0 n)) (< n 64) (<< a n) 0))
 (def (arithmetic k (a val) (b val)) val

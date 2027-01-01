@@ -1,0 +1,63 @@
+-- Odd affine recurrences repeat modulo a power of two. The initial word
+-- can be larger than the mask. Even multipliers and other masks need care.
+do
+    local function run(n)
+        local i, x, y, z = -3, 333, 333, 333
+        while i <= n do x = (x * 13 + i - 5) & 31  i = i + 1 end
+        i = -3
+        while i <= n do y = (y * 12 + i - 5) & 31  i = i + 1 end
+        i = -3
+        while i <= n do z = (z * 13 + i - 5) & 30  i = i + 1 end
+        return x, y, z, i
+    end
+    local a, b, c = 333, 333, 333
+    for n = -4, 130 do
+        if n >= -3 then
+            a = (a * 13 + n - 5) & 31
+            b = (b * 12 + n - 5) & 31
+            c = (c * 13 + n - 5) & 30
+        end
+        local x, y, z, i = run(n)
+        assert(x == a and y == b and z == c and i == n + 1)
+    end
+end
+-- Four left shifts by four erase all sixteen input bits. Shifts by three
+-- leave four bits. Check both against a loop whose intermediate values escape.
+do
+    local function steps(n)
+        local x, y = 13, 13
+        for i = 1, n do x = ((x * 25 + i - 4) << 4) & 65535 end
+        for i = 1, n do y = ((y * 25 + i - 4) << 3) & 65535 end
+        return x, y
+    end
+    local a, b = 13, 13
+    for n = 0, 100 do
+        local x, y = steps(n)
+        assert(x == a and y == b)
+        a = ((a * 25 + n - 3) << 4) & 65535
+        b = ((b * 25 + n - 3) << 3) & 65535
+    end
+end
+-- package.searchpath replaces the whole separator string, including adjacent and empty cases.
+do
+  local _, multi = package.searchpath("---xX", "?", "---", "XX")
+  local _, overlap = package.searchpath("aaaaa", "?", "aa", "B")
+  local _, empty = package.searchpath("a.b", "?", "", "/")
+  assert(multi:find("no file 'XXxX'", 1, true))
+  assert(overlap:find("no file 'BBa'", 1, true))
+  assert(empty:find("no file 'a.b'", 1, true))
+end
+-- Lexical children share their chunk's _ENV identity, while loaded chunks
+-- have distinct identities even when they close over the same global table.
+do
+  local d = require "debug"
+  local one = assert(load("local function child() return _ENV end; return child"))
+  local child1 = one()
+  local two = assert(load("local function child() return _ENV end; return child"))
+  local child2 = two()
+  local id = d.upvalueid(one, 1)
+  assert(type(id) == "userdata")
+  assert(id == d.upvalueid(child1, 1))
+  assert(id ~= d.upvalueid(two, 1))
+  assert(d.upvalueid(child1, 1) ~= d.upvalueid(child2, 1))
+end

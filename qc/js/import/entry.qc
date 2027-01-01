@@ -22,12 +22,15 @@
       (do (rt-sys-out 2 (rt-sym "js: ")) (rt-sys-out 2 (rt-cstr path))
           (rt-sys-out 2 (rt-sym ": SyntaxError: ")) (rt-sys-out 2 (rt-cdr tree)) (sys 231 2))
       (sys 231 92))))
-(def (report-script r path)
+(def (report-script r path module)
   (if (= r (rt-sym "")) 0
       (!= (rt-tag r) K-ARRAY) (do (rt-sys-out 2 r) 1)
       (let (tag (rt-car r))
         (rt-sys-out 2 (rt-cdr r))
-        (if (!= (rt-tag tag) K-ARRAY) 1
+        ;; Ordinary CLI use still diagnoses unhandled rejections and fails.
+        ;; A host can distinguish these from an abrupt script completion.
+        (if (and (not module) (= tag (rt-sym "unhandled-rejection"))) 5
+          (!= (rt-tag tag) K-ARRAY) 1
           (let (phase (rt-car tag))
             (rt-sys-out 2 (rt-sym "\njs: "))
             (rt-sys-out 2 (rt-cstr path))
@@ -49,4 +52,4 @@
           path (load8 sp 16) goal (rt-sym (if module "module" "script"))
           tree (parse-script-file path goal)
           result (x-run-import (rt-cstr path) tree (if prepath (rt-cstr prepath) RT-NIL) pre goal))
-      (report-script result path))))
+      (report-script result path module))))

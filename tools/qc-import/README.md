@@ -34,6 +34,17 @@ tools/qc-import/test.sh inventory /tmp/experimental-qc
 
 ## Native checks
 
+* The isolated `roots` stage traces real lexer objects, imported globals,
+  interned symbols and QX value stacks. It also exercises a nonmoving
+  collector on these closed graphs. The probe imports WeakBody operations
+  and the experimental weak-entry predicate. It checks ephemeron chains,
+  weak references, caches, live typed results, dead handles and reuse of
+  the dead suffix. Interior holes are coalesced but remain unavailable
+  for allocation. Unknown strong layouts, malformed weak references and
+  suspended activations abort collection before changing guest objects.
+  Complete stack and object layouts for arbitrary scripts remain unproven.
+  The check leaves the production runtime and its `$262.gc()` behavior unchanged.
+
 * All 102 explicit lexer definitions, the shared UTF and calendar functions
   and token accessors are selected for lowering. The driver compares 80
   tokens across nine streams with the upstream walker, including lexical
@@ -124,6 +135,18 @@ the rejected source. Exits 3 and 4 carry a final diagnostic with source
 name, phase (resolution or runtime) and exception class. The runner
 requires both the status and exact diagnostic. The `--typed-errors`
 and `--modules` switches opt into this protocol and module goal. Each variant is launched with `--js`, including parse negatives and raw tests.
+
+After a script completes normally and jobs drain, a still-unhandled
+rejection keeps its stderr diagnostic and gives the CLI exit 5. Only
+the host can produce this status. Guest process exit is unsupported.
+This is the host notification described by ECMA-262
+`HostPromiseRejectionTracker`. It is separate from an abrupt completion
+of script evaluation. Following the synchronous completion rule in
+Test262's `INTERPRETING.md`, the runner reports these notifications and
+counts affected passing variants on stderr. A notification cannot satisfy
+a negative expectation. Async tests must complete without any pending
+rejection, and modules and failing harness preloads remain errors.
+The upstream promise tracker checks for late handlers before reporting.
 
 The importer wraps the upstream `uncaught` call from `js-run-end` to
 compare real error prototypes with the active realm's native prototypes
