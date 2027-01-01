@@ -524,7 +524,8 @@
   (let (o (object K-BYTES PLAIN 16) n (number-under m k) i (place-of (layout-of (val (>> m 8))) (val k)) v (if (< i 0) (val 0) (nth-slot (val (>> m 8)) i)))
     (if (!= v 0) (store8 o 8 (if (= n 1) (int (num-of v)) (int-of v))))
     (store8 (number-fact m k) 16 (- (= n 1) (+ (int o) 8)))))
-(def (number-placed m k x) (if (<= (number-under m k) 0) 0 (and (from-before? m) (not (shared-table? m))) (number-alone m k) (place-behind k x)))
+(def (number-placed m k x) (if (<= (number-under m k) 0) 0 (and (from-before? m) (not (shared-table? m))) (number-alone m k)
+  (do (if (from-before? m) (need-block B-NUMBERS-OUT)) (place-behind k x))))
 ;; A header has room for so many (NUMBERS). A table with more, or with more slots than a layout is made for, keeps its numbers in slots.
 (def (too-wide m k x)
   (let (far (farthest m) c (places-for m x))
