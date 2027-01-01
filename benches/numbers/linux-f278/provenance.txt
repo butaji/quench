@@ -9,3 +9,4 @@ Lua protocol: CPU 1, nice 10, 15 starts and 3 runs per workload/mode, one bounde
 JavaScript: Node v26.15.1 (latest non-prerelease from nodejs.org), QuickJS 2026-06-04 (latest official source at bellard.org), Bun 1.5.0 (latest GitHub release)
 JavaScript reference paths: /tmp/js-runtimes-9bf7, native references: /tmp/board-d13 and /tmp/deltablue-native-{dynamic,static}
 JavaScript protocol: CPU 4, 3 runs per workload, one bounded 58-second command per row
+Earley-Boyer native AOT: `benches/native/earley-boyer.c`, built with `benches/native/build-earley-boyer` in dynamic and static forms; both verify count 0 empty and count 1 `EarleyBoyer 2`.

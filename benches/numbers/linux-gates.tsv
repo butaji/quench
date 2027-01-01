@@ -149,9 +149,9 @@ js	earley-boyer	no-jit	rss	0.66932559826	1	0.25	ratio	f27804e067	measured	board-
 js	earley-boyer	default	startup	0.45832937369	1	0.75	ratio	f27804e067	measured	board-earley-boyer.log:48;ref-lines=47,48;limiter=bun;reference=7.59749e+06
 js	earley-boyer	default	runtime	1.03527538375	1	0.5	ratio	f27804e067	measured	board-earley-boyer.log:48;ref-lines=47,48;limiter=bun;reference=3.5732e+07
 js	earley-boyer	default	rss	0.242989610099	1	0.25	ratio	f27804e067	measured	board-earley-boyer.log:48;ref-lines=47,48;limiter=bun;reference=3.66633e+07
-js	earley-boyer	aot	startup	0.0747724109144	1	0.75	ratio	f27804e067	measured	board-earley-boyer.log:53;ref-lines=53;limiter=bun-aot;reference=3.24862e+06;missing_ref=native-c
-js	earley-boyer	aot	runtime	1.23248325893	1	0.5	ratio	f27804e067	measured	board-earley-boyer.log:53;ref-lines=53;limiter=bun-aot;reference=6.80184e+06;missing_ref=native-c
-js	earley-boyer	aot	rss	0.409932659933	1	0.75	ratio	f27804e067	measured	board-earley-boyer.log:53;ref-lines=53;limiter=bun-aot;reference=2.91963e+07;missing_ref=native-c
+js	earley-boyer	aot	startup	0.383502939635	1	0.75	ratio	f27804e067	measured	board-earley-boyer.log:41;ref-lines=41,42,43;limiter=native-c-dynamic;reference=427264
+js	earley-boyer	aot	runtime	2.61390080276	1	0.5	ratio	f27804e067	measured	board-earley-boyer.log:42;ref-lines=41,42,43;limiter=native-c-static;reference=3.20868e+06
+js	earley-boyer	aot	rss	0.888415931894	1	0.75	ratio	f27804e067	measured	board-earley-boyer.log:42;ref-lines=41,42,43;limiter=native-c-static;reference=1.34717e+07
 js	navier-stokes	no-jit	startup	0.625814224712	1	0.75	ratio	f27804e067	measured	board-navier-stokes.log:7;ref-lines=6,7,8;limiter=quickjs;reference=1.52968e+06
 js	navier-stokes	no-jit	runtime	0.438227739205	1	0.5	ratio	f27804e067	measured	board-navier-stokes.log:8;ref-lines=6,7,8;limiter=bun-no-jit;reference=4.19466e+07
 js	navier-stokes	no-jit	rss	0.645569620253	1	0.25	ratio	f27804e067	measured	board-navier-stokes.log:7;ref-lines=6,7,8;limiter=quickjs;reference=4.20659e+06

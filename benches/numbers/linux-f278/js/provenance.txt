@@ -5,7 +5,9 @@ JavaScript reference set used for this board:
 - Native C AOT: `/tmp/board-d13` workload binaries; DeltaBlue uses `/tmp/deltablue-native-dynamic` and `-static`.
 
 The two valid-reference files preserve reruns for Crypto and DeltaBlue. Raw
-primary/fallback logs remain unchanged. The normalized TSV marks 18 partial
+primary/fallback logs remain unchanged. The normalized TSV marks 12 partial
 rows with missing references and 3 Crypto AOT rows as missing; those are not
-credited as complete comparisons. Earley-Boyer and RegExp AOT remain partial
-because no verified native C reference was available for this board.
+credited as complete comparisons. The separate Earley-Boyer override adds the
+verified dynamic/static C references and Bun AOT without changing its original
+partial primary log. RegExp AOT remains partial because no verified native C
+reference was available for this board.

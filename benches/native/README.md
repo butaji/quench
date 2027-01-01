@@ -178,3 +178,43 @@ board uses the pool reference.
 # Hand versions for Lua programs
 
 `bounce-rounds.c` and `nbody-pairs.c` are the fastest forms found so far for the finished Bounce and NBody, with AVX2. They show what is still to gain; what they do is told in `benches/lua/bounce.md` and `benches/lua/nbody.md`. Build with `gcc -O3 -march=x86-64-v3 -ffp-contract=off -static FILE -lm`, run with `1 1500` and `1 250000`.
+
+## Earley-Boyer reference
+
+`earley-boyer.c` is a native C reference for the V8 Octane
+`earley-boyer.js` driver. Its C implementation is adapted from the archived
+Quench analogue at commit `a1e539ce1ae75256260f750b9779b80ea409e6fd`; the
+file retains V8's BSD notice and is covered by the repository MIT license.
+It reads the same 106 Boyer lemmas, test term, five alist entries, and Earley
+grammar. Count `0` initializes the constant data and prints nothing; count `1`
+runs both cases and prints `EarleyBoyer 2`. Each case verifies 132 Earley trees
+and 95,024 Boyer rewrites before returning success.
+
+Build and check both library variants:
+
+```sh
+benches/native/build-earley-boyer target/earley-boyer-dynamic
+STATIC=1 benches/native/build-earley-boyer target/earley-boyer-static
+for binary in target/earley-boyer-dynamic target/earley-boyer-static; do
+  "$binary" 0
+  "$binary" 1
+done
+```
+
+`tests/test_native_earley.py` checks these exact outputs for both binaries.
+For the V8 board, pass both paths as AOT references and retain Bun AOT:
+
+```sh
+python3 bench/v8v7.py \
+  --reference aot target/earley-boyer-dynamic \
+  --reference aot target/earley-boyer-static \
+  --bun-aot /tmp/js-runtimes-9bf7/bun/bun-linux-x64/bun \
+  --runs 3 /tmp/v8v7 earley-boyer
+```
+
+The f278 Quench image verified the Node output, both native binaries, and Bun
+AOT. At three samples, Quench measured 0.164 ms startup, 8.387 ms run, 11,688
+KiB peak RSS, and a 2,956,080-byte AOT image. It passed startup; runtime (8.387
+ms vs a 3.209 ms half-reference bound) and RSS (11,688 KiB vs a 9,866 KiB
+selected-reference bound) remain above their gates. The runner exits 1 because
+those goals miss, although every output verification passed.

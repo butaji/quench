@@ -230,6 +230,7 @@ python3 tests/test_linux_gates.py
 python3 tests/test_parts.py
 python3 tests/test_round.py
 python3 tests/test_usual.py
+if [ "$host" = linux ]; then python3 tests/test_native_earley.py; fi
 build ../target/goals.qc target/check-goals
 target/check-goals
 (
