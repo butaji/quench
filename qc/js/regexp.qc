@@ -554,21 +554,26 @@
 (apart (js-new-regexp (f val) (l val)) val
   (js-make-re (loadv f 24) (lua-pick l 1) (lua-pick l 2) (lua-pick l 3)))
 
-;; lastIndex after a match with g or y: the end of the match, or 0 when there is none.
-(def (js-re-note (re val) fl end) val (if (& fl (| RE-G RE-STICKY)) (js-re-last-set re (if (< end 0) 0 end))))
-(def (js-re-run (re val) (str val))
-  (let (prog (js-re-prog re) fl (js-prog-flags prog)
+(apart (js-re-exec (f val) (re val) (s val)) val
+  (let (str (js-text s 0) prog (js-re-prog re) fl (js-prog-flags prog)
         li (if (& fl (| RE-G RE-STICKY)) (max 0 (js-integer (js-re-last-get re))) 0)
         end (if (> li (str-len str)) -1 (re-search prog str li)))
-    (js-re-note re fl end) end))
-(apart (js-re-exec (f val) (re val) (s val)) val
-  (let (str (js-text s 0) end (js-re-run re str))
-    (if (< end 0) (val 0)
-      (let (a (js-re-make-array (loadv ROOTS R-ARRAY-PROTO) str (load8 RE-NG 0)) prog (js-re-prog re))
-        (if (or (& (js-prog-flags prog) RE-INDICES) (& (load4 (+ (int prog) BYTES) 4) RE-NAMES-BIT))
+    (if (< end 0)
+      (do (if (& fl (| RE-G RE-STICKY)) (js-re-last-set re 0)) (val 0))
+      (let (a (do (if (& fl (| RE-G RE-STICKY)) (js-re-last-set re end))
+                  (js-re-make-array (loadv ROOTS R-ARRAY-PROTO) str (load8 RE-NG 0))))
+        (if (or (& fl RE-INDICES) (& (load4 (+ (int prog) BYTES) 4) RE-NAMES-BIT))
           (js-re-named re str a) a)))))
-(apart (js-re-test (f val) (re val) (s val)) val (lua-bool (>= (js-re-run re (js-text s 0)) 0)))
 
+(apart (js-re-test (f val) (re val) (s val)) val
+  (let (str (js-text s 0) prog (js-re-prog re) fl (js-prog-flags prog)
+        li (if (& fl (| RE-G RE-STICKY)) (max 0 (js-integer (js-re-last-get re))) 0)
+        end (if (> li (str-len str)) -1 (re-search prog str li)))
+    (if (& fl (| RE-G RE-STICKY)) (js-re-last-set re (if (< end 0) 0 end)))
+    (lua-bool (>= end 0))))
+
+;; lastIndex after a match with g or y: the end of the match, or 0 when there is none.
+(def (js-re-note (re val) fl end) val (if (& fl (| RE-G RE-STICKY)) (js-re-last-set re (if (< end 0) 0 end))))
 ;; Where a match that is not global begins: lastIndex when it is sticky, which then takes the end of the match.
 (def (js-re-start (re val) (str val) fl)
   (if (& fl RE-STICKY) (let (from (max 0 (js-integer (js-re-last-get re)))) (do (js-re-note re fl (re-search (js-re-prog re) str from)) from)) 0))
