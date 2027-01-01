@@ -494,8 +494,8 @@
 (rare (set-beyond (t val) i (k val) (v val))
   (if (list-says? t WATCHED) (do (set-field t k v) 0) (list-beyond t i k v)))
 (rare (set-field (t val) (k val) (v val)) val
-  (let (k (key-of k) slot (if (int? k) 0 (field-slot t k)))
-    (if (keeps-own? t k slot) (raw-put t k v slot) (set-further t k v))))
+  (let (key (key-of k) slot (if (int? key) 0 (field-slot t key)))
+    (if (keeps-own? t key slot) (raw-put t key v slot) (set-further t k v))))
 ;; Name or number k goes into t itself: something stands there, or no metatable asks for it.
 (def (keeps-own? (t val) (k val) slot)
   (if (and slot (load8 slot 0)) 1
