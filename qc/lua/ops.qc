@@ -122,6 +122,9 @@
     (and (not JS) (facts-say F-EQ-OR-META a a)) (and (not (and (plain-meta? a) (plain-meta? b))) (tables-equal a b))
     0))
 (def (lua-ne (a val) (b val)) (lua-flip (lua-eq a b)))
+;; == with a literal on the right that is equal to nothing but itself (plain-eq?).
+(def (lua-same (a val) (b val)) (= a b))
+(def (lua-other (a val) (b val)) (!= a b))
 ;; JavaScript's ==: two of one kind are told apart as by ===, null is equal to itself alone.
 (def (js-eq (a val) (b val))
   (if (ints? a b) (= (int-of a) (int-of b))

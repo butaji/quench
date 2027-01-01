@@ -366,7 +366,7 @@
 (def (deaf? f sets k x most)
   (let (r (row-at (fn-rows f) k) op (row-op r))
     (or (on-bits? op)
-      (case op (lua-eq lua-ne js-eq lua-lt lua-le lua-truth lua-not) 1 0)
+      (case op (lua-eq lua-ne lua-same lua-other js-eq lua-lt lua-le lua-truth lua-not) 1 0)
       (and (> most 0)
         (or (and (or (= op lua-add) (= op lua-sub)) (!= (row-a r) (row-b r)) (never-below? f k (if (= (row-a r) x) (row-b r) (row-a r)) most))
             (and (or (= op lua-add) (= op lua-sub) (= op lua-mul) (= op js-product) (= op O-MOVE)) (unsigned-nought? f sets k (- most 1))))))))

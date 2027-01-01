@@ -32,6 +32,7 @@ System: linux-x86_64. A goal that is met has a +.
 | Mode | Difference | State |
 | --- | --- | --- |
 | aot | A character read and compared takes 3.7x of C | open, all goals met |
+| no-jit | `x == 'a'` went through the whole of == (numbers, NaN, text, `__eq`), 2.8 million times a run. The parser now says when the literal is equal to nothing but itself (a text of one character, nil, a truth value, on either side), and the row only compares two words | done: 297.7M to 268.5M instructions, 298.8 to about 272 ms; finished program 2.7 % fewer instructions |
 
 
 ## Source and QC evidence

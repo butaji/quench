@@ -13,6 +13,7 @@
 (def (as-b op) (+ (just op) FED-B))
 (def (called-with g n) (three-rows (just O-CALL) (just g) n))
 (def (ends-with g n) (four-rows (just O-CALL) (just g) n TAIL))
+(def (tests-if op) (two-rows (as-b op) (as-a O-IF)))
 (def (with-if op) (two-rows (just op) (as-a O-IF)))
 (def (round-if op) (two-rows (just O-ROUND) (two-rows (as-a op) (as-a O-IF))))
 ;; Bind all takers to the three common loads. For other rows only bind the combinations below.
@@ -36,7 +37,7 @@
 (def PRODUCTS 186)            ; the first of them
 (def (at-hand-number r f) (let (n (- (int (loadv (+ (fn-constants f) (<< (pool-place r) 3)) 0)) (- 0 HALF))) (if (u< n (<< 1 32)) n -1)))
 (def JS-STEPS (+ PRODUCTS (* MAKERS TAKERS)))   ; the first of those that only JavaScript has
-(def LONG 15)              ; how many long ones there are
+(def LONG 21)              ; how many long ones there are
 (def STEP-COUNT (+ JS-STEPS LONG))
 (def (numbered rest) (two-rows (just O-NUMBER) rest))
 ;; JS omits compositions absent from 383,000 rows of 509 programs. Both the family and
@@ -99,7 +100,9 @@
 ;; The last three: o.k - p.l, o.k + p.l and o.k * p.l.
 ;; Behind them lists in an object: o.k[a + b] read and written, o.k[a] asked, and a place found by two steps of arithmetic.
 (def (long-step i)
-  (if (not (u< (- i 9) 3)) (three-rows (just O-CONST) (as-b lua-index)
+  (if (>= i 15) (case i 15 (just lua-same) 16 (just lua-other) 17 (two-rows (just O-CONST) (tests-if lua-same)) 18 (two-rows (just O-CONST) (tests-if lua-other))
+                  (four-rows (just O-CONST) (as-b lua-index) (just O-CONST) (tests-if (if (= i 19) lua-same lua-other))))
+    (not (u< (- i 9) 3)) (three-rows (just O-CONST) (as-b lua-index)
                 (case i (0 1 2) (two-rows HOLD (and-then (+ i 3))) (12 13 14) (two-rows HOLD (and-then (- i 4))) (3 4) (and-then (+ i 3))
                   5 (four-rows HOLD (just lua-add) TWO-IN (as-b lua-index)) 6 (four-rows HOLD (just lua-add) TWO-IN (as-b lua-set-index))
                   7 (four-rows (as-a lua-index) KEEP (as-a lua-truth) (as-a O-IF))
@@ -225,15 +228,15 @@
 (family STEPS lua-step (+ COUNTING 1))
 ;; The steps that begin with an operation, the longest first: each link holds a saving, the remaining five items and the next index + 1.
 (def BUCKETS 32)
-(rooms FIRST-STEP (+ (* 3 FED-D) (* STEP-COUNT 9) (* 2 MAKERS BUCKETS)) steps-start)
+(rooms FIRST-STEP (+ (* 4 FED-D) (* STEP-COUNT 9) (* 2 MAKERS BUCKETS)) steps-start)
 (def NEXT-STEP (+ FIRST-STEP (* 2 FED-D)))
 (def PAIRS (+ NEXT-STEP (* STEP-COUNT 8)))
 (def ONE-STEP (+ PAIRS (* 2 MAKERS BUCKETS)))
-(def STEP-SAVES (+ ONE-STEP FED-D))
+(def STEP-SAVES (+ ONE-STEP (* 2 FED-D)))
 ;; Wide calls already name their target. Give each arity its own chain, as for short calls.
 (def (step-head ops) (if (= (item-op ops) O-CALL) (item-op (more-items ops)) (row-meant (item-op ops))))
-;; Rows with no step can lie outside the item encoding. The last byte is always zero.
-(def (one-place op) (let (i (step-index op)) (+ ONE-STEP (if (u< i FED-D) i (- FED-D 1)))))
+;; Rows with no step can lie outside the item encoding. The last one is always zero.
+(def (one-place op) (let (i (step-index op)) (+ ONE-STEP (* 2 (if (u< i FED-D) i (- FED-D 1))))))
 (def (first-place op) (+ FIRST-STEP (<< (- (just op) 1) 1)))
 ;; Each maker branches on the operation after it. A longer maker follows the shorter one first.
 ;; Every bucket ends in the original steps. The full match handles collisions and skipped rows.
@@ -262,9 +265,9 @@
                 (product-place p (+ STEP-COUNT 1
                                     (if (product? k) (/ (- k PRODUCTS) TAKERS) (* 2 (= firstop O-LOADV)))) ops) p))
         (if (not (>> ops (if (= (item-op ops) O-CALL) (* 3 ITEM-BITS) ITEM-BITS)))
-          (store1 (one-place firstop) 0 (+ i 1))
+          (store2 (one-place firstop) 0 (+ i 1))
           ;; A first walk may take a single row. Its step precedes every composition using it.
-          (if (not (load1 (one-place firstop) 0)) (wrong-row)))
+          (if (not (load2 (one-place firstop) 0)) (wrong-row)))
         (store8 (+ NEXT-STEP (<< i 3)) 0 (step-link (load2 p 0) ops (= (item-op ops) O-NUMBER))) (store1 (+ STEP-SAVES i) 0 (+ (saving (more-items ops)) (= (item-op ops) O-NUMBER))) (store2 p 0 (+ i 1)) (go (+ i 1))))))
 (def (row-number f r) (/ (- r (fn-rows f)) ROW))
 ;; Where the rows end, from R on, if they do what OPS says behind its first item, else 0. D: what the row in front made, SETS: what is read later.
@@ -503,7 +506,7 @@
                 (if jump (let (target (load4 (nth plan (+ (row-place r) 1)) 0)) (store2 to 2 (row-a r)) (store4 to 4 target)))
                 (go (+ i w) (+ to (* w ROW)) plan)))))))))
 (def (first-loop f) (rec go (i 0) (if (or (= i (fn-count f)) (= (row-op (row-at (fn-rows f) i)) O-LOOP)) (max 0 (- i 1)) (go (+ i 1)))))
-(def (single-step r) (load1 (one-place (called-by r)) 0))
+(def (single-step r) (load2 (one-place (called-by r)) 0))
 ;; Fusion needs a plan before it can write over the source. A single-step walk
 ;; keeps the source intact and only needs offsets if it encounters a jump.
 (closed (step-plan f base fast)
