@@ -1,6 +1,6 @@
 ;; JAVASCRIPT, as data: its words, and a rule for each part of a program. What the rules call means what they read (lua/parse.qc, js/syntax.qc).
 (use "grammar/read.qc")
-(data (JS-WORDS) "break" "else" "false" "for" "function" "if" "let" "const" "var" "null" "return" "true" "while" "typeof" "new" "try" "catch" "throw" "do"
+(words (JS-WORDS) "break" "else" "false" "for" "function" "if" "let" "const" "var" "null" "return" "true" "while" "typeof" "new" "try" "catch" "throw" "do"
   "switch" "case" "default" ("in" 7 7 lua-index) ("instanceof" 7 7 js-is) "delete" "void" "continue" "finally"
   ("||" 1 1 ONE-OF) ("&&" 2 2 EACH-OF) ("|" 3 3 lua-bor) ("^" 4 4 lua-bxor) ("&" 5 5 lua-band)
   ("==" 6 6 js-eq) ("===" 6 6 lua-eq) ("!=" 6 6 js-ne) ("!==" 6 6 lua-ne) ("<" 7 7 lua-lt) (">" 7 7 lua-lt) ("<=" 7 7 lua-le) (">=" 7 7 lua-le)

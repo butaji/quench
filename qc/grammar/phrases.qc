@@ -5,7 +5,7 @@
 (use "core/terms.qc")
 (def A-VALUE 1) (def A-NAME 2) (def A-SIGN 3) (def A-BLOCK 4) (def A-SAID 7) (def A-GIVEN 8) (def A-TAKEN 9) (def A-FIELD 10)
 (def ONE 20) (def WITH 21) (def MANY 22)
-(data (PHRASES)
+(words (PHRASES)
   (A-VALUE A-NAME literal) (A-SAID A-BLOCK) (A-VALUE A-NAME variable) (A-VALUE (WITH plain-seen 0)) (A-VALUE (WITH plain-seen TRUE)) (A-VALUE (WITH plain-seen FALSE))
   (A-VALUE A-VALUE in-brackets) (A-VALUE A-VALUE A-SIGN A-VALUE both-sides) (A-VALUE A-VALUE negated) (A-VALUE A-VALUE denied)
   (A-VALUE A-VALUE A-NAME (ONE member-of named-index)) (A-VALUE A-VALUE A-VALUE (ONE item-seen js-item-of))

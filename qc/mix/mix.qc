@@ -1695,7 +1695,7 @@
         ;; Its rows may have been mixed before, so what was known in them then is said again.
         8 (let (x (value-of t a)) (let (s (what-born (act-fn t) (value-of t 0))) (deliver (load8 t 16) (holding x s (> s 0)))))
         10 (let (f (written-as (value-of t a) INT))
-             (if (< (load8 t 40) 0) (check-target t f))
+             (if (and (< (load8 t 40) 0) (not (and (known f) (member? (lo f))))) (check-target t f))
              (if (known f) (called t i r (lo f) to end)
                (do (forget-all) (put-call t i r 10 f) (walk t (behind i r) to end))))
         15 (do (put 15 0 (written-as (value-of t a) INT) 0) 0)
@@ -1859,7 +1859,7 @@
           (if (and (= (load8 (loop-item l i) 8) x) (not (& (load8 (loop-item l i) 0) 1)))
             (record-round l (| (<< i 32) (<< off 8) (<< op 1) 1))
             (go (+ i 1)))
-          ;; While opening a residual, invariant fields only trigger another walk when unhurried or the loop is small.
+          ;; What no round changes is worth another walk when unhurried, when the loop is small, or when it runs already and was seen to go on: then no whole function is mixed.
           (if (and (< x (load8 l BEFORE-REGS)) (at-loop-head? l))
             (record-round l (| (<< (+ x 0x10000) 32) (<< off 8) (<< op 1) 1))))))))
 ;; A field that the loop reads as a float stays where it is: its load adds the constant floats are kept with where floats lie, a register for words can't.
@@ -1872,7 +1872,7 @@
     (if (and (< i (load8 l 264)) (not (load8 l HOLDS-LOOPS)))
       (let (c (load8 (round-read l i) 0) op (& (>> c 1) 127) idx (>> c 32)
             x (if (>= idx 0x10000) (- idx 0x10000) (written-as (now-in (load8 (loop-item l idx) 0)) VAL)))
-        (if (and (or (not (load8 OPENING 0)) (< idx 0x10000) (load8 UNHURRIED 0) (<= (- (rows) (load8 l 16)) MOST-ROUND))
+        (if (and (or (< idx 0x10000) (load8 UNHURRIED 0) (<= (- (rows) (load8 l 16)) MOST-ROUND) (and (load8 BOUND 0) (!= (act-fn (root (load8 l 8))) (fn (load8 RUNS-BOUND 0)))))
                  (let (y (recall (base-of x) (+ (added-of x) (& (>> c 8) 0xffffff)) op)) (and y (not (read-as-float? l (- y 1)))))
                  (not (rec has (k 0) (and (< k (load8 l 32)) (or (= (load8 (loop-item l k) 0) c) (has (+ k 1)))))))
           (let (n (load8 l 32) p (loop-item l n))
@@ -2125,10 +2125,12 @@
 (def (root t) (if (load8 t 24) (root (load8 t 24)) t))
 ;; A function open several times in a row, as an interpreter is, or in turn with another, as the reader of a row and the operation are,
 ;; doesn't stand here for each time: only the nearest is ever asked for, and the way through N rows would grow to N.
+(def (member? g) (= (& (fn-notes (fn g)) MEMBER) MEMBER))
+(def (one-kin? f g bound) (or (= f g) (and bound (= (& (& (fn-notes f) (fn-notes g)) MEMBER) MEMBER))))
 (def (open-behind t f bound)
   (let (up (load8 t 24))
-    (do (if (and up (= (act-fn up) f) (= (load8 up 40) bound) (load8 up 24)) (store8 t 24 (load8 up 24))) t)))
-(def (on-the-way t f) (if (or (not t) (= (act-fn t) (fn (load8 RUNS-BOUND 0)))) 0 (= (act-fn t) f) t (on-the-way (load8 t 24) f)))
+    (do (if (and up (one-kin? (act-fn up) f bound) (= (load8 up 40) bound) (load8 up 24)) (store8 t 24 (load8 up 24))) t)))
+(def (on-the-way t f) (if (or (not t) (= (act-fn t) (fn (load8 RUNS-BOUND 0)))) 0 (one-kin? (act-fn t) f (load8 t 40)) t (on-the-way (load8 t 24) f)))
 ;; A computed call in a virtual frame must come from its current instruction.
 ;; The cursor is the same static argument that justifies recursive unfolding.
 (def (check-target t target)
@@ -2228,7 +2230,7 @@
     ASKED-LATER))
 (def (called t i r g to end)
   (ensure-fn-num g)
-  (let (said (if (and (load8 WITNESS 0) (load8 t 40) (= (row-op r) 10)) (call (load8 WITNESS 0) t i r g) -1)
+  (let (said (if (and (load8 WITNESS 0) (load8 t 40) (= (row-op r) 10) (not (member? g))) (call (load8 WITNESS 0) t i r g) -1)
         v (if (< said 0) -1 (do (note! NEEDED (& said 1)) (- (>> said 1) 1)))
         v (if (>= v 0) v (= (arity r) 1) (- (form-call t g (argument t i 0)) 1) (and (= (arity r) 2) (& (fn-notes (fn g)) TOLD-OF)) (form-answer (if (known (argument t i 0)) (lo (argument t i 0)) CHOSEN) (argument t i 1)) (and (load8 HEARD 0) (& (fn-notes (fn g)) TOLD-OF)) (call (load8 HEARD 0) (if (known (argument t i 0)) (lo (argument t i 0)) -1) (argument t i 1) (argument t i 2)) -1))
     (if (= v NEVER) (do (put 15 0 (const 0 INT) 0) 0)
@@ -2333,7 +2335,7 @@
 (def (enter t)
   (let (f (act-fn t) n (fn-count f))
     ;; Opening for print leaves the rows intact, so even branching recursion can loop on its tail calls.
-    (if (and (not (fn-code f)) (or (load8 OPENING 0) (not (& (fn-notes f) NONTAIL-SELF))) (not (& (fn-notes f) OWNS))
+    (if (and (not (fn-code f)) (or (load8 OPENING 0) (not (or (load8 t 48) (& (fn-notes f) NONTAIL-SELF)))) (not (& (fn-notes f) OWNS))
              (rec go (i 0) (and (< i n) (or (self-call t i) (go (+ i 1))))))
       (cycle t -1 0 n 0 0)
       (do (store8 t 32 0) (walk t 0 n 0)))))
@@ -2379,7 +2381,7 @@
       (do
         (store1 (+ MIX-CYCLE n) 0 1)
         (note f VISITED)
-        (if (= (& (fn-notes f) MEMBER) MEMBER) (mix-before n))
+        (if (member? n) (mix-before n))
         (let (cyc (rec go (i 0 cyc 0)
                     (if (>= i (fn-count f)) cyc
                       (let (r (row-at (fn-rows f) i) g (callee r))
