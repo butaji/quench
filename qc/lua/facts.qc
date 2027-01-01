@@ -524,7 +524,8 @@
   (let (o (object K-BYTES PLAIN 16) n (number-under m k) i (place-of (layout-of (val (>> m 8))) (val k)) v (if (< i 0) (val 0) (nth-slot (val (>> m 8)) i)))
     (if (!= v 0) (store8 o 8 (if (= n 1) (int (num-of v)) (int-of v))))
     (store8 (number-fact m k) 16 (- (= n 1) (+ (int o) 8)))))
-(def (number-placed m k x) (if (<= (number-under m k) 0) 0 (and (from-before? m) (not (shared-table? m))) (number-alone m k) (place-behind k x)))
+(def (number-placed m k x) (if (<= (number-under m k) 0) 0 (and (from-before? m) (not (shared-table? m))) (number-alone m k)
+  (do (if (from-before? m) (need-block B-NUMBERS-OUT)) (place-behind k x))))
 ;; A header has room for so many (NUMBERS). A table with more, or with more slots than a layout is made for, keeps its numbers in slots.
 (def (too-wide m k x)
   (let (far (farthest m) c (places-for m x))
@@ -729,14 +730,13 @@
 ;; 0: k stands in none of the tables s, p: at place p of each, -1: only the run can tell
 ;; (nor may the program know where __newindex stands: who writes it has more to do)
 ;; below -1: it stands as a number behind the slots of each, above 32 bits: at this address
-;; The slots of a table that was there from the start lie apart from it, and its numbers behind them: BEHIND-SLOTS less says so.
-(def (number-from s n)
-  (if (not (alone-number? n)) (if (or (fixed-field? n) (not (some-of s from-before?))) n (- n BEHIND-SLOTS))
+(def (number-from m n)
+  (if (not (alone-number? n)) n
     (let (to (to-now (- (- 0 (& n -8)) 8))) (if (= to -1) (wrong "a number has no place yet\n") (+ to 8 (& n 1))))))
 (def (alike? s k) (rec go (i 1) (or (>= i (many-in s)) (and (= (number-under (being-at s i) k) (number-under (being-at s 0) k)) (go (+ i 1))))))
 (closed (place-of-all s k)
   (if (<= k ANY-KEY) -1 (not (or (load8 PROVING 0) (alike? s k))) (wrong "a plain number is asked for by who doesn't know it\n")
-      (and (table-being (being-at s 0)) (number-under (being-at s 0) k)) (number-from s (number-under (being-at s 0) k)) (lacks? s k) 0
+      (and (table-being (being-at s 0)) (number-under (being-at s 0) k)) (number-from (being-at s 0) (number-under (being-at s 0) k)) (lacks? s k) 0
       (or (= (many-in s) 0) (= k (int (loadv ROOTS R-NEWINDEX)))) -1
     ;; A key never moves in its layout, whether it is at home there or not.
     (let (p (place-under (being-at s 0) k))

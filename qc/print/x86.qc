@@ -253,6 +253,11 @@
 (def (highest-bits op r i)
   (and (= op 36) (fixed (row-b r)) (not (fixed (row-a r)))
     (let (at (sum-of (row-a r) i) s (its-row at)) (and (>= at 0) (= (row-op s) 34) (fixed (row-b s)) (= (constant-of (row-b r)) (>> -1 (constant-of (row-b s))))))))
+;; The row x >> y if c is (x >> y) & 1, and nobody else reads the two; else 0.
+(def (one-bit-of c i)
+  (let (at (sum-of c i) s (its-row at))
+    (if (and (>= at 0) (= (row-op s) 30) (fixed (row-b s)) (= (constant-of (row-b s)) 1))
+      (let (at (sum-of (row-a s) i) s (its-row at)) (if (and (>= at 0) (= (row-op s) 34) (not (fixed (row-b s))) (not (fixed (row-a s)))) at 0)) 0)))
 ;; Jumps to label l when register c, read by the row behind row i, is 0 (WHEN 0) or not 0 (WHEN 1). The jump is printed before places for
 ;; the operands are chosen: what is loaded again for them stands in front of it, on both ways.
 (def (branch-on c when l r op i)
@@ -263,6 +268,10 @@
     (or (= op 46) (= op 47)) (do (jump (^ (& (condition op) 15) (not when)) l) (compare op (row-a r) (row-b r) i))
     (and (= op 45) (= (row-a r) (row-b r))) (do (jump (if when 11 10) l) (compare op (row-a r) (row-b r) i))   ; no number
     (= op 45) (let (unlike (if when (label-new) l)) (do (jump (if when 4 5) l) (jump 10 unlike) (compare op (row-a r) (row-b r) i)))   ; or they can't be ordered
+    ;; One bit of a word, at a place known when it runs.
+    (one-bit-of c i)
+      (let (s (its-row (one-bit-of c i)) p (do (jump (if when 2 3) l) (find-place (row-a s) RAX -1 0 0)) q (find-place (row-b s) RDX -1 0 (bit-of (row-a s))))
+        (rr 0x1a3 q p) (ready (row-a s) p RAX) (ready (row-b s) q RDX))
     (let (at (sum-of c i) s (its-row at) n (if (and (>= at 0) (fixed (row-b s))) (constant-of (row-b s)) 0)
           high (and n (= (row-op s) 34) (is-kept (<< -1 n))) bits (and n (= (row-op s) 30) (word-4 n)) x (if (or high bits) (row-a s) c))
       (jump (if when 5 4) l)

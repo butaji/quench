@@ -435,9 +435,7 @@
 ;; A field that always holds one kind of number has a place behind the slots of its table, where the number stands as it is. KNOWN is how
 ;; far, a multiple of 8 below 0, + 1 for floats. That of a table that is there from the start lies in an object of its own, and KNOWN is its address,
 ;; since only addresses move on when the finished program is laid out, no distances.
-(def BEHIND-SLOTS 65536)
-(def (number-place (t val) known)
-  (if (> known 0) (pointer (& known -8)) (let (far (- 0 (& known -8))) (if (>= far BEHIND-SLOTS) (pointer (+ (slot-at t 0) (- far BEHIND-SLOTS))) (+ (int t) (inside t) far)))))
+(def (number-place (t val) known) (if (> known 0) (pointer (& known -8)) (not (block-on B-NUMBERS-OUT)) (- (+ (int t) (inside t)) (& known -8)) (pointer (slot-at t (>> (- 0 (& known -8)) 3)))))
 (def (as-number? known) (or (and (< known -3) (!= (& known 6) 2)) (> known 0xffffffff)))
 ;; A fixed small integer needs no slot. Its tagged word fits above three bits, so the
 ;; result is still negative and below -3. Bit 2 is free in offsets and aligned addresses.

@@ -42,7 +42,7 @@
       (if (listed? h) (tagged-all-met renews (+ q 16) (+ q (header-size h)) from size) (values-met renews (+ q (values-at h)) (+ q (values-to h)) from size))))
 ;; The two walks, each in code of its own.
 (family WALKS object-met 2)
-(def (looked-over renews q h from size) (call (+ WALKS renews) q h from size))
+(def (looked-over renews q h from size) (if (= (& h 0xff00) (<< PLAIN 8)) 0 (call (+ WALKS renews) q h from size)))   ; a text leads nowhere
 ;; Moves an object down. The one behind it may begin right where this one ended, so no word too much.
 (def (moved-down q to n)
   (rec go (at 0) (if (<= (+ at 32) n) (do (copy-four (+ to at) (+ q at)) (go (+ at 32))) (rec rest (at at) (if (< at n) (do (store8 (+ to at) 0 (load8 (+ q at) 0)) (rest (+ at 8))))))))
