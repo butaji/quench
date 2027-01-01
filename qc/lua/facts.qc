@@ -1793,8 +1793,8 @@
         (if (= l h) (const l VAL) (do (if (and (= (kind (made-a v)) INT) (>= l AT-HAND) (>= h l) (< h 0) (u< (- h l) (<< 1 31))) (narrow (made-a v) (int48 (val l)) (int48 (val h)))) v)))
     (known v) (let (one (one-of (being v)))
                 (if (and (= one 0) (= (where-now (being-in p)) (lo v))) (being! v (being-in p))
-                  ;; which function it is stands in the object itself
-                  (and (= one 0) (= (kind v) VAL) (is-function (kind-of (val (lo v))))) (being! v (being-of (val (lo v)))) v))
+                  ;; Which function it is stands in the object itself. A truth is a number that is no value.
+                  (and (= one 0) (= (kind v) VAL) (> (lo v) NONE) (is-function (kind-of (val (lo v))))) (being! v (being-of (val (lo v)))) v))
     (and (not (some-nil? p)) (>= (where-now (being-in p)) 0)) (settled (being-in p) VAL)
     (do (narrow v (load8 p 16) (load8 p 24))
         (let (s (if (and (= (being-in p) PLAIN-VALUE) (not (many? PLAIN-VALUE (load8 p 16) (load8 p 24)))) NO-OBJECT (being-in p))) (if s (told! v (what-with s (what-of v)))))

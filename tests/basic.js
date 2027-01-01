@@ -209,3 +209,4 @@ console.log(pushed[1], pushed[3], pushed[6]);
 // What is no object may be a fraction too, and has nothing under a name.
 function plus(v) { return v.x + 1; }
 for (let i = 0; i < 2; i++) console.log(plus({x: i})); console.log(plus(6 / 0));
+for (let i = 0; i < 3; i++) { [], (i == i ? i * i : 6); if (i % 2 == 1) console.log(i); }
