@@ -39,7 +39,6 @@ fn residual(op: Op, next: u64) -> str {
         .Protect(slot,end) => "let result = protected_scope(mut m,mut p,frame,$slot,$next,$end,mut ip)?\nif result != V.Resume { return result }\n",
         .Attempt(skip) => "let result = attempt(mut m,mut p,frame,$next,$skip,mut ip)?\nif result != V.Resume { return result }\n",
         .Len | .Negate | .Complement => "m.unary(mut p,$op)?\n",
-        .Calc(kind) => "m.binary_step(mut p,$kind)?\n",
         .Tail(n) => "return V.Tail(m.width($n))\n",
         .Ret => "return m.pop()\n",
         .Many(n,wanted) => "many_call(mut m,mut p,$n,$wanted)?\n",

@@ -65,11 +65,11 @@ fn Residual.lower(mut r: Residual,op: Op,i: u64) {
             let value = r.take()
             r.source.push("${location(slot)} = $value\n")
         },
-        .Calc(kind) if depth >= 2 => {
-            let b = r.take()
-            let a = r.take()
-            r.flush()
-            r.bind(i,"m.binary(mut p,$kind,$a,$b)?")
+        .Calc(kind) => {
+            // An unplanned operation still has two live operands. The
+            // shared lowering takes each from SSA or the stack in order.
+            let d = Definition { operation: kind,gap: goal_gap(.Stack(1),.Stack(0)) }
+            r.expression(.Primitive(d),i,.Stack)
         },
         .Get if depth >= 2 => {
             let key = r.take()

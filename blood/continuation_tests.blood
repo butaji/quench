@@ -94,3 +94,28 @@ test "property consumers forward in either frontend and keep the original entry"
         }
     }
 }
+
+test "unplanned arithmetic consumes virtual and materialized operands in stack order" {
+    for depth in 0..3 {
+        let r = Residual {}
+        if depth == 2 { r.pending.push("left") }
+        if depth > 0 { r.pending.push("right") }
+        r.lower(.Calc(.Sub),7)
+        let b = if depth == 0 { "m.pop()" } else { "right" }
+        let a = if depth == 2 { "left" } else { "m.pop()" }
+        assert r.source.contains("let b7 = $b\nlet a7 = $a\n")
+        assert r.source.contains("m.binary(mut p,Binary.Sub,a7,b7)")
+        assert r.pending.len() == 1 && r.pending[0] == "v7"
+    }
+}
+
+test "double arithmetic keeps operand order, mixed comparisons and guest callbacks" {
+    provide { Native, std.Unsafe } {
+        let src = "local function f(x,y) return x*x-y*y end print(f(3.5,1.5)) print(f(1.5,3.5)) local x=setmetatable({}, {__lt=function(a,b) collectgarbage() return b==9 end}) print(9>x) print(9007199254740993>9007199254740992.0)"
+        for planned in [false,true] {
+            let p = compile(src.clone(),false,planned)?
+            assert !print_run(p).contains("binary_step(")
+            assert evaluate(src,false,planned,planned)? == "10.0\n-10.0\ntrue\ntrue\n"
+        }
+    }
+}
