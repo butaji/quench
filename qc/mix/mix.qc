@@ -245,10 +245,10 @@
 ;; Thus floor gives truncation less one for a<0, even at exact multiples.
 (def (bounded-dividend a) (range a (- 0 (<< 1 61)) (<< 1 61)))
 ;; Signed remainders need the quotient, sign correction and another product.
-;; Prefer latency to instruction count on a multiply-add dependency chain.
+;; Where the machine divides about as fast, only a multiply-add dependency chain takes them.
 (def (divides v a quotient)
   (and (> v 1) (< v (<< 1 47))
-       (or (!= (power v) 0) (bounded-dividend a) quotient (>= (lo a) 0)
+       (or SLOW-DIVISION (!= (power v) 0) (bounded-dividend a) quotient (>= (lo a) 0)
            (and (= (made-op a) 24) (or (= (made-op (made-a a)) 26) (= (made-op (made-b a)) 26))))))
 ;; QC division truncates. Bias negative dividends before a right shift unless the low bits are all zero.
 (rare (over a v) (if (power v) (over-power a v (power v)) (over-other a v)))
@@ -1619,11 +1619,14 @@
     (if (and (& notes FORM) (u< at (* (made) FN))) (of-form (/ at FN)) (- 0 (>>> (<< notes 32) 48)))))
 (def (what-born f kind) (if (and (& (fn-notes f) MAKES) (known kind)) (lo kind) (what-given f)))
 (def (number-form? s) (< s NO-OBJECT))
-(def (what-both a b)
-  (if (or (= a b) (= b NOT-SEEN)) a (= a NOT-SEEN) b
-    (>= b 0) (if (< a 0) (what-both b a) (objects-both a b))
+(def (what-both a b) (if (or (= a b) (= b NOT-SEEN)) a (= a NOT-SEEN) b (one-of-two (whole-what a b) (whole-what b a))))
+;; Beside another number, an object that holds one is only how a whole number is kept.
+(def (whole-what a b) (if (and (= a K-INT) (number-form? b)) SOME-FORM a))
+(def (one-of-two a b)
+  (if (= a b) a
+    (>= b 0) (if (< a 0) (one-of-two b a) (objects-both a b))
     (>= a 0) (if (or (not (kept-what b)) (= (| b 1) (| NO-OBJECT 1))) a (objects-both a b))
-    (= b NIL) (what-both b a)
+    (= b NIL) (one-of-two b a)
     (kept-what b) (if (or (= a NIL) (= (| a 1) (| b 1))) (| b 1) (and (< a NO-OBJECT) (< b NO-OBJECT)) (| (if (or (fractional? a) (fractional? b)) MIXED-FORM SOME-FORM) (& (| a b) 1)) NO-OBJECT)
     (kept-what a) NO-OBJECT PLAIN-VALUE))
 (def (objects-both a b) (if (load8 EITHER 0) (call (load8 EITHER 0) a b) (< b 0) 0 (= (& a 255) (& b 255)) (& a 255) 0))
@@ -2639,9 +2642,9 @@
       (if g (if (rare g) g 0) (or (< op 2) (loads op) (one op) (two op) (= op 60)) (first-called f (+ i 1) to) 0))))
 ;; What the interpreter walks today has code of its own tomorrow: such a function is called through the word that holds its code.
 ;; The one whose code is made now has it once that runs.
-(given LIVE-FN 8)
+(def (compiling-entry t) (let (r (root t) rb (load8 RUNS-BOUND 0)) (if (and rb (= (act-fn r) (fn rb))) (bound-to r) 0)))
 (def (gets-code? f) (and (load8 LEAVER 0) (fn-rows f) (not (fn-facts f))))
-(def (waits-for-code? f) (and (gets-code? f) (!= f (fn (load8 LIVE-FN 0)))))
+(def (waits-for-code? t f) (and (gets-code? f) (!= f (compiling-entry t))))
 (def (closed-call t i g c to end static)
   (store8 CALL-NOW 0 c)
   (ensure-fn-num g)
@@ -2656,7 +2659,7 @@
         (if (and cse (load8 cp 0))
           (do (put-in-cell t (call-d c) (- (load8 cp 0) 1)) (walk t (call-next c) to end))
           (do
-            (let (what (if (call-n c) (what-born f (argument t i 0)) (what-given f)) d (if (waits-for-code? f) (put-call t c 10 (const g INT)) (put-call t c 9 g)))
+            (let (what (if (call-n c) (what-born f (argument t i 0)) (what-given f)) d (if (waits-for-code? t f) (put-call t c 10 (const g INT)) (put-call t c 9 g)))
                 (if cse (do (made! d g a0 a1) (note! cp (+ d 1))))
                 (ended-by-call (effect-of g) t i (restores? g))
                 (if (not (& (fn-notes f) TOLD-OF)) (being! (ranged! d (fn-lo f) (fn-hi f)) what))   ; a language may say more of it later
@@ -2713,12 +2716,12 @@
                         (if g
                           (do (if (& (fn-notes f) MAKES) (effect! g MOVING))
                               (if (= (load1 (+ MIX-CYCLE g) 0) 1) (go (+ i 1) 1)
-                                (do (mixed g) (go (+ i 1) cyc))))
+                                (do (mixed g) (go (+ i 1) (or cyc (if (>= (load1 (+ MIX-CYCLE g) 0) 3) 2 0))))))
                           (go (+ i 1) cyc))))))
           (if (rule? f) (let (at (pointer (load8 (fn-constants f) 0))) (terms-mixed (+ at 8) (behind-term at))))
           (residual f f 0 0)
           (store4 f 44 0)
-          (store1 (+ MIX-CYCLE n) 0 (if cyc 3 2))
+          (store1 (+ MIX-CYCLE n) 0 (case cyc 0 2 1 3 4))
           (if (and (= (fn-result f) VAL) (not (what-given f))) (gives-opened n))
           (mix-cost 1 n f))))))
 
