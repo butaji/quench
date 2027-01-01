@@ -365,7 +365,7 @@
            (= (& (load4 j 4) 0xff000010) 0x54000000)
            (= (& (load4 j 8) 0xffc00000) 0x91000000)) 0x01000000 0))
 (def (jump-size) 4)
-(def (waits-here) 1)
+(def (jumps-here) 1)
 (def (reach from to)
   (let (op (load4 from 0) delta (>>> (- to from) 2) cond (!= (& op 0x7c000000) 0x14000000) bits (if (= (& op 0x7e000000) 0x36000000) 14 cond 19 26))
     (if (!= (>>> (<< delta (- 64 bits)) (- 64 bits)) delta) (wrong "branch too far"))
