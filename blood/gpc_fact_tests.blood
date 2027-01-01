@@ -123,3 +123,33 @@ test "GPC distinguishes the signs of floating zero across a join" {
         }
     }
 }
+
+test "GPC evaluates correlated pairs in order and folds the parent immediately" {
+    provide { Native, std.Unsafe } {
+        for js in [false,true] {
+            let src = if js { "function f(c){var a,b;if(c){a=9;b=3;}else{a=11;b=5;}var x=a;a=0;return (x-b)*7;}print(f(true));print(f(false));" }
+                      else { "local function f(c) local a,b if c then a=9 b=3 else a=11 b=5 end local x=a a=0 return (x-b)*7 end print(f(true)) print(f(false))" }
+            let p = compile(src.clone(),js)?
+            assert contains_answer(p)
+            for i in 0..p.code.len() { assert !(p.original(i) is .Calc(.Sub) | .Calc(.Mul)) }
+            for mode in [false,true] { assert evaluate(src,js,mode,mode)? == "42\n42\n" }
+        }
+    }
+}
+
+test "GPC refuses cross-arm combinations and distinguishes both zero signs" {
+    provide { Native, std.Unsafe } {
+        for js in [false,true] {
+            let src = if js { "function f(c){var a,b;if(c){a=6;b=6;}else{a=7;b=7;}return a*b;}function g(c){var a,b;if(c){a=0;b=1;}else{a=0;b=-1;}return 1/(a/b)<0;}print(f(true));print(f(false));print(g(true));print(g(false));" }
+                      else { "local function f(c) local a,b if c then a=6 b=6 else a=7 b=7 end return a*b end local function g(c) local a,b if c then a=0 b=1 else a=0 b=-1 end return 1/(a/b)<0 end print(f(true)) print(f(false)) print(g(true)) print(g(false))" }
+            for mode in [false,true] { assert evaluate(src,js,mode,mode)? == "36\n49\nfalse\ntrue\n" }
+        }
+    }
+}
+
+test "a third path or a fault on one predecessor prevents binary folding" {
+    provide { Native, std.Unsafe } {
+        let src = "local function f(c) local a=9 local b=9 if c==0 then goto done end if c==1 then a=2 b=3 else a=3 b=2 end ::done:: return a*b end print(f(0)) print(f(1)) print(f(2)) local function g(c) local a,b if c then a=6 b=2 else a=9 b=0 end return a//b end print(g(true)) print((pcall(g,false)))"
+        for mode in [false,true] { assert evaluate(src,false,mode,mode)? == "81\n6\n6\n3\nfalse\n" }
+    }
+}

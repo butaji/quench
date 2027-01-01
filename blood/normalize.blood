@@ -116,14 +116,9 @@ fn Program.compact(mut p: Program,joins: Vec<Entry>,mut at: Vec<u64>) -> u64 {
         if joins[read] != .Interior { flow.enter(p.code,joins[read],read,write) }
         let site = at[read]
         at[read] = write
-        if p.code[read].prefix() is .Some(kind) && p.refine_unary(flow,write,kind) {
-            read += 1
-            continue
-        }
-        if p.code[read] is .Calc(op) && p.refine(flow,write,op) {
-            write -= 1
-            read += 1
-            continue
+        if p.code[read].demand() is .Some(d) {
+            let width = p.refine(flow,write,d)
+            if width > 0 { write = write-width+1; read += 1; continue }
         }
         if destination(p.code,read,joins) is .Some((op,size)) {
             p.code[write] = op

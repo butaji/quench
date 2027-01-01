@@ -139,72 +139,86 @@ fn origin(code: Vec<Op>,floor: u64,at: u64,index: u64) -> Evidence {
     if i == floor { .Read(wanted) } else { .Blocked }
 }
 
-fn Op.prefix(op: Op) -> Option<Unary> {
-    match op {
-        .Negate => .Some(.Negate), .Complement => .Some(.Complement),
-        .Not => .Some(.Not), _ => .None
-    }
-}
-
-fn Program.refine_unary(mut p: Program,flow: Flow,end: u64,kind: Unary) -> bool {
-    if end == flow.start { return false }
-    let .Some(v) = flow.fact(p,end-1,p.code[end-1],.Apply(kind)) else { return false }
-    p.code[end-1] = .Push(v)
-    true
-}
-
-// Each discharged expression becomes one new producer, immediately
-// available to its parent or a later assignment. No repeated whole pass.
-fn Program.refine(mut p: Program,flow: Flow,end: u64,op: Binary) -> bool {
-    if end < flow.start+2 || op == .Cat { return false }
-    let start = end-2
-    let left = flow.fact(p,start,p.code[start],.Number)
-    let right = flow.fact(p,start,p.code[start+1],.Number)
-    if left is .Some(a) && right is .Some(b) {
-        let .Ok(v) = try fold_binary(mut p.strings,p.js,op,a,b) else { return false }
-        p.code[start] = .Push(v)
-        return true
-    }
-    // Two reads prove the operands are independent stack pushes. Leave
-    // Calc in place so mix owns the dynamic proof and the original sink.
-    if !(p.code[start] is .Load(_) && p.code[start+1] is .Load(_)) { return false }
-    let (site,n) = if left is .Some(.Num(a)) { (start,a) } else if right is .Some(.Num(b)) { (start+1,b) } else { return false }
-    // A literal outside the JS guard would discard a viable scalar plan.
-    if p.js && !admits(js_guard(op).left,n) { return false }
-    p.code[site] = .Push(.Num(n))
-    false
-}
-
-// The last two completed blocks suffice for a local diamond. Keep
-// compacted offsets, since the prefix has already been specialized.
+// The last two completed blocks suffice for a local diamond. Both
+// operands must be queried at the same point in this compacted prefix.
 struct Flow {
     left: u64 = 0, right: u64 = 0, start: u64 = 0, merge: bool = false
 }
 
-// Ask for the consumer's result on each path before joining. Distinct
-// inputs may discharge the same demand. A fault leaves the operation live.
 @derive(Copy)
-enum Demand { Number, Apply(Unary) }
+struct Paths { jump: V, fall: V }
 
-fn Demand.answer(d: Demand,p: Program,v: V) -> Option<V> {
-    if d is .Apply(op) {
-        if op != .Not && !numeric(v) { return .None }
-        if (try fold_unary(op,v,p.js,p.strings)) is .Ok(result) { return .Some(result) }
-    } else if numeric(v) { return .Some(v) }
+fn fixed(v: V) -> Paths { Paths { jump: v,fall: v } }
+
+fn Flow.paths(f: Flow,code: Vec<Op>,at: u64,arg: Op) -> Option<Paths> {
+    if arg is .Push(v) { return .Some(fixed(v)) }
+    let .Load(s) = arg else { return .None }
+    if s.depth != 0 { return .None }
+    let source = origin(code,f.start,at,s.index)
+    if source is .Known(n) { return .Some(fixed(n)) }
+    if !f.merge { return .None }
+    let .Read(slot) = source else { return .None }
+    let .Known(jump) = origin(code,f.left,f.right-1,slot) else { return .None }
+    let .Known(fall) = origin(code,f.right,f.start,slot) else { return .None }
+    .Some(Paths { jump,fall })
+}
+
+@derive(Copy)
+enum Demand { Prefix(Unary), Infix(Binary) }
+
+fn Op.demand(op: Op) -> Option<Demand> {
+    match op {
+        .Negate => .Some(.Prefix(.Negate)), .Complement => .Some(.Prefix(.Complement)),
+        .Not => .Some(.Prefix(.Not)), .Calc(kind) if kind != .Cat => .Some(.Infix(kind)),
+        _ => .None
+    }
+}
+
+fn Demand.answer(d: Demand,mut p: Program,x: V,y: V) -> Option<V> {
+    match d {
+        .Prefix(op) => {
+            if op != .Not && !numeric(x) { return .None }
+            if (try fold_unary(op,x,p.js,p.strings)) is .Ok(v) { return .Some(v) }
+        },
+        .Infix(op) => {
+            if !numeric(x) || !numeric(y) { return .None }
+            if (try fold_binary(mut p.strings,p.js,op,x,y)) is .Ok(v) { return .Some(v) }
+        }
+    }
     .None
 }
 
-fn Flow.fact(f: Flow,p: Program,at: u64,arg: Op,d: Demand) -> Option<V> {
-    if arg is .Push(v) { return d.answer(p,v) }
-    let .Load(s) = arg else { return .None }
-    if s.depth != 0 { return .None }
-    let source = origin(p.code,f.start,at,s.index)
-    if source is .Known(n) { return d.answer(p,n) }
-    if !f.merge { return .None }
-    let .Read(slot) = source else { return .None }
-    let .Known(a) = origin(p.code,f.left,f.right-1,slot) else { return .None }
-    let .Known(b) = origin(p.code,f.right,f.start,slot) else { return .None }
-    let result = d.answer(p,a)
-    if a == b || result == d.answer(p,b) { return result }
+// Evaluate only the two reachable combinations. Equal V results preserve
+// representation and the sign of zero. Any fault keeps the original op.
+fn Demand.meet(d: Demand,mut p: Program,x: Paths,y: Paths) -> Option<V> {
+    let v = d.answer(mut p,x.jump,y.jump)
+    if v.is_none() || (x.jump == x.fall && y.jump == y.fall) { return v }
+    if v == d.answer(mut p,x.fall,y.fall) { return v }
     .None
+}
+
+fn invariant_integer(paths: Option<Paths>) -> Option<i64> {
+    if paths is .Some(x) && x.jump == x.fall && x.jump is .Num(n) { return .Some(n) }
+    .None
+}
+
+// Return the number of consumed producers. A successful fold immediately
+// supplies a new producer to the parent in the same pass.
+fn Program.refine(mut p: Program,flow: Flow,end: u64,d: Demand) -> u64 {
+    let width: u64 = if d is .Prefix(_) { 1 } else { 2 }
+    if end < flow.start+width { return 0 }
+    let start = end-width
+    let left = flow.paths(p.code,start,p.code[start])
+    let right = if width == 1 { left } else { flow.paths(p.code,start,p.code[start+1]) }
+    if left is .Some(x) && right is .Some(y) && d.meet(mut p,x,y) is .Some(v) {
+        p.code[start] = .Push(v)
+        return width
+    }
+    // Only two independent reads can expose one constant to a later plan.
+    let .Infix(op) = d else { return 0 }
+    if !(p.code[start] is .Load(_) && p.code[start+1] is .Load(_)) { return 0 }
+    let (site,n) = if invariant_integer(left) is .Some(a) { (start,a) }
+                   else if invariant_integer(right) is .Some(b) { (start+1,b) } else { return 0 }
+    if !p.js || admits(js_guard(op).left,n) { p.code[site] = .Push(.Num(n)) }
+    0
 }
