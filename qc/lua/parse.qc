@@ -928,7 +928,7 @@
                 (if (>= i 0)
                   (let (at (+ from (* 3 i))) (assign-to (arg at) (arg (+ at 1)) (arg (+ at 2)) (+ r i)) (go (- i 1)))))
               (s ARG-TOP from)))))
-      (case (e-kind) X-CALL (single -1) X-MANY (if (not (e-b)) (syntax "syntax error")) (if JS (single -1) (syntax "syntax error"))))))
+      (case (e-kind) X-CALL (if (not JS) (single -1)) X-MANY (if (not (e-b)) (syntax "syntax error")) (if JS (single -1) (syntax "syntax error"))))))
 (closed (target)
   (let (kind (e-kind) a (e-a) safe (= kind X-INDEX) b (if safe (key-reg a (e-b)) (e-b)))
     (if (not-target? kind) (syntax "syntax error"))

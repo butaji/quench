@@ -243,7 +243,7 @@
       (rec go (i 0)
         (and (< i (fn-count f))
           (let (r (row-at (fn-rows f) i) op (if (= (row-op r) O-CALL) (row-a r) (row-op r)))
-            (or (and (remembers? op) (soon-made? (site-notes (row-at (steps-of f) i) (<= (fn-params (fn op)) PREFIX-WORDS)) n)) (go (+ i (row-width r))))))))))
+            (or (and (remembers? op) (soon-made? (site-notes (row-at (steps-of f) i) (notes-kind op (fn-params (fn op)))) n)) (go (+ i (row-width r))))))))))
 (def (soon-made? p n)
   (let (g (load8 p 8) m (if g (number-of-fn g) (load8 p 16))) (and m (!= m n) (not (compiled? m)) (> (* 2 (load4 (prof m) 4)) (price-of (fn m))))))
 (apart (hot-hit n (f val) (a val) (b val) (c val) (d val) (e val) (g val))
