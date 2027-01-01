@@ -386,10 +386,17 @@
   (case k A-ADD "__add" A-SUB "__sub" A-MUL "__mul" A-MOD "__mod" A-IDIV "__idiv" A-DIV "__div" A-POW "__pow"
     A-BAND "__band" A-BOR "__bor" A-BXOR "__bxor" A-SHL "__shl" A-SHR "__shr" A-UNM "__unm" "__bnot"))
 (closed (op-verb k) val (let (m (str-text (op-name k))) (str-part m 2 (- (str-len m) 2))))
+;; Both round down, as the machine does if neither number is below 0. Else a rest on the other side of 0 than b says that it has not: BEYOND is -1 then, or 0.
+(def (one-bit? b) (and (> b 0) (= (& b (- b 1)) 0)))
+(def (beyond r b) (>>> (if (> b 0) r (- 0 r)) 63))
 (def (mod-of a b)
-  (if (and (> b 0) (= (& b (- b 1)) 0)) (& a (- b 1))
-    (let (r (% a b)) (if (if (> b 0) (< r 0) (> r 0)) (+ r b) r))))
-(def (idiv-of a b) (let (q (/ a b)) (if (and (!= (* q b) a) (< (^ a b) 0)) (- q 1) q)))
+  (if (one-bit? b) (& a (- b 1))
+    (and (>= a 0) (> b 0)) (% a b)
+    (let (r (% a b)) (+ r (& b (beyond r b))))))
+(def (idiv-of a b)
+  (if (one-bit? b) (>>> a (ctz b))
+    (and (>= a 0) (> b 0)) (/ a b)
+    (let (q (/ a b)) (+ q (beyond (- a (* q b)) b)))))
 (def (shifted a n) (if (<= n -64) 0 (< n 0) (>> a (- 0 n)) (< n 64) (<< a n) 0))
 (def (arithmetic k (a val) (b val)) val
   (if (and JS (or (= k A-MUL) (= k A-UNM)) (ints? a b)) (js-times 1 (int-of a) (if (= k A-MUL) (int-of b) -1))

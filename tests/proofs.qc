@@ -35,6 +35,13 @@
 (def (wide-div-high x y z) (/ (& x 9223372036854775807) 140737488355327))
 (def (wide-mod-pow2 x y z) (% (& x 9223372036854775807) 64))
 (def (signed-mod31 x y z) (% x 31))
+(def (signed-div31 x y z) (/ x 31))
+(def (signed-div-two x y z) (/ x 2))
+(def (signed-div-pow2 x y z) (/ x 4096))
+(def (signed-div-high x y z) (/ x 140737488355327))
+(def (small-div x y z) (/ (- (& x 0xffffffffffff) 0x800000000000) 1009))
+(def (tiny-mod x y z) (% (- (& x 3) 2) 3))
+(def (sign-asked-before x y z) (let (a (+ (* (& x 0xffff) 17) (- (& y 15) 9))) (if (< a 0) (% a 31) (/ a 31))))
 (def (wide-mod-neighbours x y z)
   (let (a (& x 9223372036854775807) m (* (/ (& x 9223372036854775807) 31) 31))
     (and (= (% (- m 1) 31) (if (< a 31) -1 30)) (= (% m 31) 0) (= (% (+ m 1) 31) 1))))
@@ -294,7 +301,7 @@
     clear-subset 2
     (mask-join) 1
     (same-table commute cross difference telescoping xor-bijection odd-scale self-divide zero-dividend negative-mod unsigned-bias mask-disjoint bool-product nan-free upper-product self-remainder same-origin align-add-mask tag-disjoint-eq known-zero-and disjoint-add-tag sub-align-mask mul-align-mask join-known-bits sub-mul-align bits-to-range bits-to-range-hi bits-to-range-neg xor-cancel-common) 2
-    (wide-mod wide-div wide-mod-high wide-div-high wide-mod-pow2 signed-mod31 wide-mod-neighbours) 0
+    (wide-mod wide-div wide-mod-high wide-div-high wide-mod-pow2 signed-mod31 wide-mod-neighbours signed-div31 signed-div-two signed-div-pow2 signed-div-high small-div tiny-mod sign-asked-before) 0
     (branch-single-bit) 7
     (branch-mask-align bits-branch-nonneg) 8
     (factor bit-toggle shift-mask truncate shift-bound floor-int nonzero-mul sub-add-cancel) 3
