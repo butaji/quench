@@ -1,5 +1,7 @@
 """Check workload composition in the emitted Lua, independently of timing."""
+import hashlib
 from itertools import product
+import json
 from pathlib import Path
 import sys
 import unittest
@@ -11,29 +13,25 @@ import lua_programs
 # Hold the first 392 programs fixed. Select the earliest later seed for
 # each missing combination without consulting timings or compiler output.
 SUPPLEMENT = (394, 485, 491, 493, 507, 625, 777, 958)
-RANGES = {
-    'records': (0, (3, 23), (600, 1400)),
-    'nodes': (1, (32, 256), (164000, 320000)),
-    'retained': (1, (3, 24), (128, 1024)),
-    'burst': (1, (1, 2), (3, 9)),
-    'interval': (1, (64, 256), (8, 48)),
-    'ticks': (2, (1, 4), (48, 160)),
-}
 
 
 class Pressure(unittest.TestCase):
     def test_resource_ranges_and_independent_draws(self):
+        corpus = hashlib.sha256()
         for seed in range(392):
             ref = lua_pressure.profile(seed)
             for band in lua_pressure.BANDS:
                 p = lua_pressure.profile(seed, band)
-                for key in p.keys() - RANGES.keys() - {'band'}:
+                corpus.update(json.dumps(p, sort_keys=True).encode())
+                for key in p.keys() - lua_pressure.RANGES.keys() - {'band'}:
                     self.assertEqual(p[key], ref[key])
-                for key, (axis, low, high) in RANGES.items():
+                for key, (axis, low, high) in lua_pressure.RANGES.items():
                     bounds = low if band[axis] == 'L' else high
                     self.assertTrue(bounds[0] <= p[key] <= bounds[1])
                     if ref['band'][axis] == band[axis]:
                         self.assertEqual(p[key], ref[key])
+
+        self.assertEqual(corpus.hexdigest(), "b4a04324341fb80bfb1638711a4dc4a2f47a343cbdf68f824a3b3caf3b936e26")
 
     def test_combined_motifs(self):
         cells = set()

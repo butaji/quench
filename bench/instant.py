@@ -13,6 +13,17 @@ import tempfile
 import time
 
 
+BUILD_SECONDS = 52
+STAGE_SECONDS = 58
+DRIVERS = ("quench", "printer")
+
+
+def save(path, data, indent=2, **options):
+    temp = path.with_suffix(".tmp")
+    temp.write_text(json.dumps(data, indent=indent, **options) + "\n")
+    temp.replace(path)
+
+
 def event(args, seed, stage, **data):
     if not getattr(args, "instant", False):
         return
@@ -43,57 +54,59 @@ def work(benchmark, args, seed, cpu, fixing):
     case = args.out / str(seed)
     try:
         if not fixing:
-            benchmark.stream(args, [seed], cpu, time.monotonic() + 52)
+            benchmark.stream(args, [seed], cpu, time.monotonic() + BUILD_SECONDS)
             return
         import instant_fix
         def expired(*_):
             raise TimeoutError("fix exceeded its time budget")
         signal.signal(signal.SIGALRM, expired)
-        signal.alarm(58)
+        signal.alarm(STAGE_SECONDS)
         try:
-            change = instant_fix.attempt(args, case, seed, cpu, time.monotonic() + 56)
+            change = instant_fix.attempt(args, case, seed, cpu, time.monotonic() + STAGE_SECONDS - 2)
         finally:
             signal.alarm(0)
-        (case / "fix.json").write_text(json.dumps(change, default=str, indent=2) + "\n")
+        save(case / "fix.json", change, default=str)
     except KeyboardInterrupt:
         return
     except (Exception, SystemExit) as exc:
         case.mkdir(exist_ok=True)
         if fixing:
-            (case / "fix.json").write_text(json.dumps(dict(status="error", error=str(exc))) + "\n")
+            save(case / "fix.json", dict(status="error", error=str(exc)), indent=None)
         else:
             (case / "error.txt").write_text(str(exc) + "\n")
 
 
+def digest(path):
+    h = hashlib.sha256()
+    with path.open("rb") as file:
+        while block := file.read(1 << 20):
+            h.update(block)
+    return h.hexdigest()
+
+
 def driver_hashes(args):
-    return {key: hashlib.sha256(getattr(args, key).read_bytes()).hexdigest()
-            for key in ("quench", "printer")}
+    return {key: digest(getattr(args, key)) for key in DRIVERS}
 
 
-def publish(args, case, change):
+def publish(benchmark, args, case, change):
     # Only the scheduler may advance a generation. The two paths switch together.
-    metrics = change.get("metrics") or {}
-    if any(metrics.get(key, {}).get("status") != "pass"
-           for key in ("startup", "throughput", "memory")):
+    import instant_fix
+    if benchmark.unmet(change.get("metrics") or {}):
         raise ValueError("accepted fix lacks three confirmed wins")
-    drivers = {key: Path(change[key]).resolve() for key in ("quench", "printer")}
+    drivers = {key: Path(change[key]).resolve() for key in DRIVERS}
     if any(not p.is_file() or not os.access(p, os.X_OK) for p in drivers.values()):
         raise ValueError("accepted fix lacks executable drivers")
-    import instant_fix
     if instant_fix.compiler_base() != args.compiler_base:
         raise ValueError("compiler sources changed during trial")
     expected = json.loads((case / "times.json").read_text())["sha256"]
-    for key, driver in drivers.items():
-        if hashlib.sha256(getattr(args, key).read_bytes()).hexdigest() != expected[key]:
-            raise ValueError("incumbent changed during trial")
-        if hashlib.sha256(driver.read_bytes()).hexdigest() != change["drivers"][key]:
-            raise ValueError("candidate driver changed during trial")
     command = list(args.command)
-    for key, path in drivers.items():
-        command[command.index("--" + key) + 1] = str(path)
-    tmp = args.out / "drivers.tmp"
-    tmp.write_text(json.dumps(dict(generation=args.generation + 1, **drivers), default=str) + "\n")
-    tmp.replace(args.out / "drivers.json")
+    for key, driver in drivers.items():
+        if digest(getattr(args, key)) != expected[key]:
+            raise ValueError("incumbent changed during trial")
+        if digest(driver) != change["drivers"][key]:
+            raise ValueError("candidate driver changed during trial")
+        command[command.index("--" + key) + 1] = str(driver)
+    save(args.out / "drivers.json", dict(generation=args.generation + 1, **drivers), indent=None, default=str)
     args.command = command
     args.generation += 1
     args.driver_sha = change["drivers"]
@@ -102,7 +115,7 @@ def publish(args, case, change):
 
 # A resume starts a new directory, preserving previous artifacts.
 CONFIG = ("suite", "generator", "size", "complexity", "pressure", "trials", "rounds",
-          "verify_only", "clang", "lua", "quench", "printer", "before")
+          "verify_only", "clang", "lua", *DRIVERS, "before")
 
 
 def restore(args, parser):
@@ -116,7 +129,7 @@ def restore(args, parser):
         state = json.loads(path.read_text())
         for key in CONFIG:
             value = state["config"][key]
-            if key in ("quench", "printer", "before") and value:
+            if key in (*DRIVERS, "before") and value:
                 value = Path(value)
             setattr(args, key, value)
         if state.get("driver_sha") != driver_hashes(args):
@@ -171,9 +184,7 @@ def run(benchmark, args, cores, count, retry=()):
         state = dict(config={key: getattr(args, key) for key in CONFIG}, next_seed=next_seed,
                      compiler_base=getattr(args, "compiler_base", None), driver_sha=args.driver_sha,
                      pending=pending, remaining=None if count is None else max(0, count - len(retries)))
-        tmp = args.out / "resume.tmp"
-        tmp.write_text(json.dumps(state, default=str, indent=2) + "\n")
-        tmp.replace(args.out / "resume.json")
+        save(args.out / "resume.json", state, default=str)
 
     def finish(seed):
         if args.compact:
@@ -235,7 +246,7 @@ def run(benchmark, args, cores, count, retry=()):
                         change = json.loads(path.read_text())
                         status = change["status"]
                         if status == "accepted":
-                            publish(args, case, change)
+                            publish(benchmark, args, case, change)
                         elif status == "pending" and fixing >= 12:
                             raise ValueError("fix exceeded 12 bounded phases")
                         elif status not in ("pending", "unchanged", "error"):
@@ -243,7 +254,7 @@ def run(benchmark, args, cores, count, retry=()):
                     except (ValueError, KeyError, OSError, TypeError) as error:
                         status = "error"
                         change = dict(status=status, error=str(error))
-                        path.write_text(json.dumps(change) + "\n")
+                        save(path, change, indent=None)
                     event(job, seed, "fix-result", status=status, trial=job.trial,
                           metrics=change.get("metrics"), phase=change.get("phase", ""),
                           reason=change.get("reason", change.get("error", "")),
@@ -286,6 +297,6 @@ def run(benchmark, args, cores, count, retry=()):
             finish(seed)
         for _, seed, _, _ in queue:
             finish(seed)
-        (args.out / "summary.json").write_text(json.dumps(totals, indent=2) + "\n")
+        save(args.out / "summary.json", totals)
         print(f"Completed {dict(totals)}  resume {args.out}", flush=True)
     return 1 if totals["error"] or totals["fix-error"] else 3 if totals["deferred"] else 0

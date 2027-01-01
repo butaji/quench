@@ -187,6 +187,7 @@ APP_SIZES = {
     "XXXL": SIZES["huge"],
 }
 LEVELS = tuple(APP_SIZES)
+MATRIX_SIZE = len(LEVELS) ** 2
 ALIASES = {"small": "XS", "medium": "M", "large": "XL", "huge": "XXXL",
            "simple": "XS", "complex": "XXXL"}
 
@@ -265,20 +266,27 @@ def coverage(seed, suite="legacy", size="auto", complexity="auto", generator="v1
 
 
 def recommended_rounds(seed, suite="legacy", size="auto", complexity="auto", generator="v1", pressure="auto"):
-    case = coverage(seed, suite, size, complexity, generator, pressure)
+    return rounds_for(coverage(seed, suite, size, complexity, generator, pressure))
+
+
+def rounds_for(case):
     count, length = case["functions"], case["statements_per_function"]
-    weight = 10 * LEVELS.index(case["complexity"]) if suite == "apps" else (
+    weight = 10 * LEVELS.index(case["complexity"]) if case["suite"] == "apps" else (
         32 if case["complexity"] == "complex" else 0)
-    if generator == "v2":
+    if "pressure" in case:
         # Budget for scheduler, graph traffic, and the extra CPU loop together.
         return 5_000_000 // (40 + count * length + weight + case["pressure"]["ticks"])
     return 2_000_000 // (1 + count * length + weight)
 
 
 def program(seed, suite="legacy", size="auto", complexity="auto", generator="v1", pressure="auto"):
+    return render(seed, coverage(seed, suite, size, complexity, generator, pressure))
+
+
+def render(seed, case):
+    suite = case["suite"]
     if suite == "legacy":
         return legacy(seed)
-    case = coverage(seed, suite, size, complexity, generator, pressure)
     r = random.Random(seed)
     count, length, cells = case["functions"], case["statements_per_function"], case["cells"]
     attr = " <const>" if suite in ("lua54", "apps") else ""

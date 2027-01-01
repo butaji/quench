@@ -8,6 +8,9 @@
 ;; step over the live places around each call. Arguments (including floats)
 ;; arrive in argument-place order. RESULT carries the answer. RAX and RDX are scratch.
 (use "core/bounds.qc")
+(def WIDEST 4)
+(def (wide-does op) (case op (1 24 25 30 31 32 33 34 36 37) 1 (40 41 42 43 44 45 46 47 48 50 54) 1 0))
+(def (has-slp) 1)
 
 (room PRINTED 8)          ; the function, with rows and facts of its own
 (room PRINTED-ID 8)
@@ -2152,7 +2155,7 @@
 ;; ADD-WAIT clears the upper half of each kind. Use it as a bucket head while placing.
 ;; The consumed displacement links waits with the same hash. A literal and a fixed reference may have the same value.
 (closed (previous-wait v i w)
-  (let (hash (>> (* v 0x9e3779b97f4a7c15) 32)
+  (let (hash (>> (* v GOLDEN-MULTIPLIER) 32)
         bucket (wait-at (>> (* hash (load8 WAITING-COUNT 0)) 32)) head (load4 bucket 12))
     (rec go (k head)
       (if k
