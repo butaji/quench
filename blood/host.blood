@@ -45,7 +45,7 @@ fn VM.host(mut m: VM, id: u64, base: u64, count: u64) -> V fails { Fault } {
     if m.pool.ids.keys_view()[id].starts_with("utf8.") { return m.utf8_host(id,base,count)? }
     if bit_function(m.pool,.Host(id)) is .Some(op) { return .Num(bit_apply(op,number(a)?,number(b)?)) }
     match m.pool.ids.keys_view()[id] {
-        "next" | "pairs" | "ipairs" | "ipairsaux" | "pack" | "unpack" | "concat" => m.table_host(id,base,count)?,
+        "next" | "pairs" | "ipairs" | "ipairsaux" | "pack" | "unpack" | "concat" | "insert" | "remove" => m.table_host(id,base,count)?,
         "format" => { let s = m.format(base,count)?; intern(mut m.pool,s.clone()) },
         "upper" | "lower" | "byte" | "char" | "len" | "sub" | "reverse" | "rep" | "find" | "match" => m.string_host(id,base,count)?,
         "require" => m.require_library(a)?,
@@ -156,7 +156,7 @@ fn init(mut p: Program, args: Vec<str>, offset: u64, jit: bool = false) -> VM fa
             "debug" => m.library(["upvalueid","upvaluejoin"])?,
             "string" => m.string_library()?,
             "utf8" => m.utf8_library()?,
-            "table" => m.library(["pack","unpack","concat"])?,
+            "table" => m.library(["pack","unpack","concat","insert","remove"])?,
             "_VERSION" => intern(mut m.pool,"Lua 5.4"),
             "bit" | "console" | "window" | "undefined" => .Nil,
             "Math" => {

@@ -39,7 +39,7 @@ fn residual(op: Op, next: u64) -> str {
         .Ret => "return m.pop()\n",
         .Many(n,wanted) => "many_call(mut m,mut p,$n,$wanted)?\n",
         .ReturnMany(n) => "return V.Results(m.width($n))\n",
-        _ => "m.step(${instruction(op)},frame)?\n"
+        _ => "m.step(mut p,${instruction(op)},frame)?\n"
     }
 }
 // Blood resolves local bindings recursively. Bound the number of producers

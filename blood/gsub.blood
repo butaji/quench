@@ -23,7 +23,7 @@ fn replacement_text(mut out: std.bytes.Bytes,template: [u8],s: [u8],program: Lua
 fn replacement_value(mut m: VM,mut p: Program,repl: V,s: [u8],program: LuaPattern,lo: u64,hi: u64) -> V needs { Native, std.Unsafe } fails { Fault } {
     if repl is .Obj(_) {
         let key = m.capture_value(s,program.capture(1,lo,hi)?)
-        return m.get(repl,key)?
+        return m.index(mut p,repl,key)?
     }
     m.stack.push(repl)
     let n = m.push_match(s,program,lo,hi,false)?

@@ -177,10 +177,10 @@ fn VM.range(m: VM, frame: u64, slot: Slot) -> bool fails { Fault } {
     if step > 0 { n <= stop } else { n >= stop }
 }
 
-fn VM.property(mut m: VM, method: bool) fails { Fault } {
+fn VM.property(mut m: VM,mut p: Program,method: bool) needs { Native, std.Unsafe } fails { Fault } {
     let key = m.pop()
     let obj = m.pop()
-    let value = m.get(obj,key)?
+    let value = m.index(mut p,obj,key)?
     m.push_property(obj,value,method)
 }
 
@@ -188,7 +188,7 @@ fn VM.push_property(mut m: VM,obj: V,value: V,method: bool) {
     m.stack.push(value)
     if method { m.stack.push(obj) }
 }
-fn VM.step(mut m: VM, op: Op, frame: u64) fails { Fault } {
+fn VM.step(mut m: VM,mut p: Program,op: Op,frame: u64) needs { Native, std.Unsafe } fails { Fault } {
     match op {
         .Args => {
             let base = m.frames[frame].base
@@ -234,19 +234,19 @@ fn VM.step(mut m: VM, op: Op, frame: u64) fails { Fault } {
         .Table => { m.collect_if_needed(); let v = m.table(); m.stack.push(v) },
         .Named(s,k) | .Bound(s,k) => {
             let receiver = m.read_slot(frame,s)
-            let value = m.named(receiver,k)?
+            let value = m.index(mut p,receiver,.Text(k),true)?
             m.push_property(receiver,value,op is .Bound(_,_))
         },
-        .Field(k,method) => { let obj = m.pop(); let v = m.named(obj,k)?; m.push_property(obj,v,method) },
+        .Field(k,method) => { let obj = m.pop(); let v = m.index(mut p,obj,.Text(k),true)?; m.push_property(obj,v,method) },
         .Put(k,keep) => {
             let value = m.pop()
             let obj = if keep is .Receiver { m.stack[m.stack.len()-1] } else { m.pop() }
-            m.store_name(object(obj)?,k,value)
+            m.assign_key(mut p,obj,.Text(k),value,true)?
             if keep is .Value { m.stack.push(value) }
         },
-        .Get => m.property(false)?,
-        .Method => m.property(true)?,
-        .Set => { let v = m.pop(); let k = m.pop(); let t = m.pop(); m.set(t,k,v)? },
+        .Get => m.property(mut p,false)?,
+        .Method => m.property(mut p,true)?,
+        .Set => { let v = m.pop(); let k = m.pop(); let t = m.pop(); m.assign_key(mut p,t,k,v)? },
         .Dup => { let v = m.stack[m.stack.len()-1]; m.stack.push(v) },
         .Drop => { let _ = m.pop() },
         .Not => { let v = m.pop(); m.stack.push(.Bool(!truth(v,m.js,m.pool))) },

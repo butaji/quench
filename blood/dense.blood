@@ -124,3 +124,27 @@ fn Table.pop_item(mut t: Table) -> V {
         _ => { assert false; t.values = .Inline(.Nil,.Nil); .Nil }
     }
 }
+
+// Shrink only the indexed sequence. Packed boolean storage keeps its bit
+// prefix and indexed storage drops its final slots, including nil holes.
+fn Table.truncate(mut t: Table,count: u64) {
+    if t.header is .Rich(cell) && cell.view().flags.count > 0 {
+        let changed = t.header.acquire()
+        let data = changed.take()
+        data.flags.count = count
+        data.flags.words.truncate((count+WORD_BITS-1)/WORD_BITS)
+        if count%WORD_BITS != 0 && !data.flags.words.is_empty() {
+            data.flags.words[data.flags.words.len()-1] &= (1u64 << (count%WORD_BITS))-1
+        }
+        changed.set(move data)
+        t.header = .Rich(move changed)
+        return
+    }
+    match move t.values {
+        .Indexed(items,names) => {
+            items.truncate(count)
+            t.values = .Indexed(move items,move names)
+        },
+        value => t.values = value
+    }
+}

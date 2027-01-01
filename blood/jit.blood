@@ -78,8 +78,13 @@ fn VM.trace(mut m: VM,mut p: Program,frame: u64,ip: u64,trace: Trace) -> Option<
         return .Some(m.deliver(frame,target,.Num(n),ip+target.width(expr)))
     }
     let d = expr.definition()
-    let left = m.operand(frame,d.gap.left,.Nil)?
-    let right = m.operand(frame,d.gap.right,left)?
+    let left = m.input(mut p,frame,d.gap.left,.Nil)?
+    let right = if d.gap.right is .Member(_,_) {
+        m.stack.push(left)
+        let value = m.input(mut p,frame,d.gap.right,left)?
+        let _ = m.pop()
+        value
+    } else { m.operand(frame,d.gap.right,left)? }
     let live = d.gap.live()
     if live != 0 { m.stack.truncate(m.stack.len()-live) }
     let path = if expr is .Scalar(p) {
@@ -115,4 +120,13 @@ fn VM.deliver(mut m: VM,frame: u64,target: Sink,value: V,next: u64) -> u64 {
         .Branch(to) => if !truth(value,m.js,m.pool) { return to }
     }
     next
+}
+
+fn VM.input(mut m: VM,mut p: Program,frame: u64,e: Evidence,left: V)
+    -> V needs { Native, std.Unsafe } fails { Fault } {
+    if e is .Member(s,k) {
+        let obj = m.read_slot(frame,s)
+        return m.index(mut p,obj,.Text(k),true)?
+    }
+    m.operand(frame,e,left)?
 }

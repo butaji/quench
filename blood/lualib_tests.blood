@@ -43,3 +43,24 @@ test "Lua table concat uses indexed lookup and rejects invalid entries" {
         assert evaluate(src,false,true)? == "a-7-c\nfalse\tinvalid value (boolean) at index 2 in table for 'concat'\n"
     }
 }
+
+test "Lua table insert and remove shift indexed entries and return removed values" {
+    provide { Native, std.Unsafe } {
+        let src = "local t={1,2,3} table.insert(t,2,9) print(table.concat(t,',')) print(table.remove(t,3),table.concat(t,',')); table.insert(t,7); print(table.remove(t),table.concat(t,','))"
+        assert evaluate(src,false,true)? == "1,9,2,3\n2\t1,9,3\n7\t1,9,3\n"
+    }
+}
+
+test "Lua table insert and remove preserve packed booleans and nil holes" {
+    provide { Native, std.Unsafe } {
+        let src = "local b={true,false,true} table.insert(b,2,false) print(#b,b[1],b[2],b[3],b[4]); print(table.remove(b,3),#b,b[1],b[2],b[3]); local t={1,nil,3} table.insert(t,2,9); print(t[1],t[2],t[3],t[4],#t); print(table.remove(t,2),t[1],t[2],t[3],#t); print(table.remove({}))"
+        assert evaluate(src,false,true)? == "4\ttrue\tfalse\tfalse\ttrue\nfalse\t3\ttrue\tfalse\ttrue\n1\t9\tnil\t3\t4\n9\t1\tnil\t3\t3\nnil\n"
+    }
+}
+
+test "Lua table insert and remove reject invalid positions" {
+    provide { Native, std.Unsafe } {
+        let src = "local t={1,2} local a=pcall(table.insert,t,0,3) local b=pcall(table.insert,t,4,3) local c=pcall(table.insert,t,2,3,4) local d=pcall(table.remove,t,0) print(a,b,c,d); local ok,v=pcall(table.remove,t,3) print(ok,v,#t,t[1],t[2])"
+        assert evaluate(src,false,true)? == "false\tfalse\tfalse\tfalse\ntrue\tnil\t2\t1\t2\n"
+    }
+}

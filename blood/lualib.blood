@@ -113,6 +113,50 @@ fn VM.concat_arguments(mut m: VM,obj: V,separator: V,low: V,high: V) -> V fails 
     intern(mut m.pool,result)
 }
 
+fn VM.insert_argument(mut m: VM,base: u64,count: u64) -> V fails { Fault } {
+    if count < 2 || count > 3 { fail Fault { message: "wrong number of arguments to 'insert'" } }
+    let obj = m.stack[base]
+    let id = object(obj)?
+    let size = m.length(id)
+    let position = if count == 2 { size.to_i64()+1 } else { m.lua_integer(m.stack[base+1])? }
+    let value = m.stack[base+if count == 2 { 1 } else { 2 }]
+    if position < 1 || position > size.to_i64()+1 {
+        fail Fault { message: "position out of bounds" }
+    }
+    let index = position.to_u64()
+    let i = size
+    while i >= index {
+        let prior = m.get(obj,.Num(i.to_i64()))?
+        m.set(obj,.Num(i.to_i64()+1),prior)?
+        if i == index { break }
+        i -= 1
+    }
+    m.set(obj,.Num(position),value)?
+    .Results(0)
+}
+
+fn VM.remove_argument(mut m: VM,base: u64,count: u64) -> V fails { Fault } {
+    if count == 0 { fail Fault { message: "missing table argument" } }
+    let obj = m.stack[base]
+    let id = object(obj)?
+    let size = m.length(id)
+    let position = if count > 1 { m.lua_integer(m.stack[base+1])? } else { size.to_i64() }
+    if position == 0 && size == 0 { return .Nil }
+    if position == size.to_i64()+1 { return .Nil }
+    if position < 1 || position > size.to_i64() { fail Fault { message: "position out of bounds" } }
+    let removed = m.get(obj,.Num(position))?
+    let index = position.to_u64()
+    let i = index
+    while i < size {
+        let next = m.get(obj,.Num(i.to_i64()+1))?
+        m.set(obj,.Num(i.to_i64()),next)?
+        i += 1
+    }
+    let row = m.heap.slot(id)
+    row[0].truncate(size-1)
+    removed
+}
+
 fn VM.table_host(mut m: VM,id: u64,base: u64,count: u64) -> V fails { Fault } {
     if m.pool.ids.keys_view()[id] == "pack" { return m.pack_arguments(base,count)? }
     if count == 0 { fail Fault { message: "missing table argument" } }
@@ -142,6 +186,8 @@ fn VM.table_host(mut m: VM,id: u64,base: u64,count: u64) -> V fails { Fault } {
             let high = if count > 3 { m.stack[base+3] } else { V.Nil }
             return m.concat_arguments(obj,separator,low,high)?
         },
+        "insert" => return m.insert_argument(base,count)?,
+        "remove" => return m.remove_argument(base,count)?,
         _ => { assert false; return .Nil }
     }
     if value == .Nil { return .Nil }

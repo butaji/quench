@@ -45,7 +45,7 @@ fn interpret(mut m: VM, mut p: Program, frame: u64, start: u64) -> V needs { Nat
             },
             .Many(n,wanted) => many_call(mut m,mut p,n,wanted)?,
             .ReturnMany(n) => return .Results(m.width(n)),
-            _ => m.step(op,frame)?
+            _ => m.step(mut p,op,frame)?
         }
     }
     .Nil

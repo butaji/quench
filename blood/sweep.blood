@@ -220,7 +220,7 @@ fn progression(first: i64,last: i64,step: i64,seed: i64,strict: bool,js: bool) -
 // the first value beyond the limit, including the original empty domain.
 @inline(always)
 fn Table.advance(mut t: Table,first: i64,last: i64,step: i64,subtract: i64,access: Access,js: bool) -> Option<i64> {
-    if step <= 0 { return .None }
+    if step <= 0 || t.header.kind() is .Meta(_) { return .None }
     if first > last { return .Some(first) }
     if first < subtract || last > std.i64.MAX-step { return .None }
     if js && last+step > FACTOR_BOUND { return .None }

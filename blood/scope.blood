@@ -59,3 +59,56 @@ fn protected_scope(mut m: VM,mut p: Program,frame: u64,slot: u64,start: u64,end:
     if result is .Err(err) { fail err.clone() }
     unwind(mut ip,result.ok() ?? .Resume,end)
 }
+
+// Lua raw operations and constructor initialization bypass these events.
+// A table handler redirects the receiver; a function gets the receiver
+// at that point in the chain, including the original key and value.
+fn VM.index(mut m: VM,mut p: Program,receiver: V,key: V,known: bool = false)
+    -> V needs { Native, std.Unsafe } fails { Fault } {
+    if !m.js && receiver is .Obj(i) && m.heap.kind(i) is .Meta(_) {
+        return m.index_event(mut p,receiver,key,.None)?
+    }
+    if known && key is .Text(k) { return m.named(receiver,k)? }
+    m.get(receiver,key)?
+}
+
+fn VM.assign_key(mut m: VM,mut p: Program,receiver: V,key: V,value: V,known: bool = false)
+    needs { Native, std.Unsafe } fails { Fault } {
+    if !m.js && receiver is .Obj(i) && m.heap.kind(i) is .Meta(_) {
+        let _ = m.index_event(mut p,receiver,key,.Some(value))?
+    } else if known && key is .Text(k) { m.store_name(object(receiver)?,k,value) }
+    else { m.set(receiver,key,value)? }
+}
+
+fn VM.index_event(mut m: VM,mut p: Program,receiver: V,key: V,write: Option<V>)
+    -> V needs { Native, std.Unsafe } fails { Fault } {
+    let target = receiver
+    let name = if write.is_some() { "__newindex" } else { "__index" }
+    for _ in 0..2000 {
+        let id = object(target)?
+        let own = m.rawget(id,key)?
+        let method = if own != .Nil { V.Nil }
+                     else if write.is_some() { m.metamethod(target,name) }
+                     else { m.parent(id) }
+        if method == .Nil {
+            if write is .Some(value) { m.set(target,key,value)? }
+            return own
+        }
+        if method is .Closure(_,_) | .Host(_) | .Matcher(_) {
+            if m.protected_depth >= 200 { fail Fault { message: "C stack overflow" } }
+            if receiver != target { m.stack.push(receiver) }
+            m.stack.push(method)
+            m.stack.push(target)
+            m.stack.push(key)
+            if write is .Some(value) { m.stack.push(value) }
+            m.protected_depth += 1
+            let result = try call_value(mut m,mut p,if write.is_some() { 3 } else { 2 })
+            m.protected_depth -= 1
+            if receiver != target && result.is_ok() { let _ = m.pop() }
+            if result is .Err(e) { fail e.clone() }
+            return result.ok() ?? .Nil
+        }
+        target = method
+    }
+    fail Fault { message: "'$name' chain too long; possible loop" }
+}
