@@ -502,7 +502,7 @@
     (and (base-0-list? t known) (u< (int-of k) (list-count-known t list)))
     (at-set list (+ (int-of k) 1) w)
     (set-in t k w list (list-count-known t list) (= (facts-say F-META (val -1) t) 0))))
-(def (in-its-form (t val) (k val) (w val)) val (if (and JS (= (facts-say F-ONE-FORM k t) 1) (not (float? w)) (!= w 0)) (num-val (as-fraction w)) w))
+(def (in-its-form (t val) (k val) (w val)) val (if (and JS (= (facts-say F-ONE-FORM k t) 1) (!= w 0)) (num-val (as-fraction w)) w))
 (def (lua-set-index (t val) (k val) (v val)) val
   (let (known (facts-say F-PLACE k t) w (in-its-form t k v))
     (do (if (not (table? t)) (do (at-this-row) (set-other t k w))
