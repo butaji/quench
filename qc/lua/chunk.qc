@@ -2,14 +2,17 @@
 ;; this is a second grammar in front of parse.qc, whose words are instructions. Register R of Lua is local R of its function, so the parser learns which of them
 ;; functions inside catch, and keeps those in cells. Jumps are `goto`, with labels where they lead. The chunk is walked once to check it and to note beside each
 ;; byte what is asked of it later.
-;; There are 8 bytes of notes per byte of the chunk. Of a function, at its first byte: the instruction that is read, its line, and where its parts begin.
+;; There are 8 bytes of notes per byte of the chunk. Of a function, at its first byte: the instruction that is read, its line, and where its parts begin; the register
+;; that holds all values up to the top, and which of Lua's is the first of them; where the registers lie that are no parameters, less the number of these; what is known
+;; of each of Lua's registers (SAYS-OPEN).
 (def M-NOW 0) (def M-LINE 8) (def M-HEAD 12) (def M-CONSTANTS 16) (def M-CATCHES 20) (def M-INSIDE 24) (def M-LOCALS 28) (def M-NAMES 32)
-(def M-OPEN 36) (def M-OPEN-AT 40)   ; our register that holds all values up to the top, and which of Lua's is the first of them
-(def M-FIRST 44) (def M-CLOSES 48)   ; where the registers lie that are no parameters, less the number of these; for each of Lua's the register that says if a variable <close> is open there
-;; Of an instruction: how many blocks end in front of it, and whether a jump from above or below leads there, and whether the block of the first of these goes on; where the block ends that begins there; the first block
-;; that ends there and the next that ends where this one does; its line. What only the first walk needs makes
-;; room: behind it N-INSIDE of instruction I says where function I of those inside begins.
-(def N-MARKS 0) (def N-UNTIL 4) (def N-ENDS 8) (def N-ALSO 12) (def N-LINE 16) (def N-STACK 20) (def N-AROUND 16) (def N-EARLIEST 24) (def N-FAR 28) (def N-INSIDE 8) (def NOTE-SIZE 32)
+(def M-OPEN 36) (def M-OPEN-AT 40) (def M-FIRST 44) (def M-REGISTERS 48)
+;; Of an instruction: whether a jump from above or below leads there, whether the block goes on that began first of those that end there, and how many these are; where the
+;; block ends that begins there; its line.
+(def N-MARKS 0) (def N-UNTIL 4) (def N-LINE 16) (def NOTE-SIZE 32)
+;; In the first walk also: the last block to begin of those that end there, and the one before this that ends where it does; the loop of `for` around it; the first that
+;; jumps there from above, and where the last does from below; the stack. And then, of instruction I: where function I of those inside begins.
+(def N-ENDS 8) (def N-ALSO 12) (def N-AROUND 16) (def N-EARLIEST 24) (def N-FAR 28) (def N-STACK 20) (def N-INSIDE 8)
 (def FROM-ABOVE 1) (def FROM-BELOW 2) (def GOES-ON 4) (def ONE-BLOCK 8)
 (def (note-of p) (+ (load8 DECODED 0) (<< (- p (g START)) 3)))
 (rare (malformed) (not-binary "corrupted chunk"))
@@ -21,12 +24,11 @@
 (def (begins-here m part) (store4 m part (- (g POS) (g START))))
 ;; Reads on in that part of function M. Gives how many there are in it.
 (def (part-in m part) (s POS (+ (g START) (load4 m part))) (a-size))
-(def (place-of-item i) (load4 (+ (note-of (g POS)) (* 8 i)) 0))
 (def (notes-at o) (+ (load8 DECODED 0) (<< o 3)))
 (def (this-chunk) (notes-at (g F-CONT)))
 (closed (constant-at i) val
   (if (not (u< i (part-in (this-chunk) M-CONSTANTS))) (malformed))
-  (s POS (+ (g START) (place-of-item i)))
+  (s POS (+ (g START) (load4 (+ (note-of (g POS)) (* 8 i)) 0)))
   (case (load1 (chunk-bytes 1) 0) 1 (val FALSE) 17 (val TRUE) 3 (int-val (load8 (chunk-bytes 8) 0)) 19 (num-val (num (load8 (chunk-bytes 8) 0))) (4 20) (a-text) (val 0)))
 ;; How many registers, parameters or dots function M has.
 (def (head-of-chunk m k) (load1 (+ (g START) (load4 m M-HEAD)) k))
@@ -98,7 +100,8 @@
 (closed (chunk-noted)
   (let (m (note-of (g POS)))
     (text-passed) (store4 m M-LINE (a-size)) (a-size)
-    (begins-here m M-HEAD) (chunk-bytes HEAD-BYTES)
+    (begins-here m M-HEAD)
+    (let (head (chunk-bytes HEAD-BYTES)) (if (< (load1 head REGISTERS-USED) (load1 head PARAMS)) (malformed)))
     (let (n (a-size) code (chunk-bytes (* 4 n)) at (note-of code))
       (if (or (not n) (not (u< (- (what-in (load4 (+ code (* 4 n)) -4)) I-RETURN) 3))) (malformed))
       (blocks-found code n)
@@ -165,7 +168,6 @@
     open))
 (def (caught-at k) (if (not (u< k (g F-UPS))) (malformed) (let (i (load4 (capture-at (g F-UPVALUES) k) 0)) (if (= i 0) (load8 ENV-LOCAL 0) i))))
 (room ENV-LOCAL 8)     ; the local that stands for the globals: another than 0 if somebody assigns them in a program that is done ahead, where the main function runs once
-(def (own-cell r) (constant (our-register r) (val 0)) (emit lua-cell (our-register r) (our-register r) 0))
 ;; What the locals are called, as Lua tells it: the one in register R at instruction I, or, if R is -1, who tells is told which begin and end there.
 (closed (local-named r i) val
   (rec go (k (part-in (this-chunk) M-LOCALS) at 0)
@@ -186,7 +188,7 @@
 
 ;; VARIABLES <close> that may be open at the end of a block are only known at the run: of each of Lua's registers that can hold one a register of ours says it.
 (def MOST-REGISTERS 256)
-(def (says-open r) (+ (load8 (this-chunk) M-CLOSES) (* 4 r)))
+(def (says-open r) (+ (load8 (this-chunk) M-REGISTERS) (* 4 r)))
 (closed (tbc-opens r i)
   (emit-op lua-open-var (get r) (constant (reg) (local-named r i)) -1)
   (constant (load4 (says-open r) 0) (val TRUE)))
@@ -237,6 +239,10 @@
   (let (j (emit-if (if (k-in w) t (emit-op lua-flip t 0 -1))))
     (if (>= x 0) (keep-this (a-in w) x))
     (goes i to) (aim! j (emit O-END 0 0 0))))
+;; Between the last local with a name and A, where a call stands, are values that wait.
+(def (values-wait a)
+  (let (r (rec go (r a) (if (and (> r (head-of-chunk (this-chunk) PARAMS)) (not (named-local? (- r 1)))) (go (- r 1)) r)))
+    (if (< r a) (do (store8 WAITING-IN 0 (our-register r)) (store8 WAITING-IN 8 (our-register a)) (s F-STATEMENT 0)))))
 ;; The names that the table in A is given from instruction P on, up to where the constructor is over: registers below it are used again. Its layout at AT has them from the start.
 (closed (names-ahead at a p)
   (let (w (load4 p 0) what (what-in w) ends (or (test? what) (= what I-JUMP) (u< (- what I-RETURN) 3)))
@@ -264,7 +270,7 @@
       'c' (rec go (r (+ a b -2) o (get (+ a b -1))) (if (>= r a) (go (- r 1) (emit-op lua-concat (get r) o -1)) (keep-this a o)))
       'C' (do (close-registers a) (cells-over a) (if (!= (what-in (load4 p 4)) I-JUMP) (rec go (r a) (if (< r MOST-REGISTERS) (do (store4 (caught-since r) 0 0) (go (+ r 1)))))))
       'T' (tbc-opens a i)
-      '(' (do (call-over mark from (give-registers a (if b b -1))) (results a (- c 1)))
+      '(' (let (open (give-registers a (if b b -1))) (do (if (telling?) (values-wait a)) (call-over mark from open) (store8 WAITING-IN 0 0) (results a (- c 1))))
       't' (do (call-over mark from (give-registers a (if b b -1))) (returns mark (tail-results)))
       'r' (let (r (case b 1 (no-results) 2 (get a) (let (open (give-registers a (- b 1))) (if (and open (= (g ARG-TOP) (+ from 1))) (do (s ARG-TOP from) (load4 m M-OPEN)) (results-listed from open)))))
             (if (k-in w) (close-registers 0))
@@ -306,16 +312,16 @@
 ;; Gives how its arguments come, as the rule for a function in a text does.
 (closed (chunk-function o line)
   (s F-CONT o)
-  (let (m (this-chunk) from (parameters-begin 0) n (head-of-chunk m PARAMS) used (head-of-chunk m REGISTERS-USED) code (do (if (< used n) (malformed)) (instructions m)) 
+  (let (m (this-chunk) from (parameters-begin 0) n (head-of-chunk m PARAMS) used (head-of-chunk m REGISTERS-USED)
         gives (do (rec go (r 0) (if (< r n) (do (new-local (if (telling?) (local-named r 0) (val 0)) 0) (go (+ r 1))))) (parameters-over from (head-of-chunk m DOTS) 0)))
     (store4 m M-FIRST (- (reserve (- used n)) n))
-    (rec go (r n) (if (< r (locals-used)) (do (new-local (val 0) (+ (load4 m M-FIRST) r)) (if (caught? r) (own-cell r)) (go (+ r 1)))))
+    (rec go (r n) (if (< r (locals-used)) (do (new-local (val 0) (+ (load4 m M-FIRST) r)) (if (caught? r) (let (o (our-register r)) (do (constant o (val 0)) (emit lua-cell o o 0)))) (go (+ r 1)))))
     (let (n (part-in m M-CATCHES) at (g POS)) (rec go (k 0) (if (< k n) (do (up-of (load4 (note-of (+ at (* 3 k))) 0)) (go (+ k 1))))))
     (if (telling?) (let (n (part-in m M-NAMES)) (rec go (k 0) (if (< k (g F-UPS)) (let (name (if (< k n) (a-text) (val 0))) (store8 (local (caught-at k)) 0 (if (= name 0) (name-of "(no name)") name)) (go (+ k 1)))))))
     (if (and (= o (+ HEAD-SIZE 1)) (cell? 0) (ahead?)) (store8 ENV-LOCAL 0 (own-env)))
     (store4 m M-OPEN (reg))
     (let (n (instructions m) code (g POS))
-      (store8 m M-CLOSES (fresh (+ (* 12 MOST-REGISTERS) 8))) (clear-bytes (says-open 0) (* 12 MOST-REGISTERS)) (store8 (caught-since MOST-REGISTERS) 0 code)
+      (store8 m M-REGISTERS (fresh (+ (* 12 MOST-REGISTERS) 8))) (clear-bytes (says-open 0) (* 12 MOST-REGISTERS)) (store8 (caught-since MOST-REGISTERS) 0 code)
       (rec go (i 0)
         (if (< i n)
           (let (w (load4 (+ code (* 4 i)) 0) r (case (what-in w) I-CLOSES (a-in w) I-EACH (+ (a-in w) 3) -1))

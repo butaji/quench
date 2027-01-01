@@ -667,12 +667,13 @@
 
 ;; Labels in the order of the text: name, block, how many locals they see, line, who goes there (AHEAD, BACK, INTO a round), 1 + the rows of
 ;; both loops, and the register that says that it is on the way there.
-(room SEEN-LABELS (<< 1 22))
+(def MOST-LABELS (<< 1 17))
+(room SEEN-LABELS (* 64 MOST-LABELS))
 (def lua-LABEL-COUNT 288) (def SEEN-LABELS-KNOWN 296)
 (def AHEAD 1) (def BACK 2) (def INTO 4)
 (def (lua-label i) (+ SEEN-LABELS (* 64 i)))
 ;; Pending gotos hold name (0 once found), line, previous in bucket, locals.
-(room lua-WAITING (<< 1 20))
+(room lua-WAITING (* 24 MOST-LABELS))
 (def WAITING-TOP 304)
 (def (waiting i) (+ lua-WAITING (* 24 i)))
 ;; One-based links within each block. The frame holds the last label seen.
@@ -715,6 +716,7 @@
 (def (goes-there l how) (if (& (load8 l 32) how) 0 (do (store8 l 32 (| (load8 l 32) how)) (s LEARNED -1))))
 (rare (label-placed (name val) line)
     (let (i (g lua-LABEL-COUNT) l (lua-label i) b (g FRAME-TOP) old (if i (label-seen name 1) 0) level (case (g TOK) ('<eof>' 'end' 'else' 'elseif') (load8 b 8) (g LOCAL-TOP)))
+      (if (= (+ i 1) MOST-LABELS) (over-limit "labels" i))
       (if old (semantic (str-join (str-join (str-text "label '") name) (str-join (str-text "' already defined on line ") (int-text (load4 old 24))))))
       (if (>= i (g SEEN-LABELS-KNOWN)) (do (store4 l 20 0) (store8 l 32 0) (store8 l 40 0) (store8 l 48 0)))
       (store8 l 0 name) (store8 l 8 (load8 b 0)) (store4 b 4 (+ i 1)) (store4 l 16 level) (store4 l 24 line)
@@ -740,6 +742,7 @@
   (let (n (g lua-LABEL-COUNT) back (if n (label-seen name 1) 0) l (if (or back (>= n (g SEEN-LABELS-KNOWN))) back (label-seen name 0)) row (if l (load8 l (if back 48 40)) 0))
     (if back (goes-there l BACK)
       (not l) (let (h (label-bucket name) w (waiting (g WAITING-TOP)))
+        (if (= (+ (g WAITING-TOP) 1) MOST-LABELS) (over-limit "jumps" (g WAITING-TOP)))
         (start-labels) (store8 w 0 name) (store4 w 8 line) (store4 w 12 (load4 h 4)) (store8 w 16 (g LOCAL-TOP))
         (s WAITING-TOP (+ (g WAITING-TOP) 1)) (store4 h 4 (g WAITING-TOP))))
     (if l

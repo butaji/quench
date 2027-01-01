@@ -1,0 +1,48 @@
+8 5 -5 21 1.75 2 1 49.0 -7 9.5 5.5 14 1 49.0 3.5 3 9
+6 15 4 -8 28 128 3 2 7 5 28 1
+501 105 joined true true 7 3d1
+8 11 30 3 20 40 nil true
+false 10.0 true true seven true false false false true 2
+3 8 5 7
+down 10
+down 6
+1 p
+2 q
+odd 1
+odd 3
+odd 5
+2
+last
+first
+closed two 1
+in 2
+closed two 2
+closed one
+610 3 2 4
+1 9.007199254741e+15 1e+100 9007199254740993 zero long long long a text that is longer than forty letters, so it is kept in another form	3	2
+9 6 -6 24 2.0 2 2 64.0 -8 9.5 6.5 16 0 64.0 4.0 4 10
+0 8 11 -9 32 256 4 0 10 10 32 2
+501 105 joined true true 7 3d1
+8 11 30 3 20 40 nil true
+false 11.0 false true none true false true false true 1
+3 8 5 7
+down 10
+down 6
+1 p
+2 q
+odd 1
+odd 3
+odd 5
+2
+last
+first
+closed two 1
+in 2
+closed two 2
+closed one
+610 3 2 4
+2 9.007199254741e+15 1e+100 9007199254740993 zero long long long a text that is longer than forty letters, so it is kept in another form	3	2
+told.lua:1	x=5 y=5	told.lua:9: attempt to index a nil value (upvalue 'none')	told.lua:10: attempt to call a nil value (field 'missing')
+0	nil	cut: bad binary format (truncated chunk)
+nil	old: bad binary format (version mismatch)
+nil	attempt to load a binary chunk (mode is 't')
