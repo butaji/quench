@@ -93,7 +93,7 @@
 (def PREDICATED 64)     ; its first instruction needs the flags, so no way can jump past its test
 (def MAY-CALL 32)       ; one of its ways that isn't rare calls something
 ;; Whoever stands at a row comes for sure to a rare call or a throw, 2, or to some call before the way he is on ends, 1; he may go elsewhere before
-;; that end, 4. Outside of ways it stores at least once, 8, or at least twice, 16.
+;; that end, 4. The straight part stores at least once, 8, or at least twice, 16; what is behind an `if` counts if no loop comes, 32.
 (def (cold-from i) (load1 (row-info i) 4))
 (def (closed-by open) (let (p (row-place (its-row open))) (if (= (its-op p) 3) (row-place (its-row p)) p)))
 (def (cold-call? r)
@@ -114,8 +114,8 @@
   (if (>= i 0)
     (let (r (its-row i) op (row-op r) p (row-place r) behind (cold-from (+ i 1)))
       (store1 (row-info i) 4
-        (case op 2 (let (x behind y (cold-from (+ p 1))) (| (& x y 3) (if (& (| x y) 4) 4 (& (cold-from (+ (closed-by i) 1)) 29))))
-              3 (& (cold-from (+ p 1)) 2) 4 (& behind 2) 5 (| (& behind 3) (if (all-stay i p) (cold-from (+ p 1)) 4)) 7 (| (& (cold-from (+ p 1)) 2) 4) (6 8) 4
+        (case op 2 (let (x behind y (cold-from (+ p 1)) z (cold-from (+ (closed-by i) 1)) loops (& (| x y z) 32)) (| (& x y 3) loops (if (& (| x y) 4) 4 (& z (if loops 5 29)))))
+              3 (& (cold-from (+ p 1)) 2) 4 (& behind 2) 5 (| 32 (& behind 3) (if (all-stay i p) (cold-from (+ p 1)) 4)) 7 (| (& (cold-from (+ p 1)) 2) 4) (6 8) 4
           (| behind (if (u< (- op 20) 4) (| 8 (<< (& behind 8) 1)) 0)
              (if (or (= op 15) (= op 54) (= op 60) (cold-call? r)) 3 (is-call op) (and (not (last-call (load8 PRINTED 0) i)) (do (if (not (& behind 2)) (store8 FIRST-CALL 0 i)) 1)) 0))))
       (find-cold (- i 1)))))
@@ -129,7 +129,6 @@
         (case op 2 (and (called-from (+ i 1)) (called-from (+ p 1))) 3 (called-from (+ p 1)) 5 (or (& (opener i) CALLS) (called-from (+ i 1))) 6 (!= p open) 7 (or (>= p end) (called-from (+ p 1)))
           (or (u< (- op 8) 3) (= op 12) (= op 14) (= op 15) (>= op FIRST-OWN) (called-from (+ i 1)))))
       (find-calls (- i 1) open end))))
-(def (repeats-in? i end) (and (< i end) (or (= (its-op i) 5) (repeats-in? (+ i 1) end))))
 ;; A detached function cannot refer back to its source record or instructions.
 (closed (shape n source)
   (store1 (row-info n) 4 0) (store8 FIRST-CALL 0 n) (find-cold (- n 1))
@@ -145,12 +144,12 @@
           (writes op) (store1 (reg-at (row-d r)) 20 1))
         (if (or (= op 2) (= op 5)) (let (p (row-place r)) (push-shape open)
                 (if (= op 2) (store2 (row-info i) 6 0))
-                ;; Keep the shorter path straight past a group of stores, unless calls decide the layout or a loop is among them.
+                ;; Keep the shorter path straight past a group of stores, unless calls decide the layout or the longer one goes round.
                 (store4 (row-info i) 0
                   (if (= op 5) 0
                     (let (a (cold-from (+ i 1)) x (& a 3) y (& (cold-from (+ p 1)) 3))
                       (| (if (> x y) COLD-FIRST (> y x) COLD-SECOND
-                           (and (= x 0) (>= open 0) (& a 16) (> (- p i) (- (closed-by i) p)) (not (repeats-in? i p))) COLD-FIRST 0)
+                           (and (= x 0) (>= open 0) (& a 16) (!= (its-op (- p 1)) 6) (> (- p i) (- (closed-by i) p))) COLD-FIRST 0)
                          (if (& (| x y) 2) RARE-ONE 0)))))
                 (go (+ i 1) i))
           (= op 4)
