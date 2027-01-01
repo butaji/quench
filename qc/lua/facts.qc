@@ -384,8 +384,15 @@
 (def (one-form? s k) (and (one-of s) (form-of-all s k 0)))
 (def (kept-as-fraction? s k x)
   (and (one-of s) (surely-number? x) (load8 PROVING 0)
-       (form-of-all s k (or (fraction-or-nil? (seen-what x)) (= (| (seen-what x) 1) (| SOME-FORM 1)) (some-has-form? s k)))
+       (form-of-all s k (or (fraction-or-nil? (seen-what x)) (both-forms? s k (| (seen-what x) 1)) (some-has-form? s k)))
        (do (if (& (seen-what x) 1) (put-under s k join-nil! x)) 1)))
+;; One source brings whole numbers only, another what may be either: then fractions are among them. Where all come from one source
+;; that may be either, they are whole as a rule: a count that could grow beyond the small numbers.
+(def (both-forms? s k x)
+  (rec go (i 0)
+    (and (< i (many-in s))
+         (let (p (fact-of-both (being-at s i) k) was (if (some? p) (| (being-in p) 1) 0))
+           (or (and (= x (| SOME-FORM 1)) (= was (| (of-form int-val) 1))) (and (= x (| (of-form int-val) 1)) (= was (| SOME-FORM 1))) (go (+ i 1)))))))
 (def (join-nil! p x) (join! p 0 0 NIL))
 (def (some-has-form? s k) (rec go (i 0) (and (< i (many-in s)) (or (fractions-only? (fact-of-both (being-at s i) k)) (go (+ i 1))))))
 ;; PLACES. Each table is made with a place for every name that ever stands in it, names of functions last: many tables have fields, few have methods. A name has the same place in all of them, so that nobody has to look.
