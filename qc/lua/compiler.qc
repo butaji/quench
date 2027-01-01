@@ -79,7 +79,7 @@
 (room OSR-NOW OSR-SIZE)
 (room OSR-FRAME 8)          ; where the closure stands whose loop is compiled now
 (room OSR-KEPT 8)
-(room OSR-LEFT 8)           ; how often that code may still be left before all of it is thrown away
+(room OSR-OF 8)             ; the function that the newest is for
 (def (osr-same? a b) (rec go (i 0) (and (= (load8 (+ a i) 0) (load8 (+ b i) 0)) (or (= i (- OSR-SIZE 8)) (go (+ i 8))))))
 (def (osr-kept) (rec go (k (load8 OSR-KEPT 0)) (if (or (= k 0) (osr-same? (+ k 16) OSR-NOW)) k (go (load8 k 0)))))
 (def (last-kept) (rec go (k (load8 OSR-KEPT 0)) (if (or (= k 0) (= (load8 k 16) (load8 OSR-NOW 0))) k (go (load8 k 0)))))   ; what was made last for this loop
@@ -470,8 +470,9 @@
     (if (object-word? w) (caught-now n w 0)))   ; left code gives no closure back that nothing reads any more
   (held-now ext (+ OSR-NOW 8))
   (store8 OSR-FRAME 0 (int ext))
-  (let (kept (osr-kept) code (if kept (load8 kept 8) (compiled-osr f (take (+ 16 OSR-SIZE))))) (store8 OSR-FRAME 0 0) code))
+  (let (kept (osr-kept) code (if kept (load8 kept 8) (compiled-osr f (take (+ 24 OSR-SIZE))))) (store8 OSR-FRAME 0 0) code))
 (closed (compiled-osr f kept)   ; that lies before the code, whose pages become read-only
+  (store8 OSR-OF 0 (number-of-fn f))
   (let (before (load8 MIX-VISITS 0) from (do (numbered-room) (copy8 (+ kept 16) OSR-NOW (/ OSR-SIZE 8)) (store8 OSR-SPEC 0 (int (+ kept 16))) (code-open)) mark (load8 OWN-AT 0) m (made))
     (store8 BLOCKS-SIZE 0 0)
     (clear-givens)
@@ -481,8 +482,7 @@
       (store8 EXAMPLES 0 0)
       (numbered-made 0 1)
       (store8 HEARD 0 0) (store8 LEAVER 0 0)
-      (store1 OSR-LEFT 0 (min (miss-limit (charge-compilation (number-of-fn f) before) 1) 8))
-      (store4 OSR-LEFT 4 (number-of-fn f))
+      (store8 kept (+ 16 OSR-SIZE) (min (miss-limit (charge-compilation (number-of-fn f) before) 1) 8))   ; how often it may be left
       (store8 OWN-AT 0 mark)
       (rec go (b BLOCKS end (+ BLOCKS (load8 BLOCKS-SIZE 0)))
         (if (< b end) (do (link b 0) (go (block-behind b) end))))

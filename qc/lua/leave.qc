@@ -54,7 +54,7 @@
             (go (- i 1) depth)))))))
 (closed (left-before? n f r g x)
   (let (site (site-before f r))
-    (if (or (and (= n 0) (or (= g beside) (= g set-beyond) (= g list-ends)) (some-row f 0 indexed-store?)) (and site (!= g nameless) (not (usual? site))) (settled-down? (if n n (load4 OSR-LEFT 4)) g)) 1
+    (if (or (and (= n 0) (or (= g beside) (= g set-beyond) (= g list-ends)) (some-row f 0 indexed-store?)) (and site (!= g nameless) (not (usual? site))) (settled-down? (if n n (load8 OSR-OF 0)) g)) 1
       (or (left-marked? (left-row f r g) g) (left-marked? (fn-rows f) g) (and (or (= g beside) (= g index-missed)) (left-marked? (row-walked f r) beside)) (and (= g list-ends) (list-once-ended? x) (do (left-marked r g) 1))))))
 ;; Nothing stands under a name: code that doesn't answer nil by itself there yet will do so. If it did, this was a rarer case, which is kept.
 (def FIRST-NIL 1)
@@ -108,17 +108,27 @@
 ;; BY: the function, which code of it has left, and for which operation. Many calls of it may still go on in code that was replaced since: they say nothing against the newest.
 (def (left-note f r by)
   (let (n (& by 65535)) (if (or (= n 0) (compiled? n)) (left-counted f r n (>> by 40) (and n (= (& (>> by 16) 0xffffff) (newest n)))))))
+(room OUTMOST-LEFT 8)
+(def (left-outmost) (>> (load8 (+ LEFT-FRAMES (* (load8 OUTMOST-LEFT 0) LEFT-ROOM)) 0) LEFT-FUNCTION))
+;; The code of a loop in function N was left. When the newest was left too often, all for N goes.
+(def (loops-left n)
+  (rec go (at OSR-KEPT worn -1)
+    (let (k (load8 at 0))
+      (if k
+        (if (u< (- (load8 k 16) (int (fn-rows (fn n)))) (* ROW (fn-count (fn n))))
+          (if (if (< worn 0) (worn-out? (+ k (+ 16 OSR-SIZE))) worn) (do (store8 at 0 (load8 k 0)) (go at 1)))
+          (go k worn))))))
 (apart (left-counted f r n g counts)
   (if (= (row-op (- r ROW)) 5) (left-marked (- r ROW) g))
   ;; A name's site and the row that asks it are one step.
   (if (= g FIRST-NIL) (nil-met! (row-at (fn-constants f) (pool-place r)))
     (do (left-marked (left-row f (if (= (row-op r) O-SITE) (+ r ROW) r) g) g)
-        (let (cn (if n n (load4 OSR-LEFT 4)))
+        (let (cn (if n n (left-outmost)))
           (if (and cn (or (not n) counts) (not (= g index-behind))
                    (or (> (load8 (prof cn) COST-SO-FAR) SETTLE-AT)
                        (and n (!= g index-missed) (>= (newest n) 2))))
             (left-marked (fn-rows f) g)))))
-  (if (= n 0) (if (worn-out? OSR-LEFT) (store8 OSR-KEPT 0 0))
+  (if (= n 0) (loops-left (left-outmost))
     (and counts (or (<= (load8 (prof n) COST-SO-FAR) SETTLE-AT) (affords? n)) (worn-out? (+ (prof n) 1)) (!= (fn-code (fn n)) (code-of lua-enter)) (!= (fn-code (fn n)) (code-of lua-walk))) (compile-live n (pointer (load8 LEFT-AT 0)))))
 ;; The function around it stands below on the stack, and all of them are there before the first goes on, and before a large number becomes an object: that
 ;; may move all others.
@@ -127,7 +137,6 @@
     (if bits (let (r (ctz bits)) (store8 (nth at r) 0 (call what (load8 (nth from (+ r 1)) 0))) (go (& bits (- bits 1)))))))
 (closed (nothing-yet n) (- n n))
 (closed (number-left n) (int (int-val n)))
-(room OUTMOST-LEFT 8)
 (def (numbers-left k at)
   (let (from (+ LEFT-FRAMES (* k LEFT-ROOM)))
     (each-number from at number-left)
