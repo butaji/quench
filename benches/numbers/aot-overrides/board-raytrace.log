@@ -1,0 +1,12 @@
+   [59ms]  bundle  1 module
+   [51ms]   check  1,201 lines
+  [118ms] compile  /tmp/quench-board-f5d4fdc2d0/target/tmpmyvzwtp1/raytrace.bun-aot  71.2 MB  5.2k lines/s
+         build id  82aebddc9705d475c5233462952f9b2f
+raytrace aot ok first 4.77 ms build 2.020 s
+raytrace aot start 0.144 ms run 1.768 ms peak 572 KiB image 515200 bytes
+raytrace-js-aot ref1 /tmp/raytrace-dynamic start-ns=143877 limit=799415.25 remove=0 run-ns=1767615 limit=566013 remove=1201602 rss-bytes=585728 limit=1179648 remove=0
+raytrace-js-aot ref2 /tmp/raytrace-static start-ns=143877 limit=273630 remove=0 run-ns=1767615 limit=256662 remove=1510953 rss-bytes=585728 limit=556032 remove=29696
+raytrace-js-aot ref3 /tmp/quench-board-f5d4fdc2d0/target/tmpmyvzwtp1/raytrace.bun-aot start-ns=143877 limit=1463491.5 remove=0 run-ns=1767615 limit=1334932.5 remove=432682.5 rss-bytes=585728 limit=14333952 remove=0
+raytrace-js-aot body-run-ns=1623738 limit=256662 remove=1367076
+raytrace-js-aot init-run-ns=143877 limit=256662 remove=0
+raytrace-js-aot init-rss-bytes=393216 limit=556032 remove=0

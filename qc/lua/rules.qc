@@ -91,7 +91,9 @@
 ;; The word before the rows holds the aligned step address. Bit zero requests fusion on entry.
 ;; Avoid a new page for single steps when fusion is cheap. Estimate three words per row for the plan, live sets and pointers.
 (def (step-word f) (load8 (- (fn-rows f) 8) 0))
-(def (steps-of f) (& (step-word f) -2))
+(def (steps-of f) (pointer (& (step-word f) 0xfffffffffffe)))
+;; Working out which steps join costs some 2,000 instructions a row, and a joined one saves about 15: the word counts the entries above the address until that pays.
+(def ONE-ENTRY (<< 1 48)) (def ENTRIES-PER-PLAN 64)
 (def (walks? body) (= (fn-code body) (load8 WALK-CODE 0)))
 ;; Only steps written in place get lua-walk. Other entries still need the separate step address.
 ;; The way that already knows its body walks skips the walk test. Body stands third, where the steps take it.
@@ -150,7 +152,7 @@
         fits (and g (<= (fn-registers body) MOST-LEFT) (or (not short) (<= (fn-params body) PREFIX-WORDS))) door (and g (= (fn-code body) (code-of lua-enter)))
         counts (and fits door (load8 COUNTS 0) (uncounted? g)) walked (and fits (or counts (walks? body))))
     (do (store8 p 0 (if (and door (not counts)) p (int f)))   ; on its first way in it is not noted yet: no value is P
-        (store8 p 8 (if walked body 0)) (store8 p 16 (if counts (steps-of body) walked (fn-rows body) g))
+        (store8 p 8 (if walked body 0)) (store8 p 16 (if counts (int (steps-of body)) walked (int (fn-rows body)) g))
         (if walked (do (store2 p 28 (fn-registers body)) (store2 p 30 (if counts (load8 COUNTS 0) (row-op (fn-rows body))))))
         ;; Link a site only once, even when its callee changes. Zero means unlinked, one ends the list.
         (if (not (load4 p 24)) (do (store4 p 24 (+ (load8 SOON-NOTED 0) 1)) (store8 SOON-NOTED 0 (+ (- p SOON) 1)))))))
@@ -227,7 +229,8 @@
 (def (lua-enter (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val
   (let (n (number-of f) body (fn n) steps (step-word body))
     (counted)
-    (if (or (not steps) (& steps 1))
+    (if (and (& steps 1) (> steps 1) (< steps (* ENTRIES-PER-PLAN ONE-ENTRY))) (store8 (- (fn-rows body) 8) 0 (+ steps ONE-ENTRY))
+        (or (not steps) (& steps 1))
       (let (fast (and (<= steps 1) (let (bytes (* ROW (fn-count body)))
               (or (>= (* 3 bytes) WORK-PAD) (<= bytes (& (- 0 (row-room 0)) (- PAGE 1)))))))
         (steps-made body fast (steps-of body))
