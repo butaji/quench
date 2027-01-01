@@ -57,8 +57,12 @@
 (rare (file-main (name val)) val (let (entry (file-parsed name)) (if entry (list-1 (main-closure entry)) (says "cannot open " name ""))))
 (apart (lib-loadfile (f val) (a val) (mode val) (env val)) val (let (name (need-text 1 "loadfile" a)) (do (only-at-run) (in-env (catch file-main name) env))))
 (apart (lib-dofile (f val) (a val)) val (do (only-at-run) (lua-call-0 (lua-first (file-main (need-text 1 "dofile" a))))))
+;; The program's own function is entered once. Only what may compile a loop in it still asks for its rows; nobody else finds any.
+(def (run-once f)
+  (if (not (and (load8 JIT 0) (= (step-word f) 1)))
+    (do (steps-made f ONCE 0) (if (load8 JIT 0) (store4 f 32 (- (load4 f 32) (fn-count f)))))))
 (closed (run-file (l val)) val
   (let (name (integer-get (loadv ROOTS R-ARG) (int-word 0)) entry (file-parsed name))
     (if (not entry) (fail (str-join (str-text "cannot open ") name))
       (ahead?) (do (build-app entry) (val TRUE))
-      (do (lua-call-list (main-closure entry) l) (val TRUE)))))
+      (do (run-once (fn entry)) (lua-call-list (main-closure entry) l) (val TRUE)))))
