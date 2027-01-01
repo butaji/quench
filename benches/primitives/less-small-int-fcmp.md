@@ -1,0 +1,3 @@
+# Small integer direct-fcmp trial (rejected)
+
+Upstream `888486b7fd` added direct `fcmp` comparisons for small integers against floats in `less`. On the full work gate, `digit-shifts.js` measured 6,367,628 instructions against the recorded 6,225,549; the existing 1.02x ceiling is 6,350,059.98, so the trial exceeds it by 17,568 instructions. The independently measured parent was 6,253,200; the candidate was 6,367,638. The displayed 1.02x ratio rounds down and does not pass the exact guard. Reverted only the two direct-fcmp branches; the small-int conversion remains handled by the existing `int-num` and `num-int` helpers.
