@@ -2657,7 +2657,7 @@
     (if (= k j2) (= depth 0)
       (let (r (row k) op (row-op r))
         (if (= op GONE) (go (+ k 1) depth)
-          (or (= op 8) (= op 14) (= op 15) (alone-reads-reg? r d)) 0
+          (or (= op 14) (alone-reads-reg? r d)) 0
           (or (= op 2) (= op 5)) (go (+ k 1) (+ depth 1))
           (= op 3) (and (> depth 0) (go (+ k 1) depth))
           (= op 4) (and (> depth 0) (go (+ k 1) (- depth 1)))
