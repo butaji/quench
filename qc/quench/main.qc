@@ -9,7 +9,7 @@
   (if (rec go (i 1)
         (if (>= i (load8 args 0)) 0
           (let (w (load8 args (* 8 (+ i 1))))
-            (if (or (command? w "--costs") (command? w "--blocks")) (go (+ i 2))
-              (or (command? w "aot") (command? w "--no-jit")) (go (+ i 1))
+            (if (or (costs? w) (cost-blocks? w)) (go (+ i 2))
+              (or (aot? w) (no-jit? w)) (go (+ i 1))
               (js-name? w)))))
     (other (quench args)) (quench args)))
