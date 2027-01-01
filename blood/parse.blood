@@ -5,7 +5,7 @@ struct Parser {
     globals: Map<str,u64> = Map.new<str,u64>(),
     skip: Map<u64,u64> = Map.new<u64,u64>(), breaks: Vec<u64> = [], continues: Vec<u64> = [],
     source: str, words: Vec<Token>, at: u64 = 0, p: Program, names: Vec<Binding> = [],
-    expandable: bool = false, variadic: bool = true, handlers: u64 = 0, level: u64 = 0, body: u64 = 0
+    environment: bool = false, expandable: bool = false, variadic: bool = true, handlers: u64 = 0, level: u64 = 0, body: u64 = 0
 }
 
 fn Parser.word(r: Parser,i: u64) -> view str { r.words[i].text(r.source) }
@@ -191,7 +191,7 @@ fn Parser.atom(mut r: Parser) fails { Fault } {
             if r.p.js && letter(t.byte(0)) && (try r.resolve(t)).is_err() {
                 let .Text(id) = intern(mut r.p.strings,t) else { fail Fault { message: "bad identifier" } }
                 r.emit(.Global(id))
-            } else { let slot = r.resolve(t)?; r.emit(.Load(slot)) }
+            } else { r.reference(t)? }
         }
     }
 }

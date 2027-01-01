@@ -1,0 +1,68 @@
+namespace quench
+
+// Keep globals in scalar slots unless the program observes the table itself.
+fn Parser.environment_scan(mut r: Parser) {
+    for word in r.words {
+        let name = word.text(r.source)
+        if name == "_G" || name == "_ENV" {
+            r.environment = true
+            for i in 0..BUILTINS.len() {
+                if lua_builtin(BUILTINS[i]) { r.p.required |= 1u64 << i }
+            }
+            return
+        }
+    }
+}
+
+fn Parser.reference(mut r: Parser,name: str) fails { Fault } {
+    let s = r.resolve(name)?
+    if r.environment && s.depth == r.level && (s.index < BUILTINS.len() || r.globals.lookup(name) == .Some(s.index)) {
+        r.emit(.Load(Slot { depth: r.level, index: ENV_SLOT }))
+        if name != "_ENV" { r.key(name); r.emit(.Get) }
+    } else { r.emit(.Load(s)) }
+}
+
+// Literal chunks are ordinary variadic bodies. Compile them with only the
+// chunk scope visible and leave dispatch to the runtime identity of load.
+fn Parser.chunks(mut r: Parser) fails { Fault } {
+    let inputs = Vec.new<u64>()
+    for i in 0..r.words.len()-1 {
+        if r.word(i) != "load" { continue }
+        let j = if r.word(i+1) == "(" { i+2 } else { i+1 }
+        if !quoted(r.word(j)) { continue }
+        let text = unquote(r.word(j))?
+        let .Text(id) = intern(mut r.p.strings,text) else { continue }
+        if !inputs.contains(id) { inputs.push(id) }
+    }
+    for id in inputs {
+        let source = "(...)\n${r.p.strings.ids.keys_view()[id]}\nend"
+        let start = r.p.code.len()
+        let body = r.p.bodies.len()
+        let result = try r.chunk(move source)
+        if result is .Err(e) {
+            r.p.code.truncate(start)
+            r.p.bodies.truncate(body)
+            let message = intern(mut r.p.strings,e.message)
+            r.p.chunks.push(Chunk { id, result: message })
+        } else {
+            r.p.chunks.push(Chunk { id, result: .Closure(body.to_u32(),0) })
+        }
+    }
+}
+
+fn Parser.chunk(mut r: Parser,move source: str) fails { Fault } {
+    let words = lex(source,false)?
+    let child = Parser {
+        source: move source, words: move words, environment: r.environment,
+        names: r.names.clone(), globals: std.mem.replace(mut r.globals,Map.new<str,u64>()),
+        p: std.mem.replace(mut r.p,Program { js: false })
+    }
+    let result = try child.function(false)
+    let complete = child.peek() == ""
+    r.p = move child.p
+    r.globals = move child.globals
+    if result is .Err(e) { fail e.clone() }
+    if !complete { fail Fault { message: "unexpected end in loaded chunk" } }
+    r.emit(.Drop)
+    r.emit(.ReturnMany(0))
+}

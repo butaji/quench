@@ -1,0 +1,119 @@
+namespace quench
+
+// The previous key identifies a position in one of the table's three stores.
+// Nil marks the start of each store, including after exhausting its predecessor.
+fn VM.raw_successor(m: VM,i: u64,previous: V) -> (V,V) fails { Fault } {
+    let key = previous
+    if key is .Float(_) && (try number(key)) is .Ok(n) { key = .Num(n) }
+    let size = m.length(i)
+    let start: u64 = 0
+    if key is .Num(n) && n > 0 && n.to_u64() <= size {
+        start = n.to_u64()
+        key = .Nil
+    }
+    if key == .Nil {
+        for j in start..size {
+            let value = m.element(i,j)
+            if value != .Nil { return (.Num(j.to_i64()+1),value) }
+        }
+    }
+    let layout = m.heap.layout(i)
+    start = 0
+    if key is .Text(id) && m.layouts[layout].lookup(id) is .Some(slot) {
+        start = slot+1
+        key = .Nil
+    }
+    if key == .Nil {
+        for j in start..m.layouts[layout].names.len() {
+            let id = m.layouts[layout].names[j]
+            if m.name_at(i,id) is .Some(value) { return (.Text(id),value) }
+        }
+    }
+    let row = m.heap.at(i)
+    if !row.is_empty() && row[0].header is .Rich(meta) && meta.view().sparse is .Some(dict) {
+        return sparse_successor(dict.view(),key)?
+    }
+    if key != .Nil { fail Fault { message: "invalid key to 'next'" } }
+    (.Nil,.Nil)
+}
+
+fn sparse_successor(entries: Map<V,V>,key: V) -> (V,V) fails { Fault } {
+    let start: u64 = 0
+    if key != .Nil {
+        let .Ok(index) = try entries.index_of(key) else { fail Fault { message: "invalid key to 'next'" } }
+        start = index+1
+    }
+    for j in start..entries.len() {
+        let value = entries.values_view()[j]
+        if value != .Nil { return (entries.keys_view()[j],value) }
+    }
+    (.Nil,.Nil)
+}
+
+fn VM.pack_arguments(mut m: VM,base: u64,count: u64) -> V fails { Fault } {
+    m.collect_if_needed()
+    let obj = m.table()
+    if count > 0 {
+        let items = m.stack.slice(base,base+count)
+        let row = m.heap.slot(object(obj)?)
+        row[0].install(move items)
+    }
+    let key = intern(mut m.pool,"n")
+    m.set(obj,key,.Num(count.to_i64()))?
+    obj
+}
+
+fn VM.lua_integer(m: VM,arg: V) -> i64 fails { Fault } {
+    if arg is .Text(k) { return number(numeric_text(m.pool.ids.keys_view()[k]))? }
+    number(arg)?
+}
+
+// Lua 5.4's LUAI_MAXSTACK bounds expansion even for a sparse or empty table.
+const LUA_MAX_STACK: i64 = 1000000
+
+fn VM.unpack_arguments(mut m: VM,obj: V,low: V,high: V) -> V fails { Fault } {
+    let i = object(obj)?
+    let first = if low == .Nil { 1 } else { m.lua_integer(low)? }
+    let last = if high == .Nil { m.length(i).to_i64() } else { m.lua_integer(high)? }
+    if first > last { return .Results(0) }
+    if first <= std.i64.MAX-LUA_MAX_STACK && last >= first+LUA_MAX_STACK {
+        fail Fault { message: "too many results to unpack" }
+    }
+    let count = (last-first+1).to_u64()
+    for j in 0..count {
+        let value = m.get(obj,.Num(first+j.to_i64()))?
+        m.stack.push(value)
+    }
+    .Results(count)
+}
+
+fn VM.table_host(mut m: VM,id: u64,base: u64,count: u64) -> V fails { Fault } {
+    if m.pool.ids.keys_view()[id] == "pack" { return m.pack_arguments(base,count)? }
+    if count == 0 { fail Fault { message: "missing table argument" } }
+    let obj = m.stack[base]
+    let previous = if count > 1 { m.stack[base+1] } else { V.Nil }
+    let (key,value) = match m.pool.ids.keys_view()[id] {
+        "pairs" | "ipairs" => {
+            let indexed = m.pool.ids.keys_view()[id] == "ipairs"
+            let step = m.builtin(if indexed { "ipairsaux" } else { "next" })
+            m.stack.push(step)
+            m.stack.push(obj)
+            m.stack.push(if indexed { .Num(0) } else { .Nil })
+            return .Results(3)
+        },
+        "next" => m.raw_successor(object(obj)?,previous)?,
+        "ipairsaux" => {
+            let index = V.Num(integer_op(.Add,m.lua_integer(previous)?,1))
+            (index,m.get(obj,index)?)
+        },
+        "unpack" => {
+            let high = if count > 2 { m.stack[base+2] } else { V.Nil }
+            return m.unpack_arguments(obj,previous,high)?
+        },
+        _ => { assert false; return .Nil }
+    }
+    if value == .Nil { return .Nil }
+    m.stack.push(key)
+    m.stack.push(value)
+    .Results(2)
+}

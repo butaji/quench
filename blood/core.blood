@@ -24,7 +24,9 @@ enum Op {
 }
 
 struct Body { start: u64, size: u64 = 0, params: u64 = 0, captures: bool = false }
+struct Chunk { id: u64, result: V }
 struct Program {
+    chunks: Vec<Chunk> = [],
     required: u64 = 0,
     traces: Vec<Trace> = [],
     code: Vec<Op> = [], bodies: Vec<Body> = [], strings: Pool = Pool {}, js: bool

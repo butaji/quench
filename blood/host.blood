@@ -1,6 +1,13 @@
 namespace quench
 
-const BUILTINS: [str; 28] = ["arg","print","tonumber","error","assert","setmetatable","math","_VERSION","bit","bit32","load","pcall","io","tostring","console","window","Math","undefined","Error","String","Object","alert","RegExp","Date","parseInt","this","Array","select"]
+const BUILTINS: [str; 33] = ["arg","print","tonumber","error","assert","setmetatable","math","_VERSION","bit","bit32","load","pcall","io","tostring","console","window","Math","undefined","Error","String","Object","alert","RegExp","Date","parseInt","this","Array","select","table","next","pairs","ipairs","_G"]
+const ENV_SLOT: u64 = BUILTINS.len()-1
+fn lua_builtin(name: str) -> bool {
+    match name {
+        "this" | "Math" | "console" | "window" | "undefined" | "Error" | "String" | "Object" | "Array" | "RegExp" | "Date" | "parseInt" | "alert" => false,
+        _ => true
+    }
+}
 const CHUNK_ARGS: u64 = 1u64 << BUILTINS.len()
 
 // These operations require no host effects. A closed region may bind
@@ -31,6 +38,7 @@ fn VM.host(mut m: VM, id: u64, base: u64, count: u64) -> V fails { Fault } {
     let b = if count > 1 { m.stack[base+1] } else { V.Nil }
     if bit_function(m.pool,.Host(id)) is .Some(op) { return .Num(bit_apply(op,number(a)?,number(b)?)) }
     match m.pool.ids.keys_view()[id] {
+        "next" | "pairs" | "ipairs" | "ipairsaux" | "pack" | "unpack" => m.table_host(id,base,count)?,
         "format" => { let s = m.format(base,count)?; intern(mut m.pool,s.clone()) },
         "sub" if count >= 2 => {
             let .Text(i) = a else { fail Fault { message: "expected string" } }
@@ -44,7 +52,14 @@ fn VM.host(mut m: VM, id: u64, base: u64, count: u64) -> V fails { Fault } {
         "sqrt" => real(std.f64.sqrt(as_float(a)?)),
         "abs" => { let n = number(a)?; .Num(if n < 0 { -n } else { n }) },
         "floor" => .Num(std.f64.floor(as_float(a)?).to_i64()),
-        "max" => .Num(std.num.max(number(a)?,number(b)?)),
+        "max" if count > 0 => {
+            let best = a
+            for i in 1..count {
+                let v = m.stack[base+i]
+                if calculate(mut m.pool,false,.Lt,best,v)? == .Bool(true) { best = v }
+            }
+            best
+        },
         "print" => {
             let first: u64 = if m.js { 1 } else { 0 }
             for i in first..count {
@@ -137,7 +152,9 @@ fn init(mut p: Program, args: Vec<str>, offset: u64, jit: bool = false) -> VM fa
                 row[0].header.change(.RootCallable(f))
                 obj
             },
-            "_VERSION" => intern(mut m.pool,"Lua 5.2"),
+            "_G" => m.table(),
+            "table" => m.library(["pack","unpack"])?,
+            "_VERSION" => intern(mut m.pool,"Lua 5.4"),
             "bit" | "console" | "window" | "undefined" => .Nil,
             "Math" => {
                 let math = m.library(["log","pow","sqrt","abs","max","min","floor"])?
@@ -148,6 +165,13 @@ fn init(mut p: Program, args: Vec<str>, offset: u64, jit: bool = false) -> VM fa
             "math" => m.library(["sqrt","abs","floor","max","cos","sin"])?,
             "bit32" => m.library(["band","bxor","rshift","lshift"])?,
             _ => m.builtin(BUILTINS[i])
+        }
+    }
+    if !p.js && locals[ENV_SLOT] is .Obj(_) {
+        for i in 0..BUILTINS.len() {
+            if !lua_builtin(BUILTINS[i]) { continue }
+            let key = intern(mut m.pool,BUILTINS[i])
+            m.set(locals[ENV_SLOT],key,locals[i])?
         }
     }
     m.frames.push(Frame { parent: 0, count: m.stack.len(), locals: move locals })
@@ -201,4 +225,17 @@ fn VM.format(m: VM, base: u64, count: u64) -> str fails { Fault } {
     }
     out.push(m.pool.ids.keys_view()[id][start..i])
     out
+}
+
+fn VM.loaded(mut m: VM,p: Program,base: u64) -> V fails { Fault } {
+    if m.stack[base] is .Text(id) {
+        for c in p.chunks {
+            if c.id != id { continue }
+            if c.result is .Closure(_,_) { return c.result }
+            m.stack.push(.Nil)
+            m.stack.push(c.result)
+            return .Results(2)
+        }
+    }
+    fail Fault { message: "dynamic load input unavailable" }
 }

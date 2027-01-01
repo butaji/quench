@@ -1,0 +1,31 @@
+namespace quench
+
+test "Lua table pairs walks live own keys across dense, named and sparse stores" {
+    provide { Native, std.Unsafe } {
+        let src = "local t=setmetatable({1,nil,3,a=5,b=6,[99]=7,[false]=9},{__index={z=11}}) t.b=nil t['d'..'yn']=8 local sum=0 for k,v in pairs(t) do sum=sum+v t[k]=nil end print(sum,next(t)) local ok=pcall(next,t,'bad') print(ok)"
+        for planned in [false,true] {
+            assert evaluate(src,false,planned,planned)? == "33\tnil\nfalse\n"
+        }
+    }
+}
+
+test "Lua table ipairs follows indexed lookup until the first nil" {
+    provide { Native, std.Unsafe } {
+        let src = "local t=setmetatable({false,nil,3,nil,5},{__index={[2]=7}}) for k,v in ipairs(t) do print(k,v) end local f,x,k=pairs(t) print(f==next,x==t,k)"
+        assert evaluate(src,false,true)? == "1\tfalse\n2\t7\n3\t3\ntrue\ttrue\tnil\n"
+    }
+}
+
+test "Lua table pack and unpack preserve empty lists, interior and trailing nils" {
+    provide { Native, std.Unsafe } {
+        let src = "local t=table.pack(1,nil,3,nil) print(t.n,table.unpack(t,1,t.n)) print(table.pack().n,select('#',table.unpack(t,2,1))) print(table.unpack({4,5,6},'2'))"
+        assert evaluate(src,false,true)? == "4\t1\tnil\t3\tnil\n0\t0\n5\t6\n"
+    }
+}
+
+test "Lua table unpack supports sparse endpoints and rejects oversized spans" {
+    provide { Native, std.Unsafe } {
+        let src = "local k=9223372036854775807 local t={[k]=9,[-1]=4} print(table.unpack(t,k-1,k)) print(table.unpack(t,-1,0)) local ok=pcall(table.unpack,t,-k,k) print(ok)"
+        assert evaluate(src,false,false)? == "nil\t9\n4\tnil\nfalse\n"
+    }
+}

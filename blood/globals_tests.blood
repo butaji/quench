@@ -24,3 +24,17 @@ test "Lua free names respect language-specific keywords" {
         assert (try evaluate("print(missing);",true,false)).is_err()
     }
 }
+
+test "Lua globals and the exposed global table share updates across functions" {
+    provide { Native, std.Unsafe } {
+        let src = "a=1 local a=7 function read() return _G.a end _G.a=3 local t={x={}} function t.x:get() return a end print(read(),t.x:get(),_G==_G._G)"
+        assert evaluate(src,false,true)? == "3\t7\ttrue\n"
+    }
+}
+
+test "Lua loaded literals share globals, isolate lexical names and report syntax errors" {
+    provide { Native, std.Unsafe } {
+        let src = "x=3 local x=4 local f=assert(load[[return x,...]]) print(f(1,nil,3)) local g,e=load('return +') print(g,e~=nil) local load=function(s) return s end print(load('return 7'))"
+        assert evaluate(src,false,true)? == "3\t1\tnil\t3\nnil\ttrue\nreturn 7\n"
+    }
+}

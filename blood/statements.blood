@@ -55,18 +55,25 @@ fn Parser.declare(mut r: Parser) fails { Fault } {
 
 fn Parser.named(mut r: Parser, declare: bool) fails { Fault } {
     let name = r.take()?
-    let method = r.eat(":")
-    if method || r.eat(".") {
-        let target = r.resolve(name)?
-        r.emit(.Load(target))
-        let key = r.take()?
-        r.key(key)
-        r.function(method)?
-        r.emit(.Set)
-    } else {
-        let slot = if declare { r.bind(name) } else { r.resolve(name)? }
+    if declare {
+        let slot = r.bind(name)
         r.function(false)?
         r.emit(.Store(slot))
+        return
+    }
+    r.reference(name)?
+    while r.eat(".") {
+        let field = r.take()?
+        r.key(field)
+        r.emit(.Get)
+    }
+    let method = r.eat(":")
+    if method { let field = r.take()?; r.key(field); r.emit(.Get) }
+    let .Ok(target) = try r.p.code.pop() else { fail Fault { message: "missing function name" } }
+    r.function(method)?
+    match target {
+        .Load(slot) => r.emit(.Store(slot)), .Get => r.emit(.Set),
+        _ => fail Fault { message: "invalid function name" }
     }
 }
 
@@ -204,18 +211,19 @@ fn compile(move source: str, js: bool, planned: bool = true) -> Program fails { 
     let r = Parser { source: move source, words: move words, p: Program { js, code: move code } }
     r.p.bodies.push(Body { start: 0 })
     for name in BUILTINS {
-        let slot = r.bind(if js && name == "select" { "" } else { name })
+        let slot = r.bind(if js && (name == "select" || name == "table" || name == "next" || name == "pairs" || name == "ipairs" || name == "_G") { "" } else { name })
         // Primitive and object lookups also use these implicit prototypes.
         if js && (name == "Object" || name == "Array" || name == "String") {
             r.p.required |= 1u64 << slot.index
         }
     }
-    if js { r.hoist()? }
+    if js { r.hoist()? } else { r.environment_scan() }
     r.block()?
     r.need("")?
     if r.continues.len() != 0 || r.breaks.len() != 0 { fail Fault { message: "break outside while" } }
     r.emit(.Push(.Nil))
     r.emit(.Ret)
+    if !js { r.chunks()? }
     if r.p.code.len() > std.u32.MAX.to_u64() { fail Fault { message: "program too large" } }
     r.p.normalize()
     if planned { let _ = r.p.mix() }
