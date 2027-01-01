@@ -1,0 +1,23 @@
+   [56ms]  bundle  1 module
+   [33ms]   check  691 lines
+  [185ms] compile  /tmp/quench-f64-js/target/tmpj6oa77o5/splay.bun-aot  71.0 MB
+         build id  791ae945096b78407fbad979647ab80d
+splay no-jit ok run 42.24 ms
+splay-js-no-jit ref1 /tmp/js-runtimes/node/bin/node --jitless start-ns=394626 limit=11236740.75 remove=0 run-ns=43287242 limit=56348146.5 remove=0 rss-bytes=56893440 limit=29166592 remove=27726848
+splay-js-no-jit ref2 /tmp/js-runtimes/quickjs/qjs start-ns=394626 limit=1002889.5 remove=0 run-ns=43287242 limit=177066496 remove=0 rss-bytes=56893440 limit=37381120 remove=19512320
+splay-js-no-jit ref3 env BUN_JSC_useJIT=0 /tmp/js-runtimes/bun/package/bin/bun start-ns=394626 limit=3091211.25 remove=0 run-ns=43287242 limit=65357737 remove=0 rss-bytes=56893440 limit=11223040 remove=45670400
+splay-js-no-jit init-rss-bytes=663552 limit=11223040 remove=0
+splay default ok run 41.32 ms
+splay-js-default ref1 /tmp/js-runtimes/node/bin/node start-ns=394385 limit=11594017.5 remove=0 run-ns=39739873 limit=49002490 remove=0 rss-bytes=60489728 limit=31028224 remove=29461504
+splay-js-default ref2 /tmp/js-runtimes/bun/package/bin/bun start-ns=394385 limit=2860815.75 remove=0 run-ns=39739873 limit=34362424.5 remove=5377448.5 rss-bytes=60489728 limit=13950976 remove=46538752
+splay-js-default body-run-ns=39345488 limit=34362424.5 remove=4983063.5
+splay-js-default init-run-ns=394385 limit=34362424.5 remove=0
+splay-js-default init-rss-bytes=749568 limit=13950976 remove=0
+splay aot ok first 13.19 ms build 0.183 s
+splay aot start 0.083 ms run 11.708 ms peak 27652 KiB image 130848 bytes
+splay-js-aot ref1 /tmp/board-d13/splay-dynamic start-ns=83226 limit=731205 remove=0 run-ns=11707674 limit=10220321.5 remove=1487352.5 rss-bytes=28315648 limit=28213248 remove=102400
+splay-js-aot ref2 /tmp/board-d13/splay-static start-ns=83226 limit=267072.75 remove=0 run-ns=11707674 limit=8034174.5 remove=3673499.5 rss-bytes=28315648 limit=27644928 remove=670720
+splay-js-aot ref3 /tmp/quench-f64-js/target/tmpj6oa77o5/splay.bun-aot start-ns=83226 limit=1224286.5 remove=0 run-ns=11707674 limit=13318788 remove=0 rss-bytes=28315648 limit=36959232 remove=0
+splay-js-aot body-run-ns=11624448 limit=8034174.5 remove=3590273.5
+splay-js-aot init-run-ns=83226 limit=8034174.5 remove=0
+splay-js-aot init-rss-bytes=393216 limit=27644928 remove=0

@@ -1,0 +1,12 @@
+workload	command-status	note
+richards	1	3-run gate miss; 15-run AOT override passes, see ../js-aot/board-richards.log
+deltablue	1	Bun AOT output verification failed; native-only followup separate
+deltablue-native	1	Native dynamic/static verified; static AOT runtime limit missed
+splay	1	Candidate outputs compatible; measured gaps remain
+navier-stokes	1	Candidate outputs compatible; measured gaps remain
+raytrace	1	Candidate outputs compatible; measured gaps remain
+earley-boyer	1	Candidate outputs compatible; measured gaps remain
+regexp	1	Candidate outputs compatible; measured gaps remain
+crypto	1	Bun no-JIT/default/AOT reference verification failed
+crypto-valid-refs	1	Node/QuickJS/Node refs measured; no-JIT RSS limit exceeded
+crypto-candidate-aot	0	Candidate-only AOT check passed

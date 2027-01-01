@@ -1,0 +1,6 @@
+mode     program      start ms            x      run ms                x      peak KiB             x
+towers-default ref1 /tmp/quench-runtimes/luajit/usr/bin/luajit target/awfy/towers.lua start-ns=182245 limit=517177.5 remove=0 run-ns=25657375 limit=33511552 remove=0 rss-bytes=2879488 limit=1354752 remove=1524736
+towers-default init-rss-bytes=798720 limit=1354752 remove=0
+default  towers          0.18 /    0.69  0.26 +       25.7 /    67.0  2.61 +       2812 /    1764  1.59 -
+default  start 0.26x, 1 of 1; speed 2.61x, 1 of 1; memory 1.59x, 0 of 1
+2 of 3 met
