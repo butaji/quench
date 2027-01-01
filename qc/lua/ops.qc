@@ -28,25 +28,26 @@
     (js-add-other a b)))
 (def (lua-add (a val) (b val)) val
   (if (js?) (js-add-fast a b) (arithmetic A-ADD a b)))
-(def (lua-sub (a val) (b val)) val
-  (if (fraction? a b) (in-fractions A-SUB a b)
-    (and (js?) (not (ints? a b)))
+(def (lua-sub (a val) (b val)) val (if (js?) (js-sub-value a b) (arithmetic A-SUB a b)))
+(def (js-sub-value (a val) (b val)) val
+  (if (fraction-pair? a b) (in-fractions A-SUB a b)
+    (not (ints? a b))
       (if (unseen? a b) (let (x (f- (num-of a) (num-of b))) (if (f<= x x) (num-val x) (js-mixed 2 a b)))
         (and (float? a) (float? b)) (num-val (num-op A-SUB (num-of a) (num-of b))) (js-mixed 2 a b))
     (arithmetic A-SUB a b)))
 (def (lua-mul (a val) (b val)) val (times 1 a b))
-(rare (times-seldom (a val) (b val)) val (if (and (js?) (ints? a b)) (js-times 1 (int-of a) (int-of b)) (js-mixed 1 a b)))
-(def (times signed (a val) (b val)) val
-  (if (fraction? a b) (in-fractions A-MUL a b)
+(rare (times-seldom (a val) (b val)) val (if (ints? a b) (js-times 1 (int-of a) (int-of b)) (js-mixed 1 a b)))
+(def (times signed (a val) (b val)) val (if (js?) (js-times-value signed a b) (arithmetic A-MUL a b)))
+(def (js-times-value signed (a val) (b val)) val
+  (if (fraction-pair? a b) (in-fractions A-MUL a b)
     ;; Of numbers that nothing is known of, short whole ones are told by one test; all others than fractions are seldom, as is nought.
-    (and (js?) (unseen? a b))
+    (unseen? a b)
       (let (i (int48 a) j (int48 b) r (* i j))
         (if (and (u< (| (+ i HALF-WORD) (+ j HALF-WORD)) (* 2 HALF-WORD)) (small? (int-word r)) (or (not signed) (!= r 0))) (int-word r)
           (let (x (f* (num-of a) (num-of b))) (if (f<= x x) (num-val x) (times-seldom a b)))))
-    (and (js?) (ints? a b)) (js-times signed (int-of a) (int-of b))
-    (and (js?) (float? a) (float? b)) (num-val (num-op A-MUL (num-of a) (num-of b)))
-    (js?) (js-mixed 1 a b)
-    (arithmetic A-MUL a b)))
+    (ints? a b) (js-times signed (int-of a) (int-of b))
+    (and (float? a) (float? b)) (num-val (num-op A-MUL (num-of a) (num-of b)))
+    (js-mixed 1 a b)))
 (def (lua-div (a val) (b val)) val
   (if (and (not (js?)) (unseen? a b))
       (let (x (f/ (num-of a) (num-of b)))

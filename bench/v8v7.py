@@ -107,7 +107,7 @@ def check(source, app, expected, mode):
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("directory", type=Path)
-parser.add_argument("--budgets", action="store_true", help="check generated bodies with target/jones-js from tests/run.sh")
+parser.add_argument("--budgets", action="store_true", help="check generated bodies with target/jones from tests/run.sh")
 parser.add_argument("programs", nargs="*")
 comparison = parser.add_mutually_exclusive_group()
 comparison.add_argument("--measure-aot", action="store_true", help="measure one AOT image per workload without a C reference")
@@ -169,7 +169,7 @@ with tempfile.TemporaryDirectory(dir="target") as tmp:
             failed = True
         elif args.budgets:
             try:
-                check_budget(name + "-js", run(["target/jones-js", source, "budget"]), definitions=gaps)
+                check_budget(name + "-js", run(["target/jones", source, "budget"]), definitions=gaps)
             except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as error:
                 print(name, "budget", error, flush=True)
                 failed = True
