@@ -27,6 +27,7 @@ big-multiply-add	here	40	one digit of 28 bits	Crypto
 carry	here	64	one digit of 16 bits	Crypto
 grid-sweep	here	16384	one cell, lists begin as whole 0	NavierStokes
 grid	here	1024	one cell, lists hold fractions	NavierStokes
+grid-copy	here	16384	one cell copied in both fields, including boundaries	NavierStokes
 vector-class	here	1	a sum, a product and a dot product	CD, RayTrace
 vector-default	here	1	a class made by a function, a constructor behind apply, a default for each field	RayTrace
 pair-lists	here	1000	one pair	EarleyBoyer
@@ -45,6 +46,7 @@ list-search	here	860	one link of a list of pairs visited	EarleyBoyer
 state-sets	here	200	one configuration added to a set	EarleyBoyer
 class-initialize	here	8	one object made by Class.create	RayTrace
 ray-ball	here	2	one ray against one shape	RayTrace
+ray-nearest	here	1	one ray over three shapes reduced to its nearest hit	RayTrace
 digit-shifts	here	160	one digit moved by a shift, or summed	Crypto
 quotient-digit	here	1600	one digit of the modulus multiplied and added, in am	Crypto
 first-character	here	300	one character scanned for a pattern's first character	RegExp
