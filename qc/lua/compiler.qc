@@ -124,9 +124,11 @@
 ;; What the shapes say of v, which slot p of a table of layout l holds; where nil is among them only once v is known to be another: PAST is 8 then.
 (closed (typed-slot v l p past)
   (let (ty (if (or (not l) (own? (val l)) (= p 0) (> p SHAPED)) ANY-SHAPE (& (slot-type (val l) p) (^ past -1))))
-    (if (or (= ty 1) (= ty 2) (= ty 4))
+    (if (or (= ty 1) (= ty 2) (= ty 4) (= ty 10) (= ty 12))
       (do (sealed! (val l))
-          (if (= ty 1) (being! v (of-form num-val)) (= ty 2) (do (narrow v AT-HAND -1) v) (do (narrow v 1 BELOW-TAG) (being! v K-TABLE))))
+          (if (= ty 1) (being! v (of-form num-val))
+            (or (= ty 2) (= ty 10)) (do (narrow v AT-HAND (if (= ty 2) -1 0)) v)
+            (do (narrow v (if (= ty 4) 1 0) BELOW-TAG) (being! v K-TABLE))))
       -1)))
 ;; VERSIONS BY NUMBER (lua/facts.qc) of functions that have code of their own. One has the rows of its function and is made right behind the code that asks for it.
 ;; What is known of the function's other arguments changes only when its code is made again: then new versions are made too.
