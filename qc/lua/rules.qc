@@ -489,7 +489,7 @@
         (= (int-of a) (int-of b)))
     0))
 (rare (less-fails (a val) (b val)) val
-  (let (s (if JS (type-name a) (kind-name a)) t (if JS (type-name b) (kind-name b)))
+  (let (s (kind-name a) t (kind-name b))
     (if (str-same s t) (misfit "attempt to compare two " s " values") (misfit "attempt to compare " (str-join s (str-join (str-text " with ") t)) ""))))
 (def (less (a val) (b val) name)
   (let (or-same (= (load1 name 11) 'e'))
@@ -497,6 +497,7 @@
         (if (float? b) (int-num (int-of a) (num-of b) or-same) (float? a) (num-int (num-of a) (int-of b) or-same)
           or-same (<= (int-of a) (int-of b)) (< (int-of a) (int-of b)))
       (and (str? a) (str? b)) (if or-same (not (str-less b a)) (str-less a b))
+      JS (let (x (js-float a) y (js-float b)) (if or-same (f<= x y) (f< x y)))   ; what is no number is NaN: never less
       (let (m (either-method a b name))
         (if (!= m 0) (lua-truth (meta-call-2 m a b))
           (int (less-fails a b)))))))
