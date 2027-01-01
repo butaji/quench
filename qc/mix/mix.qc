@@ -346,7 +346,12 @@
   (if truth (do (sure r) (if (range r 0 1) (narrow r 1 1) (= (lo r) 0) (narrow r 1 HIGHEST) (= (hi r) 0) (narrow r LOWEST -1)
               (let (work (load8 WORK 0)) (do (narrow (make-word 36 r (int-const 0)) 0 0) (store8 WORK 0 work)))))   ; no range says that
     (narrow r 0 0)))
-(def (sure r) (do (if (= (made-op r) 1) (sure (made-a r))) (if (and (< (being r) NO-OBJECT) (& (being r) 1)) (being! r (- (being r) 1)))))
+(def (sure r)
+  (do (if (= (made-op r) 1) (sure (made-a r)))
+      (if (and (< (being r) NO-OBJECT) (& (being r) 1)) (being! r (- (being r) 1)))
+      (if (and (!= (made-op r) FORMED) (< (lo r) 0))
+        (let (d (load4 (made-entry r) 4))
+          (if (and d (sum-fits (lo r) (- d 1))) (narrow r LOWEST (+ (lo r) (- d 1))))))))
 ;; The last false a < b suggests a as an upper bound. Only the entry and every back edge can prove it.
 (room LAST-LIMIT 8)
 (def (learned op a b truth)
@@ -382,7 +387,7 @@
            (< (hi a) (lo b)) (narrow a LOWEST -1)
            (>= (lo a) 0) (let (h (hi a)) (narrow a (lo b) HIGHEST) (narrow b LOWEST h)))
          (and (not truth) (>= (lo a) 0)) (narrow b 0 (hi a))
-         (and (not truth) (< (hi b) 0)) (let (h (hi a)) (narrow a (lo b) -1) (if (< h 0) (narrow b LOWEST h)))
+         (and (not truth) (< (hi b) 0)) (let (h (hi a)) (narrow a (lo b) -1) (sure a) (if (< h 0) (narrow b LOWEST h)))
          ;; Above a word with the highest bit are only such words.
          (and truth (< (hi a) 0)) (let (l (lo a)) (if (and (< (hi b) 0) (> (hi b) LOWEST)) (narrow a LOWEST (- (hi b) 1))) (narrow b (+ l 1) -1)))
     45 (if (and truth (known b) (!= (& (lo b) HIGHEST) 0)
