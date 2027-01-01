@@ -4,10 +4,13 @@ from contextlib import redirect_stdout
 from hashlib import sha256
 from io import StringIO
 from pathlib import Path
+import os
 import re
+from subprocess import check_output
+from tempfile import TemporaryDirectory
 import sys
 
-from lower import Unsupported, q
+from lower import Unsupported, q, read
 import runtime
 
 
@@ -34,6 +37,18 @@ def overlay(directory):
     source = source.replace(anchor, helper + anchor)
     (root / surface).write_text(source.replace(
         alloc, '(l3 (quote %record) size (l2 (quote quote) (record-layout bx c)))'))
+
+
+def surface_query(query, group="js", entry="0"):
+    with TemporaryDirectory() as work:
+        overlay(work)
+        surface = Path(work) / 'qc/kernel/surface.qc'
+        text = surface.read_text()
+        check(text.count('  expand)') == 1, 'unexpected expander entry')
+        surface.write_text(text.replace('  expand)', query + ')'))
+        result = check_output([Path('target/release/qx').absolute()], cwd=work,
+                              env={**os.environ, 'EXPAND': group, 'ENTRY': entry}, timeout=20)
+    return read(result.decode())
 
 
 def natural(x):

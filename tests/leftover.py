@@ -14,6 +14,11 @@ sys.path.insert(0, str(ROOT / "bench"))
 from qc_sources import stage_generated
 
 QX, HOST = pathlib.Path(sys.argv[1]).resolve(), sys.argv[2]
+DRIVER = "qx/main.qc" if HOST == "linux" else f"qx/{HOST}.qc"
+
+def sign(path):
+    if HOST.startswith("mac"):
+        subprocess.run(["codesign", "-fs", "-", str(path)], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 LEFT = "(room PLANTED 8)\n(rare (planted (pc place) (x val)) (store8 PLANTED 0 (+ (int pc) (int x))))\n"
 RESULT = "(def (put-result op (pc place) at (x val) (y val) (z val)) val\n"
 SHOWN = "(closed (shown (v val)) val\n"
@@ -53,7 +58,8 @@ def planted(name, file, old, new):
 
 def refused(name, plant, message):
     place = planted(name, *plant)
-    subprocess.run([QX, "qx/main.qc", "qx"], cwd=place, check=True)
+    subprocess.run([QX, DRIVER, "qx"], cwd=place, check=True)
+    sign(place / "qx")
     run(place, ["./qx", f"quench/{HOST}.qc", "quench"], refused=message)
 
 def around():
@@ -65,7 +71,9 @@ def hidden():
     place = planted("hidden", *HIDDEN)
     (place / "tests").mkdir()
     shutil.copy("tests/jones.qc", place / "tests")
-    subprocess.run([QX, "../../../jones.qc", "jones"], cwd=place, check=True)
+    (place / "jones.qc").write_text(f'(def JS 0) (def HEARS 0) (own "print/{HOST}-live.qc") (use "../tests/jones.qc")\n')
+    subprocess.run([QX, "../jones.qc", "jones"], cwd=place, check=True)
+    sign(place / "jones")
     run(place, ["./jones", pathlib.Path("tests/lua.lua").resolve()], refused="P1 differs")
 
 def written():

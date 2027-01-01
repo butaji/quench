@@ -14,6 +14,10 @@
 ;; Use the same call effect as collect. No writes, movement or reclamation.
 (moves (obs-observe i)
   (obs-count i (load8 (if (cont-this) (cont-this) RT-ROOT) T-BOTTOM) (vals)))
+(def (obs-formal p)
+  (if (rt-handle? p)
+    (do (store8 (obs-mark 0) 0 p)
+        (obs-verify (> (obs-observe 0) 0) 76))))
 (apart (obs-allocating i)
   (let (p (rt-pair i RT-NIL)) (obs-observe (rt-car p))))
 (apart (obs-leaf p) p)
