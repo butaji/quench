@@ -149,3 +149,8 @@ do -- `<=` of who has only `<`
   local c = 0 for i = 1, 300 do if le(n(i % 7), n(3)) then c = c + 1 end end
   print(le(n(1), n(2)), le(n(2), n(1)), n(1) >= n(1), c)
 end
+-- More values than the function that passes them on has registers.
+do
+  local function pass(...) return ... end
+  local a,b,c=pass(5,#arg>9 and 1 or 7,8) print(a,b,c)
+end

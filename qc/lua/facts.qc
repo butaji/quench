@@ -977,7 +977,7 @@
                 (go (+ w 1))))))))))
 ;; 0 for one that also writes into the register of its list.
 (closed (new-for-so-many f n)
-  (let (from (fn f) count (fn-count from) first (fn-rows from) l (if (and (= (row-op first) O-MOVE) (= (row-a first) 1)) (row-d first) 1) mark (load8 OWN-AT 0) base (fn-registers from) pool (pool-count from))
+  (let (from (fn f) count (fn-count from) first (fn-rows from) l (if (and (= (row-op first) O-MOVE) (= (row-a first) 1)) (row-d first) 1) mark (load8 OWN-AT 0) base (max (fn-registers from) (+ n 1)) pool (pool-count from))
     (if (rec go (i (!= l 1)) (and (< i count) (or (writes-reg? (row-at first i) l) (go (+ i (row-width (row-at first i))))))) 0
       (let (rows (own (* ROW (+ 16 (* count (+ n 4))))) constants (own (* 8 (+ pool count count 8))) places (own (* 8 (+ count 1))) m (function) to (fn m))
         (copy8 constants (fn-constants from) pool)
