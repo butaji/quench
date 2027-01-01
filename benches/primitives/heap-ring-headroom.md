@@ -48,3 +48,19 @@ The 15-run Queens follow-up stayed below the 2x runtime gate for both images (co
 The V8 v7 Splay and DeltaBlue checks used paired measurements with 15 startup samples and 3 run samples. Timing moved inconsistently across workloads and modes: Splay default increased 6.0% and AOT 4.9%, while its no-JIT run was unchanged; DeltaBlue default increased 25.1% and AOT 88.5%, while its no-JIT run changed by -0.3%. These differences are noisy cross-checks, not evidence of a general runtime slowdown or speedup. The full comparison is in [timings-vs-f64.tsv](../numbers/diagnostics/headroom-f64/timings-vs-f64.tsv).
 
 The trial supports the Storage capacity hypothesis, but it does not justify accepting the policy change because AOT Havlak moves in the wrong direction. Keep the baseline Linux `HEADROOM` setting in production.
+
+## Follow-up on `4223558472` (rejected)
+
+A second private trial kept Linux `HEADROOM` at 512 KiB, including the existing growing and batch thresholds. It halved only the allowance for a collection where bytes were reclaimed: Linux defines `DEAD-HEADROOM` as `HEADROOM >> 1`, and `heap-budget` uses `min (all << LIVE-AHEAD) DEAD-HEADROOM` in the nonzero-freed branch. When `freed` is zero, the existing `min all (HEADROOM << 1)` remains unchanged. macOS defines `DEAD-HEADROOM` as `HEADROOM`, so its budget is unchanged.
+
+Both images were built in a private `4223558472b92ab58dec1946ab2daf46ffb40cc8` worktree using the same qx from the unmodified checkout. The 3,178,496-byte control has SHA256 `4fd124cdf21378afea31eaad47e50ab8d315b2929a15cc6ec365828a053354fc`; the 3,178,496-byte trial has SHA256 `11c9aa7a29a7e9f6e0db4272a8d005a729de978648bb89d0544f44dbc3af6d28`.
+
+Paired no-JIT checks used 5 startup samples and 3 full runs on CPU 1, with output validation:
+
+| Workload | Control runtime ms | Trial runtime ms | Control max RSS KiB | Trial max RSS KiB |
+| --- | ---: | ---: | ---: | ---: |
+| Storage | 155.45 | 147.85 | 2,276 | 2,276 |
+| DeltaBlue | 109.51 | 109.97 | 21,640 | 20,104 |
+| Havlak AOT | 49.49 | 49.83 | 22,676 | 24,212 |
+
+The DeltaBlue RSS drop did not generalize to Storage, and Havlak AOT RSS rose by 1,536 KiB. Splay AOT was separately checked through `bench/v8v7.py --measure-aot /tmp/v8v7 splay --runs 5`; those script runs showed control 78.25 ms / 28,420 KiB and trial 50.09 ms / 24,964 KiB, but the independent runs varied sharply in startup and runtime, so they are not treated as a gate result. The AOT Havlak regression is sufficient reason to reject this alternative as well. No production runtime change is recommended.
