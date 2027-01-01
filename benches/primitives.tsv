@@ -59,6 +59,7 @@ pair-keys	here	456	one comparison of two points in a tree of 256	CD
 task-ring	here	64	one task asked if it may run	Richards
 task-calls	here	60	one task run: packet taken, its function called	Richards
 queue-append	here	64	one packet to the end of a queue	Richards
+plan-run	here	116	one constraint of a plan executed, equal or scaled	DeltaBlue
 work-list	here	63	one element put in and taken out	DeltaBlue, Havlak
 short-lists	here	200	one object with a list of one or two, made and let go	DeltaBlue, Havlak
 constraint-choice	here	64	one constraint asked for its way	DeltaBlue
