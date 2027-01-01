@@ -25,7 +25,7 @@
                 (rec each (k 0)
                   (if (< k (min (row-b r) 8))
                     (do (if (& mask (<< 1 k)) (store2 (row-at (fn-rows f) (+ i 1 (/ k 3))) (case (% k 3) 0 2 1 4 6) NONE)) (each (+ k 1))))))))
-          (go (+ i 1)))))))
+          (go (+ i (row-width r))))))))
 (def (printed body program mark)
   (let (open (function))
     (store8 REPLACED 0 (fn-rows (fn body)))
