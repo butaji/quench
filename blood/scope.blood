@@ -73,7 +73,7 @@ fn VM.invoke_close(mut m: VM,mut p: Program,obj: V,cause: V) needs { Native, std
 // Lua raw operations and constructor initialization bypass these events.
 // A table handler redirects the receiver; a function gets the receiver
 // at that point in the chain, including the original key and value.
-fn VM.index(mut m: VM,mut p: Program,receiver: V,key: V,known: bool = false)
+fn VM.index(mut m: VM,mut p: Program,receiver: V,key: V,known: bool = false,prior: V = .Nil)
     -> V needs { Native, std.Unsafe } fails { Fault } {
     // Lua consults __index only on a miss. A hit needs no behavior,
     // prototype or callback checks, even for tables with metatables.
@@ -81,7 +81,7 @@ fn VM.index(mut m: VM,mut p: Program,receiver: V,key: V,known: bool = false)
         let own = if known && key is .Text(k) { m.name_at(i,k) ?? .Nil }
                   else { m.rawget(i,key)? }
         if own != .Nil || !(m.heap.kind(i) is .Meta(_)) { return own }
-        return m.index_event(mut p,receiver,key,.None)?
+        return m.index_event(mut p,receiver,key,.None,prior)?
     }
     if known && key is .Text(k) { return m.named(receiver,k)? }
     m.get(receiver,key)?
@@ -95,7 +95,7 @@ fn VM.assign_key(mut m: VM,mut p: Program,receiver: V,key: V,value: V,known: boo
     else { m.set(receiver,key,value)? }
 }
 
-fn VM.index_event(mut m: VM,mut p: Program,receiver: V,key: V,write: Option<V>)
+fn VM.index_event(mut m: VM,mut p: Program,receiver: V,key: V,write: Option<V>,prior: V = .Nil)
     -> V needs { Native, std.Unsafe } fails { Fault } {
     let target = receiver
     let name = if write.is_some() { "__newindex" } else { "__index" }
@@ -111,6 +111,10 @@ fn VM.index_event(mut m: VM,mut p: Program,receiver: V,key: V,write: Option<V>)
         }
         if method.lua_function() {
             if m.protected_depth >= 200 { fail Fault { message: "C stack overflow" } }
+            // Only a callback can collect a pending operand. Keep the fast
+            // property path virtual, even through a table-valued __index.
+            let base = m.stack.len()
+            if prior != .Nil { m.stack.push(prior) }
             if receiver != target { m.stack.push(receiver) }
             m.stack.push(method)
             m.stack.push(target)
@@ -119,7 +123,7 @@ fn VM.index_event(mut m: VM,mut p: Program,receiver: V,key: V,write: Option<V>)
             m.protected_depth += 1
             let result = try call_value(mut m,mut p,if write.is_some() { 3 } else { 2 })
             m.protected_depth -= 1
-            if receiver != target && result.is_ok() { let _ = m.pop() }
+            if result.is_ok() { m.stack.truncate(base) }
             if result is .Err(e) { fail e.clone() }
             return result.ok() ?? .Nil
         }

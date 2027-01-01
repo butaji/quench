@@ -112,7 +112,7 @@ fn print_body(p: Program,b: Body,starts: Vec<Entry>,functions: Vec<bool>,mut dis
         if op is .Protect(_,_) | .Attempt(_) | .Finally(_,_) { dispatcher_entry(mut dispatch,i+1,start) }
         if op is .Finally(clean,_) { dispatcher_entry(mut dispatch,clean,start) }
         if plan is .Some(.Initial(initial,target)) && starts[i+1] == .Interior {
-            let first = evidence_source(initial,"")
+            let first = evidence_source(initial,"V.Nil")
             r.source.push("let v$i = $first\n")
             r.deliver(target,i,i+2)
             i += 1

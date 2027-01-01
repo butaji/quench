@@ -53,3 +53,44 @@ test "mix binds the consumer proof and omitting an interior entry breaks the cha
         assert m.output == "16\n"
     }
 }
+
+test "forwarded left values survive collection in a redirected member callback" {
+    provide { Native, std.Unsafe } {
+        let src = "local box={a={n=41}} local weak=setmetatable({box.a},{__mode='v'}) local h=setmetatable({}, {__add=function() return box.a end}) local proxy=setmetatable({}, {__index=function() box.a=nil collectgarbage() return weak[1] end}) local rhs=setmetatable({}, {__index=proxy}) print(h+1==rhs.x)"
+        let p = compile(src.clone(),false)?
+        let forwarded = false
+        for op in p.code {
+            if op is .Planned(id,.Previous) && p.traces[id].plan is .Value(e,_) {
+                if e.definition().gap.right is .Member(_,_) { forwarded = true }
+            }
+        }
+        assert forwarded
+        assert !print_run(p).contains("m.stack.push(a")
+        for planned in [false,true] { assert evaluate(src,false,planned,planned)? == "true\n" }
+    }
+}
+
+test "member reads preserve the captured left value and callback order" {
+    provide { Native, std.Unsafe } {
+        let src = "local order='' local x=2 local mt={__add=function(a,b) order=order..'A' collectgarbage() return a+b.n end} local rhs=setmetatable({}, {__index=function() order=order..'I' x=9 collectgarbage() return setmetatable({n=4},mt) end}) local function f() return x+rhs.value end print(f()) print(x) print(order)"
+        for planned in [false,true] { assert evaluate(src,false,planned,planned)? == "6\n9\nIA\n" }
+    }
+}
+
+test "property consumers forward in either frontend and keep the original entry" {
+    provide { Native, std.Unsafe } {
+        for js in [false,true] {
+            let src = if js { "function f(x,t){return x*5+t.a+t.b;}print(f(7,{a:2,b:3}));" }
+                      else { "local function f(x,t) return x*5+t.a+t.b end print(f(7,{a=2,b=3}))" }
+            let p = compile(src.clone(),js)?
+            let sites = Vec.new<u64>()
+            for i in 0..p.code.len() { if p.code[i] is .Planned(_,.Previous) { sites.push(i) } }
+            assert sites.len() == 2
+            assert p.omit(sites[0])
+            let m = init(mut p,[],0)?
+            let _ = run(mut m,mut p,0,0)?
+            assert m.output == "40\n"
+            for planned in [false,true] { assert evaluate(src,js,planned,planned)? == "40\n" }
+        }
+    }
+}

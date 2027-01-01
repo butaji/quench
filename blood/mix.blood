@@ -94,7 +94,7 @@ enum Feed { Ordinary, Previous }
 fn Plan.feed(plan: Plan) -> Feed {
     let .Value(expr,_) = plan else { return .Ordinary }
     let g = expr.definition().gap
-    if g.left == .Stack(0) && !(g.right is .Member(_,_)) { return .Previous }
+    if g.left == .Stack(0) { return .Previous }
     .Ordinary
 }
 
