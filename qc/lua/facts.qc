@@ -317,6 +317,10 @@
 (def (surely-filled? m most) (or (<= most FEW-WITHIN) (>= (load8 (fact-of-both m COVER) 24) (- most 1))))
 ;; A reserved element can still be absent when __newindex receives the write.
 (rare (redirected? m) (and (not JS) (table-being m) (let (meta (fact-of-both m META)) (and (holds? m META) (not (lacks? (being-in meta) (int (loadv ROOTS R-NEWINDEX))))))))
+(def (filled-before? m)
+  (and (from-before? m) (not (lost? m)) (not (some? (fact-of-both m ANY-KEY)))
+       (not (some? (fact-of-both m INDEXED))) (> (made-count m) 0) (<= (made-count m) MOST-WITHIN)
+       (= (load8 (fact-of-both m COVER) 24) (made-count m))))
 (closed (room-within m)
   ;; Of those that stand for many together it only says that one of them might get elements: each would pay for a list that hardly any has.
   (if (one-of-many? m) 0 (let (p (fact-of-both m INDEXED) b0 (base-0? m) most (+ (load8 p 24) HALF (if b0 1 JS)))
@@ -326,6 +330,7 @@
                 (or (not (some? (fact-of-both m COUNTED)))
                     (and (no-nil? m ELEMENT) (= (load8 (fact-of-both m COVER) 24) most)))))
          (if b0 BASE-0 0))
+      (filled-before? m) (with-room (made-count m) (not (redirected? m)))
       (some? (fact-of-both m ELEMENT)) (+ (with-room (max FIRST-ROOM (made-count m)) 0) MAY-MOVE) 0))))
 (rare (list-within m) (if (load8 PROVING 0) 0 (let (l (layout-in m)) (if (= l 0) 0 (more-behind l)))))
 ;; What f says of each of s if all say the same, or -1.
@@ -1762,7 +1767,9 @@
         (do (join! p 0 0 NIL)
             (case k K-VALS (words-hold v s 8) (K-FN K-LISTED) (words-hold v s (if (and JS (empty-home? v)) 24 16))
               (let (l (layout-of v))
-                (if (meta-of v) (stands-at (fact-of-both s META) (meta-of v)))
+                (if (meta-of v) (do (stands-at (fact-of-both s META) (meta-of v)) (if (not (one-of-many? s)) (join! (fact-place s (made-with META)) 0 0 NIL))))
+                (if (and (not (one-of-many? s)) (> (count-of v) 0) (not (beyond? (list-of v))) (not (keys-ahead? (list-of v))) (not (shared? (list-of v))))
+                  (join! (fact-place s COVER) 0 (count-of v) NIL))
                 (rec go (i 0) (if (< i (listed v)) (do (stands-at (fact-of-both s ELEMENT) (at (list-of v) (+ i 1))) (go (+ i 1)))))
                 (rec go (i 0)
                   (if (< i (keys-count l))
