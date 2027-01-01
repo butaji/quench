@@ -88,7 +88,7 @@
         (* (turned-left (* s1 5) 7) 9))))
 (def (seeded-now) (let (t (fresh 16)) (do (sys 228 1 t) (seeded-with (^ (load8 t 8) (<< (load8 t 0) 30)) (^ (load8 t 0) (<< (load8 t 8) 20))))))
 ;; Gives the two halves of the seed: with them the same numbers come again.
-(def (seeded-with a b) val (do (seeded a b) (let (x (int-val a) y (at-hand x)) (list-2 y (int-val b)))))
+(def (seeded-with a b) val (do (seeded a b) (list-2 (int-val a) (int-val b))))
 (apart (lib-random (f val) (a val) (b val) (more val)) val
   (do
     (only-at-run)
