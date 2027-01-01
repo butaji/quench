@@ -109,7 +109,7 @@
   (store8 scratch 0 x) (wrap-hi y) (- (load8 scratch 0) x))
 (def (call-wrap-same x y z)
   (store8 scratch 0 x) (wrap-lo y) (- (load8 scratch 0) x))
-;; Total-pure calls can be CSE'd and do not block dead-store elimination; memory-reading STILL calls cannot.
+;; Total-pure calls can be CSE'd and do not block dead-store elimination; memory-reading calls cannot.
 (rare (pure-mix x y) (^ (* x 3) (+ y 7)))
 (rare (pure-wrap x y) (+ (pure-mix x y) 1))
 (rare (reads-scratch x) (+ x (load8 scratch 0)))
