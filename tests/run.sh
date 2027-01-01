@@ -189,14 +189,14 @@ reject frame 'dynamic frame in static function'
 reject source 'source address escaped specialization'
 echo "Jones, GPC and projection checks passed"
 ) & jobs="$jobs $!"
-(
-for name in basic blocks linked construct loose methods owners shared try regexp; do
+for name in basic blocks linked construct loose methods owners shared try regexp; do (
     expected=$(cat "tests/$name.txt")
     check_output "$name (no JIT)" "$expected" target/quench --no-jit "tests/$name.js"
     check_output "$name (default)" "$expected" target/quench "tests/$name.js"
     target/quench aot "tests/$name.js" "target/$name-js"
     check_output "$name (aot)" "$expected" "target/$name-js"
-done
+) & jobs="$jobs $!"; done
+(
 target/quench aot tests/args.js target/args-js
 check_output "JS arguments (no JIT)" "2 one" target/quench --no-jit tests/args.js one
 check_output "JS arguments (default)" "3 two" target/quench tests/args.js two three
@@ -508,13 +508,16 @@ if [ "$host" = linux ] || [ "$host" = mac ]; then
      python3 bench/operations.py target/quench "$@" --gaps target/operations.qc >target/operations.cost) &
     jobs="$jobs $!"
 fi
+# No goal that was met may be lost: memory, startup and counted work of all 22 programs in all modes.
 # No algorithm of the benchmarks may take more instructions than it did, nor print anything else.
 if [ "$host" = linux ]; then
     (cd ../.. && python3 benches/work.py >target/work.cost) & jobs="$jobs $!"
+    (cd ../.. && python3 benches/kept.py --built 0 >target/kept.cost) & jobs="$jobs $!"
 fi
 status=0
 for job in $jobs; do wait "$job" || status=1; done
 [ "$status" = 0 ] || exit 1
+[ "$host" != linux ] || (cd ../.. && python3 benches/kept.py --built 1 >>target/kept.cost)
 (cd ../.. && python3 "$budgets" --gaps target/system-phases.qc --costs target/qx.trace target/lua.trace >target/system.cost)
 (cd ../.. && python3 "$budgets" --gaps target/images.qc --binary target/qx target/quench target/aot/*)
 # A finished program holds only what it reaches: neither the parser nor mix.
@@ -528,5 +531,5 @@ knows() {
 knows cd 100
 knows richards 12
 [ "$host" = mac ] || [ "$(wc -c < ../aot/sieve)" -lt 120000 ] || { echo "sieve (aot): too large" >&2; exit 1; }
-for cost in ../operations.cost ../work.cost; do [ ! -f $cost ] || cat $cost; done
+for cost in ../operations.cost ../work.cost ../kept.cost; do [ ! -f $cost ] || cat $cost; done
 echo "qx $(wc -c < ../qx | tr -d " ") bytes, quench $(wc -c < ../quench | tr -d " ") bytes, 14 AWFY programs passed in all 3 modes"

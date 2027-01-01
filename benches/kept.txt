@@ -1,0 +1,62 @@
+js crypto aot memory=964/2677 start=1061/4680
+js crypto default memory=3136/5226 start=9792855/22256488
+js crypto no-jit start=9712005/16554553 work=471246284/480671209
+js deltablue aot memory=448/2400 start=1058/5667
+js deltablue default memory=1212/5050 start=3457731/11787719 work=40331448/47389451
+js deltablue no-jit start=3399056/6889978 work=36732848/43895753
+js earley-boyer default start=40722234/47721367
+js earley-boyer no-jit start=39900283/44664495 work=423692394/432166241
+js navier-stokes aot memory=2936/3082 start=1073/6706
+js navier-stokes default memory=5020/5704 start=4394201/14328916
+js navier-stokes no-jit start=4365826/7796117 work=383969685/418526956
+js raytrace aot memory=596/2483 start=1068/6161
+js raytrace default memory=2668/6670 start=4518952/14121725
+js raytrace no-jit start=4195256/8740116 work=137198928/183846563
+js regexp default memory=7900/8586 start=20590624/27576728
+js regexp no-jit start=20535331/24446822 work=478253534/516513816
+js richards aot memory=220/1375 start=1047/5235 work=516760/527095
+js richards default memory=948/3950 start=2345227/10346589 work=21410397/32543803
+js richards no-jit memory=740/777 start=2307790/5583362 work=18868269/23585336
+js splay aot memory=28560/42000 start=1072/5742 work=111617214/119430418
+js splay default start=1840584/9202920
+js splay no-jit start=1810792/4380948 work=420186475/514728431
+lua bounce aot memory=140/350 start=1740/16312
+lua bounce default start=1137179/3280324 work=53146204/54474859
+lua bounce no-jit memory=1068/1668 start=1111056/1772961 work=57108469/66531366
+lua cd aot memory=968/2688 start=1782/8353
+lua cd default memory=5060/9730 start=2295730/3743038 work=87649299/224820451
+lua cd no-jit memory=3064/5222 start=2264101/3773501 work=34268270/41121924
+lua deltablue default memory=22948/40025 start=2754531/4131796 work=41210828/42859261
+lua deltablue no-jit memory=21336/29633 start=2603114/3200550 work=17388552/26691427
+lua havlak default memory=31572/76383 start=1920166/2666897
+lua havlak no-jit memory=29784/55845 start=1887274/3216944
+lua json aot memory=980/2534 start=1637/5846 work=2168291/2710363
+lua json default memory=4560/7276 start=2759252/5748441 work=76365444/82474679
+lua json no-jit memory=2724/4346 start=2722562/4254003 work=40990765/41810580
+lua list aot memory=136/340 start=1750/6562 work=13354849/17695174
+lua list default memory=2172/2280 start=254967/546357 work=79180150/266045304
+lua list no-jit memory=688/955 start=237560/323945 work=179854065/197839471
+lua mandelbrot aot memory=152/380 start=1734/5418 work=512133/837337
+lua mandelbrot default memory=1936/2167 start=425888/863286 work=36681171/40899505
+lua mandelbrot no-jit memory=776/1164 start=407849/711364
+lua nbody aot memory=156/365 start=1816/7566
+lua nbody default start=515513/920558
+lua nbody no-jit memory=672/1008 start=472549/1012605
+lua permute aot memory=188/470 start=1778/6061 work=489904/703012
+lua permute default memory=2068/2171 start=542960/1071631 work=16966297/20105061
+lua permute no-jit memory=616/905 start=334574/697029 work=20557640/22202251
+lua queens aot memory=264/660 start=1716/5595
+lua queens default start=264717/509071 work=57165044/67454751
+lua queens no-jit memory=692/1017 start=247638/431926
+lua richards aot memory=200/500 start=1651/5896
+lua richards default memory=2392/2803 start=917224/1677848 work=239053927/606001704
+lua richards no-jit memory=884/1381 start=894582/1765622 work=130214515/136074168
+lua sieve aot memory=128/320 start=1761/6603
+lua sieve default memory=2152/3293 start=207296/398646 work=44018137/71089291
+lua sieve no-jit memory=720/1125 start=268492/503422 work=30583941/40217882
+lua storage aot memory=296/765 start=1750/6250 work=2842182/19923695
+lua storage default memory=3380/3960 start=1144562/1950957 work=30722430/230571837
+lua storage no-jit memory=2296/3826 start=1052633/1794260 work=71176758/148047656
+lua towers aot memory=160/400 start=1698/6064
+lua towers default memory=2180/2289 start=258844/539258 work=40180560/41787782
+lua towers no-jit memory=628/923 start=241652/421486 work=69442828/74651040
