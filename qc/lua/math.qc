@@ -11,10 +11,10 @@
   (if (int? x) x (boxed? x) x
     (let (y (num-val (upwards (if (float? x) (num-of x) (need-number 1 "ceil" x)))) w (whole-of y)) (if (= w 0) y w))))
 (def (upwards (x num)) num (fneg (floor (fneg x))))
-;; the first of all that no other one goes before, or that goes before no other one
+;; The first of all that no other one goes before, or that goes before no other one. Whatever can be compared has one.
 (closed (furthest (l val) name most) val
-  (rec go (i 1 m (number-needed 1 name (has-given l 0 name)))
-    (if (< i (list-count l)) (let (v (number-needed (+ i 1) name (list-at l i))) (go (+ i 1) (if (if most (lua-lt m v) (lua-lt v m)) v m))) m)))
+  (rec go (i 1 m (has-given l 0 name))
+    (if (< i (list-count l)) (let (v (list-at l i)) (go (+ i 1) (if (if most (lua-lt m v) (lua-lt v m)) v m))) m)))
 (closed (lib-max (f val) (l val)) val (furthest l "max" 1))
 (closed (lib-min (f val) (l val)) val (furthest l "min" 0))
 ;; x = n * pi/2 + r + e, pi/2 in three parts: enough for x up to 2^50; then the series of the sine or cosine of r, |r| < pi/4
