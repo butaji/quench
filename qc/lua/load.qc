@@ -20,6 +20,7 @@
                   (store8 (+ buf got) 0 0)
                   (store8 ROOTS R-CHUNK name) (store8 source 0 buf) (store8 source 8 got)
                   (let (r (read-chunk parse-file (val source)))
+                    (sys 28 (load8 (fn 1) 48) (load8 (fn 1) 56) 4)
                     (if (int? r) (int48 r) (throw r))))))
             (let (p (sys 9 0 (+ n 8) 1 2 fd 0))
               (sys 3 fd)
