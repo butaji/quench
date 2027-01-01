@@ -55,6 +55,7 @@ x/x => 1 : x                      0/x => 0 : x                      x%x => 0 : x
 ((x+c)*d)+e => (d*x)+(e-d) : (c*d)==(0-d)
 (x+(y+c))+d => (y+x)+(c+d)
 (x&c)|d => ((c-d)&x)+d : (c&d)==d
+(x+c)&d => (x+(c&d))&d : (d&(d+1))==0, -1<d, d<(c>>31)
 ")
 ;; The text in front of `=>`, each way round, then what stands after-term it and what has to be sure, in bytes: an operation in front of its two sides, or a name, or
 ;; a number. In front of that its length and how its right side must be made. LISTS: for each operation and each one that its left side was made by, the rules that may fit.
