@@ -18,6 +18,36 @@ assert(select("#", assert(load(chunk(0)))()) == 0) -- MOVE 0,0 followed by RETUR
 assert(not load(chunk(127))) -- reserved opcode; reject before execution
 for i=1,#second-1 do assert(not load(second:sub(1,i))) end
 
+-- A closed leaf needs its own source only. Preserve the name and line bounds
+-- across a one-byte reader, including a newline before the parameters.
+local src = "--" .. ("z"):rep(4096) .. "\r\nreturn function\n(a, ...)\n return 'a\\0b', a, ...\nend, 42"
+local leaf = assert(load(src, "@leaf.lua"))()
+for _, strip in ipairs({false, true}) do
+  local dump = string.dump(leaf, strip)
+  assert(#dump < #src)
+  local i = 0
+  local copy = assert(load(function()
+    i = i + 1
+    collectgarbage()
+    return dump:sub(i, i)
+  end, "=reader", "b"))
+  local s, a, b = copy(4, 8)
+  assert(s == "a\0b" and a == 4 and b == 8 and string.dump(copy) == dump)
+  if not strip then
+    local old, new = debug.getinfo(leaf, "S"), debug.getinfo(copy, "S")
+    assert(new.source == old.source and new.linedefined == old.linedefined and new.lastlinedefined == old.lastlinedefined)
+  end
+end
+-- These need their surrounding bindings, child functions or implicit receiver.
+local function copy(f, env) return assert(load(string.dump(f), "@other", "b", env)) end
+local outer = 11
+assert(copy(function() return outer end, 17)() == 17)
+assert(copy(function() return x end, {x = 7})() == 7)
+assert(copy(function(x) return function(y) return x + y end end)(3)(4) == 7)
+local t = {n = 5}
+function t:add(x) return self.n + x end
+assert(copy(t.add)(t, 4) == 9)
+
 -- A loaded chunk can outlive the next 2^16 loads and still have its own
 -- source, code, and environment. Exercise both sides of the compact table.
 local kept = {}

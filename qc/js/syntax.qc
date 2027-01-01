@@ -564,14 +564,15 @@
 (def (named-function-over i) (do (variable-at i) (let (f (single -1)) (do (leave-block) (s F-FREE (+ f 1)) (seen X-VALUE f 0)))))
 (def (js-parameters arrow) (let (from (parameters-begin (not arrow))) (if arrow (new-local (val 0) 0)) from))
 (def (new-parameter (name val) from arrow)
-  (if (or (= name (name-of "this")) (and arrow (>= (find name) from))) (syntax "invalid parameter"))
+  (if (and (or arrow (load8 JS-STRICT 0)) (>= (find name) from)) (syntax "invalid parameter"))
   (new-local name (+ 1 (- (g LOCAL-TOP) from))))
-(def (js-arrow-strict from)
-  (if (load8 JS-STRICT 0)
+;; A body directive also applies to the names already read.
+(def (js-strict-parameters from outer)
+  (if (and (not outer) (load8 JS-STRICT 0))
     (rec go (i (+ from 1))
       (if (< i (g LOCAL-TOP))
         (let (x (loadv (local i) 0))
-          (if (or (= x (name-of "eval")) (= x (name-of "arguments"))) (syntax "invalid strict parameter"))
+          (if (or (js-strict-binding? x) (!= (find x) i)) (syntax "invalid strict parameter"))
           (go (+ i 1)))))))
 ;; The cover grammar: only a single name or a list of names may precede
 ;; the arrow. Use the same scanner and line boundary as a postfix update.

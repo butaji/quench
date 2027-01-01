@@ -26,7 +26,7 @@
 (def (ensured n) (do (ensure-fn-num n) n))
 (rare (door-opened n)
   (do (if (not (fn-code (fn n))) (let (mark (load8 OWN-AT 0) from (compiling-begun)) (do (door-made n) (compiling-over from) (store8 OWN-AT 0 mark))))
-      (store4 (fn n) FN-TYPE (+ (fn-type n) 1))))
+      (store4 (type-place n) 0 (+ (fn-type n) 1))))
 ;; From machine code into function N, which has none.
 (def (door-entered a b c d e f g n)
   (if (hot? n) (call n a b c d e f g)

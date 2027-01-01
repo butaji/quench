@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""The official WebAssembly tests: wasm.py SUITE WASM-TOOLS RUNNER [-N] [NAME ..]
+"""The official WebAssembly tests: wasm.py SUITE WASM-TOOLS RUNNER [-N | -aot] [NAME ..]
 SUITE is a checkout of github.com/WebAssembly/testsuite, RUNNER what tests/wasm.qc became. Prints what does something else than it should."""
 import concurrent.futures, json, os, re, struct, subprocess, sys, tempfile
 suite, tools, runner, *names = sys.argv[1:]
-heat = [names.pop(0)[1:]] if names and names[0][0] == "-" else []     # machine code from the N-th call or round on; without it --no-jit
+heat = [names.pop(0)[1:]] if names and names[0][0] == "-" else []     # machine code from the N-th call or round on, or -aot; without it --no-jit
+ahead = heat == ["aot"]
 suite, runner = os.path.abspath(suite), os.path.abspath(runner)
 names = names or sorted(f[:-5] for f in os.listdir(suite) if f.endswith(".wast"))
 WHAT = {1: "threw", 2: "gave a value, not", 3: "threw something else than", 4: "no such export"}
@@ -86,7 +87,9 @@ def run(name):
                 else: module(path, word(1) + text("" if kind in ("assert_invalid", "assert_malformed") else c["text"]), line)
             else: return name, 0, [f"{line}: unknown command {kind}"]
         open(f"{at}/script", "wb").write(b"".join(out) + word(0))
-        try: ran = subprocess.run([runner, f"{at}/script", *heat], capture_output=True, timeout=60)
+        try:
+            ran = subprocess.run([runner, f"{at}/script", *([f"{at}/ahead"] if ahead else heat)], capture_output=True, timeout=10)
+            if ahead and not ran.returncode: ran = subprocess.run([f"{at}/ahead"], capture_output=True, timeout=10)
         except subprocess.TimeoutExpired: return name, len(lines), ["more than a minute"]
         wrong, p, d = [], 0, ran.stdout
         while p + 24 <= len(d):
