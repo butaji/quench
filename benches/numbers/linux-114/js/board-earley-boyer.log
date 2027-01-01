@@ -1,0 +1,57 @@
+792 | 	if ((new RegExp("^["+allowedChars+"]*$", "i")).test(s))
+                ^
+warn: TS100058: the pattern of this regular expression isn't a constant, so it may be compiled when the program runs
+   at /tmp/quench-114/target/tmpbk7j4qk_/earley-boyer.bun-aot.js:792:11
+
+2164 |     return new RegExp(sc_string2jsstring(re));
+                      ^
+warn: TS100058: the pattern of this regular expression isn't a constant, so it may be compiled when the program runs
+   at /tmp/quench-114/target/tmpbk7j4qk_/earley-boyer.bun-aot.js:2164:16
+
+2195 | 	   reg = new RegExp(re.source);
+                     ^
+warn: TS100058: the pattern of this regular expression isn't a constant, so it may be compiled when the program runs
+   at /tmp/quench-114/target/tmpbk7j4qk_/earley-boyer.bun-aot.js:2195:15
+
+2197 |        reg = new RegExp(sc_string2jsstring(re));
+                        ^
+warn: TS100058: the pattern of this regular expression isn't a constant, so it may be compiled when the program runs
+   at /tmp/quench-114/target/tmpbk7j4qk_/earley-boyer.bun-aot.js:2197:18
+
+2213 | 	  reg = new RegExp(re.source, "g");
+                    ^
+warn: TS100058: the pattern of this regular expression isn't a constant, so it may be compiled when the program runs
+   at /tmp/quench-114/target/tmpbk7j4qk_/earley-boyer.bun-aot.js:2213:14
+
+2215 |        reg = new RegExp(sc_string2jsstring(re), "g");
+                        ^
+warn: TS100058: the pattern of this regular expression isn't a constant, so it may be compiled when the program runs
+   at /tmp/quench-114/target/tmpbk7j4qk_/earley-boyer.bun-aot.js:2215:18
+
+2225 | 	      new RegExp(sc_string2jsstring(re)));
+                  ^
+warn: TS100058: the pattern of this regular expression isn't a constant, so it may be compiled when the program runs
+   at /tmp/quench-114/target/tmpbk7j4qk_/earley-boyer.bun-aot.js:2225:12
+  [111ms]  bundle  1 module
+  [388ms]   check  4,981 lines
+  [1.98s] compile  /tmp/quench-114/target/tmpbk7j4qk_/earley-boyer.bun-aot  80.8 MB  2.0k lines/s
+         build id  d003a158fccb010dd6942b6fa6375463
+earley-boyer no-jit ok run 29.95 ms
+earley-boyer-js-no-jit ref1 /tmp/js-runtimes-9bf7/node/bin/node --jitless start-ns=3490273 limit=13133463 remove=0 run-ns=28057386 limit=26324648.5 remove=1732737.5 rss-bytes=7458816 limit=14412800 remove=0
+earley-boyer-js-no-jit ref2 /tmp/js-runtimes-9bf7/quickjs/qjs start-ns=3490273 limit=5776578 remove=0 run-ns=28057386 limit=39624753 remove=0 rss-bytes=7458816 limit=2822144 remove=4636672
+earley-boyer-js-no-jit ref3 env BUN_JSC_useJIT=0 /tmp/js-runtimes-9bf7/bun/bun-linux-x64/bun start-ns=3490273 limit=5197845 remove=0 run-ns=28057386 limit=21913933 remove=6143453 rss-bytes=7458816 limit=6076416 remove=1382400
+earley-boyer-js-no-jit body-run-ns=24567113 limit=21913933 remove=2653180
+earley-boyer-js-no-jit init-run-ns=3490273 limit=21913933 remove=0
+earley-boyer-js-no-jit init-rss-bytes=1736704 limit=2822144 remove=0
+earley-boyer default ok run 37.21 ms
+earley-boyer-js-default ref1 /tmp/js-runtimes-9bf7/node/bin/node start-ns=3406917 limit=13324010.25 remove=0 run-ns=34215892 limit=25042044.5 remove=9173847.5 rss-bytes=8216576 limit=17622016 remove=0
+earley-boyer-js-default ref2 /tmp/js-runtimes-9bf7/bun/bun-linux-x64/bun start-ns=3406917 limit=4931613.75 remove=0 run-ns=34215892 limit=14066345 remove=20149547 rss-bytes=8216576 limit=9460736 remove=0
+earley-boyer-js-default body-run-ns=30808975 limit=14066345 remove=16742630
+earley-boyer-js-default init-run-ns=3406917 limit=14066345 remove=0
+earley-boyer aot ok first 13.53 ms build 11.690 s
+earley-boyer aot start 0.262 ms run 13.707 ms peak 8292 KiB image 2791776 bytes
+earley-boyer-js-aot ref1 /tmp/quench-114/target/tmpbk7j4qk_/earley-boyer.bun-aot start-ns=262155 limit=2266572.75 remove=0 run-ns=13707118 limit=3452521 remove=10254597 rss-bytes=8491008 limit=21924864 remove=0
+earley-boyer-js-aot body-run-ns=13444963 limit=3452521 remove=9992442
+earley-boyer-js-aot init-run-ns=262155 limit=3452521 remove=0
+
+# task-exit=1 workload=earley-boyer

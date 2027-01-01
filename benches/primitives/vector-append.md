@@ -140,3 +140,24 @@ allowance). Both candidates passed sparse-array, generic-object, and 30,000
 object append output comparisons in default, no-JIT, and AOT against baseline
 and Node. I rejected both; carrying a validated place in the earlier shared
 setter remains faster on this probe.
+
+## 114993aa08 residual append work
+
+On the clean 114993aa08 source, `round.py --code --language js vector-append`
+measured 11.65 C, 72.44 AOT, 259.29 default, and 378.02 no-JIT instructions
+per appended element. The unchanged JS work guard passes at 11.7 instructions
+per C instruction (0.27 of its recorded allowance). The AOT trace still spends
+about 16 instructions before its list write, 8 around the loop increment,
+10 reading the length field, and 15 in the generic indexed write path. It
+then spends about 11 more in the length growth checks and 6 in the final
+length store. The C control writes a contiguous buffer element in 7
+instructions per append.
+
+I tested skipping `js-length-set` after `raw-set` when `meta-of a` equals the
+array prototype, assuming the indexed write had already extended length. The
+assumption is false: the exact prototype match does not prove that the write
+updated the receiver's own `length`. The default and no-JIT answers became
+zero, while C and AOT still returned the expected sum. I reverted this trial.
+The baseline recheck returned the same slopes above and `work.py` reported
+zero of one guards over budget. This shortcut does not safely remove the
+remaining JS-to-C instruction gap.

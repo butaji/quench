@@ -173,7 +173,7 @@
 (room LAST-GIVEN 8)    ; list of: next, function, lo, hi
 ;; ONE WAY to a finished program, for quench, qx and what they build from Lua: from function MAIN on all that is asked for is made, by MAKE, and lies in
 ;; file NAME. The texts end at GAP. A program with RULES for its objects is closed: they lie from AFTER on, and those from START on may change. Without
-;; them it is open: it can still mix, so it takes along the rows that new facts can improve, and the list of its blocks.
+;; them it is open: it can still mix, so it takes along what qx mixed from the rows that new facts can improve, and the list of its blocks.
 (closed (finished name rooms main make gap after start rules)
   (store8 IMAGE-FLOOR 0 after)
   (let (end (take 0))

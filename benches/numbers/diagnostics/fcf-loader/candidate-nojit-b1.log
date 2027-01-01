@@ -1,0 +1,15 @@
+mode     program      start ms            x      run ms                x      peak KiB             x 
+bounce-no-jit ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/bounce.lua start-ns=587116 limit=643239.75 remove=0 run-ns=184605988 limit=276754002 remove=0 rss-bytes=790528 limit=961536 remove=0
+bounce-no-jit ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit -joff target/awfy/bounce.lua start-ns=587116 limit=691170 remove=0 run-ns=184605988 limit=211336364.5 remove=0 rss-bytes=790528 limit=1422336 remove=0
+no-jit   bounce          0.59 /    0.86  0.68 +      184.6 /   422.7  2.29 +        772 /    1252  0.62 +
+cd-no-jit ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/cd.lua start-ns=703060 limit=864155.25 remove=0 run-ns=441531714 limit=641624190 remove=0 rss-bytes=2756608 limit=3975168 remove=0
+cd-no-jit ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit -joff target/awfy/cd.lua start-ns=703060 limit=865845.75 remove=0 run-ns=441531714 limit=485394650 remove=0 rss-bytes=2756608 limit=4482048 remove=0
+no-jit   cd              0.70 /    1.15  0.61 +      441.5 /   970.8  2.20 +       2692 /    5176  0.52 +
+deltablue-no-jit ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/deltablue.lua start-ns=736500 limit=834335.25 remove=0 run-ns=114298162 limit=222924568 remove=0 rss-bytes=22241280 limit=29340672 remove=0
+deltablue-no-jit ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit -joff target/awfy/deltablue.lua start-ns=736500 limit=892329.75 remove=0 run-ns=114298162 limit=161692344.5 remove=0 rss-bytes=22241280 limit=39779328 remove=0
+no-jit   deltablue       0.74 /    1.11  0.66 +      114.3 /   323.4  2.83 +      21720 /   38204  0.57 +
+havlak-no-jit ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/havlak.lua start-ns=681507 limit=836701.5 remove=0 run-ns=793280206 limit=2187248781 remove=0 rss-bytes=35721216 limit=56549376 remove=0
+havlak-no-jit ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit -joff target/awfy/havlak.lua start-ns=681507 limit=820920 remove=0 run-ns=793280206 limit=1820083825.5 remove=0 rss-bytes=35721216 limit=77303808 remove=0
+no-jit   havlak          0.68 /    1.09  0.62 +      793.3 /  3640.2  4.59 +      34884 /   73632  0.47 +
+no-jit   start 0.64x, 4 of 4; speed 2.84x, 4 of 4; memory 0.54x, 4 of 4
+12 of 12 met

@@ -147,11 +147,13 @@
 ;; One more text waits in T, until there is a page of it, or a whole line if lines are what it waits for.
 (closed (wait-in (t val) (s val))
   (let (all (if (= (file-word t 6) 0) s (str-join (file-word t 6) s)))
-    (do (if (= (loadv ROOTS R-WAITING) 0) (store8 ROOTS R-WAITING (new-table))) (raw-set (loadv ROOTS R-WAITING) t (val TRUE)) (file-set t 6 all)
+    (do (if (= (loadv ROOTS R-WAITING) 0) (do (store8 ROOTS R-WAITING (new-table)) (store8 WRITES-LAST 0 all-written))) (raw-set (loadv ROOTS R-WAITING) t (val TRUE)) (file-set t 6 all)
         (if (or (>= (str-len all) PAGE) (and (= (file-word t 5) (int-word 1)) (< (byte-at-or-end (+ (int s) BYTES) 0 (str-len s) 10) (str-len s)))) (file-written t) 0))))
 (closed (file-written (t val))
   (let (s (file-word t 6)) (if (= s 0) 0 (do (file-set t 6 (val 0)) (raw-set (loadv ROOTS R-WAITING) t (val 0)) (write-all (number-in-file t) s)))))
-(rare (all-written) (rec go () (let (e (if (= (loadv ROOTS R-WAITING) 0) (val 0) (lua-next (loadv ROOTS R-WAITING) (val 0))) t (lua-pick e 0)) (if (!= t 0) (do (file-written t) (go)) 0))))
+(closed (all-written) (rec go () (let (t (lua-first (lua-next (loadv ROOTS R-WAITING) (val 0)))) (if (!= t 0) (do (file-written t) (go)) 0))))
+(room WRITES-LAST 8)           ; the number of `all-written` once something waits
+(def (waiting-written) (let (w (load8 WRITES-LAST 0)) (if w (call w) 0)))
 (closed (write-as (t val) (l val) from) val
   (let (fd (do (only-at-run) (number-in-file t)))
     (rec go (i from) (if (< i (list-count l)) (let (s (need-text (+ i 1) "write" (list-at l i)) r (if (= (file-word t 5) 0) (write-all fd s) (wait-in t s))) (if (< r 0) (went-wrong r (val 0)) (go (+ i 1)))) t))))

@@ -13,8 +13,11 @@
 ;; Where the copy made at launch stands: in the last page of the code where that saves a page of the file. Rows stay in the writable pages.
 (def (launch-at last data rows bytes copied)
   (if (or (<= (+ data rows bytes) (pages (+ last rows bytes))) (and rows (< (+ last copied) data))) data last))
+(def (b-rel from to) (| 0x14000000 (& (>> (- to from) 2) 0x3ffffff)))
+(def (cbz-rel r from to) (| 0xb4000000 r (<< (& (>> (- to from) 2) 0x7ffff) 5)))
+(def (ldr-rel r from to) (| 0x58000000 r (<< (& (>> (- to from) 2) 0x7ffff) 5)))
 (def (launch-data start n table-size release)
-  (store4 start 8 0x58000680)  ; ldr x0, 0xd8 <base>
+  (store4 start 8 (if (load8 TWO 0) (b-rel 8 492) 0x58000680))  ; ldr x0, 0xd8 <base> (or pre-mmap phase 1)
   (store4 start 12 0x58000d21) ; ldr x1, mapped bytes
   (store4 start 16 0xd2800062) ; mov x2, #0x3 (PROT_READ|PROT_WRITE)
   (store4 start 24 0x92800004) ; mov x4, #-0x1
@@ -83,7 +86,21 @@
   (store4 start 476 (if release 0x17ffffcc 0x17ffffd0))
   (store4 start 480 0x4e080e7f) ; dup v31.2d, x19
   (store4 start 484 0x91402319) ; add x25, x24, #0x8000
-  (store4 start 488 0x17ffffaf)) ; b 164
+  (store4 start 488 0x17ffffaf) ; b 164
+  (if (load8 TWO 0)
+    (do (store4 start 496 0xa9bf27e7)                 ; stp x7, x9, [sp, #-16]!
+        (store4 start 500 0xa9bf7fff)                 ; stp xzr, xzr, [sp, #-16]!
+        (store4 start 504 0x910003f5)                 ; mov x21, sp ([x21] == 0)
+        (store4 start 508 0x910003e4)                 ; mov x4, sp
+        (store4 start 512 0xd10103ff)                 ; sub sp, sp, #64
+        (store4 start 516 (ldr-rel 16 516 248))       ; ldr x16, main
+        (store4 start 520 0x8b090210)                 ; add x16, x16, x9
+        (store4 start 524 0xd63f0200)                 ; blr x16
+        (store4 start 528 (cbz-rel 0 528 208))        ; cbz x0, exit
+        (store4 start 532 0x910143ff)                 ; add sp, sp, #80
+        (store4 start 536 0xa8c127e7)                 ; ldp x7, x9, [sp], #16
+        (store4 start 540 (ldr-rel 0 540 216))        ; ldr x0, base
+        (store4 start 544 (b-rel 544 12)))))          ; b 12 (mmap)
 ;; Texts and fixed objects precede the live heap. Leave offset zero for the unreached mark.
 (def (packed gap after state end)
   (let (at (behind-table) texts (items-placed at gap text-bytes (+ at 8))
@@ -171,6 +188,7 @@
     (store4 start 20 MAP-FLAGS) (store4 start 32 CALL-MAP) (store4 start 36 CALL-SYSTEM)
     (store4 start 52 (distance 0x10000000 9 (- header (+ entry 52))))  ; adr x9, code
     (launch-data start first table-size release)
+    (if (load8 TWO 0) (store4 start 492 (distance 0x10000000 9 (- header (+ entry 492)))))  ; adr x9, code
     (store4 start 208 CALL-EXIT) (store4 start 212 CALL-SYSTEM)
     (store8 start 216 at) (store8 start 224 entries-at)
     ;; Share a page between the downward QC stack and upward values. Leave each its full GiB.

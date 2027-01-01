@@ -455,9 +455,10 @@
 ;; A metatable in use gets __newindex.
 (rare (newindex-comes (m val))
   (do (newindex-used)
-    (if (or (asks-collector?) (list-says? m HARMLESS))      ; where the collector is asked for something none is known to be harmless
-    (do (list-made m) (let (l (list-of m)) (store4 l 12 (& (load4 l 12) (^ HARMLESS -1))))
-        (collect 0) (watched-in m (load8 HEAP 56) (load8 HEAP 64)) (watched-in m (load8 HEAP 72) (load8 HEAP 80))))))
+    (if (or (list-says? m HARMLESS) (asks-collector?)) (harmless-over m))))      ; where the collector is asked for something none is known to be harmless
+(closed (harmless-over (m val))
+  (do (list-made m) (let (l (list-of m)) (store4 l 12 (& (load4 l 12) (^ HARMLESS -1))))
+      (collect 0) (watched-in m (load8 HEAP 56) (load8 HEAP 64)) (watched-in m (load8 HEAP 72) (load8 HEAP 80))))
 (closed (watched-in (m val) p end)
   (if (< p end)
     (do (let (t (val p)) (if (and (= (raw-kind t) K-TABLE) (= (meta-of t) m) (not (list-says? t WATCHED))) (watched t)))

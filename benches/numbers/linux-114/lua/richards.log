@@ -1,0 +1,24 @@
+Invocation status: 0
+mode     program      start ms            x      run ms                x      peak KiB             x 
+richards-no-jit ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/richards.lua start-ns=257549 limit=591036.75 remove=0 run-ns=655192455 limit=1065946375.5 remove=0 rss-bytes=1126400 limit=847872 remove=278528
+richards-no-jit ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit -joff target/awfy/richards.lua start-ns=257549 limit=650187.75 remove=0 run-ns=655192455 limit=754945235.5 remove=0 rss-bytes=1126400 limit=1253376 remove=0
+richards-no-jit init-rss-bytes=1126400 limit=847872 remove=278528
+no-jit   richards        0.26 /    0.79  0.33 +      655.2 /  1509.9  2.30 +       1100 /    1104  1.00 -
+no-jit   start 0.33x, 1 of 1; speed 2.30x, 1 of 1; memory 1.00x, 0 of 1
+2 of 3 met
+Invocation status: 0
+mode     program      start ms            x      run ms                x      peak KiB             x 
+richards-default ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/richards.lua start-ns=530711 limit=715439.25 remove=0 run-ns=100451788 limit=1034131194 remove=0 rss-bytes=1978368 limit=863232 remove=1115136
+richards-default ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit target/awfy/richards.lua start-ns=530711 limit=783108.75 remove=0 run-ns=100451788 limit=315218975.5 remove=0 rss-bytes=1978368 limit=2049024 remove=0
+richards-default init-rss-bytes=524288 limit=863232 remove=0
+default  richards        0.53 /    0.95  0.56 +      100.5 /   630.4  6.28 +       1932 /    1124  1.72 -
+default  start 0.56x, 1 of 1; speed 6.28x, 1 of 1; memory 1.72x, 0 of 1
+2 of 3 met
+Invocation status: 0
+mode     program      start ms            x      run ms                x      peak KiB             x 
+richards-aot ref1 /tmp/quench-runtimes/awfy-cpp-validation-final/richards start-ns=79500 limit=628509.75 remove=0 run-ns=34312038 limit=20645961 remove=13666077 rss-bytes=393216 limit=1179648 remove=0
+richards-aot body-run-ns=34232538 limit=20645961 remove=13586577
+richards-aot init-run-ns=79500 limit=20645961 remove=0
+aot      richards        0.08 /    0.84  0.09 +       34.3 /    41.3  1.20 -        384 /    1536  0.25 +
+aot      start 0.09x, 1 of 1; speed 1.20x, 0 of 1; memory 0.25x, 1 of 1
+2 of 3 met

@@ -118,7 +118,6 @@
 (def (made-for r) (let (last (row-of (- (row-count) 1))) (and (>= r (g F-FRESH)) (= (row-d last) r) (makes (row-op last)))))
 (def (makes op) (or (<= op O-MOVE) (= op O-LOADV) (and (>= op FIRST-OWN) (< (fn-params (fn op)) 3))))
 (def (value) (expression 0) (single -1))
-(def (fresh-value) (let (d (reg)) (expression 0) (single d) (s F-FREE (+ d 1)) d))
 ;; the reg of its truth
 (rare (truth) (if (= (e-kind) X-TRUTH) (e-a) (emit-op lua-truth (single -1) 0 -1)))
 ;; all results as single word: a list, or a single value
@@ -174,8 +173,6 @@
     (syntax-near (str-join (if (class? t) x (str-join (str-text "'") (str-join x (str-text "'")))) (str-join (str-text " expected") (str-text more))) (g START) (g POS))))
 (def (unexpected) (syntax "unexpected symbol"))
 (def (binds? power) (> (left-power (g TOK)) power))
-;; TEST is 1 if it is only asked whether the value is true: then both sides of `and` and `or` are truths.
-(def (expression-for power test) (if JS (js:expression power test) (lua:expression power test)))
 (def DEPTH 96)
 (def (deeper n) (s DEPTH (+ (g DEPTH) n)) (if (and (> n 0) (> (g DEPTH) 200)) (syntax "chunk has too many syntax levels")))
 ;; Only the first operator can have the leading literal, LEFT, as its left operand. A choice keeps a record of what stands on its left.
