@@ -45,3 +45,23 @@ test "Lua raw text and escape spellings intern to the same keys" {
         assert evaluate(src,false,true)? == "2\t1\t6\t4\t3\n"
     }
 }
+
+test "Lua malformed escapes report the token through the first offending byte" {
+    for example in [("'a\\xG2'", "hexadecimal digit expected near ''a\\xG'"),
+                    ("'a\\x5", "hexadecimal digit expected near ''a\\x5'"),
+                    ("'\\g", "invalid escape sequence near ''\\g'"),
+                    ("'\\300'", "decimal escape too large near ''\\300''"),
+                    ("'\\u1'", "missing '{' near ''\\u1'"),
+                    ("'\\u{fX}'", "missing '}' near ''\\u{fX'"),
+                    ("'\\u{80000000}'", "UTF-8 value too large near ''\\u{80000000'")] {
+        let .Err(e) = try compile("return ${example.0}",false) else { assert false; return }
+        assert e.message == example.1
+    }
+}
+
+test "Lua unfinished short and long strings report end of input through load" {
+    provide { Native, std.Unsafe } {
+        let src = "for _,s in ipairs{[=['abc]=],[=['abc\\z  ]=],[=['a\\98]=],'[==[open'} do local f,e=load('return '..s) print(f,e:match('near .*')) end"
+        assert evaluate(src,false,true)? == "nil\tnear <eof>\nnil\tnear <eof>\nnil\tnear <eof>\nnil\tnear <eof>\n"
+    }
+}
