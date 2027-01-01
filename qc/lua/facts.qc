@@ -805,7 +805,7 @@
 (def (always-there? m k) (and (table-being m) (some? (fact-of-both m (made-with k))) (stays-there? m k)))
 ;; Once it is there, nobody puts nil there.
 (rare (stays-there? m k)
-  (and (or (> k ANY-KEY) (= k META)) (table-being m) (some? (fact-of-both m k)) (no-nil? m k) (no-nil? m ANY-KEY)
+  (and (or (> k ANY-KEY) (= k META)) (table-being m) (some? (fact-of-both m (made-with k))) (no-nil? m k) (no-nil? m ANY-KEY)
     (or (not (lost? m)) (and (no-nil? UNSEEN k) (no-nil? UNSEEN ANY-KEY)))))
 (rare (no-nil? m k) (let (p (fact-of-both m k) s (being-in p)) (or (not (some? p)) (> (load8 p 16) 0) (< (load8 p 24) 0) (and (< s PLAIN-VALUE) (= (& s 1) 0)))))
 ;; A list only gets longer if nil is never put into it: so it has as many elements as it was made with.
@@ -1062,7 +1062,7 @@
 (rare (set-bit from m k) (rec go (i from) (if (= i (load8 SET-COUNT 0)) 0 (and (= (load8 (set-at i) 0) m) (= (load8 (set-at i) 8) k)) (<< 1 (- i from)) (go (+ i 1)))))
 ;; A write proves presence only if __newindex cannot redirect it.
 (closed (may-be-set? m k)
-  (and (table-being m) (= (many-in m) 1) (from-before? m) (> k 65535) (not (lost? m)) (some? (fact-of-both m k)) (no-nil? m k) (not (some? (fact-of-both m (made-with k))))
+  (and (table-being m) (= (many-in m) 1) (from-before? m) (> k 65535) (not (lost? m)) (some? (fact-of-both m (made-with k))) (no-nil? m k) (not (some? (fact-of-both m (made-with k))))
     (not (redirected? m))
     (not (some? (fact-of-both m ANY-KEY))) (not (some? (fact-of-both m READ-AT-LARGE)))))
 (rare (each-row f x)
@@ -1653,7 +1653,7 @@
                       (rec each (j 0)
                         (if (< j (many-in s))
                           (let (m (being-at s j))
-                            (do (if (and (table-being m) (not (some? (fact-of-both m k))))
+                            (do (if (and (table-being m) (not (some? (fact-of-both m (made-with k)))))
                                   (join! (fact-place m k) 0 0 NIL))
                                 (each (+ j 1)))))))))
                 (go (+ i 1) n)))))
