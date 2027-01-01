@@ -31,7 +31,7 @@
     (if (and (= (load4 f 44) 2) (not (shipped? f from)))
       (do (ship f)
           (rec go (i 0) (if (< i (fn-count f)) (let (g (callee (row-at (fn-rows f) i))) (do (if (and g (or (not (rare g)) (& (fn-notes (fn g)) LATE))) (ship-with g from)) (go (+ i 1))))))))))
-(def (ship-those flag from) (rec go (n FIRST-OWN) (if (< n (made)) (do (if (& (load4 (fn n) 32) flag) (ship-with n from)) (go (+ n 1))))))
+(rare (ship-those flag other from) (rec go (n FIRST-OWN) (if (< n (made)) (do (if (and (& (load4 (fn n) 32) flag) (= (& (load4 (fn n) 32) OF-OTHER) other)) (ship-with n from)) (go (+ n 1))))))
 ;; The offset in each function record names its block in the open image, plus one.
 ;; Restore its address only when a program reaches it.
 (def (keep-need kind to)
@@ -47,8 +47,7 @@
               (do (if g (keep-rec g)) (go (+ i 1)))))))
       (if b (each-need b keep-need))
       (if (& (fn-notes f) FAMILY)
-        (do (if (and (< (+ n 1) (made)) (& (fn-notes (fn (+ n 1))) FAMILY)) (keep-rec (+ n 1)))
-            (if (and (> n FIRST-OWN) (& (fn-notes (fn (- n 1))) FAMILY)) (keep-rec (- n 1))))))))
+        (do (if (kin? (+ n 1) n) (keep-rec (+ n 1))) (if (kin? (- n 1) n) (keep-rec (- n 1))))))))
 (closed (blocks-kept)
   (let (start (take 0))
     (store8 (fn 1) 8 start)
@@ -117,8 +116,8 @@
       (let (after (pages (take 0)) opens (opens?))
         (store8 (fn 0) 8 after) (store8 (fn 1) 0 gap)
         (let (from (take 0) wf (if opens (load8 WRITE-SUMMARY-FN 0) 0))
-          (if opens (do (ship-those ASKS from) (ship-those INWARD from)))
-          (rec go (n FIRST-OWN) (if (< n (made)) (let (f (fn n) r (if opens (reached-block n) 0)) (do (if (and opens (= (load4 f 44) 2)) (ship-with n from) (and r (asks-form? f)) (ship f) (let (cw (if (and wf r) (call wf f) 0)) (do (gone-rows f) (if (= (& cw 5) 1) (store8 f 8 (| cw (<< 1 63))))))) (go (+ n 1)))))))
+          (rec half (other 0) (if (and opens (<= other OF-OTHER)) (do (ship-those ASKS other from) (ship-those INWARD other from) (ship-those (- 0 1) other from) (half (+ other OF-OTHER)))))
+          (rec go (n FIRST-OWN) (if (< n (made)) (let (f (fn n) r (if opens (reached-block n) 0)) (do (if (and opens (= (load4 f 44) 2)) 0 (and r (asks-form? f)) (ship f) (let (cw (if (and wf r) (call wf f) 0)) (do (gone-rows f) (if (= (& cw 5) 1) (store8 f 8 (| cw (<< 1 63))))))) (go (+ n 1)))))))
         (if opens
           (do (rec go (l (load8 LAST-GIVEN 0)) (if l (do (gives-between (fn (load8 l 8)) (load8 l 16) (load8 l 24)) (go (load8 l 0)))))
               (let (off (load8 (fn 0) 32))
@@ -126,7 +125,7 @@
                           (let (g (load8 p 0)) (if g (do (keep-rec g) (keep-rec (+ g 1)) (keep-rec (+ g 2)) (go (+ p 8))))))))
               (blocks-kept)))
         (image name rooms main gap after (take 0) (take 0))))))
-(def (own-clear n) (let (p (own n)) (do (clear-bytes p n) p)))
+(rare (own-clear n) (let (p (own n)) (do (clear-bytes p n) p)))
 
 ;; Startup consumed the prefix of the first record page. Keep the page containing the first row.
 (rare (free-records records from)

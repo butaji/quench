@@ -297,7 +297,7 @@
             (ready a p RAX))
         (if (and (= op 30) (fixed b) (is-kept (^ k -1))) (do (vrr 2 0 1 0xf2 to KEEPS-CONSTANT p) (ready a p RAX))
         (and (fixed b) (!= p KEEPS-CONSTANT) (not (is-kept k)))
-          (do (with-word (whole-code op) to k) (copy-place to p) (ready a p RAX))
+          (do (if (address-off? op b) (with-word (whole-code (^ op 1)) to (- 0 k)) (with-word (whole-code op) to k)) (copy-place to p) (ready a p RAX))
         (let (times (if (= op 24) (times-of b i) -1) r (its-row times) b (if (>= times 0) (come-from (row-a r) i) b) q (find-place b RDX -1 (bit to) (bit-of a)))
           (if (>= times 0) (lea-sum to p q (constant-of (row-b r)))
             (and (= op 24) (!= to p) (!= (& p 7) 5)) (lea-sum to p q 0)

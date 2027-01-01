@@ -28,11 +28,11 @@ SHOWN = 0.9         # of all instructions
 def build(language):
     """The compiler is built anew only if its own source changed. The first one that is built already works as the new source says."""
     sources = {folder: max(file.stat().st_mtime for file in (root / "qc" / folder).rglob("*.qc")) for folder in ("core", "mix", "print", "qx", "rt", "on", "js", "lua")}
-    qx, name = out / "qx", "quench" if language == "lua" else "quench-js"
+    qx, name = out / "qx", "quench"
     if not qx.exists() or qx.stat().st_mtime < max(sources[f] for f in ("core", "mix", "print", "qx", "rt", "on")):
         subprocess.run([root / "target/qx", "qx/main.qc", qx], cwd=root, check=True)
     if not (out / name).exists() or (out / name).stat().st_mtime < max(qx.stat().st_mtime, *sources.values()):
-        subprocess.run([qx, f"{language}/linux.qc", out / name], cwd=root, check=True)
+        subprocess.run([qx, "quench/linux.qc", out / name], cwd=root, check=True)
 
 
 def counted(command, rounds, file):

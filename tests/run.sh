@@ -57,7 +57,7 @@ if rebuild target/qx $seed qc/qx qc/mix qc/print qc/core; then
     rm -f target/qx-mac-arm64 target/qx-linux-x86-64 target/qx-linux-arm64 target/qx-mac-x86-64
 fi
 if rebuild target/quench target/qx qc; then
-    system_build target/qx --costs target/lua.trace "lua/$host.qc" target/quench.new
+    system_build target/qx --costs target/lua.trace "quench/$host.qc" target/quench.new
     finish target/quench.new quench
     mv target/quench.new target/quench
 fi
@@ -188,18 +188,16 @@ reject source 'source address escaped specialization'
 echo "Jones, GPC and projection checks passed"
 ) & jobs="$jobs $!"
 (
-system_build target/qx --costs target/js.trace "js/$host.qc" target/quench-js
-finish target/quench-js quench-js
 for name in basic construct methods owners shared try regexp; do
     expected=$(cat "tests/$name.txt")
-    check_output "$name (no JIT)" "$expected" target/quench-js --no-jit "tests/$name.js"
-    check_output "$name (default)" "$expected" target/quench-js "tests/$name.js"
-    target/quench-js aot "tests/$name.js" "target/$name-js"
+    check_output "$name (no JIT)" "$expected" target/quench --no-jit "tests/$name.js"
+    check_output "$name (default)" "$expected" target/quench "tests/$name.js"
+    target/quench aot "tests/$name.js" "target/$name-js"
     check_output "$name (aot)" "$expected" "target/$name-js"
 done
-target/quench-js aot tests/args.js target/args-js
-check_output "JS arguments (no JIT)" "2 one" target/quench-js --no-jit tests/args.js one
-check_output "JS arguments (default)" "3 two" target/quench-js tests/args.js two three
+target/quench aot tests/args.js target/args-js
+check_output "JS arguments (no JIT)" "2 one" target/quench --no-jit tests/args.js one
+check_output "JS arguments (default)" "3 two" target/quench tests/args.js two three
 check_output "JS arguments (aot)" "2 one" target/args-js one
 check_output "JS arguments (aot, changed)" "3 two" target/args-js two three
 echo "Basic JavaScript passed in all 3 modes"
@@ -478,8 +476,8 @@ fi
 status=0
 for job in $jobs; do wait "$job" || status=1; done
 [ "$status" = 0 ] || exit 1
-(cd ../.. && python3 "$budgets" --gaps target/system-phases.qc --costs target/qx.trace target/lua.trace target/js.trace >target/system.cost)
-(cd ../.. && python3 "$budgets" --gaps target/images.qc --binary target/qx target/quench target/quench-js target/aot/*)
+(cd ../.. && python3 "$budgets" --gaps target/system-phases.qc --costs target/qx.trace target/lua.trace >target/system.cost)
+(cd ../.. && python3 "$budgets" --gaps target/images.qc --binary target/qx target/quench target/aot/*)
 # A finished program holds only what it reaches: neither the parser nor mix.
 # A finished program knows what its objects hold: closing one runtime function whose result says that made CD 3 times slower and Richards 12 times.
 # The loop and the print in front must not end what is done ahead, nor that all stands in a function: that made Richards 40 times slower.

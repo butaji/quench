@@ -6,10 +6,10 @@ programs of [AWFY](https://github.com/smarr/are-we-fast-yet) in all three modes.
 ## Build and run
 
 QX is the universal QC compiler. Each Quench build includes only the printer and runtime for its host.
-On Apple Silicon, QX builds [the macOS entry](qc/lua/mac.qc) with ARM64 and Mach-O.
-On x86-64 Linux it builds [the Linux entry](qc/lua/linux.qc) with x86-64 and ELF.
+On Apple Silicon, QX builds [the macOS entry](qc/quench/mac.qc) with ARM64 and Mach-O.
+On x86-64 Linux it builds [the Linux entry](qc/quench/linux.qc) with x86-64 and ELF.
 Pass `--target <platform>` (`mac-arm64`, `linux-x86-64`, `linux-arm64`, or `mac-x86-64`) to cross-build
-`quench`, `quench-js`, `qx`, or any QC entry (for example `target/qx --target linux-x86-64 quench OUT`).
+`quench`, `qx`, or any QC entry (for example `target/qx --target linux-x86-64 quench OUT`).
 Missing host-native `qx-<platform>` cross-compilers are built beside `qx` on first use.
 
 For a quick edit and test cycle, run one no-JIT check from the repository root.
@@ -49,15 +49,15 @@ runs the adjacent `quench aot FILE.lua OUT`.
 
 ## JavaScript subset
 
-The full test run builds `target/quench-js`. QX binds the language and host when building each executable.
+`target/quench` runs both Lua and JavaScript front-ends (selected by `.js`/`.mjs`/`.cjs` extension).
 Both frontends use the same expression parser, register and scope management, closures, object storage,
 collector, interpreter, specialization and code generation. [JS rules](qc/js/syntax.qc) select the
 tokens, operations and small library needed for the [examples](tests/basic.js).
 
 ```sh
-target/quench-js --no-jit tests/basic.js
-target/quench-js tests/basic.js
-target/quench-js aot tests/args.js target/args-js
+target/quench --no-jit tests/basic.js
+target/quench tests/basic.js
+target/quench aot tests/args.js target/args-js
 target/args-js one two
 ```
 

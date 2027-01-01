@@ -1,2 +1,2 @@
 (own "print/linux-arm64-live.qc")
-(use "js/main.qc")
+(use "quench/main.qc")

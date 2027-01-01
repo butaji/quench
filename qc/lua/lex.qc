@@ -31,7 +31,7 @@
 (def (precedence k)
   (case k OR 1 AND 2 ('<' '>' LE GE NE EQ) 3 '|' 4 '~' 5 '&' 6 (SHL SHR) 7 CONCAT 9 ('+' '-') 10 ('*' '/' IDIV '%') 11 '^' 14 0))
 (def PUNCT 4) (def JS-OP 8)
-(room TOKEN-INFO 1024 token-info)
+(rooms TOKEN-INFO 1024 token-info)
 (closed (token-info p)
   (rec go (c 0)
     (if (< c 256)

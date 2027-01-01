@@ -288,7 +288,7 @@
 
 (def (fixed-objects from end) (store8 HEAP 72 from) (store8 HEAP 80 end))
 (room FIRST-LUA 8)
-(room USER 8 build-library)   ; the first object after the texts
+(rooms LIBRARY 24 build-library)   ; the first object behind the texts, the state that a run starts from, its end
 ;; A closed image keeps its objects in place. In an open image they must be
 ;; movable again for the next specialization. Start in the upper half so the
 ;; first collection can grow from the beginning of the page.
@@ -311,9 +311,10 @@
 ;; QX builds the library in the target arena. OWN is scratch until the collector
 ;; packs the live objects into the same state format used for a finished program.
 (closed (build-library p)
-  (let (objects (+ OWN SPACE-SIZE) layouts (+ objects SPACE-SIZE))
+  (let (scratch (+ OWN (* JS (>> SPACE-SIZE 1))) objects (+ scratch SPACE-SIZE) layouts (+ objects SPACE-SIZE))   ; each language builds in a place of its own
+    (clear-wide ROOTS ROOT-CAPACITY) (clear-wide HEAP 104) (store8 CELL-COUNT 0 0)
     (store8 p 0 (take 0)) (store8 (fn 0) 8 layouts)
-    (store8 ROOT-SIZE 0 (fixed-roots)) (spaces! OWN SPACE-SIZE OWN OWN SPACE-SIZE) (tables-start)
+    (store8 ROOT-SIZE 0 (fixed-roots)) (spaces! scratch SPACE-SIZE scratch scratch SPACE-SIZE) (tables-start)
     ;; It never moves, so that mix can know it.
     (store8 ROOTS R-NOTHING (| (<< T-MANY TAG) (int (room-for K-LIST 2 16 0))))
     ;; 410 names plus a quarter spare fit the 512 buckets of the initial index.
@@ -329,7 +330,8 @@
     (fixed-objects objects (load8 HEAP 0)) (moving-objects layouts (take 0))
     (store8 (fn 0) 8 (survivors (load8 p 0) (vals)))
     (fixed-objects 0 0) (moving-objects objects layouts)
-    (state)))
+    (store8 p 8 (state)) (store8 p 16 (load8 (fn 0) 48))))
+(def (begun open) (store8 (fn 0) 56 (load8 LIBRARY 8)) (store8 (fn 0) 48 (load8 LIBRARY 16)) (resumed open))   ; from the library alone
 (def (c-text p) val (str-of p (rec go (n 0) (if (load1 (+ p n) 0) (go (+ n 1)) n))))
 ;; The main function of a chunk, number f.
 (rare (main-closure f) val (let (c (lua-closure f 1)) (do (store8 c (up-word 0) (loadv ROOTS R-GLOBALS)) c)))

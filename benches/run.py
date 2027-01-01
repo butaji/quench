@@ -3,7 +3,7 @@
 
 benches/run.py [--quench DIR] [--language lua|js] [--write] [name ...]
 
-DIR holds the binaries `quench` (Lua) and `quench-js`. The number is ns per step: the slope between a run and one three times as long, so that start and
+DIR holds the binary `quench`. The number is ns per step: the slope between a run and one three times as long, so that start and
 compiling don't count. C is the better one of gcc and clang. --write puts the numbers into benches/numbers/SYSTEM.tsv, for the named ones or all.
 """
 import argparse
@@ -57,7 +57,7 @@ def commands(name, folder, language, binaries):
     source = out / f"{name}.{language}"
     first, end, rest = (folder / source.name).read_text().partition("\nend\n")
     source.write_text(first + end + START[language] + rest if "load(" in first else START[language] + first + end + rest)      # who loads texts late is interpreted
-    quench = Path(binaries) / ("quench" if language == "lua" else "quench-js")
+    quench = Path(binaries) / "quench"
     machine = [] if platform.machine() == "arm64" else ["-march=x86-64-v3", "-no-pie"]
     c = []
     cpp = folder / f"{name}.cpp"

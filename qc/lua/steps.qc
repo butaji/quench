@@ -53,6 +53,8 @@
     1 (numbered (three-rows (as-b lua-add) KEEP (as-b lua-index))) 2 (numbered (four-rows (as-b lua-add) KEEP (as-b lua-index) (as-b lua-add)))
     3 (numbered (two-rows (as-b lua-shl) (as-b lua-add))) 4 (numbered (two-rows (as-b lua-shr) (as-b lua-add)))
     (numbered (two-rows (as-b lua-band) (as-d lua-set-index)))))
+;; Nobody asks for this one. It names those between so that they get numbers side by side (`first` in lua/load.qc).
+(def (calls-in-order) (do lua-one-2 lua-call-2 lua-one-3 lua-call-3 lua-one-4 lua-call-4 lua-one-5 lua-call-5 lua-one-6 lua-call-6 lua-one-list lua-call-list))
 (def (ops-of k)
   (if (and JS (>= k JS-STEPS)) (js-steps (- k JS-STEPS)) (>= k PRODUCTS) (let (k (- k PRODUCTS) m (maker (/ k TAKERS))) (| m (<< (taker (% k TAKERS)) (if (more-items m) (* 2 ITEM-BITS) ITEM-BITS))))
     (u< (- k 59) 12) (called-with (+ lua-one-2 (- k 59)) (if (< k 69) (+ 3 (>> (- k 59) 1)) 2))
@@ -160,13 +162,16 @@
         (two-rows (item ops) (with-sites rest))))))
 (def (items-of k) (if (< k NAMELESS) (ops-of k) (with-sites (ops-of k))))
 ;; A step beginning with A reads B for both operands. The binder proves the registers coincide.
+;; The last one only counts a call (lua/heat.qc) and goes on with the first row: a mark can name it, as it stands behind the others.
+(def COUNTING (+ STEP-COUNT 1))
 (def (lua-step k pc at f to)
-  (let (ops (if (= k STEP-COUNT) (as-a lua-mul) (items-of (step-source k))))
-    (run-step ops pc at f to (if (= (fed ops) FED-A) (reg-of at (row-b pc)) (val 0)))))
-(family STEPS lua-step (+ STEP-COUNT 1))
+  (if (= k COUNTING) (do (call-counted (number-of-fn f) at) (first-step pc at f))
+    (let (ops (if (= k STEP-COUNT) (as-a lua-mul) (items-of (step-source k))))
+      (run-step ops pc at f to (if (= (fed ops) FED-A) (reg-of at (row-b pc)) (val 0))))))
+(family STEPS lua-step (+ COUNTING 1))
 ;; The steps that begin with an operation, the longest first: each link holds a saving, the remaining five items and the next index + 1.
 (def BUCKETS 32)
-(room FIRST-STEP (+ (* 3 FED-D) (* STEP-COUNT 8) (* 2 MAKERS BUCKETS)) steps-start)
+(rooms FIRST-STEP (+ (* 3 FED-D) (* STEP-COUNT 8) (* 2 MAKERS BUCKETS)) steps-start)
 (def NEXT-STEP (+ FIRST-STEP (* 2 FED-D)))
 (def PAIRS (+ NEXT-STEP (* STEP-COUNT 8)))
 (def ONE-STEP (+ PAIRS (* 2 MAKERS BUCKETS)))
