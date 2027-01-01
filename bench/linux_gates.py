@@ -61,6 +61,11 @@ def has_reference(expected, labels):
     return expected in labels
 
 
+def expected_reference(suite, mode, command):
+    found = engine(command)
+    return any(has_reference(item, {found}) for item in EXPECTED[suite][mode])
+
+
 def failed_engines(path, workload, mode):
     found = []
     for number, line in enumerate(path.read_text(errors="replace").splitlines(), 1):
@@ -80,7 +85,7 @@ def rows_from_log(path, suite, workload, mode, baseline, js=False,
             continue
         suffix = "-js-" if js else "-"
         expected = workload + suffix + mode
-        if match["label"] == expected:
+        if match["label"] == expected and expected_reference(suite, mode, match["command"]):
             refs.append((number, line, match))
     if not refs:
         missing = sorted(item for item in EXPECTED[suite][mode] if not has_reference(item, set()))
