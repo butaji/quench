@@ -239,7 +239,7 @@
           (if (not (or (= op 3) (= op 11) (= op GONE))) (store8 ANY 0 1)) (needless (- i 1))))))
 (def (unread r)
   (let (op (row-op r) g (if (= op 9) (row-a r) op))
-    (and (or (idle op) (and (or (= op 9) (>= op FIRST-OWN)) (or (& (fn-notes (fn g)) (| STILL FORM)) (& (load4 (fn g) 32) PURE-ALLOC)))) (= (fact-uses (fact (row-d r))) 0))))
+    (and (or (idle op) (and (or (= op 9) (>= op FIRST-OWN)) (or (changes-nothing? g) (& (fn-notes (fn g)) FORM) (& (load4 (fn g) 32) PURE-ALLOC)))) (= (fact-uses (fact (row-d r))) 0))))
 (def (with-args r g) (let (wide (u< (- (row-op r) 9) 4)) (do (call g r) (if wide (rec go (r (+ r ROW)) (if (= (row-op r) 11) (do (call g r) (go (+ r ROW)))))))))   ; G may change what r is
 ;; Link an unread definition to its register until a use asks for it. Its last-reader field is free until LIVES.
 ;; NEW-ROW holds 1 for kept rows, otherwise a link (row + 2, or 0 at the end).
@@ -329,7 +329,7 @@
 
 (def (only-needed f)
   (let (n (rows) params (fn-params f) registers (load8 REGISTERS 0))
-    (rec go (i 0) (if (< i registers) (do (store8 (fact i) 0 (<< (if (< i params) (said-kind (fact i)) (kind i)) 48)) (store8 (+ NEW-REGISTERS (* 8 i)) 0 (if (< i params) (+ i 1) 0)) (go (+ i 1)))))
+    (rec go (i 0) (if (< i registers) (do (store8 (fact i) 0 (<< (said-kind (fact i)) 48)) (store8 (+ NEW-REGISTERS (* 8 i)) 0 (if (< i params) (+ i 1) 0)) (go (+ i 1)))))
     (read-from n)
     (needless (- n 1))))
 
@@ -841,7 +841,7 @@
       (rec go (i 0)
         (if (< i registers)
           (let (new (new-register i))
-            (if (!= new -1) (store8 (+ facts (* new FACT)) 0 (<< (if (< i params) (said-kind (fact i)) (kind i)) 48)))
+            (if (!= new -1) (store8 (+ facts (* new FACT)) 0 (<< (said-kind (fact i)) 48)))
             (go (+ i 1)))))
       (store8 f 0 to) (store8 f 8 pool) (store8 f 16 facts) (store4 f 32 (| m (& (load4 f 32) (| CLOSED INWARD GIVEN-AWAY PURE-ALLOC STARTS-FREE OF-OTHER ELDEST)))) (store2 f 36 k)
       (join-loads to m params)

@@ -103,6 +103,8 @@
 ;; What the text says of it, for the reader: a PLACE is a plain number that leads into the program which the interpreter goes through,
 ;; a RESULT one that leads to what mix made, the only thing that is printed.
 (def (said-kind f) (load1 f 6))
+(def TWINS 4)   ; of an `=` with a constant: the other value is that or its neighbour, 2n and 2n + 1, as true and false are. So its lowest bit answers
+(def (twins? f) (& (load1 f 6) TWINS))
 (def (fact-place-in f) (load1 f 7))
 (def (fn-places (f place)) (let (n (fn-registers f) k (if n (fact-place-in (fn-facts f)) 0)) (if k k n)))
 (def VAL 0)
@@ -148,8 +150,6 @@
 ;; Of functions of the user: SELFLESS, it never reads its first argument. CATCHES, it reads what it has caught.
 ;; FOR-NUMBER: it was made for one number, which decides what it does.
 (def FOR-NUMBER 0x01000000) (def CATCHES 0x02000000) (def SELFLESS 0x04000000)
-;; Of functions in QC, also of those that are shipped without rows: whatever it changes, no object that was there gets another layout.
-(def KEEPS-LAYOUTS CATCHES)
 (def ENDS-TOLD INWARD)
 ;; Of steps of the interpreter: code opened at print holds the answer of a question for the form, and there are no rows to make it again. None gets into a
 ;; finished program, which has a form of its own.
@@ -177,8 +177,6 @@
 (def RARE 1)
 (def NONTAIL-SELF 2)     ; a non-tail call to itself
 (def AT-PLACE 4)   ; one of its arguments is a `place` in the rows of a program
-(def STILL 8)
-(def GROWS 16384)   ; the same, but it may make objects, so the collector may move those that are there
 (def OWNS 16)      ; `fresh` or `frame`: it has memory on the stack, so its last call can't take its place
 (def LASTS 32)     ; it ends in a call: a jump, so nothing that owns stack memory may be opened in it
 (def LISTED 64)    ; its arguments come as one list

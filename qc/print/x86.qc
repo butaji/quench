@@ -275,12 +275,17 @@
   (let (at (sum-of c i) s (its-row at))
     (if (and (>= at 0) (= (row-op s) 30) (fixed (row-b s)) (= (constant-of (row-b s)) 1))
       (let (at (sum-of (row-a s) i) s (its-row at)) (if (and (>= at 0) (= (row-op s) 34) (not (fixed (row-b s))) (not (fixed (row-a s)))) at 0)) 0)))
+(def (test-lowest x i)
+  (let (at (read-here x i))
+    (if (>= at 0) (do (address-of at i 0) (mem 0 0xf6 0 1) (b 1) (put-text) (address-ready))
+      (let (p (place-once x i)) (rex 1 0 p) (b 0xf6) (pair 0 p) (b 1) (put-text) (ready x p RAX)))))
 ;; Jumps to label l when register c, read by the row behind row i, is 0 (WHEN 0) or not 0 (WHEN 1). The jump is printed before places for
 ;; the operands are chosen: what is loaded again for them stands in front of it, on both ways.
 (def (branch-on c when l r op i)
   (if (highest-bits op r i)
       (let (s (its-row (sum-of (row-a r) i)) p (find-place (row-a s) RAX -1 0 0) v (<< (constant-of (row-b r)) (constant-of (row-b s))) kept (is-kept v))
         (jump (if when 3 2) l) (rr 0x3b p (if kept KEEPS-CONSTANT RDX)) (if (not kept) (load-word RDX v)) (ready (row-a s) p RAX))
+    (and (= op 36) (twins? (its-fact (row-d r)))) (do (jump (if (^ (& (constant-of (row-b r)) 1) when) 4 5) l) (test-lowest (row-a r) i))
     (whole-test op) (do (jump (^ (condition-of op (row-a r) (row-b r) i) (not when)) l) (compare op (row-a r) (row-b r) i))
     (or (= op 46) (= op 47)) (do (jump (^ (& (condition op) 15) (not when)) l) (compare op (row-a r) (row-b r) i))
     (and (= op 45) (= (row-a r) (row-b r))) (do (jump (if when 11 10) l) (compare op (row-a r) (row-b r) i))   ; no number
