@@ -60,7 +60,7 @@
       (let (r (% (int-of a) (int-of b))) (if (= r 0) (js-mod-other a b) (int-word r))))
     JS (js-mod-other a b)
     (arith A-MOD a b)))
-(def (lua-pow (a val) (b val)) val (arith A-POW a b))
+(def (lua-pow (a val) (b val)) val (if JS (num-val (power-of (as-float a) (as-float b))) (arith A-POW a b)))
 (def (lua-idiv (a val) (b val)) val
   (if (and (ints? a b) (!= (int-of b) 0) (!= (int-of b) -1)) (int-val (idiv-of (int-of a) (int-of b))) (arith A-IDIV a b)))
 (def (lua-band (a val) (b val)) val (bitwise A-BAND a b))
@@ -505,7 +505,7 @@
 (kin (lua-one-0 (f val)) val (if (takes-words? f) (one-given (enters f 0 0 0 0 0 0)) (one-other-0 f)))
 (kin (lua-call-0 (f val)) val (if (takes-words? f) (enters f 0 0 0 0 0 0) (= f 0) (no-function f) (listed-0 f)))
 (kin (lua-one-1 (f val) (a val)) val
-  (let (k (kind-of f)) (if (takes-words? f) (one-given (enters f a 0 0 0 0 0)) (and (= k K-LISTED) (= (number-of f) lib-assert)) (if (lua-truth a) a (fails "assertion failed!")) (one-other-1 f a))))
+  (let (k (kind-of f)) (if (takes-words? f) (one-given (enters f a 0 0 0 0 0)) (and (not JS) (= k K-LISTED) (= (number-of f) lib-assert)) (if (lua-truth a) a (fails "assertion failed!")) (one-other-1 f a))))
 (kin (lua-call-1 (f val) (a val)) val (if (takes-words? f) (enters f a 0 0 0 0 0) (= f 0) (no-function f) (listed-1 f a)))
 (use "lua/rules.qc")
 

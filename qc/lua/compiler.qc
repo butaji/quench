@@ -281,7 +281,7 @@
       (do (if (and (known v) (= (lo v) 0)) 0 (known v) (do (remember NONE (+ (lo v) 8) 18 (const (load4 (pointer (lo v)) 8) INT)) (remember NONE (+ (lo v) 20) 18 (const (load4 (pointer (lo v)) 20) INT)))) v)
     (= what F-BOOL) (const (if (range v TRUE FALSE) 1 0) INT)
     (= what F-CALLEE)
-      (if (= (lo base) 3) (const (and (known v) (= (lo v) lib-find)) INT)
+      (if (= (lo base) 3) (const (and (not JS) (known v) (= (lo v) lib-find)) INT)
         (case (lo base) (0 1 4 5) (let (at (load8 (equal-place CALLEE-OF v (lo base)) 0)) (if at (const (lo (- at 1)) INT) -1)) -1))
     (= what F-UNWRITTEN) (const (unwritten? v) INT)
     (= what F-GIVES)
