@@ -103,18 +103,16 @@
   (let (n (load8 JUMPS 0))
     (if (>= n JUMP-LIMIT) (over-budget "function, jumps, limit\n" (load8 PRINTED-ID 0) (+ n 1) JUMP-LIMIT))
     (store8 JUMPS 0 (+ n 1))
-    (if (and (= cc ALWAYS) (same-text l) (= (load1 (label-at l) 0) 0xc3))
-      (do (b 0xc3) (put-text))
-      (let (inv (and (!= cc ALWAYS) (same-text l) (only-jump (label-at l)))
-            l (if inv (take-back-jump) l)
-            cc (if inv (^ cc 1) cc)
-            way (- (label-at l) (here-at))
-            near (and (same-text l) (< way 128))
-            short (or near (load1 (+ SHORT n) 0)))
-        (note-jump cc l (here-at) (if short 2 (= cc ALWAYS) 5 6))
-        (if short (do (b (if (= cc ALWAYS) 0xeb (+ 0x70 cc))) (waits TO-NEAR l n) (b 0))
-          (do (if (= cc ALWAYS) (b 0xe9) (do (b 15) (b (+ 0x80 cc)))) (far TO-LABEL l n)))
-        (put-text)))))
+    (let (inv (and (!= cc ALWAYS) (same-text l) (only-jump (label-at l)))
+          l (if inv (take-back-jump) l)
+          cc (if inv (^ cc 1) cc)
+          way (- (label-at l) (here-at))
+          near (and (same-text l) (< way 128))
+          short (or near (load1 (+ SHORT n) 0)))
+      (note-jump cc l (here-at) (if short 2 (= cc ALWAYS) 5 6))
+      (if short (do (b (if (= cc ALWAYS) 0xeb (+ 0x70 cc))) (waits TO-NEAR l n) (b 0))
+        (do (if (= cc ALWAYS) (b 0xe9) (do (b 15) (b (+ 0x80 cc)))) (far TO-LABEL l n)))
+      (put-text))))
 ;; A jump back is printed before the place that it goes to. So the first print of a function tells which of them are SHORT, by their number, and the
 ;; second one prints those in 2 bytes. Returns the number of choices.
 (def JUMP-LIMIT 65536)
@@ -264,10 +262,6 @@
 (def (cheap-constant v) (u< (if (< v 0) (- 0 v) v) 2147483648))
 (def (fixed-reg v) (if (is-kept v) KEEPS-CONSTANT (is-half v) KEEPS-HALF -1))
 (def (is-kept v) (= v (kept-constant)))
-;; Are all of the highest bits of a word set? That is one comparison with the lowest such word.
-(def (highest-bits op r i)
-  (and (= op 36) (fixed (row-b r)) (not (fixed (row-a r)))
-    (let (at (sum-of (row-a r) i) s (its-row at)) (and (>= at 0) (= (row-op s) 34) (fixed (row-b s)) (= (constant-of (row-b r)) (>> -1 (constant-of (row-b s))))))))
 ;; The row x >> y if c is (x >> y) & 1, and nobody else reads the two; else 0.
 (def (one-bit-of c i)
   (let (at (sum-of c i) s (its-row at))
@@ -280,10 +274,7 @@
 ;; Jumps to label l when register c, read by the row behind row i, is 0 (WHEN 0) or not 0 (WHEN 1). The jump is printed before places for
 ;; the operands are chosen: what is loaded again for them stands in front of it, on both ways.
 (def (branch-on c when l r op i)
-  (if (highest-bits op r i)
-      (let (s (its-row (sum-of (row-a r) i)) p (find-place (row-a s) RAX -1 0 0) v (<< (constant-of (row-b r)) (constant-of (row-b s))) kept (is-kept v))
-        (jump (if when 3 2) l) (rr 0x3b p (if kept KEEPS-CONSTANT RDX)) (if (not kept) (load-word RDX v)) (ready (row-a s) p RAX))
-    (and (= op 36) (twins? (its-fact (row-d r)))) (do (jump (if (^ (& (constant-of (row-b r)) 1) when) 4 5) l) (test-lowest (row-a r) i))
+  (if (and (= op 36) (twins? (its-fact (row-d r)))) (do (jump (if (^ (& (constant-of (row-b r)) 1) when) 4 5) l) (test-lowest (row-a r) i))
     (whole-test op) (do (jump (^ (condition-of op (row-a r) (row-b r) i) (not when)) l) (compare op (row-a r) (row-b r) i))
     (or (= op 46) (= op 47)) (do (jump (^ (& (condition op) 15) (not when)) l) (compare op (row-a r) (row-b r) i))
     (and (= op 45) (= (row-a r) (row-b r))) (do (jump (if when 11 10) l) (compare op (row-a r) (row-b r) i))   ; no number
@@ -306,10 +297,7 @@
 (def (byte-here x y i) (let (at (if (or (fixed x) (alive x)) -1 (loaded-at x i))) (if (and (>= at 0) (= (its-op at) 16) (a-byte? y)) at -1)))
 (def (byte-with op p at i) (do (address-of at i (bit p)) (mem 0 op p 0) (put-text) (address-ready)))
 (def (test-both a b i)
-  (let (at (byte-here b a i) p (find-place a RAX -1 0 0))
-    (if (>= at 0) (byte-with 0x84 p at i)
-      (let (q (find-place b RDX -1 0 (bit-of a))) (rr 0x85 p q) (ready b q RDX)))
-    (ready a p RAX)))
+  (let (p (find-place a RAX -1 0 0) q (find-place b RDX -1 0 (bit-of a))) (rr 0x85 p q) (ready b q RDX) (ready a p RAX)))
 
 ;; OPERATIONS
 (def (swaps op) (or (= op 24) (= op 26) (u< (- op 30) 3)))
@@ -332,7 +320,6 @@
           (do
             (if (and (= op 24) (!= to p)) (lea to p k)
               (and (= op 24) (= k 1) (= to p)) (inc to)
-              (and (= op 25) (!= to p) (word-4 (- 0 k))) (lea to p (- 0 k))
               (and (= op 26) (or (= k 3) (= k 5) (= k 9)) (!= (& p 7) 5)) (lea-sum to p p (top-bit (- k 1)))
               (= op 26) (do (rex 1 to p) (immediate-bits 0x6b 0x69 to p k) (put-text))
               (do (ri (number-form op) to k) (copy-place to p)))
@@ -450,13 +437,13 @@
         (case op 20 (b v) 21 (do (b v) (b (>> v 8))) (b4 v))
         (put-text)
         (address-ready))
-    (let (float (and (= op 23) (= (its-kind d) NUM) (not (fixed d))) s (if float FLOATS RDX) q (find-place d s -1 0 0))
+    (let (q (find-place d RDX -1 0 0))
       ;; The value may need rdx itself, so an index must have a register then: both are words, and only a constant has none.
       (choose-address a n i (bit-of d))
-      (if float (vmem 0x11 q)
-        (do (if (= op 21) (b 0x66)) (mem (= op 23) (if (= op 20) 0x88 0x89) q 0) (put-text)))
+      (if (= op 21) (b 0x66))
+      (mem (= op 23) (if (= op 20) 0x88 0x89) q 0) (put-text)
       (address-ready)
-      (ready d q s))))
+      (ready d q RDX))))
 
 (def (reach from to) (store4 from 0 (- to (+ from 4))))
 (def (jump-over from to) (do (store1 from 0 0xe9) (reach (+ from 1) to)))
