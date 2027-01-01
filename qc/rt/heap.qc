@@ -14,6 +14,8 @@
 ;; Right below it, so that one short step from there makes them.
 (def FALSE (- AT-HAND 1))
 (def TRUE (- AT-HAND 2))
+(def JS-NULL (- AT-HAND 4))  ; -3 belongs to GONE-KEY
+(def (js-nullish? (v val)) (or (= v 0) (= v JS-NULL)))
 (def (tag-of (v val)) (>> (int v) TAG))
 ;; A whole number of up to 48 bits is its word but for HALF, so words are added and compared as they are. They are the highest words of all.
 (def (small? (v val)) (not (u< (int v) AT-HAND)))
@@ -330,7 +332,9 @@
 (given SOON (* CALL-SITES 32))
 (given SOON-NOTED 8)   ; byte offset plus one of the last site touched since collection
 ;; Only the two source spaces and a page for the last four-word copy must stay mapped.
-(def (emptied from end) (sys 28 (pages from) (& (- end (pages from)) (- 0 PAGE)) 4))
+;; Linux MADV_DONTNEED (4) drops anonymous pages from RSS; Darwin requires MADV_FREE_REUSABLE (7).
+(def (madv-drop) (if HOST-MAC 7 4))
+(def (emptied from end) (let (p (pages from)) (if (> end p) (sys 28 p (& (- end p) (- 0 PAGE)) (madv-drop)) 0)))
 (def (release-destination at size source)
   (sys 11 (if (= source at) (+ at (* 2 size) PAGE) at) (- size PAGE)))
 (use "rt/slide.qc")
@@ -353,7 +357,7 @@
       (do (emptied at (min made (load8 HEAP 56))) (emptied (max (load8 HEAP 0) (max end (load8 HEAP 64))) (+ at (* SPACES (space-size))))))))
 ;; What the parser, mix and the printer wrote for themselves (core/write.qc, TURNS) is read by nobody once they are done. Beside a large heap it goes back then,
 ;; though not for each of many compiles in a row: to fetch it again after each of 134 cost DeltaBlue 1,400 page faults. (A collection can come while something is read.)
-(def (turn-away from size) (sys 28 from size 4))
+(def (turn-away from size) (sys 28 from size (madv-drop)))
 (rare (turns-away)
   (let (own (& (+ OWN (load8 OWN-AT 0) PAGE -1) (- 0 PAGE)))
     (do (turn-away own (- (+ OWN WORK-SIZE) own)) (turn-away TURNS-2 (+ ARG-BYTES (<< 1 28))) (turn-away TURNS-3 (<< 1 27)))))
