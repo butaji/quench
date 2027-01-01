@@ -47,10 +47,11 @@
   (let (z (f* x x) w (f* z z))
     (f* x (f+ (f* z (f+ (num 0x3fd555555555550d) (f* w (f+ (num 0x3fc24924920083ff) (f* w (f+ (num 0x3fb745cdc54c206e) (f* w (f+ (num 0x3fb10d66a0d03d51) (f* w (f+ (num 0x3fa97b4b24760deb) (f* w (num 0x3f90ad3ae322da11))))))))))))
               (f* w (f+ (num 0xbfc999999998ebc4) (f* w (f+ (num 0xbfbc71c6fe231671) (f* w (f+ (num 0xbfb3b0f2af749a6d) (f* w (f+ (num 0xbfadde2d52defd9a) (f* w (num 0xbfa2b4442c6a6c2f))))))))))))))
+(def PI-BITS 0x400921fb54442d18)
 (closed (angle-of (y num) (x num)) num
   (if (or (not (f= x x)) (not (f= y y))) (num F-NAN)
     (let (a (magnitude y) b (magnitude x) t (if (and (f= a b) (or (f= a 0.0) (odd-num a))) (if (f= a 0.0) 0.0 (arc-tangent 1.0)) (arc-tangent (f/ a b))))
-      (fneg-if (< (int y) 0) (if (< (int x) 0) (f- (num 0x400921fb54442d18) (f- t (num 0x3ca1a62633145c07))) t)))))
+      (fneg-if (< (int y) 0) (if (< (int x) 0) (f- (num PI-BITS) (f- t (num 0x3ca1a62633145c07))) t)))))
 (apart (lib-atan (f val) (y val) (x val)) val (num-val (let (y (need-number 1 "atan" y)) (if (= x 0) (arc-tangent y) (angle-of y (need-number 2 "atan" x))))))
 (def (other-leg (x num)) num (fsqrt (f* (f- 1.0 x) (f+ 1.0 x))))
 (apart (lib-asin (f val) (x val)) val (let (x (need-number 1 "asin" x)) (num-val (angle-of x (other-leg x)))))
