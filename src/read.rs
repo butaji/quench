@@ -94,7 +94,7 @@ pub fn program(file: &str) -> Res<Program> {
     let root = path.ancestors().find(|p| p.file_name().is_some_and(|n| n == "qc")).map_or_else(|| "qc".into(), Path::to_path_buf);
     let (mut names, mut defs, mut seen) = (Names::default(), Vec::new(), Vec::new());
     load(path.to_path_buf(), &root, &mut seen, &mut names, &mut defs)?;
-    let main = names.functions.get("main").ok_or("no main")?.0;
+    let main = names.functions.get("seed-main").or_else(|| names.functions.get("main")).ok_or("no main")?.0;
     let functions = defs.into_iter().map(|d| function(d, &mut names)).collect::<Res<Vec<_>>>()?;
     Ok(Program { functions, main })
 }

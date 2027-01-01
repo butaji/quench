@@ -42,10 +42,11 @@ rebuild() {
 }
 seed="Cargo.toml Cargo.lock src"
 if rebuild target/qx $seed qc/qx qc/mix qc/print qc/core; then
+    rm -f target/qx.0 target/qx.new
     if rebuild target/qx $seed; then
         cargo build --release --quiet
-        # The slow seed leaves mix out; the qx that it writes makes the real one.
-        target/release/seed "qc/$driver" "$driver" target/qx.0 plain
+        # The seed-only entry leaves mix out; QX makes the production compiler.
+        target/release/seed "qc/$driver" "$driver" target/qx.0
     else
         # Rebuild twice so quick edits keep the same addresses as a clean build.
         target/qx "$driver" target/qx.0
@@ -54,9 +55,24 @@ if rebuild target/qx $seed qc/qx qc/mix qc/print qc/core; then
     target/qx.0 "$driver" target/qx.new
     finish target/qx.new qx
     mv target/qx.new target/qx
+    rm -f target/qx-reject.new
+    rm -f target/qx-reject.log
+    if target/qx "$driver" target/qx-reject.new plain >/dev/null 2>target/qx-reject.log; then
+        echo "QX accepted a seed-only argument" >&2
+        exit 1
+    fi
+    grep -F "usage: qx FILE.qc OUT" target/qx-reject.log >/dev/null
+    [ ! -e target/qx-reject.new ]
+    rm -f target/qx-target-reject.log
+    if target/qx --target >/dev/null 2>target/qx-target-reject.log; then
+        echo "QX accepted an incomplete target argument" >&2
+        exit 1
+    fi
+    grep -F "usage: qx --target PLATFORM FILE OUT" target/qx-target-reject.log >/dev/null
     rm -f target/qx-mac-arm64 target/qx-linux-x86-64 target/qx-linux-arm64 target/qx-mac-x86-64
 fi
 if rebuild target/quench target/qx qc; then
+    rm -f target/quench.new target/quench.3
     system_build target/qx --costs target/lua.trace "quench/$host.qc" target/quench.new
     finish target/quench.new quench
     mv target/quench.new target/quench
@@ -125,10 +141,15 @@ rm -f target/xplat-quench-mac-arm64 target/xplat-quench-linux-x86-64 target/xpla
 target/release/seed tests/seed.qc
 # qx made without mix, by itself, and by that one again: the first and the last are the same, byte for byte. (The one in between
 # lies at other addresses, because its maker already lies where it would.)
+rm -f target/qx.2 target/qx.3
 build "$driver" target/qx.2 qx
 system_build target/qx.2 --costs target/qx.trace "$driver" target/qx.3
 finish target/qx.3 qx
 cmp target/qx target/qx.3
+rm -f target/quench.3
+target/qx.3 "quench/$host.qc" target/quench.3
+finish target/quench.3 quench
+cmp target/quench target/quench.3
 # What the forms of QC mean is the same in machine code.
 build ../tests/seed.qc target/seed-test
 target/seed-test
