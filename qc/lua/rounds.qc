@@ -30,7 +30,7 @@
       (and (< i (load8 THIS-ROUND 32))
         (let (n (load8 (nth CALLED-IN i) 0) f (fn n))
           (or (rec go (k 0) (and (< k (fn-count f)) (or (call g (row-at (fn-rows f) k) n) (go (+ k (row-width (row-at (fn-rows f) k))))))) (next (+ i 1))))))))
-(def (runs pc) (if (and (is-call (row-op pc)) (let (at (call-at pc)) (| (load8 at 0) (load8 at 24) (load8 at 32)))) (callee pc) 0))   ; 0 also for a row that no way leads to
+(def (runs pc) (if (and (is-call (row-op pc)) (walked? pc)) (callee pc) 0))   ; 0 also for a row that no way leads to
 (def (calls? g) (or (= g lua-one-list) (= g lua-call-list) (u< (- g lua-one-0) (* 2 CALL-LIST))))
 ;; Finds all that is called. Gives 1 if that isn't known.
 (closed (follows pc n)
