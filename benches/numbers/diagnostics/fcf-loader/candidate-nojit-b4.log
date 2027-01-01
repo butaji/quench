@@ -1,0 +1,11 @@
+mode     program      start ms            x      run ms                x      peak KiB             x 
+storage-no-jit ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/storage.lua start-ns=714307 limit=681187.5 remove=33119.5 run-ns=174540018 limit=505641136 remove=0 rss-bytes=1576960 limit=2239488 remove=0
+storage-no-jit ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit -joff target/awfy/storage.lua start-ns=714307 limit=731145 remove=0 run-ns=174540018 limit=322924862.5 remove=0 rss-bytes=1576960 limit=3280896 remove=0
+no-jit   storage         0.71 /    0.91  0.79 -      174.5 /   645.8  3.70 +       1540 /    2916  0.53 +
+towers-no-jit ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/towers.lua start-ns=538882 limit=499368 remove=39514 run-ns=190269353 limit=278883131.5 remove=0 rss-bytes=393216 limit=832512 remove=0
+towers-no-jit ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit -joff target/awfy/towers.lua start-ns=538882 limit=534611.25 remove=4270.75 run-ns=190269353 limit=181126828 remove=9142525 rss-bytes=393216 limit=1161216 remove=0
+towers-no-jit body-run-ns=189730471 limit=181126828 remove=8603643
+towers-no-jit init-run-ns=538882 limit=181126828 remove=0
+no-jit   towers          0.54 /    0.67  0.81 -      190.3 /   362.3  1.90 -        384 /    1084  0.35 +
+no-jit   start 0.80x, 0 of 2; speed 2.65x, 1 of 2; memory 0.43x, 2 of 2
+3 of 6 met

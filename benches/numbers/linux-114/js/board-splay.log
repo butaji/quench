@@ -1,0 +1,25 @@
+   [53ms]  bundle  1 module
+   [28ms]   check  691 lines
+  [210ms] compile  /tmp/quench-114/target/tmpfmigrp_0/splay.bun-aot  71.0 MB
+         build id  8f4e5b56a99852c82a81101a6bdb9406
+splay no-jit ok run 40.01 ms
+splay-js-no-jit ref1 /tmp/js-runtimes-9bf7/node/bin/node --jitless start-ns=710531 limit=10846340.25 remove=0 run-ns=36636342 limit=57997817.5 remove=0 rss-bytes=38146048 limit=29129728 remove=9016320
+splay-js-no-jit ref2 /tmp/js-runtimes-9bf7/quickjs/qjs start-ns=710531 limit=904356 remove=0 run-ns=36636342 limit=175769636.5 remove=0 rss-bytes=38146048 limit=37382144 remove=763904
+splay-js-no-jit ref3 env BUN_JSC_useJIT=0 /tmp/js-runtimes-9bf7/bun/bun-linux-x64/bun start-ns=710531 limit=3644322.75 remove=0 run-ns=36636342 limit=66696394 remove=0 rss-bytes=38146048 limit=11223040 remove=26923008
+splay-js-no-jit init-rss-bytes=393216 limit=11223040 remove=0
+splay default ok run 32.15 ms
+splay-js-default ref1 /tmp/js-runtimes-9bf7/node/bin/node start-ns=499553 limit=11256781.5 remove=0 run-ns=35945220 limit=50786233.5 remove=0 rss-bytes=39280640 limit=31109120 remove=8171520
+splay-js-default ref2 /tmp/js-runtimes-9bf7/bun/bun-linux-x64/bun start-ns=499553 limit=3104634 remove=0 run-ns=35945220 limit=28236046 remove=7709174 rss-bytes=39280640 limit=13918208 remove=25362432
+splay-js-default body-run-ns=35445667 limit=28236046 remove=7209621
+splay-js-default init-run-ns=499553 limit=28236046 remove=0
+splay-js-default init-rss-bytes=413696 limit=13918208 remove=0
+splay aot ok first 19.37 ms build 0.162 s
+splay aot start 0.086 ms run 13.652 ms peak 28420 KiB image 135584 bytes
+splay-js-aot ref1 /tmp/board-d13/splay-dynamic start-ns=86200 limit=890265 remove=0 run-ns=13652486 limit=10030299.5 remove=3622186.5 rss-bytes=29102080 limit=28213248 remove=888832
+splay-js-aot ref2 /tmp/board-d13/splay-static start-ns=86200 limit=238950 remove=0 run-ns=13652486 limit=7824969 remove=5827517 rss-bytes=29102080 limit=27644928 remove=1457152
+splay-js-aot ref3 /tmp/quench-114/target/tmpfmigrp_0/splay.bun-aot start-ns=86200 limit=1348553.25 remove=0 run-ns=13652486 limit=13882518 remove=0 rss-bytes=29102080 limit=36630528 remove=0
+splay-js-aot body-run-ns=13566286 limit=7824969 remove=5741317
+splay-js-aot init-run-ns=86200 limit=7824969 remove=0
+splay-js-aot init-rss-bytes=393216 limit=27644928 remove=0
+
+# task-exit=1 workload=splay
