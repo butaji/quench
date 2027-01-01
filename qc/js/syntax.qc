@@ -360,8 +360,7 @@
 (def (js-times signed a b) val
   (if (and (u< (+ a HALF-WORD) (+ (* 2 HALF-WORD) 1)) (u< (+ b HALF-WORD) (+ (* 2 HALF-WORD) 1)))
     (let (r (* a b))
-      (if (small? (int-word r))
-        (if (or (not signed) (!= r 0) (>= (| a b) 0)) (int-word r) (num-val (num LOWEST)))
+      (if (and (small? (int-word r)) (or (not signed) (!= r 0) (>= (| a b) 0))) (int-word r)
         (js-times-float a b)))
     (js-times-float a b)))
 ;; THE SIGN OF NOUGHT is heard by few: not by operations on bits, nor in a sum with what is never -0 itself. A product that nobody asks for it is `js-product`.
