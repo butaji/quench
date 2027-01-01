@@ -357,6 +357,7 @@
           (if (and d (sum-fits (lo r) (- d 1))) (narrow r LOWEST (+ (lo r) (- d 1))))))))
 ;; The last false a < b suggests a as an upper bound. Only the entry and every back edge can prove it.
 (room LAST-LIMIT 8)
+(room LAST-BOUND 8)          ; that b of the last true one: only a counter of a loop goes by it
 (def (learned op a b truth)
   (case op
     36 (if truth (let (l (lo a) h (hi a) x (made-a a))
@@ -381,7 +382,7 @@
                              (if (= c 0) (bits-note! (made-a a) 0 m) (= c m) (bits-note! (made-a a) m 0)))))
                        (if (= (lo a) (lo b)) (narrow a (+ (lo b) 1) HIGHEST) (= (hi a) (lo b)) (narrow a LOWEST (- (lo b) 1)))))
     37 (if truth (let (l (lo a))
-                  (note! LAST-LIMIT (- -1 b)) (narrow a LOWEST (- (hi b) 1)) (narrow b (+ l 1) HIGHEST)
+                  (note! LAST-BOUND (+ b 1)) (narrow a LOWEST (- (hi b) 1)) (narrow b (+ l 1) HIGHEST)
                   (if (and (= (made-op a) 24) (known (made-b a)) (> (lo (made-b a)) 0) (sums-fit (made-a a) (made-b a)) (= (load8 (equal-place 37 (made-a a) b) 0) 0))
                     (note! (equal-place 37 (made-a a) b) (yes))))
          (let (h (hi a)) (note! LAST-LIMIT (+ a 1)) (narrow a (lo b) HIGHEST) (narrow b LOWEST h)))
@@ -826,6 +827,7 @@
 ;; For 3 it may say more: the word behind the first that the objects had in all those rows.
 (given IN-ROUNDS 8)
 (def UNREAD-SLOT 4)
+(def COUNTS-UP 5)
 (def (kind-at-hand x)
   (let (e (if (or (not (load8 EXAMPLES 0)) (known x) (formed x) (being x)) 0 (example x)))
     (if (and (> e 0) (<= e BELOW-TAG) (call (load8 EXAMPLES 0) e)) (load1 (pointer e) 0) 0)))
@@ -837,7 +839,7 @@
           (let (how (if (load8 q 0) 0 (call g b pc i)))
             (do (if (or (= how 3) (> how 255)) (let (x (now-in (+ (load8 f 0) (* 8 i))) k (kind-at-hand x))
                                  (if (and k (leaves-head? l)) (store8 q 32 (+ SAME-KIND (+ k (if (and (> how 255) (= (load8 (pointer (example x)) 8) how)) (<< how 8) 0))))))
-                  how (store8 q 0 (if (= how 1) UNREAD-SLOT ASKED-AGAIN))) (go (+ i 1) (+ q BELIEF)))))))))
+                  how (store8 q 0 (if (= how 1) UNREAD-SLOT COUNTS-UP))) (go (+ i 1) (+ q BELIEF)))))))))
 (def (believed-anew q x)
   (let (g (load8 q 40) f (if (> g 0) g (form-of x)) n (if (> f 0) (plain x f) 0))
     (store8 q 0 1)
@@ -871,7 +873,7 @@
 (closed (slot-guessed c q l)
   (if (= (load8 q 0) UNREAD-SLOT) (do (note! c (+ (const 0 VAL) 1)) (store8 q 8 (load8 c 0))) (slot-believed c q l)))
 (def (slot-believed c q l)
-  (let (counts (= (load8 q 0) ASKED-AGAIN)) (do (if counts (believed-anew q (now-in c))) (slot-at-head c q l counts))))
+  (let (counts (= (load8 q 0) COUNTS-UP)) (do (if (or counts (= (load8 q 0) ASKED-AGAIN)) (believed-anew q (now-in c))) (slot-at-head c q l counts))))
 (def (slot-at-head c q l counts)
   (granted-or-left c q l)
   (if (not (load8 q 0))
@@ -890,7 +892,7 @@
       (if (and (> g 0) (not n)) (believe q -1 LOWEST HIGHEST))
       (let (y (if n (- n 1) (written-as x VAL)) j (fresh-register (if n (plain-kind g) VAL) 4))
         (if (not (within q y)) (believe q (load8 q 40) LOWEST HIGHEST))
-        (let (b (let (b (load8 l 256)) (if (and counts (< b -1)) (- -2 b) b)))
+        (let (b (let (b (- (load8 LAST-BOUND 0) 1)) (if (and counts (>= b 0) (not-above? y b)) b (load8 l 256))))
           (if (and (not (load8 l 248)) (>= b 0) (< (lo b) (load8 q 24)) (if counts (not-above? y b) (and (<= (hi y) (lo b)) (<= (load8 q 24) (hi b)))))
             (do (store8 q 24 (min (load8 q 24) (hi b))) (store8 l 256 b) (store8 l 248 (+ j 1)))))
         (put 1 j y 0) (example-from j y)
@@ -2702,7 +2704,7 @@
   (store8 LEAVER 8 0)
   (clear-bytes CONSTANTS 2048) (store8 EQUAL-START 0 (min 32768 (>> (most-done) 4)))
   (start)
-  (store8 LAST-LIMIT 0 0) (store8 HELD 0 0) (store8 BOUND 0 bound) (store8 FORMS 0 (if (or bound (and (= f out) (= (& (fn-notes f) MEMBER) MEMBER))) (form-table) 0)) (store8 BELIEFS 0 0) (store8 BELIEF-AT 0 0) (store8 GENERAL 0 0) (store8 WISHES 0 0)
+  (store8 LAST-LIMIT 0 0) (store8 LAST-BOUND 0 0) (store8 HELD 0 0) (store8 BOUND 0 bound) (store8 FORMS 0 (if (or bound (and (= f out) (= (& (fn-notes f) MEMBER) MEMBER))) (form-table) 0)) (store8 BELIEFS 0 0) (store8 BELIEF-AT 0 0) (store8 GENERAL 0 0) (store8 WISHES 0 0)
   (store8 ROWS-DONE 0 0) (store8 UNPARTED 0 0) (store8 SAID-AT 0 0) (store8 SPACE-AT 0 0) (store8 LOOPS 0 0) (store8 GOAL 0 0) (store8 ARRIVED-AT 0 0) (store8 LIMIT 0 60000) (store8 TOO-MANY 0 0) (store8 RESULT-LO 0 HIGHEST) (store8 RESULT-HI 0 LOWEST) (store8 RESULT-WHAT 0 -1)
   (let (t (do (clear-bytes KEPT-CLOSED (* 8 MANY-CLOSED)) (space 64)) registers (fn-places f) cells (space (* 8 registers)))
     ;; The residual arguments must precede the static constant.
