@@ -4,9 +4,9 @@ typedef long i64;
 #define CC __attribute__((preserve_none))
 #define NO_ALIAS_OF_VALUES restrict      // nobody else writes the stack of values while a function runs that doesn't ask where it is
 #define PARAMETERS(R) u64 *R V, u64 p0, u64 p1, u64 p2, u64 p3, u64 p4, u64 p5, u64 p6, u64 p7
-#define DECLARE(name) static CC u64 c_##name(PARAMETERS(NO_ALIAS_OF_VALUES));
-#define FUNCTION(name, how) static CC how u64 c_##name(PARAMETERS(NO_ALIAS_OF_VALUES))
-#define TOPS(name, how) static CC how u64 c_##name(PARAMETERS())
+#define DECLARE(name) CC u64 name(PARAMETERS(NO_ALIAS_OF_VALUES));
+#define FUNCTION(how) CC how u64 NAME(PARAMETERS(NO_ALIAS_OF_VALUES))     // benches/as_c.py says the NAME: F and its number
+#define TOPS(how) CC how u64 NAME(PARAMETERS())
 #define RARELY __attribute__((cold, noinline))
 #define END }
 typedef CC u64 code(PARAMETERS());
@@ -85,8 +85,6 @@ typedef double __v2df __attribute__((vector_size(16)));
 // goes there. Who calls keeps rbp. The stack of values behind it is the one that was left there: a new coroutine begins in a copy of that, with one of its own.
 struct caught { u64 value, *values; };
 CC struct caught catcher(u64 *V, u64 function, u64 argument);
-__asm__("catcher: push %rbp; push %rbp; push T+16(%rip); push %r12; lea 1f(%rip), %rax; push %rax; mov %rsp, T+16(%rip); lea T(%rip), %rax; shl $6, %r13;"
-        "mov 24(%rax,%r13), %rax; mov %r14, %r13; call *%rax; add $8, %rsp; 1: pop %rdx; pop T+16(%rip); pop %rbp; pop %rbp; ret");
 #define CATCH(d, f, x, top) { struct caught got = catcher(V + top, U(r##f), U(r##x)); V = got.values - top; r##d = got.value; }
 
 static inline u64 kernel(u64 n, u64 a, u64 b, u64 c, u64 d, u64 e, u64 f) {
@@ -95,22 +93,33 @@ static inline u64 kernel(u64 n, u64 a, u64 b, u64 c, u64 d, u64 e, u64 f) {
     return n;
 }
 // A handler of signals is a function of the program: it finds its arguments where one in C does, and the values of the innermost catch.
-u64 handler;
+extern u64 handler;
 void on_signal(void);
-__asm__("on_signal: mov T+16(%rip), %rax; mov 8(%rax), %r12; mov %rdi, %r13; mov %rsi, %r14; jmp *handler(%rip)");
 static inline u64 SYS(int none, u64 n, u64 a, u64 b, u64 c, u64 d, u64 e, u64 f, u64 no) {
     if (n == 13) { handler = *(u64 *)b; *(u64 *)b = (u64)on_signal; }
     return kernel(n, a, b, c, d, e, f);
 }
 
-// THE START. The image (IMAGE) is laid in memory as the system would do it, then the records of the functions get the code from here.
+// A program of several files has the rest in one of them, which says the IMAGE.
 struct segment { u64 to, size, lies, bytes; };
 struct record { u64 n; code *c; };
-static void started(u64 *sp, const char *image, const struct segment *s, const struct record *r, code *first) {
-    u64 file = kernel(2, (u64)image, 0, 0, 0, 0, 0);
+extern const struct record records[];
+extern code *const first;
+#ifdef IMAGE
+extern const struct segment lies[];
+__asm__(".globl catcher; catcher: push %rbp; push %rbp; push T+16(%rip); push %r12; lea 1f(%rip), %rax; push %rax; mov %rsp, T+16(%rip); lea T(%rip), %rax; shl $6, %r13;"
+        "mov 24(%rax,%r13), %rax; mov %r14, %r13; call *%rax; add $8, %rsp; 1: pop %rdx; pop T+16(%rip); pop %rbp; pop %rbp; ret");
+u64 handler;
+__asm__(".globl on_signal; on_signal: mov T+16(%rip), %rax; mov 8(%rax), %r12; mov %rdi, %r13; mov %rsi, %r14; jmp *handler(%rip)");
+// THE START. The image is laid in memory as the system would do it, then the records of the functions get the code from here.
+void begun(u64 *sp) {
+    const struct segment *s = lies;
+    const struct record *r = records;
+    u64 file = kernel(2, (u64)IMAGE, 0, 0, 0, 0, 0);
     for (; s->size; s++) {
         kernel(9, s->to, s->size, 3, 0x4032, -1, 0);
         if (s->bytes) kernel(9, s->to, s->bytes, 3, 0x12, file, s->lies);
+        if (s->size > s->bytes) for (volatile char *p = (char *)s->to + s->bytes; (u64)p & 4095; p++) *p = 0;     // the rest of the file's last page
     }
     kernel(3, file, 0, 0, 0, 0, 0);
     for (; r->c; r++) *(code **)(T + (r->n << 6) + 24) = r->c;
@@ -118,3 +127,4 @@ static void started(u64 *sp, const char *image, const struct segment *s, const s
     __builtin_unreachable();
 }
 __asm__(".globl _start; _start: mov %rsp, %rdi; and $-16, %rsp; call begun");
+#endif

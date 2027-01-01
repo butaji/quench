@@ -21,38 +21,61 @@
       p (do (c-hex (- v (int p))) (c-say "+ADDRESS(T)+") (c-hex (- p (table))))
       (c-hex v))))
 
-;; THE STACK OF VALUES. Over a call that may move objects each value that is alive lies there. Of each register: the row in front of which it is alive
-;; first 8, the last that reads it 8, its place on the stack + 1, 8. One that is read before it is written goes round in a loop: it is alive everywhere.
-(room C-LIVES 8) (room C-FN 8)
-(def (c-life r) (+ (load8 C-LIVES 0) (* 24 r)))
+;; THE STACK OF VALUES. Over a call that may move objects each value that is alive lies there, and nothing else: what is dead must be able to go. Of each
+;; register: the row in front of which it is made first 8, the last that reads it 8, its place on the stack + 1, 8, over which calls it is alive, a bit for
+;; each row, 8. One that is read before it is written goes round in a loop: it is made in front of all and read behind all.
+(room C-LIVES 8) (room C-FN 8) (room C-WANTED 8)
+(def (c-life r) (+ (load8 C-LIVES 0) (* 32 r)))
 (def (c-row i) (row-at (fn-rows (load8 C-FN 0)) i))
 (def (c-read r i) (let (l (c-life r)) (if (= (load8 l 0) HIGHEST) (do (store8 l 0 -1) (store8 l 8 HIGHEST)))))
 (def (c-made d i) (let (l (c-life d)) (if (= (load8 l 0) HIGHEST) (store8 l 0 i))))
 (def (c-moves? r) (let (g (callee r)) (or (= (row-op r) 10) (= (row-op r) 14) (and g (not (moves-nothing? g))))))
-(def (c-over? r i) (let (l (c-life r)) (and (< (load8 l 0) i) (>= (load8 l 8) (if (wide-call? (row-op (c-row i))) (behind i (c-row i)) (+ i 1))))))
-(def (c-crosses? f r) (rec go (i 0) (and (< i (fn-count f)) (or (and (c-moves? (c-row i)) (not (last-call f i)) (c-over? r i)) (go (+ i 1))))))
+(def (c-takes? r i) (let (row (c-row i)) (or (reads-reg? row r) (and (u< (- (row-op row) O-CALL) 4) (rec go (j (- (behind i row) 1)) (and (> j i) (or (reads-reg? (c-row j) r) (go (- j 1)))))))))
 (def (c-reads? f r) (rec go (i 0) (and (< i (fn-count f)) (or (reads-reg? (c-row i) r) (go (+ i 1))))))
 (def (c-constant? f r) (let (i (unique-writer f r)) (and (>= i 0) (= (row-op (c-row i)) O-CONST))))
 (def (c-together? a b) (and (<= (load8 a 0) (load8 b 8)) (<= (load8 b 0) (load8 a 8))))
+(def (c-wanted i) (+ (load8 C-WANTED 0) i))
+;; Over which calls R is alive, to BITS if that is a place: is there one? Backward from the last row that reads it, as the printer goes. C-WANTED says if it is
+;; wanted behind an `end`, by the way behind an `else`, and by a `loop` that goes round: then the loop is walked once more.
+(closed (c-alive f r bits)
+  (let (from (max (load8 (c-life r) 0) 0) last (min (load8 (c-life r) 8) (- (fn-count f) 1)))
+    (if (<= from last) (clear-bytes (c-wanted from) (- (+ last 1) from)))
+    (rec go (i last alive 0 over 0)
+      (if (< i from) over
+        (let (row (c-row i) op (row-op row) there (if (or (= op 2) (= op 3) (u< (- op 5) 3)) (and (<= from (row-place row)) (<= (row-place row) last) (load1 (c-wanted (row-place row)) 0)) 0))
+          (if (= op 11) (go (- i 1) alive over)
+            (or (= op 3) (= op 4)) (do (store1 (c-wanted i) 0 alive) (go (- i 1) (if (= op 3) there alive) over))
+            (or (= op 6) (= op 7)) (go (- i 1) there over)
+            (= op 5) (if (and alive (not (load1 (c-wanted i) 0))) (do (store1 (c-wanted i) 0 1) (go (min last (- (row-place row) 1)) there over)) (go (- i 1) alive over))
+            (let (held (and alive (c-moves? row) (!= (row-d row) r)))
+              (if (and held bits) (let (at (+ bits (* 8 (>> i 6)))) (store8 at 0 (| (load8 at 0) (<< 1 i)))))
+              (go (- i 1) (or (c-takes? r i) (and (!= op 8) (!= op 15) (| alive there) (not (writes-reg? row r)))) (| over held)))))))))
 ;; Two that are never alive at the same time share a place. Gives how many there are.
 (closed (c-places f)
-  (let (n (fn-registers f) params (fn-params f))
-    (do (store8 C-LIVES 0 (own (* 24 n)))
+  (let (n (fn-registers f) params (fn-params f) bytes (+ (* 8 (>> (fn-count f) 6)) 8))
+    (do (store8 C-LIVES 0 (own (* 32 n))) (store8 C-WANTED 0 (own (+ (fn-count f) 8)))
       (rec go (r 0) (if (< r n) (do (store8 (c-life r) 0 (if (< r params) -1 HIGHEST)) (store8 (c-life r) 8 (fact-last (+ (fn-facts f) (* r FACT)))) (store8 (c-life r) 16 0) (go (+ r 1)))))
       (rec go (i 0) (if (< i (fn-count f)) (let (r (c-row i)) (do (reads r c-read i) (if (writes (row-op r)) (c-made (row-d r) i)) (go (+ i 1))))))
       (rec go (r 0 most 0)
         (if (= r n) most
-          (or (!= (fact-kind (+ (fn-facts f) (* r FACT))) VAL) (c-constant? f r) (not (c-crosses? f r))) (go (+ r 1) most)
-          (let (k (rec free (k 1) (if (rec taken (q 0) (and (< q r) (or (and (= (load8 (c-life q) 16) k) (c-together? (c-life q) (c-life r))) (taken (+ q 1))))) (free (+ k 1)) k)))
-            (do (store8 (c-life r) 16 k) (go (+ r 1) (max most k)))))))))
-(def (c-holder i k d n) (rec go (r 0) (if (= r n) -1 (and (= (load8 (c-life r) 16) k) (!= r d) (c-over? r i)) r (go (+ r 1)))))
-;; Writes what is alive over call I to the stack, and behind it, AFTER, reads it again. Gives how many places lie below the top. ALL: no fewer than that.
+          (or (!= (fact-kind (+ (fn-facts f) (* r FACT))) VAL) (c-constant? f r) (not (c-alive f r 0))) (go (+ r 1) most)
+          (let (k (rec free (k 1) (if (rec taken (q 0) (and (< q r) (or (and (= (load8 (c-life q) 16) k) (c-together? (c-life q) (c-life r))) (taken (+ q 1))))) (free (+ k 1)) k)) bits (own bytes))
+            (do (clear-bytes bits bytes) (c-alive f r bits) (store8 (c-life r) 16 k) (store8 (c-life r) 24 bits) (go (+ r 1) (max most k)))))))))
+(def (c-over? r i) (and (load8 (c-life r) 16) (& (>> (load8 (+ (load8 (c-life r) 24) (* 8 (>> i 6))) 0) i) 1)))
+(def (c-holder i k n) (rec go (r 0) (if (= r n) -1 (and (= (load8 (c-life r) 16) k) (c-over? r i)) r (go (+ r 1)))))
+;; How many places lie below the top at call I, no fewer than ALL.
+(def (c-top f i all) (if (c-moves? (c-row i)) (rec go (r 0 top all) (if (= r (fn-registers f)) top (go (+ r 1) (if (c-over? r i) (max top (load8 (c-life r) 16)) top)))) 0))
+;; Who asks for the top of the stack gets that above all places that calls behind him need: those of PLACES that they do.
+(def (c-above f places)
+  (rec go (i 0 asked 0 all 0)
+    (if (= i (fn-count f)) all
+      (let (op (row-op (c-row i))) (if (and asked (= op 6)) places (go (+ i 1) (| asked (= op 51)) (if (and asked (not (last-call f i))) (max all (c-top f i all)) all)))))))
+;; Writes what is alive over call I to the stack, and behind it, AFTER, reads it again. Gives how many places lie below the top.
 (closed (c-kept f i all after)
-  (let (d (row-d (c-row i)) n (fn-registers f) moves (c-moves? (c-row i))
-        top (if moves (rec go (r 0 top all) (if (= r n) top (go (+ r 1) (if (and (!= r d) (load8 (c-life r) 16) (c-over? r i)) (max top (load8 (c-life r) 16)) top)))) 0))
+  (let (n (fn-registers f) top (c-top f i all))
     (rec go (k 1)
       (if (> k top) top
-        (let (r (c-holder i k d n))
+        (let (r (c-holder i k n))
           (do (if after (if (>= r 0) (do (c-with "r" r) (c-with "=V[" (- k 1)) (c-say "];")))
                 (do (c-with "V[" (- k 1)) (if (>= r 0) (c-with "]=r" r) (c-say "]=0")) (c-say ";")))
               (go (+ k 1))))))))
@@ -62,7 +85,7 @@
 (def (c-call r i top)
   (let (g (callee r))
     (do (if g (c-with "F" g) (do (c-with "CODE(" (row-a r)) (c-say ")"))) (c-with "(V+" top) (c-arguments r i) (c-say ")"))))
-;; Row I and what belongs to it. ALL: a place for each value, as somebody here asks for the top of the stack, else 0. JUMPS: a last call may take the function's place.
+;; Row I and what belongs to it. ALL: what `c-above` says. JUMPS: a last call may take the function's place.
 (closed (c-row-said f i all jumps)
   (let (r (c-row i) op (row-op r) d (row-d r) a (row-a r))
     (if (= op 2) (do (c-with "IF(" a) (c-and (let (o (opener i)) (if (& o RARE-ONE) (if (& o COLD-FIRST) 1 2) 0))) (c-say "){"))
@@ -91,16 +114,17 @@
 (closed (c-function code n f)
   (let (mark (load8 OWN-AT 0) places (do (store8 C-FN 0 f) (c-places f)) params (fn-params f) tops (or (some-op? f 51 52) (some-op? f 56 56) (some-op? f 59 59)))
     (do (c-say "@") (c-digits code) (c-with " " n)
-      (c-say (if tops "\nTOPS(" "\nFUNCTION(")) (c-digits code) (c-say (if (& (fn-notes f) RARE) ",RARELY){" ",){"))
+      (c-say (if tops "\nTOPS(" "\nFUNCTION(")) (c-say (if (& (fn-notes f) RARE) "RARELY){" "){"))
       (rec go (r 0)
         (if (< r (fn-registers f))
           (let (num (= (fact-kind (+ (fn-facts f) (* r FACT))) NUM))
+            ;; 0 where the collector may see it before it is made, or a loop reads it first: for clang, to have one value less in each is a lot.
             (do (c-with (if num "double r" "u64 r") r)
-                (if (< r params) (do (c-with (if num "=F(p" "=(p") r) (c-say ");") (if (and (not num) (c-reads? f r)) (let (b (param-range f r)) (c-between r (fact-lo b) (fact-hi b))))) (c-say "=0;"))
+                (if (< r params) (do (c-with (if num "=F(p" "=(p") r) (c-say ");") (if (and (not num) (c-reads? f r)) (let (b (param-range f r)) (c-between r (fact-lo b) (fact-hi b))))) (c-say (if (or (load8 (c-life r) 16) (< (load8 (c-life r) 0) 0)) "=0;" ";")))
                 (go (+ r 1))))))
       (rec go (i 0) (if (< i (fn-count f)) (let (r (c-row i)) (do (if (= (row-op r) 13) (do (c-with "ROOM(" (row-d r)) (c-and (pool-place r)) (c-say ")"))) (go (+ i 1))))))
       (c-byte 10)
-      (let (jumps (not (or (some-op? f 13 13) (some-op? f 52 52))) all (if (some-op? f 51 51) places 0))
+      (let (jumps (not (or (some-op? f 13 13) (some-op? f 52 52))) all (c-above f places))
         (rec go (i 0) (if (< i (fn-count f)) (do (c-row-said f i all jumps) (go (+ i 1))))))
       (c-say "END\n") (c-flush)
       (store8 OWN-AT 0 mark))))

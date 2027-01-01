@@ -603,6 +603,8 @@ fi
 if [ "$host" = linux ]; then
     (cd ../.. && python3 benches/work.py >target/work.cost) & jobs="$jobs $!"
     (cd ../.. && python3 benches/kept.py --built 0 >target/kept.cost) & jobs="$jobs $!"
+    # What mix leaves means the same to clang: every kind of row has its C, and some programs do the same.
+    (cd ../.. && python3 benches/as_c.py --if-clang quick >target/c.cost) & jobs="$jobs $!"
 fi
 status=0
 for job in $jobs; do wait "$job" || status=1; done
@@ -639,5 +641,5 @@ else
     knows richards 12 "2 3 4 5"
 fi
 [ "$host" = mac ] || [ "$(wc -c < ../aot/sieve)" -lt 120000 ] || { echo "sieve (aot): too large" >&2; exit 1; }
-for cost in ../operations.cost ../work.cost ../kept.cost; do [ ! -f $cost ] || cat $cost; done
+for cost in ../operations.cost ../work.cost ../kept.cost ../c.cost; do [ ! -f $cost ] || cat $cost; done
 echo "qx $(wc -c < ../qx | tr -d " ") bytes, quench $(wc -c < ../quench | tr -d " ") bytes, 14 AWFY programs passed in all 3 modes"
