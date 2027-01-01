@@ -116,6 +116,7 @@ bytecode of PUC Lua, and `math.lua` where it wants a field's name in an error me
 ```sh
 python3 benches/improve.py --seconds 900            # again and again: patches that are worth it, in target/improve/proposals
 python3 benches/improve.py --seconds 900 --keep     # puts the best into qc, and goes on from there
+python3 benches/improve.py --seconds 900 --part 2/8       # one of 8 machines; then, with all their proposals in FOLDER: --keep --from FOLDER
 python3 benches/improve.py --judge 'number qc/qx/blocks.qc MOST-ROUND-ROWS 1024'      # only says what it thinks of a change
 python3 benches/limit.py                            # what of the work is needless, and which facts are missing for it (needs capstone)
 ```
