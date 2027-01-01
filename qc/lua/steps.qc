@@ -1,6 +1,7 @@
 ;; STEPS OF LUA: which rows, and which rows behind one another, qx binds the interpreter to. This only says what is worth a step of its own; what each
 ;; does is the interpreter's, bound to those rows by mix.
 (use "lua/parse.qc")
+(use "lua/chunk.qc")
 (def (step-index op) (if (< op 64) op (- op STEP-GAP)))
 (def (just op) (let (i (step-index op)) (if (u< i (- FED-D 1)) (+ i 1) (wrong-row))))
 (def (two-rows a b) (| a (<< b ITEM-BITS)))
@@ -167,10 +168,10 @@
     141 (numbered (as-b lua-mod)) 142 (if JS (two-rows (just lua-index) (as-b lua-add)) (numbered (two-rows (as-b lua-add) (round-if lua-le)))) 143 (if JS (two-rows (just lua-index) (as-a lua-add)) (numbered (two-rows (as-b lua-add) (round-if lua-lt))))
     ;; Longer compositions of adjacent steps, still within the six item codes of one step.
     144 (if JS (two-rows (just lua-index) (as-a lua-mul)) (two-rows (just O-CONST) (two-rows (as-b lua-index) (two-rows (as-a lua-index) (two-rows (just O-CONST) (as-b lua-index))))))
-    145 (two-rows (just O-CONST) (two-rows (as-b lua-index) (two-rows (just O-CALL) (two-rows (just lua-one-3) 4))))
+    145 (two-rows (just O-CONST) (two-rows (as-b lua-index) (two-rows (as-a O-CALL) (two-rows (just lua-one-3) 4))))
     146 (two-rows (just lua-truth) (two-rows (as-a O-IF) (two-rows (just lua-not) (as-a O-IF))))
     147 (two-rows (just O-CONST) (two-rows (as-b lua-index) (two-rows (just O-CONST) (two-rows (as-b lua-index) (just O-AGAIN)))))
-    148 (two-rows (just O-CONST) (two-rows (as-b lua-index) (two-rows (just O-CALL) (two-rows (just lua-one-2) 3))))
+    148 (two-rows (just O-CONST) (two-rows (as-b lua-index) (two-rows (as-a O-CALL) (two-rows (just lua-one-2) 3))))
     149 (six-rows (just O-CALL) (just lua-one-2) 3 DROP (just O-CONST) (as-b lua-index))
     150 (two-rows (just lua-truth) (two-rows (as-a O-IF) (two-rows (just O-CONST) (as-b lua-index))))
     151 (two-rows (just O-CONST) (two-rows (as-b lua-index) (two-rows (as-a lua-set-index) (two-rows (just (if JS O-CONST lua-nothing)) (as-a O-RET)))))
@@ -181,7 +182,7 @@
     156 (two-rows (just lua-bool) (just O-IF))
     157 (two-rows (just O-CONST) (two-rows (as-b lua-set-index) (two-rows (just (if JS O-CONST lua-nothing)) (as-a O-RET))))
     158 (five-rows (just O-CONST) (as-b lua-index) (as-a O-CONST) (as-a lua-lt) (as-a O-IF))
-    159 (six-rows (just O-CONST) (as-b lua-index) (just O-CALL) (just lua-one-2) 3 DROP)
+    159 (six-rows (just O-CONST) (as-b lua-index) (as-a O-CALL) (just lua-one-2) 3 DROP)
     160 (two-rows (just O-CONST) (two-rows (as-b lua-index) (two-rows (just O-CONST) (two-rows (as-b lua-index) (two-rows (just O-CONST) (as-b lua-set-index))))))
     161 (two-rows (just lua-mul) (two-rows (as-b lua-sub) (two-rows (just O-CONST) (two-rows (as-b lua-set-index) (two-rows (just O-CONST) (as-b lua-index))))))
     162 (two-rows (just O-CONST) (two-rows (as-b lua-index) (two-rows (as-b lua-mul) (two-rows (just lua-mul) (as-b lua-add)))))
@@ -198,7 +199,7 @@
     173 (two-rows (just O-LOADV) (two-rows (just lua-eq) (as-a O-IF)))
     174 (two-rows (just O-CONST) (two-rows (as-b lua-index) (two-rows (just O-CONST) (two-rows (as-b lua-eq) (as-a O-IF)))))
     175 (two-rows (just lua-eq) (as-a lua-bool))
-    176 (six-rows (just O-CONST) (as-b lua-index) (just O-CALL) (just lua-one-3) 4 DROP)
+    176 (six-rows (just O-CONST) (as-b lua-index) (as-a O-CALL) (just lua-one-3) 4 DROP)
     177 (two-rows (just O-CONST) (just lua-add-if))
     178 (two-rows (just lua-index) (two-rows (just O-CONST) (two-rows (as-b lua-index) (as-a lua-one-1))))
     179 (two-rows (just O-CONST) (two-rows (just O-CONST) (two-rows (as-b lua-set-index) (just O-RET))))
@@ -232,11 +233,14 @@
 (family STEPS lua-step (+ COUNTING 1))
 ;; The steps that begin with an operation, the longest first: each link holds a saving, the remaining five items and the next index + 1.
 (def BUCKETS 32)
-(rooms FIRST-STEP (+ (* 4 FED-D) (* STEP-COUNT 9) (* 2 MAKERS BUCKETS)) steps-start)
+(rooms FIRST-STEP (+ (* 4 FED-D) (* STEP-COUNT 10) 1 (* 2 MAKERS BUCKETS)) steps-start)
 (def NEXT-STEP (+ FIRST-STEP (* 2 FED-D)))
 (def PAIRS (+ NEXT-STEP (* STEP-COUNT 8)))
 (def ONE-STEP (+ PAIRS (* 2 MAKERS BUCKETS)))
 (def STEP-SAVES (+ ONE-STEP (* 2 FED-D)))
+;; What the row does that bears step R's mark: the first operation of that step.
+(def STEP-DOES (+ STEP-SAVES STEP-COUNT))
+(def (row-does r) (item-op (load1 (+ STEP-DOES (>> (row-op r) 3)) 0)))
 ;; Wide calls already name their target. Give each arity its own chain, as for short calls.
 (def (step-head ops) (if (= (item-op ops) O-CALL) (item-op (more-items ops)) (row-meant (item-op ops))))
 ;; Rows with no step can lie outside the item encoding. The last one is always zero.
@@ -260,6 +264,7 @@
 ;; The explicit steps starting with a constant share the first maker (O-CONST).
 (def (product? k) (u< (- k PRODUCTS) (* MAKERS TAKERS)))
 (closed (steps-start first)
+  (store1 (+ STEP-DOES STEP-COUNT) 0 (just lua-mul))
   (rec go (i 0)
     (if (< i STEP-COUNT)
       (let (k (step-source i) ops (items-of k) firstop (step-head ops) p (first-place firstop)
@@ -272,7 +277,7 @@
           (store2 (one-place firstop) 0 (+ i 1))
           ;; A first walk may take a single row. Its step precedes every composition using it.
           (if (not (load2 (one-place firstop) 0)) (wrong-row)))
-        (store8 (+ NEXT-STEP (<< i 3)) 0 (step-link (load2 p 0) ops (= (item-op ops) O-NUMBER))) (store1 (+ STEP-SAVES i) 0 (+ (saving (more-items ops)) (= (item-op ops) O-NUMBER))) (store2 p 0 (+ i 1)) (go (+ i 1))))))
+        (store8 (+ NEXT-STEP (<< i 3)) 0 (step-link (load2 p 0) ops (= (item-op ops) O-NUMBER))) (store1 (+ STEP-SAVES i) 0 (+ (saving (more-items ops)) (= (item-op ops) O-NUMBER))) (store1 (+ STEP-DOES i) 0 ops) (store2 p 0 (+ i 1)) (go (+ i 1))))))
 (def (row-number f r) (/ (- r (fn-rows f)) ROW))
 ;; Where the rows end, from R on, if they do what OPS says behind its first item, else 0. D: what the row in front made, SETS: what is read later.
 ;; Is what row P made taken by nobody in front of row R, which takes it as A and is the last to do so?
@@ -311,13 +316,18 @@
       (= (row-op r) (row-meant (item-op ops)))
         (let (op (row-op r) rest (more-items ops))
           (if (and (= op O-CALL) rest)
-                (let (tail (more-items (more-items rest))) (if (= (item-op rest) (row-a r)) (goes-with tail (+ r (* ROW (row-width r))) f sets (row-d r) (if (handed tail) 0 1) held) 0))
+                (let (tail (more-items (more-items rest))) (if (and (= (item-op rest) (row-a r)) (or (not (fed ops)) (first-given? r f sets d))) (goes-with tail (+ r (* ROW (row-width r))) f sets (row-d r) (if (handed tail) 0 1) held) 0))
               (and (or (= op (item-op ops)) (= op O-CONST) (if (= op O-AGAIN) (= (load8 FUEL 0) 0) (or (and JS (= op js-settled)) (by-name? r f)))) (or (not (fed ops)) (and (takes? (fed ops) r d) (or kept stored (fed-spent sets f r d)))))
                 (if (and (= op O-AGAIN) rest) (if (goes-with rest (row-at (fn-rows f) (+ (row-place r) 1)) f sets d 1 held) (+ r ROW) 0)   ; the round goes on with what stands at the loop's head
                   (goes-with rest (+ r ROW) f sets (row-d r) (if (or (handed rest) (forwards-last? rest)) 0 1) held))
               0))
       (and (nothing-row r) (or (= (fed ops) 0) (= (row-op r) O-END))) (goes-with ops (+ r ROW) f sets d stored held)
       0)))
+;; Does call R take d as its first value, and is it read nowhere else?
+(def (first-given? r f sets d)
+  (let (p (+ r ROW) n (row-width r))
+    (and (> n 1) (= (row-d p) d) (!= (row-a p) d) (!= (row-b p) d) (spent sets (row-number f r) d)
+         (rec go (k 2) (or (= k n) (and (not (reads-reg? (+ r (* k ROW)) d)) (go (+ k 1))))))))
 ;; What stood in front of a constant may live on while the constant itself is spent.
 (def (fed-spent sets f r d) (if (= (row-d (- r ROW)) d) (made-spent sets (row-number f r) d) (spent sets (row-number f r) d)))
 ;; Is the constant in front of row r a name?
@@ -382,7 +392,18 @@
         (place! r to)))))
 ;; Only fusion rewrites jumps. A single-step walk reads the original rows directly.
 ;; Both forms compact the same rows. Even a recursive caller resumes at the same offset.
-(def (last-put f r end) (rec go (at (- end ROW)) (if (< at (fn-rows f)) 0 (and (writes (row-op at)) (= (row-d at) r)) at (go (- at ROW)))))
+;; Does register r hold at row PC what it held behind row AT? No row in between writes it, nor one further on in a loop that begins in between, and PC is only
+;; reached through AT.
+(closed (holds-still? f r at pc)
+  (rec go (at (+ at ROW) depth 0 end pc)
+    (if (>= at end) 1
+      (let (op (row-op at))
+        (and (not (and (writes op) (= (row-d at) r))) (or depth (>= at pc) (not (or (= op O-ELSE) (= op O-END))))
+          (go (+ at ROW) (+ depth (- (or (= op O-IF) (= op O-LOOP)) (= op O-END))) (if (= op O-LOOP) (max end (row-at (fn-rows f) (row-place at))) end)))))))
+;; The row that gave register r what it holds at row END, or 0: there is none, or it depends on the way.
+(def (last-put f r end)
+  (rec go (at (- end ROW))
+    (if (< at (fn-rows f)) 0 (and (writes (row-op at)) (= (row-d at) r)) (if (holds-still? f r at end) at 0) (go (- at ROW)))))
 (def (one-in? f r pc) (let (at (last-put f r pc)) (and at (= (row-op at) O-CONST) (= (load8 (+ (fn-constants f) (* 8 (pool-place at))) 0) (int (int-word 1))))))
 (def (is-a-branch op) (u< (- op O-IF) 7))
 ;; The first of rows i..end that reads register r before it surely gets another value, or -1.

@@ -10,11 +10,11 @@
 ;; Rows grow up and locals down in TURNS-2. Arguments and name buckets
 ;; start below the constants. Field links skip the capture flags.
 (def CAPTURE-COUNT SIDE-SPACE)
-(def CAUGHT (+ (- OWN WORK-PAD) 512))
 (def PARSE-ROWS (+ TURNS-2 ARG-BYTES))
 (def NAME-BUCKETS 128)
 (def NEAR-ARGS 64)
 (def HEADS (- OWN (* 2 NEAR-ARGS) (* 8 NAME-BUCKETS)))
+(def CAUGHT (- HEADS 384))
 (room KNOWN-LOCALS 8)
 (def ROW-TOP 48) (def POOL-TOP 56) (def LOCAL-TOP 64) (def BORN 72) (def LEARNED 80)
 (def BY-FUNCTION 1)
@@ -42,7 +42,7 @@
 (def (ahead?) (load8 OUTPUT 0))
 (def (row-count) (- (g ROW-TOP) (g F-ROWS)))
 (closed (emit op d a b)
-  (told-row op d a b)
+  (told-row op)
   (let (n (g ROW-TOP))
     (row! (row-at PARSE-ROWS n) op d a b) (s ROW-TOP (+ n 1)) (- n (g F-ROWS))))
 (def (row-of n) (row-at PARSE-ROWS (+ n (g F-ROWS))))
@@ -293,7 +293,7 @@
   (named-index (single -1) name))
 ;; what is written in Lua waits for the right side
 (def (item-seen t k) (seen X-INDEX t k))
-(def (method-of o (name val)) (let (k (name-reg o name)) (do (emit lua-index k o k) (if (not JS) (store8 METHOD-ROW 0 (g ROW-TOP))) k)))
+(def (method-of o (name val)) (let (k (name-reg o name)) (do (emit lua-index k o k) k)))
 (def (no-arguments) (syntax "function arguments expected"))
 
 ;; f(first, ..): up to MOST-ARGS go by reg, more or an open end as a list
@@ -354,9 +354,9 @@
 (def (field-given w k n) (do (emit lua-field (single -1) (load8 w 0) k) n))
 (closed (field-named w (name val))
   (named-here name)
-  (let (k (plain-constant (int name)) at (+ (load8 w 8) 8) l (loadv at 0))
-    (if (< (place-of l name) 0) (let (r (layout-with l name)) (if r (store8 at 0 r))))
-    k))
+  (layout-takes (+ (load8 w 8) 8) name)
+  (plain-constant (int name)))
+(def (layout-takes at (name val)) (let (l (loadv at 0)) (if (< (place-of l name) 0) (let (r (layout-with l name)) (if r (store8 at 0 r))))))
 ;; The next of the list: the last one may be several, also if a separator stands behind it.
 (closed (field-placed w n)
   (let (t (load8 w 0))
@@ -669,12 +669,13 @@
 
 ;; Labels in the order of the text: name, block, how many locals they see, line, who goes there (AHEAD, BACK, INTO a round), 1 + the rows of
 ;; both loops, and the register that says that it is on the way there.
-(room SEEN-LABELS (<< 1 22))
+(def MOST-LABELS (<< 1 17))
+(room SEEN-LABELS (* 64 MOST-LABELS))
 (def lua-LABEL-COUNT 288) (def SEEN-LABELS-KNOWN 296)
 (def AHEAD 1) (def BACK 2) (def INTO 4)
 (def (lua-label i) (+ SEEN-LABELS (* 64 i)))
 ;; Pending gotos hold name (0 once found), line, previous in bucket, locals.
-(room lua-WAITING (<< 1 20))
+(room lua-WAITING (* 24 MOST-LABELS))
 (def WAITING-TOP 304)
 (def (waiting i) (+ lua-WAITING (* 24 i)))
 ;; One-based links within each block. The frame holds the last label seen.
@@ -717,6 +718,7 @@
 (def (goes-there l how) (if (& (load8 l 32) how) 0 (do (store8 l 32 (| (load8 l 32) how)) (s LEARNED -1))))
 (rare (label-placed (name val) line)
     (let (i (g lua-LABEL-COUNT) l (lua-label i) b (g FRAME-TOP) old (if i (label-seen name 1) 0) level (case (g TOK) ('<eof>' 'end' 'else' 'elseif') (load8 b 8) (g LOCAL-TOP)))
+      (if (= (+ i 1) MOST-LABELS) (over-limit "labels" i))
       (if old (semantic (str-join (str-join (str-text "label '") name) (str-join (str-text "' already defined on line ") (int-text (load4 old 24))))))
       (if (>= i (g SEEN-LABELS-KNOWN)) (do (store4 l 20 0) (store8 l 32 0) (store8 l 40 0) (store8 l 48 0)))
       (store8 l 0 name) (store8 l 8 (load8 b 0)) (store4 b 4 (+ i 1)) (store4 l 16 level) (store4 l 24 line)
@@ -742,6 +744,7 @@
   (let (n (g lua-LABEL-COUNT) back (if n (label-seen name 1) 0) l (if (or back (>= n (g SEEN-LABELS-KNOWN))) back (label-seen name 0)) row (if l (load8 l (if back 48 40)) 0))
     (if back (goes-there l BACK)
       (not l) (let (h (label-bucket name) w (waiting (g WAITING-TOP)))
+        (if (= (+ (g WAITING-TOP) 1) MOST-LABELS) (over-limit "jumps" (g WAITING-TOP)))
         (start-labels) (store8 w 0 name) (store4 w 8 line) (store4 w 12 (load4 h 4)) (store8 w 16 (g LOCAL-TOP))
         (s WAITING-TOP (+ (g WAITING-TOP) 1)) (store4 h 4 (g WAITING-TOP))))
     (if l
@@ -1000,6 +1003,11 @@
   (if JS (do (store8 PASSES 0 0) (js-read-from p)))
   (s ROW-TOP 0) (s POOL-TOP (own 0)) (s LOCAL-TOP 0) (store8 NAMED 0 1) (store8 NAMED 8 NAMED) (s ARG-TOP 0) (s FRAME-TOP 0) (s BLOCK-COUNT 0) (s lua-LABEL-COUNT 0) (s WAITING-TOP 0)
   (new-local (name-of "_ENV") 0)
+  (store8 MAIN-CATCHES 0 0) (store8 ENV-LOCAL 0 0)
+  (if (and (not JS) n (= (load1 p 0) BINARY)) (chunk-read p n) (text-read)))
+;; A text that assigns _ENV begins with `local _ENV = _ENV`. Gives that local.
+(def (own-env) (let (r (emit-op O-LOADV 0 (up-word 0) -1) i (new-local (loadv (local 0) 0) 0)) (do (s F-FRESH (g F-FREE)) (locals-born i r 1) i)))
+(def (text-read)
   (function-start -1 (fresh 8) 0)
   (up-of 0)
   (next)
@@ -1007,8 +1015,7 @@
   (if (telling?) (do (told-function 0) (told-start 0 (g F-MANY))))
   (s F-FRESH (g F-FREE))
   (enter-block)
-  ;; A text that assigns _ENV begins with `local _ENV = _ENV`.
-  (if (cell? 0) (let (r (emit-op O-LOADV 0 (up-word 0) -1) i (new-local (loadv (local 0) 0) 0)) (s F-FRESH (g F-FREE)) (locals-born i r 1)))
+  (if (cell? 0) (own-env))
   (if JS (js-top-vars))
   (if JS (js:program) (lua:program))
   (leave-block)

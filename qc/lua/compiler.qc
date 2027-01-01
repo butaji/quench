@@ -253,6 +253,7 @@
       t))
 (closed (live-hear what v base)
   (if (= what F-WALKS) (const 0 INT)
+    (= what OF-ROW) (const (- (int (step-for-row (pointer (lo v)))) (table)) INT)
     (< what -1) (const (default-blocks what) INT)
     (= what F-ALIAS)
       (if (and (known v) (>= (lo v) (load8 FIRST-LUA 0)))
@@ -292,6 +293,7 @@
     (= what F-HAS-INDEX) (const (if (and JS (= (load8 ANY-PROTO-INDEX 0) 0) (or (range v AT-HAND -1) (and (formed v) (or (= (made-b v) int-word) (= (made-b v) int-val))))) 0 2) INT)
     (= what F-SHARED) (const (load8 ANY-SHARED 0) INT)
     (= what F-PLAIN) (const (known-num? v) INT)
+    (= what F-WORD) (const (+ (range v AT-HAND 0) (range v AT-HAND -1)) INT)
     (= what F-FRACTION) (const (or (fraction-now? v) (fraction-now? base)) INT)
     (= what F-EXACT) (const (exact-float-key? v) INT)
     (= what F-SETTLED)
@@ -420,7 +422,7 @@
 (def (compiled-away) (do (compiler-away) (if (> (- (load8 HEAP 8) (load8 HEAP 96)) WHOLE-FROM) (turns-away))))
 (apart (compile-live n at)
   (if at (do (copy8 (+ GIVEN-EXAMPLES 8) at 7) (examples-in (int at))))
-  (numbered-room) (store2 (next-version n) 0 0)
+  (rest-away) (numbered-room) (store2 (next-version n) 0 0)
   (if (not (load8 GUARD-SPEC 0)) (store8 GUARD-SPEC 0 (take 280)))
   (if (not (alias-of n))
     (let (id (function))
@@ -437,10 +439,10 @@
           (do (if (not (& live (<< 1 i))) (widen-argument (param-prof n i))) (go (+ i 1))))))
     (store8 LIVE-FN 0 n)
     (store4 (prof n) 12 (+ (newest n) 1))
-    (store8 HEARD 0 live-hear) (store8 LEAVER 0 leave-way)
+    (store8 HEARD 0 live-hear) (store8 LEAVER 0 leave-way) (store8 IN-ROUNDS 0 in-rounds)
     (let (code (do (store8 OFTEN 0 as-often) (store8 OFTEN 8 (load4 (prof n) 4)) (store8 OFTEN 16 (unspent (prof n))) (compile-now n)))
       (store8 OFTEN 0 0) (store8 EXAMPLES 0 0) (numbered-made code 16)
-      (store8 HEARD 0 0) (store8 LEAVER 0 0)
+      (store8 HEARD 0 0) (store8 LEAVER 0 0) (store8 IN-ROUNDS 0 0)
       (store8 LIVE-FN 0 0)
       (wears-out (+ (prof n) 1) (charge-compilation n before) (some-row (fn n) 0 loop-row?))
       (store1 (prof n) CALLS-LEFT 0)
@@ -510,11 +512,11 @@
     (store8 BLOCKS-SIZE 0 0)
     (clear-givens)
     (store8 RUNS-BOUND 0 execute)
-    (store8 HEARD 0 live-hear) (store8 LEAVER 0 leave-way)
+    (store8 HEARD 0 live-hear) (store8 LEAVER 0 leave-way) (store8 IN-ROUNDS 0 in-rounds)
     (let (code (do (store8 WILL-OPEN 0 1) (store8 GIVEN-EXAMPLES 8 (load8 OSR-FRAME 0)) (examples-in (load8 OSR-FRAME 0)) (printed (mix (fn osr-entry) (int f)) 0 m)))
       (store8 EXAMPLES 0 0)
       (numbered-made 0 1)
-      (store8 HEARD 0 0) (store8 LEAVER 0 0)
+      (store8 HEARD 0 0) (store8 LEAVER 0 0) (store8 IN-ROUNDS 0 0)
       (store8 kept (+ 16 OSR-SIZE) (min (miss-limit (charge-compilation (number-of-fn f) before) 1) 8))   ; how often it may be left
       (store8 OWN-AT 0 mark)
       (rec go (b BLOCKS end (+ BLOCKS (load8 BLOCKS-SIZE 0)))
@@ -617,20 +619,20 @@
 (def (no-jit? p) (command? p "--no-jit"))
 (def (lua-file sp at)
   (if (>= at (load8 sp 0)) (usage) (lua-main sp at run-file)))
-(def (empty-file? path)
+(def (empty-file? path keep)
   (let (fd (sys 2 path 0 0))
     (if (< fd 0) 0
-      (let (b (fresh 8) n (sys 0 fd b 1))
-        (sys 3 fd) (= n 0)))))
+      (let (n (sys 8 fd 0 2))
+        (if (and keep n) (store8 SOURCE-OPEN 0 fd) (sys 3 fd)) (= n 0)))))
 (closed (quench args)
   (let (sp (cost-args args) cmd (if (> (load8 sp 0) 1) (load8 sp 16) (usage)) aot (aot? cmd)
         nj (no-jit? cmd) path (if aot 0 nj (if (> (load8 sp 0) 2) (load8 sp 24) 0) cmd))
-    (if (and path (not (load8 COST-FD 0)) (empty-file? path)) 0
+    (if (and path (not (load8 COST-FD 0)) (empty-file? path 1)) 0
       (do
         ;; Each part is a question to the system. A run of Lua that compiles nothing is far below its goal for memory, and its start is short.
         (let (compiles (not nj)) (if (or JS compiles) (all-parted compiles)))
-        ;; They get pages of their own: a write beside our records would bring in what lies around those in the file.
-        (if (= PAGE 4096) (store8 (fn 0) 0 (/ (pages (* FN (made))) FN))) (store8 FIRST-LUA 0 (made))
+        ;; They get pages of their own: a write beside our records would bring in what lies around those in the file. In a finished program they stand beside them.
+        (if (and (= PAGE 4096) (not aot)) (store8 (fn 0) 0 (/ (pages (* FN (made))) FN))) (store8 FIRST-LUA 0 (made))
         (begun aot)
         (if nj (do (classes-on) (lua-file sp 2))
           aot

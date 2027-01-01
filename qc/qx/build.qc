@@ -141,9 +141,20 @@
 ;; Both entries share reading and emission. Only native QX reaches this production wrapper.
 (closed (read-build name)
   (store8 UNHURRIED 0 1)
-  (if (>= PAGE SMALL-END) (store8 ROOMS 24 SMALL-ROOMS))
   (read name))
+;; The functions that most programs run, each by its name and by how far it stands behind that in its family; benches/usual.py writes them. A name that is
+;; gone says nothing, and who is missing comes last.
+(rare (usual-read)
+  (let (fd (sys 2 (+ "qc/quench/usual.txt\0" 8) 0 0) text (own 0) n (if (< fd 0) 0 (sys 0 fd text (<< 1 24))))
+    (if (> n 0)
+      (do (sys 3 fd) (own (& (+ n 16) -8)) (at! text)
+        (rec go (i 0)
+          (if (and (skip-blank) (< i MOST-USUAL))
+            (let (w (read-word) n (+ (do (skip-blank) (number-read)) (meaning w)))
+              (if (and (= (what w) 1) (< n (made))) (do (store2 (+ USUAL (* 2 i)) 0 n) (go (+ i 1))) (go i)))
+            (store8 USUAL-COUNT 0 i)))))))
 (closed (prepare-build m)
+  (usual-read)
   (let (w (word (+ "open-rows" 8) 9))
     (store8 OPEN-ROWS-FN 0 (if (= (what w) 1) (meaning w) 0))
     (store8 OTHER-MAIN 0 (load8 BEGINS-OTHER 0)) (store8 TWO 0 (load8 PARTED 0))))

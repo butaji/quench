@@ -7,7 +7,7 @@
   (let (i (if JS i (- i (by-method?))) name (framed "'" (if JS (str-text name) (called-name name)) "'"))
     (complain (str-join (if i (str-join (framed "bad argument #" (int-text i) " to ") name) (framed "calling " name " on bad self")) (framed " (" why ")")))))
 (rare (bad-argument i name (v val) wanted) val
-  (wrong-argument i name (str-join (str-text wanted) (str-join (str-text " expected, got ") (if (= v 0) (str-text "no value") (kind-name v))))))
+  (wrong-argument i name (str-join (str-text wanted) (str-join (str-text " expected, got ") (if (if JS (!= v 0) (or (!= v 0) (was-given? i))) (kind-name v) (str-text "no value"))))))
 (ahead (number-needed i name (v val)) val (let (n (as-number v)) (if (= n 0) (bad-argument i name v "number") n)))
 (def (need-number i name (v val)) num (to-num (number-needed i name v)))
 (ahead (need-int i name (v val)) (if (int? v) (int-of v) (int-needed i name v)))
@@ -28,18 +28,30 @@
 
 ;; Only the builder sees spare bytes. A string exposed to Lua must end in zero padding.
 (closed (text-buffer) val (let (s (str-room 32)) (store4 s 8 0) s))
+(def (buffer-for (out val) used end) val
+  (if (<= (+ BYTES end) (size-of out)) out
+    (let (r (str-room (max end (* 2 used)))) (copy (+ (int r) BYTES) (+ (int out) BYTES) used) r)))
 (closed (append-text (out val) (s val) from n) val
-  (let (used (str-len out) end (+ used n)
-        r (if (<= (+ BYTES end) (size-of out)) out
-            (let (r (str-room (max end (* 2 used)))) (copy (+ (int r) BYTES) (+ (int out) BYTES) used) r)))
-    (bytes-in r used s from n)
-    (store4 r 8 end) r))
+  (let (used (str-len out) end (+ used n) r (buffer-for out used end)) (bytes-in r used s from n) (store4 r 8 end) r))
+(closed (append-byte (out val) c) val
+  (let (used (str-len out) r (buffer-for out used (+ used 1))) (store1 (+ (int r) used) BYTES c) (store4 r 8 (+ used 1)) r))
 ;; What the builder holds as a text of its own.
 (def (text-done (out val)) val (str-part out 0 (str-len out)))
 (closed (append-all (out val) (s val)) val (append-text out s 0 (str-len s)))
+;; What every run asks for by its number stands with the library, whose records it reads too.
+;; The stack has no room left. Any other bad address is a fault of ours. What may not stop halfway (`collect`, `compile-live`) asks for its room first.
+(def STACK-SIZE (<< 1 26))
+(room STACK-TOP 8)
+(closed (overflowed signal info)
+  (let (addr (load8 info 16)
+        base (if (or (= (load8 THREAD 0) 0) (= (load8 THREAD 0) MAIN-THREAD)) (load8 STACK-TOP 0) (load8 THREAD 0)))
+    (if (or (u< (- (+ base STACK-SIZE) addr) (* 3 STACK-SIZE))
+            (u< (- (+ (load8 HEAP 32) (* 2 STACK-SIZE)) addr) (* 4 STACK-SIZE)))
+      (throw (loadv ROOTS R-OVERFLOW)) (sys 231 139))))
+(closed (run-app (l val)) val (do (lua-call-list (loadv ROOTS R-MAIN) l) (val TRUE)))
 (closed (lib-print (f val) (l val)) val
   (let (n (list-count l) line (rec go (i 0 s (text-buffer))
-        (if (= i n) (append-all s (letter 10)) (go (+ i 1) (append-all (if i (append-all s (letter (if JS 32 9))) s) (if JS (js-text (list-at l i) 1) (shown (list-at l i))))))))
+        (if (= i n) (append-byte s 10) (go (+ i 1) (append-all (if i (append-byte s (if JS 32 9)) s) (if JS (js-text (list-at l i) 1) (shown (list-at l i))))))))
     (do (write-text 1 line) (if JS (val 0) (lua-nothing)))))
 (apart (lib-warn (f val) (l val)) val
   (let (s (rec go (i 0 s (text-buffer)) (if (= i (list-count l)) (text-done s) (go (+ i 1) (append-all s (need-text (+ i 1) "warn" (list-at l i)))))))
@@ -91,7 +103,7 @@
     (do (meta-set t m) t)))
 
 (apart (lib-error (f val) (v val) (n val)) val
-  (let (level (if (= n 0) 1 (need-int 2 "error" n))) (fail (if (and (telling?) (str? v) (> level 0)) (let (at (where f level)) (if (= at 0) v (str-join at v))) v))))
+  (let (level (if (= n 0) 1 (need-int 2 "error" n))) (fail (if (and (telling?) (str? v) (> level 0)) (let (at (where f level 0)) (if (= at 0) v (str-join at v))) v))))
 (def (lib-assert (f val) (l val)) val
   (let (v (has-given l 0 "assert")) (if (lua-truth v) l (< (list-count l) 2) (fails "assertion failed!") (let (v (list-at l 1)) (if (str? v) (complain v) (fail v))))))
 (use "lua/math.qc")
@@ -292,12 +304,12 @@
       (if (not (f= x x)) (str-text "(0/0)") (odd-num x) (str-text (if (f< x 0.0) "-1e9999" "1e9999")) (let (b (fresh 64)) (str-of b (hex-float x -1 0 b)))))
     (whole? v) (if (= (int-of v) LOWEST) (str-text "0x8000000000000000") (int-text (int-of v)))
     (not (str? v)) (if (or (= v 0) (= (tag-of v) T-BOOL)) (shown v) (wrong-argument arg "format" (str-text "value has no literal form")))
-    (rec go (i 0 out (append-all (text-buffer) (letter 34)))
-      (if (= i (str-len v)) (text-done (append-all out (letter 34)))
+    (rec go (i 0 out (append-byte (text-buffer) 34))
+      (if (= i (str-len v)) (text-done (append-byte out 34))
         (let (c (str-byte v i))
           (go (+ i 1)
-            (if (or (= c 34) (= c 92) (= c 10)) (append-text (append-all out (letter 92)) v i 1)
-              (or (< c 32) (= c 127)) (append-all (append-all out (letter 92)) (padded (int-text c) (if (digit? (byte-or-0 v (+ i 1))) 3 1) 0 1))
+            (if (or (= c 34) (= c 92) (= c 10)) (append-text (append-byte out 92) v i 1)
+              (or (< c 32) (= c 127)) (append-all (append-byte out 92) (padded (int-text c) (if (digit? (byte-or-0 v (+ i 1))) 3 1) 0 1))
               (append-text out v i 1))))))))
 
 (apart (lib-clock (f val)) val
@@ -412,9 +424,8 @@
                 (survivors start (vals)))
             (do (fixed-objects objects end) start)))
       (spaces! at SPACE-SIZE start start FIRST-BUDGET 0) (store8 HEAP 0 free) 0)))
-(closed (run-app (l val)) val (do (lua-call-list (loadv ROOTS R-MAIN) l) (val TRUE)))
 ;; A finished program reads only the pages that it needs.
-(closed (app sp) (do (resumed 0) (pages-alone (pointer (& (load8 (fn 0) 56) (- 0 PAGE))) (load8 (fn 0) 8)) (lua-main sp 0 run-app)))
+(closed (app sp) (let (from (& (load8 (fn 0) 56) (- 0 PAGE)) end (load8 (fn 0) 8)) (do (resumed 0) (if (> (- end from) AROUND) (pages-alone (pointer from) end)) (lua-main sp 0 run-app))))
 ;; The names that rules of the language look for often are at hand and have their homes.
 (def (rule-named root home text) (let (k (name-of text)) (do (store2 k 6 home) (store8 ROOTS root k))))
 ;; QX builds the library in the target arena. OWN is scratch until the collector
@@ -451,16 +462,7 @@
 (def (begun open) (store8 (fn 0) 56 (load8 LIBRARY 8)) (store8 (fn 0) 48 (load8 LIBRARY 16)) (resumed open))   ; from the library alone
 (rare (c-text p) val (str-of p (rec go (n 0) (if (load1 (+ p n) 0) (go (+ n 1)) n))))
 ;; The main function of a chunk, number f.
-(rare (main-closure f) val (if (telling?) (told-closure) (let (c (lua-closure f 1)) (do (store8 c (up-word 0) (loadv ROOTS R-GLOBALS)) c))))
-;; The stack has no room left. Any other bad address is a fault of ours. What may not stop halfway (`collect`, `compile-live`) asks for its room first.
-(def STACK-SIZE (<< 1 26))
-(room STACK-TOP 8)
-(closed (overflowed signal info)
-  (let (addr (load8 info 16)
-        base (if (or (= (load8 THREAD 0) 0) (= (load8 THREAD 0) MAIN-THREAD)) (load8 STACK-TOP 0) (load8 THREAD 0)))
-    (if (or (u< (- (+ base STACK-SIZE) addr) (* 3 STACK-SIZE))
-            (u< (- (+ (load8 HEAP 32) (* 2 STACK-SIZE)) addr) (* 4 STACK-SIZE)))
-      (throw (loadv ROOTS R-OVERFLOW)) (sys 231 139))))
+(rare (main-closure f) val (if (telling?) (told-closure) (load8 MAIN-CATCHES 0) (catching-closure f (load8 MAIN-CATCHES 0) (val 0)) (let (c (lua-closure f 1)) (do (store8 c (up-word 0) (loadv ROOTS R-GLOBALS)) c))))
 ;; The name is argument zero. Only the remaining arguments go to the chunk.
 (closed (lua-main sp at run)
   (let (name (c-text (load8 (+ sp 8 (* 8 at)) 0)) n (- (load8 sp 0) at 1) l (fixed-list n) t (loadv ROOTS R-ARG))

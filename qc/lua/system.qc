@@ -68,7 +68,7 @@
     'j' (append-all out (padded (int-text (+ (date-at d 7) 1)) 3 0 1)) 'e' (append-all out (padded (int-text (date-at d 2)) 2 0 0))
     'w' (append-all out (int-text (date-at d 6))) 'u' (append-all out (int-text (+ (% (+ (date-at d 6) 6) 7) 1)))
     'A' (append-all out (str-text (day-name d))) 'a' (short-name out (day-name d)) 'B' (append-all out (str-text (month-name d))) ('b' 'h') (short-name out (month-name d))
-    'n' (append-all out (letter 10)) 't' (append-all out (letter 9)) '%' (append-all out (letter '%')) 's' (append-all out (int-text t))
+    'n' (append-byte out 10) 't' (append-byte out 9) '%' (append-byte out '%') 's' (append-all out (int-text t))
     'Z' (append-all out (str-text "GMT")) 'z' (append-all out (str-text "+0000"))
     'U' (two-digits out (/ (- (+ (date-at d 7) 7) (date-at d 6)) 7)) 'W' (two-digits out (/ (- (+ (date-at d 7) 7) (% (+ (date-at d 6) 6) 7)) 7))
     'V' (two-digits out (+ (/ (date-at (thursday (fresh 64) d) 7) 7) 1)) 'G' (append-all out (int-text (date-at (thursday (fresh 64) d) 0))) 'g' (two-digits out (% (date-at (thursday (fresh 64) d) 0) 100))
@@ -132,7 +132,7 @@
           s (taken t (min end LONGEST-NUMBER) 0))
       (if (> end LONGEST-NUMBER) (val 0) (as-number s)))))
 (closed (read-one (t val) (how val) i) val
-  (if (number? how) (read-many t (as-int how 0))
+  (if (number? how) (read-many t (as-int how UNNAMED))
     (let (s (need-text i "read" how) c (byte-or-0 s (= (byte-or-0 s 0) '*')))
       (case c 'l' (read-line t 0) 'L' (read-line t 1) 'a' (read-all t) 'n' (number-read t) (wrong-argument i "read" (str-text "invalid format"))))))
 ;; what the formats behind the first SKIP values of l ask for, up to the first that finds nothing

@@ -129,7 +129,7 @@
   (let (r (main-row i)) (and (u< (- (row-op r) FIRST-OWN) 4096) (> (fn-params (fn (row-op r))) 1) (known-now? (row-b r)) (= (load8 (reg-slot (load8 MAIN 8) (row-b r)) 0) (load8 MAIN 24)))))
 (closed (do-row (pc val)) val
   (let (r (int pc) op (row-op r) at (load8 MAIN 8))
-    (if (= op O-CALL) (store8 (reg-slot at (row-d r)) 0 (invoke r at (row-a r) (row-b r) 0))
+    (if (= op O-CALL) (store8 (reg-slot at (row-d r)) 0 (invoke r at (row-a r) (row-b r) 0 (nth-arg at (row-d (+ r ROW)) 0 (row-b r))))
       (>= op FIRST-OWN) (put-result op r at (reg-of at (row-a r)) (if (> (fn-params (fn op)) 1) (reg-of at (row-b r)) (val 0)) (if (> (fn-params (fn op)) 2) (reg-of at (row-d r)) (val 0)))
       (= op O-CONST) (store8 (reg-slot at (row-d r)) 0 (loadv (+ (fn-constants (load8 MAIN 0)) (<< (pool-place r) 3)) 0))
       (= op O-MOVE) (store8 (reg-slot at (row-d r)) 0 (reg-of at (row-a r)))

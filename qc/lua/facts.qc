@@ -230,6 +230,8 @@
         (do (store8 (+ LOST (<< (load8 LOST-COUNT 0) 3)) 0 s) (store8 LOST-COUNT 0 (+ (load8 LOST-COUNT 0) 1))
             (news! (fact-place 0 EVERY))))))
 (rare (join! p l h s) (if (and (>= l 0) (> h 0) (<= h BELOW-TAG)) (joined! p (min l 1) BELOW-TAG s) (joined! p l h s)))   ; objects move
+;; A plain value that may be a list of several says nothing of that list: beside an object it is one that nothing is known of.
+(def (unlisted s l h) (if (and (= s PLAIN-VALUE) (many? s l h)) 0 s))
 ;; Once all is proved the facts stay as they are, so that no function finds less than the one before it.
 (def (joined! p l h s) (join-bounds! p l h s 1))
 (def (join-exact! p l h s) (join-bounds! p l h s 0))
@@ -246,7 +248,7 @@
   (if (and (not (load8 PROVING 0)) (u< (- p KNOWN) (* FACT-COUNT 56))) 0
     (not (some? p))
       (do (learn! (+ p 16) l) (learn! (+ p 24) h) (learn! (+ p 32) (+ s 1)))
-    (let (l0 (load8 p 16) h0 (load8 p 24) s0 (being-in p) both (what-both s0 s))
+    (let (l0 (load8 p 16) h0 (load8 p 24) s0 (being-in p) both (what-both (if (>= s 0) (unlisted s0 l0 h0) s0) (if (>= s0 0) (unlisted s l h) s)))
       (if (< l l0) (learn! (+ p 16) (if (or (not widen) (and (= l0 h0) (= (+ l 1) l0))) l (>= l (tag l0)) (next-bound l (tag l0)) (= h0 0) (if (= l0 0) l (next-bound l (tag l))) LOWEST)))
       (if (> h h0) (learn! (+ p 24) (if (not widen) h (<= h (| h0 BELOW-TAG)) (next-bound (upper-step l0 h0 h) (| h0 BELOW-TAG)) (= h 0) h HIGHEST)))
       (learn! (+ p 32) (+ both 1)))))
@@ -301,7 +303,10 @@
 ;; INDEXED: of a table: all that ever is a key of its list. No fact follows from it while they are searched, so its bounds are exact. COUNTED: somebody asks how long it is.
 ;; COVER: of a table: how many keys from 1 its constructor fills without a gap.
 (def INDEXED -8) (def COUNTED -9) (def COVER -10)
-(def PUSHED -20)       ; something is put behind its last element, so no key tells how long it gets
+;; APPENDED: of a table: what a call gives is its last element. `lua-append` puts it there and knows lists of the usual form only. In JavaScript `push` does it, and no key tells how long the list gets.
+(def APPENDED -20)
+(def (one-appended m x) (if (table-being m) (join! (fact-place m APPENDED) 0 0 NIL)))
+(def (appended? m) (some? (fact-of-both m APPENDED)))
 ;; Only the interval matters for keys. Once it spans every word, no key can extend it.
 (def (exactly! p l h s) (join-exact! p l h NIL))
 (def (key-of-list m x)
@@ -315,7 +320,7 @@
 (def (base-0? m)
   (let (p (fact-of-both m INDEXED))
     (and (not JS) (not (from-before? m)) (some? p) (not (lost? m)) (not (redirected? m))
-         (not (some? (fact-of-both m ANY-KEY))) (not (some? (fact-of-both m COUNTED)))
+         (not (some? (fact-of-both m ANY-KEY))) (not (some? (fact-of-both m COUNTED))) (not (appended? m))
          (= (made-count m) 0) (= (load8 p 16) (- 0 HALF)) (<= (load8 p 24) (- MOST-WITHIN 1 HALF)))))
 (def (indexed-within? m)
   (or (base-0? m)
@@ -332,7 +337,7 @@
        (= (load8 (fact-of-both m COVER) 24) (made-count m))))
 (closed (room-within m)
   ;; Of those that stand for many together it only says that one of them might get elements: each would pay for a list that hardly any has.
-  (if (one-of-many? m) 0 (let (p (fact-of-both m INDEXED) b0 (base-0? m) most (+ (load8 p 24) HALF (if b0 1 JS)) pushed (some? (fact-of-both m PUSHED)))
+  (if (one-of-many? m) 0 (let (p (fact-of-both m INDEXED) b0 (base-0? m) most (+ (load8 p 24) HALF (if b0 1 JS)) pushed (and JS (appended? m)))
     (if (and (not pushed) (indexed-within? m))
       (| (with-room (max most (made-count m))
            (and (not (redirected? m))
@@ -375,7 +380,7 @@
 (def (surely-number? x) (or (range x (- 0 HALF HALF) -1) (< (seen-what x) NO-OBJECT)))
 (def (may-have-form? m k) (and (table-being m) (or (= k ELEMENT) (and (> k ANY-KEY) (not (from-before? m)) (not (holds-old? m)))) (not (lost? m))))
 ;; What stands in a list from before gets the form right now.
-(def (list-turned (l val)) (rec go (i (list-count l)) (if i (let (x (at l i)) (do (if (small? x) (at-set l i (num-val (float (int48 x))))) (go (- i 1)))))))
+(def (list-turned (l val)) (rec go (i (load4 l 8)) (if i (let (x (at l i)) (do (if (small? x) (at-set l i (num-val (float (int48 x))))) (go (- i 1)))))))
 (def (formed-anew k) (- -2 k))
 (closed (form-of-all s k yes)     ; is each fractions only, with YES: or becomes it now?
   (rec go (i 0)
@@ -674,7 +679,7 @@
         ;; Only an object with fixed fields and no trailing numbers or list has a free tail.
         (if (or (>= to 0) (and (not listed) (= (load4 l 20) 0)))
           (let (plain (and listed (immediate-list? m l))
-                p (known-fact m ELEMENT) bools (and plain (>= (full-count m) 8) p (>= (load8 p 16) TRUE) (<= (load8 p 24) FALSE)))
+                p (known-fact m ELEMENT) bools (and plain (not (appended? m)) (>= (full-count m) 8) p (>= (load8 p 16) TRUE) (<= (load8 p 24) FALSE)))
             (need-block (if listed B-LISTED B-COMPACT))
             (if plain (need-block B-PLAIN-LIST))
             (if bools (need-block B-BOOL-LIST))
@@ -890,9 +895,10 @@
   (if (= k ANY-KEY) (do (each-member m join-fact! p) 0)
     (let (present (read-under p m k lost)) (do (read-under p m ANY-KEY lost) present))))
 ;; What a key is, as far as x says
+(def (name-or-element v) (if (str? (val v)) v ELEMENT))
 (closed (key-in x)
   (if (formed x) ELEMENT
-    (known x) (if (str? (val (lo x))) (lo x) ELEMENT)
+    (known x) (name-or-element (lo x))
     (or (> (lo x) BELOW-TAG) (< (hi x) 1) (number-seen? x)) ELEMENT
     (and (> (seen-what x) 0) (!= (& (seen-what x) 255) 0) (!= (& (seen-what x) 255) K-STR)) ELEMENT
     ANY-KEY))
@@ -948,6 +954,7 @@
         (if (<= many 1) (out-row op (row-d r) f (if many (load8 regs 8) 0))
           (do (out-row O-CALL (row-d r) op (+ many 1))
               (rec go (k 0) (if (<= k many) (do (out-row O-ARGS (load8 (nth regs k) 0) (if (< k many) (load8 (nth regs (+ k 1)) 0) NONE) (if (< (+ k 1) many) (load8 (nth regs (+ k 2)) 0) NONE)) (go (+ k 3)))))))))))
+;; The constant that register x has at row r on each way there, or -1.
 (rare (word-before f x r) (let (at (last-put f x r)) (if (and at (= (row-op at) O-CONST)) (load8 (+ (fn-constants f) (* 8 (pool-place at))) 0) -1)))
 (def (other-list p x) (if (= (load2 (pointer p) 0) (many-out 6)) (store2 (pointer p) 0 (many-out 7))))
 (closed (out-for f i)
@@ -955,7 +962,7 @@
     (if (and of (= op lua-first)) (out-given d 0)
       (and of (= op lua-pick) (u< k BELOW-TAG)) (out-given d k)
       (and JS of (= op js-given) (= k (int (js-length)))) (out-const d (int (int-word (max 0 (- (many-out 5) 1)))))
-      (and JS of (= op js-given) (int? (val k)) (>= (int-of (val k)) 0)) (out-given d (+ (int-of (val k)) 1))
+      (and JS of (= op js-given) (!= k -1) (int? (val k)) (>= (int-of (val k)) 0)) (out-given d (+ (int-of (val k)) 1))
       (and JS of (= op js-passed)) (out-list d (row-b r))
       (and (= op lua-list-join) (= (row-b r) l)) (out-puts d 0)
       (and (= op lua-list) (= (row-b r) l) (>= (word-before f (row-a r) r) 0)) (do (out-const d (+ (word-before f (row-a r) r) (- (many-out 5) 1))) (out-row lua-list d d 0))
@@ -1116,7 +1123,7 @@
   (let (from (load8 SET-COUNT 0) n (do (each-row set-here from) (load8 SET-COUNT 0)))
     (if (= n from) 0
       (let (x (own 32) mark (load8 OWN-AT 0) first (load8 FIRST-LUA 0))
-        (rec go (i first) (if (< i (made)) (do (store8 (+ AT-START (* 8 i)) 0 (if (away? i) 0 -1)) (go (+ i 1)))))
+        (rec go (i first) (if (< i (made)) (do (store8 (+ AT-START (* 8 i)) 0 (if (or (away? i) (some? (fact-of-both (+ GETS i) SENT))) 0 -1)) (go (+ i 1)))))
         (store8 x 0 from)
         (rec round ()
           (store8 AT-START 0 0) (store8 x 24 0)
@@ -1234,13 +1241,19 @@
   (if (or (load8 PROVING 0) (!= g lua-index) (<= (lo x) 0)) -1
     (let (pc (lo (value-of t 0)) at (call-at (pointer pc)) p (known-fact pc ROW-GIVES))
       (if (and p (some? p) (> (load8 p 16) 0) (> (load8 at 32) 65536) (or JS (all-pure-index? (load8 at 24) (>> (load8 at 32) 16))) (!= (where-now (being-in p)) -1)) (settled (being-in p) VAL) -1))))
+;; Only who knows the tables s finds what stands under k: a plain number, or an element of a list that has a form of its own. So nobody reads it in general code.
+(def (own-form? s k)
+  (rec go (i 0)
+    (and (< i (many-in s))
+      (let (m (being-at s i))
+        (or (and (table-being m) (if (> k ANY-KEY) (!= (number-under m k) 0) (or (bool-list-in m) (base-0-in m)))) (go (+ i 1)))))))
 (closed (witness t i c g)
   (do (note! TO-VERSION 0) (note! NEAR-HERE 0) (witnessed t i c g)
       (let (got (object-read t g (argument t i 0))
             got (if (>= got 0) got (same-index-op t i g (argument t i 0))))
         (+ (* 2 (+ got 1))
           (or (!= (load8 TO-VERSION 0) 0)
-            (and (case g (lua-index lua-set-index lua-field) 1 0) (let (m (being-at (seen-what (argument t i 0)) 0) k (key-in (argument t i 1))) (and (table-being m) (> k ANY-KEY) (!= (number-under m k) 0)))))))))
+            (and (case g (lua-index lua-set-index lua-field) 1 0) (own-form? (seen-what (argument t i 0)) (key-in (argument t i 1)))))))))
 ;; An object that isn't known may ask this prototype for what it lacks. That gives nobody a way to write there.
 (def (asks-behind root) (let (m (loadv ROOTS root)) (join! (fact-of-both UNSEEN META) (int m) (int m) (table-id m))))
 ;; The ordinary receiver owns its fields. A function stores them in its first cell. K: the name that is read, 0 for a write.
@@ -1337,7 +1350,7 @@
         (do (join-any! p)
             (if (many? s (if (formed l) LOWEST (lo l)) (if (formed l) HIGHEST (hi l)))
               (do (each-of (seen-what x) any-key-of 0) (put-under (seen-what x) ELEMENT join-rest! l))
-              (do (each-of (seen-what x) key-of-list key) (put-under (seen-what x) ELEMENT join-value! l)
+              (do (each-of (seen-what x) key-of-list key) (each-of (seen-what x) one-appended 0) (put-under (seen-what x) ELEMENT join-value! l)
                   (if (and (known key) (int? (val (lo key))))
                     (let (n (int-of (val (lo key))))
                       (each-of (seen-what x) cover-to n)))))))
@@ -1401,14 +1414,14 @@
 (def (may-be-function? q f) (rec go (i 0) (and (< i (many-in (being-in q))) (or (let (m (being-at (being-in q) i)) (if (one-of m) (and (is-function m) (= (origin (>> m 8)) f)) (callable? m) 1 (= m K-FN))) (go (+ i 1))))))
 ;; Register a at the row AT holds what register b holds at PC: it is the same one, or b was moved from it nearby.
 (def (held-there? in a at b pc)
-  (or (= a b)
-    (let (p (last-put in b pc))
-      (and p (= (row-op p) O-MOVE) (= (row-a p) a)
-           (rec go (r (+ (min p at) ROW)) (or (>= r (max p at)) (and (not (u< (- (row-op r) O-IF) (- O-CALL O-IF))) (!= (row-d r) a) (go (+ r ROW)))))))))
+  (and (!= (row-d at) a)
+    (if (= a b) (holds-still? in a at pc)
+      (let (p (last-put in b pc))
+        (and p (= (row-op p) O-MOVE) (= (row-a p) a) (holds-still? in a (min p at) (max p at)))))))
 (closed (method-name-at t) ; of the call at its row, or 0
   (let (pc (pointer (lo (value-of t 0))) in (bound-to t) wide (= (row-op pc) O-CALL) at (last-put in (if wide (row-d (+ pc ROW)) (row-a pc)) pc)
-        name (if (and at (= (row-op at) lua-index) (held-there? in (row-a at) at (if wide (row-a (+ pc ROW)) (row-b pc)) pc)) (last-put in (row-b at) at) 0))
-    (if (and name (= (row-op name) O-CONST)) (load8 (+ (fn-constants in) (* 8 (pool-place name))) 0) 0)))
+        name (if (and at (= (row-op at) lua-index) (held-there? in (row-a at) at (if wide (row-a (+ pc ROW)) (row-b pc)) pc)) (word-before in (row-b at) at) -1))
+    (if (= name -1) 0 (name-or-element name))))
 (def (self-for t i f) ; 0: it's no method call, -1: no object has it
   (let (k (method-name-at t) x (argument t i 1)) (if (and k (>= (seen-what x) 0)) (having (seen-what x) k f) 0)))
 (closed (having s k f)
@@ -1529,7 +1542,6 @@
 ;; Arrays: what they do to the elements and the length of the one that they get first.
 (def (joins-length p x) (join! p (int (int-word 0)) -1 (of-form int-val)))
 (def (joins-nil p x) (join! p 0 0 NIL))
-(def (joins-nil-under m k) (if (table-being m) (joins-nil (fact-place m k) 0)))
 ;; Growth, push and pop read length by name. Keep it visible to field-get.
 (def (length-may-change s)
   (at-large s)
@@ -1541,7 +1553,7 @@
     (if (not sized) (at-large s))
     (put-under s (int (js-length)) joins-length 0)
     (if (!= f js-new-array) (each-of s not-distinct 0))
-    (if (= f js-push) (each-of s joins-nil-under PUSHED) (not sized) (each-of s any-key-of 0))
+    (if (= f js-push) (each-of s one-appended 0) (not sized) (each-of s any-key-of 0))
     (if (or (= f js-pop) (= f js-cut)) (do (put-under s ELEMENT joins-nil 0) (joins-nil p 0) (if (= f js-pop) (join-under! p s ELEMENT)))
       sized (join-value! p (argument t i 1))
       (do (rec go (k 2) (if (<= k n) (do (put-under s ELEMENT join-value! (argument t i k)) (go (+ k 1)))))
@@ -1550,12 +1562,14 @@
 (def (lib-sent q t i n k how)
   (if (and (> how 0) (or (= k 1) (= how 1)) (< k n)) (join-value! q (argument t i (+ k 1)))
     (do (join! q 0 0 NIL) (if (and (= how 2) (> k 1) (> n 2)) (join-under! q (seen-what (argument t i 3)) ELEMENT)))))
+(def SENT -19)   ; of a function: the library calls it, so no row of the program says what is set before
 (closed (lib-sends p x t i n how all)
+  (if (and (= how 2) (> n 2)) (let (args (seen-what (argument t i 3))) (each-of args length-asked 0) (at-large args)))   ; how many there are, which any object may say
   (let (s (seen-what x))
     (rec go (k 0)
       (if (< k (many-in s))
         (let (f (origin (>> (being-at s k) 8)) own (gets f 0))
-          (do (if (not (some? own)) (wake-one f)) (join-value! own x)
+          (do (if (not (some? own)) (wake-one f)) (join-value! own x) (join! (fact-place (+ GETS f) SENT) 0 0 NIL)
               (if (& (fn-notes (fn f)) LISTED)
                   (let (l (list-given f))
                     (do (lib-sent (fact-place l FIRST-ITEM) t i n 1 how) (rec go (k 2) (if (<= k (max n 2)) (do (lib-sent (fact-place l REST) t i n k how) (go (+ k 1)))))
@@ -1631,6 +1645,7 @@
     (= what F-PART) (part-of v base)
     (for-parts? what) (part-heard what v base)
     (= what F-EXACT) (const (exact-float-key? v) INT)
+    (= what F-WORD) (const (+ (range v AT-HAND 0) (range v AT-HAND -1)) INT)
     (= what F-CALLEE) (const (let (k (lo base)) (if (= k 3) (and (known v) (= (lo v) lib-find)) (= k 2) (most-taken (seen-what v)) (= k 6) (and (not (known v)) (anybodys? (seen-what v))) (one-of-few (seen-what v) (if (>= k 4) (- k 2) k)))) INT)
     (= what F-ROUND) (if (load8 PROVING 0) base (const (if (and (known v) (< (lo v) 0)) (aot-blocks (lo v)) (and (known v) (= (load1 (+ ROUNDS (lo v)) 0) PROVED))) INT))
     (= what F-BEHIND)
@@ -1644,6 +1659,7 @@
       (let (p (gets (lo v) 1))
         (do (if (and (not (load8 PROVING 0)) (not (away? (lo v))) (some? p)) (as-known p base))
             (const (if (load8 NEAR-HERE 0) (lo v) 0) INT)))
+    (= what F-CALLED) (do (if (known base) (told! v (closure-of (lo base)))) v)
     (= what F-FITS) (const 1 INT)
     (= what F-SHARED) (const (not (and (own-tables? (seen-what base)) (not (some-of (seen-what base) shared-list?)))) INT)
     (= what F-ENDS-WITH) (const (ends-by (origin (lo v))) INT)
