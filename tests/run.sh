@@ -27,10 +27,10 @@ system_build() {
     fi
 }
 check_output() {
-    label=$1 expected=$2
+    label=$1 wanted=$2
     shift 2
     result=$("$@") || { echo "$label: failed" >&2; return 1; }
-    [ "$result" = "$expected" ] || { echo "$label: wrong output" >&2; return 1; }
+    [ "$result" = "$wanted" ] || { echo "$label: wrong output" >&2; return 1; }
 }
 # Quick runs reuse current executables. The full suite always builds both from source.
 mode=${1-}
