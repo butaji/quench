@@ -1,11 +1,7 @@
 // Four places inside the set.
 #include <stdio.h>
 #include <stdlib.h>
-typedef struct { long n, item[4]; } S;
-static inline void add(S *s, long x) {
-    for (long i = 0; i < s->n; i++) if (s->item[i] == x) return;
-    s->item[s->n++] = x;
-}
+#include "small-sets-shared.h"
 int main(int c, char **v) {
     static S sets[101];
     long n = 0;

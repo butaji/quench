@@ -80,3 +80,5 @@ flags-fill	here	5000	one flag set in a new list	Sieve
 flags-mark	here	8617	one multiple marked	Sieve
 self-call	here	7828	one call of a method by itself	Permute
 swaps	here	21	two elements of a list swapped	Permute
+leaf-sizes	here	4096	one Storage leaf with its stock SOM random size	Storage
+small-sets-eager	here	400	one put attempt in a published 10-slot preallocated Havlak set	Havlak
