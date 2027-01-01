@@ -6,8 +6,6 @@
   (let (r (catch reader source) p (load8 DECODED 0))
     (if p (do (sys 11 p (load8 DECODED 8)) (store8 DECODED 0 0))) r))
 (def (parse-file (source val)) val (int-word (parse (load8 source 0) (load8 source 8))))
-;; What only reads programs lies apart, beside what only compiles them (qx/reach.qc). A program is read once, before it runs: then the system may have those
-;; pages back. Image writers without such a part leave its place and size 0.
 ;; Return the entry number or zero if the file could not be opened. Release the mapping even on a syntax error.
 (closed (file-parsed (name val))
   (let (fd (sys 2 (+ (int (path-of name)) BYTES) 0 0))
@@ -30,7 +28,7 @@
                   (store8 ROOTS R-CHUNK name) (store8 source 0 p) (store8 source 8 n)
                   (let (r (read-chunk parse-file (val source)))
                     (sys 11 p (+ n 8))
-                    (sys 28 (load8 (fn 1) 48) (load8 (fn 1) 56) 4)
+                    (apart-away)
                     (if (int? r) (int48 r) (throw r))))))))))))
 (def (chunk-of (s val)) val (list-1 (main-closure (parse (+ (int s) BYTES) (str-len s)))))
 (def (string-name (s val)) val

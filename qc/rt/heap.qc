@@ -310,6 +310,9 @@
   (sys 11 (if (= source at) (+ at (* 2 size) PAGE) at) (- size PAGE)))
 (use "rt/slide.qc")
 (def (can-slide?) (not (or (region?) (and (block-on B-THREADS) (load8 THREADS 0)))))
+;; What only reads programs lies apart, beside what only compiles them (qx/reach.qc). Its pages are as the file has them, so the system may have them back:
+;; behind the reading, and whenever so much is moved that reading them again costs nothing beside it. Image writers without such a part leave its place and size 0.
+(rare (apart-away) (sys 28 (load8 (fn 1) 48) (load8 (fn 1) 56) 4))
 (closed (collect want)
   (only-at-run)
   (rec go (i (load8 SOON-NOTED 0))
@@ -326,6 +329,7 @@
         paired (and (not more) (< old new) (<= (+ (- (load8 HEAP 0) old) apart) FIRST-BUDGET))
         to (if slides old (or more (>= old new)) at-then paired (if (= old at) (+ at HALF-SPACE) at) (+ new size)))
     (do
+      (if (> used SLIDES-FROM) (apart-away))
       (if (and grow at) (do (seldom grow) (release-destination at size source)))
       ;; For a copy within the first page, only the occupied half can contain source pointers.
       (if (and paired (= apart 0)) (moving-objects old (load8 HEAP 0)))
