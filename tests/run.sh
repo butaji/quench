@@ -135,6 +135,8 @@ for name, fmt, arch in checks:
         entry, count = struct.unpack_from("<HH", d, 54)
         assert entry == 56 and 0 < entry * count <= 4096, f"{name}: ELF program headers exceed one page"
 '
+# What macOS gets on x86-64 is read, and run as far as that goes without a Mac.
+[ "$host" != linux ] || python3 tests/mach.py target/qx target/xplat-quench-mac-x86-64
 rm -f target/xplat-quench-mac-arm64 target/xplat-quench-linux-x86-64 target/xplat-quench-linux-arm64 target/xplat-quench-mac-x86-64
 ) & jobs="$jobs $!"
 (
