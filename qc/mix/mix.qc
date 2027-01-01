@@ -652,6 +652,7 @@
       (if (< i end)
         (let (e (entry i) b (load8 e 8) op (load8 e 24))
           (do (if (and (load8 e 0) (or (< op 16) (and (= op 19) (if (= b NONE) (or (a-room (load8 e 16)) (not (and (load8 e 32) (non-address? (- (load8 e 32) 1))))) (and (load8 e 16) (not (and (load8 e 32) (non-address? (- (load8 e 32) 1))))))) (if (= b NONE) (a-room (load8 e 16)) (!= (kind b) VAL)))) (note! e 0)) (go (+ i 1))))))))
+;; A value is never written over an object's layout (at 8), unless it goes to 8 itself: an object without a layout begins with its first field there.
 (def (overwritten base off n as)
   (let (from (first-entry) stop (entry from))
     (note! FLOOR from)

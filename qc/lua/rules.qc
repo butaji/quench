@@ -171,7 +171,7 @@
   (and (or JS (& (- op lua-one-0) 1)) (remembers? op) (= (kind-of f) K-FN)
        (let (n (number-of f) body (fn n))
          (or (walks? body)
-             (and (load8 COUNTS 0)
+             (and (load8 COUNTS 0) (>= n (load8 FIRST-LUA 0))
                   (let (p (prof n) left (uncounted-of p))
                     (if (> left 1) (do (store1 p CALLS-LEFT (- left 1)) 1) (only-counted? f))))))))
 (late (taken-over at (f val) (a val) (b val) (c val) (d val) (e val) (g val))

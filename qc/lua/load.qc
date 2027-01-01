@@ -41,7 +41,7 @@
 ;; Has a text been given something else than a table for its globals?
 (room ANY-GLOBALS 8)
 ;; the function in the list r, with other globals if env isn't nil; or the error in it
-(def (in-env (r val) (env val)) val
+(rare (in-env (r val) (env val)) val
   (if (= (list-count r) 1) (do (if (!= env 0) (do (if (not (table? env)) (store8 ANY-GLOBALS 0 1)) (store8 (list-at r 0) 16 env))) r) (do (store8 (address r) 16 0) r)))
 (rare (file-main (name val)) val (let (entry (file-parsed name)) (if entry (list-1 (main-closure entry)) (says "cannot open " name ""))))
 (apart (lib-loadfile (f val) (a val) (mode val) (env val)) val (let (name (need-text 1 "loadfile" a)) (do (only-at-run) (in-env (catch file-main name) env))))

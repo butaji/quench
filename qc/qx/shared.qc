@@ -48,6 +48,33 @@
       (if b (each-need b keep-need))
       (if (& (fn-notes f) FAMILY)
         (do (if (kin? (+ n 1) n) (keep-rec (+ n 1))) (if (kin? (- n 1) n) (keep-rec (- n 1))))))))
+;; Where records lie in the file as in memory (HOLED), a small block stands in those that nobody asks for. HOLE is where the last one ended.
+(def MOST-IN-HOLES 200)
+(room HOLE 8)
+(def (used? n) (or (= n (made)) (load1 (+ RECORD-USE n) 0)))
+;; How many records the file has. Only who can mix its own functions asks for others than those that are values.
+(def (records-kept) (rec go (n (made)) (if (or (opens?) (= n (+ FIRST-OWN 1)) (used? (- n 1))) n (go (- n 1)))))
+;; Who is of a form or a family reads the notes of those beside it: a block that stands there must not say that it is one.
+(def (says-none? data at bytes)
+  (rec go (k (& (- 40 at) (- FN 1)))
+    (or (>= k bytes) (and (not (& (load4 (+ data k) 0) (| FORM FAMILY))) (go (+ k FN))))))
+(def (hole-for data bytes)
+  (if (or (not HOLED) (> bytes MOST-IN-HOLES)) 0
+    (rec go (at (pointer (load8 HOLE 0)))
+      (let (n (rec on (n (number-of-fn at)) (if (used? n) n (on (+ n 1)))))
+        (if (<= (+ at bytes) (fn n)) (if (says-none? data at bytes) (do (store8 HOLE 0 (+ at bytes)) at) (go (+ at 8)))
+          (= n (made)) 0
+          (go (fn (rec on (n n) (if (and (used? n) (!= n (made))) (on (+ n 1)) n)))))))))
+;; Those blocks go into SHARED, the records as the file has them.
+(rare (holes-filled shared)
+  (rec go (i 0)
+    (if (< i (load8 SEEN-COUNT 0))
+      (let (n (seen-number i) b (reached-block n) to (if (record-needed n) (block-saved (fn n)) (fn (made))))
+        (if (< to (fn (made)))
+          (rec word (k 0)
+            (let (a (- (+ to k) (table)))
+              (if (< (+ b 16 k) (block-behind b)) (do (store8 (+ (record-in shared (/ a FN)) (& a (- FN 1))) 0 (load8 (+ b 16 k) 0)) (word (+ k 8)))))))
+        (go (+ i 1))))))
 (closed (blocks-kept)
   (let (start (take 0))
     (store8 (fn 1) 8 start)
@@ -58,11 +85,12 @@
           (if (or (fn-rows f) (entry-needed n)) (keep-rec n))
           (mark (+ n 1) (if (asks-form? f) (do (store2 p 0 n) (+ p 2)) p)))
         (do (store2 p 0 0) (take (- (+ p 2) start)))))
+    (store8 HOLE 0 (fn FIRST-OWN))
     (rec go (i 0)
       (if (< i (load8 SEEN-COUNT 0))
         (let (n (seen-number i))
           (if (record-needed n)
-            (let (b (reached-block n) data (+ b 16) to (moved-in data (- (block-behind b) data)))
+            (let (b (reached-block n) data (+ b 16) bytes (- (block-behind b) data) hole (hole-for data bytes) to (if hole hole (moved-in data bytes)))
               (store4 (fn n) 44 (+ (- to start) 1))))
           (go (+ i 1)))))))
 ;; Even headers are negative twice the number skipped or two aligned offsets into

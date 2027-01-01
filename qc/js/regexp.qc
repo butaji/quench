@@ -38,7 +38,7 @@
   (int (fail (str-join (str-join (str-text "Invalid regular expression: /") (str-join (str-of (load8 RE-P 0) (load8 RE-PL 0)) (str-join (str-text "/") (re-flags-text (load8 RE-FLAGS 0)))))
                        (str-join (str-text ": ") what)))))
 (def (re-kind op) (if (load8 RE-BACK 0) (case op R-CHAR R-CHAR-BACK R-SET R-SET-BACK R-REP R-REP-BACK R-BACK R-BACK-BACK op) op))
-(def (re-put op number to)
+(rare (re-put op number to)
   (let (at (load8 RE-MADE-AT 0) n (+ RE-MADE at))
     (if (> at RE-MOST) (re-wrong (str-text "too large")))
     (store8 RE-MADE-AT 0 (+ at RE-NODE)) (re-node n op number to)))
@@ -55,7 +55,7 @@
 (def (re-bits n c) (+ n RE-NODE (<< (>> c 6) 3)))
 (def (re-add! n c) (let (w (re-bits n c)) (store8 w 0 (| (load8 w 0) (<< 1 (& c 63))))))
 (def (re-in? n c) (& (>> (load8 (re-bits n c) 0) (& c 63)) 1))
-(def (re-set) (let (n (re-put R-SET 0 0)) (do (clear-bytes (+ n RE-NODE) 32) (store8 RE-MADE-AT 0 (+ (load8 RE-MADE-AT 0) 32)) n)))
+(rare (re-set) (let (n (re-put R-SET 0 0)) (do (clear-bytes (+ n RE-NODE) 32) (store8 RE-MADE-AT 0 (+ (load8 RE-MADE-AT 0) 32)) n)))
 ;; What \d \D \w \W \s \S stand for: qx fills these sets.
 (def (re-class-kind e) (case e 'd' 0 'D' 1 'w' 2 'W' 3 's' 4 5))
 (room RE-CLASS-SETS (* 6 RE-SET-NODE) re-classes-start)

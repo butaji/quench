@@ -1,7 +1,6 @@
 ;; JS uses the same expression stack, scopes, calls, closures and rows. Its grammar says how it is read; here stands what its parts mean where Lua has none
 ;; like them, and the operations where the languages differ.
 (use "js/grammar.qc")
-(use "lua/number.qc")
 (def HALF-WORD (<< 1 31))
 (closed (rest-of-comment)
   (rec go ()
@@ -505,7 +504,7 @@
 (room TOP-VARS 256)
 (def (top-mark (s val)) (let (b (& (str-hash s) 4095) p (+ TOP-USED (>> b 3))) (store1 p 0 (| (load1 p 0) (<< 1 (& b 7))))))
 (def (top-used? (s val)) (let (b (& (str-hash s) 4095)) (& (>> (load1 (+ TOP-USED (>> b 3)) 0) (& b 7)) 1)))
-(def (js-noted what last)
+(rare (js-noted what last)
   (let (n (+ (load8 NOTES-END 0) 16) p (+ NOTES n))
     (if (>= n NOTES-SIZE) (syntax "too many names"))
     (store8 NOTES-END 0 n)
