@@ -171,7 +171,8 @@
                      (rec fill-short (i (+ first 1) j first)
                        (if (>= i n) j
                          (let (b (load1 src i))
-                           (do (store1 dst j b) (fill-short (+ i 1) (+ j (!= b c)))))))
+                           (if (= b c) (fill-short (+ i 1) j)
+                             (do (store1 dst j b) (fill-short (+ i 1) (+ j 1)))))))
                      (rec fill (i (+ first 1) j first)
                        (if (>= i n) j
                          (let (hit (byte-at-or-end src i n c) span (- hit i))

@@ -92,10 +92,10 @@
       (rec go (bits live numbers 0)
         (if bits
           (let (r (ctz bits) v (make-load 39 at (<< r 3)) number (unwritten? v))
-            (make-store 23 base (+ 8 (<< r 3)) (if number (made-a v) v))
+            (make-store 23 base (+ 8 (<< r 3)) (if number (made-a v) v) 0)
             (go (& bits (- bits 1)) (| numbers (<< number r))))
-          (if numbers (make-store 23 base AS-NUMBERS (int-const numbers)))))
-      (make-store 23 base 0 (int-const (| (<< (origin (number-of-fn f)) LEFT-FUNCTION) (<< i 8) d (if (and k (gives-first? (called-by pc))) 64 0))))
+          (if numbers (make-store 23 base AS-NUMBERS (int-const numbers) 0))))
+      (make-store 23 base 0 (int-const (| (<< (origin (number-of-fn f)) LEFT-FUNCTION) (<< i 8) d (if (and k (gives-first? (called-by pc))) 64 0))) 0)
       (left-at (act-behind t) (+ k 1)))))
 ;; T calls `arith` with its last two parameters. Known to be numbers they are of two kinds, always.
 (def (mixed-here? t u g) (let (n (fn-params (act-fn t))) (and (known-num? (value-of t (- n 1))) (known-num? (value-of t (- n 2))) (do (if u (left-marked (fn-rows (bound-to u)) g)) 1))))

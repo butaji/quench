@@ -365,7 +365,7 @@
            (= (& (load4 j 4) 0xff000010) 0x54000000)
            (= (& (load4 j 8) 0xffc00000) 0x91000000)) 0x01000000 0))
 (def (jump-size) 4)
-(def (waits-here) 1)
+(def (jumps-here) 1)
 (def (reach from to)
   (let (op (load4 from 0) delta (>>> (- to from) 2) cond (!= (& op 0x7c000000) 0x14000000) bits (if (= (& op 0x7e000000) 0x36000000) 14 cond 19 26))
     (if (!= (>>> (<< delta (- 64 bits)) (- 64 bits)) delta) (wrong "branch too far"))
@@ -781,7 +781,8 @@
           t (if neg neg r))
       (compare (row-op t) (row-a t) (row-b t) (goal d RAX) (!= neg 0) 0 i (if right a b)))
     (tests-again op)
-    (compare op a b (goal d RAX) 0 0 i -1)
+    (let (at (unlike-row op a b i) r (its-row at))
+      (if (>= at 0) (compare (row-op r) (row-a r) (row-b r) (goal d RAX) 1 0 i -1) (compare op a b (goal d RAX) 0 0 i -1)))
     (and (= op 32) (fixed b) (= (constant-of b) -1))
     (let (to (goal d RAX) p (find-place a RAX to 0 0))
       (ins 0xaa200000 to 31 p) (ready a p RAX))
@@ -934,6 +935,7 @@
         s1 (<< scale 10) s2 (<< (+ scale 1) 10) s4 (<< (+ scale 2) 10)
         stride (if (>= step 0) step 2) ; in words, scaled by each address
         last-pair (if (or contig (>= step 0)) 16 13))
+    (behind-fill)
     (label-here done)
     ;; At most seven strided stores remain. Finish pairs before the last single.
     (if contig

@@ -77,7 +77,7 @@
 (def F-NO-SUB 82)
 (def F-PART 74)        ; was v just made by str-part(s, from, m)?
 (def F-EXACT 68)       ; is v a float made directly from a small integer?
-(def F-ASKED 78)       ; may a finalizer be due? V unless code is made for a program that names none
+(def F-ASKED 96)       ; may a finalizer be due? V unless code is made for a program that names none
 (def F-GIVES 58) (def F-ONE 60)     ; v is what function BASE gives; is v one value, no list of them?
 (def F-DENSE 84)     ; a push-only dense JS array whose length equals its list count and whose slots stay inside
 ;; A number cannot be a string or list, but it can be a boxed integer.
@@ -346,7 +346,7 @@
 (rare (rows-parted)
   (let (rows (load8 (fn 1) 40) far (load8 (fn 1) 48))
     (if rows (do (store8 (fn 1) 40 0) (if (load8 PAGES-ALONE 0) 0 (do (mapped-by rows (- far (load4 (fn 1) 60)) PAGE) (mapped-by (load8 (fn 1) 16) (+ far (load4 (fn 1) 56)) PAGE)))))))
-(closed (collect want)
+(moves (collect want)
   (only-at-run)
   (rec go (i (load8 SOON-NOTED 0))
     (if i (let (p (+ SOON (- i 1)) next (- (load4 p 24) 1)) (clear-bytes p 32) (go next))))

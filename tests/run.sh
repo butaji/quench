@@ -215,6 +215,9 @@ test -s target/args-js.bodies
 printf '(use "print/%s-live.qc") (use "../tests/check-proofs.qc")\n' "$host" >target/check-proofs.qc
 build ../target/check-proofs.qc target/check-proofs
 target/check-proofs ../tests/proofs.qc
+# Each question about facts has a number of its own.
+twice=$(grep -ohE '\bF-[A-Z-]+ [0-9]+\b' qc/core/parts.qc qc/rt/heap.qc qc/lua/compiler.qc | sort -u | sed 's/.* //' | sort | uniq -d)
+[ -z "$twice" ] || { echo "two questions have the number $twice" >&2; exit 1; }
 python3 tests/test_goals.py
 python3 tests/test_improve.py
 python3 tests/test_linux_gates.py
@@ -589,6 +592,8 @@ if [ "$host" = linux ] || [ "$host" = mac ]; then
      python3 bench/operations.py target/quench "$@" --gaps target/operations.qc >target/operations.cost) &
     jobs="$jobs $!"
 fi
+# A fact that mix only believes gives another answer in one mode.
+(cd ../.. && python3 tests/answers.py >target/answers.cost) & jobs="$jobs $!"
 # No goal that was met may be lost: memory, startup and counted work of all 22 programs in all modes.
 # No algorithm of the benchmarks may take more instructions than it did, nor print anything else.
 if [ "$host" = linux ]; then
@@ -604,13 +609,26 @@ for job in $jobs; do wait "$job" || status=1; done
 # A finished program holds only what it reaches: neither the parser nor mix.
 # A finished program knows what its objects hold: closing one runtime function whose result says that made CD 3 times slower and Richards 12 times.
 # The loop and the print in front must not end what is done ahead, nor that all stands in a function: that made Richards 40 times slower.
-# Both take less than a 15th of the interpreter's time; the quickest of five runs counts.
-knows() {
-    (../quench --no-jit "$1-timed.lua" 1 "$2" | tail -1; for run in 1 2 3 4 5; do "../aot/$1-timed" 1 "$2" | tail -1; done) |
-        awk -v name="$1" 'NR == 1 { steps = $1 } NR == 2 || (NR > 2 && $1 < best) { best = $1 } END { if (best * 15 > steps) { print name " (aot): only " steps / best " times as fast as the interpreter"; exit 1 } }' >&2
+# Both take less than a 15th of what the interpreter does: counted on Linux, where other work on the machine doesn't change it, else the quickest of five runs.
+cost() {
+    if [ "$host" = linux ]; then
+        valgrind --main-stacksize=200000000 --tool=callgrind --callgrind-out-file=/dev/null "$@" 2>&1 | awk '/refs/ { gsub(",", "", $NF); print $NF }'
+    else
+        "$@" | tail -1
+    fi
 }
-knows cd 100
-knows richards 12
+knows() {
+    (cost ../quench --no-jit "$1-timed.lua" 1 "$2"; for run in 1 ${3:-}; do cost "../aot/$1-timed" 1 "$2"; done) |
+        awk -v name="$1" 'NR == 1 { steps = $1 } NR == 2 || (NR > 2 && $1 < best) { best = $1 } END { if (NR < 2 || best * 15 > steps) { print name " (aot): only " steps / best " times as fast as the interpreter"; exit 1 } }' >&2
+}
+if [ "$host" = linux ]; then
+    knows cd 20 & one=$!
+    knows richards 2
+    wait "$one"
+else
+    knows cd 100 "2 3 4 5"
+    knows richards 12 "2 3 4 5"
+fi
 [ "$host" = mac ] || [ "$(wc -c < ../aot/sieve)" -lt 120000 ] || { echo "sieve (aot): too large" >&2; exit 1; }
 for cost in ../operations.cost ../work.cost ../kept.cost; do [ ! -f $cost ] || cat $cost; done
 echo "qx $(wc -c < ../qx | tr -d " ") bytes, quench $(wc -c < ../quench | tr -d " ") bytes, 14 AWFY programs passed in all 3 modes"
