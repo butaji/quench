@@ -191,13 +191,16 @@
 (def MET-FUNCTIONS 5)       ; in JavaScript, functions that keep nothing of their own
 (def (name-place (t val) (k val)) (if (not (table? t)) 0 (let (l (layout-of t)) (if (own? l) 0 (let (p (home-place t k)) (if p p (+ 1 (place-of l k))))))))
 ;; A layout whose tables have no word for a metatable is never remembered: what a site finds there needs no look at that.
-;; Before that both words hold what no value has at 8: nought is the length of the empty text.
-(def NOTHING-MET -1)
 (def (met-there site at) (let (w (load8 site at)) (if (= w NOTHING-MET) 0 w)))
 ;; In JavaScript a function keeps what is stored on it in a table of its own. A site that has met one has this bit in what it remembers, and looks there.
 (def OF-FUNCTION 2)
 (def (owner-of (t val)) val (if (and JS (function-object? t)) (let (h (loadv t 16)) (if (= h 0) t h)) t))
-(def (met-word met) (if JS (& met (- -1 OF-FUNCTION)) met))
+;; The slots of some tables stand outside of them. What a site remembers of these has this bit, which their word doesn't: so whoever finds the same word knows that
+;; the slots stand in the table, and asks no more.
+(def OUTSIDE 4)   ; not in JavaScript: most tables have them outside there, and the word is asked
+(def (same-says-in? word) (or (not JS) (>= word 0)))
+(def (as-met w) (if (and (not JS) (< w 0)) (| w OUTSIDE) w))
+(def (met-word met) (& met (- -1 (if JS OF-FUNCTION OUTSIDE))))
 (def (met-as (t val) (o val)) (if (and JS (!= o t)) OF-FUNCTION 0))
 (def (site-layout site) (met-word (& (met-there site 8) LOW-48)))
 ;; Record the offset from the table or the outside block. Shape facts use the logical slot.
@@ -207,7 +210,7 @@
 (closed (remember-name site (t val) p as)
   (if (= (inside t) INSIDE)
     (let (w (| (layout-word t) as))
-      (store8 site 8 w) (store2 site 16 (+ p (site-prefix w))) (store1 site 21 (site-type site (layout-of t) p)))))
+      (store8 site 8 (as-met w)) (store2 site 16 (+ p (site-prefix w))) (store1 site 21 (site-type site (layout-of t) p)))))
 ;; The name of a site gave table t its own function. If the first ALIKE times it is the same table, that is one of its kind, as modules are, and gets a layout
 ;; of its own. The table of globals is one of its kind from the start. Until then word 32 holds the table and how often, and the site remembers nothing: 1 says so.
 (def ALIKE 7)
@@ -234,14 +237,20 @@
     (if (>= word 0) (int (known-as K-TABLE t))
       (= (load1 t 0) K-TABLE) (int (known-as K-SLOTS (loadv t FIRST-SLOT))) 0) 0))
 (def (site-slot base site) (+ base (<< (load2 site 16) 3)))
+(def (stands-outside? (t val) word) (and (not JS) (& word OUTSIDE) (object-word? t) (= (load8 t 8) (^ word OUTSIDE)) (= (load1 t 0) K-TABLE)))
+(def (met-base (t val) word)
+  (if JS (matched-base t word) (and (object-word? t) (= (load8 t 8) word)) (int (known-as K-TABLE t)) (stands-outside? t word) (int (known-as K-SLOTS (loadv t FIRST-SLOT))) 0))
 ;; Written out: where both ways to the slots meet, x86-64 needs an instruction more in the usual one to say where they are.
 (def (lua-index-at (t val) site) val
   (let (word (load8 site 8))
-    (if (not (and (object-word? t) (= (load8 t 8) word)))
-        (if (and JS (& word OF-FUNCTION)) (index-on-function t site (met-word word))
-          (= (facts-say F-TURN t t) -1) (do (seldom t) (from-class t site 0)) (index-behind t site))
-      (>= word 0) (slot-met t (int (known-as K-TABLE t)) site)
-      (do (seldom word) (= (load1 t 0) K-TABLE)) (slot-met t (int (known-as K-SLOTS (loadv t FIRST-SLOT))) site)
+    (if (and (object-word? t) (= (load8 t 8) word))
+        (if (same-says-in? word) (slot-met t (int (known-as K-TABLE t)) site)
+          (do (seldom word) (= (load1 t 0) K-TABLE)) (slot-met t (int (known-as K-SLOTS (loadv t FIRST-SLOT))) site)
+          (index-behind t site))
+      (and JS (& word OF-FUNCTION)) (index-on-function t site (met-word word))
+      (and (= (facts-say F-TURN t t) -1) (do (seldom t) (of-class-met? t site))) (class-slot t site)
+      (do (seldom word) (stands-outside? t word)) (slot-met t (int (known-as K-SLOTS (loadv t FIRST-SLOT))) site)
+      (= (facts-say F-TURN t t) -1) (do (seldom t) (from-class t site 0))
       (index-behind t site))))
 (closed (index-on-function (t val) site word) val
   (let (o (owner-of t) base (matched-base o word)) (if base (slot-met o base site) (index-behind t site))))
@@ -280,9 +289,10 @@
         (and (= w (load8 s 24)) (= (class-in o) (load2 s 18))) (loadv (load8 s 32) 0)
         (go (following-site s))))))
 (def (class-slot (t val) site) val (told (+ site 4) (loadv (load8 site 32) 0) t))
+(def (of-class-met? (t val) site) (and (matched-base t (load8 site 24)) (= (class-in t) (load2 site 18)) (stands?)))
 ;; MORE: whether the sites behind are asked before what learns.
 (def (from-class (t val) site more) val
-  (if (and (matched-base t (load8 site 24)) (= (class-in t) (load2 site 18)) (stands?)) (class-slot t site)
+  (if (of-class-met? t site) (class-slot t site)
       (and JS (!= (load8 site 24) NOTHING-MET) (& (load8 site 24) OF-FUNCTION) (behind-function? t site) (stands?)) (class-slot t site)
       (and JS more) (from-more t site)
     (index-learnt t site)))
@@ -293,7 +303,7 @@
   (let (c (load2 site 46)) (or (and c (= c (class-in t)) (stands?)) (bare-table? t))))
 ;; What the class has under the name of a slot that holds nothing yet is learnt too: a new object has all slots that those before it got in the end.
 (rare (nameless (t val) site) val
-  (if (and JS (= (load8 site 24) (load8 site 8)) (= (load2 site 18) (class-in t)) (stands?)) (loadv (load8 site 32) 0) (nameless-learnt t site)))
+  (if (and JS (= (as-met (load8 site 24)) (load8 site 8)) (= (load2 site 18) (class-in t)) (stands?)) (loadv (load8 site 32) 0) (nameless-learnt t site)))
 (closed (nameless-learnt (t val) site) val
   (let (k (loadv site 0) v (do (nil-met! site) (index-missed t k)))
     (do (if (and (= v 0) (more-learnt? site)) (behind-learnt t site k 0 0)) (if (and JS (!= v 0) (more-learnt? site)) (behind-learnt t site k 1 0)) v)))
@@ -353,25 +363,25 @@
     (and JS (str? t) (= (loadv site 0) (js-length))) (int-word (str-len t))
     (let (o (owner-of t) w (if (object-word? o) (| (load8 o 8) (met-as t o)) 0))
       (rec go (s site)
-        (let (v (if (= (load8 s 8) w) (loadv (site-slot (site-base o w) s) 0) (val 0)))
+        (let (v (if (= (load8 s 8) (as-met w)) (loadv (site-slot (site-base o w) s) 0) (val 0)))
           (if (!= v 0) (do (if (!= s site) (to-front site s)) v)
-            (and (= (load8 s 8) w) (= o t)) (do (if (!= s site) (to-front site s)) (nil-in-slot t site))
+            (and (= (load8 s 8) (as-met w)) (= o t)) (do (if (!= s site) (to-front site s)) (nil-in-slot t site))
             (and (= (load8 s 24) w) (= (load2 s 18) (class-in o))) (let (v (loadv (load8 s 32) 0)) (do (if (!= s site) (to-front site s)) v))
             (following-site s) (go (following-site s))
             (index-learnt-anew t site)))))))
 ;; The next site that says something of tables whose layout word is W and whose class is C, or the last there is: then it is the one to learn.
 (def (site-for w c site)
   (rec go (s site n KINDS)
-    (if (or (= (load8 s 8) w) (and (= (load8 s 24) w) (= (load2 s 18) c)) (not n)) s
+    (if (or (= (load8 s 8) (as-met w)) (and (= (load8 s 24) w) (= (load2 s 18) c)) (not n)) s
       (or (= n 1) (and (= (load8 s 8) NOTHING-MET) (= (load8 s 24) NOTHING-MET))) s
       (go (next-site s) (- n 1)))))
 (rare (index-learnt-anew (t val) site) val
   (let (o (owner-of t))
     (if (not (table? o)) (let (s (site-for (met-kind t) 0 site)) (if (and (load8 s 32) (= (load8 s 24) (met-kind t))) (loadv (load8 s 32) 0) (index-looked-up t s)))
-      (let (w (| (layout-word o) (met-as t o)) s (site-for w (class-in o) site) v (if (= (load8 s 8) w) (loadv (site-slot (site-base o w) s) 0) (val 0)))
+      (let (w (| (layout-word o) (met-as t o)) s (site-for w (class-in o) site) v (if (= (load8 s 8) (as-met w)) (loadv (site-slot (site-base o w) s) 0) (val 0)))
         (if (!= v 0) v
           (and (= (load8 s 24) w) (= (load2 s 18) (class-in o)) (load8 s 32)) (loadv (load8 s 32) 0)
-          (and (= (load8 s 8) w) (= o t)) (nil-in-slot t s)
+          (and (= (load8 s 8) (as-met w)) (= o t)) (nil-in-slot t s)
           (index-learnt-here t s))))))
 (def (note-site-fn site (v val)) val
   (do (if (function-object? v)
@@ -400,7 +410,7 @@
 (def (no-newindex? (m val))
   (or JS (= m 0) (= (meta-word m) (load8 INDEX-ONLY 0)) (not (perhaps-in? (meta-layout m) (loadv ROOTS R-NEWINDEX)))))
 (def (lua-set-at (t val) site (w val)) val
-  (let (v (at-hand w) base (matched-base t (load8 site 8)))
+  (let (v (at-hand w) base (met-base t (load8 site 8)))
     (do (if base
           (let (ty (facts-say F-SLOT-TYPE (val site) v))
             (if (fits? (if (= ty -1) (load1 site 21) ty) v)
@@ -415,7 +425,7 @@
         v)))
 ;; Where two kinds take turns, code made while the program runs knows both. S is the next site.
 (def (set-second (t val) s site (v val)) val
-  (let (base (matched-base t (load8 s 8)))
+  (let (base (met-base t (load8 s 8)))
     (if (and base (fits? (load1 s 21) v) (or (loadv (site-slot base s) 0) (no-newindex? (loadv t 24)))) (do (store8 (site-slot base s) 0 v) v) (set-learnt t site v))))
 (late (set-on-function (t val) site (v val)) val
   (let (base (matched-base (owner-of t) (met-word (load8 site 8))) ty (facts-say F-SLOT-TYPE (val site) v))
@@ -424,7 +434,7 @@
 (rare (set-learnt (t val) site (v val)) val
   (let (o (owner-of t) w (if (table? o) (| (layout-word o) (met-as t o)) 0))
     (rec go (s site n KINDS)
-      (let (known (load8 s 8) p (if (= known w) (site-slot (site-base o w) s) 0))
+      (let (known (load8 s 8) p (if (= known (as-met w)) (site-slot (site-base o w) s) 0))
         (if (and p (fits? (load1 s 21) v) (or (loadv p 0) (no-newindex? (meta-of o)))) (do (store8 p 0 v) (if (!= s site) (to-front site s)) v)
           (or p (= known NOTHING-MET) (not w) (= n 1)) (set-looked-up t s o v)
           (go (next-site s) (- n 1)))))))
