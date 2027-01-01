@@ -162,7 +162,7 @@
   (let (a (simple a0) b (if (one op) 0 (simple b0)) ka (known a) kb (or (one op) (known b)))
     (if (and ka kb (gives? op (lo a) (lo b))) (const (calc op (lo a) (lo b)) (result op))
       ;; A constant goes last. Give commutative integer expressions one key.
-      (and (or ka (and (not kb) (> a b) (< op 40))) (case op (24 26 29 30 31 32 36 40 42 45) 1 0)) (made-new op b a)
+      (and (or ka (and (not kb) (> a b))) (case op (24 26 29 30 31 32 36 40 42 45) 1 0)) (made-new op b a)
       (and (= op 36) kb (= (lo b) 0) (boxed-float? a)) (int-const 0)
       (and (= op 38) kb (= (lo b) (<< 0xfff9 48)) (float-bits? a)) (int-const 1)
       (made-new op (if (and (= op 36) kb (= (lo b) 0)) (tested a) a) b))))
