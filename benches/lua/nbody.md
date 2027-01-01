@@ -33,6 +33,7 @@ System: linux-x86_64. A goal that is met has a +.
 | Mode | Difference | State |
 | --- | --- | --- |
 | no-jit | Two floats were asked for by two comparisons with a constant in memory. Now the float unit answers for both: what is no float gives no number, and so does the result. The copies of the rest that fused steps held for seldom ways are gone (quench 36 KB smaller), which made the room | done: 3 to 4 % fewer instructions, 3 to 5 % faster |
+| no-jit | A field read in front of arithmetic was asked for nil by itself, and the ways that find nothing held registers all through the step. Nil is no fraction either, so the one question at the end of the arithmetic answers for it too, and the other ways stand apart (`run-chain`, `found-out`) | done: `o.k = o.k - a * p.l * b` 60 to 49 instructions, 204.2M to 185.7M, 197.2 to 184.0 ms |
 | aot, default | Two floats are worked out at once | closed, default 23.8 to 19.5 ms |
 | default | Tags of floats in memory: a C loop over the same tagged floats takes 13.1 ms, over plain ones 10.0, ours 14.0 to 14.4 | at its bound, the start is what is left |
 | default | Loops are walked twice while they are compiled. Walked once, NBody gains 3 %, and three other programs lose 2 to 5 % | tried and dropped |

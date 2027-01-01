@@ -148,11 +148,13 @@
 ;; the frame goes) waits for nothing. That it is a function that is walked was asked when it was noted. A collection moves objects and ends it (rt/heap.qc).
 ;; These give what register D held before: nothing is written. Asked of the operation, not of the values: a compare at run time is guessed wrong as often as a branch.
 (def (has-forms? op) (u< (- op lua-add) (- (+ lua-bnot 1) lua-add)))
-;; The operation that does what OP does where nothing has to be found out, and gives nil elsewhere. A long step goes on only then: what it asked of the object
+;; The operation that does what OP does where nothing has to be found out, and gives 1 where its value stands at `usual-place`, else 0. A long step goes on only then: what it asked of the object
 ;; holds to its end.
 (def (usual-of op) (if (= op lua-index-at) index-usual 0))
-(def (index-usual (t val) site) val
-  (let (word (load8 site 8)) (if (and (object-word? t) (= (load8 t 8) word) (same-says-in? word)) (loadv (site-slot (int t) site) 0) (val 0))))
+(def (index-usual (t val) site)
+  (let (word (load8 site 8)) (and (object-word? t) (= (load8 t 8) word) (same-says-in? word))))
+(def (usual-place (t val) site) (site-slot (int t) site))
+(rare (found-again (pc place) at (f place)) val (op-at pc lua-index-at (reg-of at (row-a pc)) (val (row-at f (pool-place (- pc ROW)))) (val 0)))
 (def (chains? op) (case op (lua-add lua-sub lua-mul lua-div) 1 0))
 (def (chain-starts? op (x val) (y val)) (and (chains? op) (not (int? x))))
 (def (in-chain op (x num) (y num)) num (case op lua-add (f+ x y) lua-sub (f- x y) lua-mul (f* x y) (f/ x y)))
