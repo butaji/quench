@@ -281,7 +281,7 @@
   (>= (| x (<< 1 63)) 0))
 (def (main n)
   (case n
-    (zero-not-negative min-not-less) 3
+    (zero-not-negative min-not-less) 4
     (put-hi put-lo set-second set-first set-off set-off0 wrap-hi wrap-lo pure-mix pure-wrap reads-scratch) -2
     (call-room-disjoint call-arg-disjoint call-arg-offset-disjoint call-wrap-disjoint) 6
     (pure-call-cse pure-wrap-cse) 5
