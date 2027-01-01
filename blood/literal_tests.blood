@@ -102,12 +102,12 @@ test "static stores preserve calls, arithmetic and assignment results in both fr
 
 test "a consumed text value or an alternate entry cannot prove a store key" {
     let ops: Vec<Op> = [Op.Push(.Text(1)),Op.Push(.Num(2)),Op.Calc(.Add),Op.Set]
-    let joins = Vec.filled<bool>(ops.len(),false)
+    let joins = Vec.filled<Entry>(ops.len(),.Interior)
     assert store_key(ops,3,joins) is .None
     ops[1] = .Push(.Text(1))
     ops[2] = .Load(Slot { depth: 0,index: 0 })
     assert store_key(ops,3,joins) == .Some(1)
-    joins[3] = true
+    joins[3] = .Barrier
     assert store_key(ops,3,joins) is .None
 }
 

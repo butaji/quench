@@ -119,17 +119,14 @@ fn arithmetic_path(left: V,right: V,alias: bool,guard: ArithmeticGuard,result: R
 // A block-local query over the already reduced prefix. Only literal
 // assignments and effect-free reads may separate a fact from its use.
 // Bound the search even for programs with thousands of distinct locals.
-fn local_integer(code: Vec<Op>,floor: u64,at: u64,arg: Op) -> Option<i64> {
-    if arg is .Push(.Num(n)) { return .Some(n) }
-    let .Load(s) = arg else { return .None }
-    if s.depth != 0 { return .None }
-    let wanted = s.index
+fn origin(code: Vec<Op>,floor: u64,at: u64,index: u64) -> Evidence {
+    let wanted = index
     let i = at
     while i > floor && at-i < 2*WINDOW {
         i -= 1
         if code[i] is .Push(_) | .Load(_) { continue }
-        let .Store(dest) = code[i] else { return .None }
-        if dest.depth != 0 || i <= floor { return .None }
+        let .Store(dest) = code[i] else { return .Blocked }
+        if dest.depth != 0 || i <= floor { return .Blocked }
         i -= 1
         // Rewind a copy to the source's value at the copy site, never
         // its current value. Every step consumes at least one instruction.
@@ -137,21 +134,21 @@ fn local_integer(code: Vec<Op>,floor: u64,at: u64,arg: Op) -> Option<i64> {
             if dest.index == wanted { wanted = src.index }
         } else if code[i] is .Push(v) {
             if dest.index == wanted {
-                if v is .Num(n) { return .Some(n) }
-                return .None
+                if v is .Num(_) { return .Known(v) }
+                return .Blocked
             }
-        } else { return .None }
+        } else { return .Blocked }
     }
-    .None
+    if i == floor { .Read(wanted) } else { .Blocked }
 }
 
 // Each discharged expression becomes one new producer, immediately
 // available to its parent or a later assignment. No repeated whole pass.
-fn Program.refine(mut p: Program,block: u64,end: u64,op: Binary) -> bool {
-    if end < block+2 || op == .Cat { return false }
+fn Program.refine(mut p: Program,flow: Flow,end: u64,op: Binary) -> bool {
+    if end < flow.start+2 || op == .Cat { return false }
     let start = end-2
-    let left = local_integer(p.code,block,start,p.code[start])
-    let right = local_integer(p.code,block,start,p.code[start+1])
+    let left = flow.integer(p.code,start,p.code[start])
+    let right = flow.integer(p.code,start,p.code[start+1])
     if left is .Some(a) && right is .Some(b) {
         let .Ok(v) = try calculate(mut p.strings,p.js,op,.Num(a),.Num(b)) else { return false }
         p.code[start] = .Push(v)
@@ -165,4 +162,34 @@ fn Program.refine(mut p: Program,block: u64,end: u64,op: Binary) -> bool {
     if p.js && !admits(js_guard(op).left,n) { return false }
     p.code[site] = .Push(.Num(n))
     false
+}
+
+// The last two completed blocks suffice for a local diamond. Keep
+// compacted offsets, since the prefix has already been specialized.
+struct Flow {
+    left: u64 = 0, right: u64 = 0, start: u64 = 0, merge: bool = false
+}
+
+fn Flow.enter(mut f: Flow,code: Vec<Op>,entry: Entry,read: u64,write: u64) {
+    f.left = f.right
+    f.right = f.start
+    f.start = write
+    // Jump operands remain in original coordinates until relocation.
+    f.merge = entry == .Forward && f.right > f.left && code[f.right-1] is .Jump(to) && to == read
+}
+
+// Meet at the demanded local only. Rewind copies in the current block
+// before querying either predecessor, and never follow a loop edge.
+fn Flow.integer(f: Flow,code: Vec<Op>,at: u64,arg: Op) -> Option<i64> {
+    if arg is .Push(.Num(n)) { return .Some(n) }
+    let .Load(s) = arg else { return .None }
+    if s.depth != 0 { return .None }
+    let source = origin(code,f.start,at,s.index)
+    if source is .Known(.Num(n)) { return .Some(n) }
+    if !f.merge { return .None }
+    let .Read(slot) = source else { return .None }
+    let a = origin(code,f.left,f.right-1,slot)
+    let .Known(.Num(n)) = a else { return .None }
+    if origin(code,f.right,f.start,slot) == a { return .Some(n) }
+    .None
 }

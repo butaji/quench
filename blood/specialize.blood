@@ -174,8 +174,8 @@ fn Residual.scalar(mut r: Residual,p: ArithmeticPlan,i: u64) {
     r.source.push(".Fallback => m.binary(mut p,${d.operation},$a,b$i)? }\n")
 }
 
-fn straight(starts: Vec<bool>,i: u64,width: u64) -> bool {
-    for j in 1..width { if starts[i+j] { return false } }
+fn straight(starts: Vec<Entry>,i: u64,width: u64) -> bool {
+    for j in 1..width { if starts[i+j] != .Interior { return false } }
     true
 }
 

@@ -59,3 +59,44 @@ test "GPC leaves an effectful read ordered and a dynamic Lua product dispatchabl
         for planned in [false,true] { assert evaluate(src,false,planned,planned)? == "14\n7\n" }
     }
 }
+
+test "GPC meets agreeing forward arms and rewinds a post-join copy" {
+    provide { Native, std.Unsafe } {
+        for js in [false,true] {
+            let src = if js { "function f(x){var a;if(x){a=3+3;}else{a=6;}var b=a;a=9;return b*7;}print(f(false));print(f(true));" }
+                      else { "local function f(x) local a if x then a=3+3 else a=6 end local b=a a=9 return b*7 end print(f(false)) print(f(true))" }
+            let p = compile(src.clone(),js)?
+            assert contains_answer(p)
+            assert !explain(p).contains("Binary.Mul")
+            for mode in [false,true] { assert evaluate(src,js,mode,mode)? == "42\n42\n" }
+        }
+    }
+}
+
+test "GPC retains the dynamic operation for disagreement or an effect after assignment" {
+    provide { Native, std.Unsafe } {
+        for js in [false,true] {
+            let src = if js { "function f(x){var a;function g(){a=8;}if(x){a=6;g();}else{a=6;}return a*7;}function h(x){var a;if(x){a=3;}else{a=6;}return a*7;}print(f(false));print(f(true));print(h(true));" }
+                      else { "local function f(x) local a local function g() a=8 end if x then a=6 g() else a=6 end return a*7 end local function h(x) local a if x then a=3 else a=6 end return a*7 end print(f(false)) print(f(true)) print(h(true))" }
+            let p = compile(src.clone(),js)?
+            assert !contains_answer(p)
+            for mode in [false,true] { assert evaluate(src,js,mode,mode)? == "42\n56\n21\n" }
+        }
+    }
+}
+
+test "GPC invalidates forward join proofs on additional incoming edges" {
+    let p = compile("return 1",false)?
+    p.code = [.Jump(4),.Push(.Nil),.Jump(5),.Push(.Nil),.Push(.Nil),.Ret]
+    assert boundaries(p)[4] == .Forward
+    p.code[2] = .Jump(4)
+    assert boundaries(p)[4] == .Barrier
+    p.code[2] = .Jump(5)
+    p.code[5] = .Jump(4)
+    assert boundaries(p)[4] == .Barrier
+}
+
+fn contains_answer(p: Program) -> bool {
+    for op in p.code { if op is .Push(.Num(42)) { return true } }
+    false
+}

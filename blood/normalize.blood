@@ -2,8 +2,8 @@ namespace quench
 
 // A single consumer binds the destination. Each match also proves
 // the number of instructions it covers without an interior entry.
-fn destination(code: Vec<Op>,i: u64,joins: Vec<bool>) -> Option<(Op,u64)> {
-    if i+1 >= code.len() || joins[i+1] { return .None }
+fn destination(code: Vec<Op>,i: u64,joins: Vec<Entry>) -> Option<(Op,u64)> {
+    if i+1 >= code.len() || joins[i+1] != .Interior { return .None }
     let target = sink(code[i+1])
     match code[i] {
         .Call(n,.Stack) if target is .Ignore | .Local(_) => .Some((.Call(n,target),2)),
@@ -11,12 +11,12 @@ fn destination(code: Vec<Op>,i: u64,joins: Vec<bool>) -> Option<(Op,u64)> {
         .Put(k,.Value) if target is .Ignore => .Some((.Put(k,.Neither),2)),
         .Load(s) => {
             if target is .Branch(to) { return .Some((.Test(s,false,to),2)) }
-            if i+2 >= code.len() || joins[i+2] { return .None }
+            if i+2 >= code.len() || joins[i+2] != .Interior { return .None }
             if code[i+1] is .Not && code[i+2] is .Unless(to) { return .Some((.Test(s,true,to),3)) }
             let .Push(.Text(key)) = code[i+1] else { return .None }
             if code[i+2] is .Method { return .Some((.Bound(s,key),3)) }
             if !(code[i+2] is .Get) { return .None }
-            if i+3 < code.len() && !joins[i+3] && sink(code[i+3]) is .Local(dest) {
+            if i+3 < code.len() && joins[i+3] == .Interior && sink(code[i+3]) is .Local(dest) {
                 return .Some((.ReadInto(s,key,dest),4))
             }
             .Some((.Named(s,key),3))
@@ -25,25 +25,25 @@ fn destination(code: Vec<Op>,i: u64,joins: Vec<bool>) -> Option<(Op,u64)> {
     }
 }
 
-fn rewrite(code: Vec<Op>,i: u64,joins: Vec<bool>) -> u64 {
+fn rewrite(code: Vec<Op>,i: u64,joins: Vec<Entry>) -> u64 {
     if i+3 > code.len() || !(code[i] is .Dup) { return 0 }
     if code[i+1] is .Store(_) | .Publish(_) && code[i+2] is .Drop {
-        if !joins[i+1] && !joins[i+2] { return 3 }
+        if joins[i+1] == .Interior && joins[i+2] == .Interior { return 3 }
     }
     if i+5 > code.len() || !(code[i+1] is .Push(_)) { return 0 }
     if !(code[i+2] is .Calc(_)) || !(code[i+3] is .Store(_) | .Publish(_)) { return 0 }
     if !(code[i+4] is .Drop) { return 0 }
-    for k in 1..5 { if joins[i+k] { return 0 } }
+    for k in 1..5 { if joins[i+k] != .Interior { return 0 } }
     5
 }
 
 // Walk back from the store through exactly one value expression. A join
 // or unknown stack effect ends the proof. Scans stop at other stores,
 // so even long argument lists with many literal strings cost linear work.
-fn store_key(code: Vec<Op>,site: u64,joins: Vec<bool>) -> Option<u64> {
+fn store_key(code: Vec<Op>,site: u64,joins: Vec<Entry>) -> Option<u64> {
     let need: u64 = 1
     let i = site
-    while i > 0 && !joins[i] {
+    while i > 0 && joins[i] == .Interior {
         i -= 1
         if need == 0 {
             if code[i] is .Push(.Text(_)) { return .Some(i) }
@@ -59,9 +59,9 @@ fn store_key(code: Vec<Op>,site: u64,joins: Vec<bool>) -> Option<u64> {
     .None
 }
 
-fn Program.property_key(mut p: Program,read: u64,mut write: u64,joins: Vec<bool>,site: u64) -> u64 {
+fn Program.property_key(mut p: Program,read: u64,mut write: u64,joins: Vec<Entry>,site: u64) -> u64 {
     let .Push(.Text(key)) = p.code[read] else { return 0 }
-    if read+1 >= p.code.len() || joins[read+1] { return 0 }
+    if read+1 >= p.code.len() || joins[read+1] != .Interior { return 0 }
     let next = p.code[read+1]
     if next is .Get | .Method {
         p.code[write] = .Field(key,next is .Method)
@@ -69,7 +69,7 @@ fn Program.property_key(mut p: Program,read: u64,mut write: u64,joins: Vec<bool>
     }
     if site == 0 { return 0 }
     let keep = if p.code[site] is .SetKeep { Keep.Value }
-               else if write > 0 && !joins[read] && p.code[write-1] is .Dup {
+               else if write > 0 && joins[read] == .Interior && p.code[write-1] is .Dup {
                    write -= 1
                    Keep.Receiver
                } else { Keep.Neither }
@@ -108,15 +108,15 @@ fn Program.normalize(mut p: Program) {
     for i in 0..p.bodies.len() { p.bodies[i].start = at[p.bodies[i].start] }
 }
 
-fn Program.compact(mut p: Program,joins: Vec<bool>,mut at: Vec<u64>) -> u64 {
+fn Program.compact(mut p: Program,joins: Vec<Entry>,mut at: Vec<u64>) -> u64 {
     let read: u64 = 0
     let write: u64 = 0
-    let block: u64 = 0
+    let flow = Flow {}
     while read < p.code.len() {
-        if joins[read] { block = write }
+        if joins[read] != .Interior { flow.enter(p.code,joins[read],read,write) }
         let site = at[read]
         at[read] = write
-        if p.code[read] is .Calc(op) && p.refine(block,write,op) {
+        if p.code[read] is .Calc(op) && p.refine(flow,write,op) {
             write -= 1
             read += 1
             continue
@@ -146,15 +146,26 @@ fn Program.compact(mut p: Program,joins: Vec<bool>,mut at: Vec<u64>) -> u64 {
     write
 }
 
-fn boundaries(p: Program) -> Vec<bool> {
-    let starts = Vec.filled<bool>(p.code.len()+1,false)
-    for b in p.bodies { starts[b.start] = true }
+// Forward means exactly one explicit forward jump plus fallthrough.
+// A second incoming edge or a body entry destroys that proof.
+@derive(Copy,Eq,Show)
+enum Entry { Interior, Forward, Barrier }
+
+fn boundaries(p: Program) -> Vec<Entry> {
+    let starts = Vec.filled<Entry>(p.code.len()+1,.Interior)
+    for b in p.bodies { starts[b.start] = .Barrier }
     for i in 0..p.code.len() {
         match p.code[i] {
-            .Test(_,_,to) | .Escape(to,_) | .Jump(to) | .Unless(to) | .Short(_,to) => { starts[to] = true; starts[i+1] = true },
-            .Finally(clean,end) => { starts[i+1] = true; starts[clean] = true; starts[end] = true },
-            .Protect(_,to) | .Attempt(to) => { starts[to] = true; starts[i+1] = true },
-            .Ret | .Tail(_) | .ReturnMany(_) | .EndTry => { starts[i+1] = true },
+            .Jump(to) => {
+                starts[i+1] = .Barrier
+                starts[to] = if to > i && starts[to] == .Interior { Entry.Forward } else { Entry.Barrier }
+            },
+            .Test(_,_,to) | .Escape(to,_) | .Unless(to) | .Short(_,to) | .Protect(_,to) | .Attempt(to) => {
+                starts[to] = .Barrier
+                starts[i+1] = .Barrier
+            },
+            .Finally(clean,end) => { starts[i+1] = .Barrier; starts[clean] = .Barrier; starts[end] = .Barrier },
+            .Ret | .Tail(_) | .ReturnMany(_) | .EndTry => { starts[i+1] = .Barrier },
             _ => {}
         }
     }

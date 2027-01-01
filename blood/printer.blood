@@ -51,11 +51,11 @@ fn residual(op: Op, next: u64) -> str {
 // in an arm and materialize the pending stack at each synthetic join.
 const BLOCK_LIMIT: u64 = 128
 
-fn blocks(p: Program) -> Vec<bool> {
+fn blocks(p: Program) -> Vec<Entry> {
     let starts = boundaries(p)
     let head: u64 = 0
     for i in 0..p.code.len() {
-        if starts[i] || i-head == BLOCK_LIMIT { starts[i] = true; head = i }
+        if starts[i] != .Interior || i-head == BLOCK_LIMIT { starts[i] = .Barrier; head = i }
     }
     starts
 }
@@ -69,7 +69,7 @@ fn dispatcher_entry(mut source: str,entry: u64,body: u64) {
 
 // Function literals are inline regions skipped by their enclosing body.
 // Give Blood one function per guest body so unrelated branches never meet.
-fn print_body(p: Program,b: Body,starts: Vec<bool>,functions: Vec<bool>,mut dispatch: str) -> str {
+fn print_body(p: Program,b: Body,starts: Vec<Entry>,functions: Vec<bool>,mut dispatch: str) -> str {
     let start = b.start
     let end = p.code.len()
     if start > 0 && p.code[start-1] is .Jump(stop) { end = stop }
@@ -82,16 +82,16 @@ fn print_body(p: Program,b: Body,starts: Vec<bool>,functions: Vec<bool>,mut disp
     dispatcher_entry(mut dispatch,start,start)
     let i = start
     while i < end {
-        if starts[i] {
+        if starts[i] != .Interior {
             if r.source.len() >= SECTION_BYTES { sections.cut(mut r,i) }
             r.source.push("$i => {\n")
         }
         let plan: Option<Plan> = if p.code[i] is .Planned(id) { .Some(p.traces[id].plan) } else { .None }
-        if starts[i] && plan is .Some(.Indexed(s)) { r.sweep_guard(s,p) }
+        if starts[i] != .Interior && plan is .Some(.Indexed(s)) { r.sweep_guard(s,p) }
         let op = p.original(i)
         if op is .Protect(_,_) | .Attempt(_) | .Finally(_,_) { dispatcher_entry(mut dispatch,i+1,start) }
         if op is .Finally(clean,_) { dispatcher_entry(mut dispatch,clean,start) }
-        if plan is .Some(.Initial(initial,target)) && !starts[i+1] {
+        if plan is .Some(.Initial(initial,target)) && starts[i+1] == .Interior {
             let first = evidence_source(initial,"")
             r.source.push("let v$i = $first\n")
             r.deliver(target,i,i+2)
@@ -102,7 +102,7 @@ fn print_body(p: Program,b: Body,starts: Vec<bool>,functions: Vec<bool>,mut disp
             i += target.width(expr)-1
             op = p.code[i]
         } else { r.lower(op,i) }
-        if starts[i+1] {
+        if starts[i+1] != .Interior {
             r.flush()
             match op {
                 .Ret | .Tail(_) | .ReturnMany(_) | .Escape(_,_) | .EndTry | .Protect(_,_) | .Finally(_,_) | .Attempt(_) | .Jump(_) | .Test(_,_,_) | .Unless(_) | .Short(_,_) => {},
