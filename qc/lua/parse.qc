@@ -54,7 +54,7 @@
     (emit O-CONST d n (>> n 16)) d))
 (rare (constant d (v val)) (pool-put d (lasting v) (if (str? v) SITE-WORDS 1)))
 (def (pool-slot r) (nth (g F-POOL) (pool-place r)))
-(def (plain-constant n) (pool-put (reg) (val n) 1))
+(rare (plain-constant n) (pool-put (reg) (val n) 1))
 
 ;; EXPRESSIONS. What was just read is described, not yet fetched, so that it can also be assigned to, tested or called:
 (room E 24)

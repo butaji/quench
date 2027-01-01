@@ -2084,7 +2084,7 @@
 (def NEVER -2)             ; no way leads behind that row
 (room RESULT-WHAT 8)
 (def (argument-register t i n) (row-arg (source t i) n))
-(def (argument t i n) (value-of t (argument-register t i n)))
+(rare (argument t i n) (value-of t (argument-register t i n)))
 ;; Use the callee's existing facts. For raw rows mark all reads once in the argument slots.
 (def (asked-for r p) (if (< r (load8 p 0)) (store8 (nth p r) 8 1)))
 (def (arguments-read f p n)
