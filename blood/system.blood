@@ -23,7 +23,7 @@ fn Cases.add(mut c: Cases,key: str,move leaf: str) {
     c.leaves.push(move leaf)
 }
 
-fn Cases.emit(c: Cases,mut a: Staging,compiler: u64,subject: str,otherwise: str) -> str {
+fn Cases.emit(c: Cases,mut a: Staging,compiler: Compiler,subject: str,otherwise: str) -> str {
     let table = a.answer(-1)
     let n = c.keys.len()
     while n > 0 {
@@ -31,7 +31,7 @@ fn Cases.emit(c: Cases,mut a: Staging,compiler: u64,subject: str,otherwise: str)
         let result = a.answer(n.to_i64())
         table = a.add(.Case(.Symbol(n)),result,table)
     }
-    let ip = a.bind(compiler,table)
+    let ip = a.residualize(compiler,table).term
     let out = "match $subject {\n"
     while a.terms[ip].form is .Case(.Symbol(k)) {
         let leaf = a.terms[ip].left
@@ -54,7 +54,7 @@ fn action(op: Infix) -> str {
 
 fn syntax_source() -> str {
     let a = Staging {}
-    let interpreter = a.classifier()
+    let interpreter = Interpreter { term: a.classifier() }
     let compiler = a.compiler_for(interpreter)
     let words = Cases {}
     let pairs = Cases {}

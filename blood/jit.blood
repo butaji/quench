@@ -73,6 +73,9 @@ fn VM.trace(mut m: VM,mut p: Program,frame: u64,ip: u64,trace: Trace) -> Option<
         let .Indexed(s) = trace.plan else { return .None }
         return m.sweep(frame,s)
     }
+    if expr is .Static(n,_) {
+        return .Some(m.deliver(frame,target,.Num(n),ip+target.width(expr)))
+    }
     let d = expr.definition()
     let left = m.operand(frame,d.gap.left,.Nil)?
     let right = m.operand(frame,d.gap.right,left)?

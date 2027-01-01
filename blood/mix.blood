@@ -60,10 +60,10 @@ fn exact_js(op: Binary,x: i64,y: i64) -> bool {
 }
 
 @derive(Copy,Show)
-enum Expression { Scalar(ArithmeticPlan), Primitive(Definition) }
+enum Expression { Static(i64,Definition), Scalar(ArithmeticPlan), Primitive(Definition) }
 
 fn Expression.definition(expr: Expression) -> Definition {
-    match expr { .Scalar(p) => p.definition, .Primitive(d) => d }
+    match expr { .Static(_,d) => d, .Scalar(p) => p.definition, .Primitive(d) => d }
 }
 
 @derive(Copy,Show)
@@ -142,6 +142,9 @@ fn Specializer.plan(mut c: Specializer,p: Program,i: u64) -> Decision {
     }
     let arithmetic = d.specialize(p.js)
     if arithmetic.result == .Fallback { return .Missing(.Domain,d) }
+    if arithmetic.result is .Constant(n) && d.gap.left is .Known(_) && d.gap.right is .Known(_) {
+        return .Ready(.Value(.Static(n,d),target))
+    }
     .Ready(.Value(.Scalar(arithmetic),target))
 }
 

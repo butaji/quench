@@ -1,0 +1,33 @@
+namespace quench
+
+test "the residual type checker rejects phase errors and malformed trees" {
+    let a = Staging {}
+    let frame = a.add(.Early)
+    let addr = a.add(.Operand(.Read(0)))
+    let quoted = a.add(.Quote,addr)
+    let read = a.add(.Resolve,quoted,frame)
+    assert a.judge(read) == .Value(.Read(0))
+    let wrong = a.add(.Resolve,addr,frame)
+    assert a.judge(wrong) == .Reject
+    let wrong_frame = a.add(.Resolve,quoted,read)
+    assert a.judge(wrong_frame) == .Reject
+    let args = a.add(.Pair,read,read)
+    let invalid = a.add(.Compute,quoted,args)
+    assert a.lower(invalid).is_none()
+    let cycle = a.add(.Pair,0,10000)
+    assert a.judge(cycle) == .Reject
+}
+
+test "static proofs erase arithmetic dispatch from both frontend residuals" {
+    provide { Native, std.Unsafe } {
+        for js in [false,true] {
+            let src = if js { "print(6*7);" } else { "print(6*7)" }
+            let p = compile(src.clone(),js)?
+            let body = print_run(p)
+            assert body.contains("V.Num(42)")
+            assert !body.contains("arithmetic_path(") && !body.contains("m.binary(")
+            assert evaluate(src,js,true)? == "42\n"
+            assert evaluate(src,js,false,false)? == "42\n"
+        }
+    }
+}

@@ -150,30 +150,15 @@ fn Staging.bind(mut a: Staging,root: u64,early: u64,late: u64 = 0) -> u64 {
     index
 }
 
-struct Specializer { arena: Staging, compiler: u64 }
+struct Specializer { arena: Staging, compiler: Compiler }
 
 fn specializer() -> Specializer {
     // The fixed generator and interpreter share one arena. Each bound
     // expression reuses its tail after the residual has been lowered.
     let a = Staging { terms: Vec.with_capacity<Term>(256) }
-    let interpreter = a.interpreter()
+    let interpreter = Interpreter { term: a.interpreter() }
     let compiler = a.compiler_for(interpreter)
     Specializer { arena: move a,compiler }
-}
-
-// Erase static quotations into the backend's typed, fixed-width window.
-fn Staging.operand(a: Staging,i: u64) -> Evidence {
-    let e = a.terms[i]
-    let .Operand(v) = a.terms[a.terms[e.left].left].form else { assert false; return .Blocked }
-    v
-}
-
-fn Staging.lower(a: Staging,i: u64) -> Option<Definition> {
-    let body = a.terms[i]
-    let .Operator(operation) = a.terms[a.terms[body.left].left].form else { return .None }
-    let args = a.terms[body.right]
-    let gap = goal_gap(a.operand(args.left),a.operand(args.right))
-    .Some(Definition { operation,gap })
 }
 
 fn Specializer.definition(mut t: Specializer,code: Vec<Op>,i: u64) -> Option<Definition> {
@@ -194,14 +179,47 @@ fn Specializer.definition(mut t: Specializer,code: Vec<Op>,i: u64) -> Option<Def
     let l = t.arena.add(.Operand(x))
     let r = t.arena.add(.Operand(y))
     let source = t.arena.add(.Operator(op),l,r)
-    let residual = t.arena.bind(t.compiler,source)
-    let d = t.arena.lower(residual)
+    let residual = t.arena.residualize(t.compiler,source)
+    let d = t.arena.lower(residual.term)
     t.arena.terms.truncate(mark)
     d
 }
 
-fn Staging.compiler_for(mut a: Staging,interpreter: u64) -> u64 {
+fn Staging.compiler_for(mut a: Staging,interpreter: Interpreter) -> Compiler {
+    let generator = a.third()
+    a.generate(generator,interpreter)
+}
+
+// Only the object language has a common tree representation. At the Blood
+// boundary each projection consumes and produces a distinct kind of code.
+@derive(Copy)
+struct Interpreter { term: u64 }
+@derive(Copy)
+struct Compiler { term: u64 }
+@derive(Copy)
+struct Generator { term: u64 }
+@derive(Copy)
+struct ResidualCode { term: u64 }
+
+fn Staging.first(mut a: Staging,language: Interpreter,program: u64) -> ResidualCode {
     let mix = a.specializer()
-    let generator = a.bind(mix,mix,mix)
-    a.bind(generator,interpreter)
+    ResidualCode { term: a.bind(mix,language.term,program) }
+}
+
+fn Staging.second(mut a: Staging,language: Interpreter) -> Compiler {
+    let mix = a.specializer()
+    Compiler { term: a.bind(mix,mix,language.term) }
+}
+
+fn Staging.third(mut a: Staging) -> Generator {
+    let mix = a.specializer()
+    Generator { term: a.bind(mix,mix,mix) }
+}
+
+fn Staging.generate(mut a: Staging,generator: Generator,language: Interpreter) -> Compiler {
+    Compiler { term: a.bind(generator.term,language.term) }
+}
+
+fn Staging.residualize(mut a: Staging,compiler: Compiler,program: u64) -> ResidualCode {
+    ResidualCode { term: a.bind(compiler.term,program) }
 }

@@ -1,0 +1,60 @@
+namespace quench
+
+// The fixed-width backend accepts only this fragment of Form. Quote binds
+// syntax now, Early denotes the future frame. A value may depend on the
+// frame, but the operator and the addresses of its inputs must be static.
+@derive(Copy, Eq, Show)
+enum Judgment {
+    Reject, Frame, Address(Evidence), Operator(Binary),
+    Value(Evidence), Arguments(Gap), Expression(Definition)
+}
+
+fn infer(form: Form,x: Judgment,y: Judgment) -> Judgment {
+    if form == .Resolve && x is .Address(e) && y == .Frame { return .Value(e) }
+    if form == .Pair && x is .Value(a) && y is .Value(b) { return .Arguments(goal_gap(a,b)) }
+    if form == .Compute && x is .Operator(operation) && y is .Arguments(gap) {
+        return .Expression(Definition { operation,gap })
+    }
+    .Reject
+}
+
+fn Staging.judge(a: Staging,i: u64,depth: u64 = 4) -> Judgment {
+    if i >= a.terms.len() || depth == 0 { return .Reject }
+    let t = a.terms[i]
+    match t.form {
+        .Early => .Frame,
+        .Quote if t.left < i => match a.terms[t.left].form {
+            .Operand(e) if e != .SameAsLeft => .Address(e),
+            .Operator(op) => .Operator(op),
+            _ => .Reject
+        },
+        .Compute | .Pair | .Resolve if t.left < i && t.right < i =>
+            infer(t.form,a.judge(t.left,depth-1),a.judge(t.right,depth-1)),
+        _ => .Reject
+    }
+}
+
+fn Staging.lower(a: Staging,i: u64) -> Option<Definition> {
+    if a.judge(i) is .Expression(d) { return .Some(d) }
+    .None
+}
+
+// Equalities refine the integer domain only after representation and
+// language-specific range obligations have been discharged.
+@derive(Copy, Eq, Show)
+enum Fact { Left(i64), Right(i64), Equal }
+
+fn Gap.proves(g: Gap,f: Fact) -> bool {
+    match f {
+        .Left(n) => g.left == .Known(.Num(n)),
+        .Right(n) => g.right == .Known(.Num(n)),
+        .Equal => g.right == .SameAsLeft
+    }
+}
+
+const IDENTITIES: [(Binary,Fact,Reduction); 8] = [
+    (.Sub,.Equal,.Constant(0)),
+    (.Add,.Right(0),.Left), (.Sub,.Right(0),.Left), (.Add,.Left(0),.Right),
+    (.Mul,.Left(0),.Constant(0)), (.Mul,.Right(0),.Constant(0)),
+    (.Mul,.Left(1),.Right), (.Mul,.Right(1),.Left)
+]

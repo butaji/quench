@@ -121,9 +121,10 @@ fn Residual.operands(mut r: Residual,d: Definition,i: u64) {
 }
 
 fn Residual.expression(mut r: Residual,expr: Expression,i: u64,target: Sink) {
-    r.operands(expr.definition(),i)
+    if !(expr is .Static(_,_)) { r.operands(expr.definition(),i) }
     r.flush()
     match expr {
+        .Static(n,_) => r.source.push("let v$i = V.Num($n)\n"),
         .Primitive(d) => r.source.push("let v$i = m.binary(mut p,${d.operation},a$i,b$i)?\n"),
         .Scalar(p) => r.scalar(p,i)
     }

@@ -43,7 +43,7 @@ fn Staging.same_code(a: Staging,x: u64,y: u64) -> bool {
 
 test "staging Jones identity on nested typed arithmetic residuals" {
     let t = specializer()
-    let compiler = t.compiler
+    let compiler = t.compiler.term
     let a = move t.arena
     a.vm.frames.push(Frame { parent: 0,locals: [.Num(6),.Num(3)] })
     let interpreter = a.interpreter()

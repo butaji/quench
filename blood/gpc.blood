@@ -83,15 +83,10 @@ fn Definition.reduce(d: Definition) -> Reduction {
         let .Ok(.Num(n)) = try calculate(mut pool,false,d.operation,.Num(x),.Num(y)) else { return .Fallback }
         return .Constant(n)
     }
-    match d.operation {
-        .Sub if b == .SameAsLeft => .Constant(0),
-        .Add | .Sub if b == .Known(.Num(0)) => .Left,
-        .Add if a == .Known(.Num(0)) => .Right,
-        .Mul if a == .Known(.Num(0)) || b == .Known(.Num(0)) => .Constant(0),
-        .Mul if a == .Known(.Num(1)) => .Right,
-        .Mul if b == .Known(.Num(1)) => .Left,
-        _ => .Apply
+    for rule in IDENTITIES {
+        if rule.0 == d.operation && d.gap.proves(rule.1) { return rule.2 }
     }
+    .Apply
 }
 
 fn Definition.specialize(d: Definition,js: bool) -> ArithmeticPlan {
