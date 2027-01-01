@@ -1105,7 +1105,8 @@
             O-END (go (+ i 1) (- depth 1) (& bits (load8 top 0)))
             lua-set-index (go (+ i 1) depth (| bits (if (= (many-in (load8 at 24)) 1) (set-bit (load8 x 0) (load8 at 24) (>> (load8 at 32) 16)) 0)))
             lua-index (do (store8 x 8 (>> (load8 at 32) 16)) (store8 x 16 bits) (each-of (load8 at 24) missed-by (int x)) (go (+ i 1) depth bits))
-            (do (if (is-call op) (if (load8 at 0) (starts-with (version-of-call at) bits) (each-of (load8 at 24) starts-as bits)))
+            ;; A protected block, or who is called by `call`, is the first argument: it starts here as well.
+            (do (if (is-call op) (do (if (load8 at 0) (starts-with (version-of-call at) bits) (each-of (load8 at 24) starts-as bits)) (if JS (each-of (load8 at 8) starts-as bits))))
                 (go (+ i 1) depth bits))))))))
 ;; The one function that is called for certain, or 0.
 (rare (sole-callee at) (let (who (load8 at 24)) (if (load8 at 0) (version-of-call at) (and (one-of who) (= (many-in who) 1) (is-function who)) (>> who 8) 0)))
