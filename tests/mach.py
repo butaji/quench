@@ -65,6 +65,8 @@ shutil.rmtree(place, ignore_errors=True)
 shutil.copytree("qc", place / "qc")
 for ours, theirs in (("linux-x86", "darwin-x86"), ("linux-exec", "mac-exec")):
     shutil.copy(place / f"qc/print/{ours}.qc", place / f"qc/print/{theirs}.qc")
+shutil.copy(place / "qc/js/import/linux.qc", place / "qc/js/import/mac.qc")
+(place / "target").symlink_to(pathlib.Path("target").resolve())
 subprocess.run([QX, "qx/mac-x86.qc", "qx"], cwd=place, check=True)
 subprocess.run(["./qx", "quench/mac-x86.qc", "quench"], cwd=place, check=True)
 quench = linux(place / "quench")
