@@ -138,12 +138,12 @@
 (def SHORT-CALL 0) (def WIDE-CALL 1) (def FOR-NOTHING 2)
 ;; In JavaScript only a statement calls for all results, and takes none: what nobody hears needn't be made.
 (def (notes-kind op n) (if (> n PREFIX-WORDS) WIDE-CALL (and JS (& (- op lua-one-0) 1)) FOR-NOTHING SHORT-CALL))
-;; Places may share their notes, but not with one that calls for nothing.
-(def (noted-as (f val) kind) (+ (int f) (= kind FOR-NOTHING)))
+;; Places may share their notes, but only with others that call F in the same way.
+(def (noted-as (f val) kind) (+ (int f) kind))
 (def (for-nothing g) (if JS (case g js-re-exec js-re-test g) g))
-(def (site-notes pc kind) (+ SOON (if (= kind WIDE-CALL) CALL-BYTES 0) (<< (& (int pc) (* 8 (- CALL-SITES 1))) 2)))
+(def (site-notes pc) (+ SOON (<< (& (int pc) (* 8 (- CALL-SITES 1))) 2)))
 (def (called-at pc op (f val) (a val) (b val) (c val) (d val) (e val)) val
-  (let (n (fn-params (fn op)) a (if (> n 1) a (val 0)) b (if (> n 2) b (val 0)) kind (notes-kind op n) short (!= kind WIDE-CALL) p (site-notes pc kind))
+  (let (n (fn-params (fn op)) a (if (> n 1) a (val 0)) b (if (> n 2) b (val 0)) kind (notes-kind op n) short (!= kind WIDE-CALL) p (site-notes pc))
     (do
       (if (!= (load8 p 0) (noted-as f kind)) (called-first p f kind))
       (let (body (load8 p 8) to (load8 p 16))
@@ -151,12 +151,12 @@
             (do (seldom to) (val (call (if to (int to) op) f a b c d e (val 0)))))))))
 (def (op-at pc op (x val) (y val) (z val)) val (if (= op lua-index) (index-from x y pc) (val (call op x y z))))
 (def (result-for op (v val)) val (if (& (- op lua-one-0) 1) v (lua-first v)))
-;; Notes what F leads to: rows to walk, a function to call, or 0 where only the call itself finds out. Calls that write a SHORT frame have notes of their own:
-;; they walk only what gets all its parameters so. In-place steps are final. Keep the entry operation beside the link to avoid a dependent load.
+;; Notes what F leads to: rows to walk, a function to call, or 0 where only the call itself finds out. Calls that write a SHORT frame
+;; walk only what gets all its parameters so. In-place steps are final. Keep the entry operation beside the link to avoid a dependent load.
 ;; Where functions get hot, only a call that may decide something takes the door (lua-enter). The calls before it are noted like all that is walked, but
 ;; begin with a step that counts them (lua/heat.qc): this is its mark, and 0 where nothing gets hot.
 (room COUNTS 8)
-(def (notes-of (f val)) (rec go (i (load8 SOON-NOTED 0)) (if i (let (p (+ SOON (- i 1))) (do (if (= (& (load8 p 0) -2) (int f)) (store8 p 0 (int p))) (go (- (load4 p 24) 1)))))))
+(def (notes-of (f val)) (rec go (i (load8 SOON-NOTED 0)) (if i (let (p (+ SOON (- i 1))) (do (if (= (& (load8 p 0) -4) (int f)) (store8 p 0 (int p))) (go (- (load4 p 24) 1)))))))
 (rare (called-first p (f val) kind)
   (let (g (if (= (kind-of f) K-FN) (number-of f) 0) body (fn g)
         fits (and g (<= (fn-registers body) MOST-LEFT) (or (= kind WIDE-CALL) (<= (fn-params body) PREFIX-WORDS))) door (and g (= (fn-code body) (code-of lua-enter)))

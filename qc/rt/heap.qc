@@ -301,10 +301,9 @@
         ;; Skip only whole empty groups. Advance one word through a mixed group or the stack tail.
         (and (<= (+ at 64) end) (= (| (any-four at) (any-four (+ at 32))) 0)) (go (+ at 64) (+ none 8))
         (do (store8 at 0 0) (go (+ at 8) 0))))))
-;; Short and full frames each have 512 call sites of 32 bytes (lua/rules.qc).
+;; What 512 places that call went to, 32 bytes each (lua/rules.qc).
 (def CALL-SITES 512)
-(def CALL-BYTES (* CALL-SITES 32))
-(room SOON (* 2 CALL-BYTES))
+(room SOON (* CALL-SITES 32))
 (room SOON-NOTED 8)   ; byte offset plus one of the last site touched since collection
 ;; Only the two source spaces and a page for the last four-word copy must stay mapped.
 (def (release-destination at size source)
