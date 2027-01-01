@@ -172,6 +172,8 @@
 (def (said-result f) (let (k (& (>> (fn-notes f) 8) 3)) (if (< k UNWRITTEN) k (& (fn-notes f) AT-PLACE) TO-PLACE TO-RESULT)))
 (def (fn-lo f) (load8 f 48))
 (def (fn-hi f) (load8 f 56))
+;; Bits 16 to 31 of the notes say what it gives (mix/mix.qc `what-given`); 0: nothing is known of it. Opened, a form shows the one inside it: what was known before stays.
+(def (gives-what f notes) (if (not (& (fn-notes f) 0xffff0000)) (store4 f 40 (| (fn-notes f) (& notes 0xffff0000)))))
 (def (gives-between f lo hi) (do (store8 f 48 lo) (store8 f 56 hi)))
 (def (note f n) (store4 f 40 (| (fn-notes f) n)))
 (def RARE 1)
