@@ -206,7 +206,7 @@ test "long basic blocks are cut at explicit stack boundaries" {
     for _ in 0..BLOCK_LIMIT { p.code.push(.Push(.Nil)); p.code.push(.Drop) }
     p.code.push(.Push(.Nil))
     p.code.push(.Ret)
-    let starts = blocks(p)
+    let starts = blocks(p,Vec.filled<bool>(p.code.len()+1,false))
     assert starts[BLOCK_LIMIT] != .Interior && starts[2*BLOCK_LIMIT] != .Interior
     assert print_run(p).contains("ip = $BLOCK_LIMIT\n")
 }

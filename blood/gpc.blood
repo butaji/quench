@@ -134,7 +134,7 @@ fn origin(code: Vec<Op>,floor: u64,at: u64,index: u64) -> Evidence {
             if dest.index == wanted { wanted = src.index }
         } else if code[i] is .Push(v) {
             if dest.index == wanted {
-                if v is .Num(_) { return .Known(v) }
+                if numeric(v) { return .Known(v) }
                 return .Blocked
             }
         } else { return .Blocked }
@@ -147,17 +147,17 @@ fn origin(code: Vec<Op>,floor: u64,at: u64,index: u64) -> Evidence {
 fn Program.refine(mut p: Program,flow: Flow,end: u64,op: Binary) -> bool {
     if end < flow.start+2 || op == .Cat { return false }
     let start = end-2
-    let left = flow.integer(p.code,start,p.code[start])
-    let right = flow.integer(p.code,start,p.code[start+1])
+    let left = flow.number_fact(p.code,start,p.code[start])
+    let right = flow.number_fact(p.code,start,p.code[start+1])
     if left is .Some(a) && right is .Some(b) {
-        let .Ok(v) = try calculate(mut p.strings,p.js,op,.Num(a),.Num(b)) else { return false }
+        let .Ok(v) = try calculate(mut p.strings,p.js,op,a,b) else { return false }
         p.code[start] = .Push(v)
         return true
     }
     // Two reads prove the operands are independent stack pushes. Leave
     // Calc in place so mix owns the dynamic proof and the original sink.
     if !(p.code[start] is .Load(_) && p.code[start+1] is .Load(_)) { return false }
-    let (site,n) = if left is .Some(a) { (start,a) } else if right is .Some(b) { (start+1,b) } else { return false }
+    let (site,n) = if left is .Some(.Num(a)) { (start,a) } else if right is .Some(.Num(b)) { (start+1,b) } else { return false }
     // A literal outside the JS guard would discard a viable scalar plan.
     if p.js && !admits(js_guard(op).left,n) { return false }
     p.code[site] = .Push(.Num(n))
@@ -172,16 +172,17 @@ struct Flow {
 
 // Meet at the demanded local only. Rewind copies in the current block
 // before querying either predecessor, and never follow a loop edge.
-fn Flow.integer(f: Flow,code: Vec<Op>,at: u64,arg: Op) -> Option<i64> {
-    if arg is .Push(.Num(n)) { return .Some(n) }
+fn Flow.number_fact(f: Flow,code: Vec<Op>,at: u64,arg: Op) -> Option<V> {
+    if arg is .Push(v) && numeric(v) { return .Some(v) }
     let .Load(s) = arg else { return .None }
     if s.depth != 0 { return .None }
     let source = origin(code,f.start,at,s.index)
-    if source is .Known(.Num(n)) { return .Some(n) }
+    if source is .Known(n) { return .Some(n) }
     if !f.merge { return .None }
     let .Read(slot) = source else { return .None }
     let a = origin(code,f.left,f.right-1,slot)
-    let .Known(.Num(n)) = a else { return .None }
+    let .Known(n) = a else { return .None }
+    // V distinguishes integer and float representations and both zero signs.
     if origin(code,f.right,f.start,slot) == a { return .Some(n) }
     .None
 }

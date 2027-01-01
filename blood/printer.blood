@@ -51,20 +51,27 @@ fn residual(op: Op, next: u64) -> str {
 // in an arm and materialize the pending stack at each synthetic join.
 const BLOCK_LIMIT: u64 = 128
 
-fn Program.can_suspend(p: Program) -> bool {
-    !p.js && (p.can_load() || (p.required & roots(.Coroutines)) != 0)
+// The root runs synchronously unless debug can reify its closure.
+// Nested bodies may always escape. Loaded code can acquire every library.
+fn Program.resume_sites(p: Program,mut starts: Vec<Entry>,functions: Vec<bool>) {
+    if p.js { return }
+    let open = p.can_load()
+    if !open && (p.required & roots(.Coroutines)) == 0 { return }
+    let root = open || (p.required & roots(.Debug)) != 0
+    let nested_end: u64 = 0
+    for i in 0..p.code.len() {
+        if functions[i+1] && p.code[i] is .Jump(stop) && stop > nested_end { nested_end = stop }
+        if (root || i < nested_end) && p.code[i] is .Call(_,_) | .Many(_,_) { starts[i+1] = .Resume }
+    }
 }
 
-fn blocks(p: Program) -> Vec<Entry> {
+fn blocks(p: Program,functions: Vec<bool>) -> Vec<Entry> {
     let starts = boundaries(p)
-    if p.can_suspend() {
-        for i in 0..p.code.len() {
-            if p.code[i] is .Call(_,_) | .Many(_,_) { starts[i+1] = .Barrier }
-        }
-    }
+    p.resume_sites(mut starts,functions)
     let head: u64 = 0
     for i in 0..p.code.len() {
-        if starts[i] != .Interior || i-head == BLOCK_LIMIT { starts[i] = .Barrier; head = i }
+        if i-head == BLOCK_LIMIT && starts[i] == .Interior { starts[i] = .Barrier }
+        if starts[i] != .Interior { head = i }
     }
     starts
 }
@@ -98,7 +105,7 @@ fn print_body(p: Program,b: Body,starts: Vec<Entry>,functions: Vec<bool>,mut dis
         let plan: Option<Plan> = if p.code[i] is .Planned(id,_) { .Some(p.traces[id].plan) } else { .None }
         if starts[i] != .Interior && plan is .Some(.Indexed(s)) { r.sweep_guard(s,p) }
         let op = p.original(i)
-        if p.can_suspend() && op is .Call(_,_) | .Many(_,_) {
+        if starts[i+1] == .Resume {
             dispatcher_entry(mut dispatch,i+1,start)
             r.pause(op,i+1)
         }
@@ -140,9 +147,9 @@ fn Residual.pause(mut r: Residual,op: Op,next: u64) {
 }
 
 fn print_run(p: Program) -> str {
-    let starts = blocks(p)
     let functions = Vec.filled<bool>(p.code.len()+1,false)
     for b in p.bodies { functions[b.start] = true }
+    let starts = blocks(p,functions)
     let source = "namespace quench\n"
     let dispatch = signature("run")
     if p.can_load() {

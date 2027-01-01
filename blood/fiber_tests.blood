@@ -58,3 +58,12 @@ test "short lived thread handles are reclaimed without recycling a reachable sus
         assert m.threads.len() < 400
     }
 }
+
+test "only escaped bodies need suspension entries" {
+    let direct = compile("local c=coroutine.running() print(c)",false)?
+    assert !print_run(direct).contains("m.request(")
+    let debug = compile("local c=coroutine.create(debug.getinfo(1,'f').func) print(c)",false)?
+    assert print_run(debug).contains("m.request(")
+    let loaded = compile("local f=load('return 1') print(f())",false)?
+    assert print_run(loaded).contains("m.request(")
+}

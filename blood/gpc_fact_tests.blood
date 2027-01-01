@@ -100,3 +100,26 @@ fn contains_answer(p: Program) -> bool {
     for op in p.code { if op is .Push(.Num(42)) { return true } }
     false
 }
+
+test "GPC preserves floating facts through copies and a diamond in both languages" {
+    provide { Native, std.Unsafe } {
+        for js in [false,true] {
+            let src = if js { "function f(x){var a;if(x){a=3/2;}else{a=1.5;}var b=a;a=8;return (b+0.5)*21;}print(f(true)==42);print(f(false)==42);" }
+                      else { "local function f(x) local a if x then a=3/2 else a=1.5 end local b=a a=8 return (b+0.5)*21 end print(f(true)==42) print(f(false)==42)" }
+            let p = compile(src.clone(),js)?
+            for op in p.code { assert !(op is .Calc(.Mul) | .Calc(.Add) | .Calc(.Div)) }
+            assert !explain(p).contains("Binary.Mul")
+            for mode in [false,true] { assert evaluate(src,js,mode,mode)? == "true\ntrue\n" }
+        }
+    }
+}
+
+test "GPC distinguishes the signs of floating zero across a join" {
+    provide { Native, std.Unsafe } {
+        for js in [false,true] {
+            let src = if js { "function f(x){var a;if(x){a=0/1;}else{a=0/(-1);}return 1/a<0;}print(f(true));print(f(false));" }
+                      else { "local function f(x) local a if x then a=0/1 else a=0/(-1) end return 1/a<0 end print(f(true)) print(f(false))" }
+            for mode in [false,true] { assert evaluate(src,js,mode,mode)? == "false\ntrue\n" }
+        }
+    }
+}
