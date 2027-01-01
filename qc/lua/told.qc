@@ -142,6 +142,7 @@
     (let (i (- i 1) q (row-of i) op (row-op q))
       (if (= op O-END) (name-held r i (+ inside 1))
         (or (= op O-IF) (= op O-LOOP)) (name-held r i (max 0 (- inside 1)))
+        (and (= op O-STORE8) (= (row-a q) r) (= (row-b q) 8) (not inside)) (name-held (row-d q) i 0)      ; a cell without a name of its own
         (or (!= (row-d q) r) (not (writes op)) (= op tells-place) (and (= op O-LOADV) (= (row-a q) (+ (g F-FRAME-AT) 1)))) (name-held r i inside)      ; or it only comes back from the frame
         inside (val 0)
         (= op O-CONST) (let (v (loadv (pool-slot q) 0)) (if (str? v) (kind-and-name "constant" v) (val 0)))
@@ -151,8 +152,7 @@
             (if (= k 0) k (kind-and-name (if (= (+ i 1 (g F-ROWS)) (load8 METHOD-ROW 0)) "method" (globals-register? (row-a q) i) "global" "field") k)))
         (!= op O-LOADV) (val 0)
         (= (row-a q) 0) (kind-and-name "upvalue" (upvalue-name (row-b q)))
-        (= (row-a q) r) (name-held r i 0)
-        (let (n (named-cell (row-a q))) (if (= n 0) n (kind-and-name "local" n)))))))
+        (let (n (named-cell (row-a q))) (if (= n 0) (name-held (row-a q) i 0) (kind-and-name "local" n)))))))
 (def (key-of-row r i) val
   (rec go (i i) (if (= i 0) (val 0) (let (q (row-of (- i 1))) (if (or (!= (row-d q) r) (not (writes (row-op q)))) (go (- i 1)) (= (row-op q) O-CONST) (let (v (loadv (pool-slot q) 0)) (if (str? v) v (val 0))) (val 0))))))
 (def (upvalue-name at) val (loadv (local (load4 (capture-at (g F-UPVALUES) (>> (- at 16) 3)) 0)) 0))

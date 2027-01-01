@@ -608,7 +608,7 @@
 ;; COUNTING LOOPS. First and next return the index or nil. Integer loops stop at the last reachable index before adding.
 (def (loop-ints? (a val) (c val)) (and (whole? a) (whole? c)))
 (closed (loop-number (v val) text) val
-  (let (n (as-number v)) (if (= n 0) (says text (kind-name v) ")") n)))
+  (let (n (as-number v)) (if (= n 0) (misfit text (kind-name v) ")") n)))
 ;; a whole initial value and step make a loop of integers (its limit taken as an integer); else all three are floats
 (def (lua-for-first (b val) (c val) (a val)) val
   (if (and (int? a) (int? b) (int? c))

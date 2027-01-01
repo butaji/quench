@@ -1,6 +1,6 @@
 ;; A FUNCTION AS LETTERS. What `string.dump` gives is the text it comes from and which of the functions in it it is: a program has no second form. In front stands what
 ;; Lua's own begin with, so that what isn't one, or is of another kind of lua, is known at once.
-;;   the head, 2*(the number of the function - 1) + (is nothing told of it?), the length of the name, the name, the length of the text, the text
+;;   the head, 2*(the number of the function - 1) + (is nothing told of it?) behind two bytes of 0, which Lua's own never has there (chunk.qc), the length of the name, the name, the length of the text, the text
 (def HEAD-SIZE 31)
 (def (head-word i) (case i 0 0x9319005461754c1b 1 0x0808040a1a0a0d 0x5678))      ; "\27Lua", 5.4, 0, "\x19\x93\r\n\x1a\n", the sizes of a step, an integer and a float; then the integer 0x5678 and the float 370.5
 (def (head-byte i) (& (>> (if (< i 8) (head-word 0) (< i 15) (head-word 1) (< i 23) (head-word 2) (int 370.5)) (* 8 (if (< i 8) i (< i 15) (- i 8) (< i 23) (- i 15) (- i 23)))) 255))
@@ -13,7 +13,7 @@
     (if (= d 0) (fails "unable to dump given function")
       (let (bare (if (lua-truth strip) 1 (= (about-at d D-LINES 1) (int-word -1))) name (if bare (str-text "") (loadv d D-SOURCE))
             out (rec go (i 0 out (text-buffer)) (if (< i HEAD-SIZE) (go (+ i 1) (append-all out (letter (head-byte i)))) out)))
-        (text-done (with-length (with-length (add-number out (+ (* 2 (int-of (loadv d D-ORDER))) bare) 8 1 0) name) (loadv d D-TEXT)))))))
+        (text-done (with-length (with-length (add-number out (<< (+ (* 2 (int-of (loadv d D-ORDER))) bare) 16) 8 1 0) name) (loadv d D-TEXT)))))))
 (def (with-length (out val) (s val)) val (append-all (add-number out (str-len s) 8 1 0) s))
 ;; Such letters are read as the text in them.
 (rare (not-binary why) (int (thrown (str-join (named-binary) (str-join (str-text ": bad binary format (") (str-join (str-text why) (str-text ")")))))))
@@ -22,20 +22,24 @@
 (closed (parse-dumped p n)
   (let (i (rec go (i 0) (if (and (< i (min n HEAD-SIZE)) (= (load1 (+ p i) 0) (head-byte i))) (go (+ i 1)) i)))
     (if (and (< i n) (< i HEAD-SIZE)) (not-binary (head-fault i))
+      (and (> n (+ HEAD-SIZE 1)) (load1 (+ p HEAD-SIZE) 1)) (parse p n)
+      (not (block-on B-TOLD)) (not-binary "truncated chunk")
       (let (at (+ p HEAD-SIZE) left (- n HEAD-SIZE 24) name (if (< left 0) HIGHEST (load8 at 8)) whole (and (>= left 0) (<= (u< left name) 0)) text (if whole (load8 (+ at name) 16) 0))
         (if (or (not whole) (u< (- left name) text)) (not-binary "truncated chunk")
-          (do (store8 ASKED-FN 0 (>> (load8 at 0) 1)) (store8 STRIPS 0 (& (load8 at 0) 1))
+          (do (store8 ASKED-FN 0 (>> (load8 at 0) 17)) (store8 STRIPS 0 (& (>> (load8 at 0) 16) 1))
               (store8 REMARKS 0 (| (load8 REMARKS 0) TELLS))
               (store8 ROOTS R-CHUNK (if (load8 STRIPS 0) (str-text "=?") (str-of (+ at 16) name)))
               (let (main (parse (+ at 24 name) text))
                 (if (u< (load8 ASKED-FN 0) (- (+ (load8 TOLD-COUNT 0) 1) (load8 TEXT-TOLD 0))) main (not-binary "corrupted chunk")))))))))
-;; The function of the last text that is asked for. All it holds is new; the first of it are the globals.
+;; The function of the last text that is asked for.
 (rare (told-closure) val
-  (let (i (+ (load8 TEXT-TOLD 0) (load8 ASKED-FN 0)) d (told-about (int-word i)) f (int-of (loadv d D-FN)) n (rec go (n 0) (if (= (about-at d D-UPS (+ n 1)) 0) n (go (+ n 1)))) c (lua-closure f (+ n 1)))
+  (let (i (+ (load8 TEXT-TOLD 0) (load8 ASKED-FN 0)) d (told-about (int-word i)) n (rec go (n 0) (if (= (about-at d D-UPS (+ n 1)) 0) n (go (+ n 1)))))
+    (do (if (load8 ASKED-FN 0) (store8 ANY-GLOBALS 0 1)) (catching-closure (int-of (loadv d D-FN)) n d))))
+;; All the N that it holds is new; the first of it are the globals. Behind them stands what is told of it, if there is something.
+(rare (catching-closure f n (d val)) val
+  (let (c (lua-closure f (+ n (!= d 0))))
     (do
-      (store8 c (up-word n) d)
-      (rec go (k 0) (if (< k n) (do (store8 c (up-word k) (val 0)) (go (+ k 1)))))
-      (rec go (k 0) (if (< k n) (do (if (and (load8 ASKED-FN 0) (!= (up-word k) (load4 (fn f) 44))) (store8 c (up-word k) (lua-cell (val 0)))) (go (+ k 1)))))
+      (rec go (k 0) (if (<= k n) (do (if (or (< k n) (!= d 0)) (store8 c (up-word k) (if (< k n) (val 0) d))) (go (+ k 1)))))
+      (rec go (k 0) (if (< k n) (do (if (if (load8 ASKED-FN 0) (!= (up-word k) (load4 (fn f) 44)) (and k (load8 MAIN-CATCHES 0))) (store8 c (up-word k) (lua-cell (val 0)))) (go (+ k 1)))))
       (if n (hold! c (up-word 0) (loadv ROOTS R-GLOBALS)))
-      (if (load8 ASKED-FN 0) (store8 ANY-GLOBALS 0 1))
       c)))

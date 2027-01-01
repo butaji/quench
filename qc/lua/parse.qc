@@ -998,6 +998,11 @@
   (if JS (do (store8 PASSES 0 0) (js-read-from p)))
   (s ROW-TOP 0) (s POOL-TOP (own 0)) (s LOCAL-TOP 0) (store8 NAMED 0 1) (store8 NAMED 8 NAMED) (s ARG-TOP 0) (s FRAME-TOP 0) (s BLOCK-COUNT 0) (s lua-LABEL-COUNT 0) (s WAITING-TOP 0)
   (new-local (name-of "_ENV") 0)
+  (store8 MAIN-CATCHES 0 0)
+  (if (and (not JS) n (= (load1 p 0) BINARY)) (chunk-read p n) (text-read)))
+;; A text that assigns _ENV begins with `local _ENV = _ENV`. Gives that local.
+(def (own-env) (let (r (emit-op O-LOADV 0 (up-word 0) -1) i (new-local (loadv (local 0) 0) 0)) (do (s F-FRESH (g F-FREE)) (locals-born i r 1) i)))
+(def (text-read)
   (function-start -1 (fresh 8) 0)
   (up-of 0)
   (next)
@@ -1005,8 +1010,7 @@
   (if (telling?) (do (told-function 0) (told-start 0 (g F-MANY))))
   (s F-FRESH (g F-FREE))
   (enter-block)
-  ;; A text that assigns _ENV begins with `local _ENV = _ENV`.
-  (if (cell? 0) (let (r (emit-op O-LOADV 0 (up-word 0) -1) i (new-local (loadv (local 0) 0) 0)) (s F-FRESH (g F-FREE)) (locals-born i r 1)))
+  (if (cell? 0) (own-env))
   (if JS (js-top-vars))
   (if JS (js:program) (lua:program))
   (leave-block)
