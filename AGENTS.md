@@ -54,7 +54,8 @@ fact, never for the mode. What isn't known doesn't fire. The one real difference
 ## Lua
 
 - The whole language and its library, as the test suite of 5.4 asks for them ([tests/suite.sh](tests/suite.sh)). Who names `debug` is told where it is
-  ([qc/lua/told.qc](qc/lua/told.qc)); nobody else pays for that.
+  ([qc/lua/told.qc](qc/lua/told.qc)); nobody else pays for that. What an operand at fault is called is worked out from its rows when that happens
+  ([qc/lua/debug.qc](qc/lua/debug.qc)), for all that is there as rows: functions of a finished program aren't, and its messages say no name.
 - The parser writes flat rows in one pass. A table has a list part and a layout; a map with many keys is a layout that has become a hash.
 - The collector copies everything that is alive, or, in a heap of more than 2 MB, slides it together where it lies ([qc/rt/slide.qc](qc/rt/slide.qc)).
 

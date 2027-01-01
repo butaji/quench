@@ -1,6 +1,7 @@
 ;; STEPS OF LUA: which rows, and which rows behind one another, qx binds the interpreter to. This only says what is worth a step of its own; what each
 ;; does is the interpreter's, bound to those rows by mix.
 (use "lua/parse.qc")
+(use "lua/chunk.qc")
 (def (step-index op) (if (< op 64) op (- op STEP-GAP)))
 (def (just op) (let (i (step-index op)) (if (u< i (- FED-D 1)) (+ i 1) (wrong-row))))
 (def (two-rows a b) (| a (<< b ITEM-BITS)))
@@ -232,11 +233,14 @@
 (family STEPS lua-step (+ COUNTING 1))
 ;; The steps that begin with an operation, the longest first: each link holds a saving, the remaining five items and the next index + 1.
 (def BUCKETS 32)
-(rooms FIRST-STEP (+ (* 4 FED-D) (* STEP-COUNT 9) (* 2 MAKERS BUCKETS)) steps-start)
+(rooms FIRST-STEP (+ (* 4 FED-D) (* STEP-COUNT 10) 1 (* 2 MAKERS BUCKETS)) steps-start)
 (def NEXT-STEP (+ FIRST-STEP (* 2 FED-D)))
 (def PAIRS (+ NEXT-STEP (* STEP-COUNT 8)))
 (def ONE-STEP (+ PAIRS (* 2 MAKERS BUCKETS)))
 (def STEP-SAVES (+ ONE-STEP (* 2 FED-D)))
+;; What the row does that bears step R's mark: the first operation of that step.
+(def STEP-DOES (+ STEP-SAVES STEP-COUNT))
+(def (row-does r) (item-op (load1 (+ STEP-DOES (>> (row-op r) 3)) 0)))
 ;; Wide calls already name their target. Give each arity its own chain, as for short calls.
 (def (step-head ops) (if (= (item-op ops) O-CALL) (item-op (more-items ops)) (row-meant (item-op ops))))
 ;; Rows with no step can lie outside the item encoding. The last one is always zero.
@@ -260,6 +264,7 @@
 ;; The explicit steps starting with a constant share the first maker (O-CONST).
 (def (product? k) (u< (- k PRODUCTS) (* MAKERS TAKERS)))
 (closed (steps-start first)
+  (store1 (+ STEP-DOES STEP-COUNT) 0 (just lua-mul))
   (rec go (i 0)
     (if (< i STEP-COUNT)
       (let (k (step-source i) ops (items-of k) firstop (step-head ops) p (first-place firstop)
@@ -272,7 +277,7 @@
           (store2 (one-place firstop) 0 (+ i 1))
           ;; A first walk may take a single row. Its step precedes every composition using it.
           (if (not (load2 (one-place firstop) 0)) (wrong-row)))
-        (store8 (+ NEXT-STEP (<< i 3)) 0 (step-link (load2 p 0) ops (= (item-op ops) O-NUMBER))) (store1 (+ STEP-SAVES i) 0 (+ (saving (more-items ops)) (= (item-op ops) O-NUMBER))) (store2 p 0 (+ i 1)) (go (+ i 1))))))
+        (store8 (+ NEXT-STEP (<< i 3)) 0 (step-link (load2 p 0) ops (= (item-op ops) O-NUMBER))) (store1 (+ STEP-SAVES i) 0 (+ (saving (more-items ops)) (= (item-op ops) O-NUMBER))) (store1 (+ STEP-DOES i) 0 ops) (store2 p 0 (+ i 1)) (go (+ i 1))))))
 (def (row-number f r) (/ (- r (fn-rows f)) ROW))
 ;; Where the rows end, from R on, if they do what OPS says behind its first item, else 0. D: what the row in front made, SETS: what is read later.
 ;; Is what row P made taken by nobody in front of row R, which takes it as A and is the last to do so?
@@ -386,7 +391,18 @@
         (place! r to)))))
 ;; Only fusion rewrites jumps. A single-step walk reads the original rows directly.
 ;; Both forms compact the same rows. Even a recursive caller resumes at the same offset.
-(def (last-put f r end) (rec go (at (- end ROW)) (if (< at (fn-rows f)) 0 (and (writes (row-op at)) (= (row-d at) r)) at (go (- at ROW)))))
+;; Does register r hold at row PC what it held behind row AT? No row in between writes it, nor one further on in a loop that begins in between, and PC is only
+;; reached through AT.
+(closed (holds-still? f r at pc)
+  (rec go (at (+ at ROW) depth 0 end pc)
+    (if (>= at end) 1
+      (let (op (row-op at))
+        (and (not (and (writes op) (= (row-d at) r))) (or depth (>= at pc) (not (or (= op O-ELSE) (= op O-END))))
+          (go (+ at ROW) (+ depth (- (or (= op O-IF) (= op O-LOOP)) (= op O-END))) (if (= op O-LOOP) (max end (row-at (fn-rows f) (row-place at))) end)))))))
+;; The row that gave register r what it holds at row END, or 0: there is none, or it depends on the way.
+(def (last-put f r end)
+  (rec go (at (- end ROW))
+    (if (< at (fn-rows f)) 0 (and (writes (row-op at)) (= (row-d at) r)) (if (holds-still? f r at end) at 0) (go (- at ROW)))))
 (def (one-in? f r pc) (let (at (last-put f r pc)) (and at (= (row-op at) O-CONST) (= (load8 (+ (fn-constants f) (* 8 (pool-place at))) 0) (int (int-word 1))))))
 (def (is-a-branch op) (u< (- op O-IF) 7))
 ;; The first of rows i..end that reads register r before it surely gets another value, or -1.

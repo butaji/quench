@@ -346,7 +346,7 @@
 ;; THE SIGN OF NOUGHT is heard by few: not by operations on bits, nor in a sum with what is never -0 itself. A product that nobody asks for it is `js-product`.
 (def (js-product (a val) (b val)) val (times 0 a b))
 ;; A non-negative whole number modulo a positive small whole number is always a small whole number in [0, b - 1].
-(rare (js-mod-int-other (a val) (b val)) val (if JS (int-word (trunc (rest-of (as-float a) (as-float b)))) (val 0)))
+(quiet (js-mod-int-other (a val) (b val)) val (if JS (int-word (trunc (rest-of (as-float a) (as-float b)))) (val 0)))
 (def (js-int-mod (a val) (b val)) val
   (if (and (ints? a b) (> (int-of b) 0) (>= (int-of a) 0)) (int-word (mod-of (int-of a) (int-of b)))
     (js-mod-int-other a b)))

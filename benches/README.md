@@ -7,6 +7,8 @@ The inventory behind the goals: each benchmark is taken apart into algorithms, e
 - [kept.txt](kept.txt): for every goal that is met in the 22 programs and 3 modes, what it takes and up to where it stays met: memory, start, counted work. The tests run [kept.py](kept.py), which refuses a build that loses one; `python3 benches/kept.py` alone also counts the four finished JS programs that take seconds to build. Put a new board in with `benches/kept.py --write BOARD.tsv ..`.
 - [parts.tsv](parts.tsv): how many steps of each primitive an open program takes. [parts.py](parts.py) weighs them: the share of the program, and how much of it would fall away at C's price. The largest comes first, so work starts there.
 - [bound.py](bound.py): what bounds a program where instructions stop to tell the time: work, chains of values, branches or memory. `benches/bound.py target/awfy/nbody.lua 1 250000`.
+- No benchmark is needed by [improve.py](improve.py), the loop that lets mix improve itself. Its programs come from the definition of Lua: [probes.py](probes.py). How far a
+  program is from its limit, and which missing fact costs how much, [limit.py](limit.py) tells from its own run, and [lacks.py](lacks.py) from how it was made.
 - [primitives.tsv](primitives.tsv): all algorithms, what one step of each is, and which programs share it. Each stands there once.
 - [unified-startup.md](unified-startup.md): Linux x86-64 profile and current validation for one shared Lua/JavaScript executable, including QX-precomputed snapshots, step tables, and the remaining image and projection gates.
 - [RICE.md](RICE.md): a reproducible priority queue for primitive and missing-probe work, with score inputs, workload coverage, and current Linux gate evidence.

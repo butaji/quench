@@ -10,6 +10,7 @@
 (def (kept-window made) (min (& (+ made (>> PAGE 1)) (- 0 PAGE)) (>> WINDOW 1)))   ; a window gets smaller again with what is alive: it stays in the cache
 ;; New memory may come in pieces of 16 KB and more. A small run touches a few words in many places, so it asks for single pages.
 (def (small-pieces on) (sys 157 41 on 0 0 0))
+(def AROUND (<< 1 16))     ; so much around a page of a file comes with it: a program that is no longer is there as soon as it begins
 ;; Who watches pages for writing gets each alone, without those around it in the file: one that is watched by nobody asks for three calls instead of one for every second
 ;; page (userfaultfd with UFFD_USER_MODE_ONLY | O_CLOEXEC; UFFDIO_API with WP_ASYNC; UFFDIO_REGISTER for writes). 1: done. Older systems and some sandboxes refuse.
 (def (pages-alone from end)
