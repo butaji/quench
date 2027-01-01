@@ -198,6 +198,8 @@
 ;; Bits 8 and 9 are the result kind. The upper 16 bits of QC notes hold the signed result fact.
 
 (def TABLE (* 65536 FN))
+(def MOST-FUNCTIONS 61440)   ; of a program's texts: what is left is for the versions that the compiler makes
+(def MOST-NUMBERS 65024)     ; no compiling starts beyond this: one takes fewer than are left then
 ;; Its rooms, close enough for its code to name them in 4 bytes, and the stack of values.
 (def ROOMS-AT (<< 1 30))
 (def VALUES-AT (<< 3 30))

@@ -420,7 +420,7 @@
 (def (at-hand-now? p) (and (= (& p 7) 0) (or (u< (- p (load8 FRAME-AT 0)) 512) (in-part? p 56) (in-part? p 96) (in-part? p 72))))
 (def (examples-in at) (do (store8 ONE-NUMBER 0 JS) (store8 FRAME-AT 0 at) (store8 EXAMPLES 0 at-hand-now?)))
 (def (compiled-away) (do (compiler-away) (if (> (- (load8 HEAP 8) (load8 HEAP 96)) WHOLE-FROM) (turns-away))))
-(apart (compile-live n at)
+(apart (compile-live n at) (if (< (made) MOST-NUMBERS) (do
   (if at (do (copy8 (+ GIVEN-EXAMPLES 8) at 7) (examples-in (int at))))
   (rest-away) (numbered-room) (store2 (next-version n) 0 0)
   (if (not (load8 GUARD-SPEC 0)) (store8 GUARD-SPEC 0 (take 280)))
@@ -452,7 +452,7 @@
     (if (< (publish from (- (code-close) from)) 0) (wrong "cannot publish machine code"))
     ;; Who called the old body without a guard had proven what it asked, and what is asked only gets less.
     (if body (do (sent-on body (fn-code (fn (alias-of n)))) (if (!= door body) (sent-on door (fn-code (fn n))))))
-    (compiled-away)))
+    (compiled-away)))))
 (def (came-near n) (let (p (prof n) hits (+ (load4 p NEAR-HITS) 1)) (do (store4 p NEAR-HITS hits) (if (= hits (ripe-at n)) (compile-live n (pointer 0))))))
 ;; Mix follows the frozen list of live registers. Its low two bits tell how to recover each value.
 (closed (entry-slots f loop-row ext live)
@@ -541,7 +541,7 @@
   (let (now (>= look LOOKS-NOW) loop-row (& look (- LOOKS-NOW 1)) n (number-of-fn f) p (prof n) looks (load1 p 1) comp (compiled? n) outer (outermost f loop-row) looked-now (| LOOK-MARK (uncounted-of p)) entered-at (load2 p 2) runs-long (or now (= entered-at looked-now) (and (= (uncounted-of p) 0) (< entered-at (>> LOOP-FUEL 1)))))
     (if now (looks-of f loop-row (+ loop-row 1)) (do (store8 FUEL 0 (- 0 LOOP-FUEL)) (store2 p 2 looked-now) (scored! n LOOP-FUEL)))
     ;; Until it has code, the word for its misses counts the looks.
-    (let (pays (and (or comp runs-long) (>= (unspent p) 0) (or comp (not (steps-of f)) (= looks 255) (>= (* looks LOOP-FUEL) (price-of f)))))
+    (let (pays (and (< (made) MOST-NUMBERS) (or comp runs-long) (>= (unspent p) 0) (or comp (not (steps-of f)) (= looks 255) (>= (* looks LOOP-FUEL) (price-of f)))))
       (if (and pays (= outer loop-row)) (osr-now f loop-row at)
         (do (if (and pays (steps-of f)) (looks-of f outer (+ outer (+ 1 LOOKS-NOW)))
                 (and (not comp) (< looks 255)) (store1 p 1 (+ looks 1)))

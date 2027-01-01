@@ -243,3 +243,14 @@ do
 end
 print(math.max("10"), math.max("a", "b"), math.min({}) ~= nil, pcall(math.min, 1, "2"))
 print((pcall(table.concat, "text")))
+do -- who loads more functions than there is room for is told so, goes on, and what was loaded runs, hot or not
+  local kept, full = {}, true
+  for i = 1, 70000 do
+    local f, e = load("local t, k = ... local s = 0 for i = 1, k do s = s + i + t.a end return s + " .. i)
+    if not f then full = e:find("program has too many functions", 1, true) ~= nil break end
+    kept[i % 4500 + 1] = {f, i}
+  end
+  local right = true
+  for r = 1, 40 do for _, k in ipairs(kept) do right = right and k[1]({a = r}, 10) == 55 + 10 * r + k[2] end end
+  print(full, right)
+end

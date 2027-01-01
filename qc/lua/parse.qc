@@ -582,6 +582,7 @@
   (if (not (returned?))
     (let (r (emit-op lua-nothing 0 0 -1)) (if (telling?) (do (told-end-line) (emit told-ends (+ (g F-FRAME-AT) 1) (g F-FRAME-AT) r))) (emit O-RET 0 r 0)))
   (if (telling?) (do (told-over) (store8 LAST-TOLD 0 (g F-ABOUT))))
+  (if (>= (made) MOST-FUNCTIONS) (syntax "program has too many functions"))
   (let (number (function))
     (if (not (g LEARNED))
       (let (f (fn number) rows (* 8 (row-count)) pool (- (g POOL-TOP) (g F-POOL)) to (+ (row-room (+ 8 rows pool)) 8) c (+ to rows) first (g F-FIRST) loop (< first 0))
