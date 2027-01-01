@@ -159,16 +159,21 @@ fn Program.mix(mut p: Program,audit: bool = false,start: u64 = 0) -> str {
     for i in start..p.code.len() { if p.code[i] is .Calc(_) | .Range(_) { slots += 1 } }
     if slots == 0 && !audit { return rows }
     if start == 0 { p.traces = Vec.with_capacity<Trace>(slots) }
+    let deferred: Option<u64> = .None
     let compiler = specializer()
     for i in start..p.code.len() {
         let decision = compiler.plan(p,i)
         let original = p.code[i]
         if audit { rows.push("$i\t$original\t"); decision.row(i,mut rows) }
         let .Ready(plan) = decision else { continue }
+        if deferred.is_none() && plan is .Indexed(s) && s.action is .Table(_,.Seek(_)) {
+            deferred = .Some(p.traces.len())
+        }
         let entry = plan.entry(i)
         p.traces.push(Trace { original: p.code[entry],plan })
         p.code[entry] = .Planned(p.traces.len()-1)
     }
+    if deferred is .Some(first) { p.compose_scans(first) }
     rows
 }
 
@@ -192,6 +197,7 @@ fn Plan.alternative(plan: Plan) -> Option<Plan> {
 
 fn Program.plan_line(p: Program,i: u64,id: u64) -> str {
     let plan = p.traces[id].plan
+    if plan is .Indexed(s) && s.scan != 0 { return "$i $plan ${p.scans[s.scan-1]}" }
     if plan.alternative().is_some() { return "$i $plan [alternative]" }
     "$i $plan"
 }
@@ -210,5 +216,6 @@ fn explain(p: Program) -> str {
 fn Program.omit(mut p: Program,entry: u64) -> bool {
     if entry >= p.code.len() || !(p.code[entry] is .Planned(_)) { return false }
     p.code[entry] = p.original(entry)
+    p.compose_scans(0)
     true
 }

@@ -1,0 +1,181 @@
+namespace quench
+
+// Close a search over its selected arm. No instruction in the arm can
+// escape, observe the frame, or change a fact used by the next iteration.
+@derive(Copy,Show)
+struct Accumulate { slot: u64, increment: Option<i64> }
+@derive(Copy,Show)
+struct Scatter { cursor: u64, scale: i64, bias: i64, stride: Option<i64>, limit: Evidence, value: bool }
+@derive(Copy,Show)
+struct Scan { sum: Option<Accumulate> = .None, write: Option<Scatter> = .None }
+
+fn Sweep.invariant(s: Sweep,n: u64) -> bool {
+    n != s.target && n != s.counter && s.limit != .Read(n) && s.stride != .Read(n)
+}
+
+fn Program.at_plan(p: Program,ip: u64) -> Option<Plan> {
+    if ip < p.code.len() && p.code[ip] is .Planned(id) { return .Some(p.traces[id].plan) }
+    .None
+}
+
+fn Sweep.accumulator(s: Sweep,a: ArithmeticPlan,slot: u64) -> Option<Accumulate> {
+    let d = a.definition
+    if !s.invariant(slot) || d.operation != .Add || d.gap.left != .Read(slot) { return .None }
+    let inc: Option<i64> = .None
+    if d.gap.right is .Known(.Num(n)) { inc = .Some(n) }
+    else if d.gap.right != .Read(s.counter) { return .None }
+    .Some(Accumulate { slot,increment: inc })
+}
+
+// Nondecreasing affine starts and a positive step let the whole write
+// interval be checked once, even if later reads depend on earlier writes.
+fn Sweep.scatter(s: Sweep,d: Definition,inner: Sweep) -> Option<Scatter> {
+    let .Table(offset,_) = s.action else { return .None }
+    let .Table(sub,.Fill(value)) = inner.action else { return .None }
+    if offset != sub || s.target != inner.target || !s.invariant(inner.counter) { return .None }
+    if d.gap.left != .Read(s.counter) { return .None }
+    let scale: i64 = 1
+    let bias: i64 = 0
+    if d.operation == .Add && d.gap.right == .SameAsLeft { scale = 2 }
+    else if d.gap.right is .Known(.Num(n)) && n >= 0 && n <= FACTOR_BOUND {
+        if d.operation == .Mul && n > 0 { scale = n }
+        else if d.operation == .Add { bias = n }
+        else { return .None }
+    } else { return .None }
+    let stride: Option<i64> = .None
+    if inner.stride is .Known(.Num(n)) && n > 0 && n <= FACTOR_BOUND { stride = .Some(n) }
+    else if inner.stride != .Read(s.counter) { return .None }
+    if inner.limit == .Read(s.counter) || inner.limit == .Read(inner.counter) { return .None }
+    .Some(Scatter { cursor: inner.counter,scale,bias,stride,limit: inner.limit,value })
+}
+
+fn Program.compose(p: Program,s: Sweep,first: u64) -> Option<Scan> {
+    let scan = Scan {}
+    let i = first
+    let end = s.exit-WINDOW-1
+    while i < end {
+        let .Some(.Value(.Scalar(a),sink)) = p.at_plan(i) else { return .None }
+        if a.definition.gap.live() != 0 { return .None }
+        if sink is .Local(n) && scan.sum.is_none() && a.definition.gap.left == .Read(n) {
+            scan.sum = s.accumulator(a,n)
+            if scan.sum.is_none() { return .None }
+            i += WINDOW
+            continue
+        }
+        let .Some(.Indexed(inner)) = p.at_plan(i+WINDOW) else { return .None }
+        if scan.write.is_some() || inner.exit <= i+WINDOW || inner.exit > end { return .None }
+        if sink is .Enter(n,_,_,_) {
+            if n.to_u64() != inner.counter { return .None }
+        } else if sink != .Local(inner.counter) { return .None }
+        scan.write = s.scatter(a.definition,inner)
+        if scan.write.is_none() { return .None }
+        i = inner.exit
+    }
+    if i != end || i == first { return .None }
+    if scan.sum is .Some(add) && scan.write is .Some(store) {
+        if add.slot == store.cursor || store.limit == .Read(add.slot) { return .None }
+    }
+    .Some(scan)
+}
+
+fn Program.compose_scans(mut p: Program,start: u64) {
+    if start == 0 { p.scans.truncate(0) }
+    for id in start..p.traces.len() {
+        let .Indexed(s) = p.traces[id].plan else { continue }
+        let .Table(_,.Seek(hit)) = s.action else { continue }
+        let index: u64 = 0
+        if p.compose(s,hit) is .Some(scan) {
+            p.scans.push(scan)
+            index = p.scans.len()
+        }
+        p.traces[id].plan = .Indexed(Sweep { scan: index,..s })
+    }
+}
+
+@derive(Copy)
+struct Interval { first: i64,last: i64,base: i64,stop: i64,seed: i64 }
+
+fn VM.interval(m: VM,frame: u64,s: Sweep,scan: Scan) -> Option<Interval> {
+    let .Table(offset,_) = s.action else { return .None }
+    let .Num(first) = m.frames[frame].locals[s.counter] else { return .None }
+    let .Ok(.Num(last)) = try m.operand(frame,s.limit,.Nil) else { return .None }
+    let .Ok(.Num(1)) = try m.operand(frame,s.stride,.Nil) else { return .None }
+    if first <= offset || last < first || last > FACTOR_BOUND { return .None }
+    let seed: i64 = 0
+    if scan.sum is .Some(a) {
+        let .Num(n) = m.frames[frame].locals[a.slot] else { return .None }
+        if m.js {
+            let delta = a.increment ?? last
+            let bound = (ADDEND_BOUND/2)/(last-first+1)
+            if n < -(ADDEND_BOUND/2) || n > ADDEND_BOUND/2 || delta < -bound || delta > bound { return .None }
+        }
+        seed = n
+    }
+    let stop: i64 = 0
+    if scan.write is .Some(w) {
+        let .Ok(.Num(n)) = try m.operand(frame,w.limit,.Nil) else { return .None }
+        if n > FACTOR_BOUND { return .None }
+        stop = n
+    }
+    .Some(Interval { first,last,base: offset+1,stop,seed })
+}
+
+// A hit may change the very word being searched. Re-read after the
+// effect; consuming a snapshot of the remaining hits would be unsound.
+@inline(always)
+fn next_set(words: [u64],start: u64,end: u64) -> u64 {
+    let i = start
+    while i < end {
+        let index = i/WORD_BITS
+        let hits = words[index] & (std.u64.MAX << (i%WORD_BITS))
+        if hits != 0 { return std.num.min(end,index*WORD_BITS+hits.trailing_zeros()) }
+        i = (index+1)*WORD_BITS
+    }
+    end
+}
+
+@derive(Copy)
+struct Totals { sum: i64, cursor: Option<i64> = .None }
+
+@overflow(wrap)
+fn Scan.apply(scan: Scan,mut words: [u64],bounds: Interval) -> Totals {
+    let base = bounds.base
+    let end = (bounds.last-base+1).to_u64()
+    let i = (bounds.first-base).to_u64()
+    let sum = bounds.seed
+    let cursor: Option<i64> = .None
+    while i < end {
+        i = next_set(words,i,end)
+        if i >= end { break }
+        let index = i.to_i64()+base
+        if scan.sum is .Some(a) { sum += a.increment ?? index }
+        if scan.write is .Some(w) {
+            let first = index*w.scale+w.bias
+            let step = w.stride ?? index
+            cursor = .Some(first)
+            if first <= bounds.stop {
+                overwrite_stride(mut words,(first-base).to_u64(),(bounds.stop-base+1).to_u64(),step.to_u64(),w.value)
+                cursor = .Some(bounds.stop+step-(bounds.stop-first)%step)
+            }
+        }
+        i += 1
+    }
+    Totals { sum,cursor }
+}
+
+fn VM.scan(mut m: VM,frame: u64,s: Sweep,scan: Scan) -> bool {
+    let .Obj(id) = m.frames[frame].locals[s.target] else { return false }
+    let .Some(bounds) = m.interval(frame,s,scan) else { return false }
+    let row = m.heap.slot(id)
+    if !(row[0].header.kind() is .Default) { return false }
+    let count = if row[0].header is .Rich(cell) { cell.view().flags.count } else { 0u64 }
+    if (std.num.max(bounds.last,bounds.stop)-bounds.base+1).to_u64() > count { return false }
+    let cell = row[0].header.acquire()
+    let data = cell.view_of_mut()
+    let totals = scan.apply(mut data[0].flags.words,bounds)
+    row[0].header = .Rich(move cell)
+    m.frames[frame].locals[s.counter] = .Num(bounds.last+1)
+    if scan.sum is .Some(a) { m.frames[frame].locals[a.slot] = .Num(totals.sum) }
+    if scan.write is .Some(w) && totals.cursor is .Some(next) { m.frames[frame].locals[w.cursor] = .Num(next) }
+    true
+}

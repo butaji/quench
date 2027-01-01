@@ -177,7 +177,7 @@ fn access_source(access: Access) -> str {
     match access { .Fill(b) => "Access.Fill($b)", .Direct(b) => "Access.Direct($b)", .Seek(hit) => "Access.Seek($hit)" }
 }
 
-fn Residual.sweep_guard(mut r: Residual,s: Sweep) {
+fn Residual.sweep_guard(mut r: Residual,s: Sweep,p: Program) {
     let limit = bound_source(s.limit)
     let stride = bound_source(s.stride)
     let action = match s.action {
@@ -185,5 +185,28 @@ fn Residual.sweep_guard(mut r: Residual,s: Sweep) {
         .Sum(strict) => "Action.Sum($strict)"
     }
     let spec = "Sweep { counter: ${s.counter}, limit: $limit, stride: $stride, target: ${s.target}, action: $action, exit: ${s.exit} }"
+    if s.scan != 0 {
+        let scan = p.scans[s.scan-1].source()
+        r.source.push("if m.scan(frame,$spec,$scan) { ip = ${s.exit}; continue }\n")
+    }
     r.source.push("if m.sweep(frame,$spec) is .Some(next) { ip = next; continue }\n")
+}
+
+fn optional_int(n: Option<i64>) -> str {
+    if n is .Some(v) { return ".Some($v)" }
+    ".None"
+}
+
+fn Scan.source(scan: Scan) -> str {
+    let sum = ".None"
+    let write = ".None"
+    if scan.sum is .Some(a) {
+        sum = ".Some(Accumulate { slot: ${a.slot},increment: ${optional_int(a.increment)} })"
+    }
+    if scan.write is .Some(w) {
+        let stride = optional_int(w.stride)
+        let limit = bound_source(w.limit)
+        write = ".Some(Scatter { cursor: ${w.cursor},scale: ${w.scale},bias: ${w.bias},stride: $stride,limit: $limit,value: ${w.value} })"
+    }
+    "Scan { sum: $sum,write: $write }"
 }

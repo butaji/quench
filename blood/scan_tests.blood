@@ -1,0 +1,48 @@
+namespace quench
+
+test "selected reductions compose and preserve the final cursor in both frontends" {
+    provide { Native, std.Unsafe } {
+        for js in [false,true] {
+            let src = if js {
+                "var t={};var i=1;while(i<=131){t[i]=true;i=i+1;}t[66]=false;var total=7;i=1;while(i<=131){if(t[i]){total=total+i;}i=i+1;}print(total);print(i);"
+            } else {
+                "local t={} for i=1,131 do t[i]=true end t[66]=false local total=7 local i=1 while i<=131 do if t[i] then total=total+i end i=i+1 end print(total) print(i)"
+            }
+            let p = compile(src.clone(),js)?
+            assert p.scans.len() == 1
+            let plain = evaluate(src,js,false,false)?
+            assert plain == "8587\n132\n"
+            assert evaluate(src,js,false)? == plain && evaluate(src,js,true)? == plain
+        }
+    }
+}
+
+test "packed writes alter future search hits and commit the last inner exit once" {
+    provide { Native, std.Unsafe } {
+        let src = "local t={} for i=1,135 do t[i]=true end local k=20 local n=135 local total=0 for i=1,n do if t[i] then total=total+3 k=i+1 while k<=n do t[k]=false k=k+3 end end end print(total,k,t[1],t[2],t[135])"
+        let p = compile(src.clone(),false)?
+        assert p.scans.len() == 1
+        let plain = evaluate(src,false,false,false)?
+        assert evaluate(src,false,false)? == plain && evaluate(src,false,true)? == plain
+        let removed = false
+        for i in 0..p.code.len() {
+            if p.at_plan(i) is .Some(.Indexed(s)) && s.action is .Table(_,.Fill(false)) {
+                removed = p.omit(i)
+                break
+            }
+        }
+        assert removed && p.scans.is_empty()
+    }
+}
+
+test "scan refuses aliasing writes, unstable limits and non-integer values" {
+    provide { Native, std.Unsafe } {
+        for src in [
+            "local t={true,true,true} local n=3 local s=0 for i=1,3 do if t[i] then n=n-1 end end print(n)",
+            "local t={true,false,true} local n=3 local i=1 while i<=n do if t[i] then n=n+1 end i=i+1 end print(i)",
+            "local t={true,false,true} local n=0.5 for i=1,3 do if t[i] then n=n+1 end end print(n)",
+            "local t={true,0,true} local n=0 for i=1,3 do if t[i] then n=n+1 end end print(n)",
+            "local t={true,true,true} local n=0 for i=1,3 do if t[i] then n=n+1 local k=i+i while k<=n do t[k]=false k=k+i end end end print(n)"
+        ] { assert evaluate(src,false,true)? == evaluate(src,false,false,false)? }
+    }
+}

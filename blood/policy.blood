@@ -22,5 +22,6 @@ fn Program.policy(mut p: Program,text: str) fails { Fault } {
     }
     if rows.len() != n+1 || rows[n] != "" { fail Fault { message: "unexpected policy data" } }
     for pair in replacements { p.traces[pair.0].plan = pair.1 }
-    for entry in omitted { let _ = p.omit(entry) }
+    for entry in omitted { p.code[entry] = p.original(entry) }
+    p.compose_scans(0)
 }
