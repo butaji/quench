@@ -155,3 +155,16 @@ output in all three modes. `python3 benches/rice.py --check` passed with 57
 scored rows. The upper-step change is a boundary correction for a live
 threshold candidate and has no separate Sieve size change. Its focused Sieve
 output and timing comparison is recorded in [the Sieve note](lua/sieve.md).
+
+## 0e3027 RW file layout
+
+On the non-splice control at `0e3027e58d`, the 3,215,360 B Quench ELF has
+1,531,904 B of file-backed RW data in five LOAD segments. The segments account
+for 8,192 B of headers and first records, 81,920 B and 278,528 B of table
+records, 86,016 B of data, and 1,077,248 B of other image content. Their raw
+zero-byte counts are 7,972; 54,006; 217,826; 52,035; and 573,704, respectively.
+There are no fully zero 4 KiB pages in these segments. The total is 905,543 zero
+bytes (59.1% of RW file bytes). This measures byte values only: zero fields may
+be required sparse record contents, so it does not identify removable padding.
+The earlier ship-span profile accounts for 781,584 B of rows, constants, and
+facts; the remaining roughly 750,320 B is table and other image data.
