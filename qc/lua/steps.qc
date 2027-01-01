@@ -35,7 +35,8 @@
 (def SQUARE-TEST 116)
 (def PRODUCTS 186)            ; the first of them
 (def (at-hand-number r f) (let (n (- (int (loadv (+ (fn-constants f) (<< (pool-place r) 3)) 0)) (- 0 HALF))) (if (u< n (<< 1 32)) n -1)))
-(def STEP-COUNT (- (+ PRODUCTS (* MAKERS TAKERS)) (* JS 32)))
+(def JS-STEPS (+ PRODUCTS (* MAKERS TAKERS)))   ; the first of those that only JavaScript has
+(def STEP-COUNT (- JS-STEPS (* JS (- 32 6))))
 (def (numbered rest) (two-rows (just O-NUMBER) rest))
 ;; JS omits compositions absent from 383,000 rows of 509 programs. Both the family and
 ;; the planner use consecutive indices. Only their definition needs the original number.
@@ -47,8 +48,13 @@
     (< i 190) (+ i 24) (< i 192) (+ i 25) (< i 200) (+ i 26) (< i 204) (+ i 27)
     (< i 207) (+ i 28) (< i 220) (+ i 29) (< i 223) (+ i 31)
     (+ i 32)))
+(def (js-steps i)
+  (case i 0 (three-rows (just O-MOVE) (just O-CONST) (as-b lua-add))
+    1 (numbered (three-rows (as-b lua-add) KEEP (as-b lua-index))) 2 (numbered (four-rows (as-b lua-add) KEEP (as-b lua-index) (as-b lua-add)))
+    3 (numbered (two-rows (as-b lua-shl) (as-b lua-add))) 4 (numbered (two-rows (as-b lua-shr) (as-b lua-add)))
+    (numbered (two-rows (as-b lua-band) (as-d lua-set-index)))))
 (def (ops-of k)
-  (if (>= k PRODUCTS) (let (k (- k PRODUCTS) m (maker (/ k TAKERS))) (| m (<< (taker (% k TAKERS)) (if (more-items m) (* 2 ITEM-BITS) ITEM-BITS))))
+  (if (and JS (>= k JS-STEPS)) (js-steps (- k JS-STEPS)) (>= k PRODUCTS) (let (k (- k PRODUCTS) m (maker (/ k TAKERS))) (| m (<< (taker (% k TAKERS)) (if (more-items m) (* 2 ITEM-BITS) ITEM-BITS))))
     (u< (- k 59) 12) (called-with (+ lua-one-2 (- k 59)) (if (< k 69) (+ 3 (>> (- k 59) 1)) 2))
     (u< (- k 71) 4) (two-rows (just (+ lua-one-0 (- k 71))) TAIL)
     (u< (- k 75) 12) (ends-with (+ lua-one-2 (- k 75)) (if (< k 85) (+ 3 (>> (- k 75) 1)) 2))
@@ -179,22 +185,22 @@
             (do (store2 p 0 h) (rec go (i 0) (if (< i BUCKETS) (do (store2 (step-bucket h i) 0 old) (go (+ i 1)))))))
           (step-bucket h next)))))
 ;; The explicit steps starting with a constant share the first maker (O-CONST).
+(def (product? k) (u< (- k PRODUCTS) (* MAKERS TAKERS)))
 (closed (steps-start first)
   (rec go (i 0)
     (if (< i STEP-COUNT)
       (let (k (step-source i) ops (items-of k) firstop (step-head ops) p (first-place firstop)
-            p (if (or (>= k PRODUCTS)
+            p (if (or (product? k)
                       (and (= firstop O-CONST) (more-items ops))
-                      (and (< k PRODUCTS) (= firstop O-LOADV) (more-items ops)))
+                      (and (= firstop O-LOADV) (more-items ops)))
                 (product-place p (+ STEP-COUNT 1
-                                    (if (and (< k PRODUCTS) (= firstop O-LOADV))
-                                        2
-                                        (/ (max 0 (- k PRODUCTS)) TAKERS))) ops) p))
+                                    (if (product? k) (/ (- k PRODUCTS) TAKERS) (* 2 (= firstop O-LOADV)))) ops) p))
         (if (not (>> ops (if (= (item-op ops) O-CALL) (* 3 ITEM-BITS) ITEM-BITS)))
           (store1 (one-place firstop) 0 (+ i 1))
           ;; A first walk may take a single row. Its step precedes every composition using it.
           (if (not (load1 (one-place firstop) 0)) (wrong-row)))
         (store8 (+ NEXT-STEP (<< i 3)) 0 (step-link (load2 p 0) (more-items ops) (= (item-op ops) O-NUMBER))) (store2 p 0 (+ i 1)) (go (+ i 1))))))
+(def (row-number f r) (/ (- r (fn-rows f)) ROW))
 ;; Where the rows end, from R on, if they do what OPS says behind its first item, else 0. D: what the row in front made, SETS: what is read later.
 (closed (goes-with ops r f sets d stored)
   (let (kept (= (item ops) KEEP) ops (if kept (more-items ops) ops))
@@ -215,15 +221,16 @@
         (let (op (row-op r) rest (more-items ops))
           (if (and (= op O-CALL) rest)
                 (let (tail (more-items (more-items rest))) (if (= (item-op rest) (row-a r)) (goes-with tail (+ r (* ROW (row-width r))) f sets (row-d r) (if (handed tail) 0 1)) 0))
-              (and (or (= op (item-op ops)) (= op O-CONST) (if (= op O-AGAIN) (= (load8 FUEL 0) 0) (or (and JS (= op js-settled)) (by-name? r f)))) (or (not (fed ops)) (and (takes? (fed ops) r d) (or kept stored (spent sets (row-number f r) d)))))
+              (and (or (= op (item-op ops)) (= op O-CONST) (if (= op O-AGAIN) (= (load8 FUEL 0) 0) (or (and JS (= op js-settled)) (by-name? r f)))) (or (not (fed ops)) (and (takes? (fed ops) r d) (or kept stored (fed-spent sets f r d)))))
                 (if (and (= op O-AGAIN) rest) (if (goes-with rest (row-at (fn-rows f) (+ (row-place r) 1)) f sets d 1) (+ r ROW) 0)   ; the round goes on with what stands at the loop's head
                   (goes-with rest (+ r ROW) f sets (row-d r) (if (or (handed rest) (forwards-last? rest)) 0 1)))
               0))
       (and (nothing-row r) (or (= (fed ops) 0) (= (row-op r) O-END))) (goes-with ops (+ r ROW) f sets d stored)
       0)))
+;; What stood in front of a constant may live on while the constant itself is spent.
+(def (fed-spent sets f r d) (if (= (row-d (- r ROW)) d) (made-spent sets (row-number f r) d) (spent sets (row-number f r) d)))
 ;; Is the constant in front of row r a name?
 (def (by-name? r f) (let (c (- r ROW)) (if (nothing-row c) (by-name? c f) (str? (loadv (+ (fn-constants f) (<< (pool-place c) 3)) 0)))))
-(def (row-number f r) (/ (- r (fn-rows f)) ROW))
 ;; Only operand W of row r reads d.
 (closed (takes? w r d)
   (let (op (row-op r) n (if (>= op FIRST-OWN) (fn-params (fn op)) (= op O-STORE8) 3 1))
