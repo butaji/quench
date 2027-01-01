@@ -251,8 +251,8 @@
     (not (some? p))
       (do (learn! (+ p 16) l) (learn! (+ p 24) h) (learn! (+ p 32) (+ s 1)))
     (let (l0 (load8 p 16) h0 (load8 p 24) s0 (being-in p) both (what-both (if (>= s 0) (unlisted s0 l0 h0) s0) (if (>= s0 0) (unlisted s l h) s)))
-      (if (< l l0) (learn! (+ p 16) (if (or (not widen) (and (= l0 h0) (= (+ l 1) l0))) l (>= l (tag l0)) (next-bound l (tag l0)) (= h0 0) (if (= l0 0) l (next-bound l (tag l))) LOWEST)))
-      (if (> h h0) (learn! (+ p 24) (if (not widen) h (<= h (| h0 BELOW-TAG)) (next-bound (upper-step l0 h0 h) (| h0 BELOW-TAG)) (= h 0) h HIGHEST)))
+      (if (< l l0) (learn! (+ p 16) (if (or (not widen) (and (= l0 h0) (= (+ l 1) l0))) l (>= l (tag l0)) (next-bound l (tag l0)) (= h0 0) (if (= l0 0) l (next-bound l (tag l))) (>= l TRUE) (if (= l FALSE) FALSE (next-bound l (tag l))) LOWEST)))
+      (if (> h h0) (learn! (+ p 24) (if (not widen) h (<= h (| h0 BELOW-TAG)) (next-bound (upper-step l0 h0 h) (| h0 BELOW-TAG)) (<= h BELOW-TAG) (if (= h 0) 0 BELOW-TAG) HIGHEST)))
       (learn! (+ p 32) (+ both 1)))))
 (def (join-fact! p q) (if (some? q) (join! p (load8 q 16) (load8 q 24) (being-in q))))
 (rare (join-any! p) (join! p LOWEST HIGHEST 0))
@@ -1316,6 +1316,8 @@
       (and JS (= g js-passed)) (do (put-in-list (seen-what x) FIRST-ITEM (argument t i 1)) (join-value! p x))
       (and JS (= g js-given)) (join-given! p x (argument t i 1))
       (and JS (= g js-number)) (if (and (number-seen? x) (or (formed x) (> (lo x) 0) (< (hi x) 0))) (join-value! p x) (join! p LOWEST HIGHEST (if (and (number-seen? x) (not (fractional? (seen-what x)))) SOME-FORM MIXED-FORM)))   ; a number, also of nothing and of a text
+      (and JS (= g js-constructor))
+        (do (asks-behind R-TYPE-ERROR-PROTO) (join! (fact-place OPEN THROWN) 0 BELOW-TAG K-TABLE) (join-value! p x))
       (and JS (= g js-raise)) (do (join-value! (fact-place OPEN THROWN) x) (join-any! p))
       (and JS (= g js-result)) (do (if (not (and (known x) (= (lo x) 0))) (join-value! p x)) (join-value! p (argument t i 1)))
       (and JS (= g lua-band)
@@ -1524,7 +1526,7 @@
     (if (or (loader-or-searcher? f) (case f (0 lib-rawset lib-time lib-set-any-metatable) 1 0)) (+ HANDS 8 ACTS)
         JS (case f js-protect (+ KEEPS ACTS) (js-call js-apply) (+ HANDS 8 ACTS) js-object (+ HANDS 8) (js-new-regexp js-pattern js-re-exec js-re-test js-str-match js-str-replace js-str-search) (+ KEEPS HANDS 8 ACTS) (js-new-array js-push js-pop js-shift js-sort) (+ HANDS 4 ACTS)
              ;; What these get is read from lists that the run follows, and so is what was in them.
-             (js-split js-slice js-concat js-splice js-unshift js-reverse) (+ KEEPS 4 ACTS) js-delete (+ HANDS 8 ACTS) (js-resolve js-error) ACTS js-create-global ACTS (js-join js-show-array js-find) SHOWS LOOKS) LOOKS)))
+             (js-split js-slice js-concat js-splice js-unshift js-reverse) (+ KEEPS 4 ACTS) js-delete (+ HANDS 8 ACTS) (js-resolve js-error js-const-error js-create-global) ACTS (js-join js-show-array js-find) SHOWS LOOKS) LOOKS)))
 ;; What only the run can follow, and all that is in it.
 (rare (handed-out s) (if (load8 PROVING 0) (do (next-question) (handed-on s))))
 (def (handed-on s) (each-of s one-handed 0))
@@ -1551,10 +1553,10 @@
       (let (g (table-id (loadv ROOTS R-GLOBALS)) k (if (>= n 2) (key-in (argument t i 2)) 0))
         (do (if (> k ANY-KEY) (do (lookup-seen g k) (join! (fact-place g k) 0 0 NIL)) (at-large g))
             (join! (fact-place OPEN THROWN) 0 BELOW-TAG K-TABLE))))
-    (if (and JS (or (= f js-re-exec) (= f js-re-test)))
+    (if (and JS (case f (js-re-exec js-re-test js-const-error) 1 0))
       (do (asks-behind R-TYPE-ERROR-PROTO) (join! (fact-place OPEN THROWN) 0 BELOW-TAG K-TABLE)))
-    (if (and JS (or (= f js-resolve) (= f js-error)))
-      (do (asks-behind R-REFERENCE-PROTO) (asks-behind R-ERROR-PROTO)
+    (if (and JS (case f (js-resolve js-error js-const-error) 1 0))
+      (do (if (!= f js-const-error) (asks-behind R-REFERENCE-PROTO)) (asks-behind R-ERROR-PROTO)
           (join! (fact-place UNSEEN (int (name-of "message"))) 1 BELOW-TAG K-STR)
           (if (= f js-error) (do (asks-behind R-SYNTAX-PROTO) (asks-behind R-TYPE-ERROR-PROTO)))))
     ;; the arrays and patterns that these give are none of the program's tables, and find their methods like all

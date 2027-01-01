@@ -12,6 +12,8 @@ ADAPTERS = {n: 'rt-' + n.rstrip('!') for n in
             'after-copies heap-inner! heap-behead! gc-used real-file on-linux ag-now sys-poll'.split()}
 ADAPTERS['data-text'] = 'rt-data-read'
 ADAPTERS['heap-weak!'] = ADAPTERS['heap-still!'] = 'rt-still'
+for name in ("id-start?", "id-part?"):
+    ADAPTERS[name] = ADAPTERS["rx-" + name] = "js-" + name
 UNAVAILABLE = set(('os-die os-fork os-stack-room? heap-apart os-cwd os-env-list os-map-shared '
                    'os-fork-beside os-map-code os-icache-flush gc-point heap-full! '
                    '%sys-call %syscall %sys-read %sys-write %sys-enter %sys-keep %sys-own %exit '

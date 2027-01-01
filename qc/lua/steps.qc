@@ -101,7 +101,7 @@
 (def (altered op n) (six-rows TWO-IN (as-b op) PUT-BACK n (as-d lua-set-at) DROP))
 (def (back-by op) (five-rows (as-a op) PUT-BACK 3 (as-d lua-set-at) DROP))
 ;; Long ones, of both languages: o.k = o.k - a * p.l * b, o.k + a * p.l * b and o.k + a * p.l, then o.k - a and o.k + a.
-(def (told-row-step i) (if JS (case i 0 (just js-is-type) 1 (just js-self) (js-steps 0)) (just (case i 0 tells-place 1 told-begins 2 told-ends 3 told-tail 4 told-about 5 told-arg 6 told-given told-results))))
+(def (told-row-step i) (if JS (case i 0 (just js-is-type) 1 (just js-self) 2 (just js-constructor) (js-steps 0)) (just (case i 0 tells-place 1 told-begins 2 told-ends 3 told-tail 4 told-about 5 told-arg 6 told-given told-results))))
 (def (shared-step i) (if (>= i JS-STEPS) (+ LONG-STEPS (- i JS-STEPS)) i))      ; behind the long ones JavaScript has its first once more, so that both have as many
 ;; The last three: o.k - p.l, o.k + p.l and o.k * p.l.
 ;; Behind them lists in an object: o.k[a + b] read and written, o.k[a] asked, and a place found by two steps of arithmetic.

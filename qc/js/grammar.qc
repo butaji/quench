@@ -1,13 +1,14 @@
 ;; JAVASCRIPT, as data: its words, and a rule for each part of a program. What the rules call means what they read (lua/parse.qc, js/syntax.qc).
 (use "grammar/read.qc")
 (words (JS-WORDS) "break" "else" "false" "for" "function" "if" "let" "const" "var" "null" "return" "true" "while" "typeof" "new" "try" "catch" "throw" "do"
+  "class" "debugger" "enum" "export" "extends" "import" "super" "with"
   "switch" "case" "default" ("in" 7 7 lua-index) ("instanceof" 7 7 js-is) "delete" "void" "continue" "finally"
   ("||" 1 1 ONE-OF) ("&&" 2 2 EACH-OF) ("|" 3 3 lua-bor) ("^" 4 4 lua-bxor) ("&" 5 5 lua-band)
   ("==" 6 6 js-eq) ("===" 6 6 lua-eq) ("!=" 6 6 js-ne) ("!==" 6 6 lua-ne) ("<" 7 7 lua-lt) (">" 7 7 lua-lt) ("<=" 7 7 lua-le) (">=" 7 7 lua-le)
   ("<<" 8 8 lua-shl) (">>" 8 8 lua-shr) (">>>" 8 8 js-ushr) ("+" 10 10 lua-add) ("-" 10 10 lua-sub) ("*" 11 11 lua-mul) ("/" 11 11 lua-div) ("%" 11 11 lua-mod)
   ("=" 0 WRITES-TO 0) ("+=" 0 WRITES-TO lua-add) ("-=" 0 WRITES-TO lua-sub) ("*=" 0 WRITES-TO lua-mul) ("/=" 0 WRITES-TO lua-div) ("%=" 0 WRITES-TO lua-mod)
   ("&=" 0 WRITES-TO lua-band) ("|=" 0 WRITES-TO lua-bor) ("^=" 0 WRITES-TO lua-bxor) ("<<=" 0 WRITES-TO lua-shl) (">>=" 0 WRITES-TO lua-shr)
-  (">>>=" 0 WRITES-TO js-ushr) ("++" 0 STEPS-BY lua-add) ("--" 0 STEPS-BY lua-sub) "!" "~" "?" ":")
+  (">>>=" 0 WRITES-TO js-ushr) ("++" 0 STEPS-BY lua-add) ("--" 0 STEPS-BY lua-sub) "!" "~" "?" ":" "=>")
 
 ;; A program is JavaScript by how the name of its file ends.
 (def JS-MODULE 2)
@@ -21,11 +22,11 @@
   (blanks) (or ("//" (rest-of-line) (js:blank)) ("/*" (rest-of-comment) (js:blank))
                ((when (js-separator? (g POS) (g END))) (newline) (js:blank))
                ((when (js-space-passed?)) (js:blank))))
+(letters (js:unicode) (or ("{" (hex-number 0x10ffff)) ((hexes 4))))
 (letters (js:escape p)
   (or ((when (line-ends?)) (newline) 0)
       ("x" (byte-put p (hexes 2)))
-      ("u{" (utf8 p (hex-number 0x10ffff)))
-      ("u" (utf8 p (hexes 4)))
+      ("u" (utf8 p (js:unicode)))
       ((when (starts (peek 0) NUMBER)) (utf8 p (js-digit-escape)))
       ((byte-put p (any)))))
 ;; A pattern up to the '/' that ends it, and its flags.
@@ -36,9 +37,16 @@
 (letters (js:pattern-letter) (or ((when (line-ends?)) (js-open-pattern)) ((any))))
 (letters (js:flags) (maybe (when (ascii-letter?)) (any) (js:flags)))
 
+;; IdentifierName also admits keywords as property names.
+(rule (js:property) (or ("<name>") ("<reserved>") ((js-keyword-name))))
+(rule (js:binding) (js-check-binding) "<name>")
+
 ;; EXPRESSIONS
 (rule (js:expression power test)
-  (deeper 1) (= first (token-now)) (= name (name-seen)) (js:prefix) (js:rest power test first name) (deeper -1))
+  (deeper 1)
+  (or ((when (js-arrow? power)) (js:arrow))
+      ((= first (token-now)) (= name (name-seen)) (js:prefix) (js:rest power test first name)))
+  (deeper -1))
 (rule (js:rest power test first name)
   (js:operators power test first)
   (maybe (when (loosest? power)) (or ("?" (js:choice)) ((when (assigns?)) (js:update name)))))
@@ -86,12 +94,12 @@
 ;; What a function was given, without making the object `arguments` of it.
 (rule (js:given name)
   (given-seen)
-  (or ("." (given-field name "<name>"))
+  (or ("." (given-field name (js:property)))
       ("[" (js:expression 0 0) (= k (before-next)) "]" (given-item name k))
       ((given-wholly name))))
 ;; OWNER has the object whose field is being read, or -1.
 (rule (js:suffixes owner)
-  (or ("." (= t (one-value)) (= k "<name>") (named-index t k)
+  (or ("." (= t (one-value)) (= k (js:property)) (named-index t k)
            (or ((when (calls-through? k)) (js:through t k) (js:suffixes -1)) ((js:suffixes t))))
       ("[" (= t (before-next)) (js:expression 0 0) (= k (before-next)) "]" (js:suffixes (js-item-of t k)))
       ((sees "(") (= mark (free)) (= t (receiver owner)) (js:call mark (before-next) t) (js:suffixes -1))))
@@ -107,7 +115,7 @@
   (through-over w))
 (rule (js:new)
   (js-variable "<name>") (js:path) (= w (new-begins)) (or ((sees "(") (js:arguments)) (0)) (new-over w) (js:suffixes -1))
-(rule (js:path) (maybe "." (member-of "<name>") (js:path)))
+(rule (js:path) (maybe "." (member-of (js:property)) (js:path)))
 (rule (js:array)
   (= w (array-begins)) "[" (js:items w 0))
 (rule (js:items w n)
@@ -119,20 +127,29 @@
 (rule (js:fields t)
   (field-next t)
   (or ((sees "}") (fields-counted t 1))
-      ((= k (field-named t (or ((sees "<string>") "<string>") ("<name>") ((unexpected))))) ":" (js:expression 0 0) (field-given t k 1)
+      ((= k (field-named t (or ((sees "<string>") "<string>") ((js:property))))) ":" (js:expression 0 0) (field-given t k 1)
        (or ("," (js:fields t)) ((fields-counted t 1))))))
 
 ;; FUNCTIONS
-(rule (js:function method line)
-  "(" (= from (parameters-begin 1)) (maybe (sees "<name>") (js:names-taken from)) ")" (= at (body-seen)) "{" (= n (parameters-over from 0 at))
-  (= outer (js-directives)) (js-receiver at) (functions-made) (js:block) (js-strict-over outer) (closes "}" line) n)
-(rule (js:names-taken from) (new-parameter "<name>" from) (maybe "," (js:names-taken from)))
+(rule (js:arrow) (function-seen (function-read js:function 1 -1 0)))
+(rule (js:function arrow line)
+  (= from (js-parameters arrow))
+  (or ("(" (maybe (sees "<name>") (js:names-taken from arrow)) ")")
+      ((if arrow) (new-parameter (js:binding) from arrow)) ((unexpected)))
+  (maybe (if arrow) "=>")
+  (or ((sees "{") (= at (body-seen)) "{" (= outer (js-directives)) (js-strict-parameters from outer)
+       (= n (parameters-over from 0 at)) (or ((if arrow)) ((js-receiver at))) (functions-made)
+       (js:block) (js-strict-over outer) (closes "}" line) n)
+      ((if arrow) (= n (parameters-over from 0 -1)) (= mark (free)) (js:expression 0 0) (returns mark (one-value)) n)
+      ((unexpected))))
+(rule (js:names-taken from arrow)
+  (new-parameter (js:binding) from arrow) (maybe "," (maybe (sees "<name>") (js:names-taken from arrow))))
 ;; A block that may be left by an error is a function of its own.
 (rule (js:part method line)
   (= at (body-seen)) "{" (part-begins at) (functions-made) (js:block) (closes "}" line) 1)
 (rule (js:part-called) (= f (protector)) (protected f (function-read js:part 2 -1 0)))
 (rule (js:named-function)
-  (enter-block) (= r (reg)) (= i (new-local "<name>" r)) (function-kept i r (function-read js:function 0 (function-self i r) 0)) (named-function-over i))
+  (enter-block) (= r (reg)) (= i (new-local (js:binding) r)) (function-kept i r (function-read js:function 0 (function-self i r) 0)) (named-function-over i))
 
 ;; STATEMENTS
 (rule (js:block) (block-begins) (js:statements) (block-over))
@@ -163,6 +180,7 @@
   (or ((sees "++" "--") (js:step-first))
       ("new" (js:new))
       ((sees "delete" "void" "typeof" "!" "-" "+" "~" "<number>" "<string>" "[" "/" "/=") (js:expression 0 0) (one-value))
+      ((when (js-arrow? 0)) (js:arrow) (one-value))
       ((js:plain-statement)))
   (maybe "," (registers-back) (js:expressions)))
 (rule (js:plain-statement)
@@ -179,14 +197,14 @@
 (rule (js:round-of-do) (= c (body-begins)) (js:body) (body-over c))
 ;; Gives the name that it declares last.
 (rule (js:var fixed)
-  (= name "<name>") (maybe "=" (js:expression 0 0) (var-given name (one-value))) (var-fixed fixed name) (or ("," (js:var fixed)) (name)))
+  (= name (js:binding)) (or ("=" (js:expression 0 0) (var-given name fixed (one-value))) ((if fixed) (no-value fixed 0)) (0)) (or ("," (js:var fixed)) (name)))
 (rule (js:let fixed)
-  (= r (reg)) (= i (new-local "<name>" 0)) (or ("=" (js:expression 0 0) (single r)) ((no-value fixed r))) (let-over fixed i r) (maybe "," (js:let fixed)))
+  (= r (reg)) (= i (new-local (js:binding) 0)) (or ("=" (js:expression 0 0) (single r)) ((no-value fixed r))) (let-over fixed i r) (maybe "," (js:let fixed)))
 (rule (js:inner-function)
-  (= name "<name>") (variable name) (= t (target-kept)) (target-assigned t (function-read js:function 0 (path-named t name) 0)))
-(rule (js:top-function) (= name "<name>") (top-function name (function-read js:function 0 -1 name)))
+  (= name (js:binding)) (variable name) (= t (target-kept)) (target-assigned t (function-read js:function 0 (path-named t name) 0)))
+(rule (js:top-function) (= name (js:binding)) (top-function name (function-read js:function 0 -1 name)))
 ;; One that stands in the block of a function is there from the start.
-(rule (js:own-function) (= i (own-function-named "<name>")) (function-filled i (function-read js:function 0 (own-function-self i) 0)))
+(rule (js:own-function) (= i (own-function-named (js:binding))) (function-filled i (function-read js:function 0 (own-function-self i) 0)))
 (rule (js:for)
   "(" (enter-block)
   (= name (or ("var" (js:var 0))
@@ -218,6 +236,6 @@
       ((maybe "catch" (= w (failed-begins r)) (js:handler (js-completion-value r) r) (failed-over w))
        (= fresh (cleanup-begins r)) "finally" "{" (js:block) "}" (cleanup-over fresh) (= w (part-left r)) (raises w) (tried-over w))))
 (rule (js:handler x pending)
-  (enter-block) (maybe "(" (= i (new-local "<name>" 0)) ")" (caught-in i x))
+  (enter-block) (maybe "(" (= i (new-local (js:binding) 0)) ")" (caught-in i x))
   (or ((if pending) (pending-in pending (js:part-called))) ("{" (js:block) "}"))
   (leave-block))
