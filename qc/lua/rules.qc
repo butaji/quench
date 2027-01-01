@@ -478,7 +478,8 @@
       (f* s (two-to n)))))
 
 ;; a number, or a string that reads like one; else nil
-(def (as-number (v val)) val (if (number? v) v (str? v) (text-number v) (val 0)))
+;; A number goes through its form, which costs nothing: so whoever gets it knows that it is one, even where nothing else is known of it.
+(def (as-number (v val)) val (if (int? v) (int-val (int-of v)) (float? v) (num-val (num-of v)) (boxed? v) v (str? v) (text-number v) (val 0)))
 (rare (text-number (s val)) val
   (let (n (str-len s) b (+ (int s) BYTES) from (rec go (i 0) (if (and (< i n) (white (str-byte s i))) (go (+ i 1)) i))
         to (rec go (i n) (if (and (> i from) (white (str-byte s (- i 1)))) (go (- i 1)) i)))

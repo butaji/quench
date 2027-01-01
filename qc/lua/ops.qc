@@ -94,6 +94,10 @@
   (if (str? v) (int-val (str-len v))
     (if (= (facts-say F-META (val -1) v) 0) (table? v) (bare? v)) (int-val (count-known v))
     (len-other v (this-row))))
+;; The method that a table may have for operation OP, 0: there is none.
+(def (method-for op)
+  (case op lua-index "__index" lua-set-index "__newindex" lua-add "__add" lua-sub "__sub" lua-mul "__mul" lua-div "__div" lua-mod "__mod" lua-pow "__pow" lua-idiv "__idiv" lua-band "__band" lua-bor "__bor"
+    lua-bxor "__bxor" lua-shl "__shl" lua-shr "__shr" lua-unm "__unm" lua-bnot "__bnot" lua-concat "__concat" lua-len "__len" lua-eq "__eq" lua-ne "__eq" lua-lt "__lt" lua-le "__le" lua-close-vars "__close" 0))
 ;; truth: 0 or not
 (def (lua-truth (v val)) (if (= v 0) 0 (= v FALSE) 0 JS (js-truth v) 1))
 (closed (plain-add-if (c val) (k val) (x val)) val (if (lua-truth c) (lua-add x k) x))

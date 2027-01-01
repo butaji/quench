@@ -1614,11 +1614,14 @@
     (if (and (& notes FORM) (u< at (* (made) FN))) (of-form (/ at FN)) (- 0 (>>> (<< notes 32) 48)))))
 (def (what-born f kind) (if (and (& (fn-notes f) MAKES) (known kind)) (lo kind) (what-given f)))
 (def (number-form? s) (< s NO-OBJECT))
-(def (what-both a b)
-  (if (or (= a b) (= b NOT-SEEN)) a (= a NOT-SEEN) b
-    (>= b 0) (if (< a 0) (what-both b a) (objects-both a b))
+(def (what-both a b) (if (or (= a b) (= b NOT-SEEN)) a (= a NOT-SEEN) b (one-of-two (whole-what a b) (whole-what b a))))
+;; Beside another number, an object that holds one is only how a whole number is kept.
+(def (whole-what a b) (if (and (= a K-INT) (number-form? b)) SOME-FORM a))
+(def (one-of-two a b)
+  (if (= a b) a
+    (>= b 0) (if (< a 0) (one-of-two b a) (objects-both a b))
     (>= a 0) (if (or (not (kept-what b)) (= (| b 1) (| NO-OBJECT 1))) a (objects-both a b))
-    (= b NIL) (what-both b a)
+    (= b NIL) (one-of-two b a)
     (kept-what b) (if (or (= a NIL) (= (| a 1) (| b 1))) (| b 1) (and (< a NO-OBJECT) (< b NO-OBJECT)) (| (if (or (fractional? a) (fractional? b)) MIXED-FORM SOME-FORM) (& (| a b) 1)) NO-OBJECT)
     (kept-what a) NO-OBJECT PLAIN-VALUE))
 (def (objects-both a b) (if (load8 EITHER 0) (call (load8 EITHER 0) a b) (< b 0) 0 (= (& a 255) (& b 255)) (& a 255) 0))
@@ -2708,12 +2711,12 @@
                         (if g
                           (do (if (& (fn-notes f) MAKES) (effect! g MOVING))
                               (if (= (load1 (+ MIX-CYCLE g) 0) 1) (go (+ i 1) 1)
-                                (do (mixed g) (go (+ i 1) cyc))))
+                                (do (mixed g) (go (+ i 1) (or cyc (if (>= (load1 (+ MIX-CYCLE g) 0) 3) 2 0))))))
                           (go (+ i 1) cyc))))))
           (if (rule? f) (let (at (pointer (load8 (fn-constants f) 0))) (terms-mixed (+ at 8) (behind-term at))))
           (residual f f 0 0)
           (store4 f 44 0)
-          (store1 (+ MIX-CYCLE n) 0 (if cyc 3 2))
+          (store1 (+ MIX-CYCLE n) 0 (case cyc 0 2 1 3 4))
           (if (and (= (fn-result f) VAL) (not (what-given f))) (gives-opened n))
           (mix-cost 1 n f))))))
 
