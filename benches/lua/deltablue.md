@@ -20,9 +20,9 @@ System: linux-x86_64. A goal that is met has a +.
 
 | Mode | Against | Time, ms | Speed, goal 2.0x | Start, goal 0.75x | Memory, KB | goal 0.75x |
 | --- | --- | --- | --- | --- | --- | --- |
-| no-jit | Lua 5.5.1, LuaJIT without JIT | 187.4 / 539.3 | 2.88 + | 0.59 + | 21856 / 39364 | 0.56 + |
-| default | Lua 5.5.1, LuaJIT | 212.9 / 369.1 | 1.73 - | 0.71 + | 23432 / 39256 | 0.60 + |
-| aot | C++ -O3 | 16.9 / 22.4 | 1.33 - | 0.20 + | 12360 / 9424 | 1.31 - |
+| no-jit | Lua 5.5.1, LuaJIT without JIT | 188.9 / 584.6 | 3.09 + | 0.51 + | 21912 / 39392 | 0.56 + |
+| default | Lua 5.5.1, LuaJIT | 210.2 / 451.4 | 2.15 + | 0.63 + | 23444 / 39404 | 0.59 + |
+| aot | C++ -O3 | 19.2 / 23.3 | 1.21 - | 0.20 + | 12220 / 9424 | 1.30 - |
 
 | Primitive, ns per step | C | aot | default | no-jit | LuaJIT | aot / C |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -37,7 +37,8 @@ System: linux-x86_64. A goal that is met has a +.
 | Mode | Difference | State |
 | --- | --- | --- |
 | aot | A call with four possible targets takes 1.6x of C | open, cause to be worked out |
-| aot | Memory is about three times what is alive, since the collector copies | open |
+| aot | Memory is about three times what is alive, since the collector copies. Sliding the large heap in place, with the objects that die with their round behind it: 12.3 to 8.6 MB (goal 7.1), but 15.7 to 21.8 ms; marking and moving take about 300 instructions an object, a copy 60 | tried and dropped |
+| aot | 31 % of what is alive at the peak (5.0 MB) are tables of 64 bytes that hold one short list, 27 % variables of 56 | open |
 
 
 ## Source and QC evidence
