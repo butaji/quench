@@ -88,7 +88,8 @@
 
 (def (into to) (if (< to 0) (reg) to))
 (rare (emit-op op a b to) (let (d (into to)) (emit op d a b) d))
-(def (up-word n) (+ 16 (<< (+ n JS) 3)))
+(def (capture-offset n) (+ 16 (<< n 3)))
+(def (up-word n) (capture-offset (+ n JS)))
 ;; its value in a reg: in `to`, or wherever it is if to is -1
 (closed (single to)
   (let (a (e-a) b (e-b))
@@ -98,7 +99,9 @@
       X-CELL (emit-op O-LOADV a 8 to)
       X-UP (emit-op O-LOADV 0 (up-word a) to)
       X-UP-CELL (let (d (emit-op O-LOADV 0 (up-word a) to)) (emit O-LOADV d d 8) d)
-      X-INDEX (let (k (key-reg a b)) (emit-op lua-index a k (if (and (< b 0) (< to 0)) k to)))
+      (X-INDEX X-UNBOUND) (let (k (key-reg a b))
+        (if (and JS (= (e-kind) X-UNBOUND)) (js-check-name a b k))
+        (emit-op lua-index a k (if (and (< b 0) (< to 0)) k to)))
       X-CALL (do (one-result (row-of a)) (told-gave (if (< to 0) b (do (store2 (row-of a) 2 to) to))))
       X-MANY (emit-op lua-first a 0 to)
       0)))
@@ -468,7 +471,9 @@
 (closed (function-read text method self (global val))
   (let (outer (fresh PARSER-SIZE) mine (frame (min (g LOCAL-TOP) MAX-UPVALUES)) line (g LINE) first (made) mark (load8 ROWS-AT 0))
     (copy outer P PARSER-SIZE)
-    (function-start self mine line)
+    ;; A protected JS block runs as a function but inherits the enclosing
+    ;; function's source line. Zero still denotes script code.
+    (function-start self mine (if (and JS (= method 2)) (g F-LINE) line))
     (if (telling?) (told-function line))
     (let (n (call text method line))
       ;; Restore the enclosing slots before forwarding captures or reading the body again.
@@ -479,7 +484,7 @@
         (let (f (do (if (and JS (!= method 2) (not (returned?))) (emit O-RET 0 (constant (reg) (val 0)) 0)) (function-end n)) ups (g F-UPS))
           (copy (+ P F-ROWS) (+ outer F-ROWS) (- F-END F-ROWS))
           ;; Script functions that capture only globals already have all their inputs.
-          (if (and JS global (or (not ups) (and (= ups 1) (= (load4 mine 0) 0))))
+          (if (and JS global (not (eval-env)) (or (not ups) (and (= ups 1) (= (load4 mine 0) 0))))
             (do (if (not (g LEARNED)) (raw-set (loadv ROOTS R-GLOBALS) global (main-closure f))) 0)
             (closure f ups mine)))))))
 (def (function-start self mine line)
@@ -877,7 +882,7 @@
     X-CELL (emit O-STORE8 r a 8)
     X-UP-CELL (emit O-STORE8 r (emit-op O-LOADV 0 (up-word a) -1) 8)
     X-UP 0                                ; only in the first walk, before it seen known to be a cell
-    X-INDEX (set a (key-reg a b) r)
+    (X-INDEX X-UNBOUND) (set a (key-reg a b) r)
     (syntax "syntax error")))
 (def (not-const i (name val)) (if (load1 (local i) 14) (semantic (str-join (str-text "attempt to assign to const variable '") (str-join name (str-text "'"))))))
 ;; A completed assignment before the first capture needs no cell unless control can come back.
@@ -1007,7 +1012,6 @@
   (enter-block)
   ;; A text that assigns _ENV begins with `local _ENV = _ENV`.
   (if (cell? 0) (let (r (emit-op O-LOADV 0 (up-word 0) -1) i (new-local (loadv (local 0) 0) 0)) (s F-FRESH (g F-FREE)) (locals-born i r 1)))
-  (if JS (js-top-vars))
   (if JS (js:program) (lua:program))
   (leave-block)
   (function-end TAKES-LIST))

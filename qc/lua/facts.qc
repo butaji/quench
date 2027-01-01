@@ -23,8 +23,11 @@
 (room GIVEN-UP 8)         ; the program can ask for any name, since it goes through a table or loads texts
 (room NEEDED-BLOCKS 8)
 (def (need-block key) (store8 NEEDED-BLOCKS 0 (| (load8 NEEDED-BLOCKS 0) (- 0 key))))
-(def (any-name? f) (case f (lib-next lib-pairs lib-load lib-loadfile lib-dofile lib-require lib-from-preload lib-from-file) (store8 GIVEN-UP 0 1)
-    lib-set-any-metatable (do (store8 GIVEN-UP 0 1) (join! (fact-place OPEN METHODS) 0 0 NIL)) 0))
+(def (loads-code? f) (case f (js-eval js-direct lib-load lib-loadfile lib-dofile lib-require) 1 0))
+(def (loader-or-searcher? f) (or (loads-code? f) (case f (lib-from-preload lib-from-file) 1 0)))
+(def (any-name? f)
+  (if (or (loader-or-searcher? f) (= f lib-next) (= f lib-pairs)) (store8 GIVEN-UP 0 1)
+    (= f lib-set-any-metatable) (do (store8 GIVEN-UP 0 1) (join! (fact-place OPEN METHODS) 0 0 NIL)) 0))
 (def (fact-at i) (+ KNOWN (* 56 i)))
 (rare (fact-of-both a b) (asked (fact-place a b)))
 (closed (asked p)
@@ -1282,6 +1285,10 @@
     (store8 at 24 (seen-what x)) (if (or (= g lua-set-index) (= g lua-field) (and JS (>= g lua-add) (<= g lua-mod))) (store8 at 8 (seen-what (argument t i 1)))) (store8 at 32 (| g (case g (lua-index lua-set-index lua-field) (<< (key-in (argument t i 1)) 16) 0)))
     (if
       (and JS (= g js-linked)) (linked p x (argument t i 1))
+      (and JS (= g js-self))
+        (do (if (not (and (known x) (= (lo x) 0))) (join-value! p x))
+            (if (or (formed x) (and (<= (lo x) 0) (>= (hi x) 0)))
+              (let (v (loadv ROOTS R-GLOBALS)) (join! p (int v) (int v) (table-id v)))))
       (and JS (= g js-settled)) (join-value! p x)
       (and JS (= g js-next-key)) (do (told-apart (seen-what x)) (at-large (seen-what x)) (join-any! p))   ; it walks through the list as well
       (and JS (= g js-arguments))
@@ -1462,11 +1469,11 @@
     (lib-pcall lib-xpcall lib-gsub lib-concat lib-create lib-resume lib-yield lib-wrap lib-wrapped lib-close) (+ KEEPS ACTS)
     (lib-insert lib-remove lib-sort lib-move) (+ HANDS 4 ACTS)
     (lib-pack lib-date) (+ KEEPS 8)
-    (0 lib-rawset lib-time lib-load lib-loadfile lib-dofile lib-require lib-from-preload lib-from-file lib-set-any-metatable) (+ HANDS 8 ACTS)
     (lib-open lib-tmpfile lib-popen lib-io-input lib-io-output lib-io-read lib-io-write lib-io-lines lib-next-line lib-file-read lib-file-write lib-file-lines lib-file-close lib-file-shut lib-file-flush lib-setvbuf lib-file-seek) (+ KEEPS 16 ACTS)
-    (if JS (case f js-protect (+ KEEPS ACTS) (js-call js-apply) (+ HANDS 8 ACTS) js-object (+ HANDS 8) (js-new-regexp js-pattern js-re-exec js-re-test js-str-match js-str-replace js-str-search) (+ KEEPS HANDS 8 ACTS) (js-new-array js-push js-pop js-shift js-sort) (+ HANDS 4 ACTS)
+    (if (or (loader-or-searcher? f) (case f (0 lib-rawset lib-time lib-set-any-metatable) 1 0)) (+ HANDS 8 ACTS)
+        JS (case f js-protect (+ KEEPS ACTS) (js-call js-apply) (+ HANDS 8 ACTS) js-object (+ HANDS 8) (js-new-regexp js-pattern js-re-exec js-re-test js-str-match js-str-replace js-str-search) (+ KEEPS HANDS 8 ACTS) (js-new-array js-push js-pop js-shift js-sort) (+ HANDS 4 ACTS)
              ;; What these get is read from lists that the run follows, and so is what was in them.
-             (js-split js-slice js-concat js-splice js-unshift js-reverse) (+ KEEPS 4 ACTS) js-delete (+ HANDS 8 ACTS) (js-join js-show-array js-find) SHOWS LOOKS) LOOKS)))
+             (js-split js-slice js-concat js-splice js-unshift js-reverse) (+ KEEPS 4 ACTS) js-delete (+ HANDS 8 ACTS) (js-resolve js-error) (+ 8 ACTS) js-create-global ACTS (js-join js-show-array js-find) SHOWS LOOKS) LOOKS)))
 ;; What only the run can follow, and all that is in it.
 (rare (handed-out s) (if (load8 PROVING 0) (do (next-question) (handed-on s))))
 (def (handed-on s) (each-of s one-handed 0))
@@ -1488,6 +1495,14 @@
   (rec go (k 1) (if (<= k (if (< n 0) 1 n)) (do (shown-by (lib-gets t i k self)) (go (+ k 1)))))
   (let (what (what-done f))
     (if (and JS (case f (js-new-array js-push js-pop js-split js-slice js-concat js-splice js-shift js-unshift js-reverse js-sort) 1 0)) (do (array-length-written) (if (!= f js-new-array) (rec go (k 1) (if (<= k (if (< n 0) 1 n)) (do (at-large (lib-gets t i k self)) (go (+ k 1))))))))
+    ;; Resolving a name reads the global table's slots and may throw an object.
+    (if (and JS (= f js-resolve))
+      (do (at-large (table-id (loadv ROOTS R-GLOBALS))) (join! (fact-place OPEN THROWN) 0 BELOW-TAG K-TABLE)))
+    (if (and JS (or (= f js-re-exec) (= f js-re-test)))
+      (do (asks-behind R-TYPE-ERROR-PROTO) (join! (fact-place OPEN THROWN) 0 BELOW-TAG K-TABLE)))
+    (if (and JS (or (= f js-resolve) (= f js-error)))
+      (do (asks-behind R-REFERENCE-PROTO) (asks-behind R-ERROR-PROTO)
+          (if (= f js-error) (do (asks-behind R-SYNTAX-PROTO) (asks-behind R-TYPE-ERROR-PROTO)))))
     ;; the arrays and patterns that these give are none of the program's tables, and find their methods like all
     (let (root (if JS (case f (js-split js-slice js-concat js-splice js-re-exec js-str-match) R-ARRAY-PROTO (js-new-regexp js-pattern) R-REGEXP-PROTO 0) 0)) (if root (asks-behind root)))
     (if (& what SHOWS) (rec go (k 1) (if (<= k (if (< n 0) 1 n)) (do (shown-through (lib-gets t i k self)) (go (+ k 1))))))

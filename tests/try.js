@@ -59,3 +59,13 @@ function wind(n) {
   return 7;
 }
 try { console.log(wind(0)); wind(1); } catch (e) {console.log(e);}
+// An absent binding differs from one that contains undefined.
+console.log(typeof missing, typeof (missing), undefined);
+try { missing; } catch (e) {
+  console.log(e.name, e.message, e.constructor === ReferenceError,
+              e instanceof ReferenceError, e instanceof Error);
+}
+try { typeof missing.value; } catch (e) { console.log(e.name); }
+function readEmpty() { return empty; }
+var empty;
+console.log(readEmpty());

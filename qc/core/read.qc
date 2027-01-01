@@ -489,7 +489,8 @@
         (store4 f 32 (| (& flag (| CLOSED PURE-ALLOC)) (load8 OWN-FILE 0)))
         (store4 f 40 (| (& flag 0xffff) (takes-place (fn-params f) 0) (<< (if (= k NONE) (do (at! p) INT) (min k UNWRITTEN)) 8)))
         (store8 f 0 (text-at)))
-      (if (>= flag RULE) (do (if (< flag ONLY-TERMS) (store4 f 40 (<< VAL 8))) (store4 f 44 (- 0 (>> flag 40))) (mentions (word (+ READS-RULE 10) 9))))
+      ;; Only executable rules call read-rule. Raw data and words return their terms.
+      (if (>= flag RULE) (do (if (< flag ONLY-TERMS) (do (store4 f 40 (<< VAL 8)) (mentions (word (+ READS-RULE 10) 9)))) (store4 f 44 (- 0 (>> flag 40)))))
       (skip-rest)
       (store8 BY 0 0)
       (forget mark))))

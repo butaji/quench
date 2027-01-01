@@ -22,7 +22,7 @@
     (if (not open) (records-named records))
     (let (table-bytes (table-segments records size PAGE shared) from (if open (+ after rest) memory)
           head-bytes (+ 64 (* 56 8)))
-      (store8 FREE-FROM 0 (if open from (+ memory PAGE table-bytes))) (store8 FREE-START 0 FREE-LINES)
+      (start-lines from (if open from (+ memory PAGE table-bytes)))
       (if (not open)
         (do (lines-freed shared head-bytes table-bytes) (all-placed shared memory gap after start end)))
       (let (data (- (load8 FREE-FROM 0) from) code (+ (load8 FREE-FROM 0) (if open 0 PAGE)) entry 1024

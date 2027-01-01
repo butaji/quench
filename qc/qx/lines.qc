@@ -19,16 +19,26 @@
 (def (record-in shared n) (let (i (* FN n)) (+ shared (load4 (+ PAGE-PLACE (& (>> i 10) -4)) 0) (& i (- PAGE 1)))))
 (use "qx/reach.qc")
 ;; The file's memory in lines of 16 bytes. The free ones of the head and of the table are filled first.
-(room FREE-LINES (<< 1 20))
+(def LINE-COUNT (<< 1 20))
+(room FREE-LINES LINE-COUNT)
 (room FREE-FROM 8)         ; all from here on is free
 (room FREE-START 8)        ; the first line that is looked at
-(def (free-line at) (+ FREE-LINES (>> (- at (behind-table)) 4)))
+;; Only closed images reuse their table holes. For open images index
+;; from the first allocatable address, excluding the application rooms.
+(room LINE-ORIGIN 8)
+(def (start-lines origin from)
+  (store8 LINE-ORIGIN 0 origin) (store8 FREE-FROM 0 from) (store8 FREE-START 0 FREE-LINES))
+(def (free-line at)
+  (let (n (>> (- at (load8 LINE-ORIGIN 0)) 4))
+    (if (u< LINE-COUNT n) (wrong "too many image lines"))
+    (+ FREE-LINES n)))
+(def (line-place p) (+ (load8 LINE-ORIGIN 0) (<< (- p FREE-LINES) 4)))
 (def (room-in-file bytes bad)
   (let (n (>> (+ bytes 15) 4) free (load8 FREE-FROM 0) end (free-line free))
     (rec go (p (load8 FREE-START 0) k 0)
-      (if (= k n) (do (clear-bytes (- p n) n) (+ (behind-table) (<< (- p n FREE-LINES) 4)))
+      (if (= k n) (do (clear-bytes (- p n) n) (line-place (- p n)))
         (>= p end) (let (at (whole-loops bad free)) (do (rec skip (q p) (if (< q (free-line at)) (do (store1 q 0 1) (skip (+ q 1))))) (store8 FREE-FROM 0 (+ at (<< n 4))) at))
-        (go (+ p 1) (if (and (load1 p 0) (or k (not (splits? bad (<< (- p FREE-LINES) 4))))) (+ k 1) 0))))))
+        (go (+ p 1) (if (and (load1 p 0) (or k (not (splits? bad (line-place p))))) (+ k 1) 0))))))
 (rare (holes-left) (store8 FREE-START 0 (free-line (load8 FREE-FROM 0))))
 (def (other-segment) (let (at (+ (pages (load8 FREE-FROM 0)) PAGE)) (do (store8 FREE-FROM 0 at) (holes-left) at)))
 ;; What a closed program's records say, the free lines of the head and of its table, and where its texts and objects go.

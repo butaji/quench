@@ -446,7 +446,14 @@
 (def (re-no-groups from many) (rec go (k 0) (if (< k many) (do (store8 (nth RE-CAPS (+ from k)) 0 -1) (go (+ k 1))))))
 
 (def (re-fast? (re val)) (and (table? re) (= (layout-of re) (loadv ROOTS R-RE-LAYOUT))))
-(def (js-re-prog (re val)) val (if (re-fast? re) (loadv (slot-at re 3) 0) (raw-get re (name-of "__prog"))))
+(def (js-re-prog (re val)) val
+  (if (re-fast? re) (loadv (slot-at re 3) 0)
+    (and (table? re) (= (meta-of re) (loadv ROOTS R-REGEXP-PROTO))) (raw-get re (name-of "__prog"))
+    (val 0)))
+(def (js-re-receiver (re val)) val
+  (let (prog (js-re-prog re)) (if (str? prog) prog (bad-receiver))))
+(rare (bad-receiver) val
+  (thrown (js-error-object (loadv ROOTS R-TYPE-ERROR-PROTO) (str-text "RegExp receiver expected"))))
 (def (js-re-last-get (re val)) val (if (re-fast? re) (loadv (slot-at re 7) 0) (lua-index re (name-of "lastIndex"))))
 (def (js-re-last-set (re val) v) (if (re-fast? re) (put-slot re 7 (int-word v)) (raw-set re (name-of "lastIndex") (int-word v))))
 
@@ -500,7 +507,7 @@
 (def (js-prog-flags (p val)) (if (str? p) (load4 (+ (int p) BYTES) 8) 0))
 (def (js-re-flags (re val)) (js-prog-flags (js-re-prog re)))
 (def (js-re-source (re val)) val (js-text (lua-index re (name-of "source")) 0))
-(def (js-is-re (x val)) (and (table? x) (str? (js-re-prog x))))
+(def (js-is-re (x val)) (str? (js-re-prog x)))
 
 (closed (js-re-layout) val
   (let (old (loadv ROOTS R-RE-LAYOUT))
@@ -570,7 +577,7 @@
   (js-make-re (loadv f 24) (lua-pick l 1) (lua-pick l 2) (lua-pick l 3)))
 
 (apart (js-re-exec (f val) (re val) (s val)) val
-  (let (str (js-text s 0) prog (js-re-prog re) fl (js-prog-flags prog)
+  (let (prog (js-re-receiver re) str (js-text s 0) fl (js-prog-flags prog)
         li (if (& fl (| RE-G RE-STICKY)) (max 0 (js-integer (js-re-last-get re))) 0)
         end (if (> li (str-len str)) -1 (re-search prog str li)))
     (if (< end 0)
@@ -581,7 +588,7 @@
           (js-re-named re str a) a)))))
 
 (apart (js-re-test (f val) (re val) (s val)) val
-  (let (str (js-text s 0) prog (js-re-prog re) fl (js-prog-flags prog)
+  (let (prog (js-re-receiver re) str (js-text s 0) fl (js-prog-flags prog)
         li (if (& fl (| RE-G RE-STICKY)) (max 0 (js-integer (js-re-last-get re))) 0)
         end (if (> li (str-len str)) -1 (re-search prog str li)))
     (if (& fl (| RE-G RE-STICKY)) (js-re-last-set re (if (< end 0) 0 end)))

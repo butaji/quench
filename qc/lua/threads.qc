@@ -4,7 +4,7 @@
 ;; The object: the block that it runs in, 0 once it has ended, then whether that was by an error, and the error.
 (def T-TOLD 40)                 ; what is told of it (told.qc)
 (def THREAD-GUARD (<< 1 14))
-(room COMING 16)               ; who goes on next; and whether the one that gives back control has failed
+(given COMING 16)               ; who goes on next; and whether the one that gives back control has failed
 (def (thread-new block) val (let (o (object K-THREAD 3 48)) (do (store8 o 16 block) (store8 o T-TOLD (if (telling?) (told-block (told-word T-LIST) (told-word T-REGISTRY)) (val 0))) (store8 block T-OBJECT o) o)))
 (def (block-of (t val)) (load8 t 16))
 (def (threads-begin)

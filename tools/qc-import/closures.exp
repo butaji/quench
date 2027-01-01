@@ -1,0 +1,5 @@
+; Test dynamic callbacks from a higher-order experimental function.
+(let ((apply-num (fn (add x y)
+        ((cx-bin (if add js-add-num js-mul-num) (cx-const x) (cx-const y))
+         (quote ())))))
+  apply-num)

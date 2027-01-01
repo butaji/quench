@@ -7,8 +7,8 @@
     (if p (do (sys 11 p (load8 DECODED 8)) (store8 DECODED 0 0))) (if (= r 0) (val (throw 0)) r)))   ; it is for the run only
 ;; A file may begin with a mark of its letters, and with a line for the system.
 (def (parse-file (source val)) val
-  (let (p (load8 source 0) n (load8 source 8) k (* 3 (and (>= n 3) (= (& (load4 p 0) 0xffffff) 0xbfbbef)))
-        k (if (and (< k n) (= (load1 (+ p k) 0) '#')) (rec go (k k) (if (or (= k n) (= (load1 (+ p k) 0) 10)) k (go (+ k 1)))) k)
+  (let (p (load8 source 0) n (load8 source 8) k (if JS (js-hashbang p n) (* 3 (and (>= n 3) (= (& (load4 p 0) 0xffffff) 0xbfbbef))))
+        k (if (and (not JS) (< k n) (= (load1 (+ p k) 0) '#')) (rec go (k k) (if (or (= k n) (= (load1 (+ p k) 0) 10)) k (go (+ k 1)))) k)
         k (if (and (< (+ k 1) n) (= (load1 (+ p k) 0) 10) (= (load1 (+ p k) 1) BINARY)) (+ k 1) k) bad (bad-mode (if (< k n) (load1 (+ p k) 0) 0) (loadv source 16)))
     (if (!= bad 0) (thrown bad) (int-word (parse-any (+ p k) (- n k))))))
 (def BINARY 27)        ; what is no text but was made by `string.dump` begins with it
@@ -56,18 +56,18 @@
   (let (binary (= c BINARY) mode (if (= mode 0) (str-text "bt") mode))
     (if (rec has (i 0) (and (< i (str-len mode)) (or (= (str-byte mode i) (if binary 'b' 't')) (has (+ i 1))))) (val 0)
       (str-join (str-text (if binary "attempt to load a binary chunk (mode is '" "attempt to load a text chunk (mode is '")) (str-join mode (str-text "')"))))))
-(apart (lib-load (f val) (l val)) val
+(closed (read-text (s val) (name val)) val
   ;; Parsing needs a stable address. Copy moving strings into the frame if they fit.
   ;; Release larger copies even when a syntax error unwinds the parser.
+  (let (n (if (lasts? s) 0 (size-of s)) big (> n LOCAL-TEXT)
+        text (if n (let (p (if big (map-room n) (fresh LOCAL-TEXT))) (copy8 p (int s) (>> n 3)) (val p)) s)
+        r (do (store8 ROOTS R-CHUNK name) (read-chunk chunk-of text)))
+    (if big (sys 11 (int text) n)) r))
+(apart (lib-load (f val) (l val)) val
   (let (a (lua-pick l 0) name (lua-pick l 1) mode (lua-pick l 2) s (if (lua-function? a) (catch pieces a) (or (str? a) (number? a)) (text-of a) (bad-argument 1 "load" a "function"))
         bad (if (str? s) (bad-mode (byte-or-0 s 0) (if (= mode 0) mode (need-text 3 "load" mode))) (list-at s 1)))
     (if (or (not (str? s)) (!= bad 0)) (list-2 (val 0) bad)
-      (let (n (if (lasts? s) 0 (size-of s)) big (> n LOCAL-TEXT)
-            name (if (!= name 0) (need-text 2 "load" name) (lua-function? a) (str-text "=(load)") s)
-            text (if n (let (p (if big (map-room n) (fresh LOCAL-TEXT))) (copy8 p (int s) (>> n 3)) (val p)) s)
-            r (do (store8 ROOTS R-CHUNK name) (read-chunk chunk-of text)))
-        (if big (sys 11 (int text) n))
-        (in-env r l 3)))))
+      (in-env (read-text s (if (!= name 0) (need-text 2 "load" name) (lua-function? a) (str-text "=(load)") s)) l 3))))
 (def NAME-SHOWN 59)
 (rare (chunk-name (s val)) val
   (let (n (- (str-len s) 1))
