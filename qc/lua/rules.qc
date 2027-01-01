@@ -499,7 +499,9 @@
       (and (str? a) (str? b)) (if or-same (not (str-less b a)) (str-less a b))
       (let (m (either-method a b name))
         (if (!= m 0) (lua-truth (meta-call-2 m a b))
-          (int (less-fails a b)))))))
+          ;; As the 5.4 that is usual does: who can't say `a <= b` may say `not (b < a)`.
+          (let (m (if or-same (either-method b a "__lt") (val 0)))
+            (if (!= m 0) (not (lua-truth (meta-call-2 m b a))) (int (less-fails a b)))))))))
 ;; i < x, i <= x
 (closed (int-num i (x num) or-same)
   (if (or JS (u< (+ i HALF) (* 2 HALF))) (if or-same (f<= (float i) x) (f< (float i) x))

@@ -48,3 +48,4 @@ nil	nil	1
 nil	nil	1
 4	nil	nil
 nil	nil	1
+true	false	true	171
