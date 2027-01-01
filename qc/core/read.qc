@@ -1,6 +1,7 @@
 ;; QC text to rows, in two walks: the first finds every definition, the second writes each function's rows in one go, straight from the text.
 (use "core/write.qc")
 (use "core/run.qc")
+(use "core/terms.qc")
 ;; QX builds in a separate arena.
 (room PROGRAM 8)
 (def (table) (load8 PROGRAM 0))
@@ -84,7 +85,7 @@
   (let (slot (+ table (* 8 (& (hash p n) mask))))
     (rec go (w (load8 slot 0))
       (if (= w 0)
-          (let (w (own (* 2 SECOND))) (store8 w 0 (load8 slot 0)) (store8 w 8 p) (store8 w 16 n) (store8 slot 0 w))
+          (let (w (own (* 2 SECOND))) (store8 w 0 (load8 slot 0)) (store8 w 8 p) (store8 w 16 n) (store8 w 24 0) (store8 w 40 0) (store8 w (+ SECOND 40) 0) (to-other w) (store8 slot 0 w))
         (and (= (load8 w 16) n) (same (load8 w 8) p n)) w
         (go (load8 w 0))))))
 (def SECOND 48)
@@ -115,7 +116,9 @@
   (let (f (fn n))
     (if (and (not (fn-code f)) (not (fn-count f)))
       (let (to (if (& (load4 f 32) OF-OTHER) WAITING-OTHER WAITING-TO-WRITE)) (do (store8 f 24 (load8 to 0)) (store8 to 0 n))))))
-(def (value-of! n) (let (f (fn n)) (do (need-body n) (note f VALUE) (if (not (load8 OWN-FILE 0)) (store4 f 32 (| (load4 f 32) GIVEN-AWAY))))))
+;; Not every call is seen in the rows: what is given to it can be anything.
+(def (given-away! n) (let (f (fn n)) (store4 f 32 (| (load4 f 32) GIVEN-AWAY))))
+(def (value-of! n) (let (f (fn n)) (do (need-body n) (note f VALUE) (if (not (load8 OWN-FILE 0)) (given-away! n)))))
 (def (named-value w)
   (let (n (meaning w))
     (if (= (what w) 1) (value-of! n)
@@ -141,8 +144,8 @@
 (def (digit c) (u< (- c '0') 10))
 (def (numeric) (or (digit (here)) (and (= (here) '-') (digit (load1 (text-at) 1)))))
 (def (open) (if (= (skip-blank) '(') (on 1) (wrong "( is missing")))
-(def (close) (if (= (skip-blank) ')') (on 1) (wrong ") is missing")))
-(def (closing) (= (skip-blank) ')'))
+(rare (close) (if (= (skip-blank) ')') (on 1) (wrong ") is missing")))
+(rare (closing) (= (skip-blank) ')'))
 (def (escaped c) (case c 'n' 10 't' 9 'r' 13 '0' 0 c))
 (rare (letter) (let (c (here)) (on 1) (if (= c '\\') (let (c (here)) (on 1) (escaped c)) c)))
 (room NAMED-FIRST 8)   ; 2 while a file is read that `first` brings in: what it names without a call comes before all else
@@ -154,7 +157,7 @@
       (rec go (head 1) (if (closing) (on 1) (do (pass (not head)) (go 0))))
       (forget mark))
     '"' (do (on 1) (rec go () (if (= (here) '"') (on 1) (do (letter) (go)))))
-    39 (do (on 1) (letter) (on 1))
+    39 (quoted)
     0 (wrong "the text ends too early")
     (let (w (read-word))
       (if (not (bound w)) (mentions w))
@@ -179,6 +182,16 @@
               (let (x (f/ (float m) (num (tens-of (- (text-at) from))))) (if minus (^ (int x) (<< 1 63)) (int x))))
           minus (- 0 n)
           n)))))
+;; 'c' is the number of a letter, 'word' that of a word of a language that is read: each word gets one when it is first named, in the first walk. One letter is its own.
+(room TOKENS 8)
+(closed (token-number p n)
+  (if (= n 1) (load1 p 0)
+    (let (q (own (+ n 1)) w (do (store1 q 0 39) (copy (+ q 1) p n) (word q (+ n 1))))
+      (if (what w) (meaning w) (let (k (+ 128 (load8 TOKENS 0))) (do (if (> k 255) (wrong "too many names")) (store8 TOKENS 0 (- k 127)) (means w 2 k) k))))))
+(closed (quoted)
+  (let (p (do (on 1) (text-at)) c (letter))
+    (if (= (here) 39) (do (on 1) c)
+      (rec go () (if (= (here) 39) (let (k (token-number p (- (text-at) p))) (do (on 1) k)) (<= (here) 32) (wrong "this is no constant") (do (on 1) (go)))))))
 ;; A text is 8 bytes of length and then the bytes, here with a 0 behind them.
 ;; Decode in place. Import names live only in the reader. Each distinct literal is taken once.
 (room LITERALS 8192)
@@ -200,7 +213,7 @@
           (if (!= (what w) 3) (wrong "a constant is made with operations"))
           (rec go (v (read-constant)) (if (closing) (do (on 1) v) (go (calc (& (meaning w) 0xffff) v (read-constant))))))
       (= c '"') (int (read-text))
-      (= c 39) (let (v (do (on 1) (letter))) (on 1) v)
+      (= c 39) (quoted)
       (numeric) (number-read)
       (let (w (read-word)) (if (value-name? w) (named-value w) (wrong "this is no constant"))))))
 
@@ -224,16 +237,12 @@
     (or (= to NONE) (= to r)) r
     (do (put 1 (made-in to (kind r)) r 0) to)))
 (def (used) (ex NONE 0))
-(def (ex to last)
+(rare (ex to last)
   (let (c (skip-blank) want (if (= last 1) NONE to))
     (if (= c '(') (form to last)
-      (= c '"') (done (put-constant (int (read-text)) INT want) to last)
-      (= c 39) (done (put-constant (read-constant) INT want) to last)
-      (numeric) (let (v (number-read)) (done (put-constant v (load8 KIND-READ 0) want) to last))
-      (let (w (read-word) l (bound w))
+      (let (p (text-at) l (if (= c '"') 0 (bound (read-word))))
         (if (u< (- l 1) LOOP) (done (- l 1) to last)
-          (and (= l 0) (value-name? w)) (done (put-constant (named-value w) INT want) to last)
-          (wrong "this name has no value"))))))
+          (let (v (do (at! p) (store8 KIND-READ 0 INT) (read-constant))) (done (put-constant v (load8 KIND-READ 0) want) to last)))))))
 
 ;; The rest of a list, in order; the last one gives the value.
 (rare (body to last)
@@ -431,7 +440,8 @@
         (store4 f 32 (| (& flag (| CLOSED PURE-ALLOC)) (load8 OWN-FILE 0)))
         (store4 f 40 (| (& flag 0xffff) (<< (if (= k NONE) (do (at! p) INT) k) 8)))
         (store8 f 0 (text-at)))
-      (rec go () (if (closing) (on 1) (do (pass 1) (go))))
+      (if (>= flag RULE) (do (if (= flag RULE) (store4 f 40 (<< VAL 8))) (store4 f 44 -1) (mentions (word (+ READS-RULE 10) 9))))
+      (skip-rest)
       (store8 BY 0 0)
       (forget mark))))
 
@@ -445,6 +455,7 @@
         'e' (let (w (read-word)) (means w 2 (read-constant)) (means-other w 2 (read-constant)) (store8 PARTED 0 1) (close))   ; either: one value for each language
         'o' (brings-in OWN-FILE INWARD)   ; own: use for what quench is for itself
         'r' (if (= (load1 (load8 w 8) 1) 'a') (declare RARE)     ; rare: a function whose call stands on a cold way
+              (= (load1 (load8 w 8) 1) 'u') (declare RULE)
               (= (load8 w 16) 4) (let (w (read-word) n (read-constant)) (means w 2 (room-for n)) (close))
               (let (w (read-word) n (constants) m (load8 OTHER-READ 0) by (read-word)) (means w 2 (int (filled n by 1))) (if (load8 PARTED 0) (means-other w 2 (int (filled m by SECOND)))) (close)))
         'f' (case (load1 (load8 w 8) 1) 'o' (declare FORM) 'i' (brings-in NAMED-FIRST 2) (family))   ; first: use for a file with the names that few bits must do for
@@ -453,12 +464,44 @@
         'l' (declare LATE)
         'b' (declare MAKES)
         'g' (declare (| RARE MAKES))   ; grows: rare, and it only makes room in the object that is its first argument
-        'd' (if (= (skip-blank) '(') (declare 0) (let (w (read-word)) (means w 2 (constants)) (means-other w 2 (load8 OTHER-READ 0)) (close)))
+        'd' (if (= (load1 (load8 w 8) 1) 'a') (declare (+ RULE 1)) (= (skip-blank) '(') (declare 0) (let (w (read-word)) (means w 2 (constants)) (means-other w 2 (load8 OTHER-READ 0)) (close)))
         'c' (declare CLOSED)
         'p' (declare (| CLOSED PURE-ALLOC))   ; pure: closed, and all it does is to make what it gives
         'a' (declare (if (= (load1 (load8 w 8) 1) 'h') (| RARE LATE) (| CLOSED RARE)))   ; ahead: open with program facts; apart: closed, few runs ask for it
         (wrong "no def, closed, pure, apart, ahead, rare, form, told, born, grows, late, kin, family, room, rooms, either, use, first or own"))
       (define))))
+;; (rule (NAME PARAMETERS) TERM ..) is a function that is written as data: where the terms stand and the frame with its names are given to the function
+;; `read-rule`, which says what they do. So mix makes the code of a rule from that one definition, by the first projection of Futamura, and whoever wants to
+;; do something else with a rule, as print what it reads, reads the same terms. A name that is no parameter is there from its first (= name ..) on.
+;; What a rule may begin with besides a function: read-rule knows them by their first letter.
+(def (form-word? w)
+  (let (all (+ "= or maybe sees when if any closes " 8)) (rec go (p all q all)
+    (case (load1 q 0) 0 0 ' ' (or (= w (word p (- q p))) (go (+ q 1) (+ q 1))) (go p (+ q 1))))))
+;; The terms up to the end of the list, with what their list is in front. Gives where they end.
+(def (terms-into at head)
+  (let (end (rec go (to (+ at 8) head head) (if (closing) (do (on 1) to) (go (term-into to head) 0))))
+    (store8 at 0 (term-for TERM-LIST (- end at 8) (pointer 0))) end))
+(closed (term-into at head)
+  (if (= (skip-blank) '(') (do (on 1) (terms-into at 1))
+    (do (store8 at 0
+          (if (= (here) '"') (let (t (read-text)) (term-for TERM-TOKEN (token-number (+ t 8) (load8 t 0)) t))
+            (let (p (text-at) w (read-word) n (meaning w))
+              (if (bound w) (term-for TERM-SLOT (- (bound w) 1) (pointer 0))
+                (and head (form-word? w)) (let (k (load1 (load8 w 8) 0)) (do (if (= k '=') (named-next)) (term-for TERM-FORM k (pointer 0))))
+                (and head (= (what w) 1)) (do (need-body n) (given-away! n) (term-for TERM-FUNCTION n (pointer 0)))
+                (term-for TERM-NUMBER (do (at! p) (read-constant)) (pointer 0))))))
+        (+ at 8))))
+(def (named-next) (let (p (text-at) name (read-word)) (do (if (not (bound name)) (bind name (register INT))) (at! p))))
+;; Its body: the terms, the frame, and then it reads on in a text of ours. (data (NAME) TERM ..) has the address of its terms as its value: it is a table
+;; for what qx fills before a program exists. No terms get into the image.
+(def READS-RULE (+ "at frame (read-rule at frame)) at)" 8))
+(room DATA 8)    ; how much room the terms take
+(def (rule-body f params)
+  (let (data (+ (table) (- ROOMS-AT DATA-SIZE) (load8 DATA 0)) end (terms-into data 0) at (put-constant (int data) INT NONE) frame (put-op 52 (put-constant (max (load8 REGISTERS 0) 1) INT NONE) 0 NONE))
+    (store8 DATA 0 (+ (load8 DATA 0) (- end data))) (if (> (load8 DATA 0) DATA-SIZE) (wrong "too many names"))
+    (rec go (i 0) (if (< i params) (do (put 23 i frame (* 8 i)) (go (+ i 1)))))
+    (at! READS-RULE) (bind (read-word) at) (bind (read-word) frame)
+    (if (= (fn-result f) INT) (at! (+ READS-RULE 30)))))
 ;; (family NAME F n) gives n consecutive functions. Save the source name and
 ;; the first argument k in place of rows and constants until F is numbered.
 (def (family)
@@ -545,6 +588,7 @@
           (bind (+ OWN (load4 p 0)) (register (fact-kind p)))
           (go (+ i 1)))))
     (at! (load8 f 0))
+    (if (rule? f) (rule-body f params))
     (if (closing) (done (zero) NONE 1) (body NONE 1))
     (forget mark)
     (finish f 1)))
@@ -590,6 +634,9 @@
     (store8 t 0 (- (take 8) (+ t 8)))
     (if (load8 t 0) (store8 (fn 0) 32 (- (+ t 8) (table))))))
 
+;; In the order of the text, so that one may read what an earlier one has filled.
+(def (rooms-filled l) (if l (do (rooms-filled (load8 l 0)) (apply-one (meaning (+ (load8 l 8) (& (load8 l 24) SECOND))) (load8 l 16)))))
+
 ;; Reads the program that starts in file NAME (a text) and everything it uses. Gives the number of its main.
 (closed (read name)
   (program (pointer PROGRAM-AT))
@@ -616,8 +663,5 @@
   (rec go (n FIRST-OWN)
     (if (< n (made)) (do (if (not (fn-count (fn n))) (gone-rows (fn n))) (go (+ n 1)))))
   (let (w (word (+ "AT-HAND" 8) 7)) (if (= (what w) 2) (store8 (fn 0) 24 (meaning w))))
-  (rec go (l (load8 BUILDERS 0))
-    (if l (let (w (load8 l 8))
-      (apply-one (meaning (+ w (& (load8 l 24) SECOND))) (load8 l 16))
-      (go (load8 l 0)))))
+  (rooms-filled (load8 BUILDERS 0))
   (meaning (word (+ "main" 8) 4)))
