@@ -1318,7 +1318,7 @@
       (and JS (= g js-linked)) (linked p x (argument t i 1))
       (and JS (= g js-self))
         (do (if (not (and (known x) (= (lo x) 0))) (join-value! p x))
-            (if (or (formed x) (and (<= (lo x) 0) (>= (hi x) 0)))
+            (if (and (not (formed x)) (<= (lo x) 0) (>= (hi x) 0))
               (let (v (loadv ROOTS R-GLOBALS)) (join! p (int v) (int v) (table-id v)))))
       (and JS (= g js-settled)) (join-value! p x)
       (and JS (= g js-next-key)) (do (told-apart (seen-what x)) (at-large (seen-what x)) (join-any! p))   ; it walks through the list as well
@@ -1526,9 +1526,11 @@
   (rec go (k 1) (if (<= k (if (< n 0) 1 n)) (do (shown-by (lib-gets t i k self)) (go (+ k 1)))))
   (let (what (what-done f))
     (if (and JS (case f (js-new-array js-push js-pop js-split js-slice js-concat js-splice js-shift js-unshift js-reverse js-sort) 1 0)) (do (array-length-written) (if (!= f js-new-array) (rec go (k 1) (if (<= k (if (< n 0) 1 n)) (do (at-large (lib-gets t i k self)) (go (+ k 1))))))))
-    ;; Resolving a name reads the global table's slots and may throw an object.
+    ;; Resolving a name reads that global slot (or any slot if dynamic) and may throw an object.
     (if (and JS (= f js-resolve))
-      (do (at-large (table-id (loadv ROOTS R-GLOBALS))) (join! (fact-place OPEN THROWN) 0 BELOW-TAG K-TABLE)))
+      (let (g (table-id (loadv ROOTS R-GLOBALS)) k (if (>= n 2) (key-in (argument t i 2)) 0))
+        (do (if (> k ANY-KEY) (do (lookup-seen g k) (join! (fact-place g k) 0 0 NIL)) (at-large g))
+            (join! (fact-place OPEN THROWN) 0 BELOW-TAG K-TABLE))))
     (if (and JS (or (= f js-re-exec) (= f js-re-test)))
       (do (asks-behind R-TYPE-ERROR-PROTO) (join! (fact-place OPEN THROWN) 0 BELOW-TAG K-TABLE)))
     (if (and JS (or (= f js-resolve) (= f js-error)))
