@@ -155,10 +155,8 @@ mixed 'rooms exceed their arena' '(room HUGE (<< 1 31)) (def (main sp) 0)'
 mixed 'an address meets a number' '(def (main sp) (load8 (<< (load8 sp 0) 3) 0))'
 mixed 'an address meets a number' '(room AT 8) (def (at) (load8 AT 0)) (def (main sp) (do (store8 AT 0 (own-of sp)) (>> (at) 3))) (def (own-of p) (+ p (load8 p 0)))'
 mixed 'an argument has another type' '(def (word (v val)) (int v)) (def (main sp) (word (load8 sp 0)))'
-printf '(def JS 0) (own "print/%s-live.qc") (use "../tests/jones.qc")\n' "$host" >target/jones.qc
+printf '(own "print/%s-live.qc") (use "../tests/jones.qc")\n' "$host" >target/jones.qc
 build ../target/jones.qc target/jones
-printf '(def JS 1) (use "js/syntax.qc") (own "print/%s-live.qc") (use "../tests/jones.qc") (use "js/lib.qc")\n' "$host" >target/jones-js.qc
-build ../target/jones-js.qc target/jones-js
 printf '(use "print/%s-live.qc") (use "../tests/check-proofs.qc")\n' "$host" >target/check-proofs.qc
 build ../target/check-proofs.qc target/check-proofs
 target/check-proofs ../tests/proofs.qc
@@ -167,6 +165,7 @@ build ../target/goals.qc target/check-goals
 target/check-goals
 (
 target/jones
+target/jones tests/args.js
 reject() {
     if target/jones reject "$1" 2>target/reject.log; then exit 1; fi
     grep -qx "$2" target/reject.log
@@ -200,7 +199,19 @@ check_output "JS arguments (no JIT)" "2 one" target/quench --no-jit tests/args.j
 check_output "JS arguments (default)" "3 two" target/quench tests/args.js two three
 check_output "JS arguments (aot)" "2 one" target/args-js one
 check_output "JS arguments (aot, changed)" "3 two" target/args-js two three
-echo "Basic JavaScript passed in all 3 modes"
+cp tests/args.js target/args.mjs
+cp tests/args.js target/args.cjs
+check_output "JS .mjs" "2 one" target/quench --no-jit target/args.mjs one
+check_output "JS .cjs" "2 two" target/quench target/args.cjs two
+target/quench aot target/args.mjs target/args-image.lua
+check_output "JS AOT with misleading output suffix" "2 one" target/args-image.lua one
+target/qx target/args.cjs target/args-qx.lua
+check_output "qx dispatches .cjs AOT" "2 one" target/args-qx.lua one
+target/qx tests/args.js target/args-from-qx.lua
+check_output "qx dispatches .js AOT" "2 two" target/args-from-qx.lua two
+check_output "JS --costs" "2 one" target/quench --costs target/dispatch-js.trace tests/args.js one
+check_output "Lua --costs" "$(printf 'Lua fallback\ttests/basic.js')" target/quench --costs target/dispatch-lua.trace tests/lua-fallback.txt tests/basic.js
+echo "JavaScript source dispatch passed in all 3 modes"
 ) & jobs="$jobs $!"
 (
 without=$([ "$host" = mac ] && echo no-overflow) || true

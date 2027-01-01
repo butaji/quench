@@ -20,6 +20,7 @@ sh tests/run.sh quick                     # Lua regression tests
 sh tests/run.sh quick bounce              # short verified AWFY run
 sh tests/run.sh quick bounce 1500         # full Bounce workload
 sh tests/run.sh quick path/to/file.lua 42 # pass arguments to a Lua file
+sh tests/run.sh quick path/to/file.js 42 # select JavaScript by source suffix
 ```
 
 Run `sh tests/run.sh` on Apple Silicon macOS or x86-64 Linux. It builds the Rust seed, bootstraps
@@ -37,15 +38,15 @@ target/quench aot target/awfy/cd.lua target/aot/cd
 target/aot/cd 1 250 1
 ```
 
-`--no-jit` interprets Lua rows. The default mode scores entries and loop rounds.
+The same `target/quench` executable accepts both front ends. `.js`, `.mjs` and `.cjs` source paths select JavaScript; all other source paths select Lua. `--no-jit` interprets rows of the selected front end. The default mode scores entries and loop rounds.
 Once a function is hot, the JIT samples its arguments and captured values.
 Only arguments live on entry can require a parameter guard. A miss runs
 the interpreter. After enough misses the compiler widens the failing
 assumptions and replaces the native entry. AOT compiles all functions
 in the source file and includes the QC runtime in the executable. Code supplied
 later through `load` or `require` is compiled when loaded. On macOS the AOT
-command signs its output automatically. For a Lua source file, `target/qx FILE.lua OUT`
-runs the adjacent `quench aot FILE.lua OUT`.
+command signs its output automatically. `target/qx FILE OUT` dispatches `.js`, `.mjs`, and `.cjs`
+inputs to JavaScript AOT and other source files to Lua AOT; it runs the adjacent `quench aot FILE OUT`.
 
 ## JavaScript subset
 

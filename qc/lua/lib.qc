@@ -349,7 +349,7 @@
         (take (- end from))
         (fixed-objects from end)
         (spaces! at SPACE-SIZE start start FIRST-BUDGET)))))
-(def (c-text p) val (str-of p (rec go (n 0) (if (load1 (+ p n) 0) (go (+ n 1)) n))))
+(def (c-text p) val (str-of p (c-source-length p)))
 ;; The main function of a chunk, number f.
 (rare (main-closure f) val (let (c (lua-closure f 1)) (do (store8 c (up-word 0) (loadv ROOTS R-GLOBALS)) c)))
 ;; The stack has no room left. Any other bad address is a fault of ours. What may not stop halfway (`collect`, `compile-live`) asks for its room first.

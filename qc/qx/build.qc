@@ -1,6 +1,7 @@
 ;; qx FILE OUT builds QC sources under qc/ or invokes the adjacent Quench for Lua.
 ;; qx --target PLATFORM FILE OUT builds for any supported platform (shorthands: quench, qx).
 (use "core/read.qc")
+(use "core/source.qc")
 (use "mix/mix.qc")
 (use "print/print.qc")
 (use "qx/kinds.qc")
@@ -80,7 +81,8 @@
         (if (= tid 0) (wrong "unknown target (use mac-arm64, linux-x86-64, linux-arm64, or mac-x86-64)"))
         (build-for (text (load8 sp 8)) tid (resolve-source (text (load8 sp 32)) tid) (load8 sp 40)))
       (let (n (load8 a1 0))
-        (if (and (> n 4) (= (load4 (+ a1 n) 4) 0x61756c2e))
+        (if (or (and (> n 4) (= (load4 (+ a1 n) 4) 0x61756c2e))
+                (js-source? (+ a1 8) n))
           (let (bin (path-beside (text (load8 sp 8)) "quench\0") args (fresh 40))
             (if (load8 COST-FD 0) (wrong "measure quench aot directly\n"))
             (store8 args 0 bin) (store8 args 8 (+ "aot\0" 8))
