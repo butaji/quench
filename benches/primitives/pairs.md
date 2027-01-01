@@ -48,6 +48,20 @@ A d13a7e784d JS scope-control rerun wrapped the entire probe in an IIFE and pass
 
 The integer loop-vectorizer remains a deferred idea, not a measured rejection. This work did not add an x86 packed-integer operation or loop-vectorization rule; the backend would need those general mechanisms before such a candidate can be evaluated.
 
+## Same-register square signed-zero fact
+
+On the private `0150598357` baseline, the JS AOT `pairs` probe used a multiplication path that checked whether each result could be negative zero. A product whose two operands are the same register is a square, and a square cannot be `-0`: `-0 * -0` is `+0`. `products-told` now accepts that existing `js-product` path when the operands match, alongside the existing proof that signed zero is unobservable. This avoids repeating the signed-zero check for squares; coercions and mixed-type operations still use their normal paths.
+
+`benches/round.py --code --language js pairs` preserved the checksum and measured these instructions per distance before and after:
+
+| Mode | Before | After |
+| --- | ---: | ---: |
+| AOT | 152.34 | 145.93 |
+| Default | 238.23 | 229.22 |
+| No-JIT | 585.38 | 585.38 |
+
+The Lua probe was unchanged at 10.68 / 35.30 / 163.79 / 489.91 instructions per distance (C/AOT/default/no-JIT). `benches/work.py --write pairs.js` reduced its saved requirement from 18,524,798 to 17,755,449 instructions; the C comparison remains 0 of 1. A basic JS regression now checks negative zero, both infinities, NaN, and a negative finite square against Node. Default, no-JIT, and AOT outputs match `tests/basic.txt`.
+
 ## d13a7e784d probe rerun
 
 `benches/round.py --code --language lua pairs` and its JS equivalent passed checksum comparison across C, AOT, default, and no-JIT. On Linux x86-64, the instruction slopes per distance were:
@@ -72,3 +86,5 @@ On a private `122ffa7e20` build, the validated JS AOT `pairs` probe costs 152.33
 The AOT disassembly attributes the hot recurring work to array element reads: each `p[k]` or `q[k]` path carries table, slot and allocation-bound checks. Point construction and its constant remainder arithmetic appear in much smaller blocks (about 0.12 executions per pair versus about 0.88 for the inner access blocks). The C control keeps coordinates in stack arrays and reduces all pair arithmetic with AVX2 packed operations.
 
 I tried opening the generic `lua-index` helper, then the shared `lua-index-at` and `index-known` helpers, one at a time, to let mix specialize constant array indexes more directly. The JS counts stayed at 152.33/239.23/587.84. The Lua pairs counts stayed at 35.29/163.13/487.69, and Lua pair-forces stayed at 36.60/120.00/1,157.90. Output checks and the `work.py` guard passed. These helper-scope changes did not remove the generated access checks, so I reverted them and rejected this trial. A loop-invariant cache for repeated immutable reads would be a separate, larger compiler change.
+
+The same square fact was rechecked against the `595d8adf03` board: AOT fell from 152.34 to 145.93 instructions per distance, default from 238.23 to 229.22, and no-JIT stayed at 603.13. A five-run RayTrace check on the `0150598357` baseline and square-only `61c5c3dbcd` candidate measured no-JIT at 10.772 and 11.390 ms, default at 12.294 and 11.875 ms, and AOT at 1.036 ms for both; RSS matched. All outputs matched. These noisy timings do not support a speed claim.

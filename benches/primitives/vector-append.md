@@ -119,3 +119,24 @@ not specialize `push` or the benchmark. The new `tests/call-effects.js`
 regression matches Node in default, no-JIT, and AOT after the fix; stock 9bf
 and e49 pass its JIT modes but fail AOT. The vector-append work guard remains
 under its existing cap (12.6 instructions per C instruction).
+
+## Rejected hint-free slot factoring on 0150598357
+
+I removed the numeric hint argument from `js-length-set` and used a shared
+`named-slot` helper for both the initial length read and final length write.
+The helper uses `checked-place (layout-of t) k` and `slot-or-hash`, which
+avoids the generic key-tag check but recomputes the place after the append
+loop. Baseline slopes were 11.65 C, 273.38 AOT, 399.96 default, and 491.57
+no-JIT. The hint-free candidate measured 11.65, 281.38, 406.94, and 498.54.
+Its full work-guard run put vector-append at 3,092,376 instructions against
+the 3,011,642 allowance (1.03x); the exact baseline probe passed.
+
+A second factoring supplied `home-of` once from `js-push` and used a shared
+`checked-slot` helper to validate it against the current layout for both the
+read and write. Other `js-length-set` callers derived `home-of` when given no
+hint. This was slower still: 11.65 C, 288.39 AOT, 413.95 default, and 505.56
+no-JIT. Its vector-append work count was 3,162,477 (1.05x the 3,011,642
+allowance). Both candidates passed sparse-array, generic-object, and 30,000
+object append output comparisons in default, no-JIT, and AOT against baseline
+and Node. I rejected both; carrying a validated place in the earlier shared
+setter remains faster on this probe.
