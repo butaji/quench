@@ -76,7 +76,7 @@ fn Table.backing(t: Table) -> u64 {
     if t.header.kind() is .Array(_,id) { return id }
     0
 }
-struct Frame { base: u64 = 0, count: u64 = 0, active: bool = true, parent: u64, locals: Vec<V> }
+struct Frame { dynamic: bool = false, base: u64 = 0, count: u64 = 0, active: bool = true, parent: u64, locals: Vec<V> }
 struct VM {
     layouts: Vec<Layout> = [], static_names: u64 = 0,
     globals: Map<u64,V> = Map.new<u64,V>(),
@@ -271,6 +271,7 @@ fn VM.activate(mut m: VM,b: Body,parent: u64,base: u64,count: u64) -> u64 fails 
         m.frames[frame].count = count
         m.frames[frame].parent = parent
     }
+    m.frames[frame].dynamic = b.dynamic
     let supplied = std.num.min(count,b.params)
     reset_locals(mut m.frames[frame].locals,m.stack,base,supplied,b.size)
     frame
@@ -294,19 +295,19 @@ fn VM.width(mut m: VM,fixed: u64) -> u64 {
     fixed
 }
 
-fn call_value(mut m: VM,p: Program,count: u64) -> V needs { Native, std.Unsafe } fails { Fault } {
+fn call_value(mut m: VM,mut p: Program,count: u64) -> V needs { Native, std.Unsafe } fails { Fault } {
     let base = m.stack.len()-count-1
-    let value = call_raw(mut m,p,count)?
+    let value = call_raw(mut m,mut p,count)?
     if value is .Results(n) { value = if n == 0 { .Nil } else { m.stack[m.stack.len()-n] } }
     m.stack.truncate(base)
     value
 }
 
 // wanted == 0 keeps the entire span open for a surrounding list.
-fn many_call(mut m: VM,p: Program,fixed: u64,wanted: u64) needs { Native, std.Unsafe } fails { Fault } {
+fn many_call(mut m: VM,mut p: Program,fixed: u64,wanted: u64) needs { Native, std.Unsafe } fails { Fault } {
     let count = m.width(fixed)
     let base = m.stack.len()-count-1
-    let value = call_raw(mut m,p,count)?
+    let value = call_raw(mut m,mut p,count)?
     let n: u64 = 1
     if value is .Results(size) { n = size } else { m.stack.push(value) }
     let first = m.stack.len()-n
@@ -317,7 +318,7 @@ fn many_call(mut m: VM,p: Program,fixed: u64,wanted: u64) needs { Native, std.Un
     if wanted == 0 { m.stack.push(.Results(n)) }
 }
 
-fn call_raw(mut m: VM, p: Program, count: u64) -> V needs { Native, std.Unsafe } fails { Fault } {
+fn call_raw(mut m: VM, mut p: Program, count: u64) -> V needs { Native, std.Unsafe } fails { Fault } {
     let base = m.stack.len()-count-1
     let callee = m.stack[base]
     if callee is .Obj(i) && m.heap.kind(i).callable() is .Some(f) { callee = f }
@@ -325,23 +326,24 @@ fn call_raw(mut m: VM, p: Program, count: u64) -> V needs { Native, std.Unsafe }
     if callee is .Closure(body,parent) {
         let id = body.to_u64()
         let frame = m.activate(p.bodies[id],parent.to_u64(),base+1,count)?
-        let result = try run(mut m,p,frame,p.bodies[id].start)
+        let start = p.bodies[id].start
+        let result = try run(mut m,mut p,frame,start)
         m.frames[frame].active = false
         if result is .Err(e) { fail e.clone() }
         if result is .Ok(v) { value = v }
         if !p.bodies[id].captures { m.vacant.push(frame) }
     } else if callee is .Host(id) {
-        if !m.js && m.pool.ids.keys_view()[id] == "load" && count == 1 { return m.loaded(p,base+1)? }
-        if !m.js && m.pool.ids.keys_view()[id] == "pcall" && count > 0 { return protected_call(mut m,p,base,count) }
+        if !m.js && m.pool.ids.keys_view()[id] == "load" && count >= 1 { return m.loaded(mut p,base+1)? }
+        if !m.js && m.pool.ids.keys_view()[id] == "pcall" && count > 0 { return protected_call(mut m,mut p,base,count) }
         if m.js && count == 3 && m.pool.ids.keys_view()[id] == "apply" {
             let args = object(m.pop())?
             let size = m.length(args)
             for j in 0..size { let arg = m.element(args,j); m.stack.push(arg) }
-            value = call_value(mut m,p,size+1)?
+            value = call_value(mut m,mut p,size+1)?
         } else if m.js && count > 1 && m.pool.ids.keys_view()[id] == "call" {
-            value = call_value(mut m,p,count-1)?
+            value = call_value(mut m,mut p,count-1)?
         } else {
-        if m.js && count > 1 && m.pool.ids.keys_view()[id] == "log" { coerce_arg(mut m,p,base+2)? }
+        if m.js && count > 1 && m.pool.ids.keys_view()[id] == "log" { coerce_arg(mut m,mut p,base+2)? }
         value = m.host(id,base+1,count)?
         }
     }
@@ -414,8 +416,8 @@ fn VM.js_step(mut m: VM, op: Op) fails { Fault } {
     }
 }
 
-fn protected_call(mut m: VM,p: Program,base: u64,count: u64) -> V needs { Native, std.Unsafe } {
-    let result = try many_call(mut m,p,count-1,0)
+fn protected_call(mut m: VM,mut p: Program,base: u64,count: u64) -> V needs { Native, std.Unsafe } {
+    let result = try many_call(mut m,mut p,count-1,0)
     m.stack[base] = .Bool(result.is_ok())
     if result is .Err(err) {
         m.stack.truncate(base+1)

@@ -89,7 +89,7 @@ pub fn build() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
     if std.sys.Fs.exists(dir)? { fail Fault { message: "build directory exists" } }
     let files = std.sys.Fs.list(".")?
     let lookup = syntax_source()
-    let bundle = bundle_source()?
+    let bundle = bundle_source(lookup)?
     std.sys.Fs.make_dir_all(dir)?
     for file in files {
         let name = file.name

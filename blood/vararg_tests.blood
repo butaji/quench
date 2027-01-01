@@ -14,7 +14,7 @@ test "Lua varargs in methods, declarations and constructors" {
         let src = "local t={v=9} function t:log(a,...) local x,y,z=... local v={n=select('#',...),a,...,} print(self.v,x,y,z,v.n,v[1],v[2],v[4]) end t:log(3,4,nil,6) t:log()"
         assert evaluate(src,false,true)? == "9\t4\tnil\t6\t3\t3\t4\t6\n9\tnil\tnil\tnil\t0\tnil\tnil\tnil\n"
         let source = print_run(compile(src.clone(),false)?)
-        assert source.contains("many_call(mut m,p,") && source.contains("Op.Append")
+        assert source.contains("many_call(mut m,mut p,") && source.contains("Op.Append")
     }
 }
 
@@ -25,7 +25,7 @@ test "Lua varargs are local to their declaring function" {
     provide { Native, std.Unsafe } {
         let p = compile("print(arg[1],...)",false)?
         let m = init(mut p,["script","one","two"],1)?
-        let _ = run(mut m,p,0,0)?
+        let _ = run(mut m,mut p,0,0)?
         assert m.output == "one\tone\ttwo\n"
         assert evaluate("function f(x){return arguments[1];} print(f(3,8));",true,false)? == "8\n"
     }

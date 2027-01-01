@@ -9,25 +9,25 @@ fn operator_method(op: Binary) -> str {
     }
 }
 
-fn VM.invoke_operator(mut m: VM,p: Program,method: V,op: Binary,a: V,b: V)
+fn VM.invoke_operator(mut m: VM,mut p: Program,method: V,op: Binary,a: V,b: V)
     -> V needs { Native, std.Unsafe } fails { Fault } {
     m.stack.push(method)
     m.stack.push(a)
     m.stack.push(b)
-    let value = call_value(mut m,p,2)?
+    let value = call_value(mut m,mut p,2)?
     if op is .Eq | .Ne | .Lt | .Le { return .Bool(truth(value,false,m.pool) != (op == .Ne)) }
     value
 }
 
 // Keep primitive arithmetic in Blood. A method can execute guest code,
 // so both operand roots must be on the VM stack before it starts.
-fn VM.binary(mut m: VM,p: Program,op: Binary,a: V,b: V)
+fn VM.binary(mut m: VM,mut p: Program,op: Binary,a: V,b: V)
     -> V needs { Native, std.Unsafe } fails { Fault } {
     if m.js || (numeric(a) && numeric(b)) { return calculate(mut m.pool,m.js,op,a,b)? }
     if op is .Eq | .Ne && (a == b || !(a is .Obj(_)) || !(b is .Obj(_))) {
         return .Bool((a == b) == (op == .Eq))
     }
-    if op is .Gt | .Ge { return m.binary(p,if op == .Gt { .Lt } else { .Le },b,a)? }
+    if op is .Gt | .Ge { return m.binary(mut p,if op == .Gt { .Lt } else { .Le },b,a)? }
     if op is .Lt | .Le && a is .Text(_) && b is .Text(_) {
         return calculate(mut m.pool,false,op,a,b)?
     }
@@ -37,7 +37,7 @@ fn VM.binary(mut m: VM,p: Program,op: Binary,a: V,b: V)
     let name = operator_method(op)
     let method = m.metamethod(a,name)
     if method == .Nil { method = m.metamethod(b,name) }
-    if method != .Nil { return m.invoke_operator(p,method,op,a,b)? }
+    if method != .Nil { return m.invoke_operator(mut p,method,op,a,b)? }
     if op is .Add | .Sub | .Mul | .Mod | .Div | .FloorDiv | .Pow {
         let x = if a is .Text(i) { numeric_text(m.pool.ids.keys_view()[i]) } else { a }
         let y = if b is .Text(i) { numeric_text(m.pool.ids.keys_view()[i]) } else { b }
@@ -46,14 +46,14 @@ fn VM.binary(mut m: VM,p: Program,op: Binary,a: V,b: V)
     calculate(mut m.pool,false,op,a,b)?
 }
 
-fn VM.binary_step(mut m: VM,p: Program,op: Binary) needs { Native, std.Unsafe } fails { Fault } {
+fn VM.binary_step(mut m: VM,mut p: Program,op: Binary) needs { Native, std.Unsafe } fails { Fault } {
     let b = m.pop()
     let a = m.pop()
-    let value = m.binary(p,op,a,b)?
+    let value = m.binary(mut p,op,a,b)?
     m.stack.push(value)
 }
 
-fn VM.unary(mut m: VM,p: Program,op: Op) needs { Native, std.Unsafe } fails { Fault } {
+fn VM.unary(mut m: VM,mut p: Program,op: Op) needs { Native, std.Unsafe } fails { Fault } {
     let value = m.pop()
     let name = match op { .Negate => "__unm", .Complement => "__bnot", _ => "__len" }
     if !m.js && !numeric(value) && !(op is .Len && value is .Text(_)) {
@@ -62,7 +62,7 @@ fn VM.unary(mut m: VM,p: Program,op: Op) needs { Native, std.Unsafe } fails { Fa
             m.stack.push(method)
             m.stack.push(value)
             m.stack.push(value)
-            let v = call_value(mut m,p,2)?
+            let v = call_value(mut m,mut p,2)?
             m.stack.push(v)
             return
         }

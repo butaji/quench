@@ -77,9 +77,9 @@ fn unwind(mut ip: u64,v: V,next: u64) -> V {
     .Resume
 }
 
-fn attempt(mut m: VM,p: Program,frame: u64,start: u64,skip: u64,mut ip: u64) -> V needs { Native, std.Unsafe } fails { Fault } {
+fn attempt(mut m: VM,mut p: Program,frame: u64,start: u64,skip: u64,mut ip: u64) -> V needs { Native, std.Unsafe } fails { Fault } {
     let depth = m.stack.len()
-    let result = try run(mut m,p,frame,start)
+    let result = try run(mut m,mut p,frame,start)
     if result is .Ok(v) { return unwind(mut ip,v,skip) }
     while m.stack.len() > depth { let _ = m.pop() }
     if result is .Err(e) {
@@ -90,14 +90,14 @@ fn attempt(mut m: VM,p: Program,frame: u64,start: u64,skip: u64,mut ip: u64) -> 
     .Resume
 }
 
-fn coerce_arg(mut m: VM,p: Program,index: u64) needs { Native, std.Unsafe } fails { Fault } {
+fn coerce_arg(mut m: VM,mut p: Program,index: u64) needs { Native, std.Unsafe } fails { Fault } {
     let obj = m.stack[index]
     if obj is .Obj(_) {
         let key = intern(mut m.pool,"valueOf")
         let method = m.get(obj,key)?
         m.stack.push(method)
         m.stack.push(obj)
-        let v = call_value(mut m,p,1)?
+        let v = call_value(mut m,mut p,1)?
         m.stack[index] = v
     }
 }
@@ -231,12 +231,12 @@ fn parse_integer(text: str,radix: V) -> V fails { Fault } {
     .Num(if negative { -value } else { value })
 }
 
-fn finally_run(mut m: VM,p: Program,frame: u64,start: u64,clean: u64,end: u64,mut ip: u64) -> V needs { Native, std.Unsafe } fails { Fault } {
+fn finally_run(mut m: VM,mut p: Program,frame: u64,start: u64,clean: u64,end: u64,mut ip: u64) -> V needs { Native, std.Unsafe } fails { Fault } {
     let depth = m.stack.len()
-    let result = try run(mut m,p,frame,start)
+    let result = try run(mut m,mut p,frame,start)
     while m.stack.len() > depth { let _ = m.pop() }
     if result is .Ok(v) { m.stack.push(v) }
-    let override = run(mut m,p,frame,clean)?
+    let override = run(mut m,mut p,frame,clean)?
     if result.is_ok() { let _ = m.pop() }
     if override != .Resume { return unwind(mut ip,override,end) }
     if result is .Err(err) { fail err.clone() }

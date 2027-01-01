@@ -206,15 +206,22 @@ fn VM.format(m: VM, base: u64, count: u64) -> str fails { Fault } {
     out
 }
 
-fn VM.loaded(mut m: VM,p: Program,base: u64) -> V fails { Fault } {
-    if m.stack[base] is .Text(id) {
-        for c in p.chunks {
-            if c.id != id { continue }
-            if c.result is .Closure(_,_) { return c.result }
-            m.stack.push(.Nil)
-            m.stack.push(c.result)
-            return .Results(2)
-        }
+fn Program.can_load(p: Program) -> bool {
+    if p.js { return false }
+    for i in 0..BUILTINS.len() {
+        if BUILTINS[i].0 == "load" { return p.required & (1u64 << i) != 0 }
     }
-    fail Fault { message: "dynamic load input unavailable" }
+    false
+}
+
+fn VM.loaded(mut m: VM,mut p: Program,base: u64) -> V fails { Fault } {
+    let .Text(id) = m.stack[base] else { fail Fault { message: "expected string or reader" } }
+    let i: u64 = 0
+    while i < p.chunks.len() && p.chunks[i].id != id { i += 1 }
+    if i == p.chunks.len() { append_chunk(mut p,mut m.pool,id) }
+    let result = p.chunks[i].result
+    if result is .Closure(_,_) { return result }
+    m.stack.push(.Nil)
+    m.stack.push(result)
+    .Results(2)
 }

@@ -23,7 +23,7 @@ enum Op {
     Escape(u64,u64), Jump(u64), Unless(u64), Short(bool,u64), Range(Slot)
 }
 
-struct Body { start: u64, size: u64 = 0, params: u64 = 0, captures: bool = false }
+struct Body { dynamic: bool = false, start: u64, size: u64 = 0, params: u64 = 0, captures: bool = false }
 struct Chunk { id: u64, result: V }
 struct Program {
     chunks: Vec<Chunk> = [],

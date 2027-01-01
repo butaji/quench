@@ -4,7 +4,7 @@ namespace quench
 fn Parser.environment_scan(mut r: Parser) {
     for word in r.words {
         let name = word.text(r.source)
-        if name == "_G" || name == "_ENV" {
+        if r.environment || name == "_G" || name == "_ENV" {
             r.environment = true
             for i in 0..BUILTINS.len() {
                 if BUILTINS[i].1 != .Js { r.p.required |= 1u64 << i }
@@ -50,20 +50,39 @@ fn Parser.chunks(mut r: Parser) fails { Fault } {
         let .Text(id) = intern(mut r.p.strings,text) else { continue }
         if !inputs.contains(id) { inputs.push(id) }
     }
-    for id in inputs {
-        let source = "(...)\n${r.p.strings.ids.keys_view()[id]}\nend"
-        let start = r.p.code.len()
-        let body = r.p.bodies.len()
-        let result = try r.chunk(move source)
-        if result is .Err(e) {
-            r.p.code.truncate(start)
-            r.p.bodies.truncate(body)
-            let message = intern(mut r.p.strings,e.message)
-            r.p.chunks.push(Chunk { id, result: message })
-        } else {
-            r.p.chunks.push(Chunk { id, result: .Closure(body.to_u32(),0) })
-        }
+    for id in inputs { r.cache_chunk(id,false) }
+}
+
+fn Parser.cache_chunk(mut r: Parser,id: u64,dynamic: bool) {
+    let source = "(...)\n${r.p.strings.ids.keys_view()[id]}\nend"
+    let start = r.p.code.len()
+    let body = r.p.bodies.len()
+    let result = try r.chunk(move source)
+    if result is .Err(e) {
+        r.p.code.truncate(start)
+        r.p.bodies.truncate(body)
+        let message = intern(mut r.p.strings,e.message)
+        r.p.chunks.push(Chunk { id, result: message })
+    } else {
+        r.p.chunks.push(Chunk { id, result: .Closure(body.to_u32(),0) })
     }
+    if dynamic {
+        for i in body..r.p.bodies.len() { r.p.bodies[i].dynamic = true }
+        let _ = r.p.mix(false,start)
+    }
+}
+
+fn append_chunk(mut p: Program,mut pool: Pool,id: u64) {
+    let r = Parser { source: "", words: [], environment: true,
+        p: std.mem.replace(mut p,Program { js: false }) }
+    r.p.strings = std.mem.replace(mut pool,Pool {})
+    let size = r.p.bodies[0].size
+    r.p.bodies[0].size = 0
+    r.builtins()
+    r.cache_chunk(id,true)
+    r.p.bodies[0].size = size
+    pool = std.mem.replace(mut r.p.strings,Pool {})
+    p = move r.p
 }
 
 fn Parser.chunk(mut r: Parser,move source: str) fails { Fault } {

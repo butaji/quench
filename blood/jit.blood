@@ -64,7 +64,7 @@ fn Tier.close(mut t: Tier) needs { Native } {
     }
 }
 
-fn VM.trace(mut m: VM,p: Program,frame: u64,ip: u64,trace: Trace) -> Option<u64> needs { Native, std.Unsafe } fails { Fault } {
+fn VM.trace(mut m: VM,mut p: Program,frame: u64,ip: u64,trace: Trace) -> Option<u64> needs { Native, std.Unsafe } fails { Fault } {
     let .Value(expr,target) = trace.plan else {
         if trace.plan is .Initial(initial,sink) {
             let first = m.operand(frame,initial,.Nil)?
@@ -82,7 +82,7 @@ fn VM.trace(mut m: VM,p: Program,frame: u64,ip: u64,trace: Trace) -> Option<u64>
         arithmetic_path(left,right,d.gap.right == .SameAsLeft,p.guard,p.result)
     } else { ArithmeticPath.Fallback }
     let value = match path {
-        .Fallback => m.binary(p,d.operation,left,right)?,
+        .Fallback => m.binary(mut p,d.operation,left,right)?,
         .Return(result) => V.Num(result),
         .Apply(a,b) => {
             if m.tier.address != 0 && m.tier.offsets[kernel(d.operation)] is .Some(offset) {

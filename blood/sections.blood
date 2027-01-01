@@ -9,11 +9,11 @@ struct Sections { first: u64, code: str = "", calls: str = "" }
 fn Sections.cut(mut parts: Sections,mut r: Residual,limit: u64) {
     let start = parts.first
     let name = "section$start"
-    parts.code.push("fn $name(mut m: VM,p: Program,frame: u64,mut ip: u64) -> V needs { Native, std.Unsafe } fails { Fault } {\n")
+    parts.code.push("fn $name(mut m: VM,mut p: Program,frame: u64,mut ip: u64) -> V needs { Native, std.Unsafe } fails { Fault } {\n")
     parts.code.push("while true {\nmatch ip {\n")
     parts.code.push(r.source)
     parts.code.push("_ => return .Resume\n}\n}\n.Nil\n}\n")
-    parts.calls.push("if ip < $limit {\nlet value = $name(mut m,p,frame,mut ip)?\n")
+    parts.calls.push("if ip < $limit {\nlet value = $name(mut m,mut p,frame,mut ip)?\n")
     // A return, including an EndTry returning Resume, leaves ip inside
     // this section. Only a jump to a different section needs redispatch.
     parts.calls.push("if ip >= $start && ip < $limit { return value }\ncontinue\n}\n")

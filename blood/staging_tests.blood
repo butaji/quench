@@ -96,7 +96,7 @@ test "one staged predicate handles both frontends and late representation change
             let p = compile(src.clone(),js)?
             assert explain(p).contains("Primitive")
             assert explain(p).contains("SameAsLeft")
-            assert print_run(p).contains("m.binary(p,Binary.Lt")
+            assert print_run(p).contains("m.binary(mut p,Binary.Lt")
             let plain = evaluate(src,js,false,false)?
             assert plain == "3\n7\n"
             assert evaluate(src,js,false)? == plain
@@ -119,7 +119,7 @@ test "planned programs preserve every raw entry and share native operations" {
             }
             assert !print_run(p).contains("Op.Planned")
             let m = init(mut p,[],0,true)?
-            let _ = run(mut m,p,0,0)?
+            let _ = run(mut m,mut p,0,0)?
             if m.tier.address != 0 {
                 let bytes = Vec.new<u8>()
                 emit_native(mut bytes,.Add)

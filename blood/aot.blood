@@ -1,15 +1,17 @@
 namespace quench
 
-const RUNTIME: [str; 23] = [
+const RUNTIME: [str; 37] = [
     "bytes.blood","luastring.blood","luamath.blood","core.blood","operators.blood","numeral.blood","mix.blood","gpc.blood","sweep.blood","staging.blood",
     "layout.blood","patterns.blood","dense.blood","js_host.blood","collect.blood","heap.blood",
-    "machine.blood","scope.blood","lualib.blood","host.blood","package.blood","native.blood","package.lock"
+    "machine.blood","scope.blood","lualib.blood","host.blood","package.blood","native.blood","package.lock",
+    "parse.blood","statements.blood","environment.blood","lex.blood","lookup.blood","grammar.blood","iterator.blood",
+    "results.blood","javascript.blood","attributes.blood","labels.blood","normalize.blood","execute.blood","jit.blood"
 ]
 
-fn bundle_source() -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+fn bundle_source(lookup: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     let out = "namespace quench\nfn runtime_source(file: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {\nmatch file {\n"
     for file in RUNTIME {
-        let text = runtime_source(file)?
+        let text = if file == "lookup.blood" { lookup.clone() } else { runtime_source(file)? }
         out.push("\"$file\" => \"${escape(text)}\",\n")
     }
     out.push("_ => { assert false; \"\" }\n}\n}\n")
@@ -24,6 +26,7 @@ fn executable(p: Program,path: str) needs { std.sys.Fs, std.sys.Process, std.sys
     if std.sys.Fs.exists(dir)? { fail Fault { message: "package already exists: $dir" } }
     std.sys.Fs.make_dir_all(dir)?
     for file in RUNTIME {
+        if file == "parse.blood" && !p.can_load() { break }
         let text = runtime_source(file)?
         std.sys.write_text("$dir/$file",text)?
     }

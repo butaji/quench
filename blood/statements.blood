@@ -199,27 +199,21 @@ fn compile(move source: str, js: bool, planned: bool = true) -> Program fails { 
     if !js { return compile_keys(lua_encode(source),false,planned)? }
     compile_keys(move source,true,planned)?
 }
-fn compile_keys(move source: str,js: bool,planned: bool) -> Program fails { Fault } {
+fn compile_keys(move source: str,js: bool,planned: bool,full: bool = false) -> Program fails { Fault } {
     let words = lex(source,js)?
     let code = Vec.with_capacity<Op>(words.len())
-    let r = Parser { source: move source, words: move words, p: Program { js, code: move code } }
+    let r = Parser { environment: full, source: move source, words: move words, p: Program { js, code: move code } }
     r.p.bodies.push(Body { start: 0 })
-    let guest = if js { Guest.Js } else { Guest.Lua }
-    for item in BUILTINS {
-        let name = item.0
-        let slot = r.bind(if item.1 == .Both || item.1 == guest { name } else { "" })
-        if !js && name == "string" { r.string_slot = slot.index }
-        // Primitive and object lookups also use these implicit prototypes.
-        if js && (name == "Object" || name == "Array" || name == "String") {
-            r.p.required |= 1u64 << slot.index
-        }
-    }
+    r.builtins()
     if js { r.hoist()? } else { r.environment_scan() }
     r.block(false,true)?
     r.need("")?
     if r.continues.len() != 0 || r.breaks.len() != 0 { fail Fault { message: "break outside while" } }
     r.emit(.Push(.Nil))
     r.emit(.Ret)
+    if !js && !r.environment && r.p.can_load() {
+        return compile_keys(move r.source,false,planned,true)?
+    }
     if !js { r.chunks()? }
     if r.p.code.len() > std.u32.MAX.to_u64() { fail Fault { message: "program too large" } }
     r.p.normalize()
@@ -231,4 +225,18 @@ fn Parser.predicate(mut r: Parser) fails { Fault } {
     if r.p.js { r.need("(")? }
     r.expr(1)?
     if r.p.js { r.need(")")? }
+}
+
+fn Parser.builtins(mut r: Parser) {
+    let js = r.p.js
+    let guest = if js { Guest.Js } else { Guest.Lua }
+    for item in BUILTINS {
+        let name = item.0
+        let slot = r.bind(if item.1 == .Both || item.1 == guest { name } else { "" })
+        if !js && name == "string" { r.string_slot = slot.index }
+        // Primitive and object lookups also use these implicit prototypes.
+        if js && (name == "Object" || name == "Array" || name == "String") {
+            r.p.required |= 1u64 << slot.index
+        }
+    }
 }

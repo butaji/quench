@@ -1,0 +1,19 @@
+namespace quench
+
+test "Lua load compiles nested functions against shared globals" {
+    provide { Native, std.Unsafe } {
+        let src = "local make=assert(load('return '..'function(x) return function(y) return x+y+offset end end')) offset=10 local outer=make() local inner=outer(3) print(inner(4),_G.offset)"
+        for planned in [false,true] {
+            assert evaluate(src,false,planned,planned)? == "17\t10\n"
+        }
+    }
+}
+
+test "Lua load syntax and runtime failures leave later chunks usable" {
+    provide { Native, std.Unsafe } {
+        let src = "local bad,syntax=load('return '..')') print(bad==nil,syntax~=nil) local boom=assert(load(\"error('boom',0)\")) local ok,msg=pcall(boom) print(ok,msg) local good=assert(load('return '..'6')) print(good())"
+        for planned in [false,true] {
+            assert evaluate(src,false,planned,planned)? == "true\ttrue\nfalse\tboom\n6\n"
+        }
+    }
+}

@@ -29,13 +29,13 @@ fn residual(op: Op, next: u64) -> str {
         .Short(b,ip) => "ip = if m.test_top(true,$b) { $ip } else { $next }\n",
         .Escape(to,n) => "return V.Escape($to,$n)\n",
         .EndTry => "return V.Resume\n",
-        .Finally(clean,end) => "let result = finally_run(mut m,p,frame,$next,$clean,$end,mut ip)?\nif result != V.Resume { return result }\n",
-        .Protect(slot,end) => "let result = protected_scope(mut m,p,frame,$slot,$next,$end,mut ip)?\nif result != V.Resume { return result }\n",
-        .Attempt(skip) => "let result = attempt(mut m,p,frame,$next,$skip,mut ip)?\nif result != V.Resume { return result }\n",
-        .Len | .Negate | .Complement => "m.unary(p,$op)?\n",
-        .Calc(kind) => "m.binary_step(p,$kind)?\n",
+        .Finally(clean,end) => "let result = finally_run(mut m,mut p,frame,$next,$clean,$end,mut ip)?\nif result != V.Resume { return result }\n",
+        .Protect(slot,end) => "let result = protected_scope(mut m,mut p,frame,$slot,$next,$end,mut ip)?\nif result != V.Resume { return result }\n",
+        .Attempt(skip) => "let result = attempt(mut m,mut p,frame,$next,$skip,mut ip)?\nif result != V.Resume { return result }\n",
+        .Len | .Negate | .Complement => "m.unary(mut p,$op)?\n",
+        .Calc(kind) => "m.binary_step(mut p,$kind)?\n",
         .Ret => "return m.pop()\n",
-        .Many(n,wanted) => "many_call(mut m,p,$n,$wanted)?\n",
+        .Many(n,wanted) => "many_call(mut m,mut p,$n,$wanted)?\n",
         .ReturnMany(n) => "return V.Results(m.width($n))\n",
         _ => "m.step(${instruction(op)},frame)?\n"
     }
@@ -53,11 +53,11 @@ fn blocks(p: Program) -> Vec<bool> {
     starts
 }
 fn signature(name: str) -> str {
-    "fn $name(mut m: VM,p: Program,frame: u64,start: u64) -> V needs { Native, std.Unsafe } fails { Fault } {\n"
+    "fn $name(mut m: VM,mut p: Program,frame: u64,start: u64) -> V needs { Native, std.Unsafe } fails { Fault } {\n"
 }
 
 fn dispatcher_entry(mut source: str,entry: u64,body: u64) {
-    source.push("$entry => body$body(mut m,p,frame,start)?,\n")
+    source.push("$entry => body$body(mut m,mut p,frame,start)?,\n")
 }
 
 // Function literals are inline regions skipped by their enclosing body.
@@ -114,6 +114,11 @@ fn print_run(p: Program) -> str {
     for b in p.bodies { functions[b.start] = true }
     let source = "namespace quench\n"
     let dispatch = signature("run")
+    if p.can_load() {
+        dispatch.push("if m.frames[frame].dynamic { return interpret(mut m,mut p,frame,start)? }\n")
+    } else {
+        source.push("fn append_chunk(mut p: Program,mut pool: Pool,id: u64) { assert false }\n")
+    }
     dispatch.push("match start {\n")
     for b in p.bodies {
         let body = print_body(p,b,starts,functions,mut dispatch)
@@ -144,6 +149,6 @@ fn print_main(p: Program) -> str {
             s.push("] { let _ = intern(mut p.strings,t) }\n")
         }
     }
-    s.push("let m = init(mut p,std.os.args(),0)?\nlet _ = run(mut m,p,0,0)?\nm.write_output()?\n}\n}\n")
+    s.push("let m = init(mut p,std.os.args(),0)?\nlet _ = run(mut m,mut p,0,0)?\nm.write_output()?\n}\n}\n")
     s
 }

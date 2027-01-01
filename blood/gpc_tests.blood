@@ -143,7 +143,7 @@ test "removing an audited entry preserves other plans and guest effects" {
             assert p.omit(entry) && !p.omit(entry) && !p.omit(std.u64.MAX)
             assert explain(p) == "${before[1]}\n"
             let m = init(mut p,[],0,false)?
-            let _ = run(mut m,p,0,0)?
+            let _ = run(mut m,mut p,0,0)?
             assert m.output == "4\n6\n"
         }
     }

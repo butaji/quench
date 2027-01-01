@@ -37,7 +37,7 @@ pub fn main() fails { std.sys.IoError, std.Malformed, Fault } {
         if plans { std.sys.Stdio.write_out(explain(p))?; return }
         if aot { executable(p,args[first+1])?; return }
         let m = init(mut p,args,i+1,!plain)?
-        let result = try run(mut m,p,0,0)
+        let result = try run(mut m,mut p,0,0)
         m.tier.close()
         if result is .Err(err) { m.write_output()?; std.sys.Stdio.eprintln(err.message); fail err }
         if census { std.sys.Stdio.eprintln(m.census(budget)) }
@@ -101,4 +101,7 @@ fn VM.census(m: VM,kib: f64) -> str {
 fn Footprint.remaining(f: Footprint,bound: u64) -> u64 {
     let payload = f.expanded*std.mem.size_of<Table>()
     bound-std.num.min(payload,bound)
+}
+fn run(mut m: VM, mut p: Program, frame: u64, start: u64) -> V needs { Native, std.Unsafe } fails { Fault } {
+    interpret(mut m,mut p,frame,start)?
 }

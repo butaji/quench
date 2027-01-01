@@ -147,15 +147,15 @@ fn Specializer.plan(mut c: Specializer,p: Program,i: u64) -> Decision {
 
 // Replace only the first producer. All interior entries and every failed
 // proof keep their original instruction, including overlapping plans.
-fn Program.mix(mut p: Program,audit: bool = false) -> str {
+fn Program.mix(mut p: Program,audit: bool = false,start: u64 = 0) -> str {
     let rows = if audit { "ip\top\tdecision\tneed\tevidence\n" } else { "" }
     // A value plan consumes a Calc. A sweep starts at Range or a comparison.
     let slots: u64 = 0
-    for op in p.code { if op is .Calc(_) | .Range(_) { slots += 1 } }
+    for i in start..p.code.len() { if p.code[i] is .Calc(_) | .Range(_) { slots += 1 } }
     if slots == 0 && !audit { return rows }
-    p.traces = Vec.with_capacity<Trace>(slots)
+    if start == 0 { p.traces = Vec.with_capacity<Trace>(slots) }
     let compiler = specializer()
-    for i in 0..p.code.len() {
+    for i in start..p.code.len() {
         let decision = compiler.plan(p,i)
         let original = p.code[i]
         if audit { rows.push("$i\t$original\t"); decision.row(i,mut rows) }

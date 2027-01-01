@@ -1,10 +1,11 @@
 namespace quench
-fn run(mut m: VM, p: Program, frame: u64, start: u64) -> V needs { Native, std.Unsafe } fails { Fault } {
+fn interpret(mut m: VM, mut p: Program, frame: u64, start: u64) -> V needs { Native, std.Unsafe } fails { Fault } {
     let ip = start
     while true {
         let op = p.code[ip]
         if op is .Planned(id) {
-            if m.trace(p,frame,ip,p.traces[id])? is .Some(next) {
+            let trace = p.traces[id]
+            if m.trace(mut p,frame,ip,trace)? is .Some(next) {
                 if next <= ip && m.tier.enabled { m.tier.publish(p) }
                 ip = next
                 continue
@@ -16,19 +17,19 @@ fn run(mut m: VM, p: Program, frame: u64, start: u64) -> V needs { Native, std.U
             .EndTry => return .Resume,
             .Escape(to,n) => return .Escape(to.to_u32(),n.to_u32()),
             .Finally(clean,end) => {
-                let result = finally_run(mut m,p,frame,ip,clean,end,mut ip)?
+                let result = finally_run(mut m,mut p,frame,ip,clean,end,mut ip)?
                 if result != .Resume { return result }
             },
             .Protect(slot,end) => {
-                let result = protected_scope(mut m,p,frame,slot,ip,end,mut ip)?
+                let result = protected_scope(mut m,mut p,frame,slot,ip,end,mut ip)?
                 if result != .Resume { return result }
             },
             .Attempt(skip) => {
-                let result = attempt(mut m,p,frame,ip,skip,mut ip)?
+                let result = attempt(mut m,mut p,frame,ip,skip,mut ip)?
                 if result != .Resume { return result }
             },
-            .Len | .Negate | .Complement => m.unary(p,op)?,
-            .Calc(kind) => m.binary_step(p,kind)?,
+            .Len | .Negate | .Complement => m.unary(mut p,op)?,
+            .Calc(kind) => m.binary_step(mut p,kind)?,
             .Ret => return m.pop(),
             .Jump(to) => {
                 if to < ip && m.tier.enabled { m.tier.publish(p) }
@@ -37,10 +38,10 @@ fn run(mut m: VM, p: Program, frame: u64, start: u64) -> V needs { Native, std.U
             .Unless(to) => { if m.test_top(false,false) { ip = to } },
             .Short(b,to) => { if m.test_top(true,b) { ip = to } },
             .Call(n,target) => {
-                let value = call_value(mut m,p,n)?
+                let value = call_value(mut m,mut p,n)?
                 ip = m.deliver(frame,target,value,ip)
             },
-            .Many(n,wanted) => many_call(mut m,p,n,wanted)?,
+            .Many(n,wanted) => many_call(mut m,mut p,n,wanted)?,
             .ReturnMany(n) => return .Results(m.width(n)),
             _ => m.step(op,frame)?
         }
