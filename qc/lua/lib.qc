@@ -23,8 +23,15 @@
   (if (= v 0) (str-text "nil") (= v TRUE) (str-text "true") (= v FALSE) (str-text "false")
     (or (str? v) (number? v)) (text-of v)
     (let (m (meta-method v "__tostring"))
-      (if (!= m 0) (let (r (lua-first (lua-call-1 m v))) (if (str? r) r (fails "'__tostring' must return a string")))
+      (if (!= m 0) (let (r (lua-first (lua-call-1 m v)) r (if (str? r) r (text-of r))) (if (!= r 0) r (fails "'__tostring' must return a string")))
         (str-join (str-join (kind-name v) (str-text ": ")) (place-text v))))))
+
+;; What a program says that ends with the error M. As `lua` does it, the handler stands between the error and what it asks: one level of the library.
+(closed (last-words (m val)) val
+  (if (or JS (str? m) (number? m)) (shown m)
+    (let (h (meta-method m "__tostring") s (if (= h 0) h (do (if (telling?) (told-word! T-LEFT (int-word BY-HANDLER))) (lua-first (lua-call-1 h m)))))
+      (if (str? s) s (str-join (str-text "(error object is a ") (str-join (type-name m) (str-text " value)")))))))
+(apart (lib-last-words (f val) (m val)) val (last-words m))
 
 ;; Only the builder sees spare bytes. A string exposed to Lua must end in zero padding.
 (closed (text-buffer) val (let (s (str-room 32)) (store4 s 8 0) s))
@@ -55,9 +62,9 @@
     (do (write-text 1 line) (if JS (val 0) (lua-nothing)))))
 (apart (lib-warn (f val) (l val)) val
   (let (s (rec go (i 0 s (text-buffer)) (if (= i (list-count l)) (text-done s) (go (+ i 1) (append-all s (need-text (+ i 1) "warn" (list-at l i)))))))
-    (do
+    (do (if (= (list-count l) 0) (need-text 1 "warn" (val 0)))
       (only-at-run)
-      (if (says? s "@on") (do (store8 WARNS 0 1) 0) (says? s "@off") (do (store8 WARNS 0 0) 0) (do (warned s) 0))
+      (if (or (!= (list-count l) 1) (!= (byte-or-0 s 0) '@')) (do (warned s) 0) (says? s "@on") (store8 WARNS 0 1) (says? s "@off") (store8 WARNS 0 0))      ; one text with @ is an order
       (lua-nothing))))
 (room WARNS 8)
 (def (warned (s val)) (if (load8 WARNS 0) (do (write-text 2 (str-join (str-text "Lua warning: ") (str-join s (letter 10)))) 0)))
@@ -113,7 +120,7 @@
 (closed (guarded (h val) (l val)) val
   (let (deep (load8 GUARDS 0) depth (open-depth) was (loadv ROOTS R-HANDLER) n (load8 HANDLING 0) still (load8 UNYIELDING 0) fr (if (telling?) (told-word T-FRAME) (val 0)) in-hook (and (telling?) (!= (told-word T-ASIDE) 0))
         r (do (if (>= deep MOST-GUARDS) (fails "C stack overflow")) (store8 GUARDS 0 (+ deep 1)) (guards (lua-pick l 0)) (handler-set h 0) (catch tried l))
-        r (if (= (lua-pick r 0) FALSE) (do (store8 UNYIELDING 0 still) (if (telling?) (do (told-word! T-FRAME fr) (if (and (not in-hook) (!= (told-word T-ASIDE) 0)) (hook-over)))) (list-2 (val FALSE) (unwound depth (caught-error r)))) r))
+        r (if (= (lua-pick r 0) FALSE) (let (err (do (store8 UNYIELDING 0 still) (caught-error r))) (if (telling?) (do (told-word! T-FRAME fr) (if (and (not in-hook) (!= (told-word T-ASIDE) 0)) (hook-over)))) (list-2 (val FALSE) (unwound depth err))) r))
     (do (store8 GUARDS 0 deep) (handler-set was n) r)))
 (closed (lib-pcall (f val) (l val)) val (do (has-given l 0 "pcall") (guarded (val 0) l)))
 (apart (lib-xpcall (f val) (l val)) val
@@ -123,20 +130,19 @@
 ;; MODULES. `require` asks each function in package.searchers for a loader: it gives one and what goes with it, or a text that says where it looked.
 ;; They have the table `package` behind their number.
 (def (package-field (f val) name) val (field-get (loadv f 16) (name-of name)))
-(def (each-instead (s val) c (with val)) val       ; s with text WITH for each byte c
-  (let (n (str-len s))
-    (rec go (i 0 out (text-buffer))
-      (if (>= i n) (text-done out)
-        (let (e (rec far (e i) (if (and (< e n) (!= (str-byte s e) c)) (far (+ e 1)) e)) out (append-text out s i (- e i)))
-          (if (= e n) (text-done out) (go (+ e 1) (append-all out with))))))))
+(def (each-instead (s val) (what val) (with val)) val       ; s with text WITH for each WHAT
+  (rec go (i 0 out (text-buffer))
+    (let (e (text-in s what i))
+      (if (< e 0) (text-done (append-text out s i (- (str-len s) i)))
+        (go (+ e (str-len what)) (append-all (append-text out s i (- e i)) with))))))
 (def (readable? (name val)) (let (n (sys 2 (+ (int (path-of name)) BYTES) 0 0)) (if (< n 0) 0 (do (sys 3 n) 1))))
 ;; The first file that is there of those that PATH names, one behind each `;`, with NAME for each `?`. Else nil and all of them.
 (closed (path-searched (name val) (path val) (sep val) (border val)) val
-  (let (name (if (str-len sep) (each-instead name (str-byte sep 0) border) name) path (each-instead path '?' name) n (str-len path))
+  (let (name (if (str-len sep) (each-instead name sep border) name) path (each-instead path (letter '?') name) n (str-len path))
     (rec go (i 0)
       (let (e (rec far (e i) (if (and (< e n) (!= (str-byte path e) ';')) (far (+ e 1)) e)) file (str-part path i (- e i)))
         (if (readable? file) (list-1 file) (< e n) (go (+ e 1))
-          (list-2 (val 0) (str-join (str-text "no file '") (str-join (each-instead path ';' (str-text "'\n\tno file '")) (letter 39)))))))))
+          (list-2 (val 0) (str-join (str-text "no file '") (str-join (each-instead path (letter ';') (str-text "'\n\tno file '")) (letter 39)))))))))
 (apart (lib-searchpath (f val) (a val) (b val) (c val) (d val)) val
   (let (name (need-text 1 "searchpath" a) path (need-text 2 "searchpath" b) sep (if (= c 0) (letter '.') (need-text 3 "searchpath" c)) border (if (= d 0) (letter '/') (need-text 4 "searchpath" d)))
     (do (only-at-run) (path-searched name path sep border))))
@@ -365,7 +371,7 @@
     ("output" lib-io-output) ("type" lib-io-type) ("flush" lib-file-flush) ("tmpfile" lib-tmpfile) ("popen" lib-popen))
   ("utf8" ("char" lib-utf8-char ALL) ("len" lib-utf8-len) ("codepoint" lib-codepoint) ("offset" lib-utf8-offset) ("codes" lib-codes))
   ("package" ("searchpath" lib-searchpath) ("loadlib" lib-loadlib))
-  ("debug" ("traceback" lib-traceback ALL) ("getinfo" lib-getinfo ALL) ("sethook" lib-sethook ALL) ("gethook" lib-gethook ALL) ("getmetatable" lib-own-metatable) ("setmetatable" lib-set-any-metatable)
+  ("debug" ("traceback" lib-traceback ALL) ("debug" lib-debug) ("getinfo" lib-getinfo ALL) ("sethook" lib-sethook ALL) ("gethook" lib-gethook ALL) ("getmetatable" lib-own-metatable) ("setmetatable" lib-set-any-metatable)
     ("getlocal" lib-getlocal ALL) ("setlocal" lib-setlocal ALL) ("getupvalue" lib-getupvalue) ("setupvalue" lib-setupvalue ALL)
     ("getlocal" lib-getlocal ALL) ("setlocal" lib-setlocal ALL) ("getupvalue" lib-getupvalue) ("setupvalue" lib-setupvalue ALL)
     ("getregistry" lib-getregistry) ("getuservalue" lib-getuservalue) ("setuservalue" lib-setuservalue)
@@ -392,8 +398,8 @@
       (store8 c 16 (make-closure lib-next-code 0 0)) (store8 c 24 (make-closure lib-next-code-lax 0 0)) (raw-set u (name-of "codes") c)
       (raw-set u (name-of "charpattern") (let (s (str-room 14)) (do (store8 s BYTES 0x5dfd2dc27f2d005b) (store8 s (+ BYTES 8) 0x2a5dbf2d805b) s))))
     (let (p (global "package") s (new-table))
-      (raw-set p (name-of "loaded") loaded) (raw-set p (name-of "path") (str-text "./?.lua;./?/init.lua"))
-      (raw-set p (name-of "cpath") (str-text "./?.so")) (raw-set p (name-of "preload") (new-table)) (raw-set p (name-of "config") (str-text "/\n;\n?\n!\n-\n"))
+      (raw-set p (name-of "loaded") loaded) (raw-set p (name-of "path") (str-text "/usr/local/share/lua/5.4/?.lua;/usr/local/share/lua/5.4/?/init.lua;/usr/local/lib/lua/5.4/?.lua;/usr/local/lib/lua/5.4/?/init.lua;./?.lua;./?/init.lua"))
+      (raw-set p (name-of "cpath") (str-text "/usr/local/lib/lua/5.4/?.so;/usr/local/lib/lua/5.4/loadall.so;./?.so")) (raw-set p (name-of "preload") (new-table)) (raw-set p (name-of "config") (str-text "/\n;\n?\n!\n-\n"))
       (raw-set s (int-word 1) (closure-with lib-from-preload p)) (raw-set s (int-word 2) (closure-with lib-from-file p)) (raw-set s (int-word 3) (closure-with lib-from-library p)) (raw-set s (int-word 4) (closure-with lib-from-outer p))
       (raw-set p (name-of "searchers") s)
       (arg-made)
@@ -474,4 +480,4 @@
       (rec go (i 0) (if (< i n) (let (a (c-text (load8 (+ sp 16 (* 8 (+ at i))) 0))) (list-put l i a) (at-set (list-of t) (+ i 1 JS) a) (go (+ i 1)))))
       (let (r (catch run l))
         (if (= r TRUE) (do (if (not JS) (program-over)) 0)
-          (do (write-text 2 (str-join (str-text (if JS "js: " "lua: ")) (str-join (shown (unwound 0 (caught-error r))) (str-text "\n")))) (if (not JS) (program-over)) 1))))))
+          (do (write-text 2 (str-join (if JS (str-text "js: ") (str-join (c-text (load8 sp 8)) (str-text ": "))) (str-join (last-words (unwound 0 (caught-error r))) (str-text "\n")))) (if (not JS) (program-over)) 1))))))
