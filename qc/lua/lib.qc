@@ -120,7 +120,7 @@
 (closed (guarded (h val) (l val)) val
   (let (deep (load8 GUARDS 0) depth (open-depth) was (loadv ROOTS R-HANDLER) n (load8 HANDLING 0) still (load8 UNYIELDING 0) fr (if (telling?) (told-word T-FRAME) (val 0)) in-hook (and (telling?) (!= (told-word T-ASIDE) 0))
         r (do (if (>= deep MOST-GUARDS) (fails "C stack overflow")) (store8 GUARDS 0 (+ deep 1)) (guards (lua-pick l 0)) (handler-set h 0) (catch tried l))
-        r (if (= (lua-pick r 0) FALSE) (let (err (do (store8 UNYIELDING 0 still) (caught-error r))) (if (telling?) (do (told-word! T-FRAME fr) (if (and (not in-hook) (!= (told-word T-ASIDE) 0)) (hook-over)))) (list-2 (val FALSE) (unwound depth err))) r))
+        r (if (= (lua-pick r 0) FALSE) (let (err (do (store8 UNYIELDING 0 still) (if (and n (= r (loadv ROOTS R-OVERFLOW))) (str-text IN-HANDLER) (caught-error r)))) (if (telling?) (do (told-word! T-FRAME fr) (if (and (not in-hook) (!= (told-word T-ASIDE) 0)) (hook-over)))) (list-2 (val FALSE) (unwound depth err))) r))
     (do (store8 GUARDS 0 deep) (handler-set was n) r)))
 (closed (lib-pcall (f val) (l val)) val (do (has-given l 0 "pcall") (guarded (val 0) l)))
 (apart (lib-xpcall (f val) (l val)) val

@@ -1412,13 +1412,14 @@
     (store4 LOOP-COUNT 0 (- (load4 LOOP-COUNT 0) 1))
     (store8 KEPT-AT 0 (- s KEPT))
     open))
-;; r comes from before the loop, is read in it, or in a loop around it from its `again` on, and has no register behind it.
-(def (wanted-in r open end)
+;; The paths leaving a loop can need a value that is overwritten before the
+;; next round. Carrying the outer state through the back edge would make
+;; that value a permanent collector root. Compute loop inputs once per function.
+(room LOOP-INPUTS 8)
+(def (loop-input? r open) (in-set (pointer (load8 (nth (pointer (load8 LOOP-INPUTS 0)) open) 0)) r))
+(def (wanted-in r open)
   (and (< (made-row r) open) (not (fixed r))
-    (if (alive r) (and (< (register-of r) 0) (load1 (reg-at r) 23)) (and (or (load1 (reg-at r) 23) (load8 GOES-FAR 0)) (>= (fact-last (+ (fn-facts (load8 PRINTED 0)) (* r FACT))) end)))))
-(room GOES-FAR 8)      ; the loop at hand returns a value or goes on elsewhere: what the walk behind it has seen isn't all that is needed
-;; Does a way out of the loop go on elsewhere than right behind it?
-(def (leaves-far? open end) (rec go (i open) (and (< i end) (or (and (u< (- (its-op i) 6) 2) (or (< (row-place (its-row i)) open) (> (row-place (its-row i)) end))) (go (+ i 1))))))
+    (if (alive r) (and (< (register-of r) 0) (load1 (reg-at r) 23)) (loop-input? r open))))
 (def (popcount x)
   (let (x (- x (& (>> x 1) 0x5555555555555555))
         x (+ (& x 0x3333333333333333) (& (>> x 2) 0x3333333333333333))
@@ -1437,11 +1438,11 @@
           (go (+ k 1) here most))))))
 ;; How many registers of this kind are free beyond those that the loop itself NEEDS.
 (rare (free-count kind needs) (- (popcount (& (choices kind) (load8 FREE-MASK 0))) needs))
-(def (wanted-count kind open end)
+(def (wanted-count kind open)
   (let (n (fn-registers (load8 PRINTED 0)))
     (rec go (r 0 c 0)
       (if (= r n) c
-        (go (+ r 1) (+ c (and (= (= (its-kind r) NUM) (= kind NUM)) (> (load1 (reg-at r) 23) 1) (wanted-in r open end))))))))
+        (go (+ r 1) (+ c (and (= (= (its-kind r) NUM) (= kind NUM)) (> (load1 (reg-at r) 23) 1) (wanted-in r open))))))))
 (def (loop-source r open)
   (rec go (r r n 4)
     (if (= n 0) r
@@ -1500,11 +1501,11 @@
 (closed (print-repeated open end v)
   (let (calls (& (opener open) CALLS) f (load8 PRINTED 0) l (loop-at (load4 LOOP-COUNT 0)) old (load8 FIXED-COUNT 0)
         words (if calls 0 (needed-in INT open end)) floats (if calls 0 (needed-in NUM open end)))
-    (store8 GOES-FAR 0 (or (!= v NONE) (leaves-far? open end) (all-straight end)))
+    (if (not (load8 LOOP-INPUTS 0)) (store8 LOOP-INPUTS 0 (read-later f 0 LOOP-ENTRIES)))
     (if (or calls (& (opener open) MAY-CALL)) (store2 ADDRESS 0 0) (note-simple-loop open end))
     (read-often f open end)
     (if (not calls)
-      (rec go (i 0 li (- (free-count INT words) (wanted-count INT open end)) ln (- (free-count NUM floats) (wanted-count NUM open end)))
+      (rec go (i 0 li (- (free-count INT words) (wanted-count INT open)) ln (- (free-count NUM floats) (wanted-count NUM open)))
         (if (< i (load8 ALIVE-COUNT 0))
           (let (r (nth-alive i) k (its-kind r) c (if (= k NUM) ln li))
             (if (and (< (made-row r) open) (>= (register-of r) 0) (< (load1 (reg-at r) 23) 2) (< c 0))
@@ -1516,15 +1517,15 @@
             (if (< (made-row r) open) (memory-only r))
             (go (+ i 1))))))
     (let (behind (label-new) s (keep))
-      (rec go (i 0) (if (< i (load8 ALIVE-COUNT 0)) (let (r (nth-alive i)) (if (> (made-row r) open) (do (dies r) (go i)) (go (+ i 1))))))
+      (rec go (i 0) (if (< i (load8 ALIVE-COUNT 0)) (let (r (nth-alive i)) (if (or (> (made-row r) open) (not (loop-input? r open))) (do (dies r) (go i)) (go (+ i 1))))))
       (if calls
         (rec go (r 0)
           (if (< r (fn-registers f))
-            (do (if (and (not (alive r)) (wanted-in r open end)) (its-memory r))
+            (do (if (and (not (alive r)) (wanted-in r open)) (its-memory r))
                 (go (+ r 1)))))
         (rec go (r 0 read 64)       ; what it reads comes first, and most often before all
           (if (= r (fn-registers f)) (if read (go 0 (>> read 2)))
-            (do (if (and (>= (load1 (reg-at r) 23) read) (or read (not (load1 (reg-at r) 23))) (wanted-in r open end))
+            (do (if (and (>= (load1 (reg-at r) 23) read) (or read (not (load1 (reg-at r) 23))) (wanted-in r open))
                   (let (had (liked r) p (if (and (< read 2) (<= (free-count (its-kind r) (if (= (its-kind r) NUM) floats words)) 0)) -1 (and (>= had 0) (= (owner had) -1) (& (>> (choices (its-kind r)) had) 1)) had (free-in (& (choices (its-kind r)) (^ SPARE-WORDS -1)))))
                     (if (>= p 0) (do (give-register r p) (if (not (made-once r)) (no-memory r) (& (opener open) MAY-CALL) (its-memory r))) (its-memory r))))
                 (go (+ r 1) read)))))
@@ -1749,7 +1750,9 @@
 (def (retry-cost n choices retries)
   (let (limit (min choices 4))
     (if (> retries limit) (over-budget "function, branch retries, limit\n" n retries limit))))
+(use "print/llvm.qc")
 (def (print-from n (f result) source limit)
+  (if (load8 IR-OUT 24) (call (load8 IR-OUT 24) (if (load8 IR-OUT 16) (load8 IR-OUT 16) n) (pointer f)))
   (let (mark (load8 OWN-AT 0) f (laid-out (pointer f)) rows (fn-count f) params (fn-params f))
     (if (> params 8) (wrong "more than eight parameters\n"))
     (first-print) (store8 PRINTED-ONCE 0 0)
@@ -1832,6 +1835,7 @@
           (store8 GLOBAL-FIX 0 0)))
     (if (load8 FRAMED 0) (store8 FRESH-BYTES 0 (+ 8 (load8 FRESH-BYTES 0))))
     (mark-compare-chains rows)
+    (store8 LOOP-INPUTS 0 0)
     (print-rows (- rows 1) -1)
     (unmade -1)
     (rec go (i 0)

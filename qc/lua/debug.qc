@@ -302,7 +302,7 @@
 (def (held-name (f val) i) val (let (d (about-of f)) (if (= d 0) (str-text "") (about-at d D-UPS i))))
 ;; Which variable it is: the cell that all share who hold it. Only the _ENV of the whole text has none.
 (apart (lib-upvalueid (f val) (g val) (n val)) val
-  (let (i (need-int 2 "upvalueid" n) at (held-at (need-function 1 "upvalueid" g) i)) (if (not at) (val 0) (cell-in g at) (loadv g at) (!= (about-of g) 0) (about-at (about-of g) D-LIST 1) g)))
+  (let (i (need-int 2 "upvalueid" n) at (held-at (need-function 1 "upvalueid" g) i)) (if (not at) (val 0) (cell-in g at) (loadv g at) (!= (about-of g) 0) (loadv (about-of g) D-ENV) g)))
 (rare (need-held i name (f val) n) (let (at (held-at (need-function i name f) n)) (if at at (int (wrong-argument (+ i 1) name (str-text "invalid upvalue index"))))))
 (def (need-function i name (f val)) val (if (lua-function? f) f (bad-argument i name f "function")))
 (apart (lib-upvaluejoin (f val) (g val) (n val) (h val) (m val)) val

@@ -82,6 +82,19 @@ class ImproveTests(unittest.TestCase):
         self.assertNotEqual(before, created)
         self.assertNotEqual(created, changed)
 
+    def test_generated_frontend_changes_compiler_state(self):
+        self.sources()
+        before = improve.state()
+        frontend = improve.root / "target/js/full.qc"
+        frontend.parent.mkdir()
+        frontend.write_bytes(b"one")
+        first = improve.state()
+        frontend.write_bytes(b"two")
+        self.assertNotEqual(first, improve.state())
+        self.assertNotEqual(first, before)
+        frontend.unlink()
+        self.assertEqual(before, improve.state())
+
     def test_only_a_job_that_had_its_time_tells_something(self):
         late = subprocess.TimeoutExpired("qx", 1)
         with patch.object(improve.subprocess, "run", side_effect=late), patch.object(improve, "built", side_effect=lambda *_: improve.call(["qx"], ROOT, 20)):
