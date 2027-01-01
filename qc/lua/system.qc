@@ -156,7 +156,7 @@
 (def (waiting-written) (let (w (load8 WRITES-LAST 0)) (if w (call w) 0)))
 (closed (write-as (t val) (l val) from) val
   (let (fd (do (only-at-run) (number-in-file t)))
-    (rec go (i from) (if (< i (list-count l)) (let (s (need-text (+ i 1) "write" (list-at l i)) r (if (= (file-word t 5) 0) (write-all fd s) (wait-in t s))) (if (< r 0) (went-wrong r (val 0)) (go (+ i 1)))) t))))
+    (rec go (i from) (if (< i (list-count l)) (let (v (list-at l i) s (if (float? v) (num-text-of (num-of v) 0) (need-text (+ i 1) "write" v)) r (if (= (file-word t 5) 0) (write-all fd s) (wait-in t s))) (if (< r 0) (went-wrong r (val 0)) (go (+ i 1)))) t))))
 (def (standard n) val (loadv ROOTS (+ R-FILES 8 (<< n 3))))      ; 0: what io.read reads, 1: what io.write writes
 (def (standard-open n) val (let (t (standard n)) (if (= (file-word t 1) (int-word -1)) (fails (if n "default output file is closed" "default input file is closed")) t)))
 (def (standard-set n (t val)) (do (store8 ROOTS (+ R-FILES 8 (<< n 3)) t) 0))
