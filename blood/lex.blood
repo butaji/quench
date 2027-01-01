@@ -129,7 +129,7 @@ fn escape_code(s: str,mut i: u64,js: bool) -> i64 fails { Fault } {
     while i+1 < s.len() {
         if braces && s.byte(i) == 125 && i > start { i += 1; return n }
         n = n*16 + hex_digit(s.byte(i))?
-        if n > 0x10ffff { fail Fault { message: "invalid scalar" } }
+        if n > 0x7fffffff { fail Fault { message: "invalid scalar" } }
         i += 1
         if !braces && i-start == width { return n }
     }
@@ -148,14 +148,17 @@ fn decode_escape(s: str,mut i: u64,js: bool,mut out: std.bytes.Bytes) fails { Fa
     let b = s.byte(i)
     if b == 117 || b == 120 {
         let n = escape_code(s,mut i,js)?
-        if !js && b == 120 { out.push_byte(n.to_u8()); return }
+        if !js {
+            if b == 120 { lua_byte(mut out,n.to_u8()) } else { lua_escape(mut out,n.to_u32()) }
+            return
+        }
         let .Some(c) = std.text.Char.check(n.to_u32()) else { fail Fault { message: "invalid scalar" } }
         let text = ""
         std.text.push_char(mut text,c)
         out.push_str(text)
         return
     }
-    if !js && digit(b) { out.push_byte(decimal_escape(s,mut i)?); return }
+    if !js && digit(b) { lua_byte(mut out,decimal_escape(s,mut i)?); return }
     if newline(b) && !js { i = after_newline(s,i); out.push_byte(10); return }
     i += 1
     match b {
@@ -216,4 +219,21 @@ fn scan_regex(s: str, mut i: u64) fails { Fault } {
         }
     }
     fail Fault { message: "unterminated pattern" }
+}
+
+// Lua 5.4 permits the original extended UTF-8 range through 0x7fffffff.
+fn lua_escape(mut out: std.bytes.Bytes,value: u32) {
+    if value < 128 { lua_byte(mut out,value.to_u8()); return }
+    let rest = value
+    let mask: u32 = 63
+    let tail: [u8;5] = [0,0,0,0,0]
+    let n: u64 = 0
+    while rest > mask {
+        tail[n] = (128 | (rest & 63)).to_u8()
+        rest = rest >> 6
+        mask = mask >> 1
+        n += 1
+    }
+    lua_byte(mut out,((255-mask*2-1) | rest).to_u8())
+    while n > 0 { n -= 1; lua_byte(mut out,tail[n]) }
 }

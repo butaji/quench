@@ -1,0 +1,95 @@
+namespace quench
+
+fn VM.string_id(mut m: VM,value: V) -> u64 fails { Fault } {
+    if value is .Text(id) { return id }
+    if !numeric(value) { fail Fault { message: "expected string" } }
+    let text = render(m.pool,value)
+    let .Text(id) = intern(mut m.pool,text) else { assert false; return 0 }
+    id
+}
+
+fn VM.lua_chars(mut m: VM,base: u64,count: u64) -> V fails { Fault } {
+    let out = std.bytes.Bytes.with_capacity(count)
+    for i in base..base+count {
+        let byte = m.lua_integer(m.stack[i])?
+        if byte < 0 || byte > 255 { fail Fault { message: "value out of range" } }
+        lua_byte(mut out,byte.to_u8())
+    }
+    let .Ok(text) = try std.bytes.Bytes.into_str(move out) else { assert false; return .Nil }
+    intern(mut m.pool,text)
+}
+
+// Lua indices are inclusive and count backwards from the end when negative.
+// Convert to a half-open range without negating the minimum integer.
+fn lua_range(size: u64,first: i64,last: i64) -> (u64,u64) {
+    let n = size.to_i64()
+    let lo = if first < 0 { std.num.max(0,n+first) } else { std.num.max(0,first-1) }
+    let hi = if last < 0 { std.num.max(0,n+last+1) } else { std.num.min(n,last) }
+    (std.num.min(lo,hi).to_u64(),hi.to_u64())
+}
+
+fn byte_results(mut stack: Vec<V>,raw: [u8],lo: u64,hi: u64) -> V fails { Fault } {
+    if hi-lo > LUA_MAX_STACK.to_u64() { fail Fault { message: "string slice too long" } }
+    for i in lo..hi { stack.push(.Num(raw[i].to_i64())) }
+    .Results(hi-lo)
+}
+
+fn VM.lua_slice(mut m: VM,id: u64,a: V,b: V,codes: bool) -> V fails { Fault } {
+    let first = if codes && a == .Nil { 1 } else { m.lua_integer(a)? }
+    let last = if b != .Nil { m.lua_integer(b)? } else if codes { first } else { -1 }
+    let size = m.pool.byte_length(id)
+    let (lo,hi) = lua_range(size,first,last)
+    if lo == hi { return if codes { .Results(0) } else { intern(mut m.pool,"") } }
+    if !codes && hi-lo == size { return .Text(id) }
+    let text = if size == m.pool.ids.keys_view()[id].len() {
+        if codes { return byte_results(mut m.stack,m.pool.ids.keys_view()[id],lo,hi)? }
+        m.pool.ids.keys_view()[id][lo..hi].clone()
+    } else {
+        let raw = lua_decode(m.pool.ids.keys_view()[id])
+        if codes { return byte_results(mut m.stack,raw,lo,hi)? }
+        lua_encode(raw.view_range(lo,hi))
+    }
+    intern(mut m.pool,text)
+}
+
+fn VM.lua_repeat(mut m: VM,id: u64,times: V,separator: V) -> V fails { Fault } {
+    let n = m.lua_integer(times)?
+    let sep: Option<u64> = if separator == .Nil { .None } else { .Some(m.string_id(separator)?) }
+    let width = m.pool.byte_length(id) + (if sep is .Some(k) { m.pool.byte_length(k) } else { 0 })
+    if n <= 0 || width == 0 { return intern(mut m.pool,"") }
+    if width > std.i32.MAX.to_u64()/n.to_u64() { fail Fault { message: "resulting string too large" } }
+    if n == 1 { return .Text(id) }
+    let text = if sep is .Some(k) {
+        let size = m.pool.ids.keys_view()[id].len()*n.to_u64() + m.pool.ids.keys_view()[k].len()*(n-1).to_u64()
+        let result = std.text.with_capacity(size)
+        result.push(m.pool.ids.keys_view()[id])
+        for _ in 1..n.to_u64() {
+            result.push(m.pool.ids.keys_view()[k])
+            result.push(m.pool.ids.keys_view()[id])
+        }
+        result
+    } else { std.text.repeat(m.pool.ids.keys_view()[id],n.to_u64()) }
+    intern(mut m.pool,text)
+}
+
+fn VM.string_host(mut m: VM,id: u64,base: u64,count: u64) -> V fails { Fault } {
+    if m.pool.ids.keys_view()[id] == "char" { return m.lua_chars(base,count)? }
+    if count == 0 { fail Fault { message: "expected string" } }
+    let text = m.string_id(m.stack[base])?
+    let a = if count > 1 { m.stack[base+1] } else { V.Nil }
+    let b = if count > 2 { m.stack[base+2] } else { V.Nil }
+    match m.pool.ids.keys_view()[id] {
+        "len" => .Num(m.pool.byte_length(text).to_i64()),
+        "sub" => m.lua_slice(text,a,b,false)?,
+        "byte" => m.lua_slice(text,a,b,true)?,
+        "rep" => m.lua_repeat(text,a,b)?,
+        "reverse" => {
+            let raw = lua_decode(m.pool.ids.keys_view()[text])
+            let bytes = std.bytes.Bytes.into_vec(move raw)
+            bytes.reverse()
+            let reversed = lua_encode(bytes)
+            intern(mut m.pool,reversed)
+        },
+        _ => { assert false; .Nil }
+    }
+}

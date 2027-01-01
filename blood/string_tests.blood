@@ -12,8 +12,8 @@ test "Lua long brackets match levels and normalize line endings" {
 
 test "Lua byte escapes compose UTF-8 and respect digit boundaries" {
     assert unquote("'\\09912\\99ab\\x00\\0'")? == "c12cab\x00\x00"
-    assert unquote("'\\195\\xA9'")? == "é"
-    assert unquote("'\\u{1F680}\\u{000000041}'")? == "🚀A"
+    assert unquote("'\\195\\xA9'")? == lua_encode("é")
+    assert unquote("'\\u{1F680}\\u{000000041}'")? == lua_encode("🚀A")
     assert unquote("'\\a\\b\\f\\n\\r\\t\\v'")? == "\x07\x08\x0c\n\r\t\x0b"
     assert unquote("'a\\z \n\r\t\x0b\x0cb\\\r\nc\\\nd'")? == "ab\nc\nd"
     assert unquote("'\\é'",true)? == "é"
@@ -23,5 +23,25 @@ test "Lua byte escapes compose UTF-8 and respect digit boundaries" {
 test "Lua invalid escapes and physical newlines fail compilation" {
     for src in ["'\\256'","'\\xG0'","'\\x1'","'\\u{}'","'\\u{1'","'\\u0001'","'\\q'","'\\/'","'a\nb'"] {
         assert (try compile(src.clone(),false)).is_err()
+    }
+}
+
+test "Lua keys and output round trip every byte, including invalid Unicode" {
+    let b = std.bytes.Bytes.new()
+    for i in 0..256 { b.push_byte(i.to_u8()) }
+    let text = lua_encode(b.view_of())
+    assert lua_length(text) == 256
+    let back = lua_decode(text)
+    assert back.len() == 256
+    for i in 0..256 { assert back.view_of()[i] == i.to_u8() }
+    assert unquote("'\\u{D800}'")? == unquote("'\\xed\\xa0\\x80'")?
+    assert unquote("'\\u{7fffffff}'")? == unquote("'\\xfd\\xbf\\xbf\\xbf\\xbf\\xbf'")?
+    assert (try unquote("'\\u{80000000}'")).is_err()
+}
+
+test "Lua raw text and escape spellings intern to the same keys" {
+    provide { Native, std.Unsafe } {
+        let src = "local t={['é']=4} print(#'é',#'\\255',#'\\u{7fffffff}',t['\\xc3'..'\\xa9'],#'\\u{D800}')"
+        assert evaluate(src,false,true)? == "2\t1\t6\t4\t3\n"
     }
 }

@@ -17,8 +17,9 @@ pub fn main() fails { std.sys.IoError, std.Malformed, Fault } {
         if i >= args.len() { fail Fault { message: "expected script.lua or script.js" } }
         let budget = if census { heap_limit(args[1])? } else { 0.0 }
         if census && (gaps || plans || aot) { fail Fault { message: "expected [--no-jit] SCRIPT" } }
-        let source = std.sys.Fs.read_text(args[i])?
-        let parsed = try compile(move source,args[i].ends_with(".js"),!gaps)
+        let js = args[i].ends_with(".js")
+        let source = if js { std.sys.Fs.read_text(args[i])? } else { lua_encode(std.sys.Fs.read(args[i])?) }
+        let parsed = try compile_keys(move source,js,!gaps)
         if parsed is .Err(e) { std.sys.Stdio.eprintln(e.message); fail e.clone() }
         let .Ok(p) = parsed else { return }
         if policy {
@@ -40,7 +41,7 @@ pub fn main() fails { std.sys.IoError, std.Malformed, Fault } {
         m.tier.close()
         if result is .Err(err) { std.sys.Stdio.eprintln(err.message); fail err }
         if census { std.sys.Stdio.eprintln(m.census(budget)) }
-        std.sys.Stdio.write_out(m.output)?
+        m.write_output()?
     }
 }
 

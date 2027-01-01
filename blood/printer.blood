@@ -142,6 +142,6 @@ fn print_main(p: Program) -> str {
             s.push("] { let _ = intern(mut p.strings,t) }\n")
         }
     }
-    s.push("let m = init(mut p,std.os.args(),0)?\nlet _ = run(mut m,p,0,0)?\nstd.sys.Stdio.write_out(m.output)?\n}\n}\n")
+    s.push("let m = init(mut p,std.os.args(),0)?\nlet _ = run(mut m,p,0,0)?\nm.write_output()?\n}\n}\n")
     s
 }

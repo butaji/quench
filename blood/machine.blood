@@ -255,7 +255,7 @@ fn VM.step(mut m: VM, op: Op, frame: u64) fails { Fault } {
         .Not => { let v = m.pop(); m.stack.push(.Bool(!truth(v,m.js,m.pool))) },
         .Len => {
             let v = m.pop()
-            let n = if v is .Text(i) { m.pool.ids.keys_view()[i].len() } else { m.length(object(v)?) }
+            let n = if v is .Text(i) { if m.js { m.pool.ids.keys_view()[i].len() } else { m.pool.byte_length(i) } } else { m.length(object(v)?) }
             m.stack.push(.Num(n.to_i64()))
         },
         .Range(s) => { let yes = m.range(frame,s)?; m.stack.push(.Bool(yes)) },

@@ -1,0 +1,43 @@
+namespace quench
+
+// Each byte maps to the same code point. Blood text equality, ordering
+// and joins stay exact even across a split UTF-8 character.
+fn lua_byte(mut out: std.bytes.Bytes,b: u8) {
+    if b < 128 { out.push_byte(b); return }
+    out.push_byte(192 | (b >> 6))
+    out.push_byte(128 | (b & 63))
+}
+
+fn lua_encode(raw: [u8]) -> str {
+    let out = std.bytes.Bytes.with_capacity(raw.len())
+    for b in raw { lua_byte(mut out,b) }
+    let .Ok(s) = try std.bytes.Bytes.into_str(move out) else { assert false; return "" }
+    s
+}
+
+fn lua_decode(text: str) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(text.len())
+    let i: u64 = 0
+    while i < text.len() {
+        let b = text.byte(i)
+        i += 1
+        if b < 128 { out.push_byte(b); continue }
+        out.push_byte(((b & 3) << 6) | (text.byte(i) & 63))
+        i += 1
+    }
+    out
+}
+
+fn lua_length(text: str) -> u64 {
+    let n: u64 = 0
+    for i in 0..text.len() { if text.byte(i) & 192 != 128 { n += 1 } }
+    n
+}
+
+fn Pool.byte_length(pool: Pool,id: u64) -> u64 { pool.ids.values_view()[id] }
+
+fn VM.write_output(m: VM) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    if m.js { std.sys.Stdio.write_out(m.output)?; return }
+    let out = lua_decode(m.output)
+    std.sys.Stdio.write_out(out.view_of())?
+}

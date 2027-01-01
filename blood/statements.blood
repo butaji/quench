@@ -196,12 +196,16 @@ fn Parser.block(mut r: Parser,keep: bool = false,boundary: bool = false) fails {
     if !keep { r.leave(b.locals) }
 }
 fn compile(move source: str, js: bool, planned: bool = true) -> Program fails { Fault } {
+    if !js { return compile_keys(lua_encode(source),false,planned)? }
+    compile_keys(move source,true,planned)?
+}
+fn compile_keys(move source: str,js: bool,planned: bool) -> Program fails { Fault } {
     let words = lex(source,js)?
     let code = Vec.with_capacity<Op>(words.len())
     let r = Parser { source: move source, words: move words, p: Program { js, code: move code } }
     r.p.bodies.push(Body { start: 0 })
     for name in BUILTINS {
-        let slot = r.bind(if js && (name == "select" || name == "table" || name == "next" || name == "pairs" || name == "ipairs" || name == "getmetatable" || name == "_G") { "" } else { name })
+        let slot = r.bind(if js && (name == "select" || name == "table" || name == "next" || name == "pairs" || name == "ipairs" || name == "string" || name == "getmetatable" || name == "_G") { "" } else { name })
         // Primitive and object lookups also use these implicit prototypes.
         if js && (name == "Object" || name == "Array" || name == "String") {
             r.p.required |= 1u64 << slot.index

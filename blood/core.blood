@@ -38,12 +38,12 @@ struct Join { left: u64, right: u64, result: V }
 struct Pool {
     recent: [Option<Join>; 2] = [.None,.None],
     arrays: Vec<Vec<V>> = [],
-    ids: Map<str,bool> = Map.new<str,bool>()
+    ids: Map<str,u64> = Map.new<str,u64>()
 }
 
 fn intern(mut strings: Pool, s: str) -> V {
     // Append-only keys retain their dense Blood map index across rehashes.
-    .Text(strings.ids.ensure_str(s,false))
+    .Text(strings.ids.ensure_str(s,lua_length(s)))
 }
 
 // Interned operands never change within a pool. Remember the two

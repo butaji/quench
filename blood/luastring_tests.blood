@@ -1,0 +1,27 @@
+namespace quench
+
+test "Lua string bytes preserve arbitrary octets and split UTF-8 by byte" {
+    provide { Native, std.Unsafe } {
+        let src = "local s=string.char(0,128,255,65) print(#s,s:len(),s:byte(1,-1)) print(s:reverse():byte(1,4)) print(('é'):sub(2):byte()) print(string.char(s:byte(1,-1))==s)"
+        for planned in [false,true] {
+            assert evaluate(src,false,planned,planned)? == "4\t4\t0\t128\t255\t65\n65\t255\t128\t0\n169\ntrue\n"
+        }
+    }
+}
+
+test "Lua string byte and sub clip ranges and distinguish zero results" {
+    provide { Native, std.Unsafe } {
+        let src = "local s='abcd' print(s:sub(-20,2),s:sub(-2),s:sub(0,0)=='',s:byte(-1)) print(select('#',s:byte(0)),select('#',s:byte(-5)),select('#',s:byte(2,1))) print(string.len(123),string.char()=='',s:byte(nil,2))"
+        assert evaluate(src,false,true)? == "ab\tcd\ttrue\t100\n0\t0\t0\n3\ttrue\t97\t98\n"
+    }
+}
+
+test "Lua string repetition preserves byte separators and rejects overflow" {
+    provide { Native, std.Unsafe } {
+        let src = "local s=string.rep(string.char(255),3,string.char(0)) print(s:byte(1,-1)) print(string.rep('',3,'-'),('ab'):rep(2),s:rep(-1)=='') local ok=pcall(string.rep,'aa',1073741824) print(ok)"
+        assert evaluate(src,false,false)? == "255\t0\t255\t0\t255\n--\tabab\ttrue\nfalse\n"
+        for invalid in ["string.char(-1)","string.char(256)","string.char(1.5)","string.sub('x')","string.len(false)"] {
+            assert (try evaluate(invalid,false,false)).is_err()
+        }
+    }
+}
