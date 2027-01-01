@@ -165,7 +165,7 @@
 ;; The last one only counts a call (lua/heat.qc) and goes on with the first row: a mark can name it, as it stands behind the others.
 (def COUNTING (+ STEP-COUNT 1))
 (def (lua-step k pc at f to)
-  (if (= k COUNTING) (do (count-call! (number-of-fn f) (loadv at 0)) (first-step pc at f))
+  (if (= k COUNTING) (do (call-counted (number-of-fn f) at) (first-step pc at f))
     (let (ops (if (= k STEP-COUNT) (as-a lua-mul) (items-of (step-source k))))
       (run-step ops pc at f to (if (= (fed ops) FED-A) (reg-of at (row-b pc)) (val 0))))))
 (family STEPS lua-step (+ COUNTING 1))
