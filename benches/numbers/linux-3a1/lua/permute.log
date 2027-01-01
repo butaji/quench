@@ -1,0 +1,18 @@
+mode     program      start ms            x      run ms                x      peak KiB             x 
+permute-no-jit ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/permute.lua start-ns=197528 limit=461496.75 remove=0 run-ns=149688659 limit=253341772.5 remove=0 rss-bytes=770048 limit=863232 remove=0
+permute-no-jit ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit -joff target/awfy/permute.lua start-ns=197528 limit=527304 remove=0 run-ns=149688659 limit=175202425 remove=0 rss-bytes=770048 limit=1059840 remove=0
+no-jit   permute         0.20 /    0.62  0.32 +      149.7 /   350.4  2.34 +        752 /    1124  0.67 +
+no-jit   start 0.32x, 1 of 1; speed 2.34x, 1 of 1; memory 0.67x, 1 of 1
+3 of 3 met
+mode     program      start ms            x      run ms                x      peak KiB             x 
+permute-default ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/permute.lua start-ns=321936 limit=438204 remove=0 run-ns=10948511 limit=239776115 remove=0 rss-bytes=1781760 limit=841728 remove=940032
+permute-default ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit target/awfy/permute.lua start-ns=321936 limit=502485.75 remove=0 run-ns=10948511 limit=123704384.5 remove=0 rss-bytes=1781760 limit=2620416 remove=0
+permute-default init-rss-bytes=413696 limit=841728 remove=0
+default  permute         0.32 /    0.58  0.55 +       10.9 /   247.4 22.60 +       1740 /    1096  1.59 -
+default  start 0.55x, 1 of 1; speed 22.60x, 1 of 1; memory 1.59x, 0 of 1
+2 of 3 met
+mode     program      start ms            x      run ms                x      peak KiB             x 
+permute-aot ref1 /tmp/quench-runtimes/awfy-cpp-validation-final/permute start-ns=90807 limit=698644.5 remove=0 run-ns=3448696 limit=5437499.5 remove=0 rss-bytes=393216 limit=1179648 remove=0
+aot      permute         0.09 /    0.93  0.10 +        3.4 /    10.9  3.15 +        384 /    1536  0.25 +
+aot      start 0.10x, 1 of 1; speed 3.15x, 1 of 1; memory 0.25x, 1 of 1
+3 of 3 met

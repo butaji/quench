@@ -1,0 +1,8 @@
+source: 3a1fa645a3 (private worktree /tmp/quench-board-3a1)
+binary: 7531628b93c28850a52dd566db8c17cc6cdb3b0c784538b25ccd58f1496f4d3d  /tmp/board-3a1/quench-3a1 (4,935,680 bytes)
+Node: v26.15.1 (/tmp/js-runtimes-9bf7/node/bin/node)
+Bun: 1.5.0 (/tmp/js-runtimes-9bf7/bun/bun-linux-x64/bun)
+QuickJS: /tmp/js-runtimes-9bf7/quickjs/qjs
+CPU affinity: CPU 4
+Method: bench/v8v7.py --runs 3, same references as /tmp/board-f835/run-js.sh
+References: Node --jitless, QuickJS, Bun BUN_JSC_useJIT=0 (no-jit); Node and Bun (default); native dynamic/static and Bun AOT where available (AOT); DeltaBlue native dynamic/static supplement. Crypto uses stock compatibility inputs and commands only.

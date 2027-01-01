@@ -1100,7 +1100,7 @@
     (if second (rare-way (- end 1) place s behind usual l open v) (rare-way (- place 1) open s behind usual l open v))
     (begins open second l)
     (if second (before-both open kept-l l) (before-both open l kept-l))
-    (parted-at c (not second) l open)))
+    (if (< (load8 SIDE 0) (text-for open)) (parted-at c (not second) l open) (parted-at c second kept-l open))))   ; no text is left for it: it lies in front of the usual one
 (room INV-ROW 8)
 (rare (kept-at s r) (rec go (j 0) (if (= j (load8 s 0)) -1 (= (kept-register (kept-value s j)) r) j (go (+ j 1)))))
 (def (clean-loop-idx lopen end inc i)
@@ -1158,7 +1158,7 @@
                         (store8 ROW-AT-HAND 0 inc) (print-two iop i i (row-b ir) inc)
                         1)))))))))
 (closed (print-if open end v)
-  (let (place (row-place (its-row open)) two (or (!= place end) (!= v NONE)) behind (label-new) side (home-again) about (if (< side (text-for open)) (opener open) 0) s (keep) c (row-a (its-row open))
+  (let (place (row-place (its-row open)) two (or (!= place end) (!= v NONE)) behind (label-new) side (home-again) about (if (or (< side (text-for open)) (& (opener open) RARE-ONE)) (opener open) 0) s (keep) c (row-a (its-row open))
         cold-first (& about COLD-FIRST)
         cold-second (and two (& about COLD-SECOND)))
     (if (and (not two) (print-counted-tail open place c)) 0

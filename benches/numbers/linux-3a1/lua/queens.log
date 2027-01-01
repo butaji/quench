@@ -1,0 +1,20 @@
+mode     program      start ms            x      run ms                x      peak KiB             x 
+queens-no-jit ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/queens.lua start-ns=178629 limit=453174 remove=0 run-ns=117886126 limit=183540677 remove=0 rss-bytes=770048 limit=860160 remove=0
+queens-no-jit ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit -joff target/awfy/queens.lua start-ns=178629 limit=517982.25 remove=0 run-ns=117886126 limit=131961512.5 remove=0 rss-bytes=770048 limit=1161216 remove=0
+no-jit   queens          0.18 /    0.60  0.30 +      117.9 /   263.9  2.24 +        752 /    1120  0.67 +
+no-jit   start 0.30x, 1 of 1; speed 2.24x, 1 of 1; memory 0.67x, 1 of 1
+3 of 3 met
+mode     program      start ms            x      run ms                x      peak KiB             x 
+queens-default ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/queens.lua start-ns=334315 limit=514008.75 remove=0 run-ns=22642962 limit=194727154 remove=0 rss-bytes=1822720 limit=863232 remove=959488
+queens-default ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit target/awfy/queens.lua start-ns=334315 limit=576428.25 remove=0 run-ns=22642962 limit=24358989 remove=0 rss-bytes=1822720 limit=1244160 remove=578560
+queens-default init-rss-bytes=413696 limit=863232 remove=0
+default  queens          0.33 /    0.69  0.49 +       22.6 /    48.7  2.15 +       1780 /    1124  1.58 -
+default  start 0.49x, 1 of 1; speed 2.15x, 1 of 1; memory 1.58x, 0 of 1
+2 of 3 met
+mode     program      start ms            x      run ms                x      peak KiB             x 
+queens-aot ref1 /tmp/quench-runtimes/awfy-cpp-validation-final/queens start-ns=83276 limit=680362.5 remove=0 run-ns=15552240 limit=5088290.5 remove=10463949.5 rss-bytes=393216 limit=1179648 remove=0
+queens-aot body-run-ns=15468964 limit=5088290.5 remove=10380673.5
+queens-aot init-run-ns=83276 limit=5088290.5 remove=0
+aot      queens          0.08 /    0.91  0.09 +       15.6 /    10.2  0.65 -        384 /    1536  0.25 +
+aot      start 0.09x, 1 of 1; speed 0.65x, 0 of 1; memory 0.25x, 1 of 1
+2 of 3 met

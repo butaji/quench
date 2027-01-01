@@ -1,0 +1,5 @@
+Source revision: 3a1fa645a31ccc414a29ec7ade9909b3b90ecf4e.
+Pinned Quench image: SHA-256 7531628b93c28850a52dd566db8c17cc6cdb3b0c784538b25ccd58f1496f4d3d, 4,935,680 bytes.
+The JS and Lua protocol, references, fixtures, and raw log layout are recorded in js/provenance.txt and lua/provenance.txt. Fixture hashes are in fixtures.sha256.
+Normalized with bench/linux_gates.py and the checked mode-selection logic. JS primary logs are preferred only when they contain a strict superset of the mode's expected reference engines; equal coverage keeps the established valid-refs log. JS AOT keeps incomplete native fallback rows with failure provenance. The checked-in f835 gate TSV predates this fallback behavior; re-normalizing its raw logs with the current normalizer gives 22/66 complete passes and adds partial native DeltaBlue AOT evidence.
+This 3a1 snapshot has 23/66 complete workload-mode passes. Compared with f835 re-normalized by the same tool, Lua Bounce AOT and Storage no-JIT move from miss to pass; JS Richards AOT moves from pass to miss.

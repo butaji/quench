@@ -1,0 +1,22 @@
+mode     program      start ms            x      run ms                x      peak KiB             x 
+towers-no-jit ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/towers.lua start-ns=214995 limit=448900.5 remove=0 run-ns=190494705 limit=288007023.5 remove=0 rss-bytes=770048 limit=863232 remove=0
+towers-no-jit ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit -joff target/awfy/towers.lua start-ns=214995 limit=520551 remove=0 run-ns=190494705 limit=183814930.5 remove=6679774.5 rss-bytes=770048 limit=1139712 remove=0
+towers-no-jit body-run-ns=190279710 limit=183814930.5 remove=6464779.5
+towers-no-jit init-run-ns=214995 limit=183814930.5 remove=0
+no-jit   towers          0.21 /    0.60  0.36 +      190.5 /   367.6  1.93 -        752 /    1124  0.67 +
+no-jit   start 0.36x, 1 of 1; speed 1.93x, 0 of 1; memory 0.67x, 1 of 1
+2 of 3 met
+mode     program      start ms            x      run ms                x      peak KiB             x 
+towers-default ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/towers.lua start-ns=310149 limit=439135.5 remove=0 run-ns=28473558 limit=272516891.5 remove=0 rss-bytes=1859584 limit=863232 remove=996352
+towers-default ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit target/awfy/towers.lua start-ns=310149 limit=513978.75 remove=0 run-ns=28473558 limit=32642725.5 remove=0 rss-bytes=1859584 limit=1422336 remove=437248
+towers-default init-rss-bytes=413696 limit=863232 remove=0
+default  towers          0.31 /    0.59  0.53 +       28.5 /    65.3  2.29 +       1816 /    1124  1.62 -
+default  start 0.53x, 1 of 1; speed 2.29x, 1 of 1; memory 1.62x, 0 of 1
+2 of 3 met
+mode     program      start ms            x      run ms                x      peak KiB             x 
+towers-aot ref1 /tmp/quench-runtimes/awfy-cpp-validation-final/towers start-ns=83416 limit=611393.25 remove=0 run-ns=5450993 limit=4388027.5 remove=1062965.5 rss-bytes=393216 limit=1179648 remove=0
+towers-aot body-run-ns=5367577 limit=4388027.5 remove=979549.5
+towers-aot init-run-ns=83416 limit=4388027.5 remove=0
+aot      towers          0.08 /    0.82  0.10 +        5.5 /     8.8  1.61 -        384 /    1536  0.25 +
+aot      start 0.10x, 1 of 1; speed 1.61x, 0 of 1; memory 0.25x, 1 of 1
+2 of 3 met

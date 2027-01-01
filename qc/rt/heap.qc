@@ -37,7 +37,8 @@
 (def K-WITHIN (+ K-ARRAY PART))   ; a list that was made with its table and lies in it, behind the slots
 ;; What lies in a table has in place of `first` how many words it is from the table's start.
 (def (lies-in-table? h) (& h PART))
-(def (object-word? (v val)) (u< (- (int v) 1) LOW-48))
+;; Of 1 to 2^48 - 1 only the sum with AT-HAND is above it, a word that each processor keeps in a register.
+(def (object-word? (v val)) (u< AT-HAND (+ (int v) AT-HAND)))
 (def (raw-kind (v val)) (if (object-word? v) (load1 v 0) 0))
 (def (function-object? (v val)) (is-function (raw-kind v)))
 (def (closure-kind n) (if (& (fn-notes (fn n)) LISTED) K-LISTED K-FN))
@@ -336,7 +337,7 @@
   (let (rows (load8 (fn 1) 40) far (load8 (fn 1) 48) near (- far (load4 (fn 1) 60)) by (if compiles (<< 1 14) PAGE))
     (if rows
       (do (small-pieces 1) (code-away)
-          (if (pages-alone (pages (- (fn FIRST-OWN) PAGE)) (load8 (fn 1) 16)) (store8 PAGES-ALONE 0 1)
+          (if (pages-alone (pages (- (fn FIRST-OWN) PAGE)) (+ far (load4 (fn 1) 56))) (store8 PAGES-ALONE 0 1)
             (do (mapped-by near far by) (mapped-by (fn FIRST-OWN) (fn (made)) by) (mapped-by far (load8 (fn 1) 16) (<< 1 14))))))))
 ;; The rows are parted when the first function gets hot: many runs end before.
 (rare (rows-parted)
