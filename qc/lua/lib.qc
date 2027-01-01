@@ -299,7 +299,6 @@
     (store8 ROOTS R-ARG t) (raw-set (loadv ROOTS R-GLOBALS) (argument-name) t)))
 
 (def (fixed-objects from end) (store8 HEAP 72 from) (store8 HEAP 80 end))
-(room FIRST-LUA 8)
 (rooms LIBRARY 24 build-library)   ; the first object behind the texts, the state that a run starts from, its end
 ;; A closed image keeps its objects in place. In an open image they must be
 ;; movable again for the next specialization. Start in the upper half so the
