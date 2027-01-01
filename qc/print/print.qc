@@ -258,7 +258,7 @@
 ;; Who has no code yet may promise it before.
 (closed (promises? n f)
   (or (promised? n)
-    (and (or (of-user? n) (not (rec go (i 0) (and (< i (fn-count f)) (or (and (= (callee (row-at (fn-rows f) i)) 0) (last-call f i)) (go (+ i 1)))))))
+    (and (not (from-qx? f)) (or (of-user? n) (not (rec go (i 0) (and (< i (fn-count f)) (or (and (= (callee (row-at (fn-rows f) i)) 0) (last-call f i)) (go (+ i 1)))))))
       (do (user-note (fn n) STARTS-FREE) 1))))
 (def (half-chosen f)
   (let (keeps (and HALF-BIT (not (promises? (load8 PRINTED-ID 0) f))))
@@ -2109,7 +2109,7 @@
             TO-WORD (let (end (code-space 0) word (word-behind to i w)) (do (if (= word end) (needs-whole b (- word at) to)) (reach from word)))
             (needs b (- from at) TO-FUNCTION to))
           (go (+ i 1)))))
-    (need-constants b f source limit)
+    (need-constants b (load8 PRINTED 0) source limit)   ; the rows as they were laid out: what is known of the registers is known of those
     (let (words (>> (- (code-space 0) at (align8 size)) 3) n (load4 b 20))
       (if (or (>> size 22) (>> words 17) (>> n 19)) (wrong "block too large\n"))
       (store8 b 16 (| size (<< (load8 RESTS 0) 22) (<< bad 24) (<< words 28) (<< n 45))))

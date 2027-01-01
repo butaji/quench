@@ -164,7 +164,7 @@
   (let (far (load8 run 16) near (still-apart run))
     (place-side run far near 1)
     (place-side run far near 2)
-    (place-range far near 0 3 4)
+    (place-range far near 0 3 4) (place-range (load8 run 32) (load8 run 40) 0 3 4)
     (store8 run 24 near)
     (or (< far near) (< (load8 run 32) (load8 run 40)))))
 ;; What only the first one reads programs with comes first, so that the part of both lies beside that of the second one.
@@ -307,6 +307,7 @@
   (if rules (do (items-in (behind-table) gap text-bytes) (items-in after (take 0) object-bytes)))
   (rec go (run RUNS from main)
     (do (seen-at run 0) (visit-now from)
+        (store4 (fn from) 32 (& (load4 (fn from) 32) (^ ASKS-FORM -1)))   ; where a program begins is never mixed anew for another one
         (if (and (not rules) (opens?)) (each-form visit-open))
         (seen-at run 8) (visit-seldom)
         (seen-at run 16) (visit-apart)
