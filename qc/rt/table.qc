@@ -349,11 +349,16 @@
     (if (< i 0) 0 (slot-at t (+ i 1)))))
 
 (def (raw-set (t val) (k val) (v val)) (let (list (list-of t)) (set-in t k v list (load4 list 8) 1)))
+;; A value over another in its place is the usual write. All else stands once for those who can't know which it is.
 (def (set-in (t val) (k val) (v val) (list val) n raw)
   (let (i (list-index k))
-    (if (u< i n)
-      (let (list (if (and JS (facts-say F-SHARED (val 0) t) (shared? list)) (unshare-list t list) list))
-        (do (at-set list (+ i 1) v) (if (!= v 0) 0 (do (seldom v) (if (and (= i (- n 1)) (= (told 12 (val 0) t) (val 0))) (list-ends list i) 0)))))
+    (if (and (u< i n) (not (and JS (facts-say F-SHARED (val 0) t) (shared? list)))) (set-there t list i v n)
+      (set-in-other t k v list n raw))))
+(def (set-there (t val) (list val) i (v val) n) (do (at-set list (+ i 1) v) (if (!= v 0) 0 (nil-there t list i v n))))
+(ahead (nil-there (t val) (list val) i (v val) n) (do (seldom v) (if (and (= i (- n 1)) (= (told 12 (val 0) t) (val 0))) (list-ends list i) 0)))
+(ahead (set-in-other (t val) (k val) (v val) (list val) n raw)
+  (let (i (list-index k))
+    (if (u< i n) (set-there t (unshare-list t list) i v n)
       raw (list-grows t i k v list n)
       (grows-or-asks t i k v list n))))
 (def (at-end? i (list val) n (v val)) (and (= i n) (!= v 0) (not (keys-ahead? list))))   ; a WATCHED one never is

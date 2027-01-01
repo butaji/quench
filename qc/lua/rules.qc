@@ -66,7 +66,7 @@
 (def (list? (v val)) (if (or (number-or-plain? v) (= (facts-say F-ONE v v) 1)) 0 (= (tag-of v) T-MANY)))
 (def (one? (v val)) (not (list? v)))
 ;; Its kind is said, so that a function that gives a list or something else is known to.
-(def (list-sized n count fill) val
+(ahead (list-sized n count fill) val
   (let (bytes (+ 16 (<< n 3)) l (allocate K-LIST 2 bytes (if fill bytes 16)))
     (store8 l 8 count) (known-as K-LIST (val (| (int (address l)) (<< T-MANY TAG))))))
 (def (list-room n) val (list-sized n 0 0))
@@ -85,7 +85,7 @@
       (do (copy (+ (address r) (<< at 3) 16) (+ (address x) (<< from 3) 16) (<< n 3)) (list-counts r (+ at n))))))
 (closed (list-with (l val) (x val)) val (part-to (part-to (list-room (+ (list-count l) (count-in x))) l 0) x 0))
 (def (list-1 (a val)) val (list-put (fresh-list 1) 0 a))
-(def (list-2 (a val) (b val)) val (list-put (list-put (fresh-list 2) 0 a) 1 b))
+(ahead (list-2 (a val) (b val)) val (list-put (list-put (fresh-list 2) 0 a) 1 b))
 (def (list-3 (a val) (b val) (c val)) val (list-put (list-put (list-put (fresh-list 3) 0 a) 1 b) 2 c))
 
 ;; FUNCTIONS: header, number in the program's table + identity * 2^32, upvalues. K-LISTED ones take their arguments as one list.
@@ -374,7 +374,7 @@
 (def (white c) (or (= c 32) (u< (- c 9) 5)))
 ;; Both conversions must agree. Truncation can saturate at HIGHEST, which rounds up to 2^63 as a float.
 (def (same-integer (x num) n) (and (= (trunc x) n) (!= n HIGHEST) (f= (float n) x)))
-(def (whole-of (v val)) val
+(ahead (whole-of (v val)) val
   (if (whole? v) v
     (float? v) (let (x (num-of v) n (trunc x)) (if (same-integer x n) (int-val n) (val 0)))
     (val 0)))
