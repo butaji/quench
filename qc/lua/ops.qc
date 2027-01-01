@@ -134,11 +134,11 @@
 ;; == with a literal on the right that is equal to nothing but itself (plain-eq?).
 (def (lua-same (a val) (b val)) (= a b))
 (def (lua-other (a val) (b val)) (!= a b))
-;; JavaScript's ==: two of one kind are told apart as by ===, null is equal to itself alone.
+;; JavaScript's ==: two of one kind are told apart as by ===, null and undefined compare equal.
 (def (js-eq (a val) (b val))
   (if (words-or-nil? a b) (= a b)
     (ints? a b) (= (int-of a) (int-of b))
-    (or (= a 0) (= b 0)) (= a b)
+    (js-nullish? a) (js-nullish? b) (js-nullish? b) 0
     (or (and (number? a) (number? b)) (and (str? a) (str? b)) (and (table? a) (table? b))) (lua-eq a b)
     (js-eq-other a b)))
 (def (js-ne (a val) (b val)) (lua-flip (js-eq a b)))
@@ -177,21 +177,22 @@
             (if (bool-list? t known)
               (val (- FALSE (& (load1 (+ (int list) i) 16) 1)))
               (at list (+ i 1))) t)
-          (beside t i))))
+          (outside-list t k i))))
     (index-non-int t k)))
 (def (index-known (t val) (k val) known) val
   (if (as-number? known) (number-at t known)
     (< known -1) (bool-list-get t k known)
     (or-missed t k (if known (field-at t k known) (val 0)))))
+(def (no-base? (t val)) (if JS (js-nullish? t) (= t 0)))
 (def (lua-index (t val) (k val)) val
   (if (not (table? t))
     (if (and JS (not (int? k)) (str? t) (= k (js-length))) (int-word (str-len t))
-      (let (one (if (!= t 0) (facts-say F-STR-METHOD k t) -1)) (if (!= one -1) (val one) (do (at-this-row) (beyond-index t k)))))
+      (let (one (if (not (no-base? t)) (facts-say F-STR-METHOD k t) -1)) (if (!= one -1) (val one) (do (at-this-row) (beyond-index t k)))))
     (let (known (facts-say F-PLACE k t))
       (if (and JS (= (facts-say F-DENSE k t) 1)) (int-word (load4 (list-of t) 8))
         (!= known -1) (index-known t k known)
         (int? k) (let (i (list-index k) list (list-of t))
-                   (or-missed t k (if (u< i (list-count-known t list)) (told (under-key ELEMENT) (at list (+ i 1)) t) (beside t i))))
+                   (or-missed t k (if (u< i (list-count-known t list)) (told (under-key ELEMENT) (at list (+ i 1)) t) (outside-list t k i))))
         (index-non-int t k)))))
 ;; A name remembers shared layouts only. Slot numbers fit in two bytes (MOST-SHARED).
 ;; Direct layout at 8, slot at 16. Inherited layout at 24, class at 18, method cell at 32.
@@ -504,7 +505,7 @@
 (ahead (table-in-region (layout val) many) val (table-with-both REGION layout many))
 (closed (set-other (t val) (k val) (w val) row)
   (from-row! row)
-  (if (= t 0) (no-index t 0) (set-further t k (at-hand w))))
+  (if (no-base? t) (no-index t 0) (set-further t k (at-hand w))))
 (def (special-list-set (t val) (k val) (w val) (list val) known)
   (if (and (bool-list? t known) (u< (list-index k) (list-count-known t list)))
     (bool-list-set t k w)

@@ -21,3 +21,16 @@ var five = "5", o = {x: "3"}, seven = "7", none = ""; five++; o.x++; ++o.x; seve
 console.log(five, o.x, seven, none, was++ + 1, was);
 console.log((140737488355327 + 30) - 4, 38 + (140737488355327 + 30), Math.floor(9007199254740991) / 0, Math.abs(-9007199254740991) / 2);
 console.log(1 / Math.floor(-0), 1 / Math.ceil(-0.5), 1 / Math.floor(0.5), Math.floor("3.7"), Math.floor(-0.5), Math.ceil(1e300));
+function inspect(x) {
+  console.log(x, typeof x, typeof x === "object", typeof x === "boolean", !x, x == null, x === null, x == undefined, x === undefined, x == 0, x == false, String(x), +x);
+}
+inspect(null);
+inspect(undefined);
+inspect(false);
+inspect(0);
+inspect("");
+console.log([null, undefined, false].join("/"), /x/.exec("") === null, "a".match(/b/g) === null);
+function receiver(){return this===globalThis;}
+console.log(receiver.call(null));
+function strict(){'use strict';return this===null;}
+console.log(strict.call(null));

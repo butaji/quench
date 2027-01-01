@@ -74,7 +74,7 @@
       ("delete" (js:expression UNARY 0) (deleted mark))
       ((sees "++" "--") (js:step-first))
       ("new" (js:new))
-      ("null" (plain-seen 0) (js:suffixes -1))
+      ("null" (plain-seen JS-NULL) (js:suffixes -1))
       ("true" (plain-seen TRUE) (js:suffixes -1))
       ("false" (plain-seen FALSE) (js:suffixes -1))
       ((sees "[") (js:array) (js:suffixes -1))
