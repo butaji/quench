@@ -160,7 +160,7 @@ fn constant(body: &[Form], names: &mut Names, file: &str) -> Res<u64> {
     Ok(crate::run::value(&s.all(body, false)?))
 }
 
-fn is_type(w: &str) -> bool { matches!(w, "int" | "num" | "val" | "place") }
+fn is_type(w: &str) -> bool { matches!(w, "int" | "num" | "val" | "place" | "result") }
 
 fn function(d: Def, names: &mut Names) -> Res<Function> {
     let mut s = Scope { names, file: &d.file, vars: Vec::new(), slots: 0, loops: Vec::new() };
@@ -234,7 +234,7 @@ impl Scope<'_> {
             return Ok(Node::Call(f, self.inside(rest)?, last));
         }
         match (head.as_str(), rest) {
-            ("int" | "num" | "val" | "pointer" | "place", [x]) => self.one(x, last),
+            ("int" | "num" | "val" | "pointer", [x]) => self.one(x, last),
             ("do", _) => self.all(rest, last),
             ("let", [Form::List(bs, _), body @ ..]) => {
                 let (depth, sets) = (self.vars.len(), self.sets(bs, line)?);

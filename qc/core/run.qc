@@ -59,7 +59,7 @@
 ;; Values that are read no more go, so that what comes behind doesn't depend on which way was taken. Only mix gains by that. The rows say which.
 ;; Versions share immutable 16-bit register lists. END carries the low 32 bits of their address in its own aligned 4 GiB arena.
 (def (ended-from (end place) at i n) (ended-at (pointer (+ (| (& (int end) 0xffffffff00000000) (row-place end)) (* 2 i))) at n))
-(def (ended-at p at n) (if n (do (ended-at (+ p 2) at (- n 1)) (store8 (reg-slot at (load2 p 0)) 0 (val 0)))))
+(def (ended-at (p place) at n) (if n (do (ended-at (+ p 2) at (- n 1)) (store8 (reg-slot at (load2 p 0)) 0 (val 0)))))
 (def (past (pc place) (f place) at exit)
   (if (not exit) (run-part (+ (end-of pc f) ROW) at f)
     (< exit -1) (run-part (row-at (fn-rows f) (- -3 exit)) at f)

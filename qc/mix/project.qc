@@ -5,7 +5,8 @@
 
 ;; P3: bind mix to itself; project-with applies the resulting generator to any interpreter and program.
 (def (generator) (let (m (fn mix)) (mix m (int m))))
-(def (project-with gen interpreter program) (apply-one (apply-one gen (int interpreter)) program))
+(rare (mixes-with gen x) (apply-one gen x))   ; stays here, in an `own` file: it runs rows
+(def (project-with gen interpreter program) (mixes-with (mixes-with gen (int interpreter)) program))
 (def (project interpreter program) (project-with (generator) interpreter program))
 
 ;; Only the machine code outlives the temporary functions.
@@ -27,15 +28,13 @@
                     (do (if (& mask (<< 1 k)) (store2 (row-at (fn-rows f) (+ i 1 (/ k 3))) (case (% k 3) 0 2 1 4 6) NONE)) (each (+ k 1))))))))
           (go (+ i (row-width r))))))))
 (def (printed body program mark)
-  (let (open (function))
-    (store8 REPLACED 0 (fn-rows (fn body)))
-    (forms-opened body (fn open))
+  (let (open (function) opened (do (store8 REPLACED 0 (fn-rows (fn body))) (forms-opened body (fn open))))
     (store8 REPLACED 0 0)
     (if (and program (= (fact-uses (fn-facts (fn open))) 0)) (user-note program SELFLESS))
     (if (and program (not (gets-code? program))) (unread-unpassed (fn open) (/ (- program (functions)) FN)))
     (if (> LANES 1) (laned (fn open)))
     (compiler-away)   ; what mixes isn't needed while this is printed
-    (print-code open program)
+    (print-from open opened program (made))
     (if (> LANES 1) (store8 LANED 8 0))
     (let (code (fn-code (fn open)))
       (forgotten mark)

@@ -2232,9 +2232,8 @@
     (if (fn-facts f) (let (p (+ (fn-facts f) (* k FACT))) (or (fact-uses p) (fact-last p))) (load8 slot 0)))))
 (def (rewind arrived mark before work registers pool)
   (do (depart arrived) (undo mark) (store8 ROW-COUNT 0 before) (store8 WORK 0 work) (store8 REGISTERS 0 registers) (store8 POOL-COUNT 0 pool)))
-;; A finished function works on values only. What takes a place in the program's rows is the interpreter, and may not be left in one.
 (def (put-call t i r op f)
-  (if (= op 9) (do (ensure-fn-num f) (if (and (load8 BOUND 0) (& (fn-notes (fn f)) AT-PLACE)) (wrong "the interpreter is left in a finished function\n"))))
+  (if (= op 9) (ensure-fn-num f))
   (let (n (arity r) m (if (= op 9) (plainer f) 0) p (space (* 8 (+ n 1))) args (+ p 8)
         ;; one that is only code says how many values it takes, and who gets code only later wants all
         takes (if (and (= op 9) (not (fn-rows (fn f)))) (fn-params (fn f)) 0)
@@ -2272,11 +2271,12 @@
 (def (call-facts t c r f)
   (let (bound (load8 t 40) direct (callee r) n (min (arity r) (fn-params f)))
     (rec go (k 0 better 0)
-      (if (and direct (< bound 0)) 2
+      (if (and direct (or (< bound 0) (and (load8 BOUND 0) (& (fn-notes f) AT-PLACE)))) 2
         (or (= k n) (and better (not bound))) better
         (let (v (given-in c k) p (+ (fn-facts f) (* k FACT)) b (param-range f k))
           (if (and bound (or (= (+ v 1) bound) (slots v) (and direct (known v) (frozen (lo v)) (or (load8 BOUND 0) (not (& (fn-notes f) RARE)))))) 2
             (go (+ k 1) (or better (and (fn-rows f) (fact-uses p) (or (formed v) (< (being v) 0) (> (lo v) (fact-lo b)) (< (hi v) (fact-hi b))))))))))))
+;; What takes a place in the bound program is static whatever is known: too large, it gives up what is open around it, and never becomes a call (qx/build.qc).
 ;; A recursive call can unfold while its static cursor advances inside
 ;; the immutable program. Stop on a repeated or backwards cursor.
 (def (advances previous x)
@@ -2374,8 +2374,8 @@
           (and (not static) (not needed) (= (load8 (closed-at key) 0) key))
           (and previous (not needed) (not (and must (load8 BY-PLACE 0))) (not (if static (and (arity r) (advances previous (given-in c 0))) (some-argument c r another? previous))))
           (and (not entered) (& (fn-notes f) OWNS) (or (& (load4 f 32) FRAMES) (& (fn-notes (act-fn (root t))) LASTS)))
-          ;; Initial mixing must not depend on which callees qx has already printed. What stands at a place in a program's rows may not be left there, however little room is left.
-          (and (not static) (not needed) (not must) (not (and (load8 BOUND 0) (& (fn-notes f) AT-PLACE))) (or (& (fn-notes f) NONTAIL-SELF)
+          ;; Initial mixing must not depend on which callees qx has already printed.
+          (and (not static) (not needed) (not must) (or (& (fn-notes f) NONTAIL-SELF)
                (and (load8 BOUND 0) (fn-code f) (>= (load8 REGISTERS 0) MOST-INLINE-REGISTERS))
                (and (or (load8 OPENING 0) (load8 BOUND 0)) (fn-code f) (not facts) (not (asks-more f))
                     (not (part? g)) (not (and (load8 t 40) (in-round)))
@@ -2532,11 +2532,11 @@
   (store8 GIVEN-RANGES 0 0))
 
 ;; What function n is printed from: X gets its rows with the forms opened.
-(def (forms-opened n x)
+(def (forms-opened n x) result
   (clear-givens)
   (store8 WILL-OPEN 0 0)
   (copy8 x (fn n) (/ FN 8))
-  (store8 OPENING 0 1) (residual (fn n) x 0 0) (store8 OPENING 0 0) (mix-cost 2 n x))
+  (store8 OPENING 0 1) (let (opened (residual (fn n) x 0 0)) (store8 OPENING 0 0) (mix-cost 2 n x) opened))
 
 ;; Bind the first argument, leaving a callable function of the remaining ones.
 ;; The source stays intact, including when it is mix itself.
@@ -2555,7 +2555,7 @@
     (mix-cost 3 n out) n))
 ;; With no destination the walk ends at its result facts.
 (room REPLACED 8)       ; where the rows lie that nobody needs once this walk is over: its own take their place
-(def (residual f out bound value)
+(def (residual f out bound value) result
   (store8 LEAVER 8 0)
   (clear-bytes CONSTANTS 2048) (store8 EQUAL-START 0 (min 32768 (>> (most-done) 6)))
   (start)
@@ -2567,7 +2567,7 @@
       (if (< i registers)
         (let (x (if (< i (fn-params f))
                   (let (g (+ (fn-facts f) (* i FACT)) b (given-range f i) s (load8 (+ GIVEN (<< i 3)) 0))
-                    (+ (if (and (load8 BARE 0) (certain s)) (let (r (fresh-register (plain-kind (certain s)) 8)) (if (= (fact-lo b) (fact-hi b)) r (ranged! r (fact-lo b) (fact-hi b)))) (being! (ranged! (fresh-register (fact-kind g) 8) (fact-lo b) (fact-hi b)) s)) 1)) 0))
+                    (+ (if (and (load8 BARE 0) (certain s)) (let (r (fresh-register (plain-kind (certain s)) 8)) (if (= (fact-lo b) (fact-hi b)) r (ranged! r (fact-lo b) (fact-hi b)))) (being! (ranged! (fresh-register (said-kind g) 8) (fact-lo b) (fact-hi b)) s)) 1)) 0))
           (store8 (+ cells (* 8 i)) 0 x)
           (if (and x (< i 8) (load8 EXAMPLES 0)) (store8 (example-at (- x 1)) 0 (load8 (+ GIVEN-EXAMPLES (<< i 3)) 0)))
           (go (+ i 1)))))
@@ -2602,7 +2602,8 @@
         (finish out (not (or skip (load8 OPENING 0))))
         (store8 out 48 (load8 RESULT-LO 0)) (store8 out 56 (load8 RESULT-HI 0))   ; the first above the second: it never comes back
         (if (and (not (load8 BOUND 0)) (keeps-layouts? out)) (user-note out KEEPS-LAYOUTS))
-        (note out (| (if (quiet out STILL) STILL (or grows (quiet out (| STILL GROWS MAKES))) GROWS 0) (let (s (load8 RESULT-WHAT 0)) (if (or (= s NOT-SEEN) (> s 255)) 0 (<< (& (- 0 s) 0xffff) 16)))))))))
+        (note out (| (if (quiet out STILL) STILL (or grows (quiet out (| STILL GROWS MAKES))) GROWS 0) (let (s (load8 RESULT-WHAT 0)) (if (or (= s NOT-SEEN) (> s 255)) 0 (<< (& (- 0 s) 0xffff) 16)))))))
+    out))
 ;; A WRITE THAT NOBODY READS goes: whatever way goes on from it writes the same place again first. Walks the rows backward with the places that are
 ;; written on every way from here before anything may read them, each like an entry of what is known of memory.
 (def MOST-WRITES 32)

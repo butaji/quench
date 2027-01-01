@@ -84,7 +84,6 @@
 (room RANGES (* 65536 16))
 (def (range-at r) (+ RANGES (* r 16)))
 (room FACTS (* 65536 FACT))
-(def UNWRITTEN 3)
 
 (def (start) (store8 ROW-COUNT 0 0) (store8 WORK 0 0) (store8 POOL-COUNT 0 0) (store8 REGISTERS 0 0))
 (def (rows) (load8 ROW-COUNT 0))

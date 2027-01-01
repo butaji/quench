@@ -1704,7 +1704,6 @@
         (go (+ i 1))))))
 
 ;; Calls stay with their block until its final placement.
-(def (print n) (print-code n 0))
 (rare (block-cost event n b)
   ;; Allow a word per four instruction bytes, with one operation of slack for short blocks.
   (let (bytes (block-bytes b) text (instruction-bytes b) refs (>> (load8 b 16) 45)
@@ -1720,9 +1719,8 @@
 (def (retry-cost n choices retries)
   (let (limit (min choices 4))
     (if (> retries limit) (over-budget "function, branch retries, limit\n" n retries limit))))
-(def (print-code n source) (print-from n (fn n) source (made)))
-(def (print-from n f source limit)
-  (let (mark (load8 OWN-AT 0) f (laid-out f) rows (fn-count f) params (fn-params f))
+(def (print-from n (f result) source limit)
+  (let (mark (load8 OWN-AT 0) f (laid-out (pointer f)) rows (fn-count f) params (fn-params f))
     (if (> params 8) (wrong "more than eight parameters\n"))
     (first-print) (store8 PRINTED-ONCE 0 0)
     (store8 PRINTED-ID 0 n)

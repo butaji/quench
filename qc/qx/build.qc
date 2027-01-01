@@ -11,9 +11,9 @@
       (print-opened n)))
 ;; The rows that stay in the program are those that its own mix can still open.
 (closed (print-opened n)
-  (let (f (fn n) mark (load8 OWN-AT 0) x (own FN) asks (asks-form? f) form (do (store8 HELD-FORM 0 0) (forms-opened n x) (if asks 0 (load8 HELD-FORM 0))))
+  (let (f (fn n) mark (load8 OWN-AT 0) x (own FN) asks (asks-form? f) opened (do (store8 HELD-FORM 0 0) (forms-opened n x)) form (if asks 0 (load8 HELD-FORM 0)))
     (store4 f 32 (| (load4 f 32) form))
-    (print-from n x 0 (made))
+    (print-from n opened 0 (made))
     ;; What it gives with one answer isn't always all that it gives with another: where it is less, it counts only once all is printed, for a program that has no other.
     (if (or asks form) (do (uses-places -1) (if (or (!= (fn-lo x) (fn-lo f)) (!= (fn-hi x) (fn-hi f))) (let (l (take 32)) (do (store8 l 0 (load8 LAST-GIVEN 0)) (store8 l 8 n) (store8 l 16 (fn-lo x)) (store8 l 24 (fn-hi x)) (store8 LAST-GIVEN 0 l)))))
       (gives-between f (fn-lo x) (fn-hi x)))
@@ -33,7 +33,53 @@
               (store8 SPACE-AT 0 (- k SPACE))
               (go (+ i 1) (+ p 4 (* 4 n))))
             (go (+ i 1) p)))))))
-(rare (steps-mixed n)
+;; WHAT IS OPENED FOR A PROGRAM KEEPS NO PLACE IN IT. In the rows that mix binds to a program of the user a `place` is only asked, or given to who is opened as
+;; well: then all of it is answered while mix walks, and no result has a way back into the interpreter. AT has 1 for each register that holds one.
+;; What is worked out from a place is one too, and so is where the rows of a function begin. How far two are apart is none.
+(def (leads-on? at r)
+  (let (op (row-op r) a (row-a r) b (row-b r))
+    (case op (1 54) (load1 at a) 19 (and (load1 at a) (= b 0)) (24 30 31) (or (load1 at a) (load1 at b)) 25 (and (load1 at a) (not (load1 at b))) 9 (= (said-result (fn a)) TO-PLACE) 0)))
+(def (places-in f at)
+  (if (rec go (i 0 more 0)
+        (if (= i (fn-count f)) more
+          (let (r (row-at (fn-rows f) i) d (row-d r)) (if (and (leads-on? at r) (not (load1 at d))) (do (store1 at d 1) (go (+ i (row-width r)) 1)) (go (+ i (row-width r)) more)))))
+    (places-in f at)))
+(def (takes-it? g k) (= (said-kind (+ (fn-facts g) (* k FACT))) TO-PLACE))
+(def (is-opened? g) (and (= (load4 g 44) 2) (not (stays-closed? 0 0 g))))
+;; Of which family is the number in register X, whichever row writes it? 0: nobody knows.
+(def (family-in f x deep)
+  (rec go (i 0 g 0)
+    (if (= i (fn-count f)) g
+      (let (r (row-at (fn-rows f) i) op (row-op r))
+        (if (not (writes-reg? r x)) (go (+ i 1) g)
+          (let (g (if (= op O-CONST) (load8 (+ (fn-constants f) (* 8 (pool-place r))) 0) (and deep (= op 24)) (max (family-in f (row-a r) (- deep 1)) (family-in f (row-b r) (- deep 1))) 0))
+            (and (function-number? g) (& (fn-notes (fn g)) FAMILY) (go (+ i 1) g))))))))
+(def (lets-out? at f r)
+  (let (op (row-op r))
+    (if (or (< op 3) (= op 54) (loads op) (= op O-ARGS) (u< (- op 24) 2) (u< (- op 30) 2) (u< (- op 36) 3)) 0
+      (or (wide-call? op) (= op 12))
+        (let (g (case op 9 (row-a r) 10 (family-in f (row-a r) 1) 0) f (fn g)
+              given (rec go (k 0 n 0) (if (= k (row-b r)) n (not (and (!= (row-arg r k) NONE) (load1 at (row-arg r k)))) (go (+ k 1) n) (and g (takes-it? f k)) (go (+ k 1) (+ n 1)) -1)))
+          ;; One place that is known is enough for mix to open it (call-facts).
+          (or (< given 0) (and (or given (and g (= (& (fn-notes f) (| AT-PLACE TOLD-OF)) AT-PLACE))) (not (and given (is-opened? f))))))
+      (= op 8) (and (load1 at (row-a r)) (!= (said-result f) TO-PLACE))
+      (rec go (x 0) (and (< x (fn-registers f)) (or (and (load1 at x) (reads-reg? r x)) (go (+ x 1))))))))
+(closed (places-stay n)
+  (let (f (fn n) mark (load8 OWN-AT 0) at (own (fn-registers f)))
+    (rec go (i 0) (if (< i (fn-registers f)) (do (store1 at i (and (< i (fn-params f)) (= (said-kind (+ (fn-facts f) (* i FACT))) TO-PLACE))) (go (+ i 1)))))
+    (places-in f at)
+    (rec go (i 0) (if (< i (fn-count f)) (let (r (row-at (fn-rows f) i)) (do (if (lets-out? at f r) (place-left r)) (go (+ i (row-width r)))))))
+    (store8 OWN-AT 0 mark)))
+;; Nor does the library lead there: who was given no place and doesn't come from an `own` file gives none. Asked when all is known that is opened.
+;; Of the families only ROW-READERS is for binding: a step runs rows, and is opened for who wants to see what is in it.
+(def (places-kept-in n)
+  (if (< n (made))
+    (let (f (fn n))
+      (if (and (reached-block n) (fn-rows f) (not (& (load4 f 32) INWARD)) (or (not (& (fn-notes f) AT-PLACE)) (and (is-opened? f) (or (not (& (fn-notes f) FAMILY)) (u< (- n ROW-READERS) (+ ROW-KINDS 1)))))) (places-stay n))
+      (places-kept-in (+ n 1)))))
+(rare (place-left r) (do (tell "the interpreter would be left in a program:") (tell-row r) (tell "\n") (sys 231 1)))
+(rare (steps-mixed n) (if n (steps-of-one n) (places-kept-in FIRST-OWN)))
+(def (steps-of-one n)
   (let (f (fn n) told (writes-told f) bytes (- (+ (fn-facts f) (fact-bytes f)) (fn-rows f)) to (take (+ bytes 8)) w (function) m (fn w) name (word (+ "steps-within" 8) 12) by (fn (meaning name)))
     (copy8 (+ to 8) (fn-rows f) (/ bytes 8)) (moved-by f (- (+ to 8) (fn-rows f))) (store4 to 0 w) (store4 to 4 told)
     (store8 m 0 name) (store2 m FN-ARITY (fn-params by)) (store4 m 40 (| (fn-notes by) MEMBER)) (user-note m ELDEST)

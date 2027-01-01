@@ -76,7 +76,7 @@
   f+ 40 2 f- 41 2 f* 42 2 f/ 43 2 fsqrt 44 1 f= 45 2 f< 46 2 f<= 47 2 float 48 1 trunc 49 1 floor 50 1 rarely 54 1 ctz 61 1
   vals 51 0 frame 52 1 functions 53 0 top-at 56 1 top-moves 59 1 seldom 60 1
   call 10 1 sys 12 1 fresh 13 1 catch 14 2 throw 15 1
-  let 100 0 rec 101 0 do 102 0 if 103 0 case 104 0 and 105 0 or 106 0 not 107 1 val 108 1 int 109 1 num 110 1 place 116 1 > 111 2 <= 112 2 >= 113 2 != 114 2 pointer 115 1 ")
+  let 100 0 rec 101 0 do 102 0 if 103 0 case 104 0 and 105 0 or 106 0 not 107 1 val 108 1 int 109 1 num 110 1 > 111 2 <= 112 2 >= 113 2 != 114 2 pointer 115 1 ")
 
 ;; What the operations without memory and effects mean, for whole numbers and floats: the interpreter, mix and the reader all ask here.
 ;; A division by 0 or of the lowest number by -1 has no result: x86-64 stops there.
@@ -100,14 +100,16 @@
 (def (fact-last f) (load4 f 0))
 (def (fact-uses f) (load2 f 4))
 (def (fact-kind f) (& (load1 f 6) 3))
-;; What the text says of it, for the reader: a PLACE is a plain number that leads into the program which the interpreter goes through.
+;; What the text says of it, for the reader: a PLACE is a plain number that leads into the program which the interpreter goes through,
+;; a RESULT one that leads to what mix made, the only thing that is printed.
 (def (said-kind f) (load1 f 6))
 (def (fact-place-in f) (load1 f 7))
 (def (fn-places (f place)) (let (n (fn-registers f) k (if n (fact-place-in (fn-facts f)) 0)) (if k k n)))
 (def VAL 0)
 (def INT 1)
 (def NUM 2)
-(def TO-PLACE 5)   ; INT and 4
+(def TO-PLACE 5) (def TO-RESULT 9)   ; INT and 4 or 8
+(def UNWRITTEN 3)
 (def LOWEST (<< 1 63))
 (def HIGHEST (- LOWEST 1))
 ;; For unsigned values of at most 53 bits, conversion is exact even just below a power of two.
@@ -162,9 +164,9 @@
 (def (fact-bytes f) (facts-size (fn-registers f) (fn-params f)))
 (def (param-range f i) (+ (fn-facts f) (facts-size (fn-registers f) i)))
 (def (fn-notes (f place)) (load4 f 40))
-(def (fn-result f) (let (k (said-result f)) (if (= k GIVES-PLACE) INT k)))
-(def (said-result f) (& (>> (fn-notes f) 8) 3))
-(def GIVES-PLACE 3)   ; `place`: one if it was given one, else a plain number
+(def (fn-result f) (let (k (said-result f)) (if (> k UNWRITTEN) INT k)))
+;; `place`: one if it was given one, else a plain number. `result`, which takes no place.
+(def (said-result f) (let (k (& (>> (fn-notes f) 8) 3)) (if (< k UNWRITTEN) k (& (fn-notes f) AT-PLACE) TO-PLACE TO-RESULT)))
 (def (fn-lo f) (load8 f 48))
 (def (fn-hi f) (load8 f 56))
 (def (gives-between f lo hi) (do (store8 f 48 lo) (store8 f 56 hi)))

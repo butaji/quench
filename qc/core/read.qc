@@ -238,9 +238,10 @@
 ;; A register keeps the first kind it gets; a value that the collector must see stays one.
 ;; PLACES. A number that leads into the program which the interpreter goes through is a `place`. Any number may be taken for one, but a place becomes a
 ;; plain number only where the text says so, (int p): so whoever gets one says it, and no result of mix may call such a function.
+;; RESULTS. What is printed is a `result`, and nothing becomes one: it comes from the one function that makes them, which is mix, or from who was given one.
 (def (written-kind r) (said-kind (fact r)))
 (def (is-place r) (= (written-kind r) TO-PLACE))
-(def (made-in to k) (if (= to NONE) (register k) (= (kind to) UNWRITTEN) (kind! to k) (or (= k VAL) (= k TO-PLACE)) (kind! to k) to))
+(def (made-in to k) (if (= to NONE) (register k) (= (kind to) UNWRITTEN) (kind! to k) (or (= k VAL) (= k TO-PLACE) (= (written-kind to) TO-RESULT)) (kind! to k) to))
 (def (wants) (register UNWRITTEN))
 (def (put-constant v k to) (put-const (made-in to k) v))
 (def (put-op op a b to)
@@ -250,9 +251,14 @@
 
 ;; EXPRESSIONS. `to`: the register that wants the value, or NONE. `last`: 0 the value is used here, 1 it is the function's result,
 ;; 2 it is the result of a rec around it. Gives the register that has the value.
-(room RESULT-SAID 8)
+(room WRITTEN-FN 8)      ; the function that is written now
+(room RESULT-MAKER 8)
+(def (result-fits k said)
+  (if (and (= k TO-PLACE) (!= said k)) (wrong "a place is given back as a plain number"))
+  (if (and (= said TO-RESULT) (!= k said))
+    (if (and (load8 RESULT-MAKER 0) (!= (load8 RESULT-MAKER 0) (load8 WRITTEN-FN 0))) (wrong "only mix makes a result") (store8 RESULT-MAKER 0 (load8 WRITTEN-FN 0)))))
 (def (done r to last)
-  (if (= last 1) (do (if (and (is-place r) (!= (load8 RESULT-SAID 0) GIVES-PLACE)) (wrong "a place is given back as a plain number")) (put 8 0 r 0) r)
+  (if (= last 1) (do (result-fits (written-kind r) (said-result (load8 WRITTEN-FN 0))) (put 8 0 r 0) r)
     (or (= to NONE) (= to r)) r
     (do (put 1 (made-in to (written-kind r)) r 0) to)))
 (def (used) (ex NONE 0))
@@ -276,7 +282,7 @@
     (if (u< LOOP (+ l 1)) (round (- l LOOP) last)
       (= (what w) 1) (let (n (arguments) f (fn (meaning w)))
         (if (!= n (fn-params f)) (wrong "wrong number of arguments"))
-        (let (d (made-in want (if (and (fits f n) (= (said-result f) GIVES-PLACE)) TO-PLACE (fn-result f))))
+        (let (d (made-in want (let (places (fits f n) k (said-result f)) (if (and (= k TO-PLACE) (not places)) INT k))))
           (need-body (meaning w)) (put 9 d (meaning w) n)
           (put-arguments n)
           (done d to last)))
@@ -342,7 +348,7 @@
           (case op 107 (put-not a want)
             ;; A number of an address and an address of a number: a word of its own (KINDS).
             115 (put-turned a AS-ADDRESS want)
-            (let (k (if (= op 116) TO-PLACE (- op 108)))
+            (let (k (- op 108))
               ;; The value was made just now for this: only its kind is said. Else it gets a register of its own.
               (if (and (= k INT) (= (kind a) INT)) (put-turned a AS-NUMBER want)
                 (and (= want NONE) (>= a before)) (kind! a k)
@@ -441,7 +447,7 @@
     0))
 
 ;; DEFINITIONS, first walk
-(rare (type w) (if (= w (word (+ "val" 8) 3)) VAL (= w (word (+ "int" 8) 3)) INT (= w (word (+ "num" 8) 3)) NUM (= w (word (+ "place" 8) 5)) TO-PLACE NONE))
+(rare (type w) (if (= w (word (+ "val" 8) 3)) VAL (= w (word (+ "int" 8) 3)) INT (= w (word (+ "num" 8) 3)) NUM (= w (word (+ "place" 8) 5)) TO-PLACE (= w (word (+ "result" 8) 6)) TO-RESULT NONE))
 (def (takes-place n r) (if (= r n) 0 (= (said-kind (fact r)) TO-PLACE) AT-PLACE (takes-place n (+ r 1))))
 (closed (declare flag)
   (do (skip-blank)
@@ -459,7 +465,7 @@
         (copy8 facts FACTS n) (store8 f 16 facts) (store2 f FN-ARITY n))
       (let (p (do (skip-blank) (text-at)) k (if (or (ends (here)) (only)) NONE (type (read-word))))
         (store4 f 32 (| (& flag (| CLOSED PURE-ALLOC)) (load8 OWN-FILE 0)))
-        (store4 f 40 (| (& flag 0xffff) (takes-place (fn-params f) 0) (<< (if (= k NONE) (do (at! p) INT) (= k TO-PLACE) GIVES-PLACE k) 8)))
+        (store4 f 40 (| (& flag 0xffff) (takes-place (fn-params f) 0) (<< (if (= k NONE) (do (at! p) INT) (min k UNWRITTEN)) 8)))
         (store8 f 0 (text-at)))
       (if (>= flag RULE) (do (if (< flag ONLY-TERMS) (store4 f 40 (<< VAL 8))) (store4 f 44 (- 0 (>> flag 40))) (mentions (word (+ READS-RULE 10) 9))))
       (skip-rest)
@@ -605,7 +611,7 @@
 (closed (write n)
   (let (f (fn n) facts (fn-facts f) params (fn-params f) mark (depth))
     (start)
-    (store8 OWN-FILE 0 (& (load4 f 32) INWARD)) (store8 RESULT-SAID 0 (said-result f))
+    (store8 OWN-FILE 0 (& (load4 f 32) INWARD)) (store8 WRITTEN-FN 0 f)
     (rec go (i 0)
       (if (< i params)
         (let (p (+ facts (* i FACT)))
