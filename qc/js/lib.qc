@@ -16,7 +16,7 @@
 ;; What gives arrays holds the root of their methods.
 (def (js-new (f val)) val (js-instance (loadv f 24) (val 0)))
 (def (js-length) val (loadv ROOTS R-LEN))
-(closed (js-length-set (a val) (v val) p) val
+(def (js-length-set (a val) (v val) p) val
   (let (k (js-length))
     (do (field-set a k v (if (and p (key-at? (layout-of a) k p)) (slot-at a p) (field-slot a k))) v)))
 (ahead (js-size (a val)) (max 0 (js-integer (lua-index a (js-length)))))
@@ -127,13 +127,22 @@
       (if (and size (u< (- (int-of len) FIRST-ROOM) MOST-SIZED)) (list-set a (block-grown K-ARRAY a (list-of a) (+ 1 (int-of len)))))
       (js-length-set a len 0) a)))
 (def MOST-SIZED (<< 1 20))
+(def (js-push-one (a val) (v val)) val
+  (let (a (need-table 1 "push" a) k (js-length) known (facts-say F-PLACE k a)
+        p (if (> known 0) known (checked-place (layout-of a) k))
+        cur (if (> known 0) (field-at a k known) (slot-get (slot-or-hash a k p)))
+        n (max 0 (js-integer cur))
+        next (int-word (+ n 1)))
+    (do (raw-set a (int-word n) v)
+        (if (> known 0) (do (put-slot a known next) next) (js-length-set a next p)))))
 (closed (js-push (f val) (l val)) val
-  (let (a (need-table 1 "push" (lua-first l)) k (js-length) p (checked-place (layout-of a) k)
-        n (max 0 (js-integer (slot-get (slot-or-hash a k p)))))
-    (rec go (i 1)
-      (if (< i (list-count l))
-        (do (raw-set a (int-word (+ n (- i 1))) (list-at l i)) (go (+ i 1)))
-        (js-length-set a (int-word (+ n (- i 1))) p)))))
+  (if (= (list-count l) 2) (js-push-one (list-at l 0) (list-at l 1))
+    (let (a (need-table 1 "push" (lua-first l)) k (js-length) p (checked-place (layout-of a) k)
+          n (max 0 (js-integer (slot-get (slot-or-hash a k p)))))
+      (rec go (i 1)
+        (if (< i (list-count l))
+          (do (raw-set a (int-word (+ n (- i 1))) (list-at l i)) (go (+ i 1)))
+          (js-length-set a (int-word (+ n (- i 1))) p))))))
 (closed (js-pop (f val) (self val)) val
   (let (a (need-table 1 "pop" self) k (js-length) n (max 0 (js-integer (field-get a k))))
     (if (= n 0) (val 0)
