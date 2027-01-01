@@ -87,7 +87,7 @@ fn append_chunk(mut p: Program,mut pool: Pool,id: u64) {
 fn Parser.chunk(mut r: Parser,move source: str) fails { Fault } {
     let words = lex(source,false)?
     let child = Parser {
-        source: move source, words: move words, environment: r.environment,
+        source: move source, words: move words, environment: r.environment, line_offset: 1,
         names: r.names.clone(), globals: std.mem.replace(mut r.globals,Map.new<str,u64>()),
         p: std.mem.replace(mut r.p,Program { js: false })
     }

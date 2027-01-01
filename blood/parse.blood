@@ -6,7 +6,7 @@ struct Parser {
     globals: Map<str,u64> = Map.new<str,u64>(),
     skip: Map<u64,u64> = Map.new<u64,u64>(), breaks: Vec<u64> = [], continues: Vec<u64> = [],
     source: str, words: Vec<Token>, at: u64 = 0, p: Program, names: Vec<Binding> = [],
-    environment: bool = false, expandable: bool = false, variadic: bool = true, handlers: u64 = 0, level: u64 = 0, body: u64 = 0
+    environment: bool = false, expandable: bool = false, variadic: bool = true, handlers: u64 = 0, level: u64 = 0, body: u64 = 0, line_offset: u64 = 0
 }
 
 fn Parser.word(r: Parser,i: u64) -> view str { r.words[i].text(r.source) }

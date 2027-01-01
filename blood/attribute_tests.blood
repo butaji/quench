@@ -12,6 +12,15 @@ test "Lua const and close reject binding writes, including upvalues and function
     }
 }
 
+test "Lua const assignment errors report the assignment source line" {
+    provide { Native, std.Unsafe } {
+        let src = "local f,e=load('local x <const> = 1\\nx=2') print(e) local g,d=load('local x <const> = 1\\n\\nlocal function f() x=2 end') print(d)"
+        let output = evaluate(src,false,true)?
+        assert output.contains(":2: attempt to assign to const variable 'x'")
+        assert output.contains(":3: attempt to assign to const variable 'x'")
+    }
+}
+
 test "Lua closes active bindings in reverse order without losing returns or errors" {
     provide { Native, std.Unsafe } {
         let src = "local mt={__close=function(self,e) print(self[1],e) end} local function f(err) local x<close> = setmetatable({1},mt) local y<close> = false local z<close> = setmetatable({2},mt) if err then error('bad',0) end return 3,nil,4 end print(f()) print(pcall(f,true))"
