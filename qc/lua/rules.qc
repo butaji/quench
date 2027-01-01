@@ -1,7 +1,11 @@
 ;; LUA'S RULES: what stands behind its operations. This, ops.qc and the library are the only places that know them.
 ;; calls with 2 .. 6 arguments and with a list of them, right behind those of ops.qc: a call's number is that of lua-call-0 + 2 * arguments
 (kin (lua-one-2 (f val) (a val) (b val)) val
-  (let (k (kind-of f)) (if (takes-words? f) (one-given (enters f a b 0 0 0 0)) (and (not JS) (= k K-LISTED) (= (number-of f) lib-assert)) (if (lua-truth a) a (fail b)) (one-other-2 f a b))))
+  (let (k (kind-of f))
+    (if (takes-words? f) (one-given (enters f a b 0 0 0 0))
+      (and (not JS) (= k K-LISTED) (= (number-of f) lib-assert)) (if (lua-truth a) a (fail b))
+      (and JS (= k K-LISTED) (= (number-of f) js-push)) (js-push-one a b)
+      (one-other-2 f a b))))
 ;; What a function gives in JavaScript is one value in any case. Only statements call so, and take none: there a match makes no array.
 (kin (lua-call-2 (f val) (a val) (b val)) val
   (if (and JS (= (kind-of f) K-FN) (= (number-of f) js-re-exec)) (js-re-test f a b)
@@ -138,6 +142,16 @@
 (def (usual-of op) (if (= op lua-index-at) index-usual 0))
 (def (index-usual (t val) site) val
   (let (word (load8 site 8)) (if (and (object-word? t) (= (load8 t 8) word) (>= word 0)) (loadv (site-slot (int t) site) 0) (val 0))))
+(def (chains? op) (case op (lua-add lua-sub lua-mul lua-div) 1 0))
+(def (chain-starts? op (x val) (y val)) (and (chains? op) (not (int? x))))
+(def (in-chain op (x num) (y num)) num (case op lua-add (f+ x y) lua-sub (f- x y) lua-mul (f* x y) (f/ x y)))
+(def (one-of-chain op (x val) (y val)) val (case op lua-add (lua-add x y) lua-sub (lua-sub x y) lua-mul (lua-mul x y) (lua-div x y)))
+;; What a chain failed at asks the frame again, so that nothing has to be kept for it.
+(ahead (done-alone pc at op from (last val))
+  (store8 (reg-slot at (row-d pc)) 0 (one-of-chain op (if (= from FED-A) last (reg-of at (row-a pc))) (if (= from FED-B) last (reg-of at (row-b pc))))))
+(def (num-in (v val)) num (num-of v))
+(def (chain-ends? (x num)) (f<= x x))
+(def (chain-val (x num)) val (num-val x))
 (def (gives-last? op) (or (= op lua-set-index) (= op lua-field)))
 (def (remembers? op) (u< (- op lua-one-0) 12))
 (def SHORT-CALL 0) (def WIDE-CALL 1) (def FOR-NOTHING 2)
@@ -484,8 +498,8 @@
 (rare (set-beyond (t val) i (k val) (v val))
   (if (list-says? t WATCHED) (do (set-field t k v) 0) (list-beyond t i k v)))
 (rare (set-field (t val) (k val) (v val)) val
-  (let (k (key-of k) slot (if (int? k) 0 (field-slot t k)))
-    (if (keeps-own? t k slot) (raw-put t k v slot) (set-further t k v))))
+  (let (key (key-of k) slot (if (int? key) 0 (field-slot t key)))
+    (if (keeps-own? t key slot) (raw-put t key v slot) (set-further t k v))))
 ;; Name or number k goes into t itself: something stands there, or no metatable asks for it.
 (def (keeps-own? (t val) (k val) slot)
   (if (and slot (load8 slot 0)) 1

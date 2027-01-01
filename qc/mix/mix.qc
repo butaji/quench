@@ -435,6 +435,7 @@
 ;; A load from a list of distinct objects keeps its proof at its definition.
 ;; Only loads from the same base at different offsets can use it.
 (def ELEMENT-LOAD (+ O-LOADV 65536))
+(def SLOTS-LOAD (+ O-LOADV 131072))
 (closed (element-load? base off)
   (let (f (load8 APART-OBJ 0))
     (and f
@@ -713,6 +714,7 @@
 (def (form-table) (let (offset (load8 (fn 0) 32)) (if offset (+ (table) offset) 0)))
 ;; Rows that a bound program may open later name the forms. 1: this walk opens them, and nothing else, for machine code.
 (room OPENING 8)
+(room HELD-FORM 8)        ; HOLDS-FORM if one that asks for the form was opened in this walk
 ;; The form that s says for certain, or 0.
 (def (certain s) (if (or (& s 1) (>= s SOME-FORM)) 0 (+ (/ (- SOME-FORM s) 2) (- FIRST-OWN 1))))
 ;; PLAINER: what does the same as function n, but gets the numbers that it always gets as they are, or 0. Its facts say which. A call that knows whom it
@@ -994,8 +996,10 @@
           w (- w 1)
           (and first (> (being x) 0) (& (being x) 255)) (int-const (& (being x) 255))
           (and (= op 18) (= at 8) (!= x NONE) (& (being x) 255) (u< (- (being x) 256) (<< 65535 8))) (int-const (>> (being x) 8))
-          (let (r (if (or first (and (= op 17) (= at 0) (!= x NONE) (= (kind x) VAL))) (made! (register INT) op x 0)
-                    (and (= op 39) (!= x NONE)) (made! (register VAL) (if (or distinct (element-load? x at)) ELEMENT-LOAD O-LOADV) x at)
+          (let (bx (if (!= x NONE) x (if (and (= op 39) (> (being a0) 0)) a0 NONE))
+                bo (if (!= x NONE) at off)
+                r (if (or first (and (= op 17) (= at 0) (!= x NONE) (= (kind x) VAL))) (made! (register INT) op x 0)
+                    (and (= op 39) (!= bx NONE)) (made! (register VAL) (if (or distinct (element-load? bx bo)) ELEMENT-LOAD O-LOADV) bx bo)
                     (made! (register (result op)) READ-WORD x at)))
             (if (< op 19) (ranged! r 0 (narrower op)))
             (if (not first) (read-round x at op))
@@ -1707,7 +1711,13 @@
 ;; Register x holds object s, if s says one. Rows that will be mixed again say so, once where a program is bound: it moves to itself, with s behind it.
 (def IS-THERE 256)      ; said with the kind: it isn't nil
 (def (holding x s there)
-  (if (or (not s) (formed x) (known x)) x (let (new (and (>= (being x) 0) (= (& (being x) 255) 0))) (do (if there (narrow x 1 BELOW-TAG)) (if new (being! x s)) (if (if new (or (load8 FORMS 0) (not (load8 OPENING 0))) (and (load8 FORMS 0) (not (load8 BOUND 0)))) (said x)) x))))
+  (if (or (not s) (formed x) (known x)) x
+    (let (new (and (>= (being x) 0) (= (& (being x) 255) 0)) f (load8 APART-OBJ 0))
+      (do (if there (narrow x 1 BELOW-TAG))
+          (if new (being! x s))
+          (if (and f (= (made-op x) O-LOADV) (= (made-b x) 32) (call f s -3)) (store4 (made-entry x) 0 SLOTS-LOAD))
+          (if (if new (or (load8 FORMS 0) (not (load8 OPENING 0))) (and (load8 FORMS 0) (not (load8 BOUND 0)))) (said x))
+          x))))
 (def (said x) (if (& (max (being x) 0) 255) (put 1 x x (+ (& (being x) 255) (if (there? x) IS-THERE 0))) 0))
 (closed (step t r op a b)
   (let (d (row-d r))
@@ -2250,7 +2260,7 @@
         facts (if entered 1 (or (not (fn-facts f)) (and seldom (not (load8 t 40)))) 0 (call-facts t i r f)) static (= facts 2) needed (load8 NEEDED 0) must (and (load8 t 48) (some-argument t i r tells 0)) previous (if entered 0 (on-the-way t f)))
     (if (and last (= f (act-fn t)) (load8 t 32)) (do (self-again t i r) 0)
       (or (not (fn-rows f)) (not (fn-facts f)) (leaves t g 2) seldom
-          (and (not entered) (not (load8 BOUND 0)) (!= (part? g) (load8 OPENING 0)))
+          (and (not entered) (not (load8 BOUND 0)) (if (load8 OPENING 0) (not (or (part? g) (and (& (load4 f 32) ASKS) (or (not (& (load4 f 32) ASKS-FORM)) (& (fn-notes (act-fn (root t))) FAMILY) (& (load4 (act-fn (root t)) 32) ASKS-FORM))))) (part? g)))
           (and (not static) (not needed) (= (load8 (closed-at key) 0) key))
           (and previous (not needed) (not (if static (and (arity r) (advances previous (argument t i 0))) (some-argument t i r another? previous))))
           (and (not entered) (& (fn-notes f) OWNS) (or (& (load4 f 32) FRAMES) (& (fn-notes (act-fn (root t))) LASTS)))
@@ -2266,7 +2276,7 @@
             asks (if (and static (not last)) 0 (flow t next d to)) flows (load8 FLOWS 0)
             truth (and (>= (fn-lo f) 0) (<= (fn-hi f) 1)) stop (if (or asks static (> (fn-lo f) 0) (< (fn-hi f) 0)) 0 (tested-later t next d)))
         (let (parts (and (= (load8 t 48) 1) (not asks) (not stop) (not (real-loop)) (<= (fn-count f) MOST-ROUND) (ahead-of t d next to end)))
-        (if (not static) (store8 LIMIT 0 (+ work (if (or needed must parts) MOST-ENTERED (or (load8 t 48) (load8 GENERAL 0)) MOST-ASKING (and entered (& (load4 (fn g) 32) FOR-NUMBER) (some-row (fn g) 0 family-call?)) MOST-FOR-NUMBER entered MOST-ENTERED (and (load8 BOUND 0) (or (not (in-round)) (asks-more f) (& (fn-notes f) LATE))) MOST-ASKING (if (and (not facts) (> (fn-params f) 1) (load8 BOUND 0)) MOST-PASSED MOST-OPEN)))))
+        (if (not static) (store8 LIMIT 0 (+ work (if (or needed must parts) MOST-ENTERED (and (load8 OPENING 0) (not (part? g))) MOST-ANSWERED (or (load8 t 48) (load8 GENERAL 0)) MOST-ASKING (and entered (& (load4 (fn g) 32) FOR-NUMBER) (some-row (fn g) 0 family-call?)) MOST-FOR-NUMBER entered MOST-ENTERED (and (load8 BOUND 0) (or (not (in-round)) (asks-more f) (& (fn-notes f) LATE))) MOST-ASKING (if (and (not facts) (> (fn-params f) 1) (load8 BOUND 0)) MOST-PASSED MOST-OPEN)))))
         (let (target (if (= asks 1) flows
                        parts parts
                        asks (question t i i d asks to end)
@@ -2278,6 +2288,8 @@
           (store8 inner 16 target)
           (if (and entered (not outer)) (store8 ENTERED 0 (+ before MOST-ROWS)))
           (enter inner)
+          (if (and (load8 OPENING 0) (not (part? g)))
+            (do (if (& (load4 f 32) ASKS-FORM) (store8 HELD-FORM 0 HOLDS-FORM)) (if (> (- (rows) before) ROWS-ANSWERED) (store8 TOO-MANY 0 1))))
           (store8 LIMIT 0 limit)
           (if entered (store8 ENTERED 0 outer))
           (if (= facts 1) (store8 WORK 0 (min (load8 WORK 0) (+ work 1))))
@@ -2474,7 +2486,7 @@
       (let (grows (and (not bound) (quiet f (| STILL GROWS MAKES))))
         (if (not skip)
           (let (mark (load8 OWN-AT 0))   ; what these passes need for themselves lies where the walk had its notes
-            (do (store8 OWN-AT 0 (- SPACE OWN)) (nested) (alone-here) (only-needed out) (offsets-moved (fn-params out)) (if (load8 REPLACED 0) (copies-joined)) (store8 OWN-AT 0 mark))))
+            (do (store8 OWN-AT 0 (- SPACE OWN)) (nested) (alone-here) (promote-loops) (only-needed out) (offsets-moved (fn-params out)) (if (load8 REPLACED 0) (copies-joined)) (store8 OWN-AT 0 mark))))
         (if (load8 REPLACED 0) (store8 OWN-AT 0 (- (load8 REPLACED 0) OWN)))
         (finish out (not (or skip (load8 OPENING 0))))
         (store8 out 48 (load8 RESULT-LO 0)) (store8 out 56 (load8 RESULT-HI 0))   ; the first above the second: it never comes back
@@ -2675,5 +2687,110 @@
     (let (r (row-at (fn-rows f) i) op (row-op r))
       (if (u< (- op 3) 6) 0 (or (not (writes op)) (!= (row-d r) a)) (just-made f (- i 1) a) (= op 1) (just-made f (- i 1) (row-a r))
         (and (callee r) (& (fn-notes (fn (callee r))) MAKES) 1)))))
+(def MOST-PROMOTED 16)
+(def PROMOTE-ENTRY 40)   ; base, off, kind, flags (1 load, 2 store, 4 uncond, 8 mixed, 16 promoted), reg
+(def (prom-at tab k) (+ tab (* k PROMOTE-ENTRY)))
+(def (loop-apart? a b)
+  (let (ha (holder a) hb (holder b))
+    (or (apart-loads? ha hb)
+        (and (= (made-op ha) SLOTS-LOAD) (= (made-op hb) SLOTS-LOAD)
+             (apart-loads? (holder (made-a ha)) (holder (made-a hb)))))))
+(def (prom-base r) (let (b (base-of (row-a r))) (if (= b NONE) (row-a r) b)))
+(def (prom-off r) (if (= (base-of (row-a r)) NONE) (row-b r) (+ (added-of (row-a r)) (row-b r))))
+(def (loop-writes? open end reg)
+  (rec go (i (+ open 1))
+    (and (< i end)
+      (let (r (row i) op (row-op r))
+        (or (and (!= op GONE) (writes op) (= (row-d r) reg)) (go (+ i 1)))))))
+(def (prom-find tab count base off)
+  (rec go (k 0) (if (>= k count) -1 (let (e (prom-at tab k)) (if (and (= (load8 e 0) base) (= (load8 e 8) off)) k (go (+ k 1)))))))
+(def (prom-disjoint? tab count k)
+  (let (e (prom-at tab k) b1 (load8 e 0) o1 (load8 e 8))
+    (rec go (j 0)
+      (if (>= j count) 1
+        (= j k) (go (+ j 1))
+        (let (e2 (prom-at tab j) b2 (load8 e2 0) o2 (load8 e2 8))
+          (and (if (= b1 b2) (or (>= o1 (+ o2 8)) (>= o2 (+ o1 8))) (loop-apart? b1 b2)) (go (+ j 1))))))))
+(def (prom-clean? open end)
+  (rec go (i (+ open 1) again 0)
+    (if (= i end) again
+      (let (r (row i) op (row-op r))
+        (if (= op GONE) (go (+ i 1) again)
+          (or (= op 5) (= op 8) (= op 9) (= op 10) (= op 12) (= op 14) (= op 15) (callee r)) 0
+          (and (or (loads op) (stores op))
+               (let (b (prom-base r) o (prom-off r)) (or (and (!= op 19) (!= op 39) (!= op 23)) (not (u< o 0xfff0)) (loop-writes? open end b)))) 0
+          (go (+ i 1) (| again (and (= op 6) (= (row-place r) open)))))))))
+(closed (promote-loop open end)
+  (if (not (prom-clean? open end)) 0
+    (let (mark (load8 SPACE-AT 0) tab (space (* MOST-PROMOTED PROMOTE-ENTRY))
+          count (rec collect (i (+ open 1) cnt 0 uncond 1)
+                  (if (= i end) cnt
+                    (let (r (row i) op (row-op r))
+                      (if (or (= op 19) (= op 39) (= op 23))
+                        (let (base (prom-base r) off (prom-off r) k (kind (row-d r))
+                              fb (and (= op 23) (float-bits? (row-d r)))
+                              idx (prom-find tab cnt base off)
+                              ok (or (>= idx 0) (< cnt MOST-PROMOTED)))
+                          (if (not ok) -1
+                            (let (e (prom-at tab (if (>= idx 0) idx cnt))
+                                  nc (if (>= idx 0) cnt (+ cnt 1))
+                                  f (if (>= idx 0) (load8 e 24) 0)
+                                  ek (if (>= idx 0) (load8 e 16) k))
+                              (do (if (< idx 0) (do (store8 e 0 base) (store8 e 8 off) (store8 e 16 k)))
+                                  (store8 e 24 (| f (if (= op 23) 2 1) (if (and (= op 23) uncond) 4 0) (if (!= k ek) 8 0) (if fb 32 0)))
+                                  (collect (+ i 1) nc uncond)))))
+                        (collect (+ i 1) cnt (and uncond (!= op 2) (!= op 7))))))))
+      (if (<= count 0) (do (store8 SPACE-AT 0 mark) 0)
+        (let (kept (rec pick (k 0 p 0 pn 0)
+                     (if (>= k count) p
+                       (let (e (prom-at tab k) f (load8 e 24) is-n (& f 32))
+                         (if (and (< p 15) (or (not is-n) (< pn 12)) (= (& f 15) 7) (prom-disjoint? tab count k))
+                           (let (ek (if is-n NUM (load8 e 16)))
+                             (do (store8 e 16 ek) (store8 e 24 (| f 16)) (store8 e 32 (fresh-register ek))
+                                 (pick (+ k 1) (+ p 1) (+ pn (if is-n 1 0)))))
+                           (pick (+ k 1) p pn))))))
+          (if (= kept 0) (do (store8 SPACE-AT 0 mark) 0)
+            (let (n (rows) leaves (rec nl (i (+ open 1) c 0) (if (= i end) c (let (r (row i)) (nl (+ i 1) (+ c (and (= (row-op r) 7) (!= (row-place r) open)))))))
+                  extra (* kept (+ 2 leaves)) map (space (* 8 (+ n 1))) to (space (* 8 (+ n extra))))
+              (do
+                ;; Rewrite in-loop loads/stores for promoted entries.
+                (rec rw (i (+ open 1))
+                  (if (< i end)
+                    (let (r (row i) op (row-op r))
+                      (do (if (or (= op 19) (= op 39) (= op 23))
+                            (let (idx (prom-find tab count (prom-base r) (prom-off r)))
+                              (if (and (>= idx 0) (& (load8 (prom-at tab idx) 24) 16))
+                                (let (e (prom-at tab idx) reg (load8 e 32))
+                                  (if (= op 23)
+                                    (if (and (= (load8 e 16) NUM) (float-bits? (row-d r)))
+                                      (row! r O-MOVE reg (made-a (row-d r)) 0)
+                                      (row! r O-MOVE reg (row-d r) 0))
+                                    (row! r O-MOVE (row-d r) reg 0))))))
+                          (rw (+ i 1))))))
+                ;; Build new row array with preheader loads and exit writebacks (including outer O-LEAVE).
+                (let (m1 (rec c1 (i 0 m 0) (if (= i open) m (do (store8 (nth map i) 0 m) (store8 (row-at to m) 0 (load8 (row i) 0)) (c1 (+ i 1) (+ m 1)))))
+                      m2 (rec pl (k 0 m m1) (if (>= k count) m (let (e (prom-at tab k)) (if (& (load8 e 24) 16) (do (row! (row-at to m) (if (= (load8 e 16) VAL) O-LOADV 19) (load8 e 32) (load8 e 0) (load8 e 8)) (pl (+ k 1) (+ m 1))) (pl (+ k 1) m)))))
+                      m3 (rec c2 (i open m m2)
+                           (if (> i end) m
+                             (let (r (row i))
+                               (do (store8 (nth map i) 0 m)
+                                   (let (m (if (and (= (row-op r) 7) (!= (row-place r) open))
+                                             (rec pls (k 0 m m) (if (>= k count) m (let (e (prom-at tab k)) (if (& (load8 e 24) 16) (do (row! (row-at to m) 23 (load8 e 32) (load8 e 0) (load8 e 8)) (pls (+ k 1) (+ m 1))) (pls (+ k 1) m)))))
+                                             m))
+                                     (do (store8 (row-at to m) 0 (load8 r 0)) (c2 (+ i 1) (+ m 1))))))))
+                      m4 (rec ps (k 0 m m3) (if (>= k count) m (let (e (prom-at tab k)) (if (& (load8 e 24) 16) (do (row! (row-at to m) 23 (load8 e 32) (load8 e 0) (load8 e 8)) (ps (+ k 1) (+ m 1))) (ps (+ k 1) m)))))
+                      m5 (rec c3 (i (+ end 1) m m4) (if (>= i n) m (do (store8 (nth map i) 0 m) (store8 (row-at to m) 0 (load8 (row i) 0)) (c3 (+ i 1) (+ m 1))))))
+                  (do
+                    (rec rm (i 0) (if (< i m5) (let (r (row-at to i) op (row-op r)) (do (if (or (= op 2) (= op 3) (= op 5) (= op 6) (= op 7)) (place! r (load8 (nth map (row-place r)) 0))) (rm (+ i 1))))))
+                    (copy8 (row 0) to m5) (store8 ROW-COUNT 0 m5)
+                    (store8 SPACE-AT 0 mark) extra))))))))))
+(def (promote-loops)
+  (rec go (i 0)
+    (if (< i (rows))
+      (let (r (row i))
+        (if (= (row-op r) 5)
+          (let (end (row-place r) extra (promote-loop i end))
+            (go (if extra (+ end 1 extra) (+ i 1))))
+          (go (+ i 1)))))))
 (room IN-STONE (/ MOST-STONE 8))
 (room BARE 8)

@@ -150,6 +150,9 @@ rm -f target/quench.3
 target/qx.3 "quench/$host.qc" target/quench.3
 finish target/quench.3 quench
 cmp target/quench target/quench.3
+# Nothing goes around what qx mixed from the interpreter.
+target/qx --blocks target/ways.trace "quench/$host.qc" target/quench.ways
+python3 tests/one-way.py target/ways.trace
 # What the forms of QC mean is the same in machine code.
 build ../tests/seed.qc target/seed-test
 target/seed-test

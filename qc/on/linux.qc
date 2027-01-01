@@ -8,3 +8,5 @@
 (def LIVE-AHEAD 0)         ; and for a small one the live set times 2 to this
 (def MAP-FIXED-ANON 0x32)     ; MAP_PRIVATE | MAP_FIXED | MAP_ANONYMOUS
 (def (kept-window made) (min (& (+ made (>> PAGE 1)) (- 0 PAGE)) (>> WINDOW 1)))   ; a window gets smaller again with what is alive: it stays in the cache
+;; New memory may come in pieces of 16 KB and more. A small run touches a few words in many places, so it asks for single pages.
+(def (small-pieces on) (sys 157 41 on 0 0 0))

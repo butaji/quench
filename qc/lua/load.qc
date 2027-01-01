@@ -5,6 +5,7 @@
 (rare (read-chunk reader (source val)) val
   (let (r (catch reader source) p (load8 DECODED 0))
     (if p (do (sys 11 p (load8 DECODED 8)) (store8 DECODED 0 0))) r))
+(def WHOLE-SOURCE (<< 1 16))   ; reading so long a text uses up memory as it comes (on/linux.qc)
 (def (parse-file (source val)) val (int-word (parse (load8 source 0) (load8 source 8))))
 ;; Return the entry number or zero if the file could not be opened. Release the mapping even on a syntax error.
 (closed (file-parsed (name val))
@@ -26,6 +27,7 @@
               (sys 3 fd)
               (if (< p 0) 0
                 (let (source (fresh 16))
+                  (if (> n WHOLE-SOURCE) (small-pieces 0))
                   (store8 ROOTS R-CHUNK name) (store8 source 0 p) (store8 source 8 n)
                   (let (r (read-chunk parse-file (val source)))
                     (sys 11 p (+ n 8))

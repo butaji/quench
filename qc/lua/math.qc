@@ -74,7 +74,7 @@
     (if (whole? v) (list-2 v (num-val 0.0))
       (let (x (num-of v) n (if (f< x 0.0) (upwards x) (floor x))) (list-2 (let (w (whole-of (num-val n))) (if (= w 0) (num-val n) w)) (num-val (if (f= x n) 0.0 (f- x n))))))))
 (apart (lib-tointeger (f val) (x val)) val (whole-of (as-number x)))
-(apart (lib-math-type (f val) (x val)) val (if (whole? x) (str-text "integer") (float? x) (str-text "float") (= x 0) (wrong-argument 1 "type" (str-text "value expected")) (val 0)))
+(apart (lib-math-type (f val) (x val)) val (if (whole? x) (str-text "integer") (float? x) (str-text "float") (val 0)))
 (apart (lib-ult (f val) (a val) (b val)) val (lua-bool (u< (need-int 1 "ult" a) (need-int 2 "ult" b))))
 
 ;; RANDOM NUMBERS as Lua 5.4 makes them (xoshiro256**), so the same seed gives the same ones. All zero: nobody has asked yet.
