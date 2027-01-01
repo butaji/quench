@@ -2,7 +2,7 @@
 ;; end. Only between them its registers stand in memory, those that are still read, and the facts say of each what it brings.
 (def MOST-AT-ONCE 4096)
 (def (in-parts? (f place)) (> (fn-count f) MOST-AT-ONCE))
-(def F-TO-PART 84)      ; which part goes on behind row BASE, -1: this one
+(def F-TO-PART 94)      ; which part goes on behind row BASE, -1: this one
 (def F-LEFT 86) (def F-FOUND 88)   ; v is what slot BASE of a part is left with, or found with
 (def F-GAVE 90)         ; v is what function BASE gave
 (def F-HERE 92)         ; the part that is made
