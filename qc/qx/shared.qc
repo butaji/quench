@@ -148,7 +148,9 @@
         (clear-bytes CHUNKS-OPEN 256)
         (store8 MAPPED-ROWS 0 from) (store8 MAPPED-ROWS 8 bytes)
         (store8 r 8 (+ from bytes)) (store8 r 24 0))
-      (not (load8 MAPPED-ROWS 8)) (do (store8 MAPPED-ROWS 0 (table)) (store8 MAPPED-ROWS 8 (- (fn-code (fn steps-within)) (int (table))))))))
+      ;; Code begins behind the rows. `walk` always has some. `steps-within`, which only qx mixes, is read because
+      ;; it is named here, and has some only if a program calls it.
+      (not (load8 MAPPED-ROWS 8)) (do (store8 MAPPED-ROWS 0 (table)) (store8 MAPPED-ROWS 8 (- (max (fn-code (fn walk)) (fn-code (fn steps-within))) (int (table))))))))
 (rare (open-all-rows)
   (open-rows)
   (let (chunks (load8 OPEN-INFO 32))
