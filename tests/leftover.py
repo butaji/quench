@@ -7,6 +7,11 @@ import pathlib
 import shutil
 import subprocess
 import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "bench"))
+from qc_sources import stage_generated
 
 QX, HOST = pathlib.Path(sys.argv[1]).resolve(), sys.argv[2]
 LEFT = "(room PLANTED 8)\n(rare (planted (pc place) (x val)) (store8 PLANTED 0 (+ (int pc) (int x))))\n"
@@ -40,6 +45,7 @@ def planted(name, file, old, new):
     place = pathlib.Path("target/leftover") / name
     shutil.rmtree(place, ignore_errors=True)
     shutil.copytree("qc", place / "qc")
+    stage_generated(ROOT, place)
     text = (place / "qc" / file).read_text()
     assert text.count(old) == 1, f"{name}: nowhere to plant"
     (place / "qc" / file).write_text(text.replace(old, new))
