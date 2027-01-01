@@ -179,6 +179,7 @@
 ;; Bits 8 and 9 are the result kind. The upper 16 bits of QC notes hold the signed result fact.
 
 (def TABLE (* 65536 FN))
+(def PIECE (<< 1 14))      ; Linux reads what lies around a page too, but no further than a mapping goes: so large (qx/image.qc)
 ;; Its rooms, close enough for its code to name them in 4 bytes, and the stack of values.
 (def ROOMS-AT (<< 1 30))
 (def VALUES-AT (<< 3 30))
