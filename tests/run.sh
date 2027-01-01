@@ -157,7 +157,7 @@ mixed 'an address meets a number' '(room AT 8) (def (at) (load8 AT 0)) (def (mai
 mixed 'an argument has another type' '(def (word (v val)) (int v)) (def (main sp) (word (load8 sp 0)))'
 printf '(def JS 0) (own "print/%s-live.qc") (use "../tests/jones.qc")\n' "$host" >target/jones.qc
 build ../target/jones.qc target/jones
-printf '(def JS 1) (use "js/syntax.qc") (own "print/%s-live.qc") (use "../tests/jones.qc") (use "js/lib.qc")\n' "$host" >target/jones-js.qc
+printf '(def JS 1) (own "print/%s-live.qc") (use "js/syntax.qc") (use "../tests/jones.qc") (use "js/lib.qc")\n' "$host" >target/jones-js.qc
 build ../target/jones-js.qc target/jones-js
 printf '(use "print/%s-live.qc") (use "../tests/check-proofs.qc")\n' "$host" >target/check-proofs.qc
 build ../target/check-proofs.qc target/check-proofs
