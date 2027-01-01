@@ -17,3 +17,9 @@ function joinedAgain() {
 console.log(joinedAgain());
 // Part of a text joined, and a join with nothing.
 (function () { var s = "abcdefghijklmnopqrstuvwxyz", o = []; for (var i = 0; i < 27; i += 3) o.push(("<" + s.substring(0, i)) + ("" + s.substring(i, i + 2)) + (s.substring(0, i) + "")); console.log(o.join(" ")); })();
+// A call's result that is used again in every round of a loop, while lists are made and moved.
+function Cell(head, tail) { this.head = head; this.tail = tail; }
+function upTo(n) { var r = null; for (var i = 0; i < n; i++) r = new Cell(i, r); return r; }
+function turned(l) { var r = null; while (l !== null) { r = new Cell(l.head, r); l = l.tail; } return r; }
+function turnedOften(n) { var l = upTo(n), k = []; for (var i = 0; i < 400; i++) k.push(turned(l)); return k; }
+(function () { var s = 0, l = turnedOften(600)[9]; while (l !== null) { s += l.head; l = l.tail; } console.log(s); })();
