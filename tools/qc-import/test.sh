@@ -32,11 +32,12 @@ for d in "$repo"/qc/*; do ln -s "$d" "$work/qc/"; done
 if [ "$step" = roots ]; then
     EXPAND=js-parser ENTRY='(define obs-name tkind) (list tok-first js-src tsrc tkind theld obs-name)' \
         timeout 20 target/release/qx > "$work/roots.exp"
-    python3 -B "$here/roots.py" "$work/roots.exp" > "$work/qc/root-data.qc"
+    expand qc/kernel/lib/weak.qc "wt-blank wt-fill wt-val wt-key wt-cap" > "$work/weak.exp"
+    python3 -B "$here/roots.py" "$work/roots.exp" "$work/weak.exp" > "$work/qc/root-data.qc"
     cd "$work"
     timeout 25 "$qx" roots.qc roots
     timeout 5 ./roots
-    echo "Root observation checks passed"
+    echo "Root and collection checks passed"
     exit
 fi
 if [ "$step" = expand ]; then
