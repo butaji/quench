@@ -146,7 +146,7 @@
 (def (near-end n k x)
   (let (step (steps-by x) way (if (< step 0) -1 1)) (const (if (= step 0) 0 (- (end-of-steps n k way) (* way (near-limit n)))) VAL)))
 (def (abs-of n) (max n (- 0 n)))
-(def (ends-with? n k) (and (< k (fn-params (fn n))) (parameter-only? n k) (calls-itself? n) (let (at (decided-at n k)) (and at (short-end? (fn n) at)))))
+(def (ends-with? n k) (and (calls-itself? n) (< k (fn-params (fn n))) (parameter-only? n k) (let (at (decided-at n k)) (and at (short-end? (fn n) at)))))
 ;; The versions are made once it came near its end so often that they pay for their making; till then its code counts that.
 (def NEAR-HITS 272)
 (def (ripe-at n) (numbered-score (fn-count (fn n))))
