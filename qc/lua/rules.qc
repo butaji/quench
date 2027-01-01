@@ -115,7 +115,11 @@
          (let (kd (kind-of x)) (and (!= kd K-STR) (!= kd K-TABLE) (!= kd K-THREAD) (!= kd K-VALS))))))
 (room FAULT-AT 8)            ; the row whose operation wasn't the usual one, 0 if no row does it: whoever goes on to what may say what its operand is called writes it
 (def (at-row! row) (store8 FAULT-AT 0 row))
-(def (at-this-row) (if (and (not JS) (block-on B-TOLD)) (at-row! (row-here))))
+(def (told?) (and (not JS) (block-on B-TOLD)))
+(def (at-this-row) (if (told?) (at-row! (row-here))))
+;; For who is left to the interpreter when it is called (lua/leave.qc): it takes the row with it, as what is written in front of a call stays in the code that leaves.
+(def (this-row) (if (told?) (row-here) 0))
+(def (from-row! row) (if (told?) (at-row! row)))
 ;; What an object is called where it is wrong: as its metatable says under __name.
 (rare (kind-name (v val)) val (let (n (if JS (val 0) (meta-method v "__name"))) (if (and (!= n 0) (str? n)) n (= (raw-kind v) K-VALS) (str-text "light userdata") (type-name v))))
 (rare (blames text (v val) more other) val (misfit text (if JS (kind-name v) (str-join (kind-name v) (str-join (str-text more) (operand-name other)))) (if JS more "")))
@@ -412,11 +416,11 @@
     (arith-here k a b)))
 (def (bitwise k (a val) (b val)) val
   (if JS (js-bits k a b) (ints? a b) (int-val (bits-op k (int-of a) (int-of b))) (arith-here k a b)))
-(def (arith-here k (a val) (b val)) val (do (at-this-row) (arith k a b)))
-(ahead (arith k (a val) (b val)) val
+(def (arith-here k (a val) (b val)) val (arith k a b (this-row)))
+(ahead (arith k (a val) (b val) row) val
   (let (bits (or (u< (- k A-BAND) 5) (= k A-BNOT)) x (if (and bits (str? a)) 0 (as-number a)) y (if (and bits (str? b)) 0 (as-number b)))
-    (if (or (= x 0) (= y 0)) (arith-meta k a b x bits)
-      bits (int-val (bits-op k (as-int x 0) (as-int y 1)))
+    (if (or (= x 0) (= y 0)) (do (from-row! row) (arith-meta k a b x bits))
+      bits (do (from-row! row) (int-val (bits-op k (as-int x 0) (as-int y 1))))
       (and (!= k A-DIV) (!= k A-POW) (not (float? x)) (not (float? y))) (int-val (int-op k (int-of x) (int-of y)))
       (num-val (num-op k (to-num x) (to-num y))))))
 (def (bits-op k a b) (case k A-BAND (& a b) A-BOR (| a b) A-BXOR (^ a b) A-SHL (shifted a b) A-SHR (shifted a (- 0 b)) (^ a -1)))

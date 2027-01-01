@@ -37,8 +37,8 @@ lua json no-jit memory=2724/4346 start=2722562/4254003 work=40990765/41810580
 lua list aot memory=136/340 start=1750/6562 work=13354849/17695174
 lua list default memory=2172/2280 start=254967/546357 work=79180150/266045304
 lua list no-jit memory=688/955 start=237560/323945 work=179854065/197839471
-lua mandelbrot aot memory=152/380 start=1734/5418 work=512133/837337
-lua mandelbrot default memory=1936/2167 start=425888/863286 work=36681171/40899505
+lua mandelbrot aot memory=152/380 start=1734/5418 work=7621918/12461836
+lua mandelbrot default memory=1936/2167 start=425888/863286 work=29085733/32430591
 lua mandelbrot no-jit memory=776/1164 start=407849/711364
 lua nbody aot memory=156/365 start=1816/7566
 lua nbody default start=515513/920558

@@ -24,8 +24,8 @@ from operations import instructions
 TABLE = root / "benches/kept.txt"
 OUT = root / "target/kept"
 MODES = ("no-jit", "default", "aot")
-# Rounds of a short run: as few as still compile what gets hot. Havlak has none, one round takes a minute there: its algorithms stand in work.txt.
-SHORT = dict(bounce=20, cd=2, deltablue=50, json=1, list=100, mandelbrot=50, nbody=1000, permute=5, queens=50, richards=1, sieve=30, storage=20, towers=10)
+# Rounds of a short run: as few as still compile what gets hot, and enough that it counts how: below 100 points Mandelbrot counts the same with and without lanes. Havlak has none, one round takes a minute there: its algorithms stand in work.txt.
+SHORT = dict(bounce=20, cd=2, deltablue=50, json=1, list=100, mandelbrot=200, nbody=1000, permute=5, queens=50, richards=1, sieve=30, storage=20, towers=10)
 LUA = {line.split()[0]: line.split()[2] for line in (root / "bench/awfy/programs.txt").read_text().splitlines()}
 JS = "richards deltablue crypto raytrace earley-boyer regexp splay navier-stokes".split()
 # Finishing these takes 3 to 4 seconds each: the tests leave them out, a run without --built counts them.
