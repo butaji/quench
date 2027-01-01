@@ -2427,7 +2427,7 @@
                       fams (if (and unhurried (or lam for-num (not loops))) 0 (some-row f 0 family-call?)))
                   (and (or unhurried (<= cnt (if (not fams) (leaf-rows loops) (load8 OFTEN 0) (call (load8 OFTEN 0) f) (most-bound))))
                        (or lam for-num (not (and loops fams)))))
-                (or lam (and (or (not (load8 ENTERED 0)) (< (rows) (load8 ENTERED 0))) (or unhurried (< (rows) MOST-STANDING))))))
+                (or lam (and (or (not (load8 ENTERED 0)) (< (rows) (load8 ENTERED 0)) (and (<= cnt MOST-LEAF) (not (some-row f 0 loop-row?)) (not (some-row f 0 family-call?)))) (or unhurried (< (rows) MOST-STANDING))))))
          (rec go (t t) (or (not t) (and (!= (bound-to t) f) (go (load8 t 24))))))))
 (def (bound-to t) (if (load8 t 40) (pointer (lo (- (& (load8 t 40) HIGHEST) 1))) 0))
 (given PROVING 8)          ; 1 while nothing is printed and only what is known counts

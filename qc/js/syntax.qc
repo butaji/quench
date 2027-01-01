@@ -14,7 +14,7 @@
         (do (newline) (go))))))
 (def (js-truth (x val))
   (if (int? x) (!= (int-of x) 0)
-      (float? x) (let (n (num-of x)) (and (f= n n) (not (f= n 0.0))))
+      (float? x) (u< (- (<< (int (num-of x)) 1) 1) 0xffe0000000000000)   ; neither nought nor NaN: one comparison without the sign
       (str? x) (!= (str-len x) 0) 1))
 (def (js-text (x val) display) val (known-as K-STR (if (str? x) x (= x 0) (str-text "undefined") (float? x) (fraction-text (num-of x) display) (shown x))))
 (rare (fraction-text (n num) display) val
@@ -525,7 +525,7 @@
 (def (js-is (x val) (p val))
   (if (not (table? p)) (js-is-bad)
     (table? x) (let (m (meta-in x)) (if (= m p) 1 (= m 0) 0 (= (facts-say F-NO-SUB p p) 1) 0 (js-comes-from (meta-of m) p)))
-    (and (is-function (kind-of x)) (or (= p (loadv ROOTS R-FUNCTION-PROTO)) (= p (loadv ROOTS R-OBJECT-PROTO)))) 1
+    (is-function (kind-of x)) (js-comes-from (meta-of (js-home x)) p)
     0))
 (rare (js-is-bad) (fails "Right-hand side of 'instanceof' is not callable"))
 (rare (js-comes-from (o val) (p val))
