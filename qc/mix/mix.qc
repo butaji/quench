@@ -277,8 +277,13 @@
                    0)
       0)))
 
+;; What grows by a short step at a time, from a word of the program on, doesn't get here in 2^48 steps, and nobody waits for more. So a sum of it and one more
+;; step isn't behind it either. No program names this number.
+(def FAR-OFF (- (<< 1 61) 45677))
+(def SHORT-STEP (<< 1 13))
 (def (between op a b)
   (bounds op (lo a) (hi a) (if (two op) (lo b) 0) (if (two op) (hi b) 0))
+  (if (= op 24) (if (and (= (hi a) FAR-OFF) (range b 0 SHORT-STEP)) (both (load8 LOW 0) FAR-OFF) (and (= (lo a) (- 0 FAR-OFF)) (range b (- 0 SHORT-STEP) 0)) (both (- 0 FAR-OFF) (load8 HIGH 0))))
   ;; Subtracting a subset of the bits of a only clears those bits.
   (if (and (= op 25) (>= (lo a) 0) (= (made-op b) 30) (or (= a (made-a b)) (= a (made-b b))))
     (store8 LOW 0 (max 0 (load8 LOW 0)))))
@@ -819,7 +824,7 @@
 ;; Loops within one that knows more now start from better values: what was believed since UNTIL and has no bound is asked again.
 (def (doubt until)
   (rec go (b (load8 BELIEFS 0))
-    (if (!= (+ b 24) until) (do (rec each (i 0) (if (< i (load8 b 16)) (let (q (+ b i 24)) (if (or (< (load8 q 40) 0) (= (load8 q 16) LOWEST) (= (load8 q 24) HIGHEST)) (if (load8 q 0) (store8 q 0 ASKED-AGAIN))) (each (+ i BELIEF))))) (go (load8 b 0))))))
+    (if (!= (+ b 24) until) (do (rec each (i 0) (if (< i (load8 b 16)) (let (q (+ b i 24)) (if (or (< (load8 q 40) 0) (= (load8 q 16) LOWEST) (>= (load8 q 24) FAR-OFF)) (if (load8 q 0) (store8 q 0 ASKED-AGAIN))) (each (+ i BELIEF))))) (go (load8 b 0))))))
 ;; Such a slot is still written in each round. If it begins with a form now, its rounds may keep that; if it had one, only its range is open.
 (def ASKED-AGAIN 3)
 ;; What is certain without a walk: a slot that nobody reads at the loop's head before it is written keeps nothing there, and one that each round counts on is a number that
@@ -841,15 +846,20 @@
 (def (believed-anew q x)
   (let (g (load8 q 40) f (if (> g 0) g (form-of x)) n (if (> f 0) (plain x f) 0))
     (store8 q 0 1)
-    (if n (believe q f (lo (- n 1)) HIGHEST))))
+    (if n (believe q f (lo (- n 1)) (if (<= (hi (- n 1)) FAR-OFF) FAR-OFF HIGHEST)))))
 ;; Calls g with each slot, what loop l believes of it, and l.
 (def (guesses l g)
   (rec go (f (load8 l 200) i 0 q (load8 l 208))
     (if f (if (= i (load8 f 8)) (go (load8 f 16) 0 q) (do (call g (+ (load8 f 0) (* 8 i)) q l) (go f (+ i 1) (+ q BELIEF)))))))
 (def (believe q g l h) (do (store8 q 40 g) (store8 q 16 l) (store8 q 24 h)))
 (def (slot-what q x) (let (s (what-both (- (load8 q 56) 1) (seen-what x))) (do (store8 q 56 (+ s 1)) s)))
-;; Only the end that x lies behind moves: down to 0 first.
-(def (wider q g x) (believe q g (if (>= (lo x) (load8 q 16)) (load8 q 16) (>= (lo x) 0) 0 LOWEST) (if (<= (hi x) (load8 q 24)) (load8 q 24) HIGHEST)))
+;; Only the end that x lies behind moves: down to 0 first, then to where half a word ends, for what is worked out from two such numbers is exact, and its rest or
+;; some of its bits often lie in the same again; then to where no counting leads.
+(def HALF-TOP (- (<< 1 31) 1))
+(def (wider q g x)
+  (let (l (load8 q 16) h (load8 q 24) whole (!= (kind x) NUM))
+    (believe q g (if (>= (lo x) l) l (>= (lo x) 0) 0 (and whole (> (lo x) (- -2 HALF-TOP))) (- -1 HALF-TOP) (and whole (>= (lo x) (- 0 FAR-OFF))) (- 0 FAR-OFF) LOWEST)
+      (if (<= (hi x) h) h (and whole (<= (hi x) HALF-TOP)) HALF-TOP (and whole (<= (hi x) FAR-OFF)) FAR-OFF HIGHEST))))
 (def (within q x) (and (>= (lo x) (load8 q 16)) (<= (hi x) (load8 q 24))))
 ;; Code that may leave asks once whether a slot has the form its rounds wish: before the loop, and behind each round that made it anew. So such a loop
 ;; stays one, and whoever brings another form goes on in the interpreter from its head.
