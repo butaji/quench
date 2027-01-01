@@ -29,7 +29,7 @@
 ;; What a finished program asks for: of its functions only its own have no machine code yet, and those that get plain numbers.
 (closed (aot-blocks pc)
   (if (and (load8 PROVING 0) (selected? (- 0 CHOSEN) pc)) 1
-    (and (load8 GIVEN-UP 0) (!= pc B-CLASSES) (default-blocks pc)) 1
+    (and (load8 GIVEN-UP 0) (finished-blocks pc)) 1
     (selected? (load8 NEEDED-BLOCKS 0) pc)))
 (def (form-heard pc v base) (if (< pc -1) (const (aot-blocks pc) INT) -1))
 ;; A function of the language that asks which form an object has gets its code once more, with the answer.
