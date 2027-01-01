@@ -1283,19 +1283,32 @@
 ;; An object that is compared with what is none is asked for its text, and that of a list shows all that is in it.
 (def (one-text-asked m x) (if (table-being m) (do (shown-by m) (length-asked m 0) (away m))))
 (def (text-asked s by) (if (and (>= s 0) (!= by NIL) (!= (& by 255) K-TABLE)) (each-of s one-text-asked 0)))
-(def (cell-overwritten? pc)
-  (let (f (fn (load8 WALKED 0)) rows (fn-rows f) end (row-at rows (fn-count f)) d (row-d pc))
-    (and (>= pc rows) (< pc end)
-      (rec go (r (+ pc (* ROW (row-width pc))))
-        (if (>= r end) 0
-          (let (op (row-op r))
-            (if (and (= op O-STORE8) (= (row-a r) d) (= (row-b r) 8)) 1
-              (or (u< (- op O-IF) 7) (= op 10) (= op 12) (= op 14) (= op 15)
-                  (and (loads op) (= (row-a r) d))
-                  (and (= op O-MOVE) (= (row-a r) d))
-                  (and (writes op) (= (row-d r) d))
-                  (and (callee r) (not (case (callee r) (lua-cell lua-closure lua-table lua-nothing) 1 0)))) 0
-              (go (+ r (* ROW (row-width r)))))))))))
+(def (uses-reg? from to d)
+  (rec go (r from)
+    (and (< r to) (or (reads-reg? r d) (and (writes (row-op r)) (= (row-d r) d)) (go (+ r (* ROW (row-width r))))))))
+(def (has-try? from to)
+  (rec go (r from) (and (< r to) (or (= (row-op r) 12) (= (row-op r) 14) (go (+ r (* ROW (row-width r))))))))
+(closed (cell-overwritten? pc)
+  (let (f (fn (load8 WALKED 0)) rows (fn-rows f) n (fn-count f) end (row-at rows n))
+    (and rows (>= pc rows) (< pc end)
+      (let (d (row-d pc) tries (has-try? rows end))
+        (rec go (r (+ pc (* ROW (row-width pc))) lim end)
+          (if (>= r lim) 0
+            (let (op (row-op r))
+              (if (and (= op O-STORE8) (= (row-a r) d) (= (row-b r) 8) (!= (row-d r) d)) 1
+                (or (reads-reg? r d) (and (writes op) (= (row-d r) d))
+                    (and tries (callee r) (not (case (callee r) (lua-cell lua-closure lua-table lua-nothing) 1 0)))) 0
+                (= op O-LOOP)
+                  (let (bp (row-place r) bend (if (and (> bp (/ (- r rows) ROW)) (< bp n)) (row-at rows bp) 0))
+                    (if (not bend) 0
+                      (not (uses-reg? (+ r ROW) bend d)) (go (+ bend ROW) lim)
+                      (not (uses-reg? (+ bend ROW) lim d)) (go (+ r ROW) bend)
+                      0))
+                (= op O-IF)
+                  (let (bp (branch-end rows (/ (- r rows) ROW)) bend (if (and (> bp (/ (- r rows) ROW)) (< bp n)) (row-at rows bp) 0))
+                    (if (and bend (not (uses-reg? (+ r ROW) bend d))) (go (+ bend ROW) lim) 0))
+                (or (u< (- op O-IF) 7) (= op 10) (= op 12) (= op 14) (= op 15)) 0
+                (go (+ r (* ROW (row-width r))) lim)))))))))
 (closed (witnessed t i c g)
   (let (pc (pointer (lo (value-of t 0))) p (fact-of-both (int pc) ROW-GIVES) x (argument t i 0) at (call-at pc))
     (if (or (= g lua-len) (and (= g lua-index) (js-length? (key-in (argument t i 1))))) (each-of (seen-what x) length-asked 0))

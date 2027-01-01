@@ -184,9 +184,10 @@
 (born (allocate-as kind h bytes prefix) val (allocate-in kind HEAP h bytes prefix bytes))
 ;; Unboxed fields written at birth can follow the cleared interval.
 (born (allocate-in kind at h bytes prefix end) val
-  (let (p (reserve-in at bytes) o (val p))
-    (if (= kind K-ARRAY) (store8 o 0 h) (store8 p 0 h))
-    (if (> end prefix) (clear-bytes (+ (int o) prefix) (- end prefix))) o))
+  (let (p (reserve-in at bytes))
+    (if (= kind K-ARRAY)
+      (let (o (val p)) (do (store8 o 0 h) (if (> end prefix) (clear-bytes (+ (int o) prefix) (- end prefix))) o))
+      (do (store8 p 0 h) (let (o (val p)) (do (if (> end prefix) (clear-bytes (+ (int o) prefix) (- end prefix))) o))))))
 (born (allocate kind first bytes prefix) val (allocate-as kind (header kind first bytes) bytes prefix))
 (born (allocate-wide kind at first bytes prefix) val
   (let (o (val (reserve-in at bytes)))
