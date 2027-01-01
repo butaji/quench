@@ -20,7 +20,7 @@
 (room THREW 8)
 ;; What F gives for A, or 0 and in THREW what it throws.
 (def (first-of-throw (a val)) val (do (store8 THREW 0 0) (let (r (call (load8 (pointer (int a)) 0) (loadv (pointer (int a)) 8))) (do (store8 THREW 0 1) (val r)))))
-(def (wasm-tried f (a val)) (let (p (fresh 16)) (do (store8 p 0 f) (store8 p 8 a) (store8 FRAMES-TOP 0 0) (let (r (int (catch first-of-throw (val (int p))))) (if (load8 THREW 0) (do (store8 THREW 0 0) r) (do (store8 THREW 0 r) 0))))))
+(def (wasm-tried f (a val)) (let (p (fresh 16)) (do (store8 p 0 f) (store8 p 8 a) (store8 FRAMES-TOP 0 0) (store8 REF-FRAMES 0 0) (store8 NEXT-WALKED 0 0) (let (r (int (catch first-of-throw (val (int p))))) (if (load8 THREW 0) (do (store8 THREW 0 0) r) (do (store8 THREW 0 r) 0))))))
 (def (invoked (a val)) val (let (p (pointer (int a))) (val (wasm-run (load8 p 0) (pointer (load8 p 8)) (load8 p 16)))))
 (def (fits-how? how v want)
   (case how 0 (= v want) 1 (= (& v 0x7fffffff) 0x7fc00000) 2 (= (& v 0x7fc00000) 0x7fc00000) 3 (= (& v MAX-64) (<< 0x7ff8 48)) 4 (= (& v (<< 0x7ff8 48)) (<< 0x7ff8 48)) 5 (!= v 0) 6 1
@@ -62,5 +62,6 @@
     (store8 SCRIPT-AT 0 (sys 9 0 (+ n 8) 1 2 fd 0))
     (store8 ASK-IMPORT 0 found-import)
     (stack-guarded (fn-code (fn frames-over)) (<< 1 26))
+    (begun 1) (store8 MORE-ROOTS 0 roots-listed)
     (if (> (load8 sp 0) 2) (let (n (- (load1 (load8 sp 24) 0) '0')) (do (store8 CALLS-HOT 0 n) (store8 LOOPS-HOT 0 n))))
     (run-script) 0))
