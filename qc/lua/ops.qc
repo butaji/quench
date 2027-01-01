@@ -494,7 +494,7 @@
   (let (n (& many 0xffffffff) layout (told F-SETTLED layout layout) t (table-expecting at layout (if (and JS (!= (keys-count layout) 0)) 0 (>> many 32))))
     (if (and n (not (room-behind layout))) (store8 t 16 (new-list-at at n))) t))
 (ahead (table-in-region (layout val) many) val (table-with-both REGION layout many))
-(rare (set-other (t val) (k val) (w val))
+(closed (set-other (t val) (k val) (w val))
   (if (= t 0) (no-index t 0) (set-further t k (at-hand w))))
 (def (special-list-set (t val) (k val) (w val) (list val) known)
   (if (and (bool-list? t known) (u< (list-index k) (list-count-known t list)))

@@ -26,3 +26,12 @@ console.log(pushed(), pushed());
 var shorter = [27, 80, 23];
 function gap(n, m) { shorter.pop(); shorter.pop(); shorter[n] = 5; console.log(shorter.length, shorter[shorter.length - m], shorter[1]); }
 gap(2, 1);
+// An array that was given a length is longer than what was pushed onto it.
+function Sized(n) { this.list = new Array(n); }
+Sized.prototype.add = function (x) { this.list.push(x); return this.list.length; };
+function Five() { this.list = new Array(5); }
+Five.prototype.add = function (x) { this.list.push(x); return this.list.length; };
+function None() { this.list = new Array(); }
+None.prototype.add = function (x) { this.list.push(x); return this.list.length; };
+var sized = new Sized(half * 10), five = new Five(), none = new None();
+console.log(sized.add(7), sized.list[5], sized.list[0], five.add(8), five.list[5], five.list[0], none.add(9), none.list[0], none.list[5]);

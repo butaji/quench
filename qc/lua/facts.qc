@@ -301,7 +301,8 @@
     (if (> (lo n) (hi n)) 0 (< by 0) (call f p LOWEST HIGHEST (seen-what x)) (call f p (- (lo n) by) (- (hi n) by) (seen-what x)))))
 ;; INDEXED: of a table: all that ever is a key of its list. No fact follows from it while they are searched, so its bounds are exact. COUNTED: somebody asks how long it is.
 ;; COVER: of a table: how many keys from 1 its constructor fills without a gap. PUSHED: values are put behind its last one, so no key says how many.
-(def INDEXED -8) (def COUNTED -9) (def COVER -10) (def PUSHED -22)
+;; SIZED: its length was named when it was made, before any element was there.
+(def INDEXED -8) (def COUNTED -9) (def COVER -10) (def PUSHED -22) (def SIZED -24)
 ;; APPENDED: of a table: what a call gives is its last element. `lua-append` puts it there and knows lists of the usual form only.
 (def APPENDED -20)
 (def (one-appended m x) (if (table-being m) (join! (fact-place m APPENDED) 0 0 NIL)))
@@ -313,7 +314,7 @@
     (let (p (fact-place m INDEXED))
       (if (not (and (some? p) (= (load8 p 16) LOWEST) (= (load8 p 24) HIGHEST))) (value-joined exactly! p x)))))
 (def (any-key-of m x) (if (load8 PROVING 0) (join-exact! (fact-place m INDEXED) LOWEST HIGHEST NIL)))
-(def (pushed-onto m x) (join! (fact-place m PUSHED) 0 0 NIL))
+(def (so-it-is m what) (join! (fact-place m what) 0 0 NIL))
 (def (length-asked m x) (do (one-told-apart m 0) (join! (fact-place m COUNTED) 0 0 NIL)))
 ;; The list of table m has room for each of its keys from the start: how many, 0: that isn't known.
 (def MOST-WITHIN 8192)
@@ -1545,12 +1546,12 @@
   (put-under s (int (js-length)) joins-length 0))
 (closed (js-list-used p t i n f)
   (let (s (seen-what (argument t i 1))
-        sized (and (= f js-new-array) (= n 2) (let (a (argument t i 2)) (or (formed a) (range a AT-HAND -1) (number-seen? a)))))
+        sized (and (= f js-new-array) (or (= n 1) (and (= n 2) (let (a (argument t i 2)) (or (formed a) (range a AT-HAND -1) (number-seen? a)))))))
     (told-apart s)   ; the library asks for its list
     (if (not sized) (at-large s))
     (put-under s (int (js-length)) joins-length 0)
     (if (!= f js-new-array) (each-of s not-distinct 0))
-    (if (= f js-push) (each-of s pushed-onto 0) (not sized) (each-of s any-key-of 0))
+    (if (= f js-push) (each-of s so-it-is PUSHED) (not sized) (each-of s any-key-of 0) (= n 2) (each-of s so-it-is SIZED))
     (if (or (= f js-pop) (= f js-cut)) (do (put-under s ELEMENT joins-nil 0) (joins-nil p 0) (if (= f js-pop) (join-under! p s ELEMENT)))
       sized (join-value! p (argument t i 1))
       (do (rec go (k 2) (if (<= k n) (do (put-under s ELEMENT join-value! (argument t i k)) (go (+ k 1)))))
@@ -1750,7 +1751,7 @@
 (def (dense-array? m)
   (and JS (table-being m) (not (lost? m)) (not (from-before? m))
        (load8 (fact-of-both m BIRTH) 16) (= (made-count m) 0)
-       (fixed-names? m) (not (some? (fact-of-both m INDEXED)))
+       (fixed-names? m) (not (some? (fact-of-both m INDEXED))) (not (some? (fact-of-both m SIZED)))
        (some? (fact-of-both m ELEMENT)) (not (some-nil? (fact-of-both m ELEMENT)))))
 (def (all-dense? s)
   (and (own-tables? s) (rec go (i 0) (or (= i (many-in s)) (and (dense-array? (being-at s i)) (go (+ i 1)))))))
