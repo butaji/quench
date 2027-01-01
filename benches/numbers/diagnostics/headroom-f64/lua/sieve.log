@@ -1,0 +1,18 @@
+mode     program      start ms            x      run ms                x      peak KiB             x 
+sieve-no-jit ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/sieve.lua start-ns=175494 limit=445669.5 remove=0 run-ns=129379981 limit=196102101.5 remove=0 rss-bytes=770048 limit=961536 remove=0
+sieve-no-jit ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit -joff target/awfy/sieve.lua start-ns=175494 limit=526980 remove=0 run-ns=129379981 limit=179989718 remove=0 rss-bytes=770048 limit=2347008 remove=0
+no-jit   sieve           0.18 /    0.59  0.30 +      129.4 /   360.0  2.78 +        752 /    1252  0.60 +
+no-jit   start 0.30x, 1 of 1; speed 2.78x, 1 of 1; memory 0.60x, 1 of 1
+3 of 3 met
+mode     program      start ms            x      run ms                x      peak KiB             x 
+sieve-default ref1 /tmp/quench-runtimes/luajit/usr/bin/luajit target/awfy/sieve.lua start-ns=173281 limit=528594.75 remove=0 run-ns=26549910 limit=33547500.5 remove=0 rss-bytes=2625536 limit=2641920 remove=0
+default  sieve           0.17 /    0.70  0.25 +       26.5 /    67.1  2.53 +       2564 /    3440  0.75 +
+default  start 0.25x, 1 of 1; speed 2.53x, 1 of 1; memory 0.75x, 1 of 1
+3 of 3 met
+mode     program      start ms            x      run ms                x      peak KiB             x 
+sieve-aot ref1 /tmp/quench-runtimes/awfy-cpp-validation-final/sieve start-ns=79750 limit=611211.75 remove=0 run-ns=11223532 limit=6156858 remove=5066674 rss-bytes=393216 limit=1179648 remove=0
+sieve-aot body-run-ns=11143782 limit=6156858 remove=4986924
+sieve-aot init-run-ns=79750 limit=6156858 remove=0
+aot      sieve           0.08 /    0.81  0.10 +       11.2 /    12.3  1.10 -        384 /    1536  0.25 +
+aot      start 0.10x, 1 of 1; speed 1.10x, 0 of 1; memory 0.25x, 1 of 1
+2 of 3 met

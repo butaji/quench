@@ -18,3 +18,5 @@ I tried a shared heap growth discount of 256 KiB in `qc/on/linux.qc` and compare
 Larger discounts were not safe: at 384 KiB, one paired Splay comparison grew RSS from 27,648 KiB to 46,464 KiB. At 512 KiB, DeltaBlue grew to 14,244 KiB from 11,940 KiB. Timing samples varied substantially between runs and are not used to claim a speed change. I reverted the policy edit; this probe does not justify changing heap policy.
 
 The ring is a focused bounded-survivor diagnostic, not a model of the full live graph or allocation shape in Havlak, Splay, or DeltaBlue. Its mapping to those workloads in `primitives.tsv` only prioritizes follow-up work; it does not make this probe a replacement for full-workload gates.
+
+The rejected Linux `HEADROOM` calibration trial and its retained board evidence are documented in [heap-ring-headroom.md](heap-ring-headroom.md).
