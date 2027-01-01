@@ -222,12 +222,14 @@
 ;; `rarely x` is x under another name. Where x turns out to be what it is asked for, nothing was in doubt, so the way isn't cold.
 (def (renamed? r x) (and (= (made-op r) 54) (= (made-a r) x) (do (surely r (- (load8 ROW-COUNT 0) 1)) 1)))
 (def (surely r i) (and (>= i 0) (if (and (= (row-op (row i)) 54) (= (row-d (row i)) r)) (store1 (row i) 0 1) (surely r (- i 1)))))
+(def (from-float? r) (if (= (made-op r) 1) (from-float? (made-a r)) (= (made-op r) 48)))
 ;; What is already sure of a comparison: by what the two lie in, or by one that was made before.
 (closed (compared op a b)
   (let (signs (and (>= (^ (lo a) (hi a)) 0) (>= (^ (lo b) (hi b)) 0))
         is (case op
              36 (if (or (= a b) (renamed? a b) (renamed? b a)) 1
-                  (or (< (hi a) (lo b)) (< (hi b) (lo a))) -1
+                  (or (< (hi a) (lo b)) (< (hi b) (lo a))
+                      (and (is b LOWEST) (from-float? a)) (and (is a LOWEST) (from-float? b))) -1
                   (let (e (equal-before a b) s (if e e (equal-by 37 a b))) (if s s (equal-by 38 a b))))
              37 (if (< (hi a) (lo b)) 1 (or (= a b) (>= (lo a) (hi b)) (bounded-by b a)) -1 (known b) 0
                   (let (s (before 37 a b)) (if (or s (< (lo a) 0) (< (lo b) 0)) s (before 38 a b))))
