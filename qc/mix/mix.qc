@@ -2622,7 +2622,7 @@
 ;; LEAVER: code made while the program runs keeps only the usual way of an operation. The language may take what a rare call stands for elsewhere: then
 ;; it writes what is needed there, gives the register with the function's result, and this way is over. Asked 1: does it, where G is called? 2: also where G would be opened?
 (given LEAVER 16)  ; callback and its facts for this walk
-(rare (leaves t g asked) (and (load8 LEAVER 0) (call (load8 LEAVER 0) t g asked)))
+(rare (leaves t g asked) (let (l (load8 LEAVER 0)) (and l (call l t g asked))))
 (def (closed t i g c to end static)
   (if (leaves t g 1) (goes-away t g) (closed-call t i g c to end static)))
 (def (goes-away t g) (deliver (load8 (root t) 16) (leaves t g 0)))
