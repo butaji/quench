@@ -416,3 +416,10 @@ function Spot(x, y) { this.x = x ? x : 0; this.y = y ? y : 0; }
 function moved(a, b) { return new Spot(a.x + b.x, a.y * 0.5); }
 function walk(n) { var s = new Spot(3, 4), d = new Spot(1), i, all = []; for (i = 0; i < n; i++) s = moved(s, d); all[s.x] = s.y; return [s.x, s.y, d.y, s.x === n + 3, s.x % 2, s.x & 3, all.length, String(s.x), 1 / d.y]; }
 console.log(walk(4).join(" "), walk(1).join(" "));
+// Array length updates through direct, extracted, and generic push calls.
+(function () {
+  var a = [], empty = a.push(), pushed = a.push(7, 8), last = a.pop(), push = a.push;
+  var called = push.call(a, 9, 10), o = { length: 0 }, generic = Array.prototype.push.call(o, 4, 5);
+  var sized = new Array(3), split = "x".split("");
+  console.log(empty, pushed, last, a.length, called, o.length, o[1], generic, sized.length, split.length);
+})();

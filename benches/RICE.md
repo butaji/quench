@@ -18,7 +18,7 @@ Linux gate rows are fresh measurements against their recorded baseline and retai
 | Rank | Algorithm or probe | Reach | Mapped workloads | Avg strongest gap / coverage | Proxy | Confidence | Effort | RICE | Historical AOT/C per step | Evidence mode / metric |
 | ---: | --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | --- | --- |
 | 1 | `pairs` | 3 | JS:raytrace, Lua:bounce, Lua:nbody | 55.9% / 3/3 | 0.50 | 0.55 | 2 | 0.23 | — | js:raytrace aot/runtime |
-| 2 | `vector-append` | 5 | JS:deltablue, Lua:cd, Lua:deltablue, Lua:havlak, Lua:richards | 50.5% / 5/5 | 0.45 | 0.50 | 3 | 0.19 | LUA 3.73x (265f72b83e) | lua:havlak aot/rss |
+| 2 | `vector-append` | 6 | JS:deltablue, JS:richards, Lua:cd, Lua:deltablue, Lua:havlak, Lua:richards | 48.6% / 6/6 | 0.45 | 0.50 | 3 | 0.22 | LUA 3.73x (265f72b83e) | lua:havlak aot/rss |
 | 3 | `heap-ring` | 22 | JS:crypto, JS:deltablue, JS:earley-boyer, JS:navier-stokes, JS:raytrace, JS:regexp, JS:richards, JS:splay, Lua:bounce, Lua:cd, Lua:deltablue, Lua:havlak, Lua:json, Lua:list, Lua:mandelbrot, Lua:nbody, Lua:permute, Lua:queens, Lua:richards, Lua:sieve, Lua:storage, Lua:towers | 40.9% / 22/22 | 0.25 | 0.30 | 4 | 0.17 | — | js:regexp no-jit/rss |
 | 4 | `tree` | 2 | JS:earley-boyer, JS:splay | 61.3% / 2/2 | 0.50 | 0.55 | 2 | 0.17 | — | js:earley-boyer aot/runtime |
 | 5 | `chain` | 4 | JS:richards, Lua:list, Lua:richards, Lua:towers | 28.9% / 4/4 | 0.50 | 0.55 | 2 | 0.16 | LUA 1.10x (265f72b83e) | lua:towers aot/runtime |
@@ -164,13 +164,13 @@ Next experiment: Isolate this mapped operation in its existing C and language pr
 
 ### `vector-append`
 
-Mapped to JS:deltablue, Lua:cd, Lua:deltablue, Lua:havlak, Lua:richards. The score uses 5 of 5 mapped workloads; its strongest selected evidence is:
+Mapped to JS:deltablue, JS:richards, Lua:cd, Lua:deltablue, Lua:havlak, Lua:richards. The score uses 6 of 6 mapped workloads; its strongest selected evidence is:
 
 - lua:havlak, aot rss: cost ratio 3.41 against limit 0.75, gap 78%. Source: `havlak.log:13;ref-lines=13;limiter=c++;reference=6.81574e+06`.
 - lua:deltablue, aot rss: cost ratio 1.56 against limit 0.75, gap 52%. Source: `deltablue.log:13;ref-lines=13;limiter=c++;reference=7.66771e+06`.
 - lua:cd, aot runtime: cost ratio 0.92 against limit 0.50, gap 46%. Source: `cd.log:13;ref-lines=13;limiter=c++;reference=2.03783e+07`.
 
-Next experiment: Separate logical length from capacity in an append probe. Establish the growth rule, then test whether the capacity bound can be hoisted while preserving growth and allocation behavior.
+Next experiment: Use the C, Lua, and JS append probes to compare generated growth and element-store work. Test only shared facts that preserve geometric growth and equal outputs.
 
 ### `heap-ring`
 

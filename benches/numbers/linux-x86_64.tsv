@@ -33,7 +33,7 @@ tree-splay.js	70.14	83.69	115.83	332.03	111.04	a2d61ae798
 tree-update.lua	18.18	19.85	253.66	335.73	973.49	265f72b83e
 union-find.lua	3.15	7.28	29.90	130.78	14.59	265f72b83e
 vector-alloc.lua	2.43	15.27	16.56	114.35	2.46	265f72b83e
-vector-append.js	0.42	10.65	16.13	18.06		122ffa7e20
+vector-append.js	0.43	11.76	16.51	19.11		122ffa7e20
 vector-append.lua	0.55	2.05	2.78	11.46	4.89	265f72b83e
 vector-class.js	1.74	8.10	20.62	94.69	17.24	a2d61ae798
 virtual-calls.js	1.88	4.38	15.26	55.87	4030.77	265f72b83e

@@ -338,7 +338,7 @@ def render(gate_rows, evidence):
         next_step = {
             "virtual-calls": "Build a short dispatch probe with one stable receiver class and method target, then an alternating-class case. Keep call count equal and inspect whether the projection removes lookup and type work without increasing guards.",
             "chain": "Relink one existing node while preserving identity and head/tail invariants. Compare repeated transfers with a no-allocation C probe to see whether a generalized relink path removes extra node allocation or copy work.",
-            "vector-append": "Separate logical length from capacity in an append probe. Establish the growth rule, then test whether the capacity bound can be hoisted while preserving growth and allocation behavior.",
+            "vector-append": "Use the C, Lua, and JS append probes to compare generated growth and element-store work. Test only shared facts that preserve geometric growth and equal outputs.",
         }.get(item["name"], "Isolate this mapped operation in its existing C and language probe, verify equal work, then measure a 100/300-step slope and inspect generated cost before proposing a general QC change.")
         lines.append("Next experiment: " + next_step)
         lines.append("")
@@ -368,7 +368,7 @@ def check_inputs(items, scored):
     assert all(item["score"] is not None and item["reach"] >= item["covered"] for item in scored)
     coverage = {item["name"]: item["reach"] for item in items}
     assert coverage["chain"] == 4, "chain must include its three Lua workloads and JS Richards"
-    assert coverage["vector-append"] == 5, "vector-append must include four Lua mappings and JS DeltaBlue"
+    assert coverage["vector-append"] == 6, "vector-append must include four Lua mappings and JS DeltaBlue and Richards"
     assert cost_gap(0.5, 0.5) == 0.0
     assert abs(cost_gap(1.0, 0.5) - 0.5) < 1e-12
     assert cost_gap(0.25, 0.5) == 0.0
