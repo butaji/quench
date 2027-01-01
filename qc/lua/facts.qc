@@ -1156,6 +1156,7 @@
       (and alone (or (= g lua-set-index) (= g lua-field))) (do (store8 x 24 (| bits (born-bit x k))) UNTOUCHED)
       (and alone (= g lua-index))
         (let (bit (born-bit x k)) (if (& bits bit) UNTOUCHED (and JS bit) (do (store8 x 0 (& (load8 x 0) (^ bit -1))) UNTOUCHED) SHOWN))
+      (and JS (= g js-self)) ALIAS
       (if JS (and alone (= g js-linked)) (and (u< (- g lua-one-0) (* 2 CALL-LIST)) (= (load8 at 24) (| K-FN (<< lib-setmetatable 8))) (fresh-bit? mine (row-arg pc 1)) (not (any-of? pc 2 mine))))
         (do (store8 x 24 (| bits (born-bit x META))) ALIAS)
       (and (u< (- g lua-one-0) (* 2 CALL-LIST)) (< deep 4))
@@ -1318,7 +1319,7 @@
       (and JS (= g js-linked)) (linked p x (argument t i 1))
       (and JS (= g js-self))
         (do (if (not (and (known x) (= (lo x) 0))) (join-value! p x))
-            (if (or (formed x) (and (<= (lo x) 0) (>= (hi x) 0)))
+            (if (and (may-miss? x) (or (not (unseen-maker? x)) (some? (fact-of-both OPEN NO-RECEIVER))))
               (let (v (loadv ROOTS R-GLOBALS)) (join! p (int v) (int v) (table-id v)))))
       (and JS (= g js-settled)) (join-value! p x)
       (and JS (= g js-next-key)) (do (told-apart (seen-what x)) (at-large (seen-what x)) (join-any! p))   ; it walks through the list as well
@@ -1421,7 +1422,27 @@
       (not one) 0 (takes-list? f) (store8 at 16 (for-so-many f n)) (> n 0) (by-number pc t i n f))
     (if one (version-at pc f) f)))
 ;; A function that stands in the rows is known by its number.
+;; NO-RECEIVER: somewhere a function that isn't known may be called for no object. Only then can `this` of one that got away be the global object.
+(def NO-RECEIVER -25)
+(def (may-miss? x) (and (<= (lo x) 0) (>= (hi x) 0)))
+(def (unseen-maker? x) (let (s (seen-what x)) (or (= s 0) (= s ANYTHING) (among 0 s))))
+;; `f.call` and `f.apply` are tested before they are called as any other method: what stands in the other way was read from F all the same.
+(rare (through-it? f pc m r)
+  (rec go (at (- pc ROW))
+    (and (>= at (fn-rows f))
+         (if (or (= (row-op at) js-calls) (= (row-op at) js-applies)) (and (= (row-a at) m) (= (row-b at) r)) (and (not (and (writes (row-op at)) (= (row-d at) r))) (go (- at ROW)))))))
+;; Is value K that row PC gives an object for certain: the `this` of its own function, or the one that the called method was read from?
+(rare (some-object? pc f k)
+  (let (at (last-put f (row-arg pc k) pc) r (if (and at (= (row-op at) O-MOVE)) (row-a at) (row-arg pc k)) from (last-put f (row-arg pc (- k 1)) pc))
+    (if (and from (= (row-op from) lua-index) (or (= (row-a from) r) (and (= (row-a from) (row-arg pc k)) (or (not at) (< at from))))) 1 (through-it? f pc (row-arg pc (- k 1)) (row-arg pc k)) 1 (rec go (i 0 is 0)
+      (if (= i (fn-count f)) is
+        (let (x (row-at (fn-rows f) i)) (if (and (writes (row-op x)) (= (row-d x) r)) (and (= (row-op x) js-self) (go (+ i 1) 1)) (go (+ i 1) is))))))))
+;; A call may have no object as its value K, N of them are given, and as far as the facts go that may be any.
+(rare (receiver-missed t i k n)
+  (if (if (< n 0) (let (l (argument t i 1) q (if (one-of (seen-what l)) (fact-of-both (seen-what l) FIRST-ITEM) 0)) (not (and q (some? q) (> (load8 q 16) 0)))) (< n k) 1 (let (x (argument t i k)) (if (known x) (= (lo x) 0) (and (may-miss? x) (unseen-maker? x) (not (and (bound-to t) (some-object? (pointer (lo (value-of t 0))) (bound-to t) k)))))))
+    (join! (fact-place OPEN NO-RECEIVER) 0 0 NIL)))
 (closed (call-seen p t i n all s)
+  (if (and JS (or (< n 1) (not (known (argument t i 1))))) (receiver-missed t i 1 n))
   (rec go (k 0)
     (if (< k (many-in s))
       (let (m (being-at s k))
@@ -1613,7 +1634,9 @@
 (def (blocks? s) (and (> s 0) (!= s ANYTHING) (rec go (k 0) (or (= k (many-in s)) (and (one-of (being-at s k)) (is-function (being-at s k)) (>= (origin (>> (being-at s k) 8)) (load8 FIRST-LUA 0)) (go (+ k 1)))))))
 (closed (library-called p t i n all f)
   ;; The first argument witnesses a call. An unknown target can be any method.
-  (if JS (join-any! (gets f 0)))
+  (if JS (do (join-any! (gets f 0))
+             (case f 0 (receiver-missed t i 1 n) (js-call js-apply) (if (or (< n 1) (some-of (seen-what (argument t i 1)) callable?)) (receiver-missed t i 2 n))
+               js-sort (if (or (< n 1) (and (> n 1) (some-of (seen-what (argument t i 2)) callable?))) (receiver-missed t i 1 0)) (js-str-replace js-eval js-direct) (receiver-missed t i 1 0) 0)))
   (if (and JS (> n 0) (case f (js-protect js-call js-apply) 1 0) (blocks? (seen-what (argument t i 1))))
       (if (= f js-protect) (block-run p t i n) (lib-sends p (argument t i 1) t i n (if (= f js-call) 1 2) all)) (do
   (if (= f lib-setmetatable)
