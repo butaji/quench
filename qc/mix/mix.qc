@@ -122,8 +122,8 @@
 (def (const v k)
   (let (p (equal-place 0 v k))
     (if (load8 p 0) (- (load8 p 0) 1)
-      ;; Another constant that is still there keeps its place: this one looks a few places further.
-      (rec go (i (>> (* (+ v k) 0x9e3779b1) 23) tries 8)
+      ;; Another constant that is still there keeps its place: this one looks further. One that is pushed out is made again, and then two equal values look different.
+      (rec go (i (>> (* (+ v k) 0x9e3779b97f4a7c15) 54) tries 256)
         (let (at (+ CONSTANTS (<< (& i 1023) 1)) had (- (load2 at 0) 1) mine (and (load8 BOUND 0) (constant-is? had v k)))
           (if (and tries (not mine) (load8 BOUND 0) (>= had 0) (< had (load8 REGISTERS 0)) (= (made-op had) 0)) (go (+ i 1) (- tries 1))
             (let (r (if mine had (new-const v k))) (do (store2 at 0 (+ r 1)) (note! p (+ r 1)) r))))))))

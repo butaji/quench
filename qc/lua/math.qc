@@ -6,10 +6,10 @@
     (num-val (magnitude (if (float? x) (num-of x) (need-number 1 "abs" x))))))
 (def (lib-floor (f val) (x val)) val
   (if (int? x) x (boxed? x) x
-    (let (y (num-val (floor (if (float? x) (num-of x) (need-number 1 "floor" x)))) w (whole-of y)) (if (= w 0) y w))))
+    (short-form (floor (if (float? x) (num-of x) (need-number 1 "floor" x))))))
 (def (lib-ceil (f val) (x val)) val
   (if (int? x) x (boxed? x) x
-    (let (y (num-val (upwards (if (float? x) (num-of x) (need-number 1 "ceil" x)))) w (whole-of y)) (if (= w 0) y w))))
+    (short-form (upwards (if (float? x) (num-of x) (need-number 1 "ceil" x))))))
 (def (upwards (x num)) num (fneg (floor (fneg x))))
 ;; the first of all that no other one goes before, or that goes before no other one
 (closed (furthest (l val) name most) val
@@ -72,7 +72,7 @@
 (apart (lib-modf (f val) (x val)) val
   (let (v (number-needed 1 "modf" x))
     (if (whole? v) (list-2 v (num-val 0.0))
-      (let (x (num-of v) n (if (f< x 0.0) (upwards x) (floor x))) (list-2 (let (w (whole-of (num-val n))) (if (= w 0) (num-val n) w)) (num-val (if (f= x n) 0.0 (f- x n))))))))
+      (let (x (num-of v) n (if (f< x 0.0) (upwards x) (floor x))) (list-2 (short-form n) (num-val (if (f= x n) 0.0 (f- x n))))))))
 (apart (lib-tointeger (f val) (l val)) val (whole-of (as-number (has-given l 0 "tointeger"))))
 (apart (lib-math-type (f val) (l val)) val (let (x (has-given l 0 "type")) (if (whole? x) (str-text "integer") (float? x) (str-text "float") (val 0))))
 (apart (lib-ult (f val) (a val) (b val)) val (lua-bool (u< (need-int 1 "ult" a) (need-int 2 "ult" b))))

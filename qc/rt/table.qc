@@ -376,8 +376,9 @@
         (if JS (let (known (facts-say F-PLACE (js-length) t) p (if (> known 0) known (home-place t (js-length))) n (if (as-number? known) (number-at t known) p (loadv (slot-at t p) 0) (val 0))) (if (and (small? n) (u< i (int48 n))) 0 (js-longer t i))) 0))))
 (def (at-end (t val) (list val) n (v val)) (do (proto-grows list) (if (roomy? list (+ n 1)) (list-end-in list n v) (list-push t v))))
 (def (list-end-in (list val) n (v val)) (do (at-set list (+ n 1) v) (store4 list 8 (+ n 1)) 0))
+;; A list that others read too is copied first, as it may need more room than it has.
 (rare (list-beyond (t val) i (k val) (v val))
-  (let (list (list-of t) n (load4 list 8) room (room-in-list list))
+  (let (list (let (l (list-of t)) (if (and JS (shared? l)) (unshare-list t l) l)) n (load4 list 8) room (room-in-list list))
     (if (and (= i n) (!= v 0) (not (list-says? t WATCHED)))
         (list-push t v)
       (and (or (u< i room) (and (!= v 0) (u< i (+ (if (beyond? list) room n) MOST-GAP)))) (not (and (own? (layout-of t)) (>= (place-of (layout-of t) k) 0))))

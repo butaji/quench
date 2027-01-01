@@ -190,8 +190,8 @@
   (let (kind (e-kind) a (e-a) b (e-b))
     (if (not-target? kind) (syntax "invalid increment"))
     (if (!= kind X-INDEX) (assigned name 1))
-    (let (old (single (if post (reg) -1))
-          new (emit-op (op-of sign) old (constant (reg) (int-word 1)) -1))
+    (let (old (if (not post) (single -1) (let (from (if (= kind X-VALUE) a (single (reg)))) (emit-op js-number from from (reg))))
+          new (emit-op lua-sub old (constant (reg) (int-word (if (= sign '++') -1 1))) -1))   ; a difference: + would join texts
       (js-cuts kind a b new)
       (assign-to kind a b new)
       (seen X-VALUE (if post old (= kind X-VALUE) a new) 0))))
@@ -403,6 +403,7 @@
               (and (writes op) (= (row-d r) x))
                 (let (ok (or (const-int-ge? f r 0)
                              (and (= op O-MOVE) (const-int-ge? f (const-in-block f (row-a r) r) 0))
+                             (and seen (= op lua-sub) (= (row-a r) x) (let (by (const-in-block f (row-b r) r)) (and (const-int-ge? f by LOWEST) (not (const-int-ge? f by 1)))))
                              (and seen (= op lua-add)
                                   (or (and (= (row-a r) x) (const-int-ge? f (const-in-block f (row-b r) r) 0))
                                       (and (= (row-b r) x) (const-int-ge? f (const-in-block f (row-a r) r) 0))))))
@@ -421,7 +422,7 @@
 (rare (all-white? (s val)) (rec go (i 0) (or (= i (str-len s)) (and (white (str-byte s i)) (go (+ i 1))))))
 (def (js-number (x val)) val
   (if (int? x) x (float? x) (num-val (num-of x))
-    (let (n (if (str? x) (text-number x) (val 0)))
+    (let (n (if (str? x) (text-number x) (boxed? x) (num-val (float (int-of x))) (val 0)))
       (if n n (= x TRUE) (int-word 1) (or (= x FALSE) (and (str? x) (all-white? x))) (int-word 0) (num-val (num F-NAN))))))
 (quiet (js-integer-other (x val))
   (let (n (js-number x)) (if (int? n) (int-of n)
