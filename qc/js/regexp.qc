@@ -676,7 +676,7 @@
 
 (def (re-sub (s val) from n sl) val (if (and (= from 0) (= n sl)) s (str-part s from n)))
 (closed (js-re-make-array (arr-proto val) (str val) ng) val
-  (let (a (lua-table (js-re-arr-layout) (val (+ ng 1))) list (list-of a) sl (str-len str) at (slot-here a 0) asks (asks-shapes? a))
+  (let (a (table-with-both HEAP (js-re-arr-layout) (+ ng 1)) list (list-of a) sl (str-len str) at (slot-here a 0) asks (asks-shapes? a))
     (if (table? arr-proto) (meta-set a arr-proto))
     (put-known a at asks 1 (int-word (re-cs 0)))
     (put-known a at asks 2 str)
