@@ -27,7 +27,7 @@
       (store8 from T-RECORD (load8 (fn 0) 16)) (store8 from T-TOP (vals)) (store8 from T-RAN 1) (store8 from T-OPEN (loadv ROOTS R-OPEN))
       (store8 THREAD 0 to) (store8 HEAP 32 (load8 to T-BOTTOM)) (store8 ROOTS R-OPEN (loadv to T-OPEN)) (store8 to T-OPEN 0) (store8 (fn 0) 16 (load8 to T-RECORD))
       (throw v))))
-(def (passed-to to (v val)) val (do (store8 COMING 0 to) (store8 to T-STATE RUNNING) (catch parked v)))
+(rare (passed-to to (v val)) val (do (store8 COMING 0 to) (store8 to T-STATE RUNNING) (catch parked v)))
 ;; The first time somebody goes on in a new one, he does it in a copy of what `entrance` had on its stack, and never comes back from there.
 (def ENTRANCE 128)
 (closed (at-entrance (x val)) val

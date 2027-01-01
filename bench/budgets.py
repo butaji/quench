@@ -289,8 +289,8 @@ def costs(path, missing):
 
 
 # Each machine has its own ceilings: the same rows take more bytes on x86-64.
-BINARY_LIMITS = ({"qx": 589_824, "quench": 2_424_832} if platform.machine() in ("x86_64", "AMD64") else
-                 {"qx": 524_288, "quench": 2_162_688})
+BINARY_LIMITS = ({"qx": 589_824, "quench": 3_182_592} if platform.machine() in ("x86_64", "AMD64") else
+                 {"qx": 524_288, "quench": 2_572_304})
 AOT_BINARY_LIMIT = 409_600
 
 

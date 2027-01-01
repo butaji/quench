@@ -107,6 +107,7 @@
 (def (to-behind g to) (if (remembers? g) (steps-at) to))
 (def (step-on pc then next at f live to (v val))
   (do (if (not (handed then)) (store8 (reg-slot at (row-d pc)) 0 v)) (go-on-with next then at f live to v)))
+(def LOOKS-NOW 16384)   ; added to a LOOK: this round is looked at, whoever spent the rounds
 (def (run-row pc ops op at f live to (last val))
   (let (then (more-items ops))
     (if (>= op FIRST-OWN)
@@ -151,7 +152,7 @@
                    (step-on pc then (behind-call pc n) at f live (if live (to-behind g to) to) (if live (let (v (invoke pc at g n 1)) (if (and (remembers? g) (not (dropped? then))) (result-for g v) v)) (told pc (invoke pc at g n 0) (val 0))))))
       (= op 8) (let (v (operand ops pc at FED-A last)) (if live (int v) (do (store8 at 0 v) -1)))
       (and live (or (< op 8) (= op O-ROUND)))   ; ROUND: O-AGAIN where nobody counts the rounds
-        (if (and (= op 6) (load8 FUEL 0) (round-counted (row-d pc)))
+        (if (and (= op 6) (let (n (load8 FUEL 0)) (if (and (< n -1) (<= (row-d pc) LOOKS-NOW)) (do (store8 FUEL 0 (+ n 1)) 0) (and (!= n 0) (round-counted (row-d pc))))))
           (call (load8 OSR-HOOK 0) f (- (row-d pc) 1) at)
           (if (and (= op 2) (int (if (handed ops) last (reg-of at (row-d pc))))) (go-on-with (+ pc ROW) then at f live to (val 0))
             (go-on-with (if (and (= op O-ROUND) (= then 0)) (looped-to (row-at f (pool-place pc))) (row-at f (pool-place pc))) (if (= op O-ROUND) then 0) at f live to (if (= op O-ROUND) last (val 0)))))
@@ -211,7 +212,7 @@
 ;; Are there no rounds left before the running loop, if it has a LOOK, is looked at? Whoever counts none pays one test.
 (rare (round-counted look)
   (let (n (load8 FUEL 0))
-    (if (> n 0) (do (counted-down n) 0) (= n -1) look (do (store8 FUEL 0 (+ n 1)) 0))))
+    (if (> n 0) (do (counted-down n) 0) look)))
 (rare (counted-down n) (if (= n 1) (throw 0) (store8 FUEL 0 (- n 1))))
 (def (counted) (let (n (load8 FUEL 0)) (if (> n 0) (counted-down n))))
 (def (only-at-run) (if (> (load8 FUEL 0) 0) (do (store8 FUEL 0 1) (throw 0))))

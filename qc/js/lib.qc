@@ -25,7 +25,7 @@
 (def (js-sized (a val) n) val (do (raw-set a (js-length) (int-word n)) a))
 ;; Argument i as a place in 0..n: one below nought counts from the end, one that isn't there is `none`.
 (def (js-pos (x val) n none) (if (= x 0) none (let (k (js-integer x)) (if (< k 0) (max 0 (+ n k)) (min k n)))))
-(def (js-place-in (l val) i n none) (js-pos (lua-pick l i) n none))
+(rare (js-place-in (l val) i n none) (js-pos (lua-pick l i) n none))
 
 (closed (js-object (f val) (self val) (x val)) val
   (if (or (table? x) (function-object? x)) x (js-instance (loadv ROOTS R-OBJECT-PROTO) (val 0))))

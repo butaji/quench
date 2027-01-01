@@ -54,6 +54,7 @@
       (store8 OWN-AT 0 mark)
       code)))
 (closed (sited-rows f loop-row ext)
+  (tell-ends f (load8 OWN-AT 0) -1)
   (let (mark (load8 OWN-AT 0) sets (reads-later f) n (- (fn-count f) 1) rows (fn-rows f) pool (fn-constants f))
     (rec go (i 0)
       (if (< i n)
@@ -78,7 +79,7 @@
 (room OSR-NOW OSR-SIZE)
 (room OSR-FRAME 8)          ; where the closure stands whose loop is compiled now
 (room OSR-KEPT 8)
-(room OSR-LEFT 8)           ; how often that code may still be left before all of it is thrown away
+(room OSR-OF 8)             ; the function that the newest is for
 (def (osr-same? a b) (rec go (i 0) (and (= (load8 (+ a i) 0) (load8 (+ b i) 0)) (or (= i (- OSR-SIZE 8)) (go (+ i 8))))))
 (def (osr-kept) (rec go (k (load8 OSR-KEPT 0)) (if (or (= k 0) (osr-same? (+ k 16) OSR-NOW)) k (go (load8 k 0)))))
 (def (last-kept) (rec go (k (load8 OSR-KEPT 0)) (if (or (= k 0) (= (load8 k 16) (load8 OSR-NOW 0))) k (go (load8 k 0)))))   ; what was made last for this loop
@@ -133,7 +134,7 @@
 ;; version for the number holds all calls that are still to come.
 (def (near-limit) (if (and (load8 WITNESS 0) (= (most-bound) HIGHEST)) 4 2))
 ;; The argument that says when function n comes to its end, or 0.
-(def (ends-by n) (rec go (k 1) (if (= k 7) 0 (ends-with? n k) k (go (+ k 1)))))
+(rare (ends-by n) (rec go (k 1) (if (= k 7) 0 (ends-with? n k) k (go (+ k 1)))))
 ;; The number from which on a call of n with x as argument k is as good as over, if x gets nearer to it from round to round, else 0.
 (def (near-end n k x)
   (let (step (steps-by x) way (if (< step 0) -1 1)) (const (if (= step 0) 0 (- (end-of-steps n k way) (* way (near-limit)))) VAL)))
@@ -214,15 +215,15 @@
 ;; Opening a callee pays per call: one called for every call of its caller is opened up to MOST-FREQUENT rows, a rarer one up to its share.
 ;; One that has code, called in a loop of the caller itself, may have as many rows as the rounds of that loop so far pay for,
 ;; beside all that was walked for the caller already.
-(def (round-rows f) (if (and (load8 OFTEN 0) (load8 LOOPS 0) (not (load8 ENTERED 0)) (compiled? (number-of-fn f))) (/ (- (load8 OFTEN 16) (load8 ROWS-DONE 0)) WALKED-PER-ROW) 0))
+(def (round-rows f) (if (and (load8 OFTEN 0) (load8 LOOPS 0) (not (load8 ENTERED 0)) (compiled? (number-of-fn f)) (not (some-row f 0 loop-row?))) (/ (- (load8 OFTEN 16) (load8 ROWS-DONE 0)) WALKED-PER-ROW) 0))
 (closed (as-often f)
   (let (n (number-of-fn f))
     (if (< n (load8 FIRST-LUA 0)) (most-bound)
       (<= (fn-count f) (round-rows f)) HIGHEST
-      (frequent-rows (load4 (prof n) 4) (max 1 (load8 OFTEN 8))))))
+      (opened-to f))))
 ;; Use the same budget as mix when choosing between opening a call and calling its compiled body.
 (def (calls-lua? f i) (returns-in? (called-by (row-at (fn-rows f) i))))
-(def (opened-to f) (if (not (some-row f 0 calls-lua?)) (leaf-rows (some-row f 0 loop-row?)) (some-row f 0 loop-row?) (round-rows f) (frequent-rows (load4 (prof (number-of-fn f)) 4) (max 1 (load8 OFTEN 8)))))
+(def (opened-to f) (if (not (some-row f 0 calls-lua?)) (leaf-rows (some-row f 0 loop-row?)) (some-row f 0 loop-row?) (round-rows f) (compiled? (number-of-fn f)) MOST-FREQUENT (frequent-rows (load4 (prof (number-of-fn f)) 4) (max 1 (load8 OFTEN 8)))))
 ;; v is the function that stands in CELL.
 (def (runs-one v cell)
   (let (n (number-of (loadv cell 0)))
@@ -234,7 +235,8 @@
     (< what -1) (const (default-blocks what) INT)
     (= what F-ALIAS)
       (if (and (known v) (>= (lo v) (load8 FIRST-LUA 0)))
-        (let (id (alias-of (lo v))) (if (and id (or (goes-live? (lo v)) (and (< (most-bound) HIGHEST) (or (>= (rows) MOST-STANDING) (> (fn-count (fn (lo v))) (opened-to (fn (lo v)))))))) (const id INT) -1))
+        (do (tell-ends (fn (lo v)) (load8 OWN-AT 0) -1)
+            (let (id (alias-of (lo v))) (if (and id (or (goes-live? (lo v)) (and (< (most-bound) HIGHEST) (or (>= (rows) MOST-STANDING) (> (fn-count (fn (lo v))) (opened-to (fn (lo v)))))))) (const id INT) -1)))
         -1)
     (= what F-FITS)
       (if (not (known v)) (const 0 INT)
@@ -401,6 +403,7 @@
       (store8 HEARD 0 0) (store8 LEAVER 0 0)
       (store8 LIVE-FN 0 0)
       (wears-out (+ (prof n) 1) (charge-compilation n before) (some-row (fn n) 0 loop-row?))
+      (store1 (prof n) CALLS-LEFT 0)
       (store8 (fn n) 24 (published n code)))
     (rec go (b BLOCKS end (+ BLOCKS (load8 BLOCKS-SIZE 0)))
       (if (< b end) (do (link b 0) (go (block-behind b) end))))
@@ -467,8 +470,9 @@
     (if (object-word? w) (caught-now n w 0)))   ; left code gives no closure back that nothing reads any more
   (held-now ext (+ OSR-NOW 8))
   (store8 OSR-FRAME 0 (int ext))
-  (let (kept (osr-kept) code (if kept (load8 kept 8) (compiled-osr f (take (+ 16 OSR-SIZE))))) (store8 OSR-FRAME 0 0) code))
+  (let (kept (osr-kept) code (if kept (load8 kept 8) (compiled-osr f (take (+ 24 OSR-SIZE))))) (store8 OSR-FRAME 0 0) code))
 (closed (compiled-osr f kept)   ; that lies before the code, whose pages become read-only
+  (store8 OSR-OF 0 (number-of-fn f))
   (let (before (load8 MIX-VISITS 0) from (do (numbered-room) (copy8 (+ kept 16) OSR-NOW (/ OSR-SIZE 8)) (store8 OSR-SPEC 0 (int (+ kept 16))) (code-open)) mark (load8 OWN-AT 0) m (made))
     (store8 BLOCKS-SIZE 0 0)
     (clear-givens)
@@ -478,25 +482,32 @@
       (store8 EXAMPLES 0 0)
       (numbered-made 0 1)
       (store8 HEARD 0 0) (store8 LEAVER 0 0)
-      (store1 OSR-LEFT 0 (min (miss-limit (charge-compilation (number-of-fn f) before) 1) 8))
-      (store4 OSR-LEFT 4 (number-of-fn f))
+      (store8 kept (+ 16 OSR-SIZE) (min (miss-limit (charge-compilation (number-of-fn f) before) 1) 8))   ; how often it may be left
       (store8 OWN-AT 0 mark)
       (rec go (b BLOCKS end (+ BLOCKS (load8 BLOCKS-SIZE 0)))
         (if (< b end) (do (link b 0) (go (block-behind b) end))))
       (store8 kept 8 code) (store8 kept 0 (load8 OSR-KEPT 0)) (store8 OSR-KEPT 0 kept)
       (if (< (publish from (- (code-close) from)) 0) (wrong "cannot publish machine code"))
       code)))
-(apart (osr-try f loop-row at)
-  (store8 FUEL 0 (- 0 LOOP-FUEL))
-  (let (n (number-of-fn f) p (prof n) looks (load1 p 1) comp (compiled? n))
-    (do (scored! n LOOP-FUEL)
-        ;; Until it has code, the word for its misses counts the looks.
-        (if (and (>= (unspent p) 0)
-                 (if comp 1
-                   (or (not (steps-of f)) (= looks 255) (>= (* looks LOOP-FUEL) (price-of f)))))
-          (osr-now f loop-row at)
-          (let (step (step-of f loop-row))
-            (do (if (and (not comp) (< looks 255)) (store1 p 1 (+ looks 1))) (int (first-step step at f))))))))
+;; A loop within others is made with them, once: its code begins at the head of the outermost one.
+(def (outermost f i) (rec go (k 0) (let (r (row-at (fn-rows f) k)) (if (or (= k i) (and (= (row-op r) O-LOOP) (> (row-place r) i))) k (go (+ k (row-width r)))))))
+;; What the rows that go back to the head of a loop say from now on.
+(def (looks-of f loop-row look)
+  (rec go (i loop-row)
+    (if (< i (row-place (row-at (fn-rows f) loop-row)))
+      (let (r (row-at (fn-rows f) i))
+        (do (if (and (= (row-op r) O-AGAIN) (= (row-place r) loop-row)) (store2 (step-of f i) 2 look))
+            (go (+ i (row-width r))))))))
+;; The rounds of each loop are its function's own work. If a loop within others pays, the next round of the outermost one goes on in code.
+(apart (osr-try f look at)
+  (let (now (>= look LOOKS-NOW) loop-row (& look (- LOOKS-NOW 1)) n (number-of-fn f) p (prof n) looks (load1 p 1) comp (compiled? n) outer (outermost f loop-row))
+    (if now (looks-of f loop-row (+ loop-row 1)) (do (store8 FUEL 0 (- 0 LOOP-FUEL)) (scored! n LOOP-FUEL)))
+    ;; Until it has code, the word for its misses counts the looks.
+    (let (pays (and (>= (unspent p) 0) (or comp (not (steps-of f)) (= looks 255) (>= (* looks LOOP-FUEL) (price-of f)))))
+      (if (and pays (= outer loop-row)) (osr-now f loop-row at)
+        (do (if (and pays (steps-of f)) (looks-of f outer (+ outer (+ 1 LOOKS-NOW)))
+                (and (not comp) (< looks 255)) (store1 p 1 (+ looks 1)))
+            (int (first-step (step-of f loop-row) at f)))))))
 (def (osr-now f loop-row at)
   (let (id (let (old (load8 OSR-FN 0)) (if old old (let (n (function)) (store2 (fn n) FN-ARITY 1) (store8 OSR-FN 0 n) n)))
         code (compile-osr f loop-row at))
@@ -561,7 +572,7 @@
     (finished (text (ahead?)) (load8 (fn 0) 40) app compile-asked gap gap start objects-say)
     (sys 3 (load8 FD 0))
     (if (!= (signed (ahead?)) 0) (wrong "cannot sign program"))))
-(def (usage) (wrong "usage: quench [--no-jit] FILE ARGS.. or quench aot FILE OUT\n"))
+(rare (usage) (wrong "usage: quench [--no-jit] FILE ARGS.. or quench aot FILE OUT\n"))
 (def (lua-file sp at)
   (if (>= at (load8 sp 0)) (usage) (lua-main sp at run-file)))
 (closed (quench args)

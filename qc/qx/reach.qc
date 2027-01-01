@@ -75,12 +75,13 @@
 ;; The apart ones, the last found first: what a run comes to (the compiler, from a function that gets hot) lies before what only the command line asks
 ;; for (making a finished program), so the pages of the first aren't mixed with those of the second.
 (def (visit-apart)
-  (rec go () (let (k (- (load8 SELDOM-COUNT 0) 1)) (if (>= k 0) (do (store8 SELDOM-COUNT 0 k) (visit-now (load2 (+ SELDOM (* 2 k)) 0)) (go))))))
+  (rec go () (let (k (- (load8 SELDOM-COUNT 0) 1) n (load2 (+ SELDOM (* 2 k)) 0)) (if (>= k 0) (do (store8 SELDOM-COUNT 0 k) (store1 (+ SELDOM-SEEN n) 0 4) (visit-now n) (go))))))
 (rare (visit-now n)
   (if (not (or (reached-block n) (= n (load8 OTHER-MAIN 0)))) (let (b (block-end)) (call (load8 MAKE 0) n) (if (fn-code (fn n)) (visit-code n b)))))
 ;; Only the size and relocations survive a build. Restore addresses for reached blocks.
+(def (block-saved f) (+ (load8 (fn 1) 8) (- (>>> (<< (load4 f 44) 32) 32) 1)))   ; behind where the blocks begin, or in the records in front
 (def (saved-block f)
-  (let (src (+ (load8 (fn 1) 8) (- (load4 f 44) 1)) bytes (- (block-behind (- src 16)) src) b (own (+ 16 bytes)))
+  (let (src (block-saved f) bytes (- (block-behind (- src 16)) src) b (own (+ 16 bytes)))
     (copy8 (+ b 16) src (>> bytes 3)) (store8 b 0 (- (fn-code f) (code-entry b))) (store8 b 8 0) b))
 (closed (visit-code n fresh)
     (let (f (fn n)
@@ -114,10 +115,17 @@
         (let (n (seen-number i))
           (if (= (load1 (+ SELDOM-SEEN n) 0) 3) (go (+ i 1) to)
             (do (store2 (+ SEEN-BLOCKS (* 2 i)) 0 (seen-number to)) (store2 (+ SEEN-BLOCKS (* 2 to)) 0 n) (go (+ i 1) (+ to 1)))))))))
-;; What a run of the second one comes to as well gets 2 in place of 1 and is the last of the first one's: so the blocks of either lie in one piece. Functions
-;; with the same code have one block.
-(def (for-both b) (if (= (load8 b 8) 1) (do (store8 b 8 2) (each-need b both-need))))
-(closed (both-need kind to) (do (if (or (= kind TO-VALUE) (= kind TO-FUNCTION)) (for-both (reached-block to))) 0))
+;; A block starts as 1. 2 is added if a run of the second one comes to it: those are the last of the first one's, so the blocks of either lie in one piece.
+;; 4 is added if that is a usual run: such a block lies near even if the first one seldom needs it. Functions with the same code have one block.
+;; 0 is for what the first function asks before it is known which of the two runs: that and nothing behind it is of both.
+(room AS 8)
+(closed (as-well kind to)
+  (if (or (= kind TO-VALUE) (= kind TO-FUNCTION))
+    (let (b (reached-block to) as (load8 AS 0))
+      (if (= as 0) (store8 b 8 3)
+        (and (or (= as 2) (!= (load1 (+ SELDOM-SEEN to) 0) 4)) (not (& (load8 b 8) as))) (do (store8 b 8 (| (load8 b 8) as)) (each-need b as-well)))))
+  0)
+(def (all-as as i end) (do (store8 AS 0 as) (rec go (i i) (if (< i end) (do (as-well TO-FUNCTION (seen-number i)) (go (+ i 1)))))))
 ;; Each group in the order of first use: small ones, larger ones, then those that work on programs. The segment of the apart ones needs no such
 ;; group, the order of its roots tells more.
 (def (each-run f) (rec go (run RUNS any 0) (if (load8 run 40) (go (+ run RUN) (| any (call f run))) any)))
@@ -131,18 +139,20 @@
   (let (far (load8 run 16) near (still-apart run))
     (place-side run far near 1)
     (place-side run far near 2)
+    (place-range far near 0 3 4)
     (store8 run 24 near)
     (or (< far near) (< (load8 run 32) (load8 run 40)))))
 (def (place-far run) (do (place-range (load8 run 16) (load8 run 24) 3 4 0) (place-range (load8 run 32) (load8 run 40) 3 4 0) 0))
 (def (place-code)
   (let (next (load8 (+ RUNS RUN) 0) end (load8 SEEN-COUNT 0))
-    (if (load8 TWO 0) (rec go (i (do (store8 (seen-block 0) 8 2) next)) (if (< i end) (do (for-both (seen-block i)) (go (+ i 1))))))
+    (if (load8 TWO 0)
+      (do (all-as 2 next end) (all-as 4 next (load8 (+ RUNS RUN) 16)) (store8 AS 0 0) (store8 (seen-block 0) 8 3) (each-need (seen-block 0) as-well)))
     (if (each-run place-near) (do (store8 FAR-CODE 0 (other-segment)) (each-run place-far)))))
 (closed (place-range from end group behind mark)
   (rec go (i from group group)
     (if (= group behind) 0 (= i end) (go from (+ group 1))
       (let (n (seen-number i) b (reached-block n) size (block-bytes b) f (fn n))
-        (do (if (or (= group 3) (and (= (load8 b 8) mark) (= group (if (& (load4 f 32) DEFER-FLAGS) 2 (or (> size (<< FIRST-LINES LINE-SHIFT)) (!= (& (fn-notes f) FIRST-NOTES) FIRST-NOTES))))))
+        (do (if (if (= group 3) (< (load8 b 8) 4) (and (if (= mark 1) (= (load8 b 8) 1) (& (load8 b 8) mark)) (= group (if (& (load4 f 32) DEFER-FLAGS) 2 (or (> size (<< FIRST-LINES LINE-SHIFT)) (!= (& (fn-notes f) FIRST-NOTES) FIRST-NOTES))))))
               (let (at (room-in-file size (& (load1 b 19) 15)))
                 (do (store8 b 8 at))))
             (go (+ i 1) group))))))

@@ -9,7 +9,7 @@
 (rare (js-times-float a b) val (if JS (num-val (f* (float a) (float b))) (val 0)))
 (rare (js-mod-other (a val) (b val)) val (if JS (num-val (rest-of (as-float a) (as-float b))) (val 0)))
 (rare (js-mixed op (a val) (b val)) val (let (x (as-fraction a) y (as-fraction b)) (num-val (case op 0 (f+ x y) 1 (f* x y) (f- x y)))))
-(ahead (js-add-other (a val) (b val)) val (if (and (str? a) (str? b)) (str-join a b) (or (str? a) (str? b)) (js-add-str a b) (js-mixed 0 a b)))
+(rare (js-add-other (a val) (b val)) val (if (and (str? a) (str? b)) (str-join a b) (or (str? a) (str? b)) (js-add-str a b) (js-mixed 0 a b)))
 ;; Where nobody can see the form of a and b, one question answers for both: what is no float gives no number (NaN), and so does the result.
 (def (unseen? (a val) (b val)) (if (form-asked OF-FORMLESS a) 1 (form-asked OF-FORMLESS b) (float? a) 0))
 ;; In JavaScript a whole number and the same fraction are one value. So where a fraction is usual the sum is one on all ways, and no way joins that has another form.
@@ -53,7 +53,7 @@
     (arith A-DIV a b)))
 (def (lua-mod (a val) (b val)) val
   (if (and (ints? a b) (> (int-of b) 0))
-    (if (or (not JS) (>= (int-of a) 0)) (int-word (mod-of (int-of a) (int-of b)))
+    (if (or (not JS) (>= (int-of a) 0)) (let (r (mod-of (int-of a) (int-of b))) (if JS (int-word r) (int-val r)))
       (let (r (% (int-of a) (int-of b))) (if (= r 0) (js-mod-other a b) (int-word r))))
     JS (js-mod-other a b)
     (arith A-MOD a b)))
@@ -149,7 +149,7 @@
 (def (lua-index (t val) (k val)) val (index-from t k (pointer 0)))
 (def (index-from (t val) (k val) pc) val
   (if (not (table? t))
-    (if (and JS (str? t) (= k (js-length))) (int-word (str-len t))
+    (if (and JS (not (int? k)) (str? t) (= k (js-length))) (int-word (str-len t))
       (let (one (if (!= t 0) (facts-say F-STR-METHOD k t) -1)) (if (!= one -1) (val one) (beyond-index t k))))
     (let (known (facts-say F-PLACE k t))
       (if (!= known -1) (index-known t k known)

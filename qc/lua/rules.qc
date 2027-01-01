@@ -167,7 +167,13 @@
         ;; Link a site only once, even when its callee changes. Zero means unlinked, one ends the list.
         (if (not (load4 p 24)) (do (store4 p 24 (+ (load8 SOON-NOTED 0) 1)) (store8 SOON-NOTED 0 (+ (- p SOON) 1)))))))
 ;; In JavaScript every call counts only the first, so it can wait for the caller of the caller.
-(def (takes-over? op (f val)) (and (or JS (& (- op lua-one-0) 1)) (remembers? op) (= (kind-of f) K-FN) (or (walks? (fn (number-of f))) (only-counted? f))))
+(def (takes-over? op (f val))
+  (and (or JS (& (- op lua-one-0) 1)) (remembers? op) (= (kind-of f) K-FN)
+       (let (n (number-of f) body (fn n))
+         (or (walks? body)
+             (and (load8 COUNTS 0) (>= n (load8 FIRST-LUA 0))
+                  (let (p (prof n) left (uncounted-of p))
+                    (if (> left 1) (do (store1 p CALLS-LEFT (- left 1)) 1) (only-counted? f))))))))
 (late (taken-over at (f val) (a val) (b val) (c val) (d val) (e val) (g val))
   (let (body (fn (number-of f)))
     (do (top-moves (frame-end (frame-begun at f a b c d e g) body)) (first-step (steps-of body) at body))))
@@ -530,6 +536,8 @@
     (let (n (int48 b) bytes (+ 16 (<< n 3)) l (allocate K-ARRAY 2 bytes bytes))
       (store8 l 8 n)
       (rec go (i 1) (if (<= i n) (do (store8 (+ (int l) (<< i 3)) 8 v) (go (+ i 1)))))
+      (if (facts-say F-WALKS (val 0) (val 0))
+        (let (f (load8 FUEL 0)) (if (< f -2) (store8 FUEL 0 (min -2 (+ f n))))))
       (list-set t l) (val 0))
     (first-filling b t (int-word 1))))
 (def (first-filling (b val) (t val) (a val)) val

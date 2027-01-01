@@ -919,7 +919,7 @@
 ;; to a program's rows or image. Each event contains five unsigned words.
 (room COST-FD 8)
 (room WITH-BLOCKS 8)   ; --blocks appends instruction bytes (5) and QC names (10)
-(def (command? p s)
+(rare (command? p s)
   (rec go (i 0)
     (let (c (load1 (+ p i) 0))
       (if (= i (load8 s 0)) (= c 0) (and (= c (load1 (+ s i) 8)) (go (+ i 1)))))))
