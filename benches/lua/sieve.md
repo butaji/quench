@@ -50,3 +50,15 @@ The x86 printer now uses `inc` for QC integer addition by literal 1 when the des
 
 Against the same post-merge baseline, the 5,000-entry AOT image shrank from 50,288 to 46,320 bytes. Nine `1 3000` runs printed `Sieve ok 1`; median process time moved from 11.275 ms to 10.926 ms. The full test suite passed in all three modes. Across the 14 AWFY AOT images, summed size fell by 384 bytes. `permute` grew by 4,096 bytes while Sieve shrank by 3,968 bytes; `quench` stayed at 2,031,616 bytes and `quench-js` at 2,039,808 bytes. The x86 qx image fell from 589,824 to 585,728 bytes. Keep the scoped increment because it shortens the loop body and the aggregate image size did not regress.
 These figures are from the earlier x86 printer probe at `1222e2fd3f`; the Lua 5.5.1 table above is a later measurement and supersedes its whole-workload timings.
+
+## Upper-bound regression
+
+On Linux x86-64, I compared the upper-step fix with a private no-threshold control that changed only the boundary arm back to `-1`. All runs used the same AWFY Sieve work (`1` outer, `3000` inner iterations of the 5,000-entry sieve), and every executable printed `Sieve ok 1`.
+
+| Build | Median, ms | Range, ms | Samples |
+| --- | ---: | ---: | ---: |
+| Upper-step fix, AOT | 12.325 | 11.956–13.387 | 15 |
+| No-threshold control, AOT | 12.538 | 11.867–13.939 | 15 |
+| AWFY C++ `-O3` | 14.425 | 13.758–17.147 | 15 |
+
+The fixed and no-threshold AOT images are byte-identical at 48,704 B. Their QX block traces both contain 20 printed blocks, 10,494 text bytes, 10,760 block bytes, and 302 relocations. The threshold boundary fix therefore preserves the Sieve AOT result; the measured change belongs to other counter-bound cases.

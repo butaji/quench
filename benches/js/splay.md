@@ -54,3 +54,36 @@ The [tree probe](../../benches/primitives/tree.js) covers inserts and searches w
 ## Linux baseline
 
 At `845d5c54cb`, `python3 bench/v8v7.py /tmp/v8v7 splay` passed no-JIT, default, and AOT checks against Node. Single-run times were 164.72, 165.69, and 83.92 ms. AOT build time was 0.425 s. Check the Splay projection budget separately before claiming a budget pass.
+
+## Fresh shared-binary comparison
+
+At merge `be49357adb`, one shared `target/quench` passed Splay output checks
+against Node in no-JIT, default, and AOT. Three fresh samples compared it with
+Node 26.15.1, Bun 1.5.0, QuickJS 2026-06-04, native dynamic and static C++,
+and Bun AOT. The native programs were rebuilt from `benches/native/splay.cpp`
+using `benches/native/build-splay` with `-O3 -ffp-contract=off -std=c++17
+-Wall -Wextra -Werror -DSPLAY_POOL=1`; the static build also used `-static`.
+Both printed `Splay 1` for input `1`.
+The command and raw reference diagnostics are in
+[`splay-be49357adb.log`](../numbers/diagnostics/splay-be49357adb.log).
+
+The Quench AOT image was 120,000 B. Median Splay runtime was 62.89 ms in
+no-JIT, 71.83 ms in default, and 19.87 ms in AOT. The AOT runtime missed the
+half-runtime bound against dynamic C++, static C++, and Bun AOT. AOT startup
+was 0.231 ms and passed those references; RSS was 27,648 KiB and slightly
+missed both C++ bounds while passing Bun AOT. The JS no-JIT runtime passed
+Node and QuickJS runtime bounds, and narrowly missed Bun's; its 55,572 KiB
+RSS missed each of those three bounds. Default runtime missed both Node and
+Bun bounds. These are three-sample diagnostics from this host, not a revised
+gate. They ran after other local runtime probes, so scheduler noise remains a
+possible influence.
+
+The focused AOT rerun used 15 samples against the static pooled C++ binary and
+Bun AOT. It reported 0.175 ms startup, 20.47 ms full run, and 27,648 KiB RSS.
+Startup passed both reference bounds. Runtime missed the C++ bound of 10.00 ms
+and Bun AOT bound of 18.59 ms. RSS missed the C++ bound by 651 KiB and passed
+Bun AOT. All runs passed output verification. The exact output is in
+[`splay-be49357adb-aot15.log`](../numbers/diagnostics/splay-be49357adb-aot15.log).
+This focused pass ran without another local benchmark process. The three-run
+all-mode comparison remains provisional because it followed separate local
+runtime probes.

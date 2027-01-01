@@ -6,13 +6,28 @@ import csv
 import re
 from pathlib import Path
 import sys
+from goals import performance_shares
 
 MODES = ("no-jit", "default", "aot")
 METRICS = ("startup", "runtime", "rss")
 FIELDS = {
-    "startup": ("start", 0.75),
-    "runtime": ("run", 0.5),
-    "rss": ("rss", None),
+    "startup": "start",
+    "runtime": "run",
+    "rss": "rss",
+}
+# These are the references the Linux gates compare against. Keep the mode
+# distinction explicit: Node with --jitless is a separate no-JIT reference.
+EXPECTED = {
+    "lua": {
+        "no-jit": {"lua-5.5", "luajit-no-jit"},
+        "default": {"luajit"},
+        "aot": {"c++"},
+    },
+    "js": {
+        "no-jit": {"node-no-jit", "quickjs", "bun-no-jit"},
+        "default": {"node", "bun"},
+        "aot": {"native-c", "bun-aot"},
+    },
 }
 MEASURE = re.compile(
     r"^(?P<label>\S+) ref(?P<index>\d+) (?P<command>.*?) "
@@ -22,8 +37,14 @@ MEASURE = re.compile(
 )
 def engine(command):
     command = command.lower()
-    for pattern, name in ((r"(?:^|[/\\])[^/\\\s]+-dynamic(?:$|\s)", "native-c-dynamic"),
-                         (r"(?:^|[/\\])[^/\\\s]+-static(?:$|\s)", "native-c-static"),
+    if "node" in command and "--jitless" in command:
+        return "node-no-jit"
+    if "bun" in command and "bun_jsc_usejit=0" in command:
+        return "bun-no-jit"
+    if "luajit" in command and "-joff" in command:
+        return "luajit-no-jit"
+    for pattern, name in ((r"(?:^|[/\\])[^/\\\s]+-dynamic(?:-[^/\\\s]+)?(?:$|\s)", "native-c-dynamic"),
+                         (r"(?:^|[/\\])[^/\\\s]+-static(?:-[^/\\\s]+)?(?:$|\s)", "native-c-static"),
                          ("quickjs", "quickjs"), ("/qjs", "quickjs"),
                          ("luajit", "luajit"), ("lua-5.5", "lua-5.5"),
                          ("/src/lua", "lua-5.5"), ("bun-aot", "bun-aot"),
@@ -32,6 +53,12 @@ def engine(command):
         if re.search(pattern, command):
             return name
     return "unknown"
+
+
+def has_reference(expected, labels):
+    if expected in ("native-c", "c++"):
+        return bool(labels & {"native-c-dynamic", "native-c-static", "c++"})
+    return expected in labels
 
 
 def failed_engines(path, workload, mode):
@@ -44,7 +71,7 @@ def failed_engines(path, workload, mode):
 
 
 def rows_from_log(path, suite, workload, mode, baseline, js=False,
-                  missing_refs=(), native_missing=False):
+                  missing_refs=()):
     lines = path.read_text(errors="replace").splitlines()
     refs = []
     for number, line in enumerate(lines, 1):
@@ -56,22 +83,18 @@ def rows_from_log(path, suite, workload, mode, baseline, js=False,
         if match["label"] == expected:
             refs.append((number, line, match))
     if not refs:
-        if js and mode == "aot":
-            missing = "native C/C++"
-            if missing_refs:
-                missing += "," + ",".join(name for name, _ in missing_refs)
-            source = f"{path.name};missing_ref={missing};failure-lines=" + ",".join(
-                str(number) for _, number in missing_refs)
-            return [(suite, workload, mode, metric, "", "", "", "ratio",
-                     baseline, "missing", source) for metric in METRICS]
-        return []
+        missing = sorted(item for item in EXPECTED[suite][mode] if not has_reference(item, set()))
+        missing.extend(name for name, _ in missing_refs)
+        source = f"{path.name};missing_ref=" + ",".join(dict.fromkeys(missing or ["all references"]))
+        source += ";failure-lines=" + ",".join(str(number) for _, number in missing_refs)
+        return [(suite, workload, mode, metric, "", "", "", "ratio",
+                 baseline, "missing", source) for metric in METRICS]
 
-    rss_share = 0.25 if suite == "js" and mode != "aot" else 0.75
+    shares = performance_shares(suite, mode)
     out = []
     for metric in METRICS:
-        field, share = FIELDS[metric]
-        if metric == "rss":
-            share = rss_share
+        field = FIELDS[metric]
+        share = shares[metric]
         candidates = []
         for number, line, match in refs:
             actual = float(match[field])
@@ -85,35 +108,47 @@ def rows_from_log(path, suite, workload, mode, baseline, js=False,
         limiting_engine = engine(limiting_ref[2]["command"])
         source = (f"{path.name}:{number};ref-lines={ref_numbers};"
                   f"limiter={limiting_engine};reference={ref_actual:g}")
+        present = {engine(row[2]["command"]) for row in refs}
+        missing_labels = {item for item in EXPECTED[suite][mode] if not has_reference(item, present)}
+        missing_labels.update(name for name, _ in missing_refs)
         if missing_refs:
             failure_file = path.name.replace("-valid-refs.log", ".log")
-            source += ";missing_ref=" + ",".join(
-                f"{name}@{failure_file}:{missing_line}" for name, missing_line in missing_refs)
-        if native_missing:
-            source += ";missing_ref=native C/C++"
+            locations = {name: f"{name}@{failure_file}:{missing_line}" for name, missing_line in missing_refs}
+            source += ";missing_ref=" + ",".join(locations.get(name, name) for name in sorted(missing_labels))
+        elif missing_labels:
+            source += ";missing_ref=" + ",".join(sorted(missing_labels))
         out.append((suite, workload, mode, metric, ratio, 1, limit_ratio,
                     "ratio", baseline, "measured", source))
     return out
 
 
-def validate_js_aot_override(path, workload, refs):
+def validate_js_aot_override(path, workload, refs, strict_refs=True):
     lines = path.read_text(errors="replace").splitlines()
     if not any(line.startswith(f"{workload} aot ok ") for line in lines):
         raise ValueError(f"{path}: missing successful {workload} AOT verification")
-    if any("verification failed" in line or "status 256" in line for line in lines):
+    failed_aot = [line for line in lines if line.startswith(f"{workload} aot ") and
+                  ("verification failed" in line or "status 256" in line)]
+    if strict_refs and failed_aot:
         raise ValueError(f"{path}: contains a failed reference or candidate check")
     if not any("bun-aot" in line and "compile" in line for line in lines):
         raise ValueError(f"{path}: missing successful Bun AOT compile record")
     labels = {engine(match["command"]) for _, _, match in refs}
-    native = labels & {"native-c-dynamic", "native-c-static", "c++"}
-    if not native:
-        raise ValueError(f"{path}: missing a recognized native C/C++ reference")
-    if "bun-aot" not in labels:
-        raise ValueError(f"{path}: missing Bun AOT reference")
+    missing = {item for item in EXPECTED["js"]["aot"] if not has_reference(item, labels)}
+    if strict_refs and missing:
+        raise ValueError(f"{path}: missing references: {', '.join(sorted(missing))}")
     candidates = {(match["start"], match["run"], match["rss"])
                   for _, _, match in refs}
-    if len(candidates) != 1:
+    if len(candidates) > 1 or (strict_refs and len(candidates) != 1):
         raise ValueError(f"{path}: reference rows contain mismatched candidate measurements")
+
+
+def js_aot_refs(path, workload):
+    refs = []
+    for number, line in enumerate(path.read_text(errors="replace").splitlines(), 1):
+        match = MEASURE.match(line)
+        if match and match["label"] == workload + "-js-aot":
+            refs.append((number, line, match))
+    return refs
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -172,8 +207,9 @@ def main():
             rows.extend(rows_from_log(override, "js", workload, "aot",
                                       args.js_aot_baseline or js_baseline, js=True))
         else:
+            validate_js_aot_override(path, workload, js_aot_refs(path, workload), strict_refs=False)
             rows.extend(rows_from_log(path, "js", workload, "aot", js_baseline,
-                                      js=True, missing_refs=failures["aot"], native_missing=True))
+                                      js=True, missing_refs=failures["aot"]))
 
     missing_overrides = set(aot_overrides) - seen_js_workloads
     if missing_overrides:

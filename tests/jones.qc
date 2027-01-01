@@ -261,6 +261,11 @@
                 (= (upper-step x x (+ x 1)) (+ x 1))
                 (= (upper-step z x (+ x 2)) (+ x 2))
                 (= (upper-step 1 2 3) 3)) "counter widening\n"))
+  (let (start (load8 THRESHOLDS 0) end (load8 THRESHOLDS 8) p (own 8)
+        z (- 0 HALF) old INDEX-LINE high (+ old 1) candidate (+ old 2))
+    (store8 p 0 candidate) (store8 THRESHOLDS 0 p) (store8 THRESHOLDS 8 (+ p 8))
+    (check (= (next-bound (upper-step z old high) (+ old 100)) candidate) "counter threshold\n")
+    (store8 THRESHOLDS 0 start) (store8 THRESHOLDS 8 end))
   ;; A dead arm may name an implementation this projection never loads.
   (check (= (if (and 0 (absent)) (absent) (or 1 (absent)) 7 (absent)) 7) "constant arm\n")
   (let (p (fn plus-offset) a (mix p 7))

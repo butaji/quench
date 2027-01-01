@@ -35,12 +35,11 @@ PROFILES = {
     "pair-lists": {"confidence": 0.50, "effort": 3, "proxy": 0.45, "metrics": {"runtime", "rss"}},
     "ball-step": {"confidence": 0.50, "effort": 3, "proxy": 0.45, "metrics": {"runtime", "rss"}},
     "tree-splay": {"confidence": 0.50, "effort": 3, "proxy": 0.45, "metrics": {"runtime", "rss"}},
+    "heap-ring": {"confidence": 0.30, "effort": 4, "proxy": 0.25, "metrics": {"rss"}},
 }
 SYSTEM_PROBES = [
     {"name": "startup and entry", "category": "missing probe", "workloads": "all", "metrics": {"startup"},
      "confidence": 0.35, "effort": 3, "proxy": 0.35},
-    {"name": "heap retention and collection", "category": "missing probe", "workloads": "all", "metrics": {"rss"},
-     "confidence": 0.30, "effort": 4, "proxy": 0.25},
 ]
 
 
@@ -49,6 +48,14 @@ def cost_gap(actual, limit):
     if actual <= 0 or limit <= 0:
         raise ValueError("cost ratios and limits must be positive")
     return max(0.0, 1.0 - limit / actual)
+
+
+def gate_status(row):
+    if row["status"].lower() == "missing" or not row["actual"] or not row["limit"]:
+        return "unavailable"
+    measured = "miss" if float(row["actual"]) > float(row["limit"]) else "pass"
+    partial = "missing_ref=" in row["source"].lower() or "partial_ref=" in row["source"].lower()
+    return ("partial-" + measured) if partial else measured
 
 
 def slug(label):
@@ -215,25 +222,13 @@ def render(gate_rows, evidence):
     base_historical = historical_probe()
 
     mode_counts = Counter()
+    workload_modes = defaultdict(dict)
     for row in gate_rows:
+        workload_modes[(row["suite"], row["workload"], row["mode"])][row["metric"].lower()] = row
         key = (row["suite"], row["mode"], row["metric"])
-        if row["status"].lower() == "missing":
-            mode_counts[(*key, "unavailable")] += 1
-            continue
-        status = "measured"
-        try:
-            if float(row["actual"]) > float(row["limit"]):
-                status = "miss"
-            else:
-                status = "pass"
-        except (ValueError, TypeError):
-            continue
-        partial = "missing_ref=" in row["source"].lower() or "partial_ref=" in row["source"].lower()
-        if partial:
-            partial_status = "partial-miss" if status == "miss" else "partial-pass-not-credited"
-            mode_counts[(*key, partial_status)] += 1
-        else:
-            mode_counts[(*key, status)] += 1
+        status = gate_status(row)
+        status = {"partial-pass": "partial-pass-not-credited"}.get(status, status)
+        mode_counts[(*key, status)] += 1
 
     lines = [
         "# RICE queue for algorithm work", "",
@@ -274,6 +269,24 @@ def render(gate_rows, evidence):
         partial_pass = mode_counts[(suite, mode, metric, "partial-pass-not-credited")]
         unavailable = mode_counts[(suite, mode, metric, "unavailable")]
         lines.append(f"| {suite} | {mode} | {metric} | {passed} | {missed} | {partial} | {partial_pass} | {unavailable} |")
+
+    full_counts = Counter()
+    for (suite, _, mode), metrics in workload_modes.items():
+        rows = [metrics.get(metric) for metric in ("startup", "runtime", "rss")]
+        statuses = [gate_status(row) if row is not None else "unavailable" for row in rows]
+        if "unavailable" in statuses:
+            full_counts[(suite, mode, "unavailable")] += 1
+        elif any(status.startswith("partial-") for status in statuses):
+            full_counts[(suite, mode, "partial")] += 1
+        elif "miss" in statuses:
+            full_counts[(suite, mode, "fail")] += 1
+        else:
+            full_counts[(suite, mode, "pass")] += 1
+    lines += ["", "### Full workload mode checks", "", "A pass requires startup, runtime, and RSS to pass against complete reference sets.", "",
+              "| Suite | Mode | Complete pass | Complete fail | Partial reference | Unavailable |", "| --- | --- | ---: | ---: | ---: | ---: |"]
+    for suite, mode in sorted({(suite, mode) for suite, mode, _ in full_counts}):
+        lines.append(f"| {suite} | {mode} | " + " | ".join(
+            str(full_counts[(suite, mode, status)]) for status in ("pass", "fail", "partial", "unavailable")) + " |")
 
     leaders = scored[:3]
     lines += ["", "## Leader evidence and next experiments", ""]

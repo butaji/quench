@@ -159,6 +159,8 @@ printf '(def JS 0) (def HEARS 0) (own "print/%s-live.qc") (use "../tests/jones.q
 build ../target/jones.qc target/jones
 printf '(def JS 1) (def HEARS 0) (own "print/%s-live.qc") (use "js/syntax.qc") (use "../tests/jones.qc") (use "js/lib.qc")\n' "$host" >target/jones-js.qc
 build ../target/jones-js.qc target/jones-js
+target/jones-js tests/args.js budget >target/args-js.bodies
+test -s target/args-js.bodies
 printf '(use "print/%s-live.qc") (use "../tests/check-proofs.qc")\n' "$host" >target/check-proofs.qc
 build ../target/check-proofs.qc target/check-proofs
 target/check-proofs ../tests/proofs.qc
@@ -219,6 +221,19 @@ while IFS= read -r text; do
 done < tests/refused.txt
 check_output "JS arguments (aot)" "2 one" target/args-js one
 check_output "JS arguments (aot, changed)" "3 two" target/args-js two three
+cp tests/args.js target/args.mjs
+cp tests/args.js target/args.cjs
+check_output "JS .mjs" "2 one" target/quench --no-jit target/args.mjs one
+check_output "JS .cjs" "2 two" target/quench target/args.cjs two
+target/quench aot target/args.mjs target/args-image.lua
+check_output "JS AOT with misleading output suffix" "2 one" target/args-image.lua one
+target/qx target/args.cjs target/args-qx.lua
+check_output "qx dispatches .cjs AOT" "2 one" target/args-qx.lua one
+target/qx tests/args.js target/args-from-qx.lua
+check_output "qx dispatches .js AOT" "2 two" target/args-from-qx.lua two
+check_output "JS --costs" "2 one" target/quench --costs target/dispatch-js.trace tests/args.js one
+check_output "JS --blocks" "2 one" target/quench --blocks target/dispatch-js.blocks tests/args.js one
+check_output "Lua --costs" "$(printf 'Lua fallback\ttests/basic.js')" target/quench --costs target/dispatch-lua.trace tests/lua-fallback.txt tests/basic.js
 echo "Basic JavaScript passed in all 3 modes"
 ) & jobs="$jobs $!"
 (
@@ -285,7 +300,8 @@ check_output "goes round" "0
 1
 1
 1" target/goes-round
-# Thousands of calls that go on in replaced code must not have the newest made again: this took 2.2 seconds, and takes 0.01.
+# K-VALS observation sees a cell at entry, but recursion can overwrite it before the caller reads it.
+# Keep the sum load live after each nested call, even when it held an integer at entry.
 echo 'local sum, calls = 0, 0
 local function f(a, b) calls = calls + 1 if calls > 12000 then return 1 end local x = f(a, b - 1) sum = (sum + (tonumber(x) or 1)) % 100003 return a end
 for r = 1, 10 do calls = 0 f(4, 2.5) end print(sum)' >target/deep.lua

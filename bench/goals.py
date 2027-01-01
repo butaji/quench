@@ -43,17 +43,25 @@ class Gap:
         return f"{self.metric}={self.actual:.12g} limit={self.limit:.12g} remove={self.excess:.12g}"
 
 
+def performance_shares(suite, mode):
+    """Return the startup, runtime and RSS gate shares for this suite/mode."""
+    rss = 0.25 if suite == "js" and mode != "aot" else 0.75
+    return {"startup": 0.75, "runtime": 0.5, "rss": rss}
+
+
 def performance(suite, mode, measured, reference):
     if len(measured) != 3 or len(reference) != 3:
         raise ValueError("incomplete measurements")
-    rss = 0.25 if suite == "js" and mode != "aot" else 0.75
+    shares = performance_shares(suite, mode)
     # Convert ms and KiB to ns and bytes. Keep half-ns medians exact.
     def units(value, scale):
         return round(2 * scale * value) / 2
 
     return [Gap(metric, units(actual, scale), share * units(rival, scale))
             for (metric, scale, share), actual, rival in zip(
-                (("start-ns", 10**6, 0.75), ("run-ns", 10**6, 0.5), ("rss-bytes", 1024, rss)),
+                (("start-ns", 10**6, shares["startup"]),
+                 ("run-ns", 10**6, shares["runtime"]),
+                 ("rss-bytes", 1024, shares["rss"])),
                 measured, reference)]
 
 

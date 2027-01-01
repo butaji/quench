@@ -16,11 +16,10 @@ import subprocess
 import sys
 
 from budgets import ceiling, native_cost
+from callgrind import run_callgrind
 from goals import Gap
 
 OPS = Path(__file__).resolve().parents[1] / "benches/primitives/ops.lua"
-VALGRIND = ("valgrind --tool=callgrind --callgrind-out-file=/dev/null --smc-check=all "
-            "--main-stacksize=200000000").split()
 ROUNDS = {"no-jit": 4000, "default": 200000}
 #    operation: need and spent without machine code, need and spent by default
 BUDGET = {
@@ -64,12 +63,7 @@ BUDGET = {
 
 def instructions(command):
     """What it takes, and what it prints."""
-    # Code that calls nothing may write further below the stack pointer than valgrind lets the stack grow by itself.
-    # Only a fresh page shows that, so another start of the stack counts the same program.
-    for start in range(0, 4096, 512):
-        result = subprocess.run([*VALGRIND, *command], env={**os.environ, "START": "x" * start}, capture_output=True, text=True, timeout=50)
-        if "stack overflow" not in result.stderr:
-            break
+    result = run_callgrind(command, "/dev/null")
     found = re.search(r"Collected : (\d+)", result.stderr)
     if result.returncode or not found:
         raise RuntimeError(f"{' '.join(map(str, command))}: {result.stderr[-300:]}")
