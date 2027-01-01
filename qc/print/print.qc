@@ -129,6 +129,7 @@
         (case op 2 (and (called-from (+ i 1)) (called-from (+ p 1))) 3 (called-from (+ p 1)) 5 (or (& (opener i) CALLS) (called-from (+ i 1))) 6 (!= p open) 7 (or (>= p end) (called-from (+ p 1)))
           (or (u< (- op 8) 3) (= op 12) (= op 14) (= op 15) (>= op FIRST-OWN) (called-from (+ i 1)))))
       (find-calls (- i 1) open end))))
+(def (repeats-in? i end) (and (< i end) (or (= (its-op i) 5) (repeats-in? (+ i 1) end))))
 ;; A detached function cannot refer back to its source record or instructions.
 (closed (shape n source)
   (store1 (row-info n) 4 0) (store8 FIRST-CALL 0 n) (find-cold (- n 1))
@@ -144,12 +145,12 @@
           (writes op) (store1 (reg-at (row-d r)) 20 1))
         (if (or (= op 2) (= op 5)) (let (p (row-place r)) (push-shape open)
                 (if (= op 2) (store2 (row-info i) 6 0))
-                ;; Keep the shorter path straight past a group of stores, unless calls decide the layout.
+                ;; Keep the shorter path straight past a group of stores, unless calls decide the layout or a loop is among them.
                 (store4 (row-info i) 0
                   (if (= op 5) 0
                     (let (a (cold-from (+ i 1)) x (& a 3) y (& (cold-from (+ p 1)) 3))
                       (| (if (> x y) COLD-FIRST (> y x) COLD-SECOND
-                           (and (= x 0) (>= open 0) (& a 16) (> (- p i) (- (closed-by i) p))) COLD-FIRST 0)
+                           (and (= x 0) (>= open 0) (& a 16) (> (- p i) (- (closed-by i) p)) (not (repeats-in? i p))) COLD-FIRST 0)
                          (if (& (| x y) 2) RARE-ONE 0)))))
                 (go (+ i 1) i))
           (= op 4)
