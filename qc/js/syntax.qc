@@ -422,7 +422,6 @@
 (def (js-number (x val)) val
   (let (n (as-number x))
     (if n n (= x TRUE) (int-word 1) (or (= x FALSE) (and (str? x) (all-white? x))) (int-word 0) (num-val (num F-NAN)))))
-(rare (js-float (x val)) num (to-num (js-number x)))
 (rare (js-integer-other (x val))
   (let (n (js-number x)) (if (int? n) (int-of n)
     (let (a (num-of n)) (if (odd-num a) 0 (trunc (rest-of a 4294967296.0)))))))
