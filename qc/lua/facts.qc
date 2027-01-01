@@ -682,8 +682,8 @@
   (let (n (load8 COMPACT-COUNT 0) b (word-block K-VALS (* 2 (+ n 1))))
     (do (rec go (i 1) (if (<= i n) (let (l (load8 (nth COMPACT-LAYOUTS i) 0) to (+ (int b) (<< i 4))) (do (store8 to 0 l) (store8 to 8 (load8 l 80)) (go (+ i 1))))))
         (store8 ROOTS R-COMPACTS b) (if (load8 METHOD-NAMES 0) (store8 ROOTS R-METHODS (word-block K-VALS (* (load8 METHOD-NAMES 0) (+ n 1))))) 0)))
-;; METHODS. Tables of several kinds are asked for a name that none of them has itself, and behind each stands something that is there from the start:
-;; then the number of the layout leads to it with one look. First the names that this is asked for, how many and which.
+;; METHODS. Tables of several kinds are asked for a name that none of them has itself, and behind each stands something that is there from the start, or
+;; nothing ever, which is nil: then the number of the layout leads to it with one look. First the names that this is asked for, how many and which.
 (def MOST-METHODS 64)
 (room METHOD-NAMES (* 8 (+ MOST-METHODS 1)))
 (def (method-row k) (rec go (i (load8 METHOD-NAMES 0)) (if (or (= i 0) (= (load8 (nth METHOD-NAMES i) 0) k)) (- i 1) (go (- i 1)))))
@@ -719,11 +719,11 @@
         (rec go (i 0)
           (if (= i (many-in s)) (do (store8 BEHELD 0 k) (behind-pair s k) (int (method-at row 0)))
             (let (m (being-at s i) n (if (from-before? m) 0 (load2 (layout-in m) 110)))
-              (if (and n (load8 (method-at row n) 0)) (go (+ i 1)) -1))))))))
+              (if (and n (or (load8 (method-at row n) 0) (= (method-fact m k) NIL))) (go (+ i 1)) -1))))))))
 (def (beheld s v)
   (let (x (own-fact))
     (do (each-of s behind-joined (int x)) (as-known x v))))
-(def (behind-joined m x) (let (s (method-fact m (load8 BEHELD 0))) (join! x (where-now s) (where-now s) s)))
+(def (behind-joined m x) (let (s (method-fact m (load8 BEHELD 0)) at (if (= s NIL) 0 (where-now s))) (join! x at at s)))
 ;; The objects have moved to their last places.
 (def (metatables-now) (do (each-site metatable-now) (each-site methods-now)))
 (def (metatable-now m l) (if (> (load8 l 80) 0) (store8 l 80 (to-now (load8 l 80)))))
@@ -1586,7 +1586,7 @@
     (= what F-ROUND) (if (load8 PROVING 0) base (const (if (and (known v) (< (lo v) 0)) (aot-blocks (lo v)) (and (known v) (= (load1 (+ ROUNDS (lo v)) 0) PROVED))) INT))
     (= what F-BEHIND)
       (if (and (known v) (u< (lo v) 3))
-        (let (k (lo v) w (load8 BEHIND-ONE (<< k 3))) (if (= k 0) (const w INT) (settled w INT)))
+        (let (k (lo v) w (load8 BEHIND-ONE (<< k 3))) (if (= k 0) (const w INT) (= w NIL) (const 0 INT) (settled w INT)))
         (const (methods-behind (seen-what base) (key-in v)) INT))
     (= what F-BEHELD) (beheld (seen-what base) v)
     (or (= what F-USUAL) (= what F-TURN) (= what F-ALL-KINDS) (= what F-OUTSIDE) (= what F-NO-NEWINDEX)) (const 0 INT)
@@ -1696,12 +1696,14 @@
   (if (or (not (load8 OBJECTS 0)) (<= k ANY-KEY)) -1
     (rec go (i 0 all -1)
       (if (= i (many-in s)) all
-        (let (x (stands-behind (being-at s i) k 0)) (if (or (= x -1) (and (!= all -1) (!= all x))) -1 (go (+ i 1) x)))))))
+        (let (x (stands-behind (being-at s i) k 0)) (if (or (= x -1) (= x NIL) (and (!= all -1) (!= all x))) -1 (go (+ i 1) x)))))))
 (closed (stands-behind m k depth)
   (let (index (int (loadv ROOTS R-INDEX)) o (if JS m (settled-with? m index) (being-in (fact-of-both m index)) 0))
     (if (or (> depth 8) (= (where-now o) -1) (not (table-being o))) -1
       (settled-with? o k) (let (s (being-in (fact-of-both o k))) (if (= (where-now s) -1) -1 s))
-      (and (lacks? o k) (settled-with? o META)) (stands-behind (being-in (fact-of-both o META)) k (+ depth 1)) -1)))
+      (not (lacks? o k)) -1
+      (settled-with? o META) (stands-behind (being-in (fact-of-both o META)) k (+ depth 1))
+      (lacks? o META) NIL -1)))
 ;; Object m is there from the start with something under k, and never gets anything else there but the same.
 (def (settled-with? m k)
   (and (!= (where-now m) -1) (not (lost? m)) (not (some? (fact-of-both m ANY-KEY)))
