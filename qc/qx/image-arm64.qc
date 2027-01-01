@@ -126,3 +126,49 @@
                     (copy8 (+ dest 8) (+ f 40) (- 3 (<< wide 1)))
                     (if has-w (store8 (+ dest base-sz) 0 cw))
                     (go (+ n 1) p (+ dest base-sz (<< has-w 3)))))))))))))
+;; The file: header, entry, code, and the writable pages with what the start takes from them. How a system names these parts and is asked for memory it says
+;; itself: CODE-LIES, file-begun and the words of its calls. Every other address is found by distance from the code.
+(def (distance word r off) (| word r (<< (& off 3) 29) (<< (& (>> off 2) 0x7ffff) 5)))
+(closed (image name rooms main gap after state end)
+  (store8 CODE-SIZE 0 0)
+  (place-code)
+  ;; Only the writable segment needs a page boundary.
+  (let (at (table) entry 1024 header CODE-LIES last (+ header (load8 CODE-SIZE 0)) data (pages last)
+        rules (load8 RULES 0) open (and (not rules) (opens?)) memory (behind-table)
+        source (if rules (packed gap after state end) memory)
+        entries (own 0) used (image-table entries open after) table-size (if open (load4 (fn 1) 16))
+        first (& (+ (- (if rules (load8 at 48) gap) memory) 15) -16) rest (if table-size (& (+ (- end after) 15) -16) 0)
+        bytes (+ used first rest) code (code-base)
+        from (launch-at last data table-size bytes (+ used first)) end (pages (+ from table-size bytes)) pad (- end from table-size bytes)
+        ;; Keep the mapped rows aligned. Spend spare padding up front if it lets us release a whole page.
+        rows (+ from used first) lead (- (pages rows) rows) skip (if (and table-size (<= lead pad)) lead (& pad 15))
+        entries-at (+ (- from header) skip)
+        release (if table-size (- (& (+ skip rows) (- 0 PAGE)) data) (- end data))
+        size (+ from pad 16) h (own size) start (+ h entry))
+    (clear-bytes h size)
+    (put-code (- (+ h header) code))
+    (file-begun h entry data end)
+    ;; argc and argv come as the system gives them. QC's writable arena is mapped at the address chosen by qx.
+    (store4 start 0 ARGUMENTS-AT) (store4 start 4 ARGUMENTS-KEPT)
+    (store4 start 20 MAP-FLAGS) (store4 start 32 CALL-MAP) (store4 start 36 CALL-SYSTEM)
+    (store4 start 52 (distance 0x10000000 9 (- header (+ entry 52))))  ; adr x9, code
+    (launch-data start first table-size release)
+    (store4 start 208 CALL-EXIT) (store4 start 212 CALL-SYSTEM)
+    (store8 start 216 at) (store8 start 224 entries-at)
+    ;; Share a page between the downward QC stack and upward values. Leave each its full GiB.
+    (store8 start 232 (+ at (<< 1 32) (- PAGE (>> PAGE 3))))
+    (store8 start 248 (- (lies-at main) code))
+    ;; Keep the page containing the first deferred record. Closed images can release all the data pages.
+    (store8 start 256 release)
+    (store4 start 268 (distance 0x90000000 0 (/ data 4096)))  ; adrp x0, first writable page
+    (store4 start 276 CALL-UNMAP) (store4 start 280 CALL-SYSTEM)
+    (store8 at 40 rooms)
+    ;; Deferred rows stay in the file. Allocate after the last word copied at startup.
+    (if (not rules) (store8 at 8 (+ memory first)))
+    (image-header (+ start 336))
+    ;; Byte distances from the deferred records to their rows and back to the code.
+    (store4 start 420 (+ entries-at used first))
+    (store8 start 432 (+ (<< 5 30) PAGE))
+    (store8 start 456 after)
+    (store8 FD 0 (sys 2 (+ name 8) 577 0x1ed))
+    (out h (+ from skip)) (out entries used) (out source first) (out (fn FIRST-OWN) table-size) (out after rest) (out (+ h from) (+ (- pad skip) 16))))
