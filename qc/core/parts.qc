@@ -6,7 +6,7 @@
 (def F-LEFT 86) (def F-FOUND 88)   ; v is what slot BASE of a part is left with, or found with
 (def F-GAVE 90)         ; v is what function BASE gave
 (def F-HERE 92)         ; the part that is made
-(def (part-at (pc place) (f place)) (if (in-parts? f) (int (told F-TO-PART (val -1) (val (int pc)))) -1))
+(def (part-behind (pc place) (f place)) (if (in-parts? f) (int (told F-TO-PART (val -1) (val (int pc)))) -1))
 ;; A part is told by a list, for what is read at an address is known: its first row 8, its number 2, its slots 2 each, NONE.
 (def (part-number (l place)) (load2 l 8))
 (def (part-slots (l place)) place (+ l 10))

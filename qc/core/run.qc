@@ -235,10 +235,10 @@
         10 (do (store8 (reg-slot at (row-d pc)) 0 (told pc (invoke pc at (int (reg-of at (row-a pc))) (row-b pc) 0) (val 0)))
                (run-part (behind-call pc (row-b pc)) at f))
         (3 4) 0
-        (6 7) (let (p (part-at pc f)) (if (< p 0) (+ (row-place pc) 1) (goes-to-part p f at)))
-        GONE (let (p (part-at pc f)) (if (< p 0) (run-part (+ pc ROW) at f) (goes-to-part p f at)))
+        (6 7) (let (p (part-behind pc f)) (if (< p 0) (+ (row-place pc) 1) (goes-to-part p f at)))
+        GONE (let (p (part-behind pc f)) (if (< p 0) (run-part (+ pc ROW) at f) (goes-to-part p f at)))
         5 (let (end (row-at (fn-rows f) (row-place pc)) again (+ 1 (>> (- pc (fn-rows f)) 3)) leave (+ 1 (row-place pc))
-                exit (if (>= (part-at pc f) 0) (run-part (+ pc ROW) at f)
+                exit (if (>= (part-behind pc f) 0) (run-part (+ pc ROW) at f)
                        (rec repeat-block ()
                          (ended-from end at (row-a end) (row-a pc))
                          (let (x (run-part (+ pc ROW) at f)) (if (= x again) (repeat-block) (= x leave) 0 x)))))
@@ -269,7 +269,7 @@
 ;; Entry for the register calling convention. The first argument is the
 ;; program, followed by the seven values of a call.
 (def (execute (f place) (w val) (x val) (y val) (z val) (a val) (b val) (c val)) val
-  (let (p (part-at (fn-rows f) f))
+  (let (p (part-behind (fn-rows f) f))
     (if (< p 0)
         (let (at (frame (frame-size f)))
           (store8 at 0 w)
