@@ -2,8 +2,10 @@
 ;; else it is made again when it is needed. So those that go on from a layout aren't followed; but one that is needed needs those before it.
 (room ROOT-USED (>> ROOT-CAPACITY 3))
 (def (words-of p f x)
-  (let (h (load8 p 0) first (& (>> h 8) 255) next (+ p (if (= (& h 255) K-LAYOUT) 48 (header-size h))))
-    (rec go (q (if (= first PLAIN) next (+ p (* 8 first)))) (if (< q next) (do (call f q (- q p) x) (go (+ q 8)))))
+  (let (h (load8 p 0) first (& (>> h 8) 255) next (+ p (if (= (& h 255) K-LAYOUT) 48 (header-size h)))
+        end (if (and (> first NUMBERS) (< first PLAIN)) (- next (* 8 (- first NUMBERS))) next)
+        start (if (= first PLAIN) end (> first NUMBERS) (+ p 8) (+ p (* 8 first))))
+    (rec go (q start) (if (< q end) (do (call f q (- q p) x) (go (+ q 8)))))
     (if (= (& h 255) K-LAYOUT) (call f (+ p 80) 80 x))))
 (def (address-in w) (let (tag (>> w TAG)) (if (or (= tag 0) (= tag T-MANY)) (pointer (& w LOW-48)) 0)))
 (closed (seen-word q i x) (visit-item (address-in (load8 q 0))))
