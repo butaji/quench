@@ -18,10 +18,11 @@
 (room late-ROW 8)
 (room AT-ROW 8)
 (room OF-FACTS 8)
-;; Two work areas meet inside a 16 KiB page. The first also serves
+;; Two work areas meet in the middle of a page. The first also serves
 ;; stacks growing down from OWN while the second grows up.
 (def WORK-PAD 8192)
-(def WORK-SIZE (+ (<< 1 28) WORK-PAD))
+(def MID-PAGE (>> PAGE 1))
+(def WORK-SIZE (+ (<< 1 28) MID-PAGE))
 (def SIDE-SPACE (<< 1 24))
 (given TURNS-1 (+ (* 2 WORK-SIZE) SIDE-SPACE))
 (def OWN (+ TURNS-1 WORK-SIZE SIDE-SPACE))
@@ -71,7 +72,7 @@
 ;; TURNS. Mix walks, passes go over the rows that it wrote, the printer prints them: never two at a time. So what each keeps for itself, written before it
 ;; is read, lies in the same memory: that of a compile is what the largest of them needs, not the sum.
 ;; Each stack can skip a side area.
-(def ARG-BYTES (+ (<< 1 21) SIDE-SPACE WORK-PAD))
+(def ARG-BYTES (+ (<< 1 21) SIDE-SPACE MID-PAGE))
 (given TURNS-2 (+ ARG-BYTES (<< 1 28)))
 (given TURNS-3 (<< 1 27))
 (given TURNS-4 (* 32 65536))

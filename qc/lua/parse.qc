@@ -10,7 +10,7 @@
 ;; Rows grow up and locals down in TURNS-2. Arguments and name buckets
 ;; start below the constants. Field links skip the capture flags.
 (def CAPTURE-COUNT SIDE-SPACE)
-(def CAUGHT (+ (- OWN WORK-PAD) 512))
+(def CAUGHT (+ (- OWN MID-PAGE) 512))
 (def PARSE-ROWS (+ TURNS-2 ARG-BYTES))
 (def NAME-BUCKETS 128)
 (def NEAR-ARGS 64)
