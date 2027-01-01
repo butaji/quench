@@ -77,13 +77,19 @@ fn Program.property_key(mut p: Program,read: u64,mut write: u64,joins: Vec<bool>
     1
 }
 
-fn relocate(op: Op,at: Vec<u64>) -> Op {
+// A compacted chunk moves as a unit. Normalization instead supplies
+// an individual destination for each original instruction.
+fn relocated(at: Vec<u64>,target: u64,shift: u64) -> u64 {
+    if shift == 0 { at[target] } else { target-shift }
+}
+
+fn relocate(op: Op,at: Vec<u64>,shift: u64 = 0) -> Op {
     match op {
-        .Test(s,b,t) => .Test(s,b,at[t]),
-        .Escape(t,n) => .Escape(at[t],n), .Jump(t) => .Jump(at[t]), .Unless(t) => .Unless(at[t]),
-        .Short(b,t) => .Short(b,at[t]), .Attempt(t) => .Attempt(at[t]),
-        .Protect(slot,t) => .Protect(slot,at[t]),
-        .Finally(a,b) => .Finally(at[a],at[b]), _ => op
+        .Test(s,b,t) => .Test(s,b,relocated(at,t,shift)),
+        .Escape(t,n) => .Escape(relocated(at,t,shift),n), .Jump(t) => .Jump(relocated(at,t,shift)), .Unless(t) => .Unless(relocated(at,t,shift)),
+        .Short(b,t) => .Short(b,relocated(at,t,shift)), .Attempt(t) => .Attempt(relocated(at,t,shift)),
+        .Protect(slot,t) => .Protect(slot,relocated(at,t,shift)),
+        .Finally(a,b) => .Finally(relocated(at,a,shift),relocated(at,b,shift)), _ => op
     }
 }
 fn Program.normalize(mut p: Program) {

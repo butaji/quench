@@ -137,8 +137,7 @@ fn Parser.read_binding(mut r: Parser,s: Slot) {
 }
 
 // Each entry owns the entire parsed chunk, including nested functions.
-// A single-body chunk can reuse any dead body number without moving a
-// live closure or remapping a nested function's lexical parent.
+// Reuse a dead group of the same width, preserving all live body IDs.
 fn Program.register_chunk(mut p: Program,id: u64,start: u64,first: u64) -> u64 {
     if p.cache.limit == 0 {
         p.cache.start = start
@@ -148,16 +147,42 @@ fn Program.register_chunk(mut p: Program,id: u64,start: u64,first: u64) -> u64 {
     }
     let count = p.bodies.len()-first
     for i in first..p.bodies.len() { p.bodies[i].dynamic = true }
-    let body = first
-    if count == 1 && (try p.cache.free.pop()) is .Ok(slot) {
-        let .Ok(b) = try p.bodies.pop() else { assert false; return 0 }
-        p.bodies[slot] = move b
-        body = slot
-        let .Jump(make) = p.code[start] else { assert false; return 0 }
-        p.code[make] = .Make(body)
-    }
+    let body = p.place_group(first,count,start)
     p.cache.entries.push(Loaded { source: id,body,count,width: p.code.len()-start })
     body
+}
+
+// The head for a width links through the unused start fields of dead
+// groups. Body zero is the main chunk and can never be on a free list.
+fn Program.release_group(mut p: Program,c: Loaded) {
+    while p.cache.free.len() < c.count { p.cache.free.push(0) }
+    for b in c.body..c.body+c.count { p.bodies[b] = Body { start: 0 } }
+    p.bodies[c.body].start = p.cache.free[c.count-1]
+    p.cache.free[c.count-1] = c.body
+}
+
+fn Program.place_group(mut p: Program,first: u64,count: u64,start: u64) -> u64 {
+    if count > p.cache.free.len() { return first }
+    let slot = p.cache.free[count-1]
+    if slot == 0 { return first }
+    p.cache.free[count-1] = p.bodies[slot].start
+    let delta = first-slot
+    while p.bodies.len() > first {
+        let .Ok(body) = try p.bodies.pop() else { assert false; return 0 }
+        let dest = p.bodies.len()-delta
+        p.bodies[dest] = move body
+        if dest != slot { p.bodies[dest].outer -= delta }
+    }
+    if count == 1 {
+        let .Jump(make) = p.code[start] else { assert false; return 0 }
+        p.code[make] = .Make(slot)
+    } else {
+        for i in start..p.code.len() {
+            if p.code[i] is .Make(b) { p.code[i] = .Make(b-delta) }
+            else if p.code[i] is .Recursive(b,k) { p.code[i] = .Recursive(b-delta,k) }
+        }
+    }
+    slot
 }
 
 const CACHE_WINDOW: u64 = 4096
@@ -184,7 +209,7 @@ fn Program.trim_chunks(mut p: Program,mut m: VM) {
 // Reuse normalization's relocation and rederive plans from original ops.
 // Neither the static prefix nor live closure identities change.
 fn Program.compact_chunks(mut p: Program,keep: Vec<bool>,pinned: u64) {
-    let at = Vec.filled<u64>(p.code.len()+1,0)
+    let uniform = Vec.new<u64>()
     let read = p.cache.start
     let write = read
     let kept: u64 = 0
@@ -193,25 +218,22 @@ fn Program.compact_chunks(mut p: Program,keep: Vec<bool>,pinned: u64) {
         if read < pinned || keep[c.body] {
             p.cache.entries[kept] = c
             kept += 1
+            let shift = read-write
             for pos in read..read+c.width {
-                at[pos] = write
-                p.code[write] = p.original(pos)
+                let op = p.original(pos)
+                p.code[write] = if shift == 0 { op } else { relocate(op,uniform,shift) }
                 write += 1
             }
-            for b in c.body..c.body+c.count { p.bodies[b].start = at[p.bodies[b].start] }
+            for b in c.body..c.body+c.count { p.bodies[b].start -= shift }
         } else {
             let _ = p.chunks.remove(c.source)
-            for b in c.body..c.body+c.count {
-                p.bodies[b] = Body { start: 0 }
-                p.cache.free.push(b)
-            }
+            p.release_group(c)
         }
         read += c.width
     }
     assert read == p.code.len()
     p.cache.entries.truncate(kept)
     p.code.truncate(write)
-    for i in p.cache.start..write { p.code[i] = relocate(p.code[i],at) }
     p.traces.truncate(p.cache.traces)
     p.scans.truncate(p.cache.scans)
     let _ = p.mix(false,p.cache.start)
