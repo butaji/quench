@@ -1006,17 +1006,7 @@
   (never-behind)
   (if (!= (label-at l) (here-at))
     (do (jump ALWAYS l) (store8 JUMP-AT 0 (here-at)) (store8 JUMP-TO 0 l))))
-;; If the usual way of the `if` in front already tells how the test at OPEN ends, only the rare one needs that test: it stands in the other text,
-;; as do the rows in front of it up to that `if`.
-(room DETOUR 8)
-(def (home-again) (do (let (home (load8 DETOUR 0)) (if home (do (store8 DETOUR 0 0) (store8 SIDE 0 (- home 1))))) (load8 SIDE 0)))
-(def (for-the-rare open)
-  (let (k (rec go (k (- open 1)) (if (and (>= k 0) (or (u< (its-op k) 2) (u< (- (its-op k) 24) 15))) (go (- k 1)) k)) by (if (and (>= k 0) (= (its-op k) 4)) (opener k) -1))
-    (if (and (>= by 0) (= (its-op by) 2) (!= (row-place (its-row by)) k) (& (opener by) (| COLD-FIRST COLD-SECOND)) (< (load8 SIDE 0) (text-for by)))
-      (let (last (- (if (& (opener by) COLD-SECOND) (row-place (its-row by)) k) 1) to (if (stops last) 0 (decided last (+ k 1))))
-        (if (and to (= (load8 TESTED 0) NONE) (= (label-at (load8 to 0)) (here-at)))
-          (do (store8 DETOUR 0 (+ (load8 SIDE 0) 1)) (store8 SIDE 0 (text-for by)) (jump-to (load8 to 0))))))))
-(def (parted-at c when l open) (if (all-straight (- open 1)) (all-die) (do (for-the-rare open) (print-branch c when l open))))
+(def (parted-at c when l open) (if (all-straight (- open 1)) (all-die) (print-branch c when l open)))
 ;; WHO CALLS PAYS. An argument that a call needs in memory goes there where the way with the function's first call begins, not at the function's start: a way
 ;; that calls nothing stores nothing. Not in a loop, which would store it again each round. S is what stands behind both ways, or 0: what it has in memory,
 ;; both need there, if none of them is rare.
@@ -1045,7 +1035,7 @@
     (if second (before-both open kept-l l) (before-both open l kept-l))
     (if (< (load8 SIDE 0) (text-for open)) (parted-at c (not second) l open) (parted-at c second kept-l open))))   ; no text is left for it: it lies in front of the usual one
 (closed (print-if open end v)
-  (let (place (row-place (its-row open)) two (or (!= place end) (!= v NONE)) behind (label-new) side (home-again) about (if (or (< side (text-for open)) (& (opener open) RARE-ONE)) (opener open) 0) s (keep) c (row-a (its-row open))
+  (let (place (row-place (its-row open)) two (or (!= place end) (!= v NONE)) behind (label-new) side (load8 SIDE 0) about (if (or (< side (text-for open)) (& (opener open) RARE-ONE)) (opener open) 0) s (keep) c (row-a (its-row open))
         cold-first (& about COLD-FIRST)
         cold-second (and two (& about COLD-SECOND)))
     (if cold-second (cold-branch open place end c s behind v 1)
