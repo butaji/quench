@@ -57,7 +57,7 @@ def commands(name, folder, language, binaries):
     source = out / f"{name}.{language}"
     first, end, rest = (folder / source.name).read_text().partition("\nend\n")
     source.write_text(first + end + START[language] + rest if "load(" in first else START[language] + first + end + rest)      # who loads texts late is interpreted
-    quench = Path(binaries) / ("quench" if language == "lua" else "quench-js")
+    quench = Path(binaries) / "quench"
     machine = [] if platform.machine() == "arm64" else ["-march=x86-64-v3", "-no-pie"]
     c = []
     cpp = folder / f"{name}.cpp"

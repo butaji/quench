@@ -118,7 +118,7 @@ parser.add_argument("--runs", type=int, default=3, help="fresh processes per mea
 parser.add_argument("--gaps", type=Path, help="write QC definitions for measured goals")
 parser.add_argument("--candidate", action="append", default=[], help="additional Quench JS build for --gaps")
 args = parser.parse_args()
-builds = ["target/quench-js", *args.candidate]
+builds = ["target/quench", *args.candidate]
 search = []
 if args.runs < 1:
     parser.error("--runs must be positive")
