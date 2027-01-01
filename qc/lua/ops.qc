@@ -108,7 +108,7 @@
 (def (lua-some (v val)) (!= v 0))
 (def (one-letter? (s val)) (= (load4 s 8) 1))     ; there is one text for each letter
 (def (plain-eq? (v val))
-  (if (u< (- (int v) 1) LOW-48)
+  (if (object-word? v)
       (and (= (load1 v 0) K-STR) (one-letter? v))
     (or (= v 0) (= (tag-of v) T-BOOL))))
 (def (lua-eq (a val) (b val))
