@@ -2092,6 +2092,13 @@
     d))
 (def (root t) (if (load8 t 24) (root (load8 t 24)) t))
 ;; A function open several times in a row, as an interpreter is, stands here once: only the nearest is ever asked for.
+;; So does one of two that open each other in turn, as the reader of a row and the operation do: else the way through N rows would grow to N.
+(def (open-as? t f bound) (and (= (act-fn t) f) (= (load8 t 40) bound) (load8 t 24)))
+(def (open-behind t f bound)
+  (let (up (load8 t 24))
+    (if (open-as? t f bound) up
+      (and up (open-as? up f bound)) (let (here (space 64)) (do (copy8 here t 8) (store8 here 24 (load8 up 24)) here))
+      t)))
 (def (on-the-way t f) (if (or (not t) (= (act-fn t) (fn (load8 RUNS-BOUND 0)))) 0 (= (act-fn t) f) t (on-the-way (load8 t 24) f)))
 ;; A computed call in a virtual frame must come from its current instruction.
 ;; The cursor is the same static argument that justifies recursive unfolding.
@@ -2223,7 +2230,7 @@
                        (let (first (space 16) g (space 32) k (join t)) (store8 first 0 mark) (store8 first 8 arrived) (store8 k 72 at) (joins k (cell t d) (if (= (fn-result f) VAL) VAL (source-kind t d))) (store8 g 0 JOIN) (store8 g 8 k) (store8 g 16 (cell t d)) (store8 g 24 (load8 HELD 0)) g))
               inner (space 64) cells (space (* 8 n)))
           (rec go (k 0) (if (< k n) (do (store8 (+ cells (* 8 k)) 0 (if (and entered (= k 0)) bound (and (< (- k shift) (arity r)) (< k (fn-params f))) (+ (argument t i (- k shift)) 1) 0)) (go (+ k 1)))))
-          (store8 inner 0 f) (store8 inner 8 cells) (store8 inner 24 (if (and (= (act-fn t) f) (= (load8 t 40) bound) (load8 t 24)) (load8 t 24) t)) (store8 inner 40 bound) (store8 inner 48 (if must (load8 t 48) 0)) (store8 inner 56 (mingled key bound))
+          (store8 inner 0 f) (store8 inner 8 cells) (store8 inner 24 (open-behind t f bound)) (store8 inner 40 bound) (store8 inner 48 (if must (load8 t 48) 0)) (store8 inner 56 (mingled key bound))
           (store8 inner 16 target)
           (if (and entered (not outer)) (store8 ENTERED 0 (+ before MOST-ROWS)))
           (enter inner)

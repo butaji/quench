@@ -188,7 +188,7 @@ reject source 'source address escaped specialization'
 echo "Jones, GPC and projection checks passed"
 ) & jobs="$jobs $!"
 (
-for name in basic construct methods owners shared try regexp; do
+for name in basic cells construct methods owners shared try regexp; do
     expected=$(cat "tests/$name.txt")
     check_output "$name (no JIT)" "$expected" target/quench --no-jit "tests/$name.js"
     check_output "$name (default)" "$expected" target/quench "tests/$name.js"

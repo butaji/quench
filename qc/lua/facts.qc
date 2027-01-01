@@ -113,6 +113,24 @@
 (def (is-set s) (u< (- (pointer (>> s 8)) SETS) SETS-SIZE))
 (def ANYTHING 256)         ; too many to follow: all that came there got lost
 (def (one-of s) (> s (+ ANYTHING 255)))
+;; Each row that makes a table stands for a table of its own, and facts tell them apart. Where many rows make objects of one class, those from MOST-MAKERS on
+;; stand for one together: MADE-LIKE of the row says which, and of that one that it is so. CLASS-ROWS of the class: how many rows it has.
+(def CLASS-ROWS -16) (def CLASS-BUILT -18) (def MADE-LIKE -17) (def MOST-MAKERS 16)
+(def (table-of pc) (let (p (if JS (known-fact (int pc) MADE-LIKE) 0)) (if p (load8 p 16) (| K-TABLE (<< (int pc) 8)))))
+(def (one-of-many? m) (and JS (known-fact m MADE-LIKE)))
+(def (holds-old? m) (and JS (u< (- (>> m 8) KNOWN) (* FACT-COUNT 56))))
+;; All of a class know it from birth.
+(rare (stand-for-all class m) (do (store8 class 24 m) (store8 (fact-place m MADE-LIKE) 32 1) (join! (fact-place m (made-with META)) 0 0 NIL)))
+(rare (table-made pc)
+  (let (f (fn (load8 WALKED 0)) next (row-at pc (row-width pc)) at (last-put f (row-b next) pc) own (| K-TABLE (<< (int pc) 8)))
+    (if (or (known-fact (int pc) MADE-LIKE) (not at)) (table-of pc)
+      (let (q (fact-of-both (int at) ROW-GIVES) s (being-in q))
+        (if (or (not (some? q)) (not (table-being s)) (is-set s)) own
+          (let (class (fact-place s CLASS-ROWS) mine (fact-place (int pc) MADE-LIKE) n (+ (load8 class 16) 1))
+            (do (store8 class 16 n) (store8 mine 32 1)
+                (if (= n MOST-MAKERS) (stand-for-all class own))
+                (store8 mine 16 (if (< n MOST-MAKERS) own (load8 class 24)))
+                (load8 mine 16))))))))
 (def (many-in s) (if (is-set s) (load8 (pointer (>> s 8)) 0) 1))
 (def (being-at s i) (if (is-set s) (load8 (+ (pointer (>> s 8)) (* 8 i)) 8) s))
 (rare (each-of s f x) (rec go (i 0) (if (< i (many-in s)) (do (call f (being-at s i) x) (go (+ i 1))))))
@@ -331,7 +349,7 @@
 (def (fraction-or-nil? b) (= (| b 1) (| (of-form num-val) 1)))
 (def (fractions-only? p) (and (some? p) (fraction-or-nil? (being-in p))))
 (def (surely-number? x) (or (range x (- 0 HALF HALF) -1) (< (seen-what x) NO-OBJECT)))
-(def (may-have-form? m k) (and (table-being m) (or (= k ELEMENT) (and (> k ANY-KEY) (not (from-before? m)))) (not (lost? m))))
+(def (may-have-form? m k) (and (table-being m) (or (= k ELEMENT) (and (> k ANY-KEY) (not (from-before? m)) (not (holds-old? m)))) (not (lost? m))))
 ;; What stands in a list from before gets the form right now.
 (def (list-turned (l val)) (rec go (i (list-count l)) (if i (let (x (at l i)) (do (if (small? x) (at-set l i (num-val (float (int48 x))))) (go (- i 1)))))))
 (def (formed-anew k) (- -2 k))
@@ -531,6 +549,7 @@
         (if (< i (load8 KNOWN-COUNT 0))
           (let (q (fact-at i) m (load8 q 0) s (being-in q))
             (do (if (one-of s) (each-of s table-use (int q)))
+                (if (and JS (= (load8 q 8) MADE-LIKE) (from-before? (<< m 8)) (!= (load8 q 16) (| K-TABLE (<< m 8)))) (let (all (load8 q 16)) (do (at-home (val m) (places-for all x) all) (store8 (fact-place all MADE-LIKE) 16 m))))
                 (if (and (= (load8 q 8) EVERY) (table-being m) (from-before? m))
                   (let (t (val (>> m 8)) n (last-home m x) more (room-within m)
                         full (and (!= t (loadv ROOTS R-ARG)) (& more FULL) (not (beyond? (list-of t))) (not (keys-ahead? (list-of t)))))
@@ -543,15 +562,15 @@
         (if (< n (made))
           (do (rec row (i 0)
                 (if (< i (fn-count (fn n)))
-                  (let (pc (row-at (fn-rows (fn n)) i) m (| K-TABLE (<< (int pc) 8)))
+                  (let (pc (row-at (fn-rows (fn n)) i) m (table-of pc))
                     (do (if (= (row-op pc) lua-table)
                           (let (shared (and JS (= (tag-of (loadv (+ (fn-constants (fn n)) (* 8 (pool-place (last-put (fn n) (row-b pc) pc)))) 0)) T-MANY))
                                 c (places-for m x) far (farthest m) more (if shared 0 far (- far c) (<= c MOST-SHARED) (room-within m) 0))
                               (if (or far more (and c (<= c MOST-SHARED)))
-                                (let (l (new-layout c c 0)) (do (store4 l 20 more) (all-stand m l) (store8 (fact-of-both m BIRTH) 16 (int l))
+                                (let (had (load8 (fact-of-both m BIRTH) 16) l (if had (val had) (new-layout c c 0))) (do (if (not had) (do (store4 l 20 more) (all-stand m l) (store8 (fact-of-both m BIRTH) 16 (int l))))
                                     ;; the constant of the row stands right before it
                                     (store8 (+ (fn-constants (fn n)) (* 8 (pool-place (- pc ROW)))) 0
-                                            (if (and (= (load8 (fact-place (int pc) ROW-GIVES) 48) 1) (one-is-enough? (fn n) i m x)) (one-for-all pc m l x) (int l))))))))
+                                            (if (and (= (load8 (fact-place (int pc) ROW-GIVES) 48) 1) (not (one-of-many? m)) (one-is-enough? (fn n) i m x)) (one-for-all pc m l x) (int l))))))))
                         (row (+ i 1))))))
               (go (+ n 1)))))))
 ;; The metatable that each table m has from birth: 0 none, -1 not known.
@@ -667,7 +686,7 @@
 (def (metatable-now m l) (if (> (load8 l 80) 0) (store8 l 80 (to-now (load8 l 80)))))
 ;; A table that is there already, not one that the program will make. Once it has moved, its header says only where to.
 (def (from-before? m) (u< (- (>> m 8) (load8 HEAP 16)) (load8 HEAP 24)))
-(rare (layout-in m) val (let (at (pointer (>> m 8))) (val (if (from-before? m) (& (load8 at 8) LOW-48) (load8 (fact-of-both m BIRTH) 16)))))
+(rare (layout-in m) val (let (at (pointer (>> m 8))) (val (if (from-before? m) (& (load8 at 8) LOW-48) (holds-old? m) (let (one (load8 (known-fact m MADE-LIKE) 16)) (if one (& (load8 (pointer one) 8) LOW-48) 0)) (load8 (fact-of-both m BIRTH) 16)))))
 ;; 0: k stands in none of the tables s, p: at place p of each, -1: only the run can tell
 ;; (nor may the program know where __newindex stands: who writes it has more to do)
 ;; below -1: it stands as a number behind the slots of each, above 32 bits: at this address
@@ -1096,8 +1115,8 @@
     (each-row born-here (int x))
     (> (load8 SET-COUNT 0) before)))
 (closed (born-here pc x n)
-  (let (m (| K-TABLE (<< (int pc) 8)) from (load8 SET-COUNT 0))
-    (if (= (runs-now pc) lua-table)
+  (let (m (table-of pc) from (load8 SET-COUNT 0))
+    (if (and (= (runs-now pc) lua-table) (not (one-of-many? m)))
       (do (store8 x 0 -1) (store8 x 8 from) (store8 x 16 m)
           (let (left (born-through n (row-d pc) (+ 1 (/ (- (int pc) (int (fn-rows (fn n)))) ROW)) 0 x 0)) (store8 x 0 (& (load8 x 0) left)))
           (let (end (load8 SET-COUNT 0))
@@ -1195,6 +1214,7 @@
         (do (handed-out (seen-what x)) (join-rest! (fact-place UNSEEN ELEMENT) x) (array-length-written) (join-any! p))
       ;; the list itself or one like it, but for the first
       (and JS (= g js-passed)) (do (put-in-list (seen-what x) FIRST-ITEM (argument t i 1)) (join-value! p x))
+      (and JS (= g js-given)) (join-given! p x (argument t i 1))
       (and JS (= g js-number)) (join-any! p)
       (and JS (= g js-raise)) (do (got-away x) (join-any! p))
       (and JS (= g js-result)) (do (if (not (and (known x) (= (lo x) 0))) (join-value! p x)) (join-value! p (argument t i 1)))
@@ -1230,7 +1250,7 @@
       lua-list-join (do (put-in-list (seen-what x) REST (argument t i 1)) (join-value! p x))
       (lua-first lua-pick) (join-pick! p (seen-what x) (if (formed x) LOWEST (lo x)) (if (formed x) HIGHEST (hi x)) (if (= g lua-pick) (lo (argument t i 1)) 0))
       lua-closure (do (joined! (fact-place (+ GETS (lo x)) WHICH) LOWEST HIGHEST NIL) (join! p 1 BELOW-TAG (| (closure-kind (lo x)) (<< (lo x) 8))))
-      lua-table (let (m (| K-TABLE (<< (int pc) 8)) arg (argument t i 1)
+      lua-table (let (m (if JS (table-made pc) (table-of pc)) arg (argument t i 1)
                       shared (and JS (known arg) (= (tag-of (val (lo arg))) T-MANY))
                       n (if shared (load4 (pointer (address (val (lo arg)))) 8) (& (lo arg) 0xffffffff)))
                   (do (if shared (let (arr (val (address (val (lo arg)))) ep (fact-place m ELEMENT))
@@ -1291,6 +1311,22 @@
   (rec go (i 0 found -1)
     (if (= i (many-in s)) found
       (let (m (being-at s i) q (own-fact)) (do (join-under! q (property-owner m k) k) (go (+ i 1) (if (not (may-be-function? q f)) found (= found -1) m (either found m))))))))
+;; The list in which function f gets what it is called with. The first stands for itself, as `this` does; of the others only what they all may be is known.
+(def (list-given f) (| K-LIST (<< (int (fn f)) 8)))
+(closed (given-in-list f t i n)
+  (let (l (list-given f))
+    (do (if (> n 0) (put-in-list l FIRST-ITEM (argument t i 1)) (join! (fact-place l FIRST-ITEM) 0 0 NIL))
+        (rec go (k 2) (if (<= k n) (do (put-in-list l REST (argument t i k)) (go (+ k 1)))))
+        (join! (gets f 1) (| (<< T-MANY TAG) 1) (| (<< T-MANY TAG) BELOW-TAG) l))))
+;; `arguments[k]`: one of them, or none.
+(closed (join-given! p x k)
+  (let (s (seen-what x))
+    (if (js-length? (key-in k)) (joins-length p 0)
+      (and (number-seen? k) (lists? s (lo x) (hi x)))
+        (do (joins-nil p 0)
+            (rec go (i 0) (if (< i (many-in s)) (do (join-fact! p (fact-of-both (being-at s i) REST))
+              (rec item (j 1) (let (q (fact-of-both (being-at s i) (+ FIRST-ITEM j))) (if (some? q) (do (join-fact! p q) (item (+ j 1)))))) (go (+ i 1))))))
+      (do (away s) (join-any! p)))))
 (closed (one-called p t i n all f at near)
   (let (lua (>= f (load8 FIRST-LUA 0)) self (if (and lua (> n 0)) (self-for t i (origin f)) 0))
     (if lua (store8 (call-at (pointer (lo (value-of t 0)))) 32 (given-function t i (min n (- (inputs f) 1)))))
@@ -1300,7 +1336,7 @@
       (do
         (if (away? f) (args-away t i n)
          ;; it wants all in one list
-         (& (fn-notes (fn f)) LISTED) (if (< n 0) (join-value! (gets f 1) (argument t i 1)) (do (args-away t i n) (join-any! (gets f 1))))
+         (& (fn-notes (fn f)) LISTED) (if (< n 0) (join-value! (gets f 1) (argument t i 1)) (given-in-list f t i n))
          (rec go (k 1) (if (< k (inputs f)) (do (if (< n 0) (join-items! (gets f k) (seen-what (argument t i 1)) (- k 1)) (> k n) (join! (gets f k) 0 0 NIL) (and self (= k 1)) (join! (gets f 1) 1 BELOW-TAG self) (join-value! (gets f k) (argument-or t i k at near))) (go (+ k 1))))))
         (let (q (gets f 0)) (if (not (some? q)) (wake-one f)) (join-value! q (argument t i 0)))
         ;; only the first of several
@@ -1625,9 +1661,18 @@
 ;; THE OBJECTS that are there before the program starts say what they hold. V: a value of theirs.
 ;; Objects are known by where they lay when the facts were found. Later they lie elsewhere.
 (def (whose-name (v val)) (if (or (load8 PROVING 0) (is-function (kind-of v))) (being-of v) (kind-of v)))
+;; Objects that are there before the program starts count like those that its rows make: from MOST-MAKERS of one class on they stand for one together.
+(rare (built-before (t val))
+  (let (own (table-id t) class (meta-of t) p (known-fact (int t) MADE-LIKE))
+    (if p (load8 p 16)
+      (or (not class) (= class (loadv ROOTS R-OBJECT-PROTO)) (= class (loadv ROOTS R-ARRAY-PROTO)) (= class (loadv ROOTS R-FUNCTION-PROTO))) own
+      (let (of (fact-place (table-id class) CLASS-BUILT) n (+ (load8 of 16) 1) all (| K-TABLE (<< (int of) 8)) mine (fact-place (int t) MADE-LIKE)
+            one (if (< n MOST-MAKERS) own all))
+        (do (if (and (= one all) (= n MOST-MAKERS)) (stand-for-all of all))
+            (store8 of 16 n) (store8 mine 16 one) (store8 mine 32 1) one)))))
 (closed (being-of (v val))
   (let (k (kind-of v))
-    (if (= v 0) NIL (is-function k) (| k (<< (number-of v) 8)) (or (= k K-TABLE) (= k K-VALS)) (| k (<< (int v) 8)) k k
+    (if (= v 0) NIL (is-function k) (| k (<< (number-of v) 8)) (and JS (= k K-TABLE)) (built-before v) (or (= k K-TABLE) (= k K-VALS)) (| k (<< (int v) 8)) k k
       (float? v) (of-form num-val) (int? v) (of-form int-val) (= (tag-of v) T-MANY) 0 PLAIN-VALUE)))
 (rare (stands-at p (v val))
   (let (moves (or (list? v) (and (!= v 0) (= (tag-of v) 0))) tag (- (int v) (address v)))
@@ -1652,7 +1697,7 @@
                       (if (and key x)
                         (do (stands-at (fact-of-both s k) x)
                             (if (method-name? k) (called-away (being-of x) k))
-                            (if (!= k ELEMENT) (join! (fact-place s (made-with k)) 0 0 NIL))))
+                            (if (and (!= k ELEMENT) (not (one-of-many? s))) (join! (fact-place s (made-with k)) 0 0 NIL))))
                       (go (+ i 1)))))))))))
 (room OF-TEXTS 8)             ; the metatable of texts, where it was when the facts were found
 ;; Check the metatable facts together once the round settles. Some came from objects built ahead of time.
@@ -1686,7 +1731,7 @@
 (def (needed-here pc x n)
   (let (op (runs-now pc))
     (if (= op lua-open-var) (need-block B-CLOSE)
-        (= op lua-table) (let (p (fact-place (| K-TABLE (<< (int pc) 8)) COVER)) (do (store8 HOME 0 0) (store8 p 24 (max (load8 p 24) (filled-by (fn n) pc (row-d pc)))))))))
+        (= op lua-table) (let (p (fact-place (table-of pc) COVER)) (do (store8 HOME 0 0) (store8 p 24 (max (load8 p 24) (filled-by (fn n) pc (row-d pc)))))))))
 (def (runs-now pc) (if (is-call (row-op pc)) (callee pc) 0))
 (def NOT-DISTINCT -14)
 (def SHARED-LIST -15)
