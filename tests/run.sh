@@ -218,6 +218,8 @@ target/check-proofs ../tests/proofs.qc
 python3 tests/test_goals.py
 python3 tests/test_improve.py
 python3 tests/test_linux_gates.py
+python3 tests/test_parts.py
+python3 tests/test_round.py
 build ../target/goals.qc target/check-goals
 target/check-goals
 (
