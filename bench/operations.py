@@ -8,19 +8,16 @@ an open failure. Regression, gross launch and previously met targets are hard li
 --gaps writes QC bounds in whole instructions for the measured batches.
 """
 import argparse
-import os
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import re
-import subprocess
 import sys
 
 from budgets import ceiling, native_cost
 from goals import Gap
+from callgrind import run_callgrind
 
 OPS = Path(__file__).resolve().parents[1] / "benches/primitives/ops.lua"
-VALGRIND = ("valgrind --tool=callgrind --callgrind-out-file=/dev/null --smc-check=all "
-            "--main-stacksize=200000000").split()
 ROUNDS = {"no-jit": 4000, "default": 200000}
 #    operation: need and spent without machine code, need and spent by default
 BUDGET = {
@@ -64,13 +61,7 @@ BUDGET = {
 
 def count(binary, mode, name, rounds):
     flags = ["--no-jit"] if mode == "no-jit" else []
-    # Code that calls nothing may write further below the stack pointer than valgrind lets the stack grow by itself.
-    # Only a fresh page shows that, so another start of the stack counts the same program.
-    for start in range(0, 4096, 512):
-        result = subprocess.run([*VALGRIND, binary, *flags, OPS, str(rounds), name], env={**os.environ, "START": "x" * start},
-                                capture_output=True, text=True, timeout=50)
-        if "stack overflow" not in result.stderr:
-            break
+    result = run_callgrind([binary, *flags, OPS, str(rounds), name], "/dev/null")
     found = re.search(r"Collected : (\d+)", result.stderr)
     if result.returncode or not found:
         raise RuntimeError(f"{name} ({mode}): {result.stderr[-300:]}")

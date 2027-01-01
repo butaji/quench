@@ -19,6 +19,8 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 from run import FOLDERS, commands, inventory, root, timed
+sys.path.insert(0, str(root / "bench"))
+from callgrind import run_callgrind
 
 out = root / "target/round"
 MODES = ["C", "aot", "default", "no-jit"]
@@ -49,9 +51,7 @@ def build():
 
 
 def counted(command, rounds, file):
-    call = ["valgrind", "--tool=callgrind", "--smc-check=all", "--main-stacksize=200000000", "--dump-instr=yes", "--compress-pos=no",
-            f"--callgrind-out-file={file}", *command, str(rounds)]
-    done = subprocess.run(call, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, timeout=55)
+    done = run_callgrind([*command, str(rounds)], file, extra=("--dump-instr=yes", "--compress-pos=no"))
     if done.returncode:
         sys.exit(f"{command[0]}: {done.stderr[-300:]}")
     at, called = collections.Counter(), False
