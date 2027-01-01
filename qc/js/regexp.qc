@@ -16,6 +16,8 @@
 (def R-CHAR-BACK 18) (def R-SET-BACK 19) (def R-REP-BACK 20) (def R-BACK-BACK 21) (def R-UNSET 22)   ; the reading kinds of a lookbehind, read from right to left
 (def RE-NODE 16) (def RE-SET-NODE 48)   ; a set has a bit for each byte behind it
 (def RE-NAMES-BIT 1024)   ; in the program's raw word: some group has a name
+(def RE-FIXED-BIT 2048)   ; in the program's raw word: single required byte (off in bits 12..15, byte in bits 16..23)
+(def RE-CI-BIT (<< 1 24)) ; with RE-FIXED-BIT: match byte case-insensitively (| b 32) == c
 
 (def (re-cs g) (load8 (+ RE-CAPS (<< g 4)) 0))
 (def (re-ce g) (load8 (+ RE-CAPS (<< g 4)) 8))
@@ -275,6 +277,28 @@
             (go (+ set RE-SET-NODE) (- far 1)))))))
 ;; How many places say most: one more place lets go one farther, unless the byte is in its set. In 256ths, as if each byte came equally often.
 (def (re-width set) (rec go (k 0 n 0) (if (= k 4) n (go (+ k 1) (+ n (popcount (load8 (+ set RE-NODE (<< k 3)) 0)))))))
+(def (re-only-byte set)
+  (let (w0 (load8 (+ set RE-NODE) 0) w1 (load8 (+ set RE-NODE) 8)
+        w2 (load8 (+ set RE-NODE) 16) w3 (load8 (+ set RE-NODE) 24))
+    (if w0 (ctz w0) w1 (+ 64 (ctz w1)) w2 (+ 128 (ctz w2)) (+ 192 (ctz w3)))))
+(def (re-second-byte set c1)
+  (let (w0 (& (load8 (+ set RE-NODE) 0) (if (< c1 64) (^ (<< 1 c1) -1) -1))
+        w1 (& (load8 (+ set RE-NODE) 8) (if (and (>= c1 64) (< c1 128)) (^ (<< 1 (- c1 64)) -1) -1))
+        w2 (& (load8 (+ set RE-NODE) 16) (if (and (>= c1 128) (< c1 192)) (^ (<< 1 (- c1 128)) -1) -1))
+        w3 (& (load8 (+ set RE-NODE) 24) (if (>= c1 192) (^ (<< 1 (- c1 192)) -1) -1)))
+    (if w0 (ctz w0) w1 (+ 64 (ctz w1)) w2 (+ 128 (ctz w2)) (+ 192 (ctz w3)))))
+(def (re-fixed-byte least)
+  (let (exact (rec go (k 0)
+                (if (>= k least) 0
+                  (= (re-width (re-ahead-at k)) 1) (| RE-FIXED-BIT (<< k 12) (<< (re-only-byte (re-ahead-at k)) 16))
+                  (go (+ k 1)))))
+    (if exact exact
+      (rec go (k 0)
+        (if (>= k least) 0
+          (= (re-width (re-ahead-at k)) 2)
+            (let (set (re-ahead-at k) c1 (re-only-byte set) c2 (re-second-byte set c1))
+              (if (= (^ c1 c2) 32) (| RE-FIXED-BIT RE-CI-BIT (<< k 12) (<< (| c1 32) 16)) (go (+ k 1))))
+          (go (+ k 1)))))))
 (def (re-best-places least)
   (rec go (k 0 far 0 best 0 most 512)
     (if (= k least) best
@@ -306,10 +330,11 @@
             least (if (or least here) least
                     (do (store8 RE-ANCHOR 0 1) (let (l (re-ahead code 1 end)) (if (not l) (store8 RE-ANCHOR 0 0)) l)))
             anc (load8 RE-ANCHOR 0) _ (store8 RE-ANCHOR 0 0) table end
-            best (if (> anc 1) 0 (re-best-places least))
+            fixed (if (> anc 1) 0 (re-fixed-byte least))
+            best (if (or (> anc 1) fixed) 0 (re-best-places least))
             tail (if best 256 0) many (- end head)
             places (if best best (> least 0)))
-        (store8 head 0 (| (load8 RE-NG 0) (<< (| (if places (| places (<< (>> anc 1) 8)) 0) (if (load8 RE-NAME-COUNT 0) RE-NAMES-BIT 0)) 32))) (store8 head 8 flags)
+        (store8 head 0 (| (load8 RE-NG 0) (<< (| fixed (if places (| places (<< (>> anc 1) 8)) 0) (if (load8 RE-NAME-COUNT 0) RE-NAMES-BIT 0)) 32))) (store8 head 8 flags)
         (copy (+ head RE-NODE) (+ RE-AHEAD RE-NODE) 32)
         (if best (re-jumps table best))
         (let (t (string-room (+ many tail) own)) (do (copy (+ (int t) BYTES) head many) (copy (+ (int t) BYTES many) table tail) (if (not own) (re-literal t)) t))))))
@@ -448,7 +473,12 @@
     (rec go (sp from)
       ;; the next place from SP on where a match can begin, or -1
       (let (sp (let (raw (load4 head 4) places (& raw 255))
-                 (if (> places 1)
+                 (if (& raw RE-FIXED-BIT)
+                   (let (off (& (>> raw 12) 15) c (& (>> raw 16) 255) at (+ sp off))
+                     (if (>= at sl) -1
+                       (let (p (if (& raw RE-CI-BIT) (re-first-ci s at sl c) (re-first s at sl c)))
+                         (if (< p sl) (- p off) -1))))
+                   (> places 1)
                    (let (jumps (- (+ head (load4 head -8)) 256))
                      (rec skip (p (+ sp (- places 1))) (if (>= p sl) -1 (let (far (load1 jumps (load1 s p))) (if far (skip (+ p far)) (- p (- places 1)))))))
                    (or (not places) (and (& raw 256) (= sp 0))) (if (> sp sl) -1 sp)
@@ -459,6 +489,32 @@
             (if (>= end 0) (re-found sp end)
               (or (= (load1 code 0) R-BEGIN) (& (load4 head 8) RE-STICKY)) -1
               (go (+ sp 1)))))))))
+(closed (scan-byte-ci-long p end low)
+  (let (d (* low 0x0101010101010101))
+    (rec go4 (p p)
+      (if (<= (+ p 32) end)
+        (let (z0 (zero-bytes (^ (| (load8 p 0) 0x2020202020202020) d))
+              z1 (zero-bytes (^ (| (load8 p 8) 0x2020202020202020) d))
+              z2 (zero-bytes (^ (| (load8 p 16) 0x2020202020202020) d))
+              z3 (zero-bytes (^ (| (load8 p 24) 0x2020202020202020) d)))
+          (if (not (& (| (| z0 z1) (| z2 z3)) 0x8080808080808080)) (go4 (+ p 32))
+            (let (h0 (& z0 0x8080808080808080))
+              (if h0 (+ p (>> (ctz h0) 3))
+                (let (h1 (& z1 0x8080808080808080))
+                  (if h1 (+ p 8 (>> (ctz h1) 3))
+                    (let (h2 (& z2 0x8080808080808080))
+                      (if h2 (+ p 16 (>> (ctz h2) 3))
+                        (+ p 24 (>> (ctz (& z3 0x8080808080808080)) 3))))))))))
+        (rec go1 (p p)
+          (if (<= (+ p 8) end)
+            (let (hits (& (zero-bytes (^ (| (load8 p 0) 0x2020202020202020) d)) 0x8080808080808080))
+              (if (not hits) (go1 (+ p 8)) (+ p (>> (ctz hits) 3))))
+            (= p end) end
+            (= (| (load1 p 0) 32) low) p
+            (go1 (+ p 1))))))))
+(def (re-first-ci s from sl low)
+  (if (>= (- sl from) 16) (- (scan-byte-ci-long (+ s from) (+ s sl) low) s)
+    (rec go (p from) (if (or (>= p sl) (= (| (load1 s p) 32) low)) p (go (+ p 1))))))
 (def (re-first s from sl c) (if (>= (- sl from) 16) (- (scan-byte-long (+ s from) (+ s sl) c) s) (byte-at-or-end s from sl c)))
 (def (re-whole head from) (re-seek head (& from 0xffffffff) (load8 RE-S 0) (load8 RE-SL 0)))
 (closed (re-search (prog val) (str val) from)
