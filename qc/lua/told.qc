@@ -26,7 +26,7 @@
 ;; WHERE IT IS: a frame is one block too, and behind these words stand its locals.
 (def FR-ABOUT 8) (def FR-SELF 16) (def FR-PARENT 24) (def FR-PLACE 32) (def FR-CALLED 40) (def FR-HOW 48) (def FR-REST 56) (def FR-ARGS 64) (def FR-GAVE 72) (def FR-GUARDED 80)   ; the last: what of the library the one that it has called calls itself
 (def FR-WORDS 10)
-(def BY-TAIL 1) (def BY-HOOK 2) (def BY-COLLECTOR 3)
+(def BY-TAIL 1) (def BY-HOOK 2) (def BY-COLLECTOR 3) (def BY-HANDLER 4)
 (def (local-word slot) (* 8 (+ FR-WORDS slot)))
 
 ;; Names that say something of the whole text, which is then read once more.
@@ -60,6 +60,7 @@
 (room PLACED-LINE 8)   ; that of the last place, if all come by it: each line that is reached has one
 (def (told-line line) (if (and (telling?) (!= line (load8 PLACED-LINE 0))) (told-place line (g F-FRAME-AT))))
 (def (behind-sign) (if (telling?) (s LAST-LINE (g LINE))))      ; what is on the left of a sign is fetched when that has been read
+(def (told-from line) (if (telling?) (s LAST-LINE line)))         ; a function is defined where its statement begins
 (def (told-end-line) (told-line (g LAST-LINE)))
 
 (rare (told-function first)

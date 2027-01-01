@@ -18,18 +18,27 @@
     (if (and (not JS) binary) (parse-dumped p n) (parse p n))))
 (def WHOLE-SOURCE (<< 1 16))   ; reading so long a text uses up memory as it comes (on/linux.qc)
 ;; Return the entry number, or what the system says, which is not above zero, if the file could not be read. MODE says what may be in it. Release the mapping even on a syntax error.
+;; All that comes out of a pipe, whose length nobody knows before. Writes where it is and how much room it has to AT, gives its length or the error.
+(closed (piped fd at)
+  (rec go (p (map-room WHOLE-SOURCE) room WHOLE-SOURCE got 0)
+    (let (n (sys 0 fd (+ p got) (- room got 8)))
+      (if (<= n 0) (do (store8 at 0 (int p)) (store8 at 8 room) (if (< n 0) n got))
+        (< (+ got n 8) room) (go p room (+ got n))
+        (let (q (map-room (* 2 room))) (do (copy q p (+ got n)) (sys 11 p room) (go q (* 2 room) (+ got n))))))))
+(def (stdin-or (name val)) val (if (= name 0) (str-text "/dev/stdin") name))
 (room SOURCE-OPEN 8)   ; the file that quench was started with, which has been looked at and is open, or 0
 (closed (file-parsed (name val) (mode val))
-  (let (open (load8 SOURCE-OPEN 0) fd (if open open (sys 2 (+ (int (path-of name)) BYTES) 0 0)))
+  (let (open (load8 SOURCE-OPEN 0) fd (if open open (sys 2 (+ (int (path-of (stdin-or name))) BYTES) 0 0)))
     (store8 SOURCE-OPEN 0 0)
     (if (< fd 0) fd
-      (let (n (sys 8 fd 0 2) small (<= n 4096) buf (fresh 4112) got (if (and small (> n 0)) (do (sys 8 fd 0 0) (sys 0 fd buf n)) n)
-            p (if small (int buf) (sys 9 0 (+ n 8) 1 2 fd 0)) source (fresh 24))
+      (let (size (sys 8 fd 0 2) buf (fresh 4112) pipe (if (< size 0) (piped fd buf)) n (if (>= size 0) size (< pipe 0) pipe (- (load8 buf 8) 8)) small (and (>= size 0) (<= n 4096))
+            got (if (< size 0) pipe (and small (> n 0)) (do (sys 8 fd 0 0) (sys 0 fd buf n)) n)
+            p (if small (int buf) (< size 0) (load8 buf 0) (sys 9 0 (+ n 8) 1 2 fd 0)) source (fresh 24))
         (sys 3 fd)
         (if (< (min got p) 0) (min got p)
           (do
             (if small (store8 (+ buf got) 0 0) (> n WHOLE-SOURCE) (small-pieces 0))
-            (store8 ROOTS R-CHUNK (str-join (str-text "@") name)) (store8 source 0 p) (store8 source 8 got) (store8 source 16 mode)
+            (store8 ROOTS R-CHUNK (if (= name 0) (str-text "=stdin") (str-join (str-text "@") name))) (store8 source 0 p) (store8 source 8 got) (store8 source 16 mode)
             (let (r (read-chunk parse-file (val source)))
               (if (not small) (sys 11 p (+ n 8)))
               (its-pages-away)
@@ -72,9 +81,11 @@
 ;; L: its name, and what may be in it
 (rare (file-main (l val)) val
   (let (name (list-at l 0) entry (file-parsed name (list-at l 1)))
-    (if (> entry 0) (list-1 (main-closure entry)) (thrown (str-join (str-text "cannot open ") (str-join name (str-join (str-text ": ") (error-text (- 0 entry)))))))))
-(apart (lib-loadfile (f val) (l val)) val (let (name (need-text 1 "loadfile" (lua-pick l 0))) (do (only-at-run) (in-env (catch file-main (list-2 name (let (mode (lua-pick l 1)) (if (= mode 0) mode (need-text 2 "loadfile" mode))))) l 2))))
-(apart (lib-dofile (f val) (a val)) val (do (only-at-run) (lua-call-0 (lua-first (file-main (list-2 (need-text 1 "dofile" a) (val 0)))))))
+    (if (> entry 0) (list-1 (main-closure entry)) (thrown (str-join (str-text "cannot open ") (str-join (stdin-or name) (str-join (str-text ": ") (error-text (- 0 entry)))))))))
+;; Without a name it is what comes in.
+(def (file-name who (a val)) val (if (= a 0) a (need-text 1 who a)))
+(apart (lib-loadfile (f val) (l val)) val (let (name (file-name "loadfile" (lua-pick l 0))) (do (only-at-run) (in-env (catch file-main (list-2 name (let (mode (lua-pick l 1)) (if (= mode 0) mode (need-text 2 "loadfile" mode))))) l 2))))
+(apart (lib-dofile (f val) (a val)) val (do (only-at-run) (lua-call-0 (lua-first (file-main (list-2 (file-name "dofile" a) (val 0)))))))
 ;; The program's own function is entered once. Only what may compile a loop in it still asks for its rows; nobody else finds any.
 (def (run-once f)
   (if (not (and (keeps-rows) (= (step-word f) 1)))
