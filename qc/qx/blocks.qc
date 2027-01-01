@@ -131,3 +131,4 @@
 (def CHOSEN (+ B-COMPACT B-LISTED))
 (def (selected? blocks key) (!= (& blocks (- 0 key)) 0))
 (def (default-blocks key) (or (= key B-SAVED-LIST) (= key B-NUMBERS) (= key B-THREADS) (= key B-CLOSE) (= key B-BASIC) (= key B-WEAK) (= key B-TOLD) (= key B-CLASSES)))
+(def (finished-blocks key) (and (!= key B-CLASSES) (default-blocks key)))   ; of a finished program of which nothing is proven

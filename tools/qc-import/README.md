@@ -366,8 +366,10 @@ static and does not predict a number of failing tests.
 
 Use trusted input from the pinned expander. This is a migration check.
 The syntax CLI reserves 4 MiB plus 4 KiB per input byte, capped
-at 256 MiB. A separate table holds 1,024 to 131,072 interned symbols,
-sized by the input length. Minimal's `map-room` reserves virtual address
+at 256 MiB. The initial intern index has 1,024 to 131,072 slots,
+sized by the input length. At 75% occupancy it doubles up to 4,194,304
+slots (32 MiB) and releases the previous index. Symbols stay in place.
+At the final load threshold the host exits 95. Arena exhaustion exits 94. Minimal's `map-room` reserves virtual address
 space and only written pages become resident. The process releases the
 arena on exit. The upstream `big-decimal` fold creates a new decimal digit
 list per input digit. Its total temporary space is quadratic for long
