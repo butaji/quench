@@ -26,11 +26,13 @@
                              (let (c (load1 u 0))
                                (if (= c K-FN) (let (id (load4 u 8)) (if (or (< id (load8 FIRST-LUA 0)) (and (!= id n) (<= (fn-count (fn id)) 40))) K-FN 0))
                                  (= c K-TABLE) K-TABLE
-                                 (and (= c K-VALS) (= (size-of u) 16) (let (t (loadv u 8)) (and (object-word? t) (= (load1 t 0) K-TABLE)))) K-VALS 0))
+                                 (and (= c K-VALS) (= (size-of u) 16)
+                                      (let (t (loadv u 8))
+                                        (or (and (object-word? t) (= (load1 t 0) K-TABLE)) (small? t)))) K-VALS 0))
                              (or (= u 0) (float? u) (int? u) (= (tag-of u) T-BOOL)) 1 0)
                         uv (if (= uk 1) (int u) (= uk K-FN) (load4 u 8)
                              (= uk K-TABLE) (| (if (or (own? (layout-of u)) (= u (loadv ROOTS R-GLOBALS))) 0 (layout-word u)) (= (meta-of u) 0))
-                             (= uk K-VALS) (let (t (loadv u 8)) (| (if (or (own? (layout-of t)) (= t (loadv ROOTS R-GLOBALS))) 0 (layout-word t)) (= (meta-of t) 0))) 0))
+                             (= uk K-VALS) (let (t (loadv u 8)) (if (small? t) (int t) (| (if (or (own? (layout-of t)) (= t (loadv ROOTS R-GLOBALS))) 0 (layout-word t)) (= (meta-of t) 0)))) 0))
                     (if (not hits) (do (store8 up 0 uk) (store8 up 8 uv) 0)
                       (or (!= (load8 up 0) uk) (!= (load8 up 8) uv)) (do (store8 up 0 0) 1)
                       0)))))
@@ -96,7 +98,7 @@
   (if (= kind 0) 1
     (= kind 1) (= (load8 w off) v)
     (= kind K-TABLE) (matches-table? (loadv w off) (& v 1) (& v -2))
-    (= kind K-VALS) (let (u (loadv w off)) (and (object-word? u) (= (load1 u 0) K-VALS) (matches-table? (loadv u 8) (& v 1) (& v -2))))
+    (= kind K-VALS) (let (u (loadv w off)) (and (object-word? u) (= (load1 u 0) K-VALS) (if (small? (val v)) (= (load8 u 8) v) (matches-table? (loadv u 8) (& v 1) (& v -2)))))
     (matches-function? (loadv w off) v)))
 (closed (all-wide? n)
   (and

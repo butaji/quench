@@ -123,6 +123,7 @@
                                            (scan (+ j 1) init-n init-v inc-row inc-tmp 1))
                                        (scan (+ j 1) init-n init-v inc-row inc-tmp 1))
                                      (if (and (reads rj 0 z) (!= j cl)
+                                              (not (and (< j from) (= oj 1) (lane-fixed? z)))
                                               (not (and (>= inc-row 0) (= j inc-row) (= inc-tmp -1)))
                                               (not (and (= oj 24) (> j from) (< j to)
                                                         (lane-one? (row-b rj))
