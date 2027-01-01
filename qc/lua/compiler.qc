@@ -417,7 +417,7 @@
 (def (compiled-away) (do (compiler-away) (if (> (- (load8 HEAP 8) (load8 HEAP 96)) WHOLE-FROM) (turns-away))))
 (apart (compile-live n at)
   (if at (do (copy8 (+ GIVEN-EXAMPLES 8) at 7) (examples-in (int at))))
-  (numbered-room) (store2 (next-version n) 0 0)
+  (rest-away) (numbered-room) (store2 (next-version n) 0 0)
   (if (not (load8 GUARD-SPEC 0)) (store8 GUARD-SPEC 0 (take 280)))
   (if (not (alias-of n))
     (let (id (function))
