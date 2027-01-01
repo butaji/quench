@@ -143,10 +143,11 @@ from 98,368 B to 96,768 B, while the shared Quench image grew by 4,096 B.
 
 The full `tests/run.sh` run returned failure at list projection budgets. Both
 reported `#0 UNHURRIED=1` at 699 per-source rows against a limit of 687, a
-12-row excess. The run reached the JavaScript source-dispatch check, which
-passed in all three modes. The built `target/quench` was 3,219,456 B against
-the unchanged 2,424,832 B ceiling, an excess of 794,624 B. The QX image was
-589,824 B.
+12-row excess. The decoded list records show 3,248 visits, 2,938 instruction
+bytes, and 22 source rows for this body. The run reached the JavaScript
+source-dispatch check, which passed in all three modes. The built
+`target/quench` was 3,219,456 B against the unchanged 2,424,832 B ceiling, an
+excess of 794,624 B. The QX image was 589,824 B.
 
 The eight V8 v7 JavaScript workloads passed all 24 no-JIT, default, and AOT
 output checks against Node. `tests/construct.js` also matched its expected
