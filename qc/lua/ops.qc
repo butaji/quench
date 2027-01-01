@@ -145,11 +145,12 @@
 ;; An object is asked for its text. Of all others the numbers are compared.
 (def (js-object? (v val)) (not (or (number? v) (str? v) (= v 0) (= (tag-of v) T-BOOL))))
 (rare (js-eq-other (a val) (b val))
-  (if (not JS) 0
-    (js-object? a) (if (js-object? b) (= a b) (js-eq (js-asked a 0) b))
-    (js-object? b) (js-eq a (js-asked b 0))
-    (and (str? a) (str? b)) (str-same a b)
-    (f= (js-float a) (js-float b))))
+  (if JS
+    (if (js-object? a) (if (js-object? b) (= a b) (js-eq (js-asked a 0) b))
+      (js-object? b) (js-eq a (js-asked b 0))
+      (and (str? a) (str? b)) (str-same a b)
+      (f= (js-float a) (js-float b)))
+    0))
 ;; It has no metatable, or one that only says where to look on.
 (def (plain-meta? (t val)) (let (m (meta-of t)) (or (= m 0) (= (meta-word m) (load8 INDEX-ONLY 0)))))
 (rare (tables-equal (a val) (b val))
