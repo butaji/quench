@@ -20,5 +20,9 @@ after 0
 undefined
 after 1
 false
+undefined undefined undefined
+ReferenceError missing is not defined true true true
+ReferenceError
+undefined
 5
 NaN

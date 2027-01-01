@@ -1,0 +1,10 @@
+1 2 7 undefined undefined
+ReferenceError
+undefined undefined
+42 number
+true
+ReferenceError
+ReferenceError
+undefined
+true true true false true
+false false false true false

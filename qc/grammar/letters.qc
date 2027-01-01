@@ -12,7 +12,7 @@
             ((when (brackets? c)) (long-text))
             ((sign-from c))))
       ((no-word))))
-(letters (number-word) (number-seen (number-letters (or ((when (hex?)) 'p') ('e')))))
+(def (number-word) (if JS (js-number-word) (number-letters (if (hex?) 'p' 'e') 0)))
 ;; What qx fills from the letters of the language: pairs of letters, each from one to the other, for a kind; or what one means.
 (def (letters-filled to letters)
   (let (end (behind-term letters))
