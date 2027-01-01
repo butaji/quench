@@ -63,8 +63,9 @@ checked(pathlib.Path(sys.argv[2]))
 place = pathlib.Path("target/mach")
 shutil.rmtree(place, ignore_errors=True)
 shutil.copytree("qc", place / "qc")
-for ours, theirs in (("linux-x86", "darwin-x86"), ("linux-exec", "mac-exec")):
-    shutil.copy(place / f"qc/print/{ours}.qc", place / f"qc/print/{theirs}.qc")
+shutil.copytree("target/js", place / "target/js", ignore=lambda at, names: [name for name in names if name != "full.qc"])   # the one generated file that qc/ uses
+for ours, theirs in (("print/linux-x86", "print/darwin-x86"), ("print/linux-exec", "print/mac-exec"), ("js/import/linux", "js/import/mac")):
+    shutil.copy(place / f"qc/{ours}.qc", place / f"qc/{theirs}.qc")
 subprocess.run([QX, "qx/mac-x86.qc", "qx"], cwd=place, check=True)
 subprocess.run(["./qx", "quench/mac-x86.qc", "quench"], cwd=place, check=True)
 quench = linux(place / "quench")
