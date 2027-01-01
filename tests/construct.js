@@ -407,7 +407,8 @@ function caught(a, b) { var m = a * b; return function () { return 1 / m; }; }
 function minus(a, b, c) { var m = (c | 0) - a * b; return 1 / m; }
 for (var k = 0; k < 400; k++) {
   var out = [bits(-3, 0, 5), heard(-3, 0), summed(-1, 0, 0), summed(1, 0, 0), less(-1, 0), whole(-1, 0, 0), kept(-2, 0), round(-1, 0, 3), later(-1, 0, 0), later(-1, 0, 1),
-    twice(-1, 0), quiet(-1, 0), quiet(-3, 5), both(-1, 0), text(-1, 0), 1 / given(-1, 0), caught(-1, 0)(), minus(-1, 0, 0), minus(1, 0, 0), bits(1 << 30, 1 << 30, 7), bits(.5, 0, -1)];
+    twice(-1, 0), quiet(-1, 0), quiet(-3, 5), both(-1, 0), text(-1, 0), 1 / given(-1, 0), caught(-1, 0)(), minus(-1, 0, 0), minus(1, 0, 0), bits(1 << 30, 1 << 30, 7), bits(.5, 0, -1),
+    inv(0 * -1), inv(-1 * 0), inv(0 * 1), inv(1 * 0), inv(4294967296 * -4294967296)];
   if (k % 399 == 0) console.log(out.join(" "));
 }
 })();
