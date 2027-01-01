@@ -319,7 +319,9 @@
 ;; behind the reading, and whenever so much is moved that reading them again costs nothing beside it. Image writers without such a part leave its place and size 0.
 (rare (code-away) (let (far (load8 (fn 1) 48) usual (load4 (fn 1) 60)) (sys 28 (- far usual) (+ usual (load4 (fn 1) 56)) 4)))
 ;; Beside a small heap the compiler's own pages are much, so they go as soon as it is done. Beside a large one reading them again costs more than they take.
-(rare (compiler-away) (if (<= (- (load8 HEAP 8) (load8 HEAP 96)) WHOLE-FROM) (sys 28 (load8 (fn 1) 48) (load4 (fn 1) 56) 4) 0))
+;; There they go at the next collection.
+(rare (compiler-away) (if (<= (- (load8 HEAP 8) (load8 HEAP 96)) WHOLE-FROM) (its-pages-away) 0))
+(def (its-pages-away) (sys 28 (load8 (fn 1) 48) (load4 (fn 1) 56) 4))
 ;; What the parser, mix and the printer wrote for themselves (core/write.qc, TURNS) is read by nobody once they are done. Beside a large heap it goes back then.
 (def (turn-away from size) (sys 28 from size 4))
 (rare (turns-away)
@@ -361,7 +363,7 @@
         to (if slides old (or more (>= old new)) at-then paired (if (= old at) (+ at HALF-SPACE) at) (+ new size)))
     (do
       (if (> used WHOLE-FROM) (small-pieces 0))
-      (if (> used SLIDES-FROM) (code-away))
+      (if (> used SLIDES-FROM) (code-away) (> used WHOLE-FROM) (its-pages-away))
       (if (and grow at) (do (seldom grow) (release-destination at size source)))
       ;; For a copy within the first page, only the occupied half can contain source pointers.
       (if (and paired (= apart 0)) (moving-objects old (load8 HEAP 0)))
