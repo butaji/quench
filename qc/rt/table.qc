@@ -343,7 +343,7 @@
 (closed (key-at? (l val) (k val) p)
   (and (u< (- p 1) (keys-count l)) (= (load8 (+ (int (keys-of l)) (<< p 3)) 0) k)))
 ;; What stands under whole number k outside the list. That changes nothing.
-(quiet (beside (t val) i) val
+(rare (beside (t val) i) val
   (let (list (list-of t))
     (if (not (beyond? list)) (val 0)
       (let (v (if (u< i (room-in-list list)) (at list (+ i 1)) (val 0)))
