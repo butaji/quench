@@ -1,5 +1,5 @@
 """Each program: at least 2x the speed of each reference, startup and peak RSS at most 0.75x of it.
-no-jit against Lua 5.5.1 and LuaJIT with JIT off, default against LuaJIT with JIT on, aot against C++ -O3. For C++, build the harness first:
+no-jit against Lua 5.5.1 and LuaJIT with JIT off, default against Lua 5.5.1 and LuaJIT with JIT on, aot against C++ -O3. For C++, build the harness first:
 cd bench/are-we-fast-yet/benchmarks/C++ && clang++ -O3 -ffp-contract=off -std=c++17 src/*.cpp src/memory/*.cpp -o ../../../../target/harness"""
 import argparse
 import math
@@ -16,7 +16,7 @@ sys.path.insert(0, str(root / "bench"))
 from goals import Gap, choices, compare, launcher, measure
 MODES = "no-jit,default,aot"
 parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-parser.add_argument("--lua55", default="lua5.5", help="Lua 5.5.1 reference for no-jit")
+parser.add_argument("--lua55", default="lua5.5", help="Lua 5.5.1 reference for no-jit and default")
 parser.add_argument("--luajit", default="luajit")
 parser.add_argument("--lua", help="optional legacy Lua reference commands for no-jit, comma-separated")
 parser.add_argument("--quench", default="target/quench")
@@ -73,7 +73,7 @@ for name, title, inner in programs:
     )
     modes = {
         "no-jit": ([[q, "--no-jit", source] for q in builds], no_jit_rivals),
-        "default": ([[q, source] for q in builds], [([options.luajit, source], False)]),
+        "default": ([[q, source] for q in builds], [([options.lua55, source], False), ([options.luajit, source], False)]),
         "aot": ([[str(image)] for image in images], [cpp]),
     }
     for mode in options.modes.split(","):

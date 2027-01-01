@@ -592,7 +592,8 @@
   (if (>= at (load8 sp 0)) (usage) (lua-main sp at run-file)))
 (closed (quench args)
   (let (sp (cost-args args) cmd (if (> (load8 sp 0) 1) (load8 sp 16) (usage)) aot (aot? cmd))
-    (all-parted (not (no-jit? cmd)))
+    ;; Each part is a question to the system. A run of Lua that compiles nothing is far below its goal for memory, and its start is short.
+    (let (compiles (not (no-jit? cmd))) (if (or JS compiles) (all-parted compiles)))
     ;; They get pages of their own: a write beside our records would bring in what lies around those in the file.
     (store8 (fn 0) 0 (/ (pages (* FN (made))) FN)) (store8 FIRST-LUA 0 (made))
     (begun aot)
