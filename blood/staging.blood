@@ -4,7 +4,7 @@ namespace quench
 // late descents the dynamic tree. Binding the early tree leaves a unary
 // fold whose early input is the remaining tree. Quotation stops traversal.
 @derive(Copy, Eq, Show)
-enum Head { Symbol(u64), Early, Late, Quote, Left, Right, LaterLeft, LaterRight, Case, LaterCase, Payload, Operand, Operator, Pair, Resolve, Primitive }
+enum Head { Symbol(u64), Literal, Early, Late, Quote, Left, Right, LaterLeft, LaterRight, Case, LaterCase, Payload, Operand, Operator, Pair, Resolve, Primitive }
 
 // Open syntax carries a typed port, never a sample guest payload.
 // The interpreter can inspect a port's head and quote its provenance.
@@ -13,7 +13,7 @@ enum Port { Operation, First, Second }
 
 @derive(Copy, Eq, Show)
 enum Form {
-    Input(Port),
+    Input(Port), Symbol(u64),
     Early, Late, Quote, Left, Right, LaterLeft, LaterRight, Case(Head), LaterCase,
     Pair, Graft, Resolve, Compute, Payload,
     Operand(Evidence), Operator(Binary), Frame, Value(V)
@@ -22,7 +22,7 @@ enum Form {
 fn head(f: Form) -> Head {
     match f {
         .Input(.Operation) => .Operator, .Input(_) => .Operand,
-        .Value(.Text(k)) => .Symbol(k),
+        .Symbol(k) => .Symbol(k), .Value(_) => .Literal,
         .Early => .Early, .Late => .Late, .Quote => .Quote,
         .Left => .Left, .Right => .Right, .LaterLeft => .LaterLeft,
         .LaterRight => .LaterRight, .Case(_) => .Case, .LaterCase => .LaterCase,
@@ -96,7 +96,8 @@ fn Staging.interpreter(mut a: Staging) -> u64 {
     p = a.add(.Case(.Quote),payload,p)
     p = a.add(.Case(.Early),d,p)
     p = a.add(.Case(.Operator),op,p)
-    a.add(.Case(.Operand),read,p)
+    p = a.add(.Case(.Operand),read,p)
+    a.add(.Case(.Literal),s,p)
 }
 
 @derive(Copy)
@@ -185,10 +186,17 @@ fn Specializer.definition(mut t: Specializer,code: Vec<Op>,i: u64) -> Option<Def
     t.project(op,x,y)
 }
 
+// A known guest value is syntax for a literal. Only addresses need the
+// frame. The ordinary Early rule then lifts literals into quotations.
+fn Staging.argument(mut a: Staging,e: Evidence) -> u64 {
+    if e is .Known(v) { return a.add(.Value(v)) }
+    a.add(.Operand(e))
+}
+
 fn Projection.lower_pair(mut t: Projection,op: Binary,x: Evidence,y: Evidence) -> Option<Definition> {
     let mark = t.arena.terms.len()
-    let l = t.arena.add(.Operand(x))
-    let r = t.arena.add(.Operand(y))
+    let l = t.arena.argument(x)
+    let r = t.arena.argument(y)
     let source = t.arena.add(.Operator(op),l,r)
     let residual = t.arena.residualize(t.compiler,source)
     let d = t.arena.lower(residual.term)

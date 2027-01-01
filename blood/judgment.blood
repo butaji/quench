@@ -33,7 +33,8 @@ fn Staging.judge(a: Staging,i: u64) -> Judgment {
         .Quote if t.left < i => match a.terms[t.left].form {
             .Input(.Operation) | .Operator(_) => .Operator(t.left),
             .Input(_) => .Address(t.left),
-            .Operand(e) if e.producer() => .Address(t.left),
+            .Value(_) => .Value(t.left),
+            .Operand(e) if e.producer() && !(e is .Known(_)) => .Address(t.left),
             _ => .Reject
         },
         .Compute | .Pair | .Resolve if t.left < i && t.right < i =>
@@ -50,11 +51,17 @@ fn bind_definition(op: Binary,x: Evidence,y: Evidence) -> Option<Definition> {
     .Some(Definition { operation: op,gap: goal_gap(x,y) })
 }
 
+fn Staging.evidence(a: Staging,i: u64) -> Option<Evidence> {
+    match a.terms[i].form {
+        .Value(v) => .Some(.Known(v)), .Operand(e) => .Some(e), _ => .None
+    }
+}
+
 fn Staging.lower(a: Staging,i: u64) -> Option<Definition> {
     let .Expression(op,l,r) = a.judge(i) else { return .None }
     let .Operator(kind) = a.terms[op].form else { return .None }
-    let .Operand(x) = a.terms[l].form else { return .None }
-    let .Operand(y) = a.terms[r].form else { return .None }
+    let .Some(x) = a.evidence(l) else { return .None }
+    let .Some(y) = a.evidence(r) else { return .None }
     bind_definition(kind,x,y)
 }
 

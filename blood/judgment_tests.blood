@@ -79,7 +79,7 @@ test "deep typed arithmetic closes under all three projections and restaging" {
     let a = Staging {}
     let language = Interpreter { term: a.interpreter() }
     let p = a.projections(language)
-    let one = a.add(.Operand(.Known(.Num(1))))
+    let one = a.argument(.Known(.Num(1)))
     let tree = a.add(.Operand(.Read(0)))
     for _ in 0..12 { tree = a.add(.Operator(.Add),tree,one) }
     let code = a.checked(p,tree)
@@ -88,4 +88,55 @@ test "deep typed arithmetic closes under all three projections and restaging" {
     a.vm.frames.push(Frame { parent: 0,locals: [.Num(30)] })
     let result = a.bind(code.term,frame)
     assert a.terms[result].form == .Value(.Num(42))
+}
+
+test "typed literal residuals contain no frame access even for guest string IDs" {
+    let a = Staging {}
+    let language = Interpreter { term: a.interpreter() }
+    let p = a.projections(language)
+    for v in [V.Text(5),V.Num(42),V.Bool(false),V.Nil,V.Float(0)] {
+        let input = a.argument(.Known(v))
+        let code = a.checked(p,input)
+        assert a.judge(code.term) == .Value(input)
+        assert a.terms[code.term].form == .Quote
+        assert a.bind(code.term,input) == input
+    }
+}
+
+test "all projections preserve independently authored typed target code" {
+    let a = Staging {}
+    let language = Interpreter { term: a.interpreter() }
+    let p = a.projections(language)
+    let frame = a.add(.Early)
+    let slot = a.add(.Operand(.Read(0)))
+    let address = a.add(.Quote,slot)
+    let load = a.add(.Resolve,address,frame)
+    let literal = a.add(.Value(.Num(2)))
+    let two = a.add(.Quote,literal)
+    for term in [frame,address,load,two] {
+        assert a.judge(term) != .Reject
+        let out = a.checked(p,term)
+        assert a.same_code(term,out.term)
+    }
+    let mark = a.terms.len()
+    for row in INFIX {
+        let .Calc(op) = row.3 else { continue }
+        let symbol = a.add(.Operator(op))
+        let operation = a.add(.Quote,symbol)
+        for left in [load,two] {
+            for right in [load,two] {
+                let pair = a.add(.Pair,left,right)
+                let term = a.add(.Compute,operation,pair)
+                assert a.judge(term) is .Expression(_,_,_)
+                let out = a.checked(p,term)
+                assert a.same_code(term,out.term)
+                let args = a.add(.Pair,term,left)
+                let nested = a.add(.Compute,operation,args)
+                assert a.judge(nested) == .Nested
+                let result = a.checked(p,nested)
+                assert a.same_code(nested,result.term)
+            }
+        }
+        a.terms.truncate(mark)
+    }
 }

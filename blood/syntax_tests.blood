@@ -5,8 +5,8 @@ test "one self-applied classifier accepts distinct static languages" {
     let interpreter = Interpreter { term: a.classifier() }
     let compiler = a.compiler_for(interpreter)
     let second = a.second(interpreter)
-    let hit = a.add(.Value(.Text(5)))
-    let miss = a.add(.Value(.Text(8)))
+    let hit = a.add(.Symbol(5))
+    let miss = a.add(.Symbol(8))
     for answer in [3i64,7i64] {
         let yes = a.answer(answer)
         let no = a.answer(0)
