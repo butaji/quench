@@ -77,7 +77,7 @@
 (def SHARED (<< 1 27))
 ;; Its last element was taken away once: whoever reads or writes here meets nil at times, and code made for this list answers that itself.
 (def EMPTIED (<< 1 26))
-(def (shared? (list val)) (& (load4 list 12) SHARED))
+(def (shared? (list val)) (& (load4 list 12) SHARED))   ; only in JavaScript, but asked of any: so what grows and hashes is there once for both
 (def (list-says? (t val) bit) (& (load4 (list-of t) 12) bit))
 (def R-HARMLESS-ARRAY (+ R-LUA 152))   ; the list of metatables that hold no numbers
 (def (numberless? (m val)) (= (list-of m) (loadv ROOTS R-EMPTY-ARRAY)))
@@ -96,7 +96,7 @@
 (closed (list-made (t val))
   (if (= (list-of t) (loadv ROOTS R-EMPTY-ARRAY)) (give-list t)
     (= (list-of t) (loadv ROOTS R-HARMLESS-ARRAY)) (do (give-list t) (store4 (list-of t) 12 HARMLESS))
-    (and JS (shared? (list-of t))) (do (unshare-list t (list-of t)) 0) 0))
+    (shared? (list-of t)) (do (unshare-list t (list-of t)) 0) 0))
 (rare (unshare-list (t val) (list val)) val
   (let (n (load4 list 8) r (new-list-at (grows-in t) n))
     (do (store4 r 8 n)
@@ -394,7 +394,7 @@
       (grow-object b had (- bytes had)) b
       (let (r (allocate-wide kind (grows-in t) (if (= kind K-ARRAY) 2 1) bytes (size-of b)))
         (copy8-wide (+ (int r) 8) (+ (int b) 8) (block-room b))
-        (if (and JS (= kind K-ARRAY) (shared? b)) (store4 r 12 (& (load4 r 12) (^ SHARED -1))))
+        (if (and (= kind K-ARRAY) (shared? b)) (store4 r 12 (& (load4 r 12) (^ SHARED -1))))
         r))))
 (def FIRST-ROOM 2)
 (grows (list-push (t val) (v val))
