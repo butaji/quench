@@ -490,8 +490,13 @@
 (def (behind-root x)
   (if (and (= (made-op x) 1) (!= (kind (made-a x)) NUM)) (behind-root (made-a x))
     (and (= (made-op x) 24) (known (made-b x))) (+ (lo (made-b x)) (behind-root (made-a x))) 0))
+;; An object may lie in another, as a list in its table: what stands in it stands in that one too, whatever kind the two are of.
+(def (nested? x) (if (= x NONE) 0 (= (behind-root x) 0) 0 (= (kind x) VAL) (= (kind (root-of x)) VAL) 0))
 (def (meets base off n e)
-  (let (b (load8 e 8) o (load8 e 16) m (size (load8 e 24)))
+  (let (b (load8 e 8) o (load8 e 16) in (nested? base) within (nested? b))
+    (meets-at (if in (root-of base) base) (if in (+ off (behind-root base)) off) n (if within (root-of b) b) (if within (+ o (behind-root b)) o) e)))
+(closed (meets-at base off n b o e)
+  (let (m (size (load8 e 24)))
     (if (or (= (load8 e 24) 3) (= (load8 e 24) 4))
         (let (kb (kind-at b 0) kbase (kind-at base off) f (load8 APART-OBJ 0) rel (if (and f kbase) (call f (being b) (- -3 kbase)) 0))
           (if (and (= base NONE) (a-room off)) 0

@@ -10,7 +10,7 @@ benches/apps.py --board [--seed S] [--sizes XS,S] [--levels XS,S]
 - COMPLEXITY is what a program is made of, each level has all of those below it: numbers in loops; branches, lists and calls; records and text; classes with methods, and
   closures; maps, inheritance and text that is built; recursion, trees, sorting, several results and metatables; coroutines, errors and patterns.
   With it grow how deep blocks and expressions are nested.
-- PIECES of all programs of AWFY stand between, and all forms of the grammar come: `apps.py --covers` names those that no program has.
+- pieces.lua has a piece of each program of AWFY, of most of V8-v7 and JetStream 3, and of what else is hard for a dynamic language: they stand between, and all forms of the grammar come: `apps.py --covers` names those that no program has.
 - The argument of a program is how many rounds it runs. All that a round works out goes into the sums that are printed at the end, so none of it is idle.
   With 0 rounds it only makes its data: that is its start.
 - What a round costs is estimated while it is written: a call goes only where there is room for it, so no program runs away.
@@ -18,6 +18,7 @@ benches/apps.py --board [--seed S] [--sizes XS,S] [--levels XS,S]
 import argparse
 import os
 import random
+import re
 import statistics
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
@@ -27,6 +28,7 @@ import llvm
 
 ROOT = Path(__file__).resolve().parent.parent
 HERE = ROOT / "target/apps"
+BESIDE = Path(__file__).resolve().parent
 NOWHERE = os.open(os.devnull, os.O_WRONLY)
 
 LEVELS = ["XS", "S", "M", "L", "XL", "XXL", "XXXL"]
@@ -80,50 +82,14 @@ DOES = [
      "{=i} = (LABEL[{c}] + LABEL({i}) + #LABEL + -LABEL + #(LABEL .. 'x') + (LABEL < LABEL and 1 or 0)) & 0xffff"),
     (5, "local LABEL = table.pack({i}, {s}, {i})\n{=i} = (LABEL.n + select(2, table.unpack({{1, {i}, 3}}))) & 0xffff"), (6, "local LABEL = {s}:gsub('%a', {{a = 'x'}})\n{=i} = {=i} + #LABEL"),
     (6, "for NAME:s in ('one two ' .. {s}):gmatch('%a+') do {=i} = ({=i} + #NAME) & 0xffff end")]
-# What the programs of AWFY are made of, one piece of each, with other numbers each time. SEED is a number of the function around it, GOT takes what comes out.
-PIECES = [
-    (0, "local r, k, cr, ci = 0.0, 0, {f} % 1.0 - 0.5, 0.{c}\nlocal im = 0.0\nwhile k < SMALL do\nlocal z = r * r - im * im + cr\nim = 2.0 * r * im + ci\nr = z\nk = k + 1\nif r * r + im * im > 4.0 then break end\nend\nGOT = k"),     # Mandelbrot
-    (1, "local flags = {{}}\nfor at = 1, SMALL * 4 do flags[at] = true end\nfor at = 2, #flags do\nif flags[at - 1] then\nGOT = GOT + 1\nlocal k = at + at\nwhile k <= #flags do flags[k - 1] = false k = k + at end\nend\nend"),     # Sieve
-    (1, "local rows, maxs, mins = {{}}, {{}}, {{}}\nfor at = 1, 8 do rows[at], maxs[at], mins[at] = true, true, true end\nfor at = 9, 16 do maxs[at], mins[at] = true, true end\n"
-     "local function place(c)\nfor r = 1, 8 do\nif rows[r] and maxs[c + r - 1] and mins[c - r + 8] then\nrows[r], maxs[c + r - 1], mins[c - r + 8] = false, false, false\nGOT = GOT + r\nif c == 1 + {c} % 3 or place(c + 1) then return true end\n"
-     "rows[r] = true maxs[c + r - 1] = true mins[c - r + 8] = true\nend\nend\nreturn false\nend\nplace(1)"),     # Queens
-    (1, "local v = {{}}\nlocal function permute(n)\nGOT = GOT + 1\nif n ~= 0 then\nlocal n1 = n - 1\npermute(n1)\nfor at = n1, 0, -1 do v[n1 + 1], v[at + 1] = v[at + 1], v[n1 + 1] permute(n1) v[n1 + 1], v[at + 1] = v[at + 1], v[n1 + 1] end\nend\nend\n"
-     "for at = 1, 6 do v[at] = at * {c} end\npermute(2 + {c} % 2)\nGOT = GOT + v[2]"),     # Permute
-    (2, "local piles, moved = {{}}, 0\nlocal function push(disk, pile) local top = piles[pile] if top and disk.size >= top.size then error('too big') end disk.next = top piles[pile] = disk end\n"
-     "local function pop(pile) local top = piles[pile] piles[pile] = top.next top.next = nil return top end\nlocal function move(n, from, to) if n == 1 then push(pop(from), to) moved = moved + 1 return end\n"
-     "local other = 6 - from - to move(n - 1, from, other) push(pop(from), to) moved = moved + 1 move(n - 1, other, to) end\nfor at = 4, 1, -1 do push({{size = at}}, 1) end\nmove(2 + {c} % 3, 1, 2)\nGOT = moved"),     # Towers
-    (2, "local seed, balls = SEED & 0xffff, {{}}\nlocal function random() seed = (seed * 1309 + 13849) & 65535 return seed end\nfor at = 1, 5 do balls[at] = {{x = random() % 500, y = random() % 500, xv = random() % 300 - 150, yv = random() % 300 - 150}} end\n"
-     "for _ = 1, SMALL do\nfor at = 1, #balls do\nlocal ball = balls[at]\nball.x = ball.x + ball.xv ball.y = ball.y + ball.yv\nif ball.x > 500 then ball.x = 500 ball.xv = 0 - math.abs(ball.xv) GOT = GOT + 1 end\n"
-     "if ball.x < 0 then ball.x = 0 ball.xv = math.abs(ball.xv) GOT = GOT + 1 end\nif ball.y > {c} * 5 then ball.y = {c} * 5 ball.yv = -ball.yv GOT = GOT + 1 end\nend\nend"),     # Bounce
-    (2, "local function list(n) if n == 0 then return nil end return {{value = n, next = list(n - 1)}} end\nlocal function shorter(a, b) while b do if not a then return true end a, b = a.next, b.next end return false end\n"
-     "local function tail(a, b, c) if shorter(b, a) then return tail(tail(a.next, b, c), tail(b.next, c, a), tail(c.next, a, b)) end return c end\nlocal last = tail(list(5 + {c} % 2), list(4), list(2))\nwhile last do GOT = GOT + last.value last = last.next end"),     # List
-    (2, "local bodies = {{}}\nfor at = 1, 4 do bodies[at] = {{x = at * 1.5, y = at * 0.5, z = {c} / at, vx = 0.0, vy = 0.125, vz = 0.0, mass = at * 0.25}} end\nfor _ = 1, 3 do\nfor at = 1, #bodies do\nlocal one = bodies[at]\nfor k = at + 1, #bodies do\n"
-     "local two = bodies[k]\nlocal dx, dy, dz = one.x - two.x, one.y - two.y, one.z - two.z\nlocal square = dx * dx + dy * dy + dz * dz\nlocal size = 0.01 / (square * math.sqrt(square) + 1.0)\n"
-     "one.vx = one.vx - dx * two.mass * size one.vy = one.vy - dy * two.mass * size one.vz = one.vz - dz * two.mass * size\ntwo.vx = two.vx + dx * one.mass * size two.vy = two.vy + dy * one.mass * size two.vz = two.vz + dz * one.mass * size\n"
-     "end\nend\nfor _, one in ipairs(bodies) do one.x = one.x + 0.01 * one.vx one.y = one.y + 0.01 * one.vy one.z = one.z + 0.01 * one.vz end\nend\nGOT = bodies[1].x + bodies[2].vy < {c} and 1 or 2"),     # NBody
-    (3, "local seed = SEED & 0xffff\nlocal function tree(depth) GOT = GOT + 1 if depth == 1 then seed = (seed * 1309 + 13849) & 65535 return table.pack(seed % 10) end\nlocal made = {{}} for at = 1, 4 do made[at] = tree(depth - 1) end return made end\n"
-     "local all = tree(2 + {c} % 2)\nGOT = GOT + #all"),     # Storage
-    (3, "local queue, held = nil, {{}}\nlocal function append(packet, to) packet.link = nil if not to then return packet end local at = to while at.link do at = at.link end at.link = packet return to end\nlocal tasks = {{\n"
-     "function(work) if work then held[#held + 1] = work.datum end return 2 end, function(work) if work then work.datum = (work.datum + {c}) % 26 end return 3 end, function() return 1 end}}\n"
-     "for at = 1, 3 do queue = append({{datum = at * {c}, kind = at % 2, link = nil}}, queue) end\nlocal current, left = 1, SMALL\nwhile left > 0 do\nleft = left - 1\nlocal work = queue\nif work then queue = work.link if work.kind == 1 then queue = append(work, queue) end end\n"
-     "current = tasks[current](work)\nend\nfor _, datum in ipairs(held) do GOT = GOT + datum end"),     # Richards
-    (3, "local Constraint, Stay, Scale = {{}}, {{}}, {{}}\nConstraint.__index, Stay.__index, Scale.__index = Constraint, Stay, Scale\nsetmetatable(Stay, Constraint) setmetatable(Scale, Constraint)\n"
-     "function Constraint:satisfied() return self.strength < {c} end\nfunction Stay:execute() end\nfunction Scale:execute() self.to.value = self.from.value * {c} + 1 end\nfunction Scale:satisfied() return true end\n"
-     "local variables, plan = {{}}, {{}}\nfor at = 1, 9 do variables[at] = {{value = at}} end\nfor at = 1, 8 do plan[at] = setmetatable({{from = variables[at], to = variables[at + 1], strength = at}}, at % 3 == 0 and Stay or Scale) end\n"
-     "for _ = 1, 3 do for at = 1, #plan do local one = plan[at] if one:satisfied() then one:execute() end end end\nGOT = variables[9].value & 0xffff"),     # DeltaBlue
-    (4, "local text, at = '[{c},[1,22],{{\"a\":' .. SEED % 100 .. ',\"bc\":[true,3]}}]', 1\nlocal value\nlocal function items(close, with)\nlocal made = {{}}\nat = at + 1\nwhile text:sub(at, at) ~= close do\n"
-     "if with then local stop = text:find('\"', at + 1, true) made[text:sub(at + 1, stop - 1)] = true at = stop + 2 end\nmade[#made + 1] = value()\nif text:sub(at, at) == ',' then at = at + 1 end\nend\nat = at + 1\nreturn made\nend\n"
-     "value = function()\nlocal c = text:sub(at, at)\nif c == '[' then return items(']') elseif c == '{{' then return items('}}', true) elseif c == 't' then at = at + 4 return true end\nlocal from = at\n"
-     "while true do c = text:byte(at) if not c or c < 48 or c > 57 then break end at = at + 1 end\nlocal n = tonumber(text:sub(from, at - 1))\nGOT = GOT + n\nreturn n\nend\nvalue()"),     # Json
-    (5, "local blocks, number, last = {{}}, {{}}, {{}}\nfor at = 1, 10 do blocks[at] = {{name = at, out = {{}}, into = {{}}}} end\nlocal function edge(a, b) local from, to = blocks[a], blocks[b] from.out[#from.out + 1] = to to.into[#to.into + 1] = from end\n"
-     "for at = 1, 9 do edge(at, at + 1) if at % (2 + {c} % 3) == 0 then edge(at + 1, at - 1) end end\nlocal function visit(block, n) number[block] = n local reached = n for _, to in ipairs(block.out) do if not number[to] then reached = visit(to, reached + 1) end end last[n] = reached return reached end\n"
-     "visit(blocks[1], 1)\nlocal parent = {{}}\nlocal function find(x) if parent[x] ~= x then parent[x] = find(parent[x]) end return parent[x] end\nfor _, block in ipairs(blocks) do parent[block] = block end\n"
-     "for _, block in ipairs(blocks) do for _, from in ipairs(block.into) do if number[from] >= number[block] and number[from] <= last[number[block]] then parent[find(from)] = find(block) end end end\nfor _, block in ipairs(blocks) do GOT = GOT + find(block).name end"),     # Havlak
-    (5, "local root, seed = nil, SEED & 0xffff\nlocal function put(node, key, value)\nif not node then return {{key = key, value = value}} end\nif key < node.key then node.left = put(node.left, key, value) elseif key > node.key then node.right = put(node.right, key, value) else node.value = value end\nreturn node\nend\n"
-     "local Vector = {{}}\nVector.__index = Vector\nlocal function vector(x, y, z) return setmetatable({{x = x, y = y, z = z}}, Vector) end\nfunction Vector:plus(o) return vector(self.x + o.x, self.y + o.y, self.z + o.z) end\nfunction Vector:times(k) return vector(self.x * k, self.y * k, self.z * k) end\n"
-     "function Vector:dot(o) return self.x * o.x + self.y * o.y + self.z * o.z end\nlocal at, by = vector(0.5, {c} * 0.5, 1.0), vector(0.25, -0.5, 0.125)\nfor k = 1, SMALL do seed = (seed * 1309 + 13849) & 65535 at = at:plus(by:times(0.5)) root = put(root, seed % 64, at) end\n"
-     "local function walk(node) if node then walk(node.left) if node.value:dot(by) < {c} * 0.25 then GOT = GOT + node.key end walk(node.right) end end\nwalk(root)"),     # CD
-]
+# Pieces of known programs: the complexity that has them, whether they are kept (pieces.lua says what that is), and the text as WAYS has it.
+def pieces():
+    for part in (BESIDE / "pieces.lua").read_text().split("\n--- ")[1:]:
+        head, text = part.split("\n", 1)
+        level, _, *kept = head.split()
+        yield bool(kept), (LEVELS.index(level), re.sub("@([cfi])", r"{\1}", text.rstrip().replace("{", "{{").replace("}", "}}")))
+
+
 HELPERS = """local function grown(depth, n) if depth <= 0 then return {n = n} end return {n = n, left = grown(depth - 1, n * 2 % 255), right = grown(depth - 2, n + 1)} end
 local function total(tree) if not tree then return 0 end return tree.n + total(tree.left) + total(tree.right) end
 local function divided(a, b) return a // b, a % b end
@@ -132,6 +98,7 @@ Pair.__index = Pair
 Pair.__add = function(a, b) return setmetatable({p = a.p + b.p, q = a.q + b.q}, Pair) end
 local function pair(p, q) return setmetatable({p = p, q = q}, Pair) end
 """
+PIECES = {kept: [piece for k, piece in pieces() if k == kept] for kept in (False, True)}
 # What stays from round to round, by kind.
 STATE = {"L": "numbers", "F": "weights", "R": "record", "M": "counts"}
 FIRST = {"L": 1, "F": 1, "R": 2, "M": 4}
@@ -255,13 +222,18 @@ class App:
         return out
 
     def piece(self):
-        """One of AWFY, which leaves a number."""
+        """One that leaves a number."""
         got, seed = self.name("i"), self.dice.choice(self.scope["i"])
-        text = self.pick(PIECES).replace("SMALL", str(self.dice.choice([4, 8, 16, 30])))
+        text = self.pick(PIECES[False]).replace("SMALL", str(self.dice.choice([4, 8, 16, 30])))
         text = self.filled(text, 0).replace("GOT", got).replace("SEED", seed)
         self.cost += 150
         self.scope["i"].append(got)
         return f"local {got} = 0\ndo\n{text}\nend"
+
+    def kept_piece(self, number):
+        """One that brings its own data, which it makes at the start, and a function that each round calls."""
+        self.scope = {}
+        return f"do\n{self.filled(self.pick(PIECES[True]), 0)}\nend".replace("function STEP(", f"function Kept.step{number}(")
 
     def add(self, new):
         for kind, name in new:
@@ -349,6 +321,10 @@ class App:
             if modules and k % IN_MODULE == 0:
                 out.append(f"local Part{k // IN_MODULE + 1} = {{}}")
             out.append(self.function(f"Part{k // IN_MODULE + 1}.work{k + 1}" if modules else f"work{k + 1}"))
+        kept = self.dice.randrange(1, 2 + many // 6)
+        self.cost = 0
+        out.append("local Kept = {}")
+        out += [self.kept_piece(k + 1) for k in range(kept)]
         fields = ["numbers = {}", "weights = {}", "record = {n = 1, m = 2, x = 0.5, y = 1.5, name = 'first'}", "counts = {}",
                   f"objects = {{{', '.join(f'{c[0]}.new({k + 3})' for k, c in enumerate(self.classes))}}}"]
         out.append(f"local state = {{{', '.join(fields)}}}\nfor i = 1, 64 do state.numbers[i] = i * 7 % 61 state.weights[i] = i * 0.125 end")
@@ -362,8 +338,11 @@ class App:
                 call = f"{name}({', '.join(given)})"
                 out.append(f"sum = (sum * 31 + {call}) % 1000000007" if gives == "i" else f"real = real * 0.5 + {call}")
             out.append("end")
+        if kept > 2:
+            out.append(f"local steps = {{{', '.join(f'Kept.step{k + 1}' for k in range(kept))}}}")
         out.append("for round = 1, rounds do")
         out += [f"stage{k + 1}(round)" for k in range(len(groups))]
+        out.append(f"for _, one in ipairs(steps) do sum = (sum * 7 + one(round)) % 1000000007 end" if kept > 2 else f"sum = (sum * 7 + {' + '.join(f'Kept.step{k + 1}(round)' for k in range(kept))}) % 1000000007")
         if self.classes:
             out.append("for _, object in ipairs(state.objects) do sum = sum + object:size() end")
         out.append('end\nprint(sum, string.format("%.6g", real))')
