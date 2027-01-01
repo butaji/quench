@@ -99,7 +99,7 @@
 (def (arg-range f reg depth)
   (let (j (if (< depth 4) (unique-writer f reg) -2) w (row-at (fn-rows f) (max j 0)) op (if (< j 0) -1 (row-op w)))
     (if (and (= j -1) (< reg (fn-params f)) (!= (fact-kind (+ (fn-facts f) (* reg FACT))) NUM)) (let (b (param-range f reg)) (argument-in (fact-lo b) (fact-hi b)))
-      (= op O-CONST) (let (v (load8 (+ (fn-constants f) (* 8 (pool-place w))) 0)) (argument-in v v))
+      (= op O-CONST) (let (v (constant-at f w)) (argument-in v v))
       (or (= op 1) (= op 54)) (arg-range f (row-a w) (+ depth 1))
       (argument-in LOWEST HIGHEST))))
 (def (eligible-narrow? n main-fn)

@@ -23,7 +23,7 @@
 (def (its-fact r) (+ (fn-facts (load8 PRINTED 0)) (* r FACT)))
 (def (its-kind r) (fact-kind (its-fact r)))
 ;; The running program's table has a fixed address, just like a literal.
-(def (literal-at i) (let (r (its-row i)) (if (= (row-op r) 53) (int (table)) (load8 (+ (fn-constants (load8 PRINTED 0)) (* 8 (pool-place r))) 0))))
+(def (literal-at i) (let (r (its-row i)) (if (= (row-op r) 53) (int (table)) (constant-at (load8 PRINTED 0) r))))
 ;; The words that are true and false.
 (def BOOL-FALSE 0xfffeffffffffffff)
 (def BOOL-TRUE 0xfffefffffffffffe)
@@ -936,7 +936,7 @@
             (operation-cost (+ i 1) (- before (text-cursors)))
             (print-rows i stop)))))))
 ;; Prints what `end` i closes, and gives the row that opens it. If the function returns v behind it, v is no NONE.
-(rare (print-end i v) (let (open (opener i)) (if (= (its-op open) 5) (print-loop open i v) (do (if (= (row-place (its-row open)) i) (stays-from open 1)) (if (and (choice-target?) (choice? open i v)) (print-choice open i) (print-if open i v))))))
+(rare (print-end i v) (let (open (opener i)) (if (= (its-op open) 5) (if (& (opener open) REPEATS) (print-repeated open i v) (print-block open i v)) (do (if (= (row-place (its-row open)) i) (stays-from open 1)) (if (and (choice-target?) (choice? open i v)) (print-choice open i) (print-if open i v))))))
 ;; A CHOICE: `if c then x = o.a else x = o.b end`: each arm is one load of the same kind from the same object (a load into a temporary that only
 ;; the move behind it copies counts as one arm), and the test is a compare that read one word of that object just before (a tree or list walk:
 ;; which way it goes depends on the key read there, so the branch is taken at random). Both words can be read before the compare, as long as
@@ -1235,7 +1235,6 @@
 (def (looping) (load4 LOOP-COUNT 4))
 ;; The state at a loop's start must be known at each `again`, before its rows are walked: all that is made before the loop and read in it or
 ;; behind it. With a call on its usual way they lie in memory there, else in registers as far as they go.
-(def (print-loop open end v) (if (& (opener open) REPEATS) (print-repeated open end v) (print-block open end v)))
 ;; One that never repeats is only a place to leave for.
 (def (print-block open end v)
   (let (l (loop-at (load4 LOOP-COUNT 0)) s (do (caller-stores 0 open) (keep)))
@@ -1539,7 +1538,7 @@
   (rec go (i 0)
     (if (< i (fn-count f))
       (let (r (row-at (fn-rows f) i) op (row-op r)
-            v (if (= op 0) (load8 (+ (fn-constants f) (* 8 (pool-place r))) 0) (and (= op 24) (fixed (row-a r)) (fixed (row-b r))) (+ (constant-of (row-a r)) (constant-of (row-b r))) 0)
+            v (if (= op 0) (constant-at f r) (and (= op 24) (fixed (row-a r)) (fixed (row-b r))) (+ (constant-of (row-a r)) (constant-of (row-b r))) 0)
             k (- v (fn FIRST-OWN)))
         (if (u< k (* FN (- (made) FIRST-OWN))) (let (g (+ FIRST-OWN (/ k FN)) to (fn g)) (do (ensure-fn-num g) (if (or (fn-count to) (fn-code to)) (needs b 0 TO-VALUE g))))   ; the place where records begin names nobody
           (and (u< (- v FIRST-OWN) (- limit FIRST-OWN)) (do (ensure-fn-num v) (if source (and (>= v (load8 FIRST-LUA 0)) (fn-rows (fn v)) (not (fn-facts (fn v)))) (or (& (fn-notes (fn v)) VALUE) (entry-only? (fn v))))) (or (load1 (reg-at (row-d r)) 23) (& (fn-notes (fn v)) FAMILY))) (needs b 0 TO-VALUE v))

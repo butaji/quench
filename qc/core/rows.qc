@@ -14,6 +14,7 @@
 (def (row-b (r place)) (load2 r 6))
 (def (row-at (rows place) i) place (+ rows (* i ROW)))
 (def (pool-place (r place)) (load4 r 4))   ; a and b together, low half first
+(def (constant-at f r) (load8 (+ (fn-constants f) (* 8 (pool-place r))) 0))
 (def (row-place (r place)) (+ (row-d r) (<< (row-b r) 16)))   ; a place in the same function: the number of a row
 ;; Start the function records on a 16 KiB boundary, above the common sizes and tags and the letters "_G": a constant must not look like a function by chance.
 (def FIRST-OWN 18432)

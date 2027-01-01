@@ -382,7 +382,7 @@
 ;; Only fusion rewrites jumps. A single-step walk reads the original rows directly.
 ;; Both forms compact the same rows. Even a recursive caller resumes at the same offset.
 (def (last-put f r end) (rec go (at (- end ROW)) (if (< at (fn-rows f)) 0 (and (writes (row-op at)) (= (row-d at) r)) at (go (- at ROW)))))
-(def (one-in? f r pc) (let (at (last-put f r pc)) (and at (= (row-op at) O-CONST) (= (load8 (+ (fn-constants f) (* 8 (pool-place at))) 0) (int (int-word 1))))))
+(def (one-in? f r pc) (let (at (last-put f r pc)) (and at (= (row-op at) O-CONST) (= (constant-at f at) (int (int-word 1))))))
 (def (is-a-branch op) (u< (- op O-IF) 7))
 ;; The first of rows i..end that reads register r before it surely gets another value, or -1.
 (closed (first-use f r i end)

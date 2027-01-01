@@ -15,7 +15,7 @@
             (= op O-AGAIN) (if back 0 (go (+ k 1) k))
             (go (+ k 1) back)))))))
 ;; A loop that stores one word side by side has a better way (`note-simple-loop`): nothing in it loads, and one of its sums adds 1.
-(def (one-made? f r) (rec go (i 0) (and (< i (fn-count f)) (let (w (row-at (fn-rows f) i)) (or (and (= (row-op w) 0) (= (row-d w) r) (= (load8 (+ (fn-constants f) (* 8 (pool-place w))) 0) 1)) (go (+ i 1)))))))
+(def (one-made? f r) (rec go (i 0) (and (< i (fn-count f)) (let (w (row-at (fn-rows f) i)) (or (and (= (row-op w) 0) (= (row-d w) r) (= (constant-at f w) 1)) (go (+ i 1)))))))
 (def (side-by-side? f i)
   (let (end (row-place (row-at (fn-rows f) i)))
     (rec go (k (+ i 1) stored 0 one 0)

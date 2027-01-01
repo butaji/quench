@@ -224,7 +224,7 @@
             (go (+ i 1)))))
       (store4 f 32 (+ (- (load4 f 32) (fn-count f)) end)))
     c))
-(def (row-constant f i) (let (r (row-at (fn-rows f) i)) (if (= (row-op r) 0) (load8 (+ (fn-constants f) (* 8 (pool-place r))) 0) 0)))
+(def (row-constant f i) (let (r (row-at (fn-rows f) i)) (if (= (row-op r) 0) (constant-at f r) 0)))
 ;; A CALL OF A FUNCTION THAT MAKES FUNCTIONS and turns out to need the outside is opened: its rows take the place of the call, in registers of their own,
 ;; so that what they make can still be done ahead. Many programs stand as a whole in such a function. Its value goes along as its register 0.
 (def MOST-OPENED 8)           ; all starts again after each

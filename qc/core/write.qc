@@ -441,7 +441,6 @@
 (def IS-LATE (<< 1 32))
 (def (late? x) (>= (load8 (about x) 0) IS-LATE))
 ;; x is made here, under a new name if another way has made it too, or a read before.
-(def (made-now x to m) (made-here x 0 to m))
 (def (made-here x waits to m)
   (let (r (late-made-by x) m (late-asked (row-a r) waits to m) m (late-asked (row-b r) waits to m) p (about x) again (& (load8 p 0) (- IS-LATE 1)))
     (if (not waits) (dropped x))
@@ -456,7 +455,7 @@
 ;; Those that wait and IS says so are made now.
 (def (some-made is a b to m)
   (rec go (i 0 m m)
-    (if (< i (load8 WAITS 0)) (let (x (late-waiting i)) (if (call is x a b) (go 0 (made-now x to m)) (go (+ i 1) m))) m)))
+    (if (< i (load8 WAITS 0)) (let (x (late-waiting i)) (if (call is x a b) (go 0 (made-here x 0 to m)) (go (+ i 1) m))) m)))
 (def (changes? x a b) (let (r (late-made-by x)) (rec go (i a) (and (< i b) (or (let (q (row i)) (and (writes (row-op q)) (or (= (row-d q) (row-a r)) (= (row-d q) (row-b r))))) (go (+ i 1)))))))
 ;; Who reads or writes memory works out such an address for nothing: it is made again wherever it is asked, and no way waits for it.
 (def (address-only? x)

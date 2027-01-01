@@ -35,7 +35,7 @@
 ;; Finds all that is called. Gives 1 if that isn't known.
 (closed (follows pc n)
   (let (g (runs pc) at (call-at pc))
-    (if (= g lua-closure) (do (store4 (+ MADE-ROUND (* 4 (origin (load8 (+ (fn-constants (fn n)) (* 8 (pool-place (last-put (fn n) (row-a pc) pc)))) 0)))) 0 (stamp)) 0)
+    (if (= g lua-closure) (do (store4 (+ MADE-ROUND (* 4 (origin (constant-at (fn n) (last-put (fn n) (row-a pc) pc))))) 0 (stamp)) 0)
       (= g lua-close-vars) 1
       (not (calls? g)) 0
       (load8 at 0) (do (calls-in (version-of-call at)) 0)
@@ -179,7 +179,7 @@
 ;; It ends where its number is loaded again for the rows that close it.
 (closed (round-here pc x n)
   (if (= (row-op pc) lua-mark)
-    (let (id (load8 (+ (fn-constants (fn n)) (* 8 (pool-place (- pc ROW)))) 0)
+    (let (id (constant-at (fn n) (- pc ROW))
           end (rec go (r pc) (if (and (= (row-op r) lua-free) (= (row-a r) (row-d pc))) (- r ROW) (go (+ r (* ROW (row-width r)))))))
       (let (ok (round-proved? n pc end id))
         (if ok (need-block B-ROUND))

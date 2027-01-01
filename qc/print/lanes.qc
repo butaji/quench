@@ -114,7 +114,7 @@
                                    (if (and (writes oj) (= (row-d rj) z))
                                      (if (< j from)
                                        (if (and (= oj 0) (= init-n 0))
-                                         (scan (+ j 1) 1 (load8 (+ (fn-constants f) (* 8 (pool-place rj))) 0) inc-row inc-tmp bad)
+                                         (scan (+ j 1) 1 (constant-at f rj) inc-row inc-tmp bad)
                                          (and (= oj 1) (= init-n 0) (lane-fixed? (row-a rj)))
                                          (scan (+ j 1) 1 (constant-lane (row-a rj)) inc-row inc-tmp bad)
                                          (scan (+ j 1) init-n init-v inc-row inc-tmp 1))
@@ -203,7 +203,7 @@
 (def (in-wide? r) (u< (- (wide-of r) 1) (- IN-TABLE 1)))
 (def (table-at r) (+ LANE-TABLE (* 8 LANES (- (wide-of r) IN-TABLE))))
 ;; A boolean register is kept as a mask (all ones true, nought false): conditions and equality need no tags.
-(def (lane-const-word r) (load8 (+ (fn-constants (load8 LANE-FN 0)) (* 8 (pool-place r))) 0))
+(def (lane-const-word r) (constant-at (load8 LANE-FN 0) r))
 (def (bool-is r) (if (< r (fn-registers (load8 LANE-FN 0))) (load1 (+ LANE-BOOL r) 0) 0))
 (def (bool-drop r)
   (if (= (bool-is r) 2) (do (store1 (+ LANE-BOOL r) 0 0) (store1 BOOL-CHANGED 0 1))))
@@ -350,7 +350,7 @@
 (def (lane-write r i)
   (let (d (row-d r) op (row-op r) a (row-a r) w (parting-at i) parted (parts? d i w)
         kreg (if (and (or parted (not (in-wide? d))) (= op 0) (!= (bool-is d) 2))
-               (wide-const-reg (lane-words (load8 (+ (fn-constants (load8 LANE-FN 0)) (* 8 (pool-place r))) 0)))
+               (wide-const-reg (lane-words (lane-const-word r)))
                (and (or parted (not (in-wide? d))) (= op 1) (not (in-wide? a)))
                (lane-hoisted a) 0)
         moved (or kreg (and (or parted (not (in-wide? d))) (= op 1) (in-wide? a)))
@@ -370,14 +370,14 @@
             (if (and (= (| m u) 0) (not (prev-builds-mask? i (mask-key i (first-at d))))) (lanes-on w i (first-at d))))
           (not (in-wide? d)) (wide-store from (table-at d)))
         (if moved 0
-          (= op 0) (let (v (load8 (+ (fn-constants (load8 LANE-FN 0)) (* 8 (pool-place r))) 0))
+          (= op 0) (let (v (lane-const-word r))
                      (if (= (bool-is d) 2) (wide-bool to v) (wide-all to (lane-words v))))
           (= op 19) (if (load8 LANE-NARROW 0) (wide-load to (row-b r)) (row-b r) (wide-word to (row-b r)) (wide-first to))
           (= op 48) (float-lanes to (wide-of a))
           (or (= op 33) (= op 34)) (do (wide-shift op to (lane-in a 1) (constant-lane (row-b r))) (lane-ready a 1))
           (two op) (do (wide-two op to (lane-in a 0) (lane-in (row-b r) 1)) (lane-ready a 0) (lane-ready (row-b r) 1))
           (do (wide-one (if (= op 54) 1 op) to (lane-in a 1)) (lane-ready a 1)))))))
-(def (constant-lane r) (load8 (+ (fn-constants (load8 LANE-FN 0)) (* 8 (pool-place (lane-row (load4 (life r) 0))))) 0))
+(def (constant-lane r) (lane-const-word (lane-row (load4 (life r) 0))))
 ;; The other way of an `if` around goes round: who doesn't go it is out of the loop as it is.
 (def (leaves-so? w) (and w (or (round? (+ (^ (- w 1) 1) 1)) (leaves-so? (way-at (way-if w))))))
 ;; Only lanes of WAY, which goes round, stay in the loop.
