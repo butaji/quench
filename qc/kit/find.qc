@@ -22,11 +22,16 @@
 (def (pure-op? op) (and (u< (- op 24) 15) (!= op 29)))
 (def (price op) (case op 26 2 (27 28) 24 1))
 (def (wide? c) (not (u< (+ c (<< 1 31)) (<< 1 32))))     ; a constant that takes an instruction of its own
-(def (maker f r) (let (i (unique-writer f r)) (if (< i 0) 0 (row-at (fn-rows f) i))))
+;; A one-pass, temporary writer index for the function being noted. Each slot keeps unique-writer's -1/no writer and -2/multiple writers.
+(room WRITER-AT 8)
+(def (writer-in f r) (let (at (load8 WRITER-AT 0) n (fn-registers f)) (if (and at (u< r n)) (load8 (+ at (* r 8)) 0) (unique-writer f r))))
+(def (maker f r) (let (i (writer-in f r)) (if (< i 0) 0 (row-at (fn-rows f) i))))
 (def (fixed-in f w) (load8 (+ (fn-constants f) (* 8 (pool-place w))) 0))
 (closed (range-of f r to)
-  (let (w (maker f r) op (if w (row-op w) -1) lo (if (and (= op -1) (< r (fn-params f)) (= (unique-writer f r) -1)) (fact-lo (param-range f r)) LOWEST)
-        hi (if (and (= op -1) (< r (fn-params f)) (= (unique-writer f r) -1)) (fact-hi (param-range f r)) HIGHEST) m (if (or (= op 30) (= op 34)) (maker f (row-b w)) 0) k (if (and m (= (row-op m) O-CONST)) (fixed-in f m) -1))
+  (let (i (writer-in f r) w (if (>= i 0) (row-at (fn-rows f) i) 0) op (if w (row-op w) -1)
+        lo (if (and (= i -1) (< r (fn-params f))) (fact-lo (param-range f r)) LOWEST)
+        hi (if (and (= i -1) (< r (fn-params f))) (fact-hi (param-range f r)) HIGHEST)
+        m (if (or (= op 30) (= op 34)) (maker f (row-b w)) 0) k (if (and m (= (row-op m) O-CONST)) (fixed-in f m) -1))
     (case op
       16 (do (store8 to 0 0) (store8 to 8 255)) 17 (do (store8 to 0 0) (store8 to 8 65535)) 18 (do (store8 to 0 0) (store8 to 8 0xffffffff))
       (36 37 38 45 46 47) (do (store8 to 0 0) (store8 to 8 1))
@@ -55,10 +60,28 @@
         (if (and (gathered f r (+ t T-TEXT) t 1) (= (load8 LEFT 0) 0))
           (rec go (i 0) (let (o (+ FOUND-TERMS (* i ONE-TERM))) (if (or (= i n) (same-term? o t)) (do (store8 o 0 (+ (load8 o 0) 1)) (if (= i n) (store8 FOUND-COUNT 0 (+ n 1)))) (go (+ i 1))))))))))
 (closed (terms-noted f)
-  (rec go (i 0)
-    (if (< i (fn-count f))
-      (let (r (row-at (fn-rows f) i))
-        (do (if (pure-op? (row-op r)) (do (term-noted f (row-d r) 1) (term-noted f (row-d r) 2) (term-noted f (row-d r) 3))) (go (+ i (row-width r))))))))
+  (let (mark (load8 OWN-AT 0) n (fn-registers f) at (own (* n 8)))
+    (do
+      (store8 WRITER-AT 0 at)
+      (rec init (r 0)
+        (if (< r n) (do (store8 (+ at (* r 8)) 0 -1) (init (+ r 1)))))
+      (rec find (i 0)
+        (if (< i (fn-count f))
+          (let (w (row-at (fn-rows f) i) op (row-op w) r (row-d w))
+            (do
+              (if (and (writes op) (u< r n))
+                (let (place (+ at (* r 8)) old (load8 (+ at (* r 8)) 0))
+                  (store8 place 0 (if (= old -1) i -2))))
+              (find (+ i 1))))))
+      (rec go (i 0)
+        (if (< i (fn-count f))
+          (let (r (row-at (fn-rows f) i))
+            (do
+              (if (pure-op? (row-op r))
+                (do (term-noted f (row-d r) 1) (term-noted f (row-d r) 2) (term-noted f (row-d r) 3)))
+              (go (+ i (row-width r)))))))
+      (store8 WRITER-AT 0 0)
+      (store8 OWN-AT 0 mark))))
 (closed (made-and-noted n) (do (mixed n) (terms-noted (fn n)) (print-opened n)))
 
 ;; THE SEARCH. Numbers for x, y and z that lie where theirs do, and what the term is worth for each. One without a result is left out.
@@ -235,7 +258,7 @@
     (do (copy8 wanted SLOTS 3)
       (rec go (k 0 from 0 best 0)
         (if (< k 0) best
-          (= k slots) (let (count (do (cases-right t n slots) (if (all-right) CASES (condition-for t))) whole (all-right) better (and (> count best) (>= count ENOUGH-CASES)))
+          (= k slots) (let (whole (do (cases-right t n slots) (all-right)) count (if whole CASES (condition-for t)) better (and (> count best) (>= count ENOUGH-CASES)))
                         (do (if better (do (copy8 BEST-PICK PICKED 3) (if whole (store8 CONDITION 0 0)) (copy8 BEST-CONDITION CONDITION 3)))
                             (let (best (if better count best)) (if (or (= best CASES) (= slots 0)) best (go (- k 1) (+ (/ (- (load8 (+ PICKED (* 8 (- k 1))) 0) FORMULAS) 8) 1) best)))))
           (= from (load8 FORMULA-COUNT 0)) (if (= k 0) best (go (- k 1) (+ (/ (- (load8 (+ PICKED (* 8 (- k 1))) 0) FORMULAS) 8) 1) best))
