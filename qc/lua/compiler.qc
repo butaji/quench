@@ -568,8 +568,7 @@
   (let (sp (cost-args args) cmd (if (> (load8 sp 0) 1) (load8 sp 16) (usage)) aot (command? cmd "aot"))
     ;; They get pages of their own: a write beside our records would bring in what lies around those in the file.
     (store8 (fn 0) 0 (/ (pages (* FN (made))) FN)) (store8 FIRST-LUA 0 (made))
-    (store8 (fn 0) 56 (load8 LIBRARY 8)) (store8 (fn 0) 48 (load8 LIBRARY 16))
-    (resumed aot)
+    (begun aot)
     (if (command? cmd "--no-jit") (do (classes-on) (lua-file sp 2))
       aot
         (if (= (load8 sp 0) 4)

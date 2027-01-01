@@ -331,6 +331,7 @@
     (store8 (fn 0) 8 (survivors (load8 p 0) (vals)))
     (fixed-objects 0 0) (moving-objects objects layouts)
     (store8 p 8 (state)) (store8 p 16 (load8 (fn 0) 48))))
+(def (begun open) (store8 (fn 0) 56 (load8 LIBRARY 8)) (store8 (fn 0) 48 (load8 LIBRARY 16)) (resumed open))   ; from the library alone
 (def (c-text p) val (str-of p (rec go (n 0) (if (load1 (+ p n) 0) (go (+ n 1)) n))))
 ;; The main function of a chunk, number f.
 (rare (main-closure f) val (let (c (lua-closure f 1)) (do (store8 c (up-word 0) (loadv ROOTS R-GLOBALS)) c)))
