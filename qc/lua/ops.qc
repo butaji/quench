@@ -403,7 +403,7 @@
   (let (o (owner-of t) w (if (table? o) (| (layout-word o) (met-as t o)) 0))
     (rec go (s site n KINDS)
       (let (known (load8 s 8) p (if (= known w) (site-slot (site-base o w) s) 0))
-        (if (and p (fits? (load1 s 21) v) (or (loadv p 0) (no-newindex? (meta-of o)))) (do (store8 p 0 v) (to-front site s) v)
+        (if (and p (fits? (load1 s 21) v) (or (loadv p 0) (no-newindex? (meta-of o)))) (do (store8 p 0 v) (if (!= s site) (to-front site s)) v)
           (or p (= known NOTHING-MET) (not w) (= n 1)) (set-looked-up t s o v)
           (go (next-site s) (- n 1)))))))
 (closed (set-looked-up (t val) site (o val) (v val)) val
