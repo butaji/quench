@@ -285,5 +285,5 @@
     (bind-lib (js-home (global "String")) "fromCharCode" js-from-codes ALL 0)
     (raw-set g (name-of "NaN") (num-val (num F-NAN))) (raw-set g (name-of "Infinity") (num-val (num F-INF)))
     (let (m (global "Math"))
-      (raw-set m (name-of "PI") (num-val (num 0x400921fb54442d18))) (raw-set m (name-of "E") (num-val (num 0x4005bf0a8b145769)))
+      (raw-set m (name-of "PI") (num-val (num PI-BITS))) (raw-set m (name-of "E") (num-val (num 0x4005bf0a8b145769)))
       (raw-set m (name-of "LN2") (num-val (num 0x3fe62e42fefa39ef))) (raw-set m (name-of "LN10") (num-val (num 0x40026bb1bbb55516))) 0)))
