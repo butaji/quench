@@ -215,7 +215,7 @@
 ;; Opening a callee pays per call: one called for every call of its caller is opened up to MOST-FREQUENT rows, a rarer one up to its share.
 ;; One that has code, called in a loop of the caller itself, may have as many rows as the rounds of that loop so far pay for,
 ;; beside all that was walked for the caller already.
-(def (round-rows f) (if (and (load8 OFTEN 0) (load8 LOOPS 0) (not (load8 ENTERED 0)) (compiled? (number-of-fn f)) (not (some-row f 0 loop-row?))) (/ (- (load8 OFTEN 16) (load8 ROWS-DONE 0)) WALKED-PER-ROW) 0))
+(rare (round-rows f) (if (and (load8 OFTEN 0) (load8 LOOPS 0) (not (load8 ENTERED 0)) (compiled? (number-of-fn f)) (not (some-row f 0 loop-row?))) (/ (- (load8 OFTEN 16) (load8 ROWS-DONE 0)) WALKED-PER-ROW) 0))
 (closed (as-often f)
   (let (n (number-of-fn f))
     (if (< n (load8 FIRST-LUA 0)) (most-bound)
