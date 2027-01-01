@@ -72,3 +72,25 @@ for _, o in ipairs{o, {x = row(), y = row(), z = row()}, {x = 'text', y = {1, 2,
     end
   end
 end
+-- a field taken from another field or put back, when one of them is not where it was met before
+do
+  local function less(o, p, a, b) o.k = o.k - a * p.l * b return o.k end
+  local function diff(o, p) return o.x - p.y, o.x * p.y, o.x + p.y end
+  for i = 1, 300 do less({k = 1.5}, {l = 4.5}, 3.5, 2.5) diff({x = 1.5}, {y = 2.5}) end
+  local any = setmetatable({}, {__index = function() return 7.5 end})
+  for _, o in ipairs{{z = 1, k = 2.5}, {k = 3}, {1, 2, y = 1, k = 2.5}, any, setmetatable({}, {__index = {k = 9.5, l = 2.5}})} do
+    for _, p in ipairs{{l = 1.5}, {q = 1, l = 2}, any, setmetatable({}, {__index = {l = 2.5}}), {}} do
+      for _, a in ipairs{1.5, 2, '3'} do
+        local fine, got = pcall(less, o, p, a, 0.5)
+        local also, more = pcall(less, o, p, 0.5, a)
+        say(fine, fine and shown(got), also, also and shown(more))
+      end
+    end
+  end
+  for _, o in ipairs{{z = 1, x = 2.5}, {x = 3}, {x = '4'}, any, {}} do
+    for _, p in ipairs{{z = 1, y = 2.5}, {y = 3}, any, {}} do
+      local fine, a, b, c = pcall(diff, o, p)
+      say(fine, fine and shown(a), fine and shown(b), fine and shown(c))
+    end
+  end
+end

@@ -816,3 +816,98 @@ true nil false false add sub
 false false false false add sub add sub
 false false false false add sub add sub
 false false false false add sub add sub
+true 1.375 f true 0.25 f
+true -1.25 f true -2.75 f
+true -5 f true -7.25 f
+true -8.75 f true -10.25 f
+true -12.25 f true -14.25 f
+true -17.25 f true -20.25 f
+true -25.875 f true -31.5 f
+true -39 f true -46.5 f
+true -57.75 f true -69 f
+true -70.875 f true -72.75 f
+true -75.25 f true -77.75 f
+true -81.5 f true -85.25 f
+false false false false
+false false false false
+false false false false
+true 1.875 f true 0.75 f
+true -0.75 f true -2.25 f
+true -4.5 f true -6.75 f
+true -8.25 f true -9.75 f
+true -11.75 f true -13.75 f
+true -16.75 f true -19.75 f
+true -25.375 f true -31 f
+true -38.5 f true -46 f
+true -57.25 f true -68.5 f
+true -70.375 f true -72.25 f
+true -74.75 f true -77.25 f
+true -81 f true -84.75 f
+false false false false
+false false false false
+false false false false
+true 1.375 f true 0.25 f
+true -1.25 f true -2.75 f
+true -5 f true -7.25 f
+true -8.75 f true -10.25 f
+true -12.25 f true -14.25 f
+true -17.25 f true -20.25 f
+true -25.875 f true -31.5 f
+true -39 f true -46.5 f
+true -57.75 f true -69 f
+true -70.875 f true -72.75 f
+true -75.25 f true -77.75 f
+true -81.5 f true -85.25 f
+false false false false
+false false false false
+false false false false
+true 6.375 f true 5.25 f
+true 3.75 f true 2.25 f
+true 0 f true -2.25 f
+true -3.75 f true -5.25 f
+true -7.25 f true -9.25 f
+true -12.25 f true -15.25 f
+true -20.875 f true -26.5 f
+true -34 f true -41.5 f
+true -52.75 f true -64 f
+true -65.875 f true -67.75 f
+true -70.25 f true -72.75 f
+true -76.5 f true -80.25 f
+false false false false
+false false false false
+false false false false
+true 8.375 f true 7.25 f
+true 5.75 f true 4.25 f
+true 2 f true -0.25 f
+true -1.75 f true -3.25 f
+true -5.25 f true -7.25 f
+true -10.25 f true -13.25 f
+true -18.875 f true -24.5 f
+true -32 f true -39.5 f
+true -50.75 f true -62 f
+true -63.875 f true -65.75 f
+true -68.25 f true -70.75 f
+true -74.5 f true -78.25 f
+false false false false
+false false false false
+false false false false
+true 0 f 6.25 f 5 f
+true -0.5 f 7.5 f 5.5 f
+true -5 f 18.75 f 10 f
+false false false false
+true 0.5 f 7.5 f 5.5 f
+true 0 9 6
+true -4.5 f 22.5 f 10.5 f
+false false false false
+true 1.5 f 10 f 6.5 f
+true 1 12 7
+true -3.5 f 30 f 11.5 f
+false false false false
+true 5 f 18.75 f 10 f
+true 4.5 f 22.5 f 10.5 f
+true 0 f 56.25 f 15 f
+false false false false
+false false false false
+false false false false
+false false false false
+false false false false

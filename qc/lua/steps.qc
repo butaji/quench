@@ -36,7 +36,7 @@
 (def PRODUCTS 186)            ; the first of them
 (def (at-hand-number r f) (let (n (- (int (loadv (+ (fn-constants f) (<< (pool-place r) 3)) 0)) (- 0 HALF))) (if (u< n (<< 1 32)) n -1)))
 (def JS-STEPS (+ PRODUCTS (* MAKERS TAKERS)))   ; the first of those that only JavaScript has
-(def LONG 12)              ; how many long ones there are
+(def LONG 15)              ; how many long ones there are
 (def STEP-COUNT (+ JS-STEPS LONG))
 (def (numbered rest) (two-rows (just O-NUMBER) rest))
 ;; JS omits compositions absent from 383,000 rows of 509 programs. Both the family and
@@ -89,16 +89,18 @@
     (3 4) (four-rows (just O-CONST) (as-b lua-index) (as-b lua-mul) (two-rows (as-a lua-mul) (and-then (- n 3))))
     5 (four-rows (just O-CONST) (as-b lua-index) (as-b lua-mul) (and-then 2))
     6 (back-by lua-sub) 7 (back-by lua-add)
+    (8 9 10) (four-rows (just O-CONST) (as-b lua-index) TWO-IN (as-b (case n 8 lua-sub 9 lua-add lua-mul)))
     (wrong-row)))
 (def (and-then n) (two-rows LINK n))
 ;; OP puts what was held and the last value together, and that goes back to where the held one came from, N rows further up.
 (def (altered op n) (six-rows TWO-IN (as-b op) PUT-BACK n (as-d lua-set-at) DROP))
 (def (back-by op) (five-rows (as-a op) PUT-BACK 3 (as-d lua-set-at) DROP))
 ;; Long ones, of both languages: o.k = o.k - a * p.l * b, o.k + a * p.l * b and o.k + a * p.l, then o.k - a and o.k + a.
+;; The last three: o.k - p.l, o.k + p.l and o.k * p.l.
 ;; Behind them lists in an object: o.k[a + b] read and written, o.k[a] asked, and a place found by two steps of arithmetic.
 (def (long-step i)
   (if (not (u< (- i 9) 3)) (three-rows (just O-CONST) (as-b lua-index)
-                (case i (0 1 2) (two-rows HOLD (and-then (+ i 3))) (3 4) (and-then (+ i 3))
+                (case i (0 1 2) (two-rows HOLD (and-then (+ i 3))) (12 13 14) (two-rows HOLD (and-then (- i 4))) (3 4) (and-then (+ i 3))
                   5 (four-rows HOLD (just lua-add) TWO-IN (as-b lua-index)) 6 (four-rows HOLD (just lua-add) TWO-IN (as-b lua-set-index))
                   7 (four-rows (as-a lua-index) KEEP (as-a lua-truth) (as-a O-IF))
                   (four-rows HOLD (just lua-sub) TWO-IN (as-b lua-index))))
