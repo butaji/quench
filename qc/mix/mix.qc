@@ -315,7 +315,14 @@
   (bounds op (lo a) (hi a) (if (two op) (lo b) 0) (if (two op) (hi b) 0))
   ;; Subtracting a subset of the bits of a only clears those bits.
   (if (and (= op 25) (>= (lo a) 0) (= (made-op b) 30) (or (= a (made-a b)) (= a (made-b b))))
-    (store8 LOW 0 (max 0 (load8 LOW 0)))))
+    (store8 LOW 0 (max 0 (load8 LOW 0))))
+  ;; With its own sign: a ^ s is a or -1 - a, and a rest gets what it is short of, if that is more than it can lack.
+  (if (and (= op 32) (sign-of? b a)) (in-bounds 0 (max (hi a) (- -1 (lo a))))
+    (and (= op 24) (= (made-op b) 30))
+      (let (x (made-a b) y (made-b b) k (if (known x) x y) s (if (known x) y x))
+        (if (and (known k) (sign-of? s a) (>= (lo a) (- 0 (lo k))) (> (lo k) 0)) (in-bounds 0 (max (hi a) (- (lo k) 1)))))))
+(def (sign-of? s a) (and (= (made-op s) 35) (= (made-a s) a) (is (made-b s) 63)))
+(def (in-bounds l h) (both (max l (load8 LOW 0)) (min h (load8 HIGH 0))))
 
 (def ONE-OR-NIL 64)     ; made by a join: it is the word a or 0
 ;; LEARN: register r was tested and is TRUTH (0 or not 0). NARROW: r lies in l..h; what it was made from learns with it, and its plain copy.
