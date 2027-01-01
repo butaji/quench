@@ -1,9 +1,10 @@
 ;; QUENCH AS THE PROGRAM `lua`: what stands before the name of the file (-e -l -i -v -W -E - --), and LUA_INIT, LUA_PATH and LUA_CPATH. This is a text of Lua, read
 ;; only when one of them is there. It gets the name of the program, whether somebody sits in front of it, and all that was given.
 (use "lua/system.qc")
+(use "lua/interrupt.qc")
 (def (alone-text) "
-local prog, tty, handler = ...
-local list, count = {select(4, ...)}, select('#', ...) - 3
+local prog, tty, handler, listen = ...
+local list, count = {select(5, ...)}, select('#', ...) - 4
 local stderr, getenv, exit, load, loadfile, pcall, xpcall, type, tostring, require, unpack, pack =
  io.stderr, os.getenv, os.exit, load, loadfile, pcall, xpcall, type, tostring, require, table.unpack, table.pack
 
@@ -21,6 +22,7 @@ local function done(ok, ...)
 end
 local function run(f, m, ...)
  if not f then return done(f, m) end
+ listen()
  return done(xpcall(f, handler, ...))
 end
 local function must(...) if not run(...) then exit(1, true) end end
@@ -141,8 +143,9 @@ elseif script > count and not code and not words.v then
  if tty then print(sign) asks() else must(loadfile()) end
 end
 ")
+(apart (lib-listens (f val)) val (do (listens) (val 0)))
 (closed (run-alone (l val)) val
-  (let (name (integer-get (loadv ROOTS R-ARG) (int-word 0)) l (list-with (list-with (list-2 name (val (if (terminal? 0) TRUE FALSE))) (list-1 (closure-with lib-last-words (val 0)))) l))
+  (let (name (integer-get (loadv ROOTS R-ARG) (int-word 0)) l (list-with (list-with (list-2 name (val (if (terminal? 0) TRUE FALSE))) (list-2 (closure-with lib-last-words (val 0)) (closure-with lib-listens (val 0)))) l))
     (do (if (load8 SOURCE-OPEN 0) (do (sys 3 (load8 SOURCE-OPEN 0)) (store8 SOURCE-OPEN 0 0))) (store8 ROOTS R-CHUNK (str-text "=quench"))
         (let (r (read-chunk text-parsed (str-text (alone-text)))) (if (int? r) (lua-call-list (main-closure (int48 r)) l) (throw r))) (val TRUE))))
 ;; Is something given that only it knows? A word that begins with `-`, no word at all, or one of these names.

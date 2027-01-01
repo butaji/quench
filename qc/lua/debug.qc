@@ -125,7 +125,7 @@
 ;; The row at whose place frame FR is, or 0 if it has called the library, which then is at fault.
 (def (told-row-at (fr val)) (if (or (= fr 0) (of-c? (loadv fr FR-CALLED))) (pointer 0) (row-placed fr)))
 (closed (row-placed (fr val))
-  (let (f (fn (number-of (loadv fr FR-SELF))) p (int-of (loadv fr FR-PLACE)))
+  (let (f (fn (number-of (loadv fr FR-SELF))) p (do (told-word! T-ASKED (loadv fr FR-ABOUT)) (int-of (loadv fr FR-PLACE))))
     (if (= p 0) (pointer 0)
       (rec go (r (steps-of f) n 0)
         (let (next (step-after r) op (row-does r))
@@ -194,7 +194,9 @@
   (let (op (row-does r) f (walked-fn r) at (if (= op O-CALL) (+ r ROW) r) d (if (= op O-CALL) (row-d at) (row-a at)) s (held-from f r d))
     (if (not (call-row? op)) (called-by-op op)
       (let (n (name-in f r d)) (if (and s (!= n 0) (case (row-does s) (lua-index lua-index-at) 1 0) (= (row-a s) (if (= op O-CALL) (row-a at) (row-b at)))) (kind-and-name "method" (name-part n)) n)))))
-(def (about-fn f) val (rec go (i (load8 TOLD-COUNT 0)) (let (d (if i (told-about (int-word i)) (val 0))) (if (or (= d 0) (= (loadv d D-FN) (int-word (number-of-fn f)))) d (go (- i 1))))))
+;; What is told of F: it is the one of the frame that was asked last, which may be of another coroutine, or stands further up.
+(def (about-fn f) val (let (d (told-word T-ASKED)) (if (and (!= d 0) (= (loadv d D-FN) (int-word (number-of-fn f)))) d (about-above (told-word T-FRAME) (int-word (number-of-fn f))))))
+(def (about-above (fr val) (n val)) val (if (= fr 0) fr (let (d (loadv fr FR-ABOUT)) (if (= (loadv d D-FN) n) d (about-above (loadv fr FR-PARENT) n)))))
 ;; Which word of the frame leads to the cell in register D at row TO.
 (closed (word-of-cell f to d)
   (rec go (r (steps-of f) fr 0 n 0)
@@ -300,7 +302,7 @@
 (def (held-name (f val) i) val (let (d (about-of f)) (if (= d 0) (str-text "") (about-at d D-UPS i))))
 ;; Which variable it is: the cell that all share who hold it. Only the _ENV of the whole text has none.
 (apart (lib-upvalueid (f val) (g val) (n val)) val
-  (let (i (need-int 2 "upvalueid" n) at (held-at (need-function 1 "upvalueid" g) i)) (if (not at) (val 0) (cell-in g at) (loadv g at) (telling?) (told-about (int-word 1)) g)))
+  (let (i (need-int 2 "upvalueid" n) at (held-at (need-function 1 "upvalueid" g) i)) (if (not at) (val 0) (cell-in g at) (loadv g at) (!= (about-of g) 0) (about-at (about-of g) D-LIST 1) g)))
 (rare (need-held i name (f val) n) (let (at (held-at (need-function i name f) n)) (if at at (int (wrong-argument (+ i 1) name (str-text "invalid upvalue index"))))))
 (def (need-function i name (f val)) val (if (lua-function? f) f (bad-argument i name f "function")))
 (apart (lib-upvaluejoin (f val) (g val) (n val) (h val) (m val)) val

@@ -32,10 +32,10 @@
               (store8 REMARKS 0 (| (load8 REMARKS 0) TELLS))
               (store8 ROOTS R-CHUNK (if (load8 STRIPS 0) (str-text "=?") (str-of (+ at 16) name)))
               (let (main (parse (+ at 24 name) text))
-                (if (u< (load8 ASKED-FN 0) (- (+ (load8 TOLD-COUNT 0) 1) (load8 TEXT-TOLD 0))) main (not-binary "corrupted chunk")))))))))
+                (if (u< (load8 ASKED-FN 0) (load8 TOLD-COUNT 0)) main (not-binary "corrupted chunk")))))))))
 ;; The function of the last text that is asked for.
 (rare (told-closure) val
-  (let (i (+ (load8 TEXT-TOLD 0) (load8 ASKED-FN 0)) d (told-about (int-word i)) n (rec go (n 0) (if (= (about-at d D-UPS (+ n 1)) 0) n (go (+ n 1)))))
+  (let (d (told-of-text (+ (load8 ASKED-FN 0) 1)) n (rec go (n 0) (if (= (about-at d D-UPS (+ n 1)) 0) n (go (+ n 1)))))
     (do (if (load8 ASKED-FN 0) (store8 ANY-GLOBALS 0 1)) (catching-closure (int-of (loadv d D-FN)) n d))))
 ;; All the N that it holds is new; the first of it are the globals. Behind them stands what is told of it, if there is something.
 (rare (catching-closure f n (d val)) val

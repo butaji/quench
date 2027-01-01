@@ -94,11 +94,11 @@
     (do (steps-made f ONCE 0) (if (keeps-rows) (store4 f 32 (- (load4 f 32) (fn-count f)))))))
 ;; Nothing can be proven of a text that tells, so nothing of it is done before it runs: the finished program is one that loads it.
 (rare (carried-text)
-  (let (s (str-join (str-text "return load(") (str-join (in-quotes 1 (loadv (told-about (int-word (load8 TEXT-TOLD 0))) D-TEXT)) (str-join (letter ',') (str-join (in-quotes 1 (loadv ROOTS R-CHUNK)) (str-text ")(...)"))))))
+  (let (s (str-join (str-text "return load(") (str-join (in-quotes 1 (loadv (told-of-text 1) D-TEXT)) (str-join (letter ',') (str-join (in-quotes 1 (loadv ROOTS R-CHUNK)) (str-text ")(...)"))))))
     (do (store8 ROOTS R-TOLD (val 0)) (store8 REMARKS 0 0) (store8 REMARKS 8 0) (int48 (read-chunk text-parsed s)))))
 (def (text-parsed (s val)) val (int-word (parse (+ (int s) BYTES) (str-len s))))
 (closed (run-file (l val)) val
   (let (name (integer-get (loadv ROOTS R-ARG) (int-word 0)) entry (file-parsed name (val 0)))
     (if (<= entry 0) (complain (str-join (str-text "cannot open ") name))
       (ahead?) (do (build-app (if (telling?) (carried-text) entry)) (val TRUE))
-      (do (if (not JS) (raw-set (loadv ROOTS R-ARG) (int-word -1) (c-text (load8 (load8 STACK-TOP 0) 8)))) (run-once (fn entry)) (lua-call-list (main-closure entry) l) (val TRUE)))))
+      (do (if (not JS) (raw-set (loadv ROOTS R-ARG) (int-word -1) (c-text (load8 (load8 STACK-TOP 0) 8)))) (run-once (fn entry)) (if (not JS) (listens)) (lua-call-list (main-closure entry) l) (val TRUE)))))

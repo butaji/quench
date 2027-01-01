@@ -2,8 +2,8 @@
 ;; it is the same whoever runs them, and no other text pays for it: each function makes a frame that leads to all its locals, which are in cells, and in front
 ;; of each row that calls or may fail stands one that writes the place. What a place means the parser writes into tables (ABOUT).
 (def R-TOLD (+ R-METHODS 16))       ; 0, or the block of all that is told
-(def T-FRAME 8) (def T-LIST 16) (def T-REGISTRY 24) (def T-SINCE 32) (def T-MASK 40) (def T-COUNT 48) (def T-LEFT 56) (def T-ASIDE 64)
-(def T-WORDS 8)
+(def T-FRAME 8) (def T-LIST 16) (def T-REGISTRY 24) (def T-SINCE 32) (def T-MASK 40) (def T-COUNT 48) (def T-LEFT 56) (def T-ASIDE 64) (def T-ASKED 72)
+(def T-WORDS 9)
 (def (telling?) (and (not JS) (block-on B-TOLD) (!= (loadv ROOTS R-TOLD) 0)))
 ;; Each coroutine has a block of its own, with the same list and registry.
 (def (told-block (list val) (registry val)) val
@@ -16,13 +16,14 @@
 (def D-SOURCE 8) (def D-SHOWN 16) (def D-FIRST 24) (def D-LAST 32) (def D-PARAMS 40) (def D-DOTS 48) (def D-UPS 56)
 (def D-LINES 64) (def D-PLACES 72) (def D-LOCALS 80) (def D-SLOTS 88)
 (def D-GONE 96) (def D-TEXT 104) (def D-FN 112)      ; the first slot that nobody has emptied; the whole text, the number of the function, and how many of its text are in front of it
-(def D-ORDER 120) (def D-WORDS 15)
+(def D-ORDER 120) (def D-LIST 128) (def D-WORDS 16)      ; the blocks of its text, so all of them live as long as one of its functions
 (def L-NAME 0) (def L-FROM 1) (def L-TO 2)
 (def (about-at (d val) which i) val (raw-get (loadv d which) (int-word i)))
 (def (about-at! (d val) which i (v val)) (raw-set (loadv d which) (int-word i) v))
 (def (about-count (d val) which) (int-of (loadv d which)))
 (def (about-here) val (raw-get (told-word T-LIST) (int-word (g F-ABOUT))))
-(def (told-about (i val)) val (raw-get (told-word T-LIST) i))
+(def (told-of-text i) val (raw-get (told-word T-LIST) (int-word i)))      ; of the text that was read last
+(def (told-about (i val) (fr val)) val (raw-get (loadv (loadv fr FR-ABOUT) D-LIST) i))
 ;; WHERE IT IS: a frame is one block too, and behind these words stand its locals.
 (def FR-ABOUT 8) (def FR-SELF 16) (def FR-PARENT 24) (def FR-PLACE 32) (def FR-CALLED 40) (def FR-HOW 48) (def FR-REST 56) (def FR-ARGS 64) (def FR-GAVE 72) (def FR-GUARDED 80)   ; the last: what of the library the one that it has called calls itself
 (def FR-WORDS 10)
@@ -64,16 +65,15 @@
 (def (told-end-line) (told-line (g LAST-LINE)))
 
 (rare (told-function first)
-  (let (d (word-block K-VALS D-WORDS) n (+ (load8 TOLD-COUNT 0) 1))
+  (let (d (word-block K-VALS D-WORDS) n (if first (+ (load8 TOLD-COUNT 0) 1) 1))
     (do
-      (raw-set (told-word T-LIST) (int-word n) d) (store8 TOLD-COUNT 0 n) (s F-ABOUT n)
-      (if (not first) (store8 TEXT-TOLD 0 n)) (store8 d D-ORDER (int-word (- n (load8 TEXT-TOLD 0))))
-      (store8 d D-TEXT (if first (loadv (told-about (int-word (load8 TEXT-TOLD 0))) D-TEXT) (str-of (- (g END) (load8 TOLD-LENGTH 0)) (load8 TOLD-LENGTH 0)))) (store8 PLACED-LINE 0 0)
+      (if (not first) (told-word! T-LIST (new-table)))
+      (raw-set (told-word T-LIST) (int-word n) d) (store8 TOLD-COUNT 0 n) (s F-ABOUT n) (store8 d D-LIST (told-word T-LIST)) (store8 d D-ORDER (int-word (- n 1)))
+      (store8 d D-TEXT (if first (loadv (told-of-text 1) D-TEXT) (str-of (- (g END) (load8 TOLD-LENGTH 0)) (load8 TOLD-LENGTH 0)))) (store8 PLACED-LINE 0 0)
       (store8 d D-SOURCE (loadv ROOTS R-CHUNK)) (store8 d D-SHOWN (chunk-name (loadv ROOTS R-CHUNK))) (store8 d D-FIRST (int-word first))
       (store8 d D-PARAMS (int-word 0)) (store8 d D-PLACES (int-word 0)) (store8 d D-SLOTS (int-word 0))
       (rec go (w D-UPS) (if (<= w D-LOCALS) (do (if (!= w D-PLACES) (store8 d w (new-table))) (go (+ w 8))))))))
-(room TOLD-COUNT 8)
-(room TEXT-TOLD 8)     ; the number of the first of this text, which is the text itself
+(room TOLD-COUNT 8)     ; how many functions this text has so far; the first is the text itself
 (room TOLD-LENGTH 8)
 ;; Behind the registers that the caller fills come two: the frame, and the number of the place.
 (rare (told-start params many)

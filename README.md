@@ -108,7 +108,7 @@ See [results and limitations](bench/RESULTS.md) for coverage and Lua timings.
 
 ## Lua 5.4
 
-`sh tests/suite.sh FOLDER` runs the official test suite (lua-5.4.6-tests) in all three modes. All of its 28 files pass in each.
+`sh tests/suite.sh FOLDER` runs the official test suite (lua-5.4.9-tests) at full strength in all three modes: `all.lua` in one run, and each file alone. All pass in each. The script names the parts that can't apply: what needs the C API or libraries written in C.
 Names and lines of a program are known only if it names `debug`; what an operand at fault is called is worked out when it happens.
 
 `load`, `loadfile` and `quench FILE` also take what `luac` or `string.dump` of the original Lua 5.4 have written (64 bits): its instructions become the same rows
