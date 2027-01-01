@@ -1,9 +1,9 @@
 namespace quench
 
-const RUNTIME: [str; 18] = [
+const RUNTIME: [str; 19] = [
     "core.blood","numeral.blood","mix.blood","gpc.blood","sweep.blood","staging.blood",
     "layout.blood","patterns.blood","dense.blood","js_host.blood","collect.blood","heap.blood",
-    "machine.blood","lualib.blood","host.blood","package.blood","native.blood","package.lock"
+    "machine.blood","scope.blood","lualib.blood","host.blood","package.blood","native.blood","package.lock"
 ]
 
 fn bundle_source() -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {

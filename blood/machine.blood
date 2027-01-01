@@ -3,7 +3,7 @@ namespace quench
 // A table has one behavior. Only arrays need extent and literal backing,
 // only regular expressions own a cursor, and only functions capture frames.
 @derive(Copy)
-enum Behavior { Default, Plain(V), Array(u64,u64), Regex(u64,u64), Callable(V), RootCallable(V) }
+enum Behavior { Default, Meta(u64), Plain(V), Array(u64,u64), Regex(u64,u64), Callable(V), RootCallable(V) }
 
 // Arrays, functions and regexps share prototypes fixed at initialization.
 // A constructor installed before Object.prototype retains its nil parent.
@@ -11,6 +11,7 @@ enum Behavior { Default, Plain(V), Array(u64,u64), Regex(u64,u64), Callable(V), 
 fn VM.parent(m: VM,i: u64) -> V {
     match m.heap.kind(i) {
         .Plain(parent) => parent,
+        .Meta(id) => m.field(id,m.index_key) ?? .Nil,
         .Array(_,_) => m.array_proto,
         .RootCallable(_) => .Nil,
         _ => m.prototype
@@ -80,7 +81,7 @@ struct VM {
     layouts: Vec<Layout> = [], static_names: u64 = 0,
     globals: Map<u64,V> = Map.new<u64,V>(),
     patterns: Map<u64,Pattern> = Map.new<u64,Pattern>(),
-    prototype: V = .Nil,
+    index_key: V = .Nil, prototype: V = .Nil,
     string_proto: V = .Nil,
     array_proto: V = .Nil,
     tier: Tier = Tier {},

@@ -1,0 +1,37 @@
+namespace quench
+
+test "Lua const and close reject binding writes, including upvalues and function sugar" {
+    for src in ["local a<const> = 1 a=2","local a <const> function a() end",
+        "local x,y<const> = 1,2 return function() return function() x,y=3,4 end end",
+        "local c<close> = nil c=nil","local a<close>,b<close>","local x<unknown>"] {
+        assert (try compile(src.clone(),false)).is_err()
+    }
+    provide { Native, std.Unsafe } {
+        let src = "local a<const>,b,c<const> = {},3,7 function a:f() return c end b=4 do local c=5 c=6 end print(a:f(),b)"
+        assert evaluate(src,false,true)? == "7\t4\n"
+    }
+}
+
+test "Lua closes active bindings in reverse order without losing returns or errors" {
+    provide { Native, std.Unsafe } {
+        let src = "local mt={__close=function(self,e) print(self[1],e) end} local function f(err) local x<close> = setmetatable({1},mt) local y<close> = false local z<close> = setmetatable({2},mt) if err then error('bad',0) end return 3,nil,4 end print(f()) print(pcall(f,true))"
+        for planned in [false,true] {
+            assert evaluate(src,false,planned,planned)? == "2\tnil\n1\tnil\n3\tnil\t4\n2\tbad\n1\tbad\nfalse\tbad\n"
+        }
+        assert (try evaluate("local x <close> = {}",false,false)).is_err()
+    }
+}
+
+test "Lua iteration closes the fourth result, body bindings and repeat locals" {
+    provide { Native, std.Unsafe } {
+        let src = "local function item(n) return setmetatable({n},{__close=function(t) print(t[1]) end}) end local function step(s,i) return i+1 end for i in step,{},0,item(9) do local x<close> = item(i) if i==2 then break end end repeat local a<close> = item(3) until a[1]==3"
+        assert evaluate(src,false,true)? == "1\n2\n9\n3\n"
+    }
+}
+
+test "Lua metatables retain identity and observe replacement of index and close methods" {
+    provide { Native, std.Unsafe } {
+        let src = "local m={__close=function() print(1) end} local a<close> = setmetatable({},m) m.__index={x=4} print(getmetatable(a)==m,a.x) m.__close=function() print(2) end"
+        assert evaluate(src,false,true)? == "true\t4\n2\n"
+    }
+}

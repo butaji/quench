@@ -49,11 +49,9 @@ fn Parser.assignment(mut r: Parser) fails { Fault } {
     let indexed = false
     while true {
         let .Ok(last) = try r.p.code.pop() else { fail Fault { message: "missing lhs" } }
-        match last {
-            .Load(s) => targets.push(.Store(s)),
-            .Get => { indexed = true; targets.push(.Set) },
-            _ => fail Fault { message: "bad assignment" }
-        }
+        let store = r.destination(last)?
+        if store is .Set { indexed = true }
+        targets.push(store)
         if !r.eat(",") { break }
         r.expr(1)?
     }

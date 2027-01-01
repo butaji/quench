@@ -30,6 +30,7 @@ fn residual(op: Op, next: u64) -> str {
         .Escape(to,n) => "return V.Escape($to,$n)\n",
         .EndTry => "return V.Resume\n",
         .Finally(clean,end) => "let result = finally_run(mut m,p,frame,$next,$clean,$end,mut ip)?\nif result != V.Resume { return result }\n",
+        .Protect(slot,end) => "let result = protected_scope(mut m,p,frame,$slot,$next,$end,mut ip)?\nif result != V.Resume { return result }\n",
         .Attempt(skip) => "let result = attempt(mut m,p,frame,$next,$skip,mut ip)?\nif result != V.Resume { return result }\n",
         .Ret => "return m.pop()\n",
         .Many(n,wanted) => "many_call(mut m,p,$n,$wanted)?\n",
@@ -79,7 +80,7 @@ fn print_body(p: Program,b: Body,starts: Vec<bool>,functions: Vec<bool>,mut disp
         let plan: Option<Plan> = if p.code[i] is .Planned(id) { .Some(p.traces[id].plan) } else { .None }
         if starts[i] && plan is .Some(.Indexed(s)) { r.sweep_guard(s) }
         let op = p.original(i)
-        if op is .Attempt(_) | .Finally(_,_) { dispatcher_entry(mut dispatch,i+1,start) }
+        if op is .Protect(_,_) | .Attempt(_) | .Finally(_,_) { dispatcher_entry(mut dispatch,i+1,start) }
         if op is .Finally(clean,_) { dispatcher_entry(mut dispatch,clean,start) }
         if plan is .Some(.Initial(initial,target)) && !starts[i+1] {
             let first = evidence_source(initial,"")
@@ -95,7 +96,7 @@ fn print_body(p: Program,b: Body,starts: Vec<bool>,functions: Vec<bool>,mut disp
         if starts[i+1] {
             r.flush()
             match op {
-                .Ret | .ReturnMany(_) | .Escape(_,_) | .EndTry | .Finally(_,_) | .Attempt(_) | .Jump(_) | .Unless(_) | .Short(_,_) => {},
+                .Ret | .ReturnMany(_) | .Escape(_,_) | .EndTry | .Protect(_,_) | .Finally(_,_) | .Attempt(_) | .Jump(_) | .Unless(_) | .Short(_,_) => {},
                 _ => r.source.push("ip = ${i+1}\n")
             }
             r.source.push("},\n")

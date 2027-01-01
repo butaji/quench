@@ -19,6 +19,10 @@ fn run(mut m: VM, p: Program, frame: u64, start: u64) -> V needs { Native, std.U
                 let result = finally_run(mut m,p,frame,ip,clean,end,mut ip)?
                 if result != .Resume { return result }
             },
+            .Protect(slot,end) => {
+                let result = protected_scope(mut m,p,frame,slot,ip,end,mut ip)?
+                if result != .Resume { return result }
+            },
             .Attempt(skip) => {
                 let result = attempt(mut m,p,frame,ip,skip,mut ip)?
                 if result != .Resume { return result }

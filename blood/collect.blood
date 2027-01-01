@@ -33,6 +33,7 @@ fn Live.trace(mut live: Live, m: VM) {
             live.expanded += 1
             let row = m.heap.at(i)
             if row[0].header.kind() is .Callable(f) { live.mark(f) }
+            if row[0].header.kind() is .Meta(id) { live.mark(.Obj(id)) }
             if row[0].header.kind() is .Plain(parent) { live.mark(parent) }
             match row[0].values {
                 .Inline(a,b) => { live.mark(a); live.mark(b) },

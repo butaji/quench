@@ -1,6 +1,6 @@
 namespace quench
 
-struct Binding { name: str, level: u64, index: u64 }
+struct Binding { attribute: Attribute = .Mutable, start: u64 = 0, name: str, level: u64, index: u64 }
 struct Parser {
     globals: Map<str,u64> = Map.new<str,u64>(),
     skip: Map<u64,u64> = Map.new<u64,u64>(), breaks: Vec<u64> = [], continues: Vec<u64> = [],
@@ -80,7 +80,13 @@ fn Parser.resolve(mut r: Parser, name: str) -> Slot fails { Fault } {
     fail Fault { message: "unbound $name after $context near token ${r.at}" }
 }
 fn Parser.leave(mut r: Parser, n: u64) {
-    while r.names.len() > n { let _ = try r.names.pop() }
+    while r.names.len() > n {
+        let .Ok(b) = try r.names.pop() else { assert false; return }
+        if b.attribute != .Close { continue }
+        r.handlers -= 1
+        r.emit(.EndTry)
+        r.p.code[b.start] = .Protect(b.index,r.p.code.len())
+    }
 }
 
 @derive(Copy)

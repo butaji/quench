@@ -1,0 +1,56 @@
+namespace quench
+
+fn VM.meta(m: VM,value: V) -> V {
+    if value is .Obj(i) && m.heap.kind(i) is .Meta(id) { return .Obj(id) }
+    .Nil
+}
+
+fn VM.metamethod(mut m: VM,value: V,name: str) -> V {
+    let .Obj(id) = m.meta(value) else { return .Nil }
+    let key = intern(mut m.pool,name)
+    m.field(id,key) ?? .Nil
+}
+
+fn VM.get_meta(mut m: VM,value: V) -> V {
+    let protected = m.metamethod(value,"__metatable")
+    if protected == .Nil { m.meta(value) } else { protected }
+}
+
+fn VM.set_meta(mut m: VM,value: V,meta: V) -> V fails { Fault } {
+    let id = object(value)?
+    if m.metamethod(value,"__metatable") != .Nil { fail Fault { message: "cannot change a protected metatable" } }
+    if m.index_key == .Nil { m.index_key = intern(mut m.pool,"__index") }
+    let kind = if meta == .Nil { Behavior.Default } else { Behavior.Meta(object(meta)?) }
+    let row = m.heap.slot(id)
+    row[0].header.change(kind)
+    value
+}
+
+// Keep the return span on the operand stack while the close method runs.
+// Like a finally block, a closing error replaces the pending exit.
+fn protected_scope(mut m: VM,p: Program,frame: u64,slot: u64,start: u64,end: u64,mut ip: u64)
+    -> V needs { Native, std.Unsafe } fails { Fault } {
+    let obj = m.frames[frame].locals[slot]
+    let active = obj != .Nil && obj != .Bool(false)
+    if active && m.metamethod(obj,"__close") == .Nil {
+        fail Fault { message: "variable got a non-closable value" }
+    }
+    let depth = m.stack.len()
+    let result = try run(mut m,p,frame,start)
+    if active {
+        let cause = V.Nil
+        if result is .Err(err) {
+            m.stack.truncate(depth)
+            cause = intern(mut m.pool,err.message)
+        }
+        if result is .Ok(v) { m.stack.push(v) }
+        let method = m.metamethod(obj,"__close")
+        m.stack.push(method)
+        m.stack.push(obj)
+        m.stack.push(cause)
+        let _ = call_value(mut m,p,2)?
+        if result.is_ok() { let _ = m.pop() }
+    }
+    if result is .Err(err) { fail err.clone() }
+    unwind(mut ip,result.ok() ?? .Resume,end)
+}

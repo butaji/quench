@@ -80,6 +80,7 @@ fn relocate(op: Op,at: Vec<u64>) -> Op {
     match op {
         .Escape(t,n) => .Escape(at[t],n), .Jump(t) => .Jump(at[t]), .Unless(t) => .Unless(at[t]),
         .Short(b,t) => .Short(b,at[t]), .Attempt(t) => .Attempt(at[t]),
+        .Protect(slot,t) => .Protect(slot,at[t]),
         .Finally(a,b) => .Finally(at[a],at[b]), _ => op
     }
 }
@@ -143,7 +144,7 @@ fn boundaries(p: Program) -> Vec<bool> {
         match p.code[i] {
             .Escape(to,_) | .Jump(to) | .Unless(to) | .Short(_,to) => { starts[to] = true; starts[i+1] = true },
             .Finally(clean,end) => { starts[i+1] = true; starts[clean] = true; starts[end] = true },
-            .Attempt(to) => { starts[to] = true; starts[i+1] = true },
+            .Protect(_,to) | .Attempt(to) => { starts[to] = true; starts[i+1] = true },
             .Ret | .ReturnMany(_) | .EndTry => { starts[i+1] = true },
             _ => {}
         }

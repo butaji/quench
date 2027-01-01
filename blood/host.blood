@@ -1,6 +1,6 @@
 namespace quench
 
-const BUILTINS: [str; 33] = ["arg","print","tonumber","error","assert","setmetatable","math","_VERSION","bit","bit32","load","pcall","io","tostring","console","window","Math","undefined","Error","String","Object","alert","RegExp","Date","parseInt","this","Array","select","table","next","pairs","ipairs","_G"]
+const BUILTINS: [str; 34] = ["arg","print","tonumber","error","assert","setmetatable","math","_VERSION","bit","bit32","load","pcall","io","tostring","console","window","Math","undefined","Error","String","Object","alert","RegExp","Date","parseInt","this","Array","select","table","next","pairs","ipairs","getmetatable","_G"]
 const ENV_SLOT: u64 = BUILTINS.len()-1
 fn lua_builtin(name: str) -> bool {
     match name {
@@ -81,14 +81,8 @@ fn VM.host(mut m: VM, id: u64, base: u64, count: u64) -> V fails { Fault } {
             if a is .Text(i) { return numeric_text(m.pool.ids.keys_view()[i]) }
             .Nil
         },
-        "setmetatable" if count == 2 => {
-            let key = intern(mut m.pool,"__index")
-            let parent = m.get(m.stack[base+1],key)?
-            let index = object(a)?
-            let row = m.heap.slot(index)
-            row[0].header.change(.Plain(parent))
-            a
-        },
+        "setmetatable" if count >= 2 => m.set_meta(a,b)?,
+        "getmetatable" if count >= 1 => m.get_meta(a),
         "assert" if truth(a,m.js,m.pool) => .Results(count),
         _ => fail Fault { message: render(m.pool,a) }
     }

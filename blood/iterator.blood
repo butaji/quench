@@ -8,10 +8,13 @@ fn Parser.iterator(mut r: Parser,saved: u64,name: str) fails { Fault } {
     let names: Vec<str> = [name.clone()]
     while r.eat(",") { names.push(r.take()?) }
     r.need("in")?
-    r.values(3)?
+    r.values(4)?
     let next = r.bind("")
     let state = r.bind("")
     let control = r.bind("")
+    let closing = r.bind("")
+    r.emit(.Store(closing))
+    r.protect(r.names.len()-1)
     r.emit(.Store(control))
     r.emit(.Store(state))
     r.emit(.Store(next))

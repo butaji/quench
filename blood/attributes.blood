@@ -1,0 +1,60 @@
+namespace quench
+
+@derive(Copy, Eq)
+enum Attribute { Mutable, Constant, Close }
+
+fn Parser.attribute(mut r: Parser) -> Attribute fails { Fault } {
+    if r.p.js || !r.eat("<") { return .Mutable }
+    let name = r.take()?
+    r.need(">")?
+    match name {
+        "const" => .Constant, "close" => .Close,
+        _ => fail Fault { message: "unknown attribute '$name'" }
+    }
+}
+
+fn Parser.destination(r: Parser,target: Op) -> Op fails { Fault } {
+    if target is .Get { return .Set }
+    let .Load(s) = target else { fail Fault { message: "bad assignment" } }
+    for b in r.names {
+        if b.level+s.depth == r.level && b.index == s.index && b.attribute != .Mutable {
+            fail Fault { message: "attempt to assign to const variable '${b.name}'" }
+        }
+    }
+    .Store(s)
+}
+
+fn Parser.protect(mut r: Parser,binding: u64) {
+    r.names[binding].attribute = .Close
+    r.names[binding].start = r.p.code.len()
+    r.emit(.Protect(r.names[binding].index,0))
+    r.handlers += 1
+}
+
+fn Parser.declare(mut r: Parser) fails { Fault } {
+    let names = Vec.new<str>()
+    let attrs = Vec.new<Attribute>()
+    let close: Option<u64> = .None
+    while true {
+        let name = r.take()?
+        if !r.p.js && !lua_identifier(name) { fail Fault { message: "expected local name" } }
+        let attr = r.attribute()?
+        if attr == .Close {
+            if close.is_some() { fail Fault { message: "multiple to-be-closed variables in local list" } }
+            close = .Some(names.len())
+        }
+        attrs.push(attr)
+        names.push(move name)
+        if !r.eat(",") { break }
+    }
+    if r.eat("=") { r.values(names.len())? }
+    else { for _ in 0..names.len() { r.emit(.Push(.Nil)) } }
+    let base = r.names.len()
+    let slots = Vec.new<Slot>()
+    for i in 0..names.len() {
+        slots.push(r.bind(names[i]))
+        r.names[base+i].attribute = attrs[i]
+    }
+    r.store_list(slots)
+    if close is .Some(i) { r.protect(base+i) }
+}
