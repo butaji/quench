@@ -16,7 +16,7 @@
         (do (newline) (go))))))
 (def (js-truth (x val))
   (if (int? x) (!= (int-of x) 0)
-      (float? x) (let (n (num-of x)) (and (f= n n) (not (f= n 0.0))))
+      (float? x) (u< (- (<< (int (num-of x)) 1) 1) 0xffe0000000000000)   ; neither nought nor NaN: one comparison without the sign
       (str? x) (!= (str-len x) 0) 1))
 (def (js-text (x val) display) val (known-as K-STR (if (str? x) x (= x 0) (str-text "undefined") (float? x) (fraction-text (num-of x) display) (shown x))))
 (rare (fraction-text (n num) display) val
@@ -194,8 +194,8 @@
   (let (kind (e-kind) a (e-a) b (e-b))
     (if (not-target? kind) (syntax "invalid increment"))
     (if (!= kind X-INDEX) (assigned name 1))
-    (let (old (single (if post (reg) -1))
-          new (emit-op (op-of sign) old (constant (reg) (int-word 1)) -1))
+    (let (old (if (not post) (single -1) (let (from (if (= kind X-VALUE) a (single (reg)))) (emit-op js-number from from (reg))))
+          new (emit-op lua-sub old (constant (reg) (int-word (if (= sign '++') -1 1))) -1))   ; a difference: + would join texts
       (js-cuts kind a b new)
       (assign-to kind a b new)
       (seen X-VALUE (if post old (= kind X-VALUE) a new) 0))))
@@ -360,13 +360,14 @@
 (def (js-times signed a b) val
   (if (and (u< (+ a HALF-WORD) (+ (* 2 HALF-WORD) 1)) (u< (+ b HALF-WORD) (+ (* 2 HALF-WORD) 1)))
     (let (r (* a b))
-      (if (and (small? (int-word r)) (or (not signed) (!= r 0) (>= (| a b) 0))) (int-word r)
+      (if (small? (int-word r))
+        (if (or (not signed) (!= r 0) (>= (| a b) 0)) (int-word r) (num-val (num LOWEST)))
         (js-times-float a b)))
     (js-times-float a b)))
 ;; THE SIGN OF NOUGHT is heard by few: not by operations on bits, nor in a sum with what is never -0 itself. A product that nobody asks for it is `js-product`.
 (def (js-product (a val) (b val)) val (times 0 a b))
 ;; A non-negative whole number modulo a positive small whole number is always a small whole number in [0, b - 1].
-(rare (js-mod-int-other (a val) (b val)) val (if JS (int-word (trunc (rest-of (as-float a) (as-float b)))) (val 0)))
+(quiet (js-mod-int-other (a val) (b val)) val (if JS (int-word (trunc (rest-of (as-float a) (as-float b)))) (val 0)))
 (def (js-int-mod (a val) (b val)) val
   (if (and (ints? a b) (> (int-of b) 0) (>= (int-of a) 0)) (int-word (mod-of (int-of a) (int-of b)))
     (js-mod-int-other a b)))
@@ -423,6 +424,7 @@
               (and (writes op) (= (row-d r) x))
                 (let (ok (or (const-int-ge? f r 0)
                              (and (= op O-MOVE) (const-int-ge? f (const-in-block f (row-a r) r) 0))
+                             (and seen (= op lua-sub) (= (row-a r) x) (let (by (const-in-block f (row-b r) r)) (and (const-int-ge? f by LOWEST) (not (const-int-ge? f by 1)))))
                              (and seen (= op lua-add)
                                   (or (and (= (row-a r) x) (const-int-ge? f (const-in-block f (row-b r) r) 0))
                                       (and (= (row-b r) x) (const-int-ge? f (const-in-block f (row-a r) r) 0))))))
@@ -441,9 +443,9 @@
 (rare (all-white? (s val)) (rec go (i 0) (or (= i (str-len s)) (and (white (str-byte s i)) (go (+ i 1))))))
 (def (js-number (x val)) val
   (if (int? x) x (float? x) (num-val (num-of x))
-    (let (n (if (str? x) (text-number x) (val 0)))
+    (let (n (if (str? x) (text-number x) (boxed? x) (num-val (float (int-of x))) (val 0)))
       (if n n (= x TRUE) (int-word 1) (or (= x FALSE) (and (str? x) (all-white? x))) (int-word 0) (num-val (num F-NAN))))))
-(rare (js-integer-other (x val))
+(quiet (js-integer-other (x val))
   (let (n (js-number x)) (if (int? n) (int-of n)
     (let (a (num-of n)) (if (odd-num a) 0 (trunc (rest-of a 4294967296.0)))))))
 (def (js-integer (x val))
@@ -550,7 +552,7 @@
 (def (js-is (x val) (p val))
   (if (not (table? p)) (js-is-bad)
     (table? x) (let (m (meta-in x)) (if (= m p) 1 (= m 0) 0 (= (facts-say F-NO-SUB p p) 1) 0 (js-comes-from (meta-of m) p)))
-    (and (is-function (kind-of x)) (or (= p (loadv ROOTS R-FUNCTION-PROTO)) (= p (loadv ROOTS R-OBJECT-PROTO)))) 1
+    (is-function (kind-of x)) (js-comes-from (meta-of (js-home x)) p)
     0))
 (rare (js-is-bad) (fails "Right-hand side of 'instanceof' is not callable"))
 (rare (js-comes-from (o val) (p val))

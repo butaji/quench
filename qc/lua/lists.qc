@@ -28,9 +28,7 @@
   (let (t (need-list 1 "remove" a))
     (if (and (= at 0) (plain-list? t) (> (count-of t) 0))
       (let (list (list-of t) n (load4 list 8) v (at list n))
-        (do (at-set list n (val 0))
-            (if (and (> n 1) (= (at list (- n 1)) 0)) (list-ends list (- n 1)) (store4 list 8 (- n 1)))
-            v))
+        (do (list-drops list n) v))
       (let (n (length-of t) i (int-or 2 "remove" at n))
         (do
           (if (and (!= i n) (u< n (- i 1))) (int (wrong-argument 2 "remove" (str-text "position out of bounds"))))
@@ -43,7 +41,7 @@
               v)))))))
 (apart (lib-pack (f val) (l val)) val
   (let (t (new-table)) (do (if (list-count l) (lua-append t (int-word 1) l)) (raw-set t (named (str-text "n")) (int-word (list-count l))) t)))
-(def MOST-VALUES 1000000)
+(def MOST-VALUES 999990)
 (apart (lib-unpack (f val) (t val) (from val) (to val)) val
   (let (i (int-or 2 "unpack" from 1) j (if (= to 0) (length-of t) (need-int 3 "unpack" to)))
     (if (> i j) (lua-nothing)

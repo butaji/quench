@@ -1,0 +1,12 @@
+Pinned source: f27804e067 (origin/v2-minimal)
+Pinned Quench SHA-256: bce9bc1b08faf829d501b887bee417c884233e4a4fe6537bbaa452528217ef1b
+Pinned Quench size: 5,267,456 bytes
+Pinned QX SHA-256: 6274d8a7269ba09743df587e7b917743d4cc1d15dd705e6b6e1df2805c729150
+Lua 5.5.0: /tmp/quench-runtimes/lua-5.5.0/src/lua
+LuaJIT: 2.1.1737090214, /tmp/quench-runtimes/luajit/usr/bin/luajit
+Lua C++ references: /tmp/quench-runtimes/awfy-cpp-validation-final
+Lua protocol: CPU 1, nice 10, 15 starts and 3 runs per workload/mode, one bounded 58-second command per row
+JavaScript: Node v26.15.1 (latest non-prerelease from nodejs.org), QuickJS 2026-06-04 (latest official source at bellard.org), Bun 1.5.0 (latest GitHub release)
+JavaScript reference paths: /tmp/js-runtimes-9bf7, native references: /tmp/board-d13 and /tmp/deltablue-native-{dynamic,static}
+JavaScript protocol: CPU 4, 3 runs per workload, one bounded 58-second command per row
+Earley-Boyer native AOT: `benches/native/earley-boyer.c`, built with `benches/native/build-earley-boyer` in dynamic and static forms; both verify count 0 empty and count 1 `EarleyBoyer 2`.

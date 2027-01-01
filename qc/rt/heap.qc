@@ -75,13 +75,17 @@
 (def F-OUTSIDE 78)
 (def F-NO-NEWINDEX 80)
 (def F-NO-SUB 82)
+(def F-CALLED 94)      ; v is the function numbered BASE: here it is that one that is called
 (def F-PART 74)        ; was v just made by str-part(s, from, m)?
 (def F-EXACT 68)       ; is v a float made directly from a small integer?
-(def F-ASKED 78)       ; may a finalizer be due? V unless code is made for a program that names none
+(def F-ASKED 96)       ; may a finalizer be due? V unless code is made for a program that names none
 (def F-GIVES 58) (def F-ONE 60)     ; v is what function BASE gives; is v one value, no list of them?
+(def F-WORD 86)      ; 1: v is a whole number in a word, or nil; 2: surely a whole number
 (def F-DENSE 84)     ; a push-only dense JS array whose length equals its list count and whose slots stay inside
 ;; A number cannot be a string or list, but it can be a boxed integer.
 (def (number-or-plain? (v val)) (= (facts-say F-PLAIN v v) 1))
+;; Of two such only the same words are equal. Of two whole numbers `ints?` says more, but takes them apart: JS compares those that stand in fields.
+(def (words-or-nil? (a val) (b val)) (let (x (facts-say F-WORD a a) y (facts-say F-WORD b b)) (and (> x 0) (> y 0) (< (+ x y) (+ 4 JS)))))
 (def (kind-of (v val)) (if (number-or-plain? v) 0 (raw-kind v)))
 (def (boxed? (v val)) (if (number-or-plain? v) (object-word? v) (= (raw-kind v) K-INT)))
 (def (header-size h) (& (>> h 16) 0xffffffff))
@@ -113,7 +117,8 @@
     0))
 ;; A text never changes, so the same two parts joined again give the text made before (rt/str.qc). For the last few: both parts and what they gave.
 ;; It says where they lie, so it is empty after a collection. A program whose rounds give back what they made has none: there nothing is ever left to try.
-(def MOST-JOINS 8)
+(def JOIN-BITS 3)
+(def MOST-JOINS (<< 1 JOIN-BITS))
 (room TEXTS-JOINED (* 24 MOST-JOINS))
 ;; Looking has to pay: so many joins in a row may be new ones, then nobody looks until the next collection.
 (def JOINS-TRIED 64)
@@ -140,7 +145,10 @@
 (room CELL-KEYS (* 8 MOST-CELLS))
 (room CELL-INDEX CELL-INDEX-BYTES)
 (def (class-cell n) (+ CELL-VALUES (<< n 3) -8))
-(def (map-room bytes) (sys 9 0 bytes 3 0x4022 -1 0))
+(def (map-failed? p) (u< (- -4096 1) p))
+(def (map-room bytes) (let (p (sys 9 0 bytes 3 0x4022 -1 0)) (if (map-failed? p) (int (memory-ended)) p)))
+;; Where nobody would catch it, as when the last words are said, the program ends.
+(rare (memory-ended) val (if (load8 (fn 0) 16) 0 (wrong "not enough memory\n")) (throw (loadv ROOTS R-NO-MEMORY)))
 ;; Copy from one outer space and the middle. Split the middle only for programs with a region.
 (def (space-size) (>> (load8 HEAP 24) 1))
 (def SPACES 3)
@@ -316,13 +324,20 @@
 (use "rt/slide.qc")
 (def (can-slide?) (not (or (region?) (and (block-on B-THREADS) (load8 THREADS 0)))))
 ;; What only reads programs lies apart, beside what only compiles them (qx/reach.qc). Its pages are as the file has them, so the system may have them back:
-;; behind the reading, and whenever so much is moved that reading them again costs nothing beside it. Image writers without such a part leave its place and size 0.
+;; at the first collection, as a run that has none is over soon. Image writers without such a part leave its place and size 0, and a finished program has no usual run.
 (rare (code-away) (let (far (load8 (fn 1) 48) usual (load4 (fn 1) 60)) (sys 28 (- far usual) (+ usual (load4 (fn 1) 56)) 4)))
 ;; Beside a small heap the compiler's own pages are much, so they go as soon as it is done. Beside a large one reading them again costs more than they take.
-;; There they go at the next collection.
-(rare (compiler-away) (if (<= (- (load8 HEAP 8) (load8 HEAP 96)) WHOLE-FROM) (its-pages-away) 0))
+;; There they go at the next collection, once.
+(room PAGES-WENT 8)
+(rare (compiler-away) (if (<= (- (load8 HEAP 8) (load8 HEAP 96)) WHOLE-FROM) (its-pages-away) (store8 PAGES-WENT 0 0)))
 (def (its-pages-away) (sys 28 (load8 (fn 1) 48) (load4 (fn 1) 56) 4))
-;; What the parser, mix and the printer wrote for themselves (core/write.qc, TURNS) is read by nobody once they are done. Beside a large heap it goes back then.
+;; What compiles needs much for itself. Where the last collection copied a large heap from, and where the next one copies it to, nothing stands: that goes back first.
+(rare (rest-away)
+  (let (at (load8 HEAP 40) end (load8 HEAP 8) made (load8 HEAP 96))
+    (if (and at (> (- end made) WHOLE-FROM))
+      (do (emptied at (min made (load8 HEAP 56))) (emptied (max (load8 HEAP 0) (max end (load8 HEAP 64))) (+ at (* SPACES (space-size))))))))
+;; What the parser, mix and the printer wrote for themselves (core/write.qc, TURNS) is read by nobody once they are done. Beside a large heap it goes back then,
+;; though not for each of many compiles in a row: to fetch it again after each of 134 cost DeltaBlue 1,400 page faults. (A collection can come while something is read.)
 (def (turn-away from size) (sys 28 from size 4))
 (rare (turns-away)
   (let (own (& (+ OWN (load8 OWN-AT 0) PAGE -1) (- 0 PAGE)))
@@ -338,7 +353,7 @@
 (rare (all-parted compiles)
   (let (rows (load8 (fn 1) 40) far (load8 (fn 1) 48) near (- far (load4 (fn 1) 60)) by (if compiles (<< 1 14) PAGE))
     (if rows
-      (do (small-pieces 1) (code-away)
+      (do (small-pieces 1)
           (if (pages-alone (pages (- (fn FIRST-OWN) PAGE)) (+ far (load4 (fn 1) 56))) (store8 PAGES-ALONE 0 1)
             (do (mapped-by near far by) (mapped-by (fn FIRST-OWN) (fn (made)) by) (mapped-by far (load8 (fn 1) 16) (<< 1 14))))))))
 ;; The rows are parted when the first function gets hot: many runs end before.
@@ -362,8 +377,8 @@
         paired (and (not more) (< old new) (<= (+ (- (load8 HEAP 0) old) apart) FIRST-BUDGET))
         to (if slides old (or more (>= old new)) at-then paired (if (= old at) (+ at HALF-SPACE) at) (+ new size)))
     (do
-      (if (> used WHOLE-FROM) (small-pieces 0))
-      (if (> used SLIDES-FROM) (code-away) (> used WHOLE-FROM) (its-pages-away))
+      (if (and (not (load8 COLLECTIONS 0)) (load4 (fn 1) 60)) (code-away))
+      (if (and (> used WHOLE-FROM) (not (load8 PAGES-WENT 0))) (do (store8 PAGES-WENT 0 1) (small-pieces 0) (its-pages-away)))
       (if (and grow at) (do (seldom grow) (release-destination at size source)))
       ;; For a copy within the first page, only the occupied half can contain source pointers.
       (if (and paired (= apart 0)) (moving-objects old (load8 HEAP 0)))
@@ -377,7 +392,7 @@
           (if more (do (seldom more) (sys 11 (if (< old (+ source size)) source (- source PAGE)) (+ span PAGE))))
           (store8 HELD-FROM 0 0)
           ;; A budget leaves room for a copy. A heap that slides needs none: new objects get as much as is alive, and the whole budget or more only while it grows.
-          (spaces! at-then size-then to end (if (not (and stays want)) budget (< (<< freed 3) made) (+ budget live) (< (<< freed 1) made) budget live) stays)
+          (spaces! at-then size-then to end (if (not (and stays want)) budget (max want (if (< (<< freed 3) made) (+ budget live) (< (<< freed 1) made) budget live))) stays)
           ;; From now on the heap stays here: nobody needs the other spaces.
           (if (and stays (not slides)) (do (seldom slides) (emptied at-then to) (emptied (load8 HEAP 8) (+ at-then (* SPACES size-then)))))
           ;; A full next window will force a new arena. Drop the empty destination now.
@@ -386,8 +401,14 @@
             (store8 HEAP 40 0)))))))
 ;; Forward what lies in a table through its table. A forwarding address is even.
 (def (carried p)
-  (let (h (load8 p 0)) (if (& h 1) (carried-off p h) (pointer h))))
-(closed (carried-off p h)
+  (let (h (load8 p 0))
+    (if (not (& h 1)) (pointer h)
+      (let (n (header-size h))
+        (if (and (not (lies-in-table? h)) (<= n 32))
+          (let (to (load8 HEAP 48))
+            (do (store8 HEAP 48 (+ to n)) (copy-four to p) (store8 p 0 to) to))
+          (carried-off p h))))))
+(rare (carried-off p h)
   (if (lies-in-table? h)
     (let (at (<< (& (>> h 8) 255) 3)) (+ at (carried (- p at))))
     (copy-object p h)))

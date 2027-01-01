@@ -1,7 +1,9 @@
 """Bind each upper bound to one verified workload and one reference."""
 from dataclasses import dataclass
 from math import ceil
+import os
 from pathlib import Path
+import shutil
 import statistics
 import subprocess
 import sys
@@ -153,12 +155,28 @@ def launcher(directory):
     return launch
 
 
+def as_started(program):
+    """Linux counts the whole block of cached file pages around a touched one. How large the blocks are depends on who
+    read or wrote the file last: one and the same quench took 830 or 1876 KiB. So each program's file is read anew, by running it."""
+    path = shutil.which(program)
+    if path and hasattr(os, "posix_fadvise"):
+        fd = os.open(path, os.O_RDONLY)
+        try:
+            os.fsync(fd)
+            os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
+        finally:
+            os.close(fd)
+
+
 def measure(launch, commands, starts, runs):
     """Each command supplies (argv, expected bytes) for startup and full work."""
     if min(starts, runs) < 1:
         raise ValueError("need positive sample counts")
     samples = [[[], [], []] for _ in commands]
     startup_bytes = 0
+    for program, command in {str(pair[0][0][0]): pair[0][0] for pair in commands}.items():
+        as_started(program)
+        subprocess.run(command, capture_output=True, timeout=55)
     with tempfile.TemporaryFile() as output:
         order = list(zip(commands, samples))
         for stage, count in enumerate((starts, runs)):

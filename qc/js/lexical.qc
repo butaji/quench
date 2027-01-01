@@ -1,7 +1,3 @@
-;; UTF-8 encodings of LINE SEPARATOR and PARAGRAPH SEPARATOR. Both are
-;; allowed in string literals but terminate comments and regular expressions.
-(def (js-separator? p end)
-  (and (< p end) (= (load1 p 0) 0xe2) (<= (+ p 3) end) (= (load1 p 1) 0x80) (u< (- (load1 p 2) 0xa8) 2)))
 ;; The non-ASCII Space_Separator characters and the BOM.
 (rare (js-space-size)
   (let (a (peek 0) b (peek 1) c (peek 2))

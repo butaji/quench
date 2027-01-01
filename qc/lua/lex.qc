@@ -86,8 +86,12 @@
             (= p end) end
             (= (load1 p 0) delim) p
             (go1 (+ p 1))))))))
+;; UTF-8 encodings of LINE SEPARATOR and PARAGRAPH SEPARATOR. Both are
+;; allowed in string literals but terminate comments and regular expressions.
+(def (js-separator? p end)
+  (and (< p end) (= (load1 p 0) 0xe2) (<= (+ p 3) end) (= (load1 p 1) 0x80) (u< (- (load1 p 2) 0xa8) 2)))
 (def (scan-stop? p end delim lines escaped wide)
-  (let (c (load1 p 0)) (or (= c delim) (and lines (eol? c)) (and escaped (= c 92)) (and JS wide (js-separator? p end)))))
+  (let (c (load1 p 0)) (or (= c delim) (and lines (eol? c)) (and escaped (= c 92)) (and wide (js-separator? p end)))))
 ;; Unicode line separators stop JS comments, but may occur literally inside a quoted string.
 (def (scan-text p end delim lines escaped) (scan-bytes p end delim lines escaped (and JS lines (not escaped))))
 (def (scan-bytes p end delim lines escaped wide)
@@ -166,7 +170,7 @@
 (rare (no-word) (if (= (g POS) (g END)) (s TOK '<eof>') (do (skip 1) (syntax "unexpected symbol"))))
 ;; One byte that can't be shown is said by its number.
 (rare (shown-near from n) val
-  (let (c (load1 from 0)) (if (and (= n 1) (not (u< (- c 32) 95))) (str-join (str-text "<\\") (str-join (int-text c) (letter '>'))) (str-of from n))))
+  (let (c (load1 from 0)) (if (not (u< (- c 32) 95)) (str-join (str-text "<\\") (str-join (int-text c) (letter '>'))) (str-of from n))))
 (room DECODED 16)
 (def (decode-room)
   (if (load8 DECODED 0) (load8 DECODED 0)

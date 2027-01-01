@@ -20,3 +20,6 @@
     (store8 args 48 0)
     (sys 59 code args (+ args 48))))
 (def OPEN-AS 1002) (def OPEN-NEW 0x600) (def OPEN-MORE 0x208)   ; as in linux-exec.qc
+(def (pipe-made at)
+  (let (r (sys 53 1 1 0 at)) (do (if (>= r 0) (do (sys 72 (load4 at 0) 2 1) (sys 72 (load4 at 4) 2 1))) r)))   ; a pair of sockets, closed for others: F_SETFD FD_CLOEXEC
+(def (terminal? fd) (= (sys 16 fd 0x40487413 (fresh 128)) 0))

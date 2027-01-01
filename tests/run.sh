@@ -113,6 +113,16 @@ if [ "$mode" = quick ]; then
     exec target/quench --no-jit "$@"
 fi
 
+for name in bad-constant-if bad-either-constant; do
+    rm -f "target/$name"
+    if target/qx "../tests/$name.qc" "target/$name" >"target/$name.log" 2>&1; then
+        echo "QX accepted unsupported constant expression in $name" >&2
+        exit 1
+    fi
+    grep -F "a constant is made with operations" "target/$name.log" >/dev/null
+    [ ! -e "target/$name" ]
+done
+
 # All modes are one projection: a rule asks for a fact, not for the mode. These few places still do, and their number only falls.
 asks=$(grep -rhEo "\(load8 (JIT|CLASSED|LEAVER|LIVE-FN|UNHURRIED|OUTPUT) 0\)" qc | wc -l)
 [ "$asks" -le 24 ] || { echo "$asks places ask for the mode, 24 are left: ask for a fact" >&2; exit 1; }
@@ -155,6 +165,8 @@ for name, fmt, arch in checks:
         entry, count = struct.unpack_from("<HH", d, 54)
         assert entry == 56 and 0 < entry * count <= 4096, f"{name}: ELF program headers exceed one page"
 '
+# What macOS gets on x86-64 is read, and run as far as that goes without a Mac.
+[ "$host" != linux ] || python3 tests/mach.py target/qx target/xplat-quench-mac-x86-64
 rm -f target/xplat-quench-mac-arm64 target/xplat-quench-linux-x86-64 target/xplat-quench-linux-arm64 target/xplat-quench-mac-x86-64
 ) & jobs="$jobs $!"
 (
@@ -235,11 +247,20 @@ test -s target/args-js.bodies
 printf '(use "print/%s-live.qc") (use "../tests/check-proofs.qc")\n' "$host" >target/check-proofs.qc
 build ../target/check-proofs.qc target/check-proofs
 target/check-proofs ../tests/proofs.qc
+printf '(use "print/%s-live.qc") (use "core/read.qc") (own "mix/mix.qc") (use "../tests/const-rewind.qc")\n' "$host" >target/check-const.qc
+build ../target/check-const.qc target/check-const
+target/check-const
+# Each question about facts has a number of its own.
+twice=$(grep -ohE '\bF-[A-Z-]+ [0-9]+\b' qc/core/parts.qc qc/rt/heap.qc qc/lua/compiler.qc | sort -u | sed 's/.* //' | sort | uniq -d)
+[ -z "$twice" ] || { echo "two questions have the number $twice" >&2; exit 1; }
 python3 tests/test_goals.py
 python3 tests/test_improve.py
+python3 tests/test_check_proofs.py
 python3 tests/test_linux_gates.py
 python3 tests/test_parts.py
 python3 tests/test_round.py
+python3 tests/test_usual.py
+if [ "$host" = linux ]; then python3 tests/test_native_earley.py; fi
 build ../target/goals.qc target/check-goals
 target/check-goals
 (
@@ -266,13 +287,15 @@ reject frame 'dynamic frame in static function'
 reject source 'source address escaped specialization'
 echo "Jones, GPC and projection checks passed"
 ) & jobs="$jobs $!"
-for name in basic numbers eval references lexical blocks given-on linked construct call-effects fields-set loose methods owners shared sized try regexp; do (
+for name in basic numbers eval references lexical blocks given-on linked construct call-effects fields-set loose turned methods owners shared sized try regexp; do (
     expected=$(cat "tests/$name.txt")
     check_output "$name (no JIT)" "$expected" target/quench --no-jit "tests/$name.js"
     check_output "$name (default)" "$expected" target/quench "tests/$name.js"
     target/quench aot "tests/$name.js" "target/$name-js"
     check_output "$name (aot)" "$expected" "target/$name-js"
 ) & jobs="$jobs $!"; done
+# Programs made by chance, the same ones each time, do the same in all modes. Other seeds, and Node beside them: tests/odd.py.
+(python3 tests/odd.py --programs 64 --seconds 60) & jobs="$jobs $!"
 # What is compiled while a program runs comes in the later rounds only.
 (
 for said in "richards Richards 1" "deltablue DeltaBlue 1" "crypto Crypto 2" "raytrace RayTrace 1" "earley-boyer EarleyBoyer 2" "regexp RegExp 1" "splay Splay 1" "navier-stokes NavierStokes 1"; do
@@ -338,6 +361,10 @@ target/guards-aot no-overflow
 # A function can have more rows than the 16-bit register count.
 awk 'BEGIN { print "local x=1"; for (i=0;i<37000;i++) print "x=x+1"; print "assert(x==37001)" }' >target/long.lua
 target/quench --no-jit target/long.lua
+# A loop that is longer than one walk goes in parts.
+awk 'BEGIN { print "x = 0 function f(a) x = x + a end for _, v in ipairs(arg) do"; for (i=0;i<1200;i++) print "f(v // 1)"; print "end print(x)" }' >target/long-loop.lua
+target/quench aot target/long-loop.lua target/long-loop
+check_output "long loop (aot)" 3600 target/long-loop 1 2
 target/quench --no-jit tests/lua.lua
 target/quench tests/lua.lua
 target/qx tests/lua.lua target/lua-test
@@ -350,7 +377,7 @@ if [ "$host" = linux ]; then
     if target/sealed target/quench tests/lua.lua 2>/dev/null; then echo "sealed: the JIT got executable memory" >&2; exit 1; fi
 fi
 # The library, and coroutines: the .txt files are what Lua 5.4.6 printed.
-for name in library threads objects rounds loops chains globals cells updates; do
+for name in library threads objects rounds loops chains globals cells updates chunks rest-away reloads let-go; do
     printed=$(cat "tests/$name.txt")
     target/quench aot "tests/$name.lua" "target/$name"
     check_output "$name (no JIT)" "$printed" target/quench --no-jit "tests/$name.lua" x
@@ -431,6 +458,19 @@ check_output "orbit (mixed exits)" 242915 target/orbit 10000
 awk 'BEGIN { print "local t={}"; for (i=1;i<=8000;i++) printf "t[%d]=\"abc%d\"\n", i, i; print "print(#t, t[8000])" }' >target/many.lua
 target/quench aot target/many.lua target/many
 check_output "many (aot)" "8000	abc8000" target/many
+# A function too long for one walk is made in parts, in both languages: locals, loops, `break`, closures and `return` go from part to part.
+awk 'BEGIN { print "local t,n={},#arg\nlocal function f(a)\n local x,g=a,function(y) n=n+y return n end\n for k=1,4 do"
+    for (i=0;i<300;i++) printf " x=(x*3+k+%d)%%1009 t[x%%7]=(t[k] or 0)+x if x==%d then break end if x==%d then goto on end if x==%d then return g(x) end\n", i, i, i+50, i+99
+    print " ::on:: end return x+g(1),#t end\nfor i=1,40 do print(f(i)) end" }' >target/parts.lua
+awk 'BEGIN { print "var t=[],n=scriptArgs.length-1; function f(a) { var x=a, g=function(y) { n+=y; return n }; for (var k=1; k<5; k++) {"
+    for (i=0;i<300;i++) printf " x=(x*3+k+%d)%%1009; t[x%%7]=(t[k]||0)+x; if (x==%d) break; if (x==%d) continue; if (x==%d) return g(x);\n", i, i, i+50, i+99
+    print "} return x+g(1)+t.length }\nfor (var i=1; i<41; i++) console.log(f(i))" }' >target/parts.js
+for parts in target/parts.lua target/parts.js; do
+    target/quench aot "$parts" target/parts
+    result=$(target/quench --no-jit "$parts")
+    check_output "$parts (default)" "$result" target/quench "$parts"
+    check_output "$parts (aot)" "$result" target/parts
+done
 # A finished program keeps what it can ask for, also by a name that it makes: of the library, and of what loads texts.
 finds() {
     echo "$2" > target/$1.lua
@@ -628,7 +668,12 @@ for job in $jobs; do wait "$job" || status=1; done
 # Both take less than a 15th of what the interpreter does: counted on Linux, where other work on the machine doesn't change it, else the quickest of five runs.
 cost() {
     if [ "$host" = linux ]; then
-        valgrind --main-stacksize=200000000 --tool=callgrind --callgrind-out-file=/dev/null "$@" 2>&1 | awk '/refs/ { gsub(",", "", $NF); print $NF }'
+        # Where the stack lies decides if Valgrind lets a program begin at all (bench/callgrind.py): one that has not printed its 1 tries the next place.
+        for place in 0 512 1024 1536 2048 2560 3072 3584 4096; do
+            counted=$(START=$(printf "%${place}s") valgrind --main-stacksize=200000000 --tool=callgrind --callgrind-out-file=/dev/null "$@" 2>&1) || :
+            ! printf '%s\n' "$counted" | grep -qx 1 || break
+        done
+        printf '%s\n' "$counted" | awk '/refs/ { gsub(",", "", $NF); print $NF }'
     else
         "$@" | tail -1
     fi

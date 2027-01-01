@@ -194,12 +194,12 @@
 (def (next-version n) (+ (version-info n) 2))
 ;; Find the matching link or the first empty link. At the limit only an existing key can match.
 (def (version-slot n key limit)
-  (rec go (p (next-version n) count 0)
+  (rec go (p (next-version n) count (if (in-parts? (fn n)) limit 0))
     (let (m (load2 p 0))
       (if (not m) (if (< count limit) p) (= (load8 (version-info m) VERSION-KEY) key) p
         (go (next-version m) (+ count 1))))))
 (def (link-version p n m key)
-  (store4 (version-info m) 0 n) (store8 (version-info m) VERSION-KEY key) (store2 p 0 m) m)
+  (if (not JS) (stays-known n)) (store4 (version-info m) 0 n) (store8 (version-info m) VERSION-KEY key) (store2 p 0 m) m)
 (def (origin n) (let (o (load2 (version-info n) 0)) (if o o n)))
 ;; Those that this program has got while it runs aren't entered any more.
 (apart (versions-left n)
@@ -262,7 +262,7 @@
           (let (r (row-at (fn-rows f) i) op (if (= (row-op r) O-CALL) (row-a r) (row-op r)))
             (or (and (remembers? op) (soon-made? (site-notes (row-at (steps-of f) i)) n)) (go (+ i (row-width r))))))))))
 (def (soon-made? p n)
-  (let (g (load8 p 8) m (if g (number-of-fn g) (load8 p 16))) (and m (!= m n) (not (compiled? m)) (> (* 2 (load4 (prof m) 4)) (price-of (fn m))))))
+  (let (g (load8 p 8) m (if g (number-of-fn g) (load8 p 16))) (and (>= m (load8 FIRST-LUA 0)) (!= m n) (not (compiled? m)) (> (* 2 (load4 (prof m) 4)) (price-of (fn m))))))
 (apart (hot-at n at)
   (let (p (prof n) hits (load1 p 0) f (loadv at 0)
         chg (observe-entry n at hits)

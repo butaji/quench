@@ -1,0 +1,7 @@
+mode     program      start ms            x      run ms                x      peak KiB             x 
+bounce-aot ref1 /tmp/quench-runtimes/awfy-cpp-validation-final/bounce start-ns=78108 limit=626835 remove=0 run-ns=3558986 limit=5410948.5 remove=0 rss-bytes=393216 limit=1179648 remove=0
+aot      bounce          0.08 /    0.84  0.09 +        3.6 /    10.8  3.04 +        384 /    1536  0.25 +
+aot      start 0.09x, 1 of 1; speed 3.04x, 1 of 1; memory 0.25x, 1 of 1
+3 of 3 met
+
+# task-exit=0 workload=bounce mode=aot

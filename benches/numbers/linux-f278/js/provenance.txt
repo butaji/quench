@@ -1,0 +1,13 @@
+JavaScript reference set used for this board:
+- Node v26.15.1, latest non-prerelease from nodejs.org on the measurement date.
+- QuickJS 2026-06-04, latest source linked by bellard.org/quickjs/.
+- Bun 1.5.0, latest GitHub release.
+- Native C AOT: `/tmp/board-d13` workload binaries; DeltaBlue uses `/tmp/deltablue-native-dynamic` and `-static`.
+
+The two valid-reference files preserve reruns for Crypto and DeltaBlue. Raw
+primary/fallback logs remain unchanged. The normalized TSV marks 12 partial
+rows with missing references and 3 Crypto AOT rows as missing; those are not
+credited as complete comparisons. The separate Earley-Boyer override adds the
+verified dynamic/static C references and Bun AOT without changing its original
+partial primary log. RegExp AOT remains partial because no verified native C
+reference was available for this board.

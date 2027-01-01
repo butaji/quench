@@ -69,7 +69,8 @@
             (if (> m (<< 1 53)) (go (- s 1))
               (num (if (> (- 1074 s) 2045) 0x7ff0000000000000 (+ m (<< (- 1074 s) 52)))))))))))   ; m's highest bit goes on into the exponent
 
-;; the number written in p..q, or nil
+;; the number written in p..q, or nil. JS has no boxed ones, so nothing is made on the heap there.
+(def (whole-val n) val (if (and JS (not (small? (int-word n)))) (num-val (float n)) (int-val n)))
 (closed (number-in p q) val
   (let (neg (= (load1 p 0) '-') p (if (or neg (= (load1 p 0) '+')) (+ p 1) p))
     (if (>= p q) (val 0)
@@ -95,14 +96,14 @@
       (if (>= d 0)
           (if (u< n (<< 1 60)) (go (+ p 1) (| (<< n 4) d) (if dot (- e 4) e) 1 dot some) (go (+ p 1) (| n (!= d 0)) (if dot e (+ e 4)) 1 dot 1))
         (= digits 0) (if (and (< p q) (= (load1 p 0) '.') (not dot)) (go (+ p 1) n e digits 1 some) (val 0))
-        (= p q) (if dot (scaled n e 0 neg) some (hex-whole q neg) (int-val (if neg (- 0 n) n)))
+        (= p q) (if dot (scaled n e 0 neg) some (hex-whole q neg) (whole-val (if neg (- 0 n) n)))
         (and (= (load1 p 0) '.') (not dot)) (go (+ p 1) n e digits 1 some)
         (= (| (load1 p 0) 32) 'p') (let (x (exponent-in (+ p 1) q)) (if (= x NO-POWER) (val 0) (scaled n (+ e x) 0 neg)))
         (val 0)))))
 (def (scaled n e ten neg) val (let (b (fresh 16)) (do (big-start b n) (signed-num neg (big-float b (max -5000 (min 5000 e)) ten)))))
 ;; a whole hexadecimal number too long for 64 bits wraps
 (closed (hex-whole q neg) val
-  (let (n (rec go (p (- q 1) k 0 n 0) (if (and (< k 64) (>= (hex-at p q) 0)) (go (- p 1) (+ k 4) (| n (<< (hex-at p q) k))) n))) (int-val (if neg (- 0 n) n))))
+  (let (n (rec go (p (- q 1) k 0 n 0) (if (and (< k 64) (>= (hex-at p q) 0)) (go (- p 1) (+ k 4) (| n (<< (hex-at p q) k))) n))) (whole-val (if neg (- 0 n) n))))
 (room POW10 184 pow10-start)
 (def (pow10-start p)
   (rec go (i 0 x 1.0)
@@ -140,7 +141,7 @@
               (decimal-rest p q neg n e dot)))
         (and (= c '.') (not dot)) (go (+ p 1) n e 1 seen)
         (not seen) (val 0)
-        (and (= p q) (not dot)) (int-val (if neg (- 0 n) n))
+        (and (= p q) (not dot)) (whole-val (if neg (- 0 n) n))
         (let (x (decimal-power p q c)) (if (= x NO-POWER) (val 0) (decimal-float n (+ e x) neg)))))))
 (def (tens e) (max -1200 (min 309 e)))
 

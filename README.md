@@ -157,40 +157,25 @@ See [results and limitations](bench/RESULTS.md) for coverage and Lua timings.
 
 ## Lua 5.4
 
-`sh tests/suite.sh FOLDER` runs the official test suite (lua-5.4.6-tests) in all three modes. 26 of its 28 files pass in each. `calls.lua` stops where it loads
-bytecode of PUC Lua, and `math.lua` where it wants a field's name in an error message: names and lines are known only in programs that name `debug`.
+`sh tests/suite.sh FOLDER` runs the official test suite (lua-5.4.9-tests) at full strength in all three modes: `all.lua` in one run, and each file alone. All pass in each. The script names the parts that can't apply: what needs the C API or libraries written in C.
+Names and lines of a program are known only if it names `debug`; what an operand at fault is called is worked out when it happens.
+
+`load`, `loadfile` and `quench FILE` also take what `luac` or `string.dump` of the original Lua 5.4 have written (64 bits): its instructions become the same rows
+as a text ([qc/lua/chunk.qc](qc/lua/chunk.qc)). `string.dump` itself gives the text and which of its functions is meant.
 
 ## Self-improvement
 
 ```sh
-python3 benches/improve.py --bootstrap target/qx --forget
-python3 benches/improve.py --bootstrap target/qx
+python3 benches/improve.py --seconds 900            # again and again: patches that are worth it, in target/improve/proposals
+python3 benches/improve.py --seconds 900 --keep     # puts the best into qc, and goes on from there
+python3 benches/improve.py --seconds 900 --part 2/8       # one of 8 machines; then, with all their proposals in FOLDER: --keep --from FOLDER
+python3 benches/improve.py --judge 'number qc/qx/blocks.qc MOST-ROUND-ROWS 1024'      # only says what it thinks of a change
+python3 benches/limit.py                            # what of the work is needless, and which facts are missing for it (needs capstone)
 ```
 
-Run the command again to resume. Each invocation advances the persisted search
-until it nears its 45-second limit. It builds a self-hosted QX from the current
-QC, asks that QX's `kit/find` for rules, then builds and checks candidates in
-separate trees under `target/improve`. The proof checker, Jones projection test,
-and small Lua and JavaScript fixtures run in no-JIT, default, and AOT modes.
-The search fingerprints QC, those fixtures, the script, and the bootstrap QX;
-if any changes, it discards stale results and starts from the new accepted
-source state. `--forget` clears that state explicitly.
-
-The script never edits QC. It keeps failed candidates, review-ready patches,
-and JSON evidence under `target/improve`. Evidence reports image bytes, AOT
-build instructions, startup instructions, fixture instructions, startup and
-fixture peak RSS, and both median times in separate groups. The score averages
-log ratios for image bytes, AOT build work, fixture instructions and fixture
-peak RSS. Startup instructions and startup peak RSS can veto a candidate.
-Each potential winner also runs a separate sum loop in all six language and
-mode combinations. The script checks the answers at two input sizes and
-compares the extra instructions between them. That comparison can only veto
-a candidate. Ratios above 1.01 fail, with a five-percent noise allowance for
-RSS. Elapsed times are diagnostics. A review-ready patch is still only a proposal:
-inspect it, apply it deliberately, and run `sh tests/run.sh` before shipping
-or committing the accepted interpreter change. An accepted change changes the source
-fingerprint and starts discovery again; nothing is installed from a sampled
-identity alone.
+It needs no benchmark: the programs that judge a change are made from the definition of Lua ([benches/probes.py](benches/probes.py)), and the interpreter says what
+they have to print. Changes are lines of IDENTITIES that `kit/find.qc` finds in what is left of the interpreter, and the limits of mix. Run `sh tests/run.sh` on what
+was kept before you commit it: the goals guard it, they don't steer it.
 
 ## One definition for each decision
 
@@ -306,7 +291,7 @@ python3 bench/awfy/compare.py --lua /path/to/lua5.4 --lua55 /path/to/lua5.5 --lu
 Build per-workload references with `bench/awfy/build-cpp target/awfy-cpp`, then run `python3 bench/awfy/board.py --lua55 /path/to/lua5.5 --luajit /path/to/luajit --cpp-dir target/awfy-cpp`. This measures all 126 targets. No-JIT competes separately against Lua 5.5.1 and LuaJIT with `-joff`. Default mode competes separately against Lua 5.5.1 and LuaJIT with JIT enabled. AOT competes against the matching C++ `-O3` program. The board also accepts `--lua` for an optional legacy Lua no-JIT reference. Current Linux Lua reference ratios are in [`benches/lua/linux.md`](benches/lua/linux.md).
 Startup and peak RSS must each be at most 75% of the reference. Full workloads must run at
 least twice as fast in every mode.
-Add `--static-cpp-dir STATIC_DIR` for 14 more checks. Each AOT file must be strictly smaller
+Add `--static-cpp-dir STATIC_DIR` to `bench/awfy/board.py` for 14 more checks. Each AOT file must be strictly smaller
 in bytes than its corresponding static C++ executable.
 Use one C++ executable per program in DIR, named by the first column of `bench/awfy/programs.txt`, with the same arguments and output
 as the Lua script. Without `--cpp-dir` the shared C++ harness uses Bounce as a startup proxy for every program.

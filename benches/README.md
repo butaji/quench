@@ -7,10 +7,16 @@ The inventory behind the goals: each benchmark is taken apart into algorithms, e
 - [kept.txt](kept.txt): for every goal that is met in the 22 programs and 3 modes, what it takes and up to where it stays met: memory, start, counted work. The tests run [kept.py](kept.py), which refuses a build that loses one; `python3 benches/kept.py` alone also counts the four finished JS programs that take seconds to build. Put a new board in with `benches/kept.py --write BOARD.tsv ..`.
 - [parts.tsv](parts.tsv): how many steps of each primitive an open program takes. [parts.py](parts.py) weighs them: the share of the program, and how much of it would fall away at C's price. The largest comes first, so work starts there.
 - [bound.py](bound.py): what bounds a program where instructions stop to tell the time: work, chains of values, branches or memory. `benches/bound.py target/awfy/nbody.lua 1 250000`.
+- No benchmark is needed by [improve.py](improve.py), the loop that lets mix improve itself. Its programs come from the definition of Lua: [probes.py](probes.py). How far a
+  program is from its limit, and which missing fact costs how much, [limit.py](limit.py) tells from its own run, and [lacks.py](lacks.py) from how it was made.
+- [llvm.py](llvm.py): the finished program against the same rows through LLVM. [llvm.qc](../qc/kit/llvm.qc) prints what mix leaves as LLVM IR, [rows.ll](../qc/kit/rows.ll) says what each row
+  means there, and `clang-20 -O3` makes the code. Both programs are the same image but for that.
+- [apps.py](apps.py): random Lua programs by size x complexity, XS to XXXL each, as people build them: modules, classes, data that stays. `apps.py --board` compares them through `llvm.py`:
+  time at most 0.5, memory and start at most 0.75.
 - [primitives.tsv](primitives.tsv): all algorithms, what one step of each is, and which programs share it. Each stands there once.
 - [unified-startup.md](unified-startup.md): Linux x86-64 profile and current validation for one shared Lua/JavaScript executable, including QX-precomputed snapshots, step tables, and the remaining image and projection gates.
 - [RICE.md](RICE.md): a reproducible priority queue for primitive and missing-probe work, with score inputs, workload coverage, and current Linux gate evidence.
-- [primitives](primitives): hand-written C beside the same workload in Lua or JavaScript. [kernels.py](../bench/kernels.py) counts their instructions. The [Vector probes](primitives/vector-probes.md) split growth/copy, index movement and dense reads; [Splay payload probes](primitives/splay-payload.md) separate retained objects from allocation churn; the [listed-layout index fact](primitives/list-grows-listed-fact.md) records a guarded general `list-grows` optimization; the [Queens probes](primitives/board-occupancy.md) split occupancy lookup and restoration. The [LESS persistence trial](primitives/mix-less-persistence.md) was rejected after it raised instruction counts in three work algorithms. The [CLI startup deduplication trial](primitives/cli-startup.md) was rejected after its RSS change failed to reproduce.
+- [primitives](primitives): hand-written C beside the same workload in Lua or JavaScript. [kernels.py](../bench/kernels.py) counts their instructions. The [Vector probes](primitives/vector-probes.md) split growth/copy, index movement and dense reads; [Splay payload probes](primitives/splay-payload.md) separate retained objects from allocation churn; the [listed-layout index fact](primitives/list-grows-listed-fact.md) records a guarded general `list-grows` optimization; the [Queens probes](primitives/board-occupancy.md) split occupancy lookup and restoration; [Storage and Havlak allocation probes](primitives/storage-set-allocation.md) cover random leaf sizes and eager set publication. The [LESS persistence trial](primitives/mix-less-persistence.md) was rejected after it raised instruction counts in three work algorithms. The [CLI startup deduplication trial](primitives/cli-startup.md) was rejected after its RSS change failed to reproduce.
 - [ftlc.md](ftlc.md): what another compiler does about the same differences, and what came of trying it.
 - [numbers](numbers): ns per step for C, our three modes and the rival, a file for each system.
 
@@ -20,6 +26,7 @@ benches/run.py --language lua --write
 benches/round.py --code chain              # one algorithm, exact instruction counts and hot code
 benches/round.py --language js --rounds 100 --code tree-payload-retain # exact 100/300 tree samples
 benches/round.py --build-work --keep chain # AOT compile instructions and saved delta
+benches/round.py --quench target/quench --code --language js grid-copy # pin one binary
 benches/lacks.py target/awfy/list.lua     # which fact each branch lacks that mix could not decide
 python3 bench/awfy/board.py --lua55 /path/to/lua5.5 --luajit /path/to/luajit --cpp-dir target/awfy-cpp > target/board.txt
 benches/fill.py linux-x86_64 target/board.txt
@@ -29,7 +36,7 @@ The Linux Lua 5.5.0 and LuaJIT comparison in [lua/linux.md](lua/linux.md) is an 
 
 `fill.py` writes only between the two marks of each page. The algorithm table and differences remain hand-maintained. The page-level no-JIT snapshot uses Lua 5.5.1 and LuaJIT with `-joff`; default mode uses LuaJIT with JIT on. Pass `--lua /path/to/lua5.4` only to add Lua 5.4 as a legacy no-JIT reference. The current Linux gate dataset below uses Lua 5.5.0; the per-page Lua 5.5.1 tables are historical snapshots. Use `benches/round.py --code NAME` to measure one primitive and inspect its hot code. Use `--cpp-dir target/awfy-cpp` to compare AOT against per-workload C++ binaries rather than the shared-harness startup proxy. Both languages use the single `target/quench` binary, or the same named binary in `--quench DIR`; the `.lua` or `.js` source suffix selects the front end. The number of a primitive is what one step costs once the program is warm. Startup and compilation are excluded.
 
-`benches/round.py --build-work NAME` counts the instructions spent compiling that primitive to AOT, separately from its runtime slope. The flag uses the same AOT build command as the normal round and reports the delta from a value previously saved by `--build-work --keep`. Older `kept.json` files without a build count remain valid.
+`benches/round.py --quench PATH` lets you measure a pinned Quench binary directly; PATH can be the executable or its directory, and this skips the shared-runtime build. `benches/round.py --build-work NAME` counts the instructions spent compiling that primitive to AOT, separately from its runtime slope. The flag uses the same AOT build command as the normal round and reports the delta from a value previously saved by `--build-work --keep`. Older `kept.json` files without a build count remain valid.
 
 ## Current JavaScript references
 

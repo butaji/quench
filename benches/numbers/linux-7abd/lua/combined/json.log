@@ -1,0 +1,17 @@
+mode     program      start ms            x      run ms                x      peak KiB             x 
+json-no-jit ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/json.lua start-ns=501645 limit=938575.5 remove=0 run-ns=158297425 limit=271527727.5 remove=0 rss-bytes=3198976 limit=3419136 remove=0
+json-no-jit ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit -joff target/awfy/json.lua start-ns=501645 limit=887266.5 remove=0 run-ns=158297425 limit=178904212 remove=0 rss-bytes=3198976 limit=4660224 remove=0
+no-jit   json            0.50 /    1.18  0.42 +      158.3 /   357.8  2.26 +       3124 /    4452  0.70 +
+no-jit   start 0.42x, 1 of 1; speed 2.26x, 1 of 1; memory 0.70x, 1 of 1
+3 of 3 met
+
+# task-exit=0 workload=json mode=no-jit
+mode     program      start ms            x      run ms                x      peak KiB             x 
+json-default ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/json.lua start-ns=647095 limit=917868 remove=0 run-ns=58375619 limit=269027545.5 remove=0 rss-bytes=4059136 limit=3397632 remove=661504
+json-default ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit target/awfy/json.lua start-ns=647095 limit=867181.5 remove=0 run-ns=58375619 limit=74393140.5 remove=0 rss-bytes=4059136 limit=6841344 remove=0
+json-default init-rss-bytes=831488 limit=3397632 remove=0
+default  json            0.65 /    1.16  0.56 +       58.4 /   148.8  2.55 +       3964 /    4424  0.90 -
+default  start 0.56x, 1 of 1; speed 2.55x, 1 of 1; memory 0.90x, 0 of 1
+2 of 3 met
+
+# task-exit=0 workload=json mode=default

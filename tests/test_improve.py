@@ -1,6 +1,8 @@
-import importlib.util
-import shutil
+"""What benches/improve.py says of a change has to be true: exact output, nothing remembered for other sources, and no time limit taken for a fault."""
+import json
+import math
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -8,313 +10,106 @@ from pathlib import Path
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
-SPEC = importlib.util.spec_from_file_location(
-    "quench_improve", ROOT / "benches/improve.py"
-)
-improve = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(improve)
+sys.path.insert(0, str(ROOT / "benches"))
+import improve
+
+CHANGE = "rule x+0 => x"
+DONE = subprocess.CompletedProcess([], 0, stdout="ok \n", stderr="Collected : 73\n")
 
 
 class ImproveTests(unittest.TestCase):
-    def test_measure_checks_exact_startup_bytes(self):
-        with tempfile.TemporaryDirectory() as directory:
-            where = Path(directory)
-            (where / "target").mkdir()
-            for name in ("quench", "measure-js"):
-                (where / "target" / name).touch()
-            extra_space = subprocess.CompletedProcess([], 0, stdout=b"1 \n")
-            with patch.object(improve, "run", return_value=extra_space), patch.object(
-                improve, "callgrind", return_value=100
-            ):
-                with self.assertRaisesRegex(RuntimeError, "output mismatch"):
-                    improve.measure(where, "js")
+    def setUp(self):
+        room = tempfile.TemporaryDirectory()
+        self.addCleanup(room.cleanup)
+        self.room = Path(room.name)
+        for name, value in ("WORK", self.room), ("DEADLINE", time.monotonic() + 30):
+            self.replaced(name, value)
 
-    def test_holdout_rejects_no_extra_work(self):
-        with tempfile.TemporaryDirectory() as directory:
-            where = Path(directory)
-            (where / "target").mkdir()
-            with patch.object(improve, "run"), patch.object(
-                improve, "check_output"
-            ), patch.object(improve, "callgrind", return_value=100):
-                with self.assertRaisesRegex(RuntimeError, "invalid holdout counts"):
-                    improve.holdout(where)
+    def replaced(self, name, value):
+        change = patch.object(improve, name, value)
+        change.start()
+        self.addCleanup(change.stop)
 
-    def test_startup_and_holdout_only_guard_the_score(self):
-        def costs(size=100, startup=100, rss=100):
-            return {
-                "quench_bytes": size,
-                "aot_bytes": {"js": 100},
-                "aot_build_instructions": {"js": 100},
-                "fixture_instructions": {"js/aot": 100},
-                "peak_rss_kib": {"js/aot": 100},
-                "startup_instructions": {"js/aot": startup},
-                "startup_peak_rss_kib": {"js/aot": rss},
-            }
+    def sources(self):
+        """A root of its own, with one file of each sort that the numbers depend on."""
+        self.replaced("root", self.room / "root")
+        for name in "qc/a.qc", "benches/improve.py", "tests/proofs.qc", "bench/callgrind.py", "target/qx":
+            (improve.root / name).parent.mkdir(parents=True)
+            (improve.root / name).write_text("before")
 
-        for sample, delta, expected in (
-            (costs(startup=50), None, "measured-rejected"),
-            (costs(size=90, startup=102), None, "measured-rejected"),
-            (costs(size=90, rss=106), None, "measured-rejected"),
-            (costs(size=90), 102, "measured-rejected"),
-            (costs(size=90, rss=104), 101, "review-ready"),
-        ):
-            with self.subTest(
-                sample=sample, delta=delta
-            ), tempfile.TemporaryDirectory() as d:
-                state = {
-                    "baseline": dict(costs(), holdout_delta={"js/aot": 100}),
-                    "active": {"id": "abc", "rule": "x + 0 => x", "measures": sample},
-                    "proposals": [],
-                    "results": [],
-                }
-                with patch.object(improve, "WORK", Path(d)):
-                    improve.evaluate_candidate(state, "abc", sample, "base")
-                    if delta is not None:
-                        self.assertEqual(state["phase"], "candidate-holdout")
-                        self.assertFalse(state["proposals"])
-                        with patch.object(
-                            improve, "holdout", return_value={"js/aot": delta}
-                        ):
-                            improve.step(state, ROOT / "target/qx", "base")
-                    self.assertEqual(state["results"][0]["status"], expected)
-                    self.assertEqual(
-                        "best_candidate" in state, expected == "review-ready"
-                    )
-
-    def test_patch_is_one_rule_and_does_not_edit_source(self):
+    def test_a_proposal_is_one_line_and_changes_no_source(self):
         before = (ROOT / improve.RULES).read_text()
-        patch_text = improve.patch_text("x + 0 => x")
-        self.assertIn("+x + 0 => x", patch_text)
+        lines = improve.proposed(CHANGE, "-25 all better").read_text().splitlines()
+        self.assertEqual(lines[:2], [CHANGE, "-25 all better"])
+        self.assertEqual([x for x in lines if x[0] in "+-" and x[:3] not in ("+++", "---")], ["-25 all better", "+x+0 => x"])
         self.assertEqual((ROOT / improve.RULES).read_text(), before)
 
-    def test_verify_rejects_whitespace_and_requires_fixture_newlines(self):
-        for _, expected, _ in improve.FIX.values():
-            self.assertTrue((ROOT / expected).read_bytes().endswith(b"\n"))
+    def test_output_is_exact(self):
+        with patch.object(improve, "run_callgrind", return_value=DONE), patch.object(improve, "printed", return_value="ok \n"):
+            self.assertEqual(improve.counted(["program"], "ok \n"), 73)
+            with self.assertRaisesRegex(ValueError, "goes wrong"):
+                improve.counted(["program"], "ok\n")
 
-        with tempfile.TemporaryDirectory() as directory:
-            where = Path(directory)
-            (where / "target").mkdir()
-            (where / "tests").mkdir()
-            (where / "tests/cells.lua").write_text("print('expected')\n")
-            (where / "tests/cells.txt").write_bytes(b"expected\n")
-            (where / "tests/call-effects.js").write_text("console.log('expected')\n")
-            (where / "tests/call-effects.txt").write_bytes(b"expected\n")
-            q = where / "target/quench"
+    def test_what_was_measured_holds_for_these_sources_only(self):
+        self.sources()
+        held = self.room / "base.json"
+        held.write_text(json.dumps([{"p": 1}, {"bytes": 2}, improve.state()]))
+        self.assertEqual(improve.based(held)[1:], ({"p": 1}, {"bytes": 2}))
+        for changed in "qc/a.qc", "target/qx", "benches/improve.py":
+            with self.subTest(changed), patch.object(improve.shutil, "rmtree", side_effect=InterruptedError):
+                (improve.root / changed).write_text("after")
+                with self.assertRaises(InterruptedError):       # begins anew
+                    improve.based(held)
+                (improve.root / changed).write_text("before")
 
-            def run_with_extra_space(argv, cwd, timeout=30, *, text=True):
-                if argv[0] == q and argv[1] == "--no-jit":
-                    return subprocess.CompletedProcess(
-                        argv, 0, stdout=b"expected \n", stderr=b""
-                    )
-                return subprocess.CompletedProcess(
-                    argv, 0, stdout="" if text else b"", stderr="" if text else b""
-                )
+    def test_a_change_that_builds_nothing_is_bad_and_says_why(self):
+        with patch.object(improve, "built", side_effect=ValueError("no such\nrow")):
+            self.assertEqual(improve.tried(CHANGE, {}, {}), (math.inf, False, "no such row", None))
 
-            with patch.object(improve, "run", side_effect=run_with_extra_space):
-                with self.assertRaisesRegex(RuntimeError, "output mismatch"):
-                    improve.verify(where)
+    def test_optional_usual_file_invalidates_source_state(self):
+        self.sources()
+        root = improve.root
+        before = improve.state()
+        usual = root / "qc/quench/usual.txt"
+        usual.parent.mkdir(parents=True, exist_ok=True)
+        usual.write_text("a\n")
+        created = improve.state()
+        usual.write_text("b\n")
+        changed = improve.state()
+        usual.unlink()
+        deleted = improve.state()
+        self.assertEqual(before, deleted)
+        self.assertNotEqual(before, created)
+        self.assertNotEqual(created, changed)
 
-    def test_fingerprint_includes_bootstrap_contents(self):
-        with tempfile.TemporaryDirectory() as directory:
-            bootstrap = Path(directory) / "qx"
-            bootstrap.write_bytes(b"bootstrap")
-            first = improve.fingerprint(bootstrap)
-            bootstrap.write_bytes(bootstrap.read_bytes() + b"changed")
-            self.assertNotEqual(first, improve.fingerprint(bootstrap))
+    def test_only_a_job_that_had_its_time_tells_something(self):
+        late = subprocess.TimeoutExpired("qx", 1)
+        with patch.object(improve.subprocess, "run", side_effect=late), patch.object(improve, "built", side_effect=lambda *_: improve.call(["qx"], ROOT, 20)):
+            self.assertIn("more than 20 seconds", improve.tried(CHANGE, {}, {})[2])
+            self.replaced("DEADLINE", time.monotonic() + 5)
+            self.assertIsNone(improve.tried(CHANGE, {}, {}))    # comes again in the next run
 
-    def test_candidate_build_failure_is_recorded_and_advances(self):
-        with tempfile.TemporaryDirectory() as directory:
-            old_work, old_deadline = improve.WORK, improve.DEADLINE
-            improve.WORK = Path(directory)
-            improve.DEADLINE = time.monotonic() + 30
-            state = {
-                "phase": "candidate-quench",
-                "active": {"id": "abc123", "rule": "x + 0 => x"},
-                "results": [],
-            }
-            try:
-                with patch.object(
-                    improve, "build_quench", side_effect=RuntimeError("fixture failure")
-                ):
-                    message = improve.step(state, ROOT / "target/qx", "base")
-                self.assertEqual(state["phase"], "candidate-next")
-                self.assertEqual(state["results"][0]["phase"], "quench")
-                self.assertIn("fixture failure", message)
-                self.assertTrue((Path(directory) / "rejections/abc123.json").is_file())
-            finally:
-                improve.WORK, improve.DEADLINE = old_work, old_deadline
+    def test_no_job_gets_more_than_what_is_left(self):
+        self.replaced("DEADLINE", time.monotonic() + 0.5)
+        with patch.object(improve.subprocess, "run", return_value=DONE) as run:
+            improve.call(["program"], ROOT)
+        self.assertTrue(0 < run.call_args.kwargs["timeout"] < 0.5)
 
-    def test_accepted_source_change_invalidates_saved_state(self):
-        with tempfile.TemporaryDirectory() as directory:
-            temp = Path(directory)
-            for name in (
-                "tests/jones.qc",
-                "tests/proofs.qc",
-                "tests/check-proofs.qc",
-                "tests/cells.lua",
-                "tests/cells.txt",
-                "tests/call-effects.js",
-                "tests/call-effects.txt",
-                "benches/improve.py",
-                "benches/peak.c",
-                "bench/callgrind.py",
-            ):
-                path = temp / name
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_text("fixture")
-            (temp / "qc").mkdir()
-            source = temp / "qc/mix.qc"
-            source.write_text("(def a 1)\n")
-            bootstrap = temp / "qx"
-            bootstrap.write_text("bootstrap")
-            old_root, old_work = improve.root, improve.WORK
-            improve.root, improve.WORK = temp, temp / "state"
-            try:
-                first_hash, first = improve.load_state(bootstrap, True)
-                first["phase"] = "exhausted"
-                improve.save(first)
-                source.write_text("(def a 2)\n")
-                second_hash, second = improve.load_state(bootstrap)
-                self.assertNotEqual(first_hash, second_hash)
-                self.assertEqual(second["phase"], "base-bootstrap")
-            finally:
-                improve.root, improve.WORK = old_root, old_work
+    def test_a_loss_in_one_place_is_not_paid_by_others(self):
+        old = {"work": {"a": 1000, "b": 1000}, "memory": {"a": 100}, "bytes": {"a": 1000}}
+        for bytes_now, work, good in (900, 1000, True), (900, 1020, False), (1000, 1000, True):
+            score, allowed, _ = improve.compared({"work": {"a": work, "b": 1000}, "memory": {"a": 104}, "bytes": {"a": bytes_now}}, old)
+            self.assertEqual(allowed, good)
+        self.assertEqual(score, 0)                              # a page more or less is no news
 
-    def test_saved_phase_resumes_without_rediscovery(self):
-        with tempfile.TemporaryDirectory() as directory:
-            temp = Path(directory)
-            required = (
-                "tests/jones.qc",
-                "tests/proofs.qc",
-                "tests/check-proofs.qc",
-                "tests/cells.lua",
-                "tests/cells.txt",
-                "tests/call-effects.js",
-                "tests/call-effects.txt",
-                "benches/improve.py",
-                "benches/peak.c",
-                "bench/callgrind.py",
-            )
-            for name in required:
-                path = temp / name
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_text("fixture")
-            (temp / "qc").mkdir()
-            (temp / "qc/rule.qc").write_text("(def a 1)\n")
-            bootstrap = temp / "qx"
-            bootstrap.write_text("bootstrap")
-            old_root, old_work = improve.root, improve.WORK
-            improve.root, improve.WORK = temp, temp / "state"
-            try:
-                improve.load_state(bootstrap, True)
-                state = improve.load_state(bootstrap)[1]
-                state["phase"] = "candidate-quench"
-                state["candidate_index"] = 2
-                state["active"] = {"id": "ready", "rule": "x + 0 => x"}
-                improve.save(state)
-                resumed = improve.load_state(bootstrap)[1]
-                self.assertEqual(resumed["phase"], "candidate-quench")
-                self.assertEqual(resumed["candidate_index"], 2)
-                self.assertEqual(resumed["active"]["id"], "ready")
-            finally:
-                improve.root, improve.WORK = old_root, old_work
-
-    def test_deadline_timeout_keeps_candidate_pending(self):
-        with tempfile.TemporaryDirectory() as directory:
-            old_work, old_deadline = improve.WORK, improve.DEADLINE
-            improve.WORK = Path(directory)
-            improve.DEADLINE = time.monotonic() + 0.01
-            state = {
-                "phase": "candidate-quench",
-                "active": {"id": "abc123", "rule": "x + 0 => x"},
-                "results": [],
-            }
-            try:
-                with patch.object(
-                    improve,
-                    "build_quench",
-                    side_effect=subprocess.TimeoutExpired("qx", 1),
-                ):
-                    with self.assertRaises(subprocess.TimeoutExpired):
-                        improve.step(state, ROOT / "target/qx", "base")
-                self.assertEqual(state["phase"], "candidate-quench")
-                self.assertNotIn("failure", state["active"])
-            finally:
-                improve.WORK, improve.DEADLINE = old_work, old_deadline
-
-    def test_callgrind_uses_staged_cwd_and_shared_deadline(self):
-        old_deadline = improve.DEADLINE
-        cwd = Path("/tmp/staged-cwd")
-        improve.DEADLINE = time.monotonic() + 30
-        try:
-            result = subprocess.CompletedProcess(
-                ["valgrind"], 0, stdout="", stderr="Collected : 73\n"
-            )
-            with patch.object(improve, "run_callgrind", return_value=result) as call:
-                self.assertEqual(improve.callgrind(["program"], cwd), 73)
-            self.assertEqual(call.call_args.kwargs["cwd"], cwd)
-            self.assertEqual(call.call_args.kwargs["timeout"], 20)
-
-            with patch.object(
-                improve,
-                "run_callgrind",
-                side_effect=subprocess.TimeoutExpired(["valgrind"], 20),
-            ):
-                improve.DEADLINE = time.monotonic() + 30
-                with self.assertRaisesRegex(
-                    improve.CallgrindMeasurementTimeout, "timed out after 20"
-                ):
-                    improve.callgrind(["program"], cwd)
-
-            with patch.object(
-                improve,
-                "run_callgrind",
-                side_effect=subprocess.TimeoutExpired(["valgrind"], 0.01),
-            ):
-                improve.DEADLINE = time.monotonic() + 0.01
-                with self.assertRaises(subprocess.TimeoutExpired):
-                    improve.callgrind(["program"], cwd)
-        finally:
-            improve.DEADLINE = old_deadline
-
-    def test_short_deadline_can_start_a_bounded_command(self):
-        old_deadline = improve.DEADLINE
-        improve.DEADLINE = time.monotonic() + 0.5
-        try:
-            completed = subprocess.CompletedProcess(
-                ["command"], 0, stdout="ok", stderr=""
-            )
-            with patch.object(improve.subprocess, "run", return_value=completed) as run:
-                self.assertEqual(improve.run(["command"], ROOT).stdout, "ok")
-            self.assertGreater(run.call_args.kwargs["timeout"], 0)
-            self.assertLess(run.call_args.kwargs["timeout"], 0.5)
-        finally:
-            improve.DEADLINE = old_deadline
-
-    def test_callgrind_job_timeout_is_recorded_separately_from_deadline(self):
-        with tempfile.TemporaryDirectory() as directory:
-            old_work, old_deadline = improve.WORK, improve.DEADLINE
-            improve.WORK = Path(directory)
-            improve.DEADLINE = time.monotonic() + 30
-            state = {
-                "phase": "candidate-measure-js",
-                "active": {"id": "abc123", "rule": "x + 0 => x"},
-                "results": [],
-            }
-            try:
-                with patch.object(
-                    improve,
-                    "measure",
-                    side_effect=improve.CallgrindMeasurementTimeout(
-                        "Callgrind measurement timed out after 20s"
-                    ),
-                ):
-                    message = improve.step(state, ROOT / "target/qx", "base")
-                self.assertEqual(state["phase"], "candidate-next")
-                self.assertIn("Callgrind measurement timed out", message)
-                self.assertIn("Callgrind measurement timed out", state["results"][0]["error"])
-            finally:
-                improve.WORK, improve.DEADLINE = old_work, old_deadline
+    def test_the_programs_are_the_same_each_time(self):
+        made = []
+        for side in "ab":
+            (self.room / side).mkdir()
+            improve.probes.made(ROOT / "target/quench", self.room / side, 3)
+            made.append([f.read_text() for f in sorted((self.room / side).iterdir())])
+        self.assertEqual(len(made[0]), 3)
+        self.assertEqual(*made)
 
 
 if __name__ == "__main__":

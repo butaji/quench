@@ -22,8 +22,20 @@
           (go (+ p 8)))))))
 (apart (lib-difftime (f val) (a val) (b val)) val (num-val (f- (need-number 1 "difftime" a) (if (= b 0) 0.0 (need-number 2 "difftime" b)))))
 (apart (lib-setlocale (f val) (a val)) val (if (or (= a 0) (and (str? a) (or (says? a "") (says? a "C") (says? a "POSIX")))) (str-text "C") (val 0)))
-(def (no-shell name) val (fails name))
-(apart (lib-execute (f val) (a val)) val (if (= a 0) FALSE (no-shell "'execute' not supported")))
+;; What the system runs: the shell, with a line to read. Of two ends of a pipe it gets ITS as its number TO, if that isn't below 0.
+(closed (shell-begun (line val) its to)
+  (let (p (path-of line) args (fresh 32) sp (do (only-at-run) (load8 STACK-TOP 0)) pid (sys 57))
+    (if (!= pid 0) pid
+      (do (if (>= to 0) (sys 33 its to 0))
+          (store8 args 0 (+ "sh" 8)) (store8 args 8 (+ "-c" 8)) (store8 args 16 (+ (int p) BYTES)) (store8 args 24 0)
+          (sys 59 (+ "/bin/sh" 8) args (+ sp 16 (* 8 (load8 sp 0)))) (sys 231 127)))))
+;; Waits until it is over, and says how that was.
+(closed (shell-over pid) val
+  (if (< pid 0) (went-wrong pid (val 0))
+    (let (at (fresh 8) n (rec go () (let (n (sys 61 pid at 0 0)) (if (= n -4) (go) n))) how (load4 at 0) by (& how 127))
+      (if (< n 0) (went-wrong n (val 0))
+        (list-3 (if (= (& how 0xffff) 0) TRUE (val 0)) (str-text (if by "signal" "exit")) (int-word (if by by (& (>> how 8) 255))))))))
+(apart (lib-execute (f val) (a val)) val (if (= a 0) TRUE (shell-over (shell-begun (need-text 1 "execute" a) 0 -1))))
 (def (seconds-now) (let (t (fresh 16)) (do (only-at-run) (sys 96 t 0 0) (load8 t 0))))
 
 ;; DAYS. A year begins in March here, so that the odd day is its last one.
@@ -49,11 +61,15 @@
       (!= v 0) (int (complain (str-join (str-text "field '") (str-join (str-text name) (str-text "' is not an integer")))))
       (= other LOWEST) (int (complain (str-join (str-text "field '") (str-join (str-text name) (str-text "' missing in date table")))))
       other)))
+;; The same, but the year must be one that C can hold.
+(def (date-held at t what)
+  (let (d (date-of at t))
+    (do (if (not (u< (+ (- (date-at d 0) 1900) 0x80000000) 0x100000000)) (int (complain (str-join (str-text what) (str-text " result cannot be represented in this installation")))) 0) d)))
 (apart (lib-time (f val) (a val)) val
   (if (= a 0) (int-val (seconds-now))
     (let (t (need-table 1 "time" a) y (date-field t "year" LOWEST 1900) m (date-field t "month" LOWEST 1) d (date-field t "day" LOWEST 0)
           s (+ (* 86400 (days-until y (- m 1) d)) (* 3600 (date-field t "hour" 12 0)) (* 60 (date-field t "min" 0 0)) (date-field t "sec" 0 0)))
-      (do (date-in t (date-of (fresh 64) s)) (int-val s)))))
+      (do (date-in t (date-held (fresh 64) s "time")) (int-val s)))))
 (rare (two-digits (out val) n) val (append-all out (padded (int-text n) 2 0 1)))
 (def (day-name d) (case (date-at d 6) 0 "Sunday" 1 "Monday" 2 "Tuesday" 3 "Wednesday" 4 "Thursday" 5 "Friday" "Saturday"))
 (def (month-name d) (case (date-at d 1) 0 "January" 1 "February" 2 "March" 3 "April" 4 "May" 5 "June" 6 "July" 7 "August" 8 "September" 9 "October" 10 "November" "December"))
@@ -68,7 +84,7 @@
     'j' (append-all out (padded (int-text (+ (date-at d 7) 1)) 3 0 1)) 'e' (append-all out (padded (int-text (date-at d 2)) 2 0 0))
     'w' (append-all out (int-text (date-at d 6))) 'u' (append-all out (int-text (+ (% (+ (date-at d 6) 6) 7) 1)))
     'A' (append-all out (str-text (day-name d))) 'a' (short-name out (day-name d)) 'B' (append-all out (str-text (month-name d))) ('b' 'h') (short-name out (month-name d))
-    'n' (append-all out (letter 10)) 't' (append-all out (letter 9)) '%' (append-all out (letter '%')) 's' (append-all out (int-text t))
+    'n' (append-byte out 10) 't' (append-byte out 9) '%' (append-byte out '%') 's' (append-all out (int-text t))
     'Z' (append-all out (str-text "GMT")) 'z' (append-all out (str-text "+0000"))
     'U' (two-digits out (/ (- (+ (date-at d 7) 7) (date-at d 6)) 7)) 'W' (two-digits out (/ (- (+ (date-at d 7) 7) (% (+ (date-at d 6) 6) 7)) 7))
     'V' (two-digits out (+ (/ (date-at (thursday (fresh 64) d) 7) 7) 1)) 'G' (append-all out (int-text (date-at (thursday (fresh 64) d) 0))) 'g' (two-digits out (% (date-at (thursday (fresh 64) d) 0) 100))
@@ -83,12 +99,12 @@
       (let (c (byte-or-0 s (+ i 1)) then (byte-or-0 s (+ i 2)) more (case c 'E' (case then ('c' 'C' 'x' 'X' 'y' 'Y') 1 0) 'O' (case then ('d' 'e' 'H' 'I' 'm' 'M' 'S' 'u' 'U' 'V' 'w' 'W' 'y') 1 0) 0))
         (go (+ i 2 more) (dated out d t (if more then c)))))))
 (apart (lib-date (f val) (a val) (b val)) val
-  (let (s (if (= a 0) (str-text "%c") (need-text 1 "date" a)) t (if (= b 0) (seconds-now) (need-int 2 "date" b)) d (date-of (fresh 64) t) at (= (byte-or-0 s 0) '!') s (str-part s at (- (str-len s) at)))
+  (let (s (if (= a 0) (str-text "%c") (need-text 1 "date" a)) t (if (= b 0) (seconds-now) (need-int 2 "date" b)) d (date-held (fresh 64) t "date") at (= (byte-or-0 s 0) '!') s (str-part s at (- (str-len s) at)))
     (if (and (= (byte-or-0 s 0) '*') (= (byte-or-0 s 1) 't')) (let (t (new-table)) (do (date-in t d) t))
       (text-done (dated-all (text-buffer) d t s)))))
 
 ;; FILES. A file is a table with a metatable of its own, by which `type` calls it userdata: 1 its number, -1 when it is closed, 2 what was read ahead, 3 how much of that is used,
-;; 4 why reading went wrong, 5 how `setvbuf` wants what is written to wait, 6 what waits. Only who asks for it has anything waiting; those files stand under R-WAITING, and when the
+;; 4 why reading went wrong, 5 how `setvbuf` wants what is written to wait, 6 what waits, 7 the process at the other end. Only who asks for it has anything waiting; those files stand under R-WAITING, and when the
 ;; program ends it is written too.
 (def R-WAITING (+ R-METHODS 24))
 (def READ-AHEAD (<< 1 16))
@@ -132,7 +148,7 @@
           s (taken t (min end LONGEST-NUMBER) 0))
       (if (> end LONGEST-NUMBER) (val 0) (as-number s)))))
 (closed (read-one (t val) (how val) i) val
-  (if (number? how) (read-many t (as-int how 0))
+  (if (number? how) (read-many t (as-int how UNNAMED))
     (let (s (need-text i "read" how) c (byte-or-0 s (= (byte-or-0 s 0) '*')))
       (case c 'l' (read-line t 0) 'L' (read-line t 1) 'a' (read-all t) 'n' (number-read t) (wrong-argument i "read" (str-text "invalid format"))))))
 ;; what the formats behind the first SKIP values of l ask for, up to the first that finds nothing
@@ -167,7 +183,7 @@
 (closed (file-closed (t val)) val
   (let (n (number-in-file t))
     (if (u< n 3) (list-2 (val 0) (str-text "cannot close standard file"))
-      (do (only-at-run) (file-written t) (file-set t 1 (int-word -1)) (as-done (sys 3 n) (val 0))))))
+      (do (only-at-run) (file-written t) (file-set t 1 (int-word -1)) (let (r (sys 3 n) pid (file-word t 7)) (if (= pid 0) (as-done r (val 0)) (shell-over (int-of pid))))))))
 (apart (lib-file-close (f val) (a val)) val (file-closed (need-file "close" a)))
 (apart (lib-io-close (f val) (a val)) val (file-closed (need-file "close" (if (= a 0) (standard 1) a))))
 (apart (lib-file-shut (f val) (t val)) val (if (not (file? t)) (bad-argument 1 "__gc" t "FILE*") (= (file-word t 1) (int-word -1)) (val 0) (file-closed t)))
@@ -191,7 +207,12 @@
 (apart (lib-io-input (f val) (a val)) val (standard-file 0 a "r"))
 (apart (lib-io-output (f val) (a val)) val (standard-file 1 a "w"))
 (apart (lib-io-type (f val) (a val)) val (if (not (file? a)) (val 0) (= (file-word a 1) (int-word -1)) (str-text "closed file") (str-text "file")))
-(apart (lib-popen (f val)) val (no-shell "'popen' not supported"))
+(apart (lib-popen (f val) (a val) (b val)) val
+  (let (line (need-text 1 "popen" a) mode (if (= b 0) (str-text "r") (need-text 2 "popen" b)) writes (says? mode "w"))
+    (if (not (or writes (says? mode "r"))) (wrong-argument 2 "popen" (str-text "invalid mode"))
+      (let (at (fresh 8) r (pipe-made at) mine (load4 at (* 4 writes)) its (load4 at (- 4 (* 4 writes))) pid (if (< r 0) r (shell-begun line its (- 1 writes))))
+        (if (< r 0) (went-wrong r line)
+          (do (sys 3 its) (if (< pid 0) (do (sys 3 mine) (went-wrong pid line)) (let (t (file-of mine)) (do (file-set t 7 (int-word pid)) t)))))))))
 (apart (lib-tmpname (f val)) val
   (let (s (str-join (str-text "/tmp/lua_") (hex-text (& (do (only-at-run) (if (= (load8 CHANCE 8) 0) (seeded-now)) (chance)) 0xffffffff) 0 8)) p (path-of s)) (do (sys 3 (sys OPEN-AS (+ (int p) BYTES) (+ 1 OPEN-NEW) 0x180)) s)))
 (apart (lib-tmpfile (f val)) val (let (s (lib-tmpname (val 0)) t (open-or-fail s "w+")) (do (lib-os-remove (val 0) s) t)))

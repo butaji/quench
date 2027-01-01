@@ -739,6 +739,10 @@
   (and (>= at 0) (made-once c) (tests-again (row-op r)) (same-since (row-a r) at i 0)
        (or (fixed (row-b r)) (= (row-b r) (row-a r)) (same-since (row-b r) at i 0))))
 
+;; The comparison whose answer is only asked here if it is 0, or -1: then the opposite one is asked at once.
+(def (unlike-row op a b i)
+  (let (at (if (and (= op 36) (fixed b) (not (fixed a)) (= (constant-of b) 0) (not (alive a))) (made-row a) -1))
+    (if (and (>= at 0) (whole-test (its-op at)) (testable? a at (its-row at) i)) at -1)))
 ;; Testing a comparison against zero reverses the branch.
 (def (print-branch c when l i)
   (do (store8 ROW-AT-HAND 0 i)
@@ -1042,11 +1046,19 @@
 
 ;; How many more of the values that both want the way at hand wants in registers than state S does, or, if a loop goes round this way, how many
 ;; it wants elsewhere.
+;; Where a loop begins with most registers taken, a value in memory lies there for want of one. Where it begins with few, a call left it there, and the next who reads it loads it anyway.
+(def CROWDED 8)
+(def (crowded start) (if (and start (>= (rec go (i 0 n 0) (if (= i (load8 start 0)) n (go (+ i 1) (+ n (>= (register-in (kept-value start i)) 0))))) CROWDED)) start 0))
+(def (loop-start) (if (looping) (crowded (load8 (loop-of (round-at (- (load4 LOOP-COUNT 0) 1))) 8)) 0))
+(def (loop-mem? start r) (and start (let (h (kept-at start r)) (and (>= h 0) (< (register-in (kept-value start h)) 0)))))
 (def (loaded-by s round)
-  (rec go (i 0 n 0)
-    (if (= i (load8 s 0)) n
-      (let (e (kept-value s i) r (kept-register e))
-        (go (+ i 1) (+ n (if (not (alive r)) 0 round (!= (register-of r) (register-in e)) (- (>= (register-of r) 0) (>= (register-in e) 0)))))))))
+  (let (st (if round 0 (loop-start)))
+    (rec go (i 0 n 0)
+      (if (= i (load8 s 0)) n
+        (let (e (kept-value s i) r (kept-register e))
+          (go (+ i 1) (+ n (if (not (alive r)) 0 round (!= (register-of r) (register-in e))
+                               (let (d (- (>= (register-of r) 0) (>= (register-in e) 0)))
+                                 (if (loop-mem? st r) (- 0 d) d))))))))))
 ;; The way from behind row STOP to row i, which goes on as `leads-on` says. If it becomes a rare one only behind some row, because others have
 ;; left it by then, the rest goes to the other text.
 (def (way-to i stop end behind s v)
@@ -1175,9 +1187,10 @@
       cold-second (cold-branch open place end c s behind v 1)
       cold-first (cold-branch open place end c s behind v 0)
       (let (before (elsewhere s) other (if two (do (way-to (- end 1) place end NONE s v) (unmade open) (caller-stores s open) (if (!= place end) (stays-from open 1)) (keep)) s) start (here-at) l (label-new))
-        (store8 ELSEWHERE 0 before)
         (begins open 1 l)
+        (elsewhere other)
         (if two (way-to (- place 1) open end behind s v) (print-rows (- place 1) open))
+        (store8 ELSEWHERE 0 before)
         (unmade open)
         (caller-stores s open)
         (stays-from open 0)
@@ -1194,8 +1207,9 @@
                 (print-branch c 1 l2 open)))
           (do
             (begins open 0 (label-new))
-            (if (and (< side COLD) (> (if (not two) (loaded-by other 0) (out-of-loop? (- place 1)) (if (out-of-loop? (- end 1)) (loaded-by other 0) 0)
-                                                (loaded-by other (or (out-of-loop? (- end 1)) (and (!= (its-op (- end 1)) 6) (or (= (its-op (- place 1)) 6) (!= v NONE)))))) 0))
+            (if (and (< side COLD) (> (if (out-of-loop? (- place 1)) (if (and two (out-of-loop? (- end 1))) (loaded-by other 0) 0)
+                                          (not two) (loaded-by other 0)
+                                          (loaded-by other (or (out-of-loop? (- end 1)) (and (!= (its-op (- end 1)) 6) (or (= (its-op (- place 1)) 6) (!= v NONE)))))) 0))
                 (let (mine (keep) first (label-new))
                   (store8 SIDE 0 COLD)
                   (back-to other)
@@ -1666,10 +1680,10 @@
 (def (splits? bad at) (& (>> bad (& (>> (int at) 4) 3)) 1))
 (def (whole-loops bad end) (rec go (at (& (+ end 15) -16)) (if (splits? bad at) (go (+ at 16)) at)))
 ;; Two addresses followed by instruction bytes (22 bits), rests in front of the entry (2), bad starts (4), literal words (17)
-;; and needs (19). Each wait occupies 32 bytes and each need 8 in a TEXT-SIZE arena.
+;; and needs (19). Each wait occupies 32 bytes and each need 8.
 ;; each need: its kind + 8 * (the bytes between it and the end of its instruction) + 256 * (its place in the block) 4, and to what: a function's
 ;; number, or how far an address lies behind the table 4.
-(def BLOCKS (+ LABELS (* 2 TEXT-SIZE)))
+(given BLOCKS (/ MOST-CODE 8))   ; of all functions of a program
 (given BLOCKS-SIZE 8)
 (def BLOCK 24)
 (def TO-VALUE 0)           ; it needs the function, but there is nothing to correct
@@ -1800,7 +1814,9 @@
     (store8 LABEL-COUNT 0 0) (store8 AGAIN-COUNT 0 0) (store8 WAITING-COUNT 0 0) (store8 JUMPS 0 0) (store8 NOTED 0 0) (store8 NOTED 8 0) (store8 KEPT-AT 0 0) (store8 FRESH-BYTES 0 0) (store8 LR-STEP 0 0) (store8 R15-SHIFT 0 0) (store8 FRAMED 0 0) (store8 NO-GC 0 0) (store8 BEGIN-COUNT 0 0) (store8 STATES-AT 0 0) (store8 NATIVE-TOP 0 0) (store8 VALUES-TOP 0 0) (store8 FREE-MASK 0 -1) (store8 KNOWS-COUNT 0 0) (store8 VEC-REG 0 0) (store8 VEC-ROW 0 0)
     (clear-bytes ROW-INFO (<< (+ rows 1) 3))
     (mark-booleans rows (fn-registers f))
-    (rec go (r 0) (if (< r params) (do (if (!= (its-kind r) NUM) (store1 (reg-at r) 22 (+ (argument-place r) 1))) (go (+ r 1)))))
+    ;; What still comes in front wants its arguments where they came in: others take those registers last.
+    (store8 ELSEWHERE 0 0)
+    (rec go (r 0) (if (< r params) (do (if (!= (its-kind r) NUM) (let (p (argument-place r)) (do (store1 (reg-at r) 22 (+ p 1)) (if (fact-uses (its-fact r)) (store8 ELSEWHERE 0 (| (load8 ELSEWHERE 0) (bit p))))))) (go (+ r 1)))))
     (rec go (k 0) (if (and (> LANES 1) (< k (load8 LANED 8))) (do (label) (go (+ k 1)))))
     (shape rows source)
     (rec go (r params) (if (< r (fn-registers f)) (let (cell (from-cell r)) (do (if (and cell (& (>> (choices INT) (cell-place cell)) 1)) (store1 (reg-at r) 22 (+ (cell-place cell) 1))) (go (+ r 1))))))

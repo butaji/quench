@@ -1,8 +1,11 @@
 import importlib.util
+import os
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import unittest
+from unittest.mock import patch
 
 root = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(root / "benches"))
@@ -23,6 +26,39 @@ class RoundSamples(unittest.TestCase):
         measured["aot", 3] = ({}, "different")
         with self.assertRaises(SystemExit):
             rounder.verify_answers("probe", jobs, measured, ("C", "aot"))
+
+    def test_quench_path_accepts_directory_or_executable(self):
+        previous = Path.cwd()
+        with tempfile.TemporaryDirectory() as temporary:
+            try:
+                os.chdir(temporary)
+                Path("a-binary").touch()
+                current = Path.cwd()
+                self.assertEqual(rounder.quench_path(Path(".")), current / "quench")
+                self.assertEqual(rounder.quench_path(Path("./a-binary")), current / "a-binary")
+            finally:
+                os.chdir(previous)
+
+    def test_explicit_quench_path_skips_shared_build(self):
+        name = "grid-copy"
+        with tempfile.TemporaryDirectory() as temporary:
+            executable = Path(temporary) / "quench"
+            executable.touch()
+            seen = []
+            modes = rounder.MODES
+
+            def commands(_, __, ___, runtime, build_runner=None):
+                seen.append(runtime)
+                return {mode: [[str(runtime), mode]] for mode in modes}
+
+            with patch.object(rounder, "build", side_effect=AssertionError("unexpected build")), \
+                 patch.object(rounder, "inventory", return_value={name: {"folder": "here", "steps": "1"}}), \
+                 patch.object(rounder, "commands", side_effect=commands), \
+                 patch.object(rounder, "timed", return_value=(0.0, "same")), \
+                 patch.object(rounder, "per_step", return_value={mode: {} for mode in modes}), \
+                 patch.object(sys, "argv", ["round.py", "--quench", str(executable), name]):
+                rounder.main()
+            self.assertEqual(seen, [executable])
 
     def test_nonpositive_rounds_are_rejected(self):
         result = subprocess.run(

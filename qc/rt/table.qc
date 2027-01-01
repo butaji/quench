@@ -37,6 +37,7 @@
 (def R-ASKED (+ R-LUA 168))     ; does the program ask something of the collector (rt/weak.qc)?
 (def R-HANDLER (+ R-LUA 176))   ; what `xpcall` has for errors
 (def R-METHODS (+ R-LUA 184))   ; what stands behind each under each of METHOD-NAMES, a row of words for each name
+(def R-NO-MEMORY (+ R-METHODS 96))      ; what is thrown where the system gives no more, made while there is some
 (def (compact? (t val)) (let (at (facts-say F-INSIDE (val 0) t)) (if (>= at 0) (= at 0) (block-on B-COMPACT) (& (load1 t 1) COMPACT) 0)))
 (def LISTED-INSIDE (- INSIDE 8))
 (def (inside-of (l val)) (let (w (load4 l 20)) (if (& w SLIM) (if (& w LISTED-TOO) LISTED-INSIDE 0) INSIDE)))
@@ -303,12 +304,13 @@
       (if (= x 0) (if (and name (< n MOST-NAMES) (< many MOST-SHARED)) (layout-new l k) x)
         (let (key (at (keys-of x) (added-at x))) (or (= key k) (and (not name) (same-contents key k)))) x
         (go (loadv x 56) (+ many 1))))))
-;; The first shared layout gives a name its preferred slot. Later layouts use it if free and nearby.
-(def GAP 8)
+;; The first shared layout gives a name its preferred slot. Later layouts use it if free and near: each slot that they pass over is a word less in every table. A name
+;; that is further off gets a new one: the library names some that a program has in many tables, and has but one table itself.
+(def GAP 1)
 (rare (layout-new (l val) (k val)) val
   (let (keys (keys-of l) n (keys-count l)
-        h (if (home-of k) (- (home-of k) 1) (do (store2 k 6 (+ n 1)) n))
-        p (if (or (> h (+ n GAP)) (and (< h n) (!= (at keys h) 0))) n h) count (if (< p n) n (+ p 1))
+        h (if (u< (- (home-of k) 1) (+ n GAP 1)) (- (home-of k) 1) (do (store2 k 6 (+ n 1)) n))
+        p (if (and (< h n) (!= (at keys h) 0)) n h) count (if (< p n) n (+ p 1))
         r (if (and (= (loadv l 48) 0) (>= p n) (<= count (block-room keys)))
             (let (r (room-for K-LAYOUT 4 LAYOUT-ROOM 0)) (do (store8 r 64 (load8 l 64)) (store8 r 72 (shapes-from l)) (store8 r 16 (load8 l 16)) (store8 r 32 keys) (store8 r 40 (index-of l)) r))
             (layout-copy l n (* 2 count) 0)))
@@ -350,7 +352,7 @@
           (let (l (layout-of t))
             (if (not (own? l)) v
               (let (k (int-word (+ i LIST-BASE)) p (place-for l k (scrambled (int k)) 0)) (if (< p 0) (val 0) (nth-slot t p))))))))))
-(rare (hash-slot (t val) (k val))
+(quiet (hash-slot (t val) (k val))
   (let (i (place-of (layout-of t) k))
     (if (< i 0) 0 (slot-at t (+ i 1)))))
 
@@ -362,11 +364,13 @@
       (let (list (if (and JS (facts-say F-SHARED (val 0) t) (shared? list)) (unshare-list t list) list))
         (do (at-set list (+ i 1) v) (if (!= v 0) 0 (do (seldom v) (nil-there t list i n)))))
       raw (list-grows t i k v list n) (grows-or-asks t i k v list n))))
+;; The last of N elements goes, and with it each nil in front of it.
+(def (list-drops (list val) n)
+  (do (at-set list n (val 0)) (if (and (> n 1) (= (at list (- n 1)) 0)) (list-ends list (- n 1)) (do (store4 list 8 (- n 1)) 0))))
 (def (nil-there (t val) (list val) i n) (if (and (= i (- n 1)) (= (told 12 (val 0) t) (val 0))) (list-ends list i) 0))
 (def (at-end? i (list val) n (v val)) (and (= i n) (!= v 0) (not (keys-ahead? list))))   ; a WATCHED one never is
 ;; Two functions, so that the first, which touches nothing but the list, says so.
 (late (list-grows (t val) i (k val) (v val) (list val) n)
-  ;; Keep the current index only when the value and listed layout facts prove it; growth/end checks still run below.
   (let (i (if (and (number-or-plain? v) (= (facts-say F-INSIDE (val 0) t) LISTED-INSIDE)) i (rarely i)))
     (if (at-end? i list n v) (at-end t list i v) (list-beyond t i k v))))
 ;; An array that has been told its size, or that fills up in front of its end, stays as long as it is.
@@ -376,8 +380,9 @@
         (if JS (let (known (facts-say F-PLACE (js-length) t) p (if (> known 0) known (home-place t (js-length))) n (if (as-number? known) (number-at t known) p (loadv (slot-at t p) 0) (val 0))) (if (and (small? n) (u< i (int48 n))) 0 (js-longer t i))) 0))))
 (def (at-end (t val) (list val) n (v val)) (do (proto-grows list) (if (roomy? list (+ n 1)) (list-end-in list n v) (list-push t v))))
 (def (list-end-in (list val) n (v val)) (do (at-set list (+ n 1) v) (store4 list 8 (+ n 1)) 0))
+;; A list that others read too is copied first, as it may need more room than it has.
 (rare (list-beyond (t val) i (k val) (v val))
-  (let (list (list-of t) n (load4 list 8) room (room-in-list list))
+  (let (list (let (l (list-of t)) (if (and JS (shared? l)) (unshare-list t l) l)) n (load4 list 8) room (room-in-list list))
     (if (and (= i n) (!= v 0) (not (list-says? t WATCHED)))
         (list-push t v)
       (and (or (u< i room) (and (!= v 0) (u< i (+ (if (beyond? list) room n) MOST-GAP)))) (not (and (own? (layout-of t)) (>= (place-of (layout-of t) k) 0))))

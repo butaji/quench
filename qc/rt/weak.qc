@@ -7,7 +7,7 @@
 (def A-KEPT 24) (def A-DUE 32)   ; lists in tables: who has a finalizer, as they came, and whose is due
 (def (gc-word n) val (loadv (loadv ROOTS R-ASKED) n))
 (def (gc-word! n (v val)) (store8 (loadv ROOTS R-ASKED) n v))
-(given DUE 24)        ; is one due? is one being called? what was made last, as a number: it holds nothing
+(given DUE 32)        ; is one due? is one being called? what was made last, as a number: it holds nothing; does the program end?
 (room WEAK 24)       ; where the list of weak tables and their modes begins, it grows down, its end; and where the objects to be looked at begin
 (def WEAK-KEYS 1) (def WEAK-VALUES 2)
 (def GONE-KEY (- AT-HAND 3))     ; stands for a dead key: no word of a program, so nobody finds it, and the next map leaves it out
@@ -81,12 +81,13 @@
           (do (at-set list i (val 0))
               (if dead (let (m (load4 due 8)) (do (store8 DUE 0 1) (list-end-in due m v) (value-met 0 (place-at due (+ m 1)) from size))) (at-set list j v))
               (go (+ i 1) (+ j (not dead)))))))))
+;; Who is alive is put aside and looked at from there, not by a walk over the whole heap: between its parts may lie a large gap.
 (closed (weakened)
   (let (from (load8 HEAP 16) size (if (region?) (load8 HEAP 24) (- (max (load8 HEAP 0) (load8 HEAP 64)) from)) lines (* 16 (+ (>> size 9) 1)) bytes (+ lines (* 2 size)) at (map-room bytes) kept (if (asks-collector?) (load8 (loadv ROOTS R-ASKED) A-KEPT) 0))   ; as a number: as a value it would be held from here
     (do
-      (store8 SLIDE 0 from) (store8 SLIDE 8 size) (store8 SLIDE 16 at) (store8 SLIDE 24 0) (store8 SLIDE 32 (+ at lines)) (store8 SLIDE 48 (+ at lines))
+      (store8 SLIDE 0 from) (store8 SLIDE 8 size) (store8 SLIDE 16 at) (store8 SLIDE 24 size) (store8 SLIDE 32 (+ at lines)) (store8 SLIDE 48 (+ at lines))
       (store8 WEAK 0 (+ at bytes)) (store8 WEAK 8 (+ at bytes)) (gc-word! A-KEPT (val 0))
-      (roots-met 0 weak-walk from size) (mark-all weak-walk from size) (store8 SLIDE 24 size)
+      (roots-met 0 weak-walk from size)
       (all-met from size)
       (if kept (do (weak-tables LET-GO from size) (dead-due (val kept) from size) (all-met from size)))
       (weak-tables LET-GO from size) (threads-unseen)

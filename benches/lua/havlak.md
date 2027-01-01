@@ -14,6 +14,7 @@ Finds the loops of a control flow graph.
 | Dense list element reads | `Vector:each`, `has_some` | `vector-read` |
 | Walk in depth first | `HavlakLoopFinder:do_dfs` | `depth-walk` |
 | A number into a small set | `Set:add`, `Set:contains` | `small-sets` |
+| A number into a published ten-slot set | `Set.new`, `Vector.new(10)`, `Set:add` | `small-sets-eager` |
 | Back edge or not | `HavlakLoopFinder:process_edges` | `edge-kinds` |
 | A map filled and written again | `Dictionary:at_put`, `resize` | `hash-insert` |
 | Objects with a list of one or two | `BasicBlock.new`, `UnionFindNode.new` | `short-lists` |
@@ -28,9 +29,9 @@ System: linux-x86_64. A goal that is met has a +.
 
 | Mode | Against | Time, ms | Speed, goal 2.0x | Start, goal 0.75x | Memory, KB | goal 0.75x |
 | --- | --- | --- | --- | --- | --- | --- |
-| no-jit | Lua 5.5.1, LuaJIT without JIT | 1219.1 / 5952.6 | 4.88 + | 0.45 + | 47676 / 77944 | 0.61 + |
-| default | Lua 5.5.1, LuaJIT | 829.3 / 5794.4 | 6.99 + | 0.65 + | 48564 / 74524 | 0.65 + |
-| aot | C++ -O3 | 105.5 / 117.1 | 1.11 - | 0.19 + | 24324 / 8632 | 2.82 - |
+| no-jit | Lua 5.5.1, LuaJIT without JIT | 1312.7 / 5658.2 | 4.31 + | 0.50 + | 42036 / 74920 | 0.56 + |
+| default | Lua 5.5.1, LuaJIT | 823.1 / 5109.7 | 6.21 + | 0.46 + | 43808 / 74768 | 0.59 + |
+| aot | C++ -O3 | 88.5 / 111.7 | 1.26 - | 0.19 + | 22692 / 8624 | 2.63 - |
 
 | Primitive, ns per step | C | aot | default | no-jit | LuaJIT | aot / C |
 | --- | --- | --- | --- | --- | --- | --- |

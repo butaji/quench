@@ -47,7 +47,7 @@
 (apart (js-char-at (f val) (self val) (x val)) val (let (s (js-text self 0) i (js-integer x)) (js-some s i (u< i (str-len s)))))
 (def (js-code-at (f val) (self val) (x val)) val (let (s (js-text self 0) i (js-integer x)) (if (u< i (str-len s)) (int-val (str-byte s i)) (num-val (num F-NAN)))))
 (apart (js-from-codes (f val) (l val)) val
-  (rec go (i 1 s (text-buffer)) (if (= i (list-count l)) (text-done s) (go (+ i 1) (append-all s (letter (& (js-integer (list-at l i)) 255)))))))
+  (rec go (i 1 s (text-buffer)) (if (= i (list-count l)) (text-done s) (go (+ i 1) (append-byte s (& (js-integer (list-at l i)) 255))))))
 (apart (js-substring (f val) (self val) (x val) (y val)) val
   (let (s (js-text self 0) n (str-len s) a (max 0 (min n (js-integer x))) b (if y (max 0 (min n (js-integer y))) n))
     (js-some s (min a b) (- (max a b) (min a b)))))
@@ -83,9 +83,7 @@
         base (if hex 16 (= base 0) 10 base) from (+ from (* 2 hex))
         to (rec go (i from) (if (and (< i n) (< (js-digit (str-byte s i)) base)) (go (+ i 1)) i)))
     (if (= to from) (num-val (num F-NAN))
-      (let (v (rec go (i from v 0.0) (if (= i to) v (go (+ i 1) (f+ (f* v (float base)) (float (js-digit (str-byte s i)))))))) (js-least (if (= c '-') (fneg v) v))))))
-;; a number that is whole and short as one word
-(def (js-least (x num)) val (let (n (trunc x)) (if (and (same-integer x n) (int? (int-val n)) (not (= (int x) LOWEST))) (int-val n) (num-val x))))
+      (let (v (rec go (i from v 0.0) (if (= i to) v (go (+ i 1) (f+ (f* v (float base)) (float (js-digit (str-byte s i)))))))) (short-form (if (= c '-') (fneg v) v))))))
 (apart (js-parse-float (f val) (self val) (x val)) val
   (let (s (js-text x 0) n (str-len s) from (rec go (i 0) (if (and (< i n) (white (str-byte s i))) (go (+ i 1)) i)))
     (rec go (to (rec far (i from) (if (and (< i n) (let (c (| (str-byte s i) 32)) (or (u< (- (str-byte s i) '+') 15) (= c 'e')))) (far (+ i 1)) i)))
@@ -135,6 +133,11 @@
       (if (and size (u< (- (int-of len) FIRST-ROOM) MOST-SIZED) (not (roomy? (list-of a) (int-of len)))) (list-set a (block-grown K-ARRAY a (list-of a) (+ 1 (int-of len)))))
       (js-length-set a len 0) a)))
 (def MOST-SIZED (<< 1 20))
+;; The length, OLD until now at place P of layout WAS (0: nowhere known), is NEXT: a plain write where nobody counts on what stood there.
+(def (length-becomes (a val) (k val) (was val) p (old val) (next val)) val
+  (if (and p (small? old) (small? next) (let (l (layout-of a)) (and (= l was) (= (load8 l 80) 0) (= (load8 l 88) 0))))
+    (do (store8 (slot-at a p) 0 next) next)
+    (js-length-set a next p)))
 ;; PUSH OF ONE VALUE, its length at `known`. A call opens it where the facts name that place, all others share js-push-any.
 (def (push-at (a val) (v val) known) val
   (let (k (js-length))
@@ -148,10 +151,7 @@
             old (slot-get (slot-or-hash a k p))
             n (max 0 (js-integer old))
             next (int-word (+ n 1)))
-        (do (raw-set a (int-word n) v)
-            (if (and p (small? old) (small? next) (let (l (layout-of a)) (and (= l l0) (= (load8 l 80) 0) (= (load8 l 88) 0))))
-              (do (store8 (slot-at a p) 0 next) next)
-              (js-length-set a next p)))))))
+        (do (raw-set a (int-word n) v) (length-becomes a k l0 p old next))))))
 (closed (js-push-any (a val) (v val)) val (push-at (need-table 1 "push" a) v 0))
 (closed (js-push (f val) (l val)) val
   (if (= (list-count l) 2) (js-push-any (list-at l 0) (list-at l 1))
@@ -161,11 +161,13 @@
         (if (< i (list-count l))
           (do (raw-set a (int-word (+ n (- i 1))) (list-at l i)) (go (+ i 1)))
           (js-length-set a (int-word (+ n (- i 1))) p))))))
-(closed (js-pop (f val) (self val)) val
-  (let (a (need-table 1 "pop" self) k (js-length) n (max 0 (js-integer (field-get a k))))
+;; The last one goes, the length at KNOWN as for `push-at`.
+(def (pop-at (a val) known) val
+  (let (k (js-length) was (if known (val 0) (layout-of a)) p (if known known (checked-place was k)) old (if known (field-at a k known) (slot-get (slot-or-hash a k p))) n (max 0 (js-integer old)))
     (if (= n 0) (val 0)
-      (let (last (int-word (- n 1)) v (lua-index a last))
-        (raw-set a last (val 0)) (js-length-set a last 0) v))))
+      (let (last (int-word (- n 1)) list (list-of a) many (load4 list 8) x (if (u< (- n 1) many) (at list n) (val 0)) v (if x x (lua-index a last)))
+        (if (and x (= n many) (not (and (facts-say F-SHARED (val 0) a) (shared? list)))) (list-drops list n) (raw-set a last (val 0))) (if known (put-slot a known last) (length-becomes a k was p old last)) v))))
+(closed (js-pop (f val) (self val)) val (pop-at (need-table 1 "pop" self) 0))
 (apart (js-shift (f val) (self val)) val
   (let (a (need-table 1 "shift" self) n (js-size a) first (js-at a 0))
     (if (= n 0) (val 0)

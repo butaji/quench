@@ -24,3 +24,5 @@ undefined undefined undefined
 ReferenceError missing is not defined true true true
 ReferenceError
 undefined
+5
+NaN

@@ -1,8 +1,9 @@
 ;; LUA FROM TEXT while the program runs: `load`, `require` and the file that quench is started with.
 (first "lua/steps.qc")
+(use "lua/numbers.qc")
 ;; All decoded tokens fit in the source suffix starting at the first one.
 ;; Release that scratch space even when a syntax error unwinds the parser.
-(rare (read-chunk reader (source val)) val
+(rare (chunk-once reader (source val)) val
   (let (r (catch reader source) p (load8 DECODED 0))
     (if p (do (sys 11 p (load8 DECODED 8)) (store8 DECODED 0 0))) (if (= r 0) (val (throw 0)) r)))   ; it is for the run only
 ;; A file may begin with a mark of its letters, and with a line for the system.
@@ -14,38 +15,36 @@
 (def BINARY 27)        ; what is no text but was made by `string.dump` begins with it
 (def (parse-any p n)
   (let (binary (and n (= (load1 p 0) BINARY)))
-    (if JS (parse p n) (not (block-on B-TOLD)) (if binary (int (thrown (str-text "bad binary format (truncated chunk)"))) (parse p n))
-      binary (parse-dumped p n)
-      (do (store8 ASKED-FN 0 0) (store8 STRIPS 0 0) (parse p n)))))
+    (if (not JS) (do (store8 ASKED-FN 0 0) (store8 STRIPS 0 0)))
+    (if (and (not JS) binary) (parse-dumped p n) (parse p n))))
 (def WHOLE-SOURCE (<< 1 16))   ; reading so long a text uses up memory as it comes (on/linux.qc)
 ;; Return the entry number, or what the system says, which is not above zero, if the file could not be read. MODE says what may be in it. Release the mapping even on a syntax error.
+;; All that comes out of a pipe, whose length nobody knows before. Writes where it is and how much room it has to AT, gives its length or the error.
+(closed (piped fd at)
+  (rec go (p (map-room WHOLE-SOURCE) room WHOLE-SOURCE got 0)
+    (let (n (sys 0 fd (+ p got) (- room got 8)))
+      (if (<= n 0) (do (store8 at 0 (int p)) (store8 at 8 room) (if (< n 0) n got))
+        (< (+ got n 8) room) (go p room (+ got n))
+        (let (q (map-room (* 2 room))) (do (copy q p (+ got n)) (sys 11 p room) (go q (* 2 room) (+ got n))))))))
+(def (stdin-or (name val)) val (if (= name 0) (str-text "/dev/stdin") name))
+(room SOURCE-OPEN 8)   ; the file that quench was started with, which has been looked at and is open, or 0
 (closed (file-parsed (name val) (mode val))
-  (let (fd (sys 2 (+ (int (path-of name)) BYTES) 0 0))
+  (let (open (load8 SOURCE-OPEN 0) fd (if open open (sys 2 (+ (int (path-of (stdin-or name))) BYTES) 0 0)))
+    (store8 SOURCE-OPEN 0 0)
     (if (< fd 0) fd
-      (let (n (sys 8 fd 0 2))
-        (if (< n 0) (do (sys 3 fd) n)
-          (if (<= n 4096)
-            (let (buf (fresh 4112) got (if (> n 0) (do (sys 8 fd 0 0) (sys 0 fd buf n)) 0))
-              (sys 3 fd)
-              (if (< got 0) got
-                (let (source (fresh 24))
-                  (store8 source 16 mode)
-                  (store8 (+ buf got) 0 0)
-                  (store8 ROOTS R-CHUNK (str-join (str-text "@") name)) (store8 source 0 buf) (store8 source 8 got)
-                  (let (r (read-chunk parse-file (val source)))
-                    (code-away)
-                    (if (int? r) (int48 r) (throw r))))))
-            (let (p (sys 9 0 (+ n 8) 1 2 fd 0))
-              (sys 3 fd)
-              (if (< p 0) p
-                (let (source (fresh 24))
-                  (store8 source 16 mode)
-                  (if (> n WHOLE-SOURCE) (small-pieces 0))
-                  (store8 ROOTS R-CHUNK (str-join (str-text "@") name)) (store8 source 0 p) (store8 source 8 n)
-                  (let (r (read-chunk parse-file (val source)))
-                    (sys 11 p (+ n 8))
-                    (code-away)
-                    (if (int? r) (int48 r) (throw r))))))))))))
+      (let (size (sys 8 fd 0 2) buf (fresh 4112) pipe (if (< size 0) (piped fd buf)) n (if (>= size 0) size (< pipe 0) pipe (- (load8 buf 8) 8)) small (and (>= size 0) (<= n 4096))
+            got (if (< size 0) pipe (and small (> n 0)) (do (sys 8 fd 0 0) (sys 0 fd buf n)) n)
+            p (if small (int buf) (< size 0) (load8 buf 0) (sys 9 0 (+ n 8) 1 2 fd 0)) source (fresh 24))
+        (sys 3 fd)
+        (if (< (min got p) 0) (min got p)
+          (do
+            (if small (store8 (+ buf got) 0 0) (> n WHOLE-SOURCE) (small-pieces 0))
+            (store8 ROOTS R-CHUNK (if (= name 0) (str-text "=stdin") (str-join (str-text "@") name))) (store8 source 0 p) (store8 source 8 got) (store8 source 16 mode)
+            (let (r (read-chunk parse-file (val source)))
+              ;; The code that read it goes back too. To ask for that costs 9 us, more than a small file takes to read, and up to 180 KB are held without it.
+              (if (not small) (do (sys 11 p (+ n 8)) (code-away)))
+              (its-pages-away)
+              (if (int? r) (int48 r) (throw r)))))))))
 (def (chunk-of (s val)) val (list-1 (main-closure (parse-any (+ (int s) BYTES) (str-len s)))))
 (def (string-name (s val)) val
   (let (n (str-len s) line (rec go (i 0) (if (or (= i n) (= (str-byte s i) 10)) i (go (+ i 1)))) most (if (< line n) 42 45))
@@ -80,29 +79,26 @@
 (room ANY-GLOBALS 8)
 ;; the function in the list r, with other globals if l gives them at place K, nil too; or the error in it
 (rare (in-env (r val) (l val) k) val
-  (if (= (list-count r) 1) (let (env (lua-pick l k)) (do (if (> (list-count l) k) (do (if (not (table? env)) (store8 ANY-GLOBALS 0 1)) (if (not (telling?)) (store8 (list-at r 0) 16 env) (held-at (list-at r 0) 1) (hold! (list-at r 0) 16 env)))) r)) (do (store8 (address r) 16 0) r)))
+  (if (= (list-count r) 1) (let (env (lua-pick l k)) (do (if (> (list-count l) k) (do (if (not (table? env)) (store8 ANY-GLOBALS 0 1)) (if (or (not (telling?)) (held-at (list-at r 0) 1)) (hold! (list-at r 0) 16 env)))) r)) (do (store8 (address r) 16 0) r)))
 ;; L: its name, and what may be in it
 (rare (file-main (l val)) val
   (let (name (list-at l 0) entry (file-parsed name (list-at l 1)))
-    (if (> entry 0) (list-1 (main-closure entry)) (thrown (str-join (str-text "cannot open ") (str-join name (str-join (str-text ": ") (error-text (- 0 entry)))))))))
-(apart (lib-loadfile (f val) (l val)) val (let (name (need-text 1 "loadfile" (lua-pick l 0))) (do (only-at-run) (in-env (catch file-main (list-2 name (let (mode (lua-pick l 1)) (if (= mode 0) mode (need-text 2 "loadfile" mode))))) l 2))))
-(apart (lib-dofile (f val) (a val)) val (do (only-at-run) (lua-call-0 (lua-first (file-main (list-2 (need-text 1 "dofile" a) (val 0)))))))
+    (if (> entry 0) (list-1 (main-closure entry)) (thrown (str-join (str-text "cannot open ") (str-join (stdin-or name) (str-join (str-text ": ") (error-text (- 0 entry)))))))))
+;; Without a name it is what comes in.
+(def (file-name who (a val)) val (if (= a 0) a (need-text 1 who a)))
+(apart (lib-loadfile (f val) (l val)) val (let (name (file-name "loadfile" (lua-pick l 0))) (do (only-at-run) (in-env (catch file-main (list-2 name (let (mode (lua-pick l 1)) (if (= mode 0) mode (need-text 2 "loadfile" mode))))) l 2))))
+(apart (lib-dofile (f val) (a val)) val (do (only-at-run) (lua-call-0 (lua-first (file-main (list-2 (file-name "dofile" a) (val 0)))))))
 ;; The program's own function is entered once. Only what may compile a loop in it still asks for its rows; nobody else finds any.
 (def (run-once f)
   (if (not (and (keeps-rows) (= (step-word f) 1)))
     (do (steps-made f ONCE 0) (if (keeps-rows) (store4 f 32 (- (load4 f 32) (fn-count f)))))))
 ;; Nothing can be proven of a text that tells, so nothing of it is done before it runs: the finished program is one that loads it.
-;; Its brackets have more signs between them than stand side by side anywhere in it.
 (rare (carried-text)
-  (let (text (loadv (told-about (int-word (load8 TEXT-TOLD 0))) D-TEXT)
-        signs (rec go (i 0 run 0 most 0) (if (= i (str-len text)) (+ most 1) (let (run (if (= (str-byte text i) '=') (+ run 1) 0)) (go (+ i 1) run (max run most)))))
-        marks (rec go (n signs s (str-text "")) (if n (go (- n 1) (str-join s (letter '='))) s))
-        s (str-join (str-text "return load(") (str-join (in-brackets-of marks text) (str-join (letter ',') (str-join (in-brackets-of marks (loadv ROOTS R-CHUNK)) (str-text ")(...)"))))))
-    (do (store8 ROOTS R-TOLD (val 0)) (store8 REMARKS 0 0) (store8 REMARKS 8 0) (parse (+ (int s) BYTES) (str-len s)))))
-(def (in-brackets-of (marks val) (s val)) val
-  (str-join (str-join (letter '[') (str-join marks (str-text "[\n"))) (str-join s (str-join (letter ']') (str-join marks (letter ']'))))))
+  (let (s (str-join (str-text "return load(") (str-join (in-quotes 1 (loadv (told-of-text 1) D-TEXT)) (str-join (letter ',') (str-join (in-quotes 1 (loadv ROOTS R-CHUNK)) (str-text ")(...)"))))))
+    (do (store8 ROOTS R-TOLD (val 0)) (store8 REMARKS 0 0) (store8 REMARKS 8 0) (int48 (read-chunk text-parsed s)))))
+(def (text-parsed (s val)) val (int-word (parse (+ (int s) BYTES) (str-len s))))
 (closed (run-file (l val)) val
   (let (name (integer-get (loadv ROOTS R-ARG) (int-word 0)) entry (file-parsed name (val 0)))
     (if (<= entry 0) (complain (str-join (str-text "cannot open ") name))
       (ahead?) (do (build-app (if (telling?) (carried-text) entry)) (val TRUE))
-      (do (run-once (fn entry)) (lua-call-list (main-closure entry) l) (val TRUE)))))
+      (do (if (not JS) (raw-set (loadv ROOTS R-ARG) (int-word -1) (c-text (load8 (load8 STACK-TOP 0) 8)))) (run-once (fn entry)) (if (not JS) (listens)) (lua-call-list (main-closure entry) l) (val TRUE)))))

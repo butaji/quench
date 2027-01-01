@@ -7,6 +7,7 @@
 ;; A register can be written more than once for locals, loop variables, branch results and virtual frame slots.
 (def ROW 8)
 (def HALF (<< 1 47))        ; the word of a whole number at hand is the number less this
+(def NUMBERS-FROM (+ HALF (<< 1 31)))   ; what row 57 holds is its word and this
 (def T-MANY 0xfffd)        ; the upper 16 bits of a value: 0 and this one stand before an address that the collector moves
 (def (row-op (r place)) (load2 r 0))
 (def (row-d (r place)) (load2 r 2))
@@ -66,7 +67,7 @@
 ;; 59 top-moves a    the same, but it stays so: who has called gives back his own
 ;; 60 seldom a       nothing, but the way that comes here is cold, if a isn't known: so it is printed apart from what always runs. It must be what the test
 ;;                  in front asks: where facts decide that, the way is the only one
-;; 57 number d k    only in a step: d = the word of the whole number k, a + 65536 * b
+;; 57 number d k    only in a step: d = the word of the whole number k - 2^31, k = a + 65536 * b
 ;; 61 ctz d a       count trailing zero bits, 64 for zero
 ;; 63               stands for no operation
 
@@ -129,8 +130,8 @@
 ;; then WITH-QX, constants where its words stand (mix/mix.qc), and of its facts only those of the parameters are left. qx works out which; nobody writes it down.
 ;; Written beside a function by hand is only what can't be proven: RARE (`rare` in place of `def`), the way to it is cold and its call stays a call.
 (def FN-BITS 6) (def FN 64)
-;; Between core operations and FIRST-OWN, the first page may hold mutable globals.
-(def SMALL-ROOMS (* (+ GONE 1) FN))
+;; Core operations have no records, so what every run changes stands behind the first two, in their page.
+(def SMALL-ROOMS (* 2 FN))
 (def SMALL-END 16384)
 (def (fn-rows (f place)) place (load8 f 0))
 (def (fn-constants (f place)) place (load8 f 8))
@@ -182,6 +183,7 @@
 (def NONTAIL-SELF 2)     ; a non-tail call to itself
 (def AT-PLACE 4)   ; one of its arguments is a `place` in the rows of a program
 (def MOVER 8)      ; `moves`: closed, and of what stands in objects it changes only where others are: the collector
+(def OWN-ONLY 16384)  ; `quiet`: rare, and it writes only into memory of its own, so its way comes back with all that was known
 (def OWNS 16)      ; `fresh` or `frame`: it has memory on the stack, so its last call can't take its place
 (def LASTS 32)     ; it ends in a call: a jump, so nothing that owns stack memory may be opened in it
 (def LISTED 64)    ; its arguments come as one list

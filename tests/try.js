@@ -69,3 +69,8 @@ try { typeof missing.value; } catch (e) { console.log(e.name); }
 function readEmpty() { return empty; }
 var empty;
 console.log(readEmpty());
+// Who calls a function through a protected block has set no field before.
+var late = {a: 1};
+function guarded(f) { var r; try { r = f(); } catch (e) { r = "ERR"; } console.log(r); }
+guarded(function () { return 5; });
+guarded(function () { late.c++; return late.c; });
