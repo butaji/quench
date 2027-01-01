@@ -1,7 +1,7 @@
 ;; A script of the official WebAssembly tests, as tests/wasm.py writes it: words of 8 bytes, and texts of a length and bytes. Of each command that does something else than it
 ;; should, three words are written: which, what went wrong, and what came. The file that is built names JS, HEARS and the printer.
 (use "lua/compiler.qc")
-(use "wasm/module.qc")
+(use "wasm/heat.qc")
 (room SCRIPT-AT 8) (room COMMAND 8)
 (room INSTANCES (* 8 8192)) (room INSTANCE-COUNT 8) (room REGISTERED 65536) (room REGISTERED-COUNT 8)
 (def (script-word) (let (p (pointer (load8 SCRIPT-AT 0))) (do (store8 SCRIPT-AT 0 (+ (load8 SCRIPT-AT 0) 8)) (load8 p 0))))
@@ -62,4 +62,5 @@
     (store8 SCRIPT-AT 0 (sys 9 0 (+ n 8) 1 2 fd 0))
     (store8 ASK-IMPORT 0 found-import)
     (stack-guarded (fn-code (fn frames-over)) (<< 1 26))
+    (if (> (load8 sp 0) 2) (let (n (- (load1 (load8 sp 24) 0) '0')) (do (store8 CALLS-HOT 0 n) (store8 LOOPS-HOT 0 n))))
     (run-script) 0))

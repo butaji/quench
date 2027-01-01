@@ -91,7 +91,7 @@
     (types-popped (load8 s 16) (load8 s 24))
     (let (n (load8 s 24) own (= (load8 s 32) (+ s 48)))
       (if (not (dead?)) (do (store8 STACK-HEIGHT 0 (+ (height) n)) (settle-places NONE) (store8 STACK-HEIGHT 0 (- (height) n))))
-      (let (r (say-row O-LOOP 0 0 0) c (scope-open code (load8 s 16) n (load8 s 32) (load8 s 40)))
+      (let (r (say-row O-LOOP (= code IS-LOOP) 0 0) c (scope-open code (load8 s 16) n (load8 s 32) (load8 s 40)))
         (if own (do (store8 c 48 (load8 s 48)) (store8 c 32 (+ c 48))))
         (store8 c 64 r)
         (if (= code IS-IF) (store8 c 80 (+ 1 (say-row O-IF 0 test 0))))
@@ -134,8 +134,24 @@
               (types-popped (label-types c) m)
               (store8 STACK-HEIGHT 0 h) (store8 SETTLED-TO 0 low))
             (go (+ i 1)))))
-      (if (not (dead?)) (ways-among r at 0 n)))
+      (if (not (dead?)) (ways-of-table r at n)))
     (nobody-comes)))
+;; Where many ways lead to a few places again and again, a table says first which of those it is: each place that is named gets a number.
+(closed (ways-of-table r at n)
+  (let (depths (load8 SCOPES-COUNT 0) numbers (own (* 4 depths)) places (own (* 8 depths)) items (own (* 4 (+ n 1))) changes (rec go (i 1 k 1) (if (> i n) k (go (+ i 1) (+ k (!= (load8 (nth at i) 0) (load8 (nth at (- i 1)) 0)))))))
+    (clear-wide numbers (* 4 depths))
+    (let (many (rec go (i 0 k 0)
+                 (if (> i n) k
+                   (let (d (load8 (nth at i) 0) p (+ numbers (* 4 d)) new (= (load4 p 0) 0))
+                     (if new (do (store8 (nth places k) 0 d) (store4 p 0 (+ k 1))))
+                     (store4 (+ items (* 4 i)) 0 (- (load4 p 0) 1)) (go (+ i 1) (+ k new))))))
+      (if (< changes (+ 8 (* 2 many))) (ways-among r at 0 n)
+        (let (kept (take (* 4 (+ n 1))) t (scratch 0) u (scratch 1))
+          (copy kept items (* 4 (+ n 1)))
+          (put-const u n) (say-move (scratch 2) r) (put 38 t r u)
+          (let (i (put-way O-IF t) e (put-way O-ELSE 0)) (place! (row i) e) (say-move (scratch 2) u) (place! (row e) (put O-END 0 0 0)) (joined-here))
+          (put-const t 2) (put 33 (scratch 2) (scratch 2) t) (put-const t (int kept)) (put 24 t t (scratch 2)) (put 18 (scratch 2) t 0)
+          (ways-among (scratch 2) places 0 (- many 1)))))))
 ;; The index in R is at least LO: to the way AT it, all from HI on to the last. Ways side by side that lead to the same place are one.
 (closed (ways-among r at lo hi)
   (if (rec same (i lo) (or (= i hi) (and (= (load8 (nth at i) 0) (load8 (nth at hi) 0)) (same (+ i 1))))) (leave-to (scope-at (load8 (nth at hi) 0)))
@@ -232,7 +248,10 @@
         (do (types-pushed gives m) (if alive (do (thrown-on) (words-of-values m) (take-words 1))))))))
 (def (thrown-on) 0)
 ;; A function: its number, and in its record the number of its type + 1.
-(def (fn-type n) (- (load4 (fn n) 44) 1))
+(def FN-TYPE 44)
+(def NO-DOOR 0x80000000)      ; who calls N by its number must see first that it gets a door (wasm/heat.qc)
+(def (fn-type n) (- (& (load4 (fn n) FN-TYPE) (- NO-DOOR 1)) 1))
+(def (with-door n) (do (if (>= (load4 (fn n) FN-TYPE) NO-DOOR) (door-opened n)) n))
 (def (function-at i) (vec-got (of-module M-FUNCS) i "unknown function"))
 (def (types-call-indirect last)
   (let (t (type-number (u32)) k (u32) table (vec-got (of-module M-TABLES) k "unknown table"))
@@ -242,7 +261,7 @@
 ;; TYPE in D, the place A, the table B
 (def (called-in-table i table t)
   (let (n (table-got i table "undefined element"))
-    (if (= n 0) (trap "uninitialized element") (or (= (fn-type n) t) (id-below? (fn-type n) t)) n (trap "indirect call type mismatch"))))
+    (if (= n 0) (trap "uninitialized element") (= (load4 (fn n) FN-TYPE) (+ t 1)) n (not (id-below? (fn-type n) t)) (trap "indirect call type mismatch") (with-door n))))
 (def (address-type wide) (if wide I64 I32))
 
 ;; MEMORY: where it begins is a constant, which for the first one stands in a register from the start on, if the function asks.
@@ -311,7 +330,7 @@
 (def (ref-called last)
   (let (id (type-number (u32)) t (function-type id) f (pop-reg (ref-to id 1)) d (scratch 2))
     (say-row function-there d f f) (wasm-call 10 d t last)))
-(def (function-there n) (if n n (trap "null function reference")))
+(def (function-there n) (if n (with-door n) (trap "null function reference")))
 
 ;; OPERATIONS behind 0xfc: conversions that saturate, then on whole memories and tables.
 (def (data-index) (let (i (u32) n (load8 (of-module M-DATA-COUNT) 0)) (if (= n 0) (bad "data count section required") (u< i (- n 1)) i (bad "unknown data segment"))))

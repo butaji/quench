@@ -250,7 +250,7 @@
 ;; asks for its value without raising a ReferenceError.
 (def (js-variable (x val))
   (variable x)
-  (if (and (= (e-kind) X-INDEX) (not (field-slot (loadv ROOTS R-GLOBALS) x)))
+  (if (and (= (e-kind) X-INDEX) (not (field-slot (loadv ROOTS R-GLOBALS) x)) (not (field-slot (loadv ROOTS R-BINDINGS) x)))
     (seen X-UNBOUND (e-a) (e-b))))
 (def (js-brackets) (if (!= (e-kind) X-UNBOUND) (in-brackets)))
 (def (js-type-seen mark)
