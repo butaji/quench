@@ -283,6 +283,7 @@
       (if (< i n)
         (let (p (+ list (* 16 i)) mark (g F-FREE) t (emit O-IF 0 (emit-op lua-same x (constant (reg) (jump-word (+ from i))) -1) 0))
           (jumps-to (load8 p 0) (loadv p 8)) (aim! t (emit O-END 0 0 0)) (s F-FREE mark) (go (+ i 1)))))))
+(def (arrow-seen r) (function-seen r))
 (def (js-breaks (name val) line) (jumps-to 0 name))
 (def (continues (name val)) (jumps-to 1 name))
 
@@ -365,6 +366,8 @@
   (let (mark (g F-FREE) t (class-value c) t (if (& s IS-STATIC) t (emit-op lua-index t (name-reg t (js-prototype)) -1)))
     (if (& how (+ IS-GET IS-SET)) (accessor-made t k how f) (set t (key-reg t k) f))
     (s F-FREE mark)))
+(def (class-hides c) (let (mark (g F-FREE) f (class-value c)) (do (hidden-in f) (hidden-in (emit-op lua-index f (name-reg f (js-prototype)) -1)) (s F-FREE mark))))
+(def (hidden-in t) (set t (name-reg t (js-hidden-key)) (constant (reg) (val TRUE))))
 (def (static-run c f) (let (from (g ARG-TOP) mark (g F-FREE)) (do (arg! f) (arg! (class-value c)) (call-of from 1 0 mark) (s ARG-TOP from) (registers-back))))
 (closed (class-over c)
   (let (f (class-value c))

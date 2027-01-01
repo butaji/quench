@@ -202,8 +202,7 @@
   (let (n (js-size a))
     (rec go (i 0 s (text-buffer))
       (if (= i n) (text-done s)
-        (let (x (js-at a i) s (if i (append-all s by) s)) (go (+ i 1) (if (= x 0) s (append-all s (js-element-text x)))))))))
-(apart (js-element-text (x val)) val (if (and (table? x) (lua-index x (js-length))) (js-joined x (letter ',')) (js-object? x) (js-show-object (val 0) x) (js-text x 0)))
+        (let (x (js-at a i) s (if i (append-all s by) s)) (go (+ i 1) (if (= x 0) s (append-all s (js-text x 0)))))))))
 (apart (js-join (f val) (self val) (by val)) val (js-joined self (if (= by 0) (letter ',') (js-text by 0))))
 (apart (js-show-array (f val) (self val)) val (js-joined self (letter ',')))
 (closed (js-find (f val) (l val)) val
@@ -232,6 +231,10 @@
 (def (js-error-object (proto val) (message val)) val
   (let (e (js-instance proto (val 0)))
     (if message (raw-set e (name-of "message") (js-text message 0))) e))
+(apart (js-show-error (f val) (self val)) val
+  (let (n (lua-index self (name-of "name")) m (lua-index self (name-of "message")) n (js-text n 0) m (if (= m 0) (empty-str) (js-text m 0)))
+    (if (= (str-len m) 0) n (= (str-len n) 0) m (str-join n (str-join (str-text ": ") m)))))
+(apart (js-show-regexp (f val) (self val)) val (str-join (str-text "/") (str-join (js-re-source self) (str-join (str-text "/") (re-flags-text (js-re-flags self))))))
 (closed (js-resolve (f val) (g val) (key val)) val
   (if (or (field-get g key) (field-get (loadv ROOTS R-BINDINGS) key)) (val 0)
     (thrown (js-error-object (loadv ROOTS R-REFERENCE-PROTO) (str-join key (str-text " is not defined"))))))
@@ -252,11 +255,12 @@
     ("parseInt" js-parse-int) ("parseFloat" js-parse-float) ("isNaN" js-is-nan) ("isFinite" js-is-finite))
   (R-OBJECT-PROTO ("hasOwnProperty" js-has-own) ("toString" js-show-object))
   (R-FUNCTION-PROTO ("call" js-call ALL) ("apply" js-apply ALL))
-  (R-REGEXP-PROTO ("exec" js-re-exec) ("test" js-re-test))
+  (R-REGEXP-PROTO ("exec" js-re-exec) ("test" js-re-test) ("toString" js-show-regexp))
   ("console" ("log" js-log ALL))
   ("Math" ("pow" js-pow) ("round" js-round) ("max" js-max ALL) ("min" js-min ALL)
     ("sqrt" "abs" "floor" "ceil" "sin" "cos" "tan" "asin" "acos" "atan" "atan2" "exp" "log" "random" JS-MATH)))
 (data (JS-METHODS)
+  (R-ERROR-PROTO ("toString" js-show-error))
   (R-STRINGS ("split" js-split ALL-ROOT R-ARRAY-PROTO)
     ("charAt" js-char-at) ("charCodeAt" js-code-at) ("substring" js-substring) ("substr" js-substr)
     ("slice" js-slice-text) ("concat" js-concat-text ALL) ("indexOf" js-find-text) ("lastIndexOf" js-find-last)
@@ -284,6 +288,7 @@
     (js-makes "Object" o) (js-makes "RegExp" re)
     (store8 ROOTS R-ARRAY-PROTO (field-get (js-home (global "Array")) (js-prototype)))
     (bind-all (JS-METHODS))
+    (js-hides o) (js-hides methods) (js-hides re) (js-hides (loadv ROOTS R-ARRAY-PROTO)) (js-hides (loadv ROOTS R-ERROR-PROTO))
     (store8 ROOTS R-ARRAY-ITEMS (raw-get (loadv ROOTS R-ARRAY-PROTO) (js-iterator-key)))
     (let (s (new-table)) (do (raw-set s (name-of "iterator") (js-iterator-key)) (raw-set g (name-of "Symbol") s)))
     (bind-lib (js-home (global "String")) "fromCharCode" js-from-codes ALL 0)

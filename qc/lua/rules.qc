@@ -68,7 +68,7 @@
 (def (fixed-roots) (+ R-NO-MEMORY (if JS 72 8)))
 
 (def (number? (v val)) (or (int? v) (float? v) (boxed? v)))
-(quiet (js-float (v val)) num (if JS (to-num (js-number v)) 0.0))
+(rare (js-float (v val)) num (if JS (to-num (js-number v)) 0.0))
 (def (as-float (v val)) num (if JS (if (float? v) (num-of v) (int? v) (float (int-of v)) (js-float v)) (num-of v)))
 (def (to-num (v val)) num (if (float? v) (num-of v) (float (int-of v))))
 
@@ -525,7 +525,8 @@
   (let (s (kind-name a) t (kind-name b))
     (if (str-same s t) (misfit "attempt to compare two " s " values") (misfit "attempt to compare " (str-join s (str-join (str-text " with ") t)) ""))))
 ;; In JS what is no number is NaN: never less.
-(rare (less-mixed (a val) (b val) or-same) (if JS (let (x (js-float a) y (js-float b)) (if or-same (f<= x y) (f< x y))) 0))
+(rare (less-mixed (a val) (b val) or-same) (if (and JS (or (js-object? a) (js-object? b))) (let (x (js-plain a) y (js-plain b)) (if or-same (lua-le x y) (lua-lt x y)))
+    JS (let (x (js-float a) y (js-float b)) (if or-same (f<= x y) (f< x y))) 0))
 (def (less (a val) (b val) name)
   (let (or-same (= (load1 name 11) 'e'))
     (if (and (number? a) (number? b))
@@ -550,7 +551,7 @@
       (< (trunc (floor x)) i))))
 
 ;; TABLES
-(def (key-of (k val)) val (if (float? k) (float-key k) k))
+(def (key-of (k val)) val (if (float? k) (float-key k) (and JS (not (or (str? k) (int? k) (boxed? k)))) (js-key k) k))
 (rare (float-key (k val)) val (let (w (whole-of k)) (if (= w 0) k w)))
 ;; An empty first bucket rules out the string, even when a metatable supplies the answer.
 (def (surely-without? (t val) (k val)) (and (str? k) (not (perhaps-in? (layout-of t) k))))

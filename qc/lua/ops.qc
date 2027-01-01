@@ -5,11 +5,12 @@
 (def A-ADD 0) (def A-SUB 1) (def A-MUL 2) (def A-MOD 3) (def A-IDIV 4) (def A-DIV 5) (def A-POW 6)
 (def A-BAND 7) (def A-BOR 8) (def A-BXOR 9) (def A-SHL 10) (def A-SHR 11) (def A-UNM 12) (def A-BNOT 13)
 (def (ints? (a val) (b val)) (and (int? a) (int? b)))
-(rare (js-add-str (a val) (b val)) val (if JS (str-join (js-text a 0) (js-text b 0)) (val 0)))
+(rare (js-add-str (a val) (b val)) val (if JS (str-join (js-text (js-plain a) 0) (js-text (js-plain b) 0)) (val 0)))
 (quiet (js-times-float a b) val (if JS (num-val (f* (float a) (float b))) (val 0)))
 (rare (js-mod-other (a val) (b val)) val (if JS (num-val (rest-of (as-float a) (as-float b))) (val 0)))
-(quiet (js-mixed op (a val) (b val)) val (let (x (as-fraction a) y (as-fraction b)) (num-val (case op 0 (f+ x y) 1 (f* x y) (f- x y)))))
-(def (js-add-other (a val) (b val)) val (if (and (str? a) (str? b)) (str-join a b) (or (str? a) (str? b)) (js-add-str a b) (js-mixed 0 a b)))
+(rare (js-mixed op (a val) (b val)) val (let (x (as-fraction a) y (as-fraction b)) (num-val (case op 0 (f+ x y) 1 (f* x y) (f- x y)))))
+(def (js-add-other (a val) (b val)) val (if (and (str? a) (str? b)) (str-join a b) (or (str? a) (str? b)) (js-add-str a b) (or (js-object? a) (js-object? b)) (js-add-asked a b) (js-mixed 0 a b)))
+(rare (js-add-asked (a val) (b val)) val (if JS (let (x (js-plain a) y (js-plain b)) (if (or (str? x) (str? y)) (str-join (js-text x 0) (js-text y 0)) (js-mixed 0 x y))) (val 0)))
 ;; Two numbers of known forms, or what is seldom: no form is asked for twice.
 (def (fractions-op k (x num) (y num)) val (num-val (num-op k x y)))
 (def (numbers-op k op (a val) (b val)) val
@@ -145,8 +146,8 @@
 (def (js-object? (v val)) (not (or (number? v) (str? v) (= v 0) (= (tag-of v) T-BOOL))))
 (rare (js-eq-other (a val) (b val))
   (if (not JS) 0
-    (js-object? a) (if (js-object? b) (= a b) (js-eq-other (js-element-text a) b))
-    (js-object? b) (js-eq-other a (js-element-text b))
+    (js-object? a) (if (js-object? b) (= a b) (js-eq (js-asked a 0) b))
+    (js-object? b) (js-eq a (js-asked b 0))
     (and (str? a) (str? b)) (str-same a b)
     (f= (js-float a) (js-float b))))
 ;; It has no metatable, or one that only says where to look on.

@@ -25,7 +25,7 @@
 (room LAST-FUNCTION 8)
 (def (closes-with? i f) (is-part? (part-at (phrase i) (- (phrase-length (phrase i)) 1)) f 1))
 (def (can-be-said? i from)
-  (if (closes-with? i var-fixed) (if JS (js-top) 1) (closes-with? i leave-block) (< (load8 LAST-FUNCTION 0) (load8 (heard-part from) 8)) 1))
+  (if (closes-with? i var-given) (if JS (js-top) 1) (closes-with? i leave-block) (< (load8 LAST-FUNCTION 0) (load8 (heard-part from) 8)) 1))
 ;; for (a; b; c) d is { a; while (b) { d; c } }, and ++x alone is x++.
 (def (said-plainly n)
   (let (s (pointer n))

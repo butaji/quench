@@ -19,7 +19,7 @@
   (if (int? x) (!= (int-of x) 0)
       (float? x) (u< (- (<< (int (num-of x)) 1) 1) 0xffe0000000000000)   ; neither nought nor NaN: one comparison without the sign
       (str? x) (!= (str-len x) 0) 1))
-(def (js-text (x val) display) val (known-as K-STR (if (str? x) x (= x 0) (str-text "undefined") (float? x) (fraction-text (num-of x) display) (shown x))))
+(def (js-text (x val) display) val (known-as K-STR (if (str? x) x (= x 0) (str-text "undefined") (float? x) (fraction-text (num-of x) display) (js-object? x) (js-text (js-asked x 1) display) (shown x))))
 (rare (fraction-text (n num) display) val
   (if (and display (= (int n) LOWEST)) (str-text "-0")
     (odd-num n) (str-text (if (not (f= n n)) "NaN" (f< n 0.0) "-Infinity" "Infinity"))
@@ -184,7 +184,7 @@
 ;; What stands in the script's own block is global, so functions above it see it.
 (def (js-declared-before?) (or (comes? 'var') (js-top)))
 (def (for-good? k) (= k 'const'))
-(def (no-value fixed r) (if fixed (syntax "initializer expected") (constant r (val 0))))
+(def (no-value fixed r) (if fixed (syntax "initializer expected") r (constant r (val 0))))
 (def (js-cuts kind a b r) (if (and (= kind X-INDEX) (= b (- 0 (int (js-length))))) (js-asks js-cut a r (g F-FREE))))
 ;; Preserve the old value before assigning. A local can be both the source
 ;; and the destination. The object and key have already been evaluated.
@@ -304,7 +304,7 @@
       (let (i (place-after t k) p (if (< i 0) -1 (next-place t i)))
         (if (>= p 0)
           (let (x (place-key t p))
-            (if (rec shadow (o obj) (if (= o t) 0 (if (int? x) (integer-get o x) (field-get o x)) 1 (shadow (meta-of o))))
+            (if (if (js-hidden? t p) 1 (rec shadow (o obj) (if (= o t) 0 (if (int? x) (integer-get o x) (field-get o x)) 1 (shadow (meta-of o)))))
               (go t x) x))
           (meta-of t) (go (meta-of t) (if (< i 0) k (val 0))) (val 0))))))
 (def (js-plain-const? (v val)) (or (= v 0) (= (tag-of v) T-BOOL) (small? v) (float? v)))
@@ -323,6 +323,8 @@
     (store8 w 0 t) (store8 w 8 many-at) (store8 w 16 (g F-FREE)) (store8 w 24 (g ROW-TOP)) (store8 w 32 (g POOL-TOP)) (store8 w 40 1)
     (store8 many-at 8 (layout-with (loadv many-at 8) (js-length)))
     w))
+;; An object written in the program: what it has no name for its prototype has, which is the one of all objects if no other is given.
+(def (object-begins) (let (p (constant (reg) (val 0)) w (table-begins)) (do (emit js-linked (load8 w 0) (load8 w 0) p) w)))
 (def (item-next w) (do (s F-FREE (load8 w 16)) (store8 w 48 (row-count)) (store8 w 56 (g POOL-TOP))))
 (closed (item-placed w n)
   (let (er (load8 w 48) ep (load8 w 56))
@@ -431,11 +433,18 @@
               (go (+ i (row-width r)))))))))
 (def (js-i32 x) (>>> (<< x 32) 32))
 (rare (all-white? (s val)) (rec go (i 0) (or (= i (str-len s)) (and (white (str-byte s i)) (go (+ i 1))))))
+;; AN OBJECT AS A PLAIN VALUE: what its own method gives, `toString` first if a TEXT is wanted.
+(rare (js-asked (x val) text) val
+  (let (r (js-answer x (if text (name-of "toString") (name-of "valueOf"))) r (if (js-object? r) (js-answer x (if text (name-of "valueOf") (name-of "toString"))) r))
+    (if (js-object? r) (thrown (js-error-object (loadv ROOTS R-TYPE-ERROR-PROTO) (str-text "Cannot convert object to primitive value"))) r)))
+(def (js-answer (x val) (name val)) val (let (f (lua-index x name)) (if (function-object? f) (lua-first (lua-call-1 f x)) x)))
+(def (js-plain (x val)) val (if (js-object? x) (js-asked x 0) x))
 (def (js-number (x val)) val
   (if (int? x) x (float? x) (num-val (num-of x))
+    (js-object? x) (js-number (js-asked x 0))
     (let (n (if (str? x) (text-number x) (boxed? x) (num-val (float (int-of x))) (val 0)))
       (if n n (= x TRUE) (int-word 1) (or (= x FALSE) (and (str? x) (all-white? x))) (int-word 0) (num-val (num F-NAN))))))
-(quiet (js-integer-other (x val))
+(rare (js-integer-other (x val))
   (let (n (js-number x)) (if (int? n) (int-of n)
     (let (a (num-of n)) (if (odd-num a) 0 (trunc (rest-of a 4294967296.0)))))))
 (def (js-integer (x val))
@@ -465,9 +474,9 @@
     (if (table? p) (meta-set t p)) t))
 ;; A new object is made like every table and then gets its prototype. If that is a class already, the two words of the object say so at once.
 (def (js-linked (t val) (p val)) val
-  (let (c (if (and (= (facts-say F-TURN t p) -1) (table? p)) (load2 (layout-of p) 80) 0))
+  (let (p (if (table? p) p (loadv ROOTS R-OBJECT-PROTO)) c (if (= (facts-say F-TURN t p) -1) (load2 (layout-of p) 80) 0))
     (if (and c (!= c NO-CLASS)) (do (store8 t 24 p) (store1 t 1 0) (class-put t c) (js-like-others t p c))
-      (do (if (table? p) (meta-set t p)) (if (and (= (facts-say F-TURN t p) -1) (u< (- (class-in t) 1) (- NO-CLASS 1))) (js-like-others t p (class-in t)) t)))))
+      (do (meta-set t p) (if (and (= (facts-say F-TURN t p) -1) (u< (- (class-in t) 1) (- NO-CLASS 1))) (js-like-others t p (class-in t)) t)))))
 ;; All objects of one class begin alike, wherever they are made: a place takes the layout that the class has settled on (rt/class.qc).
 (def (js-like-others (t val) (p val) c) val
   (let (l (load8 (class-layout c) 0))

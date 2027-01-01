@@ -6,7 +6,7 @@
 (use "js/lib.qc")
 (use "grammar/phrases.qc")
 (data (LUA-PARTS) (A-VALUE lua:expression) (A-VALUE lua:suffixed 1) (A-BLOCK lua:block) (A-FIELD lua:fields 1) (A-GIVEN lua:argument-list) (A-TAKEN lua:names-taken))
-(data (JS-PARTS) (A-VALUE js:expression) (A-VALUE js:suffixed 1) (A-BLOCK js:block) (A-FIELD js:fields 1) (A-GIVEN js:argument-list) (A-TAKEN js:names-taken))
+(data (JS-PARTS) (A-VALUE js:expression) (A-VALUE js:suffixed 1) (A-BLOCK js:block) (A-BLOCK js:whole-body) (A-FIELD js:fields 1) (A-GIVEN js:argument-list) (A-TAKEN js:names-taken))
 (data (LUA-BEGINS) (0 lua:statement) (0 lua:statements) (0 lua:prefix) (0 lua:fields) (A-VALUE lua:suffixes) (A-VALUE lua:operator))
 (data (JS-BEGINS) (0 js:statement) (0 js:prefix) (0 js:fields) (A-VALUE js:suffixes) (A-VALUE js:operator))
 (words (GIVING-SIGN) "=")

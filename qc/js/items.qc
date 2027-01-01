@@ -38,11 +38,14 @@
     (rec go (i 0) (if (< i (js-size a)) (do (js-push-any said (js-at a i)) (js-push-any raw (js-at a (+ i 1))) (go (+ i 2)))))
     (raw-set said (name-of "raw") raw) said))
 
-;; FIELDS, all at once
+;; FIELDS, all at once. What stands in an object up to its mark is hidden: what the library and a class give is there, but no loop over the names finds it.
+(def (js-hidden-key) val (name-of "@@hidden"))
+(def (js-hides (t val)) (do (raw-set t (js-hidden-key) (val TRUE)) 0))
+(def (js-hidden? (t val) p) (let (m (place-of (layout-of t) (js-hidden-key))) (and (>= m 0) (let (i (- p (listed t))) (and (>= i 0) (<= i m))))))
 (def (js-own-holder (x val)) val (if (table? x) x (function-object? x) (js-home x) (val 0)))
 (closed (js-copy-fields (f val) (t val) (x val)) val
   (let (o (js-own-holder x))
-    (if (!= o 0) (rec go (i 0) (let (p (next-place o i)) (if (>= p 0) (do (raw-set t (place-key o p) (place-value o p)) (go (+ p 1)))))))
+    (if (!= o 0) (rec go (i 0) (let (p (next-place o i)) (if (>= p 0) (do (if (not (js-hidden? o p)) (raw-set t (place-key o p) (place-value o p))) (go (+ p 1)))))))
     (if (js-array? o) (raw-set t (js-length) (val 0))) t))
 (closed (js-fields-of (f val) (x val)) val (if (= x 0) (fails "cannot destructure undefined") (js-copy-fields f (js-instance (loadv ROOTS R-OBJECT-PROTO) (val 0)) x)))
 (def (js-drop-field (f val) (t val) (k val)) val (do (raw-set t (js-key k) (val 0)) t))
