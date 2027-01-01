@@ -1,8 +1,3 @@
-(use "on/arm64.qc")
-(use "on/linux.qc")
-(use "print/arm64.qc")
 (use "print/linux-arm64.qc")
-(use "qx/elf-arm64.qc")
 (def TARGET-NAME "linux-arm64")
-(use "qx/build.qc")
 (use "qx/command.qc")

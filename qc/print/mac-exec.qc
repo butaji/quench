@@ -7,16 +7,5 @@
     (store8 a 0 handler) (store8 a 16 (<< 0x50 32))
     (if (< (sys 13 10 a 0) 0) (sys 231 125))))
 
-;; execve replaces quench with codesign.  Arguments are C strings and path is
-;; already a raw C string supplied by the image writer.
-(closed (signed path)
-  (let (args (fresh 56) code (+ "/usr/bin/codesign\0" 8))
-    (store8 args 0 code)
-    (store8 args 8 (+ "-fs\0" 8))
-    (store8 args 16 (+ "-\0" 8))
-    (store8 args 24 (+ "-i\0" 8))
-    (store8 args 32 (+ "quench\0" 8))
-    (store8 args 40 path)
-    (store8 args 48 0)
-    (sys 59 code args (+ args 48))))
+(def (signed path) (codesigned path "quench\0"))
 (def OPEN-AS 1002) (def OPEN-NEW 0x600) (def OPEN-MORE 0x208)   ; as in linux-exec.qc

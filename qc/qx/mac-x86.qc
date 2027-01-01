@@ -1,8 +1,3 @@
-(use "on/x86-64.qc")
-(use "on/mac.qc")
-(use "print/x86.qc")
 (use "print/darwin-x86.qc")
-(use "qx/macho-x86.qc")
 (def TARGET-NAME "mac-x86-64")
-(use "qx/build.qc")
 (use "qx/command.qc")

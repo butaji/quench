@@ -1,9 +1,13 @@
+(use "on/arm64.qc")
+(use "on/linux.qc")
+(use "print/arm64.qc")
 (def HOST-MAC 0)
+(def (codesigned path name) 0)     ; its programs run without a signature
 ;; Linux aarch64: syscall number in x8, arguments in x0..x5.
 ;; QC's system arguments arrive in x7,x6,x2,x10,x8,x9. Emit last instruction first.
 (def (linux-svc n) (do (arm 0xd4000001) (load-word 8 n)))
 (closed (system-instruction i)
-  (let (r (argument-of i 0) n (if (fixed r) (constant-of r) (wrong "expected a constant system call number")))
+  (let (n (system-number i))
     (if (= n 0x80000000) (flush-code)
       (or (= n 2) (= n 1002))
         (do (linux-svc 56) (copy-place 3 2) (copy-place 2 6) (copy-place 1 7) (load-word 0 -100))
@@ -30,3 +34,4 @@
   (arm 0x9140431d) (arm 0x9100023f) (arm 0xf940d851) ; uc_mcontext.sp
   (arm 0xaa0103e6) (arm 0xaa0003e7)
   (arm 0x1400000d) (arm 0xf90000d0) (arm 0x10000070))
+(use "qx/elf-arm64.qc")

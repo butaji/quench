@@ -4,11 +4,6 @@
 ;; find PROGRAM.qc [LEAST]: of what comes at least so often. Says how many steps each line saves, the line, and behind ; what it was found at.
 ;; benches/improve.py takes it from there.
 (use "print/linux-live.qc")
-(use "on/x86-64.qc")
-(use "on/linux.qc")
-(use "print/x86.qc")
-(use "print/linux-x86.qc")
-(use "qx/image.qc")
 (def TARGET-NAME "linux-x86-64")
 (use "qx/build.qc")
 

@@ -653,6 +653,7 @@
           (passed-over (row-a r) CALL-INDEX ARGUMENT-BITS)
           (pass-all i (row-b r) argument-place (| ARGUMENT-BITS (bit CALL-INDEX)))))))
 
+(def (system-number i) (let (r (argument-of i 0)) (if (fixed r) (constant-of r) (wrong "expected a constant system call number"))))
 (closed (print-system i)
   (let (r (its-row i))
     (uses-places -1) (to-memory (row-d r) 0 1 0)

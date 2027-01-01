@@ -7,7 +7,6 @@
     (store8 a 0 handler) (store8 a 8 0x4c000004) (store8 a 16 handler) (store8 a 24 0)      ; siginfo, on that stack, again and again
     (sys 13 11 a 0 8)))
 
-;; Linux images are executable without a platform signature.
 (def (signed path) 0)
 ;; how the library opens files: the number of the call, and what is added to the way they are used if they are made new, or written behind their end
 (def OPEN-AS 2) (def OPEN-NEW 576) (def OPEN-MORE 1088)

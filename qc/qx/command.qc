@@ -1,4 +1,5 @@
 ;; What qx is asked for on its command line.
+(use "qx/build.qc")
 ;; Keep one AOT implementation for both command lines.
 (closed (main args)
   (let (sp (cost-args args) argc (load8 sp 0))

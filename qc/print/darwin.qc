@@ -1,9 +1,12 @@
+(use "on/arm64.qc")
+(use "on/mac.qc")
+(use "print/arm64.qc")
 (use "print/bsd.qc")
 ;; Darwin's BSD calls take x0..x5 and the number in x16. The QC system
 ;; arguments arrive in x7,x6,x2,x10,x8,x9. Emit last instruction first.
 (def (bsd n) (do (arm 0xda803400) (arm 0xd4001001) (load-word 16 n))) ;; cneg on carry
 (closed (system-instruction i)
-  (let (r (argument-of i 0) n (if (fixed r) (constant-of r) (wrong "expected a constant system call number")))
+  (let (n (system-number i))
     (if (= n 228) (process-clock)
       (= n 0x80000000) (flush-code)
       (= n 57) (do (arm 0x9a8013e0) (arm 0xf100003f) (bsd 2)) ; fork: csel x0, xzr, x0, ne (child has x1=1)
@@ -40,3 +43,4 @@
   (arm 0x91002066) (arm 0xaa0203e7) ; si_addr is at 24 instead of 16
   (arm 0x9100023f) (arm 0xf9408631) (arm 0xf9401891) ; uc_mcontext->ss.sp
   (arm 0x1400000d) (arm 0xf90004d0) (arm 0x10000070))
+(use "qx/macho.qc")
