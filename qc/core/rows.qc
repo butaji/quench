@@ -103,6 +103,8 @@
 ;; What the text says of it, for the reader: a PLACE is a plain number that leads into the program which the interpreter goes through,
 ;; a RESULT one that leads to what mix made, the only thing that is printed.
 (def (said-kind f) (load1 f 6))
+(def TWINS 4)   ; of an `=` with a constant: the other value is that or its neighbour, 2n and 2n + 1, as true and false are. So its lowest bit answers
+(def (twins? f) (& (load1 f 6) TWINS))
 (def (fact-place-in f) (load1 f 7))
 (def (fn-places (f place)) (let (n (fn-registers f) k (if n (fact-place-in (fn-facts f)) 0)) (if k k n)))
 (def VAL 0)

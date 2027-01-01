@@ -676,6 +676,7 @@
     (and (= op 38) (fixed (row-b r)) (not (add-immediate (constant-of (row-b r))))
          (let (v (constant-of (row-b r))) (and v (= (& v (- v 1)) 0) (logical-immediate (- 0 v)))))
     (test-branch (row-a r) (not when) l (logical-immediate (- 0 (constant-of (row-b r)))) i)
+    (and (= op 36) (twins? (its-fact (row-d r)))) (test-branch (row-a r) (= (& (constant-of (row-b r)) 1) when) l (logical-immediate 1) i)
     (tests-again op) (compare op (row-a r) (row-b r) -1 when l i -1)
     (let (at (sum-of c i)
           and-ok (and (>= at 0) (= (row-op r) 30) (fixed (row-b r)))
