@@ -17,8 +17,8 @@
   (or ((when (line-ends?)) (newline) (byte-put p 10))
       ("x" (byte-put p (hexes 2)))
       ("z" (blanks) 0)
-      ("u" (or ("{" (utf8 p (hex-number))) ((no-brace))))
-      ((when (starts (peek 0) NUMBER)) (byte-put p (decimal)))
+      ("u" (or ("{" (utf8 p (hex-number 0x7fffffff))) ((no-brace))))
+      ((when (starts (peek 0) NUMBER)) (byte-put p (digit-escape 10)))
       ((no-escape))))
 
 ;; EXPRESSIONS

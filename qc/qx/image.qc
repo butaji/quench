@@ -34,7 +34,7 @@
     (if open (lies-in-file 0 PAGE (- at PAGE) PAGE 6))
     (let (table-bytes (if open (do (table-in-file size) (open-table records size shared)) (table-segments records size PAGE shared)) from (if open (+ after rest) memory) lies (if open (+ PAGE table-bytes first rest) 0)
           head-bytes (+ 64 (* 56 (+ (load2 HEAD 56) 5))))   ; the names of all segments
-      (store8 FREE-FROM 0 (if open from (+ memory PAGE table-bytes))) (store8 FREE-START 0 FREE-LINES)
+      (start-lines from (if open from (+ memory PAGE table-bytes)))
       (if (not open)
         (do (lines-freed shared head-bytes table-bytes) (all-placed shared memory gap after start end)))
       ;; CODE STANDS APART: it can't be written, and what can be written never runs. The page where a finished program's data ends holds its first code

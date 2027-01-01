@@ -1,0 +1,20 @@
+--- a/src/read.rs
++++ b/src/read.rs
+@@ -62,2 +62,10 @@
+             }
++            Some(39) if !self.data => {
++                self.pos += 1;
++                self.data = true;
++                let item = self.form()?;
++                self.data = false;
++                let q = self.name(b"quote")?;
++                self.list_of(vec![q, item], W::NIL)
++            }
+             _ => self.atom(),
+--- a/src/ops.rs
++++ b/src/ops.rs
+@@ -78,3 +78,3 @@
+     ("%peek", |m, a| Ok(W(unsafe { *(addr(m, a[0])? as *const u64) }))),
+-    ("%word", |m, a| Ok(W::uint(unsafe { *(addr(m, a[0])? as *const W) }.payload()))),
++    ("%word", |m, a| Ok(W::uint(unsafe { (addr(m, a[0])? as *const W).read_unaligned() }.payload()))),
+     ("%poke", |m, a| { unsafe { *(addr(m, a[0])? as *mut u64) = a[1].0 } Ok(a[1]) }),
