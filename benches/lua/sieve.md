@@ -7,6 +7,8 @@ Finds the primes up to 5,000.
 | Algorithm | Where in the program | Primitive |
 | --- | --- | --- |
 | Fill, ask and mark | `sieve` | `sieve` |
+| Flags set in a new list | `sieve:benchmark` | `flags-fill` |
+| Multiples marked | `sieve.sieve`, inner loop | `flags-mark` |
 
 ## Numbers
 

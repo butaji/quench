@@ -10,6 +10,11 @@ Finds the loops of a control flow graph.
 | A hash map written in Lua, keys are objects | `Dictionary:at`, `at_put` | `hash-buckets` |
 | Growing lists | `Vector:append` | `vector-append` |
 | Walk in depth first | `HavlakLoopFinder:do_dfs` | `depth-walk` |
+| A number into a small set | `Set:add`, `Set:contains` | `small-sets` |
+| Back edge or not | `HavlakLoopFinder:process_edges` | `edge-kinds` |
+| A map filled and written again | `Dictionary:at_put`, `resize` | `hash-insert` |
+| Objects with a list of one or two | `BasicBlock.new`, `UnionFindNode.new` | `short-lists` |
+| A list of what there is to do | `find_loops`, the work list | `work-list` |
 
 ## Numbers
 
