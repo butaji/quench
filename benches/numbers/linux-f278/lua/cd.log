@@ -1,0 +1,16 @@
+mode     program      start ms            x      run ms                x      peak KiB             x 
+cd-no-jit ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/cd.lua start-ns=483088 limit=870299.25 remove=0 run-ns=466517432 limit=708285947.5 remove=0 rss-bytes=3280896 limit=4064256 remove=0
+cd-no-jit ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit -joff target/awfy/cd.lua start-ns=483088 limit=901095 remove=0 run-ns=466517432 limit=509540215 remove=0 rss-bytes=3280896 limit=4482048 remove=0
+no-jit   cd              0.48 /    1.16  0.42 +      466.5 /  1019.1  2.18 +       3204 /    5292  0.61 +
+no-jit   start 0.42x, 1 of 1; speed 2.18x, 1 of 1; memory 0.61x, 1 of 1
+3 of 3 met
+
+# task-exit=0 workload=cd mode=no-jit
+mode     program      start ms            x      run ms                x      peak KiB             x 
+cd-default ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/cd.lua start-ns=605333 limit=879351 remove=0 run-ns=151375093 limit=651799754 remove=0 rss-bytes=3858432 limit=4012032 remove=0
+cd-default ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit target/awfy/cd.lua start-ns=605333 limit=902966.25 remove=0 run-ns=151375093 limit=320859313 remove=0 rss-bytes=3858432 limit=10002432 remove=0
+default  cd              0.61 /    1.17  0.52 +      151.4 /   641.7  4.24 +       3768 /    5224  0.72 +
+default  start 0.52x, 1 of 1; speed 4.24x, 1 of 1; memory 0.72x, 1 of 1
+3 of 3 met
+
+# task-exit=0 workload=cd mode=default
