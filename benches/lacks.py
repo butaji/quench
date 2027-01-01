@@ -40,5 +40,5 @@ with TemporaryDirectory() as room:
             subprocess.run([Path(__file__).parents[1] / "target/quench", "--blocks", trace, "aot", name, Path(room, "program")], check=True)
         facts, enders = zip(*lacks(trace))
         asked, ended = Counter(facts), Counter(who for who in enders if who)
-        print(f"{name.name}: {asked.total()} open questions lack " + ", ".join(f"{why} {n}" for why, n in asked.most_common(12))
-              + f"; {ended.total()} facts were there, ended by " + ", ".join(f"{who} {n}" for who, n in ended.most_common(12)))
+        print(f"{name.name}: {sum(asked.values())} open questions lack " + ", ".join(f"{why} {n}" for why, n in asked.most_common(12))
+              + f"; {sum(ended.values())} facts were there, ended by " + ", ".join(f"{who} {n}" for who, n in ended.most_common(12)))
