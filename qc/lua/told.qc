@@ -16,7 +16,7 @@
 (def D-SOURCE 8) (def D-SHOWN 16) (def D-FIRST 24) (def D-LAST 32) (def D-PARAMS 40) (def D-DOTS 48) (def D-UPS 56)
 (def D-LINES 64) (def D-PLACES 72) (def D-LOCALS 80) (def D-SLOTS 88)
 (def D-GONE 96) (def D-TEXT 104) (def D-FN 112)      ; the first slot that nobody has emptied; the whole text, the number of the function, and how many of its text are in front of it
-(def D-ORDER 120) (def D-LIST 128) (def D-WORDS 16)      ; the blocks of its text, so all of them live as long as one of its functions
+(def D-ORDER 120) (def D-LIST 128) (def D-ENV 136) (def D-WORDS 18)      ; chunk environment identity, then the block of all functions in its text
 (def L-NAME 0) (def L-FROM 1) (def L-TO 2)
 (def (about-at (d val) which i) val (raw-get (loadv d which) (int-word i)))
 (def (about-at! (d val) which i (v val)) (raw-set (loadv d which) (int-word i) v))
@@ -69,6 +69,8 @@
     (do
       (if (not first) (told-word! T-LIST (new-table)))
       (raw-set (told-word T-LIST) (int-word n) d) (store8 TOLD-COUNT 0 n) (s F-ABOUT n) (store8 d D-LIST (told-word T-LIST)) (store8 d D-ORDER (int-word (- n 1)))
+      ;; The chunk and its lexical children share one _ENV identity. A new chunk resets T-LIST above.
+      (store8 d D-ENV (if first (loadv (told-of-text 1) D-ENV) (word-block K-VALS 1)))
       (store8 d D-TEXT (if first (loadv (told-of-text 1) D-TEXT) (str-of (- (g END) (load8 TOLD-LENGTH 0)) (load8 TOLD-LENGTH 0)))) (store8 PLACED-LINE 0 0)
       (store8 d D-SOURCE (loadv ROOTS R-CHUNK)) (store8 d D-SHOWN (chunk-name (loadv ROOTS R-CHUNK))) (store8 d D-FIRST (int-word first))
       (store8 d D-PARAMS (int-word 0)) (store8 d D-PLACES (int-word 0)) (store8 d D-SLOTS (int-word 0))
