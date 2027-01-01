@@ -118,7 +118,7 @@
         i (if (or on (and (not (load8 w 40)) (<= n MOST-ARGS))) (emit O-IF 0 (emit-op (if on js-applies js-calls) m f -1) 0) 0)
         this (arg (+ from 2))
         e (if i (do (if on (s-arg (+ from 2) (emit-op js-passed (g F-MANY) this -1))) (js-one-call (+ from 1) (if on 1 (- n 1)) on mark) (emit O-ELSE 0 0 0)) 0)
-        d (do (if e (aim! i e)) (if on (do (s F-FREE (+ this 1)) (s-arg (+ from 2) this) (arg! (emit-op js-arguments (g F-MANY) 0 -1)))) (js-one-call from (+ n on) 0 mark)))
+        d (do (if e (aim! i e)) (if on (do (s F-FREE (+ this 1)) (s-arg (+ from 2) this) (arg! (emit-op js-arguments (g F-MANY) (g F-MANY) -1)))) (js-one-call from (+ n on) 0 mark)))
     (if e (aim! e (emit O-END 0 0 0)))
     (s ARG-TOP from) (record-over w) (seen X-VALUE d 0)))
 (def (s-arg i r) (store2 (arg-at i) 0 r))
@@ -156,7 +156,7 @@
   (let (n (- (list-count l) 1))
     (if (int? k) (if (u< (int-of k) n) (list-at l (+ (int-of k) 1)) (val 0))
       (= k (js-length)) (int-word (max n 0))
-      (let (w (key-of k)) (if (int? w) (js-given l w) (number? w) (val 0) (field-get (js-arguments l) w))))))
+      (let (w (key-of k)) (if (int? w) (js-given l w) (number? w) (val 0) (field-get (js-arguments l l) w))))))
 ;; The same values for another `this`.
 (closed (js-passed (l val) (this val)) val (if (= (lua-first l) this) l (list-with (list-1 this) (lua-rest l 1))))
 (closed (js-call (f val) (l val)) val
@@ -166,8 +166,9 @@
         a (list-put (if (> n MOST-VALUES) (fails "too many arguments") (fresh-list (+ n 1))) 0 (lua-pick l 1)))
     (rec go (i 0) (if (< i n) (do (list-put a (+ i 1) (lua-index args (int-word i))) (go (+ i 1)))))
     (lua-call-list (lua-first l) a)))
-(closed (js-arguments (l val)) val
-  (let (n (max 0 (- (list-count l) 1)) t (js-instance (loadv ROOTS R-OBJECT-PROTO) (val n)))
+;; T: the table that gets them; the list itself stands for a new one.
+(closed (js-arguments (t val) (l val)) val
+  (let (n (max 0 (- (list-count l) 1)) t (if (table? t) t (new-table)))
     (rec go (i 0) (if (< i n) (do (raw-set t (int-word i) (list-at l (+ i 1))) (go (+ i 1)))))
     (js-sized t n)))
 ;; What a call gives its function as `this`: the object whose field it is.

@@ -473,7 +473,7 @@
   (let (n (- (g LOCAL-TOP) from) first (reserve n) args (if JS (do (store8 FUNCTIONS 0 (js-names at 0)) (g F-MANY)) 0)
         listed (or args dots (> n MOST-ARGS)) l (if listed (reg) 0))
     (if listed (do (if (!= l 1) (emit O-MOVE l 1 0)) (unpack l first n)))
-    (if (and JS args) (if (js-whole?) (do (emit js-arguments args l 0) (s F-MANY 0)) (s F-MANY l)))
+    (if (and JS args) (if (js-whole?) (let (mark (g F-FREE)) (do (emit js-arguments args (table-row) l) (s F-FREE mark) (s F-MANY 0))) (s F-MANY l)))
     (if dots (do (if n (do (emit lua-rest l l (plain-constant n)) (s F-FREE (+ l 1)))) (s F-MANY l)))
     (locals-born from first n)
     (s F-FRESH (g F-FREE))
