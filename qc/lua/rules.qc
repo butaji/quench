@@ -96,6 +96,7 @@
 (rare (says text (a val) more) val (complain (framed text a more)))
 (def (type-name (v val)) val
   (if (= v 0) (loadv ROOTS R-TYPE-NIL)
+    (and JS (= v JS-NULL)) (loadv ROOTS R-TYPE-TABLE)
     (= (tag-of v) T-BOOL) (loadv ROOTS R-TYPE-BOOL)
     (number? v) (loadv ROOTS R-TYPE-NUM)
     (case (kind-of v)
@@ -109,10 +110,10 @@
 (def (js-is-type (x val) (k val))
   (case (int-of k)
     0 (= x 0)
-    1 (= (tag-of x) T-BOOL)
+    1 (and (= (tag-of x) T-BOOL) (!= x JS-NULL))
     2 (number? x)
     3 (str? x)
-    4 (table? x)
+    4 (or (= x JS-NULL) (table? x))
     (and (!= x 0) (!= (tag-of x) T-BOOL) (not (number? x))
          (let (kd (kind-of x)) (and (!= kd K-STR) (!= kd K-TABLE) (!= kd K-THREAD) (!= kd K-VALS))))))
 (room FAULT-AT 8)            ; the row whose operation wasn't the usual one, 0 if no row does it: whoever goes on to what may say what its operand is called writes it
@@ -590,7 +591,7 @@
 ;; What is no table: nil fails at once, so what comes behind knows that t was none.
 ;; Facts may know that it is a text or a function, and what it has under k.
 (closed (beyond-index (t val) (k val)) val
-  (if (and (= t 0) (or JS (not (block-on B-BASIC)))) (no-index t 0)
+  (if (and (no-base? t) (or JS (not (block-on B-BASIC)))) (no-index t 0)
     (let (one (facts-say F-STR-METHOD k t)) (if (!= one -1) (val one) (index-other t k)))))
 (rare (index-other (t val) (k val)) val
   (if (and JS (lua-function? t)) (lua-index (js-home t) k)

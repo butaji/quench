@@ -23,3 +23,23 @@ console.log(inherited(5), local(8), typeof inside);
 console.log(observe() === globalThis, observe.call({a: 2}).a);
 console.log(lexical(5), capture(5)(), strict(), typeof a);
 console.log(eval("1 + eval('2')"), indirect(10), shadow(function(a){return a*2;}));
+function freeze(v) {
+  const x = 1, y = 2;
+  let runs = 0;
+  if (false) x = (++runs) + v;
+  try { x = (++runs) + v; } catch (e) { console.log(e instanceof TypeError, runs, x); }
+  try { y++; } catch (e) { console.log(e.name, y); }
+  try { eval("eval('x += 1')"); } catch (e) { console.log(e.name, x); }
+  return eval("let x = 4; x++;") + x;
+}
+console.log(freeze(8));
+const outer = 3;
+function nested() {
+  const a = 7;
+  let count = 0;
+  function assign() { a = ++count; }
+  try { outer = 9; } catch (e) { console.log(e.name, outer); }
+  try { assign(); } catch (e) { console.log(e.name, count, a); }
+  { let a = 9; console.log(++a); }
+}
+nested();
