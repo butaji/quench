@@ -64,7 +64,7 @@
   (let (p (+ TEXTS-JOINED (* 24 (& (^ (>> (int a) 3) (>> (int b) 4)) (- MOST-JOINS 1)))) left (load8 JOINS-LEFT 0))
     (if (and (= (load8 p 0) (int a)) (= (load8 p 8) (int b))) (do (store8 JOINS-LEFT 0 JOINS-TRIED) (known-as K-STR (loadv p 16)))
       (let (r (str-join-part a b 0 (str-len b))) (do (store8 JOINS-LEFT 0 (- left 1)) (store8 p 0 (int a)) (store8 p 8 (int b)) (store8 p 16 (int r)) r)))))
-(closed (str-join-raw (a val) (b val)) val (if (load8 JOINS-LEFT 0) (join-again a b) (str-join-part a b 0 (str-len b))))
+(apart (str-join-raw (a val) (b val)) val (if (load8 JOINS-LEFT 0) (join-again a b) (str-join-part a b 0 (str-len b))))
 (def (str-join (a val) (b val)) val
   (if (= (facts-say F-PART b (val 3)) 1)
     (str-join-part a (told F-PART b (val 0)) (facts-say F-PART b (val 1)) (facts-say F-PART b (val 2)))

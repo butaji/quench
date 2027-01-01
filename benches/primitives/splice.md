@@ -89,3 +89,23 @@ from 3,215,360 to 3,219,456; `qx` stayed at 589,824 bytes.
 With the `def` version, full V8 v7 RegExp and Splay outputs matched Node 26.15.1
 in AOT, default, and no-JIT. The Lua splice probe also matched its C and
 Quench-mode checks before Callgrind hit its existing Lua stack overflow.
+
+## Projection-safe split
+
+The `def` trial was integrated temporarily as `a452042136`. Its full suite
+exposed a list projection regression: `#0 UNHURRIED=1` had 22 source rows,
+3,248 visits, and 699 residual rows against a 687-row per-source limit. The
+no-JIT and default projections both had this 12-row excess. A focused follow-up
+changed `str-join-raw` from `closed` to `apart` while keeping the `str-join-part`
+def fast path. The list body fell to 576 residual rows in both modes, below the
+limit. Visits fell to 3,077 and emitted text fell to 2,355 bytes. The shared
+Linux executable shrank from 3,219,456 to 3,207,168 bytes. The full suite is
+being rerun on this variant before it is kept.
+
+The splice kernel retained the JS default reduction at
+35.38/315.56/179.90/832.15 instructions per step for C/AOT/default/no-JIT.
+The Lua kernel measured 35.38/256.50/321.43/708.37, compared with
+35.38/249.50/307.47/708.37 with both helpers closed. This focused result adds
+seven Lua AOT instructions and fourteen default instructions. The AOT count is
+four lower than the rejected `def` plus `closed` variant at 260.50. This is not
+a full Lua JSON result.
