@@ -282,7 +282,7 @@ class Followed:
             if need == 0:
                 sort_of = "unread" if any(kind != "L" for kind, _, _ in asks) else "dead"
             elif need < NEEDED and sort != "branch":
-                sort_of = own if own == "held" else "decided" if need == PROVEN else "one way"
+                sort_of = own if own in ("held", "turned") else "decided" if need == PROVEN else "one way"
             out.append((sort_of, who))
             passed = (min(need, PROVEN), who) if own == "held" else (need, who)
             if need:
