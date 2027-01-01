@@ -316,7 +316,8 @@
 (use "rt/slide.qc")
 (def (can-slide?) (not (or (region?) (and (block-on B-THREADS) (load8 THREADS 0)))))
 ;; What only reads programs lies apart, beside what only compiles them (qx/reach.qc). Its pages are as the file has them, so the system may have them back:
-;; behind the reading, and whenever so much is moved that reading them again costs nothing beside it. Image writers without such a part leave its place and size 0.
+;; at the first collection, as a run that has none is over soon, and whenever so much is moved that reading them again costs nothing beside it. Image writers
+;; without such a part leave its place and size 0, and a finished program has no usual run.
 (rare (code-away) (let (far (load8 (fn 1) 48) usual (load4 (fn 1) 60)) (sys 28 (- far usual) (+ usual (load4 (fn 1) 56)) 4)))
 ;; Beside a small heap the compiler's own pages are much, so they go as soon as it is done. Beside a large one reading them again costs more than they take.
 ;; There they go at the next collection.
@@ -338,7 +339,7 @@
 (rare (all-parted compiles)
   (let (rows (load8 (fn 1) 40) far (load8 (fn 1) 48) near (- far (load4 (fn 1) 60)) by (if compiles (<< 1 14) PAGE))
     (if rows
-      (do (small-pieces 1) (code-away)
+      (do (small-pieces 1)
           (if (pages-alone (pages (- (fn FIRST-OWN) PAGE)) (+ far (load4 (fn 1) 56))) (store8 PAGES-ALONE 0 1)
             (do (mapped-by near far by) (mapped-by (fn FIRST-OWN) (fn (made)) by) (mapped-by far (load8 (fn 1) 16) (<< 1 14))))))))
 ;; The rows are parted when the first function gets hot: many runs end before.
@@ -363,7 +364,7 @@
         to (if slides old (or more (>= old new)) at-then paired (if (= old at) (+ at HALF-SPACE) at) (+ new size)))
     (do
       (if (> used WHOLE-FROM) (small-pieces 0))
-      (if (> used SLIDES-FROM) (code-away) (> used WHOLE-FROM) (its-pages-away))
+      (if (or (> used SLIDES-FROM) (and (not (load8 COLLECTIONS 0)) (load4 (fn 1) 60))) (code-away) (> used WHOLE-FROM) (its-pages-away))
       (if (and grow at) (do (seldom grow) (release-destination at size source)))
       ;; For a copy within the first page, only the occupied half can contain source pointers.
       (if (and paired (= apart 0)) (moving-objects old (load8 HEAP 0)))

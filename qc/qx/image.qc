@@ -38,8 +38,8 @@
       (if (not open)
         (do (lines-freed shared head-bytes table-bytes) (all-placed shared memory gap after start end)))
       ;; CODE STANDS APART: it can't be written, and what can be written never runs. The page where a finished program's data ends holds its first code
-      ;; too, but in memory it is there twice, at two addresses.
-      (let (data (- (load8 FREE-FROM 0) from) code (+ (load8 FREE-FROM 0) (if open 0 PAGE)) entry (do (store8 FREE-FROM 0 code) (holes-left) (place-code) (load8 START-AT 0)))
+      ;; too, but in memory it is there twice, at two addresses. That of an open one begins where its first page brings as much behind it as the system gives.
+      (let (data (- (load8 FREE-FROM 0) from) code (if open (& (+ (load8 FREE-FROM 0) AROUND -1) (- 0 AROUND)) (+ (load8 FREE-FROM 0) PAGE)) entry (do (store8 FREE-FROM 0 code) (holes-left) (place-code) (load8 START-AT 0)))
       (codes-told shared)
       (let (size (if open (pages (- (load8 FREE-FROM 0) code)) (- (load8 FREE-FROM 0) code)) free (pages (load8 FREE-FROM 0)) text (own-clear (+ data size)) d (- text from) to-code (- (+ text data) code) stub (+ entry to-code))
         (put-code to-code)
