@@ -6,6 +6,7 @@ An operating system's scheduler: tasks with queues of packets.
 
 | Algorithm | Where in the program | Primitive |
 | --- | --- | --- |
+| Method inherited by task blocks | `TaskState:is_task_holding_or_waiting` on `TaskControlBlock` | `inherited-call` |
 | Method calls on objects of several classes | `Scheduler:schedule`, `TaskControlBlock:run_task` | `virtual-calls` |
 | Packets from queue to queue | `RObject:append` | `chain` |
 | Which task may run | `Scheduler:schedule`, `is_task_holding_or_waiting` | `task-ring` |
@@ -21,9 +22,9 @@ System: linux-x86_64. A goal that is met has a +.
 
 | Mode | Against | Time, ms | Speed, goal 2.0x | Start, goal 0.75x | Memory, KB | goal 0.75x |
 | --- | --- | --- | --- | --- | --- | --- |
-| no-jit | Lua 5.5.1, LuaJIT without JIT | 1104.6 / 2388.1 | 2.16 + | 0.46 + | 1176 / 2468 | 0.48 + |
-| default | Lua 5.5.1, LuaJIT | 194.2 / 1078.6 | 5.55 + | 0.41 + | 1736 / 2424 | 0.72 + |
-| aot | C++ -O3 | 76.3 / 80.1 | 1.05 - | 0.20 + | 1176 / 3836 | 0.31 + |
+| no-jit | Lua 5.5.1, LuaJIT without JIT | 1166.3 / 2513.9 | 2.16 + | 0.42 + | 1240 / 2468 | 0.50 + |
+| default | Lua 5.5.1, LuaJIT | 181.9 / 1064.4 | 5.85 + | 0.43 + | 1840 / 2468 | 0.75 + |
+| aot | C++ -O3 | 66.8 / 78.8 | 1.18 - | 0.22 + | 1176 / 3848 | 0.31 + |
 
 | Primitive, ns per step | C | aot | default | no-jit | LuaJIT | aot / C |
 | --- | --- | --- | --- | --- | --- | --- |

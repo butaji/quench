@@ -93,6 +93,16 @@ if [ "$mode" = quick ]; then
     exec target/quench --no-jit "$@"
 fi
 
+for name in bad-constant-if bad-either-constant; do
+    rm -f "target/$name"
+    if target/qx "../tests/$name.qc" "target/$name" >"target/$name.log" 2>&1; then
+        echo "QX accepted unsupported constant expression in $name" >&2
+        exit 1
+    fi
+    grep -F "a constant is made with operations" "target/$name.log" >/dev/null
+    [ ! -e "target/$name" ]
+done
+
 # All modes are one projection: a rule asks for a fact, not for the mode. These few places still do, and their number only falls.
 asks=$(grep -rhEo "\(load8 (JIT|CLASSED|LEAVER|LIVE-FN|UNHURRIED|OUTPUT) 0\)" qc | wc -l)
 [ "$asks" -le 24 ] || { echo "$asks places ask for the mode, 24 are left: ask for a fact" >&2; exit 1; }
@@ -337,7 +347,7 @@ if [ "$host" = linux ]; then
     if target/sealed target/quench tests/lua.lua 2>/dev/null; then echo "sealed: the JIT got executable memory" >&2; exit 1; fi
 fi
 # The library, and coroutines: the .txt files are what Lua 5.4.6 printed.
-for name in library threads objects rounds loops chains globals cells updates chunks rest-away; do
+for name in library threads objects rounds loops chains globals cells updates chunks rest-away reloads; do
     printed=$(cat "tests/$name.txt")
     target/quench aot "tests/$name.lua" "target/$name"
     check_output "$name (no JIT)" "$printed" target/quench --no-jit "tests/$name.lua" x

@@ -333,7 +333,8 @@
   (let (at (load8 HEAP 40) end (load8 HEAP 8) made (load8 HEAP 96))
     (if (and at (> (- end made) WHOLE-FROM))
       (do (emptied at (min made (load8 HEAP 56))) (emptied (max (load8 HEAP 0) (max end (load8 HEAP 64))) (+ at (* SPACES (space-size))))))))
-;; What the parser, mix and the printer wrote for themselves (core/write.qc, TURNS) is read by nobody once they are done. Beside a large heap it goes back then.
+;; What the parser, mix and the printer wrote for themselves (core/write.qc, TURNS) is read by nobody once they are done. Beside a large heap it goes back then,
+;; though not for each of many compiles in a row: to fetch it again after each of 134 cost DeltaBlue 1,400 page faults. (A collection can come while something is read.)
 (def (turn-away from size) (sys 28 from size 4))
 (rare (turns-away)
   (let (own (& (+ OWN (load8 OWN-AT 0) PAGE -1) (- 0 PAGE)))
@@ -388,7 +389,7 @@
           (if more (do (seldom more) (sys 11 (if (< old (+ source size)) source (- source PAGE)) (+ span PAGE))))
           (store8 HELD-FROM 0 0)
           ;; A budget leaves room for a copy. A heap that slides needs none: new objects get as much as is alive, and the whole budget or more only while it grows.
-          (spaces! at-then size-then to end (if (not (and stays want)) budget (< (<< freed 3) made) (+ budget live) (< (<< freed 1) made) budget live) stays)
+          (spaces! at-then size-then to end (if (not (and stays want)) budget (max want (if (< (<< freed 3) made) (+ budget live) (< (<< freed 1) made) budget live))) stays)
           ;; From now on the heap stays here: nobody needs the other spaces.
           (if (and stays (not slides)) (do (seldom slides) (emptied at-then to) (emptied (load8 HEAP 8) (+ at-then (* SPACES size-then)))))
           ;; A full next window will force a new arena. Drop the empty destination now.

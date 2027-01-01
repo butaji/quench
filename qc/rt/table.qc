@@ -363,6 +363,9 @@
       (let (list (if (and JS (facts-say F-SHARED (val 0) t) (shared? list)) (unshare-list t list) list))
         (do (at-set list (+ i 1) v) (if (!= v 0) 0 (do (seldom v) (nil-there t list i n)))))
       raw (list-grows t i k v list n) (grows-or-asks t i k v list n))))
+;; The last of N elements goes, and with it each nil in front of it.
+(def (list-drops (list val) n)
+  (do (at-set list n (val 0)) (if (and (> n 1) (= (at list (- n 1)) 0)) (list-ends list (- n 1)) (do (store4 list 8 (- n 1)) 0))))
 (def (nil-there (t val) (list val) i n) (if (and (= i (- n 1)) (= (told 12 (val 0) t) (val 0))) (list-ends list i) 0))
 (def (at-end? i (list val) n (v val)) (and (= i n) (!= v 0) (not (keys-ahead? list))))   ; a WATCHED one never is
 ;; Two functions, so that the first, which touches nothing but the list, says so.

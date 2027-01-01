@@ -21,11 +21,14 @@ Use a separate `--out` per experiment to retain results.
 | carry, 64 multiply and carry steps | Crypto | unsigned 16-bit limbs, bounded carry and product |
 | orbit, up to 50 escape steps | Mandelbrot | an early exit can observe the counter |
 | [pairs](pairs.md), 120 squared distances | NBody, Bounce, RayTrace | disjoint triples, invariant outer point, triangular bounds |
+| [scalar-impulse](scalar-impulse.md), 8 ring edges and 16 velocity writes | NBody | loop-carried velocity, aliased wraparound pair, fixed body fields |
 | [ray-ball](ray-ball.md), sphere and plane hit distances | RayTrace | temporary vector lifetime, fixed field slots, direct intersection arithmetic |
 | [ray-nearest](ray-nearest.md), scalar sphere and plane tests with closest-hit selection | RayTrace | mixed hit formulas, miss filtering, loop-carried minimum |
 | search, one first-column choice | Queens, Permute | one more occupied column bounds recursive depth |
 | [board-lookup](board-occupancy.md), one candidate square | Queens | rows and two diagonal occupancy lists |
 | [board-restore](board-occupancy.md), one setter call | Queens | three independent occupancy fields are restored |
+| [board-method-search](board-method-search.md), one candidate in recursive method calls | Queens | receiver, list identity and bounds across recursion |
+| [inherited-call](inherited-call.md), one inherited method link call | DeltaBlue, Richards | stable base method lookup across two subclasses |
 | erase, global literal deletion | RegExp, Lua gsub | no captures or callbacks, output length equals input minus matches |
 | grid, 1,024 in-place stencil updates | Navier-Stokes | disjoint buffers, fixed stride, numeric cells, loop-carried left value |
 | [grid-copy](grid-copy.md), two 128 x 128 fields copied with boundary updates | Navier-Stokes | fixed stride, typed cells, writes to both fields |

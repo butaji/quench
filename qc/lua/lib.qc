@@ -200,6 +200,11 @@
 (room STOPPED 8)
 (def (collected-now) (do (collect (if (load8 STOPPED 0) (<< 1 33) 0)) (finalized)))
 (room COLLECTOR-SET 24)
+;; It can't stop halfway. So a step of N KB, or the usual one, is put aside until the steps reach what the heap holds: then all is done at once.
+(room STEPPED 8)
+(def (gc-stepped n)
+  (let (sum (+ (load8 STEPPED 0) (<< (if (> n 0) (min n (<< 1 40)) 8) 10)) all (or (>= sum (heap-used)) (= (load8 COLLECTOR-SET 0) 0)))
+    (do (store8 STEPPED 0 (if all 0 sum)) (if all (collected-now) 0) all)))
 (def (collector-set i n) val
   (let (usual (case i 8 200 16 100 1) was (^ (load8 COLLECTOR-SET i) usual))
     (do (store8 COLLECTOR-SET i (^ n usual)) (if i (int-word was) (str-text (if was "generational" "incremental"))))))
@@ -209,7 +214,7 @@
     (if (load8 DUE 8) (val 0)      ; a finalizer is part of a collection and has nothing to say about it
       (says? what "collect") (do (collected-now) (int-word 0))
       (says? what "count") (num-val (f/ (float (heap-used)) 1024.0))
-      (says? what "step") (do (collected-now) TRUE)     ; each is a whole collection
+      (says? what "step") (lua-bool (gc-stepped (int-or 2 "collectgarbage" b 0)))
       (says? what "isrunning") (lua-bool (not (load8 STOPPED 0)))
       (says? what "incremental") (collector-set 0 0)
       (says? what "generational") (collector-set 0 1)

@@ -1,7 +1,9 @@
 name	folder	steps	step	benches
+scalar-impulse	here	8	one directed scalar impulse on an aliased body pair	NBody
 sieve	here	11000	one field marked or asked	Sieve
 swap-recursion	here	8660	one call with its swaps	Permute
 board-search	here	876	one place asked	Queens
+board-method-search	here	876	one candidate tested in the method-based recursive board search	Queens
 board-lookup	here	64	one candidate square tested	Queens
 board-restore	here	16	one row/diagonal update call	Queens
 search	here	1	one first-column choice with its subtree search	Queens, Permute
@@ -19,6 +21,7 @@ scan	here	1	one delimiter search	Json, RegExp
 tree-lookup	here	1	one search, about ten nodes	CD
 vector-alloc	here	1	a sum and a product	CD
 virtual-calls	here	64	one call	DeltaBlue, Richards
+inherited-call	here	64	one inherited method link call	DeltaBlue
 affine	here	64	one link of the chain	DeltaBlue
 splice	here	1	one prefix and slice with a byte read	Splay, Json, RegExp
 vector-append	here	1000	one element	Havlak, DeltaBlue, CD, Richards
