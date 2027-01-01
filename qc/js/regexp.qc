@@ -828,9 +828,7 @@
     (js-text (lua-first (lua-call-list f a)) 0)))
 (def (str-splice (str val) cs ce (rstr val)) val
   (let (sl (str-len str) rn (str-len rstr) tail (- sl ce) r (str-room (+ cs rn tail)))
-    (copy (+ (int r) BYTES) (+ (int str) BYTES) cs)
-    (copy (+ (int r) BYTES cs) (+ (int rstr) BYTES) rn)
-    (copy (+ (int r) BYTES cs rn) (+ (int str) BYTES ce) tail)
+    (bytes-in r 0 str 0 cs) (bytes-in r cs rstr 0 rn) (bytes-in r (+ cs rn) str ce tail)
     r))
 (apart (js-str-replace (f val) (self val) (pat-arg val) (repl val)) val
   (let (str (js-text self 0) sl (str-len str) is-fn (and (not (str? repl)) (function-object? repl))
