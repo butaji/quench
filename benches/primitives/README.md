@@ -46,6 +46,10 @@ the complete benchmarks in the score.
 
 ## Reading the evidence
 
+The [loop form unboxing note](loop-form-unboxing.md) records a measured
+default-mode regression in a preheader optimization, its guarded correction,
+and the empty-loop trade-off.
+
 Clang builds each handwritten C loop at -O3 with FP contraction disabled.
 Sieve uses scalar marking because LLVM's scatter expansion raised retired
 instructions from about 77k to 140k per round. These are measured baselines,

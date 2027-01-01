@@ -838,7 +838,8 @@
   (if (not (load8 q 0))
     (let (x (now-in c))
       (do (store8 q 16 (being x))
-          (if (and (not (load8 PROVING 0)) (not (formed x)) (not (known x)) (= (kind x) VAL))
+          ;; Preserve the tagged value when a form wish can keep it live at a side exit.
+          (if (and (= (load8 q 32) 0) (not (load8 PROVING 0)) (not (formed x)) (not (known x)) (= (kind x) VAL))
             (let (g (certain (being x)))
               (if g
                 (let (n (plain x g))
