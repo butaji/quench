@@ -417,7 +417,7 @@
           (let (ty (facts-say F-SLOT-TYPE (val site) v))
             (if (fits? (if (= ty -1) (load1 site 21) ty) v)
               (let (p (site-slot base site))
-                (if (or (= (facts-say F-META (val 0) t) 0) (= ty 1) (= ty 2) (= ty 4) (= (facts-say F-NO-NEWINDEX (val 0) (val 0)) 1) (loadv p 0) (no-newindex? (loadv t 24)))
+                (if (or (= (facts-say F-META (val 0) t) 0) (= ty 1) (= ty 2) (= ty 4) (loadv p 0) (no-newindex? (loadv t 24)))
                   (store8 p 0 v)
                   (set-learnt t site v)))
               (set-learnt t site v)))
@@ -428,7 +428,7 @@
 ;; Where two kinds take turns, code made while the program runs knows both. S is the next site.
 (def (set-second (t val) s site (v val)) val
   (let (base (met-base t (load8 s 8)))
-    (if (and base (fits? (load1 s 21) v) (or (= (facts-say F-NO-NEWINDEX (val 0) (val 0)) 1) (loadv (site-slot base s) 0) (no-newindex? (loadv t 24)))) (do (store8 (site-slot base s) 0 v) v) (set-learnt t site v))))
+    (if (and base (fits? (load1 s 21) v) (or (loadv (site-slot base s) 0) (no-newindex? (loadv t 24)))) (do (store8 (site-slot base s) 0 v) v) (set-learnt t site v))))
 (late (set-on-function (t val) site (v val)) val
   (let (base (matched-base (owner-of t) (met-word (load8 site 8))) ty (facts-say F-SLOT-TYPE (val site) v))
     (if (and base (fits? (if (= ty -1) (load1 site 21) ty) v)) (do (store8 (site-slot base site) 0 v) v) (set-learnt t site v))))
