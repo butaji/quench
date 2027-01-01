@@ -14,6 +14,8 @@ Simulated aircraft: finds collisions with a grid of cells and red-black trees.
 
 ## Numbers
 
+Current Linux gate cost ratios are in [the Lua section of RICE](../RICE.md#lua-per-workload-gate-cost-ratios). The table below is historical.
+
 <!-- numbers -->
 System: linux-x86_64. A goal that is met has a +.
 

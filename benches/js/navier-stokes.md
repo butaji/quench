@@ -12,6 +12,8 @@ Moves a fluid on a grid of 128 x 128 cells.
 
 ## Numbers
 
+Current Linux gate cost ratios are in [the JavaScript section of RICE](../RICE.md#javascript-per-workload-gate-cost-ratios). The table below is historical.
+
 <!-- numbers -->
 System: linux-x86_64. A goal that is met has a +.
 
