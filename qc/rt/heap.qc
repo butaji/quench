@@ -334,6 +334,7 @@
 (def (release-destination at size source)
   (sys 11 (if (= source at) (+ at (* 2 size) PAGE) at) (- size PAGE)))
 (use "rt/slide.qc")
+(room EASE 8)   ; 1: speed counts more than memory (Lua: Havlak takes 13 % less time)
 (def (can-slide?) (not (or (region?) (and (block-on B-THREADS) (load8 THREADS 0)))))
 ;; What only reads programs lies apart, beside what only compiles them (qx/reach.qc). Its pages are as the file has them, so the system may have them back:
 ;; at the first collection, as a run that has none is over soon. Image writers without such a part leave its place and size 0, and a finished program has no usual run.
@@ -404,10 +405,10 @@
         (do
           (if more (do (seldom more) (sys 11 (if (< old (+ source size)) source (- source PAGE)) (+ span PAGE))))
           (store8 HELD-FROM 0 0)
-          ;; A budget leaves room for a copy. A heap that slides needs none: new objects get as much as is alive, in Lua twice that (Havlak takes 13 % less time), and the whole budget or more only while it grows.
+          ;; A budget leaves room for a copy. A heap that slides needs none: new objects get as much as is alive, or twice that (EASE, which the language says), and the whole budget or more only while it grows.
           ;; A pending list can exceed the live set. Always leave room for it
           ;; or a second slide will find nothing to reclaim and repeat forever.
-          (spaces! at-then size-then to end (if (not (and stays want)) budget (max want (if (< (<< freed 3) made) (+ budget live) (< (<< freed 1) made) budget (<< live (not JS))))) stays)
+          (spaces! at-then size-then to end (if (not (and stays want)) budget (max want (if (< (<< freed 3) made) (+ budget live) (< (<< freed 1) made) budget (<< live (load8 EASE 0))))) stays)
           ;; From now on the heap stays here: nobody needs the other spaces.
           (if (and stays (not slides)) (do (seldom slides) (emptied at-then to) (emptied (load8 HEAP 8) (+ at-then (* SPACES size-then)))))
           ;; A full next window will force a new arena. Drop the empty destination now.

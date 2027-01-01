@@ -22,7 +22,7 @@
 ;; In JS the prototype itself occupies the metadata slot and supplies the class at offset 80.
 ;; Most metatables hold nothing but __index. One comparison tells them by their layout, which is remembered when the first is met.
 (given INDEX-ONLY 8)
-(def (classes-on) (if (not JS) (store8 INDEX-ONLY 0 (int (layout-with (loadv ROOTS R-EMPTY) (loadv ROOTS R-INDEX))))))
+(def (classes-on) (if (not JS) (do (store8 EASE 0 1) (store8 INDEX-ONLY 0 (int (layout-with (loadv ROOTS R-EMPTY) (loadv ROOTS R-INDEX)))))))
 (def (class-in (t val)) (load2 t 6))
 (def (class-put (t val) c) (store2 t 6 c))
 (rare (class-given (t val) (m val))
