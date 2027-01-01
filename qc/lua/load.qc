@@ -59,8 +59,8 @@
 (apart (lib-dofile (f val) (a val)) val (do (only-at-run) (lua-call-0 (lua-first (file-main (need-text 1 "dofile" a))))))
 ;; The program's own function is entered once. Only what may compile a loop in it still asks for its rows; nobody else finds any.
 (def (run-once f)
-  (if (not (and (load8 JIT 0) (= (step-word f) 1)))
-    (do (steps-made f ONCE 0) (if (load8 JIT 0) (store4 f 32 (- (load4 f 32) (fn-count f)))))))
+  (if (not (and (keeps-rows) (= (step-word f) 1)))
+    (do (steps-made f ONCE 0) (if (keeps-rows) (store4 f 32 (- (load4 f 32) (fn-count f)))))))
 (closed (run-file (l val)) val
   (let (name (integer-get (loadv ROOTS R-ARG) (int-word 0)) entry (file-parsed name))
     (if (not entry) (fail (str-join (str-text "cannot open ") name))
