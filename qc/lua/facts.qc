@@ -205,7 +205,7 @@
 ;; The set that was made first with what is in TO, the newest one; 0 if there is no room for one more: then all in it get lost.
 (room SETS-MADE (<< 1 19))
 (closed (the-same to)
-  (rec go (i (& (rec go (i 0 sum 0) (if (< i (many-in to)) (go (+ i 1) (+ sum (>> (* (being-at to i) 0x9e3779b97f4a7c15) 32))) sum)) 65535))
+  (rec go (i (& (rec go (i 0 sum 0) (if (< i (many-in to)) (go (+ i 1) (+ sum (>> (* (being-at to i) GOLDEN-MULTIPLIER) 32))) sum)) 65535))
     (let (place (+ SETS-MADE (<< i 3)) s (load8 place 0))
       (if (= s 0) (let (top (+ (load8 SETS-TOP 0) 8 (* 8 (many-in to)))) (if (> top (- SETS-SIZE (* 8 (+ MOST-IN-SET 2)))) 0 (do (store8 place 0 to) (store8 SETS-TOP 0 top) to)))
         (and (= (many-in s) (many-in to)) (all-among s to)) s
@@ -1064,7 +1064,7 @@
   (let (self (load8 (call-at pc) 8) all (gets v 1))
     (if (or (makes-mixed? v)
             (and (some? (gives v)) (let (s (being-in (gives v))) (and (= (many-in s) 2) (some-of s table-being))))) (int pc)
-      (function-differs? pc v) (^ (load8 (call-at pc) 8) (* (load8 (call-at pc) 32) 0x9e3779b97f4a7c15))
+      (function-differs? pc v) (^ (load8 (call-at pc) 8) (* (load8 (call-at pc) 32) GOLDEN-MULTIPLIER))
       (and (one-of self) (some-of self table-being) (some? all) (!= self (being-in all)) (or (not (one-of (being-in all))) (all-among self (being-in all)))) self
       0)))
 (def (past-body? n i) (or (= i (fn-count (fn n))) (and (= i 0) (not (reached? n)))))
@@ -1671,11 +1671,21 @@
                (let (f (being-at s i)) (if (not (one-of f)) (go (+ i 1) 1) (and (is-function f) (u< (>> f 8) (load8 FIRST-LUA 0)) (go (+ i 1) open)))))))))
 ;; Is v a whole number that no register holds as a word yet?
 (def (unwritten? v) (and (formed v) (= (of-form (made-b v)) (of-form int-val)) (not (written-reg v))))
+(def (common-fact what v base)
+  (if (= what F-BOOL) (const (if (range v TRUE FALSE) 1 0) INT)
+    (= what F-FRACTION) (const (or (fraction-now? v) (fraction-now? base)) INT)
+    (= what F-EXACT) (const (exact-float-key? v) INT)
+    (= what F-WORD) (const (+ (range v AT-HAND 0) (range v AT-HAND -1)) INT)
+    (= what F-PART) (part-of v base)
+    (= what F-UNWRITTEN) (const (unwritten? v) INT)
+    -2))
 (closed (heard what v base)
   (if (u< (- what (fn 0)) (* 65536 FN)) (let (n (/ (- what (fn 0)) FN) i (>> (& what (- FN 1)) 3))
     (if (or (load8 PROVING 0) (>= i (inputs n)) (away? n)) v
       (let (p (gets n i)) (if (some? p) (as-known p v) v))))
-  (if (< what -1) (const (aot-blocks what) INT)
+  (let (c (common-fact what v base))
+    (if (!= c -2) c
+    (< what -1) (const (aot-blocks what) INT)
     (= what F-NO-SUB)
       (const (let (ps (seen-what v))
                (and JS (load8 SUB-PROTO-READY 0) (not (load8 PROVING 0))
@@ -1683,15 +1693,10 @@
                     (not (some? (fact-of-both ps HAS-SUB-KEY))))) INT)
     (= what F-SLOT-TYPE) (const ANY-SHAPE INT)
     (= what F-ASKED) (const (aot-blocks B-WEAK) INT)
-    (= what F-BOOL) (const (if (range v TRUE FALSE) 1 0) INT)
-    (= what F-FRACTION) (const (or (fraction-now? v) (fraction-now? base)) INT)
     (= what F-ONE-FORM) (const (and JS (one-form? (seen-what base) (key-in v))) INT)
     (= what F-CLASSED) (const 0 INT)
     (= what F-DENSE) (const (and (or (and (known v) (= (lo v) 0)) (js-length? (key-in v))) (all-dense? (seen-what base))) INT)
-    (= what F-PART) (part-of v base)
     (for-parts? what) (part-heard what v base)
-    (= what F-EXACT) (const (exact-float-key? v) INT)
-    (= what F-WORD) (const (+ (range v AT-HAND 0) (range v AT-HAND -1)) INT)
     (= what F-CALLEE) (const (let (k (lo base)) (if (= k 3) (and (known v) (= (lo v) lib-find)) (= k 2) (most-taken (seen-what v)) (= k 6) (and (not (known v)) (anybodys? (seen-what v))) (> k 7) (is-library? (seen-what v) k) (one-of-few (seen-what v) (if (>= k 4) (- k 2) k)))) INT)
     (= what F-ROUND) (if (load8 PROVING 0) base (const (if (and (known v) (< (lo v) 0)) (aot-blocks (lo v)) (and (known v) (= (load1 (+ ROUNDS (lo v)) 0) PROVED))) INT))
     (= what F-BEHIND)
@@ -1711,7 +1716,6 @@
     (= what F-ENDS-WITH) (const (ends-by (origin (lo v))) INT)
     (= what F-NEAR-END) (const (load8 (load8 NEAR-HERE 0) 16) VAL)
     (= what F-NUMBERED) (const (if (and (known base) (= (lo base) (load8 (load8 NEAR-HERE 0) 16))) (load8 (fact-place (load8 (load8 NEAR-HERE 0) 0) NEAR-VERSION) 16) 0) INT)
-    (= what F-UNWRITTEN) (const (unwritten? v) INT)
     (or (= what F-GIVES) (= what F-SETTLED)) v
     (= what F-ONE) (const (not (many? (seen-what v) (lo v) (hi v))) INT)
   (let (pc (pointer what) op (if (and (> what F-INSIDE) (not (& what 1))) (row-op pc) 0) s (seen-what base))
@@ -1765,7 +1769,7 @@
                 (do (if (and (or (= op lua-index) (= op lua-set-index)) (not (load8 PROVING 0)) (= what (load8 LAST-IDX 0)))
                       (do (store8 LAST-IDX 0 0) (remember (load8 LAST-IDX 8) (load8 LAST-IDX 16) (load8 LAST-IDX 24) res)))
                     res))))
-      v)))))
+      v))))))
 ;; The name with text t, 0: there is none yet
 (closed (name-with t)
   (let (names (loadv ROOTS R-NAMES) n (load8 t 0) size (str-size n) p (frame (>> size 3)))

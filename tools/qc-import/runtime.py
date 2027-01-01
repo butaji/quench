@@ -75,7 +75,10 @@ def link(parser, runtime):
             raise Unsupported('unexpected str-of-cps consumer')
     # Interpose only at the requested call sites. Preserve the original callee
     # for the wrappers, and reject drift rather than losing diagnostics.
-    for caller, old, new in [('stmts-go', 'statement-of', 'list-statement'),
+    for caller, old, new in [('common-new', 'common-run', 'node-common-run'),
+                             ('common-run', 'require-made', 'node-require'),
+                             ('file-read', 'file-failed', 'node-file-failed'),
+                             ('stmts-go', 'statement-of', 'list-statement'),
                              ('js-run-end', 'uncaught', 'import-uncaught'),
                              ('js-run-end', 'report-rejections', 'import-rejections'),
                              ('mod-compile', 'mod-run-fn', 'import-mod-run')]:
@@ -100,7 +103,40 @@ class Program(Lower):
 
     def __init__(self, parser, runtime):
         self.runtime = runtime.keys()
+        # Module builders come from the pinned QC registrations, independent
+        # of the order in which their clients are lowered.
+        self.modules = set()
+        for value in runtime.values():
+            match value:
+                case ['fn', _, ['let', _, ['built-in-by', _, ['quote', _], str(builder)]]]:
+                    self.modules.add(builder)
+        self.inline = set()
         super().__init__(link(parser, runtime))
+
+    def native(self, constructor, args, env):
+        """Bind a Builtin's immutable QC validators and algorithm at lowering.
+        Guest lookup, argument order, throws and invocation remain in the
+        original definitions. Dynamic QC procedures retain normal dispatch.
+        """
+        match self.defs.get(constructor):
+            case ['fn', [name, arity, *xs], ['let', [[field, [str(run), *ys]]], body]] if xs == ys:
+                if not self.mentions('=Builtin', body) or len(args) != 2 + len(xs):
+                    return
+                if any(self.mentions(x, body) for x in xs) or run in [name, arity, *xs]:
+                    return
+                match self.defs.get(run):
+                    case ['fn', ps, ['fn', _, _] as method] if len(ps) == len(xs):
+                        fixed = [self.function(v, env) for v in args[2:]]
+                        if all(fixed):
+                            a, b = self.tmp(), self.tmp()
+                            fn = self.function(method, dict(zip(ps, fixed)))
+                            self.inline.update('x-' + f.name for f in [fn, *fixed] if f.name in self.local)
+                            scope = {name: a, arity: b, field: fn}
+                            return q('let', q(a, self.expr(args[0], env), b, self.expr(args[1], env)),
+                                     self.expr(body, scope))
+
+    def definition(self, how, key, formal, code):
+        return super().definition('def' if key in self.inline else how, key, formal, code)
 
     def guard(self, name, actual):
         # Parser resets are abortive. Runtime resets enclose dynamic calls
@@ -119,6 +155,10 @@ class Program(Lower):
                 return self.stop(x)
         elif x and isinstance(x[0], str):
             h, *a = x
+            if self.active and self.active[-1] in self.modules and h not in env:
+                code = self.native(h, a, env)
+                if code:
+                    return code
             if h == 'shift' and self.mentions(a[0], a[1]):
                 # lang.qc represents suspension as (tag value . continuation).
                 # Only this one-shot protocol can use the native stack adapter.
@@ -146,8 +186,20 @@ class Program(Lower):
                 return q(ADAPTERS[h], *(self.expr(v, env) for v in a))
             if h == '%sys-call' and a[0] == 'SYS-IOCTL':
                 return q('rt-on-linux', 16, self.expr(a[1], env))
+            if h == '%exit' and self.active[-1] in ('exit-with', 'process-exit'):
+                # Only Node owns its CLI status. Other goals must not let
+                # guest code turn incomplete host checks into a passing run.
+                return q('if', q('node-mode?'), q('sys', 231, self.expr(a[0], env)), self.stop(h))
+            if h == '%node-mode':
+                return q('node-mode?')
+            if h in ('os-cwd', 'os-env-list'):
+                return q('if', q('node-mode?'), q('rt-node-' + h[3:]), self.stop(h))
             if h == '%sys-read' and self.active[-1] == 'file-now':
-                return q('rt-module-probe', self.expr(a[0], env))
+                p = self.expr(a[0], env)
+                return q('if', q('node-mode?'), q('rt-node-read', p), q('rt-module-probe', p))
+            if h in ('%sys-read', 'path-there?') and next(k for k in reversed(self.active) if k not in self.local) == 'fs-made':
+                op = 'rt-node-read' if h == '%sys-read' else 'rt-node-exists'
+                return q('if', q('node-mode?'), q(op, self.expr(a[0], env)), self.stop(h))
             if h == '%sys-read' and self.active[-1] == 'mod-new':
                 # Preserve the type paired with the path by upstream key-split.
                 match a:
@@ -183,6 +235,7 @@ def lowered(parser, runtime, constructor=Program):
             p.setup.append(p.expr(['gc-set', slot, ['quote', []]], {}))
         p.use('js-parse-whole')
         p.use('run-import')
+        p.use('run-node')
     except Unsupported as e:
         raise Unsupported(' -> '.join(p.active[-14:] + [str(e)])) from None
     return p

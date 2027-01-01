@@ -27,7 +27,7 @@
 ;; does the end of the first half of an `if` lead on 96, does nobody come here 104; of a `try` the last row that throws + 1 112, where its catches are read 120.
 (def SCOPE 128) (def SCOPES-MOST 65536)
 (room SCOPES (* SCOPE SCOPES-MOST)) (room SCOPES-COUNT 8)
-(def IS-BLOCK 2) (def IS-LOOP 3) (def IS-IF 4) (def IS-ELSE 5) (def IS-TRY 0x1f) (def IS-BODY 0)
+(def IS-LOOP 3) (def IS-IF 4) (def IS-ELSE 5) (def IS-TRY 0x1f) (def IS-BODY 0)
 (def (scope-at depth)
   (let (n (load8 SCOPES-COUNT 0)) (if (u< depth n) (+ SCOPES (* SCOPE (- (- n 1) depth))) (bad "unknown label"))))
 (def (top-scope) (+ SCOPES (* SCOPE (- (load8 SCOPES-COUNT 0) 1))))
@@ -67,9 +67,6 @@
             (say-move (own-place (+ to i) k) (reg-in e))
             (if (= k 2) (say-move (own-place (+ to i) 3) (upper-in e)))
             (go (+ i 1))))))))
-(def (in-place? to types n)
-  (let (from (- (height) n))
-    (rec go (i 0) (or (= i n) (and (= (own-place (+ to i) (half-of (load4 (+ types (* 4 i)) 0))) (reg-in (stack-at (+ from i)))) (go (+ i 1)))))))
 ;; What a label wants, of block C.
 (def (label-types c) (load8 c (if (= (load8 c 0) IS-LOOP) 16 32)))
 (def (label-count c) (load8 c (if (= (load8 c 0) IS-LOOP) 24 40)))
@@ -342,7 +339,6 @@
     (if (dead?) 0
       (= k 0) (let (r (row (load8 MEMORY-ROW 0))) (do (if (= (row-op r) GONE) (let (n (load8 POOL-COUNT 0)) (do (put-const (load8 MEMORY-REG 0) m) (store8 r 0 (load8 (row (- (rows) 1)) 0)) (store8 ROW-COUNT 0 (- (rows) 1))))) (load8 MEMORY-REG 0)))
       (do (put-const (scratch 1) m) (scratch 1)))))
-(room ACCESS-MEMORY 8)
 ;; Alignment, memory and offset of an access of 2^SIZE bytes; takes the address from the stack where it is pushed already, gives the register with the whole one.
 (def (access-read size at)
   (let (a (u32) k (if (& a 64) (u32) 0) align (& a (^ 64 -1)) off (u64) m (vec-got (of-module M-MEMORIES) k "unknown memory") wide (memory-wide? m))

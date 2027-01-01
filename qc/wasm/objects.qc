@@ -94,7 +94,7 @@
 (def (frame-roots regs base at)
   (rec go (i (load4 regs 0) at at) (if i (go (- i 1) (root-range at (+ base (* 8 (load4 (+ regs (* 4 i)) 0))) 1)) at)))
 (closed (roots-listed)
-  (if (not (load8 FOUND-ROOTS 0)) (store8 FOUND-ROOTS 0 (sys 9 0 FOUND-ROOTS-BYTES 3 0x4022 -1 0)))
+  (if (not (load8 FOUND-ROOTS 0)) (store8 FOUND-ROOTS 0 (sys 9 0 FOUND-ROOTS-BYTES 3 MAP-ANON-NORESERVE -1 0)))
   (let (to (load8 FOUND-ROOTS 0)
         lists (rec go (i 0 at to) (if (= i (vec-size ROOT-LISTS)) at (let (l (pointer (vec-get ROOT-LISTS i))) (go (+ i 1) (root-range at (load8 l 0) (load8 l 8)))))))
     (store8 MORE-ROOTS 8 to)
