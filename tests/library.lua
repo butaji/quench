@@ -142,3 +142,26 @@ do
   print(coroutine.resume(co)) print(coroutine.close(co))
   print(xpcall(function() local x <close> = later(function(_, e) print("c", e) error("e2", 0) end) error("e1", 0) end, function(m) print("h", m) return "H" .. m end))
 end
+do
+-- The collector, as far as a program sees it.
+  local made = {}
+  local weak, both, keys = setmetatable({}, {__mode = "v"}), setmetatable({}, {__mode = "kv"}), setmetatable({}, {__mode = "k"})
+  for i = 1, 20 do weak[i] = {} both[{}] = i keys[{}] = i end
+  local held = {} weak.held = held keys[held] = "value"
+  for i = 1, 20 do setmetatable({}, {__gc = function() made[#made + 1] = "dead" end}) end
+  collectgarbage() local after = {} collectgarbage()
+  local n, m, k = 0, 0, 0
+  for _ in pairs(weak) do n = n + 1 end for _ in pairs(both) do m = m + 1 end for _ in pairs(keys) do k = k + 1 end
+  print("weak", n < 5, m < 5, k < 5, weak.held == held, keys[held], made[1])
+  collectgarbage("stop") print(collectgarbage("isrunning")) collectgarbage("restart") print(collectgarbage("isrunning"))
+  print(collectgarbage("incremental"), collectgarbage("generational"), collectgarbage("incremental"))
+-- A handler sees the error where it happens, and its own errors too.
+print(xpcall(function() error("inner") end, function(e) return "handled: " .. tostring(e):gsub("^.-: ", "") end))
+print(select(1, xpcall(error, function() error("again") end)))
+print(pcall(xpcall, function() error({}) end, type))
+-- Metatables of values that are no objects.
+debug.setmetatable(10, {__index = function(a, b) return a + b end, __call = function(a, b) return a * b end, __len = function(a) return -a end})
+print((10)[3], (2)(4), #5) debug.setmetatable(10, nil) print((pcall(function() return (1)[1] end)))
+debug.setmetatable(nil, {__index = function() return "nothing" end}) print((nil).x) debug.setmetatable(nil, nil) print((pcall(function(a) return a.x end)))
+local function two() return 1, 2 end print(#{two(),}, #{two();}, #{two(), 3})
+end

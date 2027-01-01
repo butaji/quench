@@ -27,7 +27,8 @@
       (store8 from T-RECORD (load8 (fn 0) 16)) (store8 from T-TOP (vals)) (store8 from T-RAN 1) (store8 from T-OPEN (loadv ROOTS R-OPEN))
       (store8 THREAD 0 to) (store8 HEAP 32 (load8 to T-BOTTOM)) (store8 ROOTS R-OPEN (loadv to T-OPEN)) (store8 to T-OPEN 0) (store8 (fn 0) 16 (load8 to T-RECORD))
       (throw v))))
-(rare (passed-to to (v val)) val (do (store8 COMING 0 to) (store8 to T-STATE RUNNING) (catch parked v)))
+(rare (passed-to to (v val)) val (do (store8 COMING 0 to) (store8 to T-STATE RUNNING) 
+  (let (h (loadv ROOTS R-HANDLER) n (load8 HANDLING 0) r (catch parked v)) (do (handler-set h n) r))))
 ;; The first time somebody goes on in a new one, he does it in a copy of what `entrance` had on its stack, and never comes back from there.
 (def ENTRANCE 128)
 (closed (at-entrance (x val)) val
@@ -40,13 +41,14 @@
     (rec go (r (catch ends-well l))
       (let (o (loadv b T-OBJECT) back (load8 b T-RESUMER) failed (= (lua-pick r 0) FALSE) open (and failed (!= (loadv ROOTS R-OPEN) 0)))
         (do
+          (handler-set (val 0) 0)
           (store8 COMING 8 failed)
-          (if failed (do (store8 o 24 (val TRUE)) (store8 o 32 (lua-pick r 1))))
+          (if failed (do (store8 o 24 (val TRUE)) (store8 o 32 (caught-error r))))
           ;; After an error it waits for who closes it (`closed-down`), as what is open has to be closed in here.
           (if (and open (load8 b T-ENTRY)) (do (store8 b T-STATE FAILED) (go (passed-to back r)))
-            (let (r (if open (list-2 (val FALSE) (unwound 0 (lua-pick r 1) (val 0))) r))
+            (let (r (if open (list-2 (val FALSE) (unwound 0 (loadv o 32))) r))
               (do (store8 o 16 0) (block-free b) (passed-to back r)))))))))
-(closed (ends-well (l val)) val (do (store8 (load8 THREAD 0) T-ENTRY (load8 (fn 0) 16)) (list-with (list-1 (val TRUE)) (body-of l))))
+(closed (ends-well (l val)) val (do (handler-set (val 0) 0) (store8 (load8 THREAD 0) T-ENTRY (load8 (fn 0) 16)) (list-with (list-1 (val TRUE)) (body-of l))))
 
 (def (need-thread name (v val)) val (if (= (raw-kind v) K-THREAD) v (bad-argument 1 name v "thread")))
 (closed (thread-made name (f val)) val

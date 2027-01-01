@@ -249,12 +249,17 @@
 ;; Makes all that function MAIN leads to. RULES: what the language says of its objects, which lie from AFTER on, and
 ;; START of those that change; 0 for an open program: its rows may name any text, and its
 ;; mix may be given each function that is a value somewhere outside of `own` files and call the three of each form.
+;; Mix runs the functions that define a form of values (`applied` in mix/mix.qc): three for each, side by side. So their rows stay.
+(def (each-form f)
+  (let (off (load8 (fn 0) 32))
+    (if off (rec go (p (+ (table) off)) (let (g (load8 p 0)) (if g (do (call f g) (call f (+ g 1)) (call f (+ g 2)) (go (+ p 8)))))))))
 (closed (demand main make gap after start rules)
   (store8 MAKE 0 make)
   (store8 RULES 0 rules)
   (if rules (do (items-in (behind-table) gap text-bytes) (items-in after (take 0) object-bytes)))
   (rec go (run RUNS from main)
     (do (seen-at run 0) (visit-now from)
+        (if (and (not rules) (opens?)) (each-form visit-open))
         (seen-at run 8) (visit-seldom)
         (seen-at run 16) (visit-apart)
         (seen-at run 24)

@@ -328,10 +328,10 @@
   (let (k (plain-constant (int name)) at (+ (load8 w 8) 8) l (loadv at 0))
     (if (< (place-of l name) 0) (let (r (layout-with l name)) (if r (store8 at 0 r))))
     k))
-;; The next of the list: the last one may be several.
+;; The next of the list: the last one may be several, also if a separator stands behind it.
 (closed (field-placed w n)
   (let (t (load8 w 0))
-    (if (and (several) (comes? '}')) (let (l (all-results) k (constant (reg) (int-word n))) (do (emit lua-append l t k) n))
+    (if (and (several) (or (comes? '}') (and (or (comes? ',') (comes? ';')) (comes-next? '}')))) (let (l (all-results) k (constant (reg) (int-word n))) (do (emit lua-append l t k) n))
       (let (v (single -1) k (constant (reg) (int-word n))) (do (emit lua-field v t k) (+ n 1))))))
 ;; A local holds the table that its first value makes, and self of `function x:f` stands for those that x makes. The names that the text gives them are
 ;; counted in front, so a table gets room for them where it is made. That is only an expectation: any table can get more.
@@ -354,11 +354,11 @@
 (def (named-local (name val) a) (let (i (find name)) (if (and (>= i (g F-LOCALS)) (= (load2 (local i) 12) a)) i -1)))
 ;; A name may stand up to GAP places further on, where other tables have it. A table with methods is made once, so it gets room for that.
 (def (named-by (name val) kind a b spare) (if (and (= kind X-INDEX) (< b 0)) (name-given (named-local name a) (val (- 0 b)) spare) 0))
-;; Does SIGN stand behind the name that is here?
-(def (named? sign)
-  (and (comes? '<name>')
-    (let (p (g POS) line (g LINE) is (and (= (blank) sign) (!= (peek 1) '=')))
-      (s POS p) (s LINE line) is)))
+;; Does SIGN stand behind what is here?
+(def (comes-next? sign)
+  (let (p (g POS) line (g LINE) is (and (= (blank) sign) (or (!= sign '=') (!= (peek 1) '='))))
+    (s POS p) (s LINE line) is))
+(def (named? sign) (and (comes? '<name>') (comes-next? sign)))
 (def (set t k v) (emit lua-set-index v t k))
 
 ;; NAMES

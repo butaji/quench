@@ -5,3 +5,4 @@
 (use "qx/macho.qc")
 (def TARGET-NAME "mac-arm64")
 (use "qx/build.qc")
+(use "qx/command.qc")

@@ -48,13 +48,23 @@
 (def R-NAMES (+ R-LUA 144))
 ;; JavaScript's patterns: how they and their answers are laid out, and the programs of patterns that never move.
 (def R-RE-LAYOUT (+ R-METHODS 8)) (def R-RE-ARR-LAYOUT (+ R-METHODS 16)) (def R-OWN-PATTERNS (+ R-METHODS 24))
-(def (fixed-roots) (+ R-METHODS (if JS 32 8)))
+(def R-BASIC (+ R-METHODS 8))       ; in Lua, the metatables of values that are no objects (`basic-kind`)
+(def (fixed-roots) (+ R-METHODS (if JS 32 16)))   ; those in between: rt/weak.qc
 
 (def (number? (v val)) (or (int? v) (float? v) (boxed? v)))
 (def (as-float (v val)) num (if JS (if (float? v) (num-of v) (int? v) (float (int-of v)) (js-float v)) (num-of v)))
 (def (to-num (v val)) num (if (float? v) (num-of v) (float (int-of v))))
 
-(rare (fail (what val)) val (val (throw (list-2 (val FALSE) what))))
+;; AN ERROR goes to the handler first, while all that led to it still stands, and so do the handler's own errors, until it makes none. What it gives is thrown.
+(room HANDLING 8)              ; how many of its calls are going on
+(def MOST-HANDLED 10)
+(def IN-HANDLER "error in error handling")
+(room HANDLES 8)               ; the number of `handled` while there is a handler
+(closed (handled (what val)) val
+  (let (h (loadv ROOTS R-HANDLER) n (load8 HANDLING 0))
+    (if (> n MOST-HANDLED) (str-text IN-HANDLER) (do (store8 HANDLING 0 (+ n 1)) (lua-first (lua-call-1 h what))))))
+(rare (thrown (what val)) val (val (throw (list-2 (val FALSE) what))))
+(rare (fail (what val)) val (thrown (let (h (load8 HANDLES 0)) (if h (val (call h what)) what))))
 (rare (fails text) val (fail (str-text text)))
 (rare (says text (a val) more) val (fail (str-join (str-text text) (str-join a (str-text more)))))
 (def (type-text (v val)) (if (= v 0) "nil" (= (tag-of v) T-BOOL) "boolean" (number? v) "number" (case (kind-of v) K-STR "string" K-TABLE (if (= (meta-of v) (loadv ROOTS R-FILES)) "userdata" "table") K-THREAD "thread" "function")))
@@ -292,7 +302,11 @@
       (if (= m 0) (no-function f)
         (list-args m (list-with (list-1 f) l))))))
 
-(def (meta (v val)) val (if (and (not JS) (number? v)) (val 0) JS (if (or (= v 0) (table? v)) (val 0) (loadv ROOTS R-STRINGS)) (= (kind-of v) K-TABLE) (meta-in v) (= (kind-of v) K-STR) (loadv ROOTS R-STRINGS) (val 0)))
+;; Only `debug.setmetatable` gives these values metatables, one for each kind.
+(def (basic-kind (v val)) (if (= v 0) 1 (= (tag-of v) T-BOOL) 2 (number? v) 3 (lua-function? v) 4 5))
+(rare (meta-of-basic (v val)) val (let (all (loadv ROOTS R-BASIC)) (if (= all 0) all (raw-get all (int-word (basic-kind v))))))
+(def (basic-meta (v val)) val (if (block-on B-BASIC) (meta-of-basic v) (val 0)))
+(def (meta (v val)) val (if (and (not JS) (number? v)) (basic-meta v) JS (if (or (= v 0) (table? v)) (val 0) (loadv ROOTS R-STRINGS)) (= (kind-of v) K-TABLE) (meta-in v) (= (kind-of v) K-STR) (loadv ROOTS R-STRINGS) (basic-meta v)))
 ;; QC texts are padded to a whole word. Probe before allocating, just as for source names.
 (closed (name-of t) val (let (p (+ t 8) n (load8 t 0)) (identifier p n 1 (+ p (align8 n)))))
 ;; To look under that name any string will do. Facts may know already which one the program has.
@@ -301,7 +315,7 @@
 (rare (add-name (x val)) val
   (let (x (lasting x) l (loadv ROOTS R-NAMES) n (keys-count l)
         l (if (= n (block-room (keys-of l))) (layout-copy l n (* 2 n) 1) l))
-    (store8 ROOTS R-NAMES l) (key-put l n x) (store4 l 8 (+ n 1)) x))
+    (store8 ROOTS R-NAMES l) (key-put l n x) (store4 l 8 (+ n 1)) (if (not JS) (collector-named x)) x))
 (def (meta-method (v val) t) val (let (m (if JS (val 0) (meta v))) (if (= m 0) m (under m (name-like t)))))   ; JavaScript has no such methods
 (def (method-named (v val) (k val)) val (let (m (if JS (val 0) (meta v))) (if (= m 0) m (under m k))))
 (def (either-method (a val) (b val) t) val (let (m (meta-method a t)) (if (= m 0) (meta-method b t) m)))
@@ -472,7 +486,7 @@
 ;; What is no table: nil fails at once, so what comes behind knows that t was none.
 ;; Facts may know that it is a text or a function, and what it has under k.
 (closed (beyond-index (t val) (k val)) val
-  (if (= t 0) (no-index t)
+  (if (and (= t 0) (or JS (not (block-on B-BASIC)))) (no-index t)
     (let (one (facts-say F-STR-METHOD k t)) (if (!= one -1) (val one) (index-other t k)))))
 (rare (index-other (t val) (k val)) val
   (if (and JS (lua-function? t)) (lua-index (js-home t) k)
@@ -614,17 +628,41 @@
 (closed (closed-one (err val)) val
   (let (top (loadv ROOTS R-OPEN) v (loadv top 16))
     (do (store8 ROOTS R-OPEN (loadv top 24)) (if (lua-truth v) (lua-call-2 (meta-method v "__close") v err)) TRUE)))
-;; What handler H makes of an error, and of its own errors, until it makes none. None at all: 0. It has no second chance where the stack ends.
-(def MOST-HANDLED 200)
-(closed (replied (l val)) val (list-2 (val TRUE) (lua-first (lua-call-1 (list-at l 0) (list-at l 1)))))
-(closed (handled (h val) (err val)) val
-  (if (= h 0) err
-    (rec go (err err n 0)
-      (let (r (catch replied (list-2 h err)))
-        (if (!= (list-at r 0) FALSE) (list-at r 1)
-          (or (= r (loadv ROOTS R-OVERFLOW)) (= n MOST-HANDLED)) (str-text "error in error handling")
-          (go (list-at r 1) (+ n 1)))))))
+;; FINALIZERS are called where a program is about to make something, and never in the middle of what the library or the collector does: what is made then has
+;; seen no foreign code, so all that is known of it stays.
+(def (finalizers-first) (if (may-finalize?) (if (load8 DUE 0) (due-called))))
+(def (may-finalize?) (if JS 0 (block-on B-WEAK) (facts-say F-ASKED (val 1) (val 1)) 0))
+(rare (due-called) (finalized))
+;; A program that waits for the collector does make V, even if nobody looks at it.
+(def (then-made (v val)) val (do (if (may-finalize?) (store8 DUE 16 (int v))) v))
+(closed (finalized)
+  (if (and (load8 DUE 0) (not (load8 DUE 8)))
+    (do (store8 DUE 8 1)
+        (rec go ()
+          (let (due (gc-word A-DUE) n (count-of due))
+            (if n
+              (let (v (at (list-of due) n) h (do (at-set (list-of due) n (val 0)) (store4 (list-of due) 8 (- n 1)) (meta-method v "__gc")))
+                (do (if (lua-function? h)
+                      (let (r (guarded (val 0) (list-2 h v)))
+                        (if (= (lua-pick r 0) FALSE) (warned (str-join (str-text "error in __gc (") (str-join (shown (lua-pick r 1)) (str-text ")")))))))
+                    (go))))))
+        (store8 DUE 0 0) (store8 DUE 8 0))))
+;; The program ends: all that has one is due.
+(closed (all-finalized)
+  (if (and (asks-collector?) (!= (gc-word A-KEPT) 0))
+    (let (kept (gc-word A-KEPT) n (count-of kept))
+      (do (gc-word! A-KEPT (val 0))
+          (rec go (i 1) (if (<= i n) (do (list-push (gc-word A-DUE) (at (list-of kept) i)) (go (+ i 1)))))
+          (store8 DUE 0 1) (finalized)))))
 ;; An error while closing takes the place of the one before.
-(closed (unwound depth (err val) (h val)) val
+(closed (unwound depth (err val)) val
   (if (or (not (block-on B-CLOSE)) (<= (open-depth) depth)) err
-    (let (r (catch closed-one err)) (unwound depth (if (= r TRUE) err (handled h (lua-pick r 1))) h))))
+    (let (r (catch closed-one err)) (unwound depth (if (= r TRUE) err (caught-error r))))))
+;; The error in R. Where the stack ended there was no room for the handler, so it comes only now; where that happened in the handler, it has no second chance.
+(closed (caught-error (r val)) val
+  (let (inside (load8 HANDLING 0))
+    (do (store8 HANDLING 0 0)
+        (if (or (!= r (loadv ROOTS R-OVERFLOW)) (= (loadv ROOTS R-HANDLER) 0)) (lua-pick r 1)
+          inside (str-text IN-HANDLER)
+          (caught-error (catch fail (lua-pick r 1)))))))
+(def (handler-set (h val) n) (do (store8 ROOTS R-HANDLER h) (store8 HANDLES 0 (if (= h 0) 0 handled)) (store8 HANDLING 0 n)))

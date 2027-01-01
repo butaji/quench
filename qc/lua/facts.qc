@@ -23,7 +23,8 @@
 (room GIVEN-UP 8)         ; the program can ask for any name, since it goes through a table or loads texts
 (room NEEDED-BLOCKS 8)
 (def (need-block key) (store8 NEEDED-BLOCKS 0 (| (load8 NEEDED-BLOCKS 0) (- 0 key))))
-(def (any-name? f) (case f (lib-next lib-pairs lib-load lib-loadfile lib-dofile lib-require lib-from-preload lib-from-file) (store8 GIVEN-UP 0 1) 0))
+(def (any-name? f) (case f (lib-next lib-pairs lib-load lib-loadfile lib-dofile lib-require lib-from-preload lib-from-file) (store8 GIVEN-UP 0 1)
+    lib-set-any-metatable (do (store8 GIVEN-UP 0 1) (join! (fact-place OPEN METHODS) 0 0 NIL)) 0))
 (def (fact-at i) (+ KNOWN (* 56 i)))
 (rare (fact-of-both a b) (asked (fact-place a b)))
 (closed (asked p)
@@ -1414,12 +1415,12 @@
 (def LOOKS 0) (def KEEPS 1) (def HANDS 2) (def ACTS 32) (def SHOWS 64)
 (closed (what-done f)
   (case f
-    (lib-next lib-pairs lib-ipairs lib-next-element lib-rawget lib-unpack lib-getmetatable) HANDS
+    (lib-next lib-pairs lib-ipairs lib-next-element lib-rawget lib-unpack lib-getmetatable lib-own-metatable) HANDS
     (lib-select lib-error lib-traceback) KEEPS
     (lib-pcall lib-xpcall lib-gsub lib-concat lib-create lib-resume lib-yield lib-wrap lib-wrapped lib-close) (+ KEEPS ACTS)
     (lib-insert lib-remove lib-sort lib-move) (+ HANDS 4 ACTS)
     (lib-pack lib-date lib-getinfo) (+ KEEPS 8)
-    (0 lib-rawset lib-time lib-load lib-loadfile lib-dofile lib-require lib-from-preload lib-from-file) (+ HANDS 8 ACTS)
+    (0 lib-rawset lib-time lib-load lib-loadfile lib-dofile lib-require lib-from-preload lib-from-file lib-set-any-metatable) (+ HANDS 8 ACTS)
     (lib-open lib-tmpfile lib-popen lib-io-input lib-io-output lib-io-read lib-io-write lib-io-lines lib-next-line lib-file-read lib-file-write lib-file-lines lib-file-close lib-file-shut lib-file-flush lib-file-seek) (+ KEEPS 16 ACTS)
     (if JS (case f js-protect (+ KEEPS ACTS) (js-call js-apply) (+ HANDS 8 ACTS) js-object (+ HANDS 8) (js-new-regexp js-pattern js-re-exec js-re-test js-str-match js-str-replace js-str-search) (+ KEEPS HANDS 8 ACTS) (js-new-array js-push js-pop js-shift js-sort) (+ HANDS 4 ACTS)
              ;; What these get is read from lists that the run follows, and so is what was in them.
@@ -1450,7 +1451,7 @@
     (if (& what SHOWS) (rec go (k 1) (if (<= k (if (< n 0) 1 n)) (do (shown-through (lib-gets t i k self)) (go (+ k 1))))))
     (if (& what 2) (rec go (k 1) (if (<= k (if (< n 0) 1 n)) (do (handed-out (lib-gets t i k self)) (go (+ k 1)))))
       (or (& what 1) (not (methods-known?))) (lib-gets-away t i n self))
-    (if (= f lib-getmetatable) (handed-out (table-id (loadv ROOTS R-STRINGS))))
+    (if (or (= f lib-getmetatable) (= f lib-own-metatable)) (handed-out (table-id (loadv ROOTS R-STRINGS))))
     (if (& what 4) (do (join-any! (fact-place UNSEEN ELEMENT)) (rec go (k 1) (if (<= k n) (do (each-of (lib-gets t i k self) mixed-up 0) (go (+ k 1)))))))
     (if (& what 8) (join-any! (fact-place UNSEEN ANY-KEY)))
     (if (& what 16) (do (handed-out (table-id (loadv ROOTS R-FILES))) (join-any! (fact-place UNSEEN ANY-KEY))))))
@@ -1521,7 +1522,9 @@
   (if (and JS (> n 0) (case f (js-protect js-call js-apply) 1 0) (blocks? (seen-what (argument t i 1))))
       (if (= f js-protect) (block-run p t i n) (lib-sends p (argument t i 1) t i n (if (= f js-call) 1 2) all)) (do
   (if (= f lib-setmetatable)
-        (linked p (argument t i 1) (argument t i 2))
+        (do (linked p (argument t i 1) (argument t i 2))
+            ;; The collector writes to weak tables, and calls finalizers with objects.
+            (if (asks-collector?) (do (need-block B-WEAK) (done-with 0 t i n 0))))
     (and (= f lib-assert) (or (< n 0) (and n (not all))))
       (if (or (> n 0) all) (join-value! p (argument t i 1)) (join-items! p (seen-what (argument t i 1)) 0))
     (and JS (> n 0) (case f (js-push js-pop js-cut) 1 js-new-array (table-being (seen-what (argument t i 1))) 0)) (js-list-used p t i n f)
@@ -1552,6 +1555,7 @@
       (let (p (gets n i)) (if (some? p) (as-known p v) v))))
   (if (< what -1) (const (aot-blocks what) INT)
     (= what F-SLOT-TYPE) (const ANY-SHAPE INT)
+    (= what F-ASKED) (const (aot-blocks B-WEAK) INT)
     (= what F-BOOL) (const (if (range v TRUE FALSE) 1 0) INT)
     (= what F-FRACTION) (const (or (fraction-now? v) (fraction-now? base)) INT)
     (= what F-ONE-FORM) (const (and JS (one-form? (seen-what base) (key-in v))) INT)

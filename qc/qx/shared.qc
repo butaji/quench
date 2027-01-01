@@ -175,9 +175,7 @@
           (rec go (n FIRST-OWN) (if (< n (made)) (let (f (fn n) r (if opens (reached-block n) 0)) (do (if (and opens (= (load4 f 44) 2)) 0 (and r (asks-form? f)) (ship f) (let (cw (if (and wf r) (call wf f) 0)) (do (gone-rows f) (if (= (& cw 5) 1) (store8 f 8 (| cw (<< 1 63))))))) (go (+ n 1)))))))
         (if opens
           (do (rec go (l (load8 LAST-GIVEN 0)) (if l (do (gives-between (fn (load8 l 8)) (load8 l 16) (load8 l 24)) (go (load8 l 0)))))
-              (let (off (load8 (fn 0) 32))
-                (if off (rec go (p (+ (table) off))
-                          (let (g (load8 p 0)) (if g (do (keep-rec g) (keep-rec (+ g 1)) (keep-rec (+ g 2)) (go (+ p 8))))))))
+              (each-form keep-rec)
               (blocks-kept)))
         (image name rooms main gap after (take 0) (take 0))))))
 (rare (own-clear n) (let (p (own n)) (do (clear-bytes p n) p)))

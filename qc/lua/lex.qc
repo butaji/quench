@@ -42,9 +42,9 @@
 (rare (syntax-near (what val) from to)
   (let (x (at-line (g LINE) (str-join what (str-text " near ")))
         near (if (and (= from to) (= to (g END))) (str-text "<eof>") (str-join (str-text "'") (str-join (shown-near from (- to from)) (str-text "'")))))
-    (int (fail (str-join x near)))))
+    (int (thrown (str-join x near)))))
 ;; an error without a token, as lua's semantic errors
-(rare (semantic (what val)) (int (fail (at-line (g LINE) what))))
+(rare (semantic (what val)) (int (thrown (at-line (g LINE) what))))
 
 (def (eol? c) (or (= c 10) (= c 13)))
 (def (eol-step a b) (if (and (eol? b) (!= a b)) 2 1))

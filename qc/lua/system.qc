@@ -84,7 +84,8 @@
     (if (and (= (byte-or-0 s 0) '*') (= (byte-or-0 s 1) 't')) (let (t (new-table)) (do (date-in t d) t))
       (text-done (dated-all (text-buffer) d t s)))))
 
-;; FILES. A file is a table with a metatable of its own, by which `type` calls it userdata: 1 its number, -1 when it is closed, 2 what was read ahead, 3 how much of that is used.
+;; FILES. A file is a table with a metatable of its own, by which `type` calls it userdata: 1 its number, -1 when it is closed, 2 what was read ahead, 3 how much of that is used,
+;; 4 why reading went wrong.
 (def READ-AHEAD (<< 1 16))
 (def (file? (v val)) (and (table? v) (= (meta-of v) (loadv ROOTS R-FILES))))
 (def (file-of n) val (let (t (new-table)) (do (raw-set t (int-word 1) (int-word n)) (raw-set t (int-word 2) (str-text "")) (raw-set t (int-word 3) (int-word 0)) (meta-set t (loadv ROOTS R-FILES)) t)))
@@ -96,7 +97,7 @@
 ;; Reads more behind what is left. Gives 1 if there was any.
 (closed (read-on (t val))
   (let (room (map-room READ-AHEAD) n (do (only-at-run) (sys 0 (number-in-file t) room READ-AHEAD)) more (if (> n 0) (str-of room n) (val 0)) s (file-word t 2) at (int-of (file-word t 3)))
-    (do (sys 11 room READ-AHEAD)
+    (do (sys 11 room READ-AHEAD) (if (< n 0) (file-set t 4 (int-word n)))
         (if (= more 0) 0 (do (file-set t 2 (str-join (if (= at (str-len s)) (str-text "") (str-part s at (- (str-len s) at))) more)) (file-set t 3 (int-word 0)) 1)))))
 (def (taken (t val) n skip) val (let (at (int-of (file-word t 3)) s (str-part (file-word t 2) at n)) (do (file-set t 3 (int-word (+ at n skip))) s)))
 (closed (read-line (t val) keep) val
@@ -112,18 +113,27 @@
     (read-on t) (read-many t n)
     (chars-left t) (taken t (chars-left t) 0)
     (val 0)))
-(def (next-char (t val)) (if (or (chars-left t) (read-on t)) (str-byte (file-word t 2) (int-of (file-word t 3))) -1))
+(closed (char-ahead (t val) i) (if (< i (chars-left t)) (str-byte (file-word t 2) (+ (int-of (file-word t 3)) i)) (read-on t) (char-ahead t i) -1))
+;; The longest text that may begin a number is taken, even if it turns out to be none; of one that is too long as much as may be.
+(def LONGEST-NUMBER 200)
+(closed (digits-ahead (t val) i hex) (let (c (char-ahead t i)) (if (and (<= i LONGEST-NUMBER) (if hex (and (!= c -1) (>= (hex-digit c) 0)) (digit? c))) (digits-ahead t (+ i 1) hex) i)))
+(def (sign-ahead (t val) i) (case (char-ahead t i) ('+' '-') 1 0))
 (closed (number-read (t val)) val
   (do
-    (rec go () (if (white (next-char t)) (do (taken t 1 0) (go))))
-    (rec go (out (text-buffer))
-      (let (c (next-char t)) (if (and (or (>= (hex-digit c) 0) (case (| c 32) ('+' '-' '.' 'x' 'p') 1 0)) (!= c -1) (< (str-len out) 200)) (go (append-all out (taken t 1 0)) ) (as-number (text-done out)))))))
+    (rec go () (if (white (char-ahead t 0)) (do (taken t 1 0) (go))))
+    (let (i (sign-ahead t 0) hex (and (= (char-ahead t i) '0') (= (| (char-ahead t (+ i 1)) 32) 'x')) from (+ i (<< hex 1))
+          point (digits-ahead t from hex) dot (= (char-ahead t point) '.') end (if dot (digits-ahead t (+ point 1) hex) point)
+          end (if (and (> (- end from dot) 0) (= (| (char-ahead t end) 32) (if hex 'p' 'e'))) (digits-ahead t (+ end 1 (sign-ahead t (+ end 1))) 0) end)
+          s (taken t (min end LONGEST-NUMBER) 0))
+      (if (> end LONGEST-NUMBER) (val 0) (as-number s)))))
 (closed (read-one (t val) (how val) i) val
   (if (number? how) (read-many t (as-int how))
     (let (s (need-text i "read" how) c (byte-or-0 s (= (byte-or-0 s 0) '*')))
       (case c 'l' (read-line t 0) 'L' (read-line t 1) 'a' (read-all t) 'n' (number-read t) (wrong-argument i "read" (str-text "invalid format"))))))
 ;; what the formats behind the first SKIP values of l ask for, up to the first that finds nothing
-(closed (read-as (t val) (l val) skip) val
+(def (read-as (t val) (l val) skip) val
+  (let (r (read-each t l skip) why (file-word t 4)) (if (= why 0) r (do (file-set t 4 (val 0)) (went-wrong (int-of why) (val 0))))))
+(closed (read-each (t val) (l val) skip) val
   (let (n (- (list-count l) skip))
     (if (<= n 0) (read-line t 0)
       (let (out (list-room n)) (rec go (i 0) (if (= i n) out (let (v (read-one t (list-at l (+ i skip)) (+ i skip 1))) (do (list-add out v) (if (= v 0) out (go (+ i 1)))))))))))
@@ -133,13 +143,18 @@
   (let (fd (do (only-at-run) (number-in-file t)))
     (rec go (i from) (if (< i (list-count l)) (let (r (write-all fd (need-text (+ i 1) "write" (list-at l i)))) (if (< r 0) (went-wrong r (val 0)) (go (+ i 1)))) t))))
 (def (standard n) val (loadv ROOTS (+ R-FILES 8 (<< n 3))))      ; 0: what io.read reads, 1: what io.write writes
+(def (standard-open n) val (let (t (standard n)) (if (= (file-word t 1) (int-word -1)) (fails (if n "default output file is closed" "default input file is closed")) t)))
 (def (standard-set n (t val)) (do (store8 ROOTS (+ R-FILES 8 (<< n 3)) t) 0))
 (apart (lib-file-read (f val) (l val)) val (read-as (need-file "read" (lua-pick l 0)) l 1))
-(apart (lib-io-read (f val) (l val)) val (read-as (need-file "read" (standard 0)) l 0))
+(apart (lib-io-read (f val) (l val)) val (read-as (standard-open 0) l 0))
 (apart (lib-file-write (f val) (l val)) val (write-as (need-file "write" (lua-pick l 0)) l 1))
-(apart (lib-io-write (f val) (l val)) val (write-as (need-file "write" (standard 1)) l 0))
-(closed (file-closed (t val)) val (let (n (number-in-file t)) (do (only-at-run) (file-set t 1 (int-word -1)) (as-done (sys 3 n) (val 0)))))
-(apart (lib-file-close (f val) (a val)) val (file-closed (need-file "close" (if (= a 0) (standard 1) a))))
+(apart (lib-io-write (f val) (l val)) val (write-as (standard-open 1) l 0))
+(closed (file-closed (t val)) val
+  (let (n (number-in-file t))
+    (if (u< n 3) (list-2 (val 0) (str-text "cannot close standard file"))
+      (do (only-at-run) (file-set t 1 (int-word -1)) (as-done (sys 3 n) (val 0))))))
+(apart (lib-file-close (f val) (a val)) val (file-closed (need-file "close" a)))
+(apart (lib-io-close (f val) (a val)) val (file-closed (need-file "close" (if (= a 0) (standard 1) a))))
 (apart (lib-file-shut (f val) (t val)) val (if (= (file-word t 1) (int-word -1)) (val 0) (file-closed t)))
 (apart (lib-file-flush (f val) (a val)) val (if (= a 0) (standard 1) a))
 (apart (lib-file-seek (f val) (a val) (b val) (c val)) val
@@ -163,13 +178,14 @@
   (let (s (str-join (str-text "/tmp/lua_") (hex-text (& (do (only-at-run) (if (= (load8 CHANCE 8) 0) (seeded-now)) (chance)) 0xffffffff) 0 8)) p (path-of s)) (do (sys 3 (sys OPEN-AS (+ (int p) BYTES) (+ 1 OPEN-NEW) 0x180)) s)))
 (apart (lib-tmpfile (f val)) val (let (s (lib-tmpname (val 0)) t (open-or-fail s "w+")) (do (lib-os-remove (val 0) s) t)))
 ;; The function that `lines` gives has behind its number: the file, the formats and whether it closes the file at the end.
-(def (lines-of (f val) (t val) (l val) shuts) val (let (g (make-closure (number-of (loadv f 16)) 0 3)) (do (store8 g 16 t) (store8 g 24 (val (address l))) (store8 g 32 (int-word shuts)) g)))
+(def (lines-of (f val) (t val) (l val) shuts) val (if (> (count-in l) MOST-FORMATS) (wrong-argument (+ MOST-FORMATS 2) "lines" (str-text "too many arguments")) (let (g (make-closure (number-of (loadv f 16)) 0 3)) (do (store8 g 16 t) (store8 g 24 (val (address l))) (store8 g 32 (int-word shuts)) g))))
 (apart (lib-next-line (f val)) val
   (let (t (loadv f 16) t (if (= (file-word t 1) (int-word -1)) (fails "file is already closed") t) r (read-as t (val (| (int (loadv f 24)) (<< T-MANY TAG))) 0))
-    (do (if (and (= (lua-first r) 0) (= (loadv f 32) (int-word 1))) (file-closed t)) r)))
+    (if (= (lua-first r) 0) (do (if (> (count-in r) 1) (fail (lua-pick r 1))) (if (= (loadv f 32) (int-word 1)) (file-closed t)) r) r)))
+(def MOST-FORMATS 250)
 (apart (lib-file-lines (f val) (l val)) val (lines-of f (need-file "lines" (lua-pick l 0)) (lua-rest l 1) 0))
 (apart (lib-io-lines (f val) (l val)) val
-  (let (a (lua-pick l 0) rest (lua-rest l 1)) (if (= a 0) (lines-of f (standard 0) rest 0) (let (t (open-or-fail (need-text 1 "lines" a) "r")) (list-with (list-3 (lines-of f t rest 1) (val 0) (val 0)) t)))))
+  (let (a (lua-pick l 0) rest (lua-rest l 1)) (if (= a 0) (lines-of f (need-file "lines" (standard 0)) rest 0) (let (t (open-or-fail (need-text 1 "lines" a) "r")) (list-with (list-3 (lines-of f t rest 1) (val 0) (val 0)) t)))))
 (apart (lib-file-text (f val) (t val)) val (if (= (file-word t 1) (int-word -1)) (str-text "file (closed)") (str-join (str-text "file (") (str-join (place-text t) (str-text ")")))))
 
 ;; UTF-8

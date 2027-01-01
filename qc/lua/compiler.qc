@@ -274,6 +274,7 @@
       (if (= (lo base) 0) (runs-one v (pointer (load8 OSR-FRAME 0)))
         (let (n (load2 (+ OSR-NOW OSR-HELD (* 2 (lo base))) 0)) (if n (do (narrow v 1 BELOW-TAG) (being! v (| K-FN (<< n 8)))) -1)))
     (= what F-ROUND) (const 0 INT)
+    (= what F-ASKED) (const (asks-collector?) INT)
     (= what F-HAS-INDEX) (const 2 INT)
     (= what F-SHARED) (const 1 INT)
     (= what F-PLAIN) (const (known-num? v) INT)

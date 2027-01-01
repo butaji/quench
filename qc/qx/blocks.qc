@@ -119,6 +119,8 @@
 (def B-BOOL-LIST -2048) ; byte-packed boolean list
 (def B-WITHIN -4096) ; embedded list after a single field or metatable
 (def B-SAVED-LIST -8192) ; a closure holds a tagged list from partial evaluation
+(def B-BASIC -65536) ; numbers, nil, functions and the like may have metatables
+(def B-WEAK -131072) ; the program asks something of the collector (rt/weak.qc)
 (def CHOSEN (+ B-COMPACT B-LISTED))
 (def (selected? blocks key) (!= (& blocks (- 0 key)) 0))
-(def (default-blocks key) (or (= key B-SAVED-LIST) (= key B-NUMBERS) (= key B-THREADS) (= key B-CLOSE)))
+(def (default-blocks key) (or (= key B-SAVED-LIST) (= key B-NUMBERS) (= key B-THREADS) (= key B-CLOSE) (= key B-BASIC) (= key B-WEAK)))

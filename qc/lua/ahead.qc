@@ -294,7 +294,7 @@
     (copy8 kept ROOTS (>> roots 3)) (copy8 (+ kept roots) base (>> size 3))
     (store8 HEAP 8 (+ free MOST-AHEAD))
     (peekers-get (code-of waits-for-run) n)
-    (if (< (fn-count f) 65536)
+    (if (and (< (fn-count f) 65536) (not (asks-collector?)))   ; what is made ahead never dies
           (rec go (opened 0)
             (store8 ROW-VALUE 0 (row-room (<< (fn-count f) 3)))
             (clear-wide ROW-DONE (fn-count f)) (clear-bytes REG-KNOWN (state-bytes)) (clear-bytes at (* 8 (fn-registers f)))

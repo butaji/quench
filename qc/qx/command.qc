@@ -1,0 +1,18 @@
+;; What qx is asked for on its command line.
+;; Keep one AOT implementation for both command lines.
+(closed (main args)
+  (let (sp (cost-args args) argc (load8 sp 0) a1 (text (load8 sp 16)))
+    (if (and (>= argc 5) (or (text-eq a1 "--target") (text-eq a1 "-t")))
+      (let (tid (target-id (text (load8 sp 24))))
+        (if (load8 COST-FD 0) (wrong "measure the native compiler directly\n"))
+        (if (= tid 0) (wrong "unknown target (use mac-arm64, linux-x86-64, linux-arm64, or mac-x86-64)"))
+        (build-for (text (load8 sp 8)) tid (let (name (text (load8 sp 32))) (if (text-eq name "quench") (target-quench tid) (text-eq name "qx") (target-driver tid) name)) (load8 sp 40)))
+      (let (n (load8 a1 0))
+        (if (not (and (> n 3) (command? (+ a1 n 5) ".qc")))
+          (let (bin (path-beside (text (load8 sp 8)) "quench\0") args (fresh 40))
+            (if (load8 COST-FD 0) (wrong "measure quench aot directly\n"))
+            (store8 args 0 bin) (store8 args 8 (+ "aot\0" 8))
+            (store8 args 16 (load8 sp 16)) (store8 args 24 (load8 sp 24)) (store8 args 32 0)
+            (sys 59 bin args (+ args 32))
+            (wrong "cannot start quench beside qx"))
+          (build a1 (load8 sp 24) (= argc 3)))))))
