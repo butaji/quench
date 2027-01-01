@@ -998,11 +998,16 @@
 (room GENERAL 8)
 ;; Loops within loops multiply the rounds, and a better version of each doubles them: after so many rows no loop becomes two any more.
 (room ROWS-DONE 8)
-;; UNHURRIED: nobody waits for this code. A program that does pays for each row that is walked: about 1 us.
-(given UNHURRIED 8)
+;; MIX-BUDGET: numeric specialization budgets (0 = live defaults): standing rows, round rows, inline rows.
+(given MIX-BUDGET 24)
+(def (standing-limit) (let (v (load8 MIX-BUDGET 0)) (if v v MOST-STANDING)))
+(def (round-limit) (let (v (load8 MIX-BUDGET 8)) (if v v MOST-ROUND)))
+(def (inline-limit) (load8 MIX-BUDGET 16))
+(def (full-budgets!) (do (store8 MIX-BUDGET 0 HIGHEST) (store8 MIX-BUDGET 8 HIGHEST) (store8 MIX-BUDGET 16 HIGHEST)))
+(def (default-budgets!) (do (store8 MIX-BUDGET 0 0) (store8 MIX-BUDGET 8 0) (store8 MIX-BUDGET 16 0)))
 (given MOST-WALKED 8)        ; optional tighter bound: what takes more rows is nothing
 (def (walked-out?) (and (load8 MOST-WALKED 0) (> (load8 ROWS-DONE 0) (load8 MOST-WALKED 0))))
-(def (most-done) (if (and (load8 UNHURRIED 0) (= (load8 MOST-WALKED 0) 0)) VISIT-BUDGET (<< 1 18)))
+(def (most-done) (if (and (> (standing-limit) MOST-STANDING) (= (load8 MOST-WALKED 0) 0)) VISIT-BUDGET (<< 1 18)))
 (room WISHES 8)
 ;; A fact shared by every path must hold on the general path too.
 ;; A guarded copy only pays when there is code to run.
@@ -2186,7 +2191,7 @@
     (if (and (< i (load8 l 264)) (not (load8 l HOLDS-LOOPS)))
       (let (c (load8 (round-read l i) 0) op (& (>> c 1) 127) idx (>> c 32)
             x (if (>= idx 0x10000) (- idx 0x10000) (written-as (now-in (load8 (loop-item l idx) 0)) VAL)))
-        (if (and (or (< idx 0x10000) (load8 UNHURRIED 0) (<= (- (rows) (load8 l 16)) MOST-ROUND) (and (load8 BOUND 0) (!= (act-fn (root (load8 l 8))) (fn (load8 RUNS-BOUND 0)))))
+        (if (and (or (< idx 0x10000) (<= (- (rows) (load8 l 16)) (round-limit)) (and (load8 BOUND 0) (!= (act-fn (root (load8 l 8))) (fn (load8 RUNS-BOUND 0)))))
                  (recall (base-of x) (+ (added-of x) (& (>> c 8) 0xffffff)) op)
                  (not (rec has (k 0) (and (< k (load8 l 32)) (or (= (load8 (loop-item l k) 0) c) (has (+ k 1)))))))
           (let (n (load8 l 32) p (loop-item l n))
@@ -2279,7 +2284,7 @@
       (go-on k t next until end))
     (let (l (load8 LOOPS 0)) (and l (= (load8 l 264) ALL-ROUNDS) (= (load8 l 0) place) (= (load8 l 8) t))) (next-round t (load8 LOOPS 0))
     ;; A fact walk has no code to unroll. Join the rounds once here.
-    (and (not g) (>= place 0) (or (reads-terms? t) (load8 UNHURRIED 0) (and (not (load8 t 40)) (load8 BOUND 0) (counts-known? t at))) (not (load8 PROVING 0)) (all-rounds t place from to until end at)) 0
+    (and (not g) (>= place 0) (or (reads-terms? t) (> (round-limit) MOST-ROUND) (and (not (load8 t 40)) (load8 BOUND 0) (counts-known? t at))) (not (load8 PROVING 0)) (all-rounds t place from to until end at)) 0
     (and (not g) (>= place 0) (load8 WITNESS 0) (not (load8 t 40)) (has-room) (by-itself? place at)) (first-round t place from to until end at)
     (let (around-it (settled-around) was (load8 SKIPPED 0) held (load8 BELIEF-AT 0) beliefs (believed (if (load8 t 40) (+ (pointer (lo (value-of t 0))) (if g 1 0) (rec go (l (load8 LOOPS 0)) (if (not l) 0 (and (load8 l 208) (load8 l 216)) 2 (go (load8 l 40))))) 0)) l (space LOOP-HEAD) outer (load8 LOOPS 0) before-it (moves-on 0) mark (trail) learned (load8 SAID-AT 0) before (rows) work (load8 WORK 0) registers (load8 REGISTERS 0) pool (load8 POOL-COUNT 0) arrived (load8 ARRIVED-AT 0))
       (store8 l 248 0) (store8 l 264 0) (store8 l BEFORE-REGS registers) (store8 l SETTLED (if (= (load8 BELIEF-AT 0) held) around-it 0)) (store8 l HOLDS-LOOPS 0) (if (real-loop) (store8 (real-loop) HOLDS-LOOPS 1)) (store8 l 256 (- (load8 LAST-LIMIT 0) 1))
@@ -2375,7 +2380,7 @@
         (if (goes-in p x what) (store8 l 48 (| (load8 l 48) OPEN-HERE)))
         (if (not (load8 p 48)) (goes-round (load8 p 8) x) (!= (now-in (load8 p 0)) (load8 p 8)) (do (store8 p 48 0) (store8 l 48 (| (load8 l 48) OPEN-HERE))))
         (go (+ i 1)))))
-  (if (and (load8 t 40) (not (load8 l 48)) (or (load8 UNHURRIED 0) (<= (- (rows) (load8 l 16)) MOST-ROUND))) (do (guesses l slot-nearer) (if (load8 l 48) (doubt (load8 l 208)))))
+  (if (and (load8 t 40) (not (load8 l 48)) (<= (- (rows) (load8 l 16)) (round-limit))) (do (guesses l slot-nearer) (if (load8 l 48) (doubt (load8 l 208)))))
   (rec go (i (max (load8 l 64) (load8 FLOOR 0)))
     (if (< i (min (load8 l 56) (load8 l WERE-THERE)))
       (do (if (load8 (entry i) 0) (brings-along l i)) (go (+ i 1)))))
@@ -2493,7 +2498,7 @@
 (def (has-room) (and (< (rows) (>> ROW-BUDGET 2)) (< (load8 REGISTERS 0) MOST-INLINE-REGISTERS)))
 ;; Mix walks about a hundred rows for each row of a bound function that it opens. While the program waits for its code only a small one is worth that, and
 ;; within a loop one a little larger.
-(def (most-bound) (if (load8 UNHURRIED 0) HIGHEST (bound-rows (load8 LOOPS 0))))
+(def (most-bound) (let (v (inline-limit)) (if v v (bound-rows (load8 LOOPS 0)))))
 (room ENTERED 8)         ; exclusive row limit for nested calls, zero outside a bound call
 ;; `rare` is never opened. `ahead`: qx leaves the call, a finished program opens it, and so does code made while one runs, unless it leaves there.
 (def (stays-closed? t g f) (and (& (fn-notes f) RARE) (not (and (& (fn-notes f) LATE) (or (load8 WITNESS 0) (and (load8 HEARD 0) (not (leaves t g 1))))))))
@@ -2508,13 +2513,13 @@
     (and (< (load8 ROWS-DONE 0) (if most (min most (>> VISIT-BUDGET 1)) (>> VISIT-BUDGET 1))) (load8 RUNS-BOUND 0) (load8 BOUND 0) (has-room)
          (fn-rows f) (not (fn-facts f)) (not (stays-closed? t g f))
          (let (lam (some-argument c made-function? 0)
-               unhurried (load8 UNHURRIED 0) for-num (& (load4 f 32) FOR-NUMBER) cnt (fn-count f))
-           (and (or unhurried (not for-num))
-                (let (loops (if (and unhurried (or lam for-num)) 0 (some-row f 0 loop-row?))
-                      fams (if (and unhurried (or lam for-num (not loops))) 0 (some-row f 0 family-call?)))
-                  (and (or unhurried (<= cnt (if (not fams) (leaf-rows loops) (load8 OFTEN 0) (call (load8 OFTEN 0) f) (most-bound))))
+               in-lim (inline-limit) for-num (& (load4 f 32) FOR-NUMBER) cnt (fn-count f))
+           (and (or in-lim (not for-num))
+                (let (loops (if (and in-lim (or lam for-num)) 0 (some-row f 0 loop-row?))
+                      fams (if (and in-lim (or lam for-num (not loops))) 0 (some-row f 0 family-call?)))
+                  (and (<= cnt (if in-lim in-lim (not fams) (leaf-rows loops) (load8 OFTEN 0) (call (load8 OFTEN 0) f) (most-bound)))
                        (or lam for-num (not (and loops fams)))))
-                (or lam (and (or (not (load8 ENTERED 0)) (< (rows) (load8 ENTERED 0)) (and (<= cnt MOST-LEAF) (not (some-row f 0 loop-row?)) (not (some-row f 0 family-call?)))) (or unhurried (< (rows) MOST-STANDING))))))
+                (or lam (and (or (not (load8 ENTERED 0)) (< (rows) (load8 ENTERED 0)) (and (<= cnt MOST-LEAF) (not (some-row f 0 loop-row?)) (not (some-row f 0 family-call?)))) (< (rows) (standing-limit))))))
          (rec go (t t) (or (not t) (and (!= (bound-to t) f) (go (load8 t 24))))))))
 (def (bound-to t) (if (load8 t 40) (pointer (lo (- (& (load8 t 40) HIGHEST) 1))) 0))
 (given PROVING 8)          ; 1 while nothing is printed and only what is known counts
@@ -2625,7 +2630,7 @@
 ;; LEAVER: code made while the program runs keeps only the usual way of an operation. The language may take what a rare call stands for elsewhere: then
 ;; it writes what is needed there, gives the register with the function's result, and this way is over. Asked 1: does it, where G is called? 2: also where G would be opened?
 (given LEAVER 16)  ; callback and its facts for this walk
-(rare (leaves t g asked) (and (load8 LEAVER 0) (call (load8 LEAVER 0) t g asked)))
+(rare (leaves t g asked) (let (l (load8 LEAVER 0)) (and l (call l t g asked))))
 (def (closed t i g c to end static)
   (if (leaves t g 1) (goes-away t g) (closed-call t i g c to end static)))
 (def (goes-away t g) (deliver (load8 (root t) 16) (leaves t g 0)))
@@ -2811,7 +2816,7 @@
         (if n (effect! n (effect-in f)))
         (if (not skip)
           (let (mark (load8 OWN-AT 0))   ; what these passes need for themselves lies where the walk had its notes
-            (do (store8 OWN-AT 0 (- SPACE OWN)) (nested) (alone-here) (dead-regions (rows)) (if (load8 REPLACED 0) (strip-unread-args)) (only-needed out) (float-moves (fn-params out)) (offsets-moved (fn-params out)) (if (load8 REPLACED 0) (copies-joined)) (store8 OWN-AT 0 mark))))
+            (do (store8 OWN-AT 0 (- SPACE OWN)) (nested) (alone-here) (if (load8 REPLACED 0) (strip-unread-args)) (only-needed out) (float-moves (fn-params out)) (offsets-moved (fn-params out)) (if (load8 REPLACED 0) (copies-joined)) (store8 OWN-AT 0 mark))))
         (if (load8 REPLACED 0) (store8 OWN-AT 0 (- (load8 REPLACED 0) OWN)))
         (finish out (not (or skip (load8 OPENING 0))))
         (store8 out 48 (load8 RESULT-LO 0)) (store8 out 56 (load8 RESULT-HI 0))   ; the first above the second: it never comes back
@@ -3071,110 +3076,7 @@
                     (if (stores op) (if w (row! r O-MOVE (- w 1) (row-d r) 0) (store2 r 0 GONE)) (row! r O-MOVE (row-d r) (- w 1) 0))))
               (and (<= i end) (or (= op O-ARGS) (stores op) (callee r) (u< (- op 2) 6))) (store2 r 0 GONE))
           (go (+ i 1) end (or any (!= o 0)) next))))))
-;; A REGION bracket (lua-floor .. lua-free .. lua-floor-back) whose body never reads or writes REGION
-;; and makes only rare calls can drop its save/restore stores; only-needed sweeps the dead loads.
-(def (mem-addr r) (if (known (row-a r)) (+ (lo (row-a r)) (row-b r)) 0))
-(def (reg-load-at? k addr d)
-  (let (r (row k)) (and (= (row-op r) 19) (= (mem-addr r) addr) (= (row-d r) d))))
-(def (find-reg-load from d addr)
-  (rec go (k (- from 1) lim (max 0 (- from 10)))
-    (if (< k lim) 0 (reg-load-at? k addr d) 1 (go (- k 1) lim))))
-(def (find-saved-floor from addr)
-  (rec go (k (- from 1) lim (max 0 (- from 10)))
-    (if (< k lim) -1 (let (r (row k)) (if (and (= (row-op r) 19) (= (mem-addr r) addr)) (row-d r) (go (- k 1) lim))))))
-(def (region-push? i)
-  (let (r (row i))
-    (if (not (known (row-a r))) 0
-      (let (addr (mem-addr r))
-        (and (> addr 0)
-             (rec find-sub (k (- i 1) lim (max 0 (- i 10)) d (row-d r))
-               (and (>= k lim)
-                    (let (rk (row k))
-                      (if (and (= (row-op rk) O-MOVE) (= (row-d rk) d))
-                        (find-sub (- k 1) lim (row-a rk))
-                        (if (and (= (row-op rk) 25) (= (row-d rk) d))
-                          (and (find-reg-load k (row-a rk) (- addr 16))
-                               (find-reg-load k (row-b rk) (+ addr 8)))
-                          (find-sub (- k 1) lim d)))))))))))
-(def (region-free-if? k addr)
-  (let (r (row k))
-    (if (!= (row-op r) 4) -1
-      (let (open (rec scan (j (- k 1) lim (max 0 (- k 8)))
-                   (if (< j lim) -1
-                     (= (row-op (row j)) 2) j
-                     (and (!= (row-op (row j)) GONE) (not (is-call (row-op (row j)))) (!= (row-op (row j)) 11)) -1
-                     (scan (- j 1) lim))))
-        (if (or (< open 0) (!= (row-place (row open)) k)
-                (not (rec has-rare (j (+ open 1))
-                       (if (>= j k) 0
-                         (let (rj (row j)) (if (and (callee rj) (rare (callee rj))) 1 (has-rare (+ j 1)))))))) -1
-          (rec has-cmp (j (- open 1) lim (max 0 (- open 8)) c (row-a (row open)))
-            (if (< j lim) -1
-              (let (rj (row j))
-                (if (and (= (row-op rj) 36) (= (row-d rj) c))
-                  (if (and (known (row-b rj)) (= (lo (row-b rj)) 0))
-                    (has-cmp (- j 1) lim (row-a rj))
-                    (if (or (find-reg-load j (row-a rj) (+ addr 16))
-                            (find-reg-load j (row-b rj) (+ addr 16)))
-                      open -1))
-                  (has-cmp (- j 1) lim c))))))))))
-(def (same-floor? a b i)
-  (or (= a b)
-      (rec go (x a n 4)
-        (and (> n 0)
-             (rec find (k (- i 1) lim (max 0 (- i 20)))
-               (and (>= k lim)
-                    (let (r (row k))
-                      (if (and (= (row-op r) O-MOVE) (= (row-d r) x))
-                        (or (= (row-a r) b) (go (row-a r) (- n 1)))
-                        (find (- k 1) lim)))))))))
-(def (region-touches? r addr depth)
-  (let (op (row-op r) a (if (stores op) (mem-addr r) 0))
-    (or (and (stores op) a (u< (- a (- addr 16)) 40))
-        (and (callee r) (not (rare (callee r))))
-        (= op 10) (= op 12) (= op 14) (and (= depth 0) (or (= op 8) (= op 15))))))
-(def (region-kill-if open end)
-  (rec go (k open) (if (<= k end) (do (store2 (row k) 0 GONE) (go (+ k 1))))))
-(def (find-floor-restore j n addr w)
-  (rec go (k (+ j 1) lim (min n (+ j 5)))
-    (if (>= k lim) -1
-      (let (rk (row k) op (row-op rk))
-        (if (and (= op O-STORE8) (= (mem-addr rk) addr) (same-floor? (row-d rk) w k)) k
-          (or (= op GONE) (= op O-MOVE) (= op 0)) (go (+ k 1) lim)
-          -1)))))
-(closed (dead-regions n)
-  (rec go (i 0 any 0)
-    (if (>= i n) any
-      (!= (row-op (row i)) O-STORE8) (go (+ i 1) any)
-      (let (hit
-            (if (region-push? i)
-              (let (r (row i) addr (mem-addr r) w (find-saved-floor i addr))
-                (if (>= w 0)
-                  (rec scan (j (+ i 1) depth 0 bend 0)
-                    (if (>= j n) 0
-                      (let (rj (row j) op (row-op rj))
-                        (if (= op GONE) (scan (+ j 1) depth bend)
-                          (and (= op O-STORE8) (= (mem-addr rj) (- addr 16)))
-                            (let (k (find-floor-restore j n addr w))
-                              (if (< k 0) 0
-                                (let (free-end (rec fend (m (- j 1) lim (max 0 (- j 24)))
-                                                 (if (< m lim) -1 (and (= (row-op (row m)) 4) (>= (region-free-if? m addr) 0)) m (fend (- m 1) lim)))
-                                      free-open (if (>= free-end 0) (region-free-if? free-end addr) -1))
-                                  (do (store2 r 0 GONE) (store2 rj 0 GONE) (store2 (row k) 0 GONE)
-                                      (if (>= free-open 0) (region-kill-if free-open free-end))
-                                      1))))
-                          (region-touches? rj addr depth) 0
-                          (or (= op 2) (= op 5))
-                            (let (nb (if (> depth 0) bend (let (p (row-place rj)) (if (and (= op 2) (= (row-op (row p)) 3)) (row-place (row p)) p))))
-                              (scan (+ j 1) (+ depth 1) nb))
-                          (= op 3) (if (> depth 0) (scan (+ j 1) depth bend) 0)
-                          (= op 4) (if (> depth 0) (scan (+ j 1) (- depth 1) bend) 0)
-                          (= op 7) (if (and (> depth 0) (<= (row-place rj) bend)) (scan (+ j 1) depth bend) 0)
-                          (= op 6) 0
-                          (scan (+ j 1) depth bend)))))
-                  0))
-              0))
-        (go (+ i 1) (or any hit))))))
+
 ;; A VAL register that only carries 64-bit floats between NUM registers (via O-MOVE / float O-CONST)
 ;; never holds a heap pointer; promoting its kind to NUM eliminates redundant fmov x <-> d round-trips.
 (def (fbget base i) (load1 (pointer (+ base i)) 0))

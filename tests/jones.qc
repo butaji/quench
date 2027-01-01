@@ -254,7 +254,7 @@
     (check last "cannot read benchmark\n")
     (check (and (<= first last) (= (+ last 1) (made))) "missing parsed functions\n")
     (rec budget (b 1)
-      (store8 UNHURRIED 0 b)
+      (if b (full-budgets!) (default-budgets!))
       (let (compiler (apply-one (generator) (int entry)))
         (check (same-body compiler (mix (fn mix) (int entry))) "P2 differs from P3 compiler\n")
         (rec go (i first)
@@ -268,7 +268,7 @@
 ;; The dynamic recursion cannot unfold. Binding must reject a residual call.
 (def (stuck pc x) (spin x pc))
 (def (spin x pc) (if x (+ 1 (spin (- x 1) pc)) 0))
-(def (sized pc n) val (loadv (frame n) 0))
+(def (sized-frame pc n) val (loadv (frame n) 0))
 (def (unrelated f g) (let (a (frame 1)) (store8 a 0 g) (call (int (loadv a 0)) 1)))
 (def (leak f x) (+ (fn-rows f) x))
 (def (only-resolved kind to) (check (not (and (= kind TO-FUNCTION) (asks-rows? to))) "a step still asks what its rows are\n"))
@@ -278,7 +278,7 @@
 (def (unused-body x) (absent x))
 (def (plus-offset k x) (+ (plus-one x) k))
 (def (main sp)
-  (begun 1) (open-rows)
+  (begun 1) (open-all-rows)
   ;; A growing index keeps short bounds. Past a line of words, a singleton, a non-unit
   ;; change or a value outside the integer tag uses the original threshold.
   (let (z (- 0 HALF) x INDEX-LINE)
@@ -315,7 +315,7 @@
       'c' (compile (fn unrelated) (example-program 0))
       'z' (compile (fn execute) (example-program 4))
       's' (compile (fn leak) (example-program 0))
-      'f' (project (fn sized) -7)
+      'f' (project (fn sized-frame) -7)
       (project (fn stuck) -7)))
   (if (> (load8 sp 0) 1) (do (check-file (load8 sp 16) 0) (sys 231 0)))
   (store8 ROWS-DONE 0 (- VISIT-BUDGET 1)) (walk 0 7 7 0) (store8 ROWS-DONE 0 0)

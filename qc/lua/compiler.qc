@@ -29,7 +29,7 @@
 ;; What a finished program asks for: of its functions only its own have no machine code yet, and those that get plain numbers.
 (closed (aot-blocks pc)
   (if (and (load8 PROVING 0) (selected? (- 0 CHOSEN) pc)) 1
-    (and (load8 GIVEN-UP 0) (default-blocks pc)) 1
+    (and (load8 GIVEN-UP 0) (finished-blocks pc)) 1
     (selected? (load8 NEEDED-BLOCKS 0) pc)))
 (def (form-heard pc v base) (if (< pc -1) (const (aot-blocks pc) INT) -1))
 ;; A function of the language that asks which form an object has gets its code once more, with the answer.
@@ -408,9 +408,9 @@
   (let (entry (specialized-entry n) k (+ (& key 7) 1) mark (made))
     (store8 (+ GIVEN-RANGE (<< k 4)) 0 (>>> key 3)) (store8 (+ GIVEN-RANGE (<< k 4)) 8 (>>> key 3))
     (store8 (+ GIVEN (<< k 3)) 0 0) (store8 (+ GIVEN-LAYOUT (<< k 3)) 0 0)
-    (store8 UNHURRIED 0 1) (store8 WILL-OPEN 0 1) (store8 MOST-WALKED 0 most)
+    (full-budgets!) (store8 WILL-OPEN 0 1) (store8 MOST-WALKED 0 most)
     (let (body (mix entry (int f)) code (if (walked-out?) (do (store1 (version-info n) DECIDED-BY 128) (clear-givens) (forgotten mark) 0) (printed body f mark)))
-      (store8 UNHURRIED 0 0) (store8 MOST-WALKED 0 0)
+      (default-budgets!) (store8 MOST-WALKED 0 0)
       code)))
 (def (charge-compilation n before)
   (let (p (prof n) used (- (load8 MIX-VISITS 0) before) cost (+ (load8 p COST-SO-FAR) used))
@@ -606,7 +606,7 @@
       (if (not (load8 key 0)) (store8 key 0 p)
         (< (load8 ROWS-AT 0) (load8 TWICE-THE-ROWS 0)) (store8 p 8 (new-version n))))))
 (apart (build-app entry)
-  (store8 UNHURRIED 0 1)
+  (full-budgets!)
   (store8 ROOTS R-MAIN (run-ahead entry))
   (at-rest)
   (store8 FIXED-WORDS 0 (int (+ ROOTS R-INDEX))) (store8 FIXED-WORDS 8 (- R-NEXT R-INDEX))

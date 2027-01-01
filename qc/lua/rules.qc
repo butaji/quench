@@ -341,9 +341,10 @@
         (steps-made body fast (steps-of body))
         (if (and (not fast) (not (keeps-rows)))
           (do (store8 WALK-CODE 0 (code-of lua-walk)) (store8 body 24 (load8 WALK-CODE 0))))))
-    (if (and (load8 JIT 0) (indexed-function? n) (call (load8 JIT 0) n f a b c d e g))
-      (val (call (alias-of n) f a b c d e g))
-      (walked-with f a b c d e g body))))
+    (let (j (load8 JIT 0))
+      (if (and j (indexed-function? n) (call j n f a b c d e g))
+        (val (call (alias-of n) f a b c d e g))
+        (walked-with f a b c d e g body)))))
 ;; Code that is replaced sends its callers on to this: they gave only the K values that it takes.
 (def (few-given k (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val
   (val (call (number-of f) f (if (> k 1) a (val 0)) (if (> k 2) b (val 0)) (if (> k 3) c (val 0)) (if (> k 4) d (val 0)) (if (> k 5) e (val 0)) (if (> k 6) g (val 0)))))

@@ -60,4 +60,4 @@
       F-FOUND (if sure (as-known (fact-of-both (lo base) PART-HOLDS) v) v)
       (if sure (as-known (asked (gives (/ (- (lo base) (int (fn 0))) FN))) v) v))))
 ;; Where nothing is proven of a program, its parts still need to know each other.
-(def (unproven-heard what v base) (if (< what -1) (const (default-blocks what) INT) (for-parts? what) (part-heard what v base) -1))
+(def (unproven-heard what v base) (if (< what -1) (const (finished-blocks what) INT) (for-parts? what) (part-heard what v base) -1))

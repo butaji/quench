@@ -100,6 +100,9 @@
 ;; Free, limit, start and size of the two source spaces, stack bottom, start of all three spaces (0 once the empty one is released),
 ;; next free while copying, bounds of old objects, bounds of the objects the finished program starts with, start of new objects.
 (given HEAP 104)
+;; Words outside that another language keeps (wasm/objects.qc): who lists them, 0 if nobody does; then from where to where the list goes, each item a range.
+(given MORE-ROOTS 24)
+(def (roots-asked) (if (load8 MORE-ROOTS 0) (call (load8 MORE-ROOTS 0))))
 ;; Above FIRST-BUDGET, ordinary windows already cover INITIAL. An exact reclaimed
 ;; batch is at least four fifths of MADE, which exceeds HEADROOM.
 (room COLLECTIONS 8)
@@ -225,6 +228,7 @@
     (updated-range ROOTS (+ ROOTS (root-bytes)))
     (updated-range stack (vals)) (left-over (load8 THREAD 0) (vals))
     (updated-range CELL-VALUES (nth CELL-VALUES (load8 CELL-COUNT 0)))
+    (rec go (r (load8 MORE-ROOTS 8)) (if (< r (load8 MORE-ROOTS 16)) (do (updated-range (load8 r 0) (load8 r 8)) (go (+ r 16)))))
     (let (p (load8 HEAP 72)) (updated p (+ HEAP 80)))
     (let (end (updated to (+ HEAP 48))) (if (and (block-on B-THREADS) (load8 THREADS 0)) (threads-moved end) end))))
 ;; Update words up to Q, then scan the objects up to the limit pointed to by END. Copying may advance that limit.
@@ -372,6 +376,7 @@
   (rec go (i (load8 SOON-NOTED 0))
     (if i (let (p (+ SOON (- i 1)) next (- (load4 p 24) 1)) (clear-bytes p 32) (go next))))
   (store8 SOON-NOTED 0 0)
+  (roots-asked)
   (if (asks-collector?) (weakened))
   (let (at (load8 HEAP 40) size (space-size) new (+ at size) old (load8 HEAP 56) apart (if (region?) (- (load8 REGION 0) (load8 REGION 24)) 0) made (- (load8 HEAP 0) (load8 HEAP 96)) used (+ made (- (load8 HEAP 64) old) apart)
         ;; A region leaves only half of the middle space for the pending allocation.

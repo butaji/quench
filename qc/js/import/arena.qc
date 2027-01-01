@@ -1,19 +1,23 @@
 ;; One nonmoving arena for one test process. Reserve address space according
 ;; to the input byte count. Only written pages become resident.
 (def RT-LIMIT (<< 1 28))
-(room RT-ARENA 24)  ; base, capacity in bytes, symbol table slots
+(room RT-ARENA 40)  ; base, byte capacity, slot count, symbol index, occupancy
 (room RT-NEXT 8)
 (def RT-NIL LOWEST)
 (def (rt-check ok) (if (not ok) (sys 231 91)) 0)
 (def (rt-slots) (load8 RT-ARENA 16))
 (def (rt-space) (load8 RT-ARENA 0))
-(def (rt-names) (+ (rt-space) (load8 RT-ARENA 8)))
+(def (rt-names) (load8 RT-ARENA 24))
+(def (rt-set-index table slots)
+  (store8 RT-ARENA 16 slots) (store8 RT-ARENA 24 table))
 (apart (rt-reserve n)
   (let (size (min RT-LIMIT (+ (<< 1 22) (* 4096 n)))
         slots (<< 1 (max 10 (min 17 (bits-of n))))
-        p (map-room (+ size (* 8 slots))))
+        p (map-room (+ (pages size) (* 8 slots))))
     (rt-check (and (= (rt-space) 0) (> p 0)))
-    (store8 RT-ARENA 0 p) (store8 RT-ARENA 8 size) (store8 RT-ARENA 16 slots)))
+    (store8 RT-ARENA 0 p) (store8 RT-ARENA 8 size)
+    ;; A page boundary lets growth release only the original index.
+    (rt-set-index (+ p (pages size)) slots)))
 (def (rt-handle? w) (and (= (& w 7) 1) (u< (- w RT-NIL 1) (load8 RT-NEXT 0))))
 (def (rt-object w) val
   (rt-check (rt-handle? w))
