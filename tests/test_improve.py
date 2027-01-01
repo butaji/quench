@@ -22,6 +22,33 @@ class ImproveTests(unittest.TestCase):
         self.assertIn("+x + 0 => x", patch_text)
         self.assertEqual((ROOT / improve.RULES).read_text(), before)
 
+    def test_verify_rejects_whitespace_and_requires_fixture_newlines(self):
+        for _, expected, _ in improve.FIX.values():
+            self.assertTrue((ROOT / expected).read_bytes().endswith(b"\n"))
+
+        with tempfile.TemporaryDirectory() as directory:
+            where = Path(directory)
+            (where / "target").mkdir()
+            (where / "tests").mkdir()
+            (where / "tests/cells.lua").write_text("print('expected')\n")
+            (where / "tests/cells.txt").write_bytes(b"expected\n")
+            (where / "tests/call-effects.js").write_text("console.log('expected')\n")
+            (where / "tests/call-effects.txt").write_bytes(b"expected\n")
+            q = where / "target/quench"
+
+            def run_with_extra_space(argv, cwd, timeout=30, *, text=True):
+                if argv[0] == q and argv[1] == "--no-jit":
+                    return subprocess.CompletedProcess(
+                        argv, 0, stdout=b"expected \n", stderr=b""
+                    )
+                return subprocess.CompletedProcess(
+                    argv, 0, stdout="" if text else b"", stderr="" if text else b""
+                )
+
+            with patch.object(improve, "run", side_effect=run_with_extra_space):
+                with self.assertRaisesRegex(RuntimeError, "output mismatch"):
+                    improve.verify(where)
+
     def test_fingerprint_includes_bootstrap_contents(self):
         with tempfile.TemporaryDirectory() as directory:
             bootstrap = Path(directory) / "qx"
@@ -147,6 +174,80 @@ class ImproveTests(unittest.TestCase):
                         improve.step(state, ROOT / "target/qx", "base")
                 self.assertEqual(state["phase"], "candidate-quench")
                 self.assertNotIn("failure", state["active"])
+            finally:
+                improve.WORK, improve.DEADLINE = old_work, old_deadline
+
+    def test_callgrind_uses_staged_cwd_and_shared_deadline(self):
+        old_deadline = improve.DEADLINE
+        cwd = Path("/tmp/staged-cwd")
+        improve.DEADLINE = time.monotonic() + 30
+        try:
+            result = subprocess.CompletedProcess(
+                ["valgrind"], 0, stdout="", stderr="Collected : 73\n"
+            )
+            with patch.object(improve, "run_callgrind", return_value=result) as call:
+                self.assertEqual(improve.callgrind(["program"], cwd), 73)
+            self.assertEqual(call.call_args.kwargs["cwd"], cwd)
+            self.assertEqual(call.call_args.kwargs["timeout"], 20)
+
+            with patch.object(
+                improve,
+                "run_callgrind",
+                side_effect=subprocess.TimeoutExpired(["valgrind"], 20),
+            ):
+                improve.DEADLINE = time.monotonic() + 30
+                with self.assertRaisesRegex(
+                    improve.CallgrindMeasurementTimeout, "timed out after 20"
+                ):
+                    improve.callgrind(["program"], cwd)
+
+            with patch.object(
+                improve,
+                "run_callgrind",
+                side_effect=subprocess.TimeoutExpired(["valgrind"], 0.01),
+            ):
+                improve.DEADLINE = time.monotonic() + 0.01
+                with self.assertRaises(subprocess.TimeoutExpired):
+                    improve.callgrind(["program"], cwd)
+        finally:
+            improve.DEADLINE = old_deadline
+
+    def test_short_deadline_can_start_a_bounded_command(self):
+        old_deadline = improve.DEADLINE
+        improve.DEADLINE = time.monotonic() + 0.5
+        try:
+            completed = subprocess.CompletedProcess(
+                ["command"], 0, stdout="ok", stderr=""
+            )
+            with patch.object(improve.subprocess, "run", return_value=completed) as run:
+                self.assertEqual(improve.run(["command"], ROOT).stdout, "ok")
+            self.assertGreater(run.call_args.kwargs["timeout"], 0)
+            self.assertLess(run.call_args.kwargs["timeout"], 0.5)
+        finally:
+            improve.DEADLINE = old_deadline
+
+    def test_callgrind_job_timeout_is_recorded_separately_from_deadline(self):
+        with tempfile.TemporaryDirectory() as directory:
+            old_work, old_deadline = improve.WORK, improve.DEADLINE
+            improve.WORK = Path(directory)
+            improve.DEADLINE = time.monotonic() + 30
+            state = {
+                "phase": "candidate-measure-js",
+                "active": {"id": "abc123", "rule": "x + 0 => x"},
+                "results": [],
+            }
+            try:
+                with patch.object(
+                    improve,
+                    "measure",
+                    side_effect=improve.CallgrindMeasurementTimeout(
+                        "Callgrind measurement timed out after 20s"
+                    ),
+                ):
+                    message = improve.step(state, ROOT / "target/qx", "base")
+                self.assertEqual(state["phase"], "candidate-next")
+                self.assertIn("Callgrind measurement timed out", message)
+                self.assertIn("Callgrind measurement timed out", state["results"][0]["error"])
             finally:
                 improve.WORK, improve.DEADLINE = old_work, old_deadline
 

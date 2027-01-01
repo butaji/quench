@@ -129,13 +129,14 @@ source state. `--forget` clears that state explicitly.
 
 The script never edits QC. It keeps failed candidates, review-ready patches,
 and JSON evidence under `target/improve`. Evidence reports image bytes, AOT
-build instructions, startup instructions, fixture instructions, peak RSS, and
-median fixture time in separate groups. The comparison uses a signed mean of
-log ratios for the deterministic groups, allows the existing five-percent RSS
-page noise, and rejects a worst measured ratio above 1.01. Timing samples are
-reported separately. A review-ready patch is still only a proposal: inspect it,
-apply it deliberately, and run `sh tests/run.sh` before shipping or committing
-the accepted interpreter change. An accepted change changes the source
+build instructions, startup instructions, fixture instructions, startup and
+fixture peak RSS, and both median times in separate groups. Startup peak RSS
+and elapsed times are diagnostics. Fixture peak RSS and deterministic
+instruction and image measures feed the comparison, which uses a signed mean
+of log ratios, allows the existing five-percent RSS page noise, and rejects a
+worst measured ratio above 1.01. A review-ready patch is still only a proposal:
+inspect it, apply it deliberately, and run `sh tests/run.sh` before shipping
+or committing the accepted interpreter change. An accepted change changes the source
 fingerprint and starts discovery again; nothing is installed from a sampled
 identity alone.
 

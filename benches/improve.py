@@ -22,20 +22,23 @@ VERSION, DEADLINE = 3, 0
 RSS_NOISE, MAX_LOST, LEAST_WON = 0.05, 1.01, 20
 
 
-def run(argv, cwd, timeout=30):
+def run(argv, cwd, timeout=30, *, text=True):
     left = DEADLINE - time.monotonic()
-    if DEADLINE and left < 1:
+    if DEADLINE and left <= 0:
         raise subprocess.TimeoutExpired(argv, 0)
     done = subprocess.run(
         list(map(str, argv)),
         cwd=cwd,
         capture_output=True,
-        text=True,
-        errors="replace",
+        text=text,
+        errors="replace" if text else None,
         timeout=min(timeout, left) if DEADLINE else timeout,
     )
     if done.returncode:
-        output = (done.stderr + done.stdout)[-350:].strip()
+        output = done.stderr + done.stdout
+        if not text:
+            output = output.decode(errors="replace")
+        output = output[-350:].strip()
         raise RuntimeError(
             f"{list(map(str, argv))} failed with exit {done.returncode}: {output}"
         )
@@ -98,19 +101,19 @@ def verify(where):
     run([qx, "../target/jones.qc", "target/jones"], where, 20)
     run([where / "target/jones"], where, 20)
     for lang, (src, expected, _) in FIX.items():
-        source, want = where / src, (where / expected).read_text().strip()
+        source, want = where / src, (where / expected).read_bytes()
         for mode, cmd in (
             ("no-jit", [q, "--no-jit", source]),
             ("default", [q, source]),
         ):
-            got = run(cmd, where).stdout.strip()
+            got = run(cmd, where, text=False).stdout
             if got != want:
                 raise RuntimeError(
                     f"{lang} {mode} output mismatch: {got!r} != {want!r}"
                 )
         image = where / "target" / f"smoke-{lang}"
         run([q, "aot", source, image], where, 20)
-        if run([image], where).stdout.strip() != want:
+        if run([image], where, text=False).stdout != want:
             raise RuntimeError(f"{lang} AOT output mismatch")
 
 
@@ -127,12 +130,36 @@ def discover(where):
     return list(dict.fromkeys(found))
 
 
+class CallgrindMeasurementTimeout(RuntimeError):
+    """A bounded Callgrind job timed out before the shared phase deadline."""
+
+
 def callgrind(command, cwd):
-    done = run_callgrind(list(map(str, command)), "/dev/null", timeout=4)
+    remaining = DEADLINE - time.monotonic() if DEADLINE else 20
+    if DEADLINE and remaining <= 0:
+        raise subprocess.TimeoutExpired(command, 0)
+    timeout = min(20, remaining) if DEADLINE else 20
+    try:
+        done = run_callgrind(
+            list(map(str, command)), "/dev/null", timeout=timeout, cwd=cwd
+        )
+    except subprocess.TimeoutExpired as error:
+        if DEADLINE and remaining <= 20:
+            raise
+        raise CallgrindMeasurementTimeout(
+            f"Callgrind measurement timed out after {timeout:.1f}s: {error}"
+        ) from error
     m = re.search(r"Collected : (\d+)", done.stderr)
     if done.returncode or not m:
         raise RuntimeError(f"Callgrind failed: {done.stderr[-180:]}")
     return int(m[1])
+
+
+def peak_rss(program, cwd):
+    peak_kib = int(run([WORK / "peak", *program], cwd, 10).stdout.strip())
+    if peak_kib <= 0:
+        raise RuntimeError(f"invalid peak RSS sample for {program}: {peak_kib}")
+    return peak_kib
 
 
 def median_ms(command, cwd):
@@ -152,6 +179,7 @@ def measure(where, lang):
         "aot_build_instructions": {},
         "startup_instructions": {},
         "startup_median_ms": {},
+        "startup_peak_rss_kib": {},
         "fixture_instructions": {},
         "peak_rss_kib": {},
         "fixture_median_ms": {},
@@ -177,11 +205,9 @@ def measure(where, lang):
         )
         out["startup_instructions"][key] = callgrind(startup, where)
         out["startup_median_ms"][key] = median_ms(startup, where)
+        out["startup_peak_rss_kib"][key] = peak_rss(startup, where)
         out["fixture_instructions"][key] = callgrind(program, where)
-        peak_kib = int(run([WORK / "peak", *program], root, 10).stdout.strip())
-        if peak_kib <= 0:
-            raise RuntimeError(f"invalid peak RSS sample for {key}: {peak_kib}")
-        out["peak_rss_kib"][key] = peak_kib
+        out["peak_rss_kib"][key] = peak_rss(program, where)
         out["fixture_median_ms"][key] = median_ms(program, where)
     return out
 
@@ -393,6 +419,10 @@ def step(state, bootstrap, base_hash):
             state["phase"] = "discover"
             return "recorded JS baseline measures; ready for kit/find discovery"
         raise RuntimeError(f"unknown evaluation phase {phase}")
+    except CallgrindMeasurementTimeout as error:
+        if not trial:
+            raise
+        return reject_candidate(state, active["id"], active["rule"], action, error)
     except (RuntimeError, subprocess.TimeoutExpired) as error:
         if DEADLINE and time.monotonic() > DEADLINE - 1:
             raise
