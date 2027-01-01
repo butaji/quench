@@ -16,6 +16,7 @@ The inventory behind the goals: each benchmark is taken apart into algorithms, e
 benches/run.py pile-move ball-step
 benches/run.py --language lua --write
 benches/round.py --code chain              # one algorithm, exact instruction counts and hot code
+benches/lacks.py target/awfy/list.lua     # which fact each branch lacks that mix could not decide
 python3 bench/awfy/board.py --lua55 /path/to/lua5.5 --luajit /path/to/luajit --cpp-dir target/awfy-cpp > target/board.txt
 benches/fill.py linux-x86_64 target/board.txt
 ```

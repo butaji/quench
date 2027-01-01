@@ -1858,14 +1858,14 @@
 (rare (tested v)
   (let (c (rec go (c (written-as v INT)) (if (= (made-op c) 1) (go (made-a c)) c)) p (equal-place 36 c (int-const 0)) none (- (load8 p 0) 1))
     (if (and (load8 p 0) (known none)) (int-const (- 1 (lo none))) c)))
-;; Why question C stays open: the first value it comes from that isn't worked out from others. Who asks for the costs is told how that was made, of
+;; Why question C stays open: the first value it comes from that isn't worked out from others. --blocks tells how that was made, of
 ;; what object it was read and where, or the WHY of it.
 (rare (lacked c n)
   (let (op (made-op c) a (made-a c) b (made-b c) from (and (< n 40) (or (= op 1) (one op) (two op))))
     (if (and from (not (known a))) (lacked a (+ n 1))
       (and from (two op) (not (known b))) (lacked b (+ n 1))
       (record-cost 11 op (if (or (loads op) (= op ELEMENT-LOAD) (= op READ-WORD)) (& (what-of a) 255) 0) b c))))
-(def (parting c) (do (moves-on 0) (if (load8 COST-FD 0) (lacked c 0)) (put 2 0 c 0)))
+(def (parting c) (do (moves-on 0) (if (load8 WITH-BLOCKS 0) (lacked c 0)) (put 2 0 c 0)))
 (closed (branch t i r to end)
   (let (e (row-place r) stop (if-end t i) v (value-of t (row-a r)) c (if (or (made-by-form? v) (boxed-float? v)) (int-const 1) (tested v)) other (if (= e stop) e (+ e 1)))
     (if (or (known c) (> (lo c) 0) (< (hi c) 0))

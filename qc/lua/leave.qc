@@ -38,7 +38,7 @@
 (def (indexed-store? f i) (= (row-op (row-at (fn-rows f) i)) lua-set-index))
 (def (list-once-ended? x) (let (e (example x)) (and (!= e NO-EXAMPLE) (call (load8 EXAMPLES 0) e) (table? (val e)) (list-says? (val e) EMPTIED))))
 (ahead (fraction-now? x)
-  (if (formed x) (= (made-b x) num-val) (or (= (| (being x) 1) (| (of-form num-val) 1)) (= (being x) SOME-FORM)) 1 (load8 EXAMPLES 0) (let (e (example x)) (and (!= e NO-EXAMPLE) (float? (val e)))) 0))
+  (if (formed x) (= (made-b x) num-val) (= (| (being x) 1) (| (of-form num-val) 1)) 1 (load8 EXAMPLES 0) (let (e (example x)) (or (= (being x) SOME-FORM) (and (!= e NO-EXAMPLE) (float? (val e))))) 0))
 (def (exact-float-key? x)
   (and (formed x) (= (made-b x) num-val)
        (let (y (made-a x) y (if (= (made-op y) 1) (made-a y) y))
@@ -63,7 +63,7 @@
 (def FIRST-NIL 1)
 (def (left-for f r g) (let (site (if (= g nameless) (site-before f r) 0)) (if (and site (not (& (load1 site 20) NIL-MET))) FIRST-NIL (max g 0))))
 ;; 2: also what isn't called but opened everywhere else, since there more is known behind it: the usual ways of an operation stand before it.
-(def (leaves? g) (case g (arith arith-meta index-missed less for-first-other) 2 (int-val index-behind index-learnt nameless set-learnt enters-other index-behind-meta set-further set-other len-other index-other beside list-ends no-index boxed-int arith-fails meta-call-2 text-number no-function set-field index-non-int fills-far set-beyond last-whole tables-equal less-fails beyond-index js-add-str js-times-float js-mod-other js-no-number js-float) 1 0))
+(def (leaves? g) (case g (arith arith-meta index-missed less for-first-other) 2 (int-val index-behind index-learnt nameless set-learnt enters-other index-behind-meta set-further set-other len-other index-other beside list-ends no-index boxed-int arith-fails meta-call-2 text-number no-function set-field index-non-int fills-far set-beyond last-whole tables-equal less-fails beyond-index js-add-str js-times-float js-mod-other js-no-number) 1 (if JS (= g js-float) 0)))
 (def (row-act t) (if (or (not t) (u< (- (act-fn t) (fn (+ ROW-READERS 0))) (* (+ ROW-KINDS 1) FN))) t (row-act (load8 t 24))))
 (def (run-act t) (if (or (not t) (= (act-fn t) (fn execute))) t (run-act (load8 t 24))))
 (def (act-behind t) (let (e (run-act t)) (if e (row-act (load8 e 24)) 0)))
