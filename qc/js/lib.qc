@@ -19,11 +19,13 @@
 (def (js-maker (t val) name f (methods val)) val (let (c (bind-lib t name f 1 2)) (do (store8 c 16 0) (store8 c 24 methods) c)))
 (def (js-new (f val)) val (js-instance (loadv f 24) (val 0)))
 (def (js-length) val (loadv ROOTS R-LEN))
-(closed (js-length-set (a val) (v val)) val (let (k (js-length)) (do (field-set a k v (field-slot a k)) v)))
+(closed (js-length-set (a val) (v val) p) val
+  (let (k (js-length))
+    (do (field-set a k v (if (and p (key-at? (layout-of a) k p)) (slot-at a p) (field-slot a k))) v)))
 (ahead (js-size (a val)) (max 0 (js-integer (lua-index a (js-length)))))
 (def (js-at (a val) i) val (lua-index a (int-word i)))
 (def (js-put (a val) i (v val)) (raw-set a (int-word i) v))
-(def (js-sized (a val) n) val (do (js-length-set a (int-word n)) a))
+(def (js-sized (a val) n) val (do (js-length-set a (int-word n) 0) a))
 ;; Argument i as a place in 0..n: one below nought counts from the end, one that isn't there is `none`.
 (ahead (js-pos (x val) n none) (if (= x 0) none (let (k (js-integer x)) (if (< k 0) (max 0 (+ n k)) (min k n)))))
 (rare (js-place-in (l val) i n none) (js-pos (lua-pick l i) n none))
@@ -68,7 +70,7 @@
                   (let (end (if (< m 0) -1 (= m 0) (+ start 1) (text-in s sep start)))
                     (raw-set a (int-word i) (str-part s start (- (if (< end 0) n end) start)))
                     (if (< end 0) (+ i 1) (go (+ end m) (+ i 1)))))))
-          (js-length-set a (int-word count)) a)))))
+          (js-length-set a (int-word count) 0) a)))))
 
 ;; NUMBERS
 (def (js-digit c) (if (u< (- c '0') 10) (- c '0') (u< (- (| c 32) 'a') 26) (+ (- (| c 32) 'a') 10) 99))
@@ -126,19 +128,20 @@
       (if (or (not len) (not (u< (int-of len) 4294967296))) (fails "invalid array length"))
       ;; room for all at once: who names a size fills it
       (if (and size (u< (- (int-of len) FIRST-ROOM) MOST-SIZED)) (list-set a (block-grown K-ARRAY a (list-of a) (+ 1 (int-of len)))))
-      (js-length-set a len) a)))
+      (js-length-set a len 0) a)))
 (def MOST-SIZED (<< 1 20))
 (closed (js-push (f val) (l val)) val
-  (let (a (need-table 1 "push" (lua-first l)) k (js-length) n (max 0 (js-integer (field-get a k))))
+  (let (a (need-table 1 "push" (lua-first l)) k (js-length) p (checked-place (layout-of a) k)
+        n (max 0 (js-integer (slot-get (slot-or-hash a k p)))))
     (rec go (i 1)
       (if (< i (list-count l))
         (do (raw-set a (int-word (+ n (- i 1))) (list-at l i)) (go (+ i 1)))
-        (js-length-set a (int-word (+ n (- i 1))))))))
+        (js-length-set a (int-word (+ n (- i 1))) p)))))
 (closed (js-pop (f val) (self val)) val
   (let (a (need-table 1 "pop" self) k (js-length) n (max 0 (js-integer (field-get a k))))
     (if (= n 0) (val 0)
       (let (last (int-word (- n 1)) v (lua-index a last))
-        (raw-set a last (val 0)) (js-length-set a last) v))))
+        (raw-set a last (val 0)) (js-length-set a last 0) v))))
 (apart (js-shift (f val) (self val)) val
   (let (a (need-table 1 "shift" self) n (js-size a) first (js-at a 0))
     (if (= n 0) (val 0)

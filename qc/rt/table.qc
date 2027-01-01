@@ -319,8 +319,9 @@
 (def (field-get (t val) (k val)) val
   (slot-get (field-slot t k)))
 (def (slot-get slot) val (if slot (loadv slot 0) (val 0)))
+(def (slot-or-hash (t val) (k val) p) (if p (slot-at t p) (hash-slot t k)))
 (def (field-slot (t val) (k val))
-  (let (p (home-place t k)) (if p (slot-at t p) (hash-slot t k))))
+  (slot-or-hash t k (home-place t k)))
 ;; Every object used as a key has a second word. Only strings set a hint there. Verify it for every key.
 (def (home-place (t val) (k val))
   (if (or (number-or-plain? k) (not (object-word? k))) 0 (compact? t) (home-in-compact t k) (checked-place (layout-of t) k)))
