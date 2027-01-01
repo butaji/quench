@@ -362,7 +362,7 @@
     (do
       (store8 STACK-TOP 0 sp) (stack-guarded (code-of overflowed) STACK-SIZE)
       (list-set t (new-list-at HEAP (+ n JS))) (count-set t (+ n JS))
-      (if JS (do (at-set (list-of t) 1 name) (raw-set t (js-length) (int-word (+ n 1))))
+      (if JS (do (at-set (list-of t) 1 name) (js-sized t (+ n 1)))
         (do (store4 (list-of t) 12 BEYOND) (store8 (field-slot t (int-word 0)) 0 name)))
       (rec go (i 0) (if (< i n) (let (a (c-text (load8 (+ sp 16 (* 8 (+ at i))) 0))) (list-put l i a) (at-set (list-of t) (+ i 1 JS) a) (go (+ i 1)))))
       (let (r (catch run l))

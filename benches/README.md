@@ -8,7 +8,7 @@ The inventory behind the goals: each benchmark is taken apart into algorithms, e
 - [primitives.tsv](primitives.tsv): all algorithms, what one step of each is, and which programs share it. Each stands there once.
 - [unified-startup.md](unified-startup.md): Linux x86-64 profile and current validation for one shared Lua/JavaScript executable, including QX-precomputed snapshots, step tables, and the remaining image and projection gates.
 - [RICE.md](RICE.md): a reproducible priority queue for primitive and missing-probe work, with score inputs, workload coverage, and current Linux gate evidence.
-- [primitives](primitives): hand-written C beside the same workload in Lua or JavaScript. [kernels.py](../bench/kernels.py) counts their instructions. The [LESS persistence trial](primitives/mix-less-persistence.md) was rejected after it raised instruction counts in three work algorithms.
+- [primitives](primitives): hand-written C beside the same workload in Lua or JavaScript. [kernels.py](../bench/kernels.py) counts their instructions. The [LESS persistence trial](primitives/mix-less-persistence.md) was rejected after it raised instruction counts in three work algorithms. The [CLI startup deduplication trial](primitives/cli-startup.md) was rejected after its RSS change failed to reproduce.
 - [ftlc.md](ftlc.md): what another compiler does about the same differences, and what came of trying it.
 - [numbers](numbers): ns per step for C, our three modes and the rival, a file for each system.
 
@@ -28,15 +28,15 @@ The Linux Lua 5.5.0 and LuaJIT comparison in [lua/linux.md](lua/linux.md) is an 
 
 Use QuickJS `2026-06-04`, Node `v26.15.1` as the current latest stable release, and Bun `1.5.0`. Node no-JIT runs with `--jitless`. Bun no-JIT uses `BUN_JSC_useJIT=0`; default mode leaves JIT enabled. Bun's machine-code AOT build is `bun build --compile --aot`. The output is a standalone executable containing the Bun runtime, unlike a raw C or C++ executable. Compare execution time and RSS, and report file size separately as a packaged artifact.
 
-The current Linux output and gate results use the shared `f64c2296be` Lua+JavaScript binary. The exact 3,133,440-byte image has SHA256 `0a85344fcb3f87112b9ec4de19b49386182002c8f2c95cb834c6db0040b3e340`. Raw logs and provenance are in [numbers/linux-f64](numbers/linux-f64/); [numbers/linux-d13](numbers/linux-d13/) remains the previous checkpoint. The Lua board uses Lua 5.5.0, LuaJIT 2.1.1737090214 and per-workload C++ references. The JavaScript board uses Node v26.15.1, QuickJS 2026-06-04, Bun 1.5.0 and native C references where available. Each measured startup uses zero work and each full run uses one workload iteration (JavaScript AOT uses `0` and `1`). Richards AOT uses the retained 15-sample override. DeltaBlue keeps a partial native AOT comparison because Bun AOT output verification failed. Missing references are partial or unavailable, never a pass.
+The current Linux output and gate results use the shared `9d07efbe43` Lua+JavaScript binary. The exact 3,047,424-byte image has SHA256 `51f1ebd4724ec61793ba6a659732441872ffdcab3b050fe9e58550787e5a758b`. Raw logs and provenance are in [numbers/linux-9d07](numbers/linux-9d07/); [numbers/linux-122](numbers/linux-122/) remains the previous checkpoint. The Lua board uses Lua 5.5.0, LuaJIT 2.1.1737090214 and per-workload C++ references. The JavaScript board uses Node v26.15.1, QuickJS 2026-06-04, Bun 1.5.0 and native C references where available. Each measured startup uses zero work and each full run uses one workload iteration (JavaScript AOT uses `0` and `1`). Richards AOT uses the retained 15-sample override. DeltaBlue keeps a partial native AOT comparison because Bun AOT output verification failed. Missing references are partial or unavailable, never a pass.
 
 ```sh
-python3 bench/linux_gates.py benches/numbers/linux-f64/lua \
-  benches/numbers/linux-f64/lua benches/numbers/linux-f64/js \
-  --baseline f64c2296be \
-  --js-baseline f64c2296be \
-  --js-aot-logs benches/numbers/linux-f64/js-aot \
-  --js-aot-baseline f64c2296be \
+python3 bench/linux_gates.py benches/numbers/linux-9d07/lua \
+  benches/numbers/linux-9d07/lua benches/numbers/linux-9d07/js \
+  --baseline 9d07efbe43 \
+  --js-baseline 9d07efbe43 \
+  --js-aot-logs benches/numbers/linux-9d07/js-aot \
+  --js-aot-baseline 9d07efbe43 \
   -o benches/numbers/linux-gates.tsv
 ```
 

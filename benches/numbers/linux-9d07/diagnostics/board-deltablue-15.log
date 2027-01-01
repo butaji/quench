@@ -1,0 +1,3 @@
+deltablue default ok run 4.29 ms
+deltablue-js-default ref1 /tmp/js-runtimes/node/bin/node start-ns=544511 limit=11759339.25 remove=0 run-ns=2697967 limit=10683403 remove=0 rss-bytes=1146880 limit=12877824 remove=0
+deltablue-js-default ref2 /tmp/js-runtimes/bun/package/bin/bun start-ns=544511 limit=2899236 remove=0 run-ns=2697967 limit=4515748.5 remove=0 rss-bytes=1146880 limit=5069824 remove=0

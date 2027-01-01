@@ -222,9 +222,11 @@
 ;; How many entries or rounds pay for one row that mix walks. That takes about 200 ns in JavaScript, whose operations open into more, and a round gains some 30.
 (def ROUNDS-PER-VISIT 12)
 (def (price-of f) (* (if JS ROUNDS-PER-VISIT 1) (entry-cost (fn-count f))))
+;; Price and score are rounds; unspent is visits, so convert the full price with WALKED-PER-ROUND.
+(def (pending-price p f) (<< (price-of f) (min (load1 p CHANGED) 2)))
 (def (pays-now? n)
   (let (p (prof n))
-    (> (unspent p) (* WALKED-PER-ROUND (<< (price-of (fn n)) (min (load1 p CHANGED) 2))))))
+    (> (unspent p) (* WALKED-PER-ROUND (pending-price p (fn n))))))
 ;; Between two looks at a function nothing is decided: so many of its calls are scored at once and then only counted, down to 0.
 (def (uncounted-of p) (load1 p CALLS-LEFT))
 (closed (uncounted? n)
@@ -233,7 +235,7 @@
       (uncounted-of p) 1
         (let (stable (and (>= (load1 p 0) 3) (>= (load1 p QUIET) 2))
               look (if stable 255 (- (- (<< 1 WATCH-BITS) 2) (& (+ score (>> score (+ WATCH-BITS 1))) (- (<< 1 WATCH-BITS) 1))))
-              pays (- (<< (price-of f) (min (load1 p CHANGED) 2)) score)
+              pays (- (pending-price p f) score)
               calls (if (<= (unspent p) 0) look (min look pays)))
           (if (> calls 1) (do (scored! n calls) (store1 p CALLS-LEFT calls) 1) 0)))))
 (rare (counting-ends n (f val)) (do (store1 (prof n) CALLS-LEFT 0) (notes-of f)))
@@ -268,7 +270,9 @@
     (if chg (store1 p CHANGED (min (+ (load1 p CHANGED) 1) 255)))
     (store1 p QUIET quiet)
     (store1 p 0 (min (+ hits 1) 255))
-    (if (and (>= hits 3) (>= quiet 2) (pays-now? n) (not (waits-for-callee? n))) (do (counting-ends n f) (compile-live n at)))))
+    (if (and (>= hits 1) (& (step-word (fn n)) 1) (pays-now? n))
+      (steps-made (fn n) 0 (steps-of (fn n)))
+      (if (and (>= hits 3) (>= quiet 2) (pays-now? n) (not (waits-for-callee? n))) (do (counting-ends n f) (compile-live n at))))))
 (apart (hot-hit n (f val) (a val) (b val) (c val) (d val) (e val) (g val))
   (let (at (frame 7))
     (store8 at 0 f) (store8 at 8 a) (store8 at 16 b) (store8 at 24 c)

@@ -9,7 +9,7 @@
 (rare (js-times-float a b) val (if JS (num-val (f* (float a) (float b))) (val 0)))
 (rare (js-mod-other (a val) (b val)) val (if JS (num-val (rest-of (as-float a) (as-float b))) (val 0)))
 (rare (js-mixed op (a val) (b val)) val (let (x (as-fraction a) y (as-fraction b)) (num-val (case op 0 (f+ x y) 1 (f* x y) (f- x y)))))
-(rare (js-add-other (a val) (b val)) val (if (and (str? a) (str? b)) (str-join a b) (or (str? a) (str? b)) (js-add-str a b) (js-mixed 0 a b)))
+(def (js-add-other (a val) (b val)) val (if (and (str? a) (str? b)) (str-join a b) (or (str? a) (str? b)) (js-add-str a b) (js-mixed 0 a b)))
 ;; Two numbers of known forms, or what is seldom: no form is asked for twice.
 (def (fractions-op k (x num) (y num)) val (num-val (num-op k x y)))
 (def (numbers-op k op (a val) (b val)) val
@@ -29,7 +29,6 @@
     (or (not JS) (ints? a b)) (arithmetic A-ADD a b)
     (unseen? a b) (let (x (f+ (num-of a) (num-of b))) (if (f<= x x) (num-val x) (js-add-other a b)))
     (and (float? a) (float? b)) (num-val (num-op A-ADD (num-of a) (num-of b)))
-    (and (str? a) (str? b)) (str-join a b)
     (js-add-other a b)))
 (def (lua-sub (a val) (b val)) val
   (if (fraction? a b) (in-fractions A-SUB a b)

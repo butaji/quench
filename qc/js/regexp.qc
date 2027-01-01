@@ -595,7 +595,7 @@
                           (let (cs (re-cs 0) ce (re-ce 0))
                             (raw-set a (int-word n) (str-part str cs (- ce cs)))
                             (go (if (= ce cs) (+ ce 1) ce) (+ n 1))))))))
-          (if (= cnt 0) (val 0) (do (raw-set a (js-length) (int-word cnt)) a)))))))
+          (if (= cnt 0) (val 0) (js-sized a cnt)))))))
 
 (apart (js-str-search (f val) (l val)) val
   (let (str (js-text (lua-first l) 0) arg (lua-pick l 1)
@@ -613,7 +613,7 @@
 ;; [start, end] of a group, as an array.
 (def (js-re-pair cs ce) val
   (let (p (js-instance (loadv ROOTS R-ARRAY-PROTO) (val 0)))
-    (raw-set p (int-word 0) (int-word cs)) (raw-set p (int-word 1) (int-word ce)) (raw-set p (js-length) (int-word 2)) p))
+    (raw-set p (int-word 0) (int-word cs)) (raw-set p (int-word 1) (int-word ce)) (js-sized p 2)))
 ;; The groups of the last match, by name: what each group holds, or its [start, end] when pairs.
 (closed (js-re-groups-of (re val) (str val) pairs) val
   (let (src (js-re-source re) obj (new-table))
@@ -629,7 +629,7 @@
 (closed (js-re-indices (re val) (str val)) val
   (let (ng (load8 RE-NG 0) ix (js-instance (loadv ROOTS R-ARRAY-PROTO) (val 0)))
     (rec go (g 0) (if (<= g ng) (do (raw-set ix (int-word g) (if (and (>= (re-cs g) 0) (>= (re-ce g) (re-cs g))) (js-re-pair (re-cs g) (re-ce g)) (val 0))) (go (+ g 1)))))
-    (raw-set ix (js-length) (int-word (+ ng 1)))
+    (js-sized ix (+ ng 1))
     (if (js-re-has-names re) (raw-set ix (name-of "groups") (js-re-groups-of re str 1)))
     ix))
 ;; What a match array has beyond its entries: groups with names, indices with flag d.
@@ -725,4 +725,4 @@
                         (rec groups (g 1 n (+ n 1))
                           (if (or (> g ng) (>= n limit)) n
                             (do (raw-set a (int-word n) (if (>= (re-ce g) (max 0 (re-cs g))) (str-part s (re-cs g) (- (re-ce g) (re-cs g))) (val 0))) (groups (+ g 1) (+ n 1))))))))))))
-    (raw-set a (js-length) (int-word put)) a))
+    (js-sized a put)))

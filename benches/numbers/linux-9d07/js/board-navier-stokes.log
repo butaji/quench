@@ -1,0 +1,22 @@
+  [115ms]  bundle  1 module
+   [93ms]   check  692 lines
+  [198ms] compile  /tmp/quench-9d07/target/tmpdb_s0fpo/navier-stokes.bun-aot  71.0 MB
+         build id  a305ffbd9cbc8b4aee936ea2da08d45a
+navier-stokes no-jit ok run 19.30 ms
+navier-stokes-js-no-jit ref1 /tmp/js-runtimes/node/bin/node --jitless start-ns=580165 limit=12131127.75 remove=0 run-ns=18585872 limit=34762287.5 remove=0 rss-bytes=2818048 limit=13264896 remove=0
+navier-stokes-js-no-jit ref2 /tmp/js-runtimes/quickjs/qjs start-ns=580165 limit=1108596.75 remove=0 run-ns=18585872 limit=20674972.5 remove=0 rss-bytes=2818048 limit=1052672 remove=1765376
+navier-stokes-js-no-jit ref3 env BUN_JSC_useJIT=0 /tmp/js-runtimes/bun/package/bin/bun start-ns=580165 limit=3332858.25 remove=0 run-ns=18585872 limit=19118505.5 remove=0 rss-bytes=2818048 limit=3653632 remove=0
+navier-stokes-js-no-jit init-rss-bytes=884736 limit=1052672 remove=0
+navier-stokes default ok run 21.38 ms
+navier-stokes-js-default ref1 /tmp/js-runtimes/node/bin/node start-ns=564812 limit=11731127.25 remove=0 run-ns=21548850 limit=21187545.5 remove=361304.5 rss-bytes=5062656 limit=16126976 remove=0
+navier-stokes-js-default ref2 /tmp/js-runtimes/bun/package/bin/bun start-ns=564812 limit=2657304 remove=0 run-ns=21548850 limit=11744567.5 remove=9804282.5 rss-bytes=5062656 limit=6248448 remove=0
+navier-stokes-js-default body-run-ns=20984038 limit=11744567.5 remove=9239470.5
+navier-stokes-js-default init-run-ns=564812 limit=11744567.5 remove=0
+navier-stokes aot ok first 5.88 ms build 1.582 s
+navier-stokes aot start 0.092 ms run 4.520 ms peak 2692 KiB image 633376 bytes
+navier-stokes-js-aot ref1 /tmp/board-d13/navier-dynamic start-ns=92049 limit=320260.5 remove=0 run-ns=4519544 limit=1516586.5 remove=3002957.5 rss-bytes=2756608 limit=1179648 remove=1576960
+navier-stokes-js-aot ref2 /tmp/board-d13/navier-static start-ns=92049 limit=229681.5 remove=0 run-ns=4519544 limit=1394903.5 remove=3124640.5 rss-bytes=2756608 limit=1069056 remove=1687552
+navier-stokes-js-aot ref3 /tmp/quench-9d07/target/tmpdb_s0fpo/navier-stokes.bun-aot start-ns=92049 limit=1367204.25 remove=0 run-ns=4519544 limit=1431563.5 remove=3087980.5 rss-bytes=2756608 limit=13854720 remove=0
+navier-stokes-js-aot body-run-ns=4427495 limit=1394903.5 remove=3032591.5
+navier-stokes-js-aot init-run-ns=92049 limit=1394903.5 remove=0
+navier-stokes-js-aot init-rss-bytes=393216 limit=1069056 remove=0

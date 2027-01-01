@@ -58,6 +58,18 @@ def gate_status(row):
     return ("partial-" + measured) if partial else measured
 
 
+def gate_ratio_text(row):
+    status = gate_status(row)
+    if status == "unavailable":
+        return "—"
+    ratio = float(row["actual"])
+    if status in ("miss", "partial-miss"):
+        marker = r"\*" if status == "partial-miss" else ""
+        return f"**{ratio:.3f}×**{marker}"
+    marker = "†" if status == "partial-pass" else ""
+    return f"{ratio:.3f}×{marker}"
+
+
 def slug(label):
     key = re.sub(r"[^a-z0-9]", "", label.lower())
     return ALIASES.get(key, re.sub(r"[^a-z0-9]+", "-", label.lower()).strip("-"))
@@ -288,6 +300,28 @@ def render(gate_rows, evidence):
         lines.append(f"| {suite} | {mode} | " + " | ".join(
             str(full_counts[(suite, mode, status)]) for status in ("pass", "fail", "partial", "unavailable")) + " |")
 
+    raw_modes = ("no-jit", "default", "aot")
+    raw_metrics = ("startup", "runtime", "rss")
+    gate_lookup = {(row["suite"].lower(), slug(row["workload"]), row["mode"], row["metric"].lower()): row
+                   for row in gate_rows}
+    lines += ["", "## Per-workload gate cost ratios", "",
+              "Each cell reports `Quench / reference` against the gate row’s recorded reference; lower is better. Bold ratios miss that row’s gate limit. `*` marks a partial-reference miss (a lower bound), `†` a partial-reference pass (uncredited), and `—` an unavailable comparison.", ""]
+    for suite, title in (("js", "JavaScript"), ("lua", "Lua")):
+        workloads = sorted({slug(row["workload"]) for row in gate_rows if row["suite"].lower() == suite})
+        if not workloads:
+            continue
+        columns = [f"{mode} {metric}" for mode in raw_modes for metric in raw_metrics]
+        lines += ["", f"### {title} per-workload gate cost ratios", "",
+                  "| Workload | " + " | ".join(columns) + " |",
+                  "| --- | " + " | ".join("---:" for _ in columns) + " |"]
+        for work in workloads:
+            cells = []
+            for mode in raw_modes:
+                for metric in raw_metrics:
+                    row = gate_lookup.get((suite, work, mode, metric))
+                    cells.append(gate_ratio_text(row) if row else "—")
+            lines.append("| " + work + " | " + " | ".join(cells) + " |")
+
     leaders = scored[:3]
     lines += ["", "## Leader evidence and next experiments", ""]
     if not leaders:
@@ -304,7 +338,7 @@ def render(gate_rows, evidence):
         next_step = {
             "virtual-calls": "Build a short dispatch probe with one stable receiver class and method target, then an alternating-class case. Keep call count equal and inspect whether the projection removes lookup and type work without increasing guards.",
             "chain": "Relink one existing node while preserving identity and head/tail invariants. Compare repeated transfers with a no-allocation C probe to see whether a generalized relink path removes extra node allocation or copy work.",
-            "vector-append": "Separate logical length from capacity in an append probe. Establish the growth rule, then test whether the capacity bound can be hoisted while preserving growth and allocation behavior.",
+            "vector-append": "Use the C, Lua, and JS append probes to compare generated growth and element-store work. Test only shared facts that preserve geometric growth and equal outputs.",
         }.get(item["name"], "Isolate this mapped operation in its existing C and language probe, verify equal work, then measure a 100/300-step slope and inspect generated cost before proposing a general QC change.")
         lines.append("Next experiment: " + next_step)
         lines.append("")
@@ -334,7 +368,7 @@ def check_inputs(items, scored):
     assert all(item["score"] is not None and item["reach"] >= item["covered"] for item in scored)
     coverage = {item["name"]: item["reach"] for item in items}
     assert coverage["chain"] == 4, "chain must include its three Lua workloads and JS Richards"
-    assert coverage["vector-append"] == 5, "vector-append must include four Lua mappings and JS DeltaBlue"
+    assert coverage["vector-append"] == 6, "vector-append must include four Lua mappings and JS DeltaBlue and Richards"
     assert cost_gap(0.5, 0.5) == 0.0
     assert abs(cost_gap(1.0, 0.5) - 0.5) < 1e-12
     assert cost_gap(0.25, 0.5) == 0.0

@@ -1,0 +1,9 @@
+  [154ms]  bundle  1 module
+  [101ms]   check  836 lines
+  [201ms] compile  /tmp/quench-122/target/tmpgmtx34ic/richards.bun-aot  70.9 MB
+         build id  a6f40343b7b64a3429e806091de63373
+richards aot ok first 0.47 ms build 0.193 s
+richards aot start 0.073 ms run 0.118 ms peak 384 KiB image 145376 bytes
+richards-js-aot ref1 /tmp/board-d13/richards-dynamic start-ns=72940 limit=265518 remove=0 run-ns=117527 limit=209000.5 remove=0 rss-bytes=393216 limit=393216 remove=0
+richards-js-aot ref2 /tmp/board-d13/richards-static start-ns=72940 limit=207395.25 remove=0 run-ns=117527 limit=154067 remove=0 rss-bytes=393216 limit=473088 remove=0
+richards-js-aot ref3 /tmp/quench-122/target/tmpgmtx34ic/richards.bun-aot start-ns=72940 limit=1157330.25 remove=0 run-ns=117527 limit=762109 remove=0 rss-bytes=393216 limit=11713536 remove=0

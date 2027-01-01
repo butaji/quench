@@ -1,0 +1,6 @@
+deltablue aot ok first 1.58 ms build 1.931 s
+deltablue aot start 0.147 ms run 0.313 ms peak 384 KiB image 234736 bytes
+deltablue-js-aot ref1 /tmp/deltablue-native-dynamic start-ns=147292 limit=697448.25 remove=0 run-ns=313122 limit=569363.5 remove=0 rss-bytes=393216 limit=1277952 remove=0
+deltablue-js-aot ref2 /tmp/deltablue-native-static start-ns=147292 limit=245251.5 remove=0 run-ns=313122 limit=275029.5 remove=38092.5 rss-bytes=393216 limit=1234944 remove=0
+deltablue-js-aot body-run-ns=165830 limit=275029.5 remove=0
+deltablue-js-aot init-run-ns=147292 limit=275029.5 remove=0

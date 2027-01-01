@@ -169,7 +169,7 @@
 (closed (js-arguments (l val)) val
   (let (n (max 0 (- (list-count l) 1)) t (js-instance (loadv ROOTS R-OBJECT-PROTO) (val n)))
     (rec go (i 0) (if (< i n) (do (raw-set t (int-word i) (list-at l (+ i 1))) (go (+ i 1)))))
-    (raw-set t (js-length) (int-word n)) t))
+    (js-sized t n)))
 ;; What a call gives its function as `this`: the object whose field it is.
 (def (receiver owner) (if (< owner 0) (plain-constant 0) (< owner (g F-FRESH)) (let (d (reg)) (settle owner d)) owner))
 ;; What is written waits for the right side.
