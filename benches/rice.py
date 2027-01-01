@@ -272,21 +272,22 @@ def render(gate_rows, evidence):
         lines.append(f"| {suite} | {mode} | {metric} | {passed} | {missed} | {partial} | {partial_pass} | {unavailable} |")
 
     full_counts = Counter()
-    for metrics in workload_modes.values():
+    for (suite, _, mode), metrics in workload_modes.items():
         rows = [metrics.get(metric) for metric in ("startup", "runtime", "rss")]
         statuses = [gate_status(row) if row is not None else "unavailable" for row in rows]
         if "unavailable" in statuses:
-            full_counts["unavailable"] += 1
+            full_counts[(suite, mode, "unavailable")] += 1
         elif any(status.startswith("partial-") for status in statuses):
-            full_counts["partial"] += 1
+            full_counts[(suite, mode, "partial")] += 1
         elif "miss" in statuses:
-            full_counts["fail"] += 1
+            full_counts[(suite, mode, "fail")] += 1
         else:
-            full_counts["pass"] += 1
-    lines += ["", "### Full workload mode checks", "", "One check passes only when startup, runtime, and RSS all pass against complete reference sets.", "",
-              "| Complete pass | Complete fail | Partial reference | Unavailable |", "| ---: | ---: | ---: | ---: |"]
-    lines.append("| " + " | ".join(str(full_counts[name]) for name in
-                                    ("pass", "fail", "partial", "unavailable")) + " |")
+            full_counts[(suite, mode, "pass")] += 1
+    lines += ["", "### Full workload mode checks", "", "A pass requires startup, runtime, and RSS to pass against complete reference sets.", "",
+              "| Suite | Mode | Complete pass | Complete fail | Partial reference | Unavailable |", "| --- | --- | ---: | ---: | ---: | ---: |"]
+    for suite, mode in sorted({(suite, mode) for suite, mode, _ in full_counts}):
+        lines.append(f"| {suite} | {mode} | " + " | ".join(
+            str(full_counts[(suite, mode, status)]) for status in ("pass", "fail", "partial", "unavailable")) + " |")
 
     leaders = scored[:3]
     lines += ["", "## Leader evidence and next experiments", ""]

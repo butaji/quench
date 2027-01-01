@@ -103,13 +103,11 @@ The current normalized table uses the single Lua+JS `target/quench` build at
 [`numbers/linux-d13`](../numbers/linux-d13/). The AOT rows pass the candidate
 compile and output checks; failed Bun references stay marked partial or
 missing. One native AOT reference is enough when a workload has only a dynamic
-or static C/C++ executable. DeltaBlue's Bun AOT check failed, and its native
-AOT measurement is pending validation; it remains unavailable in the current
-table.
+or static C/C++ executable. DeltaBlue's Bun AOT check failed; its native C++
+measurement is retained as a partial reference in the table. The matched
+worklist behavior and reference outputs are documented in
+[`deltablue.md`](deltablue.md).
 
-Across the 66 full workload mode checks (startup, runtime, and RSS together),
-15 passed against complete reference sets, 45 failed at least one complete
-gate, four used partial reference sets, and two were unavailable. Per metric
-counts and the generated queue are in [`RICE.md`](../RICE.md). The gate TSV
-includes the missing-reference markers, so partial passes do not count as
-wins.
+The generated per-suite and per-mode full workload rollup is in
+[`RICE.md`](../RICE.md), alongside its per-metric counts. The gate TSV includes
+missing-reference markers, so partial passes do not count as wins.

@@ -140,9 +140,9 @@ js	deltablue	no-jit	rss	0.451127819549	1	0.25	ratio	d13a7e784d	measured	board-de
 js	deltablue	default	startup	0.201316682147	1	0.75	ratio	d13a7e784d	measured	board-deltablue.log:16;ref-lines=15,16;limiter=bun;reference=3.92228e+06
 js	deltablue	default	runtime	0.278274376967	1	0.5	ratio	d13a7e784d	measured	board-deltablue.log:16;ref-lines=15,16;limiter=bun;reference=1.03692e+07
 js	deltablue	default	rss	0.0638830897704	1	0.25	ratio	d13a7e784d	measured	board-deltablue.log:16;ref-lines=15,16;limiter=bun;reference=1.96198e+07
-js	deltablue	aot	startup				ratio	d13a7e784d	missing	board-deltablue.log;missing_ref=bun-aot,native-c;failure-lines=18
-js	deltablue	aot	runtime				ratio	d13a7e784d	missing	board-deltablue.log;missing_ref=bun-aot,native-c;failure-lines=18
-js	deltablue	aot	rss				ratio	d13a7e784d	missing	board-deltablue.log;missing_ref=bun-aot,native-c;failure-lines=18
+js	deltablue	aot	startup	0.663729899139	1	0.75	ratio	d13a7e784d	measured	board-deltablue.log:22;ref-lines=21,22;limiter=native-c-static;reference=424049;missing_ref=bun-aot@board-deltablue.log:18
+js	deltablue	aot	runtime	0.696074873353	1	0.5	ratio	d13a7e784d	measured	board-deltablue.log:22;ref-lines=21,22;limiter=native-c-static;reference=534556;missing_ref=bun-aot@board-deltablue.log:18
+js	deltablue	aot	rss	0.230769230769	1	0.75	ratio	d13a7e784d	measured	board-deltablue.log:21;ref-lines=21,22;limiter=native-c-dynamic;reference=1.70394e+06;missing_ref=bun-aot@board-deltablue.log:18
 js	earley-boyer	no-jit	startup	0.444488077634	1	0.75	ratio	d13a7e784d	measured	board-earley-boyer.log:42;ref-lines=40,41,42;limiter=bun-no-jit;reference=7.17089e+06
 js	earley-boyer	no-jit	runtime	0.604106733415	1	0.5	ratio	d13a7e784d	measured	board-earley-boyer.log:42;ref-lines=40,41,42;limiter=bun-no-jit;reference=4.41738e+07
 js	earley-boyer	no-jit	rss	0.980335032775	1	0.25	ratio	d13a7e784d	measured	board-earley-boyer.log:41;ref-lines=40,41,42;limiter=quickjs;reference=1.12476e+07

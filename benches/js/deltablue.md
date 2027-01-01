@@ -92,11 +92,12 @@ python3 bench/v8v7.py \
   --reference aot /tmp/deltablue-native-static --runs 3 /tmp/v8v7 deltablue
 ```
 
-All Quench and native outputs matched Node. Quench AOT measured 0.144 ms startup, 0.511 ms run, 384 KiB peak RSS, and a
+All Quench and native outputs matched Node. Quench AOT measured 0.281 ms startup, 0.372 ms run, 384 KiB peak RSS, and a
 238,976-byte image. Separate 15-start, 15-run native medians were 1.031/0.976
 ms startup/run for dynamic C++ and 0.476/0.497 ms for static C++; peak RSS was
-1,664/1,672 KiB. The 3-run gate matched outputs but missed the static C++
-AOT speed threshold (0.327 ms), so the workload remains incomplete. The comparison output is in
+1,664/1,672 KiB. The 3-run gate matched outputs but missed the 2x AOT speed
+gate against static C++ (0.535 ms reference, 0.267 ms Quench limit), so the
+workload remains incomplete. The comparison output is in
 [`deltablue-native-d13.log`](../numbers/diagnostics/deltablue-native-d13.log);
 native timing details are in
 [`deltablue-native-times-d13.log`](../numbers/diagnostics/deltablue-native-times-d13.log).
