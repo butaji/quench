@@ -592,6 +592,10 @@ if [ "$host" = linux ] || [ "$host" = mac ]; then
      python3 bench/operations.py target/quench "$@" --gaps target/operations.qc >target/operations.cost) &
     jobs="$jobs $!"
 fi
+# The same rows as C (qc/kit/c.qc): coroutines, errors and a collector that moves objects, and a few programs by chance.
+if [ "$host" = linux ]; then
+    (cd ../.. && python3 benches/c.py --same tests/threads.lua && python3 benches/c.py --same --programs 4 --seed 7) & jobs="$jobs $!"
+fi
 # No goal that was met may be lost: memory, startup and counted work of all 22 programs in all modes.
 # No algorithm of the benchmarks may take more instructions than it did, nor print anything else.
 if [ "$host" = linux ]; then

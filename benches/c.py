@@ -3,6 +3,8 @@
 
 benches/c.py [--programs N] [--seed S] [--part I/K] [--show M]    N programs by chance (programs.py), or part I of K of them
 benches/c.py --show 1 FILE.lua ...                                these programs; the first argument of each says how many rounds it runs
+benches/c.py --same [FILE.lua ...]                                only whether both print the same
+Needs a clang that knows `preserve_none` (19 or later), lld, valgrind and objdump.
 
 For each the instructions of a round and the time of it, finished / C, and for the M worst both machine codes of what runs most, side by side.
 TIME DECIDES: clang lays loops out several times and uses wide registers, which may be more instructions in less time. Where both take the same time within
@@ -11,6 +13,7 @@ NOISE, which is what a busy machine adds, the instructions tell. C sees only the
 import argparse
 import bisect
 import re
+import shutil
 import struct
 import subprocess
 import sys
@@ -25,7 +28,9 @@ root = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(root / "bench"))
 from callgrind import run_callgrind
 kit = root / "target/c"
-CLANG = ["clang-20", "-O3", "-march=x86-64-v3", "-ffp-contract=off", "-fno-math-errno", "-fwrapv", "-fno-strict-aliasing", "-fno-builtin", "-fPIE",
+KNOWS = "#if !__has_attribute(preserve_none)\n#error too old\n#endif"
+CLANG = next((c for c in ["clang", *(f"clang-{n}" for n in range(30, 18, -1))] if shutil.which(c) and not subprocess.run([c, "-fsyntax-only", "-xc", "-"], input=KNOWS, text=True, stderr=subprocess.DEVNULL).returncode), None)
+OPTIONS = ["-O3", "-march=x86-64-v3", "-ffp-contract=off", "-fno-math-errno", "-fwrapv", "-fno-strict-aliasing", "-fno-builtin", "-fPIE",
          "-fno-stack-protector", "-fno-asynchronous-unwind-tables", "-w", "-Xclang", "-no-enable-noundef-analysis", "-nostdlib", "-static", "-fuse-ld=lld"]
 CODE_BELOW = 1 << 28       # the table: an instruction reaches both
 
@@ -135,7 +140,7 @@ def made(file):
     text, places = in_c(Rows(rows([kit / "quench", "aot", file, image])), Rows((kit / "quench.rows").read_text()), image)
     both.write_text(text)
     c = here / file.stem
-    run([*CLANG, both, "-o", c, f"-Wl,--image-base={places['T'] - CODE_BELOW}", *(f"-Wl,--defsym={name}={at}" for name, at in places.items())])
+    run([CLANG, *OPTIONS, both, "-o", c, f"-Wl,--image-base={places['T'] - CODE_BELOW}", *(f"-Wl,--defsym={name}={at}" for name, at in places.items())])
     return aot, c
 
 
@@ -161,6 +166,12 @@ def counted(program, rounds):
                 often[at] = often.get(at, 0) + int(m[2])
             skip = 0
     return done.stdout, often
+
+
+def same(file):
+    """What differs between what both print, or nothing."""
+    said = [subprocess.run([p, "100"], capture_output=True, text=True, timeout=50) for p in made(file)]
+    return [] if said[0].stdout == said[1].stdout and said[0].returncode == said[1].returncode else [f"{file}: in C it ends with {said[1].returncode} and prints {said[1].stdout[-200:]!r}"]
 
 
 def compared(file, rounds=ROUNDS):
@@ -223,8 +234,12 @@ def main():
     options.add_argument("--seed", type=int, default=1)
     options.add_argument("--part", default="1/1", help="I/K")
     options.add_argument("--show", type=int, default=3)
+    options.add_argument("--same", action="store_true")
     options.add_argument("files", nargs="*", type=Path)
     options = options.parse_args()
+    if not CLANG:
+        print("C printer: not checked, there is no clang from 19 on")
+        return 0
     build()
     part, parts = map(int, options.part.split("/"))
     files = options.files
@@ -233,6 +248,10 @@ def main():
         for k in range(part - 1, options.programs, parts):
             files.append(kit / "lua" / f"p{options.seed}-{k}.lua")
             files[-1].write_text(program(k, options.seed))
+    if options.same:
+        wrong = [line for file in files for line in same(file)]
+        print("\n".join(wrong) or f"C printer: {len(files)} programs print the same")
+        return bool(wrong)
     with ThreadPoolExecutor(4) as pool:
         done = list(pool.map(compared, files))
     wrong = [(file, why) for file, both, why in done if not both]
