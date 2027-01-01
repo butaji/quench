@@ -222,6 +222,7 @@ twice=$(grep -ohE '\bF-[A-Z-]+ [0-9]+\b' qc/core/parts.qc qc/rt/heap.qc qc/lua/c
 [ -z "$twice" ] || { echo "two questions have the number $twice" >&2; exit 1; }
 python3 tests/test_goals.py
 python3 tests/test_improve.py
+python3 tests/test_check_proofs.py
 python3 tests/test_linux_gates.py
 python3 tests/test_parts.py
 python3 tests/test_round.py
