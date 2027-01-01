@@ -26,4 +26,4 @@
   (rec go (c 0)
     (if (< c 256)
       (let (k (load1 (+ to c) 0))
-        (do (store1 (+ to c) 0 (if (<= c 32) BLANK (and (< c 127) (= (& k (| NAME NUMBER QUOTE OTHER)) 0)) (| k SIGN) k)) (go (+ c 1)))))))
+        (do (store1 (+ to c) 0 (if (<= c 32) (| k BLANK) (and (< c 127) (= (& k (| NAME NUMBER QUOTE OTHER)) 0)) (| k SIGN) k)) (go (+ c 1)))))))

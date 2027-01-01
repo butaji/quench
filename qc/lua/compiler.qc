@@ -54,6 +54,7 @@
       (store8 OWN-AT 0 mark)
       code)))
 (closed (sited-rows f loop-row ext)
+  (tell-ends f (load8 OWN-AT 0) -1)
   (let (mark (load8 OWN-AT 0) sets (reads-later f) n (- (fn-count f) 1) rows (fn-rows f) pool (fn-constants f))
     (rec go (i 0)
       (if (< i n)
@@ -214,12 +215,12 @@
 ;; Opening a callee pays per call: one called for every call of its caller is opened up to MOST-FREQUENT rows, a rarer one up to its share.
 ;; One that has code, called in a loop of the caller itself, may have as many rows as the rounds of that loop so far pay for,
 ;; beside all that was walked for the caller already.
-(def (round-rows f) (if (and (load8 OFTEN 0) (load8 LOOPS 0) (not (load8 ENTERED 0)) (compiled? (number-of-fn f))) (/ (- (load8 OFTEN 16) (load8 ROWS-DONE 0)) WALKED-PER-ROW) 0))
+(def (round-rows f) (if (and (load8 OFTEN 0) (load8 LOOPS 0) (not (load8 ENTERED 0)) (compiled? (number-of-fn f)) (not (some-row f 0 loop-row?))) (/ (- (load8 OFTEN 16) (load8 ROWS-DONE 0)) WALKED-PER-ROW) 0))
 (closed (as-often f)
   (let (n (number-of-fn f))
     (if (< n (load8 FIRST-LUA 0)) (most-bound)
       (<= (fn-count f) (round-rows f)) HIGHEST
-      (frequent-rows (load4 (prof n) 4) (max 1 (load8 OFTEN 8))))))
+      (opened-to f))))
 ;; Use the same budget as mix when choosing between opening a call and calling its compiled body.
 (def (calls-lua? f i) (returns-in? (called-by (row-at (fn-rows f) i))))
 (def (opened-to f) (if (not (some-row f 0 calls-lua?)) (leaf-rows (some-row f 0 loop-row?)) (some-row f 0 loop-row?) (round-rows f) (frequent-rows (load4 (prof (number-of-fn f)) 4) (max 1 (load8 OFTEN 8)))))
@@ -234,7 +235,8 @@
     (< what -1) (const (default-blocks what) INT)
     (= what F-ALIAS)
       (if (and (known v) (>= (lo v) (load8 FIRST-LUA 0)))
-        (let (id (alias-of (lo v))) (if (and id (or (goes-live? (lo v)) (and (< (most-bound) HIGHEST) (or (>= (rows) MOST-STANDING) (> (fn-count (fn (lo v))) (opened-to (fn (lo v)))))))) (const id INT) -1))
+        (do (tell-ends (fn (lo v)) (load8 OWN-AT 0) -1)
+            (let (id (alias-of (lo v))) (if (and id (or (goes-live? (lo v)) (and (< (most-bound) HIGHEST) (or (>= (rows) MOST-STANDING) (> (fn-count (fn (lo v))) (opened-to (fn (lo v)))))))) (const id INT) -1)))
         -1)
     (= what F-FITS)
       (if (not (known v)) (const 0 INT)
