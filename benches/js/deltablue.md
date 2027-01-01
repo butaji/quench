@@ -6,6 +6,7 @@ Keeps a chain and a projection of constraints satisfied while values change.
 
 | Algorithm | Where in the program | Primitive |
 | --- | --- | --- |
+| Inherited method called on two subclasses | `Constraint.prototype.satisfy` on `UnaryConstraint` and `BinaryConstraint` | `inherited-call` |
 | Method of an object chosen by its class | `Constraint` and its four kinds | `virtual-calls` |
 | List that grows and is read by index | `OrderedCollection`, `Plan` | `vector-append` |
 | A plan walked: each constraint writes one variable | `Plan.execute` | `plan-walk` |
