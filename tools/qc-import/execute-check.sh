@@ -12,6 +12,24 @@ failure() {
     run_cli "$@" 2>err || status=$?
     test "$status" = "$expected"
 }
+# A rejected promise is reported after successful evaluation. An actual
+# throw, setup error, module failure or explicit exit remains distinct.
+echo 'Promise.reject(new TypeError("pending"));' > rejected.js
+failure 5 rejected.js
+grep -q 'TypeError: pending' err
+echo 'let p = Promise.reject(1); Promise.resolve().then(() => p.catch(() => {}));' > late.js
+run_cli late.js
+failure 1 --preload rejected.js late.js
+failure 1 --module rejected.js
+echo 'await Promise.reject(new TypeError("module"));' > module.js
+failure 4 --module module.js
+echo 'Promise.reject(1); throw new RangeError("synchronous");' > abrupt.js
+failure 4 abrupt.js
+grep -qx 'js: abrupt.js: runtime RangeError' err
+echo 'process.exit(5);' > exit.js
+failure 96 exit.js
+echo 'process.exitCode = 5; Promise.reject(1);' > exit.js
+failure 96 exit.js
 echo 'print(scriptArgs.length, scriptArgs[0], scriptArgs[1]);' > args.js
 test "$(run_cli args.js one two)" = '3 args.js one'
 cat > main.js <<'JS'
