@@ -151,7 +151,7 @@
         (rec go (i 0)
           (if (and (skip-blank) (< i MOST-USUAL))
             (let (w (read-word) n (+ (do (skip-blank) (number-read)) (meaning w)))
-              (if (and (= (what w) 1) (< n (made))) (do (store2 (+ USUAL (* 2 i)) 0 n) (go (+ i 1))) (go i)))
+              (if (and (< n (made)) (or (= (what w) 1) (and (meaning w) (& (fn-notes (fn n)) FAMILY)))) (do (store2 (+ USUAL (* 2 i)) 0 n) (go (+ i 1))) (go i)))
             (store8 USUAL-COUNT 0 i)))))))
 (closed (prepare-build m)
   (usual-read)
