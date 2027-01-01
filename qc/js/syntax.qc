@@ -156,7 +156,7 @@
   (let (n (- (list-count l) 1))
     (if (int? k) (if (u< (int-of k) n) (list-at l (+ (int-of k) 1)) (val 0))
       (= k (js-length)) (int-word (max n 0))
-      (let (w (key-of k)) (if (int? w) (js-given l w) (field-get (js-arguments l) w))))))
+      (let (w (key-of k)) (if (int? w) (js-given l w) (number? w) (val 0) (field-get (js-arguments l) w))))))
 ;; The same values for another `this`.
 (closed (js-passed (l val) (this val)) val (if (= (lua-first l) this) l (list-with (list-1 this) (lua-rest l 1))))
 (closed (js-call (f val) (l val)) val

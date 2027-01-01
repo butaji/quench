@@ -411,3 +411,8 @@ for (var k = 0; k < 400; k++) {
   if (k % 399 == 0) console.log(out.join(" "));
 }
 })();
+// A field that gets whole numbers and fractions keeps one form, but shows, compares and counts like both.
+function Spot(x, y) { this.x = x ? x : 0; this.y = y ? y : 0; }
+function moved(a, b) { return new Spot(a.x + b.x, a.y * 0.5); }
+function walk(n) { var s = new Spot(3, 4), d = new Spot(1), i, all = []; for (i = 0; i < n; i++) s = moved(s, d); all[s.x] = s.y; return [s.x, s.y, d.y, s.x === n + 3, s.x % 2, s.x & 3, all.length, String(s.x), 1 / d.y]; }
+console.log(walk(4).join(" "), walk(1).join(" "));

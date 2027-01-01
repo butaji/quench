@@ -17,7 +17,7 @@
     (rec go (i 0) (and (< i (load8 THIS-ROUND 32)) (or (let (f (fn (load8 (nth CALLED-IN i) 0))) (u< (- pc (fn-rows f)) (* ROW (fn-count f)))) (go (+ i 1)))))))
 (def (held-object? m) (and (one-of m) (or (= (& m 255) K-TABLE) (= (& m 255) K-VALS) (= (& m 255) K-LIST) (is-function m))))
 ;; May one of s have been made in this round? A boxed integer says so itself.
-(def (new-one? m) (if (< m 0) 0 (= m K-INT) 0 (not (held-object? m)) 1 (is-function m) (= (load4 (+ MADE-ROUND (* 4 (origin (>> m 8)))) 0) (stamp)) (row-in-round? (>> m 8))))
+(def (new-one? m) (if (< m 0) 0 (= m K-INT) 0 (not (held-object? m)) 1 (is-function m) (= (load4 (+ MADE-ROUND (* 4 (origin (>> m 8)))) 0) (stamp)) (or (one-of-many? m) (and (list-being m) (u< (- (>> m 8) (int (fn 0))) (* 65536 FN))) (row-in-round? (>> m 8)))))
 (def (some-new? p)
   (and (<= (load8 p 16) BELOW-TAG) (or (> (load8 p 24) 0) (< (load8 p 16) (<< T-BOOL TAG)))
     (let (s (being-in p)) (if (< s 0) 0 (some-of s new-one?)))))
@@ -58,7 +58,7 @@
     (if all (rec go (q (load8 all 48)) (if q (do (if (some? q) (reaches (being-in q))) (go (load8 q 48))))))))
 (def (reached-all)
   (let (n (- (load8 REACH-COUNT 0) 1)) (if (>= n 0) (do (store8 REACH-COUNT 0 n) (reaches-in (load8 (nth TO-REACH n) 0)) (reached-all)))))
-(def (reaches-from pc n) (if (calls? (runs pc)) (rec go (i 0 s (load8 (call-at pc) 24)) (if (< i (many-in s)) (do (if (not (new-one? (being-at s i))) (reaches-one (being-at s i) 0)) (go (+ i 1) s)))) 0) 0)
+(def (reaches-from pc n) (if (calls? (runs pc)) (rec go (i 0 s (load8 (call-at pc) 24)) (if (< i (many-in s)) (do (if (or (one-of-many? (being-at s i)) (not (new-one? (being-at s i)))) (reaches-one (being-at s i) 0)) (go (+ i 1) s)))) 0) 0)
 ;; Does this row give something new to an older object?
 (closed (gives-away pc n)
   (let (g (runs pc) at (call-at pc) k (>> (load8 at 32) 16))
@@ -116,9 +116,9 @@
   (let (g (runs pc) at (call-at pc))
     (if (and (or (= g lua-set-index) (= g lua-field)) (or (<= (load8 at 24) 0) (some-of (load8 at 24) old?))) (if (> (load8 at 8) 0) (reaches (load8 at 8))))
     0))
-(def (makes-dead pc n) (and (= (runs pc) lua-table) (not (old? (| K-TABLE (<< (int pc) 8))))))
+(def (makes-dead pc n) (and (= (runs pc) lua-table) (not (old? (table-of pc)))))
 (closed (told-fate pc n)
-  (if (= (runs pc) lua-table) (let (at (fate pc)) (store8 at 0 (| (load8 at 0) (if (old? (| K-TABLE (<< (int pc) 8))) OUTLASTS DIES)))))
+  (if (= (runs pc) lua-table) (let (at (fate pc)) (store8 at 0 (| (load8 at 0) (if (old? (table-of pc)) OUTLASTS DIES)))))
   0)
 ;; Each way out of the round names it, but for a `goto`.
 (def (number-of-round f pc) (+ (fn-constants f) (* 8 (pool-place (last-put f (if (= (row-op pc) lua-floor) (row-a pc) (row-b pc)) pc)))))

@@ -2,13 +2,18 @@
 (use "js/regexp.qc")
 (def (js-bind (t val) name f listed) val
   (let (c (bind-lib t name f listed 1)) (store8 c 16 0) c))
-;; Native library functions take only the explicit arguments.
-(closed (js-native (f val) (l val)) val
-  (lua-call-list (loadv f 24) (lua-rest l 1)))
-(def (js-lib (t val) name f listed)
-  (let (c (bind-lib t name js-native 1 2))
-    (store8 c 16 0)
-    (store8 c 24 (make-closure (if listed (listing f) f) listed 0))))
+;; What is shared with Lua gets only what the program wrote: no `this`, and numbers where it needs them.
+(rare (js-made-number (x val)) val (js-number x))
+(def (js-math k (f val) (self val) (x val) (y val)) val
+  (let (x (if (number? x) x (js-made-number x)))
+    (case k 0 (lib-sqrt f x) 1 (lib-abs f x) 2 (lib-floor f x) 3 (lib-ceil f x) (js-curve k f x y))))
+(rare (js-curve k (f val) (x val) (y val)) val
+  (case k 4 (lib-sin f x) 5 (lib-cos f x) 6 (lib-tan f x) 7 (lib-asin f x) 8 (lib-acos f x)
+    9 (lib-atan f x (val 0)) 10 (lib-atan f x (js-made-number y)) 11 (lib-exp f x) 12 (lib-log f x (val 0)) (lib-random f (val 0) (val 0))))
+(family JS-MATH js-math 14)
+(closed (js-max (f val) (l val)) val (lib-max f (lua-rest l 1)))
+(closed (js-min (f val) (l val)) val (lib-min f (lua-rest l 1)))
+(closed (js-log (f val) (l val)) val (lib-print f (lua-rest l 1)))
 
 ;; `makes`: it gives arrays, whose methods stand in its cell.
 (def (js-maker (t val) name f (methods val)) val (let (c (bind-lib t name f 1 2)) (do (store8 c 16 0) (store8 c 24 methods) c)))
@@ -24,20 +29,20 @@
 
 (closed (js-object (f val) (self val) (x val)) val
   (if (or (table? x) (function-object? x)) x (js-instance (loadv ROOTS R-OBJECT-PROTO) (val 0))))
-(def (js-string (f val) (x val)) val (js-text x 0))
+(def (js-string (f val) (self val) (x val)) val (js-text x 0))
 ;; Compare the fractional part directly so adding 0.5 cannot round up early.
-(def (js-round (f val) (x val)) val
+(def (js-round (f val) (self val) (x val)) val
   (if (int? x) x
-    (let (n (need-number 1 "round" x) b (floor n))
+    (let (n (js-float x) b (floor n))
       (num-val (if (f<= 0.5 (f- n b)) (if (f= b -1.0) (fneg 0.0) (f+ b 1.0)) b)))))
-(def (js-pow (f val) (a val) (b val)) val (lua-pow (js-number a) (js-number b)))
+(def (js-pow (f val) (self val) (a val) (b val)) val (lua-pow (js-number a) (js-number b)))
 
 ;; TEXTS
 (def (js-some (s val) from n) val (known-as K-STR (str-part s from (max 0 n))))
 (apart (js-char-at (f val) (self val) (x val)) val (let (s (js-text self 0) i (js-integer x)) (js-some s i (u< i (str-len s)))))
 (def (js-code-at (f val) (self val) (x val)) val (let (s (js-text self 0) i (js-integer x)) (if (u< i (str-len s)) (int-val (str-byte s i)) (num-val (num F-NAN)))))
 (apart (js-from-codes (f val) (l val)) val
-  (rec go (i 0 s (text-buffer)) (if (= i (list-count l)) (text-done s) (go (+ i 1) (append-all s (letter (& (js-integer (list-at l i)) 255)))))))
+  (rec go (i 1 s (text-buffer)) (if (= i (list-count l)) (text-done s) (go (+ i 1) (append-all s (letter (& (js-integer (list-at l i)) 255)))))))
 (apart (js-substring (f val) (self val) (x val) (y val)) val
   (let (s (js-text self 0) n (str-len s) a (max 0 (min n (js-integer x))) b (if y (max 0 (min n (js-integer y))) n))
     (js-some s (min a b) (- (max a b) (min a b)))))
@@ -66,7 +71,7 @@
 
 ;; NUMBERS
 (def (js-digit c) (if (u< (- c '0') 10) (- c '0') (u< (- (| c 32) 'a') 26) (+ (- (| c 32) 'a') 10) 99))
-(apart (js-parse-int (f val) (x val) (by val)) val
+(apart (js-parse-int (f val) (self val) (x val) (by val)) val
   (let (s (js-text x 0) n (str-len s) from (rec go (i 0) (if (and (< i n) (white (str-byte s i))) (go (+ i 1)) i))
         c (if (< from n) (str-byte s from) 0) from (+ from (or (= c '-') (= c '+'))) base (js-integer by)
         hex (and (or (= base 0) (= base 16)) (< (+ from 1) n) (= (str-byte s from) '0') (= (| (str-byte s (+ from 1)) 32) 'x'))
@@ -76,12 +81,12 @@
       (let (v (rec go (i from v 0.0) (if (= i to) v (go (+ i 1) (f+ (f* v (float base)) (float (js-digit (str-byte s i)))))))) (js-least (if (= c '-') (fneg v) v))))))
 ;; a number that is whole and short as one word
 (def (js-least (x num)) val (let (n (trunc x)) (if (and (same-integer x n) (int? (int-val n)) (not (= (int x) LOWEST))) (int-val n) (num-val x))))
-(apart (js-parse-float (f val) (x val)) val
+(apart (js-parse-float (f val) (self val) (x val)) val
   (let (s (js-text x 0) n (str-len s) from (rec go (i 0) (if (and (< i n) (white (str-byte s i))) (go (+ i 1)) i)))
     (rec go (to (rec far (i from) (if (and (< i n) (let (c (| (str-byte s i) 32)) (or (u< (- (str-byte s i) '+') 15) (= c 'e')))) (far (+ i 1)) i)))
       (if (<= to from) (num-val (num F-NAN)) (let (v (as-number (str-part s from (- to from)))) (if v v (go (- to 1))))))))
-(apart (js-is-nan (f val) (x val)) val (let (n (js-float x)) (lua-bool (not (f= n n)))))
-(apart (js-is-finite (f val) (x val)) val (lua-bool (not (odd-num (js-float x)))))
+(apart (js-is-nan (f val) (self val) (x val)) val (let (n (js-float x)) (lua-bool (not (f= n n)))))
+(apart (js-is-finite (f val) (self val) (x val)) val (lua-bool (not (odd-num (js-float x)))))
 (apart (js-number-of (f val) (self val) (x val)) val (js-number x))
 (apart (js-in-base (self val) (by val)) val
   (let (base (js-integer by) x (js-float self) neg (f< x 0.0) end (+ (fresh 1200) 1200))
@@ -221,15 +226,15 @@
         (js-maker t "match" js-str-match re-proto)
         (js-maker t "search" js-str-search re-proto)
         (js-bind t "replace" js-str-replace 0)))
-    (js-lib (part "console") "log" lib-print 1)
-    (js-lib g "String" js-string 0) (js-lib (js-home (field-get g (name-of "String"))) "fromCharCode" js-from-codes 1)
+    (js-bind (part "console") "log" js-log 1)
+    (js-bind g "String" js-string 0) (js-bind (js-home (field-get g (name-of "String"))) "fromCharCode" js-from-codes 1)
     (js-bind g "Number" js-number-of 0)
-    (js-lib g "parseInt" js-parse-int 0) (js-lib g "parseFloat" js-parse-float 0) (js-lib g "isNaN" js-is-nan 0) (js-lib g "isFinite" js-is-finite 0)
+    (js-bind g "parseInt" js-parse-int 0) (js-bind g "parseFloat" js-parse-float 0) (js-bind g "isNaN" js-is-nan 0) (js-bind g "isFinite" js-is-finite 0)
     (raw-set g (name-of "NaN") (num-val (num F-NAN))) (raw-set g (name-of "Infinity") (num-val (num F-INF)))
     (let (m (part "Math"))
-      (js-lib m "pow" js-pow 0) (js-lib m "sqrt" lib-sqrt 0) (js-lib m "abs" lib-abs 0) (js-lib m "round" js-round 0) (js-lib m "floor" lib-floor 0)
-      (js-lib m "ceil" lib-ceil 0) (js-lib m "max" lib-max 1) (js-lib m "min" lib-min 1) (js-lib m "random" lib-random 0)
-      (js-lib m "sin" lib-sin 0) (js-lib m "cos" lib-cos 0) (js-lib m "tan" lib-tan 0) (js-lib m "asin" lib-asin 0) (js-lib m "acos" lib-acos 0) (js-lib m "atan" lib-atan 0) (js-lib m "atan2" lib-atan 0)
-      (js-lib m "exp" lib-exp 0) (js-lib m "log" lib-log 0)
+      (js-bind m "pow" js-pow 0) (js-bind m "sqrt" (+ JS-MATH 0) 0) (js-bind m "abs" (+ JS-MATH 1) 0) (js-bind m "round" js-round 0) (js-bind m "floor" (+ JS-MATH 2) 0)
+      (js-bind m "ceil" (+ JS-MATH 3) 0) (js-bind m "max" js-max 1) (js-bind m "min" js-min 1) (js-bind m "random" (+ JS-MATH 13) 0)
+      (js-bind m "sin" (+ JS-MATH 4) 0) (js-bind m "cos" (+ JS-MATH 5) 0) (js-bind m "tan" (+ JS-MATH 6) 0) (js-bind m "asin" (+ JS-MATH 7) 0) (js-bind m "acos" (+ JS-MATH 8) 0) (js-bind m "atan" (+ JS-MATH 9) 0) (js-bind m "atan2" (+ JS-MATH 10) 0)
+      (js-bind m "exp" (+ JS-MATH 11) 0) (js-bind m "log" (+ JS-MATH 12) 0)
       (raw-set m (name-of "PI") (num-val (num 0x400921fb54442d18))) (raw-set m (name-of "E") (num-val (num 0x4005bf0a8b145769)))
       (raw-set m (name-of "LN2") (num-val (num 0x3fe62e42fefa39ef))) (raw-set m (name-of "LN10") (num-val (num 0x40026bb1bbb55516))) 0)))
