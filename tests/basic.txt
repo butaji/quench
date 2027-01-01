@@ -74,3 +74,4 @@ a 1 4
 NaN
 1
 undefined
+string
