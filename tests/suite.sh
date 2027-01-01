@@ -1,7 +1,6 @@
 #!/bin/sh
 # The test suite of Lua 5.4 (lua.org/tests, lua-5.4.6-tests.tar.gz), each file in all three modes, four at a time: tests/suite.sh FOLDER [FILE ..]
 # It runs as on any system that isn't asked for more than ISO C has (_port), and without what needs an hour or a terminal (_soft, _nomsg).
-# calls.lua stops early: it reads machine code of PUC Lua.
 set -u
 if [ "$1" = one ]; then
     name=$3 mode=$4 work=$(mktemp -d)

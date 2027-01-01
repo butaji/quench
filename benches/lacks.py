@@ -17,8 +17,9 @@ WHY = ("", "memory", "another form", "test of a form", "ways met", "system", "lo
 LOADS = {16: "byte", 17: "two bytes", 18: "four bytes", 19: "word", 39: "value", 64: "element", 65: "word"}
 
 
-def lacks(trace):
-    data, at, names = trace.read_bytes(), 0, {}
+def lacks(trace, names=()):
+    """What each question lacks, and who ended that fact. NAMES: of the functions, where the trace is one of a program, which doesn't tell them."""
+    data, at, names = trace.read_bytes(), 0, dict(names)
     while at < len(data):
         event, op, a, b, ender = EVENT.unpack_from(data, at)
         at += EVENT.size + (a if event in (5, 10) else 0)
@@ -32,13 +33,14 @@ def lacks(trace):
         yield (WHY[b] if op == NONE else f"{LOADS[op]} " + (f"at {b} of kind {a}" if b < 1 << 32 else "of a room") if op in LOADS else f"operation {op}"), who
 
 
-with TemporaryDirectory() as room:
-    for name in map(Path, sys.argv[1:]):
-        trace = name
-        if name.suffix in (".lua", ".js"):
-            trace = Path(room, "trace")
-            subprocess.run([Path(__file__).parents[1] / "target/quench", "--blocks", trace, "aot", name, Path(room, "program")], check=True)
-        facts, enders = zip(*lacks(trace))
-        asked, ended = Counter(facts), Counter(who for who in enders if who)
-        print(f"{name.name}: {sum(asked.values())} open questions lack " + ", ".join(f"{why} {n}" for why, n in asked.most_common(12))
-              + f"; {sum(ended.values())} facts were there, ended by " + ", ".join(f"{who} {n}" for who, n in ended.most_common(12)))
+if __name__ == "__main__":
+    with TemporaryDirectory() as room:
+        for name in map(Path, sys.argv[1:]):
+            trace = name
+            if name.suffix in (".lua", ".js"):
+                trace = Path(room, "trace")
+                subprocess.run([Path(__file__).parents[1] / "target/quench", "--blocks", trace, "aot", name, Path(room, "program")], check=True)
+            facts, enders = zip(*lacks(trace))
+            asked, ended = Counter(facts), Counter(who for who in enders if who)
+            print(f"{name.name}: {sum(asked.values())} open questions lack " + ", ".join(f"{why} {n}" for why, n in asked.most_common(12))
+                  + f"; {sum(ended.values())} facts were there, ended by " + ", ".join(f"{who} {n}" for who, n in ended.most_common(12)))

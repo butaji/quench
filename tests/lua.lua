@@ -95,6 +95,7 @@ assert(fails("return 1//0", "attempt to divide by zero") and fails("return 1%0",
 assert(fails("return 'a' + 1", "attempt to add a 'string' with a 'number'") and fails("for i = 'a', 3 do end", "(number expected, got string)"))
 assert(fails("local a <const> = 5 return function() a = 6 end", "attempt to assign to const variable 'a'"))
 assert(fails("local a <foo> = 5", "unknown attribute 'foo'") and fails("(a) = 1", "syntax error near '='"))
+assert(fails("return math.floor(nil)", "(number expected, got nil)") and fails("return ('a'):rep(nil)", "(number expected, got nil)"))
 -- What the operand at fault is called follows from the rows in front of it
 for src, name in pairs{["return math.huge << 1"] = "number (field 'huge') has no integer representation", ["return 1 + none"] = "a nil value (global 'none')",
   ["return 'a' .. none"] = "(global 'none')", ["return 'a' .. {}"] = "a table value", ["local t = {} return #t.x"] = "(field 'x')", ["local t, i = {}, 1 return -t[i]"] = "(field '?')",

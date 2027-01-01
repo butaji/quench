@@ -98,17 +98,17 @@
 (def (name-part (s val)) val (let (i (+ (name-from s) 1)) (str-part s i (- (str-len s) i 1))))
 
 ;; WHERE: what stands in front of a message, nil if there is nothing to say. Who calls a function that is called by nobody that tells has no place.
-(closed (where (asked val) n) val
+(closed (where (asked val) n operation) val
   (if (not (telling?)) (val 0)
     (let (l (level-from (told-word T-FRAME) asked n))
       (if (or (= l 0) (= (level-frame l) 0)) (val 0) (level-c? l) (val 0)
-        (let (fr (level-frame l)) (str-join (loadv (loadv fr FR-ABOUT) D-SHOWN) (str-join (str-text ":") (str-join (shown (frame-line fr)) (str-text ": ")))))))))
+        (let (fr (level-frame l)) (if (and (not operation) (= (frame-line fr) (int-word -1))) (val 0) (str-join (loadv (loadv fr FR-ABOUT) D-SHOWN) (str-join (str-text ":") (str-join (shown (frame-line fr)) (str-text ": "))))))))))
 ;; Something is wrong in an operation, or in a function of the library that stands at this place: but `pcall` stands there for what it calls, and no operation has
 ;; a place inside the library.
 (rare (with-place (what val) operation) val
   (if (not (telling?)) what
     (let (fr (told-word T-FRAME) c (and (!= fr 0) (of-c? (loadv fr FR-CALLED))))
-      (if (or (= fr 0) (and c (or operation (calls-c? fr)))) what (let (at (where (val 0) c)) (if (= at 0) what (str-join at what)))))))
+      (if (or (= fr 0) (and c (or operation (calls-c? fr)))) what (let (at (where (val 0) c operation)) (if (= at 0) what (str-join at what)))))))
 ;; WHAT AN OPERAND IS CALLED is worked out when it is at fault, from the steps in front of the one that failed: nobody else pays for it. OTHER: the first
 ;; operand, the second, or what is called. UNNAMED: it is called by nobody knows whom; only a text that tells can say that.
 (def CALLED 2) (def UNNAMED 3)
@@ -223,6 +223,12 @@
 (rare (by-method?)
   (let (fr (if (telling?) (told-word T-FRAME) (val 0)))
     (and (!= fr 0) (of-c? (loadv fr FR-CALLED)) (let (n (level-name (list-2 fr (int-word 1)))) (and (!= n 0) (= (str-byte n 0) 'm') (= (str-byte n 2) 't') (= (str-byte n 3) 'h'))))))
+;; Has the library got argument I, which it found to be nil? Only a text that tells knows it; of any other a nil that somebody gave is far more likely. What `pcall`
+;; calls gets what stands behind itself, or behind the handler.
+(rare (was-given? i)
+  (let (fr (if (telling?) (told-word T-FRAME) (val 0)))
+    (or (= fr 0) (not (of-c? (loadv fr FR-CALLED)))
+        (<= (+ i (if (calls-c? fr) (+ 1 (= (number-of (loadv fr FR-CALLED)) lib-xpcall)) 0)) (let (l (kept fr FR-ARGS)) (if (= l 0) 0 (list-count l)))))))
 ;; Is this one of the library that has called another of it, which then is the one at fault?
 (def (calls-c? (fr val)) (of-c? (loadv fr FR-GUARDED)))
 

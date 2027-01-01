@@ -367,9 +367,7 @@
 (def (at-end? i (list val) n (v val)) (and (= i n) (!= v 0) (not (keys-ahead? list))))   ; a WATCHED one never is
 ;; Two functions, so that the first, which touches nothing but the list, says so.
 (late (list-grows (t val) i (k val) (v val) (list val) n)
-  ;; Keep the current index only when the value and listed layout facts prove it; growth/end checks still run below.
-  (let (i (if (and (number-or-plain? v) (= (facts-say F-INSIDE (val 0) t) LISTED-INSIDE)) i (rarely i)))
-    (if (at-end? i list n v) (at-end t list i v) (list-beyond t i k v))))
+  (if (at-end? i list n v) (at-end t list i v) (list-beyond t i k v)))
 ;; An array that has been told its size, or that fills up in front of its end, stays as long as it is.
 (ahead (grows-or-asks (t val) i (k val) (v val) (list val) n)
   (let (i (rarely i))
