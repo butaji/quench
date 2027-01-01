@@ -1078,18 +1078,25 @@
   (rec go (e (load8 g 40))
     (if (not e) (new-item g cell of) (= (load8 e 0) cell) e (go (load8 e 40)))))
 (def (landing k values)
-  (rec go (g (load8 k 16))
-    (if (not g)
-          (let (g (on-ways 48))
-            (store8 g 0 0) (store8 g 8 0) (store8 g 16 k) (store8 g 24 (load8 k 16)) (store8 g 32 -1) (store8 g 40 0) (store8 k 16 g)
-            g)
-      (same-step k values (load8 (load8 g 8) 16) 0 (load8 k 24) (and (real-loop) (not (load8 g 24)) (< (load8 REGISTERS 0) 1024))) g
-      (go (load8 g 24)))))
+  (let (first (load8 k 16) apart (and (real-loop) (< (load8 REGISTERS 0) 1024)) g (if apart (fitting k values first 1) 0))
+    (if g g
+      (and first (not (and apart (not (load8 first 24))))) (let (g (fitting k values first 0)) (if g g (new-landing k)))
+      (new-landing k))))
+;; The landing where the values fit. In a loop the first two ways that bring values of other forms land apart: APART.
+(def (fitting k values g apart)
+  (rec go (g g) (if (or (not g) (same-step k values (load8 (load8 g 8) 16) 0 (load8 k 24) apart)) g (go (load8 g 24)))))
+(def (new-landing k)
+  (let (g (on-ways 48))
+    (store8 g 0 0) (store8 g 8 0) (store8 g 16 k) (store8 g 24 (load8 k 16)) (store8 g 32 -1) (store8 g 40 0) (store8 k 16 g)
+    g))
 ;; A constant of another form than what the other way brings, as undefined or NaN beside a number: together nobody would know either.
+;; So it is with a small whole number beside a value of any kind, as the usual and the rare way of a sum bring it: what follows would ask the usual one again.
+;; What is only proven makes no code, and its lists have to hear of both.
 (def (forms-meet? a b)
   (let (x (- (load8 a 8) 1) y (- (load8 b 8) 1) constant (same-always? a x))
-    (or (= constant (same-always? b y))
+    (if (= constant (same-always? b y)) (or constant (load8 PROVING 0) (not (or (is-lost? a b) (is-lost? b a))))
         (let (f (form-of x) g (load8 (load8 b 0) 32)) (or (= f g) (and (< f 1) (< g 1)))))))
+(def (is-lost? a b) (and (>= (load8 a 16) (- -1 BELOW-TAG)) (< (load8 a 24) 0) (< (load8 b 16) 0) (> (load8 b 24) BELOW-TAG)))
 (def (same-always? v x) (if (formed x) (known (made-a x)) (= (load8 v 16) (load8 v 24))))
 (rare (same-step k a b i bound split-val)
   (or (= i (load8 k 32))
