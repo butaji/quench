@@ -181,17 +181,18 @@
       (rec go (g (- (/ (* e 30103) 100000) 1))
         (do (decimals b x (- p 1 g))
           (if (> (- end (big-digits b end)) p) (go (+ g 1)) g))))))
-;; like C's %.{p}g
-(closed (short-text (x num) p out)
+;; like C's %.{p}g; ALT: with a point and all P digits
+(def (pointed o yes) (if yes (do (store1 o 0 '.') (+ o 1)) o))
+(closed (short-text (x num) p alt out)
   (if (odd-num x) (odd-text x out)
     (let (p (max p 1) end (+ (fresh 2000) 2000) g (digits-of x p end) d (- end p) o (sign-text x out)
-          n (rec go (n p) (if (and (> n 1) (= (load1 (+ d n) -1) '0')) (go (- n 1)) n)))
-      (- (if (or (< g -4) (>= g p)) (power-text g (digits-text d n 0 (- 1 n) o)) (digits-text d n g (min 0 (- (+ g 1) n)) o)) out))))
+          n (rec go (n p) (if (and (> n 1) (not alt) (= (load1 (+ d n) -1) '0')) (go (- n 1)) n)))
+      (- (if (or (< g -4) (>= g p)) (power-text g (pointed (digits-text d n 0 (- 1 n) o) (and alt (= n 1)))) (pointed (digits-text d n g (min 0 (- (+ g 1) n)) o) (and alt (= (+ g 1) n)))) out))))
 ;; e+xx; gives the end
 (closed (power-text g q)
   (let (a (if (< g 0) (- 0 g) g) q (do (store1 q 0 'e') (store1 q 1 (if (< g 0) '-' '+')) (if (>= a 100) (do (store1 q 2 (+ '0' (/ a 100))) (+ q 3)) (+ q 2))))
     (do (store1 q 0 (+ '0' (% (/ a 10) 10))) (store1 q 1 (+ '0' (% a 10))) (+ q 2))))
 (closed (num-text (x num)) val
-  (let (out (fresh 64) n (short-text x 14 out)
+  (let (out (fresh 64) n (short-text x 14 0 out)
         plain (rec go (i 0) (if (= i n) 1 (let (c (load1 (+ out i) 0)) (if (or (digit? c) (= c '-')) (go (+ i 1)) 0)))))
     (if plain (do (store1 (+ out n) 0 '.') (store1 (+ out n) 1 '0') (str-of out (+ n 2))) (str-of out n))))

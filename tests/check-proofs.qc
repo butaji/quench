@@ -67,7 +67,7 @@
     (if (not (load1 r 0)) n
       (let (used (rec go (i 0 used 0)
           (if (= i 9000) used
-            (do (rec name (k 0) (if (< k 7) (do (store8 (+ GIVEN-VALUES (* 8 k)) 0 (close-to (% (>> (* (+ i 1) (+ (* 2 k) 0x9e3779b97f4a7c15)) (+ 20 (* 5 k))) 90))) (name (+ k 1)))))
+            (do (rec name (k 0) (if (< k 8) (do (store8 (+ GIVEN-VALUES (* 8 k)) 0 (close-to (% (>> (* (+ i 1) (+ (* 2 k) 0x9e3779b97f4a7c15)) (+ 20 (* 5 k))) 90))) (name (+ k 1)))))
                 (store8 GIVEN-VALUES 48 (<< 1 (% i 63)))
                 (go (+ i 1) (+ used (= (catch checked (val r)) (val 1))))))))
         (if (< used 3) (do (say-number (- r WAYS-AS)) (wrong " identity: too few samples meet it")))

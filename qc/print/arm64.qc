@@ -1010,15 +1010,16 @@
 (def BROADCAST 32)
 (def (neon-high r) (if (< r BROADCAST) (+ r 16) r))
 (def (neon-pair op d a b) (ins op (+ d 16) (neon-high a) (neon-high b)) (ins op d a b))
+(def (sized op) (if (load8 LANE-NARROW 0) (^ op 0x00800000) op))   ; for words of 64 bits, or the same for 16
 (def (wide-two op d a b)
   (case op
-    24 (neon-pair 0x4ee08400 d a b)
-    25 (neon-pair 0x6ee08400 d a b)
+    24 (neon-pair (sized 0x4ee08400) d a b)
+    25 (neon-pair (sized 0x6ee08400) d a b)
     30 (neon-pair 0x4e201c00 d a b)
     31 (neon-pair 0x4ea01c00 d a b)
     32 (neon-pair 0x6e201c00 d a b)
-    36 (neon-pair 0x6ee08c00 d a b)
-    37 (neon-pair 0x4ee03400 d b a)
+    36 (neon-pair (sized 0x6ee08c00) d a b)
+    37 (neon-pair (sized 0x4ee03400) d b a)
     40 (neon-pair 0x4e60d400 d a b)
     41 (neon-pair 0x4ee0d400 d a b)
     42 (neon-pair 0x6e60dc00 d a b)
@@ -1103,6 +1104,7 @@
 (def (wide-store v off) (wide-mem 1 v off))
 (def (wide-load d off) (wide-mem 0 d off))
 (def (wide-pick d new mask) (neon-pair 0x6ea01c00 d new mask))
+(def (wide-keep d new mask) (neon-pair 0x6ee01c00 d new mask))    ; the other way: d stays where the mask is
 (def (wide-store-some v off mask)
   (do (wide-store 14 off)
       (wide-pick 14 v mask)

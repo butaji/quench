@@ -236,7 +236,7 @@
     (check (= (sys 1 1 r 48) 48) "cannot record projection\n")))
 ;; Compare the two projections for every parsed function.
 (def (check-file name measure)
-  (let (first (made) last (file-parsed (c-text name)) entry (fn execute))
+  (let (first (made) last (file-parsed (c-text name) (val 0)) entry (fn execute))
     (check last "cannot read benchmark\n")
     (check (and (<= first last) (= (+ last 1) (made))) "missing parsed functions\n")
     (rec budget (b 1)

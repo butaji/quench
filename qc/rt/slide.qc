@@ -2,7 +2,7 @@
 ;; For each LINE of 64 words 16 bytes: a bit for each word that is alive, and where the first of them goes. Behind those lie the objects that are still to be
 ;; looked at, as the walk that goes up has passed them.
 (def SLIDES-FROM (<< 7 18))   ; here two copies side by side would be the largest that the heap ever is
-(room SLIDE 48)     ; the first object, how far all go, the lines, where the walk is, the next object to look at, how far nothing moves
+(room SLIDE 56)     ; the first object, how far all go, the lines, where the walk is, the next object to look at, how far nothing moves, where those to be looked at begin
 (def (slide-lines) (load8 SLIDE 16))
 (def (line-of off) (+ (slide-lines) (& (>> off 5) -16)))
 (def (bit-in off) (& (>> off 3) 63))
@@ -40,9 +40,9 @@
 (def (object-met renews q h from size)
   (do (if (long-table? h) (tagged-met renews (+ q 8) from size))
       (if (listed? h) (tagged-all-met renews (+ q 16) (+ q (header-size h)) from size) (values-met renews (+ q (values-at h)) (+ q (values-to h)) from size))))
-;; The two walks, each in code of its own.
+;; The two walks, each in code of its own. rt/weak.qc has a third: a first walk that knows weak tables.
 (family WALKS object-met 2)
-(def (looked-over renews q h from size) (if (= (& h 0xff00) (<< PLAIN 8)) 0 (call (+ WALKS renews) q h from size)))   ; a text leads nowhere
+(def (looked-over walk q h from size) (if (= (& h 0xff00) (<< PLAIN 8)) 0 (call walk q h from size)))   ; a text leads nowhere
 ;; Moves an object down. The one behind it may begin right where this one ended, so no word too much.
 (def (moved-down q to n)
   (rec go (at 0) (if (<= (+ at 32) n) (do (copy-four (+ to at) (+ q at)) (go (+ at 32))) (rec rest (at at) (if (< at n) (do (store8 (+ to at) 0 (load8 (+ q at) 0)) (rest (+ at 8))))))))
@@ -63,35 +63,34 @@
         (if w (+ (& off -512) (<< (bits-set (- (& w (- 0 w)) 1)) 3)) (go (+ (& off -512) 512)))))))
 (def (alive-from off) (if (and (< off (load8 SLIDE 8)) (alive? off)) off (next-alive off)))
 (def (gone-to off) (let (line (line-of off)) (+ (load8 line 8) (<< (bits-set (& (load8 line 0) (low-bits (bit-in off)))) 3))))
-(closed (mark-all from size)
-  (let (stack (load8 SLIDE 32))
-    (rec go (off 0)
-      (let (off (alive-from off))
-        (if (< off size)
-          (let (h (load8 (+ from off) 0))
-            (do (store8 SLIDE 24 off)
-                (rec look (off off h h) (do (looked-over 0 (+ from off) h from size)
-                  (let (top (load8 SLIDE 32)) (if (!= top stack) (let (p (load8 top -8)) (do (store8 SLIDE 32 (- top 8)) (look p (load8 (+ from p) 0))))))))
-                (go (+ off (header-size h))))))))))
+(def (drained walk from size)
+  (rec go () (let (top (load8 SLIDE 32)) (if (!= top (load8 SLIDE 48)) (let (p (+ from (load8 top -8))) (do (store8 SLIDE 32 (- top 8)) (looked-over walk p (load8 p 0) from size) (go)))))))
+(closed (mark-all walk from size)
+  (rec go (off 0)
+    (let (off (alive-from off))
+      (if (< off size)
+        (let (h (load8 (+ from off) 0))
+          (do (store8 SLIDE 24 off) (looked-over walk (+ from off) h from size) (drained walk from size)
+              (go (+ off (header-size h)))))))))
 (closed (slide-all from size)
   (rec go (off 0 to (+ from (load8 SLIDE 40)))
     (let (off (alive-from off))
-      (if (< off (load8 SLIDE 40)) (let (q (+ from off) h (load8 q 0) next (+ off (header-size h))) (do (looked-over 1 q h from size) (go next (max to (+ from next)))))
-          (< off size) (let (q (+ from off) h (load8 q 0)) (do (moved-down q to (header-size h)) (looked-over 1 to h from size) (go (+ off (header-size h)) (+ to (header-size h))))) to))))
-(def (roots-met renew from size)
+      (if (< off (load8 SLIDE 40)) (let (q (+ from off) h (load8 q 0) next (+ off (header-size h))) (do (looked-over (+ WALKS 1) q h from size) (go next (max to (+ from next)))))
+          (< off size) (let (q (+ from off) h (load8 q 0)) (do (moved-down q to (header-size h)) (looked-over (+ WALKS 1) to h from size) (go (+ off (header-size h)) (+ to (header-size h))))) to))))
+(def (roots-met renew walk from size)
   (tagged-all-met renew ROOTS (+ ROOTS (root-bytes)) from size) (tagged-all-met renew (load8 HEAP 32) (vals) from size)
   (tagged-all-met renew CELL-VALUES (nth CELL-VALUES (load8 CELL-COUNT 0)) from size)
-  (rec go (q (load8 HEAP 72)) (if (< q (load8 HEAP 80)) (let (h (load8 q 0)) (do (if renew (looked-over 1 q h from size) (looked-over 0 q h from size)) (go (+ q (header-size h))))))))
+  (rec go (q (load8 HEAP 72)) (if (< q (load8 HEAP 80)) (let (h (load8 q 0)) (do (looked-over walk q h from size) (go (+ q (header-size h))))))))
 ;; All from FROM to END. Gives the end of what is alive. The first objects stay where they are, as far as little between them is dead.
 (closed (slid from end)
   (let (size (- end from) lines (* 16 (+ (>> size 9) 1)) bytes (+ lines size) at (map-room bytes))
     (do (left-over 0 (vals))
-        (store8 SLIDE 0 from) (store8 SLIDE 8 size) (store8 SLIDE 16 at) (store8 SLIDE 24 0) (store8 SLIDE 32 (+ at lines))
-        (roots-met 0 from size) (mark-all from size)
+        (store8 SLIDE 0 from) (store8 SLIDE 8 size) (store8 SLIDE 16 at) (store8 SLIDE 24 0) (store8 SLIDE 32 (+ at lines)) (store8 SLIDE 48 (+ at lines))
+        (roots-met 0 WALKS from size) (mark-all WALKS from size)
         (let (end (rec go (line at off 0 alive 0 to from)
                     (if (< line (+ at lines))
                       (let (stay (<= (- off alive) (>> off 3)) to (if stay (+ from off) to) n (<< (bits-set (load8 line 0)) 3))
                         (do (if stay (store8 SLIDE 40 off)) (store8 line 8 to) (go (+ line 16) (+ off 512) (+ alive n) (+ to n))))
                       (<= (- size (load8 SLIDE 40)) 512) end
-                      (do (roots-met 1 from size) (slide-all from size)))))
+                      (do (roots-met 1 (+ WALKS 1) from size) (slide-all from size)))))
           (do (sys 11 at bytes) end)))))

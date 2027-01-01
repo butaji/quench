@@ -1,5 +1,5 @@
 ;; RULES: equal ways to write a value, the cheaper one behind =>. The first that fits is taken. QX reads the text once, as it reads a program.
-;; x y z are values, c d constants, p a power of two and n its exponent. Behind : stands what has to be sure, ! that no sum, product or shift
+;; x y z are values, c d e constants, p a power of two and n its exponent. Behind : stands what has to be sure, ! that no sum, product or shift
 ;; of the rule wraps, x that it isn't 0, @ that the program had it before what it stands for. A rule for x+y holds for y+x too. Each rule is checked
 ;; with numbers (tests/check-proofs.qc).
 (def IDENTITIES "
@@ -52,10 +52,13 @@ c<(x>>d) => ((c<<d)|((1<<d)-1))<ux : -1<c, 0<d, ((c<<d)>>d)==c
 x/x => 1 : x                      0/x => 0 : x                      x%x => 0 : x
 (x^c)<u(y^c) => x<y : c, (c<<1)==0  x<(y+c) => (x+(0-c))<y : !, @(x+(0-c))
 (x+c)<y => x<(y+(0-c)) : !, @(y+(0-c))
+((x+c)*d)+e => (d*x)+(e-d) : (c*d)==(0-d)
+(x+(y+c))+d => (y+x)+(c+d)
+(x&c)|d => ((c-d)&x)+d : (c&d)==d
 ")
 ;; The text in front of `=>`, each way round, then what stands after-term it and what has to be sure, in bytes: an operation in front of its two sides, or a name, or
 ;; a number. In front of that its length and how its right side must be made. LISTS: for each operation and each one that its left side was made by, the rules that may fit.
-(def NAME-X 64) (def NAME-N 67) (def NAME-C 68) (def NAME-P 70) (def EXISTS 126) (def EXACT 127) (def NAUGHT 130)
+(def NAME-X 64) (def NAME-N 67) (def NAME-C 68) (def NAME-P 70) (def NAME-E 71) (def EXISTS 126) (def EXACT 127) (def NAUGHT 130)
 (def LISTS 512)
 (room WAYS-AS 4096 rules-read)
 (room RULE-TEXT 8)
@@ -72,7 +75,7 @@ x/x => 1 : x                      0/x => 0 : x                      x%x => 0 : x
   (if (takes '(') (let (e (sum-in out)) (do (text-on 1) e))
     (let (minus (takes '-') c (coming))
       (store1 out 0 (if (< c 'a') (let (n (rec go (n 0) (if (u< (- (load1 (load8 RULE-TEXT 0) 0) '0') 10) (go (+ (* 10 n) (- (text-on 1) '0'))) n))) (+ NAUGHT (if minus (- 0 n) n)))
-                      (do (text-on 1) (case c 'c' NAME-C 'd' (+ NAME-C 1) 'p' NAME-P 'n' NAME-N (+ NAME-X (- c 'x'))))))
+                      (do (text-on 1) (case c 'c' NAME-C 'd' (+ NAME-C 1) 'e' NAME-E 'p' NAME-P 'n' NAME-N (+ NAME-X (- c 'x'))))))
       (+ out 1))))
 (def (sum-in out)
   (let (e (term-in out) op (operation-in))
@@ -155,10 +158,10 @@ x/x => 1 : x                      0/x => 0 : x                      x%x => 0 : x
       EXISTS (and (< (built w (+ p 1)) newest) (go (load8 READ-ON 0)))
       (do (lies-in w p) (and (or (> (load8 LOW 0) 0) (< (load8 HIGH 0) 0) (and (= (load1 p 0) NAME-X) (known-ones (bound-as w NAME-X)))) (go (load8 READ-ON 0)))))))
 (closed (ruled op a b)
-  (let (w (fresh 56) left (- (made-op a) 23) right (made-op b) list (+ WAYS-AS (load2 (+ WAYS-AS (<< (+ (<< (- op 24) 4) (if (u< left 16) left 0)) 1)) 0)))
+  (let (w (fresh 64) left (- (made-op a) 23) right (made-op b) list (+ WAYS-AS (load2 (+ WAYS-AS (<< (+ (<< (- op 24) 4) (if (u< left 16) left 0)) 1)) 0)))
     (rec go (l list)
       (let (r (+ WAYS-AS (load2 l 0)))
         (if (or (= r WAYS-AS) (and (u< (- op 33) 3) (known b) (not (u< (lo b) 64)))) 0
           (not (or (= (load1 r 1) NAME-X) (= (load1 r 1) right))) (go (+ l 2))
-          (let (p (do (rec none (i 0) (if (< i 7) (do (store8 (+ w (* 8 i)) 0 -1) (none (+ i 1))))) (fits-to w (+ r 3) a)) q (if p (fits-to w p b) 0))
+          (let (p (do (rec none (i 0) (if (< i 8) (do (store8 (+ w (* 8 i)) 0 -1) (none (+ i 1))))) (fits-to w (+ r 3) a)) q (if p (fits-to w p b) 0))
             (if (and q (all-sure w (after-term q) (+ r 2) q (max a b))) (+ (built w q) 1) (go (+ l 2)))))))))

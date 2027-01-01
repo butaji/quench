@@ -346,7 +346,12 @@
   (if truth (do (sure r) (if (range r 0 1) (narrow r 1 1) (= (lo r) 0) (narrow r 1 HIGHEST) (= (hi r) 0) (narrow r LOWEST -1)
               (let (work (load8 WORK 0)) (do (narrow (make-word 36 r (int-const 0)) 0 0) (store8 WORK 0 work)))))   ; no range says that
     (narrow r 0 0)))
-(def (sure r) (do (if (= (made-op r) 1) (sure (made-a r))) (if (and (< (being r) NO-OBJECT) (& (being r) 1)) (being! r (- (being r) 1)))))
+(def (sure r)
+  (do (if (= (made-op r) 1) (sure (made-a r)))
+      (if (and (< (being r) NO-OBJECT) (& (being r) 1)) (being! r (- (being r) 1)))
+      (if (and (!= (made-op r) FORMED) (< (lo r) 0))
+        (let (d (load4 (made-entry r) 4))
+          (if (and d (sum-fits (lo r) (- d 1))) (narrow r LOWEST (+ (lo r) (- d 1))))))))
 ;; The last false a < b suggests a as an upper bound. Only the entry and every back edge can prove it.
 (room LAST-LIMIT 8)
 (def (learned op a b truth)
@@ -382,7 +387,7 @@
            (< (hi a) (lo b)) (narrow a LOWEST -1)
            (>= (lo a) 0) (let (h (hi a)) (narrow a (lo b) HIGHEST) (narrow b LOWEST h)))
          (and (not truth) (>= (lo a) 0)) (narrow b 0 (hi a))
-         (and (not truth) (< (hi b) 0)) (let (h (hi a)) (narrow a (lo b) -1) (if (< h 0) (narrow b LOWEST h)))
+         (and (not truth) (< (hi b) 0)) (let (h (hi a)) (narrow a (lo b) -1) (sure a) (if (< h 0) (narrow b LOWEST h)))
          ;; Above a word with the highest bit are only such words.
          (and truth (< (hi a) 0)) (let (l (lo a)) (if (and (< (hi b) 0) (> (hi b) LOWEST)) (narrow a LOWEST (- (hi b) 1))) (narrow b (+ l 1) -1)))
     45 (if (and truth (known b) (!= (& (lo b) HIGHEST) 0)
@@ -1292,13 +1297,14 @@
             y (brought-by e (+ shut 2) (rows)) k (brought-by e (if on (+ else 1) (+ p 2)) (if on shut else)))
         (and y k (= (row-op out) O-LEAVE) (= (row-place out) p) (range c 0 1) (from-memory? c 4)
           (let (is (load8 k 16) lo (load8 y 16) hi (load8 y 24) up (>= lo is) x (- (load8 y 8) 1))
-            (and (= is (load8 k 24)) (if up (<= (- hi is) 1) (and (<= hi is) (<= (- is lo) 1)))
+            (and (= is (load8 k 24)) (if up (u< (- hi is) 2) (and (<= hi is) (u< (- is lo) 2)))
               (do
                 (copy8 (row p) (row (+ shut 2)) (- (rows) shut 4))
                 (store8 ROW-COUNT 0 (- (+ p (rows)) shut 4))
-                (narrow x lo hi)
-                (let (at (int-const is) way (if on c (make 32 c (int-const 1))))
-                  (+ 1 (moved (make (if up 24 25) at (make 30 way (if up (make 25 x at) (make 25 at x)))) VAL)))))))))))
+                ;; How far Y reaches holds on its way only: the sum is made with that, and it is taken back.
+                (let (mark (let (mark (trail)) (do (narrow x lo hi) mark)) at (int-const is) way (if on c (make 32 c (int-const 1)))
+                      sum (+ 1 (moved (make (if up 24 25) at (make 30 way (if up (make 25 x at) (make 25 at x)))) VAL)))
+                  (do (undo mark) sum))))))))))
 ;; Rows that were moved in front of a question are done on every way: what they read is known, and nobody reads it again.
 (rare (reads-stay i end)
   (if (< i end)
@@ -1514,7 +1520,14 @@
 ;; What is known of the object, whichever of two values it is; -1: no object at all.
 ;; What is no object stands below 0: nothing seen yet, nil, any other plain value; and what form g has made, or that or nil.
 (def NOT-SEEN -1) (def NIL -2) (def PLAIN-VALUE -3)
-(def SOME-FORM -8) (def NO-OBJECT -5)     ; one that some form has made; any of these
+;; MIXED-FORM: one that some form has made, and a fraction may be among them. SOME-FORM: so that only whole numbers that grow too long would be fractions.
+(def MIXED-FORM -8) (def SOME-FORM -10) (def NO-OBJECT -5)     ; any of these
+(def (fractional? s) (let (s (& s -2) g (certain s)) (if g (= (plain-kind g) NUM) (= s MIXED-FORM))))
+;; A fraction that was worked out from whole numbers alone, without a division.
+(def (from-whole? n deep)
+  (and (= (kind n) NUM)
+       (case (made-op n) 48 1 42 (from-both? n deep) 40 (from-both? n deep) 41 (from-both? n deep) 0)))
+(def (from-both? n deep) (and deep (from-whole? (made-a n) (- deep 1)) (from-whole? (made-b n) (- deep 1))))
 (def (of-form g) (- SOME-FORM (* 2 (- g (- FIRST-OWN 1)))))   ; counted from the first function, so that it is a short number
 (def (kept-what s) (if (u< (+ s 3) 3) 0 s))
 ;; What a finished function gives; what it gives when its first argument is KIND.
@@ -1528,11 +1541,11 @@
     (>= b 0) (if (< a 0) (what-both b a) (objects-both a b))
     (>= a 0) (if (or (not (kept-what b)) (= (| b 1) (| NO-OBJECT 1))) a (objects-both a b))
     (= b NIL) (what-both b a)
-    (kept-what b) (if (or (= a NIL) (= (| a 1) (| b 1))) (| b 1) (and (< a NO-OBJECT) (< b NO-OBJECT)) (| SOME-FORM (& (| a b) 1)) NO-OBJECT)
+    (kept-what b) (if (or (= a NIL) (= (| a 1) (| b 1))) (| b 1) (and (< a NO-OBJECT) (< b NO-OBJECT)) (| (if (or (fractional? a) (fractional? b)) MIXED-FORM SOME-FORM) (& (| a b) 1)) NO-OBJECT)
     (kept-what a) NO-OBJECT PLAIN-VALUE))
 (def (objects-both a b) (if (= a b) a (load8 EITHER 0) (call (load8 EITHER 0) a b) (< b 0) 0 (= (& a 255) (& b 255)) (& a 255) 0))
 (def (seen-what x)
-  (if (formed x) (of-form (made-b x))
+  (if (formed x) (if (from-whole? (made-a x) 4) SOME-FORM (of-form (made-b x)))
     (known x)
       (if (= (lo x) 0) NIL
         (and (> (lo x) 0) (<= (lo x) BELOW-TAG))
@@ -2029,18 +2042,19 @@
 (def TERMS HIGHEST)
 (def (reads-terms? t) (= (load8 t 40) TERMS))
 (def ALL-ROUNDS -2)
-(def BEFORE-VISITS BEFORE-REGS)  ; ALL-ROUNDS has no loop registers. real-loop skips it.
+(def BEFORE-ROUNDS BEFORE-REGS)  ; ALL-ROUNDS has no loop registers. real-loop skips it.
 (def (all-rounds t place from to until end)
-  ;; One that fails is remembered with the room that it had, in powers of two: what was too much for the rest that a loop around it had left may fit elsewhere. Registers are room too: a row takes one.
-  (let (most (if (and (load8 t 40) (load8 WITNESS 0)) MOST-LOOP-ROWS MOST-ROUND) room (min (- (load8 LIMIT 0) (load8 WORK 0)) (- MOST-INLINE-REGISTERS (load8 REGISTERS 0)))
-        key (call-key t (+ place 1) (bits-of (max (min room most) 0))))
+  ;; One that fails is remembered with the room that it had, in powers of two: what was too much for the rest that a loop around it had left may fit elsewhere. Registers are room too, but of their own: a loop
+  ;; takes many more of them than it leaves work. Where they end nothing is opened, so what fails there says nothing about a place that has enough.
+  (let (most (if (and (load8 t 40) (load8 WITNESS 0)) MOST-LOOP-ROWS MOST-ROUND) room (min (- (load8 LIMIT 0) (load8 WORK 0)) most) registers (- MOST-INLINE-REGISTERS (load8 REGISTERS 0))
+        key (call-key t (+ place 1) (+ (bits-of (max room 0)) (<< (bits-of (max registers 0)) 5))))
     (and (< (load8 REGISTERS 0) MOST-INLINE-REGISTERS) (!= (load8 (closed-at key) 0) key) (rounds-from t place from to until end key most))))
 (closed (rounds-from t place from to until end key most)
   (let (at (load8 SPACE-AT 0) l (space LOOP-HEAD) outer (load8 LOOPS 0) unparted (moves-on 0) k (join t) mark (trail) learned (load8 SAID-AT 0) before (rows) work (load8 WORK 0) registers (load8 REGISTERS 0)
         pool (load8 POOL-COUNT 0) arrived (load8 ARRIVED-AT 0) limit (load8 LIMIT 0) beliefs (load8 BELIEFS 0) belief-at (load8 BELIEF-AT 0) goal (load8 GOAL 0))
     (clear-bytes l LOOP-HEAD)
     (store8 l 0 place) (store8 l 8 t) (store8 l 24 k) (store8 l 40 outer) (store8 l 224 from) (store8 l 232 to) (store8 l 264 ALL-ROUNDS) (store8 l SETTLED (settled-around))
-    (store8 l BEFORE-VISITS (load8 ROWS-DONE 0))
+    (store8 l BEFORE-ROUNDS before)
     (written t from to to k)
     (store8 LIMIT 0 (if (reads-terms? t) limit (min limit (+ work most))))
     (store8 LOOPS 0 l)
@@ -2056,9 +2070,9 @@
     (written t from to (load8 l 0) k)   ; the next round reads it
     (walk t from to (rest 0 (load8 l 24) 0 t 0 0 0))
     (if (load8 TOO-MANY 0) 0
-      ;; Allow one full call per loop row. Discarded work still counts against another round.
+      ;; All that a round saves is its counter: beside more than MOST-ROUND-ROWS rows that is nothing, and each would be there as often as there are rounds.
       (and (load8 k 16) (not (reads-terms? t)) (or (= n UNROLLED-ROUNDS)
-                           (> (- (load8 ROWS-DONE 0) (load8 l BEFORE-VISITS)) (* MOST-LOOP-ROWS MOST-ENTERED))))
+                           (> (- (rows) (load8 l BEFORE-ROUNDS)) (* n MOST-ROUND-ROWS))))
         (do (store8 TOO-MANY 0 1) 0)
       (go-on k t (load8 l 0) (+ to 1) 0))))
 ;; THE FIRST ROUND BY ITSELF. What it finds out and no round changes is known when the loop begins: what a value is, where its words lie, how many there are.
@@ -2377,8 +2391,8 @@
                (let (previous (on-the-way t f))
                  (and previous (not (if static (and (arity r) (advances previous (given-in c 0))) (some-argument c r another? previous))))))
           (and (not entered) (& (fn-notes f) OWNS) (or (& (load4 f 32) FRAMES) (& (fn-notes (act-fn (root t))) LASTS)))
-          ;; Initial mixing must not depend on which callees qx has already printed.
-          (and (not static) (not needed) (not must) (or (& (fn-notes f) NONTAIL-SELF)
+          ;; Initial mixing must not depend on which callees qx has already printed. What stands at a place in a program's rows may not be left there, however little room is left.
+          (and (not static) (not needed) (not must) (not (and (load8 BOUND 0) (& (fn-notes f) AT-PLACE))) (or (& (fn-notes f) NONTAIL-SELF)
                (and (load8 BOUND 0) (fn-code f) (>= (load8 REGISTERS 0) MOST-INLINE-REGISTERS))
                (and (or (load8 OPENING 0) (load8 BOUND 0)) (fn-code f) (not facts) (not (asks-more f))
                     (not (part? g)) (not (and (load8 t 40) (in-round)))

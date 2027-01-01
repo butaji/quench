@@ -174,3 +174,7 @@ In 21 alternating single-run native launches, the pool median was 21.95 ms
 versus 31.24 ms for standard heap allocation. The pool p90 was 31.56 ms and
 the heap p90 was 62.79 ms; both samples had large host-load outliers. The
 board uses the pool reference.
+
+# Hand versions for Lua programs
+
+`bounce-rounds.c` and `nbody-pairs.c` are the fastest forms found so far for the finished Bounce and NBody, with AVX2. They show what is still to gain; what they do is told in `benches/lua/bounce.md` and `benches/lua/nbody.md`. Build with `gcc -O3 -march=x86-64-v3 -ffp-contract=off -static FILE -lm`, run with `1 1500` and `1 250000`.

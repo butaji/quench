@@ -3,7 +3,7 @@
 (use "rt/table.qc")
 (use "lua/number.qc")
 (use "lua/ops.qc")
-(def PARSER-SIZE 280) (room P PARSER-SIZE)
+(def PARSER-SIZE 328) (room P PARSER-SIZE)
 (def (g n) (load8 P n))
 (def (s n v) (do (store8 P n v) 0))
 (def POS 0) (def END 8) (def LINE 16) (def TOK 24) (def START 32)
@@ -37,14 +37,14 @@
 (def (begins-start at) (letters-filled at (pointer (if JS (JS-LETTERS) (LUA-LETTERS)))))
 (def (starts c kind) (& (load1 (+ BEGINS-WITH c) 0) kind))
 (closed (at-line line (what val)) val
-  (str-join (str-join (loadv ROOTS R-CHUNK) (str-text ":")) (str-join (int-text line) (str-join (str-text ": ") what))))
+  (str-join (str-join (chunk-name (loadv ROOTS R-CHUNK)) (str-text ":")) (str-join (int-text line) (str-join (str-text ": ") what))))
 (rare (syntax what) (syntax-near (str-text what) (g START) (g POS)))
 (rare (syntax-near (what val) from to)
   (let (x (at-line (g LINE) (str-join what (str-text " near ")))
-        near (if (and (= from to) (= to (g END))) (str-text "<eof>") (str-join (str-text "'") (str-join (str-of from (- to from)) (str-text "'")))))
-    (int (fail (str-join x near)))))
+        near (if (and (= from to) (= to (g END))) (str-text "<eof>") (str-join (str-text "'") (str-join (shown-near from (- to from)) (str-text "'")))))
+    (int (thrown (str-join x near)))))
 ;; an error without a token, as lua's semantic errors
-(rare (semantic (what val)) (int (fail (at-line (g LINE) what))))
+(rare (semantic (what val)) (int (thrown (at-line (g LINE) what))))
 
 (def (eol? c) (or (= c 10) (= c 13)))
 (def (eol-step a b) (if (and (eol? b) (!= a b)) 2 1))
@@ -141,6 +141,7 @@
             (let (s (if (= n 1) (letter a) (let (s (raw-string n 0)) (store8 s BYTES a) (if long (store8 s (+ BYTES 8) b)) s)))
               (store8 s 8 info) (add-name s))))))
     (intern-name (str-of p n) literal)))
+(def (token-over) (if (and (not JS) (< (g START) (g END))) (s LAST-LINE (g LINE))))      ; the end of the text has none
 (def (token-from) (s START (g POS)))
 (def (name-word)
   (let (start (g START) end (g END)
@@ -148,9 +149,15 @@
         x (do (s POS p) (identifier start (- p start) 0 end)))
     (if (small? x) (s TOK (int48 x)) (is-token '<name>' x))))
 (def (hex?) (= (| (peek 1) 32) 'x'))
-(def (long? c) (and (= c '[') (case (peek 1) ('[' '=') (>= (long-level '[') 0) 0)))
+;; `[=` begins nothing else, so there the second bracket has to come. A comment that begins so is one of a line.
+(def (brackets? c) (and (= c '[') (case (peek 1) ('[' '=') 1 0)))
+(def (long? c) (and (brackets? c) (>= (long-level '[') 0)))
+(rare (no-long) (let (end (rec go (n 1) (if (= (peek n) '=') (go (+ n 1)) n))) (do (skip end) (syntax "invalid long string delimiter"))))
 (def (number-behind? c) (and (= c '.') (starts (peek 1) NUMBER)))
 (rare (no-word) (if (= (g POS) (g END)) (s TOK '<eof>') (do (skip 1) (syntax "unexpected symbol"))))
+;; One byte that can't be shown is said by its number.
+(rare (shown-near from n) val
+  (let (c (load1 from 0)) (if (and (= n 1) (not (u< (- c 32) 95))) (str-join (str-text "<\\") (str-join (int-text c) (letter '>'))) (str-of from n))))
 (room DECODED 16)
 (def (decode-room)
   (if (load8 DECODED 0) (load8 DECODED 0)
@@ -159,7 +166,7 @@
 (def (long-comment)
   (let (level (long-level '[')) (do (skip (+ level 2)) (long-end level "unfinished long comment (starting at line " (g LINE)))))
 (closed (long-text)
-  (let (level (long-level '[') line (g LINE) from (do (skip (+ level 2)) (if (eol? (peek 0)) (newline)) (g POS))
+  (let (level (if (long? '[') (long-level '[') (no-long)) line (g LINE) from (do (skip (+ level 2)) (if (eol? (peek 0)) (newline)) (g POS))
         cr (long-end level "unfinished long string (starting at line " line) to (- (g POS) level 2))
     (if (not cr) (string-token from (- to from))
       (let (room (decode-room)

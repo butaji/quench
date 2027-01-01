@@ -5,3 +5,4 @@
 (use "qx/image.qc")
 (def TARGET-NAME "linux-x86-64")
 (use "qx/build.qc")
+(use "qx/command.qc")

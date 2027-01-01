@@ -18,9 +18,9 @@ System: linux-x86_64. A goal that is met has a +.
 
 | Mode | Against | Time, ms | Speed, goal 2.0x | Start, goal 0.75x | Memory, KB | goal 0.75x |
 | --- | --- | --- | --- | --- | --- | --- |
-| no-jit | Lua 5.5.1, LuaJIT without JIT | 188.4 / 383.0 | 2.03 + | 0.41 + | 1244 / 2364 | 0.53 + |
-| default | Lua 5.5.1, LuaJIT | 25.0 / 46.2 | 1.85 - | 0.56 + | 1708 / 2364 | 0.72 + |
-| aot | C++ -O3 | 13.1 / 15.3 | 1.17 - | 0.20 + | 1244 / 3840 | 0.32 + |
+| no-jit | Lua 5.5.1, LuaJIT without JIT | 182.5 / 360.5 | 1.98 - | 0.48 + | 1244 / 2364 | 0.53 + |
+| default | Lua 5.5.1, LuaJIT | 25.4 / 47.1 | 1.85 - | 0.46 + | 1540 / 2412 | 0.64 + |
+| aot | C++ -O3 | 12.9 / 15.2 | 1.18 - | 0.23 + | 1176 / 3836 | 0.31 + |
 
 | Primitive, ns per step | C | aot | default | no-jit | LuaJIT | aot / C |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -37,7 +37,7 @@ System: linux-x86_64. A goal that is met has a +.
 | aot, default | Two floats are worked out at once | closed, default 23.8 to 19.5 ms |
 | default | Tags of floats in memory: a C loop over the same tagged floats takes 13.1 ms, over plain ones 10.0, ours 14.0 to 14.4 | at its bound, the start is what is left |
 | default | Loops are walked twice while they are compiled. Walked once, NBody gains 3 %, and three other programs lose 2 to 5 % | tried and dropped |
-| aot | The divide and the root set the pace of the loop | open, about 1.4x of C++ by hand |
+| aot | The divide and the root set the pace. By hand with all ten distances first, four roots and divides at once and a body in one wide register (`benches/native/nbody-pairs.c`, same result to the bit): 11.0 ms against ours 13.1 and C++ 19.0 in the same minute. A step needs the speeds of the step before, so its length is a chain of about 110 cycles | at most about 1.7x, 2x is out of reach with exact results |
 | aot | Moving a body takes 8.8x of C in time (2.5 against 0.29 ns a body). Not read off `round.py --code`: under valgrind the aot binary and the other quench modes fault on this program (reported as stack overflow), so the instruction counts are missing | open, cause not found |
 
 
