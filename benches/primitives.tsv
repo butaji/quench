@@ -2,6 +2,8 @@ name	folder	steps	step	benches
 sieve	here	11000	one field marked or asked	Sieve
 swap-recursion	here	8660	one call with its swaps	Permute
 board-search	here	876	one place asked	Queens
+board-lookup	here	64	one candidate square tested	Queens
+board-restore	here	16	one row/diagonal update call	Queens
 search	here	1	one first-column choice with its subtree search	Queens, Permute
 list-shorter	here	1000	one link of both lists	List
 list-build	here	1000	one node	List, Storage
@@ -20,6 +22,9 @@ virtual-calls	here	64	one call	DeltaBlue, Richards
 affine	here	64	one link of the chain	DeltaBlue
 splice	here	1	one prefix and slice with a byte read	Splay, Json, RegExp
 vector-append	here	1000	one element	Havlak, DeltaBlue, CD, Richards
+vector-growth	here	1000	one element with capacity growth/copy	Havlak, DeltaBlue, CD, Json
+vector-fields	here	1000	one first/last index update	Havlak, DeltaBlue, CD
+vector-read	here	1000	one dense element read	Havlak, DeltaBlue, CD
 hash-buckets	here	1000	one key asked for	Havlak, DeltaBlue
 union-find	here	1000	one node	Havlak
 tree-arrays	here	5461	one list	Storage
