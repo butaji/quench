@@ -123,7 +123,8 @@
 (def (seen-number i) (load2 (+ SEEN-BLOCKS (* 2 i)) 0))
 (def (seen-block i) (reached-block (seen-number i)))
 ;; The library and what it calls lies near, also if the apart ones of either language were first to need it.
-(closed (near-need kind to) (if (and (or (= kind TO-VALUE) (= kind TO-FUNCTION)) (let (m (load1 (+ SELDOM-SEEN to) 0)) (or (= m 2) (and (= m 4) (not (& (load4 (fn to) 32) CLOSED)))))) (do (store1 (+ SELDOM-SEEN to) 0 3) (each-need (reached-block to) near-need) 0) 0))
+;; So does a `quiet` one: it is a seldom way of the running program, not one of those that few runs ask for.
+(closed (near-need kind to) (if (and (or (= kind TO-VALUE) (= kind TO-FUNCTION)) (let (m (load1 (+ SELDOM-SEEN to) 0)) (or (= m 2) (and (= m 4) (or (& (fn-notes (fn to)) OWN-ONLY) (not (& (load4 (fn to) 32) CLOSED))))))) (do (store1 (+ SELDOM-SEEN to) 0 3) (each-need (reached-block to) near-need) 0) 0))
 (def (apart-marked run)
   (rec go (i (load8 run 16)) (if (< i (load8 run 24)) (let (p (+ SELDOM-SEEN (seen-number i))) (do (if (not (load1 p 0)) (store1 p 0 2)) (go (+ i 1)))) 0)))
 (def (near-told run)
