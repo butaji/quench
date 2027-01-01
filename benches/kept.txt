@@ -1,62 +1,63 @@
-js crypto aot memory=964/2677 start=1061/4680
-js crypto default memory=3136/5226 start=9792855/22256488
-js crypto no-jit start=9712005/16554553 work=471246284/480671209
-js deltablue aot memory=448/2400 start=1058/5667
-js deltablue default memory=1212/5050 start=3457731/11787719 work=40331448/47389451
-js deltablue no-jit start=3399056/6889978 work=36732848/43895753
-js earley-boyer default start=40722234/47721367
-js earley-boyer no-jit start=39900283/44664495 work=423692394/432166241
-js navier-stokes aot memory=2936/3082 start=1073/6706
-js navier-stokes default memory=5020/5704 start=4394201/14328916
-js navier-stokes no-jit start=4365826/7796117 work=383969685/418526956
-js raytrace aot memory=596/2483 start=1068/6161
-js raytrace default memory=2668/6670 start=4518952/14121725
-js raytrace no-jit start=4195256/8740116 work=137198928/183846563
-js regexp default memory=7900/8586 start=20590624/27576728
-js regexp no-jit start=20535331/24446822 work=478253534/516513816
-js richards aot memory=220/1375 start=1047/5235 work=516760/527095
-js richards default memory=948/3950 start=2345227/10346589 work=21410397/32543803
-js richards no-jit memory=740/777 start=2307790/5583362 work=18868269/23585336
-js splay aot memory=28560/42000 start=1072/5742 work=111617214/119430418
-js splay default start=1840584/9202920
-js splay no-jit start=1810792/4380948 work=420186475/514728431
-lua bounce aot memory=140/350 start=1740/16312
-lua bounce default start=1137179/3280324 work=53146204/54474859
-lua bounce no-jit memory=1068/1668 start=1111056/1772961 work=57108469/66531366
-lua cd aot memory=968/2688 start=1782/8353
-lua cd default memory=5060/9730 start=2295730/3743038 work=87649299/224820451
-lua cd no-jit memory=3064/5222 start=2264101/3773501 work=34268270/41121924
-lua deltablue default memory=22948/40025 start=2754531/4131796 work=41210828/42859261
-lua deltablue no-jit memory=21336/29633 start=2603114/3200550 work=17388552/26691427
-lua havlak default memory=31572/76383 start=1920166/2666897
-lua havlak no-jit memory=29784/55845 start=1887274/3216944
-lua json aot memory=980/2534 start=1637/5846 work=2168291/2710363
-lua json default memory=4560/7276 start=2759252/5748441 work=76365444/82474679
-lua json no-jit memory=2724/4346 start=2722562/4254003 work=40990765/41810580
-lua list aot memory=136/340 start=1750/6562 work=13354849/17695174
-lua list default memory=2172/2280 start=254967/546357 work=79180150/266045304
-lua list no-jit memory=688/955 start=237560/323945 work=179854065/197839471
-lua mandelbrot aot memory=152/380 start=1734/5418 work=512133/837337
-lua mandelbrot default memory=1936/2167 start=425888/863286 work=36681171/40899505
-lua mandelbrot no-jit memory=776/1164 start=407849/711364
-lua nbody aot memory=156/365 start=1816/7566
-lua nbody default start=515513/920558
-lua nbody no-jit memory=672/1008 start=472549/1012605
-lua permute aot memory=188/470 start=1778/6061 work=489904/703012
-lua permute default memory=2068/2171 start=542960/1071631 work=16966297/20105061
-lua permute no-jit memory=616/905 start=334574/697029 work=20557640/22202251
-lua queens aot memory=264/660 start=1716/5595
-lua queens default start=264717/509071 work=57165044/67454751
-lua queens no-jit memory=692/1017 start=247638/431926
-lua richards aot memory=200/500 start=1651/5896
-lua richards default memory=2392/2803 start=917224/1677848 work=239053927/606001704
-lua richards no-jit memory=884/1381 start=894582/1765622 work=130214515/136074168
-lua sieve aot memory=128/320 start=1761/6603
-lua sieve default memory=2152/3293 start=207296/398646 work=44018137/71089291
-lua sieve no-jit memory=720/1125 start=268492/503422 work=30583941/40217882
-lua storage aot memory=296/765 start=1750/6250 work=2842182/19923695
-lua storage default memory=3380/3960 start=1144562/1950957 work=30722430/230571837
-lua storage no-jit memory=2296/3826 start=1052633/1794260 work=71176758/148047656
-lua towers aot memory=160/400 start=1698/6064
-lua towers default memory=2180/2289 start=258844/539258 work=40180560/41787782
-lua towers no-jit memory=628/923 start=241652/421486 work=69442828/74651040
+js crypto aot memory=1012/2710 start=1030/5150
+js crypto default memory=2460/6150 start=9922760/20113702
+js crypto no-jit start=9893996/13018415 work=428516565/458512724
+js deltablue aot memory=472/2528 start=1027/4814
+js deltablue default memory=1012/6325 start=3475620/10025826 work=41087195/45606786
+js deltablue no-jit memory=808/878 start=3418816/4837947 work=37543402/39420572
+js earley-boyer default memory=8288/8702 start=40792418/47068174
+js earley-boyer no-jit start=39973161/41068316 work=416871670/446052686
+js navier-stokes aot memory=2984/3133 start=1021/6381
+js navier-stokes default memory=4388/6094 start=4422638/11846351
+js navier-stokes no-jit start=4396000/5233333 work=381179759/434544925
+js raytrace aot memory=632/2494 start=1037/5185
+js raytrace default memory=1936/6914 start=4535774/11730450
+js raytrace no-jit memory=876/919 start=4214715/6078915 work=139230594/180303619
+js regexp aot memory=6568/6896 start=1028/4818
+js regexp default memory=6404/8426 start=20593726/26178465
+js regexp no-jit start=20537930/20948688
+js richards aot memory=224/1400 start=1016/5080
+js richards default memory=836/5225 start=2361778/8434921 work=22371856/31544316
+js richards no-jit memory=616/810 start=2326178/3115416 work=19589922/20177619
+js splay aot memory=28552/41180 start=1041/5205 work=109280527/115837358
+js splay default start=1857374/6965152
+js splay no-jit start=1829392/2588762 work=421440687/547872893
+lua bounce aot memory=136/318 start=1736/13020
+lua bounce default memory=2052/2154 start=1146112/1456922 work=50021246/51521883
+lua bounce no-jit memory=1292/2018 start=1119310/1824961 work=54930961/56578889
+lua cd aot memory=972/2603 start=1779/4765
+lua cd default memory=4640/5194 start=2305662/2620070 work=84813686/215850830
+lua cd no-jit memory=3288/5246 start=2273384/4608210 work=35433328/43760160
+lua deltablue default memory=23416/29766 start=2803410/3234703 work=40692604/42930697
+lua deltablue no-jit memory=22016/29485 start=2644065/3813555 work=18502759/29881955
+lua havlak default memory=36528/55910 start=1928922/2583377
+lua havlak no-jit memory=35068/55959 start=1895388/3024555
+lua json aot memory=968/2420 start=1612/5495 work=2166144/2718510
+lua json default memory=4080/4499 start=2768200/3008913 work=72425795/93791404
+lua json no-jit memory=2908/4451 start=2730895/4995539 work=40805793/42438024
+lua list aot memory=124/290 start=1746/7702 work=13351043/17623376
+lua list default memory=1720/1954 start=263333/365740 work=77768697/252748265
+lua list no-jit memory=804/1206 start=245196/399776 work=170236129/192366825
+lua mandelbrot aot memory=140/318 start=1723/4786 work=512122/857804
+lua mandelbrot default memory=1460/2105 start=434828/526001 work=30624900/38587374
+lua mandelbrot no-jit memory=992/1403 start=416059/693431
+lua nbody aot memory=160/375 start=1813/6475
+lua nbody default memory=1724/1959 start=525396/679391
+lua nbody no-jit memory=836/1254 start=479977/1028522
+lua permute aot memory=168/381 start=1771/6641 work=418495/711441
+lua permute default memory=1660/1915 start=587773/603876 work=15510883/24196977
+lua permute no-jit memory=720/1018 start=342227/442534 work=19798877/21184798
+lua queens aot memory=240/562 start=1712/5582
+lua queens default memory=1816/1918 start=273064/341330 work=56099301/68160650
+lua queens no-jit memory=800/1132 start=255253/503788 work=131964758/137903172
+lua richards aot memory=200/468 start=1626/6097
+lua richards default start=925380/1239348 work=242063616/624524129
+lua richards no-jit memory=1072/1608 start=902038/1353057 work=126212770/133154472
+lua sieve aot memory=132/309 start=1757/1996
+lua sieve default memory=1660/2008 start=215663/294085 work=47621110/66669553
+lua sieve no-jit memory=820/1230 start=290748/396474 work=30619042/41182611
+lua storage aot memory=296/740 start=1746/6547 work=2842176/20136816
+lua storage default memory=3016/3326 start=1167347/1326530 work=29646069/212858775
+lua storage no-jit memory=2480/3720 start=1060876/1808311 work=69644029/143814919
+lua towers aot memory=168/381 start=1694/6352
+lua towers default memory=1700/1795 start=267126/357758 work=35763887/36479164
+lua towers no-jit memory=728/1030 start=249203/467255 work=67473832/69498046
