@@ -36,8 +36,10 @@
 (def (place-item p n x) (do (store4 (word-map GOES p) 0 (- x (behind-table))) (+ x n)))
 (def (items-placed from to size at) (pointer (each-item from to size place-item (int at))))
 (def (place-items from to size) (items-placed from to size (room-in-file (each-item from to size sum-item 0) 0)))
+;; The texts end where the objects of the first language begin: those are no texts, also where GAP is the place of the second one's.
+(def (texts-end gap) (let (end (load8 (fn 1) 0)) (if end (min end gap) gap)))
 (def (put-items gap after end d)
-  (each-item (behind-table) gap text-bytes put-text-item d)
+  (each-item (behind-table) (texts-end gap) text-bytes put-text-item d)
   (each-item after end object-bytes put-object d))
 (def (put-text-item p n d) (do (copy8 (+ (moved-to p) d) p (>> n 3)) d))
 (def (put-object p n d) (do (copy8 (+ (moved-to p) d) p (>> n 3)) (ask-rules MOVED-TO p (+ (moved-to p) d)) d))
@@ -83,7 +85,7 @@
 (def (visit-apart)
   (rec go () (let (k (- (load8 SELDOM-COUNT 0) 1) n (load2 (+ SELDOM (* 2 k)) 0)) (if (>= k 0) (do (store8 SELDOM-COUNT 0 k) (store1 (+ SELDOM-SEEN n) 0 4) (visit-now n) (go))))))
 ;; Whoever has its code already says nothing of what it uses.
-(def (made-for-visit n) (store8 USED-HERE 0 -1) (store8 TOO-EARLY 0 0) (call (load8 MAKE 0) n) (leaves-alone n 1))
+(def (made-for-visit n) (store8 USED-HERE 0 -1) (store8 MAY-RETURN 0 1) (store8 TOO-EARLY 0 0) (call (load8 MAKE 0) n) (leaves-alone n 1))
 (rare (visit-now n)
   (if (not (or (reached-block n) (= n (load8 OTHER-MAIN 0))))
     (let (b (block-end) was (fn-code (fn n)))
@@ -117,7 +119,7 @@
   (visit-now n)
   ;; Until blocks-kept assigns offsets, 1 marks closed and 2 marks open.
   (let (f (fn n))
-    (if (not (load4 f 44)) (do (store4 f 44 1) (if (or (open-block f) (works-out? n)) (do (store4 f 44 2) (visit-rows f 0)))))))
+    (if (not (load4 f 44)) (do (store4 f 44 1) (if (open-block f) (do (store4 f 44 2) (visit-rows f 0)))))))
 (def (visit-rows f i)
   (if (< i (fn-count f))
     (let (g (callee (row-at (fn-rows f) i)))
@@ -344,7 +346,7 @@
 (closed (demand main make gap after start rules)
   (store8 MAKE 0 make)
   (store8 RULES 0 rules)
-  (if rules (do (items-in (behind-table) gap text-bytes) (items-in after (take 0) object-bytes)))
+  (if rules (do (items-in (behind-table) (texts-end gap) text-bytes) (items-in after (take 0) object-bytes)))
   (rec go (run RUNS from main)
     (do (seen-at run 0) (visit-now from)
         (store4 (fn from) 32 (& (load4 (fn from) 32) (^ ASKS-FORM -1)))   ; where a program begins is never mixed anew for another one

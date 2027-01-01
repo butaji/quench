@@ -5,15 +5,15 @@
 (use "rt/heap.qc")
 (def K-MADE 25)         ; the kind of all three
 (def OBJECT-FIELDS 16)
-;; A type is known to its objects by how far behind the table of functions its record lies, in words.
-(def (type-word t) (>> (- (int t) (int (functions))) 3))
-(def (word-type w) (pointer (+ (int (functions)) (<< w 3))))
+;; A type is known to its objects by where its record lies, in words.
+(def (type-word t) (>> (- (int t) STAYS-AT) 3))
+(def (word-type w) (pointer (+ STAYS-AT (<< w 3))))
 (def (member-type t i) (let (v (type-value t i)) (if (= (type-kind t) K-FUNC) v (field-type v))))
 (def (size-log t) (case t I8 0 I16 1 (I32 F32) 2 V128 4 3))
 (def (refs? t) (and (= (type-kind t) K-VECTOR) (ref? (member-type t 0))))
 ;; Where each field of T lies goes to OFFSETS 40, the header of its objects to 48. Of a function's type these are the values of an exception.
 (closed (laid-down t)
-  (let (n (type-takes t) at (take (* 4 n))
+  (let (n (type-takes t) at (stays (* 4 n))
         plain (rec sizes (log 4 off OBJECT-FIELDS)
                 (if (< log 0) (align8 off)
                   (sizes (- log 1) (rec go (i 0 off off) (if (= i n) off (let (m (member-type t i)) (if (or (ref? m) (!= (size-log m) log)) (go (+ i 1) off) (do (store4 (+ at (* 4 i)) 0 off) (go (+ i 1) (+ off (<< 1 log)))))))))))
@@ -77,7 +77,7 @@
     (if (= x 0) (ref-null? t)
       (case heap (H-FUNC H-EXTERN H-ANY H-EXN) 1 (H-NONE H-NOFUNC H-NOEXTERN H-NOEXN) 0 H-I31 (i31? x) H-EQ (or (i31? x) (made? x))
         H-STRUCT (and (made? x) (= (type-kind (word-type (load4 x 8))) K-STRUCT)) H-ARRAY (and (made? x) (= (type-kind (word-type (load4 x 8))) K-VECTOR))
-        (let (w (type-word (type-at heap))) (if (= (type-kind (word-type w)) K-FUNC) (id-below? (- (& (load4 (fn (int x)) 44) 0x7fffffff) 1) heap) (and (made? x) (word-below? (load4 x 8) w))))))))
+        (let (w (type-word (type-at heap))) (if (= (type-kind (word-type w)) K-FUNC) (id-below? (fn-type (int x)) heap) (and (made? x) (word-below? (load4 x 8) w))))))))
 (rare (cast-failed) (trap "cast failure"))
 (def (ref-cast (x val) t) val (if (ref-fits? x t) x (val (cast-failed))))
 
@@ -96,6 +96,6 @@
 (closed (roots-listed)
   (if (not (load8 FOUND-ROOTS 0)) (store8 FOUND-ROOTS 0 (sys 9 0 FOUND-ROOTS-BYTES 3 MAP-ANON-NORESERVE -1 0)))
   (let (to (load8 FOUND-ROOTS 0)
-        lists (rec go (i 0 at to) (if (= i (vec-size ROOT-LISTS)) at (let (l (pointer (vec-get ROOT-LISTS i))) (go (+ i 1) (root-range at (load8 l 0) (load8 l 8)))))))
+        lists (rec go (i 0 at to) (if (= i (vec-size (ROOT-LISTS))) at (let (l (pointer (vec-get (ROOT-LISTS) i))) (go (+ i 1) (root-range at (load8 l 0) (load8 l 8)))))))
     (store8 MORE-ROOTS 8 to)
     (store8 MORE-ROOTS 16 (rec go (link (load8 REF-FRAMES 0) at lists) (if link (go (load8 link 0) (frame-roots (load8 link 8) (load8 link 16) at)) at)))))

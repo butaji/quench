@@ -1,5 +1,20 @@
 ;; THE BYTES of a WebAssembly module, and what stands in them: numbers, names, lists. What is wrong with them is thrown as a text.
 (use "core/write.qc")
+;; WHERE THINGS LIE. Three pieces of memory at places of their own, so an address is the same in a finished program: what stays as it is and may be needed at run time
+;; (STAYS, core/program.qc), the words that a run changes (CELLS), and what only the reader, the interpreter and mix need (NOTES).
+(def CELLS-BYTES (<< 1 36)) (def CELLS-AT (- (<< 1 44) CELLS-BYTES))
+(def NOTES-AT (+ STAYS-AT STAYS-BYTES)) (def NOTES-BYTES (<< 1 36))
+(room STAYS-NEXT 8) (room CELLS-NEXT 8) (room NOTES-NEXT 8)
+(rare (trap text) (throw (val text)))
+(def (area-next end n) (let (from (load8 end 0)) (do (store8 end 0 (+ from (align8 n))) (pointer from))))
+(def (stays n) (area-next STAYS-NEXT n)) (def (cells n) (area-next CELLS-NEXT n)) (def (notes n) (area-next NOTES-NEXT n))
+(room CELLS-TOP 8)         ; from here to the end lies what has much room to grow in
+(def (roomy-cells n) (let (p (- (load8 CELLS-TOP 0) (align8 n))) (do (store8 CELLS-TOP 0 p) (pointer p))))
+(def (area-begun end at bytes used) (do (if (< (sys 9 at bytes 3 0x4032 -1 0) 0) (trap "out of memory")) (store8 end 0 (+ at used))))
+;; The first cells: the type of each function + 1, 4 bytes each, then lists that a run reads, and what a finished program does at its start (wasm/module.qc).
+(def (first-cell at) (pointer (+ CELLS-AT at)))
+(def (type-place n) (first-cell (* 4 n))) (def (TYPES) (first-cell 262144)) (def (ROOT-LISTS) (first-cell 262168)) (def (STARTS) (first-cell 262192)) (def FIRST-CELLS 327680)
+(def (areas-begun) (if (not (load8 CELLS-NEXT 0)) (do (area-begun STAYS-NEXT STAYS-AT STAYS-BYTES 0) (area-begun NOTES-NEXT NOTES-AT NOTES-BYTES 0) (area-begun CELLS-NEXT CELLS-AT CELLS-BYTES FIRST-CELLS) (store8 CELLS-TOP 0 (+ CELLS-AT CELLS-BYTES)))))
 (room AT-BYTE 8) (room END-BYTE 8)
 (rare (bad text) (throw (val text)))
 (def (bytes-left) (- (load8 END-BYTE 0) (load8 AT-BYTE 0)))
@@ -29,7 +44,7 @@
              (rec tail (i 1) (or (= i n) (and (= (& (load1 (+ p i) 0) 0xc0) 0x80) (tail (+ i 1)))))
              (go (+ p n)))))))
 ;; A text: its length and its bytes, kept with the module.
-(def (kept-text p n) (let (t (take (+ n 9))) (do (store8 t 0 n) (copy (+ t 8) p n) t)))
+(def (kept-text p n) (let (t (notes (+ n 9))) (do (store8 t 0 n) (copy (+ t 8) p n) t)))
 (def (name-read) (let (n (u32) p (raw-bytes n)) (if (utf8? p (+ p n)) (kept-text p n) (bad "malformed UTF-8 encoding"))))
 (def (same-bytes? p q n) (or (= n 0) (and (= (load1 p 0) (load1 q 0)) (same-bytes? (+ p 1) (+ q 1) (- n 1)))))
 (def (same-text? a b) (and (= (load8 a 0) (load8 b 0)) (same-bytes? (+ a 8) (+ b 8) (load8 a 0))))
@@ -39,6 +54,6 @@
 (def (vec-get l i) (load8 (nth (load8 l 16) i) 0))
 (closed (vec-add l x)
   (let (n (load8 l 0) room (load8 l 8))
-    (if (= n room) (let (more (max 8 (* 2 room)) to (take (* 8 more))) (do (copy8 to (load8 l 16) n) (store8 l 8 more) (store8 l 16 to))))
+    (if (= n room) (let (more (max 8 (* 2 room)) to (if (u< (- (int l) CELLS-AT) CELLS-BYTES) (stays (* 8 more)) (notes (* 8 more)))) (do (copy8 to (load8 l 16) n) (store8 l 8 more) (store8 l 16 to))))
     (store8 (nth (load8 l 16) n) 0 x) (store8 l 0 (+ n 1)) n))
 (def (vec-got l i missing) (if (u< i (vec-size l)) (vec-get l i) (bad missing)))

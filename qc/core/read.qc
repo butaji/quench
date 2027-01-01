@@ -123,13 +123,15 @@
 ;; its unused code slot. A written definition already has a row count.
 (room WAITING-TO-WRITE 8)
 (room WAITING-OTHER 8)   ; those of the other language come last: what nobody has asked for until then is there for that one only, and OF-OTHER says so
-;; Behind those, and behind what the rooms are filled with, comes what only the other language asks of `own` files: no program takes it along, and few runs read its texts.
+;; Behind those, and behind what the rooms are filled with, comes what only the other language asks of `own` files, and all of `apart` ones: no program takes it along, and few
+;; runs read its texts.
+(def COMES-LAST FRAMES)   ; of a function that isn't written yet
 (room WAITING-LAST 8)
 (room ASKED-BY 8)        ; OF-OTHER while one that is there for the other language only is written
 (rare (need-body n)
   (let (f (fn n))
     (if (and (not (fn-code f)) (not (fn-count f)))
-      (let (to (if (and (load8 ASKED-BY 0) (& (load4 f 32) INWARD)) WAITING-LAST (& (load4 f 32) OF-OTHER) WAITING-OTHER WAITING-TO-WRITE))
+      (let (to (if (and (& (load4 f 32) INWARD) (or (load8 ASKED-BY 0) (& (load4 f 32) COMES-LAST))) WAITING-LAST (& (load4 f 32) OF-OTHER) WAITING-OTHER WAITING-TO-WRITE))
         (store4 f 32 (| (load4 f 32) (load8 ASKED-BY 0)))
         (store8 f 24 (load8 to 0)) (store8 to 0 n)))))
 ;; Not every call is seen in the rows: what is given to it can be anything.
@@ -545,7 +547,9 @@
         'q' (declare (| CLOSED RARE OWN-ONLY))
         'w' (declare WORD-TERMS)          ; words: data whose texts are words of a language, each with its number
         'p' (declare (| CLOSED PURE-ALLOC))   ; pure: closed, and all it does is to make what it gives
-        'a' (declare (if (= (load1 (load8 w 8) 1) 'h') (| RARE LATE) (| CLOSED RARE)))   ; ahead: open with program facts; apart: closed, few runs ask for it
+        'a' (if (= (load1 (load8 w 8) 1) 'h') (declare (| RARE LATE))     ; ahead: open with program facts
+              (= (skip-blank) 34) (brings-in OWN-FILE (| INWARD COMES-LAST))   ; apart: closed, few runs ask for it; or a file of such
+              (declare (| CLOSED RARE)))
         (wrong "no def, data, words, closed, moves, quiet, pure, apart, ahead, rare, form, told, born, late, kin, family, room, given, rooms, either, use, first, only or own"))
       (define))))
 ;; (rule (NAME PARAMETERS) TERM ..), or `letters` for one whose texts are letters and no tokens, is a function that is written as data: where the terms stand and the frame with its names are given to the function
@@ -718,7 +722,11 @@
     (if (load8 t 0) (store8 (fn 0) 32 (- (+ t 8) (table))))))
 
 ;; In the order of the text, so that one may read what an earlier one has filled.
-(def (rooms-filled l) (if l (do (rooms-filled (load8 l 0)) (apply-one (meaning (+ (load8 l 8) (& (load8 l 24) SECOND))) (load8 l 16)))))
+;; The library of each language begins with a page: a run reads that of its own only.
+(def (cut-here) (let (n (load8 CUTS 0) at (take 0)) (do (take (- (pages at) at)) (store8 CUTS 0 (+ n 1)) (store8 (nth CUTS (+ n 1)) 0 (take 0)))))
+(def (rooms-filled l)
+  (if l (do (rooms-filled (load8 l 0)) (if (= (load8 l 8) (word (+ "build-library" 8) 13)) (cut-here))
+            (apply-one (meaning (+ (load8 l 8) (& (load8 l 24) SECOND))) (load8 l 16)))))
 
 ;; Reads the program that starts in file NAME (a text) and everything it uses. Gives the number of its main.
 (closed (read name)

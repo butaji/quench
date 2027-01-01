@@ -5,7 +5,7 @@
 (own "lua/rounds.qc")
 (own "lua/parts.qc")
 (own "lua/objects.qc")
-(own "print/llvm-image.qc")
+(apart "print/llvm-image.qc")
 
 ;; Only the facts vary. Analysis and compilation bind the same interpreter.
 (closed (specialized-entry n)
@@ -610,13 +610,18 @@
     ;; Name the scanner in the ordinary reach trace. Its code already has a price there.
     (if (load8 COST-FD 0) (record-cost 7 updated (load8 NEEDED-BLOCKS 0) (load8 COMPACT-COUNT 0) (load8 METHOD-NAMES 0)))
     (aot-const-args)
+    (written-out app compile-asked gap start objects-say)))
+(def (proves-nothing) (store8 GIVEN-UP 0 1))
+;; The file of a program that starts with MAIN; MAKE gives a function its code, and SAY knows its objects, which lie from GAP on and change from START on.
+(apart (written-out app make gap start say)
+  (do
     (rec go (n (load8 FIRST-LUA 0)) (if (< n (made)) (do (store4 (fn n) 44 0) (go (+ n 1)))))   ; the image keeps its own word there
     (if (load8 IR-MODE 0)
       (let (end (take 0))
         (ir-begin) (store8 IMAGE-FLOOR 0 gap)
-        (demand app compile-asked gap gap start objects-say)
+        (demand app make gap gap start say)
         (ir-image (ahead?) app gap start end))
-      (finished (text (ahead?)) (load8 (fn 0) 40) app compile-asked gap gap start objects-say))
+      (finished (text (ahead?)) (load8 (fn 0) 40) app make gap gap start say))
     (sys 3 (load8 FD 0))
     (if (!= (signed (ahead?)) 0) (wrong "cannot sign program"))))
 (room IR-MODE 8)

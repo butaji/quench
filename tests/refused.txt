@@ -34,3 +34,36 @@ return;
 if (true) { return 1; }
 try { return 1; } finally {}
 try {} catch (e) { return; } finally {}
+var fn = (x,x) => x;
+var fn = (a,b,,) => 0;
+var fn = (a+b) => a;
+var fn = x /* */ => x;
+var fn = (x) /* */ => x;
+var fn = 0 + x => x;
+var fn = (this) => this;
+var fn = (arguments) => { 'use strict'; };
+"use strict"; var f = eval => 1;
+var \u0069f = 3;
+\u0076ar a = 1;
+var \u{200c}a;
+var \u200db;
+var \u0031a;
+var a\u0020b;
+var a\u{D800};
+var \uD801\uDC00;
+var a\u{110000};
+var a\u{};
+var a\u004;
+var a\x61;
+var a😀;
+var ́x;
+1π;
+var this = 1;
+var th\u0069s;
+function f(this) {}
+\u0074his;
+"use strict"; var yi\u0065ld;
+"use strict"; let private;
+"use strict"; var arguments;
+var f = (yi\u0065ld) => { "use strict"; };
+function f(a, a) { "use strict"; }

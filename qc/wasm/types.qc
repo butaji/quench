@@ -13,9 +13,11 @@
 (def (has-default? t) (or (not (ref? t)) (ref-null? t)))
 ;; A TYPE: its values 0 (4 each: first what it takes or its fields, then what it gives), how many of both 8 12, kind 16, the type above it + 1 20, final 24, first of its group 28, how many
 ;; that has 32; of its objects (wasm/objects.qc) 36 40 48; its own number 56.
-(room TYPES VEC)
 (def K-FUNC 0) (def K-STRUCT 1) (def K-VECTOR 2)
-(def (type-at id) (pointer (vec-get TYPES id)))
+(def (type-at id) (pointer (vec-get (TYPES) id)))
+;; Of function N, if who calls it by its number must see first that it gets a door (wasm/heat.qc) with NO-DOOR.
+(def NO-DOOR 0x80000000)
+(def (fn-type n) (- (& (load4 (type-place n) 0) (- NO-DOOR 1)) 1))
 (def (type-kind t) (load4 t 16))
 (def (type-takes t) (load4 t 8))
 (def (type-gives t) (load4 t 12))
@@ -58,7 +60,7 @@
 
 ;; THE MODULE that is read: lists of its types, functions, tables, memories, globals, tags, parts of tables and of memories, and of what it gives away.
 (def M-TYPES 0) (def M-FUNCS 24) (def M-TABLES 48) (def M-MEMORIES 72) (def M-GLOBALS 96) (def M-TAGS 120) (def M-ELEMENTS 144) (def M-DATA 168) (def M-EXPORTS 192)
-(def M-START 216) (def M-DATA-COUNT 224) (def M-NAMED 232) (def MODULE 256)   ; NAMED: the functions that may be taken as values
+(def M-START 216) (def M-DATA-COUNT 224) (def M-NAMED 232) (def M-ACTS 256) (def MODULE 280)   ; NAMED: the functions that may be taken as values
 (room THIS-MODULE 8)
 (def (of-module what) (+ (load8 THIS-MODULE 0) what))
 (def (type-number i) (vec-got (of-module M-TYPES) i "unknown type"))
@@ -74,29 +76,28 @@
     (if (> n 100000) (bad "length out of bounds"))
     (rec go (i 0) (if (< i n) (let (k (load8 READ-VALUES 0)) (do (store4 (+ VALUES-READ (* 4 k)) 0 (if field (field-read) (value-type))) (store8 READ-VALUES 0 (+ k 1)) (go (+ i 1)))))) n))
 (closed (type-read base count)
-  (let (t (take 64) b (next-byte) open (= b 0x50) said (or open (= b 0x4f)) above (if (and said (u8)) (u32) 0))
+  (let (t (stays 64) b (next-byte) open (= b 0x50) said (or open (= b 0x4f)) above (if (and said (u8)) (u32) 0))
     (if (> above 1) (bad "sub type"))
     (let (up (if above (type-number (u32)) -1) form (do (store8 READ-VALUES 0 0) (u8)))
-      (if (and above (>= up (vec-size TYPES))) (bad "unknown type"))
+      (if (and above (>= up (vec-size (TYPES)))) (bad "unknown type"))
       (store4 t 20 (+ up 1)) (store4 t 24 (not open)) (store4 t 28 base) (store4 t 32 count)
       (case form
         0x60 (do (store4 t 8 (values-read 0)) (store4 t 12 (values-read 0)))
         0x5f (do (store4 t 16 K-STRUCT) (store4 t 8 (values-read 1)))
         0x5e (do (store4 t 16 K-VECTOR) (store4 t 8 1) (store4 VALUES-READ 0 (field-read)) (store8 READ-VALUES 0 1))
         (bad "malformed type"))
-      (let (n (* 4 (load8 READ-VALUES 0)) p (take n)) (copy p VALUES-READ n) (store8 t 0 p) (vec-add TYPES (int t))))))
+      (let (n (* 4 (load8 READ-VALUES 0)) p (stays n)) (copy p VALUES-READ n) (store8 t 0 p) (vec-add (TYPES) (int t))))))
 (closed (group-read)
-  (let (many (= (next-byte) 0x4e) n (if (and many (u8)) (u32) 1) base (vec-size TYPES) mine (vec-size (of-module M-TYPES)))
+  (let (many (= (next-byte) 0x4e) n (if (and many (u8)) (u32) 1) base (vec-size (TYPES)) mine (vec-size (of-module M-TYPES)))
     (if (> n 1000000) (bad "length out of bounds"))
     (rec go (i 0) (if (< i n) (do (vec-add (of-module M-TYPES) (+ base i)) (go (+ i 1)))))
     (rec go (i 0) (if (< i n) (do (type-read base n) (go (+ i 1)))))
     (rec go (i 0) (if (< i n) (let (t (type-at (+ base i)) up (type-above t)) (do (if (and (>= up 0) (not (type-fits? t (type-at up)))) (bad "sub type")) (laid-down t) (store8 t 56 (+ base i)) (go (+ i 1))))))
     (let (same (if n (group-number base n) base))
       (if (!= same base)
-        (do (store8 TYPES 0 base)
+        (do (store8 (TYPES) 0 base)
             (rec go (i 0) (if (< i n) (do (store8 (nth (load8 (of-module M-TYPES) 16) (+ mine i)) 0 (+ same i)) (go (+ i 1))))))))))
 
 ;; May a reference of type T lead to an object that the collector moves? (Where it lists the words that hold such: wasm/objects.qc.)
 (def (moves? t) (and (ref? t) (let (h (ref-heap t)) (if (>= h 0) (!= (type-kind (type-at h)) K-FUNC) (not (or (= h H-FUNC) (= h H-NOFUNC)))))))
-(room ROOT-LISTS VEC)
-(def (root-list-new p) (do (vec-add ROOT-LISTS (int p)) p))
+(def (root-list-new p) (do (vec-add (ROOT-LISTS) (int p)) p))

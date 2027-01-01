@@ -1,7 +1,6 @@
 ;; WHAT THE OPERATIONS ON NUMBERS MEAN. A value is a word: 32 bits are filled up with zeros, a float is its bits. One family has them all, by the number that
 ;; the format gives them, so each is data for the interpreter, mix and the printer.
 (use "wasm/read.qc")
-(rare (trap text) (throw (val text)))
 (def LOW-32 0xffffffff) (def SIGN-32 0x80000000) (def SIGN-64 (<< 1 63)) (def MAX-64 (- (<< 1 63) 1))
 (def INF-32 0x7f800000) (def INF-64 (<< 0x7ff 52))
 (def (wrap x) (& x LOW-32))
