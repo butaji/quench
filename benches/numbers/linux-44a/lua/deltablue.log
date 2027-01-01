@@ -1,0 +1,22 @@
+mode     program      start ms            x      run ms                x      peak KiB             x
+deltablue-no-jit ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/deltablue.lua start-ns=516189 limit=905904 remove=0 run-ns=119384665 limit=236380273 remove=0 rss-bytes=22630400 limit=29343744 remove=0
+deltablue-no-jit ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit -joff target/awfy/deltablue.lua start-ns=516189 limit=919198.5 remove=0 run-ns=119384665 limit=170239852.5 remove=0 rss-bytes=22630400 limit=35472384 remove=0
+no-jit   deltablue       0.52 /    1.21  0.43 +      119.4 /   340.5  2.85 +      22100 /   38208  0.58 +
+no-jit   start 0.43x, 1 of 1; speed 2.85x, 1 of 1; memory 0.58x, 1 of 1
+3 of 3 met
+
+mode     program      start ms            x      run ms                x      peak KiB             x
+deltablue-default ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/deltablue.lua start-ns=655117 limit=856989.75 remove=0 run-ns=116433345 limit=208105230.5 remove=0 rss-bytes=24125440 limit=29340672 remove=0
+deltablue-default ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit target/awfy/deltablue.lua start-ns=655117 limit=866191.5 remove=0 run-ns=116433345 limit=130130743 remove=0 rss-bytes=24125440 limit=35662848 remove=0
+default  deltablue       0.66 /    1.14  0.57 +      116.4 /   260.3  2.24 +      23560 /   38204  0.62 +
+default  start 0.57x, 1 of 1; speed 2.24x, 1 of 1; memory 0.62x, 1 of 1
+3 of 3 met
+
+mode     program      start ms            x      run ms                x      peak KiB             x
+deltablue-aot ref1 /tmp/quench-runtimes/awfy-cpp-validation-final/deltablue start-ns=83796 limit=625017.75 remove=0 run-ns=9351069 limit=5456762.5 remove=3894306.5 rss-bytes=14303232 limit=5744640 remove=8558592
+deltablue-aot body-run-ns=9267273 limit=5456762.5 remove=3810510.5
+deltablue-aot init-run-ns=83796 limit=5456762.5 remove=0
+deltablue-aot init-rss-bytes=393216 limit=5744640 remove=0
+aot      deltablue       0.08 /    0.83  0.10 +        9.4 /    10.9  1.17 -      13968 /    7480  1.87 -
+aot      start 0.10x, 1 of 1; speed 1.17x, 0 of 1; memory 1.87x, 0 of 1
+1 of 3 met

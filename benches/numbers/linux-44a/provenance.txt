@@ -1,0 +1,6 @@
+Source: 44a06cb8fafbfa36465393b21e7b48543e89dfc8.
+Pinned Quench: SHA-256 9fba387686ffb5b318a3809223f53e40c538fa4d199a7f5671e0309a2f2b7a38, 4,931,584 bytes.
+The image was copied from the tested 44a build before benchmarking. Linux x86-64 measurements use separate pinned CPUs and bounded per-job timeouts.
+JS: CPU 4, bench/v8v7.py --runs 3, eight stock workloads. Runtime versions and reference fallbacks are documented in js/provenance.txt.
+Lua: CPU 1, 14 workloads x 3 modes, 15 startup samples and 3 runtime samples. Each workload/mode used a separate board.py process with a 58-second timeout; all 42 exited 0. References: Lua 5.5.0, LuaJIT 2.1.1737090214, and verified per-workload C++.
+The combined logs are in js/ and lua/. Per-mode Lua source logs remain in the external raw-log directory /tmp/board-noid/lua. Normalized gates are linux-gates.tsv. Fixture hashes are in fixtures.sha256. Partial or failed references are retained and marked; no samples were replaced or cherry-picked.

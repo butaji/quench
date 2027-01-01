@@ -1,0 +1,23 @@
+mode     program      start ms            x      run ms                x      peak KiB             x
+list-no-jit ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/list.lua start-ns=180012 limit=455914.5 remove=0 run-ns=131897237 limit=224070781 remove=0 rss-bytes=884736 limit=863232 remove=21504
+list-no-jit ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit -joff target/awfy/list.lua start-ns=180012 limit=536007.75 remove=0 run-ns=131897237 limit=164844808.5 remove=0 rss-bytes=884736 limit=1139712 remove=0
+list-no-jit init-rss-bytes=884736 limit=863232 remove=21504
+no-jit   list            0.18 /    0.61  0.30 +      131.9 /   329.7  2.50 +        864 /    1124  0.77 -
+no-jit   start 0.30x, 1 of 1; speed 2.50x, 1 of 1; memory 0.77x, 0 of 1
+2 of 3 met
+
+mode     program      start ms            x      run ms                x      peak KiB             x
+list-default ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/list.lua start-ns=334284 limit=454968 remove=0 run-ns=25492507 limit=213084367 remove=0 rss-bytes=1740800 limit=863232 remove=877568
+list-default ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit target/awfy/list.lua start-ns=334284 limit=568788 remove=0 run-ns=25492507 limit=58517148.5 remove=0 rss-bytes=1740800 limit=1238016 remove=502784
+list-default init-rss-bytes=393216 limit=863232 remove=0
+default  list            0.33 /    0.61  0.55 +       25.5 /   117.0  4.59 +       1700 /    1124  1.51 -
+default  start 0.55x, 1 of 1; speed 4.59x, 1 of 1; memory 1.51x, 0 of 1
+2 of 3 met
+
+mode     program      start ms            x      run ms                x      peak KiB             x
+list-aot ref1 /tmp/quench-runtimes/awfy-cpp-validation-final/list start-ns=81142 limit=618708 remove=0 run-ns=6870068 limit=4774343 remove=2095725 rss-bytes=393216 limit=1179648 remove=0
+list-aot body-run-ns=6788926 limit=4774343 remove=2014583
+list-aot init-run-ns=81142 limit=4774343 remove=0
+aot      list            0.08 /    0.82  0.10 +        6.9 /     9.5  1.39 -        384 /    1536  0.25 +
+aot      start 0.10x, 1 of 1; speed 1.39x, 0 of 1; memory 0.25x, 1 of 1
+2 of 3 met

@@ -1,0 +1,8 @@
+crypto no-jit ok run 23.86 ms
+crypto-js-no-jit ref1 /tmp/js-runtimes-9bf7/node/bin/node --jitless start-ns=1409155 limit=12633117.75 remove=0 run-ns=23139108 limit=39654003 remove=0 rss-bytes=937984 limit=11737088 remove=0
+crypto-js-no-jit ref2 /tmp/js-runtimes-9bf7/quickjs/qjs start-ns=1409155 limit=2039316.75 remove=0 run-ns=23139108 limit=33828600 remove=0 rss-bytes=937984 limit=583680 remove=354304
+crypto-js-no-jit init-rss-bytes=675840 limit=583680 remove=92160
+crypto default ok run 11.98 ms
+crypto-js-default ref1 /tmp/js-runtimes-9bf7/node/bin/node start-ns=1319099 limit=12156103.5 remove=0 run-ns=11962406 limit=15014803.5 remove=0 rss-bytes=2404352 limit=14467072 remove=0
+
+# task-exit=1 workload=crypto valid-refs=1

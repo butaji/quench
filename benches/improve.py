@@ -18,7 +18,7 @@ FIX = {
     "lua": ("tests/cells.lua", "tests/cells.txt", "print(1)\n"),
     "js": ("tests/call-effects.js", "tests/call-effects.txt", "console.log(1);\n"),
 }
-VERSION, DEADLINE = 3, 0
+VERSION, DEADLINE = 4, 0
 RSS_NOISE, MAX_LOST, LEAST_WON = 0.05, 1.01, 20
 
 
@@ -102,19 +102,10 @@ def verify(where):
     run([where / "target/jones"], where, 20)
     for lang, (src, expected, _) in FIX.items():
         source, want = where / src, (where / expected).read_bytes()
-        for mode, cmd in (
-            ("no-jit", [q, "--no-jit", source]),
-            ("default", [q, source]),
-        ):
-            got = run(cmd, where, text=False).stdout
-            if got != want:
-                raise RuntimeError(
-                    f"{lang} {mode} output mismatch: {got!r} != {want!r}"
-                )
         image = where / "target" / f"smoke-{lang}"
         run([q, "aot", source, image], where, 20)
-        if run([image], where, text=False).stdout != want:
-            raise RuntimeError(f"{lang} AOT output mismatch")
+        for cmd in modes(q, source, image).values():
+            check_output(cmd, where, want)
 
 
 def discover(where):
@@ -150,7 +141,7 @@ def callgrind(command, cwd):
             f"Callgrind measurement timed out after {timeout:.1f}s: {error}"
         ) from error
     m = re.search(r"Collected : (\d+)", done.stderr)
-    if done.returncode or not m:
+    if done.returncode or not m or not int(m[1]):
         raise RuntimeError(f"Callgrind failed: {done.stderr[-180:]}")
     return int(m[1])
 
@@ -169,6 +160,44 @@ def median_ms(command, cwd):
         run(command, cwd, 8)
         samples.append((time.perf_counter() - started) * 1000)
     return sorted(samples)[1]
+
+
+def modes(q, source, image):
+    return {"no-jit": [q, "--no-jit", source], "default": [q, source], "aot": [image]}
+
+
+def check_output(command, where, expected):
+    got = run(command, where, text=False).stdout
+    if got != expected:
+        raise RuntimeError(f"{command} output mismatch: {got!r} != {expected!r}")
+
+
+# The same compiled loop at two sizes. Only its extra work can veto a winner.
+def holdout(where):
+    target = where / "target"
+    q = target / "quench"
+    deltas = {}
+    for lang, text in (
+        ("lua", "local s=0 for i=1,tonumber(arg[1]) do s=(s+i)%256 end print(s)\n"),
+        (
+            "js",
+            "var s=0, n=Number(scriptArgs[1]); "
+            "for(var i=1; i<=n; i++) s=(s+i)%256; console.log(s);\n",
+        ),
+    ):
+        source, image = target / f"sum.{lang}", target / f"sum-{lang}"
+        source.write_text(text)
+        run([q, "aot", source, image], where, 20)
+        for mode, cmd in modes(q, source, image).items():
+            counts = []
+            for n in (10000, 20000):
+                argv = [*cmd, str(n)]
+                check_output(argv, where, f"{n * (n + 1) // 2 % 256}\n".encode())
+                counts.append(callgrind(argv, where))
+            if counts[1] <= counts[0]:
+                raise RuntimeError(f"{lang}/{mode} invalid holdout counts {counts}")
+            deltas[f"{lang}/{mode}"] = counts[1] - counts[0]
+    return deltas
 
 
 def measure(where, lang):
@@ -191,18 +220,11 @@ def measure(where, lang):
     out["aot_build_instructions"][lang] = callgrind([q, "aot", source, image], where)
     out["aot_bytes"][lang] = image.stat().st_size
     run([q, "aot", start_src, start_img], where, 20)
-    for mode in ("no-jit", "default", "aot"):
+    starts = modes(q, start_src, start_img)
+    for mode, program in modes(q, source, image).items():
         key = f"{lang}/{mode}"
-        startup = (
-            [q, "--no-jit", start_src]
-            if mode == "no-jit"
-            else [q, start_src] if mode == "default" else [start_img]
-        )
-        program = (
-            [q, "--no-jit", source]
-            if mode == "no-jit"
-            else [q, source] if mode == "default" else [image]
-        )
+        startup = starts[mode]
+        check_output(startup, where, b"1\n")
         out["startup_instructions"][key] = callgrind(startup, where)
         out["startup_median_ms"][key] = median_ms(startup, where)
         out["startup_peak_rss_kib"][key] = peak_rss(startup, where)
@@ -284,29 +306,26 @@ def reject_candidate(state, candidate_id, rule, phase, error):
 
 def evaluate_candidate(state, candidate_id, costs, base_hash):
     old = state["baseline"]
-    ratios = []
-    for group in (
-        "quench_bytes",
+    ratios = [("quench_bytes", costs["quench_bytes"] / old["quench_bytes"])]
+    guards = []
+    scored = (
         "aot_bytes",
         "aot_build_instructions",
-        "startup_instructions",
         "fixture_instructions",
-    ):
-        keys = old[group] if isinstance(old[group], dict) else [None]
-        for key in keys:
-            before = old[group][key] if key is not None else old[group]
-            after = costs[group][key] if key is not None else costs[group]
-            ratios.append((f"{group}/{key}", after / max(1, before)))
-
-    rss_ratios = []
-    for key, before in old["peak_rss_kib"].items():
-        ratio = costs["peak_rss_kib"][key] / max(1, before)
-        rss_ratios.append((key, 1 if abs(ratio - 1) < RSS_NOISE else ratio))
-    all_ratios = ratios + [("rss/" + key, value) for key, value in rss_ratios]
-    worst = max(all_ratios, key=lambda item: item[1])
-    score = (
-        sum(math.log(ratio) for _, ratio in all_ratios) / len(all_ratios) * 1_000_000
+        "peak_rss_kib",
     )
+    checks = ("startup_peak_rss_kib", "startup_instructions")
+    if "holdout_delta" in costs:
+        checks += ("holdout_delta",)
+    for group in scored + checks:
+        target = ratios if group in scored else guards
+        for key, before in old[group].items():
+            ratio = costs[group][key] / before
+            if group.endswith("rss_kib") and abs(ratio - 1) < RSS_NOISE:
+                ratio = 1
+            target.append((f"{group}/{key}", ratio))
+    worst = max(ratios + guards, key=lambda item: item[1])
+    score = sum(math.log(ratio) for _, ratio in ratios) / len(ratios) * 1_000_000
     decision = (
         "review-ready"
         if worst[1] <= MAX_LOST and score < -LEAST_WON
@@ -314,6 +333,9 @@ def evaluate_candidate(state, candidate_id, costs, base_hash):
     )
 
     active = state["active"]
+    if decision == "review-ready" and "holdout_delta" not in costs:
+        state["phase"] = "candidate-holdout"
+        return f"candidate {candidate_id} passed initial costs; checking loop work"
     proposal = WORK / "proposals"
     proposal.mkdir(exist_ok=True)
     (proposal / f"{candidate_id}.patch").write_text(patch_text(active["rule"]))
@@ -395,6 +417,11 @@ def step(state, bootstrap, base_hash):
             verify(tree)
             state["phase"] = f"{kind}-measure-lua"
             return f"{kind} proof, Jones projection and six fixture-mode checks passed"
+        if action == "holdout":
+            active["measures"]["holdout_delta"] = holdout(tree)
+            return evaluate_candidate(
+                state, active["id"], active["measures"], base_hash
+            )
         if action.startswith("measure-"):
             lang = action.removeprefix("measure-")
             sample = measure(tree, lang)
@@ -410,9 +437,8 @@ def step(state, bootstrap, base_hash):
                     f"recorded {kind} Lua startup, RSS, build-work and fixture measures"
                 )
             if trial:
-                return evaluate_candidate(
-                    state, active["id"], active.pop(key), base_hash
-                )
+                return evaluate_candidate(state, active["id"], active[key], base_hash)
+            state["baseline"]["holdout_delta"] = holdout(tree)
             (WORK / "baseline.json").write_text(
                 json.dumps(state["baseline"], indent=2, sort_keys=True) + "\n"
             )

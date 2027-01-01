@@ -1,0 +1,12 @@
+  [162ms]  bundle  1 module
+  [144ms]   check  1,995 lines
+  [443ms] compile  /tmp/quench-eqpairs-44a/target/tmpzlracvlv/crypto.bun-aot  71.3 MB  2.7k lines/s
+         build id  f46b875bf5fb2577d9bb0ce82602fdb8
+crypto no-jit ok run 24.42 ms
+crypto no-jit ['env', 'BUN_JSC_useJIT=0', '/tmp/js-runtimes-9bf7/bun/bun-linux-x64/bun', PosixPath('/tmp/quench-eqpairs-44a/target/tmpzlracvlv/crypto.start.js')] status 256, verification failed
+crypto default ok run 33.97 ms
+crypto default ['/tmp/js-runtimes-9bf7/bun/bun-linux-x64/bun', PosixPath('/tmp/quench-eqpairs-44a/target/tmpzlracvlv/crypto.start.js')] status 256, verification failed
+crypto aot ok first 3.86 ms build 2.479 s
+crypto aot ['/tmp/quench-eqpairs-44a/target/tmpzlracvlv/crypto.bun-aot', '0'] status 256, verification failed
+
+# task-exit=1 workload=crypto
