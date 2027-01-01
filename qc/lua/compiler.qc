@@ -35,7 +35,7 @@
     (let (code (fn-code x)) (forgotten end) (store4 f 44 0) (store8 f 24 code) (store8 OWN-AT 0 mark))))
 ;; One part of a pattern (js/regexp.qc): the matcher bound to its nodes.
 (def (compile-pattern n)
-  (open-rows)
+  (rows-parted) (open-rows)
   (let (f (fn n) mark (load8 OWN-AT 0) m (made))
     (clear-givens) (store8 RUNS-BOUND 0 0) (store8 WILL-OPEN 0 1)
     (store8 f 24 (printed (mix (if (fn-registers f) (fn re-whole) (fn re-part)) (int (fn-constants f))) 0 m))
@@ -401,7 +401,7 @@
       (store4 (prof n) 8 id)))
   (let (before (load8 MIX-VISITS 0) body (fn-code (fn (alias-of n))) door (if (compiled? n) (fn-code (fn n)) body) from (code-open))
     (store8 BLOCKS-SIZE 0 0)
-    (open-rows)
+    (rows-parted) (open-rows)
     ;; A guard only needs incoming values read by the source. Widen before
     ;; binding so the body and callers use exactly the same assumptions.
     (let (live (sited-rows (fn n) 0 0))
@@ -475,7 +475,7 @@
         (held-now ext (+ p 1))))))
 (room OSR-FN 8)
 (apart (compile-osr f loop-row ext)
-  (open-rows)
+  (rows-parted) (open-rows)
   (clear-bytes OSR-NOW OSR-SIZE)
   (sited-rows f loop-row ext)
   (let (n (number-of-fn f) w (loadv ext 0))
