@@ -1,0 +1,42 @@
+namespace quench
+
+test "traceback restores failed metamethod frames only during the handler" {
+    provide { Native, std.Unsafe } {
+        let src = "local t=setmetatable({},{__newindex=function() error('hi') end}) local ok,s=xpcall(function() t.x=1 end,debug.traceback) print(ok,s) print(debug.traceback('after',99))"
+        for planned in [false,true] {
+            let out = evaluate(src,false,planned,planned)?
+            assert out.contains("false\thi\nstack traceback:")
+            assert out.contains("in metamethod 'newindex'")
+            assert out.contains("in function 'xpcall'")
+            assert out.contains("after\nstack traceback:\n")
+        }
+    }
+}
+
+test "traceback preserves opaque payloads and exposes the active stack" {
+    provide { Native, std.Unsafe } {
+        let src = "local d=require'debug' local payload={} local ok,v=xpcall(function() error(payload) end,d.traceback) print(ok,v==payload,d.traceback==debug.traceback) local function f() print(d.traceback(nil,0)) end f()"
+        let out = evaluate(src,false,true)?
+        assert out.contains("false\ttrue\ttrue\nstack traceback:")
+        assert out.contains("in function 'debug.traceback'")
+        assert out.contains("in local 'f'")
+        assert !out.contains("in function 'error'")
+    }
+}
+
+test "traceback in a guest handler survives collection and nested protected errors" {
+    provide { Native, std.Unsafe } {
+        let src = "local t=setmetatable({},{__index=function() error('missing') end}) local function handler(err) collectgarbage() pcall(error,'other') return debug.traceback(err,2) end local ok,s=xpcall(function() return t.x end,handler) print(ok,s)"
+        let out = evaluate(src,false,true)?
+        assert out.contains("false\tmissing\nstack traceback:")
+        assert out.contains("in metamethod 'index'")
+        assert !out.contains("other")
+    }
+}
+
+test "yielding metamethod frames remain visible to a coroutine error handler" {
+    provide { Native, std.Unsafe } {
+        let src = "local t=setmetatable({}, {__newindex=function() coroutine.yield(1) error('hi') end}) local co=coroutine.wrap(function() local ok,s=xpcall(function() t.x=42 end,debug.traceback) return ok,s:find(\"metamethod 'newindex'\",1,true)~=nil end) print(co()) collectgarbage() print(co())"
+        check_fiber(src,"1\nfalse\ttrue\n")?
+    }
+}

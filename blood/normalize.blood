@@ -51,7 +51,7 @@ fn store_key(code: Vec<Op>,site: u64,joins: Vec<Entry>) -> Option<u64> {
         }
         match code[i] {
             .Push(_) | .Load(_) | .Literal(_) | .Table | .Array => need -= 1,
-            .Get | .Calc(_) => need += 1,
+            .Get | .IndexAt(_) | .Calc(_) => need += 1,
             .Call(n,.Stack) => need += n,
             _ => return .None
         }
@@ -148,7 +148,7 @@ fn Program.compact(mut p: Program,joins: Vec<Entry>,mut at: Vec<u64>) -> u64 {
 // Forward means exactly one explicit forward jump plus fallthrough.
 // A second incoming edge or a body entry destroys that proof.
 @derive(Copy,Eq,Show)
-enum Entry { Interior, Forward, Barrier, Resume }
+enum Entry { Interior, Forward, Barrier, Resume, Reentry }
 
 fn boundaries(p: Program) -> Vec<Entry> {
     let starts = Vec.filled<Entry>(p.code.len()+1,.Interior)

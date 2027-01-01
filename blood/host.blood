@@ -52,6 +52,7 @@ fn VM.host(mut m: VM,mut p: Program,id: u64,base: u64,count: u64) -> V needs { N
         "next" | "pairs" | "ipairs" | "ipairsaux" | "table.pack" | "table.unpack" | "table.concat" | "table.insert" | "table.remove" => m.table_host(id,base,count)?,
         "format" => { let s = m.format(mut p,base,count)?; m.produced(s) },
         "pack" | "unpack" | "packsize" | "upper" | "lower" | "byte" | "char" | "len" | "sub" | "reverse" | "rep" | "find" | "match" => m.string_host(id,base,count)?,
+        "traceback" => m.traceback(p,base,count)?,
         "require" => m.require_library(a)?,
         "collectgarbage" => m.collection(a)?,
         "gmatch" => m.gmatch(base,count)?,
@@ -207,7 +208,7 @@ fn Library.methods(lib: Library) -> Vec<str> {
     match lib {
         .JsString => ["fromCharCode"],
         .Coroutine => ["create","resume","running","status","wrap","yield","isyieldable","close"],
-        .Debug => ["getinfo","upvalueid","upvaluejoin"],
+        .Debug => ["getinfo","traceback","upvalueid","upvaluejoin"],
         .Table => ["pack","unpack","concat","insert","remove","move"],
         .JsMath => ["log","pow","sqrt","abs","max","min","floor"],
         .Bit => ["band","bxor","rshift","lshift"],

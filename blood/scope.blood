@@ -64,6 +64,7 @@ fn protected_scope(mut m: VM,mut p: Program,frame: u64,slot: u64,start: u64,end:
 fn VM.invoke_close(mut m: VM,mut p: Program,obj: V,cause: V) needs { Native, std.Unsafe } fails { Fault } {
     if obj == .Nil || obj == .Bool(false) { return }
     let method = m.metamethod(obj,"__close")
+    if !m.calls.is_empty() { m.site = m.meta_site("__close") }
     m.stack.push(method)
     m.stack.push(obj)
     m.stack.push(cause)
@@ -128,6 +129,7 @@ fn VM.index_event(mut m: VM,mut p: Program,receiver: V,key: V,write: Option<V>,p
             if write is .Some(value) { m.stack.push(value) }
             let count: u64 = if write.is_some() { 3 } else { 2 }
             if suspend { return .Request(count) }
+            if !m.calls.is_empty() { m.site = m.meta_site(name) }
             m.protected_depth += 1
             let result = try call_value(mut m,mut p,count)
             m.protected_depth -= 1
@@ -143,7 +145,7 @@ fn VM.index_event(mut m: VM,mut p: Program,receiver: V,key: V,write: Option<V>,p
 fn Gap.has_member(g: Gap) -> bool { g.left is .Member(_,_) || g.right is .Member(_,_) }
 
 fn Op.accesses(op: Op) -> bool {
-    op is .Named(_,_) | .Bound(_,_) | .ReadInto(_,_,_) | .Field(_,_) | .Put(_,_) | .Get | .Method | .Set
+    op is .Named(_,_) | .Bound(_,_) | .ReadInto(_,_,_) | .Field(_,_) | .Put(_,_) | .IndexAt(_) | .Get | .Method | .Set
 }
 
 // The original receiver is the last root below a suspended callback.
@@ -170,7 +172,13 @@ fn VM.access(mut m: VM,mut p: Program,frame: u64,op: Op,next: u64)
     }
     if op is .Put(_,.Value) { m.stack.push(value) }
     let sink = if op is .ReadInto(_,_,dest) { Sink.Local(dest) } else if write { Sink.Ignore } else { Sink.Stack }
-    let known = !(op is .Get | .Method | .Set)
+    let known = !(op is .Get | .IndexAt(_) | .Method | .Set)
+    if op is .IndexAt(site) && !(receiver is .Obj(_) | .Text(_)) {
+        let kind = lua_type(receiver)
+        let origin = site.origin.namewhat()
+        let name = m.pool.text(site.name.to_u64())
+        fail Fault { message: "attempt to index a $kind value ($origin '$name')" }
+    }
     let result = if write { m.write_key(mut p,receiver,key,value,known,suspend)? }
                  else { m.index(mut p,receiver,key,known,.Nil,suspend)? }
     if result is .Request(n) { return m.request(frame,next,n,.Property(sink,method)) }

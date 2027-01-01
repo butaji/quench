@@ -11,6 +11,7 @@ fn operator_method(op: Binary) -> str {
 
 fn VM.invoke_operator(mut m: VM,mut p: Program,method: V,op: Binary,a: V,b: V)
     -> V needs { Native, std.Unsafe } fails { Fault } {
+    if !m.calls.is_empty() { m.site = m.meta_site(operator_method(op)) }
     m.stack.push(method)
     m.stack.push(a)
     m.stack.push(b)
@@ -91,6 +92,7 @@ fn VM.unary(mut m: VM,mut p: Program,op: Op) needs { Native, std.Unsafe } fails 
     if !m.js && !numeric(value) && !(op is .Len && value is .Text(_)) {
         let method = m.metamethod(value,name)
         if method != .Nil {
+            if !m.calls.is_empty() { m.site = m.meta_site(name) }
             m.stack.push(method)
             m.stack.push(value)
             m.stack.push(value)

@@ -89,3 +89,19 @@ test "loaded environment callbacks suspend at each access under pcall" {
         check_fiber(src,"x\t5\ny\nfalse\t17\n")?
     }
 }
+
+test "AOT dispatch covers normal and escaping scope returns in fibers" {
+    let src = "local co=coroutine.wrap(function() for k in pairs({1}) do coroutine.yield(k) end do local x <close> = nil goto done end ::done:: return 42 end) print(co()) print(co())"
+    let p = compile(src.clone(),false)?
+    let out = print_run(p)
+    let scopes: u64 = 0
+    let exits: u64 = 0
+    for op in p.code {
+        if op is .Protect(_,target) | .Escape(target,_) {
+            if op is .Protect(_,_) { scopes += 1 } else { exits += 1 }
+            assert out.split("\n$target => body").len() == 2
+        }
+    }
+    assert scopes == 2 && exits == 1
+    provide { Native, std.Unsafe } { check_fiber(src,"1\n42\n")? }
+}

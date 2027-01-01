@@ -11,7 +11,7 @@ fn literal(v: V) -> str {
 
 fn instruction(op: Op) -> str {
     match op {
-        .Site(site) => "Op.Site($site)",
+        .Site(site) => "Op.Site($site)", .IndexAt(site) => "Op.IndexAt($site)",
         .Vararg(i) => "Op.Vararg($i)", .Spread(i) => "Op.Spread($i)",
         .Global(i) => "Op.Global($i)", .Publish(i) => "Op.Publish($i)", .Post(b) => "Op.Post($b)",
         .ReadInto(s,k,d) => "Op.ReadInto($s,$k,$d)", .Named(s,k) => "Op.Named($s,$k)",
@@ -65,18 +65,23 @@ fn Program.resume_sites(p: Program,mut starts: Vec<Entry>,functions: Vec<bool>) 
         if root || i < nested_end {
             let op = p.original(i)
             if op.accesses() || op is .Call(_,_) | .Many(_,_) { starts[i+1] = .Resume }
+            // The scheduler can return through a closed scope or a nonlocal exit.
+            if op is .Protect(_,to) | .Escape(to,_) && starts[to] != .Resume { starts[to] = .Reentry }
         }
     }
 }
 
 fn blocks(p: Program,functions: Vec<bool>) -> Vec<Entry> {
     let starts = boundaries(p)
-    p.resume_sites(mut starts,functions)
     let head: u64 = 0
     for i in 0..p.code.len() {
+        let op = p.original(i)
+        if op is .Protect(_,_) | .Attempt(_) | .Finally(_,_) { starts[i+1] = .Reentry }
+        if op is .Finally(clean,_) { starts[clean] = .Reentry }
         if i-head == BLOCK_LIMIT && starts[i] == .Interior { starts[i] = .Barrier }
         if starts[i] != .Interior { head = i }
     }
+    p.resume_sites(mut starts,functions)
     starts
 }
 fn signature(name: str) -> str {
@@ -99,11 +104,11 @@ fn print_body(p: Program,b: Body,starts: Vec<Entry>,functions: Vec<bool>,mut dis
     let r = Residual {}
     let sections = Sections { first: start }
     if !typed.is_empty() { entry.push("if start == $start && typed$start(mut m,frame)? is .Some(result) { return result }\n") }
-    dispatcher_entry(mut dispatch,start,start)
     let guard_end: u64 = 0
     let helpers = ""
     let i = start
     while i < end {
+        if i == start || starts[i] is .Resume | .Reentry { dispatcher_entry(mut dispatch,i,start) }
         if starts[i] != .Interior {
             if r.source.len() >= SECTION_BYTES { sections.cut(mut r,i) }
             r.source.push("$i => {\n")
@@ -112,12 +117,7 @@ fn print_body(p: Program,b: Body,starts: Vec<Entry>,functions: Vec<bool>,mut dis
         let plan: Option<Plan> = if p.code[i] is .Planned(id,_) { .Some(p.traces[id].plan) } else { .None }
         if starts[i] != .Interior && plan is .Some(.Indexed(s)) { r.sweep_guard(s,p) }
         let op = p.original(i)
-        if starts[i+1] == .Resume {
-            dispatcher_entry(mut dispatch,i+1,start)
-            if !op.accesses() { r.pause(op,i+1) }
-        }
-        if op is .Protect(_,_) | .Attempt(_) | .Finally(_,_) { dispatcher_entry(mut dispatch,i+1,start) }
-        if op is .Finally(clean,_) { dispatcher_entry(mut dispatch,clean,start) }
+        if starts[i+1] == .Resume && !op.accesses() { r.pause(op,i+1) }
         if starts[i+1] == .Resume && op.accesses() {
             r.flush()
             r.source.push("let event = m.access(mut p,frame,${instruction(op)},${i+1})?\nif event is .Request(_) { return event }\n")

@@ -29,6 +29,8 @@ fn Live.trace(mut live: Live, m: VM) {
     live.mark(m.string_proto)
     live.mark(m.array_proto)
     for v in m.stack { live.mark(v) }
+    for call in m.calls { live.mark(call.function) }
+    for call in m.unwound { live.mark(call.function) }
     for i in 0..m.frames.len() {
         if m.frames[i].active { live.mark(.Closure(0,i.to_u32())) }
     }

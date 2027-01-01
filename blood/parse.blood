@@ -242,13 +242,34 @@ fn Parser.table(mut r: Parser) fails { Fault } {
     }
 }
 
+// Stack-held receivers lose their binding when the key expression runs.
+// Record its static provenance before descending into the key. Direct local
+// loads keep the ordinary Get so they can specialize to a named slot.
+fn Parser.index_op(mut r: Parser) -> Op {
+    if r.p.js || r.p.code.is_empty() { return .Get }
+    let op = r.p.code[r.p.code.len()-1]
+    if op is .Load(s) {
+        if s.depth != r.level || r.globals.lookup(r.word(r.at-1)) != .Some(s.index) { return .Get }
+    } else if !(op is .Get | .IndexAt(_)) { return .Get }
+    let site = r.value_site(0)
+    if site.origin is .Unknown { .Get } else { .IndexAt(site) }
+}
+
 fn Parser.suffix(mut r: Parser) fails { Fault } {
     while true {
-        if r.eat("[") { r.expr(1)?; r.need("]")?; r.emit(.Get) }
-        else if r.eat(".") {
+        if r.peek() == "[" {
+            let op = r.index_op()
+            let _ = r.advance()?
+            r.expr(1)?
+            r.need("]")?
+            r.emit(op)
+        }
+        else if r.peek() == "." {
+            let op = r.index_op()
+            let _ = r.advance()?
             let name = r.take()?
             r.key(name)
-            if r.p.js && r.peek() == "(" { r.emit(.Method); r.args(1)? } else { r.emit(.Get) }
+            if r.p.js && r.peek() == "(" { r.emit(.Method); r.args(1)? } else { r.emit(op) }
         } else if !r.p.js && r.eat(":") {
             let name = r.take()?
             r.key(name)
@@ -283,6 +304,10 @@ fn Parser.args(mut r: Parser, base: u64) fails { Fault } {
 // producer and lexical bindings are still visible.
 fn Parser.call_site(mut r: Parser) -> CallSite {
     let line = r.source_line().to_u32()
+    r.value_site(line)
+}
+
+fn Parser.value_site(mut r: Parser,line: u32) -> CallSite {
     let i = r.p.code.len()-1
     let op = r.p.code[i]
     if op is .Load(slot) {
@@ -299,7 +324,7 @@ fn Parser.call_site(mut r: Parser) -> CallSite {
         let .Text(id) = intern(mut r.p.strings,word) else { assert false; return CallSite {} }
         return CallSite { line,name: id.to_u32(),origin }
     }
-    if op is .Get | .Method && r.p.code[i-1] is .Push(.Text(id)) {
+    if i > 0 && op is .Get | .IndexAt(_) | .Method && r.p.code[i-1] is .Push(.Text(id)) {
         let global = i >= 2 && r.p.code[i-2] is .Load(s) && s.index == r.root_env && s.depth == r.level
         let origin = if op is .Method { Origin.Method } else if global { Origin.Global } else { Origin.Field }
         return CallSite { line,name: id.to_u32(),origin }

@@ -50,9 +50,10 @@ fn VM.call_method(mut m: VM,base: u64) fails { Fault } {
 // the callee tail-transfers to another function or triggers collection.
 fn extended_call(mut m: VM,mut p: Program,base: u64,count: u64) -> V needs { Native, std.Unsafe } fails { Fault } {
     m.prepare_handler(base,count)?
+    let mark = m.unwound.len()
     let result = protected_call(mut m,mut p,base+1,count-1)?
     if m.stack[base+1] == .Bool(true) { return result }
-    m.handle_error(mut p,base)?
+    m.handle_error(mut p,base,mark)?
 }
 
 fn VM.prepare_handler(mut m: VM,base: u64,count: u64) fails { Fault } {
@@ -64,12 +65,21 @@ fn VM.prepare_handler(mut m: VM,base: u64,count: u64) fails { Fault } {
     m.stack[base+2] = function
 }
 
-fn VM.handle_error(mut m: VM,mut p: Program,base: u64) -> V needs { Native, std.Unsafe } fails { Fault } {
+fn VM.handle_error(mut m: VM,mut p: Program,base: u64,mark: u64 = 0) -> V needs { Native, std.Unsafe } fails { Fault } {
     let cause = m.pop()
     let handler = m.stack[base]
     m.stack.push(handler)
     m.stack.push(cause)
+    // Restore the failed call chain for the duration of the message handler.
+    // The actual error argument stays untouched, including non-string objects.
+    let depth = m.calls.len()
+    while m.unwound.len() > mark {
+        let .Ok(frame) = try m.unwound.pop() else { break }
+        m.calls.push(frame)
+    }
     let handled = try call_value(mut m,mut p,1)
+    m.calls.truncate(depth)
+    m.unwound.truncate(mark)
     m.stack.truncate(base+2)
     let value = if handled is .Ok(v) { v } else { intern(mut m.pool,"error in error handling") }
     m.stack.push(value)

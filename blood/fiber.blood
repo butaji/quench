@@ -230,19 +230,21 @@ fn VM.fiber_return(mut m: VM,mut p: Program,point: ReturnPoint,value: V)
     m.enter_fiber(mut p,point.frame,next)?
 }
 
-fn VM.recover_fiber(mut m: VM,mut p: Program,i: u64,err: Fault)
+fn VM.recover_fiber(mut m: VM,mut p: Program,i: u64,err: Fault,mark: u64)
     -> V needs { Native, std.Unsafe } fails { Fault } {
     let j = m.threads[i].waiting.len()
     while j > 0 {
         j -= 1
         let handler = m.threads[i].waiting[j]
+        m.trace_waiting(handler)
         if handler.mode is .Protected(extended) {
             let cause = err.value(mut m.pool)
             let closed = m.close_scopes(mut p,i,j,.Some(cause))
             m.stack.truncate(handler.base)
             m.stack.push(.Bool(false))
             m.stack.push(closed ?? .Nil)
-            if extended { return m.handle_error(mut p,handler.base-1)? }
+            if extended { return m.handle_error(mut p,handler.base-1,mark)? }
+            m.unwound.truncate(mark)
             return .Results(2)
         }
     }
@@ -251,12 +253,13 @@ fn VM.recover_fiber(mut m: VM,mut p: Program,i: u64,err: Fault)
 
 fn VM.drive(mut m: VM,mut p: Program,i: u64,first: V)
     -> V needs { Native, std.Unsafe } fails { Fault } {
+    let mark = m.unwound.len()
     let event = first
     while true {
         let result = if event is .Request(n) { try m.fiber_call(mut p,i,n) }
             else if (try m.threads[i].waiting.pop()) is .Ok(point) { try m.fiber_return(mut p,point,event) }
             else { return event }
-        if result is .Err(err) { event = m.recover_fiber(mut p,i,err)? }
+        if result is .Err(err) { event = m.recover_fiber(mut p,i,err,mark)? }
         else {
             event = result.ok() ?? .Nil
             if m.threads[i].state == .Suspended { return event }

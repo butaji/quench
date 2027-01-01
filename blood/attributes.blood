@@ -25,7 +25,7 @@ fn Parser.attribute(mut r: Parser) -> Attribute fails { Fault } {
 }
 
 fn Parser.destination(mut r: Parser,target: Op) -> Op fails { Fault } {
-    if target is .Get { return .Set }
+    if target is .Get | .IndexAt(_) { return .Set }
     let .Load(s) = target else { fail Fault { message: "bad assignment" } }
     for b in r.names {
         if b.level+s.depth == r.level && b.index == s.index && b.attribute != .Mutable {

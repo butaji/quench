@@ -1,0 +1,17 @@
+namespace quench
+
+test "index errors keep receiver provenance through key evaluation" {
+    provide { Native, std.Unsafe } {
+        let src = "local function check(f,name) local ok,m=pcall(f) print(not ok,m:find(name,1,true)~=nil) end check(function() return Missing[3] end,\"global 'Missing'\") check(function() return Absent.x end,\"global 'Absent'\") local t={} check(function() return t.foo.bar end,\"field 'foo'\")"
+        for planned in [true,false] {
+            assert evaluate(src.clone(),false,planned,planned)? == "true\ttrue\ntrue\ttrue\ntrue\ttrue\n"
+        }
+    }
+}
+
+test "index diagnostics preserve effects, assignment and metamethod payloads" {
+    provide { Native, std.Unsafe } {
+        let src = "local count=0 local function key() count=count+1 return 1 end local ok,msg=pcall(function() return Missing[key()] end) print(ok,count,msg:find(\"global 'Missing'\",1,true)~=nil) T={} T.x={} T.x.y=8 print(T.x.y) local err={} T.x=setmetatable({},{__index=function() error(err) end}) local ok,v=pcall(function() return T.x.y end) print(ok,v==err)"
+        check_fiber(src,"false\t1\ttrue\n8\nfalse\ttrue\n")?
+    }
+}

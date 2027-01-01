@@ -66,7 +66,7 @@ fn VM.debug_cell(mut m: VM,p: Program,base: u64,count: u64,join: bool) -> V fail
 }
 
 @derive(Copy,Show)
-enum Origin { Unknown, Local, Upvalue, Global, Method, Field, Tail }
+enum Origin { Unknown, Local, Upvalue, Global, Method, Field, Metamethod, Tail }
 @derive(Copy,Show)
 struct CallSite { name: u32 = 0, origin: Origin = .Unknown, line: u32 = 0 }
 @derive(Copy)
@@ -76,7 +76,9 @@ struct DebugFrame { function: V, site: CallSite = CallSite {} }
 // inside the returning Lua frame, which remains visible to getinfo.
 fn debug_invoke(mut m: VM,mut p: Program,count: u64) -> V needs { Native, std.Unsafe } fails { Fault } {
     let function = m.stack[m.stack.len()-count-1]
-    m.calls.push(DebugFrame { function,site: m.site })
+    let mark = m.unwound.len()
+    let frame = DebugFrame { function,site: m.site }
+    m.calls.push(frame)
     m.site = CallSite {}
     let result = try invoke_raw(mut m,mut p,count)
     if result is .Ok(.Tail(n)) {
@@ -85,7 +87,8 @@ fn debug_invoke(mut m: VM,mut p: Program,count: u64) -> V needs { Native, std.Un
         } else { m.site = CallSite { origin: .Tail } }
     }
     let _ = try m.calls.pop()
-    if result is .Err(e) { fail e.clone() }
+    if result is .Err(e) { m.unwound.push(frame); fail e.clone() }
+    m.unwound.truncate(mark)
     result.ok() ?? .Nil
 }
 
@@ -132,7 +135,7 @@ fn VM.info_source(mut m: VM,p: Program,t: V,f: V) fails { Fault } {
 fn Origin.namewhat(o: Origin) -> str {
     match o {
         .Local => "local", .Upvalue => "upvalue", .Global => "global",
-        .Method => "method", .Field => "field", _ => ""
+        .Method => "method", .Field => "field", .Metamethod => "metamethod", _ => ""
     }
 }
 
@@ -170,4 +173,71 @@ fn VM.get_info(mut m: VM,p: Program,base: u64,count: u64) -> V fails { Fault } {
         m.info_field(t,"ntransfer",.Num(0))?
     }
     t
+}
+
+fn VM.meta_site(mut m: VM,name: str) -> CallSite {
+    let .Text(id) = intern(mut m.pool,name[2..name.len()]) else { assert false; return CallSite {} }
+    CallSite { origin: .Metamethod,name: id.to_u32() }
+}
+
+fn VM.trace_line(m: VM,p: Program,i: u64,mut out: str) {
+    let frame = m.calls[i]
+    out.push("\n\t")
+    if frame.function is .Host(id) {
+        let name = m.pool.text(id)
+        let prefix = if name == "traceback" { "debug." } else { "" }
+        out.push("[C]: in function '$prefix$name'")
+        return
+    }
+    let .Closure(id,_) = frame.function else { out.push("[C]: in ?"); return }
+    let first = p.bodies[id].first_line
+    let line = if i+1 < m.calls.len() { m.calls[i+1].site.line.to_u64() } else { 0u64 }
+    out.push("[string \"...\"]")
+    if line > 0 { out.push(":$line") }
+    out.push(": in ")
+    let kind = frame.site.origin.namewhat()
+    if !kind.is_empty() {
+        let name = m.pool.text(frame.site.name.to_u64())
+        out.push("$kind '$name'")
+    } else if first == 0 { out.push("main chunk") }
+    else { out.push("function <[string \"...\"]:$first>") }
+    if frame.site.origin is .Tail { out.push("\n\t(...tail calls...)") }
+}
+
+fn VM.traceback(mut m: VM,p: Program,base: u64,count: u64) -> V fails { Fault } {
+    let message = if count > 0 { m.stack[base] } else { V.Nil }
+    if !(message is .Nil | .Text(_) | .Num(_) | .Float(_)) { return message }
+    let level = if count > 1 && m.stack[base+1] != .Nil { m.lua_integer(m.stack[base+1])? } else { 1i64 }
+    let out = ""
+    if message != .Nil { out.push(render(m.pool,message)); out.push("\n") }
+    out.push("stack traceback:")
+    // The command-line host is one final native frame below the main chunk.
+    if level >= 0 && level.to_u64() <= m.calls.len() {
+        let n = m.calls.len()-level.to_u64()
+        let i = n
+        while i > 0 {
+            if n > 21 && i == n-10 {
+                out.push("\n\t...\t(skipping ${n-21} levels)")
+                i = 10
+            }
+            i -= 1
+            m.trace_line(p,i,mut out)
+        }
+        out.push("\n\t[C]: in ?")
+    }
+    m.produced(out)
+}
+
+// Scheduled guest calls already retain their function at the argument base.
+// Materialize these frames only while walking a failed coroutine's stack.
+fn VM.trace_waiting(mut m: VM,point: ReturnPoint) {
+    if m.calls.is_empty() || point.mode is .Scope(_) { return }
+    let base = if point.mode is .Protected(_) { point.base+1 } else { point.base }
+    if base >= m.stack.len() { return }
+    let function = m.stack[base]
+    if !(function is .Closure(_,_)) { return }
+    let site = if point.mode is .Property(sink,_) {
+        m.meta_site(if sink is .Ignore { "__newindex" } else { "__index" })
+    } else { CallSite {} }
+    m.unwound.push(DebugFrame { function,site })
 }
