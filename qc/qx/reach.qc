@@ -662,40 +662,11 @@
                     (try (- p 4)))))))
           (go (+ T 4)))))))
 
-;; A last self-call whose result is ignored before the function's only return
-;; of a constant can jump in place of the call.
-(def (tail-targets-ok p end at dead ret)
-  (if (>= p end) 1
-    (let (w (load4 p 0) to (branch-target p w))
-      (if (and (>= to 0) (or (and (>= to dead) (< to (+ dead 12))) (= to ret)))
-        0
-        (tail-targets-ok (+ p 4) end at dead ret)))))
-
 (def (branch-word? w)
   (or (= (& w 0x7c000000) 0x14000000)
       (= (& w 0xff000010) 0x54000000)
       (= (& w 0x7e000000) 0x34000000)
       (= (& w 0x7e000000) 0x36000000)))
-
-(closed (fold-self-tail-calls at size)
-  (let (end (+ at size)
-        rets (rec count (q at n 0)
-               (if (or (>= q end) (> n 1)) n (count (+ q 4) (+ n (= (load4 q 0) 0xd65f03c0))))))
-    (rec go (p (if (= rets 1) (+ at 4) end))
-      (if (> (+ p 20) end) 0
-        (do
-          (let (w0 (load4 p 0) w1 (load4 (+ p 4) 0) w2 (load4 (+ p 8) 0) w3 (load4 (+ p 12) 0))
-            (if (and (= w0 0xf81f8c9e)
-                     (= (& w1 0xfc000000) 0x94000000) (= (branch-target (+ p 4) w1) at)
-                     (= w2 0xf840849e)
-                     (= (& w3 0xfc000000) 0x14000000)
-                     (let (l (branch-target (+ p 12) w3))
-                       (and (>= l at) (<= (+ l 8) end)
-                            (= (& (load4 l 0) 0xff00001f) 0x58000000)
-                            (= (load4 (+ l 4) 0) 0xd65f03c0)
-                            (tail-targets-ok at end at p (+ l 4)))))
-              (store4 p 0 (| 0x14000000 (& (/ (- at p) 4) 0x3ffffff)))))
-          (go (+ p 4)))))))
 
 ;; Mark incoming branches once, only for a block with a pair worth folding.
 ;; No rewrite below adds a branch. A removed jump only points at the next word.
