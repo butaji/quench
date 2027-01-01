@@ -37,6 +37,7 @@
 (def R-ASKED (+ R-LUA 168))     ; does the program ask something of the collector (rt/weak.qc)?
 (def R-HANDLER (+ R-LUA 176))   ; what `xpcall` has for errors
 (def R-METHODS (+ R-LUA 184))   ; what stands behind each under each of METHOD-NAMES, a row of words for each name
+(def R-NO-MEMORY (+ R-METHODS 96))      ; what is thrown where the system gives no more, made while there is some
 (def (compact? (t val)) (let (at (facts-say F-INSIDE (val 0) t)) (if (>= at 0) (= at 0) (block-on B-COMPACT) (& (load1 t 1) COMPACT) 0)))
 (def LISTED-INSIDE (- INSIDE 8))
 (def (inside-of (l val)) (let (w (load4 l 20)) (if (& w SLIM) (if (& w LISTED-TOO) LISTED-INSIDE 0) INSIDE)))

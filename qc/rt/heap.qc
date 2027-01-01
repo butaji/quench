@@ -145,7 +145,10 @@
 (room CELL-KEYS (* 8 MOST-CELLS))
 (room CELL-INDEX CELL-INDEX-BYTES)
 (def (class-cell n) (+ CELL-VALUES (<< n 3) -8))
-(def (map-room bytes) (sys 9 0 bytes 3 0x4022 -1 0))
+(def (map-failed? p) (u< (- -4096 1) p))
+(def (map-room bytes) (let (p (sys 9 0 bytes 3 0x4022 -1 0)) (if (map-failed? p) (int (memory-ended)) p)))
+;; Where nobody would catch it, as when the last words are said, the program ends.
+(rare (memory-ended) val (if (load8 (fn 0) 16) 0 (wrong "not enough memory\n")) (throw (loadv ROOTS R-NO-MEMORY)))
 ;; Copy from one outer space and the middle. Split the middle only for programs with a region.
 (def (space-size) (>> (load8 HEAP 24) 1))
 (def SPACES 3)
