@@ -19,25 +19,26 @@
 (rare (not-binary why) (int (thrown (str-join (named-binary) (str-join (str-text ": bad binary format (") (str-join (str-text why) (str-text ")")))))))
 (def (named-binary) val
   (let (s (loadv ROOTS R-CHUNK)) (case (byte-or-0 s 0) ('@' '=') (str-part s 1 (- (str-len s) 1)) 27 (str-text "binary string") s)))
-(closed (parse-dumped p n)
+;; Is this one of Lua's own? 0: it is ours.
+(apart (lua-made? p n)
   (let (i (rec go (i 0) (if (and (< i (min n HEAD-SIZE)) (= (load1 (+ p i) 0) (head-byte i))) (go (+ i 1)) i)))
-    (if (and (< i n) (< i HEAD-SIZE)) (not-binary (head-fault i))
-      (and (> n (+ HEAD-SIZE 1)) (load1 (+ p HEAD-SIZE) 1)) (parse p n)
-      (not (block-on B-TOLD)) (not-binary "truncated chunk")
-      (let (at (+ p HEAD-SIZE) left (- n HEAD-SIZE 24) name (if (< left 0) HIGHEST (load8 at 8)) whole (and (>= left 0) (<= (u< left name) 0)) text (if whole (load8 (+ at name) 16) 0))
+    (if (and (< i n) (< i HEAD-SIZE)) (not-binary (head-fault i)) (and (> n (+ HEAD-SIZE 1)) (load1 (+ p HEAD-SIZE) 1)))))
+(apart (parse-dumped p n)
+  (let (at (+ p HEAD-SIZE) left (- n HEAD-SIZE 24) name (if (< left 0) HIGHEST (load8 at 8)) whole (and (>= left 0) (<= (u< left name) 0)) text (if whole (load8 (+ at name) 16) 0))
         (if (or (not whole) (u< (- left name) text)) (not-binary "truncated chunk")
           (do (store8 ASKED-FN 0 (>> (load8 at 0) 17)) (store8 STRIPS 0 (& (>> (load8 at 0) 16) 1))
               (store8 REMARKS 0 (| (load8 REMARKS 0) TELLS))
               (store8 ROOTS R-CHUNK (if (load8 STRIPS 0) (str-text "=?") (str-of (+ at 16) name)))
               (let (main (parse (+ at 24 name) text))
-                (if (u< (load8 ASKED-FN 0) (- (+ (load8 TOLD-COUNT 0) 1) (load8 TEXT-TOLD 0))) main (not-binary "corrupted chunk")))))))))
+                (if (u< (load8 ASKED-FN 0) (- (+ (load8 TOLD-COUNT 0) 1) (load8 TEXT-TOLD 0))) main (not-binary "corrupted chunk")))))))
 ;; The function of the last text that is asked for.
 (rare (told-closure) val
   (let (i (+ (load8 TEXT-TOLD 0) (load8 ASKED-FN 0)) d (told-about (int-word i)) n (rec go (n 0) (if (= (about-at d D-UPS (+ n 1)) 0) n (go (+ n 1)))))
     (do (if (load8 ASKED-FN 0) (store8 ANY-GLOBALS 0 1)) (catching-closure (int-of (loadv d D-FN)) n d))))
+(rare (closure-with-room f n) val (lua-closure f n))
 ;; All the N that it holds is new; the first of it are the globals. Behind them stands what is told of it, if there is something.
 (rare (catching-closure f n (d val)) val
-  (let (c (lua-closure f (+ n (!= d 0))))
+  (let (c (closure-with-room f (+ n (!= d 0))))
     (do
       (rec go (k 0) (if (<= k n) (do (if (or (< k n) (!= d 0)) (store8 c (up-word k) (if (< k n) (val 0) d))) (go (+ k 1)))))
       (rec go (k 0) (if (< k n) (do (if (and (or (load8 ASKED-FN 0) (load8 MAIN-CATCHES 0)) (!= (up-word k) (if (load8 ENV-LOCAL 0) (up-word 0) (user-globals (fn f))))) (store8 c (up-word k) (lua-cell (val 0)))) (go (+ k 1)))))

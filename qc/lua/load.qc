@@ -15,7 +15,7 @@
 (def (parse-any p n)
   (let (binary (and n (= (load1 p 0) BINARY)))
     (if (not JS) (do (store8 ASKED-FN 0 0) (store8 STRIPS 0 0)))
-    (if (and (not JS) binary) (parse-dumped p n) (parse p n))))
+    (if (or JS (not binary) (lua-made? p n)) (parse p n) (block-on B-TOLD) (parse-dumped p n) (not-binary "truncated chunk"))))
 (def WHOLE-SOURCE (<< 1 16))   ; reading so long a text uses up memory as it comes (on/linux.qc)
 ;; Return the entry number, or what the system says, which is not above zero, if the file could not be read. MODE says what may be in it. Release the mapping even on a syntax error.
 (room SOURCE-OPEN 8)   ; the file that quench was started with, which has been looked at and is open, or 0
