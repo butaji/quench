@@ -303,7 +303,7 @@
                 (moving-objects objects end)
                 (survivors start (vals)))
             (do (fixed-objects objects end) start)))
-      (spaces! at SPACE-SIZE start start FIRST-BUDGET) (store8 HEAP 0 free) 0)))
+      (spaces! at SPACE-SIZE start start FIRST-BUDGET 0) (store8 HEAP 0 free) 0)))
 (closed (run-app (l val)) val (do (lua-call-list (loadv ROOTS R-MAIN) l) (val TRUE)))
 (closed (app sp) (do (resumed 0) (lua-main sp 0 run-app)))
 ;; The names that rules of the language look for often are at hand and have their homes.
@@ -314,7 +314,7 @@
   (let (scratch (+ OWN (* JS (>> SPACE-SIZE 1))) objects (+ scratch SPACE-SIZE) layouts (+ objects SPACE-SIZE))   ; each language builds in a place of its own
     (clear-wide ROOTS ROOT-CAPACITY) (clear-wide HEAP 104) (store8 CELL-COUNT 0 0)
     (store8 p 0 (take 0)) (store8 (fn 0) 8 layouts)
-    (store8 ROOT-SIZE 0 (fixed-roots)) (spaces! scratch SPACE-SIZE scratch scratch SPACE-SIZE) (tables-start)
+    (store8 ROOT-SIZE 0 (fixed-roots)) (spaces! scratch SPACE-SIZE scratch scratch SPACE-SIZE 0) (tables-start)
     ;; It never moves, so that mix can know it.
     (store8 ROOTS R-NOTHING (| (<< T-MANY TAG) (int (room-for K-LIST 2 16 0))))
     ;; 410 names plus a quarter spare fit the 512 buckets of the initial index.
