@@ -18,13 +18,13 @@
 (room late-ROW 8)
 (room AT-ROW 8)
 (room OF-FACTS 8)
-;; Two work areas meet in the middle of a page. The first also serves
+;; Two work areas meet inside a page, be it one of 4 KB or of 16: so far behind its start. The first also serves
 ;; stacks growing down from OWN while the second grows up.
 (def WORK-PAD 8192)
-(def MID-PAGE (>> PAGE 1))
+(def MID-PAGE 10240)
 (def WORK-SIZE (+ (<< 1 28) MID-PAGE))
 (def SIDE-SPACE (<< 1 24))
-(given TURNS-1 (+ (* 2 WORK-SIZE) SIDE-SPACE))
+(given TURNS-1 (+ (<< 1 29) SIDE-SPACE (<< 1 15)))
 (def OWN (+ TURNS-1 WORK-SIZE SIDE-SPACE))
 (def (own n) (let (a (load8 OWN-AT 0)) (store8 OWN-AT 0 (+ a (align8 n))) (+ OWN a)))
 (def (facts-room registers params) (+ (own (facts-size registers params)) (* 16 params)))
@@ -73,7 +73,7 @@
 ;; is read, lies in the same memory: that of a compile is what the largest of them needs, not the sum.
 ;; Each stack can skip a side area.
 (def ARG-BYTES (+ (<< 1 21) SIDE-SPACE MID-PAGE))
-(given TURNS-2 (+ ARG-BYTES (<< 1 28)))
+(given TURNS-2 (+ (<< 1 21) SIDE-SPACE (<< 1 28) (<< 1 14)))
 (given TURNS-3 (<< 1 27))
 (given TURNS-4 (* 32 65536))
 (given TURNS-5 (<< 1 27))
