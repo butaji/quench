@@ -40,10 +40,10 @@
   (let (n (g ROW-TOP))
     (row! (row-at PARSE-ROWS n) op d a b) (s ROW-TOP (+ n 1)) (- n (g F-ROWS))))
 (def (row-of n) (row-at PARSE-ROWS (+ n (g F-ROWS))))
-;; Goes on behind it if T holds, else the place waits for `aim!`. That something is there needs no answer of its own: a branch asks just that.
+;; Goes on behind it if T holds, else the place waits for `aim!`. That something is there needs no answer of its own if nobody else reads it: a branch asks just that.
 (closed (emit-if t)
   (let (last (row-of (- (row-count) 1)))
-    (emit O-IF 0 (if (and (row-count) (= (row-op last) lua-some) (= (row-d last) t)) (do (s ROW-TOP (- (g ROW-TOP) 1)) (row-a last)) t) 0)))
+    (emit O-IF 0 (if (and (row-count) (= (row-op last) lua-some) (= (row-d last) t) (>= (row-a last) (g F-FREE))) (do (s ROW-TOP (- (g ROW-TOP) 1)) (row-a last)) t) 0)))
 (def (aim! n to) (s F-FIRST (min n (g F-FIRST))) (place! (row-of n) to))
 ;; Until the loop closes, its target links the pending exits. Row zero cannot be an exit.
 (rare (emit-to op l)
@@ -765,7 +765,7 @@
 (closed (if-folded? w)
   (let (i (load8 w 8) n (- (row-count) i 1) k (row-of (+ i 1)) a (row-of (+ i n)) t (row-of (- i 1)) c (load8 w 16)
         whole (and (> i 0) (= (row-op t) lua-truth) (= (row-d t) c)) c (if whole (row-a t) c) x (row-d a) y (row-b a) ka (row-a k) kb (row-b k))
-    (if (and (u< (- n 1) 2) (comes? 'end') (= (load8 w 24) (g lua-LABEL-COUNT)) (= (load8 w 32) (g WAITING-TOP)) (= (row-op a) lua-add) (= x (row-a a))
+    (if (and (= (row-a (row-of i)) (load8 w 16)) (u< (- n 1) 2) (comes? 'end') (= (load8 w 24) (g lua-LABEL-COUNT)) (= (load8 w 32) (g WAITING-TOP)) (= (row-op a) lua-add) (= x (row-a a))
              (if (= n 1) (!= y c) (and (= (row-op k) O-CONST) (= y (row-d k)))))
       (let (y (if (and (= n 2) (or (= y c) (= y x))) (+ (max (max y c) x) 1) y))
         (s ROW-TOP (+ (g F-ROWS) (- i whole)))
