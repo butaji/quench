@@ -166,11 +166,13 @@
 (def (end-of-steps n k step)
   (let (r (row-at (fn-rows (fn n)) (decided-at n k)) op (row-op r) c (int (decided-constant n k)))
     (if (= (= (row-a r) k) (= (< step 0) (= op lua-lt))) (if (or (= op lua-lt) (= op lua-le)) (+ c step) c) c)))
-;; Does f return behind row i without a call or a loop?
+;; Row R of F is known to call one function, and that isn't F.
+(def (calls-other? (r place) f) (and (= (most-bound) HIGHEST) (let (v (load8 (call-at (pointer (int r))) 16)) (or (= v 0) (!= (fn (origin v)) f)))))
+;; Does f return behind row i without a loop, or a call that may be of itself?
 (def (soon-over? f i)
   (or (>= i (fn-count f))
     (let (r (row-at (fn-rows f) i))
-      (case (row-op r) 8 1 (5 7) 0 3 (soon-over? f (row-place r)) (and (not (family-call? f i)) (soon-over? f (+ i (row-width r))))))))
+      (case (row-op r) 8 1 (5 7) 0 3 (soon-over? f (row-place r)) (and (or (not (family-call? f i)) (calls-other? r f)) (soon-over? f (+ i (row-width r))))))))
 (def (short-end? f i)
   (let (r (row-at (fn-rows f) i) next (+ r ROW))
     (and (= (row-op next) 2) (= (row-a next) (row-d r))
