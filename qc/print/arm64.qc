@@ -7,7 +7,7 @@
 (def (fold-block at size)
   (fold-loops at size) (fold-true-loops at size) (fold-top-loops at size)
   (fold-loop-bounds at size) (fold-step-loops at size) (fold-base-disp at size) (fold-self-tail-calls at size)
-  (fold-counted at size) (fold-peepholes at size))
+  (fold-counted at size) (fold-peepholes at size) (fold-dup-fpload at size))
 (def (flush-exec from size) (sys 0x80000000 (& from -64) (+ size (& from 63))))
 (def FLOATS 32)
 (def KEEPS-FLOAT 63)       ; d31 holds AT-HAND: what a float and its word differ by
