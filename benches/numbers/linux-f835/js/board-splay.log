@@ -1,0 +1,26 @@
+   [48ms]  bundle  1 module
+   [26ms]   check  691 lines
+  [175ms] compile  /tmp/quench-pairs-f835/target/tmp27xfgi7z/splay.bun-aot  71.0 MB
+         build id  505e2131b6f09ceb77d3cc888d9fc44c
+splay no-jit ok run 54.33 ms
+splay-js-no-jit ref1 /tmp/js-runtimes-9bf7/node/bin/node --jitless start-ns=697933 limit=11350205.25 remove=0 run-ns=66262631 limit=57119466 remove=9143165 rss-bytes=37982208 limit=29125632 remove=8856576
+splay-js-no-jit ref2 /tmp/js-runtimes-9bf7/quickjs/qjs start-ns=697933 limit=884278.5 remove=0 run-ns=66262631 limit=176010093 remove=0 rss-bytes=37982208 limit=37382144 remove=600064
+splay-js-no-jit ref3 env BUN_JSC_useJIT=0 /tmp/js-runtimes-9bf7/bun/bun-linux-x64/bun start-ns=697933 limit=3344304 remove=0 run-ns=66262631 limit=65425558 remove=837073 rss-bytes=37982208 limit=11223040 remove=26759168
+splay-js-no-jit body-run-ns=65564698 limit=57119466 remove=8445232
+splay-js-no-jit init-run-ns=697933 limit=57119466 remove=0
+splay-js-no-jit init-rss-bytes=475136 limit=11223040 remove=0
+splay default ok run 57.30 ms
+splay-js-default ref1 /tmp/js-runtimes-9bf7/node/bin/node start-ns=512693 limit=11397749.25 remove=0 run-ns=52359562 limit=51119212 remove=1240350 rss-bytes=38723584 limit=31125504 remove=7598080
+splay-js-default ref2 /tmp/js-runtimes-9bf7/bun/bun-linux-x64/bun start-ns=512693 limit=3037430.25 remove=0 run-ns=52359562 limit=29810373.5 remove=22549188.5 rss-bytes=38723584 limit=13933568 remove=24790016
+splay-js-default body-run-ns=51846869 limit=29810373.5 remove=22036495.5
+splay-js-default init-run-ns=512693 limit=29810373.5 remove=0
+splay-js-default init-rss-bytes=614400 limit=13933568 remove=0
+splay aot ok first 11.65 ms build 0.178 s
+splay aot start 0.091 ms run 9.803 ms peak 25348 KiB image 136752 bytes
+splay-js-aot ref1 /tmp/board-d13/splay-dynamic start-ns=90767 limit=750689.25 remove=0 run-ns=9803440 limit=10192406.5 remove=0 rss-bytes=25956352 limit=28213248 remove=0
+splay-js-aot ref2 /tmp/board-d13/splay-static start-ns=90767 limit=221230.5 remove=0 run-ns=9803440 limit=8067257.5 remove=1736182.5 rss-bytes=25956352 limit=27644928 remove=0
+splay-js-aot ref3 /tmp/quench-pairs-f835/target/tmp27xfgi7z/splay.bun-aot start-ns=90767 limit=1300210.5 remove=0 run-ns=9803440 limit=13947182.5 remove=0 rss-bytes=25956352 limit=36443136 remove=0
+splay-js-aot body-run-ns=9712673 limit=8067257.5 remove=1645415.5
+splay-js-aot init-run-ns=90767 limit=8067257.5 remove=0
+
+# task-exit=1 workload=splay

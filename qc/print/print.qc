@@ -11,7 +11,6 @@
 
 (room PRINTED 8)          ; the function, with rows and facts of its own
 (room PRINTED-ID 8)
-(room CALL-DISJOINT 8)
 (room PRINTED-SOURCE 8)
 (room RET-KIND 8)         ; 0 = varies, 1 = same constant, 2 = same constant-address loadv right before ret
 (room RET-VAL 8)
@@ -251,6 +250,7 @@
 (room HALF-KEPT 8)
 (def STARTS-FREELY (<< 1 4))     ; the stack's register is never given away: its bit says that a function asks for no constant
 (def (keeps-half) (load8 HALF-KEPT 0))
+(room RAN-SHORT 8)               ; how often a value on the usual way went to memory because no register was free
 (room HALF-WANTED 32)            ; in each text: does anything behind here, before the function returns, want the constant?
 (def (half-wanted wanted) (do (store8 (+ HALF-WANTED (load8 SIDE 0)) 0 wanted) wanted))
 (def (of-user? n) (and (load8 FIRST-LUA 0) (>= n (load8 FIRST-LUA 0))))     ; no step
@@ -261,8 +261,12 @@
     (and (not (from-qx? f)) (or (of-user? n) (not (rec go (i 0) (and (< i (fn-count f)) (or (and (= (callee (row-at (fn-rows f) i)) 0) (last-call f i)) (go (+ i 1)))))))
       (do (user-note (fn n) STARTS-FREE) 1))))
 (def (half-chosen f)
+  (store8 RAN-SHORT 0 0)
   (let (keeps (and HALF-BIT (not (promises? (load8 PRINTED-ID 0) f))))
     (do (store8 HALF-KEPT 0 keeps) (rec go (side 0) (if (<= side RAREST) (do (store8 (+ HALF-WANTED side) 0 1) (go (+ side 8))))) (if keeps (do (uses-places STARTS-FREELY) (used-for KEEPS-HALF -1))))))
+;; One register more is worth more than the constant: printed again, this one uses it and lays the constant there for who comes next.
+(def (half-regretted)
+  (if (and (keeps-half) (> (load8 RAN-SHORT 0) 1)) (do (user-note (fn (load8 PRINTED-ID 0)) STARTS-FREE) (store8 TOO-EARLY 0 1))))
 ;; Lays it there for the call of n, 0 if nobody knows who that is.
 (def (half-for n alone)
   (if (and HALF-BIT (not (keeps-half)) (not (& alone STARTS-FREELY))
@@ -271,7 +275,7 @@
 (def (left-alone g) (if g (load8 (spared-by g) 0) 0))
 ;; The answer's register is written by everyone. Its bit says that no object moves meanwhile.
 (def NOTHING-MOVES (<< 1 RESULT))
-(def (moves-nothing? g) (or (& (fn-notes (fn g)) STILL) (& (left-alone g) NOTHING-MOVES)))
+(def (moves-nothing? g) (or (changes-nothing? g) (& (left-alone g) NOTHING-MOVES)))
 (def (leaves-alone n final)
   (rec go (k 0) (if (< k 4) (let (at (+ (spared-by n) (* 8 k)) v (if final (^ (load8 (+ USED-HERE (* 8 k)) 0) (if k 0 -1)) 0)) (do (if (!= (load8 at 0) v) (store8 at 0 v)) (go (+ k 1)))))))
 (def (nth-cell-place k) (& (>> CELL-PLACES (* 8 k)) 255))
@@ -410,6 +414,7 @@
                             t (load8 (+ TOUCHED (* 8 p)) 0))
                         (if (or (= best -1) (> m bm) (and (= m bm) (< t bt))) (go next p m t) (go next best bm bt)))))
                 r (owner p) rem (remat-row r at))
+            (if (and (!= kind NUM) (= (load8 SIDE 0) 0)) (store8 RAN-SHORT 0 (+ (load8 RAN-SHORT 0) 1)))
             (if (>= rem 0)
               (let (row (its-row rem)) (print-load (row-op row) r (row-a row) (row-b row) rem))
               (memory-only r))
@@ -749,9 +754,6 @@
       (let (r (its-row at))
         (if (and (same-since (row-a r) at i 0) (or (fixed (row-b r)) (= (row-b r) (row-a r)) (same-since (row-b r) at i 0))) at -1))
       -1)))
-(def (fixed-safe-call? g addr)
-  (or (& (fn-notes (fn g)) STILL)
-      (and (load8 CALL-DISJOINT 0) (call (load8 CALL-DISJOINT 0) g addr))))
 ;; LOAD is 0, or the row that loads from r: then what it reads must stay the same too.
 (closed (same-since r from to load)
   (if (>= (+ from 1) to) 1
@@ -764,7 +766,7 @@
             (if (and (= op 2) (< (row-place row) to) (< to (closed-by i))) (go (+ (row-place row) 1))
               (and (not (and (= op 5) (& (opener i) REPEATS)))
                    (or (not (and (or is-val load) (may-move op)))
-                       (and faddr (callee row) (fixed-safe-call? (callee row) faddr)))
+                       (and faddr (callee row) (spares? (effect-of (callee row)) faddr)))
                    (not (and multi (writes op) (= (row-d row) r)))
                    (or (not load)
                        (and (!= op 12) (!= op 52)
@@ -775,7 +777,7 @@
                                 (and faddr (fixed b)
                                      (let (sa (+ (constant-of b) at))
                                        (or (<= (+ sa (<< 1 (& op 3))) faddr) (<= (+ faddr (<< 1 (if (= (row-op load) 39) 3 (& (row-op load) 3)))) sa))))
-                                (and faddr (load8 CALL-DISJOINT 0) (load8 PRINTED-SOURCE 0) (call (load8 CALL-DISJOINT 0) (load8 PRINTED-SOURCE 0) faddr)))))
+                                (and faddr (spares? (effect-of (load8 PRINTED-SOURCE 0)) faddr)))))
                    (go (+ i 1))))))))))
 ;; What only row i reads and what a row in front only passed on, as another kind of word maybe: the register that it comes from.
 (def (come-from a i)
@@ -1098,7 +1100,7 @@
     (if second (rare-way (- end 1) place s behind usual l open v) (rare-way (- place 1) open s behind usual l open v))
     (begins open second l)
     (if second (before-both open kept-l l) (before-both open l kept-l))
-    (parted-at c (not second) l open)))
+    (if (< (load8 SIDE 0) (text-for open)) (parted-at c (not second) l open) (parted-at c second kept-l open))))   ; no text is left for it: it lies in front of the usual one
 (room INV-ROW 8)
 (rare (kept-at s r) (rec go (j 0) (if (= j (load8 s 0)) -1 (= (kept-register (kept-value s j)) r) j (go (+ j 1)))))
 (def (clean-loop-idx lopen end inc i)
@@ -1156,7 +1158,7 @@
                         (store8 ROW-AT-HAND 0 inc) (print-two iop i i (row-b ir) inc)
                         1)))))))))
 (closed (print-if open end v)
-  (let (place (row-place (its-row open)) two (or (!= place end) (!= v NONE)) behind (label-new) side (home-again) about (if (< side (text-for open)) (opener open) 0) s (keep) c (row-a (its-row open))
+  (let (place (row-place (its-row open)) two (or (!= place end) (!= v NONE)) behind (label-new) side (home-again) about (if (or (< side (text-for open)) (& (opener open) RARE-ONE)) (opener open) 0) s (keep) c (row-a (its-row open))
         cold-first (& about COLD-FIRST)
         cold-second (and two (& about COLD-SECOND)))
     (if (and (not two) (print-counted-tail open place c)) 0
@@ -1816,6 +1818,7 @@
     (rec go (k 0) (if (and (> LANES 1) (< k (load8 LANED 8))) (do (print-lanes (fn (+ (load8 LANED 0) k)) k) (go (+ k 1)))))
     (store8 SIDE 0 0)
     (all-die)
+    (half-regretted)
     (store8 OWN-AT 0 mark)))
 ;; ROW-LEVEL 2x64-BIT IEEE-EXACT SLP DISCOVERY AND EMISSION (e.g. ARM64 NEON .2d).
 (room VEC-REG 8)  ; ptr to u32[regs]: (partner << 2) | role (0=none, 1=owner/lane0, 2=mate/lane1, 3=one float in both)

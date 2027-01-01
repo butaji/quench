@@ -1,0 +1,24 @@
+mode     program      start ms            x      run ms                x      peak KiB             x 
+nbody-no-jit ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/nbody.lua start-ns=205540 limit=523719.75 remove=0 run-ns=140651627 limit=188773812.5 remove=0 rss-bytes=770048 limit=863232 remove=0
+nbody-no-jit ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit -joff target/awfy/nbody.lua start-ns=205540 limit=550175.25 remove=0 run-ns=140651627 limit=131506457.5 remove=9145169.5 rss-bytes=770048 limit=1041408 remove=0
+nbody-no-jit body-run-ns=140446087 limit=131506457.5 remove=8939629.5
+nbody-no-jit init-run-ns=205540 limit=131506457.5 remove=0
+no-jit   nbody           0.21 /    0.70  0.29 +      140.7 /   263.0  1.87 -        752 /    1124  0.67 +
+no-jit   start 0.29x, 1 of 1; speed 1.87x, 0 of 1; memory 0.67x, 1 of 1
+2 of 3 met
+mode     program      start ms            x      run ms                x      peak KiB             x 
+nbody-default ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/nbody.lua start-ns=348597 limit=522519 remove=0 run-ns=17801343 limit=193013942.5 remove=0 rss-bytes=1765376 limit=863232 remove=902144
+nbody-default ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit target/awfy/nbody.lua start-ns=348597 limit=554826 remove=0 run-ns=17801343 limit=16692017.5 remove=1109325.5 rss-bytes=1765376 limit=1041408 remove=723968
+nbody-default body-run-ns=17452746 limit=16692017.5 remove=760728.5
+nbody-default init-run-ns=348597 limit=16692017.5 remove=0
+nbody-default init-rss-bytes=413696 limit=863232 remove=0
+default  nbody           0.35 /    0.70  0.50 +       17.8 /    33.4  1.88 -       1724 /    1124  1.53 -
+default  start 0.50x, 1 of 1; speed 1.88x, 0 of 1; memory 1.53x, 0 of 1
+1 of 3 met
+mode     program      start ms            x      run ms                x      peak KiB             x 
+nbody-aot ref1 /tmp/quench-runtimes/awfy-cpp-validation-final/nbody start-ns=90136 limit=638660.25 remove=0 run-ns=9945865 limit=5679235 remove=4266630 rss-bytes=393216 limit=1179648 remove=0
+nbody-aot body-run-ns=9855729 limit=5679235 remove=4176494
+nbody-aot init-run-ns=90136 limit=5679235 remove=0
+aot      nbody           0.09 /    0.85  0.11 +        9.9 /    11.4  1.14 -        384 /    1536  0.25 +
+aot      start 0.11x, 1 of 1; speed 1.14x, 0 of 1; memory 0.25x, 1 of 1
+2 of 3 met

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """One round on an algorithm, from an edit in qc/ to the answer, in seconds: builds what the edit touched and counts instructions beside C.
 
-benches/round.py [--code] [--keep] [--language js] name ...
+benches/round.py [--code] [--keep] [--build-work] [--language js] name ...
 
 Counts are exact and don't disturb each other, so several trees can do their rounds at the same time. Times are taken alone, with run.py. `before` is the
 state that --keep noted last. --code adds the machine code of the hottest straight runs, C's and ours: how often each is run per step, and what it costs.
@@ -21,6 +21,7 @@ from concurrent.futures import ThreadPoolExecutor
 from run import FOLDERS, commands, inventory, root, timed
 sys.path.insert(0, str(root / "bench"))
 from callgrind import run_callgrind
+from operations import instructions
 
 out = root / "target/round"
 MODES = ["C", "aot", "default", "no-jit"]
@@ -101,6 +102,7 @@ def main():
     options = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     options.add_argument("--code", action="store_true")
     options.add_argument("--keep", action="store_true")
+    options.add_argument("--build-work", action="store_true", help="count the AOT compiler's Callgrind instructions")
     options.add_argument("--language", choices=["lua", "js"], default="lua")
     options.add_argument("names", nargs="+")
     options = options.parse_args()
@@ -114,7 +116,11 @@ def main():
     before = json.loads(kept.read_text()) if kept.exists() else {}
     print(f"{'instructions per step':<22}" + "".join(f"{mode:>18}" for mode in MODES))
     for name in options.names:
-        ways = {mode: ways[0] for mode, ways in commands(name, FOLDERS[table[name]["folder"]], options.language, runtime.parent).items() if mode in MODES}
+        measured = {}
+        def count_build(command):
+            measured["build-work"] = instructions(command)[0]
+        ways = {mode: ways[0] for mode, ways in commands(name, FOLDERS[table[name]["folder"]], options.language, runtime.parent,
+                                                           count_build if options.build_work else None).items() if mode in MODES}
         answers = {mode: timed(command, 7)[1] for mode, command in ways.items()}
         if len(set(answers.values())) > 1:
             sys.exit(f"{name}.{options.language}: the answers differ across round.py modes: {answers}")
@@ -122,11 +128,15 @@ def main():
         totals = {mode: sum(count.values()) for mode, count in counts.items()}
         old = before.get(name, {})
         print(f"{name:<22}" + "".join(f"{f'{old[m]:.2f} -> ' if m in old and m != 'C' else '':>11}{totals[m]:>7.2f}" for m in MODES), flush=True)
+        if options.build_work:
+            previous = old.get("build-work")
+            delta = "" if previous is None else f" ({measured['build-work'] - previous:+d})"
+            print(f"  AOT build: {measured['build-work']} Callgrind instructions{delta}", flush=True)
         if options.code:
             for mode in ("C", "aot"):
                 show(f"{name}, {mode}", ways[mode][0], counts[mode])
         if options.keep:
-            before[name] = totals
+            before[name] = old | totals | measured
     if options.keep:
         kept.write_text(json.dumps(before))
     print(f"built in {built - start:.1f} s, answered in {time.time() - start:.1f} s", file=sys.stderr)

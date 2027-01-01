@@ -1,7 +1,6 @@
 (use "core/write.qc")
 (room FD 8)
 (room OPEN-ROWS-FN 8)
-(room WRITE-SUMMARY-FN 8)
 (def (opens?) (let (n (load8 OPEN-ROWS-FN 0)) (and n (reached-block n))))
 (room IMAGE-FLOOR 8)
 ;; A function can need an entry at startup (bit 0), a record for later specialization (bit 1), or both. CALLED-ONLY: who mixes calls it, and no program takes it along.
@@ -19,7 +18,7 @@
       (and (< i (fn-params f))
         (let (p (+ (fn-facts f) (* i FACT)) b (param-range f i))
           (or (and (fact-uses p) (!= (fact-lo b) (fact-hi b))) (go (+ i 1))))))))
-(def (gone-rows f) (do (store8 f 0 0) (store8 f 8 0) (store8 f 16 0) (store4 f 32 (& (load4 f 32) (| KEEPS-LAYOUTS PURE-ALLOC STARTS-FREE ELDEST)))))
+(def (gone-rows f) (do (store8 f 0 0) (store8 f 8 0) (store8 f 16 0) (store4 f 32 (& (load4 f 32) (| PURE-ALLOC STARTS-FREE ELDEST)))))
 ;; finish packs rows, constants and facts together. Move the whole span once.
 (def (moved-by f delta)
   (store8 f 0 (+ (fn-rows f) delta)) (store8 f 8 (+ (fn-constants f) delta)) (store8 f 16 (+ (fn-facts f) delta)))
@@ -105,10 +104,9 @@
 ;; Even headers are negative twice the number skipped or two aligned offsets, of words
 ;; and facts (below ROOMS-AT). That of the code follows behind four bytes of nothing.
 ;; Closed records reuse the zero row count for an odd tag, a 28-bit code offset
-;; plus one, a flag omitting the default result bounds and one for a function that keeps layouts.
+;; plus one, a flag for its effect and one omitting the default result bounds.
 (def HAS-WRITE (<< 1 29))
 (def UNBOUNDED (<< 1 30))
-(def LAYOUTS-KEPT (<< 1 31))
 (def OPEN-CHUNK-SHIFT 4)
 (room OPEN-INFO 40)    ; 0: records, 8: from, 16: code, 24: dir, 32: chunks
 (room CHUNKS-OPEN 256) ; 2048 bits = up to 32,768 functions
@@ -123,7 +121,7 @@
           (if (& w 1)
             (let (wide (& w UNBOUNDED) has-w (& w HAS-WRITE) at (>> (& w (- HAS-WRITE 1)) 1) base-sz (if wide 16 32))
               (if at (store8 f 24 (+ code at)))
-              (store8 f 32 (| (& w 0xffffffff00000000) (if (& w LAYOUTS-KEPT) KEEPS-LAYOUTS 0)))
+              (store8 f 32 (& w 0xffffffff00000000))
               (copy8 (+ f 40) (+ src 8) (if wide 1 3))
               (if has-w (store8 f 8 (load8 (+ src base-sz) 0)))
               (if wide (gives-between f LOWEST HIGHEST))
@@ -181,9 +179,9 @@
     (if rules (image name rooms main gap after start end)
       (let (after (pages (take 0)) opens (opens?))
         (store8 (fn 0) 8 after) (store8 (fn 1) 0 gap)
-        (let (from (take 0) wf (if opens (load8 WRITE-SUMMARY-FN 0) 0))
+        (let (from (take 0))
           (if opens (do (store8 SHIPPED-FROM 0 (int from)) (each-open ship-once)))
-          (rec go (n FIRST-OWN) (if (< n (made)) (let (f (fn n) r (if opens (reached-block n) 0)) (do (if (and opens (= (load4 f 44) 2)) 0 (and r (asks-form? f)) (ship f) (let (cw (if (and wf r) (call wf f) 0)) (do (gone-rows f) (if (= (& cw 5) 1) (store8 f 8 (| cw (<< 1 63))))))) (go (+ n 1)))))))
+          (rec go (n FIRST-OWN) (if (< n (made)) (let (f (fn n) r (if opens (reached-block n) 0)) (do (if (and opens (= (load4 f 44) 2)) 0 (and r (asks-form? f)) (ship f) (do (gone-rows f) (if r (store8 f 8 (load8 (effect-at n) 0))))) (go (+ n 1)))))))
         (if opens
           (do (rec go (l (load8 LAST-GIVEN 0)) (if l (do (gives-between (fn (load8 l 8)) (load8 l 16) (load8 l 24)) (go (load8 l 0)))))
               (each-form keep-rec)

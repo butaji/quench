@@ -1,0 +1,20 @@
+334 | Object.prototype.inheritsFrom = function (shuper) {
+             ^
+warn: TS100014: this assignment throws if it runs: built-in objects are read-only in a compiled executable
+   at /tmp/quench-pairs-f835/target/tmp3enktp1y/deltablue.bun-aot.js:334:8
+   [92ms]  bundle  1 module
+   [74ms]   check  1,177 lines
+  [181ms] compile  /tmp/quench-pairs-f835/target/tmp3enktp1y/deltablue.bun-aot  71.0 MB  3.4k lines/s
+         build id  fb3cfe8f67839f05464f65e761fc0758
+deltablue no-jit ok run 3.32 ms
+deltablue-js-no-jit ref1 /tmp/js-runtimes-9bf7/node/bin/node --jitless start-ns=825134 limit=12756377.25 remove=0 run-ns=2742905 limit=9759409 remove=0 rss-bytes=724992 limit=11606016 remove=0
+deltablue-js-no-jit ref2 /tmp/js-runtimes-9bf7/quickjs/qjs start-ns=825134 limit=1240495.5 remove=0 run-ns=2742905 limit=3107044 remove=0 rss-bytes=724992 limit=530432 remove=194560
+deltablue-js-no-jit ref3 env BUN_JSC_useJIT=0 /tmp/js-runtimes-9bf7/bun/bun-linux-x64/bun start-ns=825134 limit=3716769 remove=0 run-ns=2742905 limit=3682807 remove=0 rss-bytes=724992 limit=3260416 remove=0
+deltablue-js-no-jit init-rss-bytes=602112 limit=530432 remove=71680
+deltablue default ok run 4.23 ms
+deltablue-js-default ref1 /tmp/js-runtimes-9bf7/node/bin/node start-ns=615979 limit=10861578 remove=0 run-ns=2993393 limit=9990863 remove=0 rss-bytes=876544 limit=12783616 remove=0
+deltablue-js-default ref2 /tmp/js-runtimes-9bf7/bun/bun-linux-x64/bun start-ns=615979 limit=3079807.5 remove=0 run-ns=2993393 limit=4711793.5 remove=0 rss-bytes=876544 limit=4823040 remove=0
+deltablue aot ok first 1.79 ms build 1.788 s
+deltablue aot ['/tmp/quench-pairs-f835/target/tmp3enktp1y/deltablue.bun-aot', '0'] status 256, verification failed
+
+# task-exit=1 workload=deltablue
