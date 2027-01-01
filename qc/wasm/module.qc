@@ -2,7 +2,7 @@
 ;; and no second form; who wants a module twice reads it twice.
 (use "wasm/steps.qc")
 ;; A GLOBAL: its value 0, the upper half 8, type 16, does it change 20.
-(def (global-new t changes) (let (g (take 24)) (do (store4 g 16 t) (store4 g 20 changes) g)))
+(def (global-new t changes) (let (g (if changes (cells 24) (take 24))) (do (store4 g 16 t) (store4 g 20 changes) g)))
 (room ASK-IMPORT 8)          ; the function that finds what is imported, as an export: module, name
 (room NOT-LINKED 8)          ; what was wrong with the first import that can't be had, or 0
 (room CONSTANT-FN 8) (room CONSTANT-TYPE 48)
@@ -47,7 +47,7 @@
       IMPORT-TAG (let (id (tag-read)) (vec-add (of-module M-TAGS) (if (import-fits got (and got (= (load8 (pointer got) 0) id))) got (tag-new id))))
       (bad "malformed import kind"))))
 (def (tag-new id) (let (t (take 8)) (do (store8 t 0 id) (int t))))
-(def (function-of id) (let (n (function)) (do (store4 (fn n) 44 (+ id 1)) (store4 (fn n) 40 (<< INT 8)) n)))
+(def (function-of id) (let (n (function)) (do (store4 (fn n) FN-TYPE (+ id 1 (if (load8 CALLS-HOT 0) NO-DOOR 0))) (store4 (fn n) 40 (<< INT 8)) n)))
 (closed (table-read x)
   (let (given (and (= (next-byte) 0x40) (do (u8) (if (u8) (bad "malformed table") 1))) t (ref-type-read) wide (limits-read 0) least (load8 LEAST 0) most (load8 MOST 0))
     (if (not (or given (ref-null? t))) (mismatch))
@@ -68,7 +68,7 @@
 ;; PARTS of tables and memories. One that is put in its place at the start waits for that until all is read: where to 16, place 24, kept as it is (1) or spent (2) 32.
 (def PART-SIZE 40)
 (closed (element-read x)
-  (let (f (u32) active (not (& f 1)) spent (or active (= (& f 3) 3)) exprs (!= (& f 4) 0) k (if (= (& f 3) 2) (u32) 0) part (take PART-SIZE))
+  (let (f (u32) active (not (& f 1)) spent (or active (= (& f 3) 3)) exprs (!= (& f 4) 0) k (if (= (& f 3) 2) (u32) 0) part (cells PART-SIZE))
     (if (> f 7) (bad "malformed elements segment kind"))
     (let (table (if active (vec-got (of-module M-TABLES) k "unknown table") 0) at (if active (constant-read (address-type (table-wide? table))) 0)
           t (if (= (& f 3) 0) (ref-to H-FUNC exprs) exprs (ref-type-read) (u8) (bad "malformed element kind") (ref-to H-FUNC 0)))
@@ -80,7 +80,7 @@
         (vec-add (of-module M-ELEMENTS) (int part))))))
 (closed (data-read x)
   (let (f (u32) k (if (= f 2) (u32) 0) active (!= f 1) m (if (> f 2) (bad "malformed data segment kind") active (vec-got (of-module M-MEMORIES) k "unknown memory") 0) at (if active (constant-read (address-type (memory-wide? m))) 0)
-        n (u32) from (raw-bytes n) part (take PART-SIZE) bytes (take n))
+        n (u32) from (raw-bytes n) part (cells PART-SIZE) bytes (take n))
     (copy bytes from n)
     (store8 part 0 n) (store8 part 8 (int bytes)) (store8 part 16 m) (store8 part 24 at) (store8 part 32 active)
     (vec-add (of-module M-DATA) (int part))))
@@ -91,7 +91,7 @@
     (store8 AT-BYTE 0 from) (store8 END-BYTE 0 (+ from n))
     (body-start f t) (body-locals) (body-read f t 0)
     (if (bytes-left) (bad "section size mismatch"))
-    (finish f 0) (steps-kept f)
+    (finish f 0) (let (h (steps-kept f)) (store8 h 0 from) (store8 h 8 (load8 THIS-MODULE 0)) (store8 h 16 n))
     (store8 OWN-AT 0 mark) (store8 END-BYTE 0 end-all)))
 (def (items-read n one) (rec go (i 0) (if (< i n) (do (call one i) (go (+ i 1))))))
 (def (section-item id x)
@@ -102,7 +102,7 @@
 (closed (section-read id)
   (case id
     8 (let (n (function-at (u32)) t (type-at (fn-type n))) (if (or (type-takes t) (type-gives t)) (bad "start function") (store8 (of-module M-START) 0 n)))
-    12 (let (n (u32) l (of-module M-DATA)) (if (> n 1000000) (bad "length out of bounds") (do (store8 (of-module M-DATA-COUNT) 0 (+ n 1)) (store8 l 8 n) (store8 l 16 (int (take (* 8 n)))))))
+    12 (let (n (u32) l (of-module M-DATA)) (if (> n 1000000) (bad "length out of bounds") (do (store8 (of-module M-DATA-COUNT) 0 (+ n 1)) (store8 l 8 n) (store8 l 16 (int (cells (* 8 n)))))))
     13 (let (n (u32)) (rec go (i 0) (if (< i n) (do (vec-add (of-module M-TAGS) (tag-new (tag-read))) (go (+ i 1))))))
     (let (n (u32))
       (if (> n (bytes-left)) (bad "unexpected end"))
