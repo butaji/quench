@@ -489,7 +489,10 @@
       code)))
 ;; The first step of a call that is only counted (lua/heat.qc). It stands behind the others, so that a mark can name it.
 (def (counted-first k pc at f to)
-  (do (count-call! (number-of-fn f) (loadv at 0)) (first-step pc at f)))
+  (let (n (number-of-fn f) p (prof n) left (- (uncounted-of p) 1))
+    (store1 p CALLS-LEFT left)
+    (if (<= left 0) (counted-done n at))
+    (first-step pc at f)))
 (family COUNTING counted-first 1)
 (apart (osr-try f loop-row at)
   (store8 FUEL 0 (- 0 LOOP-FUEL))
