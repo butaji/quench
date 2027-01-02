@@ -1203,7 +1203,7 @@
   (rec go (e (load8 g 40))
     (if (not e) (new-item g cell of) (= (load8 e 0) cell) e (go (load8 e 40)))))
 (def (landing k values)
-  (let (first (load8 k 16) apart (and (real-loop) (< (load8 REGISTERS 0) 1024)) g (if apart (fitting k values first 1) 0))
+  (let (first (load8 k 16) l (real-loop) apart (and l (< (- (load8 REGISTERS 0) (load8 l BEFORE-REGS)) 512) (< (load8 REGISTERS 0) 4096)) g (if apart (fitting k values first 1) 0))
     (if g g
       (and first (not (and apart (not (load8 first 24))))) (let (g (fitting k values first 0)) (if g g (new-landing k)))
       (new-landing k))))
