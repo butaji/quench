@@ -22,7 +22,7 @@
 (def IS-ASYNC 1) (def IS-MANY 2) (def IS-GET 4) (def IS-SET 8)
 ;; FUNCTIONS THAT GO ON LATER. What `method` says of a function besides: IS-ASYNC, IS-MANY. Who reads a body finds it in F-PEAK, and so does a part of it.
 (def LATER-BITS 4)
-(def (also-many how) (+ how IS-MANY)) (def (no-more how) how)
+(def (a-star) IS-MANY) (def (also-many how star) (+ how star))
 (def (kind-of-maker method how) (+ method (<< (& how (+ IS-ASYNC IS-MANY)) LATER-BITS)))
 (def (method-kind how) (kind-of-maker (if (& how IS-MANY) 0 1) how))
 (def (later? method) (>> method LATER-BITS))
