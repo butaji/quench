@@ -125,7 +125,8 @@
       ((given-wholly name))))
 ;; OWNER has the object whose field is being read, or -1.
 (rule (js:suffixes owner)
-  (or ((when (private-after-dot?)) "." (= t (one-value)) (= raw "<name>") (private-read t raw) (js:suffixes t))
+  (or ((when (private-method-after-dot?)) "." (= t (one-value)) (= raw "<name>") (private-method-read t raw) (js:suffixes t))
+      ((when (private-after-dot?)) "." (= t (one-value)) (= raw "<name>") (private-read t raw) (js:suffixes t))
       ("." (= t (one-value)) (= k (js:property)) (named-index t k)
            (or ((when (calls-through? k)) (js:through t k) (js:suffixes -1)) ((js:suffixes t))))
       ("[" (= t (before-next)) (js:comma) (= k (before-next)) "]" (js:suffixes (js-item-of t k)))
@@ -134,6 +135,7 @@
       ((sees "?.") (or ((if (fraction-behind?))) ("?." (= t (before-next)) (= w (unless-begins t))
             (or ((sees "(") (= mark (free)) (js:call mark t (optional-receiver owner)) (js:suffixes -1))
                 ("[" (js:comma) (= k (before-next)) "]" (js:suffixes (js-item-of t k)))
+                ((when (private-method?)) (= raw "<name>") (private-method-read t raw) (js:suffixes t))
                 ((when (private-field?)) (= raw "<name>") (private-read t raw) (js:suffixes t))
                 ((= k (js:property)) (named-index t k) (js:suffixes t)))
             (unless-over w))))
@@ -141,6 +143,7 @@
 (rule (js:tagged-text from) (= w (tagged-begins)) (js:tagged-rest w) (tagged-over w from))
 (rule (js:tagged-rest w) (maybe (when (text-goes-on?)) (js:comma) (give) (when-shut) (tagged-goes-on w) (js:tagged-rest w)))
 (rule (js:member) (or
+  ((when (private-method-after-dot?)) "." (= t (one-value)) (= raw "<name>") (private-method-read t raw))
   ((when (private-after-dot?)) "." (= t (one-value)) (= raw "<name>") (private-read t raw))
   ("." (= t (one-value)) (named-index t (js:property)))
   ("[" (= t (before-next)) (js:comma) (= k (before-next)) "]" (js-item-of t k))))
