@@ -74,6 +74,10 @@
 ;; 61 ctz d a       count trailing zero bits, 64 for zero
 ;; 62 f32 d a b     b is 0: the bits of the float whose 32 bits a holds; 1: the 32 bits of the nearest to float a. What b is must be known
 ;; 63               stands for no operation
+;; PACKED: 40 + 64 n, n from 2: the lanes that lie in one word, two values like `f+` and for all masks the same kind of operation. What a lane is and what it does, its name says: u is
+;; for numbers without a sign, -no for 'one of them is no number', -wide doubles the lanes of the lower half and, like -of and -sqrt, takes its value twice. They have no meaning here: only a
+;; machine that has PACKS prints them, mix leaves them as they are, and wasm/simd.qc says the same lane by lane.
+(def (packed? op) (and (= (& op 63) 40) (u< (- op 128) (- FIRST-OWN 128))))
 
 ;; How QC text names them: name, number, how many values. Those from 100 on are forms that the reader writes with the others.
 (def NAMES "load1 16 2 load2 17 2 load4 18 2 load8 19 2 store1 20 3 store2 21 3 store4 22 3 store8 23 3 loadv 39 2
@@ -81,11 +85,17 @@
   f+ 40 2 f- 41 2 f* 42 2 f/ 43 2 fsqrt 44 1 f= 45 2 f< 46 2 f<= 47 2 float 48 1 trunc 49 1 floor 50 1 rarely 54 1 ctz 61 1 f32 62 2
   vals 51 0 frame 52 1 functions 53 0 top-at 56 1 top-moves 59 1 seldom 60 1
   call 10 1 sys 12 1 fresh 13 1 catch 14 2 throw 15 1
-  let 100 0 rec 101 0 do 102 0 if 103 0 case 104 0 and 105 0 or 106 0 not 107 1 val 108 1 int 109 1 num 110 1 > 111 2 <= 112 2 >= 113 2 != 114 2 pointer 115 1 ")
+  let 100 0 rec 101 0 do 102 0 if 103 0 case 104 0 and 105 0 or 106 0 not 107 1 val 108 1 int 109 1 num 110 1 > 111 2 <= 112 2 >= 113 2 != 114 2 pointer 115 1
+  f32x4+ 168 2 f32x4- 232 2 f32x4* 296 2 f32x4/ 360 2 f32x4-min 424 2 f32x4-max 488 2 f32x4= 552 2 f32x4< 616 2 f32x4<= 680 2 f32x4-no 744 2 f32x4!= 808 2 i8x16+ 872 2 i16x8+ 936 2 i32x4+ 1000
+  2 i8x16- 1064 2 i16x8- 1128 2 i32x4- 1192 2 i16x8* 1256 2 i32x4* 1320 2 i8x16= 1384 2 i16x8= 1448 2 i32x4= 1512 2 i8x16> 1576 2 i16x8> 1640 2 i32x4> 1704 2 i8x16-min 1768 2 i16x8-min 1832 2
+  i32x4-min 1896 2 i8x16-minu 1960 2 i16x8-minu 2024 2 i32x4-minu 2088 2 i8x16-max 2152 2 i16x8-max 2216 2 i32x4-max 2280 2 i8x16-maxu 2344 2 i16x8-maxu 2408 2 i32x4-maxu 2472 2 i8x16+sat 2536
+  2 i16x8+sat 2600 2 i8x16+satu 2664 2 i16x8+satu 2728 2 i8x16-sat 2792 2 i16x8-sat 2856 2 i8x16-satu 2920 2 i16x8-satu 2984 2 i8x16-avg 3048 2 i16x8-avg 3112 2 i16x8-dot 3176 2 i16x8<< 3240 2
+  i32x4<< 3304 2 i16x8>> 3368 2 i32x4>> 3432 2 i16x8>>> 3496 2 i32x4>>> 3560 2 i8x16-zip 3624 2 i16x8-zip 3688 2 i8x16-wide 3752 2 i16x8-wide 3816 2 i8x16-wideu 3880 2 i16x8-wideu 3944 2
+  f32x4-of 4008 2 f32x4-sqrt 4072 2 ")
 
 ;; What the operations without memory and effects mean, for whole numbers and floats: the interpreter, mix and the reader all ask here.
 ;; A division by 0 or of the lowest number by -1 has no result: x86-64 stops there.
-(def (gives? op a b) (not (and (u< (- op 27) 2) (or (= b 0) (and (= a LOWEST) (= b -1))))))
+(def (gives? op a b) (not (or (packed? op) (and (u< (- op 27) 2) (or (= b 0) (and (= a LOWEST) (= b -1)))))))
 (def (calc op a b)
   (case op 24 (+ a b) 25 (- a b) 26 (* a b) 27 (/ a b) 28 (% a b) 29 (mulh a b) 30 (& a b) 31 (| a b) 32 (^ a b) 33 (<< a b) 34 (>> a b)
     35 (>>> a b) 36 (= a b) 37 (< a b) 38 (u< a b) 40 (f+ a b) 41 (f- a b) 42 (f* a b) 43 (f/ a b) 44 (fsqrt a) 45 (f= a b) 46 (f< a b)
@@ -124,7 +134,7 @@
 ;; For unsigned values of at most 53 bits, conversion is exact even just below a power of two.
 (def (bits-of n) (if n (- (>> (int (float n)) 52) 1022) 0))
 ;; The kind of what an operation gives.
-(def (result op) (if (or (= op 39) (= op 14)) VAL (or (u< (- op 40) 5) (= op 48) (= op 50)) NUM INT))
+(def (result op) (if (or (= op 39) (= op 14)) VAL (or (u< (- op 40) 5) (= op 48) (= op 50) (packed? op)) NUM INT))
 
 ;; A FUNCTION is 64 bytes in the program's table; used as a value it is its number there.
 ;;   rows 8, constants 8, facts 8, code 8 (machine code; 0 = none yet), count 4 (rows), registers 2, params 2, notes 2, what its result is below 0 (as in mix.qc) 2, open image block offset + 1 (4); of a function of the user: where it keeps the globals,

@@ -1,3 +1,3 @@
 (own "print/mac-live.qc")
-(use "js/import/mac.qc")
+(own "quench/beside.qc")
 (use "quench/main.qc")

@@ -1,3 +1,3 @@
 (own "print/linux-arm64-live.qc")
-(use "js/import/linux.qc")
+(own "quench/beside.qc")
 (use "quench/main.qc")
