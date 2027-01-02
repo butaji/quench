@@ -160,7 +160,8 @@
 (def (unless-begins t) (let (w (record 16) d (reg)) (do (store8 w 8 d) (store8 w 0 (emit O-IF 0 (emit-op lua-flip (null-seen? t) 0 -1) 0)) (s F-FREE (+ d 1)) w)))
 (closed (unless-over w)
   (let (d (load8 w 8) e (do (single d) (emit O-ELSE 0 0 0)))
-    (aim! (load8 w 0) e) (constant d (val 0)) (aim! e (emit O-END 0 0 0)) (s F-FREE (+ d 1)) (record-over w) (seen X-VALUE d 0)))
+    (let (owner (if (= (e-kind) X-INDEX) (e-a) -1))
+      (aim! (load8 w 0) e) (constant d (val 0)) (aim! e (emit O-END 0 0 0)) (s F-FREE (+ d 1)) (record-over w) (seen X-OPTIONAL d owner))))
 
 ;; PATTERNS
 (def BINDS-LET 0) (def BINDS-VAR 1) (def BINDS-ANY 2) (def BINDS-OWN 3) (def BINDS-TOP 4) (def FOR-GOOD 8) (def BINDS-PARAMETER 16) (def BINDS-WAITING (+ 16 BINDS-OWN))

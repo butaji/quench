@@ -180,7 +180,8 @@
     (rec go (i 0) (if (< i n) (do (raw-set t (int-word i) (list-at l (+ i 1))) (go (+ i 1)))))
     (js-sized t n)))
 ;; What a call gives its function as `this`: the object whose field it is.
-(def (receiver owner) (if (< owner 0) (plain-constant 0) (< owner (g F-FRESH)) (let (d (reg)) (settle owner d)) owner))
+(def (receiver owner) (if (and (< owner 0) (= (e-kind) X-OPTIONAL)) (if (>= (e-b) 0) (e-b) (plain-constant 0)) (< owner 0) (plain-constant 0) (< owner (g F-FRESH)) (let (d (reg)) (settle owner d)) owner))
+(def (optional-receiver owner) (receiver (if (and (< owner 0) (= (e-kind) X-INDEX)) (e-a) owner)))
 ;; What is written waits for the right side.
 (closed (js-item-of t k)
   (let (waits (writes?) k (if waits k (uncopied k)) t (if waits t (uncopied t))) (do (seen X-INDEX t k) t)))
@@ -269,7 +270,7 @@
     (if (< i 0) (if (not (or (field-slot (loadv ROOTS R-GLOBALS) x) (field-slot (loadv ROOTS R-BINDINGS) x)))
                   (do (variable x) (seen X-UNBOUND (e-a) (e-b))) (variable x))
       (do (if (and (< i (g F-LOCALS)) (name-is? x "arguments")) (remark i WHOLE)) (variable x)))))
-(def (js-brackets) (if (!= (e-kind) X-UNBOUND) (in-brackets)))
+(def (js-brackets) (if (not (or (= (e-kind) X-UNBOUND) (= (e-kind) X-INDEX) (= (e-kind) X-OPTIONAL))) (in-brackets)))
 (def (js-type-seen mark)
   (if (= (e-kind) X-UNBOUND) (do (if (< (e-b) 0) (name-asked (val (- 0 (e-b))))) (seen X-INDEX (e-a) (e-b))))
   (unary js-typeof mark))

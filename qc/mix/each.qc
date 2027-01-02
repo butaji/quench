@@ -60,11 +60,12 @@
                (or (not made) (= r (knot N-SUM)) (= r (knot N-COUNTER)) (not (alive-at-open? r b)))
                (or made (not around) (not (reads-between r b e)))
                (go (+ r 1))))))))
+;; Where the sum and its next value are one register, the row that adds is the one that hands it on.
 (def (knot-found? f a)
   (let (end (lane-place a) b (one-loop-in a end) e (if b (lane-place b) 0) w (if b (round-asked f b e) 0) u (if w (round-asked f a end) 0))
     (and u (< e u)
-      (let (q (at-lane (- w 1)) k (row-a q) z (at-lane (- u 1)) c (row-a z) from (written-by c 0 a) start (written-by k (+ a 1) b) read (loads-object b w) sum (copied-too w k (own-again b e)) outer (copied-too u c (own-again a end))
-            s (at-lane sum) adds (at-lane (- w 2)) other (loads-object a b))
+      (let (q (at-lane (- w 1)) k (row-a q) z (at-lane (- u 1)) c (row-a z) from (written-by c 0 a) start (written-by k (+ a 1) b) read (loads-object b w) adds (at-lane (- w 2)) sum (let (i (copied-too w k (own-again b e))) (if i i (= (row-d adds) (row-a adds)) (- w 2) 0)) outer (copied-too u c (own-again a end))
+            s (at-lane sum) other (loads-object a b))
         (and (>= from 0) (from-constant? f from) (constant-lane? f (row-b z)) (>= start 0) (= (lane-op start) 1) (> read 0) sum outer
              (do (knot! N-ROW a) (knot! N-END end) (knot! N-ASKS u) (knot! N-IN b) (knot! N-IN-END e) (knot! N-IN-ASKS w) (knot! N-COUNTER k) (knot! N-FIRST (row-a (at-lane start))) (knot! N-LAST (row-b q))
                  (knot! N-READ read) (knot! N-SUM (row-d s)) (knot! N-NEXT (row-a s)) (knot! N-OUTER (row-d (at-lane outer))) (knot! N-ROUNDS (+ (- (lane-constant f (row-b z)) (constant-from f from)) 1)) (knot! N-OTHER other))
@@ -267,7 +268,7 @@
           (put 1 g (knot N-COUNTER) 0)
           (round-again g (knot N-LAST) one loop))
         (let (from (rows))
-          (rows-again f a b at) (put 1 (knot N-NEXT) (knot N-SUM) 0) (rows-again f (+ e 1) (+ end 1) at) (places-again from (rows) at))
+          (rows-again f a b at) (if (!= (knot N-NEXT) (knot N-SUM)) (put 1 (knot N-NEXT) (knot N-SUM) 0)) (rows-again f (+ e 1) (+ end 1) at) (places-again from (rows) at))
         (let (other (put-place 3 0 0) from (rows))
           (rows-again f a (+ end 1) at) (places-again from (rows) at)
           (place! (row ask) other) (place! (row other) (put 4 0 0 0))))

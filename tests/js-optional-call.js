@@ -1,0 +1,11 @@
+let side = 0;
+const a = { b() { side++; return this._b; }, _b: { c: 42 } };
+console.log(a?.b().c);
+console.log((a?.b)().c);
+console.log(a.b?.().c);
+console.log((a.b)?.().c);
+console.log(a?.b?.().c);
+console.log((a?.b)?.().c);
+let n = null; console.log(n?.b(side++)); console.log(side);
+(a._b) = { c: 43 }; console.log(a._b.c);
+const tag = { tagged(s) { return s[0]; } }; console.log((tag?.tagged)`ok`);
