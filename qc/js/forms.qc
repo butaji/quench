@@ -130,7 +130,7 @@
 (closed (key-known (v val))
   (if (str? v) (let (k (js-key v)) (if (int? k) (constant (reg) k) (- 0 (int v))))
     (let (k (key-of v)) (if (int? k) (constant (reg) k) (- 0 (int (named (js-text v 0))))))))
-(def (plain-field?) (and (case (g TOK) ('<name>' '<string>') 1 0) (comes-next? ':') (not (digit-text? (token))) (not (name-is? (token) "__proto__"))))
+(def (plain-field?) (and (case (g TOK) ('<name>' '<string>') 1 0) (comes-next? ':') (not (js-private-name? (token))) (not (digit-text? (token))) (not (name-is? (token) "__proto__"))))
 ;; `async`, `get`, `set` and `*` in front of a name.
 (def (letter-ahead) (let (p (g POS) line (g LINE) c (blank)) (do (s POS p) (s LINE line) c)))
 (def (import-seen) (js-variable (name-of "import")))

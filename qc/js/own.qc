@@ -1,6 +1,7 @@
 ;; WHAT ONLY THE LIBRARY'S OWN TEXTS CALL (js/library.qc), as `#name`: what JavaScript has no words for. And how those texts are read.
 (use "js/library.qc")
 (use "js/json.qc")
+(use "js/locales.qc")
 (use "js/typed.qc")
 (closed (js-callable (f val) (self val) (x val)) val (if (function-object? x) x (thrown (type-error-of x " is not a function"))))
 (def (type-error-of (x val) text) val (js-error-object (loadv ROOTS R-TYPE-ERROR-PROTO) (str-join (if (js-object? x) (str-text "object") (js-text x 0)) (str-text text))))
@@ -50,6 +51,23 @@
 (closed (js-finds (f val) (self val) (t val) (k val)) val (let (k (js-exact-key k)) (if (int? k) (integer-get t k) (slot-get (field-slot t k)))))
 (closed (js-keeps (f val) (l val)) val (let (t (lua-pick l 1) k (js-exact-key (lua-pick l 2)) v (lua-pick l 3)) (do (raw-put t k v (if (int? k) 0 (field-slot t k))) (val 0))))
 (def (js-single (f val) (self val) (x val)) val (num-val (num (f32 (f32 (int (as-float (js-number x))) 1) 0))))
+;; What qx makes of the locales: where the next one is 4, how long its name is 1, the name and its text.
+(def LOCALES-SIZE 393216)
+(room LOCALES LOCALES-SIZE locales-start)
+(def (locales-start to)
+  (let (end (behind-term (JS-LOCALES)))
+    (rec go (g (+ (JS-LOCALES) 8) o to)
+      (if (< g end)
+        (let (name (term-place (load8 g 8)) n (load8 name 0) text (term-place (load8 g 16)) m (load8 text 0))
+          (do (if (> (- (+ o 5 n m) to) (- LOCALES-SIZE 8)) (sys 231 1)) (store4 o 0 (+ 5 n m)) (store1 o 4 n) (copy (+ o 5) (+ name 8) n) (copy (+ o 5 n) (+ text 8) m) (go (behind-term g) (+ o 5 n m))))))))
+;; How the first locale writes whose name is, or begins with, the first N letters of NAME.
+(closed (js-locale (f val) (self val) (name val) (n val)) val
+  (let (n (int-of n))
+    (rec go (o LOCALES)
+      (let (size (load4 o 0) m (load1 o 4))
+        (if (= size 0) (val 0)
+          (and (>= m n) (bytes-alike? (+ o 5) (+ (int name) BYTES) n) (or (= m n) (= (load1 (+ o 5 n) 0) '-'))) (utf8-text (+ o 5 m) (- size 5 m))
+          (go (+ o size)))))))
 (room FIRST-ASKED 8)
 ;; Milliseconds: 0 since 1970, 1 since it was first asked, on a clock that is never set. And days and dates, reckoned as for Lua (lua/system.qc).
 (closed (js-clock (f val) (self val) (kind val)) val
@@ -129,7 +147,7 @@
 (rare (js-library-later (key val)) (do (name-said key) (name-asked key) (library-said) (code-away)))   ; what read them would stay beside the run
 ;; What qx makes of the texts: how long it all is 2, the bit of its name 2, how long are the words in front of it 1 and its name 1, which text makes what it goes
 ;; into 2 (its number + 1, 0, or one of the two above), then those three. The words that begin an object of the library stand at the first text of that object.
-(def OWN-TEXTS-SIZE 65536)
+(def OWN-TEXTS-SIZE 131072)
 (room OWN-TEXTS OWN-TEXTS-SIZE own-texts-start)
 (def (in-words to t) (do (copy to (+ t 8) (load8 t 0)) (+ to (load8 t 0))))
 (def (bytes-alike? p q n) (rec go (k 0) (or (= k n) (and (= (load1 (+ p k) 0) (load1 (+ q k) 0)) (go (+ k 1))))))
@@ -151,7 +169,7 @@
 (def (text-read? n) (!= (integer-get (loadv ROOTS R-BINDINGS) (int-word n)) 0))
 (def (said? p n) (and (said-bit? (load2 p 2)) (not (text-read? n)) (let (by (load2 p 6) asked (bit-of-room NAMES-ASKED (few-bits (load2 p 2)))) (if (= by 0) 1 (= by COMES-LATER) asked (>= by BY-OBJECT) (and asked  (both-said? (- by BY-OBJECT) (load2 p 2))) (text-read? (- by 1)))) (is-name? (+ p 8 (load1 p 4)) (load1 p 5))))
 (data (JS-OWN) ("#fn" js-callable) ("#gap" js-gap) ("#full" js-full) ("#at" js-at-place) ("#int" js-whole) ("#array" js-is-array) ("#like" js-like) ("#made" js-made-in) ("#object" js-no-null) ("#keys" js-keys) ("#above" js-above-of) ("#proto" js-below) ("#trim" js-trimmed) ("#single" js-single) ("#lib" js-gets-own) ("#answers" js-answers-for ALL) ("#block" js-block-told) ("#table" js-plain-table) ("#json" js-json) ("#jsontext" js-json-text) ("#find" js-finds) ("#keep" js-keeps ALL) ("#clock" js-clock) ("#days" js-days) ("#date" js-date) ("#plain" js-plain-of) ("#symbol" js-symbol) ("#says" js-symbol-says) ("#format" js-formatted) ("#uri" js-uri-in) ("#unuri" js-uri-out)
-  ("#view" js-view) ("#of" js-view-of) ("#size" js-kind-size) ("#move" js-moved) ("#look" js-looked) ("#put" js-put-in) ("#escape" js-escape) ("#read" js-file-read) ("#last" js-last) ("#parts" js-parts) ("#code" js-module-code) ("#cell" js-cell) ("#from64" js-from-64) ("#asint" js-as-int) ("#asuint" js-as-uint)
+  ("#view" js-view) ("#of" js-view-of) ("#size" js-kind-size) ("#move" js-moved) ("#look" js-looked) ("#put" js-put-in) ("#escape" js-escape) ("#read" js-file-read) ("#locale" js-locale) ("#last" js-last) ("#parts" js-parts) ("#code" js-module-code) ("#cell" js-cell) ("#from64" js-from-64) ("#asint" js-as-int) ("#asuint" js-as-uint)
   ("#proxy" js-proxy-made) ("#asked" proxy-asked-for) ("#get" js-read-for) ("#set" js-written-for)
   ("#wasm" js-wasm-begins) ("#module" js-wasm-module) ("#ports" js-wasm-says) ("#links" js-wasm-links) ("#sections" js-wasm-sections) ("#exception" js-wasm-exception) ("#memory" js-wasm-memory) ("#buffer" js-wasm-buffer) ("#grows" js-wasm-grows) ("#cells" js-wasm-table) ("#global" js-wasm-global) ("#function" js-wasm-function))
 ;; A global that the program gave a value itself keeps it.
@@ -163,7 +181,7 @@
   (let (o (js-own-holder to))
     (rec go (i 0) (let (p (next-place from i)) (if (>= p 0) (do (own-given o (place-key from p) (place-value from p)) (go (+ p 1))))))
     (js-hides-so-far o) to))
-(def MOST-OWN-TEXT 65536)
+(def MOST-OWN-TEXT 131072)
 ;; One text for what the program says of each group: #lib(Array.prototype,{map(f,t){..},..}); How long it is.
 (def (put-bytes to from n) (do (copy to from n) (+ to n)))
 (def (letters-in to w n) (do (store8 to 0 w) (+ to n)))
@@ -191,6 +209,7 @@
   (answered-with "Map" "size") (answered-with "Set" "size") (answered-with "performance" "timeOrigin") (answered-with "Symbol" "description") (answered-with "__proto__" "__proto__")
   (if (program-says? "toStringTag") (answers (js-tag-key))) (answered-with "buffer" "buffer") (if (program-says? "byteLength") (answered-with "byteLength" "byteLength")) (if (program-says? "ArrayBuffer") (answered-with "ArrayBuffer" "byteLength"))
   (answered-with "TypedArray$" "byteLength") (answered-with "TypedArray$" "buffer") (answered-with "TypedArray$" "byteOffset") (answered-with "DataView" "byteLength") (answered-with "DataView" "buffer") (answered-with "DataView" "byteOffset") (answered-with "byteOffset" "byteOffset")
+  (answered-with "Intl" "format") (answered-with "Intl" "compare") (answered-with "Locale" "language") (answered-with "Locale" "script") (answered-with "Locale" "region") (answered-with "Locale" "baseName")
   (answered-with "WebAssembly" "buffer") (answered-with "WebAssembly" "value") (answered-with "WebAssembly" "length") (answered-with "WebAssembly" "JSTag") (answered-with "WebAssembly" "Uint8Array")
   (answered-with "Int8Array" "TypedArray$") (answered-with "Uint8Array" "TypedArray$") (answered-with "Uint8ClampedArray" "TypedArray$") (answered-with "Int16Array" "TypedArray$") (answered-with "Uint16Array" "TypedArray$") (answered-with "Int32Array" "TypedArray$") (answered-with "Uint32Array" "TypedArray$") (answered-with "Float32Array" "TypedArray$") (answered-with "Float64Array" "TypedArray$") (answered-with "BigInt64Array" "TypedArray$") (answered-with "BigUint64Array" "TypedArray$"))
 (def (any-text-said?) (rec go (p OWN-TEXTS n 0) (let (size (load2 p 0)) (if (= size 0) 0 (said? p n) 1 (go (+ p size) (+ n 1))))))

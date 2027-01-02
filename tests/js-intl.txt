@@ -1,0 +1,278 @@
+ar-SA | ؜-١٬٢٣٤٬٥٦٧٫٨٩١ | ٢٦٪؜ | ١٢٬٣٠٠ | ١٫٠٠٥ | ١٬٢٣٤
+؜-‏١٬٢٣٤٫٥٠ € | ‏٢ JP¥
+؜-‏١٬٢٣٤٫٥٠ EUR | ‏٢ JPY
+؜-١٬٢٣٤٫٥٠ يورو | ٢ ين ياباني
+١ كيلومتر | ٣ أيام | ١١ درجة فهرنهايت
+١ كم | ٣ أيام | ١١°ف
+١ كم | ٣ ي | ١١°ف
+zero,one,two,few,few,many,many,other | other,other,other,other,other,other
+a وb | a وb وc وigloo
+a أو b | a أو b أو c أو igloo
+a وb | a وb وc وigloo
+قبل يوم واحد | خلال أسبوعين | خلال ٠ سنة | قبل ٥٫٥ ساعة
+أمس | خلال أسبوعين | السنة الحالية | قبل ٥٫٥ ساعة
+الثلاثاء، ٧ مايو ٢٠٢٤ في ١:٠٤:٠٥ م التوقيت العالمي المنسق | الثلاثاء، ٧ مايو ٢٠٢٤، ١:٠٤:٠٥ م UTC – ٩:٣٠:٠٠ م UTC | الثلاثاء، ٧ مايو ٢٠٢٤ في ١:٠٤:٠٥ م التوقيت العالمي المنسق – الجمعة، ٣١ يناير ٢٠٢٥ في ١٢:٠٠:٠٠ ص التوقيت العالمي المنسق | الثلاثاء، ٧ مايو ٢٠٢٤ – الجمعة، ٣١ يناير ٢٠٢٥
+٧ مايو ٢٠٢٤ في ١:٠٤:٠٥ م UTC | ٧ مايو ٢٠٢٤، ١:٠٤:٠٥ م UTC – ٩:٣٠:٠٠ م UTC | ٧ مايو ٢٠٢٤ في ١:٠٤:٠٥ م UTC – ٣١ يناير ٢٠٢٥ في ١٢:٠٠:٠٠ ص UTC | ٧ مايو ٢٠٢٤ – ٣١ يناير ٢٠٢٥
+٠٧‏/٠٥‏/٢٠٢٤، ١:٠٤:٠٥ م | ٧‏/٥‏/٢٠٢٤، ١:٠٤:٠٥ م – ٩:٣٠:٠٠ م | ٠٧‏/٠٥‏/٢٠٢٤، ١:٠٤:٠٥ م – ٣١‏/٠١‏/٢٠٢٥، ١٢:٠٠:٠٠ ص | ٧‏/٥‏/٢٠٢٤ – ٣١‏/١‏/٢٠٢٥
+٧‏/٥‏/٢٠٢٤، ١:٠٤ م | ٧‏/٥‏/٢٠٢٤، ١:٠٤–٩:٣٠ م | ٧‏/٥‏/٢٠٢٤، ١:٠٤ م – ٣١‏/١‏/٢٠٢٥، ١٢:٠٠ ص | ٧‏/٥‏/٢٠٢٤ – ٣١‏/١‏/٢٠٢٥
+٧‏/٥‏/٢٠٢٤، ١:٠٤:٠٥ م | ٧ مايو | ١٣:٠٤ | ٥٫٢٥
+zh-TW | -1,234,567.891 | 26% | 12,300 | 1.005 | 1,234
+-€1,234.50 | ¥2
+-EUR 1,234.50 | JPY 2
+-1,234.50 歐元 | 2 日圓
+1 公里 | 3 天 | 華氏 11 度
+1 公里 | 3 天 | 11°F
+1公里 | 3 天 | 11°F
+other,other,other,other,other,other,other,other | other,other,other,other,other,other
+a和b | a、b、c和igloo
+a或b | a、b、c或igloo
+a b | abcigloo
+1 天前 | 2 週後 | 0 年後 | 5.5 小時前
+昨天 | 2 週後 | 今年 | 5.5 小時前
+2024年5月7日 星期二 下午1:04:05 [世界標準時間] | 2024年5月7日 星期二 下午1:04:05 [UTC] – 晚上9:30:00 [UTC] | 2024年5月7日 星期二 下午1:04:05 [世界標準時間] – 2025年1月31日 星期五 凌晨12:00:00 [世界標準時間] | 2024/5/7星期二至2025/1/31星期五
+2024年5月7日 下午1:04:05 [UTC] | 2024/5/7 下午1:04:05 [UTC] – 晚上9:30:00 [UTC] | 2024/5/7 下午1:04:05 [UTC] – 2025/1/31 凌晨12:00:00 [UTC] | 2024/5/7至2025/1/31
+2024年5月7日 下午1:04:05 | 2024/5/7 下午1:04:05 – 晚上9:30:00 | 2024/5/7 下午1:04:05 – 2025/1/31 凌晨12:00:00 | 2024/5/7至2025/1/31
+2024/5/7 下午1:04 | 2024/5/7 下午1:04–9:30 | 2024/5/7 下午1:04 – 2025/1/31 凌晨12:00 | 2024/5/7至2025/1/31
+2024/5/7 下午1:04:05 | 5月7日 | 13:04 | 5.25
+en-US | -1,234,567.891 | 26% | 12,300 | 1.005 | 1,234
+-€1,234.50 | ¥2
+-EUR 1,234.50 | JPY 2
+-1,234.50 euros | 2 Japanese yen
+1 kilometer | 3 days | 11 degrees Fahrenheit
+1 km | 3 days | 11°F
+1km | 3d | 11°
+other,one,other,other,other,other,other,other | one,two,few,other,other,two
+a and b | a, b, c, igloo
+a or b | a, b, c, or igloo
+a, b | a b c igloo
+1 day ago | in 2 weeks | in 0 years | 5.5 hours ago
+yesterday | in 2 weeks | this year | 5.5 hours ago
+Tuesday, May 7, 2024 at 1:04:05 PM Coordinated Universal Time | Tuesday, May 7, 2024, 1:04:05 PM UTC – 9:30:00 PM UTC | Tuesday, May 7, 2024 at 1:04:05 PM Coordinated Universal Time – Friday, January 31, 2025 at 12:00:00 AM Coordinated Universal Time | Tuesday, May 7, 2024 – Friday, January 31, 2025
+May 7, 2024 at 1:04:05 PM UTC | May 7, 2024, 1:04:05 PM UTC – 9:30:00 PM UTC | May 7, 2024 at 1:04:05 PM UTC – January 31, 2025 at 12:00:00 AM UTC | May 7, 2024 – January 31, 2025
+May 7, 2024, 1:04:05 PM | May 7, 2024, 1:04:05 PM – 9:30:00 PM | May 7, 2024, 1:04:05 PM – Jan 31, 2025, 12:00:00 AM | May 7, 2024 – Jan 31, 2025
+5/7/24, 1:04 PM | 5/7/24, 1:04 – 9:30 PM | 5/7/24, 1:04 PM – 1/31/25, 12:00 AM | 5/7/24 – 1/31/25
+5/7/2024, 1:04:05 PM | May 7 | 13:04 | 5.25
+en-GB | -1,234,567.891 | 26% | 12,300 | 1.005 | 1,234
+-€1,234.50 | JP¥2
+-EUR 1,234.50 | JPY 2
+-1,234.50 euros | 2 Japanese yen
+1 kilometre | 3 days | 11 degrees Fahrenheit
+1 km | 3 days | 11°F
+1km | 3d | 11°F
+other,one,other,other,other,other,other,other | one,two,few,other,other,two
+a and b | a, b, c, igloo
+a or b | a, b, c or igloo
+a, b | a b c igloo
+1 day ago | in 2 weeks | in 0 years | 5.5 hours ago
+yesterday | in 2 weeks | this year | 5.5 hours ago
+Tuesday, 7 May 2024 at 13:04:05 Coordinated Universal Time | Tuesday, 7 May 2024, 13:04:05 UTC – 21:30:00 UTC | Tuesday, 7 May 2024 at 13:04:05 Coordinated Universal Time – Friday, 31 January 2025 at 00:00:00 Coordinated Universal Time | Tuesday 7 May 2024 – Friday 31 January 2025
+7 May 2024 at 13:04:05 UTC | 7 May 2024, 13:04:05 UTC – 21:30:00 UTC | 7 May 2024 at 13:04:05 UTC – 31 January 2025 at 00:00:00 UTC | 7 May 2024 – 31 January 2025
+7 May 2024, 13:04:05 | 7 May 2024, 13:04:05 – 21:30:00 | 7 May 2024, 13:04:05 – 31 Jan 2025, 00:00:00 | 7 May 2024 – 31 Jan 2025
+07/05/2024, 13:04 | 07/05/2024, 13:04–21:30 | 07/05/2024, 13:04 – 31/01/2025, 00:00 | 07/05/2024 – 31/01/2025
+07/05/2024, 13:04:05 | 7 May | 13:04 | 5.25
+fr-CA | -1 234 567,891 | 26 % | 12 300 | 1,005 | 1 234
+-1 234,50 € | 2 ¥
+-1 234,50 EUR | 2 JPY
+-1 234,50 euros | 2 yens japonais
+1 kilomètre | 3 jours | 11 degrés Fahrenheit
+1 km | 3 j | 11 °F
+1km | 3j | 11°F
+one,one,other,other,other,other,other,one | one,other,other,other,other,other
+a et b | a, b, c, igloo
+a ou b | a, b, c ou igloo
+a et b | a b c igloo
+il y a 1 jour | dans 2 semaines | dans 0 an | il y a 5,5 heures
+hier | dans 2 semaines | cette année | il y a 5,5 heures
+mardi 7 mai 2024 à 13 h 04 min 05 s temps universel coordonné | mardi 7 mai 2024, 13 h 04 min 05 s UTC – 21 h 30 min 00 s UTC | mardi 7 mai 2024 à 13 h 04 min 05 s temps universel coordonné – vendredi 31 janvier 2025 à 00 h 00 min 00 s temps universel coordonné | mardi 7 mai 2024 – vendredi 31 janvier 2025
+7 mai 2024 à 13 h 04 min 05 s UTC | 7 mai 2024, 13 h 04 min 05 s UTC – 21 h 30 min 00 s UTC | 7 mai 2024 à 13 h 04 min 05 s UTC – 31 janvier 2025 à 00 h 00 min 00 s UTC | 7 mai 2024 – 31 janvier 2025
+7 mai 2024, 13 h 04 min 05 s | 7 mai 2024, 13 h 04 min 05 s – 21 h 30 min 00 s | 7 mai 2024, 13 h 04 min 05 s – 31 janv. 2025, 00 h 00 min 00 s | 7 mai 2024 – 31 janv. 2025
+2024-05-07 13 h 04 | 2024-05-07, 13 h 04 – 21 h 30 | 2024-05-07 13 h 04 – 2025-01-31 00 h 00 | 2024-05-07 – 2025-01-31
+2024-05-07 13 h 04 min 05 s | 7 mai | 13 h 04 | 5,25
+de-DE | -1.234.567,891 | 26 % | 12.300 | 1,005 | 1.234
+-1.234,50 € | 2 ¥
+-1.234,50 EUR | 2 JPY
+-1.234,50 Euro | 2 Japanische Yen
+1 Kilometer | 3 Tage | 11 Grad Fahrenheit
+1 km | 3 Tg. | 11 °F
+1 km | 3 T | 11°F
+other,one,other,other,other,other,other,other | other,other,other,other,other,other
+a und b | a, b, c und igloo
+a oder b | a, b, c oder igloo
+a, b | a, b, c und igloo
+vor 1 Tag | in 2 Wochen | in 0 Jahren | vor 5,5 Stunden
+gestern | in 2 Wochen | dieses Jahr | vor 5,5 Stunden
+Dienstag, 7. Mai 2024 um 13:04:05 Koordinierte Weltzeit | Dienstag, 7. Mai 2024, 13:04:05 UTC – 21:30:00 UTC | Dienstag, 7. Mai 2024 um 13:04:05 Koordinierte Weltzeit – Freitag, 31. Januar 2025 um 00:00:00 Koordinierte Weltzeit | Dienstag, 7. Mai 2024 – Freitag, 31. Januar 2025
+7. Mai 2024 um 13:04:05 UTC | 7. Mai 2024, 13:04:05 UTC – 21:30:00 UTC | 7. Mai 2024 um 13:04:05 UTC – 31. Januar 2025 um 00:00:00 UTC | 7. Mai 2024 – 31. Januar 2025
+07.05.2024, 13:04:05 | 7.5.2024, 13:04:05 – 21:30:00 | 07.05.2024, 13:04:05 – 31.01.2025, 00:00:00 | 07.05.2024 – 31.01.2025
+07.05.24, 13:04 | 07.05.24, 13:04–21:30 Uhr | 07.05.24, 13:04 – 31.01.25, 00:00 | 07.05.24 – 31.01.25
+7.5.2024, 13:04:05 | 7. Mai | 13:04 | 5,25
+hi-IN | -12,34,567.891 | 26% | 12,300 | 1.005 | 1,234
+-€1,234.50 | JP¥2
+-EUR 1,234.50 | JPY 2
+-1,234.50 यूरो | 2 जापानी येन
+1 किलोमीटर | 3 दिन | 11 डिग्री फ़ेरनहाइट
+1 कि॰मी॰ | 3 दिन | 11°फ़ेरन
+1 किमी | 3 दि | 11°F
+one,one,other,other,other,other,other,other | one,two,two,few,other,other
+a और b | a, b, c और igloo
+a या b | a, b, c या igloo
+a और b | a, b, c igloo
+1 दिन पहले | 2 सप्ताह में | 0 वर्ष में | 5.5 घंटे पहले
+कल | 2 सप्ताह में | इस वर्ष | 5.5 घंटे पहले
+मंगलवार, 7 मई 2024 को 1:04:05 pm समन्वित वैश्विक समय बजे | मंगलवार, 7 मई 2024, 1:04:05 pm UTC – 9:30:00 pm UTC | मंगलवार, 7 मई 2024 को 1:04:05 pm समन्वित वैश्विक समय बजे – शुक्रवार, 31 जनवरी 2025 को 12:00:00 am समन्वित वैश्विक समय बजे | मंगलवार, 7 मई 2024 – शुक्रवार, 31 जनवरी 2025
+7 मई 2024 को 1:04:05 pm UTC बजे | 7 मई 2024, 1:04:05 pm UTC – 9:30:00 pm UTC | 7 मई 2024 को 1:04:05 pm UTC बजे – 31 जनवरी 2025 को 12:00:00 am UTC बजे | 7 मई 2024 – 31 जनवरी 2025
+7 मई 2024, 1:04:05 pm | 7 मई 2024, 1:04:05 pm – 9:30:00 pm | 7 मई 2024, 1:04:05 pm – 31 जन॰ 2025, 12:00:00 am | 7 मई 2024 – 31 जन॰ 2025
+7/5/24, 1:04 pm | 7/5/24, 1:04–9:30 pm | 7/5/24, 1:04 pm – 31/1/25, 12:00 am | 7/5/24 – 31/1/25
+7/5/2024, 1:04:05 pm | 7 मई | 13:04 | 5.25
+ja-JP | -1,234,567.891 | 26% | 12,300 | 1.005 | 1,234
+-€1,234.50 | ￥2
+-EUR 1,234.50 | JPY 2
+-1,234.50ユーロ | 2円
+1 キロメートル | 3 日 | 華氏 11 度
+1 km | 3 日 | 11°F
+1km | 3d | 11°F
+other,other,other,other,other,other,other,other | other,other,other,other,other,other
+a、b | a、b、c、igloo
+aまたはb | a、b、c、またはigloo
+a b | abcigloo
+1 日前 | 2 週間後 | 0 年後 | 5.5 時間前
+昨日 | 2 週間後 | 今年 | 5.5 時間前
+2024年5月7日火曜日 13時04分05秒 協定世界時 | 2024/5/7火曜日 13:04:05 UTC～21:30:00 UTC | 2024/5/7火曜日 13時04分05秒 協定世界時～2025/1/31金曜日 0時00分00秒 協定世界時 | 2024/05/07(火曜日)～2025/01/31(金曜日)
+2024年5月7日 13:04:05 UTC | 2024/5/7 13:04:05 UTC～21:30:00 UTC | 2024/5/7 13:04:05 UTC～2025/1/31 0:00:00 UTC | 2024/05/07～2025/01/31
+2024/05/07 13:04:05 | 2024/5/7 13:04:05～21:30:00 | 2024/05/07 13:04:05～2025/01/31 0:00:00 | 2024/05/07～2025/01/31
+2024/05/07 13:04 | 2024/05/07 13時04分～21時30分 | 2024/05/07 13:04～2025/01/31 0:00 | 2024/05/07～2025/01/31
+2024/5/7 13:04:05 | 5月7日 | 13:04 | 5.25
+pt-PT | -1 234 567,891 | 26% | 12 300 | 1,005 | 1234
+-1234,50 € | 2 JP¥
+-1234,50 EUR | 2 JPY
+-1234,50 euros | 2 ienes japoneses
+1 quilómetro | 3 dias | 11 graus Fahrenheit
+1 km | 3 dias | 11 °F
+1 km | 3 dias | 11 °F
+other,one,other,other,other,other,other,other | other,other,other,other,other,other
+a e b | a, b, c, igloo
+a ou b | a, b, c ou igloo
+a e b | a, b, c e igloo
+há 1 dia | dentro de 2 semanas | dentro de 0 anos | há 5,5 horas
+ontem | dentro de 2 semanas | este ano | há 5,5 horas
+terça-feira, 7 de maio de 2024 às 13:04:05 Hora Coordenada Universal | terça-feira, 7 de maio de 2024, 13:04:05 UTC – 21:30:00 UTC | terça-feira, 7 de maio de 2024 às 13:04:05 Hora Coordenada Universal – sexta-feira, 31 de janeiro de 2025 às 00:00:00 Hora Coordenada Universal | terça-feira, 7 de maio de 2024 – sexta-feira, 31 de janeiro de 2025
+7 de maio de 2024 às 13:04:05 UTC | 7 de maio de 2024, 13:04:05 UTC – 21:30:00 UTC | 7 de maio de 2024 às 13:04:05 UTC – 31 de janeiro de 2025 às 00:00:00 UTC | 7 de maio de 2024 – 31 de janeiro de 2025
+07/05/2024, 13:04:05 | 07/05/2024, 13:04:05 – 21:30:00 | 07/05/2024, 13:04:05 – 31/01/2025, 00:00:00 | 07/05/2024 – 31/01/2025
+07/05/24, 13:04 | 07/05/24, 13:04 – 21:30 | 07/05/24, 13:04 – 31/01/25, 00:00 | 07/05/24 – 31/01/25
+07/05/2024, 13:04:05 | 7 de maio | 13:04 | 5,25
+ru-RU | -1 234 567,891 | 26 % | 12 300 | 1,005 | 1 234
+-1 234,50 € | 2 ¥
+-1 234,50 EUR | 2 JPY
+-1 234,50 евро | 2 японские иены
+1 километр | 3 дня | 11 градусов Фаренгейта
+1 км | 3 дн. | 11 °F
+1 км | 3 д. | 11°F
+many,one,few,few,many,many,one,other | other,other,other,other,other,other
+a и b | a, b, c, igloo
+a или b | a, b, c или igloo
+a b | a b c igloo
+1 день назад | через 2 недели | через 0 лет | 5,5 часа назад
+вчера | через 2 недели | в этом году | 5,5 часа назад
+вторник, 7 мая 2024 г. в 13:04:05 Всемирное координированное время | вторник, 7 мая 2024 г., 13:04:05 UTC – 21:30:00 UTC | вторник, 7 мая 2024 г. в 13:04:05 Всемирное координированное время – пятница, 31 января 2025 г. в 00:00:00 Всемирное координированное время | вт, 7 мая 2024 г. – пт, 31 января 2025 г.
+7 мая 2024 г. в 13:04:05 UTC | 7 мая 2024 г., 13:04:05 UTC – 21:30:00 UTC | 7 мая 2024 г. в 13:04:05 UTC – 31 января 2025 г. в 00:00:00 UTC | 7 мая 2024 г. – 31 января 2025 г.
+7 мая 2024 г., 13:04:05 | 7 мая 2024 г., 13:04:05 – 21:30:00 | 7 мая 2024 г., 13:04:05 – 31 янв. 2025 г., 00:00:00 | 7 мая 2024 г. – 31 янв. 2025 г.
+07.05.2024, 13:04 | 07.05.2024, 13:04–21:30 | 07.05.2024, 13:04 – 31.01.2025, 00:00 | 07.05.2024–31.01.2025
+07.05.2024, 13:04:05 | 7 мая | 13:04 | 5,25
+es-ES | -1.234.567,891 | 26 % | 12.300 | 1,005 | 1234
+-1234,50 € | 2 JPY
+-1234,50 EUR | 2 JPY
+-1234,50 euros | 2 yenes japoneses
+1 kilómetro | 3 días | 11 grados Fahrenheit
+1 km | 3 d | 11 °F
+1km | 3d | 11°F
+other,one,other,other,other,other,other,other | other,other,other,other,other,other
+a y b | a, b, c e igloo
+a o b | a, b, c o igloo
+a y b | a b c igloo
+hace 1 día | dentro de 2 semanas | dentro de 0 años | hace 5,5 horas
+ayer | dentro de 2 semanas | este año | hace 5,5 horas
+martes, 7 de mayo de 2024, 13:04:05 (tiempo universal coordinado) | martes, 7 de mayo de 2024, 13:04:05 UTC – 21:30:00 UTC | martes, 7 de mayo de 2024, 13:04:05 (tiempo universal coordinado) – viernes, 31 de enero de 2025, 0:00:00 (tiempo universal coordinado) | martes, 7 de mayo de 2024 – viernes, 31 de enero de 2025
+7 de mayo de 2024 a las 13:04:05 UTC | 7 de mayo de 2024, 13:04:05 UTC – 21:30:00 UTC | 7 de mayo de 2024 a las 13:04:05 UTC – 31 de enero de 2025 a las 0:00:00 UTC | 7 de mayo de 2024 – 31 de enero de 2025
+7 may 2024, 13:04:05 | 7 may 2024, 13:04:05 – 21:30:00 | 7 may 2024, 13:04:05 – 31 ene 2025, 0:00:00 | 7 may 2024 – 31 ene 2025
+7/5/24, 13:04 | 7/5/24, 13:04–21:30 | 7/5/24, 13:04 – 31/1/25, 0:00 | 7/5/24 – 31/1/25
+7/5/2024, 13:04:05 | 7 de mayo | 13:04 | 5,25
+sw-KE | -1,234,567.891 | 26% | 12,300 | 1.005 | 1,234
+-€ 1,234.50 | JP¥ 2
+-EUR 1,234.50 | JPY 2
+yuro -1,234.50 | yeni za japani 2
+kilomita 1 | siku 3 | nyuzi za farenheiti 11
+km 1 | siku 3 | 11°F
+km 1 | siku 3 | 11°F
+other,one,other,other,other,other,other,other | other,other,other,other,other,other
+a na b | a, b, c na igloo
+a au b | a, b, c, au igloo
+a na b | a, b, c na igloo
+siku 1 iliyopita | baada ya wiki 2 | baada ya miaka 0 | saa 5.5 zilizopita
+jana | baada ya wiki 2 | mwaka huu | saa 5.5 zilizopita
+Jumanne, 7 Mei 2024 saa 13:04:05 Saa ya Dunia | Jumanne, 7 Mei 2024 13:04:05 UTC – 21:30:00 UTC | Jumanne, 7 Mei 2024 saa 13:04:05 Saa ya Dunia – Ijumaa, 31 Januari 2025 saa 00:00:00 Saa ya Dunia | Jumanne, 7 Mei 2024 – Ijumaa, 31 Januari 2025
+7 Mei 2024 saa 13:04:05 UTC | 7 Mei 2024 13:04:05 UTC – 21:30:00 UTC | 7 Mei 2024 saa 13:04:05 UTC – 31 Januari 2025 saa 00:00:00 UTC | 7 Mei 2024 – 31 Januari 2025
+7 Mei 2024, 13:04:05 | 7 Mei 2024 13:04:05 – 21:30:00 | 7 Mei 2024, 13:04:05 – 31 Jan 2025, 00:00:00 | 7 Mei 2024 – 31 Jan 2025
+07/05/2024, 13:04 | 07/05/2024 13:04 – 21:30 | 07/05/2024, 13:04 – 31/01/2025, 00:00 | 7/5/2024 – 31/1/2025
+7/5/2024, 13:04:05 | 7 Mei | 13:04 | 5.25
+sv-SE | −1 234 567,891 | 26 % | 12 300 | 1,005 | 1 234
+−1 234,50 € | 2 JPY
+−1 234,50 EUR | 2 JPY
+−1 234,50 euro | 2 japanska yen
+1 kilometer | 3 dygn | 11 grader Fahrenheit
+1 km | 3 d | 11 °F
+1km | 3d | 11°F
+other,one,other,other,other,other,other,other | one,one,other,other,other,one
+a och b | a, b, c, igloo
+a eller b | a, b, c eller igloo
+a, b | a b c igloo
+för 1 dag sedan | om 2 veckor | om 0 år | för 5,5 timmar sedan
+i går | om 2 veckor | i år | för 5,5 timmar sedan
+tisdag 7 maj 2024 kl. 13:04:05 koordinerad universell tid | tisdag 7 maj 2024 13:04:05 UTC–21:30:00 UTC | tisdag 7 maj 2024 kl. 13:04:05 koordinerad universell tid–fredag 31 januari 2025 kl. 00:00:00 koordinerad universell tid | tisdag 07 maj 2024–fredag 31 januari 2025
+7 maj 2024 kl. 13:04:05 UTC | 7 maj 2024 13:04:05 UTC–21:30:00 UTC | 7 maj 2024 kl. 13:04:05 UTC–31 januari 2025 kl. 00:00:00 UTC | 7 maj 2024–31 januari 2025
+7 maj 2024 13:04:05 | 7 maj 2024 13:04:05–21:30:00 | 7 maj 2024 13:04:05–31 jan. 2025 00:00:00 | 7 maj 2024–31 jan. 2025
+2024-05-07 13:04 | 2024-05-07 13:04–21:30 | 2024-05-07 13:04–2025-01-31 00:00 | 2024-05-07–2025-01-31
+2024-05-07 13:04:05 | 7 maj | 13:04 | 5,25
+th-TH | -1,234,567.891 | 26% | 12,300 | 1.005 | 1,234
+-€1,234.50 | ¥2
+-EUR 1,234.50 | JPY 2
+-1,234.50 ยูโร | 2 เยนญี่ปุ่น
+1 กิโลเมตร | 3 วัน | 11 องศาฟาเรนไฮต์
+1 กม. | 3 วัน | 11°F
+1กม. | 3วัน | 11°F
+other,other,other,other,other,other,other,other | other,other,other,other,other,other
+aและb | a b c และigloo
+a หรือ b | a, b, c หรือ igloo
+a และ b | a b c igloo
+1 วันที่ผ่านมา | ในอีก 2 สัปดาห์ | ในอีก 0 ปี | 5.5 ชั่วโมงที่ผ่านมา
+เมื่อวาน | ในอีก 2 สัปดาห์ | ปีนี้ | 5.5 ชั่วโมงที่ผ่านมา
+วันอังคารที่ 7 พฤษภาคม พ.ศ. 2567 เวลา 13 นาฬิกา 04 นาที 05 วินาที เวลาสากลเชิงพิกัด | วันอังคารที่ 7 พฤษภาคม พ.ศ. 2567 13 นาฬิกา 04 นาที 05 วินาที UTC - 21 นาฬิกา 30 นาที 00 วินาที UTC | วันอังคารที่ 7 พฤษภาคม พ.ศ. 2567 เวลา 13 นาฬิกา 04 นาที 05 วินาที เวลาสากลเชิงพิกัด - วันศุกร์ที่ 31 มกราคม พ.ศ. 2568 เวลา 0 นาฬิกา 00 นาที 00 วินาที เวลาสากลเชิงพิกัด | วันอังคาร 7 พฤษภาคม พ.ศ. 2567 – วันศุกร์ 31 มกราคม 2568
+7 พฤษภาคม 2567 เวลา 13 นาฬิกา 04 นาที 05 วินาที UTC | 7 พฤษภาคม 2567 13 นาฬิกา 04 นาที 05 วินาที UTC - 21 นาฬิกา 30 นาที 00 วินาที UTC | 7 พฤษภาคม 2567 เวลา 13 นาฬิกา 04 นาที 05 วินาที UTC - 31 มกราคม 2568 เวลา 0 นาฬิกา 00 นาที 00 วินาที UTC | 7 พฤษภาคม 2567 – 31 มกราคม 2568
+7 พ.ค. 2567 13:04:05 | 7 พ.ค. 2567 13:04:05 - 21:30:00 | 7 พ.ค. 2567 13:04:05 - 31 ม.ค. 2568 00:00:00 | 7 พ.ค. 2567 – 31 ม.ค. 2568
+7/5/67 13:04 | 7/5/67 13:04–21:30 | 7/5/67 13:04 - 31/1/68 00:00 | 7/5/67 – 31/1/68
+7/5/2567 13:04:05 | 7 พฤษภาคม | 13:04 | 5.25
+tr-TR | -1.234.567,891 | %26 | 12.300 | 1,005 | 1.234
+-€1.234,50 | ¥2
+-EUR 1.234,50 | JPY 2
+-€1.234,50 Euro | ¥2 Japon yeni
+1 kilometre | 3 gün | 11 fahrenhayt derece
+1 km | 3 gün | 11°F
+1 km | 3g | 11 °F
+other,one,other,other,other,other,other,other | other,other,other,other,other,other
+a ve b | a, b, c, igloo
+a veya b | a, b, c veya igloo
+a b | a b c igloo
+1 gün önce | 2 hafta sonra | 0 yıl sonra | 5,5 saat önce
+dün | 2 hafta sonra | bu yıl | 5,5 saat önce
+7 Mayıs 2024 Salı 13:04:05 Eş Güdümlü Evrensel Zaman | 7 Mayıs 2024 Salı 13:04:05 UTC – 21:30:00 UTC | 7 Mayıs 2024 Salı 13:04:05 Eş Güdümlü Evrensel Zaman – 31 Ocak 2025 Cuma 00:00:00 Eş Güdümlü Evrensel Zaman | 7 Mayıs 2024 Salı – 31 Ocak 2025 Cuma
+7 Mayıs 2024 13:04:05 UTC | 7 Mayıs 2024 13:04:05 UTC – 21:30:00 UTC | 7 Mayıs 2024 13:04:05 UTC – 31 Ocak 2025 00:00:00 UTC | 7 Mayıs 2024 – 31 Ocak 2025
+7 May 2024 13:04:05 | 7 May 2024 13:04:05 – 21:30:00 | 7 May 2024 13:04:05 – 31 Oca 2025 00:00:00 | 7 May 2024 – 31 Oca 2025
+7.05.2024 13:04 | 7.05.2024 13:04–21:30 | 7.05.2024 13:04 – 31.01.2025 00:00 | 07.05.2024 – 31.01.2025
+07.05.2024 13:04:05 | 7 Mayıs | 13:04 | 5,25
+[{"type":"minusSign","value":"-"},{"type":"integer","value":"1"},{"type":"group","value":"."},{"type":"integer","value":"234"},{"type":"decimal","value":","},{"type":"fraction","value":"50"},{"type":"literal","value":" "},{"type":"currency","value":"€"}]
+[{"type":"month","value":"May"},{"type":"literal","value":" "},{"type":"day","value":"7"},{"type":"literal","value":", "},{"type":"year","value":"2024"},{"type":"literal","value":" at "},{"type":"hour","value":"1"},{"type":"literal","value":":"},{"type":"minute","value":"04"},{"type":"literal","value":" "},{"type":"dayPeriod","value":"PM"}]
+en-US | UTC | fr | Hant | 3,10,2
+a,b,C
+RangeError
+TypeError
+RangeError
+TypeError
