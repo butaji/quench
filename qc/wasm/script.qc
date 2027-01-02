@@ -21,19 +21,24 @@
 (rare (wasm-mistake text) val (wasm-fails (loadv ROOTS R-TYPE-ERROR-PROTO) (str-text text)))
 ;; VALUES. What JavaScript gives is made a plain value first: that may run anything. Then the word of it is taken, which makes nothing.
 (def (js-for-wasm (v val) t) val
-  (case t (I32 F32 F64) (js-number v) (I64 V128) (wasm-mistake "no such value yet") (if (and (= v JS-NULL) (not (has-default? t))) (wasm-mistake "null where none may be") v)))
+  (case t (I32 F32 F64) (js-number v) I64 (js-to-big v) V128 (wasm-mistake "JavaScript has no such value") (if (and (= v JS-NULL) (not (has-default? t))) (wasm-mistake "null where none may be") v)))
 (def (word-for-wasm (v val) t)
-  (case t I32 (wrap (js-bits-in v)) F32 (f32 (int (as-float v)) 1) F64 (int (as-float v))
+  (case t I32 (wrap (js-bits-in v)) I64 (big-low (if (= v 0) (js-to-big v) v)) F32 (f32 (int (as-float v)) 1) F64 (int (as-float v))
     (if (= v JS-NULL) 0 (not (under-function? t)) (int (if (= v 0) (js-end-mark) v))
       (and (function-object? v) (= (number-of v) js-into-wasm)) (int-of (loadv v 24)) (int (wasm-mistake "not a function of WebAssembly")))))
 (def (under-function? t) (let (h (ref-heap t)) (or (= h H-FUNC) (= h H-NOFUNC) (and (>= h 0) (= (type-kind (type-at h)) K-FUNC)))))
 (def (from-wasm (w val) t) val
-  (case t I32 (int-val (sx (int w) 32)) F32 (number-seen-there (num (f32 (int w) 0))) F64 (number-seen-there (num (int w))) (I64 V128) (wasm-mistake "no such value yet")
+  (case t I32 (int-val (sx (int w) 32)) F32 (number-seen-there (num (f32 (int w) 0))) F64 (number-seen-there (num (int w))) I64 (big-of (int w)) V128 (wasm-mistake "JavaScript has no such value")
     (if (= w 0) JS-NULL (under-function? t) (wasm-function (int w)) (= w (js-end-mark)) (val 0) w)))
 ;; The one function that stands for number N.
 (apart (wasm-function n) val
   (let (all (wasm-root W-FUNCTIONS) k (int-word n) f (raw-get all k))
     (if (!= f 0) f (let (c (make-closure (listing js-into-wasm) 1 2)) (do (store8 c 16 0) (store8 c 24 k) (raw-set all k c) c)))))
+;; The N words that were passed, of the types of T from the K-th on, as values in a list from AT on. Making one can move what the others lead to.
+(def (words-taken at n t k) val
+  (let (l (do (store8 CROSSING 0 (int t)) (store8 CROSSING 8 k) (store8 CROSSING 16 n) (fixed-list (+ at n))))
+    (rec go (i 0) (if (< i n) (do (list-put l (+ at i) (from-wasm (loadv (nth WORDS-PASSED i) 0) (type-value t (+ k i)))) (go (+ i 1)))))
+    (store8 CROSSING 16 0) l))
 ;; INTO WEBASSEMBLY. L: `this` and what the function gets.
 (room WORDS-GIVEN 8192) (room COUNT-GIVEN 8) (room ALL-WELL 8)
 ;; Said last by what ran to its end; who asks takes it back, as another may run around it.
@@ -46,7 +51,7 @@
     (rec go (i 0) (if (< i k) (do (store8 (nth WORDS-GIVEN i) 0 (word-for-wasm (let (v (lua-pick l (+ i 1)) t (type-value t i)) (if (and (= v 0) (= t I32)) (int-word 0) v)) (type-value t i))) (go (+ i 1)))))
     (let (w (do (store8 COUNT-GIVEN 0 k) (ran-in-wasm wasm-runs (int-word n))))
       (if (= m 0) (val 0) (= m 1) (from-wasm w (type-value t k))
-        (let (got (fixed-list m) a (do (rec go (i 0) (if (< i m) (do (list-put got i (from-wasm (if i (loadv (nth WORDS-PASSED (- i 1)) 0) w) (type-value t (+ k i)))) (go (+ i 1))))) (js-empty)))
+        (let (got (do (rec up (i (- m 1)) (if i (do (store8 (nth WORDS-PASSED i) 0 (word-passed (- i 1))) (up (- i 1))) (store8 WORDS-PASSED 0 (int w)))) (words-taken 0 m t k)) a (js-empty))
           (rec go (i 0) (if (< i m) (do (js-push-any a (list-at got i)) (go (+ i 1))) a)))))))
 ;; RUNS does that for X. What is thrown on the way comes by here, and the frames of who will never go on are given back.
 (def (ran-in-wasm runs (x val)) val
@@ -59,9 +64,7 @@
     (val (throw v))))
 ;; OUT OF IT: the record R says who is called, and what comes back goes on as the words of its type.
 (closed (js-from-wasm r)
-  (let (r (pointer r) t (type-at (load8 r 8)) k (type-takes t) m (type-gives t) l (fixed-list (+ k 1)))
-    (list-put l 0 (val 0))
-    (rec go (i 0) (if (< i k) (do (list-put l (+ i 1) (from-wasm (loadv (nth WORDS-PASSED i) 0) (type-value t i))) (go (+ i 1)))))
+  (let (r (pointer r) t (type-at (load8 r 8)) k (type-takes t) m (type-gives t) l (words-taken 1 k t 0))
     (let (v (if (load8 EVER-THROWS 0) (host-tried (loadv r 0) l) (lua-first (lua-call-list (loadv r 0) l))))
       (if (or (= m 0) (load8 WASM-THROWN 0)) 0
         (= m 1) (word-for-wasm (js-for-wasm v (type-value t k)) (type-value t k))
@@ -189,7 +192,7 @@
 (def (table-got-at t (i val)) val (if (and (int? i) (u< (int-of i) (table-count t))) (loadv (entry-at (int-of i) t) 0) (val 0)))
 (apart (js-wasm-global (f val) (self val) (what val) (x val) (v val) (changes val)) val
   (let (k (int-of what))
-    (if (= k 0) (let (t (int-of x) v (js-for-wasm v t) g (global-new t (lua-truth changes))) (do (store8 g 0 (word-for-wasm v t)) (int-word (int g))))
+    (if (= k 0) (let (t (int-of x) v (js-for-wasm (if (and (= v 0) (= t I64)) (big-of 0) v) t) g (global-new t (lua-truth changes))) (do (store8 g 0 (word-for-wasm v t)) (int-word (int g))))
       (let (g (pointer (int-of x)) t (load4 g 16))
         (if (= k 1) (from-wasm (loadv g 0) t) (= k 2) (let (v (js-for-wasm v t)) (do (store8 g 0 (word-for-wasm v t)) v)) (int-word (load4 g 20)))))))
 (apart (js-wasm-function (f val) (self val) (n val)) val (wasm-function (int-of n)))

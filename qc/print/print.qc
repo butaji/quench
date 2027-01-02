@@ -2019,7 +2019,7 @@
     (let (b (placed (fn n) source limit)) (store8 OWN-AT 0 mark) (block-cost 5 n b) b)))
 ;; WHOLE NUMBERS THAT ARE ONLY THE BITS OF FLOATS live in a float register: all that writes one loads or moves a float, and all that reads it wants one.
 (def WRITTEN 1) (def AS-FLOAT 2) (def NOT-FLOAT 4)
-(def (float-read-op op) (or (u< (- op 40) 8) (u< (- op 49) 2)))
+(def (float-read-op op) (or (u< (- op 40) 8) (u< (- op 49) 2) (packed? op)))
 (def (used-as r how) (let (at (reg-at r)) (store1 at 24 (| (load1 at 24) how))))
 (def (float-kept r) (if (= (its-kind r) NUM) AS-FLOAT NOT-FLOAT))
 (def (float-read r row)

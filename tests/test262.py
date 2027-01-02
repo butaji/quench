@@ -22,7 +22,9 @@ strictness, hoisting and source directive handling, so these counts diagnose
 migration gaps only. With --native --modules, modules use their original host
 paths and harness includes are loaded with --preload. Script variants also use
 --preload in that mode. Raw and parse-negative scripts omit the harness. Native
-parse negatives use aot without running guest code. Native async scripts require
+script parse negatives use aot without running guest code. Module parse
+negatives remain unsupported until the CLI can parse a module without evaluating
+its dependencies. Native async scripts require
 a clean exit and one completion from the pinned doneprintHandle.js, with its
 output distinguished from ordinary print calls.
 """
@@ -153,11 +155,6 @@ def verdict(run, negative, asynchronous, filename="case.js", module=False, nativ
         if completed:
             return "fail", f"expected {phase} {error}"
     elif negative:
-        # Parse-only module checks use the module parser through aot. Since aot
-        # never evaluates source, this diagnostic cannot be forged by a throw.
-        if (native and module and negative["phase"] == "parse" and run.returncode == 1
-                and re.match(rb"js: SyntaxError: .+", run.stderr)):
-            return "pass", ""
         if (filename == "case.js" and run.returncode == 1 and b"too many " not in run.stderr
                 and re.match(rb"js: case\.js:\d+: .+ near ", run.stderr)):
             return "pass", ""
@@ -210,6 +207,8 @@ def check(path, suite, command, timeout, modules=False, typed=False, agents=Fals
             typed = agents = False
         reason = unsupported(flags, negative, modules, typed, agents)
         parse_only = native and negative and negative["phase"] == "parse"
+        if native and modules and "module" in flags and parse_only:
+            reason = reason or "module parse-only mode unavailable"
         if native and not reason and not parse_only:
             if "async" in flags and "raw" in flags:
                 reason = "raw async host"
@@ -238,8 +237,7 @@ def check(path, suite, command, timeout, modules=False, typed=False, agents=Fals
                 command = [*command, "--module"]
             # A runtime throw can imitate the native syntax diagnostic exactly.
             # For parse negatives invoke the same parser without running the script.
-            module_flag = ["--module"] if module else []
-            invocation = ([command[0], *module_flag, "aot", filename, "probe"]
+            invocation = ([command[0], "aot", filename, "probe"]
                           if parse_only else [*command, filename])
             for mode in modes(flags):
                 directive = b'"use strict";\n' if mode == "strict" else b""

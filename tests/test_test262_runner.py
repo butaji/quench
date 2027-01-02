@@ -23,29 +23,32 @@ class NativeModuleRunnerTests(unittest.TestCase):
             meta = {"includes": ["included.js"], "negative": {"phase": "parse", "type": "SyntaxError"}}
             self.assertEqual(runner.prelude(harness, meta), b"")
 
-    def test_module_parse_negative_uses_module_aot_without_preload(self):
+    def test_module_parse_negative_with_dependency_is_unsupported(self):
         with tempfile.TemporaryDirectory() as directory:
             suite = Path(directory)
             test_root = suite / "test"
             test_root.mkdir()
             case = test_root / "parse.js"
-            case.write_text("/*---\nnegative: {phase: parse, type: SyntaxError}\nflags: [module]\nincludes: [assert.js]\n---*/\nthrow new SyntaxError('runtime');\n")
-            captured = {}
-
-            def fake_run(invocation, **kwargs):
-                captured["invocation"] = invocation
-                captured["kwargs"] = kwargs
-                return subprocess.CompletedProcess(invocation, 1, b"", b"js: SyntaxError: eval:1: invalid module\n")
-
-            with patch.object(runner.subprocess, "run", fake_run):
+            case.write_text("/*---\nnegative: {phase: parse, type: SyntaxError}\nflags: [module]\nincludes: [assert.js]\n---*/\nimport './bad-dependency.js';\n")
+            with patch.object(runner.subprocess, "run") as run:
                 result = runner.check(case, suite, ["quench"], 2, modules=True, native=True)
-            self.assertEqual(result, [("module", "pass", "")])
-            self.assertIn("--module", captured["invocation"])
-            self.assertIn("aot", captured["invocation"])
-            self.assertNotIn("--preload", captured["invocation"])
+            self.assertEqual(result, [("module", "unsupported", "module parse-only mode unavailable")])
+            run.assert_not_called()
 
-    def test_parse_negative_does_not_accept_runtime_throw_shape(self):
-        run = subprocess.CompletedProcess(["quench"], 1, b"", b"js: Test262Error: thrown by runtime\n")
+    def test_dependency_syntax_error_diagnostic_does_not_pass_as_root_parse(self):
+        run = subprocess.CompletedProcess(
+            ["quench"], 1, b"", b"js: SyntaxError: eval:3: '}' expected near <eof>\n"
+        )
+        self.assertEqual(
+            runner.verdict(run, {"phase": "parse", "type": "SyntaxError"}, False,
+                           filename="parse.js", module=True, native=True)[0],
+            "fail",
+        )
+
+    def test_main_runtime_syntax_error_does_not_pass_as_parse_error(self):
+        run = subprocess.CompletedProcess(
+            ["quench"], 1, b"", b"js: SyntaxError: eval:1: unexpected symbol near 'v'\n"
+        )
         self.assertEqual(
             runner.verdict(run, {"phase": "parse", "type": "SyntaxError"}, False,
                            filename="parse.js", module=True, native=True)[0],
