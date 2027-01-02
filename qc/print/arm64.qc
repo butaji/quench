@@ -1357,8 +1357,9 @@
     (emit-fixed old)
     1))
 ;; NEON 4x64-bit lanes (paired 128-bit vectors: d and d+16). 0..1 are scratch (v0..v1, v16..v17);
-;; 2..13 are allocatable (v2..v13, v18..v29); 14 is private temporary (v14, v30); 15 and 31 hold broadcasts.
-(def WIDE-FREE 0x3ffc)
+;; 2..13 are allocatable (v2..v13, v18..v29); 14 is private temporary (v14, v30) except in narrow lane mode
+;; (which does not spill and never calls wide-store-some); 15 and 31 hold broadcasts.
+(def (wide-free) (if (load8 LANE-NARROW 0) 0x7ffc 0x3ffc))
 ;; Both halves read one broadcast register. ins keeps the low five bits, so
 ;; BROADCAST alone also leaves the second source field clear for unary operations.
 (def BROADCAST 32)
@@ -1446,9 +1447,9 @@
 (def (wide-with d mask) (neon-pair 0x4ea01c00 d d mask))
 (def (wide-any mask on l)
   (do (arm-target (| (if on 0xb5000000 0xb4000000) 16) TO-LABEL l)
-      (arm 0x9e6601d0)
+      (arm 0x9e660010)
       ;; ADDHN packs two pair sums. For masks 0 or -1, only 0 + 0 has a zero high half.
-      (ins 0x0ea04000 14 mask (+ mask 16))))
+      (ins 0x0ea04000 0 mask (+ mask 16))))
 (def (wide-count n l) (if l (do (arm-target 0x5400000b TO-LABEL l) (arm 0xf1000631)) (load-word 17 n)))
 (def (wide-back) (do (arm 0xd65f03c0) (arm 0x4e080e7f)))
 ;; Clean the data cache and invalidate instructions for the newly written pages.

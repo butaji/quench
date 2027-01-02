@@ -187,7 +187,7 @@
             last (if header k d) r (rec each (r (if header 1 (max 1 d)))
                 (if (> r last) -1
                   (or (!= (load4 (life r) 0) i) (= (wide-of r) 0) (>= (wide-of r) IN-TABLE)) (each (+ r 1))
-                  (let (w (rec free (w 0) (if (= w 16) 0 (and (& (>> WIDE-FREE w) 1) (<= (load4 (+ LANE-OWNERS (* 4 w)) 0) i)) w (free (+ w 1)))))
+                  (let (w (rec free (w 0) (if (= w 16) 0 (and (& (>> (wide-free) w) 1) (<= (load4 (+ LANE-OWNERS (* 4 w)) 0) i)) w (free (+ w 1)))))
                     (if (not w) r
                       (do (store4 (+ LANE-OWNERS (* 4 w)) 0 (load4 (life r) 4)) (store1 (+ (load8 LANE-WIDE 0) r) 0 w) (each (+ r 1))))))))
         (if (< r 0) (go (+ i 1)) r)))))
