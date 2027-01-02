@@ -41,6 +41,8 @@
         (>= p end) (let (at (whole-loops bad free)) (do (rec skip (q p) (if (< q (free-line at)) (do (store1 q 0 1) (skip (+ q 1))))) (store8 FREE-FROM 0 (+ at (<< n 4))) at))
         (go (+ p 1) (if (and (load1 p 0) (or k (not (splits? bad (line-place p))))) (+ k 1) 0))))))
 (rare (holes-left) (store8 FREE-START 0 (free-line (load8 FREE-FROM 0))))
+;; What is laid out by how often it runs fills no hole further back than a page: each would bring that page for a few instructions.
+(def (holes-near) (store8 FREE-START 0 (max (load8 FREE-START 0) (free-line (max (load8 LINE-ORIGIN 0) (- (load8 FREE-FROM 0) PAGE))))))
 (def (other-segment) (let (at (+ (pages (load8 FREE-FROM 0)) PAGE)) (do (store8 FREE-FROM 0 at) (holes-left) at)))
 ;; What a closed program's records say, the free lines of the head and of its table, and where its texts and objects go.
 ;; The second record says what the system may have back (rt/heap.qc): it has a name as well, so that no function shares its place in the file.

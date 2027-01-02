@@ -923,6 +923,17 @@
           (do (if (or (= op O-IF) (= op O-ELSE)) (store4 (new-row (row-place r)) 0 i)
                   (= op O-END) (join-after rows n params i))
               (go (+ i 1))))))))
+;; d = b + k, e = a + d, f = a + b: that e is f + k, so who only seldom wants it needs neither a nor b any more. Where f is moved on at once, it is made of the copy.
+(def (sums-turned rows n)
+  (rec go (i 0)
+    (if (< (+ i 3) n)
+      (let (r (row-at rows i) q (row-at rows (+ i 1)) p (row-at rows (+ i 2)) m (row-at rows (+ i 3)) d (row-d r) e (row-d q) f (row-d p) a (row-a q) b (row-a r) k (row-b r))
+        (do (if (and (= (row-op r) 24) (= (row-op q) 24) (= (row-op p) 24) (= (row-b q) d) (= (row-a p) a) (= (row-b p) b)
+                     (!= d a) (!= d b) (!= d k) (!= e a) (!= e b) (!= e k) (!= f k) (!= f e))
+              (let (g (if (and (= (row-op m) 1) (= (row-a m) f)) (row-d m) f))
+                (do (row! q 24 f a b)
+                    (if (or (= g f) (= g k) (= g e)) (row! p 24 e f k) (do (copy8 p m 1) (row! m 24 e g k))))))
+            (go (+ i 1)))))))
 ;; Only reusable rows need compact scratch places for subsequent walks by mix.
 (closed (finish f share)
   (only-needed f)
@@ -950,6 +961,7 @@
       (store8 f 0 to) (store8 f 8 pool) (store8 f 16 facts) (store4 f 32 (| m (& (load4 f 32) (| CLOSED INWARD GIVEN-AWAY PURE-ALLOC STARTS-FREE OF-OTHER ELDEST)))) (store2 f 36 k)
       (join-loads to m params)
       (pair-fields to m)
+      (sums-turned to m)
       (lives f share))))
 (def (some-row f i is) (and (< i (fn-count f)) (or (call is f i) (some-row f (+ i 1) is))))
 ;; Entry-only code runs with the form QX chose. Its number never goes to mix.

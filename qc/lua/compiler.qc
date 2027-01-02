@@ -420,6 +420,13 @@
 (def (in-part? p from) (u< (- p (load8 HEAP from)) (- (load8 HEAP (if (= from 96) 0 (+ from 8))) (load8 HEAP from))))
 (def (at-hand-now? p) (and (= (& p 7) 0) (or (u< (- p (load8 FRAME-AT 0)) 512) (in-part? p 56) (in-part? p 96) (in-part? p 72) (u< (- p (int (table))) (- (int (take 0)) (int (table)))))))   ; the last: what stays for good, as the texts of the program
 (def (examples-in at) (do (store8 ONE-NUMBER 0 JS) (store8 FRAME-AT 0 at) (store8 EXAMPLES 0 at-hand-now?)))
+;; The registers as the round before left them, of which each is an example if only one row of the loop writes it.
+(room REGISTERS-LEFT (* 8 MOST-REGISTERS))
+(def (written-once? i)
+  (let (head (pointer (load8 OSR-NOW 0)) end (row-at (fn-rows (fn (load8 OSR-OF 0))) (row-place head)))
+    (rec go (r (+ head ROW) n 0)
+      (if (or (>= r end) (> n 1)) (= n 1) (go (+ r (* ROW (row-width r))) (+ n (and (writes (row-op r)) (= (row-d r) i))))))))
+(def (register-left at) (if (written-once? (>> at 3)) (load8 (+ REGISTERS-LEFT at) 0) 0))
 (def (compiled-away) (let (went (load8 PAGES-WENT 0)) (do (compiler-away) (if (and went (not (load8 PAGES-WENT 0))) (turns-away)))))   ; the heap is large, and was collected since the last one
 (apart (compile-live n at)
   (if at (do (copy8 (+ GIVEN-EXAMPLES 8) at 7) (examples-in (int at))))
@@ -497,6 +504,7 @@
         (held-now ext (+ p 2))))))
 (room OSR-FN 8)
 (apart (compile-osr f loop-row ext)
+  (copy8 REGISTERS-LEFT ext (fn-registers f))
   (rows-parted) (open-rows)
   (clear-bytes OSR-NOW OSR-SIZE)
   (sited-rows f loop-row ext)
@@ -513,8 +521,8 @@
     (clear-givens)
     (store8 RUNS-BOUND 0 execute)
     (store8 HEARD 0 live-hear) (store8 LEAVER 0 leave-way) (store8 IN-ROUNDS 0 in-rounds)
-    (let (code (do (store8 WILL-OPEN 0 1) (store8 GIVEN-EXAMPLES 8 (load8 OSR-FRAME 0)) (examples-in (load8 OSR-FRAME 0)) (printed (mix (fn osr-entry) (int f)) 0 m)))
-      (store8 EXAMPLES 0 0)
+    (let (code (do (store8 WILL-OPEN 0 1) (store8 GIVEN-EXAMPLES 8 (load8 OSR-FRAME 0)) (examples-in (load8 OSR-FRAME 0)) (store8 LAST-HELD 0 register-left) (printed (mix (fn osr-entry) (int f)) 0 m)))
+      (store8 EXAMPLES 0 0) (store8 LAST-HELD 0 0)
       (numbered-made 0 0 1)
       (store8 HEARD 0 0) (store8 LEAVER 0 0) (store8 IN-ROUNDS 0 0)
       (store8 kept (+ 16 OSR-SIZE) (do (charge-compilation (number-of-fn f) before) LEFT-BEFORE))   ; how often it may be left

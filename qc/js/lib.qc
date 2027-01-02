@@ -166,6 +166,7 @@
 (def (js-kind-key) val (name-of "\s#kind"))
 (def (is-of-kind root name) (raw-set (loadv ROOTS root) (js-kind-key) (name-of name)))
 (def (js-tag-key) val (name-of "\stoStringTag"))
+(def (somebody-answers?) (load8 ANSWERED-ANY 0))
 (def (tag-answered?) (or (= (load8 ANSWERED-ANY 0) 2) (bit-of-room ANSWERED-NAMES (name-bit (js-tag-key)))))
 (rare (js-kind-name (x val)) val
   (if (= x 0) (str-text "Undefined") (= x JS-NULL) (str-text "Null")

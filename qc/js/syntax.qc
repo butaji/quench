@@ -269,7 +269,7 @@
     (if (< i (g F-LOCALS)) (js-missed x i))
     (if (< i 0) (if (not (or (field-slot (loadv ROOTS R-GLOBALS) x) (field-slot (loadv ROOTS R-BINDINGS) x)))
                   (let (any (raw-get (loadv ROOTS R-OBJECT-PROTO) x))   ; the global object has what any object has
-                    (do (if any (raw-set (loadv ROOTS R-GLOBALS) x any)) (variable x) (if (not any) (seen X-UNBOUND (e-a) (e-b))))) (variable x))
+                    (do (if any (raw-set (loadv ROOTS R-GLOBALS) x any)) (variable x) (if (not any) (do (if (ahead?) (name-asked x)) (seen X-UNBOUND (e-a) (e-b)))))) (variable x))
       (do (if (and (< i (g F-LOCALS)) (name-is? x "arguments")) (remark i WHOLE)) (variable x)))))
 (def (js-brackets) (if (not (or (= (e-kind) X-UNBOUND) (= (e-kind) X-INDEX) (= (e-kind) X-OPTIONAL))) (in-brackets)))
 (def (js-type-seen mark)
@@ -744,13 +744,13 @@
           (let (depth (- (load8 AHEAD-AT 0) deep) word (or (= prev '.') (= prev '?.')))
             (case k
               '<name>'
-                (let (x (token) bit (name-bit x) special (bit-of-room SPECIAL-NAMES bit) pair (case (if special (str-len x) 0) 3 (and (not word) (or (name-is? x "get") (name-is? x "set")) (not (name-ends?))) (6 14 16) (let (k (definition? x)) (do (if (and k (not (load8 OWN-TEXT 0))) (definition-noted k)) 0)) 0) front (if (not special) 0 (name-is? x "async") prev (name-is? x "await") (if (= prev 'for') prev '=') 0))
+                (let (x (token) bit (name-wide x) special (bit-of-room SPECIAL-NAMES (few-bits bit)) pair (case (if special (str-len x) 0) 3 (and (not word) (or (name-is? x "get") (name-is? x "set")) (not (name-ends?))) (6 14 16) (let (k (definition? x)) (do (if (and k (not (load8 OWN-TEXT 0))) (definition-noted k)) 0)) 0) front (if (not special) 0 (name-is? x "async") prev (name-is? x "await") (if (= prev 'for') prev '=') 0))
                   ;; A class says `constructor` too, but only `.constructor` asks the library for its own.
-                  (if (not (and special (not word) (name-is? x "constructor"))) (bit-put-on NAMES-SAID bit))
-                  (if word (bit-put-on NAMES-ASKED bit))
+                  (if (not (and special (not word) (name-is? x "constructor"))) (bit-said bit))
+                  (if (or word (= prev '{') (= prev ',')) (bit-put-on NAMES-ASKED (few-bits bit)))   ; `{max} = Math` asks, too
                   (if (not word) (do (if (not top) (top-mark x)) (if special (name-passed x head))))
                   (next)
-                  (if pair (accessor-noted))
+                  (if (if pair (not (load8 OWN-TEXT 0)) 0) (accessor-noted))   ; for those of the library library-answers has them
                   ;; `async` changes nothing of what stands in front of it, a value follows `await`, and `static {` begins a body.
                   (if (and special (comes? '{') (name-is? x "static")) (js-past-body 0))
                   (go (if (and front (not word) (not (comes? '{'))) front k) names list last))

@@ -194,7 +194,7 @@
   (rec go (i 0 most 2)
     (if (< i (load8 USUAL-COUNT 0))
       (let (n (load2 (+ USUAL (* 2 i)) 0) b (reached-block n))
-        (if (and b (< (load8 b 8) most) (= far (if (& (load8 b 8) 4) 0 (case (load1 (+ SELDOM-SEEN n) 0) (2 4) 1 0))) (!= (load1 (+ HAS-STEPS n) 0) 2)) (store8 b 8 (room-in-file (block-bytes b) (& (load1 b 19) 15))))
+        (if (and b (< (load8 b 8) most) (= far (if (& (load8 b 8) 4) 0 (case (load1 (+ SELDOM-SEEN n) 0) (2 4) 1 0))) (!= (load1 (+ HAS-STEPS n) 0) 2)) (do (holes-near) (store8 b 8 (room-in-file (block-bytes b) (& (load1 b 19) 15)))))
         (go (+ i 1) most))
       (= most 2) (do (both-begin) (go 0 8)))))
 (def (place-code)
