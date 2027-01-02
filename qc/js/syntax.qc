@@ -19,7 +19,8 @@
   (if (int? x) (!= (int-of x) 0)
       (float? x) (u< (- (<< (int (num-of x)) 1) 1) 0xffe0000000000000)   ; neither nought nor NaN: one comparison without the sign
       (= x JS-NULL) 0 (str? x) (!= (str-len x) 0) (and (bigs?) (big? x)) (!= (big-count x) 0) 1))
-(def (js-text (x val) display) val (known-as K-STR (if (str? x) (if (and display (js-symbol-text? x)) (js-symbol-text x) x) (= x 0) (str-text "undefined") (= x JS-NULL) (str-text "null") (float? x) (fraction-text (num-of x) display) (js-object? x) (js-text-asked x display) (big? x) (let (s (big-text x 10)) (if display (str-join s (letter 'n')) s)) (shown x))))
+(def (js-as-text (x val)) val (if (str? x) x (js-text x 0)))     ; to be joined: it needn't be made
+(def (js-text (x val) display) val (known-as K-STR (if (str? x) (if (and display (js-symbol-text? x)) (js-symbol-text x) (flat x)) (= x 0) (str-text "undefined") (= x JS-NULL) (str-text "null") (float? x) (fraction-text (num-of x) display) (js-object? x) (js-text-asked x display) (big? x) (let (s (big-text x 10)) (if display (str-join s (letter 'n')) s)) (shown x))))
 (rare (js-text-asked (x val) display) val (js-text (js-asked x 1) display))
 (rare (fraction-text (n num) display) val
   (if (and display (= (int n) LOWEST)) (str-text "-0")
@@ -174,7 +175,7 @@
   (lua-call-list (lua-first l) (lua-rest l 1)))
 (closed (js-apply (f val) (l val)) val
   (let (args (lua-pick l 2) n (if args (max 0 (js-integer (js-read args (js-length)))) 0)
-        a (list-put (if (> n MOST-VALUES) (fails "too many arguments") (fresh-list (+ n 1))) 0 (lua-pick l 1)))
+        a (list-put (if (> n MOST-VALUES) (fails "too many arguments") (fixed-list (+ n 1))) 0 (lua-pick l 1)))
     (rec go (i 0) (if (< i n) (do (list-put a (+ i 1) (js-read args (int-word i))) (go (+ i 1)))))
     (lua-call-list (lua-first l) a)))
 ;; T: the table that gets them; the list itself stands for a new one.
@@ -505,8 +506,8 @@
 (def (js-plain-any (x val)) val (if (js-object? x) (js-asked x 2) x))
 (def (js-number (x val)) val (js-number-plain (js-plain x)))
 (rare (js-number-else (x val)) val
-  (if (= x TRUE) (int-word 1) (or (= x FALSE) (= x JS-NULL) (and (str? x) (all-white? x))) (int-word 0)
-    (and (str? x) (wide? x)) (let (t (trimmed x 3)) (if (wide? t) (num-val (num F-NAN)) (js-number-plain t)))
+  (if (= x TRUE) (int-word 1) (or (= x FALSE) (= x JS-NULL) (and (str? x) (all-white? (flat x)))) (int-word 0)
+    (and (str? x) (wide-text? x)) (let (t (trimmed (flat x) 3)) (if (wide? t) (num-val (num F-NAN)) (js-number-plain t)))
     (big? x) (js-type-fails "Cannot convert a BigInt value to a number") (num-val (num F-NAN))))
 (def (js-number-plain (x val)) val
   (if (int? x) x (float? x) (num-val (num-of x))

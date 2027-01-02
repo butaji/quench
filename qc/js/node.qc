@@ -30,13 +30,13 @@
     (do (raw-set e (name-of "name") (str-text "NodeModuleNotFound")) (thrown e))))
 (def (js-path-text (l val) i name) val
   (let (x (lua-pick l i))
-    (if (str? x) x
+    (if (str? x) (flat x)
       (thrown (js-error-object (loadv ROOTS R-TYPE-ERROR-PROTO)
         (str-join (str-text "The \"path\"") (str-join (str-text ".") (str-join (str-text name) (str-text " argument must be of type string")))))))))
 ;; Collapse empty and dot components, and resolve parent components without going above an absolute root.
 (closed (js-path-normalized (s val)) val
   (let (n (str-len s) absolute (and (> n 0) (= (str-byte s 0) '/')) trailing (and (> n 0) (= (str-byte s (- n 1)) '/'))
-        parts (fresh-list (+ n 1)))
+        parts (fixed-list (+ n 1)))
     (rec scan (i 0 used 0)
       (if (>= i n)
         (let (out (str-room (+ n 1))) (store4 out 8 0)
@@ -132,7 +132,7 @@
         p (js-path-normalized whole) n (str-len p))
     (if (and (> n 1) (= (str-byte p (- n 1)) '/')) (str-part p 0 (- n 1)) p)))
 (apart (js-path-resolve (f val) (l val)) val
-  (let (n (list-count l) paths (fresh-list n))
+  (let (n (list-count l) paths (fixed-list n))
     (rec read (i 1)
       (if (< i n) (do (list-put paths (- i 1) (js-path-text l i "resolve")) (read (+ i 1)))
         (let (paths (list-counts paths (- n 1)) cwd (js-path-current-dir))
@@ -143,7 +143,7 @@
                     absolute (and (> size 0) (= (str-byte s 0) '/')))
                 (walk (- i 1) tail absolute)))))))))
 (closed (js-path-parts (s val)) val
-  (let (n (str-len s) parts (fresh-list n))
+  (let (n (str-len s) parts (fixed-list n))
     (rec scan (i 0 start 0 used 0)
       (if (>= i n)
         (let (used (if (< start n) (do (list-put parts used (str-part s start (- n start))) (+ used 1)) used))

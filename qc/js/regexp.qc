@@ -775,7 +775,7 @@
         (if (or (& fl RE-INDICES) (& (load4 (+ (int prog) BYTES) 4) RE-NAMES-BIT))
           (js-re-named re str a) a)))))
 (apart (js-re-exec (f val) (re val) (s val)) val
-  (if (and (re-fast? re) (str? s)) (js-re-exec-fast re s)
+  (if (and (re-fast? re) (str? s)) (js-re-exec-fast re (flat s))
     (let (prog (js-re-receiver re) str (js-text s 0) fl (js-prog-flags prog)
           li (if (& fl (| RE-G RE-STICKY)) (max 0 (js-integer (js-re-last-get re))) 0)
           end (re-search-in prog str li))
@@ -788,7 +788,7 @@
 
 (apart (js-re-test (f val) (re val) (s val)) val
   (if (and (re-fast? re) (str? s))
-    (let (prog (loadv re (+ INSIDE 24)) fl (load4 (+ (int prog) BYTES) 8))
+    (let (s (flat s) prog (loadv re (+ INSIDE 24)) fl (load4 (+ (int prog) BYTES) 8))
       (if (not (& fl (| RE-G RE-STICKY)))
         (lua-bool (>= (if (not (wide? s))
                         (let (head (+ (int prog) BYTES) sl (str-len s) sp (+ (int s) BYTES) whole (load4 prog RE-CODE))
@@ -899,7 +899,7 @@
 
 ;; What a function gives in place of a match: it gets the match, its groups, where it stands and the text.
 (closed (js-re-answer (f val) (str val) ng (re val)) val
-  (let (named (and (table? re) (js-re-has-names re)) n (+ ng (if named 5 4)) a (fresh-list n))
+  (let (named (and (table? re) (js-re-has-names re)) n (+ ng (if named 5 4)) a (fixed-list n))
     ;; Each group takes room, so the collector may look at the list in between. Its first place stays empty: nobody is `this`.
     (rec go (k 0) (if (< k n) (do (list-put a k (val 0)) (go (+ k 1)))))
     (rec go (g 0) (if (<= g ng) (do (list-put a (+ g 1) (if (and (>= (re-cs g) 0) (>= (re-ce g) (re-cs g))) (units-part str (re-cs g) (- (re-ce g) (re-cs g))) (val 0))) (go (+ g 1)))))
@@ -960,7 +960,7 @@
   (let (str (js-text self 0) sl (units str)
         str-repl (str? repl)
         is-fn (if str-repl 0 (function-object? repl))
-        rstr (if str-repl repl is-fn (val 0) (js-text repl 0))
+        rstr (if str-repl (flat repl) is-fn (val 0) (js-text repl 0))
         empty (and (not is-fn) (= (units rstr) 0))
         prog (if (table? pat-arg) (js-re-prog pat-arg) (val 0)))
     (if (str? prog)
@@ -1015,8 +1015,8 @@
           (let (cs (re-cs 0))
             (go (if (= end cs) (+ end 1) end) cs)))))))
 (apart (js-str-replace-void (f val) (self val) (pat-arg val) (repl val)) val
-  (if (and (str? self) (str? repl) (re-fast? pat-arg) (not (wide? self)))
-    (let (prog (loadv pat-arg (+ INSIDE 24)) head (+ (int prog) BYTES) fl (load4 head 8) glob (& fl RE-G))
+  (if (and (str? self) (str? repl) (re-fast? pat-arg) (not (wide-text? self)))
+    (let (self (flat self) prog (loadv pat-arg (+ INSIDE 24)) head (+ (int prog) BYTES) fl (load4 head 8) glob (& fl RE-G))
       (if (not glob)
         (let (start (if (& fl RE-STICKY) (js-re-start pat-arg self fl) 0)
               end (re-run-bytes prog head self fl start))

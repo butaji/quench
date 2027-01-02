@@ -45,7 +45,7 @@
       (do (text-more o 1) (go (+ o 1) n)))))
 (def (form-phrase form) (phrase-of (case form NEGATION negated DENIAL denied LOOK-UP item-seen both-sides)))
 (closed (asked-all (l val)) val
-  (let (values (fresh-list MOST-SAMPLES))
+  (let (values (fixed-list MOST-SAMPLES))
     (do (store8 ROOTS R-CHUNK (str-text "=sample"))
       (rec go (i 0)
         (if (< i A-NONE)

@@ -117,7 +117,7 @@
 (rare (fails text) val (complain (str-text text)))
 (rare (says text (a val) more) val (complain (framed text a more)))
 ;; A symbol is a text that begins with a byte that no other text has: it is a key like any other, and two are one if they say the same.
-(def (js-symbol-text? (k val)) (and (= (str-byte k 0) 255) (!= (str-len k) 0) (not (wide? k))))
+(def (js-symbol-text? (k val)) (and (= (str-byte k 0) 255) (!= (str-len k) 0) (not (wide-text? k))))
 (def (big? (v val)) (and JS (= (kind-of v) K-BIG)))
 (def (type-name (v val)) val
   (if (= v 0) (loadv ROOTS R-TYPE-NIL)
@@ -628,7 +628,7 @@
       (< (trunc (floor x)) i))))
 
 ;; TABLES
-(def (key-of (k val)) val (if (float? k) (float-key k) (and JS (if (str? k) (digit-text? k) (not (or (int? k) (boxed? k))))) (js-key k) k))
+(def (key-of (k val)) val (if (float? k) (float-key k) (and JS (if (str? k) (or (digit-text? k) (view? k)) (not (or (int? k) (boxed? k))))) (js-key k) k))
 (rare (float-key (k val)) val (let (w (whole-of k)) (if (!= w 0) w JS (named (js-text k 0)) k)))
 ;; An empty first bucket rules out the string, even when a metatable supplies the answer.
 (def (surely-without? (t val) (k val)) (and (str? k) (not (walked-afar? t)) (not (perhaps-in? (layout-of t) k))))
@@ -673,7 +673,7 @@
     (let (one (facts-say F-STR-METHOD k t)) (if (!= one -1) (val one) (index-other t k)))))
 (rare (index-other (t val) (k val)) val
   (if (and JS (lua-function? t)) (lua-index (js-home t) k)
-    (and JS (str? t) (or (int? k) (= k (js-length)))) (if (not (int? k)) (int-word (units t)) (u< (int-of k) (units t)) (unit-text (unit-at t (int-of k))) (val 0))
+    (and JS (str? t) (or (int? k) (= k (js-length)))) (if (not (int? k)) (int-word (units t)) (u< (int-of k) (units t)) (unit-text (unit-at (flat t) (int-of k))) (val 0))
     (and JS (str? t) (if (str? k) (digit-text? k) (and (float? k) (int? (key-of k))))) (index-other t (if (str? k) (js-key k) (key-of k)))
     (and JS (= (raw-kind t) K-MADE)) (val 0)   ; what WebAssembly made shows nothing of itself
     (let (h (index-of-meta (meta t))) (if h (index-with t k h) (no-index t 0)))))
@@ -724,7 +724,7 @@
             l))))))
 
 ;; TEXT
-(closed (text-of (v val)) val (if (str? v) v (whole? v) (int-text (int-of v)) (float? v) (num-text (num-of v)) (val 0)))
+(closed (text-of (v val)) val (if (str? v) (flat v) (whole? v) (int-text (int-of v)) (float? v) (num-text (num-of v)) (val 0)))
 
 ;; COUNTING LOOPS. First and next return the index or nil. Integer loops stop at the last reachable index before adding.
 (def (loop-ints? (a val) (c val)) (and (whole? a) (whole? c)))

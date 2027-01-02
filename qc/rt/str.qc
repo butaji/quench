@@ -66,10 +66,13 @@
       (let (r (str-join-part a b 0 (str-len b))) (do (store8 JOINS-LEFT 0 (- left 1)) (store8 p 0 (int a)) (store8 p 8 (int b)) (store8 p 16 (int r)) r)))))
 (closed (str-join-raw (a val) (b val)) val (if (load8 JOINS-LEFT 0) (join-again a b) (str-join-part a b 0 (str-len b))))
 (use "rt/units.qc")
+(use "rt/views.qc")
 (def (str-join (a val) (b val)) val
   (if (and JS (either-wide? a b)) (wide-join a b) (= (facts-say F-PART b (val 3)) 1)
     (str-join-part a (told F-PART b (val 0)) (facts-say F-PART b (val 1)) (facts-say F-PART b (val 2)))
     (str-join-raw a b)))
+;; What a program adds up; only that gives a view, and our own code joins texts that are flat.
+(def (str-added (a val) (b val)) val (if (and JS (> (+ (str-len a) (str-len b)) SHORT-JOIN)) (long-join a b) (str-join a b)))
 (def (str-byte (s val) i) (load1 (+ (int s) i) BYTES))
 (def (scrambled h) (let (x (* (^ h (>> h 32)) GOLDEN-MULTIPLIER)) (^ x (>> x 29))))
 (def (hash-word h word) (scrambled (^ h word)))
@@ -78,21 +81,22 @@
 (def (stored-hash (s val)) (load4 s 12))
 (def (str-hash (s val))
   (let (h (stored-hash s))
-    (if h h
+    (if h h (view? s) (let (h (view-hash s)) (do (store4 s 12 h) h))
       (let (n (str-len s)
             h (if (<= n 8) (nonzero-hash (hash-word n (load8 s BYTES)))
-                (let (end (+ (int s) (size-of s)))
+                (let (end (+ (int s) (str-size n)))
                   (rec go (p (+ (int s) BYTES) h n) (if (< p end) (go (+ p 8) (hash-word h (load8 p 0))) (nonzero-hash h))))))
         (do (store4 s 12 h) h)))))
 ;; An object without values as one that never moves, so that a program can name it as a constant: it lies in the program's memory.
 (closed (lasting (v val)) val
-  (if (lasts? v) v
+  (if (lasts? v) v (and (str? v) (view? v)) (lasting (flat v))
     (let (n (size-of v) p (take n)) (do (if (str? v) (str-hash v) 0) (copy p (int v) n) (val p)))))
 ;; Most texts that aren't the same part in their first word.
 (def (str-same (a val) (b val)) (if (= a b) 1 (!= (load8 a BYTES) (load8 b BYTES)) 0 (str-same-behind a b)))
+(rare (view-hash (s val)) (str-hash (flat s)))
 (closed (str-same-behind (a val) (b val))
   (let (n (str-len a))
-    (if (!= n (str-len b)) 0 (<= n 8) 1
+    (if (!= n (str-len b)) 0 (<= n 8) 1 (and JS (or (view? a) (view? b))) (str-same-behind (flat a) (flat b))
       (<= n 16) (= (load8 a (+ BYTES 8)) (load8 b (+ BYTES 8)))
       (let (ha (stored-hash a) hb (stored-hash b))
         (if (and ha hb (!= ha hb)) 0
@@ -107,7 +111,7 @@
 (closed (lower-first x y)
   (let (s (& (ctz (^ x y)) -8)) (- 2 (< (& (>> x s) 255) (& (>> y s) 255)))))
 ;; What lies behind the end of a text is 0, so a text comes before all that go on from it.
-(rare (str-less (a val) (b val)) (if (and JS (either-wide? a b)) (wide-less a b) (bytes-less a b)))
+(rare (str-less (a val) (b val)) (if (and JS (or (view? a) (view? b))) (str-less (flat a) (flat b)) (and JS (either-wide? a b)) (wide-less a b) (bytes-less a b)))
 (rare (bytes-less (a val) (b val)) (let (ba (load1 a BYTES) bb (load1 b BYTES)) (if (!= ba bb) (< ba bb) (str-less-on a b))))
 (rare (str-less-on (a val) (b val))
   (let (way (parted (+ (int a) BYTES) (+ (int b) BYTES) (- (min (size-of a) (size-of b)) BYTES) 1)) (if way (= way 1) (< (str-len a) (str-len b)))))
