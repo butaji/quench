@@ -19,6 +19,7 @@
   (let (k (= bl bh))
     (if (= op 36) (if (or (< ah bl) (> al bh)) (both 0 0) (both 0 1))
       (= op 61) (both 0 (if (or (> al 0) (< ah 0)) 63 64))
+      (= op 62) (if (= bl 1) (both 0 0xffffffff) (all))
       (= op 37) (if (< ah bl) (both 1 1) (>= al bh) (both 0 0) (both 0 1))
       (= op 38) (if (and (= (< al 0) (< ah 0)) (= (< bl 0) (< bh 0)))
                    (if (u< ah bl) (both 1 1) (not (u< al bh)) (both 0 0) (both 0 1))

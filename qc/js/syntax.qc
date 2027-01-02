@@ -210,10 +210,18 @@
       (seen X-VALUE (if post old (= kind X-VALUE) a new) 0))))
 ;; A '/' begins a pattern where no value stands in front of it.
 (def (pattern? prev)
-  (case (g TOK) ('/' '/=') (not (case prev ('<name>' '<number>' '<string>' ')' ']' '++' '--' 'true' 'false' 'null') 1 0)) 0))
+  (case (g TOK) ('/' '/=') (not (case prev ('<name>' '<number>' '<string>' '`' ')' ']' '++' '--' 'true' 'false' 'null') 1 0)) 0))
+(def (js-piece-end) (if (not (comes? '}')) (unexpected)))
+(def (js-piece-given mark left) (if (>= left 0) (both-sides '+' left mark 0 0)))
+(rare (js-past-template)
+  (deeper 1)
+  (rec go (bits 0)
+    (if (js-piece)
+      (do (next) (let (more (js-skip-expression 1)) (js-piece-end) (go (| bits more))))
+      (do (next) (deeper -1) bits))))
 (def (js-scan-next prev)
-  (if (pattern? prev) (do (s POS (+ (g START) 1)) (js:pattern) (js:flags)))
-  (next))
+  (if (comes? '`') (js-past-template)
+    (do (if (pattern? prev) (do (s POS (+ (g START) 1)) (js:pattern) (js:flags))) (next) 0)))
 (def (ascii-letter?) (u< (- (| (peek 0) 32) 'a') 26))
 (def (js-pattern-run) (let (end (g END)) (s POS (rec go (p (g POS)) (if (and (< p end) (not (starts (load1 p 0) PATTERN-SIGN)) (not (js-separator? p end))) (go (+ p 1)) p)))))
 (def (js-open-pattern) (syntax "unterminated regular expression"))
@@ -480,9 +488,12 @@
 ;; A function's first cell holds its properties, created only on first use.
 (def (empty-home? (f val)) (and (> (size-of f) 16) (= (load8 f 16) 0)))
 (def (js-nonconstructor? (f val)) (& (load8 f 8) JS-ARROW))
-(def (js-constructor (f val)) val
+;; A class can only consume the fresh receiver of new. Arguments have
+;; already run, initializers have not. Keep it in the moving heap's roots.
+(def (js-constructor (f val) (this val)) val
   (if (and (function-object? f) (not (js-nonconstructor? f))) f
-    (thrown (js-error-object (loadv ROOTS R-TYPE-ERROR-PROTO) (str-text "not a constructor")))))
+    (thrown (js-error-object (loadv ROOTS R-TYPE-ERROR-PROTO) (str-text "not a constructor"))))
+  (if (& (load8 f 8) JS-CLASS) (store8 ROOTS R-JS-NEW-THIS this)) f)
 (def (js-home (f val)) val
   (if (loadv f 16) (loadv f 16)
     (let (t (js-instance (loadv ROOTS R-FUNCTION-PROTO) (val 0)))
@@ -524,7 +535,7 @@
     (store8 w 0 mark) (store8 w 8 t) (store8 w 16 (+ at 1)) (store8 w 24 (g F-FREE)) (store8 w 32 (call-begins f t))
     w))
 (closed (new-over w)
-  (emit-op js-constructor (arg (load8 w 32)) 0 -1)
+  (emit-op js-constructor (arg (load8 w 32)) (load8 w 8) -1)
   (call-over (load8 w 24) (load8 w 32) 0)
   (let (t (load8 w 8) at (load8 w 16) r (single -1) site (reg))
     (emit O-CONST site at (>> at 16)) (emit js-settled t t site)
@@ -586,6 +597,16 @@
   (rec go (o o) (and (!= o 0) (or (= o p) (go (meta-of o))))))
 (def (named-function-over i) (do (variable-at i) (let (f (single -1)) (do (leave-block) (s F-FREE (+ f 1)) (seen X-VALUE f 0)))))
 (def (js-parameters arrow) (let (from (parameters-begin (not arrow))) (if arrow (new-local (val 0) 0)) from))
+(def (js-arrow-mode? mode) (= mode 1))
+(def (js-constructor-mode? mode) (= mode 3))
+(def (js-class-begins) (let (outer (load8 JS-STRICT 0)) (do (store8 JS-STRICT 0 1) outer)))
+(def (js-class-bound (name val)) (if (not-own-block?) (do (js-hoist name 'class' -1) (s F-FRESH (g F-FREE)))))
+(def (js-class-constructor?) (= (token) (name-of "constructor")))
+(closed (js-class-call-error) val
+  (thrown (js-error-object (loadv ROOTS R-TYPE-ERROR-PROTO) (str-text "Class constructor cannot be invoked without 'new'"))))
+(closed (js-class-entered (f val) (this val) (unused val)) val
+  (if (and (!= this 0) (= this (loadv ROOTS R-JS-NEW-THIS))) (do (store8 ROOTS R-JS-NEW-THIS 0) this) (js-class-call-error)))
+(def (js-class-enter) (let (r (g F-FREE)) (js-asks js-class-entered 1 0 r) (single -1) (s F-FREE r)))
 (def (new-parameter (name val) from arrow)
   (if (and (or arrow (load8 JS-STRICT 0)) (>= (find name) from)) (syntax "invalid parameter"))
   (new-local name (+ 1 (- (g LOCAL-TOP) from))))
@@ -606,7 +627,7 @@
         head (if (comes? '<name>') 1
                (do (next) (rec go ()
                  (or (comes? ')') (and (comes? '<name>') (do (next)
-                   (if (comes? '=') (do (next) (js-skip-expression)))
+                   (if (comes? '=') (do (next) (js-skip-expression 0)))
                    (or (comes? ')') (and (comes? ',') (do (next) (go))))))))))
         arrow (and head (do (next) (and (comes? '=>') (not (begins-line?))))))
     (go-back-to start) arrow))
@@ -635,7 +656,7 @@
     outer))
 (def (js-read-from p) (store8 HAS-ARROWS 0 0) (store8 JS-STRICT 0 (eval-strict?)) (store8 NOTES-END 0 0) (store8 SOURCE-AT 0 p) (clear-wide FUNCTION-ENDS 4096))
 (def NAMES-INNER 3) (def NAMES-FUNCTION 4)
-(def (js-lexical? k) (or (= k 'let') (= k 'const')))
+(def (js-lexical? k) (or (= k 'let') (= k 'const') (= k 'class')))
 (def (js-declaration k depth names list)
   (if (or (= k 'var') (and (= depth 0) (js-lexical? k))) k (and (= k ',') (= depth names)) list 0))
 (def (js-hoist (name val) kind param)
@@ -668,7 +689,7 @@
 (def (js-end-of at) (+ FUNCTION-ENDS (<< (& at 255) 4)))
 (def (js-passed? at) (= (load4 (js-end-of at) 0) (+ at 1)))
 (closed (js-past-function)
-  (rec go (prev '(') (let (k (g TOK)) (if (not (or (= k '{') (= k '<eof>'))) (do (if (= k '<name>') (top-mark (token))) (js-scan-next prev) (if (= k '=') (js-skip-expression)) (go k)))))
+  (rec go (prev '(') (let (k (g TOK)) (if (not (or (= k '{') (= k '<eof>'))) (do (if (= k '<name>') (top-mark (token))) (js-scan-next prev) (if (= k '=') (js-skip-expression 0)) (go k)))))
   (let (base (load8 SOURCE-AT 0) at (js-here) e (js-end-of at) args (name-of "arguments") self (name-of "this") ev (name-of "eval") outer (load8 PASSES 0))
     (if (js-passed? at) (do (s POS (+ base (load4 e 4))) (s LINE (load4 e 8)) (next))
       ;; NAMES: how deep the list of names stands that goes on, LIST: what it names.
@@ -689,7 +710,7 @@
             (let (d (+ depth (js-deeper k))
                   what (js-declaration k depth names list)
                   last (if what (js-noted what last) last))
-              (do (js-scan-next prev)
+              (do (let (use (js-scan-next prev)) (if use (js-mark-body head use)))
                   (go d k (if what depth (or (< d names) (and (= k ';') (= depth names))) -1 names) (if what what list) last))))))))))
 ;; The functions of a body are there from its start: those of the note that `js-names` found and behind it.
 (closed (functions-made)
@@ -708,8 +729,8 @@
 (closed (js-tokens-start at)
   (rec go (k 0)
     (if (< k 256)
-      (do (store1 (+ at k) 0 (| (case k ('<name>' '<number>' '<string>' ')' ']' '}' '{' ';' 'else' 'false' 'true' 'null' '++' '--') ENDED 0) (case k ('{' '(' '[') OPENS ('}' ')' ']') SHUTS 0)
-            (case k ('<eof>' 'function' 'let' 'const' 'var' ',' ';' '/' '/=' '=>') LOOKED-AT 0)))
+      (do (store1 (+ at k) 0 (| (case k ('<name>' '<number>' '<string>' '`' ')' ']' '}' '{' ';' 'else' 'false' 'true' 'null' '++' '--') ENDED 0) (case k ('{' '(' '[') OPENS ('}' ')' ']') SHUTS 0)
+            (case k ('<eof>' 'function' 'class' 'let' 'const' 'var' ',' ';' '/' '/=' '=>' '`') LOOKED-AT 0)))
           (go (+ k 1))))))
 (def (js-deeper k) (let (does (js-does k)) (- (>> (& does OPENS) 1) (>> (& does SHUTS) 2))))
 ;; Script declarations share the same chain of notes as those of a function.
@@ -731,7 +752,7 @@
                 c (if what (js-noted what last) last)
                 d (+ depth (js-deeper k))
                 n2 (if what depth (or (< d names) (and (= k ';') (= depth names))) -1 names))
-            (do (js-scan-next prev) (go d k n2 c (if what what list))))))))
+            (do (if (& (js-scan-next prev) READS-THIS) (top-mark world)) (go d k n2 c (if what what list))))))))
       (store8 PASSES 0 outer)
       (rec add (i (load4 (+ NOTES head) 8) visible (or (top-used? world) (top-used? (name-of "eval"))))
         (if i
@@ -792,15 +813,15 @@
 (def JS-WAITING 3)
 (def DEFAULT-SIZE 24)   ; place 16, parameter index 4, receiver/arguments use 4
 (def (defaults-begin) (g RECORD-TOP))
-(closed (js-skip-expression)
+(closed (js-skip-expression piece)
   (rec go (depth 0 prev '=' uses 0)
     (let (k (g TOK))
-      (if (and (!= k '<eof>') (or depth (not (case k (',' ')' ']' '}') 1 0))))
+      (if (and (!= k '<eof>') (or depth (not (case k ',' (not piece) (')' ']' '}') 1 0))))
         (let (bits (if (= k '<name>') (do (top-mark (token)) (js-read-name (name-of "arguments") (name-of "this") (name-of "eval")))
                       (= k '=>') (do (store8 HAS-ARROWS 0 1) HAS-ARROW) 0))
-            (js-scan-next prev) (go (+ depth (js-deeper k)) k (| uses bits))) uses))))
+            (go (+ depth (js-deeper k)) k (| uses bits (js-scan-next prev)))) uses))))
 (def (default-saved i)
-  (let (w (place-kept (record DEFAULT-SIZE))) (store4 w 16 i) (store4 w 20 (js-skip-expression))))
+  (let (w (place-kept (record DEFAULT-SIZE))) (store4 w 16 i) (store4 w 20 (js-skip-expression 0))))
 (def (defaults-over mark from)
   (if (= mark (g RECORD-TOP)) 0
     (do (rec go (i (+ from 1))
@@ -817,14 +838,14 @@
     (s F-FREE mark) (seen k a b)))
 ;; Body names are hoisted only after all the initializers. A var shadowing
 ;; a parameter starts as its value, in a different binding (js-hoist).
-(def (js-ready-parameters from at arrow defaults)
+(def (js-ready-parameters from at mode defaults)
   (let (stop (g LOCAL-TOP)
         header (if defaults (rec go (w defaults uses (js-header at 4))
                      (if (= w (g RECORD-TOP)) (- INITIALIZERS uses) (go (+ w DEFAULT-SIZE) (| uses (load4 w 20))))) at)
         ;; js-func.qc param-count stops at the first DefaultPat.
         length (- (if defaults (load4 defaults 16) stop) (+ from 1))
         n (parameters-over from 0 header))
-    (if (not arrow) (js-receiver header))
+    (if (js-constructor-mode? mode) (js-class-enter) (not (js-arrow-mode? mode)) (js-receiver header))
     (if defaults (js-initialize from at defaults stop)) (| n (<< (+ length 1) JS-ARITY))))
 (closed (js-initialize from at defaults stop)
   (let (end (place-kept (record 16)))
