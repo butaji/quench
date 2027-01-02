@@ -1047,6 +1047,7 @@
             (= op 15) (do (flush-stack) (never-behind) (print-throw r))
             (= op 52) (do (flush-stack) (print-frame d a))
             (= op 60) 0
+            (= op O-HAPPENS) (let (s (if (= (its-kind a) NUM) FLOATS RAX)) (ready a (find-place a s -1 0 0) s))
             (or (= op 56) (= op 59)) (let (p (new-top a i)) (do (flush-stack) (copy-place R15 p) (ready a p RAX)))
             (stores op) (print-store op d a (row-b r) i)
             (or (= op 11) (= op GONE) (not (alive d))) 0

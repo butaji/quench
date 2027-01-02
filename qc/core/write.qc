@@ -108,7 +108,7 @@
 (def (fact r) (+ FACTS (* r FACT)))
 (def (kind r) (fact-kind (fact r)))
 (def (kind! r k) (do (store1 (fact r) 6 k) r))
-(def MOST-MIXED 30000)
+(def MOST-MIXED 60000)
 (room GIVES-UP 8)   ; who set it catches what is thrown where a function has more registers than a row can name
 (def (gives-up! x) (store8 GIVES-UP 0 x))
 (given TOO-LARGE 8)   ; what is called where one function takes more than there is for it, or 0
@@ -802,7 +802,7 @@
 ;; The other way reloads it after its own write to the base; the old load row goes and its register is renamed up to its next write.
 (def (writes-reg? r x) (and (writes (row-op r)) (= (row-d r) x)))
 (def (pure-row? op)
-  (or (u< op 2) (= op 60) (u< (- op 16) 4) (= op 39) (u< (- op 24) 15) (u< (- op 40) 11)))
+  (or (u< op 2) (= op 60) (= op O-HAPPENS) (u< (- op 16) 4) (= op 39) (u< (- op 24) 15) (u< (- op 40) 11)))
 (def (pure-range? rows a b)
   (rec go (i a) (or (= i b) (and (pure-row? (row-op (row-at rows i))) (go (+ i 1))))))
 (def (reads-of? rows a b x)

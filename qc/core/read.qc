@@ -318,7 +318,7 @@
           (put-arguments n)
           (done d to last)))
       (= (what w) 3) (let (op (& (meaning w) 0xffff))
-        (if (or (< op 100) (packed? op)) (done (operation op (>> (meaning w) 16) want) to last)
+        (if (or (< op 100) (> op 115)) (done (operation op (>> (meaning w) 16) want) to last)
           (< op 107) (let (d (if (= last 1) NONE (= to NONE) (wants) to)) (control op d last) d)
           (done (sugar op want) to last)))
       (= w (word (+ "other" 8) 5))    ; what stands in it is meant in the other language

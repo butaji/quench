@@ -679,7 +679,7 @@
                 (if (just-made f (- i 1) (row-a r)) MOVING
                   (let (w (trace-target f (row-a r) (row-b r) (- op 20)))
                     (| w IS-EFFECT IN-PLACE UNREAD (if (or (!= op O-STORE8) (where? w IN-ROOM) (= (kind-in f (row-d r)) VAL)) SAME-LAYOUTS 0))))
-              (case op (10 12 14 15) 0 (52 56 59) (| IS-EFFECT SAME-LAYOUTS) (if (loads op) (^ NO-EFFECT UNREAD) NO-EFFECT)))))))))
+              (case op (10 12 14 15) 0 (52 56 59 O-HAPPENS) (| IS-EFFECT SAME-LAYOUTS) (if (loads op) (^ NO-EFFECT UNREAD) NO-EFFECT)))))))))
 (def (calls-itself f i) (let (g (callee (row-at (fn-rows f) i))) (and g (= (fn g) f))))
 (rare (unique-writer f r)
   (rec go (i 0 found -1)
@@ -2132,7 +2132,7 @@
 (rare (few-step t w)
   (let (op (& w 255) x (if (or (= op 13) (= op 53)) 0 (w-now t w 32)))
     (if (or (= op 56) (= op 59)) (put op 0 x 0)
-      (= op 60) (if (known x) 0 (put op 0 (written-as x INT) 0))
+      (or (= op 60) (= op O-HAPPENS)) (if (known x) 0 (put op 0 (written-as x INT) 0))
       (= op 53) (w-gives t w (function-table))
       (let (new (fresh-register (w-kind w) 5))
         (if (= op 13) (do (made! new 13 (w-cell w 32) (w-cell w 48)) (ranged! new 4096 (<< 1 47)) (put op new (w-cell w 32) (w-cell w 48)))
@@ -2807,7 +2807,7 @@
 (def (first-called f i to)
   (if (>= i to) 0
     (let (r (row-at (fn-rows f) i) op (row-op r) g (callee r))
-      (if g (if (rare g) g 0) (or (< op 2) (loads op) (one op) (two op) (= op 60)) (first-called f (+ i 1) to) 0))))
+      (if g (if (rare g) g 0) (or (< op 2) (loads op) (one op) (two op) (= op 60) (= op O-HAPPENS)) (first-called f (+ i 1) to) 0))))
 ;; What the interpreter walks today has code of its own tomorrow: such a function is called through the word that holds its code.
 ;; The one whose code is made now has it once that runs.
 (def (compiling-entry t) (let (r (root t) rb (load8 RUNS-BOUND 0)) (if (and rb (= (act-fn r) (fn rb))) (bound-to r) 0)))
@@ -3028,7 +3028,7 @@
               3 (let (s (places-kept)) (do (places-back (pointer (load8 (nth behind (row-place r)) 0))) (store8 (nth behind i) 0 (int s))))
               2 (places-where written-in? (load8 (nth behind (row-place r)) 0))
               7 (let (o (row (row-place r)) s (load8 (nth behind (if (= (row-op o) 5) (row-place o) (row-place r))) 0)) (if s (places-back (pointer s)) (store8 WRITES 0 0)))
-              (0 5 11 13 51 53 60 GONE) 0
+              (0 5 11 13 51 53 60 O-HAPPENS GONE) 0
               (if (stores op)
                     (do (store8 e 0 1) (store8 e 8 (base-of (row-a r))) (store8 e 16 (+ (added-of (row-a r)) (row-b r))) (store8 e 24 (- op 4))
                         (if (written-in? e WRITES) (store2 r 0 GONE)
