@@ -83,7 +83,8 @@
 (def R-BIGS (+ R-NO-MEMORY 264))   ; what big numbers have
 (def R-CALLED (+ R-NO-MEMORY 256))   ; the names of functions (js/called.qc)
 (def R-SEEN-TEXT (+ R-NO-MEMORY 272)) (def R-SEEN (+ R-NO-MEMORY 280))   ; the last wide text that patterns read, and what they saw (js/letters.qc)
-(def (fixed-roots) (+ R-NO-MEMORY (if JS 288 8)))
+(def R-SPOKEN (+ R-NO-MEMORY 288))   ; where the texts of functions stand (js/called.qc)
+(def (fixed-roots) (+ R-NO-MEMORY (if JS 296 8)))
 
 (def (number? (v val)) (or (int? v) (float? v) (boxed? v)))
 (quiet (js-float (v val)) num (if JS (to-num (js-number-plain v)) 0.0))

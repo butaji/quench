@@ -500,6 +500,7 @@
         (do (rewind-functions first mark) (pop-locals (g F-LOCALS)) (copy P outer PARSER-SIZE) (store8 ROOTS R-TOKEN token) (function-read text method self global))
         (let (f (do (if (and JS (!= method 2) (not (returned?))) (emit O-RET 0 (constant (reg) (val 0)) 0)) (function-end (if JS (& n 0xffffffff) n))) ups (g F-UPS)
               flags (if JS (| (js-flags n) (name-bits at method) (if (& (g F-PEAK) TOLD-NEW) JS-CLASS 0) (case (& method 15) (1 4) JS-NONCONSTRUCTOR 8 JS-CLASS (if (& method 16) JS-NONCONSTRUCTOR 0))) 0))
+          (if JS (function-spoken f at method))
           (copy (+ P F-ROWS) (+ outer F-ROWS) (- F-END F-ROWS))
           ;; Script functions that capture only globals already have all their inputs.
           (if (and JS global (not (eval-env)) (or (not ups) (and (= ups 1) (= (load4 mine 0) 0))))
@@ -1028,7 +1029,7 @@
             ;; Final rows and constants bound each scratch prefix. Keep the first page of what is shared; in front of the rows lie names of locals, which are done with too.
             (let (used (min (- (load8 ROWS-AT 0) mark) (- SIDE-SPACE PAGE)))
               (if (> used PAGE) (let (n (pages used)) (do (sys 9 (pages (own 0)) n 3 MAP-FIXED-ANON -1 0) (sys 9 (& PARSE-ROWS (- 0 PAGE)) (+ n PAGE) 3 MAP-FIXED-ANON -1 0))))
-              f)))))))
+              (if JS (text-spoken first p n)) f)))))))
 (apart (parse-once p n)
   (if HEARS (store8 HEARD-TOP 0 0))
   (clear-wide HEADS (* 8 NAME-BUCKETS))

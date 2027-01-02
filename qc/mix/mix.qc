@@ -2909,6 +2909,9 @@
                   (do (if (& mask (<< 1 k)) (store2 (row-at rows (+ i 1 (/ k 3))) (case (% k 3) 0 2 1 4 6) NONE)) (each (+ k 1))))))))
         (go (+ i (row-width r)))))))
 (def (strip-unread-args) (strip-unread-in (row 0) (rows) 0 0 0))
+;; The walk is over, or given up (GIVES-UP): nothing that it kept is asked again.
+(def (walk-ended) (do (undo 0) (store8 SPACE-AT 0 0) (store8 ROUGHLY 0 0)))
+(def (mix-given-up) (do (walk-ended) (store8 OPENING 0 0) (store8 WILL-OPEN 0 0)))
 (def (residual f out bound value) result
   (store8 LEAVER 8 0)
   (clear-bytes CONSTANTS 2048) (store8 EQUAL-START 0 (min 32768 (>> (most-done) 4)))
@@ -2941,9 +2944,8 @@
     (if (load8 FORMS 0) (rec go (i 0) (if (< i (fn-params f)) (let (x (load8 (+ cells (* 8 i)) 0)) (do (if (and x (not (formed (- x 1))) (not (known (- x 1)))) (said (- x 1))) (go (+ i 1)))))))
     (rough-made f)
     (enter t))
-  (undo 0)
+  (walk-ended)
   (if (load8 BOUND 0) (constants-first))
-  (store8 SPACE-AT 0 0) (store8 ROUGHLY 0 0)   ; the walk is over: nothing that it kept is asked again
   (let (skip (load8 WILL-OPEN 0) out (if (walked-out?) 0 out))
     (store8 WILL-OPEN 0 0)
     (if (and out (not skip)) (do (overwritten-first) (undo 0)))

@@ -43,7 +43,7 @@
 (def MOST-COMPILED 60000)
 (def (printed-or-not (n val)) val (val (printed (int n) 0 (load8 GIVES-UP 0))))
 (def (code-tried n m)
-  (let (code (do (gives-up! m) (int (catch printed-or-not (val n))))) (do (gives-up! 0) (if (not code) (do (store8 REPLACED 0 0) (compiler-away) (forgotten m))) code)))
+  (let (code (do (gives-up! m) (int (catch printed-or-not (val n))))) (do (gives-up! 0) (if (not code) (do (mix-given-up) (store8 REPLACED 0 0) (compiler-away) (forgotten m))) code)))
 ;; Did it?
 (apart (function-compiled n)
   (let (mark (load8 OWN-AT 0) from (compiling-begun) m (made) x (function))

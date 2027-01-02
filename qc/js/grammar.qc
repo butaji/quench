@@ -107,8 +107,8 @@
 ;; An arrow function has neither `this` nor `arguments`, so those of the function around it are meant.
 (rule (js:arrow-function method line)
   (= from (parameters-begin 0)) (= w (or ((sees "<name>") (new-parameter (js:binding) from 1) 0) ((js:parameters from 1)))) "=>" (= outer (js-directives-kept))
-  (= n (or ((if (later? method)) (= p (place-pushed)) (= at (arrow-body)) (js-strict-parameters from outer) (= n (parameters-over from (later-with (arrow-with w) from) at)) (js:parameters-read w NO-BODY) (js:later p method) (maybe (if (has-body? at)) (closes "}" line)) n)
-           ((sees "{") (= at (body-seen)) "{" (js-directives w) (js-strict-parameters from outer) (= n (parameters-over from (arrow-with w) at)) (js:parameters-read w at) (js:whole-body) (closes "}" line) n)
+  (= n (or ((if (later? method)) (= p (place-pushed)) (= at (arrow-body)) (js-strict-parameters from outer) (= n (parameters-over from (later-with (arrow-with w) from) at)) (js:parameters-read w NO-BODY) (js:later p method) (maybe (if (has-body? at)) (body-ends) (closes "}" line)) n)
+           ((sees "{") (= at (body-seen)) "{" (js-directives w) (js-strict-parameters from outer) (= n (parameters-over from (arrow-with w) at)) (js:parameters-read w at) (js:whole-body) (body-ends) (closes "}" line) n)
            ((= n (parameters-over from (arrow-with w) NO-BODY)) (js:parameters-read w NO-BODY) (js:expression 0 0) (returns (free) (one-value)) n)))
   (js-strict-over outer) n)
 (rule (js:suffixed)
@@ -244,7 +244,7 @@
             (= n (parameters-over from (later-with (rest-with w) from) at)) (js-receiver at) (target-told at method) (js:parameters-read w NO-BODY) (js:later p method) n)
            ("{" (= outer (js-directives w)) (js-strict-parameters from outer)
             (= n (parameters-over from (rest-with w) at)) (js-receiver at) (maker-begins method) (target-told at method) (js:parameters-read w at) (js:whole-body) n)))
-  (js-strict-over outer) (closes "}" line) n)
+  (js-strict-over outer) (body-ends) (closes "}" line) n)
 ;; The body of a generator or an async function is a function of its own that a coroutine runs: what stands around it has read the parameters and gives what
 ;; the caller gets. P: where the body begins.
 (rule (js:later p method) (go-back-to p) (returns (free) (later-made method (function-read js:later-body (later-kind method) -1 0))))
@@ -297,7 +297,7 @@
 (rule (js:statements)
   (or ((sees "<eof>" "}")) ((js:statement) (registers-back) (js:statements))))
 (rule (js:program) (js-directives 0)
-  (or ((when (dynamic-function?)) (= mark (free)) (= f (function-read js:dynamic 0 -1 0)) "<eof>" (returns mark f))
+  (or ((when (dynamic-function?)) (= mark (free)) "function" (any) (= f (function-read js:dynamic 0 -1 0)) "<eof>" (returns mark f))
       ((js-top-vars) (js:statements) "<eof>" (eval-over))))
 (rule (js:statement)
   (= line (line-now))
