@@ -132,6 +132,7 @@
 ;; Flat byte-buffer fast path for JSON.stringify(x) with no replacer/space.
 (def JSON-OUT-CAP 262144)
 (room JSON-OUT JSON-OUT-CAP)
+(room JSON-ASCII 8)
 
 (def (json-buf-byte o c)
   (do (if (< o (+ JSON-OUT JSON-OUT-CAP)) (store1 o 0 c)) (+ o 1)))
@@ -160,7 +161,7 @@
       (let (q (rec scan (j 0)
                 (if (>= j n) n
                   (let (c (load1 src j))
-                    (if (or (u< c 32) (= c '"') (= c 92)) j (scan (+ j 1)))))))
+                    (if (or (u< c 32) (= c '"') (= c 92)) j (do (if (>= c 128) (store8 JSON-ASCII 0 0)) (scan (+ j 1))))))))
         (if (= q n)
           (do (store1 o 0 '"') (if (> n 0) (copy (+ o 1) src n)) (store1 o (+ n 1) '"') (+ o n 2))
           (let (o (json-buf-byte o '"'))
@@ -179,7 +180,7 @@
                         nq (rec scan2 (j np)
                              (if (>= j n) n
                                (let (c2 (load1 src j))
-                                 (if (or (u< c2 32) (= c2 '"') (= c2 92)) j (scan2 (+ j 1)))))))
+                                 (if (or (u< c2 32) (= c2 '"') (= c2 92)) j (do (if (>= c2 128) (store8 JSON-ASCII 0 0)) (scan2 (+ j 1))))))))
                     (go o np nq)))))))))))
 
 (closed (json-buf-items o anc (v val) deep)
@@ -278,10 +279,14 @@
             (append-byte out end)))))))
 (closed (js-json-text-fast (f val) (self val) (v val)) val
   (if (json-silent? v) (val 0)
-    (let (end (json-buf-write JSON-OUT (fresh 256) v 0) n (- end JSON-OUT))
-      (if (< n JSON-OUT-CAP) (utf8-text JSON-OUT n)
-        (let (w (stay-4 (val 0) (val 0) (empty-str) (js-empty)) v (json-stand w (val 0) (empty-str) v))
-          (if (json-silent? v) (val 0) (text-done (json-write (text-buffer) w v 0))))))))
+    (do (store8 JSON-ASCII 0 1)
+      (let (end (json-buf-write JSON-OUT (fresh 256) v 0) n (- end JSON-OUT))
+        (if (< n JSON-OUT-CAP)
+          (if (load8 JSON-ASCII 0)
+            (let (r (str-room n)) (do (if (> n 0) (copy (+ (int r) BYTES) JSON-OUT n)) r))
+            (utf8-text JSON-OUT n))
+          (let (w (stay-4 (val 0) (val 0) (empty-str) (js-empty)) v (json-stand w (val 0) (empty-str) v))
+            (if (json-silent? v) (val 0) (text-done (json-write (text-buffer) w v 0)))))))))
 (closed (js-json-text (f val) (self val) (o val) (by val) (keys val) (gap val)) val
   (if (and (= by 0) (= keys 0) (= (str-len gap) 0))
     (let (v (lua-index o (empty-str)))

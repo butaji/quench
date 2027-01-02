@@ -108,7 +108,10 @@
 (rare (module-parsed (name val))
   (store8 ROOTS R-CHUNK (str-join (str-text "@") name))
   (let (ready "import.ready('" goes "import('file://")
-    (if (or (load8 KEPT-IN 0) (ahead?)) (do (lua-call-0 (main-closure (module-text ready name (str-text "')")))) (module-text goes name (str-text "')")))
+    (if (ahead?)
+      (let (within (js-own-text-on 1) r (text-entry (js-bundle-module name)))
+        (js-own-text-on within) r)
+      (load8 KEPT-IN 0) (do (lua-call-0 (main-closure (module-text ready name (str-text "')")))) (module-text goes name (str-text "')")))
       (module-text ready name (str-join (str-text "');") (str-join (str-text goes) (str-join name (str-text "')"))))))))
 ;; A program that is kept names the modules of WebAssembly that it reads in texts of its own: each file there is that ends so is read, and its functions get their code, before
 ;; the program begins (`import.ready`, js/library.qc). Who reads something else later, or the same once more, does it as ever.
