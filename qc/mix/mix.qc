@@ -1957,7 +1957,7 @@
 (def (source-kind t r) (kind-in (act-fn t) r))
 (def (read-last (f place) r) (fact-last (+ (fn-facts f) (* r FACT))))
 (def (source-last t r) (read-last (act-fn t) r))
-(def (function-number? n) (and (>= n FIRST-OWN) (u< n (made))))
+(def (function-number? n) (and (>= n FIRST-OWN) (u< n MOST-FUNCTIONS) (or (u< n (made)) (!= (int (fn-rows (fn n))) 0) (!= (fn-code (fn n)) 0))))
 
 (room LIMIT 8)
 (room TOO-MANY 8)

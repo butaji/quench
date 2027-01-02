@@ -74,7 +74,11 @@
       (bad "malformed import kind"))
     (let (e (notes 40)) (do (store8 e 0 name) (store8 e 8 kind) (store8 e 16 (if (= kind IMPORT-FN) (load8 HOST-NEW 0) (= kind IMPORT-GLOBAL) (vec-last (of-module M-GLOBALS)) 0)) (store8 e 24 module) (vec-add (of-module M-IMPORTS) (int e))))))
 (def (tag-new id) (let (t (stays 8)) (do (store8 t 0 id) (int t))))
-(def (function-of id) (let (n (function)) (do (store4 (type-place n) 0 (+ id 1 (if (load8 CALLS-HOT 0) NO-DOOR 0))) (store4 (fn n) 40 (<< (let (t (type-at id)) (if (and (type-gives t) (ref? (type-value t (type-takes t)))) VAL INT)) 8)) n)))
+;; What is compiled while the program runs needs numbers that a row can name, too. So of a program with many functions the last ones lie behind all those.
+(def MOST-NEAR (- MOST-LOADED 16384))
+(room FAR-MADE 8)
+(def (function-far) (let (near (made)) (do (store8 (fn 0) 0 (max (+ NONE 1) (load8 FAR-MADE 0))) (let (n (function)) (do (store8 FAR-MADE 0 (made)) (store8 (fn 0) 0 near) n)))))
+(def (function-of id) (let (n (if (or (ahead?) (< (made) MOST-NEAR)) (function) (function-far))) (do (store4 (type-place n) 0 (+ id 1 (if (load8 CALLS-HOT 0) NO-DOOR 0))) (store4 (fn n) 40 (<< (let (t (type-at id)) (if (and (type-gives t) (ref? (type-value t (type-takes t)))) VAL INT)) 8)) n)))
 (closed (table-read x)
   (let (given (and (= (next-byte) 0x40) (do (u8) (if (u8) (bad "malformed table") 1))) t (ref-type-read) wide (limits-read 0) least (load8 LEAST 0) most (load8 MOST 0))
     (if (not (or given (ref-null? t))) (mismatch))
