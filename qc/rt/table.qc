@@ -365,10 +365,12 @@
 ;; A name of the program stands there only once, so its address says enough.
 (closed (layout-with (l val) (k val)) val
   (let (n (keys-count l) name (lasts? k))
-    (rec go (x (loadv l 48) many 0)
+    (rec go (x (loadv l 48) before l many 0)
       (if (= x 0) (if (and name (< n MOST-NAMES) (< many MOST-SHARED)) (layout-new l k) x)
-        (let (key (at (keys-of x) (added-at x))) (or (= key k) (and (not name) (same-contents key k)))) x
-        (go (loadv x 56) (+ many 1))))))
+        (let (key (at (keys-of x) (added-at x))) (or (= key k) (and (not name) (same-contents key k)))) (if (> many 2) (layout-first l before x) x)
+        (go (loadv x 56) x (+ many 1))))))
+;; What was asked for last comes first: so the usual ones are found at once among many, as the length of an array is, which goes on from the empty layout as all else does.
+(rare (layout-first (l val) (before val) (x val)) val (do (store8 before 56 (loadv x 56)) (store8 x 56 (loadv l 48)) (store8 l 48 x) x))
 ;; The same for an object of the library: there is one, however many others came first.
 (def (layout-sure (l val) (k val)) val (let (x (layout-with l k)) (if (= x 0) (layout-new l k) x)))
 ;; The first shared layout gives a name its preferred slot. Later layouts use it if free and near: each slot that they pass over is a word less in every table. A name
