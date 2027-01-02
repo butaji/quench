@@ -355,6 +355,12 @@ check_output "JS TypedArray getter brand checks" "$typedarray_brand" target/quen
 check_output "JS TypedArray getter brand checks (no JIT)" "$typedarray_brand" target/quench --no-jit tests/js-typedarray-brand.js
 target/quench aot tests/js-typedarray-brand.js target/js-typedarray-brand
 check_output "JS TypedArray getter brand checks (AOT)" "$typedarray_brand" target/js-typedarray-brand
+
+typedarray_species=$(cat tests/js-typedarray-species.txt)
+check_output "JS TypedArray species semantics" "$typedarray_species" target/quench tests/js-typedarray-species.js
+check_output "JS TypedArray species semantics (no JIT)" "$typedarray_species" target/quench --no-jit tests/js-typedarray-species.js
+target/quench aot tests/js-typedarray-species.js target/js-typedarray-species
+check_output "JS TypedArray species semantics (AOT)" "$typedarray_species" target/js-typedarray-species
 native_probe=$(printf '%s\n' \
     'alias true true' \
     'mutation 17' \
