@@ -109,7 +109,7 @@
 (def (js-calls (m val) (f val)) val (and (= (kind-of m) K-LISTED) (= (number-of m) js-call) (= (kind-of f) K-FN)))
 (def (js-applies (m val) (f val)) val (and (= (kind-of m) K-LISTED) (= (number-of m) js-apply) (is-function (kind-of f))))
 ;; A record: free, the method, F, where the arguments begin, whether the own list goes on, and whether the method is `apply`.
-(def (calls-through? (k val)) (and (comes? '(') (or (= k (name-of "call")) (= k (name-of "apply")))))
+(def (calls-through? (k val)) (and (comes? '(') (or (name-is? k "call") (name-is? k "apply"))))
 (closed (through-begins f (name val))
   (let (w (record 48) applies (= name (name-of "apply")) mark (g F-FREE) m (before-next))
     (store8 w 0 mark) (store8 w 8 m) (store8 w 16 f) (store8 w 24 (g ARG-TOP))
@@ -147,7 +147,7 @@
 (def (postfix?) (and (= (right-power (g TOK)) STEPS-BY) (not (begins-line?))))
 (def (writes?) (or (assigns?) (postfix?)))
 (def (js-whole?) (& (load1 (capture-flag (find (name-of "arguments"))) 0) WHOLE))
-(def (given-name? (name val)) (and (g F-MANY) (= name (name-of "arguments"))))
+(def (given-name? (name val)) (and (g F-MANY) (name-is? name "arguments")))
 (def (given-seen) (seen X-VALUE (g F-MANY) 0))
 (closed (given-field (name val) (k val))
   (let (l (g F-MANY))
@@ -266,7 +266,7 @@
     (if (< i (g F-LOCALS)) (js-missed x i))
     (if (< i 0) (if (not (or (field-slot (loadv ROOTS R-GLOBALS) x) (field-slot (loadv ROOTS R-BINDINGS) x)))
                   (do (variable x) (seen X-UNBOUND (e-a) (e-b))) (variable x))
-      (do (if (and (< i (g F-LOCALS)) (= x (name-of "arguments"))) (remark i WHOLE)) (variable x)))))
+      (do (if (and (< i (g F-LOCALS)) (name-is? x "arguments")) (remark i WHOLE)) (variable x)))))
 (def (js-brackets) (if (!= (e-kind) X-UNBOUND) (in-brackets)))
 (def (js-type-seen mark)
   (if (= (e-kind) X-UNBOUND) (seen X-INDEX (e-a) (e-b)))
@@ -685,7 +685,7 @@
 ;; What the head of a body says of it, and of each arrow function in it: it reads `this`, it reads `arguments`.
 (def READS-THIS 1) (def READS-ARGUMENTS 2)
 (def (name-passed (x val) head)
-  (if (= x (name-of "this")) (head-says head READS-THIS) (= x (name-of "arguments")) (head-says head READS-ARGUMENTS) (= x (name-of "eval")) (head-says head (+ READS-THIS READS-ARGUMENTS))))
+  (if (name-is? x "this") (head-says head READS-THIS) (name-is? x "arguments") (head-says head READS-ARGUMENTS) (name-is? x "eval") (head-says head (+ READS-THIS READS-ARGUMENTS))))
 (def (head-says head what) (store4 (+ NOTES head) 4 (| (load4 (+ NOTES head) 4) what)))
 ;; From `function` or what follows it to behind its body.
 (closed (js-past-function)
@@ -712,12 +712,12 @@
           (let (depth (- (load8 AHEAD-AT 0) deep) word (or (= prev '.') (= prev '?.')))
             (case k
               '<name>'
-                (let (x (token) front (or (= x (name-of "async")) (= x (name-of "await"))))
+                (let (x (token) front (or (name-is? x "async") (name-is? x "await")))
                   (name-said x)
                   (if (not word) (do (if (not top) (top-mark x)) (name-passed x head)))
                   (next)
                   ;; `async` and `await` change nothing of what stands in front of them, and `static {` begins a body.
-                  (if (and (comes? '{') (= x (name-of "static"))) (js-past-body 0))
+                  (if (and (comes? '{') (name-is? x "static")) (js-past-body 0))
                   (go (if (and front (not word) (not (comes? '{'))) prev k) names list last))
               '<eof>' 0
               'super' (do (head-says head (+ READS-THIS READS-ARGUMENTS)) (next) (go k names list last))

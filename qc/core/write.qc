@@ -1025,8 +1025,10 @@
   (rec go (i 0)
     (let (c (load1 (+ p i) 0))
       (if (= i (load8 s 0)) (= c 0) (and (= c (load1 (+ s i) 8)) (go (+ i 1)))))))
-(def (costs? p) (command? p "--costs"))
-(def (cost-blocks? p) (command? p "--blocks"))
+;; Each run asks these, before pages of the file are asked for alone (rt/heap.qc): the text is for who begins like it.
+(def (begins-with? p c) (and (= (load1 p 0) '-') (= (load1 p 1) '-') (= (load1 p 2) c)))
+(def (costs? p) (and (begins-with? p 'c') (command? p "--costs")))
+(def (cost-blocks? p) (and (begins-with? p 'b') (command? p "--blocks")))
 (def (cost-args sp)
   (let (argc (load8 sp 0) blocks (and (> argc 3) (cost-blocks? (load8 sp 16))))
     (if (and (> argc 3) (or blocks (costs? (load8 sp 16))))

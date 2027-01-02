@@ -398,6 +398,9 @@
 (def (meta (v val)) val (if (and (not JS) (number? v)) (basic-meta v) JS (if (or (= v 0) (table? v)) (val 0) (loadv ROOTS R-STRINGS)) (= (kind-of v) K-TABLE) (meta-in v) (= (kind-of v) K-STR) (loadv ROOTS R-STRINGS) (basic-meta v)))
 ;; QC texts are padded to a whole word. Probe before allocating, just as for source names.
 (closed (name-of t) val (let (p (+ t 8) n (load8 t 0)) (identifier p n 1 (+ p (align8 n)))))
+;; Is that the name, which may not be 0? Names are texts padded with zeros, so their words say it, and nothing is looked up.
+(def (name-is? (x val) t)
+  (let (n (load8 t 0)) (and (= (load8 x BYTES) (load8 t 8)) (= (str-len x) n) (or (<= n 8) (= (load8 x (+ BYTES 8)) (load8 t 16))))))
 ;; To look under that name any string will do. Facts may know already which one the program has.
 (def (name-like t) val (let (k (facts-say F-NAME (val t) (val t))) (if (= k -1) (str-text t) (val k))))
 (closed (named (x val)) val (intern-name x 1))
