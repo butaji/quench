@@ -294,8 +294,20 @@
         (and (< i (fn-count f))
           (let (r (row-at (fn-rows f) i) op (if (= (row-op r) O-CALL) (row-a r) (row-op r)))
             (or (and (remembers? op) (soon-made? (site-notes (row-at (steps-of f) i)) n)) (go (+ i (row-width r))))))))))
-(def (soon-made? p n)
-  (let (g (load8 p 8) m (if g (number-of-fn g) (load8 p 16))) (and (>= m (load8 FIRST-LUA 0)) (< m (min (made) NONE)) (!= m n) (not (compiled? m)) (> (* 2 (load4 (prof m) 4)) (price-of (fn m))))))
+;; The function of the program that the notes P of a call lead to, if it has no code, or 0.
+(def (codeless p n)
+  (let (g (load8 p 8) m (if g (number-of-fn g) (load8 p 16))) (if (and (>= m (load8 FIRST-LUA 0)) (< m (min (made) NONE)) (!= m n) (not (compiled? m))) m 0)))
+(def (soon-made? p n) (let (m (codeless p n)) (and m (> (* 2 (load4 (prof m) 4)) (price-of (fn m))))))
+;; The loop at row I of F runs at least ROUNDS times yet, so what it calls will be called as often. Does a function get its code for that at its next call, where it has none?
+;; A step of several rows keeps its notes at any of them.
+(apart (called-as-often? f i rounds)
+  (let (end (row-place (row-at (fn-rows f) i)))
+    (rec go (i i any 0)
+      (if (>= i end) any
+        (let (m (codeless (site-notes (row-at (steps-of f) i)) (number-of-fn f))
+              lacks (if m (- (pending-price (prof m) (fn m)) (load4 (prof m) 4)) 0) now (and (> lacks 0) (<= (+ lacks 1) rounds)))
+          (do (if now (do (uncounted! (fn m) 0) (scored! m (+ lacks 1))))
+              (go (+ i 1) (or any now))))))))
 (apart (hot-at n at)
   (let (p (prof n) hits (load1 p 0) f (loadv at 0)
         chg (observe-entry n at hits)
