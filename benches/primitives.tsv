@@ -103,3 +103,9 @@ number-shift	here	120	one digit shifted	Crypto
 border-copy	here	110	one cell of the border of a 32 x 32 grid	NavierStokes
 sweep-solve	here	10240	one cell of one sweep, borders after each	NavierStokes
 payload-tree	here	63	one node of a payload tree	Splay
+flags-ask	here	5000	one flag of a list asked	Sieve
+digit-subtract	here	40	one digit of 28 bits less another, with borrow	Crypto
+quotient-guess	here	40	one quotient digit guessed with fractions	Crypto
+flow-differences	here	4096	one cell of a grid of 64 x 64, from four neighbours in two grids	NavierStokes
+pressure-subtract	here	4096	one cell of two grids of 64 x 64, less the difference of two neighbours	NavierStokes
+whole-part	here	1000	one place kept inside and split into cell and rest	NavierStokes

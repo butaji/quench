@@ -7,9 +7,10 @@ Encrypts and decrypts a text with RSA: long numbers of 28 bits a digit.
 | Algorithm | Where in the program | Primitive |
 | --- | --- | --- |
 | Long number times one digit, added to another | `am3`, most of the time | `big-multiply-add`, `carry` |
-| Digits moved and shifted | `dlShiftTo`, `lShiftTo`, `rShiftTo`, `subTo` | `digit-shifts` (the three shifts; `subTo` not covered) |
+| Digits moved and shifted | `dlShiftTo`, `lShiftTo`, `rShiftTo`, `subTo` | `digit-shifts` (the three shifts) |
 | Quotient digit of Montgomery's reduce, with `am`, most of the time | `montReduce` | `quotient-digit` |
-| Quotient digit guessed with fractions | `divRemTo` | no primitive yet |
+| Quotient digit guessed with fractions | `divRemTo` | `quotient-guess` |
+| Long number less another | `subTo` | `digit-subtract` |
 
 ## Numbers
 
