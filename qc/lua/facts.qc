@@ -1872,6 +1872,7 @@
     (= what F-EXACT) (const (exact-float-key? v) INT)
     (= what F-WORD) (const (+ (range v AT-HAND 0) (range v AT-HAND -1)) INT)
     (= what F-PART) (part-of v base)
+    (= what F-VIEW) (const (if JS (view-shown base) 0) INT)
     (= what F-UNWRITTEN) (const (unwritten? v) INT)
     (= what F-FLOAT-OR-NIL) (const (and JS (not (load8 PROVING 0)) (not (formed v)) (= (being v) (| (of-form num-val) 1)) (do (wish v num-val) 1)) INT)
     (= what F-NIL-COUNTED) (const (and JS (not (load8 PROVING 0))) INT)
