@@ -1,0 +1,5 @@
+foo
+foo
+function Uint8Array undefined Int16Array [object Float32Array] 0,1
+[object Map] [object RegExp] [object x]
+Uint8Array 0

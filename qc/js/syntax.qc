@@ -189,7 +189,7 @@
 (def (js-declared-before?) (or (comes? 'var') (js-top)))
 (def (for-good? k) (= k 'const'))
 (def (no-value fixed r) (if fixed (syntax "initializer expected") r (constant r (val 0))))
-(def (js-arity (f val)) (& (>> (load8 f 8) JS-ARITY) 255))
+(def (js-arity (f val)) (& (>> (load8 f 8) JS-ARITY) 63))
 (def (js-fixed-length? (t val) (k val)) (and (function-object? t) (str? k) (str-same k (js-length))))
 (closed (js-length-write (f val) (t val) (k val)) val
   (if (js-fixed-length? t (key-of k))
@@ -329,6 +329,7 @@
   (if (str? obj) (let (i (if (= key 0) 0 (+ (int-of key) 1))) (if (< i (units obj)) (int-word i) (val 0)))
     (= (js-own-holder obj) 0) (val 0)
     (js-proxy? (js-own-holder obj)) (proxy-asked (js-own-holder obj) "next" key)
+    (and (js-filled? (js-own-holder obj)) (or (= key 0) (int? key)) (< (if (= key 0) 0 (+ (int-of key) 1)) (js-size obj))) (int-word (if (= key 0) 0 (+ (int-of key) 1)))
     (rec go (t (js-own-holder obj) k key)
       (let (i (place-after t k) p (if (< i 0) -1 (next-place t i)))
         (if (>= p 0)
@@ -343,13 +344,13 @@
         (rec fill (i 0) (if (< i n) (do (at-set arr (+ i 1) (loadv (+ p0 (<< i 4)) 0)) (fill (+ i 1)))))
         (val (| (int arr) (<< T-MANY TAG))))))
 ;; A record: its register, its count and layout in the pool, what was free, where the rows and the pool of its items begin, whether all are plain constants,
-;; and the same two of the last item.
+;; the same two of the last item, and whether one is missing.
 (closed (array-begins)
-  (let (w (record 64) from (g F-FREE)
+  (let (w (record 72) from (g F-FREE)
         a (do (variable-at 0) (named-index (single -1) (name-of "Array")) (single -1))
         p (emit-op lua-index a (name-reg a (js-prototype)) -1)
         many-at (g POOL-TOP) t (js-made from p))
-    (store8 w 0 t) (store8 w 8 many-at) (store8 w 16 (g F-FREE)) (store8 w 24 (g ROW-TOP)) (store8 w 32 (g POOL-TOP)) (store8 w 40 1)
+    (store8 w 0 t) (store8 w 8 many-at) (store8 w 16 (g F-FREE)) (store8 w 24 (g ROW-TOP)) (store8 w 32 (g POOL-TOP)) (store8 w 40 1) (store8 w 64 0)
     (store8 many-at 8 (layout-sure (loadv many-at 8) (js-length)))
     w))
 ;; An object written in the program: what it has no name for its prototype has, which is the one of all objects if no other is given.
@@ -369,6 +370,7 @@
       (do (store8 many-at 0 (js-share-array p0 n)) (s ROW-TOP (load8 w 24)) (s POOL-TOP p0))
       (store4 many-at 0 n))
     (emit lua-field (constant (reg) (int-word n)) t (plain-constant (int (js-length))))
+    (if (load8 w 64) (helped js-holed t -1 t))
     (s F-FREE (load8 w 16)) (record-over w)
     (seen X-VALUE t 0)))
 ;; A record: the row that waits for its place, and the register that gets the value.
@@ -521,12 +523,13 @@
 (def (js-constructor (f val) (this val)) val
   (if (and (function-object? f) (not (js-nonconstructor? f))) (do (if (& (load8 f 8) JS-CLASS) (store8 ROOTS R-FRESH-THIS this)) f)
     (thrown (js-error-object (loadv ROOTS R-TYPE-ERROR-PROTO) (str-text "not a constructor")))))
+(def (js-kind (f val)) (& (>> (load8 f 8) JS-KIND) 3))
 (def (js-home (f val)) val (if (loadv f 16) (loadv f 16) (js-home-made f)))
 (rare (js-home-made (f val)) val
   (let (t (js-instance (loadv ROOTS R-FUNCTION-PROTO) (val 0)))
-    (if (not (js-nonconstructor? f))
-      (let (p (js-instance (loadv ROOTS R-OBJECT-PROTO) (val 0)))
-        (if (js-arity f) (raw-set p (name-of "constructor") f)) (raw-set t (js-prototype) p)))
+    (if (or (not (js-nonconstructor? f)) (& (js-kind f) IS-MANY))
+      (let (p (js-instance (loadv ROOTS (case (js-kind f) IS-MANY R-GENERATOR-PROTO 3 R-LATER-PROTO R-OBJECT-PROTO)) (val 0)))
+        (if (and (js-arity f) (not (js-kind f))) (raw-set p (name-of "constructor") f)) (raw-set t (js-prototype) p)))
     (let (arity (js-arity f)) (if arity (raw-set t (js-length) (int-word (- arity 1)))))
     (if (>> (load8 f 8) JS-NAMES) (raw-set t (name-of "name") (js-called f)))
     (store8 f 16 t) t))
