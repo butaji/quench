@@ -41,7 +41,7 @@
   (if (= n 0) (empty-str)
     (= (low-units (+ (int s) BYTES (<< from 1)) n) n) (if (= n 1) (letter (wide-at s from)) (let (r (str-room n)) (do (units-packed (+ (int r) BYTES) (+ (int s) BYTES (<< from 1)) n) r)))
     (let (r (wide-room n)) (do (units-in r 0 s from n) r))))
-(def (units-part (s val) from n) val (if (wide? s) (wide-part s from n) (str-part s from n)))
+(def (units-part (s val) from n) val (if (view? s) (view-part s from n) (wide? s) (wide-part s from n) (str-part s from n)))
 (closed (wide-join (a val) (b val)) val
   (let (n (units a) m (units b)) (if (= n 0) b (= m 0) a (let (r (wide-room (+ n m))) (do (units-in r 0 a 0 n) (units-in r n b 0 m) r)))))
 (def (unit-text u) val (if (u< u 128) (letter u) (let (r (wide-room 1)) (do (wide-put r 0 u) r))))

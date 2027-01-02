@@ -10,3 +10,7 @@ a123 a124 a12é a12 101 103
 81 88
 72 b a -1 426 true
 71 72 233 true
+1490 239400
+true true true undefined true
+254 1526 true 4 true 144 1845
+3900 true 3000 true false  6tail 4700

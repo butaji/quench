@@ -34,3 +34,12 @@
       (do (store2 a 6 0) (clear-wide (+ (int t) BYTES) (- (size-of t) BYTES))
           (if wide (do (units-in t 0 a 0 n) (wide-ends t n)) (do (bytes-in t 0 a 0 n) (store4 t 8 n)))
           (piece-in t n b m) (store2 t 6 GROWS) (text-view t wide (str-len t))))))
+;; A long piece cut from a text is a view of it as well. Pieces, letters and patterns are taken from a view as it is.
+(def SHORT-PART 256)
+(def (view-from (s val)) (let (at (view-at s)) (if (< at 0) 0 (>> at (+ 1 (& at 1))))))
+(closed (view-part (s val) from n) val (units-part (loadv s V-BLOCK) (+ (view-from s) from) n))
+(def (text-cut (s val) from n) val
+  (if (or (< n SHORT-PART) (wide-text? s)) (units-part s from n) (= n (str-len s)) s
+    (view? s) (text-view (loadv s V-BLOCK) (<< (+ (view-from s) from) 1) n) (text-view s (<< from 1) n)))
+(def (unit-in (s val) i) (if (view? s) (unit-at (loadv s V-BLOCK) (+ (view-from s) i)) (unit-at s i)))
+(def (text-place (s val)) (if (view? s) (+ (int (loadv s V-BLOCK)) BYTES (view-from s)) (+ (int s) BYTES)))      ; of a narrow one

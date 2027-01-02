@@ -95,7 +95,7 @@
     (val 0)))
 ;; A string owns its length and one read-only field per UTF-16 code unit.
 (closed (js-string-field (x val) (k val)) val
-  (if (= k (js-length)) (int-word (units x)) (and (int? k) (u< (int-of k) (units x))) (unit-text (unit-at (flat x) (int-of k))) (val 0)))
+  (if (= k (js-length)) (int-word (units x)) (and (int? k) (u< (int-of k) (units x))) (unit-text (unit-in x (int-of k))) (val 0)))
 ;; What is known of field k of o, as an array: who gives it, who takes it, what it lets others do, and its value.
 (closed (js-block-told (f val) (self val) (x val) (k val)) val
   (let (o (js-own-holder x) k (js-key k) proxy (and (!= o 0) (js-proxy? o)) v (if proxy (proxy-asked o "told" (js-key-text k k)) o (raw-get o k) (str? x) (js-string-field x k) (val 0)))

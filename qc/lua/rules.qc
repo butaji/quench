@@ -680,7 +680,7 @@
     (let (one (facts-say F-STR-METHOD k t)) (if (!= one -1) (val one) (index-other t k)))))
 (rare (index-other (t val) (k val)) val
   (if (and JS (lua-function? t)) (lua-index (js-home t) k)
-    (and JS (str? t) (or (int? k) (= k (js-length)))) (if (not (int? k)) (int-word (units t)) (u< (int-of k) (units t)) (unit-text (unit-at (flat t) (int-of k))) (val 0))
+    (and JS (str? t) (or (int? k) (= k (js-length)))) (if (not (int? k)) (int-word (units t)) (u< (int-of k) (units t)) (unit-text (unit-in t (int-of k))) (val 0))
     (and JS (str? t) (if (str? k) (digit-text? k) (and (float? k) (int? (key-of k))))) (index-other t (if (str? k) (js-key k) (key-of k)))
     (and JS (= (raw-kind t) K-MADE)) (val 0)   ; what WebAssembly made shows nothing of itself
     (let (h (index-of-meta (meta t))) (if h (index-with t k h) (no-index t 0)))))
