@@ -146,8 +146,9 @@
     (ints? a b) (= (int-of a) (int-of b))
     (js-nullish? a) (js-nullish? b) (js-nullish? b) 0
     (or (and (number? a) (number? b)) (and (str? a) (str? b)) (and (table? a) (table? b))) (lua-eq a b)
-    (or (js-object? a) (js-object? b)) (js-eq-asked a b)
-    (js-eq-other a b)))
+    (js-eq-kinds a b)))
+;; Two of different kinds are rare, and a step that holds no more than the rest has it in place.
+(rare (js-eq-kinds (a val) (b val)) (if (not JS) 0 (or (js-object? a) (js-object? b)) (js-eq-asked a b) (js-eq-other a b)))
 (def (js-ne (a val) (b val)) (lua-flip (js-eq a b)))
 ;; An object is asked for its text. Of all others the numbers are compared.
 (def (js-object? (v val)) (not (or (number? v) (str? v) (js-nullish? v) (= (tag-of v) T-BOOL))))
