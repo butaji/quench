@@ -21,7 +21,7 @@
 (def FIRST-OWN 18432)
 (def NONE 65535)
 (def O-CONST 0) (def O-MOVE 1) (def O-IF 2) (def O-ELSE 3) (def O-END 4) (def O-LOOP 5) (def O-AGAIN 6) (def O-LEAVE 7) (def O-RET 8) (def O-CALL 9)
-(def O-ARGS 11) (def O-STORE8 23) (def O-LOADV 39) (def O-SITE 55) (def O-NUMBER 57) (def O-ROUND 58) (def GONE 63)
+(def O-ARGS 11) (def O-STORE8 23) (def O-LOADV 39) (def O-SITE 55) (def O-NUMBER 57) (def O-ROUND 58) (def GONE 63) (def O-HAPPENS 188)
 (def (align8 n) (& (+ n 7) -8))
 (def (arg-rows n) (/ (+ n 2) 3))
 (def (row-width (r place)) (if (= (row-op r) O-CALL) (+ 1 (arg-rows (row-b r))) 1))
@@ -70,6 +70,7 @@
 ;; 59 top-moves a    the same, but it stays so: who has called gives back his own
 ;; 60 seldom a       nothing, but the way that comes here is cold, if a isn't known: so it is printed apart from what always runs. It must be what the test
 ;;                  in front asks: where facts decide that, the way is the only one
+;; 188 happens a     nothing, but the row that makes a stays, as it may trap: 60 + 128, so its registers are read as those of 60
 ;; 57 number d k    only in a step: d = the word of the whole number k - 2^31, k = a + 65536 * b
 ;; 61 ctz d a       count trailing zero bits, 64 for zero
 ;; 62 f32 d a b     b is 0: the bits of the float whose 32 bits a holds; 1: the 32 bits of the nearest to float a. What b is must be known
@@ -83,7 +84,7 @@
 (def NAMES "load1 16 2 load2 17 2 load4 18 2 load8 19 2 store1 20 3 store2 21 3 store4 22 3 store8 23 3 loadv 39 2
   + 24 2 - 25 2 * 26 2 / 27 2 % 28 2 mulh 29 2 & 30 2 | 31 2 ^ 32 2 << 33 2 >> 34 2 >>> 35 2 = 36 2 < 37 2 u< 38 2
   f+ 40 2 f- 41 2 f* 42 2 f/ 43 2 fsqrt 44 1 f= 45 2 f< 46 2 f<= 47 2 float 48 1 trunc 49 1 floor 50 1 rarely 54 1 ctz 61 1 f32 62 2
-  vals 51 0 frame 52 1 functions 53 0 top-at 56 1 top-moves 59 1 seldom 60 1
+  vals 51 0 frame 52 1 functions 53 0 top-at 56 1 top-moves 59 1 seldom 60 1 happens 188 1
   call 10 1 sys 12 1 fresh 13 1 catch 14 2 throw 15 1
   let 100 0 rec 101 0 do 102 0 if 103 0 case 104 0 and 105 0 or 106 0 not 107 1 val 108 1 int 109 1 num 110 1 > 111 2 <= 112 2 >= 113 2 != 114 2 pointer 115 1
   f32x4+ 168 2 f32x4- 232 2 f32x4* 296 2 f32x4/ 360 2 f32x4-min 424 2 f32x4-max 488 2 f32x4= 552 2 f32x4< 616 2 f32x4<= 680 2 f32x4-no 744 2 f32x4!= 808 2 i8x16+ 872 2 i16x8+ 936 2 i32x4+ 1000

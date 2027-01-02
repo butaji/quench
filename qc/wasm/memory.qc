@@ -11,9 +11,9 @@
 (def (memory-kind m) (load8 (pointer m) -24))
 (def (memory-wide? m) (& (memory-kind m) 1))
 ;; Where the memories of this process lie: one behind the other, each with the room that it may ever have.
-(def MEMORIES-AT (<< 1 44))
+(def MEMORIES-AT (<< 1 44)) (def WIDE-AT (* 5 MEMORIES-AT))      ; those of 64 bits, which are as long as they say
 (def (near-memories? p) (or (u< (- p FIRST-MEMORY) (+ REACH PAGE-64K)) (u< (- p MEMORIES-AT) (<< 1 46))))
-(room MEMORIES-END 8)
+(room MEMORIES-END 16)
 (def MOST-PAGES 65536)
 (def REACH (+ (<< 1 33) PAGE-64K))       ; an address of 32 bits, an offset and the bytes there: all that isn't memory as far as that stays empty
 (def (at-most n most) (if (u< n most) n most))
@@ -21,8 +21,8 @@
 (def (pages-mapped at bytes) (sys 9 at bytes 3 0x4032 -1 0))
 (room MEMORIES VEC)
 (closed (memory-new pages most kind)
-  (let (from (if (= (load8 MEMORIES 0) 0) FIRST-MEMORY (max MEMORIES-AT (load8 MEMORIES-END 0))) m (+ from PAGE-64K) bytes (+ PAGE-64K (if (& kind 1) (* PAGE-64K (room-pages most)) REACH)))
-    (store8 MEMORIES-END 0 (+ from bytes)) (vec-add MEMORIES m) (memory-there m pages most kind) m))
+  (let (wide (& kind 1) end (nth MEMORIES-END wide) from (if wide (max WIDE-AT (load8 end 0)) (load8 end 0) (max MEMORIES-AT (load8 end 0)) FIRST-MEMORY) m (+ from PAGE-64K) bytes (+ PAGE-64K (if wide (* PAGE-64K (room-pages most)) REACH)))
+    (store8 end 0 (+ from bytes)) (vec-add MEMORIES m) (memory-there m pages most kind) m))
 (def (memory-there m pages most kind)
   (if (< (pages-mapped (- m PAGE) (+ PAGE (* pages PAGE-64K))) 0) (trap "out of memory")) (store8 (pointer m) -8 (* pages PAGE-64K)) (store8 (pointer m) -16 most) (store8 (pointer m) -24 kind))
 (closed (memory-grow n m)
@@ -34,16 +34,15 @@
 (def (page-count m) (>> (memory-bytes m) 16))
 (late (memory-pages m x) (page-count m))
 (rare (outside) (trap "out of bounds memory access"))
-;; The bytes at address A of memory M: are there N of them?
-(def (bytes-at a m n) (if (> (+ a n) (memory-bytes m)) (outside) (pointer (+ m a))))
+;; The bytes at address A of memory M: are there N of them? In one of 32 bits the processor asks.
+(def (bytes-at a m n) (do (if (not (near-memories? m)) (if (> (+ a n) (memory-bytes m)) (outside))) (pointer (+ m a))))
 ;; An address of 64 bits and its offset: what is too large for any memory stays so.
 (late (far-place a off) (let (s (+ a off)) (if (or (u< s a) (u< (<< 1 60) s)) (<< 1 60) s)))
 (def (load-size k) (case k (1 3) 3 (0 2 12 13) 2 (4 5 8 9) 0 1))
 (def (load-gives k) (case k (0 4 5 6 7) 127 2 125 3 124 126))
 (def (load-does k a m)
-  (let (p (bytes-at a m (<< 1 (load-size k))))
-    (case k (0 2) (load4 p 0) (1 3) (load8 p 0) (4 5) (if (= k 4) (wrap (sx (load1 p 0) 8)) (load1 p 0)) (6 7) (if (= k 6) (wrap (sx (load2 p 0) 16)) (load2 p 0))
-      8 (sx (load1 p 0) 8) 9 (load1 p 0) 10 (sx (load2 p 0) 16) 11 (load2 p 0) 12 (sx (load4 p 0) 32) (load4 p 0))))
+  (let (size (load-size k) p (bytes-at a m (<< 1 size)) v (case size 0 (load1 p 0) 1 (load2 p 0) 2 (load4 p 0) (load8 p 0)))
+    (do (happens v) (case k 4 (wrap (sx v 8)) 6 (wrap (sx v 16)) 8 (sx v 8) 10 (sx v 16) 12 (sx v 32) v))))
 (family LOADS load-does 14)
 (def (store-size k) (case k (1 3) 3 (0 2 8) 2 (4 6) 0 1))
 (def (store-takes k) (case k (0 4 5) 127 2 125 3 124 126))

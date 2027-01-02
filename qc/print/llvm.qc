@@ -226,7 +226,7 @@ declare i64 @llvm.cttz.i64(i64, i1)
             53 (ir-store d (ir-start "load i64, ptr @base\n"))
             (56 59) (ir-top-set (ir-read a))
             61 (ir-store d (ir-unary "call i64 @llvm.cttz.i64(i64 " (ir-read a) ", i1 false)"))
-            (60 63) 0
+            (60 63 O-HAPPENS) 0
             (over-budget "unknown LLVM row\n" i op 63)))
         (+ i 1)))))
 (closed (ir-body n (body result))
