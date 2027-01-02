@@ -757,14 +757,17 @@
         (if (< k (row-b (its-row i)))
           (if (!= (argument-of i k) base) (go (+ k 1))
             (if (= (owner (argument-place k)) -1) (stands-in base (argument-place k)))))))))
+;; One that stands already where another one is passed would be gone before the call reads it: then this says 0 and has printed nothing.
+(def (passed-into? i used)
+  (rec go (k 0) (and (< k (row-b (its-row i))) (or (let (to (argument-place k)) (and (& (bit to) used) (!= (owner to) (argument-of i k)))) (go (+ k 1))))))
 (closed (call-by-record i p tail)
   (do (if tail (passed-base i p))
       (choose-address p CODE-WORD i (| ARGUMENT-BITS HALF-BIT))
       (let (used (| (word-bit (load8 MEMORY 0)) (word-bit (load8 MEMORY 8))))
-        (do (if (and (& used HALF-BIT) (not (keeps-half))) (do (if tail (call-answer 4) (stepped call-answer 2)) (half-for 0 0) (answer-loaded))
+        (if (passed-into? i used) 0 (do (if (and (& used HALF-BIT) (not (keeps-half))) (do (if tail (call-answer 4) (stepped call-answer 2)) (half-for 0 0) (answer-loaded))
               (do (if tail (call-memory 4) (stepped call-memory 2)) (half-for 0 0)))
             (address-ready)
-            (pass-all i (row-b (its-row i)) argument-place (| ARGUMENT-BITS used))))))
+            (pass-all i (row-b (its-row i)) argument-place (| ARGUMENT-BITS used)) 1)))))
 (def (word-bit p) (if (= p NOWHERE) 0 (bit p)))
 
 (closed (print-call i tail)
@@ -790,7 +793,7 @@
           (if (> n 2) (passed-over d (argument-place 2) ARGUMENT-BITS)))
       (= op 9) (do (if tail (jump-near (row-a r)) (stepped call-near (row-a r))) (half-for (row-a r) alone) (pass-all i (row-b r) argument-place ARGUMENT-BITS))
       (fixed (row-a r)) (let (n (constant-of (row-a r))) (if tail (call-place 4 n) (stepped call-known n)) (half-for 0 0) (pass-all i (row-b r) argument-place ARGUMENT-BITS))
-      (!= (record-of (row-a r) i) NONE) (call-by-record i (record-of (row-a r) i) tail)
+      (let (by (record-of (row-a r) i)) (and (!= by NONE) (call-by-record i by tail))) 0
       (not (& ARGUMENT-BITS (bit-of (row-a r))))
         (let (a (row-a r) p (find-place a RAX -1 (| ARGUMENT-BITS HALF-BIT) ARGUMENT-BITS) to (if (& (bit p) HALF-BIT) RAX p))
           (do (if tail (call-table 4 to) (stepped call-far to)) (half-for 0 0) (copy-place to p) (ready a p RAX) (pass-all i (row-b r) argument-place (| ARGUMENT-BITS (bit p)))))

@@ -44,7 +44,7 @@
 (def (walk-in g base to)
   (if (> (+ base 8192) (- CELLS-AT 1048576)) (exhausted)
     (rec go (g g)
-      (let (regs (pointer (load8 (- (fn-rows g) STEPS-HEAD) 40)) v (if regs (walk-seen regs g base to) (run-steps (fn-rows g) base g to)) next (load8 NEXT-WALKED 0))
+      (let (regs (pointer (load8 (- (fn-rows g) STEPS-HEAD) 40)) v (if (= regs NO-STEPS) (do (steps-read g) (walk-in g base to)) regs (walk-seen regs g base to) (run-steps (fn-rows g) base g to)) next (load8 NEXT-WALKED 0))
         (if next (do (store8 NEXT-WALKED 0 0) (go (fn next))) v)))))
 ;; The last call gives its frame up: what it passes goes to the start, and who began this walk goes on with that function.
 (room NEXT-WALKED 8)
@@ -60,8 +60,8 @@
     (let (v (run-steps (fn-rows g) base g to)) (store8 REF-FRAMES 0 before) v)))
 (def (loop-inside (pc place) at f) place (let (top (load8 FRAMES-TOP 0)) (do (store8 FRAMES-TOP 0 (nth at (fn-registers f))) (pointer (call (load4 pc 4) (int at))))))
 ;; HEAT. In front of the steps of each function: where its bytes stand 0, its module 8, how many bytes 16, its door (wasm/heat.qc) 24, how often it was called 32,
-;; which registers lead into the heap 40: how many, then their numbers, 4 bytes each.
-(def STEPS-HEAD 48)
+;; which registers lead into the heap 40: how many, then their numbers, 4 bytes each, or NO-STEPS: a body that was only checked gets its steps when it first runs.
+(def STEPS-HEAD 48) (def NO-STEPS 1)
 (room CALLS-HOT 8) (room LOOPS-HOT 8)      ; how often makes code worth it; 0: never
 (def (hot? n)
   (let (h (- (fn-rows (fn n)) STEPS-HEAD) k (+ (load8 h 32) 1))
