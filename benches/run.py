@@ -42,7 +42,7 @@ def timed(command, rounds):
 def per_round(command):
     rounds = 1
     start = min(timed(command, rounds)[0] for _ in range(TRIALS))
-    while timed(command, rounds)[0] - start < SHORTEST and rounds < 1 << 40:
+    while timed(command, rounds)[0] - start < SHORTEST and rounds < 1 << 28:
         rounds *= 4
     short, long = (min(timed(command, n)[0] for _ in range(TRIALS)) for n in (rounds, 3 * rounds))
     return (long - short) / 2 / rounds * 1e9
