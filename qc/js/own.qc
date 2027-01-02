@@ -149,7 +149,7 @@
 (def (said? p n) (and (said-bit? (load2 p 2)) (not (text-read? n)) (let (by (load2 p 6) asked (bit-of-room NAMES-ASKED (few-bits (load2 p 2)))) (if (= by 0) 1 (= by COMES-LATER) asked (>= by BY-OBJECT) (and asked  (both-said? (- by BY-OBJECT) (load2 p 2))) (text-read? (- by 1)))) (is-name? (+ p 8 (load1 p 4)) (load1 p 5))))
 (data (JS-OWN) ("#fn" js-callable) ("#at" js-at-place) ("#int" js-whole) ("#array" js-is-array) ("#object" js-no-null) ("#keys" js-keys) ("#above" js-above-of) ("#proto" js-below) ("#trim" js-trimmed) ("#single" js-single) ("#lib" js-gets-own) ("#answers" js-answers-for ALL) ("#block" js-block-told) ("#table" js-plain-table) ("#json" js-json) ("#jsontext" js-json-text) ("#find" js-finds) ("#keep" js-keeps ALL) ("#clock" js-clock) ("#days" js-days) ("#date" js-date) ("#plain" js-plain-of) ("#symbol" js-symbol) ("#says" js-symbol-says) ("#format" js-formatted) ("#uri" js-uri-in) ("#unuri" js-uri-out)
   ("#view" js-view) ("#of" js-view-of) ("#size" js-kind-size) ("#move" js-moved) ("#look" js-looked) ("#put" js-put-in) ("#escape" js-escape) ("#read" js-file-read) ("#last" js-last) ("#parts" js-parts) ("#code" js-module-code) ("#cell" js-cell) ("#from64" js-from-64)
-  ("#wasm" js-wasm-begins) ("#module" js-wasm-module) ("#ports" js-wasm-says) ("#links" js-wasm-links) ("#memory" js-wasm-memory) ("#buffer" js-wasm-buffer) ("#grows" js-wasm-grows) ("#cells" js-wasm-table) ("#global" js-wasm-global) ("#function" js-wasm-function))
+  ("#wasm" js-wasm-begins) ("#module" js-wasm-module) ("#ports" js-wasm-says) ("#links" js-wasm-links) ("#sections" js-wasm-sections) ("#exception" js-wasm-exception) ("#memory" js-wasm-memory) ("#buffer" js-wasm-buffer) ("#grows" js-wasm-grows) ("#cells" js-wasm-table) ("#global" js-wasm-global) ("#function" js-wasm-function))
 ;; A global that the program gave a value itself keeps it.
 (def (own-given (o val) (k val) (v val))
   (let (world (= o (loadv ROOTS R-GLOBALS)))
@@ -183,7 +183,7 @@
   (answered-with "Map" "size") (answered-with "Set" "size") (answered-with "performance" "timeOrigin") (answered-with "Symbol" "description") (answered-with "__proto__" "__proto__")
   (answered-with "buffer" "buffer") (if (program-says? "byteLength") (answered-with "byteLength" "byteLength")) (if (program-says? "ArrayBuffer") (answered-with "ArrayBuffer" "byteLength"))
   (answered-with "TypedArray$" "byteLength") (answered-with "TypedArray$" "buffer") (answered-with "TypedArray$" "byteOffset") (answered-with "DataView" "byteLength") (answered-with "DataView" "buffer") (answered-with "DataView" "byteOffset") (answered-with "byteOffset" "byteOffset")
-  (answered-with "WebAssembly" "buffer") (answered-with "WebAssembly" "value") (answered-with "WebAssembly" "length")
+  (answered-with "WebAssembly" "buffer") (answered-with "WebAssembly" "value") (answered-with "WebAssembly" "length") (answered-with "WebAssembly" "JSTag") (answered-with "WebAssembly" "Uint8Array")
   (answered-with "Int8Array" "TypedArray$") (answered-with "Uint8Array" "TypedArray$") (answered-with "Uint8ClampedArray" "TypedArray$") (answered-with "Int16Array" "TypedArray$") (answered-with "Uint16Array" "TypedArray$") (answered-with "Int32Array" "TypedArray$") (answered-with "Uint32Array" "TypedArray$") (answered-with "Float32Array" "TypedArray$") (answered-with "Float64Array" "TypedArray$"))
 (def (any-text-said?) (rec go (p OWN-TEXTS n 0) (let (size (load2 p 0)) (if (= size 0) 0 (said? p n) 1 (go (+ p size) (+ n 1))))))
 (def (library-said)

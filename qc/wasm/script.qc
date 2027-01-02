@@ -21,7 +21,7 @@
 (rare (wasm-mistake text) val (wasm-fails (loadv ROOTS R-TYPE-ERROR-PROTO) (str-text text)))
 ;; VALUES. What JavaScript gives is made a plain value first: that may run anything. Then the word of it is taken, which makes nothing.
 (def (js-for-wasm (v val) t) val
-  (case t (I32 F32 F64) (js-number v) (I64 V128) (wasm-mistake "no such value yet") v))
+  (case t (I32 F32 F64) (js-number v) (I64 V128) (wasm-mistake "no such value yet") (if (and (= v JS-NULL) (not (has-default? t))) (wasm-mistake "null where none may be") v)))
 (def (word-for-wasm (v val) t)
   (case t I32 (wrap (js-bits-in v)) F32 (f32 (int (as-float v)) 1) F64 (int (as-float v))
     (if (= v JS-NULL) 0 (not (under-function? t)) (int (if (= v 0) (js-end-mark) v))
@@ -36,7 +36,9 @@
     (if (!= f 0) f (let (c (make-closure (listing js-into-wasm) 1 2)) (do (store8 c 16 0) (store8 c 24 k) (raw-set all k c) c)))))
 ;; INTO WEBASSEMBLY. L: `this` and what the function gets.
 (room WORDS-GIVEN 8192) (room COUNT-GIVEN 8) (room ALL-WELL 8)
+;; Said last by what ran to its end; who asks takes it back, as another may run around it.
 (def (all-well (v val)) val (do (store8 ALL-WELL 0 1) v))
+(def (well-ended) (let (w (load8 ALL-WELL 0)) (do (store8 ALL-WELL 0 0) w)))
 (closed (wasm-runs (n val)) val (all-well (val (wasm-gives (int-of n) WORDS-GIVEN (load8 COUNT-GIVEN 0)))))
 (closed (js-into-wasm (f val) (l val)) val
   (let (n (int-of (loadv f 24)) t (type-at (fn-type n)) k (type-takes t) m (type-gives t) given (- (list-count l) 1))
@@ -49,28 +51,65 @@
 ;; RUNS does that for X. What is thrown on the way comes by here, and the frames of who will never go on are given back.
 (def (ran-in-wasm runs (x val)) val
   (let (top (load8 FRAMES-TOP 0) frames (load8 REF-FRAMES 0) v (do (store8 ALL-WELL 0 0) (catch runs x)))
-    (if (and (load8 ALL-WELL 0) (not (load8 WASM-THROWN 0))) v (wasm-left top frames v))))
+    (if (and (well-ended) (not (load8 WASM-THROWN 0))) v (wasm-left top frames v))))
 (rare (wasm-left top frames (v val)) val
   (store8 FRAMES-TOP 0 top) (store8 REF-FRAMES 0 frames) (store8 NEXT-WALKED 0 0)
-  (if (load8 WASM-THROWN 0) (do (store8 WASM-THROWN 0 0) (wasm-fails (wasm-root W-TRAP) (str-text "uncaught exception")))
-    (= (int v) (load8 TRAPPED 0)) (wasm-fails (wasm-root W-TRAP) (str-text (pointer (int v))))
+  (if (load8 WASM-THROWN 0) (let (e (loadv WASM-THROWN 0)) (do (store8 WASM-THROWN 0 0) (thrown (exception-out e))))
+    (= (int v) (load8 TRAPPED 0)) (let (o (js-error-object (wasm-root W-TRAP) (str-text (pointer (int v))))) (do (raw-set o (exception-key) (val TRUE)) (thrown o)))
     (val (throw v))))
 ;; OUT OF IT: the record R says who is called, and what comes back goes on as the words of its type.
 (closed (js-from-wasm r)
   (let (r (pointer r) t (type-at (load8 r 8)) k (type-takes t) m (type-gives t) l (fixed-list (+ k 1)))
     (list-put l 0 (val 0))
     (rec go (i 0) (if (< i k) (do (list-put l (+ i 1) (from-wasm (loadv (nth WORDS-PASSED i) 0) (type-value t i))) (go (+ i 1)))))
-    (let (v (lua-first (lua-call-list (loadv r 0) l)))
-      (if (= m 0) 0
+    (let (v (if (load8 EVER-THROWS 0) (host-tried (loadv r 0) l) (lua-first (lua-call-list (loadv r 0) l))))
+      (if (or (= m 0) (load8 WASM-THROWN 0)) 0
         (= m 1) (word-for-wasm (js-for-wasm v (type-value t k)) (type-value t k))
         (let (got (fixed-list m))
           (rec go (i 0) (if (< i m) (do (list-put got i (js-for-wasm (js-at v i) (type-value t (+ k i)))) (go (+ i 1)))))
           (rec go (i 1) (if (< i m) (do (store8 (nth WORDS-PASSED (- i 1)) 0 (word-for-wasm (list-at got i) (type-value t (+ k i)))) (go (+ i 1)))))
           (word-for-wasm (list-at got 0) (type-value t k)))))))
+;; EXCEPTIONS. One of WebAssembly is an object there that says its tag and has the values; for JavaScript a WebAssembly.Exception holds it. What JavaScript throws has the
+;; first tag, and its value is what was thrown.
+(room JS-TAG 8)
+(def (exception-key) val (name-of "\sexception"))
+(def (exception-tag (e val)) (load8 e 8))
+(def (exception-type tag) (type-at (load8 (pointer tag) 0)))
+(def (exception-new tag (l val)) val
+  (let (t (exception-type tag) n (type-takes t))
+    (rec go (i 0) (if (< i n) (do (list-put l i (js-for-wasm (list-at l i) (type-value t i))) (go (+ i 1)))))
+    (let (e (struct-made t))
+      (store8 e 8 tag)
+      (rec go (i 0) (if (< i n) (let (k (type-value t i) at (+ (int e) (offset-of t i)) w (word-for-wasm (list-at l i) k)) (do (if (and (not (ref? k)) (= (size-log k) 2)) (store4 at 0 w) (ref? k) (store8 at 0 w) (do (store4 at 0 w) (store4 (+ at (if (halves? t (offset-of t i)) 8 4)) 0 (>> w 32)))) (go (+ i 1))))))
+      e)))
+(def (exception-value (e val) i) val
+  (let (t (exception-type (exception-tag e)) k (type-value t i) at (+ (int e) (offset-of t i)))
+    (from-wasm (if (ref? k) (loadv (pointer at) 0) (val (if (= (size-log k) 2) (load4 at 0) (+ (load4 at 0) (<< (load4 (+ at (if (halves? t (offset-of t i)) 8 4)) 0) 32))))) k)))
+(closed (exception-out (e val)) val
+  (if (= (exception-tag e) (load8 JS-TAG 0)) (exception-value e 0) (let (o (js-instance (wasm-root W-MADE) (val 0))) (do (raw-set o (exception-key) e) o))))
+(closed (exception-in (v val)) val
+  (let (e (if (table? v) (raw-get v (exception-key)) (val 0))) (if (!= e 0) e (let (l (fixed-list 1)) (do (list-put l 0 v) (exception-new (load8 JS-TAG 0) l))))))
+(closed (host-runs (p val)) val (all-well (lua-first (lua-call-list (list-at p 0) (list-at p 1)))))
+(closed (host-tried (f val) (l val)) val
+  (let (v (do (store8 ALL-WELL 0 0) (catch host-runs (list-2 f l)))) (if (well-ended) v (= v (loadv ROOTS R-OVERFLOW)) (val (throw v))
+    (let (e (exception-in (list-at v 1))) (if (= e (val TRUE)) (val (throw v)) (do (store8 WASM-THROWN 0 e) (val 0)))))))
+;; WHAT 0 makes a tag of the bytes X of a type; 1 puts a new exception of tag X with the values V in O; 2: is the one in O of tag X; 3: its value V.
+(closed (js-wasm-exception (f val) (self val) (what val) (x val) (o val) (v val)) val
+  (case (int-of what)
+    0 (let (l (view-of x) m (notes MODULE) n (load8 l V-SPAN) p (notes n))
+        (bytes-moved p (view-place l 0 0) n)
+        (store8 THIS-MODULE 0 m) (store8 AT-BYTE 0 p) (store8 END-BYTE 0 (+ p n)) (group-read)
+        (let (tag (tag-new (type-number 0))) (do (if (not (load8 JS-TAG 0)) (store8 JS-TAG 0 tag)) (int-word tag))))
+    4 (int-word (type-takes (exception-type (int-of x))))
+    1 (let (n (type-takes (exception-type (int-of x))) l (fixed-list n))
+        (rec go (i 0) (if (< i n) (do (list-put l i (js-at v i)) (go (+ i 1)))))
+        (raw-set o (exception-key) (exception-new (int-of x) l)) o)
+    (let (e (raw-get o (exception-key)) same (and (!= e 0) (= (exception-tag e) (int-of x))))
+      (if (= (int-of what) 2) (lua-bool same) (and same (int? v) (u< (int-of v) (type-takes (exception-type (int-of x))))) (exception-value e (int-of v)) (val 0)))))
 ;; MODULES. What F does without a word, or the text of what is wrong.
 (closed (wasm-reads (p val)) val (let (p (pointer (int p)) m (module-read (pointer (load8 p 0)) (load8 p 8))) (all-well (int-word m))))
 (def (module-tried p n ask) val
-  (let (a (fresh 16)) (do (store8 a 0 p) (store8 a 8 n) (store8 ASK-IMPORT 0 ask) (store8 ALL-WELL 0 0) (let (r (catch wasm-reads (val (int a)))) (if (load8 ALL-WELL 0) r (str-text (pointer (int r))))))))
+  (let (a (fresh 16)) (do (store8 a 0 p) (store8 a 8 n) (store8 ASK-IMPORT 0 ask) (store8 ALL-WELL 0 0) (let (r (catch wasm-reads (val (int a)))) (if (well-ended) r (str-text (pointer (int r))))))))
 ;; The bytes stay, for functions get their code from them later: what was made of them 0, they 8, how many 16, and if an instance took that 24.
 (closed (js-wasm-module (f val) (self val) (x val)) val
   (let (l (view-of x))
@@ -89,7 +128,18 @@
           (js-push-any a (int-word (if (and imports (= kind IMPORT-GLOBAL)) (load4 (pointer item) 16) item))) (go (+ i 1)))
         a))))
 (def (text-there p) val (str-of (pointer (+ p 8)) (load8 (pointer p) 0)))
-;; The import that is asked for is the next of the values: a function has no item, if it isn't one of WebAssembly, and all others are numbers.
+;; The sections of module H that have a name of their own, X: for each where its bytes stand and how many they are; or, with an ArrayBuffer TO, the bytes at X go there.
+(closed (js-wasm-sections (f val) (self val) (h val) (x val) (to val)) val
+  (if (!= to 0) (let (l (view-of to)) (do (bytes-moved (view-place l 0 0) (pointer (int-of x)) (load8 l V-SPAN)) to))
+    (let (h (pointer (int-of h)) at (load8 h 8) a (js-empty))
+      (store8 AT-BYTE 0 (+ at 8)) (store8 END-BYTE 0 (+ at (load8 h 16)))
+      (rec go ()
+        (if (bytes-left)
+          (let (id (u8) n (u32) end (+ (load8 AT-BYTE 0) n))
+            (if (= id 0) (let (k (u32) p (raw-bytes k) from (+ p k)) (if (and (= k (str-len x)) (same-bytes? p (+ (int x) BYTES) k)) (do (js-push-any a (int-word from)) (js-push-any a (int-word (- end from)))))))
+            (store8 AT-BYTE 0 end) (go))
+          a)))))
+;; The import that is asked for is the next of the values: a function has no item, if it isn't one of WebAssembly, and all others are numbers; of our text functions -1 - which (wasm/texts.qc).
 (room NEXT-VALUE 8) (room FOUND-VALUE 24)
 (closed (value-found module name)
   (let (i (load8 NEXT-VALUE 0) v (js-at (wasm-root W-VALUES) (* 2 i)))

@@ -1,0 +1,54 @@
+true true true
+0 1
+null
+-1
+no error undefined
+1 2
+a text
+out string
+string false false
+2 2
+RangeError: far
+out object
+RangeError false false
+3 2
+out Exception
+7
+object true false
+4 2
+undefined
+out undefined
+undefined false false
+5 past all RuntimeError
+out RuntimeError
+out object
+RuntimeError false true
+6 2
+out Exception
+out object
+object true false
+7 past all RuntimeError
+out RuntimeError
+out object
+RuntimeError false true
+8 2
+5
+out number
+number false false
+9 2
+out Exception
+out object
+object true false
+10 1
+null
+-1
+no error undefined
+object true false
+true false 0.5 3
+TypeError false false
+RangeError false false
+true 1 2.25 3.5 true 0
+TypeError false false
+true
+RuntimeError false true
+35000
