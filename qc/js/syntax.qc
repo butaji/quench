@@ -730,16 +730,10 @@
           (let (depth (- (load8 AHEAD-AT 0) deep) word (or (= prev '.') (= prev '?.')))
             (case k
               '<name>'
-<<<<<<< HEAD
-                (let (x (token) pair (case (str-len x) 3 (and (not word) (or (name-is? x "get") (name-is? x "set")) (not (name-ends?))) (6 14 16) (let (k (definition? x)) (do (if (and k (not (load8 OWN-TEXT 0))) (definition-noted k)) 0)) 0) front (or (name-is? x "async") (name-is? x "await")))
-                  (name-said x)
-                  (if word (name-asked x))
-                  (if (not word) (do (if (not top) (top-mark x)) (name-passed x head)))
-=======
                 (let (x (token) bit (name-bit x) special (bit-of-room SPECIAL-NAMES bit) pair (case (if special (str-len x) 0) 3 (and (not word) (or (name-is? x "get") (name-is? x "set")) (not (name-ends?))) (6 14 16) (let (k (definition? x)) (do (if (and k (not (load8 OWN-TEXT 0))) (definition-noted k)) 0)) 0) front (and special (or (name-is? x "async") (name-is? x "await"))))
                   (bit-put-on NAMES-SAID bit)
+                  (if word (bit-put-on NAMES-ASKED bit))
                   (if (not word) (do (if (not top) (top-mark x)) (if special (name-passed x head))))
->>>>>>> origin/v2-minimal
                   (next)
                   (if pair (accessor-noted))
                   ;; `async` and `await` change nothing of what stands in front of them, and `static {` begins a body.
