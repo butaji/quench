@@ -151,7 +151,8 @@ def compare(suite, program, mode, rivals, measured, references, definitions, can
 def launcher(directory):
     launch = directory / "launch"
     source = Path(__file__).parent / "awfy/launch.c"
-    subprocess.run(["cc", "-O2", source, "-o", launch], check=True)
+    static = ["-static"] * sys.platform.startswith("linux")  # a small one: its own pages are the floor of what is counted for the child
+    subprocess.run(["cc", "-O2", *static, source, "-o", launch], check=True)
     return launch
 
 
