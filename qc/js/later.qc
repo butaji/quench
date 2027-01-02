@@ -10,14 +10,15 @@
 (closed (stay-4 (a val) (b val) (c val) (d val)) val (let (a (at-hand a) b (at-hand b) c (at-hand c) d (at-hand d)) (stay-put (stay-put (stay-put (stay-put (stay-room 4) 0 a) 1 b) 2 c) 3 d)))
 (def (later-key) val (name-of "@@later"))
 (def (later-of (o val) size) val (let (l (if (table? o) (raw-get o (later-key)) (val 0))) (if (= (block-room l) size) l (val 0))))
-(def (made-later root size) val (let (o (js-instance (loadv ROOTS root) (val 0))) (do (raw-set o (later-key) (stay-room size)) o)))
+;; PROTO is read where the root stands by name: only such a root gets into a finished program (lua/objects.qc).
+(def (made-later (proto val) size) val (let (o (js-instance proto (val 0))) (do (raw-set o (later-key) (stay-room size)) o)))
 ;; A function of the library that holds something.
 (def (fn-holding f (x val)) val (let (c (make-closure f 0 2)) (do (store8 c 16 0) (store8 c 24 x) c)))
 
 ;; PROMISES: 0 waiting, 1 fulfilled, 2 rejected; the value; who waits for it, one behind the other; whether somebody asked.
 (def PROMISE 4) (def P-STATE 0) (def P-VALUE 1) (def P-WAITING 2) (def P-ASKED 3)
 (def (promise-of (p val)) val (later-of p PROMISE))
-(rare (new-promise) val (made-later R-PROMISE-PROTO PROMISE))
+(rare (new-promise) val (only-at-run) (made-later (loadv ROOTS R-PROMISE-PROTO) PROMISE))
 (def (state-of-promise (l val)) (if (= (stay-at l P-STATE) 0) 0 (int-of (stay-at l P-STATE))))
 ;; JOBS wait in a row: each node has a job and the next node. Who puts the first one there leaves who is to run them, so a program without any takes nothing along.
 (def JOB-WAITS 0) (def JOB-THEN 1) (def JOB-CALL 2)
@@ -109,6 +110,7 @@
 
 ;; The library: `Promise`, what stands in it, and what each promise has.
 (closed (js-new-promise (f val) (self val) (g val)) val
+  (only-at-run)
   (if (or (not (table? self)) (not (js-comes-from self (loadv ROOTS R-PROMISE-PROTO)))) (fails "Promise constructor cannot be invoked without 'new'")
     (not (function-object? g)) (fails "Promise resolver is not a function")
     (do (raw-set self (later-key) (stay-room PROMISE)) (settled-by self g (val 0)) self)))
@@ -196,17 +198,17 @@
 
 ;; GENERATORS: the coroutine; whether it has begun; whether it runs; of an async one also who asked, one behind the other, each with how, what and the promise.
 (def GENERATOR 5) (def G-THREAD 0) (def G-BEGUN 1) (def G-RUNS 2) (def G-ASKED 3)
-(closed (generator-made root (g val) (callee val)) val
-  (let (t (thread-made "generator" g) o (made-later root GENERATOR) p (lua-index callee (js-prototype)))
-    (if (table? p) (do (if (= (meta-of p) (loadv ROOTS R-OBJECT-PROTO)) (do (meta-set p (loadv ROOTS root)) (raw-set p (name-of "constructor") (val 0)))) (meta-set o p)))
+(closed (generator-made (proto val) (g val) (callee val)) val
+  (let (t (thread-made "generator" g) o (made-later proto GENERATOR) p (lua-index callee (js-prototype)))
+    (if (table? p) (do (if (= (meta-of p) (loadv ROOTS R-OBJECT-PROTO)) (do (meta-set p proto) (raw-set p (name-of "constructor") (val 0)))) (meta-set o p)))
     (stay-put (later-of o GENERATOR) G-THREAD t) o))
-(closed (js-generator (f val) (g val) (callee val)) val (generator-made R-GENERATOR-PROTO g callee))
-(closed (js-async-generator (f val) (g val) (callee val)) val (generator-made R-LATER-PROTO g callee))
+(closed (js-generator (f val) (g val) (callee val)) val (generator-made (loadv ROOTS R-GENERATOR-PROTO) g callee))
+(closed (js-async-generator (f val) (g val) (callee val)) val (generator-made (loadv ROOTS R-LATER-PROTO) g callee))
 (def (item-told (v val) over) val
   (let (o (js-instance (loadv ROOTS R-OBJECT-PROTO) (val 0))) (do (raw-set o (name-of "value") v) (raw-set o (name-of "done") (val (if over TRUE FALSE))) o)))
 ;; WHAT GOES OVER AN ARRAY: the array, the next place, what it gives of each (0: the item, 1: its place, 2: both).
 (def GOER 3)
-(closed (walk-of-items (x val) what) val (let (o (made-later R-ITEMS-PROTO GOER) l (later-of o GOER)) (do (stay-put l 0 x) (stay-put l 1 (int-word 0)) (stay-put l 2 (int-word what)) o)))
+(closed (walk-of-items (x val) what) val (let (o (made-later (loadv ROOTS R-ITEMS-PROTO) GOER) l (later-of o GOER)) (do (stay-put l 0 x) (stay-put l 1 (int-word 0)) (stay-put l 2 (int-word what)) o)))
 (def (js-items what (f val) (self val)) val (walk-of-items self what))
 (family JS-ITEMS js-items 3)
 (closed (js-next-of-items (f val) (self val)) val
@@ -252,7 +254,7 @@
 
 ;; `for await`: what has no iterator for that is taken as it is, and each item of it is waited for.
 (closed (js-later-items (f val) (x val)) val
-  (let (g (if (= x 0) x (lua-index x (name-of "@@asyncIterator")))) (if (= g 0) (js-items-of f x) (let (i (lua-first (lua-call-1 g x)) o (made-later R-LATER-PROTO 1)) (do (stay-put (later-of o 1) 0 i) o)))))
+  (let (g (if (= x 0) x (lua-index x (name-of "@@asyncIterator")))) (if (= g 0) (js-items-of f x) (let (i (lua-first (lua-call-1 g x)) o (made-later (loadv ROOTS R-LATER-PROTO) 1)) (do (stay-put (later-of o 1) 0 i) o)))))
 (closed (js-later-item (f val) (it val) (n val)) val
   (if (= (later-of it 1) 0) (let (v (js-next-item f it n)) (if (js-goes-on v) (js-await f v) v))
     (let (it (stay-at (later-of it 1) 0) r (js-await f (lua-first (lua-call-1 (lua-index it (name-of "next")) it))))

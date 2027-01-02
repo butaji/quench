@@ -335,7 +335,7 @@
 (rule (js:own-function how)
   (= how (or ("*" (also-many how)) ((no-more how)))) (= i (own-function-named (js:binding))) (function-filled i (function-read js:function (kind-of-maker 0 how) (own-function-self i) 0)))
 (rule (js:for)
-  (= slow (or ((when (waits?)) (any) 1) (0))) "(" (enter-block)
+  (= slow (or ((when (waits?)) (any) 1) ((no-more 0)))) "(" (enter-block)
   (or ((when (goes-over?))
         (= how (or ("var" BINDS-VAR) ((sees "let" "const") (BINDS-LET-or (for-good? (any)))) (BINDS-ANY)))
         (= head (place-pushed)) (head-passed)

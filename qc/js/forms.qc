@@ -270,10 +270,12 @@
     (do (if (and (cell? from) (= (load1 (local from) 14) 0)) (let (r (load2 (local from) 12)) (do (emit O-LOADV r r 8) (emit lua-cell r r 0)))) (rounds-apart (+ from 1) to))))
 
 ;; LOOPS OVER SOMETHING
+;; A text that fits into a word is a number in the code, and "of" is that of a function (print.qc, need-constants): so it is read letter by letter.
+(def (of-said? (w val)) (and (= (str-len w) 2) (= (str-byte w 0) 'o') (= (str-byte w 1) 'f')))
 (closed (goes-over?)
   (place-kept PLACE)
   (case (g TOK) ('var' 'let' 'const') (next) 0)
-  (let (is (case (g TOK) (';' '=' '<eof>') 0 (do (head-passed) (or (comes? 'in') (= (name-seen) (name-of "of")))))) (do (go-back-to PLACE) is)))
+  (let (is (case (g TOK) (';' '=' '<eof>') 0 (do (head-passed) (or (comes? 'in') (and (comes? '<name>') (of-said? (token))))))) (do (go-back-to PLACE) is)))
 ;; Passes what gets each item, up to `in` or `of`.
 (closed (head-passed)
   (let (deep (load8 AHEAD-AT 0) outer (load8 PASSES 0))

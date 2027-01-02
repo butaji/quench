@@ -1542,6 +1542,13 @@
 ;; 32 it calls a function that isn't known or writes into what was there before, 64 it looks at all that is in them too.
 (def LOOKS 0) (def KEEPS 1) (def HANDS 2) (def ACTS 32) (def SHOWS 64) (def GIVES-TEXT 128) (def ASKS-PLAIN 256)
 (def (js-type-error? f) (case f (js-class-entered js-const-error js-length-write js-includes js-starts-with js-ends-with) 1 0))
+;; The objects of js/later.qc that function F may make or call by name: one bit for each of their prototypes. All of their methods stay, and what they give are plain objects and errors.
+(def (among-four f first) (u< (- f first) 4))
+(def (later-makes f)
+  (if (not JS) 0
+    (case f (js-generator js-given-back) 1 (js-yield js-yield-all js-next-of-items) 3 (js-async-generator js-yield-later js-later-items js-later-item js-later-shut) 15
+      (js-new-promise js-resolved js-rejected js-then js-catch js-finally js-with-resolvers js-async js-await js-queue-job js-set-timer) 4
+      (if (among-four f JS-GOES) 1 (among-four f JS-ITEMS) 2 (among-four f JS-ALL) 4 (among-four f JS-LATER-GOES) 12 0))))
 (closed (what-done f)
   (case f
     (lib-next lib-pairs lib-ipairs lib-next-element lib-rawget lib-unpack lib-getmetatable lib-own-metatable) HANDS
@@ -1552,12 +1559,11 @@
     (lib-open lib-tmpfile lib-popen lib-io-input lib-io-output lib-io-read lib-io-write lib-io-lines lib-next-line lib-file-read lib-file-write lib-file-lines lib-file-close lib-file-shut lib-file-flush lib-setvbuf lib-file-seek) (+ KEEPS 16 ACTS)
     (if (or (loader-or-searcher? f) (case f (0 lib-rawset lib-time lib-set-any-metatable) 1 0)) (+ HANDS 8 ACTS)
         (and JS (js-type-error? f)) ACTS
+        (later-makes f) (+ HANDS 8 ACTS)
         JS (case f js-protect (+ KEEPS ACTS) (js-call js-apply) (+ HANDS 8 ACTS) js-object (+ HANDS 8) (js-new-regexp js-pattern js-re-exec js-re-test js-str-match js-str-replace js-str-replace-void js-str-search) (+ KEEPS HANDS 8 ACTS) (js-new-array js-push js-pop js-shift js-sort) (+ HANDS 4 ACTS)
              ;; What these get is read from lists that the run follows, and so is what was in them.
              (js-split js-slice js-concat js-splice js-unshift js-reverse) (+ KEEPS 4 ACTS) (js-delete js-items-of js-next-item js-nth-item js-rest-items js-items-shut js-join-items js-add-item js-array-of js-list-of js-pieces-over js-copy-fields js-fields-of js-drop-field
-                 js-proto-given js-statics js-above js-maker-of js-accessor
-                 js-async js-generator js-async-generator js-await js-yield js-yield-later js-yield-all js-given-back js-later-items js-later-item js-later-shut
-                 js-new-promise js-set-timer js-queue-job js-fulfils js-rejects js-resolved js-rejected js-then js-catch js-finally js-after-one js-after-none js-gives js-throws js-one-of-all js-with-resolvers js-next-of-items) (+ HANDS 8 ACTS) (js-resolve js-error js-unready js-create-global) ACTS (js-join js-show-array) (+ SHOWS GIVES-TEXT) js-find SHOWS (js-has-own js-itself js-show-object js-show-plain) LOOKS ASKS-PLAIN) LOOKS)))
+                 js-proto-given js-statics js-above js-maker-of js-accessor js-fulfils js-rejects js-after-one js-after-none js-gives js-throws js-one-of-all) (+ HANDS 8 ACTS) (js-resolve js-error js-unready js-create-global) ACTS (js-join js-show-array) (+ SHOWS GIVES-TEXT) js-find SHOWS (js-has-own js-itself js-show-object js-show-plain) LOOKS ASKS-PLAIN) LOOKS)))
 ;; What only the run can follow, and all that is in it.
 (rare (handed-out s) (if (load8 PROVING 0) (do (next-question) (handed-on s))))
 (def (handed-on s) (each-of s one-handed 0))
@@ -1575,6 +1581,14 @@
 ;; A library method, too, gets only those objects that have it under the name that was asked for.
 (def (lib-gets t i k self) (if (and (= k 1) (!= self 0)) self (seen-what (argument t i k))))
 (def (lib-gets-away t i n self) (rec go (k 1) (if (<= k (if (< n 0) 1 n)) (do (away (lib-gets t i k self)) (go (+ k 1))))))
+;; That a method stays in the program is asked for here: the library calls it by its name.
+(rare (all-names-asked (t val)) (let (l (layout-of t) m (table-id t)) (rec go (i 0) (if (< i (keys-count l)) (do (fact-of-both m (int (named (at (keys-of l) i)))) (go (+ i 1)))))))
+(def (later-made-by what)
+  (rec go (k 0)
+    (if (< k 4)
+      (do (if (& what (<< 1 k)) (let (root (case k 0 R-GENERATOR-PROTO 1 R-ITEMS-PROTO 2 R-PROMISE-PROTO R-LATER-PROTO)) (do (asks-behind root) (all-names-asked (loadv ROOTS root))))) (go (+ k 1)))
+      ;; the library calls them although no row does
+      (do (join-any! (gets 0 0)) (asks-behind R-OBJECT-PROTO) (asks-behind R-TYPE-ERROR-PROTO) (asks-behind R-ERROR-PROTO) (asks-behind R-ARRAY-PROTO)))))
 (closed (done-with f t i n self)
   (rec go (k 1) (if (<= k (if (< n 0) 1 n)) (do (shown-by (lib-gets t i k self)) (go (+ k 1)))))
   (let (what (what-done f))
@@ -1590,6 +1604,7 @@
           (if (not (js-type-error? f)) (asks-behind R-REFERENCE-PROTO)) (asks-behind R-ERROR-PROTO)
           (join! (fact-place UNSEEN (int (name-of "message"))) 1 LAST-OBJECT K-STR)
           (if (= f js-error) (do (asks-behind R-SYNTAX-PROTO) (asks-behind R-TYPE-ERROR-PROTO)))))
+    (if (later-makes f) (later-made-by (later-makes f)))
     (if (and JS (case f (js-copy-fields js-fields-of) 1 0)) (rec go (k 1) (if (<= k (if (< n 0) 1 n)) (do (order-seen (lib-gets t i k self)) (go (+ k 1))))))
     ;; the arrays and patterns that these give are none of the program's tables, and find their methods like all
     (let (root (if JS (case f (js-split js-slice js-concat js-splice js-re-exec js-str-match js-pieces-over js-array-of js-rest-items js-items-of) R-ARRAY-PROTO js-fields-of R-OBJECT-PROTO (js-new-regexp js-pattern) R-REGEXP-PROTO 0) 0)) (if root (asks-behind root)))
@@ -1699,8 +1714,8 @@
     (and (= f lib-assert) (or (< n 0) (and n (not all))))
       (if (or (> n 0) all) (join-value! p (argument t i 1)) (join-items! p (seen-what (argument t i 1)) 0))
     (and JS (> n 0) (case f (js-push js-pop js-cut) 1 js-new-array (table-being (seen-what (argument t i 1))) 0)) (js-list-used p t i n f)
-    (do (if (or (= f lib-create) (= f lib-wrap)) (need-block B-THREADS))
-        (if (= f 0) (join-any! p) (<= (fn-lo (fn f)) (fn-hi (fn f))) (let (s (what-given (fn f)) lo (fn-lo (fn f)) hi (fn-hi (fn f))) (if all (join! p lo hi s) (join-pick! p s lo hi 0))))
+    (do (if (or (= f lib-create) (= f lib-wrap) (& (later-makes f) 13)) (need-block B-THREADS))
+        (if (or (= f 0) (later-makes f)) (join-any! p) (<= (fn-lo (fn f)) (fn-hi (fn f))) (let (s (what-given (fn f)) lo (fn-lo (fn f)) hi (fn-hi (fn f))) (if all (join! p lo hi s) (join-pick! p s lo hi 0))))
         (any-name? f)
         (done-with f t i n (if (and JS (> n 0) (!= f 0)) (self-for t i f) 0)))))))
 (rare (args-away t i n) (rec go (k 1) (if (<= k (if (< n 0) 1 n)) (do (got-away (argument t i k)) (go (+ k 1))))))
