@@ -338,6 +338,9 @@
 (def (release-destination at size source)
   (sys 11 (if (= source at) (+ at (* 2 size) PAGE) at) (- size PAGE)))
 (use "rt/slide.qc")
+;; How far a sliding heap has ever reached. Its pages are there already: to fill them again costs no memory, and a collection less.
+(room REACHED 8)
+(def (had-before used slides) (let (most (if slides (max used (load8 REACHED 0)) 0)) (do (store8 REACHED 0 most) most)))
 (def (can-slide?) (not (or (region?) (and (block-on B-THREADS) (load8 THREADS 0)))))
 ;; What only reads programs lies apart, beside what only compiles them (qx/reach.qc). Its pages are as the file has them, so the system may have them back:
 ;; at the first collection, as a run that has none is over soon. Image writers without such a part leave its place and size 0, and a finished program has no usual run.
@@ -408,10 +411,10 @@
         (do
           (if more (do (seldom more) (sys 11 (if (< old (+ source size)) source (- source PAGE)) (+ span PAGE))))
           (store8 HELD-FROM 0 0)
-          ;; A budget leaves room for a copy. A heap that slides needs none: new objects get as much as is alive, and the whole budget or more only while it grows.
+          ;; A budget leaves room for a copy. A heap that slides needs none: new objects get as much as is alive, more while it grows, and always what it has reached before.
           ;; A pending list can exceed the live set. Always leave room for it
           ;; or a second slide will find nothing to reclaim and repeat forever.
-          (spaces! at-then size-then to end (if (not (and stays want)) budget (max want (if (< (<< freed 3) made) (+ budget live) (< (<< freed 1) made) budget live))) stays)
+          (spaces! at-then size-then to end (if (not (and stays want)) budget (max (- (had-before used slides) live) (max want (if (< (<< freed 1) made) (+ budget live) live)))) stays)
           ;; From now on the heap stays here: nobody needs the other spaces.
           (if (and stays (not slides)) (do (seldom slides) (emptied at-then to) (emptied (load8 HEAP 8) (+ at-then (* SPACES size-then)))))
           ;; A full next window will force a new arena. Drop the empty destination now.
