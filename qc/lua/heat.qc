@@ -220,7 +220,8 @@
 (def (unspent p) (- (* WALKED-PER-ROUND (load4 p 4)) (load8 p COST-SO-FAR)))
 ;; The rows of a loop are walked twice as often as others.
 ;; How many entries or rounds pay for one row that mix walks. That takes about 200 ns in JavaScript, whose operations open into more, and a round gains some 30.
-(def ROUNDS-PER-VISIT 12)
+;; Lua waits for a third: 1 is too early for one round of most programs, 12 too late from five on (benches/kept.py).
+(def ROUNDS-PER-VISIT (+ 4 (* 8 JS)))
 (def (price-of f) (* ROUNDS-PER-VISIT (entry-cost (fn-count f))))
 ;; Price and score are rounds; unspent is visits, so convert the full price with WALKED-PER-ROUND.
 (def (pending-price p f) (<< (price-of f) (min (load1 p CHANGED) 2)))
