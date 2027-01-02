@@ -100,21 +100,27 @@ The wrapper builds both Quench drivers. Peak RSS measurements require
 Linux `/proc` and permission to trace a child process with `ptrace`.
 
 ```sh
-bench/against --matrix --staged --seed 0 --trials 9 --jobs 3 --lua lua5.4 --clang clang-19
+sh tools/install-lua-oracles.sh lua55
+sh tools/install-lua-oracles.sh luajit
+bench/against --matrix --seed 0 --trials 9 --jobs 3 --lua lua5.4 --clang clang-19
 ```
 
 The matrix generates one app per size and complexity pair, from XS through
 XXXL on each axis. Omit `--seed 0` for a random starting seed. Add
 `--continuous` to keep running new groups of 49. For a quick correctness
 check of one cell, run
-`bench/against --suite apps --staged --seed 0 --lua lua5.4 --verify-only`.
+`bench/against --generator portable --seed 0 --count 1 --lua lua5.4 --verify-only`.
 
-Each job checks native AOT and Clang-compiled Quench LLVM IR against Lua
-5.4. Clang optimizes the complete module with `-O3 -march=native`.
+Both `--matrix` and `--instant` default to `--generator portable`. All six
+engines run the same Lua source and must match PUC Lua 5.4 output.
+Quench compares `--no-jit` with PUC Lua 5.5, default with JIT-enabled
+LuaJIT, and native AOT with Clang on Quench LLVM IR. Clang optimizes
+the complete module with `-O3 -march=native`. Use `--generator v2`
+to replay the full Lua 5.4 grammar against LLVM alone.
 Open the printed directory under `target/against/apps-0.*/` for
 `matrix.md`, `matrix.json` and per-seed replays. Reports distinguish
 outright wins from confirmed **1.1× wins**. Quench needs at least 1.1×
-the LLVM throughput and at most 1/1.1 of its startup time and peak RSS.
+each reference engine’s throughput and at most 1/1.1 of its startup time and peak RSS.
 The medians and at least 80% of five or more pairs must meet each target.
 A timed matrix exits 0 when every case meets all targets, 3 for missed
 or uncertain targets and 1 for a failed job. See the
@@ -124,10 +130,9 @@ for retries, profiling and the optional `--improve` rule search.
 For a live stream that starts the next application as soon as a worker is
 free, use `bench/against --instant --lua lua5.4`. It defaults to three
 workers and continues until interrupted; add `--seed N --count N` for a
-bounded session. Each case is checked against Lua 5.4 and measured against
-the same optimized LLVM image. A confirmed target miss can launch an
+bounded session. A confirmed target miss can launch an
 isolated search of up to two compiler settings while other workers continue.
-Only a verified 1.1× win on all three metrics can become the driver pair
+Only a verified 1.1× win on every metric in every comparison can become the driver pair
 for later seeds in that session. Trial builds and patches stay under `instant-fixes/`; the QC
 sources in the workspace are not changed. `events.jsonl` records stages and
 times, and `resume.json` lets `bench/against --resume PATH` continue pending
@@ -459,8 +464,10 @@ function or its rows. These checks do not prove optimality for every program.
 
 Lua 5.5.1 and LuaJIT are independent reference executables. The `luajit` comparison mode runs with `-joff` and checks that JIT is disabled. `lua` remains available as an optional Lua 5.4 comparison.
 
+On Linux, install the pinned optional references with `sh tools/install-lua-oracles.sh lua55` and `sh tools/install-lua-oracles.sh luajit`. The executables are `target/lua5.5/lua` (PUC Lua 5.5.1, verified archive hash) and `target/luajit/bin/luajit` (LuaJIT 2.1 at a pinned upstream commit, JIT enabled). They are build outputs and are not tracked.
+
 ```sh
-python3 bench/awfy/compare.py --lua55 /path/to/lua5.5 --luajit /path/to/luajit --runs 1 sieve
+python3 bench/awfy/compare.py --lua55 target/lua5.5/lua --luajit target/luajit/bin/luajit --runs 1 sieve
 python3 bench/awfy/compare.py --lua /path/to/lua5.4 --lua55 /path/to/lua5.5 --luajit /path/to/luajit --modes lua,lua55,luajit,luajit-on,no-jit,default,aot,cpp bounce
 ```
 

@@ -32,6 +32,8 @@ python3 bench/awfy/board.py --lua55 /path/to/lua5.5 --luajit /path/to/luajit --c
 benches/fill.py linux-x86_64 target/board.txt
 ```
 
+Install reproducible Linux Lua references with `sh tools/install-lua-oracles.sh lua55` and `sh tools/install-lua-oracles.sh luajit`. They land at `target/lua5.5/lua` (official PUC Lua 5.5.1) and `target/luajit/bin/luajit` (pinned LuaJIT 2.1 with JIT enabled).
+
 The Linux Lua 5.5.0 and LuaJIT comparison in [lua/linux.md](lua/linux.md) is an older diagnostic baseline. Individual Lua pages retain an earlier Lua 5.5.1 snapshot. Build the per-workload C++ references first with `bench/awfy/build-cpp target/awfy-cpp`; the board's shared C++ harness is only a startup proxy.
 
 `fill.py` writes only between the two marks of each page. The algorithm table and differences remain hand-maintained. The page-level no-JIT snapshot uses Lua 5.5.1 and LuaJIT with `-joff`; default mode uses LuaJIT with JIT on. Pass `--lua /path/to/lua5.4` only to add Lua 5.4 as a legacy no-JIT reference. The current Linux gate dataset below uses Lua 5.5.0; the per-page Lua 5.5.1 tables are historical snapshots. Use `benches/round.py --code NAME` to measure one primitive and inspect its hot code. Use `--cpp-dir target/awfy-cpp` to compare AOT against per-workload C++ binaries rather than the shared-harness startup proxy. Both languages use the single `target/quench` binary, or the same named binary in `--quench DIR`; the `.lua` or `.js` source suffix selects the front end. The number of a primitive is what one step costs once the program is warm. Startup and compilation are excluded.
@@ -52,12 +54,18 @@ bench/against --seed 5775 --rounds 5000000 --trials 13 --code
 bench/against --edges
 ```
 
-### Lua 5.4 application matrix
+### Lua application matrix
 
 `--suite apps` visits every pairing of seven sizes and seven complexities
 once in any 49 consecutive seeds with both dimensions automatic. Size
 changes fastest. The seed determines constants, operators, loop form,
-application and library choices. Every case uses Lua 5.4 constant locals.
+application and library choices. The default `--matrix` and `--instant` generator
+is `portable`. It uses one shared source per app for all six engines.
+Compare NOJ against PUC Lua 5.5, DEF against JIT-enabled LuaJIT, and AOT
+against optimized LLVM. Pass `--lua55 PATH` and `--luajit PATH` to override
+the [installed references](../README.md#compare-generated-lua-programs).
+Explicit `--generator v2` retains Lua 5.4 constant locals and the full
+grammar for AOT against LLVM alone.
 Use an external Lua 5.4 interpreter for the reference result.
 
 ```sh
@@ -84,7 +92,7 @@ Use `--continuous` to advance by 49 seeds per matrix until a build or
 correctness error, or Ctrl-C. `--verify-only` labels cases as verified and
 makes no speed or memory claim.
 
-For larger modules, append `--staged` to the sweep or retry command.
+Portable runs always use staged compilation. For other generators, append `--staged` to the sweep or retry command.
 This gives Quench, Clang IR optimization, machine code generation and
 measurement separate budgets of at most 58 seconds. Clang writes optimized
 bitcode with `-O3 -march=native -emit-llvm -c`. Its backend runs with
@@ -107,7 +115,7 @@ Complexity controls how the program processes and shares state.
 | XXL | 512 | 65,536 | A closing scope or an explicitly closed coroutine |
 | XXXL | 1,024 | 262,144 | A history buffer that feeds previous events back to the closures |
 
-Apps default to `--generator v2`. A zero-trip run decodes input records
+Standalone `--suite apps` defaults to `--generator v2`. A zero-trip run decodes input records
 and executes the grammar fragments before printing a result. Argument
 `-1` also builds the graph and working array. Positive runs execute the
 scheduler, numeric stages and application. The default trip count is
@@ -201,7 +209,7 @@ Run `python3 bench/against.py` directly to use existing drivers, including
 
 Use `--rounds N` to override the generator's workload-specific trip count.
 The runner checks outputs at 0, 1, 4, 5, 6, 17 and the full trip count
-against a Lua interpreter (v2 also checks −1 for setup). The interpreter is auto-detected in order as `lua5.4`, `texlua`,
+against a Lua interpreter (v2 and portable also check −1 for setup). The interpreter is auto-detected in order as `lua5.4`, `texlua`,
 then Quench `--no-jit`. Apps and lua54 require Lua 5.4. The runner checks every measured run too.
 `--verify-only` skips timing. `--edges` instead compares signed quotients
 and remainders with Python around the integer limits and exact multiples.
@@ -214,12 +222,13 @@ The runner labels mixed evidence inconclusive. A target miss can still be
 an outright win. Matrix reports count both outcomes and list the seeds
 that need work.
 
-Each program must meet the **1.1× target** on all three metrics independently.
+Each program must meet the **1.1× target** on all three metrics independently in each comparison.
+The table gives raw ratio targets. Reports also show `factor`, reference cost divided by Quench cost, where higher wins for every metric.
 
 | Metric | Target | Measurement |
 | --- | --- | --- |
 | Startup | ≤ 1/1.1 | Zero-trip process wall time, ns |
-| Throughput | ≥ 1.1 | Trips per second using full time minus paired setup time (v2) or zero-trip time (v1) |
+| Throughput | ≥ 1.1 | Trips per second using full time minus paired setup time (v2 and portable) or zero-trip time (v1) |
 | Memory | ≤ 1/1.1 | Peak resident set of the full run, KiB |
 
 A small Linux helper built with `cc` measures from `posix_spawn` through
@@ -233,11 +242,11 @@ Hosts must allow child tracing. `--before PATH` adds samples for a saved
 Quench executable without changing the targets.
 
 The ratio of medians and at least 80% of five or more pairs must meet each
-target. Throughput divides LLVM's median incremental time by AOT's. If
+target. Throughput divides the reference’s median incremental time by Quench’s. If
 either image has a nonpositive increment or its median increment is at
 most three median absolute deviations of baseline or incremental time, or
-at most a quarter of median baseline time (setup for v2, startup otherwise), throughput is unmeasurable. Increase
-`--rounds` and repeat on an idle core. When no trip count was requested and the budget permits, the runner
+at most a quarter of median baseline time (startup for v1, setup otherwise), throughput is unmeasurable. Increase
+`--rounds` and repeat on an idle core. For v1 and v2, when no trip count was requested and the budget permits, the runner
 repeats once at four times the work. It saves the original samples in
 `calibration.json`, reports every metric from the longer run and updates
 the replay command. A compiler may eliminate a loop entirely. Missing or inconclusive measurements never pass. A completed
@@ -264,7 +273,7 @@ the original seed before accepting a change. The loop never edits QC sources.
 
 ### Live generate, compare and fix stream
 
-`--instant` starts the app stream directly. It defaults to the apps v2
+`--instant` starts the app stream directly. It defaults to the portable
 generator, staged work and three workers, and runs until interrupted unless
 you give `--count N`. An explicit `--seed N` makes the starting point
 repeatable. Each free worker immediately starts another seed while a
@@ -297,9 +306,8 @@ seven paired measurements and needs a 5% gain on the missed metric with at
 least 80% paired wins. Any greater than 5% regression on another metric,
 paired loss, unavailable metric, slower LLVM comparison, or lost compiler
 pass vetoes acceptance. Proofs, Lua and JavaScript smoke cases, an
-independent XS case and a full AOT/LLVM comparison run before promotion.
-Promotion requires the candidate to beat its matching optimized LLVM
-image by at least 1.1× on **each** of startup, peak RSS and throughput.
+independent XS case and all selected comparisons run before promotion.
+Promotion requires the candidate to beat each matching reference by at least 1.1× on **each** of startup, peak RSS and throughput.
 Each metric must meet the target at the median and in at least 80% of
 the pairs. A partial gain leaves the incumbent unchanged.
 
