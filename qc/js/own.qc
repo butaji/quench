@@ -53,8 +53,14 @@
 (closed (js-keeps (f val) (l val)) val (let (t (lua-pick l 1) k (js-exact-key (lua-pick l 2)) v (lua-pick l 3)) (do (raw-put t k v (if (int? k) 0 (field-slot t k))) (val 0))))
 ;; Native Map fast-path storing [table, keys, vals, size] under a single hidden key.
 (def (js-map-box (m val)) val
-  (let (b (if (table? m) (raw-get m (name-of "\s#map")) (val 0)))
+  (let (b (if (not (table? m)) (val 0)
+            (and (not (compact? m))
+                 (let (l (layout-of m))
+                   (and (> (keys-count l) 0) (= (at (keys-of l) 0) (name-of "\s#map")))))
+              (nth-slot m 0)
+            (raw-get m (name-of "\s#map"))))
     (if (= b 0) (thrown (js-error-object (loadv ROOTS R-TYPE-ERROR-PROTO) (str-text "incompatible Map receiver"))) b)))
+(def (js-map-ek (k val)) val (if (int? k) k (js-exact-key k)))
 (closed (js-map-init (f val) (self val) (m val)) val
   (let (k (js-empty) v (js-empty) b (stay-4 (new-table) k v (int-word 0)))
     (raw-set m (name-of "\s#map") b)
@@ -62,21 +68,21 @@
     (raw-set m (name-of "\s#mv") v)
     m))
 (closed (js-map-get (f val) (self val) (m val) (k val)) val
-  (let (b (js-map-box m) t (stay-at b 0) ek (js-exact-key k)
+  (let (b (js-map-box m) t (stay-at b 0) ek (js-map-ek k)
         idx (if (int? ek) (integer-far t ek) (slot-get (field-slot t ek))))
     (if (= idx 0) (val 0) (js-at (stay-at b 2) (int-of idx)))))
 (closed (js-map-has (f val) (self val) (m val) (k val)) val
-  (let (b (js-map-box m) t (stay-at b 0) ek (js-exact-key k)
+  (let (b (js-map-box m) t (stay-at b 0) ek (js-map-ek k)
         idx (if (int? ek) (integer-far t ek) (slot-get (field-slot t ek))))
     (lua-bool (!= idx 0))))
 (closed (js-map-set (f val) (self val) (m val) (k val) (v val)) val
   (let (b (js-map-box m) t (stay-at b 0) ks (stay-at b 1) vs (stay-at b 2)
-        ek (js-exact-key k)
+        ek (js-map-ek k)
         slot (if (int? ek) 0 (field-slot t ek))
         idx (if (int? ek) (integer-far t ek) (slot-get slot)))
     (if (!= idx 0)
       (raw-set vs idx v)
-      (let (n (js-size ks) nk (if (= k (int-word 0)) (int-word 0) k))
+      (let (n (js-size ks) nk (if (= ek (int-word 0)) (int-word 0) k))
         (raw-put t ek (int-word n) slot)
         (js-put ks n nk)
         (js-length-set ks (int-word (+ n 1)) 0)
@@ -91,11 +97,11 @@
 (closed (js-map-vals (f val) (self val) (m val)) val
   (stay-at (js-map-box m) 2))
 (closed (js-map-get-self (f val) (self val) (k val)) val
-  (let (b (js-map-box self) t (stay-at b 0) ek (js-exact-key k)
+  (let (b (js-map-box self) t (stay-at b 0) ek (js-map-ek k)
         idx (if (int? ek) (integer-far t ek) (slot-get (field-slot t ek))))
     (if (= idx 0) (val 0) (js-at (stay-at b 2) (int-of idx)))))
 (closed (js-map-has-self (f val) (self val) (k val)) val
-  (let (b (js-map-box self) t (stay-at b 0) ek (js-exact-key k)
+  (let (b (js-map-box self) t (stay-at b 0) ek (js-map-ek k)
         idx (if (int? ek) (integer-far t ek) (slot-get (field-slot t ek))))
     (lua-bool (!= idx 0))))
 (closed (js-map-set-self (f val) (self val) (k val) (v val)) val
@@ -103,7 +109,7 @@
 (closed (js-map-iter-set (f val) (self val) (itfn val)) val
   (do (raw-set (loadv ROOTS R-GLOBALS) (name-of "\s#mi") itfn) (val 0)))
 (closed (js-map-del (f val) (self val) (m val) (k val)) val
-  (let (b (js-map-box m) t (stay-at b 0) ek (js-exact-key k)
+  (let (b (js-map-box m) t (stay-at b 0) ek (js-map-ek k)
         idx (if (int? ek) (integer-far t ek) (slot-get (field-slot t ek))))
     (if (= idx 0) (val FALSE)
       (let (ks (stay-at b 1) vs (stay-at b 2))
