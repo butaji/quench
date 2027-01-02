@@ -312,7 +312,7 @@
   (ends-at (load8 w 16)) (s F-LOOP (load8 w 24)) (record-over w))
 ;; The link that each function's prototype begins with.
 (def (js-maker-link? (t val) (key val))
-  (and (str? key) (= key (name-of "constructor"))
+  (and (= key (loadv ROOTS R-MAKER))
     (let (f (field-get t key)) (and (function-object? f) (> (size-of f) 16) (table? (loadv f 16)) (= (field-get (loadv f 16) (js-prototype)) t)))))
 (closed (js-next-key (obj val) (key val)) val
   (if (not (table? obj)) (val 0)
@@ -320,8 +320,8 @@
       (let (i (place-after t k) p (if (< i 0) -1 (next-place t i)))
         (if (>= p 0)
           (let (x (place-key t p))
-            (if (if (or (js-hidden? t p) (js-maker-link? t x)) 1 (rec shadow (o obj) (if (= o t) 0 (if (int? x) (integer-get o x) (field-get o x)) 1 (shadow (meta-of o)))))
-              (go t x) x))
+            (if (js-hidden? t p) (go t (js-hidden-key))   ; the last of those that are
+              (or (js-maker-link? t x) (rec shadow (o obj) (if (= o t) 0 (if (int? x) (integer-get o x) (field-get o x)) 1 (shadow (meta-of o))))) (go t x) x))
           (meta-of t) (go (meta-of t) (if (< i 0) k (val 0))) (val 0))))))
 (def (js-plain-const? (v val)) (or (js-nullish? v) (= (tag-of v) T-BOOL) (small? v) (float? v)))
 (closed (js-share-array p0 n) val
@@ -493,6 +493,10 @@
     (if (table? p) (meta-set t p)) t))
 ;; A new object is made like every table and then gets its prototype. If that is a class already, the two words of the object say so at once.
 (def (js-linked (t val) (p val)) val
+  (if (and (= (facts-say F-TURN t p) -1) (= p 0)) (js-plain-linked t) (js-linked-to t p)))
+;; An object that the program writes out: nothing has to be found out.
+(def (js-plain-linked (t val)) val (do (store8 t 24 (loadv ROOTS R-OBJECT-PROTO)) (store1 t 1 0) (class-put t NO-CLASS) t))
+(def (js-linked-to (t val) (p val)) val
   (let (p (if (table? p) p (loadv ROOTS R-OBJECT-PROTO)) c (if (= (facts-say F-TURN t p) -1) (load2 (layout-of p) 80) 0))
     (if (and c (!= c NO-CLASS)) (do (store8 t 24 p) (store1 t 1 0) (class-put t c) (js-like-others t p c))
       (do (meta-set t p) (if (and (= (facts-say F-TURN t p) -1) (u< (- (class-in t) 1) (- NO-CLASS 1))) (js-like-others t p (class-in t)) t)))))

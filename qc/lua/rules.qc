@@ -67,7 +67,8 @@
 (def R-BINDINGS (+ R-NO-MEMORY 24))
 (def R-SYNTAX-PROTO (+ R-NO-MEMORY 32)) (def R-EVAL (+ R-NO-MEMORY 40)) (def R-EVALUATING (+ R-NO-MEMORY 48))
 (def R-TYPE-ERROR-PROTO (+ R-NO-MEMORY 56)) (def R-ARRAY-ITEMS (+ R-NO-MEMORY 64))
-(def (fixed-roots) (+ R-NO-MEMORY (if JS 72 8)))
+(def R-HIDDEN (+ R-NO-MEMORY 72)) (def R-MAKER (+ R-NO-MEMORY 80))   ; the names of what hides fields and of what made an object
+(def (fixed-roots) (+ R-NO-MEMORY (if JS 88 8)))
 
 (def (number? (v val)) (or (int? v) (float? v) (boxed? v)))
 (quiet (js-float (v val)) num (if JS (to-num (js-number-plain v)) 0.0))
