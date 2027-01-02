@@ -56,7 +56,7 @@
 ;; Does slot P of T stand in the block that its layout holds? Only a few words tell which table can have one.
 (def (far-slot? (t val) p)
   (and (block-on B-FAR) (let (at (facts-say F-INSIDE (val 0) t)) (or (< at 0) (= at LISTED-INSIDE))) (< (load8 t 8) 0) (far-met? t p)))
-(rare (far-met? (t val) p) (and (= (inside t) LISTED-INSIDE) (let (l (layout-of t)) (and (own? l) (> p (added-at l))))))
+(def (far-met? (t val) p) (and (= (inside t) LISTED-INSIDE) (let (l (layout-of t)) (and (own? l) (> p (added-at l))))))
 (def (far-slots (t val)) (int (known-as K-SLOTS (loadv (layout-of t) FAR-SLOTS))))
 (def (list-of (t val)) val
   (known-as K-ARRAY (let (at (facts-say F-LIST-AT (val 0) t)) (if (> at 0) (val (+ (int t) at)) (loadv t 16)))))
