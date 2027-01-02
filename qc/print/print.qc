@@ -1198,7 +1198,7 @@
 ;; again is a leaf: its last row 8, the row in front of its first 8, the numbers that come there from 8 up to 8, the text that it lies in 8, its label 8.
 ;; In front of the leaves: how many 8, the number 8, the end of the table 8, whether a test takes it with its sign 8. Gives up with -1.
 (def LEAF 48)
-(def FEW-LEAVES 5)
+(def FEW-LEAVES 9)        ; the values lie where all ways can begin: with fewer ways that moves more than the tests cost, above all in steps of the interpreter
 (def MOST-NUMBERS 1024)
 (def (leaf t i) (+ t 32 (* LEAF i)))
 (def (leaf-noted t i stop lo hi text)

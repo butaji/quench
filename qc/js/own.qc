@@ -11,7 +11,7 @@
 ;; The names of x itself as an array: whole numbers first, in their order. ALL: also those that no loop finds.
 (closed (js-keys (f val) (self val) (x val) (all val)) val
   (let (a (js-empty) o (js-own-holder x) all (js-truth all))
-    (if (str? x) (rec go (i 0) (if (< i (str-len x)) (do (js-push-any a (int-text i)) (go (+ i 1))) (if all (js-push-any a (js-length)))))
+    (if (str? x) (let (n (int-of (js-string-field x (js-length)))) (rec go (i 0) (if (< i n) (do (js-push-any a (int-text i)) (go (+ i 1))) (if all (js-push-any a (js-length))))))
       (= o 0) 0
       (let (from (js-integer (js-whole-keys a o)))
         (rec go (i 0)
@@ -61,12 +61,12 @@
 (room NAMES-SAID 512)
 (def (bit-of-room room b) (& (>> (load1 (+ room (>> b 3)) 0) (& b 7)) 1))
 (def (bit-put-on room b) (let (p (+ room (>> b 3))) (store1 p 0 (| (load1 p 0) (<< 1 (& b 7))))))
+;; Two names may share a bit, so the names that were read have the last word: what nobody says is among them only if the library says it.
+(rare (is-name? p n) (>= (place-of (loadv ROOTS R-NAMES) (str-of p n)) 0))
 (def (name-bit (x val)) (said-bit (str-len x) (load8 x BYTES)))
-(def (said-bit n first) (& (hash-word n (if (< n 8) (& first (- (<< 1 (* 8 n)) 1)) first)) 4095))
-;; Two names may share a bit: what stands nowhere among the names of the program nobody said.
-(closed (program-names? from n) (>= (place-of (loadv ROOTS R-NAMES) (str-of from n)) 0))
-(def (term-said? t) (and (bit-of-room NAMES-SAID (said-bit (load8 t 0) (load8 t 8))) (program-names? (+ t 8) (load8 t 0))))
-(def (name-said-by? name) (term-said? name))
+(def (said-bit n first) (& (hash-word n first) 4095))
+(def (term-bit t) (let (n (load8 t 0) a (load8 t 8)) (said-bit n (if (< n 8) (& a (- (<< 1 (* 8 n)) 1)) a))))
+(def (name-said-by? t) (and (bit-of-room NAMES-SAID (term-bit t)) (is-name? (+ t 8) (load8 t 0))))
 (def (name-said (x val)) (bit-put-on NAMES-SAID (name-bit x)))
 ;; What qx makes of the texts: how long it all is 2, the bit of its name 2, how long are the words in front of it 1 and its name 1, which text makes what it goes
 ;; into 2 (its number + 1, or 0), then those three. The words that begin an object of the library stand at the first text of that object.
@@ -82,14 +82,14 @@
         (let (last (behind-term g) object (term-place (load8 g 8)) maker (text-called (+ object 8) (before-dot (+ object 8) (load8 object 0))))
           (rec row (r (+ g 16) to to begins (term-place (load8 g 8)))
             (if (= r last) (group last to)
-              (let (name (term-place (load8 r 8)) n (load8 name 0) a (load8 name 8) text (term-place (load8 r 16))
+              (let (name (term-place (load8 r 8)) n (load8 name 0) text (term-place (load8 r 16))
                     o (in-words (in-words (if begins (in-words (+ to 8) begins) (+ to 8)) name) text))
-                (store2 to 0 (- o to)) (store2 to 2 (said-bit n a))
+                (store2 to 0 (- o to)) (store2 to 2 (term-bit name))
                 (store1 to 4 (if begins (load8 begins 0) 0)) (store1 to 5 n) (store2 to 6 maker)
                 (row (behind-term r) o 0)))))))))
 ;; The list of the bindings remembers which were read: a finished program has it, too.
 (def (text-read? n) (!= (integer-get (loadv ROOTS R-BINDINGS) (int-word n)) 0))
-(def (said? p n) (and (bit-of-room NAMES-SAID (load2 p 2)) (not (text-read? n)) (or (= (load2 p 6) 0) (text-read? (- (load2 p 6) 1))) (program-names? (+ p 8 (load1 p 4)) (load1 p 5))))
+(def (said? p n) (and (bit-of-room NAMES-SAID (load2 p 2)) (not (text-read? n)) (or (= (load2 p 6) 0) (text-read? (- (load2 p 6) 1))) (is-name? (+ p 8 (load1 p 4)) (load1 p 5))))
 (data (JS-OWN) ("#fn" js-callable) ("#at" js-at-place) ("#int" js-whole) ("#array" js-is-array) ("#object" js-no-null) ("#keys" js-keys) ("#above" js-above-of) ("#proto" js-below) ("#trim" js-trimmed) ("#single" js-single) ("#lib" js-gets-own) ("#answers" js-answers-for ALL) ("#block" js-block-told) ("#table" js-plain-table) ("#find" js-finds) ("#keep" js-keeps ALL) ("#clock" js-clock) ("#days" js-days) ("#date" js-date) ("#plain" js-plain-of))
 ;; What a group gives goes into its object, where no loop finds it.
 (closed (js-gets-own (f val) (self val) (to val) (from val)) val
@@ -114,6 +114,6 @@
     (rec go () (let (n (texts-said p)) (if n (do (lua-call-0 (main-closure (parse p n))) (go)))))
     (store8 OWN-TEXT 0 0) (store8 ROOTS R-EVALUATING env) (sys 11 p MOST-OWN-TEXT)))
 ;; The names that the library answers for in what the program asks it for.
-(def (library-answers) (rec go (p (+ (JS-ANSWERED) 8)) (if (< p (behind-term (JS-ANSWERED))) (do (if (term-said? (term-place (load8 p 8))) (answers (name-of (term-place (load8 p 16))))) (go (behind-term p))))))
+(def (library-answers) (rec go (p (+ (JS-ANSWERED) 8)) (if (< p (behind-term (JS-ANSWERED))) (do (if (name-said-by? (term-place (load8 p 8))) (answers (name-of (term-place (load8 p 16))))) (go (behind-term p))))))
 (def (any-text-said?) (rec go (p OWN-TEXTS n 0) (let (size (load2 p 0)) (if (= size 0) 0 (said? p n) 1 (go (+ p size) (+ n 1))))))
 (def (library-said) (if (any-text-said?) (texts-read)))

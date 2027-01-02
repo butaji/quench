@@ -109,7 +109,7 @@
 (def (js-calls (m val) (f val)) val (and (= (kind-of m) K-LISTED) (= (number-of m) js-call) (= (kind-of f) K-FN)))
 (def (js-applies (m val) (f val)) val (and (= (kind-of m) K-LISTED) (= (number-of m) js-apply) (is-function (kind-of f))))
 ;; A record: free, the method, F, where the arguments begin, whether the own list goes on, and whether the method is `apply`.
-(def (calls-through? (k val)) (and (comes? '(') (or (= k (name-of "call")) (= k (name-of "apply")))))
+(def (calls-through? (k val)) (and (comes? '(') (or (name-is? k "call") (name-is? k "apply"))))
 (closed (through-begins f (name val))
   (let (w (record 48) applies (= name (name-of "apply")) mark (g F-FREE) m (before-next))
     (store8 w 0 mark) (store8 w 8 m) (store8 w 16 f) (store8 w 24 (g ARG-TOP))
@@ -147,7 +147,7 @@
 (def (postfix?) (and (= (right-power (g TOK)) STEPS-BY) (not (begins-line?))))
 (def (writes?) (or (assigns?) (postfix?)))
 (def (js-whole?) (& (load1 (capture-flag (find (name-of "arguments"))) 0) WHOLE))
-(def (given-name? (name val)) (and (g F-MANY) (= name (name-of "arguments"))))
+(def (given-name? (name val)) (and (g F-MANY) (name-is? name "arguments")))
 (def (given-seen) (seen X-VALUE (g F-MANY) 0))
 (closed (given-field (name val) (k val))
   (let (l (g F-MANY))
@@ -266,7 +266,7 @@
     (if (< i (g F-LOCALS)) (js-missed x i))
     (if (< i 0) (if (not (or (field-slot (loadv ROOTS R-GLOBALS) x) (field-slot (loadv ROOTS R-BINDINGS) x)))
                   (do (variable x) (seen X-UNBOUND (e-a) (e-b))) (variable x))
-      (do (if (and (< i (g F-LOCALS)) (= x (name-of "arguments"))) (remark i WHOLE)) (variable x)))))
+      (do (if (and (< i (g F-LOCALS)) (name-is? x "arguments")) (remark i WHOLE)) (variable x)))))
 (def (js-brackets) (if (!= (e-kind) X-UNBOUND) (in-brackets)))
 (def (js-type-seen mark)
   (if (= (e-kind) X-UNBOUND) (seen X-INDEX (e-a) (e-b)))
@@ -467,22 +467,21 @@
   (if (int? x) x (float? x) (num-val (num-of x))
     (let (n (if (str? x) (text-number x) (boxed? x) (num-val (float (int-of x))) (val 0)))
       (if n n (= x TRUE) (int-word 1) (or (= x FALSE) (= x JS-NULL) (and (str? x) (all-white? x))) (int-word 0) (num-val (num F-NAN))))))
-(quiet (js-integer-other (x val))
-  (let (n (js-number-plain x)) (if (int? n) (int-of n)
+(rare (js-integer-other (x val))
+  (let (n (js-number x)) (if (int? n) (int-of n)
     (let (a (num-of n)) (if (odd-num a) 0 (trunc (rest-of a 4294967296.0)))))))
-(def (js-integer-plain (x val))
+(def (js-integer (x val))
   (if (int? x) (int-of x)
     (float? x) (let (a (num-of x)) (if (f< (magnitude a) 4294967296.0) (trunc a) (js-integer-other x)))
     (js-integer-other x)))
-(def (js-integer (x val)) (js-integer-plain (js-plain x)))
 (def (js-bits-of k x y) val
   (let (count (& y 31)) (int-word (case k A-SHR (>>> (js-i32 x) count) A-SHL (js-i32 (<< x count)) (js-i32 (bits-op k x y))))))
-(quiet (js-bits-plain k (a val) (b val)) val (js-bits-of k (js-integer-plain a) (js-integer-plain b)))
-(rare (js-bits-other k (a val) (b val)) val (js-bits-of k (js-integer a) (js-integer b)))
-(def (js-bits k (a val) (b val)) val (if (ints? a b) (js-bits-of k (int-of a) (int-of b)) (or (js-object? a) (js-object? b)) (js-bits-other k a b) (js-bits-plain k a b)))
-(quiet (js-ushr-plain (a val) (b val)) val (int-word (>> (& (js-integer-plain a) 0xffffffff) (& (js-integer-plain b) 31))))
-(rare (js-ushr-other (a val) (b val)) val (int-word (>> (& (js-integer a) 0xffffffff) (& (js-integer b) 31))))
-(def (js-ushr (a val) (b val)) val (if (ints? a b) (int-word (>> (& (int-of a) 0xffffffff) (& (int-of b) 31))) (or (js-object? a) (js-object? b)) (js-ushr-other a b) (js-ushr-plain a b)))
+(closed (js-bits-other k (a val) (b val)) val (js-bits-of k (js-integer a) (js-integer b)))
+(def (js-bits k (a val) (b val)) val (if (ints? a b) (js-bits-of k (int-of a) (int-of b))
+  ;; `x | 0` makes a fraction whole: one instruction where it is known to be one.
+  (and (int? b) (fraction? a b) (float? a) (f< (magnitude (num-of a)) 4294967296.0)) (js-bits-of k (trunc (num-of a)) (int-of b)) (js-bits-other k a b)))
+(closed (js-ushr-other (a val) (b val)) val (int-word (>> (& (js-integer a) 0xffffffff) (& (js-integer b) 31))))
+(def (js-ushr (a val) (b val)) val (if (ints? a b) (int-word (>> (& (int-of a) 0xffffffff) (& (int-of b) 31))) (js-ushr-other a b)))
 (def (js-prototype) val (loadv ROOTS R-EQ))
 ;; A function's first cell holds its properties, created only on first use.
 (def (empty-home? (f val)) (and (> (size-of f) 16) (= (load8 f 16) 0)))
@@ -692,7 +691,7 @@
 ;; What the head of a body says of it, and of each arrow function in it: it reads `this`, it reads `arguments`.
 (def READS-THIS 1) (def READS-ARGUMENTS 2)
 (def (name-passed (x val) head)
-  (if (= x (name-of "this")) (head-says head READS-THIS) (= x (name-of "arguments")) (head-says head READS-ARGUMENTS) (= x (name-of "eval")) (head-says head (+ READS-THIS READS-ARGUMENTS))))
+  (if (name-is? x "this") (head-says head READS-THIS) (name-is? x "arguments") (head-says head READS-ARGUMENTS) (name-is? x "eval") (head-says head (+ READS-THIS READS-ARGUMENTS))))
 (def (head-says head what) (store4 (+ NOTES head) 4 (| (load4 (+ NOTES head) 4) what)))
 ;; From `function` or what follows it to behind its body.
 (closed (js-past-function)
@@ -719,13 +718,13 @@
           (let (depth (- (load8 AHEAD-AT 0) deep) word (or (= prev '.') (= prev '?.')))
             (case k
               '<name>'
-                (let (x (token) pair (case (str-len x) 3 (and (not word) (or (= x (name-of "get")) (= x (name-of "set"))) (not (name-ends?))) (6 14 16) (let (k (definition? x)) (do (if (and k (not (load8 OWN-TEXT 0))) (definition-noted k)) 0)) 0) front (or (= x (name-of "async")) (= x (name-of "await"))))
+                (let (x (token) pair (case (str-len x) 3 (and (not word) (or (name-is? x "get") (name-is? x "set")) (not (name-ends?))) (6 14 16) (let (k (definition? x)) (do (if (and k (not (load8 OWN-TEXT 0))) (definition-noted k)) 0)) 0) front (or (name-is? x "async") (name-is? x "await")))
                   (name-said x)
                   (if (not word) (do (if (not top) (top-mark x)) (name-passed x head)))
                   (next)
                   (if pair (accessor-noted))
                   ;; `async` and `await` change nothing of what stands in front of them, and `static {` begins a body.
-                  (if (and (comes? '{') (= x (name-of "static"))) (js-past-body 0))
+                  (if (and (comes? '{') (name-is? x "static")) (js-past-body 0))
                   (go (if (and front (not word) (not (comes? '{'))) prev k) names list last))
               '<eof>' 0
               'super' (do (head-says head (+ READS-THIS READS-ARGUMENTS)) (next) (go k names list last))

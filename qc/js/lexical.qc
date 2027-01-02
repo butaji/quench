@@ -56,16 +56,16 @@
 
 ;; A receiver may occur in expressions but cannot be bound. In strict
 ;; code eight more names are reserved, and eval and arguments cannot be bound.
-(def (js-receiver-name? (x val)) (and (= (str-len x) 4) (= x (name-of "this"))))
+(def (js-receiver-name? (x val)) (and (= (str-len x) 4) (name-is? x "this")))
 (rare (js-strict-word? (x val))
   (case (str-len x)
-    5 (= x (name-of "yield"))
-    6 (or (= x (name-of "public")) (= x (name-of "static")))
-    7 (or (= x (name-of "package")) (= x (name-of "private")))
-    9 (or (= x (name-of "interface")) (= x (name-of "protected")))
-    10 (= x (name-of "implements"))
+    5 (name-is? x "yield")
+    6 (or (name-is? x "public") (name-is? x "static"))
+    7 (or (name-is? x "package") (name-is? x "private"))
+    9 (or (name-is? x "interface") (name-is? x "protected"))
+    10 (name-is? x "implements")
     0))
-(def (js-strict-binding? (x val)) (or (js-strict-word? x) (= x (name-of "eval")) (= x (name-of "arguments"))))
+(def (js-strict-binding? (x val)) (or (js-strict-word? x) (name-is? x "eval") (name-is? x "arguments")))
 ;; `#x` is no text that a program can make: its field has a name of the library, which nobody else finds.
 (def (js-private-name? (x val)) (= (str-byte x 0) 35))
 (def (member-name (x val)) val (if (js-private-name? x) (named (str-join (str-text "@@") x)) x))

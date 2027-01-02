@@ -10,6 +10,9 @@ Moves a fluid on a grid of 128 x 128 cells.
 | Two-field copy and boundary handling | `lin_solve2` when `a === 0 && c === 1` | [`grid-copy`](../primitives/grid-copy.js) |
 | Values carried along by the flow | `advect` | [`advect`](../primitives/advect.js) |
 | Differences of neighbours and pressure correction | `project` | [`project`](../primitives/project.js) |
+| Its first loop, what flows into a cell | `project` | `flow-differences` |
+| Its last loop, pressure taken from the speeds | `project` | `pressure-subtract` |
+| A place split into its cell and the rest, `x \| 0` | `advect` | `whole-part` |
 
 ## Numbers
 
@@ -36,6 +39,9 @@ System: linux-x86_64. A goal that is met has a +.
 
 | Mode | Difference | State |
 | --- | --- | --- |
+| aot | The last loop of `project` called a helper for each operation, about 500 instructions a cell against 80 in `pressure-subtract`: `vel_step` with all it opens had used the 20,480 registers up to which a function opens calls | closed: `MOST-INLINE-REGISTERS` 32,768 in mix.qc: 249.4 to 211.9 M instructions for three runs |
+| all | `x \| 0` of a fraction called `js-bits-other`, which asked for the operation too: 32 instructions | closed: `js-bits` in syntax.qc, where a fraction is known: 211.9 to 197.5 M |
+| aot, default | Each item read asks for its length and if it is there, and the word of the list is read again after each store | open: `new Array(n)` filled by a loop has no fact that all of it is there |
 | aot | In `grid-sweep` the lists begin as whole zeros, so each value read may be whole or not, and every sum asks again: 12 ns a cell against 2.6 | closed: one form for each place (`form-of-all` in facts.qc), also where a copy of an item that is maybe not there brings nil (`x[i] = x0[i]`, `set_bnd`). Whole program 190.5 to 86.0 M instructions, 59.4 to 28.3 ms for four runs |
 | aot | `left`, which goes round the loop, began as an item that is maybe nil, so each round packed and unpacked it: 24 cycles of sums became 33 | closed: the loop asks once and its rounds know a fraction (`wish` in mix.qc). `grid-sweep` 5.8 to 3.7 ns, C 2.7; program 29.1 to 23.0 ms for four runs |
 | default | The same sum was compiled for whole numbers first, then again | partly closed: `fraction?` in ops.qc |

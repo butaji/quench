@@ -6,9 +6,6 @@
 (use "js/lib.qc")
 (own "js/import/entry.qc")
 ;; That file is the first word that is no command and belongs to none.
-(def (fast-no-jit? p)
-  (and (= (load1 p 0) '-') (= (load1 p 1) '-') (= (load1 p 2) 'n') (= (load1 p 3) 'o')
-       (= (load1 p 4) '-') (= (load1 p 5) 'j') (= (load1 p 6) 'i') (= (load1 p 7) 't') (= (load1 p 8) 0)))
 (def (fast-empty? args)
   (let (argc (load8 args 0))
     (if (= argc 2)
@@ -16,7 +13,7 @@
         (and (!= c0 '-') (not (and (= c0 'a') (= (load1 p 1) 'o') (= (load1 p 2) 't') (= (load1 p 3) 0)))
              (empty-file? p 0)))
       (= argc 3)
-        (and (fast-no-jit? (load8 args 16)) (empty-file? (load8 args 24) 0))
+        (and (no-jit? (load8 args 16)) (empty-file? (load8 args 24) 0))
       0)))
 (def (js-command args at full pre module)
   (if full (import-js args at pre module) (quench args)))

@@ -15,10 +15,16 @@
     '<string>' (let (p (+ (g START) 1) end (- (g POS) 1)) (if (rec go (q p) (or (>= q end) (and (!= (load1 q 0) 92) (not (digit? (load1 p 0))) (go (+ q 1))))) (answers (identifier p (- end p) 1 end)) (any-answers)))
     ('[' '<number>') (any-answers)
     (let (p (g START) end (g POS)) (if (and (< p end) (starts (load1 p 0) NAME)) (answers (identifier p (- end p) 1 end))))))
+;; A function that the program itself gives this name: `name: function` or `name(a, b) {`.
+(def (past-blanks p) (rec go (p p) (if (case (load1 p 0) (' ' 10 13 9) 1 0) (go (+ p 1)) p)))
+(rare (own-method? p)
+  (let (p (past-blanks p) c (load1 p 0))
+    (if (= c ':') (= (load8 (past-blanks (+ p 1)) 0) (load8 "function" 8))
+      (and (= c '(') (= (load1 (past-blanks (+ 1 (rec go (p p) (if (case (load1 p 0) (')' 0) 1 0) p (go (+ p 1)))))) 0) '{')))))
 ;; What stands behind `defineProperty` and the like: of an object that one path of names says, the name may be written out.
 (rare (definition-noted kind)
   (let (p (behind-path (g POS)))
-    (if (= (load1 p 0) ')') 0
+    (if (or (= (load1 p 0) ')') (own-method? (g POS))) 0
       (or (!= kind 2) (!= (load1 p 0) ',')) (any-answers)
       (let (p (behind-path (+ p 1)) q (load1 p 0) end (rec go (e (+ p 1)) (let (c (load1 e 0)) (if (or (= c 0) (= c q) (= c 92)) e (go (+ e 1))))))
         (if (and (or (= q '"') (= q 39)) (= (load1 end 0) q) (> end (+ p 1)) (not (digit? (load1 p 1)))) (answers (identifier (+ p 1) (- end (+ p 1)) 1 end)) (any-answers))))))
@@ -82,10 +88,21 @@
         (if own (do (stay-put b A-GETS (fn-holding js-block-value b)) (if (& lets LETS-WRITE) (stay-put b A-TAKES (fn-holding js-block-takes b)))))
         (raw-set o k b)))
     (val 0)))
+;; A string owns its length and one read-only field per UTF-16 code unit.
+(closed (js-string-field (x val) (k val)) val
+  (let (wide (not (js-ascii-text? x)) s (if wide (js-units x) x) n (>> (str-len s) wide))
+    (if (= k (js-length)) (int-word n)
+      (and (int? k) (u< (int-of k) n))
+        (let (i (int-of k))
+          (if wide (let (b (fresh 8) u (load2 (+ (int s) BYTES (<< i 1)) 0)) (str-of b (utf8 b u)))
+            (letter (str-byte s i))))
+      (val 0))))
 ;; What is known of field k of o, as an array: who gives it, who takes it, what it lets others do, and its value.
 (closed (js-block-told (f val) (self val) (x val) (k val)) val
-  (let (o (js-own-holder x) k (js-key k) v (raw-get o k))
+  (let (o (js-own-holder x) k (js-key k) v (if o (raw-get o k) (str? x) (js-string-field x k) (val 0)))
     (if (= v 0) v
       (js-block? v) (js-four f (stay-at v A-GETS) (stay-at v A-TAKES) (stay-at v A-LETS) (stay-at v A-OWN))
-      (js-four f (val 0) (val 0) (int-word (+ LETS-ALL LETS-VALUE (- 0 (and (str? k) (js-hidden? o (+ (listed o) (place-of (layout-of o) k))))))) v))))
+      (let (lets (if o (- LETS-ALL (and (str? k) (js-hidden? o (+ (listed o) (place-of (layout-of o) k)))))
+                    (if (int? k) LETS-SHOW 0)))
+        (js-four f (val 0) (val 0) (int-word (+ LETS-VALUE lets)) v)))))
 (def (js-four (f val) (a val) (b val) (c val) (d val)) val (js-array-of f (given-list 4 a b c d (val 0) (val 0))))

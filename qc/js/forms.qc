@@ -29,8 +29,8 @@
 (def (later-kind method) (+ ARROW (<< (later? method) LATER-BITS)))
 (def (later-around) (>> (g F-PEAK) LATER-BITS))
 (def (later-word (x val) how)
-  (if (and (& how IS-ASYNC) (= x (name-of "await"))) IS-ASYNC
-      (and (& how IS-MANY) (= x (name-of "yield"))) IS-MANY 0))
+  (if (and (& how IS-ASYNC) (name-is? x "await")) IS-ASYNC
+      (and (& how IS-MANY) (name-is? x "yield")) IS-MANY 0))
 (def (waits?) (and (later-around) (comes? '<name>') (later-word (token) (later-around))))
 (def (awaiting?) (= (later-word (token) (later-around)) IS-ASYNC))
 ;; Contextual keywords reserve escaped spellings as names but only the literal spelling acts as a keyword.
@@ -47,9 +47,9 @@
   (let (d (helped (if (and (= f js-yield) (& (later-around) IS-ASYNC)) js-yield-later f) (single -1) -1 -1) i (emit O-IF 0 (emit-op lua-same d (constant (reg) (js-end-mark)) -1) 0))
     (returns (g F-FREE) (helped js-given-back d -1 -1)) (aim! i (emit O-END 0 0 0)) (s F-FREE (max mark (+ d 1))) (seen X-VALUE d 0)))
 ;; `async` in front of `function` or an arrow function, on one line with it.
-(def (async-function?) (and (comes? '<name>') (= (token) (name-of "async")) (function-next?)))
+(def (async-function?) (and (comes? '<name>') (name-is? (token) "async") (function-next?)))
 (rare (function-next?) (let (w (place-pushed)) (do (next) (let (is (and (comes? 'function') (not (begins-line?)))) (do (go-back-to w) (record-over w) is)))))
-(def (async-here? power) (and (comes? '<name>') (= (token) (name-of "async")) (or (function-next?) (and (loosest? power) (arrow-next?)))))
+(def (async-here? power) (and (comes? '<name>') (name-is? (token) "async") (or (function-next?) (and (loosest? power) (arrow-next?)))))
 (rare (arrow-next?) (let (w (place-pushed)) (do (next) (let (is (and (not (begins-line?)) (arrow-here? 0))) (do (go-back-to w) (record-over w) is)))))
 ;; Does `async` stand in front of the word `function` that ends at P?
 (def (async-before? p)
@@ -121,7 +121,7 @@
 (closed (key-known (v val))
   (if (str? v) (let (k (js-key v)) (if (int? k) (constant (reg) k) (- 0 (int v))))
     (let (k (key-of v)) (if (int? k) (constant (reg) k) (- 0 (int (named (js-text v 0))))))))
-(def (plain-field?) (and (case (g TOK) ('<name>' '<string>') 1 0) (comes-next? ':') (not (digit-text? (token))) (!= (token) (name-of "__proto__"))))
+(def (plain-field?) (and (case (g TOK) ('<name>' '<string>') 1 0) (comes-next? ':') (not (digit-text? (token))) (not (name-is? (token) "__proto__"))))
 ;; `async`, `get`, `set` and `*` in front of a name.
 (def (name-ends?) (let (p (g POS) line (g LINE) c (blank)) (do (s POS p) (s LINE line) (case c ('(' ',' '}' ':' '=' ';') 1 0))))
 (closed (prefix-passed)
@@ -219,7 +219,7 @@
           (element-passed) (if (comes? ',') (next)) (go (+ n 1)))))
     w))
 (closed (parameter-waits (name val))
-  (if (and (>= (find name) (g F-LOCALS)) (!= name (name-of "arguments"))) (syntax "duplicate parameter"))
+  (if (and (>= (find name) (g F-LOCALS)) (not (name-is? name "arguments"))) (syntax "duplicate parameter"))
   (let (r (reg) i (new-local name r)) (do (waits-now i) (born i) (s F-FRESH (g F-FREE)))))
 (def (parameter-given i x) (let (r (load2 (local i) 12)) (do (store1 (local i) 14 0) (if (cell? i) (emit O-STORE8 x r 8) (emit O-MOVE r x 0)))))
 (def (body-names at) (if (!= at NO-BODY) (do (store8 PARAMETERS-END 0 (g LOCAL-TOP)) (store8 FUNCTIONS 0 (js-names at FOR-ARROW)) (store8 PARAMETERS-END 0 0))))
@@ -261,7 +261,7 @@
 (closed (let-place (name val))
   (let (i (find name) b (g FRAME-TOP))
     (if (and (>= i (load8 b 8)) (= (load1 (local i) 15) BORN-EARLY)) (do (s BORN (+ (g BORN) 1)) (- -1 i))
-      (and (js-own-block) (>= i (g F-LOCALS)) (< i (load8 b 8)) (!= name (name-of "arguments"))) (syntax "duplicate binding")
+      (and (js-own-block) (>= i (g F-LOCALS)) (< i (load8 b 8)) (not (name-is? name "arguments"))) (syntax "duplicate binding")
       (new-local name 0))))
 ;; Local I has its value now: who named it so far did so before its time.
 (closed (early-asked i (name val) fixed)

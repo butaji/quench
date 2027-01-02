@@ -233,3 +233,19 @@ do
     a = function(k) return k end
     for k = 1, 50 do assert(a(k, 2) == k) end
 end
+-- A loop can use a signed integer quotient only while the form and range hold.
+do
+    local t = {1, 2, 3}
+    local alias = t
+    for i = 1, 2400 do
+        local j = i % 3 + 1
+        local n = i - 1200
+        alias[j] = i % 61 == 0 and "-3.5" or i % 73 == 0 and -0.0 or n
+        local x = t[j]
+        assert(math.floor(x / 3) == (i % 61 == 0 and -2 or i % 73 == 0 and 0 or n // 3))
+        assert(math.floor(n / 512) == n // 512)
+    end
+    for _, x in ipairs{-(1 << 51), 1 << 51, 9007199254740993, -9007199254740993} do
+        assert(math.floor(x / 3) == math.floor((x + 0.0) / 3))
+    end
+end

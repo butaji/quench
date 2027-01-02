@@ -33,3 +33,9 @@ x
 1 2
 4 9
 3 2 1,2 number false true y
+f false true false
+3 false false false
+undefined undefined undefined undefined
+undefined undefined
+3 é true true undefined
+0,1,2

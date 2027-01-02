@@ -9,6 +9,7 @@ Finds the primes up to 5,000.
 | Fill, ask and mark | `sieve` | `sieve` |
 | Flags set in a new list | `sieve:benchmark` | `flags-fill` |
 | Multiples marked | `sieve.sieve`, inner loop | `flags-mark` |
+| Each flag asked | `sieve.sieve`, outer loop | `flags-ask` |
 
 ## Numbers
 

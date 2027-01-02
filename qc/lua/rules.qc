@@ -77,7 +77,8 @@
 
 (def (number? (v val)) (or (int? v) (float? v) (boxed? v)))
 (quiet (js-float (v val)) num (if JS (to-num (js-number-plain v)) 0.0))
-(def (as-float (v val)) num (if JS (if (float? v) (num-of v) (int? v) (float (int-of v)) (js-float (js-plain v))) (num-of v)))
+(rare (js-float-asked (v val)) num (if JS (js-float (js-plain v)) 0.0))
+(def (as-float (v val)) num (if JS (if (float? v) (num-of v) (int? v) (float (int-of v)) (js-float-asked v)) (num-of v)))
 (def (to-num (v val)) num (if (float? v) (num-of v) (float (int-of v))))
 
 ;; AN ERROR goes to the handler first, while all that led to it still stands, and so do the handler's own errors, until it makes none. What it gives is thrown.
@@ -400,6 +401,9 @@
 (def (meta (v val)) val (if (and (not JS) (number? v)) (basic-meta v) JS (if (or (= v 0) (table? v)) (val 0) (loadv ROOTS R-STRINGS)) (= (kind-of v) K-TABLE) (meta-in v) (= (kind-of v) K-STR) (loadv ROOTS R-STRINGS) (basic-meta v)))
 ;; QC texts are padded to a whole word. Probe before allocating, just as for source names.
 (closed (name-of t) val (let (p (+ t 8) n (load8 t 0)) (identifier p n 1 (+ p (align8 n)))))
+;; Is that the name, which may not be 0? Names are texts padded with zeros, so their words say it, and nothing is looked up.
+(def (name-is? (x val) t)
+  (let (n (load8 t 0)) (and (= (load8 x BYTES) (load8 t 8)) (= (str-len x) n) (or (<= n 8) (= (load8 x (+ BYTES 8)) (load8 t 16))))))
 ;; To look under that name any string will do. Facts may know already which one the program has.
 (def (name-like t) val (let (k (facts-say F-NAME (val t) (val t))) (if (= k -1) (str-text t) (val k))))
 (closed (named (x val)) val (intern-name x 1))
@@ -542,7 +546,8 @@
 ;; An object is asked first, in a way of its own: that may call the program, which the way of numbers must not seem to do. It doesn't come back to
 ;; lua-lt: what calls itself is never opened.
 (rare (less-asked (a val) (b val) or-same)
-  (if JS (let (x (js-plain a) y (js-plain b)) (if (and (str? x) (str? y)) (less-text x y or-same) (less-mixed x y or-same))) 0))
+  (if (not JS) 0 (or (js-object? a) (js-object? b)) (let (x (js-plain a) y (js-plain b)) (if (and (str? x) (str? y)) (less-text x y or-same) (less-mixed x y or-same)))
+    (less-mixed a b or-same)))
 (def (less (a val) (b val) name)
   (let (or-same (= (load1 name 11) 'e'))
     (if (and (number? a) (number? b))
@@ -550,8 +555,7 @@
           or-same (<= (int-of a) (int-of b)) (< (int-of a) (int-of b)))
       (and (str? a) (str? b)) (less-text a b or-same)
       (and JS (or (= a 0) (= b 0))) 0
-      (and JS (or (js-object? a) (js-object? b))) (less-asked a b or-same)
-      JS (less-mixed a b or-same)
+      JS (less-asked a b or-same)
       (let (m (either-method a b name))
         (if (!= m 0) (lua-truth (meta-call-2 m a b))
           (int (less-fails a b)))))))
