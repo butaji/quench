@@ -65,7 +65,11 @@
   (rec go (i 0 s (text-buffer)) (if (= i (list-count l)) (text-done s) (go (+ i 1) (append-all s (js-text (list-at l i) 0))))))
 (apart (js-find-text (f val) (self val) (p val) (at val)) val
   (if (and (str? self) (str? p) (= at 0))
-    (int-word (text-in (flat self) (flat p) 0))
+    (let (s (flat self) needle (flat p))
+      (if (and (not (wide? s)) (not (wide? needle)))
+        (let (sn (str-len s) pn (str-len needle))
+          (if (= pn 0) (int-word 0) (< sn pn) (int-word -1) (int-word (text-in s needle 0))))
+        (int-word (text-in s needle 0))))
     (let (s (flat (js-text self 0)) needle (flat (js-text p 0)))
       (int-word (text-in s needle (js-pos at (units s) 0))))))
 (closed (js-search-this (self val) (name val)) val
@@ -288,7 +292,9 @@
   (let (a (lua-first l) a (if (js-proxied? a) (proxy-plain a) a) n (js-size a) x (lua-pick l 1)) (int-word (rec go (i (js-place-in l 2 n 0)) (if (>= i n) -1 (lua-eq (js-at a i) x) i (go (+ i 1)))))))
 ;; Two sorted halves become one, and what is equal keeps its order.
 (def (js-behind? (a val) (b val) (by val))
-  (if (= a 0) (!= b 0) (= b 0) 0 (= by 0) (str-less (js-text b 0) (js-text a 0)) (f< 0.0 (as-float (lua-first (lua-call-3 by (val 0) a b))))))
+  (if (= a 0) (!= b 0) (= b 0) 0 (= by 0) (str-less (js-text b 0) (js-text a 0))
+    (let (r (lua-first (lua-call-3 by (val 0) a b)))
+      (if (int? r) (> (int-of r) 0) (f< 0.0 (as-float r))))))
 (apart (js-sort-part (a val) (b val) (by val) from n)
   (if (> n 1)
     (let (k (/ n 2) end (+ from n) half (+ from k))
