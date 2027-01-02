@@ -355,6 +355,7 @@
 ;; MORE: whether the sites behind are asked before what learns.
 (def (from-class (t val) site more) val
   (if (of-class-met? t site) (class-slot t site)
+      (and JS (meets-text? t site)) (class-slot t site)
       (and JS (!= (load8 site 24) NOTHING-MET) (& (load8 site 24) OF-FUNCTION) (behind-function? t site) (stands?)) (class-slot t site)
       (and JS more (of-class-met? t (following-site site))) (class-slot t (following-site site))
       (and JS more (!= more 3) (of-class-met? t (following-site (following-site site)))) (class-slot t (following-site (following-site site)))
