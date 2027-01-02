@@ -894,10 +894,10 @@
 (closed (js-escape (f val) (self val) (s val)) val
   (rec go (i 0 out (text-buffer))
     (if (>= i (str-len s)) (text-done out)
-      (let (c (str-byte s i) w (js-white s i) u (if (>= c 128) (>> (utf8-at s i 1) 3) 0) x (- c 9))
+      (let (c (str-byte s i) w (js-white s i) u (if (>= c 128) (>> (utf8-at s i 1) 3) 0) short (case c 9 't' 10 'n' 11 'v' 12 'f' 13 'r' 0))
         (if (and w (>= u 256)) (go (+ i w) (hex-2 (hex-2 (append-byte (append-byte out 92) 'u') (>> u 8)) (& u 255)))
           (>= c 128) (if w (go (+ i w) (escaped out u)) (go (+ i 1) (append-byte out c)))
-          (u< x 5) (go (+ i 1) (append-byte (append-byte out 92) (load1 (+ "tnvfr" 8 x) 0)))
+          short (go (+ i 1) (append-byte (append-byte out 92) short))
           (or (and (= i 0) (u< (- (| c 32) 'a') 26)) (and (= i 0) (digit? c)) (= c ' ') (one-of-signs? c ",-=<>#&!%:;@~'`\"")) (go (+ i 1) (escaped out c))
           (go (+ i 1) (append-byte (if (one-of-signs? c "^$\\.*+?()[]{}|/") (append-byte out 92) out) c)))))))
 (def (one-of-signs? c signs) (rec go (i 0) (and (< i (load8 signs 0)) (or (= (load1 (+ signs 8 i) 0) c) (go (+ i 1))))))

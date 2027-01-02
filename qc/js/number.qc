@@ -28,7 +28,7 @@
   (if (!= (peek 0) '0') (number-letters 'e' 0)
     (let (c (peek 1) bits (case (| c 32) 'x' 4 'o' 3 'b' 1 0))
       (if bits (do (skip 2) (js-radix bits 1))
-        (and (digit? c) (load8 JS-STRICT 0)) (do (skip 2) (syntax "leading zero in strict mode"))
+        (and (digit? c) (load8 JS-STRICT 0) (= (load1 (g START) 0) '0')) (do (skip 2) (syntax "leading zero in strict mode"))
         (digit? c)
         (rec legacy (i 1)
           (let (c (peek i))

@@ -696,6 +696,7 @@
     '{' (do (opens prev) (bit-pushed 24 0) (next))
     '}' (do (ahead-deep -1) (if (bit-popped 24) (template-passed) (do (next) (shut '='))))
     '`' (template-passed)
+    '?.' (do (fraction-behind?) (next))
     (do (if (pattern? prev) (do (s POS (+ (g START) 1)) (js:pattern) (js:flags))) (next))))
 ;; Does the '{' that is here begin the body of a function that was named without the word?
 (def (body-begins? prev) (or (= prev '=>') (and (= prev ')') (not (load8 AHEAD-AT 16)))))
@@ -785,7 +786,7 @@
   (rec go (k 0)
     (if (< k 256)
       (do (store1 (+ at k) 0 (| (case k ('<name>' '<number>' '<string>' ')' ']' '}' '{' ';' 'else' 'false' 'true' 'null' '++' '--' '`') ENDED 0) (case k ('{' '(' '[') OPENS ('}' ')' ']') SHUTS 0)
-            (case k ('<eof>' '<name>' 'super' 'function' 'let' 'const' 'var' 'class' 'for' 'in' 'with' ',' ';' '/' '/=' '(' ')' '[' ']' '{' '}' '`') LOOKED-AT 0)
+            (case k ('<eof>' '<name>' 'super' 'function' 'let' 'const' 'var' 'class' 'for' 'in' 'with' ',' ';' '?.' '/' '/=' '(' ')' '[' ']' '{' '}' '`') LOOKED-AT 0)
             (case k ('<name>' '<string>' ')' ']' '}' '`' 'super') HAS-ITEMS 0)))
           (go (+ k 1))))))
 (def (js-deeper k) (let (does (js-does k)) (- (>> (& does OPENS) 1) (>> (& does SHUTS) 2))))
