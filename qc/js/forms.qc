@@ -407,7 +407,6 @@
 (def (private-key-reg c (n val)) (let (i (private-slot c n)) (if (< i 0) (syntax "private name not declared") (do (variable-at i) (single -1)))))
 (def (private-field-of-this c (n val) v) (let (key (private-key-reg c n) p (helped js-private-init (own-this) key -1)) (set p (key-reg p (- 0 (int n))) v)))
 (def (private-read x (n val)) (let (c (class-now)) (if (= (int c) 0) (syntax "private name not declared") (let (key (private-key-reg c n) p (helped js-private-cell x key -1)) (item-seen p (key-reg p (- 0 (int n))))))))
-(def (private-static-check s) (if (& s IS-STATIC) (syntax "private static fields are not supported")))
 (def (static-passed s) (do (if (& s IS-STATIC) (next)) (store8 (class-now) C-STATIC (& s IS-STATIC))))
 (closed (member-seen)
   (place-kept PLACE)
