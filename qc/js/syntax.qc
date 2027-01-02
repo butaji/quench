@@ -489,7 +489,7 @@
     (big? x) (js-type-fails "Cannot convert a BigInt value to a number") (num-val (num F-NAN))))
 (def (js-number-plain (x val)) val
   (if (int? x) x (float? x) (num-val (num-of x))
-    (let (n (if (str? x) (text-number x) (boxed? x) (num-val (float (int-of x))) (val 0))) (if n n (js-number-else x)))))
+    (let (n (if (str? x) (js-text-number x) (boxed? x) (num-val (float (int-of x))) (val 0))) (if n n (js-number-else x)))))
 (rare (js-integer-other (x val))
   (let (n (js-number x)) (if (int? n) (int-of n)
     (let (a (num-of n)) (if (odd-num a) 0 (trunc (rest-of a 4294967296.0)))))))

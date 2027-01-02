@@ -112,6 +112,7 @@
         base (if hex 16 (= base 0) 10 base) from (+ from (* 2 hex))
         to (rec go (i from) (if (and (< i n) (< (js-digit (unit-at s i)) base)) (go (+ i 1)) i)))
     (if (= to from) (num-val (num F-NAN))
+      (> (- to from) 10) (let (v (big-float-of (big-read (units-part s from (- to from)) 0 (- to from) base))) (if (= c '-') (lua-unm v) v))
       (let (v (rec go (i from v 0.0) (if (= i to) v (go (+ i 1) (f+ (f* v (float base)) (float (js-digit (unit-at s i)))))))) (short-form (if (= c '-') (fneg v) v))))))
 (apart (js-parse-float (f val) (self val) (x val)) val
   (let (s (js-text x 0) n (units s) from (rec go (i 0) (if (and (< i n) (js-white (unit-at s i))) (go (+ i 1)) i)))

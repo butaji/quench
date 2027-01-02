@@ -123,8 +123,17 @@
           (if (= i n) n
             (let (c (load1 (+ at i) 0) d (js-digit c)) (if (< d radix) (do (big-times to radix d) (go (+ i 1))) (and (= c '_') (= s 0)) (go (+ i 1)) 0))))
       (big-done b 0) (val 0))))
+(def (text-radix (s val)) (if (= (byte-or-0 s 0) '0') (case (| (byte-or-0 s 1) 32) 'x' 16 'o' 8 'b' 2 0) 0))
+;; The number that a text writes. Lua reads some texts with letters in them as numbers that JavaScript doesn't, and the other way round.
+(closed (js-text-number (x val)) val
+  (let (n (str-len x))
+    (if (rec go (i 0) (and (< i n) (let (c (str-byte x i)) (or (and (>= c 'A') (!= (| c 32) 'e')) (go (+ i 1))))))
+      (if (wide? x) (val 0)
+        (let (s (trimmed x 3) n (str-len s) radix (text-radix s) b (if (and radix (> n 2)) (big-read s 2 n radix) (val 0)) c (byte-or-0 s 0) sign (or (= c '-') (= c '+')))
+          (if (!= b 0) (big-float-of b) (str-same (str-part s sign (- n sign)) (str-text "Infinity")) (num-val (if (= c '-') (fneg (num F-INF)) (num F-INF))) (num-val (num F-NAN)))))
+      (text-number x))))
 (closed (big-of-text (s val)) val
-  (let (s (trimmed s 3) n (str-len s) c (byte-or-0 s 0) radix (if (= c '0') (case (| (byte-or-0 s 1) 32) 'x' 16 'o' 8 'b' 2 0) 0))
+  (let (s (trimmed s 3) n (str-len s) c (byte-or-0 s 0) radix (text-radix s))
     (if (= n 0) (big-room 0) radix (big-read s 2 n radix)
       (let (sign (or (= c '-') (= c '+')) b (big-read s sign n 10)) (if (and (!= b 0) (= c '-')) (big-done b 1) b)))))
 (closed (js-big-literal p end) val
