@@ -338,7 +338,7 @@
     (let (seen (load8 SEEN-COUNT 0))
       (programs-reach)
       (each-open mixed-once)
-      (rec go (n FIRST-OWN end (made)) (if (< n end) (do (if (and (reached-block n) (record-needed n) (asks-form? (fn n))) (mixed-once n)) (go (+ n 1) end))))
+      (rec go (n FIRST-OWN end (made)) (if (< n end) (do (if (and (reached-block n) (record-needed n) (asks-form? (fn n)) (mixed-once n)) (visit-rows (fn n) 0)) (go (+ n 1) end))))
       (if (!= seen (load8 SEEN-COUNT 0)) (blocks-mixed) (call (load8 STEPS-MIXED 0) 0)))))
 ;; Makes all that function MAIN leads to. RULES: what the language says of its objects, which lie from AFTER on, and
 ;; START of those that change; 0 for an open program: its rows may name any text, and its
