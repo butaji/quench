@@ -88,17 +88,25 @@ def driver_hashes(args):
     return {key: digest(getattr(args, key)) for key in DRIVERS}
 
 
+def check_engines(engines):
+    for info in engines.values():
+        if digest(Path(info["path"])) != info["sha256"]:
+            raise ValueError("reference engine changed during trial")
+
+
 def publish(benchmark, args, case, change):
     # Only the scheduler may advance a generation. The two paths switch together.
     import instant_fix
-    if benchmark.unmet(change.get("metrics") or {}):
-        raise ValueError("accepted fix lacks three confirmed wins")
+    if benchmark.unmet(change.get("metrics") or {}, args.generator):
+        raise ValueError("accepted fix lacks confirmed wins on every target")
     drivers = {key: Path(change[key]).resolve() for key in DRIVERS}
     if any(not p.is_file() or not os.access(p, os.X_OK) for p in drivers.values()):
         raise ValueError("accepted fix lacks executable drivers")
     if instant_fix.compiler_base() != args.compiler_base:
         raise ValueError("compiler sources changed during trial")
-    expected = json.loads((case / "times.json").read_text())["sha256"]
+    report = json.loads((case / "times.json").read_text())
+    check_engines(report.get("engines", {}))
+    expected = report["sha256"]
     command = list(args.command)
     for key, driver in drivers.items():
         if digest(getattr(args, key)) != expected[key]:
@@ -115,7 +123,7 @@ def publish(benchmark, args, case, change):
 
 # A resume starts a new directory, preserving previous artifacts.
 CONFIG = ("suite", "generator", "size", "complexity", "pressure", "trials", "rounds",
-          "verify_only", "clang", "lua", *DRIVERS, "before")
+          "verify_only", "clang", "lua", "lua55", "luajit", *DRIVERS, "before")
 
 
 def restore(args, parser):
@@ -128,10 +136,13 @@ def restore(args, parser):
     try:
         state = json.loads(path.read_text())
         for key in CONFIG:
+            if key in ("lua55", "luajit") and key not in state["config"]:
+                continue
             value = state["config"][key]
             if key in (*DRIVERS, "before") and value:
                 value = Path(value)
             setattr(args, key, value)
+        check_engines(state.get("engines", {}))
         if state.get("driver_sha") != driver_hashes(args):
             raise ValueError("driver pair changed, start a fresh --instant session")
         if state.get("compiler_base"):
@@ -181,8 +192,9 @@ def run(benchmark, args, cores, count, retry=()):
         pending = [seed for _, _, seed, _, _ in active.values()]
         pending.extend(seed for _, seed, _, _ in queue)
         pending.extend(retries)
-        state = dict(config={key: getattr(args, key) for key in CONFIG}, next_seed=next_seed,
+        state = dict(config={key: getattr(args, key, None) for key in CONFIG}, next_seed=next_seed,
                      compiler_base=getattr(args, "compiler_base", None), driver_sha=args.driver_sha,
+                     engines=getattr(args, "engines", {}),
                      pending=pending, remaining=None if count is None else max(0, count - len(retries)))
         save(args.out / "resume.json", state, default=str)
 
