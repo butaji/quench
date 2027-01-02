@@ -4,11 +4,6 @@
 ;; The signal of an access to what isn't there: outside a memory, or where the stack ends.
 (closed (frames-over signal info) (if (near-memories? (load8 info SIGNAL-ADDRESS)) (outside) (exhausted)))
 (def (never-leaves t g asked) 0)
-(closed (body-again n x)
-  (let (f (fn n) h (- (fn-rows f) STEPS-HEAD) from (pointer (load8 h 0)) t (type-at (fn-type n)) module (load8 THIS-MODULE 0) at (load8 AT-BYTE 0) end (load8 END-BYTE 0))
-    (store8 THIS-MODULE 0 (load8 h 8)) (store8 AT-BYTE 0 from) (store8 END-BYTE 0 (+ from (load8 h 16)))
-    (body-start (fn x) t) (body-locals) (body-read (fn x) t 0)
-    (store8 THIS-MODULE 0 module) (store8 AT-BYTE 0 at) (store8 END-BYTE 0 end)))
 ;; Who is called without code of its own gets a few instructions that say its number to who counts.
 (closed (doors-made f)
   (rec go (i 0)

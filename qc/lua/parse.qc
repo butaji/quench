@@ -42,6 +42,7 @@
 
 (room OUTPUT 8)           ; the file of the program that is being written now, 0 while it runs
 (def (ahead?) (load8 OUTPUT 0))
+(room KEPT-IN 8)             ; the file of the program that is read now and kept as it stands then (qx/keep.qc), or 0
 (def (row-count) (- (g ROW-TOP) (g F-ROWS)))
 (closed (emit op d a b)
   (told-row op)

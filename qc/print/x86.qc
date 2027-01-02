@@ -658,6 +658,9 @@
         1)
       0)))
 (def (print-scanned p end delim ret old) 0)
+(def (print-scanned2 p end d1 d2 ret old) 0)
+(def (print-scanned-set p end bits disp ret old) 0)
+(def (print-narrowed d end q old) 0)
 
 ;; WIDE REGISTERS hold LANES words each: ymm0 to 14, of which 0 and 1 are scratch. TABLE is the first argument.
 (def WIDE-FREE 0x7ffc)
