@@ -31,9 +31,9 @@
 (def (behind-path p) (rec go (p p) (let (c (load1 p 0)) (if (or (starts c NAME) (digit? c) (case c (' ' 10 13 9 '(' '.') 1 0)) (go (+ p 1)) p))))
 ;; 2 if its second argument may be a name that is written out.
 (def (definition? (x val)) (case (str-len x)
-  14 (* 2 (= x (name-of "defineProperty")))
-  16 (or (= x (name-of "defineProperties")) (= x (name-of "__defineGetter__")) (= x (name-of "__defineSetter__")))
-  6 (= x (name-of "create"))
+  14 (* 2 (name-is? x "defineProperty"))
+  16 (or (name-is? x "defineProperties") (name-is? x "__defineGetter__") (name-is? x "__defineSetter__"))
+  6 (name-is? x "create")
   0))
 
 ;; WHAT A PLACE THAT READS OR WRITES SUCH A NAME DOES: it asks what it found whether it is a block.
