@@ -547,7 +547,13 @@
         (if (> far least) -1
           (& how RE-KEEPS) (re-m after far open s sl)
           (rec walk (p far) (if (= p least) (if part (re-called part p) (re-m after p open s sl)) (let (r (re-try after part p s sl)) (if (>= r 0) r (walk (+ p 1)))))))))))
-(def (re-no-groups from many) (rec go (k 0) (if (< k many) (do (store8 (nth RE-CAPS (+ from k)) 0 -1) (go (+ k 1))))))
+(def (re-no-groups from many)
+  (let (at (+ RE-CAPS (<< from 3)))
+    (rec go (k 0)
+      (if (<= (+ k 4) many)
+        (let (p (+ at (<< k 3)))
+          (do (store8 p 0 -1) (store8 p 8 -1) (store8 p 16 -1) (store8 p 24 -1) (go (+ k 4))))
+        (< k many) (do (store8 (+ at (<< k 3)) 0 -1) (go (+ k 1)))))))
 
 (def (re-fast? (re val)) (and (table? re) (= (layout-of re) (loadv ROOTS R-RE-LAYOUT))))
 (def (js-re-prog (re val)) val

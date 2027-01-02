@@ -34,10 +34,10 @@
           (do (js-push-any a (place-key o p)) (go (+ p 1) p)))))))
     (rec go (i 0) (if (< i n) (do (js-put a i (int-text (int-of (js-at a i)))) (go (+ i 1))) (int-word n)))))
 (closed (js-above-of (f val) (self val) (x val)) val
-  (let (m (if (table? x) (meta-of x) (function-object? x) (meta-of (js-home x)) (meta x)))
+  (let (m (if (table? x) (meta-of x) (function-object? x) (meta-of (js-home x)) (= (raw-kind x) K-MADE) (val 0) (meta x)))
     (if (= m 0) JS-NULL (not (table? m)) (proxy-asked (js-own-holder x) "getPrototypeOf" (val 0)) (= m (loadv ROOTS R-GIVEN-PROTO)) (loadv ROOTS R-OBJECT-PROTO) (= m (loadv ROOTS R-FUNCTION-PROTO)) (if (function-object? x) (js-above-function x) (loadv ROOTS R-FUNCTION-OBJECT)) m)))
 (closed (js-below (f val) (self val) (o val) (p val)) val
-  (do (if (not (table? o)) 0 (js-proxy? o) (do (proxy-asked o "setPrototypeOf" p) 0) (meta-set o (if (table? p) p (function-object? p) (js-home p) (val 0)))) o))
+  (let (h (js-own-holder o)) (do (if (not h) 0 (js-proxy? h) (do (proxy-asked h "setPrototypeOf" p) 0) (meta-set h (if (table? p) p (function-object? p) (js-home p) (val 0)))) o)))
 (closed (js-trimmed (f val) (self val) (x val) (ends val)) val (trimmed (js-text (js-no-null f self x) 0) (int-of ends)))
 (closed (trimmed (s val) ends) val
   (let (n (units s) from (if (& ends 1) (rec go (i 0) (if (and (< i n) (js-white (unit-at s i))) (go (+ i 1)) i)) 0)

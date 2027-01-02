@@ -34,7 +34,7 @@
 (rare (js-place-in (l val) i n none) (js-pos (lua-pick l i) n none))
 
 (closed (js-object (f val) (self val) (x val)) val
-  (if (or (table? x) (function-object? x)) x (js-nullish? x) (js-instance (loadv ROOTS R-OBJECT-PROTO) (val 0))
+  (if (or (table? x) (function-object? x) (= (raw-kind x) K-MADE)) x (js-nullish? x) (js-instance (loadv ROOTS R-OBJECT-PROTO) (val 0))
     (js-boxed x (js-instance (js-plain-proto x) (val 0)))))
 (def (js-boolean (f val) (self val) (x val)) val (lua-bool (lua-truth x)))
 (def (js-piece (f val) (x val)) val (js-text x 0))

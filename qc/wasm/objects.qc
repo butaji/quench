@@ -3,7 +3,6 @@
 (use "wasm/types.qc")
 (use "wasm/memory.qc")
 (use "rt/heap.qc")
-(def K-MADE 25)         ; the kind of all three
 (def OBJECT-FIELDS 16)
 ;; A type is known to its objects by where its record lies, in words.
 (def (type-word t) (>> (- (int t) STAYS-AT) 3))

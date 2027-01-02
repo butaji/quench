@@ -1,0 +1,14 @@
+obj 3
+objdef 1
+objfield 6
+1
+value 1
+setf 2 1truetrue
+fn 3
+fnproto 7
+back true
+function 7 true 4
+8 5 true
+true true true 0 1
+true 3
+undefined 2

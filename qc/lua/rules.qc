@@ -127,7 +127,7 @@
     (case (kind-of v)
       K-STR (if (and JS (js-symbol-text? v)) (loadv ROOTS R-TYPE-USER) (loadv ROOTS R-TYPE-STR))
       K-TABLE (if (and (not JS) (= (meta-of v) (loadv ROOTS R-FILES))) (loadv ROOTS R-TYPE-USER) (loadv ROOTS R-TYPE-TABLE))
-      (K-THREAD K-BIG) (loadv ROOTS R-TYPE-THREAD) K-VALS (loadv ROOTS R-TYPE-USER)
+      (K-THREAD K-BIG) (loadv ROOTS R-TYPE-THREAD) K-MADE (loadv ROOTS R-TYPE-TABLE) K-VALS (loadv ROOTS R-TYPE-USER)
       (loadv ROOTS R-TYPE-FN))))
 (def (js-type-code (v val))
   (if (not (str? v)) -1
@@ -644,6 +644,7 @@
   (if (and JS (lua-function? t)) (lua-index (js-home t) k)
     (and JS (str? t) (or (int? k) (= k (js-length)))) (if (not (int? k)) (int-word (units t)) (u< (int-of k) (units t)) (unit-text (unit-at t (int-of k))) (val 0))
     (and JS (str? t) (if (str? k) (digit-text? k) (and (float? k) (int? (key-of k))))) (index-other t (if (str? k) (js-key k) (key-of k)))
+    (and JS (= (raw-kind t) K-MADE)) (val 0)   ; what WebAssembly made shows nothing of itself
     (let (h (index-of-meta (meta t))) (if h (index-with t k h) (no-index t 0)))))
 (def (set-index-named (t val) (k val) (w val) known) val
   (if (as-number? known) (do (number-put t known w) w)
