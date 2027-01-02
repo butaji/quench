@@ -765,7 +765,7 @@
 
 ;; FORMS. (form (MAKE n) ..) states a way to write a plain number as a value; the two definitions behind it are its test and what takes it apart
 ;; again. In a bound program such a value stays the number it is made of: a register that no row writes, until something needs the value itself.
-(def FORMED 62)
+(def FORMED 66)
 (room FORMS 8)
 (room BOUND 8)           ; 1 while a whole program is bound, 0 while a function of the system is mixed
 ;; A form remembers the register that holds its value, plus one, above the operation.
