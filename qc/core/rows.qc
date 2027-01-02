@@ -166,6 +166,7 @@
 ;; The count has 20 bits. Of a function that is longer than they tell, which ends in rows that do nothing (lua/parse.qc), they count blocks of 256 from LONG-ROWS on.
 (def LONG-ROWS 0xf0000)
 (def (count-word (f place)) (& (load4 f 32) (- STARTS-FREE 1)))
+(def (count-told n) (if (< n LONG-ROWS) n (+ LONG-ROWS (>> n 8))))
 (def (fn-count (f place)) (let (n (count-word f)) (if (< n LONG-ROWS) n (<< (- n LONG-ROWS) 8))))
 ;; Of functions of the user: SELFLESS, it never reads its first argument. CATCHES, it reads what it has caught.
 ;; FOR-NUMBER: it was made for one number, which decides what it does.

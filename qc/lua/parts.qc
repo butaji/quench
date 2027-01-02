@@ -31,7 +31,7 @@
 ;; A row with arguments stays with its call, and what takes a constant with that: no place names it.
 (def (stays-with? r i) (let (op (row-op r)) (or (= op O-ARGS) (and i (not (u< (- op O-IF) 6)) (case (row-op (- r ROW)) (O-CONST O-SITE O-NUMBER) 1 0)))))
 (closed (cut-rows f)
-  (let (n (fn-count f) count (behind-cuts (- n 1)) rows (+ (row-room (* ROW (+ count 2))) 8))
+  (let (n (fn-count f) cuts (behind-cuts (- n 1)) count (if (< cuts (- LONG-ROWS 1)) cuts (- (& (+ cuts 256) -256) 1)) rows (+ (row-room (* ROW (+ count 2))) 8))
     (store8 (- rows 8) 0 0)
     (store8 TWICE-THE-ROWS 0 (+ (load8 TWICE-THE-ROWS 0) (* ROW count)))   ; these leave as much room for versions as there was
     (rec go (i 0 to 0 due 0)
@@ -41,7 +41,8 @@
           (copy8 at r 1)
           (if (and (u< (- op O-IF) 6) (!= op O-END)) (place! at (behind-cuts (row-place r))))
           (go (+ i 1) (+ to cut 1) (and due (not cut))))))
-    (store8 f 0 rows) (store4 f 32 (+ (- (load4 f 32) n) count 1))))
+    (rec go (i cuts) (if (< i count) (do (copy8 (row-at rows (+ i 1)) (row-at (fn-rows f) (- n 1)) 1) (go (+ i 1)))))   ; the last one of a long function does nothing
+    (store8 f 0 rows) (store4 f 32 (+ (- (load4 f 32) (count-word f)) (count-told (+ count 1))))))
 (def (part-new n i set)
   (let (p (function) f (fn n) slots (row-room 10))
     (store8 slots 0 (int (row-at (fn-rows f) i))) (store2 slots 8 p)
