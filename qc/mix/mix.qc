@@ -771,6 +771,7 @@
 (def (local-frame r n)
   (let (p (space (* 8 n)) f (space 24) zero (const 0 VAL))
     (rec go (i 0) (if (< i n) (do (store8 (+ p (* 8 i)) 0 (+ zero 1)) (go (+ i 1)))))
+    (if (not (load8 HELD 0)) (store8 OUTMOST-SLOTS 0 (int p)))
     (store8 f 0 p) (store8 f 8 n) (store8 f 16 (load8 HELD 0)) (note! HELD (int f))
     (made! r 52 (int p) n)))
 (def (slot base at)
@@ -1159,7 +1160,7 @@
         as (if (= op 23) (if (= (kind v) VAL) 39 19) (- op 4)) raw (if (formed w) w v) e (if private 0 (standing base at as))
         ;; Compare and remember exactly what a load would return.
         stored (if (= op 23) raw (make 30 raw (int-const (narrower as)))))
-    (if private (note! (slot base at) (+ (moved v VAL) 1))
+    (if private (let (w (moved v VAL)) (do (example-held w (made-a base) at) (note! (slot base at) (+ w 1))))
       (not (same-word? base at as stored e))
       (do
         (put-memory op v (place-of-base a base) at)
@@ -1322,7 +1323,7 @@
   (store8 v 0 e)
   (if (load8 v 8)
     (let (x (- (load8 v 8) 1) j (load8 e 16))
-      (example-from j x)   ; that of the way that comes first
+      (example-brought j x)
       (brings! j x)
       (if (and (load8 ONE-NUMBER 0) (= (load4 e 8) VAL)) (fraction-too x e))
       (if (and (= (load8 e 32) 0) (= (load4 e 8) VAL))
@@ -2164,7 +2165,7 @@
 (def (otherwise q)
   (let (else (put 3 0 0 0))
     (place! (row (load8 q 0)) else) (store8 q 0 else)
-    (undo (load8 q 16)) (store8 SPACE-AT 0 (load8 q 24)) (store8 UNPARTED 0 0) (learn (load8 q 8) 0)))
+    (undo (load8 q 16)) (store8 SPACE-AT 0 (load8 q 24)) (store8 UNPARTED 0 0) (off-example (load8 q 8) 0) (learn (load8 q 8) 0)))
 (def (ways-met q) (place! (row (load8 q 0)) (put 4 0 0 0)))
 ;; The way where C holds leaves for YES, or the other one for NO: behind them only one is left. Those who left don't come to the joins that were open.
 (rare (one-way t c yes no)
@@ -2185,6 +2186,7 @@
             c (if turned (tested (made-a c)) c)
             behind (after t (if-behind at) (+ stop 1) to end)
             q (put-question c) work (load8 WORK 0))
+        (off-example c 1)
         (learn c 1)
         (way-on t (not turned) i e stop behind)
         (if (= (load8 ASKED-FORM 0) (+ v 1)) (store8 WORK 0 work))

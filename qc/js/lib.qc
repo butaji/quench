@@ -166,6 +166,7 @@
 (def (js-kind-key) val (name-of "\s#kind"))
 (def (is-of-kind root name) (raw-set (loadv ROOTS root) (js-kind-key) (name-of name)))
 (def (js-tag-key) val (name-of "\stoStringTag"))
+(def (somebody-answers?) (load8 ANSWERED-ANY 0))
 (def (tag-answered?) (or (= (load8 ANSWERED-ANY 0) 2) (bit-of-room ANSWERED-NAMES (name-bit (js-tag-key)))))
 (rare (js-kind-name (x val)) val
   (if (= x 0) (str-text "Undefined") (= x JS-NULL) (str-text "Null")
@@ -308,7 +309,7 @@
     (thrown (js-error-object (loadv ROOTS R-REFERENCE-PROTO) (str-join key (str-text " is not defined"))))))
 ;; While the program runs, a name that is nowhere may still be one of the library's, whose text nobody has read yet (js/own.qc).
 (closed (js-resolve-later (f val) (g val) (key val)) val
-  (do (if (or (field-get g key) (field-get (loadv ROOTS R-BINDINGS) key)) 0 (js-library-later key)) (js-resolve f g key)))
+  (if (field-slot g key) (val 0) (do (if (field-get (loadv ROOTS R-BINDINGS) key) 0 (js-library-later key)) (js-resolve f g key))))   ; one that was given `undefined` is there; a finished program can't tell it from one that is only asked for
 ;; Binding attributes survive even when the value is undefined. Dynamic
 ;; assignments can create deletable globals, script declarations cannot.
 (closed (js-create-global (f val) (g val) (key val)) val
@@ -321,6 +322,7 @@
     (raw-set p (name-of "constructor") f)
     (raw-set p (name-of "name") n) p))
 (use "js/eval.qc")
+(use "js/modules.qc")
 (use "js/later.qc")
 ;; What a function of the library says is its `length`, plus one as for any function, stands above the three bits of the library: 1 where nothing is said.
 (def TAKES-NONE (<< 1 3)) (def TAKES-TWO (<< 3 3)) (def ALL-TWO (+ ALL TAKES-TWO)) (def ALL-ROOT-TWO (+ ALL-ROOT TAKES-TWO))

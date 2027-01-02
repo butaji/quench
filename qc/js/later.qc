@@ -171,7 +171,7 @@
 (def (left-with (l val)) val
   (let (b (load8 THREAD 0))
     (if (or (= b 0) (= b MAIN-THREAD)) (fails "nobody waits here")
-      (do (store8 b T-STATE SUSPENDED) (passed-to (load8 b T-RESUMER) l)))))
+      (suspends b l))))
 (def (came (l val)) val
   (let (v (lua-pick l 1)) (case (int-of (lua-pick l 0)) TO-GO v FAILS (fail v) (do (store8 ROOTS R-GIVEN-BACK v) (js-end-mark)))))
 (closed (js-given-back (f val) (v val)) val (loadv ROOTS R-GIVEN-BACK))

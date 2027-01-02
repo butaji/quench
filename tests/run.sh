@@ -309,7 +309,7 @@ reject frame 'dynamic frame in static function'
 reject source 'source address escaped specialization'
 echo "Jones, GPC and projection checks passed"
 ) & jobs="$jobs $!"
-for name in named reads own-names webassembly basic kinds present asked switches generators async defaults plain-values arrow-this classes patterns for-of fields spread templates string-search js-class-constructors js-object-methods js-private-fields js-private-brands js-private-gc js-private-static-fields js-private-more function parameters arrows identifiers receiver numbers eval references lexical blocks given-on linked construct call-effects fields-set loose turned methods owners shared sized try regexp accessors maps js-dates json arms js-library keys members bundles engine-errors proto js-fractions js-optional-call typed; do (
+for name in bigint has-instance base64 async-nested modules named reads own-names webassembly basic kinds present asked switches generators async defaults plain-values arrow-this classes patterns for-of fields spread templates string-search js-class-constructors js-object-methods js-private-fields js-private-brands js-private-gc js-private-static-fields js-private-more js-private-method-brand js-private-static-method-brand function parameters arrows identifiers receiver numbers eval references lexical blocks given-on linked construct call-effects fields-set loose turned methods owners shared sized try regexp accessors maps js-dates json arms js-library keys members bundles engine-errors proto js-fractions js-optional-call typed; do (
     expected=$(cat "tests/$name.txt")
     check_output "$name (no JIT)" "$expected" target/quench --no-jit "tests/$name.js"
     check_output "$name (default)" "$expected" target/quench "tests/$name.js"
@@ -333,6 +333,9 @@ check_output "JS script arguments" "2 --module" target/quench --js tests/args.js
 check_output "JS preload" "$expected" target/quench --preload tests/preload.js tests/preloaded.js
 check_output "JS preload (no JIT)" "$expected" target/quench --no-jit --preload tests/preload.js tests/preloaded.js
 target/quench aot tests/args.js target/args-js
+# A finished program has the texts of its modules with it.
+(echo 'd runs'; sed -n '2,$p' tests/modules.txt | sed '$d') >target/module-run.txt
+target/quench aot tests/modules/a.mjs target/module-aot
 check_output "JS arguments (no JIT)" "2 one" target/quench --no-jit tests/args.js one
 check_output "JS arguments (default)" "3 two" target/quench tests/args.js two three
 # The grammars say a program again in either language, and it does the same.
@@ -359,6 +362,9 @@ check_output "JS arguments (aot, changed)" "3 two" target/args-js two three
 cp tests/args.js target/args.mjs
 cp tests/args.js target/args.cjs
 echo 'export const n = 42; print(n, scriptArgs[1]);' >target/export.mjs
+for mode in "" --no-jit; do check_output "JS global that is undefined $mode" "$(cat tests/undefined-global.txt)" target/quench $mode tests/undefined-global.js; done
+check_output "JS module graph" "$(cat target/module-run.txt)" target/quench tests/modules/a.mjs
+check_output "JS module graph (aot)" "$(cat target/module-run.txt)" target/module-aot
 check_output "JS module" "42 one" target/quench target/export.mjs one
 check_output "JS module goal" "42 two" target/quench --module target/export.mjs two
 check_output "JS .mjs" "2 one" target/quench --no-jit target/args.mjs one

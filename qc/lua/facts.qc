@@ -1668,7 +1668,7 @@
         JS (case f js-protect (+ KEEPS ACTS) (js-call js-apply) (+ HANDS 8 ACTS) js-object (+ HANDS 8) (js-new-regexp js-pattern js-re-exec js-re-test js-str-match js-str-replace js-str-replace-void js-str-search) (+ KEEPS HANDS 8 ACTS) (js-new-array js-push js-pop js-shift js-sort) (+ HANDS 4 ACTS)
              ;; What these get is read from lists that the run follows, and so is what was in them.
              (js-split js-slice js-concat js-splice js-unshift js-reverse js-view) (+ KEEPS 4 ACTS) (js-delete js-items-of js-next-item js-nth-item js-rest-items js-items-shut js-join-items js-add-item js-array-of js-list-of js-pieces-over js-copy-fields js-fields-of js-drop-field
-                 js-proto-given js-statics js-above js-maker-of js-accessor js-getter-of js-setter-of js-answers-for js-block-told js-gets-own js-no-null js-above-of js-below js-keeps js-finds js-view-of js-moved js-escape js-last js-put-in js-json js-json-known js-json-text js-fulfils js-rejects js-after-one js-after-none js-gives js-throws js-one-of-all
+                 js-proto-given js-statics js-has-instance js-above js-maker-of js-accessor js-getter-of js-setter-of js-answers-for js-block-told js-gets-own js-no-null js-above-of js-below js-keeps js-finds js-view-of js-moved js-escape js-last js-put-in js-json js-json-known js-json-text js-fulfils js-rejects js-after-one js-after-none js-gives js-throws js-one-of-all
                  js-wasm-begins js-wasm-module js-wasm-says js-wasm-links js-wasm-buffer js-wasm-table js-wasm-global js-wasm-function js-into-wasm) (+ HANDS 8 ACTS) (js-resolve js-error js-unready js-create-global) ACTS (js-keys js-plain-table js-date) 8 js-show-object (if (tag-answered?) ACTS LOOKS) (js-join js-show-array) (+ SHOWS GIVES-TEXT) js-piece (+ SHOWS ASKS-PLAIN) js-find SHOWS (js-has-own js-within js-itself js-show-plain) LOOKS ASKS-PLAIN) LOOKS)))
 ;; What only the run can follow, and all that is in it.
 ;; Its text says what its tag or its class says.
@@ -2177,7 +2177,7 @@
                      (rec go (i 0) (if (< i (load4 (address v) 8)) (do (object-seen (list-at v i)) (away (being-of (list-at v i))) (go (+ i 1))))))
       (and (or (= k K-TABLE) (= k K-VALS) (is-function k)) (not (some? p)))
         (do (join! p 0 0 NIL)
-            (case k K-VALS (do (words-hold v s 8) (if (and JS (> (size-of v) 16)) (asked-away v))) (K-FN K-LISTED) (words-hold v s (if (and JS (empty-home? v)) 24 16))
+            (case k K-VALS (do (words-hold v s 8) (if (and JS (> (size-of v) 16) (somebody-answers?)) (asked-away v))) (K-FN K-LISTED) (words-hold v s (if (and JS (empty-home? v)) 24 16))
               (let (l (layout-of v))
                 (if (meta-of v) (do (stands-at (fact-of-both s META) (meta-of v)) (if (not (one-of-many? s)) (join! (fact-place s (made-with META)) 0 0 NIL))))
                 (if (and (not (one-of-many? s)) (> (count-of v) 0) (not (beyond? (list-of v))) (not (keys-ahead? (list-of v))) (not (shared? (list-of v))))

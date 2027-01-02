@@ -95,9 +95,21 @@
 (rare (carried-text)
   (let (s (str-join (str-text "return load(") (str-join (in-quotes 1 (loadv (told-of-text 1) D-TEXT)) (str-join (letter ',') (str-join (in-quotes 1 (loadv ROOTS R-CHUNK)) (str-text ")(...)"))))))
     (do (store8 ROOTS R-TOLD (val 0)) (store8 REMARKS 0 0) (store8 REMARKS 8 0) (int48 (read-chunk text-parsed s)))))
-(def (text-parsed (s val)) val (int-word (parse (+ (int s) BYTES) (str-len s))))
+(def (text-parsed (s val)) val (int-word (parse-any (+ (int s) BYTES) (str-len s))))
+;; What a run of JavaScript is told of its file: a script that comes before it, or 0, and whether it is a module, however it is called.
+(room FILE-BEFORE 8) (room FILE-IS-MODULE 8)
+(def (file-told before module) (do (store8 FILE-BEFORE 0 before) (store8 FILE-IS-MODULE 0 module)))
+(rare (before-file) (let (open (load8 SOURCE-OPEN 0))
+  (if open (do (sys 3 open) (store8 SOURCE-OPEN 0 0)))
+  (if (load8 FILE-BEFORE 0) (let (name (c-text (load8 FILE-BEFORE 0)) entry (file-parsed name (val 0))) (if (<= entry 0) (complain (str-join (str-text "cannot open ") name)) (do (lua-call-0 (main-closure entry)) 0))))))
+;; A module is read and run by `import` (js/library.qc). A finished program has the texts of all that it names.
+(rare (module-parsed (name val))
+  (let (path (str-join name (str-text "')")))
+    (store8 ROOTS R-CHUNK (str-join (str-text "@") name))
+    (let (r (read-chunk text-parsed (str-join (str-join (str-text "import.ready('") path) (str-join (str-text ";import('file://") path)))) (if (int? r) (int48 r) (throw r)))))
 (closed (run-file (l val)) val
-  (let (name (integer-get (loadv ROOTS R-ARG) (int-word 0)) entry (file-parsed name (val 0)))
+  (let (name (integer-get (loadv ROOTS R-ARG) (int-word 0)) module (if JS (load8 FILE-IS-MODULE 0) 0)
+        entry (do (if (and JS (or module (load8 FILE-BEFORE 0))) (before-file)) (if module (module-parsed name) (file-parsed name (val 0)))))
     (if (<= entry 0) (complain (str-join (str-text "cannot open ") name))
       (ahead?) (do (build-app (if (telling?) (carried-text) entry)) (val TRUE))
       (do (if (not JS) (raw-set (loadv ROOTS R-ARG) (int-word -1) (c-text (load8 (load8 STACK-TOP 0) 8)))) (run-once (fn entry)) (if (not JS) (listens)) (lua-call-list (main-closure entry) l) (val TRUE)))))

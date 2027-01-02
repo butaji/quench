@@ -419,8 +419,15 @@
 ;; EXAMPLES (mix/examples.qc) are read from the frame at hand and from objects that are whole.
 (room FRAME-AT 8)
 (def (in-part? p from) (u< (- p (load8 HEAP from)) (- (load8 HEAP (if (= from 96) 0 (+ from 8))) (load8 HEAP from))))
-(def (at-hand-now? p) (and (= (& p 7) 0) (or (u< (- p (load8 FRAME-AT 0)) 512) (in-part? p 56) (in-part? p 96) (in-part? p 72) (u< (- p (int (table))) (- (int (take 0)) (int (table)))))))   ; the last: what stays for good, as the texts of the program
+(def (at-hand-now? p) (and (= (& p 7) 0) (or (u< (- p (load8 FRAME-AT 0)) 512) (in-part? p 56) (in-part? p 96) (in-part? p 72) (between? p (int (fn FIRST-OWN)) (- (load8 (fn 0) 48) 8)) (between? p (load8 FIRST-LUA 8) (- (int (take 0)) 8)))))   ; the last two: what stays for good, in the file and as the texts of the program. Between them not all is there, and an example may lead along a way that no run takes
 (def (examples-in at) (do (store8 ONE-NUMBER 0 JS) (store8 FRAME-AT 0 at) (store8 EXAMPLES 0 at-hand-now?)))
+;; The registers as the round before left them, of which each is an example if only one row of the loop writes it.
+(room REGISTERS-LEFT (* 8 MOST-REGISTERS))
+(def (written-once? i)
+  (let (head (pointer (load8 OSR-NOW 0)) end (row-at (fn-rows (fn (load8 OSR-OF 0))) (row-place head)))
+    (rec go (r (+ head ROW) n 0)
+      (if (or (>= r end) (> n 1)) (= n 1) (go (+ r (* ROW (row-width r))) (+ n (and (writes (row-op r)) (= (row-d r) i))))))))
+(def (register-left at) (if (written-once? (>> at 3)) (load8 (+ REGISTERS-LEFT at) 0) 0))
 (def (compiled-away) (let (went (load8 PAGES-WENT 0)) (do (compiler-away) (if (and went (not (load8 PAGES-WENT 0))) (turns-away)))))   ; the heap is large, and was collected since the last one
 (apart (compile-live n at)
   (if at (do (copy8 (+ GIVEN-EXAMPLES 8) at 7) (examples-in (int at))))
@@ -498,6 +505,7 @@
         (held-now ext (+ p 2))))))
 (room OSR-FN 8)
 (apart (compile-osr f loop-row ext)
+  (copy8 REGISTERS-LEFT ext (fn-registers f))
   (rows-parted) (open-rows)
   (clear-bytes OSR-NOW OSR-SIZE)
   (sited-rows f loop-row ext)
@@ -514,8 +522,8 @@
     (clear-givens)
     (store8 RUNS-BOUND 0 execute)
     (store8 HEARD 0 live-hear) (store8 LEAVER 0 leave-way) (store8 IN-ROUNDS 0 in-rounds)
-    (let (code (do (store8 WILL-OPEN 0 1) (store8 GIVEN-EXAMPLES 8 (load8 OSR-FRAME 0)) (examples-in (load8 OSR-FRAME 0)) (printed (mix (fn osr-entry) (int f)) 0 m)))
-      (store8 EXAMPLES 0 0)
+    (let (code (do (store8 WILL-OPEN 0 1) (store8 GIVEN-EXAMPLES 8 (load8 OSR-FRAME 0)) (examples-in (load8 OSR-FRAME 0)) (store8 LAST-HELD 0 register-left) (printed (mix (fn osr-entry) (int f)) 0 m)))
+      (store8 EXAMPLES 0 0) (store8 LAST-HELD 0 0)
       (numbered-made 0 0 1)
       (store8 HEARD 0 0) (store8 LEAVER 0 0) (store8 IN-ROUNDS 0 0)
       (store8 kept (+ 16 OSR-SIZE) (do (charge-compilation (number-of-fn f) before) LEFT-BEFORE))   ; how often it may be left
@@ -692,7 +700,7 @@
 (room IR-MODE 8)
 ;; What each start asks is asked by letters: a text lies in the file, and one page of it brings 64 KB along before pages are asked for alone (rt/heap.qc).
 (def (aot? p) (and (= (load1 p 0) 'a') (or (command? p "aot") (command? p "aot-llvm"))))
-(def QUENCH-USAGE "usage: quench [--costs FILE | --blocks FILE] [--no-jit] [--js] [--preload SCRIPT] [--module] FILE ARGS..\n       quench --node FILE ARGS..\n       quench aot|aot-llvm FILE OUT\n.js and .cjs use the optimizing frontend. --js, --preload and .mjs use the ECMAScript interpreter.\n")
+(def QUENCH-USAGE "usage: quench [--costs FILE | --blocks FILE] [--no-jit] [--js] [--preload SCRIPT] [--module] FILE ARGS..\n       quench --node FILE ARGS..\n       quench aot|aot-llvm FILE OUT\n.js and .cjs use the optimizing frontend. --js uses the ECMAScript interpreter.\n")
 (rare (usage) (wrong QUENCH-USAGE))
 (def (no-jit? p)
   (and (= (load1 p 0) '-') (= (load1 p 1) '-') (= (load1 p 2) 'n') (= (load1 p 3) 'o')
@@ -716,7 +724,7 @@
         ;; Each part is a question to the system. A run of Lua that compiles nothing is far below its goal for memory, and its start is short.
         (let (compiles (not nj)) (if (or JS compiles) (all-parted compiles)))
         ;; They get pages of their own: a write beside our records would bring in what lies around those in the file. In a finished program they stand beside them.
-        (if (and (= PAGE 4096) (not aot)) (store8 (fn 0) 0 (/ (pages (* FN (made))) FN))) (store8 FIRST-LUA 0 (made))
+        (if (and (= PAGE 4096) (not aot)) (store8 (fn 0) 0 (/ (pages (* FN (made))) FN))) (program-begins)
         (begun aot)
         (if nj (do (classes-on) (lua-file sp 2))
           aot

@@ -198,11 +198,11 @@ every spelling of a literal or exhaustive language conformance.
 
 ## JavaScript
 
-Quench chooses the frontend before running any guest code. Ordinary `.js`
-and `.cjs` files use the optimizing JavaScript subset. Use `--js` for the
-broader ECMAScript interpreter. A `.mjs` file or `--module` requests module
-evaluation. A preload runs in the same realm as the next script or module,
-with independent parsing and strictness. All three options use the interpreter.
+`.js`, `.cjs` and `.mjs` files use the one frontend, `--js` an older
+interpreter that goes away. A `.mjs` file or `--module` runs a module, and
+`import()` works in every file. A script named by `--preload` comes first, in
+the same realm, with its own strictness. AOT puts the texts of a module's
+imports into the program and reads no file for them.
 `scriptArgs[0]` names the entry file. Trailing arguments remain guest data.
 
 ```sh
@@ -219,10 +219,8 @@ reads local files under the working directory and exposes the process
 environment. Use trusted scripts. Only a subset of Node APIs is available.
 
 The interpreter uses a bounded arena without garbage collection. Each input
-is limited to 4 MiB. Module entry paths must be relative to the working directory.
+is limited to 4 MiB.
 See [host limits and optional Intl data](tools/qc-import/README.md).
-AOT uses the optimizing subset, including for a file named `.mjs`. It does
-not compile the interpreter's module graph.
 
 The [Test262 runner](tests/test262.py) defaults to `--js` for all variants, including
 raw and parse-negative tests. It requires PyYAML and the pinned submodule.

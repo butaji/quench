@@ -46,6 +46,19 @@
     (if (or (= b 0) (not (bits-agree? k (load8 b V-KIND)))) (val FALSE)
       (let (shift (kind-shift k) i (<< (js-integer i) shift) j (<< (js-integer j) shift) n (min (<< (js-integer n) shift) (min (- (load8 a V-SPAN) i) (- (load8 b V-SPAN) j))))
         (if (> n 0) (bytes-moved (view-place a i 0) (view-place b j 0) n)) (val TRUE)))))
+;; The bytes that text X says in base64, into TO: how many, or -1 if it has other letters.
+(def (six-bits c) (case (ascii-letter-case c) 0 (case c '+' 62 '/' 63 (if (u< (- c '0') 10) (+ c 4) -1)) 1 (- c 'A') (- c 71)))
+(def (ascii-letter-case c) (if (u< (- c 'A') 26) 1 (u< (- c 'a') 26) 2 0))
+(closed (js-from-64 (f val) (self val) (x val) (to val)) val
+  (let (n (str-len x) l (view-of to) p (int (view-place l 0 0)) most (load8 l V-SPAN))
+    (rec go (i 0 bits 0 have 0 at 0)
+      (let (c (if (< i n) (str-byte x i) '='))
+        (if (or (= i n) (and (= c '=') (>= i (- n 2)))) (int-word at)
+          (case c (' ' 9 10 12 13) 1 0) (go (+ i 1) bits have at)
+          (let (v (six-bits c) bits (| (<< (& bits 63) 6) v) have (+ have 6))
+            (if (< v 0) (int-word -1) (< have 8) (go (+ i 1) bits have at)
+              (>= at most) (int-word -1)
+              (do (store1 (+ p at) 0 (>> bits (- have 8))) (go (+ i 1) bits (- have 8) (+ at 1))))))))))
 ;; A DataView: an element of any kind at any byte, the largest part first if nobody asks for the smallest.
 (def (bytes-turned p size) (let (w (fresh 8)) (do (rec go (i 0) (if (< i size) (do (store1 (+ w i) 0 (load1 (+ p (- size i 1)) 0)) (go (+ i 1))))) w)))
 (closed (js-looked (f val) (self val) (x val) (at val) (kind val) (little val)) val
@@ -53,13 +66,14 @@
 (closed (js-put-in (f val) (self val) (x val) (at val) (kind val) (little val) (v val)) val
   (let (k (int-of kind) bits (fresh 8) size (<< 1 (kind-shift k)))
     (do (store8 bits 0 (view-bits k v)) (bytes-moved (view-place (view-of x) (int-of at) 0) (if (lua-truth little) bits (bytes-turned bits size)) size) (val 0))))
-;; What file PATH holds: as a text, or as what ArrayBuffer TO sees. Undefined if it can't be read.
-(closed (js-file-read (f val) (self val) (path val) (to val)) val
-  (let (fd (do (only-at-run) (sys OPEN-AS (+ (int (path-of path)) BYTES) 0 0)) size (if (< fd 0) fd (sys 8 fd 0 2)))
+;; What file PATH holds: as a text, or as what ArrayBuffer TO sees. Undefined if it can't be read. Without a PATH: what the file is called that is read now.
+(closed (js-file-read (f val) (self val) (path val) (to val) (early val)) val
+  (if (= path 0) (str-part (loadv ROOTS R-CHUNK) 1 (- (str-len (loadv ROOTS R-CHUNK)) 1))
+  (let (fd (do (if (= early 0) (only-at-run)) (sys OPEN-AS (+ (int (path-of path)) BYTES) 0 0)) size (if (< fd 0) fd (sys 8 fd 0 2)))
     (if (< size 0) (do (if (>= fd 0) (sys 3 fd)) (val 0))
       (let (s (do (sys 8 fd 0 0) (if (= to 0) (str-room size) (bytes-new size)))
             read (rec go (at 0) (let (n (if (< at size) (sys 0 fd (+ (int s) BYTES at) (- size at)) 0)) (if (> n 0) (go (+ at n)) (+ at n)))))
         (do (sys 3 fd)
             (if (!= read size) (val 0)
               (= to 0) s
-              (let (l (list-of to)) (do (store8 l V-BYTES s) (store8 l V-SPAN size) to))))))))
+              (let (l (list-of to)) (do (store8 l V-BYTES s) (store8 l V-SPAN size) to)))))))))

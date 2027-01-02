@@ -99,7 +99,7 @@
             (do (store8 b 0 0) (rec each (k 0) (if (< k many) (do (store1 b k (max 0 (uri-byte s (+ i (* 3 k))))) (each (+ k 1)))))
               (if (= (& (utf8-code b many 0) 7) many) (go (+ i (* 3 many)) (append-all out (str-of b many))) (val 0)))))))))
 ;; READING THE TEXTS. Which names the program says, a bit for each hash: one too many only reads a text for nothing.
-(room NAMES-SAID 512)
+(room NAMES-SAID 4096) (room NAMES-OWN 4096)   ; by the program, and by the library itself
 ;; A global of the library waits until the program comes to where it says it plainly (js-resolve-later). One that is asked for in another way is read at once:
 ;; behind a point, under `typeof`, and all of them if the program names the global object.
 (room NAMES-ASKED 512)
@@ -109,13 +109,22 @@
 (def (bit-put-on room b) (let (p (+ room (>> b 3))) (store1 p 0 (| (load1 p 0) (<< 1 (& b 7))))))
 ;; Two names may share a bit, so the names that were read have the last word: what nobody says is among them only if the library says it.
 (rare (is-name? p n) (>= (place-of (loadv ROOTS R-NAMES) (str-of p n)) 0))
-(def (name-bit (x val)) (said-bit (str-len x) (load8 x BYTES)))
-(def (said-bit n first) (& (hash-word n first) 4095))
-(def (term-bit t) (let (n (load8 t 0) a (load8 t 8)) (said-bit n (if (< n 8) (& a (- (<< 1 (* 8 n)) 1)) a))))
-(def (name-said-by? t) (and (bit-of-room NAMES-SAID (term-bit t)) (is-name? (+ t 8) (load8 t 0))))
-(def (name-said (x val)) (bit-put-on NAMES-SAID (name-bit x)))
+(def (name-bit (x val)) (few-bits (name-wide x)))
+(def (term-bit t) (few-bits (term-wide t)))
+(def (few-bits b) (& b 4095))
+;; Said is asked in a wide room: a text that is read for a name nobody said may cost a finished program its best facts.
+(def (name-wide (x val)) (said-bit (str-len x) (load8 x BYTES)))
+(def (said-bit n first) (& (hash-word n first) 0x7fff))
+(def (term-wide t) (let (n (load8 t 0) a (load8 t 8)) (said-bit n (if (< n 8) (& a (- (<< 1 (* 8 n)) 1)) a))))
+(def (name-said-by? t) (and (said-bit? (term-wide t)) (is-name? (+ t 8) (load8 t 0))))
+(def (program-says? t) (and (bit-of-room NAMES-SAID (term-wide t)) (name-said-by? t)))
+(def (name-said (x val)) (bit-said (name-wide x)))
+(def (bit-said b) (bit-put-on (if (load8 OWN-TEXT 0) NAMES-OWN NAMES-SAID) b))
+(def (said-bit? b) (or (bit-of-room NAMES-SAID b) (bit-of-room NAMES-OWN b)))
+;; What goes into an object that is there anyway: who says its name has to say that of the object too, be it the program or the library.
+(def (both-said? a b) (or (and (bit-of-room NAMES-SAID a) (bit-of-room NAMES-SAID b)) (and (bit-of-room NAMES-OWN a) (bit-of-room NAMES-OWN b))))
 (def (name-asked (x val)) (bit-put-on NAMES-ASKED (name-bit x)))
-(rare (js-library-later (key val)) (do (name-said key) (name-asked key) (library-said)))
+(rare (js-library-later (key val)) (do (name-said key) (name-asked key) (library-said) (code-away)))   ; what read them would stay beside the run
 ;; What qx makes of the texts: how long it all is 2, the bit of its name 2, how long are the words in front of it 1 and its name 1, which text makes what it goes
 ;; into 2 (its number + 1, 0, or one of the two above), then those three. The words that begin an object of the library stand at the first text of that object.
 (def OWN-TEXTS-SIZE 65536)
@@ -128,19 +137,19 @@
   (let (all (JS-TEXTS) end (behind-term all))
     (rec group (g (+ all 8) to to)
       (if (< g end)
-        (let (last (behind-term g) object (term-place (load8 g 8)) maker (if (and (= (load8 object 0) 10) (bytes-alike? (+ object 8) (+ "globalThis" 8) 10)) COMES-LATER (let (n (load8 object 0) m (before-dot (+ object 8) n)) (if (= m n) (let (i (text-called (+ object 8) n)) (if i i (+ BY-OBJECT (term-bit object)))) (text-called (+ object 8) m)))))
+        (let (last (behind-term g) object (term-place (load8 g 8)) maker (if (and (= (load8 object 0) 10) (bytes-alike? (+ object 8) (+ "globalThis" 8) 10)) COMES-LATER (let (n (load8 object 0) m (before-dot (+ object 8) n)) (if (= m n) (let (i (text-called (+ object 8) n)) (if i i (+ BY-OBJECT (term-wide object)))) (text-called (+ object 8) m)))))
           (rec row (r (+ g 16) to to begins (term-place (load8 g 8)))
             (if (= r last) (group last to)
               (let (name (term-place (load8 r 8)) n (load8 name 0) text (term-place (load8 r 16))
                     o (in-words (in-words (if begins (in-words (+ to 8) begins) (+ to 8)) name) text))
-                (store2 to 0 (- o to)) (store2 to 2 (term-bit name))
+                (store2 to 0 (- o to)) (store2 to 2 (term-wide name))
                 (store1 to 4 (if begins (load8 begins 0) 0)) (store1 to 5 n) (store2 to 6 maker)
                 (row (behind-term r) o 0)))))))))
 ;; The list of the bindings remembers which were read: a finished program has it, too.
 (def (text-read? n) (!= (integer-get (loadv ROOTS R-BINDINGS) (int-word n)) 0))
-(def (said? p n) (and (bit-of-room NAMES-SAID (load2 p 2)) (not (text-read? n)) (let (by (load2 p 6)) (if (= by 0) 1 (= by COMES-LATER) (or (ahead?) (bit-of-room NAMES-ASKED (load2 p 2))) (>= by BY-OBJECT) (bit-of-room NAMES-SAID (- by BY-OBJECT)) (text-read? (- by 1)))) (is-name? (+ p 8 (load1 p 4)) (load1 p 5))))
+(def (said? p n) (and (said-bit? (load2 p 2)) (not (text-read? n)) (let (by (load2 p 6) asked (bit-of-room NAMES-ASKED (few-bits (load2 p 2)))) (if (= by 0) 1 (= by COMES-LATER) asked (>= by BY-OBJECT) (and asked  (both-said? (- by BY-OBJECT) (load2 p 2))) (text-read? (- by 1)))) (is-name? (+ p 8 (load1 p 4)) (load1 p 5))))
 (data (JS-OWN) ("#fn" js-callable) ("#at" js-at-place) ("#int" js-whole) ("#array" js-is-array) ("#object" js-no-null) ("#keys" js-keys) ("#above" js-above-of) ("#proto" js-below) ("#trim" js-trimmed) ("#single" js-single) ("#lib" js-gets-own) ("#answers" js-answers-for ALL) ("#block" js-block-told) ("#table" js-plain-table) ("#json" js-json) ("#jsontext" js-json-text) ("#find" js-finds) ("#keep" js-keeps ALL) ("#clock" js-clock) ("#days" js-days) ("#date" js-date) ("#plain" js-plain-of) ("#symbol" js-symbol) ("#says" js-symbol-says) ("#format" js-formatted) ("#uri" js-uri-in) ("#unuri" js-uri-out)
-  ("#view" js-view) ("#of" js-view-of) ("#size" js-kind-size) ("#move" js-moved) ("#look" js-looked) ("#put" js-put-in) ("#escape" js-escape) ("#read" js-file-read) ("#last" js-last) ("#asint" js-as-int) ("#asuint" js-as-uint)
+  ("#view" js-view) ("#of" js-view-of) ("#size" js-kind-size) ("#move" js-moved) ("#look" js-looked) ("#put" js-put-in) ("#escape" js-escape) ("#read" js-file-read) ("#last" js-last) ("#parts" js-parts) ("#code" js-module-code) ("#cell" js-cell) ("#from64" js-from-64) ("#asint" js-as-int) ("#asuint" js-as-uint)
   ("#wasm" js-wasm-begins) ("#module" js-wasm-module) ("#ports" js-wasm-says) ("#links" js-wasm-links) ("#memory" js-wasm-memory) ("#buffer" js-wasm-buffer) ("#grows" js-wasm-grows) ("#cells" js-wasm-table) ("#global" js-wasm-global) ("#function" js-wasm-function))
 ;; A global that the program gave a value itself keeps it.
 (def (own-given (o val) (k val) (v val))
@@ -170,13 +179,15 @@
     (store8 OWN-TEXT 0 within) (store8 ROOTS R-EVALUATING env) (sys 11 p MOST-OWN-TEXT)))
 ;; The names that the library answers for in what the program asks it for.
 (def (answered-with of name) (if (name-said-by? of) (let (x (name-of name)) (do (name-said x) (name-asked x) (answers x)))))   ; who says the first asks for the second
-(def (answered-if of name) (if (name-said-by? name) (answered-with of name)))   ; only who says both
+(def (answered-if of name) (if (and (name-said-by? name) (bit-of-room NAMES-ASKED (term-bit name)) (both-said? (term-wide of) (term-wide name))) (answered-with of name)))   ; only who says both
 (def (library-answers) (answered-if "RegExp" "lastMatch") (answered-if "RegExp" "leftContext") (answered-if "RegExp" "rightContext") (answered-if "RegExp" "input") (answered-if "RegExp" "lastParen") (answered-if "RegExp" "$1") (answered-if "RegExp" "$2") (answered-if "RegExp" "$3") (answered-if "RegExp" "$4") (answered-if "RegExp" "$5") (answered-if "RegExp" "$6") (answered-if "RegExp" "$7") (answered-if "RegExp" "$8") (answered-if "RegExp" "$9")
   (answered-with "Map" "size") (answered-with "Set" "size") (answered-with "performance" "timeOrigin") (answered-with "Symbol" "description") (answered-with "__proto__" "__proto__")
-  (answered-with "buffer" "buffer") (answered-with "byteLength" "byteLength") (answered-with "byteOffset" "byteOffset")
+  (answered-with "buffer" "buffer") (if (program-says? "byteLength") (answered-with "byteLength" "byteLength")) (if (program-says? "ArrayBuffer") (answered-with "ArrayBuffer" "byteLength"))
+  (answered-with "TypedArray$" "byteLength") (answered-with "TypedArray$" "buffer") (answered-with "TypedArray$" "byteOffset") (answered-with "DataView" "byteLength") (answered-with "DataView" "buffer") (answered-with "DataView" "byteOffset") (answered-with "byteOffset" "byteOffset")
   (answered-with "WebAssembly" "buffer") (answered-with "WebAssembly" "value") (answered-with "WebAssembly" "length")
   (answered-with "Int8Array" "TypedArray$") (answered-with "Uint8Array" "TypedArray$") (answered-with "Uint8ClampedArray" "TypedArray$") (answered-with "Int16Array" "TypedArray$") (answered-with "Uint16Array" "TypedArray$") (answered-with "Int32Array" "TypedArray$") (answered-with "Uint32Array" "TypedArray$") (answered-with "Float32Array" "TypedArray$") (answered-with "Float64Array" "TypedArray$") (answered-with "BigInt64Array" "TypedArray$") (answered-with "BigUint64Array" "TypedArray$"))
 (def (any-text-said?) (rec go (p OWN-TEXTS n 0) (let (size (load2 p 0)) (if (= size 0) 0 (said? p n) 1 (go (+ p size) (+ n 1))))))
 (def (library-said)
-  (if (name-said-by? "globalThis") (copy NAMES-ASKED NAMES-SAID 512))
-  (if (any-text-said?) (texts-read)))
+  (if (program-says? "globalThis") (rec go (i 0) (if (< i 512) (do (store8 (+ NAMES-ASKED i) 0 -1) (go (+ i 8))))))
+  (if (any-text-said?) (texts-read))
+  (if (load8 (fn 1) 48) (sys 28 (pages OWN-TEXTS) (- OWN-TEXTS-SIZE PAGE) 4)))   ; nobody writes there, so the file of quench still has them

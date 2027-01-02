@@ -18,11 +18,13 @@
 (def (left-bit r g) (+ (>> (int r) 3) (* g 577)))
 (def (left-marked r g) (let (b (left-bit r g) w (left-word b)) (store8 w 0 (| (load8 w 0) (<< 1 (& b 63))))))
 ;; The interpreter walks a copy of the rows.
-(def (row-walked f r) (+ (steps-of f) (- r (fn-rows f))))
+(def (row-walked f r) (step-of f (/ (- r (fn-rows f)) ROW)))
 ;; A row that read beside the list of a table and got nil is noted, for code that is made of it later.
 (rare (nil-in-row (pc place) (t val) (k val)) val
   (do (if (and (table? t) (int? k) (not (u< (list-index k) (load4 (list-of t) 8)))) (left-marked (pointer (int pc)) beside)) (val 0)))
 (def (left-marked? r g) (let (b (left-bit r g)) (& (>> (load8 (left-word b) 0) (& b 63)) 1)))
+(def (by-key op) (case op lua-index index-non-int lua-set-index set-field 0))
+(rare (name-in-row (pc place) op) (left-marked (pointer (int pc)) (by-key op)))
 ;; So does one at whose name the interpreter has met a new field, something that is no table, or objects of many layouts.
 (def (usual? site) (and (not (site-turns site)) (< (& (load1 site 20) (- NIL-MET 1)) 4)))
 (def (site-before f r) (if (= (row-op (- r ROW)) O-SITE) (row-at (fn-constants f) (pool-place (- r ROW))) 0))
@@ -61,7 +63,7 @@
 (closed (left-before? n f r g x)
   (let (site (site-before f r))
     (if (or (and (= n 0) (or (= g beside) (= g set-beyond) (= g list-ends)) (some-row f 0 indexed-store?)) (and site (!= g nameless) (not (usual? site))) (settled-down? (if n n (load8 OSR-OF 0)) g)) 1
-      (or (and (not (and site (= g index-learnt))) (left-marked? (left-row f r g) g)) (left-marked? (fn-rows f) g) (and (or (= g beside) (= g index-missed)) (left-marked? (row-walked f r) beside)) (and (= g list-ends) (list-once-ended? x) (do (left-marked r g) 1))))))
+      (or (and (not (and site (= g index-learnt))) (left-marked? (left-row f r g) g)) (left-marked? (fn-rows f) g) (and (or (= g beside) (= g index-missed)) (left-marked? (row-walked f r) beside)) (and (or (= g index-non-int) (= g set-field)) (left-marked? (row-walked f r) g)) (and (= g list-ends) (list-once-ended? x) (do (left-marked r g) 1))))))
 ;; Nothing stands under a name: code that doesn't answer nil by itself there yet will do so. If it did, this was a rarer case, which is kept.
 (def FIRST-NIL 1)
 (def (left-for f r g) (let (site (if (= g nameless) (site-before f r) 0)) (if (and site (not (& (load1 site 20) NIL-MET))) FIRST-NIL (max g 0))))
@@ -127,7 +129,7 @@
   (if JS 0
     (let (x (value-of t 0) y (value-of t 1))
       (case g index-non-int (= (kind-shown y) K-STR) set-field (and (= (kind-shown y) K-STR) (not (layout-told? x))) index-other (= (kind-shown x) K-STR)
-        arith-meta (or (= (kind-shown y) K-TABLE) (= (kind-shown (value-of t 2)) K-TABLE)) 0))))
+        (arith-meta meta-call-2) (or (= (kind-shown y) K-TABLE) (= (kind-shown (value-of t 2)) K-TABLE)) 0))))
 (closed (leave-way t g asked)
   (let (u (row-act t) ce (compiling-entry t) n (if ce (origin (number-of-fn ce)) 0))
     (if (or (not (or (< g 0) (>= (leaves? g) (max asked 1)))) (and (or (= g arith) (= g less)) (mixed-here? t u g)) (and (= g js-add-str) (str-here? t)) (shown-here? t g) (not u) (not (leavable? u 0)) (and (!= g beyond-loop) (left-before? n (bound-to u) (pointer (lo (value-of u 0))) (max g 0) (value-of t 0)))) 0
@@ -138,7 +140,6 @@
         d)))))
 ;; The object that the usual way of row R didn't serve is the same in all rows that do this to register A: none of them leaves for it once more. Nor does one that reads or sets
 ;; a name in the same table, or under the same key.
-(def (by-key op) (case op lua-index index-non-int lua-set-index set-field 0))
 (closed (same-left f r g i)
   (if (< i (fn-count f))
     (let (q (row-at (fn-rows f) i) op (row-op q) same-table (= (row-a q) (row-a r)))

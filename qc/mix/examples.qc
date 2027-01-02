@@ -4,6 +4,8 @@
 (given EXAMPLES 8)           ; says whether a word at an address can be read now; 0 where nothing runs
 (given GIVEN-EXAMPLES 64)    ; of the arguments, 0: none
 (room EXAMPLE-OF (* 65536 8))    ; 0: not worked out yet
+(given LAST-HELD 8)              ; says what the register behind an offset in the outmost frame held when it was written the last time, or 0
+(room OUTMOST-SLOTS 8)
 (def (example-at r) (+ EXAMPLE-OF (<< r 3)))
 (def NO-EXAMPLE LOWEST)
 (def (example-one-of x y op)
@@ -28,3 +30,14 @@
 (def (example-read r op x at)
   (if (load8 EXAMPLES 0)
     (let (p (+ (if (= x NONE) 0 (example x)) at)) (store8 (example-at r) 0 (if (call (load8 EXAMPLES 0) p) (loaded p op) NO-EXAMPLE)))))
+;; What no example is known of, as the answer of a call: the run has had one of it in the round before, in the register that gets it now.
+(def (example-held r slots at)
+  (if (and (load8 LAST-HELD 0) (= slots (load8 OUTMOST-SLOTS 0)) (= (example r) NO-EXAMPLE))
+    (let (e (call (load8 LAST-HELD 0) at)) (if e (store8 (example-at r) 0 e)))))
+;; Is this a way that the examples don't take? What such a one brings to where ways meet is an example only as long as no other brings one.
+(room ELSEWHERE-SHOWN 8)
+(def (off-example c yes)
+  (if (and (load8 EXAMPLES 0) (not (load8 ELSEWHERE-SHOWN 0))) (let (e (example c)) (if (and (!= e NO-EXAMPLE) (!= (!= e 0) yes)) (note! ELSEWHERE-SHOWN 1)))))
+(def (example-brought j x)
+  (if (or (not (load8 EXAMPLES 0)) (load8 ELSEWHERE-SHOWN 0)) (example-from j x)
+    (let (e (example x)) (if (!= e NO-EXAMPLE) (store8 (example-at j) 0 e)))))

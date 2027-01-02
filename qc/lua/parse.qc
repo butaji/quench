@@ -202,10 +202,10 @@
 (def (both-worked op l r) (if (and JS (= op lua-pow)) (helped js-power l r -1) (emit-op op l r -1)))
 (closed (both-sides k l mark left test)
   (if (chooses? k) (choice-made (pointer l))
-    (let (r (single -1) op (op-of k) op (if JS (numeric-told op l r) op) r (if (and JS (= op js-is)) (emit-op lua-index r (name-reg r (js-prototype)) -1) r))
+    (let (r (single -1) op (op-of k) op (if JS (numeric-told op l r) op) asks (and JS (= op js-is) (name-said-by? "hasInstance")) r (if (and JS (= op js-is) (not asks)) (emit-op lua-index r (name-reg r (js-prototype)) -1) r))
       (s F-FREE mark)
       (let (l (uncopied l))
-        (if (and JS (= op lua-index)) (seen X-VALUE (helped js-within r l -1) 0)
+        (if (and JS (or asks (= op lua-index))) (seen X-VALUE (helped (if asks js-has-instance js-within) r l -1) 0)
           (case k ('>' '>=') 1 0) (seen X-TRUTH (emit-op op r l -1) 0)
           ;; Put literals on the right. Two tables must keep their order for __eq.
           ;; Fold typeof x === '<type>' (and !==, ==, !=) directly to js-is-type.

@@ -386,12 +386,13 @@
   (rec go (i (- n 1) behind (- n 1))
     (if (>= i 0)
       (let (r (row-at rows i) op (row-op r) behind (if (and (or (= op O-END) (= op O-LOOP)) (not (u< (- (row-op (row-at rows behind)) O-END) 2))) i behind))
-        (if (= op O-LEAVE) (store2 r 0 O-ELSE))
-        (case op
-          O-END (place! r behind)
-          O-IF (aimed rows r (row-a r) 0)
-          (O-ELSE O-LEAVE) (let (known (and i (= (row-op (- r ROW)) O-IF))) (aimed rows r (if known (row-a (- r ROW)) NONE) 1))
-          0)
+        (if (<= op O-LEAVE)
+          (do (if (= op O-LEAVE) (store2 r 0 O-ELSE))
+              (case op
+                O-END (place! r behind)
+                O-IF (aimed rows r (row-a r) 0)
+                (O-ELSE O-LEAVE) (let (known (and i (= (row-op (- r ROW)) O-IF))) (aimed rows r (if known (row-a (- r ROW)) NONE) 1))
+                0)))
         (go (- i 1) (if (nothing-row r) behind (- i 1)))))))
 ;; Row r jumps behind row PLACE. Register T holds a truth that is known there: YES or not.
 (closed (aimed rows r t yes)
@@ -541,8 +542,8 @@
     (steps-written f rows n (if (and (= fast 1) loops) LOOPS-ONLY (!= fast 0)))
     (store2 f 36 (max (fn-registers f) 7))   ; what a call gives has room
     (store8 OWN-AT 0 mark)
-    ;; A large plan was one of the main function's: the system gets all but its first page back.
-    (if (> (* 8 n) PAGE) (sys 28 (pages (own 0)) (pages (* 8 n)) 4))
+    ;; A large plan was one of the main function's: the system gets all but its first page back, and all that was worked out behind it.
+    (if (> (* 8 n) PAGE) (turn-away (pages (own 0)) (- (+ OWN WORK-SIZE) (pages (own 0)))))
     (store8 f 0 kept)
     (store8 (- kept 8) 0 (| (int rows) (= fast 1)))))
 ;; A first walk takes one row at a time, FAST, but what stands in its loops comes round again and is planned: LOOPS-ONLY.

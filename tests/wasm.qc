@@ -97,6 +97,6 @@
     (store8 ASK-IMPORT 0 found-import)
     (if (and (> (load8 sp 0) 2) (not (u< (- (load1 (load8 sp 24) 0) '0') 10))) (store8 OUTPUT 0 (load8 sp 24)))
     (stack-guarded (fn-code (fn frames-over)) (<< 1 26))
-    (store8 FIRST-LUA 0 (made)) (begun 1) (store8 MORE-ROOTS 0 roots-listed)
+    (program-begins) (begun 1) (store8 MORE-ROOTS 0 roots-listed)
     (if (and (> (load8 sp 0) 2) (not (ahead?))) (let (n (rec go (p (load8 sp 24) n 0) (if (load1 p 0) (go (+ p 1) (+ (* 10 n) (- (load1 p 0) '0'))) n))) (do (store8 CALLS-HOT 0 n) (store8 LOOPS-HOT 0 n))))
     (if (ahead?) (script-finished n) (run-script)) 0))

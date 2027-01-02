@@ -4,7 +4,7 @@
 benches/usual.py [--seed N] [--check]
 
 The programs are made by chance from what Lua and JS have (programs.py, tests/odd.py), with an empty one, one that prints and the tests; each runs with and without machine code. --check writes nothing
-and says how many pages of code programs of another seed touch. Linux x86-64 with Callgrind; takes some 40 seconds. What the file says changes no result of any
+and says how many pages of code programs of another seed touch. Linux x86-64 with Callgrind; takes some 60 seconds. What the file says changes no result of any
 program, and a file that is old only costs pages."""
 import argparse
 import bisect
@@ -27,6 +27,7 @@ FILE = ROOT / "qc/quench/usual.txt"
 EVENT = struct.Struct("<5Q")
 NAME, PLACED = 10, 12
 LEAST = 2      # so many runs have to need it
+ENDS = {"lua": "do return end ", "js": "throw 0;"}   # in front of a text: then it is only read
 
 
 def functions(trace):
@@ -62,14 +63,15 @@ def placed_addresses(run, starts, places):
 
 
 def executed(command, out):
-    """The addresses of all instructions that it ran. Code that writes far below the stack can end Valgrind: then those until there."""
+    """How often it ran each instruction, by its address. Code that writes far below the stack can end Valgrind: then those until there."""
     subprocess.run(["valgrind", "--tool=callgrind", "--dump-instr=yes", f"--callgrind-out-file={out}", *command], capture_output=True)
-    last, found = 0, set()
+    last, found, called = 0, collections.Counter(), False
     for line in out.open():
         if place := re.match(r"(0x[0-9a-f]+|[+-]\d+|\*) ", line):
             word = place[1]
             last = int(word, 16) if word[0] == "0" else last + (0 if word == "*" else int(word))
-            found.add(last)
+            found[last] += 0 if called else int(line.split()[-1])   # behind `calls=` stands what the callee took
+        called = line.startswith("calls=")
     return found
 
 
@@ -99,6 +101,7 @@ def main():
             texts[language] += [file.read_text() for file in sorted((ROOT / "tests").glob("*." + language)) if soon_over(quench, file)]
             for number, text in enumerate(texts[language]):
                 (place / f"{number}.{language}").write_text(text)
+                (place / f"read-{number}.{language}").write_text(ENDS[language] + text)
         runs = [(f"{number}.{language}", mode) for language in texts for number in range(len(texts[language])) for mode in (0, 1)]
 
         def run(job):
@@ -106,6 +109,7 @@ def main():
             return executed([quench, *["--no-jit"][:mode], place / name, "300" if mode else "3000"], place / f"{name}.{mode}")
         with ThreadPoolExecutor(4) as pool:
             found = list(pool.map(run, runs))
+            read = [] if options.check else list(pool.map(run, [(f"read-{name}", 1) for name, mode in runs if mode]))
     if options.check:
         for language in texts:
             for mode in (0, 1):
@@ -117,6 +121,15 @@ def main():
         for number in {number for _, number in placed_addresses(run, starts, places) if number in names}:
             count[number] += 1
             by[number].add(job[0].split(".")[1])
+    # What a text of JavaScript needs until it is read goes back to the system before it runs, so what works more in a run than in reading lies apart from that.
+    late = collections.Counter()
+    for run, only in zip([run for run, job in zip(found, runs) if job[1]], read):
+        whole, before = collections.Counter(), collections.Counter()
+        for counts, sums in (run, whole), (only, before):
+            for at, number in placed_addresses(counts, starts, places):
+                sums[number] += counts[at]
+        for number in whole:
+            late[number] += 1 if whole[number] > 2 * before[number] else -1
     # Lua has a part of its own in front, then comes what both run, then what JavaScript has (qx/reach.qc): in each part what the most need lies towards what both
     # run, so that either language has one piece. The steps of the interpreter stand at the outer ends: what starts and reads programs is needed first, and all of it.
     # Each program needs a few steps that no other one here did, so those that none of these took stand there as well, behind the rest.
@@ -128,7 +141,7 @@ def main():
     def rank(item):
         number, runs = item
         steps, side = names[number].startswith("STEPS "), -1 if by[number] == {"lua"} else len(by[number]) % 2
-        return side * (1 + steps), runs if side < 0 else -runs, number
+        return side * (1 + steps), side > 0 and late[number] > 0, runs if side < 0 else -runs, number
     FILE.write_text("".join(f"{names[number]}\n" for number, runs in sorted(count.items(), key=rank) if runs >= LEAST))
 
 

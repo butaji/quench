@@ -270,7 +270,7 @@
     (if (< i (g F-LOCALS)) (js-missed x i))
     (if (< i 0) (if (not (or (field-slot (loadv ROOTS R-GLOBALS) x) (field-slot (loadv ROOTS R-BINDINGS) x)))
                   (let (any (raw-get (loadv ROOTS R-OBJECT-PROTO) x))   ; the global object has what any object has
-                    (do (if any (raw-set (loadv ROOTS R-GLOBALS) x any)) (variable x) (if (not any) (seen X-UNBOUND (e-a) (e-b))))) (variable x))
+                    (do (if any (raw-set (loadv ROOTS R-GLOBALS) x any)) (variable x) (if (not any) (do (if (ahead?) (name-asked x)) (seen X-UNBOUND (e-a) (e-b)))))) (variable x))
       (do (if (and (< i (g F-LOCALS)) (name-is? x "arguments")) (remark i WHOLE)) (variable x)))))
 (def (js-brackets) (if (not (or (= (e-kind) X-UNBOUND) (= (e-kind) X-INDEX) (= (e-kind) X-OPTIONAL))) (in-brackets)))
 (def (js-type-seen mark)
@@ -752,19 +752,19 @@
           (let (depth (- (load8 AHEAD-AT 0) deep) word (or (= prev '.') (= prev '?.')))
             (case k
               '<name>'
-                (let (x (token) bit (name-bit x) special (bit-of-room SPECIAL-NAMES bit) pair (case (if special (str-len x) 0) 3 (and (not word) (or (name-is? x "get") (name-is? x "set")) (not (name-ends?))) (6 14 16) (let (k (definition? x)) (do (if (and k (not (load8 OWN-TEXT 0))) (definition-noted k)) 0)) 0) front (if (not special) 0 (name-is? x "async") prev (name-is? x "await") (if (= prev 'for') prev '=') 0))
+                (let (x (token) bit (name-wide x) special (bit-of-room SPECIAL-NAMES (few-bits bit)) pair (case (if special (str-len x) 0) 3 (and (not word) (or (name-is? x "get") (name-is? x "set")) (not (name-ends?))) (6 14 16) (let (k (definition? x)) (do (if (and k (not (load8 OWN-TEXT 0))) (definition-noted k)) 0)) 0) front (if (not special) 0 (name-is? x "async") prev (name-is? x "await") (if (= prev 'for') prev '=') 0))
                   ;; A class says `constructor` too, but only `.constructor` asks the library for its own.
-                  (if (not (and special (not word) (name-is? x "constructor"))) (bit-put-on NAMES-SAID bit))
-                  (if word (bit-put-on NAMES-ASKED bit))
+                  (if (not (and special (not word) (name-is? x "constructor"))) (bit-said bit))
+                  (if (or word (= prev '{') (= prev ',')) (bit-put-on NAMES-ASKED (few-bits bit)))   ; `{max} = Math` asks, too
                   (if (not word) (do (if (not top) (top-mark x)) (if special (name-passed x head))))
                   (next)
-                  (if pair (accessor-noted))
+                  (if (if pair (not (load8 OWN-TEXT 0)) 0) (accessor-noted))   ; for those of the library library-answers has them
                   ;; `async` changes nothing of what stands in front of it, a value follows `await`, and `static {` begins a body.
                   (if (and special (comes? '{') (name-is? x "static")) (js-past-body 0))
                   (go (if (and front (not word) (not (comes? '{'))) front k) names list last))
               '<eof>' 0
-              ;; Two names of the library are words of the language.
-              ('for' 'with') (do (if word (name-said (name-of (if (= k 'for') "for" "with")))) (next) (go k names list last))
+              ;; Three names of the library are words of the language.
+              ('for' 'with' 'import') (do (if (or word (= k 'import')) (name-said (name-of (case k 'for' "for" 'with' "with" "import")))) (next) (go k names list last))
               'super' (do (head-says head (+ READS-THIS READS-ARGUMENTS)) (next) (go k names list last))
               (if (and (= k '}') (= depth 0) (not top)) 0
                 (and (= k 'function') (not word) (not (names-field? k)))
@@ -802,7 +802,7 @@
   (rec go (k 0)
     (if (< k 256)
       (do (store1 (+ at k) 0 (| (case k ('<name>' '<number>' '<string>' ')' ']' '}' '{' ';' 'else' 'false' 'true' 'null' '++' '--' '`') ENDED 0) (case k ('{' '(' '[') OPENS ('}' ')' ']') SHUTS 0)
-            (case k ('<eof>' '<name>' 'super' 'function' 'let' 'const' 'var' 'class' 'for' 'in' 'with' ',' ';' '?.' '/' '/=' '(' ')' '[' ']' '{' '}' '`') LOOKED-AT 0)
+            (case k ('<eof>' '<name>' 'super' 'function' 'let' 'const' 'var' 'class' 'for' 'in' 'with' 'import' ',' ';' '?.' '/' '/=' '(' ')' '[' ']' '{' '}' '`') LOOKED-AT 0)
             (case k ('<name>' '<string>' ')' ']' '}' '`' 'super') HAS-ITEMS 0)))
           (go (+ k 1))))))
 (def (js-deeper k) (let (does (js-does k)) (- (>> (& does OPENS) 1) (>> (& does SHUTS) 2))))
@@ -813,7 +813,7 @@
     (let (world (name-of "globalThis"))
       (names-noted head 1) (library-answers)
       (if (load4 (+ NOTES head) 4) (top-mark world))
-      (rec add (i (load4 (+ NOTES head) 8) visible (or (top-used? world) (top-used? (name-of "eval")) (top-used? (name-of "Function"))))
+      (rec add (i (load4 (+ NOTES head) 8) visible (or (load8 FILE-BEFORE 0) (top-used? world) (top-used? (name-of "eval")) (top-used? (name-of "Function"))))
         (if i
           (let (p (+ NOTES i)) (js-to-note p) (next)
               (top-names (load4 p 4) visible)

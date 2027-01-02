@@ -9,6 +9,7 @@
   (code-space bytes))
 (def (other-segment) 0)
 (def (holes-left) 0)
+(def (holes-near) 0)
 (def (start-placed) 0)
 ;; Where the copy made at launch stands: in the last page of the code where that saves a page of the file. Rows stay in the writable pages.
 (def (launch-at last data rows bytes copied)
