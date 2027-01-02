@@ -750,7 +750,7 @@
   (js-make-re (loadv f 24) (lua-pick l 1) (lua-pick l 2) (lua-pick l 3)))
 
 (def (js-re-exec-fast (re val) (str val)) val
-  (let (prog (loadv re (+ INSIDE 24)) fl (js-prog-flags prog)
+  (let (prog (loadv re (+ INSIDE 24)) fl (load4 (+ (int prog) BYTES) 8)
         gs (& fl (| RE-G RE-STICKY))
         lv (if gs (loadv re (+ INSIDE 56)) (int-word 0))
         li (if gs (if (small? lv) (max 0 (int48 lv)) (max 0 (js-integer lv))) 0)
@@ -775,11 +775,11 @@
 
 (apart (js-re-test (f val) (re val) (s val)) val
   (if (and (re-fast? re) (str? s))
-    (let (prog (loadv re (+ INSIDE 24)) fl (js-prog-flags prog)
+    (let (prog (loadv re (+ INSIDE 24)) fl (load4 (+ (int prog) BYTES) 8)
           gs (& fl (| RE-G RE-STICKY))
           lv (if gs (loadv re (+ INSIDE 56)) (int-word 0))
           li (if gs (if (small? lv) (max 0 (int48 lv)) (max 0 (js-integer lv))) 0)
-          end (if (> li (units s)) -1 (re-search prog s li)))
+          end (re-search-in prog s li))
       (if gs (let (nv (if (< end 0) 0 end)) (if (small? lv) (store8 re (+ INSIDE 56) (int-word nv)) (js-re-last-set re nv))))
       (lua-bool (>= end 0)))
     (let (prog (js-re-receiver re) str (js-text s 0) fl (js-prog-flags prog)
