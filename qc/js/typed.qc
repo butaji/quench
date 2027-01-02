@@ -30,7 +30,7 @@
     (store4 l 12 (| TYPED KEYS-AHEAD)) (store8 l V-BYTES bytes) (store8 l V-BUFFER (if (and k (!= b 0)) b (val 0))) (store8 l V-FROM (js-integer at))
     (store8 l V-COUNT (if (u< (- k 1) K-LAST-ELEMENTS) n 0)) (store8 l V-SPAN (if k (<< n (kind-shift k)) (load8 bytes 8))) (store8 l V-KIND k)
     (let (had (list-of t)) (if (lies-in-table? (load8 had 0)) (do (store4 t 2 (- (int had) (int t))) (store2 had 0 (header K-ARRAY 2 0)))))
-    (list-set t l) t))
+    (list-set t l) (if (and k (!= b 0)) (let (seen (loadv (list-of b) V-BUFFER)) (if (!= seen 0) (raw-set seen t (val TRUE))))) t))
 (def (view-of (x val)) val (if (and (table? x) (typed? (list-of x))) (list-of x) (val 0)))
 ;; What is known of X if it is such an object: its kind 0, where it begins 1, how many bytes 2, its ArrayBuffer 4, which this may also set.
 (closed (js-view-of (f val) (self val) (x val) (what val) (new val)) val

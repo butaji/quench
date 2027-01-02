@@ -1663,7 +1663,8 @@
         JS (case f js-protect (+ KEEPS ACTS) (js-call js-apply) (+ HANDS 8 ACTS) js-object (+ HANDS 8) (js-new-regexp js-pattern js-re-exec js-re-test js-str-match js-str-replace js-str-replace-void js-str-search) (+ KEEPS HANDS 8 ACTS) (js-new-array js-push js-pop js-shift js-sort) (+ HANDS 4 ACTS)
              ;; What these get is read from lists that the run follows, and so is what was in them.
              (js-split js-slice js-concat js-splice js-unshift js-reverse js-view) (+ KEEPS 4 ACTS) (js-delete js-items-of js-next-item js-nth-item js-rest-items js-items-shut js-join-items js-add-item js-array-of js-list-of js-pieces-over js-copy-fields js-fields-of js-drop-field
-                 js-proto-given js-statics js-above js-maker-of js-accessor js-getter-of js-setter-of js-answers-for js-block-told js-gets-own js-no-null js-above-of js-below js-keeps js-finds js-view-of js-moved js-escape js-put-in js-json js-json-known js-json-text js-fulfils js-rejects js-after-one js-after-none js-gives js-throws js-one-of-all) (+ HANDS 8 ACTS) (js-resolve js-error js-unready js-create-global) ACTS (js-keys js-plain-table js-date) 8 (js-join js-show-array) (+ SHOWS GIVES-TEXT) js-piece (+ SHOWS ASKS-PLAIN) js-find SHOWS (js-has-own js-itself js-show-object js-show-plain) LOOKS ASKS-PLAIN) LOOKS)))
+                 js-proto-given js-statics js-above js-maker-of js-accessor js-getter-of js-setter-of js-answers-for js-block-told js-gets-own js-no-null js-above-of js-below js-keeps js-finds js-view-of js-moved js-escape js-put-in js-json js-json-known js-json-text js-fulfils js-rejects js-after-one js-after-none js-gives js-throws js-one-of-all
+                 js-wasm-begins js-wasm-module js-wasm-says js-wasm-links js-wasm-buffer js-wasm-table js-wasm-global js-wasm-function js-into-wasm) (+ HANDS 8 ACTS) (js-resolve js-error js-unready js-create-global) ACTS (js-keys js-plain-table js-date) 8 (js-join js-show-array) (+ SHOWS GIVES-TEXT) js-piece (+ SHOWS ASKS-PLAIN) js-find SHOWS (js-has-own js-itself js-show-object js-show-plain) LOOKS ASKS-PLAIN) LOOKS)))
 ;; What only the run can follow, and all that is in it.
 (rare (handed-out s) (if (load8 PROVING 0) (do (next-question) (handed-on s))))
 (def (handed-on s) (each-of s one-handed 0))
@@ -2173,7 +2174,7 @@
                 (if (and (not (one-of-many? s)) (> (count-of v) 0) (not (beyond? (list-of v))) (not (keys-ahead? (list-of v))) (not (shared? (list-of v))))
                   (do (joined! (fact-place s MADE-WITH) (count-of v) (count-of v) PLAIN-VALUE)
                       (join-exact! (fact-place s COVER) (count-of v) (count-of v) PLAIN-VALUE)))
-                (rec go (i 0) (if (< i (listed v)) (do (stands-at (fact-of-both s ELEMENT) (at (list-of v) (+ i 1))) (go (+ i 1)))))
+                (rec go (i 0) (if (< i (listed v)) (do (stands-at (fact-of-both s ELEMENT) (place-value v i)) (go (+ i 1)))))
                 (rec go (i 0)
                   (if (< i (keys-count l))
                     (let (key (at (keys-of l) i) k (if (str? key) (int (named key)) ELEMENT) x (nth-slot v i))

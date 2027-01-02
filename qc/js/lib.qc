@@ -360,3 +360,4 @@
     (let (m (global "Math"))
       (raw-set m (name-of "PI") (num-val (num PI-BITS))) (raw-set m (name-of "E") (num-val (num 0x4005bf0a8b145769)))
       (raw-set m (name-of "LN2") (num-val (num 0x3fe62e42fefa39ef))) (raw-set m (name-of "LN10") (num-val (num 0x40026bb1bbb55516))) 0)))
+(use "wasm/script.qc")     ; what `#wasm` and the like in js/own.qc are

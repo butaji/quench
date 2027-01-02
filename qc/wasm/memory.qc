@@ -28,7 +28,8 @@
   (let (had (page-count m) no (if (memory-wide? m) -1 LOW-32))
     (if (or (> n (- (room-pages (memory-most m)) had)) (< n 0)) no
       (and n (< (pages-mapped (+ m (memory-bytes m)) (* n PAGE-64K)) 0)) no
-      (do (store8 (pointer m) -8 (* (+ had n) PAGE-64K)) had))))
+      (do (if (load8 WHEN-GROWN 0) (call (load8 WHEN-GROWN 0) m)) (store8 (pointer m) -8 (* (+ had n) PAGE-64K)) had))))
+(room WHEN-GROWN 8)      ; who is told of it before
 (def (page-count m) (>> (memory-bytes m) 16))
 (late (memory-pages m x) (page-count m))
 (rare (outside) (trap "out of bounds memory access"))

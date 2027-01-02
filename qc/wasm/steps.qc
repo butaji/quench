@@ -1,6 +1,6 @@
 ;; THE STEPS of --no-jit: what the one interpreter does with a row (core/run.qc), bound to each operation that a body can hold. Only calls are said here: who walks a
 ;; function gives it a frame right behind its own, in memory where no collector looks, as the words in it say nothing of what they are.
-(use "wasm/code.qc")
+(use "wasm/host.qc")
 (own "core/run.qc")
 (def (core-step i) (case i 0 O-CONST 1 O-MOVE 2 O-IF 3 O-ELSE 4 O-ROUND 5 O-LEAVE 6 O-RET 7 19 8 O-STORE8 9 24 10 36 11 38 12 33 13 18 14 16 15 17 16 O-LOADV 17 20 18 21 19 22 20 34 21 35 22 31 NONE))
 (def CORE-STEPS 23)
@@ -12,7 +12,8 @@
 (def NUM-STEPS CORE-STEPS) (def LOAD-STEPS (+ NUM-STEPS NUM-COUNT)) (def STORE-STEPS (+ LOAD-STEPS 14)) (def OTHERS-FROM (+ STORE-STEPS 9)) (def CALL-STEP (+ OTHERS-FROM OTHER-STEPS)) (def CALLS-STEP (+ CALL-STEP 1))
 (def LOOP-STEP (+ CALLS-STEP 1)) (def INSIDE-STEP (+ LOOP-STEP 1))
 (def LAST-STEP (+ INSIDE-STEP 1))      ; the same two calls where what they give is what this function gives
-(def STEPS-COUNT (+ LAST-STEP 2))
+(def HOST-STEP (+ LAST-STEP 2))       ; out of here: whoever comes back in begins behind this frame
+(def STEPS-COUNT (+ HOST-STEP 1))
 (def (op-of-step k)
   (if (< k NUM-STEPS) (core-step k) (< k LOAD-STEPS) (+ (entry-of NUM-DOES) (- k NUM-STEPS)) (< k STORE-STEPS) (+ (entry-of LOADS) (- k LOAD-STEPS))
     (< k OTHERS-FROM) (+ (entry-of STORES) (- k STORE-STEPS)) (other-step (- k OTHERS-FROM))))
@@ -20,6 +21,8 @@
   (if (= k LOOP-STEP)      ; d: how often it came here, then the number of its row
       (let (n (+ (row-d pc) 1)) (do (store2 pc 2 n) (if (and (>= n (load8 LOOPS-HOT 0)) (< (load4 pc 4) LOW-32)) (do (loop-compiled f pc) (run-steps (+ pc 0) at f to)) (run-steps (+ pc ROW) at f to))))
     (= k INSIDE-STEP) (run-steps (loop-inside pc at f) at f to)
+    (= k HOST-STEP)
+      (let (top (load8 FRAMES-TOP 0)) (do (store8 FRAMES-TOP 0 (nth at (fn-registers f))) (store8 (reg-slot at (row-d pc)) 0 (host-called (load8 (reg-slot at (row-a pc)) 0) 0)) (store8 FRAMES-TOP 0 top) (run-steps (+ pc ROW) at f to)))
     (>= k LAST-STEP) (last-call-walked pc (if (= k LAST-STEP) (row-a pc) (load8 (reg-slot at (row-a pc)) 0)) at f)
     (>= k CALL-STEP)
       (do (store8 (reg-slot at (row-d pc)) 0 (walk-call pc (if (= k CALL-STEP) (row-a pc) (load8 (reg-slot at (row-a pc)) 0)) at f to))
@@ -73,15 +76,17 @@
 ;; From outside: function N with the words at FROM.
 (room FRAMES-MAPPED 8)
 (def (frames-begun) (do (if (not (load8 FRAMES-MAPPED 0)) (store8 FRAMES-MAPPED 0 (sys 9 STEP-FRAMES FRAMES-BYTES 3 0x4032 -1 0))) (pointer STEP-FRAMES)))
-(closed (wasm-run n from count)
+;; What function N gives; whoever asks looks for an exception (WASM-THROWN).
+(closed (wasm-gives n from count)
   (if (> count IN-REGISTERS) (copy8 WORDS-PASSED (+ from (* 8 IN-REGISTERS)) (- count IN-REGISTERS)))
-  (let (v (if (block-on B-CLASSES) (run-or-walk n from count) (words-to n from))) (if (load8 WASM-THROWN 0) (uncaught-thrown) v)))
+  (if (block-on B-WALKS) (run-or-walk n from count) (words-to n from)))
+(def (wasm-run n from count) (let (v (wasm-gives n from count)) (if (load8 WASM-THROWN 0) (uncaught-thrown) v)))
 (rare (run-or-walk n from count)
   (let (top (load8 FRAMES-TOP 0) base (if top (pointer top) (frames-begun)))
     (copy8 base from (min count IN-REGISTERS))
     (if (and (unmade? n) (not (hot? n))) (walk-in (fn n) base (wasm-steps)) (gone-out n base))))
 (def (wasm-step-of op)
-  (if (= op O-LOOP) LOOP-STEP (= op O-CALL) CALL-STEP (= op 10) CALLS-STEP (= op O-AGAIN) 4
+  (if (= op O-LOOP) LOOP-STEP (= op O-CALL) CALL-STEP (= op 10) CALLS-STEP (= op O-AGAIN) 4 (= op host-called) HOST-STEP
     (u< (- op (entry-of NUM-DOES)) NUM-COUNT) (+ NUM-STEPS (- op (entry-of NUM-DOES))) (u< (- op (entry-of LOADS)) 14) (+ LOAD-STEPS (- op (entry-of LOADS)))
     (u< (- op (entry-of STORES)) 9) (+ STORE-STEPS (- op (entry-of STORES)))
     (< op FIRST-OWN) (rec go (i 0) (if (= i CORE-STEPS) (wrong "no step for a row\n") (= (core-step i) op) i (go (+ i 1))))

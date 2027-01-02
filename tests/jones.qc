@@ -60,9 +60,9 @@
                (and (= (load8 r 0) (load8 (row-at (fn-rows b) i) 0))
                     (or (!= (row-op r) 0) (= (load8 (+ (fn-constants a) k) 0) (load8 (+ (fn-constants b) k) 0))) (go (+ i 1)))))))))
 ;; What was written of F so far lies where the next one is written. As a program it stays.
-(def (stays f) (moved-by f (- (moved-in (fn-rows f) (body-bytes f)) (fn-rows f))))
+(def (stays-the-same-the-same-the-same-the-same f) (moved-by f (- (moved-in (fn-rows f) (body-bytes f)) (fn-rows f))))
 ;; The rows of function G of this program are with qx: what qx made of them writes them again, into a new function.
-(def (written-again g) (let (n (function)) (do (copy8 (fn n) (fn g) (/ FN 8)) (residual (fn g) (fn n) 0 0) (stays (fn n)) n)))
+(def (written-again g) (let (n (function)) (do (copy8 (fn n) (fn g) (/ FN 8)) (residual (fn g) (fn n) 0 0) (stays-the-same-the-same-the-same-the-same (fn n)) n)))
 ;; A program in the compact call convention used by the Lua parser.
 (def (increment (x val) (k val)) val (val (+ (int x) (int k))))
 (def (straight (x val) (b val) (c val) (d val) (e val) (g val) (h val)) val (let (k 3) (val (+ (int x) k))))
@@ -80,7 +80,7 @@
       (put increment (register VAL) 0 1))
     (put 8 0 2 0)
     (finish f 1)
-    (stays f)
+    (stays-the-same-the-same-the-same-the-same f)
     f))
 (def (write-twice unused n p) (let (x (int-val n)) (store8 p 0 x) (store8 p 8 x)))
 (def (check-rows gen)
