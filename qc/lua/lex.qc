@@ -76,20 +76,22 @@
               (+ p 24 (>> (ctz (& z3 SWAR-HIGH)) 3)))))))))
 ;; With LINES the bytes below 14 are marked, and the seldom one that ends no line is passed by itself.
 (closed (scan-byte-long p end delim)
-  (let (d (* delim SWAR-ONES))
-    (rec go4 (p p)
-      (if (<= (+ p 32) end)
-        (let (z0 (zero-bytes (^ (load8 p 0) d)) z1 (zero-bytes (^ (load8 p 8) d))
-              z2 (zero-bytes (^ (load8 p 16) d)) z3 (zero-bytes (^ (load8 p 24) d)))
-          (if (not (& (| (| z0 z1) (| z2 z3)) SWAR-HIGH)) (go4 (+ p 32))
-            (swar-hit4 p z0 z1 z2 z3)))
-        (rec go1 (p p)
-          (if (<= (+ p 8) end)
-            (let (hits (& (zero-bytes (^ (load8 p 0) d)) SWAR-HIGH))
-              (if (not hits) (go1 (+ p 8)) (+ p (>> (ctz hits) 3))))
-            (= p end) end
-            (= (load1 p 0) delim) p
-            (go1 (+ p 1))))))))
+  (if SCAN-WIDE
+    (rec go (p p) (if (< p end) (if (= (load1 p 0) delim) p (go (+ p 1))) p))
+    (let (d (* delim SWAR-ONES))
+      (rec go4 (p p)
+        (if (<= (+ p 32) end)
+          (let (z0 (zero-bytes (^ (load8 p 0) d)) z1 (zero-bytes (^ (load8 p 8) d))
+                z2 (zero-bytes (^ (load8 p 16) d)) z3 (zero-bytes (^ (load8 p 24) d)))
+            (if (not (& (| (| z0 z1) (| z2 z3)) SWAR-HIGH)) (go4 (+ p 32))
+              (swar-hit4 p z0 z1 z2 z3)))
+          (rec go1 (p p)
+            (if (<= (+ p 8) end)
+              (let (hits (& (zero-bytes (^ (load8 p 0) d)) SWAR-HIGH))
+                (if (not hits) (go1 (+ p 8)) (+ p (>> (ctz hits) 3))))
+              (= p end) end
+              (= (load1 p 0) delim) p
+              (go1 (+ p 1)))))))))
 ;; UTF-8 encodings of LINE SEPARATOR and PARAGRAPH SEPARATOR. Both are
 ;; allowed in string literals but terminate comments and regular expressions.
 (def (js-separator? p end)

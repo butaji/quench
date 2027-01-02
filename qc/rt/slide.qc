@@ -1,7 +1,7 @@
 ;; A LARGE HEAP stays where it is: what is alive is marked, and then moves down over what is dead, in its order. So it never needs room for a copy.
 ;; For each LINE of 64 words 16 bytes: a bit for each word that is alive, and where the first of them goes. Behind those lie the objects that are still to be
 ;; looked at, as the walk that goes up has passed them.
-(def SLIDES-FROM (<< 7 18))   ; here two copies side by side would be the largest that the heap ever is
+(def SLIDES-FROM (<< 7 17))   ; here two copies side by side would be the largest that the heap ever is
 (room SLIDE 56)     ; the first object, how far all go, the lines, where the walk is, the next object to look at, how far nothing moves, where those to be looked at begin
 (def (slide-lines) (load8 SLIDE 16))
 (def (line-of off) (+ (slide-lines) (& (>> off 5) -16)))

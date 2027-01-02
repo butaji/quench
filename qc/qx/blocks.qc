@@ -128,7 +128,8 @@
 (def B-TOLD -262144) ; its functions tell where they are (lua/told.qc)
 (def OF-ROW (* 2 B-TOLD)) ; reserved single-bit selector for the row question
 (def B-CLASSES (* 2 OF-ROW)) ; runtime class tracking is active (off in AOT)
+(def B-WALKS (* 2 B-CLASSES)) ; the interpreter of WebAssembly may be needed: modules are read while the program runs (wasm/steps.qc)
 (def CHOSEN (+ B-COMPACT B-LISTED))
 (def (selected? blocks key) (!= (& blocks (- 0 key)) 0))
-(def (default-blocks key) (or (= key B-SAVED-LIST) (= key B-NUMBERS) (= key B-THREADS) (= key B-CLOSE) (= key B-BASIC) (= key B-WEAK) (= key B-TOLD) (= key B-CLASSES)))
-(def (finished-blocks key) (and (!= key B-CLASSES) (default-blocks key)))   ; of a finished program of which nothing is proven
+(def (default-blocks key) (or (= key B-SAVED-LIST) (= key B-NUMBERS) (= key B-THREADS) (= key B-CLOSE) (= key B-BASIC) (= key B-WEAK) (= key B-TOLD) (= key B-CLASSES) (= key B-WALKS)))
+(def (finished-blocks key) (and (!= key B-CLASSES) (!= key B-WALKS) (default-blocks key)))   ; of a finished program of which nothing is proven

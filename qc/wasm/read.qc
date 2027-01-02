@@ -5,7 +5,8 @@
 (def CELLS-BYTES (<< 1 36)) (def CELLS-AT (- (<< 1 44) CELLS-BYTES))
 (def NOTES-AT (+ STAYS-AT STAYS-BYTES)) (def NOTES-BYTES (<< 1 36))
 (room STAYS-NEXT 8) (room CELLS-NEXT 8) (room NOTES-NEXT 8)
-(rare (trap text) (throw (val text)))
+(room TRAPPED 8)           ; the text that was thrown last: who catches anything can tell it from what others throw
+(rare (trap text) (do (store8 TRAPPED 0 text) (throw (val text))))
 (def (area-next end n) (let (from (load8 end 0)) (do (store8 end 0 (+ from (align8 n))) (pointer from))))
 (def (stays n) (area-next STAYS-NEXT n)) (def (cells n) (area-next CELLS-NEXT n)) (def (notes n) (area-next NOTES-NEXT n))
 (room CELLS-TOP 8)         ; from here to the end lies what has much room to grow in
@@ -16,7 +17,7 @@
 (def (type-place n) (first-cell (* 4 n))) (def (TYPES) (first-cell 262144)) (def (ROOT-LISTS) (first-cell 262168)) (def (STARTS) (first-cell 262192)) (def FIRST-CELLS 327680)
 (def (areas-begun) (if (not (load8 CELLS-NEXT 0)) (do (area-begun STAYS-NEXT STAYS-AT STAYS-BYTES 0) (area-begun NOTES-NEXT NOTES-AT NOTES-BYTES 0) (area-begun CELLS-NEXT CELLS-AT CELLS-BYTES FIRST-CELLS) (store8 CELLS-TOP 0 (+ CELLS-AT CELLS-BYTES)))))
 (room AT-BYTE 8) (room END-BYTE 8)
-(rare (bad text) (throw (val text)))
+(def (bad text) (trap text))
 (def (bytes-left) (- (load8 END-BYTE 0) (load8 AT-BYTE 0)))
 (def (next-byte) (if (= (bytes-left) 0) (bad "unexpected end") (load1 (load8 AT-BYTE 0) 0)))
 (def (u8) (let (b (next-byte)) (do (store8 AT-BYTE 0 (+ (load8 AT-BYTE 0) 1)) b)))
@@ -52,6 +53,7 @@
 (def VEC 24)
 (def (vec-size l) (load8 l 0))
 (def (vec-get l i) (load8 (nth (load8 l 16) i) 0))
+(def (vec-last l) (vec-get l (- (vec-size l) 1)))
 (closed (vec-add l x)
   (let (n (load8 l 0) room (load8 l 8))
     (if (= n room) (let (more (max 8 (* 2 room)) to (if (u< (- (int l) CELLS-AT) CELLS-BYTES) (stays (* 8 more)) (notes (* 8 more)))) (do (copy8 to (load8 l 16) n) (store8 l 8 more) (store8 l 16 to))))
