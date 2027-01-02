@@ -337,10 +337,12 @@
 (def (lua-index-inherited (t val) site) val
   (if (and (= (load8 site 24) MET-TEXTS) (!= (facts-say F-TURN t t) -1))
     (if (meets-text? t site) (class-slot t site) (index-learnt t site))
-    (from-class t site (and JS (> (facts-say F-ALL-KINDS (val site) t) 0)))))
-;; As many kinds have been met as sites are made for, and they take turns: their order says nothing any more, and one more look costs less than changing it.
+    (let (more (if JS (facts-say F-ALL-KINDS (val site) t) 0))
+      (if (> more 0) (told (+ site 5) (if (object-word? t) (from-class t site more) (index-newer t site more)) t) (from-class t site 0)))))
+;; Kinds that take turns: their order says nothing any more, so code asks for each of them in place. 1: as many have been met as sites are made for, 3 or 4: two or three, and
+;; what comes beside them leaves, so behind the question an object of one of them is known. A call that follows opens the methods of all (site + 5).
 ;; Kinds that came one after the other, as while objects grow, take no turns: there the code made for the first leaves, and knows what it reads.
-(def (all-kinds? site n) (if (= n KINDS) 1 (following-site site) (all-kinds? (following-site site) (+ n 1)) 0))
+(def (all-kinds? site n) (if (= n KINDS) 1 (and (following-site site) (!= (load8 (following-site site) 24) NOTHING-MET)) (all-kinds? (following-site site) (+ n 1)) (> n 1) (+ n 1) 0))
 ;; What the sites behind the first say of T: one call, so that a place where a method is read grows by nothing.
 (closed (from-more (t val) site) val
   (let (o (if (object-word? t) (owner-of t) (val 0)) w (if (table? o) (layout-word o) 0))
@@ -354,8 +356,16 @@
 (def (from-class (t val) site more) val
   (if (of-class-met? t site) (class-slot t site)
       (and JS (!= (load8 site 24) NOTHING-MET) (& (load8 site 24) OF-FUNCTION) (behind-function? t site) (stands?)) (class-slot t site)
-      (and JS more) (from-more t site)
+      (and JS more (of-class-met? t (following-site site))) (class-slot t (following-site site))
+      (and JS more (!= more 3) (of-class-met? t (following-site (following-site site)))) (class-slot t (following-site (following-site site)))
+      (and JS (= more 1) (of-class-met? t (following-site (following-site (following-site site))))) (class-slot t (following-site (following-site (following-site site))))
+      (and JS more) (index-newer t site more)
     (index-learnt t site)))
+;; A kind that comes third or fourth, each of its own name: what has left for the second once says nothing of these.
+(def (index-newer (t val) site more) val (case more 3 (index-third t site) 4 (index-fourth t site) (index-fifth t site)))
+(rare (index-fifth (t val) site) val (from-more t site))
+(rare (index-third (t val) site) val (index-learnt t site))
+(rare (index-fourth (t val) site) val (index-learnt t site))
 (def (behind-function? (t val) site) (let (o (owner-of t)) (and (matched-base o (met-word (load8 site 24))) (= (class-in o) (load2 site 18)))))
 (rare (index-behind (t val) site) val (lua-index-inherited t site))
 ;; Open at each reader: a call here would end what compiled code knows, for each nil that ends a list.
