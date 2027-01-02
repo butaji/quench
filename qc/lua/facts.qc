@@ -1874,6 +1874,7 @@
     (= what F-PART) (part-of v base)
     (= what F-UNWRITTEN) (const (unwritten? v) INT)
     (= what F-FLOAT-OR-NIL) (const (and JS (not (load8 PROVING 0)) (not (formed v)) (= (being v) (| (of-form num-val) 1)) (do (wish v num-val) 1)) INT)
+    (= what F-NIL-COUNTED) (const (and JS (not (load8 PROVING 0))) INT)
     -2))
 (closed (heard what v base)
   (if (u< (- what (fn 0)) (* 65536 FN)) (let (n (/ (- what (fn 0)) FN) i (>> (& what (- FN 1)) 3))
