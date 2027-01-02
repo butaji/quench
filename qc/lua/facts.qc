@@ -1515,7 +1515,7 @@
 ;; LOOKS, or the sum of: 1 it keeps them, 2 also what is in them, 4 it writes elements, 8 it gives tables that the program hasn't made, 16 files,
 ;; 32 it calls a function that isn't known or writes into what was there before, 64 it looks at all that is in them too.
 (def LOOKS 0) (def KEEPS 1) (def HANDS 2) (def ACTS 32) (def SHOWS 64)
-(def (js-type-error? f) (case f (js-const-error js-length-write js-includes js-starts-with js-ends-with) 1 0))
+(def (js-type-error? f) (case f (js-const-error js-length-write js-class-entered js-includes js-starts-with js-ends-with) 1 0))
 (closed (what-done f)
   (case f
     (lib-next lib-pairs lib-ipairs lib-next-element lib-rawget lib-unpack lib-getmetatable lib-own-metatable) HANDS

@@ -480,9 +480,12 @@
 ;; A function's first cell holds its properties, created only on first use.
 (def (empty-home? (f val)) (and (> (size-of f) 16) (= (load8 f 16) 0)))
 (def (js-nonconstructor? (f val)) (& (load8 f 8) JS-ARROW))
-(def (js-constructor (f val)) val
+;; A class can only consume the fresh receiver of new. Arguments have
+;; already run, initializers have not. Keep it in the moving heap's roots.
+(def (js-constructor (f val) (this val)) val
   (if (and (function-object? f) (not (js-nonconstructor? f))) f
-    (thrown (js-error-object (loadv ROOTS R-TYPE-ERROR-PROTO) (str-text "not a constructor")))))
+    (thrown (js-error-object (loadv ROOTS R-TYPE-ERROR-PROTO) (str-text "not a constructor"))))
+  (if (& (load8 f 8) JS-CLASS) (store8 ROOTS R-JS-NEW-THIS this)) f)
 (def (js-home (f val)) val
   (if (loadv f 16) (loadv f 16)
     (let (t (js-instance (loadv ROOTS R-FUNCTION-PROTO) (val 0)))
@@ -524,7 +527,7 @@
     (store8 w 0 mark) (store8 w 8 t) (store8 w 16 (+ at 1)) (store8 w 24 (g F-FREE)) (store8 w 32 (call-begins f t))
     w))
 (closed (new-over w)
-  (emit-op js-constructor (arg (load8 w 32)) 0 -1)
+  (emit-op js-constructor (arg (load8 w 32)) (load8 w 8) -1)
   (call-over (load8 w 24) (load8 w 32) 0)
   (let (t (load8 w 8) at (load8 w 16) r (single -1) site (reg))
     (emit O-CONST site at (>> at 16)) (emit js-settled t t site)
@@ -586,6 +589,16 @@
   (rec go (o o) (and (!= o 0) (or (= o p) (go (meta-of o))))))
 (def (named-function-over i) (do (variable-at i) (let (f (single -1)) (do (leave-block) (s F-FREE (+ f 1)) (seen X-VALUE f 0)))))
 (def (js-parameters arrow) (let (from (parameters-begin (not arrow))) (if arrow (new-local (val 0) 0)) from))
+(def (js-arrow-mode? mode) (= mode 1))
+(def (js-constructor-mode? mode) (= mode 3))
+(def (js-class-begins) (let (outer (load8 JS-STRICT 0)) (do (store8 JS-STRICT 0 1) outer)))
+(def (js-class-bound (name val)) (if (not-own-block?) (do (js-hoist name 'class' -1) (s F-FRESH (g F-FREE)))))
+(def (js-class-constructor?) (= (token) (name-of "constructor")))
+(closed (js-class-call-error) val
+  (thrown (js-error-object (loadv ROOTS R-TYPE-ERROR-PROTO) (str-text "Class constructor cannot be invoked without 'new'"))))
+(closed (js-class-entered (f val) (this val) (unused val)) val
+  (if (and (!= this 0) (= this (loadv ROOTS R-JS-NEW-THIS))) (do (store8 ROOTS R-JS-NEW-THIS 0) this) (js-class-call-error)))
+(def (js-class-enter) (let (r (g F-FREE)) (js-asks js-class-entered 1 0 r) (single -1) (s F-FREE r)))
 (def (new-parameter (name val) from arrow)
   (if (and (or arrow (load8 JS-STRICT 0)) (>= (find name) from)) (syntax "invalid parameter"))
   (new-local name (+ 1 (- (g LOCAL-TOP) from))))
@@ -635,7 +648,7 @@
     outer))
 (def (js-read-from p) (store8 HAS-ARROWS 0 0) (store8 JS-STRICT 0 (eval-strict?)) (store8 NOTES-END 0 0) (store8 SOURCE-AT 0 p) (clear-wide FUNCTION-ENDS 4096))
 (def NAMES-INNER 3) (def NAMES-FUNCTION 4)
-(def (js-lexical? k) (or (= k 'let') (= k 'const')))
+(def (js-lexical? k) (or (= k 'let') (= k 'const') (= k 'class')))
 (def (js-declaration k depth names list)
   (if (or (= k 'var') (and (= depth 0) (js-lexical? k))) k (and (= k ',') (= depth names)) list 0))
 (def (js-hoist (name val) kind param)
@@ -709,7 +722,7 @@
   (rec go (k 0)
     (if (< k 256)
       (do (store1 (+ at k) 0 (| (case k ('<name>' '<number>' '<string>' ')' ']' '}' '{' ';' 'else' 'false' 'true' 'null' '++' '--') ENDED 0) (case k ('{' '(' '[') OPENS ('}' ')' ']') SHUTS 0)
-            (case k ('<eof>' 'function' 'let' 'const' 'var' ',' ';' '/' '/=' '=>') LOOKED-AT 0)))
+            (case k ('<eof>' 'function' 'class' 'let' 'const' 'var' ',' ';' '/' '/=' '=>') LOOKED-AT 0)))
           (go (+ k 1))))))
 (def (js-deeper k) (let (does (js-does k)) (- (>> (& does OPENS) 1) (>> (& does SHUTS) 2))))
 ;; Script declarations share the same chain of notes as those of a function.
@@ -817,14 +830,14 @@
     (s F-FREE mark) (seen k a b)))
 ;; Body names are hoisted only after all the initializers. A var shadowing
 ;; a parameter starts as its value, in a different binding (js-hoist).
-(def (js-ready-parameters from at arrow defaults)
+(def (js-ready-parameters from at mode defaults)
   (let (stop (g LOCAL-TOP)
         header (if defaults (rec go (w defaults uses (js-header at 4))
                      (if (= w (g RECORD-TOP)) (- INITIALIZERS uses) (go (+ w DEFAULT-SIZE) (| uses (load4 w 20))))) at)
         ;; js-func.qc param-count stops at the first DefaultPat.
         length (- (if defaults (load4 defaults 16) stop) (+ from 1))
         n (parameters-over from 0 header))
-    (if (not arrow) (js-receiver header))
+    (if (js-constructor-mode? mode) (js-class-enter) (not (js-arrow-mode? mode)) (js-receiver header))
     (if defaults (js-initialize from at defaults stop)) (| n (<< (+ length 1) JS-ARITY))))
 (closed (js-initialize from at defaults stop)
   (let (end (place-kept (record 16)))
