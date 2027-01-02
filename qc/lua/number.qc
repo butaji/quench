@@ -6,7 +6,8 @@
 (def (int-of (v val)) (if (small? v) (int48 v) (rarely (load8 v 8))))
 ;; A boxed number can escape where a round expects only immediate values.
 (rare (boxed-int n) val (if (has-rounds?) (store8 HELD-FROM 0 0)) (let (b (allocate K-INT PLAIN 16 16)) (do (store8 b 8 n) b)))
-(form (num-val (x num)) val (val (+ (int x) ONE-TAG)))
+(def F-NAN (num 0x7ff8000000000000))
+(form (num-val (x num)) val (let (w (+ (int x) ONE-TAG)) (val (if (= w 0) (+ (int F-NAN) ONE-TAG) w))))
 (def (float? (v val)) (u< (- (int v) ONE-TAG) (<< 0xfff9 TAG)))
 (def (num-of (v val)) num (num (- (int v) ONE-TAG)))
 (def (whole? (v val)) (if (int? v) 1 (float? v) 0 (boxed? v)))
@@ -76,7 +77,6 @@
     (if (>= p q) (val 0)
       (and (< (+ p 1) q) (= (load1 p 0) '0') (= (| (load1 p 1) 32) 'x')) (hex-in (+ p 2) q neg)
       (decimal-in p q neg))))
-(def F-NAN (num 0x7ff8000000000000))
 (def F-INF (num 0x7ff0000000000000))
 (def (hex-digit c) (if (digit? c) (- c '0') (u< (- (| c 32) 'a') 6) (- (| c 32) 87) -1))
 (def (hex-at p q) (if (>= p q) -1 (hex-digit (load1 p 0))))
