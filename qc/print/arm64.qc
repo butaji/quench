@@ -1190,6 +1190,69 @@
     (ins 0xeb000000 16 endp pp)                       ; subs x16, endp, pp
     (emit-fixed old)
     1))
+(def (print-scanned-set p end bits disp ret old)
+  (let (pp (register-of p) pe (register-of end)
+        is-c (fixed bits)
+        bp (if is-c (free-in (choices INT)) (register-of bits))
+        bv (if is-c (+ (constant-of bits) disp) 0))
+    (if (and (plain-register pp) (plain-register pe) (plain-register bp)
+             (!= pp pe) (!= pp bp) (!= pe bp)
+             (= (owner (+ FLOATS 2)) -1) (= (owner (+ FLOATS 3)) -1) (= (owner (+ FLOATS 4)) -1)
+             (= (owner (+ FLOATS 5)) -1) (= (owner (+ FLOATS 6)) -1) (= (owner (+ FLOATS 7)) -1))
+      (print-arm-scan-set pp pe bp (if is-c 0 disp) is-c bv ret old) 0)))
+(closed (print-arm-scan-set pp endp bp disp is-c bv ret old)
+  (let (done (label) hit16 (label) tail1 (label) loop16 (label))
+    (if ret
+      (do (store8 MAY-RETURN 0 1) (return-instruction) (if (load8 FRAMED 0) (restore-values)) (copy-place RESULT pp))
+      (behind-fill))
+    (label-here done)
+    (jump ALWAYS done)
+    (arm (| 0x8b500800 (<< pp 5) pp))                 ; add pp, pp, x16, lsr #2
+    (arm 0xdac01210)                                  ; clz x16, x16
+    (arm 0xdac00210)                                  ; rbit x16, x16
+    (ins 0xd1004000 pp pp 0)                          ; sub pp, pp, #16
+    (label-here hit16)
+    (jump ALWAYS done)
+    (copy-place pp endp)
+    (jump ALWAYS tail1)
+    (ins 0x91000400 pp pp 0)                          ; add pp, pp, #1
+    (jump 1 done)                                     ; b.ne done
+    (arm 0x7200023f)                                  ; tst w17, #1
+    (arm 0x1ad02631)                                  ; lsr w17, w17, w16
+    (arm 0x12000a10)                                  ; and w16, w16, #7
+    (arm (| 0x39400231 (<< disp 10)))                 ; ldrb w17, [x17, #disp]
+    (arm (| 0x8b500c11 (<< bp 5)))                    ; add x17, bp, x16, lsr #3
+    (arm (| 0x39400010 (<< pp 5)))                    ; ldrb w16, [pp]
+    (jump 10 done)                                    ; b.ge done
+    (ins 0xeb000000 31 pp endp)                       ; cmp pp, endp
+    (label-here tail1)
+    (jump 13 loop16)                                  ; b.le loop16
+    (ins 0xeb000000 31 pp 17)                         ; cmp pp, x17
+    (arm-target (| 0xb5000000 16) TO-LABEL hit16)     ; cbnz x16, hit16
+    (arm 0x9e660050)                                  ; fmov x16, d2
+    (arm 0x0f0c8442)                                  ; shrn.8b v2, v2, #4
+    (arm 0x4e218c42)                                  ; cmtst.16b v2, v2, v1
+    (arm 0x4e0100c1)                                  ; tbl.16b v1, {v6}, v1
+    (arm 0x4e271c01)                                  ; and.16b v1, v0, v7
+    (arm 0x4e022082)                                  ; tbl.16b v2, {v4, v5}, v2
+    (arm 0x6f0d0402)                                  ; ushr.16b v2, v0, #3
+    (arm (| 0x3cc10400 (<< pp 5)))                    ; ldr q0, [pp], #16
+    (label-here loop16)
+    (ins 0xd1004000 17 endp 0)                        ; sub x17, endp, #16
+    (arm 0x4f00e4e7)                                  ; movi.16b v7, #7
+    (arm 0x9e670206)                                  ; fmov d6, x16
+    (arm 0xf2f00810)                                  ; movk x16, #0x8040, lsl #48
+    (arm 0xf2c40210)                                  ; movk x16, #0x2010, lsl #32
+    (arm 0xf2a10090)                                  ; movk x16, #0x0804, lsl #16
+    (arm 0xd2804030)                                  ; movz x16, #0x0201
+    (arm (| (if disp 0xad409404 0xad401404) (<< bp 5))) ; ldp q4, q5, [bp, #disp]
+    (jump 11 tail1)                                   ; b.lt tail1
+    (arm 0xf100421f)                                  ; cmp x16, #16
+    (if is-c (load-word bp bv))
+    (jump 13 done)                                    ; b.le done
+    (ins 0xeb000000 16 endp pp)                       ; subs x16, endp, pp
+    (emit-fixed old)
+    1))
 (def (print-narrowed d end q old)
   (let (dp (register-of d) pe (register-of end) qp (register-of q))
     (if (and (plain-register dp) (plain-register pe) (plain-register qp)
