@@ -2,9 +2,9 @@
 ;; a heap address. A function takes at most seven arguments, closure first.
 (room JIT 8)              ; `hot`, or 0
 (room GUARD-SPEC 8)
-(def PROF-SIZE 304)       ; hits 1, misses 1, FUEL at the last entry 2, score 4, alias 4, which code of it is the newest 4, 6 params * 32, 4 upvals * 16, how many calls came near the end 8, rows walked for it so far 8, the loop that was looked at last + 1, 8, how many rows the interpreter has run in it since 8
-(def COST-SO-FAR 280) (def LOOP-LOOKED 288) (def LOOP-RAN 296)
-(def CHANGED 276) (def QUIET 277) (def POLY-ARGS 278) (def CALLS-LEFT 279)
+(def PROF-SIZE 304)       ; hits 1, free 1, FUEL at the last entry 2, score 4, alias 4, which code of it is the newest 4, 6 params * 32, 4 upvals * 16, how many calls came near the end 8, rows walked for it so far 8, the loop that was looked at last + 1, 4, the score that pays for its code once more 4, how many rows the interpreter has run in it since 8
+(def COST-SO-FAR 280) (def LOOP-LOOKED 288) (def PAID-AT 292) (def LOOP-RAN 296)
+(def CHANGED 276) (def QUIET 277) (def POLY-ARGS 278)
 (room PROFILE (* 65536 PROF-SIZE))
 (def (prof n) (+ PROFILE (* PROF-SIZE (- n (load8 FIRST-LUA 0)))))
 (def (param-prof n i) (+ (prof n) 16 (<< (- i 1) 5)))   ; lo 8, hi 8, kind 8, layout 8
@@ -144,18 +144,18 @@
 ;; A function's score is its entries and the loop rounds done between them.
 ;; Only one whose score says that it will pay for its compiling is looked at.
 (def (scored! n more) (let (p (prof n) score (+ (load4 p 4) more)) (do (store4 p 4 score) score)))
-;; Code is replaced once it was left so often that making it again, which takes as long as it took last time, is worth that.
-;; A leave from a loop costs all its rounds in the interpreter, so there far fewer are waited for.
+;; A leave from a loop costs all its rounds in the interpreter, so there few are waited for.
 (def (worn-out? p) (let (n (- (load1 p 0) 1)) (do (store1 p 0 n) (= n 0))))
-(def (wears-out p work looping) (store1 p 0 (miss-limit work looping)))
 (def (widen-argument pp) (do (store8 pp 0 LOWEST) (store8 pp 8 HIGHEST) (store8 pp 16 0) (store8 pp 24 0)))
-;; May N be compiled once more? Until its work has paid for what it cost, each time that its code didn't serve counts as work: so none is left forever.
-(def (affords? n) (or (>= (unspent (prof n)) 0) (do (scored! n 1) 0)))
+(def MISSED 2) (def LEFT 8)   ; what a guard that fails costs, and a leave, in calls
+;; May N be compiled once more? Each time that its code didn't serve counts as work, and is waited for until that is as much as the last time cost.
+(def (affords? n more) (>= (scored! n more) (load4 (prof n) PAID-AT)))
+(def (paid-with p visits) (store4 p PAID-AT (+ (load4 p 4) (* visits (if JS ROUNDS-PER-VISIT 1)))))
 ;; A failing call is interpreted. Only change assumptions when replacing
 ;; the code. Each replacement drops at least one guard permanently.
 (closed (guard-miss n at)
   (let (p (prof n))
-    (if (and (affords? n) (worn-out? (+ p 1)))
+    (if (affords? n MISSED)
       (let (settled (> (load8 p COST-SO-FAR) SETTLE-AT) twice (>= (newest n) 2))
         (rec go (i 1)
           (if (< i (fn-params (fn n)))
@@ -218,40 +218,48 @@
   (if loop (!= (>> before WATCH-BITS) (>> score WATCH-BITS)) (= (& (+ score (>> score (+ WATCH-BITS 1))) (- (<< 1 WATCH-BITS) 1)) 0)))
 ;; Loop code and its enclosing function draw on the same observed work.
 (def (unspent p) (- (* WALKED-PER-ROUND (load4 p 4)) (load8 p COST-SO-FAR)))
-;; The rows of a loop are walked twice as often as others.
 ;; How many entries or rounds pay for one row that mix walks. That takes about 200 ns in JavaScript, whose operations open into more, and a round gains some 30.
+;; The code of a small one is hardly faster than its steps there, so it has to run twice as long.
 (def ROUNDS-PER-VISIT 12)
-(def (price-of f) (* (if JS ROUNDS-PER-VISIT 1) (entry-cost (fn-count f))))
+(def (price-of f) (let (cost (entry-cost (fn-count f))) (if JS (* ROUNDS-PER-VISIT (max (* 2 WORTH) cost)) cost)))
 ;; Price and score are rounds; unspent is visits, so convert the full price with WALKED-PER-ROUND.
 (def (pending-price p f) (<< (price-of f) (min (load1 p CHANGED) 2)))
 (def (pays-now? n)
   (let (p (prof n))
     (> (unspent p) (* WALKED-PER-ROUND (pending-price p (fn n))))))
 ;; Between two looks at a function nothing is decided: so many of its calls are scored at once and then only counted, down to 0.
-(def (uncounted-of p) (load1 p CALLS-LEFT))
+;; They stand above the address of its steps, where its entries stood until those were planned: who walks it has read that.
+(def (uncounted-of f) (let (w (step-word f)) (if (& w 1) 0 (>>> w 48))))
+(def (uncounted! f calls) (let (w (step-word f)) (if (& w 1) 0 (store8 (- (fn-rows f) 8) 0 (| (<< calls 48) (& w (- ONE-ENTRY 1)))))))
 (closed (uncounted? n)
   (let (f (fn n) p (prof n) score (load4 p 4) steps (step-word f))
     (if (or (not steps) (& steps 1)) 0
-      (uncounted-of p) 1
+      (uncounted-of f) 1
         (let (stable (and (>= (load1 p 0) 3) (>= (load1 p QUIET) 2))
               look (if stable 255 (- (- (<< 1 WATCH-BITS) 2) (& (+ score (>> score (+ WATCH-BITS 1))) (- (<< 1 WATCH-BITS) 1))))
               pays (- (pending-price p f) score)
               calls (if (<= (unspent p) 0) look (min look pays)))
-          (if (> calls 1) (do (scored! n calls) (store1 p CALLS-LEFT calls) 1) 0)))))
-(rare (counting-ends n (f val)) (do (store1 (prof n) CALLS-LEFT 0) (notes-of f)))
-(def (call-counted n at) (let (p (prof n) left (- (uncounted-of p) 1)) (do (store1 p CALLS-LEFT left) (if (<= left 0) (counted-done n at)))))
+          (if (> calls 1) (do (scored! n calls) (uncounted! f calls) 1) 0)))))
+(rare (counting-ends n (f val)) (do (uncounted! (fn n) 0) (notes-of f)))
+;; One call more: is it among those that are only counted?
+(def (only-counts? f) (let (w (step-word f)) (if (and (>= w (* 2 ONE-ENTRY)) (not (& w 1))) (do (store8 (- (fn-rows f) 8) 0 (- w ONE-ENTRY)) 1) 0)))
+;; A call that was noted counts here. One by the door noted nothing, so it has none to tell.
+(rare (count-ended n at)
+  (do (counted-done n at) (if (and (walked-yet? n) (not (uncounted? n))) (counting-ends n (loadv at 0)))))
+(def (call-counted f at) (if (not (only-counts? f)) (count-ended (number-of-fn f) at)))
+(def (walked-yet? n) (= (fn-code (fn n)) (code-of lua-enter)))
 (rare (counted-done n at)
   (let (p (prof n) f (fn n) loop (& (load4 f 32) HAS-LOOP) before (load4 p 4)
         score (if loop
                 (let (now (+ (load8 FUEL 0) LOOP-FUEL) last (load2 p 2))
                   (do (store2 p 2 now) (scored! n (+ 1 (max 0 (- now last))))))
                 (scored! n 1)))
-    (if (or (watch? before score loop) (pays-now? n)) (hot-at n at))
-    (if (and (= (fn-code f) (code-of lua-enter)) (not (uncounted? n))) (counting-ends n (loadv at 0)))))
+    (uncounted! f 0)
+    (if (or (watch? before score loop) (pays-now? n)) (hot-at n at))))
 (rare (only-counted? (f val))
   (let (n (number-of f))
-    (and (load8 COUNTS 0) (= (fn-code (fn n)) (code-of lua-enter)) (uncounted? n)
-         (let (p (prof n)) (do (store1 p CALLS-LEFT (- (uncounted-of p) 1)) 1)))))
+    (and (load8 COUNTS 0) (walked-yet? n) (uncounted? n)
+         (do (uncounted! (fn n) (- (uncounted-of (fn n)) 1)) 1))))
 ;; Code that is made before that of a function which it calls goes there by the door, for good. So it waits for one that is at least half as far, though
 ;; no longer than its own work doubles: the interpreter's notes say whom its calls lead to.
 (apart (waits-for-callee? n)
@@ -274,17 +282,10 @@
       (if (& (step-word (fn n)) 1)
         (steps-made (fn n) 0 (steps-of (fn n)))
         (do (counting-ends n f) (compile-live n at))))))
-(apart (hot-hit n (f val) (a val) (b val) (c val) (d val) (e val) (g val))
+(apart (hot n (f val) (a val) (b val) (c val) (d val) (e val) (g val))
   (let (at (frame 7))
     (store8 at 0 f) (store8 at 8 a) (store8 at 16 b) (store8 at 24 c)
     (store8 at 32 d) (store8 at 40 e) (store8 at 48 g)
-    (hot-at n at)))
-(apart (hot n (f val) (a val) (b val) (c val) (d val) (e val) (g val))
-  (let (p (prof n) fn- (fn n) loop (& (load4 fn- 32) HAS-LOOP) before (load4 p 4)
-        score (if loop
-                (let (now (+ (load8 FUEL 0) LOOP-FUEL) last (load2 p 2))
-                  (do (store2 p 2 now) (scored! n (+ 1 (max 0 (- now last))))))
-                (scored! n 1)))
-    (if (or (watch? before score loop) (pays-now? n))
-      (hot-hit n f a b c d e g))
+    (counted-done n at)
+    (if (walked-yet? n) (uncounted? n))
     0))
