@@ -723,6 +723,8 @@
 (data (SPECIAL-WORDS) "this" "arguments" "eval" "get" "set" "async" "await" "static" "constructor" "create" "defineProperty" "defineProperties" "__defineGetter__" "__defineSetter__")
 (room SPECIAL-NAMES 512 special-start)
 (def (special-start to) (rec go (p (+ (SPECIAL-WORDS) 8)) (if (< p (behind-term (SPECIAL-WORDS))) (do (bit-put-on to (term-bit (term-place (load8 p 0)))) (go (+ p 8))))))
+;; A word of the language that names a field or a method.
+(rare (names-field? k) (case (letter-ahead) (':' ',' '}') 1 '(' (!= k 'function') 0))
 ;; Notes the names that belong to the whole body (or text, TOP) that is read up to its end. NAMES: how deep the `var` stands that goes on, LAST: the last note.
 (closed (names-noted head top)
   (let (deep (load8 AHEAD-AT 0) outer (load8 PASSES 0))
@@ -730,7 +732,7 @@
     (rec go (prev ';' names -1 list 0 last head)
       (let (k (g TOK))
         (if (not (& (js-does k) LOOKED-AT)) (do (next) (go k names list last))
-          (let (depth (- (load8 AHEAD-AT 0) deep) word (or (= prev '.') (= prev '?.') (case k ('function' 'class' 'var' 'let' 'const') (case (letter-ahead) (':' ',' '}') 1 '(' (!= k 'function') 0) 0)))
+          (let (depth (- (load8 AHEAD-AT 0) deep) word (or (= prev '.') (= prev '?.')))
             (case k
               '<name>'
                 (let (x (token) bit (name-bit x) special (bit-of-room SPECIAL-NAMES bit) pair (case (if special (str-len x) 0) 3 (and (not word) (or (name-is? x "get") (name-is? x "set")) (not (name-ends?))) (6 14 16) (let (k (definition? x)) (do (if (and k (not (load8 OWN-TEXT 0))) (definition-noted k)) 0)) 0) front (if (not special) 0 (name-is? x "async") prev (name-is? x "await") (if (= prev 'for') prev '=') 0))
@@ -748,15 +750,17 @@
               ('for' 'with') (do (if word (name-said (name-of (if (= k 'for') "for" "with")))) (next) (go k names list last))
               'super' (do (head-says head (+ READS-THIS READS-ARGUMENTS)) (next) (go k names list last))
               (if (and (= k '}') (= depth 0) (not top)) 0
-                (and (= k 'function') (not word))
+                (and (= k 'function') (not word) (not (names-field? k)))
                   (let (said (and (& (js-does prev) ENDED) (!= (letter-ahead) '(')) last (if said (js-noted (if (!= depth 0) NAMES-INNER NAMES-FUNCTION) last) last))
                     (do (js-past-function) (go '}' (if said -1 names) list last)))
                 (and (= k '{') (body-begins? prev)) (do (js-past-body (if (= prev '=>') head 0)) (go '}' names list last))
-                (let (what (if word 0 (= k 'var') NAMES-VAR (and top (= depth 0) (case k ('let' 'const') 1 'class' (& (js-does prev) ENDED) 0)) (if (= k 'const') NAMES-CONST NAMES-LEXICAL) (and (= k ',') (= names depth)) list 0)
+                (let (what (if word 0 (= k 'var') (if (names-field? k) 0 NAMES-VAR) (and top (= depth 0) (case k ('let' 'const') 1 'class' (& (js-does prev) ENDED) 0)) (if (names-field? k) 0 (= k 'const') NAMES-CONST NAMES-LEXICAL) (and (= k ',') (= names depth)) list 0)
                       last (if what (js-noted (& what (- IN-HEAD 1)) last) last))
                   (do (js-scan-next prev)
                       (go k (if (and what (!= k 'class')) depth (or (< (- (load8 AHEAD-AT 0) deep) names) (and (= depth names) (or (= k ';') (and (= k 'in') (& list IN-HEAD))))) -1 names) (if what (if (= prev '(') (| what IN-HEAD) what) list) last)))))))))
     (store8 PASSES 0 outer)))
+;; `a?.5:b` chooses: the point belongs to the number.
+(def (fraction-behind?) (if (digit? (peek 0)) (do (s POS (- (g POS) 1)) (s TOK '?') 1) 0))
 ;; A name or a pattern, as the places of the notes have it.
 (def (own-names) (if (comes? '*') (next)) (if (comes? '<name>') (own-name (token) 0 0) (names-of BINDS-OWN)))
 (def (top-names kind visible)

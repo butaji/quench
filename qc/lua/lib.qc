@@ -56,10 +56,11 @@
             (u< (- (+ (load8 HEAP 32) VALUES-BYTES STACK-SIZE) addr) (+ VALUES-BYTES (* 2 STACK-SIZE))))
       (throw (loadv ROOTS R-OVERFLOW)) (sys 231 139))))
 (closed (run-app (l val)) val (do (lua-call-list (loadv ROOTS R-MAIN) l) (val TRUE)))
-(closed (lib-print (f val) (l val)) val
+(closed (lib-print (f val) (l val)) val (print-to 1 l))
+(closed (print-to where (l val)) val
   (let (n (list-count l) line (rec go (i 0 s (text-buffer))
         (if (= i n) (append-byte s 10) (go (+ i 1) (append-all (if i (append-byte s (if JS 32 9)) s) (if JS (js-text (list-at l i) 1) (shown (list-at l i))))))))
-    (do (write-text 1 line) (if JS (val 0) (lua-nothing)))))
+    (do (write-text where line) (if JS (val 0) (lua-nothing)))))
 (apart (lib-warn (f val) (l val)) val
   (let (s (rec go (i 0 s (text-buffer)) (if (= i (list-count l)) (text-done s) (go (+ i 1) (append-all s (need-text (+ i 1) "warn" (list-at l i)))))))
     (do (if (= (list-count l) 0) (need-text 1 "warn" (val 0)))

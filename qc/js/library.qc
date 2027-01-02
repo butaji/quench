@@ -59,11 +59,8 @@
     ("isPrototypeOf" "(o){if(o!==null&&(typeof o==='object'||typeof o==='function'))while((o=#above(o))!==null)if(o===this)return true;return false}")
     ("propertyIsEnumerable" "(k){return #keys(#object(this),0).includes(k+'')}")
     ("__proto__" ":#answers(Object.prototype,'__proto__',function(){return Object.getPrototypeOf(this)},function(p){if(p===null||typeof p==='object'||typeof p==='function')Object.setPrototypeOf(this,p)},2)"))
-  ("console"
-    ("error" "(...a){#warn(a.join(' '))}") ("warn" "(...a){#warn(a.join(' '))}") ("info" "(...a){console.log(...a)}") ("debug" "(...a){console.log(...a)}")
-    ("assert" "(c,...a){if(!c)console.error('Assertion failed'+(a.length?':':''),...a)}"))
-  ("RegExp"
-    ("escape" "(s){if(typeof s!=='string')throw new TypeError('not a string');let r='';for(const c of s){const n=c.codePointAt(0),i='\\t\\n\\v\\f\\r'.indexOf(c),h=n.toString(16);r+='^$\\\\.*+?()[]{}|/'.includes(c)?'\\\\'+c:i>=0?'\\\\'+'tnvfr'[i]:r===''&&/[0-9a-zA-Z]/.test(c)||',-=<>#&!%:;@~`\\'\\x22 \\xa0'.includes(c)?'\\\\x'+h.padStart(2,'0'):n===0x2028||n===0x2029||n===0xfeff?'\\\\u'+h:c}return r}"))
+  ("console" ("assert" "(c,...a){if(!c)console.error('Assertion failed'+(a.length?':':''),...a)}"))
+  ("RegExp" ("escape" "(s){if(typeof s!=='string')throw new TypeError('not a string');return #escape(s)}"))
   ("Function.prototype"
     ("bind" "(t,...a){const f=#fn(this);if(a.length===0)return function(...b){return new.target?new f(...b):f.apply(t,b)};return function(...b){return new.target?new f(...a,...b):f.apply(t,a.concat(b))}}"))
   ("String.prototype"

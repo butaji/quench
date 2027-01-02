@@ -887,3 +887,17 @@
                           (if (or (> g ng) (>= n limit)) n
                             (do (raw-set a (int-word n) (if (>= (re-ce g) (max 0 (re-cs g))) (str-part s (re-cs g) (- (re-ce g) (re-cs g))) (val 0))) (groups (+ g 1) (+ n 1))))))))))))
     (js-sized a put)))
+;; RegExp.escape: signs that mean something get a backslash, what could belong to what stands in front of it its number.
+(def (hex-of n) (+ n (if (< n 10) '0' 87)))
+(def (hex-2 (out val) c) val (append-byte (append-byte out (hex-of (>> c 4))) (hex-of (& c 15))))
+(def (escaped (out val) c) val (hex-2 (append-byte (append-byte out 92) 'x') c))
+(closed (js-escape (f val) (self val) (s val)) val
+  (rec go (i 0 out (text-buffer))
+    (if (>= i (str-len s)) (text-done out)
+      (let (c (str-byte s i) w (js-white s i) u (if (>= c 128) (>> (utf8-at s i 1) 3) 0) x (- c 9))
+        (if (and w (>= u 256)) (go (+ i w) (hex-2 (hex-2 (append-byte (append-byte out 92) 'u') (>> u 8)) (& u 255)))
+          (>= c 128) (if w (go (+ i w) (escaped out u)) (go (+ i 1) (append-byte out c)))
+          (u< x 5) (go (+ i 1) (append-byte (append-byte out 92) (load1 (+ "tnvfr" 8 x) 0)))
+          (or (and (= i 0) (u< (- (| c 32) 'a') 26)) (and (= i 0) (digit? c)) (= c ' ') (one-of-signs? c ",-=<>#&!%:;@~'`\"")) (go (+ i 1) (escaped out c))
+          (go (+ i 1) (append-byte (if (one-of-signs? c "^$\\.*+?()[]{}|/") (append-byte out 92) out) c)))))))
+(def (one-of-signs? c signs) (rec go (i 0) (and (< i (load8 signs 0)) (or (= (load1 (+ signs 8 i) 0) c) (go (+ i 1))))))

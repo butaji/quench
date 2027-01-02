@@ -132,7 +132,7 @@
 (def (sign-from c)
   (rec go (k c n 1)
     (let (on (load4 (word-row WORD-INFO k) 4) c (if on (peek n) 0))
-      (if (or (not on) (and JS (= k '?') (= c '.') (digit? (peek (+ n 1))))) (do (skip n) (s TOK k))   ; `a?.5:b` chooses
+      (if (not on) (do (skip n) (s TOK k))
         (= c (& on 255)) (go (& (>> on 8) 255) (+ n 1))
         (= c (& (>> on 16) 255)) (go (>> on 24) (+ n 1))
         (do (skip n) (s TOK k))))))

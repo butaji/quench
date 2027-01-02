@@ -16,7 +16,8 @@
       (let (v (js-number (list-at l i))) (go (+ i 1) (if (if up (lua-lt m v) (lua-lt v m)) v (and (float? v) (not (f= (num-of v) (num-of v)))) v m))))))
 (closed (js-max (f val) (l val)) val (js-first-of l 1))
 (closed (js-min (f val) (l val)) val (js-first-of l 0))
-(closed (js-log (f val) (l val)) val (lib-print f (lua-rest l 1)))
+(closed (js-log (f val) (l val)) val (print-to 1 (lua-rest l 1)))
+(apart (js-warn (f val) (l val)) val (print-to 2 (lua-rest l 1)))
 
 ;; What gives arrays holds the root of their methods.
 (def (js-new (f val)) val (js-instance (loadv f 24) (val 0)))
@@ -307,7 +308,7 @@
   (R-OBJECT-PROTO ("hasOwnProperty" js-has-own) ("toString" js-show-object))
   (R-FUNCTION-PROTO ("call" js-call ALL-ONE) ("apply" js-apply ALL-TWO))
   (R-REGEXP-PROTO ("exec" js-re-exec) ("test" js-re-test) ("toString" js-show-regexp))
-  ("console" ("log" js-log ALL))
+  ("console" ("log" js-log ALL) ("info" js-log ALL) ("debug" js-log ALL) ("error" js-warn ALL) ("warn" js-warn ALL))
   ("Math" ("pow" js-pow) ("round" js-round) ("max" js-max ALL) ("min" js-min ALL)
     ("sqrt" "abs" "floor" "ceil" "sin" "cos" "tan" "asin" "acos" "atan" "atan2" "exp" "log" "random" JS-MATH)))
 (data (JS-METHODS)

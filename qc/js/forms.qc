@@ -245,11 +245,14 @@
   (let (p (+ NOTES n)) (if (or (= n 0) (and (= (loadv p 8) name) (if less (<= (load4 p 16) i) (>= (load4 p 16) i)))) n (missed-note (load4 p 0) name i less))))
 (def (missed-head (name val)) (+ MISSED (<< (& (str-hash name) (- NAMES-MISSED 1)) 2)))
 ;; A note that found as much or more says nothing beside a new one: that takes its place.
-(closed (js-missed (name val) i)
+(def (js-missed (name val) i)
   (if (g F-FRAME)
-    (let (head (missed-head name) n (missed-note (load4 head 0) name (+ i 1) 0)
-          n (if n n (let (n (notes-room 32)) (do (store4 (+ NOTES n) 0 (load4 head 0)) (store8 (+ NOTES n) 8 name) (store4 head 0 n) n))))
-      (store4 (+ NOTES n) 4 (time-now)) (store4 (+ NOTES n) 16 (+ i 1)))))
+    (let (head (missed-head name) n (load4 head 0) p (+ NOTES n) p (if (and (= (loadv p 8) name) (> (load4 p 16) i)) p (note-missed head name i)))
+      (store4 p 4 (time-now)) (store4 p 16 (+ i 1)))))
+(closed (note-missed head (name val) i)
+  (let (n (missed-note (load4 head 0) name (+ i 1) 0)
+        n (if n n (let (n (notes-room 32)) (do (store4 (+ NOTES n) 0 (load4 head 0)) (store8 (+ NOTES n) 8 name) (store4 head 0 n) n))))
+    (+ NOTES n)))
 ;; Did a function name it after TIME and find no more than the first N locals?
 (closed (missed? n (name val) i time)
   (let (n (missed-note n name i 1)) (if n (or (> (load4 (+ NOTES n) 4) time) (missed? (load4 (+ NOTES n) 0) name i time)) 0)))

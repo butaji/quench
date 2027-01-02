@@ -34,7 +34,6 @@
     (if (= m 0) JS-NULL (= m (loadv ROOTS R-FUNCTION-PROTO)) (loadv ROOTS R-FUNCTION-OBJECT) m)))
 (closed (js-below (f val) (self val) (o val) (p val)) val
   (do (if (table? o) (meta-set o (if (table? p) p (function-object? p) (js-home p) (val 0)))) o))
-(apart (js-warn (f val) (self val) (x val)) val (do (write-text 2 (str-join (js-text x 1) (letter 10))) (val 0)))
 (closed (js-trimmed (f val) (self val) (x val) (ends val)) val
   (let (s (js-text (js-no-null f self x) 0) ends (int-of ends) n (str-len s)
         from (if (& ends 1) (rec go (i 0) (let (w (if (< i n) (js-white s i) 0)) (if w (go (+ i w)) i))) 0)
@@ -104,6 +103,7 @@
 ;; behind a point, under `typeof`, and all of them if the program names the global object.
 (room NAMES-ASKED 512)
 (def COMES-LATER 0xffff)     ; stands where others say which text makes what they go into
+(def BY-OBJECT 0x8000)       ; and this, with the bit of its name, for an object that no text makes: what goes into it waits until the program says both
 (def (bit-of-room room b) (& (>> (load1 (+ room (>> b 3)) 0) (& b 7)) 1))
 (def (bit-put-on room b) (let (p (+ room (>> b 3))) (store1 p 0 (| (load1 p 0) (<< 1 (& b 7))))))
 ;; Two names may share a bit, so the names that were read have the last word: what nobody says is among them only if the library says it.
@@ -116,7 +116,7 @@
 (def (name-asked (x val)) (bit-put-on NAMES-ASKED (name-bit x)))
 (rare (js-library-later (key val)) (do (name-said key) (name-asked key) (library-said)))
 ;; What qx makes of the texts: how long it all is 2, the bit of its name 2, how long are the words in front of it 1 and its name 1, which text makes what it goes
-;; into 2 (its number + 1, or 0), then those three. The words that begin an object of the library stand at the first text of that object.
+;; into 2 (its number + 1, 0, or one of the two above), then those three. The words that begin an object of the library stand at the first text of that object.
 (def OWN-TEXTS-SIZE 65536)
 (room OWN-TEXTS OWN-TEXTS-SIZE own-texts-start)
 (def (in-words to t) (do (copy to (+ t 8) (load8 t 0)) (+ to (load8 t 0))))
@@ -127,7 +127,7 @@
   (let (all (JS-TEXTS) end (behind-term all))
     (rec group (g (+ all 8) to to)
       (if (< g end)
-        (let (last (behind-term g) object (term-place (load8 g 8)) maker (if (and (= (load8 object 0) 10) (bytes-alike? (+ object 8) (+ "globalThis" 8) 10)) COMES-LATER (text-called (+ object 8) (before-dot (+ object 8) (load8 object 0)))))
+        (let (last (behind-term g) object (term-place (load8 g 8)) maker (if (and (= (load8 object 0) 10) (bytes-alike? (+ object 8) (+ "globalThis" 8) 10)) COMES-LATER (let (n (load8 object 0) m (before-dot (+ object 8) n)) (if (= m n) (let (i (text-called (+ object 8) n)) (if i i (+ BY-OBJECT (term-bit object)))) (text-called (+ object 8) m)))))
           (rec row (r (+ g 16) to to begins (term-place (load8 g 8)))
             (if (= r last) (group last to)
               (let (name (term-place (load8 r 8)) n (load8 name 0) text (term-place (load8 r 16))
@@ -137,9 +137,9 @@
                 (row (behind-term r) o 0)))))))))
 ;; The list of the bindings remembers which were read: a finished program has it, too.
 (def (text-read? n) (!= (integer-get (loadv ROOTS R-BINDINGS) (int-word n)) 0))
-(def (said? p n) (and (bit-of-room NAMES-SAID (load2 p 2)) (not (text-read? n)) (case (load2 p 6) 0 1 COMES-LATER (or (ahead?) (bit-of-room NAMES-ASKED (load2 p 2))) (text-read? (- (load2 p 6) 1))) (is-name? (+ p 8 (load1 p 4)) (load1 p 5))))
+(def (said? p n) (and (bit-of-room NAMES-SAID (load2 p 2)) (not (text-read? n)) (let (by (load2 p 6)) (if (= by 0) 1 (= by COMES-LATER) (or (ahead?) (bit-of-room NAMES-ASKED (load2 p 2))) (>= by BY-OBJECT) (bit-of-room NAMES-SAID (- by BY-OBJECT)) (text-read? (- by 1)))) (is-name? (+ p 8 (load1 p 4)) (load1 p 5))))
 (data (JS-OWN) ("#fn" js-callable) ("#at" js-at-place) ("#int" js-whole) ("#array" js-is-array) ("#object" js-no-null) ("#keys" js-keys) ("#above" js-above-of) ("#proto" js-below) ("#trim" js-trimmed) ("#single" js-single) ("#lib" js-gets-own) ("#answers" js-answers-for ALL) ("#block" js-block-told) ("#table" js-plain-table) ("#json" js-json) ("#jsontext" js-json-text) ("#find" js-finds) ("#keep" js-keeps ALL) ("#clock" js-clock) ("#days" js-days) ("#date" js-date) ("#plain" js-plain-of) ("#symbol" js-symbol) ("#says" js-symbol-says) ("#format" js-formatted) ("#uri" js-uri-in) ("#unuri" js-uri-out)
-  ("#view" js-view) ("#of" js-view-of) ("#size" js-kind-size) ("#move" js-moved) ("#look" js-looked) ("#put" js-put-in) ("#warn" js-warn))
+  ("#view" js-view) ("#of" js-view-of) ("#size" js-kind-size) ("#move" js-moved) ("#look" js-looked) ("#put" js-put-in) ("#escape" js-escape))
 ;; What a group gives goes into its object, where no loop finds it.
 (closed (js-gets-own (f val) (self val) (to val) (from val)) val
   (let (o (js-own-holder to))
