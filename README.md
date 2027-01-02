@@ -221,13 +221,20 @@ See [host limits and optional Intl data](tools/qc-import/README.md).
 AOT uses the optimizing subset, including for a file named `.mjs`. It does
 not compile the interpreter's module graph.
 
-The [Test262 runner](tests/test262.py) uses `--js` for all variants, including
+The [Test262 runner](tests/test262.py) defaults to `--js` for all variants, including
 raw and parse-negative tests. It requires PyYAML and the pinned submodule.
 
 ```sh
 git submodule update --init tests/test262
 python3 tests/test262.py --modules --typed-errors --agents language/literals/numeric
 ```
+
+For a migration diagnostic run `python3 tests/test262.py --native language/expressions/template-literal`.
+This uses ordinary `.js` dispatch and counts unsupported variants as non-passes.
+The strict variant directive precedes the inline harness and source in one script.
+This can affect harness strictness, source directives and hoisting. Raw scripts
+and parse negatives omit the harness. Parse negatives use the same parser via
+`aot` without executing the image. Keep these counts separate from conformance runs.
 
 ### Optimizing subset
 
