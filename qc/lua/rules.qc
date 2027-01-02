@@ -468,8 +468,12 @@
     (> b 0) (let (s (>>> a 63)) (^ (/ (^ a s) b) s))
     (let (q (/ a b)) (if (and (!= (* q b) a) (> a 0)) (- q 1) q))))
 (def (shifted a n) (if (<= n -64) 0 (< n 0) (>> a (- 0 n)) (< n 64) (<< a n) 0))
+;; Where a sum goes into the next one a few rounds make it longer than any word. One of two such has to fit; what is added to one that is short gets there too late to matter.
+(def (js-long-sum k a b) val
+  (let (r (int-op k a b)) (if (small? (int-word r)) (int-word r) (num-val (num-op k (float a) (float b))))))
 (def (arithmetic k (a val) (b val)) val
   (if (and JS (or (= k A-MUL) (= k A-UNM)) (ints? a b)) (js-times 1 (int-of a) (if (= k A-MUL) (int-of b) -1))
+    (and JS (ints? a b) (= (facts-say F-LONG a b) 1)) (js-long-sum k (int-of a) (int-of b))
     (ints? a b) (int-val (int-op k (int-of a) (int-of b)))
     (and (not JS) (unseen? a b)) (let (x (num-op k (num-of a) (num-of b))) (if (f<= x x) (num-val x) (arith-here k a b)))
     (or JS (and (float? a) (float? b))) (num-val (num-op k (as-float a) (as-float b)))

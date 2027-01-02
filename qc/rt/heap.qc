@@ -92,6 +92,7 @@
 (def F-ASKED 96)       ; may a finalizer be due? V unless code is made for a program that names none
 (def F-GIVES 58) (def F-ONE 60)     ; v is what function BASE gives; is v one value, no list of them?
 (def F-WORD 86)      ; 1: v is a whole number in a word, or nil; 2: surely a whole number
+(def F-LONG 112)     ; may both, v and base, be whole numbers of more than 52 bits, which nothing but a finished program keeps as such?
 (def F-VIEW 110)     ; the kind of the typed array whose list is BASE, as an example shows it (js/typed.qc): what it says has to be asked
 (def F-DENSE 84)     ; a push-only dense JS array whose length equals its list count and whose slots stay inside
 ;; A number cannot be a string or list, but it can be a boxed integer.

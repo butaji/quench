@@ -5,7 +5,7 @@ tests/odd.py [--quench FILE] [--node FILE] [--seed N] [--programs N] [--seconds 
 
 A program is a tree of statements, made from its number alone, so a number is enough to have it again. One that fails is cut down: what can go without
 that it stops failing goes. What is known to be missing is left out: null and undefined are one value, no holes in array literals.
-A finished program that goes on adding whole numbers far beyond 2^53 doesn't round each sum: a seed that does so differs.
+A finished program rounds no sum of a long whole number and a short one before it is done: a seed that adds that way far beyond 2^53 differs.
 FILE: run these instead and cut down what fails, line by line.
 """
 import argparse, os, random, signal, subprocess, sys, tempfile, time

@@ -197,7 +197,8 @@
 (def (no-value fixed r) (if fixed (syntax "initializer expected") r (constant r (val 0))))
 (def (js-arity (f val)) (& (>> (load8 f 8) JS-ARITY) 63))
 (def (js-fixed-length? (t val) (k val)) (and (function-object? t) (str? k) (str-same k (js-length))))
-(closed (js-length-write (f val) (t val) (k val)) val
+(def (js-length-write (f val) (t val) (k val)) val (if (or (table? t) (int? k)) (val 0) (js-length-refused t k)))
+(rare (js-length-refused (t val) (k val)) val
   (if (js-fixed-length? t (key-of k))
     (thrown (js-error-object (loadv ROOTS R-TYPE-ERROR-PROTO) (str-text "Cannot assign to read only property 'length'"))) (val 0)))
 (def (js-cuts kind a b r)

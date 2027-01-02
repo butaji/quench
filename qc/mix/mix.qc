@@ -2128,7 +2128,10 @@
 (rare (load-step t w) (w-gives t w (load-with (& w 255) (w-now t w 32) (>> w 48) (& (>> w 10) 1))))
 (rare (store-step t w) (make-store (& w 255) (w-now t w 32) (>> w 48) (w-now t w 16) (& (>> w 10) 1)) t)
 (def (w-op w) (| (& w 255) (& (>> w 2) 0x3f00)))   ; packed operations have numbers above 255
-(rare (two-step t w) (w-gives t w (moved (make (w-op w) (w-now t w 32) (w-now t w 48)) (w-kind w))))
+;; Four of five have two constants: where a program is bound, most of what the interpreter asks is known. So those are worked out first.
+(rare (two-step t w)
+  (let (op (w-op w) a (w-now t w 32) b (w-now t w 48))
+    (w-gives t w (if (and (known a) (known b) (gives? op (lo a) (lo b))) (const (calc op (lo a) (lo b)) (w-kind w)) (moved (make op a b) (w-kind w))))))
 (rare (twin-step t w) (let (v (lo (w-now t w 48))) (do (narrow (w-now t w 32) (& v -2) (| v 1)) (two-step t w))))
 (rare (one-step t w) (w-gives t w (moved (make (& w 255) (w-now t w 32) 0) (w-kind w))))
 (def (item-step t (f place) (r place) op a b)
@@ -2329,7 +2332,7 @@
                  (recall (base-of x) (+ (added-of x) (& (>> c 8) 0xffffff)) op)
                  (not (rec has (k 0) (and (< k (load8 l 32)) (or (= (load8 (loop-item l k) 0) c) (has (+ k 1)))))))
           (let (n (load8 l 32) p (loop-item l n))
-            (do (store8 p 48 0) (store8 p 0 c) (store8 p 16 (if (<= op 18) 0 LOWEST)) (store8 p 24 (narrower op)) (store8 p 32 (result op)) (store8 p 40 NOT-SEEN)
+            (do (clear-bytes p ROUND-ITEM) (store8 p 0 c) (store8 p 16 (if (<= op 18) 0 LOWEST)) (store8 p 24 (narrower op)) (store8 p 32 (result op)) (store8 p 40 NOT-SEEN)
                 (store8 l 32 (+ n 1)) (store8 l 48 (| (load8 l 48) OPEN-HERE)))))
         (go (+ i 1))))))
 ;; STEADY 8, behind these: no round has changed it yet, so it is the one from before the loop.
@@ -2762,11 +2765,14 @@
     (load8 HEARD 0) (call (load8 HEARD 0) what 0 0)
     (or (load8 BOUND 0) (load8 OPENING 0)) (const (default-blocks what) INT)
     ASKED-LATER))
+;; A language that is asked and knows nothing leaves what such a function gives by itself: what it gets, or its one answer. Nothing has to be opened for that.
+(def (untold f v) (if (= (fn-lo f) (fn-hi f)) (const (fn-lo f) (fn-result f)) (moved v (fn-result f))))
 (def (called t i g c to end)
   (ensure-fn-num g)
   (let (said (if (and (load8 WITNESS 0) (load8 t 40) (call-op c) (not (member? g))) (call (load8 WITNESS 0) t i c g) -1)
         v (if (< said 0) -1 (do (note! NEEDED (& said 1)) (- (>> said 1) 1)))
-        v (if (>= v 0) v (= (call-n c) 1) (- (form-call t g (argument t i 0)) 1) (and (= (call-n c) 2) (& (fn-notes (fn g)) TOLD-OF)) (form-answer t (if (known (argument t i 0)) (lo (argument t i 0)) CHOSEN) (argument t i 1)) (and (load8 HEARD 0) (& (fn-notes (fn g)) TOLD-OF)) (call (load8 HEARD 0) (if (known (argument t i 0)) (lo (argument t i 0)) -1) (argument t i 1) (argument t i 2)) -1))
+        v (if (>= v 0) v (= (call-n c) 1) (- (form-call t g (argument t i 0)) 1) (and (= (call-n c) 2) (& (fn-notes (fn g)) TOLD-OF)) (form-answer t (if (known (argument t i 0)) (lo (argument t i 0)) CHOSEN) (argument t i 1)) (and (load8 HEARD 0) (& (fn-notes (fn g)) TOLD-OF))
+            (let (v (call (load8 HEARD 0) (if (known (argument t i 0)) (lo (argument t i 0)) -1) (argument t i 1) (argument t i 2))) (if (and (= v -1) (load8 BOUND 0)) (untold (fn g) (argument t i 1)) v)) -1))
     (if (= v NEVER) (do (put 15 0 (const 0 INT) 0) 0)
       (= v ASKED-IN-STEPS) (closed t i g c to end 0)
       (= v ASKED-LATER) (let (work (load8 WORK 0) d (put-call t c 9 g)) (do (store8 WORK 0 work) (note! ASKED-FORM (+ d 1)) (put-in-cell t (call-d c) d) (walk t (call-next c) to end)))

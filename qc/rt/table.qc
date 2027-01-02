@@ -597,12 +597,13 @@
           (> tail 0) (do (store4 t 2 keep) (store8 (+ (int t) keep) 0 (header K-BYTES PLAIN tail))))
         (store8 t 8 (+ word OUT))))
     (kept-from t) (store8 t FIRST-SLOT to) 0))
-(closed (own-layout (t val)) (let (l (layout-of t) n (keys-count l) r (layout-copy l n (+ 4 (* 2 n)) 1)) (do (kept-from t) (layout-set t r) 0)))
+(closed (own-layout (t val)) (let (l (layout-of t) n (keys-count l) r (layout-copy l n (+ 4 (* 2 n)) 1)) (do (store4 r 12 n) (kept-from t) (layout-set t r) 0)))
 (closed (map-add (t val) (k val) (v val))
   (let (l (layout-of t) n (keys-count l))
     (if (= n (block-room (keys-of l))) (do (map-again t) (if (u< (list-index k) (room-in-list (list-of t))) (do (at-set (list-of t) (+ (list-index k) 1) v) 0) (map-add t k v)))
       (do (if (int? k) (do (proto-grows (list-of t)) (goes-beyond t (>= (list-index k) 0))) (kept-from t)) (if (not (listed-too? l)) (slots-for t (+ n 1))) (store4 l 8 (+ n 1)) (key-put l n k) (nth-slot-set t n v) 0))))
-;; Reserve space in a map, keeping only keys that have a value and those before the last name that stands at its home: others count on that.
+;; Reserve space in a map, keeping only keys that have a value, those before the last name that stands at its home, and those that came from a shared layout
+;; (word 12 says how many): others count on that.
 (def (key-home? (k val) p) (and (str? k) (= (home-of k) p)))
 ;; Count past holes without scanning more list cells than the map could justify on its own.
 (def PLACES-PER-KEY 6)
@@ -639,12 +640,13 @@
 (closed (map-again (t val))
   (if (beyond? (list-of t)) (numbers-move t))
   (let (l (layout-of t) n (keys-count l) keys (keys-of l)
-        kept (rec go (i n) (if (and (> i 0) (not (key-home? (at keys (- i 1)) i))) (go (- i 1)) i))
+        shared (if (own? l) (added-at l) n)
+        kept (rec go (i n) (if (and (> i shared) (not (key-home? (at keys (- i 1)) i))) (go (- i 1)) i))
         had (slots-place t) live (rec go (i 0 c 0) (if (< i n) (go (+ i 1) (+ c (or (< i kept) (key-stays? keys i (load8 (nth had (+ i 1)) 0))))) c))
         room (+ 4 (* 2 live)) r (new-layout 0 room 1) to (allocate-wide K-SLOTS (grows-in t) 1 (+ 8 (* 8 room)) (+ 8 (* 8 live))))
     (do
       (rec go (i 0 c 0 slots (slots-place t))
-        (if (= i n) (do (store4 r 8 c) 0)
+        (if (= i n) (do (store4 r 8 c) (store4 r 12 shared) 0)
           (let (v (loadv (nth slots (+ i 1)) 0))
             (if (not (or (< i kept) (key-stays? keys i (int v)))) (go (+ i 1) c slots)
               (do (if (at keys i) (key-put r c (at keys i))) (at-set to c v) (go (+ i 1) (+ c 1) slots))))))
