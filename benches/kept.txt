@@ -64,6 +64,6 @@ lua towers no-jit memory=628/923 start=241652/421486 work=69442828/74651040
 order aot memory=0
 order aot start=0
 order aot work=0
-order default memory=13
+order default memory=12
 order default start=12
 order default work=8
