@@ -138,11 +138,11 @@
   (if (and (< k 0) (= (val (- 0 k)) (name-of "__proto__")))
     (do (if proto (syntax "duplicate prototype")) (helped js-proto-given (load8 w 0) v -1) 1)
     (do (field-in w k v) proto)))
-(def (method-in w k how f) (if (& how (+ IS-GET IS-SET)) (accessor-made (load8 w 0) k how f) (field-in w k f)))
+(def (method-in w k how f) (if (& how (+ IS-GET IS-SET)) (field-in w k (accessor-made (load8 w 0) k how f)) (field-in w k f)))
 (def (accessor-made t k how f)
   (let (mark (g F-FREE) from (g ARG-TOP))
     (arg! (constant (reg) (make-closure js-accessor 0 0))) (arg! t) (arg! (key-reg t k)) (arg! f) (arg! (constant (reg) (int-word how)))
-    (call-of from 4 0 mark) (s ARG-TOP from)))
+    (let (row (row-of (call-of from 4 0 mark))) (do (one-result row) (s ARG-TOP from) (row-d row)))))
 
 ;; `...` IN A CALL OR LIST: what follows is gathered in an array.
 (closed (spread-begins from)
@@ -188,7 +188,7 @@
 (closed (field-taken x k how rest)
   (if (only-names? how) -1
     (let (r (reg) b (key-reg x k))
-      (emit lua-index r x b) (if (>= rest 0) (helped js-drop-field rest b rest)) (s F-FREE (+ r 1)) r)))
+      (emit lua-index r x b) (if (answered? k) (got-from r x)) (if (>= rest 0) (helped js-drop-field rest b rest)) (s F-FREE (+ r 1)) r)))
 (closed (key-passed)
   (if (comes? '[') (do (bracket-passed) 0) (case (g TOK) ('<string>' '<number>') 1 0) (do (next) 0) (- 0 (int (js:property)))))
 (def (items-begin x how) (if (only-names? how) -1 (helped js-items-of x -1 -1)))
@@ -452,7 +452,7 @@
 (def (class-value c) (do (variable-at (load8 c C-SELF)) (single -1)))
 (def (member-made c s k how f)
   (let (mark (g F-FREE) t (class-value c) t (if (& s IS-STATIC) t (emit-op lua-index t (name-reg t (js-prototype)) -1)))
-    (if (& how (+ IS-GET IS-SET)) (accessor-made t k how f) (set t (key-reg t k) f))
+    (if (& how (+ IS-GET IS-SET)) (set t (key-reg t k) (accessor-made t k how f)) (set t (key-reg t k) f))
     (s F-FREE mark)))
 (def (class-hides c) (let (mark (g F-FREE) f (class-value c)) (do (hidden-in f) (hidden-in (emit-op lua-index f (name-reg f (js-prototype)) -1)) (s F-FREE mark))))
 (def (hidden-in t) (set t (name-reg t (js-hidden-key)) (constant (reg) (val TRUE))))
@@ -485,7 +485,8 @@
 (def (super-seen)
   (if (and (!= (int (class-now)) 0) (extends?))
     (do (variable-at (load8 (class-now) C-PARENT)) (if (not (load8 (class-now) C-STATIC)) (member-of (js-prototype))))
-    (seen X-VALUE (helped js-above (own-this) -1 -1) 0)))
+    (seen X-VALUE (helped js-above (own-this) -1 -1) 0))
+  (let (r (single -1)) (do (seen X-VALUE r 0) (store8 ABOVE-OF 0 (+ r 1)))))
 (closed (super-owner first)
   (if (and (= first 'super') (comes? '('))
     (let (kind (e-kind) a (e-a) b (e-b) t (own-this)) (do (seen kind a b) t)) -1))
@@ -494,3 +495,4 @@
 ;; WHAT THEY DO WHEN THEY RUN
 (use "js/items.qc")
 (use "js/own.qc")
+(use "js/accessors.qc")

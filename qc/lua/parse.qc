@@ -103,7 +103,7 @@
       X-UP-CELL (let (d (emit-op O-LOADV 0 (up-word a) to)) (emit O-LOADV d d 8) d)
       (X-INDEX X-UNBOUND) (let (k (key-reg a b))
         (if (and JS (= (e-kind) X-UNBOUND)) (js-check-name a b k))
-        (emit-op lua-index a k (if (and (< b 0) (< to 0)) k to)))
+        (if JS (if (= (e-kind) X-INDEX) (item-read a b k to) (emit-op lua-index a k (if (and (< b 0) (< to 0)) k to))) (emit-op lua-index a k (if (and (< b 0) (< to 0)) k to))))
       X-CALL (do (one-result (row-of a)) (told-gave (if (< to 0) b (do (store2 (row-of a) 2 to) to))))
       X-MANY (emit-op lua-first a 0 to)
       0)))
@@ -895,7 +895,7 @@
     X-CELL (emit O-STORE8 r a 8)
     X-UP-CELL (emit O-STORE8 r (emit-op O-LOADV 0 (up-word a) -1) 8)
     X-UP 0                                ; only in the first walk, before it seen known to be a cell
-    (X-INDEX X-UNBOUND) (set a (key-reg a b) r)
+    (X-INDEX X-UNBOUND) (if JS (if (= kind X-INDEX) (item-written a b r) (set a (key-reg a b) r)) (set a (key-reg a b) r))
     (syntax "syntax error")))
 (def (not-const i (name val))
   (if (load1 (local i) 14)
