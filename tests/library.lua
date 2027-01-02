@@ -335,3 +335,17 @@ do
   local u = table.pack(table.unpack(negative, 1, 3))
   assert(u.n == 3 and u[1] == 12 and u[2] == nil and u[3] == nil)
 end
+
+do
+  -- A suspended coroutine and its caller both retain a large list through a copy.
+  local a = {}
+  for i = 1, 262144 do a[i] = i end
+  local resume = coroutine.wrap(function(b)
+    coroutine.yield(b[131072])
+    b[131072] = b[262144]
+    return b
+  end)
+  assert(resume(a) == 131072)
+  collectgarbage("collect")
+  assert(resume() == a and a[131072] == 262144 and a[1] == 1)
+end
