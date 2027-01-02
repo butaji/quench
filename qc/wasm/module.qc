@@ -5,7 +5,7 @@
 (def (global-new t changes) (let (moves (moves? t) g (if (or changes moves) (cells 24) (stays 24))) (do (if moves (root-list-new (root-range-of g 1))) (store4 g 16 t) (store4 g 20 changes) g)))
 ;; Who finds what is imported, as an export: module, name. A function from outside has no item. If nobody is asked, the functions are from outside and stand-ins take the
 ;; places of all others: that is enough to check a module, and to run one that imports functions only.
-(room ASK-IMPORT 8)
+(room ASK-IMPORT 16)         ; 8: what isn't found may still come, so nothing is wrong with it
 (room NOT-LINKED 8)          ; what was wrong with the first import that can't be had, or 0
 (room CONSTANT-FN 8) (room CONSTANT-TYPE 48) (room LATER-FN 8)
 (def IMPORT-FN 0) (def IMPORT-TABLE 1) (def IMPORT-MEMORY 2) (def IMPORT-GLOBAL 3) (def IMPORT-TAG 4)
@@ -52,15 +52,15 @@
 (def (ref-type-read) (let (t (value-type)) (if (ref? t) t (bad "malformed reference type"))))
 (def (changes-read) (let (m (u8)) (if (> m 1) (bad "malformed mutability") m)))
 (def (tag-read) (if (u8) (bad "malformed tag attribute") (let (id (type-number (u32))) (if (type-gives (function-type id)) (bad "non-empty tag result type") id))))
-(rare (unlinked why) (if (not (or (load8 NOT-LINKED 0) (not (load8 ASK-IMPORT 0)))) (store8 NOT-LINKED 0 why)))
+(rare (unlinked why) (if (not (or (load8 NOT-LINKED 0) (not (load8 ASK-IMPORT 0)) (load8 ASK-IMPORT 8))) (store8 NOT-LINKED 0 why)))
 (def MISFIT "incompatible import type")
 ;; What was found for an import, if it fits. In place of one that doesn't there is one of the right type, so that the rest of the module can be checked.
 (def (import-fits got fits) (do (if (not got) (unlinked "unknown import") (not fits) (unlinked MISFIT)) (and got fits)))
 (closed (import-read x)
-  (let (module (name-read) name (name-read) kind (u8) asks (load8 ASK-IMPORT 0) found (pointer (if asks (call asks module name) 0)) outside (or (not asks) (and found (= (load8 found 8) IMPORT-FN) (not (load8 found 16)))) got (if (and found (= (load8 found 8) kind)) (load8 found 16) 0))
+  (let (module (name-read) name (name-read) kind (u8) asks (load8 ASK-IMPORT 0) found (pointer (if asks (call asks module name) 0)) outside (or (not asks) (and (not found) (load8 ASK-IMPORT 8)) (and found (= (load8 found 8) IMPORT-FN) (not (load8 found 16)))) got (if (and found (= (load8 found 8) kind)) (load8 found 16) 0))
     (if (and found (not got) (not outside)) (unlinked MISFIT))
     (case kind
-      IMPORT-FN (let (id (type-number (u32))) (do (function-type id) (store8 HOST-NEW 0 0) (vec-add (of-module M-FUNCS) (let (texts (if (< got 0) (text-function (- -1 got) id) 0)) (if outside (host-made id) texts texts (import-fits got (and (> got 0) (id-below? (fn-type got) id))) got (function-of id))))))
+      IMPORT-FN (let (id (type-number (u32))) (do (function-type id) (store8 HOST-NEW 0 0) (vec-add (of-module M-FUNCS) (let (texts (if (< got 0) (text-function (- -1 got) id) 0)) (do (if texts (store8 HOST-NEW 0 got)) (if outside (host-made id) texts texts (import-fits got (and (> got 0) (id-below? (fn-type got) id))) got (function-of id)))))))
       IMPORT-TABLE
         (let (t (ref-type-read) wide (limits-read 0) p got)
           (vec-add (of-module M-TABLES) (if (import-fits got (and got (= (table-type p) t) (= (table-wide? p) wide) (limits-fit? p 1 (load8 (pointer p) 16)))) got (table-new 0 0 t wide))))
@@ -70,9 +70,10 @@
       IMPORT-GLOBAL
         (let (t (value-type) c (changes-read) g (pointer got))
           (vec-add (of-module M-GLOBALS) (if (import-fits got (and got (= (load4 g 20) c) (if c (= (load4 g 16) t) (below? (load4 g 16) t)))) got (int (global-new t c)))))
-      IMPORT-TAG (let (id (do (store8 EVER-THROWS 0 1) (tag-read))) (vec-add (of-module M-TAGS) (if (import-fits got (and got (= (load8 (pointer got) 0) id))) got (tag-new id))))
+      IMPORT-TAG (let (id (do (store8 EVER-THROWS 0 1) (tag-read))) (vec-add (of-module M-TAGS) (if (import-fits got (and got (= (load8 (pointer got) 0) id))) got (let (j (load8 JS-TAG 0)) (if (and j (= (load8 (pointer j) 0) id)) j (tag-new id))))))
       (bad "malformed import kind"))
-    (let (e (notes 40)) (do (store8 e 0 name) (store8 e 8 kind) (store8 e 16 (if (= kind IMPORT-FN) (load8 HOST-NEW 0) (= kind IMPORT-GLOBAL) (vec-last (of-module M-GLOBALS)) 0)) (store8 e 24 module) (vec-add (of-module M-IMPORTS) (int e))))))
+    (let (e (notes 48)) (do (store8 e 0 name) (store8 e 8 kind) (store8 e 16 (if (= kind IMPORT-FN) (load8 HOST-NEW 0) (= kind IMPORT-TABLE) 0 (vec-last (of-module (case kind IMPORT-MEMORY M-MEMORIES IMPORT-GLOBAL M-GLOBALS M-TAGS))))) (store8 e 32 (load8 LEAST 0)) (store8 e 40 (load8 MOST 0)) (store8 e 24 module) (vec-add (of-module M-IMPORTS) (int e))))))
+(room JS-TAG 8)              ; the one of all that JavaScript throws
 (def (tag-new id) (let (t (stays 8)) (do (store8 t 0 id) (int t))))
 ;; What is compiled while the program runs needs numbers that a row can name, too. So of a program with many functions the last ones lie behind all those.
 (def MOST-NEAR (- MOST-LOADED 16384))
