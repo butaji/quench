@@ -141,7 +141,7 @@
         (arith-meta meta-call-2) (or (= (kind-shown y) K-TABLE) (= (kind-shown (value-of t 2)) K-TABLE)) 0))))
 (closed (leave-way t g asked)
   (let (u (row-act t) ce (compiling-entry t) n (if ce (origin (number-of-fn ce)) 0))
-    (if (or (not (or (< g 0) (>= (leaves? g) (max asked 1)))) (and (or (= g arith) (= g less)) (mixed-here? t u g)) (and (= g js-add-str) (str-here? t)) (and (= g js-mod-plain) (or (fraction-now? (value-of t 0)) (fraction-now? (value-of t 1)))) (not u) (shown-here? t g (bound-to u) (pointer (lo (value-of u 0)))) (not (leavable? u 0)) (and (!= g beyond-loop) (left-before? n (bound-to u) (pointer (lo (value-of u 0))) (max g 0) (value-of t 0)))) 0
+    (if (or (not (or (< g 0) (>= (leaves? g) (max asked 1)))) (and (= g int-val) (= (act-fn t) (fn in-fractions))) (and (or (= g arith) (= g less)) (mixed-here? t u g)) (and (= g js-add-str) (str-here? t)) (and (= g js-mod-plain) (or (fraction-now? (value-of t 0)) (fraction-now? (value-of t 1)))) (not u) (shown-here? t g (bound-to u) (pointer (lo (value-of u 0)))) (not (leavable? u 0)) (and (!= g beyond-loop) (left-before? n (bound-to u) (pointer (lo (value-of u 0))) (max g 0) (value-of t 0)))) 0
       (if asked 1 (let (work (load8 WORK 0) many (left-at u 0 g) d (fresh-register VAL 7) args (space 16))
         (store8 args 0 (written-as (int-const (- many 1)) INT)) (store8 args 8 (written-as (int-const (| (<< (left-for (bound-to u) (pointer (lo (value-of u 0))) g) 40) (if n (| n (<< (newest n) 16)) 0))) INT))
         (put 9 d leave-code 2) (put-args args 2)
@@ -204,4 +204,8 @@
     (let (step (step-of body (/ (- r (fn-rows body)) ROW)) v (first-step step at body))
       (if (!= v GONE-ON) (val v) (walk-later)))))
 (room LEFT-AT 8)           ; where the registers of the outmost begin
-(apart (left-walk many from) val (do (store8 OUTMOST-LEFT 0 many) (store8 LEFT-AT 0 (int (vals))) (left-on many (vals) from)))
+;; What the interpreter goes round from there is work that the code was made for: it counts to what makes new code pay.
+(apart (left-walk many from) val
+  (do (store8 OUTMOST-LEFT 0 many) (store8 LEFT-AT 0 (int (vals)))
+    (let (was (load8 FUEL 0) v (left-on many (vals) from) n (& from 65535) ran (& (- (load8 FUEL 0) was) (- LOOP-FUEL 1)))
+      (do (if (and ran n (= (& (>> from 16) 0xffffff) (newest n))) (scored! n ran)) v))))
