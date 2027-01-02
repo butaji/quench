@@ -719,8 +719,8 @@
     (do (if (pattern? prev) (do (s POS (+ (g START) 1)) (js:pattern) (js:flags))) (next))))
 ;; Does the '{' that is here begin the body of a function that was named without the word?
 (def (body-begins? prev) (or (= prev '=>') (and (= prev ')') (not (load8 AHEAD-AT 16)))))
-;; What the head of a body says of it, and of each arrow function in it: it reads `this`, it reads `arguments`.
-(def READS-THIS 1) (def READS-ARGUMENTS 2)
+;; What the head of a body says of it, and of each arrow function in it: it reads `this`, it reads `arguments`, it may read `new.target`.
+(def READS-THIS 1) (def READS-ARGUMENTS 2) (def READS-TARGET 4)
 (def (name-passed (x val) head)
   (if (name-is? x "this") (head-says head READS-THIS) (name-is? x "arguments") (head-says head READS-ARGUMENTS) (name-is? x "eval") (head-says head (+ READS-THIS READS-ARGUMENTS))))
 (def (head-says head what) (store4 (+ NOTES head) 4 (| (load4 (+ NOTES head) 4) what)))
@@ -740,7 +740,7 @@
         (js-scan-next '}')))
     (if owner (head-says owner (load4 (+ NOTES (load4 e 12)) 4)))))
 ;; The names that this pass asks for, by their bits: each other one is only said.
-(data (SPECIAL-WORDS) "this" "arguments" "eval" "get" "set" "async" "await" "static" "constructor" "create" "defineProperty" "defineProperties" "__defineGetter__" "__defineSetter__")
+(data (SPECIAL-WORDS) "target" "this" "arguments" "eval" "get" "set" "async" "await" "static" "constructor" "create" "defineProperty" "defineProperties" "__defineGetter__" "__defineSetter__")
 (room SPECIAL-NAMES 512 special-start)
 (def (special-start to) (rec go (p (+ (SPECIAL-WORDS) 8)) (if (< p (behind-term (SPECIAL-WORDS))) (do (bit-put-on to (term-bit (term-place (load8 p 0)))) (go (+ p 8))))))
 ;; A word of the language that names a field or a method.
@@ -765,7 +765,7 @@
                   (if (or word (= prev '{') (= prev ',')) (bit-put-on NAMES-ASKED (few-bits bit)))
                   (if (if (and word (= (load8 NAME-BEFORE 0) (term-wide "globalThis"))) (written-here? (g START)) 0) (bit-put-on NAMES-GIVEN (few-bits bit)))
                   (store8 NAME-BEFORE 0 bit)   ; `{max} = Math` asks, too
-                  (if (not word) (do (if (not top) (top-mark x)) (if special (name-passed x head))))
+                  (if (not word) (do (if (not top) (top-mark x)) (if special (name-passed x head))) (and special (name-is? x "target")) (head-says head READS-TARGET))
                   (next)
                   (if (if pair (not (load8 OWN-TEXT 0)) 0) (accessor-noted))   ; for those of the library library-answers has them
                   ;; `async` changes nothing of what stands in front of it, a value follows `await`, and `static {` begins a body.
@@ -852,6 +852,13 @@
 (def (js-self (receiver val)) val (if (js-nullish? receiver) (loadv ROOTS R-GLOBALS) receiver))
 (def (js-receiver at)
   (if (and (not (load8 JS-STRICT 0)) (& (js-header at 4) READS-THIS)) (emit js-self 1 1 0)))
+;; `new.target` is a local of the function, set where it begins: `new` tells only who asks (JS-CLASS, for a function TOLD-NEW).
+(def TOLD-NEW 4)
+(def (target-told at method)
+  (if (& (js-header at 4) READS-TARGET)
+    (let (r (reg) i (new-local (name-of "new.target") r))
+      (helped (if (= method MAKER) js-maker-of js-new-target) (own-this) -1 r)
+      (s F-PEAK (| (g F-PEAK) TOLD-NEW)) (born i) (s F-FRESH (g F-FREE)))))
 (def ONLY-ARGUMENTS 8)   ; and never the others: a part has them (js:later-body)
 (def NAMED-LATER 4)   ; only `arguments` now: the parameters are read before the body has its names (body-names)
 ;; A function may use what is declared behind it. All such names get their registers first, the values stay in place: each `var` (not in `try`, a part

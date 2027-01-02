@@ -241,9 +241,9 @@
 (rule (js:function-body method line from w)
   (= at (body-seen))
   (= n (or ((if (later? method)) (= p (place-pushed)) "{" (= outer (js-directives w)) (js-strict-parameters from outer)
-            (= n (parameters-over from (later-with (rest-with w) from) at)) (js-receiver at) (js:parameters-read w NO-BODY) (js:later p method) n)
+            (= n (parameters-over from (later-with (rest-with w) from) at)) (js-receiver at) (target-told at method) (js:parameters-read w NO-BODY) (js:later p method) n)
            ("{" (= outer (js-directives w)) (js-strict-parameters from outer)
-            (= n (parameters-over from (rest-with w) at)) (js-receiver at) (maker-begins method) (js:parameters-read w at) (js:whole-body) n)))
+            (= n (parameters-over from (rest-with w) at)) (js-receiver at) (maker-begins method) (target-told at method) (js:parameters-read w at) (js:whole-body) n)))
   (js-strict-over outer) (closes "}" line) n)
 ;; The body of a generator or an async function is a function of its own that a coroutine runs: what stands around it has read the parameters and gives what
 ;; the caller gets. P: where the body begins.

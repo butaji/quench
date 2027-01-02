@@ -14,7 +14,7 @@
 (def (area-begun end at bytes used) (do (if (< (sys 9 at bytes 3 0x4032 -1 0) 0) (trap "out of memory")) (store8 end 0 (+ at used))))
 ;; The first cells: the type of each function + 1, 4 bytes each, then lists that a run reads, and what a finished program does at its start (wasm/module.qc).
 (def (first-cell at) (pointer (+ CELLS-AT at)))
-(def (type-place n) (first-cell (* 4 n))) (def (TYPES) (first-cell 262144)) (def (ROOT-LISTS) (first-cell 262168)) (def (STARTS) (first-cell 262192)) (def FIRST-CELLS 327680)
+(def (type-place n) (first-cell (* 4 n))) (def (TYPES) (first-cell (* 4 MOST-FUNCTIONS))) (def (ROOT-LISTS) (first-cell (+ (* 4 MOST-FUNCTIONS) 24))) (def (STARTS) (first-cell (+ (* 4 MOST-FUNCTIONS) 48))) (def FIRST-CELLS (+ (* 4 MOST-FUNCTIONS) 65536))
 (def (areas-begun) (if (not (load8 CELLS-NEXT 0)) (do (area-begun STAYS-NEXT STAYS-AT STAYS-BYTES 0) (area-begun NOTES-NEXT NOTES-AT NOTES-BYTES 0) (area-begun CELLS-NEXT CELLS-AT CELLS-BYTES FIRST-CELLS) (store8 CELLS-TOP 0 (+ CELLS-AT CELLS-BYTES)))))
 (room AT-BYTE 8) (room END-BYTE 8)
 (def (bad text) (trap text))
