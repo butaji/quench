@@ -344,6 +344,61 @@ target/quench aot tests/args.js target/args-js
 target/quench aot tests/modules/a.mjs target/module-aot
 check_output "JS arguments (no JIT)" "2 one" target/quench --no-jit tests/args.js one
 check_output "JS arguments (default)" "3 two" target/quench tests/args.js two three
+native_probe=$(printf '%s\n' \
+    'alias true true' \
+    'mutation 17' \
+    'direct eval function true' \
+    'indirect eval undefined' \
+    'escaped true' \
+    'error Error MODULE_NOT_FOUND' \
+    'error Error MODULE_NOT_FOUND' \
+    'invalid TypeError ERR_INVALID_ARG_TYPE' \
+    'global false false')
+native_path=$(printf '%s\n' \
+    'sep /' \
+    'delimiter :' \
+    'posix true' \
+    'descriptor true true true function' \
+    'normalize /a/c/' \
+    'join /a/c' \
+    'absolute true' \
+    'dirname /a' \
+    'basename b' \
+    'extname .txt')
+native_hoists=$(printf '%s\n' 'before declaration local' 'after declaration local nested')
+native_vars=$(printf '%s\n' 'bare var function' 'initialized var 12' 'assignment 13')
+check_output "Native CJS require (default)" "$native_probe" target/quench tests/native-node/require-probe.cjs
+check_output "Native CJS require (no JIT)" "$native_probe" target/quench --no-jit tests/native-node/require-probe.cjs
+target/quench aot tests/native-node/require-probe.cjs target/native-require
+check_output "Native CJS require (AOT)" "$native_probe" target/native-require
+check_output "Native CJS hoists" "$native_hoists" target/quench tests/native-node/require-hoists.cjs
+check_output "Native CJS hoists (no JIT)" "$native_hoists" target/quench --no-jit tests/native-node/require-hoists.cjs
+target/quench aot tests/native-node/require-hoists.cjs target/native-require-hoists
+check_output "Native CJS hoists (AOT)" "$native_hoists" target/native-require-hoists
+check_output "Native CJS var declarations" "$native_vars" target/quench tests/native-node/require-var.cjs
+check_output "Native CJS var declarations (no JIT)" "$native_vars" target/quench --no-jit tests/native-node/require-var.cjs
+target/quench aot tests/native-node/require-var.cjs target/native-require-var
+check_output "Native CJS var declarations (AOT)" "$native_vars" target/native-require-var
+check_output "Native CJS closure" "true b" target/quench tests/native-node/require-closure.cjs
+check_output "Native CJS closure (no JIT)" "true b" target/quench --no-jit tests/native-node/require-closure.cjs
+target/quench aot tests/native-node/require-closure.cjs target/native-require-closure
+check_output "Native CJS closure (AOT)" "true b" target/native-require-closure
+check_output "Native CJS path methods" "$native_path" target/quench tests/native-node/require-path.cjs
+check_output "Native CJS path methods (no JIT)" "$native_path" target/quench --no-jit tests/native-node/require-path.cjs
+target/quench aot tests/native-node/require-path.cjs target/native-require-path
+check_output "Native CJS path methods (AOT)" "$native_path" target/native-require-path
+check_output "CJS strings and comments do not expose require" "require(\"path\") undefined false" target/quench tests/native-node/strings-comments.cjs
+check_output "CJS strings and comments do not expose require (no JIT)" "require(\"path\") undefined false" target/quench --no-jit tests/native-node/strings-comments.cjs
+target/quench aot tests/native-node/strings-comments.cjs target/native-cjs-no-require
+check_output "CJS strings and comments do not expose require (AOT)" "require(\"path\") undefined false" target/native-cjs-no-require
+check_output "Ordinary JS has no require" "undefined undefined false" target/quench tests/native-node/ordinary.js
+check_output "Ordinary JS has no require (no JIT)" "undefined undefined false" target/quench --no-jit tests/native-node/ordinary.js
+target/quench aot tests/native-node/ordinary.js target/ordinary-no-require
+check_output "Ordinary JS has no require (AOT)" "undefined undefined false" target/ordinary-no-require
+if target/quench tests/native-node/require-lexical-error.cjs >target/native-require-error 2>&1; then
+    echo "Native CJS lexical require declaration was accepted" >&2; exit 1
+fi
+grep -q "Identifier 'require' has already been declared" target/native-require-error
 # The grammars say a program again in either language, and it does the same.
 printf '(own "print/%s-live.qc") (use "quench/say.qc")\n' "$host" >target/say.qc
 build ../target/say.qc target/say

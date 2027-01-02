@@ -1,5 +1,6 @@
 ;; JAVASCRIPT'S LIBRARY. A method gets `this` in front of its arguments, listed or not. What a text, a number or a truth value has stands in one table.
 (use "js/regexp.qc")
+(use "js/node.qc")
 ;; What is shared with Lua gets only what the program wrote: no `this`, and numbers where it needs them.
 (rare (js-made-number (x val)) val (js-number x))
 (def (js-math k (f val) (self val) (x val) (y val)) val
