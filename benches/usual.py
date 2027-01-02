@@ -119,6 +119,12 @@ def main():
             by[number].add(job[0].split(".")[1])
     # Lua has a part of its own in front, then comes what both run, then what JavaScript has (qx/reach.qc): in each part what the most need lies towards what both
     # run, so that either language has one piece. The steps of the interpreter stand at the outer ends: what starts and reads programs is needed first, and all of it.
+    # Each program needs a few steps that no other one here did, so those that none of these took stand there as well, behind the rest.
+    steps = {language: [number for number in names if names[number].startswith("STEPS ") and by[number] == {language}] for language in texts}
+    for number in names:
+        if names[number].startswith("STEPS ") and number not in count:
+            count[number] = LEAST
+            by[number].add("js" if number >= min(steps["js"]) else "lua")
     def rank(item):
         number, runs = item
         steps, side = names[number].startswith("STEPS "), -1 if by[number] == {"lua"} else len(by[number]) % 2

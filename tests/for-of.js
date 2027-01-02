@@ -13,3 +13,13 @@ var it={[Symbol.iterator](){ let n=0; return {next(){ return n<3?{value:n++,done
 for (const v of it) console.log(v); for (const v of it) { if (v==1) break; } console.log([...it].join());
 switch(3){ case 1: console.log(1); case 3: console.log(3); case 4: console.log(4); break; default: console.log("d"); }
 })();
+// Names come in the order in which they were written, wherever the fields lie.
+(function () {
+  function walk(o) { var s = ""; for (var k in o) s += k + " "; console.log(s); }
+  function F() { this.q = 1; this.b = 2; }
+  F.prototype.z = 1; F.prototype.a = function () { return this.b; };
+  var o = {}; o.x = 1; o.m = function () {}; o.a = 1;
+  walk(o); walk(new F); walk({ z: 1, y: 2, ...new F }); console.log(new F().a());
+  class A { m() {} } class B extends A { constructor() { super(); this.x = 1; } y() {} }
+  walk(new B);
+})();

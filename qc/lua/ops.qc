@@ -11,7 +11,6 @@
 (def (js-mixed op (a val) (b val)) val (if (and JS (or (js-object? a) (js-object? b))) (js-asked-mixed op a b) (js-mixed-plain op a b)))
 (rare (js-asked-mixed op (a val) (b val)) val (if JS (js-mixed-plain op (js-plain a) (js-plain b)) (val 0)))
 (quiet (js-mixed-plain op (a val) (b val)) val (let (x (js-float a) y (js-float b)) (num-val (case op 0 (f+ x y) 1 (f* x y) (f- x y)))))
-(def (js-add-other (a val) (b val)) val (if (and (str? a) (str? b)) (str-join a b) (or (str? a) (str? b)) (js-add-str a b) (or (js-object? a) (js-object? b)) (js-add-asked a b) (js-mixed 0 a b)))
 (rare (js-add-asked (a val) (b val)) val (if JS (let (x (js-plain a) y (js-plain b)) (if (or (str? x) (str? y)) (str-join (js-text x 0) (js-text y 0)) (js-mixed 0 x y))) (val 0)))
 ;; Two numbers of known forms, or what is seldom: no form is asked for twice.
 (def (fractions-op k (x num) (y num)) val (num-val (num-op k x y)))
@@ -19,6 +18,11 @@
   (if (float? a) (if (float? b) (fractions-op k (num-of a) (num-of b)) (small? b) (fractions-op k (num-of a) (float (int48 b))) (js-mixed op a b))
     (and (small? a) (float? b)) (fractions-op k (float (int48 a)) (num-of b))
     (js-mixed op a b)))
+(rare (js-whole-plus a (x num)) val (num-val (f+ (float a) x)))
+(def (js-add-other (a val) (b val)) val
+  (if (and (str? a) (str? b)) (str-join a b) (or (str? a) (str? b)) (js-add-str a b)
+    (and (small? a) (float? b)) (js-whole-plus (int48 a) (num-of b)) (and (float? a) (small? b)) (js-whole-plus (int48 b) (num-of a))
+    (or (js-object? a) (js-object? b)) (js-add-asked a b) (js-mixed 0 a b)))
 ;; Where nobody can see the form of a and b, one question answers for both: what is no float gives no number (NaN), and so does the result.
 (def (unseen? (a val) (b val)) (if (form-asked OF-FORMLESS a) 1 (form-asked OF-FORMLESS b) (float? a) 0))
 ;; In JavaScript a whole number and the same fraction are one value. So where a fraction is usual the sum is one on all ways, and no way joins that has another form.
@@ -120,7 +124,7 @@
 (def (plain-eq? (v val))
   (if (object-word? v)
       (and (= (load1 v 0) K-STR) (one-letter? v))
-    (or (= v 0) (= (tag-of v) T-BOOL))))
+    (or (js-nullish? v) (= (tag-of v) T-BOOL))))
 (def (lua-eq (a val) (b val))
   (if (words-or-nil? a b) (= a b)
     (ints? a b) (= (int-of a) (int-of b))
@@ -146,7 +150,7 @@
     (js-eq-other a b)))
 (def (js-ne (a val) (b val)) (lua-flip (js-eq a b)))
 ;; An object is asked for its text. Of all others the numbers are compared.
-(def (js-object? (v val)) (not (or (number? v) (str? v) (= v 0) (= (tag-of v) T-BOOL))))
+(def (js-object? (v val)) (not (or (number? v) (str? v) (js-nullish? v) (= (tag-of v) T-BOOL))))
 (rare (js-eq-asked (a val) (b val)) (if JS (if (and (js-object? a) (js-object? b)) (= a b) (js-eq-other (js-plain a) (js-plain b))) 0))
 (quiet (js-eq-other (a val) (b val))
   (if JS (if (and (str? a) (str? b)) (str-same a b) (or (js-nullish? a) (js-nullish? b)) (and (js-nullish? a) (js-nullish? b)) (f= (js-float a) (js-float b))) 0))

@@ -28,3 +28,8 @@ closed
 0,1,2
 3
 4
+x m a 
+q b z a 
+z y q b 
+2
+x 

@@ -152,7 +152,7 @@
 (rare (usual-read)
   (let (fd (sys 2 (+ "qc/quench/usual.txt\0" 8) 0 0) text (own 0) n (if (< fd 0) 0 (sys 0 fd text (<< 1 24))))
     (if (> n 0)
-      (do (sys 3 fd) (own (& (+ n 16) -8)) (at! text)
+      (do (sys 3 fd) (own (& (+ n 16) -8)) (store1 (+ text n) 0 0) (at! text)
         (rec go (i 0)
           (if (and (skip-blank) (< i MOST-USUAL))
             (let (w (read-word) n (+ (do (skip-blank) (number-read)) (meaning w)))

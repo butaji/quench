@@ -12,6 +12,7 @@
     (if (not (indexed-function? n)) (wrong "too many functions\n"))
     (store8 (fn 0) 0 (+ n 1)) (gives-between (fn n) LOWEST HIGHEST) n))
 (def (take n) (let (at (load8 (fn 0) 8)) (store8 (fn 0) 8 (+ at (align8 n))) at))
+(room CUTS 24)   ; where a page begins that only some runs read: how many, then the places (qx/image.qc)
 ;; Memory of a fixed place outside, which a language keeps for what stays as it is (wasm/types.qc): mix may read it ahead.
 (def STAYS-AT (<< 1 43)) (def STAYS-BYTES (<< 1 34))
 (def (rare f) (& (fn-notes (fn f)) RARE))
