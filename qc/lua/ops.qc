@@ -180,7 +180,10 @@
     (let (p (home-place t k))
       (if p (or-missed t k (field-at t k p))
         (and JS (odd-key? k)) (index-by-key t k)
-        (index-away t k)))))
+        (if (and JS (= (layout-of t) (loadv ROOTS R-RE-LAYOUT)) (= (meta-of t) (loadv ROOTS R-REGEXP-PROTO)))
+          (let (proto (loadv ROOTS R-REGEXP-PROTO) q (home-place proto k))
+            (if q (or-missed proto k (field-at proto k q)) (index-away t k)))
+          (index-away t k))))))
 ;; In JavaScript "3" is 3, and what is no text stands for its text.
 (def (odd-key? (k val)) (or (not (str? k)) (digit-text? k)))
 (rare (index-by-key (t val) (k val)) val (let (key (js-key k)) (if (int? key) (lua-index t key) (index-away t key))))
