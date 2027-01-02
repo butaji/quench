@@ -555,7 +555,8 @@
 ;; A class takes nothing but the object that `new` or `super` has for it. The arguments have run by then, the initializers have not.
 (def (js-constructor (f val) (this val)) val
   (if (and (function-object? f) (not (js-nonconstructor? f))) (do (if (& (load8 f 8) JS-CLASS) (store8 ROOTS R-FRESH-THIS this)) f)
-    (thrown (js-error-object (loadv ROOTS R-TYPE-ERROR-PROTO) (str-text "not a constructor")))))
+    (js-no-constructor f)))
+(rare (js-no-constructor (f val)) val (if JS (thrown (js-error-object (loadv ROOTS R-TYPE-ERROR-PROTO) (str-text "not a constructor"))) f))
 (def (js-kind (f val)) (& (>> (load8 f 8) JS-KIND) 3))
 (def (js-home (f val)) val (if (loadv f 16) (loadv f 16) (js-home-made f)))
 (rare (js-home-made (f val)) val
@@ -576,8 +577,8 @@
 (def (js-plain-linked (t val)) val (do (store8 t 24 (loadv ROOTS R-OBJECT-PROTO)) (store1 t 1 0) (class-put t NO-CLASS) t))
 (rare (js-other-prototype (p val)) val (if (function-object? p) (js-home p) (= p (js-end-mark)) (loadv ROOTS R-GIVEN-PROTO) (loadv ROOTS R-OBJECT-PROTO)))
 (def (js-linked-to (t val) (p val)) val
-  (let (p (if (table? p) p (js-other-prototype p)) c (if (= (facts-say F-TURN t p) -1) (load2 (layout-of p) 80) 0))
-    (if (and c (!= c NO-CLASS)) (do (store8 t 24 p) (store1 t 1 0) (class-put t c) (js-like-others t p c))
+  (let (p (if (table? p) p (js-other-prototype p)) c (if (or (= (facts-say F-TURN t p) -1) (= (facts-say F-CLASSED (val 0) (val 0)) 1)) (load2 (layout-of p) 80) 0))
+    (if (and c (!= c NO-CLASS)) (do (store8 t 24 p) (store1 t 1 0) (class-put t c) (if (= (facts-say F-TURN t p) -1) (js-like-others t p c) t))
       (do (meta-set t p) (if (and (= (facts-say F-TURN t p) -1) (u< (- (class-in t) 1) (- NO-CLASS 1))) (js-like-others t p (class-in t)) t)))))
 ;; All objects of one class begin alike, wherever they are made: a place takes the layout that the class has settled on (rt/class.qc).
 (def (js-like-others (t val) (p val) c) val

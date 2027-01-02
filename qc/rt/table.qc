@@ -56,7 +56,7 @@
 ;; Does slot P of T stand in the block that its layout holds? Only a few words tell which table can have one.
 (def (far-slot? (t val) p)
   (and (block-on B-FAR) (let (at (facts-say F-INSIDE (val 0) t)) (or (< at 0) (= at LISTED-INSIDE))) (< (load8 t 8) 0) (far-met? t p)))
-(rare (far-met? (t val) p) (and (= (inside t) LISTED-INSIDE) (let (l (layout-of t)) (and (own? l) (> p (added-at l))))))
+(def (far-met? (t val) p) (and (= (inside t) LISTED-INSIDE) (let (l (layout-of t)) (and (own? l) (> p (added-at l))))))
 (def (far-slots (t val)) (int (known-as K-SLOTS (loadv (layout-of t) FAR-SLOTS))))
 (def (list-of (t val)) val
   (known-as K-ARRAY (let (at (facts-say F-LIST-AT (val 0) t)) (if (> at 0) (val (+ (int t) at)) (loadv t 16)))))
@@ -427,8 +427,8 @@
 (def (home-place (t val) (k val))
   (if (or (number-or-plain? k) (not (object-word? k))) 0 (compact? t) (home-in-compact t k) (checked-place (layout-of t) k)))
 (rare (home-in-compact (t val) (k val)) (checked-place (known-as K-LAYOUT (of-number t 0)) k))
-(def (slot-here (t val) p) (let (fixed (facts-say F-SLOTS-AT (val 0) t)) (+ (if (> fixed INSIDE) fixed (>= fixed 0) (+ (int t) fixed) (= fixed -2) (int (known-as K-SLOTS (loadv t FIRST-SLOT))) (far-slot? t p) (far-slots t) (slots-here t)) (<< p 3))))
-(def (slot-at (t val) p) (let (fixed (facts-say F-SLOTS-AT (val 0) t)) (+ (if (> fixed INSIDE) fixed (>= fixed 0) (+ (int t) fixed) (= fixed -2) (int (known-as K-SLOTS (loadv t FIRST-SLOT))) (far-slot? t p) (far-slots t) (slots-place t)) (<< p 3))))
+(def (slot-here (t val) p) (let (fixed (facts-say F-SLOTS-AT (val 0) t)) (+ (if (> fixed INSIDE) fixed (far-slot? t p) (far-slots t) (>= fixed 0) (+ (int t) fixed) (= fixed -2) (int (known-as K-SLOTS (loadv t FIRST-SLOT))) (slots-here t)) (<< p 3))))
+(def (slot-at (t val) p) (let (fixed (facts-say F-SLOTS-AT (val 0) t)) (+ (if (> fixed INSIDE) fixed (far-slot? t p) (far-slots t) (>= fixed 0) (+ (int t) fixed) (= fixed -2) (int (known-as K-SLOTS (loadv t FIRST-SLOT))) (slots-place t)) (<< p 3))))
 (def (nth-slot (t val) i) val (loadv (slot-at t (+ i 1)) 0))
 (def (nth-slot-set (t val) i (v val)) (store8 (slot-at t (+ i 1)) 0 v))
 (def (slot-place (t val) at) (>> (- at (slots-place t)) 3))
@@ -441,11 +441,13 @@
 (def (beside-own (t val) i) val
   (let (list (list-of t))
     (if (not (beyond? list)) (if (and JS (typed? list)) (typed-get list i) (val 0))
-      (let (v (if (u< i (room-in-list list)) (at list (+ i 1)) (val 0)))
-        (if (or v (and (not JS) (u< i (room-in-list list)))) v
-          (let (l (layout-of t))
-            (if (not (own? l)) v
-              (let (k (int-word (+ i LIST-BASE)) p (place-for l k (scrambled (int k)) 0)) (if (< p 0) (val 0) (nth-slot t p))))))))))
+      (let (room (room-in-list list))
+        (if (and (not JS) (u< i room)) (at list (+ i 1))
+          (let (v (if (u< i room) (at list (+ i 1)) (val 0)))
+            (if v v
+              (let (l (layout-of t))
+                (if (not (own? l)) v
+                  (let (k (int-word (+ i LIST-BASE)) p (place-for l k (scrambled (int k)) 0)) (if (< p 0) (val 0) (nth-slot t p))))))))))))
 (rare (beside (t val) i) val (if (walked-afar? t) (beside-afar t i) (beside-own t i)))
 ;; Lua has no such tables: there it is no call.
 (def (with-list (t val)) val (if JS (with-list-afar t) t))
@@ -495,10 +497,10 @@
 (rare (list-fetches (t val) from)
   (let (list (list-of t) room (room-in-list list) l (layout-of t))
     (if (or (not (own? l)) (>= from room)) 0
-      (let (keys (keys-of l) end (keys-count l) slots (slots-place t))
+      (let (keys (keys-of l) end (keys-count l))
         (rec go (i 0)
           (if (< i end)
-            (let (k (list-index (at keys i)) at-slot (nth slots (+ i 1)))
+            (let (k (list-index (at keys i)) at-slot (slot-at t (+ i 1)))
               (do (if (and (u< k room) (load8 at-slot 0)) (do (at-set list (+ k 1) (loadv at-slot 0)) (store8 at-slot 0 (val 0))))
                   (go (+ i 1))))
             0))))))
