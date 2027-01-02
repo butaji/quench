@@ -6,20 +6,25 @@
 (def V-BYTES 16) (def V-BUFFER 24) (def V-FROM 32) (def V-SPAN 48) (def V-KIND 56)
 (def VIEW-WORDS 6)
 (def K-CLAMPED 3) (def K-SINGLE 8) (def K-DOUBLE 9) (def K-BIG64 10) (def K-BIGU64 11) (def K-LAST-ELEMENTS 11)
-(def (kind-shift k) (case k (4 5) 1 (6 7 8) 2 (9 10 11) 3 0))
+(def SHIFTS 16688384)   ; of each kind two bits: how often a byte doubles to one of its elements
+(def (kind-shift k) (& (>> SHIFTS (<< k 1)) 3))
 ;; Where element I stands. Whatever makes an object may move the bytes, so nobody keeps this.
 (def (view-place (l val) i k) (pointer (+ (int (loadv l V-BYTES)) 16 (load8 l V-FROM) (<< i (kind-shift k)))))
 (def (number-seen-there (x num)) val (if (f= x x) (num-val x) (num-val (num F-NAN))))   ; the bits of what is no number could be those of any value
 (def (view-read p k) val
-  (case k 1 (int-val (sx (load1 p 0) 8)) (2 K-CLAMPED) (int-val (load1 p 0)) 4 (int-val (sx (load2 p 0) 16)) 5 (int-val (load2 p 0))
-    6 (int-val (sx (load4 p 0) 32)) 7 (int-val (load4 p 0)) K-SINGLE (number-seen-there (num (f32 (load4 p 0) 0))) K-BIG64 (big-of (load8 p 0)) K-BIGU64 (big-of-word (load8 p 0)) (number-seen-there (num (load8 p 0)))))
+  (if (>= k K-SINGLE)
+      (case k K-DOUBLE (number-seen-there (num (load8 p 0))) K-SINGLE (number-seen-there (num (f32 (load4 p 0) 0))) K-BIG64 (big-of (load8 p 0)) (big-of-word (load8 p 0)))
+    (>= k 6) (int-val (if (= k 6) (sx (load4 p 0) 32) (load4 p 0)))
+    (>= k 4) (int-val (if (= k 4) (sx (load2 p 0) 16) (load2 p 0)))
+    (int-val (if (= k 1) (sx (load1 p 0) 8) (load1 p 0)))))
 ;; V as the bits of an element. That may ask an object, which may do anything.
 (def (view-bits k (v val))
-  (case k K-CLAMPED (near-byte (as-float (js-number v))) K-SINGLE (f32 (int (as-float (js-number v))) 1) K-DOUBLE (int (as-float (js-number v))) (K-BIG64 K-BIGU64) (big-low (js-to-big v)) (js-bits-in v)))
+  (if (>= k K-SINGLE) (case k K-DOUBLE (int (as-float (js-number v))) K-SINGLE (f32 (int (as-float (js-number v))) 1) (big-low (js-to-big v)))
+    (= k K-CLAMPED) (near-byte (as-float (js-number v))) (js-bits-in v)))
 (def (near-byte (x num))
   (if (not (f< 0.0 x)) 0 (not (f< x 255.0)) 255
     (let (n (trunc x) d (f- x (float n))) (if (f< d 0.5) n (f< 0.5 d) (+ n 1) (+ n (& n 1))))))
-(def (view-write p k w) (case (kind-shift k) 0 (store1 p 0 w) 1 (store2 p 0 w) 2 (store4 p 0 w) (store8 p 0 w)))
+(def (view-write p k w) (if (> k K-SINGLE) (store8 p 0 w) (>= k 6) (store4 p 0 w) (>= k 4) (store2 p 0 w) (store1 p 0 w)))
 (rare (typed-get (l val) i) val (if (u< i (typed-count l)) (let (k (load8 l V-KIND)) (view-read (view-place l i k) k)) (val 0)))
 (rare (typed-set (l val) i (v val)) (let (k (load8 l V-KIND) w (view-bits k v)) (if (u< i (typed-count l)) (do (view-write (view-place l i k) k w) 0) 0)))
 
