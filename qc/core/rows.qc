@@ -171,6 +171,7 @@
 ;; FOR-NUMBER: it was made for one number, which decides what it does.
 (def FOR-NUMBER 0x01000000) (def CATCHES 0x02000000) (def SELFLESS 0x04000000)
 (def ENDS-TOLD INWARD)
+(def IN-PARTS CLOSED)
 ;; Of steps of the interpreter: code opened at print holds the answer of a question for the form, and there are no rows to make it again. None gets into a
 ;; finished program, which has a form of its own.
 (def HOLDS-FORM HAS-LOOP)

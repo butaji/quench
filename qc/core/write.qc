@@ -111,9 +111,11 @@
 (def MOST-MIXED 30000)
 (room GIVES-UP 8)   ; who set it catches what is thrown where a function has more registers than a row can name
 (def (gives-up! x) (store8 GIVES-UP 0 x))
+(given TOO-LARGE 8)   ; what is called where one function takes more than there is for it, or 0
+(rare (no-room-for-one why) (if (load8 GIVES-UP 0) (throw (val 0)) (do (if (load8 TOO-LARGE 0) (call (load8 TOO-LARGE 0))) (wrong why))))
 (def (register k)
   (let (r (load8 REGISTERS 0) f (range-at r))
-    (if (>= r NONE) (if (load8 GIVES-UP 0) (throw (val 0)) (wrong "too many registers\n")))
+    (if (>= r NONE) (no-room-for-one "too many registers\n"))
     (store8 REGISTERS 0 (+ r 1))
     (store8 f 0 LOWEST) (store8 f 8 HIGHEST)
     (store8 (fact r) 0 (<< k 48)) r))

@@ -10,7 +10,12 @@
 
 ;; Only the machine code outlives the temporary functions.
 (def (compile interpreter program)
-  (let (mark (made)) (store8 WILL-OPEN 0 1) (printed (mix interpreter (int program)) program mark)))
+  (let (mark (made)) (store8 WILL-OPEN 0 1) (printed (not-too-long (mix interpreter (int program))) program mark)))
+;; Who may give up does so where printing would take longer than the code saves.
+(def (not-too-long body) (if (and (load8 GIVES-UP 0) (> (fn-count (fn body)) MOST-MIXED)) (throw (val 0)) body))
+;; The code that WAY makes of N, or 0: it takes more than there is for one function. Then nothing is left of it, and the program goes on without.
+(def (code-or-none way n m)
+  (let (code (do (gives-up! m) (int (catch way (val n))))) (do (gives-up! 0) (if (not code) (do (mix-given-up) (store8 REPLACED 0 0) (compiler-away) (forgotten m))) code)))
 ;; Function N of the user, now f, passes itself and already-compiled callees nothing they don't read. Not where other code may take its place.
 (def (unread-unpassed f n)
   (let (own-mask (rec m (k 0 acc 0) (if (= k (min (fn-params f) 8)) acc (m (+ k 1) (| acc (if (= (fact-uses (+ (fn-facts f) (* k FACT))) 0) (<< 1 k) 0))))))
