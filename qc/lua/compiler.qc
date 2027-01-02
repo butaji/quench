@@ -686,6 +686,8 @@
 (def (reads-code?) (and JS (or (name-said-by? "WebAssembly") (name-said-by? "import"))))
 ;; Starts over as a run that ends before the program does anything.
 (def (starts-over sp) (do (store8 sp 16 (+ "aot-kept\0" 8)) (sys 59 (+ "/proc/self/exe\0" 8) (+ sp 8) (+ sp 16 (* 8 (load8 sp 0)))) (wrong "cannot start over\n")))
+;; What no proof holds for, or what is too large for one code, is kept as well: by an example of each value its code gets better than without any, and only where it is hot.
+(def (kept-instead) (if (and CAN-KEEP JS (not (load8 IR-MODE 0))) (starts-over (load8 STACK-TOP 0))))
 (def (kept-on sp) (do (store8 (fn 0) 16 0) (store8 HEAP 32 (vals)) (all-parted 1) (lua-main sp 0 run-app)))
 (apart (build-app entry)
   (if (and CAN-KEEP (reads-code?)) (starts-over (load8 STACK-TOP 0)))
@@ -697,7 +699,7 @@
   (store8 TWICE-THE-ROWS 0 (* 2 (load8 ROWS-AT 0)))
   (each-object own-function)
   (let (gap (load8 LIBRARY 0)
-        start (do (open-all-rows) (forms-open) (in-a-process) (parts-made) (program-seen) (if JS (patterns-parted)) (each-object says-bare) (if (not (load8 GIVEN-UP 0)) (do (store8 ROOTS R-LOADED 0) (each-object asked-only))) (let (at (state)) (do (metatables-now) (if (and JS (load8 GIVEN-UP 0)) (aot-sited)) at))))
+        start (do (open-all-rows) (forms-open) (in-a-process) (parts-made) (program-seen) (if (load8 GIVEN-UP 0) (kept-instead)) (if JS (patterns-parted)) (each-object says-bare) (if (not (load8 GIVEN-UP 0)) (do (store8 ROOTS R-LOADED 0) (each-object asked-only))) (let (at (state)) (do (metatables-now) (if (and JS (load8 GIVEN-UP 0)) (aot-sited)) at))))
     ;; Name the scanner in the ordinary reach trace. Its code already has a price there.
     (if (load8 COST-FD 0) (record-cost 7 updated (load8 NEEDED-BLOCKS 0) (load8 COMPACT-COUNT 0) (load8 METHOD-NAMES 0)))
     (aot-const-args)

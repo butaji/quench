@@ -91,6 +91,9 @@
       (store4 p 0 (| op (if (= n 0) 0x400 0xc00) (<< imm 12) (<< base 5) r5))
       (if (u< (+ n 256) 512) (ins (| op (<< (& n 511) 12)) r5 base 0)
         (and (u< (>> n size) 4096) (= (<< (>> n size) size) n)) (ins (| op 0x1000000 (<< (>> n size) 10)) r5 base 0)
+        (and (> n 0) (lea-fits n) (= (<< (>> (& n 4095) size) size) (& n 4095)))
+          (do (ins (| op 0x1000000 (<< (>> (& n 4095) size) 10)) r5 16 0)
+              (ins (| 0x91400000 (<< (>> n 12) 10)) 16 base 0))
         (do (ins (| op 0x1000000) r5 16 0) (lea 16 base n))))))
 ;; Two reloads of adjacent words from the same stack become one LDP when their registers differ.
 (closed (pair-copy to1 from1 to2 from2)
