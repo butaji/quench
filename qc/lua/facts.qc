@@ -868,12 +868,27 @@
 ;; Each object is asked once.
 (room QUESTION 16)   ; current question, last one that followed all escaped tables
 (def (next-question) (store8 QUESTION 0 (+ (load8 QUESTION 0) 1)))
+;; Some of what is asked leads to hundreds of objects, and every row of every function that asks would say the same of them. So the first function
+;; that asks does, once in each walk: what it reads there wakes it again. Nothing is said any more once all is proved.
+(def ASKED-BY -41) (def HANDED-BY -42) (def SHOWN-BY -43)
+(room WALK-NUMBER 8)
+(rare (first-to-ask? m what)
+  (and (load8 PROVING 0)
+    (let (q (fact-place m what) n (- 0 (load8 WALKED 0)) w (load8 WALK-NUMBER 0))
+      (if (= n 0) (not (some? q))
+        (do (if (not (some? q)) (join! q n n NIL))
+            (and (= (load8 q 16) n) (!= (load8 q 24) w) (do (learn! (+ q 24) w) 1)))))))
 ;; GOT-AWAY is never a member, so its link is free for this traversal.
 (def (first-asked? s)
   (let (p (fact-place s GOT-AWAY) q (load8 QUESTION 0))
     (and (!= (load8 p 48) q) (do (store8 p 48 q) 1))))
 (def (join-under! p s k) (do (next-question) (join-asked p s k)))
+;; Objects that were asked for a name in this search. That is what a proof costs where a row can have hundreds of them. Programs of thousands of
+;; lines that are proven need up to three million; a search is as long as others with what stands here.
+(room OBJECTS-ASKED 8)
+(def MOST-ASKED (<< 1 25))
 (closed (join-asked p s k)
+  (store8 OBJECTS-ASKED 0 (+ (load8 OBJECTS-ASKED 0) (many-in s)))
   (rec go (i 0)
     (if (< i (many-in s))
       (let (m (being-at s i))
@@ -982,7 +997,10 @@
 (def (numbered-member p q) (if (or (<= (load8 q 8) ANY-KEY) (ends-numbered? (load8 q 8))) (join-fact! p q)))
 (rare (any-under s) (do (join-any! (fact-place s ANY-KEY)) (join-any! (fact-place s ANY-NAME))))
 ;; What a key is, as far as x says
-(def (name-or-element v) (let (k (if JS (key-of (val v)) (val v))) (if (str? k) (int k) (and JS (boxed? k)) ANY-KEY ELEMENT)))
+;; Of an object its own code says in the run what text it is as a key.
+(def (name-or-element v)
+  (if (and JS (or (table? (val v)) (function-object? (val v)))) ANY-KEY
+    (let (k (if JS (key-of (val v)) (val v))) (if (str? k) (int k) (and JS (boxed? k)) ANY-KEY ELEMENT))))
 (closed (key-in x)
   (if (formed x) ELEMENT
     (known x) (name-or-element (lo x))
@@ -1287,7 +1305,7 @@
 (closed (facts-forgotten)
   (store8 MORE-KNOWN 0 0)
   (store8 READERS 0 0) (clear-wide KNOWN (* 56 (load8 KNOWN-COUNT 0))) (clear-wide WHERE-KNOWN (* 4 FACT-COUNT))
-  (store8 METHOD-NAMES 0 0) (store8 KNOWN-COUNT 0 0) (store8 ASKERS-TOP 0 0) (store8 LOST-COUNT 0 0) (store8 SAID-AT 0 0))
+  (store8 METHOD-NAMES 0 0) (store8 KNOWN-COUNT 0 0) (store8 ASKERS-TOP 0 0) (store8 LOST-COUNT 0 0) (store8 LOST-ASKED 8 0) (store8 SAID-AT 0 0))
 
 ;; WITNESS: the program is about to do row PC, which calls g.
 ;; A writer contributes a fact. Only its readers subscribe to changes.
@@ -1376,7 +1394,8 @@
 ;; A number or text is wanted where an object stands: that calls what it has under `valueOf` or `toString`.
 ;; The library calls it, so it may get anything.
 (def ASKS-TEXT -27) (def ASKS-VALUE -28) (def ASKS-ITEMS -29)
-(def (one-text-asked m x)
+(rare (one-text-asked m x) (if (first-to-ask? m ASKED-BY) (its-text-asked m)))
+(def (its-text-asked m)
   (if (if JS (and (answers-itself? m) (name-said-by? "toPrimitive")) 0) (answer-away m (int (name-of "\stoPrimitive"))))
   (if (and JS (table-being m)) (do (answer-called m (int (name-of "toString")) ASKS-TEXT) (answer-called m (int (name-of "valueOf")) ASKS-VALUE))
       (and JS (may-be-table m)) (do (answer-away m (int (name-of "toString"))) (answer-away m (int (name-of "valueOf"))))
@@ -1706,11 +1725,21 @@
 (def (handed-on s) (each-of s one-handed 0))
 ;; A list that isn't known may be any that got away, or hold what was put there through such a one.
 (def (all-in m f) (if (first-asked? m) (each-member m f 0)))
-(rare (every-lost f) (do (all-in UNSEEN f) (rec go (i 0) (if (< i (load8 LOST-COUNT 0)) (do (all-in (load8 (+ LOST (<< i 3)) 0) f) (go (+ i 1)))))))
+;; What is found in one may lead here again: then it goes on with the next.
+(room LOST-ASKED 16)   ; for which question, how many
+(def (lost-asked) (if (= (load8 LOST-ASKED 0) (load8 QUESTION 0)) (load8 LOST-ASKED 8) 0))
+(rare (every-lost f)
+  (let (q (load8 QUESTION 0))
+    (do (fact-of-both 0 EVERY) (all-in UNSEEN f)
+      (rec go (i (lost-asked))
+        (if (< i (load8 LOST-COUNT 0))
+          (do (if (= q (load8 QUESTION 0)) (do (store8 LOST-ASKED 0 q) (store8 LOST-ASKED 8 (+ i 1))))
+              (all-in (load8 (+ LOST (<< i 3)) 0) f)
+              (go (if (= q (load8 QUESTION 0)) (max (+ i 1) (lost-asked)) (+ i 1)))))))))
 (closed (one-handed m x)
   (do (one-away m 0)
-      (if (may-be-table m) (every-lost hand-member))
-      (if (and (one-of m) (or (table-being m) (list-being m)) (first-asked? m))
+      (if (and (may-be-table m) (first-to-ask? UNSEEN HANDED-BY)) (every-lost hand-member))
+      (if (and (one-of m) (or (table-being m) (list-being m)) (first-to-ask? m HANDED-BY))
         (do (let (p (fact-of-both m META)) (if (some? p) (handed-on (being-in p))))
             (each-member m hand-member 0)))))
 (def (hand-member x q) (handed-on (being-in q)))
@@ -1720,10 +1749,12 @@
 (def (lib-gets-away t i n self) (rec go (k 1) (if (<= k (if (< n 0) 1 n)) (do (away (lib-gets t i k self)) (go (+ k 1))))))
 ;; That a method stays in the program is asked for here: the library calls it by its name.
 (rare (all-names-asked (t val)) (let (l (layout-of t) m (table-id t)) (rec go (i 0) (if (< i (keys-count l)) (do (fact-of-both m (int (named (at (keys-of l) i)))) (go (+ i 1)))))))
+;; So is what stands behind it, up to what all objects have.
+(def (names-behind-asked (t val)) (rec go (b t) (if (and (!= b 0) (!= b (loadv ROOTS R-OBJECT-PROTO))) (do (all-names-asked b) (go (meta-of b))))))
 (def (later-made-by what)
   (rec go (k 0)
     (if (< k 4)
-      (do (if (& what (<< 1 k)) (let (root (case k 0 R-GENERATOR-PROTO 1 R-ITEMS-PROTO 2 R-PROMISE-PROTO R-LATER-PROTO)) (do (asks-behind root) (all-names-asked (loadv ROOTS root))))) (go (+ k 1)))
+      (do (if (& what (<< 1 k)) (let (root (case k 0 R-GENERATOR-PROTO 1 R-ITEMS-PROTO 2 R-PROMISE-PROTO R-LATER-PROTO)) (do (asks-behind root) (names-behind-asked (loadv ROOTS root))))) (go (+ k 1)))
       ;; the library calls them although no row does
       (do (join-any! (gets 0 0)) (asks-behind R-OBJECT-PROTO) (asks-behind R-TYPE-ERROR-PROTO) (asks-behind R-ERROR-PROTO) (asks-behind R-ARRAY-PROTO)))))
 (def (js-ignores-self? f)
@@ -1772,7 +1803,7 @@
 (rare (shown-through s) (if (load8 PROVING 0) (do (next-question) (through-each s))))
 (def (through-each s) (each-of s one-through 0))
 (closed (one-through m x)
-  (if (may-be-table m) (every-lost through-member)
+  (if (may-be-table m) (if (first-to-ask? UNSEEN SHOWN-BY) (every-lost through-member))
     (and (or (table-being m) (list-being m)) (first-asked? m)) (do (if JS (asked-afar m 0) (one-told-apart m 0)) (one-at-large m 0) (each-member m through-member 0))))
 (def (through-member x q) (through-each (being-in q)))
 (def (text-member x q) (if (case (load8 q 8) (ELEMENT ANY-KEY) 1 0) (plain-asked (being-in q))))   ; the text of a list shows no fields
@@ -2171,7 +2202,7 @@
 (def (charge-search n visits)
   (let (spent (+ (load8 SEARCH-WORK 0) visits))
     (if (> spent SEARCH-BUDGET) (over-budget "fact function, visits, limit\n" n spent SEARCH-BUDGET))
-    (nearly-all? spent SEARCH-BUDGET)
+    (nearly-all? spent SEARCH-BUDGET) (nearly-all? (load8 OBJECTS-ASKED 0) MOST-ASKED)
     (store8 SEARCH-WORK 0 spent)))
 ;; Nobody gets what a JavaScript program as a whole gives.
 (def (main-number) (number-of (loadv ROOTS R-MAIN)))
@@ -2241,7 +2272,7 @@
                       (let (s (being-in p)) (rec each (k 0 new new) (if (< k (many-in s)) (each (+ k 1) (| (new-methods? (being-at s k)) new)) new))) new))))))
 (closed (searched (g val))
   (do
-    (store8 PROVING 0 1)
+    (store8 PROVING 0 1) (store8 OBJECTS-ASKED 0 0)
     (set-known)
     (object-seen g) (object-seen (loadv ROOTS R-STRINGS)) (if JS (do (object-seen (loadv ROOTS R-NUMBERS)) (object-seen (loadv ROOTS R-BOOLS)) (object-seen (loadv ROOTS R-BIGS)) (object-seen (loadv ROOTS R-GIVEN-PROTO)))) (object-seen (loadv ROOTS R-MAIN)) (away (being-of (loadv ROOTS R-MAIN)))
     (let (args (table-id (loadv ROOTS R-ARG)))
@@ -2253,7 +2284,7 @@
         (rec go (n (load8 FIRST-LUA 0) any 0)
           (if (or (>= n (made)) (load8 GIVEN-UP 0)) any
             (not (>>> (load8 (walk-word n) 0) (& n 63))) (go (+ (& n -64) 64) any)
-            (and (pending? n) (reached? n)) (do (begin-walk n) (store8 WALKED 0 n) (walked n) (spread) (store8 WALKED 0 0) (go (+ n 1) 1))
+            (and (pending? n) (reached? n)) (do (begin-walk n) (store8 WALKED 0 n) (store8 WALK-NUMBER 0 (+ (load8 WALK-NUMBER 0) 1)) (walked n) (spread) (store8 WALKED 0 0) (go (+ n 1) 1))
             (go (+ n 1) any)))
           (round)
         (and (not JS) (more-methods?)) (round)
@@ -2493,7 +2524,7 @@
         ;; Versions can bring together what one function for all kept apart. If that gives up where the search before did not, all goes back.
         (if (and held (load8 GIVEN-UP 0)) (do (each-row unsent 0) (store8 SET-COUNT 0 0) (facts-forgotten) (store8 GIVEN-UP 0 0) (searched g))
           ;; What gave up may have mixed up what versions tell apart. Which calls go to them is only a choice, so half a search may say it, and nothing else.
-          (and (not (telling?))
+          (and (not (telling?)) (< (load8 OBJECTS-ASKED 0) (>> MOST-ASKED 2))
                  (another-search? k before spent (- now previous) (if (and k (> now initial)) (- now (load8 FIRST-LUA 0)) 0))
                  (if (load8 GIVEN-UP 0) (versions-made) (| (born-set) (more-set) (versions-made) (load8 MORE-KNOWN 0))))
           (let (held (not (load8 GIVEN-UP 0))) (do (facts-forgotten) (store8 GIVEN-UP 0 0) (again (+ k 1) spent now held))))))
