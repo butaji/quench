@@ -409,7 +409,8 @@
 (quiet (js-mod-int-other (a val) (b val)) val (if JS (int-word (trunc (rest-of (as-float a) (as-float b)))) (val 0)))
 ;; A sum that only operations on bits hear needs no more than its lowest 32 bits, however long it gets.
 (def (js-bit-sum (a val) (b val)) val
-  (int-word (js-i32 (if (ints? a b) (+ (int-of a) (int-of b)) (js-bits-in (lua-add a b))))))
+  (int-word (js-i32 (if (ints? a b) (+ (int-of a) (int-of b)) (and (number? a) (number? b)) (js-bits-in (num-val (f+ (as-float a) (as-float b)))) (js-bit-sum-other a b)))))
+(rare (js-bit-sum-other (a val) (b val)) (if JS (js-bits-in (lua-add a b)) 0))
 ;; Of three of up to 48 bits the whole sum is exact too, so the one in the middle needs no look.
 (def (js-bit-sum-3 (a val) (b val) (c val)) val
   (if (and (ints? a b) (int? c)) (int-word (js-i32 (+ (int-of a) (int-of b) (int-of c)))) (js-bit-sum (lua-add a b) c)))
@@ -505,7 +506,10 @@
 (def (js-plain (x val)) val (if (js-object? x) (js-asked x 0) x))
 ;; Where a number or a text will do.
 (def (js-plain-any (x val)) val (if (js-object? x) (js-asked x 2) x))
-(def (js-number (x val)) val (js-number-plain (js-plain x)))
+;; A number is one. All else is seldom asked for the number that it stands for.
+(def (js-number (x val)) val (if (int? x) x (float? x) (num-val (num-of x)) (js-number-other x)))
+(rare (js-number-other (x val)) val
+  (if JS (let (v (js-plain x)) (if (and (str? v) (js-symbol-text? v)) (js-type-fails "Cannot convert a Symbol value to a number") (js-number-plain v))) x))
 (rare (js-number-else (x val)) val
   (if (= x TRUE) (int-word 1) (or (= x FALSE) (= x JS-NULL) (and (str? x) (all-white? (flat x)))) (int-word 0)
     (and (str? x) (wide-text? x)) (let (t (trimmed (flat x) 3)) (if (wide? t) (num-val (num F-NAN)) (js-number-plain t)))
@@ -551,7 +555,8 @@
 ;; A class takes nothing but the object that `new` or `super` has for it. The arguments have run by then, the initializers have not.
 (def (js-constructor (f val) (this val)) val
   (if (and (function-object? f) (not (js-nonconstructor? f))) (do (if (& (load8 f 8) JS-CLASS) (store8 ROOTS R-FRESH-THIS this)) f)
-    (thrown (js-error-object (loadv ROOTS R-TYPE-ERROR-PROTO) (str-text "not a constructor")))))
+    (js-no-constructor f)))
+(rare (js-no-constructor (f val)) val (if JS (thrown (js-error-object (loadv ROOTS R-TYPE-ERROR-PROTO) (str-text "not a constructor"))) f))
 (def (js-kind (f val)) (& (>> (load8 f 8) JS-KIND) 3))
 (def (js-home (f val)) val (if (loadv f 16) (loadv f 16) (js-home-made f)))
 (rare (js-home-made (f val)) val
@@ -572,8 +577,8 @@
 (def (js-plain-linked (t val)) val (do (store8 t 24 (loadv ROOTS R-OBJECT-PROTO)) (store1 t 1 0) (class-put t NO-CLASS) t))
 (rare (js-other-prototype (p val)) val (if (function-object? p) (js-home p) (= p (js-end-mark)) (loadv ROOTS R-GIVEN-PROTO) (loadv ROOTS R-OBJECT-PROTO)))
 (def (js-linked-to (t val) (p val)) val
-  (let (p (if (table? p) p (js-other-prototype p)) c (if (= (facts-say F-TURN t p) -1) (load2 (layout-of p) 80) 0))
-    (if (and c (!= c NO-CLASS)) (do (store8 t 24 p) (store1 t 1 0) (class-put t c) (js-like-others t p c))
+  (let (p (if (table? p) p (js-other-prototype p)) c (if (or (= (facts-say F-TURN t p) -1) (= (facts-say F-CLASSED (val 0) (val 0)) 1)) (load2 (layout-of p) 80) 0))
+    (if (and c (!= c NO-CLASS)) (do (store8 t 24 p) (store1 t 1 0) (class-put t c) (if (= (facts-say F-TURN t p) -1) (js-like-others t p c) t))
       (do (meta-set t p) (if (and (= (facts-say F-TURN t p) -1) (u< (- (class-in t) 1) (- NO-CLASS 1))) (js-like-others t p (class-in t)) t)))))
 ;; All objects of one class begin alike, wherever they are made: a place takes the layout that the class has settled on (rt/class.qc).
 (def (js-like-others (t val) (p val) c) val

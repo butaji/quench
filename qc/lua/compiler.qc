@@ -316,7 +316,7 @@
       (if (= (lo base) 3) (const (and (not JS) (known v) (= (lo v) lib-find)) INT)
         (= (lo base) 7) (const (>= (>> (being v) 8) (load8 FIRST-LUA 0)) INT)
         (> (lo base) 7) (const (is-library? (being v) (lo base)) INT)
-        (case (lo base) (0 1 4 5) (let (at (load8 (equal-place CALLEE-OF v (lo base)) 0)) (if at (const (lo (- at 1)) INT) -1)) -1))
+        (case (lo base) (0 1 4 5) (let (at (load8 (equal-place CALLEE-OF v (lo base)) 0)) (if at (const (lo (- at 1)) INT) (= (lo base) 0) (shown-callee v) -1)) -1))
     (= what F-GIVES)
       (let (set (if (and (known base) (not (known v)) (>= (lo base) (load8 FIRST-LUA 0))) (gives-in (fn (lo base)) NONE 0 (fn-count (fn (lo base))) 0 1) LISTS-TOO))
         (if (>= set LISTS-TOO) v
@@ -385,6 +385,11 @@
 (def (note-callee v k id)
   (do (program-sited id)
       (note! (equal-place CALLEE-OF v k) (+ 1 (ranged! (made! (register INT) CALLEE-OF v k) id id)))))
+;; Nothing is known of what is called but its example: that it is this function is asked once, and then its rows may be opened. What a name of an object
+;; gives is known to its site, which has said already whether functions take turns there.
+(def (shown-callee v)
+  (let (e (if (and (load8 EXAMPLES 0) (= (made-op v) 39) (= (made-b v) 8)) (example v) NO-EXAMPLE) id (if (and (!= e NO-EXAMPLE) (call (load8 EXAMPLES 0) e) (= (raw-kind (val e)) K-FN)) (number-of (val e)) 0))
+    (if (and (>= id (load8 FIRST-LUA 0)) (<= (fn-count (fn id)) 40)) (do (note-callee v 0 id) (const id INT)) -1)))
 (def (callee-seen? v id i)
   (if (= i 0) 0
     (let (k (- i 1) at (load8 (equal-place CALLEE-OF v (if (< k 2) k (+ k 2))) 0))

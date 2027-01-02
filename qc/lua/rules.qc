@@ -505,6 +505,9 @@
     (odd-num b) a
     (let (x (magnitude a) y (magnitude b))
       (if (f< x y) a
+        (and (f< x (num 0x4330000000000000)) (f= x (floor x)) (f= y (floor y)))
+          (let (r (f- x (f* y (floor (f/ x y)))) r (if (f< r 0.0) (f+ r y) r))
+            (if (< (int a) 0) (fneg r) r))
         (and (= (& (int b) 0xfffffffffffff) 0) (> (int y) 0x000fffffffffffff))
           (let (q (f/ x y)
                 r (if (f<= (num 0x4330000000000000) q) 0.0 (f- x (f* y (floor q)))))

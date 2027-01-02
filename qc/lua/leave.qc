@@ -72,7 +72,7 @@
 (def FIRST-NIL 1)
 (def (left-for f r g) (let (site (if (= g nameless) (site-before f r) 0)) (if (and site (not (& (load1 site 20) NIL-MET))) FIRST-NIL (max g 0))))
 ;; 2: also what isn't called but opened everywhere else, since there more is known behind it: the usual ways of an operation stand before it.
-(def (leaves? g) (case g beyond-loop 1 (arith arith-meta index-missed less for-first-other) 2 (int-val index-behind index-learnt index-third index-fourth index-fifth nameless set-learnt enters-other index-behind-meta set-further set-other len-other index-other beside list-ends no-index boxed-int arith-fails meta-call-2 text-number no-function set-field index-non-int fills-far set-beyond list-beyond last-whole tables-equal less-fails beyond-index js-add-str js-times-float js-mod-plain js-mod-other js-float view-missed view-set-missed) 1 0))
+(def (leaves? g) (case g beyond-loop 1 (arith arith-meta index-missed less for-first-other) 2 (int-val index-behind index-learnt index-third index-fourth index-fifth nameless set-learnt enters-other index-behind-meta set-further set-other len-other index-other beside list-ends no-index boxed-int arith-fails meta-call-2 text-number no-function set-field index-non-int fills-far set-beyond list-beyond last-whole tables-equal less-fails beyond-index js-add-str js-times-float js-mod-plain js-mod-other js-float js-number-other js-bit-sum-other view-missed view-set-missed) 1 0))
 (def (row-act t) (if (or (not t) (u< (- (act-fn t) (fn (+ ROW-READERS 0))) (* (+ ROW-KINDS 1) FN))) t (row-act (load8 t 24))))
 (def (run-act t) (if (or (not t) (= (act-fn t) (fn execute))) t (run-act (load8 t 24))))
 (def (act-behind t) (let (e (run-act t)) (if e (row-act (load8 e 24)) 0)))
