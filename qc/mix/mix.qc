@@ -279,7 +279,7 @@
                 (make 35 (make 24 (make 29 a (int-const by)) a) (int-const (- n 1)))))))
     (if (< (lo a) 0) (make 25 q (make 35 a (int-const 63))) (do (narrow q 0 (/ (hi a) v)) q))))
 ;; What no identity says: the machine's prices, and floats that hold whole numbers.
-(given NAN-BITS 8)       ; 1 for a language that sees them: there a sum with nothing isn't what went in, as the machine makes a signalling NaN a quiet one
+(given PLAIN-WORDS 8)    ; 1 for a language whose words are numbers and nothing else: no guess is made of what they hold, and it sees the bits of a NaN, so a sum with nothing isn't what went in, as the machine makes a signalling NaN a quiet one
 (closed (dearer op a b)
   (let (v (if (one op) 0 (lo b)) whole (and (= (made-op a) 48) (exact-float a)) other (if (known b) (if (exact-float-const? b) (int-const (float-const-int b)) NONE) (and (= (made-op b) 48) (exact-float b)) (made-a b) NONE))
     (case op
@@ -290,9 +290,9 @@
            ;; A sum above a negative word is so only until it is none itself: one end is asked for, where the other one is known.
            (and (known a) (= (made-op b) 24) (< (lo a) (lo b)) (< (lo a) 0) (>= (hi b) 0) (known (made-b b)) (sums-fit (made-a b) (made-b b)))
              (+ (make 37 (made-a b) (int-const (- 0 (lo (made-b b))))) 1) 0)
-      40 (if (or (and (is b LOWEST) (not (load8 NAN-BITS 0))) (and (is b 0) (= (made-op a) 48))) (+ a 1) 0)
-      41 (if (and (is b 0) (not (load8 NAN-BITS 0))) (+ a 1) 0)
-      42 (if (and (is b 0x3ff0000000000000) (not (load8 NAN-BITS 0))) (+ a 1)
+      40 (if (or (and (is b LOWEST) (not (load8 PLAIN-WORDS 0))) (and (is b 0) (= (made-op a) 48))) (+ a 1) 0)
+      41 (if (and (is b 0) (not (load8 PLAIN-WORDS 0))) (+ a 1) 0)
+      42 (if (and (is b 0x3ff0000000000000) (not (load8 PLAIN-WORDS 0))) (+ a 1)
            (is b 0x4000000000000000) (+ (make 40 a a) 1)
            (and (is b 0x3fe0000000000000) (= (made-op a) 48) (exact-float a) (& (known-zeros (made-a a)) 1))
              (+ (make 48 (make 34 (made-a a) (int-const 1)) 0) 1) 0)  ; twice as much is a sum, which is ready sooner
@@ -1711,7 +1711,7 @@
     (kept-what a) NO-OBJECT PLAIN-VALUE))
 (def (objects-both a b) (if (load8 EITHER 0) (call (load8 EITHER 0) a b) (< b 0) 0 (= (& a 255) (& b 255)) (& a 255) 0))
 (def (seen-what x)
-  (if (formed x) (if (from-whole? (made-a x) 4) SOME-FORM (of-form (made-b x)))
+  (if (load8 PLAIN-WORDS 0) 0 (formed x) (if (from-whole? (made-a x) 4) SOME-FORM (of-form (made-b x)))
     (known x)
       (if (or (= (lo x) 0) (= (lo x) BELOW-TAG)) NIL
         (and (> (lo x) 0) (<= (lo x) LAST-OBJECT))
@@ -2410,11 +2410,11 @@
       ;; A movable value can survive a round at a different address.
       ;; Recreate its plain address on demand instead of retrying the
       ;; entire loop when a call invalidates that conversion.
-      (rec go (i (first-entry))
+      (rec go (i (first-entry) lost (and (load8 PLAIN-WORDS 0) (>= place 0) (not (from-qx? (act-fn t))) (writes-memory? (act-fn t) from to)))
         (if (< i (load8 ENTRY-COUNT 0))
           (let (e (entry i))
-            (if (not (load8 e 0)) (store1 (+ l 72 (& i 127)) 0 1))
-            (go (+ i 1)))))
+            (if (or lost (not (load8 e 0))) (store1 (+ l 72 (& i 127)) 0 1))
+            (go (+ i 1) lost))))
       (if (load8 t 40) (slots-in-rounds t l))
       (let (round-space (load8 SPACE-AT 0))
       ;; The first general round prices a guarded copy. Once it is too
@@ -2457,6 +2457,11 @@
             (do (store8 SKIPPED 0 (| (load8 SKIPPED 0) was))
                 (place! (row (load8 l 16)) (put 4 0 0 0))
                 (if (not g) (go-on k t (+ to 1) until end))))))))))
+;; Where words are only numbers, any write may be to any word that is known: the rounds begin without them, and no walk has to find that out.
+(def (writes-memory? f i to)
+  (and (< i to)
+       (or (let (r (row-at (fn-rows f) i) op (row-op r) g (callee r)) (if g (not (changes-nothing? g)) (or (stores op) (case op (10 12 14 15) 1 0))))
+           (writes-memory? f (+ i 1) to))))
 (def (repeats f place to) (rec go (i place) (and (< i to) (or (let (r (row-at (fn-rows f) i)) (and (= (row-op r) 6) (= (row-place r) place))) (go (+ i 1))))))
 ;; Once an entry goes round, its original value is no longer needed. Mark it with -1.
 (def (brings-along l i)

@@ -472,7 +472,9 @@
               (= p end) end
               (let (b (load1 p 0)) (if (or (= b c1) (= b c2)) p (go1 (+ p 1)))))))))))
 (def (re-first-two s from sl c1 c2) (- (scan-two-bytes-long (+ s from) (+ s sl) c1 c2) s))
-(def (re-first s from sl c) (if (>= (- sl from) 16) (- (scan-byte-long (+ s from) (+ s sl) c) s) (byte-at-or-end s from sl c)))
+(def (re-first s from sl c)
+  (if (>= (- sl from) 16) (- (scan-byte-long (+ s from) (+ s sl) c) s)
+    (rec go (p from) (if (or (>= p sl) (= (load1 s p) c)) p (go (+ p 1))))))
 (def (re-run atom s sp end)   ; how far the atom goes on
   (if (= (load1 atom 0) R-CHAR) (let (c (re-number atom)) (rec go (p sp) (if (and (< p end) (= (load1 s p) c)) (go (+ p 1)) p)))
     (let (shape (re-number atom) a (& (>> shape 8) 255) b (>> shape 16))
@@ -607,22 +609,24 @@
               (or (= (load1 code 0) R-BEGIN) (& (load4 head 8) RE-STICKY)) -1
               (go (+ sp 1)))))))))
 (closed (scan-byte-ci-long p end low)
-  (let (d (* low SWAR-ONES))
-    (rec go4 (p p)
-      (if (<= (+ p 32) end)
-        (let (z0 (zero-bytes (^ (| (load8 p 0) 0x2020202020202020) d))
-              z1 (zero-bytes (^ (| (load8 p 8) 0x2020202020202020) d))
-              z2 (zero-bytes (^ (| (load8 p 16) 0x2020202020202020) d))
-              z3 (zero-bytes (^ (| (load8 p 24) 0x2020202020202020) d)))
-          (if (not (& (| (| z0 z1) (| z2 z3)) SWAR-HIGH)) (go4 (+ p 32))
-            (swar-hit4 p z0 z1 z2 z3)))
-        (rec go1 (p p)
-          (if (<= (+ p 8) end)
-            (let (hits (& (zero-bytes (^ (| (load8 p 0) 0x2020202020202020) d)) SWAR-HIGH))
-              (if (not hits) (go1 (+ p 8)) (+ p (>> (ctz hits) 3))))
-            (= p end) end
-            (= (| (load1 p 0) 32) low) p
-            (go1 (+ p 1))))))))
+  (if SCAN-WIDE
+    (rec go (p p) (if (< p end) (if (= (| (load1 p 0) 32) low) p (go (+ p 1))) p))
+    (let (d (* low SWAR-ONES))
+      (rec go4 (p p)
+        (if (<= (+ p 32) end)
+          (let (z0 (zero-bytes (^ (| (load8 p 0) 0x2020202020202020) d))
+                z1 (zero-bytes (^ (| (load8 p 8) 0x2020202020202020) d))
+                z2 (zero-bytes (^ (| (load8 p 16) 0x2020202020202020) d))
+                z3 (zero-bytes (^ (| (load8 p 24) 0x2020202020202020) d)))
+            (if (not (& (| (| z0 z1) (| z2 z3)) SWAR-HIGH)) (go4 (+ p 32))
+              (swar-hit4 p z0 z1 z2 z3)))
+          (rec go1 (p p)
+            (if (<= (+ p 8) end)
+              (let (hits (& (zero-bytes (^ (| (load8 p 0) 0x2020202020202020) d)) SWAR-HIGH))
+                (if (not hits) (go1 (+ p 8)) (+ p (>> (ctz hits) 3))))
+              (= p end) end
+              (= (| (load1 p 0) 32) low) p
+              (go1 (+ p 1)))))))))
 (def (re-first-ci s from sl low)
   (if (>= (- sl from) 16) (- (scan-byte-ci-long (+ s from) (+ s sl) low) s)
     (rec go (p from) (if (or (>= p sl) (= (| (load1 s p) 32) low)) p (go (+ p 1))))))
