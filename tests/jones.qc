@@ -27,7 +27,8 @@
     9 (if (u< x -1) (+ x 3) (+ x 9))
     10 (+ x (- (+ x 8) (+ x 5)))
     x))
-(rare (cold-call x) (+ x 3))
+(room COLD-CALLS 8)
+(rare (cold-call x) (do (store8 COLD-CALLS 0 x) (+ x 3)))      ; mix opens a cold one that only works with numbers, this one not
 (rare (cold-value x) (+ x 4))
 (def (dispatch k x) (+ k x (block-on B-COMPACT)))
 (family DISPATCH dispatch 2)
