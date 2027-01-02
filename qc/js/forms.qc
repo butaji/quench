@@ -131,6 +131,7 @@
 (def (plain-field?) (and (case (g TOK) ('<name>' '<string>') 1 0) (comes-next? ':') (not (digit-text? (token))) (not (name-is? (token) "__proto__"))))
 ;; `async`, `get`, `set` and `*` in front of a name.
 (def (letter-ahead) (let (p (g POS) line (g LINE) c (blank)) (do (s POS p) (s LINE line) c)))
+(def (import-seen) (js-variable (name-of "import")))
 (def (name-ends?) (case (letter-ahead) ('(' ',' '}' ':' '=' ';') 1 0))
 (closed (prefix-passed)
   (rec go (how 0)

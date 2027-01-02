@@ -88,6 +88,7 @@
       ((sees "{") (js:object) (js:suffixes -1))
       ((sees "`") (js:text) (js:suffixes -1))
       ("class" (js:class) (js:suffixes -1))
+      ("import" (import-seen) (js:suffixes -1))   ; a global function, or a name of the module
       ((sees "/" "/=") (js-regex-literal mark) (js:suffixes -1))
       ((unexpected))))
 (rule (js:function-value how)
@@ -323,7 +324,7 @@
 (rule (js:end) (or (";") ((sees "}" "<eof>")) ((when (begins-line?))) ((unexpected))))
 (rule (js:expressions)
   (or ((sees "++" "--") (js:step-first) (maybe (when (more-parts?)) (js:rest 0 0 0 0) (one-value)))
-      ((sees "delete" "void" "typeof" "!" "-" "+" "~" "<number>" "<string>" "[" "/" "/=" "`" "class" "function" "true" "false" "null") (js:comma) (one-value))
+      ((sees "delete" "void" "typeof" "!" "-" "+" "~" "<number>" "<string>" "[" "/" "/=" "`" "class" "import" "function" "true" "false" "null") (js:comma) (one-value))
       ((when (value-begins?)) (js:comma) (one-value))
       ((js:plain-statement)))
   (maybe "," (registers-back) (js:expressions)))
