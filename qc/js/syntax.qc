@@ -207,9 +207,11 @@
       (js-cuts kind a b new)
       (assign-to kind a b new)
       (seen X-VALUE (if post old (= kind X-VALUE) a new) 0))))
+;; Where the token behind a piece of a template begins: does it begin a value or follow the whole?
+(room BEHIND-PIECE 16)
 ;; A '/' begins a pattern where no value stands in front of it.
 (def (pattern? prev)
-  (case (g TOK) ('/' '/=') (not (case prev ('<name>' '<number>' '<string>' ')' ']' '++' '--' 'true' 'false' 'null') 1 0)) 0))
+  (case (g TOK) ('/' '/=') (if (= (- (g START) (load8 BEHIND-PIECE 0)) 0) (load8 BEHIND-PIECE 8) (not (case prev ('<name>' '<number>' '<string>' ')' ']' '++' '--' 'true' 'false' 'null') 1 0))) 0))
 (def (ascii-letter?) (u< (- (| (peek 0) 32) 'a') 26))
 (def (js-pattern-run) (let (end (g END)) (s POS (rec go (p (g POS)) (if (and (< p end) (not (starts (load1 p 0) PATTERN-SIGN)) (not (js-separator? p end))) (go (+ p 1)) p)))))
 (def (js-open-pattern) (syntax "unterminated regular expression"))
@@ -477,8 +479,9 @@
 ;; A function's first cell holds its properties, created only on first use.
 (def (empty-home? (f val)) (and (> (size-of f) 16) (= (load8 f 16) 0)))
 (def (js-nonconstructor? (f val)) (& (load8 f 8) JS-ARROW))
-(def (js-constructor (f val)) val
-  (if (and (function-object? f) (not (js-nonconstructor? f))) f
+;; A class takes nothing but the object that `new` or `super` has for it. The arguments have run by then, the initializers have not.
+(def (js-constructor (f val) (this val)) val
+  (if (and (function-object? f) (not (js-nonconstructor? f))) (do (if (& (load8 f 8) JS-CLASS) (store8 ROOTS R-FRESH-THIS this)) f)
     (thrown (js-error-object (loadv ROOTS R-TYPE-ERROR-PROTO) (str-text "not a constructor")))))
 (def (js-home (f val)) val
   (if (loadv f 16) (loadv f 16)
@@ -526,7 +529,7 @@
     w))
 (def (new-from w) (load8 w 32))
 (closed (new-over w listed)
-  (emit-op js-constructor (arg (load8 w 32)) 0 -1)
+  (emit-op js-constructor (arg (load8 w 32)) (load8 w 8) -1)
   (js-call-over (load8 w 24) (load8 w 32) listed)
   (let (t (load8 w 8) at (load8 w 16) r (single -1) site (reg))
     (emit O-CONST site at (>> at 16)) (emit js-settled t t site)
@@ -645,7 +648,8 @@
 (def (ahead-deep n) (store8 AHEAD-AT 0 (+ (load8 AHEAD-AT 0) n)))
 (def (bit-pushed at b) (store8 AHEAD-AT at (+ (<< (load8 AHEAD-AT at) 1) b)))
 (def (bit-popped at) (let (w (load8 AHEAD-AT at)) (do (store8 AHEAD-AT at (>> w 1)) (& w 1))))
-(def (template-passed) (if (template-run) (do (ahead-deep 1) (bit-pushed 24 1))))
+;; Passes a piece of a template and what stands behind it.
+(def (template-passed) (let (more (template-run)) (do (if more (do (ahead-deep 1) (bit-pushed 24 1))) (next) (store8 BEHIND-PIECE 0 (g START)) (store8 BEHIND-PIECE 8 more))))
 ;; Where each bracket around it began, or 0 if it belongs to the value in front of it. What `=` or `=>` follows is marked by that: a pattern or an arrow
 ;; function begins there. Two places can share a mark, so who finds one looks again.
 (room BRACKETS (<< 1 18)) (room MARKS 4096)
@@ -661,8 +665,8 @@
     ')' (do (ahead-deep -1) (store8 AHEAD-AT 16 (bit-popped 8)) (next) (shut '=>'))
     '[' (do (opens prev) (next)) ']' (do (ahead-deep -1) (next) (shut '='))
     '{' (do (opens prev) (bit-pushed 24 0) (next))
-    '}' (do (ahead-deep -1) (if (bit-popped 24) (template-passed)) (next) (shut '='))
-    '`' (do (template-passed) (next))
+    '}' (do (ahead-deep -1) (if (bit-popped 24) (template-passed) (do (next) (shut '='))))
+    '`' (template-passed)
     (do (if (pattern? prev) (do (s POS (+ (g START) 1)) (js:pattern) (js:flags))) (next))))
 ;; Does the '{' that is here begin the body of a function that was named without the word?
 (def (body-begins? prev) (or (= prev '=>') (and (= prev ')') (not (load8 AHEAD-AT 16)))))

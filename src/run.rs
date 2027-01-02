@@ -133,6 +133,7 @@ impl<'p> Run<'p> {
         let (x, y, f, g) = (a as i64, b as i64, f64::from_bits(a), f64::from_bits(b));
         let at = a.wrapping_add(b);
         unsafe { match op {
+            Op::Single => if b == 0 { (f32::from_bits(a as u32) as f64).to_bits() } else { (f64::from_bits(a) as f32).to_bits() as u64 },
             Op::Load1 => (*(at as *const u8)).into(),
             Op::Load2 => (at as *const u16).read_unaligned().into(),
             Op::Load4 => (at as *const u32).read_unaligned().into(),

@@ -95,6 +95,25 @@ class Trial(unittest.TestCase):
     def attempt(self, seconds=52):
         return fix.attempt(self.args, self.case, 9, 0, time.monotonic() + seconds)
 
+    def test_portable_requires_nine_wins_and_no_regressions(self):
+        self.args.generator = "portable"
+        self.args.lua55, self.args.luajit = "lua55", "luajit"
+        report = json.loads((self.case / "times.json").read_text())
+        report["metrics"] = {k: v for lane in fix.against.LANES
+                             for k, v in fix.against.assess(samples(), 10, lane).items()}
+        fix.save(self.case / "times.json", report)
+        trial = self.attempt()
+        self.assertEqual(trial["status"], "accepted")
+        self.assertEqual(len(trial["metrics"]), 9)
+        trial["metrics"].pop("DEF.memory")
+        self.assertEqual(fix.against.unmet(trial["metrics"], "portable"), ["DEF.memory"])
+        multi = {fix.against.qualify(lane, k): v for lane in fix.against.LANES for k, v in samples().items()}
+        multi["NOJ.candidate"][0]["peak_kib"] = 400
+        for row in multi["DEF.candidate"]:
+            row["peak_kib"] = 400
+        _, reason = fix.gate(multi, 10, ["AOT.throughput"], fix.against.LANES)
+        self.assertEqual(reason, "DEF.memory regression")
+
     def test_second_proposal_uses_distinct_budget_and_preserves_first(self):
         self.data["candidate"] = self.data["aot"]
         first = self.attempt()

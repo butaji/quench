@@ -100,7 +100,7 @@
   (or ((sees "<name>") (or ((if (given-name?)) (js:given "<name>")) ((= name "<name>") (js-variable name)
         (maybe (when (eval-here? name)) (= mark (free)) (= from (eval-begins (before-next))) (js:arguments from) (call-over mark from 0)))))
       ("(" (js:comma) (closes ")" line) (js-brackets))
-      ("super" (or ((sees "(") (= mark (free)) (= from (super-begins)) (js-call-over mark from (js:arguments from)) (super-over)) ((super-seen) (js:member))))
+      ("super" (or ((sees "(") (= mark (free)) (= from (super-begins)) (super-called mark from (js:arguments from)) (super-over)) ((super-seen) (js:member))))
       ((unexpected)))
   (js:suffixes (super-owner first)))
 ;; What a function was given, without making the object `arguments` of it.
