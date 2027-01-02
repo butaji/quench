@@ -1,0 +1,22 @@
+5 11 0 undefined own
+4
+TypeError
+true true
+ReferenceError
+2
+ReferenceError
+ReferenceError
+ReferenceError
+41 undefined
+11 own 11
+ReferenceError 1
+ReferenceError
+TypeError 2 2
+ReferenceError
+string reached
+ReferenceError
+ReferenceError
+ReferenceError
+ReferenceError
+ReferenceError
+ReferenceError

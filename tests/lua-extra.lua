@@ -78,3 +78,14 @@ do
     local hook = d.gethook()
     assert(hook == nil)
 end
+-- A dense fill can reserve the full range. A conditional store leaves holes.
+do
+    local dense, sparse = {}, {}
+    for i = 1, 8193 do
+        dense[i] = i
+        if i % 2 == 1 then sparse[i] = i end
+    end
+    collectgarbage()
+    assert(#dense == 8193 and dense[8192] == 8192)
+    assert(sparse[8193] == 8193 and sparse[8192] == nil)
+end

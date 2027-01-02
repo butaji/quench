@@ -66,6 +66,7 @@
     10 (= x (name-of "implements"))
     0))
 (def (js-strict-binding? (x val)) (or (js-strict-word? x) (= x (name-of "eval")) (= x (name-of "arguments"))))
+(def (js-private-name? (x val)) (= (str-byte x 0) 35))
 (def (js-check-binding)
-  (if (and (comes? '<name>') (or (js-receiver-name? (token)) (and (load8 JS-STRICT 0) (js-strict-binding? (token)))))
+  (if (and (comes? '<name>') (or (js-private-name? (token)) (js-receiver-name? (token)) (and (load8 JS-STRICT 0) (js-strict-binding? (token)))))
     (unexpected)))

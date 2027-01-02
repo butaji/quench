@@ -147,7 +147,7 @@
 (def (postfix?) (and (= (right-power (g TOK)) STEPS-BY) (not (begins-line?))))
 (def (writes?) (or (assigns?) (postfix?)))
 (def (js-whole?) (& (load1 (capture-flag (find (name-of "arguments"))) 0) WHOLE))
-(def (given-name?) (and (g F-MANY) (= (token) (name-of "arguments"))))
+(def (given-name? (name val)) (and (g F-MANY) (= name (name-of "arguments"))))
 (def (given-seen) (seen X-VALUE (g F-MANY) 0))
 (closed (given-field (name val) (k val))
   (let (l (g F-MANY))
@@ -257,7 +257,11 @@
 ;; A global can be present even when its value is undefined. Only names
 ;; without a slot yet need a run-time check. A bare reference under typeof
 ;; asks for its value without raising a ReferenceError.
+(def (js-shorthand (name val))
+  (if (or (not name) (js-receiver-name? name)) (unexpected))
+  (if (given-name? name) (do (given-seen) (given-wholly name)) (js-variable name)))
 (def (js-variable (x val))
+  (if (or (js-private-name? x) (and (load8 JS-STRICT 0) (js-strict-word? x))) (unexpected))
   (let (i (find x))
     (if (< i (g F-LOCALS)) (js-missed x i))
     (if (< i 0) (if (not (or (field-slot (loadv ROOTS R-GLOBALS) x) (field-slot (loadv ROOTS R-BINDINGS) x)))
@@ -518,7 +522,7 @@
 (rare (js-settle (t val) site)
   (let (l (layout-of t) n (keys-count l))
     (if (and (not (own? l)) (>= n (keys-count (loadv site 0))) (<= n MOST-SETTLED))
-      (do (store8 site 0 (settled-as l)) (if (!= (meta-of t) (loadv ROOTS R-OBJECT-PROTO)) (class-settles (class-wanted t) (val (load8 site 0)))))) 0))
+      (do (store8 site 0 (settled-as l)) (if (and (block-on B-CLASSES) (!= (meta-of t) (loadv ROOTS R-OBJECT-PROTO))) (class-settles (class-wanted t) (val (load8 site 0)))))) 0))
 (def (js-result (v val) (t val)) val (if (or (table? v) (is-function (kind-of v))) v t))
 ;; A record: free, the object, the place of its layout, free behind it, and the arguments.
 (closed (new-begins)
@@ -571,10 +575,11 @@
 (def (js-read-before?) (and (js-own-block) (not (js-top))))
 (def (not-own-block?) (not (js-own-block)))
 ;; BEFORE ITS TIME. A name that is there but has no value yet holds lua-nothing, and its status is JS-WAITING as long as what is read may run so early.
-(def JS-WAITING 3)
-(def (js-pending? i) (= (load1 (local i) 14) JS-WAITING))
+(def JS-WAITING 4)
+(def (js-pending? i) (& (load1 (local i) 14) JS-WAITING))
+(def (ready-now i) (store1 (local i) 14 (& (load1 (local i) 14) CONST)))
 (def (var-given (name val) fixed r)
-  (let (i (find name)) (if (and (>= i 0) (js-pending? i)) (store1 (local i) 14 (if fixed CONST 0))))
+  (let (i (find name)) (if (and (>= i 0) (js-pending? i)) (ready-now i)))
   (if fixed (let (i (find name)) (if (and (>= i 0) (load1 (capture-flag i) 0)) (remark i ASSIGNED))) (assigned name 1))
   (variable name) (assign-to (e-kind) (e-a) (e-b) r))
 ;; `let x;` has its time here, too.
@@ -597,8 +602,8 @@
 (rare (js-comes-from (o val) (p val))
   (rec go (o o) (and (!= o 0) (or (= o p) (go (meta-of o))))))
 (def (named-function-over i) (do (variable-at i) (let (f (single -1)) (do (leave-block) (s F-FREE (+ f 1)) (seen X-VALUE f 0)))))
-(def (new-parameter (name val) from arrow)
-  (if (and (or arrow (load8 JS-STRICT 0)) (!= name (name-of " ")) (>= (find name) from)) (syntax "invalid parameter"))
+(def (new-parameter (name val) from unique)
+  (if (and (or unique (load8 JS-STRICT 0)) (!= name (name-of " ")) (>= (find name) from)) (syntax "invalid parameter"))
   (new-local name (+ 1 (- (g LOCAL-TOP) from))))
 ;; A body directive also applies to the names already read.
 (def (js-strict-parameters from outer)
@@ -771,7 +776,7 @@
     (if (or lexical (if (eval-env) (eval-local? name) (and (not visible) (= (top-used? name) 0) (< (g F-FREE) 48))))
       (own-name name fixed (and lexical (not (eval-env))))
       (if (not (eval-env)) (js-bind-global name)))))
-(def (waits-now i) (do (store1 (local i) 14 JS-WAITING) (remark i ASSIGNED) (constant (load2 (local i) 12) (lua-nothing))))
+(def (waits-now i) (do (store1 (local i) 14 (| (load1 (local i) 14) JS-WAITING)) (remark i ASSIGNED) (constant (load2 (local i) 12) (lua-nothing))))
 ;; Behind parameters that are more than names a `var` of their name is one more local, which begins with what the parameter has.
 (room PARAMETERS-END 8)
 (room LATER-FROM 8)   ; where the locals of the function around begin while the names of a part are read that has its whole body: a `var` named like one of these is that one

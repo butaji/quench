@@ -345,15 +345,17 @@ results but provides no performance evidence.
 
 Use QuickJS `2026-06-04`, Node `v26.15.1` as the current latest stable release, and Bun `1.5.0`. Node no-JIT runs with `--jitless`. Bun no-JIT uses `BUN_JSC_useJIT=0`; default mode leaves JIT enabled. Bun's machine-code AOT build is `bun build --compile --aot`. The output is a standalone executable containing the Bun runtime, unlike a raw C or C++ executable. Compare execution time and RSS, and report file size separately as a packaged artifact.
 
-The current Linux gate results use the shared `937a08bbe3` Lua+JavaScript binary. The exact 4,870,144-byte image has SHA-256 `9a6d0a2dabf0fa6053cec4754b19ec3b9da34389ef6643ec1c9b17ca6c14f627`. Raw logs and provenance are in [numbers/linux-937a](numbers/linux-937a/); [numbers/linux-8c](numbers/linux-8c/), [numbers/linux-44a](numbers/linux-44a/), [numbers/linux-3a1](numbers/linux-3a1/), [numbers/linux-f835](numbers/linux-f835/), [numbers/linux-114](numbers/linux-114/), [numbers/linux-c41b](numbers/linux-c41b/), [numbers/linux-9bf7](numbers/linux-9bf7/), [numbers/linux-9d07](numbers/linux-9d07/) and [numbers/linux-122](numbers/linux-122/) remain earlier checkpoints. The Lua board uses Lua 5.5.0, LuaJIT 2.1.1737090214 and per-workload C++ references, with 15 startup and 3 runtime samples for each of 42 workload-mode groups. All 42 Lua jobs exited successfully. Lua full-workload passes are 11/14 no-JIT (the strictest of Lua 5.5 and LuaJIT -joff), 7/14 default (LuaJIT with JIT on) and 5/14 AOT (per-workload C++). Compared with 8c, only Lua NBody no-JIT moves from miss to pass; the other Lua mode totals are unchanged.
+The canonical Linux gate board is the unmodified 2f7d32f368 control in [numbers/linux-2f7d](numbers/linux-2f7d/). Its existing external-reference ratios remain in [numbers/linux-gates.tsv](numbers/linux-gates.tsv); the independent strict raw mode-order check is in [numbers/linux-2f7d/control/mode-order.tsv](numbers/linux-2f7d/control/mode-order.tsv), with per-workload external-plus-order status in [numbers/linux-2f7d/control/mode-order-summary.tsv](numbers/linux-2f7d/control/mode-order-summary.tsv). The strict report checks both AOT < default and default < no-JIT separately for startup, full runtime and peak RSS. It uses raw Quench measurements from separately collected mode runs; it is a historical diagnostic, not an interleaved paired-trial promotion check. It preserves missing references in the external gate table and does not credit a missing mode. See [the board summary](numbers/linux-2f7d/summary.md) for counts and limits of the historical input hashes.
 
-The JavaScript board uses Node v26.15.1, QuickJS 2026-06-04, Bun 1.5.0 and available native references, with 3 runs per workload-mode. All 24 Quench JavaScript output checks match Node. JavaScript has 18 complete groups, 5 partial groups and 1 unavailable group: Crypto and DeltaBlue retain valid-reference fallbacks for supported modes; Crypto AOT has no usable references; Earley-Boyer and RegExp AOT lack native references. DeltaBlue's Bun AOT executable fails startup because the stock source assigns `Object.prototype.inheritsFrom`, which is read-only in the compiled binary. Partial and unavailable comparisons are not full-reference passes. JS strict full-reference passes are 0/8 no-JIT, 2/8 default and 1/8 AOT. Combined strict passes are 26/66. Generated per-workload cost ratios and current totals are in [RICE.md](RICE.md).
+The shared gate tool writes both normalized external rows and optional mode-order sidecars from the same raw `MEASURE` parser:
 ```sh
-python3 bench/linux_gates.py benches/numbers/linux-937a/lua \
-  benches/numbers/linux-937a/lua benches/numbers/linux-937a/js \
-  --baseline 937a08bbe3 \
-  --js-baseline 937a08bbe3 \
-  -o benches/numbers/linux-gates.tsv
+python3 bench/linux_gates.py benches/numbers/linux-2f7d/control/lua \
+  benches/numbers/linux-2f7d/control/lua/aot \
+  benches/numbers/linux-2f7d/control/js \
+  --baseline 2f7d32f368 --js-baseline 2f7d32f368 \
+  --mode-order-output benches/numbers/linux-2f7d/control/mode-order.tsv \
+  --mode-order-summary benches/numbers/linux-2f7d/control/mode-order-summary.tsv \
+  -o /tmp/linux-gates-check.tsv
 ```
 
 ## Rules
