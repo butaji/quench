@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bench"))
 import instant_fix as fix
+from instant import STAGE_SECONDS
 
 
 def samples():
@@ -65,6 +66,7 @@ class Trial(unittest.TestCase):
         fix.save(self.case / "times.json", dict(samples=samples(), metrics=fix.against.assess(samples(), 10),
                                                sha256=hashes, seed=9, rounds=10))
         self.data = samples()
+        self.mode_step = 5
         self.actions = []
         def mock(module, name, function):
             override = patch.object(module, name, side_effect=function)
@@ -81,6 +83,14 @@ class Trial(unittest.TestCase):
 
         def measure(args, images, source, rounds):
             self.actions.append(list(images))
+            if args.generator == "portable":
+                result = {}
+                for key in images:
+                    mode, role = key.split(".")
+                    samples = self.data[{"quench": "aot", "reference": "clang"}.get(role, role)]
+                    bonus = fix.against.LANES.index(mode) * self.mode_step if role == "candidate" else 0
+                    result[key] = [{k: v if k == "setup_ns" else v-bonus for k, v in row.items()} for row in samples]
+                return result
             return {key: self.data[key] for key in images}
 
         self.fingerprint = mock(fix.improve, "fingerprint", lambda path: "initial")
@@ -92,19 +102,31 @@ class Trial(unittest.TestCase):
         mock(fix.against, "run", run)
         mock(fix.against, "measure", measure)
 
-    def attempt(self, seconds=52):
+    def attempt(self, seconds=STAGE_SECONDS):
         return fix.attempt(self.args, self.case, 9, 0, time.monotonic() + seconds)
 
-    def test_portable_requires_nine_wins_and_no_regressions(self):
+    def portable(self):
         self.args.generator = "portable"
         self.args.lua55, self.args.luajit = "lua55", "luajit"
         report = json.loads((self.case / "times.json").read_text())
         report["metrics"] = {k: v for lane in fix.against.LANES
                              for k, v in fix.against.assess(samples(), 10, lane).items()}
         fix.save(self.case / "times.json", report)
+
+    def test_mode_tie_vetoes_nine_external_wins(self):
+        self.portable()
+        self.mode_step = 0
+        trial = self.attempt()
+        self.assertEqual(trial["status"], "unchanged")
+        metrics = trial["metrics"]
+        self.assertEqual(metrics["DEF>NOJ.startup"]["status"], "tie")
+        self.assertTrue(all(m["status"] == "pass" for k, m in metrics.items() if ">" not in k))
+
+    def test_portable_requires_nine_wins_and_six_order_checks(self):
+        self.portable()
         trial = self.attempt()
         self.assertEqual(trial["status"], "accepted")
-        self.assertEqual(len(trial["metrics"]), 9)
+        self.assertEqual(len(trial["metrics"]), 15)
         trial["metrics"].pop("DEF.memory")
         self.assertEqual(fix.against.unmet(trial["metrics"], "portable"), ["DEF.memory"])
         multi = {fix.against.qualify(lane, k): v for lane in fix.against.LANES for k, v in samples().items()}
@@ -191,7 +213,7 @@ class Trial(unittest.TestCase):
             report = json.loads((self.case / "times.json").read_text())
             report["seed"] = seed
             fix.save(self.case / "times.json", report)
-            trial = fix.attempt(self.args, self.case, seed, 0, time.monotonic() + 52)
+            trial = fix.attempt(self.args, self.case, seed, 0, time.monotonic() + STAGE_SECONDS)
             self.assertEqual(trial["status"], "unchanged")
         self.assertEqual(self.build.call_count, 2)
         self.assertIn("exhausted", trial["reason"])

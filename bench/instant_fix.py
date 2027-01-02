@@ -34,7 +34,7 @@ def compiler_base():
 def confirmed(report):
     n = len(next(iter(report["samples"].values())))
     return [name for name, m in report["metrics"].items()
-            if m["status"] == "miss" and against.supported(n - m["pairs_met"], n)]
+            if m["status"] in ("tie", "inversion") or (m["status"] == "miss" and against.supported(n - m["pairs_met"], n))]
 
 
 def proposals(text, counts, misses):
@@ -187,11 +187,12 @@ def replay(args, images, tree, state, name, holdout=False):
             images[label] = tree / f"holdout-{label}"
             against.run(driver, "aot", source, images[label])
     lanes = against.modes(args.generator)
-    samples = {}
+    # One alternating replay gives paired data both within and across modes.
+    commands = {}
     for lane in lanes:
-        commands = against.commands(args, lane, source, images, tree / "target/quench")
-        rows = against.measure(args, commands, source, rounds)
-        samples.update({against.qualify(lane, k): v for k, v in rows.items()})
+        group = against.commands(args, lane, source, images, tree / "target/quench")
+        commands.update({against.qualify(lane, k): v for k, v in group.items()})
+    samples = against.measure(args, commands, source, rounds)
     result = dict(samples=samples, rounds=rounds, source=digest(source))
     if holdout:
         metrics, reason = gate(samples, rounds, [], lanes)
@@ -201,9 +202,15 @@ def replay(args, images, tree, state, name, holdout=False):
         updated = against.qualify(lanes[-1], "updated_llvm")
         candidate = {**samples, llvm: samples.get(updated, samples[llvm])}
         result["candidate"] = scores(candidate, rounds, lanes, "candidate", "clang")
+        if args.generator == "portable":
+            for label, role in (("incumbent", "aot"), ("candidate", "candidate")):
+                paired = {lane: samples[against.qualify(lane, role)] for lane in lanes}
+                result[label].update(against.mode_order(paired, rounds))
         repeated = confirmed(dict(samples=samples, metrics=result["incumbent"]))
         misses = set(repeated) & set(state["misses"])
-        metrics, reason = gate(samples, rounds, misses, lanes)
+        # An inversion is fixed by improving the later mode, never slowing the earlier one.
+        gains = {k.split(">")[0] + "." + k.split(".")[-1] if ">" in k else k for k in misses}
+        metrics, reason = gate(samples, rounds, gains, lanes)
         if not misses:
             reason = "original miss did not repeat"
         if updated in samples:

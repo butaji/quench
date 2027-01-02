@@ -150,6 +150,7 @@ TARGETS = {"startup": WIN_DEN / WIN_NUM, "throughput": WIN, "memory": WIN_DEN / 
 # The compiled pair comes from build(). Interpreted modes share the script.
 MODES = {"NOJ": (("--no-jit",), "lua55", "lua5.5/lua"), "DEF": ((), "luajit", "luajit/bin/luajit")}
 LANES = (*MODES, "AOT")
+ORDER = {f"{later}>{earlier}": (later, earlier) for earlier, later in zip(LANES, LANES[1:])}
 
 
 def modes(generator):
@@ -222,14 +223,27 @@ def supported(count, total):
 
 
 def targets(generator):
-    return {qualify(lane, name): value for lane in modes(generator) for name, value in TARGETS.items()}
+    goals = {qualify(lane, name): value for lane in modes(generator) for name, value in TARGETS.items()}
+    if generator == "portable":
+        goals.update({qualify(step, name): 1 for step in ORDER for name in TARGETS})
+    return goals
 
 
 def unmet(metrics, generator=None):
     return [name for name in targets(generator) if metrics.get(name, {}).get("status") != "pass"]
 
 
+def mode_order(samples, rounds):
+    """Only compare modes timed in the same alternating trials."""
+    scores = {}
+    for step, (later, earlier) in ORDER.items():
+        if later in samples and earlier in samples:
+            scores.update(assess(dict(aot=samples[later], clang=samples[earlier]), rounds, step))
+    return scores
+
+
 def assess(samples, rounds, lane=""):
+    strict = lane in ORDER
     metrics = {}
     for metric, target in TARGETS.items():
         noise = []
@@ -250,7 +264,7 @@ def assess(samples, rounds, lane=""):
             if min(xs) <= 0 and name not in noise:
                 noise.append(name)
             values[name] = xs
-        result = dict(target=target, status="unmeasurable", ratio=None, factor=None, noisy=[qualify(lane, n) for n in noise],
+        result = dict(target=1 if strict else target, status="unmeasurable", ratio=None, factor=None, noisy=[qualify(lane, n) for n in noise],
                       outright="unmeasurable", pairs_won=0, pairs_lost=0)
         metrics[qualify(lane, metric)] = result
         if noise:
@@ -261,17 +275,19 @@ def assess(samples, rounds, lane=""):
         # Keep historical ratios alongside a higher-is-better factor for all costs.
         won = sum(x < y for x, y in zip(native, reference))
         lost = sum(x > y for x, y in zip(native, reference))
-        wins = sum(meets(x, y) for x, y in zip(native, reference))
+        wins = won if strict else sum(meets(x, y) for x, y in zip(native, reference))
         comparison = "win" if a < b else "loss" if a > b else "tie"
         count = {"win": won, "loss": lost, "tie": n - won - lost}[comparison]
         status = "miss" if not meets(a, b) else "pass" if supported(wins, n) else "inconclusive"
+        if strict:
+            status = {"win": "pass", "tie": "tie", "loss": "inversion"}[comparison] if supported(count, n) else "inconclusive"
         speed = metric == "throughput"
         result.update(outright=comparison if supported(count, n) else "inconclusive",
                       pairs_won=won, pairs_lost=lost, status=status, ratio=b / a if speed else a / b,
                       pairs_met=wins, factor=b / a, aot=rounds * 1e9 / a if speed else a, clang=rounds * 1e9 / b if speed else b)
         if lane:
-            result["quench"] = result.pop("aot")
-            result["reference"] = result.pop("clang")
+            left, right = ORDER.get(lane, ("quench", "reference"))
+            result[left], result[right] = result.pop("aot"), result.pop("clang")
     return metrics
 
 
@@ -308,7 +324,7 @@ def compare(args, seed, case, cpu):
                   band=meta.get("pressure", {}).get("band"))
     metrics, samples, errors = {}, {}, {}
     built = 0
-    outputs = {}
+    outputs, direct = {}, {}
     for lane in modes(args.generator):
         try:
             if lane:
@@ -325,6 +341,7 @@ def compare(args, seed, case, cpu):
             instant.event(args, seed, "oracle")
             measured = measure(args, images, source, rounds, outputs)
             if measured is not None:
+                direct[lane] = images["aot"]
                 scores = assess(measured, rounds, lane)
                 metrics.update(scores)
                 samples.update({qualify(lane, name): rows for name, rows in measured.items()})
@@ -337,6 +354,18 @@ def compare(args, seed, case, cpu):
                 raise
             errors[lane] = str(error)
             instant.event(args, seed, "lane-error", lane=lane, error=str(error)[:500])
+    if any(set(pair) <= direct.keys() for pair in ORDER.values()):
+        deadline = time.monotonic() + instant.STAGE_SECONDS
+        instant.event(args, seed, "order", modes=list(direct))
+        try:
+            paired = measure(args, direct, source, rounds, outputs)
+            samples.update({f"order.{k}": v for k, v in paired.items()})
+            ordering = mode_order(paired, rounds)
+            metrics.update(ordering)
+            instant.event(args, seed, "ordered", metrics=ordering,
+                          verdicts={k: m["status"] for k, m in ordering.items()})
+        except (RuntimeError, OSError, subprocess.TimeoutExpired) as error:
+            errors["order"] = str(error)
     elapsed = time.monotonic() - started
     if args.generator == "portable":
         if (case / "program.ll").exists():
@@ -373,7 +402,8 @@ def compare(args, seed, case, cpu):
     results = []
     for name, m in metrics.items():
         ratio = f'{m["factor"]:.3f}x' if m["ratio"] is not None else ",".join(m["noisy"])
-        results.append(f'{name} {ratio} {m["outright"]} ({WIN}× {m["status"]})')
+        gate = ">1×" if m["target"] == 1 else f"{WIN}×"
+        results.append(f'{name} {ratio} {m["outright"]} ({gate} {m["status"]})')
     print(f"{case} Quench win factors  {'  '.join(results)}  build {built:.2f}s total {elapsed:.2f}s", flush=True)
     if args.compact and args.matrix and not args.code and "AOT" not in errors:
         for name in ("aot.blocks", "program.ll", "program.bc"):
@@ -426,15 +456,15 @@ def save_matrix(path, rows):
                     "These counts include sources with build errors. Bands describe launch, heap and CPU pressure.", ""]
     instant.save(path, report)
     label = "NOJ/Lua5.5 · DEF/LuaJIT · AOT/LLVM" if generator == "portable" else "AOT/LLVM"
-    headings = [f"{name} ≥ {WIN}" for name in keys]
+    headings = [f"{k} > 1" if v == 1 else f"{k} ≥ {WIN}" for k, v in keys.items()]
     table = [f"# Lua apps · {label}", "", *coverage,
-             f"{WIN}× wins on every target — {report['status']['pass']} of {len(measured)} measured cases.", "",
-             f"{WIN}× wins by metric — " + ", ".join(f"{k} {v}" for k, v in passes.items()), "",
-             f"Outright wins in every target — {triples} of {len(measured)} measured cases.", "",
+             f"{WIN}× wins and all required mode checks — {report['status']['pass']} of {len(measured)} measured cases.", "",
+             f"Passes by metric — " + ", ".join(f"{k} {v}" for k, v in passes.items()), "",
+             f"Outright wins on every target — {triples} of {len(measured)} measured cases.", "",
              "Outright wins by metric — " + ", ".join(f"{k} {v['win']}" for k,v in outright.items()), "",
-             f"Each cell shows the reference cost divided by Quench cost, outright verdict and {WIN}× verdict.",
-             f"The median and at least 80% of five or more pairs must reach {WIN}× for each metric.", "",
-             f"Cases by {WIN}× target status " + ", ".join(f"{k} {v}" for k, v in sorted(report["status"].items())), "",
+             f"Each cell shows the cost factor (higher wins), outright verdict and target verdict.",
+             f"Median and 80% of at least five pairs must meet each heading. Mode comparisons require strict improvement.", "",
+             f"Cases by target status " + ", ".join(f"{k} {v}" for k, v in sorted(report["status"].items())), "",
              "Measured seeds below target or without a reliable pass by metric", "",
              *[f"- {name} — {', '.join(map(str, seeds)) or 'none'}" for name, seeds in misses.items()], "",
              "| Seed | Size | Complexity | Band | " + " | ".join(headings) + " | Status |",
@@ -692,6 +722,8 @@ def main():
     if args.resume:
         run_name = f"resume {args.resume}, {len(pending)} interrupted or deferred, next new seed {args.seed}"
     label = "NOJ/Lua5.5 DEF/LuaJIT AOT/LLVM" if args.generator == "portable" else "AOT/LLVM"
+    if args.generator == "portable":
+        label += ", strict NOJ < DEF < AOT"
     print(f"{args.version}  {shlex.join(FLAGS)} -lm  oracle {oracle}  {run_name}"
           + ("" if args.verify_only or args.edges else f"  {WIN}× win required on startup, throughput and peak RSS ({label}, higher wins)"), flush=True)
     seeds = ["edges"] if args.edges else range(args.seed, args.seed + args.count)
