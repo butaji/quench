@@ -679,7 +679,7 @@
 (def (cheap-constant v) (or (add-immediate v) (half-word v)))
 ;; Whether one instruction reaches place P of the runtime: from the two bases that stand in registers. Else a page of 4 KB is held for all in it.
 (def (absolute? p) 0)
-(def TABLES 0)
+(def TABLES 0) (def SINGLES 0)
 (def (jump-by x ways n last i) 0)
 (def (index-alone k) 0)
 (def (at-once? p) (u< (- p (table)) (+ ROOMS-AT 32768)))
