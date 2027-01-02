@@ -1178,6 +1178,7 @@
       (and alone (= g lua-index))
         (let (bit (born-bit x k)) (if (& bits bit) UNTOUCHED (and JS bit) (do (store8 x 0 (& (load8 x 0) (^ bit -1))) UNTOUCHED) SHOWN))
       (and JS (= g js-self)) ALIAS
+      (and JS (= g js-constructor) (not (fresh-bit? mine (row-arg pc 0)))) UNTOUCHED
       (if JS (and alone (= g js-linked)) (and (u< (- g lua-one-0) (* 2 CALL-LIST)) (= (load8 at 24) (| K-FN (<< lib-setmetatable 8))) (fresh-bit? mine (row-arg pc 1)) (not (any-of? pc 2 mine))))
         (do (store8 x 24 (| bits (born-bit x META))) ALIAS)
       (and (u< (- g lua-one-0) (* 2 CALL-LIST)) (< deep 4))
@@ -1306,10 +1307,38 @@
 ;; An object that is compared with what is none is asked for its text, and that of a list shows all that is in it.
 ;; A number or text is wanted where an object stands: that calls what it has under `valueOf` or `toString`.
 ;; The library calls it, so it may get anything.
+(def ASKS-TEXT -27) (def ASKS-VALUE -28) (def ASKS-ITEMS -29)
 (def (one-text-asked m x)
-  (do (if (and JS (or (table-being m) (may-be-table m))) (do (answer-away m (int (name-of "toString"))) (answer-away m (int (name-of "valueOf")))))
-      (if (table-being m) (do (shown-by m) (length-asked m 0) (away m)) (and JS (is-function m)) (away m))))
+  (if (and JS (table-being m)) (do (answer-called m (int (name-of "toString")) ASKS-TEXT) (answer-called m (int (name-of "valueOf")) ASKS-VALUE))
+      (and JS (may-be-table m)) (do (answer-away m (int (name-of "toString"))) (answer-away m (int (name-of "valueOf"))))
+      (table-being m) (do (shown-by m) (length-asked m 0) (away m))
+      (and JS (is-function m)) (away m)))
 (rare (answer-away m k) (let (p (fact-place OPEN k)) (do (join-under! p m k) (away (being-in (asked p))))))
+(rare (answer-called m k slot)
+  (let (p (fact-place m slot))
+    (do (join-under! p m k) (each-of (being-in (asked p)) one-answer m))))
+(closed (one-answer f m)
+  (if (and (one-of f) (is-function f))
+        (let (n (origin (>> f 8)))
+          (if (>= n (load8 FIRST-LUA 0))
+                (if (takes-list? n) (do (one-away f 0) (one-away m 0))
+                  (let (own (gets n 0))
+                    (do (if (not (some? own)) (wake-one n)) (join! own 1 LAST-OBJECT f) (join! (fact-place (+ GETS n) SENT) 0 0 NIL)
+                        (if (< 1 (inputs n)) (join! (gets n 1) 1 LAST-OBJECT m))
+                        (rec go (j 2) (if (< j (inputs n)) (do (join! (gets n j) 0 0 NIL) (go (+ j 1)))))
+                        (asks-behind R-TYPE-ERROR-PROTO) (asks-behind R-ERROR-PROTO)
+                        (join! (fact-place OPEN THROWN) 0 LAST-OBJECT K-TABLE)
+                        (join! (fact-place UNSEEN (int (name-of "message"))) 1 LAST-OBJECT K-STR))))
+              (= n js-show-object) 0
+              (= n js-show-regexp) 0
+              (= n js-show-array)
+                (let (q (fact-place m ASKS-ITEMS))
+                  (if (not (some? q))
+                    (do (join! q 0 0 NIL) (shown-by m) (length-asked m 0) (if (load8 PROVING 0) (each-member m text-member 0)))))
+              (= n js-show-error) (do (shown-by m) (lookup-seen m (int (name-of "name"))) (lookup-seen m (int (name-of "message"))))
+              (do (one-away f 0) (one-away m 0))))
+      (or (= f 0) (= f ANYTHING) (= (& f 255) K-FN) (= (& f 255) K-LISTED))
+        (do (one-away f 0) (one-away m 0))))
 (def (plain-asked s) (if (>= s 0) (each-of s one-text-asked 0)))
 ;; How many of its operands G asks so. A row with one names register 0 as the other: that is the function itself.
 (def (asks-plain g) (if JS (case g (lua-unm lua-bnot js-number) 1 (js-ushr js-int-mod js-product lua-lt lua-le js-eq) 2 (if (and (>= g lua-add) (< g lua-unm)) 2 0)) 0))
@@ -2326,7 +2355,7 @@
       (searched g)
       (let (spent (load8 SEARCH-WORK 0) now (made))
         (if (and (not (load8 GIVEN-UP 0))
-                 (another-search? k before spent (- now previous) (if (> now initial) (- now (load8 FIRST-LUA 0)) 0))
+                 (another-search? k before spent (- now previous) (if (and k (> now initial)) (- now (load8 FIRST-LUA 0)) 0))
                  (| (born-set) (more-set) (versions-made) (load8 MORE-KNOWN 0)))
           (do (facts-forgotten) (again (+ k 1) spent now)))))
     (store8 OWN-AT 0 kept)
