@@ -285,6 +285,13 @@
 (def (highest-bits op r i)
   (and (= op 36) (fixed (row-b r)) (not (fixed (row-a r)))
     (let (at (sum-of (row-a r) i) s (its-row at)) (and (>= at 0) (= (row-op s) 34) (fixed (row-b s)) (= (constant-of (row-b r)) (>> -1 (constant-of (row-b s))))))))
+;; x if row r, (bits of x << 1) - 1 u< 0xffe0000000000000, asks whether the number x is neither nought nor NaN and nobody else reads what comes between, or -1.
+;; One comparison with nought says that: it finds both alike.
+(def (truth-asked op r i)
+  (let (at (if (and (= op 38) (fixed (row-b r)) (= (constant-of (row-b r)) 0xffe0000000000000)) (sum-of (row-a r) i) -1) s (its-row at)
+        at (if (and (>= at 0) (= (row-op s) 24) (fixed (row-b s)) (= (constant-of (row-b s)) -1)) (sum-of (row-a s) i) -1) s (its-row at)
+        x (if (and (>= at 0) (= (row-op s) 33) (fixed (row-b s)) (= (constant-of (row-b s)) 1)) (row-a s) -1))
+    (if (and (>= x 0) (= (its-kind x) NUM)) x -1)))
 ;; The row x >> y if c is (x >> y) & 1, and nobody else reads the two; else 0.
 (def (one-bit-of c i)
   (let (at (sum-of c i) s (its-row at))
@@ -303,6 +310,9 @@
   (if (highest-bits op r i)
       (let (s (its-row (sum-of (row-a r) i)) p (find-place (row-a s) RAX -1 0 0) v (<< (constant-of (row-b r)) (constant-of (row-b s))) kept (is-kept v))
         (jump (if when 3 2) l) (rr 0x3b p (if kept KEEPS-CONSTANT RDX)) (if (not kept) (load-word RDX v)) (ready (row-a s) p RAX))
+    (>= (truth-asked op r i) 0)
+      (let (x (truth-asked op r i) p (do (jump (if when 5 4) l) (float-place x FLOATS -1 0 0 i)))
+        (vrr 1 1 0 0x2e p 0 (+ FLOATS 1)) (zero-place (+ FLOATS 1)) (float-ready x p FLOATS i))
     (and (= op 36) (twins? (its-fact (row-d r)))) (do (jump (if (^ (& (constant-of (row-b r)) 1) when) 4 5) l) (test-lowest (row-a r) i))
     (whole-test op) (do (jump (^ (condition-of op (row-a r) (row-b r) i) (not when)) l) (compare op (row-a r) (row-b r) i))
     (or (= op 46) (= op 47)) (do (jump (^ (& (condition op) 15) (not when)) l) (compare op (row-a r) (row-b r) i))
