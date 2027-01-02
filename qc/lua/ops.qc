@@ -206,7 +206,7 @@
 (def (no-base? (t val)) (if JS (js-nullish? t) (= t 0)))
 (def (lua-index (t val) (k val)) val
   (if (not (table? t))
-    (if (and JS (not (int? k)) (str? t) (= k (js-length))) (int-word (str-len t))
+    (if (and JS (not (int? k)) (str? t) (= k (js-length))) (int-word (units t))
       (let (one (if (not (no-base? t)) (facts-say F-STR-METHOD k t) -1)) (if (!= one -1) (val one) (do (at-this-row) (beyond-index t k)))))
     (let (known (facts-say F-PLACE k t))
       (if (and JS (= (facts-say F-DENSE k t) 1)) (int-word (load4 (list-of t) 8))
@@ -405,7 +405,7 @@
 (rare (index-learnt (t val) site) val
   (if (meets-text? t site) (loadv (load8 site 32) 0)
     ;; Nothing to learn: the length of a text lies in it.
-    (and JS (str? t) (= (loadv site 0) (js-length))) (int-word (str-len t))
+    (and JS (str? t) (= (loadv site 0) (js-length))) (int-word (units t))
     (let (o (owner-of t))
       (if (not (table? o))
         (let (met (do (at-row! (+ site AT-NAME)) (met-kind t)))

@@ -63,8 +63,6 @@
           (u< (- c 9) 5) (go (+ p 1))
           (s POS p))))))
 ;; The eighth bit of each byte that is 0. A borrow may mark bytes behind one: only the first counts.
-(def SWAR-ONES 0x0101010101010101)
-(def SWAR-HIGH 0x8080808080808080)
 (def (zero-bytes x) (& (- x SWAR-ONES) (^ x -1)))
 (def (swar-hit4 p z0 z1 z2 z3)
   (let (h0 (& z0 SWAR-HIGH))
@@ -152,15 +150,15 @@
           a (load8 p 0) a (if long a (& a mask)) b (if long (& (load8 p 8) mask) 0)
           l (loadv ROOTS R-NAMES) idx (+ (int (index-of l)) 8) lmask (load4 l 16) keys (int (keys-of l))
           h (hash-word n a) h0 (nonzero-hash (if long (hash-word h b) h)) info (| n (<< h0 32)))
-      (rec go (h h0 stride 1)
+      (if (and JS (& (| a b) SWAR-HIGH) (!= (& a 255) 255)) (intern-name (utf8-text p n) literal) (rec go (h h0 stride 1)
         (let (slot (load4 (+ idx (<< (& h lmask) 2)) 0))
           (if slot
             (let (i (- slot 1) key (loadv (+ keys (<< slot 3)) 0))
               (if (and (= (load8 key 8) info) (= (load8 key BYTES) a) (or (not long) (= (load8 key (+ BYTES 8)) b)))
                 (name-at key i literal) (go (+ h stride) (+ stride 1))))
             (let (s (if (= n 1) (letter a) (let (s (raw-string n 0)) (store8 s BYTES a) (if long (store8 s (+ BYTES 8) b)) s)))
-              (store8 s 8 info) (add-name s))))))
-    (intern-name (str-of p n) literal)))
+              (store8 s 8 info) (add-name s)))))))
+    (intern-name (utf8-text p n) literal)))
 (def (token-over) (if (or JS (< (g START) (g END))) (s LAST-LINE (g LINE))))      ; the end of the text has none
 ;; In JavaScript only the gap before the token counts, even if the token
 ;; itself spans several lines.
@@ -182,7 +180,7 @@
 (rare (no-word) (if (= (g POS) (g END)) (s TOK '<eof>') (do (skip 1) (syntax "unexpected symbol"))))
 ;; One byte that can't be shown is said by its number.
 (rare (shown-near from n) val
-  (let (c (load1 from 0)) (if (not (u< (- c 32) 95)) (str-join (str-text "<\\") (str-join (int-text c) (letter '>'))) (str-of from n))))
+  (let (c (load1 from 0)) (if (not (u< (- c 32) 95)) (str-join (str-text "<\\") (str-join (int-text c) (letter '>'))) (utf8-text from n))))
 (room DECODED 16)
 (def (decode-room)
   (let (n (- (g END) (g START)) p (load8 DECODED 0) size (load8 DECODED 8))
@@ -229,7 +227,7 @@
         (if (= c end) (do (s POS (+ p 1)) (is-token '<string>' (if passes (val 0) (identifier start (- p start) 1 limit))))
           (and passes (= c 92) (< (+ p 1) limit) (not (eol? (load1 p 1)))) (go (+ p 2))
           (decode end))))))
-(rare (string-token p n) (is-token '<string>' (named (str-of p n))))
+(rare (string-token p n) (is-token '<string>' (named (utf8-text p n))))
 ;; Keep the cursor local until an escape needs the parser or the token ends.
 (closed (decode end)
   (let (room (decode-room) limit (g END))
@@ -264,19 +262,3 @@
     (let (d (- (peek 0) '0'))
       (if (and (< k 3) (u< d base) (or (= base 10) (< v 32))) (do (skip 1) (go (+ (* v base) d) (+ k 1)))
         (> v 255) (odd-letter "decimal escape too large") v))))
-(def (utf8-size c) (if (< c 128) 1 (< c 0x800) 2 (< c 0x10000) 3 (< c 0x200000) 4 (< c 0x4000000) 5 6))
-(def (goes-on? c) (= (& c 0xc0) 0x80))
-;; the code at place i of s and how long it is, as code * 8 + length; -1 if none is written there rightly
-(closed (utf8-code p left lax)
-  (let (c (if (> left 0) (load1 p 0) 0) n (if (< c 128) 1 (< c 0xc0) 0 (< c 0xe0) 2 (< c 0xf0) 3 (< c 0xf8) 4 (< c 0xfc) 5 (< c 0xfe) 6 0))
-    (if (= n 1) (+ (* c 8) 1) (or (= n 0) (> n left)) -1
-      (rec go (k 1 x (& c (>> 0x7f n)))
-        (if (= k n) (if (or (!= (utf8-size x) n) (and (not lax) (or (> x 0x10ffff) (u< (- x 0xd800) 0x800)))) -1 (+ (* x 8) n))
-          (goes-on? (load1 (+ p k) 0)) (go (+ k 1) (| (<< x 6) (& (load1 (+ p k) 0) 63)))
-          -1)))))
-(closed (utf8 p v)
-  (if (< v 128) (do (store1 p 0 v) 1)
-    (let (n (utf8-size v))
-      (rec go (i (- n 1) v v)
-        (if (= i 0) (do (store1 p 0 (| v (& 0xff (<< 0xff (- 8 n))))) n)
-          (do (store1 (+ p i) 0 (| 128 (& v 63))) (go (- i 1) (>> v 6))))))))

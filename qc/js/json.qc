@@ -18,9 +18,9 @@
       (>= p n) (json-fails (str-text "Unexpected end of JSON input"))
       (= c '"') (json-wrong s p "Unexpected string in")
       (or (= c '-') (digit? c)) (json-wrong s p "Unexpected number in")
-      (let (w (utf8-at s p 1) out (append-all (text-buffer) (str-text "Unexpected token '")) out (append-all (append-text out s p (if (< w 0) 1 (& w 7))) (str-text "', "))
+      (let (w (utf8-at s p 1) out (append-all (text-buffer) (str-text "Unexpected token '")) out (append-all (append-read out s p (if (< w 0) 1 (& w 7))) (str-text "', "))
             all (<= n 40) out (append-byte (if (or all (= a 0)) out (append-all out (str-text "..."))) '"')
-            out (append-byte (if all (append-all out s) (append-text out s a (- z a))) '"') out (if (or all (= z n)) out (append-all out (str-text "..."))))
+            out (append-byte (if all (append-read out s 0 n) (append-read out s a (- z a))) '"') out (if (or all (= z n)) out (append-all out (str-text "..."))))
         (json-fails (text-done (append-all out (str-text " is not valid JSON"))))))))
 (closed (json-value (s val) p) val
   (let (p (json-past s p) c (json-byte s p))
@@ -45,10 +45,10 @@
 ;; The first byte from p on that doesn't stand for itself.
 (def (json-plain (s val) p) (rec go (p p) (let (c (json-byte s p)) (if (or (u< c 32) (= c '"') (= c 92)) p (go (+ p 1))))))
 (closed (json-string (s val) p) val
-  (let (q (json-plain s p)) (if (= (json-byte s q) '"') (json-end (+ q 1) (str-part s p (- q p))) (json-mixed s p q))))
+  (let (q (json-plain s p)) (if (= (json-byte s q) '"') (json-end (+ q 1) (utf8-part s p (- q p))) (json-mixed s p q))))
 (closed (json-mixed (s val) p q) val
   (rec go (out (text-buffer) p p q q)
-    (let (out (append-text out s p (- q p)) c (json-byte s q))
+    (let (out (append-read out s p (- q p)) c (json-byte s q))
       (if (= c '"') (json-end (+ q 1) (text-done out))
         (!= c 92) (json-wrong s q (if (< q (str-len s)) "Bad control character in string literal in" "Unterminated string in"))
         (let (c (json-byte s (+ q 1)) b (case c ('"' 92 '/') c 'n' 10 't' 9 'r' 13 'b' 8 'f' 12 0))
@@ -81,7 +81,7 @@
 (rare (json-other (s val)) val
   (if (or (str-same s (str-text "undefined")) (str-same s (str-text "[object Object]"))) (json-fails (text-done (append-all (append-byte (append-all (append-byte (text-buffer) '"') s) '"') (str-text " is not valid JSON")))) (json-value s 0)))
 (closed (js-json (f val) (self val) (x val)) val
-  (let (s (js-text x 0) v (if (or (= x 0) (js-object? x)) (json-other s) (json-value s 0)) p (json-next s))
+  (let (s (bytes-written (js-text x 0) 1) v (if (or (= x 0) (js-object? x)) (json-other s) (json-value s 0)) p (json-next s))
     (if (< p (str-len s)) (json-unexpected s p "Unexpected non-whitespace character after") v)))
 
 ;; What each part of a value needs to know: who replaces values, which keys count, what a step to the right is, and which objects we are in.
@@ -92,11 +92,18 @@
     (if f (lua-first (lua-call-3 f o (js-text k 0) v)) v)))
 (def (json-silent? (v val)) (or (= v 0) (function-object? v)))
 (closed (json-quote (out val) (s val)) val
-  (rec go (out (append-byte out '"') p 0)
-    (let (q (json-plain s p) out (append-text out s p (- q p)) c (json-byte s q))
-      (if (>= q (str-len s)) (append-byte out '"')
-        (let (e (case c (34 92) c 10 'n' 9 't' 13 'r' 8 'b' 12 'f' 0) out (append-byte out 92))
-          (go (if e (append-byte out e) (append-byte (append-byte (append-all out (str-text "u00")) (+ '0' (>> c 4))) (let (d (& c 15)) (+ d (if (< d 10) '0' 87))))) (+ q 1)))))))
+  (if (wide? s) (json-quote-wide out s)
+    (rec go (out (append-byte out '"') p 0)
+      (let (q (json-plain s p) out (append-text out s p (- q p)))
+        (if (>= q (str-len s)) (append-byte out '"') (go (json-escape out (json-byte s q)) (+ q 1)))))))
+(closed (json-escape (out val) c) val
+  (let (e (case c (34 92) c 10 'n' 9 't' 13 'r' 8 'b' 12 'f' 0) out (append-byte out 92))
+    (if e (append-byte out e) (rec go (k 12 out (append-byte out 'u')) (if (< k 0) out (let (d (& (>> c k) 15)) (go (- k 4) (append-byte out (+ d (if (< d 10) '0' 87))))))))))
+;; Half of a pair is written by its number.
+(closed (json-quote-wide (out val) (s val)) val
+  (rec go (out (append-byte out '"') i 0)
+    (if (= i (units s)) (append-byte out '"')
+      (let (c (code-at s i) n (+ 1 (two-units? c))) (go (if (or (u< c 32) (= c '"') (= c 92) (u< (- c 0xd800) 0x800)) (json-escape out c) (append-text out s i n)) (+ i n))))))
 (closed (json-line (out val) (gap val) deep) val
   (if (= (str-len gap) 0) out (rec go (i 0 out (append-byte out 10)) (if (< i deep) (go (+ i 1) (append-all out gap)) out))))
 (closed (json-write (out val) (w val) (v val) deep) val

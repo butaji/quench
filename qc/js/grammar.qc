@@ -25,7 +25,7 @@
 (letters (js:unicode) (or ("{" (hex-number 0x10ffff)) ((hexes 4))))
 (letters (js:escape p)
   (or ((when (line-ends?)) (newline) 0)
-      ("x" (byte-put p (hexes 2)))
+      ("x" (utf8 p (hexes 2)))
       ("u" (utf8 p (js:unicode)))
       ((when (starts (peek 0) NUMBER)) (utf8 p (js-digit-escape)))
       ((byte-put p (any)))))

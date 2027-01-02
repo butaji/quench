@@ -36,15 +36,10 @@
   (do (if (table? o) (meta-set o (if (table? p) p (function-object? p) (js-home p) (val 0)))) o))
 (closed (js-trimmed (f val) (self val) (x val) (ends val)) val (trimmed (js-text (js-no-null f self x) 0) (int-of ends)))
 (closed (trimmed (s val) ends) val
-  (let (n (str-len s)
-        from (if (& ends 1) (rec go (i 0) (let (w (if (< i n) (js-white s i) 0)) (if w (go (+ i w)) i))) 0)
-        to (if (& ends 2) (rec go (i n) (if (<= i from) i (let (w (js-white-before s i)) (if w (go (- i w)) i)))) n))
-    (str-part s from (- to from))))
-;; How many bytes the white space at place i has.
-(def (js-white (s val) i)
-  (let (w (utf8-at s i 1) c (if (< w 0) 0 (>> w 3)))
-    (if (case c (9 10 11 12 13 32 0xa0 0x1680 0x2028 0x2029 0x202f 0x205f 0x3000 0xfeff) 1 (u< (- c 0x2000) 11)) (& w 7) 0)))
-(def (js-white-before (s val) i) (rec go (k 1) (if (> k 3) 0 (and (>= (- i k) 0) (= (js-white s (- i k)) k)) k (go (+ k 1)))))
+  (let (n (units s) from (if (& ends 1) (rec go (i 0) (if (and (< i n) (js-white (unit-at s i))) (go (+ i 1)) i)) 0)
+        to (if (& ends 2) (rec go (i n) (if (and (> i from) (js-white (unit-at s (- i 1)))) (go (- i 1)) i)) n))
+    (units-part s from (- to from))))
+(def (js-white c) (case c (9 10 11 12 13 32 0xa0 0x1680 0x2028 0x2029 0x202f 0x205f 0x3000 0xfeff) 1 (u< (- c 0x2000) 11)))
 ;; A table that takes any value for a key as it is: to it "1" and 1 are two. What it can't tell apart itself has a stand-in.
 (def (js-plain-table (f val) (self val)) val (new-table))
 (closed (js-exact-key (k val)) val (if (= k 0) (js-end-mark) (nan-word? k) (name-of "\s#NaN") (float? k) (let (w (whole-of k)) (if (= w 0) k w)) k))
@@ -66,11 +61,13 @@
 (room SYMBOLS-MADE 8)
 (closed (js-symbol (f val) (self val) (name val) (kind val)) val
   (let (kind (int-of kind) n (+ (load8 SYMBOLS-MADE 0) 1) own (if (= kind 0) (do (only-at-run) (store8 SYMBOLS-MADE 0 n) (int-text n)) (empty-str)))
-    (named (str-join (str-text "\s") (str-join own (if (= name 0) (empty-str) (= kind 2) name (str-join (letter ':') name)))))))
+    (named (marked-text (str-join own (if (= name 0) (empty-str) (= kind 2) name (str-join (letter ':') (bytes-written name 1))))))))
+;; A text that is the byte 255 alone would be a wide one.
+(def (marked-text (s val)) val (let (n (str-len s) r (str-room (+ n 1))) (do (store1 r BYTES 255) (copy (+ (int r) BYTES 1) (+ (int s) BYTES) n) r)))
 ;; What it is called, or 0 if nothing was said of it.
 (closed (js-symbol-name (s val)) val
   (let (n (str-len s) at (rec go (i 1) (if (or (= i n) (= (str-byte s i) ':')) i (go (+ i 1)))))
-    (if (< at n) (str-part s (+ at 1) (- n at 1)) (digit? (str-byte s 1)) (val 0) (str-join (str-text "Symbol.") (str-part s 1 (- n 1))))))
+    (if (< at n) (utf8-part s (+ at 1) (- n at 1)) (digit? (str-byte s 1)) (val 0) (str-join (str-text "Symbol.") (str-part s 1 (- n 1))))))
 (rare (js-symbol-text (s val)) val (let (name (js-symbol-name s)) (str-join (str-text "Symbol(") (str-join (if name name (empty-str)) (letter ')')))))
 ;; KIND: 0 its name, 1 its key if it is shared.
 (closed (js-symbol-says (f val) (self val) (s val) (kind val)) val
@@ -80,24 +77,25 @@
 (def (spared? (kept val) c) (rec go (i 0) (and (< i (str-len kept)) (or (= (str-byte kept i) c) (go (+ i 1))))))
 (def (hex-sign k) (+ k (if (< k 10) '0' 55)))
 (closed (js-uri-in (f val) (self val) (x val) (kept val)) val
-  (let (s (js-text x 0))
+  (let (s (bytes-written (js-text x 0) 1))
     (rec go (i 0 out (text-buffer))
       (if (= i (str-len s)) (text-done out)
         (let (c (str-byte s i))
           (if (or (digit? c) (u< (- (| c 32) 'a') 26) (spared? kept c)) (go (+ i 1) (append-byte out c))
             (and (= c 0xed) (>= (byte-or-0 s (+ i 1)) 0xa0)) (val 0)
             (go (+ i 1) (append-byte (append-byte (append-byte out '%') (hex-sign (>> c 4))) (hex-sign (& c 15))))))))))
-(def (uri-byte (s val) i) (if (= (byte-or-0 s i) '%') (let (a (hex-digit (byte-or-0 s (+ i 1))) b (hex-digit (byte-or-0 s (+ i 2)))) (if (or (< a 0) (< b 0)) -1 (+ (* 16 a) b))) -1))
+(def (unit-or-0 (s val) i) (if (u< i (units s)) (unit-at s i) 0))
+(def (uri-byte (s val) i) (if (= (unit-or-0 s i) '%') (let (a (hex-digit (unit-or-0 s (+ i 1))) b (hex-digit (unit-or-0 s (+ i 2)))) (if (or (< a 0) (< b 0)) -1 (+ (* 16 a) b))) -1))
 (closed (js-uri-out (f val) (self val) (x val) (kept val)) val
   (let (s (js-text x 0) b (fresh 8))
     (rec go (i 0 out (text-buffer))
-      (if (= i (str-len s)) (text-done out)
-        (!= (str-byte s i) '%') (go (+ i 1) (append-byte out (str-byte s i)))
+      (if (= i (units s)) (text-done out)
+        (!= (unit-at s i) '%') (go (+ i 1) (append-text out s i 1))
         (let (c (uri-byte s i) many (if (< c 0) 0 (< c 128) 1 (< c 0xe0) 2 (< c 0xf0) 3 4))
           (if (= many 0) (val 0)
             (= many 1) (go (+ i 3) (if (spared? kept c) (append-text out s i 3) (append-byte out c)))
             (do (store8 b 0 0) (rec each (k 0) (if (< k many) (do (store1 b k (max 0 (uri-byte s (+ i (* 3 k))))) (each (+ k 1)))))
-              (if (= (& (utf8-code b many 0) 7) many) (go (+ i (* 3 many)) (append-all out (str-of b many))) (val 0)))))))))
+              (if (= (& (utf8-code b many 0) 7) many) (go (+ i (* 3 many)) (append-all out (utf8-text b many))) (val 0)))))))))
 ;; READING THE TEXTS. Which names the program says, a bit for each hash: one too many only reads a text for nothing.
 (room NAMES-SAID 4096) (room NAMES-OWN 4096)   ; by the program, and by the library itself
 ;; A global of the library waits until the program comes to where it says it plainly (js-resolve-later). One that is asked for in another way is read at once:

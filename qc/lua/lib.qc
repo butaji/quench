@@ -2,7 +2,8 @@
 (use "lua/ops.qc")
 (use "lua/load.qc")
 
-(closed (write-text fd (s val)) (only-at-run) (sys 1 fd (+ (int s) BYTES) (str-len s)))
+(closed (write-text fd (s val)) (only-at-run) (written-to fd (bytes-written s 0)))
+(def (written-to fd (s val)) (sys 1 fd (+ (int s) BYTES) (str-len s)))
 (rare (wrong-argument i name (why val)) val
   (let (i (if JS i (- i (by-method?))) name (framed "'" (if JS (str-text name) (called-name name)) "'"))
     (complain (str-join (if i (str-join (framed "bad argument #" (int-text i) " to ") name) (framed "calling " name " on bad self")) (framed " (" why ")")))))
@@ -39,12 +40,18 @@
   (if (<= (+ BYTES end) (size-of out)) out
     (let (r (str-room (max end (* 2 used)))) (copy (+ (int r) BYTES) (+ (int out) BYTES) used) r)))
 (closed (append-text (out val) (s val) from n) val
-  (let (used (str-len out) end (+ used n) r (buffer-for out used end)) (bytes-in r used s from n) (store4 r 8 end) r))
+  (if (and JS (either-wide? out s)) (append-wide out s from n) (let (used (str-len out) end (+ used n) r (buffer-for out used end)) (bytes-in r used s from n) (store4 r 8 end) r)))
 (closed (append-byte (out val) c) val
-  (let (used (str-len out) r (buffer-for out used (+ used 1))) (store1 (+ (int r) used) BYTES c) (store4 r 8 (+ used 1)) r))
+  (if (and JS (or (wide? out) (> c 127))) (append-wide out (unit-text c) 0 1) (let (used (str-len out) r (buffer-for out used (+ used 1))) (store1 (+ (int r) used) BYTES c) (store4 r 8 (+ used 1)) r)))
+;; A builder whose text has become wide. N counts units.
+(closed (append-wide (out val) (s val) from n) val
+  (let (used (units out) end (+ used n) r (if (and (wide? out) (<= (+ BYTES (<< end 1) 1) (size-of out))) out (wide-room (max 16 (* 2 end)))))
+    (if (!= r out) (units-in r 0 out 0 used)) (units-in r used s from n) (wide-ends r end) r))
+;; N bytes of UTF-8 in S, from FROM on.
+(def (append-read (out val) (s val) from n) val (if (and JS (no-ascii? (+ (int s) BYTES from) n)) (append-all out (utf8-part s from n)) (append-text out s from n)))
 ;; What the builder holds as a text of its own.
-(def (text-done (out val)) val (str-part out 0 (str-len out)))
-(closed (append-all (out val) (s val)) val (append-text out s 0 (str-len s)))
+(def (text-done (out val)) val (units-part out 0 (units out)))
+(closed (append-all (out val) (s val)) val (append-text out s 0 (units s)))
 ;; What every run asks for by its number stands with the library, whose records it reads too.
 ;; The stack has no room left. Any other bad address is a fault of ours. What may not stop halfway (`collect`, `compile-live`) asks for its room first.
 (def STACK-SIZE (<< 1 26))

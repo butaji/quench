@@ -66,7 +66,7 @@
       'default' (do (next) (if (default-passed l from) ';' '='))
       (do (blanked from (g START)) (names-exported l) ';'))))
 (def (module-parted (s val)) val
-  (let (n (str-len s) p (map-room (+ n 8)) l (js-empty))
+  (let (s (bytes-written s 1) n (str-len s) p (map-room (+ n 8)) l (js-empty))
     (copy p (+ (int s) BYTES) n)
     (js-read-from p) (s POS p) (s END (+ p n)) (s LINE 1) (js-read-again) (store8 PASSES 0 1)
     (next)
@@ -77,7 +77,7 @@
           (and top (= k 'export')) (go (export-passed l))
           (do (if (= k '<name>') (name-said (token))) (js-scan-next prev) (go k)))))
     (store8 PASSES 0 0)
-    (js-push-any l (str-of p n)) (sys 11 p (+ n 8)) (list-1 l)))
+    (js-push-any l (utf8-text p n)) (sys 11 p (+ n 8)) (list-1 l)))
 (closed (js-parts (f val) (self val) (x val)) val 
   (let (r (read-chunk module-parted x)) (if (= (list-count r) 1) (list-at r 0) (thrown (js-error-object (loadv ROOTS R-SYNTAX-PROTO) (list-at r 1))))))
 (closed (js-module-code (f val) (self val) (x val) (env val)) val (js-evaluate x env))

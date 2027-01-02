@@ -65,8 +65,9 @@
     (if (and (= (load8 p 0) (int a)) (= (load8 p 8) (int b))) (do (store8 JOINS-LEFT 0 JOINS-TRIED) (known-as K-STR (loadv p 16)))
       (let (r (str-join-part a b 0 (str-len b))) (do (store8 JOINS-LEFT 0 (- left 1)) (store8 p 0 (int a)) (store8 p 8 (int b)) (store8 p 16 (int r)) r)))))
 (closed (str-join-raw (a val) (b val)) val (if (load8 JOINS-LEFT 0) (join-again a b) (str-join-part a b 0 (str-len b))))
+(use "rt/units.qc")
 (def (str-join (a val) (b val)) val
-  (if (= (facts-say F-PART b (val 3)) 1)
+  (if (and JS (either-wide? a b)) (wide-join a b) (= (facts-say F-PART b (val 3)) 1)
     (str-join-part a (told F-PART b (val 0)) (facts-say F-PART b (val 1)) (facts-say F-PART b (val 2)))
     (str-join-raw a b)))
 (def (str-byte (s val) i) (load1 (+ (int s) i) BYTES))
@@ -106,6 +107,7 @@
 (closed (lower-first x y)
   (let (s (& (ctz (^ x y)) -8)) (- 2 (< (& (>> x s) 255) (& (>> y s) 255)))))
 ;; What lies behind the end of a text is 0, so a text comes before all that go on from it.
-(rare (str-less (a val) (b val)) (let (ba (load1 a BYTES) bb (load1 b BYTES)) (if (!= ba bb) (< ba bb) (str-less-on a b))))
+(rare (str-less (a val) (b val)) (if (and JS (either-wide? a b)) (wide-less a b) (bytes-less a b)))
+(rare (bytes-less (a val) (b val)) (let (ba (load1 a BYTES) bb (load1 b BYTES)) (if (!= ba bb) (< ba bb) (str-less-on a b))))
 (rare (str-less-on (a val) (b val))
   (let (way (parted (+ (int a) BYTES) (+ (int b) BYTES) (- (min (size-of a) (size-of b)) BYTES) 1)) (if way (= way 1) (< (str-len a) (str-len b)))))

@@ -82,7 +82,8 @@
 (def R-LAST-AT (+ R-NO-MEMORY 248))
 (def R-BIGS (+ R-NO-MEMORY 264))   ; what big numbers have
 (def R-CALLED (+ R-NO-MEMORY 256))   ; the names of functions (js/called.qc)
-(def (fixed-roots) (+ R-NO-MEMORY (if JS 272 8)))
+(def R-SEEN-TEXT (+ R-NO-MEMORY 272)) (def R-SEEN (+ R-NO-MEMORY 280))   ; the last wide text that patterns read, and what they saw (js/letters.qc)
+(def (fixed-roots) (+ R-NO-MEMORY (if JS 288 8)))
 
 (def (number? (v val)) (or (int? v) (float? v) (boxed? v)))
 (quiet (js-float (v val)) num (if JS (to-num (js-number-plain v)) 0.0))
@@ -114,7 +115,7 @@
 (rare (fails text) val (complain (str-text text)))
 (rare (says text (a val) more) val (complain (framed text a more)))
 ;; A symbol is a text that begins with a byte that no other text has: it is a key like any other, and two are one if they say the same.
-(def (js-symbol-text? (k val)) (and (= (str-byte k 0) 255) (!= (str-len k) 0)))
+(def (js-symbol-text? (k val)) (and (= (str-byte k 0) 255) (!= (str-len k) 0) (not (wide? k))))
 (def (big? (v val)) (and JS (= (kind-of v) K-BIG)))
 (def (type-name (v val)) val
   (if (= v 0) (loadv ROOTS R-TYPE-NIL)
@@ -639,7 +640,7 @@
     (let (one (facts-say F-STR-METHOD k t)) (if (!= one -1) (val one) (index-other t k)))))
 (rare (index-other (t val) (k val)) val
   (if (and JS (lua-function? t)) (lua-index (js-home t) k)
-    (and JS (str? t) (or (int? k) (= k (js-length)))) (if (not (int? k)) (int-word (str-len t)) (u< (int-of k) (str-len t)) (letter (str-byte t (int-of k))) (val 0))
+    (and JS (str? t) (or (int? k) (= k (js-length)))) (if (not (int? k)) (int-word (units t)) (u< (int-of k) (units t)) (unit-text (unit-at t (int-of k))) (val 0))
     (and JS (str? t) (str? k) (digit-text? k)) (index-other t (js-key k))
     (let (h (index-of-meta (meta t))) (if h (index-with t k h) (no-index t 0)))))
 (def (set-index-named (t val) (k val) (w val) known) val
