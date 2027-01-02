@@ -108,6 +108,7 @@
 (def (fact r) (+ FACTS (* r FACT)))
 (def (kind r) (fact-kind (fact r)))
 (def (kind! r k) (do (store1 (fact r) 6 k) r))
+(def MOST-MIXED 30000)
 (room GIVES-UP 8)   ; who set it catches what is thrown where a function has more registers than a row can name
 (def (gives-up! x) (store8 GIVES-UP 0 x))
 (def (register k)
