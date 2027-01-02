@@ -63,7 +63,11 @@
 (def (js-slice-text (f val) (self val) (x val) (y val)) val (let (s (js-as-text self) n (units s) a (js-pos x n 0)) (js-some s a (- (js-pos y n n) a))))
 (apart (js-concat-text (f val) (l val)) val
   (rec go (i 0 s (text-buffer)) (if (= i (list-count l)) (text-done s) (go (+ i 1) (append-all s (js-text (list-at l i) 0))))))
-(closed (js-find-text (f val) (self val) (p val) (at val)) val (let (s (js-text self 0)) (int-word (text-in s (js-text p 0) (js-pos at (units s) 0)))))
+(closed (js-find-text (f val) (l val)) val
+  (let (s (flat (js-text (lua-first l) 0))
+        p (flat (js-text (lua-pick l 1) 0))
+        at (if (> (list-count l) 2) (js-pos (list-at l 2) (units s) 0) 0))
+    (int-word (text-in s p at))))
 (closed (js-search-this (self val) (name val)) val
   (if (js-nullish? self)
     (thrown (js-error-object (loadv ROOTS R-TYPE-ERROR-PROTO)
@@ -98,12 +102,19 @@
         limit (if (< (list-count l) 3) 0xffffffff (& (js-integer (lua-pick l 2)) 0xffffffff))
         a (js-instance (loadv f 24) (val 0)))
     (if (js-is-re x) (js-split-re a s x limit)
-      (let (sep (if x (js-text x 0) (val 0)) m (if sep (units sep) -1))
-        (let (count (rec go (start 0 i 0)
-                (if (or (>= i limit) (> start n) (and (= m 0) (= start n))) i
-                  (let (end (if (< m 0) -1 (= m 0) (+ start 1) (text-in s sep start)))
-                    (raw-set a (int-word i) (units-part s start (- (if (< end 0) n end) start)))
-                    (if (< end 0) (+ i 1) (go (+ end m) (+ i 1)))))))
+      (let (sep (if x (flat (js-text x 0)) (val 0)) m (if sep (units sep) -1))
+        (let (count (if (and (= m 1) (not (wide? s)) (not (wide? sep)))
+                (let (sf (flat s) b (str-byte sep 0) sp (+ (int sf) BYTES) sn (str-len sf))
+                  (rec go1 (start 0 i 0)
+                    (if (or (>= i limit) (> start sn)) i
+                      (let (end (byte-at-or-end sp start sn b))
+                        (raw-set a (int-word i) (units-part sf start (- end start)))
+                        (if (= end sn) (+ i 1) (go1 (+ end 1) (+ i 1)))))))
+                (rec go (start 0 i 0)
+                  (if (or (>= i limit) (> start n) (and (= m 0) (= start n))) i
+                    (let (end (if (< m 0) -1 (= m 0) (+ start 1) (text-in s sep start)))
+                      (raw-set a (int-word i) (units-part s start (- (if (< end 0) n end) start)))
+                      (if (< end 0) (+ i 1) (go (+ end m) (+ i 1))))))))
           (js-length-set a (int-word count) 0) a)))))
 
 ;; NUMBERS
@@ -345,7 +356,7 @@
   (R-ERROR-PROTO ("toString" js-show-error TAKES-NONE))
   (R-STRINGS ("split" js-split ALL-ROOT-TWO R-ARRAY-PROTO)
     ("charAt" js-char-at) ("charCodeAt" js-code-at) ("substring" js-substring TAKES-TWO) ("substr" js-substr TAKES-TWO)
-    ("slice" js-slice-text TAKES-TWO) ("concat" js-concat-text ALL) ("indexOf" js-find-text) ("lastIndexOf" js-find-last)
+    ("slice" js-slice-text TAKES-TWO) ("concat" js-concat-text ALL) ("indexOf" js-find-text ALL) ("lastIndexOf" js-find-last)
     ("includes" js-includes) ("startsWith" js-starts-with) ("endsWith" js-ends-with)
     ("toUpperCase" js-upper TAKES-NONE) ("toLowerCase" js-lower TAKES-NONE) ("\siterator" js-self-items TAKES-NONE) ("toString" js-show-plain TAKES-NONE) ("valueOf" js-own-value TAKES-NONE)
     ("match" js-str-match ALL-ROOT R-REGEXP-PROTO) ("search" js-str-search ALL-ROOT R-REGEXP-PROTO) ("replace" js-str-replace TAKES-TWO))
