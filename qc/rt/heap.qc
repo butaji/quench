@@ -431,10 +431,10 @@
           (if more (do (seldom more) (sys 11 (if (< old (+ source size)) source (- source PAGE)) (+ span PAGE))))
           (store8 HELD-FROM 0 0)
           ;; The budget includes the live set, and a sliding heap starts new allocations behind it: so count it once. Small objects earn half as much again as they take
-          ;; (a slide costs about two copies), large pieces half of what they take; what the heap has reached before is there anyway. When it begins to stay and next to nothing died, small ones earn four times.
+          ;; (a slide costs about two copies), large pieces half of what they take; what the heap has reached before is there anyway. Where next to nothing died, small ones earn four times.
           ;; A pending list can exceed the live set. Always leave room for it
           ;; or a second slide will find nothing to reclaim and repeat forever.
-          (spaces! at-then size-then to end (if (not (and stays want)) budget (max (- (had-before used slides) live) (max want (max (- (+ live (>> live 1)) (load8 LARGE 0)) (if (and (not slides) (< (<< freed 4) made)) (<< (- live (load8 LARGE 0)) 2) 0))))) stays)
+          (spaces! at-then size-then to end (if (not (and stays want)) budget (max (- (had-before used slides) live) (max want (max (- (+ live (>> live 1)) (load8 LARGE 0)) (if (< (<< freed 4) made) (<< (- live (load8 LARGE 0)) 2) 0))))) stays)
           ;; From now on the heap stays here: nobody needs the other spaces.
           (if (and stays (not slides)) (do (seldom slides) (emptied at-then to) (emptied (load8 HEAP 8) (+ at-then (* SPACES size-then)))))
           ;; A full next window will force a new arena. Drop the empty destination now.
