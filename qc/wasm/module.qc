@@ -23,7 +23,7 @@
       (acts-done (+ p ACT) (- n 1)))))
 (def (acts-of m) (pointer (load8 (pointer (+ m M-ACTS)) 16))) (def (acts-count m) (/ (vec-size (pointer (+ m M-ACTS))) 6))
 ;; The value of an expression of type T; of 128 bits the upper half is in WORDS-PASSED. If it needs an object, its function is in LATER-FN.
-(closed (constant-read t)
+(apart (constant-read t)
   (let (n (if (load8 CONSTANT-FN 0) (load8 CONSTANT-FN 0) (let (n (function)) (do (store8 CONSTANT-FN 0 n) n))) f (fn n) mark (load8 OWN-AT 0) type CONSTANT-TYPE)
     (store8 type 0 (+ type 40)) (store4 type 12 1) (store4 type 40 t)
     (body-start f type) (body-read f type 1)

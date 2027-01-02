@@ -311,7 +311,7 @@
       (keep-this a (function-read chunk-function o self 0))
       (rec go (k 0) (if (< k n) (do (if (load1 (+ at (* 3 k)) 0) (store4 (caught-since (load1 (+ at (* 3 k)) 1)) 0 1)) (go (+ k 1))))))))
 ;; Gives how its arguments come, as the rule for a function in a text does.
-(closed (chunk-function o line)
+(apart (chunk-function o line)
   (s F-CONT o)
   (let (m (this-chunk) from (parameters-begin 0) n (head-of-chunk m PARAMS) used (head-of-chunk m REGISTERS-USED)
         gives (do (rec go (r 0) (if (< r n) (do (new-local (if (telling?) (local-named r 0) (val 0)) 0) (go (+ r 1))))) (parameters-over from (head-of-chunk m DOTS) 0)))

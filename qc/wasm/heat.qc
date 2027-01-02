@@ -26,7 +26,7 @@
     (let (code (printed w 0 m)) (store8 (fn n) CODE-WORD code) (store8 (- (fn-rows (fn n)) STEPS-HEAD) 24 code))
     (store8 OWN-AT 0 mark)))
 (def (ensured n) (do (ensure-fn-num n) n))
-(rare (door-opened n)
+(apart (door-opened n)
   (do (if (not (fn-code (fn n))) (let (mark (load8 OWN-AT 0) from (compiling-begun)) (do (door-made n) (compiling-over from) (store8 OWN-AT 0 mark))))
       (store4 (type-place n) 0 (+ (fn-type n) 1))))
 ;; From machine code into function N, which has none.
