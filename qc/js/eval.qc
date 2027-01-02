@@ -13,6 +13,13 @@
       (if (= (list-count r) 1) (lua-one-1 (list-at r 0) env)
         (thrown (js-error-object (loadv ROOTS R-SYNTAX-PROTO) (list-at r 1)))))))
 
+;; new Function(names.., text): the text of a function, read as eval reads it.
+(closed (js-new-function (f val) (l val)) val
+  (let (n (list-count l)
+        names (rec go (i 1 s (str-text "")) (if (>= i (- n 1)) s (go (+ i 1) (str-join (if (= i 1) s (str-join s (str-text ","))) (js-text (list-at l i) 0)))))
+        body (if (> n 1) (js-text (list-at l (- n 1)) 0) (str-text "")))
+    (js-evaluate (str-join (str-join (str-text "(function anonymous(") names) (str-join (str-text "\n) {\n") (str-join body (str-text "\n})")))) (val 0))))
+
 ;; Only a possible direct eval can name every visible local. Use the same
 ;; cells as closures, including writes performed after the call returns.
 (def (eval-here? (x val)) (and (comes? '(') (= x (name-of "eval"))))

@@ -113,7 +113,7 @@
 
 ;; NAMES AND KEYS. A key is minus a name, or a register.
 (def (key-name k) (if (< k 0) (val (- 0 k)) (do (unexpected) (val 0))))
-(def (digit-text? (v val)) (and (str? v) (digit? (str-byte v 0))))
+(def (digit-text? (v val)) (and (str? v) (digit? (str-byte v (= (str-byte v 0) '-')))))
 (closed (key-known (v val))
   (if (str? v) (let (k (js-key v)) (if (int? k) (constant (reg) k) (- 0 (int v))))
     (let (k (key-of v)) (if (int? k) (constant (reg) k) (- 0 (int (named (js-text v 0))))))))
@@ -489,3 +489,4 @@
 
 ;; WHAT THEY DO WHEN THEY RUN
 (use "js/items.qc")
+(use "js/own.qc")

@@ -1,0 +1,93 @@
+;; WHAT ONLY THE LIBRARY'S OWN TEXTS CALL (js/library.qc), as `#name`: what JavaScript has no words for. And how those texts are read.
+(use "js/library.qc")
+(closed (js-callable (f val) (self val) (x val)) val (if (function-object? x) x (thrown (type-error-of x " is not a function"))))
+(def (type-error-of (x val) text) val (js-error-object (loadv ROOTS R-TYPE-ERROR-PROTO) (str-join (if (js-object? x) (str-text "object") (js-text x 0)) (str-text text))))
+(closed (js-at-place (f val) (self val) (x val) (n val) (none val)) val (int-word (js-pos x (js-integer n) (js-integer none))))
+;; A whole number, which may be larger than any place.
+(closed (js-whole (f val) (self val) (x val)) val
+  (let (n (js-number x)) (if (int? n) n (let (v (as-float n)) (if (not (f= v v)) (int-word 0) (odd-num v) n (short-form (if (f< v 0.0) (fneg (floor (fneg v))) (floor v))))))))
+(def (js-is-array (f val) (self val) (x val)) val (lua-bool (js-array? x)))
+(closed (js-no-null (f val) (self val) (x val)) val (if (js-nullish? x) (thrown (js-error-object (loadv ROOTS R-TYPE-ERROR-PROTO) (str-text "Cannot convert undefined or null to object"))) x))
+;; The names of x itself as an array: whole numbers first, in their order. ALL: also those that no loop finds.
+(closed (js-keys (f val) (self val) (x val) (all val)) val
+  (let (a (js-empty) o (js-own-holder x) all (js-truth all))
+    (if (str? x) (rec go (i 0) (if (< i (str-len x)) (do (js-push-any a (int-text i)) (go (+ i 1))) (if all (js-push-any a (js-length)))))
+      (= o 0) 0
+      (let (from (js-integer (js-whole-keys a o)))
+        (rec go (i 0)
+          (let (p (next-place o i))
+            (if (>= p 0)
+              (let (k (place-key o p))
+                (do (if (and (str? k) (not (js-own-name? k)) (or all (not (js-hidden? o p)))) (js-push-any a k)) (go (+ p 1)))))))
+        from))
+    a))
+(closed (js-whole-keys (a val) (o val)) val
+  (let (n (js-size (rec go (i 0 last -1)
+      (let (p (next-place o i))
+        (if (or (< p 0) (not (int? (place-key o p)))) a
+          (do (js-push-any a (place-key o p)) (go (+ p 1) p)))))))
+    (rec go (i 0) (if (< i n) (do (js-put a i (int-text (int-of (js-at a i)))) (go (+ i 1))) (int-word n)))))
+(closed (js-above-of (f val) (self val) (x val)) val
+  (let (m (if (str? x) (loadv ROOTS R-STRINGS) (table? x) (meta-of x) (function-object? x) (loadv ROOTS R-FUNCTION-PROTO) (loadv ROOTS R-OBJECT-PROTO))) (if (= m 0) JS-NULL m)))
+(closed (js-below (f val) (self val) (o val) (p val)) val
+  (do (if (table? o) (meta-set o (if (table? p) p (function-object? p) (js-home p) (val 0)))) o))
+(closed (js-trimmed (f val) (self val) (x val) (ends val)) val
+  (let (s (js-text (js-no-null f self x) 0) ends (int-of ends) n (str-len s)
+        from (if (& ends 1) (rec go (i 0) (let (w (if (< i n) (js-white s i) 0)) (if w (go (+ i w)) i))) 0)
+        to (if (& ends 2) (rec go (i n) (if (<= i from) i (let (w (js-white-before s i)) (if w (go (- i w)) i)))) n))
+    (str-part s from (- to from))))
+;; How many bytes the white space at place i has.
+(def (js-white (s val) i)
+  (let (w (utf8-at s i 1) c (if (< w 0) 0 (>> w 3)))
+    (if (case c (9 10 11 12 13 32 0xa0 0x1680 0x2028 0x2029 0x202f 0x205f 0x3000 0xfeff) 1 (u< (- c 0x2000) 11)) (& w 7) 0)))
+(def (js-white-before (s val) i) (rec go (k 1) (if (> k 3) 0 (and (>= (- i k) 0) (= (js-white s (- i k)) k)) k (go (+ k 1)))))
+(def (js-single (f val) (self val) (x val)) val (num-val (num (f32 (f32 (int (as-float (js-number x))) 1) 0))))
+;; READING THE TEXTS. Which names the program says, a bit for each hash: one too many only reads a text for nothing.
+(room NAMES-SAID 512) (room TEXTS-READ 64)
+(def (bit-of-room room b) (& (>> (load1 (+ room (>> b 3)) 0) (& b 7)) 1))
+(def (bit-put-on room b) (let (p (+ room (>> b 3))) (store1 p 0 (| (load1 p 0) (<< 1 (& b 7))))))
+(def (said-bit n first) (& (hash-word n first) 4095))
+(def (name-said (x val)) (bit-put-on NAMES-SAID (said-bit (str-len x) (load8 x BYTES))))
+;; What qx makes of the texts: how long it all is 2, the bit of its name 2, how long are the words in front of it 1, its name 1 and the text 2, then those. The words
+;; that begin an object of the library stand at the first text of that object.
+(def OWN-TEXTS-SIZE 32768)
+(room OWN-TEXTS OWN-TEXTS-SIZE own-texts-start)
+(def (in-words to t) (do (copy to (+ t 8) (load8 t 0)) (+ to (load8 t 0))))
+(def (own-texts-start to)
+  (let (all (JS-TEXTS) end (behind-term all))
+    (rec group (g (+ all 8) to to)
+      (if (< g end)
+        (let (last (behind-term g))
+          (rec row (r (+ g 16) to to begins (term-place (load8 g 8)))
+            (if (= r last) (group last to)
+              (let (name (term-place (load8 r 8)) n (load8 name 0) a (load8 name 8) text (term-place (load8 r 16))
+                    o (in-words (in-words (if begins (in-words (+ to 8) begins) (+ to 8)) name) text))
+                (store2 to 0 (- o to)) (store2 to 2 (said-bit n (if (< n 8) (& a (- (<< 1 (* 8 n)) 1)) a)))
+                (store1 to 4 (if begins (load8 begins 0) 0)) (store1 to 5 n) (store2 to 6 (load8 text 0))
+                (row (behind-term r) o 0)))))))))
+(def (said? p n) (and (bit-of-room NAMES-SAID (load2 p 2)) (not (bit-of-room TEXTS-READ n))))
+(data (JS-OWN) ("#fn" js-callable) ("#at" js-at-place) ("#int" js-whole) ("#array" js-is-array) ("#object" js-no-null) ("#keys" js-keys) ("#above" js-above-of) ("#proto" js-below) ("#trim" js-trimmed) ("#single" js-single) ("#lib" js-gets-own))
+;; What a group gives goes into its object, where no loop finds it.
+(closed (js-gets-own (f val) (self val) (to val) (from val)) val
+  (let (o (js-own-holder to))
+    (rec go (i 0) (let (p (next-place from i)) (if (>= p 0) (do (raw-set o (place-key from p) (place-value from p)) (if (= o (loadv ROOTS R-GLOBALS)) (js-bind-global (place-key from p))) (go (+ p 1))))))
+    (js-hides-so-far o) to))
+(def MOST-OWN-TEXT 65536)
+;; One text for what the program says of each group: #lib(Array.prototype,{map(f,t){..},..}); How long it is.
+(def (put-bytes to from n) (do (copy to from n) (+ to n)))
+(def (letters-in to w n) (do (store8 to 0 w) (+ to n)))
+(closed (texts-said to)
+  (rec row (p OWN-TEXTS n 0 o to from p some 0)
+    (let (size (load2 p 0) begins (load1 p 4) ends (and some (or (= size 0) begins)) o (if ends (letters-in o 0x3b297d 3) o) some (if ends 0 some) from (if begins p from))   ; `});`
+      (if (= size 0) (do (store8 o 0 0) (- o to))
+        (not (said? p n)) (row (+ p size) (+ n 1) o from some)
+        (let (o (if some (letters-in o ',' 1) (letters-in (put-bytes (letters-in o 0x2862696c23 5) (+ from 8) (load1 from 4)) 0x7b2c 2)))   ; `#lib(` and `,{`
+          (bit-put-on TEXTS-READ n)
+          (row (+ p size) (+ n 1) (put-bytes o (+ p 8 begins) (+ (load1 p 5) (load2 p 6))) from 1))))))
+(rare (texts-read)
+  (let (p (map-room MOST-OWN-TEXT))
+    (store8 OWN-TEXT 0 1)
+    (rec go () (let (n (texts-said p)) (if n (do (lua-call-0 (main-closure (parse p n))) (go)))))
+    (store8 OWN-TEXT 0 0) (sys 11 p MOST-OWN-TEXT)))
+(def (any-text-said?) (rec go (p OWN-TEXTS n 0) (let (size (load2 p 0)) (if (= size 0) 0 (said? p n) 1 (go (+ p size) (+ n 1))))))
+(def (library-said) (if (any-text-said?) (texts-read)))

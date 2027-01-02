@@ -920,7 +920,7 @@
   (if (= k ANY-KEY) (do (each-member m join-fact! p) 0)
     (let (present (read-under p m k lost)) (do (read-under p m ANY-KEY lost) present))))
 ;; What a key is, as far as x says
-(def (name-or-element v) (if (str? (val v)) v ELEMENT))
+(def (name-or-element v) (let (k (if JS (key-of (val v)) (val v))) (if (str? k) (int k) (and JS (boxed? k)) ANY-KEY ELEMENT)))
 (closed (key-in x)
   (if (formed x) ELEMENT
     (known x) (name-or-element (lo x))

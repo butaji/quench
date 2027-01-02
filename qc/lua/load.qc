@@ -16,7 +16,7 @@
 (def (parse-any p n)
   (let (binary (and n (= (load1 p 0) BINARY)))
     (if (not JS) (do (store8 ASKED-FN 0 0) (store8 STRIPS 0 0)))
-    (if (and (not JS) binary) (parse-dumped p n) (parse p n))))
+    (if (and (not JS) binary) (parse-dumped p n) (let (entry (parse p n)) (do (if JS (if (not HEARS) (library-said))) entry)))))
 (def WHOLE-SOURCE (<< 1 16))   ; reading so long a text uses up memory as it comes (on/linux.qc)
 ;; Return the entry number, or what the system says, which is not above zero, if the file could not be read. MODE says what may be in it. Release the mapping even on a syntax error.
 ;; All that comes out of a pipe, whose length nobody knows before. Writes where it is and how much room it has to AT, gives its length or the error.
