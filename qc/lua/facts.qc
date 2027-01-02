@@ -1291,7 +1291,7 @@
 (rare (answer-away m k) (let (p (fact-place OPEN k)) (do (join-under! p m k) (away (being-in (asked p))))))
 (def (plain-asked s) (if (>= s 0) (each-of s one-text-asked 0)))
 ;; How many of its operands G asks so. A row with one names register 0 as the other: that is the function itself.
-(def (asks-plain g) (if (not JS) 0 (case g (lua-unm lua-bnot js-number) 1 (js-ushr js-int-mod js-product lua-lt lua-le js-eq) 2 (if (and (>= g lua-add) (< g lua-unm)) 2 0))))
+(def (asks-plain g) (if JS (case g (lua-unm lua-bnot js-number) 1 (js-ushr js-int-mod js-product lua-lt lua-le js-eq) 2 (if (and (>= g lua-add) (< g lua-unm)) 2 0)) 0))
 (def (answers-itself? m) (or (may-be-table m) (table-being m) (is-function m)))
 (def (text-asked s by) (if (and (>= s 0) (!= by NIL) (!= (& by 255) K-TABLE)) (each-of s one-text-asked 0)))
 (def (cell-overwritten? pc)
