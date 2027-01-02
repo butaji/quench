@@ -481,7 +481,7 @@
   (if (ints? a b) (int-word (js-bits-of k (int-of a) (int-of b)))
     ;; `x | 0` makes a fraction whole: one instruction where it is known to be one.
     (and (int? b) (fraction? a b) (float? a) (f< (magnitude (num-of a)) 4294967296.0)) (int-word (js-bits-of k (trunc (num-of a)) (int-of b)))
-    (int-word (js-i32 (if (and (= k A-BAND) (int? b)) (& (js-bits-other k a b) (js-i32 (int-of b))) (js-bits-other k a b))))))
+    (int-word (let (x (js-bits-other k a b)) (if (and (= k A-BAND) (int? b)) (& x (js-i32 (int-of b))) x)))))
 (closed (js-ushr-other (a val) (b val)) val (int-word (>> (& (js-integer a) 0xffffffff) (& (js-integer b) 31))))
 (def (js-ushr (a val) (b val)) val (if (ints? a b) (int-word (>> (& (int-of a) 0xffffffff) (& (int-of b) 31))) (js-ushr-other a b)))
 (def (js-prototype) val (loadv ROOTS R-EQ))
@@ -710,6 +710,10 @@
         (store4 e 0 (+ at 1)) (store4 e 4 (- (g POS) base)) (store4 e 8 (g LINE)) (store4 e 12 head)
         (js-scan-next '}')))
     (if owner (head-says owner (load4 (+ NOTES (load4 e 12)) 4)))))
+;; The names that this pass asks for, by their bits: each other one is only said.
+(data (SPECIAL-WORDS) "this" "arguments" "eval" "get" "set" "async" "await" "static" "create" "defineProperty" "defineProperties" "__defineGetter__" "__defineSetter__")
+(room SPECIAL-NAMES 512 special-start)
+(def (special-start to) (rec go (p (+ (SPECIAL-WORDS) 8)) (if (< p (behind-term (SPECIAL-WORDS))) (do (bit-put-on to (term-bit (term-place (load8 p 0)))) (go (+ p 8))))))
 ;; Notes the names that belong to the whole body (or text, TOP) that is read up to its end. NAMES: how deep the `var` stands that goes on, LAST: the last note.
 (closed (names-noted head top)
   (let (deep (load8 AHEAD-AT 0) outer (load8 PASSES 0))
@@ -720,13 +724,13 @@
           (let (depth (- (load8 AHEAD-AT 0) deep) word (or (= prev '.') (= prev '?.')))
             (case k
               '<name>'
-                (let (x (token) pair (case (str-len x) 3 (and (not word) (or (name-is? x "get") (name-is? x "set")) (not (name-ends?))) (6 14 16) (let (k (definition? x)) (do (if (and k (not (load8 OWN-TEXT 0))) (definition-noted k)) 0)) 0) front (or (name-is? x "async") (name-is? x "await")))
-                  (name-said x)
-                  (if (not word) (do (if (not top) (top-mark x)) (name-passed x head)))
+                (let (x (token) bit (name-bit x) special (bit-of-room SPECIAL-NAMES bit) pair (case (if special (str-len x) 0) 3 (and (not word) (or (name-is? x "get") (name-is? x "set")) (not (name-ends?))) (6 14 16) (let (k (definition? x)) (do (if (and k (not (load8 OWN-TEXT 0))) (definition-noted k)) 0)) 0) front (and special (or (name-is? x "async") (name-is? x "await"))))
+                  (bit-put-on NAMES-SAID bit)
+                  (if (not word) (do (if (not top) (top-mark x)) (if special (name-passed x head))))
                   (next)
                   (if pair (accessor-noted))
                   ;; `async` and `await` change nothing of what stands in front of them, and `static {` begins a body.
-                  (if (and (comes? '{') (name-is? x "static")) (js-past-body 0))
+                  (if (and special (comes? '{') (name-is? x "static")) (js-past-body 0))
                   (go (if (and front (not word) (not (comes? '{'))) prev k) names list last))
               '<eof>' 0
               'super' (do (head-says head (+ READS-THIS READS-ARGUMENTS)) (next) (go k names list last))
