@@ -31,8 +31,8 @@
 ;; only for a finished program. ONCE does something with a function, and says 0 if it did so before.
 (def (each-with n once)
   (let (f (fn n))
-    (if (and (= (load4 f 44) 2) (call once n))
-      (rec go (i 0) (if (< i (fn-count f)) (let (g (callee (row-at (fn-rows f) i))) (do (if (and g (or (not (rare g)) (& (fn-notes (fn g)) LATE))) (each-with g once)) (go (+ i 1)))))))))
+    (if (and (= (load4 f 44) 2) (record-needed n) (call once n))
+      (rec go (i 0) (if (< i (fn-count f)) (let (g (callee (row-at (fn-rows f) i))) (do (if (and g (or (not (rare g)) (opens-seldom? g))) (each-with g once)) (go (+ i 1)))))))))
 (def (each-flagged flag other once)
   (rec go (n FIRST-OWN) (if (< n (made)) (do (if (and (& (load4 (fn n) 32) flag) (= (& (load4 (fn n) 32) OF-OTHER) other)) (each-with n once)) (go (+ n 1))))))
 (rare (each-open once)
@@ -40,28 +40,12 @@
 (room SHIPPED-FROM 8)   ; what lies from here on has been moved
 (closed (ship-once n)
   (let (f (fn n)) (if (>= (fn-facts f) (load8 SHIPPED-FROM 0)) 0 (do (ship f) 1))))
-;; The offset in each function record names its block in the open image, plus one.
-;; Restore its address only when a program reaches it.
-(def (keep-need kind to)
-  (if (and (or (= kind TO-FUNCTION) (= kind TO-VALUE)) (u< to (made))) (keep-rec to)))
-(closed (keep-rec n)
-  (if (not (record-needed n))
-    (let (f (fn n) b (reached-block n))
-      (store1 (+ RECORD-USE n) 0 (| (entry-needed n) 2))
-      (if (fn-rows f)
-        (rec go (i 0)
-          (if (< i (fn-count f))
-            (let (g (callee (row-at (fn-rows f) i)))
-              (do (if g (keep-rec g)) (go (+ i 1)))))))
-      (if b (each-need b keep-need))
-      (if (& (fn-notes f) FAMILY)
-        (do (if (kin? (+ n 1) n) (keep-rec (+ n 1))) (if (kin? (- n 1) n) (keep-rec (- n 1))))))))
 ;; Where records lie in the file as in memory (HOLED), a small block stands in those that nobody asks for. HOLE is where the last one ended.
 (def MOST-IN-HOLES 200)
 (room HOLE 8)
 (def (used? n) (or (= n (made)) (load1 (+ RECORD-USE n) 0)))
-;; How many records the file has. Only who can mix its own functions asks for others than those that are values.
-(def (records-kept) (rec go (n (made)) (if (or (opens?) (= n (+ FIRST-OWN 1)) (used? (- n 1))) n (go (- n 1)))))
+;; How many records the file has. Nobody asks for one behind those that are values or that a program can take along.
+(def (records-kept) (rec go (n (made)) (if (or (= n (+ FIRST-OWN 1)) (used? (- n 1))) n (go (- n 1)))))
 ;; Who is of a form or a family reads the notes of those beside it: a block that stands there must not say that it is one.
 (def (says-none? data at bytes)
   (rec go (k (& (- 40 at) (- FN 1)))
@@ -69,7 +53,7 @@
 (def (hole-for data bytes)
   (if (or (not HOLED) (> bytes MOST-IN-HOLES)) 0
     (rec go (at (pointer (load8 HOLE 0)))
-      (let (n (rec on (n (number-of-fn at)) (if (used? n) n (on (+ n 1)))))
+      (let (n (rec on (n (number-of-fn at)) (if (or (used? n) (>= (fn n) (+ at bytes))) n (on (+ n 1)))))
         (if (<= (+ at bytes) (fn n)) (if (says-none? data at bytes) (do (store8 HOLE 0 (+ at bytes)) at) (go (+ at 8)))
           (= n (made)) 0
           (go (fn (rec on (n n) (if (and (used? n) (!= n (made))) (on (+ n 1)) n)))))))))
@@ -90,8 +74,7 @@
     (rec mark (n FIRST-OWN p start)
       (if (< n (made))
         (let (f (fn n))
-          (if (or (fn-rows f) (entry-needed n)) (keep-rec n))
-          (mark (+ n 1) (if (or (asks-form? f) (& (load4 f 32) HOLDS-FORM)) (do (store4 p 0 (| n (<< (rec go (l (load8 LAST-GIVEN 0)) (and l (or (= (load8 l 8) n) (go (load8 l 0))))) 16))) (+ p 4)) p)))
+          (mark (+ n 1) (if (and (record-needed n) (or (asks-form? f) (& (load4 f 32) HOLDS-FORM))) (do (store4 p 0 (| n (<< (rec go (l (load8 LAST-GIVEN 0)) (and l (or (= (load8 l 8) n) (go (load8 l 0))))) 16))) (+ p 4)) p)))
         (do (store4 p 0 0) (take (- (+ p 4) start)))))
     (store8 HOLE 0 (fn FIRST-OWN))
     (rec go (i 0)
@@ -180,13 +163,12 @@
     (demand main make gap after start rules)
     (if rules (image name rooms main gap after start end)
       (let (after (whole-around (take 0)) opens (opens?))
-        (store8 (fn 0) 8 after) (store8 (fn 1) 0 gap)
+        (store8 (fn 0) 8 after) (store8 (fn 1) 0 (if (load8 CUTS 0) (load8 CUTS 8) gap))
         (let (from (take 0))
-          (if opens (do (store8 SHIPPED-FROM 0 (int from)) (each-open ship-once)))
-          (rec go (n FIRST-OWN) (if (< n (made)) (let (f (fn n) r (if opens (reached-block n) 0)) (do (if (and opens (= (load4 f 44) 2)) 0 (and r (asks-form? f)) (ship f) (do (gone-rows f) (if r (store8 f 8 (load8 (effect-at n) 0))))) (go (+ n 1)))))))
+          (if opens (do (programs-reach) (store8 SHIPPED-FROM 0 (int from)) (each-open ship-once)))
+          (rec go (n FIRST-OWN) (if (< n (made)) (let (f (fn n) r (if opens (reached-block n) 0)) (do (if (and opens (record-needed n) (= (load4 f 44) 2)) 0 (and r (record-needed n) (asks-form? f)) (ship f) (do (gone-rows f) (if r (store8 f 8 (load8 (effect-at n) 0))))) (go (+ n 1)))))))
         (if opens
           (do (rec go (l (load8 LAST-GIVEN 0)) (if l (do (gives-between (fn (load8 l 8)) (load8 l 16) (load8 l 24)) (gives-what (fn (load8 l 8)) (load8 l 32)) (go (load8 l 0)))))
-              (each-form keep-rec)
               (blocks-kept)
               (rec go (n FIRST-OWN) (if (< n (made)) (do (if (fn-rows (fn n)) (store8 (fn n) 0 WITH-QX)) (go (+ n 1)))))))
         (rec go (n FIRST-OWN) (if (< n (made)) (if (> (fn-rows (fn n)) WITH-QX) (wrong "rows of the interpreter are left in an open program\n") (go (+ n 1)))))

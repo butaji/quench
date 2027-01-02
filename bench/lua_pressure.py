@@ -40,8 +40,19 @@ def profile(seed, band="auto"):
                         "V8-v7": r.choice(("priority-dispatch", "rotate-dispatch", "promote-task"))})
 
 
-def launch(seed, p):
+def residue(modulus, portable):
+    """The nonnegative residue modulo a power of two."""
+    return f"% {modulus}" if portable else f"& {modulus-1}"
+
+
+def arithmetic(portable):
+    # Use only exact, bounded integer arithmetic on number-only runtimes.
+    return residue(65536, portable), "+" if portable else "~"
+
+
+def launch(seed, p, portable=False):
     """Decode wire records and serialize a summary before launch completes."""
+    mask, combine = arithmetic(portable)
     r = random.Random(f"apps-v2/wire/{seed}")
     def sample(i):
         if p["distribution"] == "skewed":
@@ -58,8 +69,8 @@ def launch(seed, p):
     if c >= 48 and c <= 57 then
       v = v*10+c-48
     else
-      fields = (fields*{p['factor']} + v + c) & 65535
-      if c == 59 then x = (x ~ fields) & 65535 end
+      fields = (fields*{p['factor']} + v + c) {mask}
+      if c == 59 then x = (x {combine} fields) {mask} end
       v = 0
     end
   end"""
@@ -68,54 +79,60 @@ def launch(seed, p):
         decode = f"""for j=1,#wire,2 do
     local c = wire:byte(j)
     for k=1,wire:byte(j+1)-48 do
-      fields = (fields*{p['factor']} + c) & 65535
+      fields = (fields*{p['factor']} + c) {mask}
     end
-    x = (x + fields) & 65535
+    x = (x + fields) {mask}
   end"""
     return f"""do
   local wire = "{wire}"
   local fields = tonumber(arg[2] or "{r.randrange(1,65536)}")
   {decode}
   local summary = fields .. ":" .. x
-  x = (x + fields + #summary * summary:byte(1)) & 65535
+  x = (x + fields + #summary * summary:byte(1)) {mask}
 end"""
 
 
-def graph(p):
+def graph(p, portable=False):
     """Two arrays encode a sparse graph, live across the application work."""
-    edge = {"uniform": f"j*{p['step']} + x", "clustered": "j + (x & 31)",
-            "skewed": "j // 2 + x"}[p["distribution"]]
+    mask, _ = arithmetic(portable)
+    edge = {"uniform": f"j*{p['step']} + x",
+            "clustered": f"j + (x {residue(32, portable)})",
+            "skewed": "math.floor(j / 2) + x" if portable else "j // 2 + x"}[p["distribution"]]
     return f"""local links, weights, tickets = {{}}, {{}}, {{}}
 local node = 1 + x % {p['nodes']}
 for j=1,{p['nodes']} do
   links[j] = 1 + ({edge}) % {p['nodes']}
-  weights[j] = (j*{p['factor']} + x) & 65535
+  weights[j] = (j*{p['factor']} + x) {mask}
 end"""
 
 
-def schedule(p):
+def schedule(p, portable=False):
     """Traverse the graph and dispatch bursts through a bounded moving window."""
+    mask, combine = arithmetic(portable)
+    byte = residue(256, portable)
     rule = p["motifs"]["AWFY"]
     if rule == "constraint-update":
-        evolve = "score = (score + ((goal - score) // 3) + tick) & 65535"
-        update = "weights[nextNode] = (weights[node] + score) & 65535"
+        delta = "math.floor((goal - score) / 3)" if portable else "((goal - score) // 3)"
+        evolve = f"score = (score + {delta} + tick) {mask}"
+        update = f"weights[nextNode] = (weights[node] + score) {mask}"
     elif rule == "particle-step":
-        evolve = "velocity = (velocity + tick - (score >> 9)) & 255\n      score = (score + velocity) & 65535"
+        drag = "math.floor(score / 512)" if portable else "(score >> 9)"
+        evolve = f"velocity = (velocity + tick - {drag}) {byte}\n      score = (score + velocity) {mask}"
         update = "links[node] = 1 + (nextNode + velocity) % " + str(p["nodes"])
     else:
-        evolve = f"score = ((score * {p['factor']} + tick) ~ j) & 65535"
-        update = "weights[node] = (weights[nextNode] ~ score) & 65535"
+        evolve = f"score = ((score * {p['factor']} + tick) {combine} j) {mask}"
+        update = f"weights[node] = (weights[nextNode] {combine} score) {mask}"
     policy = p["motifs"]["V8-v7"]
     index = "turn" if policy == "rotate-dispatch" else "score + turn"
     promote = ""
     if policy == "promote-task":
         promote = "tickets[slot] = tickets[1]\n        slot = 1"
     return f"""do
-  local turn, velocity = 0, x & 255
+  local turn, velocity = 0, x {byte}
   for j=1,n do
     local nextNode = links[node]
     local goal = weights[nextNode]
-    local score = (goal + x + j) & 65535
+    local score = (goal + x + j) {mask}
     for tick=1,{p['ticks']} do
       {evolve}
     end
@@ -125,16 +142,16 @@ def schedule(p):
         turn = turn + 1
         local slot = 1 + ({index}) % {p['retained']}
         local prior = tickets[slot]
-        if prior then score = (score + prior[1] + prior[2]) & 65535 end
+        if prior then score = (score + prior[1] + prior[2]) {mask} end
         {promote}
         tickets[slot] = {{node, score}}
       end
     end
     node = 1 + (nextNode + score) % {p['nodes']}
-    x = (score + weights[node]) & 65535
+    x = (score + weights[node]) {mask}
   end
   for j=1,{p['retained']} do
     local ticket = tickets[j]
-    if ticket then x = (x + ticket[1] + ticket[2]) & 65535 end
+    if ticket then x = (x + ticket[1] + ticket[2]) {mask} end
   end
 end"""

@@ -11,14 +11,16 @@
 (def (memory-wide? m) (load8 (pointer m) -24))
 ;; Where the memories of this process lie: one behind the other, each with the room that it may ever have.
 (def MEMORIES-AT (<< 1 44))
+(def (near-memories? p) (or (u< (- p FIRST-MEMORY) (+ REACH PAGE-64K)) (u< (- p MEMORIES-AT) (<< 1 46))))
 (room MEMORIES-END 8)
 (def MOST-PAGES 65536)
+(def REACH (+ (<< 1 33) PAGE-64K))       ; an address of 32 bits, an offset and the bytes there: all that isn't memory as far as that stays empty
 (def (at-most n most) (if (u< n most) n most))
 (def (room-pages most) (at-most most MOST-PAGES))
 (def (pages-mapped at bytes) (sys 9 at bytes 3 0x4032 -1 0))
 (room MEMORIES VEC)
 (closed (memory-new pages most wide)
-  (let (from (max MEMORIES-AT (load8 MEMORIES-END 0)) m (+ from PAGE-64K) bytes (+ PAGE-64K (* PAGE-64K (room-pages most))))
+  (let (from (if (= (load8 MEMORIES 0) 0) FIRST-MEMORY (max MEMORIES-AT (load8 MEMORIES-END 0))) m (+ from PAGE-64K) bytes (+ PAGE-64K (if wide (* PAGE-64K (room-pages most)) REACH)))
     (store8 MEMORIES-END 0 (+ from bytes)) (vec-add MEMORIES m) (memory-there m pages most wide) m))
 (def (memory-there m pages most wide)
   (if (< (pages-mapped (- m PAGE) (+ PAGE (* pages PAGE-64K))) 0) (trap "out of memory")) (store8 (pointer m) -8 (* pages PAGE-64K)) (store8 (pointer m) -16 most) (store8 (pointer m) -24 wide))

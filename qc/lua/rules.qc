@@ -112,11 +112,11 @@
 (def (js-is-type (x val) (k val))
   (case (int-of k)
     0 (= x 0)
-    1 (and (= (tag-of x) T-BOOL) (!= x JS-NULL))
+    1 (= (tag-of x) T-BOOL)
     2 (number? x)
     3 (str? x)
     4 (or (= x JS-NULL) (table? x))
-    (and (!= x 0) (!= (tag-of x) T-BOOL) (not (number? x))
+    (and (not (js-nullish? x)) (!= (tag-of x) T-BOOL) (not (number? x))
          (let (kd (kind-of x)) (and (!= kd K-STR) (!= kd K-TABLE) (!= kd K-THREAD) (!= kd K-VALS))))))
 (room FAULT-AT 8)            ; the row whose operation wasn't the usual one, 0 if no row does it: whoever goes on to what may say what its operand is called writes it
 (def (at-row! row) (store8 FAULT-AT 0 row))
@@ -413,10 +413,10 @@
 (closed (op-verb k) val (let (m (str-text (op-name k))) (str-part m 2 (- (str-len m) 2))))
 (def (power-of-two? b) (and (> b 0) (= (& b (- b 1)) 0)))
 ;; Both round down. By a number above 0 nothing is asked about the numbers, as that would be a guess each time: with s the sign of a, 0 or -1, a ^ s is a or -1 - a,
-;; which is never below 0, and so is its quotient.
+;; which is never below 0, and so are its quotient and its rest.
 (def (mod-of a b)
   (if (power-of-two? b) (& a (- b 1))
-    (> b 0) (let (r (% a b)) (+ r (& b (>>> r 63))))
+    (> b 0) (let (s (>>> a 63)) (+ (^ (% (^ a s) b) s) (& b s)))
     (let (r (% a b)) (if (> r 0) (+ r b) r))))
 (def (idiv-of a b)
   (if (power-of-two? b) (>>> a (ctz b))

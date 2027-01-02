@@ -46,9 +46,10 @@
 (def (shift ext m n) (do (rex 1 0 m) (b (if (= n 1) 0xd1 0xc1)) (pair ext m) (if (!= n 1) (b n)) (put-text)))
 (def (lea r base disp) (rm 1 0x8d r base disp))
 (def (index-fits i n k) (u< k 4))
-(def (lea-sum r base index scale)
+(def (lea-sum r base index scale) (lea-sum-by r base index scale 0))
+(def (lea-sum-by r base index scale disp)
   (do (b (| 0x48 (<< (& (>> r 3) 1) 2) (<< (& (>> index 3) 1) 1) (& (>> base 3) 1)))
-      (b 0x8d) (indexed r base index scale 0) (put-text)))
+      (b 0x8d) (indexed r base index scale disp) (put-text)))
 (def (indexed r base index scale disp)
   (do
     (b (| 4 (distance-form base disp) (<< (& r 7) 3)))
@@ -215,9 +216,11 @@
 
 ;; An operation of register r and the word v, which lies behind the code.
 (def (with-word op r v) (do (rex 1 r 0) (code op) (b (| 5 (<< (& r 7) 3))) (far TO-WORD v 0) (put-text)))
-;; What was added to the kept constant to make b, only for row i, or -1.
-(def (kept-and-what b i)
-  (let (at (sum-of b i) r (its-row at)) (if (and (>= at 0) (= (row-op r) 24) (fixed (row-b r)) (is-kept (constant-of (row-b r)))) (row-a r) -1)))
+;; How far a constant is from the kept one, if an address can add that.
+(def (by-kept? v) (word-4 (- v (kept-constant))))
+;; The row of the sum b, only for row i, that adds a word with a constant near the kept one, or -1.
+(def (near-kept-sum b i)
+  (let (at (sum-of b i) r (its-row at)) (if (and (>= at 0) (= (row-op r) 24) (fixed (row-b r)) (by-kept? (constant-of (row-b r)))) at -1)))
 ;; Was a read a moment ago, or given by a call? No loop that repeats stands in between.
 (def (just-read? a i) (let (at (made-row a) op (if (>= at 0) (its-op at) 0)) (and (or (= op O-LOADV) (= op 19) (is-call op)) (same-since a at i 0))))
 ;; Compares a and b for test op; flags are set.
@@ -228,9 +231,11 @@
           (let (p (place-once a i)) (if (= (constant-of b) 0) (rr 0x85 p p) (ri 7 p (constant-of b))) (ready a p RAX))
         ;; A constant near the kept one: x + (kept - v) is asked for that. Where x comes from memory itself, a second read would wait behind it.
         (and (= op 36) (fixed b) (just-read? a i) (word-4 (- (kept-constant) (constant-of b)))) (let (p (place-once a i)) (rr 0x3b RAX KEEPS-CONSTANT) (lea RAX p (- (kept-constant) (constant-of b))) (ready a p RAX))
-        ;; kept u< x + kept needs no register for the sum.
-        (and (= op 38) (fixed a) (is-kept (constant-of a)) (>= (kept-and-what b i) 0))
-          (let (x (kept-and-what b i) p (place-once x i)) (rr 0x3b KEEPS-CONSTANT RAX) (lea-sum RAX p KEEPS-CONSTANT 0) (ready x p RAX))
+        ;; kept u< x + kept needs no register for the sum, and so it is with constants near the kept one.
+        (and (= op 38) (fixed a) (by-kept? (constant-of a)) (>= (near-kept-sum b i) 0))
+          (let (r (its-row (near-kept-sum b i)) x (row-a r) p (place-once x i) v (constant-of a))
+            (if (is-kept v) (rr 0x3b KEEPS-CONSTANT RAX) (with-word 0x39 RAX v))
+            (lea-sum-by RAX p KEEPS-CONSTANT 0 (- (constant-of (row-b r)) (kept-constant))) (ready x p RAX))
         (and (fixed b) (< (fixed-reg (constant-of b)) 0)) (let (p (place-once a i)) (with-word 0x3b p (constant-of b)) (ready a p RAX))
         (>= (read-here b i) 0) (let (p (find-place a RDX -1 0 0)) (address-of (read-here b i) i (bit-of a)) (mem 1 0x3b p 0) (put-text) (address-ready) (ready a p RDX))
         (let (p (place-once a i) q (find-place b RDX -1 0 (bit-of a))) (rr 0x3b p q) (ready a p RAX) (ready b q RDX)))
@@ -339,6 +344,12 @@
     (let (to (goal d RAX) p (find-place original RAX to 0 0))
       (lea-sum to RDX p 0)
       (ready original p RAX))))
+;; The lower half of a word: what writes 32 bits clears the others, and a sum is worked out on the way.
+(def (print-low d a i)
+  (let (to (goal d RAX))
+    (choose-address a 0 i 0)
+    (if (and (= (load8 MEMORY 8) NOWHERE) (= (load8 MEMORY 24) 0)) (let (p (load8 MEMORY 0)) (do (rex 0 to p) (b 0x8b) (pair to p))) (mem 0 0x8d to 0))
+    (put-text) (address-ready)))
 (def (print-two op d a b i)
   (let (wide (and (= op 24) (> i 0) (= (its-op (- i 1)) 29)))
   (if (and wide (!= d a) (wide-sum? b a i)) (print-wide-sum d b a)
@@ -354,6 +365,7 @@
     (u< (- op 40) 4) (print-floats op d a b i)
     (u< (- op 27) 3) (print-wide op d a b)
     (u< (- op 33) 3) (print-shift op d a b i)
+    (and (= op 30) (fixed b) (= (constant-of b) 0xffffffff)) (print-low d a i)
     (let (to (goal d RAX) k (if (fixed b) (constant-of b) LOWEST) p (find-place a RAX to 0 0))
       (if (word-4 k)
           (do

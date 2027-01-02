@@ -16,6 +16,7 @@
   (let (own-mask (rec m (k 0 acc 0) (if (= k (min (fn-params f) 8)) acc (m (+ k 1) (| acc (if (= (fact-uses (+ (fn-facts f) (* k FACT))) 0) (<< 1 k) 0))))))
     (if (!= (load1 UNREAD-ARGS n) own-mask) (store1 UNREAD-ARGS n own-mask))
     (strip-unread-in (fn-rows f) (fn-count f) n (plainer n) own-mask)))
+(given BEFORE-PRINT 8)    ; what a language does with the rows right before they are printed, or 0
 (def (printed body program mark)
   (let (open (function) opened (do (store8 REPLACED 0 (fn-rows (fn body))) (forms-opened body (fn open))))
     (store8 REPLACED 0 0)
@@ -23,6 +24,7 @@
     (if (and program (not (gets-code? program))) (unread-unpassed (fn open) (/ (- program (functions)) FN)))
     ;; Only native instructions have local lane labels. LLVM vectorizes the scalar rows.
     (if (and (> LANES 1) (not (load8 IR-OUT 0))) (laned (fn open)))
+    (if (load8 BEFORE-PRINT 0) (call (load8 BEFORE-PRINT 0) (fn open)))
     (compiler-away)   ; what mixes isn't needed while this is printed
     (print-from open opened program (made))
     (if (> LANES 1) (store8 LANED 8 0))
