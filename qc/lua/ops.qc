@@ -498,11 +498,13 @@
 ;; The low word counts list elements, the high word reserves named slots.
 ;; Allocate the list last so it can grow in place until the next allocation.
 (def (lua-table (layout val) (many val)) val
-  (finalizers-first) (then-made (if (and JS (= (tag-of many) T-MANY)) (plain-table-with layout (val (address many)))
-    (and (= (facts-say F-ROUND (val B-REGION) (val 0)) 1) (& (int many) IN-REGION)) (table-in-region layout (^ (int many) IN-REGION))
-    ;; the usual one: all is known of it but the layout. An object of JS whose names are known gets no room for more.
-    (or (= (int many) 0) (and JS (!= (keys-count layout) 0) (= (& (int many) 0xffffffff) 0))) (table-with layout)
-    (table-with-both HEAP layout (int many)))))
+  (finalizers-first)
+  (let (layout (if (and JS (= (load1 layout 0) K-VALS)) (loadv layout 8) layout))
+    (then-made (if (and JS (= (tag-of many) T-MANY)) (plain-table-with layout (val (address many)))
+      (and (= (facts-say F-ROUND (val B-REGION) (val 0)) 1) (& (int many) IN-REGION)) (table-in-region layout (^ (int many) IN-REGION))
+      ;; the usual one: all is known of it but the layout. An object of JS whose names are known gets no room for more.
+      (or (= (int many) 0) (and JS (!= (keys-count layout) 0) (= (& (int many) 0xffffffff) 0))) (table-with layout)
+      (table-with-both HEAP layout (int many))))))
 (def (table-with-both at (layout val) many) val
   (let (n (& many 0xffffffff) layout (told F-SETTLED layout layout) t (table-expecting at layout (if (and JS (!= (keys-count layout) 0)) 0 (>> many 32))))
     (if (and n (not (room-behind layout))) (store8 t 16 (new-list-at at n))) t))

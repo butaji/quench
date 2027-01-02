@@ -522,7 +522,7 @@
 (rare (js-settle (t val) site)
   (let (l (layout-of t) n (keys-count l))
     (if (and (not (own? l)) (>= n (keys-count (loadv site 0))) (<= n MOST-SETTLED))
-      (do (store8 site 0 (settled-as l)) (if (!= (meta-of t) (loadv ROOTS R-OBJECT-PROTO)) (class-settles (class-wanted t) (val (load8 site 0)))))) 0))
+      (do (store8 site 0 (settled-as l)) (if (and (block-on B-CLASSES) (!= (meta-of t) (loadv ROOTS R-OBJECT-PROTO))) (class-settles (class-wanted t) (val (load8 site 0)))))) 0))
 (def (js-result (v val) (t val)) val (if (or (table? v) (is-function (kind-of v))) v t))
 ;; A record: free, the object, the place of its layout, free behind it, and the arguments.
 (closed (new-begins)
