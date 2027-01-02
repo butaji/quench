@@ -17,7 +17,7 @@
 ;; A program is JavaScript by how the name of its file ends.
 (def JS-MODULE 2)
 (room JS-MODULE-READ 8)
-(letters (js:file) (or (".js" 1) (".mjs" JS-MODULE) (".cjs" 1)))
+(letters (js:file) (or (".js" 1) (".mjs" JS-MODULE) (".cjs" 1) (".ts" JS-MODULE) (".tsx" JS-MODULE)))
 
 ;; LETTERS
 (use "js/lexical.qc")

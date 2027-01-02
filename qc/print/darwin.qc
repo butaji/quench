@@ -15,6 +15,11 @@
             (bsd 197)
             (copy-place 5 9) (copy-place 4 8) (copy-place 14 4)
             (arm 0x9a8a1063) (arm 0xf27b015f) (load-word 3 0x1002))
+        (or (= n 54) (= n 363))
+          (do
+            (copy-place 4 14)
+            (bsd (bsd-call n))
+            (copy-place 5 9) (copy-place 4 8) (copy-place 14 4) (copy-place 3 10))
         (bsd (bsd-call n)))
         (if (= n 13) (signal-entry))
         (if (= n 2) (do (arm 0x9a8b0021) (arm 0xf100003f) (load-word 11 0x601)))

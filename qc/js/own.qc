@@ -50,6 +50,52 @@
 (closed (js-exact-key (k val)) val (if (= k 0) (js-end-mark) (nan-word? k) (name-of "\s#NaN") (float? k) (let (w (whole-of k)) (if (= w 0) k w)) k))
 (closed (js-finds (f val) (self val) (t val) (k val)) val (let (k (js-exact-key k)) (if (int? k) (integer-far t k) (slot-get (field-slot t k)))))
 (closed (js-keeps (f val) (l val)) val (let (t (lua-pick l 1) k (js-exact-key (lua-pick l 2)) v (lua-pick l 3)) (do (raw-put t k v (if (int? k) 0 (field-slot t k))) (val 0))))
+;; Native Map fast-path storing [table, keys, vals, size] under a single hidden key.
+(def (js-map-box (m val)) val (raw-get m (name-of "\s#map")))
+(closed (js-map-init (f val) (self val) (m val)) val
+  (let (k (js-empty) v (js-empty) b (stay-4 (new-table) k v (int-word 0)))
+    (raw-set m (name-of "\s#map") b)
+    (raw-set m (name-of "\s#mk") k)
+    (raw-set m (name-of "\s#mv") v)
+    m))
+(closed (js-map-get (f val) (self val) (m val) (k val)) val
+  (let (b (js-map-box m) t (stay-at b 0) ek (js-exact-key k)
+        idx (if (int? ek) (integer-far t ek) (slot-get (field-slot t ek))))
+    (if (= idx 0) (val 0) (js-at (stay-at b 2) (int-of idx)))))
+(closed (js-map-has (f val) (self val) (m val) (k val)) val
+  (let (b (js-map-box m) t (stay-at b 0) ek (js-exact-key k)
+        idx (if (int? ek) (integer-far t ek) (slot-get (field-slot t ek))))
+    (lua-bool (!= idx 0))))
+(closed (js-map-set (f val) (self val) (m val) (k val) (v val)) val
+  (let (b (js-map-box m) t (stay-at b 0) ks (stay-at b 1) vs (stay-at b 2)
+        ek (js-exact-key k)
+        idx (if (int? ek) (integer-far t ek) (slot-get (field-slot t ek))))
+    (if (!= idx 0)
+      (raw-set vs idx v)
+      (let (n (js-size ks) nk (if (= k (int-word 0)) (int-word 0) k))
+        (raw-put t ek (int-word n) (if (int? ek) 0 (field-slot t ek)))
+        (js-put ks n nk)
+        (js-length-set ks (int-word (+ n 1)) 0)
+        (js-put vs n v)
+        (js-length-set vs (int-word (+ n 1)) 0)
+        (stay-put b 3 (int-word (+ (int-of (stay-at b 3)) 1)))))
+    m))
+(closed (js-map-size (f val) (self val) (m val)) val
+  (stay-at (js-map-box m) 3))
+(closed (js-map-keys (f val) (self val) (m val)) val
+  (stay-at (js-map-box m) 1))
+(closed (js-map-vals (f val) (self val) (m val)) val
+  (stay-at (js-map-box m) 2))
+(closed (js-map-del (f val) (self val) (m val) (k val)) val
+  (let (b (js-map-box m) t (stay-at b 0) ek (js-exact-key k)
+        idx (if (int? ek) (integer-far t ek) (slot-get (field-slot t ek))))
+    (if (= idx 0) (val FALSE)
+      (let (ks (stay-at b 1) vs (stay-at b 2))
+        (raw-put t ek (val 0) (if (int? ek) 0 (field-slot t ek)))
+        (raw-set ks idx ks)
+        (raw-set vs idx (val 0))
+        (stay-put b 3 (int-word (- (int-of (stay-at b 3)) 1)))
+        (val TRUE)))))
 (def (js-single (f val) (self val) (x val)) val (num-val (num (f32 (f32 (int (as-float (js-number x))) 1) 0))))
 ;; What qx makes of the locales: where the next one is 4, how long its name is 1, the name and its text.
 (def LOCALES-SIZE 393216)
@@ -168,7 +214,7 @@
 ;; The list of the bindings remembers which were read: a finished program has it, too.
 (def (text-read? n) (!= (integer-get (loadv ROOTS R-BINDINGS) (int-word n)) 0))
 (def (said? p n) (and (said-bit? (load2 p 2)) (not (text-read? n)) (let (by (load2 p 6) asked (bit-of-room NAMES-ASKED (few-bits (load2 p 2)))) (if (= by 0) 1 (= by COMES-LATER) asked (>= by BY-OBJECT) (and asked  (both-said? (- by BY-OBJECT) (load2 p 2))) (text-read? (- by 1)))) (is-name? (+ p 8 (load1 p 4)) (load1 p 5))))
-(data (JS-OWN) ("#nodePathNormalize" js-path-normalize ALL) ("#nodePathJoin" js-path-join ALL) ("#nodePathIsAbsolute" js-path-is-absolute ALL) ("#nodePathDirname" js-path-dirname ALL) ("#nodePathBasename" js-path-basename ALL) ("#nodePathExtname" js-path-extname ALL) ("#nodePathParse" js-path-parse ALL) ("#nodePathFormat" js-path-format ALL) ("#nodePathResolve" js-path-resolve ALL) ("#nodePathRelative" js-path-relative ALL) ("#nodeCache" js-node-cache) ("#nodeRequire" js-node-require) ("#nodeInstall" js-node-install) ("#fn" js-callable) ("#gap" js-gap) ("#full" js-full) ("#at" js-at-place) ("#int" js-whole) ("#array" js-is-array) ("#like" js-like) ("#made" js-made-in) ("#object" js-no-null) ("#keys" js-keys) ("#above" js-above-of) ("#proto" js-below) ("#trim" js-trimmed) ("#single" js-single) ("#lib" js-gets-own) ("#answers" js-answers-for ALL) ("#block" js-block-told) ("#table" js-plain-table) ("#json" js-json) ("#jsontext" js-json-text) ("#find" js-finds) ("#keep" js-keeps ALL) ("#clock" js-clock) ("#days" js-days) ("#date" js-date) ("#plain" js-plain-of) ("#symbol" js-symbol) ("#says" js-symbol-says) ("#format" js-formatted) ("#uri" js-uri-in) ("#unuri" js-uri-out)
+(data (JS-OWN) ("#nodeEnv" js-process-env) ("#nodeReadSync" js-fs-read-sync) ("#nodeHttpListen" js-http-listen) ("#mapInit" js-map-init) ("#mapGet" js-map-get) ("#mapHas" js-map-has) ("#mapSet" js-map-set) ("#mapSize" js-map-size) ("#mapDel" js-map-del) ("#mapKeys" js-map-keys) ("#mapVals" js-map-vals) ("#nodePathNormalize" js-path-normalize ALL) ("#nodePathJoin" js-path-join ALL) ("#nodePathIsAbsolute" js-path-is-absolute ALL) ("#nodePathDirname" js-path-dirname ALL) ("#nodePathBasename" js-path-basename ALL) ("#nodePathExtname" js-path-extname ALL) ("#nodePathParse" js-path-parse ALL) ("#nodePathFormat" js-path-format ALL) ("#nodePathResolve" js-path-resolve ALL) ("#nodePathRelative" js-path-relative ALL) ("#nodeCache" js-node-cache) ("#nodeRequire" js-node-require) ("#nodeInstall" js-node-install) ("#fn" js-callable) ("#gap" js-gap) ("#full" js-full) ("#at" js-at-place) ("#int" js-whole) ("#array" js-is-array) ("#like" js-like) ("#made" js-made-in) ("#object" js-no-null) ("#keys" js-keys) ("#above" js-above-of) ("#proto" js-below) ("#trim" js-trimmed) ("#single" js-single) ("#lib" js-gets-own) ("#answers" js-answers-for ALL) ("#block" js-block-told) ("#table" js-plain-table) ("#json" js-json) ("#jsontext" js-json-text) ("#find" js-finds) ("#keep" js-keeps ALL) ("#clock" js-clock) ("#days" js-days) ("#date" js-date) ("#plain" js-plain-of) ("#symbol" js-symbol) ("#says" js-symbol-says) ("#format" js-formatted) ("#uri" js-uri-in) ("#unuri" js-uri-out)
   ("#view" js-view) ("#of" js-view-of) ("#size" js-kind-size) ("#move" js-moved) ("#look" js-looked) ("#put" js-put-in) ("#escape" js-escape) ("#read" js-file-read) ("#locale" js-locale) ("#last" js-last) ("#parts" js-parts) ("#code" js-module-code) ("#cell" js-cell) ("#from64" js-from-64) ("#asint" js-as-int) ("#asuint" js-as-uint)
   ("#proxy" js-proxy-made) ("#asked" proxy-asked-for) ("#get" js-read-for) ("#set" js-written-for)
   ("#wasm" js-wasm-begins) ("#module" js-wasm-module) ("#ports" js-wasm-says) ("#links" js-wasm-links) ("#sections" js-wasm-sections) ("#exception" js-wasm-exception) ("#memory" js-wasm-memory) ("#buffer" js-wasm-buffer) ("#grows" js-wasm-grows) ("#cells" js-wasm-table) ("#global" js-wasm-global) ("#function" js-wasm-function))

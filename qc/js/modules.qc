@@ -1,5 +1,6 @@
 ;; MODULES. A module's text is taken apart before it is read: what it imports and exports goes into a list, and what is left is the body of an async function
 ;; (js/library.qc, `import`). Each part is four values: the module that is asked (undefined: this one), the name there, the name here, whether it is exported.
+(use "js/ts.qc")
 (def (part-of-module (l val) (there val) (here val) exported)
   (js-push-any l (val 0)) (js-push-any l there) (js-push-any l here) (js-push-any l (truth-val exported)))
 (def (truth-val is) val (if is (val TRUE) (val FALSE)))
@@ -68,6 +69,7 @@
 (def (module-parted (s val)) val
   (let (s (bytes-written s 1) n (str-len s) p (map-room (+ n 8)) l (js-empty))
     (copy p (+ (int s) BYTES) n)
+    (if (ts-active?) (ts-check-and-strip p n))
     (js-read-from p) (store8 JS-MODULE-READ 0 1) (s POS p) (s END (+ p n)) (s LINE 1) (js-read-again) (store8 PASSES 0 1)
     (next)
     (rec go (prev ';')
@@ -78,8 +80,11 @@
           (do (if (= k '<name>') (name-said (token))) (js-scan-next prev) (go k)))))
     (store8 PASSES 0 0)
     (js-push-any l (utf8-text p n)) (sys 11 p (+ n 8)) (list-1 l)))
-(closed (js-parts (f val) (self val) (x val)) val 
-  (let (r (read-chunk module-parted x)) (if (= (list-count r) 1) (list-at r 0) (thrown (js-error-object (loadv ROOTS R-SYNTAX-PROTO) (list-at r 1))))))
+(closed (js-parts (f val) (self val) (x val) (path val)) val
+  (do (if (str? path) (ts-set-path path) (store8 TS-CURRENT 0 0))
+    (let (r (read-chunk module-parted x))
+      (store8 TS-CURRENT 0 0)
+      (if (= (list-count r) 1) (list-at r 0) (thrown (js-error-object (loadv ROOTS R-SYNTAX-PROTO) (list-at r 1)))))))
 (closed (js-module-code (f val) (self val) (x val) (env val)) val (js-evaluate x env))
 ;; The variable that a function F without parameters answers with: its cell, if it has value V. Or a new one; if F is one it gets V.
 (closed (js-cell (f val) (self val) (g val) (v val)) val
