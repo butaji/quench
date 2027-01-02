@@ -281,3 +281,15 @@ local function scan(n)
   return sum
 end
 for n = 0, 65 do local k = (n+1)//2 assert(scan(n) == k*k) end
+do -- each object holds the one before; the loop runs behind one whose rounds nobody knows
+  local n = 0
+  for i = 1, 300 * #arg do n = n + i end
+  local function new (link) return {link = link} end
+  local list
+  for i = 1, 64 do list = new(list) end
+  function LAST () return list end
+  n = 0
+  local l = LAST()
+  while l do n, l = n + 1, l.link end
+  assert(n == 64)
+end

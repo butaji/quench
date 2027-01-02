@@ -2332,7 +2332,7 @@
                  (recall (base-of x) (+ (added-of x) (& (>> c 8) 0xffffff)) op)
                  (not (rec has (k 0) (and (< k (load8 l 32)) (or (= (load8 (loop-item l k) 0) c) (has (+ k 1)))))))
           (let (n (load8 l 32) p (loop-item l n))
-            (do (store8 p 48 0) (store8 p 0 c) (store8 p 16 (if (<= op 18) 0 LOWEST)) (store8 p 24 (narrower op)) (store8 p 32 (result op)) (store8 p 40 NOT-SEEN)
+            (do (clear-bytes p ROUND-ITEM) (store8 p 0 c) (store8 p 16 (if (<= op 18) 0 LOWEST)) (store8 p 24 (narrower op)) (store8 p 32 (result op)) (store8 p 40 NOT-SEEN)
                 (store8 l 32 (+ n 1)) (store8 l 48 (| (load8 l 48) OPEN-HERE)))))
         (go (+ i 1))))))
 ;; STEADY 8, behind these: no round has changed it yet, so it is the one from before the loop.
