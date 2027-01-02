@@ -4,6 +4,9 @@
 (def (flush-exec from size) 0)
 ;; Whether one instruction reaches place P of the runtime: any does, 4 bytes hold how far it is.
 (def (at-once? p) 1)
+;; One below 2 GiB needs no register either, and an index needs no base.
+(def (absolute? p) (u< p (<< 1 31)))
+(def (index-alone k) (u< k 4))
 (def FLOATS 16)
 (def KEEPS-FLOAT 31)       ; the constant that is kept, once more: it is what a float and its word differ by
 (def FREE-FLOATS (<< 0x7ffc FLOATS))
@@ -116,6 +119,19 @@
         (if short (do (b (if (= cc ALWAYS) 0xeb (+ 0x70 cc))) (waits TO-NEAR l n) (b 0))
           (do (if (= cc ALWAYS) (b 0xe9) (do (b 15) (b (+ 0x80 cc)))) (far TO-LABEL l n)))
         (put-text)))))
+;; Jumps to the label in place x of WAYS, or to LAST if it has less than x + 1. Each entry of the table says how far its way is from the entry's own end.
+(def TABLES 1)
+(def (one-jump) (let (n (load8 JUMPS 0)) (do (if (>= n JUMP-LIMIT) (over-budget "function, jumps, limit\n" (load8 PRINTED-ID 0) (+ n 1) JUMP-LIMIT)) (store8 JUMPS 0 (+ n 1)) n)))
+(closed (jump-by x ways n last i)
+  (flush-stack) (half-wanted 1)
+  (rec go (k (- n 1)) (if (>= k 0) (do (far TO-LABEL (load8 (nth ways k) 0) (one-jump)) (put-text) (go (- k 1)))))
+  (let (table (label-new) p (if (and (alive x) (u< (register-of x) FLOATS)) (register-of x) RAX))
+    (b 0xff) (pair 4 RAX) (put-text)
+    (lea-sum-by RAX RDX RAX 0 4) (rm 1 0x63 RAX RDX 0) (lea-sum-by RDX RDX p 2 0)
+    (rex 1 RDX 0) (b 0x8d) (rip-rel RDX TO-LABEL table (one-jump)) (put-text)
+    (jump 3 last) (ri 7 p n)
+    ;; A register that x takes from another value is loaded again behind this copy, on all ways.
+    (if (= p RAX) (let (q (find-place x RAX -1 0 0)) (do (copy-place RAX q) (ready x q RAX))))))
 ;; A jump back is printed before the place that it goes to. So the first print of a function tells which of them are SHORT, by their number, and the
 ;; second one prints those in 2 bytes. Returns the number of choices.
 (def JUMP-LIMIT 65536)
@@ -142,10 +158,12 @@
 (def (jump-size) (if (= (load1 (here-at) 0) 0xeb) 2 5))
 (def (jumps-here) (!= (load1 (here-at) 0) 0xc3))     ; or it returns at once
 
-(def (memory-bits r) (| (<< (& (>> r 3) 1) 2) (if (= (load8 MEMORY 0) NOWHERE) 0 (| (if (= (load8 MEMORY 8) NOWHERE) 0 (<< (& (>> (load8 MEMORY 8) 3) 1) 1)) (& (>> (load8 MEMORY 0) 3) 1)))))
+(def (memory-bits r) (| (<< (& (>> r 3) 1) 2) (if (= (load8 MEMORY 8) NOWHERE) 0 (<< (& (>> (load8 MEMORY 8) 3) 1) 1)) (if (= (load8 MEMORY 0) NOWHERE) 0 (& (>> (load8 MEMORY 0) 3) 1))))
 (def (memory-form r behind)
   (let (base (load8 MEMORY 0) index (load8 MEMORY 8) disp (load8 MEMORY 24))
-    (if (= base NOWHERE) (rip-rel r TO-ADDRESS disp behind)
+    (if (and (= base NOWHERE) (or (!= index NOWHERE) (absolute? disp)))
+          (do (b (| 4 (<< (& r 7) 3))) (b (| 5 (if (= index NOWHERE) 0x20 (| (<< (load8 MEMORY 16) 6) (<< (& index 7) 3))))) (b4 disp))
+      (= base NOWHERE) (rip-rel r TO-ADDRESS disp behind)
       (= index NOWHERE) (memory-at r base disp)
       (indexed r base index (load8 MEMORY 16) disp))))
 (def (mem w op r behind) (do (rex-bits (| (<< w 3) (memory-bits r)) (and (> r 3) (case op (0x88 0x84 0x22) 1 0))) (code op) (memory-form r behind)))
@@ -211,7 +229,7 @@
 ;; CONDITIONS: number of the machine's condition, + 32: the two operands change places, + 64: also not when they can't be ordered.
 (def (condition op) (case op 36 4 37 12 38 2 46 39 47 35 45 68 -1))
 ;; A constant stands second, where it needs no register, and so does a word that only this row reads.
-(def (other-first a b i) (and (not (fixed b)) (if (fixed a) (word-4 (constant-of a)) (and (>= (read-here a i) 0) (< (read-here b i) 0)))))
+(def (other-first a b i) (and (not (fixed b)) (if (fixed a) (or (word-4 (constant-of a)) (>= (upper-half b i) 0)) (and (>= (read-here a i) 0) (< (read-here b i) 0)))))
 (def (condition-of op a b i) (if (and (whole-test op) (other-first a b i)) (case op 36 4 37 15 7) (condition op)))
 
 ;; An operation of register r and the word v, which lies behind the code.
@@ -230,13 +248,23 @@
     (if (and (>= v 0) (= (row-op s) 33) (fixed (row-b s)) (= (constant-of (row-b s)) 32)) (row-a s) -1)))
 (def (compare-halves a b i)
   (let (x (half-signed a i) y (if (fixed b) b (half-signed b i)))
-    (and (>= x 0) (>= y 0) (or (not (fixed b)) (word-4 (constant-of b)))
-      (let (p (place-once x i) q (if (fixed b) 0 (find-place y RDX -1 0 (bit-of x))))
-        (if (fixed b) (let (v (constant-of b)) (if v (do (rex 0 0 p) (immediate-bits 0x83 0x81 7 p v)) (do (rex 0 p p) (b 0x85) (pair p p)))) (do (rex 0 p q) (b 0x3b) (pair p q)))
-        (put-text) (ready x p RAX) (if (not (fixed b)) (ready y q RDX)) 1))))
+    (and (>= x 0) (>= y 0)
+      (if (fixed b) (and (word-4 (constant-of b)) (compare-half x (constant-of b) i))
+        (let (p (place-once x i) q (find-place y RDX -1 0 (bit-of x)))
+          (rex 0 p q) (b 0x3b) (pair p q) (put-text) (ready x p RAX) (ready y q RDX) 1)))))
+(def (compare-half x v i)
+  (let (p (place-once x i))
+    (if (& v 0xffffffff) (do (rex 0 0 p) (immediate-bits 0x83 0x81 7 p v)) (do (rex 0 p p) (b 0x85) (pair p p)))
+    (put-text) (ready x p RAX) 1))
+;; The register whose lower half x has as its upper one, over zeros, if only row i reads x; or -1. That half alone is compared with the upper one of a
+;; constant: what lies below counts only if the constant has something there, and then only where it says which of two equal halves is more.
+(def (upper-half x i) (let (u (if (fixed x) -1 (sum-of x i)) r (its-row u)) (if (and (>= u 0) (= (row-op r) 33) (fixed (row-b r)) (= (constant-of (row-b r)) 32)) (row-a r) -1)))
+(def (compare-upper x v whole i) (let (h (upper-half x i)) (and (>= h 0) (or (not whole) (= (& v 0xffffffff) 0)) (compare-half h (>> v 32) i))))
 (def (compare op a b i)
   (if (whole-test op)
-      (if (other-first a b i) (compare op b a i)
+      (if (and (fixed a) (not (fixed b)) (other-first a b i) (compare-upper b (constant-of a) (= op 36) i)) 0
+        (other-first a b i) (compare op b a i)
+        (and (fixed b) (compare-upper a (constant-of b) 1 i)) 0
         (and (= op 37) (compare-halves a b i)) 0
         (and (fixed b) (word-4 (constant-of b)))
           (let (p (place-once a i)) (if (= (constant-of b) 0) (rr 0x85 p p) (ri 7 p (constant-of b))) (ready a p RAX))
@@ -434,11 +462,9 @@
   (let (k (if (fixed b) (& (constant-of b) 63) 0)
         u (if (and (= op 35) (fixed b) (case k (32 48 56) 1 0)) (sum-of a i) -1))
     (if (and (>= u 0) (= (its-op u) 33) (fixed (row-b (its-row u))) (= (& (constant-of (row-b (its-row u))) 63) k))
-      (let (src (row-a (its-row u)) to (goal d RAX) p (find-place src RAX to 0 0))
-        (rex 1 to p)
-        (if (= k 32) (b 0x63) (do (b 0x0f) (b (if (= k 48) 0xbf 0xbe))))
-        (pair to p) (put-text)
-        (ready src p RAX))
+      (let (src (row-a (its-row u)) to (goal d RAX) code- (case k 32 0x63 48 0x1bf 0x1be) at (if (or (fixed src) (alive src)) -1 (loaded-at src i)))
+        (if (and (>= at 0) (= (its-op at) (case k 32 18 48 17 16))) (do (address-of at i 0) (mem 1 code- to 0) (put-text) (address-ready))
+          (let (p (find-place src RAX to 0 0)) (do (rr code- to p) (ready src p RAX)))))
       (let (to (goal d RAX) p (find-place a RAX to 0 0))
         (if (fixed b) (do (shift (case op 33 4 34 5 7) to k) (copy-place to p))
           (let (q (find-place b RDX -1 (bit to) (bit-of a)))

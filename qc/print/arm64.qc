@@ -678,6 +678,10 @@
 ;; Reserve no loop register for an addend encoded as an immediate or a shifted fixed register.
 (def (cheap-constant v) (or (add-immediate v) (half-word v)))
 ;; Whether one instruction reaches place P of the runtime: from the two bases that stand in registers. Else a page of 4 KB is held for all in it.
+(def (absolute? p) 0)
+(def TABLES 0)
+(def (jump-by x ways n last i) 0)
+(def (index-alone k) 0)
 (def (at-once? p) (u< (- p (table)) (+ ROOMS-AT 32768)))
 ;; The Mach-O entry also keeps the two words below AT-HAND.
 (def (fixed-reg v) (let (k (kept-constant)) (if (= v k) 19 (= (- k v) 1) 23 (= (- k v) 2) 28 (= v 0xfff9000000000000) 20 (= v 0xffffffffffff) 27 (= v (table)) 21 (= v (+ (table) ROOMS-AT)) 22 -1)))
