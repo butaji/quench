@@ -181,7 +181,7 @@
 (def (keys-of (l val)) val (loadv l 32))
 (def (index-of (l val)) val (loadv l 40))
 (def MOST-SHARED 128)     ; that go on from one layout
-(def MOST-NAMES 1024)     ; in a layout; more than that only a table with all names of a program has
+(def MOST-NAMES 32768)    ; in a layout; more than that only a table with all names of a program has
 (def (at (b val) i) val (loadv (+ (int b) (<< i 3)) 8))
 (def (at-set (b val) i (v val)) (store8 (+ (int b) (<< i 3)) 8 v))
 (def R-EMPTY 0)
