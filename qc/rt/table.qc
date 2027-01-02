@@ -87,6 +87,10 @@
 (def SHARED (<< 1 27))
 ;; Its last element was taken away once: whoever reads or writes here meets nil at times, and code made for this list answers that itself.
 (def EMPTIED (<< 1 26))
+(def TYPED (<< 1 25))     ; it counts nothing and holds no elements, but where the bytes are that hold them (js/typed.qc)
+(def V-COUNT 40)
+(def (typed-count (list val)) (load8 list V-COUNT))
+(def (typed? (list val)) (& (load4 list 12) TYPED))   ; asked of any, as `shared?` is: a collection comes by here, and what makes numbers would be there twice
 (def (shared? (list val)) (& (load4 list 12) SHARED))   ; only in JavaScript, but asked of any: so what grows and hashes is there once for both
 (def (list-says? (t val) bit) (& (load4 (list-of t) 12) bit))
 (def R-HARMLESS-ARRAY (+ R-LUA 152))   ; the list of metatables that hold no numbers
@@ -115,7 +119,8 @@
         (list-set t r) r)))
 (closed (goes-beyond (t val) ahead) (do (list-made t) (store4 (list-of t) 12 (| (load4 (list-of t) 12) (if ahead (| BEYOND KEYS-AHEAD) BEYOND)))))
 ;; so many places of the list may hold a value
-(def (listed (t val)) (let (l (list-of t)) (if (beyond? l) (room-in-list l) (load4 l 8))))
+(def (listed (t val)) (list-places (list-of t)))
+(def (list-places (l val)) (if (beyond? l) (room-in-list l) (typed? l) (typed-count l) (load4 l 8)))
 (def (table? (v val)) (= (kind-of v) K-TABLE))
 ;; layout: header, count 4 and where its last key stands 4, mask of the index 4, what a table has behind its slots 4, own, keys, index (4 bytes each: place + 1), first one that goes on from it, next one beside it,
 ;; and a word with a bit for each of its keys, chosen by the key's hash: a key whose bit is 0 isn't there. Bit 0 is always set, as a text without a hash has 0 there.
@@ -192,7 +197,7 @@
 
 ;; Only a table used as a key or shown needs an identity. List growth copies it with the count.
 (closed (key-identity (b val))
-  (let (id (& (load4 b 12) (- EMPTIED 1)))
+  (let (id (& (load4 b 12) (- TYPED 1)))
     (if id id (let (n (+ 1 (load8 ROOTS R-LAST-ID))) (do (store8 ROOTS R-LAST-ID n) (store4 b 12 (| (load4 b 12) n)) n)))))
 (closed (table-identity (k val))
   (do (list-made k) (key-identity (list-of k))))
@@ -201,12 +206,12 @@
 (rare (hash-string (k val)) (str-hash k))
 (rare (hash-boxed (k val)) (scrambled (load8 k 8)))
 (def (fast-table-id (k val))
-  (let (id (& (load4 (list-of k) 12) (- EMPTIED 1))) (if id id (table-identity k))))
+  (let (id (& (load4 (list-of k) 12) (- TYPED 1))) (if id id (table-identity k))))
 ;; Small enough to open at a lookup: the two common keys first, the rest and an uncached hash stay cold.
 (def (hash-table-key (k val)) (scrambled (fast-table-id k)))
 (def (hash-string-key (k val)) (let (s (stored-hash k)) (if s s (hash-string k))))
 (def (hash-rest (k val) kind)
-  (if (or (is-function kind) (= kind K-THREAD)) (scrambled (let (id (& (load4 k 12) (- EMPTIED 1))) (if id id (key-identity k))))
+  (if (or (is-function kind) (= kind K-THREAD)) (scrambled (let (id (& (load4 k 12) (- TYPED 1))) (if id id (key-identity k))))
     (= kind K-INT) (hash-boxed k)
     (scrambled (int k))))
 (def (hash-key (k val) kind)
@@ -359,7 +364,7 @@
 ;; What stands under whole number k outside the list. That changes nothing.
 (rare (beside (t val) i) val
   (let (list (list-of t))
-    (if (not (beyond? list)) (val 0)
+    (if (not (beyond? list)) (if (and JS (typed? list)) (typed-get list i) (val 0))
       (let (v (if (u< i (room-in-list list)) (at list (+ i 1)) (val 0)))
         (if v v
           (let (l (layout-of t))
@@ -396,7 +401,8 @@
 ;; A list that others read too is copied first, as it may need more room than it has.
 (rare (list-beyond (t val) i (k val) (v val))
   (let (list (let (l (list-of t)) (if (and JS (shared? l)) (unshare-list t l) l)) n (load4 list 8) room (room-in-list list))
-    (if (and (= i n) (!= v 0) (not (list-says? t WATCHED)))
+    (if (and JS (typed? list)) (typed-set list i v)
+      (and (= i n) (!= v 0) (not (list-says? t WATCHED)))
         (list-push t v)
       (and (or (u< i room) (and (!= v 0) (u< i (+ (if (beyond? list) room n) MOST-GAP)))) (not (and (own? (layout-of t)) (>= (place-of (layout-of t) k) 0))))
         (let (list (if (>= i room) (let (l (block-grown K-ARRAY t list (+ 1 (capacity (+ i 1) FIRST-ROOM)))) (list-set t l) l) list))
@@ -568,10 +574,10 @@
 
 ;; The keys in order: 0 .. count-1 are the list, then the places of the layout. The next place from i on that has a value, or -1.
 (closed (next-place (t val) i)
-  (let (list (list-of t) n (if (beyond? list) (room-in-list list) (load4 list 8)))
+  (let (list (list-of t) n (list-places list))
     (let (j (if (< i n)
               (let (base (+ (int list) 16))
-                (rec go (i i) (if (>= i n) -1 (!= (loadv (+ base (<< i 3)) 0) 0) i (go (+ i 1)))))
+                (rec go (i i) (if (>= i n) -1 (or (typed? list) (!= (loadv (+ base (<< i 3)) 0) 0)) i (go (+ i 1)))))
               -1))
       (if (>= j 0) j
         (let (cnt (keys-count (layout-of t)) slots (+ (slots-place t) 8))
@@ -580,11 +586,11 @@
               (!= (loadv (+ slots (<< k 3)) 0) 0) (+ n k)
               (go (+ k 1)))))))))
 (closed (place-key (t val) i) val (let (n (listed t)) (if (< i n) (list-key i) (at (keys-of (layout-of t)) (- i n)))))
-(closed (place-value (t val) i) val (let (n (listed t)) (if (< i n) (at (list-of t) (+ i 1)) (nth-slot t (- i n)))))
+(closed (place-value (t val) i) val (let (n (listed t)) (if (>= i n) (nth-slot t (- i n)) (typed? (list-of t)) (beside t i) (at (list-of t) (+ i 1)))))
 ;; the place behind key k; -1 for a key that isn't there
 (closed (place-after (t val) (k val))
   (if (= k 0) 0
-    (let (i (list-index k) list (list-of t) n (if (beyond? list) (room-in-list list) (load4 list 8)))
-      (if (and (u< i n) (or (at list (+ i 1)) (u< i (load4 list 8)))) (+ i 1)
+    (let (i (list-index k) list (list-of t) n (list-places list))
+      (if (and (u< i n) (or (typed? list) (at list (+ i 1)) (u< i (load4 list 8)))) (+ i 1)
         (let (p (place-of (layout-of t) k)) (if (>= p 0) (+ n p 1) (u< i (room-in-list list)) (min (+ i 1) n) -1))))))   ; it was the last and is gone
 (use "rt/weak.qc")

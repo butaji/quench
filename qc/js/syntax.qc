@@ -558,7 +558,8 @@
 ;; Falling through gives no results. Even a bare return gives one.
 (def (js-raise (v val)) val (fail v))
 (closed (js-tried (f val)) val (list-2 (val TRUE) (lua-call-0 f)))
-(closed (js-protect (self val) (f val)) val (catch js-tried f))
+(closed (js-protect (self val) (f val)) val
+  (let (r (catch js-tried f)) (if (= r (loadv ROOTS R-OVERFLOW)) (list-2 (val FALSE) (caught-error r)) r)))
 (def (protector) (constant (reg) (make-closure js-protect 0 0)))
 (def (protected f part) (emit-op lua-call-1 f part -1))
 (def (js-completion-value r) (emit-op lua-pick r (plain-constant 1) -1))

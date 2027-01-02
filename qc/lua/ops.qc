@@ -522,7 +522,7 @@
 (ahead (table-in-region (layout val) many) val (table-with-both REGION layout many))
 (closed (set-other (t val) (k val) (w val) row)
   (from-row! row)
-  (if (no-base? t) (no-index t 0) (set-further t k (at-hand w))))
+  (if (no-base? t) (no-field t k 1) (set-further t k (at-hand w))))
 (def (special-list-set (t val) (k val) (w val) (list val) known)
   (if (and (bool-list? t known) (u< (list-index k) (list-count-known t list)))
     (bool-list-set t k w)

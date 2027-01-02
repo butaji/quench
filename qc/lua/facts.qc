@@ -1662,8 +1662,8 @@
         (later-makes f) (+ HANDS 8 ACTS)
         JS (case f js-protect (+ KEEPS ACTS) (js-call js-apply) (+ HANDS 8 ACTS) js-object (+ HANDS 8) (js-new-regexp js-pattern js-re-exec js-re-test js-str-match js-str-replace js-str-replace-void js-str-search) (+ KEEPS HANDS 8 ACTS) (js-new-array js-push js-pop js-shift js-sort) (+ HANDS 4 ACTS)
              ;; What these get is read from lists that the run follows, and so is what was in them.
-             (js-split js-slice js-concat js-splice js-unshift js-reverse) (+ KEEPS 4 ACTS) (js-delete js-items-of js-next-item js-nth-item js-rest-items js-items-shut js-join-items js-add-item js-array-of js-list-of js-pieces-over js-copy-fields js-fields-of js-drop-field
-                 js-proto-given js-statics js-above js-maker-of js-accessor js-getter-of js-setter-of js-answers-for js-block-told js-gets-own js-no-null js-above-of js-below js-keeps js-finds js-json js-json-known js-json-text js-fulfils js-rejects js-after-one js-after-none js-gives js-throws js-one-of-all) (+ HANDS 8 ACTS) (js-resolve js-error js-unready js-create-global) ACTS (js-keys js-plain-table js-date) 8 (js-join js-show-array) (+ SHOWS GIVES-TEXT) js-piece (+ SHOWS ASKS-PLAIN) js-find SHOWS (js-has-own js-itself js-show-object js-show-plain) LOOKS ASKS-PLAIN) LOOKS)))
+             (js-split js-slice js-concat js-splice js-unshift js-reverse js-view) (+ KEEPS 4 ACTS) (js-delete js-items-of js-next-item js-nth-item js-rest-items js-items-shut js-join-items js-add-item js-array-of js-list-of js-pieces-over js-copy-fields js-fields-of js-drop-field
+                 js-proto-given js-statics js-above js-maker-of js-accessor js-getter-of js-setter-of js-answers-for js-block-told js-gets-own js-no-null js-above-of js-below js-keeps js-finds js-view-of js-moved js-put-in js-json js-json-known js-json-text js-fulfils js-rejects js-after-one js-after-none js-gives js-throws js-one-of-all) (+ HANDS 8 ACTS) (js-resolve js-error js-unready js-create-global) ACTS (js-keys js-plain-table js-date) 8 (js-join js-show-array) (+ SHOWS GIVES-TEXT) js-piece (+ SHOWS ASKS-PLAIN) js-find SHOWS (js-has-own js-itself js-show-object js-show-plain) LOOKS ASKS-PLAIN) LOOKS)))
 ;; What only the run can follow, and all that is in it.
 (rare (handed-out s) (if (load8 PROVING 0) (do (next-question) (handed-on s))))
 (def (handed-on s) (each-of s one-handed 0))
@@ -1708,7 +1708,7 @@
       (do (if (or (= f js-unready) (= f js-resolve)) (join! (fact-place OPEN THROWN) 0 LAST-OBJECT K-TABLE))
           (if (not (js-type-error? f)) (asks-behind R-REFERENCE-PROTO)) (asks-behind R-ERROR-PROTO)
           (join! (fact-place UNSEEN (int (name-of "message"))) 1 LAST-OBJECT K-STR)
-          (if (= f js-error) (do (asks-behind R-SYNTAX-PROTO) (asks-behind R-TYPE-ERROR-PROTO)))))
+          (if (= f js-error) (do (asks-behind R-SYNTAX-PROTO) (asks-behind R-RANGE-PROTO) (asks-behind R-TYPE-ERROR-PROTO)))))
     (if (later-makes f) (later-made-by (later-makes f)))
     (if (and JS (case f (js-copy-fields js-fields-of) 1 0)) (rec go (k 1) (if (<= k (if (< n 0) 1 n)) (do (order-seen (lib-gets t i k self)) (go (+ k 1))))))
     ;; the arrays and patterns that these give are none of the program's tables, and find their methods like all
@@ -1792,12 +1792,15 @@
                 (rec go (k 1) (if (< k (inputs f)) (do (lib-sent (gets f k) t i n k how) (go (+ k 1))))))
               (let (from (asked (gives f))) (if all (join-fact! p from) (some? from) (join-pick! p (being-in from) (load8 from 16) (load8 from 24) 0)))
               (go (+ k 1))))))))
-;; A PROTECTED BLOCK gives a list: whether it came through, and what it gave, also if that is nothing, or what was thrown, which may be a text of ours.
+;; A PROTECTED BLOCK gives a list: whether it came through, and what it gave, also if that is nothing, or what was thrown, which may be an error of ours.
+(def (errors-made)
+  (do (asks-behind R-TYPE-ERROR-PROTO) (asks-behind R-RANGE-PROTO) (asks-behind R-ERROR-PROTO)
+      (join! (fact-place UNSEEN (int (name-of "message"))) 1 LAST-OBJECT K-STR) (join! (fact-place OPEN THROWN) 0 LAST-OBJECT K-TABLE)))
 (rare (block-run p t i n)
   (let (l (| K-LIST (<< (int (pointer (lo (value-of t 0)))) 8)) q (fact-place l (+ FIRST-ITEM 1)))
     (do (join! (fact-place l FIRST-ITEM) LOWEST HIGHEST PLAIN-VALUE)
         (join! p (| (<< T-MANY TAG) 1) (| (<< T-MANY TAG) BELOW-TAG) l)
-        (join! q 0 LAST-OBJECT K-STR) (join-fact! q (fact-of-both OPEN THROWN))
+        (errors-made) (join-fact! q (fact-of-both OPEN THROWN))
         (lib-sends q (argument t i 1) t i n 0 1))))
 (def (blocks? s) (and (> s 0) (!= s ANYTHING) (rec go (k 0) (or (= k (many-in s)) (and (one-of (being-at s k)) (is-function (being-at s k)) (>= (origin (>> (being-at s k) 8)) (load8 FIRST-LUA 0)) (go (+ k 1)))))))
 ;; A known callback can miss its own receiver without exposing globals to

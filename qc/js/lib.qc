@@ -173,7 +173,7 @@
         n (- (list-count l) 1) x (lua-pick l 1) size (and (= n 1) (number? x)))
     (if (not size) (rec go (i 0) (if (< i n) (do (raw-set a (int-word i) (list-at l (+ i 1))) (go (+ i 1))))))
     (let (len (if size (whole-of x) (int-word n)))
-      (if (or (not len) (not (u< (int-of len) 4294967296))) (fails "invalid array length"))
+      (if (or (not len) (not (u< (int-of len) 4294967296))) (thrown (range-error "Invalid array length")))
       ;; room for all at once: who names a size fills it. A list that lies in its table with enough of it stays there: code may rely on its place
       (if (and size (u< (- (int-of len) FIRST-ROOM) MOST-SIZED) (not (roomy? (list-of a) (int-of len)))) (list-set a (block-grown K-ARRAY a (list-of a) (+ 1 (int-of len)))))
       (js-length-set a len 0) a)))
@@ -275,6 +275,7 @@
 (def (js-error-object (proto val) (message val)) val
   (let (e (js-instance proto (val 0)))
     (if message (raw-set e (name-of "message") (js-text message 0))) e))
+(def (range-error text) val (js-error-object (loadv ROOTS R-RANGE-PROTO) (str-text text)))
 (apart (js-show-error (f val) (self val)) val
   (let (n (lua-index self (name-of "name")) m (lua-index self (name-of "message")) n (js-text n 0) m (if (= m 0) (empty-str) (js-text m 0)))
     (if (= (str-len m) 0) n (= (str-len n) 0) m (str-join n (str-join (str-text ": ") m)))))
@@ -301,7 +302,7 @@
 ;; Listed methods use the same length plus one as a source function, above the three library bits.
 (def ALL-ONE (+ ALL (<< 2 3))) (def ALL-TWO (+ ALL (<< 3 3)))
 (data (JS-GLOBALS)
-  (R-GLOBALS ("eval" js-eval) ("SyntaxError" js-error) ("TypeError" js-error) ("Error" js-error) ("ReferenceError" js-error) ("Object" js-object) ("Function" js-new-function ALL) ("Array" js-new-array ALL) ("RegExp" js-new-regexp ALL-ROOT R-REGEXP-PROTO) ("__RegExp" js-pattern) ("String" js-string) ("Number" js-number-of) ("Boolean" js-boolean)
+  (R-GLOBALS ("eval" js-eval) ("SyntaxError" js-error) ("RangeError" js-error) ("TypeError" js-error) ("Error" js-error) ("ReferenceError" js-error) ("Object" js-object) ("Function" js-new-function ALL) ("Array" js-new-array ALL) ("RegExp" js-new-regexp ALL-ROOT R-REGEXP-PROTO) ("__RegExp" js-pattern) ("String" js-string) ("Number" js-number-of) ("Boolean" js-boolean)
     ("parseInt" js-parse-int) ("parseFloat" js-parse-float) ("isNaN" js-is-nan) ("isFinite" js-is-finite))
   (R-OBJECT-PROTO ("hasOwnProperty" js-has-own) ("toString" js-show-object))
   (R-FUNCTION-PROTO ("call" js-call ALL-ONE) ("apply" js-apply ALL-TWO))
@@ -334,6 +335,7 @@
     (store8 ROOTS R-ERROR-PROTO (js-error-prototype "Error" o))
     (store8 ROOTS R-REFERENCE-PROTO (js-error-prototype "ReferenceError" (loadv ROOTS R-ERROR-PROTO)))
     (store8 ROOTS R-SYNTAX-PROTO (js-error-prototype "SyntaxError" (loadv ROOTS R-ERROR-PROTO)))
+    (store8 ROOTS R-RANGE-PROTO (js-error-prototype "RangeError" (loadv ROOTS R-ERROR-PROTO)))
     (store8 ROOTS R-TYPE-ERROR-PROTO (js-error-prototype "TypeError" (loadv ROOTS R-ERROR-PROTO)))
     (store8 ROOTS R-EVAL (global "eval"))
     (store8 ROOTS R-BINDINGS (new-table))

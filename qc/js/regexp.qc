@@ -564,7 +564,7 @@
     (rec go (i 0 fl 0)
       (if (>= i n) fl
         (let (c (str-byte fs i) bit (case c 'd' RE-INDICES 'g' RE-G 'i' RE-I 'm' RE-M 's' RE-DOTALL 'u' RE-UNICODE 'y' RE-STICKY 0))
-          (if (or (= bit 0) (& fl bit)) (int (fail (str-text "Invalid flags supplied to RegExp constructor")))
+          (if (or (= bit 0) (& fl bit)) (int (thrown (js-error-object (loadv ROOTS R-SYNTAX-PROTO) (str-text "Invalid flags supplied to RegExp constructor"))))
             (go (+ i 1) (| fl bit))))))))
 ;; The flags in the order of Node's `flags`: d g i m s u y.
 ;; Nearly always none or one, and a single letter is a text that is there.

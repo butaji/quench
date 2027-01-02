@@ -1,0 +1,22 @@
+true false true TypeError TypeError: Cannot read properties of undefined (reading 'x')
+true false true TypeError TypeError: Cannot read properties of null (reading 'x')
+true false true TypeError TypeError: Cannot read properties of undefined (reading 'b')
+true false true TypeError TypeError: Cannot set properties of null (setting 'y')
+true false true TypeError TypeError: Cannot read properties of undefined (reading 'z')
+true false true TypeError TypeError: Cannot read properties of null (reading '0')
+true false true TypeError TypeError: Cannot set properties of undefined (setting 'q')
+true false true TypeError TypeError: Cannot read properties of undefined (reading 'Symbol(k)')
+true false TypeError string
+true false TypeError string
+true false TypeError string
+true false TypeError string
+true false TypeError string
+true false TypeError string
+false true true RangeError RangeError: Maximum call stack size exceeded
+false true true RangeError RangeError: Maximum call stack size exceeded
+false true true RangeError RangeError: Invalid array length
+false true RangeError string
+true false TypeError string
+true true q RangeError y
+async true Cannot read properties of undefined (reading 'b')
+then true Cannot read properties of null (reading 'x')

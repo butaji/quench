@@ -4,7 +4,7 @@
 (def LOW-32 0xffffffff) (def SIGN-32 0x80000000) (def SIGN-64 (<< 1 63)) (def MAX-64 (- (<< 1 63) 1))
 (def INF-32 0x7f800000) (def INF-64 (<< 0x7ff 52))
 (def (wrap x) (& x LOW-32))
-(def (sx x bits) (let (k (- 64 bits)) (>>> (<< x k) k)))
+(use "core/bytes.qc")
 (def (s-32 x) (sx x 32))
 ;; A float of 32 bits as one of 64, and back: to the nearest, and to the even one between two.
 (def (wide-32 x) num (num (f32 x 0)))

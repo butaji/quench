@@ -74,7 +74,8 @@
 (def R-TIMERS (+ R-NO-MEMORY 152)) (def R-TIMER-COUNT (+ R-NO-MEMORY 160)) (def R-GIVEN-BACK (+ R-NO-MEMORY 168)) (def R-ITEMS-PROTO (+ R-NO-MEMORY 176))
 (def R-FUNCTION-OBJECT (+ R-NO-MEMORY 184))
 (def R-NUMBERS (+ R-NO-MEMORY 192)) (def R-BOOLS (+ R-NO-MEMORY 200))   ; what numbers and booleans have, as R-STRINGS is for texts
-(def (fixed-roots) (+ R-NO-MEMORY (if JS 208 8)))
+(def R-RANGE-PROTO (+ R-NO-MEMORY 208))
+(def (fixed-roots) (+ R-NO-MEMORY (if JS 216 8)))
 
 (def (number? (v val)) (or (int? v) (float? v) (boxed? v)))
 (quiet (js-float (v val)) num (if JS (to-num (js-number-plain v)) 0.0))
@@ -97,11 +98,12 @@
     (if (> n MOST-HANDLED) (str-text IN-HANDLER) (do (store8 HANDLING 0 (+ n 1)) (lua-first (lua-call-1 h what))))))
 (rare (thrown (what val)) val (val (throw (list-2 (val FALSE) what))))
 (rare (fail (what val)) val (thrown (let (h (load8 HANDLES 0)) (if h (val (call h what)) what))))
-(rare (complain (what val)) val (fail (if JS what (with-place what 0))))          ; an error of this program's place, which goes in front if it is told
+;; An error of this program's place, which goes in front if it is told. In JavaScript all that goes wrong is an object: a TypeError, where nobody says what else.
+(rare (complain (what val)) val (if JS (thrown (js-error-object (loadv ROOTS R-TYPE-ERROR-PROTO) what)) (fail (with-place what 0))))
 ;; The same of an operation.
 (rare (misdone text) val (misfit text (str-text "") ""))
 (rare (framed text (a val) more) val (str-join (str-text text) (str-join a (str-text more))))
-(rare (misfit text (a val) more) val (let (what (framed text a more)) (fail (if JS what (with-place what 1)))))
+(rare (misfit text (a val) more) val (let (what (framed text a more)) (if JS (complain what) (fail (with-place what 1)))))
 (rare (fails text) val (complain (str-text text)))
 (rare (says text (a val) more) val (complain (framed text a more)))
 ;; A symbol is a text that begins with a byte that no other text has: it is a key like any other, and two are one if they say the same.
@@ -370,7 +372,7 @@
 ;; The same where nothing is compiled while the program runs.
 (def (lua-walk (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val (walked-with f a b c d e g (fn (number-of f))))
 
-(rare (no-function (f val)) val (blames "attempt to call a " f " value" UNNAMED))
+(rare (no-function (f val)) val (if JS (complain (framed "" (js-text f 0) " is not a function")) (blames "attempt to call a " f " value" UNNAMED)))
 ;; ROW calls F, which is no function: that is wrong unless its metatable says what to do.
 (rare (none-called (f val) row) val (do (if (or (= f 0) (= (meta-method f "__call") 0)) (do (at-row! row) (blames "attempt to call a " f " value" CALLED))) (val 0)))
 (rare (listed-1 (f val) (a val)) val (list-args f (list-1 a)))
@@ -612,10 +614,13 @@
 ;; T has no k: H, the __index of its metatable, says where to go on
 (rare (index-with (t val) (k val) (h val)) val (if (lua-function? h) (meta-call-2 h t k) (lua-index h k)))
 (rare (no-index (t val) other) val (blames "attempt to index a " t " value" other))
+;; Nothing has a field K: that is wrong, and JavaScript says what it was for.
+(rare (no-field (t val) (k val) writes) val
+  (if JS (complain (str-join (framed (if writes "Cannot set properties of " "Cannot read properties of ") (js-text t 0) (if writes " (setting '" " (reading '")) (str-join (js-text k 1) (str-text "')")))) (no-index t 0)))
 ;; What is no table: nil fails at once, so what comes behind knows that t was none.
 ;; Facts may know that it is a text or a function, and what it has under k.
 (closed (beyond-index (t val) (k val)) val
-  (if (and (no-base? t) (or JS (not (block-on B-BASIC)))) (no-index t 0)
+  (if (and (no-base? t) (or JS (not (block-on B-BASIC)))) (no-field t k 0)
     (let (one (facts-say F-STR-METHOD k t)) (if (!= one -1) (val one) (index-other t k)))))
 (rare (index-other (t val) (k val)) val
   (if (and JS (lua-function? t)) (lua-index (js-home t) k)
@@ -647,7 +652,7 @@
         (if (int? k) (let (list (list-of t)) (set-in t k v list (load4 list 8) (not JS))) (field-set t k v slot))
         (if (and (not JS) (= k (loadv ROOTS R-NEWINDEX))) (newindex-comes t)) v)))
 (rare (set-further (t val) (k val) (v val)) val
-  (if JS (if (lua-function? t) (let (key (key-of k)) (if (not (js-fixed-length? t key)) (raw-set (js-home t) key v)) v) (no-index t 0))
+  (if JS (if (lua-function? t) (let (key (key-of k)) (if (not (js-fixed-length? t key)) (raw-set (js-home t) key v)) v) (no-field t k 1))
     (rec go (t t n MOST-TABLES)
       (let (m (meta t) h (if (= m 0) m (field-get m (loadv ROOTS R-NEWINDEX))))
         (if (= h 0) (no-index t (if (= n MOST-TABLES) 0 UNNAMED))
@@ -801,7 +806,7 @@
     (do (store8 HANDLING 0 0)
         (if (!= r (loadv ROOTS R-OVERFLOW)) (lua-pick r 1)
           (or inside (load8 NO-ROOM 0)) (str-text IN-HANDLER)
-          (let (what (if JS (lua-pick r 1) (with-place (lua-pick r 1) 1)))
+          (let (what (if JS (range-error "Maximum call stack size exceeded") (with-place (lua-pick r 1) 1)))
             (if (= (loadv ROOTS R-HANDLER) 0) what (let (r (do (store8 NO-ROOM 0 1) (catch fail what))) (do (store8 NO-ROOM 0 0) (caught-error r)))))))))
 (room NO-ROOM 8)       ; 1 while a handler is told that the stack has ended: it ends only once
 (def (handler-set (h val) n) (do (store8 ROOTS R-HANDLER h) (store8 HANDLES 0 (if (= h 0) 0 handled)) (store8 HANDLING 0 n)))
