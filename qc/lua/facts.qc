@@ -350,7 +350,13 @@
                     (and (no-nil? m ELEMENT) (= (load8 (fact-of-both m COVER) 24) most)))))
          (if b0 BASE-0 0))
       (filled-before? m) (with-room (made-count m) (not (redirected? m)))
-      (some? (fact-of-both m ELEMENT)) (+ (with-room (max FIRST-ROOM (made-count m)) 0) MAY-MOVE) 0))))
+      (some? (fact-of-both m ELEMENT))
+        ;; A complete initial fill can reserve space even when subsequent keys are unknown.
+        ;; Keep the length and growth checks of an ordinary list.
+        (let (fill (if JS 0 (load8 (fact-of-both m COVER) 24))
+              room (max FIRST-ROOM (made-count m)))
+          (+ (with-room (if (u< (- fill 1) MOST-FILLED) (max room fill) room) 0) MAY-MOVE))
+      0))))
 (rare (list-within m) (if (load8 PROVING 0) 0 (let (l (layout-in m)) (if (= l 0) 0 (more-behind l)))))
 ;; What f says of each of s if all say the same, or -1.
 (rare (same-in-all s f)
