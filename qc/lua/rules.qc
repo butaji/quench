@@ -17,7 +17,9 @@
     (takes-words? f) (enters f a b 0 0 0 0) (= f 0) (no-function f) (listed-2 f a b)))
 (kin (lua-one-3 (f val) (a val) (b val) (c val)) val (if (takes-words? f) (if (and (not JS) (= (facts-say F-CALLEE (val (number-of f)) (val 3)) 1)) (lib-find-first a b c (val 0)) (one-given (enters f a b c 0 0 0))) (known-here? f K-LISTED) (opened-with-list 3 f a b c 0 0 0) (one-other-3 f a b c)))
 (kin (lua-call-3 (f val) (a val) (b val) (c val)) val
-  (if JS (lua-one-3 f a b c) (if (takes-words? f) (enters f a b c 0 0 0) (= f 0) (no-function f) (listed-3 f a b c))))
+  (if (and JS (= (facts-say F-CALLEE f (val js-str-replace)) 1)) (js-str-replace-void f a b c)
+    JS (lua-one-3 f a b c)
+    (takes-words? f) (enters f a b c 0 0 0) (= f 0) (no-function f) (listed-3 f a b c)))
 (kin (lua-one-4 (f val) (a val) (b val) (c val) (d val)) val (if (takes-words? f) (if (and (not JS) (= (facts-say F-CALLEE (val (number-of f)) (val 3)) 1)) (lib-find-first a b c d) (one-given (enters f a b c d 0 0))) (known-here? f K-LISTED) (opened-with-list 4 f a b c d 0 0) (one-other-4 f a b c d)))
 (kin (lua-call-4 (f val) (a val) (b val) (c val) (d val)) val
   (if JS (lua-one-4 f a b c d) (if (takes-words? f) (enters f a b c d 0 0) (= f 0) (no-function f) (listed-4 f a b c d))))
@@ -231,7 +233,7 @@
 (def (notes-kind op n) (if (> n PREFIX-WORDS) WIDE-CALL (and JS (& (- op lua-one-0) 1)) FOR-NOTHING SHORT-CALL))
 ;; Places may share their notes, but only with others that call F in the same way.
 (def (noted-as (f val) kind) (+ (int f) kind))
-(def (for-nothing g) (if JS (case g js-re-exec js-re-test g) g))
+(def (for-nothing g) (if JS (case g js-re-exec js-re-test js-str-replace js-str-replace-void g) g))
 (def (site-notes (pc place)) (+ SOON (<< (& (row-noted pc) (* 8 (- CALL-SITES 1))) 2)))
 (def (called-at (pc place) op (f val) (a val) (b val) (c val) (d val) (e val)) val
   (let (n (fn-params (fn op)) a (if (> n 1) a (val 0)) b (if (> n 2) b (val 0)) kind (notes-kind op n) short (!= kind WIDE-CALL) p (site-notes pc))
@@ -623,7 +625,7 @@
         (if (int? k) (let (list (list-of t)) (set-in t k v list (load4 list 8) (not JS))) (field-set t k v slot))
         (if (and (not JS) (= k (loadv ROOTS R-NEWINDEX))) (newindex-comes t)) v)))
 (rare (set-further (t val) (k val) (v val)) val
-  (if JS (if (lua-function? t) (do (raw-set (js-home t) (key-of k) v) v) (no-index t 0))
+  (if JS (if (lua-function? t) (let (key (key-of k)) (if (not (js-fixed-length? t key)) (raw-set (js-home t) key v)) v) (no-index t 0))
     (rec go (t t n MOST-TABLES)
       (let (m (meta t) h (if (= m 0) m (field-get m (loadv ROOTS R-NEWINDEX))))
         (if (= h 0) (no-index t (if (= n MOST-TABLES) 0 UNNAMED))

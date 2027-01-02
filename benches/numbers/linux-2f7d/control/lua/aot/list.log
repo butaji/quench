@@ -1,0 +1,9 @@
+mode     program      start ms            x      run ms                x      peak KiB             x 
+list-aot ref1 /tmp/quench-runtimes/awfy-cpp-validation-final/list start-ns=76175 limit=613750.5 remove=0 run-ns=6891150 limit=4764298.5 remove=2126851.5 rss-bytes=393216 limit=1179648 remove=0
+list-aot body-run-ns=6814975 limit=4764298.5 remove=2050676.5
+list-aot init-run-ns=76175 limit=4764298.5 remove=0
+aot      list            0.08 /    0.82  0.09 +        6.9 /     9.5  1.38 -        384 /    1536  0.25 +
+aot      start 0.09x, 1 of 1; speed 1.38x, 0 of 1; memory 0.25x, 1 of 1
+2 of 3 met
+
+# task-exit=0 workload=list mode=aot

@@ -1,0 +1,10 @@
+mode     program      start ms            x      run ms                x      peak KiB             x 
+havlak-aot ref1 /tmp/quench-runtimes/awfy-cpp-validation-final/havlak start-ns=86140 limit=667877.25 remove=0 run-ns=47411646 limit=28479385 remove=18932261 rss-bytes=23162880 limit=5111808 remove=18051072
+havlak-aot body-run-ns=47325506 limit=28479385 remove=18846121
+havlak-aot init-run-ns=86140 limit=28479385 remove=0
+havlak-aot init-rss-bytes=393216 limit=5111808 remove=0
+aot      havlak          0.09 /    0.89  0.10 +       47.4 /    57.0  1.20 -      22620 /    6656  3.40 -
+aot      start 0.10x, 1 of 1; speed 1.20x, 0 of 1; memory 3.40x, 0 of 1
+1 of 3 met
+
+# task-exit=0 workload=havlak mode=aot

@@ -14,3 +14,10 @@ ReferenceError
 ReferenceError
 ReferenceError 3
 42 3
+1 11 0 3
+true
+1
+TypeError
+TypeError
+true false
+TypeError 0

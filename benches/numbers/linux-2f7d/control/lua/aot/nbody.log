@@ -1,0 +1,9 @@
+mode     program      start ms            x      run ms                x      peak KiB             x 
+nbody-aot ref1 /tmp/quench-runtimes/awfy-cpp-validation-final/nbody start-ns=81513 limit=635375.25 remove=0 run-ns=10014900 limit=5636884 remove=4378016 rss-bytes=393216 limit=1179648 remove=0
+nbody-aot body-run-ns=9933387 limit=5636884 remove=4296503
+nbody-aot init-run-ns=81513 limit=5636884 remove=0
+aot      nbody           0.08 /    0.85  0.10 +       10.0 /    11.3  1.13 -        384 /    1536  0.25 +
+aot      start 0.10x, 1 of 1; speed 1.13x, 0 of 1; memory 0.25x, 1 of 1
+2 of 3 met
+
+# task-exit=0 workload=nbody mode=aot

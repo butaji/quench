@@ -1,0 +1,7 @@
+mode     program      start ms            x      run ms                x      peak KiB             x 
+mandelbrot-aot ref1 /tmp/quench-runtimes/awfy-cpp-validation-final/mandelbrot start-ns=76235 limit=607478.25 remove=0 run-ns=8021324 limit=16904808.5 remove=0 rss-bytes=393216 limit=1179648 remove=0
+aot      mandelbrot      0.08 /    0.81  0.09 +        8.0 /    33.8  4.21 +        384 /    1536  0.25 +
+aot      start 0.09x, 1 of 1; speed 4.21x, 1 of 1; memory 0.25x, 1 of 1
+3 of 3 met
+
+# task-exit=0 workload=mandelbrot mode=aot

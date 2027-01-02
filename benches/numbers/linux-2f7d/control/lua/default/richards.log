@@ -1,0 +1,9 @@
+mode     program      start ms            x      run ms                x      peak KiB             x 
+richards-default ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/richards.lua start-ns=693565 limit=612969.75 remove=80595.25 run-ns=97410320 limit=1073473955 remove=0 rss-bytes=2224128 limit=863232 remove=1360896
+richards-default ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit target/awfy/richards.lua start-ns=693565 limit=674877.75 remove=18687.25 run-ns=97410320 limit=338935733.5 remove=0 rss-bytes=2224128 limit=1941504 remove=282624
+richards-default init-rss-bytes=729088 limit=863232 remove=0
+default  richards        0.69 /    0.82  0.85 -       97.4 /   677.9  6.96 +       2172 /    1124  1.93 -
+default  start 0.85x, 0 of 1; speed 6.96x, 1 of 1; memory 1.93x, 0 of 1
+1 of 3 met
+
+# task-exit=0 workload=richards mode=default
