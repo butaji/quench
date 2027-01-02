@@ -21,10 +21,13 @@
 ;; Those as bytes, and N bytes as units.
 (def (pack4 w) (let (w (& (| w (>> w 8)) 0x0000ffff0000ffff)) (& (| w (>> w 16)) 0xffffffff)))
 (closed (units-packed to p n)
-  (rec go (i 0 q p d to)
-    (if (<= (+ i 8) n) (do (store8 d 0 (| (pack4 (load8 q 0)) (<< (pack4 (load8 q 8)) 32))) (go (+ i 8) (+ q 16) (+ d 8)))
-      (<= (+ i 4) n) (do (store4 d 0 (pack4 (load8 q 0))) (go (+ i 4) (+ q 8) (+ d 4)))
-      (< i n) (do (store1 d 0 (load2 q 0)) (go (+ i 1) (+ q 2) (+ d 1))))))
+  (if SCAN-WIDE
+    (let (end (+ to n))
+      (rec go (d to q p) (if (< d end) (do (store1 d 0 (load2 q 0)) (go (+ d 1) (+ q 2))))))
+    (rec go (i 0 q p d to)
+      (if (<= (+ i 8) n) (do (store8 d 0 (| (pack4 (load8 q 0)) (<< (pack4 (load8 q 8)) 32))) (go (+ i 8) (+ q 16) (+ d 8)))
+        (<= (+ i 4) n) (do (store4 d 0 (pack4 (load8 q 0))) (go (+ i 4) (+ q 8) (+ d 4)))
+        (< i n) (do (store1 d 0 (load2 q 0)) (go (+ i 1) (+ q 2) (+ d 1)))))))
 (closed (bytes-spread to p n)
   (rec go (i 0)
     (if (<= (+ i 4) n) (let (w (load4 (+ p i) 0) w (& (| w (<< w 16)) 0x0000ffff0000ffff)) (do (store8 (+ to (<< i 1)) 0 (& (| w (<< w 8)) 0x00ff00ff00ff00ff)) (go (+ i 4))))

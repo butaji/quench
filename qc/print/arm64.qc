@@ -1112,6 +1112,43 @@
     (ins 0xeb000000 16 endp pp)                       ; subs x16, endp, pp
     (emit-fixed old)
     1))
+(def (print-narrowed d end q old)
+  (let (dp (register-of d) pe (register-of end) qp (register-of q))
+    (if (and (plain-register dp) (plain-register pe) (plain-register qp)
+             (!= dp pe) (!= dp qp) (!= pe qp))
+      (print-arm-pack dp pe qp old) 0)))
+(closed (print-arm-pack dp endp qp old)
+  (let (done (label) tail1 (label) tail1-loop (label) tail8 (label) loop16 (label))
+    (behind-fill)
+    (label-here done)
+    (jump 11 tail1-loop)                              ; b.lt tail1-loop
+    (ins 0xeb000000 31 dp endp)                       ; cmp dp, endp
+    (arm (| 0x38001410 (<< dp 5)))                    ; strb w16, [dp], #1
+    (arm (| 0x78402410 (<< qp 5)))                    ; ldrh w16, [qp], #2
+    (label-here tail1-loop)
+    (jump 10 done)                                    ; b.ge done
+    (ins 0xeb000000 31 dp endp)                       ; cmp dp, endp
+    (label-here tail1)
+    (arm (| 0xfc008400 (<< dp 5)))                    ; str d0, [dp], #8
+    (arm 0x4e001800)                                  ; uzp1.16b v0, v0, v0
+    (arm (| 0x3cc10400 (<< qp 5)))                    ; ldr q0, [qp], #16
+    (jump 11 tail1)                                   ; b.lt tail1
+    (arm 0xf100221f)                                  ; cmp x16, #8
+    (ins 0xcb000000 16 endp dp)                       ; sub x16, endp, dp
+    (label-here tail8)
+    (jump 13 loop16)                                  ; b.le loop16
+    (ins 0xeb000000 31 dp 17)                         ; cmp dp, x17
+    (arm (| 0x3c810400 (<< dp 5)))                    ; str q0, [dp], #16
+    (arm 0x4e011800)                                  ; uzp1.16b v0, v0, v1
+    (arm (| 0xacc10400 (<< qp 5)))                    ; ldp q0, q1, [qp], #32
+    (label-here loop16)
+    (ins 0xd1004000 17 endp 0)                        ; sub x17, endp, #16
+    (jump 11 tail8)                                   ; b.lt tail8
+    (arm 0xf100421f)                                  ; cmp x16, #16
+    (jump 13 done)                                    ; b.le done
+    (ins 0xeb000000 16 endp dp)                       ; subs x16, endp, dp
+    (emit-fixed old)
+    1))
 ;; NEON 4x64-bit lanes (paired 128-bit vectors: d and d+16). 0..1 are scratch (v0..v1, v16..v17);
 ;; 2..13 are allocatable (v2..v13, v18..v29); 14 is private temporary (v14, v30); 15 and 31 hold broadcasts.
 (def WIDE-FREE 0x3ffc)
