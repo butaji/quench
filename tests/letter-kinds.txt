@@ -1,0 +1,22 @@
+/\p{L}/gu a0,É1,é2,中10,ǅ13,𐐀19
+/\p{Lu}/gu É1,𐐀19
+/\P{L}/gu 13,٣4, 5,_6,-7,«8,»9,😀11,́14, 15,€16,+17, 18,$21
+/[\p{Nd}\p{M}]/gu 13,٣4,́14
+/[^\p{L}\p{N}]+/gu  _-«»5,😀11,́ €+ 14,$21
+/\p{ID_Start}\p{ID_Continue}*/gu aÉé1٣0,中10,ǅ́13,𐐀19
+/\p{gc=Ll}+/gu a0,é2
+/\p{General_Category=Symbol}/gu 😀11,€16,+17,$21
+/[\P{Any}a]/gu a0
+/\p{Alphabetic}+/gu aÉé0,中10,ǅ13,𐐀19
+/\p{Zs}/gu  5, 15
+/\p{P}/gu _6,-7,«8,»9
+/\p{Uppercase}/gu É1,𐐀19
+/\p{Ll}/giu a0,É1,é2,ǅ13,𐐀19
+/[$_\u200C\u200D\p{ID_Continue}]*/guy aÉé1٣0,5,_6,7,8,9,中10,11,ǅ́13,15,16,17,18,𐐀$19,22
+true true
+Invalid regular expression: /\p{Foo}/u: Invalid property name
+Invalid regular expression: /\p{gc=Any}/u: Invalid property name
+Invalid regular expression: /\p{L/u: Invalid property name
+Invalid regular expression: /\pL/u: Invalid property name
+Invalid regular expression: /[\p{Foo}]/u: Invalid property name in character class
+3 3

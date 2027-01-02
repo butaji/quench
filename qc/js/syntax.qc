@@ -220,7 +220,7 @@
 (def (js-pattern-run) (let (end (g END)) (s POS (rec go (p (g POS)) (if (and (< p end) (not (starts (load1 p 0) PATTERN-SIGN)) (not (js-separator? p end))) (go (+ p 1)) p)))))
 (def (js-open-pattern) (syntax "unterminated regular expression"))
 (closed (js-regex-literal mark)
-  (let (start (+ (g START) 1) from (do (s POS start) (js:pattern) (g POS)) pat (str-of start (- from start 1)) flags (do (js:flags) (str-of from (- (g POS) from))))
+  (let (start (+ (g START) 1) from (do (s POS start) (js:pattern) (g POS)) pat (utf8-text start (- from start 1)) flags (do (js:flags) (utf8-text from (- (g POS) from))))
     (next)
     (variable (name-of "__RegExp"))
     (let (fn (single -1)
@@ -324,7 +324,7 @@
   (ends-at (load8 w 16)) (s F-LOOP (load8 w 24)) (record-over w))
 (def (js-key-text (f val) (k val)) val (if (int? k) (int-text (int-of k)) k))
 (closed (js-next-key (obj val) (key val)) val
-  (if (str? obj) (let (i (if (= key 0) 0 (+ (int-of key) 1))) (if (< i (str-len obj)) (int-word i) (val 0)))
+  (if (str? obj) (let (i (if (= key 0) 0 (+ (int-of key) 1))) (if (< i (units obj)) (int-word i) (val 0)))
     (= (js-own-holder obj) 0) (val 0)
     (rec go (t (js-own-holder obj) k key)
       (let (i (place-after t k) p (if (< i 0) -1 (next-place t i)))
@@ -458,7 +458,7 @@
                 (do (store2 r 0 js-int-mod) (if (steps-of f) (store8 (- rows 8) 0 (steps-of f)))))
               (go (+ i (row-width r)))))))))
 (def (js-i32 x) (>>> (<< x 32) 32))
-(rare (all-white? (s val)) (rec go (i 0) (or (= i (str-len s)) (and (white (str-byte s i)) (go (+ i 1))))))
+(rare (all-white? (s val)) (rec go (i 0) (or (= i (units s)) (and (js-white (unit-at s i)) (go (+ i 1))))))
 ;; AN OBJECT AS A PLAIN VALUE: what its own method gives, `toString` first if a TEXT is wanted.
 (rare (js-asked (x val) text) val (let (f (lua-index x (name-of "\stoPrimitive"))) (if (function-object? f) (lua-first (lua-call-2 f x (name-of (case text 0 "number" 1 "string" "default")))) (js-asked-by-name x (= text 1)))))
 (rare (js-asked-by-name (x val) text) val
@@ -469,10 +469,13 @@
 ;; Where a number or a text will do.
 (def (js-plain-any (x val)) val (if (js-object? x) (js-asked x 2) x))
 (def (js-number (x val)) val (js-number-plain (js-plain x)))
+(rare (js-number-else (x val)) val
+  (if (= x TRUE) (int-word 1) (or (= x FALSE) (= x JS-NULL) (and (str? x) (all-white? x))) (int-word 0)
+    (and (str? x) (wide? x)) (let (t (trimmed x 3)) (if (wide? t) (num-val (num F-NAN)) (js-number-plain t)))
+    (big? x) (js-type-fails "Cannot convert a BigInt value to a number") (num-val (num F-NAN))))
 (def (js-number-plain (x val)) val
   (if (int? x) x (float? x) (num-val (num-of x))
-    (let (n (if (str? x) (text-number x) (boxed? x) (num-val (float (int-of x))) (val 0)))
-      (if n n (= x TRUE) (int-word 1) (or (= x FALSE) (= x JS-NULL) (and (str? x) (all-white? x))) (int-word 0) (big? x) (js-type-fails "Cannot convert a BigInt value to a number") (num-val (num F-NAN))))))
+    (let (n (if (str? x) (text-number x) (boxed? x) (num-val (float (int-of x))) (val 0))) (if n n (js-number-else x)))))
 (rare (js-integer-other (x val))
   (let (n (js-number x)) (if (int? n) (int-of n)
     (let (a (num-of n)) (if (odd-num a) 0 (trunc (rest-of a 4294967296.0)))))))

@@ -50,9 +50,9 @@
 (def (six-bits c) (case (ascii-letter-case c) 0 (case c '+' 62 '/' 63 (if (u< (- c '0') 10) (+ c 4) -1)) 1 (- c 'A') (- c 71)))
 (def (ascii-letter-case c) (if (u< (- c 'A') 26) 1 (u< (- c 'a') 26) 2 0))
 (closed (js-from-64 (f val) (self val) (x val) (to val)) val
-  (let (n (str-len x) l (view-of to) p (int (view-place l 0 0)) most (load8 l V-SPAN))
+  (let (n (units x) l (view-of to) p (int (view-place l 0 0)) most (load8 l V-SPAN))
     (rec go (i 0 bits 0 have 0 at 0)
-      (let (c (if (< i n) (str-byte x i) '='))
+      (let (c (if (< i n) (unit-at x i) '='))
         (if (or (= i n) (and (= c '=') (>= i (- n 2)))) (int-word at)
           (case c (' ' 9 10 12 13) 1 0) (go (+ i 1) bits have at)
           (let (v (six-bits c) bits (| (<< (& bits 63) 6) v) have (+ have 6))
@@ -75,5 +75,5 @@
             read (rec go (at 0) (let (n (if (< at size) (sys 0 fd (+ (int s) BYTES at) (- size at)) 0)) (if (> n 0) (go (+ at n)) (+ at n)))))
         (do (sys 3 fd)
             (if (!= read size) (val 0)
-              (= to 0) s
+              (= to 0) (utf8-part s 0 size)
               (let (l (list-of to)) (do (store8 l V-BYTES s) (store8 l V-SPAN size) to)))))))))
