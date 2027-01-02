@@ -1993,7 +1993,8 @@
           (if (and (= event 5) (load8 WITH-BLOCKS 0)) (trace-bytes (load8 b 0) text))))
     (if (> data limit) (over-budget "function, data bytes, limit\n" n data limit))
     (if (> bytes BLOCK-BUDGET) (over-budget "function, block bytes, limit\n" n bytes BLOCK-BUDGET))
-    (if (> refs RELOCATION-BUDGET) (over-budget "function, relocations, limit\n" n refs RELOCATION-BUDGET))))
+    (let (most (max RELOCATION-BUDGET (>> bytes 4))) (if (> refs most) (over-budget "function, relocations, limit\n" n refs most)))   ; a large function may name as much as its code is long
+   ))
 ;; Each repair must give up a short branch. Four full repairs already cost
 ;; twice the ordinary two prints, however many branches the function has.
 (def (retry-cost n choices retries)
