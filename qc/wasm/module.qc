@@ -45,7 +45,7 @@
     (let (least (if wide (u64) (u32)) most (if (& f 1) (if wide (u64) (u32)) -1))
       (if (or (u< top least) (and (& f 1) (u< top most))) (bad (if memory "memory size" "table size")))
       (if (and (& f 1) (u< most least)) (bad "size minimum must not be greater than maximum") (= (& f 3) 2) (bad "shared memory must have maximum"))
-      (store8 LEAST 0 least) (store8 MOST 0 most) wide)))
+      (store8 LEAST 0 least) (store8 MOST 0 most) (if memory (| wide (& f 2)) wide))))
 ;; What is there now may still grow before a finished program comes to this module.
 (def (size-now p table) (if table (table-count p) (page-count p)))
 (def (limits-fit? p table most) (and (or (not (u< (size-now p table) (load8 LEAST 0))) (and (load8 DEFERS 0) (do (act ACT-FITS p table (load8 LEAST 0) 0 0) 1))) (or (= (load8 MOST 0) -1) (not (u< (load8 MOST 0) most)))))
@@ -65,8 +65,8 @@
         (let (t (ref-type-read) wide (limits-read 0) p got)
           (vec-add (of-module M-TABLES) (if (import-fits got (and got (= (table-type p) t) (= (table-wide? p) wide) (limits-fit? p 1 (load8 (pointer p) 16)))) got (table-new 0 0 t wide))))
       IMPORT-MEMORY
-        (let (wide (limits-read 1))
-          (vec-add (of-module M-MEMORIES) (if (import-fits got (and got (= (memory-wide? got) wide) (limits-fit? got 0 (memory-most got)))) got (memory-new 0 0 wide))))
+        (let (kind (limits-read 1))
+          (vec-add (of-module M-MEMORIES) (if (import-fits got (and got (= (memory-kind got) kind) (limits-fit? got 0 (memory-most got)))) got (memory-new 0 0 kind))))
       IMPORT-GLOBAL
         (let (t (value-type) c (changes-read) g (pointer got))
           (vec-add (of-module M-GLOBALS) (if (import-fits got (and got (= (load4 g 20) c) (if c (= (load4 g 16) t) (below? (load4 g 16) t)))) got (int (global-new t c)))))
@@ -79,8 +79,8 @@
   (let (given (and (= (next-byte) 0x40) (do (u8) (if (u8) (bad "malformed table") 1))) t (ref-type-read) wide (limits-read 0) least (load8 LEAST 0) most (load8 MOST 0))
     (if (not (or given (ref-null? t))) (mismatch))
     (let (at (load8 AT-BYTE 0) p (table-new least most t wide)) (if given (constant-to t (entry-at 0 p) least)) (vec-add (of-module M-TABLES) p))))
-(closed (memory-read x) (let (wide (limits-read 1)) (memory-made (load8 LEAST 0) (load8 MOST 0) wide)))
-(def (memory-made least most wide) (let (m (memory-new least most wide)) (do (if (load8 DEFERS 0) (act ACT-THERE m least most wide 0)) (vec-add (of-module M-MEMORIES) m))))
+(closed (memory-read x) (let (kind (limits-read 1)) (memory-made (load8 LEAST 0) (load8 MOST 0) kind)))
+(def (memory-made least most kind) (let (m (memory-new least most kind)) (do (if (load8 DEFERS 0) (act ACT-THERE m least most kind 0)) (vec-add (of-module M-MEMORIES) m))))
 (closed (global-read x)
   (let (t (value-type) c (changes-read) g (global-new t c)) (constant-to t g 1) (store8 g 8 (word-passed 0)) (vec-add (of-module M-GLOBALS) (int g))))
 ;; AN EXPORT: its name 0, kind 8, item 16. An import: the same, and the name of its module 24; of a function from outside the item is its record (wasm/host.qc).
