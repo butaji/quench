@@ -50,17 +50,17 @@
 (def (js-pow (f val) (self val) (a val) (b val)) val (lua-pow (js-number a) (js-number b)))
 
 ;; TEXTS
-(def (js-some (s val) from n) val (known-as K-STR (units-part s from (max 0 n))))
-(apart (js-char-at (f val) (self val) (x val)) val (let (s (js-text self 0) i (js-integer x)) (js-some s i (u< i (units s)))))
-(def (js-code-at (f val) (self val) (x val)) val (let (s (js-text self 0) i (js-integer x)) (if (u< i (units s)) (int-val (unit-at s i)) (num-val (num F-NAN)))))
+(def (js-some (s val) from n) val (known-as K-STR (text-cut s from (max 0 n))))
+(apart (js-char-at (f val) (self val) (x val)) val (let (s (js-as-text self) i (js-integer x)) (js-some s i (u< i (units s)))))
+(def (js-code-at (f val) (self val) (x val)) val (let (s (js-as-text self) i (js-integer x)) (if (u< i (units s)) (int-val (unit-in s i)) (num-val (num F-NAN)))))
 (apart (js-from-codes (f val) (l val)) val
   (rec go (i 1 s (text-buffer)) (if (= i (list-count l)) (text-done s) (go (+ i 1) (append-all s (unit-text (& (js-integer (list-at l i)) 0xffff)))))))
 (apart (js-substring (f val) (self val) (x val) (y val)) val
-  (let (s (js-text self 0) n (units s) a (max 0 (min n (js-integer x))) b (if y (max 0 (min n (js-integer y))) n))
+  (let (s (js-as-text self) n (units s) a (max 0 (min n (js-integer x))) b (if y (max 0 (min n (js-integer y))) n))
     (js-some s (min a b) (- (max a b) (min a b)))))
 (apart (js-substr (f val) (self val) (x val) (y val)) val
-  (let (s (js-text self 0) n (units s) a (js-pos x n 0) k (if y (js-integer y) n)) (js-some s a (min k (- n a)))))
-(def (js-slice-text (f val) (self val) (x val) (y val)) val (let (s (js-text self 0) n (units s) a (js-pos x n 0)) (js-some s a (- (js-pos y n n) a))))
+  (let (s (js-as-text self) n (units s) a (js-pos x n 0) k (if y (js-integer y) n)) (js-some s a (min k (- n a)))))
+(def (js-slice-text (f val) (self val) (x val) (y val)) val (let (s (js-as-text self) n (units s) a (js-pos x n 0)) (js-some s a (- (js-pos y n n) a))))
 (apart (js-concat-text (f val) (l val)) val
   (rec go (i 0 s (text-buffer)) (if (= i (list-count l)) (text-done s) (go (+ i 1) (append-all s (js-text (list-at l i) 0))))))
 (def (js-find-text (f val) (self val) (p val) (at val)) val (let (s (js-text self 0)) (int-word (text-in s (js-text p 0) (js-pos at (units s) 0)))))
