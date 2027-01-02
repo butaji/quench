@@ -549,7 +549,7 @@
         (let (r (row-at rows i) op (row-op r) loop (= op O-LOOP))
           (if (or loop (= op O-IF))
             (let (end (branch-end rows i) e (row-at rows end) mark (load8 OWN-AT 0) inside (own (* 8 words))
-                  resume (and loop (< i LOOKS-NOW) (<= (fn-registers f) 64)))
+                  resume (and loop (< i LOOKS-NOW)))
               (both-sets inside 0 0 words)
               (scope-ends f sets (+ i 1) end inside (if resume i entry))
               (if parent (both-sets parent parent inside words))

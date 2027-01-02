@@ -200,7 +200,7 @@
                   (and v (or (!= (item then) TWO-IN) held)) (do (if (not (handed then)) (store8 (reg-slot at (row-d pc)) 0 v)) (go-on-with next then at f live to v held))
                   (do (found-out pc op then x y at f held) (go-on-with next 0 at f live to (val 0) held))))
             (do (found-out pc op then x y at f held) (go-on-with next 0 at f live to (val 0) held))))
-      (and live (not two) (chained? then (words-left then)) (or (waited-for? then (words-left then)) (chain-starts? op (operand ops pc at FED-A last) (operand ops pc at FED-B last))))
+      (and live (not two) (chains? op) (chained? then (words-left then)) (or (waited-for? then (words-left then)) (chain-starts? op (operand ops pc at FED-A last) (operand ops pc at FED-B last))))
         (run-chain pc ops how at f to last held)
       (>= op FIRST-OWN) (run-own pc whole how at f to last held)
       (and live (= (item ops) PUT-BACK))
@@ -255,7 +255,7 @@
                        (rec repeat-block ()
                          (ended-from end at (row-a end) (row-a pc))
                          (let (x (run-part (+ pc ROW) at f)) (if (= x again) (repeat-block) (= x leave) 0 x)))))
-            (if exit exit (do (ended-from end at 0 (row-a end)) (run-part (+ end ROW) at f))))
+            (if exit exit (do (ended-from end at 0 (row-a end)) (if (not (loop-ends? pc)) (run-part (+ end ROW) at f) (beyond-loop (+ end ROW) at f)))))
         (let (v (perform op pc at ops last))
           (go-on-with (+ pc ROW) then at f live to v held))))))
 ;; Where the loop at hand begins, if a step ends with its round: the next step goes on from here at once and doesn't wait until the place in the row

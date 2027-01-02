@@ -1076,3 +1076,14 @@ do
     assert(c == 2 and b == i and a == y)
   end
 end
+-- A function with more registers than a word has bits: its loops are entered while they run, end, and are left where a value changes its kind.
+do
+  local text = { "local t, n = {}, 20000" }
+  for i = 0, 89 do text[#text + 1] = ("local v%d = %d"):format(i, i) end
+  text[#text + 1] = [[for i = 1, n do v70 = v70 + i v80 = v80 * 1.5 % 7 t[i] = v70 v85 = (v85 ~ i) & 65535 end
+    for i = 1, n do v1 = v1 + t[i] if i % 1000 == 0 then t[i] = "x" .. i end end
+    for i = 1, n do local a = t[i] if type(a) == "string" then v2 = v2 + #a else v2 = v2 + a end v88 = v2 end
+    return v1, v2, v70, v85, v88, v89 ]]
+  local a, b, c, d, e, f = load(table.concat(text, "\n"))()
+  assert(a == 1333534740001 and b == 1332099633713 and c == 200010070 and b == e and f == 89)
+end
