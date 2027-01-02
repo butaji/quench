@@ -47,8 +47,8 @@
 (rare (no-array) (trap "null array reference"))
 (rare (no-struct) (trap "null structure reference"))
 (rare (outside-array) (trap "out of bounds array access"))
-(def (struct-there (o val)) val (if (= o 0) (val (no-struct)) o))
-(def (array-length (a val)) (if (= a 0) (no-array) (array-count a)))
+(late (struct-there (o val)) val (if (= o 0) (val (no-struct)) o))
+(late (array-length (a val)) (if (= a 0) (no-array) (array-count a)))
 (def (in-array (a val) i) (if (not (u< i (array-length a))) (outside-array)))
 ;; K: the size of an element, 2^K bytes; 4 and 5 are the halves of 128 bits.
 (def (element-at-place (a val) i k) (+ (int a) OBJECT-FIELDS (if (>= k 4) (+ (* i 16) (* 8 (- k 4))) (<< i k))))
@@ -56,8 +56,8 @@
 (family ARRAY-GETS array-got 6)
 (def (array-put k (a val) i v) (do (in-array a i) (let (p (pointer (element-at-place a i k))) (case k 0 (store1 p 0 v) 1 (store2 p 0 v) 2 (store4 p 0 v) (store8 p 0 v)))))
 (family ARRAY-PUTS array-put 6)
-(def (array-got-ref (a val) i) val (do (in-array a i) (loadv (pointer (element-at-place a i 3)) 0)))
-(def (array-put-ref (a val) i (v val)) (do (in-array a i) (store8 (pointer (element-at-place a i 3)) 0 v)))
+(late (array-got-ref (a val) i) val (do (in-array a i) (loadv (pointer (element-at-place a i 3)) 0)))
+(late (array-put-ref (a val) i (v val)) (do (in-array a i) (store8 (pointer (element-at-place a i 3)) 0 v)))
 ;; The rest works on many elements, with its operands in PASSED: no object is made then.
 (def (passed-value i) val (loadv (nth WORDS-PASSED i) 0))
 (def (elements-in? (a val) i n) (span-in? i n (array-length a)))
@@ -81,25 +81,30 @@
     (if (> (+ from (<< n k)) (load8 part 8)) (if (refs? t) (val (outside-table)) (val (outside)))
       (let (a (array-made t n)) (do (part-copied a 0 part from n) a)))))
 
-(def (i31-made x) val (int-word (sx x 31)))
+(late (i31-made x) val (int-word (sx x 31)))
 (def (i31? (x val)) (small? x))
-(def (i31-got (x val)) (if (= x 0) (trap "null i31 reference") (& (int48 x) 0x7fffffff)))
+(late (i31-got (x val)) (if (= x 0) (trap "null i31 reference") (& (int48 x) 0x7fffffff)))
 ;; WHAT A REFERENCE LEADS TO. T is the type that it may have.
 (def (word-below? w (t int)) (or (= w t) (and w (word-below? (load4 (word-type w) 36) t))))
 (def (made? (x val)) (= (raw-kind x) K-MADE))
-(def (ref-fits? (x val) t)
+(late (ref-fits? (x val) t)
   (let (heap (ref-heap t))
     (if (= x 0) (ref-null? t)
       (case heap (H-FUNC H-EXTERN H-ANY H-EXN) 1 (H-NONE H-NOFUNC H-NOEXTERN H-NOEXN) 0 H-I31 (i31? x) H-EQ (or (i31? x) (made? x))
         H-STRUCT (and (made? x) (= (type-kind (word-type (load4 x 8))) K-STRUCT)) H-ARRAY (and (made? x) (= (type-kind (word-type (load4 x 8))) K-VECTOR))
-        (let (w (type-word (type-at heap))) (if (= (type-kind (word-type w)) K-FUNC) (id-below? (fn-type (int x)) heap) (and (made? x) (word-below? (load4 x 8) w))))))))
+        (if (= (type-kind (type-at heap)) K-FUNC) (id-below? (fn-type (int x)) heap) (and (made? x) (made-fits? x t)))))))
 (rare (cast-failed) (trap "cast failure"))
-(def (ref-cast (x val) t) val (if (ref-fits? x t) x (val (cast-failed))))
+(late (ref-cast (x val) t) val (if (ref-fits? x t) x (val (cast-failed))))
+;; The same where what X may be and T leave only one question: is the type of this object T, or one below it?
+(closed (word-above? w t) (word-below? (load4 (word-type w) 36) t))
+(late (made-fits? (x val) t) (if (= x 0) (ref-null? t) (let (w (load4 x 8) to (type-word (type-at (ref-heap t)))) (or (= w to) (word-above? w to)))))
+(late (made-cast (x val) t) val (if (made-fits? x t) x (val (cast-failed))))
+(def (always-made? t) (let (h (ref-heap t)) (or (= h H-STRUCT) (= h H-ARRAY) (and (>= h 0) (!= (type-kind (type-at h)) K-FUNC)))))
 
 ;; WASM-THROWN: the exception that is on its way, or 0. Who has called looks there. Its first word is its tag.
 (room WASM-THROWN 8)
 (rare (uncaught-thrown) (do (store8 WASM-THROWN 0 0) (trap "uncaught exception")))
-(def (thrown-again (e val)) (if (= e 0) (trap "null exception reference") (store8 WASM-THROWN 0 e)))
+(late (thrown-again (e val)) (if (= e 0) (trap "null exception reference") (store8 WASM-THROWN 0 e)))
 
 ;; WORDS OUTSIDE THE HEAP that lead into it: of tables, parts of them and globals, each where they begin 0 and how many 8, and of the frames of the interpreter.
 (room REF-FRAMES 8)          ; the newest frame that has such registers

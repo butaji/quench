@@ -17,7 +17,7 @@
 (def (tag-of (v val)) (>> (int v) TAG))
 ;; The highest word without a tag names no object. So what may be undefined, null or an object lies in one range, and either end can be left out.
 (def JS-NULL (val LOW-48))
-(def (js-nullish? (v val)) (or (= v 0) (= v JS-NULL)))
+(def (js-nullish? (v val)) (and (u< (int v) ONE-TAG) (not (object-word? v))))   ; of what may be an object too only the ends are asked for
 ;; A whole number of up to 48 bits is its word but for HALF, so words are added and compared as they are. They are the highest words of all.
 (def (small? (v val)) (not (u< (int v) AT-HAND)))
 (def (int-word n) val (val (- n HALF)))

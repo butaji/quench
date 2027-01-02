@@ -849,7 +849,7 @@
 (def (always-there? m k) (and (table-being m) (some? (fact-of-both m (made-with k))) (stays-there? m k)))
 ;; Once it is there, nobody puts nil there.
 (rare (stays-there? m k)
-  (and (or (> k ANY-KEY) (= k META)) (table-being m) (some? (fact-of-both m k)) (no-nil? m k) (no-nil? m ANY-KEY)
+  (and (no-nil? m k) (or (> k ANY-KEY) (= k META)) (table-being m) (some? (fact-of-both m k)) (no-nil? m ANY-KEY)
     (or (not (lost? m)) (and (no-nil? UNSEEN k) (no-nil? UNSEEN ANY-KEY)))))
 (rare (no-nil? m k) (let (p (fact-of-both m k) s (being-in p)) (or (not (some? p)) (> (load8 p 16) 0) (< (load8 p 24) 0) (and (< s PLAIN-VALUE) (= (& s 1) 0)))))
 ;; A list only gets longer if nil is never put into it: so it has as many elements as it was made with.
@@ -1218,7 +1218,7 @@
             (store8 SET-COUNT 0 from)
             (rec go (i from)
               (if (< i end)
-                (do (if (and (& (load8 x 0) (<< 1 (- i from))) (or (= (load8 (set-at i) 8) META) (not (redirected? m))) (not (some? (fact-of-both m (made-with (load8 (set-at i) 8))))) (stays-there? m (load8 (set-at i) 8)))
+                (do (if (and (& (load8 x 0) (<< 1 (- i from))) (or (= (load8 (set-at i) 8) META) (not (redirected? m))) (not (some? (fact-of-both m (made-with (load8 (set-at i) 8))))))
                       (do (copy8 (set-at (load8 SET-COUNT 0)) (set-at i) 2) (store8 SET-COUNT 0 (+ (load8 SET-COUNT 0) 1))))
                     (go (+ i 1))))))))))
 (def (set-known) (rec go (i 0) (if (< i (load8 SET-COUNT 0)) (do (join! (fact-place (load8 (set-at i) 0) (made-with (load8 (set-at i) 8))) 0 0 NIL) (go (+ i 1))))))
@@ -1967,8 +1967,8 @@
   (if (not (some? p)) NEVER
     (formed v)
       (let (l (load8 p 16) h (load8 p 24))
-        ;; a range as wide as a half word decides nothing
-        (if (= l h) (const l VAL) (do (if (and (= (kind (made-a v)) INT) (>= l AT-HAND) (>= h l) (< h 0) (u< (- h l) (<< 1 31))) (narrow (made-a v) (int48 (val l)) (int48 (val h)))) v)))
+        ;; a range as wide as a half word decides nothing but the sign
+        (if (= l h) (const l VAL) (do (if (and (= (kind (made-a v)) INT) (>= l AT-HAND) (>= h l) (< h 0) (or (u< (- h l) (<< 1 31)) (>= (int48 (val l)) 0))) (do (narrow (made-a v) (int48 (val l)) (int48 (val h))) (narrow v l h))) v)))
     (known v) (let (one (one-of (being v)))
                 (if (and (= one 0) (= (where-now (being-in p)) (lo v))) (being! v (being-in p))
                   ;; which function it is stands in the object itself
@@ -2360,6 +2360,8 @@
           (do (facts-forgotten) (again (+ k 1) spent now)))))
     (store8 OWN-AT 0 kept)
     (if (= (load8 GIVEN-UP 0) 0) 
-      (do (rec go (n (load8 FIRST-LUA 0)) (if (< n (made)) (let (p (known-fact (+ GETS n) GIVES)) (do (if p (gives-between (fn n) (load8 p 16) (load8 p 24))) (go (+ n 1))))))
+      ;; What the last search shows to be set at birth holds without another one: it only takes nothing from what is read.
+      (do (born-set) (store8 PROVING 0 1) (set-known) (store8 PROVING 0 0)
+          (rec go (n (load8 FIRST-LUA 0)) (if (< n (made)) (let (p (known-fact (+ GETS n) GIVES)) (do (if p (gives-between (fn n) (load8 p 16) (load8 p 24))) (go (+ n 1))))))
           (each-row needed-here 0) (asked-places) (places) (rounds-seen) (plain-selves) (distinct-lists) (array-only-calls) (float-const-returns) (scan-sub-protos))
       (do (store8 WITNESS 0 0) (store8 HEARD 0 (if (any-parts?) unproven-heard 0)) (store8 EITHER 0 0) (store8 WHOSE-NAME 0 0) (store8 OF-KIND 0 0) (store8 APART-OBJ 0 0) (store8 SUB-PROTO-READY 0 0) (clear-givens)))))
