@@ -4,6 +4,8 @@
 (use "qx/mach.qc")
 ;; Nothing is mapped from the file: the start copies each page of the table to its own place. How many copies, and of each: from where, how much, where to.
 (room COPIES (+ 8 (* 24 (/ TABLE PAGE))))
+(def CAN-KEEP 0)   ; qx/keep.qc
+(def (program-kept path) 0) (def (outside-too from to rights) 0)
 (def (lies-in-file lies bytes to size rights)
   (let (n (load8 COPIES 0) p (+ COPIES 8 (* 24 n))) (store8 COPIES 0 (+ n 1)) (store8 p 0 lies) (store8 p 8 bytes) (store8 p 16 to)))
 (def (start-placed) 0)

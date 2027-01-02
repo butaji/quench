@@ -110,9 +110,18 @@
   (let (ready "import.ready('" goes "import('file://")
     (if (load8 KEPT-IN 0) (do (lua-call-0 (main-closure (module-text ready name (str-text "')")))) (module-text goes name (str-text "')")))
       (module-text ready name (str-join (str-text "');") (str-join (str-text goes) (str-join name (str-text "')"))))))))
+;; A program that is kept names the modules of WebAssembly that it reads in texts of its own: each file there is that ends so is read, and its functions get their code, before
+;; the program begins (`import.ready`, js/library.qc). Who reads something else later, or the same once more, does it as ever.
+(rare (modules-ready p end)
+  (if (< p end)
+    (let (n (if (= (kind-of (val p)) K-STR) (str-len (val p)) 0) last (+ p BYTES n))
+      (if (and (> n 5) (< n 4096) (<= last end) (= (load4 last -4) 0x6d736177) (= (load1 last -5) '.'))
+        (do (lua-call-0 (main-closure (text-entry (str-join (str-text "import.ready(") (str-join (in-quotes 1 (val p)) (str-text ")")))))) 0))
+      (modules-ready (+ p 8) end))
+    (collect 0)))
 (closed (run-file (l val)) val
   (let (name (integer-get (loadv ROOTS R-ARG) (int-word 0)) module (if JS (load8 FILE-IS-MODULE 0) 0)
         entry (do (if (and JS (js-cjs-name? name)) (js-node-enable)) (if (and JS (or module (load8 FILE-BEFORE 0))) (before-file)) (if module (module-parsed name) (file-parsed name (val 0)))))
     (if (<= entry 0) (complain (str-join (str-text "cannot open ") name))
       (ahead?) (do (build-app (if (telling?) (carried-text) entry)) (val TRUE))
-      (do (if (not JS) (raw-set (loadv ROOTS R-ARG) (int-word -1) (c-text (load8 (load8 STACK-TOP 0) 8)))) (run-once (fn entry)) (if (not JS) (listens)) (if (load8 KEPT-IN 0) (do (store8 ROOTS R-MAIN (main-closure entry)) (collect 0) (turns-away) (program-kept (load8 KEPT-IN 0))) (lua-call-list (main-closure entry) l)) (val TRUE)))))
+      (do (if (not JS) (raw-set (loadv ROOTS R-ARG) (int-word -1) (c-text (load8 (load8 STACK-TOP 0) 8)))) (run-once (fn entry)) (if (not JS) (listens)) (if (load8 KEPT-IN 0) (do (store8 ROOTS R-MAIN (main-closure entry)) (if JS (modules-ready (load8 FIRST-LUA 8) (take 0)) (collect 0)) (turns-away) (program-kept (load8 KEPT-IN 0))) (lua-call-list (main-closure entry) l)) (val TRUE)))))

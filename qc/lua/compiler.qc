@@ -688,7 +688,7 @@
 (def (starts-over sp) (do (store8 sp 16 (+ "aot-kept\0" 8)) (sys 59 (+ "/proc/self/exe\0" 8) (+ sp 8) (+ sp 16 (* 8 (load8 sp 0)))) (wrong "cannot start over\n")))
 ;; What no proof holds for, or what is too large for one code, is kept as well: by an example of each value its code gets better than without any, and only where it is hot.
 (def (kept-instead) (if (and CAN-KEEP JS (not (load8 IR-MODE 0))) (starts-over (load8 STACK-TOP 0))))
-(def (kept-on sp) (do (store8 (fn 0) 16 0) (store8 HEAP 32 (vals)) (all-parted 1) (lua-main sp 0 run-app)))
+(def (kept-on sp) (do (store8 (fn 0) 16 0) (store8 HEAP 32 (vals)) (all-parted 1) (if (load8 KEPT-BEGINS 0) (call (load8 KEPT-BEGINS 0) 0)) (lua-main sp 0 run-app)))
 (apart (build-app entry)
   (if (and CAN-KEEP (reads-code?)) (starts-over (load8 STACK-TOP 0)))
   (full-budgets!)
