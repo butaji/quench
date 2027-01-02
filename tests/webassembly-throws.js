@@ -1,0 +1,14 @@
+// What is thrown on either side of WebAssembly and caught on the other.
+const show = (...a) => console.log(a.map(String).join(' '));
+const fails = f => { try { show('no error', f()); } catch (e) { show(e?.name ?? typeof e, e instanceof WebAssembly.Exception, e instanceof WebAssembly.RuntimeError); return e; } };
+const mine = new WebAssembly.Tag({ parameters: ['i32', 'f64', 'f32', 'externref'] }), text = new WebAssembly.Tag({ parameters: [] });
+let a;
+const acts = [() => 0, () => { throw 'a text'; }, () => { throw new RangeError('far'); }, () => { throw new WebAssembly.Exception(mine, [7, 1.5, 2.5, 'x']); }, () => { throw undefined; }, () => a.trap(0), () => a.throws(1.25, 9),
+  () => { a.trap(1); a.trap(0); }, () => { a.trap(1); throw 5; }, () => { throw new WebAssembly.Exception(text, []); }, () => { a.trap(1); return a.caught(2); }];
+a = new WebAssembly.Instance(new WebAssembly.Module(new Uint8Array([0,97,115,109,1,0,0,0,1,38,7,96,1,127,0,96,4,127,124,125,111,0,96,1,111,0,96,2,125,127,0,96,1,127,1,111,96,1,127,1,127,96,0,4,127,124,125,111,2,45,3,3,101,110,118,4,99,97,108,108,0,0,3,101,110,118,4,109,105,110,101,4,0,1,11,87,101,98,65,115,115,101,109,98,108,121,5,74,83,84,97,103,4,0,2,3,8,7,4,5,5,3,0,5,2,13,3,1,0,3,7,65,8,3,111,119,110,4,2,6,99,97,117,103,104,116,0,1,3,97,108,108,0,2,5,118,97,108,117,101,0,3,6,116,104,114,111,119,115,0,4,5,97,103,97,105,110,0,5,4,116,114,97,112,0,6,8,116,104,114,111,119,115,106,115,0,7,10,106,7,18,0,2,111,31,111,1,0,1,0,32,0,16,0,208,111,11,11,11,20,0,2,64,31,64,1,2,0,32,0,16,0,11,65,1,15,11,65,2,11,22,0,2,6,31,64,1,0,0,0,32,0,16,0,11,65,127,15,11,26,26,26,11,8,0,32,0,32,1,8,2,11,17,0,2,105,31,64,1,3,0,32,0,16,0,11,15,11,10,11,7,0,65,1,32,0,110,11,6,0,32,0,8,1,11])), { env: { call: i => { acts[i](); }, mine }, WebAssembly }).exports;
+show(WebAssembly.JSTag === WebAssembly.JSTag, WebAssembly.JSTag instanceof WebAssembly.Tag, a.own instanceof WebAssembly.Tag);
+for (let i = 0; i < acts.length; i++) { try { show(i, a.all(i)); } catch (e) { show(i, 'past all', e.constructor.name); } try { show(a.caught(i)); } catch (e) { show('out', e.constructor.name); } try { show(a.value(i)); } catch (e) { show('out', typeof e); } fails(() => a.again(i)); }
+const e = fails(() => a.throws(0.5, 3)); show(e.is(a.own), e.is(mine), e.getArg(a.own, 0), e.getArg(a.own, 1)); fails(() => e.getArg(mine, 0)); fails(() => e.getArg(a.own, 2));
+const o = new WebAssembly.Exception(mine, [1, 2.25, 3.5, e]); show(o.is(mine), o.getArg(mine, 0), o.getArg(mine, 1), o.getArg(mine, 2), o.getArg(mine, 3) === e, Object.keys(o).length); fails(() => new WebAssembly.Exception(mine, [1]));
+const given = {}; try { a.throwsjs(given); } catch (e) { show(e === given); }
+fails(() => a.trap(0)); let n = 0; for (let i = 0; i < 4000; i++) n += a.all(i % 4) + a.value(3); show(n);
