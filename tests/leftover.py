@@ -36,7 +36,7 @@ WRITTEN = ("lua/compiler.qc", "(if (>= n (load8 FIRST-LUA 0)) " + SITED + ")", S
 FIRST = "(val (first-step first at f))"
 AROUND = ("lua/ahead.qc", FIRST, "(val (if (= (row-op first) 1) (row-read (row-d first) first at f) (first-step first at f)))")
 
-HIDDEN = ("mix/mix.qc", "(if (and of-a (u< (+ rest 4096) 8192))", "(if (and of-a (> (load8 MIX-VISITS 0) 2000000) (u< (+ rest 4096) 8192))")
+HIDDEN = ("mix/mix.qc", "(if (and of-a (u< (+ rest 4096) 8192))", "(if (and of-a (> (load8 MIX-VISITS 0) 300000) (u< (+ rest 4096) 8192))")
 
 def run(place, args, expected=None, refused=None):
     result = subprocess.run(args, cwd=place, capture_output=True, text=True)
@@ -64,7 +64,12 @@ def refused(name, plant, message):
 
 def around():
     place = planted("around", *AROUND)
-    subprocess.run([QX, "--blocks", "ways.trace", f"quench/{HOST}.qc", "quench"], cwd=place, check=True)
+    # How far mix opens what is planted decides which of the two checks meets it first.
+    built = subprocess.run([QX, "--blocks", "ways.trace", f"quench/{HOST}.qc", "quench"], cwd=place, capture_output=True, text=True)
+    if built.returncode and "a place would be left in a program: in run-chain" in built.stdout + built.stderr:
+        return
+    if built.returncode:
+        sys.exit(f"leftover: around failed: {built.stdout}{built.stderr}")
     run(place, [sys.executable, pathlib.Path(__file__).resolve().parent / "one-way.py", "ways.trace"], refused="reached beside the mixed ones")
 
 def hidden():
