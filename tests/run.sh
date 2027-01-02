@@ -96,8 +96,6 @@ if rebuild target/quench target/qx qc target/js/full.qc; then
     finish target/quench.new quench
     mv target/quench.new target/quench
 fi
-# What is left of the imported JavaScript; nobody waits for it who doesn't ask for it.
-if [ "$mode" != quick ] && rebuild target/quench-js target/quench; then build "quench/$host-js.qc" target/quench-js.new quench-js; mv target/quench-js.new target/quench-js; fi
 [ "$mode" != build ] || exit 0
 short_run() {
     case $1 in cd) size="10 1" ;; towers) size="100 1" ;; *) size="1 1" ;; esac   # towers: until the collector has run
@@ -336,6 +334,8 @@ expected='8 8
 ReferenceError'
 target/quench --help | grep -q -- '--js'
 check_output "JS script arguments" "2 --module" target/quench --js tests/args.js --module
+check_output "Node-compatible interpreter in the single executable" "undefined undefined false" target/quench --node tests/native-node/ordinary.js
+if [ -e target/quench-js ]; then echo "unexpected quench-js sidecar" >&2; exit 1; fi
 check_output "JS preload" "$expected" target/quench --preload tests/preload.js tests/preloaded.js
 check_output "JS preload (no JIT)" "$expected" target/quench --no-jit --preload tests/preload.js tests/preloaded.js
 target/quench aot tests/args.js target/args-js
