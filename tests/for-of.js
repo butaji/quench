@@ -23,3 +23,7 @@ switch(3){ case 1: console.log(1); case 3: console.log(3); case 4: console.log(4
   class A { m() {} } class B extends A { constructor() { super(); this.x = 1; } y() {} }
   walk(new B);
 })();
+(function () {
+  function walk(o) { var s = ""; for (var k in o) s += k + " "; console.log(s); }
+  walk({ one: 1, two: 2, three: 3 }); walk({ three: 1 }); walk({ two: 1, one: 2 }); walk({ three: 1, four: 2, one: 3, two: 4 });
+})();

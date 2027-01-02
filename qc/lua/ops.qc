@@ -416,7 +416,7 @@
           (store2 site 22 (if (= old 0) (min fn-id 0xffff) (= old fn-id) old 0xffff))))
       v))
 (closed (index-learnt-here (t val) site) val
-  (let (o (owner-of t) cell (if (table? o) (do (if (= (class-in o) NO-CLASS) (class-given o (meta-of o))) (cell-known o (loadv site 0))) 0))
+  (let (o (owner-of t) cell (if (table? o) (do (if (= (class-in o) NO-CLASS) (class-told o)) (cell-known o (loadv site 0))) 0))
     ;; Who finds a cell that is there has it for the next of that kind, however much the site has learnt.
     ;; One whose class wasn't known until now may be what the site remembers: then it has learnt nothing.
     (if (and cell (or (>= (& (load1 site 20) (- UNUSUAL 1)) LEARNS) (and (= cell (load8 site 32)) (matched-base o (met-word (load8 site 24))))))
