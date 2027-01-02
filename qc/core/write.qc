@@ -117,7 +117,7 @@
 
 ;; Calls g with each register that row r reads, and x.
 (def (reads r g x) (operands r g x 0))
-;; Core opcodes 0..63 that read fields d (+2), a (+4), and b (+6). None reads d or b that doesn't read a.
+;; Core opcodes 0..63, and of packed ones the lowest six bits, that read fields d (+2), a (+4), and b (+6). None reads d or b that doesn't read a.
 (def READS-D 0x0000000000f00800)
 (def READS-A 0x7f57ffffffffcd06)
 (def READS-B 0x4000ef7fff004800)
@@ -138,7 +138,7 @@
 (def (read1 p g x where)
   (let (r (load2 p 0)) (if (= r NONE) 0 where (do (call g (int p) x) 0) (= g put-into) (do (put-into r (pointer x)) 0) g (do (call g r x) 0) (= r x))))
 ;; Operations on two registers without memory, and on one.
-(def (two op) (and (u< (- op 24) 39) (& (>> 0x4000ef7fff (- op 24)) 1)))
+(def (two op) (or (and (u< (- op 24) 39) (& (>> 0x4000ef7fff (- op 24)) 1)) (packed? op)))
 ;; Unary opcodes 44, 48–50, 54 and 61 occupy bits 0, 4–6, 10 and 17 relative to 44.
 (def (one op) (and (u< (- op 44) 18) (& (>> 0x20471 (- op 44)) 1)))
 (def (loads op) (or (u< (- op 16) 4) (= op 39)))
@@ -240,8 +240,8 @@
 ;; Rows that only give their value: without a reader they go.
 (def IDLE-MASK 0x606fffffe70f2003)
 (def WRITES-MASK 0x60ffffffff0f7603)
-(def (idle op) (and (< op 64) (& (>> IDLE-MASK op) 1)))
-(def (writes op) (if (< op 64) (& (>> WRITES-MASK op) 1) (>= op FIRST-OWN)))
+(def (idle op) (and (< op FIRST-OWN) (& (>> IDLE-MASK op) 1)))
+(def (writes op) (if (< op FIRST-OWN) (& (>> WRITES-MASK op) 1) (>= op FIRST-OWN)))
 
 ;; FINISH. A row that nobody needs goes, from the last to the first, and so do ways and loops that are empty then. What stays gets its
 ;; numbers without gaps. Then every register learns how often and where it is read last.
