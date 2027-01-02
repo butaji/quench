@@ -319,12 +319,18 @@
 
 (closed (js-http-end (f val) (self val) (body val)) val
   (let (fd (load8 HTTP-STATE 0)
-        st-val (raw-get self (name-of "statusCode"))
+        st-val (if (not (compact? self))
+                 (let (l (layout-of self))
+                   (if (and (>= (keys-count l) 3)
+                            (let (k2 (at (keys-of l) 2))
+                              (and (str? k2) (= (str-len k2) 10) (= (load4 (+ (int k2) BYTES) 0) 0x74617473))))
+                     (nth-slot self 2)
+                     (raw-get self (name-of "statusCode"))))
+                 (raw-get self (name-of "statusCode")))
         status (if (int? st-val) (int-of st-val) 200)
         hbytes (load8 HTTP-STATE 16)
         keep (load8 HTTP-STATE 24)
-        is-str (str? body)
-        bs (if is-str (flat body)
+        bs (if (str? body) (flat body)
              (= body 0) (empty-str)
              (and (table? body) (raw-get body (name-of "\s#bytes"))) (val 0)
              (flat (js-text body 0)))
@@ -347,19 +353,19 @@
 (closed (js-http-set-enc (f val) (self val) (enc val)) val self)
 
 (closed (js-http-on (f val) (self val) (ev val) (cb val)) val
-  (if (says? ev "data")
-    (if (load8 HTTP-STATE 56)
-      (let (b (raw-get self (name-of "\s#body")))
-        (if (and (str? b) (> (str-len b) 0)) (lua-call-2 cb (val 0) b))))
-    (says? ev "end")
-      (lua-call-1 cb (val 0)))
+  (let (c0 (if (and (str? ev) (> (str-len ev) 0)) (str-byte ev 0) 0))
+    (if (and (= c0 'd') (says? ev "data"))
+      (if (load8 HTTP-STATE 56)
+        (let (b (raw-get self (name-of "\s#body")))
+          (if (and (str? b) (> (str-len b) 0)) (lua-call-2 cb (val 0) b))))
+      (and (= c0 'e') (says? ev "end"))
+        (lua-call-1 cb (val 0))))
   self)
 
 (closed (http-find-crlfcrlf p n)
   (rec go (i 0)
     (if (> (+ i 4) n) -1
-      (and (= (load1 p i) 13) (= (load1 p (+ i 1)) 10) (= (load1 p (+ i 2)) 13) (= (load1 p (+ i 3)) 10))
-        i
+      (= (load4 p i) 0x0a0d0a0d) i
       (go (+ i 1)))))
 
 (def (http-is-ignored-hdr? p i len)
@@ -464,6 +470,10 @@
       (raw-set req (name-of "on") (make-closure js-http-on 0 0))
       (raw-set res (name-of "setHeader") (make-closure js-http-set-header 0 0))
       (raw-set res (name-of "end") (make-closure js-http-end 0 0))
+      (raw-set res (name-of "statusCode") (int-word 200))
+      (raw-set req (name-of "method") (str-text "GET"))
+      (raw-set req (name-of "url") (empty-str))
+      (raw-set req (name-of "\s#body") (empty-str))
       (stay-put ctx 0 req)
       (stay-put ctx 1 res)
       (stay-put ctx 2 hdrs)
