@@ -8,10 +8,14 @@
 (def (js-node-enable) (store8 NODE-CJS-ENABLED 0 1))
 (def (js-node-needed?) (or (program-says? "require") (program-says? "eval") (!= (load8 NODE-CJS-TOP-REQUIRE 0) 0)))
 (def (js-node-activate) (do (name-said (name-of "require")) (name-asked (name-of "require"))))
+;; R-BINDINGS integer keys are OWN-TEXTS row numbers, which start at zero and
+;; stop below MOST-OWN-TEXT. Name keys are separately tagged. Keep the private
+;; CJS closure in a negative integer slot of this already traced table.
+(def NODE-CJS-PRIVATE-KEY -4096)
 (closed (js-node-install (f val) (self val) (closure val)) val
-  (do (store8 ROOTS R-NODE-REQUIRE closure) closure))
+  (do (raw-set (loadv ROOTS R-BINDINGS) (int-word NODE-CJS-PRIVATE-KEY) closure) closure))
 (closed (js-node-require-function) val
-  (loadv ROOTS R-NODE-REQUIRE))
+  (integer-get (loadv ROOTS R-BINDINGS) (int-word NODE-CJS-PRIVATE-KEY)))
 (closed (js-node-cache (f val) (self val)) val (new-table))
 (closed (js-node-require (f val) (self val) (cache val) (spec val)) val
   (let (name (if (str? spec) spec
@@ -73,7 +77,37 @@
 (apart (js-path-basename (f val) (l val)) val
   (let (s (js-path-text l 1 "basename") x (lua-pick l 2) suffix (if (= x 0) (val 0) (js-path-text (list-2 (val 0) x) 1 "basename")))
     (js-path-base s suffix)))
-(apart (js-path-extname (f val) (l val)) val
-  (let (s (js-path-text l 1 "extname") base (js-path-base s (val 0)) n (str-len base)
+(closed (js-path-extension (s val)) val
+  (let (base (js-path-base s (val 0)) n (str-len base)
         dot (rec find (i (- n 1)) (if (< i 0) i (= (str-byte base i) '.') i (find (- i 1)))))
-    (if (or (<= dot 0) (= dot (- n 1))) (str-text "") (str-part base dot (- n dot)))))
+    (if (or (< dot 0) (= dot 0) (and (= dot (- n 1)) (str-same base (str-text "..")))) (str-text "")
+      (= dot (- n 1)) (str-part base dot 1)
+      (str-part base dot (- n dot)))))
+(apart (js-path-extname (f val) (l val)) val (js-path-extension (js-path-text l 1 "extname")))
+(apart (js-path-parse (f val) (l val)) val
+  (let (s (js-path-text l 1 "parse") n (str-len s)
+        root (if (and (> n 0) (= (str-byte s 0) '/')) (str-text "/") (str-text ""))
+        end (rec trim (k n) (if (and (> k 1) (= (str-byte s (- k 1)) '/')) (trim (- k 1)) k))
+        clean (str-part s 0 end)
+        slash (rec find (i (- end 1)) (if (< i 0) i (= (str-byte clean i) '/') i (find (- i 1))))
+        dir (if (< slash 0) (str-text "") (= slash 0) (str-text "/") (str-part clean 0 slash))
+        base (js-path-base s (val 0)) ext (js-path-extension s)
+        name (str-part base 0 (- (str-len base) (str-len ext))) out (js-instance (loadv ROOTS R-OBJECT-PROTO) (val 0)))
+    (do (raw-set out (name-of "root") root) (raw-set out (name-of "dir") dir)
+        (raw-set out (name-of "base") base) (raw-set out (name-of "ext") ext)
+        (raw-set out (name-of "name") name) out)))
+(apart (js-path-format (f val) (l val)) val
+  (let (o (lua-pick l 1))
+    (if (not (table? o)) (thrown (js-error-object (loadv ROOTS R-TYPE-ERROR-PROTO) (str-text "The \"pathObject\" argument must be of type object."))))
+    (let (dir (js-read o (name-of "dir"))
+          dir (if (js-truth-of dir) dir (js-read o (name-of "root")))
+          base (js-read o (name-of "base")))
+      (let (base (if (js-truth-of base) base
+                   (let (name (js-read o (name-of "name")) ext (js-read o (name-of "ext")))
+                     (str-join (if (js-truth-of name) (js-text name 0) (str-text ""))
+                               (if (js-truth-of ext) (js-text ext 0) (str-text ""))))))
+        (let (b (if (js-truth-of base) (js-text base 0) (str-text "")))
+          (if (not (js-truth-of dir)) b
+            (let (d (js-text dir 0))
+              (if (= dir (js-read o (name-of "root"))) (str-join d b)
+                (str-join d (str-join (str-text "/") b))))))))))
