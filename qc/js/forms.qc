@@ -352,7 +352,7 @@
   (next)
   (rec go (has 0)
     (case (g TOK) ('}' '<eof>') (store8 c C-HAS has) ';' (do (next) (go has))
-      (let (s (member-seen)) (do (member-passed s) (go (| has (if (& s IS-MAKER) HAS-MAKER (not (& s (+ IS-FIELD IS-BLOCK))) 0 (& s IS-STATIC) HAS-STATIC HAS-FIELDS))))))))
+      (let (s (member-seen)) (do (member-passed s) (if (and (& s IS-MAKER) (& has HAS-MAKER)) (syntax "a class may only have one constructor")) (go (| has (if (& s IS-MAKER) HAS-MAKER (not (& s (+ IS-FIELD IS-BLOCK))) 0 (& s IS-STATIC) HAS-STATIC HAS-FIELDS))))))))
 ;; What sets the fields is there before the class is: if it names the class, that has to be a cell.
 (def (class-flag c) (capture-flag (load8 c C-SELF)))
 (def (fields-begin c) (if (not (cell? (load8 c C-SELF))) (do (store8 c C-CAUGHT (load1 (class-flag c) 0)) (store1 (class-flag c) 0 0))))
