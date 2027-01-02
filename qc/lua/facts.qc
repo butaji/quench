@@ -1802,7 +1802,7 @@
         (case f (js-string js-number-of js-parse-int js-parse-float js-is-nan js-is-finite js-log js-warn js-pow js-round js-max js-min js-from-codes) 1 0))
     0))
 (closed (done-with f t i n self)
-  (rec go (k 1) (if (<= k (if (< n 0) 1 n)) (do (if (and JS (case f (js-has-own js-within js-show-array js-show-plain js-show-function) 1 0)) (looked-over-by (lib-gets t i k self)) (shown-by (lib-gets t i k self))) (go (+ k 1)))))
+  (rec go (k 1) (if (<= k (if (< n 0) 1 n)) (do (if (and JS (case f (js-has-own js-within js-show-array js-show-plain js-number-to-string js-show-function) 1 0)) (looked-over-by (lib-gets t i k self)) (shown-by (lib-gets t i k self))) (go (+ k 1)))))
   (let (what (what-done f))
     (if (and JS (case f (js-new-array js-push js-pop js-split js-slice js-concat js-splice js-shift js-unshift js-reverse js-sort) 1 0)) (do (array-length-written) (if (!= f js-new-array) (rec go (k 1) (if (<= k (if (< n 0) 1 n)) (do (at-large (lib-gets t i k self)) (go (+ k 1))))))))
     ;; Resolving a name reads that global slot (or any slot if dynamic) and may throw an object.
