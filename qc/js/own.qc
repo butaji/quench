@@ -43,7 +43,7 @@
 (def (js-white-before (s val) i) (rec go (k 1) (if (> k 3) 0 (and (>= (- i k) 0) (= (js-white s (- i k)) k)) k (go (+ k 1)))))
 (def (js-single (f val) (self val) (x val)) val (num-val (num (f32 (f32 (int (as-float (js-number x))) 1) 0))))
 ;; READING THE TEXTS. Which names the program says, a bit for each hash: one too many only reads a text for nothing.
-(room NAMES-SAID 512) (room TEXTS-READ 64)
+(room NAMES-SAID 512)
 (def (bit-of-room room b) (& (>> (load1 (+ room (>> b 3)) 0) (& b 7)) 1))
 (def (bit-put-on room b) (let (p (+ room (>> b 3))) (store1 p 0 (| (load1 p 0) (<< 1 (& b 7))))))
 (def (said-bit n first) (& (hash-word n first) 4095))
@@ -65,7 +65,8 @@
                 (store2 to 0 (- o to)) (store2 to 2 (said-bit n (if (< n 8) (& a (- (<< 1 (* 8 n)) 1)) a)))
                 (store1 to 4 (if begins (load8 begins 0) 0)) (store1 to 5 n) (store2 to 6 (load8 text 0))
                 (row (behind-term r) o 0)))))))))
-(def (said? p n) (and (bit-of-room NAMES-SAID (load2 p 2)) (not (bit-of-room TEXTS-READ n))))
+;; The list of the bindings remembers which were read: a finished program has it, too.
+(def (said? p n) (and (bit-of-room NAMES-SAID (load2 p 2)) (= (integer-get (loadv ROOTS R-BINDINGS) (int-word n)) 0)))
 (data (JS-OWN) ("#fn" js-callable) ("#at" js-at-place) ("#int" js-whole) ("#array" js-is-array) ("#object" js-no-null) ("#keys" js-keys) ("#above" js-above-of) ("#proto" js-below) ("#trim" js-trimmed) ("#single" js-single) ("#lib" js-gets-own))
 ;; What a group gives goes into its object, where no loop finds it.
 (closed (js-gets-own (f val) (self val) (to val) (from val)) val
@@ -82,12 +83,12 @@
       (if (= size 0) (do (store8 o 0 0) (- o to))
         (not (said? p n)) (row (+ p size) (+ n 1) o from some)
         (let (o (if some (letters-in o ',' 1) (letters-in (put-bytes (letters-in o 0x2862696c23 5) (+ from 8) (load1 from 4)) 0x7b2c 2)))   ; `#lib(` and `,{`
-          (bit-put-on TEXTS-READ n)
+          (raw-set (loadv ROOTS R-BINDINGS) (int-word n) (val TRUE))
           (row (+ p size) (+ n 1) (put-bytes o (+ p 8 begins) (+ (load1 p 5) (load2 p 6))) from 1))))))
 (rare (texts-read)
-  (let (p (map-room MOST-OWN-TEXT))
-    (store8 OWN-TEXT 0 1)
+  (let (p (map-room MOST-OWN-TEXT) env (at-hand (eval-env)))
+    (store8 OWN-TEXT 0 1) (store8 ROOTS R-EVALUATING 0)
     (rec go () (let (n (texts-said p)) (if n (do (lua-call-0 (main-closure (parse p n))) (go)))))
-    (store8 OWN-TEXT 0 0) (sys 11 p MOST-OWN-TEXT)))
+    (store8 OWN-TEXT 0 0) (store8 ROOTS R-EVALUATING env) (sys 11 p MOST-OWN-TEXT)))
 (def (any-text-said?) (rec go (p OWN-TEXTS n 0) (let (size (load2 p 0)) (if (= size 0) 0 (said? p n) 1 (go (+ p size) (+ n 1))))))
 (def (library-said) (if (any-text-said?) (texts-read)))
