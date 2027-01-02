@@ -40,7 +40,7 @@
   (store4 start 124 (| 0xf8400560 (<< ENTRY-BYTES 12)))  ; ldr x0, [x11], #ENTRY-BYTES
   (store4 start 128 0xb5ffff00)  ; cbnz x0, 96
   ;; QX knows the exact multiple of 16. Peel the remainder in the space skipped by the entry walk.
-  (store4 start 132 0x9150010c)                     ; add x12, x8, #0x400000
+  (store4 start 132 (ldr-rel 12 132 440))          ; ldr x12, behind-table
   (let (tail (& n 48))
     (store4 start 136 (if tail 0x17fffff0 n 0x5800034d 0x14000005)) ; b 72, ldr x13, or b 156
     (if tail
@@ -76,7 +76,7 @@
   (store4 start 300 0x4c0022a0) ; st1 {v0-v3}, [x21]
   (store4 start 304 0x3d8012a4) ; str q4, [x21,#64]
   (store4 start 308 0xfd002aa5) ; str d5, [x21,#80]
-  (store4 start 312 0x915002b8) ; add x24, x21, #0x400000
+  (store4 start 312 (ldr-rel 24 312 440)) ; ldr x24, behind-table
   (store4 start 316 0x58000173) ; ldr x19, records + 24
   (store4 start 320 0xd1000677) ; sub x23, x19, #1
   (store4 start 324 0xd1000a7c) ; sub x28, x19, #2
@@ -206,6 +206,7 @@
     ;; Byte distances from the deferred records to their rows and back to the code.
     (store4 start 420 (+ entries-at used first))
     (store8 start 432 (+ (<< 5 30) PAGE))
+    (store8 start 440 memory)
     (store8 start 456 after)
     (store8 FD 0 (sys 2 (+ name 8) 577 0x1ed))
     (out h (+ from skip)) (out entries used) (out source first) (out (fn FIRST-OWN) table-size) (out after rest) (out (+ h from) (+ (- pad skip) 16))))
