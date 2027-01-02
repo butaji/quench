@@ -1112,6 +1112,84 @@
     (ins 0xeb000000 16 endp pp)                       ; subs x16, endp, pp
     (emit-fixed old)
     1))
+(def (print-scanned2 p end d1 d2 ret old)
+  (let (pp (register-of p) pe (register-of end)
+        p1 (if (fixed d1) -1 (register-of d1)) c1 (if (fixed d1) (constant-of d1) -1)
+        p2 (if (fixed d2) -1 (register-of d2)) c2 (if (fixed d2) (constant-of d2) -1))
+    (if (and (plain-register pp) (plain-register pe) (!= pp pe)
+             (or (< p1 0) (and (plain-register p1) (!= p1 pp) (!= p1 pe)))
+             (or (< p2 0) (and (plain-register p2) (!= p2 pp) (!= p2 pe) (!= p2 p1)))
+             (= (owner (+ FLOATS 2)) -1) (= (owner (+ FLOATS 3)) -1) (= (owner (+ FLOATS 4)) -1) (= (owner (+ FLOATS 5)) -1))
+      (print-arm-scan2 pp pe p1 c1 p2 c2 ret old) 0)))
+(closed (print-arm-scan2 pp endp p1 c1 p2 c2 ret old)
+  (let (done (label) found (label) hit32 (label) tail1 (label) tail16 (label) loop32 (label))
+    (if ret
+      (do (store8 MAY-RETURN 0 1) (return-instruction) (if (load8 FRAMED 0) (restore-values)) (copy-place RESULT pp))
+      (behind-fill))
+    (label-here done)
+    (arm (| 0x8b500800 (<< pp 5) pp))                 ; add pp, pp, x16, lsr #2
+    (arm 0xdac01210)                                  ; clz x16, x16
+    (arm 0xdac00210)                                  ; rbit x16, x16
+    (label-here found)
+    (arm 0x9e660070)                                  ; fmov x16, d3
+    (arm 0x0f0c8463)                                  ; shrn.8b v3, v3, #4
+    (ins 0x91004000 pp pp 0)                          ; add pp, pp, #16
+    (arm-target (| 0xb5000000 16) TO-LABEL found)     ; cbnz x16, found
+    (arm 0x9e660050)                                  ; fmov x16, d2
+    (arm 0x0f0c8442)                                  ; shrn.8b v2, v2, #4
+    (ins 0xd1008000 pp pp 0)                          ; sub pp, pp, #32
+    (label-here hit32)
+    (jump ALWAYS done)
+    (copy-place pp endp)
+    (jump ALWAYS tail1)
+    (ins 0x91000400 pp pp 0)                          ; add pp, pp, #1
+    (jump 0 done)                                     ; b.eq done
+    (if (>= p2 0) (ins 0xeb000000 31 16 p2) (arm (| 0x7100021f (<< c2 10))))
+    (jump 0 done)                                     ; b.eq done
+    (if (>= p1 0) (ins 0xeb000000 31 16 p1) (arm (| 0x7100021f (<< c1 10))))
+    (arm (| 0x39400010 (<< pp 5)))                    ; ldrb w16, [pp]
+    (jump 10 done)                                    ; b.ge done
+    (ins 0xeb000000 31 pp endp)                       ; cmp pp, endp
+    (label-here tail1)
+    (ins 0x91004000 pp pp 0)                          ; add pp, pp, #16
+    (arm-target (| 0xb5000000 16) TO-LABEL found)     ; cbnz x16, found
+    (arm 0x9e660050)                                  ; fmov x16, d2
+    (arm 0x0f0c8442)                                  ; shrn.8b v2, v2, #4
+    (arm 0x4ea31c42)                                  ; orr.16b v2, v2, v3
+    (arm 0x6e258c03)                                  ; cmeq.16b v3, v0, v5
+    (arm 0x6e248c02)                                  ; cmeq.16b v2, v0, v4
+    (arm (| 0x3dc00000 (<< pp 5)))                    ; ldr q0, [pp]
+    (jump 11 tail1)                                   ; b.lt tail1
+    (arm 0xf100421f)                                  ; cmp x16, #16
+    (ins 0xcb000000 16 endp pp)                       ; sub x16, endp, pp
+    (label-here tail16)
+    (jump 13 loop32)                                  ; b.le loop32
+    (ins 0xeb000000 31 pp 17)                         ; cmp pp, x17
+    (arm-target (| 0xb5000000 16) TO-LABEL hit32)     ; cbnz x16, hit32
+    (arm 0x9e660010)                                  ; fmov x16, d0
+    (arm 0x0f0c8400)                                  ; shrn.8b v0, v0, #4
+    (arm 0x4ea31c40)                                  ; orr.16b v0, v2, v3
+    (arm 0x4ea01c63)                                  ; orr.16b v3, v3, v0
+    (arm 0x6e258c20)                                  ; cmeq.16b v0, v1, v5
+    (arm 0x6e248c23)                                  ; cmeq.16b v3, v1, v4
+    (arm 0x4ea31c42)                                  ; orr.16b v2, v2, v3
+    (arm 0x6e258c03)                                  ; cmeq.16b v3, v0, v5
+    (arm 0x6e248c02)                                  ; cmeq.16b v2, v0, v4
+    (arm (| 0xacc10400 (<< pp 5)))                    ; ldp q0, q1, [pp], #32
+    (label-here loop32)
+    (ins 0xd1008000 17 endp 0)                        ; sub x17, endp, #32
+    (jump 11 tail16)                                  ; b.lt tail16
+    (arm 0xf100821f)                                  ; cmp x16, #32
+    (if (>= p2 0) (arm (| 0x4e010c05 (<< p2 5))) (do (arm 0x4e010e25) (arm (| 0x52800011 (<< c2 5)))))
+    (if (>= p1 0) (arm (| 0x4e010c04 (<< p1 5))) (do (arm 0x4e010e24) (arm (| 0x52800011 (<< c1 5)))))
+    (if (>= p2 0) (do (jump 8 tail1) (ins 0xf103fc00 31 p2 0)))
+    (if (>= p1 0) (do (jump 8 tail1) (ins 0xf103fc00 31 p1 0)))
+    (jump 11 tail1)                                   ; b.lt tail1
+    (arm 0xf100421f)                                  ; cmp x16, #16
+    (jump 13 done)                                    ; b.le done
+    (ins 0xeb000000 16 endp pp)                       ; subs x16, endp, pp
+    (emit-fixed old)
+    1))
 (def (print-narrowed d end q old)
   (let (dp (register-of d) pe (register-of end) qp (register-of q))
     (if (and (plain-register dp) (plain-register pe) (plain-register qp)
