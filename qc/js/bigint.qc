@@ -10,8 +10,8 @@
 (closed (big-room n) val
   (let (n (if (u< n MOST-DIGITS) n (do (range-fails "Maximum BigInt size exceeded") 0)) bytes (+ 16 (align8 (<< (max n 1) 2))) b (allocate-wide K-BIG HEAP PLAIN bytes 8)) (do (store8 b 8 n) b)))
 (def (big-done (b val) minus) val (do (big-trim (big-in b)) (store2 b 6 (and minus (> (big-count b) 0))) b))
-(closed (big-of n) val (let (b (big-room 2)) (do (big-start (big-in b) (if (< n 0) (- 0 n) n)) (big-done b (< n 0)))))
-(closed (big-of-word w) val (let (b (big-room 2)) (do (big-start (big-in b) w) (big-done b 0))))   ; W has no sign
+(moves (big-of n) val (let (b (big-room 2)) (do (big-start (big-in b) (if (< n 0) (- 0 n) n)) (big-done b (< n 0)))))
+(moves (big-of-word w) val (let (b (big-room 2)) (do (big-start (big-in b) w) (big-done b 0))))   ; W has no sign
 (closed (big-low (b val)) (let (w (| (big-at b 0) (<< (big-at b 1) 32))) (if (big-minus b) (- 0 w) w)))   ; its lowest 64 bits
 ;; Of numbers without their signs: the sum, the larger less the other, and which is larger.
 (closed (big-sum (a val) (b val)) val

@@ -28,6 +28,9 @@
 (def (found-again (pc place) at (f place)) val (val 0))
 (def (put-like (o val) site (v val)) val (val 0))
 (def (chains? op) 0)
+(def (counts? op) 0)
+(def (counts-whole? (x val) (y val)) 0)
+(def (count-made (x val) (y val)) val x)
 (def (chain-starts? op (x val) (y val)) 0)
 (def (in-chain op (x num) (y num)) num x)
 (def (num-in (v val)) num (num (int v)))
@@ -42,6 +45,8 @@
 (def (remembers? op) 0)
 (def (result-for op (v val)) val v)
 (def (op-at (pc place) op (x val) (y val) (z val)) val (val (call op x y z)))
+(def (own-before-chain? op) 0)
+(def (before-chain (x val) (y val)) val x)
 (def (called-at (pc place) op (x val) (y val) (z val) (u val) (v val) (w val)) val (val (call op x y z)))
 (def (invoke (pc place) at g n live (x val)) val
   (let (f (fn g) args (frame (frame-size f)))

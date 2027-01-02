@@ -430,8 +430,10 @@
     (if (int c) (rec go (p (pointer (load8 c C-PRIVS))) (if (not (int p)) (class-go (pointer (load8 c C-AROUND))) (= n (loadv p 0)) p (go (pointer (load8 p 8))))) (pointer 0))))
 (def (private-field?) (and (private-here?) (let (p (private-entry (token))) (or (not (int p)) (not (& (load8 p 16) IS-METHOD))))))
 (def (private-method?) (and (private-here?) (let (p (private-entry (token))) (and (int p) (& (load8 p 16) IS-METHOD)))))
-(def (private-after-dot?) (if (comes? '.') (let (w (place-pushed)) (do (next) (let (yes (private-field?)) (go-back-to w) (record-over w) yes))) 0))
-(def (private-method-after-dot?) (if (comes? '.') (let (w (place-pushed)) (do (next) (let (yes (private-method?)) (go-back-to w) (record-over w) yes))) 0))
+;; The first letter says it: no other name is read twice for this.
+(def (own-behind-dot?) (and (comes? '.') (own-name? (letter-ahead))))
+(def (private-after-dot?) (if (own-behind-dot?) (let (w (place-pushed)) (do (next) (let (yes (private-field?)) (go-back-to w) (record-over w) yes))) 0))
+(def (private-method-after-dot?) (if (own-behind-dot?) (let (w (place-pushed)) (do (next) (let (yes (private-method?)) (go-back-to w) (record-over w) yes))) 0))
 (def (private-identities c) (if (int (load8 c C-PRIVS)) (let (id (hidden-local (table-row))) (rec go (p (pointer (load8 c C-PRIVS))) (if (int p) (do (store8 p 24 id) (go (pointer (load8 p 8)))))))))
 (def (private-key-reg (n val)) (let (p (private-entry n)) (if (not (int p)) (syntax "private name not declared") (do (variable-at (load8 p 24)) (single -1)))))
 (def (private-method-brands c)

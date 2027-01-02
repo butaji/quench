@@ -47,10 +47,13 @@
     (unseen? a b) (let (x (f+ (num-of a) (num-of b))) (if (f<= x x) (num-val x) (js-add-other a b)))
     (and (float? a) (float? b)) (num-val (num-op A-ADD (num-of a) (num-of b)))
     (js-add-other a b)))
+(rare (less-seldom (a val) (b val)) val
+  (if (and JS (small? a) (float? b)) (num-val (f- (float (int48 a)) (num-of b)))
+    (and JS (float? a) (small? b)) (num-val (f- (num-of a) (float (int48 b)))) (js-mixed-here A-SUB a b)))
 (def (lua-sub (a val) (b val)) val
   (if (fraction? a b) (in-fractions A-SUB a b)
     (and JS (not (ints? a b)))
-      (if (unseen? a b) (let (x (f- (num-of a) (num-of b))) (if (f<= x x) (num-val x) (js-mixed-here A-SUB a b)))
+      (if (unseen? a b) (let (x (f- (num-of a) (num-of b))) (if (f<= x x) (num-val x) (less-seldom a b)))
         (numbers-op A-SUB a b))
     (arithmetic A-SUB a b)))
 (def (lua-mul (a val) (b val)) val (times 1 a b))
@@ -58,6 +61,8 @@
   (if (and JS (ints? a b)) (js-times 1 (int-of a) (int-of b))
     (and JS (small? a) (float? b)) (num-val (f* (float (int48 a)) (num-of b)))
     (and JS (float? a) (small? b)) (num-val (f* (num-of a) (float (int48 b)))) (js-mixed-here A-MUL a b)))
+;; SIGNED says whether a nought has a sign, and whether a long step of the interpreter asks: only that has room for a whole number times a fraction.
+(def IN-A-STEP 2)
 (def SHORT-FACTOR (<< 1 23))   ; the product of two such is a whole number of 48 bits, and its nought has no sign
 (def (times signed (a val) (b val)) val
   (if (fraction? a b) (in-fractions A-MUL a b)
@@ -65,6 +70,7 @@
     (and JS (unseen? a b))
       (let (i (int48 a) j (int48 b))
         (if (u< (| i j) SHORT-FACTOR) (int-word (* i j))
+          (and (= signed IN-A-STEP) (small? a)) (if (float? b) (num-val (f* (float i) (num-of b))) (times-seldom a b))
           (let (x (f* (num-of a) (num-of b))) (if (f<= x x) (num-val x) (times-seldom a b)))))
     (and JS (ints? a b)) (js-times signed (int-of a) (int-of b))
     (and JS (small? a) (float? b)) (num-val (f* (float (int48 a)) (num-of b)))

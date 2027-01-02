@@ -232,6 +232,10 @@
 ;; What the call at PC went to last time, if F is that again: known by a guessed branch, so all that is read through it (its steps, their operands, how far
 ;; the frame goes) waits for nothing. That it is a function that is walked was asked when it was noted. A collection moves objects and ends it (rt/heap.qc).
 ;; These give what register D held before: nothing is written. Asked of the operation, not of the values: a compare at run time is guessed wrong as often as a branch.
+;; i++ of JavaScript that an index takes at once: a step goes on only with a whole number, so the index asks for none.
+(def (counts? op) (and JS (= op lua-sub)))
+(def (counts-whole? (x val) (y val)) (and (ints? x y) (small? (count-made x y))))
+(def (count-made (x val) (y val)) val (int-word (- (int-of x) (int-of y))))
 (def (has-forms? op) (u< (- op lua-add) (- (+ lua-bnot 1) lua-add)))
 ;; The operation that does what OP does where nothing has to be found out, and gives 1 where its value stands at `usual-place`, else 0. A long step goes on only then: what it asked of the object
 ;; holds to its end.
@@ -273,6 +277,9 @@
 (def (op-at (pc place) op (x val) (y val) (z val)) val
   (do (if (and (not JS) (or (= op lua-index) (= op lua-set-index)) (not (int? y)) (load8 COUNTS 0)) (name-in-row pc op))
       (if (= op lua-index) (let (v (lua-index x y)) (if v v (nil-in-row pc x y))) (val (call op x y z)))))
+;; With a chain of two or more behind it, a whole number times a fraction is worth its own way.
+(def (own-before-chain? op) (and JS (= op lua-mul)))
+(def (before-chain (x val) (y val)) val (times IN-A-STEP x y))
 (def (result-for op (v val)) val (if (& (- op lua-one-0) 1) v (lua-first v)))
 ;; Notes what F leads to: rows to walk, a function to call, or 0 where only the call itself finds out. Calls that write a SHORT frame
 ;; walk only what gets all its parameters so. In-place steps are final. Keep the entry operation beside the link to avoid a dependent load.

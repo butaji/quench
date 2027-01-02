@@ -521,6 +521,7 @@
 (def (given-alone k) (- -1 k))
 ;; JavaScript keeps a name whose value is null: who writes that under a name without a place makes the object grow, too.
 (def (written-null k) (- -3 k))
+(def (null-under? s k) (and JS (rec go (i 0) (and (< i (many-in s)) (or (some? (fact-of-both (being-at s i) (written-null k))) (go (+ i 1)))))))
 (def (null-written m k) (if (table-being m) (join! (fact-place m (written-null k)) 0 0 NIL)))
 ;; Who stands for many gets a place only for what it is given: a slot that stays empty would be there in each of them.
 (def (given? m k) (or (some? (fact-of-both m (made-with k))) (some? (fact-of-both m (given-alone k)))))
@@ -533,7 +534,8 @@
   ;; A name that is only asked for has a place, too.
   (let (old (layout-of t) count (keys-count old) x (fresh 16) far (farthest m)
         l (do (store8 x 8 0) (each-name m one-counted x) (new-layout n (+ n (if far 0 count) (load8 x 8)) 1)))
-    (all-stand m l)
+    ;; Its numbers stand right behind its homes: a name without one gets no place between them.
+    (store8 l 24 (= far 0)) (all-stand m l) (store8 l 24 1)
     (if far
       (let (slots (word-block K-SLOTS far))
         (store1 slots 1 (+ NUMBERS (- far (keys-count l))))
@@ -829,7 +831,7 @@
 (def (alike? s k) (rec go (i 1) (or (>= i (many-in s)) (and (= (number-under (being-at s i) k) (number-under (being-at s 0) k)) (go (+ i 1))))))
 (closed (place-of-all s k)
   (if (<= k ANY-KEY) -1 (not (or (load8 PROVING 0) (alike? s k))) (wrong "a plain number is asked for by who doesn't know it\n")
-      (and (table-being (being-at s 0)) (number-under (being-at s 0) k)) (number-from (being-at s 0) (number-under (being-at s 0) k)) (lacks? s k) 0
+      (and (table-being (being-at s 0)) (number-under (being-at s 0) k)) (number-from (being-at s 0) (number-under (being-at s 0) k)) (and (lacks? s k) (not (null-under? s k))) 0
       (and JS (some-of s loses?)) -1
       (or (= (many-in s) 0) (= k (int (loadv ROOTS R-NEWINDEX)))) -1
     ;; A key never moves in its layout, whether it is at home there or not.
