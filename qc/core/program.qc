@@ -5,7 +5,8 @@
 (def (kept-constant) (load8 (fn 0) 24))
 (def (made) (load8 (fn 0) 0))
 ;; Where the functions of the program begin that a tool works on: those before are its own, and records of its own that no run needs have other data in their place.
-(given FIRST-LUA 8)
+(given FIRST-LUA 16)   ; and where the memory begins that its run takes
+(def (program-begins) (do (store8 FIRST-LUA 0 (made)) (store8 FIRST-LUA 8 (take 0))))
 (def (indexed-function? n) (u< n NONE))   ; a row holds the number in 16 bits
 (def (function)
   (let (n (made))
