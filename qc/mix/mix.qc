@@ -2882,7 +2882,7 @@
 ;; What code asks at its door holds until something writes there. Nobody reads this register, but a word behind it is known from the start: as long as that
 ;; stands, no call and no write came in between that could have reached the first word of an object.
 (room AT-DOOR 8)
-(def (as-at-door?) (recall (load8 AT-DOOR 0) 8 39))
+(def (as-at-door?) (let (x (load8 AT-DOOR 0)) (= (recall x 8 39) (+ x 1))))   ; itself: what a rare call ended and was read again is another one
 (def (mix f value)
   (ensure-fn-ptr f)
   (if (or (not (fn-rows f)) (not (fn-params f))) (wrong "no open parameter to bind\n"))
