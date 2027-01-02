@@ -11,7 +11,7 @@
 ;; What stands behind `get` or `set`.
 (rare (accessor-noted)
   (case (g TOK)
-    ('<name>' '<reserved>') (answers (token))
+    ('<name>' '<reserved>') (answers (member-name (token)))
     '<string>' (let (p (+ (g START) 1) end (- (g POS) 1)) (if (rec go (q p) (or (>= q end) (and (!= (load1 q 0) 92) (not (digit? (load1 p 0))) (go (+ q 1))))) (answers (identifier p (- end p) 1 end)) (any-answers)))
     ('[' '<number>') (any-answers)
     (let (p (g START) end (g POS)) (if (and (< p end) (starts (load1 p 0) NAME)) (answers (identifier p (- end p) 1 end))))))

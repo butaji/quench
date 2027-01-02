@@ -38,7 +38,7 @@
 (letters (js:flags) (maybe (when (ascii-letter?)) (any) (js:flags)))
 
 ;; IdentifierName also admits keywords as property names.
-(rule (js:property) (or ("<name>") ("<reserved>") ((js-keyword-name))))
+(rule (js:property) (or ((sees "<name>") (member-name "<name>")) ("<reserved>") ((js-keyword-name))))
 (rule (js:binding) (js-check-binding) "<name>")
 
 ;; EXPRESSIONS
@@ -66,6 +66,7 @@
       ("function" (js:function-value 0) (js:suffixes -1))
       ((when (async-here? power)) (plain-keyword) (any) (or ("function" (js:function-value IS-ASYNC)) ((arrow-seen (function-read js:arrow-function (kind-of-maker ARROW IS-ASYNC) -1 0)))))
       ((when (pattern-here?)) (js:pattern-assigned))
+      ((when (private-here?)) (js-private-seen "<name>"))
       ((sees "<name>" "(" "super") (= name (name-seen)) (js:suffixed) (maybe (when (postfix?)) (js-step name (any) 1)))
       ((sees "<number>") (literal "<number>") (js:suffixes -1))
       ((sees "<string>") (literal "<string>") (js:suffixes -1))

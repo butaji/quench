@@ -763,7 +763,7 @@
 (closed (js-top-vars)
   (let (start (place-kept (record 16)) head (js-noted 0 0))
     (let (world (name-of "globalThis"))
-      (names-noted head 1)
+      (names-noted head 1) (library-answers)
       (if (load4 (+ NOTES head) 4) (top-mark world))
       (rec add (i (load4 (+ NOTES head) 8) visible (or (top-used? world) (top-used? (name-of "eval"))))
         (if i

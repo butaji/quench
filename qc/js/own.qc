@@ -41,6 +41,11 @@
   (let (w (utf8-at s i 1) c (if (< w 0) 0 (>> w 3)))
     (if (case c (9 10 11 12 13 32 0xa0 0x1680 0x2028 0x2029 0x202f 0x205f 0x3000 0xfeff) 1 (u< (- c 0x2000) 11)) (& w 7) 0)))
 (def (js-white-before (s val) i) (rec go (k 1) (if (> k 3) 0 (and (>= (- i k) 0) (= (js-white s (- i k)) k)) k (go (+ k 1)))))
+;; A table that takes any value for a key as it is: to it "1" and 1 are two. What it can't tell apart itself has a stand-in.
+(def (js-plain-table (f val) (self val)) val (new-table))
+(closed (js-exact-key (k val)) val (if (= k 0) (js-end-mark) (nan-word? k) (name-of "@@NaN") (float? k) (let (w (whole-of k)) (if (= w 0) k w)) k))
+(closed (js-finds (f val) (self val) (t val) (k val)) val (let (k (js-exact-key k)) (if (int? k) (integer-get t k) (slot-get (field-slot t k)))))
+(closed (js-keeps (f val) (l val)) val (let (t (lua-pick l 1) k (js-exact-key (lua-pick l 2)) v (lua-pick l 3)) (do (raw-put t k v (if (int? k) 0 (field-slot t k))) (val 0))))
 (def (js-single (f val) (self val) (x val)) val (num-val (num (f32 (f32 (int (as-float (js-number x))) 1) 0))))
 ;; READING THE TEXTS. Which names the program says, a bit for each hash: one too many only reads a text for nothing.
 (room NAMES-SAID 512)
@@ -68,7 +73,7 @@
                 (row (behind-term r) o 0)))))))))
 ;; The list of the bindings remembers which were read: a finished program has it, too.
 (def (said? p n) (and (bit-of-room NAMES-SAID (load2 p 2)) (= (integer-get (loadv ROOTS R-BINDINGS) (int-word n)) 0)))
-(data (JS-OWN) ("#fn" js-callable) ("#at" js-at-place) ("#int" js-whole) ("#array" js-is-array) ("#object" js-no-null) ("#keys" js-keys) ("#above" js-above-of) ("#proto" js-below) ("#trim" js-trimmed) ("#single" js-single) ("#lib" js-gets-own) ("#answers" js-answers-for ALL) ("#block" js-block-told))
+(data (JS-OWN) ("#fn" js-callable) ("#at" js-at-place) ("#int" js-whole) ("#array" js-is-array) ("#object" js-no-null) ("#keys" js-keys) ("#above" js-above-of) ("#proto" js-below) ("#trim" js-trimmed) ("#single" js-single) ("#lib" js-gets-own) ("#answers" js-answers-for ALL) ("#block" js-block-told) ("#table" js-plain-table) ("#find" js-finds) ("#keep" js-keeps ALL))
 ;; What a group gives goes into its object, where no loop finds it.
 (closed (js-gets-own (f val) (self val) (to val) (from val)) val
   (let (o (js-own-holder to))
@@ -91,5 +96,7 @@
     (store8 OWN-TEXT 0 1) (store8 ROOTS R-EVALUATING 0)
     (rec go () (let (n (texts-said p)) (if n (do (lua-call-0 (main-closure (parse p n))) (go)))))
     (store8 OWN-TEXT 0 0) (store8 ROOTS R-EVALUATING env) (sys 11 p MOST-OWN-TEXT)))
+;; The names that the library answers for in what the program asks it for.
+(def (library-answers) (rec go (p (+ (JS-ANSWERED) 8)) (if (< p (behind-term (JS-ANSWERED))) (do (if (bit-of-room NAMES-SAID (name-bit (name-of (term-place (load8 p 8))))) (answers (name-of (term-place (load8 p 16))))) (go (behind-term p))))))
 (def (any-text-said?) (rec go (p OWN-TEXTS n 0) (let (size (load2 p 0)) (if (= size 0) 0 (said? p n) 1 (go (+ p size) (+ n 1))))))
 (def (library-said) (if (any-text-said?) (texts-read)))
