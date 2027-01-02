@@ -126,6 +126,9 @@ done
 # All modes are one projection: a rule asks for a fact, not for the mode. These few places still do, and their number only falls.
 asks=$(grep -rhEo "\(load8 (JIT|CLASSED|LEAVER|UNHURRIED|OUTPUT) 0\)" qc | wc -l)
 [ "$asks" -le 6 ] || { echo "$asks places ask for the mode, 6 are left: ask for a fact" >&2; exit 1; }
+# What the library's texts reach by a name of their own (JS-OWN) has each name once: of two, one would silently be the other.
+twice=$(grep -oE '\("#[a-z]+" js-' qc/js/own.qc | sort | uniq -d)
+[ -z "$twice" ] || { echo "named twice in JS-OWN: $twice" >&2; exit 1; }
 # There is one JavaScript. What is left of the imported one goes into it part by part, and only shrinks.
 second=$(find qc/js/import tools/qc-import -type f -exec cat {} + | wc -l)
 [ "$second" -le 3830 ] || { echo "the second JavaScript has $second lines, 3830 are left: add it to the one (AGENTS.md, JavaScript, says where) and take it out here" >&2; exit 1; }
@@ -306,7 +309,7 @@ reject frame 'dynamic frame in static function'
 reject source 'source address escaped specialization'
 echo "Jones, GPC and projection checks passed"
 ) & jobs="$jobs $!"
-for name in basic switches generators async defaults plain-values arrow-this classes patterns for-of fields spread templates string-search js-class-constructors js-object-methods js-private-fields js-private-brands js-private-gc js-private-static-fields js-private-more function parameters arrows identifiers receiver numbers eval references lexical blocks given-on linked construct call-effects fields-set loose turned methods owners shared sized try regexp accessors maps js-dates json arms js-library keys members bundles engine-errors proto js-fractions js-optional-call typed; do (
+for name in webassembly basic switches generators async defaults plain-values arrow-this classes patterns for-of fields spread templates string-search js-class-constructors js-object-methods js-private-fields js-private-brands js-private-gc js-private-static-fields js-private-more function parameters arrows identifiers receiver numbers eval references lexical blocks given-on linked construct call-effects fields-set loose turned methods owners shared sized try regexp accessors maps js-dates json arms js-library keys members bundles engine-errors proto js-fractions js-optional-call typed; do (
     expected=$(cat "tests/$name.txt")
     check_output "$name (no JIT)" "$expected" target/quench --no-jit "tests/$name.js"
     check_output "$name (default)" "$expected" target/quench "tests/$name.js"
