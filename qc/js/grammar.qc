@@ -64,7 +64,7 @@
   (or ((when (waits?)) (js:wait mark))
       ((when (arrow-here? power)) (arrow-seen (function-read js:arrow-function ARROW -1 0)))
       ("function" (js:function-value 0) (js:suffixes -1))
-      ((when (async-here? power)) (any) (or ("function" (js:function-value IS-ASYNC)) ((arrow-seen (function-read js:arrow-function (kind-of-maker ARROW IS-ASYNC) -1 0)))))
+      ((when (async-here? power)) (plain-keyword) (any) (or ("function" (js:function-value IS-ASYNC)) ((arrow-seen (function-read js:arrow-function (kind-of-maker ARROW IS-ASYNC) -1 0)))))
       ((when (pattern-here?)) (js:pattern-assigned))
       ((sees "<name>" "(" "super") (= name (name-seen)) (js:suffixed) (maybe (when (postfix?)) (js-step name (any) 1)))
       ((sees "<number>") (literal "<number>") (js:suffixes -1))
@@ -92,7 +92,7 @@
   (or ((sees "<name>") (js:named-function how)) ((function-seen (function-read js:function (kind-of-maker 0 how) -1 0)))))
 ;; What a generator gives on the way, and what an async function waits for. Who is told to end there returns.
 (rule (js:wait mark)
-  (or ((if (awaits?)) (any) (js:expression UNARY 0) (waited js-await mark))
+  (plain-keyword) (or ((if (awaiting?)) (any) (js:expression UNARY 0) (waited js-await mark))
       ((any) (or ((when (yield-ends?)) (undefined) (hands-out js-yield mark)) ("*" (js:expression 0 0) (hands-out js-yield-all mark)) ((js:expression 0 0) (hands-out js-yield mark))))))
 (rule (js:step-first) (= k (any)) (= name (name-seen)) (js:suffixed) (js-step name k 0))
 ;; A text in ` with values in it: each piece is read where the last token ends.
@@ -197,8 +197,8 @@
 (rule (js:fields-taken x how rest mark)
   (or ("}")
       ("..." (js:take rest how 0) "}")
-      ((= k (or ((if (only-names? how)) (key-passed)) ((js:key)))) (= r (field-taken x k how rest))
-       (or (":" (js:element r how)) ((js:default r how 1) (name-bound (key-name k) r how)))
+      ((= short (name-seen)) (= k (or ((if (only-names? how)) (key-passed)) ((js:key)))) (= r (field-taken x k how rest))
+       (or (":" (js:element r how)) ((js-binding-name short (later-around)) (js:default r how 1) (name-bound short r how)))
        (element-over mark how) (maybe ",") (js:fields-taken x how rest mark))))
 (rule (js:items-taken it how n mark)
   (or ("]" (items-over it how))
@@ -268,7 +268,7 @@
 (rule (js:class-static method line) (= n (plain-begins)) "{" (js:members (class-now) OF-STATIC) n)
 (rule (js:plain-maker method line) (plain-maker))
 (rule (js:named-function how)
-  (enter-block) (= r (reg)) (= i (new-local (js:binding) r)) (function-kept i r (function-read js:function (kind-of-maker 0 how) (function-self i r) 0)) (named-function-over i))
+  (enter-block) (= r (reg)) (js-binding-name (name-seen) how) (= i (new-local "<name>" r)) (function-kept i r (function-read js:function (kind-of-maker 0 how) (function-self i r) 0)) (named-function-over i))
 
 ;; STATEMENTS
 (rule (js:block) (block-begins) (js:statements) (block-over))
@@ -284,7 +284,7 @@
       ("class" (= name (class-bound-name)) (or ((if (js-top)) (js:class) (var-given name 0 (one-value))) ((= r (reg)) (= i (let-place name)) (js:class) (single r) (let-over 0 i name r))))
       ((when (label-here?)) (= w (label-begins "<name>")) ":" (js:statement) (label-over w))
       ("function" (js:function-stands 0))
-      ((when (async-function?)) (any) "function" (js:function-stands IS-ASYNC))
+      ((when (async-function?)) (plain-keyword) (any) "function" (js:function-stands IS-ASYNC))
       ("return" (js-return-allowed) (= mark (free)) (returns mark (or ((when (begins-line?)) (undefined)) ((sees "<eof>" "}" ";") (undefined)) ((js:comma) (one-value)))) (js:end))
       ("if" (js:if))
       ("while" (= w (loop-begins)) "(" (js:test) (loop-while w (truth)) ")" (js:round) (loop-over w))
