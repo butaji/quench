@@ -6,11 +6,11 @@
 (room RE-CAPS (* 16 RE-GROUPS))    ; where each group begins and ends, or -1
 (room RE-MARKS (* 8 RE-GROUPS))    ; where the round of each loop began
 (def RE-ROOM (<< 1 20)) (def RE-MOST (- RE-ROOM 256)) (room RE-MADE (* 2 RE-ROOM)) (room RE-MADE-AT 8) (room RE-LOOPS 8)
-(room RE-FLAGS 8) (room RE-NG 8)
+(room RE-STATE 32)
+(def RE-O-FLAGS 0) (def RE-O-NG 8) (def RE-O-S 16) (def RE-O-SL 24)
 (room RE-BACK 8)   ; 1 while the pattern of a lookbehind is read: its reading nodes go from right to left
 (room RE-NAME-COUNT 8) (room RE-NAME-LIST (* 24 RE-GROUPS))   ; per named group: number, where its name begins, its length
 (room RE-P 8) (room RE-PL 8)
-(room RE-S 8) (room RE-SL 8)
 (room RE-REAL 8) (room RE-STANDS 8)   ; the wide text that is looked at in S, and where its letters stand, if that isn't their number (js/letters.qc)
 (def RE-G 1) (def RE-I 2) (def RE-M 4) (def RE-DOTALL 8) (def RE-UNICODE 16) (def RE-STICKY 32) (def RE-INDICES 64)
 (def R-DONE 0) (def R-CHAR 1) (def R-SET 2) (def R-REP 3) (def R-TRY 4) (def R-LAZY 5) (def R-JUMP 6) (def R-SAVE 7) (def R-MARK 8) (def R-MOVED 9)
@@ -24,9 +24,9 @@
 
 (def (re-cs g) (load8 (+ RE-CAPS (<< g 4)) 0))
 (def (re-ce g) (load8 (+ RE-CAPS (<< g 4)) 8))
-(def (re-fold c) (if (and (& (load8 RE-FLAGS 0) RE-I) (u< (- c 'A') 26)) (+ c 32) c))
+(def (re-fold c) (if (and (& (load8 RE-STATE RE-O-FLAGS) RE-I) (u< (- c 'A') 26)) (+ c 32) c))
 (def (re-eq a b) (= (re-fold a) (re-fold b)))
-(def (re-real i) (let (at (load8 RE-STANDS 0) c (if at (code-at (val (load8 RE-REAL 0)) (load4 at (<< i 2))) (wide-at (val (load8 RE-REAL 0)) i))) (if (& (load8 RE-FLAGS 0) RE-I) (lower-of (upper-of c)) c)))
+(def (re-real i) (let (at (load8 RE-STANDS 0) c (if at (code-at (val (load8 RE-REAL 0)) (load4 at (<< i 2))) (wide-at (val (load8 RE-REAL 0)) i))) (if (& (load8 RE-STATE RE-O-FLAGS) RE-I) (lower-of (upper-of c)) c)))
 (def (re-alike s i j) (let (a (load1 s i) b (load1 s j)) (if (and (< a 128) (< b 128)) (re-eq a b) (= (re-real i) (re-real j)))))
 (def (re-digit c) (u< (- c '0') 10))
 (def (re-word c) (or (re-digit c) (u< (- (| c 32) 'a') 26) (= c '_')))
@@ -42,7 +42,7 @@
 
 ;; MAKING THE PROGRAM.
 (def (re-wrong (what val))   ; Node's message: the pattern and its flags, then what is wrong
-  (int (let (what (str-join (str-join (str-text "Invalid regular expression: /") (str-join (utf8-text (load8 RE-P 0) (load8 RE-PL 0)) (str-join (str-text "/") (re-flags-text (load8 RE-FLAGS 0)))))
+  (int (let (what (str-join (str-join (str-text "Invalid regular expression: /") (str-join (utf8-text (load8 RE-P 0) (load8 RE-PL 0)) (str-join (str-text "/") (re-flags-text (load8 RE-STATE RE-O-FLAGS)))))
                        (str-join (str-text ": ") what))) (if (load8 RE-LATE 0) (thrown (js-error-object (loadv ROOTS R-SYNTAX-PROTO) what)) (fail what)))))
 (room RE-LATE 8)   ; the pattern comes from the running program, not from its text
 (def (re-kind op) (if (load8 RE-BACK 0) (case op R-CHAR R-CHAR-BACK R-SET R-SET-BACK R-REP R-REP-BACK R-BACK R-BACK-BACK op) op))
@@ -116,7 +116,7 @@
 (def UNMATCHED 0) (def NO-PART 1) (def LONE-SIGN 2) (def NO-COUNT 3) (def NO-QUANTIFIER 4) (def NO-ORDER 5) (def NO-GROUP 6) (def UNCLOSED 7) (def NO-NAME 8)
 (def TWICE 9) (def NO-REFERENCE 10) (def NO-SUCH-NAME 11) (def BAD-ESCAPE 12) (def BAD-CODE 13) (def BAD-DECIMAL 14) (def BAD-IN-CLASS 15) (def BAD-PROPERTY 16)
 (def BAD-MEMBER 21) (def NO-ESCAPE 17) (def OPEN-CLASS 18) (def BAD-CLASS 19) (def NO-RANGE 20)
-(def (re-flag? f) (& (load8 RE-FLAGS 0) f))
+(def (re-flag? f) (& (load8 RE-STATE RE-O-FLAGS) f))
 (def (re-unicode?) (re-flag? RE-UNICODE))
 (def (re-more?) (< (g POS) (g END)))
 (def (re-digit?) (re-digit (peek 0)))
@@ -212,7 +212,7 @@
 (def (re-unsure) (do (store8 RE-UNSURE 0 1) 1))
 (def (re-refers?)
   (let (pos (g POS) n (if (u< (- (peek 0) '1') 9) (re-number-read) 0))
-    (do (s POS pos) (if (<= n (load8 RE-SEEN 0)) (> n 0) (load8 RE-KNOWN 0) (<= n (load8 RE-NG 0)) (re-unsure)))))
+    (do (s POS pos) (if (<= n (load8 RE-SEEN 0)) (> n 0) (load8 RE-KNOWN 0) (<= n (load8 RE-STATE RE-O-NG)) (re-unsure)))))
 (def (re-names?) (or (re-unicode?) (load8 RE-NAME-COUNT 0) (if (load8 RE-KNOWN 0) 0 (do (re-unsure) 0))))
 (def (re-name-passed) (let (end (g END)) (s POS (rec go (p (g POS)) (if (and (< p end) (or (starts (load1 p 0) (| NAME NUMBER)) (>= (load1 p 0) 128))) (go (+ p 1)) p)))))
 ;; A name is where it begins in the pattern and its length.
@@ -361,10 +361,10 @@
 ;; The program: a node with the number of groups and how many places say where a match can begin (1: the set behind it, more: the table at the end); then the nodes.
 (closed (re-read (pat val) flags)
   (let (pat (bytes-written pat 1) pos (g POS) end (g END) p (+ (int pat) BYTES))
-    (store8 RE-P 0 p) (store8 RE-PL 0 (str-len pat)) (store8 RE-FLAGS 0 flags) (store8 CUT-COUNT 0 0) (store8 CUTS-NAMED 0 0) (store8 RE-NAME-COUNT 0 0) (store8 RE-KNOWN 0 0) (s END (+ p (str-len pat)))
+    (store8 RE-P 0 p) (store8 RE-PL 0 (str-len pat)) (store8 RE-STATE RE-O-FLAGS flags) (store8 CUT-COUNT 0 0) (store8 CUTS-NAMED 0 0) (store8 RE-NAME-COUNT 0 0) (store8 RE-KNOWN 0 0) (s END (+ p (str-len pat)))
     (rec go ()
       (store8 RE-MADE-AT 0 0) (store8 RE-LOOPS 0 0) (store8 RE-BACK 0 0) (store8 RE-SEEN 0 0) (store8 RE-UNSURE 0 0) (store8 CUTS-NEW 0 0) (s POS p)
-      (re-set) (re:pattern) (re-put R-DONE 0 0) (store8 RE-NG 0 (load8 RE-SEEN 0))
+      (re-set) (re:pattern) (re-put R-DONE 0 0) (store8 RE-STATE RE-O-NG (load8 RE-SEEN 0))
       (if (or (load8 RE-UNSURE 0) (load8 CUTS-NEW 0)) (do (store8 RE-KNOWN 0 1) (go))))
     (s POS pos) (s END end)))
 ;; A pattern written in the program is checked where it is read. Its program is made when it is first asked for, and what stands there till then are its flags;
@@ -390,7 +390,7 @@
             best (if (or (> anc 1) fixed) 0 (re-best-places least))
             tail (if best 256 0) cuts (load8 CUT-COUNT 0) many (- end head)
             places (if best best (> least 0)))
-        (store8 head 0 (| (load8 RE-NG 0) (<< cuts 16) (<< (| fixed (if (and (not fixed) places) (| places (<< (>> anc 1) 8)) 0) (if (load8 RE-NAME-COUNT 0) RE-NAMES-BIT 0)) 32))) (store8 head 8 flags)
+        (store8 head 0 (| (load8 RE-STATE RE-O-NG) (<< cuts 16) (<< (| fixed (if (and (not fixed) places) (| places (<< (>> anc 1) 8)) 0) (if (load8 RE-NAME-COUNT 0) RE-NAMES-BIT 0)) 32))) (store8 head 8 flags)
         (copy (+ head RE-NODE) (+ RE-AHEAD RE-NODE) 32)
         (if best (re-jumps table best))
         (let (t (string-room (+ many (* 4 cuts) tail) own)) (do (copy (+ (int t) BYTES) head many) (copy (+ (int t) BYTES many) LETTER-CUTS (* 4 cuts)) (copy (+ (int t) BYTES many (* 4 cuts)) table tail) (if (not own) (re-literal t)) t))))))
@@ -530,7 +530,7 @@
           0)
       (re-m (+ n RE-NODE) sp open s sl) -1)))
 ;; A place in a text isn't below 0: with that known, a way that matched needs no more tests.
-(def (re-part n sp) (re-m n (& sp 0xffffffff) 1 (load8 RE-S 0) (load8 RE-SL 0)))
+(def (re-part n sp) (re-m n (& sp 0xffffffff) 1 (load8 RE-STATE RE-O-S) (load8 RE-STATE RE-O-SL)))
 ;; A backreference that reads backwards: where its text begins, if it ends at sp; sp itself when its group is unset; -1 when it differs.
 (def (re-back-at n s sp sl)
   (let (g (re-number n) from (re-cs g) many (- (re-ce g) from) st (- sp many))
@@ -556,16 +556,18 @@
         (< k many) (do (store8 (+ at (<< k 3)) 0 -1) (go (+ k 1)))))))
 
 (def (re-fast? (re val)) (and (table? re) (not (compact? re)) (= (load8 re 8) (int (loadv ROOTS R-RE-LAYOUT)))))
+(rare (js-re-prog-slow (re val)) val
+  (if (and (table? re) (= (meta-of re) (loadv ROOTS R-REGEXP-PROTO))) (raw-get re (name-of "\s#prog")) (val 0)))
 (def (js-re-prog (re val)) val
-  (if (re-fast? re) (loadv re (+ INSIDE 24))
-    (and (table? re) (= (meta-of re) (loadv ROOTS R-REGEXP-PROTO))) (raw-get re (name-of "\s#prog"))
-    (val 0)))
+  (if (re-fast? re) (loadv re (+ INSIDE 24)) (js-re-prog-slow re)))
 (def (js-re-receiver (re val)) val
   (let (prog (js-re-prog re)) (if (str? prog) prog (bad-receiver))))
 (rare (bad-receiver) val
   (thrown (js-error-object (loadv ROOTS R-TYPE-ERROR-PROTO) (str-text "RegExp receiver expected"))))
-(def (js-re-last-get (re val)) val (if (re-fast? re) (loadv re (+ INSIDE 56)) (js-read re (name-of "lastIndex"))))
-(def (js-re-last-set (re val) v) (if (re-fast? re) (store8 re (+ INSIDE 56) (int-word v)) (raw-set re (name-of "lastIndex") (int-word v))))
+(rare (js-re-last-get-slow (re val)) val (js-read re (name-of "lastIndex")))
+(def (js-re-last-get (re val)) val (if (re-fast? re) (loadv re (+ INSIDE 56)) (js-re-last-get-slow re)))
+(rare (js-re-last-set-slow (re val) v) (raw-set re (name-of "lastIndex") (int-word v)))
+(def (js-re-last-set (re val) v) (if (re-fast? re) (store8 re (+ INSIDE 56) (int-word v)) (js-re-last-set-slow re v)))
 
 (def (re-one-byte? code)
   (and (= (load1 code 0) R-CHAR) (= (load1 (+ code RE-NODE) 0) R-DONE)))
@@ -621,13 +623,13 @@
 (def (re-first-ci s from sl low)
   (if (>= (- sl from) 16) (- (scan-byte-ci-long (+ s from) (+ s sl) low) s)
     (rec go (p from) (if (or (>= p sl) (= (| (load1 s p) 32) low)) p (go (+ p 1))))))
-(def (re-whole head from) (re-seek head (& from 0xffffffff) (load8 RE-S 0) (load8 RE-SL 0)))
+(def (re-whole head from) (re-seek head (& from 0xffffffff) (load8 RE-STATE RE-O-S) (load8 RE-STATE RE-O-SL)))
 (closed (re-search (prog val) (str val) from)
   (let (end (if (wide? str) (re-search-wide prog str from) (re-search-bytes prog str from)))
     (do (if (>= end 0) (do (store8 ROOTS R-LAST-AT (int-word (re-cs 0))) (store8 ROOTS R-LAST-TEXT str) (store8 ROOTS R-LAST-PROG prog))) end)))
 (def (re-search-bytes (prog val) (str val) from)
   (let (head (+ (int prog) BYTES) sl (str-len str) s (+ (int str) BYTES) whole (load4 prog RE-CODE))
-    (store8 RE-S 0 s) (store8 RE-SL 0 sl) (store8 RE-NG 0 (re-groups head)) (store8 RE-FLAGS 0 (load4 head 8))
+    (store8 RE-STATE RE-O-S s) (store8 RE-STATE RE-O-SL sl) (store8 RE-STATE RE-O-NG (re-groups head)) (store8 RE-STATE RE-O-FLAGS (load4 head 8))
     (if (> from sl) -1 whole (call whole from) (re-seek head from s sl))))
 (closed (re-search-wide (prog val) (str val) from)
   (let (seen (seen-by prog str) at (if (load4 seen 12) (kind-places seen (units str)) 0))
@@ -635,13 +637,13 @@
     (if (not at) (re-search-bytes prog seen from)
       (let (end (re-search-bytes prog seen (rec go (lo 0 hi (str-len seen)) (if (>= lo hi) lo (let (m (>> (+ lo hi) 1)) (if (< (load4 at (<< m 2)) from) (go (+ m 1) hi) (go lo m)))))))
         (if (< end 0) end
-          (do (rec go (c 0) (if (<= c (+ (* 2 (load8 RE-NG 0)) 1)) (let (p (nth RE-CAPS c) k (load8 p 0)) (do (if (>= k 0) (store8 p 0 (load4 at (<< k 2)))) (go (+ c 1))))))
+          (do (rec go (c 0) (if (<= c (+ (* 2 (load8 RE-STATE RE-O-NG)) 1)) (let (p (nth RE-CAPS c) k (load8 p 0)) (do (if (>= k 0) (store8 p 0 (load4 at (<< k 2)))) (go (+ c 1))))))
               (load4 at (<< end 2))))))))
 ;; RegExp.lastMatch and the like: the last match is found once more. N is a group, or -1 what stands before it, -2 behind it, -3 the text, -4 its last group.
 (closed (js-last (f val) (self val) (n val)) val
   (let (str (do (only-at-run) (loadv ROOTS R-LAST-TEXT)) n (int-of n))
     (if (= str 0) (empty-str) (= n -3) str
-      (let (end (re-search (loadv ROOTS R-LAST-PROG) str (int-of (loadv ROOTS R-LAST-AT))) groups (load8 RE-NG 0) sl (units str) n (if (= n -4) (if groups groups 99) n))
+      (let (end (re-search (loadv ROOTS R-LAST-PROG) str (int-of (loadv ROOTS R-LAST-AT))) groups (load8 RE-STATE RE-O-NG) sl (units str) n (if (= n -4) (if groups groups 99) n))
         (if (= n -1) (re-sub str 0 (re-cs 0) sl) (= n -2) (re-sub str end (- sl end) sl) (> n groups) (empty-str)
           (let (cs (re-cs n) ce (re-ce n)) (if (and (>= cs 0) (>= ce cs)) (re-sub str cs (- ce cs) sl) (empty-str))))))))
 
@@ -732,23 +734,44 @@
 (apart (js-new-regexp (f val) (l val)) val
   (js-make-re (loadv f 24) (lua-pick l 1) (lua-pick l 2) (lua-pick l 3)))
 
-(apart (js-re-exec (f val) (re val) (s val)) val
-  (let (prog (js-re-receiver re) str (js-text s 0) fl (js-prog-flags prog)
-        li (if (& fl (| RE-G RE-STICKY)) (max 0 (js-integer (js-re-last-get re))) 0)
+(def (js-re-exec-fast (re val) (str val)) val
+  (let (prog (loadv re (+ INSIDE 24)) fl (js-prog-flags prog)
+        gs (& fl (| RE-G RE-STICKY))
+        lv (if gs (loadv re (+ INSIDE 56)) (int-word 0))
+        li (if gs (if (small? lv) (max 0 (int48 lv)) (max 0 (js-integer lv))) 0)
         end (if (> li (units str)) -1 (re-search prog str li)))
     (if (< end 0)
-      (do (if (& fl (| RE-G RE-STICKY)) (js-re-last-set re 0)) (val JS-NULL))
-      (let (a (do (if (& fl (| RE-G RE-STICKY)) (js-re-last-set re end))
-                  (js-re-make-array (loadv ROOTS R-ARRAY-PROTO) str (load8 RE-NG 0))))
+      (do (if gs (if (small? lv) (store8 re (+ INSIDE 56) (int-word 0)) (js-re-last-set re 0))) (val JS-NULL))
+      (let (a (do (if gs (if (small? lv) (store8 re (+ INSIDE 56) (int-word end)) (js-re-last-set re end)))
+                  (js-re-make-array (loadv ROOTS R-ARRAY-PROTO) str (load8 RE-STATE RE-O-NG))))
         (if (or (& fl RE-INDICES) (& (load4 (+ (int prog) BYTES) 4) RE-NAMES-BIT))
           (js-re-named re str a) a)))))
+(apart (js-re-exec (f val) (re val) (s val)) val
+  (if (and (re-fast? re) (str? s)) (js-re-exec-fast re s)
+    (let (prog (js-re-receiver re) str (js-text s 0) fl (js-prog-flags prog)
+          li (if (& fl (| RE-G RE-STICKY)) (max 0 (js-integer (js-re-last-get re))) 0)
+          end (if (> li (units str)) -1 (re-search prog str li)))
+      (if (< end 0)
+        (do (if (& fl (| RE-G RE-STICKY)) (js-re-last-set re 0)) (val JS-NULL))
+        (let (a (do (if (& fl (| RE-G RE-STICKY)) (js-re-last-set re end))
+                    (js-re-make-array (loadv ROOTS R-ARRAY-PROTO) str (load8 RE-STATE RE-O-NG))))
+          (if (or (& fl RE-INDICES) (& (load4 (+ (int prog) BYTES) 4) RE-NAMES-BIT))
+            (js-re-named re str a) a))))))
 
 (apart (js-re-test (f val) (re val) (s val)) val
-  (let (prog (js-re-receiver re) str (js-text s 0) fl (js-prog-flags prog)
-        li (if (& fl (| RE-G RE-STICKY)) (max 0 (js-integer (js-re-last-get re))) 0)
-        end (if (> li (units str)) -1 (re-search prog str li)))
-    (if (& fl (| RE-G RE-STICKY)) (js-re-last-set re (if (< end 0) 0 end)))
-    (lua-bool (>= end 0))))
+  (if (and (re-fast? re) (str? s))
+    (let (prog (loadv re (+ INSIDE 24)) fl (js-prog-flags prog)
+          gs (& fl (| RE-G RE-STICKY))
+          lv (if gs (loadv re (+ INSIDE 56)) (int-word 0))
+          li (if gs (if (small? lv) (max 0 (int48 lv)) (max 0 (js-integer lv))) 0)
+          end (if (> li (units s)) -1 (re-search prog s li)))
+      (if gs (let (nv (if (< end 0) 0 end)) (if (small? lv) (store8 re (+ INSIDE 56) (int-word nv)) (js-re-last-set re nv))))
+      (lua-bool (>= end 0)))
+    (let (prog (js-re-receiver re) str (js-text s 0) fl (js-prog-flags prog)
+          li (if (& fl (| RE-G RE-STICKY)) (max 0 (js-integer (js-re-last-get re))) 0)
+          end (if (> li (units str)) -1 (re-search prog str li)))
+      (if (& fl (| RE-G RE-STICKY)) (js-re-last-set re (if (< end 0) 0 end)))
+      (lua-bool (>= end 0)))))
 
 ;; lastIndex after a match with g or y: the end of the match, or 0 when there is none.
 (def (js-re-note (re val) fl end) val (if (& fl (| RE-G RE-STICKY)) (js-re-last-set re (if (< end 0) 0 end))))
@@ -761,7 +784,7 @@
         prog (js-re-prog re) fl (js-prog-flags prog))
     (if (not (& fl RE-G))
       (let (end (re-search prog str (js-re-start re str fl)))
-        (if (< end 0) (val JS-NULL) (js-re-named re str (js-re-make-array (loadv ROOTS R-ARRAY-PROTO) str (load8 RE-NG 0)))))
+        (if (< end 0) (val JS-NULL) (js-re-named re str (js-re-make-array (loadv ROOTS R-ARRAY-PROTO) str (load8 RE-STATE RE-O-NG)))))
       (let (a (js-instance (loadv ROOTS R-ARRAY-PROTO) (val 0)) sl (units str))
         (if (& fl RE-STICKY) (js-re-note re fl -1))
         (let (cnt (rec go (pos 0 n 0)
@@ -803,7 +826,7 @@
     obj))
 ;; The indices of the last match with flag d: [start, end] for each group, and groups by name.
 (closed (js-re-indices (re val) (str val)) val
-  (let (ng (load8 RE-NG 0) ix (js-instance (loadv ROOTS R-ARRAY-PROTO) (val 0)))
+  (let (ng (load8 RE-STATE RE-O-NG) ix (js-instance (loadv ROOTS R-ARRAY-PROTO) (val 0)))
     (rec go (g 0) (if (<= g ng) (do (raw-set ix (int-word g) (if (and (>= (re-cs g) 0) (>= (re-ce g) (re-cs g))) (js-re-pair (re-cs g) (re-ce g)) (val 0))) (go (+ g 1)))))
     (js-sized ix (+ ng 1))
     (if (js-re-has-names re) (raw-set ix (name-of "groups") (js-re-groups-of re str 1)))
@@ -921,7 +944,7 @@
                   (let (cs (re-cs 0) ce (re-ce 0))
                     (if (and empty (= b 0) (= ce cs))
                       (if (and glob (< ce sl)) (go (+ ce 1) b) str)
-                      (let (ng (load8 RE-NG 0)
+                      (let (ng (load8 RE-STATE RE-O-NG)
                             from (if (= b 0) 0 pos)
                             b (if (= b 0) (text-buffer) b)
                             b (if (> cs from) (append-text b str from (- cs from)) b)
@@ -966,7 +989,7 @@
                 (let (end (if (and (>= at sl) (> sl 0)) -1 (re-search prog s at)) cs (re-cs 0))
                   (if (or (< end 0) (and (>= cs sl) (> sl 0))) (do (raw-set a (int-word n) (units-part s from (- sl from))) (+ n 1))
                     (= end from) (if (= sl 0) n (go from (+ at 1) n))
-                    (let (ng (load8 RE-NG 0))
+                    (let (ng (load8 RE-STATE RE-O-NG))
                       (raw-set a (int-word n) (units-part s from (- cs from)))
                       (go end end
                         (rec groups (g 1 n (+ n 1))
