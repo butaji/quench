@@ -345,16 +345,18 @@ results but provides no performance evidence.
 
 Use QuickJS `2026-06-04`, Node `v26.15.1` as the current latest stable release, and Bun `1.5.0`. Node no-JIT runs with `--jitless`. Bun no-JIT uses `BUN_JSC_useJIT=0`; default mode leaves JIT enabled. Bun's machine-code AOT build is `bun build --compile --aot`. The output is a standalone executable containing the Bun runtime, unlike a raw C or C++ executable. Compare execution time and RSS, and report file size separately as a packaged artifact.
 
-The canonical Linux gate board is the unmodified 2f7d32f368 control in [numbers/linux-2f7d](numbers/linux-2f7d/). Its existing external-reference ratios remain in [numbers/linux-gates.tsv](numbers/linux-gates.tsv); the independent strict raw mode-order check is in [numbers/linux-2f7d/control/mode-order.tsv](numbers/linux-2f7d/control/mode-order.tsv), with per-workload external-plus-order status in [numbers/linux-2f7d/control/mode-order-summary.tsv](numbers/linux-2f7d/control/mode-order-summary.tsv). The strict report checks both AOT < default and default < no-JIT separately for startup, full runtime and peak RSS. It uses raw Quench measurements from separately collected mode runs; it is a historical diagnostic, not an interleaved paired-trial promotion check. It preserves missing references in the external gate table and does not credit a missing mode. See [the board summary](numbers/linux-2f7d/summary.md) for counts and limits of the historical input hashes.
+The latest complete Linux gate snapshot is the c4df49167c board in [numbers/linux-c4](numbers/linux-c4/). Its normalized external-reference ratios are in [numbers/linux-gates.tsv](numbers/linux-gates.tsv), and its independent strict raw mode-order check is in [numbers/linux-c4/mode-order.tsv](numbers/linux-c4/mode-order.tsv), with combined results in [numbers/linux-c4/mode-order-summary.tsv](numbers/linux-c4/mode-order-summary.tsv). The board pins Quench and all workload inputs and preserves missing references without pass credit. Source commits after c4df49167c are not represented. See [the board summary](numbers/linux-c4/summary.md) for full-mode counts and [provenance](numbers/linux-c4/provenance.txt) for exact pins and protocol. The older unmodified 2f7d32f368 control remains archived under [numbers/linux-2f7d](numbers/linux-2f7d/).
 
 The shared gate tool writes both normalized external rows and optional mode-order sidecars from the same raw `MEASURE` parser:
 ```sh
-python3 bench/linux_gates.py benches/numbers/linux-2f7d/control/lua \
-  benches/numbers/linux-2f7d/control/lua/aot \
-  benches/numbers/linux-2f7d/control/js \
-  --baseline 2f7d32f368 --js-baseline 2f7d32f368 \
-  --mode-order-output benches/numbers/linux-2f7d/control/mode-order.tsv \
-  --mode-order-summary benches/numbers/linux-2f7d/control/mode-order-summary.tsv \
+python3 bench/linux_gates.py benches/numbers/linux-c4/lua \
+  benches/numbers/linux-c4/lua/aot \
+  benches/numbers/linux-c4/js \
+  --baseline c4df49167c --js-baseline c4df49167c \
+  --js-aot-logs benches/numbers/linux-c4/js-aot-overrides \
+  --js-aot-baseline c4df49167c \
+  --mode-order-output benches/numbers/linux-c4/mode-order.tsv \
+  --mode-order-summary benches/numbers/linux-c4/mode-order-summary.tsv \
   -o /tmp/linux-gates-check.tsv
 ```
 

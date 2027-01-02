@@ -1,0 +1,23 @@
+input-sha256 deltablue full=ef98b9502804f39a4fe2daddb6952d2ec759b3b0aadc883fa1261115ee7efbf7 startup=1c551afacf676afb40081de664c092b63bdc431b05df68c886051477e4c635cc aot=aa0dfc9765335f9f6f784518b791aeb9a1d871774378420a76edb78fe924679c
+334 | Object.prototype.inheritsFrom = function (shuper) {
+             ^
+warn: TS100014: this assignment throws if it runs: built-in objects are read-only in a compiled executable
+   at /tmp/quench-board-c4/target/tmpd7ev5m65/deltablue.bun-aot.js:334:8
+  [118ms]  bundle  1 module
+  [101ms]   check  1,177 lines
+  [234ms] compile  /tmp/quench-board-c4/target/tmpd7ev5m65/deltablue.bun-aot  71.0 MB  2.6k lines/s
+         build id  2ce2edc9bc319faaf55c56296e6dc54c
+deltablue no-jit ok run 4.28 ms
+deltablue-js-no-jit ref1 /tmp/js-runtimes-9bf7/node/bin/node --jitless start-ns=1719913 limit=12552873 remove=0 run-ns=3796764 limit=10582906 remove=0 rss-bytes=954368 limit=11703296 remove=0
+deltablue-js-no-jit ref2 /tmp/js-runtimes-9bf7/quickjs/qjs start-ns=1719913 limit=1141953.75 remove=577959.25 run-ns=3796764 limit=3182037.5 remove=614726.5 rss-bytes=954368 limit=524288 remove=430080
+deltablue-js-no-jit ref3 env BUN_JSC_useJIT=0 /tmp/js-runtimes-9bf7/bun/bun-linux-x64/bun start-ns=1719913 limit=4200295.5 remove=0 run-ns=3796764 limit=4457210 remove=0 rss-bytes=954368 limit=3290112 remove=0
+deltablue-js-no-jit body-run-ns=2076851 limit=3182037.5 remove=0
+deltablue-js-no-jit init-run-ns=1719913 limit=3182037.5 remove=0
+deltablue-js-no-jit init-rss-bytes=692224 limit=524288 remove=167936
+deltablue default ok run 4.53 ms
+deltablue-js-default ref1 /tmp/js-runtimes-9bf7/node/bin/node start-ns=1236073 limit=11896361.25 remove=0 run-ns=3540078 limit=10304000 remove=0 rss-bytes=1089536 limit=12879872 remove=0
+deltablue-js-default ref2 /tmp/js-runtimes-9bf7/bun/bun-linux-x64/bun start-ns=1236073 limit=4153620 remove=0 run-ns=3540078 limit=5551650.5 remove=0 rss-bytes=1089536 limit=5122048 remove=0
+deltablue aot ok first 1.06 ms build 2.583 s
+deltablue aot ['/tmp/quench-board-c4/target/tmpd7ev5m65/deltablue.bun-aot', '0'] status 256, verification failed
+
+# task-exit=1 workload=deltablue

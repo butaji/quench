@@ -1,0 +1,25 @@
+input-sha256 navier-stokes full=85f51a6d3e3bbe9a66f98bce0e7e342bd2eab7bf9cd58c38d6b5b3bad1f705f2 startup=be979e1cd86f34a7469f28b53a344f255c660b976928990ed4560e14caf16698 aot=7532129f500ec5c3e37ecd98fb2d38141eccba7efc51037c7a8b6d237af6dacc
+  [139ms]  bundle  1 module
+   [91ms]   check  692 lines
+  [242ms] compile  /tmp/quench-board-c4/target/tmpckfdjvnj/navier-stokes.bun-aot  71.0 MB
+         build id  c51ff3477ee9608eb857d34be7905fa1
+navier-stokes no-jit ok run 22.39 ms
+navier-stokes-js-no-jit ref1 /tmp/js-runtimes-9bf7/node/bin/node --jitless start-ns=2230473 limit=16839938.25 remove=0 run-ns=20373617 limit=37566721.5 remove=0 rss-bytes=3186688 limit=13180928 remove=0
+navier-stokes-js-no-jit ref2 /tmp/js-runtimes-9bf7/quickjs/qjs start-ns=2230473 limit=1483216.5 remove=747256.5 run-ns=20373617 limit=21628843.5 remove=0 rss-bytes=3186688 limit=1027072 remove=2159616
+navier-stokes-js-no-jit ref3 env BUN_JSC_useJIT=0 /tmp/js-runtimes-9bf7/bun/bun-linux-x64/bun start-ns=2230473 limit=8402978.25 remove=0 run-ns=20373617 limit=21381405 remove=0 rss-bytes=3186688 limit=3699712 remove=0
+navier-stokes-js-no-jit init-rss-bytes=696320 limit=1027072 remove=0
+navier-stokes default ok run 28.47 ms
+navier-stokes-js-default ref1 /tmp/js-runtimes-9bf7/node/bin/node start-ns=1311357 limit=16222004.25 remove=0 run-ns=29714704 limit=27884053.5 remove=1830650.5 rss-bytes=4780032 limit=16058368 remove=0
+navier-stokes-js-default ref2 /tmp/js-runtimes-9bf7/bun/bun-linux-x64/bun start-ns=1311357 limit=4801404 remove=0 run-ns=29714704 limit=16435869.5 remove=13278834.5 rss-bytes=4780032 limit=6225920 remove=0
+navier-stokes-js-default body-run-ns=28403347 limit=16435869.5 remove=11967477.5
+navier-stokes-js-default init-run-ns=1311357 limit=16435869.5 remove=0
+navier-stokes aot ok first 5.91 ms build 1.815 s
+navier-stokes aot start 0.090 ms run 5.129 ms peak 3052 KiB image 886480 bytes
+navier-stokes-js-aot ref1 /tmp/board-d13/navier-dynamic start-ns=89575 limit=316572 remove=0 run-ns=5128652 limit=1485014 remove=3643638 rss-bytes=3125248 limit=1179648 remove=1945600
+navier-stokes-js-aot ref2 /tmp/board-d13/navier-static start-ns=89575 limit=242360.25 remove=0 run-ns=5128652 limit=1422224 remove=3706428 rss-bytes=3125248 limit=1069056 remove=2056192
+navier-stokes-js-aot ref3 /tmp/quench-board-c4/target/tmpckfdjvnj/navier-stokes.bun-aot start-ns=89575 limit=1398045.75 remove=0 run-ns=5128652 limit=1751455.5 remove=3377196.5 rss-bytes=3125248 limit=12088320 remove=0
+navier-stokes-js-aot body-run-ns=5039077 limit=1422224 remove=3616853
+navier-stokes-js-aot init-run-ns=89575 limit=1422224 remove=0
+navier-stokes-js-aot init-rss-bytes=393216 limit=1069056 remove=0
+
+# task-exit=1 workload=navier-stokes

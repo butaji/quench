@@ -1,0 +1,10 @@
+mode     program      start ms            x      run ms                x      peak KiB             x 
+input-sha256 queens e7d534595bfebdf473a9830d443975607de8549a0c3fdf865539e9353d6b750a
+queens-default ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/queens.lua start-ns=525993 limit=440546.25 remove=85446.75 run-ns=22258389 limit=176704194.5 remove=0 rss-bytes=1781760 limit=860160 remove=921600
+queens-default ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit target/awfy/queens.lua start-ns=525993 limit=501396 remove=24597 run-ns=22258389 limit=23632726.5 remove=0 rss-bytes=1781760 limit=1244160 remove=537600
+queens-default init-rss-bytes=413696 limit=860160 remove=0
+default  queens          0.53 /    0.59  0.90 -       22.3 /    47.3  2.12 +       1740 /    1120  1.55 -
+default  start 0.90x, 0 of 1; speed 2.12x, 1 of 1; memory 1.55x, 0 of 1
+1 of 3 met
+
+# task-exit=0 workload=queens mode=default

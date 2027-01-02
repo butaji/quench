@@ -1,0 +1,13 @@
+input-sha256 crypto full=38fd75a63b53de120bfb5db100f9c9c1944a4e9384bba85b4a6da221d78f5b58 startup=013aa4b4145e2955a0282d530edfd8b9562b0934c50804a00f32ad6d80f7f72c aot=996a2e7d9c4a24810f6bfb62e65deea6500faada2d4ff3f2982344e9816b4510
+  [196ms]  bundle  1 module
+  [101ms]   check  1,995 lines
+  [295ms] compile  /tmp/quench-board-c4/target/tmph3vr7bn3/crypto.bun-aot  71.3 MB  3.4k lines/s
+         build id  85f92d4d5f0fd1b5d9d70b22275444f6
+crypto no-jit ok run 26.72 ms
+crypto no-jit ['env', 'BUN_JSC_useJIT=0', '/tmp/js-runtimes-9bf7/bun/bun-linux-x64/bun', PosixPath('/tmp/quench-board-c4/target/tmph3vr7bn3/crypto.start.js')] status 256, verification failed
+crypto default ok run 19.76 ms
+crypto default ['/tmp/js-runtimes-9bf7/bun/bun-linux-x64/bun', PosixPath('/tmp/quench-board-c4/target/tmph3vr7bn3/crypto.start.js')] status 256, verification failed
+crypto aot ok first 5.16 ms build 2.554 s
+crypto aot ['/tmp/quench-board-c4/target/tmph3vr7bn3/crypto.bun-aot', '0'] status 256, verification failed
+
+# task-exit=1 workload=crypto
