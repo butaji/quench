@@ -6,7 +6,7 @@ board-search	here	876	one place asked	Queens
 board-method-search	here	876	one candidate tested in the method-based recursive board search	Queens
 board-lookup	here	64	one candidate square tested	Queens
 board-restore	here	16	one row/diagonal update call	Queens
-search	here	1	one first-column choice with its subtree search	Queens, Permute
+search	here	257	one call of the board search by masks	Queens, Permute
 list-shorter	here	1000	one link of both lists	List
 list-build	here	1000	one node	List, Storage
 pile-move	here	8191	one disk moved	Towers
@@ -44,8 +44,8 @@ pair-lists	here	1000	one pair	EarleyBoyer
 text-codes	here	8000	one character	RegExp
 erase	here	1	one replace by a pattern	RegExp
 tree-splay	here	1	one search, 1,000 nodes	Splay
-tree-payload-retain	here	1	one retained depth-five Splay payload tree, arrays and tags read	Splay
-tree-payload-churn	here	1	one temporary depth-five Splay payload tree, arrays and tags read	Splay
+tree-payload-retain	here	63	one node of a retained depth-five Splay payload tree, arrays and tags read	Splay
+tree-payload-churn	here	63	one node of a temporary depth-five Splay payload tree, arrays and tags read	Splay
 tree	here	64	one key lookup, including 1/64 of a 31-node tree build	Splay, CD, Havlak, Storage, EarleyBoyer
 tree-update	here	400	one put or one remove	CD
 depth-walk	here	1000	one node numbered	Havlak
@@ -58,7 +58,7 @@ list-search	here	860	one link of a list of pairs visited	EarleyBoyer
 state-sets	here	200	one configuration added to a set	EarleyBoyer
 class-initialize	here	8	one object made by Class.create	RayTrace
 ray-ball	here	2	one ray against one shape	RayTrace
-ray-nearest	here	1	one ray over three shapes reduced to its nearest hit	RayTrace
+ray-nearest	here	3	one shape of a ray over three that is reduced to its nearest hit	RayTrace
 digit-shifts	here	160	one digit moved by a shift, or summed	Crypto
 quotient-digit	here	1600	one digit of the modulus multiplied and added, in am	Crypto
 first-character	here	300	one character scanned for a pattern's first character	RegExp
@@ -109,3 +109,6 @@ quotient-guess	here	40	one quotient digit guessed with fractions	Crypto
 flow-differences	here	4096	one cell of a grid of 64 x 64, from four neighbours in two grids	NavierStokes
 pressure-subtract	here	4096	one cell of two grids of 64 x 64, less the difference of two neighbours	NavierStokes
 whole-part	here	1000	one place kept inside and split into cell and rest	NavierStokes
+field-add	here	4356	one cell of a field, another one times a number added	NavierStokes
+field-clear	here	4356	one cell of three fields set to 0	NavierStokes
+short-row	here	40	one call of am for a row of one digit	Crypto

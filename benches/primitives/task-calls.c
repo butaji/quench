@@ -25,5 +25,5 @@ int main(int c, char **v) {
             }
             if (m) { n += m->kind; m->link = 0; t->input = m; t->ready = 1; }
         }
-    printf("%ld\t%ld\n", n, first->count);
+    printf("%ld\n", n * 2 + first->count);
 }

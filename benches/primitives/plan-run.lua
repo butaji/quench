@@ -37,6 +37,7 @@ function Scale:execute ()
     self.v1.value = (self.v2.value - self.offset.value) / self.scale.value
   end
 end
+-- AT RUN TIME
 local plan, first = Vector.new(), {value = 3}
 local last, scale, offset = first, {value = 3}, {value = 1}
 for i = 1, 100 do

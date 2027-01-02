@@ -9,6 +9,7 @@ local function find(node)
   return root
 end
 
+-- AT RUN TIME
 local nodes, sum = {}, 0
 for i = 1, 1000 do nodes[i] = {id = i} end
 for r = 1, tonumber(arg[1]) do

@@ -18,10 +18,28 @@ havlak	1 15	aot	short-lists	1231982
 havlak	1 15	aot	work-list	813767
 havlak	1 15	aot	union-find	407645
 havlak	1 15	aot	depth-walk	271241
-sieve	1 10	aot	flags-fill	50000
-sieve	1 10	aot	flags-mark	118000
-nbody	1 1000	no-jit default	pair-forces	10000
-nbody	1 1000	no-jit default	body-move	5000
-permute	1 10	no-jit default	self-call	86600
-permute	1 10	no-jit default	swaps	100780
-towers	1 10	no-jit default	pile-move	81910
+nbody	1 1000	no-jit default aot	pair-forces	10000
+nbody	1 1000	no-jit default aot	body-move	5000
+permute	1 10	no-jit default aot	self-call	86600
+permute	1 10	no-jit default aot	swaps	100780
+towers	1 10	no-jit default aot	pile-move	81910
+queens	1 10	no-jit default aot	board-method-search	87600
+sieve	1 10	no-jit default aot	flags-fill	50000
+sieve	1 10	no-jit default aot	flags-mark	110690
+sieve	1 10	no-jit default aot	flags-ask	49990
+list	1 10	no-jit default aot	list-shorter	180500
+list	1 10	no-jit default aot	list-build	310
+bounce	1 10	no-jit default aot	ball-step	50000
+bounce	1 10	no-jit default aot	random-balls	1000
+crypto.js	1	no-jit default aot	big-multiply-add	704692
+crypto.js	1	no-jit default aot	short-row	39672
+navier-stokes.js	1	no-jit default aot	sweep-solve	655360
+navier-stokes.js	1	no-jit default aot	advect	49152
+navier-stokes.js	1	no-jit default aot	field-add	50700
+navier-stokes.js	1	no-jit default aot	field-clear	16900
+navier-stokes.js	1	no-jit default aot	grid-copy	24576
+navier-stokes.js	1	no-jit default aot	flow-differences	32768
+navier-stokes.js	1	no-jit default aot	pressure-subtract	32768
+navier-stokes.js	1	no-jit default aot	border-copy	7168
+regexp.js	1	no-jit default aot	first-character	16489600
+regexp.js	1	no-jit default aot	erase	74580

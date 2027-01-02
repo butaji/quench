@@ -289,6 +289,9 @@
             (let (key (loadv (+ keys (<< i 3)) 0))
               (or (= key k) (and (or (= kind K-STR) (= kind K-INT) (and JS (= kind K-BIG))) (same-contents key k)))) i
             (go (+ h stride) (+ stride 1))))))))
+;; Where whole number i of a list stands among the names, or -1. Nearly always the word of bits says that it isn't there.
+(def (number-among (l val) (k val))
+  (let (h (scrambled (int k))) (if (& (>> (load8 l 64) (& h 63)) 1) (place-for l k h 0) -1)))
 (closed (key-put (l val) p (k val))
   (at-set (keys-of l) p k)
   (let (h (hash-of k) idx (+ (int (index-of l)) 8) mask (load4 l 16))
@@ -428,8 +431,10 @@
             (if (not (own? l)) v
               (let (k (int-word (+ i LIST-BASE)) p (place-for l k (scrambled (int k)) 0)) (if (< p 0) (val 0) (nth-slot t p))))))))))
 (rare (beside (t val) i) val (if (walked-afar? t) (beside-afar t i) (beside-own t i)))
-(rare (with-list (t val)) val (if (walked-afar? t) (afar-of t) t))
-(rare (for-list (t val)) val (if (walked-afar? t) (afar-made t) t))
+(def (with-list (t val)) val (if JS (with-list-afar t) t))
+(def (for-list (t val)) val (if JS (for-list-afar t) t))
+(rare (with-list-afar (t val)) val (if (walked-afar? t) (afar-of t) t))
+(rare (for-list-afar (t val)) val (if (walked-afar? t) (afar-made t) t))
 ;; What does the same with the other table is a function of its own: one that asks for a form and calls itself would call what it is being made from.
 (rare (afar-slot (t val) (k val)) (let (o (afar-of t)) (if (= o 0) 0 (hash-slot o k))))
 (rare (beside-afar (t val) i) val (let (o (afar-of t)) (if (= o 0) o (beside-own o i))))
@@ -474,7 +479,7 @@
     (if (and JS (typed? list)) (typed-set list i v)
       (and (= i n) (!= v 0) (not (list-says? t WATCHED)))
         (list-push t v)
-      (and (or (u< i room) (and (!= v 0) (if (beyond? list) (and (u< i (+ room MOST-GAP)) (near-others? list i (- room 1))) (u< i (+ n MOST-GAP))))) (not (and (own? (layout-of t)) (>= (place-of (layout-of t) k) 0))))
+      (and (or (u< i room) (and (!= v 0) (if (beyond? list) (and (u< i (+ room MOST-GAP)) (near-others? list i (- room 1))) (u< i (+ n MOST-GAP))))) (not (and (own? (layout-of t)) (>= (number-among (layout-of t) (list-key i)) 0))))
         (let (list (if (>= i room) (let (l (block-grown K-ARRAY t list (+ 1 (capacity (+ i 1) FIRST-ROOM)))) (list-set t l) l) list))
           (proto-grows list)
           (if (and (not JS) (!= v 0) (not (keys-ahead? list)) (not (list-says? t WATCHED)) (= i (+ n 1)))

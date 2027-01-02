@@ -46,6 +46,7 @@ def per_round(command):
 
 
 # What each program begins with. Its depth isn't known before it runs, so ahead of time nothing behind it is run either, as in the large benchmarks.
+# The classes of a large benchmark are known before it runs, though: where a source says AT RUN TIME, only what stands behind that line is held back.
 # And valgrind maps the stack only where the stack pointer has been, but our code writes below it.
 START = {"lua": "local function deep(n) if n > 0 then return 3 - deep(n - 1) end return 0 end if deep(9000 * #arg) ~= 0 then error('deep') end\n",
          "js": "(function deep(n) { return n > 0 ? 3 - deep(n - 1) : 0; })(9000);\n"}
@@ -66,8 +67,9 @@ def target(language):
 def finished(name, folder, language, quench, build_runner=None):
     out = target(language)
     source = out / f"{name}.{language}"
-    first, end, rest = (folder / source.name).read_text().partition("\nend\n")
-    source.write_text(first + end + START[language] + rest if "load(" in first else START[language] + first + end + rest)      # who loads texts late is interpreted
+    text = (folder / source.name).read_text()
+    first, end, rest = text.partition("\nend\n") if "\n-- AT RUN TIME\n" not in text else text.partition("\n-- AT RUN TIME\n")
+    source.write_text(first + end + START[language] + rest if "load(" in first or "AT RUN TIME" in end else START[language] + first + end + rest)      # who loads texts late is interpreted
     command = [quench, "aot", source, out / name]
     (build_runner or subprocess.check_call)(command)
     return out / name

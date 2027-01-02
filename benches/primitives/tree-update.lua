@@ -278,6 +278,7 @@ function RedBlackTree:remove_fixup (x, x_parent)
   end
 end
 
+-- AT RUN TIME
 local keys, sum = {}, 0
 for _ = 1, tonumber(arg[1]) do
   local tree = RedBlackTree.new()

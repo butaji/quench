@@ -21,5 +21,5 @@ int main(int c, char **v) {
                 int n = edge[e]->number;
                 if (w <= n && n <= last[w]) back++; else forth += n;
             }
-    printf("%ld\t%ld\n", back, forth);
+    printf("%ld\n", forth * 2 + back);
 }

@@ -26,6 +26,7 @@ function Vector:remove_first ()
   return self.storage[self.first_idx - 1]
 end
 
+-- AT RUN TIME
 local kept, sum = {}, 0
 for r = 1, tonumber(arg[1]) do
   for i = 1, 200 do

@@ -79,7 +79,7 @@
     22 (four-rows (just O-CONST) (as-b lua-index) (just O-CONST) (as-b lua-set-index))
     23 (four-rows (just O-CONST) (as-b lua-index) (just O-CONST) (as-b lua-index))
     24 (six-rows (just O-CONST) (as-b lua-index) (just O-CONST) (as-b lua-index) (as-b lua-eq) (as-a O-IF))
-    25 (five-rows (just O-CONST) (as-b lua-index) (as-b js-is) (as-a lua-not) (as-a O-IF))
+    25 (five-rows (just O-CONST) (as-b lua-index) (as-b js-is) (as-a lua-flip) (as-a O-IF))
     26 (three-rows (just O-CONST) (as-b lua-set-index) (just O-MOVE))
     27 (two-rows (just O-CONST) (as-a lua-add))
     28 (four-rows (just O-CONST) (as-a lua-add) (just O-CONST) (as-b lua-add))
