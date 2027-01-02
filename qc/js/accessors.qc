@@ -73,6 +73,8 @@
 (def (js-setter-of (f val) (b val) (strict val)) val (let (g (stay-at b A-TAKES)) (if g g (nobody-takes strict))))
 ;; What field k of t is, for who reads it in the library.
 (def (js-told (t val) (x val)) val (if (js-block? x) (lua-first (lua-call-1 (js-getter-of x x) t)) x))
+;; The same by its name.
+(closed (js-read (x val) (k val)) val (js-told x (lua-index x k)))
 (closed (js-block-of (o val) (k val)) val (let (b (do (only-at-run) (raw-get o k))) (if (js-block? b) b (stay-4 (val 0) (val 0) (int-word 0) (val 0)))))
 ;; The block for a getter or a setter that the program writes, where the field may have the other one already.
 (closed (js-accessor (f val) (t val) (k val) (g val) (how val)) val
@@ -83,7 +85,8 @@
 (def LETS-VALUE 8)
 (closed (js-answers-for (f val) (l val)) val
   (let (o (js-own-holder (lua-pick l 1)) k (js-key (lua-pick l 2)) g (lua-pick l 3) s (lua-pick l 4) lets (int-of (lua-pick l 5)) x (lua-pick l 6) own (& lets LETS-VALUE))
-    (if (or (= lets (+ LETS-ALL LETS-VALUE)) (and own (= k (js-prototype)) (function-object? (lua-pick l 1)))) (raw-set o k x)   ; `new` reads the prototype itself
+    (if (and (!= o 0) (js-proxy? o)) (do (proxy-asked-with o "define" (js-key-text k k) (js-four f g s (int-word lets) x)) 0)
+      (or (= lets (+ LETS-ALL LETS-VALUE)) (and own (= k (js-prototype)) (function-object? (lua-pick l 1)))) (raw-set o k x)   ; `new` reads the prototype itself
       (let (b (do (only-at-run) (stay-4 g s (int-word lets) x)))
         (if own (do (stay-put b A-GETS (fn-holding js-block-value b)) (if (& lets LETS-WRITE) (stay-put b A-TAKES (fn-holding js-block-takes b)))))
         (raw-set o k b)))
@@ -93,10 +96,10 @@
   (if (= k (js-length)) (int-word (units x)) (and (int? k) (u< (int-of k) (units x))) (unit-text (unit-at x (int-of k))) (val 0)))
 ;; What is known of field k of o, as an array: who gives it, who takes it, what it lets others do, and its value.
 (closed (js-block-told (f val) (self val) (x val) (k val)) val
-  (let (o (js-own-holder x) k (js-key k) v (if o (raw-get o k) (str? x) (js-string-field x k) (val 0)))
-    (if (= v 0) (if (and (!= o 0) (js-has? o k)) (js-four f v v (int-word (+ LETS-VALUE LETS-ALL)) v) v)
+  (let (o (js-own-holder x) k (js-key k) proxy (and (!= o 0) (js-proxy? o)) v (if proxy (proxy-asked o "told" (js-key-text k k)) o (raw-get o k) (str? x) (js-string-field x k) (val 0)))
+    (if proxy v (= v 0) (if (and (!= o 0) (js-has? o k)) (js-four f v v (int-word (+ LETS-VALUE LETS-ALL)) v) v)
       (js-block? v) (js-four f (stay-at v A-GETS) (stay-at v A-TAKES) (stay-at v A-LETS) (stay-at v A-OWN))
-      (let (lets (if o (- LETS-ALL (and (str? k) (js-hidden? o (+ (listed o) (place-of (layout-of o) k)))))
+      (let (lets (if o (- LETS-ALL (and (str? k) (not (js-goes-along? o (+ (listed o) (place-of (layout-of o) k))))))
                     (if (int? k) LETS-SHOW 0)))
         (js-four f (val 0) (val 0) (int-word (+ LETS-VALUE lets)) v)))))
 (def (js-four (f val) (a val) (b val) (c val) (d val)) val (js-array-of f (given-list 4 a b c d (val 0) (val 0))))

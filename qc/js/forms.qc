@@ -554,3 +554,4 @@
 (use "js/bigint.qc")
 (use "js/called.qc")
 (use "js/accessors.qc")
+(use "js/proxy.qc")

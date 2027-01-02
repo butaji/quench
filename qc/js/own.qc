@@ -8,19 +8,21 @@
 ;; A whole number, which may be larger than any place.
 (closed (js-whole (f val) (self val) (x val)) val
   (let (n (js-number x)) (if (int? n) n (let (v (as-float n)) (if (not (f= v v)) (int-word 0) (odd-num v) n (short-form (if (f< v 0.0) (fneg (floor (fneg v))) (floor v))))))))
-(def (js-is-array (f val) (self val) (x val)) val (lua-bool (js-array? x)))
+(def (js-is-array (f val) (self val) (x val)) val (lua-bool (js-array-like? x)))
+(def (js-array-like? (x val)) (or (js-array? x) (and (table? x) (js-proxy? x) (= (proxy-asked x "array" (val 0)) TRUE))))
 (closed (js-no-null (f val) (self val) (x val)) val (if (js-nullish? x) (thrown (js-error-object (loadv ROOTS R-TYPE-ERROR-PROTO) (str-text "Cannot convert undefined or null to object"))) x))
-;; The names of x itself as an array: whole numbers first, in their order. ALL: 1 also those that no loop finds, 2 its symbols.
+;; The names of x itself as an array: whole numbers first, in their order. ALL: 1 also those that no loop finds, 2 its symbols, 4 what goes along (js-goes-along?).
 (closed (js-keys (f val) (self val) (x val) (all val)) val
   (let (a (js-empty) o (js-own-holder x) all (int-of all))
     (if (str? x) (let (n (int-of (js-string-field x (js-length)))) (rec go (i 0) (if (< i n) (do (js-push-any a (int-text i)) (go (+ i 1))) (if all (js-push-any a (js-length))))))
       (= o 0) 0
+      (js-proxy? o) (js-join-items f a (proxy-asked o "keys" (int-word all)))
       (let (from (js-integer (js-whole-keys a o)))
         (rec go (i 0)
           (let (p (next-place o i))
             (if (>= p 0)
               (let (k (place-key o p))
-                (do (if (and (str? k) (if (= all 2) (and (js-symbol-text? k) (!= (str-byte k 1) 35)) (and (not (js-own-name? k)) (or all (not (js-hidden? o p)))))) (js-push-any a k)) (go (+ p 1)))))))
+                (do (if (and (str? k) (case all 1 (not (js-own-name? k)) 2 (js-program-symbol? k) 4 (js-goes-along? o p) (not (js-hidden? o p)))) (js-push-any a k)) (go (+ p 1)))))))
         from))
     a))
 (closed (js-whole-keys (a val) (o val)) val
@@ -31,9 +33,9 @@
     (rec go (i 0) (if (< i n) (do (js-put a i (int-text (int-of (js-at a i)))) (go (+ i 1))) (int-word n)))))
 (closed (js-above-of (f val) (self val) (x val)) val
   (let (m (if (table? x) (meta-of x) (function-object? x) (meta-of (js-home x)) (meta x)))
-    (if (= m 0) JS-NULL (= m (loadv ROOTS R-GIVEN-PROTO)) (loadv ROOTS R-OBJECT-PROTO) (= m (loadv ROOTS R-FUNCTION-PROTO)) (loadv ROOTS R-FUNCTION-OBJECT) m)))
+    (if (= m 0) JS-NULL (not (table? m)) (proxy-asked (js-own-holder x) "getPrototypeOf" (val 0)) (= m (loadv ROOTS R-GIVEN-PROTO)) (loadv ROOTS R-OBJECT-PROTO) (= m (loadv ROOTS R-FUNCTION-PROTO)) (loadv ROOTS R-FUNCTION-OBJECT) m)))
 (closed (js-below (f val) (self val) (o val) (p val)) val
-  (do (if (table? o) (meta-set o (if (table? p) p (function-object? p) (js-home p) (val 0)))) o))
+  (do (if (not (table? o)) 0 (js-proxy? o) (do (proxy-asked o "setPrototypeOf" p) 0) (meta-set o (if (table? p) p (function-object? p) (js-home p) (val 0)))) o))
 (closed (js-trimmed (f val) (self val) (x val) (ends val)) val (trimmed (js-text (js-no-null f self x) 0) (int-of ends)))
 (closed (trimmed (s val) ends) val
   (let (n (units s) from (if (& ends 1) (rec go (i 0) (if (and (< i n) (js-white (unit-at s i))) (go (+ i 1)) i)) 0)
@@ -148,6 +150,7 @@
 (def (said? p n) (and (said-bit? (load2 p 2)) (not (text-read? n)) (let (by (load2 p 6) asked (bit-of-room NAMES-ASKED (few-bits (load2 p 2)))) (if (= by 0) 1 (= by COMES-LATER) asked (>= by BY-OBJECT) (and asked  (both-said? (- by BY-OBJECT) (load2 p 2))) (text-read? (- by 1)))) (is-name? (+ p 8 (load1 p 4)) (load1 p 5))))
 (data (JS-OWN) ("#fn" js-callable) ("#at" js-at-place) ("#int" js-whole) ("#array" js-is-array) ("#object" js-no-null) ("#keys" js-keys) ("#above" js-above-of) ("#proto" js-below) ("#trim" js-trimmed) ("#single" js-single) ("#lib" js-gets-own) ("#answers" js-answers-for ALL) ("#block" js-block-told) ("#table" js-plain-table) ("#json" js-json) ("#jsontext" js-json-text) ("#find" js-finds) ("#keep" js-keeps ALL) ("#clock" js-clock) ("#days" js-days) ("#date" js-date) ("#plain" js-plain-of) ("#symbol" js-symbol) ("#says" js-symbol-says) ("#format" js-formatted) ("#uri" js-uri-in) ("#unuri" js-uri-out)
   ("#view" js-view) ("#of" js-view-of) ("#size" js-kind-size) ("#move" js-moved) ("#look" js-looked) ("#put" js-put-in) ("#escape" js-escape) ("#read" js-file-read) ("#last" js-last) ("#parts" js-parts) ("#code" js-module-code) ("#cell" js-cell) ("#from64" js-from-64) ("#asint" js-as-int) ("#asuint" js-as-uint)
+  ("#proxy" js-proxy-made) ("#asked" proxy-asked-for) ("#get" js-read-for) ("#set" js-written-for)
   ("#wasm" js-wasm-begins) ("#module" js-wasm-module) ("#ports" js-wasm-says) ("#links" js-wasm-links) ("#sections" js-wasm-sections) ("#exception" js-wasm-exception) ("#memory" js-wasm-memory) ("#buffer" js-wasm-buffer) ("#grows" js-wasm-grows) ("#cells" js-wasm-table) ("#global" js-wasm-global) ("#function" js-wasm-function))
 ;; A global that the program gave a value itself keeps it.
 (def (own-given (o val) (k val) (v val))
@@ -178,7 +181,7 @@
 ;; The names that the library answers for in what the program asks it for.
 (def (answered-with of name) (if (name-said-by? of) (let (x (name-of name)) (do (name-said x) (name-asked x) (answers x)))))   ; who says the first asks for the second
 (def (answered-if of name) (if (and (name-said-by? name) (bit-of-room NAMES-ASKED (term-bit name)) (both-said? (term-wide of) (term-wide name))) (answered-with of name)))   ; only who says both
-(def (library-answers) (answered-if "RegExp" "lastMatch") (answered-if "RegExp" "leftContext") (answered-if "RegExp" "rightContext") (answered-if "RegExp" "input") (answered-if "RegExp" "lastParen") (answered-if "RegExp" "$1") (answered-if "RegExp" "$2") (answered-if "RegExp" "$3") (answered-if "RegExp" "$4") (answered-if "RegExp" "$5") (answered-if "RegExp" "$6") (answered-if "RegExp" "$7") (answered-if "RegExp" "$8") (answered-if "RegExp" "$9")
+(def (library-answers) (if (or (program-says? "Proxy") (program-says? "eval")) (any-answers)) (answered-if "RegExp" "lastMatch") (answered-if "RegExp" "leftContext") (answered-if "RegExp" "rightContext") (answered-if "RegExp" "input") (answered-if "RegExp" "lastParen") (answered-if "RegExp" "$1") (answered-if "RegExp" "$2") (answered-if "RegExp" "$3") (answered-if "RegExp" "$4") (answered-if "RegExp" "$5") (answered-if "RegExp" "$6") (answered-if "RegExp" "$7") (answered-if "RegExp" "$8") (answered-if "RegExp" "$9")
   (answered-with "Map" "size") (answered-with "Set" "size") (answered-with "performance" "timeOrigin") (answered-with "Symbol" "description") (answered-with "__proto__" "__proto__")
   (answered-with "buffer" "buffer") (if (program-says? "byteLength") (answered-with "byteLength" "byteLength")) (if (program-says? "ArrayBuffer") (answered-with "ArrayBuffer" "byteLength"))
   (answered-with "TypedArray$" "byteLength") (answered-with "TypedArray$" "buffer") (answered-with "TypedArray$" "byteOffset") (answered-with "DataView" "byteLength") (answered-with "DataView" "buffer") (answered-with "DataView" "byteOffset") (answered-with "byteOffset" "byteOffset")

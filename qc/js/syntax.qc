@@ -170,9 +170,9 @@
 (closed (js-call (f val) (l val)) val
   (lua-call-list (lua-first l) (lua-rest l 1)))
 (closed (js-apply (f val) (l val)) val
-  (let (args (lua-pick l 2) n (if args (max 0 (js-integer (lua-index args (js-length)))) 0)
+  (let (args (lua-pick l 2) n (if args (max 0 (js-integer (js-read args (js-length)))) 0)
         a (list-put (if (> n MOST-VALUES) (fails "too many arguments") (fresh-list (+ n 1))) 0 (lua-pick l 1)))
-    (rec go (i 0) (if (< i n) (do (list-put a (+ i 1) (lua-index args (int-word i))) (go (+ i 1)))))
+    (rec go (i 0) (if (< i n) (do (list-put a (+ i 1) (js-read args (int-word i))) (go (+ i 1)))))
     (lua-call-list (lua-first l) a)))
 ;; T: the table that gets them; the list itself stands for a new one.
 (closed (js-arguments (t val) (l val)) val
@@ -326,13 +326,14 @@
 (closed (js-next-key (obj val) (key val)) val
   (if (str? obj) (let (i (if (= key 0) 0 (+ (int-of key) 1))) (if (< i (units obj)) (int-word i) (val 0)))
     (= (js-own-holder obj) 0) (val 0)
+    (js-proxy? (js-own-holder obj)) (proxy-asked (js-own-holder obj) "next" key)
     (rec go (t (js-own-holder obj) k key)
       (let (i (place-after t k) p (if (< i 0) -1 (next-place t i)))
         (if (>= p 0)
           (let (x (place-key t p))
             (if (or (table? x) (js-hidden? t p)) (go t (if (or (table? x) (js-never-shown? t x) (> (- p (listed t)) (place-of (layout-of t) (js-hidden-key)))) x (js-hidden-key)))   ; the last of those that are
               (rec shadow (o (js-own-holder obj)) (if (= o t) 0 (if (int? x) (integer-get o x) (field-get o x)) 1 (shadow (meta-of o)))) (go t x) x))
-          (meta-of t) (go (meta-of t) (if (< i 0) k (val 0))) (val 0))))))
+          (table? (meta-of t)) (go (meta-of t) (if (< i 0) k (val 0))) (val 0))))))
 (def (js-plain-const? (v val)) (or (js-nullish? v) (= (tag-of v) T-BOOL) (small? v) (float? v)))
 (closed (js-share-array p0 n) val
   (let (arr (room-for K-ARRAY PLAIN (+ 16 (<< n 3)) 0))
@@ -460,11 +461,11 @@
 (def (js-i32 x) (>>> (<< x 32) 32))
 (rare (all-white? (s val)) (rec go (i 0) (or (= i (units s)) (and (js-white (unit-at s i)) (go (+ i 1))))))
 ;; AN OBJECT AS A PLAIN VALUE: what its own method gives, `toString` first if a TEXT is wanted.
-(rare (js-asked (x val) text) val (let (f (lua-index x (name-of "\stoPrimitive"))) (if (function-object? f) (lua-first (lua-call-2 f x (name-of (case text 0 "number" 1 "string" "default")))) (js-asked-by-name x (= text 1)))))
+(rare (js-asked (x val) text) val (let (f (js-read x (name-of "\stoPrimitive"))) (if (function-object? f) (lua-first (lua-call-2 f x (name-of (case text 0 "number" 1 "string" "default")))) (js-asked-by-name x (= text 1)))))
 (rare (js-asked-by-name (x val) text) val
   (let (r (js-answer x (if text (name-of "toString") (name-of "valueOf"))) r (if (js-object? r) (js-answer x (if text (name-of "valueOf") (name-of "toString"))) r))
     (if (js-object? r) (thrown (js-error-object (loadv ROOTS R-TYPE-ERROR-PROTO) (str-text "Cannot convert object to primitive value"))) r)))
-(def (js-answer (x val) (name val)) val (let (f (lua-index x name)) (if (function-object? f) (lua-first (lua-call-1 f x)) x)))
+(def (js-answer (x val) (name val)) val (let (f (js-read x name)) (if (function-object? f) (lua-first (lua-call-1 f x)) x)))
 (def (js-plain (x val)) val (if (js-object? x) (js-asked x 0) x))
 ;; Where a number or a text will do.
 (def (js-plain-any (x val)) val (if (js-object? x) (js-asked x 2) x))
@@ -630,14 +631,14 @@
 ;; Is P, what the right side has under `prototype`, among those that x comes from?
 (def (js-is (x val) (p val))
   (if (not (table? p)) (js-is-bad x p)
-    (table? x) (let (m (meta-in x)) (if (= m p) 1 (= m 0) 0 (= (facts-say F-NO-SUB p p) 1) 0 (js-comes-from (meta-of m) p)))
-    (is-function (kind-of x)) (js-comes-from (meta-of (js-home x)) p)
+    (table? x) (let (m (meta-in x)) (if (= m p) 1 (= m 0) 0 (= (facts-say F-NO-SUB p p) 1) 0 (js-comes-from (if (table? m) (meta-of m) x) p)))
+    (is-function (kind-of x)) (js-comes-from (let (m (meta-of (js-home x))) (if (or (= m 0) (table? m)) m (js-home x))) p)
     0))
 (rare (js-is-bad (x val) (p val))
   (if (function-object? p) (js-is x (js-home p))
       (fails "Right-hand side of 'instanceof' is not callable")))
 (rare (js-comes-from (o val) (p val))
-  (rec go (o o) (and (!= o 0) (or (= o p) (go (meta-of o))))))
+  (rec go (o o) (and (!= o 0) (or (= o p) (go (if (js-proxy? o) (js-own-holder (proxy-asked o "getPrototypeOf" (val 0))) (meta-of o)))))))
 (def (named-function-over i) (do (variable-at i) (let (f (single -1)) (do (leave-block) (s F-FREE (+ f 1)) (seen X-VALUE f 0)))))
 (def (new-parameter (name val) from unique)
   (if (and (or unique (load8 JS-STRICT 0)) (!= name (name-of " ")) (>= (find name) from)) (syntax "invalid parameter"))

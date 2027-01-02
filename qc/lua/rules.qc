@@ -7,7 +7,7 @@
   (let (k (kind-of f))
     (if (takes-words? f) (one-given (enters f a b 0 0 0 0))
       (and (not JS) (= k K-LISTED) (= (number-of f) lib-assert)) (if (lua-truth a) a (fail b))
-      (and JS (= k K-LISTED) (= (number-of f) js-push) (table? a) (or (> (length-at a) 0) (= (facts-say F-CALLEE f (val js-push)) 1))) (if (> (length-at a) 0) (push-at a b (length-at a)) (js-push-any a b))
+      (and JS (= k K-LISTED) (= (number-of f) js-push) (table? a) (or (> (length-at a) 0) (= (facts-say F-CALLEE f (val js-push)) 1))) (if (> (length-at a) 0) (push-at a b (length-at a)) (js-push-on f a b))
       (known-here? f K-LISTED) (opened-with-list 2 f a b 0 0 0 0) (one-other-2 f a b))))
 ;; What a function gives in JavaScript is one value in any case. Only statements call so, and take none: there a match makes no array.
 (kin (lua-call-2 (f val) (a val) (b val)) val
@@ -84,7 +84,8 @@
 (def R-CALLED (+ R-NO-MEMORY 256))   ; the names of functions (js/called.qc)
 (def R-SEEN-TEXT (+ R-NO-MEMORY 272)) (def R-SEEN (+ R-NO-MEMORY 280))   ; the last wide text that patterns read, and what they saw (js/letters.qc)
 (def R-SPOKEN (+ R-NO-MEMORY 288))   ; where the texts of functions stand (js/called.qc)
-(def (fixed-roots) (+ R-NO-MEMORY (if JS 296 8)))
+(def R-PROXY-KEY (+ R-NO-MEMORY 296))   ; the key that a proxy was asked for last (js/proxy.qc)
+(def (fixed-roots) (+ R-NO-MEMORY (if JS 304 8)))
 
 (def (number? (v val)) (or (int? v) (float? v) (boxed? v)))
 (quiet (js-float (v val)) num (if JS (to-num (js-number-plain v)) 0.0))
@@ -399,7 +400,7 @@
 (rare (one-other-1 (f val) (a val)) val (lua-first (if (= f 0) (no-function f) (listed-1 f a))))
 ;; A statement that calls nobody knows whom: all such share the questions which kind of function it is.
 (rare (statement-2 (f val) (a val) (b val)) val (if (and (= (kind-of f) K-FN) (= (number-of f) js-re-exec)) (js-re-test f a b) (lua-one-2 f a b)))
-(rare (one-other-2 (f val) (a val) (b val)) val (if (and JS (= (kind-of f) K-LISTED) (= (number-of f) js-push)) (js-push-any a b) (lua-first (if (= f 0) (no-function f) (listed-2 f a b)))))
+(rare (one-other-2 (f val) (a val) (b val)) val (if (and JS (= (kind-of f) K-LISTED) (= (number-of f) js-push)) (js-push-on f a b) (lua-first (if (= f 0) (no-function f) (listed-2 f a b)))))
 (rare (one-other-3 (f val) (a val) (b val) (c val)) val (lua-first (if (= f 0) (no-function f) (listed-3 f a b c))))
 (rare (one-other-4 (f val) (a val) (b val) (c val) (d val)) val (lua-first (if (= f 0) (no-function f) (listed-4 f a b c d))))
 (rare (one-other-5 (f val) (a val) (b val) (c val) (d val) (e val)) val (lua-first (if (= f 0) (no-function f) (listed-5 f a b c d e))))

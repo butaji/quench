@@ -47,7 +47,7 @@
         (if (and (= state 2) (= (stay-at l P-ASKED) 0)) (do (store8 ROOTS R-UNHEARD (stay-2 p (loadv ROOTS R-UNHEARD))) (runs-later)))
         (rec go (n first) (if (!= n 0) (do (job-put JOB-WAITS (stay-at n 0) (int-word state) v) (go (stay-at n 1)))))))))
 (def (given-object (v val)) (or (table? v) (function-object? v)))
-(closed (then-in (v val)) val (lua-index v (name-of "then")))
+(closed (then-in (v val)) val (js-read v (name-of "then")))
 (closed (tried-then (f val)) val (list-2 (val TRUE) (then-in f)))
 (rare (promise-gets (p val) (v val))
   (if (= p v) (promise-ends p 2 (type-error "a promise cannot wait for itself"))
@@ -182,9 +182,9 @@
       (let (g (lua-index it (case how TO-GO (name-of "next") FAILS (name-of "throw") (name-of "return"))))
         (if (and (= g 0) (= how ENDS)) (do (store8 ROOTS R-GIVEN-BACK v) (js-end-mark))
           (let (r (lua-first (lua-call-2 g it v)))
-            (if (js-truth-of (lua-index r (name-of "done")))
-              (if (= how ENDS) (do (store8 ROOTS R-GIVEN-BACK (lua-index r (name-of "value"))) (js-end-mark)) (lua-index r (name-of "value")))
-              (let (l (left-with (list-2 (lua-index r (name-of "value")) (val 0)))) (go (int-of (lua-pick l 0)) (lua-pick l 1))))))))))
+            (if (js-truth-of (js-read r (name-of "done")))
+              (if (= how ENDS) (do (store8 ROOTS R-GIVEN-BACK (js-read r (name-of "value"))) (js-end-mark)) (js-read r (name-of "value")))
+              (let (l (left-with (list-2 (js-read r (name-of "value")) (val 0)))) (go (int-of (lua-pick l 0)) (lua-pick l 1))))))))))
 (closed (js-async (f val) (g val)) val (let (p (new-promise)) (do (goes-later (thread-made "async" g) p TO-GO (val 0)) p)))
 ;; Goes on in coroutine T, and TO learns what came of it: a promise, or an async generator.
 (rare (goes-later (t val) (to val) how (v val))
@@ -199,7 +199,7 @@
 ;; GENERATORS: the coroutine; whether it has begun; whether it runs; of an async one also who asked, one behind the other, each with how, what and the promise.
 (def GENERATOR 5) (def G-THREAD 0) (def G-BEGUN 1) (def G-RUNS 2) (def G-ASKED 3)
 (closed (generator-made (proto val) (g val) (callee val)) val
-  (let (t (thread-made "generator" g) o (made-later proto GENERATOR) p (lua-index callee (js-prototype)))
+  (let (t (thread-made "generator" g) o (made-later proto GENERATOR) p (js-read callee (js-prototype)))
     (if (table? p) (do (if (= (meta-of p) (loadv ROOTS R-OBJECT-PROTO)) (do (meta-set p proto) (raw-set p (name-of "constructor") (val 0)))) (meta-set o p)))
     (stay-put (later-of o GENERATOR) G-THREAD t) o))
 (closed (js-generator (f val) (g val) (callee val)) val (generator-made (loadv ROOTS R-GENERATOR-PROTO) g callee))
@@ -215,11 +215,11 @@
   (let (l (later-of self GOER) x (if (= l 0) (fails "not an array iterator") (stay-at l 0)))
     (if (= x 0) (item-told x 1)
       (let (i (stay-at l 1) what (int-of (stay-at l 2)))
-        (if (not (lua-lt i (lua-index x (js-length)))) (do (stay-put l 0 (val 0)) (item-told (val 0) 1))
-          (do (stay-put l 1 (int-word (+ (int-of i) 1))) (item-told (if (= what 1) i (let (v (lua-index x i)) (if (= what 0) v (js-array-of f (list-2 i v))))) 0)))))))
+        (if (not (lua-lt i (js-read x (js-length)))) (do (stay-put l 0 (val 0)) (item-told (val 0) 1))
+          (do (stay-put l 1 (int-word (+ (int-of i) 1))) (item-told (if (= what 1) i (let (v (js-read x i)) (if (= what 0) v (js-array-of f (list-2 i v))))) 0)))))))
 (closed (js-iterator-of-any (x val)) val
   (if (str? x) (walk-of-items (js-letters-of x) 0)
-    (let (f (if (= x 0) x (lua-index x (js-iterator-key)))) (if (= f 0) (fails "value is not iterable") (lua-first (lua-call-1 f x))))))
+    (let (f (if (= x 0) x (js-read x (js-iterator-key)))) (if (= f 0) (fails "value is not iterable") (lua-first (lua-call-1 f x))))))
 ;; One that hasn't begun has nothing to end: then, and when it is over, it only says what it was told.
 (def (over-by? (l val) how) (let (t (stay-at l G-THREAD)) (do (if (and how (= (stay-at l G-BEGUN) 0) (block-of t)) (closed-down t)) (stay-put l G-BEGUN (val TRUE)) (= (block-of t) 0))))
 (rare (goes-generator (self val) how (v val)) val
@@ -254,13 +254,13 @@
 
 ;; `for await`: what has no iterator for that is taken as it is, and each item of it is waited for.
 (closed (js-later-items (f val) (x val)) val
-  (let (g (if (= x 0) x (lua-index x (name-of "\sasyncIterator")))) (if (= g 0) (js-items-of f x) (let (i (lua-first (lua-call-1 g x)) o (made-later (loadv ROOTS R-LATER-PROTO) 1)) (do (stay-put (later-of o 1) 0 i) o)))))
+  (let (g (if (= x 0) x (js-read x (name-of "\sasyncIterator")))) (if (= g 0) (js-items-of f x) (let (i (lua-first (lua-call-1 g x)) o (made-later (loadv ROOTS R-LATER-PROTO) 1)) (do (stay-put (later-of o 1) 0 i) o)))))
 (closed (js-later-item (f val) (it val) (n val)) val
   (if (= (later-of it 1) 0) (let (v (js-next-item f it n)) (if (js-goes-on v) (js-await f v) v))
-    (let (it (stay-at (later-of it 1) 0) r (js-await f (lua-first (lua-call-1 (lua-index it (name-of "next")) it))))
-      (if (js-truth-of (lua-index r (name-of "done"))) (js-end-mark) (lua-index r (name-of "value"))))))
+    (let (it (stay-at (later-of it 1) 0) r (js-await f (lua-first (lua-call-1 (js-read it (name-of "next")) it))))
+      (if (js-truth-of (js-read r (name-of "done"))) (js-end-mark) (js-read r (name-of "value"))))))
 (closed (js-later-shut (f val) (it val) (v val)) val
-  (if (= (later-of it 1) 0) (js-items-shut f it v) (js-goes-on v) (let (it (stay-at (later-of it 1) 0) g (lua-index it (name-of "return"))) (if (= g 0) g (js-await f (lua-first (lua-call-1 g it))))) (val 0)))
+  (if (= (later-of it 1) 0) (js-items-shut f it v) (js-goes-on v) (let (it (stay-at (later-of it 1) 0) g (js-read it (name-of "return"))) (if (= g 0) g (js-await f (lua-first (lua-call-1 g it))))) (val 0)))
 
 (data (JS-LATER)
   (R-GLOBALS ("Promise" js-new-promise) ("setTimeout" js-set-timer) ("clearTimeout" js-clear-timer) ("queueMicrotask" js-queue-job))
