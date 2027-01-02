@@ -61,7 +61,7 @@
 ;; A score is entries plus loop rounds. Mix walks about 120 rows for each row of a function, in Lua and JavaScript alike (22 programs measured), and walking
 ;; one costs as much as an entry or a round of a larger function gains, which goes only one way through it. A small one is gone through as a whole: there
 ;; price and gain grow together, and the score is the same for all sizes.
-(def WORTH 4000)
+(def WORTH 1500)
 (def WALKED-PER-ROW 120)
 (def LOOP-FUEL 2048)  ; rounds until a running loop is looked at
 (def ROUNDS-OF-LOOP 8192) ; how often a loop's rows run before code is made for them: that takes as long as some thousand runs of them

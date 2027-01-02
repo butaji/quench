@@ -749,4 +749,4 @@
                     (if (not (load8 (fn 1) 32)) (wrong "rebuild quench using qx --with-llvm\n") (store8 IR-MODE 0 1)))
                   (store8 OUTPUT 0 (load8 sp 32)) (lua-file sp 2))
               (usage))
-          (do (shapes-on) (classes-on) (store8 TURN-HOOK 0 retired) (store8 JIT 0 hot) (store8 COUNTS 0 (step-mark COUNTING)) (store8 CAME-NEAR 0 came-near) (store8 FUEL 0 (- 0 LOOP-FUEL)) (store8 OSR-HOOK 0 osr-try) (store8 LEFT-HOOK 0 left-walk) (if keeps (store8 KEPT-IN 0 (load8 sp 32))) (lua-file sp (if keeps 2 1))))))))
+          (do (shapes-on) (classes-on) (store8 TURN-HOOK 0 retired) (store8 JIT 0 hot) (store8 COUNTS 0 (step-mark COUNTING)) (store8 ENTER-CODE 0 (code-of lua-enter)) (store8 CAME-NEAR 0 came-near) (store8 FUEL 0 (- 0 LOOP-FUEL)) (store8 OSR-HOOK 0 osr-try) (store8 LEFT-HOOK 0 left-walk) (if keeps (store8 KEPT-IN 0 (load8 sp 32))) (lua-file sp (if keeps 2 1))))))))

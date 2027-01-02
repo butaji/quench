@@ -222,7 +222,7 @@
 (def (unspent p) (if (not (room-for-code?)) -1 (- (* WALKED-PER-ROUND (load4 p 4)) (load8 p COST-SO-FAR))))
 ;; How many entries or rounds pay for one row that mix walks. That takes about 200 ns in JavaScript, whose operations open into more, and a round gains some 30.
 ;; The code of a small one is hardly faster than its steps there, so it has to run twice as long.
-(def ROUNDS-PER-VISIT 12)
+(def ROUNDS-PER-VISIT 12) (def JS-WORTH 8000)   ; as WORTH (qx/blocks.qc): less made EarleyBoyer and RayTrace, which end soon, slower
 ;; How many rows does a call go through? Of what stands in an `if`, half. OPEN has a bit for each row that is still open: 1 for an `if`.
 (def (rows-passed f)
   (rec go (i 0 each 1024 open 0 n 0)
@@ -238,7 +238,7 @@
     (if (or (<= cost WORTH) (& (load4 f 32) HAS-LOOP)) cost
       (let (p (+ (prof (number-of-fn f)) COST-KEPT) kept (load8 p 0))
         (if kept kept (let (cost (min cost (/ (* WORTH (fn-count f)) (max 1 (rows-passed f))))) (do (store8 p 0 cost) cost)))))))   ; asked for at every look, and its rows stay
-(def (price-of f) (let (cost (cost-of f)) (if JS (* ROUNDS-PER-VISIT (max (* 2 WORTH) cost)) cost)))
+(def (price-of f) (let (cost (cost-of f)) (if JS (* ROUNDS-PER-VISIT (max JS-WORTH cost)) cost)))
 ;; Price and score are rounds; unspent is visits, so convert the full price with WALKED-PER-ROUND.
 (def (pending-price p f) (<< (price-of f) (min (load1 p CHANGED) 2)))
 (def (pays-now? n)
@@ -259,7 +259,7 @@
           (if (> calls 1) (do (scored! n calls) (uncounted! f calls) 1) 0)))))
 (rare (counting-ends n (f val)) (do (uncounted! (fn n) 0) (notes-of f)))
 ;; One call more: is it among those that are only counted?
-(def (only-counts? f) (let (w (step-word f)) (if (and (>= w (* 2 ONE-ENTRY)) (not (& w 1))) (do (store8 (- (fn-rows f) 8) 0 (- w ONE-ENTRY)) 1) 0)))
+(def (only-counts? f) (let (w (step-word f)) (if (>= w (* 2 ONE-ENTRY)) (do (store8 (- (fn-rows f) 8) 0 (- w ONE-ENTRY)) 1) 0)))
 ;; A call that was noted counts here. One by the door noted nothing, so it has none to tell.
 (rare (count-ended n at)
   (if (indexed-function? n) (do (counted-done n at) (if (and (walked-yet? n) (not (uncounted? n))) (counting-ends n (loadv at 0))))))

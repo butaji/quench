@@ -78,7 +78,7 @@ def executed(command, out):
 def soon_over(quench, file):
     """Callgrind takes some fifty times as long."""
     try:
-        return subprocess.run([quench, "--no-jit", file], capture_output=True, timeout=0.5) is not None
+        return subprocess.run([quench, "--no-jit", file], capture_output=True, timeout=0.04) is not None
     except subprocess.TimeoutExpired:
         return False
 

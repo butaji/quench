@@ -567,13 +567,18 @@
 (closed (term-into at head)
   (if (= (skip-blank) '(') (do (on 1) (terms-into at 1))
     (do (store8 at 0
-          (if (= (here) '"') (let (t (read-text)) (term-for TERM-TOKEN (if (load8 NUMBERED 0) (token-number (+ t 8) (load8 t 0)) 0) t))
+          (if (= (here) '"') (let (t (if (load8 NUMBERED 0) (read-text) (data-text))) (term-for TERM-TOKEN (if (load8 NUMBERED 0) (token-number (+ t 8) (load8 t 0)) 0) t))
             (let (p (text-at) w (read-word) n (meaning w))
               (if (bound w) (term-for TERM-SLOT (- (bound w) 1) (pointer 0))
                 (and head (form-word? w)) (let (k (load1 (load8 w 8) 0)) (do (if (= k '=') (named-next)) (term-for TERM-FORM k (pointer 0))))
                 (and head (= (what w) 1)) (do (need-body n) (given-away! n) (term-for TERM-FUNCTION n (pointer 0)))
                 (term-for TERM-NUMBER (do (at! p) (read-constant)) (pointer 0))))))
         (+ at 8))))
+;; A text of data lies behind the terms, from the end down, and isn't in the image either: what of it is needed there qx puts into a room.
+(def (data-text)
+  (let (mark (load8 OWN-AT 0) t (own-text) n (+ (load8 t 0) 9) taken (align8 (+ (load8 DATA-TEXTS 0) n)) to (+ (table) (- ROOMS-AT taken)))
+    (do (if (> taken DATA-SIZE) (wrong "too many names")) (store8 DATA-TEXTS 0 taken) (copy to t n) (store8 OWN-AT 0 mark) to)))
+(room DATA-TEXTS 8)
 (def (named-next) (let (p (text-at) name (read-word)) (do (if (not (bound name)) (bind name (register INT))) (at! p))))
 ;; Its body: the terms, the frame, and then it reads on in a text of ours. (data (NAME) TERM ..) has the address of its terms as its value: it is a table
 ;; for what qx fills before a program exists. No terms get into the image.
@@ -581,7 +586,7 @@
 (room NUMBERED 8)   ; its texts are words
 (room DATA 8)    ; how much room the terms take
 (def (rule-body f params)
-  (let (data (+ (table) (- ROOMS-AT DATA-SIZE) (load8 DATA 0)) end (do (store8 NUMBERED 0 (!= (load4 f 44) 0xfffffffd)) (terms-into data 0)) at (put-constant (int data) INT NONE) frame (put-op 52 (put-constant (max (load8 REGISTERS 0) 1) INT NONE) 0 NONE))
+  (let (data (+ (table) (- ROOMS-AT (* 2 DATA-SIZE)) (load8 DATA 0)) end (do (store8 NUMBERED 0 (!= (load4 f 44) 0xfffffffd)) (terms-into data 0)) at (put-constant (int data) INT NONE) frame (put-op 52 (put-constant (max (load8 REGISTERS 0) 1) INT NONE) 0 NONE))
     (store8 DATA 0 (+ (load8 DATA 0) (- end data))) (if (> (load8 DATA 0) DATA-SIZE) (wrong "too many names"))
     (rec go (i 0) (if (< i params) (do (put 23 i frame (* 8 i)) (go (+ i 1)))))
     (at! READS-RULE) (bind (read-word) at) (bind (read-word) frame)

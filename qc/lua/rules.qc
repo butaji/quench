@@ -196,8 +196,8 @@
 ;; Avoid a new page for single steps when fusion is cheap. Estimate three words per row for the plan, live sets and pointers.
 (def (step-word f) (load8 (- (fn-rows f) 8) 0))
 (def (steps-of f) (pointer (& (step-word f) 0xfffffffffffe)))
-;; Working out which steps join costs some 2,000 instructions a row, and a joined one saves about 15: the word counts the entries above the address until that pays.
-(def ONE-ENTRY (<< 1 48)) (def ENTRIES-PER-PLAN 64)
+;; Working out which steps join costs some 2,000 instructions a row, and a joined one saves about 15: the word counts the entries above the address, from below 0 up, until that pays.
+(def ONE-ENTRY (<< 1 48)) (def ENTRIES-PER-PLAN 64) (def UNPLANNED (| (<< (- 0 ENTRIES-PER-PLAN) 48) 1))
 (def (walks? body) (= (fn-code body) (load8 WALK-CODE 0)))
 ;; Only steps written in place get lua-walk. Other entries still need the separate step address.
 ;; The way that already knows its body walks skips the walk test. Body stands third, where the steps take it.
@@ -294,12 +294,13 @@
 (def (takes-over? op (f val))
   (and (or JS (object-word? f) (int (none-called f (row-here)))) (or JS (& (- op lua-one-0) 1)) (remembers? op) (= (kind-of f) K-FN)
        (let (n (number-of f) body (fn n))
-         (or (walks? body) (and (load8 COUNTS 0) (>= n (load8 FIRST-LUA 0)) (or (only-counts? body) (only-counted? f)))))))
+         (or (walks? body) (and (= (fn-code body) (load8 ENTER-CODE 0)) (or (only-counts? body) (only-counted? f)))))))
 (late (taken-over at (f val) (a val) (b val) (c val) (d val) (e val) (g val))
   (let (body (fn (number-of f)))
     (do (top-moves (frame-end (frame-begun at f a b c d e g) body)) (first-step (steps-of body) at body))))
 (rare (walk-later) val
   (val (call (load8 LATER 0) (loadv LATER 8) (loadv LATER 16) (loadv LATER 24) (loadv LATER 32) (loadv LATER 40) (loadv LATER 48) (loadv LATER 56) (loadv LATER 64))))
+(room ENTER-CODE 8)         ; that of lua-enter where calls are counted, else 0
 (room WALK-CODE 8)          ; that of lua-walk, or 0 before the first walk: in a finished program always
 (rare (code-of n) (fn-code (fn n)))
 ;; A finished program knows if it can only be one of two: one test tells them apart, and both are called as they are.
@@ -345,7 +346,7 @@
           (do (if (and (= v 0) (!= near (val 0)) (= x near)) (call (load8 CAME-NEAR 0) (>> at 3))) (val (call (& id 0xffff) f a b c d e g))))))))
 (late (enters (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val
   (let (n (number-of f) body (fn n) version (facts-say F-VERSION (val 0) (val 0)))
-    (if (facts-say F-WALKS (val 0) (val 0)) (if (walks? body) (walked-rows f a body c d e g b) (and (load8 COUNTS 0) (>= n (load8 FIRST-LUA 0)) (only-counts? body)) (walked-with f a b c d e g body) (enters-other f a b c d e g n))
+    (if (facts-say F-WALKS (val 0) (val 0)) (if (walks? body) (walked-rows f a body c d e g b) (and (= (fn-code body) (load8 ENTER-CODE 0)) (only-counts? body)) (walk-frame (steps-of body) (frame-begun (vals) f a b c d e g) body) (enters-other f a b c d e g n))
       (!= version -1) (direct-call version f a b c d e g)
       (let (seen (facts-say F-CALLEE f (val 0)) other (facts-say F-CALLEE f (val 1))
             third (facts-say F-CALLEE f (val 4)) fourth (facts-say F-CALLEE f (val 5))
@@ -368,7 +369,7 @@
     (counted)
     (if (only-counts? body) (walk-frame (steps-of body) (frame-begun (vals) f a b c d e g) body)
       (do
-        (if (and (& steps 1) (> steps 1) (< steps (* ENTRIES-PER-PLAN ONE-ENTRY))) (store8 (- (fn-rows body) 8) 0 (+ steps ONE-ENTRY))
+        (if (< steps 0) (store8 (- (fn-rows body) 8) 0 (+ steps ONE-ENTRY))
             (or (not steps) (& steps 1))
           (let (fast (and (<= steps 1) (let (bytes (* ROW (fn-count body)))
                   (or (>= (* 3 bytes) WORK-PAD) (<= bytes (& (- 0 (row-room 0)) (- PAGE 1)))))))
