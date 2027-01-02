@@ -203,7 +203,7 @@
 ;; and the destination. The object and key have already been evaluated.
 (closed (js-step (name val) sign post)
   (let (kind (e-kind) a (e-a) b (e-b))
-    (if (not-target? kind) (syntax "invalid increment"))
+    (if (or (not-target? kind) (and (= kind X-VALUE) (not name))) (syntax "invalid increment"))
     (let (old (if (not post) (single -1) (let (from (if (= kind X-VALUE) a (single (reg)))) (if (load8 BIGS 0) (helped js-numeric from from -1) (emit-op js-number from from (reg)))))
           one (constant (reg) (int-word (if (= sign '++') -1 1)))
           new (if (load8 BIGS 0) (helped js-next old one -1) (emit-op lua-sub old one -1)))   ; a difference: + would join texts
@@ -245,8 +245,10 @@
     (let (at (call-of from 2 0 mark)) (seen X-CALL at (row-d (row-of at))))
     (s ARG-TOP from)))
 ;; Gives what stands on the left as a value, if the sign asks for it.
-(def (update-begins w sign)
-  (if (not-target? (load8 w 0)) (syntax "invalid assignment"))
+(def (update-begins w sign (name val))
+  (let (kind (load8 w 0))
+    (if (or (not-target? kind) (and (= kind X-VALUE) (not name))) (syntax "invalid assignment"))
+    (if (and JS (load8 JS-STRICT 0) (or (name-is? name "eval") (name-is? name "arguments"))) (syntax "invalid strict assignment target")))
   (if (= sign '=') 0 (chooses? sign) (int (choice-of sign 0)) (before-next)))
 (closed (update-over w sign x (name val))
   (let (kind (load8 w 0) a (load8 w 8) b (load8 w 16) choice (chooses? sign) r (do (if choice (choice-assignment-made (pointer x) kind a b)) (single -1)) r (if (or (= sign '=') choice) r (worked (op-of sign) x r)))

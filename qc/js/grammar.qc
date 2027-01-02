@@ -58,7 +58,7 @@
 (rule (js:test) (js:expression 0 1) (maybe "," (one-value) (js:test)))
 (rule (js:update name)
   (or ((sees "++" "--") (js-step name (any) 0))
-      ((= t (target-kept)) (= k (any)) (= l (update-begins t k)) (js:expression 0 0) (update-over t k l name))))
+      ((= t (target-kept)) (= k (any)) (= l (update-begins t k name)) (js:expression 0 0) (update-over t k l name))))
 (rule (js:prefix power)
   (= mark (free))
   (or ((when (waits?)) (js:wait mark))
