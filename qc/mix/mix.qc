@@ -1038,7 +1038,8 @@
 (def (default-budgets!) (do (store8 MIX-BUDGET 0 0) (store8 MIX-BUDGET 8 0) (store8 MIX-BUDGET 16 0)))
 (given MOST-WALKED 8)        ; optional tighter bound: what takes more rows is nothing
 (def (walked-out?) (and (load8 MOST-WALKED 0) (> (load8 ROWS-DONE 0) (load8 MOST-WALKED 0))))
-(def (most-done) (if (and (> (standing-limit) MOST-STANDING) (= (load8 MOST-WALKED 0) 0)) VISIT-BUDGET (<< 1 18)))
+(def FEW-DONE (<< 1 18))
+(def (most-done) (if (and (> (standing-limit) MOST-STANDING) (= (load8 MOST-WALKED 0) 0)) VISIT-BUDGET FEW-DONE))
 (room WISHES 8)
 ;; A fact shared by every path must hold on the general path too.
 ;; A guarded copy only pays when there is code to run.
@@ -2494,8 +2495,8 @@
     (if (= i (max (load8 l 56) (load8 l 64))) (store8 l 48 (| (load8 l 48) (* OPEN-HERE less)))
       (or (and (>= i (load8 FLOOR 0)) (load8 (entry i) 0)) (load1 (+ l 72 (& i 127)) 0)) (go (+ i 1) less)
       (do (store1 (+ l 72 (& i 127)) 0 1) (go (+ i 1) 1))))
-  ;; A round that is walked again anyway tries them for nothing.
-  (if (and (load8 t 40) (<= (- (rows) (load8 l 16)) (if (load8 l 48) (* 8 (round-limit)) (round-limit)))) (do (guesses l slot-nearer) (if (& (load8 l 48) BOUNDS-ANEW) (doubt (load8 l 208)))))
+  ;; A round that is walked again anyway tries them for nothing, but not for ever: loops within loops could send each other back.
+  (if (and (load8 t 40) (<= (- (rows) (load8 l 16)) (if (not (load8 l 48)) (round-limit) (< (load8 ROWS-DONE 0) FEW-DONE) (* 8 (round-limit)) -1))) (do (guesses l slot-nearer) (if (& (load8 l 48) BOUNDS-ANEW) (doubt (load8 l 208)))))
   ;; Only a round that held says which reads go on into the next.
   (if (not (load8 l 48)) (reads-carried l))
   ;; A failed guess restarts the walk. Its new destinations have no registers yet.
