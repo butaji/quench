@@ -6,7 +6,8 @@ benches/kept.py [--write BOARD.tsv ...] [--built 0|1]
 kept.txt holds per program and mode, as value/limit: the peak memory of a full run in KB, the instructions of a start with nothing to do, and those of a
 short run. A goal that is open has no limit. Memory may grow up to the goal: so much of what the best rival takes. Instructions may grow by what the board
 measured beyond the goal: 2.5 times the speed where 2 is asked leaves room for a quarter more. Under 2 % nothing is said, nor for memory under 5 %, as
-another machine opens other pages of the file. --write takes the goals that are met from boards: columns program, mode, and what times of the best rival speed,
+another machine opens other pages of the file. The modes have an order: default is no worse than no-jit, aot no worse than default. Lines "order MODE"
+say how many programs still break it, which only goes down. --write takes the goals that are met from boards: columns program, mode, and what times of the best rival speed,
 memory and start are. Counted on Linux x86-64 with Callgrind.
 """
 import argparse
@@ -89,6 +90,20 @@ def met(boards):
     return room
 
 
+def unordered(now, written):
+    """Who is worse than the mode before it, as counted now or else as written down: {(mode, what): [program and by how much]}."""
+    worse = {}
+    for (language, name, mode), values in now.items():
+        mode_before = language, name, dict(zip(MODES[1:], MODES)).get(mode)
+        before = {**{what: pair[0] for what, pair in written.get(mode_before, {}).items()}, **now.get(mode_before, {})}
+        for what in values.keys() & before.keys():
+            if values[what] and before[what]:
+                found = worse.setdefault((mode, what), [])
+                if values[what] > before[what] * ROOM[what]:
+                    found.append(f"{language} {name} {values[what] / before[what]:.2f}")
+    return worse
+
+
 def main():
     options = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     options.add_argument("--quench", default=root / "target/quench", type=Path)
@@ -97,12 +112,15 @@ def main():
     options = options.parse_args()
     OUT.mkdir(parents=True, exist_ok=True)
     subprocess.run(["cc", "-O1", "-o", OUT / "peak", root / "benches/peak.c"], check=True)
-    table = {}
+    table, orders = {}, {}
     if options.write:
         room = met(options.write)
     else:
         for line in TABLE.read_text().splitlines():
             language, name, mode, *goals = line.split()
+            if language == "order":
+                orders[name, mode.split("=")[0]] = int(mode.split("=")[1])
+                continue
             table[language, name, mode] = {what: [int(x) for x in pair.split("/")] for what, pair in (word.split("=") for word in goals)}
     built = lambda row: int(row[0] == "lua" and row[2] == "aot")
     rows = {row: goals for row, goals in (room if options.write else table).items() if options.built is None or (options.built == built(row) and row not in SLOW)}
@@ -114,6 +132,7 @@ def main():
         for row, values in sorted(now.items()):
             words = [f"{what}={value}/{int(value * max(room[row][what], ROOM[what]))}" for what, value in values.items() if value]
             lines.append(" ".join([*row, *words]) + "\n")
+        lines += [f"order {mode} {what}={len(found)}\n" for (mode, what), found in sorted(unordered(now, {}).items())]
         TABLE.write_text("".join(lines))
         return
     lost, silent = [], []
@@ -124,6 +143,11 @@ def main():
                 silent.append(" ".join([*row, what]))
             elif value > limit:
                 lost.append(f"{' '.join(row)}: {what} {value}, {value / before:.2f} times the {before} written down; above {limit} the goal is lost")
+    for (mode, what), found in sorted(unordered(now, table).items()):
+        if found:
+            print(f"order: {mode} is worse than {MODES[MODES.index(mode) - 1]} in {what}: {', '.join(sorted(found))}")
+        if len(found) > orders[mode, what]:
+            lost.append(f"order {mode} {what}: {len(found)} programs break it, {orders[mode, what]} did")
     goals = sum(map(len, now.values()))
     print(f"{goals - len(lost) - len(silent)} of {goals} goals kept" + (f"; Valgrind could not count {', '.join(silent)}" if silent else ""))
     if lost:
