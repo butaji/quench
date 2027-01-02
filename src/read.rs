@@ -112,7 +112,7 @@ fn load(path: PathBuf, root: &Path, seen: &mut Vec<PathBuf>, names: &mut Names, 
         let mut rest = rest.into_iter();
         let (what, body) = (rest.next().ok_or_else(|| bad("an empty form"))?, rest.collect::<Vec<_>>());
         match (head.as_str(), what) {
-            ("use" | "own", Form::Text(t)) => load(root.join(String::from_utf8_lossy(&t).as_ref()), root, seen, names, defs)?,
+            ("use" | "own" | "apart", Form::Text(t)) => load(root.join(String::from_utf8_lossy(&t).as_ref()), root, seen, names, defs)?,
             ("room" | "given", Form::Word(n, _)) => {
                 // What fills it behind that belongs to mix, which the seed leaves out.
                 let size = constant(&body[..1.min(body.len())], names, &file)?;

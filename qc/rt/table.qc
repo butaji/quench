@@ -257,8 +257,8 @@
 ;; Behind the question for nil one bound tells an object: 0 is out already, and with it the way that comes out is one range.
 (late (fits-shape? ty (v val))
   (if (and (>> ty 3) (= v 0)) 1
-      (case (& ty 7) 1 (float? v) 2 (small? v) 3 (or (float? v) (small? v)) 4 (if (>> ty 3) (and (u< (int v) ONE-TAG) (table? v)) (table? v)) 0)))
-(def (val-shape (v val)) (if (= v 0) 8 (float? v) 1 (small? v) 2 (table? v) 4 ANY-SHAPE))
+      (case (& ty 7) 1 (float? v) 2 (small? v) 3 (or (float? v) (small? v)) 4 (if (>> ty 3) (and (u< (int v) ONE-TAG) (or (table? v) (= v JS-NULL))) (table? v)) 0)))
+(def (val-shape (v val)) (if (= v 0) 8 (float? v) 1 (small? v) 2 (table? v) 4 (= v JS-NULL) 12 ANY-SHAPE))
 (closed (wide-enough (l val) shapes) val
   (let (old (load8 l 72) all (| old shapes))
     (if (= all old) l
