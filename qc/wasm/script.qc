@@ -33,7 +33,7 @@
 ;; The one function that stands for number N. Its `length` is how many values it takes.
 (apart (wasm-function n) val
   (let (all (wasm-root W-FUNCTIONS) k (int-word n) f (raw-get all k))
-    (if (!= f 0) f (let (c (make-closure (listing js-into-wasm) 1 2)) (do (store8 c 8 (| (load8 c 8) (| JS-NONCONSTRUCTOR (<< (+ (type-takes (type-at (fn-type n))) 1) JS-ARITY)))) (store8 c 16 0) (store8 c 24 k) (raw-set all k c) c)))))
+    (if (!= f 0) f (let (c (make-closure (listing js-into-wasm) 1 2)) (do (store8 c 8 (| (load8 c 8) (| JS-NONCONSTRUCTOR (<< (min (+ (type-takes (type-at (fn-type n))) 1) 63) JS-ARITY)))) (store8 c 16 0) (store8 c 24 k) (raw-set all k c) c)))))
 ;; The N words that were passed, of the types of T from the K-th on, as values in a list from AT on. Making one can move what the others lead to.
 (def (words-taken at n t k) val
   (let (l (do (store8 CROSSING 0 (int t)) (store8 CROSSING 8 k) (store8 CROSSING 16 n) (fixed-list (+ at n))))

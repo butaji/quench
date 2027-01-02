@@ -1721,8 +1721,8 @@
     (if (and JS (case f (js-delete js-drop-field) 1 0)) (each-of (lib-gets t i 1 self) one-loses 0))
     (if (later-makes f) (later-made-by (later-makes f)))
     (if (and JS (case f (js-copy-fields js-fields-of js-keys js-has-own js-within js-block-told js-delete js-drop-field js-json-text) 1 0)) (rec go (k 1) (if (<= k (if (< n 0) 1 n)) (do (order-seen (lib-gets t i k self)) (go (+ k 1))))))
-    ;; the arrays and patterns that these give are none of the program's tables, and find their methods like all
-    (let (root (if JS (case f (js-split js-slice js-concat js-splice js-re-exec js-str-match js-pieces-over js-array-of js-rest-items js-items-of js-keys js-block-told) R-ARRAY-PROTO js-fields-of R-OBJECT-PROTO (js-new-regexp js-pattern) R-REGEXP-PROTO 0) 0)) (if root (asks-behind root)))
+    ;; the arrays and patterns that these give are none of the program's tables, and find their methods like all; `call` may have called one of them
+    (let (root (if JS (case f (js-call js-apply js-split js-slice js-concat js-splice js-re-exec js-str-match js-pieces-over js-array-of js-rest-items js-items-of js-keys js-block-told) R-ARRAY-PROTO js-fields-of R-OBJECT-PROTO (js-new-regexp js-pattern) R-REGEXP-PROTO 0) 0)) (if root (asks-behind root)))
     (if (& what ASKS-PLAIN) (rec go (k (if (and JS (js-ignores-self? f)) 2 1)) (if (<= k (if (< n 0) 1 n)) (do (plain-asked (lib-gets t i k self)) (if (< n 0) (if (load8 PROVING 0) (do (next-question) (each-of (lib-gets t i k self) one-in-texts 0)))) (go (+ k 1))))))
     (if (& what GIVES-TEXT) (if (load8 PROVING 0) (do (next-question) (each-of (lib-gets t i 1 self) one-in-texts 0))))
     (if (& what SHOWS) (rec go (k 1) (if (<= k (if (< n 0) 1 n)) (do (shown-through (lib-gets t i k self)) (go (+ k 1))))))

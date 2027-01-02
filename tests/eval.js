@@ -43,3 +43,6 @@ function nested() {
   { let a = 9; console.log(++a); }
 }
 nested();
+// The getter of a name that only the evaluated text gives one: who stands before it asks too.
+function opened() { let made; eval('made = {}; for (const k of ["late"]) Object.defineProperty(made, k, {enumerable: true, get: () => () => 7})'); return made.late(); }
+console.log(opened());

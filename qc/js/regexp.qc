@@ -549,7 +549,7 @@
 (def (re-fast? (re val)) (and (table? re) (= (layout-of re) (loadv ROOTS R-RE-LAYOUT))))
 (def (js-re-prog (re val)) val
   (if (re-fast? re) (loadv (slot-at re 3) 0)
-    (and (table? re) (= (meta-of re) (loadv ROOTS R-REGEXP-PROTO))) (raw-get re (name-of "__prog"))
+    (and (table? re) (= (meta-of re) (loadv ROOTS R-REGEXP-PROTO))) (raw-get re (name-of "\s#prog"))
     (val 0)))
 (def (js-re-receiver (re val)) val
   (let (prog (js-re-prog re)) (if (str? prog) prog (bad-receiver))))
@@ -656,7 +656,7 @@
       (let (l (loadv ROOTS R-EMPTY)
             l (layout-sure l (name-of "source"))
             l (layout-with l (name-of "flags"))
-            l (layout-with l (name-of "__prog"))
+            l (layout-with l (name-of "\s#prog"))
             l (layout-with l (name-of "global"))
             l (layout-with l (name-of "ignoreCase"))
             l (layout-with l (name-of "multiline"))

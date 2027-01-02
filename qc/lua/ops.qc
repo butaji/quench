@@ -563,7 +563,9 @@
 ;; The upper half of a closure's function word carries its call kind.
 ;; The capture count brings it along without an extra construction row.
 (def JS-NONCONSTRUCTOR (<< 1 32)) (def JS-CLASS (<< 2 32))
-(def JS-ARITY 34)   ; formal length plus one, zero on library and internal functions
+(def JS-ARITY 34)   ; formal length plus one, zero on library and internal functions: 6 bits
+(def IS-ASYNC 1) (def IS-MANY 2)
+(def JS-KIND 40)   ; whether it goes on later: IS-ASYNC, IS-MANY (js/forms.qc)
 (def (js-flags x) (& x (<< -1 32)))
 (def (lua-closure f captures) val
   (let (ups (if JS (& captures 0xffffffff) captures) listed (& (fn-notes (fn f)) LISTED) kind (if listed K-LISTED K-FN) bytes (up-word ups)

@@ -26,7 +26,7 @@
         (if (and (> end from) (= (load1 p 0) '=') (!= (load1 p 1) '=')) (do (sure-name (identifier from (- end from) 1 end)) (fields-noted (+ p 1))))))))
 (def (own-this) (do (js-variable (name-of "this")) (single -1)))
 
-(def IS-ASYNC 1) (def IS-MANY 2) (def IS-GET 4) (def IS-SET 8)
+(def IS-GET 4) (def IS-SET 8)
 ;; FUNCTIONS THAT GO ON LATER. What `method` says of a function besides: IS-ASYNC, IS-MANY. Who reads a body finds it in F-PEAK, and so does a part of it.
 (def LATER-BITS 4)
 (def (a-star) IS-MANY) (def (also-many how star) (+ how star))

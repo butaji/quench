@@ -33,7 +33,7 @@
     (rec go (i 0) (if (< i n) (do (js-put a i (int-text (int-of (js-at a i)))) (go (+ i 1))) (int-word n)))))
 (closed (js-above-of (f val) (self val) (x val)) val
   (let (m (if (table? x) (meta-of x) (function-object? x) (meta-of (js-home x)) (meta x)))
-    (if (= m 0) JS-NULL (not (table? m)) (proxy-asked (js-own-holder x) "getPrototypeOf" (val 0)) (= m (loadv ROOTS R-GIVEN-PROTO)) (loadv ROOTS R-OBJECT-PROTO) (= m (loadv ROOTS R-FUNCTION-PROTO)) (loadv ROOTS R-FUNCTION-OBJECT) m)))
+    (if (= m 0) JS-NULL (not (table? m)) (proxy-asked (js-own-holder x) "getPrototypeOf" (val 0)) (= m (loadv ROOTS R-GIVEN-PROTO)) (loadv ROOTS R-OBJECT-PROTO) (= m (loadv ROOTS R-FUNCTION-PROTO)) (if (function-object? x) (js-above-function x) (loadv ROOTS R-FUNCTION-OBJECT)) m)))
 (closed (js-below (f val) (self val) (o val) (p val)) val
   (do (if (not (table? o)) 0 (js-proxy? o) (do (proxy-asked o "setPrototypeOf" p) 0) (meta-set o (if (table? p) p (function-object? p) (js-home p) (val 0)))) o))
 (closed (js-trimmed (f val) (self val) (x val) (ends val)) val (trimmed (js-text (js-no-null f self x) 0) (int-of ends)))
@@ -181,11 +181,13 @@
 ;; The names that the library answers for in what the program asks it for.
 (def (answered-with of name) (if (name-said-by? of) (let (x (name-of name)) (do (name-said x) (name-asked x) (answers x)))))   ; who says the first asks for the second
 (def (answered-if of name) (if (and (name-said-by? name) (bit-of-room NAMES-ASKED (term-bit name)) (both-said? (term-wide of) (term-wide name))) (answered-with of name)))   ; only who says both
-;; What is read later may make a proxy, whom everything that is there by then has to ask.
-(rare (proxy-in-text?) (let (word (load4 "Proxy" 8)) (rec go (p (load8 SOURCE-AT 0)) (let (at (scan-bytes p (g POS) 80 0 0 0)) (and (< at (g POS)) (or (= (load4 at 0) word) (go (+ at 1))))))))
-(def (library-answers) (if (or (program-says? "Proxy") (and (program-says? "eval") (or (program-says? "readFile") (proxy-in-text?)))) (any-answers)) (answered-if "RegExp" "lastMatch") (answered-if "RegExp" "leftContext") (answered-if "RegExp" "rightContext") (answered-if "RegExp" "input") (answered-if "RegExp" "lastParen") (answered-if "RegExp" "$1") (answered-if "RegExp" "$2") (answered-if "RegExp" "$3") (answered-if "RegExp" "$4") (answered-if "RegExp" "$5") (answered-if "RegExp" "$6") (answered-if "RegExp" "$7") (answered-if "RegExp" "$8") (answered-if "RegExp" "$9")
+;; What is read later may make a proxy, or give a name a getter that no name in the program itself has: everything that is there by then has to ask.
+(rare (answers-in-text?)
+  (let (proxy (load4 "Proxy" 8) define (load8 "definePr" 8))
+    (rec go (p (load8 SOURCE-AT 0)) (let (at (scan-bytes p (g POS) 80 0 0 0)) (and (< at (g POS)) (or (= (load4 at 0) proxy) (= (load8 at -6) define) (go (+ at 1))))))))
+(def (library-answers) (if (or (program-says? "Proxy") (and (program-says? "eval") (or (program-says? "readFile") (answers-in-text?)))) (any-answers)) (answered-if "RegExp" "lastMatch") (answered-if "RegExp" "leftContext") (answered-if "RegExp" "rightContext") (answered-if "RegExp" "input") (answered-if "RegExp" "lastParen") (answered-if "RegExp" "$1") (answered-if "RegExp" "$2") (answered-if "RegExp" "$3") (answered-if "RegExp" "$4") (answered-if "RegExp" "$5") (answered-if "RegExp" "$6") (answered-if "RegExp" "$7") (answered-if "RegExp" "$8") (answered-if "RegExp" "$9")
   (answered-with "Map" "size") (answered-with "Set" "size") (answered-with "performance" "timeOrigin") (answered-with "Symbol" "description") (answered-with "__proto__" "__proto__")
-  (answered-with "buffer" "buffer") (if (program-says? "byteLength") (answered-with "byteLength" "byteLength")) (if (program-says? "ArrayBuffer") (answered-with "ArrayBuffer" "byteLength"))
+  (if (program-says? "toStringTag") (answers (js-tag-key))) (answered-with "buffer" "buffer") (if (program-says? "byteLength") (answered-with "byteLength" "byteLength")) (if (program-says? "ArrayBuffer") (answered-with "ArrayBuffer" "byteLength"))
   (answered-with "TypedArray$" "byteLength") (answered-with "TypedArray$" "buffer") (answered-with "TypedArray$" "byteOffset") (answered-with "DataView" "byteLength") (answered-with "DataView" "buffer") (answered-with "DataView" "byteOffset") (answered-with "byteOffset" "byteOffset")
   (answered-with "WebAssembly" "buffer") (answered-with "WebAssembly" "value") (answered-with "WebAssembly" "length") (answered-with "WebAssembly" "JSTag") (answered-with "WebAssembly" "Uint8Array")
   (answered-with "Int8Array" "TypedArray$") (answered-with "Uint8Array" "TypedArray$") (answered-with "Uint8ClampedArray" "TypedArray$") (answered-with "Int16Array" "TypedArray$") (answered-with "Uint16Array" "TypedArray$") (answered-with "Int32Array" "TypedArray$") (answered-with "Uint32Array" "TypedArray$") (answered-with "Float32Array" "TypedArray$") (answered-with "Float64Array" "TypedArray$") (answered-with "BigInt64Array" "TypedArray$") (answered-with "BigUint64Array" "TypedArray$"))

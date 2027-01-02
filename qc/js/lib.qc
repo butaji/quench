@@ -154,7 +154,7 @@
   (if (= x 0) (str-text "Undefined") (= x JS-NULL) (str-text "Null")
     (let (tag (js-told x (lua-index x (js-tag-key))))
       (if (str? tag) tag
-        (and (str? x) (js-symbol-text? x)) (str-text "Symbol") (function-object? x) (str-text "Function") (js-array-like? x) (str-text "Array")
+        (and (str? x) (js-symbol-text? x)) (str-text "Symbol") (function-object? x) (if (js-kind x) (raw-get (js-above-function x) (js-tag-key)) (str-text "Function")) (js-array-like? x) (str-text "Array")
         (let (known (js-read x (js-kind-key)) m (if (str? known) known (meta-of x)))
           (if (str? known) known (or (= m 0) (= m (loadv ROOTS R-OBJECT-PROTO))) (if (= x (loadv ROOTS R-GLOBALS)) (str-text "global") (js-library-kind x)) (js-library-kind x)))))))
 (apart (js-show-object (f val) (self val)) val (let (k (js-kind-name self)) (str-join (str-join (str-text "[object ") (if k k (str-text "Object"))) (letter ']'))))
@@ -204,10 +204,10 @@
             n (max 0 (js-integer old))
             next (int-word (+ n 1)))
         (do (raw-set a (int-word n) v) (length-becomes a k l0 p old next))))))
-(closed (js-push-on (f val) (a val) (v val)) val (if (js-proxied? a) (proxy-calls f (list-2 a v)) (push-at (need-table 1 "push" a) v 0)))
+(closed (js-push-on (f val) (a val) (v val)) val (if (js-proxied? a) (let (b (proxy-begun (list-1 a))) (proxy-done a b (js-push-on f (lua-first b) v))) (push-at (need-table 1 "push" a) v 0)))
 (closed (js-push-any (a val) (v val)) val (push-at (need-table 1 "push" a) v 0))
 (closed (js-push (f val) (l val)) val
-  (if (js-proxied? (lua-first l)) (proxy-calls f l) (= (list-count l) 2) (js-push-any (list-at l 0) (list-at l 1))
+  (if (js-proxied? (lua-first l)) (let (b (proxy-begun l)) (proxy-done (lua-first l) b (js-push f b))) (= (list-count l) 2) (js-push-any (list-at l 0) (list-at l 1))
     (let (a (need-table 1 "push" (lua-first l)) k (js-length) p (checked-place (layout-of a) k)
           n (max 0 (js-integer (slot-get (slot-or-hash a k p)))))
       (rec go (i 1)
@@ -220,19 +220,19 @@
     (if (= n 0) (val 0)
       (let (last (int-word (- n 1)) list (list-of a) many (load4 list 8) x (if (u< (- n 1) many) (at list n) (val 0)) v (if x x (lua-index a last)))
         (if (and x (= n many) (not (and (facts-say F-SHARED (val 0) a) (shared? list)))) (list-drops list n) (raw-set a last (val 0))) (if known (put-slot a known last) (length-becomes a k was p old last)) v))))
-(closed (js-pop (f val) (self val)) val (if (js-proxied? self) (proxy-calls f (list-1 self)) (pop-at (need-table 1 "pop" self) 0)))
+(closed (js-pop (f val) (self val)) val (if (js-proxied? self) (let (b (proxy-begun (list-1 self))) (proxy-done self b (js-pop f (lua-first b)))) (pop-at (need-table 1 "pop" self) 0)))
 (apart (js-shift (f val) (self val)) val
-  (if (js-proxied? self) (proxy-calls f (list-1 self)) (let (a (need-table 1 "shift" self) n (js-size a) first (js-at a 0))
+  (if (js-proxied? self) (let (b (proxy-begun (list-1 self))) (proxy-done self b (js-shift f (lua-first b)))) (let (a (need-table 1 "shift" self) n (js-size a) first (js-at a 0))
     (if (= n 0) (val 0)
       (do (rec go (i 1) (if (< i n) (do (js-put a (- i 1) (js-at a i)) (go (+ i 1))))) (js-put a (- n 1) (val 0)) (js-sized a (- n 1)) first)))))
 (apart (js-unshift (f val) (l val)) val
-  (if (js-proxied? (lua-first l)) (proxy-calls f l) (let (a (need-table 1 "unshift" (lua-first l)) n (js-size a) k (- (list-count l) 1))
+  (if (js-proxied? (lua-first l)) (let (b (proxy-begun l)) (proxy-done (lua-first l) b (js-unshift f b))) (let (a (need-table 1 "unshift" (lua-first l)) n (js-size a) k (- (list-count l) 1))
     (rec go (i (- n 1)) (if (>= i 0) (do (js-put a (+ i k) (js-at a i)) (go (- i 1)))))
     (rec go (i 0) (if (< i k) (do (js-put a i (list-at l (+ i 1))) (go (+ i 1)))))
     (js-sized a (+ n k)) (int-word (+ n k)))))
 (apart (js-copied (to val) at (a val) from n) val
   (rec go (i 0) (if (< i n) (do (js-put to (+ at i) (js-at a (+ from i))) (go (+ i 1))) (js-sized to (+ at (max n 0))))))
-(apart (js-slice (f val) (l val)) val (if (js-proxied? (lua-first l)) (proxy-calls f l) (let (a (lua-first l) n (js-size a) from (js-place-in l 1 n 0)) (js-copied (js-new f) 0 a from (- (js-place-in l 2 n n) from)))))
+(apart (js-slice (f val) (l val)) val (if (js-proxied? (lua-first l)) (let (b (proxy-begun l)) (proxy-done (lua-first l) b (js-slice f b))) (let (a (lua-first l) n (js-size a) from (js-place-in l 1 n 0)) (js-copied (js-new f) 0 a from (- (js-place-in l 2 n n) from)))))
 (apart (js-concat (f val) (l val)) val
   (let (to (js-new f))
     (rec go (i 0 n 0)
@@ -241,14 +241,14 @@
           (if (and (table? x) (= (meta-of x) (loadv f 24))) (do (js-copied to n x 0 (js-size x)) (go (+ i 1) (+ n (js-size x))))
             (do (js-put to n x) (js-sized to (+ n 1)) (go (+ i 1) (+ n 1)))))))))
 (apart (js-splice (f val) (l val)) val
-  (if (js-proxied? (lua-first l)) (proxy-calls f l) (let (a (need-table 1 "splice" (lua-first l)) n (js-size a) from (js-place-in l 1 n 0) k (if (< (list-count l) 3) (- n from) (max 0 (min (js-integer (lua-pick l 2)) (- n from))))
+  (if (js-proxied? (lua-first l)) (let (b (proxy-begun l)) (proxy-done (lua-first l) b (js-splice f b))) (let (a (need-table 1 "splice" (lua-first l)) n (js-size a) from (js-place-in l 1 n 0) k (if (< (list-count l) 3) (- n from) (max 0 (min (js-integer (lua-pick l 2)) (- n from))))
         out (js-copied (js-new f) 0 a from k) new (max 0 (- (list-count l) 3)) rest (js-copied (js-new f) 0 a (+ from k) (- n from k)))
     (rec go (i 0) (if (< i new) (do (js-put a (+ from i) (list-at l (+ i 3))) (go (+ i 1)))))
     (js-copied a (+ from new) rest 0 (- n from k))
     (rec go (i (- (+ n new) k)) (if (< i n) (do (js-put a i (val 0)) (go (+ i 1)))))
     out)))
 (apart (js-reverse (f val) (self val)) val
-  (if (js-proxied? self) (proxy-calls f (list-1 self)) (let (a (need-table 1 "reverse" self) n (js-size a))
+  (if (js-proxied? self) (let (b (proxy-begun (list-1 self))) (proxy-done self b (js-reverse f (lua-first b)))) (let (a (need-table 1 "reverse" self) n (js-size a))
     (rec go (i 0) (if (< i (- n i 1)) (let (x (js-at a i)) (do (js-put a i (js-at a (- n i 1))) (js-put a (- n i 1) x) (go (+ i 1)))))) a)))
 (apart (js-joined (a val) (by val)) val
   (let (a (if (js-proxied? a) (proxy-plain a) a) n (js-size a))
@@ -272,7 +272,7 @@
           (and (< j end) (js-behind? (list-at b i) (list-at a j) by)) (do (list-put a to (list-at a j)) (go i (+ j 1) (+ to 1)))
           (do (list-put a to (list-at b i)) (go (+ i 1) j (+ to 1))))))))
 (apart (js-sort (f val) (self val) (by val)) val
-  (if (js-proxied? self) (proxy-calls f (list-2 self by)) (let (a (need-table 1 "sort" self) n (js-size a) l (fresh-list n) spare (fresh-list n))
+  (if (js-proxied? self) (let (b (proxy-begun (list-1 self))) (proxy-done self b (js-sort f (lua-first b) by))) (let (a (need-table 1 "sort" self) n (js-size a) l (fresh-list n) spare (fresh-list n))
     (rec go (i 0) (if (< i n) (do (list-put l i (js-at a i)) (go (+ i 1)))))
     (js-sort-part l spare by 0 n)
     (rec go (i 0) (if (< i n) (do (js-put a i (list-at l i)) (go (+ i 1))))) a)))

@@ -189,7 +189,7 @@
 (def (js-declared-before?) (or (comes? 'var') (js-top)))
 (def (for-good? k) (= k 'const'))
 (def (no-value fixed r) (if fixed (syntax "initializer expected") r (constant r (val 0))))
-(def (js-arity (f val)) (& (>> (load8 f 8) JS-ARITY) 255))
+(def (js-arity (f val)) (& (>> (load8 f 8) JS-ARITY) 63))
 (def (js-fixed-length? (t val) (k val)) (and (function-object? t) (str? k) (str-same k (js-length))))
 (closed (js-length-write (f val) (t val) (k val)) val
   (if (js-fixed-length? t (key-of k))
@@ -514,12 +514,13 @@
 (def (js-constructor (f val) (this val)) val
   (if (and (function-object? f) (not (js-nonconstructor? f))) (do (if (& (load8 f 8) JS-CLASS) (store8 ROOTS R-FRESH-THIS this)) f)
     (thrown (js-error-object (loadv ROOTS R-TYPE-ERROR-PROTO) (str-text "not a constructor")))))
+(def (js-kind (f val)) (& (>> (load8 f 8) JS-KIND) 3))
 (def (js-home (f val)) val (if (loadv f 16) (loadv f 16) (js-home-made f)))
 (rare (js-home-made (f val)) val
   (let (t (js-instance (loadv ROOTS R-FUNCTION-PROTO) (val 0)))
-    (if (not (js-nonconstructor? f))
-      (let (p (js-instance (loadv ROOTS R-OBJECT-PROTO) (val 0)))
-        (if (js-arity f) (raw-set p (name-of "constructor") f)) (raw-set t (js-prototype) p)))
+    (if (or (not (js-nonconstructor? f)) (& (js-kind f) IS-MANY))
+      (let (p (js-instance (loadv ROOTS (case (js-kind f) IS-MANY R-GENERATOR-PROTO 3 R-LATER-PROTO R-OBJECT-PROTO)) (val 0)))
+        (if (and (js-arity f) (not (js-kind f))) (raw-set p (name-of "constructor") f)) (raw-set t (js-prototype) p)))
     (let (arity (js-arity f)) (if arity (raw-set t (js-length) (int-word (- arity 1)))))
     (if (>> (load8 f 8) JS-NAMES) (raw-set t (name-of "name") (js-called f)))
     (store8 f 16 t) t))

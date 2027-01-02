@@ -503,7 +503,7 @@
       (if (and (> (g LEARNED) (g F-LOCALS)) (not (load8 outer LEARNED)))
         (do (rewind-functions first mark) (pop-locals (g F-LOCALS)) (copy P outer PARSER-SIZE) (store8 ROOTS R-TOKEN token) (function-read text method self global))
         (let (f (do (if (and JS (!= method 2) (not (returned?))) (emit O-RET 0 (constant (reg) (val 0)) 0)) (function-end (if JS (& n 0xffffffff) n))) ups (g F-UPS)
-              flags (if JS (| (js-flags n) (name-bits at method) (if (& (g F-PEAK) TOLD-NEW) JS-CLASS 0) (case (& method 15) (1 4) JS-NONCONSTRUCTOR 8 JS-CLASS (if (& method 16) JS-NONCONSTRUCTOR 0))) 0))
+              flags (if JS (| (js-flags n) (name-bits at method) (if (& (g F-PEAK) TOLD-NEW) JS-CLASS 0) (case (& method 15) (1 4) JS-NONCONSTRUCTOR 8 JS-CLASS 0) (let (how (& (later? method) 3)) (if how (| JS-NONCONSTRUCTOR (<< how JS-KIND)) 0))) 0))
           (if JS (function-spoken f at method))
           (copy (+ P F-ROWS) (+ outer F-ROWS) (- F-END F-ROWS))
           ;; Script functions that capture only globals already have all their inputs.
@@ -542,7 +542,7 @@
     (if (telling?) (told-start n (if dots l 0)))
     (locals-born from first n)
     (s F-FRESH (g F-FREE))
-    (let (n (if listed TAKES-LIST (+ n 1))) (if JS (| n (<< (min arity 255) JS-ARITY)) n))))
+    (let (n (if listed TAKES-LIST (+ n 1))) (if JS (| n (<< (min arity 63) JS-ARITY)) n))))
 (closed (unpack l first n)
   (let (mark (g F-FREE)) (rec go (i 0) (if (< i n) (do (emit lua-pick (+ first i) l (plain-constant i)) (s F-FREE mark) (go (+ i 1)))))))
 ;; The rows of functions lie apart from the program's memory: a finished program doesn't need them. So much room is for that memory, its code included.

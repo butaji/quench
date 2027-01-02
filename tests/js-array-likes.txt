@@ -1,0 +1,4 @@
+a,b 0 undefined
+0 0
+q 1
+function
