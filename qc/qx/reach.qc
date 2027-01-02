@@ -511,8 +511,11 @@
       (rwbits w r)
     (= (& w 0x1f800000) 0x11000000) (rwbits w r)
     ;; Shifted arithmetic, logical operations and conditional selects read Rn and Rm.
-    (or (= (& w 0x1e200000) 0x0a000000) (= (& w 0x3fe00800) 0x1a800000))
+    (or (= (& w 0x1e200000) 0x0a000000) (= (& w 0x1f200000) 0x0b000000) (= (& w 0x3fe00800) 0x1a800000))
       (| (rwbits w r) (if (= (>> (& w 0x001f0000) 16) r) 1 0))
+    ;; MADD/MSUB read Rn, Rm, Ra and write Rd.
+    (= (& w 0x7fe00000) 0x1b000000)
+      (| (rwbits w r) (if (or (= (>> (& w 0x001f0000) 16) r) (= (>> (& w 0x7c00) 10) r)) 1 0))
     (let (k (& w 0xffc00000)
           load (or (= k 0xa9400000) (= k 0xa8c00000) (= k 0x29400000) (= k 0x28c00000)))
       (if (or load (= k 0xa9000000) (= k 0xa8800000) (= k 0x29000000) (= k 0x28800000))
@@ -982,6 +985,17 @@
                         (store4 p 0 (| 0x14000000 (& d 0x3ffffff))))
                       (if (u< (+ d (<< 1 18)) (<< 1 19))
                         (store4 p 0 (| (& w0 0xff00001f) (<< (& d 0x7ffff) 5)))))))))))))))
+;; True if rd's upper 32 bits are never observed before rd is overwritten in this basic block.
+(closed (low32-dead? q end at targets rd left)
+  (if (or (= left 0) (>= q end) (load1 (+ targets (>> (- q at) 2)) 1)) 0
+    (let (w (load4 q 0))
+      (if (and (= (& w 0xffc00000) 0x92400000)
+               (= (& (>> w 16) 63) 0) (< (& (>> w 10) 63) 32)
+               (= (& (>> w 5) 31) rd) (= (& w 31) rd)) 1
+        (or (branch-word? w) (pc-word? w) (= w 0xd65f03c0) (= w 0xd61f0000) (= w 0xd63f0000)) 0
+        (= (eff w rd) 2) 1
+        (not (& (eff w rd) 1)) (low32-dead? (+ q 4) end at targets rd (- left 1))
+        0))))
 (closed (fold-peepholes at size)
   (let (end (+ at size) mark (load8 OWN-AT 0))
     (rec go (p at targets 0)
@@ -1043,12 +1057,17 @@
                            (or (= (& w1 0xff000010) 0x54000000) (= (& w1 0x7e000000) 0x34000000) (= (& w1 0x7e000000) 0x36000000)))
               dup-cmp (and (or (= (& w0 0xff20001f) 0xeb00001f) (= (& w0 0xff80001f) 0xf100001f))
                            (= (& w1 0xff000010) 0x54000000) (= w2 w0))
+              sxtw-asr (and (= (& w0 0xfffffc00) 0x93407c00)
+                            (= (& w0 31) (& (>> w0 5) 31)) (< (& w0 31) 31)
+                            (= (& w1 0xffc0fc00) 0x9340fc00)
+                            (= (& (>> w1 5) 31) (& w0 31)) (!= (& w1 31) (& w0 31))
+                            (> (& (>> w1 16) 63) 0) (< (& (>> w1 16) 63) 32))
               tail-ok (and intra-b (> (- to1 4) at) (!= to1 (+ p 4))
                            (= w0 (load4 (- to1 4) 0))
                            (!= (& w0 0x1c000000) 0x10000000) (!= (& w0 0x1c000000) 0x14000000)
                            (!= (& w0 0x3b000000) 0x18000000) (!= w0 ARM-NOP)
                            (u< (+ (- d1 1) (<< 1 25)) (<< 1 26))))
-          (if (or forward swap fmov-rt skip-b alu-imm alu-reg mem-fwd pair-fwd cb-fwd fmov-fwd dead-movz cset-inv tail-ok br-swap dup-cmp box-rt)
+          (if (or forward swap fmov-rt skip-b alu-imm alu-reg mem-fwd pair-fwd cb-fwd fmov-fwd dead-movz cset-inv tail-ok br-swap dup-cmp sxtw-asr box-rt)
             (let (targets (if targets targets (jump-marks at end))
                   src (if (>= pair-src 0) pair-src fmov-rt (& (>> w0 5) 31) mov0 (& (>> w0 16) 31) (& w0 31)))
               (if (not (load1 (+ targets (>> (- p at) 2)) 1))
@@ -1075,6 +1094,12 @@
                   dup-cmp
                     (if (not (load1 (+ targets (>> (- p at) 2)) 2))
                       (store4 p 8 ARM-NOP))
+                  sxtw-asr
+                    (let (rd (& w0 31) sh (& (>> w1 16) 63))
+                      (if (and (not (load1 (+ targets (>> (- p at) 2)) 1))
+                               (low32-dead? (+ p 8) end at targets rd 16))
+                        (do (store4 p 0 (| 0x93407c00 (<< sh 16) (<< rd 5) (& w1 31)))
+                            (store4 p 4 ARM-NOP))))
                   box-rt
                     (if (and (not (load1 (+ targets (>> (- p at) 2)) 1)) (not (load1 (+ targets (>> (- p at) 2)) 2)) (not (load1 (+ targets (>> (- p at) 2)) 3)))
                       (let (sd (& (>> w0 5) 31) dd (& w3 31))
