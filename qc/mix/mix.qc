@@ -342,6 +342,9 @@
 (def (in-bounds l h) (both (max l (load8 LOW 0)) (min h (load8 HIGH 0))))
 
 (def ONE-OR-NIL 64)     ; made by a join: it is the word a or 0
+;; Was r found to be another word than V before? What is refused inside its range doesn't show in its ends.
+(def (refused-as? r v k) (let (c (load8 (equal-place 0 v k) 0) e (if c (load8 (equal-place 36 r (- c 1)) 0) 0)) (and e (is (- e 1) 0))))
+(def (refused? r v) (or (refused-as? r v INT) (refused-as? r v VAL)))
 ;; LEARN: register r was tested and is TRUTH (0 or not 0). NARROW: r lies in l..h; what it was made from learns with it, and its plain copy.
 (closed (narrow r l h)
   (let (nl (max l (lo r)) nh (min h (hi r)) end (and (= (being r) NIL) (>= nl 0) (<= nh BELOW-TAG))
@@ -902,7 +905,7 @@
 ;; Loops within one that knows more now start from better values: what was believed since UNTIL and has no bound is asked again.
 (def (doubt until)
   (rec go (b (load8 BELIEFS 0))
-    (if (!= (+ b 24) until) (do (rec each (i 0) (if (< i (load8 b 16)) (let (q (+ b i 24)) (if (or (< (load8 q 40) 0) (= (load8 q 16) LOWEST) (= (load8 q 24) HIGHEST)) (if (load8 q 0) (store8 q 0 ASKED-AGAIN))) (each (+ i BELIEF))))) (go (load8 b 0))))))
+    (if (!= (+ b 24) until) (do (rec each (i 0) (if (< i (load8 b 16)) (let (q (+ b i 24)) (if (or (< (load8 q 40) 0) (= (load8 q 16) LOWEST) (> (load8 q 24) (>> BELOW-TAG 1))) (if (load8 q 0) (store8 q 0 ASKED-AGAIN))) (each (+ i BELIEF))))) (go (load8 b 0))))))
 ;; Such a slot is still written in each round. If it begins with a form now, its rounds may keep that; if it had one, only its range is open.
 (def ASKED-AGAIN 3)
 ;; What is certain without a walk: a slot that nobody reads at the loop's head before it is written keeps nothing there, and one that each round counts on is a number that
@@ -1018,7 +1021,7 @@
     (let (g (load8 q 40) n (if (> g 0) (plain (now-in c) g) 0) m (load4 q 52))
       (if n
         (let (low (min (lo (- n 1)) (lo m)) high (max (hi (- n 1)) (hi m)))
-          (if (and (!= high HIGHEST) (!= low LOWEST) (or (> low (load8 q 16)) (< high (load8 q 24)))) (do (believe q g low high) (store8 q 0 2) (store8 l 48 OPEN-HERE))))))))
+          (if (and (!= high HIGHEST) (!= low LOWEST) (or (> low (load8 q 16)) (< high (load8 q 24)))) (do (believe q g low high) (store8 q 0 2) (store8 l 48 (| (load8 l 48) BOUNDS-ANEW)))))))))
 
 ;; WISHES: a round that asks what form a slot has at a loop's head would rather know it. Such a loop becomes two: the general one, whose
 ;; rounds start with those tests, and within it, if all hold, one that knows them. A round that breaks a wish goes on in the general one.
@@ -2189,8 +2192,10 @@
 ;; the general loop it is in 8, from 8, to 8, entry values 8, index + 1 (0 none, -1 disproved) 8, limit 8, read count 8, four control words and MOST-READS words. Then for each value:
 ;; where mix keeps it 8, register 8, lo 8, hi 8, kind 8, what object it is 8, steady 8.
 ;; Each read records the object index << 32, place << 8 and operation.
-;; Why a round has to be walked again (at 48): 1 a slot changes, which its record keeps, and what only this visit knows.
+;; Why a round has to be walked again (at 48): 1 a slot changes, which its record keeps, and what only this visit knows. With tighter bounds the whole loop
+;; begins anew: what wide ones cost it, words of memory that no longer stood there or went round, stays.
 (def OPEN-HERE 2)
+(def BOUNDS-ANEW 4)
 (def MOST-READS 8)
 (def LOOP-WORDS 304)
 (def READS-AT 312)
@@ -2395,12 +2400,12 @@
           (if (and (not (load8 l 48)) (load8 SKIPPED 0) around-it (not (load8 l SETTLED))) (do (store8 l SETTLED 1) (store8 l 48 OPEN-HERE)))
           ;; ONE LOOP GOES ROUND FOR ALL. Within a loop that is walked again anyway this one goes on after each round: what it learnt is in its record, and
           ;; the next round of the outer one starts from that. So loops within loops add their rounds in place of multiplying them.
-          (if (and (& (load8 l 48) 1) (not g) outer (= (real-loop) outer) (load8 t 40) (not (load8 GENERAL 0))) (do (store8 l 48 0) (store8 outer 48 (| (load8 outer 48) 1))))
+          (if (and (& (load8 l 48) 1) (not g) outer (= (real-loop) outer) (load8 t 40) (not (load8 GENERAL 0))) (do (store8 outer 48 (| (load8 outer 48) (| 1 (& (load8 l 48) BOUNDS-ANEW)))) (store8 l 48 0)))
           (if (and (or (load8 l 48) (and (not g) (load8 t 40) (> (load8 WISHES 0) wishes) (wished l))) (not (load8 TOO-MANY 0)))
               (let (room (and can-split (or two (<= (- (rows) before) MOST-SPLIT))))
                   (if (and (load8 t 40) (> (load8 WISHES 0) wishes)) (doubt (+ (load8 beliefs -24) 24)))
                   (rewind arrived mark before work registers pool) (undo-in SAID SAID-AT learned) (store8 UNPARTED 0 0) (store8 SPACE-AT 0 round-space)
-                  (round room))
+                  (if (& (load8 l 48) BOUNDS-ANEW) (looped t place from to until end g at) (round room)))
             (do (store8 SKIPPED 0 (| (load8 SKIPPED 0) was))
                 (place! (row (load8 l 16)) (put 4 0 0 0))
                 (if (not g) (go-on k t (+ to 1) until end))))))))))
@@ -2434,7 +2439,6 @@
         (if (goes-in p x what) (store8 l 48 (| (load8 l 48) OPEN-HERE)))
         (if (not (load8 p 48)) (goes-round (load8 p 8) x) (!= (now-in (load8 p 0)) (load8 p 8)) (do (store8 p 48 0) (store8 l 48 (| (load8 l 48) OPEN-HERE))))
         (go (+ i 1)))))
-  (if (and (load8 t 40) (not (load8 l 48)) (<= (- (rows) (load8 l 16)) (round-limit))) (do (guesses l slot-nearer) (if (load8 l 48) (doubt (load8 l 208)))))
   (rec go (i (max (load8 l 64) (load8 FLOOR 0)))
     (if (< i (min (load8 l 56) (load8 l WERE-THERE)))
       (do (if (load8 (entry i) 0) (brings-along l i)) (go (+ i 1)))))
@@ -2444,6 +2448,8 @@
     (if (= i (max (load8 l 56) (load8 l 64))) (store8 l 48 (| (load8 l 48) (* OPEN-HERE less)))
       (or (and (>= i (load8 FLOOR 0)) (load8 (entry i) 0)) (load1 (+ l 72 (& i 127)) 0)) (go (+ i 1) less)
       (do (store1 (+ l 72 (& i 127)) 0 1) (go (+ i 1) 1))))
+  ;; A round that is walked again anyway tries them for nothing.
+  (if (and (load8 t 40) (<= (- (rows) (load8 l 16)) (if (load8 l 48) (* 8 (round-limit)) (round-limit)))) (do (guesses l slot-nearer) (if (& (load8 l 48) BOUNDS-ANEW) (doubt (load8 l 208)))))
   ;; Only a round that held says which reads go on into the next.
   (if (not (load8 l 48)) (reads-carried l))
   ;; A failed guess restarts the walk. Its new destinations have no registers yet.

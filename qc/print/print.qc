@@ -1591,8 +1591,12 @@
 ;; Behind a loop that only fills, the values stand where it leaves them, its START; what follows wants them as in S, maybe one in memory too.
 (room FILL-STATES 16)
 (def (behind-fill) (do (back-to (load8 FILL-STATES 0)) (agree (load8 FILL-STATES 8) 0 0)))
-(closed (print-repeated open end v)
-  (let (calls (& (opener open) CALLS) f (load8 PRINTED 0) l (loop-at (load4 LOOP-COUNT 0)) old (load8 FIXED-COUNT 0)
+;; A loop that only fills goes on behind it, so what the function returns there stands there too.
+(def (returned-behind open end v)
+  (if (or (= v NONE) (& (opener open) (| CALLS MAY-CALL))) v
+    (do (note-simple-loop open end) (if (load2 ADDRESS 0) (do (print-return v) NONE) v))))
+(closed (print-repeated open end was)
+  (let (v (returned-behind open end was) calls (& (opener open) CALLS) f (load8 PRINTED 0) l (loop-at (load4 LOOP-COUNT 0)) old (load8 FIXED-COUNT 0)
         words (if calls 0 (needed-in INT open end)) floats (if calls 0 (needed-in NUM open end)))
     (if (not (load8 LOOP-INPUTS 0)) (store8 LOOP-INPUTS 0 (read-later f 0 LOOP-ENTRIES)))
     (if (or calls (& (opener open) MAY-CALL)) (store2 ADDRESS 0 0) (note-simple-loop open end))

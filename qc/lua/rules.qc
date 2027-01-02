@@ -555,7 +555,7 @@
           or-same (<= (int-of a) (int-of b)) (< (int-of a) (int-of b)))
       (and (str? a) (str? b)) (less-text a b or-same)
       (and JS (or (= a 0) (= b 0))) 0
-      JS (less-asked a b or-same)
+      JS (if (js-no-objects? a b) (less-mixed a b or-same) (less-asked a b or-same))
       (let (m (either-method a b name))
         (if (!= m 0) (lua-truth (meta-call-2 m a b))
           (int (less-fails a b)))))))
