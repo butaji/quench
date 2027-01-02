@@ -6,3 +6,4 @@
 (def FETCH-SHIFT 5)        ; and read in pieces of 1 << this many
 (def WALKED-PER-ROUND 4)  ; mix visits paid for by each observed loop round
 (def SLOW-DIVISION 1)      ; a division of 64 bits takes longer than two products and the sums between them
+(def SCAN-WIDE 0)

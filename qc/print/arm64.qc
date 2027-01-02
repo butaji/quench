@@ -1045,6 +1045,71 @@
     (if (not once) (do (jump 11 done) (ins 0xeb000000 31 limitp idxp))) ; cmp limit, idx; b.lt done
     (emit-fixed old)
     1))
+(def (print-scanned p end delim ret old)
+  (let (pp (register-of p) pe (register-of end) pd (register-of delim))
+    (if (and (plain-register pp) (plain-register pe) (plain-register pd)
+             (!= pp pe) (!= pp pd) (!= pe pd)
+             (= (owner (+ FLOATS 2)) -1) (= (owner (+ FLOATS 3)) -1) (= (owner (+ FLOATS 4)) -1))
+      (print-arm-scan pp pe pd ret old) 0)))
+(closed (print-arm-scan pp endp delimp ret old)
+  (let (done (label) found (label) hit32 (label) not-byte (label) tail1 (label) tail16 (label) loop32 (label))
+    (if ret
+      (do (store8 MAY-RETURN 0 1) (return-instruction) (if (load8 FRAMED 0) (restore-values)) (copy-place RESULT pp))
+      (behind-fill))
+    (label-here done)
+    (arm (| 0x8b500800 (<< pp 5) pp))                 ; add pp, pp, x16, lsr #2
+    (arm 0xdac01210)                                  ; clz x16, x16
+    (arm 0xdac00210)                                  ; rbit x16, x16
+    (label-here found)
+    (arm 0x9e660070)                                  ; fmov x16, d3
+    (arm 0x0f0c8463)                                  ; shrn.8b v3, v3, #4
+    (ins 0x91004000 pp pp 0)                          ; add pp, pp, #16
+    (arm-target (| 0xb5000000 16) TO-LABEL found)     ; cbnz x16, found
+    (arm 0x9e660050)                                  ; fmov x16, d2
+    (arm 0x0f0c8442)                                  ; shrn.8b v2, v2, #4
+    (ins 0xd1008000 pp pp 0)                          ; sub pp, pp, #32
+    (label-here hit32)
+    (jump ALWAYS done)
+    (copy-place pp endp)
+    (label-here not-byte)
+    (jump ALWAYS tail1)
+    (ins 0x91000400 pp pp 0)                          ; add pp, pp, #1
+    (jump 0 done)                                     ; b.eq done
+    (ins 0x6b000000 31 16 delimp)                     ; cmp w16, w<delimp>
+    (arm (| 0x39400010 (<< pp 5)))                    ; ldrb w16, [pp]
+    (jump 10 done)                                    ; b.ge done
+    (ins 0xeb000000 31 pp endp)                       ; cmp pp, endp
+    (label-here tail1)
+    (ins 0x91004000 pp pp 0)                          ; add pp, pp, #16
+    (arm-target (| 0xb5000000 16) TO-LABEL found)     ; cbnz x16, found
+    (arm 0x9e660050)                                  ; fmov x16, d2
+    (arm 0x0f0c8442)                                  ; shrn.8b v2, v2, #4
+    (arm 0x6e248c02)                                  ; cmeq.16b v2, v0, v4
+    (arm (| 0x3dc00000 (<< pp 5)))                    ; ldr q0, [pp]
+    (jump 11 tail1)                                   ; b.lt tail1
+    (arm 0xf100421f)                                  ; cmp x16, #16
+    (ins 0xcb000000 16 endp pp)                       ; sub x16, endp, pp
+    (label-here tail16)
+    (jump 13 loop32)                                  ; b.le loop32
+    (ins 0xeb000000 31 pp 17)                         ; cmp pp, x17
+    (arm-target (| 0xb5000000 16) TO-LABEL hit32)     ; cbnz x16, hit32
+    (arm 0x9e660010)                                  ; fmov x16, d0
+    (arm 0x0f0c8400)                                  ; shrn.8b v0, v0, #4
+    (arm 0x4ea31c40)                                  ; orr.16b v0, v2, v3
+    (arm 0x6e248c23)                                  ; cmeq.16b v3, v1, v4
+    (arm 0x6e248c02)                                  ; cmeq.16b v2, v0, v4
+    (arm (| 0xacc10400 (<< pp 5)))                    ; ldp q0, q1, [pp], #32
+    (label-here loop32)
+    (ins 0xd1008000 17 endp 0)                        ; sub x17, endp, #32
+    (jump 11 tail16)                                  ; b.lt tail16
+    (arm 0xf100821f)                                  ; cmp x16, #32
+    (arm (| 0x4e010c04 (<< delimp 5)))                ; dup.16b v4, w<delimp>
+    (jump 8 not-byte)                                 ; b.hi not-byte
+    (ins 0xf103fc00 31 delimp 0)                      ; cmp x<delimp>, #255
+    (jump 13 done)                                    ; b.le done
+    (ins 0xeb000000 16 endp pp)                       ; subs x16, endp, pp
+    (emit-fixed old)
+    1))
 ;; NEON 4x64-bit lanes (paired 128-bit vectors: d and d+16). 0..1 are scratch (v0..v1, v16..v17);
 ;; 2..13 are allocatable (v2..v13, v18..v29); 14 is private temporary (v14, v30); 15 and 31 hold broadcasts.
 (def WIDE-FREE 0x3ffc)

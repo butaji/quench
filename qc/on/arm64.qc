@@ -6,3 +6,4 @@
 (def FETCH-SHIFT 5)
 (def WALKED-PER-ROUND 4)  ; mix visits paid for by each observed loop round
 (def SLOW-DIVISION 0)
+(def SCAN-WIDE 1)
