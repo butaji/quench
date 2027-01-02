@@ -99,3 +99,6 @@ none,true,true,false,object thrown
 some,false,false,false,object 0
 none,true,true,false,object thrown
 ty1.5 fn0 fn0 fn0 ty1.5e-320 ty-1.5 tyInfinity
+1,2,3 [object Object] a, ,1
+1 1 1 [object Object]
+A1 A1 5,6

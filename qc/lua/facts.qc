@@ -1329,12 +1329,13 @@
                         (asks-behind R-TYPE-ERROR-PROTO) (asks-behind R-ERROR-PROTO)
                         (join! (fact-place OPEN THROWN) 0 LAST-OBJECT K-TABLE)
                         (join! (fact-place UNSEEN (int (name-of "message"))) 1 LAST-OBJECT K-STR))))
+              (do (one-away f 0) 0) 0
               (= n js-show-object) 0
               (= n js-show-regexp) 0
               (= n js-show-array)
                 (let (q (fact-place m ASKS-ITEMS))
                   (if (not (some? q))
-                    (do (join! q 0 0 NIL) (shown-by m) (length-asked m 0) (if (load8 PROVING 0) (each-member m text-member 0)))))
+                    (do (join! q 0 0 NIL) (told-apart m) (at-large m) (length-asked m 0) (if (load8 PROVING 0) (each-member m text-member 0)))))
               (= n js-show-error) (do (shown-by m) (lookup-seen m (int (name-of "name"))) (lookup-seen m (int (name-of "message"))))
               (do (one-away f 0) (one-away m 0))))
       (or (= f 0) (= f ANYTHING) (= (& f 255) K-FN) (= (& f 255) K-LISTED))
