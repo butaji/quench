@@ -48,20 +48,20 @@
 (def (js-pow (f val) (self val) (a val) (b val)) val (lua-pow (js-number a) (js-number b)))
 
 ;; TEXTS
-(def (js-some (s val) from n) val (known-as K-STR (str-part s from (max 0 n))))
-(apart (js-char-at (f val) (self val) (x val)) val (let (s (js-text self 0) i (js-integer x)) (js-some s i (u< i (str-len s)))))
-(def (js-code-at (f val) (self val) (x val)) val (let (s (js-text self 0) i (js-integer x)) (if (u< i (str-len s)) (int-val (str-byte s i)) (num-val (num F-NAN)))))
+(def (js-some (s val) from n) val (known-as K-STR (units-part s from (max 0 n))))
+(apart (js-char-at (f val) (self val) (x val)) val (let (s (js-text self 0) i (js-integer x)) (js-some s i (u< i (units s)))))
+(def (js-code-at (f val) (self val) (x val)) val (let (s (js-text self 0) i (js-integer x)) (if (u< i (units s)) (int-val (unit-at s i)) (num-val (num F-NAN)))))
 (apart (js-from-codes (f val) (l val)) val
-  (rec go (i 1 s (text-buffer)) (if (= i (list-count l)) (text-done s) (go (+ i 1) (append-byte s (& (js-integer (list-at l i)) 255))))))
+  (rec go (i 1 s (text-buffer)) (if (= i (list-count l)) (text-done s) (go (+ i 1) (append-all s (unit-text (& (js-integer (list-at l i)) 0xffff)))))))
 (apart (js-substring (f val) (self val) (x val) (y val)) val
-  (let (s (js-text self 0) n (str-len s) a (max 0 (min n (js-integer x))) b (if y (max 0 (min n (js-integer y))) n))
+  (let (s (js-text self 0) n (units s) a (max 0 (min n (js-integer x))) b (if y (max 0 (min n (js-integer y))) n))
     (js-some s (min a b) (- (max a b) (min a b)))))
 (apart (js-substr (f val) (self val) (x val) (y val)) val
-  (let (s (js-text self 0) n (str-len s) a (js-pos x n 0) k (if y (js-integer y) n)) (js-some s a (min k (- n a)))))
-(def (js-slice-text (f val) (self val) (x val) (y val)) val (let (s (js-text self 0) n (str-len s) a (js-pos x n 0)) (js-some s a (- (js-pos y n n) a))))
+  (let (s (js-text self 0) n (units s) a (js-pos x n 0) k (if y (js-integer y) n)) (js-some s a (min k (- n a)))))
+(def (js-slice-text (f val) (self val) (x val) (y val)) val (let (s (js-text self 0) n (units s) a (js-pos x n 0)) (js-some s a (- (js-pos y n n) a))))
 (apart (js-concat-text (f val) (l val)) val
   (rec go (i 0 s (text-buffer)) (if (= i (list-count l)) (text-done s) (go (+ i 1) (append-all s (js-text (list-at l i) 0))))))
-(def (js-find-text (f val) (self val) (p val) (at val)) val (let (s (js-text self 0)) (int-word (text-in s (js-text p 0) (js-pos at (str-len s) 0)))))
+(def (js-find-text (f val) (self val) (p val) (at val)) val (let (s (js-text self 0)) (int-word (text-in s (js-text p 0) (js-pos at (units s) 0)))))
 (closed (js-search-this (self val) (name val)) val
   (if (js-nullish? self)
     (thrown (js-error-object (loadv ROOTS R-TYPE-ERROR-PROTO)
@@ -72,68 +72,50 @@
     (thrown (js-error-object (loadv ROOTS R-TYPE-ERROR-PROTO)
       (str-join (str-join (str-text "first argument to String.prototype.") name) (str-text " must not be a regular expression"))))
     (js-text needle 0)))
-(closed (js-ascii-text? (s val))
-  (rec go (i 0)
-    (if (>= i (str-len s)) 1
-      (if (< (str-byte s i) 128) (go (+ i 1)) 0))))
-;; Use the common byte search. For non-ASCII operands each position is two
-;; bytes, including the position between the halves of a surrogate pair.
-(def (js-unit (out val) unit) val (append-byte (append-byte out unit) (>> unit 8)))
-(closed (js-units (s val)) val
-  (rec go (i 0 out (text-buffer))
-    (if (>= i (str-len s)) out
-      (let (w (utf8-at s i 1) cp (if (< w 0) (str-byte s i) (>> w 3)))
-        (go (+ i (if (< w 0) 1 (& w 7)))
-          (if (<= cp 0xffff) (js-unit out cp)
-            (js-unit (js-unit out (+ 0xd800 (>> (- cp 0x10000) 10))) (+ 0xdc00 (& cp 1023)))))))))
 (def (js-string-pos (at val) n)
   (let (x (js-float at)) (if (f< 0.0 x) (if (f< x (float n)) (trunc x) n) 0)))
 ;; An end position counts up to the match, a start position counts to it.
 (closed (js-search-text (self val) (needle val) (at val) (name val) mode) val
   (let (s (js-search-this self name) p (js-search-needle needle name)
-        wide (not (and (js-ascii-text? s) (js-ascii-text? p)))
-        s (if wide (js-units s) s) p (if wide (js-units p) p)
-        n (str-len s) m (str-len p)
-        pos (if (and (< mode 0) (= at 0)) n (<< (js-string-pos at (>> n wide)) wide))
+        n (units s) m (units p)
+        pos (if (and (< mode 0) (= at 0)) n (js-string-pos at n))
         start (if (< mode 0) (- pos m) pos))
     (lua-bool (and (>= start 0) (<= (+ start m) n)
-      (rec go (i start)
-        (let (hit (text-in s p i))
-          (if mode (= hit start) (< hit 0) 0 (& hit wide) (go (+ hit 1)) 1)))))))
+      (let (hit (text-in s p start)) (if mode (= hit start) (>= hit 0)))))))
 (apart (js-includes (f val) (self val) (p val) (at val)) val (js-search-text self p at (str-text "includes") 0))
 (apart (js-starts-with (f val) (self val) (p val) (at val)) val (js-search-text self p at (str-text "startsWith") 1))
 (apart (js-ends-with (f val) (self val) (p val) (at val)) val (js-search-text self p at (str-text "endsWith") -1))
 (apart (js-find-last (f val) (self val) (x val)) val
   (let (s (js-text self 0) p (js-text x 0)) (int-word (rec go (at -1) (let (i (text-in s p (+ at 1))) (if (< i 0) at (go i)))))))
-(apart (js-upper (f val) (self val)) val (cased (js-text self 0) 'a'))
-(apart (js-lower (f val) (self val)) val (cased (js-text self 0) 'A'))
+(apart (js-upper (f val) (self val)) val (js-cased (js-text self 0) 'a'))
+(apart (js-lower (f val) (self val)) val (js-cased (js-text self 0) 'A'))
 (closed (js-split (f val) (l val)) val
-  (let (s (need-text 1 "split" (lua-first l)) n (str-len s) x (lua-pick l 1)
+  (let (s (need-text 1 "split" (lua-first l)) n (units s) x (lua-pick l 1)
         limit (if (< (list-count l) 3) 0xffffffff (& (js-integer (lua-pick l 2)) 0xffffffff))
         a (js-instance (loadv f 24) (val 0)))
     (if (js-is-re x) (js-split-re a s x limit)
-      (let (sep (if x (js-text x 0) (val 0)) m (if sep (str-len sep) -1))
+      (let (sep (if x (js-text x 0) (val 0)) m (if sep (units sep) -1))
         (let (count (rec go (start 0 i 0)
                 (if (or (>= i limit) (> start n) (and (= m 0) (= start n))) i
                   (let (end (if (< m 0) -1 (= m 0) (+ start 1) (text-in s sep start)))
-                    (raw-set a (int-word i) (str-part s start (- (if (< end 0) n end) start)))
+                    (raw-set a (int-word i) (units-part s start (- (if (< end 0) n end) start)))
                     (if (< end 0) (+ i 1) (go (+ end m) (+ i 1)))))))
           (js-length-set a (int-word count) 0) a)))))
 
 ;; NUMBERS
 (def (js-digit c) (if (u< (- c '0') 10) (- c '0') (u< (- (| c 32) 'a') 26) (+ (- (| c 32) 'a') 10) 99))
 (apart (js-parse-int (f val) (self val) (x val) (by val)) val
-  (let (s (js-text x 0) n (str-len s) from (rec go (i 0) (if (and (< i n) (white (str-byte s i))) (go (+ i 1)) i))
-        c (if (< from n) (str-byte s from) 0) from (+ from (or (= c '-') (= c '+'))) base (js-integer by)
-        hex (and (or (= base 0) (= base 16)) (< (+ from 1) n) (= (str-byte s from) '0') (= (| (str-byte s (+ from 1)) 32) 'x'))
+  (let (s (js-text x 0) n (units s) from (rec go (i 0) (if (and (< i n) (js-white (unit-at s i))) (go (+ i 1)) i))
+        c (if (< from n) (unit-at s from) 0) from (+ from (or (= c '-') (= c '+'))) base (js-integer by)
+        hex (and (or (= base 0) (= base 16)) (< (+ from 1) n) (= (unit-at s from) '0') (= (| (unit-at s (+ from 1)) 32) 'x'))
         base (if hex 16 (= base 0) 10 base) from (+ from (* 2 hex))
-        to (rec go (i from) (if (and (< i n) (< (js-digit (str-byte s i)) base)) (go (+ i 1)) i)))
+        to (rec go (i from) (if (and (< i n) (< (js-digit (unit-at s i)) base)) (go (+ i 1)) i)))
     (if (= to from) (num-val (num F-NAN))
-      (let (v (rec go (i from v 0.0) (if (= i to) v (go (+ i 1) (f+ (f* v (float base)) (float (js-digit (str-byte s i)))))))) (short-form (if (= c '-') (fneg v) v))))))
+      (let (v (rec go (i from v 0.0) (if (= i to) v (go (+ i 1) (f+ (f* v (float base)) (float (js-digit (unit-at s i)))))))) (short-form (if (= c '-') (fneg v) v))))))
 (apart (js-parse-float (f val) (self val) (x val)) val
-  (let (s (js-text x 0) n (str-len s) from (rec go (i 0) (if (and (< i n) (white (str-byte s i))) (go (+ i 1)) i)))
-    (rec go (to (rec far (i from) (if (and (< i n) (let (c (| (str-byte s i) 32)) (or (u< (- (str-byte s i) '+') 15) (= c 'e')))) (far (+ i 1)) i)))
-      (if (<= to from) (num-val (num F-NAN)) (let (v (as-number (str-part s from (- to from)))) (if v v (go (- to 1))))))))
+  (let (s (js-text x 0) n (units s) from (rec go (i 0) (if (and (< i n) (js-white (unit-at s i))) (go (+ i 1)) i)))
+    (rec go (to (rec far (i from) (if (and (< i n) (let (c (| (unit-at s i) 32)) (or (u< (- (unit-at s i) '+') 15) (= c 'e')))) (far (+ i 1)) i)))
+      (if (<= to from) (num-val (num F-NAN)) (let (v (as-number (units-part s from (- to from)))) (if v v (go (- to 1))))))))
 (apart (js-is-nan (f val) (self val) (x val)) val (let (n (as-float x)) (lua-bool (not (f= n n)))))
 (apart (js-is-finite (f val) (self val) (x val)) val (lua-bool (not (odd-num (as-float x)))))
 (apart (js-number-of (f val) (self val) (x val)) val (let (x (js-plain x)) (if (big? x) (big-float-of x) (js-number-plain x))))
@@ -153,7 +135,7 @@
 
 ;; OBJECTS
 (apart (js-has-own (f val) (self val) (k val)) val
-  (let (o (if (table? self) self (function-object? self) (js-home self) (val 0))) (lua-bool (and (!= o 0) (js-has? o (if (number? k) k (named (js-text k 0))))))))
+  (let (o (if (table? self) self (function-object? self) (js-home self) (val 0))) (lua-bool (if (str? self) (let (k (js-key k)) (or (= k (js-length)) (and (int? k) (u< (int-of k) (units self))))) (!= o 0) (js-has? o (if (number? k) k (named (js-text k 0))))))))
 ;; `[object What]`: what its tag says, or what it is. An object of a class of the library is told by the class, and one that is alone by itself.
 (def (library-kinds) "Map Set WeakMap WeakSet WeakRef Date ArrayBuffer DataView Int8Array Uint8Array Uint8ClampedArray Int16Array Uint16Array Int32Array Uint32Array Float32Array Float64Array BigInt64Array BigUint64Array Math JSON ")
 (rare (js-library-kind (x val)) val

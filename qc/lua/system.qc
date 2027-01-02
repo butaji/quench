@@ -4,7 +4,7 @@
 (use "lua/debug.qc")
 (use "lua/dump.qc")
 (rare (set-named (t val) name (v val)) (do (raw-set t (named (str-text name)) v) 0))
-(rare (path-of (s val)) val (if (& (str-len s) 7) s (str-join s (letter 0))))
+(rare (path-of (s val)) val (let (s (bytes-written s 1)) (if (& (str-len s) 7) s (str-join s (letter 0)))))
 (def (error-text n) val
   (str-text (case n 1 "Operation not permitted" 2 "No such file or directory" 9 "Bad file descriptor" 13 "Permission denied" 17 "File exists" 20 "Not a directory" 21 "Is a directory" 39 "Directory not empty"
     "Input/output error")))
@@ -229,7 +229,8 @@
 
 ;; UTF-8
 (closed (append-utf8 (out val) c) val
-  (let (b (fresh 8) n (utf8 b c)) (append-all out (str-of b n))))
+  (if JS (let (out (append-all out (unit-text (unit-of c 0)))) (if (two-units? c) (append-all out (unit-text (unit-of c 1))) out))
+    (let (b (fresh 8) n (utf8 b c)) (append-all out (str-of b n)))))
 (def (utf8-at (s val) i lax) (utf8-code (+ (int s) BYTES i) (- (str-len s) i) lax))
 (apart (lib-utf8-char (f val) (l val)) val
   (rec go (i 0 out (text-buffer)) (if (= i (list-count l)) (text-done out) (let (c (need-int (+ i 1) "char" (list-at l i))) (if (u< c 0x80000000) (go (+ i 1) (append-utf8 out c)) (wrong-argument (+ i 1) "char" (str-text "value out of range")))))))

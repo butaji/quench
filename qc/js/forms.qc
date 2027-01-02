@@ -106,7 +106,7 @@
                 (= c 92) (let (more (do (skip 1) (if (and (digit? (peek 0)) (or (!= (peek 0) '0') (digit? (peek 1)))) (no-escape)) (decode-one (+ room n)))) (go (+ n more)))
                 (eol? c) (do (newline) (store1 (+ room n) 0 10) (go (+ n 1)))
                 (do (store1 (+ room n) 0 c) (skip 1) (go (+ n 1))))))
-        v (named (str-of room n)))
+        v (named (utf8-text room n)))
     (next) v))
 (def (text-begins) (let (v (text-piece) l (constant (reg) v)) (do (seen X-VALUE l 0) l)))
 (def (when-shut) (if (not (comes? '}')) (unexpected)))
@@ -119,7 +119,7 @@
     (helped js-add-item l (constant (reg) v) l)
     (helped js-add-item l (constant (reg) (written-in from (- (load8 TEXT-ON 8) from))) l)
     (s F-FREE mark)))
-(def (written-in from n) val (named (str-of from n)))
+(def (written-in from n) val (named (utf8-text from n)))
 (def (tagged-goes-on w) (piece-added (load8 w 0)))
 (def (tagged-over w from) (do (helped js-pieces-over (load8 w 0) -1 (load8 w 0)) (record-over w)))
 

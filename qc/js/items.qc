@@ -11,10 +11,10 @@
         (= f (loadv ROOTS R-ARRAY-ITEMS)) (rec go (a (js-empty) i 0) (if (< i (js-size x)) (do (js-push-any a (js-at x i)) (go a (+ i 1))) a))
         (lua-first (lua-call-1 f x))))))
 (closed (js-letters-of (s val)) val
-  (let (n (str-len s))
+  (let (n (units s))
     (rec go (a (js-empty) i 0)
       (if (>= i n) a
-        (let (c (str-byte s i) many (min (- n i) (if (< c 0xc0) 1 (< c 0xe0) 2 (< c 0xf0) 3 4))) (do (js-push-any a (str-part s i many)) (go a (+ i many))))))))
+        (let (many (+ 1 (two-units? (code-at s i)))) (do (js-push-any a (units-part s i many)) (go a (+ i many))))))))
 (closed (js-stepped (it val)) val
   (let (r (lua-first (lua-call-1 (lua-index it (name-of "next")) it)))
     (if (js-truth-of (lua-index r (name-of "done"))) (js-end-mark) (lua-index r (name-of "value")))))

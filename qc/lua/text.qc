@@ -197,10 +197,10 @@
                        (same (+ k 1)))))
             (if (= k n) i (go (+ i 1) k))))))))
 (def (text-in (s val) (p val) i)
-  (let (n (str-len p) end (+ (- (str-len s) n) 1))
+  (if (and JS (either-wide? s p)) (wide-find s p i) (let (n (str-len p) end (+ (- (str-len s) n) 1))
     (if (= n 0) (if (>= i end) -1 i)
       (= n 1) (let (hit (byte-at-or-end (+ (int s) BYTES) i end (str-byte p 0))) (if (= hit end) -1 hit))
-      (text-in-many s p i n end))))
+      (text-in-many s p i n end)))))
 (apart (found-pattern (s val) (p val) i find) val
   (let (n (str-len s) fixed (and (> (str-len p) 0) (= (str-byte p 0) '^')) m (match-on (fresh MATCH-SIZE) s p fixed))
     (rec go (i i)
