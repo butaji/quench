@@ -411,7 +411,7 @@
     (if (and JS (typed? list)) (typed-set list i v)
       (and (= i n) (!= v 0) (not (list-says? t WATCHED)))
         (list-push t v)
-      (and (or (u< i room) (and (!= v 0) (u< i (+ (if (beyond? list) room n) MOST-GAP)))) (not (and (own? (layout-of t)) (>= (place-of (layout-of t) k) 0))))
+      (and (or (u< i room) (and (!= v 0) (if (beyond? list) (and (u< i (+ room MOST-GAP)) (near-others? list i (- room 1))) (u< i (+ n MOST-GAP))))) (not (and (own? (layout-of t)) (>= (place-of (layout-of t) k) 0))))
         (let (list (if (>= i room) (let (l (block-grown K-ARRAY t list (+ 1 (capacity (+ i 1) FIRST-ROOM)))) (list-set t l) l) list))
           (proto-grows list)
           (if (and (not JS) (!= v 0) (not (keys-ahead? list)) (not (list-says? t WATCHED)) (= i (+ n 1)))
@@ -419,8 +419,10 @@
             (if (not (keys-ahead? list)) (goes-beyond t 1)))
           (at-set list (+ i 1) v) 0)
       (field-set t k v (field-slot t k)))))
-;; A key so far behind the last may make the list longer: room for that is less than a hash with one key takes.
+;; A key so far behind the last may make the list longer: room for that is less than a hash with one key takes. Where the last is isn't known once some are missing, so
+;; one of those right in front of it has to be there: the keys 1, 2, 4, 8 and so on would double the list each time.
 (def MOST-GAP 24)
+(def (near-others? (list val) i k) (and (>= k 0) (> k (- i MOST-GAP)) (or (!= (at list (+ k 1)) 0) (near-others? list i (- k 1)))))
 (rare (list-ends (list val) n)
   (rec go (n (do (store4 list 12 (| (load4 list 12) EMPTIED)) n)) (if (and (> n 0) (= (at list n) 0)) (go (- n 1)) (do (store4 list 8 n) 0))))
 ;; Split an embedded list from its table before growing it. The last object can grow in place,

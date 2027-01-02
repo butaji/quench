@@ -6,14 +6,14 @@
 (room PART-NOW 8)         ; the one that is walked, 0: a whole function
 (def MOST-AT-ONCE 4096)
 ;; How large the code of a function gets shows only when it is made. So a process of its own builds the program. Where a function takes more than there is for one, it
-;; notes that this one and all that are as long have to be cut, or cut finer, and ends; then the next one begins anew.
+;; notes that this one and all that are as long have to be cut, or only this one cut finer, and ends; then the next one begins anew.
 (room CUT 8)              ; a byte for each function: 0 as it is, otherwise 8192 >> 3 * CUT rows in a part. All processes share them
 (def FINEST 3)
 (def AGAIN 77)            ; such a process ends with this
 (def (cut-finer)
   (let (n (if (load8 PRINTED-SOURCE 0) (load8 PRINTED-SOURCE 0) (load8 WALKED 0)) n (if (a-part? n) (origin n) n) cut (+ (load1 (load8 CUT 0) n) 1) cut (if (> cut 1) cut 2))
     (if (and (>= n (load8 FIRST-LUA 0)) (<= cut FINEST))
-      (do (rec go (m (load8 FIRST-LUA 0)) (if (< m (load8 PARTS 0)) (do (if (and (>= (fn-count (fn m)) (fn-count (fn n))) (< (load1 (load8 CUT 0) m) cut)) (store1 (load8 CUT 0) m cut)) (go (+ m 1)))))
+      (do (rec go (m (load8 FIRST-LUA 0)) (if (< m (load8 PARTS 0)) (do (if (and (or (= m n) (and (= cut 2) (>= (fn-count (fn m)) (fn-count (fn n))))) (< (load1 (load8 CUT 0) m) cut)) (store1 (load8 CUT 0) m cut)) (go (+ m 1)))))
           (sys 231 AGAIN)))))
 (def (in-a-process)
   (store8 CUT 0 (sys 9 0 (+ NONE 9) 3 (- MAP-FIXED-ANON 0x11) -1 0))

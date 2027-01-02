@@ -86,8 +86,10 @@
 (apart (js-includes (f val) (self val) (p val) (at val)) val (js-search-text self p at (str-text "includes") 0))
 (apart (js-starts-with (f val) (self val) (p val) (at val)) val (js-search-text self p at (str-text "startsWith") 1))
 (apart (js-ends-with (f val) (self val) (p val) (at val)) val (js-search-text self p at (str-text "endsWith") -1))
-(apart (js-find-last (f val) (self val) (x val)) val
-  (let (s (js-text self 0) p (js-text x 0)) (int-word (rec go (at -1) (let (i (text-in s p (+ at 1))) (if (< i 0) at (go i)))))))
+(apart (js-find-last (f val) (self val) (x val) (at val)) val
+  (let (s (js-search-this self (str-text "lastIndexOf")) p (js-text x 0) n (units s) m (units p) from (js-number at)
+        from (if (and (float? from) (not (f= (num-of from) (num-of from)))) n (js-string-pos from n)))
+    (int-word (rec go (i (min from (- n m))) (if (or (< i 0) (rec same (k 0) (or (= k m) (and (= (unit-at s (+ i k)) (unit-at p k)) (same (+ k 1)))))) (max i -1) (go (- i 1)))))))
 (apart (js-upper (f val) (self val)) val (js-cased (js-text self 0) 'a'))
 (apart (js-lower (f val) (self val)) val (js-cased (js-text self 0) 'A'))
 (closed (js-split (f val) (l val)) val
