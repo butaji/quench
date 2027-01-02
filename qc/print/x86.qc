@@ -272,6 +272,7 @@
         (other-first a b i) (compare op b a i)
         (and (fixed b) (compare-upper a (constant-of b) 1 i)) 0
         (and (= op 37) (compare-halves a b i)) 0
+        (and (= op 36) (fixed b) (u< (constant-of b) 256) (>= (one-byte-here a i) 0)) (do (address-of (one-byte-here a i) i 0) (mem 0 0x80 7 1) (b (constant-of b)) (put-text) (address-ready))
         (and (fixed b) (word-4 (constant-of b)))
           (let (p (place-once a i)) (if (= (constant-of b) 0) (rr 0x85 p p) (ri 7 p (constant-of b))) (ready a p RAX))
         ;; A constant near the kept one: x + (kept - v) is asked for that. Where x comes from memory itself, a second read would wait behind it.
@@ -283,6 +284,8 @@
             (lea-sum-by RAX p KEEPS-CONSTANT 0 (- (constant-of (row-b r)) (kept-constant))) (ready x p RAX))
         (and (fixed b) (< (fixed-reg (constant-of b)) 0)) (let (p (place-once a i)) (with-word 0x3b p (constant-of b)) (ready a p RAX))
         (>= (read-here b i) 0) (let (p (find-place a RDX -1 0 0)) (address-of (read-here b i) i (bit-of a)) (mem 1 0x3b p 0) (put-text) (address-ready) (ready a p RDX))
+        ;; A constant on the left is read by the compare too.
+        (and (fixed a) (not (word-4 (constant-of a))) (< (fixed-reg (constant-of a)) 0)) (let (q (find-place b RDX -1 0 0)) (with-word 0x39 q (constant-of a)) (ready b q RDX))
         (let (p (place-once a i) q (find-place b RDX -1 0 (bit-of a))) (rr 0x3b p q) (ready a p RAX) (ready b q RDX)))
     (let (over (!= op 45) x (if over b a) y (if over a b) single (or (single-in a) (single-in b)) p (single-place x FLOATS single -1 0 i) q (float-place y (+ FLOATS 1) -1 0 (bit-of x) i))
       (with-float (- 1 single) 0x2e p 0 y q i) (single-ready x p FLOATS single i))))
@@ -293,6 +296,8 @@
       (and (fixed y) (or (not (& pp 1)) (and (= q (+ FLOATS 1)) (constant-of y))))
         (do (vex 1 pp 0 to v 0) (b op) (rip-rel to TO-WORD (if (& pp 1) (constant-of y) (single-bits (constant-of y))) 0) (put-text))
       (do (vrr 1 pp 0 op to v q) (ready y q (+ FLOATS 1))))))
+;; The same for a byte, which is only asked to be a certain one.
+(def (one-byte-here x i) (let (at (if (or (fixed x) (alive x)) -1 (loaded-at x i))) (if (and (>= at 0) (= (its-op at) 16)) at -1)))
 ;; The row that loads a word which only row i reads, or -1: the instruction reads it by itself.
 (def (read-here x i) (let (at (if (or (fixed x) (alive x) (= (its-kind x) NUM)) -1 (loaded-at x i))) (if (and (>= at 0) (> (its-op at) 18)) at -1)))
 (def (address-of at i locked) (choose-address (row-a (its-row at)) (row-b (its-row at)) i locked))
@@ -484,6 +489,7 @@
               (do (ri (number-form op) to k) (copy-place to p)))
             (ready a p RAX))
         (if (and (= op 30) (fixed b) (is-kept (^ k -1))) (do (vrr 2 0 1 0xf2 to KEEPS-CONSTANT p) (ready a p RAX))
+        (and (= op 24) (fixed b) (by-kept? k) (not (is-kept k))) (do (lea-sum-by to p KEEPS-CONSTANT 0 (- k (kept-constant))) (ready a p RAX))
         (and (u< (- op 24) 2) (fixed b) (is-half (if (= op 24) (- 0 k) k))) (do (rr 0x2b to KEEPS-HALF) (copy-place to p) (ready a p RAX))
         (and (fixed b) (!= p KEEPS-CONSTANT) (< (fixed-reg k) 0))
           (do (if (address-off? op b) (with-word (whole-code (^ op 1)) to (- 0 k)) (with-word (whole-code op) to k)) (copy-place to p) (ready a p RAX))

@@ -151,7 +151,7 @@
     (check-alone-merge)
     (rec go (n FIRST-OWN count 0)
       (if (= n end) (do (say-number count) (tell " proof cases\n") (if (< count 20) (wrong "missing proofs")) 0)
-          (= n m) (go (+ n 1) count)
+          (or (= n m) (not (fn-rows (fn n)))) (go (+ n 1) count)   ; numbers in the gap in front of files outside qc are free
         (let (f (fn n) limit (apply-one m n) out (fn (function)))
           (if (= limit -2) (do (mixed n) (go (+ n 1) count))
             (do (if (or (< limit 0) (not (fn-count f))) (wrong "missing proof body"))

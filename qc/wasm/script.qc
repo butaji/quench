@@ -116,7 +116,6 @@
           (word-for-wasm (list-at got 0) (type-value t k)))))))
 ;; EXCEPTIONS. One of WebAssembly is an object there that says its tag and has the values; for JavaScript a WebAssembly.Exception holds it. What JavaScript throws has the
 ;; first tag, and its value is what was thrown.
-(room JS-TAG 8)
 (def (exception-key) val (name-of "\sexception"))
 (def (exception-tag (e val)) (load8 e 8))
 (def (exception-type tag) (type-at (load8 (pointer tag) 0)))
@@ -153,8 +152,8 @@
       (if (= (int-of what) 2) (lua-bool same) (and same (int? v) (u< (int-of v) (type-takes (exception-type (int-of x))))) (exception-value e (int-of v)) (val 0)))))
 ;; MODULES. What F does without a word, or the text of what is wrong.
 (apart (wasm-reads (p val)) val (let (p (pointer (int p)) m (module-read (pointer (load8 p 0)) (load8 p 8))) (all-well (int-word m))))
-(def (module-tried p n ask) val
-  (let (a (fresh 16)) (do (store8 a 0 p) (store8 a 8 n) (store8 ASK-IMPORT 0 ask) (store8 ALL-WELL 0 0) (let (r (catch wasm-reads (val (int a)))) (if (well-ended) r (str-text (pointer (int r))))))))
+(def (module-tried p n ask open) val
+  (let (a (fresh 16)) (do (store8 a 0 p) (store8 a 8 n) (store8 ASK-IMPORT 0 ask) (store8 ASK-IMPORT 8 open) (store8 ALL-WELL 0 0) (let (r (catch wasm-reads (val (int a)))) (if (well-ended) r (str-text (pointer (int r))))))))
 ;; The bytes stay, for functions get their code from them later: what was made of them 0, they 8, how many 16, and if an instance took that 24.
 ;; A program that is kept has the modules that it names with the code of all their functions: each is for the first who comes with the same bytes.
 (room MODULES-KEPT VEC)
@@ -175,14 +174,26 @@
       (do (area-goes-on STAYS-NEXT STAYS-AT STAYS-BYTES) (area-goes-on NOTES-NEXT NOTES-AT NOTES-BYTES) (pages-mapped next (- top next))
           (store8 FOUND-ROOTS 0 0) (publish (code-base) (load8 CODE-SIZE 0)) (stack-guarded (code-of wasm-or-overflowed) STACK-SIZE)))))
 (def (area-goes-on next at bytes) (let (from (pages (load8 next 0))) (pages-mapped from (- (+ at bytes) from))))
-(apart (js-wasm-module (f val) (self val) (x val)) val
+(room FOUND-VALUE 24)
+;; Nobody has given anything yet, but what this name has is known: the functions on texts, whose names are the values.
+(closed (text-found module name)
+  (let (l (wasm-root W-VALUES))
+    (if (or (= l 0) (not (same-text? module "wasm:js-string"))) 0
+      (rec go (i 0)
+        (let (s (js-at l i))
+          (if (not (str? s)) 0 (and (= (str-len s) (load8 (pointer name) 0)) (same-bytes? (+ (int s) BYTES) (+ name 8) (str-len s))) (do (store8 FOUND-VALUE 8 IMPORT-FN) (store8 FOUND-VALUE 16 (- -1 i)) (int FOUND-VALUE)) (go (+ i 1))))))))
+;; If a module with the imports L can be the one that runs: the memories that stand in for its own wait for who comes, and its code is worth to be made ahead.
+(def (ready-to-run? l)
+  (and (rec go (i 0) (or (= i (vec-size l)) (let (e (pointer (vec-get l i))) (and (not (case (load8 e 8) IMPORT-TABLE 1 IMPORT-GLOBAL (load4 (pointer (load8 e 16)) 20) 0)) (go (+ i 1))))))
+       (rec go (i 0) (if (< i (vec-size l)) (let (e (pointer (vec-get l i))) (do (if (= (load8 e 8) IMPORT-MEMORY) (vec-add STAND-INS (load8 e 16))) (go (+ i 1)))) 1))))
+(apart (js-wasm-module (f val) (self val) (x val) (codes val)) val
   (let (l (view-of x))
     (if (= l 0) (wasm-mistake "Argument 0 must be a buffer source")
       (let (n (load8 l V-SPAN) from (view-place l 0 0) kept (module-kept from n))
         (if kept (int-word kept)
           (let (h (notes 32) p (notes (+ n 8)))
             (bytes-moved p from n) (store8 h 8 p) (store8 h 16 n)
-            (let (m (module-tried p n 0)) (if (str? m) m (do (store8 h 0 (int-of m)) (if (load8 KEPT-IN 0) (module-ahead (int h))) (int-word (int h)))))))))))
+            (let (m (do (store8 (pointer (load8 WASM-ROOTS 0)) W-VALUES codes) (module-tried p n text-found 1))) (if (str? m) m (do (store8 h 0 (int-of m)) (if (ready-to-run? (pointer (+ (int-of m) M-IMPORTS))) (if (load8 KEPT-IN 0) (module-ahead (int h)))) (int-word (int h)))))))))))
 (def (module-of (h val)) (pointer (load8 (pointer (int-of h)) 0)))
 ;; What module M imports (WHAT 0) or exports (1 of an instance, 2 of the module H): for each its module, its name, its kind and its item, one behind the other. Of an import the item is its type.
 (apart (js-wasm-says (f val) (self val) (h val) (what val)) val
@@ -206,28 +217,43 @@
             (store8 AT-BYTE 0 end) (go))
           a)))))
 ;; The import that is asked for is the next of the values: a function has no item, if it isn't one of WebAssembly, and all others are numbers; of our text functions -1 - which (wasm/texts.qc).
-(room NEXT-VALUE 8) (room FOUND-VALUE 24)
+(room NEXT-VALUE 8)
 (closed (value-found module name)
   (let (i (load8 NEXT-VALUE 0) v (js-at (wasm-root W-VALUES) (* 2 i)))
     (store8 NEXT-VALUE 0 (+ i 1)) (store8 FOUND-VALUE 8 (int-of (js-at (wasm-root W-VALUES) (+ (* 2 i) 1))))
     (store8 FOUND-VALUE 16 (if (int? v) (int-of v) (= (number-of v) js-into-wasm) (int-of (loadv v 24)) 0)) (int FOUND-VALUE)))
 (apart (acts-run (m val)) val (let (m (int-of m)) (do (acts-done (acts-of m) (acts-count m)) (all-well (val 0)))))
-;; An instance of module H with VALUES, for each import its value and its kind. The one that was made to check the bytes is the first if it imports functions only; who wants
-;; another reads the bytes again.
-(apart (js-wasm-links (f val) (self val) (h val) (values val) (others val)) val
+;; An instance of module H with VALUES, for each import its value and its kind. The one that was made to check the bytes is the first, if what stood in for the values can become
+;; them: a word that never changes is copied, a memory lies there already, and a number is in the code. Who wants another reads the bytes again.
+(def (stand-ins-fit? m (values val))
+  (let (l (+ m M-IMPORTS) out (+ m M-EXPORTS))
+    (and (rec go (i 0)
+           (or (= i (vec-size l))
+             (let (e (pointer (vec-get l i)) v (js-at values (* 2 i)) p (if (int? v) (int-of v) 0) item (load8 e 16))
+               (and (case (load8 e 8)
+                      IMPORT-FN (if (int? v) (= item p) (> item 0))
+                      IMPORT-GLOBAL (let (g (pointer p) s (pointer item) t (load4 s 16))
+                        (and (not (| (load4 g 20) (load4 s 20))) (below? (load4 g 16) t) (or (moves? t) (and (= (load8 g 0) (load8 s 0)) (or (!= t V128) (= (load8 g 8) (load8 s 8)))))))
+                      IMPORT-MEMORY (and (= item p) (not (u< (page-count p) (load8 e 32))) (or (= (load8 e 40) -1) (not (u< (load8 e 40) (memory-most p)))))
+                      IMPORT-TAG (= item p) 0)
+                    (go (+ i 1))))))
+         ;; Who exports what it got gives that very one.
+         (rec go (i 0) (or (= i (vec-size out)) (let (e (pointer (vec-get out i))) (and (not (and (= (load8 e 8) IMPORT-GLOBAL) (imported? l (load8 e 16)))) (go (+ i 1)))))))))
+(def (imported? l item) (rec go (i 0) (and (< i (vec-size l)) (or (= (load8 (pointer (vec-get l i)) 16) item) (go (+ i 1))))))
+(apart (js-wasm-links (f val) (self val) (h val) (values val)) val
   (let (h (pointer (int-of h)) m (load8 h 0))
     (store8 (pointer (load8 WASM-ROOTS 0)) W-VALUES values) (store8 NEXT-VALUE 0 0)
-    (let (again (or (load8 h 24) (lua-truth others)) r (if again (module-tried (load8 h 8) (load8 h 16) value-found) (int-word m)))
+    (let (again (or (load8 h 24) (not (stand-ins-fit? (pointer m) values))) r (if again (module-tried (load8 h 8) (load8 h 16) value-found 0) (int-word m)))
       (if (str? r) (wasm-fails (wasm-root W-LINK) r)
         (let (l (pointer (+ (int-of r) M-IMPORTS)))
           (if (not again) (store8 h 24 1))
-          (rec go (i 0) (if (< i (vec-size l)) (let (e (pointer (vec-get l i))) (do (if (and (= (load8 e 8) IMPORT-FN) (load8 e 16)) (store8 (pointer (load8 e 16)) 0 (js-at values (* 2 i)))) (go (+ i 1))))))
+          (rec go (i 0) (if (< i (vec-size l)) (let (e (pointer (vec-get l i))) (do (case (load8 e 8) IMPORT-FN (if (> (load8 e 16) 0) (store8 (pointer (load8 e 16)) 0 (js-at values (* 2 i)))) IMPORT-GLOBAL (if (not again) (store8 (pointer (load8 e 16)) 0 (load8 (pointer (int-of (js-at values (* 2 i)))) 0))) 0) (go (+ i 1))))))
           (ran-in-wasm acts-run r) r)))))
 ;; MEMORIES. The ArrayBuffer of one has its bytes for its own, and a table that knows who else sees them but keeps nobody alive: when the memory grows, all those see nothing
 ;; any more. The memory holds it in a word in front of itself.
 (def (buffer-of m) (- (pointer m) 32))
 (apart (js-wasm-memory (f val) (self val) (least val) (most val) (shared val)) val
-  (let (most (if (= most 0) -1 (js-integer most)) m (memory-new (js-integer least) most (if (lua-truth shared) 2 0))) (int-word m)))
+  (let (most (if (= most 0) -1 (js-integer most)) m (memory-given (js-integer least) most (if (lua-truth shared) 2 0))) (int-word m)))
 (apart (js-wasm-buffer (f val) (self val) (m val) (b val)) val
   (let (m (int-of m) at (buffer-of m))
     (if (!= b 0)

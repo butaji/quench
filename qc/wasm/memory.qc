@@ -11,9 +11,10 @@
 (def (memory-kind m) (load8 (pointer m) -24))
 (def (memory-wide? m) (& (memory-kind m) 1))
 ;; Where the memories of this process lie: one behind the other, each with the room that it may ever have.
-(def MEMORIES-AT (<< 1 44)) (def WIDE-AT (* 5 MEMORIES-AT))      ; those of 64 bits, which are as long as they say
-(def (near-memories? p) (or (u< (- p FIRST-MEMORY) (+ REACH PAGE-64K)) (u< (- p MEMORIES-AT) (<< 1 46))))
-(room MEMORIES-END 16)
+(def MEMORIES-AT (+ (<< 1 44) (<< 1 34))) (def WIDE-AT (* 5 (<< 1 44)))      ; those of 64 bits, which are as long as they say
+(def (near-memories? p) (or (u< (- p FIRST-MEMORY) (+ REACH PAGE-64K)) (u< (- p MEMORIES-AT) (- WIDE-AT MEMORIES-AT))))
+;; The first that can have bytes lies low, where its addresses fit in the code: not the one that only stands for a memory to be imported.
+(room MEMORIES-END 24)
 (def MOST-PAGES 65536)
 (def REACH (+ (<< 1 33) PAGE-64K))       ; an address of 32 bits, an offset and the bytes there: all that isn't memory as far as that stays empty
 (def (at-most n most) (if (u< n most) n most))
@@ -21,8 +22,14 @@
 (def (pages-mapped at bytes) (sys 9 at bytes 3 0x4032 -1 0))
 (room MEMORIES VEC)
 (closed (memory-new pages most kind)
-  (let (wide (& kind 1) end (nth MEMORIES-END wide) from (if wide (max WIDE-AT (load8 end 0)) (load8 end 0) (max MEMORIES-AT (load8 end 0)) FIRST-MEMORY) m (+ from PAGE-64K) bytes (+ PAGE-64K (if wide (* PAGE-64K (room-pages most)) REACH)))
+  (let (wide (& kind 1) low (and (not wide) (not (load8 MEMORIES-END 16)) (!= most 0)) end (nth MEMORIES-END (if low 2 wide)) from (if low FIRST-MEMORY (max (if wide WIDE-AT MEMORIES-AT) (load8 end 0))) m (+ from PAGE-64K) bytes (+ PAGE-64K (if wide (* PAGE-64K (room-pages most)) REACH)))
     (store8 end 0 (+ from bytes)) (vec-add MEMORIES m) (memory-there m pages most kind) m))
+;; In place of one that is to be imported stands one without bytes. The next of its kind that is made for somebody lies there, so that the code of the module holds for it.
+(room STAND-INS VEC)
+(closed (memory-given pages most kind)
+  (rec go (i 0)
+    (if (= i (vec-size STAND-INS)) (memory-new pages most kind)
+      (let (p (nth (load8 STAND-INS 16) i) m (load8 p 0)) (if (and m (= (memory-kind m) kind)) (do (store8 p 0 0) (memory-there m pages most kind) m) (go (+ i 1)))))))
 (def (memory-there m pages most kind)
   (if (< (pages-mapped (- m PAGE) (+ PAGE (* pages PAGE-64K))) 0) (trap "out of memory")) (store8 (pointer m) -8 (* pages PAGE-64K)) (store8 (pointer m) -16 most) (store8 (pointer m) -24 kind))
 (closed (memory-grow n m)

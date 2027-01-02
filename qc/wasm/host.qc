@@ -10,5 +10,5 @@
     (body-start f (type-at id)) (pass-words 0)
     (let (c (put-const (scratch 1) (int h)) r (scratch 3)) (put host-called r c c) (put O-RET 0 r 0))
     (finish f 0) (body-kept f) (store8 OWN-AT 0 mark)
-    (store8 HOST-NEW 0 h) n))
+    (store8 HOST-NEW 0 (int h)) n))
 (room HOST-NEW 8)          ; the record of the newest one
