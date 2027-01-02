@@ -11,16 +11,19 @@
 (rare (js-mod-other (a val) (b val)) val (if JS (num-val (rest-of (as-float a) (as-float b))) (val 0)))
 ;; One call for all that is no number, so that an operation stays small enough to be opened where it stands: an object is asked for its plain value behind it.
 (rare (js-mixed op (a val) (b val)) val
-  (if JS (if (or (js-object? a) (js-object? b)) (js-mixed-plain op (js-plain a) (js-plain b)) (js-mixed-plain op a b)) (val 0)))
+  (if JS (if (big-among? a b) (js-big-mixed op a b) (or (js-object? a) (js-object? b)) (js-mixed-plain op (js-plain a) (js-plain b)) (js-mixed-plain op a b)) (val 0)))
 (given BIGS 8)   ; does the program name numbers of any size?
 (def (bigs?) (and JS (!= (facts-say F-BIG (val 0) (val 0)) 0)))
 (def (bigish? (v val)) (if (float? v) 0 (small? v) 0 (or (big? v) (js-object? v))))
 ;; Is one of them a number of any size, or an object that may stand for one? Never where the program has none.
-(def (big-among? (a val) (b val)) (and (bigs?) (or (bigish? a) (bigish? b))))
-(def (js-mixed-here op (a val) (b val)) val (if (big-among? a b) (js-big-mixed op a b) (js-no-objects? a b) (js-mixed-plain op a b) (js-mixed op a b)))
+(def (big-asked? (a val) (b val)) (and (bigs?) (or (object-word? a) (object-word? b))))
+(def (big-among? (a val) (b val)) (and (big-asked? a b) (some-big? a b)))
+(rare (some-big? (a val) (b val)) (or (bigish? a) (bigish? b)))
+;; A big number is asked for behind the call: what works with plain numbers stays small enough to be opened where it stands.
+(def (js-mixed-here op (a val) (b val)) val (if (and (not (bigs?)) (js-no-objects? a b)) (js-mixed-plain op a b) (js-mixed op a b)))
 (quiet (js-mixed-plain k (a val) (b val)) val (num-val (num-op k (js-float a) (js-float b))))
 (rare (js-add-mixed (a val) (b val)) val
-  (if JS (if (or (js-object? a) (js-object? b)) (let (x (js-plain-any a) y (js-plain-any b)) (if (or (str? x) (str? y)) (str-join (js-text x 0) (js-text y 0)) (js-mixed-plain 0 x y))) (js-mixed-plain 0 a b)) (val 0)))
+  (if JS (if (big-among? a b) (js-big-mixed A-ADD a b) (or (js-object? a) (js-object? b)) (let (x (js-plain-any a) y (js-plain-any b)) (if (or (str? x) (str? y)) (str-join (js-text x 0) (js-text y 0)) (js-mixed-plain 0 x y))) (js-mixed-plain 0 a b)) (val 0)))
 ;; Two numbers of known forms, or what is seldom: no form is asked for twice.
 (def (fractions-op k (x num) (y num)) val (num-val (num-op k x y)))
 (def (numbers-op k (a val) (b val)) val
@@ -31,8 +34,7 @@
 (def (js-add-other (a val) (b val)) val
   (if (and (str? a) (str? b)) (str-join a b) (or (str? a) (str? b)) (js-add-str a b)
     (and (small? a) (float? b)) (js-whole-plus (int48 a) (num-of b)) (and (float? a) (small? b)) (js-whole-plus (int48 b) (num-of a))
-    (and JS (big-among? a b)) (js-big-mixed A-ADD a b)
-    (js-no-objects? a b) (js-mixed-plain 0 a b)   ; neither is a text here
+    (and (not (bigs?)) (js-no-objects? a b)) (js-mixed-plain 0 a b)   ; neither is a text here
     (js-add-mixed a b)))
 ;; Where nobody can see the form of a and b, one question answers for both: what is no float gives no number (NaN), and so does the result.
 (def (unseen? (a val) (b val)) (if (form-asked OF-FORMLESS a) 1 (form-asked OF-FORMLESS b) (float? a) 0))

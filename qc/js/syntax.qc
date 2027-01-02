@@ -492,9 +492,16 @@
     (and (fraction? v v) (float? v) (f< (magnitude (num-of v)) 4294967296.0)) (trunc (num-of v))
     (js-no-objects? v v) (js-bits-plain v)
     (and (float? v) (f< (magnitude (num-of v)) 4294967296.0)) (trunc (num-of v)) (js-bits-asked v)))
-(def (js-bits k (a val) (b val)) val (if (ints? a b) (js-bits-of k (int-of a) (int-of b)) (big-among? a b) (js-big-mixed k a b) (let (x (js-bits-in a)) (js-bits-of k x (js-bits-in b)))))
+;; Where big numbers may come, all that is neither small nor whole goes one seldom way: it asks for them.
+(def (quick-bits? (v val)) (or (int? v) (and (float? v) (f< (magnitude (num-of v)) 4294967296.0))))
+(def (quick-bits (v val)) (if (int? v) (int-of v) (trunc (num-of v))))
+(rare (js-bits-seldom k (a val) (b val)) val (if (not JS) (val 0) (big-among? a b) (js-big-mixed k a b) (= k A-USHR) (let (x (js-bits-in a)) (js-ushr-of x (js-bits-in b))) (let (x (js-bits-in a)) (js-bits-of k x (js-bits-in b)))))
+(late (js-bits k (a val) (b val)) val
+  (if (ints? a b) (js-bits-of k (int-of a) (int-of b))
+    (bigs?) (if (and (quick-bits? a) (quick-bits? b)) (js-bits-of k (quick-bits a) (quick-bits b)) (js-bits-seldom k a b))
+    (let (x (js-bits-in a)) (js-bits-of k x (js-bits-in b)))))
 (def (js-ushr-of x y) val (int-word (>> (& x 0xffffffff) (& y 31))))
-(def (js-ushr (a val) (b val)) val (if (ints? a b) (js-ushr-of (int-of a) (int-of b)) (big-among? a b) (js-big-mixed A-USHR a b) (let (x (js-bits-in a)) (js-ushr-of x (js-bits-in b)))))
+(late (js-ushr (a val) (b val)) val (if (ints? a b) (js-ushr-of (int-of a) (int-of b)) (bigs?) (if (and (quick-bits? a) (quick-bits? b)) (js-ushr-of (quick-bits a) (quick-bits b)) (js-bits-seldom A-USHR a b)) (let (x (js-bits-in a)) (js-ushr-of x (js-bits-in b)))))
 ;; `x++` of a big number: what it takes is no number but for that, so these stand where a program has them.
 (def (js-numeric (f val) (x val)) val (let (x (js-plain x)) (if (big? x) x (js-number-plain x))))
 (def (js-next (f val) (x val) (by val)) val (if (ints? x by) (lua-sub x by) (let (x (js-plain x)) (if (big? x) (big-added x (big-of (int-of by)) 1) (lua-sub x by)))))
