@@ -146,6 +146,7 @@
     ("encodeURI" "(s){return globalThis.#$coded(#uri(s,`-_.!~*'();/?:@&=+$,#`))}")
     ("decodeURIComponent" "(s){return globalThis.#$coded(#unuri(s,''))}")
     ("decodeURI" "(s){return globalThis.#$coded(#unuri(s,';/?:@&=+$,#'))}")
+    ("read" "(p,w){const s=#read(''+p,w==='binary'?new ArrayBuffer(0):undefined);if(s===undefined)throw new Error('cannot read '+p);return s}")   ; as the shells of other engines have it
     ("setImmediate" "(f,...a){return setTimeout(()=>f(...a),0)}")
     ("clearImmediate" "(t){clearTimeout(t)}")
     ("setInterval" "(f,ms,...a){const h={},go=()=>{h.t=setTimeout(go,ms);f(...a)};h.t=setTimeout(go,ms);return h}")
