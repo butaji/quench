@@ -440,7 +440,7 @@
     (store8 ROOT-SIZE 0 roots) (store8 HEAP 32 (vals)) (copy8 ROOTS (+ state 8) (>> roots 3))
     (let (free (if open
             (do ;; The spent snapshot and any space before new objects are one opaque block.
-                (store8 state 0 (header K-BYTES PLAIN (- (take 0) state)))
+                (store8 state 0 (| (header K-BYTES PLAIN (- (take 0) state)) (<< OPAQUE-CLASS 48)))
                 (moving-objects objects end)
                 (survivors start (vals)))
             (do (fixed-objects objects end) start)))

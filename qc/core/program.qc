@@ -17,6 +17,12 @@
 (room CUTS 24)   ; where a page begins that only some runs read: how many, then the places (qx/image.qc)
 ;; Memory of a fixed place outside, which a language keeps for what stays as it is (wasm/types.qc): mix may read it ahead.
 (def STAYS-AT (<< 1 43)) (def STAYS-BYTES (<< 1 34))
+;; A language may run functions in frames of its own beside the stack (wasm/steps.qc). Who catches what was thrown past them puts back where they stood, and makes an
+;; error of a text that was thrown as it is.
+(room FRAMES-TOP 8)        ; where the next such frame can be, 0: nobody is in one
+(room REF-FRAMES 8)        ; the newest of them that leads into the heap
+(room TRAPPED 8)           ; the text that was thrown last: who catches anything can tell it from what others throw
+(def (frames-top! at) (store8 FRAMES-TOP 0 at)) (def (ref-frames! at) (store8 REF-FRAMES 0 at)) (def (trapped! text) (store8 TRAPPED 0 text))
 (def (rare f) (& (fn-notes (fn f)) RARE))
 ;; Which definition of a form g is: 0, 1 or 2; 3: none.
 (def (part? g) (or (< (form-part g) 3) (!= (& (fn-notes (fn g)) (| TOLD-OF LATE)) 0)))

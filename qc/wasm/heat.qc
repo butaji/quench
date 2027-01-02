@@ -27,7 +27,7 @@
 ;; From machine code into function N, which has none.
 (def (door-entered a b c d e f g n)
   (if (or (not (unmade? n)) (hot? n)) (call n a b c d e f g)
-    (let (top (load8 FRAMES-TOP 0) base (pointer top))
+    (let (base (frame-at (load8 FRAMES-TOP 0)))
       (store8 base 0 a) (store8 base 8 b) (store8 base 16 c) (store8 base 24 d) (store8 base 32 e) (store8 base 40 f) (store8 base 48 g)
       (walked-in (fn n) base (wasm-steps)))))
 (def (compiling-begun) (do (store8 BLOCKS-SIZE 0 0) (rows-parted) (open-rows) (clear-givens) (store8 RUNS-BOUND 0 0) (store8 LEAVER 0 never-leaves) (store8 PLAIN-WORDS 0 1) (store8 BEFORE-PRINT 0 guards-away) (code-open)))

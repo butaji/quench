@@ -4,6 +4,7 @@
 (use "js/syntax.qc")
 (use "lua/compiler.qc")
 (use "js/lib.qc")
+(own "js/import/entry.qc")
 ;; That file is the first word that is no command and belongs to none.
 (def (fast-empty? args)
   (let (argc (load8 args 0))
