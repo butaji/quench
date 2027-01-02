@@ -426,11 +426,11 @@
         (do
           (if more (do (seldom more) (sys 11 (if (< old (+ source size)) source (- source PAGE)) (+ span PAGE))))
           (store8 HELD-FROM 0 0)
-          ;; The budget includes the live set. A sliding heap starts new allocations after it,
-          ;; so count it once. Keep at least another live set and the previous high-water mark.
+          ;; The budget includes the live set, and a sliding heap starts new allocations behind it: so count it once, with at least another live set and
+          ;; what it has reached before. Only a heap that grows by small objects gets both, or it would slide again and again over what stays.
           ;; A pending list can exceed the live set. Always leave room for it
           ;; or a second slide will find nothing to reclaim and repeat forever.
-          (spaces! at-then size-then to end (if (not (and stays want)) budget (max (- (had-before used slides) live) (max want (max live (- budget live))))) stays)
+          (spaces! at-then size-then to end (if (not (and stays want)) budget (max (- (had-before used slides) live) (max want (if (and (< (<< freed 1) made) (<= want (>> live 3))) (+ budget live) (max live (- budget live)))))) stays)
           ;; From now on the heap stays here: nobody needs the other spaces.
           (if (and stays (not slides)) (do (seldom slides) (emptied at-then to) (emptied (load8 HEAP 8) (+ at-then (* SPACES size-then)))))
           ;; A full next window will force a new arena. Drop the empty destination now.

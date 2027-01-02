@@ -8,10 +8,12 @@
 (rare (js-add-str (a val) (b val)) val (if JS (str-join (js-text (js-plain a) 0) (js-text (js-plain b) 0)) (val 0)))
 (quiet (js-times-float a b) val (if JS (num-val (f* (float a) (float b))) (val 0)))
 (rare (js-mod-other (a val) (b val)) val (if JS (num-val (rest-of (as-float a) (as-float b))) (val 0)))
-(def (js-mixed op (a val) (b val)) val (if (and JS (or (js-object? a) (js-object? b))) (js-asked-mixed op a b) (js-mixed-plain op a b)))
-(rare (js-asked-mixed op (a val) (b val)) val (if JS (js-mixed-plain op (js-plain a) (js-plain b)) (val 0)))
+;; One call for all that is no number, so that an operation stays small enough to be opened where it stands: an object is asked for its plain value behind it.
+(rare (js-mixed op (a val) (b val)) val
+  (if (not JS) (val 0) (or (js-object? a) (js-object? b)) (js-mixed-plain op (js-plain a) (js-plain b)) (js-mixed-plain op a b)))
 (quiet (js-mixed-plain op (a val) (b val)) val (let (x (js-float a) y (js-float b)) (num-val (case op 0 (f+ x y) 1 (f* x y) (f- x y)))))
-(rare (js-add-asked (a val) (b val)) val (if JS (let (x (js-plain a) y (js-plain b)) (if (or (str? x) (str? y)) (str-join (js-text x 0) (js-text y 0)) (js-mixed 0 x y))) (val 0)))
+(rare (js-add-mixed (a val) (b val)) val
+  (if (not JS) (val 0) (or (js-object? a) (js-object? b)) (let (x (js-plain a) y (js-plain b)) (if (or (str? x) (str? y)) (str-join (js-text x 0) (js-text y 0)) (js-mixed-plain 0 x y))) (js-mixed-plain 0 a b)))
 ;; Two numbers of known forms, or what is seldom: no form is asked for twice.
 (def (fractions-op k (x num) (y num)) val (num-val (num-op k x y)))
 (def (numbers-op k op (a val) (b val)) val
@@ -22,7 +24,7 @@
 (def (js-add-other (a val) (b val)) val
   (if (and (str? a) (str? b)) (str-join a b) (or (str? a) (str? b)) (js-add-str a b)
     (and (small? a) (float? b)) (js-whole-plus (int48 a) (num-of b)) (and (float? a) (small? b)) (js-whole-plus (int48 b) (num-of a))
-    (or (js-object? a) (js-object? b)) (js-add-asked a b) (js-mixed 0 a b)))
+    (js-add-mixed a b)))
 ;; Where nobody can see the form of a and b, one question answers for both: what is no float gives no number (NaN), and so does the result.
 (def (unseen? (a val) (b val)) (if (form-asked OF-FORMLESS a) 1 (form-asked OF-FORMLESS b) (float? a) 0))
 ;; In JavaScript a whole number and the same fraction are one value. So where a fraction is usual the sum is one on all ways, and no way joins that has another form.
@@ -146,12 +148,11 @@
     (ints? a b) (= (int-of a) (int-of b))
     (js-nullish? a) (js-nullish? b) (js-nullish? b) 0
     (or (and (number? a) (number? b)) (and (str? a) (str? b)) (and (table? a) (table? b))) (lua-eq a b)
-    (or (js-object? a) (js-object? b)) (js-eq-asked a b)
-    (js-eq-other a b)))
+    (js-eq-asked a b)))
 (def (js-ne (a val) (b val)) (lua-flip (js-eq a b)))
 ;; An object is asked for its text. Of all others the numbers are compared.
 (def (js-object? (v val)) (not (or (number? v) (str? v) (js-nullish? v) (= (tag-of v) T-BOOL))))
-(rare (js-eq-asked (a val) (b val)) (if JS (if (and (js-object? a) (js-object? b)) (= a b) (js-eq-other (js-plain a) (js-plain b))) 0))
+(rare (js-eq-asked (a val) (b val)) (if (not JS) 0 (js-object? a) (if (js-object? b) (= a b) (js-eq-other (js-plain a) b)) (js-object? b) (js-eq-other a (js-plain b)) (js-eq-other a b)))
 (quiet (js-eq-other (a val) (b val))
   (if JS (if (and (str? a) (str? b)) (str-same a b) (or (js-nullish? a) (js-nullish? b)) (and (js-nullish? a) (js-nullish? b)) (f= (js-float a) (js-float b))) 0))
 ;; It has no metatable, or one that only says where to look on.

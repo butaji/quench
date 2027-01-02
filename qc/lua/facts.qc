@@ -1672,13 +1672,14 @@
 (def (text-member x q) (plain-asked (being-in q)))
 (def (one-in-texts m x) (if (may-be-table m) (every-lost text-member) (and (or (table-being m) (list-being m)) (first-asked? m)) (each-member m text-member 0)))
 
-;; Object o gets m as its metatable.
+;; Object o gets m as its metatable. In JavaScript nothing is no prototype, so what was linked always has one.
+(def (joins-linked p m) (if (and JS (= (lo m) 0)) (join! p 1 (hi m) (seen-what m)) (join-value! p m)))
 (def (linked p o m)
   (do (if (and JS (load8 PROVING 0))
         (do (each-of (seen-what m) one-is-meta 0)
             (if (or (some-of (seen-what o) from-before?) (some-of (seen-what o) may-be-table))
               (each-of (seen-what m) one-has-sub 0))))
-      (put-under (seen-what o) META join-value! m)
+      (if (not (and JS (= (lo m) 0) (= (hi m) 0))) (put-under (seen-what o) META joins-linked m))
       ;; What is no object is no prototype: then it is the one of all objects.
       (if (and JS (or (may-miss? m) (not (own-tables? (seen-what m))))) (put-under (seen-what o) META joins-root R-OBJECT-PROTO))
       (told-apart (seen-what m))
