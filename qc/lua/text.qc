@@ -159,7 +159,7 @@
 (def (special? c) (case c ('^' '$' '*' '+' '?' '.' '(' '[' '%' '-') 1 0))
 (def (plain-text? (p val)) (rec go (i 0) (if (= i (str-len p)) 1 (special? (str-byte p i)) 0 (go (+ i 1)))))
 (def (byte-at-or-end at i end c)
-  (if (>= i end) end (- (scan-bytes (+ at i) (+ at end) c 0 0 0) at)))
+  (if (>= i end) end (- (scan-bytes (+ at i) (+ at end) (& c 255) 0 0 0) at)))
 ;; Removing a single byte has a known output size before any allocation.
 ;; No match keeps the input. No pointer into it survives allocation.
 (closed (without-byte (s val) c) val

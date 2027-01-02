@@ -98,13 +98,13 @@
       r)))
 
 ;; EQUAL: the values that are there now, by how they were made (from core operations without memory only).
-;; Pack two register numbers and the operation. Fold in the high bits too: constants can differ only there.
+;; Pack two register numbers and the operation. The upper half of the product: constants can differ only in their high bits.
 ;; An odd stride visits every slot in a power-of-two table. After four misses try the next table unless this is the last.
 (def EQUAL-BYTES (<< 1 21))
 (room EQUAL EQUAL-BYTES)
 (room EQUAL-START 8)
 (def (equal-place op a b)
-  (let (hash (* (^ (+ (<< op 32) (<< b 16)) a) GOLDEN-MULTIPLIER) first (^ hash (>>> hash 32)))
+  (let (first (>>> (* (^ (+ (<< op 32) (<< b 16)) a) GOLDEN-MULTIPLIER) 32))
     (rec go (size (load8 EQUAL-START 0) h first i first tries 4)
       (let (p (+ (- EQUAL 4096) (+ size (& (<< i 3) (- size 8)))) r (load8 p 0))
         (if (or (= r 0) (let (m (made-entry (- r 1))) (and (= (load4 m 0) op) (= (load8 m 8) a) (= (load8 m 16) b)))) p
@@ -929,8 +929,8 @@
     (if f (if (= i (load8 f 8)) (go (load8 f 16) 0 q) (do (call g (+ (load8 f 0) (* 8 i)) q l) (go f (+ i 1) (+ q BELIEF)))))))
 (def (believe q g l h) (do (store8 q 40 g) (store8 q 16 l) (store8 q 24 h)))
 (def (slot-what q x) (let (s (what-both (- (load8 q 56) 1) (seen-what x))) (do (store8 q 56 (+ s 1)) s)))
-;; Only the end that x lies behind moves: down to 0 first.
-(def (wider q g x) (believe q g (if (>= (lo x) (load8 q 16)) (load8 q 16) (>= (lo x) 0) 0 LOWEST) (if (<= (hi x) (load8 q 24)) (load8 q 24) HIGHEST)))
+;; Only the end that x lies behind moves: down to 0 first, and up to the last number that is half a tag's words where facts are proven, which has no price.
+(def (wider q g x) (believe q g (if (>= (lo x) (load8 q 16)) (load8 q 16) (>= (lo x) 0) 0 LOWEST) (if (<= (hi x) (load8 q 24)) (load8 q 24) (and (load8 PROVING 0) (<= (hi x) (>> BELOW-TAG 1))) (>> BELOW-TAG 1) HIGHEST)))
 (def (within q x) (and (>= (lo x) (load8 q 16)) (<= (hi x) (load8 q 24))))
 ;; Code that may leave asks once whether a slot has the form its rounds wish: before the loop, and behind each round that made it anew. So such a loop
 ;; stays one, and whoever brings another form goes on in the interpreter from its head.
