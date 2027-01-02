@@ -476,7 +476,7 @@
     (copy outer P PARSER-SIZE)
     ;; A protected JS block runs as a function but inherits the enclosing
     ;; function's source line. Zero still denotes script code.
-    (function-start self mine (if (and JS (= method 2)) (g F-LINE) line))
+    (function-start self mine (if (and JS (= method 2)) (g F-LINE) line) (if JS (if (= method 2) (<< (reads-in) LATER) (& method -16)) 0))
     (if (telling?) (told-function line))
     (let (n (call text method line))
       ;; Restore the enclosing slots before forwarding captures or reading the body again.
@@ -485,15 +485,15 @@
       (if (and (> (g LEARNED) (g F-LOCALS)) (not (load8 outer LEARNED)))
         (do (rewind-functions first mark) (pop-locals (g F-LOCALS)) (copy P outer PARSER-SIZE) (function-read text method self global))
         (let (f (do (if (and JS (!= method 2) (not (returned?))) (emit O-RET 0 (constant (reg) (val 0)) 0)) (function-end (if JS (& n 0xffffffff) n))) ups (g F-UPS)
-              flags (if JS (| (js-flags n) (case method (1 4) JS-ARROW 0)) 0))
+              flags (if JS (| (js-flags n) (case (& method 15) (1 4) JS-ARROW (if (& method 16) JS-ARROW 0))) 0))
           (copy (+ P F-ROWS) (+ outer F-ROWS) (- F-END F-ROWS))
           ;; Script functions that capture only globals already have all their inputs.
           (if (and JS global (not (eval-env)) (or (not ups) (and (= ups 1) (= (load4 mine 0) 0))))
             (do (if (not (g LEARNED)) (let (c (main-closure f)) (store8 c 8 (| f flags)) (raw-set (loadv ROOTS R-GLOBALS) global c))) 0)
             (closure f ups mine flags)))))))
-(def (function-start self mine line)
+(def (function-start self mine line kind)
   (s F-ROWS (g ROW-TOP)) (s F-POOL (g POOL-TOP)) (s F-LOCALS (g LOCAL-TOP)) (s F-FREE 1) (s F-MOST 2) (s F-UPS 0) (s F-LOOP -1) (s F-CONT -1) (s F-FIRST HIGHEST)
-  (s F-SELF self) (s F-LINE line) (s F-MANY 0) (s F-UPVALUES mine) (s F-FRESH 1) (s F-PEAK 1) (s F-STATEMENT 0) (s F-FRAME (g FRAME-TOP)) (s F-ROUNDS 0))
+  (s F-SELF self) (s F-LINE line) (s F-MANY 0) (s F-UPVALUES mine) (s F-FRESH 1) (s F-PEAK (if JS kind 1)) (s F-STATEMENT 0) (s F-FRAME (g FRAME-TOP)) (s F-ROUNDS 0))
 (closed (closure f ups mine flags)
   (let (d (reg))
     (emit lua-closure d (plain-constant f) (plain-constant (if JS (| ups flags) (+ ups (telling?)))))
@@ -1025,7 +1025,7 @@
 ;; A text that assigns _ENV begins with `local _ENV = _ENV`. Gives that local.
 (def (own-env) (let (r (emit-op O-LOADV 0 (up-word 0) -1) i (new-local (loadv (local 0) 0) 0)) (do (s F-FRESH (g F-FREE)) (locals-born i r 1) i)))
 (def (text-read)
-  (function-start -1 (fresh 8) 0)
+  (function-start -1 (fresh 8) 0 0)
   (up-of 0)
   (next)
   (s F-MANY (reg))

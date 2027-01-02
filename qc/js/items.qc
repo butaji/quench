@@ -4,6 +4,7 @@
 (def (js-goes-on (v val)) (!= v (js-end-mark)))
 (def (js-empty) val (js-sized (js-instance (loadv ROOTS R-ARRAY-PROTO) (val 0)) 0))
 (def (js-items-of (f val) (x val)) val (if (js-array? x) x (js-iterator-of x)))
+(def (js-iterator-of-any (x val)) val (js-iterator-of x))
 (closed (js-iterator-of (x val)) val
   (if (str? x) (js-letters-of x)
     (let (f (if (= x 0) x (lua-index x (js-iterator-key))))
@@ -41,7 +42,10 @@
 ;; FIELDS, all at once. What stands in an object up to its mark is hidden: what the library and a class give is there, but no loop over the names finds it.
 (def (js-hidden-key) val (name-of "@@hidden"))
 (def (js-hides (t val)) (do (raw-set t (js-hidden-key) (val TRUE)) 0))
-(def (js-hidden? (t val) p) (let (m (place-of (layout-of t) (js-hidden-key))) (and (>= m 0) (let (i (- p (listed t))) (and (>= i 0) (<= i m))))))
+(def (js-hidden? (t val) p) (or (js-own-name? (place-key t p)) (js-hidden-by-mark? t p)))
+;; A name of the engine itself: no program can write it.
+(def (js-own-name? (k val)) (and (str? k) (> (str-len k) 2) (= (str-byte k 0) '@') (= (str-byte k 1) '@')))
+(def (js-hidden-by-mark? (t val) p) (let (m (place-of (layout-of t) (js-hidden-key))) (and (>= m 0) (let (i (- p (listed t))) (and (>= i 0) (<= i m))))))
 (def (js-own-holder (x val)) val (if (table? x) x (function-object? x) (js-home x) (val 0)))
 (closed (js-copy-fields (f val) (t val) (x val)) val
   (let (o (js-own-holder x))

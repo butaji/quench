@@ -711,9 +711,10 @@
                       (go k (if (and what (!= k 'class')) depth (or (< (- (load8 AHEAD-AT 0) deep) names) (and (= k ';') (= depth names))) -1 names) (if what what list) last)))))))))
     (store8 PASSES 0 outer)))
 ;; A name or a pattern, as the places of the notes have it.
-(def (own-names) (if (comes? '<name>') (own-name (token) 0) (names-of BINDS-OWN)))
+(def (own-names) (if (comes? '*') (next)) (if (comes? '<name>') (own-name (token) 0) (names-of BINDS-OWN)))
 (def (top-names kind visible)
   (let (lexical (>= kind NAMES-LEXICAL) fixed (if (= kind NAMES-CONST) FOR-GOOD 0))
+    (if (comes? '*') (next))
     (if (comes? '<name>') (top-name (token) lexical fixed visible) (names-of (+ BINDS-TOP lexical fixed (* 2 (!= visible 0)))))))
 ;; The functions of a body are there from its start: those of the note that `js-names` found and behind it.
 (closed (functions-made)
@@ -723,7 +724,7 @@
         (rec go (n n)
           (if n
             (let (p (+ NOTES n))
-              (do (if (= (load4 p 4) NAMES-FUNCTION) (do (js-to-note p) (next) (js:own-function) (registers-back))) (go (load4 p 8))))))
+              (do (if (= (load4 p 4) NAMES-FUNCTION) (do (js-to-note p) (next) (js:own-function (async-before? (+ (load8 SOURCE-AT 0) (load4 p 0)))) (registers-back))) (go (load4 p 8))))))
         (go-back-to w) (record-over w)))))
 ;; What each token does to a look ahead, filled by qx: a statement can begin behind it, it opens or shuts brackets, needs a second look, or is a value that can have items.
 (def ENDED 1) (def OPENS 2) (def SHUTS 4) (def LOOKED-AT 8) (def HAS-ITEMS 16)
@@ -758,20 +759,22 @@
       (if (not (eval-env)) (js-bind-global name)))))
 ;; Behind parameters that are more than names a `var` of their name is one more local, which begins with what the parameter has.
 (room PARAMETERS-END 8)
+(room LATER-FROM 8)   ; where the locals of the function around begin while the names of a part are read that has its whole body: a `var` named like one of these is that one
 (def (own-name (name val) fixed)
   (let (is (find name) given (and (>= is (g F-LOCALS)) (< is (load8 PARAMETERS-END 0))))
-    (if (or given (< is (g F-LOCALS)))
+    (if (or given (and (< is (g F-LOCALS)) (not (and (load8 LATER-FROM 0) (>= is (load8 LATER-FROM 0))))))
       (let (r (reg) i (new-local name r)) (do (if fixed (store1 (local i) 14 CONST)) (if given (do (variable-at is) (single r)) (constant r (val 0))) (born i))))))
 ;; The place of a body, which is read once before it is translated.
 (def (body-seen)
   (let (at (js-here)) (do (if (not (js-passed? at)) (do (place-kept PLACE) (js-past-body 0) (go-back-to PLACE))) at)))
-(def (part-begins at) (do (s F-PEAK IN-PART) (store8 FUNCTIONS 0 (js-names at 1))))
+(def (part-begins at) (do (s F-PEAK (| (g F-PEAK) IN-PART)) (store8 FUNCTIONS 0 (js-names at 1))))
 (def (js-header at field) (if (js-passed? at) (load4 (+ NOTES (load4 (js-end-of at) 12)) field) 0))
 ;; Receiver coercion belongs to the callee. Only sloppy bodies that
 ;; read this need to replace a missing receiver with the global object.
 (def (js-self (receiver val)) val (if (js-nullish? receiver) (loadv ROOTS R-GLOBALS) receiver))
 (def (js-receiver at)
   (if (and (not (load8 JS-STRICT 0)) (& (js-header at 4) READS-THIS)) (emit js-self 1 1 0)))
+(def ONLY-ARGUMENTS 8)   ; and never the others: a part has them (js:later-body)
 (def NAMED-LATER 4)   ; only `arguments` now: the parameters are read before the body has its names (body-names)
 ;; A function may use what is declared behind it. All such names get their registers first, the values stay in place: each `var` (not in `try`, a part
 ;; of the function around it), each function and the body's lexical bindings. Gives the note of its first function.

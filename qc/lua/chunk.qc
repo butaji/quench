@@ -355,6 +355,6 @@
     (store8 ROOTS R-CHUNK (if (load8 STRIPS 0) (str-text "=?") source))
     (store8 MAIN-CATCHES 0 n)
     (rec go (k 0) (if (< k n) (do (if k (store1 (capture-flag (new-local (val 0) 1)) 0 CELL)) (store4 (note-of (+ at (* 3 k))) 0 k) (go (+ k 1)))))
-    (function-start -1 (frame (max n 1)) 0)
+    (function-start -1 (frame (max n 1)) 0 0)
     (if (telling?) (told-function 0))
     (function-end (chunk-function (+ HEAD-SIZE 1) 0))))
