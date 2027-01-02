@@ -1,0 +1,48 @@
+input-sha256 earley-boyer full=3128c082f84296fada8eb11a3194337136d5af7a027786ef04e813c7314040d3 startup=18a6941659f8066249333a3489bc458e5678e608edc65c74f63472edf19b25b2 aot=938ee7d644b89559b7abfeaac3a73f29d730b3e0a5a6c46eb0fff19859fa3d46
+792 | 	if ((new RegExp("^["+allowedChars+"]*$", "i")).test(s))
+                ^
+warn: TS100058: the pattern of this regular expression isn't a constant, so it may be compiled when the program runs
+   at /tmp/quench-board-c4/target/tmpnu4yo1vq/earley-boyer.bun-aot.js:792:11
+
+2164 |     return new RegExp(sc_string2jsstring(re));
+                      ^
+warn: TS100058: the pattern of this regular expression isn't a constant, so it may be compiled when the program runs
+   at /tmp/quench-board-c4/target/tmpnu4yo1vq/earley-boyer.bun-aot.js:2164:16
+
+2195 | 	   reg = new RegExp(re.source);
+                     ^
+warn: TS100058: the pattern of this regular expression isn't a constant, so it may be compiled when the program runs
+   at /tmp/quench-board-c4/target/tmpnu4yo1vq/earley-boyer.bun-aot.js:2195:15
+
+2197 |        reg = new RegExp(sc_string2jsstring(re));
+                        ^
+warn: TS100058: the pattern of this regular expression isn't a constant, so it may be compiled when the program runs
+   at /tmp/quench-board-c4/target/tmpnu4yo1vq/earley-boyer.bun-aot.js:2197:18
+
+2213 | 	  reg = new RegExp(re.source, "g");
+                    ^
+warn: TS100058: the pattern of this regular expression isn't a constant, so it may be compiled when the program runs
+   at /tmp/quench-board-c4/target/tmpnu4yo1vq/earley-boyer.bun-aot.js:2213:14
+
+2215 |        reg = new RegExp(sc_string2jsstring(re), "g");
+                        ^
+warn: TS100058: the pattern of this regular expression isn't a constant, so it may be compiled when the program runs
+   at /tmp/quench-board-c4/target/tmpnu4yo1vq/earley-boyer.bun-aot.js:2215:18
+
+2225 | 	      new RegExp(sc_string2jsstring(re)));
+                  ^
+warn: TS100058: the pattern of this regular expression isn't a constant, so it may be compiled when the program runs
+   at /tmp/quench-board-c4/target/tmpnu4yo1vq/earley-boyer.bun-aot.js:2225:12
+  [255ms]  bundle  1 module
+  [454ms]   check  4,981 lines
+  [2.08s] compile  /tmp/quench-board-c4/target/tmpnu4yo1vq/earley-boyer.bun-aot  80.8 MB  1.8k lines/s
+         build id  9d47da4b012737d80f16e36ebc2cfba5
+earley-boyer aot ok first 12.59 ms build 3.503 s
+earley-boyer aot start 0.158 ms run 12.369 ms peak 7736 KiB image 5604160 bytes
+earley-boyer-js-aot ref1 /tmp/board-d13/earley-boyer-dynamic start-ns=158238 limit=341772.75 remove=0 run-ns=12369120 limit=1745381.5 remove=10623738.5 rss-bytes=7921664 limit=10125312 remove=0
+earley-boyer-js-aot ref2 /tmp/board-d13/earley-boyer-static start-ns=158238 limit=264315.75 remove=0 run-ns=12369120 limit=1690358.5 remove=10678761.5 rss-bytes=7921664 limit=10103808 remove=0
+earley-boyer-js-aot ref3 /tmp/quench-board-c4/target/tmpnu4yo1vq/earley-boyer.bun-aot start-ns=158238 limit=1745992.5 remove=0 run-ns=12369120 limit=3702718 remove=8666402 rss-bytes=7921664 limit=20514816 remove=0
+earley-boyer-js-aot body-run-ns=12210882 limit=1690358.5 remove=10520523.5
+earley-boyer-js-aot init-run-ns=158238 limit=1690358.5 remove=0
+
+# task-exit=1 workload=earley-boyer valid-refs=1

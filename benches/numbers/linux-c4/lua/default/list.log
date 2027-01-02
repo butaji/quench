@@ -1,0 +1,10 @@
+mode     program      start ms            x      run ms                x      peak KiB             x 
+input-sha256 list 7bab846a4b7a6cc8be54ffda75b84d41636fbf5b9912d0cef0ef49a06cf2e96f
+list-default ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/list.lua start-ns=575868 limit=440276.25 remove=135591.75 run-ns=26825564 limit=213369878.5 remove=0 rss-bytes=1761280 limit=844800 remove=916480
+list-default ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit target/awfy/list.lua start-ns=575868 limit=496881.75 remove=78986.25 run-ns=26825564 limit=58321631.5 remove=0 rss-bytes=1761280 limit=1238016 remove=523264
+list-default init-rss-bytes=401408 limit=844800 remove=0
+default  list            0.58 /    0.59  0.98 -       26.8 /   116.6  4.35 +       1720 /    1100  1.56 -
+default  start 0.98x, 0 of 1; speed 4.35x, 1 of 1; memory 1.56x, 0 of 1
+1 of 3 met
+
+# task-exit=0 workload=list mode=default

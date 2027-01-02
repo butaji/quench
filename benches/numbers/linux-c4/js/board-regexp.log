@@ -1,0 +1,24 @@
+input-sha256 regexp full=0ddf437e8f0bcf62f25df9c9ab67b4d67073e02d9362859d4cc8eb4e33152af9 startup=5504db3018b90195cd6c375039f97f3c6fe15ed6ec2e64b9090876eda6b21831 aot=a98d7fd31efb5c6df97568988d5960cd34de12b2036fcb281f837af489f45f40
+   [55ms]  bundle  1 module
+   [43ms]   check  2,061 lines
+  [266ms] compile  /tmp/quench-board-c4/target/tmpuzpxnpsw/regexp.bun-aot  71.5 MB  5.6k lines/s
+         build id  c498c42afb88f6e27ea03e3276e1f9c9
+regexp no-jit ok run 27.12 ms
+regexp-js-no-jit ref1 /tmp/js-runtimes-9bf7/node/bin/node --jitless start-ns=2762584 limit=12119949.75 remove=0 run-ns=25966418 limit=33736537.5 remove=0 rss-bytes=6725632 limit=13723648 remove=0
+regexp-js-no-jit ref2 /tmp/js-runtimes-9bf7/quickjs/qjs start-ns=2762584 limit=2047797 remove=714787 run-ns=25966418 limit=111511788.5 remove=0 rss-bytes=6725632 limit=1406976 remove=5318656
+regexp-js-no-jit ref3 env BUN_JSC_useJIT=0 /tmp/js-runtimes-9bf7/bun/bun-linux-x64/bun start-ns=2762584 limit=4469892 remove=0 run-ns=25966418 limit=21303097 remove=4663321 rss-bytes=6725632 limit=7058432 remove=0
+regexp-js-no-jit body-run-ns=23203834 limit=21303097 remove=1900737
+regexp-js-no-jit init-run-ns=2762584 limit=21303097 remove=0
+regexp-js-no-jit init-rss-bytes=1114112 limit=1406976 remove=0
+regexp default ok run 26.77 ms
+regexp-js-default ref1 /tmp/js-runtimes-9bf7/node/bin/node start-ns=2390774 limit=11642184.75 remove=0 run-ns=25551372 limit=27972407 remove=0 rss-bytes=6864896 limit=18124800 remove=0
+regexp-js-default ref2 /tmp/js-runtimes-9bf7/bun/bun-linux-x64/bun start-ns=2390774 limit=4354472.25 remove=0 run-ns=25551372 limit=15220391.5 remove=10330980.5 rss-bytes=6864896 limit=9834496 remove=0
+regexp-js-default body-run-ns=23160598 limit=15220391.5 remove=7940206.5
+regexp-js-default init-run-ns=2390774 limit=15220391.5 remove=0
+regexp aot ok first 18.31 ms build 2.184 s
+regexp aot start 0.127 ms run 17.432 ms peak 6296 KiB image 1355728 bytes
+regexp-js-aot ref1 /tmp/quench-board-c4/target/tmpuzpxnpsw/regexp.bun-aot start-ns=126691 limit=1419850.5 remove=0 run-ns=17431810 limit=6494766.5 remove=10937043.5 rss-bytes=6447104 limit=22130688 remove=0
+regexp-js-aot body-run-ns=17305119 limit=6494766.5 remove=10810352.5
+regexp-js-aot init-run-ns=126691 limit=6494766.5 remove=0
+
+# task-exit=1 workload=regexp

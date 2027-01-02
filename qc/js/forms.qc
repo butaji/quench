@@ -28,8 +28,13 @@
 (def (later? method) (>> method LATER-BITS))
 (def (later-kind method) (+ ARROW (<< (later? method) LATER-BITS)))
 (def (later-around) (>> (g F-PEAK) LATER-BITS))
-(def (awaits?) (and (& (later-around) IS-ASYNC) (= (token) (name-of "await"))))
-(def (waits?) (and (later-around) (comes? '<name>') (or (awaits?) (and (& (later-around) IS-MANY) (= (token) (name-of "yield"))))))
+(def (later-word (x val) how)
+  (if (and (& how IS-ASYNC) (= x (name-of "await"))) IS-ASYNC
+      (and (& how IS-MANY) (= x (name-of "yield"))) IS-MANY 0))
+(def (waits?) (and (later-around) (comes? '<name>') (later-word (token) (later-around))))
+(def (awaiting?) (= (later-word (token) (later-around)) IS-ASYNC))
+;; Contextual keywords reserve escaped spellings as names but only the literal spelling acts as a keyword.
+(def (plain-keyword) (if (!= (- (g POS) (g START)) (str-len (token))) (unexpected)))
 (def (yield-ends?) (or (begins-line?) (case (g TOK) (')' ']' '}' ',' ';' ':' '<eof>' 'in') 1 0)))
 (def (later-with flags from) (if (& flags NAMED-LATER) (+ flags ONLY-ARGUMENTS) (+ flags NAMED-LATER ONLY-ARGUMENTS (<< (- (g LOCAL-TOP) from) 8))))
 (def (has-body? at) (!= at NO-BODY))
@@ -112,7 +117,6 @@
 (def (tagged-over w from) (do (helped js-pieces-over (load8 w 0) -1 (load8 w 0)) (record-over w)))
 
 ;; NAMES AND KEYS. A key is minus a name, or a register.
-(def (key-name k) (if (< k 0) (val (- 0 k)) (do (unexpected) (val 0))))
 (def (digit-text? (v val)) (and (str? v) (digit? (str-byte v (= (str-byte v 0) '-')))))
 (closed (key-known (v val))
   (if (str? v) (let (k (js-key v)) (if (int? k) (constant (reg) k) (- 0 (int v))))
@@ -123,7 +127,7 @@
 (closed (prefix-passed)
   (rec go (how 0)
     (let (x (name-seen) bit (if (comes? '*') IS-MANY (or (= x (val 0)) (name-ends?)) 0 (= x (name-of "async")) IS-ASYNC (= x (name-of "get")) IS-GET (= x (name-of "set")) IS-SET 0))
-      (if bit (do (next) (go (| how bit))) how))))
+      (if bit (do (if (!= bit IS-MANY) (plain-keyword)) (next) (go (| how bit))) how))))
 (def (fields-copied w v) (helped js-copy-fields (load8 w 0) v -1))
 (def (field-in w k v)
   (let (t (load8 w 0))
@@ -323,7 +327,7 @@
 
 ;; LABELS. A record: the name, the loop that is left by `break`, the one that is left by `continue`, and the label around it.
 (def (label-here?) (and (comes? '<name>') (comes-next? ':')))
-(def (label-begins (name val)) (let (w (record 32)) (do (store8 w 0 name) (store8 w 8 (loop-row)) (store8 w 16 -1) (store8 w 24 (g F-LABELS)) (s F-LABELS (int w)) w)))
+(def (label-begins (name val)) (if (js-forbidden? name (later-around) 0) (unexpected)) (let (w (record 32)) (do (store8 w 0 name) (store8 w 8 (loop-row)) (store8 w 16 -1) (store8 w 24 (g F-LABELS)) (s F-LABELS (int w)) w)))
 (def (label-over w) (do (ends-at (load8 w 8)) (s F-LABELS (load8 w 24)) (record-over w)))
 (def (label-named) val (if (and (comes? '<name>') (not (begins-line?))) (let (x (token)) (do (next) x)) (val 0)))
 (def (labels-loop row) (rec go (w (g F-LABELS)) (if (and w (= (load8 (pointer w) 16) -1)) (do (store8 (pointer w) 16 row) (go (load8 (pointer w) 24))))))

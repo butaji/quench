@@ -1,0 +1,10 @@
+mode     program      start ms            x      run ms                x      peak KiB             x 
+input-sha256 towers feb3c23ab99e377e4483d9596d8986c6fc71acb9615bbc579ad97e9b3c5b7a8f
+towers-default ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/towers.lua start-ns=525132 limit=471298.5 remove=53833.5 run-ns=27806396 limit=269776540 remove=0 rss-bytes=1949696 limit=863232 remove=1086464
+towers-default ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit target/awfy/towers.lua start-ns=525132 limit=517755.75 remove=7376.25 run-ns=27806396 limit=34425702.5 remove=0 rss-bytes=1949696 limit=1342464 remove=607232
+towers-default init-rss-bytes=413696 limit=863232 remove=0
+default  towers          0.53 /    0.63  0.84 -       27.8 /    68.9  2.48 +       1904 /    1124  1.69 -
+default  start 0.84x, 0 of 1; speed 2.48x, 1 of 1; memory 1.69x, 0 of 1
+1 of 3 met
+
+# task-exit=0 workload=towers mode=default

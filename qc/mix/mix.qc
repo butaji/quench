@@ -1122,9 +1122,15 @@
 (def (same-word? base at as stored e)
   (or (and e (same-bits? (load8 e 32) stored))
       (same-bits? (other-width base at as) stored)))
+;; What the lower bits of R that MASK names come from: whoever stores only those doesn't need the others put right.
+(def (low-of r mask)
+  (let (o (made-op r) a (made-a r) b (if (or (= o 30) (= o 35)) (made-b r) 0))
+    (if (and (= o 30) (known b) (= (& (lo b) mask) mask) (= (kind a) INT)) (low-of a mask)
+      (and (= o 35) (is b 32) (= (made-op a) 33) (is (made-b a) 32) (= (& mask 0xffffffff) mask) (= (kind (made-a a)) INT)) (low-of (made-a a) mask)
+      r)))
 ;; Half a word written: what is known of the other half stays.
 (closed (make-store op a0 off w unused)
-  (let (a (simple (written-as a0 INT)) base (base-of a) at (+ (added-of a) off) private (and (= op 23) (slots base)) v (if private w (written-as w (if (= op 23) VAL INT)))
+  (let (a (simple (written-as a0 INT)) base (base-of a) at (+ (added-of a) off) private (and (= op 23) (slots base)) v (if private w (= op 23) (written-as w VAL) (low-of (written-as w INT) (narrower (- op 4))))
         as (if (= op 23) (if (= (kind v) VAL) 39 19) (- op 4)) raw (if (formed w) w v) e (if private 0 (standing base at as))
         ;; Compare and remember exactly what a load would return.
         stored (if (= op 23) raw (make 30 raw (int-const (narrower as)))))

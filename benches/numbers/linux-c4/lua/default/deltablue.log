@@ -1,0 +1,9 @@
+mode     program      start ms            x      run ms                x      peak KiB             x 
+input-sha256 deltablue 8afd4c4fa47c035ace48a76ae0949777d70b66a3724e8bf1156e43b32093411a
+deltablue-default ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/deltablue.lua start-ns=944745 limit=844317.75 remove=100427.25 run-ns=129076112 limit=230347838 remove=0 rss-bytes=20180992 limit=29356032 remove=0
+deltablue-default ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit target/awfy/deltablue.lua start-ns=944745 limit=896079 remove=48666 run-ns=129076112 limit=131866563.5 remove=0 rss-bytes=20180992 limit=36360192 remove=0
+default  deltablue       0.94 /    1.13  0.84 -      129.1 /   263.7  2.04 +      19708 /   38224  0.52 +
+default  start 0.84x, 0 of 1; speed 2.04x, 1 of 1; memory 0.52x, 1 of 1
+2 of 3 met
+
+# task-exit=0 workload=deltablue mode=default

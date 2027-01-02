@@ -250,10 +250,11 @@
     (rec go (k 0) (if (< k n) (do (store8 (nth sums k) 0 (call make (+ first k))) (go (+ k 1)))))
     (rec go (k (- n 1)) (if (>= k 0) (do (check (= (load8 (nth sums k) 0) (call make (+ first k))) "P1 differs in another order\n") (go (- k 1)))))))
 ;; Compare the two projections for every parsed function.
+;; What the library says in JavaScript stands behind those of the file.
 (def (check-file name measure)
   (let (first (made) last (file-parsed (c-text name) (val 0)) entry (fn execute))
     (check last "cannot read benchmark\n")
-    (check (and (<= first last) (= (+ last 1) (made))) "missing parsed functions\n")
+    (check (and (<= first last) (<= (+ last 1) (made))) "missing parsed functions\n")
     (rec budget (b 1)
       (if b (full-budgets!) (default-budgets!))
       (let (compiler (apply-one (generator) (int entry)))

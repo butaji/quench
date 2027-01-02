@@ -138,3 +138,17 @@ do
   local v=setmetatable({x=#arg>9 and 1 or 7},C) print(#v,v.x)
   local w={#arg>9 and 1 or 7} print(#w) setmetatable(w,C) print(#w) setmetatable(w,nil) print(#w)
 end
+-- A field is read, removed and recreated while the program also enumerates keys.
+do
+  local function replace(t)
+    local before = t.value
+    for k in pairs(t) do t[k] = nil end
+    t.value = before + 1
+    return t.value
+  end
+  local a, b = {value=10}, {other=true, value=20}
+  for i = 1, 20 do
+    assert(replace(a) == 10 + i and replace(b) == 20 + i)
+    assert(next(a) == "value" and next(b) == "value")
+  end
+end
