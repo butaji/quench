@@ -55,6 +55,7 @@
   (= w (choice-begins)) (js:expression 0 0) (choice-else w) ":" (js:expression 0 0) (choice-over w))
 ;; An expression in which a comma divides several: the last one counts.
 (rule (js:comma) (js:expression 0 0) (maybe "," (one-value) (js:comma)))
+(rule (js:test) (js:expression 0 1) (maybe "," (one-value) (js:test)))
 (rule (js:update name)
   (or ((sees "++" "--") (js-step name (any) 0))
       ((= t (target-kept)) (= k (any)) (= l (update-begins t k)) (js:expression 0 0) (update-over t k l name))))
@@ -286,7 +287,7 @@
       ((when (async-function?)) (any) "function" (js:function-stands IS-ASYNC))
       ("return" (js-return-allowed) (= mark (free)) (returns mark (or ((when (begins-line?)) (undefined)) ((sees "<eof>" "}" ";") (undefined)) ((js:comma) (one-value)))) (js:end))
       ("if" (js:if))
-      ("while" (= w (loop-begins)) "(" (js:expression 0 1) (loop-while w (truth)) ")" (js:round) (loop-over w))
+      ("while" (= w (loop-begins)) "(" (js:test) (loop-while w (truth)) ")" (js:round) (loop-over w))
       ("do" (= w (loop-begins)) (loop-entered w) (enter-block) (js:round-of-do) "while" (loop-until w (flipped (js:condition))) (maybe ";"))
       ("for" (js:for))
       ("{" (js:block) "}")
@@ -313,7 +314,7 @@
 ;; One statement or a block where either may stand.
 (rule (js:body)
   (or ("{" (js:block) "}") ((deeper 1) (js:statement) (registers-back) (deeper -1))))
-(rule (js:condition) "(" (js:expression 0 1) ")" (truth))
+(rule (js:condition) "(" (js:test) ")" (truth))
 (rule (js:if)
   (= i (if-begins (js:condition))) (js:body) (maybe "else" (else-begins i) (js:body)) (if-over i))
 ;; `continue` leaves the body, which is a block of its own.
@@ -347,7 +348,7 @@
       ((= from (locals-now))
         (or ("var" (js:var 0)) ((sees "let" "const") (js:let (for-good? (any)))) ((sees ";")) ((js:expressions)))
         (registers-back)
-        (= w (loop-begins)) ";" (loop-while w (or ((sees ";") (always)) ((js:expression 0 1) (truth)))) ";" (= step (later js:each-time))
+        (= w (loop-begins)) ";" (loop-while w (or ((sees ";") (always)) ((js:test) (truth)))) ";" (= step (later js:each-time))
         (= many (locals-now)) (js:round) (rounds-apart from many) (read-again js:each-time step) (loop-over w)))
   (leave-block))
 ;; Each round of a loop over something has names of its own.
@@ -360,8 +361,9 @@
 (rule (js:switch)
   "(" (enter-block) (= w (switch-begins (js:register))) ")" "{" (js:arms w 1) "}" (switch-over w))
 ;; One arm goes on into the next: then that one's test is left out, and its body still runs.
+;; A default in front of other arms asks them first: the second round of a loop begins with it.
 (rule (js:arms w first)
-  (or ("default" ":" (registers-back) (js:arm))
+  (or ("default" ":" (registers-back) (or ((when (more-arms?)) (= l (default-begins w first)) (= run (arm-runs w)) (js:arm) (arm-over run) (js:arms w 0) (default-over w l)) ((js:arm))))
       ("case" (= test (arm-begins w first)) (js:expression 0 0) (arm-tested w test) ":" (= run (arm-runs w)) (js:arm) (arm-over run) (js:arms w 0))))
 (rule (js:arm) (or ((sees "case" "default" "}" "<eof>")) ((js:body) (js:arm))))
 ;; Only a catch followed by finally must defer its own return or throw.
