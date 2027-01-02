@@ -1345,7 +1345,6 @@ behind-it 0
 apart-from 0
 from-both? 0
 knot-found? 0
-WALKS 0
 alive-from 0
 slid 0
 not-read? 0
@@ -1412,7 +1411,6 @@ alone-words 0
 alone-written 0
 round-asked 0
 uses! 0
-WALKS 1
 moved-down 0
 slide-all 0
 slot-guessed 0
