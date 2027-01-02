@@ -215,8 +215,9 @@
     (let (known (facts-say F-PLACE k t))
       (if (and JS (= (facts-say F-DENSE k t) 1)) (int-word (load4 (list-of t) 8))
         (!= known -1) (index-known t k known)
-        (int? k) (let (i (list-index k) list (list-of t))
-                   (or-missed t k (if (u< i (list-count-known t list)) (told (under-key ELEMENT) (at list (+ i 1)) t) (outside-list t k i))))
+        (int? k) (let (i (list-index k) list (list-of t) view (if JS (view-known list) 0))
+                   (if (and JS (view-is? list i view)) (view-read (view-place list i view) view)
+                   (or-missed t k (if (u< i (list-count-known t list)) (told (under-key ELEMENT) (at list (+ i 1)) t) (outside-list t k i)))))
         (index-non-int t k)))))
 ;; A name remembers shared layouts only. Slot numbers fit in two bytes (MOST-SHARED).
 ;; Direct layout at 8, slot at 16. Inherited layout at 24, class at 18, method cell at 32.
@@ -543,8 +544,9 @@
   (let (known (facts-say F-PLACE k t) w (in-its-form t k v))
     (do (if (not (table? t)) (set-other t k w (this-row))
           (and (u< (+ known 6) 6) (int? k))
-            (let (list (list-of t))
-              (if (< known -1) (special-list-set t k (at-hand w) list known)
+            (let (list (list-of t) view (if JS (view-known list) 0))
+              (if (and JS (view-is? list (list-index k) view) (view-takes? view w)) (view-put list (list-index k) view w)
+                (< known -1) (special-list-set t k (at-hand w) list known)
                 (set-in t k (at-hand w) list (list-count-known t list) (or (= (facts-say F-META (val -1) t) 0) (= (facts-say F-NO-NEWINDEX (val 0) (val 0)) 1)))))
           (set-index-named t k w known))
         v)))
