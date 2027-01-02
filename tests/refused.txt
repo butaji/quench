@@ -82,3 +82,12 @@ var bad = `\u{110000}`
 class Both { constructor() {} constructor() {} }
 var C = class Bad { broken( {} }
 class {}
+class C { m(x = yield) {} }
+"use strict"; var obj = { yield };
+var obj = { m(x,x) {} }
+var obj = { this }
+var obj = { "value" }
+var obj = { if }
+var obj = { __proto__: {}, "__proto__": null }
+class yield {}
+var #name = 3

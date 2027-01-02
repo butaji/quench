@@ -899,8 +899,8 @@
     (syntax "syntax error")))
 (def (not-const i (name val))
   (if (load1 (local i) 14)
-    (if (and JS (js-pending? i)) (do (variable-at i) (js-check-initialized))
-        JS (js-const-write)
+    (if JS (do (if (js-pending? i) (do (variable-at i) (js-check-initialized)))
+               (if (& (load1 (local i) 14) CONST) (js-const-write)))
         (semantic (str-join (str-text "attempt to assign to const variable '") (str-join name (str-text "'")))))))
 ;; A completed assignment before the first capture needs no cell unless control can come back.
 (def (assigned (name val) done)
