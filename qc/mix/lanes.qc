@@ -159,11 +159,14 @@
 ;; Each register has one of these parts: LANE-COUNTER 0 the counter; a constant; the same number in all lanes; made there. Gives how many results there are.
 (room LANE-COUNTER 8)
 (def (same-there? f r) (and (= (use-of r) READ-THERE) (not (constant-lane? f r))))
-(def (parts-told f open from to end)
-  (uses-told f open from to end)
-  (store8 LANE-COUNTER 0 -1)
+;; The counter first, for most loops have none: who is read later costs a walk over all of F, and a bit for each register wherever ways part.
+(def (counter-told f open end)
+  (rec go (r 0)
+    (and (< r (fn-registers f))
+      (or (and (= (& (use-of r) (| READ-THERE FOUND LOOPED)) (| READ-THERE LOOPED)) (= (kind-there f r) INT) (all-writes f r open end by-one) (do (store8 LANE-COUNTER 0 r) 1)) (go (+ r 1))))))
+(def (parts-told f open to)
   (rec go (r 0 same 0 found 0)
-    (if (= r (fn-registers f)) (if (and (>= (load8 LANE-COUNTER 0) 0) (< same 8) (<= found MOST-RESULTS)) found 0)
+    (if (= r (fn-registers f)) (if (and (< same 8) (<= found MOST-RESULTS)) found 0)
       (let (u (use-of r) k (kind-there f r))
         (if (not (& u (| READ-THERE FOUND))) (go (+ r 1) same found)
           (& u FOUND)
@@ -171,7 +174,7 @@
               (result? r to) (if (= k VAL) 0 (go (+ r 1) same (+ found 1)))
               (go (+ r 1) same found))
           (& u LOOPED)
-            (if (and (< (load8 LANE-COUNTER 0) 0) (= k INT) (all-writes f r open end by-one)) (do (store8 LANE-COUNTER 0 r) (go (+ r 1) same found)) 0)
+            (and (= r (load8 LANE-COUNTER 0)) (go (+ r 1) same found))
           (constant-lane? f r) (go (+ r 1) same found)
           (= k VAL) 0
           (go (+ r 1) (+ same 1) found))))))
@@ -295,7 +298,8 @@
 (def (laned-block? f p open block to)
   (let (end (lane-place open) mark (made) from (lane-start f block open))
     (and
-      (do (if (not (load8 LANE-SETS 0)) (store8 LANE-SETS 0 (reads-later f))) (parts-told f open from to end))
+      (do (uses-told f open from to end) (counter-told f open end))
+      (do (if (not (load8 LANE-SETS 0)) (store8 LANE-SETS 0 (reads-later f))) (parts-told f open to))
       (answers-there? f from to)
       (let (n (lane-function f from p to))
         (if (and (not (load8 LANE-LOST 0)) (in-lanes? (fn n)) (lanes-fit (fn n))) (do (store8 LANE-ROWS 0 (fn-rows f)) (laned-rows f open from to n) 1)
