@@ -78,7 +78,7 @@
 (def (number? (v val)) (or (int? v) (float? v) (boxed? v)))
 (quiet (js-float (v val)) num (if JS (to-num (js-number-plain v)) 0.0))
 (rare (js-float-asked (v val)) num (if JS (js-float (js-plain v)) 0.0))
-(def (as-float (v val)) num (if JS (if (float? v) (num-of v) (int? v) (float (int-of v)) (js-float-asked v)) (num-of v)))
+(def (as-float (v val)) num (if JS (if (float? v) (num-of v) (int? v) (float (int-of v)) (= (facts-say F-NO-OBJECT v v) 1) (js-float v) (js-float-asked v)) (num-of v)))
 (def (to-num (v val)) num (if (float? v) (num-of v) (float (int-of v))))
 
 ;; AN ERROR goes to the handler first, while all that led to it still stands, and so do the handler's own errors, until it makes none. What it gives is thrown.

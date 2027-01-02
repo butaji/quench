@@ -376,7 +376,24 @@
 (def (table-being s) (and (= (& s 255) K-TABLE) (one-of s)))
 ;; A write contributes to the join. It only needs the previous slot
 ;; retained for tables that can already hold library functions.
+;; ITEMS. An array that is written out, as `[a, b]` is, and never written to again: what stands at each of its first places is known apart, under AT-ITEM - i.
+;; ITEMS-MIXED: something else writes to it. Numbers may be kept in another form in the list (ONE FORM below), so only an object or nil is told from it.
+(def AT-ITEM -100) (def MOST-ITEMS 64) (def ITEMS-MIXED -33)
+(def (items-mixed m x) (if (and JS (table-being m)) (so-it-is m ITEMS-MIXED)))
+(def (item-number key) (if (and (known key) (small? (val (lo key)))) (let (n (int48 (val (lo key)))) (if (u< n MOST-ITEMS) n -1)) -1))
+(def (item-known? m n)
+  (and (table-being m) (not (from-before? m)) (not (one-of-many? m)) (not (lost? m)) (not (some? (fact-of-both m ITEMS-MIXED))) (not (some? (fact-of-both m ANY-KEY)))
+       (< n (load8 (fact-of-both m MADE-WITH) 16)) (some? (fact-of-both m MADE-WITH))
+       (let (q (fact-of-both m (- AT-ITEM n))) (or (not (some? q)) (and (one-of (being-in q)) (>= (load8 q 16) 0) (<= (load8 q 24) BELOW-TAG))))))
+;; Joins p with item KEY of all in s, if all are such arrays.
+(closed (item-joined? p s k key)
+  (let (n (if (and JS (= k ELEMENT) (one-of s)) (item-number key) -1))
+    (and (>= n 0) (rec go (i 0) (or (= i (many-in s)) (and (item-known? (being-at s i) n) (go (+ i 1)))))
+      (do (rec go (i 0) (if (< i (many-in s)) (let (m (being-at s i)) (do (list-asked m k) (join-fact! p (fact-of-both m (- AT-ITEM n))) (go (+ i 1)))))) 1))))
 (def (put-under s k g x)
+  (if (and JS (or (= k ELEMENT) (= k ANY-KEY) (js-length? k))) (each-of s items-mixed 0))
+  (put-with s k g x))
+(def (put-with s k g x)
   (rec go (i 0) (if (< i (many-in s)) (let (m (being-at s i)) (do (if (table-being m) (do (list-asked m k) (call g (if (from-before? m) (fact-of-both m k) (fact-place m k)) x)) (may-be-table m) (call g (fact-place UNSEEN k) x)) (go (+ i 1)))))))
 ;; ONE FORM. All numbers of JavaScript are of one type, so a place where fractions come keeps whole numbers as fractions as well: who reads it knows what
 ;; it gets. The first that is surely a fraction makes it so. What was known of the place is forgotten once and everybody walks again; if somebody still
@@ -849,8 +866,8 @@
 (def (always-there? m k) (and (table-being m) (some? (fact-of-both m (made-with k))) (stays-there? m k)))
 ;; Once it is there, nobody puts nil there.
 (rare (stays-there? m k)
-  (and (no-nil? m k) (or (> k ANY-KEY) (= k META)) (table-being m) (some? (fact-of-both m k)) (no-nil? m ANY-KEY)
-    (or (not (lost? m)) (and (no-nil? UNSEEN k) (no-nil? UNSEEN ANY-KEY)))))
+  (and (no-nil? m k) (or (> k ANY-KEY) (= k META)) (table-being m) (some? (fact-of-both m k)) (no-nil? m (any-for k))
+    (or (not (lost? m)) (and (no-nil? UNSEEN k) (no-nil? UNSEEN (any-for k))))))
 (rare (no-nil? m k) (let (p (fact-of-both m k) s (being-in p)) (or (not (some? p)) (> (load8 p 16) 0) (< (load8 p 24) 0) (and (< s PLAIN-VALUE) (= (& s 1) 0)))))
 ;; A list only gets longer if nil is never put into it: so it has as many elements as it was made with.
 (closed (least-count s)
@@ -912,13 +929,25 @@
     (if q (do (if (some? q) (call g x (asked q))) (go (load8 q 48))))))
 ;; Escaped tables share a first-write subscription for each key, including the wildcard.
 (def (read-under p m k lost)
-  (let (q (if lost (known-fact m k) (fact-place m k)))
+  (let (q (if (and lost (!= k ANY-NAME)) (known-fact m k) (fact-place m k)))
     (if q (join-fact! p (asked q)) (asked (by-name k)))
     (and q (some? q))))
 (def (one-under p m k lost)
   (list-asked m k)
-  (if (= k ANY-KEY) (do (each-member m join-fact! p) 0)
-    (let (present (read-under p m k lost)) (do (read-under p m ANY-KEY lost) present))))
+  (if (case k (ANY-KEY NUMBERED) 1 0) (do (each-member m (if (= k ANY-KEY) join-fact! numbered-member) p) 0)
+    (let (present (read-under p m k lost)) (do (read-under p m (any-for k) lost) present))))
+;; A TEXT THAT ENDS IN A NUMBER, as `x + 1` makes one: if it is a name at all, then one that ends so. What is written under it is no news to who reads
+;; another name. ANY-NAME: what was written under a key that may be that one, too.
+(def NUMBERED-TEXT (| K-STR (<< 65536 8)))   ; no function has this number, and no object this address
+(def ANY-NAME -34)
+(def (ends-numbered? k)
+  (if (not (str? (val k))) 1
+    (let (n (str-len (val k)) end (+ (pointer k) BYTES n))
+      (and n (or (u< (- (load1 end -1) '0') 10) (= (>>> (load4 end -4) 8) 0x4e614e) (and (>= n 8) (= (load8 end -8) 0x7974696e69666e49)))))))   ; NaN, Infinity
+(def (any-for k) (if (and JS (> k 65535) (not (ends-numbered? k))) ANY-NAME ANY-KEY))
+(def NUMBERED -35)   ; the key of a read: such a text or a number
+(def (numbered-member p q) (if (or (<= (load8 q 8) ANY-KEY) (ends-numbered? (load8 q 8))) (join-fact! p q)))
+(rare (any-under s) (do (join-any! (fact-place s ANY-KEY)) (join-any! (fact-place s ANY-NAME))))
 ;; What a key is, as far as x says
 (def (name-or-element v) (let (k (if JS (key-of (val v)) (val v))) (if (str? k) (int k) (and JS (boxed? k)) ANY-KEY ELEMENT)))
 (closed (key-in x)
@@ -1293,7 +1322,7 @@
     m))
 (def (js-home-slot m) (asked (word-in m 16)))
 ;; Does an object that isn't known never get anything under k?
-(def (never-given? k) (not (or (some? (asked (fact-of-both UNSEEN k))) (some? (asked (fact-of-both UNSEEN ANY-KEY))))))
+(def (never-given? k) (not (or (some? (asked (fact-of-both UNSEEN k))) (some? (asked (fact-of-both UNSEEN (any-for k)))))))
 (def (js-property-owner m k)
   (if (not (or (= m 0) (= m ANYTHING) (is-function m))) m   ; what is no function owns itself
     (let (known (and (one-of m) (is-function m)) slot (if known (js-home-slot m) 0) prototype (int (named (js-prototype))) own (or (= k prototype) (js-length? k)))
@@ -1304,7 +1333,7 @@
             (if (and (some? q) (= (load8 q 16) (load8 q 24)) (> (load8 q 16) 0) (empty-home? v)) (stands-at (word-in m 16) (js-home v)))))
         (if (and slot (some? slot) (not (some-nil? slot))) (being-in slot)
           ;; without fields of its own it has what all functions have
-          (and known (or (> k ANY-KEY) (= k ELEMENT)) (!= k prototype) (if own (not (some? (asked (fact-of-both UNSEEN ANY-KEY)))) (never-given? k)))
+          (and known (or (> k ANY-KEY) (= k ELEMENT)) (!= k prototype) (if own (not (some? (asked (fact-of-both UNSEEN (any-for k))))) (never-given? k)))
             (let (m (table-id (loadv ROOTS R-FUNCTION-PROTO)) p (fact-place m k)) (do (if own (do (joins-length p 0) (join-fact! p (asked (fact-of-both UNSEEN k))))) m))   ; how many it takes is a number
           (do (asks-behind R-FUNCTION-PROTO) (if known (born-prototype m prototype) (join-any! (fact-place UNSEEN prototype))) 0))))))
 ;; Nobody gave function m a prototype yet: it is born with an object that only names m. What is put there, or in its place, goes through one that isn't known.
@@ -1412,7 +1441,7 @@
                       (and (formed x) (or (= (made-b x) int-word) (= (made-b x) int-val)) (>= (lo (made-a x)) 0) (< (hi (made-a x)) HALF))))))
         (let (n (int-of (val (lo (argument t i 1))))) (join! p (int (int-word 0)) (int (int-word (- n 1))) PLAIN-VALUE))
     (case g
-      lua-index (let (k (key-in (argument t i 1)) owner (property-owner (seen-what x) k)) (do (told-apart (seen-what (argument t i 1))) (row-asks (int pc) owner k) (join-under! p owner k) (if (and (not (never-nil? owner k)) (not (and (= k ELEMENT) (in-list? owner (argument t i 1)))) (or (some? p) (some? (fact-of-both OPEN GIVES)))) (join! p 0 0 NIL))))
+      lua-index (let (k (key-in (argument t i 1)) owner (property-owner (seen-what x) k)) (do (told-apart (seen-what (argument t i 1))) (row-asks (int pc) owner k) (if (not (item-joined? p owner k (argument t i 1))) (join-under! p owner (if (and JS (= (seen-what (argument t i 1)) NUMBERED-TEXT)) NUMBERED k))) (if (and (not (never-nil? owner k)) (not (and (= k ELEMENT) (in-list? owner (argument t i 1)))) (or (some? p) (some? (fact-of-both OPEN GIVES)))) (join! p 0 0 NIL))))
       (lua-set-index lua-field) (let (owner (property-owner (seen-what x) 0) k (key-in (argument t i 1)) v (argument t i 2))
         (told-apart (seen-what (argument t i 1)))
         (row-asks (int pc) owner k)
@@ -1422,7 +1451,10 @@
         ;; A __newindex method can keep all three arguments and write a different value.
         (if (and (= g lua-set-index) (some-of owner redirected?)) (do (got-away x) (args-away t i 2)))
         (if (and JS (known v) (js-nullish? (val (lo v)))) (each-of owner null-written k))
-        (if (not (and JS (kept-as-fraction? owner k v))) (put-under owner k join-value! v))
+        (let (n (if (and JS (= g lua-field) (= k ELEMENT) (= (many-in owner) 1)) (item-number (argument t i 1)) -1))
+          (if (>= n 0) (do (if (table-being owner) (join-value! (fact-place owner (- AT-ITEM n)) v)) (if (not (kept-as-fraction? owner k v)) (put-with owner k join-value! v)))
+            (and JS (kept-as-fraction? owner k v)) (each-of owner items-mixed 0) (and (= g lua-field) (js-length? k)) (put-with owner k join-value! v) (put-under owner k join-value! v)))   ; its length is written out with it
+        (if (and JS (= k ANY-KEY) (!= (seen-what (argument t i 1)) NUMBERED-TEXT)) (put-under owner ANY-NAME join-value! v))
         (if (= k ELEMENT) (each-of owner key-of-list (argument t i 1)))
         (if (and (= g lua-set-index) (or (= k ELEMENT) (= k ANY-KEY))) (each-of owner not-distinct 0))
         ;; Only an assignment makes an array longer. A constructor's
@@ -1449,7 +1481,7 @@
                       shared (and JS (known arg) (= (tag-of (val (lo arg))) T-MANY))
                       n (if shared (load4 (pointer (address (val (lo arg)))) 8) (& (lo arg) 0xffffffff)))
                   (do (if shared (let (arr (val (address (val (lo arg)))) ep (fact-place m ELEMENT))
-                                   (one-told-apart m 0) (not-distinct m 0) (join! (fact-place m SHARED-LIST) 0 0 NIL)
+                                   (one-told-apart m 0) (items-mixed m 0) (not-distinct m 0) (join! (fact-place m SHARED-LIST) 0 0 NIL)
                                    (rec go (k 0) (if (< k n) (do (stands-at ep (at arr (+ k 1))) (go (+ k 1)))))))
                       (joined! (fact-place m MADE-WITH) n n PLAIN-VALUE) (join-exact! (fact-place m COVER) n n PLAIN-VALUE) (join! p 1 LAST-OBJECT m)))
       lua-cell (do (join! p 1 LAST-OBJECT (| K-VALS (<< (int pc) 8)))
@@ -1462,7 +1494,7 @@
             (rec go (k 0) (if (< k n) (do (got-away (argument t i k)) (go (+ k 1)))))))))))))
 ;; The runtime calls what stands under __name. A table under __index is only asked. One under __newindex can receive any key.
 (def (called-away s k)
-  (if (and (table-being s) (= k (int (loadv ROOTS R-NEWINDEX)))) (join-any! (fact-place s ANY-KEY))
+  (if (and (table-being s) (= k (int (loadv ROOTS R-NEWINDEX)))) (any-under s)
     (not (and (table-being s) (= k (int (loadv ROOTS R-INDEX))))) (one-away s 0)))
 (rare (got-away x) (away (seen-what x)))
 ;; Metatable m may have more in it than __index. A table can be called only if it has a method for that.
@@ -1539,11 +1571,17 @@
         name (if (and at (= (row-op at) lua-index) (held-there? in (row-a at) at (if wide (row-a (+ pc ROW)) (row-b pc)) pc)) (word-before in (row-b at) at) -1))
     (if (= name -1) 0 (name-or-element name))))
 (def (self-for t i f) ; 0: it's no method call, -1: no object has it
-  (let (k (method-name-at t) x (argument t i 1)) (if (and k (>= (seen-what x) 0)) (having (seen-what x) k f) 0)))
+  (let (k (method-name-at t) x (argument t i 1))
+    (if (and k (>= (seen-what x) 0)) (let (s (having (seen-what x) k f)) (if (and (may-be-plain? x) (!= (having K-STR k f) -1)) (if (= s -1) K-STR (either K-STR s)) s)) 0)))
 (closed (having s k f)
   (rec go (i 0 found -1)
     (if (= i (many-in s)) (if (= found 0) ANYTHING found)   ; only what nothing is known of
       (let (m (being-at s i) q (own-fact)) (do (join-under! q (property-owner m k) k) (go (+ i 1) (if (not (may-be-function? q f)) found (= found -1) m (either found m))))))))
+;; A plain value of JavaScript finds its methods where a text does: it comes along with one.
+(def (may-be-plain? x) (and JS (or (formed x) (not (range x 1 LAST-OBJECT)))))
+(def (join-self! p x self)
+  (if (not (and (may-be-plain? x) (or (= self ANYTHING) (among K-STR self)))) (join! p 1 LAST-OBJECT self)
+    (formed x) (join! p LOWEST HIGHEST self) (join! p (lo x) (hi x) self)))
 ;; The list in which function f gets what it is called with. The first stands for itself, as `this` does; of the others only what they all may be is known.
 (def (list-given f) (| K-LIST (<< (int (fn f)) 8)))
 (closed (given-in-list f t i n)
@@ -1571,7 +1609,7 @@
         (if (away? f) (args-away t i n)
          ;; it wants all in one list
          (& (fn-notes (fn f)) LISTED) (if (< n 0) (join-value! (gets f 1) (argument t i 1)) (given-in-list f t i n))
-         (rec go (k 1) (if (< k (inputs f)) (do (if (< n 0) (join-items! (gets f k) (seen-what (argument t i 1)) (- k 1)) (> k n) (join! (gets f k) 0 0 NIL) (and self (= k 1)) (join! (gets f 1) 1 LAST-OBJECT self) (join-value! (gets f k) (argument-or t i k at near))) (go (+ k 1))))))
+         (rec go (k 1) (if (< k (inputs f)) (do (if (< n 0) (join-items! (gets f k) (seen-what (argument t i 1)) (- k 1)) (> k n) (join! (gets f k) 0 0 NIL) (and self (= k 1)) (join-self! (gets f 1) (argument t i 1) self) (join-value! (gets f k) (argument-or t i k at near))) (go (+ k 1))))))
         (let (q (gets f 0)) (if (not (some? q)) (wake-one f)) (join-value! q (argument t i 0)))
         ;; only the first of several
         (let (from (asked (gives f))) (if all (join-fact! p from) (some? from) (join-pick! p (being-in from) (load8 from 16) (load8 from 24) 0)))))))
@@ -1678,8 +1716,8 @@
       (or (& what 1) (not (methods-known?))) (lib-gets-away t i n self))
     (if (or (= f lib-getmetatable) (= f lib-own-metatable)) (handed-out (table-id (loadv ROOTS R-STRINGS))))
     (if (& what 4) (do (join-any! (fact-place UNSEEN ELEMENT)) (rec go (k 1) (if (<= k n) (do (each-of (lib-gets t i k self) mixed-up 0) (go (+ k 1)))))))
-    (if (& what 8) (join-any! (fact-place UNSEEN ANY-KEY)))
-    (if (& what 16) (do (handed-out (table-id (loadv ROOTS R-FILES))) (join-any! (fact-place UNSEEN ANY-KEY))))))
+    (if (& what 8) (any-under UNSEEN))
+    (if (& what 16) (do (handed-out (table-id (loadv ROOTS R-FILES))) (any-under UNSEEN)))))
 ;; What a library function gets itself or in a list.
 (def (shown-by s) (do (told-apart s) (each-of s all-shown 0)))
 ;; A file says itself how it is shown, so that its method stays in the program is asked for here.
@@ -1687,7 +1725,7 @@
   (if (list-being m) (each-member m show-member 0)
     (and (not JS) (table-being m)) (if (among (table-id (loadv ROOTS R-FILES)) (being-in (fact-of-both m META))) (fact-of-both (table-id (loadv ROOTS R-FILES)) (int (name-of "__tostring"))))))
 (def (show-member x q) (told-apart (being-in q)))
-(def (mixed-up m x) (if (table-being m) (do (not-distinct m 0) (join-any! (fact-place m ELEMENT)) (any-key-of m 0))))
+(def (mixed-up m x) (if (table-being m) (do (items-mixed m 0) (not-distinct m 0) (join-any! (fact-place m ELEMENT)) (any-key-of m 0))))
 ;; The library turns them into texts, and what is in them: nobody else gets any of it.
 (rare (shown-through s) (if (load8 PROVING 0) (do (next-question) (through-each s))))
 (def (through-each s) (each-of s one-through 0))
@@ -1867,7 +1905,7 @@
                                 (rec go (i 0) (or (= i (many-in s)) (let (m (being-at s i)) (and (not (lost? m)) (no-nil? m ELEMENT) (no-nil? m ANY-KEY) (all-filled? m) (go (+ i 1))))))
                                 (never-nil? s (>> what 1)))))
             (each-under x s (>> what 1))
-            (if (!= (>> what 1) META) (each-under x s ANY-KEY))
+            (if (!= (>> what 1) META) (each-under x s (any-for (>> what 1))))
             (let (l0 (load8 x 16) h0 (load8 x 24)
                   has-hi (and need-nil (not (load8 PROVING 0)) (some? x) (< h0 0) (<= l0 h0) (u< (- h0 l0) (<< 1 31))))
               (if need-nil (join! x 0 0 NIL))
@@ -1902,7 +1940,8 @@
       (= op O-RET) (do (if (load8 PROVING 0) (let (w (written-as v VAL)) (joins-result (origin (load8 PART-NOW 0)) (lo w) (hi w) (seen-what v)))) v)
       (or (>= op FIRST-OWN) (= op 9))
         (let (p (fact-of-both what ROW-GIVES) v (if (and (among 0 (seen-what v)) (no-method-for? op)) (being! v (if (or (= op lua-concat) (and JS (= op lua-add) (not (sums-numbers? (call-at pc))))) K-STR (and (>= op lua-add) (<= op lua-bnot)) SOME-FORM 0)) v))
-          (do (if (and JS (= (| (being v) 1) (| MIXED-FORM 1)) (>= op lua-add) (<= op lua-mod) (!= op lua-div) (whole-as-a-rule? (load8 (call-at pc) 24)) (whole-as-a-rule? (load8 (call-at pc) 8)))
+          (do (if (and JS (= op lua-add) (= (being v) K-STR) (< (load8 (call-at pc) 8) PLAIN-VALUE)) (being! v NUMBERED-TEXT))
+              (if (and JS (= (| (being v) 1) (| MIXED-FORM 1)) (>= op lua-add) (<= op lua-mod) (!= op lua-div) (whole-as-a-rule? (load8 (call-at pc) 24)) (whole-as-a-rule? (load8 (call-at pc) 8)))
                 (being! v (| SOME-FORM (& (being v) 1))))
               (if (and (load8 PROVING 0) (known-fact what GIVES)) (join-value! p v))
               (let (res (read-result p v))
@@ -1911,7 +1950,7 @@
                         (if (and (own-tables? s) (or (= k ELEMENT) (> k ANY-KEY)) (or (lacks? s META) (nowhere-behind? s k)))
                           (let (x (own-fact))
                             (each-under x s k)
-                            (if (!= k META) (each-under x s ANY-KEY))
+                            (if (!= k META) (each-under x s (any-for k)))
                             (let (l0 (load8 x 16) h0 (load8 x 24))
                               (if (and (some? x) (< h0 0) (= (lo res) l0) (u< (- h0 l0) (<< 1 31)))
                                 (note! (made-entry res) (| (load4 (made-entry res) 0) (<< (+ (- h0 l0) 1) 32)))))))))
@@ -1967,7 +2006,7 @@
   (and (or (> k ANY-KEY) (= k META))
     (rec go (i 0) (or (= i (many-in s))
       (let (m (being-at s i))
-        (and (table-being m) (not (lost? m)) (not (holds? m k)) (not (some? (fact-of-both m ANY-KEY))) (go (+ i 1))))))))
+        (and (table-being m) (not (lost? m)) (not (holds? m k)) (not (some? (fact-of-both m (any-for k)))) (go (+ i 1))))))))
 (def (each-word x s at) (rec go (i 0) (if (< i (many-in s)) (do (join-fact! x (asked (word-in (being-at s i) at))) (go (+ i 1))))))
 (def (word-in s at) (fact-place s (+ at 0x100000000)))
 ;; THE OBJECTS that the finished program starts from have their last addresses when it is compiled, so one that the facts know is a constant.
@@ -1996,7 +2035,7 @@
       (lacks? o META) NIL -1)))
 ;; Object m is there from the start with something under k, and never gets anything else there but the same.
 (def (settled-with? m k)
-  (and (!= (where-now m) -1) (not (lost? m)) (not (some? (fact-of-both m ANY-KEY)))
+  (and (!= (where-now m) -1) (not (lost? m)) (not (some? (fact-of-both m (any-for k))))
     (let (p (fact-of-both m k)) (and (some? p) (not (some-nil? p)) (or (= k META) (some? (fact-of-both m (made-with k))))))))
 (def (read-result p v)
   (if (load8 WALKED 0) (learn! (+ p 48) 1))
@@ -2377,6 +2416,7 @@
     (do (each-object mark-meta-obj)
         (each-object mark-sub-obj)
         (store8 SUB-PROTO-READY 0 1))))
+(def (unsent pc x n) (do (store2 (+ (version-info n) DECIDED-BY) 0 0) (store8 (call-at pc) 16 0)))
 (closed (program-seen)
   (if (telling?) (store8 GIVEN-UP 0 1))
   (clear-givens)
@@ -2389,13 +2429,16 @@
     (store8 OF-TEXTS 0 (table-id (loadv ROOTS R-STRINGS)))
     (store8 SEARCH-WORK 0 0)
     ;; Finish every proof. Price a restart before changing any call target.
-    (rec again (k 0 before 0 previous initial)
+    (rec again (k 0 before 0 previous initial held 0)
       (searched g)
       (let (spent (load8 SEARCH-WORK 0) now (made))
-        (if (and (not (load8 GIVEN-UP 0))
+        ;; Versions can bring together what one function for all kept apart. If that gives up where the search before did not, all goes back.
+        (if (and held (load8 GIVEN-UP 0)) (do (each-row unsent 0) (store8 SET-COUNT 0 0) (facts-forgotten) (store8 GIVEN-UP 0 0) (searched g))
+          ;; What gave up may have mixed up what versions tell apart. Which calls go to them is only a choice, so half a search may say it, and nothing else.
+          (and (not (telling?))
                  (another-search? k before spent (- now previous) (if (and k (> now initial)) (- now (load8 FIRST-LUA 0)) 0))
-                 (| (born-set) (more-set) (versions-made) (load8 MORE-KNOWN 0)))
-          (do (facts-forgotten) (again (+ k 1) spent now)))))
+                 (if (load8 GIVEN-UP 0) (versions-made) (| (born-set) (more-set) (versions-made) (load8 MORE-KNOWN 0))))
+          (let (held (not (load8 GIVEN-UP 0))) (do (facts-forgotten) (store8 GIVEN-UP 0 0) (again (+ k 1) spent now held))))))
     (store8 OWN-AT 0 kept)
     (if (= (load8 GIVEN-UP 0) 0) 
       ;; What the last search shows to be set at birth holds without another one: it only takes nothing from what is read.

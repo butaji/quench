@@ -1,0 +1,7 @@
+object b object object 3 object b undefined
+object object object object object 
+f44 ftt
+function null 3 undefined
+(abc)
+(7)
+(7.5)
