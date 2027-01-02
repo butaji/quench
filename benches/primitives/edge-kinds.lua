@@ -45,6 +45,7 @@ function Map:at (key)
 end
 local Block = {}
 function Block:custom_hash () return self.name end
+-- AT RUN TIME
 local blocks, number, last = {}, Map.new(), {}
 for i = 1, 500 do
   blocks[i] = setmetatable({name = i * 3, in_edges = Vector.new()}, {__index = Block})
@@ -65,4 +66,4 @@ for r = 1, tonumber(arg[1]) do
     end)
   end
 end
-print(back, forth)
+print(forth * 2 + back)

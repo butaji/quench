@@ -22,6 +22,7 @@ end
 function Binary:is_satisfied () return self.direction ~= nil end
 function Binary:output () if self.direction == 'forward' then return self.v2 end return self.v1 end
 function Binary:input () if self.direction == 'forward' then return self.v1 end return self.v2 end
+-- AT RUN TIME
 local all, last = {}, {mark = 0, walk = strengths[1]}
 for i = 1, 64 do
   local next = {mark = 0, walk = strengths[i * 5 % 7 + 1]}

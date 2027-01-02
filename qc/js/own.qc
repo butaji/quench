@@ -9,6 +9,7 @@
 ;; A whole number, which may be larger than any place.
 (closed (js-whole (f val) (self val) (x val)) val
   (let (n (js-number x)) (if (int? n) n (let (v (as-float n)) (if (not (f= v v)) (int-word 0) (f= v 0.0) (int-word 0) (odd-num v) n (let (w (if (f< v 0.0) (fneg (floor (fneg v))) (floor v))) (if (f= w 0.0) (int-word 0) (short-form w))))))))
+(closed (js-number-value (f val) (self val) (x val)) val (js-number-this x))
 (def (js-is-array (f val) (self val) (x val)) val (lua-bool (js-array-like? x)))
 (def (js-array-like? (x val)) (or (js-any-array? x) (and (table? x) (js-proxy? x) (= (proxy-asked x "array" (val 0)) TRUE))))
 (closed (js-no-null (f val) (self val) (x val)) val (if (js-nullish? x) (thrown (js-error-object (loadv ROOTS R-TYPE-ERROR-PROTO) (str-text "Cannot convert undefined or null to object"))) x))
@@ -52,6 +53,10 @@
 (closed (js-keeps (f val) (l val)) val (let (t (lua-pick l 1) k (js-exact-key (lua-pick l 2)) v (lua-pick l 3)) (do (raw-put t k v (if (int? k) 0 (field-slot t k))) (val 0))))
 (def (js-single (f val) (self val) (x val)) val (num-val (num (f32 (f32 (int (as-float (js-number x))) 1) 0))))
 ;; What qx makes of the locales: where the next one is 4, how long its name is 1, the name and its text.
+(rare (cold-room slot)
+  (let (p (load8 slot 0) r (fn 1) rec (load8 r 24) mr (load8 MAPPED-ROWS 0) aft (load8 r 32)
+        m (if mr mr (if rec (+ rec (load4 r 16)) 0)))
+    (if m (+ m (- p aft)) p)))
 (def LOCALES-SIZE 393216)
 (room LOCALES LOCALES-SIZE locales-start)
 (def (locales-start to)
@@ -63,7 +68,7 @@
 ;; How the first locale writes whose name is, or begins with, the first N letters of NAME.
 (closed (js-locale (f val) (self val) (name val) (n val)) val
   (let (n (int-of n))
-    (rec go (o LOCALES)
+    (rec go (o (cold-room LOCALES))
       (let (size (load4 o 0) m (load1 o 4))
         (if (= size 0) (val 0)
           (and (>= m n) (bytes-alike? (+ o 5) (+ (int name) BYTES) n) (or (= m n) (= (load1 (+ o 5 n) 0) '-'))) (utf8-text (+ o 5 m) (- size 5 m))
@@ -151,13 +156,13 @@
 (room OWN-TEXTS OWN-TEXTS-SIZE own-texts-start)
 (def (in-words to t) (do (copy to (+ t 8) (load8 t 0)) (+ to (load8 t 0))))
 (def (bytes-alike? p q n) (rec go (k 0) (or (= k n) (and (= (load1 (+ p k) 0) (load1 (+ q k) 0)) (go (+ k 1))))))
-(def (text-called from n) (rec go (p OWN-TEXTS i 1) (let (size (load2 p 0)) (if (= size 0) 0 (and (= (load1 p 5) n) (bytes-alike? (+ p 8 (load1 p 4)) from n)) i (go (+ p size) (+ i 1))))))
+(def (text-called base from n) (rec go (p base i 1) (let (size (load2 p 0)) (if (= size 0) 0 (and (= (load1 p 5) n) (bytes-alike? (+ p 8 (load1 p 4)) from n)) i (go (+ p size) (+ i 1))))))
 (def (before-dot p n) (rec go (i 0) (if (and (< i n) (!= (load1 (+ p i) 0) '.')) (go (+ i 1)) i)))
-(def (own-texts-start to)
+(def (own-texts-start start)
   (let (all (JS-TEXTS) end (behind-term all))
-    (rec group (g (+ all 8) to to)
+    (rec group (g (+ all 8) to start)
       (if (< g end)
-        (let (last (behind-term g) object (term-place (load8 g 8)) maker (if (and (= (load8 object 0) 10) (bytes-alike? (+ object 8) (+ "globalThis" 8) 10)) COMES-LATER (let (n (load8 object 0) m (before-dot (+ object 8) n)) (if (= m n) (let (i (text-called (+ object 8) n)) (if i i (+ BY-OBJECT (term-wide object)))) (text-called (+ object 8) m)))))
+        (let (last (behind-term g) object (term-place (load8 g 8)) maker (if (and (= (load8 object 0) 10) (bytes-alike? (+ object 8) (+ "globalThis" 8) 10)) COMES-LATER (let (n (load8 object 0) m (before-dot (+ object 8) n)) (if (= m n) (let (i (text-called start (+ object 8) n)) (if i i (+ BY-OBJECT (term-wide object)))) (text-called start (+ object 8) m)))))
           (rec row (r (+ g 16) to to begins (term-place (load8 g 8)))
             (if (= r last) (group last to)
               (let (name (term-place (load8 r 8)) n (load8 name 0) text (term-place (load8 r 16))
@@ -168,7 +173,7 @@
 ;; The list of the bindings remembers which were read: a finished program has it, too.
 (def (text-read? n) (!= (integer-get (loadv ROOTS R-BINDINGS) (int-word n)) 0))
 (def (said? p n) (and (said-bit? (load2 p 2)) (not (text-read? n)) (let (by (load2 p 6) asked (bit-of-room NAMES-ASKED (few-bits (load2 p 2)))) (if (= by 0) 1 (= by COMES-LATER) asked (>= by BY-OBJECT) (and asked  (both-said? (- by BY-OBJECT) (load2 p 2))) (text-read? (- by 1)))) (is-name? (+ p 8 (load1 p 4)) (load1 p 5))))
-(data (JS-OWN) ("#nodePathNormalize" js-path-normalize ALL) ("#nodePathJoin" js-path-join ALL) ("#nodePathIsAbsolute" js-path-is-absolute ALL) ("#nodePathDirname" js-path-dirname ALL) ("#nodePathBasename" js-path-basename ALL) ("#nodePathExtname" js-path-extname ALL) ("#nodePathParse" js-path-parse ALL) ("#nodePathFormat" js-path-format ALL) ("#nodePathResolve" js-path-resolve ALL) ("#nodePathRelative" js-path-relative ALL) ("#nodeCache" js-node-cache) ("#nodeRequire" js-node-require) ("#nodeInstall" js-node-install) ("#fn" js-callable) ("#gap" js-gap) ("#full" js-full) ("#at" js-at-place) ("#int" js-whole) ("#array" js-is-array) ("#like" js-like) ("#made" js-made-in) ("#object" js-no-null) ("#keys" js-keys) ("#above" js-above-of) ("#proto" js-below) ("#trim" js-trimmed) ("#single" js-single) ("#lib" js-gets-own) ("#answers" js-answers-for ALL) ("#block" js-block-told) ("#table" js-plain-table) ("#json" js-json) ("#jsontext" js-json-text) ("#find" js-finds) ("#keep" js-keeps ALL) ("#clock" js-clock) ("#days" js-days) ("#date" js-date) ("#plain" js-plain-of) ("#symbol" js-symbol) ("#says" js-symbol-says) ("#format" js-formatted) ("#uri" js-uri-in) ("#unuri" js-uri-out)
+(data (JS-OWN) ("#numberValue" js-number-value) ("#nodePathNormalize" js-path-normalize ALL) ("#nodePathJoin" js-path-join ALL) ("#nodePathIsAbsolute" js-path-is-absolute ALL) ("#nodePathDirname" js-path-dirname ALL) ("#nodePathBasename" js-path-basename ALL) ("#nodePathExtname" js-path-extname ALL) ("#nodePathParse" js-path-parse ALL) ("#nodePathFormat" js-path-format ALL) ("#nodePathResolve" js-path-resolve ALL) ("#nodePathRelative" js-path-relative ALL) ("#nodeCache" js-node-cache) ("#nodeRequire" js-node-require) ("#nodeInstall" js-node-install) ("#fn" js-callable) ("#gap" js-gap) ("#full" js-full) ("#at" js-at-place) ("#int" js-whole) ("#array" js-is-array) ("#like" js-like) ("#made" js-made-in) ("#object" js-no-null) ("#keys" js-keys) ("#above" js-above-of) ("#proto" js-below) ("#trim" js-trimmed) ("#single" js-single) ("#lib" js-gets-own) ("#answers" js-answers-for ALL) ("#block" js-block-told) ("#table" js-plain-table) ("#json" js-json) ("#jsontext" js-json-text) ("#find" js-finds) ("#keep" js-keeps ALL) ("#clock" js-clock) ("#days" js-days) ("#date" js-date) ("#plain" js-plain-of) ("#symbol" js-symbol) ("#says" js-symbol-says) ("#format" js-formatted) ("#uri" js-uri-in) ("#unuri" js-uri-out)
   ("#view" js-view) ("#of" js-view-of) ("#size" js-kind-size) ("#move" js-moved) ("#look" js-looked) ("#put" js-put-in) ("#escape" js-escape) ("#read" js-file-read) ("#locale" js-locale) ("#last" js-last) ("#parts" js-parts) ("#code" js-module-code) ("#cell" js-cell) ("#from64" js-from-64) ("#asint" js-as-int) ("#asuint" js-as-uint)
   ("#proxy" js-proxy-made) ("#asked" proxy-asked-for) ("#get" js-read-for) ("#set" js-written-for)
   ("#wasm" js-wasm-begins) ("#module" js-wasm-module) ("#ports" js-wasm-says) ("#links" js-wasm-links) ("#sections" js-wasm-sections) ("#exception" js-wasm-exception) ("#memory" js-wasm-memory) ("#buffer" js-wasm-buffer) ("#grows" js-wasm-grows) ("#cells" js-wasm-table) ("#global" js-wasm-global) ("#function" js-wasm-function))
@@ -186,9 +191,9 @@
 ;; One text for what the program says of each group: #lib(Array.prototype,{map(f,t){..},..}); How long it is.
 (def (put-bytes to from n) (do (copy to from n) (+ to n)))
 (def (letters-in to w n) (do (store8 to 0 w) (+ to n)))
-(def (js-node-require-row? (p val)) (and (= (load1 p 5) 7) (bytes-alike? (+ p 8 (load1 p 4)) (+ "require" 8) 7)))
+(def (js-node-require-row? p) (and (= (load1 p 5) 7) (bytes-alike? (+ p 8 (load1 p 4)) (+ "require" 8) 7)))
 (closed (texts-said to)
-  (rec row (p OWN-TEXTS n 0 o to from p some 0)
+  (rec row (p (cold-room OWN-TEXTS) n 0 o to from p some 0)
     (let (size (load2 p 0) begins (load1 p 4) ends (and some (or (= size 0) begins)) o (if ends (letters-in o 0x3b297d 3) o) some (if ends 0 some) from (if begins p from))   ; `});`
       (if (= size 0) (do (store8 o 0 0) (- o to))
         (and (js-node-require-row? p) (not (js-node-enabled?))) (row (+ p size) (+ n 1) o from some)
@@ -215,8 +220,8 @@
   (answered-with "Intl" "format") (answered-with "Intl" "compare") (answered-with "Locale" "language") (answered-with "Locale" "script") (answered-with "Locale" "region") (answered-with "Locale" "baseName")
   (answered-with "WebAssembly" "buffer") (answered-with "WebAssembly" "value") (answered-with "WebAssembly" "length") (answered-with "WebAssembly" "JSTag") (answered-with "WebAssembly" "Uint8Array")
   (answered-with "Int8Array" "TypedArray$") (answered-with "Uint8Array" "TypedArray$") (answered-with "Uint8ClampedArray" "TypedArray$") (answered-with "Int16Array" "TypedArray$") (answered-with "Uint16Array" "TypedArray$") (answered-with "Int32Array" "TypedArray$") (answered-with "Uint32Array" "TypedArray$") (answered-with "Float32Array" "TypedArray$") (answered-with "Float64Array" "TypedArray$") (answered-with "BigInt64Array" "TypedArray$") (answered-with "BigUint64Array" "TypedArray$"))
-(def (any-text-said?) (rec go (p OWN-TEXTS n 0) (let (size (load2 p 0)) (if (= size 0) 0 (said? p n) 1 (go (+ p size) (+ n 1))))))
+(def (any-text-said?) (rec go (p (cold-room OWN-TEXTS) n 0) (let (size (load2 p 0)) (if (= size 0) 0 (said? p n) 1 (go (+ p size) (+ n 1))))))
 (def (library-said)
   (if (program-says? "globalThis") (rec go (i 0) (if (< i 512) (do (store8 (+ NAMES-ASKED i) 0 -1) (go (+ i 8))))))
   (if (any-text-said?) (texts-read))
-  (if (load8 (fn 1) 48) (sys 28 (pages OWN-TEXTS) (- OWN-TEXTS-SIZE PAGE) 4)))   ; nobody writes there, so the file of quench still has them
+  (if (load8 (fn 1) 48) (sys 28 (pages (cold-room OWN-TEXTS)) (- OWN-TEXTS-SIZE PAGE) 4)))   ; nobody writes there, so the file of quench still has them

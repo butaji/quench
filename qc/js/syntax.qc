@@ -509,7 +509,9 @@
 (rare (js-number-else (x val)) val
   (if (= x TRUE) (int-word 1) (or (= x FALSE) (= x JS-NULL) (and (str? x) (all-white? (flat x)))) (int-word 0)
     (and (str? x) (wide-text? x)) (let (t (trimmed (flat x) 3)) (if (wide? t) (num-val (num F-NAN)) (js-number-plain t)))
-    (big? x) (js-type-fails "Cannot convert a BigInt value to a number") (num-val (num F-NAN))))
+    (big? x) (js-type-fails "Cannot convert a BigInt value to a number")
+    (and (str? x) (js-symbol-text? x)) (js-type-fails "Cannot convert a Symbol value to a number")
+    (num-val (num F-NAN))))
 (def (js-number-plain (x val)) val
   (if (int? x) x (float? x) (num-val (num-of x))
     (let (n (if (str? x) (js-text-number x) (boxed? x) (num-val (float (int-of x))) (val 0))) (if n n (js-number-else x)))))
@@ -672,11 +674,14 @@
 (def (own-function-self i) (if (cell? i) -1 i))
 (def (function-filled i r) (do (variable-at i) (assign-to (e-kind) (e-a) (e-b) r)))
 ;; Is P, what the right side has under `prototype`, among those that x comes from?
+;; That X is an object is asked in front of its kind, each as its own question: so the way where P is its prototype knows that it is a table.
+;; A function has P only if its own properties were given it, and then facts say that P has one below it.
 (def (js-is (x val) (p val))
   (if (not (table? p)) (js-is-bad x p)
-    (table? x) (let (m (meta-in x)) (if (= m p) 1 (= m 0) 0 (= (facts-say F-NO-SUB p p) 1) 0 (js-comes-from (if (table? m) (meta-of m) x) p)))
-    (is-function (kind-of x)) (js-comes-from (let (m (meta-of (js-home x))) (if (or (= m 0) (table? m)) m (js-home x))) p)
-    0))
+    (or (number-or-plain? x) (not (object-word? x))) 0
+    (= (load1 x 0) K-TABLE) (let (m (meta-in x)) (if (= m p) 1 (= m 0) 0 (= (facts-say F-NO-SUB p p) 1) 0 (js-comes-from (if (table? m) (meta-of m) x) p)))
+    (or (not (is-function (load1 x 0))) (= (facts-say F-NO-SUB p p) 1)) 0
+    (js-comes-from (let (m (meta-of (js-home x))) (if (or (= m 0) (table? m)) m (js-home x))) p)))
 (rare (js-is-bad (x val) (p val))
   (if (function-object? p) (js-is x (js-home p))
       (fails "Right-hand side of 'instanceof' is not callable")))

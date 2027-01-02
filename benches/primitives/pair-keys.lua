@@ -14,6 +14,7 @@ local function build(lo, hi)
   local mid = (lo + hi - (lo + hi) % 2) / 2
   return {key = point((mid - mid % 16) / 16 * 2.0, mid % 16 * 2.0), value = mid, left = build(lo, mid - 1), right = build(mid + 1, hi)}
 end
+-- AT RUN TIME
 local root = build(0, 255)
 local function find(key)
   local node = root

@@ -33,6 +33,7 @@ function Walk:do_dfs (current_node, current)
   return last_id
 end
 
+-- AT RUN TIME
 local nodes = {}
 for i = 1, N do nodes[i] = Node.new(i) end
 for i = 1, N do
