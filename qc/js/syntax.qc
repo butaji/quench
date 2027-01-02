@@ -386,6 +386,9 @@
 (def (js-product (a val) (b val)) val (times 0 a b))
 ;; A non-negative whole number modulo a positive small whole number is always a small whole number in [0, b - 1].
 (quiet (js-mod-int-other (a val) (b val)) val (if JS (int-word (trunc (rest-of (as-float a) (as-float b)))) (val 0)))
+;; A sum that only operations on bits hear needs no more than its lowest 32 bits, however long it gets.
+(def (js-bit-sum (a val) (b val)) val
+  (int-word (js-i32 (if (ints? a b) (+ (int-of a) (int-of b)) (js-bits-in (lua-add a b))))))
 (def (js-int-mod (a val) (b val)) val
   (if (and (ints? a b) (> (int-of b) 0) (>= (int-of a) 0)) (int-word (mod-of (int-of a) (int-of b)))
     (js-mod-int-other a b)))
@@ -402,11 +405,11 @@
                   (and (= op O-CONST) (let (c (val (row-constant f i))) (and (int? c) (!= (int-of c) 0))))
                   (and (= op lua-add) (> most 0) (or (never-below? f i (row-a r) (- most 1)) (never-below? f i (row-b r) (- most 1)))))
             (and (not (parts-ways? op)) (!= op O-END) (go (- i 1)))))))))
-;; Row R reads X: does it take -0 for 0?
+;; Row R reads X: does it take -0 for 0? With MOST below 0: does it hear no more of X than its 32 bits?
 (def (deaf? f sets k x most)
   (let (r (row-at (fn-rows f) k) op (row-op r))
     (or (on-bits? op)
-      (case op (lua-eq lua-ne lua-same lua-other js-eq lua-lt lua-le lua-truth lua-not) 1 0)
+      (and (>= most 0) (case op (lua-eq lua-ne lua-same lua-other js-eq lua-lt lua-le lua-truth lua-not) 1 0))
       (and (> most 0)
         (or (and (or (= op lua-add) (= op lua-sub)) (!= (row-a r) (row-b r)) (never-below? f k (if (= (row-a r) x) (row-b r) (row-a r)) most))
             (and (or (= op lua-add) (= op lua-sub) (= op lua-mul) (= op js-product) (= op O-MOVE)) (unsigned-nought? f sets k (- most 1))))))))
@@ -416,7 +419,8 @@
   (let (rows (fn-rows f) n (fn-count f) d (row-d (row-at rows i)))
     (rec go (k (+ i 1))
       (let (r (row-at rows k) op (row-op r))
-        (if (or (>= k n) (parts-ways? op) (= op O-END)) (rec all (k 0) (or (>= k n) (and (or (not (takes-in? rows k d)) (deaf? f sets k d most)) (all (+ k (row-width (row-at rows k)))))))
+        (if (and (< k n) (= op O-AGAIN) (spent sets (row-place r) d)) 1   ; the next round begins without it
+          (or (>= k n) (parts-ways? op)) (rec all (k 0) (or (>= k n) (and (or (not (takes-in? rows k d)) (deaf? f sets k d most)) (all (+ k (row-width (row-at rows k)))))))
           (takes-in? rows k d) (and (deaf? f sets k d most) (or (and (= (made-before rows k) d) (spent sets k d)) (= (row-d r) d) (go (+ k (row-width r)))))
           (or (and (writes op) (= (row-d r) d)) (go (+ k (row-width r)))))))))
 ;; A square is never -0: even -0 * -0 is +0.
@@ -454,6 +458,7 @@
       (if (< i (fn-count f))
         (let (r (row-at rows i))
           (do (if (and (= (row-op r) lua-mul) (or (= (row-a r) (row-b r)) (unsigned-nought? f sets i 3))) (do (store2 r 0 js-product) (if (steps-of f) (store8 (- rows 8) 0 (steps-of f)))))
+              (if (and (= (row-op r) lua-add) (unsigned-nought? f sets i -1)) (do (store2 r 0 js-bit-sum) (if (steps-of f) (store8 (- rows 8) 0 (steps-of f)))))
               (if (and (= (row-op r) lua-mod) (const-int-ge? f (const-in-block f (row-b r) r) 1) (nonneg-int-reg? f (row-a r)))
                 (do (store2 r 0 js-int-mod) (if (steps-of f) (store8 (- rows 8) 0 (steps-of f)))))
               (go (+ i (row-width r)))))))))

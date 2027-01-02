@@ -1386,7 +1386,7 @@
         (do (one-away f 0) (one-away m 0))))
 (def (plain-asked s) (if (>= s 0) (each-of s one-text-asked 0)))
 ;; How many of its operands G asks so. A row with one names register 0 as the other: that is the function itself.
-(def (asks-plain g) (if JS (case g (lua-unm lua-bnot js-number) 1 (js-ushr js-int-mod js-product lua-lt lua-le js-eq) 2 (if (and (>= g lua-add) (< g lua-unm)) 2 0)) 0))
+(def (asks-plain g) (if JS (case g (lua-unm lua-bnot js-number) 1 (js-ushr js-int-mod js-product js-bit-sum lua-lt lua-le js-eq) 2 (if (and (>= g lua-add) (< g lua-unm)) 2 0)) 0))
 (def (perhaps-object? m) (and (>= m 0) (!= (& m 255) K-STR) (!= (& m 255) K-INT)))
 (def (surely-no-object? v) (not (some-of (seen-what v) perhaps-object?)))
 (def (answers-itself? m) (or (may-be-table m) (table-being m) (is-function m)))
@@ -1841,6 +1841,8 @@
 (rare (args-away t i n) (rec go (k 1) (if (<= k (if (< n 0) 1 n)) (do (got-away (argument t i k)) (go (+ k 1))))))
 
 ;; What it gave: v, with all that is known of it, or NEVER: nobody gets here, as far as is known by now.
+;; One function of the program that takes its arguments as one list.
+(def (own-listed? s) (and (= (& s 255) K-LISTED) (one-of s) (>= (>> s 8) (load8 FIRST-LUA 0))))
 ;; The function K (0..3) of at most 4 that s stands for, or -1.
 ;; Three or four targets are only split when their combined rows are small.
 ;; Is what S says function N of the library?
@@ -1894,7 +1896,7 @@
     (= what F-NO-OBJECT) (const (and (not (load8 PROVING 0)) (surely-no-object? v)) INT)
     (= what F-DENSE) (const (and (or (and (known v) (= (lo v) 0)) (js-length? (key-in v))) (all-dense? (seen-what base))) INT)
     (for-parts? what) (part-heard what v base)
-    (= what F-CALLEE) (const (let (k (lo base)) (if (= k 3) (and (known v) (= (lo v) lib-find)) (= k 2) (most-taken (seen-what v)) (= k 6) (and (not (known v)) (anybodys? (seen-what v))) (> k 7) (is-library? (seen-what v) k) (one-of-few (seen-what v) (if (>= k 4) (- k 2) k)))) INT)
+    (= what F-CALLEE) (const (let (k (lo base)) (if (= k 3) (and (known v) (= (lo v) lib-find)) (= k 2) (most-taken (seen-what v)) (= k 6) (and (not (known v)) (anybodys? (seen-what v))) (= k 7) (own-listed? (seen-what v)) (> k 7) (is-library? (seen-what v) k) (one-of-few (seen-what v) (if (>= k 4) (- k 2) k)))) INT)
     (= what F-ROUND) (if (load8 PROVING 0) base (const (if (and (known v) (< (lo v) 0)) (aot-blocks (lo v)) (and (known v) (= (load1 (+ ROUNDS (lo v)) 0) PROVED))) INT))
     (= what F-BEHIND)
       (if (and (known v) (u< (lo v) 3))

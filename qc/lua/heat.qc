@@ -2,8 +2,8 @@
 ;; a heap address. A function takes at most seven arguments, closure first.
 (room JIT 8)              ; `hot`, or 0
 (room GUARD-SPEC 8)
-(def PROF-SIZE 304)       ; hits 1, free 1, FUEL at the last entry 2, score 4, alias 4, which code of it is the newest 4, 6 params * 32, 4 upvals * 16, how many calls came near the end 8, rows walked for it so far 8, the loop that was looked at last + 1, 4, the score that pays for its code once more 4, how many rows the interpreter has run in it since 8
-(def COST-SO-FAR 280) (def LOOP-LOOKED 288) (def PAID-AT 292) (def LOOP-RAN 296)
+(def PROF-SIZE 312)       ; hits 1, free 1, FUEL at the last entry 2, score 4, alias 4, which code of it is the newest 4, 6 params * 32, 4 upvals * 16, how many calls came near the end 8, rows walked for it so far 8, the loop that was looked at last + 1, 4, the score that pays for its code once more 4, how many rows the interpreter has run in it since 8, what its code costs (COST-OF) 8
+(def COST-SO-FAR 280) (def LOOP-LOOKED 288) (def PAID-AT 292) (def LOOP-RAN 296) (def COST-KEPT 304)
 (def CHANGED 276) (def QUIET 277) (def POLY-ARGS 278)
 (room PROFILE (* 65536 PROF-SIZE))
 (def (prof n) (+ PROFILE (* PROF-SIZE (- n (load8 FIRST-LUA 0)))))
@@ -232,7 +232,9 @@
 ;; A call gains by each row that it goes through: one that leaves out few of them pays as soon as a small one. A loop's rounds are scored like calls, but go through less.
 (def (cost-of f)
   (let (cost (entry-cost (fn-count f)))
-    (if (or (<= cost WORTH) (& (load4 f 32) HAS-LOOP)) cost (min cost (/ (* WORTH (fn-count f)) (max 1 (rows-passed f)))))))
+    (if (or (<= cost WORTH) (& (load4 f 32) HAS-LOOP)) cost
+      (let (p (+ (prof (number-of-fn f)) COST-KEPT) kept (load8 p 0))
+        (if kept kept (let (cost (min cost (/ (* WORTH (fn-count f)) (max 1 (rows-passed f))))) (do (store8 p 0 cost) cost)))))))   ; asked for at every look, and its rows stay
 (def (price-of f) (let (cost (cost-of f)) (if JS (* ROUNDS-PER-VISIT (max (* 2 WORTH) cost)) cost)))
 ;; Price and score are rounds; unspent is visits, so convert the full price with WALKED-PER-ROUND.
 (def (pending-price p f) (<< (price-of f) (min (load1 p CHANGED) 2)))

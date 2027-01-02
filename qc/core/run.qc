@@ -240,7 +240,7 @@
       (= op 8) (let (v (operand ops pc at FED-A last)) (if live (int v) (do (store8 at 0 (if (in-parts? f) (told pc v (val 0)) v)) -1)))
       (and live (or (< op 8) (= op O-ROUND)))   ; ROUND: O-AGAIN where nobody counts the rounds
         (if (and (= op 6) (let (n (load8 FUEL 0)) (if (and (< n -1) (<= (row-d pc) LOOKS-NOW)) (do (store8 FUEL 0 (+ n 1)) 0) (and (!= n 0) (round-counted (row-d pc))))))
-          (loop-seen f (- (row-d pc) 1) at)
+          (loop-seen f (- (row-d pc) 1) at (row-at f (pool-place pc)))
           (if (and (= op 2) (int (if (handed ops) last (reg-of at (row-d pc))))) (go-on-with (+ pc ROW) then at f live to (val 0) held)
             (go-on-with (if (and (= op O-ROUND) (= then 0)) (looped-to (row-at f (pool-place pc))) (row-at f (pool-place pc))) (if (= op O-ROUND) then 0) at f live to (if (= op O-ROUND) last (val 0)) held)))
       (case op
