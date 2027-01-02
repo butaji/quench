@@ -21,6 +21,8 @@ variant directive, harness and source form one script. This changes harness
 strictness, hoisting and source directive handling, so these counts diagnose
 migration gaps only. Raw and parse-negative scripts omit the harness. Native
 parse negatives use the same parser through aot without running guest code.
+Native async scripts require a clean exit and one completion from the pinned
+doneprintHandle.js, with its output distinguished from ordinary print calls.
 """
 import argparse
 from collections import Counter
@@ -103,7 +105,7 @@ def unsupported(flags, negative, modules=False, typed=False, agents=False):
             return f"negative {negative['phase']} {negative['type']}"
 
 
-def prelude(harness, meta):
+def prelude(harness, meta, marker=b""):
     flags = meta.get("flags", [])
     # A parse negative must fail on the test itself, never in an include.
     if "raw" in flags or meta.get("negative", {}).get("phase") == "parse":
@@ -115,7 +117,17 @@ def prelude(harness, meta):
     # The experimental host owns this setting in the fresh realm. Configure
     # it before includes can observe it. Preserve the test's directive prologue.
     setup = b"".join(b"$262.agent.setCanBlock(" + v + b");\n" for k, v in CAN_BLOCK.items() if k in flags)
-    return setup + b"".join((harness / name).read_bytes() + b"\n" for name in names)
+    parts = [setup]
+    for name in names:
+        part = (harness / name).read_bytes() + b"\n"
+        if marker and name == "doneprintHandle.js":
+            # Only the harness sees this print binding. Ordinary print and
+            # console output cannot stand in for an actual callback.
+            part = (b'var print = console.log; var $DONE = (function(log) {\n'
+                    b'function print(s) { log("' + marker + b'" + s); }\n'
+                    + part + b'return $DONE; })(print);\n')
+        parts.append(part)
+    return b"".join(parts)
 
 
 # Quench reserves this status for a normally completed script whose job
@@ -123,7 +135,7 @@ def prelude(harness, meta):
 NOTIFIED = 5
 
 
-def verdict(run, negative, asynchronous, filename="case.js", module=False, native=False):
+def verdict(run, negative, asynchronous, filename="case.js", module=False, native=False, marker=b""):
     notified = (not native and run.returncode == NOTIFIED and not module and not asynchronous
                 and bool(run.stderr))
     completed = not run.returncode or notified
@@ -154,8 +166,8 @@ def verdict(run, negative, asynchronous, filename="case.js", module=False, nativ
         detail = run.stderr[:240].decode(errors="replace").strip()
         return "fail", f"exit {run.returncode} {detail}"
     if asynchronous:
-        messages = [s for s in run.stdout.splitlines() if s.startswith(b"Test262:AsyncTest")]
-        if messages != [b"Test262:AsyncTestComplete"]:
+        messages = [s for s in run.stdout.splitlines() if s.startswith(marker + b"Test262:AsyncTest")]
+        if messages != [marker + b"Test262:AsyncTestComplete"]:
             return "fail", "missing or invalid async completion"
     return "pass", ""
 
@@ -192,15 +204,16 @@ def check(path, suite, command, timeout, modules=False, typed=False, agents=Fals
         reason = unsupported(flags, negative, modules, typed, agents)
         parse_only = native and negative and negative["phase"] == "parse"
         if native and not reason and not parse_only:
-            if "async" in flags:
-                reason = "async host"
+            if "async" in flags and "raw" in flags:
+                reason = "raw async host"
             elif "dynamic-import" in meta.get("features", []):
                 reason = "dynamic import host"
         if reason:
             return [(mode, "unsupported", reason) for mode in modes(flags)]
         if not native:
             command = [*command, "--js"]
-        harness = prelude(suite / "harness", meta)
+        marker = os.urandom(16).hex().encode() if native and "async" in flags and not parse_only else b""
+        harness = prelude(suite / "harness", meta, marker)
         with TemporaryDirectory() as work:
             module = "module" in flags
             # Keep the original module path and import identities, including
@@ -225,7 +238,7 @@ def check(path, suite, command, timeout, modules=False, typed=False, agents=Fals
                 try:
                     run = subprocess.run(invocation, cwd=cwd, timeout=timeout,
                                          stdin=subprocess.DEVNULL, capture_output=True)
-                    results.append((mode, *verdict(run, negative, "async" in flags, filename, module, native)))
+                    results.append((mode, *verdict(run, negative, "async" in flags, filename, module, native, marker)))
                 except subprocess.TimeoutExpired:
                     results.append((mode, "timeout", f"{timeout}s"))
     except (OSError, ValueError, KeyError, TypeError, yaml.YAMLError) as error:

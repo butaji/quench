@@ -69,9 +69,21 @@ class Runner(unittest.TestCase):
         self.assertEqual(self.check(bad, process(-11), native=True)[0][1], "fail")
         self.assertEqual(self.check(b"/*---\nflags: [module]\n---*/", native=True, modules=True)[0][1], "unsupported")
 
-        for meta in (b"flags: [async]", b"features: [dynamic-import]", b"flags: [CanBlockIsFalse]"):
+        for meta in (b"features: [dynamic-import]", b"flags: [CanBlockIsFalse]"):
             results = self.check(b"/*---\n" + meta + b"\n---*/", native=True)
             self.assertEqual([r[1] for r in results], ["unsupported"] * 2)
+
+    def test_native_async(self):
+        source = b"/*---\nflags: [async, noStrict]\n---*/"
+        message = b"Test262:AsyncTestComplete\n"
+        tagged = b"6162" + message
+        with patch("test262.os.urandom", return_value=b"ab"):
+            for rc, out in ((0, b""), (0, message), (0, tagged * 2), (1, tagged),
+                            (0, b"6162Test262:AsyncTestFailure: bad\n" + tagged)):
+                self.assertEqual(self.check(source, process(rc, stdout=out), native=True)[0][1], "fail")
+            self.assertEqual(self.check(source, process(stdout=tagged), native=True)[0][1], "pass")
+        self.assertIn(b'doneprintHandle.js\nreturn $DONE;', self.seen[-1])
+        self.assertIn(b'log("6162" + s)', self.seen[-1])
 
     def test_raw_and_fixtures(self):
         source = b"\xef\xbb\xbf/*---\nflags: [raw]\n---*/\r1\r\n"
