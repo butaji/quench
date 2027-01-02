@@ -268,7 +268,7 @@
   (maybe (if (class-has? c HAS-FIELDS)) (go-back-to w) (fields-begin c) (class-fields c (function-read js:class-fields 1 -1 0)))
   (or ((if (class-has? c HAS-MAKER)) (go-back-to (maker-at c)) (class-stands c (function-read js:function MAKER (class-self c) 0)))
       ((go-back-to w) (class-stands c (function-read js:plain-maker MAKER (class-self c) 0))))
-  (go-back-to w) "{" (js:members c OF-CLASS) (class-hides c)
+  (go-back-to w) "{" (js:members c OF-CLASS) (class-hides c) (private-static-method-brands c)
   (maybe (if (class-has? c HAS-STATIC)) (go-back-to w) (static-run c (function-read js:class-static 1 -1 0)))
   (go-back-to w) (bracket-passed) (record-over w) (class-over c))
 (rule (js:members c which)

@@ -437,6 +437,12 @@
       (if (and (& (load8 p 16) IS-METHOD) (not (& (load8 p 16) IS-STATIC)))
         (let (key (do (variable-at (load8 p 24)) (single -1))) (helped js-private-init (own-this) key -1)))
       (go (pointer (load8 p 8)))))))
+(def (private-static-method-brands c)
+  (rec go (p (pointer (load8 c C-PRIVS)))
+    (if (int p) (do
+      (if (and (& (load8 p 16) IS-STATIC) (& (load8 p 16) (+ IS-METHOD IS-GET IS-SET)))
+        (let (key (do (variable-at (load8 p 24)) (single -1))) (helped js-private-init (class-value c) key -1)))
+      (go (pointer (load8 p 8)))))))
 (def (private-field-of-this (n val) v) (let (key (private-key-reg n) p (helped js-private-init (own-this) key -1)) (set p (key-reg p (- 0 (int n))) v)))
 (def (private-read x (n val)) (let (key (private-key-reg n) p (helped js-private-cell x key -1)) (item-seen p (key-reg p (- 0 (int n))))))
 (def (private-method-read x (n val)) (let (key (private-key-reg n) p (helped js-private-cell x key -1)) (named-index x (member-name n))))
