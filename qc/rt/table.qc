@@ -418,7 +418,7 @@
   (and (u< (- p 1) (keys-count l)) (= (load8 (+ (int (keys-of l)) (<< p 3)) 0) k)))
 ;; What stands under whole number k outside the list. That changes nothing.
 (rare (beside (t val) i) val
-  (if (afar? t) (beside-afar t i)
+  (if (walked-afar? t) (beside-afar t i)
     (let (list (list-of t))
       (if (not (beyond? list)) (if (and JS (typed? list)) (typed-get list i) (val 0))
       (let (v (if (u< i (room-in-list list)) (at list (+ i 1)) (val 0)))
@@ -426,8 +426,8 @@
           (let (l (layout-of t))
             (if (not (own? l)) v
               (let (k (int-word (+ i LIST-BASE)) p (place-for l k (scrambled (int k)) 0)) (if (< p 0) (val 0) (nth-slot t p)))))))))))
-(rare (with-list (t val)) val (if (afar? t) (afar-of t) t))
-(rare (for-list (t val)) val (if (afar? t) (afar-made t) t))
+(rare (with-list (t val)) val (if (walked-afar? t) (afar-of t) t))
+(rare (for-list (t val)) val (if (walked-afar? t) (afar-made t) t))
 ;; What does the same with the other table is a function of its own: one that asks for a form and calls itself would call what it is being made from.
 (rare (afar-slot (t val) (k val)) (let (o (afar-of t)) (if (= o 0) 0 (hash-slot o k))))
 (rare (beside-afar (t val) i) val (let (o (afar-of t)) (if (= o 0) o (beside o i))))
@@ -440,7 +440,7 @@
 (rare (after-afar (t val) (k val)) (let (o (afar-of t)) (if (= o 0) -1 (place-after o k))))
 (quiet (hash-slot (t val) (k val))
   (let (i (place-of (layout-of t) k))
-    (if (< i 0) (if (afar? t) (afar-slot t k) 0) (slot-at t (+ i 1)))))
+    (if (< i 0) (if (walked-afar? t) (afar-slot t k) 0) (slot-at t (+ i 1)))))
 
 (def (raw-set (t val) (k val) (v val)) (let (list (list-of t)) (set-in t k v list (load4 list 8) 1)))
 ;; A value over another in its place is the usual write. All else stands once for those who can't know which it is.
@@ -572,7 +572,7 @@
           (if (and (load8 l 88) (fixed? l p)) (no-longer-fixed t p v))
           (if (= (load8 l 72) -1) (store8 slot 0 v) (put-slot t p v)) 0))
       (and (= v 0) (not JS)) 0
-      (afar? t) (afar-put t k v)
+      (walked-afar? t) (afar-put t k v)
       (if (own? l) (map-add t k v)
         (listed-too? l) (do (map-again t) (map-add t k v))
         (let (r (if (str? k) (layout-with l k) (val 0)))
