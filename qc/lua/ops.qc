@@ -141,9 +141,11 @@
   (if (object-word? v)
       (and (= (load1 v 0) K-STR) (one-letter? v))
     (or (js-nullish? v) (= (tag-of v) T-BOOL))))
+;; In JavaScript most of what is compared is no number. `small?` is no question for a form, so no loop waits for one here; a literal on the right settles it first.
+(def (both-whole? (a val) (b val)) (if JS (and (small? b) (small? a)) (ints? a b)))
 (def (lua-eq (a val) (b val))
   (if (words-or-nil? a b) (= a b)
-    (ints? a b) (= (int-of a) (int-of b))
+    (both-whole? a b) (= (int-of a) (int-of b))
     ;; facts say that it is no object, so it costs nothing to ask first
     (and (number-or-plain? a) (float? a) (float? b)) (f= (num-of a) (num-of b))
     (= a b) (not (nan-word? a))
@@ -159,7 +161,7 @@
 ;; JavaScript's ==: two of one kind are told apart as by ===, null and undefined compare equal.
 (def (js-eq (a val) (b val))
   (if (words-or-nil? a b) (= a b)
-    (ints? a b) (= (int-of a) (int-of b))
+    (both-whole? a b) (= (int-of a) (int-of b))
     ;; What stands on the right is mostly the literal: then the value is the one test of a, and who branches on it knows a afterwards.
     (js-nullish? b) (js-nullish? a) (js-nullish? a) 0
     (or (and (number? a) (number? b)) (and (str? a) (str? b)) (and (table? a) (table? b))) (lua-eq a b)
