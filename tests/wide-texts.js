@@ -34,3 +34,5 @@
 let s=Symbol('é'); console.log(s.toString(), s.description, String(s), typeof s, Symbol('e').toString());
 console.log('ab'.hasOwnProperty(1), 'ab'.hasOwnProperty('length'), 'aba'.replace('b','$&$&'));
 })()
+const a="131052-308T"; console.log(!!a.match(/^\d{6}[\-A\+]\d{3}[0-9ABCDEFHJKLMNPRSTUVWXY]{1}$/), a.match(/^\d{6}[\-A\+]/)?.[0], /[0-9ABCDEFHJKLMNPRSTUVWXY]{1}$/.test(a), parseInt(a.slice(0,6),10), 1e3*parseInt(a.slice(0,6),10), (1e3*parseInt(a.slice(0,6),10)+parseInt(a.slice(7,10),10)), (1e3*parseInt(a.slice(0,6),10)+parseInt(a.slice(7,10),10))%31, 131052308%31, 1e3*131052, "0123456789ABCDEFHJKLMNPRSTUVWXY"[(1e3*131052+308)%31], a.slice(10,11), "abc"[1.0], "abc"[2e0], "abc"[5%3], "abc"[1e3%3]);
+const o=[5,6,7]; console.log(o[1e3%3],o[4/2], "abc".charAt(4/2), new Map([[2,1]]).get(4/2), ({2:5})[4/2]);

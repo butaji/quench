@@ -642,7 +642,7 @@
 (rare (index-other (t val) (k val)) val
   (if (and JS (lua-function? t)) (lua-index (js-home t) k)
     (and JS (str? t) (or (int? k) (= k (js-length)))) (if (not (int? k)) (int-word (units t)) (u< (int-of k) (units t)) (unit-text (unit-at t (int-of k))) (val 0))
-    (and JS (str? t) (str? k) (digit-text? k)) (index-other t (js-key k))
+    (and JS (str? t) (if (str? k) (digit-text? k) (and (float? k) (int? (key-of k))))) (index-other t (if (str? k) (js-key k) (key-of k)))
     (let (h (index-of-meta (meta t))) (if h (index-with t k h) (no-index t 0)))))
 (def (set-index-named (t val) (k val) (w val) known) val
   (if (as-number? known) (do (number-put t known w) w)
