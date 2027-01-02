@@ -69,3 +69,19 @@
 (def (js-check-binding)
   (if (and (comes? '<name>') (or (js-receiver-name? (token)) (and (load8 JS-STRICT 0) (js-strict-binding? (token)))))
     (unexpected)))
+
+;; tmpl-go in syntax/js-lex.qc. POS is just after the opening backtick
+;; or the closing brace of the previous substitution. Only cooked text
+;; is needed for untagged literals.
+(rare (js-piece)
+  (let (room (decode-room))
+    (rec go (n 0)
+      (let (c (peek 0) at (+ room n))
+        (if (>= (g POS) (g END)) (syntax "unfinished template")
+            (or (= c 96) (and (= c '$') (= (peek 1) '{')))
+              (do (skip (if (= c 96) 1 2)) (if (not (load8 PASSES 0)) (string-token room n)) (!= c 96))
+            (= c 92) (do (skip 1)
+              (if (and (digit? (peek 0)) (or (!= (peek 0) '0') (digit? (peek 1)))) (no-escape))
+              (go (+ n (decode-one at))))
+            (eol? c) (do (newline) (store1 at 0 10) (go (+ n 1)))
+            (do (store1 at 0 c) (skip 1) (go (+ n 1))))))))
