@@ -138,7 +138,9 @@
 (room SHORT JUMP-LIMIT)
 ;; A loop's first test that is written at its end too is one jump with two ways: both must be short.
 (def (jump-waits? w short) (and (= (load4 w 8) TO-LABEL) (= (comes-short (load8 w 0) (label-at (load8 w 16))) short)))
-(def (short-jumps)
+;; While the program runs (CODE-END) one print is enough: 5 bytes cost a jump back nothing, a second print as much as the first.
+(def (short-jumps) (if (load8 CODE-END 0) 0 (jumps-short)))
+(def (jumps-short)
   (rec go (i 0)
     (if (< i (load8 WAITING-COUNT 0)) (let (w (wait-at i)) (do (if (jump-waits? w 1) (store1 (+ SHORT (load8 w 24)) 0 1)) (go (+ i 1))))))
   (rec go (i 0)
