@@ -30,6 +30,9 @@
 (def (view-put (list val) i k (v val)) (view-write (view-place list i k) k (if (or (>= k K-SINGLE) (= k K-CLAMPED)) (view-bits k v) (int-of v))))
 (ahead (view-read-in (list val) i k) val (view-read (view-place list i k) k))
 (ahead (view-put-in (list val) i k (v val)) (view-put list i k v))
+;; What isn't as the example said. Live code leaves for that, so what is read stays a number there.
+(rare (view-missed (t val) (k val)) val (or-missed t k (integer-far t k)))
+(rare (view-set-missed (t val) (k val) (v val)) (let (list (list-for t)) (set-in t k v list (load4 list 8) 0)))
 
 (closed (bytes-new n) val (let (b (allocate-wide K-STR HEAP PLAIN (+ 16 (align8 n)) 8)) (do (store8 b 8 n) b)))
 ;; T sees N elements of this kind from byte AT of what B sees, or new ones.
