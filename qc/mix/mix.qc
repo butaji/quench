@@ -2976,7 +2976,7 @@
   (let (skip (load8 WILL-OPEN 0) out (if (walked-out?) 0 out))
     (store8 WILL-OPEN 0 0)
     (if (and out (not skip)) (do (overwritten-first) (undo 0)))
-    (if (and (load8 TOO-MANY 0) (not (walked-out?))) (wrong "specialization exceeded the row limit\n"))
+    (if (and (load8 TOO-MANY 0) (not (walked-out?))) (no-room-for-one "specialization exceeded the row limit\n"))
     (if out
       (let (n (if (= f out) (number-of-fn f) 0))   ; the rows that made an object say more of it than those that they become
         (if n (effect! n (effect-in f)))

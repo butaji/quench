@@ -1,7 +1,6 @@
-;; PARTS. A function of more rows than one walk can hold goes in parts (lua/parts.qc): each begins at a row and runs from there on to where another begins, or to the
+;; PARTS. A function that one walk can't hold goes in parts (lua/parts.qc): each begins at a row and runs from there on to where another begins, or to the
 ;; end. Only between them its registers stand in memory, those that are still read, and the facts say of each what it brings.
-(def MOST-AT-ONCE 4096)
-(def (in-parts? (f place)) (> (fn-count f) MOST-AT-ONCE))
+(def (in-parts? (f place)) (!= (& (load4 f 32) IN-PARTS) 0))
 (def F-TO-PART 98)      ; which part goes on behind row BASE, -1: this one
 (def F-LEFT 100) (def F-FOUND 102)   ; v is what slot BASE of a part is left with, or found with
 (def F-GAVE 104)         ; v is what function BASE gave

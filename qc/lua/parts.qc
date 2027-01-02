@@ -1,14 +1,33 @@
 ;; PARTS of a function that is too long for one walk (core/run.qc). In a finished program a row that does nothing stands before every so many of its rows: there
 ;; another part begins, and at each loop that such a row stands in, and behind that.
 (use "lua/facts.qc")
-(def ROWS-OF-PART 1024)
+(room ROWS-OF-PART 8)
 (room PARTS 16)           ; the first, and the one behind the last
 (room PART-NOW 8)         ; the one that is walked, 0: a whole function
+(def MOST-AT-ONCE 4096)
+;; How large the code of a function gets shows only when it is made. So a process of its own builds the program. Where a function takes more than there is for one, it
+;; notes that this one and all that are as long have to be cut, or cut finer, and ends; then the next one begins anew.
+(room CUT 8)              ; a byte for each function: 0 as it is, otherwise 8192 >> 3 * CUT rows in a part. All processes share them
+(def FINEST 3)
+(def AGAIN 77)            ; such a process ends with this
+(def (cut-finer)
+  (let (n (if (load8 PRINTED-SOURCE 0) (load8 PRINTED-SOURCE 0) (load8 WALKED 0)) n (if (a-part? n) (origin n) n) cut (+ (load1 (load8 CUT 0) n) 1) cut (if (> cut 1) cut 2))
+    (if (and (>= n (load8 FIRST-LUA 0)) (<= cut FINEST))
+      (do (rec go (m (load8 FIRST-LUA 0)) (if (< m (load8 PARTS 0)) (do (if (and (>= (fn-count (fn m)) (fn-count (fn n))) (< (load1 (load8 CUT 0) m) cut)) (store1 (load8 CUT 0) m cut)) (go (+ m 1)))))
+          (sys 231 AGAIN)))))
+(def (in-a-process)
+  (store8 CUT 0 (sys 9 0 (+ NONE 9) 3 (- MAP-FIXED-ANON 0x11) -1 0))
+  (store8 TOO-LARGE 0 cut-finer)
+  (rec go ()
+    (let (pid (sys 57))
+      (if (> pid 0)
+        (let (how (+ (load8 CUT 0) NONE 1) how (do (rec wait () (if (= (sys 61 pid how 0 0) -4) (wait))) (load4 how 0)))
+          (if (= how (<< AGAIN 8)) (go) (sys 231 (if (& how 127) (+ 128 (& how 127)) (>> how 8)))))))))
 (def PART-HOLDS -19)      ; fact of a slot: what it is left with
 (def (a-part? n) (u< (- n (load8 PARTS 0)) (- (load8 PARTS 8) (load8 PARTS 0))))
 (def (bound-of n) (fn (if (a-part? n) (origin n) n)))
 (def (any-parts?) (!= (load8 PARTS 0) (load8 PARTS 8)))
-(def (behind-cuts p) (+ p (/ p ROWS-OF-PART) 1))
+(def (behind-cuts p) (+ p (/ p (load8 ROWS-OF-PART 0)) 1))
 ;; A row with arguments stays with its call, and what takes a constant with that: no place names it.
 (def (stays-with? r i) (let (op (row-op r)) (or (= op O-ARGS) (and i (not (u< (- op O-IF) 6)) (case (row-op (- r ROW)) (O-CONST O-SITE O-NUMBER) 1 0)))))
 (closed (cut-rows f)
@@ -17,7 +36,7 @@
     (store8 TWICE-THE-ROWS 0 (+ (load8 TWICE-THE-ROWS 0) (* ROW count)))   ; these leave as much room for versions as there was
     (rec go (i 0 to 0 due 0)
       (if (< i n)
-        (let (r (row-at (fn-rows f) i) op (row-op r) due (or due (= (% i ROWS-OF-PART) 0)) cut (and due (not (stays-with? r i))) at (row-at rows (+ to cut)))
+        (let (r (row-at (fn-rows f) i) op (row-op r) due (or due (= (% i (load8 ROWS-OF-PART 0)) 0)) cut (and due (not (stays-with? r i))) at (row-at rows (+ to cut)))
           (if cut (row! (row-at rows to) GONE NONE NONE NONE))
           (copy8 at r 1)
           (if (and (u< (- op O-IF) 6) (!= op O-END)) (place! at (behind-cuts (row-place r))))
@@ -31,6 +50,7 @@
     (store8 (fn p) 0 (row-at (fn-rows f) i)) (store8 (fn p) 8 slots) (store8 (fn p) 24 (code-of lua-enter)) (store2 (fn p) FN-ARITY 1)
     (store4 (version-info p) 0 n)))
 (closed (parts-of n)
+  (user-note (fn n) IN-PARTS)
   (cut-rows (fn n))
   (let (f (fn n) mark (load8 OWN-AT 0) sets (read-later f 0 0))
     (rec go (i 0)
@@ -43,7 +63,11 @@
 (def (parts-made)
   (let (end (made))
     (store8 PARTS 0 end)
-    (rec go (n (load8 FIRST-LUA 0)) (if (< n end) (do (if (in-parts? (fn n)) (parts-of n)) (go (+ n 1)))))
+    (rec go (n (load8 FIRST-LUA 0))
+      (if (< n end)
+        (let (cut (load1 (load8 CUT 0) n) cut (if cut cut (> (fn-count (fn n)) MOST-AT-ONCE) 1 0))
+          (if cut (do (store8 ROWS-OF-PART 0 (>> 8192 (* 3 cut))) (parts-of n)))
+          (go (+ n 1)))))
     (store8 PARTS 8 (made))))
 ;; Which part begins where row PC leads, or -1. A loop that a part begins in goes round from part to part, so that no part has it as a loop.
 (closed (next-part pc)

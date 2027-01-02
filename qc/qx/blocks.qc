@@ -5,12 +5,14 @@
 
 ;; Hard ceilings count discarded work too. No trial may recover from these.
 (def VISIT-BUDGET (<< 1 23))
+(use "core/write.qc")
 (def ROW-BUDGET (<< 1 17))
 (def REGISTER-BUDGET 0xf000)
 (def OP-BYTES 1024)
 (def BLOCK-BUDGET (<< 1 21))
 (def RELOCATION-BUDGET (<< 1 16))
 (closed (over-budget why id used limit)
+  (if (load8 TOO-LARGE 0) (call (load8 TOO-LARGE 0)))
   (let (buf (frame 8))
     (rec field (i 0)
       (let (x (if (= i 0) id (= i 1) used limit))
