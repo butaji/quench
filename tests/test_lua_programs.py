@@ -29,6 +29,31 @@ class LuaPrograms(unittest.TestCase):
         self.assertEqual(hashlib.sha256(sources.encode()).hexdigest(),
                          "a2f5e6b561548ed7e636dc34688f65082fccab6eba11ba9d543d453e81f654ad")
 
+    def test_portable_apps(self):
+        corpus = hashlib.sha256()
+        for seed in range(lua.MATRIX_SIZE):
+            case = lua.coverage(seed, "apps", generator="portable")
+            full = lua.coverage(seed, "apps", generator="v2")
+            for key in ("size", "complexity", "pressure", "functions", "cells"):
+                self.assertEqual(case[key], full[key])
+            self.assertEqual(len(set(case["features"])), 1 + lua.LEVELS.index(case["complexity"]))
+            source = lua.render(seed, case)
+            self.assertEqual(source, lua.program(seed, "apps", case["size"], case["complexity"], "portable"))
+            self.assertNotRegex(source, r"<const>|<close>|[&|~]|//|>>|<<|_VERSION|\bjit\b")
+            corpus.update(source.encode())
+        self.assertEqual(corpus.hexdigest(), "5af3bbe0c26c81e55ba725e47b0f3011314b22b8958015e062d2e724ced91607")
+
+    @unittest.skipUnless(shutil.which("lua5.5") and shutil.which("luajit"), "needs Lua 5.5 and LuaJIT")
+    def test_same_source_on_portable_runtimes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "app.lua"
+            for seed in (0, 37, 48):
+                source.write_text(lua.program(seed, "apps", generator="portable"))
+                for trips in ("0", "-1", "17"):
+                    puc, jit = (subprocess.check_output([engine, source, trips], timeout=5)
+                                for engine in ("lua5.5", "luajit"))
+                    self.assertEqual(puc, jit, (seed, trips))
+
     def test_pressure_grid_and_motifs(self):
         import lua_pressure
         for cell in range(49):

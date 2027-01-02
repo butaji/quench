@@ -42,3 +42,21 @@ try { change(sized); } catch (e) { console.log(e.name); }
 try { keyed(sized, "length"); } catch (e) { console.log(e.name); }
 console.log(delete sized.length, sized.hasOwnProperty("length"));
 try { change(sized); } catch (e) { console.log(e.name, sized.length); }
+// A constructor is shared by its initial prototype and instances.
+function Maker(a = 1) { this.a = a; }
+var instance = new Maker(), home = Maker.prototype, keys = "";
+console.log(instance.constructor === Maker, home.constructor === Maker,
+            home.hasOwnProperty("constructor"), instance.hasOwnProperty("constructor"));
+for (var k in instance) keys += k;
+console.log(keys);
+home.constructor = 12;
+console.log(instance.constructor, delete home.constructor, home.hasOwnProperty("constructor"));
+var user = {constructor: Maker};
+for (var k in user) console.log(k);
+
+// Only callback targets can receive undefined from sort and replace.
+function firstMatch() { return this === globalThis ? "global" : "bad"; }
+function strictMatch() { "use strict"; return this === undefined ? "strict" : "bad"; }
+function choose(f) { return "a".replace(/a/, f); }
+var matches = [firstMatch, strictMatch];
+for (var i = 0; i < 2; i++) console.log(choose(matches[i]));

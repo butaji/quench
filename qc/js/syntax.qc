@@ -310,13 +310,17 @@
   (emit-to O-AGAIN (load8 w 16))
   (aim! (load8 w 32) (emit O-END 0 0 0))
   (ends-at (load8 w 16)) (s F-LOOP (load8 w 24)) (record-over w))
+;; The link that each function's prototype begins with.
+(def (js-maker-link? (t val) (key val))
+  (and (str? key) (= key (name-of "constructor"))
+    (let (f (field-get t key)) (and (function-object? f) (> (size-of f) 16) (table? (loadv f 16)) (= (field-get (loadv f 16) (js-prototype)) t)))))
 (closed (js-next-key (obj val) (key val)) val
   (if (not (table? obj)) (val 0)
     (rec go (t obj k key)
       (let (i (place-after t k) p (if (< i 0) -1 (next-place t i)))
         (if (>= p 0)
           (let (x (place-key t p))
-            (if (if (js-hidden? t p) 1 (rec shadow (o obj) (if (= o t) 0 (if (int? x) (integer-get o x) (field-get o x)) 1 (shadow (meta-of o)))))
+            (if (if (or (js-hidden? t p) (js-maker-link? t x)) 1 (rec shadow (o obj) (if (= o t) 0 (if (int? x) (integer-get o x) (field-get o x)) 1 (shadow (meta-of o)))))
               (go t x) x))
           (meta-of t) (go (meta-of t) (if (< i 0) k (val 0))) (val 0))))))
 (def (js-plain-const? (v val)) (or (= v 0) (= (tag-of v) T-BOOL) (small? v) (float? v)))
@@ -479,7 +483,9 @@
 (def (js-home (f val)) val
   (if (loadv f 16) (loadv f 16)
     (let (t (js-instance (loadv ROOTS R-FUNCTION-PROTO) (val 0)))
-      (if (not (js-nonconstructor? f)) (raw-set t (js-prototype) (js-instance (loadv ROOTS R-OBJECT-PROTO) (val 0))))
+      (if (not (js-nonconstructor? f))
+        (let (p (js-instance (loadv ROOTS R-OBJECT-PROTO) (val 0)))
+          (if (js-arity f) (raw-set p (name-of "constructor") f)) (raw-set t (js-prototype) p)))
       (let (arity (js-arity f)) (if arity (raw-set t (js-length) (int-word (- arity 1)))))
       (store8 f 16 t) t)))
 (ahead (js-instance (p val) (many val)) val

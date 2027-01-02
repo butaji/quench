@@ -1,5 +1,6 @@
 ;; What was chosen for macOS. As in on/linux.qc.
 (def PAGE 16384)
+(def FIRST-MEMORY (<< 1 44))   ; of a WebAssembly module: nothing may lie in the first 4 GB
 (def VALUES-BYTES (<< 1 26))   ; up to the page that `stack-guarded` closes
 (def WINDOW (<< 1 17))
 (def HEADROOM (<< 1 19))

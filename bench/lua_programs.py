@@ -4,6 +4,9 @@ import random
 
 import lua_pressure
 
+PROFILED = ("v2", "portable")
+GENERATORS = ("v1", *PROFILED)
+
 
 def legacy(seed):
     """Keep every loop finite, its state observable and its integer operands small."""
@@ -103,7 +106,7 @@ COMPLEX = {
 APPLICATIONS = {
     "word-count": ("""local counts = {}
 local rows = {"red blue red", "amber, red", "green: blue", "red green blue"}""",
-                   """local line = rows[1+(x & 3)]
+                   """local line = rows[1+(x {four})]
 for word in line:gmatch("%a+") do
   counts[word] = (counts[word] or 0) + 1
   x = x + counts[word] * #word
@@ -123,8 +126,8 @@ end
 local tree = build(5,1)""",
              """local node = tree
 while not node.key do
-  node = x & 1 == 0 and node.left or node.right
-  x = x >> 1
+  node = x {two} == 0 and node.left or node.right
+  x = {half}
 end
 node.key = (node.key+x) % 65521
 x = node.key"""),
@@ -192,7 +195,7 @@ ALIASES = {"small": "XS", "medium": "M", "large": "XL", "huge": "XXXL",
            "simple": "XS", "complex": "XXXL"}
 
 
-def app_case(seed, size, complexity):
+def app_case(seed, size, complexity, portable=False):
     """Visit each selected cell once per cycle, varying its contents by seed."""
     index = seed
     size, complexity = ALIASES.get(size, size), ALIASES.get(complexity, complexity)
@@ -204,31 +207,39 @@ def app_case(seed, size, complexity):
     count, length, cells = APP_SIZES[size]
     depth = LEVELS.index(complexity)
     r = random.Random(seed)
-    features = [r.choice(tuple(SIMPLE))]
-    if depth:
-        features.append(r.choice(tuple(APPLICATIONS)))
-        features.extend(r.sample(tuple(COMPLEX), min(2, depth-1)))
-    if depth >= 4:
-        features.append("dispatch")
-    if depth >= 5:
-        features.append(r.choice(tuple(LUA54)))
-    if depth == 6:
-        features.append("pipeline")
+    if portable:
+        # Common Lua 5.1–5.5 syntax and library. Keep the same independent
+        # size axis and add one live fragment at each complexity level.
+        features = [r.choice(("integer", "float", "record"))]
+        features += r.sample(tuple(APPLICATIONS), (depth + 1) // 2)
+        features += r.sample(("closure", "varargs", "metatable", "coroutine", "pattern"), depth // 2)
+    else:
+        features = [r.choice(tuple(SIMPLE))]
+        if depth:
+            features.append(r.choice(tuple(APPLICATIONS)))
+            features.extend(r.sample(tuple(COMPLEX), min(2, depth-1)))
+        if depth >= 4:
+            features.append("dispatch")
+        if depth >= 5:
+            features.append(r.choice(tuple(LUA54)))
+        if depth == 6:
+            features.append("pipeline")
+        features.append("const")
     return dict(suite="apps", size=size, complexity=complexity,
-                features=[*features, "const"], loop=r.choice(tuple(LOOPS)),
+                features=features, loop=r.choice(tuple(LOOPS)),
                 cells=cells, functions=count, statements_per_function=length,
                 corpus_bytes=0)
 
 
 def coverage(seed, suite="legacy", size="auto", complexity="auto", generator="v1", pressure="auto"):
-    if generator not in ("v1", "v2") or (generator == "v2" and suite != "apps"):
-        raise ValueError("v2 requires the apps suite")
-    if generator != "v2" and pressure != "auto":
-        raise ValueError("custom pressure requires v2")
+    if generator not in GENERATORS or (generator in PROFILED and suite != "apps"):
+        raise ValueError("v2 and portable require the apps suite")
+    if generator not in PROFILED and pressure != "auto":
+        raise ValueError("custom pressure requires v2 or portable")
     if suite == "apps":
-        case = app_case(seed, size, complexity)
+        case = app_case(seed, size, complexity, generator == "portable")
         case["generator"] = generator
-        if generator == "v2":
+        if generator in PROFILED:
             case["pressure"] = lua_pressure.profile(seed, pressure)
         return case
     if suite == "legacy":
@@ -289,37 +300,40 @@ def render(seed, case):
         return legacy(seed)
     r = random.Random(seed)
     count, length, cells = case["functions"], case["statements_per_function"], case["cells"]
-    attr = " <const>" if suite in ("lua54", "apps") else ""
+    portable = case.get("generator") == "portable"
+    mask, combine = lua_pressure.arithmetic(portable)
+    attr = " <const>" if suite in ("lua54", "apps") and not portable else ""
     head = [f"local n{attr} = tonumber(arg[1])", f"local x = {r.randrange(1, 65536)}",
             "if n <= 0 then print(x) return end"]
     body = []
     profile = case.get("pressure")
     if profile:
         import lua_grammar
-        setup, syntax = lua_grammar.fragment(seed)
-        head[-1:] = [lua_pressure.launch(seed, profile), setup, syntax,
-                     "if n == 0 then print(x) return end", lua_pressure.graph(profile)]
+        syntax = () if portable else lua_grammar.fragment(seed)
+        head[-1:] = [lua_pressure.launch(seed, profile, portable), *syntax,
+                     "if n == 0 then print(x) return end", lua_pressure.graph(profile, portable)]
     if case["corpus_bytes"]:
         corpus = "".join(r.choices("abcdefghijklmnopqrstuvwxyz0123456789 ", k=case["corpus_bytes"]))
         head += [f"local corpus = [[{corpus}]]",
                  "for j=1,#corpus do x = ((x * 31) ~ corpus:byte(j)) & 65535 end"]
     if cells:
         head += ["local data = {}", f"for j=1,{cells} do data[j] = (j * x) % 65521 end"]
-        body += [f"local k = 1 + ((i*7919+x) & {cells-1})", "x = x ~ data[k]"]
+        index = lua_pressure.residue(cells, portable)
+        body += [f"local k = 1 + ((i*7919+x) {index})", f"x = x {combine} data[k]"]
     if profile:
         # The pre-work run materializes the same tables, but dispatches no events.
         data = " + data[1]" if cells else ""
-        head.append(f"if n < 0 then print((x + weights[node] + links[node]{data}) & 65535) return end")
+        head.append(f"if n < 0 then print((x + weights[node] + links[node]{data}) {mask}) return end")
         if profile["placement"] == "before-stages":
-            head.append(lua_pressure.schedule(profile))
+            head.append(lua_pressure.schedule(profile, portable))
     # Straight-line transforms make size independent of control-flow complexity.
     # Even a one-trip case runs every generated function and consumes its result.
     stages = []
     for j in range(count):
         head.append(f"local function stage{j}(x,i)")
         for _ in range(length):
-            op = r.choice(["+", "-", "~"])
-            head.append(f"  x = ((x * {r.randrange(3, 256, 2)} {op} {r.randrange(65536)}) ~ i) & 65535")
+            op = r.choice("+-" if portable else ["+", "-", "~"])
+            head.append(f"  x = ((x * {r.randrange(3, 256, 2)} {op} {r.randrange(65536)}) {combine} i) {mask}")
         head.extend(["  return x", "end"])
         stages.append(f"  x = stage{j}(x,i)")
     if stages:
@@ -327,23 +341,26 @@ def render(seed, case):
         # a loop carrying arbitrary metamethod results can exceed mix's row limit.
         head.extend(["for i = 1, n do", *stages, "end"])
     if profile and profile["placement"] == "after-stages":
-        head.append(lua_pressure.schedule(profile))
+        head.append(lua_pressure.schedule(profile, portable))
     expr = f"(x * {r.randrange(3, 32, 2)} + i)"
     for _ in range(r.randint(1, 4)):
-        op = r.choice(["+", "-", "~", "//", "%", ">>", "<<", "|"])
+        op = r.choice("+-*%" if portable else ["+", "-", "~", "//", "%", ">>", "<<", "|"])
         expr = f"({expr} {op} {r.randrange(1, 32)})"
-    body.append(f"x = (x + i + {expr}) & 65535")
+    body.append(f"x = (x + i + {expr}) {mask}")
     for name in case["features"]:
         if name == "const":
             continue
         setup, code = FRAGMENTS[name]
+        if name in ("word-count", "tree"):
+            code = code.format(four=lua_pressure.residue(4, portable), two=lua_pressure.residue(2, portable),
+                               half="math.floor(x / 2)" if portable else "x >> 1")
         if setup:
             head.append(setup)
         if code:
             body.extend(code.splitlines())
-    body.append("x = x & 65535")
+    body.append(f"x = x {mask}")
     if cells:
         body.append("data[k] = x")
     start, stop = LOOPS[case["loop"]]
-    tail = [lua_pressure.schedule(profile)] if profile and profile["placement"] == "after-app" else []
+    tail = [lua_pressure.schedule(profile, portable)] if profile and profile["placement"] == "after-app" else []
     return "\n".join([*head, start, *("  " + line for line in body), stop, *tail, "print(x)", ""])

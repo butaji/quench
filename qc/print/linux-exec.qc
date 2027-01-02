@@ -1,5 +1,6 @@
 ;; Where the stack ends, at most BYTES below its top, Linux calls HANDLER on a small stack of its own.
 (room OWN-STACK 65536)
+(def SIGNAL-ADDRESS 16)     ; where what the handler gets says the address
 (def (stack-guarded handler bytes)
   (let (a (fresh 32))
     (store8 a 0 bytes) (store8 a 8 bytes) (sys 160 3 a)

@@ -183,7 +183,7 @@
   (if again (pointer (load8 (nth sets i) 0)) (own (* 8 words))))
 ;; START skips the straight prefix for scope ends. NEED is ACROSS-CALLS for the full set
 ;; of registers live across each call, LOOP-ENTRIES for precise loop inputs, -1 for spent results, zero for scopes alone,
-;; or the destination for the live register mask of each row, including reads on the next round.
+;; or the destination for the set of live registers of each row, so many words each, including reads on the next round.
 (def (has-set? op) (or (u< (- op 2) 4) (= op GONE)))
 (closed (read-later f start need)
   (let (n (fn-count f) rows (fn-rows f) words (>> (+ (fn-registers f) 63) 6)
@@ -214,7 +214,7 @@
               (reads r put-into (int now))
               (if (with-args? op)
                 (rec more (k (+ i 1)) (if (and (< k n) (= (row-op (row-at rows k)) O-ARGS)) (do (reads (row-at rows k) put-into (int now)) (more (+ k 1))))))))
-          (if (> need 0) (store8 (nth (pointer need) i) 0 (load8 now 0)))
+          (if (> need 0) (both-sets (nth (pointer need) (* i words)) now 0 words))
           (go (- i 1) first again))
         (= first n) sets
         (<= need ACROSS-CALLS) (do (both-sets now 0 0 words) (go (- n 1) n 1))
@@ -224,7 +224,7 @@
   (rec go (i from)
     (if (< i end)
       (let (r (row-at rows i) p (nth sets i) set (if (or (< need 0) (has-set? (row-op r))) (load8 p 0) 7))
-        (if (and outer (> need 0)) (let (m (nth (pointer need) i)) (store8 m 0 (| (load8 m 0) (load8 outer 0)))))
+        (if (and outer (> need 0)) (let (m (nth (pointer need) (* i words))) (both-sets m m outer words)))
         (if outer
           (if (> set 7) (both-sets (pointer set) (pointer set) outer words)
             (< set 7) (store8 p 0 (| set (still-read outer rows i)))))
