@@ -61,6 +61,11 @@
 ;; What its two ways answer meets where it ends: whoever goes on from there does so once, so qx leaves the call.
 (late (ways-of (pc place) (f place) at op (x val) (y val) (z val))
   (let (next (+ pc ROW)) (met next f at (if (int (put-result op pc at x y z)) (way next f at 1) (way next f at 0)))))
+;; The same where the row between them turns the answer around: what the answer tells of x and y would be lost in a number that is asked again.
+(late (ways-turned (pc place) (f place) at op (x val) (y val) (z val))
+  (let (next (+ pc ROW ROW)) (met next f at (if (int (put-result op pc at x y z)) (turned-way next f at 0) (turned-way next f at 1)))))
+(def (turned-way (pc place) (f place) at yes) (do (store8 (reg-slot at (row-a pc)) 0 (val yes)) (way pc f at yes)))
+(def (turns-for-if? (pc place)) (and (turns? (row-op pc)) (feeds pc (+ pc ROW) 2)))
 ;; Values that are read no more go, so that what comes behind doesn't depend on which way was taken. Only mix gains by that. The rows say which.
 ;; Versions share immutable 16-bit register lists. END carries the low 32 bits of their address in its own aligned 4 GiB arena.
 (def (ended-from (end place) at i n) (ended-at (+ (& end 0xffffffff00000000) (row-place end) (* 2 i)) at n))
@@ -191,6 +196,7 @@
                 (do (if (not (handed then)) (store8 (reg-slot at (row-d pc)) 0 v)) (go-on-with (+ pc ROW) then at f live (to-behind op to) v held)))))
         ;; Only rows from if through return can take the result as a test or end the call.
         (if (feeds pc (+ pc ROW) 2) (past (+ pc ROW) f at (ways-of pc f at op x y z))
+            (and (feeds pc (+ pc ROW) (row-op (+ pc ROW))) (turns-for-if? (+ pc ROW))) (past (+ pc ROW ROW) f at (ways-turned pc f at op x y z))
             (do (put-result op pc at x y z) (run-part (+ pc ROW) at f)))))))
 ;; The row at PC in full, where its operation wasn't the usual one.
 (rare (found-out (pc place) op then (x val) (y val) at (f place) (held val))

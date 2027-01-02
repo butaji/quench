@@ -43,3 +43,20 @@ navier-stokes.js	1	no-jit default aot	pressure-subtract	32768
 navier-stokes.js	1	no-jit default aot	border-copy	7168
 regexp.js	1	no-jit default aot	first-character	16489600
 regexp.js	1	no-jit default aot	erase	74580
+json	1 10	aot	json-object-append	5980
+json	1 10	aot	vector-append	27930
+earley-boyer.js	1	no-jit default aot	unify-walk	203173
+earley-boyer.js	1	no-jit default aot	rule-rewrite	95024
+earley-boyer.js	1	no-jit default aot	bind-search	74495
+earley-boyer.js	1	no-jit default aot	keep-pairs	267252
+raytrace.js	1	no-jit default aot	class-initialize	66596
+raytrace.js	1	no-jit default aot	vector-default	26298
+raytrace.js	1	no-jit default aot	nearest-hit	7056
+raytrace.js	1	no-jit default aot	shade-color	31746
+richards.js	1	no-jit default aot	virtual-calls	13146
+richards.js	1	no-jit default aot	task-state	10671
+deltablue.js	1	no-jit default aot	mark-constraints	1221
+deltablue.js	1	no-jit default aot	receiver-call	12903
+splay.js	1	no-jit default aot	tree-splay	16398
+regexp.js	1	no-jit default aot	text-narrow	3580208
+regexp.js	1	no-jit default aot	set-search	775310

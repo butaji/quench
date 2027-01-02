@@ -66,13 +66,13 @@
 ;; The site of a name has learnt what it was left for: the next code knows it and may leave again, until all of the function has settled.
 (closed (left-before? n f r g x)
   (let (site (site-before f r))
-    (if (or (and (= n 0) (or (= g beside) (= g set-beyond) (= g list-ends)) (some-row f 0 indexed-store?)) (and site (case g (nameless index-third index-fourth index-fifth) 0 1) (not (usual? site))) (settled-down? (if n n (load8 OSR-OF 0)) g)) 1
+    (if (or (and (= n 0) (or (= g beside) (= g set-beyond) (= g list-beyond) (= g list-ends)) (some-row f 0 indexed-store?)) (and site (case g (nameless index-third index-fourth index-fifth) 0 1) (not (usual? site))) (settled-down? (if n n (load8 OSR-OF 0)) g)) 1
       (or (and (not (and site (= g index-learnt))) (left-marked? (left-row f r g) g)) (left-marked? (fn-rows f) g) (and (or (= g beside) (= g index-missed)) (left-marked? (row-walked f r) beside)) (and (or (= g index-non-int) (= g set-field)) (left-marked? (row-walked f r) g)) (and (= g list-ends) (list-once-ended? x) (do (left-marked r g) 1))))))
 ;; Nothing stands under a name: code that doesn't answer nil by itself there yet will do so. If it did, this was a rarer case, which is kept.
 (def FIRST-NIL 1)
 (def (left-for f r g) (let (site (if (= g nameless) (site-before f r) 0)) (if (and site (not (& (load1 site 20) NIL-MET))) FIRST-NIL (max g 0))))
 ;; 2: also what isn't called but opened everywhere else, since there more is known behind it: the usual ways of an operation stand before it.
-(def (leaves? g) (case g beyond-loop 1 (arith arith-meta index-missed less for-first-other) 2 (int-val index-behind index-learnt index-third index-fourth index-fifth nameless set-learnt enters-other index-behind-meta set-further set-other len-other index-other beside list-ends no-index boxed-int arith-fails meta-call-2 text-number no-function set-field index-non-int fills-far set-beyond last-whole tables-equal less-fails beyond-index js-add-str js-times-float js-mod-plain js-mod-other js-float js-number-other js-bit-sum-other view-missed view-set-missed) 1 0))
+(def (leaves? g) (case g beyond-loop 1 (arith arith-meta index-missed less for-first-other) 2 (int-val index-behind index-learnt index-third index-fourth index-fifth nameless set-learnt enters-other index-behind-meta set-further set-other len-other index-other beside list-ends no-index boxed-int arith-fails meta-call-2 text-number no-function set-field index-non-int fills-far set-beyond list-beyond last-whole tables-equal less-fails beyond-index js-add-str js-times-float js-mod-plain js-mod-other js-float js-number-other js-bit-sum-other view-missed view-set-missed) 1 0))
 (def (row-act t) (if (or (not t) (u< (- (act-fn t) (fn (+ ROW-READERS 0))) (* (+ ROW-KINDS 1) FN))) t (row-act (load8 t 24))))
 (def (run-act t) (if (or (not t) (= (act-fn t) (fn execute))) t (run-act (load8 t 24))))
 (def (act-behind t) (let (e (run-act t)) (if e (row-act (load8 e 24)) 0)))

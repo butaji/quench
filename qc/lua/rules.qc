@@ -257,6 +257,8 @@
 (def (num-in (v val)) num (num-of v))
 (def (chain-ends? (x num)) (f<= x x))
 (def (chain-val (x num)) val (num-val x))
+;; Does it only turn a truth around?
+(def (turns? op) (and JS (= op lua-flip)))
 (def (gives-last? op) (or (= op lua-set-index) (= op lua-field)))
 (def (remembers? op) (u< (- op lua-one-0) 12))
 (def SHORT-CALL 0) (def WIDE-CALL 1) (def FOR-NOTHING 2)
@@ -522,7 +524,9 @@
 (def (head-of-num (x num)) num (num (& (int x) 0xffffffff00000000)))
 (closed (power-of (a num) (b num)) num
   (let (n (trunc b) whole (f= (floor b) b))
-    (if (and whole (u< n 65)) (if (= n 2) (f* a a) (let (x (power-by-steps a n)) (if (or (< n 2) (and (f= a (floor a)) (f< (magnitude x) (num 0x4340000000000000)))) x (power-near a b))))
+    (if (and whole (u< n 65)) (if (= n 2) (f* a a)
+                                  (not (or (< n 2) (f= a (floor a)))) (power-near a b)      ; only what is whole all the way is exact in steps
+                                  (let (x (power-by-steps a n)) (if (or (< n 2) (f< (magnitude x) (num 0x4340000000000000))) x (power-near a b))))
       (f= b -1.0) (f/ 1.0 a)
       (and (f= b 0.5) (f< 0.0 a)) (fsqrt a)
       (not (f= a a)) a

@@ -676,7 +676,8 @@
       (where? a IN-ROOM) (effects (| NO-PLACE (& a PROMISES (^ IN-PLACE -1))) b)
       (where? b IN-ROOM) (effects b a) both)))
 ;; Two words that are both true of one function.
-(def (better a b) (if (< (& a 15) (& b 15)) (better b a) (| a (& b (| SAME-LAYOUTS UNREAD)))))
+(def (better a b) (if (< (& a 15) (& b 15)) (better b a) (| a (& b (| SAME-LAYOUTS UNREAD IS-EFFECT)))))
+;; The system writes no word of an object that says what its slots are, and behind a throw nobody goes on.
 (closed (effect-in f)
   (rec go (i 0 e NO-EFFECT)
     (if (& (fn-notes f) MOVER) MOVING (& (fn-notes f) OWN-ONLY) (^ NO-EFFECT UNREAD) (from-qx? f) (load8 (ahead-words f) 8) (= (| e IS-EFFECT) IS-EFFECT) 0
@@ -690,10 +691,15 @@
               g (let (w (effect-of g) p (& (>> w 6) 7))
                     (if (where? w BEHIND) (| (& w PROMISES) (if (< p (arity r)) (trace-target f (row-arg r p) (effect-place w) (& (>> w 9) 3)) 0)) w))
               (stores op)
-                (if (just-made f (- i 1) (row-a r)) MOVING
+                (if (or (just-made f (- i 1) (row-a r)) (some-room? f (row-a r) 0)) MOVING
                   (let (w (trace-target f (row-a r) (row-b r) (- op 20)))
-                    (| w IS-EFFECT IN-PLACE UNREAD (if (or (!= op O-STORE8) (where? w IN-ROOM) (= (kind-in f (row-d r)) VAL)) SAME-LAYOUTS 0))))
-              (case op (10 12 14 15) 0 (52 56 59 O-HAPPENS) (| IS-EFFECT SAME-LAYOUTS) (if (loads op) (^ NO-EFFECT UNREAD) NO-EFFECT)))))))))
+                    (| w IS-EFFECT IN-PLACE UNREAD (if (or (!= op O-STORE8) (where? w IN-ROOM) (= (kind-in f (row-d r)) VAL) (and (= (kind-in f (row-a r)) VAL) (!= (row-b r) 8))) SAME-LAYOUTS 0))))
+              (case op (10 14) 0 12 (| IS-EFFECT SAME-LAYOUTS) 15 MOVING (52 56 59 O-HAPPENS) (| IS-EFFECT SAME-LAYOUTS) (if (loads op) (^ NO-EFFECT UNREAD) NO-EFFECT)))))))))
+;; Whatever way was taken, register R holds the address of a room.
+(rare (some-room? f r i)
+  (if (= i (fn-count f)) (not (u< r (fn-params f)))
+    (let (w (row-at (fn-rows f) i) op (row-op w))
+      (and (or (not (writes op)) (!= (row-d w) r) (and (= op O-CONST) (a-room (pool-word f w))) (and (= op O-MOVE) (let (j (unique-writer f (row-a w)) c (row-at (fn-rows f) (max j 0))) (and (>= j 0) (= (row-op c) O-CONST) (a-room (pool-word f c)))))) (some-room? f r (+ i 1))))))
 (def (calls-itself f i) (let (g (callee (row-at (fn-rows f) i))) (and g (= (fn g) f))))
 (rare (unique-writer f r)
   (rec go (i 0 found -1)

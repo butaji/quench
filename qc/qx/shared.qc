@@ -156,6 +156,19 @@
 (rare (out at n) (rec go (at at n n) (if (> n 0) (let (done (sys 1 (load8 FD 0) at (min n PAGE))) (if (<= done 0) (sys 231 1) (go (+ at done) (- n done)))))))
 
 (room LAST-GIVEN 8)    ; list of: next, function, lo, hi, notes
+;; Functions that call each other were mixed without knowing what the other one changes, as that it may change anything. Now that all is mixed: none of them changes
+;; anything but what its rows say, as long as the same is said of those that it calls. What is left when nothing more changes holds for all of them at once.
+(room TOLD-AT (* 8 65536))     ; where it stands for the mix in the program itself
+(rare (effects-settled)
+  (rec go (n FIRST-OWN) (if (< n (made)) (do (if (and (fn-rows (fn n)) (= (load8 (effect-at n) 0) 0)) (do (store8 (effect-at n) 0 NO-EFFECT) (store1 (+ UNSETTLED n) 0 1))) (go (+ n 1)))))
+  (rec again ()
+    (if (rec go (n FIRST-OWN more 0)
+          (if (= n (made)) more
+            (let (w (if (load1 (+ UNSETTLED n) 0) (effect-in (fn n)) 0) new (and (load1 (+ UNSETTLED n) 0) (!= w (load8 (effect-at n) 0))))
+              (do (if new (do (store8 (effect-at n) 0 w) (if (= w 0) (store1 (+ UNSETTLED n) 0 0)))) (go (+ n 1) (or new more))))))
+      (again)))
+  (rec go (n FIRST-OWN) (if (< n (made)) (do (let (at (load8 (nth TOLD-AT n) 0)) (if at (store8 at 8 (load8 (effect-at n) 0)))) (go (+ n 1))))))
+(room UNSETTLED 65536)
 ;; ONE WAY to a finished program, for quench, qx and what they build from Lua: from function MAIN on all that is asked for is made, by MAKE, and lies in
 ;; file NAME. The texts end at GAP. A program with RULES for its objects is closed: they lie from AFTER on, and those from START on may change. Without
 ;; them it is open: it can still mix, so it takes along what qx mixed from the rows that new facts can improve, and the list of its blocks.
@@ -163,6 +176,7 @@
   (store8 IMAGE-FLOOR 0 after)
   (let (end (take 0))
     (demand main make gap after start rules)
+    (if (and (not rules) (opens?)) (effects-settled))
     (if rules (image name rooms main gap after start end)
       (let (after (whole-around (take 0)) opens (opens?))
         (store8 (fn 0) 8 after) (store8 (fn 1) 0 (if (load8 CUTS 0) (load8 CUTS 8) gap))

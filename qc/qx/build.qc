@@ -29,7 +29,7 @@
   (let (t (take (+ 16 (* 8 (fn-registers f)))) n (fn-count f) refs (take (align8 (* 4 n))) from (take 0))
     (store8 t 0 f) (store8 t 8 (+ t 16)) (clear-bytes (+ t 16) (* 8 (fn-registers f)))
     (rec go (i (- n 1) at (self-ahead from t))
-      (if (< i 0) (do (take (- at from)) (store8 from 0 (| (load8 from 0) (if (some-row f 0 asks-through) ASKS-BELOW 0))) (store8 from 8 (effect-of (number-of-fn f))) (- (take 0) from))
+      (if (< i 0) (do (take (- at from)) (store8 from 0 (| (load8 from 0) (if (some-row f 0 asks-through) ASKS-BELOW 0))) (store8 from 8 (effect-of (number-of-fn f))) (store8 (nth TOLD-AT (number-of-fn f)) 0 from) (- (take 0) from))
         (let (r (source t i) op (row-op r))
           (store4 (+ refs (* 4 i)) 0 (- at from))
           (go (- i 1) (if (= op 2) (if-ahead at t i refs) (= op 5) (loop-ahead at t i (row-place r)) (or (callee r) (= op 10) (= op 12)) (call-ahead at t i refs) at)))))))
