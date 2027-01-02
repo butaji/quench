@@ -17,7 +17,7 @@
 (def (js-truth (x val))
   (if (int? x) (!= (int-of x) 0)
       (float? x) (u< (- (<< (int (num-of x)) 1) 1) 0xffe0000000000000)   ; neither nought nor NaN: one comparison without the sign
-      (str? x) (!= (str-len x) 0) (!= x JS-NULL)))
+      (= x JS-NULL) 0 (str? x) (!= (str-len x) 0) 1))
 (def (js-text (x val) display) val (known-as K-STR (if (str? x) x (= x 0) (str-text "undefined") (= x JS-NULL) (str-text "null") (float? x) (fraction-text (num-of x) display) (shown x))))
 (rare (fraction-text (n num) display) val
   (if (and display (= (int n) LOWEST)) (str-text "-0")
@@ -335,7 +335,7 @@
           (meta-of t) (go (meta-of t) (if (< i 0) k (val 0))) (val 0))))))
 (def (name-in?) (and (comes? '<name>') (do (place-kept PLACE) (next) (let (is (comes? 'in')) (do (go-back-to PLACE) is)))))
 (def (goes-over? (name val)) (and (!= name 0) (comes? 'in')))
-(def (js-plain-const? (v val)) (or (= v 0) (= (tag-of v) T-BOOL) (small? v) (float? v)))
+(def (js-plain-const? (v val)) (or (js-nullish? v) (= (tag-of v) T-BOOL) (small? v) (float? v)))
 (closed (js-share-array p0 n) val
   (let (arr (room-for K-ARRAY PLAIN (+ 16 (<< n 3)) 0))
     (do (shared-used) (store4 arr 8 n) (store4 arr 12 SHARED)
