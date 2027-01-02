@@ -1,0 +1,28 @@
+first 5 0 one0 42 1 2 6 true 1
+second 5 0 two 42 1 1 7 true 1
+third 5 1 null 42 2 2 8 true 2
+first 5 0 one0 42 3 2 6 true 3
+3 3 1
+LinkError LinkError LinkError
+first 5 7 one7 42 1 2 6 true 1
+second 5 7 two 42 1 1 7 true 1
+third 5 8 null 42 2 2 8 true 2
+first 5 7 one7 42 3 2 6 true 3
+3 3 1
+LinkError LinkError LinkError
+first 500 0 one0 42 1 2 6 true 1
+second 500 0 two 42 1 1 7 true 1
+third 500 1 null 42 2 2 8 true 2
+first 500 0 one0 42 3 2 6 true 3
+3 3 1
+LinkError LinkError LinkError
+first 500 7 one7 42 1 2 6 true 1
+second 500 7 two 42 1 1 7 true 1
+third 500 8 null 42 2 2 8 true 2
+first 500 7 one7 42 3 2 6 true 3
+3 3 1
+LinkError LinkError LinkError
+LinkError
+good 5 0 x 42 1 1 -5 true 1
+grown 5 0 y 42 1 1 5 true 1
+true kept false other other
