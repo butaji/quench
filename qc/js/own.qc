@@ -8,7 +8,7 @@
 (closed (js-at-place (f val) (self val) (x val) (n val) (none val)) val (int-word (js-pos x (js-integer n) (js-integer none))))
 ;; A whole number, which may be larger than any place.
 (closed (js-whole (f val) (self val) (x val)) val
-  (let (n (js-number x)) (if (int? n) n (let (v (as-float n)) (if (not (f= v v)) (int-word 0) (odd-num v) n (short-form (if (f< v 0.0) (fneg (floor (fneg v))) (floor v))))))))
+  (let (n (js-number x)) (if (int? n) n (let (v (as-float n)) (if (not (f= v v)) (int-word 0) (f= v 0.0) (int-word 0) (odd-num v) n (let (w (if (f< v 0.0) (fneg (floor (fneg v))) (floor v))) (if (f= w 0.0) (int-word 0) (short-form w))))))))
 (def (js-is-array (f val) (self val) (x val)) val (lua-bool (js-array-like? x)))
 (def (js-array-like? (x val)) (or (js-any-array? x) (and (table? x) (js-proxy? x) (= (proxy-asked x "array" (val 0)) TRUE))))
 (closed (js-no-null (f val) (self val) (x val)) val (if (js-nullish? x) (thrown (js-error-object (loadv ROOTS R-TYPE-ERROR-PROTO) (str-text "Cannot convert undefined or null to object"))) x))
