@@ -2175,7 +2175,7 @@
                      (rec go (i 0) (if (< i (load4 (address v) 8)) (do (object-seen (list-at v i)) (away (being-of (list-at v i))) (go (+ i 1))))))
       (and (or (= k K-TABLE) (= k K-VALS) (is-function k)) (not (some? p)))
         (do (join! p 0 0 NIL)
-            (case k K-VALS (do (words-hold v s 8) (if (and JS (> (size-of v) 16)) (asked-away v))) (K-FN K-LISTED) (words-hold v s (if (and JS (empty-home? v)) 24 16))
+            (case k K-VALS (do (words-hold v s 8) (if (and JS (> (size-of v) 16) (somebody-answers?)) (asked-away v))) (K-FN K-LISTED) (words-hold v s (if (and JS (empty-home? v)) 24 16))
               (let (l (layout-of v))
                 (if (meta-of v) (do (stands-at (fact-of-both s META) (meta-of v)) (if (not (one-of-many? s)) (join! (fact-place s (made-with META)) 0 0 NIL))))
                 (if (and (not (one-of-many? s)) (> (count-of v) 0) (not (beyond? (list-of v))) (not (keys-ahead? (list-of v))) (not (shared? (list-of v))))
