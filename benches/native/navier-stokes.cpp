@@ -243,7 +243,7 @@ void query_ui() {
     }
 }
 
-long long update() {
+void update() {
     query_ui();
     add_fields(u, u_prev, dt);
     add_fields(v, v_prev, dt);
@@ -260,7 +260,9 @@ long long update() {
     add_fields(dens, dens_prev, dt);
     diffuse(0, dens_prev, dens);
     advect(0, dens, dens_prev, u, v);
+}
 
+long long checksum() {
     long long sum = 0;
     for (int y = 0; y < height; ++y)
         for (int x = 0; x < width; ++x)
@@ -272,7 +274,6 @@ long long update() {
 int main(int argc, char **argv) {
     if (argc != 2) return 2;
     const int rounds = std::atoi(argv[1]);
-    if (rounds != 0 && rounds != 1) return 2;
-    for (int i = 0; i < rounds; ++i) std::printf("%lld\n", update());
-    if (rounds > 0) std::printf("NavierStokes %d\n", 1);
+    for (int i = 0; i < rounds; ++i) update();
+    if (rounds > 0) std::printf("%lld\nNavierStokes 1\n", checksum());
 }

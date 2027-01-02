@@ -675,7 +675,7 @@
 (def (print-narrowed d end q old) 0)
 
 ;; WIDE REGISTERS hold LANES words each: ymm0 to 14, of which 0 and 1 are scratch. TABLE is the first argument.
-(def WIDE-FREE 0x7ffc)
+(def (wide-free) 0x7ffc)
 (def (ymm-op map op d a b) (vrr map 5 0 op d a b))
 (def (wide-byte map op d a b x) (do (vex map 5 0 d a b) (b op) (pair d b) (b x) (put-text)))
 (def (wide-two op d a b)

@@ -425,7 +425,7 @@
 (def (charge-compilation n before)
   (let (p (prof n) used (- (load8 MIX-VISITS 0) before) cost (+ (load8 p COST-SO-FAR) used))
     (if (> used VISIT-BUDGET) (over-budget "compilation function, visits, limit\n" n used VISIT-BUDGET))
-    (store8 p COST-SO-FAR cost) (paid-with p used) cost))
+    (store8 p COST-SO-FAR cost) (paid-with n used) cost))
 ;; EXAMPLES (mix/examples.qc) are read from the frame at hand and from objects that are whole.
 (room FRAME-AT 8)
 (def (in-part? p from) (u< (- p (load8 HEAP from)) (- (load8 HEAP (if (= from 96) 0 (+ from 8))) (load8 HEAP from))))

@@ -344,6 +344,11 @@ target/quench aot tests/args.js target/args-js
 target/quench aot tests/modules/a.mjs target/module-aot
 check_output "JS arguments (no JIT)" "2 one" target/quench --no-jit tests/args.js one
 check_output "JS arguments (default)" "3 two" target/quench tests/args.js two three
+dataview_whole_zero=$(cat tests/js-dataview-whole-zero.txt)
+check_output "JS ToInteger zero normalization" "$dataview_whole_zero" target/quench tests/js-dataview-whole-zero.js
+check_output "JS ToInteger zero normalization (no JIT)" "$dataview_whole_zero" target/quench --no-jit tests/js-dataview-whole-zero.js
+target/quench aot tests/js-dataview-whole-zero.js target/js-dataview-whole-zero
+check_output "JS ToInteger zero normalization (AOT)" "$dataview_whole_zero" target/js-dataview-whole-zero
 native_probe=$(printf '%s\n' \
     'alias true true' \
     'mutation 17' \

@@ -145,7 +145,7 @@
   (rec go (from lo dest dest)
     (let (n (next-record from hi))
       (if (= n hi) dest
-        (let (f (fn n) at (lies-at n) offset (- at (code-base)) early (and at (entry-needed n))
+        (let (f (fn n) at (lies-at n) offset (- at (code-base)) early (and at (entry-needed n) (or (not open) (not (load8 STEPS-NEXT 8)) (< n (load8 STEPS-NEXT 8))))
               p (load8 ENTRY-P 0))
           (if early (do (store2 p 0 n) (store2 p 2 (fn-params f)) (store4 p 4 (fn-notes f)) (store4 p 8 offset) (store8 ENTRY-P 0 (+ p ENTRY-BYTES))))
           (if (not open) (go (+ n 1) dest)
