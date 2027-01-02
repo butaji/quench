@@ -1,5 +1,7 @@
 (use "qx/reach.qc")
 (def HOLED 0)
+(def CAN-KEEP 0)   ; qx/keep.qc
+(def (program-kept path) 0)
 (def (record-in shared n) shared)
 ;; Spend at most one byte per 64 block bytes on avoiding split runs.
 (def (room-in-file bytes bad)

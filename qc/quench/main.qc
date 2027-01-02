@@ -21,7 +21,8 @@
       (if skips (do (store8 sp 0 (- (load8 args 0) skips)) (store8 sp 8 exe) (if nj (store8 sp 16 no))))
       (file-told pre module) (quench sp))))
 (def (main args)
-  (if (= (load8 (functions) 0) 0) (not (fast-empty? args))
+  (if (load8 (fn 0) 16) (other (kept-on args))   ; only JavaScript is kept so far
+      (= (load8 (functions) 0) 0) (not (fast-empty? args))
     (let (sp (cost-args args) argc (load8 sp 0))
       (rec go (i 1 full 0 pre 0 module 0 compiling 0)
         (if (>= i argc) (if (or full compiling) (usage) (quench sp))

@@ -112,4 +112,4 @@
         entry (do (if (and JS (or module (load8 FILE-BEFORE 0))) (before-file)) (if module (module-parsed name) (file-parsed name (val 0)))))
     (if (<= entry 0) (complain (str-join (str-text "cannot open ") name))
       (ahead?) (do (build-app (if (telling?) (carried-text) entry)) (val TRUE))
-      (do (if (not JS) (raw-set (loadv ROOTS R-ARG) (int-word -1) (c-text (load8 (load8 STACK-TOP 0) 8)))) (run-once (fn entry)) (if (not JS) (listens)) (lua-call-list (main-closure entry) l) (val TRUE)))))
+      (do (if (not JS) (raw-set (loadv ROOTS R-ARG) (int-word -1) (c-text (load8 (load8 STACK-TOP 0) 8)))) (run-once (fn entry)) (if (not JS) (listens)) (if (load8 KEPT-IN 0) (do (store8 ROOTS R-MAIN (main-closure entry)) (collect 0) (turns-away) (program-kept (load8 KEPT-IN 0))) (lua-call-list (main-closure entry) l)) (val TRUE)))))

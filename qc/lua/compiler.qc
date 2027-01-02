@@ -673,10 +673,15 @@
         (do (if (and (fn-rows f) (fn-constants f)) (aot-site-fn f))
             (go (+ n 1))))))
   (let (end (take 0)) (do (store8 OBJECTS 8 end) (store8 (fn 0) 48 end))))
+(def (reads-code?) (and JS (name-said-by? "WebAssembly")))
+;; Starts over as a run that ends before the program does anything.
+(def (starts-over sp) (do (store8 sp 16 (+ "aot-kept\0" 8)) (sys 59 (+ "/proc/self/exe\0" 8) (+ sp 8) (+ sp 16 (* 8 (load8 sp 0)))) (wrong "cannot start over\n")))
+(def (kept-on sp) (do (store8 (fn 0) 16 0) (store8 HEAP 32 (vals)) (all-parted 1) (lua-main sp 0 run-app)))
 (apart (build-app entry)
+  (if (and CAN-KEEP (reads-code?)) (starts-over (load8 STACK-TOP 0)))
   (full-budgets!)
   (store8 ROOTS R-MAIN (run-ahead entry))
-  (if (and JS (name-said-by? "WebAssembly")) (need-block B-WALKS))
+  (if (reads-code?) (need-block B-WALKS))
   (at-rest)
   (store8 FIXED-WORDS 0 (int (+ ROOTS R-INDEX))) (store8 FIXED-WORDS 8 (- R-NEXT R-INDEX))
   (store8 TWICE-THE-ROWS 0 (* 2 (load8 ROWS-AT 0)))
@@ -702,7 +707,8 @@
     (if (!= (signed (ahead?)) 0) (wrong "cannot sign program"))))
 (room IR-MODE 8)
 ;; What each start asks is asked by letters: a text lies in the file, and one page of it brings 64 KB along before pages are asked for alone (rt/heap.qc).
-(def (aot? p) (and (= (load1 p 0) 'a') (or (command? p "aot") (command? p "aot-llvm"))))
+(def (keeps? p) (command? p "aot-kept"))
+(def (aot? p) (and (= (load1 p 0) 'a') (or (command? p "aot") (command? p "aot-llvm") (keeps? p))))
 (def QUENCH-USAGE "usage: quench [--costs FILE | --blocks FILE] [--no-jit] [--js] [--preload SCRIPT] [--module] FILE ARGS..\n       quench --node FILE ARGS..\n       quench aot|aot-llvm FILE OUT\n.js and .cjs use the optimizing frontend. --js uses the ECMAScript interpreter.\n")
 (rare (usage) (wrong QUENCH-USAGE))
 (def (no-jit? p)
@@ -720,8 +726,8 @@
       (let (n (sys 8 fd 0 2))
         (if (and keep n) (store8 SOURCE-OPEN 0 fd) (sys 3 fd)) (= n 0)))))
 (closed (quench sp)
-  (let (cmd (if (> (load8 sp 0) 1) (load8 sp 16) JS (usage) (+ "\0" 8)) aot (aot? cmd)
-        nj (no-jit? cmd) path (if aot 0 nj (if (> (load8 sp 0) 2) (load8 sp 24) 0) cmd))
+  (let (cmd (if (> (load8 sp 0) 1) (load8 sp 16) JS (usage) (+ "\0" 8)) keeps (and (= (load1 cmd 0) 'a') (keeps? cmd) (= (load8 sp 0) 4)) aot (and (not keeps) (aot? cmd))
+        nj (no-jit? cmd) path (if (or aot keeps) 0 nj (if (> (load8 sp 0) 2) (load8 sp 24) 0) cmd))
     (if (and path (not (load8 COST-FD 0)) (empty-file? path 1)) 0
       (do
         ;; Each part is a question to the system. A run of Lua that compiles nothing is far below its goal for memory, and its start is short.
@@ -736,4 +742,4 @@
                     (if (not (load8 (fn 1) 32)) (wrong "rebuild quench using qx --with-llvm\n") (store8 IR-MODE 0 1)))
                   (store8 OUTPUT 0 (load8 sp 32)) (lua-file sp 2))
               (usage))
-          (do (shapes-on) (classes-on) (store8 TURN-HOOK 0 retired) (store8 JIT 0 hot) (store8 COUNTS 0 (step-mark COUNTING)) (store8 CAME-NEAR 0 came-near) (store8 FUEL 0 (- 0 LOOP-FUEL)) (store8 OSR-HOOK 0 osr-try) (store8 LEFT-HOOK 0 left-walk) (lua-file sp 1)))))))
+          (do (shapes-on) (classes-on) (store8 TURN-HOOK 0 retired) (store8 JIT 0 hot) (store8 COUNTS 0 (step-mark COUNTING)) (store8 CAME-NEAR 0 came-near) (store8 FUEL 0 (- 0 LOOP-FUEL)) (store8 OSR-HOOK 0 osr-try) (store8 LEFT-HOOK 0 left-walk) (if keeps (store8 KEPT-IN 0 (load8 sp 32))) (lua-file sp (if keeps 2 1))))))))

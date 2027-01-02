@@ -1,6 +1,7 @@
 ;; THE FILE of a finished program: a header, then its memory exactly as it lies at its addresses. So loading is mapping, and nothing is set up at
 ;; the start: a page comes from the file when it is first used.
 (use "qx/lines.qc")
+(own "qx/keep.qc")
 
 (room HEAD (<< 1 15))
 ;; `bytes` of the file from place `lies` on will be seen at address `to`, and zeros behind them up to `size`. What goes on where the segment
