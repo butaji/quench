@@ -21,3 +21,9 @@ TypeError
 TypeError
 true false
 TypeError 0
+true true true false
+a
+12 true false
+constructor
+global
+strict

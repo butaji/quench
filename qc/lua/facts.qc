@@ -1306,7 +1306,7 @@
       (and JS (= g js-linked)) (linked p x (argument t i 1))
       (and JS (= g js-self))
         (do (if (not (and (known x) (js-nullish? (val (lo x))))) (join-value! p x))
-            (if (and (may-miss? x) (or (not (unseen-maker? x)) (some? (fact-of-both OPEN NO-RECEIVER))))
+            (if (and (may-miss? x) (or (not (unseen-maker? x)) (some? (fact-of-both OPEN NO-RECEIVER)) (some? (fact-of-both (+ GETS (origin (load8 WALKED 0))) NO-RECEIVER))))
               (let (v (loadv ROOTS R-GLOBALS)) (join! p (int v) (int v) (table-id v)))))
       (and JS (= g js-settled)) (join-value! p x)
       (and JS (= g js-next-key)) (do (told-apart (seen-what x)) (at-large (seen-what x)) (join-any! p))   ; it walks through the list as well
@@ -1639,11 +1639,18 @@
         (join! q 0 BELOW-TAG K-STR) (join-fact! q (fact-of-both OPEN THROWN))
         (lib-sends q (argument t i 1) t i n 0 1))))
 (def (blocks? s) (and (> s 0) (!= s ANYTHING) (rec go (k 0) (or (= k (many-in s)) (and (one-of (being-at s k)) (is-function (being-at s k)) (>= (origin (>> (being-at s k) 8)) (load8 FIRST-LUA 0)) (go (+ k 1)))))))
+;; A known callback can miss its own receiver without exposing globals to
+;; every other escaped function. A dynamic target still uses the open fact.
+(def (called-bare m x) (join! (fact-place (+ GETS (origin (>> m 8))) NO-RECEIVER) 0 0 NIL))
+(def (js-callback t i n k)
+  (if (< n 1) (receiver-missed t i 1 0)
+      (>= n k) (let (s (seen-what (argument t i k)))
+                 (if (blocks? s) (each-of s called-bare 0) (some-of s callable?) (receiver-missed t i 1 0)))))
 (closed (library-called p t i n all f)
   ;; The first argument witnesses a call. An unknown target can be any method.
   (if JS (do (join-any! (gets f 0))
              (case f 0 (receiver-missed t i 1 n) (js-call js-apply) (if (or (< n 1) (some-of (seen-what (argument t i 1)) callable?)) (receiver-missed t i 2 n))
-               js-sort (if (or (< n 1) (and (> n 1) (some-of (seen-what (argument t i 2)) callable?))) (receiver-missed t i 1 0)) (js-str-replace js-str-replace-void) (if (or (< n 1) (and (> n 2) (some-of (seen-what (argument t i 3)) callable?))) (receiver-missed t i 1 0)) (js-eval js-direct) (receiver-missed t i 1 0) 0)))
+               js-sort (js-callback t i n 2) (js-str-replace js-str-replace-void) (js-callback t i n 3) (js-eval js-direct) (receiver-missed t i 1 0) 0)))
   (if (and JS (> n 0) (case f (js-protect js-call js-apply) 1 0) (blocks? (seen-what (argument t i 1))))
       (if (= f js-protect) (block-run p t i n) (lib-sends p (argument t i 1) t i n (if (= f js-call) 1 2) all)) (do
   (if (= f lib-setmetatable)
