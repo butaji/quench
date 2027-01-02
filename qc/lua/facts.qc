@@ -220,7 +220,7 @@
 (room LOST (<< 1 23))
 (room LOST-COUNT 8)
 ;; Who is followed, and how (one-follows).
-(room FOLLOWED (<< 1 24)) (room FOLLOWED-COUNT 8) (def HANDED -37) (def SHOWN-IN -38) (def TEXT-IN -39) (def PLAIN-OF -40)
+(room FOLLOWED (<< 1 24)) (room FOLLOWED-COUNT 8) (def HANDED -44) (def SHOWN-IN -45) (def TEXT-IN -46) (def PLAIN-OF -47)
 (def NO-RECEIVER -25) (def ORDERED -26)   ; a table that is walked through
 (def LOSES -36)   ; and one that `delete` may take a name from: then a name doesn't stay where it is
 (def IDENTITY -13)         ; second key: a table whose list may be asked for, by a number as a key, by its length, or by a library function; or that is a key itself: its identity lies there
