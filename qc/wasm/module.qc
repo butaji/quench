@@ -77,7 +77,8 @@
 ;; What is compiled while the program runs needs numbers that a row can name, too. So of a program with many functions the last ones lie behind all those.
 (def MOST-NEAR (- MOST-LOADED 16384))
 (room FAR-MADE 8)
-(def (function-far) (let (near (made)) (do (store8 (fn 0) 0 (max (+ NONE 1) (load8 FAR-MADE 0))) (let (n (function)) (do (store8 FAR-MADE 0 (made)) (store8 (fn 0) 0 near) n)))))
+(def FAR-FROM (/ MOST-FUNCTIONS 2))      ; behind those of any text
+(def (function-far) (let (near (made)) (do (store8 (fn 0) 0 (max FAR-FROM (load8 FAR-MADE 0))) (let (n (function)) (do (store8 FAR-MADE 0 (made)) (store8 (fn 0) 0 near) n)))))
 (def (function-of id) (let (n (if (or (ahead?) (< (made) MOST-NEAR)) (function) (function-far))) (do (store4 (type-place n) 0 (+ id 1 (if (load8 CALLS-HOT 0) NO-DOOR 0))) (store4 (fn n) 40 (<< (let (t (type-at id)) (if (and (type-gives t) (ref? (type-value t (type-takes t)))) VAL INT)) 8)) n)))
 (closed (table-read x)
   (let (given (and (= (next-byte) 0x40) (do (u8) (if (u8) (bad "malformed table") 1))) t (ref-type-read) wide (limits-read 0) least (load8 LEAST 0) most (load8 MOST 0))

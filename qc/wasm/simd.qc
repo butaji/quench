@@ -115,7 +115,8 @@
     83 (!= (| a b) 0)
     (99 131 163 195) (let (k (>> (- n 96) 5)) (rec go (i 0) (or (= i (>> 8 k)) (and (!= (lane-u a k i) 0) (!= (lane-u b k i) 0) (go (+ i 1))))))
     (100 132 164 196) (let (k (>> (- n 96) 5) many (>> 8 k)) (rec go (i 0 sum 0) (if (= i many) sum (go (+ i 1) (| sum (<< (< (lane-s a k i) 0) i) (<< (< (lane-s b k i) 0) (+ i many)))))))
-    (if (has-packed? n) (packed-word n a b) (let (k (simd-size n)) (rec go (i 0 w 0) (if (= i (>> 8 k)) w (go (+ i 1) (| w (<< (lane-u (simd-lane n k i a b c) k 0) (lane-at k i))))))))))
+    (if (has-packed? n) (packed-word n a b) (and PACKS (u< (- n 261) 2)) (packed-word (- n 33) c (packed-word 230 a b))      ; 261 and 262: the product is rounded, as they may
+      (let (k (simd-size n)) (rec go (i 0 w 0) (if (= i (>> 8 k)) w (go (+ i 1) (| w (<< (lane-u (simd-lane n k i a b c) k 0) (lane-at k i))))))))))
 (def SIMD-COUNT 276)
 (family SIMD simd-does SIMD-COUNT)
 ;; Which words of its operands P Q R give a word of the result.
