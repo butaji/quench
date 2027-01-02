@@ -2282,7 +2282,7 @@
 ;; THE FIRST ROUND BY ITSELF. What it finds out and no round changes is known when the loop begins: what a value is, where its words lie, how many there are.
 ;; That goes for loops that hold no other one, and not again within such a round. BEGUN: the row of the one that begins now, + 1.
 (room BEGUN 8)
-(def (inmost? f place to) (rec go (i (+ place 1)) (or (>= i to) (and (or (!= (row-op (row-at (fn-rows f) i)) 5) (not (repeats f i (row-place (row-at (fn-rows f) i))))) (go (+ i 1))))))
+(def (inmost? f place to) (rec go (i (+ place 1)) (or (>= i to) (let (r (row-at (fn-rows f) i)) (and (or (!= (row-op r) 6) (<= (row-place r) place)) (go (+ i 1)))))))
 (def (by-itself? place at)
   (and (!= (load8 BEGUN 0) (+ place 1)) (rec go (l (load8 LOOPS 0)) (or (not l) (and (!= (load8 l 264) ALL-ROUNDS) (go (load8 l 40))))) (load2 at 2)))
 (def (first-round t place from to until end at)

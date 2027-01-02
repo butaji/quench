@@ -328,6 +328,12 @@
 (def (number-form op) (case op 24 0 25 5 30 4 31 1 32 6 0))
 ;; The row that makes r by a shift which an address can do as well, or -1.
 (def (times-of r i) (let (at (sum-of r i) s (its-row at)) (if (and (>= at 0) (= (row-op s) 33) (fixed (row-b s)) (u< (constant-of (row-b s)) 4)) at -1)))
+;; The lower half of a word: what writes 32 bits clears the others, and a sum is worked out on the way.
+(def (print-low d a i)
+  (let (to (goal d RAX))
+    (choose-address a 0 i 0)
+    (if (and (= (load8 MEMORY 8) NOWHERE) (= (load8 MEMORY 24) 0)) (let (p (load8 MEMORY 0)) (do (rex 0 to p) (b 0x8b) (pair to p))) (mem 0 0x8d to 0))
+    (put-text) (address-ready)))
 (def (print-two op d a b i)
   (if (and (= op 24) (word-float d a b i)) 0
     (and (swaps op) (fixed a) (not (fixed b))) (print-two op d b a i)
@@ -340,6 +346,7 @@
     (u< (- op 40) 4) (print-floats op d a b i)
     (u< (- op 27) 3) (print-wide op d a b)
     (u< (- op 33) 3) (print-shift op d a b i)
+    (and (= op 30) (fixed b) (= (constant-of b) 0xffffffff)) (print-low d a i)
     (let (to (goal d RAX) k (if (fixed b) (constant-of b) LOWEST) p (find-place a RAX to 0 0))
       (if (word-4 k)
           (do
