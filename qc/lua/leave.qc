@@ -2,12 +2,15 @@
 ;; innermost function from the row of that operation, then in each one around it from behind its call. So ways never meet again and no fact is lost.
 ;; A row where one of them has happened once keeps this one when it is compiled again. In all other rare cases it is still left.
 ;; Where code made while the program runs is left: how many functions were on their way, and for each of them, the innermost first, where the
-;; interpreter goes on 8 and its registers. A whole number that no register holds as a value yet is left as it is: the last word has a bit for each of them.
+;; interpreter goes on 8 and its registers. A whole number that no register holds as a value yet is left as it is: the last words have a bit for each of them.
 (def MOST-LEFT-AT-ONCE 8)
 ;; Keep the function number in one halfword. Short resumes then need only two nonzero halfwords.
 (def LEFT-FUNCTION 48)
-(def LEFT-ROOM (* 65 8))
-(def AS-NUMBERS (* 64 8))
+(def AS-NUMBERS (* (+ 1 MOST-REGISTERS) 8))
+(def LEFT-ROOM (+ AS-NUMBERS (>> MOST-REGISTERS 3)))
+(def TO-NOBODY 255)          ; no register gets what the row gives
+(def FIRST-OF-IT 256)      ; only the first of it
+(def LEFT-ROW 9)
 (room LEFT-FRAMES (* MOST-LEFT-AT-ONCE LEFT-ROOM))
 (def LEFT-BITS 16384)
 (room LEFT-ROWS (>> LEFT-BITS 3))
@@ -63,7 +66,7 @@
 (def FIRST-NIL 1)
 (def (left-for f r g) (let (site (if (= g nameless) (site-before f r) 0)) (if (and site (not (& (load1 site 20) NIL-MET))) FIRST-NIL (max g 0))))
 ;; 2: also what isn't called but opened everywhere else, since there more is known behind it: the usual ways of an operation stand before it.
-(def (leaves? g) (case g (arith arith-meta index-missed less for-first-other) 2 (int-val index-behind index-learnt nameless set-learnt enters-other index-behind-meta set-further set-other len-other index-other beside list-ends no-index boxed-int arith-fails meta-call-2 text-number no-function set-field index-non-int fills-far set-beyond last-whole tables-equal less-fails beyond-index js-add-str js-times-float js-mod-other js-float) 1 0))
+(def (leaves? g) (case g beyond-loop 1 (arith arith-meta index-missed less for-first-other) 2 (int-val index-behind index-learnt nameless set-learnt enters-other index-behind-meta set-further set-other len-other index-other beside list-ends no-index boxed-int arith-fails meta-call-2 text-number no-function set-field index-non-int fills-far set-beyond last-whole tables-equal less-fails beyond-index js-add-str js-times-float js-mod-other js-float) 1 0))
 (def (row-act t) (if (or (not t) (u< (- (act-fn t) (fn (+ ROW-READERS 0))) (* (+ ROW-KINDS 1) FN))) t (row-act (load8 t 24))))
 (def (run-act t) (if (or (not t) (= (act-fn t) (fn execute))) t (run-act (load8 t 24))))
 (def (act-behind t) (let (e (run-act t)) (if e (row-act (load8 e 24)) 0)))
@@ -74,12 +77,14 @@
 (closed (leavable? t k)
   (or (not t)
     (let (pc (value-of t 0) f (bound-to t))
-      (and (< k MOST-LEFT-AT-ONCE) (known pc) (steps-of f) (< (fn-registers f) 63) (or (= k 0) (returns-in? (called-by (pointer (lo pc))))) (leavable? (act-behind t) (+ k 1))))))
+      (and (< k MOST-LEFT-AT-ONCE) (known pc) (steps-of f) (or (= k 0) (returns-in? (called-by (pointer (lo pc))))) (leavable? (act-behind t) (+ k 1))))))
 ;; Masks belong to the rows throughout this specialization, even when mix retries a loop.
+(def (set-words f) (>> (+ (fn-registers f) 63) 6))
+(def (live-at f i) (nth (live-masks f) (* i (set-words f))))
 (closed (live-masks f)
   (rec go (p (load8 LEAVER 8))
     (if (not p)
-      (let (p (own (+ 16 (* 8 (fn-count f)))) masks (+ p 16) mark (load8 OWN-AT 0))
+      (let (p (own (+ 16 (* 8 (* (set-words f) (fn-count f))))) masks (+ p 16) mark (load8 OWN-AT 0))
         (store8 p 0 f) (store8 p 8 (load8 LEAVER 8)) (store8 LEAVER 8 p)
         (read-later f 0 (int masks)) (store8 OWN-AT 0 mark) masks)
       (= (load8 p 0) f) (+ p 16)
@@ -87,8 +92,8 @@
 ;; For a loop's first guesses (slots-in-rounds, mix/mix.qc): 1 if nobody reads register i at the head of the loop at PC before it is written, 2 if it counts the rounds,
 ;; 3 if it stays and its fields are read there, or the layout word if all those rows have met only tables with that one.
 (def (in-rounds f pc i)
-  (if (or (>= (fn-registers f) 63) (>= i (fn-registers f))) 0
-    (not (& (>> (load8 (nth (live-masks f) (+ (row-number f pc) 1)) 0) i) 1)) 1
+  (if (>= i (fn-registers f)) 0
+    (not (in-set (live-at f (+ (row-number f pc) 1)) i)) 1
     (rec go (r (+ pc ROW) end (row-at (fn-rows f) (row-place pc)) how 0)
       (if (>= r end) how
         (let (op (row-op r))
@@ -99,26 +104,26 @@
                 how))))))))
 ;; The word of the one layout with its slots inside that a site has met, or 3.
 (def (only-met site) (let (w (if (and site (usual? site)) (met-there site 8) 0)) (if (or (<= w 255) (& w OUTSIDE)) 3 w)))
-(closed (left-at t k)
+(closed (left-at t k g)
   (if (not t) k
-    (let (pc (pointer (lo (value-of t 0))) f (bound-to t) at (value-of t 1) next (if k (behind-row pc) (= (row-op pc) 5) (+ pc ROW) (= (row-op (- pc ROW)) O-SITE) (- pc ROW) pc) i (/ (- next (fn-rows f)) ROW) d (if k (row-d pc) 63) out (+ LEFT-FRAMES (* k LEFT-ROOM))
+    (let (pc (pointer (lo (value-of t 0))) f (bound-to t) at (value-of t 1) next (if k (behind-row pc) (= g beyond-loop) (+ (row-at (fn-rows f) (row-place pc)) ROW) (= (row-op pc) 5) (+ pc ROW) (= (row-op (- pc ROW)) O-SITE) (- pc ROW) pc) i (/ (- next (fn-rows f)) ROW) d (if k (row-d pc) TO-NOBODY) out (+ LEFT-FRAMES (* k LEFT-ROOM))
           base (int-const (int out))
-          live (& (load8 (nth (live-masks f) i) 0) (^ (<< 1 d) -1)))
-      (rec go (bits live numbers 0)
+          live (live-at f i))
+      (rec each (w 0) (if (< w (set-words f)) (do (rec go (bits (& (load8 (nth live w) 0) (if (= (>> d 6) w) (^ (<< 1 (& d 63)) -1) -1)) numbers 0)
         (if bits
-          (let (r (ctz bits) v (make-load 39 at (<< r 3)) number (unwritten? v))
+          (let (r (+ (<< w 6) (ctz bits)) v (make-load 39 at (<< r 3)) number (unwritten? v))
             (make-store 23 base (+ 8 (<< r 3)) (if number (made-a v) v) 0)
-            (go (& bits (- bits 1)) (| numbers (<< number r))))
-          (if numbers (make-store 23 base AS-NUMBERS (int-const numbers) 0))))
-      (make-store 23 base 0 (int-const (| (<< (origin (number-of-fn f)) LEFT-FUNCTION) (<< i 8) d (if (and k (gives-first? (called-by pc))) 64 0))) 0)
-      (left-at (act-behind t) (+ k 1)))))
+            (go (& bits (- bits 1)) (| numbers (<< number (& r 63)))))
+          (if numbers (make-store 23 base (+ AS-NUMBERS (<< w 3)) (int-const numbers) 0)))) (each (+ w 1)))))
+      (make-store 23 base 0 (int-const (| (<< (origin (number-of-fn f)) LEFT-FUNCTION) (<< i LEFT-ROW) d (if (and k (gives-first? (called-by pc))) FIRST-OF-IT 0))) 0)
+      (left-at (act-behind t) (+ k 1) g))))
 ;; T calls `arith` with its last two parameters. Known to be numbers they are of two kinds, always.
 (def (mixed-here? t u g) (let (n (fn-params (act-fn t))) (and (known-num? (value-of t (- n 1))) (known-num? (value-of t (- n 2))) (do (if u (left-marked (fn-rows (bound-to u)) g)) 1))))
 (def (str-here? t) (or (= (& (being (value-of t 0)) 255) K-STR) (= (& (being (value-of t 1)) 255) K-STR)))
 (closed (leave-way t g asked)
   (let (u (row-act t) ce (compiling-entry t) n (if ce (origin (number-of-fn ce)) 0))
-    (if (or (not (or (< g 0) (>= (leaves? g) (max asked 1)))) (and (or (= g arith) (= g less)) (mixed-here? t u g)) (and (= g js-add-str) (str-here? t)) (not u) (not (leavable? u 0)) (left-before? n (bound-to u) (pointer (lo (value-of u 0))) (max g 0) (value-of t 0))) 0
-      (if asked 1 (let (work (load8 WORK 0) many (left-at u 0) d (fresh-register VAL 7) args (space 16))
+    (if (or (not (or (< g 0) (>= (leaves? g) (max asked 1)))) (and (or (= g arith) (= g less)) (mixed-here? t u g)) (and (= g js-add-str) (str-here? t)) (not u) (not (leavable? u 0)) (and (!= g beyond-loop) (left-before? n (bound-to u) (pointer (lo (value-of u 0))) (max g 0) (value-of t 0)))) 0
+      (if asked 1 (let (work (load8 WORK 0) many (left-at u 0 g) d (fresh-register VAL 7) args (space 16))
         (store8 args 0 (written-as (int-const (- many 1)) INT)) (store8 args 8 (written-as (int-const (| (<< (left-for (bound-to u) (pointer (lo (value-of u 0))) g) 40) (if n (| n (<< (newest n) 16)) 0))) INT))
         (put 9 d leave-code 2) (put-args args 2)
         (store8 WORK 0 work)
@@ -129,7 +134,7 @@
     (let (q (row-at (fn-rows f) i)) (do (if (and (= (row-op q) (row-op r)) (= (row-a q) (row-a r))) (left-marked q g)) (same-left f r g (+ i (row-width q)))))))
 ;; BY: the function, which code of it has left, and for which operation. Many calls of it may still go on in code that was replaced since: they say nothing against the newest.
 (def (left-note f r by)
-  (let (n (& by 65535)) (if (or (= n 0) (compiled? n)) (left-counted f r n (>> by 40) (and n (= (& (>> by 16) 0xffffff) (newest n)))))))
+  (let (n (& by 65535)) (if (= (>> by 40) beyond-loop) 0 (or (= n 0) (compiled? n)) (left-counted f r n (>> by 40) (and n (= (& (>> by 16) 0xffffff) (newest n)))))))
 (room OUTMOST-LEFT 8)
 (def (left-outmost) (>> (load8 (+ LEFT-FRAMES (* (load8 OUTMOST-LEFT 0) LEFT-ROOM)) 0) LEFT-FUNCTION))
 ;; The code of a loop in function N was left. When the newest was left too often, all for N goes.
@@ -154,22 +159,24 @@
     (and counts (affords? n) (worn-out? (+ (prof n) 1)) (!= (fn-code (fn n)) (code-of lua-enter)) (!= (fn-code (fn n)) (code-of lua-walk))) (compile-live n (pointer (load8 LEFT-AT 0)))))
 ;; The function around it stands below on the stack, and all of them are there before the first goes on, and before a large number becomes an object: that
 ;; may move all others.
+(def (left-of from) (fn (>> (load8 from 0) LEFT-FUNCTION)))
 (def (each-number from at what)
-  (rec go (bits (load8 from AS-NUMBERS))
-    (if bits (let (r (ctz bits)) (store8 (nth at r) 0 (call what (load8 (nth from (+ r 1)) 0))) (go (& bits (- bits 1)))))))
+  (rec each (w 0) (if (< w (set-words (left-of from))) (do (rec go (bits (load8 (nth from w) AS-NUMBERS))
+    (if bits (let (r (+ (<< w 6) (ctz bits))) (store8 (nth at r) 0 (call what (load8 (nth from (+ r 1)) 0))) (go (& bits (- bits 1)))))) (each (+ w 1))))))
 (closed (nothing-yet n) (- n n))
 (closed (number-left n) (int (int-val n)))
 (def (numbers-left k at)
   (let (from (+ LEFT-FRAMES (* k LEFT-ROOM)))
     (each-number from at number-left)
-    (clear-bytes (+ from 8) (- LEFT-ROOM 8))
-    (if (< k (load8 OUTMOST-LEFT 0)) (let (next (+ from LEFT-ROOM)) (numbers-left (+ k 1) (- at (<< (fn-registers (fn (>> (load8 next 0) LEFT-FUNCTION))) 3)))))))
+    (clear-bytes (+ from 8) (<< (fn-registers (left-of from)) 3))
+    (clear-bytes (+ from AS-NUMBERS) (<< (set-words (left-of from)) 3))
+    (if (< k (load8 OUTMOST-LEFT 0)) (let (next (+ from LEFT-ROOM)) (numbers-left (+ k 1) (- at (<< (fn-registers (left-of next)) 3)))))))
 (apart (left-on k at n) val
-  (let (from (+ LEFT-FRAMES (* k LEFT-ROOM)) info (load8 from 0) body (fn (>> info LEFT-FUNCTION)) size (<< (fn-registers body) 3) r (row-at (fn-rows body) (& (>> info 8) 0xffffffff)))
+  (let (from (+ LEFT-FRAMES (* k LEFT-ROOM)) info (load8 from 0) body (left-of from) size (<< (fn-registers body) 3) r (row-at (fn-rows body) (& (>> info LEFT-ROW) 0xffffffff)))
     (copy at (+ from 8) size)
     (each-number from at nothing-yet)
     (top-at (+ at size))
-    (if k (let (v (left-on (- k 1) (+ at size) n)) (store8 (+ at (<< (& info 63) 3)) 0 (if (& info 64) (lua-first v) v))))
+    (if k (let (v (left-on (- k 1) (+ at size) n)) (store8 (+ at (<< (& info TO-NOBODY) 3)) 0 (if (& info FIRST-OF-IT) (lua-first v) v))))
     (if (not k) (do (numbers-left 0 at) (left-note body r n)))
     (let (step (step-of body (/ (- r (fn-rows body)) ROW)) v (first-step step at body))
       (if (!= v GONE-ON) (val v) (walk-later)))))

@@ -40,7 +40,8 @@
 (def (at-hand-number r f) (let (n (+ (int (loadv (+ (fn-constants f) (<< (pool-place r) 3)) 0)) NUMBERS-FROM)) (if (u< n (<< 1 32)) n -1)))
 (def JS-STEPS (+ PRODUCTS (* MAKERS TAKERS)))   ; the first of those that only JavaScript has
 (def LONG 21)              ; how many long ones there are
-(def TOLD-STEPS 1024) (def MOST-TOLD 8)      ; what a text that tells has (lua/told.qc)
+(def TOLD-STEPS 1024) (def MOST-TOLD 23)     ; what a text that tells has (lua/told.qc), and behind those BIT-STEPS, what Lua does with a number at hand
+(def BIT-STEPS 8)
 (def STEP-COUNT (+ JS-STEPS LONG MOST-TOLD))
 (def (numbered rest) (two-rows (just O-NUMBER) rest))
 ;; JS omits compositions absent from 383,000 rows of 509 programs. Both the family and
@@ -101,7 +102,13 @@
 (def (altered op n) (six-rows TWO-IN (as-b op) PUT-BACK n (as-d lua-set-at) DROP))
 (def (back-by op) (five-rows (as-a op) PUT-BACK 3 (as-d lua-set-at) DROP))
 ;; Long ones, of both languages: o.k = o.k - a * p.l * b, o.k + a * p.l * b and o.k + a * p.l, then o.k - a and o.k + a.
-(def (told-row-step i) (if JS (case i 0 (just js-is-type) 1 (just js-self) 2 (just js-constructor) (js-steps 0)) (just (case i 0 tells-place 1 told-begins 2 told-ends 3 told-tail 4 told-about 5 told-arg 6 told-given told-results))))
+(def (bit-step i)
+  (case i 0 (numbered (as-b lua-band)) 1 (numbered (as-b lua-bxor)) 2 (numbered (as-b lua-bor)) 3 (numbered (as-b lua-shr)) 4 (numbered (as-b lua-shl)) 5 (numbered (as-b lua-idiv))
+    6 (numbered (held-with (as-b lua-mul) lua-add)) 7 (numbered (held-with (as-b lua-add) lua-band))
+    8 (held-with (just lua-sub) lua-idiv) 9 (two-rows (just lua-add) (as-a lua-add)) 10 (two-rows (just lua-add) (held-with (as-a lua-add) lua-band))
+    (held-with (just (case i 11 lua-add 12 lua-bxor 13 lua-mul lua-sub)) lua-band)))
+(def (held-with first op) (five-rows first HOLD (just O-CONST) TWO-IN (as-b op)))      ; FIRST, and OP on what it gives and a constant
+(def (told-row-step i) (if (and (not JS) (>= i BIT-STEPS)) (bit-step (- i BIT-STEPS)) JS (case i 0 (just js-is-type) 1 (just js-self) 2 (just js-constructor) (js-steps 0)) (just (case i 0 tells-place 1 told-begins 2 told-ends 3 told-tail 4 told-about 5 told-arg 6 told-given told-results))))
 (def (shared-step i) (if (>= i JS-STEPS) (+ LONG-STEPS (- i JS-STEPS)) i))      ; behind the long ones JavaScript has its first once more, so that both have as many
 ;; The last three: o.k - p.l, o.k + p.l and o.k * p.l.
 ;; Behind them lists in an object: o.k[a + b] read and written, o.k[a] asked, and a place found by two steps of arithmetic.
