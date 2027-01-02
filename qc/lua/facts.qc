@@ -1553,10 +1553,10 @@
 ;; The objects of js/later.qc that function F may make or call by name: one bit for each of their prototypes. All of their methods stay, and what they give are plain objects and errors.
 (def (among-four f first) (u< (- f first) 4))
 (def (later-makes f)
-  (if (not JS) 0
+  (if JS
     (case f (js-generator js-given-back) 1 (js-yield js-yield-all js-next-of-items) 3 (js-async-generator js-yield-later js-later-items js-later-item js-later-shut) 15
       (js-new-promise js-resolved js-rejected js-then js-catch js-finally js-with-resolvers js-async js-await js-queue-job js-set-timer) 4
-      (if (among-four f JS-GOES) 1 (among-four f JS-ITEMS) 2 (among-four f JS-ALL) 4 (among-four f JS-LATER-GOES) 12 0))))
+      (if (among-four f JS-GOES) 1 (among-four f JS-ITEMS) 2 (among-four f JS-ALL) 4 (among-four f JS-LATER-GOES) 12 0)) 0))
 (closed (what-done f)
   (case f
     (lib-next lib-pairs lib-ipairs lib-next-element lib-rawget lib-unpack lib-getmetatable lib-own-metatable) HANDS
