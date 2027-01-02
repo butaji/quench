@@ -334,7 +334,7 @@ expected='8 8
 ReferenceError'
 target/quench --help | grep -q -- '--js'
 check_output "JS script arguments" "2 --module" target/quench --js tests/args.js --module
-check_output "Node-compatible interpreter in the single executable" "undefined undefined false" target/quench --node tests/native-node/ordinary.js
+check_output "Node-compatible interpreter in the single executable" "function undefined false" target/quench --node tests/native-node/ordinary.js
 if [ -e target/quench-js ]; then echo "unexpected quench-js sidecar" >&2; exit 1; fi
 check_output "JS preload" "$expected" target/quench --preload tests/preload.js tests/preloaded.js
 check_output "JS preload (no JIT)" "$expected" target/quench --no-jit --preload tests/preload.js tests/preloaded.js
