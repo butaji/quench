@@ -87,6 +87,7 @@
 (def X-MANY 7)       ; a list or one value in reg a, b: it's from a call
 (def X-PAREN 8)      ; (e): a value, not a variable, so it can't be assigned to
 (def X-UNBOUND 9)    ; JavaScript global reference requiring a name check
+(def X-OPTIONAL 10)  ; JavaScript optional chain result, not an assignment target
 
 (def (into to) (if (< to 0) (reg) to))
 (rare (emit-op op a b to) (let (d (into to)) (emit op d a b) d))
@@ -96,7 +97,7 @@
 (closed (single to)
   (let (a (e-a) b (e-b))
     (case (e-kind)
-      (X-VALUE X-PAREN) (settle a to)
+      (X-VALUE X-PAREN X-OPTIONAL) (settle a to)
       X-TRUTH (emit-op lua-bool a 0 to)
       X-CELL (emit-op O-LOADV a 8 to)
       X-UP (emit-op O-LOADV 0 (up-word a) to)
@@ -279,7 +280,7 @@
 (def (one-value) (single -1))
 (def (one-value-in r) (do (single r) (s F-FREE (+ r 1)) r))
 
-(def (not-target? k) (or (= k X-CALL) (= k X-MANY) (= k X-PAREN) (= k X-TRUTH)))
+(def (not-target? k) (or (= k X-CALL) (= k X-MANY) (= k X-PAREN) (= k X-OPTIONAL) (= k X-TRUTH)))
 ;; take-name returns a permanent key. Emit it with its access, even when the right side comes first.
 (def (named-index t (name val)) (seen X-INDEX t (- 0 (int name))))
 (def (key-reg t b) (if (>= b 0) b (name-reg t (val (- 0 b)))))

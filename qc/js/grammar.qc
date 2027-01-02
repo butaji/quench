@@ -132,7 +132,7 @@
       ((sees "(") (= mark (free)) (= t (receiver owner)) (js:call mark (before-next) t) (js:suffixes -1))
       ;; Where nothing stands in front of `?.`, all behind it is left out.
       ("?." (= t (before-next)) (= w (unless-begins t))
-            (or ((sees "(") (= mark (free)) (js:call mark t (receiver owner)) (js:suffixes -1))
+            (or ((sees "(") (= mark (free)) (js:call mark t (optional-receiver owner)) (js:suffixes -1))
                 ("[" (js:comma) (= k (before-next)) "]" (js:suffixes (js-item-of t k)))
                 ((when (private-field?)) (= raw "<name>") (private-read t raw) (js:suffixes t))
                 ((= k (js:property)) (named-index t k) (js:suffixes t)))
