@@ -2,7 +2,7 @@
 ;; For each LINE of 64 words 16 bytes: a bit for each word that is alive, and where the first of them goes. Behind those lie the objects that are still to be
 ;; looked at, as the walk that goes up has passed them.
 (def SLIDES-FROM (<< 7 18))   ; here two copies side by side would be the largest that the heap ever is
-(room SLIDE 72)     ; the first object, how far all go, the lines, where the walk is, the next object to look at, how far nothing moves, where those to be looked at begin, and from where to where nobody lies
+(room SLIDE 56)     ; the first object, how far all go, the lines, where the walk is, the next object to look at, how far nothing moves, where those to be looked at begin
 (def (slide-lines) (load8 SLIDE 16))
 (def (line-of off) (+ (slide-lines) (& (>> off 5) -16)))
 (def (bit-in off) (& (>> off 3) 63))
@@ -57,14 +57,12 @@
               (do (large-seen (<< n 3)) (store8 line 0 (| (load8 line 0) (<< -1 b)))
                   (rec go (line (+ line 16) n (- (+ b n) 64)) (if (>= n 64) (do (store8 line 0 -1) (go (+ line 16) (- n 64))) (store8 line 0 (| (load8 line 0) (low-bits n)))))))
             (if (< off (load8 SLIDE 24)) (let (top (load8 SLIDE 32)) (do (store8 top 0 off) (store8 SLIDE 32 (+ top 8))))) 0)))))
-;; The line behind that of OFF. Between a heap and its region lies a gap that nobody looks at.
-(def (next-line off) (let (next (+ (& off -512) 512)) (if (and (region?) (u< (- next (load8 SLIDE 56)) (load8 SLIDE 64))) (& (+ (load8 SLIDE 56) (load8 SLIDE 64)) -512) next)))
 ;; The next word from OFF on that is alive, or a place behind all.
 (closed (next-alive off)
   (rec go (off off)
     (if (>= off (load8 SLIDE 8)) off
       (let (w (& (load8 (line-of off) 0) (<< -1 (bit-in off))))
-        (if w (+ (& off -512) (<< (ctz w) 3)) (go (next-line off)))))))
+        (if w (+ (& off -512) (<< (ctz w) 3)) (go (+ (& off -512) 512)))))))
 (def (alive-from off) (if (and (< off (load8 SLIDE 8)) (alive? off)) off (next-alive off)))
 (def (gone-to off) (let (line (line-of off)) (+ (load8 line 8) (<< (bits-set (& (load8 line 0) (low-bits (bit-in off)))) 3))))
 (def (drained walk from size)
@@ -92,17 +90,16 @@
   (tagged-all-met renew CELL-VALUES (nth CELL-VALUES (load8 CELL-COUNT 0)) from size)
   (rec go (r (load8 MORE-ROOTS 8)) (if (< r (load8 MORE-ROOTS 16)) (do (tagged-all-met renew (load8 r 0) (load8 r 8) from size) (go (+ r 16)))))
   (rec go (q (load8 HEAP 72)) (if (< q (load8 HEAP 80)) (let (h (load8 q 0)) (do (looked-over walk q h from size) (go (+ q (header-size h))))))))
-;; All from FROM to END, and the PART bytes of a region that begins behind them at APART. Gives the end of what is alive. The first objects stay where they are, as far as little between them is dead.
-(closed (slid from end apart part)
-  (let (size (- (if part (+ apart part) end) from) lines (* 16 (+ (>> size 9) 1)) bytes (+ lines size) at (map-room bytes))
+;; All from FROM to END. Gives the end of what is alive. The first objects stay where they are, as far as little between them is dead.
+(closed (slid from end)
+  (let (size (- end from) lines (* 16 (+ (>> size 9) 1)) bytes (+ lines size) at (map-room bytes))
     (do (left-over 0 (vals))
         (store8 SLIDE 0 from) (store8 SLIDE 8 size) (store8 SLIDE 16 at) (store8 SLIDE 24 0) (store8 SLIDE 32 (+ at lines)) (store8 SLIDE 48 (+ at lines))
-        (store8 SLIDE 56 (- end from)) (store8 SLIDE 64 (if part (- apart end) 0))
         (roots-met 0 WALKS from size) (mark-all WALKS from size)
         (let (end (rec go (line at off 0 alive 0 to from)
                     (if (< line (+ at lines))
                       (let (stay (<= (- off alive) (>> off 3)) to (if stay (+ from off) to) n (<< (bits-set (load8 line 0)) 3))
-                        (do (if stay (store8 SLIDE 40 off)) (store8 line 8 to) (let (next (next-line off)) (go (line-of next) next (+ alive n) (+ to n)))))
+                        (do (if stay (store8 SLIDE 40 off)) (store8 line 8 to) (go (+ line 16) (+ off 512) (+ alive n) (+ to n))))
                       (<= (- size (load8 SLIDE 40)) 512) end
                       (do (roots-met 1 (+ WALKS 1) from size) (slide-all from size)))))
           (do (sys 11 at bytes) end)))))
