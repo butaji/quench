@@ -232,13 +232,21 @@
           (= op O-LOOP) (go next each (<< open 1) n)
           (= op O-END) (go next (<< each (& open 1)) (>> open 1) n)
           (go next each open n))))))
-;; A call gains by each row that it goes through: one that leaves out few of them pays as soon as a small one. A loop's rounds are scored like calls, but go through less.
-(def (cost-of f)
-  (let (cost (entry-cost (fn-count f)))
-    (if (or (<= cost WORTH) (& (load4 f 32) HAS-LOOP)) cost
-      (let (p (+ (prof (number-of-fn f)) COST-KEPT) kept (load8 p 0))
-        (if kept kept (let (cost (min cost (/ (* WORTH (fn-count f)) (max 1 (rows-passed f))))) (do (store8 p 0 cost) cost)))))))   ; asked for at every look, and its rows stay
-(def (price-of f) (let (cost (cost-of f)) (if JS (* ROUNDS-PER-VISIT (max JS-WORTH cost)) cost)))
+;; A call gains by each row that it goes through: one that leaves out few of them pays as soon as a small one. A round of a loop gains by its rows, too: as many as a loop
+;; without others in it has on average, for nobody counts the rounds of each apart. Lua's price is low already: short runs lose by less.
+(def USUAL-ROUND 16)
+(def (usual-round f)
+  (rec go (i 0 head -1 n 0 loops 0)
+    (if (>= i (fn-count f)) (/ n (max 1 loops))
+      (let (r (row-at (fn-rows f) i) op (row-op r) next (+ i (row-width r)))
+        (if (= op O-LOOP) (go next i n loops)
+          (and (= op O-END) (>= head 0) (= (row-place (row-at (fn-rows f) head)) i)) (go next -1 (+ n (- i head)) (+ loops 1))
+          (go next head n loops))))))
+(closed (price-worked-out f)
+  (let (loop (& (load4 f 32) HAS-LOOP) cost (entry-cost (fn-count f)) cost (if (or loop (<= cost WORTH)) cost (min cost (/ (* WORTH (fn-count f)) (max 1 (rows-passed f)))))
+        price (if JS (* ROUNDS-PER-VISIT (max JS-WORTH cost)) cost))
+    (if (and JS loop) (/ (* USUAL-ROUND price) (max USUAL-ROUND (usual-round f))) price)))
+(def (price-of f) (let (p (+ (prof (number-of-fn f)) COST-KEPT) kept (load8 p 0)) (if kept kept (let (price (price-worked-out f)) (do (store8 p 0 price) price)))))   ; asked for at every look, and its rows stay
 ;; Price and score are rounds; unspent is visits, so convert the full price with WALKED-PER-ROUND.
 (def (pending-price p f) (<< (price-of f) (min (load1 p CHANGED) 2)))
 (def (pays-now? n)
