@@ -90,7 +90,7 @@
 (apart (lib-dofile (f val) (a val)) val (do (only-at-run) (lua-call-0 (lua-first (file-main (list-2 (file-name "dofile" a) (val 0)))))))
 ;; The program's own function is entered once. Only what may compile a loop in it still asks for its rows; nobody else finds any.
 (def (run-once f)
-  (let (rows (fn-rows f)) (do (steps-made f ONCE 0) (if (and (keeps-rows) (= (& (step-word f) -2) (int rows))) (store4 f 32 (- (load4 f 32) (fn-count f)))))))
+  (let (rows (fn-rows f)) (do (steps-made f ONCE 0) (if (and (keeps-rows) (= (& (step-word f) -2) (int rows))) (store4 f 32 (- (load4 f 32) (count-word f)))))))
 ;; Nothing can be proven of a text that tells, so nothing of it is done before it runs: the finished program is one that loads it.
 (rare (carried-text)
   (let (s (str-join (str-text "return load(") (str-join (in-quotes 1 (loadv (told-of-text 1) D-TEXT)) (str-join (letter ',') (str-join (in-quotes 1 (loadv ROOTS R-CHUNK)) (str-text ")(...)"))))))
