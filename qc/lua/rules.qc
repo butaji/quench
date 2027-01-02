@@ -264,7 +264,10 @@
       (let (body (load8 p 8) to (load8 p 16))
         (if body (walked-here to (if short (frame-prefix (vals) f a b c) (frame-begun (vals) f a b c d e (val 0))) body p)
             (do (seldom to) (if (and (not JS) (not to) (= f 0)) (none-called f (row-here)) (val (call (if to (int to) op) f a b c d e (val 0))))))))))
-(def (op-at (pc place) op (x val) (y val) (z val)) val (if (= op lua-index) (let (v (lua-index x y)) (if v v (nil-in-row pc x y))) (val (call op x y z))))
+;; A row that meets a key which is no whole number is noted too: the first code that is made of it has that way. (In JavaScript asking costs the steps more than it gave.)
+(def (op-at (pc place) op (x val) (y val) (z val)) val
+  (do (if (and (not JS) (or (= op lua-index) (= op lua-set-index)) (not (int? y)) (load8 COUNTS 0)) (name-in-row pc op))
+      (if (= op lua-index) (let (v (lua-index x y)) (if v v (nil-in-row pc x y))) (val (call op x y z)))))
 (def (result-for op (v val)) val (if (& (- op lua-one-0) 1) v (lua-first v)))
 ;; Notes what F leads to: rows to walk, a function to call, or 0 where only the call itself finds out. Calls that write a SHORT frame
 ;; walk only what gets all its parameters so. In-place steps are final. Keep the entry operation beside the link to avoid a dependent load.

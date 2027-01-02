@@ -392,9 +392,7 @@
 ;; Of the registers in BITS those whose values are read or made furthest in front of row K, as far as the N usual rows there tell.
 (def LOOK-BACK 96)
 (room ROW-AT-HAND 8)    ; the row at hand
-(room MET-HERE 8)
 (def (may-spill bits those) (if (not bits) those (let (p (ctz bits)) (may-spill (& bits (- bits 1)) (if (>= (owner p) 0) (| those (<< 1 p)) those)))))
-(def (met-here x y) (store8 MET-HERE 0 (| (load8 MET-HERE 0) (bit-of x))))
 ;; Is that way of the `if` at OPEN a rare one?
 (def (rare-side? open side) (let (o (opener open)) (and (& o RARE-ONE) (& o side))))
 ;; The row to go on with from row k, back or ahead: a rare way that ends or begins there is stepped over.
@@ -407,20 +405,29 @@
   (let (op (its-op i))
     (if (and (= op 2) (rare-side? i COLD-FIRST)) (row-place (its-row i))
       (and (= op 3) (rare-side? (opener (row-place (its-row i))) COLD-SECOND)) (row-place (its-row i)) i)))
-(closed (longest-spared bits k n)
-  (if (or (< k 0) (= n 0) (= (& bits (- bits 1)) 0)) bits
-    (& (cold-from k) 2) (longest-spared bits (- k 1) n)
-    (!= (usual-before k) k) (longest-spared bits (usual-before k) n)
-    (let (r (its-row k))
-      (store8 MET-HERE 0 0) (if (writes (row-op r)) (met-here (row-d r) 0)) (reads r met-here 0)
-      (let (left (& bits (^ (load8 MET-HERE 0) -1))) (if left (longest-spared left (- k 1) (- n 1)) bits)))))
+(def (operand-bits p) (let (r (load2 p 0)) (if (= r NONE) 0 (bit-of r))))
+;; The registers that row r writes and reads.
+(def (row-bits r)
+  (let (op (row-op r) own (>= op FIRST-OWN) n (if own (fn-params (fn op)) 0))
+    (| (if (or (writes op) (if own (> n 2) (& (>> READS-D op) 1))) (operand-bits (+ r 2)) 0)
+       (if (if own (> n 0) (& (>> READS-A op) 1)) (operand-bits (+ r 4)) 0)
+       (if (if own (> n 1) (& (>> READS-B op) 1)) (operand-bits (+ r 6)) 0))))
 ;; Those of BITS whose value is in memory too, or all if none is.
 (def (stored-too bits)
   (let (those (rec go (b bits those 0) (if (not b) those (let (p (ctz b)) (go (& b (- b 1)) (if (>= (memory-of (owner p)) 0) (| those (<< 1 p)) those))))))
     (if those those bits)))
 ;; Who is in memory already is only loaded again, so he goes first if nobody near reads him.
 (def ROWS-NEAR-BY 48)
-(def (best-spared bits k) (longest-spared (stored-too (longest-spared bits k ROWS-NEAR-BY)) k LOOK-BACK))
+;; N usual rows behind row K are looked through: none of BITS is met there.
+(closed (best-spared bits k n)
+  (if (= (& bits (- bits 1)) 0) bits
+    (or (< k 0) (= n LOOK-BACK)) (if (< n ROWS-NEAR-BY) (stored-too bits) bits)
+    (& (cold-from k) 2) (best-spared bits (- k 1) n)
+    (let (usual (usual-before k))
+      (if (!= usual k) (best-spared bits usual n)
+        (let (left (& bits (^ (row-bits (its-row k)) -1)))
+          (if left (best-spared (if (= (+ n 1) ROWS-NEAR-BY) (stored-too left) left) (- k 1) (+ n 1))
+            (< n ROWS-NEAR-BY) (stored-too bits) bits))))))
 ;; Row that loaded r if it can be re-emitted at row i without touching stack or flags, or -1.
 (def (remat-row r i)
   (let (at (made-row r) row (its-row at))
@@ -434,7 +441,7 @@
       (let (p (free-in (& all (^ locked -1))))
         (if (>= p 0) p
           (let (at (load8 ROW-AT-HAND 0)
-                p (rec go (bits (best-spared (may-spill (& all (^ locked -1)) 0) (- at 1)) best -1 bm 0 bt HIGHEST)
+                p (rec go (bits (best-spared (may-spill (& all (^ locked -1)) 0) (- at 1) 0) best -1 bm 0 bt HIGHEST)
                     (if (= bits 0) best
                       (let (p (ctz bits) next (& bits (- bits 1)) r (owner p)
                             m (if (>= (memory-of r) 0) 2 (>= (remat-row r at) 0) 1 0)
@@ -1170,16 +1177,22 @@
   (never-behind)
   (if (!= (label-at l) (here-at))
     (do (jump ALWAYS l) (if (jumps-here) (do (store8 (+ JUMP-AT (load8 SIDE 0)) 0 (here-at)) (store8 (+ JUMP-TO (load8 SIDE 0)) 0 l))))))
-;; If the usual way of the `if` in front already tells how the test at OPEN ends, only the rare one needs that test: it stands in the other text,
-;; as do the rows in front of it up to that `if`.
+;; If the usual way of an `if` in front already tells how the test at OPEN ends, or makes it by itself, only the rare one comes here: it stands in the other text,
+;; as do the rows in front of it up to that `if`. That may be the last `if` of a usual way, and the further up it stands, the more goes with it.
+;; DETOUR: the text to go back to + 1, and above it the `end` where that is.
 (room DETOUR 8)
-(def (home-again) (do (let (home (load8 DETOUR 0)) (if home (do (store8 DETOUR 0 0) (store8 SIDE 0 (- home 1))))) (load8 SIDE 0)))
-(def (for-the-rare open)
-  (let (k (rec go (k (- open 1)) (if (and (>= k 0) (or (u< (its-op k) 2) (u< (- (its-op k) 24) 15))) (go (- k 1)) k)) by (if (and (>= k 0) (= (its-op k) 4)) (opener k) -1))
-    (if (and (>= by 0) (= (its-op by) 2) (!= (row-place (its-row by)) k) (& (opener by) (| COLD-FIRST COLD-SECOND)) (< (load8 SIDE 0) (text-for by)))
-      (let (last (- (if (& (opener by) COLD-SECOND) (row-place (its-row by)) k) 1) to (if (stops last) 0 (decided last (+ k 1))))
-        (if (and to (= (load8 TESTED 0) NONE) (= (label-at (load8 to 0)) (here-at)))
-          (do (store8 DETOUR 0 (+ (load8 SIDE 0) 1)) (store8 SIDE 0 (text-for by)) (jump-to (load8 to 0))))))))
+(def (home-again end) (do (let (home (load8 DETOUR 0)) (if (and home (= (>> home 8) end)) (do (store8 DETOUR 0 0) (store8 SIDE 0 (- (& home 255) 1))))) (load8 SIDE 0)))
+;; The `end` of an `if` with a rare way, in front of row K and of nothing but plain operations, or -1.
+(def (seldom-end k)
+  (if (and (>= k 0) (or (u< (its-op k) 2) (u< (- (its-op k) 24) 15))) (seldom-end (- k 1))
+    (let (by (if (and (>= k 0) (= (its-op k) 4)) (opener k) -1))
+      (if (and (>= by 0) (= (its-op by) 2) (!= (row-place (its-row by)) k) (& (opener by) (| COLD-FIRST COLD-SECOND)) (< (load8 SIDE 0) (text-for by))) k -1))))
+(closed (for-the-rare open)
+  (rec go (k (if (load8 DETOUR 0) -1 (seldom-end (- open 1))) most RAREST home -1 text 0 l 0)
+    (if (>= k 0)
+      (let (by (opener k) side (min most (text-for by)) last (- (if (& (opener by) COLD-SECOND) (row-place (its-row by)) k) 1) to (if (stops last) 0 (decided last (+ k 1))))
+        (if (and to (= (label-at (load8 to 0)) (here-at))) (go (seldom-end (- by 1)) RAREST k side (load8 to 0)) (go (seldom-end last) side home text l)))
+      (>= home 0) (do (store8 DETOUR 0 (+ (<< home 8) (load8 SIDE 0) 1)) (store8 SIDE 0 text) (jump-to l)))))
 (def (parted-at c when l open) (if (all-straight (- open 1)) (all-die) (do (for-the-rare open) (print-branch c when l open))))
 ;; WHO CALLS PAYS. An argument that a call needs in memory goes there where the way with the function's first call begins, not at the function's start: a way
 ;; that calls nothing stores nothing. Not in a loop, which would store it again each round. S is what stands behind both ways, or 0: what it has in memory,
@@ -1201,10 +1214,15 @@
                    (or (& (opener open) RARE-ONE) (not (stored-behind? s r))))
             (do (if (< (register-of r) 0) (give-register r p)) (leads-far) (copy-place m p) (no-memory r)))
           (go (+ i 1)))))))
+;; FOR-THE-RARE where the usual way of the `if` at OPEN ends, whose last row is I: it goes on right here, and so does one that hasn't come through this `if`.
+(def (rare-from-here i end open)
+  (if (and (& (opener open) RARE-ONE) (< (load8 SIDE 0) COLD) (not (stops i)))
+    (let (to (decided i (+ end 1))) (if (and to (= (label-at (load8 to 0)) (here-at))) (for-the-rare open)))))
 ;; Both ways of an `if` are printed from the same state behind it. The usual way comes first and stays; a rare one goes to the other text.
 ;; What is in the last one already stays there.
 ;; Gives the row that opens it.
 (closed (cold-branch open place end c s behind v second)
+  (if (and (= v NONE) (or second (!= place end))) (rare-from-here (- (if second place end) 1) end open))
   (let (usual (do (if second (way-to (- place 1) open end NONE s v) (if (or (!= place end) (!= v NONE)) (way-to (- end 1) place end NONE s v)))
                   (if (or second (!= place end) (!= v NONE)) (do (unmade open) (caller-stores s open)))
                   (keep))
@@ -1316,7 +1334,7 @@
     (do (store8 t 0 0) (store8 t 8 NONE) (store8 t 16 0) (store8 t 24 0) (leaves-of t end (- open 1) 0 HIGHEST (load8 SIDE 0)))
     (let (n (load8 t 0) x (load8 t 8) top (load8 t 16) many (and (>= n FEW-LEAVES) (or (not (load8 t 24)) (from-0? x))))
       (if many
-        (let (side (home-again) s (keep) behind (label-new) round (as-round-begins open) ways (own (* 8 top)))
+        (let (side (home-again end) s (keep) behind (label-new) round (as-round-begins open) ways (own (* 8 top)))
           (inner-tests end (- open 1))
           (let (last (rec go (i 0 last 0 before (if round round s))
             (if (= i n) last
@@ -1334,10 +1352,10 @@
       (store8 OWN-AT 0 mark)
       many)))
 (closed (print-if open end v)
-  (let (place (row-place (its-row open)) two (or (!= place end) (!= v NONE)) behind (label-new) side (home-again) about (if (or (< side (text-for open)) (& (opener open) RARE-ONE)) (opener open) 0) s (keep) c (row-a (its-row open))
+  (let (place (row-place (its-row open)) two (or (!= place end) (!= v NONE)) behind (label-new) side (home-again end) about (if (or (< side (text-for open)) (& (opener open) RARE-ONE)) (opener open) 0) s (keep) c (row-a (its-row open))
         cold-first (& about COLD-FIRST)
         cold-second (and two (& about COLD-SECOND)))
-    (if (and TABLES (= v NONE) two (print-many open end)) 0
+    (if (and TABLES (= v NONE) two (not (load8 DETOUR 0)) (print-many open end)) 0
       (and (not two) (print-counted-tail open place c)) 0
       cold-second (cold-branch open place end c s behind v 1)
       cold-first (cold-branch open place end c s behind v 0)
@@ -1544,27 +1562,27 @@
     (store8 SIDE 0 side)))
 
 ;; A plain number that only the way at hand needs, not the usual one in state S, is made at its start. The row that makes r so, or -1:
-;; A way that isn't RARE makes only what keeps no more alive in front of both than it takes away: SPARES.
+;; A way that isn't RARE makes only what keeps no more alive in front of both than it takes away: SPARES. Only one behind row LAST is asked for.
 (def (wanted-by s r) (rec go (j 0) (and (< j (load8 s 0)) (or (= (kept-register (kept-value s j)) r) (go (+ j 1))))))
 (def (kept-anyway r s) (or (fixed r) (alive r) (wanted-by s r)))
-(def (late-row r s open spares)
+(def (late-row r s open spares last)
   (let (k (if (made-once r) (made-row r) -1) rk (if (>= k 0) (its-row k) 0))
-    (if (and (>= k 0) (< k open) (late-op? rk)
-             (same-since (row-a rk) k open (if (u< (row-op rk) 20) rk 0))
-             (or (u< (row-op rk) 20) (fixed (row-b rk)) (same-since (row-b rk) k open 0))
+    (if (and (> k last) (< k open) (late-op? rk)
              (not (wanted-by s r))
-             (or (not spares) (kept-anyway (row-a rk) s) (u< (row-op rk) 20) (kept-anyway (row-b rk) s)))
-        k -1)))
+             (or (not spares) (kept-anyway (row-a rk) s) (u< (row-op rk) 20) (kept-anyway (row-b rk) s))
+             (same-since (row-a rk) k open (if (u< (row-op rk) 20) rk 0))
+             (or (u< (row-op rk) 20) (fixed (row-b rk)) (same-since (row-b rk) k open 0)))
+        k last)))
 ;; What row k reads may be made right in front of it. Either that comes along, or it gets a place of its own: here something else is in front.
 (def (print-late k s open spares)
-  (let (a (row-a (its-row k)) near (right-before a k) more (if near (late-row a s open spares) -1))
+  (let (a (row-a (its-row k)) near (right-before a k) more (if near (late-row a s open spares -1) -1))
     (if (and near (< more 0)) (find-place a RAX -1 0 0))
     (print-rows k (- k 1))
     (if (>= more 0) (print-late more s open spares))))
 ;; The last row first: who reads a value is printed before it, so each is made once, however many read it.
 (def (made-late s open spares)
   (rec go (i 0 last -1)
-    (if (< i (load8 ALIVE-COUNT 0)) (go (+ i 1) (max last (late-row (nth-alive i) s open spares)))
+    (if (< i (load8 ALIVE-COUNT 0)) (go (+ i 1) (late-row (nth-alive i) s open spares last))
       (>= last 0) (do (print-late last s open spares) (go 0 -1)))))
 (def (whole-sum? r) (and (u< (- (row-op r) 24) 12) (= (its-kind (row-d r)) INT) (fixed (row-b r))))
 (def (late-op? r)

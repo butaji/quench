@@ -114,7 +114,7 @@
 (def (name-said-by? t) (and (bit-of-room NAMES-SAID (term-bit t)) (is-name? (+ t 8) (load8 t 0))))
 (def (name-said (x val)) (bit-put-on NAMES-SAID (name-bit x)))
 (def (name-asked (x val)) (bit-put-on NAMES-ASKED (name-bit x)))
-(rare (js-library-later (key val)) (do (name-said key) (name-asked key) (library-said)))
+(rare (js-library-later (key val)) (do (name-said key) (name-asked key) (library-said) (code-away)))   ; what read them would stay beside the run
 ;; What qx makes of the texts: how long it all is 2, the bit of its name 2, how long are the words in front of it 1 and its name 1, which text makes what it goes
 ;; into 2 (its number + 1, 0, or one of the two above), then those three. The words that begin an object of the library stand at the first text of that object.
 (def OWN-TEXTS-SIZE 65536)
@@ -178,4 +178,5 @@
 (def (any-text-said?) (rec go (p OWN-TEXTS n 0) (let (size (load2 p 0)) (if (= size 0) 0 (said? p n) 1 (go (+ p size) (+ n 1))))))
 (def (library-said)
   (if (name-said-by? "globalThis") (copy NAMES-ASKED NAMES-SAID 512))
-  (if (any-text-said?) (texts-read)))
+  (if (any-text-said?) (texts-read))
+  (if (load8 (fn 1) 48) (sys 28 (pages OWN-TEXTS) (- OWN-TEXTS-SIZE PAGE) 4)))   ; nobody writes there, so the file of quench still has them
