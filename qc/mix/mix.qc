@@ -2035,8 +2035,8 @@
     (do (put-call t c 12 0) (end-facts 0 0 0 0) (walk t (call-next c) to end))))
 (rare (given-over t w a)
   (if (load8 ONLY-WORKS 0) (do (store8 t 16 (+ (now-at t a) 1)) 0) (stops? w) (stopped w)
-    ;; Its rows may have been mixed before, so what was known in them then is said again.
-    (let (x (now-at t a)) (let (s (what-born (act-fn t) (value-of t 0))) (deliver (load8 t 16) (holding x s (> s 0)))))))
+    ;; Its rows may have been mixed before, so what was known in them then is said again: which object it is, and that there is one only if it never gives 0.
+    (let (x (now-at t a)) (let (s (what-born (act-fn t) (value-of t 0))) (deliver (load8 t 16) (holding x s (and (> s 0) (or (& (fn-notes (act-fn t)) MAKES) (> (fn-lo (act-fn t)) 0)))))))))
 (rare (way-ends t w op x at)
   (let (i (at-row w) to (load8 WALKS-TO 0) end (load8 WALKS-END 0))
     (if (stops? w) (stopped w)

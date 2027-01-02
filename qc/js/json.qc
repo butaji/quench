@@ -102,6 +102,7 @@
 (closed (json-write (out val) (w val) (v val) deep) val
   (if (str? v) (json-quote out v)
     (number? v) (append-all out (if (and (float? v) (odd-num (num-of v))) (str-text "null") (js-text v 0)))
+    (big? v) (js-type-fails "Do not know how to serialize a BigInt")
     (not (js-object? v)) (append-all out (js-text v 0))
     (let (in (stay-at w J-IN) gap (stay-at w J-GAP) array (js-array? v) end (if array ']' '}'))
       (rec go (i 0) (if (< i deep) (if (= (js-at in i) v) (thrown (js-error-object (loadv ROOTS R-TYPE-ERROR-PROTO) (str-text "Converting circular structure to JSON"))) (go (+ i 1)))))

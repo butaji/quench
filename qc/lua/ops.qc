@@ -3,7 +3,7 @@
 
 ;; numbers: small whole ones and floats go first, all else through `arith`
 (def A-ADD 0) (def A-SUB 1) (def A-MUL 2) (def A-MOD 3) (def A-IDIV 4) (def A-DIV 5) (def A-POW 6)
-(def A-BAND 7) (def A-BOR 8) (def A-BXOR 9) (def A-SHL 10) (def A-SHR 11) (def A-UNM 12) (def A-BNOT 13)
+(def A-BAND 7) (def A-BOR 8) (def A-BXOR 9) (def A-SHL 10) (def A-SHR 11) (def A-UNM 12) (def A-BNOT 13) (def A-USHR 14)
 (def (ints? (a val) (b val)) (and (int? a) (int? b)))
 (rare (js-add-str (a val) (b val)) val (if JS (str-join (js-text (js-plain-any a) 0) (js-text (js-plain-any b) 0)) (val 0)))
 (quiet (js-times-float a b) val (if JS (num-val (f* (float a) (float b))) (val 0)))
@@ -12,20 +12,26 @@
 ;; One call for all that is no number, so that an operation stays small enough to be opened where it stands: an object is asked for its plain value behind it.
 (rare (js-mixed op (a val) (b val)) val
   (if JS (if (or (js-object? a) (js-object? b)) (js-mixed-plain op (js-plain a) (js-plain b)) (js-mixed-plain op a b)) (val 0)))
-(def (js-mixed-here op (a val) (b val)) val (if (js-no-objects? a b) (js-mixed-plain op a b) (js-mixed op a b)))
-(quiet (js-mixed-plain op (a val) (b val)) val (let (x (js-float a) y (js-float b)) (num-val (case op 0 (f+ x y) 1 (f* x y) (f- x y)))))
+(given BIGS 8)   ; does the program name numbers of any size?
+(def (bigs?) (and JS (!= (facts-say F-BIG (val 0) (val 0)) 0)))
+(def (bigish? (v val)) (if (float? v) 0 (small? v) 0 (or (big? v) (js-object? v))))
+;; Is one of them a number of any size, or an object that may stand for one? Never where the program has none.
+(def (big-among? (a val) (b val)) (and (bigs?) (or (bigish? a) (bigish? b))))
+(def (js-mixed-here op (a val) (b val)) val (if (big-among? a b) (js-big-mixed op a b) (js-no-objects? a b) (js-mixed-plain op a b) (js-mixed op a b)))
+(quiet (js-mixed-plain k (a val) (b val)) val (num-val (num-op k (js-float a) (js-float b))))
 (rare (js-add-mixed (a val) (b val)) val
   (if JS (if (or (js-object? a) (js-object? b)) (let (x (js-plain-any a) y (js-plain-any b)) (if (or (str? x) (str? y)) (str-join (js-text x 0) (js-text y 0)) (js-mixed-plain 0 x y))) (js-mixed-plain 0 a b)) (val 0)))
 ;; Two numbers of known forms, or what is seldom: no form is asked for twice.
 (def (fractions-op k (x num) (y num)) val (num-val (num-op k x y)))
-(def (numbers-op k op (a val) (b val)) val
-  (if (float? a) (if (float? b) (fractions-op k (num-of a) (num-of b)) (small? b) (fractions-op k (num-of a) (float (int48 b))) (js-mixed-here op a b))
+(def (numbers-op k (a val) (b val)) val
+  (if (float? a) (if (float? b) (fractions-op k (num-of a) (num-of b)) (small? b) (fractions-op k (num-of a) (float (int48 b))) (js-mixed-here k a b))
     (and (small? a) (float? b)) (fractions-op k (float (int48 a)) (num-of b))
-    (js-mixed-here op a b)))
+    (js-mixed-here k a b)))
 (rare (js-whole-plus a (x num)) val (num-val (f+ (float a) x)))
 (def (js-add-other (a val) (b val)) val
   (if (and (str? a) (str? b)) (str-join a b) (or (str? a) (str? b)) (js-add-str a b)
     (and (small? a) (float? b)) (js-whole-plus (int48 a) (num-of b)) (and (float? a) (small? b)) (js-whole-plus (int48 b) (num-of a))
+    (big-among? a b) (js-big-mixed A-ADD a b)
     (js-no-objects? a b) (js-mixed-plain 0 a b)   ; neither is a text here
     (js-add-mixed a b)))
 ;; Where nobody can see the form of a and b, one question answers for both: what is no float gives no number (NaN), and so does the result.
@@ -45,14 +51,14 @@
 (def (lua-sub (a val) (b val)) val
   (if (fraction? a b) (in-fractions A-SUB a b)
     (and JS (not (ints? a b)))
-      (if (unseen? a b) (let (x (f- (num-of a) (num-of b))) (if (f<= x x) (num-val x) (js-mixed-here 2 a b)))
-        (numbers-op A-SUB 2 a b))
+      (if (unseen? a b) (let (x (f- (num-of a) (num-of b))) (if (f<= x x) (num-val x) (js-mixed-here A-SUB a b)))
+        (numbers-op A-SUB a b))
     (arithmetic A-SUB a b)))
 (def (lua-mul (a val) (b val)) val (times 1 a b))
 (rare (times-seldom (a val) (b val)) val
   (if (and JS (ints? a b)) (js-times 1 (int-of a) (int-of b))
     (and JS (small? a) (float? b)) (num-val (f* (float (int48 a)) (num-of b)))
-    (and JS (float? a) (small? b)) (num-val (f* (num-of a) (float (int48 b)))) (js-mixed-here 1 a b)))
+    (and JS (float? a) (small? b)) (num-val (f* (num-of a) (float (int48 b)))) (js-mixed-here A-MUL a b)))
 (def SHORT-FACTOR (<< 1 23))   ; the product of two such is a whole number of 48 bits, and its nought has no sign
 (def (times signed (a val) (b val)) val
   (if (fraction? a b) (in-fractions A-MUL a b)
@@ -64,12 +70,13 @@
     (and JS (ints? a b)) (js-times signed (int-of a) (int-of b))
     (and JS (small? a) (float? b)) (num-val (f* (float (int48 a)) (num-of b)))
     (and JS (float? a) (float? b)) (num-val (num-op A-MUL (num-of a) (num-of b)))
-    JS (js-mixed-here 1 a b)
+    JS (js-mixed-here A-MUL a b)
     (arithmetic A-MUL a b)))
 (def (lua-div (a val) (b val)) val
   (if (and (not JS) (unseen? a b))
       (let (x (f/ (num-of a) (num-of b)))
         (if (f<= x x) (num-val x) (ints? a b) (num-val (f/ (float (int-of a)) (float (int-of b)))) (arith-here A-DIV a b)))
+    (big-among? a b) (js-big-mixed A-DIV a b)
     (or JS (and (float? a) (float? b))) (num-val (f/ (as-float a) (as-float b)))
     (ints? a b) (num-val (f/ (float (int-of a)) (float (int-of b))))
     (arith-here A-DIV a b)))
@@ -77,11 +84,12 @@
   (if (and (ints? a b) (> (int-of b) 0))
     (if (or (not JS) (>= (int-of a) 0)) (let (r (mod-of (int-of a) (int-of b))) (if JS (int-word r) (int-val r)))
       (let (r (% (int-of a) (int-of b))) (if (= r 0) (js-mod-plain a b) (int-word r))))
+    (big-among? a b) (js-big-mixed A-MOD a b)
     JS (if (js-no-objects? a b) (js-mod-plain a b) (js-mod-other a b))
     (mod-other a b)))
 (closed (mod-other (a val) (b val)) val (if (float-among? a b) (num-val (float-mod (to-num a) (to-num b))) (arith-here A-MOD a b)))
 (def (float-among? (a val) (b val)) (if (float? a) (number? b) (float? b) (number? a) 0))
-(def (lua-pow (a val) (b val)) val (if (or JS (float-among? a b) (ints? a b)) (num-val (power-of (if JS (as-float a) (to-num a)) (if JS (as-float b) (to-num b)))) (arith-here A-POW a b)))
+(def (lua-pow (a val) (b val)) val (if (big-among? a b) (js-big-mixed A-POW a b) (or JS (float-among? a b) (ints? a b)) (num-val (power-of (if JS (as-float a) (to-num a)) (if JS (as-float b) (to-num b)))) (arith-here A-POW a b)))
 (def (lua-idiv (a val) (b val)) val
   (if (and (ints? a b) (!= (int-of b) 0) (!= (int-of b) -1)) (int-val (idiv-of (int-of a) (int-of b))) (arith-here A-IDIV a b)))
 (def (lua-band (a val) (b val)) val (bitwise A-BAND a b))
@@ -151,11 +159,12 @@
     (ints? a b) (= (int-of a) (int-of b))
     (js-nullish? a) (js-nullish? b) (js-nullish? b) 0
     (or (and (number? a) (number? b)) (and (str? a) (str? b)) (and (table? a) (table? b))) (lua-eq a b)
+    (big-among? a b) (js-big-eq a b)
     (js-no-objects? a b) (js-eq-other a b)
     (js-eq-asked a b)))
 (def (js-ne (a val) (b val)) (lua-flip (js-eq a b)))
 ;; An object is asked for its text. Of all others the numbers are compared.
-(def (js-object? (v val)) (if (= (facts-say F-NO-OBJECT v v) 1) 0 (not (or (number? v) (str? v) (js-nullish? v) (= (tag-of v) T-BOOL)))))
+(def (js-object? (v val)) (if (= (facts-say F-NO-OBJECT v v) 1) 0 (not (or (number? v) (str? v) (js-nullish? v) (= (tag-of v) T-BOOL) (big? v)))))
 ;; A way that is known to ask no object calls nothing of the program: what was known of memory in front of it holds behind it.
 (def (js-no-objects? (a val) (b val)) (and JS (= (facts-say F-NO-OBJECT a a) 1) (= (facts-say F-NO-OBJECT b b) 1)))
 (rare (js-eq-asked (a val) (b val)) (if JS (if (js-object? a) (if (js-object? b) (= a b) (js-eq-other (js-plain-any a) b)) (js-object? b) (js-eq-other a (js-plain-any b)) (js-eq-other a b)) 0))

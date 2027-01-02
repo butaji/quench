@@ -80,8 +80,9 @@
 (def R-LAST-TEXT (+ R-NO-MEMORY 232))   ; of a regular expression's last match: in which text, by which program, from where
 (def R-LAST-PROG (+ R-NO-MEMORY 240))
 (def R-LAST-AT (+ R-NO-MEMORY 248))
+(def R-BIGS (+ R-NO-MEMORY 264))   ; what big numbers have
 (def R-CALLED (+ R-NO-MEMORY 256))   ; the names of functions (js/called.qc)
-(def (fixed-roots) (+ R-NO-MEMORY (if JS 264 8)))
+(def (fixed-roots) (+ R-NO-MEMORY (if JS 272 8)))
 
 (def (number? (v val)) (or (int? v) (float? v) (boxed? v)))
 (quiet (js-float (v val)) num (if JS (to-num (js-number-plain v)) 0.0))
@@ -114,6 +115,7 @@
 (rare (says text (a val) more) val (complain (framed text a more)))
 ;; A symbol is a text that begins with a byte that no other text has: it is a key like any other, and two are one if they say the same.
 (def (js-symbol-text? (k val)) (and (= (str-byte k 0) 255) (!= (str-len k) 0)))
+(def (big? (v val)) (and JS (= (kind-of v) K-BIG)))
 (def (type-name (v val)) val
   (if (= v 0) (loadv ROOTS R-TYPE-NIL)
     (and JS (= v JS-NULL)) (loadv ROOTS R-TYPE-TABLE)
@@ -122,7 +124,7 @@
     (case (kind-of v)
       K-STR (if (and JS (js-symbol-text? v)) (loadv ROOTS R-TYPE-USER) (loadv ROOTS R-TYPE-STR))
       K-TABLE (if (and (not JS) (= (meta-of v) (loadv ROOTS R-FILES))) (loadv ROOTS R-TYPE-USER) (loadv ROOTS R-TYPE-TABLE))
-      K-THREAD (loadv ROOTS R-TYPE-THREAD) K-VALS (loadv ROOTS R-TYPE-USER)
+      (K-THREAD K-BIG) (loadv ROOTS R-TYPE-THREAD) K-VALS (loadv ROOTS R-TYPE-USER)
       (loadv ROOTS R-TYPE-FN))))
 (def (js-type-code (v val))
   (if (not (str? v)) -1
@@ -136,10 +138,10 @@
     3 (and (str? x) (not (js-symbol-text? x)))
     4 (or (= x JS-NULL) (table? x))
     6 (and (str? x) (js-symbol-text? x))
-    7 0
+    7 (big? x)
     ANSWERED-CODE (= (kind-of x) K-VALS)
     (and (not (js-nullish? x)) (!= (tag-of x) T-BOOL) (not (number? x))
-         (let (kd (kind-of x)) (and (!= kd K-STR) (!= kd K-TABLE) (!= kd K-THREAD) (!= kd K-VALS))))))
+         (let (kd (kind-of x)) (and (!= kd K-STR) (!= kd K-TABLE) (!= kd K-THREAD) (!= kd K-VALS) (!= kd K-BIG))))))
 (room FAULT-AT 8)            ; the row whose operation wasn't the usual one, 0 if no row does it: whoever goes on to what may say what its operand is called writes it
 (def (at-row! row) (store8 FAULT-AT 0 row))
 (def (told?) (and (not JS) (block-on B-TOLD)))
@@ -411,7 +413,9 @@
 (def (basic-kind (v val)) (if (= v 0) 1 (= (tag-of v) T-BOOL) 2 (number? v) 3 (lua-function? v) 4 5))
 (rare (meta-of-basic (v val)) val (let (all (loadv ROOTS R-BASIC)) (if (= all 0) all (raw-get all (int-word (basic-kind v))))))
 (def (basic-meta (v val)) val (if (block-on B-BASIC) (meta-of-basic v) (val 0)))
-(def (meta (v val)) val (if (and (not JS) (number? v)) (basic-meta v) JS (if (or (js-nullish? v) (table? v)) (val 0) (number? v) (loadv ROOTS R-NUMBERS) (= (tag-of v) T-BOOL) (loadv ROOTS R-BOOLS) (loadv ROOTS R-STRINGS)) (= (kind-of v) K-TABLE) (meta-in v) (= (kind-of v) K-STR) (loadv ROOTS R-STRINGS) (basic-meta v)))
+;; Each root is read by its own row: a finished program keeps those that its rows name.
+(def (js-plain-proto (v val)) val (if (number? v) (loadv ROOTS R-NUMBERS) (= (tag-of v) T-BOOL) (loadv ROOTS R-BOOLS) (big? v) (loadv ROOTS R-BIGS) (loadv ROOTS R-STRINGS)))
+(def (meta (v val)) val (if (and (not JS) (number? v)) (basic-meta v) JS (if (or (js-nullish? v) (table? v)) (val 0) (js-plain-proto v)) (= (kind-of v) K-TABLE) (meta-in v) (= (kind-of v) K-STR) (loadv ROOTS R-STRINGS) (basic-meta v)))
 ;; QC texts are padded to a whole word. Probe before allocating, just as for source names.
 (closed (name-of t) val (let (p (+ t 8) n (load8 t 0)) (identifier p n 1 (+ p (align8 n)))))
 ;; Is that the name, which may not be 0? Names are texts padded with zeros, so their words say it, and nothing is looked up.
@@ -451,6 +455,7 @@
   (if (and JS (or (= k A-MUL) (= k A-UNM)) (ints? a b)) (js-times 1 (int-of a) (if (= k A-MUL) (int-of b) -1))
     (ints? a b) (int-val (int-op k (int-of a) (int-of b)))
     (and (not JS) (unseen? a b)) (let (x (num-op k (num-of a) (num-of b))) (if (f<= x x) (num-val x) (arith-here k a b)))
+    (big-among? a b) (js-big-mixed k a b)
     (or JS (and (float? a) (float? b))) (num-val (num-op k (as-float a) (as-float b)))
     (arith-here k a b)))
 (def (bitwise k (a val) (b val)) val
@@ -549,6 +554,7 @@
       (if (float? a) (if (float? b) (f= (num-of a) (num-of b)) (small? b) (f= (num-of a) (float (int48 b))) (same-integer (num-of a) (int-of b)))
         (float? b) (if (small? a) (f= (float (int48 a)) (num-of b)) (same-integer (num-of b) (int-of a)))
         (= (int-of a) (int-of b)))
+    (and (big? a) (big? b)) (big-alike? a b)
     0))
 (rare (less-fails (a val) (b val)) val
   (let (s (kind-name a) t (kind-name b))
@@ -568,6 +574,7 @@
           or-same (<= (int-of a) (int-of b)) (< (int-of a) (int-of b)))
       (and (str? a) (str? b)) (less-text a b or-same)
       (and JS (or (= a 0) (= b 0))) 0
+      (big-among? a b) (js-big-less a b or-same)
       JS (if (js-no-objects? a b) (less-mixed a b or-same) (less-asked a b or-same))
       (let (m (either-method a b name))
         (if (!= m 0) (lua-truth (meta-call-2 m a b))
@@ -631,6 +638,7 @@
 (rare (index-other (t val) (k val)) val
   (if (and JS (lua-function? t)) (lua-index (js-home t) k)
     (and JS (str? t) (or (int? k) (= k (js-length)))) (if (not (int? k)) (int-word (str-len t)) (u< (int-of k) (str-len t)) (letter (str-byte t (int-of k))) (val 0))
+    (and JS (str? t) (str? k) (digit-text? k)) (index-other t (js-key k))
     (let (h (index-of-meta (meta t))) (if h (index-with t k h) (no-index t 0)))))
 (def (set-index-named (t val) (k val) (w val) known) val
   (if (as-number? known) (do (number-put t known w) w)

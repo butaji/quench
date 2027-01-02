@@ -887,7 +887,7 @@
   (let (n (if (formed x) (made-a x) x) one (if (= n x) (- LIST-BASE HALF) LIST-BASE) least (least-count s))
     (and (> least 0) (= (kind n) (if (= n x) VAL INT)) (range n one (+ one (- least 1))))))
 (def (never-nil? s k) (rec go (i 0) (or (= i (many-in s)) (and (always-there? (being-at s i) k) (go (+ i 1))))))
-(def (join-basics p k) (if JS (do (join-asked p (table-id (loadv ROOTS R-NUMBERS)) k) (join-asked p (table-id (loadv ROOTS R-BOOLS)) k))))
+(def (join-basics p k) (if JS (do (join-asked p (table-id (loadv ROOTS R-NUMBERS)) k) (join-asked p (table-id (loadv ROOTS R-BOOLS)) k) (if (load8 BIGS 0) (join-asked p (table-id (loadv ROOTS R-BIGS)) k)))))
 ;; In JavaScript a text also has a length and letters.
 (def (join-strings p k)
   (let (m (table-id (loadv ROOTS R-STRINGS)))
@@ -1580,13 +1580,14 @@
   (let (k (method-name-at t) x (argument t i 1))
     (if (and k (>= (seen-what x) 0) (not (basic-has? x k f))) (let (s (having (seen-what x) k f)) (if (and (may-be-plain? x) (!= (having K-STR k f) -1)) (if (= s -1) K-STR (either K-STR s)) s)) 0)))
 ;; A number or a truth value that has it too is no object: what the value is stays as wide as it was.
-(def (basic-has? x k f) (and JS (or (< (lo x) 0) (> (hi x) LAST-OBJECT)) (let (q (own-fact)) (do (join-basics q k) (may-be-function? q f)))))
+(def (may-be-big? x) (and (load8 BIGS 0) (let (s (seen-what x)) (or (= s 0) (= s ANYTHING) (among 0 s) (among K-BIG s)))))
+(def (basic-has? x k f) (and JS (or (< (lo x) 0) (> (hi x) LAST-OBJECT) (may-be-big? x)) (let (q (own-fact)) (do (join-basics q k) (may-be-function? q f)))))
 (closed (having s k f)
   (rec go (i 0 found -1)
     (if (= i (many-in s)) (if (= found 0) ANYTHING found)   ; only what nothing is known of
       (let (m (being-at s i) q (own-fact)) (do (join-under! q (property-owner m k) k) (go (+ i 1) (if (not (may-be-function? q f)) found (= found -1) m (either found m))))))))
 ;; A plain value of JavaScript finds its methods where a text does: it comes along with one.
-(def (may-be-plain? x) (and JS (or (formed x) (not (range x 1 LAST-OBJECT)))))
+(def (may-be-plain? x) (and JS (or (formed x) (not (range x 1 LAST-OBJECT)) (may-be-big? x))))
 (def (join-self! p x self)
   (if (not (and (may-be-plain? x) (or (= self ANYTHING) (among K-STR self)))) (join! p 1 LAST-OBJECT self)
     (formed x) (join! p LOWEST HIGHEST self) (join! p (lo x) (hi x) self)))
@@ -1633,11 +1634,11 @@
           (do (join-exact! q (lo near) (lo near) NIL) (join-exact! to v v NIL) (one-called p t i n all v k near)))))
     (if (and (some? q) (= (load8 q 16) (load8 q 24)) (= (load8 to 16) (load8 to 24))) (note! NEAR-HERE (int q)))))
 (rare (methods-known?) (or JS (not (some? (fact-of-both OPEN METHODS)))))
-;; No table has a method for what this row does: then it gives what the operation itself gives.
+;; No table has a method for what this row does: then it gives what the operation itself gives. Where there are big numbers, that may be one of them.
 (rare (no-method-for? op)
-  (or (methods-known?)
+  (if (and JS (!= op lua-concat)) (not (load8 BIGS 0)) (or (methods-known?)
     (let (t (method-for op))
-      (and t (not (some? (fact-of-both OPEN ANY-KEY))) (let (k (name-with t)) (not (and k (some? (fact-of-both OPEN k)))))))))
+      (and t (not (some? (fact-of-both OPEN ANY-KEY))) (let (k (name-with t)) (not (and k (some? (fact-of-both OPEN k))))))))))
 ;; WHAT A LIBRARY FUNCTION DOES with the objects it gets. It only looks at them, as long as no table has a method that it may call, but for these, and any
 ;; function that isn't known: they keep them, call them or give them back; some do that with what is in them, or give a table that the program hasn't made.
 ;; LOOKS, or the sum of: 1 it keeps them, 2 also what is in them, 4 it writes elements, 8 it gives tables that the program hasn't made, 16 files,
@@ -1887,6 +1888,7 @@
     (= what F-ASKED) (const (aot-blocks B-WEAK) INT)
     (= what F-ONE-FORM) (const (and JS (one-form? (seen-what base) (key-in v))) INT)
     (= what F-CLASSED) (const 0 INT)
+    (= what F-BIG) (const (and JS (load8 BIGS 0)) INT)
     (= what F-NO-OBJECT) (const (and (not (load8 PROVING 0)) (surely-no-object? v)) INT)
     (= what F-DENSE) (const (and (or (and (known v) (= (lo v) 0)) (js-length? (key-in v))) (all-dense? (seen-what base))) INT)
     (for-parts? what) (part-heard what v base)
@@ -2202,7 +2204,7 @@
   (do
     (store8 PROVING 0 1)
     (set-known)
-    (object-seen g) (object-seen (loadv ROOTS R-STRINGS)) (if JS (do (object-seen (loadv ROOTS R-NUMBERS)) (object-seen (loadv ROOTS R-BOOLS)) (object-seen (loadv ROOTS R-GIVEN-PROTO)))) (object-seen (loadv ROOTS R-MAIN)) (away (being-of (loadv ROOTS R-MAIN)))
+    (object-seen g) (object-seen (loadv ROOTS R-STRINGS)) (if JS (do (object-seen (loadv ROOTS R-NUMBERS)) (object-seen (loadv ROOTS R-BOOLS)) (object-seen (loadv ROOTS R-BIGS)) (object-seen (loadv ROOTS R-GIVEN-PROTO)))) (object-seen (loadv ROOTS R-MAIN)) (away (being-of (loadv ROOTS R-MAIN)))
     (let (args (table-id (loadv ROOTS R-ARG)))
       (join! (fact-of-both args ELEMENT) 1 LAST-OBJECT K-STR)
       (if JS (join! (fact-of-both args (int (js-length))) (int (int-word 1)) -1 (of-form int-val))))

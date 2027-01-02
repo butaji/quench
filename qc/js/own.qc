@@ -34,8 +34,9 @@
     (if (= m 0) JS-NULL (= m (loadv ROOTS R-GIVEN-PROTO)) (loadv ROOTS R-OBJECT-PROTO) (= m (loadv ROOTS R-FUNCTION-PROTO)) (loadv ROOTS R-FUNCTION-OBJECT) m)))
 (closed (js-below (f val) (self val) (o val) (p val)) val
   (do (if (table? o) (meta-set o (if (table? p) p (function-object? p) (js-home p) (val 0)))) o))
-(closed (js-trimmed (f val) (self val) (x val) (ends val)) val
-  (let (s (js-text (js-no-null f self x) 0) ends (int-of ends) n (str-len s)
+(closed (js-trimmed (f val) (self val) (x val) (ends val)) val (trimmed (js-text (js-no-null f self x) 0) (int-of ends)))
+(closed (trimmed (s val) ends) val
+  (let (n (str-len s)
         from (if (& ends 1) (rec go (i 0) (let (w (if (< i n) (js-white s i) 0)) (if w (go (+ i w)) i))) 0)
         to (if (& ends 2) (rec go (i n) (if (<= i from) i (let (w (js-white-before s i)) (if w (go (- i w)) i)))) n))
     (str-part s from (- to from))))
@@ -139,7 +140,7 @@
 (def (text-read? n) (!= (integer-get (loadv ROOTS R-BINDINGS) (int-word n)) 0))
 (def (said? p n) (and (bit-of-room NAMES-SAID (load2 p 2)) (not (text-read? n)) (let (by (load2 p 6)) (if (= by 0) 1 (= by COMES-LATER) (or (ahead?) (bit-of-room NAMES-ASKED (load2 p 2))) (>= by BY-OBJECT) (bit-of-room NAMES-SAID (- by BY-OBJECT)) (text-read? (- by 1)))) (is-name? (+ p 8 (load1 p 4)) (load1 p 5))))
 (data (JS-OWN) ("#fn" js-callable) ("#at" js-at-place) ("#int" js-whole) ("#array" js-is-array) ("#object" js-no-null) ("#keys" js-keys) ("#above" js-above-of) ("#proto" js-below) ("#trim" js-trimmed) ("#single" js-single) ("#lib" js-gets-own) ("#answers" js-answers-for ALL) ("#block" js-block-told) ("#table" js-plain-table) ("#json" js-json) ("#jsontext" js-json-text) ("#find" js-finds) ("#keep" js-keeps ALL) ("#clock" js-clock) ("#days" js-days) ("#date" js-date) ("#plain" js-plain-of) ("#symbol" js-symbol) ("#says" js-symbol-says) ("#format" js-formatted) ("#uri" js-uri-in) ("#unuri" js-uri-out)
-  ("#view" js-view) ("#of" js-view-of) ("#size" js-kind-size) ("#move" js-moved) ("#look" js-looked) ("#put" js-put-in) ("#escape" js-escape) ("#read" js-file-read) ("#last" js-last)
+  ("#view" js-view) ("#of" js-view-of) ("#size" js-kind-size) ("#move" js-moved) ("#look" js-looked) ("#put" js-put-in) ("#escape" js-escape) ("#read" js-file-read) ("#last" js-last) ("#asint" js-as-int) ("#asuint" js-as-uint)
   ("#wasm" js-wasm-begins) ("#module" js-wasm-module) ("#ports" js-wasm-says) ("#links" js-wasm-links) ("#memory" js-wasm-memory) ("#buffer" js-wasm-buffer) ("#grows" js-wasm-grows) ("#cells" js-wasm-table) ("#global" js-wasm-global) ("#function" js-wasm-function))
 ;; A global that the program gave a value itself keeps it.
 (def (own-given (o val) (k val) (v val))
@@ -174,7 +175,7 @@
   (answered-with "Map" "size") (answered-with "Set" "size") (answered-with "performance" "timeOrigin") (answered-with "Symbol" "description") (answered-with "__proto__" "__proto__")
   (answered-with "buffer" "buffer") (answered-with "byteLength" "byteLength") (answered-with "byteOffset" "byteOffset")
   (answered-with "WebAssembly" "buffer") (answered-with "WebAssembly" "value") (answered-with "WebAssembly" "length")
-  (answered-with "Int8Array" "TypedArray$") (answered-with "Uint8Array" "TypedArray$") (answered-with "Uint8ClampedArray" "TypedArray$") (answered-with "Int16Array" "TypedArray$") (answered-with "Uint16Array" "TypedArray$") (answered-with "Int32Array" "TypedArray$") (answered-with "Uint32Array" "TypedArray$") (answered-with "Float32Array" "TypedArray$") (answered-with "Float64Array" "TypedArray$"))
+  (answered-with "Int8Array" "TypedArray$") (answered-with "Uint8Array" "TypedArray$") (answered-with "Uint8ClampedArray" "TypedArray$") (answered-with "Int16Array" "TypedArray$") (answered-with "Uint16Array" "TypedArray$") (answered-with "Int32Array" "TypedArray$") (answered-with "Uint32Array" "TypedArray$") (answered-with "Float32Array" "TypedArray$") (answered-with "Float64Array" "TypedArray$") (answered-with "BigInt64Array" "TypedArray$") (answered-with "BigUint64Array" "TypedArray$"))
 (def (any-text-said?) (rec go (p OWN-TEXTS n 0) (let (size (load2 p 0)) (if (= size 0) 0 (said? p n) 1 (go (+ p size) (+ n 1))))))
 (def (library-said)
   (if (name-said-by? "globalThis") (copy NAMES-ASKED NAMES-SAID 512))

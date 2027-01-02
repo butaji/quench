@@ -532,5 +532,6 @@
 ;; WHAT THEY DO WHEN THEY RUN
 (use "js/items.qc")
 (use "js/own.qc")
+(use "js/bigint.qc")
 (use "js/called.qc")
 (use "js/accessors.qc")

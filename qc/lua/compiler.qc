@@ -326,6 +326,7 @@
     (= what F-CLASSED) (const 1 INT)
     (= what F-DENSE) (const 0 INT)
     (= what F-NO-OBJECT) (const (surely-no-object? v) INT)
+    (= what F-BIG) (const (and JS (load8 BIGS 0)) INT)
     (= what F-SLOT-TYPE)
       (if (or (not (known v)) (= (lo v) 0)) -1
         (let (site (pointer (lo v)) l (site-layout site) p (site-place site))

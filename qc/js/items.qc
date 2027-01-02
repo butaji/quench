@@ -79,7 +79,7 @@
 (def (js-proto-given (f val) (t val) (p val)) val (do (if (table? p) (meta-set t p)) t))
 ;; The key that a value is: a text of digits is a number.
 (closed (js-key (k val)) val
-  (if (not (str? k)) (if (number? k) k (named (js-text k 0)))
+  (if (not (str? k)) (if (number? k) k (js-key (named (js-text k 0))))
     (digit-text? k) (let (n (text-number k)) (if (and (int? n) (str-same (int-text (int-of n)) k)) n k)) k))
 
 ;; CLASSES

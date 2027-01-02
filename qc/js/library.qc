@@ -96,6 +96,7 @@
     ("fromCodePoint" "(...a){let r='';for(let i=0;i<a.length;i++){const c=+a[i];if(!(c>=0&&c<=0x10ffff)||c!==Math.floor(c))throw new RangeError('Invalid code point '+a[i]);r+=c>0xffff?String.fromCharCode(0xd800+(c-0x10000>>10),0xdc00+(c&0x3ff)):String.fromCharCode(c)}return r}")
     ("raw" "(t,...v){const s=t.raw,n=#int(s.length);let r='';for(let i=0;i<n;i++){r+=s[i];if(i+1<n&&i<v.length)r+=v[i]}return r}"))
   ("Boolean.prototype" ("constructor" ":Boolean"))
+  ("BigInt.prototype" ("constructor" ":BigInt"))
   ("RegExp.prototype" ("constructor" ":RegExp"))
   ("Number.prototype"
     ("constructor" ":Number")
@@ -113,6 +114,7 @@
     ("parseInt" "(a,b){return parseInt(a,b)}") ("parseFloat" "(a){return parseFloat(a)}")
     ("MAX_SAFE_INTEGER" ":9007199254740991") ("MIN_SAFE_INTEGER" ":-9007199254740991") ("MAX_VALUE" ":1.7976931348623157e308") ("MIN_VALUE" ":5e-324") ("EPSILON" ":2.220446049250313e-16")
     ("POSITIVE_INFINITY" ":Infinity") ("NEGATIVE_INFINITY" ":-Infinity") ("NaN" ":NaN"))
+  ("BigInt" ("asIntN" "(n,x){return #asint(n,x)}") ("asUintN" "(n,x){return #asuint(n,x)}"))
   ("Math"
     ("trunc" "(x){x=+x;return x<0?Math.ceil(x):Math.floor(x)}")
     ("sign" "(x){x=+x;return x>0?1:x<0?-1:x}")
@@ -252,7 +254,7 @@
     ("toLocaleDateString" "(){return this.#$say(a=>a[1]+1+'/'+a[2]+'/'+a[0])}")
     ("toLocaleTimeString" "(){return this.#$say(a=>(a[3]+11)%12+1+':'+Date.#$pad(a[4],2)+':'+Date.#$pad(a[5],2)+(a[3]<12?' AM':' PM'))}")
     ("toLocaleString" "(){return this.#$say(()=>this.toLocaleDateString()+', '+this.toLocaleTimeString())}")) 
-  ;; BYTES, AND WHAT SEES THEM AS NUMBERS (js/typed.qc): kind 0 is the buffer itself, 1 to 9 the arrays in the order below, 12 a DataView.
+  ;; BYTES, AND WHAT SEES THEM AS NUMBERS (js/typed.qc): kind 0 is the buffer itself, 1 to 11 the arrays in the order below, 12 a DataView.
   ("globalThis"
     ("ArrayBuffer" ":class ArrayBuffer{constructor(n){n=#int(n);if(n<0||n>4294967200)throw new RangeError('Array buffer allocation failed');#view(this,undefined,0,n,0)}get byteLength(){return #of(this,2)}slice(a,b){const n=this.byteLength;a=#at(a,n,0);b=#at(b,n,n);const r=new ArrayBuffer(b>a?b-a:0);#move(r,0,this,a,r.byteLength);return r}static isView(x){return #of(x,0)>0}}")
     ("TypedArray$" ":class TypedArray${constructor(k,a,b,c){const s=#size(k),bad=m=>{throw new RangeError(m)};let n;if(a===null||typeof a!=='object'){n=#int(a);if(n<0||n*s>4294967200)bad('Invalid typed array length: '+a);#view(this,undefined,0,n,k)}else if(#of(a,0)===0){const z=#of(a,2);b=#int(b);if(b<0||b%s)bad('start offset of '+this.constructor.name+' should be a multiple of '+s);if(c===undefined){if(z%s)bad('byte length of '+this.constructor.name+' should be a multiple of '+s);n=#int((z-b)/s);if(n<0)bad('Start offset '+b+' is outside the bounds of the buffer')}else{n=#int(c);if(n<0||b+n*s>z)bad('Invalid typed array length: '+c)}#view(this,a,b,n,k)}else{if(#of(a,0)===undefined&&!Array.isArray(a)&&a[#symbol('iterator',2)])a=[...a];n=#int(a.length);if(n<0||n*s>4294967200)bad('Invalid typed array length: '+n);#view(this,undefined,0,n,k);this.#$put(a,0)}this.length=n}get buffer(){let b=#of(this,4);if(b===undefined){b=new ArrayBuffer(0);#view(b,this,0,0,0);#of(this,4,b)}return b}get byteOffset(){return #of(this,1)}get byteLength(){return #of(this,2)}#$put(a,o){if(!#move(this,o,a,0,a.length)){if(#of(a,0)>0)a=Array.from(a);const n=#int(a.length);for(let i=0;i<n;i++)this[o+i]=a[i]}}static #$of(name,k){const C=class extends TypedArray${constructor(a,b,c){super(k,a,b,c)}},o={BYTES_PER_ELEMENT:#size(k)};#lib(C.prototype,o);o.name=name;#lib(C,o);return C}toString(){return this.join()}static from(x,f,t){return new this(Array.from(x,f,t))}static of(...a){return new this(a)}[#symbol('iterator',2)](){return Array.prototype.values.call(this)}}"))
@@ -266,6 +268,8 @@
     ("Uint32Array" ":TypedArray$.#$of('Uint32Array',7)")
     ("Float32Array" ":TypedArray$.#$of('Float32Array',8)")
     ("Float64Array" ":TypedArray$.#$of('Float64Array',9)")
+    ("BigInt64Array" ":TypedArray$.#$of('BigInt64Array',10)")
+    ("BigUint64Array" ":TypedArray$.#$of('BigUint64Array',11)")
     ("DataView" ":class DataView{constructor(b,o,n){if(#of(b,0)!==0)throw new TypeError('First argument to DataView constructor must be an ArrayBuffer');const z=#of(b,2);o=#int(o);if(o<0||o>z)throw new RangeError('Start offset '+o+' is outside the bounds of the buffer');n=n===undefined?z-o:#int(n);if(n<0||o+n>z)throw new RangeError('Invalid DataView length '+n);#view(this,b,o,n,12)}get buffer(){return #of(this,4)}get byteOffset(){return #of(this,1)}get byteLength(){return #of(this,2)}#$at(o,n){o=#int(o);if(o<0||o+n>#of(this,2))throw new RangeError('Offset is outside the bounds of the DataView');return o}}"))
   ;; WEBASSEMBLY (wasm/script.qc): each object has in `#$at` the number of what it stands for. The kinds of what is imported and exported are 0 to 4, as in the modules.
   ("globalThis"
@@ -275,7 +279,7 @@
     ("set" "(a,o){o=#int(o);if(o<0||o+a.length>this.length)throw new RangeError('offset is out of bounds');this.#$put(a,o)}")
     ("subarray" "(a,b){const n=this.length;a=#at(a,n,0);b=#at(b,n,n);return new this.constructor(this.buffer,this.byteOffset+a*this.BYTES_PER_ELEMENT,b>a?b-a:0)}")
     ("slice" "(a,b){const n=this.length;a=#at(a,n,0);b=#at(b,n,n);const r=new this.constructor(b>a?b-a:0);if(!#move(r,0,this,a,r.length))for(let i=0;i<r.length;i++)r[i]=this[a+i];return r}")
-    ("fill" "(v,a,b){const n=this.length;v=+v;b=#at(b,n,n);for(let i=#at(a,n,0);i<b;i++)this[i]=v;return this}")
+    ("fill" "(v,a,b){const n=this.length;if(typeof v!=='bigint')v=+v;b=#at(b,n,n);for(let i=#at(a,n,0);i<b;i++)this[i]=v;return this}")
     ("map" "(f,t){#fn(f);const n=this.length,r=new this.constructor(n);for(let i=0;i<n;i++)r[i]=f.call(t,this[i],i,this);return r}")
     ("filter" "(f,t){#fn(f);const n=this.length,r=[];for(let i=0;i<n;i++){const v=this[i];if(f.call(t,v,i,this))r.push(v)}return new this.constructor(r)}")
     ("sort" "(f){this.#$put(Array.from(this).sort(f||((a,b)=>a<b?-1:a>b?1:a!==a?(b!==b?0:1):b!==b?-1:a===0&&b===0?1/a-1/b||0:0)),0);return this}")
@@ -289,4 +293,6 @@
     ("getInt32" "(o,l){return #look(this,this.#$at(o,4),6,l)}") ("setInt32" "(o,v,l){#put(this,this.#$at(o,4),6,l,v)}")
     ("getUint32" "(o,l){return #look(this,this.#$at(o,4),7,l)}") ("setUint32" "(o,v,l){#put(this,this.#$at(o,4),7,l,v)}")
     ("getFloat32" "(o,l){return #look(this,this.#$at(o,4),8,l)}") ("setFloat32" "(o,v,l){#put(this,this.#$at(o,4),8,l,v)}")
-    ("getFloat64" "(o,l){return #look(this,this.#$at(o,8),9,l)}") ("setFloat64" "(o,v,l){#put(this,this.#$at(o,8),9,l,v)}")))
+    ("getFloat64" "(o,l){return #look(this,this.#$at(o,8),9,l)}") ("setFloat64" "(o,v,l){#put(this,this.#$at(o,8),9,l,v)}")
+    ("getBigInt64" "(o,l){return #look(this,this.#$at(o,8),10,l)}") ("setBigInt64" "(o,v,l){#put(this,this.#$at(o,8),10,l,v)}")
+    ("getBigUint64" "(o,l){return #look(this,this.#$at(o,8),11,l)}") ("setBigUint64" "(o,v,l){#put(this,this.#$at(o,8),11,l,v)}")))

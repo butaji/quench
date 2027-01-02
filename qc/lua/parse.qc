@@ -1015,7 +1015,7 @@
         (if bytes (do (store8 LABEL-HEADS 0 (map-room bytes)) (link-labels)))
         (let (f (parse-once p n))
           (if bytes (sys 11 (load8 LABEL-HEADS 0) bytes))
-          (if (g LEARNED) (do (rewind-functions first mark) (s SEEN-LABELS-KNOWN (g lua-LABEL-COUNT)) (again))
+          (if (or (g LEARNED) (and JS (bigs-learnt?))) (do (rewind-functions first mark) (s SEEN-LABELS-KNOWN (g lua-LABEL-COUNT)) (again))
             ;; Final rows and constants bound each scratch prefix. Keep the first page of what is shared; in front of the rows lie names of locals, which are done with too.
             (let (used (min (- (load8 ROWS-AT 0) mark) (- SIDE-SPACE PAGE)))
               (if (> used PAGE) (let (n (pages used)) (do (sys 9 (pages (own 0)) n 3 MAP-FIXED-ANON -1 0) (sys 9 (& PARSE-ROWS (- 0 PAGE)) (+ n PAGE) 3 MAP-FIXED-ANON -1 0))))
