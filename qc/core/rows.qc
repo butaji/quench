@@ -72,12 +72,13 @@
 ;;                  in front asks: where facts decide that, the way is the only one
 ;; 57 number d k    only in a step: d = the word of the whole number k - 2^31, k = a + 65536 * b
 ;; 61 ctz d a       count trailing zero bits, 64 for zero
+;; 62 f32 d a b     b is 0: the bits of the float whose 32 bits a holds; 1: the 32 bits of the nearest to float a. What b is must be known
 ;; 63               stands for no operation
 
 ;; How QC text names them: name, number, how many values. Those from 100 on are forms that the reader writes with the others.
 (def NAMES "load1 16 2 load2 17 2 load4 18 2 load8 19 2 store1 20 3 store2 21 3 store4 22 3 store8 23 3 loadv 39 2
   + 24 2 - 25 2 * 26 2 / 27 2 % 28 2 mulh 29 2 & 30 2 | 31 2 ^ 32 2 << 33 2 >> 34 2 >>> 35 2 = 36 2 < 37 2 u< 38 2
-  f+ 40 2 f- 41 2 f* 42 2 f/ 43 2 fsqrt 44 1 f= 45 2 f< 46 2 f<= 47 2 float 48 1 trunc 49 1 floor 50 1 rarely 54 1 ctz 61 1
+  f+ 40 2 f- 41 2 f* 42 2 f/ 43 2 fsqrt 44 1 f= 45 2 f< 46 2 f<= 47 2 float 48 1 trunc 49 1 floor 50 1 rarely 54 1 ctz 61 1 f32 62 2
   vals 51 0 frame 52 1 functions 53 0 top-at 56 1 top-moves 59 1 seldom 60 1
   call 10 1 sys 12 1 fresh 13 1 catch 14 2 throw 15 1
   let 100 0 rec 101 0 do 102 0 if 103 0 case 104 0 and 105 0 or 106 0 not 107 1 val 108 1 int 109 1 num 110 1 > 111 2 <= 112 2 >= 113 2 != 114 2 pointer 115 1 ")
@@ -88,7 +89,7 @@
 (def (calc op a b)
   (case op 24 (+ a b) 25 (- a b) 26 (* a b) 27 (/ a b) 28 (% a b) 29 (mulh a b) 30 (& a b) 31 (| a b) 32 (^ a b) 33 (<< a b) 34 (>> a b)
     35 (>>> a b) 36 (= a b) 37 (< a b) 38 (u< a b) 40 (f+ a b) 41 (f- a b) 42 (f* a b) 43 (f/ a b) 44 (fsqrt a) 45 (f= a b) 46 (f< a b)
-    47 (f<= a b) 48 (float a) 49 (trunc a) 50 (floor a) 54 a 61 (ctz a) 0))
+    47 (f<= a b) 48 (float a) 49 (trunc a) 50 (floor a) 54 a 61 (ctz a) 62 (if b (f32 a 1) (f32 a 0)) 0))
 
 ;; FACTS are a second list, 8 bytes per register, and in front of them 16 per parameter.
 ;;   last 4       the last row that reads it, moved to the loop's `end` where a loop inside its life reads it: the printer needs no other walk

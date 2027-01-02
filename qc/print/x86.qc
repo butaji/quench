@@ -334,6 +334,15 @@
     (choose-address a 0 i 0)
     (if (and (= (load8 MEMORY 8) NOWHERE) (= (load8 MEMORY 24) 0)) (let (p (load8 MEMORY 0)) (do (rex 0 to p) (b 0x8b) (pair to p))) (mem 0 0x8d to 0))
     (put-text) (address-ready)))
+;; A float of 32 bits as one of 64, from memory if it was only loaded for this, and back.
+(def (print-wider d a i)
+  (let (to (goal d FLOATS) x (if (>= to FLOATS) to FLOATS) at (if (or (fixed a) (alive a)) -1 (loaded-at a i)))
+    (copy-place to x) (vrr 1 2 0 0x5a x x x)
+    (if (and (>= at 0) (= (its-op at) 18)) (do (address-of at i 0) (vmem-as 0x7a 0x10 x) (address-ready))
+      (let (p (find-place a RAX -1 0 0)) (do (vrr 1 1 0 0x6e x 0 p) (ready a p RAX))))))
+(def (print-near d a i)
+  (let (to (goal d RAX) p (float-place a FLOATS -1 0 0 i))
+    (vrr 1 1 0 0x7e FLOATS 0 to) (vrr 1 3 0 0x5a FLOATS p p) (float-ready a p FLOATS i)))
 (def (print-two op d a b i)
   (if (and (= op 24) (word-float d a b i)) 0
     (and (swaps op) (fixed a) (not (fixed b))) (print-two op d b a i)
@@ -344,6 +353,7 @@
     (and (swaps op) (!= a d) (alive a) (not (fixed b)) (not (alive b)) (< (times-of b i) 0)) (print-two op d b a i)
     (tests-again op) (print-test op d a b i 0)
     (u< (- op 40) 4) (print-floats op d a b i)
+    (= op 62) (if (constant-of b) (print-near d a i) (print-wider d a i))
     (u< (- op 27) 3) (print-wide op d a b)
     (u< (- op 33) 3) (print-shift op d a b i)
     (and (= op 30) (fixed b) (= (constant-of b) 0xffffffff)) (print-low d a i)
