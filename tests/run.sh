@@ -349,6 +349,12 @@ check_output "JS ToInteger zero normalization" "$dataview_whole_zero" target/que
 check_output "JS ToInteger zero normalization (no JIT)" "$dataview_whole_zero" target/quench --no-jit tests/js-dataview-whole-zero.js
 target/quench aot tests/js-dataview-whole-zero.js target/js-dataview-whole-zero
 check_output "JS ToInteger zero normalization (AOT)" "$dataview_whole_zero" target/js-dataview-whole-zero
+
+typedarray_brand=$(cat tests/js-typedarray-brand.txt)
+check_output "JS TypedArray getter brand checks" "$typedarray_brand" target/quench tests/js-typedarray-brand.js
+check_output "JS TypedArray getter brand checks (no JIT)" "$typedarray_brand" target/quench --no-jit tests/js-typedarray-brand.js
+target/quench aot tests/js-typedarray-brand.js target/js-typedarray-brand
+check_output "JS TypedArray getter brand checks (AOT)" "$typedarray_brand" target/js-typedarray-brand
 native_probe=$(printf '%s\n' \
     'alias true true' \
     'mutation 17' \

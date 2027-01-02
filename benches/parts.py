@@ -3,7 +3,7 @@
 
 benches/parts.py [--quench FILE] [--mode no-jit|default|aot] [program ...]
 
-parts.tsv says in which modes a program is still open and how many steps of each primitive a program takes at a size (its calls, counted in Lua). A step's price is the slope of the primitive
+parts.tsv says (NAME is a program of AWFY, NAME.js one of V8 v7) in which modes a program is still open and how many steps of each primitive a program takes at a size (its calls, counted in a copy of it). A step's price is the slope of the primitive
 itself. So SHARE is an estimate: steps x price / the whole program; what is left over is work that no primitive shows yet. OVER is the part of the
 program that would fall away at C's price. Counted with Callgrind on Linux x86-64.
 """
@@ -73,6 +73,8 @@ def main():
     def program(name):
         try:
             size = next(row["size"] for row in rows if row["program"] == name).split()
+            if name.endswith(".js"):
+                return instructions([*ways(name, run.root / "bench/v8v7" / name), *size])[0], "verified"
             source = run.root / f"target/awfy/{name}.lua"
             count, answer = instructions([*ways(name, source), *size])
             want = source.with_suffix(".expected").read_text().rstrip("\n").rsplit(" ", 1)[0] + " " + size[0]
@@ -82,9 +84,10 @@ def main():
         except (OSError, RuntimeError, run.subprocess.SubprocessError) as error:
             return None, str(error)
 
-    def part(name):
+    def part(key):
+        name, language = key
         folder, steps = run.FOLDERS[table[name]["folder"]], int(table[name]["steps"])
-        commands = [(ways("part-" + name, folder / f"{name}.lua"), ENOUGH[options.mode])]
+        commands = [(ways(f"part-{name}-{language}", folder / f"{name}.{language}"), ENOUGH[options.mode])]
         commands += [(c, C_ENOUGH) for c in run.by_hand(name, folder, out)]
         if len(commands) == 1:
             raise RuntimeError("no C compiler available")
@@ -98,24 +101,25 @@ def main():
             return None, None, str(error)
 
     with ThreadPoolExecutor(4) as pool:
-        names, parts = ({row[key]: 0 for row in rows} for key in ("program", "part"))
+        names = {row["program"]: 0 for row in rows}
+        parts = {(row["part"], "js" if row["program"].endswith(".js") else "lua"): 0 for row in rows}
         whole = dict(zip(names, pool.map(program, names)))
         price = dict(zip(parts, pool.map(safe_part, parts)))
     lines = []
     for row in rows:
-        ours, c, status = price[row["part"]]
+        ours, c, status = price[row["part"], "js" if row["program"].endswith(".js") else "lua"]
         total, total_status = whole[row["program"]]
         steps = int(row["steps"])
         if ours is not None and total:
             lines.append((steps * (ours - c) / total, steps * ours / total, row["program"], row["part"], ours, c, "verified"))
         else:
             lines.append((None, None, row["program"], row["part"], ours, c, status if status != "verified" else total_status))
-    print(f"{options.mode:<11}{'part':<20}{'share':>7}{'over':>7}{'ours':>9}{'C':>8}{'ours / C':>10}")
+    print(f"{options.mode:<18}{'part':<20}{'share':>7}{'over':>7}{'ours':>9}{'C':>8}{'ours / C':>10}")
     for over, share, name, piece, ours, c, status in sorted(lines, key=lambda line: (line[0] is not None, line[0] or 0), reverse=True):
         if status != "verified":
-            print(f"{name:<11}{piece:<20}{'--':>7}{'--':>7}{'--':>9}{'--':>8}{'uncredited':>10}  {status}")
+            print(f"{name:<18}{piece:<20}{'--':>7}{'--':>7}{'--':>9}{'--':>8}{'uncredited':>10}  {status}")
             continue
-        print(f"{name:<11}{piece:<20}{share:>7.0%}{over:>7.0%}{ours:>9.1f}{c:>8.1f}{ours / c:>10.1f}")
+        print(f"{name:<18}{piece:<20}{share:>7.0%}{over:>7.0%}{ours:>9.1f}{c:>8.1f}{ours / c:>10.1f}")
     for name in names:
         total, status = whole[name]
         if total is None:

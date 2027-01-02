@@ -130,7 +130,7 @@ def main():
                         help="use this Quench executable or target directory instead of building a shared runtime")
     parser.add_argument("--keep", action="store_true")
     parser.add_argument("--build-work", action="store_true", help="count the AOT compiler's Callgrind instructions")
-    parser.add_argument("--language", choices=["lua", "js"], default="lua")
+    parser.add_argument("--language", choices=["lua", "js", "wasm"], default="lua")
     parser.add_argument("--rounds", type=int, help="use exactly N and 3N program rounds for low/high Callgrind samples")
     parser.add_argument("names", nargs="+")
     options = parser.parse_args()

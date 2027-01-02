@@ -12,6 +12,7 @@ function Queue.append (packet, queue_head)
   mouse.link = packet
   return queue_head
 end
+-- AT RUN TIME
 local a, b
 for i = 1, 4 do a = Queue.append({link = nil, datum = i}, a) end
 local sum = 0

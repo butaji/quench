@@ -79,7 +79,7 @@
     22 (four-rows (just O-CONST) (as-b lua-index) (just O-CONST) (as-b lua-set-index))
     23 (four-rows (just O-CONST) (as-b lua-index) (just O-CONST) (as-b lua-index))
     24 (six-rows (just O-CONST) (as-b lua-index) (just O-CONST) (as-b lua-index) (as-b lua-eq) (as-a O-IF))
-    25 (five-rows (just O-CONST) (as-b lua-index) (as-b js-is) (as-a lua-not) (as-a O-IF))
+    25 (five-rows (just O-CONST) (as-b lua-index) (as-b js-is) (as-a lua-flip) (as-a O-IF))
     26 (three-rows (just O-CONST) (as-b lua-set-index) (just O-MOVE))
     27 (two-rows (just O-CONST) (as-a lua-add))
     28 (four-rows (just O-CONST) (as-a lua-add) (just O-CONST) (as-b lua-add))
@@ -569,7 +569,7 @@
               (if (and (not JS) (= (row-op r) lua-table)) (let (at (do (store8 HOME 0 0) (filling-loop f r (row-d r) 0))) (if at (prepare-fill f at r))))
               (go (+ i (row-width r))))))))
     (if (or (not fast) loops) (do (if (not (ahead?)) (places-given f (if fast (first-loop f) 0))) (if (!= rows kept) (copy rows kept (* n ROW))) (jumps-aimed rows n) (store8 f 0 rows)))
-    (steps-written f rows n (if (and (= fast 1) loops) LOOPS-ONLY (!= fast 0)))
+    (steps-written f rows n (if (and fast loops) LOOPS-ONLY (!= fast 0)))
     (store2 f 36 (max (fn-registers f) 7))   ; what a call gives has room
     (store8 OWN-AT 0 mark)
     ;; A large plan was one of the main function's: the system gets all but its first page back, and all that was worked out behind it.

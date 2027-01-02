@@ -19,6 +19,7 @@ local function touches(voxel, motion)
           (xv == 0.0 or yv == 0.0 or (low_y <= high_x and high_x <= high_y) or (low_y <= low_x and low_x <= high_y) or
            (low_x <= low_y and high_y <= high_x)))
 end
+-- AT RUN TIME
 local motions, voxels = {}, {}
 for i = 1, 64 do
   local x, y = 20.0 + i * 13 % 900, 20.0 + i * 29 % 900
