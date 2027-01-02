@@ -8,6 +8,10 @@
 (def (js-node-enable) (store8 NODE-CJS-ENABLED 0 1))
 (def (js-node-needed?) (or (program-says? "require") (program-says? "eval") (!= (load8 NODE-CJS-TOP-REQUIRE 0) 0)))
 (def (js-node-activate) (do (name-said (name-of "require")) (name-asked (name-of "require"))))
+;; This is shared with the imported Node frontend. Only path.resolve/relative
+;; or explicit Node mode reaches the host-specific cwd lookup.
+(def (os-cwd)
+  (let (buf (fresh 4096)) (if (os-cwd-fill buf) buf 0)))
 ;; R-BINDINGS integer keys are OWN-TEXTS row numbers, which start at zero and
 ;; stop below MOST-OWN-TEXT. Name keys are separately tagged. Keep the private
 ;; CJS closure in a negative integer slot of this already traced table.
@@ -35,7 +39,7 @@
         parts (fresh-list (+ n 1)))
     (rec scan (i 0 used 0)
       (if (>= i n)
-        (let (out (text-buffer))
+        (let (out (str-room (+ n 1))) (store4 out 8 0)
           (if absolute (append-byte out '/'))
           (rec emit (j 0) (if (< j used) (do (if (and absolute (= j 0)) 0 (and (> j 0) (append-byte out '/'))) (append-all out (list-at parts j)) (emit (+ j 1)))))
           (let (r (text-done out) r (if (and (= (str-len r) 0) (not absolute)) (str-text ".") r))
@@ -111,3 +115,58 @@
             (let (d (js-text dir 0))
               (if (= dir (js-read o (name-of "root"))) (str-join d b)
                 (str-join d (str-join (str-text "/") b))))))))))
+;; The host primitive is reached only by resolve/relative, so ordinary JS and
+;; path methods that do not need an absolute base do not read the process cwd.
+(closed (js-path-current-dir) val
+  (do (only-at-run)
+    (let (buf (os-cwd))
+      (if (= buf 0)
+        (thrown (js-error-object (loadv ROOTS R-ERROR-PROTO) (str-text "The current working directory is unavailable.")))
+        (let (cwd (c-text buf))
+          (if (or (= (str-len cwd) 0) (!= (str-byte cwd 0) '/'))
+            (thrown (js-error-object (loadv ROOTS R-ERROR-PROTO) (str-text "The current working directory is unavailable.")))
+            cwd))))))
+(closed (js-path-resolved-single (s val) (cwd val)) val
+  (let (whole (if (and (> (str-len s) 0) (= (str-byte s 0) '/')) s
+                (if (= (str-len s) 0) cwd (str-join cwd (str-join (str-text "/") s))))
+        p (js-path-normalized whole) n (str-len p))
+    (if (and (> n 1) (= (str-byte p (- n 1)) '/')) (str-part p 0 (- n 1)) p)))
+(apart (js-path-resolve (f val) (l val)) val
+  (let (n (list-count l) paths (fresh-list n))
+    (rec read (i 1)
+      (if (< i n) (do (list-put paths (- i 1) (js-path-text l i "resolve")) (read (+ i 1)))
+        (let (paths (list-counts paths (- n 1)) cwd (js-path-current-dir))
+          (rec walk (i (- n 2) tail (str-text "") absolute 0)
+            (if (or (< i 0) absolute) (js-path-resolved-single tail cwd)
+              (let (s (list-at paths i) size (str-len s)
+                    tail (if (= size 0) tail (= (str-len tail) 0) s (str-join s (str-join (str-text "/") tail)) )
+                    absolute (and (> size 0) (= (str-byte s 0) '/')))
+                (walk (- i 1) tail absolute)))))))))
+(closed (js-path-parts (s val)) val
+  (let (n (str-len s) parts (fresh-list n))
+    (rec scan (i 0 start 0 used 0)
+      (if (>= i n)
+        (let (used (if (< start n) (do (list-put parts used (str-part s start (- n start))) (+ used 1)) used))
+          (list-counts parts used))
+        (= (str-byte s i) '/')
+          (let (used (if (< start i) (do (list-put parts used (str-part s start (- i start))) (+ used 1)) used))
+            (scan (+ i 1) (+ i 1) used))
+        (scan (+ i 1) start used)))))
+(closed (js-path-between (a val) (b val) (from val) (to val)) val
+  (let (na (list-count a) nb (list-count b)
+        common (rec same (i 0) (if (and (< i na) (< i nb) (str-same (list-at a i) (list-at b i))) (same (+ i 1)) i))
+        out (str-room (+ (* 3 (+ (str-len from) (str-len to))) 1)))
+    (do (store4 out 8 0)
+      (rec up (i common used 0)
+        (if (< i na) (do (if used (append-byte out '/')) (append-all out (str-text "..")) (up (+ i 1) 1))
+          (rec down (j common used used)
+            (if (< j nb) (do (if used (append-byte out '/')) (append-all out (list-at b j)) (down (+ j 1) 1))
+              (text-done out))))))))
+(apart (js-path-relative (f val) (l val)) val
+  (let (from (js-path-text l 1 "relative") to (js-path-text l 2 "relative")
+        from-absolute (and (> (str-len from) 0) (= (str-byte from 0) '/'))
+        to-absolute (and (> (str-len to) 0) (= (str-byte to 0) '/'))
+        cwd (if (and from-absolute to-absolute) 0 (js-path-current-dir))
+        a (js-path-parts (js-path-resolved-single from cwd))
+        b (js-path-parts (js-path-resolved-single to cwd)))
+    (js-path-between a b from to)))

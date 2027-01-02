@@ -392,6 +392,11 @@ check_output "Native CJS path parse and format" "$native_path_parse" target/quen
 check_output "Native CJS path parse and format (no JIT)" "$native_path_parse" target/quench --no-jit tests/native-node/require-path-parse-format.cjs
 target/quench aot tests/native-node/require-path-parse-format.cjs target/native-require-path-parse-format
 check_output "Native CJS path parse and format (AOT)" "$native_path_parse" target/native-require-path-parse-format
+native_path_resolve=$(cat tests/native-node/require-path-resolve-relative.expected)
+check_output "Native CJS path resolve and relative" "$native_path_resolve" target/quench tests/native-node/require-path-resolve-relative.cjs
+check_output "Native CJS path resolve and relative (no JIT)" "$native_path_resolve" target/quench --no-jit tests/native-node/require-path-resolve-relative.cjs
+target/quench aot tests/native-node/require-path-resolve-relative.cjs target/native-require-path-resolve-relative
+check_output "Native CJS path resolve and relative (AOT)" "$native_path_resolve" target/native-require-path-resolve-relative
 check_output "Native CJS private require root survives allocation" "undefined true /b" target/quench tests/native-node/require-root-gc.cjs
 check_output "Native CJS private require root survives allocation (no JIT)" "undefined true /b" target/quench --no-jit tests/native-node/require-root-gc.cjs
 target/quench aot tests/native-node/require-root-gc.cjs target/native-require-root-gc
