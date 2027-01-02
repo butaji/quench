@@ -342,6 +342,9 @@
 (def (in-bounds l h) (both (max l (load8 LOW 0)) (min h (load8 HIGH 0))))
 
 (def ONE-OR-NIL 64)     ; made by a join: it is the word a or 0
+;; Was r found to be another word than V before? What is refused inside its range doesn't show in its ends.
+(def (refused-as? r v k) (let (c (load8 (equal-place 0 v k) 0) e (if c (load8 (equal-place 36 r (- c 1)) 0) 0)) (and e (is (- e 1) 0))))
+(def (refused? r v) (or (refused-as? r v INT) (refused-as? r v VAL)))
 ;; LEARN: register r was tested and is TRUTH (0 or not 0). NARROW: r lies in l..h; what it was made from learns with it, and its plain copy.
 (closed (narrow r l h)
   (let (nl (max l (lo r)) nh (min h (hi r)) end (and (= (being r) NIL) (>= nl 0) (<= nh BELOW-TAG))
