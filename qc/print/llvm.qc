@@ -106,6 +106,9 @@ declare i64 @llvm.cttz.i64(i64, i1)
         (let (v (ir-pair (case op 40 "fadd double " 41 "fsub double " 42 "fmul double " 43 "fdiv double "
                                 45 "fcmp oeq double " 46 "fcmp olt double " "fcmp ole double ") x (ir-double (ir-read b))))
           (if (< op 44) (ir-bits v) (ir-test v)))))))
+(def (ir-single a back)
+  (if back (ir-unary "zext i32 " (ir-unary "bitcast float " (ir-unary "fptrunc double " (ir-double a) " to float") " to i32") " to i64")
+    (ir-bits (ir-unary "fpext float " (ir-unary "bitcast i32 " (ir-unary "trunc i64 " a " to i32") " to float") " to double"))))
 (def (ir-plus base n)
   (if n (let (x (ir-start "add i64 ")) (ir-val base) (ir-str ", ") (ir-num n) (ir-line) x) base))
 (def (ir-ptr x) (ir-unary "inttoptr i64 " x " to ptr"))
@@ -205,6 +208,7 @@ declare i64 @llvm.cttz.i64(i64, i1)
       (do
         (if (or (u< (- op 16) 8) (= op 39)) (ir-memory op d a b)
           (u< (- op 24) 15) (ir-store d (ir-int op (ir-read a) (ir-read b)))
+          (= op 62) (ir-store d (ir-single (ir-read a) (load8 (nth (fn-constants f) (- -2 (ir-read b))) 0)))
           (u< (- op 40) 11) (ir-store d (ir-float op (ir-read a) b))
           (case op
             0 (ir-store d (- -2 (pool-place r)))

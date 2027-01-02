@@ -7,16 +7,8 @@
 (def (sx x bits) (let (k (- 64 bits)) (>>> (<< x k) k)))
 (def (s-32 x) (sx x 32))
 ;; A float of 32 bits as one of 64, and back: to the nearest, and to the even one between two.
-(def (wide-32 x) num
-  (let (m (& x 0x7fffffff) s (<< (& x SIGN-32) 32))
-    (num (| s (if (u< (- m 0x800000) 0x7f000000) (+ (<< m 29) (<< 896 52))
-                (< m INF-32) (int (f* (float m) (num (<< 874 52))))
-                (| (<< m 29) INF-64 (<< (> m INF-32) 51)))))))
-(def (near-32 (f num))
-  (let (x (int f) m (& x MAX-64) s (>> (& x SIGN-64) 32))
-    (| s (if (< m (<< 897 52)) (- (int (f+ (num m) (num (<< 926 52)))) (<< 926 52))
-           (> m INF-64) (| 0x7fc00000 (& (>> m 29) 0x3fffff))
-           (min INF-32 (- (>> (+ m 0xfffffff (& (>> m 29) 1)) 29) (<< 896 23)))))))
+(def (wide-32 x) num (num (f32 x 0)))
+(def (near-32 (f num)) (f32 (int f) 1))
 (rare (by-zero) (trap "integer divide by zero"))
 (rare (too-large) (trap "integer overflow"))
 (def (div-s a b low) (if (= b 0) (by-zero) (!= b -1) (/ a b) (= a low) (too-large) (- 0 a)))
