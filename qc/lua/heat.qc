@@ -147,15 +147,14 @@
 ;; A leave from a loop costs all its rounds in the interpreter, so there few are waited for.
 (def (worn-out? p) (let (n (- (load1 p 0) 1)) (do (store1 p 0 n) (= n 0))))
 (def (widen-argument pp) (do (store8 pp 0 LOWEST) (store8 pp 8 HIGHEST) (store8 pp 16 0) (store8 pp 24 0)))
-(def MISSED 2) (def LEFT 8)   ; what a guard that fails costs, and a leave, in calls
-;; May N be compiled once more? Each time that its code didn't serve counts as work, and is waited for until that is as much as the last time cost.
+;; May N be compiled once more? Each time that its code didn't serve counts as work (2 calls for a guard, 8 for a leave), and is waited for until that is as much as the last time cost.
 (def (affords? n more) (>= (scored! n more) (load4 (prof n) PAID-AT)))
 (def (paid-with p visits) (store4 p PAID-AT (+ (load4 p 4) (* visits (if JS ROUNDS-PER-VISIT 1)))))
 ;; A failing call is interpreted. Only change assumptions when replacing
 ;; the code. Each replacement drops at least one guard permanently.
 (closed (guard-miss n at)
   (let (p (prof n))
-    (if (affords? n MISSED)
+    (if (affords? n 2)
       (let (settled (> (load8 p COST-SO-FAR) SETTLE-AT) twice (>= (newest n) 2))
         (rec go (i 1)
           (if (< i (fn-params (fn n)))
