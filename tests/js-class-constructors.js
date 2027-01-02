@@ -35,3 +35,30 @@ function local(n) { class Local { constructor(value = n) { this.x = value; } } r
 console.log(local(4).x, typeof Local);
 { class Inner {} console.log(new Inner() instanceof Inner); }
 console.log(typeof Inner);
+
+// Prototype methods receive the dynamic receiver and cannot be used with new.
+class WithMethod { value() { return 7; } read() { return this.value(); } }
+let methods = new WithMethod();
+console.log(methods.read(),methods.value.length,typeof methods.value.prototype);
+try { new methods.value(); } catch (e) { console.log(e.name); }
+let Shadow = 42;
+let A = class Shadow { constructor(v) { this.v=v; this.self=Shadow; } getSelf(){ return Shadow; } reject(){ Shadow=null; } };
+let a = new A(8);
+console.log(a.v,Shadow,a.self===A,a.getSelf()===A);
+try { a.reject(); } catch(e) { console.log(e.name); }
+let B = class { add(n=4) { return n+1; } };
+console.log(new B().add());
+let C = class Hidden { kind() { return Hidden; } };
+console.log(new C().kind()===C, typeof Hidden);
+class Mutable { self() { return Mutable; } }
+let old = Mutable;
+Mutable = 1;
+console.log(new old().self()===old, Mutable);
+function make(seed) { return class Local { constructor(v = Local) {this.v=v;} read(){return seed+this.extra;} }; }
+let Maker = make(2), instance = new Maker();
+instance.extra = 3;
+console.log(instance.v===Maker,instance.read(),typeof Local);
+let Other = class { constructor(value){ this.value=value;} first(){return this.value;} second(){return this.first()+1;} };
+let other = new Other(10);
+console.log(other.first(),other.second(),other.first.call({value:11}));
+try { console.log(typeof Hoist); } catch(err){ console.log(err.name); } class Hoist {}

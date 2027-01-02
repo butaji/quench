@@ -15,3 +15,13 @@ TypeError 101
 4 undefined
 true
 undefined
+7 0 undefined
+TypeError
+8 42 true true
+TypeError
+5
+true undefined
+true 1
+true 5 undefined
+10 11 11
+ReferenceError

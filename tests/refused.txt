@@ -79,3 +79,6 @@ var bad = `\8`
 var bad = `\00`
 var bad = `\x1`
 var bad = `\u{110000}`
+class Both { constructor() {} constructor() {} }
+var C = class Bad { broken( {} }
+class {}
