@@ -214,7 +214,7 @@
 (def (hash-rest (k val) kind)
   (if (or (is-function kind) (= kind K-THREAD)) (scrambled (let (id (& (load4 k 12) (- TYPED 1))) (if id id (key-identity k))))
     (= kind K-INT) (hash-boxed k)
-    (= kind K-BIG) (hash-big k)
+    (and JS (= kind K-BIG)) (hash-big k)
     (scrambled (int k))))
 (def (hash-key (k val) kind)
   (if (= kind K-STR) (hash-string-key k)
@@ -241,7 +241,7 @@
         (let (i (- (load4 (+ idx (<< (& h mask) 2)) 0) 1))
           (if (not (u< i cnt)) -1
             (let (key (loadv (+ keys (<< i 3)) 0))
-              (or (= key k) (and (or (= kind K-STR) (= kind K-INT) (= kind K-BIG)) (same-contents key k)))) i
+              (or (= key k) (and (or (= kind K-STR) (= kind K-INT) (and JS (= kind K-BIG))) (same-contents key k)))) i
             (go (+ h stride) (+ stride 1))))))))
 (closed (key-put (l val) p (k val))
   (at-set (keys-of l) p k)

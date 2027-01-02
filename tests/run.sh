@@ -129,6 +129,9 @@ asks=$(grep -rhEo "\(load8 (JIT|CLASSED|LEAVER|UNHURRIED|OUTPUT) 0\)" qc | wc -l
 # What the library's texts reach by a name of their own (JS-OWN) has each name once: of two, one would silently be the other.
 twice=$(grep -oE '\("#[a-z]+" js-' qc/js/own.qc | sort | uniq -d)
 [ -z "$twice" ] || { echo "named twice in JS-OWN: $twice" >&2; exit 1; }
+# A question about a fact (F-) has a number of its own: two with one number would each get the other's answer.
+twice=$(grep -rhoE "\(def F-[A-Z-]+ [1-9][0-9]*\)" qc | grep -oE "[0-9]+" | sort | uniq -d)
+[ -z "$twice" ] || { echo "two facts have the number $twice" >&2; exit 1; }
 # There is one JavaScript. What is left of the imported one goes into it part by part, and only shrinks.
 second=$(find qc/js/import tools/qc-import -type f -exec cat {} + | wc -l)
 [ "$second" -le 3830 ] || { echo "the second JavaScript has $second lines, 3830 are left: add it to the one (AGENTS.md, JavaScript, says where) and take it out here" >&2; exit 1; }

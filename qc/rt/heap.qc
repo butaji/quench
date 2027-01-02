@@ -79,7 +79,7 @@
 (def F-OUTSIDE 78)
 (def F-NO-NEWINDEX 80)
 (def F-NO-SUB 82)
-(def F-BIG 98)         ; 0: the program names no numbers of any size
+(def F-BIG 90)         ; 0: the program names no numbers of any size
 (def F-NO-OBJECT 88)   ; is v surely no object: a number, a text, true, false or nothing?
 (def F-CALLED 94)      ; v is the function numbered BASE: here it is that one that is called
 (def F-PART 74)        ; was v just made by str-part(s, from, m)?
