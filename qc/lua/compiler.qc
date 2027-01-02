@@ -20,8 +20,11 @@
           (if whole (whole-facts n) (observed-facts n))))
     entry))
 ;; A function whose code takes more than there is for one stays with the interpreter for good, and so does such a loop: that is marked at its first row.
-(def (give-up! r) (left-marked r code-or-none))
-(def (given-up? r) (left-marked? r code-or-none))
+;; Where it stands is kept whole: a mark that others share (lua/leave.qc) would leave functions to the interpreter that were never tried.
+(room GIVEN-UP-ROWS (* 8 64))
+(def (given-up-at r) (+ GIVEN-UP-ROWS (& (>> (int r) 1) 504)))
+(def (give-up! r) (store8 (given-up-at r) 0 (int r)))
+(def (given-up? r) (= (load8 (given-up-at r) 0) (int r)))
 (def (code-of-user n) (compile (specialized-entry n) (bound-of n)))
 (def (made-of-user (n val)) val (val (code-of-user (int n))))
 (closed (compile-now n)
