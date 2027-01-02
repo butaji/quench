@@ -290,10 +290,14 @@
     (if w0 (ctz w0) w1 (+ 64 (ctz w1)) w2 (+ 128 (ctz w2)) (+ 192 (ctz w3)))))
 (def (re-byte-cost c) (if (or (and (>= c 'a') (<= c 'z')) (and (>= c '0') (<= c '9')) (= c ' ') (= c '"') (= c ',') (= c ':')) 2 0))
 (closed (re-fixed-byte least)
-  (let (exact (rec go (k 0)
-                (if (>= k least) 0
-                  (= (re-width (re-ahead-at k)) 1) (| RE-FIXED-BIT (<< k 12) (<< (re-only-byte (re-ahead-at k)) 16))
-                  (go (+ k 1)))))
+  (let (exact (rec go (k 0 best 0 score 3)
+                (if (>= k least) best
+                  (= (re-width (re-ahead-at k)) 1)
+                    (let (c (re-only-byte (re-ahead-at k)) sc (re-byte-cost c))
+                      (if (= sc 0) (| RE-FIXED-BIT (<< k 12) (<< c 16))
+                        (< sc score) (go (+ k 1) (| RE-FIXED-BIT (<< k 12) (<< c 16)) sc)
+                        (go (+ k 1) best score)))
+                  (go (+ k 1) best score))))
     (if exact exact
       (let (ci (rec go (k 0)
                  (if (>= k least) 0
@@ -846,6 +850,24 @@
           (let (b (if (> at 0) (append-text (text-buffer) str 0 at) (text-buffer))
                 b (append-all b (do (store8 RE-CAPS 0 at) (store8 RE-CAPS 8 (+ at nl)) (js-re-answer repl str 0 (val 0)))))
             (text-done (if (< (+ at nl) sl) (append-text b str (+ at nl) (- sl (+ at nl))) b))))))))
+
+(apart (js-str-replace-void (f val) (self val) (pat-arg val) (repl val)) val
+  (if (and (not (str? repl)) (function-object? repl)) (js-str-replace f self pat-arg repl)
+    (let (str (js-text self 0) sl (str-len str)
+          _ (if (not (str? repl)) (js-text repl 0))
+          prog (if (table? pat-arg) (js-re-prog pat-arg) (val 0)))
+      (if (str? prog)
+        (let (fl (load8 (+ (int prog) BYTES) 8) glob (& fl RE-G)
+              start (if (& fl RE-STICKY) (if glob (do (js-re-note pat-arg fl -1) 0) (js-re-start pat-arg str fl)) 0))
+          (if (not glob)
+            (let (end (re-search prog str start))
+              (if (& fl RE-STICKY) (js-re-note pat-arg fl (if (< end 0) -1 end))))
+            (rec go (pos start)
+              (if (<= pos sl)
+                (let (end (re-search prog str pos))
+                  (if (>= end 0) (go (if (= (re-ce 0) (re-cs 0)) (+ (re-ce 0) 1) (re-ce 0))))))))
+          (val 0))
+        (do (if (not (str? pat-arg)) (js-text pat-arg 0)) (val 0))))))
 
 ;; A match that is empty where the last part ended says nothing. What the groups hold stands between the parts.
 (apart (js-split-re (a val) (s val) (re val) limit) val

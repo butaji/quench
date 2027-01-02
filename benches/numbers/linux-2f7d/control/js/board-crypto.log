@@ -1,0 +1,12 @@
+  [257ms]  bundle  1 module
+  [106ms]   check  1,995 lines
+  [407ms] compile  /tmp/quench-selector-e03-control/target/tmpnb_6c2tv/crypto.bun-aot  71.3 MB  2.6k lines/s
+         build id  342d079def968616b27aa15c3d7383c1
+crypto no-jit ok run 25.53 ms
+crypto no-jit ['env', 'BUN_JSC_useJIT=0', '/tmp/js-runtimes-9bf7/bun/bun-linux-x64/bun', PosixPath('/tmp/quench-selector-e03-control/target/tmpnb_6c2tv/crypto.start.js')] status 256, verification failed
+crypto default ok run 22.58 ms
+crypto default ['/tmp/js-runtimes-9bf7/bun/bun-linux-x64/bun', PosixPath('/tmp/quench-selector-e03-control/target/tmpnb_6c2tv/crypto.start.js')] status 256, verification failed
+crypto aot ok first 4.67 ms build 2.293 s
+crypto aot ['/tmp/quench-selector-e03-control/target/tmpnb_6c2tv/crypto.bun-aot', '0'] status 256, verification failed
+
+# task-exit=1 workload=crypto

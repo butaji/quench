@@ -1,0 +1,23 @@
+   [66ms]  bundle  1 module
+   [49ms]   check  2,061 lines
+  [418ms] compile  /tmp/quench-selector-e03-control/target/tmpi1sp64a7/regexp.bun-aot  71.5 MB  3.9k lines/s
+         build id  3368f1f24489c0221b0c8eb4eef77442
+regexp no-jit ok run 30.12 ms
+regexp-js-no-jit ref1 /tmp/js-runtimes-9bf7/node/bin/node --jitless start-ns=3068446 limit=12872119.5 remove=0 run-ns=30508128 limit=33788904.5 remove=0 rss-bytes=6803456 limit=13775872 remove=0
+regexp-js-no-jit ref2 /tmp/js-runtimes-9bf7/quickjs/qjs start-ns=3068446 limit=2235708 remove=832738 run-ns=30508128 limit=111554658 remove=0 rss-bytes=6803456 limit=1405952 remove=5397504
+regexp-js-no-jit ref3 env BUN_JSC_useJIT=0 /tmp/js-runtimes-9bf7/bun/bun-linux-x64/bun start-ns=3068446 limit=4240789.5 remove=0 run-ns=30508128 limit=20144537 remove=10363591 rss-bytes=6803456 limit=6777856 remove=25600
+regexp-js-no-jit body-run-ns=27439682 limit=20144537 remove=7295145
+regexp-js-no-jit init-run-ns=3068446 limit=20144537 remove=0
+regexp-js-no-jit init-rss-bytes=1130496 limit=1405952 remove=0
+regexp default ok run 30.78 ms
+regexp-js-default ref1 /tmp/js-runtimes-9bf7/node/bin/node start-ns=2445877 limit=12078766.5 remove=0 run-ns=33754393 limit=30618354 remove=3136039 rss-bytes=7057408 limit=18243584 remove=0
+regexp-js-default ref2 /tmp/js-runtimes-9bf7/bun/bun-linux-x64/bun start-ns=2445877 limit=3965265.75 remove=0 run-ns=33754393 limit=15585781.5 remove=18168611.5 rss-bytes=7057408 limit=9766912 remove=0
+regexp-js-default body-run-ns=31308516 limit=15585781.5 remove=15722734.5
+regexp-js-default init-run-ns=2445877 limit=15585781.5 remove=0
+regexp aot ok first 18.31 ms build 2.101 s
+regexp aot start 0.099 ms run 17.294 ms peak 6108 KiB image 1298832 bytes
+regexp-js-aot ref1 /tmp/quench-selector-e03-control/target/tmpi1sp64a7/regexp.bun-aot start-ns=98589 limit=1775490 remove=0 run-ns=17294055 limit=6438467.5 remove=10855587.5 rss-bytes=6254592 limit=22130688 remove=0
+regexp-js-aot body-run-ns=17195466 limit=6438467.5 remove=10756998.5
+regexp-js-aot init-run-ns=98589 limit=6438467.5 remove=0
+
+# task-exit=1 workload=regexp
