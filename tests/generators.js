@@ -60,3 +60,5 @@
   a({await: 1});
   console.log([...g({yield: 7})].join(","));
 })();
+function* plain(s) { for (let i = 0; i < s.length; i++) yield s[i]; }
+for (const t of plain("ab")) console.log(t, typeof plain("")[Symbol.iterator]);

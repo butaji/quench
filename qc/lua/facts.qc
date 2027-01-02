@@ -490,7 +490,7 @@
 ;; What it only might get has a place too if all of that lies within a line.
 (def (last-home m x) (let (n (if (one-of-many? m) 0 (last-with 1 m x))) (if (or (= n 0) (> n ONE-LINE)) (last-with 0 m x) n)))
 ;; So many slots it is made with: one at least if it may get more, as their address will stand there.
-(def (places-for m x) (max (last-home m x) (or (> (names-in m) ONE-LINE) (lost? m) (some? (fact-of-both m ANY-KEY)) (and (some? (fact-of-both m ELEMENT)) (not (indexed-within? m))))))
+(def (places-for m x) (max (last-home m x) (or (> (names-in m) ONE-LINE) (ordered? m) (lost? m) (some? (fact-of-both m ANY-KEY)) (and (some? (fact-of-both m ELEMENT)) (not (indexed-within? m))))))
 (def (last-with all m x) (if (ordered? m) 0 (do (store8 x 0 0) (store8 x 8 m) (store8 x 16 0) (store8 x 24 all) (each-name m a-method x) (each-name m last-place x) (load8 x 0))))
 (def (given-alone k) (- -1 k))
 ;; JavaScript keeps a name whose value is null: who writes that under a name without a place makes the object grow, too.
@@ -1321,7 +1321,8 @@
             (and (case g (lua-index lua-set-index lua-field) 1 0) (own-form? (seen-what (argument t i 0)) (key-in (argument t i 1)))))))))
 ;; An object that isn't known may ask this prototype for what it lacks. That gives nobody a way to write there.
 (def (asks-behind root) (joins-root (fact-of-both UNSEEN META) root))
-(def (joins-root p root) (let (m (loadv ROOTS root)) (join! p (int m) (int m) (table-id m))))
+;; No program has to reach ROOT by itself: what stands in it counts from here on.
+(def (joins-root p root) (let (m (loadv ROOTS root)) (do (if (load8 PROVING 0) (object-seen m)) (join! p (int m) (int m) (table-id m)))))
 ;; The ordinary receiver owns its fields. A function stores them in its first cell. K: the name that is read, 0 for a write.
 (rare (property-owner m k)
   (if (and JS (not (table-being m)))
@@ -1680,7 +1681,10 @@
 (def (handed-on s) (each-of s one-handed 0))
 ;; A list that isn't known may be any that got away, or hold what was put there through such a one.
 (def (all-in m f) (if (first-asked? m) (each-member m f 0)))
-(rare (every-lost f) (do (all-in UNSEEN f) (rec go (i 0) (if (< i (load8 LOST-COUNT 0)) (do (all-in (load8 (+ LOST (<< i 3)) 0) f) (go (+ i 1)))))))
+(rare (every-lost f)
+  (if (!= (load8 QUESTION 8) (load8 QUESTION 0))
+    (do (store8 QUESTION 8 (load8 QUESTION 0)) (all-in UNSEEN f)
+        (rec go (i 0) (if (< i (load8 LOST-COUNT 0)) (do (all-in (load8 (+ LOST (<< i 3)) 0) f) (go (+ i 1))))))))
 (closed (one-handed m x)
   (do (one-away m 0)
       (if (may-be-table m) (every-lost hand-member))
