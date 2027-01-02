@@ -91,3 +91,8 @@ var obj = { if }
 var obj = { __proto__: {}, "__proto__": null }
 class yield {}
 var #name = 3
+class DuplicatePrivate { #x; #x; }
+class DuplicateStaticPrivate { #x; static #x; }
+class ForbiddenPrivateConstructor { #constructor; }
+class Same { get #n(){} static set #n(x){} }
+class Twice { get #n(){} get #n(){} }
