@@ -351,7 +351,6 @@
       (if mat (q-address))
       (address-ready)
       1)))
-(def (kept-step? v) (or (= v (kept-constant)) (= (- 0 v) (kept-constant))))
 (def (add-far to p v) (ins (if (= v (kept-constant)) 0x5ee08400 0x7ee08400) to p KEEPS-FLOAT))
 (closed (print-store op d0 a n i)
   (let (at (if (= op 23) (stepped-from d0 i) -1)
@@ -756,6 +755,9 @@
     (if fp-op
       (let (to (goal d FLOATS) p (find-place src FLOATS to 0 0))
         (ins fp-op to p 0) (ready src p FLOATS) 1)
+      (and (>= src 0) (= (its-kind src) NUM) (u< (- (row-op ur) 24) 2) (kept-step? (step-delta ur)))
+      (let (to (goal d FLOATS) p (find-place src FLOATS to 0 0))
+        (add-far to p (step-delta ur)) (ready src p FLOATS) 1)
       (let (at (if float (stepped-from a i) -1) r (its-row at) x (come-from (if (< at 0) a (row-a r)) i)
             from (if (and float (not (alive x))) (loaded-at x i) -1) loaded (and (>= from 0) (> (its-op from) 18)))
         (and loaded (or (< at 0) (kept-step? (step-delta r)))
