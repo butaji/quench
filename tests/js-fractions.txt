@@ -1,1 +1,2 @@
 0.07 0.07 0.07 3 undefined
+3 NaN NaN NaN NaN undefined
