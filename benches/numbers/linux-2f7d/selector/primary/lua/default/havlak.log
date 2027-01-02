@@ -1,0 +1,8 @@
+mode     program      start ms            x      run ms                x      peak KiB             x 
+havlak-default ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/havlak.lua start-ns=824202 limit=804087 remove=20115 run-ns=444590520 limit=2244996530 remove=0 rss-bytes=44236800 limit=56524800 remove=0
+havlak-default ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit target/awfy/havlak.lua start-ns=824202 limit=851994.75 remove=0 run-ns=444590520 limit=1737828209 remove=0 rss-bytes=44236800 limit=77620224 remove=0
+default  havlak          0.82 /    1.07  0.77 -      444.6 /  3475.7  7.82 +      43200 /   73600  0.59 +
+default  start 0.77x, 0 of 1; speed 7.82x, 1 of 1; memory 0.59x, 1 of 1
+2 of 3 met
+
+# task-exit=0 workload=havlak mode=default

@@ -186,7 +186,16 @@
 (def (js-declared-before?) (or (comes? 'var') (js-top)))
 (def (for-good? k) (= k 'const'))
 (def (no-value fixed r) (if fixed (syntax "initializer expected") r (constant r (val 0))))
-(def (js-cuts kind a b r) (if (and (= kind X-INDEX) (= b (- 0 (int (js-length))))) (js-asks js-cut a r (g F-FREE))))
+(def (js-arity (f val)) (>> (load8 f 8) JS-ARITY))
+(def (js-fixed-length? (t val) (k val)) (and (function-object? t) (str? k) (str-same k (js-length))))
+(closed (js-length-write (f val) (t val) (k val)) val
+  (if (js-fixed-length? t (key-of k))
+    (thrown (js-error-object (loadv ROOTS R-TYPE-ERROR-PROTO) (str-text "Cannot assign to read only property 'length'"))) (val 0)))
+(def (js-cuts kind a b r)
+  (if (= kind X-INDEX)
+    (let (length (= b (- 0 (int (js-length)))))
+      (if (and (load8 JS-STRICT 0) (or length (>= b 0))) (js-asks js-length-write a (key-reg a b) (g F-FREE)))
+      (if length (js-asks js-cut a r (g F-FREE))))))
 ;; Preserve the old value before assigning. A local can be both the source
 ;; and the destination. The object and key have already been evaluated.
 (closed (js-step (name val) sign post)
@@ -238,8 +247,10 @@
       (let (k (key-reg a b)) (js-asks (if (load8 JS-STRICT 0) js-resolve js-create-global) a k (g F-FREE))))
     ;; The value itself can capture the target before the write.
     (if (!= kind X-INDEX) (assigned name 1))
-    (js-cuts kind a b r)
-    (if (and (= sign '=') (= kind X-INDEX)) (let (b (if (< b 0) b (uncopied b))) (assign-to kind (uncopied a) b r)) (assign-to kind a b r))
+    (let (item (and (= sign '=') (= kind X-INDEX))
+          b (if (and item (>= b 0)) (uncopied b) b) a (if item (uncopied a) a))
+      (js-cuts kind a b r)
+      (assign-to kind a b r))
     (seen X-VALUE (if (= kind X-VALUE) a r) 0)))
 ;; A global can be present even when its value is undefined. Only names
 ;; without a slot yet need a run-time check. A bare reference under typeof
@@ -249,7 +260,7 @@
     (if (< i (g F-LOCALS)) (js-missed x i))
     (if (< i 0) (if (not (or (field-slot (loadv ROOTS R-GLOBALS) x) (field-slot (loadv ROOTS R-BINDINGS) x)))
                   (do (variable x) (seen X-UNBOUND (e-a) (e-b))) (variable x))
-      (do (if (and (< i (g F-LOCALS)) (= x (name-of "arguments"))) (remark i WHOLE)) (variable-at i)))))
+      (do (if (and (< i (g F-LOCALS)) (= x (name-of "arguments"))) (remark i WHOLE)) (variable x)))))
 (def (js-brackets) (if (!= (e-kind) X-UNBOUND) (in-brackets)))
 (def (js-type-seen mark)
   (if (= (e-kind) X-UNBOUND) (seen X-INDEX (e-a) (e-b)))
@@ -469,6 +480,7 @@
   (if (loadv f 16) (loadv f 16)
     (let (t (js-instance (loadv ROOTS R-FUNCTION-PROTO) (val 0)))
       (if (not (js-nonconstructor? f)) (raw-set t (js-prototype) (js-instance (loadv ROOTS R-OBJECT-PROTO) (val 0))))
+      (let (arity (js-arity f)) (if arity (raw-set t (js-length) (int-word (- arity 1)))))
       (store8 f 16 t) t)))
 (ahead (js-instance (p val) (many val)) val
   (let (t (lua-table (loadv ROOTS R-EMPTY) many))
@@ -587,9 +599,9 @@
 (def (js-strict-over outer) (store8 JS-STRICT 0 outer))
 ;; Only a bare string at the start of a script or function is a directive.
 ;; Read ahead before hoisting its functions, so they inherit strict mode.
-(closed (js-directives)
+(closed (js-directives defaults)
   (let (outer (load8 JS-STRICT 0))
-    (if (and (not outer) (comes? '<string>'))
+    (if (and (or defaults (not outer)) (comes? '<string>'))
       (let (start (place-kept PLACE))
         (rec go ()
           (if (comes? '<string>')
@@ -597,7 +609,7 @@
               (next)
               (if (or (comes? ';') (comes? '}') (comes? '<eof>')
                     (and (begins-line?) (not (binds? 0)) (not (assigns?)) (not (case (g TOK) ('(' '[' '.' ',' '?') 1 0))))
-                (if strict (store8 JS-STRICT 0 1) (do (if (comes? ';') (next)) (go)))))))
+                (if strict (if defaults (syntax "strict directive with non-simple parameters") (store8 JS-STRICT 0 1)) (do (if (comes? ';') (next)) (go)))))))
         (go-back-to start)))
     outer))
 (def (js-read-again) (do (store8 PASSES 0 0) (store8 JS-STRICT 0 (eval-strict?))))
@@ -738,7 +750,12 @@
     (if (or lexical (if (eval-env) (eval-local? name) (and (not visible) (= (top-used? name) 0) (< (g F-FREE) 48))))
       (own-name name fixed)
       (if (not (eval-env)) (js-bind-global name)))))
-(def (own-name (name val) fixed) (if (< (find name) (g F-LOCALS)) (let (r (reg) i (new-local name r)) (do (if fixed (store1 (local i) 14 CONST)) (constant r (val 0)) (born i)))))
+;; Behind parameters that are more than names a `var` of their name is one more local, which begins with what the parameter has.
+(room PARAMETERS-END 8)
+(def (own-name (name val) fixed)
+  (let (is (find name) given (and (>= is (g F-LOCALS)) (< is (load8 PARAMETERS-END 0))))
+    (if (or given (< is (g F-LOCALS)))
+      (let (r (reg) i (new-local name r)) (do (if fixed (store1 (local i) 14 CONST)) (if given (do (variable-at is) (single r)) (constant r (val 0))) (born i))))))
 ;; The place of a body, which is read once before it is translated.
 (def (body-seen)
   (let (at (js-here)) (do (if (not (js-passed? at)) (do (place-kept PLACE) (js-past-body 0) (go-back-to PLACE))) at)))
@@ -749,6 +766,7 @@
 (def (js-self (receiver val)) val (if (js-nullish? receiver) (loadv ROOTS R-GLOBALS) receiver))
 (def (js-receiver at)
   (if (and (not (load8 JS-STRICT 0)) (& (js-header at 4) READS-THIS)) (emit js-self 1 1 0)))
+(def NAMED-LATER 4)   ; only `arguments` now: the parameters are read before the body has its names (body-names)
 ;; A function may use what is declared behind it. All such names get their registers first, the values stay in place: each `var` (not in `try`, a part
 ;; of the function around it), each function and the body's lexical bindings. Gives the note of its first function.
 (closed (js-names at part)
@@ -756,9 +774,9 @@
         functions (rec go (n (js-header at 8) functions 0)
           (if (not n) functions
             (let (p (+ NOTES n) what (load4 p 4))
-              (do (if (not (and (= part 1) (or (= what NAMES-VAR) (= what NAMES-INNER)))) (do (js-to-note p) (next) (own-names)))
+              (do (if (not (or (& part NAMED-LATER) (and (= part 1) (or (= what NAMES-VAR) (= what NAMES-INNER))))) (do (js-to-note p) (next) (own-names)))
                   (go (load4 p 8) (if (or functions (!= what NAMES-FUNCTION)) functions n)))))))
-    (if (and (not part) (& (js-header at 4) READS-ARGUMENTS) (< (find args) (g F-LOCALS))) (let (r (reg) i (new-local args r)) (s F-MANY r)))
+    (if (and (not (& part (- NAMED-LATER 1))) (& (js-header at 4) READS-ARGUMENTS) (< (find args) (g F-LOCALS))) (let (r (reg) i (new-local args r)) (s F-MANY r)))
     (go-back-to start) (record-over start) (s F-FRESH (g F-FREE)) functions))
 ;; Its layout grew since: the class learns that. (It stands last: steps name only the first operations.)
 (rare (js-settles (t val) (l val))
@@ -770,3 +788,14 @@
   (thrown (js-error-object (loadv ROOTS R-TYPE-ERROR-PROTO) (str-text "Assignment to constant variable."))))
 (rare (js-const-write)
   (let (r (g F-FREE)) (js-asks js-const-error 0 0 r) (single -1) (s F-FREE r)))
+
+;; BEFORE ITS TIME. A name that is there but has no value yet holds lua-nothing, and its status is JS-WAITING as long as what is read may run so early.
+(def JS-WAITING 3)
+(def (js-pending? i) (= (load1 (local i) 14) JS-WAITING))
+(closed (js-unready (f val) (v val) (key val)) val
+  (if (= v (lua-nothing))
+    (thrown (js-error-object (loadv ROOTS R-REFERENCE-PROTO) (str-text "Cannot access binding before initialization"))) v))
+(rare (js-check-initialized)
+  (let (k (e-kind) a (e-a) b (e-b) mark (free))
+    (js-asks js-unready (single -1) 0 mark) (single -1)
+    (s F-FREE mark) (seen k a b)))

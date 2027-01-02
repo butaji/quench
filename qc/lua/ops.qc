@@ -463,7 +463,7 @@
           (go (next-site s) (- n 1)))))))
 (closed (set-looked-up (t val) site (o val) (v val)) val
   (let (k (loadv site 0) p (if (str? k) (name-place o k) 0))
-    (do (if p (remember-name site o p (met-as t o)) (unusual! site)) (if (or JS (table? t)) (lua-set-index t k v) (set-other t k v (+ site AT-NAME))))))
+    (do (if (and p (not (and JS (js-fixed-length? t k)))) (remember-name site o p (met-as t o)) (unusual! site)) (if (or JS (table? t)) (lua-set-index t k v) (set-other t k v (+ site AT-NAME))))))
 ;; A field that always holds one kind of number has a place behind the slots of its table, where the number stands as it is. KNOWN is how
 ;; far, a multiple of 8 below 0, + 1 for floats. That of a table that is there from the start lies in an object of its own, and KNOWN is its address,
 ;; since only addresses move on when the finished program is laid out, no distances.
@@ -536,10 +536,12 @@
 ;; The upper half of a closure's function word carries its call kind.
 ;; The capture count brings it along without an extra construction row.
 (def JS-ARROW (<< 1 32))
+(def JS-ARITY 34)   ; formal length plus one, zero on library and internal functions
+(def (js-flags x) (& x (<< -1 32)))
 (def (lua-closure f captures) val
   (let (ups (if JS (& captures 0xffffffff) captures) listed (& (fn-notes (fn f)) LISTED) kind (if listed K-LISTED K-FN) bytes (up-word ups)
         c (do (finalizers-first) (allocate-as kind (header kind 2 bytes) bytes bytes)))
-    (do (store8 c 8 (if JS (| f (& captures JS-ARROW)) f)) (if JS (store8 c 16 0)) c)))
+    (do (store8 c 8 (if JS (| f (js-flags captures)) f)) (if JS (store8 c 16 0)) c)))
 (def (make-closure f listed ups) val
   (let (c (allocate (if listed K-LISTED K-FN) 2 (+ 16 (<< ups 3)) 16)) (do (store8 c 8 f) c)))
 ;; lists: none or several values as one word

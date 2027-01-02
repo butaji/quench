@@ -1,0 +1,8 @@
+mode     program      start ms            x      run ms                x      peak KiB             x 
+havlak-no-jit ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/havlak.lua start-ns=468126 limit=831015.75 remove=0 run-ns=770305087 limit=2783379450.5 remove=0 rss-bytes=42491904 limit=56472576 remove=0
+havlak-no-jit ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit -joff target/awfy/havlak.lua start-ns=468126 limit=930495.75 remove=0 run-ns=770305087 limit=2203393320.5 remove=0 rss-bytes=42491904 limit=77128704 remove=0
+no-jit   havlak          0.47 /    1.11  0.42 +      770.3 /  4406.8  5.72 +      41496 /   73532  0.56 +
+no-jit   start 0.42x, 1 of 1; speed 5.72x, 1 of 1; memory 0.56x, 1 of 1
+3 of 3 met
+
+# task-exit=0 workload=havlak mode=no-jit

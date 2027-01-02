@@ -1,0 +1,9 @@
+Diagnostic candidate only; not retained for shipping.
+Base source: 2f7d32f368
+Local trial label: 2f7d32f368+selector-ff90aa7e
+Candidate Quench SHA-256: ff90aa7eb30ee76eb1e151bf04ce68c024d8a4e8fc39f36366b12ec69b3854a1
+Candidate Quench size: 12,066,816 bytes
+Candidate QX SHA-256: f1c4c7998e1fddaf6fb2514ed6733ec86e290a11182c565c3734fad6e8ab1658
+Selector profile (`qc/quench/usual.txt`) SHA-256: 5c673e1116635c2f2d3b964724436a3d2bef1a733ed170bc6b0c026db8f8a44d
+Profile was migrated from the current e03/f71 trace while preserving row order, then absent functions `dead-regions` and `region-push?` were omitted. It contains 2,042 rows; all 2,042 resolve in the selector-aware trace, with 2,039 placed and 3 code-less entries. Do not attribute this local profile to the older 3f8e6f8e0f trial profile.
+The primary board used the same protocols and references as ../control/provenance.txt. The diagnostic ABBA run used the exact hashes above, fixed executable path `/tmp/selector-pair/quench`, CPU 1, nice 10, 15 starts and 3 runs. It retested CD, Havlak and Storage in default mode and Towers in no-JIT mode.

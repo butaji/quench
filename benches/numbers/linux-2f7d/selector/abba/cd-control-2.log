@@ -1,0 +1,9 @@
+mode     program      start ms            x      run ms                x      peak KiB             x 
+cd-default ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/cd.lua start-ns=823031 limit=876361.5 remove=0 run-ns=149489199 limit=636539499 remove=0 rss-bytes=4235264 limit=3978240 remove=257024
+cd-default ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit target/awfy/cd.lua start-ns=823031 limit=883549.5 remove=0 run-ns=149489199 limit=316698347 remove=0 rss-bytes=4235264 limit=10091520 remove=0
+cd-default init-rss-bytes=684032 limit=3978240 remove=0
+default  cd              0.82 /    1.17  0.70 +      149.5 /   633.4  4.24 +       4136 /    5180  0.80 -
+default  start 0.70x, 1 of 1; speed 4.24x, 1 of 1; memory 0.80x, 0 of 1
+2 of 3 met
+
+# task-exit=0 workload=cd mode=default image=control-2 hash=c45435d70a33308247aed17235a430e10bde5df6c7dc5f26525c6759cc377fbf

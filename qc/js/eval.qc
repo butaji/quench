@@ -21,14 +21,14 @@
         env (table-row) mark (g F-FREE) self (name-of "this") args (name-of "arguments"))
     (arg! env)
     (if (load8 JS-STRICT 0) (emit lua-field (constant (reg) (val TRUE)) env (name-reg env (name-of ""))))
-    ;; The private scope uses a non-name key for the set of immutable cells.
+    ;; The private scope uses a non-name key for the attributes of captured cells.
     (rec go (i 1 fixed 0)
       (if (< i (g LOCAL-TOP))
         (let (name (loadv (local i) 0) visible (and (str? name) (load2 (local i) 12) (= (find name) i))
-              readonly (and visible (load1 (local i) 14))
-              fixed (if (and readonly (not fixed))
+              status (if visible (load1 (local i) 14) 0)
+              fixed (if (and status (not fixed))
                       (let (t (table-row)) (emit lua-field t env (constant (reg) (int-word -1))) t) fixed))
-          (if readonly (emit lua-field (constant (reg) (val TRUE)) fixed (name-reg fixed name)))
+          (if status (emit lua-field (constant (reg) (int-word status)) fixed (name-reg fixed name)))
           (if visible
             (let (special (or (= name self) (= name args)))
               (if (and (= name args) (g F-MANY)) (remark i WHOLE))
@@ -51,7 +51,7 @@
         (let (name (at (keys-of l) j))
           (if (and (str? name) (str-len name) (< (find name) 0))
             (let (r (name-reg table name) i (new-local name r))
-              (if (and fixed (field-get fixed name)) (store1 (local i) 14 CONST))
+              (if fixed (let (status (field-get fixed name)) (if status (store1 (local i) 14 (int-of status)))))
               (store1 (capture-flag i) 0 CELL)
               (emit lua-index r table r)))
           (go (+ j 1)))))

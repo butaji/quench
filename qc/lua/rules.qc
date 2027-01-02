@@ -17,7 +17,9 @@
     (takes-words? f) (enters f a b 0 0 0 0) (= f 0) (no-function f) (listed-2 f a b)))
 (kin (lua-one-3 (f val) (a val) (b val) (c val)) val (if (takes-words? f) (if (and (not JS) (= (facts-say F-CALLEE (val (number-of f)) (val 3)) 1)) (lib-find-first a b c (val 0)) (one-given (enters f a b c 0 0 0))) (known-here? f K-LISTED) (opened-with-list 3 f a b c 0 0 0) (one-other-3 f a b c)))
 (kin (lua-call-3 (f val) (a val) (b val) (c val)) val
-  (if JS (lua-one-3 f a b c) (if (takes-words? f) (enters f a b c 0 0 0) (= f 0) (no-function f) (listed-3 f a b c))))
+  (if (and JS (= (facts-say F-CALLEE f (val js-str-replace)) 1)) (js-str-replace-void f a b c)
+    JS (lua-one-3 f a b c)
+    (takes-words? f) (enters f a b c 0 0 0) (= f 0) (no-function f) (listed-3 f a b c)))
 (kin (lua-one-4 (f val) (a val) (b val) (c val) (d val)) val (if (takes-words? f) (if (and (not JS) (= (facts-say F-CALLEE (val (number-of f)) (val 3)) 1)) (lib-find-first a b c d) (one-given (enters f a b c d 0 0))) (known-here? f K-LISTED) (opened-with-list 4 f a b c d 0 0) (one-other-4 f a b c d)))
 (kin (lua-call-4 (f val) (a val) (b val) (c val) (d val)) val
   (if JS (lua-one-4 f a b c d) (if (takes-words? f) (enters f a b c d 0 0) (= f 0) (no-function f) (listed-4 f a b c d))))
@@ -132,16 +134,17 @@
 (def (list? (v val)) (if (or (number-or-plain? v) (= (facts-say F-ONE v v) 1)) 0 (= (tag-of v) T-MANY)))
 (def (one? (v val)) (not (list? v)))
 ;; Its kind is said, so that a function that gives a list or something else is known to.
-(def (list-sized n count fill) val
-  (let (bytes (+ 16 (<< n 3)) l (allocate K-LIST 2 bytes (if fill bytes 16)))
+(def (list-sized n count prefix) val
+  (let (bytes (+ 16 (<< n 3)) l (allocate K-LIST 2 bytes (+ 16 (<< prefix 3))))
     (store8 l 8 count) (known-as K-LIST (val (| (int (address l)) (<< T-MANY TAG))))))
 (def (list-room n) val (list-sized n 0 0))
 (def (fixed-list n) val (list-sized n n 0))
 ;; Write all values before any allocation can expose them to the collector.
-(def (fresh-list n) val (list-sized n n 1))
+(def (fresh-list n) val (list-sized n n n))
 (def (list-count (l val)) (load8 (address l) 8))
 (def (list-at (l val) i) val (loadv (+ (address l) (<< i 3)) 16))
-(def (list-add (l val) (v val)) val (let (n (list-count l)) (list-counts (list-put l n v) (+ n 1))))
+;; A list stands with its tag, so rows that hold its plain address lose it when something is allocated: what a list takes has its word before (`at-hand`).
+(def (list-add (l val) (v val)) val (let (v (at-hand v) n (list-count l)) (list-counts (list-put l n v) (+ n 1))))
 (def (list-put (l val) i (v val)) val (do (store8 (+ (address l) (<< i 3)) 16 v) l))
 (def (list-counts (l val) n) val (do (store8 (address l) 8 n) l))
 (def (count-in (x val)) (if (list? x) (list-count x) 1))
@@ -150,12 +153,13 @@
     (if (<= n 0) r (one? x) (list-add r x)
       (do (copy (+ (address r) (<< at 3) 16) (+ (address x) (<< from 3) 16) (<< n 3)) (list-counts r (+ at n))))))
 (closed (list-with (l val) (x val)) val (part-to (part-to (list-room (+ (list-count l) (count-in x))) l 0) x 0))
-(def (list-1 (a val)) val (list-put (fresh-list 1) 0 a))
-(def (list-2 (a val) (b val)) val (list-put (list-put (fresh-list 2) 0 a) 1 b))
-(def (list-3 (a val) (b val) (c val)) val (list-put (list-put (list-put (fresh-list 3) 0 a) 1 b) 2 c))
+;; A fresh list shows what lay there before, so nothing may be allocated until it is full: all that it takes has its word first (`at-hand`).
+(def (list-1 (a val)) val (let (a (at-hand a)) (list-put (fresh-list 1) 0 a)))
+(def (list-2 (a val) (b val)) val (let (a (at-hand a) b (at-hand b)) (list-put (list-put (fresh-list 2) 0 a) 1 b)))
+(def (list-3 (a val) (b val) (c val)) val (let (a (at-hand a) b (at-hand b) c (at-hand c)) (list-put (list-put (list-put (fresh-list 3) 0 a) 1 b) 2 c)))
 ;; N given values as one list, for a function that takes them so.
 (def (given-list n (a val) (b val) (c val) (d val) (e val) (g val)) val
-  (let (l (fresh-list n)) (rec go (k 0) (if (= k n) l (do (list-put l k (case k 0 a 1 b 2 c 3 d 4 e g)) (go (+ k 1)))))))
+  (let (a (at-hand a) b (at-hand b) c (at-hand c) d (at-hand d) e (at-hand e) g (at-hand g) l (fresh-list n)) (rec go (k 0) (if (= k n) l (do (list-put l k (case k 0 a 1 b 2 c 3 d 4 e g)) (go (+ k 1)))))))
 
 ;; FUNCTIONS: header, number in the program's table + identity * 2^32, upvalues. K-LISTED ones take their arguments as one list.
 (def (number-of (f val)) (load4 f 8))
@@ -229,7 +233,7 @@
 (def (notes-kind op n) (if (> n PREFIX-WORDS) WIDE-CALL (and JS (& (- op lua-one-0) 1)) FOR-NOTHING SHORT-CALL))
 ;; Places may share their notes, but only with others that call F in the same way.
 (def (noted-as (f val) kind) (+ (int f) kind))
-(def (for-nothing g) (if JS (case g js-re-exec js-re-test g) g))
+(def (for-nothing g) (if JS (case g js-re-exec js-re-test js-str-replace js-str-replace-void g) g))
 (def (site-notes (pc place)) (+ SOON (<< (& (row-noted pc) (* 8 (- CALL-SITES 1))) 2)))
 (def (called-at (pc place) op (f val) (a val) (b val) (c val) (d val) (e val)) val
   (let (n (fn-params (fn op)) a (if (> n 1) a (val 0)) b (if (> n 2) b (val 0)) kind (notes-kind op n) short (!= kind WIDE-CALL) p (site-notes pc))
@@ -627,7 +631,7 @@
         (if (int? k) (let (list (list-of t)) (set-in t k v list (load4 list 8) (not JS))) (field-set t k v slot))
         (if (and (not JS) (= k (loadv ROOTS R-NEWINDEX))) (newindex-comes t)) v)))
 (rare (set-further (t val) (k val) (v val)) val
-  (if JS (if (lua-function? t) (do (raw-set (js-home t) (key-of k) v) v) (no-index t 0))
+  (if JS (if (lua-function? t) (let (key (key-of k)) (if (not (js-fixed-length? t key)) (raw-set (js-home t) key v)) v) (no-index t 0))
     (rec go (t t n MOST-TABLES)
       (let (m (meta t) h (if (= m 0) m (field-get m (loadv ROOTS R-NEWINDEX))))
         (if (= h 0) (no-index t (if (= n MOST-TABLES) 0 UNNAMED))

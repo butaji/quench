@@ -124,17 +124,17 @@
     (aim! (load8 w 0) e) (constant d (val 0)) (aim! e (emit O-END 0 0 0)) (s F-FREE (+ d 1)) (record-over w) (seen X-VALUE d 0)))
 
 ;; PATTERNS
-(def BINDS-LET 0) (def BINDS-VAR 1) (def BINDS-ANY 2) (def BINDS-OWN 3) (def BINDS-TOP 4) (def FOR-GOOD 8)
+(def BINDS-LET 0) (def BINDS-VAR 1) (def BINDS-ANY 2) (def BINDS-OWN 3) (def BINDS-TOP 4) (def FOR-GOOD 8) (def BINDS-PARAMETER 16) (def BINDS-WAITING (+ 16 BINDS-OWN))
 (def (BINDS-LET-or fixed) (if fixed FOR-GOOD 0))
 (def (BINDS-VAR-or fixed) (+ BINDS-VAR (if fixed FOR-GOOD 0)))
 (def (only-names? how) (>= (& how 7) BINDS-OWN))
 (def (writes-over? how) (= (& how 7) BINDS-ANY))
 (closed (name-bound (name val) x how)
   (case (& how 7)
-    BINDS-LET (let (i (let-place name)) (do (if (< i 0) (let-given i x) (do (early-asked i name (& how FOR-GOOD)) (locals-born i x 1) (s F-FRESH (g F-FREE)))) (if (& how FOR-GOOD) (store1 (local (if (< i 0) (- -1 i) i)) 14 CONST))))
+    BINDS-LET (if (& how BINDS-PARAMETER) (parameter-given (find name) x) (let (i (let-place name)) (do (if (< i 0) (let-given i x) (do (early-asked i name (& how FOR-GOOD)) (locals-born i x 1) (s F-FRESH (g F-FREE)))) (if (& how FOR-GOOD) (store1 (local (if (< i 0) (- -1 i) i)) 14 CONST)))))
     BINDS-VAR (var-given name (& how FOR-GOOD) x)
     BINDS-ANY (do (js-variable name) (assigned name 1) (assign-to (e-kind) (e-a) (e-b) x))
-    BINDS-OWN (own-name name 0)
+    BINDS-OWN (if (& how BINDS-PARAMETER) (parameter-waits name) (own-name name 0))
     (top-name name (& how 1) (& how FOR-GOOD) (>> (& how 2) 1))))
 (def (element-over mark how) (case (& how 7) (BINDS-VAR BINDS-ANY) (s F-FREE mark) 0))
 ;; What a pattern names, without what it does.
@@ -164,17 +164,28 @@
 (def (pattern-seen mark x) (do (s F-FREE (max mark (+ x 1))) (seen X-VALUE x 0)))
 (def (copied-in x) (emit-op O-MOVE x 0 -1))
 
-;; PARAMETERS. What stands at W: the place of the first, and at 16 whether the last one takes the rest.
+;; PARAMETERS. What stands at W: the place of the first, at 16 whether the last one takes the rest, and at 20 1 + how many stand in front of the first that
+;; may be missing. All their names are there before the first of them has a value, and the names of the body only behind them.
 (def (names-undone from w) (do (go-back-to w) (record-over w) (pop-locals (+ from 1))))
 (closed (parameters-passed from)
   (let (w (place-pushed))
     (store8 w 16 0)
-    (rec go ()
-      (if (not (or (comes? ')') (comes? '<eof>')))
-        (do (if (comes? '...') (store8 w 16 1)) (new-parameter (name-of " ") from 0) (element-passed) (if (comes? ',') (next)) (go))))
+    (rec go (n 1)
+      (if (or (comes? ')') (comes? '<eof>')) (if (not (load4 w 20)) (store4 w 20 n))
+        (let (rest (comes? '...'))
+          (if rest (do (store4 w 16 1) (next)))
+          (new-parameter (name-of " ") from 0)
+          (case (g TOK) ('{' '[') (bracket-passed) (next))
+          (if (and (or rest (comes? '=')) (not (load4 w 20))) (store4 w 20 n))
+          (element-passed) (if (comes? ',') (next)) (go (+ n 1)))))
     w))
+(closed (parameter-waits (name val))
+  (if (and (>= (find name) (g F-LOCALS)) (!= name (name-of "arguments"))) (syntax "duplicate parameter"))
+  (let (r (reg) i (new-local name r)) (do (store1 (local i) 14 JS-WAITING) (remark i ASSIGNED) (constant r (lua-nothing)) (born i) (s F-FRESH (g F-FREE)))))
+(def (parameter-given i x) (let (r (load2 (local i) 12)) (do (store1 (local i) 14 0) (if (cell? i) (emit O-STORE8 x r 8) (emit O-MOVE r x 0)))))
+(def (body-names at) (if (!= at NO-BODY) (do (store8 PARAMETERS-END 0 (g LOCAL-TOP)) (store8 FUNCTIONS 0 (js-names at FOR-ARROW)) (store8 PARAMETERS-END 0 0))))
 (def REST-LAST 1) (def FOR-ARROW 2)
-(def (rest-with w) (if w (load8 (pointer w) 16) 0))
+(def (rest-with w) (if w (+ (load4 (pointer w) 16) NAMED-LATER (<< (load4 (pointer w) 20) 8)) 0))
 (def (arrow-with w) (| (rest-with w) FOR-ARROW))
 (def (js-directives-kept) (load8 JS-STRICT 0))
 
@@ -211,6 +222,7 @@
 (closed (let-place (name val))
   (let (i (find name) b (g FRAME-TOP))
     (if (and (>= i (load8 b 8)) (= (load1 (local i) 15) BORN-EARLY)) (do (s BORN (+ (g BORN) 1)) (- -1 i))
+      (and (js-own-block) (>= i (g F-LOCALS)) (< i (load8 b 8)) (!= name (name-of "arguments"))) (syntax "duplicate binding")
       (new-local name 0))))
 ;; Local I has its value now: who named it so far did so before its time.
 (closed (early-asked i (name val) fixed)

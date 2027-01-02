@@ -1,0 +1,10 @@
+mode     program      start ms            x      run ms                x      peak KiB             x 
+towers-no-jit ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/towers.lua start-ns=190587 limit=489881.25 remove=0 run-ns=188755490 limit=281400548 remove=0 rss-bytes=839680 limit=860160 remove=0
+towers-no-jit ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit -joff target/awfy/towers.lua start-ns=190587 limit=551654.25 remove=0 run-ns=188755490 limit=177088170 remove=11667320 rss-bytes=839680 limit=1164288 remove=0
+towers-no-jit body-run-ns=188564903 limit=177088170 remove=11476733
+towers-no-jit init-run-ns=190587 limit=177088170 remove=0
+no-jit   towers          0.19 /    0.65  0.29 +      188.8 /   354.2  1.88 -        820 /    1120  0.73 +
+no-jit   start 0.29x, 1 of 1; speed 1.88x, 0 of 1; memory 0.73x, 1 of 1
+2 of 3 met
+
+# task-exit=0 workload=towers mode=no-jit image=control-1 hash=c45435d70a33308247aed17235a430e10bde5df6c7dc5f26525c6759cc377fbf

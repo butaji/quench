@@ -1,0 +1,9 @@
+mode     program      start ms            x      run ms                x      peak KiB             x 
+queens-aot ref1 /tmp/quench-runtimes/awfy-cpp-validation-final/queens start-ns=78389 limit=641370 remove=0 run-ns=13722651 limit=2562613.5 remove=11160037.5 rss-bytes=393216 limit=1179648 remove=0
+queens-aot body-run-ns=13644262 limit=2562613.5 remove=11081648.5
+queens-aot init-run-ns=78389 limit=2562613.5 remove=0
+aot      queens          0.08 /    0.86  0.09 +       13.7 /     5.1  0.37 -        384 /    1536  0.25 +
+aot      start 0.09x, 1 of 1; speed 0.37x, 0 of 1; memory 0.25x, 1 of 1
+2 of 3 met
+
+# task-exit=0 workload=queens mode=aot

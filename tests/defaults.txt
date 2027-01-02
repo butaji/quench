@@ -1,0 +1,23 @@
+1 2 3 0 1
+6 7 13 1 1
+2 10 12 2 2
+null 0 0 2 2
+false 1 1 2 2
+ 2 2 2 2
+7
+4
+8
+7 3,3,3
+14 1 2
+ReferenceError
+ReferenceError
+ReferenceError
+ReferenceError 3
+42 3
+1 11 0 3
+true
+1
+TypeError
+TypeError
+true false
+TypeError 0

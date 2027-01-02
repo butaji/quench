@@ -92,8 +92,8 @@
 ;; An arrow function has neither `this` nor `arguments`, so those of the function around it are meant.
 (rule (js:arrow-function method line)
   (= from (parameters-begin 0)) (= w (or ((sees "<name>") (new-parameter (js:binding) from 1) 0) ((js:parameters from 1)))) "=>" (= outer (js-directives-kept))
-  (= n (or ((sees "{") (= at (body-seen)) "{" (js-directives) (js-strict-parameters from outer) (= n (parameters-over from (arrow-with w) at)) (js:parameters-read w) (js:whole-body) (closes "}" line) n)
-           ((= n (parameters-over from (arrow-with w) NO-BODY)) (js:parameters-read w) (js:expression 0 0) (returns (free) (one-value)) n)))
+  (= n (or ((sees "{") (= at (body-seen)) "{" (js-directives w) (js-strict-parameters from outer) (= n (parameters-over from (arrow-with w) at)) (js:parameters-read w at) (js:whole-body) (closes "}" line) n)
+           ((= n (parameters-over from (arrow-with w) NO-BODY)) (js:parameters-read w NO-BODY) (js:expression 0 0) (returns (free) (one-value)) n)))
   (js-strict-over outer) n)
 (rule (js:suffixed)
   (= line (line-now)) (= first (token-now))
@@ -209,13 +209,15 @@
 
 ;; FUNCTIONS
 (rule (js:function method line)
-  (= from (parameters-begin 1)) (= w (js:parameters from 0)) (= at (body-seen)) "{" (= outer (js-directives)) (js-strict-parameters from outer)
-  (= n (parameters-over from (rest-with w) at)) (js-receiver at) (maker-begins method) (js:parameters-read w) (js:whole-body) (js-strict-over outer) (closes "}" line) n)
+  (= from (parameters-begin 1)) (= w (js:parameters from 0)) (= at (body-seen)) "{" (= outer (js-directives w)) (js-strict-parameters from outer)
+  (= n (parameters-over from (rest-with w) at)) (js-receiver at) (maker-begins method) (js:parameters-read w at) (js:whole-body) (js-strict-over outer) (closes "}" line) n)
 ;; Parameters that are more than names get their names when the function begins: here they are passed. Gives where they stand, or 0.
 (rule (js:parameters from arrow)
   "(" (= w (place-pushed)) (js:names-taken from arrow) (or (")" (record-over w) 0) ((names-undone from w) (= w (parameters-passed from)) ")" w)))
-(rule (js:parameters-read w) (maybe (if w) (= e (place-pushed)) (go-back-to w) (js:parameter-read 2) (go-back-to e) (record-over w)))
-(rule (js:parameter-read r) (or ((sees ")")) ((maybe "...") (js:element r BINDS-LET) (maybe ",") (js:parameter-read (and-one r)))))
+(rule (js:parameters-read w at)
+  (maybe (if w) (= e (place-pushed)) (go-back-to w) (js:parameter-read 2 BINDS-WAITING) (go-back-to w) (js:parameter-read 2 BINDS-PARAMETER)
+    (go-back-to e) (record-over w) (body-names at)))
+(rule (js:parameter-read r how) (or ((sees ")")) ((maybe "...") (js:element r how) (maybe ",") (js:parameter-read (and-one r) how))))
 (rule (js:names-taken from arrow) (maybe (sees "<name>") (new-parameter (js:binding) from arrow) (maybe "," (js:names-taken from arrow))))
 ;; A block that may be left by an error is a function of its own.
 (rule (js:part method line)
@@ -252,7 +254,7 @@
 (rule (js:whole-body) (block-begins) (functions-made) (js:statements) (block-over))
 (rule (js:statements)
   (or ((sees "<eof>" "}")) ((js:statement) (registers-back) (js:statements))))
-(rule (js:program) (js-directives) (js-top-vars) (js:statements) "<eof>" (eval-over))
+(rule (js:program) (js-directives 0) (js-top-vars) (js:statements) "<eof>" (eval-over))
 (rule (js:statement)
   (= line (line-now))
   (or (";")

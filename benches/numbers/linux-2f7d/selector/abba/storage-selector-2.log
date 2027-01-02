@@ -1,0 +1,9 @@
+mode     program      start ms            x      run ms                x      peak KiB             x 
+storage-default ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/storage.lua start-ns=723420 limit=643059.75 remove=80360.25 run-ns=22521456 limit=503953026.5 remove=0 rss-bytes=2617344 limit=2239488 remove=377856
+storage-default ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit target/awfy/storage.lua start-ns=723420 limit=722904.75 remove=515.25 run-ns=22521456 limit=190820128 remove=0 rss-bytes=2617344 limit=3228672 remove=0
+storage-default init-rss-bytes=729088 limit=2239488 remove=0
+default  storage         0.72 /    0.86  0.84 -       22.5 /   381.6 16.95 +       2556 /    2916  0.88 -
+default  start 0.84x, 0 of 1; speed 16.95x, 1 of 1; memory 0.88x, 0 of 1
+1 of 3 met
+
+# task-exit=0 workload=storage mode=default image=selector-2 hash=ff90aa7eb30ee76eb1e151bf04ce68c024d8a4e8fc39f36366b12ec69b3854a1
