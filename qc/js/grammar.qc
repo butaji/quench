@@ -236,7 +236,7 @@
   (go-back-to w) (bracket-passed) (record-over w) (class-over c))
 (rule (js:members c which)
   (or ("}") (";" (js:members c which))
-      ((= s (member-seen)) (or ((if (wanted? s which)) (js:class-member c s)) ((member-passed s))) (js:members c which))))
+      ((= s (member-seen)) (or ((if (wanted? s which)) (js:class-member c s)) ((member-passed s 0))) (js:members c which))))
 (rule (js:class-member c s)
   (static-passed s)
   (or ((if (is-block? s)) "{" (js:block) "}")
