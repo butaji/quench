@@ -11,22 +11,10 @@
     9 (lib-atan f x (val 0)) 10 (lib-atan f x (js-made-number y)) 11 (lib-exp f x) 12 (lib-log f x (val 0)) (lib-random f (val 0) (val 0) (val 0))))
 (family JS-MATH js-math 14)
 ;; the number that goes before all others; not a number before every one
-(def (js-pair-num (a val) (b val) (x num) (y num) up) val
-  (if (or (not (f= x x)) (not (f= y y))) (num-val (num F-NAN))
-    (and (f= x 0.0) (f= y 0.0)) (if (= (< (int x) 0) up) b a)
-    (if (if up (f< x y) (f< y x)) b a)))
-(rare (js-first-many (l val) up) val
+(closed (js-first-of (l val) up) val
   (rec go (i 1 m (num-val (if up (fneg (num F-INF)) (num F-INF))))
     (if (>= i (list-count l)) m
       (let (v (js-number (list-at l i))) (go (+ i 1) (if (if up (lua-lt m v) (lua-lt v m)) v (and (float? v) (not (f= (num-of v) (num-of v)))) v m))))))
-(closed (js-first-of (l val) up) val
-  (if (= (list-count l) 3)
-    (let (a (list-at l 1) b (list-at l 2))
-      (if (and (float? a) (float? b)) (js-pair-num a b (num-of a) (num-of b) up)
-        (and (int? a) (int? b)) (if (if up (< (int48 a) (int48 b)) (< (int48 b) (int48 a))) b a)
-        (and (or (int? a) (float? a)) (or (int? b) (float? b))) (js-pair-num a b (to-num a) (to-num b) up)
-        (js-first-many l up)))
-    (js-first-many l up)))
 (closed (js-max (f val) (l val)) val (js-first-of l 1))
 (closed (js-min (f val) (l val)) val (js-first-of l 0))
 (closed (js-log (f val) (l val)) val (print-to 1 (lua-rest l 1)))
@@ -256,7 +244,17 @@
             n (max 0 (js-integer old))
             next (int-word (+ n 1)))
         (do (raw-set a (int-word n) v) (length-becomes a k l0 p old next))))))
-(closed (js-push-on (f val) (a val) (v val)) val (if (js-proxied? a) (let (b (proxy-begun (list-1 a))) (proxy-done a b (js-push-on f (lua-first b) v))) (push-at (need-table 1 "push" a) v 0)))
+;; THE USUAL ARRAY: of no class of its own, its length the first name of a layout that nobody watches, as large as its list, which belongs to it alone and
+;; has nothing beside it. Then the end of the list is the end of the array: one look at each of these, no name is looked for. N is the count of its list.
+(def (usual-array? (a val) (l val) (list val) n)
+  (and (not (compact? a)) (= (loadv a 24) (loadv ROOTS R-ARRAY-PROTO)) (= (at (keys-of l) 0) (js-length)) (= (nth-slot a 0) (int-word n))
+       (u< (load4 list 12) OF-ARRAY) (= (| (load8 l 80) (load8 l 88)) 0)))
+(def (length-now (a val) n) val (let (v (int-word n)) (do (nth-slot-set a 0 v) v)))
+(closed (js-push-on (f val) (a val) (v val)) val
+  (if (and (table? a) (!= v 0) (let (list (list-of a) n (load4 list 8)) (and (roomy? list (+ n 1)) (usual-array? a (layout-of a) list n))))
+    (let (list (list-of a) n (load4 list 8)) (do (list-end-in list n v) (length-now a (+ n 1))))
+    (js-push-other f a v)))
+(rare (js-push-other (f val) (a val) (v val)) val (if (js-proxied? a) (let (b (proxy-begun (list-1 a))) (proxy-done a b (js-push-other f (lua-first b) v))) (push-at (need-table 1 "push" a) v 0)))
 (closed (js-push-any (a val) (v val)) val (push-at (need-table 1 "push" a) v 0))
 (closed (js-push (f val) (l val)) val
   (if (js-proxied? (lua-first l)) (let (b (proxy-begun l)) (proxy-done (lua-first l) b (js-push f b))) (= (list-count l) 2) (js-push-any (list-at l 0) (list-at l 1))
@@ -272,7 +270,11 @@
     (if (= n 0) (val 0)
       (let (last (int-word (- n 1)) list (list-of a) many (load4 list 8) x (if (u< (- n 1) many) (at list n) (val 0)) v (if x x (lua-index a last)))
         (if (and x (= n many) (not (and (facts-say F-SHARED (val 0) a) (shared? list)))) (list-drops list n) (raw-set a last (val 0))) (if known (put-slot a known last) (length-becomes a k was p old last)) v))))
-(closed (js-pop (f val) (self val)) val (if (js-proxied? self) (let (b (proxy-begun (list-1 self))) (proxy-done self b (js-pop f (lua-first b)))) (pop-at (need-table 1 "pop" self) 0)))
+(closed (js-pop (f val) (self val)) val
+  (if (and (table? self) (let (list (list-of self) n (load4 list 8)) (and (> n 0) (usual-array? self (layout-of self) list n))))
+    (let (list (list-of self) n (load4 list 8) v (at list n)) (do (list-drops list n) (length-now self (- n 1)) v))
+    (js-pop-other f self)))
+(rare (js-pop-other (f val) (self val)) val (if (js-proxied? self) (let (b (proxy-begun (list-1 self))) (proxy-done self b (js-pop f (lua-first b)))) (pop-at (need-table 1 "pop" self) 0)))
 (apart (js-shift (f val) (self val)) val
   (if (js-proxied? self) (let (b (proxy-begun (list-1 self))) (proxy-done self b (js-shift f (lua-first b)))) (let (a (need-table 1 "shift" self) n (js-size a) first (js-at a 0))
     (if (= n 0) (val 0)
