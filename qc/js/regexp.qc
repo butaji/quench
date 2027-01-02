@@ -669,7 +669,7 @@
               (load4 at (<< end 2))))))))
 ;; RegExp.lastMatch and the like: the last match is found once more. N is a group, or -1 what stands before it, -2 behind it, -3 the text, -4 its last group.
 (closed (js-last (f val) (self val) (n val)) val
-  (let (str (do (only-at-run) (flat (loadv ROOTS R-LAST-TEXT))) n (int-of n))
+  (let (str (do (only-at-run) (loadv ROOTS R-LAST-TEXT)) n (int-of n))
     (if (= str 0) (empty-str) (= n -3) str
       (let (end (re-search (loadv ROOTS R-LAST-PROG) str (int-of (loadv ROOTS R-LAST-AT))) groups (load8 RE-STATE RE-O-NG) sl (units str) n (if (= n -4) (if groups groups 99) n))
         (if (= n -1) (re-sub str 0 (re-cs 0) sl) (= n -2) (re-sub str end (- sl end) sl) (> n groups) (empty-str)

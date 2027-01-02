@@ -696,7 +696,8 @@
 ;; LOOK AHEADS. A body is read once before it is translated, at the latest when its names are needed. It is found by the place behind its `{`, which its first note
 ;; has: behind that stand where its `}` ends 4, the line there 4, and the next body that shares its head 4. Each text clears all heads.
 (room OWN-TEXT 8)   ; whether the library reads a text of its own (js/own.qc)
-(room FUNCTION-ENDS 4096) (room SOURCE-AT 8)
+(def MOST-BODIES (<< 1 16))      ; the heads, of which a text has as many as its length asks for
+(room BODIES (* 4 MOST-BODIES)) (room BODIES-MASK 8) (room SOURCE-AT 8)
 ;; A note: the place behind the token that it is for 4, what it is 4, the next note of the body 4, the line 4.
 (def NOTES-SIZE (<< 1 26))
 (room NOTES NOTES-SIZE) (room NOTES-END 8)
@@ -718,7 +719,9 @@
         (go-back-to start)))
     outer))
 (def (js-read-again) (do (store8 PASSES 0 0) (store8 JS-STRICT 0 (eval-strict?))))
-(def (js-read-from p) (store8 JS-MODULE-READ 0 0) (store8 NOTES-END 0 0) (store8 NODE-CJS-TOP-REQUIRE 0 0) (store8 SOURCE-AT 0 p) (tokens-from p) (store8 AHEAD-AT 0 0) (store8 LEAPS 0 0) (clear-wide FUNCTION-ENDS 4096) (clear-wide EARLY 1024) (clear-wide MISSED (* 4 NAMES-MISSED)) (clear-wide TOP-USED 512) (clear-wide MARKS 4096))
+(def (js-read-from p n)
+  (let (size (rec go (size 64) (if (and (< size MOST-BODIES) (< (<< size 6) n)) (go (<< size 1)) size))) (do (store8 BODIES-MASK 0 (- size 1)) (clear-wide BODIES (<< size 2))))
+  (store8 JS-MODULE-READ 0 0) (store8 NOTES-END 0 0) (store8 NODE-CJS-TOP-REQUIRE 0 0) (store8 SOURCE-AT 0 p) (tokens-from p) (store8 AHEAD-AT 0 0) (store8 LEAPS 0 0) (clear-wide EARLY 1024) (clear-wide MISSED (* 4 NAMES-MISSED)) (clear-wide TOP-USED 512) (clear-wide MARKS 4096))
 (def NAMES-VAR 1) (def NAMES-INNER 3) (def NAMES-FUNCTION 4) (def NAMES-LEXICAL 5) (def NAMES-CONST 6)
 (def IN-HEAD 8)   ; beside it: in the head of a loop, where `in` ends the names
 (def (js-top-require-declared? head)
@@ -742,7 +745,7 @@
     (store4 (+ NOTES last) 8 n) n))
 (def (js-to-note p) (do (s POS (+ (load8 SOURCE-AT 0) (load4 p 0))) (s LINE (load4 p 12))))
 (def (js-here) (- (g START) (load8 SOURCE-AT 0)))
-(def (js-bodies at) (+ FUNCTION-ENDS (<< (& at 1023) 2)))
+(def (js-bodies at) (+ BODIES (<< (& (* at 40503) (load8 BODIES-MASK 0)) 2)))
 (def (js-body-of at) (rec go (n (load4 (js-bodies at) 0)) (if (or (= n 0) (= (load4 (+ NOTES n) 0) (+ at 1))) n (go (load4 (+ NOTES n) 24)))))
 ;; How deep in brackets the look ahead stands, a bit for each '(' around it: does a word like `if` stand in front of it, that of the last one that was shut,
 ;; and a bit for each '{': does it stand in a template?

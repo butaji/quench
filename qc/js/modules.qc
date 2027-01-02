@@ -70,7 +70,7 @@
   (let (s (bytes-written s 1) n (str-len s) p (map-room (+ n 8)) l (js-empty))
     (copy p (+ (int s) BYTES) n)
     (if (ts-active?) (ts-check-and-strip p n))
-    (js-read-from p) (store8 JS-MODULE-READ 0 1) (s POS p) (s END (+ p n)) (s LINE 1) (js-read-again) (store8 PASSES 0 1)
+    (js-read-from p n) (store8 JS-MODULE-READ 0 1) (s POS p) (s END (+ p n)) (s LINE 1) (js-read-again) (store8 PASSES 0 1)
     (next)
     (rec go (prev ';')
       (let (k (g TOK) top (and (= (load8 AHEAD-AT 0) 0) (!= prev '.')))
