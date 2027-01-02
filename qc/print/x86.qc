@@ -447,7 +447,7 @@
     32 0x11eeff 33 0x213dff 34 0x11deff 35 0x213eff 36 0x213fff 37 0x11ecff 38 0x11edff 39 0x11dcff 40 0x11ddff 41 0x11e8ff 42 0x11e9ff 43 0x11d8ff 44 0x11d9ff 45 0x11e0ff 46 0x11e3ff 47
     0x11f5ff 48 0x11f1ff 49 0x11f2ff 50 0x11d1ff 51 0x11d2ff 52 0x11e1ff 53 0x11e2ff 54 0x1160ff 55 0x1161ff 56 0x2120fe 57 0x2123fe 58 0x2130fe 59 0x2133fe 60 0x105bfe 0x1051fe))
 (def (print-packed how d a b i)
-  (let (to (goal d FLOATS) p (find-place a FLOATS to 0 0) one (= (& how 255) 0xfe) q (if (or one (= a b)) p (find-place b (+ FLOATS 1) -1 (bit to) (bit p))))
+  (let (to (goal d FLOATS) p (find-place a FLOATS to 0 0) one (= (& how 255) 0xfe) q (if (or one (= a b)) p (find-place b (+ FLOATS 1) -1 (bit to) (bit-of a))))
     (vex (>> how 20) (& (>> how 16) 15) 0 to (if one 0 p) q) (b (>> how 8)) (pair to q) (if (< (& how 255) 0xfe) (b how)) (put-text)
     (if (!= p q) (ready b q (+ FLOATS 1))) (ready a p FLOATS)))
 (def (print-two op d a b i)
@@ -730,7 +730,7 @@
 ;; ONE: b is one float for both; where it doesn't lie in both halves already, B-LANE says which half of its register it stands in.
 (closed (slp-emit-two op owner a b one b-lane i)
   (let (b-mode (and one (!= (slp-role b) 3)) to (goal owner FLOATS) p (find-place a FLOATS to 0 0)
-        q (if (= b a) p (find-place b (+ FLOATS 1) (+ FLOATS 1) 0 (bit p))))
+        q (if (= b a) p (find-place b (+ FLOATS 1) (+ FLOATS 1) 0 (bit-of a))))
     (float-pair (case op 40 0x58 41 0x5c 42 0x59 0x5e) to p (if b-mode (+ FLOATS 1) q))
     (if b-mode (float-pair (if b-lane 0x15 0x14) (+ FLOATS 1) q q))
     (if (!= b a) (ready b q (+ FLOATS 1)))
