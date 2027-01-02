@@ -46,6 +46,19 @@
     (if (or (= b 0) (not (bits-agree? k (load8 b V-KIND)))) (val FALSE)
       (let (shift (kind-shift k) i (<< (js-integer i) shift) j (<< (js-integer j) shift) n (min (<< (js-integer n) shift) (min (- (load8 a V-SPAN) i) (- (load8 b V-SPAN) j))))
         (if (> n 0) (bytes-moved (view-place a i 0) (view-place b j 0) n)) (val TRUE)))))
+;; The bytes that text X says in base64, into TO: how many, or -1 if it has other letters.
+(def (six-bits c) (case (ascii-letter-case c) 0 (case c '+' 62 '/' 63 (if (u< (- c '0') 10) (+ c 4) -1)) 1 (- c 'A') (- c 71)))
+(def (ascii-letter-case c) (if (u< (- c 'A') 26) 1 (u< (- c 'a') 26) 2 0))
+(closed (js-from-64 (f val) (self val) (x val) (to val)) val
+  (let (n (str-len x) l (view-of to) p (int (view-place l 0 0)) most (load8 l V-SPAN))
+    (rec go (i 0 bits 0 have 0 at 0)
+      (let (c (if (< i n) (str-byte x i) '='))
+        (if (or (= i n) (and (= c '=') (>= i (- n 2)))) (int-word at)
+          (case c (' ' 9 10 12 13) 1 0) (go (+ i 1) bits have at)
+          (let (v (six-bits c) bits (| (<< (& bits 63) 6) v) have (+ have 6))
+            (if (< v 0) (int-word -1) (< have 8) (go (+ i 1) bits have at)
+              (>= at most) (int-word -1)
+              (do (store1 (+ p at) 0 (>> bits (- have 8))) (go (+ i 1) bits (- have 8) (+ at 1))))))))))
 ;; A DataView: an element of any kind at any byte, the largest part first if nobody asks for the smallest.
 (def (bytes-turned p size) (let (w (fresh 8)) (do (rec go (i 0) (if (< i size) (do (store1 (+ w i) 0 (load1 (+ p (- size i 1)) 0)) (go (+ i 1))))) w)))
 (closed (js-looked (f val) (self val) (x val) (at val) (kind val) (little val)) val

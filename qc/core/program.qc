@@ -6,7 +6,7 @@
 (def (made) (load8 (fn 0) 0))
 ;; Where the functions of the program begin that a tool works on: those before are its own, and records of its own that no run needs have other data in their place.
 (given FIRST-LUA 8)
-(def (indexed-function? n) (u< n (/ TABLE FN)))
+(def (indexed-function? n) (u< n NONE))   ; a row holds the number in 16 bits
 (def (function)
   (let (n (made))
     (if (not (indexed-function? n)) (wrong "too many functions\n"))

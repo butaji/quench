@@ -309,7 +309,7 @@
     (thrown (js-error-object (loadv ROOTS R-REFERENCE-PROTO) (str-join key (str-text " is not defined"))))))
 ;; While the program runs, a name that is nowhere may still be one of the library's, whose text nobody has read yet (js/own.qc).
 (closed (js-resolve-later (f val) (g val) (key val)) val
-  (do (if (or (field-get g key) (field-get (loadv ROOTS R-BINDINGS) key)) 0 (js-library-later key)) (js-resolve f g key)))
+  (if (field-slot g key) (val 0) (do (if (field-get (loadv ROOTS R-BINDINGS) key) 0 (js-library-later key)) (js-resolve f g key))))   ; one that was given `undefined` is there; a finished program can't tell it from one that is only asked for
 ;; Binding attributes survive even when the value is undefined. Dynamic
 ;; assignments can create deletable globals, script declarations cannot.
 (closed (js-create-global (f val) (g val) (key val)) val
