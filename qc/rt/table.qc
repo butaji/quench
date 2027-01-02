@@ -441,11 +441,13 @@
 (def (beside-own (t val) i) val
   (let (list (list-of t))
     (if (not (beyond? list)) (if (and JS (typed? list)) (typed-get list i) (val 0))
-      (let (v (if (u< i (room-in-list list)) (at list (+ i 1)) (val 0)))
-        (if (or v (and (not JS) (u< i (room-in-list list)))) v
-          (let (l (layout-of t))
-            (if (not (own? l)) v
-              (let (k (int-word (+ i LIST-BASE)) p (place-for l k (scrambled (int k)) 0)) (if (< p 0) (val 0) (nth-slot t p))))))))))
+      (let (room (room-in-list list))
+        (if (and (not JS) (u< i room)) (at list (+ i 1))
+          (let (v (if (u< i room) (at list (+ i 1)) (val 0)))
+            (if v v
+              (let (l (layout-of t))
+                (if (not (own? l)) v
+                  (let (k (int-word (+ i LIST-BASE)) p (place-for l k (scrambled (int k)) 0)) (if (< p 0) (val 0) (nth-slot t p))))))))))))
 (rare (beside (t val) i) val (if (walked-afar? t) (beside-afar t i) (beside-own t i)))
 ;; Lua has no such tables: there it is no call.
 (def (with-list (t val)) val (if JS (with-list-afar t) t))
