@@ -1748,8 +1748,8 @@
         JS (case f js-protect (+ KEEPS ACTS) (js-call js-apply) (+ HANDS 8 ACTS) js-object (+ HANDS 8) (js-new-regexp js-pattern js-re-exec js-re-test js-str-match js-str-replace js-str-replace-void js-str-search) (+ KEEPS HANDS 8 ACTS) (js-new-array js-push js-pop js-shift js-sort) (+ HANDS 4 ACTS)
              ;; What these get is read from lists that the run follows, and so is what was in them.
              js-split (+ KEEPS 4 ACTS) (js-slice js-concat js-splice js-like js-made-in) (if (kins?) (+ HANDS 8 ACTS) (+ KEEPS 4 ACTS)) (js-unshift js-reverse js-view) (+ KEEPS 4 ACTS) (js-delete js-items-of js-next-item js-nth-item js-rest-items js-items-shut js-join-items js-add-item js-array-of js-list-of js-pieces-over js-copy-fields js-fields-of js-drop-field
-                 js-proto-given js-statics js-has-instance js-above js-maker-of js-new-target js-accessor js-getter-of js-setter-of js-answers-for js-block-told js-gets-own js-no-null js-above-of js-below js-keeps js-finds js-map-init js-map-get js-map-has js-map-set js-map-get-self js-map-has-self js-map-set-self js-map-iter-set js-map-size js-map-del js-map-keys js-map-vals js-process-env js-fs-read-sync js-http-listen js-http-set-header js-http-end js-http-on js-view-of js-moved js-escape js-last js-put-in js-json js-json-known js-json-text js-json-text-fast js-fulfils js-rejects js-after-one js-after-none js-gives js-throws js-one-of-all
-                 js-proxy-made js-read-for js-written-for js-is-array js-wasm-begins js-wasm-module js-wasm-says js-wasm-links js-wasm-sections js-wasm-exception js-wasm-buffer js-wasm-table js-wasm-global js-wasm-function js-into-wasm) (+ HANDS 8 ACTS) (js-resolve js-error js-unready js-create-global) ACTS (js-keys js-plain-table js-date) 8 js-show-object (if (tag-answered?) ACTS LOOKS) (js-join js-show-array) (+ SHOWS GIVES-TEXT) js-piece (+ SHOWS ASKS-PLAIN) js-find SHOWS (js-has-own js-within js-gap js-full js-holed js-itself js-show-plain js-show-function) LOOKS ASKS-PLAIN) LOOKS)))
+                 js-proto-given js-statics js-has-instance js-above js-maker-of js-new-target js-accessor js-getter-of js-setter-of js-answers-for js-block-told js-gets-own js-no-null js-above-of js-below js-keeps js-finds js-map-keys js-map-vals js-process-env js-fs-read-sync js-http-listen js-http-set-header js-http-end js-http-on js-view-of js-moved js-escape js-last js-put-in js-json js-json-known js-json-text js-json-text-fast js-fulfils js-rejects js-after-one js-after-none js-gives js-throws js-one-of-all
+                 js-proxy-made js-read-for js-written-for js-is-array js-wasm-begins js-wasm-module js-wasm-says js-wasm-links js-wasm-sections js-wasm-exception js-wasm-buffer js-wasm-table js-wasm-global js-wasm-function js-into-wasm) (+ HANDS 8 ACTS) (js-resolve js-error js-unready js-create-global js-map-init js-map-set js-map-set-self js-map-del js-map-iter-set) ACTS (js-keys js-plain-table js-date) 8 js-show-object (if (tag-answered?) ACTS LOOKS) (js-join js-show-array) (+ SHOWS GIVES-TEXT) js-piece (+ SHOWS ASKS-PLAIN) js-find SHOWS (js-has-own js-within js-gap js-full js-holed js-itself js-show-plain js-show-function js-map-get js-map-get-self js-map-has js-map-has-self js-map-size) LOOKS ASKS-PLAIN) LOOKS)))
 ;; What only the run can follow, and all that is in it.
 ;; Its text says what its tag or its class says.
 (def (tag-asked m) (do (lookup-seen m (int (js-tag-key))) (lookup-seen m (int (js-kind-key))) (lookup-seen m (int (js-value-key)))))
@@ -1873,6 +1873,40 @@
 (def (lib-sent q t i n k how)
   (if (and (> how 0) (or (= k 1) (= how 1)) (< k n)) (join-value! q (argument t i (+ k 1)))
     (do (join! q 0 0 NIL) (if (and (= how 2) (> k 1) (> n 2)) (join-under! q (seen-what (argument t i 3)) ELEMENT)))))
+(def MAP-KEY -48) (def MAP-VAL -49)
+(def (js-map-op? f) (case f (js-map-init js-map-get js-map-get-self js-map-has js-map-has-self js-map-set js-map-set-self js-map-size js-map-del) 1 0))
+(def (js-map-self-op? f) (case f (js-map-get-self js-map-has-self js-map-set-self) 1 0))
+(closed (js-map-used p t i n f)
+  (let (mi (if (js-map-self-op? f) 1 2))
+    (if (< n mi) (join-any! p)
+      (let (m (seen-what (argument t i mi)))
+        (case f
+          (js-map-set js-map-set-self)
+            (do (if (>= n (+ mi 1)) (put-under m MAP-KEY join-value! (argument t i (+ mi 1))))
+                (if (>= n (+ mi 2)) (put-under m MAP-VAL join-value! (argument t i (+ mi 2))))
+                (join-value! p (argument t i mi)))
+          (js-map-get js-map-get-self)
+            (do (join! p 0 0 NIL) (join-under! p m MAP-VAL))
+          (js-map-has js-map-has-self js-map-del)
+            (join! p TRUE FALSE PLAIN-VALUE)
+          js-map-size
+            (join! p AT-HAND -1 PLAIN-VALUE)
+          (join-value! p (argument t i mi)))))))
+(closed (js-sort-used p t i n)
+  (let (s (seen-what (argument t i 1)) cbs (seen-what (argument t i 2)))
+    (each-of s has-length 0)
+    (each-of s not-distinct 0)
+    (at-large s)
+    (join-value! p (argument t i 1))
+    (rec go (k 0)
+      (if (< k (many-in cbs))
+        (let (f (origin (>> (being-at cbs k) 8)))
+          (do (join! (gets f 0) 0 0 NIL)
+              (join! (fact-place (+ GETS f) SENT) 0 0 NIL)
+              (if (> (inputs f) 1) (join-under! (gets f 1) s ELEMENT))
+              (if (> (inputs f) 2) (join-under! (gets f 2) s ELEMENT))
+              (go (+ k 1))))))))
+(def (js-only-str? s) (and (= s K-STR) (one-of s)))
 (def SENT -19)   ; of a function: the library calls it, so no row of the program says what is set before
 (closed (lib-sends p x t i n how all)
   (if (and (= how 2) (> n 2)) (let (args (seen-what (argument t i 3))) (each-of args length-asked 0) (at-large args)))   ; how many there are, which any object may say
@@ -1921,6 +1955,10 @@
     (and (= f lib-assert) (or (< n 0) (and n (not all))))
       (if (or (> n 0) all) (join-value! p (argument t i 1)) (join-items! p (seen-what (argument t i 1)) 0))
     (and JS (> n 0) (case f (js-push js-pop js-cut) 1 js-new-array (table-being (seen-what (argument t i 1))) 0)) (js-list-used p t i n f)
+    (and JS (js-map-op? f)) (js-map-used p t i n f)
+    (and JS (= f js-sort) (> n 1) (blocks? (seen-what (argument t i 2)))) (js-sort-used p t i n)
+    (and JS (= f js-items-of) (> n 0) (js-only-str? (seen-what (argument t i 1)))) (join! p 1 LAST-OBJECT K-STR)
+    (and JS (= f js-next-item) (> n 0) (js-only-str? (seen-what (argument t i 1)))) (do (join! p 1 LAST-OBJECT K-STR) (join! p (- AT-HAND 3) (- AT-HAND 3) PLAIN-VALUE))
     (do (if (or (= f lib-create) (= f lib-wrap) (& (later-makes f) 13)) (need-block B-THREADS))
         (if (or (= f 0) (later-makes f)) (join-any! p) (<= (fn-lo (fn f)) (fn-hi (fn f))) (let (s (what-given (fn f)) lo (fn-lo (fn f)) hi (fn-hi (fn f))) (if all (join! p lo hi s) (join-pick! p s lo hi 0))))
         (any-name? f)
