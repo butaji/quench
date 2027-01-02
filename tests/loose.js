@@ -52,3 +52,13 @@ console.log(full.say(), full.read()); full.put(bare); console.log(full.say(), fu
 // A number's truth: neither nought nor NaN.
 function truth(x) { var r = x * 1.5; return (r ? "t" : "f") + (!r ? "n" : "y") + (r ? r : 0); }
 console.log(truth(1), truth(0), truth(-0), truth(NaN), truth(1e-320), truth(-1), truth(1 / 0));
+// Nobody asks for the texts of these arrays by name, only their sum does.
+(function () {
+var out;function table(){out=[7,8]}for(var r=0;r<20;r++){table()}console.log([1,2,3]+"",{}+"",[["a"],[]]+"",String([,1]))
+})();
+(function () {
+var out;function table(){out=[];out.join()}for(var r=0;r<20;r++){table()}var q=[1];console.log(q+"",q.length,q[0],[{}]+"");
+})();
+(function () {
+function A(){this.x=1} A.prototype.toString=function(){return "A"+this.x};var out;function table(){out=[7,8]}for(var r=0;r<20;r++){table()}console.log([new A]+"",new A+"",{toString(){return [5,6]+""}}+"")
+})();

@@ -66,7 +66,11 @@
     10 (name-is? x "implements")
     0))
 (def (js-strict-binding? (x val)) (or (js-strict-word? x) (name-is? x "eval") (name-is? x "arguments")))
+;; `#x` is no text that a program can make: its field has a name of the library, which nobody else finds.
 (def (js-private-name? (x val)) (= (str-byte x 0) 35))
+(def (member-name (x val)) val (if (js-private-name? x) (named (str-join (str-text "@@") x)) x))
+(def (private-here?) (and (comes? '<name>') (js-private-name? (token)) (not (load8 OWN-TEXT 0))))
+(def (js-private-seen (x val)) (if (comes? 'in') (literal (member-name x)) (unexpected)))
 (def (js-forbidden? (x val) how binding)
   (or (js-private-name? x) (later-word x how) (and (load8 JS-STRICT 0) (if binding (js-strict-binding? x) (js-strict-word? x)))))
 (def (js-binding-name (x val) how)

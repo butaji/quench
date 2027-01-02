@@ -1,0 +1,38 @@
+8 a b n u z t f 0 undefined
+1 a
+1 b
+NaN n
+undefined u
+null z
+true t
+1.5 f
+0 0
+3 2 2 false true false 1 2 true
+0 undefined
+328355 0
+x,1
+1 2 true
+3 4 true
+1,2 false true undefined
+5 true true false
+2,3,a,NaN,4 2,2|3,3|a,a|NaN,NaN|4,4
+2 2 true
+3 3 true
+a a true
+NaN NaN true
+4 4 true
+helo
+5 false true true false
+true
+true true
+1 none 1 true 1
+the3,cat1,and2,dog1,bird1 the
+3
+201985050
+12497500 2500 false true
+6250000
+1 0 function
+1,3 2
+1,2,3,4 2,3 1 1,4 false
+1,2,3 3 3
+true false 1 5 #a 7

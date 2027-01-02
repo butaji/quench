@@ -23,7 +23,7 @@
 (room GIVEN-UP 8)         ; the program can ask for any name, since it goes through a table or loads texts, or it is too large for a proof
 (room NEEDED-BLOCKS 8)
 (def (need-block key) (store8 NEEDED-BLOCKS 0 (| (load8 NEEDED-BLOCKS 0) (- 0 key))))
-(def (loads-code? f) (or (and JS (case f (js-eval js-direct) 1 0)) (case f (lib-load lib-loadfile lib-dofile lib-require) 1 0)))
+(def (loads-code? f) (or (and JS (case f (js-eval js-direct js-new-function) 1 0)) (case f (lib-load lib-loadfile lib-dofile lib-require) 1 0)))
 (def (loader-or-searcher? f) (or (loads-code? f) (case f (lib-from-preload lib-from-file) 1 0)))
 (def (any-name? f)
   (if (or (loader-or-searcher? f) (= f lib-next) (= f lib-pairs)) (store8 GIVEN-UP 0 1)
@@ -1329,12 +1329,13 @@
                         (asks-behind R-TYPE-ERROR-PROTO) (asks-behind R-ERROR-PROTO)
                         (join! (fact-place OPEN THROWN) 0 LAST-OBJECT K-TABLE)
                         (join! (fact-place UNSEEN (int (name-of "message"))) 1 LAST-OBJECT K-STR))))
+              (do (one-away f 0) 0) 0
               (= n js-show-object) 0
               (= n js-show-regexp) 0
               (= n js-show-array)
                 (let (q (fact-place m ASKS-ITEMS))
                   (if (not (some? q))
-                    (do (join! q 0 0 NIL) (shown-by m) (length-asked m 0) (if (load8 PROVING 0) (each-member m text-member 0)))))
+                    (do (join! q 0 0 NIL) (shown-by m) (one-at-large m 0) (length-asked m 0) (if (load8 PROVING 0) (each-member m text-member 0)))))
               (= n js-show-error) (do (shown-by m) (lookup-seen m (int (name-of "name"))) (lookup-seen m (int (name-of "message"))))
               (do (one-away f 0) (one-away m 0))))
       (or (= f 0) (= f ANYTHING) (= (& f 255) K-FN) (= (& f 255) K-LISTED))
@@ -1600,7 +1601,7 @@
         JS (case f js-protect (+ KEEPS ACTS) (js-call js-apply) (+ HANDS 8 ACTS) js-object (+ HANDS 8) (js-new-regexp js-pattern js-re-exec js-re-test js-str-match js-str-replace js-str-replace-void js-str-search) (+ KEEPS HANDS 8 ACTS) (js-new-array js-push js-pop js-shift js-sort) (+ HANDS 4 ACTS)
              ;; What these get is read from lists that the run follows, and so is what was in them.
              (js-split js-slice js-concat js-splice js-unshift js-reverse) (+ KEEPS 4 ACTS) (js-delete js-items-of js-next-item js-nth-item js-rest-items js-items-shut js-join-items js-add-item js-array-of js-list-of js-pieces-over js-copy-fields js-fields-of js-drop-field
-                 js-proto-given js-statics js-above js-maker-of js-accessor js-fulfils js-rejects js-after-one js-after-none js-gives js-throws js-one-of-all) (+ HANDS 8 ACTS) (js-resolve js-error js-unready js-create-global) ACTS (js-join js-show-array) (+ SHOWS GIVES-TEXT) js-find SHOWS (js-has-own js-itself js-show-object js-show-plain) LOOKS ASKS-PLAIN) LOOKS)))
+                 js-proto-given js-statics js-above js-maker-of js-accessor js-getter-of js-setter-of js-answers-for js-block-told js-gets-own js-no-null js-above-of js-below js-keeps js-finds js-fulfils js-rejects js-after-one js-after-none js-gives js-throws js-one-of-all) (+ HANDS 8 ACTS) (js-resolve js-error js-unready js-create-global) ACTS (js-keys js-plain-table) 8 (js-join js-show-array) (+ SHOWS GIVES-TEXT) js-find SHOWS (js-has-own js-itself js-show-object js-show-plain) LOOKS ASKS-PLAIN) LOOKS)))
 ;; What only the run can follow, and all that is in it.
 (rare (handed-out s) (if (load8 PROVING 0) (do (next-question) (handed-on s))))
 (def (handed-on s) (each-of s one-handed 0))
@@ -1626,6 +1627,11 @@
       (do (if (& what (<< 1 k)) (let (root (case k 0 R-GENERATOR-PROTO 1 R-ITEMS-PROTO 2 R-PROMISE-PROTO R-LATER-PROTO)) (do (asks-behind root) (all-names-asked (loadv ROOTS root))))) (go (+ k 1)))
       ;; the library calls them although no row does
       (do (join-any! (gets 0 0)) (asks-behind R-OBJECT-PROTO) (asks-behind R-TYPE-ERROR-PROTO) (asks-behind R-ERROR-PROTO) (asks-behind R-ARRAY-PROTO)))))
+(def (js-ignores-self? f)
+  (if JS
+    (or (u< (- f JS-MATH) 14)
+        (case f (js-string js-number-of js-parse-int js-parse-float js-is-nan js-is-finite js-log js-pow js-round js-max js-min js-from-codes) 1 0))
+    0))
 (closed (done-with f t i n self)
   (rec go (k 1) (if (<= k (if (< n 0) 1 n)) (do (shown-by (lib-gets t i k self)) (go (+ k 1)))))
   (let (what (what-done f))
@@ -1634,7 +1640,7 @@
     (if (and JS (= f js-resolve))
       (let (g (table-id (loadv ROOTS R-GLOBALS)) k (if (>= n 2) (key-in (argument t i 2)) 0))
         (if (> k ANY-KEY) (do (lookup-seen g k) (join! (fact-place g k) 0 0 NIL)) (at-large g))))
-    (if (and JS (or (js-type-error? f) (= f js-re-exec) (= f js-re-test)))
+    (if (and JS (or (js-type-error? f) (case f (js-re-exec js-re-test js-setter-of js-no-null js-callable) 1 0)))
       (do (asks-behind R-TYPE-ERROR-PROTO) (join! (fact-place OPEN THROWN) 0 LAST-OBJECT K-TABLE)))
     (if (and JS (or (js-type-error? f) (case f (js-resolve js-error js-unready) 1 0)))
       (do (if (or (= f js-unready) (= f js-resolve)) (join! (fact-place OPEN THROWN) 0 LAST-OBJECT K-TABLE))
@@ -1644,8 +1650,8 @@
     (if (later-makes f) (later-made-by (later-makes f)))
     (if (and JS (case f (js-copy-fields js-fields-of) 1 0)) (rec go (k 1) (if (<= k (if (< n 0) 1 n)) (do (order-seen (lib-gets t i k self)) (go (+ k 1))))))
     ;; the arrays and patterns that these give are none of the program's tables, and find their methods like all
-    (let (root (if JS (case f (js-split js-slice js-concat js-splice js-re-exec js-str-match js-pieces-over js-array-of js-rest-items js-items-of) R-ARRAY-PROTO js-fields-of R-OBJECT-PROTO (js-new-regexp js-pattern) R-REGEXP-PROTO 0) 0)) (if root (asks-behind root)))
-    (if (& what ASKS-PLAIN) (rec go (k 1) (if (<= k (if (< n 0) 1 n)) (do (plain-asked (lib-gets t i k self)) (if (< n 0) (if (load8 PROVING 0) (do (next-question) (each-of (lib-gets t i k self) one-in-texts 0)))) (go (+ k 1))))))
+    (let (root (if JS (case f (js-split js-slice js-concat js-splice js-re-exec js-str-match js-pieces-over js-array-of js-rest-items js-items-of js-keys js-block-told) R-ARRAY-PROTO js-fields-of R-OBJECT-PROTO (js-new-regexp js-pattern) R-REGEXP-PROTO 0) 0)) (if root (asks-behind root)))
+    (if (& what ASKS-PLAIN) (rec go (k (if (and JS (js-ignores-self? f)) 2 1)) (if (<= k (if (< n 0) 1 n)) (do (plain-asked (lib-gets t i k self)) (if (< n 0) (if (load8 PROVING 0) (do (next-question) (each-of (lib-gets t i k self) one-in-texts 0)))) (go (+ k 1))))))
     (if (& what GIVES-TEXT) (if (load8 PROVING 0) (do (next-question) (each-of (lib-gets t i 1 self) one-in-texts 0))))
     (if (& what SHOWS) (rec go (k 1) (if (<= k (if (< n 0) 1 n)) (do (shown-through (lib-gets t i k self)) (go (+ k 1))))))
     (if (& what 2) (rec go (k 1) (if (<= k (if (< n 0) 1 n)) (do (handed-out (lib-gets t i k self)) (go (+ k 1)))))
@@ -1742,7 +1748,7 @@
   ;; The first argument witnesses a call. An unknown target can be any method.
   (if JS (do (join-any! (gets f 0))
              (case f 0 (receiver-missed t i 1 n) (js-call js-apply) (if (or (< n 1) (some-of (seen-what (argument t i 1)) callable?)) (receiver-missed t i 2 n))
-               js-sort (js-callback t i n 2) (js-str-replace js-str-replace-void) (js-callback t i n 3) (js-eval js-direct) (receiver-missed t i 1 0) 0)))
+               js-sort (js-callback t i n 2) (js-str-replace js-str-replace-void) (js-callback t i n 3) (js-eval js-direct js-new-function) (receiver-missed t i 1 0) 0)))
   (if (and JS (> n 0) (case f (js-protect js-call js-apply) 1 0) (blocks? (seen-what (argument t i 1))))
       (if (= f js-protect) (block-run p t i n) (lib-sends p (argument t i 1) t i n (if (= f js-call) 1 2) all)) (do
   (if (= f lib-setmetatable)
@@ -1863,6 +1869,7 @@
       (and (= what 12) (> (same-in-all s full-count) 0)) (const (same-in-all s full-count) VAL)
       (= what 12) (do (narrow v (least-count s) HIGHEST) (simple v))
       (= what 2) (const (number-seen? v) INT)
+      (= what F-NO-OBJECT) (const (if (and (not (load8 PROVING 0)) (not (some-of (seen-what v) answers-itself?))) 1 0) INT)
       (= what 4) (const (- (!= (nowhere-behind? s (key-in v)) 0) 1) INT)
       (= what 3) (let (index (int (loadv ROOTS R-INDEX)) k (if (and (known v) (!= (lo v) index)) (int (name-with (pointer (lo v)))) index)) (if k (const k VAL) (const -1 INT)))
       (= what 8) (const (if (methods-known?) 0 -1) INT)

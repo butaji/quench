@@ -1,0 +1,17 @@
+Function 1 function undefined
+1 2
+7 3
+true true
+undefined anonymous
+42 pb
+SyntaxError
+SyntaxError
+SyntaxError
+SyntaxError
+true true
+35 true
+true true
+true 5
+false true
+true true
+TypeError

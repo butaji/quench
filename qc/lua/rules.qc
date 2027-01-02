@@ -72,7 +72,8 @@
 (def R-PROMISE-PROTO (+ R-NO-MEMORY 96)) (def R-GENERATOR-PROTO (+ R-NO-MEMORY 104)) (def R-LATER-PROTO (+ R-NO-MEMORY 112))
 (def R-JOBS (+ R-NO-MEMORY 120)) (def R-JOBS-LAST (+ R-NO-MEMORY 128)) (def R-RUNNER (+ R-NO-MEMORY 136)) (def R-UNHEARD (+ R-NO-MEMORY 144))
 (def R-TIMERS (+ R-NO-MEMORY 152)) (def R-TIMER-COUNT (+ R-NO-MEMORY 160)) (def R-GIVEN-BACK (+ R-NO-MEMORY 168)) (def R-ITEMS-PROTO (+ R-NO-MEMORY 176))
-(def (fixed-roots) (+ R-NO-MEMORY (if JS 184 8)))
+(def R-FUNCTION-OBJECT (+ R-NO-MEMORY 184))
+(def (fixed-roots) (+ R-NO-MEMORY (if JS 192 8)))
 
 (def (number? (v val)) (or (int? v) (float? v) (boxed? v)))
 (quiet (js-float (v val)) num (if JS (to-num (js-number-plain v)) 0.0))
@@ -115,6 +116,7 @@
 (def (js-type-code (v val))
   (if (not (str? v)) -1
     (rec go (i 0) (if (= i 6) -1 (str-same v (loadv ROOTS (+ R-TYPES (<< i 3)))) i (go (+ i 1))))))
+(def ANSWERED-CODE 6)   ; the block of a field that somebody answers for (js/accessors.qc)
 (def (js-is-type (x val) (k val))
   (case (int-of k)
     0 (= x 0)
@@ -122,6 +124,7 @@
     2 (number? x)
     3 (str? x)
     4 (or (= x JS-NULL) (table? x))
+    ANSWERED-CODE (= (kind-of x) K-VALS)
     (and (not (js-nullish? x)) (!= (tag-of x) T-BOOL) (not (number? x))
          (let (kd (kind-of x)) (and (!= kd K-STR) (!= kd K-TABLE) (!= kd K-THREAD) (!= kd K-VALS))))))
 (room FAULT-AT 8)            ; the row whose operation wasn't the usual one, 0 if no row does it: whoever goes on to what may say what its operand is called writes it

@@ -38,7 +38,7 @@
 (letters (js:flags) (maybe (when (ascii-letter?)) (any) (js:flags)))
 
 ;; IdentifierName also admits keywords as property names.
-(rule (js:property) (or ("<name>") ("<reserved>") ((js-keyword-name))))
+(rule (js:property) (or ((sees "<name>") (member-name "<name>")) ("<reserved>") ((js-keyword-name))))
 (rule (js:binding) (js-check-binding) "<name>")
 
 ;; EXPRESSIONS
@@ -66,6 +66,7 @@
       ("function" (js:function-value 0) (js:suffixes -1))
       ((when (async-here? power)) (plain-keyword) (any) (or ("function" (js:function-value IS-ASYNC)) ((arrow-seen (function-read js:arrow-function (kind-of-maker ARROW IS-ASYNC) -1 0)))))
       ((when (pattern-here?)) (js:pattern-assigned))
+      ((when (private-here?)) (js-private-seen "<name>"))
       ((sees "<name>" "(" "super") (= name (name-seen)) (js:suffixed) (maybe (when (postfix?)) (js-step name (any) 1)))
       ((sees "<number>") (literal "<number>") (js:suffixes -1))
       ((sees "<string>") (literal "<string>") (js:suffixes -1))
@@ -222,7 +223,11 @@
 
 ;; FUNCTIONS
 (rule (js:function method line)
-  (= from (parameters-begin 1)) (= w (js:parameters from method)) (= at (body-seen))
+  (= from (parameters-begin 1)) (= w (js:parameters from method)) (js:function-body method line from w))
+(rule (js:dynamic method line)
+  (= from (parameters-begin 1)) (= w (js:parameters from method)) (dynamic-boundary) (js:function-body method line from w))
+(rule (js:function-body method line from w)
+  (= at (body-seen))
   (= n (or ((if (later? method)) (= p (place-pushed)) "{" (= outer (js-directives w)) (js-strict-parameters from outer)
             (= n (parameters-over from (later-with (rest-with w) from) at)) (js-receiver at) (js:parameters-read w NO-BODY) (js:later p method) n)
            ("{" (= outer (js-directives w)) (js-strict-parameters from outer)
@@ -276,7 +281,9 @@
 (rule (js:whole-body) (block-begins) (functions-made) (js:statements) (block-over))
 (rule (js:statements)
   (or ((sees "<eof>" "}")) ((js:statement) (registers-back) (js:statements))))
-(rule (js:program) (js-directives 0) (js-top-vars) (js:statements) "<eof>" (eval-over))
+(rule (js:program) (js-directives 0)
+  (or ((when (dynamic-function?)) (= mark (free)) (= f (function-read js:dynamic 0 -1 0)) "<eof>" (returns mark f))
+      ((js-top-vars) (js:statements) "<eof>" (eval-over))))
 (rule (js:statement)
   (= line (line-now))
   (or (";")
