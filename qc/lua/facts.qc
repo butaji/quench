@@ -1334,7 +1334,7 @@
               (= n js-show-array)
                 (let (q (fact-place m ASKS-ITEMS))
                   (if (not (some? q))
-                    (do (join! q 0 0 NIL) (shown-by m) (length-asked m 0) (if (load8 PROVING 0) (each-member m text-member 0)))))
+                    (do (join! q 0 0 NIL) (shown-by m) (one-at-large m 0) (length-asked m 0) (if (load8 PROVING 0) (each-member m text-member 0)))))
               (= n js-show-error) (do (shown-by m) (lookup-seen m (int (name-of "name"))) (lookup-seen m (int (name-of "message"))))
               (do (one-away f 0) (one-away m 0))))
       (or (= f 0) (= f ANYTHING) (= (& f 255) K-FN) (= (& f 255) K-LISTED))
