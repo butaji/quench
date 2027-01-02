@@ -3,10 +3,10 @@
 (use "rt/table.qc")
 (use "lua/number.qc")
 (use "lua/ops.qc")
-(def PARSER-SIZE 328) (room P PARSER-SIZE)
+(def PARSER-SIZE 336) (room P PARSER-SIZE)
 (def (g n) (load8 P n))
 (def (s n v) (do (store8 P n v) 0))
-(def POS 0) (def END 8) (def LINE 16) (def TOK 24) (def START 32)
+(def POS 0) (def END 8) (def LINE 16) (def TOK 24) (def START 32) (def NAME-ENTRY 328)
 ;; values among the roots
 (def R-TOKEN R-LUA)
 (def R-CHUNK (+ R-LUA 8))
@@ -28,6 +28,8 @@
         (rec word (q p)
           (if (!= (load1 q 0) ' ') (word (+ q 1))
             (do (add-name (string-from p (- q p) 0)) (go (+ q 1))))))))
+;; The next token.
+(def (next) (if JS (token-again) (token-read)))
 (def (peek n) (let (p (+ (g POS) n)) (if (u< p (g END)) (load1 p 0) 0)))
 (def (skip n) (s POS (+ (g POS) n)))
 ;; What a letter begins, and what it means behind a backslash: BLANK is what stands between two words, SIGN any other that begins only a sign, OTHER one that may begin more.
@@ -128,48 +130,74 @@
           (= (load1 p 0) ']') (if (= (long-level ']') level) (do (skip (+ level 2)) cr) (do (skip 1) (go cr)))
           (go (or (newline) cr)))))))
 (def (is-token kind (v val)) (do (store8 ROOTS R-TOKEN v) (s TOK kind)))
-;; The longest sign that begins with C.
-(def (sign-from c)
-  (rec go (k c n 1)
-    (let (on (load4 (word-row WORD-INFO k) 4) c (if on (peek n) 0))
-      (if (not on) (do (skip n) (s TOK k))
-        (= c (& on 255)) (go (& (>> on 8) 255) (+ n 1))
-        (= c (& (>> on 16) 255)) (go (>> on 24) (+ n 1))
-        (do (skip n) (s TOK k))))))
+;; The longest sign that begins with C. Most are of one letter.
+(def (sign-at c) (if (load4 (word-row WORD-INFO c) 4) (sign-from c) (do (s POS (+ (g START) 1)) (s TOK c))))
+(closed (sign-from c)
+  (let (end (g END))
+    (rec go (k c p (+ (g START) 1))
+      (let (on (load4 (word-row WORD-INFO k) 4) c (if (and on (< p end)) (load1 p 0) 0))
+        (if (not on) (do (s POS p) (s TOK k))
+          (= c (& on 255)) (go (& (>> on 8) 255) (+ p 1))
+          (= c (& (>> on 16) 255)) (go (>> on 24) (+ p 1))
+          (do (s POS p) (s TOK k)))))))
 
 (def (name-at (key val) i literal) val
   (if (or literal (not (u< i (- NAMED-SIZE NAMED-TOKENS)))) key (let (k (load1 (+ RESERVED i) NAMED-TOKENS)) (if k (int-word k) key))))
 (def (intern-name (x val) literal) val
   (let (l (loadv ROOTS R-NAMES) i (place-of l x))
     (if (< i 0) (add-name x) (name-at (at (keys-of l) i) i literal))))
-;; Short identifiers fit in one or two padded words. Probe the names table before allocating a string.
-;; The names index only grows. A nonzero bucket is the word offset in the keys array.
+;; The place behind a name's entry among the names, or 0: a name of up to 16 letters is one or two padded words, so none is made to look for it. The names only grow.
+;; A nonzero bucket is the word offset in the keys array. What is no ASCII may be kept in another form.
+(closed (name-there p n end)
+  (if (and (u< (- n 1) 8) (<= (+ p 8) end)) (name-found n (& (load8 p 0) (>> -1 (* -8 n))) 0 0)
+    (and (u< (- n 1) 16) (<= (+ p 16) end)) (name-found n (load8 p 0) (& (load8 p 8) (>> -1 (* -8 n))) 1)
+    0))
+(def (name-found n a b long)
+  (let (l (loadv ROOTS R-NAMES) idx (+ (int (index-of l)) 8) most (load4 l 16) keys (int (keys-of l))
+        h (hash-word n a) h (nonzero-hash (if long (hash-word h b) h)) info (| n (<< h 32)))
+    (rec go (h h stride 1)
+      (let (entry (load4 (+ idx (<< (& h most) 2)) 0))
+        (if (not entry) 0
+          (let (key (loadv (+ keys (<< entry 3)) 0))
+            (if (and (= (load8 key 8) info) (= (load8 key BYTES) a) (or (not long) (= (load8 key (+ BYTES 8)) b))) entry
+              (go (+ h stride) (+ stride 1)))))))))
+(def (entry-name entry) val (loadv (+ (int (keys-of (loadv ROOTS R-NAMES))) (<< entry 3)) 0))
+;; The library's own names begin with a byte that no text has, and are taken as they are.
 (closed (identifier p n literal end) val
-  (if (and n (<= n 16) (<= (+ p (align8 n)) end))
-    (let (long (> n 8) mask (>> -1 (* -8 n))
-          a (load8 p 0) a (if long a (& a mask)) b (if long (& (load8 p 8) mask) 0)
-          l (loadv ROOTS R-NAMES) idx (+ (int (index-of l)) 8) lmask (load4 l 16) keys (int (keys-of l))
-          h (hash-word n a) h0 (nonzero-hash (if long (hash-word h b) h)) info (| n (<< h0 32)))
-      (if (and JS (& (| a b) SWAR-HIGH) (!= (& a 255) 255)) (intern-name (utf8-text p n) literal) (rec go (h h0 stride 1)
-        (let (slot (load4 (+ idx (<< (& h lmask) 2)) 0))
-          (if slot
-            (let (i (- slot 1) key (loadv (+ keys (<< slot 3)) 0))
-              (if (and (= (load8 key 8) info) (= (load8 key BYTES) a) (or (not long) (= (load8 key (+ BYTES 8)) b)))
-                (name-at key i literal) (go (+ h stride) (+ stride 1))))
-            (let (s (if (= n 1) (letter a) (let (s (raw-string n 0)) (store8 s BYTES a) (if long (store8 s (+ BYTES 8) b)) s)))
-              (store8 s 8 info) (add-name s)))))))
-    (intern-name (utf8-text p n) literal)))
-(def (token-over) (if (or JS (< (g START) (g END))) (s LAST-LINE (g LINE))))      ; the end of the text has none
-;; In JavaScript only the gap before the token counts, even if the token
-;; itself spans several lines.
-(def (token-from) (if JS (s LAST-LINE (!= (g LAST-LINE) (g LINE)))) (s START (g POS)))
+  (let (entry (name-there p n end))
+    (if entry (name-at (entry-name entry) (- entry 1) literal) (intern-name (if (and JS (u< (- n 1) 16) (= (load1 p 0) 255)) (str-of p n) (utf8-text p n)) literal))))
+;; Goes to the next token and gives its first letter. In JavaScript LAST-LINE only says whether the gap before the token
+;; ends a line, even if the token itself spans several; in Lua it is the line of the last one, and the end of the text has none.
+(def (token-from)
+  (let (line (g LINE) end (g END) p (g POS) c (if (u< p end) (load1 p 0) 0)
+        space (= c 32) p (+ p space) c (if space (if (u< p end) (load1 p 0) 0) c))
+    (if (not JS) (if (< (g START) end) (s LAST-LINE line)))
+    (if (or (starts c BLANK) (and JS (>= c 128)))
+      (do (s POS p) (if JS (do (s LAST-LINE line) (js:blank) (s LAST-LINE (!= line (g LINE)))) (lua:blank)) (s START (g POS)) (peek 0))
+      (do (if JS (s LAST-LINE 0)) (s POS p) (s START p) c))))
+;; The eighth bit of each byte that stands in no name: that is neither a letter, a digit nor `_`, nor `$` in JavaScript. No sum reaches the next byte.
+(def (no-name-bytes w)
+  (let (x (& w 0x7f7f7f7f7f7f7f7f) small (| x 0x2020202020202020)
+        named (| (& (+ small 0x1f1f1f1f1f1f1f1f) (^ (+ small 0x0505050505050505) -1)) (& (+ x 0x5050505050505050) (^ (+ x 0x4646464646464646) -1))
+                 (- SWAR-HIGH (^ x 0x5f5f5f5f5f5f5f5f)) (if JS (- SWAR-HIGH (^ x 0x2424242424242424)) 0)))
+    (& (| (^ named -1) w) SWAR-HIGH)))
+(def (name-goes-on? p end) (and JS (let (c (if (< p end) (load1 p 0) 0)) (and (or (= c 92) (>= c 128)) (wide-behind? p)))))
+(rare (wide-behind? p) (do (s POS p) (js-wide-name? 1)))
+;; Most names have less than 8 letters: then one word shows where it ends, and is what is looked for.
 (def (name-word)
-  (let (start (g START) end (g END)
-        p (rec go (p (+ start 1)) (if (and (< p end) (starts (load1 p 0) (| NAME NUMBER))) (go (+ p 1)) p)))
-    (s POS p)
-    (if (and JS (js-wide-name? 1)) (js-wide-name)
-      (let (x (identifier start (- p start) 0 end))
-        (if (small? x) (s TOK (int48 x)) (is-token '<name>' x))))))
+  (let (start (g START) end (g END) w (if (<= (+ start 8) end) (load8 start 0) 0) n (>> (ctz (no-name-bytes w)) 3) p (+ start n))
+    (if (and (u< (- n 1) 7) (not (name-goes-on? p end))) (do (s POS p) (name-told start n (name-found n (& w (>> -1 (* -8 n))) 0 0)))
+      (long-name start end))))
+(closed (long-name start end)
+  (let (p (rec go (p (+ start 1)) (if (and (< p end) (starts (load1 p 0) (| NAME NUMBER))) (go (+ p 1)) p)))
+    (if (name-goes-on? p end) (js-wide-name) (do (s POS p) (name-told start (- p start) (name-there start (- p start) end))))))
+(def (name-told start n entry)
+  (if JS (s NAME-ENTRY entry))
+  (if entry
+    (let (k (if (<= entry (- NAMED-SIZE NAMED-TOKENS)) (load1 (+ RESERVED entry) (- NAMED-TOKENS 1)) 0))
+      (if k (s TOK k) (is-token '<name>' (entry-name entry))))
+    (let (x (intern-name (utf8-text start n) 0))
+      (if (small? x) (s TOK (int48 x)) (is-token '<name>' x)))))
 (def (hex?) (= (| (peek 1) 32) 'x'))
 ;; `[=` begins nothing else, so there the second bracket has to come. A comment that begins so is one of a line.
 (def (brackets? c) (and (= c '[') (case (peek 1) ('[' '=') 1 0)))
@@ -224,7 +252,7 @@
   (let (start (+ (g POS) 1) limit (g END) passes (and JS (load8 PASSES 0)))
     (rec go (from start)
       (let (p (scan-text from limit end 1 1) c (if (< p limit) (load1 p 0) 10))
-        (if (= c end) (do (s POS (+ p 1)) (is-token '<string>' (if passes (val 0) (identifier start (- p start) 1 limit))))
+        (if (= c end) (do (s POS (+ p 1)) (if JS (s NAME-ENTRY (= from start))) (is-token '<string>' (if passes (val 0) (identifier start (- p start) 1 limit))))
           (and passes (= c 92) (< (+ p 1) limit) (not (eol? (load1 p 1)))) (go (+ p 2))
           (decode end))))))
 (rare (string-token p n) (is-token '<string>' (named (utf8-text p n))))

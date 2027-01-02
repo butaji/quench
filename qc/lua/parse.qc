@@ -1035,7 +1035,7 @@
             ;; Final rows and constants bound each scratch prefix. Keep the first page of what is shared; in front of the rows lie names of locals, which are done with too.
             (let (used (min (- (load8 ROWS-AT 0) mark) (- SIDE-SPACE PAGE)))
               (if (> used PAGE) (let (n (pages used)) (do (sys 9 (pages (own 0)) n 3 MAP-FIXED-ANON -1 0) (sys 9 (& PARSE-ROWS (- 0 PAGE)) (+ n PAGE) 3 MAP-FIXED-ANON -1 0))))
-              (if JS (text-spoken first p n)) f)))))))
+              (if JS (do (tokens-away) (text-spoken first p n))) f)))))))
 (apart (parse-once p n)
   (if HEARS (store8 HEARD-TOP 0 0))
   (clear-wide HEADS (* 8 NAME-BUCKETS))

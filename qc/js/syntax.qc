@@ -693,10 +693,10 @@
         (let (x (loadv (local i) 0))
           (if (and (!= x (name-of " ")) (or (js-strict-binding? x) (!= (find x) i))) (syntax "invalid strict parameter"))
           (go (+ i 1)))))))
-;; LOOK AHEADS. A body is read once before it is translated, at the latest when its names are needed. Its note says behind those four where its `}` ends 4
-;; (0 is not yet), the line there 4, and the next body of its bucket 4. The buckets go by the place of its `{`, as many as the text needs. Each text clears all.
+;; LOOK AHEADS. A body is read once before it is translated, at the latest when its names are needed. It is found by the place behind its `{`, which its first note
+;; has: behind that stand where its `}` ends 4, the line there 4, and the next body that shares its head 4. Each text clears all heads.
 (room OWN-TEXT 8)   ; whether the library reads a text of its own (js/own.qc)
-(def MOST-BODIES (<< 1 16))
+(def MOST-BODIES (<< 1 16))      ; the heads, of which a text has as many as its length asks for
 (room BODIES (* 4 MOST-BODIES)) (room BODIES-MASK 8) (room SOURCE-AT 8)
 ;; A note: the place behind the token that it is for 4, what it is 4, the next note of the body 4, the line 4.
 (def NOTES-SIZE (<< 1 26))
@@ -720,8 +720,8 @@
     outer))
 (def (js-read-again) (do (store8 PASSES 0 0) (store8 JS-STRICT 0 (eval-strict?))))
 (def (js-read-from p n)
-  (let (size (rec go (size 16) (if (and (< size MOST-BODIES) (< (<< size 6) n)) (go (<< size 1)) size))) (do (store8 BODIES-MASK 0 (- size 1)) (clear-wide BODIES (<< size 2))))
-  (store8 JS-MODULE-READ 0 0) (store8 NOTES-END 0 0) (store8 NODE-CJS-TOP-REQUIRE 0 0) (store8 SOURCE-AT 0 p) (store8 AHEAD-AT 0 0) (store8 LEAPS 0 0) (clear-wide EARLY 1024) (clear-wide MISSED (* 4 NAMES-MISSED)) (clear-wide TOP-USED 512) (clear-wide MARKS 4096))
+  (let (size (rec go (size 64) (if (and (< size MOST-BODIES) (< (<< size 6) n)) (go (<< size 1)) size))) (do (store8 BODIES-MASK 0 (- size 1)) (clear-wide BODIES (<< size 2))))
+  (store8 JS-MODULE-READ 0 0) (store8 NOTES-END 0 0) (store8 NODE-CJS-TOP-REQUIRE 0 0) (store8 SOURCE-AT 0 p) (tokens-from p) (store8 AHEAD-AT 0 0) (store8 LEAPS 0 0) (clear-wide EARLY 1024) (clear-wide MISSED (* 4 NAMES-MISSED)) (clear-wide TOP-USED 512) (clear-wide MARKS 4096))
 (def NAMES-VAR 1) (def NAMES-INNER 3) (def NAMES-FUNCTION 4) (def NAMES-LEXICAL 5) (def NAMES-CONST 6)
 (def IN-HEAD 8)   ; beside it: in the head of a loop, where `in` ends the names
 (def (js-top-require-declared? head)
@@ -737,19 +737,16 @@
           (go next))) 0)))
 ;; What the bodies name, all together: a bit for each hash. A variable of the script that none of them names needs no field, it lives in a register.
 (room TOP-USED 512)
-(def (top-mark (s val)) (let (b (& (str-hash s) 4095) p (+ TOP-USED (>> b 3))) (store1 p 0 (| (load1 p 0) (<< 1 (& b 7))))))
-(def (top-used? (s val)) (let (b (& (str-hash s) 4095)) (& (>> (load1 (+ TOP-USED (>> b 3)) 0) (& b 7)) 1)))
+(def (top-mark (s val)) (let (b (& (stored-hash s) 4095) p (+ TOP-USED (>> b 3))) (store1 p 0 (| (load1 p 0) (<< 1 (& b 7))))))
+(def (top-used? (s val)) (let (b (& (stored-hash s) 4095)) (& (>> (load1 (+ TOP-USED (>> b 3)) 0) (& b 7)) 1)))
 (rare (js-noted what last)
   (let (n (notes-room 16) p (+ NOTES n))
     (store4 p 0 (- (g POS) (load8 SOURCE-AT 0))) (store4 p 4 what) (store4 p 8 0) (store4 p 12 (g LINE))
     (store4 (+ NOTES last) 8 n) n))
 (def (js-to-note p) (do (s POS (+ (load8 SOURCE-AT 0) (load4 p 0))) (s LINE (load4 p 12))))
 (def (js-here) (- (g START) (load8 SOURCE-AT 0)))
-(def (body-head at) (+ BODIES (<< (& (* at 40503) (load8 BODIES-MASK 0)) 2)))
-;; The note of the body at AT, or 0.
-(def (body-noted at) (rec go (n (load4 (body-head at) 0)) (if (or (= n 0) (= (load4 (+ NOTES n) 0) at)) n (go (load4 (+ NOTES n) 24)))))
-(def (js-passed? at) (let (n (body-noted at)) (and n (!= (load4 (+ NOTES n) 16) 0))))
-(def (js-header at field) (let (n (body-noted at)) (if n (load4 (+ NOTES n) field) 0)))
+(def (js-bodies at) (+ BODIES (<< (& (* at 40503) (load8 BODIES-MASK 0)) 2)))
+(def (js-body-of at) (rec go (n (load4 (js-bodies at) 0)) (if (or (= n 0) (= (load4 (+ NOTES n) 0) (+ at 1))) n (go (load4 (+ NOTES n) 24)))))
 ;; How deep in brackets the look ahead stands, a bit for each '(' around it: does a word like `if` stand in front of it, that of the last one that was shut,
 ;; and a bit for each '{': does it stand in a template?
 (room AHEAD-AT 32)
@@ -791,15 +788,14 @@
   (js-past-body 0))
 ;; A body is passed once. HEAD is that of an arrow function's owner.
 (closed (js-past-body owner)
-  (let (base (load8 SOURCE-AT 0) at (js-here) known (body-noted at) n (if known known (notes-room 32)) p (+ NOTES n))
-    (if known (do (s POS (+ base (load4 p 16))) (s LINE (load4 p 20)) (next))
-      (let (head (body-head at))
-        (store4 p 0 at) (store4 p 4 0) (store4 p 8 0) (store4 p 12 (g LINE)) (store4 p 16 0) (store4 p 24 (load4 head 0)) (store4 head 0 n)
+  (let (base (load8 SOURCE-AT 0) at (js-here) known (js-body-of at) head (if known known (js-noted 0 0)) e (+ NOTES head 16))
+    (if known (do (s POS (+ base (load4 e 0))) (s LINE (load4 e 4)) (next))
+      (do (notes-room 16)
         (js-scan-next '{')
-        (names-noted n 0)
-        (store4 p 16 (- (g POS) base)) (store4 p 20 (g LINE))
+        (names-noted head 0)
+        (store4 e 0 (- (g POS) base)) (store4 e 4 (g LINE)) (store4 e 8 (load4 (js-bodies at) 0)) (store4 (js-bodies at) 0 head)
         (js-scan-next '}')))
-    (if owner (head-says owner (load4 p 4)))))
+    (if owner (head-says owner (load4 (+ NOTES head) 4)))))
 ;; The names that this pass asks for, by their bits: each other one is only said.
 (data (SPECIAL-WORDS) "target" "this" "arguments" "eval" "get" "set" "async" "await" "static" "constructor" "create" "defineProperty" "defineProperties" "__defineGetter__" "__defineSetter__")
 (room SPECIAL-NAMES 512 special-start)
@@ -817,7 +813,7 @@
     (store8 PASSES 0 1)
     (rec go (prev ';' names -1 list 0 last head)
       (let (k (g TOK))
-        (if (not (& (js-does k) LOOKED-AT)) (do (next) (go k names list last))
+        (if (or (not (& (js-does k) LOOKED-AT)) (and (< names 0) (& (js-does k) PARTS-NAMES))) (do (next) (go k names list last))
           (let (depth (- (load8 AHEAD-AT 0) deep) word (or (= prev '.') (= prev '?.')))
             (case k
               '<name>'
@@ -867,8 +863,10 @@
             (let (p (+ NOTES n))
               (do (if (= (load4 p 4) NAMES-FUNCTION) (do (js-to-note p) (next) (js:own-function (async-before? (+ (load8 SOURCE-AT 0) (load4 p 0)))) (registers-back))) (go (load4 p 8))))))
         (go-back-to w) (record-over w)))))
-;; What each token does to a look ahead, filled by qx: a statement can begin behind it, it opens or shuts brackets, needs a second look, or is a value that can have items.
-(def ENDED 1) (def OPENS 2) (def SHUTS 4) (def LOOKED-AT 8) (def HAS-ITEMS 16)
+;; What each token does to a look ahead, filled by qx: a statement can begin behind it, it opens or shuts brackets, needs a second look, is a value that can have items,
+;; 
+;; ends one of the names behind `var`, which is all that it does, or has a value.
+(def ENDED 1) (def OPENS 2) (def SHUTS 4) (def LOOKED-AT 8) (def HAS-ITEMS 16) (def PARTS-NAMES 32) (def HAS-VALUE 64)
 (room JS-TOKENS 256 js-tokens-start)
 (def (js-does k) (load1 (+ JS-TOKENS k) 0))
 (closed (js-tokens-start at)
@@ -876,7 +874,7 @@
     (if (< k 256)
       (do (store1 (+ at k) 0 (| (case k ('<name>' '<number>' '<string>' ')' ']' '}' '{' ';' 'else' 'false' 'true' 'null' '++' '--' '`') ENDED 0) (case k ('{' '(' '[') OPENS ('}' ')' ']') SHUTS 0)
             (case k ('<eof>' '<name>' '<string>' 'super' 'function' 'let' 'const' 'var' 'class' 'for' 'in' 'with' 'import' ',' ';' '?.' '/' '/=' '(' ')' '[' ']' '{' '}' '`') LOOKED-AT 0)
-            (case k ('<name>' '<string>' ')' ']' '}' '`' 'super') HAS-ITEMS 0)))
+            (case k ('<name>' '<string>' ')' ']' '}' '`' 'super') HAS-ITEMS (',' ';' 'in') PARTS-NAMES 0) (case k ('<name>' '<number>' '<string>' '<reserved>' '<eof>') HAS-VALUE 0)))
           (go (+ k 1))))))
 (def (js-deeper k) (let (does (js-does k)) (- (>> (& does OPENS) 1) (>> (& does SHUTS) 2))))
 ;; Script declarations share the same chain of notes as those of a function.
@@ -917,8 +915,9 @@
       (let (r (reg) i (new-local name r)) (do (if fixed (store1 (local i) 14 CONST)) (if given (do (variable-at is) (single r)) waits (waits-now i) (constant r (val 0))) (born i))))))
 ;; The place of a body, which is read once before it is translated.
 (def (body-seen)
-  (let (at (js-here)) (do (if (not (js-passed? at)) (do (place-kept PLACE) (js-past-body 0) (go-back-to PLACE))) at)))
+  (let (at (js-here)) (do (if (not (js-body-of at)) (do (place-kept PLACE) (js-past-body 0) (go-back-to PLACE))) at)))
 (def (part-begins at) (do (s F-PEAK (| (g F-PEAK) IN-PART)) (store8 FUNCTIONS 0 (js-names at 1))))
+(def (js-header at field) (let (n (js-body-of at)) (if n (load4 (+ NOTES n) field) 0)))
 ;; Receiver coercion belongs to the callee. Only sloppy bodies that
 ;; read this need to replace a missing receiver with the global object.
 (def (js-self (receiver val)) val (if (js-nullish? receiver) (loadv ROOTS R-GLOBALS) receiver))

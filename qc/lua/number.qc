@@ -8,7 +8,7 @@
 (rare (boxed-int n) val (if (has-rounds?) (store8 HELD-FROM 0 0)) (let (b (allocate K-INT PLAIN 16 16)) (do (store8 b 8 n) b)))
 (def F-NAN (num 0x7ff8000000000000))
 ;; Nothing (0) counted with as a fraction is a NaN whose word is 0 again: that one becomes the usual NaN. X is asked, as the sum would be taken for a fraction's word, which is never 0.
-(form (num-val (x num)) val (val (if (and (= (facts-say F-NIL-COUNTED (val 0) (val 0)) 1) (= (int x) (- 0 ONE-TAG))) (+ (int F-NAN) ONE-TAG) (+ (int x) ONE-TAG))))
+(form (num-val (x num)) val (val (+ (int (if (and (= (facts-say F-NIL-COUNTED (val 0) (val 0)) 1) (= (int x) (- 0 ONE-TAG))) F-NAN x)) ONE-TAG)))
 (def (float? (v val)) (u< (- (int v) ONE-TAG) (<< 0xfff9 TAG)))
 (def (num-of (v val)) num (num (- (int v) ONE-TAG)))
 (def (whole? (v val)) (if (int? v) 1 (float? v) 0 (boxed? v)))
