@@ -8,7 +8,7 @@
 (given FIRST-LUA 16)   ; and where the memory begins that its run takes
 (def (program-begins) (do (store8 FIRST-LUA 0 (made)) (store8 FIRST-LUA 8 (take 0))))
 (def (indexed-function? n) (u< n NONE))   ; a row holds the number in 16 bits: who has a greater one is called through a register
-(def MOST-FUNCTIONS (<< 1 17))
+(def MOST-FUNCTIONS (/ TABLE FN))
 (def (function)
   (let (n (made))
     (if (not (u< n MOST-FUNCTIONS)) (wrong "too many functions\n"))

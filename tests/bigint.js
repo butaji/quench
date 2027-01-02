@@ -82,3 +82,4 @@ function h(b,e,m){b%=m;return b*b%m} for(let i=0;i<2000;i++) h(3n,4,7n); console
 (function () {
 function h(b,e,m){b%=m;while(e>0n){b=b*b%m;e>>=1n}return b} h(3n,4n,7n);h(3n,4n,7n); console.log(1)
 })();
+console.log((() => {return.5})(), (() => {return.25+1})());

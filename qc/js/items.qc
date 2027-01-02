@@ -102,6 +102,8 @@
 (def (js-iterator-key) val (name-of "\siterator"))
 ;; PRIVATE FIELDS. KEY is a table that the class has made for itself, under which an object of it keeps a table of what the class alone may see.
 (rare (js-private-wrong) val (thrown (js-error-object (loadv ROOTS R-TYPE-ERROR-PROTO) (str-text "private field receiver is invalid"))))
+(closed (js-private-method-write (f val) (x val) (key val)) val
+  (thrown (js-error-object (loadv ROOTS R-TYPE-ERROR-PROTO) (str-text "private method is not writable"))))
 (closed (js-private-init (f val) (x val) (key val)) val
   (let (o (js-own-holder x) p (if (= o 0) o (field-get o key))) (if (= o 0) (js-private-wrong) (table? p) p (let (p (new-table)) (do (raw-set o key p) p)))))
 (closed (js-private-cell (f val) (x val) (key val)) val

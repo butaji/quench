@@ -163,8 +163,8 @@
 ;; MEMORIES. The ArrayBuffer of one has its bytes for its own, and a table that knows who else sees them but keeps nobody alive: when the memory grows, all those see nothing
 ;; any more. The memory holds it in a word in front of itself.
 (def (buffer-of m) (- (pointer m) 32))
-(apart (js-wasm-memory (f val) (self val) (least val) (most val)) val
-  (let (most (if (= most 0) -1 (js-integer most)) m (memory-new (js-integer least) most 0)) (int-word m)))
+(apart (js-wasm-memory (f val) (self val) (least val) (most val) (shared val)) val
+  (let (most (if (= most 0) -1 (js-integer most)) m (memory-new (js-integer least) most (if (lua-truth shared) 2 0))) (int-word m)))
 (apart (js-wasm-buffer (f val) (self val) (m val) (b val)) val
   (let (m (int-of m) at (buffer-of m))
     (if (!= b 0)

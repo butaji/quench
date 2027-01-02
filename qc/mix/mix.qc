@@ -1802,7 +1802,7 @@
                  (not (and (!= (pool-word f r) 0) (or turned against (< (pool-word f r) 0)))))
             ;; a constant that only the next row reads, which compares d with it
             (if (pool-word f r) (go (+ i 2) (row-d r2) 0 (+ (pool-word f r) 1) n) (go (+ i 2) (row-d r2) (not turned) against n))
-          (and (= op 1) (= (source-last t d) i) (= (source-kind t w) (source-kind t d))) (go (+ i 1) w turned against n)
+          (and (= op 1) (!= d NONE) (= (source-last t d) i) (= (source-kind t w) (source-kind t d))) (go (+ i 1) w turned against n)
           (let (asks (and (= op 2) (= (row-a r) d)) end (if (or (= op 0) (= d NONE) (!= (source-last t d) i)) NO-WAY asks (+ ASKED turned) (= op 8) (+ GIVEN-BACK turned) NO-WAY))
             (do (store2 at 0 (/ (- n at WAY-STEPS) 8)) (store2 at 2 end) (store4 at 4 i) (store8 at 8 against) (store4 at 16 (if (and asks refs) (load4 refs (* 4 i)) 0)) (behind-way at))))))))
 (def (pool-word f r) (load8 (+ (fn-constants f) (* 8 (pool-place r))) 0))
@@ -2214,7 +2214,7 @@
   (rec go (k i d NONE)
     (if (= k end) d
       (let (r (source t k) w (row-d r))
-        (if (or (not (writes (row-op r))) (= w d) (<= (source-last t w) end)) (go (+ k 1) d)
+        (if (or (not (writes (row-op r))) (= w NONE) (= w d) (<= (source-last t w) end)) (go (+ k 1) d)
           (= d NONE) (go (+ k 1) w)
           NONE)))))
 ;; LOOPS: a function calls itself last, or a `loop` row, which is the same in place. Its values start with what they are outside and a guess: they

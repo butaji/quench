@@ -346,9 +346,10 @@
       (= k 0) (let (r (row (load8 MEMORY-ROW 0))) (do (if (= (row-op r) GONE) (let (n (load8 POOL-COUNT 0)) (do (put-const (load8 MEMORY-REG 0) m) (store8 r 0 (load8 (row (- (rows) 1)) 0)) (store8 ROW-COUNT 0 (- (rows) 1))))) (load8 MEMORY-REG 0)))
       (do (put-const (scratch 1) m) (scratch 1)))))
 ;; Alignment, memory and offset of an access of 2^SIZE bytes; takes the address from the stack where it is pushed already, gives the register with the whole one.
-(def (access-read size at)
+(def (access-read size at) (access-aligned size at 0))
+(def (access-aligned size at exact)
   (let (a (u32) k (if (& a 64) (u32) 0) align (& a (^ 64 -1)) off (u64) m (vec-got (of-module M-MEMORIES) k "unknown memory") wide (memory-wide? m))
-    (if (>= a 128) (bad "malformed memop flags") (> align size) (bad "alignment must not be larger than natural") (and (not wide) (> (bits-above off) 0)) (bad "offset out of range"))
+    (if (>= a 128) (bad "malformed memop flags") (> align size) (bad "alignment must not be larger than natural") (and exact (!= align size)) (bad "atomic alignment must be natural") (and (not wide) (> (bits-above off) 0)) (bad "offset out of range"))
     (store8 at 0 off) (store8 at 8 k) (address-type wide)))
 (def (bits-above off) (!= (>> off 32) 0))
 (def (access-place at wide r)
@@ -523,6 +524,36 @@
                    (operand-take V128 1) (operand-take V128 0) (shuffled-half p (scratch 6)) (shuffled-half (+ p 8) (scratch 7)) (simd-push (scratch 6) (scratch 7))))
     (u< (- n 21) 14) (lane-alone n)
     (simd-of n)))
+;; OPERATIONS behind 0xfe: one thread runs, so each is done at once; that an address is aligned they do ask. By seven come loads, stores and what reads, works
+;; and writes, for values of 32, 64, 8, 16 bits as I32 and of 8, 16, 32 as I64.
+(def (atomic-load which) (if (< which 2) which (+ (* 2 which) 1)))
+(def (atomic-store which) (if (< which 2) which (+ which 2)))
+(def (atomic-work g wide) (+ g (if (< g 2) 0x6a 0x6f) (if wide 18 0) (- 0 FIRST-NUM)))      ; add, sub, and, or, xor
+(def EXCHANGE 5) (def COMPARE 6)
+(late (aligned a mask) (if (& a mask) (trap "unaligned atomic") a))
+(late (exchanged old wanted new) (if (= old wanted) new old))
+;; Nobody else could wake who waits: what ends at once is left, or the time.
+(late (waits-alone wanted there time) (if (!= wanted there) 1 (< time 0) (trap "Atomics.wait cannot be called in this context") 2))
+(def (atomic-place size at)      ; of the address on top of the stack
+  (let (wide (memory-wide? (vec-got (of-module M-MEMORIES) (load8 at 8) "unknown memory")) a (access-place at wide (pop-reg (address-type wide))) m (- (<< 1 size) 1))
+    (if m (do (say-const (scratch 5) m) (say-row aligned (scratch 0) a (scratch 5)) (scratch 0)) a)))
+(closed (atomic-op n)
+  (let (which (% (- n 0x10) 7) group (/ (- n 0x10) 7) at (fresh 16))
+    (if (= n 3) (if (u8) (bad "zero byte expected"))
+      (u< n 3) (let (size (max n 2) size (if (= n 2) 3 2) x (access-aligned size at 1) time (if n (pop-reg I64) 0) v (pop-reg (if (= n 2) I64 I32)) a (atomic-place size at))
+        (do (say-row (+ LOADS (- size 2)) (scratch 5) a (memory-reg (load8 at 8)))
+            (if (= n 0) (say-const (push-new I32) 0) (do (say-move (scratch 6) time) (say-row waits-alone (scratch 6) v (scratch 5)) (say-move (push-new I32) (scratch 6))))))
+      (not (u< n 0x4f)) (bad "illegal opcode") (< n 0x10) (bad "illegal opcode")
+      (let (k (atomic-load which) s (atomic-store which) t (load-gives k) x (access-aligned (load-size k) at 1))
+        (if (= group 0) (let (a (atomic-place (load-size k) at)) (say-row (+ LOADS k) (push-new t) a (memory-reg (load8 at 8))))
+          (let (v (pop-reg t) wanted (if (= group (+ COMPARE 2)) (pop-reg t) 0) a (atomic-place (load-size k) at) m (memory-reg (load8 at 8)) g (- group 2))
+            (if (= group 1) (say-three (+ STORES s) v a m)
+              (do (say-row (+ LOADS k) (scratch 5) a m)
+                  (if (= g EXCHANGE) (say-move (scratch 6) v)
+                    (= g COMPARE) (do (say-move (scratch 6) v) (say-row exchanged (scratch 6) (scratch 5) wanted))
+                    (say-row (+ NUM-DOES (atomic-work g (= t I64))) (scratch 6) (scratch 5) v))
+                  (say-three (+ STORES s) (scratch 6) a m) (say-move (push-new t) (scratch 5))))))))))
+
 ;; OPERATIONS behind 0xfb: on structs, arrays, i31 and what a reference leads to.
 (def (object-type kind) (let (t (type-at (type-number (u32)))) (if (= (type-kind t) kind) t (mismatch))))
 (def (to-type t null) (ref-to (load8 t 56) null))
@@ -658,6 +689,7 @@
       0xfb (object-op (u32))
       0xfc (bulk-read (u32))
       0xfd (simd-op (u32))
+      0xfe (atomic-op (u32))
       (bad "illegal opcode"))))
 (def (unreachable-trap x) (trap "unreachable"))
 (def (put-stop) (do (put-const (scratch 1) 0) (put unreachable-trap (scratch 1) (scratch 1) (scratch 1)) (put O-RET 0 (scratch 1) 0)))
