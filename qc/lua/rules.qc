@@ -458,7 +458,7 @@
   (if (and JS (or (= k A-MUL) (= k A-UNM)) (ints? a b)) (js-times 1 (int-of a) (if (= k A-MUL) (int-of b) -1))
     (ints? a b) (int-val (int-op k (int-of a) (int-of b)))
     (and (not JS) (unseen? a b)) (let (x (num-op k (num-of a) (num-of b))) (if (f<= x x) (num-val x) (arith-here k a b)))
-    (big-among? a b) (js-big-mixed k a b)
+    (and JS (big-among? a b)) (js-big-mixed k a b)
     (or JS (and (float? a) (float? b))) (num-val (num-op k (as-float a) (as-float b)))
     (arith-here k a b)))
 (def (bitwise k (a val) (b val)) val
@@ -577,7 +577,7 @@
           or-same (<= (int-of a) (int-of b)) (< (int-of a) (int-of b)))
       (and (str? a) (str? b)) (less-text a b or-same)
       (and JS (or (= a 0) (= b 0))) 0
-      (big-among? a b) (js-big-less a b or-same)
+      (and JS (big-among? a b)) (js-big-less a b or-same)
       JS (if (js-no-objects? a b) (less-mixed a b or-same) (less-asked a b or-same))
       (let (m (either-method a b name))
         (if (!= m 0) (lua-truth (meta-call-2 m a b))

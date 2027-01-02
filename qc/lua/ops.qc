@@ -31,7 +31,7 @@
 (def (js-add-other (a val) (b val)) val
   (if (and (str? a) (str? b)) (str-join a b) (or (str? a) (str? b)) (js-add-str a b)
     (and (small? a) (float? b)) (js-whole-plus (int48 a) (num-of b)) (and (float? a) (small? b)) (js-whole-plus (int48 b) (num-of a))
-    (big-among? a b) (js-big-mixed A-ADD a b)
+    (and JS (big-among? a b)) (js-big-mixed A-ADD a b)
     (js-no-objects? a b) (js-mixed-plain 0 a b)   ; neither is a text here
     (js-add-mixed a b)))
 ;; Where nobody can see the form of a and b, one question answers for both: what is no float gives no number (NaN), and so does the result.
@@ -76,7 +76,7 @@
   (if (and (not JS) (unseen? a b))
       (let (x (f/ (num-of a) (num-of b)))
         (if (f<= x x) (num-val x) (ints? a b) (num-val (f/ (float (int-of a)) (float (int-of b)))) (arith-here A-DIV a b)))
-    (big-among? a b) (js-big-mixed A-DIV a b)
+    (and JS (big-among? a b)) (js-big-mixed A-DIV a b)
     (or JS (and (float? a) (float? b))) (num-val (f/ (as-float a) (as-float b)))
     (ints? a b) (num-val (f/ (float (int-of a)) (float (int-of b))))
     (arith-here A-DIV a b)))
@@ -84,12 +84,12 @@
   (if (and (ints? a b) (> (int-of b) 0))
     (if (or (not JS) (>= (int-of a) 0)) (let (r (mod-of (int-of a) (int-of b))) (if JS (int-word r) (int-val r)))
       (let (r (% (int-of a) (int-of b))) (if (= r 0) (js-mod-plain a b) (int-word r))))
-    (big-among? a b) (js-big-mixed A-MOD a b)
+    (and JS (big-among? a b)) (js-big-mixed A-MOD a b)
     JS (if (js-no-objects? a b) (js-mod-plain a b) (js-mod-other a b))
     (mod-other a b)))
 (closed (mod-other (a val) (b val)) val (if (float-among? a b) (num-val (float-mod (to-num a) (to-num b))) (arith-here A-MOD a b)))
 (def (float-among? (a val) (b val)) (if (float? a) (number? b) (float? b) (number? a) 0))
-(def (lua-pow (a val) (b val)) val (if (big-among? a b) (js-big-mixed A-POW a b) (or JS (float-among? a b) (ints? a b)) (num-val (power-of (if JS (as-float a) (to-num a)) (if JS (as-float b) (to-num b)))) (arith-here A-POW a b)))
+(def (lua-pow (a val) (b val)) val (if (and JS (big-among? a b)) (js-big-mixed A-POW a b) (or JS (float-among? a b) (ints? a b)) (num-val (power-of (if JS (as-float a) (to-num a)) (if JS (as-float b) (to-num b)))) (arith-here A-POW a b)))
 (def (lua-idiv (a val) (b val)) val
   (if (and (ints? a b) (!= (int-of b) 0) (!= (int-of b) -1)) (int-val (idiv-of (int-of a) (int-of b))) (arith-here A-IDIV a b)))
 (def (lua-band (a val) (b val)) val (bitwise A-BAND a b))
@@ -159,7 +159,7 @@
     (ints? a b) (= (int-of a) (int-of b))
     (js-nullish? a) (js-nullish? b) (js-nullish? b) 0
     (or (and (number? a) (number? b)) (and (str? a) (str? b)) (and (table? a) (table? b))) (lua-eq a b)
-    (big-among? a b) (js-big-eq a b)
+    (and JS (big-among? a b)) (js-big-eq a b)
     (js-no-objects? a b) (js-eq-other a b)
     (js-eq-asked a b)))
 (def (js-ne (a val) (b val)) (lua-flip (js-eq a b)))
