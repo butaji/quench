@@ -418,7 +418,7 @@
 ;; EXAMPLES (mix/examples.qc) are read from the frame at hand and from objects that are whole.
 (room FRAME-AT 8)
 (def (in-part? p from) (u< (- p (load8 HEAP from)) (- (load8 HEAP (if (= from 96) 0 (+ from 8))) (load8 HEAP from))))
-(def (at-hand-now? p) (and (= (& p 7) 0) (or (u< (- p (load8 FRAME-AT 0)) 512) (in-part? p 56) (in-part? p 96) (in-part? p 72) (u< (- p (int (table))) (- (int (take 0)) (int (table)))))))   ; the last: what stays for good, as the texts of the program
+(def (at-hand-now? p) (and (= (& p 7) 0) (or (u< (- p (load8 FRAME-AT 0)) 512) (in-part? p 56) (in-part? p 96) (in-part? p 72) (between? p (int (fn FIRST-OWN)) (- (load8 (fn 0) 48) 8)) (between? p (load8 FIRST-LUA 8) (- (int (take 0)) 8)))))   ; the last two: what stays for good, in the file and as the texts of the program. Between them not all is there, and an example may lead along a way that no run takes
 (def (examples-in at) (do (store8 ONE-NUMBER 0 JS) (store8 FRAME-AT 0 at) (store8 EXAMPLES 0 at-hand-now?)))
 ;; The registers as the round before left them, of which each is an example if only one row of the loop writes it.
 (room REGISTERS-LEFT (* 8 MOST-REGISTERS))
@@ -723,7 +723,7 @@
         ;; Each part is a question to the system. A run of Lua that compiles nothing is far below its goal for memory, and its start is short.
         (let (compiles (not nj)) (if (or JS compiles) (all-parted compiles)))
         ;; They get pages of their own: a write beside our records would bring in what lies around those in the file. In a finished program they stand beside them.
-        (if (and (= PAGE 4096) (not aot)) (store8 (fn 0) 0 (/ (pages (* FN (made))) FN))) (store8 FIRST-LUA 0 (made))
+        (if (and (= PAGE 4096) (not aot)) (store8 (fn 0) 0 (/ (pages (* FN (made))) FN))) (program-begins)
         (begun aot)
         (if nj (do (classes-on) (lua-file sp 2))
           aot
