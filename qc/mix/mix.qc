@@ -884,9 +884,9 @@
   (let (e (if (load8 EXAMPLES 0) (example x) NO-EXAMPLE) g (if (= e NO-EXAMPLE) -1 (form-of (const e VAL))))
     (and (not (wish x (if (> g 0) g asked))) (> g 0) (not (let (is (applied (+ g 1) x)) (and is (known (- is 1))))) (let (why (load8 (load8 FORMS 0) 0)) (and (leaves t why 1) (do (formed-or-leaves t why x g) 1))))))
 (def (formed-or-leaves t why x g) (let (is (fresh-register INT 3)) (do (put (+ g 1) is x 0) (one-way t is 0 why) (being! x (of-form g)))))
-;; X is an object of kind K from here on, for its whole life: whoever brings anything else leaves. Above K's byte the word behind its first one, which only that kind has.
+;; X is an object of kind K from here on, for its whole life: whoever brings anything else leaves. It is asked as `object-word?` asks, so nobody asks again. Above K's byte the word behind its first one, which only that kind has.
 (def (kind-or-leaves t why x k)
-  (do (one-way t (let (k (int-const (kept-constant))) (make 38 k (make 24 (moved x INT) k))) 0 why)
+  (do (one-way t (let (k (int-const (+ (kept-constant) 1))) (make 38 k (make 24 (moved x INT) k))) 0 why)
       (one-way t (let (w (>> k 8)) (if w (make 36 (make-load 19 x 8) (int-const w)) (make 36 (make-load 16 x 0) (int-const k)))) 0 why) (being! x (& k 255))))
 ;; A call of one of the three: gives the result + 1, or 0.
 (def (form-call t g x)
@@ -911,13 +911,23 @@
 (room BELIEF-AT 8)
 (def (belief-space n) (let (a (load8 BELIEF-AT 0)) (if (> (+ a n) (- MOST-BELIEVED 8)) (wrong "a function has too many loops within each other\n")) (store8 BELIEF-AT 0 (+ a (& (+ n 7) -8))) (+ BELIEF-SPACE a)))
 (def BELIEF 64)
+;; Behind the slots: which words of memory no longer stood there after a round, a bit each, by what they are a word of, as registers are counted anew on each
+;; visit. Two of them may share a bit: then the loop reads one more.
+(def ENDED-BYTES 512)
+(def (origin-path r deep)
+  (let (op (made-op r) a (made-a r))
+    (if (known r) (lo r) (= op 1) (origin-path a deep) (and (loads (& op 65535)) (> deep 0)) (^ (* (+ (origin-path a (- deep 1)) (made-b r)) GOLDEN-MULTIPLIER) op) (being r))))
+(def (ended-key e) (>> (* (+ (* (+ (if (= (load8 e 8) NONE) 0 (origin-path (load8 e 8) 4)) (load8 e 16)) 0x9e3779b1) (load8 e 24)) GOLDEN-MULTIPLIER) 52))
+(def (ended-bits l key) (let (q (load8 l 208)) (+ q (load8 q -8) (& (>> key 3) -8))))
+(def (no-more? l e) (let (key (ended-key e)) (& (>> (load8 (ended-bits l key) 0) (& key 63)) 1)))
+(def (no-more! l e) (let (key (ended-key e) p (ended-bits l key)) (store8 p 0 (| (load8 p 0) (<< 1 (& key 63))))))
 (def (believed pc)
   (let (bytes (rec go (f (load8 HELD 0) n 0) (if f (go (load8 f 16) (+ n (* BELIEF (load8 f 8)))) n))
         known (if pc (rec go (b (load8 BELIEFS 0)) (if (and b (or (!= (load8 b 8) pc) (!= (load8 b 16) bytes))) (go (load8 b 0)) b)) 0))
     (if known (+ known 24)
-      (let (b (belief-space (+ 24 bytes)))
+      (let (b (belief-space (+ 24 bytes ENDED-BYTES)))
         (if pc (do (store8 b 0 (load8 BELIEFS 0)) (store8 b 8 pc) (store8 BELIEFS 0 b)))
-        (clear-bytes (+ b 24) bytes)
+        (clear-bytes (+ b 24) (+ bytes ENDED-BYTES))
         (store8 b 16 bytes)
         (+ b 24)))))
 ;; Loops within one that knows more now start from better values: what was believed since UNTIL and has no bound is asked again.
@@ -2418,7 +2428,7 @@
         (if (> (load8 l 248) 0) (store8 l 248 0))
         (store8 SKIPPED 0 0)
         (guesses l slot-guessed)
-        (rec go (i (first-entry)) (if (< i (load8 ENTRY-COUNT 0)) (let (e (entry i)) (if (or (load1 (+ l 72 (& i 127)) 0) (= (load8 e 24) INT)) (do (store1 (+ l 72 (& i 127)) 0 1) (note! e 0))) (go (+ i 1)))))
+        (rec go (i (first-entry)) (if (< i (load8 ENTRY-COUNT 0)) (let (e (entry i)) (if (or (load1 (+ l 72 (& i 127)) 0) (= (load8 e 24) INT) (>= i (load8 l WERE-THERE)) (and (load8 e 0) (no-more? l e))) (do (store1 (+ l 72 (& i 127)) 0 1) (note! e 0))) (go (+ i 1)))))
         (let (k (if g (load8 g 24) (join t)) wishes (load8 WISHES 0) general (load8 GENERAL 0) two (and can-split (not g) (not general) (load8 t 40) (not (leaves-head? l)) (< (load8 ROWS-DONE 0) (most-done)) (has-room t) (wished l)))
           (store8 l 24 k) (store8 l 48 0) (store8 l 56 (load8 ENTRY-COUNT 0)) (store8 l 64 (first-entry))
           (rec go (i 0) (if (< i (load8 l 32)) (let (p (loop-item l i) c (load8 p 0)) (if (& c 1) (let (idx (>> c 32)) (remember (if (>= idx 0x10000) (- idx 0x10000) (load8 (loop-item l idx) 8)) (& (>> c 8) 0xffffff) (& (>> c 1) 127) (load8 p 8)))) (go (+ i 1)))))
@@ -2523,7 +2533,7 @@
   (rec go (i (load8 l 64) less 0)
     (if (= i (max (load8 l 56) (load8 l 64))) (store8 l 48 (| (load8 l 48) (* OPEN-HERE less)))
       (or (and (>= i (load8 FLOOR 0)) (load8 (entry i) 0)) (load1 (+ l 72 (& i 127)) 0)) (go (+ i 1) less)
-      (do (store1 (+ l 72 (& i 127)) 0 1) (go (+ i 1) 1))))
+      (do (store1 (+ l 72 (& i 127)) 0 1) (no-more! l (entry i)) (go (+ i 1) 1))))
   ;; A round that is walked again anyway tries them for nothing, but not for ever: loops within loops could send each other back.
   (if (and (load8 t 40) (<= (- (rows) (load8 l 16)) (if (not (load8 l 48)) (round-limit) (< (load8 ROWS-DONE 0) FEW-DONE) (* 8 (round-limit)) -1))) (do (guesses l slot-nearer) (if (& (load8 l 48) BOUNDS-ANEW) (doubt (load8 l 208)))))
   ;; Only a round that held says which reads go on into the next.
