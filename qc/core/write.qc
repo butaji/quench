@@ -108,9 +108,11 @@
 (def (fact r) (+ FACTS (* r FACT)))
 (def (kind r) (fact-kind (fact r)))
 (def (kind! r k) (do (store1 (fact r) 6 k) r))
+(room GIVES-UP 8)   ; who set it catches what is thrown where a function has more registers than a row can name
+(def (gives-up! x) (store8 GIVES-UP 0 x))
 (def (register k)
   (let (r (load8 REGISTERS 0) f (range-at r))
-    (if (>= r NONE) (wrong "too many registers\n"))
+    (if (>= r NONE) (if (load8 GIVES-UP 0) (throw (val 0)) (wrong "too many registers\n")))
     (store8 REGISTERS 0 (+ r 1))
     (store8 f 0 LOWEST) (store8 f 8 HIGHEST)
     (store8 (fact r) 0 (<< k 48)) r))

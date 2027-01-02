@@ -1,0 +1,8 @@
+function a(x){ return {runtime_idx:22};/*c*/ }
+(x,y) => x+y
+async function* name ( q ) { yield 1 }
+x=>{ return x }
+m(a){return 1} async n(){} function(){ return ()=>3 } ()=>3
+async x => await x ()=>({a:1})
+23
+TypeError
