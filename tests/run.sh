@@ -231,6 +231,8 @@ mixed 'collect is of a layer behind' "$runtime (def (breach) (collect 0))" mix
 for breach in '(store8 LOOPS 0 1)' '(let (p LOOPS) (load8 p 0))' '(clear-bytes LOOPS 8)'; do
     mixed 'a room of another layer is only read' "(use \"core/read.qc\") (use \"mix/mix.qc\") (def (breach) $breach) (def (main sp) (breach))" lua
 done
+# Facts tell a value by the one number of the form that made it.
+mixed 'my-val is a form, but there for each language' '(either JS 0 1) (form (my-val n) val (if JS (val n) (val (+ n 1)))) (def (my? (v val)) (int v)) (def (my-of (v val)) (int v)) (def (main sp) (int (my-val (load8 sp 0))))'
 mixed 'an argument has another type' '(def (word (v val)) (int v)) (def (main sp) (word (load8 sp 0)))'
 # Only mix makes a result: what is printed is no number, no place in a program, and nothing that another function calls one.
 result='(def (shown (r result)) (load8 r 0)) (def (made-so x) result x)'
@@ -304,7 +306,7 @@ reject frame 'dynamic frame in static function'
 reject source 'source address escaped specialization'
 echo "Jones, GPC and projection checks passed"
 ) & jobs="$jobs $!"
-for name in basic switches generators async defaults plain-values arrow-this classes patterns for-of fields spread templates string-search js-class-constructors js-object-methods js-private-fields js-private-brands js-private-gc js-private-static-fields js-private-more js-optional-call function parameters arrows identifiers receiver numbers eval references lexical blocks given-on linked construct call-effects fields-set loose turned methods owners shared sized try regexp accessors maps js-dates json arms js-library keys members; do (
+for name in basic switches generators async defaults plain-values arrow-this classes patterns for-of fields spread templates string-search js-class-constructors js-object-methods js-private-fields js-private-brands js-private-gc js-private-static-fields js-private-more js-optional-call function parameters arrows identifiers receiver numbers eval references lexical blocks given-on linked construct call-effects fields-set loose turned methods owners shared sized try regexp accessors maps js-dates json arms js-library keys members typed; do (
     expected=$(cat "tests/$name.txt")
     check_output "$name (no JIT)" "$expected" target/quench --no-jit "tests/$name.js"
     check_output "$name (default)" "$expected" target/quench "tests/$name.js"

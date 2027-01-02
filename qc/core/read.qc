@@ -612,7 +612,8 @@
     (if (< n end)
       (let (f (fn n) w (fn-code f) other (+ w SECOND))
         (if (differs w)
-          (if (= (what w) 1) (let (o (function)) (do (copy8 (fn o) f (/ FN 8)) (to-other w) (store8 (fn o) 24 other) (store8 other 32 o) (store4 (fn o) 32 (| (load4 (fn o) 32) OF-OTHER))))
+          (if (= (what w) 1) (let (o (function)) (do (if (& (fn-notes f) FORM) (wrong-word w " is a form, but there for each language"))   ; facts tell values by the one number of their form
+              (copy8 (fn o) f (/ FN 8)) (to-other w) (store8 (fn o) 24 other) (store8 other 32 o) (store4 (fn o) 32 (| (load4 (fn o) 32) OF-OTHER))))
             (= (meaning w) n) (do (store4 other 28 (load4 w 28)) (store8 other 32 (made)) (members other (fn-rows f) (- (load4 other 24) 4))
                                   (rec go (m (load8 other 32)) (if (< m (made)) (do (store4 (fn m) 32 (| (load4 (fn m) 32) OF-OTHER)) (go (+ m 1))))))))
         (each (+ n 1) end)))))
