@@ -37,7 +37,7 @@ static long peak(pid_t pid) {
 }
 
 int main(int argc, char **argv) {
-    if (argc != 4) return 1;
+    if (argc < 3) return 1;
     int memory = !strcmp(argv[1], "rss");
     int status;
     pid_t pid;
