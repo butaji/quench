@@ -420,11 +420,21 @@
 (def (single-place x s single hint avoid i) (if (and single (fixed x)) s (float-place x s hint avoid 0 i)))
 (def (single-ready x p s single i)
   (if (and single (fixed x)) (do (vex 1 2 0 s 0 0) (b 0x10) (rip-rel s TO-WORD (single-bits (constant-of x)) 0) (put-text)) (float-ready x p s i)))
+;; A ROTATION: both shifts of one value, whose lengths are a whole word together. How far right it goes, or 0.
+(def (rotated a b i)
+  (let (u (sum-of a i) v (sum-of b i) r (its-row u) s (its-row v))
+    (if (and (>= u 0) (>= v 0) (fixed (row-b r)) (fixed (row-b s)) (= (row-a r) (row-a s)) (not (fixed (row-a r)))
+             (= (+ (row-op r) (row-op s)) 67) (or (= (row-op r) 33) (= (row-op r) 34)) (= (+ (constant-of (row-b r)) (constant-of (row-b s))) 64))
+      (constant-of (row-b (if (= (row-op r) 34) r s))) 0)))
+(def (print-rotated d a n)
+  (let (to (goal d RAX) p (find-place a RAX to 0 0))
+    (vex 3 3 1 to 0 p) (b 0xf0) (pair to p) (b n) (put-text) (ready a p RAX)))
 (def (print-two op d a b i)
   (let (wide (and (= op 24) (> i 0) (= (its-op (- i 1)) 29)))
   (if (and wide (!= d a) (wide-sum? b a i)) (print-wide-sum d b a)
     (and wide (!= d b) (wide-sum? a b i)) (print-wide-sum d a b)
     (and (= op 24) (word-float d a b i)) 0
+    (and (= op 31) (rotated a b i)) (print-rotated d (row-a (its-row (sum-of a i))) (rotated a b i))
     (and (swaps op) (fixed a) (not (fixed b))) (print-two op d b a i)
     (and (= op 24) (not (fixed b)) (>= (times-of a i) 0) (< (times-of b i) 0)) (print-two op d b a i)
     ;; What the row changes lies where the result will: no register is taken from another value for it, and nothing moved.
