@@ -73,3 +73,12 @@ function f(x=1) { "use strict"; }
 var f=(x=1)=>{ "use strict"; };
 var f=(x=1,y=)=>0;
 function f(x=1) { let x; }
+var bad = `unclosed
+var bad = `${}`
+var bad = `\8`
+var bad = `\00`
+var bad = `\x1`
+var bad = `\u{110000}`
+class Both { constructor() {} constructor() {} }
+var C = class Bad { broken( {} }
+class {}

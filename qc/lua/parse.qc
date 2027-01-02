@@ -476,7 +476,7 @@
     (copy outer P PARSER-SIZE)
     ;; A protected JS block runs as a function but inherits the enclosing
     ;; function's source line. Zero still denotes script code.
-    (function-start self mine (if (and JS (= method 2)) (g F-LINE) line) (if JS (if (= method 2) (<< (reads-in) LATER) (& method -16)) 0))
+    (function-start self mine (if (and JS (= method 2)) (g F-LINE) line) (if JS (if (= method 2) (<< (later-around) LATER-BITS) (& method -16)) 0))
     (if (telling?) (told-function line))
     (let (n (call text method line))
       ;; Restore the enclosing slots before forwarding captures or reading the body again.
@@ -485,7 +485,7 @@
       (if (and (> (g LEARNED) (g F-LOCALS)) (not (load8 outer LEARNED)))
         (do (rewind-functions first mark) (pop-locals (g F-LOCALS)) (copy P outer PARSER-SIZE) (function-read text method self global))
         (let (f (do (if (and JS (!= method 2) (not (returned?))) (emit O-RET 0 (constant (reg) (val 0)) 0)) (function-end (if JS (& n 0xffffffff) n))) ups (g F-UPS)
-              flags (if JS (| (js-flags n) (case (& method 15) (1 4) JS-ARROW (if (& method 16) JS-ARROW 0))) 0))
+              flags (if JS (| (js-flags n) (case (& method 15) (1 4) JS-NONCONSTRUCTOR 8 JS-CLASS (if (& method 16) JS-NONCONSTRUCTOR 0))) 0))
           (copy (+ P F-ROWS) (+ outer F-ROWS) (- F-END F-ROWS))
           ;; Script functions that capture only globals already have all their inputs.
           (if (and JS global (not (eval-env)) (or (not ups) (and (= ups 1) (= (load4 mine 0) 0))))

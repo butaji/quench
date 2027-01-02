@@ -25,6 +25,75 @@ sys.path.insert(0, str(root / "bench"))
 import against
 
 
+class PortableLanes(unittest.TestCase):
+    def test_strict_order_requires_paired_support_on_all_measures(self):
+        def row(n):
+            return dict(startup_ns=n, setup_ns=200, full_ns=200+10*n, peak_kib=n)
+        samples = {name: [row(101-i)] * 9 for i, name in enumerate(against.LANES)}
+        scores = against.mode_order(samples, 20)
+        self.assertEqual(len(scores), 6)
+        self.assertTrue(all(v["status"] == "pass" and 1 < v["factor"] < 1.1 for v in scores.values()))
+        samples["DEF"] = [row(101)] * 9
+        self.assertEqual(against.mode_order(samples, 20)["DEF>NOJ.startup"]["status"], "tie")
+        samples["DEF"] = [row(102)] * 9
+        self.assertEqual(against.mode_order(samples, 20)["DEF>NOJ.memory"]["status"], "inversion")
+        samples["DEF"] = [row(99)] * 7 + [row(102)] * 2
+        self.assertEqual(against.mode_order(samples, 20)["DEF>NOJ.startup"]["status"], "inconclusive")
+        samples["DEF"] = [dict(row(99), full_ns=200)] * 9
+        self.assertEqual(against.mode_order(samples, 20)["AOT>DEF.throughput"]["status"], "unmeasurable")
+
+
+    def test_argv_probes_verify_the_script_and_every_trip(self):
+        source = Path("app with spaces.lua")
+        args = SimpleNamespace(generator="portable", quench="quench", lua="lua",
+                               lua55="lua55", luajit="jit", probe="probe",
+                               trials=5, instant=False, verify_only=False)
+        calls = []
+        def check(*argv, want=None, probe=False):
+            if argv[0] == args.lua:
+                return str(argv[-1]).encode()
+            self.assertEqual(want, str(argv[-1]).encode())
+            calls.append(argv)
+            return 110 if "lua55" in argv or "jit" in argv else 100
+        with patch.object(against, "run", side_effect=check):
+            for lane in ("NOJ", "DEF"):
+                pair = against.commands(args, lane, source, {})
+                against.measure(args, pair, source, 30)
+        for command in (("quench", "--no-jit"), ("quench",), ("lua55",), ("jit",)):
+            for n in ("0", "-1", "1", "4", "5", "6", "17", "30"):
+                self.assertIn((*command, source, n), calls)
+            self.assertIn(("probe", "ns", *command, source, "-1"), calls)
+            self.assertIn(("probe", "rss", *command, source, "30"), calls)
+
+    def test_partial_failure_keeps_independent_scores(self):
+        args = SimpleNamespace(generator="portable", suite="apps", size="auto", complexity="auto",
+                               pressure="auto", rounds=10, version="clang", engines={}, before=None,
+                               lua="lua", quench="qc", lua55="lua55", luajit="jit", code=False,
+                               instant=False, compact=False, staged=True, verify_only=False)
+        def rows(n):
+            return [dict(startup_ns=n, setup_ns=200, full_ns=200+10*n, peak_kib=n)] * 5
+        case_image = Path("app")
+        data = {"aot": rows(100), "clang": rows(110)}
+        with tempfile.TemporaryDirectory() as tmp, patch.object(against.instant, "driver_hashes", return_value={}), \
+             patch.object(against, "build", return_value={"aot": case_image}), patch.object(against, "measure",
+             side_effect=[data, RuntimeError("mismatch"), data]):
+            case = Path(tmp)
+            self.assertFalse(against.compare(args, 0, case, 1))
+            row = against.result(case)
+            self.assertEqual(row["status"], "error")
+            self.assertEqual(row["errors"], {"DEF": "mismatch"})
+            self.assertEqual(len(row["metrics"]), 6)
+            self.assertEqual(len(row["misses"]), 9)
+            self.assertIn("DEF.startup", row["misses"])
+            self.assertTrue(all(m["factor"] == 1.1 for m in row["metrics"].values()))
+            path = case / "matrix.json"
+            against.save_matrix(path, {0: dict(row, seed=0, size="XS", complexity="XS")})
+            report = json.loads(path.read_text())
+            self.assertEqual(report["passes"]["AOT.memory"], 1)
+            self.assertEqual(report["passes"]["DEF.memory"], 0)
+            self.assertEqual(report["outright_triples"], 0)
+
+
 class PerformanceTargets(unittest.TestCase):
     def check(self, start=100, work=1000, rss=100, trials=5):
         def rows(s, w, r):

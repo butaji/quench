@@ -20,7 +20,7 @@
         (sum-told s r k from)))))
 ;; The memory of 32 bits whose size register r holds, or 0.
 (def (sized-by r)
-  (if (only-op? r 19)
+  (if (and (!= r NONE) (only-op? r 19))
       (let (q (row-there (only-row r)) s (fresh SUM))
         (do (sum-at s (row-a q) (+ (row-b q) 8) 0)
             (let (m (load8 s 8)) (if (and (= (load8 s 0) NONE) (near-memories? m) (= (& m (- PAGE-64K 1)) 0) (not (memory-wide? m))) m 0))))
@@ -37,12 +37,12 @@
 (def (unchanged? r from to) (or (= r NONE) (>= (only-row r) 0) (rec go (i from) (or (= i to) (let (q (row-there i)) (and (!= (row-op q) O-LOOP) (not (writes-reg? q r)) (go (+ i 1))))))))
 ;; The way behind row I only says that the bytes aren't there.
 (def (traps-behind? i) (let (call (row-there (+ i 1))) (and (= (row-op call) O-CALL) (= (row-a call) outside))))
-;; `if` in row I, if it only asks for bytes that an access needs: size < end, and traps, or start < size, and goes on. Gives where the way begins that stays, or 0.
+;; `if` in row I, if it only asks for bytes that an access needs: size < end, and traps, or start < size, and goes on; a number may be added on either side. Gives where the way begins that stays, or 0.
 (def (guard? i)
   (let (q (row-there i) c (row-a q) e (row-place q) traps (traps-behind? i) stays (if traps e i))
     (if (and (= (row-op (row-there e)) O-ELSE) (only-op? c 37) (or traps (traps-behind? e)))
-        (let (test (row-there (only-row c)) m (sized-by (if traps (row-a test) (row-b test))) end (fresh SUM))
-          (if m (do (sum-at end (if traps (row-b test) (row-a test)) (not traps) (only-row c)) (if (access-follows? (+ stays 1) m end) (+ stays 1) 0)) 0))
+        (let (at (only-row c) test (row-there at) size (fresh SUM) m (do (sum-at size (if traps (row-a test) (row-b test)) 0 at) (sized-by (load8 size 0))) end (fresh SUM))
+          (if m (do (sum-at end (if traps (row-b test) (row-a test)) (- (not traps) (load8 size 8)) at) (if (access-follows? (+ stays 1) m end) (+ stays 1) 0)) 0))
       0)))
 (def (gone-from keep i to) (if (< i to) (do (store8 (nth keep i) 0 -1) (gone-from keep (+ i 1) to))))
 (closed (guards-away f)

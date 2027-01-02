@@ -207,9 +207,11 @@
       (js-cuts kind a b new)
       (assign-to kind a b new)
       (seen X-VALUE (if post old (= kind X-VALUE) a new) 0))))
+;; Where the token behind a piece of a template begins: does it begin a value or follow the whole?
+(room BEHIND-PIECE 16)
 ;; A '/' begins a pattern where no value stands in front of it.
 (def (pattern? prev)
-  (case (g TOK) ('/' '/=') (not (case prev ('<name>' '<number>' '<string>' ')' ']' '++' '--' 'true' 'false' 'null') 1 0)) 0))
+  (case (g TOK) ('/' '/=') (if (= (- (g START) (load8 BEHIND-PIECE 0)) 0) (load8 BEHIND-PIECE 8) (not (case prev ('<name>' '<number>' '<string>' ')' ']' '++' '--' 'true' 'false' 'null') 1 0))) 0))
 (def (ascii-letter?) (u< (- (| (peek 0) 32) 'a') 26))
 (def (js-pattern-run) (let (end (g END)) (s POS (rec go (p (g POS)) (if (and (< p end) (not (starts (load1 p 0) PATTERN-SIGN)) (not (js-separator? p end))) (go (+ p 1)) p)))))
 (def (js-open-pattern) (syntax "unterminated regular expression"))
@@ -312,7 +314,7 @@
   (ends-at (load8 w 16)) (s F-LOOP (load8 w 24)) (record-over w))
 ;; The link that each function's prototype begins with.
 (def (js-maker-link? (t val) (key val))
-  (and (str? key) (= key (name-of "constructor"))
+  (and (= key (loadv ROOTS R-MAKER))
     (let (f (field-get t key)) (and (function-object? f) (> (size-of f) 16) (table? (loadv f 16)) (= (field-get (loadv f 16) (js-prototype)) t)))))
 (closed (js-next-key (obj val) (key val)) val
   (if (not (table? obj)) (val 0)
@@ -320,8 +322,8 @@
       (let (i (place-after t k) p (if (< i 0) -1 (next-place t i)))
         (if (>= p 0)
           (let (x (place-key t p))
-            (if (if (or (js-hidden? t p) (js-maker-link? t x)) 1 (rec shadow (o obj) (if (= o t) 0 (if (int? x) (integer-get o x) (field-get o x)) 1 (shadow (meta-of o)))))
-              (go t x) x))
+            (if (js-hidden? t p) (go t (js-hidden-key))   ; the last of those that are
+              (or (js-maker-link? t x) (rec shadow (o obj) (if (= o t) 0 (if (int? x) (integer-get o x) (field-get o x)) 1 (shadow (meta-of o))))) (go t x) x))
           (meta-of t) (go (meta-of t) (if (< i 0) k (val 0))) (val 0))))))
 (def (js-plain-const? (v val)) (or (js-nullish? v) (= (tag-of v) T-BOOL) (small? v) (float? v)))
 (closed (js-share-array p0 n) val
@@ -476,9 +478,10 @@
 (def (js-prototype) val (loadv ROOTS R-EQ))
 ;; A function's first cell holds its properties, created only on first use.
 (def (empty-home? (f val)) (and (> (size-of f) 16) (= (load8 f 16) 0)))
-(def (js-nonconstructor? (f val)) (& (load8 f 8) JS-ARROW))
-(def (js-constructor (f val)) val
-  (if (and (function-object? f) (not (js-nonconstructor? f))) f
+(def (js-nonconstructor? (f val)) (& (load8 f 8) JS-NONCONSTRUCTOR))
+;; A class takes nothing but the object that `new` or `super` has for it. The arguments have run by then, the initializers have not.
+(def (js-constructor (f val) (this val)) val
+  (if (and (function-object? f) (not (js-nonconstructor? f))) (do (if (& (load8 f 8) JS-CLASS) (store8 ROOTS R-FRESH-THIS this)) f)
     (thrown (js-error-object (loadv ROOTS R-TYPE-ERROR-PROTO) (str-text "not a constructor")))))
 (def (js-home (f val)) val
   (if (loadv f 16) (loadv f 16)
@@ -493,6 +496,10 @@
     (if (table? p) (meta-set t p)) t))
 ;; A new object is made like every table and then gets its prototype. If that is a class already, the two words of the object say so at once.
 (def (js-linked (t val) (p val)) val
+  (if (and (= (facts-say F-TURN t p) -1) (= p 0)) (js-plain-linked t) (js-linked-to t p)))
+;; An object that the program writes out: nothing has to be found out.
+(def (js-plain-linked (t val)) val (do (store8 t 24 (loadv ROOTS R-OBJECT-PROTO)) (store1 t 1 0) (class-put t NO-CLASS) t))
+(def (js-linked-to (t val) (p val)) val
   (let (p (if (table? p) p (loadv ROOTS R-OBJECT-PROTO)) c (if (= (facts-say F-TURN t p) -1) (load2 (layout-of p) 80) 0))
     (if (and c (!= c NO-CLASS)) (do (store8 t 24 p) (store1 t 1 0) (class-put t c) (js-like-others t p c))
       (do (meta-set t p) (if (and (= (facts-say F-TURN t p) -1) (u< (- (class-in t) 1) (- NO-CLASS 1))) (js-like-others t p (class-in t)) t)))))
@@ -522,7 +529,7 @@
     w))
 (def (new-from w) (load8 w 32))
 (closed (new-over w listed)
-  (emit-op js-constructor (arg (load8 w 32)) 0 -1)
+  (emit-op js-constructor (arg (load8 w 32)) (load8 w 8) -1)
   (js-call-over (load8 w 24) (load8 w 32) listed)
   (let (t (load8 w 8) at (load8 w 16) r (single -1) site (reg))
     (emit O-CONST site at (>> at 16)) (emit js-settled t t site)
@@ -563,9 +570,15 @@
 (def (js-top) (and (= (g F-LOCALS) 1) (= (g F-FRAME) 0) (js-own-block)))
 (def (js-read-before?) (and (js-own-block) (not (js-top))))
 (def (not-own-block?) (not (js-own-block)))
+;; BEFORE ITS TIME. A name that is there but has no value yet holds lua-nothing, and its status is JS-WAITING as long as what is read may run so early.
+(def JS-WAITING 3)
+(def (js-pending? i) (= (load1 (local i) 14) JS-WAITING))
 (def (var-given (name val) fixed r)
+  (let (i (find name)) (if (and (>= i 0) (js-pending? i)) (store1 (local i) 14 (if fixed CONST 0))))
   (if fixed (let (i (find name)) (if (and (>= i 0) (load1 (capture-flag i) 0)) (remark i ASSIGNED))) (assigned name 1))
   (variable name) (assign-to (e-kind) (e-a) (e-b) r))
+;; `let x;` has its time here, too.
+(def (let-comes (name val)) (let (i (find name)) (if (and (>= i 0) (js-pending? i)) (var-given name 0 (constant (reg) (val 0))))))
 (def (js-bind-global (name val))
   (let (g (loadv ROOTS R-GLOBALS))
     (if (not (field-slot g name)) (raw-set g name (val 0)))
@@ -641,7 +654,8 @@
 (def (ahead-deep n) (store8 AHEAD-AT 0 (+ (load8 AHEAD-AT 0) n)))
 (def (bit-pushed at b) (store8 AHEAD-AT at (+ (<< (load8 AHEAD-AT at) 1) b)))
 (def (bit-popped at) (let (w (load8 AHEAD-AT at)) (do (store8 AHEAD-AT at (>> w 1)) (& w 1))))
-(def (template-passed) (if (template-run) (do (ahead-deep 1) (bit-pushed 24 1))))
+;; Passes a piece of a template and what stands behind it.
+(def (template-passed) (let (more (template-run)) (do (if more (do (ahead-deep 1) (bit-pushed 24 1))) (next) (store8 BEHIND-PIECE 0 (g START)) (store8 BEHIND-PIECE 8 more))))
 ;; Where each bracket around it began, or 0 if it belongs to the value in front of it. What `=` or `=>` follows is marked by that: a pattern or an arrow
 ;; function begins there. Two places can share a mark, so who finds one looks again.
 (room BRACKETS (<< 1 18)) (room MARKS 4096)
@@ -657,8 +671,8 @@
     ')' (do (ahead-deep -1) (store8 AHEAD-AT 16 (bit-popped 8)) (next) (shut '=>'))
     '[' (do (opens prev) (next)) ']' (do (ahead-deep -1) (next) (shut '='))
     '{' (do (opens prev) (bit-pushed 24 0) (next))
-    '}' (do (ahead-deep -1) (if (bit-popped 24) (template-passed)) (next) (shut '='))
-    '`' (do (template-passed) (next))
+    '}' (do (ahead-deep -1) (if (bit-popped 24) (template-passed) (do (next) (shut '='))))
+    '`' (template-passed)
     (do (if (pattern? prev) (do (s POS (+ (g START) 1)) (js:pattern) (js:flags))) (next))))
 ;; Does the '{' that is here begin the body of a function that was named without the word?
 (def (body-begins? prev) (or (= prev '=>') (and (= prev ')') (not (load8 AHEAD-AT 16)))))
@@ -705,13 +719,13 @@
                   (let (said (& (js-does prev) ENDED) last (if said (js-noted (if (!= depth 0) NAMES-INNER NAMES-FUNCTION) last) last))
                     (do (js-past-function) (go '}' (if said -1 names) list last)))
                 (and (= k '{') (body-begins? prev)) (do (js-past-body (if (= prev '=>') head 0)) (go '}' names list last))
-                (let (what (if word 0 (= k 'var') NAMES-VAR (and top (= depth 0) (case k ('let' 'const' 'class') 1 0)) (if (= k 'const') NAMES-CONST NAMES-LEXICAL) (and (= k ',') (= names depth)) list 0)
+                (let (what (if word 0 (= k 'var') NAMES-VAR (and top (= depth 0) (case k ('let' 'const') 1 'class' (& (js-does prev) ENDED) 0)) (if (= k 'const') NAMES-CONST NAMES-LEXICAL) (and (= k ',') (= names depth)) list 0)
                       last (if what (js-noted what last) last))
                   (do (js-scan-next prev)
                       (go k (if (and what (!= k 'class')) depth (or (< (- (load8 AHEAD-AT 0) deep) names) (and (= k ';') (= depth names))) -1 names) (if what what list) last)))))))))
     (store8 PASSES 0 outer)))
 ;; A name or a pattern, as the places of the notes have it.
-(def (own-names) (if (comes? '*') (next)) (if (comes? '<name>') (own-name (token) 0) (names-of BINDS-OWN)))
+(def (own-names) (if (comes? '*') (next)) (if (comes? '<name>') (own-name (token) 0 0) (names-of BINDS-OWN)))
 (def (top-names kind visible)
   (let (lexical (>= kind NAMES-LEXICAL) fixed (if (= kind NAMES-CONST) FOR-GOOD 0))
     (if (comes? '*') (next))
@@ -755,15 +769,16 @@
 (closed (top-name (name val) lexical fixed visible)
   (if (< (find name) (g F-LOCALS))
     (if (or lexical (if (eval-env) (eval-local? name) (and (not visible) (= (top-used? name) 0) (< (g F-FREE) 48))))
-      (own-name name fixed)
+      (own-name name fixed (and lexical (not (eval-env))))
       (if (not (eval-env)) (js-bind-global name)))))
+(def (waits-now i) (do (store1 (local i) 14 JS-WAITING) (remark i ASSIGNED) (constant (load2 (local i) 12) (lua-nothing))))
 ;; Behind parameters that are more than names a `var` of their name is one more local, which begins with what the parameter has.
 (room PARAMETERS-END 8)
 (room LATER-FROM 8)   ; where the locals of the function around begin while the names of a part are read that has its whole body: a `var` named like one of these is that one
-(def (own-name (name val) fixed)
+(def (own-name (name val) fixed waits)
   (let (is (find name) given (and (>= is (g F-LOCALS)) (< is (load8 PARAMETERS-END 0))))
     (if (or given (and (< is (g F-LOCALS)) (not (and (load8 LATER-FROM 0) (>= is (load8 LATER-FROM 0))))))
-      (let (r (reg) i (new-local name r)) (do (if fixed (store1 (local i) 14 CONST)) (if given (do (variable-at is) (single r)) (constant r (val 0))) (born i))))))
+      (let (r (reg) i (new-local name r)) (do (if fixed (store1 (local i) 14 CONST)) (if given (do (variable-at is) (single r)) waits (waits-now i) (constant r (val 0))) (born i))))))
 ;; The place of a body, which is read once before it is translated.
 (def (body-seen)
   (let (at (js-here)) (do (if (not (js-passed? at)) (do (place-kept PLACE) (js-past-body 0) (go-back-to PLACE))) at)))
@@ -798,9 +813,7 @@
 (rare (js-const-write)
   (let (r (g F-FREE)) (js-asks js-const-error 0 0 r) (single -1) (s F-FREE r)))
 
-;; BEFORE ITS TIME. A name that is there but has no value yet holds lua-nothing, and its status is JS-WAITING as long as what is read may run so early.
-(def JS-WAITING 3)
-(def (js-pending? i) (= (load1 (local i) 14) JS-WAITING))
+;; Who reads it then is told so.
 (closed (js-unready (f val) (v val) (key val)) val
   (if (= v (lua-nothing))
     (thrown (js-error-object (loadv ROOTS R-REFERENCE-PROTO) (str-text "Cannot access binding before initialization"))) v))

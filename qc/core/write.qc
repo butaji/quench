@@ -120,7 +120,7 @@
 ;; Core opcodes 0..63 that read fields d (+2), a (+4), and b (+6). None reads d or b that doesn't read a.
 (def READS-D 0x0000000000f00800)
 (def READS-A 0x7f57ffffffffcd06)
-(def READS-B 0x0000ef7fff004800)
+(def READS-B 0x4000ef7fff004800)
 (def (reads-reg? r x) (operands r 0 x 0))
 ;; Visit registers or their places. A missing visitor asks whether the row reads x.
 (def (operands r g x where)
@@ -138,7 +138,7 @@
 (def (read1 p g x where)
   (let (r (load2 p 0)) (if (= r NONE) 0 (= g put-into) (do (put-into r (pointer x)) 0) g (do (call g (if where (int p) r) x) 0) (= r x))))
 ;; Operations on two registers without memory, and on one.
-(def (two op) (and (u< (- op 24) 24) (& (>> 0xef7fff (- op 24)) 1)))
+(def (two op) (and (u< (- op 24) 39) (& (>> 0x4000ef7fff (- op 24)) 1)))
 ;; Unary opcodes 44, 48–50, 54 and 61 occupy bits 0, 4–6, 10 and 17 relative to 44.
 (def (one op) (and (u< (- op 44) 18) (& (>> 0x20471 (- op 44)) 1)))
 (def (loads op) (or (u< (- op 16) 4) (= op 39)))
@@ -233,8 +233,8 @@
           (do (round-reads rows sets words (+ i 1) (row-place r) (pointer set) need) (go (row-place r)))
           (go (+ i (row-width r))))))))
 ;; Rows that only give their value: without a reader they go.
-(def IDLE-MASK 0x206fffffe70f2003)
-(def WRITES-MASK 0x20ffffffff0f7603)
+(def IDLE-MASK 0x606fffffe70f2003)
+(def WRITES-MASK 0x60ffffffff0f7603)
 (def (idle op) (and (< op 64) (& (>> IDLE-MASK op) 1)))
 (def (writes op) (if (< op 64) (& (>> WRITES-MASK op) 1) (>= op FIRST-OWN)))
 
@@ -679,7 +679,6 @@
       (do (store4 x 24 (+ b 1)) (store8 y 0 (| (load8 x 0) (load8 y 0))) (store8 y 8 (| (load8 x 8) (load8 y 8))) (store8 COPIED 24 1)))))
 (def (each-copy n f) (rec go (i (load8 COPIED 32)) (if (< i n) (let (r (row i)) (do (if (and (= (row-op r) 1) (= (kind (row-d r)) (kind (row-a r)))) (call f (row-d r) (row-a r) i)) (go (+ i 1)))))))
 (def (times-written r) (+ (load8 COPIED 8) (load8 REGISTERS 0) r))   ; 0, 1, or more than 1
-(def (copy-seen d a i) (if (> (load1 (times-written d) 0) 1) (do (copy-noted d) (copy-noted a) (if (< (min (copy-bit d) (copy-bit a)) 0) (store8 COPIED 40 (min i (load8 COPIED 40)))))))
 ;; What is written once stays apart, but for a sum: its reader may take it in as it is, a comparison into its jump for one.
 ;; Behind the first turn only what a round makes of its own value: longer lives of all others cost large functions registers.
 (def NEAR-ROWS 12)
@@ -689,11 +688,13 @@
       (if (and (writes (row-op r)) (= (row-d r) a))
         (and (u< (- (row-op r) 24) 12) (or (= (row-a r) d) (= (row-b r) d) (made-of-own? d (row-a r) (- k 1) stop) (made-of-own? d (row-b r) (- k 1) stop)))
         (made-of-own? d a (- k 1) stop)))))
+(def (may-join? d a i) (or (= (load8 COPIED 32) 0) (made-of-own? d a (- i 1) (- i NEAR-ROWS))))
+(def (copy-seen d a i) (if (and (> (load1 (times-written d) 0) 1) (may-join? d a i)) (do (copy-noted d) (copy-noted a) (if (< (min (copy-bit d) (copy-bit a)) 0) (store8 COPIED 40 (min i (load8 COPIED 40)))))))
 (def (copy-tried d a i)
   (let (x (copy-bit d) y (copy-bit a))
     (if (and (>= x 0) (>= y 0)
-             (if (load8 COPIED 32) (made-of-own? d a (- i 1) (- i NEAR-ROWS))
-               (or (> (load4 (copy-word y) 28) 1) (let (op (load4 (copy-word y) 20)) (or (u< (- op 24) 12) (u< (- op 40) 4))))))
+             (may-join? d a i)
+             (or (load8 COPIED 32) (> (load4 (copy-word y) 28) 1) (let (op (load4 (copy-word y) 20)) (or (u< (- op 24) 12) (u< (- op 40) 4)))))
       (made-one (as-one y) (as-one x)))))
 (def (copies-joined) (rec go (from 0) (do (store8 COPIED 32 from) (store8 COPIED 40 HIGHEST) (copies-of-turn) (if (< (load8 COPIED 40) (rows)) (go (load8 COPIED 40))))))
 (closed (copies-of-turn)

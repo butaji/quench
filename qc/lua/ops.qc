@@ -416,7 +416,7 @@
           (store2 site 22 (if (= old 0) (min fn-id 0xffff) (= old fn-id) old 0xffff))))
       v))
 (closed (index-learnt-here (t val) site) val
-  (let (o (owner-of t) cell (if (table? o) (do (if (= (class-in o) NO-CLASS) (class-given o (meta-of o))) (cell-known o (loadv site 0))) 0))
+  (let (o (owner-of t) cell (if (table? o) (do (if (= (class-in o) NO-CLASS) (class-told o)) (cell-known o (loadv site 0))) 0))
     ;; Who finds a cell that is there has it for the next of that kind, however much the site has learnt.
     ;; One whose class wasn't known until now may be what the site remembers: then it has learnt nothing.
     (if (and cell (or (>= (& (load1 site 20) (- UNUSUAL 1)) LEARNS) (and (= cell (load8 site 32)) (matched-base o (met-word (load8 site 24))))))
@@ -539,7 +539,7 @@
 (def (lua-cell (w val)) val (let (v (at-hand w) c (allocate K-VALS 1 16 16)) (do (store8 c 8 v) c)))
 ;; The upper half of a closure's function word carries its call kind.
 ;; The capture count brings it along without an extra construction row.
-(def JS-ARROW (<< 1 32))
+(def JS-NONCONSTRUCTOR (<< 1 32)) (def JS-CLASS (<< 2 32))
 (def JS-ARITY 34)   ; formal length plus one, zero on library and internal functions
 (def (js-flags x) (& x (<< -1 32)))
 (def (lua-closure f captures) val

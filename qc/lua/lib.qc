@@ -475,6 +475,8 @@
 ;; The main function of a chunk, number f.
 (rare (main-closure f) val (if (telling?) (told-closure) (load8 MAIN-CATCHES 0) (catching-closure f (load8 MAIN-CATCHES 0) (val 0)) (let (c (lua-closure f 1)) (do (store8 c (up-word 0) (loadv ROOTS R-GLOBALS)) c))))
 ;; The name is argument zero. Only the remaining arguments go to the chunk.
+;; What a program leaves to run when it is over (js/later.qc).
+(closed (left-run (f val)) val (do (lua-call-0 f) (val TRUE)))
 (closed (lua-main sp at run)
   (let (name (c-text (load8 (+ sp 8 (* 8 at)) 0)) n (- (load8 sp 0) at 1) l (fixed-list n) t (loadv ROOTS R-ARG))
     (do
@@ -483,6 +485,6 @@
       (if JS (do (at-set (list-of t) 1 name) (js-sized t (+ n 1)))
         (do (store4 (list-of t) 12 BEYOND) (store8 (field-slot t (int-word 0)) 0 name)))
       (rec go (i 0) (if (< i n) (let (a (c-text (load8 (+ sp 16 (* 8 (+ at i))) 0))) (list-put l i a) (at-set (list-of t) (+ i 1 JS) a) (go (+ i 1)))))
-      (let (r (catch run l))
+      (let (r (catch run l) r (if (and JS (= r TRUE) (!= (loadv ROOTS R-RUNNER) 0)) (catch left-run (loadv ROOTS R-RUNNER)) r))
         (if (= r TRUE) (do (if (not JS) (program-over)) 0)
           (do (write-text 2 (str-join (if JS (str-text "js: ") (str-join (c-text (load8 sp 8)) (str-text ": "))) (str-join (last-words (unwound 0 (caught-error r))) (str-text "\n")))) (if (not JS) (program-over)) 1))))))

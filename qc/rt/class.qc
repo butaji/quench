@@ -29,6 +29,8 @@
   (if (block-on B-CLASSES)
     (do (class-put t (if (= m 0) 0 (class-known m)))
         (if (load8 (layout-of t) 80) (class-written (layout-of t) (val 0) (val 1))))))
+;; What stands behind t is still the same, but it may have a number by now: that turns nothing.
+(def (class-told (t val)) (if (block-on B-CLASSES) (let (m (meta-of t)) (class-put t (if (= m 0) 0 (class-known m))))))
 (closed (class-known (m val))
   (if JS (class-number m 80) (= (meta-word m) (load8 INDEX-ONLY 0)) (let (h (loadv m FIRST-SLOT)) (class-number h 80)) (class-number m 82)))
 (def (class-number (h val) at) (let (c (if (table? h) (load2 (layout-of h) at) 0)) (if c c NO-CLASS)))

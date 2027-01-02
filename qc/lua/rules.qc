@@ -67,10 +67,12 @@
 (def R-BINDINGS (+ R-NO-MEMORY 24))
 (def R-SYNTAX-PROTO (+ R-NO-MEMORY 32)) (def R-EVAL (+ R-NO-MEMORY 40)) (def R-EVALUATING (+ R-NO-MEMORY 48))
 (def R-TYPE-ERROR-PROTO (+ R-NO-MEMORY 56)) (def R-ARRAY-ITEMS (+ R-NO-MEMORY 64))
-(def R-PROMISE-PROTO (+ R-NO-MEMORY 72)) (def R-GENERATOR-PROTO (+ R-NO-MEMORY 80)) (def R-LATER-PROTO (+ R-NO-MEMORY 88))
-(def R-JOBS (+ R-NO-MEMORY 96)) (def R-JOBS-LAST (+ R-NO-MEMORY 104)) (def R-RUNNER (+ R-NO-MEMORY 112)) (def R-UNHEARD (+ R-NO-MEMORY 120))
-(def R-TIMERS (+ R-NO-MEMORY 128)) (def R-TIMER-COUNT (+ R-NO-MEMORY 136)) (def R-GIVEN-BACK (+ R-NO-MEMORY 144))
-(def (fixed-roots) (+ R-NO-MEMORY (if JS 152 8)))
+(def R-HIDDEN (+ R-NO-MEMORY 72)) (def R-MAKER (+ R-NO-MEMORY 80))   ; the names of what hides fields and of what made an object
+(def R-FRESH-THIS (+ R-NO-MEMORY 88))   ; what `new` or `super` hands to the class that it calls
+(def R-PROMISE-PROTO (+ R-NO-MEMORY 96)) (def R-GENERATOR-PROTO (+ R-NO-MEMORY 104)) (def R-LATER-PROTO (+ R-NO-MEMORY 112))
+(def R-JOBS (+ R-NO-MEMORY 120)) (def R-JOBS-LAST (+ R-NO-MEMORY 128)) (def R-RUNNER (+ R-NO-MEMORY 136)) (def R-UNHEARD (+ R-NO-MEMORY 144))
+(def R-TIMERS (+ R-NO-MEMORY 152)) (def R-TIMER-COUNT (+ R-NO-MEMORY 160)) (def R-GIVEN-BACK (+ R-NO-MEMORY 168)) (def R-ITEMS-PROTO (+ R-NO-MEMORY 176))
+(def (fixed-roots) (+ R-NO-MEMORY (if JS 184 8)))
 
 (def (number? (v val)) (or (int? v) (float? v) (boxed? v)))
 (quiet (js-float (v val)) num (if JS (to-num (js-number-plain v)) 0.0))

@@ -1800,7 +1800,7 @@
 (def (float-kept r) (if (= (its-kind r) NUM) AS-FLOAT NOT-FLOAT))
 (def (float-read r row)
   (let (op (row-op row))
-    (used-as r (if (float-read-op op) AS-FLOAT (= op 1) (float-kept (row-d row)) (and (= op 23) (= r (row-d row))) 0 NOT-FLOAT))))
+    (used-as r (if (or (float-read-op op) (and (= op 62) (constant-of (row-b row)))) AS-FLOAT (= op 1) (float-kept (row-d row)) (and (= op 23) (= r (row-d row))) 0 NOT-FLOAT))))
 ;; One that gets NUM may let those that it is moved to or from follow.
 (closed (promote-floats again)
   (let (f (load8 PRINTED 0) regs (fn-registers f) n (fn-count f))
@@ -1808,8 +1808,8 @@
     (let (any-float (rec go (i 0 flt 0)
                       (if (= i n) flt
                         (let (row (its-row i) op (row-op row)
-                              is-f (or (float-read-op op) (and (= op 1) (or (= (its-kind (row-a row)) NUM) (= (its-kind (row-d row)) NUM)))))
-                          (if (writes op) (used-as (row-d row) (| WRITTEN (if (= op 19) 0 (= op 1) (| AS-FLOAT (float-kept (row-a row))) NOT-FLOAT))))
+                              is-f (or (float-read-op op) (= op 62) (and (= op 1) (or (= (its-kind (row-a row)) NUM) (= (its-kind (row-d row)) NUM)))))
+                          (if (writes op) (used-as (row-d row) (| WRITTEN (if (= op 19) 0 (= op 1) (| AS-FLOAT (float-kept (row-a row))) (and (= op 62) (= (constant-of (row-b row)) 0)) AS-FLOAT NOT-FLOAT))))
                           (reads row float-read (int row))
                           (go (+ i 1) (| flt is-f))))))
       (if (and any-float

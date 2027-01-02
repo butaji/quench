@@ -32,14 +32,14 @@ def compiler_base():
 
 
 def confirmed(report):
-    n = len(report["samples"]["aot"])
+    n = len(next(iter(report["samples"].values())))
     return [name for name, m in report["metrics"].items()
-            if m["status"] == "miss" and against.supported(n - m["pairs_met"], n)]
+            if m["status"] in ("tie", "inversion") or (m["status"] == "miss" and against.supported(n - m["pairs_met"], n))]
 
 
 def proposals(text, counts, misses):
     # More specialization for speed, less duplication for footprint.
-    for sign in ((1, -1) if "throughput" in misses else (-1, 1)):
+    for sign in ((1, -1) if any(m.endswith("throughput") for m in misses) else (-1, 1)):
         for why, count in counts.most_common():
             if why not in BUDGETS:
                 continue
@@ -70,15 +70,22 @@ def edit(tree, choice):
         old.splitlines(True), text.splitlines(True), "a/" + POLICY, "b/" + POLICY)))
 
 
-def gate(samples, rounds, misses):
+def scores(samples, rounds, lanes, left, right):
+    metrics = {}
+    for lane in lanes:
+        pair = {"aot": samples[against.qualify(lane, left)], "clang": samples[against.qualify(lane, right)]}
+        metrics.update(against.assess(pair, rounds, lane))
+    return metrics
+
+
+def gate(samples, rounds, misses, lanes=("",)):
     """Compare candidate vs incumbent with the same noise tests as --matrix."""
-    metrics = against.assess({"aot": samples["candidate"], "clang": samples["aot"]}, rounds)
+    metrics = scores(samples, rounds, lanes, "candidate", "aot")
     gains = []
     for name, m in metrics.items():
-        ratio = m["ratio"]
-        if ratio is None:
+        if m["factor"] is None:
             return metrics, f"{name} unmeasurable"
-        cost = 1 / ratio if name == "throughput" else ratio
+        cost = 1 / m["factor"]
         if cost > 1.05 or m["outright"] == "loss":
             return metrics, f"{name} regression"
         if cost <= .95 and name in misses and m["outright"] == "win":
@@ -179,26 +186,40 @@ def replay(args, images, tree, state, name, holdout=False):
         for label, driver in (("aot", args.quench), ("candidate", tree / "target/quench")):
             images[label] = tree / f"holdout-{label}"
             against.run(driver, "aot", source, images[label])
-    samples = against.measure(args, images, source, rounds)
+    lanes = against.modes(args.generator)
+    # One alternating replay gives paired data both within and across modes.
+    commands = {}
+    for lane in lanes:
+        group = against.commands(args, lane, source, images, tree / "target/quench")
+        commands.update({against.qualify(lane, k): v for k, v in group.items()})
+    samples = against.measure(args, commands, source, rounds)
     result = dict(samples=samples, rounds=rounds, source=digest(source))
     if holdout:
-        metrics, reason = gate(samples, rounds, [])
+        metrics, reason = gate(samples, rounds, [], lanes)
     else:
-        result["incumbent"] = against.assess(samples, rounds)
-        llvm = samples.get("updated_llvm", samples["clang"])
-        result["candidate"] = against.assess({"aot": samples["candidate"], "clang": llvm}, rounds)
+        result["incumbent"] = scores(samples, rounds, lanes, "aot", "clang")
+        llvm = against.qualify(lanes[-1], "clang")
+        updated = against.qualify(lanes[-1], "updated_llvm")
+        candidate = {**samples, llvm: samples.get(updated, samples[llvm])}
+        result["candidate"] = scores(candidate, rounds, lanes, "candidate", "clang")
+        if args.generator == "portable":
+            for label, role in (("incumbent", "aot"), ("candidate", "candidate")):
+                paired = {lane: samples[against.qualify(lane, role)] for lane in lanes}
+                result[label].update(against.mode_order(paired, rounds))
         repeated = confirmed(dict(samples=samples, metrics=result["incumbent"]))
         misses = set(repeated) & set(state["misses"])
-        metrics, reason = gate(samples, rounds, misses)
+        # An inversion is fixed by improving the later mode, never slowing the earlier one.
+        gains = {k.split(">")[0] + "." + k.split(".")[-1] if ">" in k else k for k in misses}
+        metrics, reason = gate(samples, rounds, gains, lanes)
         if not misses:
             reason = "original miss did not repeat"
-        if "updated_llvm" in samples:
+        if updated in samples:
             # Only the matched pair can establish a win for this policy.
             state["metrics"] = result["candidate"]
-            remaining = against.unmet(state["metrics"])
+            remaining = against.unmet(state["metrics"], args.generator)
             if remaining and not reason:
-                reason = "unconfirmed targets against matching LLVM: " + ", ".join(remaining)
-            guard, regression = gate({"aot": samples["clang"], "candidate": llvm}, rounds, [])
+                reason = "unconfirmed targets against matching references: " + ", ".join(remaining)
+            guard, regression = gate({"aot": samples[llvm], "candidate": samples[updated]}, rounds, [])
             result["llvm_vs_incumbent"] = guard
             if regression:
                 reason = "LLVM " + regression
@@ -226,7 +247,7 @@ def advance(args, case, tree, state):
         against.run(driver, "--blocks", tree / "candidate.blocks", "aot", case / "program.lua", images["candidate"])
         return "replay"
     if phase == "replay":
-        if digest(images["candidate"]) == digest(images["aot"]):
+        if args.generator != "portable" and digest(images["candidate"]) == digest(images["aot"]):
             reason = "identical native image, no machine code change"
         else:
             reason = replay(args, images, tree, state, phase)
@@ -278,6 +299,7 @@ def attempt(args, case, seed, cpu, deadline):
     state = {}
     try:
         report = json.loads((case / "times.json").read_text())
+        against.instant.check_engines(report.get("engines", {}))
         misses = confirmed(report)
         if not misses:
             return {"status": "unchanged", "reason": "miss lacks paired support"}
@@ -310,7 +332,7 @@ def attempt(args, case, seed, cpu, deadline):
             phase = state["phase"]
             # Avoid starting a large compiler stage at the end of a slice.
             reserve = 42 if phase in ("emit", "optimize", "link", "proofs") else 15
-            if phase in ("build", "printer"):
+            if phase in ("build", "printer") or (args.generator == "portable" and phase in ("replay", "holdout", "confirm")):
                 reserve = 50
             if deadline - time.monotonic() < reserve:
                 break
