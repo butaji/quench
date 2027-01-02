@@ -9,10 +9,11 @@
 (def (program-begins) (do (store8 FIRST-LUA 0 (made)) (store8 FIRST-LUA 8 (take 0))))
 (def (indexed-function? n) (u< n NONE))   ; a row holds the number in 16 bits: who has a greater one is called through a register
 (def MOST-FUNCTIONS (/ TABLE FN))
+(given STEPS-NEXT 16)     ; numbers that are left free behind those a user program can come across: the next, and where they end (core/read.qc)
 (def (function)
   (let (n (made))
     (if (not (u< n MOST-FUNCTIONS)) (wrong "too many functions\n"))
-    (store8 (fn 0) 0 (+ n 1)) (store8 (fn n) CODE-WORD 0) (gives-between (fn n) LOWEST HIGHEST) n))
+    (store8 (fn 0) 0 (+ n 1)) (rec go (i 0) (if (< i FN) (do (store8 (+ (fn n) i) 0 0) (go (+ i 8))))) (gives-between (fn n) LOWEST HIGHEST) n))
 (def (take n) (let (at (load8 (fn 0) 8)) (store8 (fn 0) 8 (+ at (align8 n))) at))
 (room CUTS 24)   ; where a page begins that only some runs read: how many, then the places (qx/image.qc)
 ;; Memory of a fixed place outside, which a language keeps for what stays as it is (wasm/types.qc): mix may read it ahead.

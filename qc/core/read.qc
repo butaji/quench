@@ -692,7 +692,7 @@
 ;; functions share it. Never split a family or form. A constant that already used a function number pins the original order.
 (def (rank-of n)
   (let (f (fn n) named (load1 (fn-code f) 28) family (& (fn-notes f) FAMILY) grouped (or (part? n) family))
-    (if (and (& (load4 f 32) INWARD) (not grouped) (not (& named 2))) (if named 4 5)
+    (if (and (& (load4 f 32) INWARD) (not grouped) (not (& named 2))) (if (= (load1 (fn-code f) 29) LAST-LAYER) 6 named 4 5)
       (not (or named grouped)) 3
       (and (or family (< (form-part n) 3))
            (not (and (fn-facts f) (or (= (fn-result f) VAL) (rec go (i 0) (and (< i (fn-params f)) (or (= (fact-kind (+ (fn-facts f) (* i FACT))) VAL) (go (+ i 1))))))))) 2
@@ -704,6 +704,7 @@
     (if (>= f (+ old (* FN (- (made) FIRST-OWN)))) next
       (= (load1 (fn-code f) 28) want) (do (copy8 (fn next) f (/ FN 8)) (go (+ f FN) (+ next 1)))
       (go (+ f FN) next))))
+(def STEP-NUMBERS 2048)   ; STEPS-NEXT: numbers for what qx makes of each step (qx/build.qc): the next, and where they end
 (closed (number-functions)
   (let (mark (load8 OWN-AT 0) all (* FN (- (made) FIRST-OWN)) old (own all))
     (if (not (rec go (n FIRST-OWN used 0) (if (= n (made)) used (let (f (fn n)) (do (store1 (fn-code f) 28 (rank-of n)) (go (+ n 1) (| used (& (fn-notes f) VALUE))))))))
@@ -712,19 +713,22 @@
             split (if (or (<= cut FIRST-OWN) (= cut next) (& (fn-notes (fn cut)) FAMILY) (< (form-part cut) 3)) next cut)
             tail (* FN (- next split)) kept (own tail))
         (copy kept (fn split) tail)
-        (copy (fn (ranked 5 old (ranked 4 old (ranked 3 old split)))) kept tail)))
+        ;; Behind a gap come those of files outside qc, as the copied interpreter: nobody asks for their records, so a user program gets their numbers (qx/shared.qc, image-header).
+        (let (at (ranked 5 old (ranked 4 old (ranked 3 old split))) last (+ at (/ tail FN)) from (+ last STEP-NUMBERS) end (ranked 6 old from))
+          (copy (fn at) kept tail) (clear-bytes (fn last) (* FN STEP-NUMBERS))
+          (store8 STEPS-NEXT 0 last) (store8 STEPS-NEXT 8 from) (store8 (fn 0) 0 end))))
     (store8 OWN-AT 0 mark))
   ;; Append the form numbers as one literal while assigning final numbers.
   (let (t (take 8))
     (rec go (n FIRST-OWN)
-      (if (< n (made)) (let (f (fn n) w (fn-code f))
+      (if (< n (made)) (let (f (fn n) w (fn-code f)) (if (= w 0) (go (+ n 1)) (do
         (if (load8 WITH-BLOCKS 0)
           (do (record-cost 10 n (load8 w 16) 0 0) (trace-bytes (load8 w 8) (load8 w 16))))
         (if (& (fn-notes f) FORM) (store8 (take 8) 0 n))
         (if (or (= (load4 w 24) 1) (= (fn-constants f) 0)) (do (store8 w 32 n) (if (not (or (& (load4 f 32) OF-OTHER) (differs w))) (to-other w))))
         (store8 f 24 0)
         (if (or (part? n) (& (fn-notes f) (| VALUE FAMILY))) (need-body n))
-        (go (+ n 1)))))
+        (go (+ n 1)))))))
     (store8 t 0 (- (take 8) (+ t 8)))
     (if (load8 t 0) (store8 (fn 0) 32 (- (+ t 8) (table))))))
 

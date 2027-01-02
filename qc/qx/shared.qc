@@ -44,6 +44,8 @@
 (def MOST-IN-HOLES 200)
 (room HOLE 8)
 (def (used? n) (or (= n (made)) (load1 (+ RECORD-USE n) 0)))
+;; A user program gets the numbers from here on: behind are only functions that it can't come across (core/read.qc, number-functions), so nothing else may stand there.
+(def (own-end) (if (load8 STEPS-NEXT 0) (load8 STEPS-NEXT 0) (made)))
 ;; How many records the file has. Nobody asks for one behind those that are values or that a program can take along.
 (def (records-kept) (rec go (n (made)) (if (or (= n (+ FIRST-OWN 1)) (used? (- n 1))) n (go (- n 1)))))
 ;; Who is of a form or a family reads the notes of those beside it: a block that stands there must not say that it is one.
@@ -53,10 +55,10 @@
 (def (hole-for data bytes)
   (if (or (not HOLED) (> bytes MOST-IN-HOLES)) 0
     (rec go (at (pointer (load8 HOLE 0)))
-      (let (n (rec on (n (number-of-fn at)) (if (or (used? n) (>= (fn n) (+ at bytes))) n (on (+ n 1)))))
+      (let (n (rec on (n (number-of-fn at)) (if (or (used? n) (= n (own-end)) (>= (fn n) (+ at bytes))) n (on (+ n 1)))))
         (if (<= (+ at bytes) (fn n)) (if (says-none? data at bytes) (do (store8 HOLE 0 (+ at bytes)) at) (go (+ at 8)))
-          (= n (made)) 0
-          (go (fn (rec on (n n) (if (and (used? n) (!= n (made))) (on (+ n 1)) n)))))))))
+          (>= n (own-end)) 0
+          (go (fn (rec on (n n) (if (and (used? n) (!= n (own-end))) (on (+ n 1)) n)))))))))
 ;; Those blocks go into SHARED, the records as the file has them.
 (rare (holes-filled shared)
   (rec go (i 0)
@@ -148,7 +150,7 @@
 (def (moved-in from bytes) (let (to (take bytes)) (copy8 to from (>> (+ bytes 7) 3)) to))
 ;; Only an open image needs record 1. The catch chain at byte 16 belongs to this process.
 (def (image-header to)
-  (copy8 to (table) (if (load8 RULES 0) 8 11)) (store8 to 16 0)
+  (copy8 to (table) (if (load8 RULES 0) 8 11)) (store8 to 16 0) (if (not (load8 RULES 0)) (store8 to 0 (own-end)))
   (if (load8 RULES 0) (store8 to 32 0)))
 ;; Page by page: the system keeps what came in one piece in one piece, and then a run loads all of it for one page that it needs.
 (rare (out at n) (rec go (at at n n) (if (> n 0) (let (done (sys 1 (load8 FD 0) at (min n PAGE))) (if (<= done 0) (sys 231 1) (go (+ at done) (- n done)))))))

@@ -26,7 +26,7 @@
         (if (< i size) (go (+ i PAGE) (if empty from -1)))))))
 (def (filed-at i) (- (+ i PAGE) OWN-RECORDS (if (>= i (load8 SKIP-TO 0)) (- (load8 SKIP-TO 0) (load8 SKIP-FROM 0)) 0)))
 (def (open-table records size shared)
-  (do (copy8 shared records (/ PAGE 8))
+  (do (copy8 shared records (/ PAGE 8)) (store8 shared 0 (own-end))
       (rec go (i OWN-RECORDS)
         (if (< i size)
           (do (if (or (< i (load8 SKIP-FROM 0)) (>= i (load8 SKIP-TO 0)))
