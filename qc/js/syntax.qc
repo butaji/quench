@@ -147,6 +147,8 @@
 ;; A statement that began with a step or with `new` is an expression of several parts.
 (def (more-parts?) (or (comes? '?') (binds? 0)))
 (def (postfix?) (and (= (right-power (g TOK)) STEPS-BY) (not (begins-line?))))
+;; `n++ === 0 && f()` as a statement: an operator stands behind the step.
+(def (step-goes-on?) (and (postfix?) (case (load1 (past-blanks (g POS)) 0) (';' ')' '}' ',') 0 (let (w (place-pushed)) (do (next) (let (is (more-parts?)) (do (go-back-to w) (record-over w) is)))))))
 (def (writes?) (or (assigns?) (postfix?)))
 (def (js-whole?) (& (load1 (capture-flag (find (name-of "arguments"))) 0) WHOLE))
 (def (given-name? (name val)) (and (g F-MANY) (name-is? name "arguments")))
@@ -844,7 +846,7 @@
   (if (< (find name) (g F-LOCALS))
     (if (or lexical (if (eval-env) (eval-local? name) (and (not visible) (= (top-used? name) 0) (< (g F-FREE) 48))))
       (own-name name fixed (and lexical (not (eval-env))))
-      (if (not (eval-env)) (js-bind-global name)))))
+      (if (or (not (eval-env)) (not (or (field-get (eval-env) (name-of "this")) (field-get (eval-env) name)))) (js-bind-global name)))))
 (def (waits-now i) (do (store1 (local i) 14 (| (load1 (local i) 14) JS-WAITING)) (remark i ASSIGNED) (constant (load2 (local i) 12) (lua-nothing))))
 ;; Behind parameters that are more than names a `var` of their name is one more local, which begins with what the parameter has.
 (room PARAMETERS-END 8)

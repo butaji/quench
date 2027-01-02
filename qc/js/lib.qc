@@ -337,7 +337,7 @@
     ("values" "keys" "entries" JS-ITEMS TAKES-NONE) ("join" js-join) ("toString" js-show-array TAKES-NONE) ("indexOf" js-find ALL) ("sort" js-sort)))
 ;; A maker's own properties, with what its objects get.
 (def (js-makes name (p val)) (let (h (new-table)) (do (meta-set h (loadv ROOTS R-FUNCTION-PROTO)) (raw-set h (js-prototype) p) (raw-set h (name-of "name") (name-of name)) (store8 (global name) 16 h))))
-(closed (js-sure-bits) val (let (s (string-room 512 1)) (rec go (i 0) (if (< i 512) (do (store8 (+ (int s) BYTES i) 0 0) (go (+ i 8))) s))))
+(closed (js-sure-bits) val (let (s (string-room 1024 1)) (rec go (i 0) (if (< i 1024) (do (store8 (+ (int s) BYTES i) 0 0) (go (+ i 8))) s))))
 (closed (js-library)
   (let (g (new-table) o (new-table) methods (new-table) re (new-table))
     (store8 ROOTS R-GLOBALS g) (store8 ROOTS R-LOADED (new-table)) (store8 ROOTS R-STRINGS (new-table)) (arg-made)

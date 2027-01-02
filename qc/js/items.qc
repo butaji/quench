@@ -71,6 +71,13 @@
 (def SURE-BITS 4096)
 (def (sure-place (k val)) (+ (int (loadv ROOTS R-SURE)) BYTES (>> (name-bit k) 3)))
 (def (sure-name (k val)) (let (p (sure-place k)) (store1 p 0 (| (load1 p 0) (<< 1 (& (name-bit k) 7))))))
+;; The names that get `undefined` in so many words have a bit as well, behind those: where one of them is there, what t inherits under it is hidden.
+(def UNDEFINED 512)
+(def (undefined-place (k val)) (+ (sure-place k) UNDEFINED))
+(def (undefined-next p (k val)) (if (and (= (load4 p 0) 0x65646e75) k) (let (p (undefined-place k)) (store1 p 0 (| (load1 p 0) (<< 1 (& (name-bit k) 7)))))))   ; `unde`
+(def (undefined-said? (k val)) (& (>> (load1 (undefined-place k) 0) (& (name-bit k) 7)) 1))
+(def (hidden-at? (t val) (k val)) (and (str? k) (undefined-said? k) (hides? t k)))
+(rare (hides? (t val) (k val)) (and (table? t) (let (p (place-of (layout-of t) k)) (and (>= p 0) (js-holds-nothing? t p)))))
 (closed (js-holds-nothing? (t val) i)
   (let (k (at (keys-of (layout-of t)) i) m (meta-of t))
     (and (!= k 0) (str? k) (or (= m 0) (= m (loadv ROOTS R-OBJECT-PROTO)) (& (>> (load1 (sure-place k) 0) (& (name-bit k) 7)) 1)))))

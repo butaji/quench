@@ -774,7 +774,7 @@
           (= c c2) (go (+ j 1) c1 n1 k1 c2 n2 (+ k2 (!= n n2)))
           (store8 BEHIND-ONE 0 0))))))
 (closed (methods-behind s k)
-  (if (or (<= k ANY-KEY) (< (many-in s) 2)) -1 (load8 PROVING 0) (do (method-asked k) -1)
+  (if (or (<= k ANY-KEY) (< (many-in s) 2) (and JS (undefined-said? (val k)))) -1 (load8 PROVING 0) (do (method-asked k) -1)
     (let (row (method-row k))
       (if (or (= row -1) (not (never-moves? s))) -1
         (rec go (i 0)

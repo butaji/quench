@@ -610,7 +610,7 @@
 (rare (index-chain (t val) (k val)) val
   (rec go (t t n MOST-TABLES)
     (let (v (if (surely-without? t k) (val 0) (looked-up t k)))
-      (if v v
+      (if v v (and JS (hidden-at? t k)) v
         (let (h (index-of-meta (meta-of t)))
           (if (= h 0) h (not (table? h)) (index-with t k h) (= n 0) (misdone "'__index' chain too long; possible loop") (go h (- n 1))))))))
 (rare (index-behind-meta (t val) (k val)) val (index-missed t k))   ; as one call, where it costs too much to open it
@@ -623,7 +623,7 @@
           (if id (val (if (= (load2 t 6) id) one other))
             (told F-BEHELD (loadv (+ row (<< (load2 t 6) 3)) 0) t))) (= m 0) (val 0)
         (let (has (facts-say F-HAS-INDEX k t))
-          (if (= has 0) (val 0)
+          (if (or (= has 0) (and JS (hidden-at? t k))) (val 0)
             (= has 2) (index-behind-meta t k)
             (let (one (facts-say F-META-METHOD k m))
               (if (!= one -1) (val one)
@@ -671,7 +671,7 @@
         (if (int? k) (let (list (list-of t)) (set-in t k v list (load4 list 8) (not JS))) (field-set t k v slot))
         (if (and (not JS) (= k (loadv ROOTS R-NEWINDEX))) (newindex-comes t)) v)))
 (rare (set-further (t val) (k val) (v val)) val
-  (if JS (if (lua-function? t) (let (key (key-of k)) (if (not (js-fixed-length? t key)) (raw-set (js-home t) key v)) v) (no-field t k 1))
+  (if JS (if (lua-function? t) (let (key (key-of k)) (if (not (js-fixed-length? t key)) (raw-set (js-home t) key v)) v) (js-nullish? t) (no-field t k 1) v)   ; who isn't strict writes to a text for nothing
     (rec go (t t n MOST-TABLES)
       (let (m (meta t) h (if (= m 0) m (field-get m (loadv ROOTS R-NEWINDEX))))
         (if (= h 0) (no-index t (if (= n MOST-TABLES) 0 UNNAMED))

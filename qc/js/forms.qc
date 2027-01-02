@@ -20,10 +20,11 @@
 ;; `this.a = this.b = ...` as a statement that runs in any case: every object that comes out of this function has these fields (js/items.qc).
 (def (fields-sure) (if (and (comes? '<name>') (= (load4 (g START) 0) 0x73696874) (js-own-block) (= (g DEPTH) (g F-DEPTH))) (fields-noted (g START))))   ; `this`
 (rare (fields-noted p)
-  (let (p (past-blanks p))
-    (if (and (= (load4 p 0) 0x73696874) (= (load1 (past-blanks (+ p 4)) 0) '.'))
-      (let (from (past-blanks (+ (past-blanks (+ p 4)) 1)) end (rec go (p from) (if (let (c (load1 p 0)) (or (starts c NAME) (digit? c))) (go (+ p 1)) p)) p (past-blanks end))
-        (if (and (> end from) (= (load1 p 0) '=') (!= (load1 p 1) '=')) (do (sure-name (identifier from (- end from) 1 end)) (fields-noted (+ p 1))))))))
+  (let (p (past-blanks p) dot (past-blanks (+ p 4)) item (case (& (load4 dot 0) 0xffff) 0x225b 2 0x275b 2 0))   ; `["` or `['`
+    (if (and (= (load4 p 0) 0x73696874) (or item (= (load1 dot 0) '.')))
+      (let (from (if item (+ dot 2) (past-blanks (+ dot 1))) end (rec go (p from) (if (let (c (load1 p 0)) (or (starts c NAME) (digit? c))) (go (+ p 1)) p)) p (past-blanks (+ end item)))
+        (if (and (> end from) (or (not item) (= (load1 (+ end 1) 0) ']')) (= (load1 p 0) '=') (!= (load1 p 1) '='))
+          (let (k (identifier from (- end from) 1 end)) (do (sure-name k) (undefined-next (past-blanks (+ p 1)) k) (fields-noted (+ p 1)))))))))
 (def (own-this) (do (js-variable (name-of "this")) (single -1)))
 
 (def IS-GET 4) (def IS-SET 8)
@@ -125,6 +126,7 @@
 
 ;; NAMES AND KEYS. A key is minus a name, or a register.
 (def (digit-text? (v val)) (and (str? v) (digit? (str-byte v (= (str-byte v 0) '-')))))
+(def (js-field-named t (name val)) (do (undefined-next (past-blanks (+ (g START) 1)) name) (field-named t name)))
 (closed (key-known (v val))
   (if (str? v) (let (k (js-key v)) (if (int? k) (constant (reg) k) (- 0 (int v))))
     (let (k (key-of v)) (if (int? k) (constant (reg) k) (- 0 (int (named (js-text v 0))))))))

@@ -45,7 +45,7 @@
               (if (not small) (do (sys 11 p (+ n 8)) (code-away)))
               (its-pages-away)
               (if (int? r) (int48 r) (throw r)))))))))
-(def (chunk-of (s val)) val (let (s (bytes-written s 1)) (list-1 (main-closure (parse-any (+ (int s) BYTES) (str-len s))))))
+(def (chunk-of (s val)) val (list-1 (main-closure (parse-any (+ (int s) BYTES) (str-len s)))))
 (def (string-name (s val)) val
   (let (n (str-len s) line (rec go (i 0) (if (or (= i n) (= (str-byte s i) 10)) i (go (+ i 1)))) most (if (< line n) 42 45))
     (str-join (str-join (str-text "[string \"") (if (and (= line n) (<= n most)) s (str-join (str-part s 0 (if (< line most) line most)) (str-text "...")))) (str-text "\"]"))))
@@ -58,7 +58,7 @@
 (closed (read-text (s val) (name val)) val
   ;; Parsing needs a stable address. Copy moving strings into the frame if they fit.
   ;; Release larger copies even when a syntax error unwinds the parser.
-  (let (n (if (lasts? s) 0 (size-of s)) big (> n LOCAL-TEXT)
+  (let (s (bytes-written s 1) n (if (lasts? s) 0 (size-of s)) big (> n LOCAL-TEXT)
         text (if n (let (p (if big (map-room n) (fresh LOCAL-TEXT))) (copy8 p (int s) (>> n 3)) (val p)) s)
         r (do (store8 ROOTS R-CHUNK name) (read-chunk chunk-of text)))
     (if big (sys 11 (int text) n)) r))
@@ -95,7 +95,7 @@
 (rare (carried-text)
   (let (s (str-join (str-text "return load(") (str-join (in-quotes 1 (loadv (told-of-text 1) D-TEXT)) (str-join (letter ',') (str-join (in-quotes 1 (loadv ROOTS R-CHUNK)) (str-text ")(...)"))))))
     (do (store8 ROOTS R-TOLD (val 0)) (store8 REMARKS 0 0) (store8 REMARKS 8 0) (int48 (read-chunk text-parsed s)))))
-(def (text-parsed (s val)) val (let (s (bytes-written s 1)) (int-word (parse-any (+ (int s) BYTES) (str-len s)))))
+(def (text-parsed (s val)) val (int-word (parse-any (+ (int s) BYTES) (str-len s))))
 ;; What a run of JavaScript is told of its file: a script that comes before it, or 0, and whether it is a module, however it is called.
 (room FILE-BEFORE 8) (room FILE-IS-MODULE 8)
 (def (file-told before module) (do (store8 FILE-BEFORE 0 before) (store8 FILE-IS-MODULE 0 module)))

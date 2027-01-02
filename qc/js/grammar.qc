@@ -190,7 +190,7 @@
 (rule (js:fields t proto)
   (field-next t)
   (or ((sees "}") (fields-counted t 1))
-      ((when (plain-field?)) (= k (field-named t (or ((sees "<string>") "<string>") ("<name>") ((unexpected))))) ":" (js:expression 0 0) (field-given t k 1)
+      ((when (plain-field?)) (= k (js-field-named t (or ((sees "<string>") "<string>") ("<name>") ((unexpected))))) ":" (js:expression 0 0) (field-given t k 1)
        (or ("," (js:fields t proto)) ((fields-counted t 1))))
       ((= seen (js:odd-field t proto)) (or ("," (js:fields t seen)) ((fields-counted t 1))))))
 (rule (js:odd-field t proto)
@@ -331,7 +331,7 @@
   (maybe "," (registers-back) (js:expressions)))
 (rule (js:plain-statement)
   (fields-sure) (= first (token-now)) (= x (name-seen)) (or ((sees "<name>" "(" "super") (js:suffixed)) ("new" (js:new)) ((unexpected)))
-  (or ((when (writes?)) (js:update x)) ((js:rest 0 0 first x) (alone))))
+  (or ((when (step-goes-on?)) (js-step x (any) 1) (js:rest 0 0 0 0) (one-value)) ((when (writes?)) (js:update x)) ((js:rest 0 0 first x) (alone))))
 ;; One statement or a block where either may stand.
 (rule (js:body)
   (or ("{" (js:block) "}") ((deeper 1) (js:statement) (registers-back) (deeper -1))))

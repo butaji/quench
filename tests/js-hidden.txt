@@ -1,0 +1,25 @@
+prototype undefined
+toString undefined
+hasOwnProperty undefined
+seven number
+constructor undefined
+4x undefined
+undefined undefined true 6
+prototype undefined
+toString undefined
+hasOwnProperty undefined
+seven number
+constructor undefined
+4x undefined
+undefined undefined true 6
+prototype undefined
+toString undefined
+hasOwnProperty undefined
+seven number
+constructor undefined
+4x undefined
+undefined undefined true 6
+5
+undefined undefined 2
+undefined undefined true
+undefined
