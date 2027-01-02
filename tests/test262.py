@@ -16,13 +16,15 @@ are distinct. Report notified variants separately. Notifications never satisfy
 negative expectations and still fail async tests and modules.
 Unsupported tests still affect the exit code.
 
---native diagnoses ordinary .js scripts on the optimizing frontend. The strict
-variant directive, harness and source form one script. This changes harness
+--native diagnoses scripts on the optimizing frontend. By default the strict
+variant directive, harness and source form one script; this changes harness
 strictness, hoisting and source directive handling, so these counts diagnose
-migration gaps only. Raw and parse-negative scripts omit the harness. Native
-parse negatives use the same parser through aot without running guest code.
-Native async scripts require a clean exit and one completion from the pinned
-doneprintHandle.js, with its output distinguished from ordinary print calls.
+migration gaps only. With --native --modules, modules use their original host
+paths and harness includes are loaded with --preload. Script variants also use
+--preload in that mode. Raw and parse-negative scripts omit the harness. Native
+parse negatives use aot without running guest code. Native async scripts require
+a clean exit and one completion from the pinned doneprintHandle.js, with its
+output distinguished from ordinary print calls.
 """
 import argparse
 from collections import Counter
@@ -151,6 +153,11 @@ def verdict(run, negative, asynchronous, filename="case.js", module=False, nativ
         if completed:
             return "fail", f"expected {phase} {error}"
     elif negative:
+        # Parse-only module checks use the module parser through aot. Since aot
+        # never evaluates source, this diagnostic cannot be forged by a throw.
+        if (native and module and negative["phase"] == "parse" and run.returncode == 1
+                and re.match(rb"js: SyntaxError: .+", run.stderr)):
+            return "pass", ""
         if (filename == "case.js" and run.returncode == 1 and b"too many " not in run.stderr
                 and re.match(rb"js: case\.js:\d+: .+ near ", run.stderr)):
             return "pass", ""
@@ -200,7 +207,7 @@ def check(path, suite, command, timeout, modules=False, typed=False, agents=Fals
         flags = meta.get("flags", [])
         negative = meta.get("negative")
         if native:
-            modules = typed = agents = False
+            typed = agents = False
         reason = unsupported(flags, negative, modules, typed, agents)
         parse_only = native and negative and negative["phase"] == "parse"
         if native and not reason and not parse_only:
@@ -222,7 +229,8 @@ def check(path, suite, command, timeout, modules=False, typed=False, agents=Fals
             filename = str(path.relative_to(cwd)) if module else "case.js"
             if modules and not module and "dynamic-import" in meta.get("features", []):
                 cwd, filename = script_tree(suite / "test", path, work)
-            if harness and not native:
+            native_preload = native and modules
+            if harness and (not native or native_preload):
                 preload = Path(work) / "harness.js"
                 preload.write_bytes(harness)
                 command = [*command, "--preload", str(preload) if cwd != Path(work) else preload.name]
@@ -230,11 +238,14 @@ def check(path, suite, command, timeout, modules=False, typed=False, agents=Fals
                 command = [*command, "--module"]
             # A runtime throw can imitate the native syntax diagnostic exactly.
             # For parse negatives invoke the same parser without running the script.
-            invocation = [command[0], "aot", filename, "probe"] if parse_only else [*command, filename]
+            module_flag = ["--module"] if module else []
+            invocation = ([command[0], *module_flag, "aot", filename, "probe"]
+                          if parse_only else [*command, filename])
             for mode in modes(flags):
                 directive = b'"use strict";\n' if mode == "strict" else b""
                 if not module:
-                    (cwd / filename).write_bytes(directive + (harness if native else b"") + source)
+                    inline_harness = harness if native and not native_preload else b""
+                    (cwd / filename).write_bytes(directive + inline_harness + source)
                 try:
                     run = subprocess.run(invocation, cwd=cwd, timeout=timeout,
                                          stdin=subprocess.DEVNULL, capture_output=True)
@@ -249,7 +260,7 @@ def check(path, suite, command, timeout, modules=False, typed=False, agents=Fals
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("paths", nargs="*")
-    parser.add_argument("--native", action="store_true", help="diagnose ordinary .js with inline harness")
+    parser.add_argument("--native", action="store_true", help="diagnose scripts on the optimizing frontend")
     parser.add_argument("--typed-errors", action="store_true", help="check typed runtime and resolution negatives")
     parser.add_argument("--modules", action="store_true", help="enable --module FILE with original fixture paths")
     parser.add_argument("--agents", action="store_true", help="configure CanBlock flags via $262.agent.setCanBlock")
@@ -259,9 +270,12 @@ def main():
     parser.add_argument("-j", type=int, default=4)
     args = parser.parse_args()
     if args.native:
-        if args.modules or args.typed_errors or args.agents:
-            parser.error("--native cannot use --modules, --typed-errors or --agents")
-        print("Native diagnostic (ordinary .js, inline harness)")
+        if args.typed_errors or args.agents:
+            parser.error("--native cannot use --typed-errors or --agents")
+        if args.modules:
+            print("Native diagnostic (scripts and modules, harness via --preload)")
+        else:
+            print("Native diagnostic (ordinary scripts, inline harness)")
     suite = Path(os.getenv("TEST262", ROOT / "tests/test262"))
     engine = Path(os.getenv("QUENCH", ROOT / "target/quench")).resolve()
     if not engine.is_file() or not os.access(engine, os.X_OK):
