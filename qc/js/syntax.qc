@@ -755,8 +755,8 @@
                   (if (and special (comes? '{') (name-is? x "static")) (js-past-body 0))
                   (go (if (and front (not word) (not (comes? '{'))) front k) names list last))
               '<eof>' 0
-              ;; Two names of the library are words of the language.
-              ('for' 'with') (do (if word (name-said (name-of (if (= k 'for') "for" "with")))) (next) (go k names list last))
+              ;; Three names of the library are words of the language.
+              ('for' 'with' 'import') (do (if (or word (= k 'import')) (name-said (name-of (case k 'for' "for" 'with' "with" "import")))) (next) (go k names list last))
               'super' (do (head-says head (+ READS-THIS READS-ARGUMENTS)) (next) (go k names list last))
               (if (and (= k '}') (= depth 0) (not top)) 0
                 (and (= k 'function') (not word) (not (names-field? k)))
@@ -794,7 +794,7 @@
   (rec go (k 0)
     (if (< k 256)
       (do (store1 (+ at k) 0 (| (case k ('<name>' '<number>' '<string>' ')' ']' '}' '{' ';' 'else' 'false' 'true' 'null' '++' '--' '`') ENDED 0) (case k ('{' '(' '[') OPENS ('}' ')' ']') SHUTS 0)
-            (case k ('<eof>' '<name>' 'super' 'function' 'let' 'const' 'var' 'class' 'for' 'in' 'with' ',' ';' '?.' '/' '/=' '(' ')' '[' ']' '{' '}' '`') LOOKED-AT 0)
+            (case k ('<eof>' '<name>' 'super' 'function' 'let' 'const' 'var' 'class' 'for' 'in' 'with' 'import' ',' ';' '?.' '/' '/=' '(' ')' '[' ']' '{' '}' '`') LOOKED-AT 0)
             (case k ('<name>' '<string>' ')' ']' '}' '`' 'super') HAS-ITEMS 0)))
           (go (+ k 1))))))
 (def (js-deeper k) (let (does (js-does k)) (- (>> (& does OPENS) 1) (>> (& does SHUTS) 2))))
@@ -805,7 +805,7 @@
     (let (world (name-of "globalThis"))
       (names-noted head 1) (library-answers)
       (if (load4 (+ NOTES head) 4) (top-mark world))
-      (rec add (i (load4 (+ NOTES head) 8) visible (or (top-used? world) (top-used? (name-of "eval")) (top-used? (name-of "Function"))))
+      (rec add (i (load4 (+ NOTES head) 8) visible (or (load8 FILE-BEFORE 0) (top-used? world) (top-used? (name-of "eval")) (top-used? (name-of "Function"))))
         (if i
           (let (p (+ NOTES i)) (js-to-note p) (next)
               (top-names (load4 p 4) visible)

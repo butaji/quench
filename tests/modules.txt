@@ -1,0 +1,11 @@
+d runs
+8 1 o!
+2 object again,deep,default,inc,odd name,x
+deep dflt 2 function L
+6 function
+a.mjs true undefined
+TypeError
+a1b
+no such file
+SyntaxError
+default,f,n,p,r named 5

@@ -79,11 +79,13 @@
   (let (t (need-thread "resume" (lua-pick l 0)) why (thread-stopped t))
     (if why (list-2 (val FALSE) (str-text why))
       (let (r (goes-on t (lua-rest l 1))) (if (or (load8 COMING 8) (= (block-of t) 0)) r (list-with (list-1 (val TRUE)) r))))))
+;; One that has failed in here since is no failure of this one.
+(def (suspends b (v val)) val (do (store8 COMING 8 0) (store8 b T-STATE SUSPENDED) (passed-to (load8 b T-RESUMER) v)))
 (apart (lib-yield (f val) (l val)) val
   (let (b (load8 THREAD 0))
     (if (or (= b 0) (= b MAIN-THREAD)) (misdone "attempt to yield from outside a coroutine")
       (or (= (load8 b T-ENTRY) 0) (load8 UNYIELDING 0)) (misdone "attempt to yield across a C-call boundary")     ; it is being closed, or a function of the library waits for what it called
-      (do (store8 b T-STATE SUSPENDED) (passed-to (load8 b T-RESUMER) l)))))
+      (suspends b l))))
 (apart (lib-wrap (f val) (g val)) val (let (t (thread-made "wrap" g) w (make-closure (number-of (loadv f 16)) 1 1)) (do (store8 w 16 t) w)))
 (apart (lib-wrapped (f val) (l val)) val
   (let (t (loadv f 16) why (thread-stopped t))

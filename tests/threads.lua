@@ -76,3 +76,5 @@ do -- producer, filter, consumer, hot enough to be compiled
   while true do local _, s, x = resume(p) if not s then break end count = count + 1 sum = sum + x len = len + #s end
   print(count, sum, len, status(p))
 end
+-- A coroutine that failed inside another one: the outer goes on and gives what it yields.
+print(coroutine.resume(coroutine.create(function() print(coroutine.resume(coroutine.create(function() error("in", 0) end))); coroutine.yield("out") end)))

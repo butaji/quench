@@ -321,6 +321,7 @@
     (raw-set p (name-of "constructor") f)
     (raw-set p (name-of "name") n) p))
 (use "js/eval.qc")
+(use "js/modules.qc")
 (use "js/later.qc")
 ;; What a function of the library says is its `length`, plus one as for any function, stands above the three bits of the library: 1 where nothing is said.
 (def TAKES-NONE (<< 1 3)) (def TAKES-TWO (<< 3 3)) (def ALL-TWO (+ ALL TAKES-TWO)) (def ALL-ROOT-TWO (+ ALL-ROOT TAKES-TWO))

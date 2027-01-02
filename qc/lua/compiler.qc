@@ -691,7 +691,7 @@
 (room IR-MODE 8)
 ;; What each start asks is asked by letters: a text lies in the file, and one page of it brings 64 KB along before pages are asked for alone (rt/heap.qc).
 (def (aot? p) (and (= (load1 p 0) 'a') (or (command? p "aot") (command? p "aot-llvm"))))
-(def QUENCH-USAGE "usage: quench [--costs FILE | --blocks FILE] [--no-jit] [--js] [--preload SCRIPT] [--module] FILE ARGS..\n       quench --node FILE ARGS..\n       quench aot|aot-llvm FILE OUT\n.js and .cjs use the optimizing frontend. --js, --preload and .mjs use the ECMAScript interpreter.\n")
+(def QUENCH-USAGE "usage: quench [--costs FILE | --blocks FILE] [--no-jit] [--js] [--preload SCRIPT] [--module] FILE ARGS..\n       quench --node FILE ARGS..\n       quench aot|aot-llvm FILE OUT\n.js and .cjs use the optimizing frontend. --js uses the ECMAScript interpreter.\n")
 (rare (usage) (wrong QUENCH-USAGE))
 (def (no-jit? p)
   (and (= (load1 p 0) '-') (= (load1 p 1) '-') (= (load1 p 2) 'n') (= (load1 p 3) 'o')
