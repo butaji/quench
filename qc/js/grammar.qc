@@ -16,14 +16,22 @@
 
 ;; A program is JavaScript by how the name of its file ends.
 (def JS-MODULE 2)
+(room JS-MODULE-READ 8)
 (letters (js:file) (or (".js" 1) (".mjs" JS-MODULE) (".cjs" 1)))
 
 ;; LETTERS
 (use "js/lexical.qc")
-(data (JS-LETTERS) (NAME "azAZ__$$") (NUMBER "09") (QUOTE "''\"\"") (OTHER "..##") (BLANK "//") (PATTERN-SIGN "//[]\n\n\r\r") (PART-SIGN "$$(+..??[^{}")
+(data (JS-LETTERS) (NAME "azAZ__$$") (NUMBER "09") (QUOTE "''\"\"") (OTHER "..##") (BLANK "//<-") (PATTERN-SIGN "//[]\n\n\r\r") (PART-SIGN "$$(+..??[^{}")
   ('b' 8) ('f' 12) ('n' 10) ('r' 13) ('t' 9) ('v' 11) (92 92) (34 34) (39 39))
+(def (js-html-open-check) (if (load8 JS-MODULE-READ 0) (syntax-near (str-text "HTML comments are not allowed in modules") (g POS) (g POS))))
+(def (js-html-close-comment?)
+  (let (p (g POS) end (g END))
+    (and (not (load8 JS-MODULE-READ 0)) (or (= p (load8 SOURCE-AT 0)) (= (g LAST-LINE) 0) (!= (g LINE) (g LAST-LINE)))
+      (<= (+ p 3) end) (= (load1 p 0) '-') (= (load1 (+ p 1) 0) '-') (= (load1 (+ p 2) 0) '>'))))
 (letters (js:blank)
   (blanks) (or ("//" (rest-of-line) (js:blank)) ("/*" (rest-of-comment) (js:blank))
+               ((when (js-html-close-comment?)) (rest-of-line) (js:blank))
+               ("<!--" (js-html-open-check) (rest-of-line) (js:blank))
                ((when (js-separator? (g POS) (g END))) (newline) (js:blank))
                ((when (js-space-passed?)) (js:blank))))
 (letters (js:unicode) (or ("{" (hex-number 0x10ffff)) ((hexes 4))))
