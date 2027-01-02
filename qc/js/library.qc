@@ -106,8 +106,10 @@
     ("toExponential" "(d){const x=+this,n=#int(d);if(x-x!==0)return ''+x;if(n<0||n>100)throw new RangeError('toExponential() argument must be between 0 and 100');return Number.prototype.#$power(x===0?0:x,d!==undefined?n:x===0?0:(''+Math.abs(x)).replace(/e.*$/,'').replace('.','').replace(/^0+|0+$/g,'').length-1)}")
     ("toPrecision" "(p){const x=+this;if(p===undefined||x-x!==0)return ''+x;p=#int(p);if(p<1||p>100)throw new RangeError('toPrecision() argument must be between 1 and 100');if(x===0)return #format('f',0,p-1);const s=Number.prototype.#$power(x,p-1),e=+s.slice(s.indexOf('e')+1);return e<-6||e>=p?s:#format('f',x,p-1-e)}"))
   ("Error"
-    ("captureStackTrace" "(o){o.stack=String(o)}")
+    ("captureStackTrace" "(o){Object.defineProperty(o,'stack',{value:o+'\\n    at <anonymous>',writable:true,configurable:true})}")
     ("stackTraceLimit" ":10"))
+  ;; Where an error was made isn't kept: who asks for its stack gets what it says.
+  ("Error.prototype" ("stack" ":#answers(Error.prototype,'stack',function(){return this+'\\n    at <anonymous>'},function(v){Object.defineProperty(this,'stack',{value:v,writable:true,configurable:true})},2)"))
   ("Number"
     ("isInteger" "(x){return typeof x==='number'&&x-x===0&&Math.floor(x)===x}")
     ("isSafeInteger" "(x){return Number.isInteger(x)&&x>=-9007199254740991&&x<=9007199254740991}")

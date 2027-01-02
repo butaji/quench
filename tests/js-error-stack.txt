@@ -1,0 +1,6 @@
+string TypeError: bad 0 true
+mine 0
+true true
+true
+string 0
+3 undefined
