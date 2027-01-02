@@ -259,7 +259,7 @@ printf '(use "print/%s-live.qc") (use "core/read.qc") (own "mix/mix.qc") (use ".
 build ../target/check-const.qc target/check-const
 target/check-const
 # Each question about facts has a number of its own.
-twice=$(grep -ohE '\bF-[A-Z-]+ [0-9]+\b' qc/core/parts.qc qc/rt/heap.qc qc/lua/compiler.qc | sort -u | sed 's/.* //' | sort | uniq -d)
+twice=$(grep -ohE '\bF-[A-Z-]+ [0-9]+\b' qc/core/parts.qc qc/core/live.qc qc/rt/heap.qc qc/lua/compiler.qc | sort -u | sed 's/.* //' | sort | uniq -d)
 [ -z "$twice" ] || { echo "two questions have the number $twice" >&2; exit 1; }
 python3 tests/test_goals.py
 python3 tests/test_improve.py
@@ -304,7 +304,7 @@ reject frame 'dynamic frame in static function'
 reject source 'source address escaped specialization'
 echo "Jones, GPC and projection checks passed"
 ) & jobs="$jobs $!"
-for name in basic switches generators async defaults plain-values arrow-this classes patterns for-of fields spread templates string-search js-class-constructors js-object-methods function parameters arrows identifiers receiver numbers eval references lexical blocks given-on linked construct call-effects fields-set loose turned methods owners shared sized try regexp accessors maps js-library keys; do (
+for name in basic switches generators async defaults plain-values arrow-this classes patterns for-of fields spread templates string-search js-class-constructors js-object-methods function parameters arrows identifiers receiver numbers eval references lexical blocks given-on linked construct call-effects fields-set loose turned methods owners shared sized try regexp accessors maps js-dates json arms js-library keys; do (
     expected=$(cat "tests/$name.txt")
     check_output "$name (no JIT)" "$expected" target/quench --no-jit "tests/$name.js"
     check_output "$name (default)" "$expected" target/quench "tests/$name.js"

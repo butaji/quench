@@ -532,7 +532,7 @@
         'e' (let (w (read-word)) (means w 2 (read-constant)) (means-other w 2 (read-constant)) (store8 PARTED 0 1) (close))   ; either: one value for each language
         'o' (if (= (load1 (load8 w 8) 1) 'w') (brings-in OWN-FILE INWARD) (only-rule))   ; own: use for what quench is for itself
         'r' (if (= (load1 (load8 w 8) 1) 'a') (declare RARE)     ; rare: a function whose call stands on a cold way
-              (= (load1 (load8 w 8) 1) 'u') (declare RULE)
+              (= (load1 (load8 w 8) 1) 'u') (declare (| RULE CLOSED))   ; rule: nothing that a program says makes its parser quicker
               (= (load8 w 16) 4) (room-read 1)
               (let (w (read-word) n (constants) m (load8 OTHER-READ 0) by (read-word)) (means w 2 (int (filled n by 1))) (if (load8 PARTED 0) (means-other w 2 (int (filled m by SECOND)))) (close)))
         'f' (case (load1 (load8 w 8) 1) 'o' (declare FORM) 'i' (brings-in NAMED-FIRST 2) (family))   ; first: use for a file with the names that few bits must do for

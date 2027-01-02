@@ -5,17 +5,17 @@
 (def A-ADD 0) (def A-SUB 1) (def A-MUL 2) (def A-MOD 3) (def A-IDIV 4) (def A-DIV 5) (def A-POW 6)
 (def A-BAND 7) (def A-BOR 8) (def A-BXOR 9) (def A-SHL 10) (def A-SHR 11) (def A-UNM 12) (def A-BNOT 13)
 (def (ints? (a val) (b val)) (and (int? a) (int? b)))
-(rare (js-add-str (a val) (b val)) val (if JS (str-join (js-text (js-plain a) 0) (js-text (js-plain b) 0)) (val 0)))
+(rare (js-add-str (a val) (b val)) val (if JS (str-join (js-text (js-plain-any a) 0) (js-text (js-plain-any b) 0)) (val 0)))
 (quiet (js-times-float a b) val (if JS (num-val (f* (float a) (float b))) (val 0)))
 (quiet (js-mod-plain (a val) (b val)) val (if JS (num-val (rest-of (js-float a) (js-float b))) (val 0)))
 (rare (js-mod-other (a val) (b val)) val (if JS (num-val (rest-of (as-float a) (as-float b))) (val 0)))
 ;; One call for all that is no number, so that an operation stays small enough to be opened where it stands: an object is asked for its plain value behind it.
 (rare (js-mixed op (a val) (b val)) val
-  (if (not JS) (val 0) (or (js-object? a) (js-object? b)) (js-mixed-plain op (js-plain a) (js-plain b)) (js-mixed-plain op a b)))
+  (if JS (if (or (js-object? a) (js-object? b)) (js-mixed-plain op (js-plain a) (js-plain b)) (js-mixed-plain op a b)) (val 0)))
 (def (js-mixed-here op (a val) (b val)) val (if (js-no-objects? a b) (js-mixed-plain op a b) (js-mixed op a b)))
 (quiet (js-mixed-plain op (a val) (b val)) val (let (x (js-float a) y (js-float b)) (num-val (case op 0 (f+ x y) 1 (f* x y) (f- x y)))))
 (rare (js-add-mixed (a val) (b val)) val
-  (if (not JS) (val 0) (or (js-object? a) (js-object? b)) (let (x (js-plain a) y (js-plain b)) (if (or (str? x) (str? y)) (str-join (js-text x 0) (js-text y 0)) (js-mixed-plain 0 x y))) (js-mixed-plain 0 a b)))
+  (if JS (if (or (js-object? a) (js-object? b)) (let (x (js-plain-any a) y (js-plain-any b)) (if (or (str? x) (str? y)) (str-join (js-text x 0) (js-text y 0)) (js-mixed-plain 0 x y))) (js-mixed-plain 0 a b)) (val 0)))
 ;; Two numbers of known forms, or what is seldom: no form is asked for twice.
 (def (fractions-op k (x num) (y num)) val (num-val (num-op k x y)))
 (def (numbers-op k op (a val) (b val)) val
@@ -158,7 +158,7 @@
 (def (js-object? (v val)) (if (= (facts-say F-NO-OBJECT v v) 1) 0 (not (or (number? v) (str? v) (js-nullish? v) (= (tag-of v) T-BOOL)))))
 ;; A way that is known to ask no object calls nothing of the program: what was known of memory in front of it holds behind it.
 (def (js-no-objects? (a val) (b val)) (and JS (= (facts-say F-NO-OBJECT a a) 1) (= (facts-say F-NO-OBJECT b b) 1)))
-(rare (js-eq-asked (a val) (b val)) (if (not JS) 0 (js-object? a) (if (js-object? b) (= a b) (js-eq-other (js-plain a) b)) (js-object? b) (js-eq-other a (js-plain b)) (js-eq-other a b)))
+(rare (js-eq-asked (a val) (b val)) (if JS (if (js-object? a) (if (js-object? b) (= a b) (js-eq-other (js-plain-any a) b)) (js-object? b) (js-eq-other a (js-plain-any b)) (js-eq-other a b)) 0))
 (quiet (js-eq-other (a val) (b val))
   (if JS (if (and (str? a) (str? b)) (str-same a b) (or (js-nullish? a) (js-nullish? b)) (and (js-nullish? a) (js-nullish? b)) (f= (js-float a) (js-float b))) 0))
 ;; It has no metatable, or one that only says where to look on.

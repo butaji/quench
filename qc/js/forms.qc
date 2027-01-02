@@ -466,7 +466,8 @@
 (def (fields-set) (let (i (load8 (class-now) C-FIELDS)) (if (>= i 0) (let (from (g ARG-TOP) mark (g F-FREE)) (do (arg! (do (variable-at i) (single -1))) (arg! (own-this)) (call-of from 1 0 mark) (s ARG-TOP from) (s F-FREE mark))))))
 (def (extends?) (>= (load8 (class-now) C-PARENT) 0))
 (def (maker-begins method) (if (= method MAKER) (do (class-entry) (if (not (extends?)) (fields-set)))))
-(def (class-entry) (let (r (g F-FREE)) (do (js-asks js-class-entered (own-this) 0 r) (single -1) (s F-FREE r))))
+; Date() is a text, and only the library can say so.
+(def (class-entry) (if (not (load8 OWN-TEXT 0)) (let (r (g F-FREE)) (do (js-asks js-class-entered (own-this) 0 r) (single -1) (s F-FREE r)))))
 (closed (js-class-entered (f val) (this val) (unused val)) val
   (if (and (!= this 0) (= this (loadv ROOTS R-FRESH-THIS))) (do (store8 ROOTS R-FRESH-THIS 0) this)
     (thrown (js-error-object (loadv ROOTS R-TYPE-ERROR-PROTO) (str-text "a class is called without 'new'")))))

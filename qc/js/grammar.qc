@@ -82,6 +82,7 @@
       ("null" (plain-seen JS-NULL) (js:suffixes -1))
       ("true" (plain-seen TRUE) (js:suffixes -1))
       ("false" (plain-seen FALSE) (js:suffixes -1))
+      ((when (json-here?)) (json-literal) (js:suffixes -1))
       ((sees "[") (js:array) (js:suffixes -1))
       ((sees "{") (js:object) (js:suffixes -1))
       ((sees "`") (js:text) (js:suffixes -1))
@@ -99,7 +100,7 @@
 ;; A text in ` with values in it: each piece is read where the last token ends.
 (rule (js:text) (= l (text-begins)) (js:text-rest l))
 (rule (js:text-rest l)
-  (maybe (when (text-goes-on?)) (js:comma) (text-joined l (one-value)) (when-shut) (text-goes-on l) (js:text-rest l)))
+  (maybe (when (text-goes-on?)) (js:comma) (text-joined l (helped js-piece (one-value) -1 -1)) (when-shut) (text-goes-on l) (js:text-rest l)))
 ;; An arrow function has neither `this` nor `arguments`, so those of the function around it are meant.
 (rule (js:arrow-function method line)
   (= from (parameters-begin 0)) (= w (or ((sees "<name>") (new-parameter (js:binding) from 1) 0) ((js:parameters from 1)))) "=>" (= outer (js-directives-kept))
@@ -152,7 +153,7 @@
   (= o (or ((if (through-on? w)) "(" (js:expression 0 0) (give) "," "<name>" ")" 0) ((js:arguments (through-from w)))))
   (through-over w o))
 (rule (js:new)
-  (or ("." "<name>" (new-target))
+  (or ("." "<name>" (new-target) (js:suffixes -1))
       ((js:maker) (= w (new-begins)) (new-over w (or ((sees "(") (js:arguments (new-from w))) (0))) (js:suffixes -1))))
 (rule (js:maker)
   (= line (line-now))

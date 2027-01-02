@@ -35,6 +35,7 @@
 (closed (js-object (f val) (self val) (x val)) val
   (if (or (table? x) (function-object? x)) x (js-instance (loadv ROOTS R-OBJECT-PROTO) (val 0))))
 (def (js-boolean (f val) (self val) (x val)) val (lua-bool (js-truth x)))
+(def (js-piece (f val) (x val)) val (js-text x 0))
 (def (js-string (f val) (self val) (x val)) val (js-text x 0))
 ;; Compare the fractional part directly so adding 0.5 cannot round up early.
 (def (js-round (f val) (self val) (x val)) val
@@ -344,7 +345,7 @@
     (bind-all (JS-METHODS)) (later-library) (raw-set (loadv ROOTS R-ARRAY-PROTO) (js-iterator-key) (raw-get (loadv ROOTS R-ARRAY-PROTO) (name-of "values")))
     (js-hides o) (js-hides methods) (js-hides re) (js-hides (loadv ROOTS R-ARRAY-PROTO)) (js-hides (loadv ROOTS R-ERROR-PROTO))
     (store8 ROOTS R-ARRAY-ITEMS (raw-get (loadv ROOTS R-ARRAY-PROTO) (name-of "values")))
-    (let (s (new-table)) (do (raw-set s (name-of "iterator") (js-iterator-key)) (raw-set s (name-of "asyncIterator") (name-of "@@asyncIterator")) (raw-set g (name-of "Symbol") s)))
+    (let (s (new-table)) (do (raw-set s (name-of "iterator") (js-iterator-key)) (raw-set s (name-of "asyncIterator") (name-of "@@asyncIterator")) (raw-set s (name-of "toPrimitive") (name-of "@@toPrimitive")) (raw-set g (name-of "Symbol") s)))
     (bind-lib (js-home (global "String")) "fromCharCode" js-from-codes ALL 0)
     (raw-set g (name-of "NaN") (num-val (num F-NAN))) (raw-set g (name-of "Infinity") (num-val (num F-INF)))
     (let (m (global "Math"))

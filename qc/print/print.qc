@@ -1508,7 +1508,8 @@
 ;; next round. Carrying the outer state through the back edge would make
 ;; that value a permanent collector root. Compute loop inputs once per function.
 (room LOOP-INPUTS 8)
-(def (loop-input? r open) (in-set (pointer (load8 (nth (pointer (load8 LOOP-INPUTS 0)) open) 0)) r))
+(def (loop-inputs open) (pointer (load8 (nth (pointer (load8 LOOP-INPUTS 0)) open) 0)))
+(def (loop-input? r open) (in-set (loop-inputs open) r))
 (def (wanted-in r open)
   (and (< (made-row r) open) (not (fixed r))
     (if (alive r) (and (< (register-of r) 0) (load1 (reg-at r) 23)) (loop-input? r open))))
@@ -1531,10 +1532,10 @@
 ;; How many registers of this kind are free beyond those that the loop itself NEEDS.
 (rare (free-count kind needs) (- (popcount (& (choices kind) (load8 FREE-MASK 0))) needs))
 (def (wanted-count kind open)
-  (let (n (fn-registers (load8 PRINTED 0)))
-    (rec go (r 0 c 0)
+  (let (n (fn-registers (load8 PRINTED 0)) in (loop-inputs open))
+    (rec go (r (next-in in 0 n) c 0)
       (if (= r n) c
-        (go (+ r 1) (+ c (and (= (= (its-kind r) NUM) (= kind NUM)) (> (load1 (reg-at r) 23) 1) (wanted-in r open))))))))
+        (go (next-in in (+ r 1) n) (+ c (and (= (= (its-kind r) NUM) (= kind NUM)) (> (load1 (reg-at r) 23) 1) (wanted-in r open))))))))
 (def (loop-source r open)
   (rec go (r r n 4)
     (if (= n 0) r
@@ -1612,19 +1613,19 @@
           (let (r (nth-alive i))
             (if (< (made-row r) open) (memory-only r))
             (go (+ i 1))))))
-    (let (behind (label-new) s (keep))
+    (let (behind (label-new) s (keep) in (loop-inputs open) n (fn-registers f))
       (rec go (i 0) (if (< i (load8 ALIVE-COUNT 0)) (let (r (nth-alive i)) (if (or (> (made-row r) open) (not (loop-input? r open))) (do (dies r) (go i)) (go (+ i 1))))))
       (if calls
-        (rec go (r 0)
-          (if (< r (fn-registers f))
+        (rec go (r (next-in in 0 n))
+          (if (< r n)
             (do (if (and (not (alive r)) (wanted-in r open)) (its-memory r))
-                (go (+ r 1)))))
-        (rec go (r 0 read 64)       ; what it reads comes first, and most often before all
-          (if (= r (fn-registers f)) (if read (go 0 (>> read 2)))
+                (go (next-in in (+ r 1) n)))))
+        (rec go (r (next-in in 0 n) read 64)       ; what it reads comes first, and most often before all
+          (if (= r n) (if read (go (next-in in 0 n) (>> read 2)))
             (do (if (and (>= (load1 (reg-at r) 23) read) (or read (not (load1 (reg-at r) 23))) (wanted-in r open))
                   (let (had (liked r) p (if (and (< read 2) (<= (free-count (its-kind r) (if (= (its-kind r) NUM) floats words)) 0)) -1 (and (>= had 0) (= (owner had) -1) (& (>> (choices (its-kind r)) had) 1)) had (free-in (& (choices (its-kind r)) (^ SPARE-WORDS -1)))))
                     (if (>= p 0) (do (give-register r p) (if (not (made-once r)) (no-memory r) (& (opener open) MAY-CALL) (its-memory r))) (its-memory r))))
-                (go (+ r 1) read)))))
+                (go (next-in in (+ r 1) n) read)))))
       (store8 FIXED-SAFE 0 (loop-calls (+ open 1) end 0))
       (if (< (load8 FIXED-SAFE 0) 2)
         ;; A way that leaves the loop goes on in one of the states that are kept.

@@ -472,7 +472,7 @@
 (given FUNCTIONS 8)
 ;; TEXT is the rule that reads it. A global one of JavaScript that catches nothing goes where its name says, and gives 0.
 (closed (function-read text method self (global val))
-  (let (outer (fresh PARSER-SIZE) mine (frame (min (g LOCAL-TOP) MAX-UPVALUES)) line (g LINE) first (made) mark (load8 ROWS-AT 0))
+  (let (outer (fresh PARSER-SIZE) mine (frame (min (g LOCAL-TOP) MAX-UPVALUES)) line (g LINE) first (made) mark (load8 ROWS-AT 0) token (token))
     (copy outer P PARSER-SIZE)
     ;; A protected JS block runs as a function but inherits the enclosing
     ;; function's source line. Zero still denotes script code.
@@ -483,7 +483,7 @@
       (rec go (k (g F-UPS))
         (if k (let (p (capture-at mine (- k 1))) (store1 (local (load4 p 0)) 11 (load1 p 4)) (go (- k 1)))))
       (if (and (> (g LEARNED) (g F-LOCALS)) (not (load8 outer LEARNED)))
-        (do (rewind-functions first mark) (pop-locals (g F-LOCALS)) (copy P outer PARSER-SIZE) (function-read text method self global))
+        (do (rewind-functions first mark) (pop-locals (g F-LOCALS)) (copy P outer PARSER-SIZE) (store8 ROOTS R-TOKEN token) (function-read text method self global))
         (let (f (do (if (and JS (!= method 2) (not (returned?))) (emit O-RET 0 (constant (reg) (val 0)) 0)) (function-end (if JS (& n 0xffffffff) n))) ups (g F-UPS)
               flags (if JS (| (js-flags n) (case (& method 15) (1 4) JS-NONCONSTRUCTOR 8 JS-CLASS (if (& method 16) JS-NONCONSTRUCTOR 0))) 0))
           (copy (+ P F-ROWS) (+ outer F-ROWS) (- F-END F-ROWS))
@@ -592,6 +592,7 @@
     (let (r (emit-op lua-nothing 0 0 -1)) (if (telling?) (do (told-end-line) (emit told-ends (+ (g F-FRAME-AT) 1) (g F-FRAME-AT) r))) (emit O-RET 0 r 0)))
   (if (telling?) (do (told-over) (store8 LAST-TOLD 0 (g F-ABOUT))))
   (if (and (not JS) (load8 NUMBERS-END 0) (>= (made) (load8 NUMBERS-END 0))) (do (store8 NUMBERS-OUT 0 1) (syntax "too many functions")))
+  (if (>= (row-count) LONG-ROWS) (rec go () (if (& (row-count) 255) (do (if (ahead?) (syntax "function is too long")) (emit lua-mark 0 0 0) (go)))))
   (let (number (function))
     (if (not (g LEARNED))
       (let (f (fn number) rows (* 8 (row-count)) pool (- (g POOL-TOP) (g F-POOL)) to (+ (row-room (+ 8 rows pool)) 8) c (+ to rows) first (g F-FIRST) loop (< first 0))
@@ -599,7 +600,7 @@
         (store8 (- to 8) 0 loop)
         (copy to (row-of 0) rows)
         (copy c (g F-POOL) pool)
-        (store8 f 0 to) (store8 f 8 c) (store4 f 32 (| (row-count) (if loop HAS-LOOP 0))) (store2 f 36 (if (& (load8 REMARKS 8) LETS-GO) (max (g F-MOST) (+ MOST-LEFT 1)) (g F-MOST))) (store2 f FN-ARITY (if (= n TAKES-LIST) 2 n))
+        (store8 f 0 to) (store8 f 8 c) (store4 f 32 (| (if (< (row-count) LONG-ROWS) (row-count) (+ LONG-ROWS (>> (row-count) 8))) (if loop HAS-LOOP 0))) (store2 f 36 (if (& (load8 REMARKS 8) LETS-GO) (max (g F-MOST) (+ MOST-LEFT 1)) (g F-MOST))) (store2 f FN-ARITY (if (= n TAKES-LIST) 2 n))
         (store4 f 40 (if (= n TAKES-LIST) (| VALUE LISTED) VALUE))
         (store4 f 44 (globals-in (g F-UPS)))
         (store8 f 24 (code-of lua-enter))

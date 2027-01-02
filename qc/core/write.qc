@@ -146,6 +146,11 @@
 ;; WHERE VALUES END. Registers that are read again behind row i before they are written, one bit each: told for each row where ways part or meet.
 (def (nth p i) (+ p (* 8 i)))
 (def (in-set set d) (& (>>> (load8 (nth set (>> d 6)) 0) (& d 63)) 1))
+;; The first of the numbers from D on that is in the set, N if none below it is.
+(def (next-in set d n)
+  (rec go (d d)
+    (if (>= d n) n
+      (let (w (>>> (load8 (nth set (>> d 6)) 0) (& d 63))) (if w (min n (+ d (ctz w))) (go (<< (+ (>> d 6) 1) 6)))))))
 (def (put-into d set) (let (p (nth set (>> d 6))) (store8 p 0 (| (load8 p 0) (<< 1 (& d 63))))))
 (def (take-out d set) (let (p (nth set (>> d 6))) (store8 p 0 (& (load8 p 0) (^ (<< 1 (& d 63)) -1)))))
 ;; Set TO becomes what is in P, in Q or in both; 0 is the empty set.

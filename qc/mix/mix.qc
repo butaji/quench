@@ -1735,10 +1735,27 @@
 ;; A list: how many 4, then a cell 2 and its kind 2 for each register that is written in rows i..stop and read after row BEHIND.
 (def (one-listed at f d) (do (store2 at 0 (cell-of f d)) (store2 at 2 (kind-in f d)) (+ at 4)))
 (def (behind-list l) (+ l 4 (* 4 (load4 l 0))))
+;; ROUGHLY: of the function that is walked, if it is long, for each 64 rows, looking only at what they write that is read behind them: the last row that reads any of it 4,
+;; and the first row behind the last one in front that wrote one of them too 4. Who asks what is written and read behind them passes over those that say nothing new.
+(room ROUGHLY 8)
+(def (rough-made f)
+  (let (n (if (from-qx? f) 0 (>> (fn-count f) 6)) at (if (< n 4) 0 (space (* 8 n))) room (load8 SPACE-AT 0) written (if at (space (* 4 (fn-registers f))) 0))
+    (store8 ROUGHLY 0 at)
+    (if at
+      (do
+        (clear-bytes written (* 4 (fn-registers f)))
+        (rec go (i 0 most 0 first 0xffffffff)
+          (let (r (row-at (fn-rows f) i) d (row-d r) b (+ at (* 8 (>> i 6))) writes (and (writes (row-op r)) (!= d NONE)) stays (and writes (> (read-last f d) (| i 63)))
+                had (if writes (load4 (+ written (* 4 d)) 0) 0) most (if stays (max most (read-last f d)) most) first (if stays (min first had) first))
+            (if writes (store4 (+ written (* 4 d)) 0 (+ i 1)))
+            (if (= (& i 63) 63) (do (store4 b 0 most) (store4 b 4 first)))
+            (if (< i (- (* 64 n) 1)) (if (= (& i 63) 63) (go (+ i 1) 0 0xffffffff) (go (+ i 1) most first)))))
+        (store8 SPACE-AT 0 room)))))
 (def (writes-ahead at t i stop behind)
-  (let (f (act-fn t))
+  (let (f (act-fn t) rough (if (and (load8 ROUGHLY 0) (= f (act-fn (root t)))) (load8 ROUGHLY 0) 0) start i)
     (rec go (i i p (+ at 4))
-      (if (< i stop)
+      (if (and rough (not (& i 63)) (<= (+ i 64) stop) (>= behind (+ i 63)) (let (b (+ rough (>> i 3))) (or (<= (load4 b 0) behind) (> (load4 b 4) start)))) (go (+ i 64) p)
+        (< i stop)
         (let (r (source t i) d (row-d r)) (go (+ i 1) (if (and (writes (row-op r)) (!= d NONE) (> (source-last t d) behind) (first-change (cell t d))) (one-listed p f d) p)))
         (do (rec each (q (+ at 4)) (if (< q p) (do (store4 (cell-at t (load2 q 0)) 4 0) (each (+ q 4))))) (store4 at 0 (/ (- p at 4) 4)) p)))))
 (def (join-all t k l) (rec go (n (load4 l 0) p (+ l 4)) (if n (do (joins k (cell-at t (load2 p 0)) (load2 p 2)) (go (- n 1) (+ p 4))))))
@@ -2847,10 +2864,11 @@
     (store8 (load8 t 16) 0 0)
     (store8 t 56 0) (store8 t 40 (if bound (load8 cells 0) (rule? f) TERMS 0)) (store8 t 48 (= (& (fn-notes f) MEMBER) MEMBER))
     (if (load8 FORMS 0) (rec go (i 0) (if (< i (fn-params f)) (let (x (load8 (+ cells (* 8 i)) 0)) (do (if (and x (not (formed (- x 1))) (not (known (- x 1)))) (said (- x 1))) (go (+ i 1)))))))
+    (rough-made f)
     (enter t))
   (undo 0)
   (if (load8 BOUND 0) (constants-first))
-  (store8 SPACE-AT 0 0)   ; the walk is over: nothing that it kept is asked again
+  (store8 SPACE-AT 0 0) (store8 ROUGHLY 0 0)   ; the walk is over: nothing that it kept is asked again
   (let (skip (load8 WILL-OPEN 0) out (if (walked-out?) 0 out))
     (store8 WILL-OPEN 0 0)
     (if (and out (not skip)) (do (overwritten-first) (undo 0)))
