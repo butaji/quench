@@ -39,6 +39,7 @@
 (def (in-fractions k (a val) (b val)) val (num-val (num-op k (as-fraction a) (as-fraction b))))
 ;; `small?` is no question for a form: code made while the program runs keeps the way for whole numbers too, as both are the same value.
 ;; `undefined` is no number, but it isn't handed on as the one that stands for it: what is worked out from that would be `undefined`, not NaN.
+;; (F-FLOAT-OR-NIL can't spare the question here, and num-val can't ask it later: mix knows that num-val gives something, so its question is dropped. tests/try.js says so in aot.)
 (def (as-fraction (v val)) num (if (float? v) (num-of v) (small? v) (float (int48 v)) (as-float v)))
 (def (text? (v val)) (if (= (facts-say F-FLOAT-OR-NIL v v) 1) 0 (float? v) 0 (small? v) 0 (str? v)))
 (def (lua-add (a val) (b val)) val
