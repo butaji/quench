@@ -237,7 +237,11 @@ This uses ordinary `.js` dispatch and counts unsupported variants as non-passes.
 The strict variant directive precedes the inline harness and source in one script.
 This can affect harness strictness, source directives and hoisting. Raw scripts
 and parse negatives omit the harness. Parse negatives use the same parser via
-`aot` without executing the image. Keep these counts separate from conformance runs.
+`aot` without executing the image. Native async scripts run the pinned
+`doneprintHandle.js` with a private print binding. They need exactly one
+successful `$DONE` and a clean exit after the job queue drains. Raw async
+scripts, modules, dynamic imports, agent settings and typed runtime negatives
+remain unsupported in this diagnostic. Keep counts separate from conformance runs.
 
 ### Optimizing subset
 
