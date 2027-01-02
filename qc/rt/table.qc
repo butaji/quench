@@ -492,7 +492,7 @@
         (rec go (i 0)
           (if (< i end)
             (let (k (list-index (at keys i)) at-slot (nth slots (+ i 1)))
-              (do (if (and (u< k room) (load8 at-slot 0)) (do (at-set list (+ k 1) (loadv at-slot 0)) (store8 at-slot 0 0)))
+              (do (if (and (u< k room) (load8 at-slot 0)) (do (at-set list (+ k 1) (loadv at-slot 0)) (store8 at-slot 0 (val 0))))
                   (go (+ i 1))))
             0))))))
 ;; A list that others read too is copied first, as it may need more room than it has.
