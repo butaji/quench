@@ -246,7 +246,7 @@
   (let (kind (load8 w 0) a (load8 w 8) b (load8 w 16) r (do (if (chooses? sign) (choice-made (pointer x))) (single -1)) r (if (or (= sign '=') (chooses? sign)) r (both-worked (op-of sign) x r)))
     (record-over w)
     (if (and (= kind X-UNBOUND) (= sign '='))
-      (let (k (key-reg a b)) (js-asks (if (load8 JS-STRICT 0) js-resolve js-create-global) a k (g F-FREE))))
+      (let (k (key-reg a b)) (js-asks (if (load8 JS-STRICT 0) (js-resolver) js-create-global) a k (g F-FREE))))
     ;; The value itself can capture the target before the write.
     (if (!= kind X-INDEX) (assigned name 1))
     (let (item (and (= sign '=') (= kind X-INDEX))
@@ -269,10 +269,11 @@
       (do (if (and (< i (g F-LOCALS)) (name-is? x "arguments")) (remark i WHOLE)) (variable x)))))
 (def (js-brackets) (if (!= (e-kind) X-UNBOUND) (in-brackets)))
 (def (js-type-seen mark)
-  (if (= (e-kind) X-UNBOUND) (seen X-INDEX (e-a) (e-b)))
+  (if (= (e-kind) X-UNBOUND) (do (if (< (e-b) 0) (name-asked (val (- 0 (e-b))))) (seen X-INDEX (e-a) (e-b))))
   (unary js-typeof mark))
+(def (js-resolver) (if (ahead?) js-resolve js-resolve-later))
 (rare (js-check-name a b k)
-  (js-asks js-resolve a k (g F-FREE))
+  (js-asks (js-resolver) a k (g F-FREE))
   (seen X-UNBOUND a b))
 (def (js-typeof (x val)) val (type-name x))
 ;; A record: what is asked, whether an arm was found, the loop, and the one around it.
@@ -727,6 +728,7 @@
               '<name>'
                 (let (x (token) pair (case (str-len x) 3 (and (not word) (or (name-is? x "get") (name-is? x "set")) (not (name-ends?))) (6 14 16) (let (k (definition? x)) (do (if (and k (not (load8 OWN-TEXT 0))) (definition-noted k)) 0)) 0) front (or (name-is? x "async") (name-is? x "await")))
                   (name-said x)
+                  (if word (name-asked x))
                   (if (not word) (do (if (not top) (top-mark x)) (name-passed x head)))
                   (next)
                   (if pair (accessor-noted))
