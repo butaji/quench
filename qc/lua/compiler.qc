@@ -615,8 +615,8 @@
     (if (>= n (load8 FIRST-LUA 0))
       (if (not (load8 key 0)) (store8 key 0 p)
         (< (load8 ROWS-AT 0) (load8 TWICE-THE-ROWS 0)) (store8 p 8 (new-version n))))))
-;; When whole-program layout proofs are given up (e.g. dynamic enumeration), AOT property accesses
-;; get writable inline-cache sites in the live snapshot so they match or beat interpreter ICs.
+;; The mutable sites below belong to JavaScript. When enumeration or loading ends the layout proof,
+;; Lua keeps its ordinary index rows. Replacing their key constants with site addresses can break compilation.
 (def (aot-repoint-pool rows limit idx new-idx)
   (rec go (j 0)
     (if (< j limit)
@@ -669,7 +669,7 @@
   (store8 TWICE-THE-ROWS 0 (* 2 (load8 ROWS-AT 0)))
   (each-object own-function)
   (let (gap (load8 LIBRARY 0)
-        start (do (open-all-rows) (forms-open) (parts-made) (program-seen) (if JS (patterns-parted)) (each-object says-bare) (if (not (load8 GIVEN-UP 0)) (do (store8 ROOTS R-LOADED 0) (each-object asked-only))) (let (at (state)) (do (metatables-now) (if (load8 GIVEN-UP 0) (aot-sited)) at))))
+        start (do (open-all-rows) (forms-open) (parts-made) (program-seen) (if JS (patterns-parted)) (each-object says-bare) (if (not (load8 GIVEN-UP 0)) (do (store8 ROOTS R-LOADED 0) (each-object asked-only))) (let (at (state)) (do (metatables-now) (if (and JS (load8 GIVEN-UP 0)) (aot-sited)) at))))
     ;; Name the scanner in the ordinary reach trace. Its code already has a price there.
     (if (load8 COST-FD 0) (record-cost 7 updated (load8 NEEDED-BLOCKS 0) (load8 COMPACT-COUNT 0) (load8 METHOD-NAMES 0)))
     (aot-const-args)
