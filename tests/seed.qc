@@ -65,7 +65,7 @@
     22 (= (let (let 3) (rec let (rec let) (if rec (let (- rec 1)) 7))) 7)
     23 (and (= (ctz 0) 64) (= (ctz -1) 0)
          (rec bit (i 0 x 1) (and (= (ctz x) i) (or (= i 64) (bit (+ i 1) (<< x 1))))))
-    26 (and (= (f32 0x3fc00000 0) (int 1.5)) (= (f32 (int -0.1) 1) 0xbdcccccd) (= (f32 1 0) (<< 874 52)) (= (f32 (int 1e300) 1) 0x7f800000) (= (f32 (f32 0x7f800001 0) 1) 0x7fc00001))
+    26 (and (= (f32 0x3fc00000 0) (int 1.5)) (= (f32 (int -0.1) 1) 0xbdcccccd) (= (f32 1 0) (<< 874 52)) (= (f32 0x7e37e43c8800759c 1) 0x7f800000) (= (f32 (f32 0x7f800001 0) 1) 0x7fc00001))
     24 (let (p (fresh 16)) (store8 p 0 (int 3.0)) (store8 p 8 (int 2.0)) (f= (dot p 4.0 5.0) 22.0))
     25 (let (p (fresh 8))
          (store8 p 0 0x40000000)
