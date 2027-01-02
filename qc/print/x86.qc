@@ -452,7 +452,7 @@
   (case n 0 0x1058ff 1 0x105cff 2 0x1059ff 3 0x105eff 4 0x105dff 5 0x105fff 6 0x10c200 7 0x10c201 8 0x10c202 9 0x10c203 10 0x10c204 11 0x11fcff 12 0x11fdff 13 0x11feff 14 0x11f8ff 15 0x11f9ff 16
     0x11faff 17 0x11d5ff 18 0x2140ff 19 0x1174ff 20 0x1175ff 21 0x1176ff 22 0x1164ff 23 0x1165ff 24 0x1166ff 25 0x2138ff 26 0x11eaff 27 0x2139ff 28 0x11daff 29 0x213aff 30 0x213bff 31 0x213cff
     32 0x11eeff 33 0x213dff 34 0x11deff 35 0x213eff 36 0x213fff 37 0x11ecff 38 0x11edff 39 0x11dcff 40 0x11ddff 41 0x11e8ff 42 0x11e9ff 43 0x11d8ff 44 0x11d9ff 45 0x11e0ff 46 0x11e3ff 47
-    0x11f5ff 48 0x11f1ff 49 0x11f2ff 50 0x11d1ff 51 0x11d2ff 52 0x11e1ff 53 0x11e2ff 54 0x1160ff 55 0x1161ff 56 0x2120fe 57 0x2123fe 58 0x2130fe 59 0x2133fe 60 0x105bfe 0x1051fe))
+    0x11f5ff 48 0x11f1ff 49 0x11f2ff 50 0x11d1ff 51 0x11d2ff 52 0x11e1ff 53 0x11e2ff 54 0x1160ff 55 0x1161ff 56 0x2120fe 57 0x2123fe 58 0x2130fe 59 0x2133fe 60 0x105bfe 61 0x1051fe 62 0x116cff 63 0x116dff 64 0x11c601 0x11c602))
 (def (print-packed how d a b i)
   (let (to (goal d FLOATS) p (find-place a FLOATS to 0 0) one (= (& how 255) 0xfe) q (if (or one (= a b)) p (find-place b (+ FLOATS 1) -1 (bit to) (bit-of a))))
     (vex (>> how 20) (& (>> how 16) 15) 0 to (if one 0 p) q) (b (>> how 8)) (pair to q) (if (< (& how 255) 0xfe) (b how)) (put-text)
@@ -619,6 +619,7 @@
 (def (reach from to) (store4 from 0 (- to (+ from 4))))
 (def (jump-over from to) (do (store1 from 0 0xe9) (reach (+ from 1) to)))
 (def LOOP-COPIES 4)       ; how often a tiny loop is laid out (print/laid.qc)
+(use "print/mates.qc")
 (use "print/laid.qc")
 (def REST-BYTES 5)
 (def (rest-here) (do (b 15) (b 31) (b 0x44) (b 0) (b 0) (put-text)))
@@ -717,6 +718,14 @@
 (def (wide-any mask on l) (do (jump (+ 4 on) l) (b 0x85) (b 0xc0) (put-text) (vrr 1 5 0 0x50 RAX 0 mask)))
 (def (wide-count n l) (if l (do (jump 12 l) (b 0x48) (b 0x83) (b 0xe9) (b 0x01) (put-text)) (load-word 1 n)))
 (def (wide-back) (do (b 0xc3) (put-text)))
+;; What a wide register's halves go through is packed as well (print/mates.qc).
+(def (wide-code op) (if (packed? op) (packed-as (- (>> op 6) 2)) (case op 24 0x11d4ff 25 0x11fbff 26 0x11f4ff 30 0x11dbff 31 0x11ebff 32 0x11efff 40 0x1158ff 41 0x115cff 42 0x1159ff 43 0x115eff 0x1151fe)))
+(rare (print-halves op d a b i)
+  (if (mate-shifts? op)
+    (let (to (goal d FLOATS) p (find-place a FLOATS to 0 0)) (vex 1 1 0 (if (= op 33) 6 2) to p) (b 0x73) (pair (if (= op 33) 6 2) p) (b (constant-of b)) (put-text) (ready a p FLOATS))
+    (= op 19) (let (to (goal d FLOATS)) (choose-address a b i 0) (vmem-as 0x78 0x10 to) (address-ready))
+    (print-packed (wide-code op) d a b i)))
+(rare (store-halves d a n i) (let (p (find-place d FLOATS -1 0 0)) (choose-address a n i 0) (vmem-as 0x78 0x11 p) (address-ready) (ready d p FLOATS)))
 ;; Two floats at once (print/print.qc finds them): the owner's register holds both, the owner itself below, its mate above.
 (def (slp-price) 1)
 (def (has-double) 1)
@@ -729,6 +738,7 @@
     (float-pair 0x14 p p p)))
 (def (copy-wide-place to from)
   (if (= to from) 0
+    (and (>= to NATIVE) (>= from NATIVE)) (do (copy-wide-place to (+ FLOATS 1)) (copy-wide-place (+ FLOATS 1) from))
     (>= to NATIVE) (vrm 1 0x11 from (place-base to) (min (disp-of to) (disp-of (+ to 1))))
     (>= from NATIVE) (vrm 1 0x10 to (place-base from) (min (disp-of from) (disp-of (+ from 1))))
     (vrr 1 1 0 0x28 to 0 from)))

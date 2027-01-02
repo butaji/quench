@@ -182,7 +182,7 @@
                  (- SWAR-HIGH (^ x 0x5f5f5f5f5f5f5f5f)) (if JS (- SWAR-HIGH (^ x 0x2424242424242424)) 0)))
     (& (| (^ named -1) w) SWAR-HIGH)))
 (def (name-goes-on? p end) (and JS (let (c (if (< p end) (load1 p 0) 0)) (and (or (= c 92) (>= c 128)) (wide-behind? p)))))
-(rare (wide-behind? p) (do (s POS p) (js-wide-name? 1)))
+(rare (wide-behind? p) (if JS (do (s POS p) (js-wide-name? 1))))
 ;; Most names have less than 8 letters: then one word shows where it ends, and is what is looked for.
 (def (name-word)
   (let (start (g START) end (g END) w (if (<= (+ start 8) end) (load8 start 0) 0) n (>> (ctz (no-name-bytes w)) 3) p (+ start n))
@@ -190,7 +190,7 @@
       (long-name start end))))
 (closed (long-name start end)
   (let (p (rec go (p (+ start 1)) (if (and (< p end) (starts (load1 p 0) (| NAME NUMBER))) (go (+ p 1)) p)))
-    (if (name-goes-on? p end) (js-wide-name) (do (s POS p) (name-told start (- p start) (name-there start (- p start) end))))))
+    (if (name-goes-on? p end) (wide-name) (do (s POS p) (name-told start (- p start) (name-there start (- p start) end))))))
 (def (name-told start n entry)
   (if JS (s NAME-ENTRY entry))
   (if entry
