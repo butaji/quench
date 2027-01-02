@@ -238,6 +238,10 @@
 (def (return-values c)
   (do (words-of-values (load8 c 40)) (pass-words 1) (put O-RET 0 (if (load8 WORDS-COUNT 0) (load8 WORDS-NOW 0) (put-const (scratch 1) 0)) 0) (joined-here)))
 (def (load-into r) (if (= (kind r) VAL) O-LOADV 19))
+;; A call of function N.
+(def (function-called n last)
+  (let (t (type-at (fn-type n)))
+    (if (indexed-function? n) (wasm-call 9 n t last) (let (r (scratch 2)) (do (say-const r n) (wasm-call 10 r t last))))))
 ;; OP: 9 for function WHO, 10 for the one in register WHO. LAST: this function gives what that one gives.
 (closed (wasm-call op who t last)
   (let (n (type-takes t) m (type-gives t) gives (+ (load8 t 0) (* 4 n)) c SCOPES)
@@ -627,7 +631,7 @@
       0x0d (let (c (scope-at (u32)) r (pop-reg I32)) (do (label-fits c) (way-when r c 1)))
       0x0e (way-table)
       0x0f (way-out (- (load8 SCOPES-COUNT 0) 1))
-      (0x10 0x12) (let (n (function-at (u32))) (wasm-call 9 n (type-at (fn-type n)) (= op 0x12)))
+      (0x10 0x12) (function-called (function-at (u32)) (= op 0x12))
       (0x11 0x13) (types-call-indirect (= op 0x13))
       (0x14 0x15) (ref-called (= op 0x15))
       0x1a (pop-any)

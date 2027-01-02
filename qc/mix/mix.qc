@@ -2794,7 +2794,7 @@
         (if (and cse (load8 cp 0))
           (do (put-in-cell t (call-d c) (- (load8 cp 0) 1)) (walk t (call-next c) to end))
           (do
-            (let (what (if (call-n c) (what-born f (argument t i 0)) (what-given f)) d (if (waits-for-code? t f) (put-call t c 10 (const g INT)) (put-call t c 9 g)))
+            (let (what (if (call-n c) (what-born f (argument t i 0)) (what-given f)) d (if (or (waits-for-code? t f) (not (indexed-function? g))) (put-call t c 10 (const g INT)) (put-call t c 9 g)))
                 (if cse (do (made! d g a0 a1) (note! cp (+ d 1))))
                 (ended-by-call (effect-of g) t i (restores? g))
                 (if (not (& (fn-notes f) TOLD-OF)) (being! (ranged! d (fn-lo f) (fn-hi f)) what))   ; a language may say more of it later

@@ -39,13 +39,17 @@
 (def (compiling-over from)
   (rec go (b BLOCKS end (+ BLOCKS (load8 BLOCKS-SIZE 0))) (if (< b end) (do (link b 0) (go (block-behind b) end))))
   (do (store8 LEAVER 0 0) (store8 NAN-BITS 0 0) (store8 BEFORE-PRINT 0 0) (if (< (publish from (- (code-close) from)) 0) (wrong "cannot publish machine code")) (compiled-away)))
-(def MOST-COMPILED 60000)      ; rows: mix gives up to twice as many registers, whose numbers have 16 bits, so of longer ones only the loops get code
+;; The code of function N, or 0: mix needs more registers than a row can name. Then only the loops of it get code, or the steps remain.
+(def MOST-COMPILED 60000)
+(def (printed-or-not (n val)) val (val (printed (int n) 0 (load8 GIVES-UP 0))))
+(def (code-tried n m)
+  (let (code (do (gives-up! m) (int (catch printed-or-not (val n))))) (do (gives-up! 0) (if (not code) (do (store8 REPLACED 0 0) (compiler-away) (forgotten m))) code)))
 ;; Did it?
 (apart (function-compiled n)
   (let (mark (load8 OWN-AT 0) from (compiling-begun) m (made) x (function))
     (body-again n x) (finish (fn x) 0)
-    (if (> (fn-count (fn x)) MOST-COMPILED) (do (forgotten m) (store8 (- (fn-rows (fn n)) STEPS-HEAD) 32 LOWEST))
-      (do (doors-made (fn x)) (store8 (fn n) CODE-WORD (printed x 0 m))))
+    (let (code (if (> (fn-count (fn x)) MOST-COMPILED) (do (forgotten m) 0) (do (doors-made (fn x)) (code-tried x m))))
+      (if code (store8 (fn n) CODE-WORD code) (store8 (- (fn-rows (fn n)) STEPS-HEAD) 32 LOWEST)))
     (compiling-over from) (store8 OWN-AT 0 mark) (not (unmade? n))))
 ;; A LOOP that runs: a function of the frame, which takes what the loop uses from there. Each way out of it puts all back and gives the step where the walk goes on.
 ;; Its registers are those of the whole function, each one further on, for register 0 is the frame.
@@ -80,7 +84,8 @@
         (put-const next (int (row-at step (load8 (nth plan to) 0))))
         (let (end (put-place O-END 0 around)) (do (place! (row around) end) (ways-end-at last end)))
         (frame-words used n 0) (put O-RET 0 next 0)))
-    (if (> (rows) MOST-COMPILED) (do (store4 head 4 -1) (forgotten m)) (let (l (fn (function))) (do (store2 l FN-ARITY 1) (finish l 0) (doors-made l) (store8 (fn y) CODE-WORD (printed (number-of-fn l) 0 m)) (store4 head 4 y) (store2 head 0 (step-mark INSIDE-STEP)))))
+    (let (code (if (> (rows) MOST-COMPILED) (do (forgotten m) 0) (let (l (fn (function))) (do (store2 l FN-ARITY 1) (finish l 0) (doors-made l) (code-tried (number-of-fn l) m)))))
+      (if code (do (store8 (fn y) CODE-WORD code) (store4 head 4 y) (store2 head 0 (step-mark INSIDE-STEP))) (store4 head 4 -1)))
     (compiling-over from) (store8 OWN-AT 0 mark)))
 (def (one-further p x) (store2 p 0 (+ (load2 p 0) 1)))
 (def (loop-row-moved (r place))

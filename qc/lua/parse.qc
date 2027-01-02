@@ -68,7 +68,15 @@
     (emit O-CONST d n (>> n 16)) d))
 ;; A name gets room to remember what was found under it once its row stands in a step that looks there (lua/steps.qc). What is run while it is built gets it at once.
 (def (name-put d (v val)) (named-here v) (pool-put d v (if (ahead?) SITE-WORDS 1)))
-(rare (constant d (v val)) (let (v (lasting v)) (if (str? v) (name-put d v) (pool-put d v 1))))
+;; A text may be read more than once before its functions stand (`parse`): what is long in it stays the first time only.
+(room LONG-TEXTS 1024)       ; how many of them, and the first ones
+(def LONG-TEXT 4096)
+(rare (long-lasting (v val)) val
+  (let (n (load8 LONG-TEXTS 0))
+    (rec go (i 1)
+      (if (> i n) (let (x (lasting v)) (do (if (< i 128) (do (store8 (nth LONG-TEXTS i) 0 (int x)) (store8 LONG-TEXTS 0 i))) x))
+        (str-same v (loadv (nth LONG-TEXTS i) 0)) (loadv (nth LONG-TEXTS i) 0) (go (+ i 1))))))
+(rare (constant d (v val)) (let (v (if (and (str? v) (> (size-of v) LONG-TEXT)) (long-lasting v) (lasting v))) (if (str? v) (name-put d v) (pool-put d v 1))))
 (def (pool-slot r) (nth (g F-POOL) (pool-place r)))
 (rare (plain-constant n) (pool-put (reg) (val n) 1))
 
@@ -491,7 +499,7 @@
       (if (and (> (g LEARNED) (g F-LOCALS)) (not (load8 outer LEARNED)))
         (do (rewind-functions first mark) (pop-locals (g F-LOCALS)) (copy P outer PARSER-SIZE) (store8 ROOTS R-TOKEN token) (function-read text method self global))
         (let (f (do (if (and JS (!= method 2) (not (returned?))) (emit O-RET 0 (constant (reg) (val 0)) 0)) (function-end (if JS (& n 0xffffffff) n))) ups (g F-UPS)
-              flags (if JS (| (js-flags n) (name-bits at method) (case (& method 15) (1 4) JS-NONCONSTRUCTOR 8 JS-CLASS (if (& method 16) JS-NONCONSTRUCTOR 0))) 0))
+              flags (if JS (| (js-flags n) (name-bits at method) (if (& (g F-PEAK) TOLD-NEW) JS-CLASS 0) (case (& method 15) (1 4) JS-NONCONSTRUCTOR 8 JS-CLASS (if (& method 16) JS-NONCONSTRUCTOR 0))) 0))
           (copy (+ P F-ROWS) (+ outer F-ROWS) (- F-END F-ROWS))
           ;; Script functions that capture only globals already have all their inputs.
           (if (and JS global (not (eval-env)) (or (not ups) (and (= ups 1) (= (load4 mine 0) 0))))
@@ -1005,7 +1013,7 @@
 
 ;; THE WHOLE TEXT p..p+n as a function whose single upvalue is _ENV. Gives its number.
 (closed (parse p n)
-  (store8 KNOWN-LOCALS 0 0)
+  (store8 KNOWN-LOCALS 0 0) (store8 LONG-TEXTS 0 0)
   (if JS (js-read-from p) (remarkable))
   (s SEEN-LABELS-KNOWN 0)
   (let (first (made) mark (load8 ROWS-AT 0))

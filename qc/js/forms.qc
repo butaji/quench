@@ -543,7 +543,10 @@
 (closed (super-owner first)
   (if (and (= first 'super') (comes? '('))
     (let (kind (e-kind) a (e-a) b (e-b) t (own-this)) (do (seen kind a b) t)) -1))
-(def (new-target) (seen X-VALUE (helped js-maker-of (own-this) -1 -1) 0))
+;; The head of a body doesn't say what stands in front of it: a parameter asks by itself.
+(def (new-target)
+  (let (x (name-of "new.target"))
+    (if (>= (find x) 0) (variable x) (do (s F-PEAK (| (g F-PEAK) TOLD-NEW)) (seen X-VALUE (helped js-new-target (own-this) -1 -1) 0)))))
 
 ;; WHAT THEY DO WHEN THEY RUN
 (use "js/items.qc")
