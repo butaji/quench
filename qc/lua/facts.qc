@@ -23,7 +23,7 @@
 (room GIVEN-UP 8)         ; the program can ask for any name, since it goes through a table or loads texts, or it is too large for a proof
 (room NEEDED-BLOCKS 8)
 (def (need-block key) (store8 NEEDED-BLOCKS 0 (| (load8 NEEDED-BLOCKS 0) (- 0 key))))
-(def (loads-code? f) (or (and JS (case f (js-eval js-direct js-new-function) 1 0)) (case f (lib-load lib-loadfile lib-dofile lib-require) 1 0)))
+(def (loads-code? f) (or (and JS (case f (js-eval js-direct js-new-function js-module-code) 1 0)) (case f (lib-load lib-loadfile lib-dofile lib-require) 1 0)))
 (def (loader-or-searcher? f) (or (loads-code? f) (case f (lib-from-preload lib-from-file) 1 0)))
 (def (any-name? f)
   ;; `Function` lies behind every function as its `constructor`: nobody gets there who says neither name.
@@ -1725,7 +1725,7 @@
 ;; 32 it calls a function that isn't known or writes into what was there before, 64 it looks at all that is in them too.
 (def LOOKS 0) (def KEEPS 1) (def HANDS 2) (def ACTS 32) (def SHOWS 64) (def GIVES-TEXT 128) (def ASKS-PLAIN 256)
 ;; Converting the receiver or needle to text may call back into the program.
-(def (js-text-search? f) (case f (js-search-this js-search-needle js-search-text js-includes js-starts-with js-ends-with) 1 0))
+(def (js-text-search? f) (case f (js-search-this js-search-needle js-search-text js-find-text js-includes js-starts-with js-ends-with) 1 0))
 (def (js-type-error? f) (or (js-text-search? f) (case f (js-class-entered js-const-error js-length-write) 1 0)))
 ;; The objects of js/later.qc that function F may make or call by name: one bit for each of their prototypes. All of their methods stay, and what they give are plain objects and errors.
 (def (among-four f first) (u< (- f first) 4))

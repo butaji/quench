@@ -395,7 +395,7 @@
     (rec go (k head best 0)
       (if (= k 0) (if best best (wrong-row))
         (let (link (load8 (+ NEXT-STEP (<< (- k 1) 3)) 0) rest (link-rest link)
-              end (if (not (may-follow? (- k 1) next)) 0 (and (= (- k 1) (- SQUARE-TEST (* JS 8))) (!= (row-a r) (row-b r))) 0
+              end (if (or (= (step-source (- k 1)) 148) (= (step-source (- k 1)) 159)) 0 (not (may-follow? (- k 1) next)) 0 (and (= (- k 1) (- SQUARE-TEST (* JS 8))) (!= (row-a r) (row-b r))) 0
                       (and (< link 0) (not (and numbers (>= (at-hand-number r f) 0)))) 0 rest (step-end rest r f sets) (+ r ROW)))
           (go (link-next link)
               (if (not end) best (let (all (+ (load1 (+ STEP-SAVES (- k 1)) 0) (saved-from plan end f))) (if (> all (& best 0xffffffff)) (| (<< (- end r) 45) (<< k 32) (& link LOWEST) all) best)))))))))

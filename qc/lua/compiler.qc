@@ -55,7 +55,7 @@
 (closed (compile-asked n)
   (if (load8 IR-OUT 0) (store8 IR-OUT 16 n))
   (if (and JS (pattern-part? n)) (compile-pattern n)
-    (and (< n (load8 FIRST-LUA 0)) (asks-form? (fn n))) (made-anew n) (compile-own n)))
+    (and (< n (load8 FIRST-LUA 0)) (not (load8 GIVEN-UP 0)) (asks-form? (fn n))) (made-anew n) (compile-own n)))
 (def (compile-own n)
   (let (f (fn n) code (fn-code f) from (if (or (= code (code-of lua-enter)) (= code (code-of lua-walk))) n (| code (fn-rows f)) 0 (fn-constants f)) mark (load8 OWN-AT 0))
     (if (and from (>= n (load8 FIRST-LUA 0)))
