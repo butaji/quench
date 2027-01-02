@@ -74,12 +74,16 @@
   (let (o (js-own-holder x) k (js-key k))
     (if (= o 0) (fails "Cannot use 'in' operator to search for a key in what is no object")
       (rec go (o o) (if (= o 0) (val FALSE) (js-has? o k) (val TRUE) (go (meta-of o)))))))
+;; `x instanceof t` in a program that says `hasInstance`: t may answer itself.
+(def (js-has-instance (f val) (t val) (x val)) val
+  (let (k (name-of "\shasInstance") h (if (js-nullish? t) (val 0) (js-told t (lua-index t k))))
+    (lua-bool (if (js-nullish? h) (js-is x (if (js-nullish? t) t (lua-index t (js-prototype)))) (!= 0 (lua-truth (lua-first (lua-call-2 h t x))))))))
 (def (js-within (f val) (x val) (k val)) val (if (or (js-nullish? x) (= (lua-index x k) 0)) (js-has-nowhere x k) (val TRUE)))
 (def (js-drop-field (f val) (t val) (k val)) val (do (key-goes t (js-key k)) t))
 (def (js-proto-given (f val) (t val) (p val)) val (do (if (table? p) (meta-set t p)) t))
 ;; The key that a value is: a text of digits is a number.
 (closed (js-key (k val)) val
-  (if (not (str? k)) (if (number? k) k (named (js-text k 0)))
+  (if (not (str? k)) (if (number? k) k (js-key (named (js-text k 0))))
     (digit-text? k) (let (n (text-number k)) (if (and (int? n) (str-same (int-text (int-of n)) k)) n k)) k))
 
 ;; CLASSES

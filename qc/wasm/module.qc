@@ -60,7 +60,7 @@
   (let (module (name-read) name (name-read) kind (u8) asks (load8 ASK-IMPORT 0) found (pointer (if asks (call asks module name) 0)) outside (or (not asks) (and found (= (load8 found 8) IMPORT-FN) (not (load8 found 16)))) got (if (and found (= (load8 found 8) kind)) (load8 found 16) 0))
     (if (and found (not got) (not outside)) (unlinked MISFIT))
     (case kind
-      IMPORT-FN (let (id (type-number (u32))) (do (function-type id) (store8 HOST-NEW 0 0) (vec-add (of-module M-FUNCS) (if outside (host-made id) (import-fits got (and got (id-below? (fn-type got) id))) got (function-of id)))))
+      IMPORT-FN (let (id (type-number (u32))) (do (function-type id) (store8 HOST-NEW 0 0) (vec-add (of-module M-FUNCS) (let (texts (if (< got 0) (text-function (- -1 got) id) 0)) (if outside (host-made id) texts texts (import-fits got (and (> got 0) (id-below? (fn-type got) id))) got (function-of id))))))
       IMPORT-TABLE
         (let (t (ref-type-read) wide (limits-read 0) p got)
           (vec-add (of-module M-TABLES) (if (import-fits got (and got (= (table-type p) t) (= (table-wide? p) wide) (limits-fit? p 1 (load8 (pointer p) 16)))) got (table-new 0 0 t wide))))
@@ -70,7 +70,7 @@
       IMPORT-GLOBAL
         (let (t (value-type) c (changes-read) g (pointer got))
           (vec-add (of-module M-GLOBALS) (if (import-fits got (and got (= (load4 g 20) c) (if c (= (load4 g 16) t) (below? (load4 g 16) t)))) got (int (global-new t c)))))
-      IMPORT-TAG (let (id (tag-read)) (vec-add (of-module M-TAGS) (if (import-fits got (and got (= (load8 (pointer got) 0) id))) got (tag-new id))))
+      IMPORT-TAG (let (id (do (store8 EVER-THROWS 0 1) (tag-read))) (vec-add (of-module M-TAGS) (if (import-fits got (and got (= (load8 (pointer got) 0) id))) got (tag-new id))))
       (bad "malformed import kind"))
     (let (e (notes 40)) (do (store8 e 0 name) (store8 e 8 kind) (store8 e 16 (if (= kind IMPORT-FN) (load8 HOST-NEW 0) (= kind IMPORT-GLOBAL) (vec-last (of-module M-GLOBALS)) 0)) (store8 e 24 module) (vec-add (of-module M-IMPORTS) (int e))))))
 (def (tag-new id) (let (t (stays 8)) (do (store8 t 0 id) (int t))))

@@ -129,6 +129,9 @@ asks=$(grep -rhEo "\(load8 (JIT|CLASSED|LEAVER|UNHURRIED|OUTPUT) 0\)" qc | wc -l
 # What the library's texts reach by a name of their own (JS-OWN) has each name once: of two, one would silently be the other.
 twice=$(grep -oE '\("#[a-z]+" js-' qc/js/own.qc | sort | uniq -d)
 [ -z "$twice" ] || { echo "named twice in JS-OWN: $twice" >&2; exit 1; }
+# A question about a fact (F-) has a number of its own: two with one number would each get the other's answer.
+twice=$(grep -rhoE "\(def F-[A-Z-]+ [1-9][0-9]*\)" qc | grep -oE "[0-9]+" | sort | uniq -d)
+[ -z "$twice" ] || { echo "two facts have the number $twice" >&2; exit 1; }
 # There is one JavaScript. What is left of the imported one goes into it part by part, and only shrinks.
 second=$(find qc/js/import tools/qc-import -type f -exec cat {} + | wc -l)
 [ "$second" -le 3830 ] || { echo "the second JavaScript has $second lines, 3830 are left: add it to the one (AGENTS.md, JavaScript, says where) and take it out here" >&2; exit 1; }
@@ -309,7 +312,7 @@ reject frame 'dynamic frame in static function'
 reject source 'source address escaped specialization'
 echo "Jones, GPC and projection checks passed"
 ) & jobs="$jobs $!"
-for name in async-nested modules named reads own-names webassembly basic kinds present asked switches generators async defaults plain-values arrow-this classes patterns for-of fields spread templates string-search js-class-constructors js-object-methods js-private-fields js-private-brands js-private-gc js-private-static-fields js-private-more js-private-method-brand function parameters arrows identifiers receiver numbers eval references lexical blocks given-on linked construct call-effects fields-set loose turned methods owners shared sized try regexp accessors maps js-dates json arms js-library keys members bundles engine-errors proto js-fractions js-optional-call typed; do (
+for name in bigint has-instance base64 async-nested modules named reads own-names webassembly webassembly-texts webassembly-throws basic kinds present asked switches generators async defaults plain-values arrow-this classes patterns for-of fields spread templates string-search js-class-constructors js-object-methods js-private-fields js-private-brands js-private-gc js-private-static-fields js-private-more js-private-method-brand js-private-static-method-brand function parameters arrows identifiers receiver numbers eval references lexical blocks given-on linked construct call-effects fields-set loose turned methods owners shared sized try regexp accessors maps js-dates json arms js-library keys members bundles engine-errors proto js-fractions js-optional-call typed; do (
     expected=$(cat "tests/$name.txt")
     check_output "$name (no JIT)" "$expected" target/quench --no-jit "tests/$name.js"
     check_output "$name (default)" "$expected" target/quench "tests/$name.js"
@@ -362,6 +365,7 @@ check_output "JS arguments (aot, changed)" "3 two" target/args-js two three
 cp tests/args.js target/args.mjs
 cp tests/args.js target/args.cjs
 echo 'export const n = 42; print(n, scriptArgs[1]);' >target/export.mjs
+for mode in "" --no-jit; do check_output "JS global that is undefined $mode" "$(cat tests/undefined-global.txt)" target/quench $mode tests/undefined-global.js; done
 check_output "JS module graph" "$(cat target/module-run.txt)" target/quench tests/modules/a.mjs
 check_output "JS module graph (aot)" "$(cat target/module-run.txt)" target/module-aot
 check_output "JS module" "42 one" target/quench target/export.mjs one

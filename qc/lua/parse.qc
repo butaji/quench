@@ -202,10 +202,10 @@
 (def (both-worked op l r) (if (and JS (= op lua-pow)) (helped js-power l r -1) (emit-op op l r -1)))
 (closed (both-sides k l mark left test)
   (if (chooses? k) (choice-made (pointer l))
-    (let (r (single -1) op (op-of k) op (if JS (numeric-told op l r) op) r (if (and JS (= op js-is)) (emit-op lua-index r (name-reg r (js-prototype)) -1) r))
+    (let (r (single -1) op (op-of k) op (if JS (numeric-told op l r) op) asks (and JS (= op js-is) (name-said-by? "hasInstance")) r (if (and JS (= op js-is) (not asks)) (emit-op lua-index r (name-reg r (js-prototype)) -1) r))
       (s F-FREE mark)
       (let (l (uncopied l))
-        (if (and JS (= op lua-index)) (seen X-VALUE (helped js-within r l -1) 0)
+        (if (and JS (or asks (= op lua-index))) (seen X-VALUE (helped (if asks js-has-instance js-within) r l -1) 0)
           (case k ('>' '>=') 1 0) (seen X-TRUTH (emit-op op r l -1) 0)
           ;; Put literals on the right. Two tables must keep their order for __eq.
           ;; Fold typeof x === '<type>' (and !==, ==, !=) directly to js-is-type.
@@ -1015,7 +1015,7 @@
         (if bytes (do (store8 LABEL-HEADS 0 (map-room bytes)) (link-labels)))
         (let (f (parse-once p n))
           (if bytes (sys 11 (load8 LABEL-HEADS 0) bytes))
-          (if (g LEARNED) (do (rewind-functions first mark) (s SEEN-LABELS-KNOWN (g lua-LABEL-COUNT)) (again))
+          (if (or (g LEARNED) (and JS (bigs-learnt?))) (do (rewind-functions first mark) (s SEEN-LABELS-KNOWN (g lua-LABEL-COUNT)) (again))
             ;; Final rows and constants bound each scratch prefix. Keep the first page of what is shared; in front of the rows lie names of locals, which are done with too.
             (let (used (min (- (load8 ROWS-AT 0) mark) (- SIDE-SPACE PAGE)))
               (if (> used PAGE) (let (n (pages used)) (do (sys 9 (pages (own 0)) n 3 MAP-FIXED-ANON -1 0) (sys 9 (& PARSE-ROWS (- 0 PAGE)) (+ n PAGE) 3 MAP-FIXED-ANON -1 0))))

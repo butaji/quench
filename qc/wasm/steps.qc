@@ -1,14 +1,14 @@
 ;; THE STEPS of --no-jit: what the one interpreter does with a row (core/run.qc), bound to each operation that a body can hold. Only calls are said here: who walks a
 ;; function gives it a frame right behind its own, in memory where no collector looks, as the words in it say nothing of what they are.
-(use "wasm/host.qc")
+(use "wasm/texts.qc")
 (own "core/run.qc")
 (def (core-step i) (case i 0 O-CONST 1 O-MOVE 2 O-IF 3 O-ELSE 4 O-ROUND 5 O-LEAVE 6 O-RET 7 19 8 O-STORE8 9 24 10 36 11 38 12 33 13 18 14 16 15 17 16 O-LOADV 17 20 18 21 19 22 20 34 21 35 22 31 NONE))
 (def CORE-STEPS 23)
 (def (other-step i)
   (case i 0 called-in-table 1 function-there 2 not-null 3 far-place 4 table-get 5 table-set 6 memory-pages 7 memory-grow 8 memory-init 9 memory-copy 10 memory-fill 11 part-dropped
     12 table-init 13 table-copy 14 table-fill 15 table-grow 16 unreachable-trap 17 struct-made 18 array-made 19 struct-there 20 array-length 21 array-got-ref 22 array-put-ref 23 array-fill 24 array-copy 25 array-init 26 array-of-part
-    27 i31-made 28 i31-got 29 ref-fits? 30 ref-cast 31 thrown-again 32 made-fits? 33 made-cast (if (< i 40) (+ (entry-of ARRAY-GETS) (- i 34)) (< i 46) (+ (entry-of ARRAY-PUTS) (- i 40)) (< i OTHER-STEPS) (+ (entry-of SIMD) (- i 46)) NONE)))
-(def OTHER-STEPS (+ 46 SIMD-COUNT))
+    27 i31-made 28 i31-got 29 ref-fits? 30 ref-cast 31 thrown-again 32 made-fits? 33 made-cast (if (< i 40) (+ (entry-of ARRAY-GETS) (- i 34)) (< i 46) (+ (entry-of ARRAY-PUTS) (- i 40)) (< i (+ 46 SIMD-COUNT)) (+ (entry-of SIMD) (- i 46)) (< i OTHER-STEPS) (text-step (- i 46 SIMD-COUNT)) NONE)))
+(def OTHER-STEPS (+ 46 SIMD-COUNT TEXT-COUNT))
 (def NUM-STEPS CORE-STEPS) (def LOAD-STEPS (+ NUM-STEPS NUM-COUNT)) (def STORE-STEPS (+ LOAD-STEPS 14)) (def OTHERS-FROM (+ STORE-STEPS 9)) (def CALL-STEP (+ OTHERS-FROM OTHER-STEPS)) (def CALLS-STEP (+ CALL-STEP 1))
 (def LOOP-STEP (+ CALLS-STEP 1)) (def INSIDE-STEP (+ LOOP-STEP 1))
 (def LAST-STEP (+ INSIDE-STEP 1))      ; the same two calls where what they give is what this function gives

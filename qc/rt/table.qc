@@ -205,6 +205,7 @@
   (key-identity (if (= (raw-kind k) K-TABLE) (do (list-made k) (list-of k)) k)))
 (rare (hash-string (k val)) (str-hash k))
 (rare (hash-boxed (k val)) (scrambled (load8 k 8)))
+(rare (hash-big (k val)) (hash-word (load8 k 8) (load8 k 16)))
 (def (fast-table-id (k val))
   (let (id (& (load4 (list-of k) 12) (- TYPED 1))) (if id id (table-identity k))))
 ;; Small enough to open at a lookup: the two common keys first, the rest and an uncached hash stay cold.
@@ -213,6 +214,7 @@
 (def (hash-rest (k val) kind)
   (if (or (is-function kind) (= kind K-THREAD)) (scrambled (let (id (& (load4 k 12) (- TYPED 1))) (if id id (key-identity k))))
     (= kind K-INT) (hash-boxed k)
+    (and JS (= kind K-BIG)) (hash-big k)
     (scrambled (int k))))
 (def (hash-key (k val) kind)
   (if (= kind K-STR) (hash-string-key k)
@@ -220,10 +222,12 @@
     (hash-rest k kind)))
 (def (hash-of (k val)) (hash-key k (raw-kind k)))
 ;; Distinct words can still be equal strings or boxed integers. Both keys have already been hashed.
+(rare (big-alike? (a val) (b val)) (let (n (load8 a 8)) (and (= n (load8 b 8)) (= (load2 a 6) (load2 b 6)) (rec go (i 0) (or (= i n) (and (= (load4 (+ (int a) (<< i 2)) 16) (load4 (+ (int b) (<< i 2)) 16)) (go (+ i 1))))))))
 (rare (same-contents (a val) (b val))
   (case (raw-kind a)
     K-STR (if (str? b) (if (= (stored-hash a) (stored-hash b)) (str-same a b) 0) 0)
     K-INT (if (boxed? b) (= (load8 a 8) (load8 b 8)) 0)
+    K-BIG (and (= (raw-kind b) K-BIG) (big-alike? a b))
     0))
 ;; Increasing the stride by one visits every bucket of a power-of-two index once before repeating.
 ;; Insertion, lookup and the short name probe all follow this order.
@@ -237,7 +241,7 @@
         (let (i (- (load4 (+ idx (<< (& h mask) 2)) 0) 1))
           (if (not (u< i cnt)) -1
             (let (key (loadv (+ keys (<< i 3)) 0))
-              (or (= key k) (and (or (= kind K-STR) (= kind K-INT)) (same-contents key k)))) i
+              (or (= key k) (and (or (= kind K-STR) (= kind K-INT) (and JS (= kind K-BIG))) (same-contents key k)))) i
             (go (+ h stride) (+ stride 1))))))))
 (closed (key-put (l val) p (k val))
   (at-set (keys-of l) p k)

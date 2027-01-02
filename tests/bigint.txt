@@ -1,0 +1,45 @@
+1n bigint 123456789012345678901234567890 ffffffffffffffffff 11111111
+1267650600228229401496703205376n 142857142857142857142857142857n -1n -3n -15n 0n
+1267650600228229401496703205375n 0n 121932631356500531469135800347203169112635269n
+-3n -1n 5902958103587056517120n 3n -5n -8n -6n 5n 18446744073709551616n -2305843009213693952n
+true true false true true true true true true true 2 true true
+7n 7n 6n 5n
+2
+10n 31n -42n 1n 1000000000000000000000n 9007199254740991n 1.1805916207174113e+21 -3 12
+-1n 255n -9223372036854775808n 9223372036854775808n 1n 0n -5n
+TypeError Cannot mix BigInt and other types, use explicit conversions
+TypeError Cannot convert a BigInt value to a number
+RangeError The number 1.5 cannot be converted to a BigInt because it is not an integer
+SyntaxError Cannot convert x to a BigInt
+RangeError Division by zero
+TypeError Cannot convert undefined to a BigInt
+TypeError BigInts have no unsigned right shift, use >> instead
+TypeError Cannot convert a BigInt value to a number
+TypeError Cannot mix BigInt and other types, use explicit conversions
+TypeError Cannot mix BigInt and other types, use explicit conversions
+5 a5 5b 1,2 2 2 3
+265252859812191058636308480000000n
+45
+4n object true 8n 1000n 5n 15n
+-5n -9223372036854775808n 0n 3 8
+18446744073709551611n 9223372036854775808n
+TypeError Cannot convert 1 to a BigInt
+TypeError Cannot convert a BigInt value to a number
+1,7,7 true 1 2,14,14 2
+15n
+7n
+18446744073709551614n -2n -1n 254
+222232244629420445529739893461909967206666939096499764990979600n
+3057911568n
+1n 1n
+TypeError Do not know how to serialize a BigInt
+0n true 1,2,3 function 123 0n -3n -1n 1n
+b true 5 true 12 3 1024 0 1 8 12
+1
+1
+1
+1
+1
+1
+1
+1

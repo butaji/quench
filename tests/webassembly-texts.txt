@@ -1,0 +1,20 @@
+env.see 16
+seen hello
+hello, you fedcba x  99162322
+1 0 0 0 4 0 98 99
+1 0 1 0 -1 1 1 0
+me onetwo cd bc true abc A B
+RuntimeError
+RuntimeError
+RuntimeError
+RuntimeError
+RuntimeError
+RuntimeError
+-8397
+TypeError
+2hi 0
+seen ours
+concat2
+LinkError
+seen hello
+later hello, me

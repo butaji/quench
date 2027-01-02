@@ -10,6 +10,7 @@
                   e (if full (+ e bits) e) c (peek 0))
               (if (and separators (= c '_')) (do (skip 1) (go n e))
                 (u< (hex-digit c) base) (go n e)
+                (and (= c 'n') (> bits 0)) (do (skip 1) (number-seen (js-big-literal (g START) (- (g POS) 1))))
                 (starts c (| NAME NUMBER)) (syntax "malformed number")
                 (number-seen (if e (scaled n e 0 0) (int-val n)))))))))))
 

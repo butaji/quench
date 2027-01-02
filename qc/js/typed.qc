@@ -5,17 +5,17 @@
 (use "core/bytes.qc")
 (def V-BYTES 16) (def V-BUFFER 24) (def V-FROM 32) (def V-SPAN 48) (def V-KIND 56)
 (def VIEW-WORDS 6)
-(def K-CLAMPED 3) (def K-SINGLE 8) (def K-DOUBLE 9) (def K-LAST-ELEMENTS 11)
+(def K-CLAMPED 3) (def K-SINGLE 8) (def K-DOUBLE 9) (def K-BIG64 10) (def K-BIGU64 11) (def K-LAST-ELEMENTS 11)
 (def (kind-shift k) (case k (4 5) 1 (6 7 8) 2 (9 10 11) 3 0))
 ;; Where element I stands. Whatever makes an object may move the bytes, so nobody keeps this.
 (def (view-place (l val) i k) (pointer (+ (int (loadv l V-BYTES)) 16 (load8 l V-FROM) (<< i (kind-shift k)))))
 (def (number-seen-there (x num)) val (if (f= x x) (num-val x) (num-val (num F-NAN))))   ; the bits of what is no number could be those of any value
 (def (view-read p k) val
   (case k 1 (int-val (sx (load1 p 0) 8)) (2 K-CLAMPED) (int-val (load1 p 0)) 4 (int-val (sx (load2 p 0) 16)) 5 (int-val (load2 p 0))
-    6 (int-val (sx (load4 p 0) 32)) 7 (int-val (load4 p 0)) K-SINGLE (number-seen-there (num (f32 (load4 p 0) 0))) (number-seen-there (num (load8 p 0)))))
+    6 (int-val (sx (load4 p 0) 32)) 7 (int-val (load4 p 0)) K-SINGLE (number-seen-there (num (f32 (load4 p 0) 0))) K-BIG64 (big-of (load8 p 0)) K-BIGU64 (big-of-word (load8 p 0)) (number-seen-there (num (load8 p 0)))))
 ;; V as the bits of an element. That may ask an object, which may do anything.
 (def (view-bits k (v val))
-  (case k K-CLAMPED (near-byte (as-float (js-number v))) K-SINGLE (f32 (int (as-float (js-number v))) 1) K-DOUBLE (int (as-float (js-number v))) (js-bits-in v)))
+  (case k K-CLAMPED (near-byte (as-float (js-number v))) K-SINGLE (f32 (int (as-float (js-number v))) 1) K-DOUBLE (int (as-float (js-number v))) (K-BIG64 K-BIGU64) (big-low (js-to-big v)) (js-bits-in v)))
 (def (near-byte (x num))
   (if (not (f< 0.0 x)) 0 (not (f< x 255.0)) 255
     (let (n (trunc x) d (f- x (float n))) (if (f< d 0.5) n (f< 0.5 d) (+ n 1) (+ n (& n 1))))))
@@ -40,12 +40,25 @@
         (do (if (!= new 0) (store8 l V-BUFFER new)) (loadv l V-BUFFER))))))
 (def (js-kind-size (f val) (self val) (k val)) val (int-word (<< 1 (kind-shift (int-of k)))))
 ;; N elements of FROM on as they are, if both kinds have the same bits for a number.
-(def (bits-agree? a b) (or (= a b) (and (< (max a b) K-SINGLE) (!= a K-CLAMPED) (= (kind-shift a) (kind-shift b)))))
+(def (bits-agree? a b) (or (= a b) (> (min a b) K-DOUBLE) (and (< (max a b) K-SINGLE) (!= a K-CLAMPED) (= (kind-shift a) (kind-shift b)))))
 (closed (js-moved (f val) (self val) (to val) (i val) (from val) (j val) (n val)) val
   (let (a (view-of to) b (view-of from) k (if (= a 0) 0 (load8 a V-KIND)))
     (if (or (= b 0) (not (bits-agree? k (load8 b V-KIND)))) (val FALSE)
       (let (shift (kind-shift k) i (<< (js-integer i) shift) j (<< (js-integer j) shift) n (min (<< (js-integer n) shift) (min (- (load8 a V-SPAN) i) (- (load8 b V-SPAN) j))))
         (if (> n 0) (bytes-moved (view-place a i 0) (view-place b j 0) n)) (val TRUE)))))
+;; The bytes that text X says in base64, into TO: how many, or -1 if it has other letters.
+(def (six-bits c) (case (ascii-letter-case c) 0 (case c '+' 62 '/' 63 (if (u< (- c '0') 10) (+ c 4) -1)) 1 (- c 'A') (- c 71)))
+(def (ascii-letter-case c) (if (u< (- c 'A') 26) 1 (u< (- c 'a') 26) 2 0))
+(closed (js-from-64 (f val) (self val) (x val) (to val)) val
+  (let (n (str-len x) l (view-of to) p (int (view-place l 0 0)) most (load8 l V-SPAN))
+    (rec go (i 0 bits 0 have 0 at 0)
+      (let (c (if (< i n) (str-byte x i) '='))
+        (if (or (= i n) (and (= c '=') (>= i (- n 2)))) (int-word at)
+          (case c (' ' 9 10 12 13) 1 0) (go (+ i 1) bits have at)
+          (let (v (six-bits c) bits (| (<< (& bits 63) 6) v) have (+ have 6))
+            (if (< v 0) (int-word -1) (< have 8) (go (+ i 1) bits have at)
+              (>= at most) (int-word -1)
+              (do (store1 (+ p at) 0 (>> bits (- have 8))) (go (+ i 1) bits (- have 8) (+ at 1))))))))))
 ;; A DataView: an element of any kind at any byte, the largest part first if nobody asks for the smallest.
 (def (bytes-turned p size) (let (w (fresh 8)) (do (rec go (i 0) (if (< i size) (do (store1 (+ w i) 0 (load1 (+ p (- size i 1)) 0)) (go (+ i 1))))) w)))
 (closed (js-looked (f val) (self val) (x val) (at val) (kind val) (little val)) val

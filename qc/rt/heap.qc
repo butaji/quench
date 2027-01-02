@@ -35,6 +35,7 @@
 (def K-ARRAY 15)
 (def K-SLOTS 21)   ; the slots of a table that has outgrown those it was made with
 (def K-THREAD 23)
+(def K-BIG 27)      ; a whole number of any size (js/bigint.qc)
 (def PART 64)
 (def K-WITHIN (+ K-ARRAY PART))   ; a list that was made with its table and lies in it, behind the slots
 ;; What lies in a table has in place of `first` how many words it is from the table's start.
@@ -78,6 +79,7 @@
 (def F-OUTSIDE 78)
 (def F-NO-NEWINDEX 80)
 (def F-NO-SUB 82)
+(def F-BIG 90)         ; 0: the program names no numbers of any size
 (def F-NO-OBJECT 88)   ; is v surely no object: a number, a text, true, false or nothing?
 (def F-CALLED 94)      ; v is the function numbered BASE: here it is that one that is called
 (def F-PART 74)        ; was v just made by str-part(s, from, m)?

@@ -16,7 +16,7 @@
 (def (all-out) (rec go (i 0) (if (< i (load8 HEARD-TOP 0)) (do (said-out (as-part A-SAID (heard-part i)) 0) (text-out "\n") (go (+ i 1))) 0)))
 (closed (say-file (l val)) val
   (let (name (integer-get (loadv ROOTS R-ARG) (int-word 0)) entry (file-parsed name (val 0))) (val TRUE)))
-(def (spoken args asks) (let (sp (cost-args args)) (do (store8 (fn 0) 0 (/ (pages (* FN (made))) FN)) (store8 FIRST-LUA 0 (made)) (begun 0) (classes-on) (if asks (lua-main sp 1 asked-all) (lua-main sp 1 say-file)))))
+(def (spoken args asks) (let (sp (cost-args args)) (do (store8 (fn 0) 0 (/ (pages (* FN (made))) FN)) (program-begins) (begun 0) (classes-on) (if asks (lua-main sp 1 asked-all) (lua-main sp 1 say-file)))))
 (def (spoken-in js args asks) (if js (other (spoken args asks)) (spoken args asks)))
 ;; Each language answers in a process of its own, as if it were alone.
 (def (language-asked js args) (let (pid (sys 57)) (if (= pid 0) (sys 231 (spoken-in js args 1)) (let (st (fresh 8)) (do (sys 61 pid st 0 0) (if (load4 st 0) (sys 231 1)))))))

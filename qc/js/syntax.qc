@@ -18,8 +18,8 @@
 (def (js-truth (x val))
   (if (int? x) (!= (int-of x) 0)
       (float? x) (u< (- (<< (int (num-of x)) 1) 1) 0xffe0000000000000)   ; neither nought nor NaN: one comparison without the sign
-      (= x JS-NULL) 0 (str? x) (!= (str-len x) 0) 1))
-(def (js-text (x val) display) val (known-as K-STR (if (str? x) (if (and display (js-symbol-text? x)) (js-symbol-text x) x) (= x 0) (str-text "undefined") (= x JS-NULL) (str-text "null") (float? x) (fraction-text (num-of x) display) (js-object? x) (js-text-asked x display) (shown x))))
+      (= x JS-NULL) 0 (str? x) (!= (str-len x) 0) (and (bigs?) (big? x)) (!= (big-count x) 0) 1))
+(def (js-text (x val) display) val (known-as K-STR (if (str? x) (if (and display (js-symbol-text? x)) (js-symbol-text x) x) (= x 0) (str-text "undefined") (= x JS-NULL) (str-text "null") (float? x) (fraction-text (num-of x) display) (js-object? x) (js-text-asked x display) (big? x) (let (s (big-text x 10)) (if display (str-join s (letter 'n')) s)) (shown x))))
 (rare (js-text-asked (x val) display) val (js-text (js-asked x 1) display))
 (rare (fraction-text (n num) display) val
   (if (and display (= (int n) LOWEST)) (str-text "-0")
@@ -204,8 +204,9 @@
 (closed (js-step (name val) sign post)
   (let (kind (e-kind) a (e-a) b (e-b))
     (if (not-target? kind) (syntax "invalid increment"))
-    (let (old (if (not post) (single -1) (let (from (if (= kind X-VALUE) a (single (reg)))) (emit-op js-number from from (reg))))
-          new (emit-op lua-sub old (constant (reg) (int-word (if (= sign '++') -1 1))) -1))   ; a difference: + would join texts
+    (let (old (if (not post) (single -1) (let (from (if (= kind X-VALUE) a (single (reg)))) (if (load8 BIGS 0) (helped js-numeric from from -1) (emit-op js-number from from (reg)))))
+          one (constant (reg) (int-word (if (= sign '++') -1 1)))
+          new (if (load8 BIGS 0) (helped js-next old one -1) (emit-op lua-sub old one -1)))   ; a difference: + would join texts
       (if (!= kind X-INDEX) (assigned name 1))
       (js-cuts kind a b new)
       (assign-to kind a b new)
@@ -471,7 +472,7 @@
 (def (js-number-plain (x val)) val
   (if (int? x) x (float? x) (num-val (num-of x))
     (let (n (if (str? x) (text-number x) (boxed? x) (num-val (float (int-of x))) (val 0)))
-      (if n n (= x TRUE) (int-word 1) (or (= x FALSE) (= x JS-NULL) (and (str? x) (all-white? x))) (int-word 0) (num-val (num F-NAN))))))
+      (if n n (= x TRUE) (int-word 1) (or (= x FALSE) (= x JS-NULL) (and (str? x) (all-white? x))) (int-word 0) (big? x) (js-type-fails "Cannot convert a BigInt value to a number") (num-val (num F-NAN))))))
 (rare (js-integer-other (x val))
   (let (n (js-number x)) (if (int? n) (int-of n)
     (let (a (num-of n)) (if (odd-num a) 0 (trunc (rest-of a 4294967296.0)))))))
@@ -491,9 +492,16 @@
     (and (fraction? v v) (float? v) (f< (magnitude (num-of v)) 4294967296.0)) (trunc (num-of v))
     (js-no-objects? v v) (js-bits-plain v)
     (and (float? v) (f< (magnitude (num-of v)) 4294967296.0)) (trunc (num-of v)) (js-bits-asked v)))
-(def (js-bits k (a val) (b val)) val (if (ints? a b) (js-bits-of k (int-of a) (int-of b)) (let (x (js-bits-in a)) (js-bits-of k x (js-bits-in b)))))
+(def (js-bits k (a val) (b val)) val (if (ints? a b) (js-bits-of k (int-of a) (int-of b)) (big-among? a b) (js-big-mixed k a b) (let (x (js-bits-in a)) (js-bits-of k x (js-bits-in b)))))
 (def (js-ushr-of x y) val (int-word (>> (& x 0xffffffff) (& y 31))))
-(def (js-ushr (a val) (b val)) val (if (ints? a b) (js-ushr-of (int-of a) (int-of b)) (let (x (js-bits-in a)) (js-ushr-of x (js-bits-in b)))))
+(def (js-ushr (a val) (b val)) val (if (ints? a b) (js-ushr-of (int-of a) (int-of b)) (big-among? a b) (js-big-mixed A-USHR a b) (let (x (js-bits-in a)) (js-ushr-of x (js-bits-in b)))))
+;; `x++` of a big number: what it takes is no number but for that, so these stand where a program has them.
+(def (js-numeric (f val) (x val)) val (let (x (js-plain x)) (if (big? x) x (js-number-plain x))))
+(def (js-next (f val) (x val) (by val)) val (if (ints? x by) (lua-sub x by) (let (x (js-plain x)) (if (big? x) (big-added x (big-of (int-of by)) 1) (lua-sub x by)))))
+;; What was read before the program named one is read again.
+(def (bigs-learnt?)
+  (and (not (load8 BIGS 0)) (or (name-said-by? "BigInt") (name-said-by? "BigInt64Array") (name-said-by? "BigUint64Array") (name-said-by? "getBigInt64") (name-said-by? "getBigUint64"))
+       (do (store8 BIGS 0 1) 1)))
 (def (js-prototype) val (loadv ROOTS R-EQ))
 ;; A function's first cell holds its properties, created only on first use.
 (def (empty-home? (f val)) (and (> (size-of f) 16) (= (load8 f 16) 0)))
@@ -544,7 +552,7 @@
 ;; A number, a text or a truth value as an object has it in a hidden field.
 (def (js-value-key) val (name-of "\s#value"))
 (rare (js-boxed (v val) (t val)) val
-  (let (p (if (number? v) (loadv ROOTS R-NUMBERS) (str? v) (loadv ROOTS R-STRINGS) (loadv ROOTS R-BOOLS)))
+  (let (p (js-plain-proto v))
     (do (if (= (meta-of t) p) (do (raw-set t (js-value-key) v) (if (str? v) (do (raw-set t (js-length) (js-string-field v (js-length))) (js-hides t))))) t)))
 (def (js-unboxed (x val)) val (if (table? x) (raw-get x (js-value-key)) x))
 ;; A record: free, the object, the place of its layout, free behind it, and the arguments.
