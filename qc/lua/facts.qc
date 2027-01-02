@@ -1663,7 +1663,7 @@
         JS (case f js-protect (+ KEEPS ACTS) (js-call js-apply) (+ HANDS 8 ACTS) js-object (+ HANDS 8) (js-new-regexp js-pattern js-re-exec js-re-test js-str-match js-str-replace js-str-replace-void js-str-search) (+ KEEPS HANDS 8 ACTS) (js-new-array js-push js-pop js-shift js-sort) (+ HANDS 4 ACTS)
              ;; What these get is read from lists that the run follows, and so is what was in them.
              (js-split js-slice js-concat js-splice js-unshift js-reverse js-view) (+ KEEPS 4 ACTS) (js-delete js-items-of js-next-item js-nth-item js-rest-items js-items-shut js-join-items js-add-item js-array-of js-list-of js-pieces-over js-copy-fields js-fields-of js-drop-field
-                 js-proto-given js-statics js-above js-maker-of js-accessor js-getter-of js-setter-of js-answers-for js-block-told js-gets-own js-no-null js-above-of js-below js-keeps js-finds js-view-of js-moved js-put-in js-json js-json-known js-json-text js-fulfils js-rejects js-after-one js-after-none js-gives js-throws js-one-of-all) (+ HANDS 8 ACTS) (js-resolve js-error js-unready js-create-global) ACTS (js-keys js-plain-table js-date) 8 (js-join js-show-array) (+ SHOWS GIVES-TEXT) js-piece (+ SHOWS ASKS-PLAIN) js-find SHOWS (js-has-own js-itself js-show-object js-show-plain) LOOKS ASKS-PLAIN) LOOKS)))
+                 js-proto-given js-statics js-above js-maker-of js-accessor js-getter-of js-setter-of js-answers-for js-block-told js-gets-own js-no-null js-above-of js-below js-keeps js-finds js-view-of js-moved js-warn js-put-in js-json js-json-known js-json-text js-fulfils js-rejects js-after-one js-after-none js-gives js-throws js-one-of-all) (+ HANDS 8 ACTS) (js-resolve js-error js-unready js-create-global) ACTS (js-keys js-plain-table js-date) 8 (js-join js-show-array) (+ SHOWS GIVES-TEXT) js-piece (+ SHOWS ASKS-PLAIN) js-find SHOWS (js-has-own js-itself js-show-object js-show-plain) LOOKS ASKS-PLAIN) LOOKS)))
 ;; What only the run can follow, and all that is in it.
 (rare (handed-out s) (if (load8 PROVING 0) (do (next-question) (handed-on s))))
 (def (handed-on s) (each-of s one-handed 0))
@@ -2156,6 +2156,8 @@
   (let (moves (or (list? v) (and (not (js-nullish? v)) (= (tag-of v) 0))) tag (- (int v) (address v)))
     (join! p (if moves (+ tag 1) (int v)) (if moves (+ tag (if tag BELOW-TAG LAST-OBJECT)) (int v)) (being-of v)) (object-seen v)))
 (def (words-hold (v val) s at) (rec go (i at) (if (< i (size-of v)) (do (stands-at (word-in s i) (loadv v i)) (go (+ i 8))))))
+;; The functions of an accessor of the library: whoever reads or writes its name calls them.
+(def (asked-away (v val)) (rec go (i 8) (if (< i (size-of v)) (do (if (lua-function? (loadv v i)) (away (being-of (loadv v i)))) (go (+ i 8))))))
 (def OBJECT-SEEN -3)
 (closed (object-seen (v val))
   (let (k (kind-of v) s (being-of v) p (if k (fact-place (| (<< (int v) 8) K-BYTES) OBJECT-SEEN) 0))
@@ -2165,7 +2167,7 @@
                      (rec go (i 0) (if (< i (load4 (address v) 8)) (do (object-seen (list-at v i)) (away (being-of (list-at v i))) (go (+ i 1))))))
       (and (or (= k K-TABLE) (= k K-VALS) (is-function k)) (not (some? p)))
         (do (join! p 0 0 NIL)
-            (case k K-VALS (words-hold v s 8) (K-FN K-LISTED) (words-hold v s (if (and JS (empty-home? v)) 24 16))
+            (case k K-VALS (do (words-hold v s 8) (if (and JS (> (size-of v) 16)) (asked-away v))) (K-FN K-LISTED) (words-hold v s (if (and JS (empty-home? v)) 24 16))
               (let (l (layout-of v))
                 (if (meta-of v) (do (stands-at (fact-of-both s META) (meta-of v)) (if (not (one-of-many? s)) (join! (fact-place s (made-with META)) 0 0 NIL))))
                 (if (and (not (one-of-many? s)) (> (count-of v) 0) (not (beyond? (list-of v))) (not (keys-ahead? (list-of v))) (not (shared? (list-of v))))

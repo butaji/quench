@@ -34,6 +34,7 @@
     (if (= m 0) JS-NULL (= m (loadv ROOTS R-FUNCTION-PROTO)) (loadv ROOTS R-FUNCTION-OBJECT) m)))
 (closed (js-below (f val) (self val) (o val) (p val)) val
   (do (if (table? o) (meta-set o (if (table? p) p (function-object? p) (js-home p) (val 0)))) o))
+(apart (js-warn (f val) (self val) (x val)) val (do (write-text 2 (str-join (js-text x 1) (letter 10))) (val 0)))
 (closed (js-trimmed (f val) (self val) (x val) (ends val)) val
   (let (s (js-text (js-no-null f self x) 0) ends (int-of ends) n (str-len s)
         from (if (& ends 1) (rec go (i 0) (let (w (if (< i n) (js-white s i) 0)) (if w (go (+ i w)) i))) 0)
@@ -138,7 +139,7 @@
 (def (text-read? n) (!= (integer-get (loadv ROOTS R-BINDINGS) (int-word n)) 0))
 (def (said? p n) (and (bit-of-room NAMES-SAID (load2 p 2)) (not (text-read? n)) (case (load2 p 6) 0 1 COMES-LATER (or (ahead?) (bit-of-room NAMES-ASKED (load2 p 2))) (text-read? (- (load2 p 6) 1))) (is-name? (+ p 8 (load1 p 4)) (load1 p 5))))
 (data (JS-OWN) ("#fn" js-callable) ("#at" js-at-place) ("#int" js-whole) ("#array" js-is-array) ("#object" js-no-null) ("#keys" js-keys) ("#above" js-above-of) ("#proto" js-below) ("#trim" js-trimmed) ("#single" js-single) ("#lib" js-gets-own) ("#answers" js-answers-for ALL) ("#block" js-block-told) ("#table" js-plain-table) ("#json" js-json) ("#jsontext" js-json-text) ("#find" js-finds) ("#keep" js-keeps ALL) ("#clock" js-clock) ("#days" js-days) ("#date" js-date) ("#plain" js-plain-of) ("#symbol" js-symbol) ("#says" js-symbol-says) ("#format" js-formatted) ("#uri" js-uri-in) ("#unuri" js-uri-out)
-  ("#view" js-view) ("#of" js-view-of) ("#size" js-kind-size) ("#move" js-moved) ("#look" js-looked) ("#put" js-put-in))
+  ("#view" js-view) ("#of" js-view-of) ("#size" js-kind-size) ("#move" js-moved) ("#look" js-looked) ("#put" js-put-in) ("#warn" js-warn))
 ;; What a group gives goes into its object, where no loop finds it.
 (closed (js-gets-own (f val) (self val) (to val) (from val)) val
   (let (o (js-own-holder to))
@@ -163,7 +164,7 @@
     (store8 OWN-TEXT 0 within) (store8 ROOTS R-EVALUATING env) (sys 11 p MOST-OWN-TEXT)))
 ;; The names that the library answers for in what the program asks it for.
 (def (answered-with of name) (if (name-said-by? of) (let (x (name-of name)) (do (name-said x) (name-asked x) (answers x)))))   ; who says the first asks for the second
-(def (library-answers) (answered-with "Map" "size") (answered-with "Set" "size") (answered-with "performance" "timeOrigin") (answered-with "Symbol" "description")
+(def (library-answers) (answered-with "Map" "size") (answered-with "Set" "size") (answered-with "performance" "timeOrigin") (answered-with "Symbol" "description") (answered-with "__proto__" "__proto__")
   (answered-with "buffer" "buffer") (answered-with "byteLength" "byteLength") (answered-with "byteOffset" "byteOffset")
   (answered-with "Int8Array" "TypedArray$") (answered-with "Uint8Array" "TypedArray$") (answered-with "Uint8ClampedArray" "TypedArray$") (answered-with "Int16Array" "TypedArray$") (answered-with "Uint16Array" "TypedArray$") (answered-with "Int32Array" "TypedArray$") (answered-with "Uint32Array" "TypedArray$") (answered-with "Float32Array" "TypedArray$") (answered-with "Float64Array" "TypedArray$"))
 (def (any-text-said?) (rec go (p OWN-TEXTS n 0) (let (size (load2 p 0)) (if (= size 0) 0 (said? p n) 1 (go (+ p size) (+ n 1))))))
