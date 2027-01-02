@@ -44,7 +44,7 @@
 ;; The mark says how many are hidden if that is more than stand in front of it.
 (def (js-hides-so-far (t val)) (do (raw-set t (js-hidden-key) (int-word (keys-count (layout-of t)))) 0))
 ;; A name of the engine itself: no program can write it.
-(def (js-own-name? (k val)) (and (str? k) (> (str-len k) 2) (= (str-byte k 0) '@') (= (str-byte k 1) '@')))
+(def (js-own-name? (k val)) (and (str? k) (js-symbol-text? k)))
 (def (js-hidden? (t val) p) (or (js-never-shown? t (place-key t p)) (let (x (place-value t p)) (and (js-block? x) (not (& (int-of (stay-at x A-LETS)) LETS-SHOW)))) (and (perhaps-in? (layout-of t) (js-hidden-key)) (js-hidden-by-mark? t p))))
 ;; The link that each function's prototype begins with.
 (def (js-maker-link? (t val) (key val))
@@ -72,4 +72,4 @@
   (if (function-object? p) (do (meta-set (js-home c) (js-home p)) c) (fails "class extends value is not a constructor")))
 (def (js-above (f val) (x val)) val (if (table? x) (meta-of x) (val 0)))
 (def (js-maker-of (f val) (x val)) val (if (= x 0) x (lua-index x (name-of "constructor"))))
-(def (js-iterator-key) val (name-of "@@iterator"))
+(def (js-iterator-key) val (name-of "\siterator"))

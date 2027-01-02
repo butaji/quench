@@ -9,9 +9,9 @@
   (let (n (js-number x)) (if (int? n) n (let (v (as-float n)) (if (not (f= v v)) (int-word 0) (odd-num v) n (short-form (if (f< v 0.0) (fneg (floor (fneg v))) (floor v))))))))
 (def (js-is-array (f val) (self val) (x val)) val (lua-bool (js-array? x)))
 (closed (js-no-null (f val) (self val) (x val)) val (if (js-nullish? x) (thrown (js-error-object (loadv ROOTS R-TYPE-ERROR-PROTO) (str-text "Cannot convert undefined or null to object"))) x))
-;; The names of x itself as an array: whole numbers first, in their order. ALL: also those that no loop finds.
+;; The names of x itself as an array: whole numbers first, in their order. ALL: 1 also those that no loop finds, 2 its symbols.
 (closed (js-keys (f val) (self val) (x val) (all val)) val
-  (let (a (js-empty) o (js-own-holder x) all (js-truth all))
+  (let (a (js-empty) o (js-own-holder x) all (int-of all))
     (if (str? x) (let (n (int-of (js-string-field x (js-length)))) (rec go (i 0) (if (< i n) (do (js-push-any a (int-text i)) (go (+ i 1))) (if all (js-push-any a (js-length))))))
       (= o 0) 0
       (let (from (js-integer (js-whole-keys a o)))
@@ -19,7 +19,7 @@
           (let (p (next-place o i))
             (if (>= p 0)
               (let (k (place-key o p))
-                (do (if (and (str? k) (not (js-own-name? k)) (or all (not (js-hidden? o p)))) (js-push-any a k)) (go (+ p 1)))))))
+                (do (if (and (str? k) (if (= all 2) (and (js-symbol-text? k) (!= (str-byte k 1) 35)) (and (not (js-own-name? k)) (or all (not (js-hidden? o p)))))) (js-push-any a k)) (go (+ p 1)))))))
         from))
     a))
 (closed (js-whole-keys (a val) (o val)) val
@@ -29,7 +29,7 @@
           (do (js-push-any a (place-key o p)) (go (+ p 1) p)))))))
     (rec go (i 0) (if (< i n) (do (js-put a i (int-text (int-of (js-at a i)))) (go (+ i 1))) (int-word n)))))
 (closed (js-above-of (f val) (self val) (x val)) val
-  (let (m (if (str? x) (loadv ROOTS R-STRINGS) (table? x) (meta-of x) (function-object? x) (meta-of (js-home x)) (loadv ROOTS R-OBJECT-PROTO)))
+  (let (m (if (table? x) (meta-of x) (function-object? x) (meta-of (js-home x)) (meta x)))
     (if (= m 0) JS-NULL (= m (loadv ROOTS R-FUNCTION-PROTO)) (loadv ROOTS R-FUNCTION-OBJECT) m)))
 (closed (js-below (f val) (self val) (o val) (p val)) val
   (do (if (table? o) (meta-set o (if (table? p) p (function-object? p) (js-home p) (val 0)))) o))
@@ -45,7 +45,7 @@
 (def (js-white-before (s val) i) (rec go (k 1) (if (> k 3) 0 (and (>= (- i k) 0) (= (js-white s (- i k)) k)) k (go (+ k 1)))))
 ;; A table that takes any value for a key as it is: to it "1" and 1 are two. What it can't tell apart itself has a stand-in.
 (def (js-plain-table (f val) (self val)) val (new-table))
-(closed (js-exact-key (k val)) val (if (= k 0) (js-end-mark) (nan-word? k) (name-of "@@NaN") (float? k) (let (w (whole-of k)) (if (= w 0) k w)) k))
+(closed (js-exact-key (k val)) val (if (= k 0) (js-end-mark) (nan-word? k) (name-of "\s#NaN") (float? k) (let (w (whole-of k)) (if (= w 0) k w)) k))
 (closed (js-finds (f val) (self val) (t val) (k val)) val (let (k (js-exact-key k)) (if (int? k) (integer-get t k) (slot-get (field-slot t k)))))
 (closed (js-keeps (f val) (l val)) val (let (t (lua-pick l 1) k (js-exact-key (lua-pick l 2)) v (lua-pick l 3)) (do (raw-put t k v (if (int? k) 0 (field-slot t k))) (val 0))))
 (def (js-single (f val) (self val) (x val)) val (num-val (num (f32 (f32 (int (as-float (js-number x))) 1) 0))))
@@ -59,6 +59,43 @@
   (let (d (date-of (fresh 64) (js-integer-wide t)) a (js-empty)) (rec go (i 0) (if (< i 7) (do (js-push-any a (int-val (date-at d i))) (go (+ i 1))) a))))
 (def (js-integer-wide (x val)) (if (int? x) (int-of x) (trunc (as-float x))))
 (def (js-plain-of (f val) (self val) (x val)) val (js-plain-any x))
+;; SYMBOLS, as texts (lua/rules.qc): the name of one that the language has, `n:what it is called` for one of the program's, `:key` for one that is shared.
+;; KIND 0 and 1 make the last two, 2 the first.
+(room SYMBOLS-MADE 8)
+(closed (js-symbol (f val) (self val) (name val) (kind val)) val
+  (let (kind (int-of kind) n (+ (load8 SYMBOLS-MADE 0) 1) own (if (= kind 0) (do (only-at-run) (store8 SYMBOLS-MADE 0 n) (int-text n)) (empty-str)))
+    (named (str-join (str-text "\s") (str-join own (if (= name 0) (empty-str) (= kind 2) name (str-join (letter ':') name)))))))
+;; What it is called, or 0 if nothing was said of it.
+(closed (js-symbol-name (s val)) val
+  (let (n (str-len s) at (rec go (i 1) (if (or (= i n) (= (str-byte s i) ':')) i (go (+ i 1)))))
+    (if (< at n) (str-part s (+ at 1) (- n at 1)) (digit? (str-byte s 1)) (val 0) (str-join (str-text "Symbol.") (str-part s 1 (- n 1))))))
+(rare (js-symbol-text (s val)) val (let (name (js-symbol-name s)) (str-join (str-text "Symbol(") (str-join (if name name (empty-str)) (letter ')')))))
+;; KIND: 0 its name, 1 its key if it is shared.
+(closed (js-symbol-says (f val) (self val) (s val) (kind val)) val
+  (if (or (not (str? s)) (not (js-symbol-text? s)) (and (= kind (int-word 1)) (!= (str-byte s 1) ':'))) (val 0) (js-symbol-name s)))
+(closed (js-formatted (f val) (self val) (c val) (x val) (p val)) val (formatted (str-byte c 0) x 0 (int-of p) 0 1))
+;; `%XX` for each byte of a text that is no letter, digit or one of KEPT, and back; there what stands for one of KEPT stays as it is. 0 if it isn't well formed.
+(def (spared? (kept val) c) (rec go (i 0) (and (< i (str-len kept)) (or (= (str-byte kept i) c) (go (+ i 1))))))
+(def (hex-sign k) (+ k (if (< k 10) '0' 55)))
+(closed (js-uri-in (f val) (self val) (x val) (kept val)) val
+  (let (s (js-text x 0))
+    (rec go (i 0 out (text-buffer))
+      (if (= i (str-len s)) (text-done out)
+        (let (c (str-byte s i))
+          (if (or (digit? c) (u< (- (| c 32) 'a') 26) (spared? kept c)) (go (+ i 1) (append-byte out c))
+            (and (= c 0xed) (>= (byte-or-0 s (+ i 1)) 0xa0)) (val 0)
+            (go (+ i 1) (append-byte (append-byte (append-byte out '%') (hex-sign (>> c 4))) (hex-sign (& c 15))))))))))
+(def (uri-byte (s val) i) (if (= (byte-or-0 s i) '%') (let (a (hex-digit (byte-or-0 s (+ i 1))) b (hex-digit (byte-or-0 s (+ i 2)))) (if (or (< a 0) (< b 0)) -1 (+ (* 16 a) b))) -1))
+(closed (js-uri-out (f val) (self val) (x val) (kept val)) val
+  (let (s (js-text x 0) b (fresh 8))
+    (rec go (i 0 out (text-buffer))
+      (if (= i (str-len s)) (text-done out)
+        (!= (str-byte s i) '%') (go (+ i 1) (append-byte out (str-byte s i)))
+        (let (c (uri-byte s i) many (if (< c 0) 0 (< c 128) 1 (< c 0xe0) 2 (< c 0xf0) 3 4))
+          (if (= many 0) (val 0)
+            (= many 1) (go (+ i 3) (if (spared? kept c) (append-text out s i 3) (append-byte out c)))
+            (do (store8 b 0 0) (rec each (k 0) (if (< k many) (do (store1 b k (max 0 (uri-byte s (+ i (* 3 k))))) (each (+ k 1)))))
+              (if (= (& (utf8-code b many 0) 7) many) (go (+ i (* 3 many)) (append-all out (str-of b many))) (val 0)))))))))
 ;; READING THE TEXTS. Which names the program says, a bit for each hash: one too many only reads a text for nothing.
 (room NAMES-SAID 512)
 (def (bit-of-room room b) (& (>> (load1 (+ room (>> b 3)) 0) (& b 7)) 1))
@@ -92,7 +129,7 @@
 ;; The list of the bindings remembers which were read: a finished program has it, too.
 (def (text-read? n) (!= (integer-get (loadv ROOTS R-BINDINGS) (int-word n)) 0))
 (def (said? p n) (and (bit-of-room NAMES-SAID (load2 p 2)) (not (text-read? n)) (or (= (load2 p 6) 0) (text-read? (- (load2 p 6) 1))) (is-name? (+ p 8 (load1 p 4)) (load1 p 5))))
-(data (JS-OWN) ("#fn" js-callable) ("#at" js-at-place) ("#int" js-whole) ("#array" js-is-array) ("#object" js-no-null) ("#keys" js-keys) ("#above" js-above-of) ("#proto" js-below) ("#trim" js-trimmed) ("#single" js-single) ("#lib" js-gets-own) ("#answers" js-answers-for ALL) ("#block" js-block-told) ("#table" js-plain-table) ("#json" js-json) ("#jsontext" js-json-text) ("#find" js-finds) ("#keep" js-keeps ALL) ("#clock" js-clock) ("#days" js-days) ("#date" js-date) ("#plain" js-plain-of))
+(data (JS-OWN) ("#fn" js-callable) ("#at" js-at-place) ("#int" js-whole) ("#array" js-is-array) ("#object" js-no-null) ("#keys" js-keys) ("#above" js-above-of) ("#proto" js-below) ("#trim" js-trimmed) ("#single" js-single) ("#lib" js-gets-own) ("#answers" js-answers-for ALL) ("#block" js-block-told) ("#table" js-plain-table) ("#json" js-json) ("#jsontext" js-json-text) ("#find" js-finds) ("#keep" js-keeps ALL) ("#clock" js-clock) ("#days" js-days) ("#date" js-date) ("#plain" js-plain-of) ("#symbol" js-symbol) ("#says" js-symbol-says) ("#format" js-formatted) ("#uri" js-uri-in) ("#unuri" js-uri-out))
 ;; What a group gives goes into its object, where no loop finds it.
 (closed (js-gets-own (f val) (self val) (to val) (from val)) val
   (let (o (js-own-holder to))
@@ -116,6 +153,7 @@
     (rec go () (let (n (texts-said p)) (if n (do (lua-call-0 (main-closure (parse p n))) (go)))))
     (store8 OWN-TEXT 0 0) (store8 ROOTS R-EVALUATING env) (sys 11 p MOST-OWN-TEXT)))
 ;; The names that the library answers for in what the program asks it for.
-(def (library-answers) (rec go (p (+ (JS-ANSWERED) 8)) (if (< p (behind-term (JS-ANSWERED))) (do (if (name-said-by? (term-place (load8 p 8))) (answers (name-of (term-place (load8 p 16))))) (go (behind-term p))))))
+(def (answered-with of name) (if (name-said-by? of) (answers (name-of name))))
+(def (library-answers) (answered-with "Map" "size") (answered-with "Set" "size") (answered-with "performance" "timeOrigin") (answered-with "Symbol" "description"))
 (def (any-text-said?) (rec go (p OWN-TEXTS n 0) (let (size (load2 p 0)) (if (= size 0) 0 (said? p n) 1 (go (+ p size) (+ n 1))))))
 (def (library-said) (if (any-text-said?) (texts-read)))
