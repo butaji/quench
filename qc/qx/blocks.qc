@@ -90,7 +90,9 @@
 (def (heap-budget live threads want made freed)
   (let (all (+ live (* THREAD-WORTH threads))
         ;; If everything survived, allow another live set, capped at twice the usual headroom.
-        extra (if (and want made (= freed 0)) (min all (<< HEADROOM 1)) (min (<< all LIVE-AHEAD) HEADROOM))
+        ;; Otherwise allow up to half the live set (capped at 4x headroom) so multi-MB live sets do not thrash.
+        cap (max HEADROOM (min (>> all 1) (<< HEADROOM 2)))
+        extra (if (and want made (= freed 0)) (min all (<< HEADROOM 1)) (min (<< all LIVE-AHEAD) cap))
         ;; A majority survived and the live set exceeds the window. Discount at most
         ;; half the extra live set so a short burst buys less than sustained growth.
         growing (and want (> made HEADROOM) (> live made) (>= freed 0) (< (<< freed 1) made))
