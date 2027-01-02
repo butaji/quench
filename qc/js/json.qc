@@ -115,7 +115,7 @@
     (if (>= i (js-size v)) (json-end (- 0 (> i 0)) out)
       (let (x (json-stand w v (int-word i) (js-told v (js-at v i))) out (json-part out w deep i)) (go (+ i 1) (json-write out w (if (json-silent? x) JS-NULL x) deep))))))
 (closed (json-fields (out val) (w val) (v val) deep) val
-  (let (keys (stay-at w J-KEYS) keys (if keys keys (js-keys v v v FALSE)) n (js-size keys))
+  (let (keys (stay-at w J-KEYS) keys (if keys keys (js-keys v v v (int-word 0))) n (js-size keys))
     (rec go (i 0 some 0 out out)
       (if (= i n) (json-end (- 0 some) out)
         (let (k (js-at keys i) x (json-stand w v k (js-told v (lua-index v (js-key k)))))

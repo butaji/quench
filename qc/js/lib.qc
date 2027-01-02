@@ -36,7 +36,7 @@
   (if (or (table? x) (function-object? x)) x (js-instance (loadv ROOTS R-OBJECT-PROTO) (val 0))))
 (def (js-boolean (f val) (self val) (x val)) val (lua-bool (js-truth x)))
 (def (js-piece (f val) (x val)) val (js-text x 0))
-(def (js-string (f val) (self val) (x val)) val (js-text x 0))
+(def (js-string (f val) (self val) (x val)) val (js-text x (and (str? x) 1)))
 ;; Compare the fractional part directly so adding 0.5 cannot round up early.
 (def (js-round (f val) (self val) (x val)) val
   (if (int? x) x
@@ -144,8 +144,9 @@
         (rec go (rest (f- whole (float (trunc whole))) s s k 0)
           (if (or (= k 52) (f= rest 0.0)) s
             (let (x (f* rest (float base)) d (trunc x)) (go (f- x (float d)) (str-join (if (= k 0) (str-join s (letter '.')) s) (letter (if (< d 10) (+ '0' d) (+ 'a' (- d 10))))) (+ k 1)))))))))
-(apart (js-show-plain (f val) (self val) (by val)) val (js-in-base self by))
+(apart (js-show-plain (f val) (self val) (by val)) val (if (str? self) (js-text self 1) (js-in-base self by)))
 (apart (js-itself (f val) (self val)) val self)
+(apart (js-self-items (f val) (self val)) val (lua-first (lua-call-1 (loadv ROOTS R-ARRAY-ITEMS) (js-letters-of (js-text self 0)))))
 
 ;; OBJECTS
 (apart (js-has-own (f val) (self val) (k val)) val
@@ -309,12 +310,14 @@
   ("Math" ("pow" js-pow) ("round" js-round) ("max" js-max ALL) ("min" js-min ALL)
     ("sqrt" "abs" "floor" "ceil" "sin" "cos" "tan" "asin" "acos" "atan" "atan2" "exp" "log" "random" JS-MATH)))
 (data (JS-METHODS)
+  (R-NUMBERS ("toString" js-show-plain) ("valueOf" js-itself))
+  (R-BOOLS ("toString" js-show-plain) ("valueOf" js-itself))
   (R-ERROR-PROTO ("toString" js-show-error))
   (R-STRINGS ("split" js-split ALL-ROOT R-ARRAY-PROTO)
     ("charAt" js-char-at) ("charCodeAt" js-code-at) ("substring" js-substring) ("substr" js-substr)
     ("slice" js-slice-text) ("concat" js-concat-text ALL) ("indexOf" js-find-text) ("lastIndexOf" js-find-last)
     ("includes" js-includes) ("startsWith" js-starts-with) ("endsWith" js-ends-with)
-    ("toUpperCase" js-upper) ("toLowerCase" js-lower) ("toString" js-show-plain) ("valueOf" js-itself)
+    ("toUpperCase" js-upper) ("toLowerCase" js-lower) ("\siterator" js-self-items) ("toString" js-show-plain) ("valueOf" js-itself)
     ("match" js-str-match ALL-ROOT R-REGEXP-PROTO) ("search" js-str-search ALL-ROOT R-REGEXP-PROTO) ("replace" js-str-replace))
   (R-ARRAY-PROTO ("slice" js-slice ALL-ROOT R-ARRAY-PROTO) ("concat" js-concat ALL-ROOT R-ARRAY-PROTO) ("splice" js-splice ALL-ROOT R-ARRAY-PROTO)
     ("push" js-push ALL) ("pop" js-pop) ("shift" js-shift) ("unshift" js-unshift ALL) ("reverse" js-reverse)
@@ -325,7 +328,7 @@
   (let (g (new-table) o (new-table) methods (new-table) re (new-table))
     (store8 ROOTS R-GLOBALS g) (store8 ROOTS R-LOADED (new-table)) (store8 ROOTS R-STRINGS (new-table)) (arg-made)
     (store8 ROOTS R-OBJECT-PROTO o) (store8 ROOTS R-FUNCTION-PROTO methods) (store8 ROOTS R-REGEXP-PROTO re)
-    (meta-set methods o) (meta-set re o) (store8 ROOTS R-HIDDEN (name-of "@@hidden")) (store8 ROOTS R-MAKER (name-of "constructor"))
+    (meta-set methods o) (meta-set re o) (store8 ROOTS R-HIDDEN (name-of "\s#hidden")) (store8 ROOTS R-MAKER (name-of "constructor"))
     (raw-set methods (js-length) (int-word 0))
     (bind-all (JS-GLOBALS)) (bind-list g (JS-OWN))
     (store8 ROOTS R-ERROR-PROTO (js-error-prototype "Error" o))
@@ -343,12 +346,12 @@
       (raw-set methods (loadv ROOTS R-MAKER) f)
       (raw-set (js-home f) (name-of "name") (name-of "Function"))
       (raw-set (js-home f) (js-length) (int-word 1)))
+    (store8 ROOTS R-NUMBERS (js-instance o (val 0))) (store8 ROOTS R-BOOLS (js-instance o (val 0))) (js-makes "Number" (loadv ROOTS R-NUMBERS)) (js-makes "Boolean" (loadv ROOTS R-BOOLS))
     (js-makes "Object" o) (js-makes "RegExp" re) (js-makes "String" (loadv ROOTS R-STRINGS))
     (store8 ROOTS R-ARRAY-PROTO (field-get (js-home (global "Array")) (js-prototype)))
     (bind-all (JS-METHODS)) (later-library) (raw-set (loadv ROOTS R-ARRAY-PROTO) (js-iterator-key) (raw-get (loadv ROOTS R-ARRAY-PROTO) (name-of "values")))
-    (js-hides o) (js-hides methods) (js-hides re) (js-hides (loadv ROOTS R-ARRAY-PROTO)) (js-hides (loadv ROOTS R-ERROR-PROTO))
+    (js-hides o) (js-hides (loadv ROOTS R-NUMBERS)) (js-hides (loadv ROOTS R-BOOLS)) (js-hides methods) (js-hides re) (js-hides (loadv ROOTS R-ARRAY-PROTO)) (js-hides (loadv ROOTS R-ERROR-PROTO))
     (store8 ROOTS R-ARRAY-ITEMS (raw-get (loadv ROOTS R-ARRAY-PROTO) (name-of "values")))
-    (let (s (new-table)) (do (raw-set s (name-of "iterator") (js-iterator-key)) (raw-set s (name-of "asyncIterator") (name-of "@@asyncIterator")) (raw-set s (name-of "toPrimitive") (name-of "@@toPrimitive")) (raw-set g (name-of "Symbol") s)))
     (bind-lib (js-home (global "String")) "fromCharCode" js-from-codes ALL 0)
     (raw-set g (name-of "NaN") (num-val (num F-NAN))) (raw-set g (name-of "Infinity") (num-val (num F-INF)))
     (let (m (global "Math"))

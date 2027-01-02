@@ -858,8 +858,9 @@
               (if (not (and present (always-there? m k))) (join-lacking p m k lost))
               (if lost (join-asked p UNSEEN k)))
             (= m UNSEEN) (do (one-under p m k 0) (join-lacking p m k 0))
-            (may-be-table m) (do (join-every p k) (join-strings p k))
-            (if JS (and (!= m NIL) (!= (& m 255) K-FN)) (= m K-STR)) (join-strings p k)))
+            (may-be-table m) (do (join-every p k) (join-strings p k) (join-basics p k))
+            (= (if JS (& m 255) m) K-STR) (join-strings p k)
+            (if JS (and (!= m NIL) (!= (& m 255) K-FN)) 0) (do (join-strings p k) (join-basics p k))))
         (go (+ i 1))))))
 ;; Table m was made with something under k, and nil never comes there.
 (def (made-with k) (- 0 k))
@@ -882,6 +883,7 @@
   (let (n (if (formed x) (made-a x) x) one (if (= n x) (- LIST-BASE HALF) LIST-BASE) least (least-count s))
     (and (> least 0) (= (kind n) (if (= n x) VAL INT)) (range n one (+ one (- least 1))))))
 (def (never-nil? s k) (rec go (i 0) (or (= i (many-in s)) (and (always-there? (being-at s i) k) (go (+ i 1))))))
+(def (join-basics p k) (if JS (do (join-asked p (table-id (loadv ROOTS R-NUMBERS)) k) (join-asked p (table-id (loadv ROOTS R-BOOLS)) k))))
 ;; In JavaScript a text also has a length and letters.
 (def (join-strings p k)
   (let (m (table-id (loadv ROOTS R-STRINGS)))
@@ -1344,7 +1346,7 @@
 ;; The library calls it, so it may get anything.
 (def ASKS-TEXT -27) (def ASKS-VALUE -28) (def ASKS-ITEMS -29)
 (def (one-text-asked m x)
-  (if (if JS (and (answers-itself? m) (name-said-by? "toPrimitive")) 0) (answer-away m (int (name-of "@@toPrimitive"))))
+  (if (if JS (and (answers-itself? m) (name-said-by? "toPrimitive")) 0) (answer-away m (int (name-of "\stoPrimitive"))))
   (if (and JS (table-being m)) (do (answer-called m (int (name-of "toString")) ASKS-TEXT) (answer-called m (int (name-of "valueOf")) ASKS-VALUE))
       (and JS (may-be-table m)) (do (answer-away m (int (name-of "toString"))) (answer-away m (int (name-of "valueOf"))))
       (table-being m) (do (shown-by m) (length-asked m 0) (away m))
@@ -1572,7 +1574,9 @@
     (if (= name -1) 0 (name-or-element name))))
 (def (self-for t i f) ; 0: it's no method call, -1: no object has it
   (let (k (method-name-at t) x (argument t i 1))
-    (if (and k (>= (seen-what x) 0)) (let (s (having (seen-what x) k f)) (if (and (may-be-plain? x) (!= (having K-STR k f) -1)) (if (= s -1) K-STR (either K-STR s)) s)) 0)))
+    (if (and k (>= (seen-what x) 0) (not (basic-has? x k f))) (let (s (having (seen-what x) k f)) (if (and (may-be-plain? x) (!= (having K-STR k f) -1)) (if (= s -1) K-STR (either K-STR s)) s)) 0)))
+;; A number or a truth value that has it too is no object: what the value is stays as wide as it was.
+(def (basic-has? x k f) (and JS (or (< (lo x) 0) (> (hi x) LAST-OBJECT)) (let (q (own-fact)) (do (join-basics q k) (may-be-function? q f)))))
 (closed (having s k f)
   (rec go (i 0 found -1)
     (if (= i (many-in s)) (if (= found 0) ANYTHING found)   ; only what nothing is known of
@@ -2185,7 +2189,7 @@
   (do
     (store8 PROVING 0 1)
     (set-known)
-    (object-seen g) (object-seen (loadv ROOTS R-STRINGS)) (object-seen (loadv ROOTS R-MAIN)) (away (being-of (loadv ROOTS R-MAIN)))
+    (object-seen g) (object-seen (loadv ROOTS R-STRINGS)) (if JS (do (object-seen (loadv ROOTS R-NUMBERS)) (object-seen (loadv ROOTS R-BOOLS)))) (object-seen (loadv ROOTS R-MAIN)) (away (being-of (loadv ROOTS R-MAIN)))
     (let (args (table-id (loadv ROOTS R-ARG)))
       (join! (fact-of-both args ELEMENT) 1 LAST-OBJECT K-STR)
       (if JS (join! (fact-of-both args (int (js-length))) (int (int-word 1)) -1 (of-form int-val))))

@@ -178,7 +178,7 @@
 (def (open) (if (= (skip-blank) '(') (on 1) (wrong "( is missing")))
 (rare (close) (if (= (skip-blank) ')') (on 1) (wrong ") is missing")))
 (rare (closing) (= (skip-blank) ')'))
-(def (escaped c) (case c 'n' 10 't' 9 'r' 13 '0' 0 c))
+(def (escaped c) (case c 'n' 10 't' 9 'r' 13 '0' 0 's' 255 c))   ; \s: no text has this byte, so the name of a symbol begins with it
 (rare (letter) (let (c (here)) (on 1) (if (= c '\\') (let (c (here)) (on 1) (escaped c)) c)))
 (room NAMED-FIRST 8)   ; 2 while a file is read that `first` brings in: what it names without a call comes before all else
 ;; The first walk marks likely function values for placement. A call head or a

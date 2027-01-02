@@ -19,7 +19,7 @@
   (if (int? x) (!= (int-of x) 0)
       (float? x) (u< (- (<< (int (num-of x)) 1) 1) 0xffe0000000000000)   ; neither nought nor NaN: one comparison without the sign
       (= x JS-NULL) 0 (str? x) (!= (str-len x) 0) 1))
-(def (js-text (x val) display) val (known-as K-STR (if (str? x) x (= x 0) (str-text "undefined") (= x JS-NULL) (str-text "null") (float? x) (fraction-text (num-of x) display) (js-object? x) (js-text-asked x display) (shown x))))
+(def (js-text (x val) display) val (known-as K-STR (if (str? x) (if (and display (js-symbol-text? x)) (js-symbol-text x) x) (= x 0) (str-text "undefined") (= x JS-NULL) (str-text "null") (float? x) (fraction-text (num-of x) display) (js-object? x) (js-text-asked x display) (shown x))))
 (rare (js-text-asked (x val) display) val (js-text (js-asked x 1) display))
 (rare (fraction-text (n num) display) val
   (if (and display (= (int n) LOWEST)) (str-text "-0")
@@ -325,7 +325,7 @@
       (let (i (place-after t k) p (if (< i 0) -1 (next-place t i)))
         (if (>= p 0)
           (let (x (place-key t p))
-            (if (js-hidden? t p) (go t (if (or (js-never-shown? t x) (> (- p (listed t)) (place-of (layout-of t) (js-hidden-key)))) x (js-hidden-key)))   ; the last of those that are
+            (if (or (table? x) (js-hidden? t p)) (go t (if (or (table? x) (js-never-shown? t x) (> (- p (listed t)) (place-of (layout-of t) (js-hidden-key)))) x (js-hidden-key)))   ; the last of those that are
               (rec shadow (o (js-own-holder obj)) (if (= o t) 0 (if (int? x) (integer-get o x) (field-get o x)) 1 (shadow (meta-of o)))) (go t x) x))
           (meta-of t) (go (meta-of t) (if (< i 0) k (val 0))) (val 0))))))
 (def (js-plain-const? (v val)) (or (js-nullish? v) (= (tag-of v) T-BOOL) (small? v) (float? v)))
@@ -455,7 +455,7 @@
 (def (js-i32 x) (>>> (<< x 32) 32))
 (rare (all-white? (s val)) (rec go (i 0) (or (= i (str-len s)) (and (white (str-byte s i)) (go (+ i 1))))))
 ;; AN OBJECT AS A PLAIN VALUE: what its own method gives, `toString` first if a TEXT is wanted.
-(rare (js-asked (x val) text) val (let (f (lua-index x (name-of "@@toPrimitive"))) (if (function-object? f) (lua-first (lua-call-2 f x (name-of (case text 0 "number" 1 "string" "default")))) (js-asked-by-name x (= text 1)))))
+(rare (js-asked (x val) text) val (let (f (lua-index x (name-of "\stoPrimitive"))) (if (function-object? f) (lua-first (lua-call-2 f x (name-of (case text 0 "number" 1 "string" "default")))) (js-asked-by-name x (= text 1)))))
 (rare (js-asked-by-name (x val) text) val
   (let (r (js-answer x (if text (name-of "toString") (name-of "valueOf"))) r (if (js-object? r) (js-answer x (if text (name-of "valueOf") (name-of "toString"))) r))
     (if (js-object? r) (thrown (js-error-object (loadv ROOTS R-TYPE-ERROR-PROTO) (str-text "Cannot convert object to primitive value"))) r)))
@@ -717,7 +717,7 @@
         (js-scan-next '}')))
     (if owner (head-says owner (load4 (+ NOTES (load4 e 12)) 4)))))
 ;; The names that this pass asks for, by their bits: each other one is only said.
-(data (SPECIAL-WORDS) "this" "arguments" "eval" "get" "set" "async" "await" "static" "create" "defineProperty" "defineProperties" "__defineGetter__" "__defineSetter__")
+(data (SPECIAL-WORDS) "this" "arguments" "eval" "get" "set" "async" "await" "static" "constructor" "create" "defineProperty" "defineProperties" "__defineGetter__" "__defineSetter__")
 (room SPECIAL-NAMES 512 special-start)
 (def (special-start to) (rec go (p (+ (SPECIAL-WORDS) 8)) (if (< p (behind-term (SPECIAL-WORDS))) (do (bit-put-on to (term-bit (term-place (load8 p 0)))) (go (+ p 8))))))
 ;; Notes the names that belong to the whole body (or text, TOP) that is read up to its end. NAMES: how deep the `var` stands that goes on, LAST: the last note.
@@ -731,7 +731,8 @@
             (case k
               '<name>'
                 (let (x (token) bit (name-bit x) special (bit-of-room SPECIAL-NAMES bit) pair (case (if special (str-len x) 0) 3 (and (not word) (or (name-is? x "get") (name-is? x "set")) (not (name-ends?))) (6 14 16) (let (k (definition? x)) (do (if (and k (not (load8 OWN-TEXT 0))) (definition-noted k)) 0)) 0) front (and special (or (name-is? x "async") (name-is? x "await"))))
-                  (bit-put-on NAMES-SAID bit)
+                  ;; A class says `constructor` too, but only `.constructor` asks the library for its own.
+                  (if (not (and special (not word) (name-is? x "constructor"))) (bit-put-on NAMES-SAID bit))
                   (if word (bit-put-on NAMES-ASKED bit))
                   (if (not word) (do (if (not top) (top-mark x)) (if special (name-passed x head))))
                   (next)
@@ -740,6 +741,8 @@
                   (if (and special (comes? '{') (name-is? x "static")) (js-past-body 0))
                   (go (if (and front (not word) (not (comes? '{'))) prev k) names list last))
               '<eof>' 0
+              ;; Two names of the library are words of the language.
+              ('for' 'with') (do (if word (name-said (name-of (if (= k 'for') "for" "with")))) (next) (go k names list last))
               'super' (do (head-says head (+ READS-THIS READS-ARGUMENTS)) (next) (go k names list last))
               (if (and (= k '}') (= depth 0) (not top)) 0
                 (and (= k 'function') (not word))
@@ -775,7 +778,7 @@
   (rec go (k 0)
     (if (< k 256)
       (do (store1 (+ at k) 0 (| (case k ('<name>' '<number>' '<string>' ')' ']' '}' '{' ';' 'else' 'false' 'true' 'null' '++' '--' '`') ENDED 0) (case k ('{' '(' '[') OPENS ('}' ')' ']') SHUTS 0)
-            (case k ('<eof>' '<name>' 'super' 'function' 'let' 'const' 'var' 'class' ',' ';' '/' '/=' '(' ')' '[' ']' '{' '}' '`') LOOKED-AT 0)
+            (case k ('<eof>' '<name>' 'super' 'function' 'let' 'const' 'var' 'class' 'for' 'with' ',' ';' '/' '/=' '(' ')' '[' ']' '{' '}' '`') LOOKED-AT 0)
             (case k ('<name>' '<string>' ')' ']' '}' '`' 'super') HAS-ITEMS 0)))
           (go (+ k 1))))))
 (def (js-deeper k) (let (does (js-does k)) (- (>> (& does OPENS) 1) (>> (& does SHUTS) 2))))

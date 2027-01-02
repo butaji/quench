@@ -460,8 +460,8 @@
     (store8 ROOTS R-TYPE-STR (name-of "string"))
     (store8 ROOTS R-TYPE-TABLE (name-of (if JS "object" "table")))
     (store8 ROOTS R-TYPE-FN (name-of "function"))
-    (store8 ROOTS R-TYPE-USER (name-of "userdata"))
-    (store8 ROOTS R-TYPE-THREAD (name-of "thread"))
+    (store8 ROOTS R-TYPE-USER (name-of (if JS "symbol" "userdata")))
+    (store8 ROOTS R-TYPE-THREAD (name-of (if JS "bigint" "thread")))
     ;; Only the __index transition must keep its identity across the library and
     ;; user tables. Make it first so it owns the empty layout's shared key array.
     (let (empty (loadv ROOTS R-EMPTY) index (layout-with empty (loadv ROOTS R-INDEX)))

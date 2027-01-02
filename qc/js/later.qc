@@ -8,7 +8,7 @@
 (closed (stay-2 (a val) (b val)) val (let (a (at-hand a) b (at-hand b)) (stay-put (stay-put (stay-room 2) 0 a) 1 b)))
 (closed (stay-3 (a val) (b val) (c val)) val (let (a (at-hand a) b (at-hand b) c (at-hand c)) (stay-put (stay-put (stay-put (stay-room 3) 0 a) 1 b) 2 c)))
 (closed (stay-4 (a val) (b val) (c val) (d val)) val (let (a (at-hand a) b (at-hand b) c (at-hand c) d (at-hand d)) (stay-put (stay-put (stay-put (stay-put (stay-room 4) 0 a) 1 b) 2 c) 3 d)))
-(def (later-key) val (name-of "@@later"))
+(def (later-key) val (name-of "\s#later"))
 (def (later-of (o val) size) val (let (l (if (table? o) (raw-get o (later-key)) (val 0))) (if (= (block-room l) size) l (val 0))))
 ;; PROTO is read where the root stands by name: only such a root gets into a finished program (lua/objects.qc).
 (def (made-later (proto val) size) val (let (o (js-instance proto (val 0))) (do (raw-set o (later-key) (stay-room size)) o)))
@@ -254,7 +254,7 @@
 
 ;; `for await`: what has no iterator for that is taken as it is, and each item of it is waited for.
 (closed (js-later-items (f val) (x val)) val
-  (let (g (if (= x 0) x (lua-index x (name-of "@@asyncIterator")))) (if (= g 0) (js-items-of f x) (let (i (lua-first (lua-call-1 g x)) o (made-later (loadv ROOTS R-LATER-PROTO) 1)) (do (stay-put (later-of o 1) 0 i) o)))))
+  (let (g (if (= x 0) x (lua-index x (name-of "\sasyncIterator")))) (if (= g 0) (js-items-of f x) (let (i (lua-first (lua-call-1 g x)) o (made-later (loadv ROOTS R-LATER-PROTO) 1)) (do (stay-put (later-of o 1) 0 i) o)))))
 (closed (js-later-item (f val) (it val) (n val)) val
   (if (= (later-of it 1) 0) (let (v (js-next-item f it n)) (if (js-goes-on v) (js-await f v) v))
     (let (it (stay-at (later-of it 1) 0) r (js-await f (lua-first (lua-call-1 (lua-index it (name-of "next")) it))))
@@ -265,9 +265,9 @@
 (data (JS-LATER)
   (R-GLOBALS ("Promise" js-new-promise) ("setTimeout" js-set-timer) ("clearTimeout" js-clear-timer) ("queueMicrotask" js-queue-job))
   (R-PROMISE-PROTO ("then" js-then) ("catch" js-catch) ("finally" js-finally))
-  (R-GENERATOR-PROTO ("next" "throw" "return" JS-GOES) ("@@iterator" js-itself))
-  (R-ITEMS-PROTO ("next" js-next-of-items) ("@@iterator" js-itself))
-  (R-LATER-PROTO ("next" "throw" "return" JS-LATER-GOES) ("@@asyncIterator" js-itself)))
+  (R-GENERATOR-PROTO ("next" "throw" "return" JS-GOES) ("\siterator" js-itself))
+  (R-ITEMS-PROTO ("next" js-next-of-items) ("\siterator" js-itself))
+  (R-LATER-PROTO ("next" "throw" "return" JS-LATER-GOES) ("\sasyncIterator" js-itself)))
 (data (JS-PROMISE) ("resolve" js-resolved) ("reject" js-rejected) ("all" "allSettled" "race" "any" JS-ALL) ("withResolvers" js-with-resolvers))
 (closed (later-library)
   (let (o (loadv ROOTS R-OBJECT-PROTO))

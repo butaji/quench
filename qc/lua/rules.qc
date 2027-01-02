@@ -73,7 +73,8 @@
 (def R-JOBS (+ R-NO-MEMORY 120)) (def R-JOBS-LAST (+ R-NO-MEMORY 128)) (def R-RUNNER (+ R-NO-MEMORY 136)) (def R-UNHEARD (+ R-NO-MEMORY 144))
 (def R-TIMERS (+ R-NO-MEMORY 152)) (def R-TIMER-COUNT (+ R-NO-MEMORY 160)) (def R-GIVEN-BACK (+ R-NO-MEMORY 168)) (def R-ITEMS-PROTO (+ R-NO-MEMORY 176))
 (def R-FUNCTION-OBJECT (+ R-NO-MEMORY 184))
-(def (fixed-roots) (+ R-NO-MEMORY (if JS 192 8)))
+(def R-NUMBERS (+ R-NO-MEMORY 192)) (def R-BOOLS (+ R-NO-MEMORY 200))   ; what numbers and booleans have, as R-STRINGS is for texts
+(def (fixed-roots) (+ R-NO-MEMORY (if JS 208 8)))
 
 (def (number? (v val)) (or (int? v) (float? v) (boxed? v)))
 (quiet (js-float (v val)) num (if JS (to-num (js-number-plain v)) 0.0))
@@ -103,27 +104,31 @@
 (rare (misfit text (a val) more) val (let (what (framed text a more)) (fail (if JS what (with-place what 1)))))
 (rare (fails text) val (complain (str-text text)))
 (rare (says text (a val) more) val (complain (framed text a more)))
+;; A symbol is a text that begins with a byte that no other text has: it is a key like any other, and two are one if they say the same.
+(def (js-symbol-text? (k val)) (and (= (str-byte k 0) 255) (!= (str-len k) 0)))
 (def (type-name (v val)) val
   (if (= v 0) (loadv ROOTS R-TYPE-NIL)
     (and JS (= v JS-NULL)) (loadv ROOTS R-TYPE-TABLE)
     (= (tag-of v) T-BOOL) (loadv ROOTS R-TYPE-BOOL)
     (number? v) (loadv ROOTS R-TYPE-NUM)
     (case (kind-of v)
-      K-STR (loadv ROOTS R-TYPE-STR)
+      K-STR (if (and JS (js-symbol-text? v)) (loadv ROOTS R-TYPE-USER) (loadv ROOTS R-TYPE-STR))
       K-TABLE (if (and (not JS) (= (meta-of v) (loadv ROOTS R-FILES))) (loadv ROOTS R-TYPE-USER) (loadv ROOTS R-TYPE-TABLE))
       K-THREAD (loadv ROOTS R-TYPE-THREAD) K-VALS (loadv ROOTS R-TYPE-USER)
       (loadv ROOTS R-TYPE-FN))))
 (def (js-type-code (v val))
   (if (not (str? v)) -1
-    (rec go (i 0) (if (= i 6) -1 (str-same v (loadv ROOTS (+ R-TYPES (<< i 3)))) i (go (+ i 1))))))
-(def ANSWERED-CODE 6)   ; the block of a field that somebody answers for (js/accessors.qc)
+    (rec go (i 0) (if (= i ANSWERED-CODE) -1 (str-same v (loadv ROOTS (+ R-TYPES (<< i 3)))) i (go (+ i 1))))))
+(def ANSWERED-CODE 8)   ; the block of a field that somebody answers for (js/accessors.qc)
 (def (js-is-type (x val) (k val))
   (case (int-of k)
     0 (= x 0)
     1 (= (tag-of x) T-BOOL)
     2 (number? x)
-    3 (str? x)
+    3 (and (str? x) (not (js-symbol-text? x)))
     4 (or (= x JS-NULL) (table? x))
+    6 (and (str? x) (js-symbol-text? x))
+    7 0
     ANSWERED-CODE (= (kind-of x) K-VALS)
     (and (not (js-nullish? x)) (!= (tag-of x) T-BOOL) (not (number? x))
          (let (kd (kind-of x)) (and (!= kd K-STR) (!= kd K-TABLE) (!= kd K-THREAD) (!= kd K-VALS))))))
@@ -398,7 +403,7 @@
 (def (basic-kind (v val)) (if (= v 0) 1 (= (tag-of v) T-BOOL) 2 (number? v) 3 (lua-function? v) 4 5))
 (rare (meta-of-basic (v val)) val (let (all (loadv ROOTS R-BASIC)) (if (= all 0) all (raw-get all (int-word (basic-kind v))))))
 (def (basic-meta (v val)) val (if (block-on B-BASIC) (meta-of-basic v) (val 0)))
-(def (meta (v val)) val (if (and (not JS) (number? v)) (basic-meta v) JS (if (or (= v 0) (table? v)) (val 0) (loadv ROOTS R-STRINGS)) (= (kind-of v) K-TABLE) (meta-in v) (= (kind-of v) K-STR) (loadv ROOTS R-STRINGS) (basic-meta v)))
+(def (meta (v val)) val (if (and (not JS) (number? v)) (basic-meta v) JS (if (or (js-nullish? v) (table? v)) (val 0) (number? v) (loadv ROOTS R-NUMBERS) (= (tag-of v) T-BOOL) (loadv ROOTS R-BOOLS) (loadv ROOTS R-STRINGS)) (= (kind-of v) K-TABLE) (meta-in v) (= (kind-of v) K-STR) (loadv ROOTS R-STRINGS) (basic-meta v)))
 ;; QC texts are padded to a whole word. Probe before allocating, just as for source names.
 (closed (name-of t) val (let (p (+ t 8) n (load8 t 0)) (identifier p n 1 (+ p (align8 n)))))
 ;; Is that the name, which may not be 0? Names are texts padded with zeros, so their words say it, and nothing is looked up.

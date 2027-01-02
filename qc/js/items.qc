@@ -44,7 +44,7 @@
 ;; The mark says how many are hidden if that is more than stand in front of it.
 (def (js-hides-so-far (t val)) (do (raw-set t (js-hidden-key) (int-word (keys-count (layout-of t)))) 0))
 ;; A name of the engine itself: no program can write it.
-(def (js-own-name? (k val)) (and (str? k) (> (str-len k) 2) (= (str-byte k 0) '@') (= (str-byte k 1) '@')))
+(def (js-own-name? (k val)) (and (str? k) (js-symbol-text? k)))
 (def (js-hidden? (t val) p) (or (js-never-shown? t (place-key t p)) (let (x (place-value t p)) (and (js-block? x) (not (& (int-of (stay-at x A-LETS)) LETS-SHOW)))) (and (perhaps-in? (layout-of t) (js-hidden-key)) (js-hidden-by-mark? t p))))
 ;; The link that each function's prototype begins with.
 (def (js-maker-link? (t val) (key val))
@@ -57,7 +57,7 @@
 (def (js-own-holder (x val)) val (if (table? x) x (function-object? x) (js-home x) (val 0)))
 (closed (js-copy-fields (f val) (t val) (x val)) val
   (let (o (js-own-holder x))
-    (if (!= o 0) (rec go (i 0) (let (p (next-place o i)) (if (>= p 0) (do (if (not (js-hidden? o p)) (raw-set t (place-key o p) (js-told x (place-value o p)))) (go (+ p 1)))))))
+    (if (!= o 0) (rec go (i 0) (let (p (next-place o i)) (if (>= p 0) (do (if (and (not (table? (place-key o p))) (not (js-hidden? o p))) (raw-set t (place-key o p) (js-told x (place-value o p)))) (go (+ p 1)))))))
     (if (js-array? o) (raw-set t (js-length) (val 0))) t))
 (closed (js-fields-of (f val) (x val)) val (if (= x 0) (fails "cannot destructure undefined") (js-copy-fields f (js-instance (loadv ROOTS R-OBJECT-PROTO) (val 0)) x)))
 (def (js-drop-field (f val) (t val) (k val)) val (do (raw-set t (js-key k) (val 0)) t))
@@ -72,4 +72,12 @@
   (if (function-object? p) (do (meta-set (js-home c) (js-home p)) c) (fails "class extends value is not a constructor")))
 (def (js-above (f val) (x val)) val (if (table? x) (meta-of x) (val 0)))
 (def (js-maker-of (f val) (x val)) val (if (= x 0) x (lua-index x (name-of "constructor"))))
-(def (js-iterator-key) val (name-of "@@iterator"))
+(def (js-iterator-key) val (name-of "\siterator"))
+;; PRIVATE FIELDS. KEY is a table that the class has made for itself, under which an object of it keeps a table of what the class alone may see.
+(rare (js-private-wrong) val (thrown (js-error-object (loadv ROOTS R-TYPE-ERROR-PROTO) (str-text "private field receiver is invalid"))))
+(closed (js-private-init (f val) (x val) (key val)) val
+  (let (o (js-own-holder x) p (if (= o 0) o (field-get o key))) (if (= o 0) (js-private-wrong) (table? p) p (let (p (new-table)) (do (raw-set o key p) p)))))
+(closed (js-private-cell (f val) (x val) (key val)) val
+  (let (o (js-own-holder x) p (if (= o 0) o (field-get o key))) (if (table? p) p (js-private-wrong))))
+(closed (js-private-in (f val) (x val) (key val)) val
+  (let (o (js-own-holder x)) (if (= o 0) (js-private-wrong) (table? (field-get o key)) TRUE FALSE)))

@@ -50,9 +50,9 @@
 (def (by-tens b k some) (big-by b 10 (% k 9) (big-by b 1000000000 (/ k 9) some)))
 ;; b * 2^two * 10^ten, rounded to a whole number, a tie to the even one. This is all that reading and writing a number needs. The products come before
 ;; the quotients, and one more bit says at the end which half the rest is in.
-(closed (big-scaled b two ten)
+(closed (big-scaled b two ten up)
   (let (two (+ two 1) some (if (> two 0) (by-tens b ten (by-twos b two 0)) (by-twos b two (by-tens b ten 0))) low (& (big-word b 0) 3))
-    (do (big-times b 1 (or (= low 3) (and (= low 1) some))) (big-shr b 1 0))))
+    (do (big-times b 1 (or (= low 3) (and (= low 1) (or some up)))) (big-shr b 1 0))))
 (def (big-bits b) (let (n (load8 b 0)) (if (= n 0) 0 (+ (* 32 (- n 1)) (bits-of (big-word b (- n 1)))))))
 
 ;; the float nearest to b * 2^two * 10^ten: 53 bits of it, or fewer where the smallest floats lie
@@ -64,7 +64,7 @@
   (let (n (big-bits b) c (fresh 608))
     (if (= n 0) 0.0
       (rec go (s (min 1074 (- 53 n two (>>> (* ten 217706) 16))))
-        (do (copy8 c b (>> (+ n 127) 6)) (big-scaled c (+ two s) ten)
+        (do (copy8 c b (>> (+ n 127) 6)) (big-scaled c (+ two s) ten 0)
           (let (m (| (big-word c 0) (if (> (load8 c 0) 1) (<< (big-word c 1) 32) 0)))
             (if (> m (<< 1 53)) (go (- s 1))
               (num (if (> (- 1074 s) 2045) 0x7ff0000000000000 (+ m (<< (- 1074 s) 52)))))))))))   ; m's highest bit goes on into the exponent
@@ -145,10 +145,10 @@
         (let (x (decimal-power p q c)) (if (= x NO-POWER) (val 0) (decimal-float n (+ e x) neg)))))))
 (def (tens e) (max -1200 (min 309 e)))
 
-;; |x| * 10^p, rounded to a whole number
+;; |x| * 10^p, rounded to a whole number: the nearest one, and from the middle to the even one, or up in JavaScript
 (closed (decimals b (x num) p)
   (let (w (& (int x) HIGHEST) e (>> w 52) m (& w (- (<< 1 52) 1)))
-    (do (big-start b (if e (+ m (<< 1 52)) m)) (big-scaled b (- (max e 1) 1075) p))))
+    (do (big-start b (if e (+ m (<< 1 52)) m)) (big-scaled b (- (max e 1) 1075) p JS))))
 ;; its digits, ending before `end`; gives where they start
 (closed (big-digits b end)
   (rec go (p end)
