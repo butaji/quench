@@ -60,7 +60,22 @@
     (if (!= o 0) (rec go (i 0) (let (p (next-place o i)) (if (>= p 0) (do (if (and (not (table? (place-key o p))) (not (js-hidden? o p))) (raw-set t (place-key o p) (js-told x (place-value o p)))) (go (+ p 1)))))))
     (if (js-array? o) (raw-set t (js-length) (val 0))) t))
 (closed (js-fields-of (f val) (x val)) val (if (= x 0) (fails "cannot destructure undefined") (js-copy-fields f (js-instance (loadv ROOTS R-OBJECT-PROTO) (val 0)) x)))
-(def (js-drop-field (f val) (t val) (k val)) val (do (raw-set t (js-key k) (val 0)) t))
+;; THERE, BUT UNDEFINED. What `new` makes begins with the names of the one before it (js-settled), so there a name that holds nothing was perhaps never given.
+;; The names that constructors give in any case are noted as the program is read: one of those is there.
+(def SURE-BITS 4096)
+(def (sure-place (k val)) (+ (int (loadv ROOTS R-SURE)) BYTES (>> (name-bit k) 3)))
+(def (sure-name (k val)) (let (p (sure-place k)) (store1 p 0 (| (load1 p 0) (<< 1 (& (name-bit k) 7))))))
+(closed (js-holds-nothing? (t val) i)
+  (let (k (at (keys-of (layout-of t)) i) m (meta-of t))
+    (and (!= k 0) (str? k) (or (= m 0) (= m (loadv ROOTS R-OBJECT-PROTO)) (& (>> (load1 (sure-place k) 0) (& (name-bit k) 7)) 1)))))
+;; Has t itself the field k?
+(def (js-has? (t val) (k val)) (or (!= (raw-get t k) 0) (and (not (int? k)) (let (p (place-of (layout-of t) k)) (and (>= p 0) (js-holds-nothing? t p))))))
+(rare (js-has-nowhere (x val) (k val)) val
+  (let (o (js-own-holder x) k (js-key k))
+    (if (= o 0) (fails "Cannot use 'in' operator to search for a key in what is no object")
+      (rec go (o o) (if (= o 0) (val FALSE) (js-has? o k) (val TRUE) (go (meta-of o)))))))
+(def (js-within (f val) (x val) (k val)) val (if (or (js-nullish? x) (= (lua-index x k) 0)) (js-has-nowhere x k) (val TRUE)))
+(def (js-drop-field (f val) (t val) (k val)) val (do (key-goes t (js-key k)) t))
 (def (js-proto-given (f val) (t val) (p val)) val (do (if (table? p) (meta-set t p)) t))
 ;; The key that a value is: a text of digits is a number.
 (closed (js-key (k val)) val

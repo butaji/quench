@@ -776,7 +776,7 @@
     (if (comes? '<name>') (top-name (token) lexical fixed visible) (names-of (+ BINDS-TOP lexical fixed (* 2 (!= visible 0)))))))
 ;; The functions of a body are there from its start: those of the note that `js-names` found and behind it.
 (closed (functions-made)
-  (let (n (load8 FUNCTIONS 0))
+  (let (n (do (s F-DEPTH (g DEPTH)) (load8 FUNCTIONS 0)))
     (if n
       (let (w (place-kept (record 16)))
         (rec go (n n)

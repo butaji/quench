@@ -325,7 +325,7 @@
       ((js:plain-statement)))
   (maybe "," (registers-back) (js:expressions)))
 (rule (js:plain-statement)
-  (= first (token-now)) (= x (name-seen)) (or ((sees "<name>" "(" "super") (js:suffixed)) ("new" (js:new)) ((unexpected)))
+  (fields-sure) (= first (token-now)) (= x (name-seen)) (or ((sees "<name>" "(" "super") (js:suffixed)) ("new" (js:new)) ((unexpected)))
   (or ((when (writes?)) (js:update x)) ((js:rest 0 0 first x) (alone))))
 ;; One statement or a block where either may stand.
 (rule (js:body)

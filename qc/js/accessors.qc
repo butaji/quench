@@ -100,7 +100,7 @@
 ;; What is known of field k of o, as an array: who gives it, who takes it, what it lets others do, and its value.
 (closed (js-block-told (f val) (self val) (x val) (k val)) val
   (let (o (js-own-holder x) k (js-key k) v (if o (raw-get o k) (str? x) (js-string-field x k) (val 0)))
-    (if (= v 0) v
+    (if (= v 0) (if (and (!= o 0) (js-has? o k)) (js-four f v v (int-word (+ LETS-VALUE LETS-ALL)) v) v)
       (js-block? v) (js-four f (stay-at v A-GETS) (stay-at v A-TAKES) (stay-at v A-LETS) (stay-at v A-OWN))
       (let (lets (if o (- LETS-ALL (and (str? k) (js-hidden? o (+ (listed o) (place-of (layout-of o) k)))))
                     (if (int? k) LETS-SHOW 0)))

@@ -17,6 +17,13 @@
 (def (empty-array) (array-of (emit-op lua-list (plain-constant 0) 0 -1) -1))
 (def (listed-from t) (row-d (row-of (library-asked js-list-of 0 t -1))))
 (def (null-seen? x) (emit-op js-eq x (constant (reg) (val 0)) -1))
+;; `this.a = this.b = ...` as a statement that runs in any case: every object that comes out of this function has these fields (js/items.qc).
+(def (fields-sure) (if (and (comes? '<name>') (= (load4 (g START) 0) 0x73696874) (js-own-block) (= (g DEPTH) (g F-DEPTH))) (fields-noted (g START))))   ; `this`
+(rare (fields-noted p)
+  (let (p (past-blanks p))
+    (if (and (= (load4 p 0) 0x73696874) (= (load1 (past-blanks (+ p 4)) 0) '.'))
+      (let (from (past-blanks (+ (past-blanks (+ p 4)) 1)) end (rec go (p from) (if (let (c (load1 p 0)) (or (starts c NAME) (digit? c))) (go (+ p 1)) p)) p (past-blanks end))
+        (if (and (> end from) (= (load1 p 0) '=') (!= (load1 p 1) '=')) (do (sure-name (identifier from (- end from) 1 end)) (fields-noted (+ p 1))))))))
 (def (own-this) (do (js-variable (name-of "this")) (single -1)))
 
 (def IS-ASYNC 1) (def IS-MANY 2) (def IS-GET 4) (def IS-SET 8)
@@ -490,7 +497,8 @@
     (store8 CLASS-AT 0 (load8 c C-AROUND)) (store8 JS-STRICT 0 (load8 c C-STRICT)) (leave-block) (s F-FREE (+ f 1)) (seen X-VALUE f 0)))
 ;; A function of a class that no text stands for: it gets `this` alone, or all.
 (def (plain-begins) (parameters-over (parameters-begin 1) 0 NO-BODY))
-(def (field-of-this k v) (let (t (own-this)) (set t (key-reg t k) v)))
+(def (field-of-this k v) (let (b (if (< k 0) (sure-name (val (- 0 k))) 0)) (field-of-this-set k v)))
+(def (field-of-this-set k v) (let (t (own-this)) (set t (key-reg t k) v)))
 (def (fields-set) (let (i (load8 (class-now) C-FIELDS)) (if (>= i 0) (let (from (g ARG-TOP) mark (g F-FREE)) (do (arg! (do (variable-at i) (single -1))) (arg! (own-this)) (call-of from 1 0 mark) (s ARG-TOP from) (s F-FREE mark))))))
 (def (extends?) (>= (load8 (class-now) C-PARENT) 0))
 (def (maker-begins method) (if (= method MAKER) (do (class-entry) (if (not (extends?)) (fields-set)))))

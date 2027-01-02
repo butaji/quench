@@ -153,7 +153,7 @@
 
 ;; OBJECTS
 (apart (js-has-own (f val) (self val) (k val)) val
-  (let (o (if (table? self) self (function-object? self) (js-home self) (val 0))) (lua-bool (and (!= o 0) (!= (raw-get o (if (number? k) k (named (js-text k 0)))) 0)))))
+  (let (o (if (table? self) self (function-object? self) (js-home self) (val 0))) (lua-bool (and (!= o 0) (js-has? o (if (number? k) k (named (js-text k 0))))))))
 ;; `[object What]`: what its tag says, or what it is. An object of a class of the library is told by the class, and one that is alone by itself.
 (def (library-kinds) "Map Set WeakMap WeakSet WeakRef Date ArrayBuffer DataView Int8Array Uint8Array Uint8ClampedArray Int16Array Uint16Array Int32Array Uint32Array Float32Array Float64Array Math JSON ")
 (rare (js-library-kind (x val)) val
@@ -179,7 +179,7 @@
   (let (key (key-of (if (number? k) k (named (js-text k 0)))) world (= t (loadv ROOTS R-GLOBALS)) bindings (loadv ROOTS R-BINDINGS))
     (if (and world (= (raw-get bindings key) FALSE)) (val FALSE)
       (do (if world (raw-set bindings key (val 0)))
-          (raw-set (if (function-object? t) (js-home t) (need-table 1 "delete" t)) key (val 0)) (val TRUE)))))
+          (key-goes (if (function-object? t) (js-home t) (need-table 1 "delete" t)) key) (val TRUE)))))
 
 ;; ARRAYS. Only a list that grows can make an array longer, so no other write asks for its length. Who sets `length` first takes away what lies behind it.
 ;; Keep the length lookup and conversion shared on the list growth path.
@@ -348,6 +348,7 @@
     ("values" "keys" "entries" JS-ITEMS) ("join" js-join) ("toString" js-show-array) ("indexOf" js-find ALL) ("sort" js-sort)))
 ;; A maker's own properties, with what its objects get.
 (def (js-makes name (p val)) (let (h (new-table)) (do (meta-set h (loadv ROOTS R-FUNCTION-PROTO)) (raw-set h (js-prototype) p) (store8 (global name) 16 h))))
+(closed (js-sure-bits) val (let (s (string-room 512 1)) (rec go (i 0) (if (< i 512) (do (store8 (+ (int s) BYTES i) 0 0) (go (+ i 8))) s))))
 (closed (js-library)
   (let (g (new-table) o (new-table) methods (new-table) re (new-table))
     (store8 ROOTS R-GLOBALS g) (store8 ROOTS R-LOADED (new-table)) (store8 ROOTS R-STRINGS (new-table)) (arg-made)
@@ -361,7 +362,7 @@
     (store8 ROOTS R-RANGE-PROTO (js-error-prototype "RangeError" (loadv ROOTS R-ERROR-PROTO)))
     (store8 ROOTS R-TYPE-ERROR-PROTO (js-error-prototype "TypeError" (loadv ROOTS R-ERROR-PROTO)))
     (store8 ROOTS R-EVAL (global "eval"))
-    (store8 ROOTS R-BINDINGS (new-table))
+    (store8 ROOTS R-BINDINGS (new-table)) (store8 ROOTS R-SURE (js-sure-bits))
     (js-bind-global (name-of "undefined"))
     (raw-set g (name-of "this") g) (raw-set g (name-of "globalThis") g)
     (let (fp (closure-with js-empty-function methods) f (global "Function"))
