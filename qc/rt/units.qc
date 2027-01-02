@@ -9,14 +9,27 @@
 (def (wide-ends (r val) n) (do (store4 r 8 (+ (<< n 1) 1)) (store1 (+ (int r) (<< n 1)) BYTES 255)))
 (def (wide-room n) val (let (s (str-room (+ (<< n 1) 1))) (do (wide-ends s n) s)))
 (def (wide-put (r val) i u) (store2 (+ (int r) BYTES (<< i 1)) 0 u))
-(closed (all-low? (s val) from n) (rec go (i from end (+ from n)) (or (= i end) (and (< (wide-at s i) 128) (go (+ i 1) end)))))
+;; How many of N units at P are below 128 before one isn't.
+(closed (low-units p n)
+  (rec go (i 0)
+    (if (and (<= (+ i 4) n) (= (& (load8 (+ p (<< i 1)) 0) -35747867511423104) 0)) (go (+ i 4))
+      (and (< i n) (< (load2 (+ p (<< i 1)) 0) 128)) (go (+ i 1)) i)))
+;; Those as bytes, and N bytes as units.
+(closed (units-packed to p n)
+  (rec go (i 0)
+    (if (<= (+ i 4) n) (let (w (load8 (+ p (<< i 1)) 0) w (& (| w (>> w 8)) 0x0000ffff0000ffff)) (do (store4 (+ to i) 0 (| w (>> w 16))) (go (+ i 4))))
+      (< i n) (do (store1 (+ to i) 0 (load2 (+ p (<< i 1)) 0)) (go (+ i 1))))))
+(closed (bytes-spread to p n)
+  (rec go (i 0)
+    (if (<= (+ i 4) n) (let (w (load4 (+ p i) 0) w (& (| w (<< w 16)) 0x0000ffff0000ffff)) (do (store8 (+ to (<< i 1)) 0 (& (| w (<< w 8)) 0x00ff00ff00ff00ff)) (go (+ i 4))))
+      (< i n) (do (store2 (+ to (<< i 1)) 0 (load1 (+ p i) 0)) (go (+ i 1))))))
 ;; N units of S from FROM on go into the wide text R behind AT others.
 (closed (units-in (r val) at (s val) from n)
   (if (wide? s) (copy (+ (int r) BYTES (<< at 1)) (+ (int s) BYTES (<< from 1)) (<< n 1))
-    (rec go (i 0) (if (< i n) (do (wide-put r (+ at i) (str-byte s (+ from i))) (go (+ i 1)))))))
+    (bytes-spread (+ (int r) BYTES (<< at 1)) (+ (int s) BYTES from) n)))
 (closed (wide-part (s val) from n) val
   (if (= n 0) (empty-str)
-    (all-low? s from n) (if (= n 1) (letter (wide-at s from)) (let (r (str-room n)) (rec go (i 0) (if (< i n) (do (store1 (+ (int r) i) BYTES (wide-at s (+ from i))) (go (+ i 1))) r))))
+    (= (low-units (+ (int s) BYTES (<< from 1)) n) n) (if (= n 1) (letter (wide-at s from)) (let (r (str-room n)) (do (units-packed (+ (int r) BYTES) (+ (int s) BYTES (<< from 1)) n) r)))
     (let (r (wide-room n)) (do (units-in r 0 s from n) r))))
 (def (units-part (s val) from n) val (if (wide? s) (wide-part s from n) (str-part s from n)))
 (closed (wide-join (a val) (b val)) val
@@ -51,17 +64,26 @@
 (def SWAR-HIGH 0x8080808080808080)
 (def (two-units? c) (> c 0xffff))
 (def (unit-of c second) (if (not (two-units? c)) c second (+ 0xdc00 (& c 1023)) (+ 0xd800 (>> (- c 0x10000) 10))))
-(closed (no-ascii? p n) (rec go (i 0) (if (<= (+ i 8) n) (or (!= (& (load8 (+ p i) 0) SWAR-HIGH) 0) (go (+ i 8))) (and (< i n) (or (>= (load1 (+ p i) 0) 128) (go (+ i 1)))))))
+;; How many of N bytes at P are below 128 before one isn't.
+(closed (low-bytes p n)
+  (rec go (i 0)
+    (if (and (<= (+ i 8) n) (= (& (load8 (+ p i) 0) SWAR-HIGH) 0)) (go (+ i 8))
+      (and (< i n) (< (load1 (+ p i) 0) 128)) (go (+ i 1)) i)))
+(def (no-ascii? p n) (!= (low-bytes p n) n))
 ;; What is written there, as code * 8 + length. A byte that belongs to no letter stands for U+FFFD, and a half of a pair for itself.
 (def (utf8-step p left) (let (w (utf8-code p left 1)) (if (or (< w 0) (> w (<< 0x110000 3))) (+ (<< 0xfffd 3) 1) w)))
 ;; The text that N bytes of UTF-8 at P, which don't move, or those of text S from FROM on, stand for.
 (closed (read-wide p n (s val) from) val
-  (let (many (rec go (i 0 k 0) (if (>= i n) k (let (w (utf8-step (+ p i) (- n i))) (go (+ i (& w 7)) (+ k 1 (two-units? (>> w 3)))))))
+  (let (many (rec go (i 0 k 0)
+               (let (low (low-bytes (+ p i) (- n i)) i (+ i low) k (+ k low)) (if (>= i n) k (let (w (utf8-step (+ p i) (- n i))) (go (+ i (& w 7)) (+ k 1 (two-units? (>> w 3))))))))
         r (wide-room many) p (if (= s 0) p (+ (int s) BYTES from)))
     (rec go (i 0 k 0)
-      (if (>= i n) r
-        (let (w (utf8-step (+ p i) (- n i)) c (>> w 3))
-          (wide-put r k (unit-of c 0)) (if (two-units? c) (wide-put r (+ k 1) (unit-of c 1))) (go (+ i (& w 7)) (+ k 1 (two-units? c))))))))
+      (let (low (low-bytes (+ p i) (- n i)))
+        (bytes-spread (+ (int r) BYTES (<< k 1)) (+ p i) low)
+        (let (i (+ i low) k (+ k low))
+          (if (>= i n) r
+            (let (w (utf8-step (+ p i) (- n i)) c (>> w 3))
+              (wide-put r k (unit-of c 0)) (if (two-units? c) (wide-put r (+ k 1) (unit-of c 1))) (go (+ i (& w 7)) (+ k 1 (two-units? c))))))))))
 (def (utf8-text p n) val (if (and JS (no-ascii? p n)) (read-wide p n (val 0) 0) (str-of p n)))
 (def (utf8-part (s val) from n) val (if (and JS (no-ascii? (+ (int s) BYTES from) n)) (read-wide (+ (int s) BYTES from) n s from) (str-part s from n)))
 ;; The code of the letter at place I of a text.

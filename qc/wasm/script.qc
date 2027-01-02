@@ -30,10 +30,10 @@
 (def (from-wasm (w val) t) val
   (case t I32 (int-val (sx (int w) 32)) F32 (number-seen-there (num (f32 (int w) 0))) F64 (number-seen-there (num (int w))) I64 (big-of (int w)) V128 (wasm-mistake "JavaScript has no such value")
     (if (= w 0) JS-NULL (under-function? t) (wasm-function (int w)) (= w (js-end-mark)) (val 0) w)))
-;; The one function that stands for number N.
+;; The one function that stands for number N. Its `length` is how many values it takes.
 (apart (wasm-function n) val
   (let (all (wasm-root W-FUNCTIONS) k (int-word n) f (raw-get all k))
-    (if (!= f 0) f (let (c (make-closure (listing js-into-wasm) 1 2)) (do (store8 c 16 0) (store8 c 24 k) (raw-set all k c) c)))))
+    (if (!= f 0) f (let (c (make-closure (listing js-into-wasm) 1 2)) (do (store8 c 8 (| (load8 c 8) (| JS-NONCONSTRUCTOR (<< (+ (type-takes (type-at (fn-type n))) 1) JS-ARITY)))) (store8 c 16 0) (store8 c 24 k) (raw-set all k c) c)))))
 ;; The N words that were passed, of the types of T from the K-th on, as values in a list from AT on. Making one can move what the others lead to.
 (def (words-taken at n t k) val
   (let (l (do (store8 CROSSING 0 (int t)) (store8 CROSSING 8 k) (store8 CROSSING 16 n) (fixed-list (+ at n))))

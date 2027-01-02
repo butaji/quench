@@ -111,11 +111,11 @@
     UNCLOSED (str-text "Unterminated group") NO-NAME (str-text "Invalid capture group name") TWICE (str-text "Duplicate capture group name")
     NO-REFERENCE (str-text "Invalid named reference") NO-SUCH-NAME (str-text "Invalid named capture referenced") BAD-ESCAPE (str-text "Invalid escape")
     BAD-CODE (str-text "Invalid Unicode escape") BAD-DECIMAL (str-text "Invalid decimal escape") BAD-IN-CLASS (str-text "Invalid class escape")
-    BAD-PROPERTY (str-text "Invalid property name") NO-ESCAPE (str-text "\\ at end of pattern") OPEN-CLASS (str-text "Unterminated character class")
+    BAD-PROPERTY (str-text "Invalid property name") BAD-MEMBER (str-text "Invalid property name in character class") NO-ESCAPE (str-text "\\ at end of pattern") OPEN-CLASS (str-text "Unterminated character class")
     BAD-CLASS (str-text "Invalid character class") (str-text "Range out of order in character class"))))
 (def UNMATCHED 0) (def NO-PART 1) (def LONE-SIGN 2) (def NO-COUNT 3) (def NO-QUANTIFIER 4) (def NO-ORDER 5) (def NO-GROUP 6) (def UNCLOSED 7) (def NO-NAME 8)
 (def TWICE 9) (def NO-REFERENCE 10) (def NO-SUCH-NAME 11) (def BAD-ESCAPE 12) (def BAD-CODE 13) (def BAD-DECIMAL 14) (def BAD-IN-CLASS 15) (def BAD-PROPERTY 16)
-(def NO-ESCAPE 17) (def OPEN-CLASS 18) (def BAD-CLASS 19) (def NO-RANGE 20)
+(def BAD-MEMBER 21) (def NO-ESCAPE 17) (def OPEN-CLASS 18) (def BAD-CLASS 19) (def NO-RANGE 20)
 (def (re-flag? f) (& (load8 RE-FLAGS 0) f))
 (def (re-unicode?) (re-flag? RE-UNICODE))
 (def (re-more?) (< (g POS) (g END)))
@@ -158,6 +158,13 @@
 
 ;; Classes.
 (def (re-class?) (and (re-more?) (>= (re-esc-class (peek 0) 0) 0)))
+;; \p{Lu}, \p{gc=Lu}, and \P for all others.
+(def (re-property?) (and (re-unicode?) (= (| (peek 0) 32) 'p')))
+(rare (re-property-in n c fault)
+  (let (from (+ (g POS) 1) end (g END) stop (if (= (peek 0) '{') (rec go (p from) (if (or (>= p end) (= (load1 p 0) '}')) p (go (+ p 1)))) end)
+        sign (rec go (p from) (if (or (>= p stop) (= (load1 p 0) '=')) p (go (+ p 1)))) name (if (< sign stop) (+ sign 1) from)
+        what (if (or (>= stop end) (and (< sign stop) (not (text-is? from (- sign from) "gc")) (not (text-is? from (- sign from) "General_Category")))) 0 (property-of name (- stop name) (= sign stop))))
+    (do (if (not what) (re-refused fault)) (s POS (+ stop 1)) (property-in n what (= c 'P')) 0)))
 (def (re-range?) (and (= (peek 0) '-') (< (+ (g POS) 1) (g END)) (!= (peek 1) ']')))
 (def (re-member-in n a) (if (>= a 0) (re-between n a a)))
 (def (re-between n a b)

@@ -56,6 +56,7 @@
       ((when (re-refers?)) (re-back (re-number-read)))
       ("k" (or ((when (re-names?)) (or ("<" (re-back (re-named (re:name)))) ((re-refused NO-REFERENCE)))) ((re-one 'k'))))
       ((when (re-class?)) (= n (re-set)) (re-class-in n (any)) ONE-LETTER)
+      ((when (re-property?)) (= n (re-set)) (re-property-in n (any) BAD-PROPERTY) (re-set-over n 0))
       ((re-letter (re:letter 0)))))
 (letters (re:letter within)
   (or ("x" (or ((when (re-hexes? 2)) (hexes 2)) ((re-odd 'x' BAD-ESCAPE))))
@@ -72,4 +73,4 @@
       ((re-refused OPEN-CLASS))))
 ;; A letter, or -1 for a whole class.
 (letters (re:member n)
-  (or ("\\" (or ((when (re-class?)) (re-class-in n (any)) -1) ((re:letter 1)))) ((re-next))))
+  (or ("\\" (or ((when (re-class?)) (re-class-in n (any)) -1) ((when (re-property?)) (re-property-in n (any) BAD-MEMBER) -1) ((re:letter 1)))) ((re-next))))

@@ -1,0 +1,15 @@
+true true true true true
+true true
+true
+true false true
+false false
+1 0
+true
+undefined 4
+undefined undefined
+true
+true
+true true
+2 5 undefined
+TypeError
+undefined

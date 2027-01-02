@@ -44,8 +44,8 @@
 (def (dynamic-boundary) (if (!= (js-here) (int-of (loadv ROOTS R-EVALUATING))) (syntax "invalid parameter list")))
 (rare (js-new-function (f val) (l val)) val
   (let (last (- (list-count l) 1)
-        head (rec go (i 1 s (append-byte (text-buffer) 40))
-               (if (>= i last) (append-byte (append-byte s 10) 41)
+        head (rec go (i 1 s (append-all (text-buffer) (str-text "function anonymous(")))
+               (if (>= i last) (append-all s (str-text "\n) "))
                  (go (+ i 1) (append-all (if (= i 1) s (append-byte s 44)) (js-text (list-at l i) 0)))))
         at (str-len head) body (if (> last 0) (js-text (list-at l last) 0) (empty-str))
         text (append-all (append-byte (append-byte head 123) 10) body)

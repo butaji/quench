@@ -90,6 +90,8 @@
 (closed (js-statics (f val) (c val) (p val)) val
   (if (function-object? p) (do (meta-set (js-home c) (js-home p)) c) (fails "class extends value is not a constructor")))
 (def (js-above (f val) (x val)) val (if (table? x) (meta-of x) (val 0)))
+(closed (js-new-target (f val) (this val)) val
+  (if (and (!= this 0) (= this (loadv ROOTS R-FRESH-THIS))) (do (store8 ROOTS R-FRESH-THIS 0) (js-maker-of f this)) (val 0)))
 (def (js-maker-of (f val) (x val)) val (if (= x 0) x (lua-index x (name-of "constructor"))))
 (def (js-iterator-key) val (name-of "\siterator"))
 ;; PRIVATE FIELDS. KEY is a table that the class has made for itself, under which an object of it keeps a table of what the class alone may see.
