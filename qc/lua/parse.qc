@@ -254,8 +254,12 @@
     (store8 w C-OTHER (if one (let (o (emit O-ELSE 0 0 0)) (do (aim! (load8 w C-IF) o) o)) (load8 w C-IF)))
     (s F-FREE (+ (load8 w C-TO) 1))
     w))
-(closed (choice-made w)
+(closed (choice-made w) (choice-made-with w 0 0 0 0))
+(closed (choice-assignment-made w kind a b) (choice-made-with w 1 kind a b))
+(closed (choice-made-with w write kind a b)
   (let (d (load8 w C-TO) test (load8 w C-TEST) truths (or test (and (load8 w C-RAW) (= (e-kind) X-TRUTH))))
+    ;; A logical assignment writes only on the branch that evaluates its RHS.
+    (if write (let (value (single -1)) (assign-to kind a b value)))
     (if truths (do (if (not (load8 w C-OWN)) (store2 (row-of (load8 w C-COPY)) 0 O-MOVE)) (settle (truth) d)) (single d))
     (aim! (load8 w C-OTHER) (emit O-END 0 0 0))
     (s F-FREE (+ d 1))
