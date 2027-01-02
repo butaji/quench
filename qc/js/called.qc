@@ -56,11 +56,17 @@
   (let (fd (sys OPEN-AS (+ (int (path-of (str-part name 1 (- (str-len name) 1)))) BYTES) 0 0))
     (if (< fd 0) (val 0)
       (let (size (sys 8 fd 0 2) s (str-room n) got (do (sys 8 fd (- size at) 0) (sys 0 fd (+ (int s) BYTES) n))) (do (sys 3 fd) (if (= got n) s (val 0)))))))
+(def (spoken-in (l val) n) val (rec go (i (- (js-size l) 2)) (if (or (<= i 0) (<= (int-of (js-at l i)) n)) (js-at l (+ i 1)) (go (- i 2)))))
+;; The functions from FIRST on were read in the body of function N.
+(def (reads-more-of n first)
+  (if (load8 SPOKEN 8)
+    (let (l (raw-get (loadv ROOTS R-SPOKEN) (int-word 0)) t (if l (spoken-in l n) (val 0)))
+      (store8 SPOKEN 8 0) (if l (do (js-push-any l (int-word first)) (js-push-any l t))))))
 (closed (js-show-function (f val) (self val)) val
   (if (not (function-object? self)) (thrown (js-error-object (loadv ROOTS R-TYPE-ERROR-PROTO) (str-text "Function.prototype.toString requires that 'this' be a Function")))
     (let (all (loadv ROOTS R-SPOKEN) n (number-of self) w (raw-get all (int-word n))
           s (if (= w 0) w
               (let (at (>> (int-of w) 20) size (& (int-of w) (- MOST-SPOKEN 1)) l (raw-get all (int-word 0))
-                    t (rec go (i (- (js-size l) 2)) (if (or (<= i 0) (<= (int-of (js-at l i)) n)) (js-at l (+ i 1)) (go (- i 2)))))
+                    t (spoken-in l n))
                 (if (= (str-byte t 0) '@') (file-part t at size) (str-part t (- (str-len t) at) size)))))
       (if (= s 0) (str-join (str-join (str-text "function ") (js-text (lua-index self (name-of "name")) 0)) (str-text "() { [native code] }")) (utf8-part s 0 (str-len s))))))

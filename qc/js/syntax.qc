@@ -699,8 +699,9 @@
 (def MOST-BODIES (<< 1 16))      ; the heads, of which a text has as many as its length asks for
 (room BODIES (* 4 MOST-BODIES)) (room BODIES-MASK 8) (room SOURCE-AT 8)
 ;; A note: the place behind the token that it is for 4, what it is 4, the next note of the body 4, the line 4.
-(def NOTES-SIZE (<< 1 26))
-(room NOTES NOTES-SIZE) (room NOTES-END 8)
+(def NOTES-SIZE (<< 1 25))
+(room NOTES (* 2 NOTES-SIZE))   ; the upper half is for what is used (js/unread.qc)
+ (room NOTES-END 8)
 (room JS-STRICT 8)
 (def (js-strict-over outer) (store8 JS-STRICT 0 outer))
 ;; Only a bare string at the start of a script or function is a directive.
@@ -721,7 +722,7 @@
 (def (js-read-again) (do (store8 PASSES 0 0) (store8 JS-STRICT 0 (eval-strict?))))
 (def (js-read-from p n)
   (let (size (rec go (size 64) (if (and (< size MOST-BODIES) (< (<< size 6) n)) (go (<< size 1)) size))) (do (store8 BODIES-MASK 0 (- size 1)) (clear-wide BODIES (<< size 2))))
-  (store8 JS-MODULE-READ 0 0) (store8 NOTES-END 0 0) (store8 NODE-CJS-TOP-REQUIRE 0 0) (store8 SOURCE-AT 0 p) (tokens-from p) (store8 AHEAD-AT 0 0) (store8 LEAPS 0 0) (clear-wide EARLY 1024) (clear-wide MISSED (* 4 NAMES-MISSED)) (clear-wide TOP-USED 512) (clear-wide MARKS 4096))
+  (store8 JS-MODULE-READ 0 0) (store8 NOTES-END 0 0) (store8 NODE-CJS-TOP-REQUIRE 0 0) (store8 SOURCE-AT 0 p) (tokens-from p) (store8 AHEAD-AT 0 0) (store8 LEAPS 0 0) (waiting-begins n) (clear-wide EARLY 1024) (clear-wide MISSED (* 4 NAMES-MISSED)) (clear-wide TOP-USED 512) (clear-wide MARKS 4096))
 (def NAMES-VAR 1) (def NAMES-INNER 3) (def NAMES-FUNCTION 4) (def NAMES-LEXICAL 5) (def NAMES-CONST 6)
 (def IN-HEAD 8)   ; beside it: in the head of a loop, where `in` ends the names
 (def (js-top-require-declared? head)
@@ -759,18 +760,19 @@
 ;; function begins there. Two places can share a mark, so who finds one looks again.
 (room BRACKETS (<< 1 18)) (room MARKS 4096)
 (def (bracket-here) (+ BRACKETS (<< (& (load8 AHEAD-AT 0) 65535) 2)))
-(def (opens prev) (do (store4 (bracket-here) 0 (if (and (= (g TOK) '[') (!= prev ')') (!= prev '}') (& (js-does prev) HAS-ITEMS)) 0 (js-here))) (ahead-deep 1)))
+(def (opens prev) (do (if (noting?) (bracket-noted prev)) (store4 (bracket-here) 0 (if (and (= (g TOK) '[') (!= prev ')') (!= prev '}') (& (js-does prev) HAS-ITEMS)) 0 (js-here))) (ahead-deep 1)))
 (def (mark-of at) (+ MARKS (>> (& at 32767) 3)))
 (def (marked? at) (& (>> (load1 (mark-of at) 0) (& at 7)) 1))
 (def (shut sign) (if (comes? sign) (let (at (load4 (bracket-here) 0)) (if at (store1 (mark-of at) 0 (| (load1 (mark-of at) 0) (<< 1 (& at 7))))))))
+(use "js/unread.qc")
 ;; Passes one token. PREV is the one in front of it.
 (closed (js-scan-next prev)
   (case (g TOK)
     '(' (do (opens prev) (bit-pushed 8 (case prev ('if' 'while' 'for' 'switch' 'catch') 1 0)) (next))
-    ')' (do (ahead-deep -1) (store8 AHEAD-AT 16 (bit-popped 8)) (next) (shut '=>'))
-    '[' (do (opens prev) (next)) ']' (do (ahead-deep -1) (next) (shut '='))
+    ')' (do (ahead-deep -1) (store8 AHEAD-AT 16 (bit-popped 8)) (next) (shut '=>') (if (noting?) (bracket-over ')')))
+    '[' (do (opens prev) (next)) ']' (do (ahead-deep -1) (next) (shut '=') (if (and (noting?) (load4 (bracket-here) 0)) (bracket-over ']')))
     '{' (do (opens prev) (bit-pushed 24 0) (next))
-    '}' (do (ahead-deep -1) (if (bit-popped 24) (template-passed) (do (next) (shut '='))))
+    '}' (do (ahead-deep -1) (if (bit-popped 24) (template-passed) (do (next) (shut '=') (if (noting?) (bracket-over '}')))))
     '`' (template-passed)
     '?.' (do (fraction-behind?) (next))
     (do (if (pattern? prev) (do (s POS (+ (g START) 1)) (js:pattern) (js:flags))) (next))))
@@ -784,15 +786,17 @@
 ;; From `function` or what follows it to behind its body.
 (closed (js-past-function)
   (let (deep (load8 AHEAD-AT 0))
-    (rec go (prev '(') (let (k (g TOK)) (if (not (or (and (= k '{') (= (load8 AHEAD-AT 0) deep)) (= k '<eof>'))) (do (if (= k '<name>') (do (top-mark (token)) (name-said (token)))) (js-scan-next prev) (go k))))))
+    (rec go (prev '(') (let (k (g TOK)) (if (not (or (and (= k '{') (= (load8 AHEAD-AT 0) deep)) (= k '<eof>'))) (do (if (= k '<name>') (let (x (token)) (do (top-mark x) (name-said x) (next) (if (noting?) (use-noted x prev)))) (js-scan-next prev)) (go k))))))
   (js-past-body 0))
 ;; A body is passed once. HEAD is that of an arrow function's owner.
 (closed (js-past-body owner)
-  (let (base (load8 SOURCE-AT 0) at (js-here) known (js-body-of at) head (if known known (js-noted 0 0)) e (+ NOTES head 16))
+  (let (base (load8 SOURCE-AT 0) at (js-here) known (js-body-of at) head (if known known (js-noted 0 0)) e (+ NOTES head 16) from (load8 HEAD-FROM 0) list (load8 LIST-AT 0) class (load8 CLASS-HEAD 0))
     (if known (do (s POS (+ base (load4 e 0))) (s LINE (load4 e 4)) (next))
       (do (notes-room 16)
+        (if (noting?) (do (parameters-owned from) (store8 LIST-AT 0 -1) (store8 CLASS-HEAD 0 -1)))
         (js-scan-next '{')
         (names-noted head 0)
+        (store4 e 12 (if (noting?) (do (store8 LIST-AT 0 list) (store8 CLASS-HEAD 0 class) (body-uses from)) 0))
         (store4 e 0 (- (g POS) base)) (store4 e 4 (g LINE)) (store4 e 8 (load4 (js-bodies at) 0)) (store4 (js-bodies at) 0 head)
         (js-scan-next '}')))
     (if owner (head-says owner (load4 (+ NOTES head) 4)))))
@@ -809,10 +813,10 @@
 (def (text-noted p n) (if (and (not (load8 OWN-TEXT 0)) (u< (- n 2) 16) (starts (load1 p 0) NAME) (rec go (i 1) (or (= i n) (and (let (c (load1 p i)) (or (starts c NAME) (digit? c))) (go (+ i 1)))))) (let (x (identifier p n 1 (g END))) (do (name-said x) (name-asked x)))))
 ;; Notes the names that belong to the whole body (or text, TOP) that is read up to its end. NAMES: how deep the `var` stands that goes on, LAST: the last note.
 (closed (names-noted head top)
-  (let (deep (load8 AHEAD-AT 0) outer (load8 PASSES 0))
-    (store8 PASSES 0 1)
+  (let (deep (load8 AHEAD-AT 0) outer (load8 PASSES 0) noted (load8 NOTING 0))
+    (store8 PASSES 0 1) (store8 NOTING 0 (load8 LATER-ON 0))
     (rec go (prev ';' names -1 list 0 last head)
-      (let (k (g TOK))
+      (let (k (do (if (noting?) (list-over? (g TOK) prev)) (g TOK)))
         (if (or (not (& (js-does k) LOOKED-AT)) (and (< names 0) (& (js-does k) PARTS-NAMES))) (do (next) (go k names list last))
           (let (depth (- (load8 AHEAD-AT 0) deep) word (or (= prev '.') (= prev '?.')))
             (case k
@@ -825,26 +829,28 @@
                   (store8 NAME-BEFORE 0 bit)   ; `{max} = Math` asks, too
                   (if (not word) (do (if (not top) (top-mark x)) (if special (name-passed x head))) (and special (name-is? x "target")) (head-says head READS-TARGET))
                   (next)
+                  (if (noting?) (use-noted x prev))
                   (if (if pair (not (load8 OWN-TEXT 0)) 0) (accessor-noted))   ; for those of the library library-answers has them
                   ;; `async` changes nothing of what stands in front of it, a value follows `await`, and `static {` begins a body.
-                  (if (and special (comes? '{') (name-is? x "static")) (js-past-body 0))
+                  (if (and special (comes? '{') (name-is? x "static")) (do (store8 HEAD-FROM 0 (load8 USED-TOP 0)) (js-past-body 0)))
                   (go (if (and front (not word) (not (comes? '{'))) front k) names list last))
               ;; A text may name what the library has: `Math[k]` finds it only if it was read.
               '<string>' (do (text-noted (+ (g START) 1) (- (g POS) (g START) 2)) (next) (go k names list last))
               '<eof>' 0
               ;; Three names of the library are words of the language.
-              ('for' 'with' 'import') (do (if (or word (= k 'import')) (name-said (name-of (case k 'for' "for" 'with' "with" "import")))) (next) (go k names list last))
-              'super' (do (head-says head (+ READS-THIS READS-ARGUMENTS)) (next) (go k names list last))
+              ('for' 'with' 'import') (do (if (or word (= k 'import')) (name-said (name-of (case k 'for' "for" 'with' "with" "import")))) (if (and (= k 'with') (not word)) (none-waits)) (next) (go k names list last))
+              'super' (do (if (noting?) (is-used (name-of "super") 0)) (head-says head (+ READS-THIS READS-ARGUMENTS)) (next) (go k names list last))
               (if (and (= k '}') (= depth 0) (not top)) 0
                 (and (= k 'function') (not word) (not (names-field? k)))
                   (let (said (and (& (js-does prev) ENDED) (!= (letter-ahead) '(')) last (if said (js-noted (if (!= depth 0) NAMES-INNER NAMES-FUNCTION) last) last))
-                    (do (js-past-function) (go '}' (if said -1 names) list last)))
+                    (do (store8 STANDS 0 said) (js-past-function) (go '}' (if said -1 names) list last)))
                 (and (= k '{') (body-begins? prev)) (do (js-past-body (if (= prev '=>') head 0)) (go '}' names list last))
                 (let (what (if word 0 (= k 'var') (if (names-field? k) 0 NAMES-VAR) (and top (= depth 0) (case k ('let' 'const') 1 'class' (& (js-does prev) ENDED) 0)) (if (names-field? k) 0 (= k 'const') NAMES-CONST NAMES-LEXICAL) (and (= k ',') (= names depth)) list 0)
                       last (if what (js-noted (& what (- IN-HEAD 1)) last) last))
-                  (do (js-scan-next prev)
+                  (do (if (and (noting?) (= k 'class') (not word) (not (names-field? k))) (store8 CLASS-HEAD 0 (deep-now)))
+                      (js-scan-next prev)
                       (go k (if (and what (!= k 'class')) depth (or (< (- (load8 AHEAD-AT 0) deep) names) (and (= depth names) (or (= k ';') (and (= k 'in') (& list IN-HEAD))))) -1 names) (if what (if (= prev '(') (| what IN-HEAD) what) list) last)))))))))
-    (store8 PASSES 0 outer)))
+    (store8 PASSES 0 outer) (store8 NOTING 0 (if (load8 LATER-ON 0) noted 0))))
 ;; `a?.5:b` chooses: the point belongs to the number.
 (def (fraction-behind?) (if (digit? (peek 0)) (do (s POS (- (g POS) 1)) (s TOK '?') 1) 0))
 ;; A name or a pattern, as the places of the notes have it.

@@ -40,9 +40,9 @@
           (do
             (if small (store8 (+ buf got) 0 0) (> n WHOLE-SOURCE) (small-pieces 0))
             (store8 ROOTS R-CHUNK (if (= name 0) (str-text "=stdin") (str-join (str-text "@") name))) (store8 source 0 p) (store8 source 8 got) (store8 source 16 mode)
-            (let (r (read-chunk parse-file (val source)))
+            (let (r (do (if JS (store8 TEXT-KEPT 0 0)) (read-chunk parse-file (val source))))
               ;; The code that read it goes back too. To ask for that costs 9 us, more than a small file takes to read, and up to 180 KB are held without it.
-              (if (not small) (do (sys 11 p (+ n 8)) (code-away)))
+              (if (not small) (do (if (not (and JS (load8 TEXT-KEPT 0))) (sys 11 p (+ n 8))) (code-away)))
               (its-pages-away)
               (if (int? r) (int48 r) (throw r)))))))))
 (def (chunk-of (s val)) val (list-1 (main-closure (parse-any (+ (int s) BYTES) (str-len s)))))
@@ -60,8 +60,8 @@
   ;; Release larger copies even when a syntax error unwinds the parser.
   (let (s (bytes-written s 1) n (if (lasts? s) 0 (size-of s)) big (> n LOCAL-TEXT)
         text (if n (let (p (if big (map-room n) (fresh LOCAL-TEXT))) (copy8 p (int s) (>> n 3)) (val p)) s)
-        r (do (store8 ROOTS R-CHUNK name) (read-chunk chunk-of text)))
-    (if big (sys 11 (int text) n)) r))
+        r (do (store8 ROOTS R-CHUNK name) (if JS (store8 TEXT-KEPT 0 0)) (read-chunk chunk-of text)))
+    (if (and big (not (and JS (load8 TEXT-KEPT 0)))) (sys 11 (int text) n)) r))
 (apart (lib-load (f val) (l val)) val
   (let (a (lua-pick l 0) name (lua-pick l 1) mode (lua-pick l 2) s (if (lua-function? a) (catch pieces a) (or (str? a) (number? a)) (text-of a) (bad-argument 1 "load" a "function"))
         bad (if (str? s) (bad-mode (byte-or-0 s 0) (if (= mode 0) mode (need-text 3 "load" mode))) (list-at s 1)))

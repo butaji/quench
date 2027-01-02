@@ -490,7 +490,8 @@
 
 ;; FUNCTIONS. self: the local that the function is the value of, or -2 - i if local i holds what its own `self` is, or -1. Gives the reg of the new function.
 ;; The note of the first function in the body, or 0 (js-names).
-(given FUNCTIONS 8)
+;; Of a body that waits (js/unread.qc): what `function-read` passes now, what is read instead of a text, and whether the text has to stay.
+(given FUNCTIONS 8) (given WAITING-NOW 8) (given READS-NOW 8) (given TEXT-KEPT 8)
 ;; TEXT is the rule that reads it. A global one of JavaScript that catches nothing goes where its name says, and gives 0.
 (closed (function-read text method self (global val))
   (let (outer (fresh PARSER-SIZE) mine (frame (min (g LOCAL-TOP) MAX-UPVALUES)) line (g LINE) first (made) mark (load8 ROWS-AT 0) token (token) at (g START))
@@ -499,20 +500,24 @@
     ;; function's source line. Zero still denotes script code.
     (function-start self mine (if (and JS (= method 2)) (g F-LINE) line) (if JS (if (= method 2) (& (g F-PEAK) (+ -16 DERIVED)) (& method -16)) 0))
     (if (telling?) (told-function line))
-    (let (n (call text method line))
+    (let (waits (if JS (waits-to-be-read text method self) 0) n (if (and JS waits) (set-aside text method line waits) (call text method line)) waits (if JS (load8 WAITING-NOW 0) 0))
+      (if JS (store8 WAITING-NOW 0 0))
       ;; Restore the enclosing slots before forwarding captures or reading the body again.
       (rec go (k (g F-UPS))
         (if k (let (p (capture-at mine (- k 1))) (slot-of-local! (local (load4 p 0)) (load4 p 4)) (go (- k 1)))))
       (if (and (> (g LEARNED) (g F-LOCALS)) (not (load8 outer LEARNED)))
         (do (rewind-functions first mark) (pop-locals (g F-LOCALS)) (copy P outer PARSER-SIZE) (store8 ROOTS R-TOKEN token) (function-read text method self global))
-        (let (f (do (if (and JS (!= method 2) (not (returned?))) (emit O-RET 0 (if (& (g F-PEAK) DERIVED) (own-this) (constant (reg) (val 0))) 0)) (function-end (if JS (& n 0xffffffff) n))) ups (g F-UPS)
+        (let (f (function-closes n method) ups (g F-UPS)
               flags (if JS (| (js-flags n) (name-bits at method) (if (& (g F-PEAK) TOLD-NEW) JS-CLASS 0) (case (& method 15) (1 4) JS-NONCONSTRUCTOR 8 JS-CLASS 0) (let (how (& (later? method) 3)) (if how (| JS-NONCONSTRUCTOR (<< how JS-KIND)) 0))) 0))
-          (if JS (function-spoken f at method))
+          (if JS (do (if (and waits (not (g LEARNED))) (is-waiting (fn f) waits)) (function-spoken f at method)))
           (copy (+ P F-ROWS) (+ outer F-ROWS) (- F-END F-ROWS))
           ;; Script functions that capture only globals already have all their inputs.
           (if (and JS global (not (eval-env)) (or (not ups) (and (= ups 1) (= (load4 mine 0) 0))))
             (do (if (not (g LEARNED)) (let (c (main-closure f)) (store8 c 8 (| f flags)) (raw-set (loadv ROOTS R-GLOBALS) global c))) 0)
             (closure f ups mine flags)))))))
+(def (function-closes n method)
+  (if (and JS (!= method 2) (not (returned?))) (emit O-RET 0 (if (& (g F-PEAK) DERIVED) (own-this) (constant (reg) (val 0))) 0))
+  (function-end (if JS (& n 0xffffffff) n)))
 (def (function-start self mine line kind)
   (s F-ROWS (g ROW-TOP)) (s F-POOL (g POOL-TOP)) (s F-LOCALS (g LOCAL-TOP)) (s F-FREE 1) (s F-MOST 2) (s F-UPS 0) (s F-LOOP -1) (s F-CONT -1) (s F-FIRST HIGHEST)
   (s F-SELF self) (s F-LINE line) (s F-MANY 0) (s F-UPVALUES mine) (s F-FRESH 1) (s F-PEAK (if JS kind 1)) (s F-STATEMENT 0) (s F-FRAME (g FRAME-TOP)) (s F-ROUNDS 0))
@@ -1035,7 +1040,7 @@
             ;; Final rows and constants bound each scratch prefix. Keep the first page of what is shared; in front of the rows lie names of locals, which are done with too.
             (let (used (min (- (load8 ROWS-AT 0) mark) (- SIDE-SPACE PAGE)))
               (if (> used PAGE) (let (n (pages used)) (do (sys 9 (pages (own 0)) n 3 MAP-FIXED-ANON -1 0) (sys 9 (& PARSE-ROWS (- 0 PAGE)) (+ n PAGE) 3 MAP-FIXED-ANON -1 0))))
-              (if JS (do (tokens-away) (text-spoken first p n))) f)))))))
+              (if JS (do (tokens-away) (if (not (load8 READS-NOW 0)) (text-spoken first p n)))) f)))))))
 (apart (parse-once p n)
   (if HEARS (store8 HEARD-TOP 0 0))
   (clear-wide HEADS (* 8 NAME-BUCKETS))
@@ -1044,7 +1049,7 @@
   (s ROW-TOP 0) (s POOL-TOP (own 0)) (s LOCAL-TOP 0) (store8 NAMED 0 1) (store8 NAMED 8 NAMED) (s ARG-TOP 0) (s FRAME-TOP 0) (s BLOCK-COUNT 0) (s lua-LABEL-COUNT 0) (s WAITING-TOP 0)
   (new-local (name-of "_ENV") 0)
   (store8 MAIN-CATCHES 0 0) (store8 ENV-LOCAL 0 0)
-  (if (and (not JS) n (= (load1 p 0) BINARY)) (chunk-read p n) (text-read)))
+  (if (and (not JS) n (= (load1 p 0) BINARY)) (chunk-read p n) (and JS (load8 READS-NOW 0)) (waiting-read) (text-read)))
 ;; A text that assigns _ENV begins with `local _ENV = _ENV`. Gives that local.
 (def (own-env) (let (r (emit-op O-LOADV 0 (up-word 0) -1) i (new-local (loadv (local 0) 0) 0)) (do (s F-FRESH (g F-FREE)) (locals-born i r 1) i)))
 (def (text-read)

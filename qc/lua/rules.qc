@@ -387,6 +387,8 @@
           (if (and j (indexed-function? n) (call j n f a b c d e g))
             (val (call (alias-of n) f a b c d e g))
             (walked-with f a b c d e g body)))))))
+(apart (first-enter (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val   ; of one whose body waits (js/unread.qc)
+  (do (if JS (read-now (number-of f))) (notes-of f) (val (call (number-of f) f a b c d e g))))
 ;; Code that is replaced sends its callers on to this: they gave only the K values that it takes.
 (def (few-given k (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val
   (val (call (number-of f) f (if (> k 1) a (val 0)) (if (> k 2) b (val 0)) (if (> k 3) c (val 0)) (if (> k 4) d (val 0)) (if (> k 5) e (val 0)) (if (> k 6) g (val 0)))))
