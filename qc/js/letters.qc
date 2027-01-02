@@ -97,13 +97,20 @@
           (if pairs (store4 places (<< k 2) i))
           (go (+ i 1 (two-units? c)) (+ k 1)))))))))
 (def (kind-places (seen val) n) (+ (int seen) BYTES (align8 n)))
-;; The patterns that have read the last wide text, and what they saw: without letters of its own a pattern sees what others do.
+;; The patterns that have read recent wide texts, and what they saw: without letters of its own a pattern sees what others do.
+(def SEEN-SLOTS 16)
 (closed (seen-by (prog val) (s val)) val
   (let (whole (& (js-prog-flags prog) RE-UNICODE) who (if (re-cuts prog) prog (lua-bool whole))
-        all (if (= (loadv ROOTS R-SEEN-TEXT) s) (loadv ROOTS R-SEEN) (let (new (js-empty)) (do (store8 ROOTS R-SEEN-TEXT s) (store8 ROOTS R-SEEN new) new))) many (js-size all))
+        ring (let (r (loadv ROOTS R-SEEN)) (if (!= r 0) r (let (new (js-empty)) (do (store8 ROOTS R-SEEN new) (store8 ROOTS R-SEEN-TEXT (int-word 0)) new))))
+        list (list-of ring) n (load4 list 8))
     (rec go (i 0)
-      (if (>= i many) (let (seen (as-kinds s prog whole)) (do (js-push-any all who) (js-push-any all seen) seen))
-        (= (js-at all i) who) (js-at all (+ i 1)) (go (+ i 2))))))
+      (if (< i n)
+        (if (and (= (at list (+ i 1)) s) (= (at list (+ i 2)) who)) (at list (+ i 3)) (go (+ i 3)))
+        (let (seen (as-kinds s prog whole) ring (loadv ROOTS R-SEEN)
+              at (int-of (loadv ROOTS R-SEEN-TEXT)) next (if (>= (+ at 3) (* 3 SEEN-SLOTS)) 0 (+ at 3)))
+          (do (store8 ROOTS R-SEEN-TEXT (int-word next))
+              (raw-set ring (int-word at) s) (raw-set ring (int-word (+ at 1)) who) (raw-set ring (int-word (+ at 2)) seen)
+              seen))))))
 ;; \p{NAME}: each name with the categories it stands for, or, above them, the bit that says it. Any and ASCII are told by their numbers.
 (def (property-names) "Lu:1 Uppercase_Letter:1 Ll:2 Lowercase_Letter:2 Lt:4 Titlecase_Letter:4 LC:7 Cased_Letter:7 Lm:8 Modifier_Letter:8 Lo:16 Other_Letter:16 L:31 Letter:31 Mn:32 Nonspacing_Mark:32 Mc:64 Spacing_Mark:64 Me:128 Enclosing_Mark:128 M:224 Mark:224 Combining_Mark:224 Nd:256 Decimal_Number:256 digit:256 Nl:512 Letter_Number:512 No:1024 Other_Number:1024 N:1792 Number:1792 Pc:2048 Connector_Punctuation:2048 Pd:4096 Dash_Punctuation:4096 Ps:8192 Open_Punctuation:8192 Pe:16384 Close_Punctuation:16384 Pi:32768 Initial_Punctuation:32768 Pf:65536 Final_Punctuation:65536 Po:131072 Other_Punctuation:131072 P:260096 Punctuation:260096 punct:260096 Sm:262144 Math_Symbol:262144 Sc:524288 Currency_Symbol:524288 Sk:1048576 Modifier_Symbol:1048576 So:2097152 Other_Symbol:2097152 S:3932160 Symbol:3932160 Zs:4194304 Space_Separator:4194304 Zl:8388608 Line_Separator:8388608 Zp:16777216 Paragraph_Separator:16777216 Z:29360128 Separator:29360128 Cc:33554432 Control:33554432 cntrl:33554432 Cf:67108864 Format:67108864 Cs:134217728 Surrogate:134217728 Co:268435456 Private_Use:268435456 Cn:536870912 Unassigned:536870912 C:1040187392 Other:1040187392 =Assigned:536870911 =Any:1073741823 =ID_Start:1099511627776 =IDS:1099511627776 =ID_Continue:2199023255552 =IDC:2199023255552 =Alphabetic:4398046511104 =Alpha:4398046511104 =Uppercase:8796093022208 =Upper:8796093022208 =Lowercase:17592186044416 =Lower:17592186044416 =Case_Ignorable:35184372088832 =CI:35184372088832 ")
 ;; What the N letters at P stand for, or 0. ALONE: no category was asked for in front of it.
