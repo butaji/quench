@@ -16,7 +16,7 @@
 (closed (app-begun sp)
   (resumed 0) (store8 MORE-ROOTS 0 roots-listed) (stack-guarded (code-of frames-over) STACK-SIZE))
 (apart (wasm-finished app)
-  (full-budgets!) (store8 NAN-BITS 0 1) (store8 BEFORE-PRINT 0 guards-away) (at-rest) (proves-nothing)
+  (full-budgets!) (store8 PLAIN-WORDS 0 1) (store8 BEFORE-PRINT 0 guards-away) (at-rest) (proves-nothing)
   (let (gap (load8 LIBRARY 0) start (do (open-all-rows) (forms-open) (state)))
     (outside-too STAYS-AT (load8 STAYS-NEXT 0) 4) (outside-too CELLS-AT (load8 CELLS-NEXT 0) 6) (outside-too (& (load8 CELLS-TOP 0) (- 0 PAGE)) (+ CELLS-AT CELLS-BYTES) 6)
     (rec go (i 0) (if (< i (vec-size MEMORIES)) (let (m (vec-get MEMORIES i)) (do (if (not (load8 DEFERS 0)) (outside-too (- m PAGE) (+ m (memory-bytes m)) 6)) (go (+ i 1))))))
