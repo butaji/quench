@@ -162,7 +162,8 @@
 (def (spread-given from t) (arg! (listed-from t)))
 (def (joined-over t) (do (s F-FREE (max (g F-FREE) (+ t 1))) (seen X-VALUE t 0)))
 (def (js-call-over mark from listed) (if listed (let (at (call-of from 1 1 mark)) (do (s ARG-TOP from) (seen X-CALL at (row-d (row-of at))))) (call-over mark from 0)))
-(def (hole-placed w n) (do (store8 w 40 0) (store8 w 64 1) (+ n 1)))
+;; Nothing is put there, by a row like any other: so the facts know that a place among the items may be empty.
+(def (hole-placed w n) (do (item-next w) (seen X-VALUE (constant (reg) (val 0)) 0) (let (n (item-placed w n)) (do (store8 w 40 0) (store8 w 64 1) n))))
 
 ;; `?.`. A record: the row that waits for its place, and the register that gets the value.
 (def (unless-begins t) (let (w (record 16) d (reg)) (do (store8 w 8 d) (store8 w 0 (emit O-IF 0 (emit-op lua-flip (null-seen? t) 0 -1) 0)) (s F-FREE (+ d 1)) w)))

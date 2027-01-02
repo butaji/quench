@@ -38,7 +38,7 @@
 (def (fraction? (a val) (b val)) (and JS (= (facts-say F-FRACTION a b) 1)))
 (def (in-fractions k (a val) (b val)) val (num-val (num-op k (as-fraction a) (as-fraction b))))
 ;; `small?` is no question for a form: code made while the program runs keeps the way for whole numbers too, as both are the same value.
-;; `undefined` is no number: `num-val` canonicalizes `0xffff000000000000` (which `num-of 0` gives) to `F-NAN`, so `F-FLOAT-OR-NIL` can skip the check here.
+;; `undefined` (0) is taken for a fraction where nothing else can come but those two: what is counted with it is a NaN, which num-val tells from the word 0 (F-NIL-COUNTED).
 (def (as-fraction (v val)) num (if (or (and JS (= (facts-say F-FLOAT-OR-NIL v v) 1)) (float? v)) (num-of v) (small? v) (float (int48 v)) (as-float v)))
 (def (text? (v val)) (if (= (facts-say F-FLOAT-OR-NIL v v) 1) 0 (float? v) 0 (small? v) 0 (str? v)))
 (def (lua-add (a val) (b val)) val
