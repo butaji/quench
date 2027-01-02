@@ -30,7 +30,7 @@
     (store4 l 12 (| TYPED KEYS-AHEAD)) (store8 l V-BYTES bytes) (store8 l V-BUFFER (if (and k (!= b 0)) b (val 0))) (store8 l V-FROM (js-integer at))
     (store8 l V-COUNT (if (u< (- k 1) K-LAST-ELEMENTS) n 0)) (store8 l V-SPAN (if k (<< n (kind-shift k)) (load8 bytes 8))) (store8 l V-KIND k)
     (let (had (list-of t)) (if (lies-in-table? (load8 had 0)) (do (store4 t 2 (- (int had) (int t))) (store2 had 0 (header K-ARRAY 2 0)))))
-    (list-set t l) t))
+    (list-set t l) (if (and k (!= b 0)) (let (seen (loadv (list-of b) V-BUFFER)) (if (!= seen 0) (raw-set seen t (val TRUE))))) t))
 (def (view-of (x val)) val (if (and (table? x) (typed? (list-of x))) (list-of x) (val 0)))
 ;; What is known of X if it is such an object: its kind 0, where it begins 1, how many bytes 2, its ArrayBuffer 4, which this may also set.
 (closed (js-view-of (f val) (self val) (x val) (what val) (new val)) val
@@ -53,3 +53,13 @@
 (closed (js-put-in (f val) (self val) (x val) (at val) (kind val) (little val) (v val)) val
   (let (k (int-of kind) bits (fresh 8) size (<< 1 (kind-shift k)))
     (do (store8 bits 0 (view-bits k v)) (bytes-moved (view-place (view-of x) (int-of at) 0) (if (lua-truth little) bits (bytes-turned bits size)) size) (val 0))))
+;; What file PATH holds: as a text, or as what ArrayBuffer TO sees. Undefined if it can't be read.
+(closed (js-file-read (f val) (self val) (path val) (to val)) val
+  (let (fd (do (only-at-run) (sys OPEN-AS (+ (int (path-of path)) BYTES) 0 0)) size (if (< fd 0) fd (sys 8 fd 0 2)))
+    (if (< size 0) (do (if (>= fd 0) (sys 3 fd)) (val 0))
+      (let (s (do (sys 8 fd 0 0) (if (= to 0) (str-room size) (bytes-new size)))
+            read (rec go (at 0) (let (n (if (< at size) (sys 0 fd (+ (int s) BYTES at) (- size at)) 0)) (if (> n 0) (go (+ at n)) (+ at n)))))
+        (do (sys 3 fd)
+            (if (!= read size) (val 0)
+              (= to 0) s
+              (let (l (list-of to)) (do (store8 l V-BYTES s) (store8 l V-SPAN size) to))))))))

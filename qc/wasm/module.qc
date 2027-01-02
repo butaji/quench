@@ -2,9 +2,10 @@
 ;; and no second form; who wants a module twice reads it twice.
 (use "wasm/steps.qc")
 ;; A GLOBAL: its value 0, the upper half 8, type 16, does it change 20.
-(def (global-new t changes) (let (moves (moves? t) g (if (or changes moves) (cells 24) (stays 24))) (do (if moves (root-list-new (global-range g))) (store4 g 16 t) (store4 g 20 changes) g)))
-(def (global-range g) (let (r (stays 16)) (do (store8 r 0 g) (store8 r 8 1) r)))
-(room ASK-IMPORT 8)          ; the function that finds what is imported, as an export: module, name
+(def (global-new t changes) (let (moves (moves? t) g (if (or changes moves) (cells 24) (stays 24))) (do (if moves (root-list-new (root-range-of g 1))) (store4 g 16 t) (store4 g 20 changes) g)))
+;; Who finds what is imported, as an export: module, name. A function from outside has no item. If nobody is asked, the functions are from outside and stand-ins take the
+;; places of all others: that is enough to check a module, and to run one that imports functions only.
+(room ASK-IMPORT 8)
 (room NOT-LINKED 8)          ; what was wrong with the first import that can't be had, or 0
 (room CONSTANT-FN 8) (room CONSTANT-TYPE 48) (room LATER-FN 8)
 (def IMPORT-FN 0) (def IMPORT-TABLE 1) (def IMPORT-MEMORY 2) (def IMPORT-GLOBAL 3) (def IMPORT-TAG 4)
@@ -51,15 +52,15 @@
 (def (ref-type-read) (let (t (value-type)) (if (ref? t) t (bad "malformed reference type"))))
 (def (changes-read) (let (m (u8)) (if (> m 1) (bad "malformed mutability") m)))
 (def (tag-read) (if (u8) (bad "malformed tag attribute") (let (id (type-number (u32))) (if (type-gives (function-type id)) (bad "non-empty tag result type") id))))
-(rare (unlinked why) (if (not (load8 NOT-LINKED 0)) (store8 NOT-LINKED 0 why)))
+(rare (unlinked why) (if (not (or (load8 NOT-LINKED 0) (not (load8 ASK-IMPORT 0)))) (store8 NOT-LINKED 0 why)))
 (def MISFIT "incompatible import type")
 ;; What was found for an import, if it fits. In place of one that doesn't there is one of the right type, so that the rest of the module can be checked.
 (def (import-fits got fits) (do (if (not got) (unlinked "unknown import") (not fits) (unlinked MISFIT)) (and got fits)))
 (closed (import-read x)
-  (let (module (name-read) name (name-read) kind (u8) found (pointer (call (load8 ASK-IMPORT 0) module name)) got (if (and found (= (load8 found 8) kind)) (load8 found 16) 0))
-    (if (and found (not got)) (unlinked MISFIT))
+  (let (module (name-read) name (name-read) kind (u8) asks (load8 ASK-IMPORT 0) found (pointer (if asks (call asks module name) 0)) outside (or (not asks) (and found (= (load8 found 8) IMPORT-FN) (not (load8 found 16)))) got (if (and found (= (load8 found 8) kind)) (load8 found 16) 0))
+    (if (and found (not got) (not outside)) (unlinked MISFIT))
     (case kind
-      IMPORT-FN (let (id (type-number (u32))) (do (function-type id) (vec-add (of-module M-FUNCS) (if (import-fits got (and got (id-below? (fn-type got) id))) got (function-of id)))))
+      IMPORT-FN (let (id (type-number (u32))) (do (function-type id) (store8 HOST-NEW 0 0) (vec-add (of-module M-FUNCS) (if outside (host-made id) (import-fits got (and got (id-below? (fn-type got) id))) got (function-of id)))))
       IMPORT-TABLE
         (let (t (ref-type-read) wide (limits-read 0) p got)
           (vec-add (of-module M-TABLES) (if (import-fits got (and got (= (table-type p) t) (= (table-wide? p) wide) (limits-fit? p 1 (load8 (pointer p) 16)))) got (table-new 0 0 t wide))))
@@ -70,7 +71,8 @@
         (let (t (value-type) c (changes-read) g (pointer got))
           (vec-add (of-module M-GLOBALS) (if (import-fits got (and got (= (load4 g 20) c) (if c (= (load4 g 16) t) (below? (load4 g 16) t)))) got (int (global-new t c)))))
       IMPORT-TAG (let (id (tag-read)) (vec-add (of-module M-TAGS) (if (import-fits got (and got (= (load8 (pointer got) 0) id))) got (tag-new id))))
-      (bad "malformed import kind"))))
+      (bad "malformed import kind"))
+    (let (e (notes 40)) (do (store8 e 0 name) (store8 e 8 kind) (store8 e 16 (if (= kind IMPORT-FN) (load8 HOST-NEW 0) (= kind IMPORT-GLOBAL) (vec-last (of-module M-GLOBALS)) 0)) (store8 e 24 module) (vec-add (of-module M-IMPORTS) (int e))))))
 (def (tag-new id) (let (t (stays 8)) (do (store8 t 0 id) (int t))))
 (def (function-of id) (let (n (function)) (do (store4 (type-place n) 0 (+ id 1 (if (load8 CALLS-HOT 0) NO-DOOR 0))) (store4 (fn n) 40 (<< (let (t (type-at id)) (if (and (type-gives t) (ref? (type-value t (type-takes t)))) VAL INT)) 8)) n)))
 (closed (table-read x)
@@ -81,7 +83,7 @@
 (def (memory-made least most wide) (let (m (memory-new least most wide)) (do (if (load8 DEFERS 0) (act ACT-THERE m least most wide 0)) (vec-add (of-module M-MEMORIES) m))))
 (closed (global-read x)
   (let (t (value-type) c (changes-read) g (global-new t c)) (constant-to t g 1) (store8 g 8 (word-passed 0)) (vec-add (of-module M-GLOBALS) (int g))))
-;; AN EXPORT: its name 0, kind 8, item 16.
+;; AN EXPORT: its name 0, kind 8, item 16. An import: the same, and the name of its module 24; of a function from outside the item is its record (wasm/host.qc).
 (def (export-named m name)
   (let (l (+ m M-EXPORTS)) (rec go (i 0) (if (= i (vec-size l)) 0 (let (e (vec-get l i)) (if (same-text? (load8 (pointer e) 0) name) e (go (+ i 1))))))))
 (closed (export-read x)

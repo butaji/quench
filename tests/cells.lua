@@ -24,6 +24,15 @@ for i = 1, 20000 do s = s + look(i) end
 hot = true
 for i = 1, 20000 do s = s + look(i) end
 print(s)
+-- It only grows, in a way that was never gone before.
+do
+  local kept, hot = {p = 1, z = 3}, false
+  local function grow(i) if hot then kept.v = i end end
+  local function look(i) grow(i) return kept.p + kept.z end
+  for i = 1, 20000 do look(i) end
+  hot = true
+  print(look(1))
+end
 -- The function itself writes it, and goes on behind its own call.
 local k, out = 3, 0
 local function g(d)

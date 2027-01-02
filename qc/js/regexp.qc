@@ -558,7 +558,15 @@
 (closed (re-search (prog val) (str val) from)
   (let (head (+ (int prog) BYTES) sl (str-len str) s (+ (int str) BYTES) whole (load4 prog RE-CODE))
     (store8 RE-S 0 s) (store8 RE-SL 0 sl) (store8 RE-NG 0 (load4 head 0)) (store8 RE-FLAGS 0 (load4 head 8))
-    (if (> from sl) -1 whole (call whole from) (re-seek head from s sl))))
+    (let (end (if (> from sl) -1 whole (call whole from) (re-seek head from s sl)))
+      (do (if (>= end 0) (do (store8 ROOTS R-LAST-AT (int-word (re-cs 0))) (store8 ROOTS R-LAST-TEXT str) (store8 ROOTS R-LAST-PROG prog))) end))))
+;; RegExp.lastMatch and the like: the last match is found once more. N is a group, or -1 what stands before it, -2 behind it, -3 the text, -4 its last group.
+(closed (js-last (f val) (self val) (n val)) val
+  (let (str (do (only-at-run) (loadv ROOTS R-LAST-TEXT)) n (int-of n))
+    (if (= str 0) (empty-str) (= n -3) str
+      (let (end (re-search (loadv ROOTS R-LAST-PROG) str (int-of (loadv ROOTS R-LAST-AT))) groups (load8 RE-NG 0) sl (str-len str) n (if (= n -4) (if groups groups 99) n))
+        (if (= n -1) (re-sub str 0 (re-cs 0) sl) (= n -2) (re-sub str end (- sl end) sl) (> n groups) (empty-str)
+          (let (cs (re-cs n) ce (re-ce n)) (if (and (>= cs 0) (>= ce cs)) (re-sub str cs (- ce cs) sl) (empty-str))))))))
 
 (def (re-flags-of (fs val))
   (let (n (if (str? fs) (str-len fs) 0))

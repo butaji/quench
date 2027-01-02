@@ -547,7 +547,7 @@
           (and (int? k) (bool-list? t known)) (bool-list-set t k v)
           (and (int? k) (base-0-list? t known)) (at-set (list-of t) (+ (int-of k) 1) v)
           p (put-slot t p v)
-          (or (!= v 0) (!= (load8 (layout-of t) 72) -1)) (raw-set t k v))
+          (or (!= v 0) (and JS (not (int? k))) (!= (load8 (layout-of t) 72) -1)) (raw-set t k v))
       v)))
 (def (lua-cell (w val)) val (let (v (at-hand w) c (allocate K-VALS 1 16 16)) (do (store8 c 8 v) c)))
 ;; The upper half of a closure's function word carries its call kind.

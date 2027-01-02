@@ -1,0 +1,19 @@
+[object Number],[object String],[object Boolean],[object Undefined],[object Null],[object Array],[object Object],[object Function],[object RegExp],[object Date],[object Error],[object Error],[object Map],[object Set],[object Symbol],[object Math],[object JSON],[object Promise],[object WeakMap],[object Generator],[object Function]
+[object Arguments]
+[object AA] [object AA] [object Q]
+[object Uint8Array] [object ArrayBuffer] [object Array Iterator]
+[object Number] [object String] [object Boolean]
+3 2 1 name_,f
+object 5 object 2 object true true
+object20,1falsetrue1,2
+true true function true
+1,5,3 1,5,3 5
+2 5qfalse {"a":4,"b":"x"} true 5.00 true 8
+function
+function function
+function
+true
+function
+4
+4,5
+false false false

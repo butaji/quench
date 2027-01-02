@@ -88,7 +88,7 @@
 (def J-FOR 0) (def J-KEYS 1) (def J-GAP 2) (def J-IN 3)
 ;; What stands for v under the key k of o.
 (closed (json-stand (w val) (o val) (k val) (v val)) val
-  (let (v (if (js-object? v) (let (m (lua-index v (name-of "toJSON"))) (if (function-object? m) (lua-first (lua-call-2 m v (js-text k 0))) v)) v) f (stay-at w J-FOR))
+  (let (v (if (js-object? v) (let (m (lua-index v (name-of "toJSON"))) (if (function-object? m) (lua-first (lua-call-2 m v (js-text k 0))) (let (own (js-unboxed v)) (if own own v)))) v) f (stay-at w J-FOR))
     (if f (lua-first (lua-call-3 f o (js-text k 0) v)) v)))
 (def (json-silent? (v val)) (or (= v 0) (function-object? v)))
 (closed (json-quote (out val) (s val)) val

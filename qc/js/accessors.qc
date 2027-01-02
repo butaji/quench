@@ -28,7 +28,7 @@
       (or (!= kind 2) (!= (load1 p 0) ',')) (any-answers)
       (let (p (behind-path (+ p 1)) q (load1 p 0) end (rec go (e (+ p 1)) (let (c (load1 e 0)) (if (or (= c 0) (= c q) (= c 92)) e (go (+ e 1))))))
         (if (and (or (= q '"') (= q 39)) (= (load1 end 0) q) (> end (+ p 1)) (not (digit? (load1 p 1)))) (answers (identifier (+ p 1) (- end (+ p 1)) 1 end)) (any-answers))))))
-(def (behind-path p) (rec go (p p) (let (c (load1 p 0)) (if (or (starts c NAME) (digit? c) (case c (' ' 10 13 9 '(' '.') 1 0)) (go (+ p 1)) p))))
+(def (behind-path p) (rec go (p p) (let (c (load1 p 0)) (if (or (starts c NAME) (digit? c) (case c (' ' 10 13 9 '(' '.' '#') 1 0)) (go (+ p 1)) p))))
 ;; 2 if its second argument may be a name that is written out.
 (def (definition? (x val)) (case (str-len x)
   14 (* 2 (name-is? x "defineProperty"))
@@ -83,7 +83,7 @@
 (def LETS-VALUE 8)
 (closed (js-answers-for (f val) (l val)) val
   (let (o (js-own-holder (lua-pick l 1)) k (js-key (lua-pick l 2)) g (lua-pick l 3) s (lua-pick l 4) lets (int-of (lua-pick l 5)) x (lua-pick l 6) own (& lets LETS-VALUE))
-    (if (= lets (+ LETS-ALL LETS-VALUE)) (raw-set o k x)
+    (if (or (= lets (+ LETS-ALL LETS-VALUE)) (and own (= k (js-prototype)) (function-object? (lua-pick l 1)))) (raw-set o k x)   ; `new` reads the prototype itself
       (let (b (do (only-at-run) (stay-4 g s (int-word lets) x)))
         (if own (do (stay-put b A-GETS (fn-holding js-block-value b)) (if (& lets LETS-WRITE) (stay-put b A-TAKES (fn-holding js-block-takes b)))))
         (raw-set o k b)))
@@ -100,7 +100,7 @@
 ;; What is known of field k of o, as an array: who gives it, who takes it, what it lets others do, and its value.
 (closed (js-block-told (f val) (self val) (x val) (k val)) val
   (let (o (js-own-holder x) k (js-key k) v (if o (raw-get o k) (str? x) (js-string-field x k) (val 0)))
-    (if (= v 0) v
+    (if (= v 0) (if (and (!= o 0) (js-has? o k)) (js-four f v v (int-word (+ LETS-VALUE LETS-ALL)) v) v)
       (js-block? v) (js-four f (stay-at v A-GETS) (stay-at v A-TAKES) (stay-at v A-LETS) (stay-at v A-OWN))
       (let (lets (if o (- LETS-ALL (and (str? k) (js-hidden? o (+ (listed o) (place-of (layout-of o) k)))))
                     (if (int? k) LETS-SHOW 0)))

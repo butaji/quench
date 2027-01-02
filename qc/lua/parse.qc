@@ -26,6 +26,7 @@
 (def F-FRAME 216) (def F-ROUNDS 224) (def F-FIRST 232) ; first linked branch, HIGHEST if straight, -1 for loops
 (def F-CONT 240)
 (def F-ABOUT 248) (def F-FRAME-AT 256)   ; for texts that tell (told.qc)
+(def F-DEPTH F-FRAME-AT)   ; in JavaScript: how deep its body lies
 (def F-PEAK 264)          ; behind the highest register in use since the last statement
 (def F-STATEMENT 272)     ; how many rows there were then
 (def F-LABELS F-STATEMENT) ; in JavaScript, which has no use for that: the labels around
@@ -204,7 +205,7 @@
     (let (r (single -1) op (op-of k) op (if JS (numeric-told op l r) op) r (if (and JS (= op js-is)) (emit-op lua-index r (name-reg r (js-prototype)) -1) r))
       (s F-FREE mark)
       (let (l (uncopied l))
-        (if (and JS (= op lua-index)) (seen X-TRUTH (emit-op lua-some (emit-op lua-index r l -1) 0 -1) 0)
+        (if (and JS (= op lua-index)) (seen X-VALUE (helped js-within r l -1) 0)
           (case k ('>' '>=') 1 0) (seen X-TRUTH (emit-op op r l -1) 0)
           ;; Put literals on the right. Two tables must keep their order for __eq.
           ;; Fold typeof x === '<type>' (and !==, ==, !=) directly to js-is-type.
@@ -516,12 +517,13 @@
     from))
 (def (no-parameter) (syntax "<name> or '...' expected"))
 (def (rest-gathered l n to) (if JS (let (mark (g F-FREE)) (do (array-of (emit-op lua-rest l (plain-constant n) -1) to) (s F-FREE mark)))))
+(def (given-object-row) (if JS (let (t (table-row)) (emit-op js-linked t (constant (reg) (js-end-mark)) t)) 0))
 (closed (parameters-over from dots at)
   (let (n (- (g LOCAL-TOP) from) first (reserve n) rest (and JS (& dots REST-LAST)) args (if JS (do (store8 FUNCTIONS 0 (if (= at NO-BODY) 0 (js-names at (& dots (+ FOR-ARROW NAMED-LATER))))) (g F-MANY)) 0)
         arity (if JS (if (& dots NAMED-LATER) (>> dots 8) rest 0 n) 0) dots (and (not JS) dots) listed (or args dots rest (> n MOST-ARGS)) l (if listed (reg) 0))
     (if listed (do (if (!= l 1) (emit O-MOVE l 1 0)) (unpack l first (- n rest))))
     (if rest (rest-gathered l (- n 1) (+ first (- n 1))))
-    (if (and JS args) (if (js-whole?) (let (mark (g F-FREE)) (do (emit js-arguments args (table-row) l) (s F-FREE mark) (s F-MANY 0))) (s F-MANY l)))
+    (if (and JS args) (if (js-whole?) (let (mark (g F-FREE)) (do (emit js-arguments args (given-object-row) l) (s F-FREE mark) (s F-MANY 0))) (s F-MANY l)))
     (if dots (do (if n (do (emit lua-rest l l (plain-constant n)) (s F-FREE (+ l 1)))) (s F-MANY l)))
     (if (telling?) (told-start n (if dots l 0)))
     (locals-born from first n)

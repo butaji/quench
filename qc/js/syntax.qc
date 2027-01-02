@@ -163,7 +163,7 @@
   (let (n (- (list-count l) 1))
     (if (int? k) (if (u< (int-of k) n) (list-at l (+ (int-of k) 1)) (val 0))
       (= k (js-length)) (int-word (max n 0))
-      (let (w (key-of k)) (if (int? w) (js-given l w) (number? w) (val 0) (field-get (js-arguments l l) w))))))
+      (let (w (key-of k)) (if (int? w) (js-given l w) (number? w) (val 0) (lua-index (js-arguments l l) w))))))
 ;; The same values for another `this`.
 (def (js-passed (l val) (this val)) val (if (= (lua-first l) this) l (js-passed-on l this)))
 (rare (js-passed-on (l val) (this val)) val (list-with (list-1 this) (lua-rest l 1)))
@@ -176,7 +176,7 @@
     (lua-call-list (lua-first l) a)))
 ;; T: the table that gets them; the list itself stands for a new one.
 (closed (js-arguments (t val) (l val)) val
-  (let (n (max 0 (- (list-count l) 1)) t (if (table? t) t (new-table)))
+  (let (n (max 0 (- (list-count l) 1)) t (if (table? t) t (let (t (new-table)) (do (meta-set t (loadv ROOTS R-GIVEN-PROTO)) t))))
     (rec go (i 0) (if (< i n) (do (raw-set t (int-word i) (list-at l (+ i 1))) (go (+ i 1)))))
     (js-sized t n)))
 ;; What a call gives its function as `this`: the object whose field it is.
@@ -268,7 +268,8 @@
   (let (i (find x))
     (if (< i (g F-LOCALS)) (js-missed x i))
     (if (< i 0) (if (not (or (field-slot (loadv ROOTS R-GLOBALS) x) (field-slot (loadv ROOTS R-BINDINGS) x)))
-                  (do (variable x) (seen X-UNBOUND (e-a) (e-b))) (variable x))
+                  (let (any (raw-get (loadv ROOTS R-OBJECT-PROTO) x))   ; the global object has what any object has
+                    (do (if any (raw-set (loadv ROOTS R-GLOBALS) x any)) (variable x) (if (not any) (seen X-UNBOUND (e-a) (e-b))))) (variable x))
       (do (if (and (< i (g F-LOCALS)) (name-is? x "arguments")) (remark i WHOLE)) (variable x)))))
 (def (js-brackets) (if (not (or (= (e-kind) X-UNBOUND) (= (e-kind) X-INDEX) (= (e-kind) X-OPTIONAL))) (in-brackets)))
 (def (js-type-seen mark)
@@ -517,7 +518,7 @@
   (if (and (= (facts-say F-TURN t p) -1) (= p 0)) (js-plain-linked t) (js-linked-to t p)))
 ;; An object that the program writes out: nothing has to be found out.
 (def (js-plain-linked (t val)) val (do (store8 t 24 (loadv ROOTS R-OBJECT-PROTO)) (store1 t 1 0) (class-put t NO-CLASS) t))
-(rare (js-other-prototype (p val)) val (if (function-object? p) (js-home p) (loadv ROOTS R-OBJECT-PROTO)))
+(rare (js-other-prototype (p val)) val (if (function-object? p) (js-home p) (= p (js-end-mark)) (loadv ROOTS R-GIVEN-PROTO) (loadv ROOTS R-OBJECT-PROTO)))
 (def (js-linked-to (t val) (p val)) val
   (let (p (if (table? p) p (js-other-prototype p)) c (if (= (facts-say F-TURN t p) -1) (load2 (layout-of p) 80) 0))
     (if (and c (!= c NO-CLASS)) (do (store8 t 24 p) (store1 t 1 0) (class-put t c) (js-like-others t p c))
@@ -538,7 +539,13 @@
   (let (l (layout-of t) n (keys-count l))
     (if (and (not (own? l)) (>= n (keys-count (loadv site 0))) (<= n MOST-SETTLED))
       (do (store8 site 0 (settled-as l)) (if (and (block-on B-CLASSES) (!= (meta-of t) (loadv ROOTS R-OBJECT-PROTO))) (class-settles (class-wanted t) (val (load8 site 0)))))) 0))
-(def (js-result (v val) (t val)) val (if (or (table? v) (is-function (kind-of v))) v t))
+(def (js-result (v val) (t val)) val (if (or (table? v) (is-function (kind-of v))) v (js-nullish? v) t (js-boxed v t)))
+;; A number, a text or a truth value as an object has it in a hidden field.
+(def (js-value-key) val (name-of "\s#value"))
+(rare (js-boxed (v val) (t val)) val
+  (let (p (if (number? v) (loadv ROOTS R-NUMBERS) (str? v) (loadv ROOTS R-STRINGS) (loadv ROOTS R-BOOLS)))
+    (do (if (= (meta-of t) p) (do (raw-set t (js-value-key) v) (if (str? v) (do (raw-set t (js-length) (js-string-field v (js-length))) (js-hides t))))) t)))
+(def (js-unboxed (x val)) val (if (table? x) (raw-get x (js-value-key)) x))
 ;; A record: free, the object, the place of its layout, free behind it, and the arguments.
 (closed (new-begins)
   (let (w (record 40) mark (g F-FREE) f (before-next) from (g F-FREE)
@@ -770,7 +777,7 @@
     (if (comes? '<name>') (top-name (token) lexical fixed visible) (names-of (+ BINDS-TOP lexical fixed (* 2 (!= visible 0)))))))
 ;; The functions of a body are there from its start: those of the note that `js-names` found and behind it.
 (closed (functions-made)
-  (let (n (load8 FUNCTIONS 0))
+  (let (n (do (s F-DEPTH (g DEPTH)) (load8 FUNCTIONS 0)))
     (if n
       (let (w (place-kept (record 16)))
         (rec go (n n)

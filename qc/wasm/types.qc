@@ -60,7 +60,7 @@
 
 ;; THE MODULE that is read: lists of its types, functions, tables, memories, globals, tags, parts of tables and of memories, and of what it gives away.
 (def M-TYPES 0) (def M-FUNCS 24) (def M-TABLES 48) (def M-MEMORIES 72) (def M-GLOBALS 96) (def M-TAGS 120) (def M-ELEMENTS 144) (def M-DATA 168) (def M-EXPORTS 192)
-(def M-START 216) (def M-DATA-COUNT 224) (def M-NAMED 232) (def M-ACTS 256) (def MODULE 280)   ; NAMED: the functions that may be taken as values
+(def M-START 216) (def M-DATA-COUNT 224) (def M-NAMED 232) (def M-ACTS 256) (def M-IMPORTS 280) (def MODULE 304)   ; NAMED: the functions that may be taken as values
 (room THIS-MODULE 8)
 (def (of-module what) (+ (load8 THIS-MODULE 0) what))
 (def (type-number i) (vec-got (of-module M-TYPES) i "unknown type"))
