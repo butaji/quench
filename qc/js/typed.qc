@@ -28,6 +28,8 @@
 (def (view-is? (list val) i k) (and k (typed? list) (= (load8 list V-KIND) k) (u< i (typed-count list))))
 (def (view-takes? k (v val)) (if (or (>= k K-SINGLE) (= k K-CLAMPED)) (number? v) (int? v)))
 (def (view-put (list val) i k (v val)) (view-write (view-place list i k) k (if (or (>= k K-SINGLE) (= k K-CLAMPED)) (view-bits k v) (int-of v))))
+(ahead (view-read-in (list val) i k) val (view-read (view-place list i k) k))
+(ahead (view-put-in (list val) i k (v val)) (view-put list i k v))
 
 (closed (bytes-new n) val (let (b (allocate-wide K-STR HEAP PLAIN (+ 16 (align8 n)) 8)) (do (store8 b 8 n) b)))
 ;; T sees N elements of this kind from byte AT of what B sees, or new ones.
