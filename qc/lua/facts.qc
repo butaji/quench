@@ -1953,7 +1953,7 @@
       (= what 12) (do (narrow v (least-count s) HIGHEST) (simple v))
       (= what 2) (const (number-seen? v) INT)
       (= what 4) (const (- (!= (nowhere-behind? s (key-in v)) 0) 1) INT)
-      (= what 3) (let (index (int (loadv ROOTS R-INDEX)) k (if (and (known v) (!= (lo v) index)) (int (name-with (pointer (lo v)))) index)) (if k (const k VAL) (const -1 INT)))
+      (= what 3) (let (k (if (not (known v)) 0 (= (lo v) (int (loadv ROOTS R-INDEX))) (lo v) (int (name-with (pointer (lo v)))))) (if k (const k VAL) (const -1 INT)))
       (= what 8) (const (if (methods-known?) 0 -1) INT)
       (= what 10) (const (if (not (never-moves? s)) -1 (from-before? s) (to-now (load8 (pointer (>> s 8)) FIRST-SLOT)) (not (some-of s from-before?)) (same-in-all s inside-in) (rec go (i 0) (if (= i (many-in s)) -2 (from-before? (being-at s i)) (go (+ i 1)) -1))) INT)
       (= what 6) (object-behind s v)
