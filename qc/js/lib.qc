@@ -63,7 +63,7 @@
 (def (js-slice-text (f val) (self val) (x val) (y val)) val (let (s (js-as-text self) n (units s) a (js-pos x n 0)) (js-some s a (- (js-pos y n n) a))))
 (apart (js-concat-text (f val) (l val)) val
   (rec go (i 0 s (text-buffer)) (if (= i (list-count l)) (text-done s) (go (+ i 1) (append-all s (js-text (list-at l i) 0))))))
-(def (js-find-text (f val) (self val) (p val) (at val)) val (let (s (js-text self 0)) (int-word (text-in s (js-text p 0) (js-pos at (units s) 0)))))
+(closed (js-find-text (f val) (self val) (p val) (at val)) val (let (s (js-text self 0)) (int-word (text-in s (js-text p 0) (js-pos at (units s) 0)))))
 (closed (js-search-this (self val) (name val)) val
   (if (js-nullish? self)
     (thrown (js-error-object (loadv ROOTS R-TYPE-ERROR-PROTO)

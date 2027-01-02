@@ -27,16 +27,17 @@
     (and (= c 0x3a3) (> i 0) (has-case? (unit-at s (- i 1))) (not (and (< (+ i 1) (units s)) (has-case? (unit-at s (+ i 1)))))) (append-utf8 out 0x3c2)
     (append-utf8 out (lower-of c))))
 (closed (js-cased (s val) from) val
-  (if (not (wide? s))
-    (if (= from 'A')
-      (let (n (str-len s) p (+ (int s) BYTES))
-        (if (rec has-up (i 0) (if (>= i n) 0 (let (c (load1 p i)) (if (and (>= c 'A') (<= c 'Z')) 1 (has-up (+ i 1))))))
-          (cased s from)
-          s))
-      (cased s from))
-    (rec go (i 0 out (text-buffer))
-      (if (>= i (units s)) (text-done out)
-        (let (c (code-at s i)) (go (+ i 1 (two-units? c)) (if (= from 'a') (append-upper out c) (append-lower out c s i))))))))
+  (let (s (flat s))
+    (if (not (wide? s))
+      (if (= from 'A')
+        (let (n (str-len s) p (+ (int s) BYTES))
+          (if (rec has-up (i 0) (if (>= i n) 0 (let (c (load1 p i)) (if (and (>= c 'A') (<= c 'Z')) 1 (has-up (+ i 1))))))
+            (cased s from)
+            s))
+        (cased s from))
+      (rec go (i 0 out (text-buffer))
+        (if (>= i (units s)) (text-done out)
+          (let (c (code-at s i)) (go (+ i 1 (two-units? c)) (if (= from 'a') (append-upper out c) (append-lower out c s i)))))))))
 
 ;; A pattern reads bytes. In a wide text a letter below 128 is its own byte, and of the others each byte above 127 stands for all that the pattern doesn't tell apart.
 ;; LETTER-CUTS: where a new kind begins, in order, as letter * 256 + byte. A pattern that names none of these letters knows only blanks and the two ends of a line.
