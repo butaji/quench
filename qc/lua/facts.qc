@@ -26,7 +26,9 @@
 (def (loads-code? f) (or (and JS (case f (js-eval js-direct js-new-function) 1 0)) (case f (lib-load lib-loadfile lib-dofile lib-require) 1 0)))
 (def (loader-or-searcher? f) (or (loads-code? f) (case f (lib-from-preload lib-from-file) 1 0)))
 (def (any-name? f)
-  (if (or (loader-or-searcher? f) (= f lib-next) (= f lib-pairs)) (store8 GIVEN-UP 0 1)
+  ;; `Function` lies behind every function as its `constructor`: nobody gets there who says neither name.
+  (if (and JS (= f js-new-function) (not (program-says? "Function")) (not (program-says? "constructor"))) 0
+    (or (loader-or-searcher? f) (= f lib-next) (= f lib-pairs)) (store8 GIVEN-UP 0 1)
     (= f lib-set-any-metatable) (do (store8 GIVEN-UP 0 1) (join! (fact-place OPEN METHODS) 0 0 NIL)) 0))
 (def (fact-at i) (+ KNOWN (* 56 i)))
 (rare (fact-of-both a b) (asked (fact-place a b)))

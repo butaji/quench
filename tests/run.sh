@@ -387,6 +387,15 @@ check_output "Native CJS path methods" "$native_path" target/quench tests/native
 check_output "Native CJS path methods (no JIT)" "$native_path" target/quench --no-jit tests/native-node/require-path.cjs
 target/quench aot tests/native-node/require-path.cjs target/native-require-path
 check_output "Native CJS path methods (AOT)" "$native_path" target/native-require-path
+native_path_parse=$(cat tests/native-node/require-path-parse-format.expected)
+check_output "Native CJS path parse and format" "$native_path_parse" target/quench tests/native-node/require-path-parse-format.cjs
+check_output "Native CJS path parse and format (no JIT)" "$native_path_parse" target/quench --no-jit tests/native-node/require-path-parse-format.cjs
+target/quench aot tests/native-node/require-path-parse-format.cjs target/native-require-path-parse-format
+check_output "Native CJS path parse and format (AOT)" "$native_path_parse" target/native-require-path-parse-format
+check_output "Native CJS private require root survives allocation" "undefined true /b" target/quench tests/native-node/require-root-gc.cjs
+check_output "Native CJS private require root survives allocation (no JIT)" "undefined true /b" target/quench --no-jit tests/native-node/require-root-gc.cjs
+target/quench aot tests/native-node/require-root-gc.cjs target/native-require-root-gc
+check_output "Native CJS private require root survives allocation (AOT)" "undefined true /b" target/native-require-root-gc
 check_output "CJS strings and comments do not expose require" "require(\"path\") undefined false" target/quench tests/native-node/strings-comments.cjs
 check_output "CJS strings and comments do not expose require (no JIT)" "require(\"path\") undefined false" target/quench --no-jit tests/native-node/strings-comments.cjs
 target/quench aot tests/native-node/strings-comments.cjs target/native-cjs-no-require

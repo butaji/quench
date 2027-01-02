@@ -257,7 +257,7 @@
 (def (update-begins w sign (name val))
   (let (kind (load8 w 0))
     (if (or (not-target? kind) (and (= kind X-VALUE) (not name))) (syntax "invalid assignment"))
-    (if (and JS name (not (or (= kind X-INDEX) (= kind X-PRIVATE-METHOD))) (load8 JS-STRICT 0) (or (name-is? name "eval") (name-is? name "arguments"))) (syntax "invalid strict assignment target")))
+    (if (and JS name (load8 JS-STRICT 0) (= (loadv DIRECT-ASSIGN-NAME 0) name) (or (name-is? name "eval") (name-is? name "arguments"))) (syntax "invalid strict assignment target")))
   (if (= sign '=') 0 (chooses? sign) (int (choice-of sign 0)) (before-next)))
 (closed (update-over w sign x (name val))
   (let (kind (load8 w 0) a (load8 w 8) b (load8 w 16) choice (chooses? sign) r (do (if choice (choice-assignment-made (pointer x) kind a b)) (single -1)) r (if (or (= sign '=') choice) r (worked (op-of sign) x r)))
@@ -285,7 +285,10 @@
                   (let (any (raw-get (loadv ROOTS R-OBJECT-PROTO) x))   ; the global object has what any object has
                     (do (if any (raw-set (loadv ROOTS R-GLOBALS) x any)) (variable x) (if (not (or any (and (ahead?) (bit-of-room NAMES-GIVEN (name-bit x))))) (do (if (ahead?) (name-asked x)) (seen X-UNBOUND (e-a) (e-b)))))) (variable x))
       (do (if (and (< i (g F-LOCALS)) (name-is? x "arguments")) (remark i WHOLE)) (variable x)))))
-(def (js-brackets (n val)) (store8 BRACKETED 0 n) (if (not (or (!= n (val 0)) (= (e-kind) X-UNBOUND) (= (e-kind) X-INDEX) (= (e-kind) X-PRIVATE-METHOD) (= (e-kind) X-OPTIONAL))) (in-brackets)))
+(def (js-brackets (n val))
+  (let (name (if (!= n (val 0)) n (loadv DIRECT-ASSIGN-NAME 0)))
+    (do (store8 BRACKETED 0 name) (if (!= n (val 0)) (direct-assign-name n))
+        (if (not (or (!= n (val 0)) (= (e-kind) X-UNBOUND) (= (e-kind) X-INDEX) (= (e-kind) X-PRIVATE-METHOD) (= (e-kind) X-OPTIONAL))) (in-brackets)))))
 (def (js-type-seen mark)
   (if (= (e-kind) X-UNBOUND) (do (if (< (e-b) 0) (name-asked (val (- 0 (e-b))))) (seen X-INDEX (e-a) (e-b))))
   (unary js-typeof mark))
@@ -914,7 +917,7 @@
 ;; read this need to replace a missing receiver with the global object.
 (def (js-self (receiver val)) val (if (js-nullish? receiver) (loadv ROOTS R-GLOBALS) receiver))
 (def (js-receiver at)
-  (if (and (not (load8 JS-STRICT 0)) (& (js-header at 4) READS-THIS)) (emit js-self 1 1 0)))
+  (if (and (not (load8 JS-STRICT 0)) (not (load8 OWN-TEXT 0)) (& (js-header at 4) READS-THIS)) (emit js-self 1 1 0)))
 ;; `new.target` is a local of the function, set where it begins: `new` tells only who asks (JS-CLASS, for a function TOLD-NEW). A class of ours may be called without `new`.
 (def TOLD-NEW 4)
 (def (target-told at method)

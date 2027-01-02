@@ -43,8 +43,13 @@
     (do (if (long-table? h) (tagged-met renews (+ q 8) from size))
       (if (listed? h) (tagged-all-met renews (+ q 16) (+ q (header-size h)) from size) (values-met renews (+ q (values-at h)) (+ q (values-to h)) from size)))))
 ;; The two walks, each in code of its own. rt/weak.qc has a third: a first walk that knows weak tables.
-(family WALKS object-met 2)
-(def (looked-over walk q h from size) (if (= (& h 0xff00) (<< PLAIN 8)) 0 (call walk q h from size)))   ; a text leads nowhere
+(closed (object-mark q h from size) (object-met 0 q h from size))
+(closed (object-renew q h from size) (object-met 1 q h from size))
+(def (looked-over walk q h from size)
+  (if (= (& h 0xff00) (<< PLAIN 8)) 0
+    (= walk 0) (object-mark q h from size)
+    (= walk 1) (object-renew q h from size)
+    (call walk q h from size)))   ; a text leads nowhere
 ;; Moves an object down. The one behind it may begin right where this one ended, so no word too much.
 (def (moved-down q to n)
   (rec go (at 0) (if (<= (+ at 32) n) (do (copy-four (+ to at) (+ q at)) (go (+ at 32))) (rec rest (at at) (if (< at n) (do (store8 (+ to at) 0 (load8 (+ q at) 0)) (rest (+ at 8))))))))
@@ -78,7 +83,7 @@
 (rare (afar-marked from size)
   (if (any-afar?)
     (do (store8 SLIDE 24 size)
-        (rec go () (if (afar-met from size) (do (drained WALKS from size) (go))))
+        (rec go () (if (afar-met from size) (do (drained 0 from size) (go))))
         (afar-left from size 1))))
 (rare (afar-renewed from size)
   (if (any-afar?) (do (values-met 1 (afar-pair 0) (afar-pair (load8 AFAR 8)) from size) (afar-indexed))))
@@ -98,7 +103,7 @@
             (if (>= off size) to
               (let (h (load8 q 0) n (header-size h) stays (< off fixed) at (if stays q to))
                 (do (if (not stays) (moved-down q to n))
-                    (looked-over (+ WALKS 1) at h from size)
+                    (looked-over 1 at h from size)
                     (go (+ off n) (if stays (max to (+ q n)) (+ to n)))))))))))
 (def (roots-met renew walk from size)
   (tagged-all-met renew ROOTS (+ ROOTS (root-bytes)) from size) (tagged-all-met renew (load8 HEAP 32) (vals) from size)
@@ -110,11 +115,11 @@
   (let (size (- end from) lines (* 16 (+ (>> size 9) 1)) bytes (+ lines size) at (map-room bytes))
     (do (left-over 0 (vals))
         (store8 SLIDE 0 from) (store8 SLIDE 8 size) (store8 SLIDE 16 at) (store8 SLIDE 24 0) (store8 SLIDE 32 (+ at lines)) (store8 SLIDE 48 (+ at lines))
-        (roots-met 0 WALKS from size) (mark-all WALKS from size) (afar-marked from size)
+        (roots-met 0 0 from size) (mark-all 0 from size) (afar-marked from size)
         (let (end (rec go (line at off 0 alive 0 to from)
                     (if (< line (+ at lines))
                       (let (stay (<= (- off alive) (>> off 3)) to (if stay (+ from off) to) n (<< (bits-set (load8 line 0)) 3))
                         (do (if stay (store8 SLIDE 40 off)) (store8 line 8 to) (go (+ line 16) (+ off 512) (+ alive n) (+ to n))))
                       (<= (- size (load8 SLIDE 40)) 512) end
-                      (do (roots-met 1 (+ WALKS 1) from size) (afar-renewed from size) (slide-all from size)))))
+                      (do (roots-met 1 1 from size) (afar-renewed from size) (slide-all from size)))))
           (do (sys 11 at bytes) end)))))

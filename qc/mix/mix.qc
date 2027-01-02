@@ -2739,6 +2739,9 @@
       (= v ASKED-IN-STEPS) (closed t i g c to end 0)
       (= v ASKED-LATER) (let (work (load8 WORK 0) d (put-call t c 9 g)) (do (store8 WORK 0 work) (note! ASKED-FORM (+ d 1)) (put-in-cell t (call-d c) d) (walk t (call-next c) to end)))
       (!= v -1) (do (put-in-cell t (call-d c) v) (walk t (call-next c) to end)) (call-made t i g c to end))))
+;; A bound program of so many rows is a long list of what is done once, as tables are filled. Opened, its operations are far more code than they ever save.
+(def MOST-OPENED-ROWS 65536)
+(room KEEPS-CALLS 8)
 (closed (call-made t i g c to end)
   (let (entered (enters-bound? t c g) shift (!= entered 0) f (fn (if entered (load8 RUNS-BOUND 0) g)) last (call-last c)
         ;; What only works with numbers that are all known has an answer, be it seldom called or long: it is worked out here, or it stays a call.
@@ -2749,7 +2752,7 @@
     (if (and last (= f (act-fn t)) (load8 t 32)) (do (self-again t c) 0)
       (or (not (fn-rows f)) (not (fn-facts f)) (leaves t g 2) seldom (and (load8 BY-PLACE 0) (not (& (fn-notes f) AT-PLACE)))
           (and (not entered) (not (load8 BOUND 0)) (if (load8 OPENING 0) (not (or (part? g) (and (& (load4 f 32) ASKS) (or (not (& (load4 f 32) ASKS-FORM)) (& (fn-notes (act-fn (root t))) FAMILY) (& (load4 (act-fn (root t)) 32) ASKS-FORM))))) (part? g)))
-          (and (not static) (not needed) (or (= (load8 (closed-at key) 0) key) (and (load8 OPENING 0) (not (part? g)) (not (has-room t)))))
+          (and (not static) (not needed) (or (load8 KEEPS-CALLS 0) (= (load8 (closed-at key) 0) key) (and (load8 OPENING 0) (not (part? g)) (not (has-room t)))))
           (and (not entered) (not needed) (not (and must (load8 BY-PLACE 0)))
                (let (previous (on-the-way t f))
                  (and previous (not (if static (and (call-n c) (advances previous (given-in c 0))) (some-argument c another? previous))))))
@@ -2946,6 +2949,7 @@
 (def (walk-ended) (do (undo 0) (store8 SPACE-AT 0 0) (store8 ROUGHLY 0 0)))
 (def (mix-given-up) (do (walk-ended) (store8 OPENING 0 0) (store8 WILL-OPEN 0 0)))
 (def (walked-through f out bound value)
+  (store8 KEEPS-CALLS 0 (and bound (u< (- (int value) (int (fn 0))) (* 65536 FN)) (> (fn-count (pointer (int value))) MOST-OPENED-ROWS)))
   (store8 LEAVER 8 0)
   (clear-bytes CONSTANTS (<< 2 CONSTANT-BITS)) (store8 EQUAL-START 0 (min 32768 (>> (most-done) 4)))
   (start)

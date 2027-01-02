@@ -65,6 +65,10 @@ function f(this) {}
 "use strict"; var yi\u0065ld;
 "use strict"; let private;
 "use strict"; var arguments;
+"use strict"; eval = 1;
+"use strict"; ((eval)) = 1;
+"use strict"; arguments ||= 1;
+"use strict"; ((arguments)) ||= 1;
 var f = (yi\u0065ld) => { "use strict"; };
 function f(a, a) { "use strict"; }
 function f(x=1,x){}

@@ -1,5 +1,9 @@
 ;; JAVASCRIPT, as data: its words, and a rule for each part of a program. What the rules call means what they read (lua/parse.qc, js/syntax.qc).
 (use "grammar/read.qc")
+(room DIRECT-ASSIGN-NAME 8)
+(def (direct-assign-name (name val)) (store8 DIRECT-ASSIGN-NAME 0 name))
+(def (direct-assign-reset) (store8 DIRECT-ASSIGN-NAME 0 (val 0)))
+(def (direct-assign-member) (if (case (g TOK) ('.' '[' '(' '?.' '`') 1 0) (store8 DIRECT-ASSIGN-NAME 0 (val 0))))
 (words (JS-WORDS) "break" "else" "false" "for" "function" "if" "let" "const" "var" "null" "return" "true" "while" "typeof" "new" "try" "catch" "throw" "do"
   "switch" "case" "default" ("in" 7 7 lua-index) ("instanceof" 7 7 js-is) "delete" "void" "continue" "finally"
   "class" "debugger" "enum" "export" "extends" "import" "super" "with"
@@ -43,7 +47,7 @@
 
 ;; EXPRESSIONS
 (rule (js:expression power test)
-  (deeper 1) (= first (token-now)) (= name (name-seen)) (js:prefix power) (js:rest power test first name) (deeper -1))
+  (deeper 1) (direct-assign-reset) (= first (token-now)) (= name (name-seen)) (js:prefix power) (js:rest power test first name) (deeper -1))
 (rule (js:rest power test first name)
   (js:operators power test first)
   (maybe (when (loosest? power)) (or ("?" (js:choice)) ((when (assigns?)) (js:update (name-under name))))))
@@ -69,7 +73,7 @@
       ((when (private-method?)) (= raw "<name>") "in" (js:expression 7 0) (private-in raw))
       ((when (private-field?)) (= raw "<name>") "in" (js:expression 7 0) (private-in raw))
       ((when (private-here?)) (js-private-seen "<name>"))
-      ((sees "<name>" "(" "super") (= name (name-seen)) (js:suffixed) (maybe (when (postfix?)) (js-step (name-under name) (any) 1)))
+      ((sees "<name>" "(" "super") (= name (name-seen)) (direct-assign-name name) (js:suffixed) (maybe (when (postfix?)) (js-step (name-under name) (any) 1)))
       ((sees "<number>") (literal "<number>") (js:suffixes -1))
       ((sees "<string>") (literal "<string>") (js:suffixes -1))
       ("-" (js:expression UNARY 0) (negated mark))
@@ -113,7 +117,7 @@
   (js-strict-over outer) n)
 (rule (js:suffixed)
   (= line (line-now)) (= first (token-now))
-  (or ((sees "<name>") (or ((if (given-name? (token))) (js:given "<name>")) ((= name "<name>") (js-variable name)
+  (or ((sees "<name>") (or ((if (given-name? (token))) (direct-assign-name (token)) (js:given "<name>")) ((= name "<name>") (js-variable name)
         (maybe (when (eval-here? name)) (= mark (free)) (= from (eval-begins (before-next))) (js:arguments from) (call-over mark from 0)))))
       ("(" (= n (name-alone)) (js:comma) (closes ")" line) (js-brackets n))
       ("super" (or ((sees "(") (= mark (free)) (= from (super-begins)) (super-called mark from (js:arguments from)) (super-over)) ((super-seen) (js:member))))
@@ -121,12 +125,13 @@
   (js:suffixes (super-owner first)))
 ;; What a function was given, without making the object `arguments` of it.
 (rule (js:given name)
-  (given-seen)
+  (direct-assign-member) (given-seen)
   (or ("." (given-field name (js:property)))
       ("[" (js:expression 0 0) (= k (before-next)) "]" (given-item name k))
       ((given-wholly name))))
 ;; OWNER has the object whose field is being read, or -1.
 (rule (js:suffixes owner)
+  (direct-assign-member)
   (or ((when (private-method-after-dot?)) "." (= t (one-value)) (= raw "<name>") (private-method-read t raw) (js:suffixes t))
       ((when (private-after-dot?)) "." (= t (one-value)) (= raw "<name>") (private-read t raw) (js:suffixes t))
       ("." (= t (one-value)) (= k (js:property)) (named-index t k)
@@ -330,7 +335,7 @@
       ((js:plain-statement)))
   (maybe "," (registers-back) (js:expressions)))
 (rule (js:plain-statement)
-  (fields-sure) (= first (token-now)) (= x (name-seen)) (or ((sees "<name>" "(" "super") (js:suffixed)) ("new" (js:new)) ((unexpected)))
+  (fields-sure) (direct-assign-reset) (= first (token-now)) (= x (name-seen)) (direct-assign-name x) (or ((sees "<name>" "(" "super") (js:suffixed)) ("new" (js:new)) ((unexpected)))
   (or ((when (step-goes-on?)) (js-step (name-under x) (any) 1) (js:rest 0 0 0 0) (one-value)) ((when (writes?)) (js:update (name-under x))) ((js:rest 0 0 first x) (alone))))
 ;; One statement or a block where either may stand.
 (rule (js:body)
