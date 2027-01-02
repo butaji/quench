@@ -49,3 +49,14 @@ const o={get(k){return k},set(k,v){return v}}; console.log(o.get(1),o.set(1,2));
 (function () {
 class A{ get a(){return 1} get b(){return this.a+1} get c(){return this.b+this.a} } console.log(new A().c,`${new A().b}`,[new A().a,new A().b].join(),typeof new A().a,!new A().a,new A().a===1,new A().b>1?'y':'n')
 })();
+(function () {
+  const get = Object.getOwnPropertyDescriptor;
+  const a = get("foo", "0"), b = get("foo", "length");
+  console.log(a.value, a.writable, a.enumerable, a.configurable);
+  console.log(b.value, b.writable, b.enumerable, b.configurable);
+  console.log(get("", 0), get("foo", "01"), get("foo", 3), get("foo", -1));
+  console.log(get(false, "x"), get(1, "toString"));
+  const d = Object.getOwnPropertyDescriptors("é🙂");
+  console.log(d.length.value, d[0].value, d[1].value === "\ud83d", d[2].value === "\ude42", d[3]);
+  console.log(Object.keys("é🙂").join());
+})();

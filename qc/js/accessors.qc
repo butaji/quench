@@ -88,10 +88,21 @@
         (if own (do (stay-put b A-GETS (fn-holding js-block-value b)) (if (& lets LETS-WRITE) (stay-put b A-TAKES (fn-holding js-block-takes b)))))
         (raw-set o k b)))
     (val 0)))
+;; A string owns its length and one read-only field per UTF-16 code unit.
+(closed (js-string-field (x val) (k val)) val
+  (let (wide (not (js-ascii-text? x)) s (if wide (js-units x) x) n (>> (str-len s) wide))
+    (if (= k (js-length)) (int-word n)
+      (and (int? k) (u< (int-of k) n))
+        (let (i (int-of k))
+          (if wide (let (b (fresh 8) u (load2 (+ (int s) BYTES (<< i 1)) 0)) (str-of b (utf8 b u)))
+            (letter (str-byte s i))))
+      (val 0))))
 ;; What is known of field k of o, as an array: who gives it, who takes it, what it lets others do, and its value.
 (closed (js-block-told (f val) (self val) (x val) (k val)) val
-  (let (o (js-own-holder x) k (js-key k) v (raw-get o k))
+  (let (o (js-own-holder x) k (js-key k) v (if o (raw-get o k) (str? x) (js-string-field x k) (val 0)))
     (if (= v 0) v
       (js-block? v) (js-four f (stay-at v A-GETS) (stay-at v A-TAKES) (stay-at v A-LETS) (stay-at v A-OWN))
-      (js-four f (val 0) (val 0) (int-word (+ LETS-ALL LETS-VALUE (- 0 (and (str? k) (js-hidden? o (+ (listed o) (place-of (layout-of o) k))))))) v))))
+      (let (lets (if o (- LETS-ALL (and (str? k) (js-hidden? o (+ (listed o) (place-of (layout-of o) k)))))
+                    (if (int? k) LETS-SHOW 0)))
+        (js-four f (val 0) (val 0) (int-word (+ LETS-VALUE lets)) v)))))
 (def (js-four (f val) (a val) (b val) (c val) (d val)) val (js-array-of f (given-list 4 a b c d (val 0) (val 0))))

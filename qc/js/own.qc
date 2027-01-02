@@ -11,7 +11,7 @@
 ;; The names of x itself as an array: whole numbers first, in their order. ALL: also those that no loop finds.
 (closed (js-keys (f val) (self val) (x val) (all val)) val
   (let (a (js-empty) o (js-own-holder x) all (js-truth all))
-    (if (str? x) (rec go (i 0) (if (< i (str-len x)) (do (js-push-any a (int-text i)) (go (+ i 1))) (if all (js-push-any a (js-length)))))
+    (if (str? x) (let (n (int-of (js-string-field x (js-length)))) (rec go (i 0) (if (< i n) (do (js-push-any a (int-text i)) (go (+ i 1))) (if all (js-push-any a (js-length))))))
       (= o 0) 0
       (let (from (js-integer (js-whole-keys a o)))
         (rec go (i 0)
