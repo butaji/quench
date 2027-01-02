@@ -339,6 +339,22 @@
 (def (number-form op) (case op 24 0 25 5 30 4 31 1 32 6 0))
 ;; The row that makes r by a shift which an address can do as well, or -1.
 (def (times-of r i) (let (at (sum-of r i) s (its-row at)) (if (and (>= at 0) (= (row-op s) 33) (fixed (row-b s)) (u< (constant-of (row-b s)) 4)) at -1)))
+(def (wide-sum? x original i)
+  (let (at (made-row x) r (its-row at) next (its-row i) p (register-of original))
+    (and (>= at 0) (= at (- i 1)) (made-once x) (not (alive x))
+         (!= x original) (not (fixed original))
+         (or (and (= (row-a r) original) (fixed (row-b r)))
+             (and (= (row-b r) original) (fixed (row-a r))))
+         (= (row-op next) 24)
+         (or (and (= (row-a next) x) (= (row-b next) original))
+             (and (= (row-b next) x) (= (row-a next) original)))
+         (and (>= p 0) (not (class p)) (!= p RAX) (!= p RDX) (!= p RSP)
+              (not (slp-paired? original))))))
+(def (print-wide-sum d product original)
+  (do (give-register product RDX)
+    (let (to (goal d RAX) p (find-place original RAX to 0 0))
+      (lea-sum to RDX p 0)
+      (ready original p RAX))))
 ;; The lower half of a word: what writes 32 bits clears the others, and a sum is worked out on the way.
 (def (print-low d a i)
   (let (to (goal d RAX))
@@ -355,7 +371,10 @@
   (let (to (goal d RAX) p (float-place a FLOATS -1 0 0 i))
     (vrr 1 1 0 0x7e FLOATS 0 to) (vrr 1 3 0 0x5a FLOATS p p) (float-ready a p FLOATS i)))
 (def (print-two op d a b i)
-  (if (and (= op 24) (word-float d a b i)) 0
+  (let (wide (and (= op 24) (> i 0) (= (its-op (- i 1)) 29)))
+  (if (and wide (!= d a) (wide-sum? b a i)) (print-wide-sum d b a)
+    (and wide (!= d b) (wide-sum? a b i)) (print-wide-sum d a b)
+    (and (= op 24) (word-float d a b i)) 0
     (and (swaps op) (fixed a) (not (fixed b))) (print-two op d b a i)
     (and (= op 24) (not (fixed b)) (>= (times-of a i) 0) (< (times-of b i) 0)) (print-two op d b a i)
     ;; What the row changes lies where the result will: no register is taken from another value for it, and nothing moved.
@@ -392,7 +411,7 @@
             (and (= to q) (!= p q)) (if (swaps op) (rr (whole-code op) to p) (do (copy-place to RAX) (rr (whole-code op) RAX q) (copy-place RAX p)))
             (do (rr (whole-code op) to q) (copy-place to p)))
           (ready b q RDX)
-          (ready a p RAX)))))))
+          (ready a p RAX))))))))
 ;; A float and the word that holds it differ by a constant: it is added where floats lie. to = p + v, both of them there.
 (def (add-far to p v)
   (if (is-kept v) (vrr 1 1 0 0xd4 to KEEPS-FLOAT p)

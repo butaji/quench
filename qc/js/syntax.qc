@@ -478,7 +478,7 @@
 (def (js-prototype) val (loadv ROOTS R-EQ))
 ;; A function's first cell holds its properties, created only on first use.
 (def (empty-home? (f val)) (and (> (size-of f) 16) (= (load8 f 16) 0)))
-(def (js-nonconstructor? (f val)) (& (load8 f 8) JS-ARROW))
+(def (js-nonconstructor? (f val)) (& (load8 f 8) JS-NONCONSTRUCTOR))
 ;; A class takes nothing but the object that `new` or `super` has for it. The arguments have run by then, the initializers have not.
 (def (js-constructor (f val) (this val)) val
   (if (and (function-object? f) (not (js-nonconstructor? f))) (do (if (& (load8 f 8) JS-CLASS) (store8 ROOTS R-FRESH-THIS this)) f)
@@ -570,9 +570,15 @@
 (def (js-top) (and (= (g F-LOCALS) 1) (= (g F-FRAME) 0) (js-own-block)))
 (def (js-read-before?) (and (js-own-block) (not (js-top))))
 (def (not-own-block?) (not (js-own-block)))
+;; BEFORE ITS TIME. A name that is there but has no value yet holds lua-nothing, and its status is JS-WAITING as long as what is read may run so early.
+(def JS-WAITING 3)
+(def (js-pending? i) (= (load1 (local i) 14) JS-WAITING))
 (def (var-given (name val) fixed r)
+  (let (i (find name)) (if (and (>= i 0) (js-pending? i)) (store1 (local i) 14 (if fixed CONST 0))))
   (if fixed (let (i (find name)) (if (and (>= i 0) (load1 (capture-flag i) 0)) (remark i ASSIGNED))) (assigned name 1))
   (variable name) (assign-to (e-kind) (e-a) (e-b) r))
+;; `let x;` has its time here, too.
+(def (let-comes (name val)) (let (i (find name)) (if (and (>= i 0) (js-pending? i)) (var-given name 0 (constant (reg) (val 0))))))
 (def (js-bind-global (name val))
   (let (g (loadv ROOTS R-GLOBALS))
     (if (not (field-slot g name)) (raw-set g name (val 0)))
@@ -713,13 +719,13 @@
                   (let (said (& (js-does prev) ENDED) last (if said (js-noted (if (!= depth 0) NAMES-INNER NAMES-FUNCTION) last) last))
                     (do (js-past-function) (go '}' (if said -1 names) list last)))
                 (and (= k '{') (body-begins? prev)) (do (js-past-body (if (= prev '=>') head 0)) (go '}' names list last))
-                (let (what (if word 0 (= k 'var') NAMES-VAR (and top (= depth 0) (case k ('let' 'const' 'class') 1 0)) (if (= k 'const') NAMES-CONST NAMES-LEXICAL) (and (= k ',') (= names depth)) list 0)
+                (let (what (if word 0 (= k 'var') NAMES-VAR (and top (= depth 0) (case k ('let' 'const') 1 'class' (& (js-does prev) ENDED) 0)) (if (= k 'const') NAMES-CONST NAMES-LEXICAL) (and (= k ',') (= names depth)) list 0)
                       last (if what (js-noted what last) last))
                   (do (js-scan-next prev)
                       (go k (if (and what (!= k 'class')) depth (or (< (- (load8 AHEAD-AT 0) deep) names) (and (= k ';') (= depth names))) -1 names) (if what what list) last)))))))))
     (store8 PASSES 0 outer)))
 ;; A name or a pattern, as the places of the notes have it.
-(def (own-names) (if (comes? '<name>') (own-name (token) 0) (names-of BINDS-OWN)))
+(def (own-names) (if (comes? '<name>') (own-name (token) 0 0) (names-of BINDS-OWN)))
 (def (top-names kind visible)
   (let (lexical (>= kind NAMES-LEXICAL) fixed (if (= kind NAMES-CONST) FOR-GOOD 0))
     (if (comes? '<name>') (top-name (token) lexical fixed visible) (names-of (+ BINDS-TOP lexical fixed (* 2 (!= visible 0)))))))
@@ -762,14 +768,15 @@
 (closed (top-name (name val) lexical fixed visible)
   (if (< (find name) (g F-LOCALS))
     (if (or lexical (if (eval-env) (eval-local? name) (and (not visible) (= (top-used? name) 0) (< (g F-FREE) 48))))
-      (own-name name fixed)
+      (own-name name fixed (and lexical (not (eval-env))))
       (if (not (eval-env)) (js-bind-global name)))))
+(def (waits-now i) (do (store1 (local i) 14 JS-WAITING) (remark i ASSIGNED) (constant (load2 (local i) 12) (lua-nothing))))
 ;; Behind parameters that are more than names a `var` of their name is one more local, which begins with what the parameter has.
 (room PARAMETERS-END 8)
-(def (own-name (name val) fixed)
+(def (own-name (name val) fixed waits)
   (let (is (find name) given (and (>= is (g F-LOCALS)) (< is (load8 PARAMETERS-END 0))))
     (if (or given (< is (g F-LOCALS)))
-      (let (r (reg) i (new-local name r)) (do (if fixed (store1 (local i) 14 CONST)) (if given (do (variable-at is) (single r)) (constant r (val 0))) (born i))))))
+      (let (r (reg) i (new-local name r)) (do (if fixed (store1 (local i) 14 CONST)) (if given (do (variable-at is) (single r)) waits (waits-now i) (constant r (val 0))) (born i))))))
 ;; The place of a body, which is read once before it is translated.
 (def (body-seen)
   (let (at (js-here)) (do (if (not (js-passed? at)) (do (place-kept PLACE) (js-past-body 0) (go-back-to PLACE))) at)))
@@ -803,9 +810,7 @@
 (rare (js-const-write)
   (let (r (g F-FREE)) (js-asks js-const-error 0 0 r) (single -1) (s F-FREE r)))
 
-;; BEFORE ITS TIME. A name that is there but has no value yet holds lua-nothing, and its status is JS-WAITING as long as what is read may run so early.
-(def JS-WAITING 3)
-(def (js-pending? i) (= (load1 (local i) 14) JS-WAITING))
+;; Who reads it then is told so.
 (closed (js-unready (f val) (v val) (key val)) val
   (if (= v (lua-nothing))
     (thrown (js-error-object (loadv ROOTS R-REFERENCE-PROTO) (str-text "Cannot access binding before initialization"))) v))

@@ -300,7 +300,7 @@
 ;; Gives the name that it declares last.
 (rule (js:var fixed)
   (or ((sees "{" "[") (js:pattern-given (BINDS-VAR-or fixed)))
-      ((= name (js:binding)) (or ("=" (js:expression 0 0) (var-given name fixed (one-value))) ((no-value fixed 0)))))
+      ((= name (js:binding)) (or ("=" (js:expression 0 0) (var-given name fixed (one-value))) ((no-value fixed 0) (let-comes name)))))
   (maybe "," (js:var fixed)))
 (rule (js:let fixed)
   (or ((sees "{" "[") (js:pattern-given (BINDS-LET-or fixed)))

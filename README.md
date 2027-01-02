@@ -121,7 +121,10 @@ Open the printed directory under `target/against/apps-0.*/` for
 `matrix.md`, `matrix.json` and per-seed replays. Reports distinguish
 outright wins from confirmed **1.1× wins**. Quench needs at least 1.1×
 each reference engine’s throughput and at most 1/1.1 of its startup time and peak RSS.
-The medians and at least 80% of five or more pairs must meet each target.
+A separate interleaved trial checks the mode order on each metric. Default
+must beat no-JIT and AOT must beat default on startup, throughput and peak
+RSS. Ties fail this strict order. The median and at least 80% of five or
+more pairs must meet each of the nine external and six internal targets.
 A timed matrix exits 0 when every case meets all targets, 3 for missed
 or uncertain targets and 1 for a failed job. See the
 [benchmark guide](benches/README.md#seeded-lua-against-the-llvm-printer)

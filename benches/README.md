@@ -231,6 +231,14 @@ The table gives raw ratio targets. Reports also show `factor`, reference cost di
 | Throughput | ≥ 1.1 | Trips per second using full time minus paired setup time (v2 and portable) or zero-trip time (v1) |
 | Memory | ≤ 1/1.1 | Peak resident set of the full run, KiB |
 
+In portable runs, a separate trial interleaves the three Quench modes.
+For each metric the default must strictly beat no-JIT, and AOT must
+strictly beat the default. This requires less startup time, higher
+throughput and less peak RSS. Each step must have a factor above 1
+at the median and in at least 80% of five or more pairs. This adds
+six order checks to the nine external 1.1× checks. A tie cannot pass.
+The order checks use the same app, trip counts, oracle and noise rules.
+
 A small Linux helper built with `cc` measures from `posix_spawn` through
 exit with a monotonic clock. Startup includes launch, initialization,
 zero-trip output and teardown with warm file caches. Compilation and Python
@@ -307,7 +315,7 @@ least 80% paired wins. Any greater than 5% regression on another metric,
 paired loss, unavailable metric, slower LLVM comparison, or lost compiler
 pass vetoes acceptance. Proofs, Lua and JavaScript smoke cases, an
 independent XS case and all selected comparisons run before promotion.
-Promotion requires the candidate to beat each matching reference by at least 1.1× on **each** of startup, peak RSS and throughput.
+Promotion requires the candidate to meet the mode order in portable runs and beat each matching reference by at least 1.1× on **each** of startup, peak RSS and throughput.
 Each metric must meet the target at the median and in at least 80% of
 the pairs. A partial gain leaves the incumbent unchanged.
 

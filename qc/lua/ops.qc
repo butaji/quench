@@ -539,7 +539,7 @@
 (def (lua-cell (w val)) val (let (v (at-hand w) c (allocate K-VALS 1 16 16)) (do (store8 c 8 v) c)))
 ;; The upper half of a closure's function word carries its call kind.
 ;; The capture count brings it along without an extra construction row.
-(def JS-ARROW (<< 1 32)) (def JS-CLASS (<< 2 32))
+(def JS-NONCONSTRUCTOR (<< 1 32)) (def JS-CLASS (<< 2 32))
 (def JS-ARITY 34)   ; formal length plus one, zero on library and internal functions
 (def (js-flags x) (& x (<< -1 32)))
 (def (lua-closure f captures) val
