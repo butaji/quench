@@ -78,6 +78,7 @@
 (def F-OUTSIDE 78)
 (def F-NO-NEWINDEX 80)
 (def F-NO-SUB 82)
+(def F-NO-OBJECT 84)
 (def F-CALLED 94)      ; v is the function numbered BASE: here it is that one that is called
 (def F-PART 74)        ; was v just made by str-part(s, from, m)?
 (def F-EXACT 68)       ; is v a float made directly from a small integer?
@@ -430,7 +431,7 @@
           ;; so count it once. Keep at least another live set and the previous high-water mark.
           ;; A pending list can exceed the live set. Always leave room for it
           ;; or a second slide will find nothing to reclaim and repeat forever.
-          (spaces! at-then size-then to end (if (not (and stays want)) budget (max (- (had-before used slides) live) (max want (max live (- budget live))))) stays)
+          (spaces! at-then size-then to end (if (not (and stays want)) budget (max (- (had-before used slides) live) (max want (if (< (<< freed 1) made) (+ budget live) (max live (- budget live)))))) stays)
           ;; From now on the heap stays here: nobody needs the other spaces.
           (if (and stays (not slides)) (do (seldom slides) (emptied at-then to) (emptied (load8 HEAP 8) (+ at-then (* SPACES size-then)))))
           ;; A full next window will force a new arena. Drop the empty destination now.

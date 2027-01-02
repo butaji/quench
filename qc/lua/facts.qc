@@ -1627,6 +1627,11 @@
       (do (if (& what (<< 1 k)) (let (root (case k 0 R-GENERATOR-PROTO 1 R-ITEMS-PROTO 2 R-PROMISE-PROTO R-LATER-PROTO)) (do (asks-behind root) (all-names-asked (loadv ROOTS root))))) (go (+ k 1)))
       ;; the library calls them although no row does
       (do (join-any! (gets 0 0)) (asks-behind R-OBJECT-PROTO) (asks-behind R-TYPE-ERROR-PROTO) (asks-behind R-ERROR-PROTO) (asks-behind R-ARRAY-PROTO)))))
+(def (js-ignores-self? f)
+  (if JS
+    (or (u< (- f JS-MATH) 14)
+        (case f (js-string js-number-of js-parse-int js-parse-float js-is-nan js-is-finite js-log js-pow js-round js-max js-min js-from-codes) 1 0))
+    0))
 (closed (done-with f t i n self)
   (rec go (k 1) (if (<= k (if (< n 0) 1 n)) (do (shown-by (lib-gets t i k self)) (go (+ k 1)))))
   (let (what (what-done f))
@@ -1646,7 +1651,7 @@
     (if (and JS (case f (js-copy-fields js-fields-of) 1 0)) (rec go (k 1) (if (<= k (if (< n 0) 1 n)) (do (order-seen (lib-gets t i k self)) (go (+ k 1))))))
     ;; the arrays and patterns that these give are none of the program's tables, and find their methods like all
     (let (root (if JS (case f (js-split js-slice js-concat js-splice js-re-exec js-str-match js-pieces-over js-array-of js-rest-items js-items-of js-keys js-block-told) R-ARRAY-PROTO js-fields-of R-OBJECT-PROTO (js-new-regexp js-pattern) R-REGEXP-PROTO 0) 0)) (if root (asks-behind root)))
-    (if (& what ASKS-PLAIN) (rec go (k 1) (if (<= k (if (< n 0) 1 n)) (do (plain-asked (lib-gets t i k self)) (if (< n 0) (if (load8 PROVING 0) (do (next-question) (each-of (lib-gets t i k self) one-in-texts 0)))) (go (+ k 1))))))
+    (if (& what ASKS-PLAIN) (rec go (k (if (and JS (js-ignores-self? f)) 2 1)) (if (<= k (if (< n 0) 1 n)) (do (plain-asked (lib-gets t i k self)) (if (< n 0) (if (load8 PROVING 0) (do (next-question) (each-of (lib-gets t i k self) one-in-texts 0)))) (go (+ k 1))))))
     (if (& what GIVES-TEXT) (if (load8 PROVING 0) (do (next-question) (each-of (lib-gets t i 1 self) one-in-texts 0))))
     (if (& what SHOWS) (rec go (k 1) (if (<= k (if (< n 0) 1 n)) (do (shown-through (lib-gets t i k self)) (go (+ k 1))))))
     (if (& what 2) (rec go (k 1) (if (<= k (if (< n 0) 1 n)) (do (handed-out (lib-gets t i k self)) (go (+ k 1)))))
@@ -1863,6 +1868,7 @@
       (and (= what 12) (> (same-in-all s full-count) 0)) (const (same-in-all s full-count) VAL)
       (= what 12) (do (narrow v (least-count s) HIGHEST) (simple v))
       (= what 2) (const (number-seen? v) INT)
+      (= what F-NO-OBJECT) (const (if (and (not (load8 PROVING 0)) (not (some-of (seen-what v) answers-itself?))) 1 0) INT)
       (= what 4) (const (- (!= (nowhere-behind? s (key-in v)) 0) 1) INT)
       (= what 3) (let (index (int (loadv ROOTS R-INDEX)) k (if (and (known v) (!= (lo v) index)) (int (name-with (pointer (lo v)))) index)) (if k (const k VAL) (const -1 INT)))
       (= what 8) (const (if (methods-known?) 0 -1) INT)
