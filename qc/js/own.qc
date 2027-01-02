@@ -1,5 +1,6 @@
 ;; WHAT ONLY THE LIBRARY'S OWN TEXTS CALL (js/library.qc), as `#name`: what JavaScript has no words for. And how those texts are read.
 (use "js/library.qc")
+(use "js/json.qc")
 (closed (js-callable (f val) (self val) (x val)) val (if (function-object? x) x (thrown (type-error-of x " is not a function"))))
 (def (type-error-of (x val) text) val (js-error-object (loadv ROOTS R-TYPE-ERROR-PROTO) (str-join (if (js-object? x) (str-text "object") (js-text x 0)) (str-text text))))
 (closed (js-at-place (f val) (self val) (x val) (n val) (none val)) val (int-word (js-pos x (js-integer n) (js-integer none))))
@@ -48,10 +49,11 @@
 (closed (js-finds (f val) (self val) (t val) (k val)) val (let (k (js-exact-key k)) (if (int? k) (integer-get t k) (slot-get (field-slot t k)))))
 (closed (js-keeps (f val) (l val)) val (let (t (lua-pick l 1) k (js-exact-key (lua-pick l 2)) v (lua-pick l 3)) (do (raw-put t k v (if (int? k) 0 (field-slot t k))) (val 0))))
 (def (js-single (f val) (self val) (x val)) val (num-val (num (f32 (f32 (int (as-float (js-number x))) 1) 0))))
-;; Milliseconds: 0 since 1970, 1 on a clock that is never set. And days and dates, reckoned as for Lua (lua/system.qc).
+(room FIRST-ASKED 8)
+;; Milliseconds: 0 since 1970, 1 since it was first asked, on a clock that is never set. And days and dates, reckoned as for Lua (lua/system.qc).
 (closed (js-clock (f val) (self val) (kind val)) val
   (let (kind (int-of kind) t (fresh 16))
-    (do (only-at-run) (sys 228 kind t) (if kind (num-val (f+ (f* (float (load8 t 0)) 1000.0) (f/ (float (load8 t 8)) 1000000.0))) (int-val (+ (* 1000 (load8 t 0)) (/ (load8 t 8) 1000000)))))))
+    (do (only-at-run) (sys 228 kind t) (if kind (let (now (+ (* 1000000000 (load8 t 0)) (load8 t 8))) (do (if (= (load8 FIRST-ASKED 0) 0) (store8 FIRST-ASKED 0 now)) (num-val (f/ (float (- now (load8 FIRST-ASKED 0))) 1000000.0)))) (int-val (+ (* 1000 (load8 t 0)) (/ (load8 t 8) 1000000)))))))
 (closed (js-days (f val) (self val) (y val) (m val) (d val)) val (int-val (days-until (js-integer-wide y) (js-integer-wide m) (js-integer-wide d))))
 (closed (js-date (f val) (self val) (t val)) val
   (let (d (date-of (fresh 64) (js-integer-wide t)) a (js-empty)) (rec go (i 0) (if (< i 7) (do (js-push-any a (int-val (date-at d i))) (go (+ i 1))) a))))
@@ -90,7 +92,7 @@
 ;; The list of the bindings remembers which were read: a finished program has it, too.
 (def (text-read? n) (!= (integer-get (loadv ROOTS R-BINDINGS) (int-word n)) 0))
 (def (said? p n) (and (bit-of-room NAMES-SAID (load2 p 2)) (not (text-read? n)) (or (= (load2 p 6) 0) (text-read? (- (load2 p 6) 1))) (is-name? (+ p 8 (load1 p 4)) (load1 p 5))))
-(data (JS-OWN) ("#fn" js-callable) ("#at" js-at-place) ("#int" js-whole) ("#array" js-is-array) ("#object" js-no-null) ("#keys" js-keys) ("#above" js-above-of) ("#proto" js-below) ("#trim" js-trimmed) ("#single" js-single) ("#lib" js-gets-own) ("#answers" js-answers-for ALL) ("#block" js-block-told) ("#table" js-plain-table) ("#find" js-finds) ("#keep" js-keeps ALL) ("#clock" js-clock) ("#days" js-days) ("#date" js-date) ("#plain" js-plain-of))
+(data (JS-OWN) ("#fn" js-callable) ("#at" js-at-place) ("#int" js-whole) ("#array" js-is-array) ("#object" js-no-null) ("#keys" js-keys) ("#above" js-above-of) ("#proto" js-below) ("#trim" js-trimmed) ("#single" js-single) ("#lib" js-gets-own) ("#answers" js-answers-for ALL) ("#block" js-block-told) ("#table" js-plain-table) ("#json" js-json) ("#jsontext" js-json-text) ("#find" js-finds) ("#keep" js-keeps ALL) ("#clock" js-clock) ("#days" js-days) ("#date" js-date) ("#plain" js-plain-of))
 ;; What a group gives goes into its object, where no loop finds it.
 (closed (js-gets-own (f val) (self val) (to val) (from val)) val
   (let (o (js-own-holder to))

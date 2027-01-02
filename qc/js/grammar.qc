@@ -82,6 +82,7 @@
       ("null" (plain-seen JS-NULL) (js:suffixes -1))
       ("true" (plain-seen TRUE) (js:suffixes -1))
       ("false" (plain-seen FALSE) (js:suffixes -1))
+      ((when (json-here?)) (json-literal) (js:suffixes -1))
       ((sees "[") (js:array) (js:suffixes -1))
       ((sees "{") (js:object) (js:suffixes -1))
       ((sees "`") (js:text) (js:suffixes -1))

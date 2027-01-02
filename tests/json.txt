@@ -1,0 +1,57 @@
+1,2.5,-3,a,true,false,,1000,-0.005,0
+2 1,2,b
+a
+Aé😀 / \ " 7 -Infinity
+3
+{"2":1,"a":1,"b":"x\"\n\u0001é","c":[1,null,null,null,null,null],"e":{"f":{}},"g":[],"h":true,"i":0}
+{
+  "a": [
+    1,
+    {
+      "b": 2
+    }
+  ],
+  "c": {},
+  "d": []
+}
+{
+--"a": [
+----1,
+----{
+------"b": 2
+----}
+--]
+}
+{"a":2,"b":"z"} undefined undefined "q" null
+"K" {"x":"Kx"} "1970-01-01T00:00:00.000Z"
+{"a":[2,4,{"b":6}],"c":8} 3
+true Unexpected end of JSON input
+true Expected property name or '}' in JSON at position 1 (line 1 column 2)
+true Unexpected end of JSON input
+true Expected ':' after property name in JSON at position 4 (line 1 column 5)
+true Expected double-quoted property name in JSON at position 7 (line 1 column 8)
+true Expected ',' or ']' after array element in JSON at position 3 (line 1 column 4)
+true Unexpected end of JSON input
+true Unterminated string in JSON at position 4 (line 1 column 5)
+true Bad escaped character in JSON at position 2 (line 1 column 3)
+true Unexpected number in JSON at position 1 (line 1 column 2)
+true Unterminated fractional number in JSON at position 2 (line 1 column 3)
+true No number after minus sign in JSON at position 1 (line 1 column 2)
+true Exponent part is missing a number in JSON at position 2 (line 1 column 3)
+true Unexpected non-whitespace character after JSON at position 3 (line 1 column 4)
+true Unexpected token 'x', "
+
+  x" is not valid JSON
+true Expected property name or '}' in JSON at position 1 (line 1 column 2)
+true Expected ',' or '}' after property value in JSON at position 7 (line 1 column 8)
+true Bad control character in string literal in JSON at position 1 (line 1 column 2)
+true Bad Unicode escape in JSON at position 5 (line 1 column 6)
+true Unexpected token 'x', ...",15,16,17,x,18,19,20"... is not valid JSON
+"undefined" is not valid JSON
+"[object Object]" is not valid JSON
+true Converting circular structure to JSON
+{"x":1} {"z":3}
+101650 666.3333333333334 true
+1400 a
+1399 75,-7,true,,[object Object] 75359
+5 true

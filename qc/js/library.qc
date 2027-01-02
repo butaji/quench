@@ -97,7 +97,8 @@
     ("WeakSet" ":class WeakSet{#m;constructor(x){this.#m=new Map;if(x!=null)for(const e of x)this.add(e)}has(k){return this.#m.has(k)}delete(k){return this.#m.delete(k)}add(k){if(k===null||typeof k!=='object'&&typeof k!=='function')throw new TypeError('Invalid value used in weak set');this.#m.set(k,true);return this}}")
     ("WeakRef" ":class WeakRef{#o;constructor(o){this.#o=o}deref(){return this.#o}}")
     ("FinalizationRegistry" ":class FinalizationRegistry{constructor(f){#fn(f)}register(){}unregister(){return false}}")
-    ("performance" ":(()=>{const o=#clock(1);return {timeOrigin:#clock(0),now(){return #clock(1)-o},mark(n){return {name:n,startTime:#clock(1)-o}},measure(){return {duration:0}}}})()")
+    ("JSON" ":{parse(s,f){const o={'':#json(s)};if(typeof f!=='function')return o[''];const walk=(o,k)=>{const v=o[k];if(v!==null&&typeof v==='object')for(const i of Object.keys(v)){const x=walk(v,i);if(x===undefined)delete v[i];else v[i]=x}return f.call(o,k,v)};return walk(o,'')},stringify(v,f,g){let k;if(Array.isArray(f)){k=[];for(const x of f)if((typeof x==='string'||typeof x==='number')&&k.indexOf(''+x)<0)k.push(''+x)}g=typeof g==='number'?'          '.slice(0,Math.max(0,#int(g))):typeof g==='string'?g.slice(0,10):'';return #jsontext({'':v},typeof f==='function'?f:undefined,k,g)}}")
+    ("performance" ":{get timeOrigin(){return #clock(0)-#clock(1)},now(){return #clock(1)},mark(n){return {name:n,startTime:#clock(1)}},measure(){return {duration:0}}}")
     ("RangeError" ":(()=>{class RangeError extends Error{constructor(m){if(new.target===undefined)return new RangeError(m);super(m)}}#lib(RangeError.prototype,{name:'RangeError',message:''});return RangeError})()")
     ("EvalError" ":(()=>{class EvalError extends Error{constructor(m){if(new.target===undefined)return new EvalError(m);super(m)}}#lib(EvalError.prototype,{name:'EvalError',message:''});return EvalError})()")
     ("URIError" ":(()=>{class URIError extends Error{constructor(m){if(new.target===undefined)return new URIError(m);super(m)}}#lib(URIError.prototype,{name:'URIError',message:''});return URIError})()")
@@ -166,4 +167,4 @@
     ("toLocaleTimeString" "(){return this.#$say(a=>(a[3]+11)%12+1+':'+Date.#$pad(a[4],2)+':'+Date.#$pad(a[5],2)+(a[3]<12?' AM':' PM'))}")
     ("toLocaleString" "(){return this.#$say(()=>this.toLocaleDateString()+', '+this.toLocaleTimeString())}")))
 ;; A program that says the first has the second answered for by the library.
-(data (JS-ANSWERED) ("Map" "size") ("Set" "size"))
+(data (JS-ANSWERED) ("Map" "size") ("Set" "size") ("performance" "timeOrigin"))
