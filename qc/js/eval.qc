@@ -13,13 +13,6 @@
       (if (= (list-count r) 1) (lua-one-1 (list-at r 0) env)
         (thrown (js-error-object (loadv ROOTS R-SYNTAX-PROTO) (list-at r 1)))))))
 
-;; new Function(names.., text): the text of a function, read as eval reads it.
-(closed (js-new-function (f val) (l val)) val
-  (let (n (list-count l)
-        names (rec go (i 1 s (str-text "")) (if (>= i (- n 1)) s (go (+ i 1) (str-join (if (= i 1) s (str-join s (str-text ","))) (js-text (list-at l i) 0)))))
-        body (if (> n 1) (js-text (list-at l (- n 1)) 0) (str-text "")))
-    (js-evaluate (str-join (str-join (str-text "(function anonymous(") names) (str-join (str-text "\n) {\n") (str-join body (str-text "\n})")))) (val 0))))
-
 ;; Only a possible direct eval can name every visible local. Use the same
 ;; cells as closures, including writes performed after the call returns.
 (def (eval-here? (x val)) (and (comes? '(') (= x (name-of "eval"))))
@@ -44,7 +37,20 @@
                 (emit lua-field (if (and special (not (cell? i))) (emit-op lua-cell v 0 -1) v) env (name-reg env name)))))
           (s F-FREE (if fixed (+ fixed 1) mark)) (go (+ i 1) fixed))))
     from))
-(def (eval-env) val (loadv ROOTS R-EVALUATING))
+;; A function constructor gives the byte position at which the body must begin.
+;; Its parameters and body cannot supply each other's delimiters.
+(def (dynamic-function?) (int? (loadv ROOTS R-EVALUATING)))
+(def (eval-env) val (if (dynamic-function?) (val 0) (loadv ROOTS R-EVALUATING)))
+(def (dynamic-boundary) (if (!= (js-here) (int-of (loadv ROOTS R-EVALUATING))) (syntax "invalid parameter list")))
+(rare (js-new-function (f val) (l val)) val
+  (let (last (- (list-count l) 1)
+        head (rec go (i 1 s (append-byte (text-buffer) 40))
+               (if (>= i last) (append-byte (append-byte s 10) 41)
+                 (go (+ i 1) (append-all (if (= i 1) s (append-byte s 44)) (js-text (list-at l i) 0)))))
+        at (str-len head) body (if (> last 0) (js-text (list-at l last) 0) (empty-str))
+        text (append-all (append-byte (append-byte head 123) 10) body)
+        made (js-evaluate (text-done (append-byte (append-byte text 10) 125)) (int-word at)))
+    (raw-set (js-home made) (name-of "name") (name-of "anonymous")) made))
 (def (eval-strict?) (and (eval-env) (field-get (eval-env) (name-of ""))))
 (def (eval-local? (name val))
   (or (load8 JS-STRICT 0)
@@ -68,3 +74,5 @@
 (def (eval-statement?) (and (eval-env) (= (g F-FRAME) 0)))
 (def (eval-completion) (single (g F-ABOUT)))
 (def (eval-over) (if (eval-env) (emit O-RET 0 (g F-ABOUT) 0)))
+
+(apart (js-empty-function (f val)) val (val 0))

@@ -23,7 +23,7 @@
 (room GIVEN-UP 8)         ; the program can ask for any name, since it goes through a table or loads texts, or it is too large for a proof
 (room NEEDED-BLOCKS 8)
 (def (need-block key) (store8 NEEDED-BLOCKS 0 (| (load8 NEEDED-BLOCKS 0) (- 0 key))))
-(def (loads-code? f) (or (and JS (case f (js-eval js-direct) 1 0)) (case f (lib-load lib-loadfile lib-dofile lib-require) 1 0)))
+(def (loads-code? f) (or (and JS (case f (js-eval js-direct js-new-function) 1 0)) (case f (lib-load lib-loadfile lib-dofile lib-require) 1 0)))
 (def (loader-or-searcher? f) (or (loads-code? f) (case f (lib-from-preload lib-from-file) 1 0)))
 (def (any-name? f)
   (if (or (loader-or-searcher? f) (= f lib-next) (= f lib-pairs)) (store8 GIVEN-UP 0 1)
@@ -1742,7 +1742,7 @@
   ;; The first argument witnesses a call. An unknown target can be any method.
   (if JS (do (join-any! (gets f 0))
              (case f 0 (receiver-missed t i 1 n) (js-call js-apply) (if (or (< n 1) (some-of (seen-what (argument t i 1)) callable?)) (receiver-missed t i 2 n))
-               js-sort (js-callback t i n 2) (js-str-replace js-str-replace-void) (js-callback t i n 3) (js-eval js-direct) (receiver-missed t i 1 0) 0)))
+               js-sort (js-callback t i n 2) (js-str-replace js-str-replace-void) (js-callback t i n 3) (js-eval js-direct js-new-function) (receiver-missed t i 1 0) 0)))
   (if (and JS (> n 0) (case f (js-protect js-call js-apply) 1 0) (blocks? (seen-what (argument t i 1))))
       (if (= f js-protect) (block-run p t i n) (lib-sends p (argument t i 1) t i n (if (= f js-call) 1 2) all)) (do
   (if (= f lib-setmetatable)

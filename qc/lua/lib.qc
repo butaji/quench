@@ -335,7 +335,9 @@
 (def (bind-lib (t val) name f how x) val
   (let (holds (if (& how STEP) (make-closure x 0 0) (loadv ROOTS x))
         c (make-closure (if (& how ALL) (listing f) f) (& how ALL) (+ JS (!= (& how (| ROOT STEP)) 0))))
-    (if JS (store8 c 16 0)) (if (& how (| ROOT STEP)) (store8 c (+ 16 (* 8 JS)) holds))
+    (if JS (do (store8 c 16 0)
+      (if (>> how 3) (store8 c 8 (| (| f JS-NONCONSTRUCTOR) (<< (>> how 3) JS-ARITY))))))
+    (if (& how (| ROOT STEP)) (store8 c (+ 16 (* 8 JS)) holds))
     (raw-set t (name-of name) c) c))
 (def (bind-row (t val) at)
   (let (end (behind-term at) to (rec go (p (+ at 8)) (if (= (term-kind (load8 p 0)) TERM-TOKEN) (go (+ p 8)) p)) many (>> (- end to) 3))
