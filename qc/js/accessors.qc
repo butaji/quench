@@ -20,7 +20,7 @@
 (rare (own-method? p)
   (let (p (past-blanks p) c (load1 p 0))
     (if (= c ':') (= (load8 (past-blanks (+ p 1)) 0) (load8 "function" 8))
-      (and (= c '(') (= (load1 (past-blanks (+ 1 (rec go (p p) (if (case (load1 p 0) (')' 0) 1 0) p (go (+ p 1)))))) 0) '{')))))
+      (and (= c '(') (= (load1 (past-blanks (+ 1 (rec go (p (+ p 1)) (if (case (load1 p 0) (')' '(' '{' '"' 39 0) 1 0) p (go (+ p 1)))))) 0) '{')))))
 ;; What stands behind `defineProperty` and the like: of an object that one path of names says, the name may be written out.
 (rare (definition-noted kind)
   (let (p (behind-path (g POS)))

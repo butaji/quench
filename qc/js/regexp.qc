@@ -583,7 +583,7 @@
   (let (old (loadv ROOTS R-RE-LAYOUT))
     (if (!= old 0) old
       (let (l (loadv ROOTS R-EMPTY)
-            l (layout-with l (name-of "source"))
+            l (layout-sure l (name-of "source"))
             l (layout-with l (name-of "flags"))
             l (layout-with l (name-of "__prog"))
             l (layout-with l (name-of "global"))
@@ -599,7 +599,7 @@
   (let (old (loadv ROOTS R-RE-ARR-LAYOUT))
     (if (!= old 0) old
       (let (l (loadv ROOTS R-EMPTY)
-            l (layout-with l (name-of "index"))
+            l (layout-sure l (name-of "index"))
             l (layout-with l (name-of "input"))
             l (layout-with l (js-length)))
         (store8 ROOTS R-RE-ARR-LAYOUT l) (holds-any l)))))

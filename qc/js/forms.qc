@@ -123,7 +123,8 @@
     (let (k (key-of v)) (if (int? k) (constant (reg) k) (- 0 (int (named (js-text v 0))))))))
 (def (plain-field?) (and (case (g TOK) ('<name>' '<string>') 1 0) (comes-next? ':') (not (digit-text? (token))) (not (name-is? (token) "__proto__"))))
 ;; `async`, `get`, `set` and `*` in front of a name.
-(def (name-ends?) (let (p (g POS) line (g LINE) c (blank)) (do (s POS p) (s LINE line) (case c ('(' ',' '}' ':' '=' ';') 1 0))))
+(def (letter-ahead) (let (p (g POS) line (g LINE) c (blank)) (do (s POS p) (s LINE line) c)))
+(def (name-ends?) (case (letter-ahead) ('(' ',' '}' ':' '=' ';') 1 0))
 (closed (prefix-passed)
   (rec go (how 0)
     (let (x (name-seen) bit (if (comes? '*') IS-MANY (or (= x (val 0)) (name-ends?)) 0 (= x (name-of "async")) IS-ASYNC (= x (name-of "get")) IS-GET (= x (name-of "set")) IS-SET 0))
@@ -228,21 +229,32 @@
 (def (arrow-with w) (| (rest-with w) FOR-ARROW))
 (def (js-directives-kept) (load8 JS-STRICT 0))
 
-;; LET, before its time: a function in front of a declaration can name what is declared. MISSED has for each name, by its hash, when a function last named it
-;; without having it, and what it found. If that is no older than the block of the declaration, the function around is read again, and the block begins with
+;; LET, before its time: a function in front of a declaration can name what is declared. MISSED leads, by the hash of a name, to what is noted of it: the next
+;; of that hash 4, when a function last named it without having it 4, the name 8, and what it found 4. If that is no older than the block of the declaration, the function around is read again, and the block begins with
 ;; that name. EARLY: these names, by the place of the block: what follows 4, twice the block and whether it is a constant 4, the name 8.
 (def NAMES-MISSED 1024)
-(room MISSED (* 8 NAMES-MISSED))
+(room MISSED (* 4 NAMES-MISSED))
 (room TIMES 8)
 (def (time-now) (let (n (+ (load8 TIMES 0) 1)) (do (store8 TIMES 0 n) n)))
-(def (missed-at (name val)) (+ MISSED (<< (& (str-hash name) (- NAMES-MISSED 1)) 3)))
-(def (js-missed (name val) i) (if (g F-FRAME) (let (p (missed-at name)) (do (store4 p 0 (time-now)) (store4 p 4 (+ i 1))))))
 (room EARLY 1024)
 (def (early-of at) (+ EARLY (<< (& at 255) 2)))
+(def (notes-room bytes) (let (n (+ (load8 NOTES-END 0) 16)) (do (if (>= (+ n bytes) NOTES-SIZE) (syntax "too many names")) (store8 NOTES-END 0 (+ n (- bytes 16))) n)))
+;; The first note of NAME, from N on, that found no more than I, if LESS, else no less.
+(closed (missed-note n (name val) i less)
+  (let (p (+ NOTES n)) (if (or (= n 0) (and (= (loadv p 8) name) (if less (<= (load4 p 16) i) (>= (load4 p 16) i)))) n (missed-note (load4 p 0) name i less))))
+(def (missed-head (name val)) (+ MISSED (<< (& (str-hash name) (- NAMES-MISSED 1)) 2)))
+;; A note that found as much or more says nothing beside a new one: that takes its place.
+(closed (js-missed (name val) i)
+  (if (g F-FRAME)
+    (let (head (missed-head name) n (missed-note (load4 head 0) name (+ i 1) 0)
+          n (if n n (let (n (notes-room 32)) (do (store4 (+ NOTES n) 0 (load4 head 0)) (store8 (+ NOTES n) 8 name) (store4 head 0 n) n))))
+      (store4 (+ NOTES n) 4 (time-now)) (store4 (+ NOTES n) 16 (+ i 1)))))
+;; Did a function name it after TIME and find no more than the first N locals?
+(closed (missed? n (name val) i time)
+  (let (n (missed-note n name i 1)) (if n (or (> (load4 (+ NOTES n) 4) time) (missed? (load4 (+ NOTES n) 0) name i time)) 0)))
 (closed (early-noted at (name val) fixed)
-  (let (n (+ (load8 NOTES-END 0) 16) p (+ NOTES n) head (early-of at))
-    (if (>= n NOTES-SIZE) (syntax "too many names"))
-    (store8 NOTES-END 0 n) (store4 p 0 (load4 head 0)) (store4 p 4 (+ at at fixed)) (store8 p 8 name) (store4 head 0 n)))
+  (let (n (notes-room 16) p (+ NOTES n) head (early-of at))
+    (store4 p 0 (load4 head 0)) (store4 p 4 (+ at at fixed)) (store8 p 8 name) (store4 head 0 n)))
 (def BORN-EARLY 2)
 ;; Its number comes from the other end, so that what is known of all other locals stays with them.
 (def (early-local (name val) n fixed)
@@ -265,8 +277,8 @@
       (new-local name 0))))
 ;; Local I has its value now: who named it so far did so before its time.
 (closed (early-asked i (name val) fixed)
-  (let (b (g FRAME-TOP) p (missed-at name))
-    (if (and (> (load4 p 0) (load8 b 56)) (<= (load4 p 4) (load8 b 8))) (do (early-noted (load8 b 48) name (!= fixed 0)) (learnt-of i)))))
+  (let (b (g FRAME-TOP))
+    (if (missed? (load4 (missed-head name) 0) name (load8 b 8) (load8 b 56)) (do (early-noted (load8 b 48) name (!= fixed 0)) (learnt-of i)))))
 (def (learnt-of i) (if (or (= (g LEARNED) 0) (< i (g LEARNED))) (s LEARNED (+ i 1))))
 (def (let-given i r) (do (ready-now (- -1 i)) (variable-at (- -1 i)) (assign-to (e-kind) (e-a) (e-b) r)))
 (def (let-over fixed i (name val) r)

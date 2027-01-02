@@ -205,7 +205,7 @@
 (def MAKES 8192)    ; `born`: a new object of the kind that its first argument says
 ;; Bits 8 and 9 are the result kind. The upper 16 bits of QC notes hold the signed result fact.
 
-(def TABLE (* 65536 FN))
+(def TABLE (* 262144 FN))
 ;; Its rooms, close enough for its code to name them in 4 bytes, and the stack of values.
 (def ROOMS-AT (<< 1 30))
 (def VALUES-AT (<< 3 30))

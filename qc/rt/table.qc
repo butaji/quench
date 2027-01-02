@@ -311,6 +311,8 @@
       (if (= x 0) (if (and name (< n MOST-NAMES) (< many MOST-SHARED)) (layout-new l k) x)
         (let (key (at (keys-of x) (added-at x))) (or (= key k) (and (not name) (same-contents key k)))) x
         (go (loadv x 56) (+ many 1))))))
+;; The same for an object of the library: there is one, however many others came first.
+(def (layout-sure (l val) (k val)) val (let (x (layout-with l k)) (if (= x 0) (layout-new l k) x)))
 ;; The first shared layout gives a name its preferred slot. Later layouts use it if free and near: each slot that they pass over is a word less in every table. A name
 ;; that is further off gets a new one: the library names some that a program has in many tables, and has but one table itself.
 ;; JavaScript tells names in the order in which they came, so there none is passed over or filled later.

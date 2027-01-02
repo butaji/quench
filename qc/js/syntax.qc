@@ -144,6 +144,8 @@
 (def (loosest? power) (= power 0))
 (def (assigns?) (= (right-power (g TOK)) WRITES-TO))
 (def (begins-line?) (g LAST-LINE))
+;; A statement that began with a step or with `new` is an expression of several parts.
+(def (more-parts?) (or (comes? '?') (binds? 0)))
 (def (postfix?) (and (= (right-power (g TOK)) STEPS-BY) (not (begins-line?))))
 (def (writes?) (or (assigns?) (postfix?)))
 (def (js-whole?) (& (load1 (capture-flag (find (name-of "arguments"))) 0) WHOLE))
@@ -342,7 +344,7 @@
         p (emit-op lua-index a (name-reg a (js-prototype)) -1)
         many-at (g POOL-TOP) t (js-made from p))
     (store8 w 0 t) (store8 w 8 many-at) (store8 w 16 (g F-FREE)) (store8 w 24 (g ROW-TOP)) (store8 w 32 (g POOL-TOP)) (store8 w 40 1)
-    (store8 many-at 8 (layout-with (loadv many-at 8) (js-length)))
+    (store8 many-at 8 (layout-sure (loadv many-at 8) (js-length)))
     w))
 ;; An object written in the program: what it has no name for its prototype has, which is the one of all objects if no other is given.
 (def (object-begins) (let (p (constant (reg) (val 0)) w (table-begins)) (do (emit js-linked (load8 w 0) (load8 w 0) p) w)))
@@ -652,16 +654,15 @@
         (go-back-to start)))
     outer))
 (def (js-read-again) (do (store8 PASSES 0 0) (store8 JS-STRICT 0 (eval-strict?))))
-(def (js-read-from p) (store8 NOTES-END 0 0) (store8 SOURCE-AT 0 p) (store8 AHEAD-AT 0 0) (store8 LEAPS 0 0) (clear-wide FUNCTION-ENDS 4096) (clear-wide EARLY 1024) (clear-wide TOP-USED 512) (clear-wide MARKS 4096))
+(def (js-read-from p) (store8 NOTES-END 0 0) (store8 SOURCE-AT 0 p) (store8 AHEAD-AT 0 0) (store8 LEAPS 0 0) (clear-wide FUNCTION-ENDS 4096) (clear-wide EARLY 1024) (clear-wide MISSED (* 4 NAMES-MISSED)) (clear-wide TOP-USED 512) (clear-wide MARKS 4096))
 (def NAMES-VAR 1) (def NAMES-INNER 3) (def NAMES-FUNCTION 4) (def NAMES-LEXICAL 5) (def NAMES-CONST 6)
+(def IN-HEAD 8)   ; beside it: in the head of a loop, where `in` ends the names
 ;; What the bodies name, all together: a bit for each hash. A variable of the script that none of them names needs no field, it lives in a register.
 (room TOP-USED 512)
 (def (top-mark (s val)) (let (b (& (str-hash s) 4095) p (+ TOP-USED (>> b 3))) (store1 p 0 (| (load1 p 0) (<< 1 (& b 7))))))
 (def (top-used? (s val)) (let (b (& (str-hash s) 4095)) (& (>> (load1 (+ TOP-USED (>> b 3)) 0) (& b 7)) 1)))
 (rare (js-noted what last)
-  (let (n (+ (load8 NOTES-END 0) 16) p (+ NOTES n))
-    (if (>= n NOTES-SIZE) (syntax "too many names"))
-    (store8 NOTES-END 0 n)
+  (let (n (notes-room 16) p (+ NOTES n))
     (store4 p 0 (- (g POS) (load8 SOURCE-AT 0))) (store4 p 4 what) (store4 p 8 0) (store4 p 12 (g LINE))
     (store4 (+ NOTES last) 8 n) n))
 (def (js-to-note p) (do (s POS (+ (load8 SOURCE-AT 0) (load4 p 0))) (s LINE (load4 p 12))))
@@ -727,32 +728,32 @@
     (rec go (prev ';' names -1 list 0 last head)
       (let (k (g TOK))
         (if (not (& (js-does k) LOOKED-AT)) (do (next) (go k names list last))
-          (let (depth (- (load8 AHEAD-AT 0) deep) word (or (= prev '.') (= prev '?.')))
+          (let (depth (- (load8 AHEAD-AT 0) deep) word (or (= prev '.') (= prev '?.') (case k ('function' 'class' 'var' 'let' 'const') (case (letter-ahead) (':' ',' '}') 1 '(' (!= k 'function') 0) 0)))
             (case k
               '<name>'
-                (let (x (token) bit (name-bit x) special (bit-of-room SPECIAL-NAMES bit) pair (case (if special (str-len x) 0) 3 (and (not word) (or (name-is? x "get") (name-is? x "set")) (not (name-ends?))) (6 14 16) (let (k (definition? x)) (do (if (and k (not (load8 OWN-TEXT 0))) (definition-noted k)) 0)) 0) front (and special (or (name-is? x "async") (name-is? x "await"))))
+                (let (x (token) bit (name-bit x) special (bit-of-room SPECIAL-NAMES bit) pair (case (if special (str-len x) 0) 3 (and (not word) (or (name-is? x "get") (name-is? x "set")) (not (name-ends?))) (6 14 16) (let (k (definition? x)) (do (if (and k (not (load8 OWN-TEXT 0))) (definition-noted k)) 0)) 0) front (if (not special) 0 (name-is? x "async") prev (name-is? x "await") (if (= prev 'for') prev '=') 0))
                   ;; A class says `constructor` too, but only `.constructor` asks the library for its own.
                   (if (not (and special (not word) (name-is? x "constructor"))) (bit-put-on NAMES-SAID bit))
                   (if word (bit-put-on NAMES-ASKED bit))
                   (if (not word) (do (if (not top) (top-mark x)) (if special (name-passed x head))))
                   (next)
                   (if pair (accessor-noted))
-                  ;; `async` and `await` change nothing of what stands in front of them, and `static {` begins a body.
+                  ;; `async` changes nothing of what stands in front of it, a value follows `await`, and `static {` begins a body.
                   (if (and special (comes? '{') (name-is? x "static")) (js-past-body 0))
-                  (go (if (and front (not word) (not (comes? '{'))) prev k) names list last))
+                  (go (if (and front (not word) (not (comes? '{'))) front k) names list last))
               '<eof>' 0
               ;; Two names of the library are words of the language.
               ('for' 'with') (do (if word (name-said (name-of (if (= k 'for') "for" "with")))) (next) (go k names list last))
               'super' (do (head-says head (+ READS-THIS READS-ARGUMENTS)) (next) (go k names list last))
               (if (and (= k '}') (= depth 0) (not top)) 0
                 (and (= k 'function') (not word))
-                  (let (said (& (js-does prev) ENDED) last (if said (js-noted (if (!= depth 0) NAMES-INNER NAMES-FUNCTION) last) last))
+                  (let (said (and (& (js-does prev) ENDED) (!= (letter-ahead) '(')) last (if said (js-noted (if (!= depth 0) NAMES-INNER NAMES-FUNCTION) last) last))
                     (do (js-past-function) (go '}' (if said -1 names) list last)))
                 (and (= k '{') (body-begins? prev)) (do (js-past-body (if (= prev '=>') head 0)) (go '}' names list last))
                 (let (what (if word 0 (= k 'var') NAMES-VAR (and top (= depth 0) (case k ('let' 'const') 1 'class' (& (js-does prev) ENDED) 0)) (if (= k 'const') NAMES-CONST NAMES-LEXICAL) (and (= k ',') (= names depth)) list 0)
-                      last (if what (js-noted what last) last))
+                      last (if what (js-noted (& what (- IN-HEAD 1)) last) last))
                   (do (js-scan-next prev)
-                      (go k (if (and what (!= k 'class')) depth (or (< (- (load8 AHEAD-AT 0) deep) names) (and (= k ';') (= depth names))) -1 names) (if what what list) last)))))))))
+                      (go k (if (and what (!= k 'class')) depth (or (< (- (load8 AHEAD-AT 0) deep) names) (and (= depth names) (or (= k ';') (and (= k 'in') (& list IN-HEAD))))) -1 names) (if what (if (= prev '(') (| what IN-HEAD) what) list) last)))))))))
     (store8 PASSES 0 outer)))
 ;; A name or a pattern, as the places of the notes have it.
 (def (own-names) (if (comes? '*') (next)) (if (comes? '<name>') (own-name (token) 0 0) (names-of BINDS-OWN)))
@@ -778,7 +779,7 @@
   (rec go (k 0)
     (if (< k 256)
       (do (store1 (+ at k) 0 (| (case k ('<name>' '<number>' '<string>' ')' ']' '}' '{' ';' 'else' 'false' 'true' 'null' '++' '--' '`') ENDED 0) (case k ('{' '(' '[') OPENS ('}' ')' ']') SHUTS 0)
-            (case k ('<eof>' '<name>' 'super' 'function' 'let' 'const' 'var' 'class' 'for' 'with' ',' ';' '/' '/=' '(' ')' '[' ']' '{' '}' '`') LOOKED-AT 0)
+            (case k ('<eof>' '<name>' 'super' 'function' 'let' 'const' 'var' 'class' 'for' 'in' 'with' ',' ';' '/' '/=' '(' ')' '[' ']' '{' '}' '`') LOOKED-AT 0)
             (case k ('<name>' '<string>' ')' ']' '}' '`' 'super') HAS-ITEMS 0)))
           (go (+ k 1))))))
 (def (js-deeper k) (let (does (js-does k)) (- (>> (& does OPENS) 1) (>> (& does SHUTS) 2))))

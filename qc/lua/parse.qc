@@ -452,15 +452,18 @@
   (if (and (= i (g F-SELF)) (not (cell? i))) (do (remark i BY-FUNCTION) (seen X-VALUE 0 0))
     (>= i (g F-LOCALS)) (seen (if (cell? i) X-CELL X-VALUE) (load2 (local i) 12) 0)
     (do (remark i BY-FUNCTION) (seen (if (cell? i) X-UP-CELL X-UP) (up-of i) 0))))
-(def MAX-UPVALUES 255)
+(def MAX-UPVALUES (+ 255 (* JS 3745)))
+;; Which slot of its function local L was given last: in JS, where no local is closed, four bytes are free for it.
+(def (slot-of-local l) (if JS (load4 l 20) (load1 l 11)))
+(def (slot-of-local! l k) (if JS (store4 l 20 k) (store1 l 11 k)))
 ;; A local may still name an enclosing slot. Check the reverse link in this function.
 (def (capture-at from k) (+ from (* 8 k)))
 (closed (up-of i)
-  (let (from (g F-UPVALUES) n (g F-UPS) l (local i) k (load1 l 11))
+  (let (from (g F-UPVALUES) n (g F-UPS) l (local i) k (slot-of-local l))
     (if (and (u< k n) (= (load4 (capture-at from k) 0) i)) k
       (let (p (capture-at from n))
         (if (= n MAX-UPVALUES) (over-limit "upvalues" n))
-        (store4 p 0 i) (store1 p 4 k) (store1 l 11 n) (s F-UPS (+ n 1)) n))))
+        (store4 p 0 i) (store4 p 4 k) (slot-of-local! l n) (s F-UPS (+ n 1)) n))))
 ;; the word that a new function inside gets for local i: its value, or its cell
 (closed (catch-word i)
   (if (and (= i (g F-SELF)) (not (cell? i))) 0
@@ -481,7 +484,7 @@
     (let (n (call text method line))
       ;; Restore the enclosing slots before forwarding captures or reading the body again.
       (rec go (k (g F-UPS))
-        (if k (let (p (capture-at mine (- k 1))) (store1 (local (load4 p 0)) 11 (load1 p 4)) (go (- k 1)))))
+        (if k (let (p (capture-at mine (- k 1))) (slot-of-local! (local (load4 p 0)) (load4 p 4)) (go (- k 1)))))
       (if (and (> (g LEARNED) (g F-LOCALS)) (not (load8 outer LEARNED)))
         (do (rewind-functions first mark) (pop-locals (g F-LOCALS)) (copy P outer PARSER-SIZE) (store8 ROOTS R-TOKEN token) (function-read text method self global))
         (let (f (do (if (and JS (!= method 2) (not (returned?))) (emit O-RET 0 (constant (reg) (val 0)) 0)) (function-end (if JS (& n 0xffffffff) n))) ups (g F-UPS)
