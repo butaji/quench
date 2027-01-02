@@ -291,7 +291,7 @@
     (if (not (pair-mem 0 to (load8 MEMORY 0) (load8 MEMORY 24)
                (and (= (load8 MEMORY 8) NOWHERE) (or (= op 19) (= op 39)))))
       (access-row 0 (access-size op) to))
-    (address-ready)))
+    (address-ready) (dedup-const)))
 ;; Clear four words (32 bytes) at a time with stp q0, q0 after movi v0.2d, #0.
 (closed (print-zeros a n count i)
   (choose-address a n i 0)
@@ -352,6 +352,39 @@
       (address-ready)
       1)))
 (def (add-far to p v) (ins (if (= v (kept-constant)) 0x5ee08400 0x7ee08400) to p KEEPS-FLOAT))
+(def (pure-const-insn w)
+  (and (< (& w 31) 31)
+       (or (= (& w 0xbf800000) 0x92800000)
+           (= (& w 0xff8003e0) 0x910002c0))))
+(def (step-over-const wq rd)
+  (or (= (& wq 0x3fc00000) 0x39000000)
+      (= (& wq 0x3fe00c00) 0x38000000)
+      (= (& wq 0xffc00000) 0xa9000000)
+      (and (or (= (& wq 0x3fc00000) 0x39400000)
+               (= (& wq 0x3fe00c00) 0x38400000))
+           (!= (& wq 31) rd))
+      (and (pure-const-insn wq) (!= (& wq 31) rd))))
+(def (no-reloc-in p q side)
+  (rec go (k (- (load8 WAITING-COUNT 0) 1))
+    (if (< k 0) 1
+      (let (w (wait-at k) at (load8 w 0))
+        (if (and (> at q) (= (text-with at) side)) 1
+          (and (>= at p) (<= at q) (!= (load4 w 8) TO-FIXED)) 0
+          (go (- k 1)))))))
+(closed (dedup-const)
+  (let (side (load8 SIDE 0) p (here-at) end (text-end side) lbl (load8 (+ LABEL-AT side) 0))
+    (if (and (< p end) (!= p lbl))
+      (let (w (load4 p 0) rd (& w 31))
+        (if (pure-const-insn w)
+          (rec go (q (+ p 4) n 4)
+            (if (and (> n 0) (< q end) (!= q lbl))
+              (let (wq (load4 q 0))
+                (if (= wq w)
+                  (if (no-reloc-in p q side)
+                    (do (rec shift (s q)
+                          (if (> s p) (do (store4 s 0 (load4 (- s 4) 0)) (shift (- s 4)))))
+                        (store8 (+ TEXT-AT side) 0 (+ p 4))))
+                  (if (step-over-const wq rd) (go (+ q 4) (- n 1))))))))))))
 (closed (print-store op d0 a n i)
   (let (at (if (= op 23) (stepped-from d0 i) -1)
         step (and (>= at 0) (kept-step? (step-delta (its-row at))))
@@ -362,7 +395,7 @@
         (if (not (and (not step) (pair-mem 1 p (load8 MEMORY 0) (load8 MEMORY 24)
                    (= (load8 MEMORY 8) NOWHERE))))
           (access-row 1 3 q))
-        (address-ready)
+        (address-ready) (dedup-const)
         (if step (add-far FLOATS p (step-delta (its-row at))))
         (ready x p FLOATS))
       (let (d (come-from d0 i) q (if (fixed-zero d) -1 (find-place d RDX -1 0 0)))
@@ -371,7 +404,7 @@
         (if (not (pair-mem 1 q (load8 MEMORY 0) (load8 MEMORY 24)
                    (and (= (load8 MEMORY 8) NOWHERE) (= op 23))))
           (access-row 1 (access-size op) q))
-        (address-ready) (ready d q RDX)))))
+        (address-ready) (dedup-const) (ready d q RDX) (dedup-const)))))
 
 ;; Branch offsets count words from the instruction. B and BL use 26 bits, B.cond and CBZ/CBNZ use 19.
 (def (arm-target op kind to) (arm op) (arm-note kind to))
@@ -1064,13 +1097,16 @@
     (if (not once) (do (jump 11 done) (ins 0xeb000000 31 limitp idxp))) ; cmp limit, idx; b.lt done
     (emit-fixed old)
     1))
-(def (print-scanned p end delim ret old)
-  (let (pp (register-of p) pe (register-of end) pd (register-of delim))
-    (if (and (plain-register pp) (plain-register pe) (plain-register pd)
-             (!= pp pe) (!= pp pd) (!= pe pd)
-             (= (owner (+ FLOATS 2)) -1) (= (owner (+ FLOATS 3)) -1) (= (owner (+ FLOATS 4)) -1))
-      (print-arm-scan pp pe pd ret old) 0)))
-(closed (print-arm-scan pp endp delimp ret old)
+(def (print-scanned p end delim ret ci old)
+  (let (pp (register-of p) pe (register-of end)
+        pd (if (fixed delim) -1 (register-of delim))
+        cd (if (fixed delim) (constant-of delim) -1))
+    (if (and (plain-register pp) (plain-register pe) (!= pp pe)
+             (or (< pd 0) (and (plain-register pd) (!= pd pp) (!= pd pe)))
+             (= (owner (+ FLOATS 2)) -1) (= (owner (+ FLOATS 3)) -1) (= (owner (+ FLOATS 4)) -1)
+             (or (not ci) (= (owner (+ FLOATS 5)) -1)))
+      (print-arm-scan pp pe pd cd ret ci old) 0)))
+(closed (print-arm-scan pp endp delimp delimc ret ci old)
   (let (done (label) found (label) hit32 (label) not-byte (label) tail1 (label) tail16 (label) loop32 (label))
     (if ret
       (do (store8 MAY-RETURN 0 1) (return-instruction) (if (load8 FRAMED 0) (restore-values)) (copy-place RESULT pp))
@@ -1094,7 +1130,10 @@
     (jump ALWAYS tail1)
     (ins 0x91000400 pp pp 0)                          ; add pp, pp, #1
     (jump 0 done)                                     ; b.eq done
-    (ins 0x6b000000 31 16 delimp)                     ; cmp w16, w<delimp>
+    (if (>= delimc 0)
+      (arm (| 0x7100021f (<< delimc 10)))             ; cmp w16, #delimc
+      (ins 0x6b000000 31 16 delimp))                  ; cmp w16, w<delimp>
+    (if ci (arm 0x321b0210))                          ; orr w16, w16, #0x20
     (arm (| 0x39400010 (<< pp 5)))                    ; ldrb w16, [pp]
     (jump 10 done)                                    ; b.ge done
     (ins 0xeb000000 31 pp endp)                       ; cmp pp, endp
@@ -1104,6 +1143,7 @@
     (arm 0x9e660050)                                  ; fmov x16, d2
     (arm 0x0f0c8442)                                  ; shrn.8b v2, v2, #4
     (arm 0x6e248c02)                                  ; cmeq.16b v2, v0, v4
+    (if ci (arm 0x4ea51c00))                          ; orr.16b v0, v0, v5
     (arm (| 0x3dc00000 (<< pp 5)))                    ; ldr q0, [pp]
     (jump 11 tail1)                                   ; b.lt tail1
     (arm 0xf100421f)                                  ; cmp x16, #16
@@ -1117,14 +1157,18 @@
     (arm 0x4ea31c40)                                  ; orr.16b v0, v2, v3
     (arm 0x6e248c23)                                  ; cmeq.16b v3, v1, v4
     (arm 0x6e248c02)                                  ; cmeq.16b v2, v0, v4
+    (if ci (do (arm 0x4ea51c21) (arm 0x4ea51c00)))    ; orr.16b v1, v1, v5; orr.16b v0, v0, v5
     (arm (| 0xacc10400 (<< pp 5)))                    ; ldp q0, q1, [pp], #32
     (label-here loop32)
     (ins 0xd1008000 17 endp 0)                        ; sub x17, endp, #32
     (jump 11 tail16)                                  ; b.lt tail16
     (arm 0xf100821f)                                  ; cmp x16, #32
-    (arm (| 0x4e010c04 (<< delimp 5)))                ; dup.16b v4, w<delimp>
-    (jump 8 not-byte)                                 ; b.hi not-byte
-    (ins 0xf103fc00 31 delimp 0)                      ; cmp x<delimp>, #255
+    (if ci (arm 0x4f01e405))                          ; movi.16b v5, #0x20
+    (if (>= delimc 0)
+      (arm (| 0x4f00e404 (<< (>> delimc 5) 16) (<< (& delimc 31) 5)))  ; movi.16b v4, #delimc
+      (do (arm (| 0x4e010c04 (<< delimp 5)))                          ; dup.16b v4, w<delimp>
+          (jump 8 not-byte)                                           ; b.hi not-byte
+          (ins 0xf103fc00 31 delimp 0)))                              ; cmp x<delimp>, #255
     (jump 13 done)                                    ; b.le done
     (ins 0xeb000000 16 endp pp)                       ; subs x16, endp, pp
     (emit-fixed old)
