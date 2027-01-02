@@ -82,7 +82,7 @@
 (def F-BIG 90)         ; 0: the program names no numbers of any size
 (def F-NO-OBJECT 88)   ; is v surely no object: a number, a text, true, false or nothing?
 (def F-CALLED 94)      ; v is the function numbered BASE: here it is that one that is called
-(def F-FLOAT-OR-NIL 96) ; is v known to be num-val or nil (0)?
+(def F-FLOAT-OR-NIL 92) ; is v known to be num-val or nil (0)?
 (def F-PART 74)        ; was v just made by str-part(s, from, m)?
 (def F-EXACT 68)       ; is v a float made directly from a small integer?
 (def F-ASKED 96)       ; may a finalizer be due? V unless code is made for a program that names none
