@@ -12,6 +12,7 @@
 (def OTHER-STEPS (+ 49 SIMD-COUNT TEXT-COUNT))
 (def NUM-STEPS CORE-STEPS) (def LOAD-STEPS (+ NUM-STEPS NUM-COUNT)) (def STORE-STEPS (+ LOAD-STEPS 14)) (def OTHERS-FROM (+ STORE-STEPS 9)) (def CALL-STEP (+ OTHERS-FROM OTHER-STEPS)) (def CALLS-STEP (+ CALL-STEP 1))
 (def LOOP-STEP (+ CALLS-STEP 1)) (def INSIDE-STEP (+ LOOP-STEP 1))
+(def (signed-2 n) (>>> (<< n 48) 48))
 (def LAST-STEP (+ INSIDE-STEP 1))      ; the same two calls where what they give is what this function gives
 (def HOST-STEP (+ LAST-STEP 2))       ; out of here: whoever comes back in begins behind this frame
 (def STEPS-COUNT (+ HOST-STEP 1))
@@ -20,7 +21,7 @@
     (< k OTHERS-FROM) (+ (entry-of STORES) (- k STORE-STEPS)) (other-step (- k OTHERS-FROM))))
 (def (wasm-step k (pc place) at f to)
   (if (= k LOOP-STEP)      ; d: how often it came here, then the number of its row
-      (let (n (+ (row-d pc) 1)) (do (store2 pc 2 n) (if (and (>= n (load8 LOOPS-HOT 0)) (< (load4 pc 4) LOW-32)) (do (loop-compiled f pc) (run-steps (+ pc 0) at f to)) (run-steps (+ pc ROW) at f to))))
+      (let (n (+ (signed-2 (row-d pc)) 1)) (do (store2 pc 2 n) (if (and (>= n (load8 LOOPS-HOT 0)) (< (load4 pc 4) LOW-32)) (do (loop-compiled f pc) (run-steps (+ pc 0) at f to)) (run-steps (+ pc ROW) at f to))))
     (= k INSIDE-STEP) (run-steps (loop-inside pc at f) at f to)
     (= k HOST-STEP)
       (let (top (load8 FRAMES-TOP 0)) (do (store8 FRAMES-TOP 0 (nth at (fn-registers f))) (store8 (reg-slot at (row-d pc)) 0 (host-called (load8 (reg-slot at (row-a pc)) 0) 0)) (store8 FRAMES-TOP 0 top) (run-steps (+ pc ROW) at f to)))
