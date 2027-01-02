@@ -410,7 +410,6 @@
 ;; A sum that only operations on bits hear needs no more than its lowest 32 bits, however long it gets.
 (def (js-bit-sum (a val) (b val)) val
   (int-word (js-i32 (if (ints? a b) (+ (int-of a) (int-of b)) (and (number? a) (number? b)) (js-bits-in (num-val (f+ (as-float a) (as-float b)))) (js-bit-sum-other a b)))))
-(rare (js-bit-sum-other (a val) (b val)) (if JS (js-bits-in (lua-add a b)) 0))
 ;; Of three of up to 48 bits the whole sum is exact too, so the one in the middle needs no look.
 (def (js-bit-sum-3 (a val) (b val) (c val)) val
   (if (and (ints? a b) (int? c)) (int-word (js-i32 (+ (int-of a) (int-of b) (int-of c)))) (js-bit-sum (lua-add a b) c)))
@@ -508,8 +507,6 @@
 (def (js-plain-any (x val)) val (if (js-object? x) (js-asked x 2) x))
 ;; A number is one. All else is seldom asked for the number that it stands for.
 (def (js-number (x val)) val (if (int? x) x (float? x) (num-val (num-of x)) (js-number-other x)))
-(rare (js-number-other (x val)) val
-  (if JS (let (v (js-plain x)) (if (and (str? v) (js-symbol-text? v)) (js-type-fails "Cannot convert a Symbol value to a number") (js-number-plain v))) x))
 (rare (js-number-else (x val)) val
   (if (= x TRUE) (int-word 1) (or (= x FALSE) (= x JS-NULL) (and (str? x) (all-white? (flat x)))) (int-word 0)
     (and (str? x) (wide-text? x)) (let (t (trimmed (flat x) 3)) (if (wide? t) (num-val (num F-NAN)) (js-number-plain t)))

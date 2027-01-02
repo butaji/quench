@@ -9,6 +9,9 @@
 (quiet (js-times-float a b) val (if JS (num-val (f* (float a) (float b))) (val 0)))
 (quiet (js-mod-plain (a val) (b val)) val (if JS (num-val (rest-of (js-float a) (js-float b))) (val 0)))
 (rare (js-mod-other (a val) (b val)) val (if JS (num-val (rest-of (as-float a) (as-float b))) (val 0)))
+(rare (js-bit-sum-other (a val) (b val)) (if JS (js-bits-in (lua-add a b)) 0))
+(rare (js-number-other (x val)) val
+  (if JS (let (v (js-plain x)) (if (and (str? v) (js-symbol-text? v)) (js-type-fails "Cannot convert a Symbol value to a number") (js-number-plain v))) x))
 ;; One call for all that is no number, so that an operation stays small enough to be opened where it stands: an object is asked for its plain value behind it.
 (given BIGS 8)   ; does the program name numbers of any size?
 (def (bigs?) (and JS (!= (facts-say F-BIG (val 0) (val 0)) 0)))
