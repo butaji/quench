@@ -8,7 +8,9 @@
 (rare (js-add-str (a val) (b val)) val (if JS (str-join (js-text (js-plain a) 0) (js-text (js-plain b) 0)) (val 0)))
 (quiet (js-times-float a b) val (if JS (num-val (f* (float a) (float b))) (val 0)))
 (rare (js-mod-other (a val) (b val)) val (if JS (num-val (rest-of (as-float a) (as-float b))) (val 0)))
-(rare (js-mixed op (a val) (b val)) val (let (x (as-fraction a) y (as-fraction b)) (num-val (case op 0 (f+ x y) 1 (f* x y) (f- x y)))))
+(def (js-mixed op (a val) (b val)) val (if (and JS (or (js-object? a) (js-object? b))) (js-asked-mixed op a b) (js-mixed-plain op a b)))
+(rare (js-asked-mixed op (a val) (b val)) val (if JS (js-mixed-plain op (js-plain a) (js-plain b)) (val 0)))
+(quiet (js-mixed-plain op (a val) (b val)) val (let (x (js-float a) y (js-float b)) (num-val (case op 0 (f+ x y) 1 (f* x y) (f- x y)))))
 (def (js-add-other (a val) (b val)) val (if (and (str? a) (str? b)) (str-join a b) (or (str? a) (str? b)) (js-add-str a b) (or (js-object? a) (js-object? b)) (js-add-asked a b) (js-mixed 0 a b)))
 (rare (js-add-asked (a val) (b val)) val (if JS (let (x (js-plain a) y (js-plain b)) (if (or (str? x) (str? y)) (str-join (js-text x 0) (js-text y 0)) (js-mixed 0 x y))) (val 0)))
 ;; Two numbers of known forms, or what is seldom: no form is asked for twice.
@@ -140,17 +142,14 @@
     (ints? a b) (= (int-of a) (int-of b))
     (js-nullish? a) (js-nullish? b) (js-nullish? b) 0
     (or (and (number? a) (number? b)) (and (str? a) (str? b)) (and (table? a) (table? b))) (lua-eq a b)
+    (or (js-object? a) (js-object? b)) (js-eq-asked a b)
     (js-eq-other a b)))
 (def (js-ne (a val) (b val)) (lua-flip (js-eq a b)))
 ;; An object is asked for its text. Of all others the numbers are compared.
 (def (js-object? (v val)) (not (or (number? v) (str? v) (= v 0) (= (tag-of v) T-BOOL))))
-(rare (js-eq-other (a val) (b val))
-  (if JS
-    (if (js-object? a) (if (js-object? b) (= a b) (js-eq (js-asked a 0) b))
-      (js-object? b) (js-eq a (js-asked b 0))
-      (and (str? a) (str? b)) (str-same a b)
-      (f= (js-float a) (js-float b)))
-    0))
+(rare (js-eq-asked (a val) (b val)) (if (not JS) 0 (and (js-object? a) (js-object? b)) (= a b) (js-eq-other (js-plain a) (js-plain b))))
+(quiet (js-eq-other (a val) (b val))
+  (if (not JS) 0 (and (str? a) (str? b)) (str-same a b) (or (js-nullish? a) (js-nullish? b)) (and (js-nullish? a) (js-nullish? b)) (f= (js-float a) (js-float b))))
 ;; It has no metatable, or one that only says where to look on.
 (def (plain-meta? (t val)) (let (m (meta-of t)) (or (= m 0) (= (meta-word m) (load8 INDEX-ONLY 0)))))
 (rare (tables-equal (a val) (b val))

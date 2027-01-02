@@ -68,8 +68,8 @@
 (def (fixed-roots) (+ R-NO-MEMORY (if JS 72 8)))
 
 (def (number? (v val)) (or (int? v) (float? v) (boxed? v)))
-(rare (js-float (v val)) num (if JS (to-num (js-number v)) 0.0))
-(def (as-float (v val)) num (if JS (if (float? v) (num-of v) (int? v) (float (int-of v)) (js-float v)) (num-of v)))
+(quiet (js-float (v val)) num (if JS (to-num (js-number-plain v)) 0.0))
+(def (as-float (v val)) num (if JS (if (float? v) (num-of v) (int? v) (float (int-of v)) (js-float (js-plain v))) (num-of v)))
 (def (to-num (v val)) num (if (float? v) (num-of v) (float (int-of v))))
 
 ;; AN ERROR goes to the handler first, while all that led to it still stands, and so do the handler's own errors, until it makes none. What it gives is thrown.
@@ -526,15 +526,20 @@
   (let (s (kind-name a) t (kind-name b))
     (if (str-same s t) (misfit "attempt to compare two " s " values") (misfit "attempt to compare " (str-join s (str-join (str-text " with ") t)) ""))))
 ;; In JS what is no number is NaN: never less.
-(rare (less-mixed (a val) (b val) or-same) (if (and JS (or (js-object? a) (js-object? b))) (let (x (js-plain a) y (js-plain b)) (if or-same (lua-le x y) (lua-lt x y)))
-    JS (let (x (js-float a) y (js-float b)) (if or-same (f<= x y) (f< x y))) 0))
+(quiet (less-mixed (a val) (b val) or-same) (if JS (let (x (js-float a) y (js-float b)) (if or-same (f<= x y) (f< x y))) 0))
+(def (less-text (a val) (b val) or-same) (if or-same (not (str-less b a)) (str-less a b)))
+;; An object is asked first, in a way of its own: that may call the program, which the way of numbers must not seem to do. It doesn't come back to
+;; lua-lt: what calls itself is never opened.
+(rare (less-asked (a val) (b val) or-same)
+  (if JS (let (x (js-plain a) y (js-plain b)) (if (and (str? x) (str? y)) (less-text x y or-same) (less-mixed x y or-same))) 0))
 (def (less (a val) (b val) name)
   (let (or-same (= (load1 name 11) 'e'))
     (if (and (number? a) (number? b))
         (if (float? b) (int-num (int-of a) (num-of b) or-same) (float? a) (num-int (num-of a) (int-of b) or-same)
           or-same (<= (int-of a) (int-of b)) (< (int-of a) (int-of b)))
-      (and (str? a) (str? b)) (if or-same (not (str-less b a)) (str-less a b))
+      (and (str? a) (str? b)) (less-text a b or-same)
       (and JS (or (= a 0) (= b 0))) 0
+      (and JS (or (js-object? a) (js-object? b))) (less-asked a b or-same)
       JS (less-mixed a b or-same)
       (let (m (either-method a b name))
         (if (!= m 0) (lua-truth (meta-call-2 m a b))

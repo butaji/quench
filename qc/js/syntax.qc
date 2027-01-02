@@ -19,7 +19,8 @@
   (if (int? x) (!= (int-of x) 0)
       (float? x) (u< (- (<< (int (num-of x)) 1) 1) 0xffe0000000000000)   ; neither nought nor NaN: one comparison without the sign
       (str? x) (!= (str-len x) 0) (!= x JS-NULL)))
-(def (js-text (x val) display) val (known-as K-STR (if (str? x) x (= x 0) (str-text "undefined") (= x JS-NULL) (str-text "null") (float? x) (fraction-text (num-of x) display) (js-object? x) (js-text (js-asked x 1) display) (shown x))))
+(def (js-text (x val) display) val (known-as K-STR (if (str? x) x (= x 0) (str-text "undefined") (= x JS-NULL) (str-text "null") (float? x) (fraction-text (num-of x) display) (js-object? x) (js-text-asked x display) (shown x))))
+(rare (js-text-asked (x val) display) val (js-text (js-asked x 1) display))
 (rare (fraction-text (n num) display) val
   (if (and display (= (int n) LOWEST)) (str-text "-0")
     (odd-num n) (str-text (if (not (f= n n)) "NaN" (f< n 0.0) "-Infinity" "Infinity"))
@@ -439,18 +440,18 @@
     (if (js-object? r) (thrown (js-error-object (loadv ROOTS R-TYPE-ERROR-PROTO) (str-text "Cannot convert object to primitive value"))) r)))
 (def (js-answer (x val) (name val)) val (let (f (lua-index x name)) (if (function-object? f) (lua-first (lua-call-1 f x)) x)))
 (def (js-plain (x val)) val (if (js-object? x) (js-asked x 0) x))
-(def (js-number (x val)) val
+(def (js-number (x val)) val (js-number-plain (js-plain x)))
+(def (js-number-plain (x val)) val
   (if (int? x) x (float? x) (num-val (num-of x))
-    (js-object? x) (js-number (js-asked x 0))
     (let (n (if (str? x) (text-number x) (boxed? x) (num-val (float (int-of x))) (val 0)))
       (if n n (= x TRUE) (int-word 1) (or (= x FALSE) (= x JS-NULL) (and (str? x) (all-white? x))) (int-word 0) (num-val (num F-NAN))))))
-(rare (js-integer-other (x val))
-  (let (n (js-number x)) (if (int? n) (int-of n)
+(quiet (js-integer-other (x val))
+  (let (n (js-number-plain x)) (if (int? n) (int-of n)
     (let (a (num-of n)) (if (odd-num a) 0 (trunc (rest-of a 4294967296.0)))))))
 (def (js-integer (x val))
   (if (int? x) (int-of x)
     (float? x) (let (a (num-of x)) (if (f< (magnitude a) 4294967296.0) (trunc a) (js-integer-other x)))
-    (js-integer-other x)))
+    (js-integer-other (js-plain x))))
 (def (js-bits-of k x y) val
   (let (count (& y 31)) (int-word (case k A-SHR (>>> (js-i32 x) count) A-SHL (js-i32 (<< x count)) (js-i32 (bits-op k x y))))))
 (closed (js-bits-other k (a val) (b val)) val (js-bits-of k (js-integer a) (js-integer b)))

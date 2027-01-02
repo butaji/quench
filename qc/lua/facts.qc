@@ -1290,7 +1290,8 @@
       (if (table-being m) (do (shown-by m) (length-asked m 0) (away m)) (and JS (is-function m)) (away m))))
 (rare (answer-away m k) (let (p (fact-place OPEN k)) (do (join-under! p m k) (away (being-in (asked p))))))
 (def (plain-asked s) (if (>= s 0) (each-of s one-text-asked 0)))
-(def (asks-plain? g) (and JS (or (and (>= g lua-add) (<= g lua-bnot)) (case g (js-number js-ushr js-int-mod js-product lua-lt lua-le js-eq) 1 0))))
+;; How many of its operands G asks so. A row with one names register 0 as the other: that is the function itself.
+(def (asks-plain g) (if (not JS) 0 (case g (lua-unm lua-bnot js-number) 1 (js-ushr js-int-mod js-product lua-lt lua-le js-eq) 2 (if (and (>= g lua-add) (< g lua-unm)) 2 0))))
 (def (answers-itself? m) (or (may-be-table m) (table-being m) (is-function m)))
 (def (text-asked s by) (if (and (>= s 0) (!= by NIL) (!= (& by 255) K-TABLE)) (each-of s one-text-asked 0)))
 (def (cell-overwritten? pc)
@@ -1311,8 +1312,8 @@
     (if (or (= g lua-len) (and (= g lua-index) (js-length? (key-in (argument t i 1))))) (each-of (seen-what x) length-asked 0))
     (if (and JS (= g js-eq)) (let (s (seen-what x) o (seen-what (argument t i 1))) (do (text-asked s o) (text-asked o s))))
     (if (and JS (case g (lua-index lua-set-index) 1 0)) (plain-asked (seen-what (argument t i 1))))
-    (if (and (asks-plain? g) (!= g js-eq)) (do (plain-asked (seen-what x)) (if (> (call-n c) 1) (plain-asked (seen-what (argument t i 1))))))
-    (store8 at 24 (seen-what x)) (if (or (= g lua-set-index) (= g lua-field) (and (asks-plain? g) (> (call-n c) 1))) (store8 at 8 (seen-what (argument t i 1)))) (store8 at 32 (| g (case g (lua-index lua-set-index lua-field) (<< (key-in (argument t i 1)) 16) 0)))
+    (if (and (asks-plain g) (!= g js-eq)) (do (plain-asked (seen-what x)) (if (= (asks-plain g) 2) (plain-asked (seen-what (argument t i 1))))))
+    (store8 at 24 (seen-what x)) (if (or (= g lua-set-index) (= g lua-field) (= (asks-plain g) 2)) (store8 at 8 (seen-what (argument t i 1)))) (store8 at 32 (| g (case g (lua-index lua-set-index lua-field) (<< (key-in (argument t i 1)) 16) 0)))
     (if
       (and JS (= g js-linked)) (linked p x (argument t i 1))
       (and JS (= g js-self))

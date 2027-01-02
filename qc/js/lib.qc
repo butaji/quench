@@ -38,7 +38,7 @@
 ;; Compare the fractional part directly so adding 0.5 cannot round up early.
 (def (js-round (f val) (self val) (x val)) val
   (if (int? x) x
-    (let (n (js-float x) b (floor n))
+    (let (n (as-float x) b (floor n))
       (num-val (if (f<= 0.5 (f- n b)) (if (f= b -1.0) (fneg 0.0) (f+ b 1.0)) b)))))
 (def (js-power (f val) (a val) (b val)) val (lua-pow (js-number a) (js-number b)))
 (def (js-pow (f val) (self val) (a val) (b val)) val (js-power f a b))
@@ -89,11 +89,11 @@
   (let (s (js-text x 0) n (str-len s) from (rec go (i 0) (if (and (< i n) (white (str-byte s i))) (go (+ i 1)) i)))
     (rec go (to (rec far (i from) (if (and (< i n) (let (c (| (str-byte s i) 32)) (or (u< (- (str-byte s i) '+') 15) (= c 'e')))) (far (+ i 1)) i)))
       (if (<= to from) (num-val (num F-NAN)) (let (v (as-number (str-part s from (- to from)))) (if v v (go (- to 1))))))))
-(apart (js-is-nan (f val) (self val) (x val)) val (let (n (js-float x)) (lua-bool (not (f= n n)))))
-(apart (js-is-finite (f val) (self val) (x val)) val (lua-bool (not (odd-num (js-float x)))))
+(apart (js-is-nan (f val) (self val) (x val)) val (let (n (as-float x)) (lua-bool (not (f= n n)))))
+(apart (js-is-finite (f val) (self val) (x val)) val (lua-bool (not (odd-num (as-float x)))))
 (apart (js-number-of (f val) (self val) (x val)) val (js-number x))
 (apart (js-in-base (self val) (by val)) val
-  (let (base (js-integer by) x (js-float self) neg (f< x 0.0) end (+ (fresh 1200) 1200))
+  (let (base (js-integer by) x (as-float self) neg (f< x 0.0) end (+ (fresh 1200) 1200))
     (if (or (str? self) (= by 0) (= base 10) (odd-num x)) (js-text self 0)
       (let (whole (if neg (fneg x) x)
             p (rec go (n (trunc whole) p end) (let (d (mod-of n base) p (do (store1 p -1 (if (< d 10) (+ '0' d) (+ 'a' (- d 10)))) (- p 1))) (if (= n d) p (go (/ (- n d) base) p))))
@@ -209,7 +209,7 @@
   (let (a (lua-first l) n (js-size a) x (lua-pick l 1)) (int-word (rec go (i (js-place-in l 2 n 0)) (if (>= i n) -1 (lua-eq (js-at a i) x) i (go (+ i 1)))))))
 ;; Two sorted halves become one, and what is equal keeps its order.
 (def (js-behind? (a val) (b val) (by val))
-  (if (= a 0) (!= b 0) (= b 0) 0 (= by 0) (str-less (js-text b 0) (js-text a 0)) (f< 0.0 (js-float (lua-first (lua-call-3 by (val 0) a b))))))
+  (if (= a 0) (!= b 0) (= b 0) 0 (= by 0) (str-less (js-text b 0) (js-text a 0)) (f< 0.0 (as-float (lua-first (lua-call-3 by (val 0) a b))))))
 (apart (js-sort-part (a val) (b val) (by val) from n)
   (if (> n 1)
     (let (k (/ n 2) end (+ from n) half (+ from k))
