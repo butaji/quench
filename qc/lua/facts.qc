@@ -1250,14 +1250,16 @@
 ;; Remember plain-table integer-key reads in mix's trailed ENTRIES (op 3 = const key, 4 = register key)
 ;; so repeated reads CSE and no-op writebacks t[k] = t[k] elide cleanly.
 (room LAST-IDX 32)
+;; A whole number that no register holds as a word yet: then the number itself says which key it is.
+(def (whole-made? k) (and (formed k) (or (= (made-b k) int-word) (= (made-b k) int-val))))
 (def (plain-index? x k)
-  (and (range k AT-HAND -1) (let (s (seen-what x)) (and (own-tables? s) (or (lacks? s META) (and JS (nowhere-behind? s ELEMENT))) (< (same-in-all s full-count) 0)))))
+  (and (or (range k AT-HAND -1) (whole-made? k)) (let (s (seen-what x)) (and (own-tables? s) (or (lacks? s META) (and JS (nowhere-behind? s ELEMENT))) (or JS (< (same-in-all s full-count) 0))))))
 (def (same-index-op t i g x)
   (if (or (load8 PROVING 0) (not (or (= g lua-index) (= g lua-set-index)))) -1
     (let (k (argument t i 1))
       (if (not (plain-index? x k)) -1
         (let (c (and (known k) (>= (lo k) (- LIST-BASE HALF)) (<= (lo k) (- 1048576 HALF)))
-              off (if c (+ 16 (<< (- (lo k) (- LIST-BASE HALF)) 3)) (holder k)) op (if c 3 4) e (recall (holder x) off op))
+              off (if c (+ 16 (<< (- (lo k) (- LIST-BASE HALF)) 3)) (if (formed k) (made-a k) (holder k))) op (if c 3 4) e (recall (holder x) off op))
           (if (and (= g lua-set-index) e (same-bits? e (argument t i 2))) (argument t i 2)
             (and (= g lua-index) e) (- e 1)
             (do (if (or (= g lua-index) (and (= g lua-set-index) (= op 3) (not (formed (argument t i 2)))))
@@ -1343,6 +1345,8 @@
 (def (plain-asked s) (if (>= s 0) (each-of s one-text-asked 0)))
 ;; How many of its operands G asks so. A row with one names register 0 as the other: that is the function itself.
 (def (asks-plain g) (if JS (case g (lua-unm lua-bnot js-number) 1 (js-ushr js-int-mod js-product lua-lt lua-le js-eq) 2 (if (and (>= g lua-add) (< g lua-unm)) 2 0)) 0))
+(def (perhaps-object? m) (and (>= m 0) (!= (& m 255) K-STR) (!= (& m 255) K-INT)))
+(def (surely-no-object? v) (not (some-of (seen-what v) perhaps-object?)))
 (def (answers-itself? m) (or (may-be-table m) (table-being m) (is-function m)))
 (def (text-asked s by) (if (and (>= s 0) (!= by NIL) (!= (& by 255) K-TABLE)) (each-of s one-text-asked 0)))
 (def (cell-overwritten? pc)
@@ -1813,6 +1817,7 @@
     (= what F-ASKED) (const (aot-blocks B-WEAK) INT)
     (= what F-ONE-FORM) (const (and JS (one-form? (seen-what base) (key-in v))) INT)
     (= what F-CLASSED) (const 0 INT)
+    (= what F-NO-OBJECT) (const (and (not (load8 PROVING 0)) (surely-no-object? v)) INT)
     (= what F-DENSE) (const (and (or (and (known v) (= (lo v) 0)) (js-length? (key-in v))) (all-dense? (seen-what base))) INT)
     (for-parts? what) (part-heard what v base)
     (= what F-CALLEE) (const (let (k (lo base)) (if (= k 3) (and (known v) (= (lo v) lib-find)) (= k 2) (most-taken (seen-what v)) (= k 6) (and (not (known v)) (anybodys? (seen-what v))) (> k 7) (is-library? (seen-what v) k) (one-of-few (seen-what v) (if (>= k 4) (- k 2) k)))) INT)
@@ -1869,7 +1874,6 @@
       (and (= what 12) (> (same-in-all s full-count) 0)) (const (same-in-all s full-count) VAL)
       (= what 12) (do (narrow v (least-count s) HIGHEST) (simple v))
       (= what 2) (const (number-seen? v) INT)
-      (= what F-NO-OBJECT) (const (if (and (not (load8 PROVING 0)) (not (some-of (seen-what v) answers-itself?))) 1 0) INT)
       (= what 4) (const (- (!= (nowhere-behind? s (key-in v)) 0) 1) INT)
       (= what 3) (let (index (int (loadv ROOTS R-INDEX)) k (if (and (known v) (!= (lo v) index)) (int (name-with (pointer (lo v)))) index)) (if k (const k VAL) (const -1 INT)))
       (= what 8) (const (if (methods-known?) 0 -1) INT)
