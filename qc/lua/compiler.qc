@@ -348,6 +348,8 @@
           (and (= k K-LISTED) (< (number-of f) (load8 FIRST-LUA 0)))
           (do (narrow v 1 LAST-OBJECT) (being! v (| K-LISTED (<< (number-of f) 8))))
           -1))
+    ;; the method of one of the classes that a place has met
+    (and (> what 255) (= (& what 7) 5)) (site-callees v (pointer (- what 5)) 0 0)
     ;; a slot that keeps its function
     (and (> what 255) (= (& what 7) 6))
       (let (site (pointer (- what 6)) seen (load2 site 22) l (site-layout site))
@@ -392,7 +394,8 @@
       (if (and (>= id (load8 FIRST-LUA 0)) (<= cnt 40) (<= (+ rows cnt) 80) (not (callee-seen? v id i)))
         (do (note-callee v (if (< i 2) i (+ i 2)) id)
             (site-callees v (following-site s) (+ i 1) (+ rows cnt)))
-        (site-callees v (following-site s) i rows)))))
+        (site-callees v (following-site s) i rows)))
+    v))
 (def (table-caught v) (do (narrow v 1 LAST-OBJECT) (being! v K-TABLE)))
 ;; Who asks for a row mostly asks for one behind it next: the count goes on from there.
 (room STEP-SEEN 24)   ; function, row, step

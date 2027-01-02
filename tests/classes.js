@@ -16,3 +16,30 @@ class Names {
 }
 let names = new Names();
 console.log(Names.constructor(), names.constructor(), names.prototype(1,2));
+(function () {
+  // Classes that take turns at one call: a second, third, fourth and fifth kind come late, then a method changes, then what is no object.
+  function A(n) { this.n = n; } A.prototype.go = function (x) { return x + this.n; };
+  function B(n) { this.n = n; } B.prototype.go = function (x) { return x - this.n; };
+  function C(n) { this.m = 1; this.n = n; } C.prototype.go = function (x) { return x ^ this.n; };
+  function D(n) { this.n = n; } D.prototype.go = A.prototype.go;
+  class E extends B { go(x) { return super.go(x) + 2; } }
+  Number.prototype.go = function (x) { return x + 1; };
+  const kinds = [A, B, C, D, E], all = [];
+  const turn = (list, x) => { for (let i = 0; i < list.length; i++) x = list[i].go(x) | 0; return x; };
+  let x = 1;
+  for (const K of kinds) {
+    for (let i = 0; i < 20; i++) all.push(new K(i), new A(i + 1));
+    for (let r = 0; r < 400; r++) x = turn(all, x);
+  }
+  const before = x;
+  B.prototype.go = function (x) { return x + 100; };
+  for (let r = 0; r < 200; r++) x = turn(all, x);
+  const changed = x;
+  all.push(7, { go: x => x * 3 });
+  for (let r = 0; r < 200; r++) x = turn(all, x);
+  let why = '';
+  all.push(null);
+  try { turn(all, x); } catch (e) { why = e.constructor.name; }
+  delete Number.prototype.go;
+  console.log(before, changed, x, why);
+})();
