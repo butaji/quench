@@ -150,6 +150,7 @@
 ;; `n++ === 0 && f()` as a statement: an operator stands behind the step.
 (def (step-goes-on?) (and (postfix?) (case (load1 (past-blanks (g POS)) 0) (';' ')' '}' ',') 0 (let (w (place-pushed)) (do (next) (let (is (more-parts?)) (do (go-back-to w) (record-over w) is)))))))
 (def (writes?) (or (assigns?) (postfix?)))
+(def (logical-assignment?) (case (g TOK) ('&&=' '||=' '??=') 1 0))
 (def (js-whole?) (& (load1 (capture-flag (find (name-of "arguments"))) 0) WHOLE))
 (def (given-name? (name val)) (and (g F-MANY) (name-is? name "arguments")))
 (def (given-seen) (seen X-VALUE (g F-MANY) 0))
@@ -186,7 +187,9 @@
 (def (optional-receiver owner) (receiver (if (and (< owner 0) (or (= (e-kind) X-INDEX) (= (e-kind) X-PRIVATE-METHOD))) (e-a) owner)))
 ;; What is written waits for the right side.
 (closed (js-item-of t k)
-  (let (waits (writes?) k (if waits k (uncopied k)) t (if waits t (uncopied t))) (do (seen X-INDEX t k) t)))
+  (let (waits (writes?) k (if waits k (uncopied k)) t (if waits t (uncopied t))
+        key (if (and waits (logical-assignment?)) (let (key (reg)) (do (helped js-key-of t k key) key)) k))
+    (do (seen X-INDEX t key) t)))
 ;; What stands in the script's own block is global, so functions above it see it.
 (def (js-declared-before?) (or (comes? 'var') (js-top)))
 (def (for-good? k) (= k 'const'))

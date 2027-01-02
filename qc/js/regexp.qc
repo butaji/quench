@@ -555,17 +555,17 @@
           (do (store8 p 0 -1) (store8 p 8 -1) (store8 p 16 -1) (store8 p 24 -1) (go (+ k 4))))
         (< k many) (do (store8 (+ at (<< k 3)) 0 -1) (go (+ k 1)))))))
 
-(def (re-fast? (re val)) (and (table? re) (= (layout-of re) (loadv ROOTS R-RE-LAYOUT))))
+(def (re-fast? (re val)) (and (table? re) (not (compact? re)) (= (load8 re 8) (int (loadv ROOTS R-RE-LAYOUT)))))
 (def (js-re-prog (re val)) val
-  (if (re-fast? re) (loadv (slot-at re 3) 0)
+  (if (re-fast? re) (loadv re (+ INSIDE 24))
     (and (table? re) (= (meta-of re) (loadv ROOTS R-REGEXP-PROTO))) (raw-get re (name-of "\s#prog"))
     (val 0)))
 (def (js-re-receiver (re val)) val
   (let (prog (js-re-prog re)) (if (str? prog) prog (bad-receiver))))
 (rare (bad-receiver) val
   (thrown (js-error-object (loadv ROOTS R-TYPE-ERROR-PROTO) (str-text "RegExp receiver expected"))))
-(def (js-re-last-get (re val)) val (if (re-fast? re) (loadv (slot-at re 7) 0) (js-read re (name-of "lastIndex"))))
-(def (js-re-last-set (re val) v) (if (re-fast? re) (put-slot re 7 (int-word v)) (raw-set re (name-of "lastIndex") (int-word v))))
+(def (js-re-last-get (re val)) val (if (re-fast? re) (loadv re (+ INSIDE 56)) (js-read re (name-of "lastIndex"))))
+(def (js-re-last-set (re val) v) (if (re-fast? re) (store8 re (+ INSIDE 56) (int-word v)) (raw-set re (name-of "lastIndex") (int-word v))))
 
 (def (re-one-byte? code)
   (and (= (load1 code 0) R-CHAR) (= (load1 (+ code RE-NODE) 0) R-DONE)))

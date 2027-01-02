@@ -721,7 +721,9 @@
 (def (float-pair op to v m) (vrr 1 1 0 op to v m))
 (def (slp-extract scratch owner) (float-pair 0x15 scratch owner owner))
 (def (slp-emit-load owner base off by i)
-  (let (to (goal owner FLOATS)) (if by (add-far to to by)) (choose-address base off i 0) (vmem-as 0x79 0x10 to) (address-ready)))
+  ;; The kept constant is added as they are read: vpaddq to, KEEPS-FLOAT, [memory].
+  (let (to (goal owner FLOATS) at-once (is-kept by)) (if (and by (not at-once)) (add-far to to by)) (choose-address base off i 0)
+    (if at-once (vmem-as 0x01 0xd4 to) (vmem-as 0x79 0x10 to)) (address-ready)))
 (def (slp-emit-store owner base off by i)
   (let (p (find-place owner FLOATS -1 0 0)) (choose-address base off i 0) (vmem-as 0x79 0x11 (if by FLOATS p)) (address-ready) (if by (add-far FLOATS p by)) (ready owner p FLOATS)))
 (def (slp-emit-faddp d owner i)

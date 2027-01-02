@@ -107,6 +107,9 @@
   (if (not (str? k)) (if (number? k) k (js-key (named (js-text k 0))))
     (digit-text? k) (let (n (text-number k)) (if (and (int? n) (str-same (int-text (int-of n)) k)) n k)) k))
 
+(closed (js-key-of (f val) (t val) (k val)) val
+  (if (js-nullish? t) (no-field t (str-text "undefined") 0) (key-of k)))
+
 ;; CLASSES
 (closed (js-statics (f val) (c val) (p val)) val
   (if (function-object? p) (do (meta-set (js-home c) (js-home p)) c) (fails "class extends value is not a constructor")))

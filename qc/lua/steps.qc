@@ -39,7 +39,7 @@
 (def PRODUCTS 186)            ; the first of them
 (def (at-hand-number r f) (let (n (+ (int (loadv (+ (fn-constants f) (<< (pool-place r) 3)) 0)) NUMBERS-FROM)) (if (u< n (<< 1 32)) n -1)))
 (def JS-STEPS (+ PRODUCTS (* MAKERS TAKERS)))   ; the first of those that only JavaScript has
-(def LONG 21)              ; how many long ones there are
+(def LONG (- 27 (* 6 JS)))   ; how many long ones there are: JavaScript writes too few of the last to look for them at each row
 (def TOLD-STEPS 1024) (def MOST-TOLD 23)     ; what a text that tells has (lua/told.qc), and behind those BIT-STEPS, what Lua does with a number at hand
 (def BIT-STEPS 8)
 (def STEP-COUNT (+ JS-STEPS LONG MOST-TOLD))
@@ -96,6 +96,7 @@
     5 (four-rows (just O-CONST) (as-b lua-index) (as-b lua-mul) (and-then 2))
     6 (back-by lua-sub) 7 (back-by lua-add)
     (8 9 10) (four-rows (just O-CONST) (as-b lua-index) TWO-IN (as-b (case n 8 lua-sub 9 lua-add lua-mul)))
+    11 (altered lua-add 4) 12 (altered lua-sub 4)
     (wrong-row)))
 (def (and-then n) (two-rows LINK n))
 ;; OP puts what was held and the last value together, and that goes back to where the held one came from, N rows further up.
@@ -112,8 +113,12 @@
 (def (shared-step i) (if (>= i JS-STEPS) (+ LONG-STEPS (- i JS-STEPS)) i))      ; behind the long ones JavaScript has its first once more, so that both have as many
 ;; The last three: o.k - p.l, o.k + p.l and o.k * p.l.
 ;; Behind them lists in an object: o.k[a + b] read and written, o.k[a] asked, and a place found by two steps of arithmetic.
+;; Only Lua has those from 21 on: o.k = o.k + c and o.k - c for a constant c, o.k >= p.l, and a call of two to four values behind n - 1.
 (def (long-step i)
   (if (>= i 15) (case i 15 (just lua-same) 16 (just lua-other) 17 (two-rows (just O-CONST) (tests-if lua-same)) 18 (two-rows (just O-CONST) (tests-if lua-other))
+                  (21 22) (five-rows (just O-CONST) (as-b lua-index) HOLD (just O-CONST) (and-then (- i 10)))
+                  23 (six-rows (just O-CONST) (as-b lua-index) (just O-CONST) (as-b lua-index) (as-a lua-le) (as-a O-IF))
+                  (24 25 26) (numbered (two-rows (as-b lua-sub) (called-with (+ lua-one-2 (* 2 (- i 24))) (- i 21))))
                   (four-rows (just O-CONST) (as-b lua-index) (just O-CONST) (tests-if (if (= i 19) lua-same lua-other))))
     (not (u< (- i 9) 3)) (three-rows (just O-CONST) (as-b lua-index)
                 (case i (0 1 2) (two-rows HOLD (and-then (+ i 3))) (12 13 14) (two-rows HOLD (and-then (- i 4))) (3 4) (and-then (+ i 3))
