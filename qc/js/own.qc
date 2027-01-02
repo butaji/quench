@@ -53,6 +53,10 @@
 (closed (js-keeps (f val) (l val)) val (let (t (lua-pick l 1) k (js-exact-key (lua-pick l 2)) v (lua-pick l 3)) (do (raw-put t k v (if (int? k) 0 (field-slot t k))) (val 0))))
 (def (js-single (f val) (self val) (x val)) val (num-val (num (f32 (f32 (int (as-float (js-number x))) 1) 0))))
 ;; What qx makes of the locales: where the next one is 4, how long its name is 1, the name and its text.
+(rare (cold-room slot)
+  (let (p (load8 slot 0) r (fn 1) rec (load8 r 24) mr (load8 MAPPED-ROWS 0) aft (load8 r 32)
+        m (if mr mr (if rec (+ rec (load4 r 16)) 0)))
+    (if m (+ m (- p aft)) p)))
 (def LOCALES-SIZE 393216)
 (room LOCALES LOCALES-SIZE locales-start)
 (def (locales-start to)
@@ -64,7 +68,7 @@
 ;; How the first locale writes whose name is, or begins with, the first N letters of NAME.
 (closed (js-locale (f val) (self val) (name val) (n val)) val
   (let (n (int-of n))
-    (rec go (o LOCALES)
+    (rec go (o (cold-room LOCALES))
       (let (size (load4 o 0) m (load1 o 4))
         (if (= size 0) (val 0)
           (and (>= m n) (bytes-alike? (+ o 5) (+ (int name) BYTES) n) (or (= m n) (= (load1 (+ o 5 n) 0) '-'))) (utf8-text (+ o 5 m) (- size 5 m))
@@ -152,13 +156,13 @@
 (room OWN-TEXTS OWN-TEXTS-SIZE own-texts-start)
 (def (in-words to t) (do (copy to (+ t 8) (load8 t 0)) (+ to (load8 t 0))))
 (def (bytes-alike? p q n) (rec go (k 0) (or (= k n) (and (= (load1 (+ p k) 0) (load1 (+ q k) 0)) (go (+ k 1))))))
-(def (text-called from n) (rec go (p OWN-TEXTS i 1) (let (size (load2 p 0)) (if (= size 0) 0 (and (= (load1 p 5) n) (bytes-alike? (+ p 8 (load1 p 4)) from n)) i (go (+ p size) (+ i 1))))))
+(def (text-called base from n) (rec go (p base i 1) (let (size (load2 p 0)) (if (= size 0) 0 (and (= (load1 p 5) n) (bytes-alike? (+ p 8 (load1 p 4)) from n)) i (go (+ p size) (+ i 1))))))
 (def (before-dot p n) (rec go (i 0) (if (and (< i n) (!= (load1 (+ p i) 0) '.')) (go (+ i 1)) i)))
-(def (own-texts-start to)
+(def (own-texts-start start)
   (let (all (JS-TEXTS) end (behind-term all))
-    (rec group (g (+ all 8) to to)
+    (rec group (g (+ all 8) to start)
       (if (< g end)
-        (let (last (behind-term g) object (term-place (load8 g 8)) maker (if (and (= (load8 object 0) 10) (bytes-alike? (+ object 8) (+ "globalThis" 8) 10)) COMES-LATER (let (n (load8 object 0) m (before-dot (+ object 8) n)) (if (= m n) (let (i (text-called (+ object 8) n)) (if i i (+ BY-OBJECT (term-wide object)))) (text-called (+ object 8) m)))))
+        (let (last (behind-term g) object (term-place (load8 g 8)) maker (if (and (= (load8 object 0) 10) (bytes-alike? (+ object 8) (+ "globalThis" 8) 10)) COMES-LATER (let (n (load8 object 0) m (before-dot (+ object 8) n)) (if (= m n) (let (i (text-called start (+ object 8) n)) (if i i (+ BY-OBJECT (term-wide object)))) (text-called start (+ object 8) m)))))
           (rec row (r (+ g 16) to to begins (term-place (load8 g 8)))
             (if (= r last) (group last to)
               (let (name (term-place (load8 r 8)) n (load8 name 0) text (term-place (load8 r 16))
@@ -187,9 +191,9 @@
 ;; One text for what the program says of each group: #lib(Array.prototype,{map(f,t){..},..}); How long it is.
 (def (put-bytes to from n) (do (copy to from n) (+ to n)))
 (def (letters-in to w n) (do (store8 to 0 w) (+ to n)))
-(def (js-node-require-row? (p val)) (and (= (load1 p 5) 7) (bytes-alike? (+ p 8 (load1 p 4)) (+ "require" 8) 7)))
+(def (js-node-require-row? p) (and (= (load1 p 5) 7) (bytes-alike? (+ p 8 (load1 p 4)) (+ "require" 8) 7)))
 (closed (texts-said to)
-  (rec row (p OWN-TEXTS n 0 o to from p some 0)
+  (rec row (p (cold-room OWN-TEXTS) n 0 o to from p some 0)
     (let (size (load2 p 0) begins (load1 p 4) ends (and some (or (= size 0) begins)) o (if ends (letters-in o 0x3b297d 3) o) some (if ends 0 some) from (if begins p from))   ; `});`
       (if (= size 0) (do (store8 o 0 0) (- o to))
         (and (js-node-require-row? p) (not (js-node-enabled?))) (row (+ p size) (+ n 1) o from some)
@@ -216,8 +220,8 @@
   (answered-with "Intl" "format") (answered-with "Intl" "compare") (answered-with "Locale" "language") (answered-with "Locale" "script") (answered-with "Locale" "region") (answered-with "Locale" "baseName")
   (answered-with "WebAssembly" "buffer") (answered-with "WebAssembly" "value") (answered-with "WebAssembly" "length") (answered-with "WebAssembly" "JSTag") (answered-with "WebAssembly" "Uint8Array")
   (answered-with "Int8Array" "TypedArray$") (answered-with "Uint8Array" "TypedArray$") (answered-with "Uint8ClampedArray" "TypedArray$") (answered-with "Int16Array" "TypedArray$") (answered-with "Uint16Array" "TypedArray$") (answered-with "Int32Array" "TypedArray$") (answered-with "Uint32Array" "TypedArray$") (answered-with "Float32Array" "TypedArray$") (answered-with "Float64Array" "TypedArray$") (answered-with "BigInt64Array" "TypedArray$") (answered-with "BigUint64Array" "TypedArray$"))
-(def (any-text-said?) (rec go (p OWN-TEXTS n 0) (let (size (load2 p 0)) (if (= size 0) 0 (said? p n) 1 (go (+ p size) (+ n 1))))))
+(def (any-text-said?) (rec go (p (cold-room OWN-TEXTS) n 0) (let (size (load2 p 0)) (if (= size 0) 0 (said? p n) 1 (go (+ p size) (+ n 1))))))
 (def (library-said)
   (if (program-says? "globalThis") (rec go (i 0) (if (< i 512) (do (store8 (+ NAMES-ASKED i) 0 -1) (go (+ i 8))))))
   (if (any-text-said?) (texts-read))
-  (if (load8 (fn 1) 48) (sys 28 (pages OWN-TEXTS) (- OWN-TEXTS-SIZE PAGE) 4)))   ; nobody writes there, so the file of quench still has them
+  (if (load8 (fn 1) 48) (sys 28 (pages (cold-room OWN-TEXTS)) (- OWN-TEXTS-SIZE PAGE) 4)))   ; nobody writes there, so the file of quench still has them
