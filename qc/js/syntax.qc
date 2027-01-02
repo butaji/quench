@@ -501,8 +501,9 @@
   (if (and (= (facts-say F-TURN t p) -1) (= p 0)) (js-plain-linked t) (js-linked-to t p)))
 ;; An object that the program writes out: nothing has to be found out.
 (def (js-plain-linked (t val)) val (do (store8 t 24 (loadv ROOTS R-OBJECT-PROTO)) (store1 t 1 0) (class-put t NO-CLASS) t))
+(rare (js-other-prototype (p val)) val (if (function-object? p) (js-home p) (loadv ROOTS R-OBJECT-PROTO)))
 (def (js-linked-to (t val) (p val)) val
-  (let (p (if (table? p) p (loadv ROOTS R-OBJECT-PROTO)) c (if (= (facts-say F-TURN t p) -1) (load2 (layout-of p) 80) 0))
+  (let (p (if (table? p) p (js-other-prototype p)) c (if (= (facts-say F-TURN t p) -1) (load2 (layout-of p) 80) 0))
     (if (and c (!= c NO-CLASS)) (do (store8 t 24 p) (store1 t 1 0) (class-put t c) (js-like-others t p c))
       (do (meta-set t p) (if (and (= (facts-say F-TURN t p) -1) (u< (- (class-in t) 1) (- NO-CLASS 1))) (js-like-others t p (class-in t)) t)))))
 ;; All objects of one class begin alike, wherever they are made: a place takes the layout that the class has settled on (rt/class.qc).
@@ -592,11 +593,13 @@
 (def (function-filled i r) (do (variable-at i) (assign-to (e-kind) (e-a) (e-b) r)))
 ;; Is P, what the right side has under `prototype`, among those that x comes from?
 (def (js-is (x val) (p val))
-  (if (not (table? p)) (js-is-bad)
+  (if (not (table? p)) (js-is-bad x p)
     (table? x) (let (m (meta-in x)) (if (= m p) 1 (= m 0) 0 (= (facts-say F-NO-SUB p p) 1) 0 (js-comes-from (meta-of m) p)))
     (is-function (kind-of x)) (js-comes-from (meta-of (js-home x)) p)
     0))
-(rare (js-is-bad) (fails "Right-hand side of 'instanceof' is not callable"))
+(rare (js-is-bad (x val) (p val))
+  (if (function-object? p) (js-is x (js-home p))
+      (fails "Right-hand side of 'instanceof' is not callable")))
 (rare (js-comes-from (o val) (p val))
   (rec go (o o) (and (!= o 0) (or (= o p) (go (meta-of o))))))
 (def (named-function-over i) (do (variable-at i) (let (f (single -1)) (do (leave-block) (s F-FREE (+ f 1)) (seen X-VALUE f 0)))))
@@ -764,7 +767,7 @@
     (let (world (name-of "globalThis"))
       (names-noted head 1)
       (if (load4 (+ NOTES head) 4) (top-mark world))
-      (rec add (i (load4 (+ NOTES head) 8) visible (or (top-used? world) (top-used? (name-of "eval"))))
+      (rec add (i (load4 (+ NOTES head) 8) visible (or (top-used? world) (top-used? (name-of "eval")) (top-used? (name-of "Function"))))
         (if i
           (let (p (+ NOTES i)) (js-to-note p) (next)
               (top-names (load4 p 4) visible)

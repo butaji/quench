@@ -72,7 +72,8 @@
 (def R-PROMISE-PROTO (+ R-NO-MEMORY 96)) (def R-GENERATOR-PROTO (+ R-NO-MEMORY 104)) (def R-LATER-PROTO (+ R-NO-MEMORY 112))
 (def R-JOBS (+ R-NO-MEMORY 120)) (def R-JOBS-LAST (+ R-NO-MEMORY 128)) (def R-RUNNER (+ R-NO-MEMORY 136)) (def R-UNHEARD (+ R-NO-MEMORY 144))
 (def R-TIMERS (+ R-NO-MEMORY 152)) (def R-TIMER-COUNT (+ R-NO-MEMORY 160)) (def R-GIVEN-BACK (+ R-NO-MEMORY 168)) (def R-ITEMS-PROTO (+ R-NO-MEMORY 176))
-(def (fixed-roots) (+ R-NO-MEMORY (if JS 184 8)))
+(def R-FUNCTION-OBJECT (+ R-NO-MEMORY 184))
+(def (fixed-roots) (+ R-NO-MEMORY (if JS 192 8)))
 
 (def (number? (v val)) (or (int? v) (float? v) (boxed? v)))
 (quiet (js-float (v val)) num (if JS (to-num (js-number-plain v)) 0.0))
