@@ -25,7 +25,10 @@
     (if (js-truth-of (js-read r (name-of "done"))) (js-end-mark) (js-read r (name-of "value")))))
 (def (js-truth-of (v val)) (lua-truth v))
 (def (js-next-item (f val) (it val) (n val)) val
-  (if (js-by-place? it) (if (lua-lt n (js-read it (js-length))) (lua-index it n) (js-end-mark)) (js-stepped it)))
+  (if (js-filled? it)
+    (let (i (int-of n)) (if (< i (js-size it)) (js-at it i) (js-end-mark)))
+    (js-by-place? it) (if (lua-lt n (js-read it (js-length))) (lua-index it n) (js-end-mark))
+    (js-stepped it)))
 (def (js-nth-item (f val) (it val) (n val)) val (if (js-by-place? it) (lua-index it n) (let (v (js-stepped it)) (if (js-goes-on v) v (val 0)))))
 (closed (js-rest-items (f val) (it val) (n val)) val (rec go (a (js-empty) i (int-of n)) (let (v (js-next-item it it (int-word i))) (if (js-goes-on v) (do (js-push-any a v) (go a (+ i 1))) a))))
 ;; Who stops before the end says so. V: what was taken last.

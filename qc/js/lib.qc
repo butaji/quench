@@ -63,11 +63,11 @@
 (def (js-slice-text (f val) (self val) (x val) (y val)) val (let (s (js-as-text self) n (units s) a (js-pos x n 0)) (js-some s a (- (js-pos y n n) a))))
 (apart (js-concat-text (f val) (l val)) val
   (rec go (i 0 s (text-buffer)) (if (= i (list-count l)) (text-done s) (go (+ i 1) (append-all s (js-text (list-at l i) 0))))))
-(closed (js-find-text (f val) (l val)) val
-  (let (s (flat (js-text (lua-first l) 0))
-        p (flat (js-text (lua-pick l 1) 0))
-        at (if (> (list-count l) 2) (js-pos (list-at l 2) (units s) 0) 0))
-    (int-word (text-in s p at))))
+(apart (js-find-text (f val) (self val) (p val) (at val)) val
+  (if (and (str? self) (str? p) (= at 0))
+    (int-word (text-in (flat self) (flat p) 0))
+    (let (s (flat (js-text self 0)) needle (flat (js-text p 0)))
+      (int-word (text-in s needle (js-pos at (units s) 0))))))
 (closed (js-search-this (self val) (name val)) val
   (if (js-nullish? self)
     (thrown (js-error-object (loadv ROOTS R-TYPE-ERROR-PROTO)
@@ -356,7 +356,7 @@
   (R-ERROR-PROTO ("toString" js-show-error TAKES-NONE))
   (R-STRINGS ("split" js-split ALL-ROOT-TWO R-ARRAY-PROTO)
     ("charAt" js-char-at) ("charCodeAt" js-code-at) ("substring" js-substring TAKES-TWO) ("substr" js-substr TAKES-TWO)
-    ("slice" js-slice-text TAKES-TWO) ("concat" js-concat-text ALL) ("indexOf" js-find-text ALL) ("lastIndexOf" js-find-last)
+    ("slice" js-slice-text TAKES-TWO) ("concat" js-concat-text ALL) ("indexOf" js-find-text) ("lastIndexOf" js-find-last)
     ("includes" js-includes) ("startsWith" js-starts-with) ("endsWith" js-ends-with)
     ("toUpperCase" js-upper TAKES-NONE) ("toLowerCase" js-lower TAKES-NONE) ("\siterator" js-self-items TAKES-NONE) ("toString" js-show-plain TAKES-NONE) ("valueOf" js-own-value TAKES-NONE)
     ("match" js-str-match ALL-ROOT R-REGEXP-PROTO) ("search" js-str-search ALL-ROOT R-REGEXP-PROTO) ("replace" js-str-replace TAKES-TWO))
