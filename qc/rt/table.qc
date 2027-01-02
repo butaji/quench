@@ -315,10 +315,15 @@
     (rec go (h h stride 1)
       (let (b (+ idx (<< (& h mask) 2)))
         (if (load4 b 0) (go (+ h stride) (+ stride 1)) (store4 b 0 (+ p 1)))))))
+;; What the program's globals hold is as good as written in the program if nobody writes it twice: those that somebody did have a bit here.
+(room VARIES 32)
+(def (varies? p) (or (>= p MOST-FIXED) (& (>> (load8 (+ VARIES (<< (>> p 6) 3)) 0) (& p 63)) 1)))
+(rare (varies! p) (if (< p MOST-FIXED) (let (w (+ VARIES (<< (>> p 6) 3))) (store8 w 0 (| (load8 w 0) (<< 1 (& p 63)))))))
 (rare (no-longer-fixed (t val) p (v val))
   (if (!= (loadv (slot-at t p) 0) v)
     (let (l (layout-of t) r (layout-twin l))
-      (do (let (w (+ (int r) (fixed-word p))) (store8 w 0 (& (load8 w 0) (^ (<< 1 (& p 63)) -1))))
+      (do (if (and JS (= t (loadv ROOTS R-GLOBALS))) (varies! p))
+          (let (w (+ (int r) (fixed-word p))) (store8 w 0 (& (load8 w 0) (^ (<< 1 (& p 63)) -1))))
           (if (= (load8 l 72) -1) (store8 r 72 -1) (store8 r 72 (if (> p SHAPED) (load8 r 72) (| (load8 r 72) (<< ANY-SHAPE (shape-at p))))))
           (layout-set t r)))) 0)
 ;; SHAPES: what the first 15 slots have held, four bits each: a float (1), a small whole number (2), a table (4), nil (8). More than one of the first three, or anything else, is ANY-SHAPE.

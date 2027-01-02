@@ -276,7 +276,7 @@
       (let (n (keys-count l) r (layout-copy l n (max n 4) 0)) (do (store8 site 32 0) (store8 r 8 (load8 l 8)) (layout-set t r) (fixes t r) 0)))))
 (closed (fixes (t val) (l val))
   (rec go (p (min (keys-count l) (- MOST-FIXED 1)))
-    (if p (do (if (function-object? (loadv (slot-at t p) 0))
+    (if p (do (if (let (v (loadv (slot-at t p) 0)) (if (and JS (!= v 0) (= t (loadv ROOTS R-GLOBALS))) (or (function-object? v) (not (varies? p))) (function-object? v)))
                 (do (fixed! l p)
                     (if (and (<= p SHAPED) (!= (load8 l 72) -1)) (store8 l 72 (& (load8 l 72) (^ (<< ANY-SHAPE (shape-at p)) -1))))))
               (go (- p 1))))))
@@ -512,9 +512,12 @@
         (if (and p (fits? (load1 s 21) v) (or (loadv p 0) (no-newindex? (meta-of o)))) (do (store8 p 0 v) (if (!= s site) (to-front site s)) v)
           (or p (= known NOTHING-MET) (not w) (= n 1)) (set-looked-up t s o v)
           (go (next-site s) (- n 1)))))))
+;; The site remembers nothing for the first value of a global: if it writes another one it is seen here again.
+(def (first-written? p (old val) (v val)) (if (= old 0) 1 (do (if (!= old v) (varies! p)) 0)))
 (closed (set-looked-up (t val) site (o val) (v val)) val
   (let (k (loadv site 0) p (if (str? k) (name-place o k) 0))
-    (do (if (and p (not (and JS (js-fixed-length? t k)))) (remember-name site o p (met-as t o)) (unusual! site)) (if (or JS (table? t)) (lua-set-index t k v) (set-other t k v (+ site AT-NAME))))))
+    (do (if (and p JS (= o (loadv ROOTS R-GLOBALS)) (first-written? p (loadv (slot-at o p) 0) v)) 0
+          (and p (not (and JS (js-fixed-length? t k)))) (remember-name site o p (met-as t o)) (unusual! site)) (if (or JS (table? t)) (lua-set-index t k v) (set-other t k v (+ site AT-NAME))))))
 ;; A field that always holds one kind of number has a place behind the slots of its table, where the number stands as it is. KNOWN is how
 ;; far, a multiple of 8 below 0, + 1 for floats. That of a table that is there from the start lies in an object of its own, and KNOWN is its address,
 ;; since only addresses move on when the finished program is laid out, no distances.

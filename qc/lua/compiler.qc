@@ -138,6 +138,12 @@
 (def (sealed! (l val)) (store8 l 72 (| (load8 l 72) LOWEST)))
 (def LAST-MISSING (+ LAST-OBJECT JS))   ; the last word that says there is no object: null, where a language has one
 ;; What the shapes say of v, which slot p of a table of layout l holds; where nil is among them only once v is known to be another: PAST is 8 then.
+;; A global that nobody writes twice: it is found under the layout of the globals, which a write of anything else changes. A word is known, of an object its kind.
+(def (kept-global? l p) (and JS l p (= l (int (layout-of (loadv ROOTS R-GLOBALS)))) (fixed? (val l) p)))
+(def (as-kept v (x val))
+  (if (= x 0) -1 (not (object-word? x)) (const (int x) VAL)
+    (or (table? x) (str? x)) (do (narrow v 1 LAST-OBJECT) (being! v (raw-kind x)) v)
+    -1))
 (closed (typed-slot v l p past)
   (let (ty (if (or (not l) (own? (val l)) (= p 0) (> p SHAPED)) ANY-SHAPE (& (slot-type (val l) p) (^ past -1))))
     (if (or (= ty 1) (= ty 2) (= ty 3) (= ty 4) (= ty 10) (= ty 12))
@@ -357,10 +363,11 @@
       (let (site (pointer (- what 6)) seen (load2 site 22) l (site-layout site))
         (if (and l (> seen 0) (< seen 0xffff) (fixed? (val l) (site-place site)))
           (do (program-sited seen) (narrow v 1 LAST-OBJECT) (being! v (| (closure-kind seen) (<< seen 8))))
+          (kept-global? l (site-place site)) (as-kept v (loadv (slot-at (loadv ROOTS R-GLOBALS) (site-place site)) 0))
           (typed-slot v l (site-place site) 0)))
     (and (> what 255) (= (& what 7) 2))
       (let (site (pointer (- what 2)) seen (load2 site 22) l (site-layout site) p (site-place site))
-        (if (own-closure v) 0
+        (if (own-closure v) 0 (known v) -1
           (and (following-site site) (or (not l) (= seen 0xffff)) (not (and l (fixed? (val l) p))))
             (site-callees v site 0 0)
           (and (> seen 0) (< seen 0xffff) (not (and l (fixed? (val l) p))) (<= (fn-count (fn seen)) 40))
