@@ -710,10 +710,11 @@
           (let (depth (- (load8 AHEAD-AT 0) deep) word (or (= prev '.') (= prev '?.')))
             (case k
               '<name>'
-                (let (x (token) front (or (= x (name-of "async")) (= x (name-of "await"))))
+                (let (x (token) pair (case (str-len x) 3 (and (not word) (or (= x (name-of "get")) (= x (name-of "set"))) (not (name-ends?))) (6 14 16) (let (k (definition? x)) (do (if (and k (not (load8 OWN-TEXT 0))) (definition-noted k)) 0)) 0) front (or (= x (name-of "async")) (= x (name-of "await"))))
                   (name-said x)
                   (if (not word) (do (if (not top) (top-mark x)) (name-passed x head)))
                   (next)
+                  (if pair (accessor-noted))
                   ;; `async` and `await` change nothing of what stands in front of them, and `static {` begins a body.
                   (if (and (comes? '{') (= x (name-of "static"))) (js-past-body 0))
                   (go (if (and front (not word) (not (comes? '{'))) prev k) names list last))

@@ -1,0 +1,35 @@
+1
+10 10 S
+46 v
+4 4 _n,n,m
+_n
+n
+m
+BA7 Aundefined
+1
+true
+42 0 true true
+42
+undefined
+3 0
+3 false false false
+a! b! a!,b! a! b!
+a! b!
+true
+false
+undefined true
+function undefined true true
+1 true true
+undefined
+9
+199990000
+199990000
+two ab d
+5
+1 2 w,a
+8
+true 1
+x
+1 2
+4 9
+3 2 1,2 number false true y

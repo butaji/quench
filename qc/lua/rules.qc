@@ -114,6 +114,7 @@
 (def (js-type-code (v val))
   (if (not (str? v)) -1
     (rec go (i 0) (if (= i 6) -1 (str-same v (loadv ROOTS (+ R-TYPES (<< i 3)))) i (go (+ i 1))))))
+(def ANSWERED-CODE 6)   ; the block of a field that somebody answers for (js/accessors.qc)
 (def (js-is-type (x val) (k val))
   (case (int-of k)
     0 (= x 0)
@@ -121,6 +122,7 @@
     2 (number? x)
     3 (str? x)
     4 (or (= x JS-NULL) (table? x))
+    ANSWERED-CODE (= (kind-of x) K-VALS)
     (and (not (js-nullish? x)) (!= (tag-of x) T-BOOL) (not (number? x))
          (let (kd (kind-of x)) (and (!= kd K-STR) (!= kd K-TABLE) (!= kd K-THREAD) (!= kd K-VALS))))))
 (room FAULT-AT 8)            ; the row whose operation wasn't the usual one, 0 if no row does it: whoever goes on to what may say what its operand is called writes it

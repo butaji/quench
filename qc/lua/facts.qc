@@ -1600,7 +1600,7 @@
         JS (case f js-protect (+ KEEPS ACTS) (js-call js-apply) (+ HANDS 8 ACTS) js-object (+ HANDS 8) (js-new-regexp js-pattern js-re-exec js-re-test js-str-match js-str-replace js-str-replace-void js-str-search) (+ KEEPS HANDS 8 ACTS) (js-new-array js-push js-pop js-shift js-sort) (+ HANDS 4 ACTS)
              ;; What these get is read from lists that the run follows, and so is what was in them.
              (js-split js-slice js-concat js-splice js-unshift js-reverse) (+ KEEPS 4 ACTS) (js-delete js-items-of js-next-item js-nth-item js-rest-items js-items-shut js-join-items js-add-item js-array-of js-list-of js-pieces-over js-copy-fields js-fields-of js-drop-field
-                 js-proto-given js-statics js-above js-maker-of js-accessor js-fulfils js-rejects js-after-one js-after-none js-gives js-throws js-one-of-all) (+ HANDS 8 ACTS) (js-resolve js-error js-unready js-create-global) ACTS (js-join js-show-array) (+ SHOWS GIVES-TEXT) js-find SHOWS (js-has-own js-itself js-show-object js-show-plain) LOOKS ASKS-PLAIN) LOOKS)))
+                 js-proto-given js-statics js-above js-maker-of js-accessor js-getter-of js-setter-of js-answers-for js-block-told js-gets-own js-no-null js-above-of js-below js-fulfils js-rejects js-after-one js-after-none js-gives js-throws js-one-of-all) (+ HANDS 8 ACTS) (js-resolve js-error js-unready js-create-global) ACTS js-keys 8 (js-join js-show-array) (+ SHOWS GIVES-TEXT) js-find SHOWS (js-has-own js-itself js-show-object js-show-plain) LOOKS ASKS-PLAIN) LOOKS)))
 ;; What only the run can follow, and all that is in it.
 (rare (handed-out s) (if (load8 PROVING 0) (do (next-question) (handed-on s))))
 (def (handed-on s) (each-of s one-handed 0))
@@ -1634,7 +1634,7 @@
     (if (and JS (= f js-resolve))
       (let (g (table-id (loadv ROOTS R-GLOBALS)) k (if (>= n 2) (key-in (argument t i 2)) 0))
         (if (> k ANY-KEY) (do (lookup-seen g k) (join! (fact-place g k) 0 0 NIL)) (at-large g))))
-    (if (and JS (or (js-type-error? f) (= f js-re-exec) (= f js-re-test)))
+    (if (and JS (or (js-type-error? f) (case f (js-re-exec js-re-test js-setter-of js-no-null js-callable) 1 0)))
       (do (asks-behind R-TYPE-ERROR-PROTO) (join! (fact-place OPEN THROWN) 0 LAST-OBJECT K-TABLE)))
     (if (and JS (or (js-type-error? f) (case f (js-resolve js-error js-unready) 1 0)))
       (do (if (or (= f js-unready) (= f js-resolve)) (join! (fact-place OPEN THROWN) 0 LAST-OBJECT K-TABLE))
@@ -1644,7 +1644,7 @@
     (if (later-makes f) (later-made-by (later-makes f)))
     (if (and JS (case f (js-copy-fields js-fields-of) 1 0)) (rec go (k 1) (if (<= k (if (< n 0) 1 n)) (do (order-seen (lib-gets t i k self)) (go (+ k 1))))))
     ;; the arrays and patterns that these give are none of the program's tables, and find their methods like all
-    (let (root (if JS (case f (js-split js-slice js-concat js-splice js-re-exec js-str-match js-pieces-over js-array-of js-rest-items js-items-of) R-ARRAY-PROTO js-fields-of R-OBJECT-PROTO (js-new-regexp js-pattern) R-REGEXP-PROTO 0) 0)) (if root (asks-behind root)))
+    (let (root (if JS (case f (js-split js-slice js-concat js-splice js-re-exec js-str-match js-pieces-over js-array-of js-rest-items js-items-of js-keys js-block-told) R-ARRAY-PROTO js-fields-of R-OBJECT-PROTO (js-new-regexp js-pattern) R-REGEXP-PROTO 0) 0)) (if root (asks-behind root)))
     (if (& what ASKS-PLAIN) (rec go (k 1) (if (<= k (if (< n 0) 1 n)) (do (plain-asked (lib-gets t i k self)) (if (< n 0) (if (load8 PROVING 0) (do (next-question) (each-of (lib-gets t i k self) one-in-texts 0)))) (go (+ k 1))))))
     (if (& what GIVES-TEXT) (if (load8 PROVING 0) (do (next-question) (each-of (lib-gets t i 1 self) one-in-texts 0))))
     (if (& what SHOWS) (rec go (k 1) (if (<= k (if (< n 0) 1 n)) (do (shown-through (lib-gets t i k self)) (go (+ k 1))))))

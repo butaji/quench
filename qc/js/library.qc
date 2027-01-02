@@ -44,8 +44,13 @@
     ("isFrozen" "(o){return o===null||typeof o!=='object'&&typeof o!=='function'}") ("isSealed" "(o){return o===null||typeof o!=='object'&&typeof o!=='function'}")
     ("isExtensible" "(o){return o!==null&&(typeof o==='object'||typeof o==='function')}")
     ("groupBy" "(x,f){const r=#proto({},null);let i=0;for(const v of x){const k=f(v,i++);(r[k]??=[]).push(v)}return r}")
+    ("defineProperty" "(o,k,d){if(o===null||typeof o!=='object'&&typeof o!=='function')throw new TypeError('Object.defineProperty called on non-object');if(d===null||typeof d!=='object'&&typeof d!=='function')throw new TypeError('Property description must be an object: '+d);const w=#block(o,k),had=w?w[2]:0,a=(('enumerable' in d)?d.enumerable:had&1)?1:0,c=(('configurable' in d)?d.configurable:had&2)?2:0;if('get' in d||'set' in d)#answers(o,k,'get' in d?d.get:w?w[0]:undefined,'set' in d?d.set:w?w[1]:undefined,a|c);else if(w&&!(had&8)&&!('value' in d)&&!('writable' in d))#answers(o,k,w[0],w[1],a|c);else #answers(o,k,undefined,undefined,a|c|((('writable' in d)?d.writable:had&4)?4:0)|8,'value' in d?d.value:w?w[3]:undefined);return o}")
+    ("defineProperties" "(o,d){const k=#keys(#object(d),0);for(let i=0;i<k.length;i++)Object.defineProperty(o,k[i],d[k[i]]);return o}")
+    ("getOwnPropertyDescriptor" "(o,k){const w=#block(#object(o),k);if(w===undefined)return w;const e=(w[2]&1)!==0,c=(w[2]&2)!==0;return w[2]&8?{value:w[3],writable:(w[2]&4)!==0,enumerable:e,configurable:c}:{get:w[0],set:w[1],enumerable:e,configurable:c}}")
+    ("getOwnPropertyDescriptors" "(o){const r={},k=#keys(#object(o),1);for(let i=0;i<k.length;i++)r[k[i]]=Object.getOwnPropertyDescriptor(o,k[i]);return r}")
     ("hasOwn" "(o,k){return Object.prototype.hasOwnProperty.call(o,k)}"))
   ("Object.prototype"
+    ("__defineGetter__" "(k,f){Object.defineProperty(this,k,{get:f,enumerable:true,configurable:true})}") ("__defineSetter__" "(k,f){Object.defineProperty(this,k,{set:f,enumerable:true,configurable:true})}")
     ("valueOf" "(){return this}")
     ("toLocaleString" "(){return this.toString()}")
     ("isPrototypeOf" "(o){if(o!==null&&(typeof o==='object'||typeof o==='function'))while((o=#above(o))!==null)if(o===this)return true;return false}")

@@ -46,8 +46,9 @@
 (room NAMES-SAID 512)
 (def (bit-of-room room b) (& (>> (load1 (+ room (>> b 3)) 0) (& b 7)) 1))
 (def (bit-put-on room b) (let (p (+ room (>> b 3))) (store1 p 0 (| (load1 p 0) (<< 1 (& b 7))))))
+(def (name-bit (x val)) (said-bit (str-len x) (load8 x BYTES)))
 (def (said-bit n first) (& (hash-word n first) 4095))
-(def (name-said (x val)) (bit-put-on NAMES-SAID (said-bit (str-len x) (load8 x BYTES))))
+(def (name-said (x val)) (bit-put-on NAMES-SAID (name-bit x)))
 ;; What qx makes of the texts: how long it all is 2, the bit of its name 2, how long are the words in front of it 1, its name 1 and the text 2, then those. The words
 ;; that begin an object of the library stand at the first text of that object.
 (def OWN-TEXTS-SIZE 32768)
@@ -67,7 +68,7 @@
                 (row (behind-term r) o 0)))))))))
 ;; The list of the bindings remembers which were read: a finished program has it, too.
 (def (said? p n) (and (bit-of-room NAMES-SAID (load2 p 2)) (= (integer-get (loadv ROOTS R-BINDINGS) (int-word n)) 0)))
-(data (JS-OWN) ("#fn" js-callable) ("#at" js-at-place) ("#int" js-whole) ("#array" js-is-array) ("#object" js-no-null) ("#keys" js-keys) ("#above" js-above-of) ("#proto" js-below) ("#trim" js-trimmed) ("#single" js-single) ("#lib" js-gets-own))
+(data (JS-OWN) ("#fn" js-callable) ("#at" js-at-place) ("#int" js-whole) ("#array" js-is-array) ("#object" js-no-null) ("#keys" js-keys) ("#above" js-above-of) ("#proto" js-below) ("#trim" js-trimmed) ("#single" js-single) ("#lib" js-gets-own) ("#answers" js-answers-for ALL) ("#block" js-block-told))
 ;; What a group gives goes into its object, where no loop finds it.
 (closed (js-gets-own (f val) (self val) (to val) (from val)) val
   (let (o (js-own-holder to))
