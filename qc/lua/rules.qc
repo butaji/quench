@@ -29,7 +29,7 @@
 (kin (lua-one-6 (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val (if (takes-words? f) (one-given (enters f a b c d e g)) (known-here? f K-LISTED) (opened-with-list 6 f a b c d e g) (one-other-6 (called-here f) a b c d e g)))
 (kin (lua-call-6 (f val) (a val) (b val) (c val) (d val) (e val) (g val)) val
   (if JS (lua-one-6 f a b c d e g) (if (takes-words? f) (enters f a b c d e g) (= f 0) (none-called f (row-here)) (listed-6 f a b c d e g))))
-(kin (lua-one-list (f val) (l val)) val (if (known-here? f K-FN) (one-given (words-given f l)) (lua-first (list-args (called-here f) l))))
+(kin (lua-one-list (f val) (l val)) val (if (known-here? f K-FN) (one-given (words-given f l)) (known-here? f K-LISTED) (one-given (enters f l 0 0 0 0 0)) (lua-first (list-args (called-here f) l))))
 (kin (lua-call-list (f val) (l val)) val (list-args (called-here f) l))
 ;; F, which the row at hand calls. Code that mix makes for a known row doesn't ask: it would cost each call.
 (def (called-here (f val)) val (if (and (not JS) (form-asked OF-ROW (val 1)) (= f 0)) (none-called f (row-here)) f))

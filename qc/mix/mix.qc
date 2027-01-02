@@ -114,15 +114,16 @@
 ;; CONSTANTS: op 0 with the value and the kind. In a bound program one is made once and holds on every way: its row is put in front when all is done.
 ;; Not in a function of the system: mix reads that again, and what follows a call there tells it how the answer is used.
 ;; CONSTANTS says where one was made last: it is that one still if the register is there and was made so.
-(room CONSTANTS (* 1024 2))
+(def CONSTANT-BITS 12)    ; a function of 225 rows has made 1,200 of them
+(room CONSTANTS (<< 2 CONSTANT-BITS))
 (def (constant-is? r v k) (let (m (made-entry r)) (and (>= r 0) (< r (load8 REGISTERS 0)) (= (load4 m 0) 0) (= (load8 m 8) v) (= (load8 m 16) k))))
 (def (new-const v k) (let (r (register k)) (do (if (not (load8 BOUND 0)) (put-const r v)) (made! r 0 v k) (ranged! r v v))))
 (def (const v k)
   (let (p (equal-place 0 v k))
     (if (load8 p 0) (- (load8 p 0) 1)
       ;; Another constant that is still there keeps its place: this one looks further. One that is pushed out is made again, and then two equal values look different.
-      (rec go (i (>> (* (+ v k) GOLDEN-MULTIPLIER) 54) tries 256)
-        (let (at (+ CONSTANTS (<< (& i 1023) 1)) had (- (load2 at 0) 1) mine (and (load8 BOUND 0) (constant-is? had v k)))
+      (rec go (i (>> (* (+ v k) GOLDEN-MULTIPLIER) (- 64 CONSTANT-BITS)) tries 256)
+        (let (at (+ CONSTANTS (<< (& i (- (<< 1 CONSTANT-BITS) 1)) 1)) had (- (load2 at 0) 1) mine (and (load8 BOUND 0) (constant-is? had v k)))
           (if (and tries (not mine) (load8 BOUND 0) (>= had 0) (< had (load8 REGISTERS 0)) (= (made-op had) 0)) (go (+ i 1) (- tries 1))
             (let (r (if mine had (new-const v k))) (do (store2 at 0 (+ r 1)) (note! p (+ r 1)) r))))))))
 (closed (constants-first)
@@ -193,8 +194,14 @@
                     (if (<= l h) (ranged! r l h) (ranged! r (load8 LOW 0) (load8 HIGH 0))))))))))))
 ;; A RULE gives 1 + the register, or 0: what is sure already, an identity (rules.qc), or what the machine does for less.
 (def (rule-word r) (if (stable-copy? r INT) (made-a r) r))
+;; An object with a tag put on and taken off again is that object, also after it has moved: 1 + its word as it is now, or 0.
+(closed (untagged a m)
+  (let (v (holder a) n (if (= (made-op v) 1) (made-a v) v))
+    (if (and (known m) (= (kind v) VAL) (= (made-op n) 31) (known (made-b n)) (= (& (lo (made-b n)) (lo m)) 0))
+      (let (w (holder (made-a n))) (if (= (kind w) VAL) (+ (make 30 (moved w INT) m) 1) 0))
+      0)))
 (def (rule op a b)
-  (let (s (if (u< (- op 36) 3) (compared op a b) 0) r (if s s (u< (- op 24) 15) (ruled op (rule-word a) (rule-word b)) 0)) (if r r (dearer op a b))))
+  (let (s (if (u< (- op 36) 3) (compared op a b) 0) s (if (= op 30) (untagged a b) s) r (if s s (u< (- op 24) 15) (ruled op (rule-word a) (rule-word b)) 0)) (if r r (dearer op a b))))
 (def (yes) (+ (int-const 1) 1))
 (def (no) (+ (int-const 0) 1))
 ;; What a question asked before says of this one, even when the two intervals overlap: 1 yes, -1 no, 0 nothing. Two that are equal are asked in one order
@@ -719,13 +726,15 @@
 (closed (end-facts w base off again)
   (if (= (& w (| WHERE IN-PLACE)) (| NO-PLACE IN-PLACE)) 0
     (nested? base) (end-facts w (root-of base) (+ off (behind-root base)) again)
-    (let (end (load8 ENTRY-COUNT 0) from (if (or again (& w (| WHERE SAME-LAYOUTS))) (first-entry) end) work (load8 WORK 0))
+    (let (end (load8 ENTRY-COUNT 0) from (if (or again (& w (| WHERE SAME-LAYOUTS))) (first-entry) end) work (load8 WORK 0)
+          ;; most words beside it are of the same object: one that begins 8 bytes in front of the place or earlier, or behind it, stays
+          near (if (and (& w IN-PLACE) (or (where? w BEHIND) (where? w IN-ROOM))) (+ (<< 1 (& (>> w 9) 3)) 7) 0))
       (if (load8 WITH-BLOCKS 0) (enders-told w base off))
       (note! FLOOR from)
       (rec go (i from)
         (if (< i end)
           (let (e (entry i))
-            (do (if (and (load8 e 0) (ended? e w base off)) (if (and again (restorable e)) (reloaded e i) (note! e 0)))
+            (do (if (and (load8 e 0) (not (and near (= (load8 e 8) base) (>= (load8 e 24) 16) (not (u< (+ (- (load8 e 16) off) 7) near)))) (ended? e w base off)) (if (and again (restorable e)) (reloaded e i) (note! e 0)))
                 (go (+ i 1))))))
       (store8 WORK 0 work))))
 (def (ended-by-call w t i again)
@@ -752,7 +761,7 @@
 ;; and in record 0 what is free (8) and the innermost catch (16). OBJECTS: where those begin that a finished program starts from, and their end.
 ;; IN-STONE: for each word of theirs the kind of the object that it lies in, + FOREVER if it never changes.
 (given OBJECTS 16)
-(def MOST-STONE (<< 1 16))
+(def MOST-STONE (<< 1 18))
 (def FOREVER 128)
 (def (stone p) (+ IN-STONE (>> (- p (load8 OBJECTS 0)) 3)))
 (given MAPPED-ROWS 16)  ; where outside the arena lies what qx wrote of the interpreter, which never changes, and how many bytes
@@ -1172,6 +1181,9 @@
           ;; What a way writes down in a variable of the system is for others: a loop that kept it would hand it from round to round.
           (if (not (and (= base NONE) (known stored))) (remember base at as stored)))))))
 
+;; A word written down for whoever goes on elsewhere, each once: nobody of this walk reads it again, so it ends no fact and makes none.
+(def (put-last at v) (put-memory 23 (written-as v VAL) NONE at))
+
 ;; JOINS. A place that several ways reach: mark 8 (of the trail), row 8 (where it was opened), its landings 8, bound 8, how many values 8, the row
 ;; that every way comes by 8; then for each value where mix keeps it 8 and its kind 8. All ways land at one place. In bound code a known number is a
 ;; step of the bound program, as in an interpreter that says how a part ended: ways that bring different ones land apart, and what follows is walked
@@ -1511,8 +1523,9 @@
         (let (w (load8 r 0) to (+ r delta) op (& w 65535))
           (store8 to 0 w)
           (if (and (< op 8) (& (>> 0xec op) 1))
-            (let (q (| (& (>> w 16) 65535) (<< (>> w 48) 16)) b (if (>= q PENDING) (load8 (+ WAYS (- q PENDING)) 32) -1))
-              (if (!= b -1) (place! to b) (and (>= q at) (< q PENDING)) (place! to (+ q n (if (>= q p) m 0))))))
+            (let (q (| (& (>> w 16) 65535) (<< (>> w 48) 16)))
+              (if (>= q PENDING) (let (b (load8 (+ WAYS (- q PENDING)) 32)) (if (!= b -1) (place! to b)))
+                (>= q at) (place! to (+ q n (if (>= q p) m 0))))))
           (go (- r ROW)))))))
 (def (blocks at n p from)
   (let (sp (load8 SPACE-AT 0) m (- (rows) from) mid (max p at) moving (if m (space (* 8 m)) 0))
@@ -1789,7 +1802,7 @@
                  (not (and (!= (pool-word f r) 0) (or turned against (< (pool-word f r) 0)))))
             ;; a constant that only the next row reads, which compares d with it
             (if (pool-word f r) (go (+ i 2) (row-d r2) 0 (+ (pool-word f r) 1) n) (go (+ i 2) (row-d r2) (not turned) against n))
-          (and (= op 1) (= (source-last t d) i) (= (source-kind t w) (source-kind t d))) (go (+ i 1) w turned against n)
+          (and (= op 1) (!= d NONE) (= (source-last t d) i) (= (source-kind t w) (source-kind t d))) (go (+ i 1) w turned against n)
           (let (asks (and (= op 2) (= (row-a r) d)) end (if (or (= op 0) (= d NONE) (!= (source-last t d) i)) NO-WAY asks (+ ASKED turned) (= op 8) (+ GIVEN-BACK turned) NO-WAY))
             (do (store2 at 0 (/ (- n at WAY-STEPS) 8)) (store2 at 2 end) (store4 at 4 i) (store8 at 8 against) (store4 at 16 (if (and asks refs) (load4 refs (* 4 i)) 0)) (behind-way at))))))))
 (def (pool-word f r) (load8 (+ (fn-constants f) (* 8 (pool-place r))) 0))
@@ -1812,11 +1825,11 @@
 (def (call-ahead at t i refs)
   (let (f (act-fn t) l (call-leads f (source t i) i 1) next (& l 0xffff) stop (& (>> l 16) 0xffff) end (do (store8 at 0 l) (way-ahead (+ at 8) t next (>> l 32) refs)))
     (if stop (after-ahead end t next (- stop 1) refs) end)))
-;; Of a loop: if it goes round 2, if none does in it 2, the cells that its first question compares 2 2 or NONE, what it writes that is read behind it, and what is read in it.
+;; Of a loop: if it goes round 2, if none does in it 2, the cells that its first question compares 2 2 or NONE, what it writes that is read behind it, and, if it goes round, what is read in it.
 (def (loop-ahead at t place to)
-  (let (f (act-fn t) r (rec go (i (+ place 1)) (let (r (source t i)) (if (< (row-op r) 2) (go (+ i 1)) r))) asks (= (row-op r) 37))
-    (do (store2 at 0 (repeats f place to)) (store2 at 2 (inmost? f place to)) (store2 at 4 (if asks (cell-of f (row-a r)) NONE)) (store2 at 6 (if asks (cell-of f (row-b r)) NONE))
-        (writes-ahead (writes-ahead (+ at 8) t (+ place 1) to to) t (+ place 1) to place))))
+  (let (f (act-fn t) r (rec go (i (+ place 1)) (let (r (source t i)) (if (< (row-op r) 2) (go (+ i 1)) r))) asks (= (row-op r) 37) again (repeats f place to))
+    (do (store2 at 0 again) (store2 at 2 (and again (inmost? f place to))) (store2 at 4 (if asks (cell-of f (row-a r)) NONE)) (store2 at 6 (if asks (cell-of f (row-b r)) NONE))
+        (let (within (writes-ahead (+ at 8) t (+ place 1) to to)) (if again (writes-ahead within t (+ place 1) to place) (do (store4 within 0 0) (+ within 4)))))))
 (def (loop-words t i to at) (if at at (let (at (written-here)) (stays-here at (loop-ahead at t i to)))))
 (def (loop-behind a) (+ a 8)) (def (loop-within a) (behind-list (loop-behind a)))
 ;; Of a function: 1 if it calls itself last, 2 if what it calls asks a language 4, which function does what its rows say 4; what it changes 8 (EFFECTS);
@@ -2201,7 +2214,7 @@
   (rec go (k i d NONE)
     (if (= k end) d
       (let (r (source t k) w (row-d r))
-        (if (or (not (writes (row-op r))) (= w d) (<= (source-last t w) end)) (go (+ k 1) d)
+        (if (or (not (writes (row-op r))) (= w NONE) (= w d) (<= (source-last t w) end)) (go (+ k 1) d)
           (= d NONE) (go (+ k 1) w)
           NONE)))))
 ;; LOOPS: a function calls itself last, or a `loop` row, which is the same in place. Its values start with what they are outside and a guess: they
@@ -2914,7 +2927,7 @@
 (def (mix-given-up) (do (walk-ended) (store8 OPENING 0 0) (store8 WILL-OPEN 0 0)))
 (def (walked-through f out bound value)
   (store8 LEAVER 8 0)
-  (clear-bytes CONSTANTS 2048) (store8 EQUAL-START 0 (min 32768 (>> (most-done) 4)))
+  (clear-bytes CONSTANTS (<< 2 CONSTANT-BITS)) (store8 EQUAL-START 0 (min 32768 (>> (most-done) 4)))
   (start)
   (store8 LAST-LIMIT 0 0) (store8 LAST-BOUND 0 0) (store8 HELD 0 0) (store8 BOUND 0 bound) (store8 FORMS 0 (if (or bound (and (= f out) (= (& (fn-notes f) MEMBER) MEMBER))) (form-table) 0)) (store8 BELIEFS 0 0) (store8 BELIEF-AT 0 0) (store8 GENERAL 0 0) (store8 WISHES 0 0)
   (store8 ROWS-DONE 0 0) (store8 UNPARTED 0 0) (store8 SAID-AT 0 0) (store8 SPACE-AT 0 0) (store8 LOOPS 0 0) (store8 GOAL 0 0) (store8 ARRIVED-AT 0 0) (store8 LIMIT 0 60000) (store8 TOO-MANY 0 0) (store8 RESULT-LO 0 HIGHEST) (store8 RESULT-HI 0 LOWEST) (store8 RESULT-WHAT 0 -1)

@@ -1,5 +1,5 @@
 ;; MEMORIES AND TABLES. A memory is the number of the address where it begins: that stays, so it is a constant for the code of its module. In front of it, in a page
-;; of its own, stand how many bytes it has -8, the most pages -16, and if its addresses have 64 bits -24.
+;; of its own, stand how many bytes it has -8, the most pages -16, and its kind -24: 1 if its addresses have 64 bits, 2 if it is shared.
 (use "wasm/num.qc")
 (use "wasm/types.qc")
 (def PASSED-BYTES 65536)
@@ -8,7 +8,8 @@
 (def PAGE-64K 65536)
 (def (memory-bytes m) (load8 (pointer m) -8))
 (def (memory-most m) (load8 (pointer m) -16))
-(def (memory-wide? m) (load8 (pointer m) -24))
+(def (memory-kind m) (load8 (pointer m) -24))
+(def (memory-wide? m) (& (memory-kind m) 1))
 ;; Where the memories of this process lie: one behind the other, each with the room that it may ever have.
 (def MEMORIES-AT (<< 1 44))
 (def (near-memories? p) (or (u< (- p FIRST-MEMORY) (+ REACH PAGE-64K)) (u< (- p MEMORIES-AT) (<< 1 46))))
@@ -19,11 +20,11 @@
 (def (room-pages most) (at-most most MOST-PAGES))
 (def (pages-mapped at bytes) (sys 9 at bytes 3 0x4032 -1 0))
 (room MEMORIES VEC)
-(closed (memory-new pages most wide)
-  (let (from (if (= (load8 MEMORIES 0) 0) FIRST-MEMORY (max MEMORIES-AT (load8 MEMORIES-END 0))) m (+ from PAGE-64K) bytes (+ PAGE-64K (if wide (* PAGE-64K (room-pages most)) REACH)))
-    (store8 MEMORIES-END 0 (+ from bytes)) (vec-add MEMORIES m) (memory-there m pages most wide) m))
-(def (memory-there m pages most wide)
-  (if (< (pages-mapped (- m PAGE) (+ PAGE (* pages PAGE-64K))) 0) (trap "out of memory")) (store8 (pointer m) -8 (* pages PAGE-64K)) (store8 (pointer m) -16 most) (store8 (pointer m) -24 wide))
+(closed (memory-new pages most kind)
+  (let (from (if (= (load8 MEMORIES 0) 0) FIRST-MEMORY (max MEMORIES-AT (load8 MEMORIES-END 0))) m (+ from PAGE-64K) bytes (+ PAGE-64K (if (& kind 1) (* PAGE-64K (room-pages most)) REACH)))
+    (store8 MEMORIES-END 0 (+ from bytes)) (vec-add MEMORIES m) (memory-there m pages most kind) m))
+(def (memory-there m pages most kind)
+  (if (< (pages-mapped (- m PAGE) (+ PAGE (* pages PAGE-64K))) 0) (trap "out of memory")) (store8 (pointer m) -8 (* pages PAGE-64K)) (store8 (pointer m) -16 most) (store8 (pointer m) -24 kind))
 (closed (memory-grow n m)
   (let (had (page-count m) no (if (memory-wide? m) -1 LOW-32))
     (if (or (> n (- (room-pages (memory-most m)) had)) (< n 0)) no

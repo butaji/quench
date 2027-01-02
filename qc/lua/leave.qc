@@ -108,16 +108,15 @@
 (def (only-met site) (let (w (if (and site (usual? site)) (met-there site 8) 0)) (if (or (<= w 255) (& w OUTSIDE)) 3 w)))
 (closed (left-at t k g)
   (if (not t) k
-    (let (pc (pointer (lo (value-of t 0))) f (bound-to t) at (value-of t 1) next (if k (behind-row pc) (= g beyond-loop) (+ (row-at (fn-rows f) (row-place pc)) ROW) (= (row-op pc) 5) (+ pc ROW) (= (row-op (- pc ROW)) O-SITE) (- pc ROW) pc) i (/ (- next (fn-rows f)) ROW) d (if k (row-d pc) TO-NOBODY) out (+ LEFT-FRAMES (* k LEFT-ROOM))
-          base (int-const (int out))
+    (let (pc (pointer (lo (value-of t 0))) f (bound-to t) at (value-of t 1) next (if k (behind-row pc) (= g beyond-loop) (+ (row-at (fn-rows f) (row-place pc)) ROW) (= (row-op pc) 5) (+ pc ROW) (= (row-op (- pc ROW)) O-SITE) (- pc ROW) pc) i (/ (- next (fn-rows f)) ROW) d (if k (row-d pc) TO-NOBODY) out (int (+ LEFT-FRAMES (* k LEFT-ROOM)))
           live (live-at f i))
       (rec each (w 0) (if (< w (set-words f)) (do (rec go (bits (& (load8 (nth live w) 0) (if (= (>> d 6) w) (^ (<< 1 (& d 63)) -1) -1)) numbers 0)
         (if bits
           (let (r (+ (<< w 6) (ctz bits)) v (make-load 39 at (<< r 3)) number (unwritten? v))
-            (make-store 23 base (+ 8 (<< r 3)) (if number (made-a v) v) 0)
+            (put-last (+ out 8 (<< r 3)) (if number (made-a v) v))
             (go (& bits (- bits 1)) (| numbers (<< number (& r 63)))))
-          (if numbers (make-store 23 base (+ AS-NUMBERS (<< w 3)) (int-const numbers) 0)))) (each (+ w 1)))))
-      (make-store 23 base 0 (int-const (| (<< (origin (number-of-fn f)) LEFT-FUNCTION) (<< i LEFT-ROW) d (if (and k (gives-first? (called-by pc))) FIRST-OF-IT 0))) 0)
+          (if numbers (put-last (+ out AS-NUMBERS (<< w 3)) (int-const numbers))))) (each (+ w 1)))))
+      (put-last out (int-const (| (<< (origin (number-of-fn f)) LEFT-FUNCTION) (<< i LEFT-ROW) d (if (and k (gives-first? (called-by pc))) FIRST-OF-IT 0))))
       (left-at (act-behind t) (+ k 1) g))))
 ;; T calls `arith` with its last two parameters. Known to be numbers they are of two kinds, always.
 (def (mixed-here? t u g) (let (n (fn-params (act-fn t))) (and (known-num? (value-of t (- n 1))) (known-num? (value-of t (- n 2))) (do (if u (left-marked (fn-rows (bound-to u)) g)) 1))))

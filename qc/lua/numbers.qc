@@ -23,7 +23,7 @@
   (rec go (p (load8 HEAP 56))
     (if (< p (load8 HEAP 64))
       (let (h (load8 p 0)) (do (if (is-function h) (let (s (number-state (load4 p 8))) (if (load1 s 0) (store1 s 0 (| (load1 s 0) NUMBER-HELD))))) (go (+ p (header-size h)))))))
-  (store8 FREE-NUMBERS 0 0) (store8 FREE-NUMBERS 8 0)
+  (store8 FREE-NUMBERS 0 0) (store8 FREE-NUMBERS 8 0) (store8 STEP-SEEN 0 0)
   (let (end (made))
     (rec go (n (load8 FIRST-LUA 0) from n)
       (if (>= n end) (hole-seen from n)

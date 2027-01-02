@@ -168,7 +168,7 @@
 (def (unless-begins t) (let (w (record 16) d (reg)) (do (store8 w 8 d) (store8 w 0 (emit O-IF 0 (emit-op lua-flip (null-seen? t) 0 -1) 0)) (s F-FREE (+ d 1)) w)))
 (closed (unless-over w)
   (let (d (load8 w 8) e (do (single d) (emit O-ELSE 0 0 0)))
-    (let (owner (if (= (e-kind) X-INDEX) (e-a) -1))
+    (let (owner (if (or (= (e-kind) X-INDEX) (= (e-kind) X-PRIVATE-METHOD)) (e-a) -1))
       (aim! (load8 w 0) e) (constant d (val 0)) (aim! e (emit O-END 0 0 0)) (s F-FREE (+ d 1)) (record-over w) (seen X-OPTIONAL d owner))))
 
 ;; PATTERNS
@@ -445,7 +445,9 @@
       (go (pointer (load8 p 8)))))))
 (def (private-field-of-this (n val) v) (let (key (private-key-reg n) p (helped js-private-init (own-this) key -1)) (set p (key-reg p (- 0 (int n))) v)))
 (def (private-read x (n val)) (let (key (private-key-reg n) p (helped js-private-cell x key -1)) (item-seen p (key-reg p (- 0 (int n))))))
-(def (private-method-read x (n val)) (let (key (private-key-reg n) p (helped js-private-cell x key -1)) (named-index x (member-name n))))
+(def (private-method-read x (n val))
+  (let (entry (private-entry n) key (private-key-reg n) p (helped js-private-cell x key -1))
+    (if (& (load8 entry 16) (+ IS-GET IS-SET)) (named-index x (member-name n)) (private-method-index x (member-name n)))))
 (def (private-in (n val)) (let (x (one-value)) (seen X-VALUE (helped js-private-in x (private-key-reg n) -1) 0)))
 (def (static-passed s) (do (if (& s IS-STATIC) (next)) (store8 (class-now) C-STATIC (& s IS-STATIC))))
 (closed (member-seen)

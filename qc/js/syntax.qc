@@ -181,7 +181,7 @@
     (js-sized t n)))
 ;; What a call gives its function as `this`: the object whose field it is.
 (def (receiver owner) (if (and (< owner 0) (= (e-kind) X-OPTIONAL)) (if (>= (e-b) 0) (e-b) (plain-constant 0)) (< owner 0) (plain-constant 0) (< owner (g F-FRESH)) (let (d (reg)) (settle owner d)) owner))
-(def (optional-receiver owner) (receiver (if (and (< owner 0) (= (e-kind) X-INDEX)) (e-a) owner)))
+(def (optional-receiver owner) (receiver (if (and (< owner 0) (or (= (e-kind) X-INDEX) (= (e-kind) X-PRIVATE-METHOD))) (e-a) owner)))
 ;; What is written waits for the right side.
 (closed (js-item-of t k)
   (let (waits (writes?) k (if waits k (uncopied k)) t (if waits t (uncopied t))) (do (seen X-INDEX t k) t)))
@@ -207,7 +207,7 @@
     (let (old (if (not post) (single -1) (let (from (if (= kind X-VALUE) a (single (reg)))) (if (load8 BIGS 0) (helped js-numeric from from -1) (emit-op js-number from from (reg)))))
           one (constant (reg) (int-word (if (= sign '++') -1 1)))
           new (if (load8 BIGS 0) (helped js-next old one -1) (emit-op lua-sub old one -1)))   ; a difference: + would join texts
-      (if (!= kind X-INDEX) (assigned name 1))
+      (if (not (or (= kind X-INDEX) (= kind X-PRIVATE-METHOD))) (assigned name 1))
       (js-cuts kind a b new)
       (assign-to kind a b new)
       (seen X-VALUE (if post old (= kind X-VALUE) a new) 0))))
@@ -234,7 +234,9 @@
       (s ARG-TOP from))))
 (def (voided mark) (do (single -1) (s F-FREE mark) (seen X-VALUE (constant (reg) (val 0)) 0)))
 (def (deleted mark)
-  (if (or (= (e-kind) X-INDEX) (= (e-kind) X-UNBOUND)) (let (t (e-a)) (js-asks js-delete t (key-reg t (e-b)) mark)) (seen X-VALUE (constant (reg) (val TRUE)) 0)))
+  (if (= (e-kind) X-PRIVATE-METHOD) (syntax "cannot delete private method")
+    (or (= (e-kind) X-INDEX) (= (e-kind) X-UNBOUND)) (let (t (e-a)) (js-asks js-delete t (key-reg t (e-b)) mark))
+    (seen X-VALUE (constant (reg) (val TRUE)) 0)))
 ;; What is rare in every program is a call of the library, not an operation of its own.
 (closed (js-asks f a b mark)
   (s F-FREE (max (g F-FREE) (+ (max a b) 1)))
@@ -252,8 +254,8 @@
     (if (and (= kind X-UNBOUND) (= sign '='))
       (let (k (key-reg a b)) (js-asks (if (load8 JS-STRICT 0) (js-resolver) js-create-global) a k (g F-FREE))))
     ;; The value itself can capture the target before the write.
-    (if (!= kind X-INDEX) (assigned name 1))
-    (let (item (and (= sign '=') (= kind X-INDEX))
+    (if (not (or (= kind X-INDEX) (= kind X-PRIVATE-METHOD))) (assigned name 1))
+    (let (item (and (= sign '=') (or (= kind X-INDEX) (= kind X-PRIVATE-METHOD)))
           b (if (and item (>= b 0)) (uncopied b) b) a (if item (uncopied a) a))
       (js-cuts kind a b r)
       (if (not choice) (assign-to kind a b r)))
@@ -272,7 +274,7 @@
                   (let (any (raw-get (loadv ROOTS R-OBJECT-PROTO) x))   ; the global object has what any object has
                     (do (if any (raw-set (loadv ROOTS R-GLOBALS) x any)) (variable x) (if (not (or any (and (ahead?) (bit-of-room NAMES-GIVEN (name-bit x))))) (do (if (ahead?) (name-asked x)) (seen X-UNBOUND (e-a) (e-b)))))) (variable x))
       (do (if (and (< i (g F-LOCALS)) (name-is? x "arguments")) (remark i WHOLE)) (variable x)))))
-(def (js-brackets) (if (not (or (= (e-kind) X-UNBOUND) (= (e-kind) X-INDEX) (= (e-kind) X-OPTIONAL))) (in-brackets)))
+(def (js-brackets) (if (not (or (= (e-kind) X-UNBOUND) (= (e-kind) X-INDEX) (= (e-kind) X-PRIVATE-METHOD) (= (e-kind) X-OPTIONAL))) (in-brackets)))
 (def (js-type-seen mark)
   (if (= (e-kind) X-UNBOUND) (do (if (< (e-b) 0) (name-asked (val (- 0 (e-b))))) (seen X-INDEX (e-a) (e-b))))
   (unary js-typeof mark))
@@ -389,6 +391,9 @@
 (def (js-product (a val) (b val)) val (times 0 a b))
 ;; A non-negative whole number modulo a positive small whole number is always a small whole number in [0, b - 1].
 (quiet (js-mod-int-other (a val) (b val)) val (if JS (int-word (trunc (rest-of (as-float a) (as-float b)))) (val 0)))
+;; A sum that only operations on bits hear needs no more than its lowest 32 bits, however long it gets.
+(def (js-bit-sum (a val) (b val)) val
+  (int-word (js-i32 (if (ints? a b) (+ (int-of a) (int-of b)) (js-bits-in (lua-add a b))))))
 (def (js-int-mod (a val) (b val)) val
   (if (and (ints? a b) (> (int-of b) 0) (>= (int-of a) 0)) (int-word (mod-of (int-of a) (int-of b)))
     (js-mod-int-other a b)))
@@ -405,11 +410,11 @@
                   (and (= op O-CONST) (let (c (val (row-constant f i))) (and (int? c) (!= (int-of c) 0))))
                   (and (= op lua-add) (> most 0) (or (never-below? f i (row-a r) (- most 1)) (never-below? f i (row-b r) (- most 1)))))
             (and (not (parts-ways? op)) (!= op O-END) (go (- i 1)))))))))
-;; Row R reads X: does it take -0 for 0?
+;; Row R reads X: does it take -0 for 0? With MOST below 0: does it hear no more of X than its 32 bits?
 (def (deaf? f sets k x most)
   (let (r (row-at (fn-rows f) k) op (row-op r))
     (or (on-bits? op)
-      (case op (lua-eq lua-ne lua-same lua-other js-eq lua-lt lua-le lua-truth lua-not) 1 0)
+      (and (>= most 0) (case op (lua-eq lua-ne lua-same lua-other js-eq lua-lt lua-le lua-truth lua-not) 1 0))
       (and (> most 0)
         (or (and (or (= op lua-add) (= op lua-sub)) (!= (row-a r) (row-b r)) (never-below? f k (if (= (row-a r) x) (row-b r) (row-a r)) most))
             (and (or (= op lua-add) (= op lua-sub) (= op lua-mul) (= op js-product) (= op O-MOVE)) (unsigned-nought? f sets k (- most 1))))))))
@@ -419,7 +424,8 @@
   (let (rows (fn-rows f) n (fn-count f) d (row-d (row-at rows i)))
     (rec go (k (+ i 1))
       (let (r (row-at rows k) op (row-op r))
-        (if (or (>= k n) (parts-ways? op) (= op O-END)) (rec all (k 0) (or (>= k n) (and (or (not (takes-in? rows k d)) (deaf? f sets k d most)) (all (+ k (row-width (row-at rows k)))))))
+        (if (and (< k n) (= op O-AGAIN) (spent sets (row-place r) d)) 1   ; the next round begins without it
+          (or (>= k n) (parts-ways? op)) (rec all (k 0) (or (>= k n) (and (or (not (takes-in? rows k d)) (deaf? f sets k d most)) (all (+ k (row-width (row-at rows k)))))))
           (takes-in? rows k d) (and (deaf? f sets k d most) (or (and (= (made-before rows k) d) (spent sets k d)) (= (row-d r) d) (go (+ k (row-width r)))))
           (or (and (writes op) (= (row-d r) d)) (go (+ k (row-width r)))))))))
 ;; A square is never -0: even -0 * -0 is +0.
@@ -457,6 +463,7 @@
       (if (< i (fn-count f))
         (let (r (row-at rows i))
           (do (if (and (= (row-op r) lua-mul) (or (= (row-a r) (row-b r)) (unsigned-nought? f sets i 3))) (do (store2 r 0 js-product) (if (steps-of f) (store8 (- rows 8) 0 (steps-of f)))))
+              (if (and (= (row-op r) lua-add) (unsigned-nought? f sets i -1)) (do (store2 r 0 js-bit-sum) (if (steps-of f) (store8 (- rows 8) 0 (steps-of f)))))
               (if (and (= (row-op r) lua-mod) (const-int-ge? f (const-in-block f (row-b r) r) 1) (nonneg-int-reg? f (row-a r)))
                 (do (store2 r 0 js-int-mod) (if (steps-of f) (store8 (- rows 8) 0 (steps-of f)))))
               (go (+ i (row-width r)))))))))
