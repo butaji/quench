@@ -307,7 +307,7 @@
       ((when (label-here?)) (= w (label-begins "<name>")) ":" (js:statement) (label-over w))
       ("function" (js:function-stands 0))
       ((when (async-function?)) (plain-keyword) (any) "function" (js:function-stands IS-ASYNC))
-      ("return" (js-return-allowed) (= mark (free)) (returns mark (or ((when (begins-line?)) (undefined)) ((sees "<eof>" "}" ";") (undefined)) ((js:comma) (one-value)))) (js:end))
+      ("return" (js-return-allowed) (= mark (free)) (returns mark (constructed (or ((when (begins-line?)) (undefined)) ((sees "<eof>" "}" ";") (undefined)) ((js:comma) (one-value))))) (js:end))
       ("if" (js:if))
       ("while" (= w (loop-begins)) "(" (js:test) (loop-while w (truth)) ")" (js:round) (loop-over w))
       ("do" (= w (loop-begins)) (loop-entered w) (enter-block) (js:round-of-do) "while" (loop-until w (flipped (js:condition))) (maybe ";"))

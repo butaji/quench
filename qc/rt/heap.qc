@@ -35,6 +35,7 @@
 (def K-ARRAY 15)
 (def K-SLOTS 21)   ; the slots of a table that has outgrown those it was made with
 (def K-THREAD 23)
+(def K-MADE 25)     ; a struct, an array or an exception of WebAssembly (wasm/objects.qc)
 (def K-BIG 27)      ; a whole number of any size (js/bigint.qc)
 (def PART 64)
 (def K-WITHIN (+ K-ARRAY PART))   ; a list that was made with its table and lies in it, behind the slots
