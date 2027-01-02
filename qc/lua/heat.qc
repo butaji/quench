@@ -2,8 +2,8 @@
 ;; a heap address. A function takes at most seven arguments, closure first.
 (room JIT 8)              ; `hot`, or 0
 (room GUARD-SPEC 8)
-(def PROF-SIZE 312)       ; hits 1, free 1, FUEL at the last entry 2, score 4, alias 4, which code of it is the newest 4, 6 params * 32, 4 upvals * 16, how many calls came near the end 8, rows walked for it so far 8, the loop that was looked at last + 1, 4, the score that pays for its code once more 4, how many rows the interpreter has run in it since 8, what its code costs (COST-OF) 8
-(def COST-SO-FAR 280) (def LOOP-LOOKED 288) (def PAID-AT 292) (def LOOP-RAN 296) (def COST-KEPT 304)
+(def PROF-SIZE 328)       ; hits 1, free 1, FUEL at the last entry 2, score 4, alias 4, which code of it is the newest 4, 6 params * 32, 4 upvals * 16, how many calls came near the end 8, rows walked for it so far 8, the loop that was looked at last + 1, 4, the score that pays for its code once more 4, how many rows the interpreter has run in it since 8, what its code costs (COST-OF) 8, how far that loop was from its end when it was looked at first 8, and what it had run then 8
+(def COST-SO-FAR 280) (def LOOP-LOOKED 288) (def PAID-AT 292) (def LOOP-RAN 296) (def COST-KEPT 304) (def LOOP-FAR 312) (def LOOP-FROM 320)
 (def CHANGED 276) (def QUIET 277) (def POLY-ARGS 278)
 (room PROFILE (* NONE PROF-SIZE))
 (def (prof n) (+ PROFILE (* PROF-SIZE (- n (load8 FIRST-LUA 0)))))

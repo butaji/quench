@@ -528,14 +528,19 @@
 ;; The numbers' objects stand behind the slots, so that they come along.
 (def (held-by k x) (let (at (- (load8 x 8) 8)) (do (store8 x 8 at) (store8 at 0 (- (- 0 (& (number-under (load8 x 0) k) -8)) 8)))))
 (def (one-counted k x) (store8 x 8 (+ (load8 x 8) 1)))
-(closed (at-home (t val) n m)
-  (if (not (ordered? m)) (made-at-home t n m)))
-(closed (made-at-home (t val) n m)
+(closed (at-home (t val) n m (like val))
+  (if (not (ordered? m)) (made-at-home t n m like)))
+;; LIKE, one that m stands for too, is at home already, and has a place for all that t holds: then t shares its layout.
+(def (shares-layout? (t val) n (like val))
+  (and (!= like 0)
+    (let (l (layout-of like) old (layout-of t))
+      (and (>= (keys-count l) n) (rec go (i 0) (or (= i (keys-count old)) (and (or (= (nth-slot t i) 0) (>= (place-of l (at (keys-of old) i)) 0)) (go (+ i 1)))))))))
+(closed (made-at-home (t val) n m (like val))
   ;; A name that is only asked for has a place, too.
-  (let (old (layout-of t) count (keys-count old) x (fresh 16) far (farthest m)
-        l (do (store8 x 8 0) (each-name m one-counted x) (new-layout n (+ n (if far 0 count) (load8 x 8)) 1)))
+  (let (old (layout-of t) count (keys-count old) x (fresh 16) far (farthest m) shared (and (= far 0) (shares-layout? t n like))
+        l (if shared (layout-of like) (do (store8 x 8 0) (each-name m one-counted x) (new-layout n (+ n (if far 0 count) (load8 x 8)) 1))))
     ;; Its numbers stand right behind its homes: a name without one gets no place between them.
-    (store8 l 24 (= far 0)) (all-stand m l) (store8 l 24 1)
+    (if shared (store8 l 24 0) (do (store4 l 12 n) (store8 l 24 (= far 0)) (all-stand m l) (store8 l 24 1)))
     (if far
       (let (slots (word-block K-SLOTS far))
         (store1 slots 1 (+ NUMBERS (- far (keys-count l))))
@@ -683,12 +688,12 @@
         (if (< i (load8 KNOWN-COUNT 0))
           (let (q (fact-at i) m (load8 q 0) s (being-in q))
             (do (if (one-of s) (each-of s table-use (int q)))
-                (if (and JS (= (load8 q 8) MADE-LIKE) (from-before? (<< m 8)) (!= (load8 q 16) (| K-TABLE (<< m 8)))) (let (all (load8 q 16)) (do (at-home (val m) (places-for all x) all) (store8 (fact-place all MADE-LIKE) 16 m))))
+                (if (and JS (= (load8 q 8) MADE-LIKE) (from-before? (<< m 8)) (!= (load8 q 16) (| K-TABLE (<< m 8)))) (let (all (load8 q 16)) (do (at-home (val m) (places-for all x) all (loadv (fact-place all MADE-LIKE) 16)) (store8 (fact-place all MADE-LIKE) 16 m))))
                 (if (and (= (load8 q 8) EVERY) (table-being m) (from-before? m))
                   (let (t (val (>> m 8)) n (last-home m x) more (room-within m)
                         full (and (!= t (loadv ROOTS R-ARG)) (& more FULL) (not (beyond? (list-of t))) (not (keys-ahead? (list-of t)))))
                     (if (or n (has-number? m) full)
-                      (do (at-home t n m)
+                      (do (at-home t n m (val 0))
                           (if full (full-from-before t more))
                           (store8 (fact-place m BIRTH) 16 1)))))
                 (go (+ i 1))))))
@@ -1344,7 +1349,7 @@
       (if (not (plain-index? x k)) -1
         (let (c (and (known k) (>= (lo k) (- LIST-BASE HALF)) (<= (lo k) (- 1048576 HALF)))
               off (if c (+ 16 (<< (- (lo k) (- LIST-BASE HALF)) 3)) (if (formed k) (made-a k) (holder k))) op (if c 3 4) e (recall (holder x) off op))
-          (if (and (= g lua-set-index) e (same-bits? e (argument t i 2))) (argument t i 2)
+          (if (and (= g lua-set-index) e (same-bits? e (argument t i 2)) (not (and JS (may-miss? e)))) (argument t i 2)   ; `undefined` put behind the last makes an array of JavaScript longer
             (and (= g lua-index) e) (- e 1)
             (do (if (or (= g lua-index) (and (= g lua-set-index) (= op 3) (not (formed (argument t i 2)))))
                   (do (note! LAST-IDX (lo (value-of t 0))) (note! (+ LAST-IDX 8) (holder x)) (note! (+ LAST-IDX 16) off) (note! (+ LAST-IDX 24) op)))
@@ -1948,10 +1953,13 @@
                (let (f (being-at s i)) (if (not (one-of f)) (go (+ i 1) 1) (and (is-function f) (u< (>> f 8) (load8 FIRST-LUA 0)) (go (+ i 1) open)))))))))
 ;; Is v a whole number that no register holds as a word yet?
 (def (unwritten? v) (and (formed v) (= (of-form (made-b v)) (of-form int-val)) (not (written-reg v))))
+;; Or one that may be longer than a fraction can say exactly (js-long-sum)?
+(def (long-whole? v) (if (formed v) (and (= (of-form (made-b v)) (of-form int-val)) (not (range (made-a v) (- 0 (<< 1 52)) (<< 1 52)))) (and (= (being v) (of-form int-val)) (not (range v AT-HAND -1)))))
 (def (common-fact what v base)
   (if (= what F-BOOL) (const (if (range v TRUE FALSE) 1 0) INT)
     (= what F-FRACTION) (const (or (fraction-now? v) (fraction-now? base)) INT)
     (= what F-EXACT) (const (exact-float-key? v) INT)
+    (= what F-LONG) (const (and (long-whole? v) (long-whole? base)) INT)
     (= what F-WORD) (const (+ (range v AT-HAND 0) (range v AT-HAND -1)) INT)
     (= what F-PART) (part-of v base)
     (= what F-VIEW) (const (if JS (view-shown base) 0) INT)

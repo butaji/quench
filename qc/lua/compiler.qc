@@ -560,11 +560,38 @@
 ;; One that was entered a moment ago is short: its function will be entered again, and then is made as a whole. Where an entry notes the fuel, a look leaves
 ;; this mark with the calls that are left uncounted: the next look knows by it that nobody has entered since.
 (def LOOK-MARK (<< 1 15))
+(def (rows-in f i) (- (row-place (row-at (fn-rows f) i)) i))
 ;; How many rows has the interpreter run in the loop at row OUTER since it was made the last time? ROWS of it, the innermost ones, went round since the last look.
 (def (run-so-far p outer rows)
   (let (ran (+ (* LOOP-FUEL rows) (if (= (load4 p LOOP-LOOKED) (+ outer 1)) (load8 p LOOP-RAN) 0)))
     (do (store4 p LOOP-LOOKED (+ outer 1)) (store8 p LOOP-RAN ran) ran)))
-(def (rows-in f i) (- (row-place (row-at (fn-rows f) i)) i))
+;; What register R holds where row K reads it, in the next round of the loop at row I. The rows between only fetch, and steps may leave out what they write.
+(def (fetched-in f i k r at) val
+  (rec go (j (+ i 1) from 0)
+    (if (< j k) (let (x (row-at (fn-rows f) j)) (go (+ j (row-width x)) (if (= (row-d x) r) j from)))
+      (not from) (reg-of at r)
+      (let (x (row-at (fn-rows f) from))
+        (if (= (row-op x) O-CONST) (val (row-constant f from))
+          (let (v (fetched-in f i from (row-a x) at)) (if (= (row-op x) O-MOVE) v (object-word? v) (loadv (+ (int v) (row-b x)) 0) (val 0))))))))
+(def (apart-by (a val) (b val)) (if (and (small? a) (small? b)) (- (int48 b) (int48 a)) 0))
+;; How far is the loop at row I from its end? What its first question compares says that, or its counter in Lua. 0 if it isn't known.
+(def (far-from-end f i at)
+  (let (end (row-place (row-at (fn-rows f) i)))
+    (rec go (k (+ i 1) fetched 1)
+      (if (>= k end) 0
+        (let (x (row-at (fn-rows f) k) op (row-op x) next (+ k (row-width x)))
+          (if (and fetched (or (= op lua-lt) (= op lua-le))) (apart-by (fetched-in f i k (row-a x) at) (fetched-in f i k (row-b x) at))
+            (= op lua-for-next) (let (back (row-at (fn-rows f) (+ k 2))) (if (and (= (row-op back) O-AGAIN) (= (row-place back) i)) (apart-by (reg-of at (row-d x)) (reg-of at (row-a x))) (go next 0)))
+            (go next (and fetched (or (= op O-CONST) (= op O-MOVE) (= op O-LOADV))))))))))
+;; How many rows will it run yet? As many for each step to its end as for those that it has made since the first look at it. SAME: it was not entered anew since the last one.
+(def (run-from-now p f outer at ran same)
+  (let (far (far-from-end f outer at) was (if same (load8 p LOOP-FAR) 0) up (> far 0) far (if up far (- 0 far)) came (- (if up was (- 0 was)) far))
+    (if (and far (> came 0)) (* (min (/ far came) LOOP-FUEL) (- ran (load8 p LOOP-FROM)))
+      (do (if (or (not same) (< came 0)) (do (store8 p LOOP-FAR (if up far (- 0 far))) (store8 p LOOP-FROM ran))) 0))))
+;; Code pays if what ran so far was worth its price, or if what comes will be. No loop costs less than its rows.
+(def (pays-from-now? p f outer at ran same)
+  (let (all (+ ran (run-from-now p f outer at ran same)))
+    (and (>= all (* ROUNDS-OF-LOOP (rows-in f outer))) (>= all (loop-price f outer)))))
 ;; What a loop's code costs, in rows run. Numbers open into few rows, all else into many, and a call into what it leads to.
 (def CALL-PRICE 40)
 (def JS-OPENS 6)     ; so many more rows in JavaScript, whose operations open into more
@@ -577,7 +604,7 @@
   (if (not (indexed-function? (number-of-fn f))) (do (store8 FUEL 0 (- 0 LOOP-FUEL)) (int (first-step step at f)))
   (let (now (>= look LOOKS-NOW) loop-row (& look (- LOOKS-NOW 1)) n (number-of-fn f) p (prof n) comp (compiled? n) outer (outermost f loop-row) looked-now (| LOOK-MARK (uncounted-of f)) entered-at (load2 p 2) runs-long (or now (= entered-at looked-now) (and (= (uncounted-of f) 0) (< entered-at (>> LOOP-FUEL 1)))))
     (if now (looks-of f loop-row (+ loop-row 1)) (do (store8 FUEL 0 (- 0 LOOP-FUEL)) (store2 p 2 looked-now) (scored! n LOOP-FUEL)))
-    (let (pays (and (not (given-up? (row-at (fn-rows f) loop-row))) (or comp runs-long) (or now (not (steps-of f)) (>= (run-so-far p outer (rows-in f loop-row)) (loop-price f outer)) (has-kept? (row-at (fn-rows f) outer)))
+    (let (pays (and (not (given-up? (row-at (fn-rows f) loop-row))) (or comp runs-long) (or now (not (steps-of f)) (pays-from-now? p f outer at (run-so-far p outer (rows-in f loop-row)) (= entered-at looked-now)) (has-kept? (row-at (fn-rows f) outer)))
                    (>= (unspent p) 0)))
       (if (and pays (= outer loop-row)) (osr-now f loop-row at step)
         (do (if (and pays (steps-of f)) (looks-of f outer (+ outer (+ 1 LOOKS-NOW))))
