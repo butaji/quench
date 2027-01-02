@@ -11,12 +11,15 @@
 ;; Where element I stands. Whatever makes an object may move the bytes, so nobody keeps this.
 (def (view-place (l val) i k) (pointer (+ (int (loadv l V-BYTES)) 16 (load8 l V-FROM) (<< i (kind-shift k)))))
 (def (number-seen-there (x num)) val (if (f= x x) (num-val x) (num-val (num F-NAN))))   ; the bits of what is no number could be those of any value
-(def (view-read p k) val
+(def (view-read-plain p k) val
   (if (>= k K-SINGLE)
-      (case k K-DOUBLE (number-seen-there (num (load8 p 0))) K-SINGLE (number-seen-there (num (f32 (load4 p 0) 0))) K-BIG64 (big-of (load8 p 0)) (big-of-word (load8 p 0)))
+      (number-seen-there (num (if (= k K-DOUBLE) (load8 p 0) (f32 (load4 p 0) 0))))
     (>= k 6) (int-val (if (= k 6) (sx (load4 p 0) 32) (load4 p 0)))
     (>= k 4) (int-val (if (= k 4) (sx (load2 p 0) 16) (load2 p 0)))
     (int-val (if (= k 1) (sx (load1 p 0) 8) (load1 p 0)))))
+(def (view-read p k) val
+  (if (>= k K-BIG64) (if (= k K-BIG64) (big-of (load8 p 0)) (big-of-word (load8 p 0)))
+    (view-read-plain p k)))
 ;; V as the bits of an element. That may ask an object, which may do anything.
 (def (view-bits k (v val))
   (if (>= k K-SINGLE) (case k K-DOUBLE (int (as-float (js-number v))) K-SINGLE (f32 (int (as-float (js-number v))) 1) (big-low (js-to-big v)))
@@ -25,6 +28,7 @@
   (if (not (f< 0.0 x)) 0 (not (f< x 255.0)) 255
     (let (n (trunc x) d (f- x (float n))) (if (f< d 0.5) n (f< 0.5 d) (+ n 1) (+ n (& n 1))))))
 (def (view-write p k w) (if (> k K-SINGLE) (store8 p 0 w) (>= k 6) (store4 p 0 w) (>= k 4) (store2 p 0 w) (store1 p 0 w)))
+(rare (typed-get-plain (l val) i) val (if (u< i (typed-count l)) (let (k (load8 l V-KIND)) (view-read-plain (view-place l i k) k)) (val 0)))
 (rare (typed-get (l val) i) val (if (u< i (typed-count l)) (let (k (load8 l V-KIND)) (view-read (view-place l i k) k)) (val 0)))
 (rare (typed-set (l val) i (v val)) (let (k (load8 l V-KIND) w (view-bits k v)) (if (u< i (typed-count l)) (do (view-write (view-place l i k) k w) 0) 0)))
 

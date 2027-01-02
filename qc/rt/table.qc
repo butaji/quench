@@ -416,7 +416,7 @@
 (def (list-key i) val (int-word (+ i LIST-BASE)))
 ;; An integer expression of Lua can reach a lookup before it is boxed. Only immediate keys use BEYOND.
 (def (outside-list (t val) (k val) i) val
-  (if (or JS (small? (list-key i))) (beside t i) (slot-get (hash-slot t k))))
+  (if (or JS (small? (list-key i))) (if (and JS (!= (facts-say F-BIG (val 0) (val 0)) 0) (typed? (list-of t))) (typed-get (list-of t) i) (beside t i)) (slot-get (hash-slot t k))))
 (def (integer-get (t val) (k val)) val
   (let (i (list-index k) list (list-of t)) (if (u< i (load4 list 8)) (at list (+ i 1)) (outside-list t k i))))
 ;; The same where t may be a compact one.
@@ -445,7 +445,7 @@
 ;; What stands under whole number k outside the list. That changes nothing.
 (def (beside-own (t val) i) val
   (let (list (list-of t))
-    (if (not (beyond? list)) (if (and JS (typed? list)) (typed-get list i) (val 0))
+    (if (not (beyond? list)) (if (and JS (typed? list)) (typed-get-plain list i) (val 0))
       (let (room (room-in-list list))
         (if (and (not JS) (u< i room)) (at list (+ i 1))
           (let (v (if (u< i room) (at list (+ i 1)) (val 0)))
@@ -453,7 +453,7 @@
               (let (l (layout-of t))
                 (if (not (own? l)) v
                   (let (k (int-word (+ i LIST-BASE)) p (place-for l k (scrambled (int k)) 0)) (if (< p 0) (val 0) (nth-slot t p))))))))))))
-(rare (beside (t val) i) val (if (walked-afar? t) (beside-afar t i) (beside-own t i)))
+(quiet (beside (t val) i) val (if (walked-afar? t) (beside-afar t i) (beside-own t i)))
 ;; Lua has no such tables: there it is no call.
 (def (with-list (t val)) val (if JS (with-list-afar t) t))
 (def (for-list (t val)) val (if JS (for-list-afar t) t))
@@ -711,7 +711,7 @@
               (or (!= (nth-slot t k) 0) (if JS (js-holds-nothing? t k) 0)) (+ n k)
               (go (+ k 1)))))))))
 (closed (place-key (t val) i) val (if (walked-afar? t) (place-afar t i 1) (let (n (listed t)) (if (< i n) (list-key i) (at (keys-of (layout-of t)) (- i n))))))
-(closed (place-value (t val) i) val (if (walked-afar? t) (place-afar t i 0) (let (n (listed t)) (if (>= i n) (nth-slot t (- i n)) (typed? (list-of t)) (beside t i) (at (list-of t) (+ i 1))))))
+(closed (place-value (t val) i) val (if (walked-afar? t) (place-afar t i 0) (let (n (listed t)) (if (>= i n) (nth-slot t (- i n)) (typed? (list-of t)) (typed-get (list-of t) i) (at (list-of t) (+ i 1))))))
 ;; the place behind key k; -1 for a key that isn't there
 (closed (place-after (t val) (k val))
   (if (= k 0) 0
