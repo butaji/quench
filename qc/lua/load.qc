@@ -16,7 +16,7 @@
 (def (parse-any p n)
   (let (binary (and n (= (load1 p 0) BINARY)))
     (if (not JS) (do (store8 ASKED-FN 0 0) (store8 STRIPS 0 0)))
-    (if (and (not JS) binary) (parse-dumped p n) (let (entry (parse p n)) (do (if JS (if (not HEARS) (library-said))) entry)))))
+    (if (and (not JS) binary) (parse-dumped p n) (let (entry (parse p n)) (do (if (and JS (js-node-enabled?) (js-node-needed?)) (js-node-activate)) (if JS (if (not HEARS) (library-said))) entry)))))
 (def WHOLE-SOURCE (<< 1 16))   ; reading so long a text uses up memory as it comes (on/linux.qc)
 ;; Return the entry number, or what the system says, which is not above zero, if the file could not be read. MODE says what may be in it. Release the mapping even on a syntax error.
 ;; All that comes out of a pipe, whose length nobody knows before. Writes where it is and how much room it has to AT, gives its length or the error.
@@ -112,7 +112,7 @@
       (module-text ready name (str-join (str-text "');") (str-join (str-text goes) (str-join name (str-text "')"))))))))
 (closed (run-file (l val)) val
   (let (name (integer-get (loadv ROOTS R-ARG) (int-word 0)) module (if JS (load8 FILE-IS-MODULE 0) 0)
-        entry (do (if (and JS (or module (load8 FILE-BEFORE 0))) (before-file)) (if module (module-parsed name) (file-parsed name (val 0)))))
+        entry (do (if (and JS (js-cjs-name? name)) (js-node-enable)) (if (and JS (or module (load8 FILE-BEFORE 0))) (before-file)) (if module (module-parsed name) (file-parsed name (val 0)))))
     (if (<= entry 0) (complain (str-join (str-text "cannot open ") name))
       (ahead?) (do (build-app (if (telling?) (carried-text) entry)) (val TRUE))
       (do (if (not JS) (raw-set (loadv ROOTS R-ARG) (int-word -1) (c-text (load8 (load8 STACK-TOP 0) 8)))) (run-once (fn entry)) (if (not JS) (listens)) (if (load8 KEPT-IN 0) (do (store8 ROOTS R-MAIN (main-closure entry)) (collect 0) (turns-away) (program-kept (load8 KEPT-IN 0))) (lua-call-list (main-closure entry) l)) (val TRUE)))))

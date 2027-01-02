@@ -1,0 +1,12 @@
+const p = require('path');
+console.log('sep', p.sep);
+console.log('delimiter', p.delimiter);
+console.log('posix', p.posix === p);
+const normalizeDescriptor = Object.getOwnPropertyDescriptor(p, 'normalize');
+console.log('descriptor', normalizeDescriptor.writable, normalizeDescriptor.enumerable, normalizeDescriptor.configurable, typeof normalizeDescriptor.value);
+console.log('normalize', p.normalize('/a//b/../c/'));
+console.log('join', p.join('/a', 'b', '..', 'c'));
+console.log('absolute', p.isAbsolute('/a'));
+console.log('dirname', p.dirname('/a/b.txt'));
+console.log('basename', p.basename('/a/b.txt', '.txt'));
+console.log('extname', p.extname('/a/b.txt'));

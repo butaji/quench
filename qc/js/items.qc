@@ -3,6 +3,7 @@
 (def (js-array? (x val)) (and (table? x) (= (meta-of x) (loadv ROOTS R-ARRAY-PROTO))))
 (def (js-kin? (x val)) (and (table? x) (not (compact? x)) (list-says? x OF-ARRAY)))
 (def (js-any-array? (x val)) (or (js-array? x) (js-kin? x)))
+(def (js-by-place? (x val)) (and (table? x) (or (= (meta-of x) (loadv ROOTS R-ARRAY-PROTO)) (typed? (list-of x)))))
 (def (js-end-mark) val (val (- AT-HAND 3)))
 (def (js-goes-on (v val)) (!= v (js-end-mark)))
 (def (js-empty) val (js-sized (js-instance (loadv ROOTS R-ARRAY-PROTO) (val 0)) 0))
@@ -11,6 +12,7 @@
   (if (str? x) (js-letters-of x)
     (let (f (if (= x 0) x (js-told x (lua-index x (js-iterator-key)))))
       (if (= f 0) (fails "value is not iterable")
+        (and (= f (loadv ROOTS R-ARRAY-ITEMS)) (js-by-place? x)) x
         (= f (loadv ROOTS R-ARRAY-ITEMS)) (let (x (if (js-proxied? x) (proxy-plain x) x)) (rec go (a (js-empty) i 0) (if (< i (js-size x)) (do (js-push-any a (js-at x i)) (go a (+ i 1))) a)))
         (lua-first (lua-call-1 f x))))))
 (closed (js-letters-of (s val)) val
@@ -23,11 +25,11 @@
     (if (js-truth-of (js-read r (name-of "done"))) (js-end-mark) (js-read r (name-of "value")))))
 (def (js-truth-of (v val)) (lua-truth v))
 (def (js-next-item (f val) (it val) (n val)) val
-  (if (js-array? it) (if (lua-lt n (js-read it (js-length))) (lua-index it n) (js-end-mark)) (js-stepped it)))
-(def (js-nth-item (f val) (it val) (n val)) val (if (js-array? it) (lua-index it n) (let (v (js-stepped it)) (if (js-goes-on v) v (val 0)))))
+  (if (js-by-place? it) (if (lua-lt n (js-read it (js-length))) (lua-index it n) (js-end-mark)) (js-stepped it)))
+(def (js-nth-item (f val) (it val) (n val)) val (if (js-by-place? it) (lua-index it n) (let (v (js-stepped it)) (if (js-goes-on v) v (val 0)))))
 (closed (js-rest-items (f val) (it val) (n val)) val (rec go (a (js-empty) i (int-of n)) (let (v (js-next-item it it (int-word i))) (if (js-goes-on v) (do (js-push-any a v) (go a (+ i 1))) a))))
 ;; Who stops before the end says so. V: what was taken last.
-(def (js-items-shut (f val) (it val) (v val)) val (if (or (js-array? it) (not (js-goes-on v))) (val 0) (js-stopped it)))
+(def (js-items-shut (f val) (it val) (v val)) val (if (or (js-by-place? it) (not (js-goes-on v))) (val 0) (js-stopped it)))
 (closed (js-stopped (it val)) val (let (f (js-read it (name-of "return"))) (if (= f 0) f (lua-first (lua-call-1 f it)))))
 (closed (js-join-items (f val) (a val) (x val)) val (let (it (js-items-of f x)) (rec go (i 0) (let (v (js-next-item it it (int-word i))) (if (js-goes-on v) (do (js-push-any a v) (go (+ i 1))) a)))))
 (def (js-add-item (f val) (a val) (v val)) val (do (js-push-any a v) a))

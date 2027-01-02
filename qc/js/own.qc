@@ -168,14 +168,15 @@
 ;; The list of the bindings remembers which were read: a finished program has it, too.
 (def (text-read? n) (!= (integer-get (loadv ROOTS R-BINDINGS) (int-word n)) 0))
 (def (said? p n) (and (said-bit? (load2 p 2)) (not (text-read? n)) (let (by (load2 p 6) asked (bit-of-room NAMES-ASKED (few-bits (load2 p 2)))) (if (= by 0) 1 (= by COMES-LATER) asked (>= by BY-OBJECT) (and asked  (both-said? (- by BY-OBJECT) (load2 p 2))) (text-read? (- by 1)))) (is-name? (+ p 8 (load1 p 4)) (load1 p 5))))
-(data (JS-OWN) ("#fn" js-callable) ("#gap" js-gap) ("#full" js-full) ("#at" js-at-place) ("#int" js-whole) ("#array" js-is-array) ("#like" js-like) ("#made" js-made-in) ("#object" js-no-null) ("#keys" js-keys) ("#above" js-above-of) ("#proto" js-below) ("#trim" js-trimmed) ("#single" js-single) ("#lib" js-gets-own) ("#answers" js-answers-for ALL) ("#block" js-block-told) ("#table" js-plain-table) ("#json" js-json) ("#jsontext" js-json-text) ("#find" js-finds) ("#keep" js-keeps ALL) ("#clock" js-clock) ("#days" js-days) ("#date" js-date) ("#plain" js-plain-of) ("#symbol" js-symbol) ("#says" js-symbol-says) ("#format" js-formatted) ("#uri" js-uri-in) ("#unuri" js-uri-out)
+(data (JS-OWN) ("#nodePathNormalize" js-path-normalize ALL) ("#nodePathJoin" js-path-join ALL) ("#nodePathIsAbsolute" js-path-is-absolute ALL) ("#nodePathDirname" js-path-dirname ALL) ("#nodePathBasename" js-path-basename ALL) ("#nodePathExtname" js-path-extname ALL) ("#nodeCache" js-node-cache) ("#nodeRequire" js-node-require) ("#nodeInstall" js-node-install) ("#fn" js-callable) ("#gap" js-gap) ("#full" js-full) ("#at" js-at-place) ("#int" js-whole) ("#array" js-is-array) ("#like" js-like) ("#made" js-made-in) ("#object" js-no-null) ("#keys" js-keys) ("#above" js-above-of) ("#proto" js-below) ("#trim" js-trimmed) ("#single" js-single) ("#lib" js-gets-own) ("#answers" js-answers-for ALL) ("#block" js-block-told) ("#table" js-plain-table) ("#json" js-json) ("#jsontext" js-json-text) ("#find" js-finds) ("#keep" js-keeps ALL) ("#clock" js-clock) ("#days" js-days) ("#date" js-date) ("#plain" js-plain-of) ("#symbol" js-symbol) ("#says" js-symbol-says) ("#format" js-formatted) ("#uri" js-uri-in) ("#unuri" js-uri-out)
   ("#view" js-view) ("#of" js-view-of) ("#size" js-kind-size) ("#move" js-moved) ("#look" js-looked) ("#put" js-put-in) ("#escape" js-escape) ("#read" js-file-read) ("#locale" js-locale) ("#last" js-last) ("#parts" js-parts) ("#code" js-module-code) ("#cell" js-cell) ("#from64" js-from-64) ("#asint" js-as-int) ("#asuint" js-as-uint)
   ("#proxy" js-proxy-made) ("#asked" proxy-asked-for) ("#get" js-read-for) ("#set" js-written-for)
   ("#wasm" js-wasm-begins) ("#module" js-wasm-module) ("#ports" js-wasm-says) ("#links" js-wasm-links) ("#sections" js-wasm-sections) ("#exception" js-wasm-exception) ("#memory" js-wasm-memory) ("#buffer" js-wasm-buffer) ("#grows" js-wasm-grows) ("#cells" js-wasm-table) ("#global" js-wasm-global) ("#function" js-wasm-function))
 ;; A global that the program gave a value itself keeps it.
 (def (own-given (o val) (k val) (v val))
   (let (world (= o (loadv ROOTS R-GLOBALS)))
-    (if (not (and world (field-get o k))) (do (if v (raw-set o k v)) (if world (js-bind-global k))))))
+    (if (and world (js-node-enabled?) (js-node-require-name? k)) 0
+      (if (not (and world (field-get o k))) (do (if v (raw-set o k v)) (if world (js-bind-global k)))))))
 ;; What a group gives goes into its object, where no loop finds it.
 (closed (js-gets-own (f val) (self val) (to val) (from val)) val
   (let (o (js-own-holder to))
@@ -185,10 +186,12 @@
 ;; One text for what the program says of each group: #lib(Array.prototype,{map(f,t){..},..}); How long it is.
 (def (put-bytes to from n) (do (copy to from n) (+ to n)))
 (def (letters-in to w n) (do (store8 to 0 w) (+ to n)))
+(def (js-node-require-row? (p val)) (and (= (load1 p 5) 7) (bytes-alike? (+ p 8 (load1 p 4)) (+ "require" 8) 7)))
 (closed (texts-said to)
   (rec row (p OWN-TEXTS n 0 o to from p some 0)
     (let (size (load2 p 0) begins (load1 p 4) ends (and some (or (= size 0) begins)) o (if ends (letters-in o 0x3b297d 3) o) some (if ends 0 some) from (if begins p from))   ; `});`
       (if (= size 0) (do (store8 o 0 0) (- o to))
+        (and (js-node-require-row? p) (not (js-node-enabled?))) (row (+ p size) (+ n 1) o from some)
         (not (said? p n)) (row (+ p size) (+ n 1) o from some)
         (let (o (if some (letters-in o ',' 1) (letters-in (put-bytes (letters-in o 0x2862696c23 5) (+ from 8) (load1 from 4)) 0x7b2c 2)))   ; `#lib(` and `,{`
           (raw-set (loadv ROOTS R-BINDINGS) (int-word n) (val TRUE))

@@ -23,6 +23,12 @@
 (rare (typed-get (l val) i) val (if (u< i (typed-count l)) (let (k (load8 l V-KIND)) (view-read (view-place l i k) k)) (val 0)))
 (rare (typed-set (l val) i (v val)) (let (k (load8 l V-KIND) w (view-bits k v)) (if (u< i (typed-count l)) (do (view-write (view-place l i k) k w) 0) 0)))
 
+;; Code that is made while the program runs knows by an example of which kind they are here, and reads and writes them in place.
+(def (view-known (list val)) (facts-say F-VIEW (val 0) list))
+(def (view-is? (list val) i k) (and k (typed? list) (= (load8 list V-KIND) k) (u< i (typed-count list))))
+(def (view-takes? k (v val)) (if (or (>= k K-SINGLE) (= k K-CLAMPED)) (number? v) (int? v)))
+(def (view-put (list val) i k (v val)) (view-write (view-place list i k) k (if (or (>= k K-SINGLE) (= k K-CLAMPED)) (view-bits k v) (int-of v))))
+
 (closed (bytes-new n) val (let (b (allocate-wide K-STR HEAP PLAIN (+ 16 (align8 n)) 8)) (do (store8 b 8 n) b)))
 ;; T sees N elements of this kind from byte AT of what B sees, or new ones.
 (closed (js-view (f val) (self val) (t val) (b val) (at val) (n val) (kind val)) val
