@@ -52,8 +52,8 @@
 (rare (promise-gets (p val) (v val))
   (if (= p v) (promise-ends p 2 (type-error "a promise cannot wait for itself"))
     (not (given-object v)) (promise-ends p 1 v)
-    (let (r (catch tried-then v) f (lua-pick r 1))
-      (if (!= (lua-pick r 0) TRUE) (promise-ends p 2 (caught-error r))
+    (let (r (caught-list tried-then v) f (lua-pick r 1))
+      (if (!= (lua-pick r 0) TRUE) (promise-ends p 2 (lua-pick r 1))
         (function-object? f) (job-put JOB-THEN p v f)
         (promise-ends p 1 v)))))
 (def (type-error text) val (js-error-object (loadv ROOTS R-TYPE-ERROR-PROTO) (str-text text)))
@@ -65,8 +65,8 @@
 (closed (called-well (l val)) val (list-2 (val TRUE) (lua-first (if (> (list-count l) 3) (lua-call-3 (list-at l 0) (list-at l 1) (list-at l 2) (list-at l 3)) (lua-call-2 (list-at l 0) (list-at l 1) (list-at l 2))))))
 ;; Calls F with SELF and the functions that settle P, and P is rejected if that fails.
 (closed (settled-by (p val) (f val) (self val))
-  (let (both (stay-2 p (val 0)) r (catch called-well (list-with (list-3 f self (settler js-fulfils both)) (list-1 (settler js-rejects both)))))
-    (if (and (!= (lua-pick r 0) TRUE) (= (stay-at both 1) 0)) (do (stay-put both 1 (val TRUE)) (promise-ends p 2 (caught-error r))))))
+  (let (both (stay-2 p (val 0)) r (caught-list called-well (list-with (list-3 f self (settler js-fulfils both)) (list-1 (settler js-rejects both)))))
+    (if (and (!= (lua-pick r 0) TRUE) (= (stay-at both 1) 0)) (do (stay-put both 1 (val TRUE)) (promise-ends p 2 (lua-pick r 1))))))
 (rare (job-done (job val))
   (let (kind (int-of (stay-at job 0)) a (stay-at job 1) b (stay-at job 2) c (stay-at job 3))
     (if (= kind JOB-THEN) (settled-by a c b)
@@ -74,8 +74,8 @@
       (let (s (int-of b) one (stay-at a 0) f (if (= s 1) one (stay-at a 1)) to (stay-at a 2))
         (if (= (raw-kind one) K-THREAD) (goes-later one to (- s 1) c)
           (not (function-object? f)) (if (= to 0) 0 (= s 1) (promise-gets to c) (promise-ends to 2 c))
-          (let (r (catch called-well (list-3 f (val 0) c)))
-            (if (= to 0) 0 (= (lua-pick r 0) TRUE) (promise-gets to (lua-pick r 1)) (promise-ends to 2 (caught-error r)))))))))
+          (let (r (caught-list called-well (list-3 f (val 0) c)))
+            (if (= to 0) 0 (= (lua-pick r 0) TRUE) (promise-gets to (lua-pick r 1)) (promise-ends to 2 (lua-pick r 1)))))))))
 ;; All that waits, when the program itself is over: the jobs, then each timer when it is due, and its jobs.
 (closed (js-runs-jobs (f val)) val
   (rec go ()
