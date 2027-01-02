@@ -4,7 +4,7 @@
 (room HOST-DOES 8)
 (closed (host-called r x) val (val (call (load8 HOST-DOES 0) r)))
 (def (root-range-of p n) (let (r (stays 16)) (do (store8 r 0 p) (store8 r 8 n) r)))
-(closed (host-made id)
+(apart (host-made id)
   (let (n (function-of id) f (fn n) h (cells 16) mark (load8 OWN-AT 0))
     (store8 h 8 id) (root-list-new (root-range-of h 1))
     (body-start f (type-at id)) (pass-words 0)

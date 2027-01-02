@@ -610,7 +610,7 @@
     (29 30) (let (r (pop-reg (ref-to H-I31 1))) (do (say-row i31-got (push-new I32) r r) (if (= op 29) (do (say-const (scratch 0) 33) (let (d (reg-in (stack-at (- (height) 1)))) (do (say-row 33 d d (scratch 0)) (say-const (scratch 0) 1) (say-row 35 d d (scratch 0)) (say-const (scratch 0) 32) (say-row 34 d d (scratch 0))))))))
     (bad "illegal opcode")))
 (def (constant-op? op) (case op (0x0b 0x41 0x42 0x43 0x44 0x23 0xd0 0xd2 0x6a 0x6b 0x6c 0x7c 0x7d 0x7e 0xfb 0xfd) 1 0))
-(closed (operation-read op)
+(apart (operation-read op)
   (if (and (load8 CONSTANT 0) (not (constant-op? op))) (bad "constant expression required"))
   (if (u< (- op FIRST-NUM) SATURATE) (number-op (- op FIRST-NUM))
     (u< (- op 0x28) 14) (load-of (- op 0x28))

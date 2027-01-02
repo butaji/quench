@@ -195,4 +195,4 @@
     (let (step (step-of body (/ (- r (fn-rows body)) ROW)) v (first-step step at body))
       (if (!= v GONE-ON) (val v) (walk-later)))))
 (room LEFT-AT 8)           ; where the registers of the outmost begin
-(closed (left-walk many from) val (do (store8 OUTMOST-LEFT 0 many) (store8 LEFT-AT 0 (int (vals))) (left-on many (vals) from)))
+(apart (left-walk many from) val (do (store8 OUTMOST-LEFT 0 many) (store8 LEFT-AT 0 (int (vals))) (left-on many (vals) from)))

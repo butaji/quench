@@ -65,9 +65,13 @@
 (room RUNS (* 3 RUN))
 (def (seen-at run k) (store8 run k (load8 SEEN-COUNT 0)))
 (def (of-run? n run) (or (not (load8 TWO 0)) (= (!= (& (load4 (fn n) 32) OF-OTHER) 0) (!= run RUNS))))
+;; An `apart` one, or one that only works on programs. It is asked before the function is made: what has no rows any more doesn't say it.
+(room ASKED-APART 65536)
+(def (waits-apart? n) (load1 (+ ASKED-APART n) 0))
+(def (apart-noted n) (if (and (or (& (load4 (fn n) 32) INWARD) (and (rare n) (& (load4 (fn n) 32) CLOSED))) (not (& (fn-notes (fn n)) OWN-ONLY))) (store1 (+ ASKED-APART n) 0 1)))
 (rare (visit n)
   (if (or (load8 RULES 0) (not (rare n))) (visit-now n)
-    (not (load1 (+ SELDOM-SEEN n) 0)) (let (k (load8 SELDOM-COUNT 0)) (do (store1 (+ SELDOM-SEEN n) 0 1) (store2 (+ SELDOM (* 2 k)) 0 n) (store8 SELDOM-COUNT 0 (+ k 1))))))
+    (not (load1 (+ SELDOM-SEEN n) 0)) (let (k (load8 SELDOM-COUNT 0)) (do (apart-noted n) (store1 (+ SELDOM-SEEN n) 0 1) (store2 (+ SELDOM (* 2 k)) 0 n) (store8 SELDOM-COUNT 0 (+ k 1))))))
 ;; In an open program what is called rarely waits until all else is there, and what it leads to lies behind that. So the pages of a usual run lie close
 ;; together. How many wait.
 (room SELDOM (* 2 65536)) (room SELDOM-SEEN 65536) (room SELDOM-COUNT 8)
@@ -76,7 +80,7 @@
   (rec go (i 0 kept 0)
     (if (< i (load8 SELDOM-COUNT 0))
       (let (n (load2 (+ SELDOM (* 2 i)) 0))
-        (if (and (& (load4 (fn n) 32) CLOSED) (not (& (fn-notes (fn n)) OWN-ONLY)))
+        (if (waits-apart? n)
           (do (store2 (+ SELDOM (* 2 kept)) 0 n) (go (+ i 1) (+ kept 1)))
           (do (visit-now n) (go (+ i 1) kept))))
       (store8 SELDOM-COUNT 0 kept))))
@@ -89,6 +93,7 @@
 (rare (visit-now n)
   (if (not (or (reached-block n) (= n (load8 OTHER-MAIN 0))))
     (let (b (block-end) was (fn-code (fn n)))
+      (apart-noted n)
       (made-for-visit n)
       (let (again (load8 TOO-EARLY 0))
         (if again (leaves-alone n 0))   ; nobody builds on that until it is done
@@ -129,12 +134,12 @@
 (def (seen-block i) (reached-block (seen-number i)))
 ;; The library and what it calls lies near, also if the apart ones of either language were first to need it.
 ;; So does a `quiet` one: it is a seldom way of the running program, not one of those that few runs ask for.
-(closed (near-need kind to) (if (and (or (= kind TO-VALUE) (= kind TO-FUNCTION)) (let (m (load1 (+ SELDOM-SEEN to) 0)) (or (= m 2) (and (= m 4) (or (& (fn-notes (fn to)) OWN-ONLY) (not (& (load4 (fn to) 32) CLOSED))))))) (do (store1 (+ SELDOM-SEEN to) 0 3) (each-need (reached-block to) near-need) 0) 0))
+(closed (near-need kind to) (if (and (or (= kind TO-VALUE) (= kind TO-FUNCTION)) (let (m (load1 (+ SELDOM-SEEN to) 0)) (and (or (= m 2) (= m 4)) (not (waits-apart? to))))) (do (store1 (+ SELDOM-SEEN to) 0 3) (each-need (reached-block to) near-need) 0) 0))
 (def (apart-marked run)
   (rec go (i (load8 run 16)) (if (< i (load8 run 24)) (let (p (+ SELDOM-SEEN (seen-number i))) (do (if (not (load1 p 0)) (store1 p 0 2)) (go (+ i 1)))) 0)))
 (def (near-told run)
   (do (if (opens?) (rec go (n FIRST-OWN) (if (< n (made)) (do (if (and (of-run? n run) (part? n)) (near-need TO-VALUE n)) (go (+ n 1))))))
-      (rec go (i (load8 run 24)) (if (< i (load8 run 32)) (do (each-need (seen-block i) near-need) (go (+ i 1))) 0))))
+      (rec go (i (load8 run 24)) (if (< i (load8 run 32)) (do (if (not (rare (seen-number i))) (each-need (seen-block i) near-need)) (go (+ i 1))) 0))))   ; what an apart one needs stays apart
 (def (still-apart run)   ; gives where the apart ones end then
   (let (far (load8 run 16) near (load8 run 24))
     (rec go (i far to far)
@@ -190,13 +195,18 @@
 (def (mixed-marked run) (rec go (i (load8 run 32)) (if (< i (load8 run 40)) (do (store1 (+ SELDOM-SEEN (seen-number i)) 0 4) (go (+ i 1))) 0)))
 ;; What both do fills no holes among what is only the first one's: each would bring a page of it.
 (def (both-begin) (do (holes-left) (if (load8 TWO 0) (place-startup (seen-block 0))) (start-placed)))
+(def (usual-here? i far)
+  (let (n (load2 (+ USUAL (* 2 i)) 0) b (reached-block n))
+    (and b (= far (if (& (load8 b 8) 4) 0 (case (load1 (+ SELDOM-SEEN n) 0) (2 4) 1 0))) (!= (load1 (+ HAS-STEPS n) 0) 2))))
+;; Up to the last one that only the first language comes to, the order is that of the list, where the steps of that one stand in front: what starts a run lies beside what both do.
+(def (first-only far) (rec go (i (load8 USUAL-COUNT 0)) (if (or (= i 0) (and (usual-here? (- i 1) far) (< (load8 (reached-block (load2 (+ USUAL (* 2 (- i 1))) 0)) 8) 2))) i (go (- i 1)))))
 (def (place-usual far)
-  (rec go (i 0 most 2)
-    (if (< i (load8 USUAL-COUNT 0))
-      (let (n (load2 (+ USUAL (* 2 i)) 0) b (reached-block n))
-        (if (and b (< (load8 b 8) most) (= far (if (& (load8 b 8) 4) 0 (case (load1 (+ SELDOM-SEEN n) 0) (2 4) 1 0))) (!= (load1 (+ HAS-STEPS n) 0) 2)) (do (holes-near) (store8 b 8 (room-in-file (block-bytes b) (& (load1 b 19) 15)))))
-        (go (+ i 1) most))
-      (= most 2) (do (both-begin) (go 0 8)))))
+  (rec go (i 0 end (first-only far) last 0)
+    (if (< i end)
+      (let (b (reached-block (load2 (+ USUAL (* 2 i)) 0)))
+        (if (and (usual-here? i far) (< (load8 b 8) 8)) (do (holes-near) (store8 b 8 (room-in-file (block-bytes b) (& (load1 b 19) 15)))))
+        (go (+ i 1) end last))
+      (not last) (do (both-begin) (go i (load8 USUAL-COUNT 0) 1)))))
 (def (place-code)
   (let (next (load8 (+ RUNS RUN) 0) end (load8 SEEN-COUNT 0))
     (if (load8 TWO 0)

@@ -270,7 +270,7 @@
     (if (< i (g F-LOCALS)) (js-missed x i))
     (if (< i 0) (if (not (or (field-slot (loadv ROOTS R-GLOBALS) x) (field-slot (loadv ROOTS R-BINDINGS) x)))
                   (let (any (raw-get (loadv ROOTS R-OBJECT-PROTO) x))   ; the global object has what any object has
-                    (do (if any (raw-set (loadv ROOTS R-GLOBALS) x any)) (variable x) (if (not any) (do (if (ahead?) (name-asked x)) (seen X-UNBOUND (e-a) (e-b)))))) (variable x))
+                    (do (if any (raw-set (loadv ROOTS R-GLOBALS) x any)) (variable x) (if (not (or any (and (ahead?) (bit-of-room NAMES-GIVEN (name-bit x))))) (do (if (ahead?) (name-asked x)) (seen X-UNBOUND (e-a) (e-b)))))) (variable x))
       (do (if (and (< i (g F-LOCALS)) (name-is? x "arguments")) (remark i WHOLE)) (variable x)))))
 (def (js-brackets) (if (not (or (= (e-kind) X-UNBOUND) (= (e-kind) X-INDEX) (= (e-kind) X-OPTIONAL))) (in-brackets)))
 (def (js-type-seen mark)
@@ -742,6 +742,10 @@
 (def (special-start to) (rec go (p (+ (SPECIAL-WORDS) 8)) (if (< p (behind-term (SPECIAL-WORDS))) (do (bit-put-on to (term-bit (term-place (load8 p 0)))) (go (+ p 8))))))
 ;; A word of the language that names a field or a method.
 (rare (names-field? k) (case (letter-ahead) (':' ',' '}') 1 '(' (!= k 'function') 0))
+;; `globalThis.x = `: then X is there, whatever it holds. While a program runs its slot says so, a finished one has a slot for each name it asks for.
+(room NAMES-GIVEN 512)
+(room NAME-BEFORE 8)
+(rare (written-here? p) (let (e (rec go (e p) (if (or (starts (load1 e 0) NAME) (digit? (load1 e 0))) (go (+ e 1)) (past-blanks e)))) (and (= (load1 e 0) '=') (!= (load1 e 1) '='))))
 ;; Notes the names that belong to the whole body (or text, TOP) that is read up to its end. NAMES: how deep the `var` stands that goes on, LAST: the last note.
 (closed (names-noted head top)
   (let (deep (load8 AHEAD-AT 0) outer (load8 PASSES 0))
@@ -755,7 +759,9 @@
                 (let (x (token) bit (name-wide x) special (bit-of-room SPECIAL-NAMES (few-bits bit)) pair (case (if special (str-len x) 0) 3 (and (not word) (or (name-is? x "get") (name-is? x "set")) (not (name-ends?))) (6 14 16) (let (k (definition? x)) (do (if (and k (not (load8 OWN-TEXT 0))) (definition-noted k)) 0)) 0) front (if (not special) 0 (name-is? x "async") prev (name-is? x "await") (if (= prev 'for') prev '=') 0))
                   ;; A class says `constructor` too, but only `.constructor` asks the library for its own.
                   (if (not (and special (not word) (name-is? x "constructor"))) (bit-said bit))
-                  (if (or word (= prev '{') (= prev ',')) (bit-put-on NAMES-ASKED (few-bits bit)))   ; `{max} = Math` asks, too
+                  (if (or word (= prev '{') (= prev ',')) (bit-put-on NAMES-ASKED (few-bits bit)))
+                  (if (if (and word (= (load8 NAME-BEFORE 0) (term-wide "globalThis"))) (written-here? (g START)) 0) (bit-put-on NAMES-GIVEN (few-bits bit)))
+                  (store8 NAME-BEFORE 0 bit)   ; `{max} = Math` asks, too
                   (if (not word) (do (if (not top) (top-mark x)) (if special (name-passed x head))))
                   (next)
                   (if (if pair (not (load8 OWN-TEXT 0)) 0) (accessor-noted))   ; for those of the library library-answers has them
