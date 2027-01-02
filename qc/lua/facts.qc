@@ -483,7 +483,7 @@
     (order-behind)))
 ;; Table t gets each name's home as its place, and behind them what else it has.
 ;; What it only might get has a place too if all of that lies within a line.
-(def (last-home m x) (let (n (last-with 1 m x)) (if (> n ONE-LINE) (last-with 0 m x) n)))
+(def (last-home m x) (let (n (if (one-of-many? m) 0 (last-with 1 m x))) (if (or (= n 0) (> n ONE-LINE)) (last-with 0 m x) n)))
 ;; So many slots it is made with: one at least if it may get more, as their address will stand there.
 (def (places-for m x) (max (last-home m x) (or (> (names-in m) ONE-LINE) (lost? m) (some? (fact-of-both m ANY-KEY)) (and (some? (fact-of-both m ELEMENT)) (not (indexed-within? m))))))
 (def (last-with all m x) (if (ordered? m) 0 (do (store8 x 0 0) (store8 x 8 m) (store8 x 16 0) (store8 x 24 all) (each-name m a-method x) (each-name m last-place x) (load8 x 0))))
@@ -491,8 +491,8 @@
 ;; JavaScript keeps a name whose value is null: who writes that under a name without a place makes the object grow, too.
 (def (written-null k) (- -3 k))
 (def (null-written m k) (if (table-being m) (join! (fact-place m (written-null k)) 0 0 NIL)))
-;; Of those that stand for many together only what belongs to them is known.
-(def (given? m k) (or (one-of-many? m) (some? (fact-of-both m (made-with k))) (some? (fact-of-both m (given-alone k)))))
+;; Who stands for many gets a place only for what it is given: a slot that stays empty would be there in each of them.
+(def (given? m k) (or (some? (fact-of-both m (made-with k))) (some? (fact-of-both m (given-alone k)))))
 ;; The numbers' objects stand behind the slots, so that they come along.
 (def (held-by k x) (let (at (- (load8 x 8) 8)) (do (store8 x 8 at) (store8 at 0 (- (- 0 (& (number-under (load8 x 0) k) -8)) 8)))))
 (def (one-counted k x) (store8 x 8 (+ (load8 x 8) 1)))

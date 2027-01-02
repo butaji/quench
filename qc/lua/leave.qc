@@ -120,18 +120,31 @@
 ;; T calls `arith` with its last two parameters. Known to be numbers they are of two kinds, always.
 (def (mixed-here? t u g) (let (n (fn-params (act-fn t))) (and (known-num? (value-of t (- n 1))) (known-num? (value-of t (- n 2))) (do (if u (left-marked (fn-rows (bound-to u)) g)) 1))))
 (def (str-here? t) (or (= (& (being (value-of t 0)) 255) K-STR) (= (& (being (value-of t 1)) 255) K-STR)))
+;; The values at hand say that this operation goes its rarer way here each time: a name whose table has no layout that is known, a method of a text, an operator that a table defines.
+(def (kind-shown x) (let (k (& (being x) 255)) (if k k (known x) (if (and (object-word? (val (lo x))) (call (load8 EXAMPLES 0) (lo x))) (load1 (pointer (lo x)) 0) 0) (kind-at-hand x))))
+(def (layout-told? x) (let (l (recall (base-of x) (+ (added-of x) 8) 19)) (and l (known (- l 1)))))
+(def (shown-here? t g)
+  (if JS 0
+    (let (x (value-of t 0) y (value-of t 1))
+      (case g index-non-int (= (kind-shown y) K-STR) set-field (and (= (kind-shown y) K-STR) (not (layout-told? x))) index-other (= (kind-shown x) K-STR)
+        arith-meta (or (= (kind-shown y) K-TABLE) (= (kind-shown (value-of t 2)) K-TABLE)) 0))))
 (closed (leave-way t g asked)
   (let (u (row-act t) ce (compiling-entry t) n (if ce (origin (number-of-fn ce)) 0))
-    (if (or (not (or (< g 0) (>= (leaves? g) (max asked 1)))) (and (or (= g arith) (= g less)) (mixed-here? t u g)) (and (= g js-add-str) (str-here? t)) (not u) (not (leavable? u 0)) (and (!= g beyond-loop) (left-before? n (bound-to u) (pointer (lo (value-of u 0))) (max g 0) (value-of t 0)))) 0
+    (if (or (not (or (< g 0) (>= (leaves? g) (max asked 1)))) (and (or (= g arith) (= g less)) (mixed-here? t u g)) (and (= g js-add-str) (str-here? t)) (shown-here? t g) (not u) (not (leavable? u 0)) (and (!= g beyond-loop) (left-before? n (bound-to u) (pointer (lo (value-of u 0))) (max g 0) (value-of t 0)))) 0
       (if asked 1 (let (work (load8 WORK 0) many (left-at u 0 g) d (fresh-register VAL 7) args (space 16))
         (store8 args 0 (written-as (int-const (- many 1)) INT)) (store8 args 8 (written-as (int-const (| (<< (left-for (bound-to u) (pointer (lo (value-of u 0))) g) 40) (if n (| n (<< (newest n) 16)) 0))) INT))
         (put 9 d leave-code 2) (put-args args 2)
         (store8 WORK 0 work)
         d)))))
-;; The object that the usual way of row R didn't serve is the same in all rows that do this to register A: none of them leaves for it once more.
+;; The object that the usual way of row R didn't serve is the same in all rows that do this to register A: none of them leaves for it once more. Nor does one that reads or sets
+;; a name in the same table, or under the same key.
+(def (by-key op) (case op lua-index index-non-int lua-set-index set-field 0))
 (closed (same-left f r g i)
   (if (< i (fn-count f))
-    (let (q (row-at (fn-rows f) i)) (do (if (and (= (row-op q) (row-op r)) (= (row-a q) (row-a r))) (left-marked q g)) (same-left f r g (+ i (row-width q)))))))
+    (let (q (row-at (fn-rows f) i) op (row-op q) same-table (= (row-a q) (row-a r)))
+      (do (if (and (= op (row-op r)) same-table) (left-marked q g))
+          (if (and (= (by-key (row-op r)) g) (by-key op) (or same-table (= (row-b q) (row-b r)))) (left-marked q (by-key op)))
+          (same-left f r g (+ i (row-width q)))))))
 ;; BY: the function, which code of it has left, and for which operation. Many calls of it may still go on in code that was replaced since: they say nothing against the newest.
 (def (left-note f r by)
   (let (n (& by 65535)) (if (= (>> by 40) beyond-loop) 0 (or (= n 0) (compiled? n)) (left-counted f r n (>> by 40) (and n (= (& (>> by 16) 0xffffff) (newest n)))))))

@@ -395,12 +395,32 @@
 (room MET-HERE 8)
 (def (may-spill bits those) (if (not bits) those (let (p (ctz bits)) (may-spill (& bits (- bits 1)) (if (>= (owner p) 0) (| those (<< 1 p)) those)))))
 (def (met-here x y) (store8 MET-HERE 0 (| (load8 MET-HERE 0) (bit-of x))))
+;; Is that way of the `if` at OPEN a rare one?
+(def (rare-side? open side) (let (o (opener open)) (and (& o RARE-ONE) (& o side))))
+;; The row to go on with from row k, back or ahead: a rare way that ends or begins there is stepped over.
+(def (usual-before k)
+  (let (op (its-op k) end (if (= op 3) (row-place (its-row k)) k) open (if (u< (- op 3) 2) (opener end) k))
+    (if (or (= open k) (!= (its-op open) 2)) k
+      (= k (row-place (its-row open))) (if (rare-side? open COLD-FIRST) open k)
+      (rare-side? open COLD-SECOND) (usual-before (row-place (its-row open))) k)))
+(def (usual-behind i)
+  (let (op (its-op i))
+    (if (and (= op 2) (rare-side? i COLD-FIRST)) (row-place (its-row i))
+      (and (= op 3) (rare-side? (opener (row-place (its-row i))) COLD-SECOND)) (row-place (its-row i)) i)))
 (closed (longest-spared bits k n)
   (if (or (< k 0) (= n 0) (= (& bits (- bits 1)) 0)) bits
     (& (cold-from k) 2) (longest-spared bits (- k 1) n)
+    (!= (usual-before k) k) (longest-spared bits (usual-before k) n)
     (let (r (its-row k))
       (store8 MET-HERE 0 0) (if (writes (row-op r)) (met-here (row-d r) 0)) (reads r met-here 0)
       (let (left (& bits (^ (load8 MET-HERE 0) -1))) (if left (longest-spared left (- k 1) (- n 1)) bits)))))
+;; Those of BITS whose value is in memory too, or all if none is.
+(def (stored-too bits)
+  (let (those (rec go (b bits those 0) (if (not b) those (let (p (ctz b)) (go (& b (- b 1)) (if (>= (memory-of (owner p)) 0) (| those (<< 1 p)) those))))))
+    (if those those bits)))
+;; Who is in memory already is only loaded again, so he goes first if nobody near reads him.
+(def ROWS-NEAR-BY 48)
+(def (best-spared bits k) (longest-spared (stored-too (longest-spared bits k ROWS-NEAR-BY)) k LOOK-BACK))
 ;; Row that loaded r if it can be re-emitted at row i without touching stack or flags, or -1.
 (def (remat-row r i)
   (let (at (made-row r) row (its-row at))
@@ -414,7 +434,7 @@
       (let (p (free-in (& all (^ locked -1))))
         (if (>= p 0) p
           (let (at (load8 ROW-AT-HAND 0)
-                p (rec go (bits (longest-spared (may-spill (& all (^ locked -1)) 0) (- at 1) LOOK-BACK) best -1 bm 0 bt HIGHEST)
+                p (rec go (bits (best-spared (may-spill (& all (^ locked -1)) 0) (- at 1)) best -1 bm 0 bt HIGHEST)
                     (if (= bits 0) best
                       (let (p (ctz bits) next (& bits (- bits 1)) r (owner p)
                             m (if (>= (memory-of r) 0) 2 (>= (remat-row r at) 0) 1 0)
@@ -1874,9 +1894,9 @@
   (passed-on f from to 0)
   (rec go (i from w 2)
     (if (< i to)
-      (let (r (its-row i) op (row-op r))
+      (let (r (its-row i) op (row-op r) on (usual-behind i))
         (if (not (& (cold-from i) 2)) (reads r often w))
-        (go (if (= op 12) (behind i r) (+ i 1)) (if (= op 5) (min 32 (* w 4)) (and (= op 4) (= (its-op (opener i)) 5)) (max 2 (/ w 4)) w))))))
+        (go (if (= op 12) (behind i r) (!= on i) on (+ i 1)) (if (not (if (= op 5) (& (opener i) REPEATS) (and (= op 4) (= (its-op (opener i)) 5) (& (opener (opener i)) REPEATS)))) w (= op 5) (min 32 (* w 4)) (max 2 (/ w 4))))))))
 (def (often r w) (store1 (reg-at r) 23 (min 255 (+ (load1 (reg-at r) 23) w))))
 ;; A constant can only name a function visible when its definition was made.
 ;; In what mix made of an interpreter and a program, SOURCE, any number may be the program's own: there only the functions of programs are looked for.

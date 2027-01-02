@@ -8,16 +8,23 @@
 (def NO-EXAMPLE LOWEST)
 (def (example-one-of x y op)
   (if (and (!= x NO-EXAMPLE) (!= y NO-EXAMPLE)) (if (gives? op x y) (calc op x y) NO-EXAMPLE)
-    (!= op 24) NO-EXAMPLE
-    (let (z (if (= x NO-EXAMPLE) y x)) (if (call (load8 EXAMPLES 0) (& z -8)) z NO-EXAMPLE))))   ; an element that nobody knows is as good as the first
+    NO-EXAMPLE))
+;; An element that nobody knows is as good as the first: A is where the list is, or A is how far from it, and nobody knows X.
+(def (example-first a x) (let (z (+ a (max 0 (lo x)))) (if (and (!= a NO-EXAMPLE) (call (load8 EXAMPLES 0) (& z -8))) z NO-EXAMPLE)))
+(def (example-sum a b)
+  (let (x (example a) y (example b)) (if (= x NO-EXAMPLE) (example-first y a) (= y NO-EXAMPLE) (example-first x b) (+ x y))))
 (closed (example r)
   (let (op (made-op r) seen (load8 (example-at r) 0))
     (if (known r) (lo r) seen seen
       (let (v (if (or (= op 1) (= op 54)) (example (made-a r)) (one op) (example-one-of (example (made-a r)) 0 op)
-                (two op) (example-one-of (example (made-a r)) (example (made-b r)) op) NO-EXAMPLE))
+                (= op 24) (example-sum (made-a r) (made-b r)) (two op) (example-one-of (example (made-a r)) (example (made-b r)) op) (= op FORMED) (example-by (made-b r) (made-a r))
+                (and (>= op FIRST-OWN) (!= op NONE) (= (fn-params (fn op)) 1)) (example-by op (made-a r)) NO-EXAMPLE))
         (do (store8 (example-at r) 0 v) v)))))
+;; A form and what it was made of stand for each other by functions of the language.
+(def (example-by g x)
+  (let (e (example x) y (if (= e NO-EXAMPLE) 0 (applied g (const e (kind x))))) (if (and y (known (- y 1))) (lo (- y 1)) NO-EXAMPLE)))
 ;; Register r gets the example of x, if it has none.
-(def (example-from r x) (if (and (load8 EXAMPLES 0) (not (load8 (example-at r) 0))) (store8 (example-at r) 0 (example x))))
+(def (example-from r x) (if (and (load8 EXAMPLES 0) (let (e (load8 (example-at r) 0)) (or (not e) (= e NO-EXAMPLE)))) (store8 (example-at r) 0 (example x))))
 (def (example-read r op x at)
   (if (load8 EXAMPLES 0)
     (let (p (+ (if (= x NONE) 0 (example x)) at)) (store8 (example-at r) 0 (if (call (load8 EXAMPLES 0) p) (loaded p op) NO-EXAMPLE)))))

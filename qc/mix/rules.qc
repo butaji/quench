@@ -20,6 +20,7 @@ x-(x&c) => x&(c^-1)
 x*1 => x                          x*0 => 0                          x*-1 => 0-x
 (x*c)*d => x*(c*d)                x*p => x<<n                       x/1 => x
 (x*c)/d => x*(c/d) : !, (c%d)==0  x/p => x>>n : -1<x                x%p => x&(p-1) : -1<x
+x/c => 0-(x/(0-c)) : c<-1, 0<(0-c)                               x%c => x%(0-c) : c<-1, 0<(0-c)
 x%y => x : 0<y, x<y, (0-y)<x      x&x => x                          (x&c)&d => x&(c&d)
 (x&c)&(y&c) => (x&y)&c            (x&c)&(x&d) => x&(c&d)            (x&y)&x => x&y                    (x|y)&x => x
 (x|c)&d => x&d : (c&d)==0         (x^c)&d => x&d : (c&d)==0         (x+c)&d => x&d : (d&(c|(0-c)))==0
