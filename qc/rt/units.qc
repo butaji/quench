@@ -26,7 +26,7 @@
     (let (end (+ to n))
       (rec go (d to q p) (if (< d end) (do (store1 d 0 (load2 q 0)) (go (+ d 1) (+ q 2))))))
     (rec go (i 0 q p d to)
-      (if (<= (+ i 8) n) (do (store8 d 0 (| (pack4 (load8 q 0)) (<< (pack4 (load8 q 8)) 32))) (go (+ i 8) (+ q 16) (+ d 8)))
+      (if (<= (+ i 8) n) (do (store8 d 0 (if PACKS (int (i16x8-pack (load8 q 0) (load8 q 8))) (| (pack4 (load8 q 0)) (<< (pack4 (load8 q 8)) 32)))) (go (+ i 8) (+ q 16) (+ d 8)))
         (<= (+ i 4) n) (do (store4 d 0 (pack4 (load8 q 0))) (go (+ i 4) (+ q 8) (+ d 4)))
         (< i n) (do (store1 d 0 (load2 q 0)) (go (+ i 1) (+ q 2) (+ d 1)))))))
 (closed (bytes-spread to p n)

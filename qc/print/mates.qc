@@ -4,7 +4,7 @@
 ;; operations; what belongs to them is found forward and backward. Each pair has to pay, or its halves stay as they are.
 (def (packed-op n) (+ 40 (* 64 (+ n 2))))
 ;; Two words come together, each from the lower or the upper half of a register: of a and b, in this order.
-(def O-LOW 4136) (def O-HIGH 4200) (def O-HIGH-LOW 4264) (def O-LOW-HIGH 4328)
+(def O-LOW 4136) (def O-HIGH 4200) (def O-HIGH-LOW 4264) (def O-LOW-HIGH 4328)     ; 4392 is i16x8-pack
 (def NEAR-MATE 40)       ; rows
 (room MATES 80)          ; registers 8, rows 8, the next new register 8, rows that come in between 8, the function 8, its rows 8, where the next row goes 8, root 8, distance 8 and first row 8 of an address
 (def MATE 64)            ; of a register: its mate + 1 4, what it is 4, the wide register 4, how often written 4, the row that did + 1 4, the register that holds it twice 4, what the pair gains 8, a pair that it belongs together with 8, what they all gain 8, the row where it is made in the new text 8, what the pairs beside it would pay without it 8
@@ -46,7 +46,7 @@
 ;; Does the processor do that to both halves at once? Not where the upper result comes from lower halves.
 (def (does-both? r)
   (let (op (row-op r))
-    (or (and (packed? op) (not (u< (- op (packed-op 54)) (* 64 6)))) (u< (- op 40) 5) (u< (- op 24) 2) (u< (- op 30) 3) (and (= op 26) (is-short? (row-a r)) (is-short? (row-b r))) (and (mate-shifts? op) (mate-constant? (row-b r))))))
+    (or (and (packed? op) (not (u< (- op (packed-op 54)) (* 64 6))) (< op (packed-op 62))) (u< (- op 40) 5) (u< (- op 24) 2) (u< (- op 30) 3) (and (= op 26) (is-short? (row-a r)) (is-short? (row-b r))) (and (mate-shifts? op) (mate-constant? (row-b r))))))
 (def (mates-stop? op) (or (and (>= op 2) (<= op 11)) (= op 12) (= op 14) (= op 15) (>= op FIRST-OWN)))
 (def (mated x y)
   (if (and (!= x y) (= (load4 (mate-at x) 0) 0) (= (load4 (mate-at y) 0) 0) (!= (mate-kind x) VAL) (!= (mate-kind y) VAL) (not (mate-constant? x)) (not (mate-constant? y)))
@@ -123,11 +123,13 @@
          (or (= op 23) (= o O-HAPPENS) (not (reads-reg? q d)))
          (or (not (or (= op 19) (= op 23))) (not (or (stores o) (and (= op 23) (loads o)))) (let (far (behind-by i k)) (and (!= far LOWEST) (or (>= far 8) (<= far -8))))))))
 ;; Or may row J come up to row I? What it reads has to be made in front of that, where the rows decided so far stand.
-(def (made-before? r i) (and (= (writes-to r) 1) (< (load8 (+ (mate-at r) 48) 0) i)))
+; A register that is written again, as the counter of a loop, holds at I what it does at J if no row between them writes it.
+(def (made-before? r i j)
+  (if (= (writes-to r) 1) (< (load8 (+ (mate-at r) 48) 0) i) (and (= (load4 (mate-at r) 0) 0) (kept-in? (load8 MATES 32) r i j))))
 (def (comes-up? i j)
   (let (q (mate-row j) op (row-op q))
     (and (!= op 23) (= (writes-to (row-d q)) 1)
-         (or (= op O-CONST) (and (made-before? (row-a q) i) (or (not (takes-b? op)) (= op 19) (made-before? (row-b q) i))))
+         (or (= op O-CONST) (and (made-before? (row-a q) i j) (or (not (takes-b? op)) (= op 19) (made-before? (row-b q) i j))))
          (or (!= op 19) (rec go (k (+ i 1)) (or (= k j) (and (not (stores (row-op (mate-row k)))) (go (+ k 1)))))))))
 (def UP 2)               ; of a row that has a mate: both stand where the first one does
 (def (row-mark i) (+ (load8 MATES 8) (* 8 i) 4))

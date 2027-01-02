@@ -76,7 +76,8 @@
 ;; 62 f32 d a b     b is 0: the bits of the float whose 32 bits a holds; 1: the 32 bits of the nearest to float a. What b is must be known
 ;; 63               stands for no operation
 ;; PACKED: 40 + 64 n, n from 2: the lanes that lie in one word, two values like `f+` and for all masks the same kind of operation. What a lane is and what it does, its name says: u is
-;; for numbers without a sign, -no for 'one of them is no number', -wide doubles the lanes of the lower half and, like -of and -sqrt, takes its value twice. They have no meaning here: only a
+;; for numbers without a sign, -no for 'one of them is no number', -wide doubles the lanes of the lower half and, like -of and -sqrt, takes its value twice; -pack makes
+;; bytes of the lanes of a and then of b, each put between 0 and 255. They have no meaning here: only a
 ;; machine that has PACKS prints them, mix leaves them as they are, and wasm/simd.qc says the same lane by lane.
 (def (packed? op) (and (= (& op 63) 40) (u< (- op 128) (- FIRST-OWN 128))))
 
@@ -92,7 +93,7 @@
   i32x4-min 1896 2 i8x16-minu 1960 2 i16x8-minu 2024 2 i32x4-minu 2088 2 i8x16-max 2152 2 i16x8-max 2216 2 i32x4-max 2280 2 i8x16-maxu 2344 2 i16x8-maxu 2408 2 i32x4-maxu 2472 2 i8x16+sat 2536
   2 i16x8+sat 2600 2 i8x16+satu 2664 2 i16x8+satu 2728 2 i8x16-sat 2792 2 i16x8-sat 2856 2 i8x16-satu 2920 2 i16x8-satu 2984 2 i8x16-avg 3048 2 i16x8-avg 3112 2 i16x8-dot 3176 2 i16x8<< 3240 2
   i32x4<< 3304 2 i16x8>> 3368 2 i32x4>> 3432 2 i16x8>>> 3496 2 i32x4>>> 3560 2 i8x16-zip 3624 2 i16x8-zip 3688 2 i8x16-wide 3752 2 i16x8-wide 3816 2 i8x16-wideu 3880 2 i16x8-wideu 3944 2
-  f32x4-of 4008 2 f32x4-sqrt 4072 2 ")
+  f32x4-of 4008 2 f32x4-sqrt 4072 2 i16x8-pack 4392 2 ")
 
 ;; What the operations without memory and effects mean, for whole numbers and floats: the interpreter, mix and the reader all ask here.
 ;; A division by 0 or of the lowest number by -1 has no result: x86-64 stops there.
