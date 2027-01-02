@@ -102,11 +102,14 @@
 (rare (before-file) (let (open (load8 SOURCE-OPEN 0))
   (if open (do (sys 3 open) (store8 SOURCE-OPEN 0 0)))
   (if (load8 FILE-BEFORE 0) (let (name (c-text (load8 FILE-BEFORE 0)) entry (file-parsed name (val 0))) (if (<= entry 0) (complain (str-join (str-text "cannot open ") name)) (do (lua-call-0 (main-closure entry)) 0))))))
-;; A module is read and run by `import` (js/library.qc). A finished program has the texts of all that it names.
+;; A module is read and run by `import` (js/library.qc). A finished program has the texts of all that it names: one that is kept has read them before.
+(rare (module-text before (name val) (after val)) (text-entry (str-join (str-text before) (str-join name after))))
+(rare (text-entry (s val)) (let (r (read-chunk text-parsed s)) (if (int? r) (int48 r) (throw r))))
 (rare (module-parsed (name val))
-  (let (path (str-join name (str-text "')")))
-    (store8 ROOTS R-CHUNK (str-join (str-text "@") name))
-    (let (r (read-chunk text-parsed (str-join (str-join (str-text "import.ready('") path) (str-join (str-text ";import('file://") path)))) (if (int? r) (int48 r) (throw r)))))
+  (store8 ROOTS R-CHUNK (str-join (str-text "@") name))
+  (let (ready "import.ready('" goes "import('file://")
+    (if (load8 KEPT-IN 0) (do (lua-call-0 (main-closure (module-text ready name (str-text "')")))) (module-text goes name (str-text "')")))
+      (module-text ready name (str-join (str-text "');") (str-join (str-text goes) (str-join name (str-text "')"))))))))
 (closed (run-file (l val)) val
   (let (name (integer-get (loadv ROOTS R-ARG) (int-word 0)) module (if JS (load8 FILE-IS-MODULE 0) 0)
         entry (do (if (and JS (or module (load8 FILE-BEFORE 0))) (before-file)) (if module (module-parsed name) (file-parsed name (val 0)))))

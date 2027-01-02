@@ -673,7 +673,7 @@
         (do (if (and (fn-rows f) (fn-constants f)) (aot-site-fn f))
             (go (+ n 1))))))
   (let (end (take 0)) (do (store8 OBJECTS 8 end) (store8 (fn 0) 48 end))))
-(def (reads-code?) (and JS (name-said-by? "WebAssembly")))
+(def (reads-code?) (and JS (or (name-said-by? "WebAssembly") (name-said-by? "import"))))
 ;; Starts over as a run that ends before the program does anything.
 (def (starts-over sp) (do (store8 sp 16 (+ "aot-kept\0" 8)) (sys 59 (+ "/proc/self/exe\0" 8) (+ sp 8) (+ sp 16 (* 8 (load8 sp 0)))) (wrong "cannot start over\n")))
 (def (kept-on sp) (do (store8 (fn 0) 16 0) (store8 HEAP 32 (vals)) (all-parted 1) (lua-main sp 0 run-app)))
