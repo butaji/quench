@@ -448,7 +448,7 @@
 (def (places) (places-with (own-fact) 1))
 ;; JavaScript tells fields in the order in which they came. So a table that is walked through is made without any, and grows: no name of it has a place ahead.
 (def (one-ordered m x) (if (table-being m) (join! (fact-place m ORDERED) 0 0 NIL) (not (one-of m)) (join! (fact-place OPEN ORDERED) 0 0 NIL)))
-(def (ordered s) (each-of s one-ordered 0))
+(def (order-seen s) (each-of s one-ordered 0))
 (def (ordered? m) (and JS (or (some? (fact-of-both m ORDERED)) (and (some? (fact-of-both OPEN ORDERED)) (lost? m)))))
 ;; And so is what stands behind it.
 (rare (order-behind)
@@ -1336,7 +1336,7 @@
             (if (and (may-miss? x) (or (not (unseen-maker? x)) (some? (fact-of-both OPEN NO-RECEIVER)) (some? (fact-of-both (+ GETS (origin (load8 WALKED 0))) NO-RECEIVER))))
               (let (v (loadv ROOTS R-GLOBALS)) (join! p (int v) (int v) (table-id v)))))
       (and JS (= g js-settled)) (join-value! p x)
-      (and JS (= g js-next-key)) (do (told-apart (seen-what x)) (at-large (seen-what x)) (ordered (seen-what x)) (join-any! p))   ; it walks through the list as well
+      (and JS (= g js-next-key)) (do (told-apart (seen-what x)) (at-large (seen-what x)) (order-seen (seen-what x)) (join-any! p))   ; it walks through the list as well
       (and JS (= g js-arguments))
         (let (s (if (many? (seen-what x) (lo x) (hi x)) (table-of pc) (seen-what x))) (do (told-apart s) (length-may-change s) (each-of s any-key-of 0) (each-of s not-distinct 0) (put-under s ELEMENT join-one-given! (argument t i 1)) (join! p 1 LAST-OBJECT s)))
       ;; the list itself or one like it, but for the first
@@ -1586,7 +1586,7 @@
           (if (not (or (= f js-const-error) (= f js-length-write))) (asks-behind R-REFERENCE-PROTO)) (asks-behind R-ERROR-PROTO)
           (join! (fact-place UNSEEN (int (name-of "message"))) 1 LAST-OBJECT K-STR)
           (if (= f js-error) (do (asks-behind R-SYNTAX-PROTO) (asks-behind R-TYPE-ERROR-PROTO)))))
-    (if (and JS (case f (js-copy-fields js-fields-of) 1 0)) (rec go (k 1) (if (<= k (if (< n 0) 1 n)) (do (ordered (lib-gets t i k self)) (go (+ k 1))))))
+    (if (and JS (case f (js-copy-fields js-fields-of) 1 0)) (rec go (k 1) (if (<= k (if (< n 0) 1 n)) (do (order-seen (lib-gets t i k self)) (go (+ k 1))))))
     ;; the arrays and patterns that these give are none of the program's tables, and find their methods like all
     (let (root (if JS (case f (js-split js-slice js-concat js-splice js-re-exec js-str-match js-pieces-over js-array-of js-rest-items js-items-of) R-ARRAY-PROTO js-fields-of R-OBJECT-PROTO (js-new-regexp js-pattern) R-REGEXP-PROTO 0) 0)) (if root (asks-behind root)))
     (if (& what ASKS-PLAIN) (rec go (k 1) (if (<= k (if (< n 0) 1 n)) (do (plain-asked (lib-gets t i k self)) (if (< n 0) (if (load8 PROVING 0) (do (next-question) (each-of (lib-gets t i k self) one-in-texts 0)))) (go (+ k 1))))))
