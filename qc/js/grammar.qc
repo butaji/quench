@@ -66,6 +66,7 @@
       ("function" (js:function-value 0) (js:suffixes -1))
       ((when (async-here? power)) (plain-keyword) (any) (or ("function" (js:function-value IS-ASYNC) (js:suffixes -1)) ((arrow-seen (function-read js:arrow-function (kind-of-maker ARROW IS-ASYNC) -1 0)))))
       ((when (pattern-here?)) (js:pattern-assigned))
+      ((when (private-method?)) (= raw "<name>") "in" (js:expression 7 0) (private-in raw))
       ((when (private-field?)) (= raw "<name>") "in" (js:expression 7 0) (private-in raw))
       ((when (private-here?)) (js-private-seen "<name>"))
       ((sees "<name>" "(" "super") (= name (name-seen)) (js:suffixed) (maybe (when (postfix?)) (js-step name (any) 1)))
