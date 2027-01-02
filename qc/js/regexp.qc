@@ -788,14 +788,22 @@
 
 (apart (js-re-test (f val) (re val) (s val)) val
   (if (and (re-fast? re) (str? s))
-    (let (prog (loadv re (+ INSIDE 24)) fl (load4 (+ (int prog) BYTES) 8)
-          gs (& fl (| RE-G RE-STICKY))
-          lv (if gs (loadv re (+ INSIDE 56)) (int-word 0))
-          li (if gs (if (small? lv) (max 0 (int48 lv)) (max 0 (js-integer lv))) 0)
-          end (if (not (wide? s)) (re-run-bytes prog (+ (int prog) BYTES) s fl li)
-                (> li (units s)) -1 (re-search prog s li)))
-      (if gs (let (nv (if (< end 0) 0 end)) (if (small? lv) (store8 re (+ INSIDE 56) (int-word nv)) (js-re-last-set re nv))))
-      (lua-bool (>= end 0)))
+    (let (prog (loadv re (+ INSIDE 24)) fl (load4 (+ (int prog) BYTES) 8))
+      (if (not (& fl (| RE-G RE-STICKY)))
+        (lua-bool (>= (if (not (wide? s))
+                        (let (head (+ (int prog) BYTES) sl (str-len s) sp (+ (int s) BYTES) whole (load4 prog RE-CODE))
+                          (store8 RE-STATE RE-O-S sp) (store8 RE-STATE RE-O-SL sl) (store8 RE-STATE RE-O-FLAGS fl)
+                          (let (e (if whole (call whole 0) (re-seek head 0 sp sl)))
+                            (if (>= e 0) (do (store8 ROOTS R-LAST-AT (int-word (re-cs 0))) (store8 ROOTS R-LAST-TEXT s) (store8 ROOTS R-LAST-PROG prog)))
+                            e))
+                        (re-search prog s 0)) 0))
+        (let (lv (loadv re (+ INSIDE 56))
+              li (if (small? lv) (max 0 (int48 lv)) (max 0 (js-integer lv)))
+              end (if (not (wide? s)) (re-run-bytes prog (+ (int prog) BYTES) s fl li)
+                    (> li (units s)) -1 (re-search prog s li))
+              nv (if (< end 0) 0 end))
+          (if (small? lv) (store8 re (+ INSIDE 56) (int-word nv)) (js-re-last-set re nv))
+          (lua-bool (>= end 0)))))
     (let (prog (js-re-receiver re) str (js-text s 0) fl (js-prog-flags prog)
           li (if (& fl (| RE-G RE-STICKY)) (max 0 (js-integer (js-re-last-get re))) 0)
           end (re-search-in prog str li))
@@ -992,6 +1000,20 @@
                 b (do (store8 RE-CAPS 0 at) (store8 RE-CAPS 8 (+ at nl)) (if is-fn (append-all b (js-re-answer repl str 0 (val 0))) (js-re-expand b str rstr at (+ at nl) 0 (val 0)))))
             (text-done (if (< (+ at nl) sl) (append-text b str (+ at nl) (- sl (+ at nl))) b))))))))
 
+(closed (re-void-loop whole sl)
+  (rec go (pos 0 last -1)
+    (if (> pos sl) last
+      (let (end (call whole pos))
+        (if (< end 0) last
+          (let (cs (re-cs 0))
+            (go (if (= end cs) (+ end 1) end) cs)))))))
+(closed (re-void-seek head s sl)
+  (rec go (pos 0 last -1)
+    (if (> pos sl) last
+      (let (end (re-seek head pos s sl))
+        (if (< end 0) last
+          (let (cs (re-cs 0))
+            (go (if (= end cs) (+ end 1) end) cs)))))))
 (apart (js-str-replace-void (f val) (self val) (pat-arg val) (repl val)) val
   (if (and (str? self) (str? repl) (re-fast? pat-arg) (not (wide? self)))
     (let (prog (loadv pat-arg (+ INSIDE 24)) head (+ (int prog) BYTES) fl (load4 head 8) glob (& fl RE-G))
@@ -1002,12 +1024,7 @@
         (let (sl (str-len self) s (+ (int self) BYTES) whole (load4 prog RE-CODE))
           (if (& fl RE-STICKY) (js-re-note pat-arg fl -1))
           (store8 RE-STATE RE-O-S s) (store8 RE-STATE RE-O-SL sl) (store8 RE-STATE RE-O-FLAGS fl)
-          (let (last (rec go (pos 0 last -1)
-                       (if (> pos sl) last
-                         (let (end (if whole (call whole pos) (re-seek head pos s sl)))
-                           (if (< end 0) last
-                             (let (cs (re-cs 0))
-                               (go (if (= end cs) (+ end 1) end) cs)))))))
+          (let (last (if whole (re-void-loop whole sl) (re-void-seek head s sl)))
             (if (>= last 0)
               (do (store8 ROOTS R-LAST-AT (int-word last))
                   (store8 ROOTS R-LAST-TEXT self)
