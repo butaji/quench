@@ -1,0 +1,24 @@
+5
+ReferenceError
+5
+ReferenceError
+7
+6 1 true
+TypeError
+true
+7
+n1 na
+1,2,, 10,20,30,40
+0,2,4,7,8
+6 2 rest
+function
+2
+3
+0,1,2
+false true
+function text(a){ return a; }
+function inner(b){ return b } true
+3
+{"a":"aa","b":2,"c":3}
+undefined up
+waited 5 1

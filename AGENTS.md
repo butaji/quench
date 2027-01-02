@@ -74,6 +74,7 @@ language does otherwise is data or one small function beside the shared one; `JS
 |---|---|
 | words, signs, letters, what the syntax is | [qc/js/grammar.qc](qc/js/grammar.qc), read by [qc/grammar](qc/grammar); Unicode as tables of ranges |
 | what the syntax means, in rows | [qc/js/syntax.qc](qc/js/syntax.qc), on the functions of [qc/lua/parse.qc](qc/lua/parse.qc): one pass, no tree |
+| when a function is read | [qc/js/unread.qc](qc/js/unread.qc): in a text over 16 KB at its first call, so a syntax error in its body is said then |
 | operations on values | [qc/lua/rules.qc](qc/lua/rules.qc), what only JS does in [qc/js/number.qc](qc/js/number.qc) |
 | objects, classes, arrays, Map and Set | tables and layouts of [qc/rt](qc/rt): a prototype is a metatable |
 | generators, async functions | coroutines, [qc/lua/threads.qc](qc/lua/threads.qc) |

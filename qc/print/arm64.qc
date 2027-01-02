@@ -438,6 +438,8 @@
       (reach from p)
       (if (< (publish p 16) 0) (wrong "cannot publish machine code")))))
 (def (laid-out f) f)
+(def (print-halves op d a b i) 0)
+(def (store-halves d a n i) 0)
 (def REST-BYTES 4)
 (def (rest-here) (arm 0xd503201f))
 (def (same-text l) (and (label-at l) (= (text-with (label-at l)) (load8 SIDE 0))))

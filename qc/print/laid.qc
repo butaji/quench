@@ -267,7 +267,7 @@
       (= j (- back 1)) (do (store8 (+ pool (* 8 (+ words c))) 0 (+ from c 1)) (row! to O-CONST (+ by c) 0 0) (store4 to 4 (+ words c)))
       c (operands to named-in-round (+ by c -1) 1))))
 (def (asks-here? i back) (or (= i (- back 3)) (= i (- back 2)) (= i (+ back 1)) (= i (+ back 2))))
-(def (laid-out f) (laid-again (strided f)))
+(def (laid-out f) (laid-again (strided (made-wide f))))
 (closed (laid-again f)
   (let (more (if (> LOOP-COPIES 1) (all-laid f) 0) n (fn-count f) rows (fn-rows f) registers (fn-registers f) params (fn-params f))
     (if (or (not more) (> (+ n registers more more) 60000)) f
