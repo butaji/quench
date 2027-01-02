@@ -57,6 +57,7 @@
   ;; Moving the start leaves the terminator and the environment in place.
   (let (sp (+ args (* 8 (- at 1))) exe (load8 args 8) argc (load8 args 0))
     (store8 sp 0 (- (+ argc 1) at)) (store8 sp 8 exe)
+    (open-all-rows)
     (rt-reserve 64000)
     (rt-start sp)
     (x-init)
