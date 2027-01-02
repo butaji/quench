@@ -66,28 +66,34 @@
           (s POS p))))))
 ;; The eighth bit of each byte that is 0. A borrow may mark bytes behind one: only the first counts.
 (def (zero-bytes x) (& (- x SWAR-ONES) (^ x -1)))
+;; A mark for each byte of W that is the one which D holds EIGHT-TIMES; only the eighth bit of a mark counts. A machine with packed operations compares
+;; them at once, and there D and the marks stay until MARKS asks for the word.
+(def (eight-times c) (if PACKS (num (* c SWAR-ONES)) (* c SWAR-ONES)))
+(def (bytes-like w d) (if PACKS (i8x16= w d) (zero-bytes (^ w d))))
+(def (either-marks a b) (if PACKS (i8x16-maxu a b) (| a b)))
+(def (marks z) (& (if PACKS (int z) z) SWAR-HIGH))
 (def (swar-hit4 p z0 z1 z2 z3)
-  (let (h0 (& z0 SWAR-HIGH))
+  (let (h0 (marks z0))
     (if h0 (+ p (>> (ctz h0) 3))
-      (let (h1 (& z1 SWAR-HIGH))
+      (let (h1 (marks z1))
         (if h1 (+ p 8 (>> (ctz h1) 3))
-          (let (h2 (& z2 SWAR-HIGH))
+          (let (h2 (marks z2))
             (if h2 (+ p 16 (>> (ctz h2) 3))
-              (+ p 24 (>> (ctz (& z3 SWAR-HIGH)) 3)))))))))
+              (+ p 24 (>> (ctz (marks z3)) 3)))))))))
 ;; With LINES the bytes below 14 are marked, and the seldom one that ends no line is passed by itself.
 (closed (scan-byte-long p end delim)
   (if SCAN-WIDE
     (rec go (p p) (if (< p end) (if (= (load1 p 0) delim) p (go (+ p 1))) p))
-    (let (d (* delim SWAR-ONES))
+    (let (d (eight-times delim))
       (rec go4 (p p)
         (if (<= (+ p 32) end)
-          (let (z0 (zero-bytes (^ (load8 p 0) d)) z1 (zero-bytes (^ (load8 p 8) d))
-                z2 (zero-bytes (^ (load8 p 16) d)) z3 (zero-bytes (^ (load8 p 24) d)))
-            (if (not (& (| (| z0 z1) (| z2 z3)) SWAR-HIGH)) (go4 (+ p 32))
+          (let (z0 (bytes-like (load8 p 0) d) z1 (bytes-like (load8 p 8) d)
+                z2 (bytes-like (load8 p 16) d) z3 (bytes-like (load8 p 24) d))
+            (if (not (marks (either-marks (either-marks z0 z1) (either-marks z2 z3)))) (go4 (+ p 32))
               (swar-hit4 p z0 z1 z2 z3)))
           (rec go1 (p p)
             (if (<= (+ p 8) end)
-              (let (hits (& (zero-bytes (^ (load8 p 0) d)) SWAR-HIGH))
+              (let (hits (marks (bytes-like (load8 p 0) d)))
                 (if (not hits) (go1 (+ p 8)) (+ p (>> (ctz hits) 3))))
               (= p end) end
               (= (load1 p 0) delim) p

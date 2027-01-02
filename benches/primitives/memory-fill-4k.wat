@@ -1,0 +1,1 @@
+(module (memory 2) (func (export "run") (param $n i32) (result i32) (local $i i32) (local $s i32) (local $v v128) (local $w v128) (loop $l (memory.fill (i32.const 32768) (local.get $i) (i32.const 4096)) (local.set $i (i32.add (local.get $i) (i32.const 1))) (br_if $l (i32.lt_u (local.get $i) (local.get $n)))) (i32.load (i32.const 40000))))

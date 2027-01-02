@@ -31,6 +31,7 @@ function Set.new () return setmetatable({items = Vector.new()}, {__index = Set})
 function Set:contains (obj) return self.items:has_some(function (it) return it == obj end) end
 function Set:add (obj) if not self:contains(obj) then self.items:append(obj) end end
 function Set:size () return self.items.last_idx - self.items.first_idx end
+-- AT RUN TIME
 local sets, n = {}, 0
 for r = 1, tonumber(arg[1]) do
   for i = 1, 100 do

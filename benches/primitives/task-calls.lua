@@ -6,12 +6,6 @@ local work = {
   function(packet, data) data.control = data.control * 5 % 64 if data.control % 2 == 0 then return nil end return packet end,
   function(packet, data) data.count = data.count - 1 return nil end,
 }
-local first
-for i = 1, 60 do
-  local packet = i % 3 ~= 0 and {link = nil, kind = i % 7} or nil
-  first = setmetatable({link = first, input = packet, fn = work[i % 4 + 1], handle = {count = i, control = i * 2 + 1, pending = nil},
-                        packet_pending = packet ~= nil, task_waiting = packet ~= nil, task_holding = false}, {__index = Task})
-end
 function Task:is_waiting_with_packet () return self.packet_pending and self.task_waiting and not self.task_holding end
 function Task:run ()
   local message
@@ -23,6 +17,13 @@ function Task:run ()
     message = nil
   end
   return self.fn(message, self.handle)
+end
+-- AT RUN TIME
+local first
+for i = 1, 60 do
+  local packet = i % 3 ~= 0 and {link = nil, kind = i % 7} or nil
+  first = setmetatable({link = first, input = packet, fn = work[i % 4 + 1], handle = {count = i, control = i * 2 + 1, pending = nil},
+                        packet_pending = packet ~= nil, task_waiting = packet ~= nil, task_holding = false}, {__index = Task})
 end
 local n = 0
 for r = 1, tonumber(arg[1]) do
@@ -37,4 +38,4 @@ for r = 1, tonumber(arg[1]) do
     task = task.link
   end
 end
-print(n, first.handle.count)
+print(n * 2 + first.handle.count)

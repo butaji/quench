@@ -59,9 +59,9 @@
 ;; `rooms` makes one for each language, and each is filled as that one means it (place 24: 0 one for all, 1 and SECOND the two).
 (def (room-for n) (if (closing) (int (roomed n)) (int (filled n (read-word) 0))))
 (rare (filled n w face)
-  (let (t (take (+ n 9)) l (own 32))
-    (store8 t 0 n)
-    (store8 l 0 (load8 BUILDERS 0)) (store8 l 8 w) (store8 l 16 (+ t 8)) (store8 l 24 face)
+  (let (cold (and (= face 0) (>= n 131072)) t (take (+ (if cold 8 n) 9)) l (own 40))
+    (store8 t 0 (if cold 8 n))
+    (store8 l 0 (load8 BUILDERS 0)) (store8 l 8 w) (store8 l 16 (+ t 8)) (store8 l 24 face) (store8 l 32 (if cold n 0))
     (store8 BUILDERS 0 l) (+ t 8)))
 
 (room AT 8)                                  ; where in the text we are
@@ -741,8 +741,17 @@
 ;; The library of each language begins with a page: a run reads that of its own only.
 (def (cut-here) (let (n (load8 CUTS 0) at (take 0)) (do (take (- (pages at) at)) (store8 CUTS 0 (+ n 1)) (store8 (nth CUTS (+ n 1)) 0 (take 0)))))
 (def (rooms-filled l)
-  (if l (do (rooms-filled (load8 l 0)) (if (= (load8 l 8) (word (+ "build-library" 8) 13)) (cut-here))
-            (apply-one (meaning (+ (load8 l 8) (& (load8 l 24) SECOND))) (load8 l 16)))))
+  (if l (do (rooms-filled (load8 l 0))
+            (if (= (load8 l 32) 0)
+              (do (if (= (load8 l 8) (word (+ "build-library" 8) 13)) (cut-here))
+                  (apply-one (meaning (+ (load8 l 8) (& (load8 l 24) SECOND))) (load8 l 16)))))))
+(def (cold-rooms-filled l)
+  (if l (do (cold-rooms-filled (load8 l 0))
+            (let (n (load8 l 32))
+              (if n (let (p (take (+ n 8)))
+                      (do (store8 (load8 l 16) 0 p)
+                          (apply-one (meaning (+ (load8 l 8) (& (load8 l 24) SECOND))) p))))))))
+(def (fill-cold-rooms) (cold-rooms-filled (load8 BUILDERS 0)))
 
 ;; Reads the program that starts in file NAME (a text) and everything it uses. Gives the number of its main.
 (closed (read name)

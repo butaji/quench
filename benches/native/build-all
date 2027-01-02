@@ -3,10 +3,11 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 out=$1; mkdir -p "$out"
-flags=(-O3 -march=x86-64-v3 -ffp-contract=off)
+arch=$([[ $(uname -m) == x86_64 ]] && echo -march=x86-64-v3 || echo -mcpu=native)
+flags=(-O3 "$arch" -ffp-contract=off)
 [[ ${STATIC:-0} == 1 ]] && flags+=(-static)
 python3 "$here/make-regexp.py" > "$out/regexp.c"
 for c in "$here"/{richards,crypto,earley-boyer}.c "$out/regexp.c"; do name=$(basename "$c" .c); clang -std=gnu11 "${flags[@]}" "$c" -o "$out/$name" -lm & done
 for c in "$here"/{raytrace,navier-stokes,splay}.cpp; do name=$(basename "$c" .cpp); clang++ -std=c++17 "${flags[@]}" "$c" -o "$out/$name" & done
-CXX=clang++ ARCH=-march=x86-64-v3 "$here/build-deltablue" "$out/deltablue" &
+CXX=clang++ ARCH="$arch" "$here/build-deltablue" "$out/deltablue" &
 failed=0; for job in $(jobs -p); do wait "$job" || failed=1; done; exit $failed

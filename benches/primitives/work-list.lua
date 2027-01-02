@@ -26,6 +26,7 @@ function Vector:remove_first ()
   return self.storage[self.first_idx - 1]
 end
 
+-- AT RUN TIME
 local nodes = {}
 for i = 1, 64 do nodes[i] = {number = i, next = nil, other = nil} end
 for i = 1, 31 do nodes[i].next = nodes[2 * i] nodes[i].other = nodes[2 * i + 1] end

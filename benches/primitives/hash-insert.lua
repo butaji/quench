@@ -29,6 +29,7 @@ function Map:at_put (key, value)
 end
 local Block = {}
 function Block:custom_hash () return self.name end
+-- AT RUN TIME
 local keys = {}
 for i = 1, 400 do keys[i] = setmetatable({name = i * 5}, {__index = Block}) end
 local sum = 0

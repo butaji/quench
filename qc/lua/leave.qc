@@ -128,14 +128,20 @@
 ;; The values at hand say that this operation goes its rarer way here each time: a name whose table has no layout that is known, a method of a text, an operator that a table defines.
 (def (kind-shown x) (let (k (& (being x) 255)) (if k k (known x) (if (and (object-word? (val (lo x))) (call (load8 EXAMPLES 0) (lo x))) (load1 (pointer (lo x)) 0) 0) (kind-at-hand x))))
 (def (layout-told? x) (let (l (recall (base-of x) (+ (added-of x) 8) 19)) (and l (known (- l 1)))))
-(def (shown-here? t g)
+;; A name that is asked at row R was never read there: its site has met nothing, so nobody has come this far.
+(def (never-met? f r)
+  (let (c (- r ROW))
+    (and (= (row-op r) lua-index) (= (row-op c) O-CONST) (= (row-d c) (row-b r))
+         (or (not (has-place? f c))
+             (let (k (row-at (fn-constants f) (pool-place c))) (and (str? (loadv k 0)) (= (load8 k 8) NOTHING-MET) (= (load8 k 24) NOTHING-MET) (not (load8 k 32)) (not (load1 k 20))))))))
+(def (shown-here? t g f r)
   (if JS 0
     (let (x (value-of t 0) y (value-of t 1))
-      (case g index-non-int (= (kind-shown y) K-STR) set-field (and (= (kind-shown y) K-STR) (not (layout-told? x))) index-other (= (kind-shown x) K-STR)
+      (case g index-non-int (and (= (kind-shown y) K-STR) (not (never-met? f r))) set-field (and (= (kind-shown y) K-STR) (not (layout-told? x))) index-other (= (kind-shown x) K-STR)
         (arith-meta meta-call-2) (or (= (kind-shown y) K-TABLE) (= (kind-shown (value-of t 2)) K-TABLE)) 0))))
 (closed (leave-way t g asked)
   (let (u (row-act t) ce (compiling-entry t) n (if ce (origin (number-of-fn ce)) 0))
-    (if (or (not (or (< g 0) (>= (leaves? g) (max asked 1)))) (and (or (= g arith) (= g less)) (mixed-here? t u g)) (and (= g js-add-str) (str-here? t)) (and (= g js-mod-plain) (or (fraction-now? (value-of t 0)) (fraction-now? (value-of t 1)))) (shown-here? t g) (not u) (not (leavable? u 0)) (and (!= g beyond-loop) (left-before? n (bound-to u) (pointer (lo (value-of u 0))) (max g 0) (value-of t 0)))) 0
+    (if (or (not (or (< g 0) (>= (leaves? g) (max asked 1)))) (and (or (= g arith) (= g less)) (mixed-here? t u g)) (and (= g js-add-str) (str-here? t)) (and (= g js-mod-plain) (or (fraction-now? (value-of t 0)) (fraction-now? (value-of t 1)))) (not u) (shown-here? t g (bound-to u) (pointer (lo (value-of u 0)))) (not (leavable? u 0)) (and (!= g beyond-loop) (left-before? n (bound-to u) (pointer (lo (value-of u 0))) (max g 0) (value-of t 0)))) 0
       (if asked 1 (let (work (load8 WORK 0) many (left-at u 0 g) d (fresh-register VAL 7) args (space 16))
         (store8 args 0 (written-as (int-const (- many 1)) INT)) (store8 args 8 (written-as (int-const (| (<< (left-for (bound-to u) (pointer (lo (value-of u 0))) g) 40) (if n (| n (<< (newest n) 16)) 0))) INT))
         (put 9 d leave-code 2) (put-args args 2)

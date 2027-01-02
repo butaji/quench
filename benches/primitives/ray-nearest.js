@@ -13,7 +13,8 @@ function intersect(kind, px, py, pz, radius, offset, ox, oy, oz, dx, dy, dz) {
   return disc > 0 ? -b-Math.sqrt(disc) : -1;
 }
 var normalLength = Math.sqrt(1.07);
-var rounds = +scriptArgs[1], total = 0;
+function run(rounds) {
+var total = 0;
 for (var k = 0; k < rounds; k++) {
   var dx = (k*37%101)/50.5-1, dy = (k*53%103)/51.5-1, dz = 5;
   var m = Math.sqrt(dx*dx + dy*dy + dz*dz);
@@ -30,4 +31,6 @@ for (var k = 0; k < rounds; k++) {
   }
   total += (best < 2000 ? best : 0) * 100 + hits + (bestIndex + 1) * 0.25;
 }
-console.log(Math.floor(total));
+return Math.floor(total);
+}
+console.log(run(+scriptArgs[1]));

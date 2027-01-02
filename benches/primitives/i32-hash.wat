@@ -1,0 +1,1 @@
+(module (func (export "run") (param $n i32) (result i32) (local $i i32) (local $s i32) (local $x i32) (local.set $s (i32.const 17)) (loop $l (local.set $s (i32.xor (i32.rotl (i32.mul (local.get $s) (i32.const 0x01000193)) (i32.const 13)) (local.get $i))) (local.set $i (i32.add (local.get $i) (i32.const 1))) (br_if $l (i32.lt_u (local.get $i) (local.get $n)))) (local.get $s)))

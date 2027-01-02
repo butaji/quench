@@ -264,7 +264,8 @@ class Code:
         # A capture that nobody made is -1. The slots behind them say where a round began.
         clear = f"  for (int i = 0; i < {slots}; i++) c[i] = -1;\n"
         comment = source.replace("*/", "* /").replace("/*", "/ *").replace("\\", "\\\\").replace("??", "? ?")
-        return (f"// {comment} .\nstatic int {name}(const unsigned char *s, int n, int at, int *c) {{\n  (void)s; (void)n;\n{head}{stack}  int p{low};\n{"next:" if "next" in again else ""}\n{seek}  p = at;\n{clear}"
+        next_label = "next:" if "next" in again else ""
+        return (f"// {comment} .\nstatic int {name}(const unsigned char *s, int n, int at, int *c) {{\n  (void)s; (void)n;\n{head}{stack}  int p{low};\n{next_label}\n{seek}  p = at;\n{clear}"
                 f"{body}\n  c[0] = at; c[1] = p;\n  return {size};\n{fail}{'  (void)low;' if low else ''}\n{again}\n}}\n")
 
     def new(self):

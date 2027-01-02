@@ -416,6 +416,10 @@
     (store4 b 16 place) (store1 b 21 type) (store2 b 46 empty)))
 (def (words-change a b at) (let (x (load8 a at)) (do (store8 a at (load8 b at)) (store8 b at x))))
 (def (nil-in-slot (t val) site) val (if (empty-behind? t site) (val 0) (nameless t site)))
+;; Where kinds take turns the object is asked, not the sites: its name says in which slot it usually stands, and each class has a cell for it. 0: neither says it.
+(closed (from-any (o val) (k val)) val
+  (let (p (if (str? k) (home-place o k) 0) v (if p (loadv (slot-at o p) 0) (val 0)))
+    (if (!= v 0) v (let (cell (cell-known o k)) (if cell (loadv cell 0) (val 0))))))
 ;; Seldom the first of them knows it, as that was asked before. One look at each: the layout's word says all that is needed.
 (rare (index-learnt (t val) site) val
   (if (meets-text? t site) (loadv (load8 site 32) 0)
@@ -428,8 +432,8 @@
             (if (and (load8 s 32) (= (load8 s 24) met)) (loadv (load8 s 32) 0)
               (or (= n 1) (and (= (load8 s 8) NOTHING-MET) (= (load8 s 24) NOTHING-MET))) (index-looked-up t s)
               (go (next-site s) (- n 1)))))
-        (let (w (| (layout-word o) (met-as t o)))
-          (rec go (s site n KINDS)
+        (let (w (| (layout-word o) (met-as t o)) any (if (site-turns site) (from-any o (loadv site 0)) (val 0)))
+          (if (!= any 0) any (rec go (s site n KINDS)
             (let (v (if (= (load8 s 8) (as-met w)) (loadv (site-slot (site-base o w) s) 0) (val 0)))
               (if (!= v 0) (do (if (!= s site) (to-front site s)) v)
                 (and (= (load8 s 8) (as-met w)) (= o t)) (do (if (!= s site) (to-front site s)) (nil-in-slot t s))
@@ -440,7 +444,7 @@
                         v (if p (loadv (slot-at o p) 0) (val 0)))
                     (if (!= v 0) v (index-learnt-here t s)))
                 (and (= (load8 s 8) NOTHING-MET) (= (load8 s 24) NOTHING-MET)) (index-learnt-here t s)
-                (index-learnt-here t (next-site s))))))))))
+                (index-learnt-here t (next-site s)))))))))))
 (def (note-site-fn site (v val)) val
   (do (if (function-object? v)
         (let (old (load2 site 22) fn-id (number-of v))
