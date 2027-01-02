@@ -426,11 +426,12 @@
   (let (list (list-of t))
     (if (not (beyond? list)) (if (and JS (typed? list)) (typed-get list i) (val 0))
       (let (v (if (u< i (room-in-list list)) (at list (+ i 1)) (val 0)))
-        (if v v
+        (if (or v (and (not JS) (u< i (room-in-list list)))) v
           (let (l (layout-of t))
             (if (not (own? l)) v
               (let (k (int-word (+ i LIST-BASE)) p (place-for l k (scrambled (int k)) 0)) (if (< p 0) (val 0) (nth-slot t p))))))))))
 (rare (beside (t val) i) val (if (walked-afar? t) (beside-afar t i) (beside-own t i)))
+;; Lua has no such tables: there it is no call.
 (def (with-list (t val)) val (if JS (with-list-afar t) t))
 (def (for-list (t val)) val (if JS (for-list-afar t) t))
 (rare (with-list-afar (t val)) val (if (walked-afar? t) (afar-of t) t))
@@ -473,14 +474,26 @@
         (if JS (let (known (facts-say F-PLACE (js-length) t) p (if (> known 0) known (home-place t (js-length))) n (if (as-number? known) (number-at t known) p (loadv (slot-at t p) 0) (val 0))) (if (and (small? n) (u< i (int48 n))) 0 (js-longer t i))) 0))))
 (def (at-end (t val) (list val) n (v val)) (do (proto-grows list) (if (roomy? list (+ n 1)) (list-end-in list n v) (list-push t v))))
 (def (list-end-in (list val) n (v val)) (do (at-set list (+ n 1) v) (store4 list 8 (+ n 1)) 0))
+;; In Lua no whole number that the list has room for stands outside it, so nobody has to look there for one. A list that got more room than FROM takes those
+;; that it has room for now.
+(rare (list-fetches (t val) from)
+  (let (list (list-of t) room (room-in-list list) l (layout-of t))
+    (if (or (not (own? l)) (>= from room)) 0
+      (let (keys (keys-of l) end (keys-count l) slots (slots-place t))
+        (rec go (i 0)
+          (if (< i end)
+            (let (k (list-index (at keys i)) at-slot (nth slots (+ i 1)))
+              (do (if (and (u< k room) (load8 at-slot 0)) (do (at-set list (+ k 1) (loadv at-slot 0)) (store8 at-slot 0 0)))
+                  (go (+ i 1))))
+            0))))))
 ;; A list that others read too is copied first, as it may need more room than it has.
 (rare (list-beyond (t val) i (k val) (v val))
   (let (t (for-list t) list (let (l (list-of t)) (if (and JS (shared? l)) (unshare-list t l) l)) n (load4 list 8) room (room-in-list list))
     (if (and JS (typed? list)) (typed-set list i v)
       (and (= i n) (!= v 0) (not (list-says? t WATCHED)))
         (list-push t v)
-      (and (or (u< i room) (and (!= v 0) (if (beyond? list) (and (u< i (+ room MOST-GAP)) (near-others? list i (- room 1))) (u< i (+ n MOST-GAP))))) (not (and (own? (layout-of t)) (>= (number-among (layout-of t) (list-key i)) 0))))
-        (let (list (if (>= i room) (let (l (block-grown K-ARRAY t list (+ 1 (capacity (+ i 1) FIRST-ROOM)))) (list-set t l) l) list))
+      (and (or (u< i room) (and (!= v 0) (if (beyond? list) (and (u< i (+ room MOST-GAP)) (near-others? list i (- room 1))) (u< i (+ n MOST-GAP))))) (or (and (not JS) (u< i room)) (not (and (own? (layout-of t)) (>= (number-among (layout-of t) (list-key i)) 0)))))
+        (let (list (if (>= i room) (let (l (block-grown K-ARRAY t list (+ 1 (capacity (+ i 1) FIRST-ROOM)))) (list-set t l) (if (and (not JS) (keys-ahead? l)) (list-fetches t room) 0) l) list))
           (proto-grows list)
           (if (and (not JS) (!= v 0) (not (keys-ahead? list)) (not (list-says? t WATCHED)) (= i (+ n 1)))
             (store4 list 8 (+ i 1))
@@ -516,7 +529,7 @@
                         l (if (and (> extra (/ PAGE 8)) (not (lies-in-table? (load8 list 0)))
                                    (grow-object list (size-of list) PAGE)) list
                             (block-grown K-ARRAY t list (+ 1 n extra))))
-                    (list-set t l) l)))
+                    (list-set t l) (if (and (not JS) (keys-ahead? l)) (list-fetches t (+ n 1)) 0) l)))
       (list-end-in list n v)
       ;; the key may have stood among the fields, and the ones behind it still do
       (if (keys-ahead? list) (list-takes t (+ n 1)) 0))))
@@ -525,7 +538,7 @@
         n (rec go (n n) (if (and (< n room) (at list (+ n 1))) (go (+ n 1)) n)))
     (do
       (store4 list 8 n)
-      (if (own? (layout-of t))
+      (if (and (own? (layout-of t)) (or JS (>= n room)))
         (let (l (layout-of t) old (place-of l (list-key (- n 1))) p (place-of l (list-key n)))
           (do
             (if (>= old 0) (do (nth-slot-set t old (val 0)) 0) 0)
@@ -631,7 +644,7 @@
                 (rec go (i 0)
                   (if (< i end)
                     (let (k (list-index (at keys i)) from (nth slots (+ i 1)) v (loadv from 0))
-                      (do (if (and (u< k room) v) (do (at-set list (+ k 1) v) (store8 from 0 0)))
+                      (do (if (and (u< k (if JS room (room-in-list list))) v) (do (at-set list (+ k 1) v) (store8 from 0 0)))
                           (go (+ i 1))))))
                 (if (and (< (count-of t) (room-in-list list)) (at list (+ (count-of t) 1)) (not (list-says? t WATCHED))) (list-takes t (count-of t))))) 0)))))
 ;; A field of an object in JavaScript may hold nothing and still be there: whoever takes one away takes its key out as well, and only then is it gone.
@@ -680,7 +693,7 @@
 (closed (place-after (t val) (k val))
   (if (= k 0) 0
     (let (i (list-index k) list (list-for t) n (list-places list))
-      (if (and (u< i n) (or (typed? list) (at list (+ i 1)) (u< i (load4 list 8)))) (+ i 1)
+      (if (and (u< i n) (or (not JS) (typed? list) (at list (+ i 1)) (u< i (load4 list 8)))) (+ i 1)
         (let (p (place-of (layout-of t) k)) (if (>= p 0) (+ n p 1)
             (walked-afar? t) (let (p (after-afar t k)) (if (> p n) (+ p (keys-count (layout-of t))) p))
             (u< i (room-in-list list)) (min (+ i 1) n) -1))))))   ; it was the last and is gone
