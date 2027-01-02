@@ -266,16 +266,16 @@
 (def ALIKE 7)
 (rare (alike-so-far? site (t val) p)
   (let (l (layout-of t) w (load8 site 32))
-    (if (or (not (block-on B-CLASSES)) (!= (inside t) INSIDE) (> p 63) (fixed? l p)) 0
-      (load8 l 80) (do (store8 l 88 (| (load8 l 88) (<< 1 p))) 0)
+    (if (or (not (block-on B-CLASSES)) (!= (inside t) INSIDE) (>= p MOST-FIXED) (fixed? l p)) 0
+      (load8 l 80) (do (fixed! l p) 0)
       (or (met-there site 8) (met-there site 24) (= w 1)) 0
       (and w (!= (& w -8) (int t))) (do (store8 site 32 1) 0)
       (and (< (& w 7) ALIKE) (or (load8 l 88) (!= t (loadv ROOTS R-GLOBALS)))) (do (store8 site 32 (+ (| w (int t)) 1)) 1)
       (let (n (keys-count l) r (layout-copy l n (max n 4) 0)) (do (store8 site 32 0) (store8 r 8 (load8 l 8)) (layout-set t r) (fixes t r) 0)))))
 (closed (fixes (t val) (l val))
-  (rec go (p (min (keys-count l) 63))
+  (rec go (p (min (keys-count l) (- MOST-FIXED 1)))
     (if p (do (if (function-object? (loadv (slot-at t p) 0))
-                (do (store8 l 88 (| (load8 l 88) (<< 1 p)))
+                (do (fixed! l p)
                     (if (and (<= p SHAPED) (!= (load8 l 72) -1)) (store8 l 72 (& (load8 l 72) (^ (<< ANY-SHAPE (shape-at p)) -1))))))
               (go (- p 1))))))
 ;; In a class nothing fits, nor as an __index: a write there may end what others count on.
