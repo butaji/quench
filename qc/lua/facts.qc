@@ -1541,7 +1541,9 @@
 ;; LOOKS, or the sum of: 1 it keeps them, 2 also what is in them, 4 it writes elements, 8 it gives tables that the program hasn't made, 16 files,
 ;; 32 it calls a function that isn't known or writes into what was there before, 64 it looks at all that is in them too.
 (def LOOKS 0) (def KEEPS 1) (def HANDS 2) (def ACTS 32) (def SHOWS 64) (def GIVES-TEXT 128) (def ASKS-PLAIN 256)
-(def (js-type-error? f) (case f (js-class-entered js-const-error js-length-write js-includes js-starts-with js-ends-with) 1 0))
+;; Converting the receiver or needle to text may call back into the program.
+(def (js-text-search? f) (case f (js-search-this js-search-needle js-search-text js-includes js-starts-with js-ends-with) 1 0))
+(def (js-type-error? f) (or (js-text-search? f) (case f (js-class-entered js-const-error js-length-write) 1 0)))
 (closed (what-done f)
   (case f
     (lib-next lib-pairs lib-ipairs lib-next-element lib-rawget lib-unpack lib-getmetatable lib-own-metatable) HANDS
@@ -1551,7 +1553,7 @@
     (lib-pack lib-date) (+ KEEPS 8)
     (lib-open lib-tmpfile lib-popen lib-io-input lib-io-output lib-io-read lib-io-write lib-io-lines lib-next-line lib-file-read lib-file-write lib-file-lines lib-file-close lib-file-shut lib-file-flush lib-setvbuf lib-file-seek) (+ KEEPS 16 ACTS)
     (if (or (loader-or-searcher? f) (case f (0 lib-rawset lib-time lib-set-any-metatable) 1 0)) (+ HANDS 8 ACTS)
-        (and JS (js-type-error? f)) ACTS
+        (and JS (js-type-error? f)) (if (js-text-search? f) (+ HANDS ACTS) ACTS)
         JS (case f js-protect (+ KEEPS ACTS) (js-call js-apply) (+ HANDS 8 ACTS) js-object (+ HANDS 8) (js-new-regexp js-pattern js-re-exec js-re-test js-str-match js-str-replace js-str-replace-void js-str-search) (+ KEEPS HANDS 8 ACTS) (js-new-array js-push js-pop js-shift js-sort) (+ HANDS 4 ACTS)
              ;; What these get is read from lists that the run follows, and so is what was in them.
              (js-split js-slice js-concat js-splice js-unshift js-reverse) (+ KEEPS 4 ACTS) (js-delete js-items-of js-next-item js-nth-item js-rest-items js-items-shut js-join-items js-add-item js-array-of js-list-of js-pieces-over js-copy-fields js-fields-of js-drop-field
