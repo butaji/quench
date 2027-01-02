@@ -1,8 +1,13 @@
 ;; LETTERS ABOVE 127: their other case, and the kinds that a pattern tells apart.
-(use "js/cases.qc")
-(room JS-UPPER-RUNS (* 8 JS-UPPER-COUNT) js-upper-fill) (def (js-upper-fill to) (term-words to (JS-UPPER-TERMS)))
-(room JS-LOWER-RUNS (* 8 JS-LOWER-COUNT) js-lower-fill) (def (js-lower-fill to) (term-words to (JS-LOWER-TERMS)))
-(room JS-SEVERAL (* 8 JS-SEVERAL-COUNT) js-several-fill) (def (js-several-fill to) (term-words to (JS-SEVERAL-TERMS)))
+(use "js/unicode.qc")
+;; What Unicode says of a letter: its category, from 0 on in the order of CATEGORIES, and a bit for each of some properties.
+(room LETTER-RUNS (* 4 JS-LETTER-COUNT) js-letters-fill) (def (js-letters-fill to) (term-words to (JS-LETTER-TERMS) (* 2 JS-LETTER-COUNT)))
+(def SAYS 11) (def SAYS-ID-START 5) (def SAYS-ID-ON 6)
+(def (letters-row i) (load4 (+ LETTER-RUNS (<< i 2)) 0))
+(rare (letter-says c) (rec go (lo 0 hi JS-LETTER-COUNT) (if (<= (- hi lo) 1) (& (letters-row lo) 2047) (let (m (>> (+ lo hi) 1)) (if (< c (>> (letters-row m) SAYS)) (go lo m) (go m hi))))))
+(room JS-UPPER-RUNS (* 8 JS-UPPER-COUNT) js-upper-fill) (def (js-upper-fill to) (term-words to (JS-UPPER-TERMS) (* 4 JS-UPPER-COUNT)))
+(room JS-LOWER-RUNS (* 8 JS-LOWER-COUNT) js-lower-fill) (def (js-lower-fill to) (term-words to (JS-LOWER-TERMS) (* 4 JS-LOWER-COUNT)))
+(room JS-SEVERAL (* 8 JS-SEVERAL-COUNT) js-several-fill) (def (js-several-fill to) (term-words to (JS-SEVERAL-TERMS) (* 4 JS-SEVERAL-COUNT)))
 ;; The last of MANY rows of 8 bytes, each with its letter in the low bits of MASK, that doesn't come after letter C.
 (def (letter-row rows many mask c)
   (rec go (lo 0 hi many) (if (<= (- hi lo) 1) (+ rows (<< lo 3)) (let (m (>> (+ lo hi) 1)) (if (< c (& (load4 rows (<< m 3)) mask)) (go lo m) (go m hi))))))
@@ -34,7 +39,7 @@
 (room CUT-COUNT 8) (room CUT-KINDS 8) (room CUTS-NEW 8) (room CUTS-NAMED 8)   ; CUTS-NEW: the kinds have changed since the reading began. CUTS-NAMED: some are marked in CUTS-IN
 (def USUAL-CUTS 18)
 (data (USUAL-TERMS) 32896 0 41089 0 41344 0 32897 22 33152 22 129 32 2944 32 10370 32 10627 32 10880 32 12161 32 12416 32 24449 32 24704 32 129 48 384 48 65409 254 128 255)
-(room USUAL-LETTERS (* 4 USUAL-CUTS) usual-fill) (def (usual-fill to) (term-words to (USUAL-TERMS)))
+(room USUAL-LETTERS (* 4 USUAL-CUTS) usual-fill) (def (usual-fill to) (term-words to (USUAL-TERMS) (* 2 USUAL-CUTS)))
 (def (cut-word cuts i) (load4 (+ cuts (<< i 2)) 0))
 ;; The last cut that isn't behind letter C.
 (def (cut-of cuts many c) (rec go (lo 0 hi many) (if (<= (- hi lo) 1) lo (let (m (>> (+ lo hi) 1)) (if (< c (>> (cut-word cuts m) 8)) (go lo m) (go m hi))))))
@@ -99,3 +104,21 @@
     (rec go (i 0)
       (if (>= i many) (let (seen (as-kinds s prog whole)) (do (js-push-any all who) (js-push-any all seen) seen))
         (= (js-at all i) who) (js-at all (+ i 1)) (go (+ i 2))))))
+;; \p{NAME}: each name with the categories it stands for, or, above them, the bit that says it. Any and ASCII are told by their numbers.
+(def (property-names) "Lu:1 Uppercase_Letter:1 Ll:2 Lowercase_Letter:2 Lt:4 Titlecase_Letter:4 LC:7 Cased_Letter:7 Lm:8 Modifier_Letter:8 Lo:16 Other_Letter:16 L:31 Letter:31 Mn:32 Nonspacing_Mark:32 Mc:64 Spacing_Mark:64 Me:128 Enclosing_Mark:128 M:224 Mark:224 Combining_Mark:224 Nd:256 Decimal_Number:256 digit:256 Nl:512 Letter_Number:512 No:1024 Other_Number:1024 N:1792 Number:1792 Pc:2048 Connector_Punctuation:2048 Pd:4096 Dash_Punctuation:4096 Ps:8192 Open_Punctuation:8192 Pe:16384 Close_Punctuation:16384 Pi:32768 Initial_Punctuation:32768 Pf:65536 Final_Punctuation:65536 Po:131072 Other_Punctuation:131072 P:260096 Punctuation:260096 punct:260096 Sm:262144 Math_Symbol:262144 Sc:524288 Currency_Symbol:524288 Sk:1048576 Modifier_Symbol:1048576 So:2097152 Other_Symbol:2097152 S:3932160 Symbol:3932160 Zs:4194304 Space_Separator:4194304 Zl:8388608 Line_Separator:8388608 Zp:16777216 Paragraph_Separator:16777216 Z:29360128 Separator:29360128 Cc:33554432 Control:33554432 cntrl:33554432 Cf:67108864 Format:67108864 Cs:134217728 Surrogate:134217728 Co:268435456 Private_Use:268435456 Cn:536870912 Unassigned:536870912 C:1040187392 Other:1040187392 =Assigned:536870911 =Any:1073741823 =ID_Start:1099511627776 =IDS:1099511627776 =ID_Continue:2199023255552 =IDC:2199023255552 =Alphabetic:4398046511104 =Alpha:4398046511104 =Uppercase:8796093022208 =Upper:8796093022208 =Lowercase:17592186044416 =Lower:17592186044416 =Case_Ignorable:35184372088832 =CI:35184372088832 ")
+;; What the N letters at P stand for, or 0. ALONE: no category was asked for in front of it.
+(rare (property-of p n alone)
+  (let (all (property-names) end (+ all 8 (load8 all 0)))
+    (rec go (q (+ all 8))
+      (if (>= q end) 0
+        (let (own (= (load1 q 0) '=') at (+ q own) to (byte-behind at ':') next (+ 1 (byte-behind to ' ')))
+          (if (and (= (- to at) n) (or alone (not own)) (bytes-alike? p at n)) (rec number (i (+ to 1) v 0) (if (= (load1 i 0) ' ') v (number (+ i 1) (+ (* v 10) (- (load1 i 0) '0')))))
+            (go next)))))))
+(def (byte-behind p c) (rec go (p p) (if (= (load1 p 0) c) p (go (+ p 1)))))
+(def (has-property? w what) (if (>> what 40) (!= (& (& w 2016) (<< (>> what 40) 5)) 0) (& (>> what (& w 31)) 1)))
+;; The set at N gets the letters of that property, or all others.
+(closed (property-in n what not)
+  (rec go (i 0 from -1)
+    (let (w (if (< i JS-LETTER-COUNT) (letters-row i) 0) in (and (< i JS-LETTER-COUNT) (!= (has-property? w what) not)))
+      (if (and (>= from 0) (not in)) (re-between n from (- (if (< i JS-LETTER-COUNT) (>> w SAYS) 0x110000) 1)))
+      (if (< i JS-LETTER-COUNT) (go (+ i 1) (if (not in) -1 (>= from 0) from (>> w SAYS)))))))
