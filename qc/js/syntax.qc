@@ -492,15 +492,15 @@
     (and (fraction? v v) (float? v) (f< (magnitude (num-of v)) 4294967296.0)) (trunc (num-of v))
     (js-no-objects? v v) (js-bits-plain v)
     (and (float? v) (f< (magnitude (num-of v)) 4294967296.0)) (trunc (num-of v)) (js-bits-asked v)))
-(def (js-bits k (a val) (b val)) val (if (ints? a b) (js-bits-of k (int-of a) (int-of b)) (big-among? a b) (js-big-mixed k a b) (let (x (js-bits-in a)) (js-bits-of k x (js-bits-in b)))))
+(def (js-bits k (a val) (b val)) val (if (ints? a b) (js-bits-of k (int-of a) (int-of b)) (let (x (js-bits-in a)) (js-bits-of k x (js-bits-in b)))))
 (def (js-ushr-of x y) val (int-word (>> (& x 0xffffffff) (& y 31))))
-(def (js-ushr (a val) (b val)) val (if (ints? a b) (js-ushr-of (int-of a) (int-of b)) (big-among? a b) (js-big-mixed A-USHR a b) (let (x (js-bits-in a)) (js-ushr-of x (js-bits-in b)))))
+(def (js-ushr (a val) (b val)) val (if (ints? a b) (js-ushr-of (int-of a) (int-of b)) (let (x (js-bits-in a)) (js-ushr-of x (js-bits-in b)))))
 ;; `x++` of a big number: what it takes is no number but for that, so these stand where a program has them.
 (def (js-numeric (f val) (x val)) val (let (x (js-plain x)) (if (big? x) x (js-number-plain x))))
 (def (js-next (f val) (x val) (by val)) val (if (ints? x by) (lua-sub x by) (let (x (js-plain x)) (if (big? x) (big-added x (big-of (int-of by)) 1) (lua-sub x by)))))
 ;; What was read before the program named one is read again.
 (def (bigs-learnt?)
-  (and (not (load8 BIGS 0)) (or (name-said-by? "BigInt") (name-said-by? "BigInt64Array") (name-said-by? "BigUint64Array") (name-said-by? "getBigInt64") (name-said-by? "getBigUint64"))
+  (and (not (load8 BIGS 0)) (or (program-says? "BigInt") (program-says? "BigInt64Array") (program-says? "BigUint64Array") (program-says? "getBigInt64") (program-says? "getBigUint64"))
        (do (store8 BIGS 0 1) 1)))
 (def (js-prototype) val (loadv ROOTS R-EQ))
 ;; A function's first cell holds its properties, created only on first use.

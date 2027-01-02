@@ -1636,7 +1636,7 @@
 (rare (methods-known?) (or JS (not (some? (fact-of-both OPEN METHODS)))))
 ;; No table has a method for what this row does: then it gives what the operation itself gives. Where there are big numbers, that may be one of them.
 (rare (no-method-for? op)
-  (if (and JS (!= op lua-concat)) (not (load8 BIGS 0)) (or (methods-known?)
+  (if (and JS (load8 BIGS 0) (!= op lua-concat)) 0 (or (methods-known?)
     (let (t (method-for op))
       (and t (not (some? (fact-of-both OPEN ANY-KEY))) (let (k (name-with t)) (not (and k (some? (fact-of-both OPEN k))))))))))
 ;; WHAT A LIBRARY FUNCTION DOES with the objects it gets. It only looks at them, as long as no table has a method that it may call, but for these, and any
