@@ -208,7 +208,7 @@
 (born (allocate kind first bytes prefix) val (allocate-as kind (header kind first bytes) bytes prefix))
 (born (allocate-wide kind at first bytes prefix) val
   (let (o (val (reserve-in at bytes)))
-    (store8 o 0 (header kind first bytes))
+    (store8 o 0 (val (header kind first bytes)))   ; as a value: no word that says what slots are
     (if (> bytes prefix) (clear-wide (+ (int o) prefix) (- bytes prefix))) o))
 (born (object kind first bytes) val (allocate kind first bytes 8))
 (born (object-in kind at first bytes) val (allocate-in kind at (header kind first bytes) bytes 8 bytes))

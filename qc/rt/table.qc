@@ -25,9 +25,11 @@
 (def INSIDE 24)            ; a slot counts from 1, so the first is at INSIDE + 8
 (def FIRST-SLOT (+ INSIDE 8))
 ;; A finished program that knows a table's metatable and all of its names makes it without a word for the metatable: the layout holds it (word 80). Such a
-;; table can still acquire sparse integer keys. A private map then replaces its one slot with a pointer to the slots.
+;; table can still acquire sparse integer keys.
 ;; COMPACT: if nobody asks for its elements or who it is, then it has one word in front of its slots, a header
 ;; that holds the number of the layout (word 104). LISTED-TOO: else layout and list stand where every table has them, and the layout is tagged.
+;; Its names stay in the slots that it was made with: what a map of its own has beyond those (word 12 says how many) stands in a block that its layout holds (FAR-SLOTS).
+(def FAR-SLOTS 96)
 (def SLIM (<< 1 30))
 (def LISTED-TOO (<< 1 29))
 (def MOST-COMPACT 4096)
@@ -50,7 +52,12 @@
     (int (known-as K-SLOTS (loadv t (+ INSIDE 8))))))
 (def (slots-place (t val))
   (let (at (inside t) slots (+ (int t) at))
-    (if (or (= at 0) (>= (load8 t 8) 0) (and (!= at INSIDE) (not (own? (layout-of t))))) slots (int (known-as K-SLOTS (loadv slots 8))))))
+    (if (or (!= at INSIDE) (>= (load8 t 8) 0)) slots (int (known-as K-SLOTS (loadv slots 8))))))
+;; Does slot P of T stand in the block that its layout holds? Only a few words tell which table can have one.
+(def (far-slot? (t val) p)
+  (and (block-on B-FAR) (let (at (facts-say F-INSIDE (val 0) t)) (or (< at 0) (= at LISTED-INSIDE))) (< (load8 t 8) 0) (far-met? t p)))
+(rare (far-met? (t val) p) (and (= (inside t) LISTED-INSIDE) (let (l (layout-of t)) (and (own? l) (> p (added-at l))))))
+(def (far-slots (t val)) (int (known-as K-SLOTS (loadv (layout-of t) FAR-SLOTS))))
 (def (list-of (t val)) val
   (known-as K-ARRAY (let (at (facts-say F-LIST-AT (val 0) t)) (if (> at 0) (val (+ (int t) at)) (loadv t 16)))))
 ;; AFAR. A compact table has no list, and its layout never changes. In a program where a number may come to one as a key all the same (lua/facts.qc, FOREIGN),
@@ -420,8 +427,8 @@
 (def (home-place (t val) (k val))
   (if (or (number-or-plain? k) (not (object-word? k))) 0 (compact? t) (home-in-compact t k) (checked-place (layout-of t) k)))
 (rare (home-in-compact (t val) (k val)) (checked-place (known-as K-LAYOUT (of-number t 0)) k))
-(def (slot-here (t val) p) (let (fixed (facts-say F-SLOTS-AT (val 0) t)) (+ (if (> fixed INSIDE) fixed (>= fixed 0) (+ (int t) fixed) (= fixed -2) (int (known-as K-SLOTS (loadv t FIRST-SLOT))) (slots-here t)) (<< p 3))))
-(def (slot-at (t val) p) (let (fixed (facts-say F-SLOTS-AT (val 0) t)) (+ (if (> fixed INSIDE) fixed (>= fixed 0) (+ (int t) fixed) (= fixed -2) (int (known-as K-SLOTS (loadv t FIRST-SLOT))) (slots-place t)) (<< p 3))))
+(def (slot-here (t val) p) (let (fixed (facts-say F-SLOTS-AT (val 0) t)) (+ (if (> fixed INSIDE) fixed (>= fixed 0) (+ (int t) fixed) (= fixed -2) (int (known-as K-SLOTS (loadv t FIRST-SLOT))) (far-slot? t p) (far-slots t) (slots-here t)) (<< p 3))))
+(def (slot-at (t val) p) (let (fixed (facts-say F-SLOTS-AT (val 0) t)) (+ (if (> fixed INSIDE) fixed (>= fixed 0) (+ (int t) fixed) (= fixed -2) (int (known-as K-SLOTS (loadv t FIRST-SLOT))) (far-slot? t p) (far-slots t) (slots-place t)) (<< p 3))))
 (def (nth-slot (t val) i) val (loadv (slot-at t (+ i 1)) 0))
 (def (nth-slot-set (t val) i (v val)) (store8 (slot-at t (+ i 1)) 0 v))
 (def (slot-place (t val) at) (>> (- at (slots-place t)) 3))
@@ -492,7 +499,7 @@
         (rec go (i 0)
           (if (< i end)
             (let (k (list-index (at keys i)) at-slot (nth slots (+ i 1)))
-              (do (if (and (u< k room) (load8 at-slot 0)) (do (at-set list (+ k 1) (loadv at-slot 0)) (store8 at-slot 0 0)))
+              (do (if (and (u< k room) (load8 at-slot 0)) (do (at-set list (+ k 1) (loadv at-slot 0)) (store8 at-slot 0 (val 0))))
                   (go (+ i 1))))
             0))))))
 ;; A list that others read too is copied first, as it may need more room than it has.
@@ -639,20 +646,20 @@
     (rec go (i n have n) (if (< i stop) (go (+ i 1) (+ have (!= (at list (+ i 1)) 0))) have))))
 ;; Whole numbers that stand close enough move into the list first.
 (closed (numbers-move (t val))
-  (let (l (layout-of t) keys (keys-of l) many (fresh 1024) end (keys-count l) slots (slots-place t))
+  (let (l (layout-of t) keys (keys-of l) many (fresh 1024) end (keys-count l))
     (do
       (clear-wide many 1024)
-      (rec go (i 0) (if (< i end) (let (k (list-index (at keys i))) (do (if (and (>= k 0) (load8 (nth slots (+ i 1)) 0)) (let (b (+ many (<< (bits-of k) 4))) (store8 b 0 (+ (load8 b 0) 1)) (store8 b 8 (max (load8 b 8) (+ k 1))))) (go (+ i 1))))))
+      (rec go (i 0) (if (< i end) (let (k (list-index (at keys i))) (do (if (and (>= k 0) (!= (nth-slot t i) 0)) (let (b (+ many (<< (bits-of k) 4))) (store8 b 0 (+ (load8 b 0) 1)) (store8 b 8 (max (load8 b 8) (+ k 1))))) (go (+ i 1))))))
       (let (room (rec go (b 0 have (list-occupancy t end) best 0)
                    (if (> b 40) best
                      (let (n (load8 (+ many (<< b 4)) 0) far (load8 (+ many (<< b 4)) 8) have (+ have n)) (go (+ b 1) have (if (and n (>= (* PLACES-PER-KEY have) far)) far best))))))
         (if room
           (do (if (> room (room-in-list (list-of t))) (list-set t (block-grown K-ARRAY t (list-of t) (+ 1 (max room (<< (room-in-list (list-of t)) 1))))))
               (goes-beyond t 1)
-              (let (list (list-of t) slots (slots-place t))
+              (let (list (list-of t))
                 (rec go (i 0)
                   (if (< i end)
-                    (let (k (list-index (at keys i)) from (nth slots (+ i 1)) v (loadv from 0))
+                    (let (k (list-index (at keys i)) from (slot-at t (+ i 1)) v (loadv from 0))
                       (do (if (and (u< k (if JS room (room-in-list list))) v) (do (at-set list (+ k 1) v) (store8 from 0 0)))
                           (go (+ i 1))))))
                 (if (and (< (count-of t) (room-in-list list)) (at list (+ (count-of t) 1)) (not (list-says? t WATCHED))) (list-takes t (count-of t))))) 0)))))
@@ -669,16 +676,16 @@
   (let (l (layout-of t) n (keys-count l) keys (keys-of l)
         shared (if (own? l) (added-at l) n)
         kept (rec go (i n) (if (and (> i shared) (not (key-home? (at keys (- i 1)) i))) (go (- i 1)) i))
-        had (slots-place t) live (rec go (i 0 c 0) (if (< i n) (go (+ i 1) (+ c (or (< i kept) (key-stays? keys i (load8 (nth had (+ i 1)) 0))))) c))
+        stay (if (listed-too? l) shared 0) live (rec go (i 0 c 0) (if (< i n) (go (+ i 1) (+ c (or (< i kept) (key-stays? keys i (int (nth-slot t i)))))) c))
         room (+ 4 (* 2 live)) r (new-layout 0 room 1) to (allocate-wide K-SLOTS (grows-in t) 1 (+ 8 (* 8 room)) (+ 8 (* 8 live))))
     (do
-      (rec go (i 0 c 0 slots (slots-place t))
+      (rec go (i 0 c 0)
         (if (= i n) (do (store4 r 8 c) (store4 r 12 shared) 0)
-          (let (v (loadv (nth slots (+ i 1)) 0))
-            (if (not (or (< i kept) (key-stays? keys i (int v)))) (go (+ i 1) c slots)
-              (do (if (at keys i) (key-put r c (at keys i))) (at-set to c v) (go (+ i 1) (+ c 1) slots))))))
+          (let (v (nth-slot t i))
+            (if (not (or (< i kept) (key-stays? keys i (int v)))) (go (+ i 1) c)
+              (do (if (at keys i) (key-put r c (at keys i))) (at-set to c (if (< i stay) (val 0) v)) (go (+ i 1) (+ c 1)))))))
       (if (listed-too? l)
-        (do (store4 r 20 (| SLIM LISTED-TOO (more-behind l))) (kept-from t) (store8 t INSIDE to))
+        (do (store4 r 20 (| SLIM LISTED-TOO (more-behind l))) (kept-from t) (store8 r FAR-SLOTS to))
         (slots-out t to))
       (layout-set t r) 0)))
 
@@ -690,11 +697,11 @@
                 (rec go (i i) (if (>= i n) -1 (or (typed? list) (!= (loadv (+ base (<< i 3)) 0) 0)) i (go (+ i 1)))))
               -1))
       (if (>= j 0) j
-        (let (cnt (keys-count (layout-of t)) slots (+ (slots-place t) 8))
+        (let (cnt (keys-count (layout-of t)))
           (rec go (k (max 0 (- i n)))
             (if (>= k cnt)
                 (let (p (if (walked-afar? t) (next-afar t (max n (- i cnt))) -1)) (if (< p 0) -1 (+ p cnt)))
-              (or (!= (loadv (+ slots (<< k 3)) 0) 0) (if JS (js-holds-nothing? t k) 0)) (+ n k)
+              (or (!= (nth-slot t k) 0) (if JS (js-holds-nothing? t k) 0)) (+ n k)
               (go (+ k 1)))))))))
 (closed (place-key (t val) i) val (if (walked-afar? t) (place-afar t i 1) (let (n (listed t)) (if (< i n) (list-key i) (at (keys-of (layout-of t)) (- i n))))))
 (closed (place-value (t val) i) val (if (walked-afar? t) (place-afar t i 0) (let (n (listed t)) (if (>= i n) (nth-slot t (- i n)) (typed? (list-of t)) (beside t i) (at (list-of t) (+ i 1))))))

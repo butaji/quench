@@ -556,7 +556,8 @@
     (let (r (row-at rows i) op (row-op r))
       (if (= op O-LOOP) (do (looks-told rows (+ i 1) (row-place r) (if (< i LOOKS-NOW) i entry)) (looks-told rows (+ (row-place r) 1) stop entry))
           (do (if (and (= op O-AGAIN) (= (row-place r) entry)) (store2 r 4 (+ entry 1))) (looks-told rows (+ i (row-width r)) stop entry))))))
-;; What runs ONCE has no later walk to plan for, and its steps take the place of its rows, unless a loop in it may still be compiled.
+;; What runs ONCE has no later walk, so its loops are planned at once: only planned steps teach the sites of names. Its steps take the place of its rows, unless a
+;; loop in it may still be compiled.
 (def ONCE 3)
 (closed (steps-made f fast steps)
   (let (mark (load8 OWN-AT 0) n (fn-count f) kept (fn-rows f) loops (= (step-word f) 1) rows (if (if (= fast ONCE) (and loops (keeps-rows)) (or fast (keeps-rows))) (if steps steps (row-room (* ROW n))) kept))

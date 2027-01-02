@@ -139,3 +139,5 @@ memory-fill-4k	here	1	4096 bytes filled	WebAssembly
 pointer-chase	here	1	one load that says where the next is	WebAssembly
 store	here	1	one 32-bit store	WebAssembly
 v128-copy	here	1	16 bytes moved	WebAssembly
+text-narrow	here	848	one unit of 16 bits of a part that becomes a text of bytes	RegExp
+set-search	here	300	one character scanned for the first one of a set	RegExp

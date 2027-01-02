@@ -767,7 +767,7 @@
           (let (plain (and listed (immediate-list? m l))
                 p (known-fact m ELEMENT) bools (and plain (not (appended? m)) (>= (full-count m) 8) p (>= (load8 p 16) TRUE) (<= (load8 p 24) FALSE)))
             (need-block (if listed B-LISTED B-COMPACT))
-            (if (and (not listed) (only-afar? m)) (need-block B-AFAR))
+            (if (or grows (only-afar? m)) (need-block (if listed B-FAR B-AFAR)))
             (if plain (need-block B-PLAIN-LIST))
             (if bools (need-block B-BOOL-LIST))
             (store4 l 20 (| (load4 l 20) SLIM (if listed LISTED-TOO 0) (if plain PLAIN-LIST 0) (if bools BOOL-LIST 0)))
@@ -1363,7 +1363,7 @@
 (def (object-read t g x)
   (if (or (load8 PROVING 0) (!= g lua-index) (<= (lo x) 0)) -1
     (let (pc (lo (value-of t 0)) at (call-at (pointer pc)) p (known-fact pc ROW-GIVES))
-      (if (and p (some? p) (> (load8 p 16) 0) (> (load8 at 32) 65536) (or JS (all-pure-index? (load8 at 24) (>> (load8 at 32) 16))) (!= (where-now (being-in p)) -1)) (settled (being-in p) VAL) -1))))
+      (if (and p (some? p) (> (load8 p 16) 0) (not (some-nil? p)) (> (load8 at 32) 65536) (or JS (all-pure-index? (load8 at 24) (>> (load8 at 32) 16))) (!= (where-now (being-in p)) -1)) (settled (being-in p) VAL) -1))))
 ;; Only who knows the tables s finds what stands under k: a plain number, or an element of a list that has a form of its own. So nobody reads it in general code.
 (def (own-form? s k)
   (rec go (i 0)
@@ -2153,12 +2153,13 @@
        (some? (fact-of-both m ELEMENT)) (not (some-nil? (fact-of-both m ELEMENT)))))
 (def (all-dense? s)
   (and (own-tables? s) (rec go (i 0) (or (= i (many-in s)) (and (dense-array? (being-at s i)) (go (+ i 1)))))))
-;; Each of them has a place for all that it will ever hold from the start, so its slots stay where they are.
+;; Each of them has a place for all that it will ever hold from the start, or its names stay in front of what comes later (LISTED-TOO): so its slots stay where they are.
 (def (never-moves? s)
   (and (own-tables? s) (rec go (i 0) (or (= i (many-in s)) (and (slots-stand? (being-at s i)) (go (+ i 1)))))))
 (def (slots-stand? m)
   (and (load8 (fact-of-both m BIRTH) 16)
        (or (and (only-afar? m) (= (inside-in m) 0))
+           (and (not (from-before? m)) (= (inside-in m) LISTED-INSIDE))
            (and (or (not (some? (fact-of-both m ELEMENT))) (> (full-count m) 0) (dense-array? m)) (fixed-names? m)))))
 (def (each-under x s k) (rec go (i 0) (if (< i (many-in s)) (do (join-fact! x (fact-of-both (being-at s i) k)) (go (+ i 1))))))
 (def (holds? m k) (let (p (fact-of-both m k)) (and (some? p) (or (!= (load8 p 16) 0) (!= (load8 p 24) 0)))))
@@ -2171,7 +2172,11 @@
 (def (each-word x s at) (rec go (i 0) (if (< i (many-in s)) (do (join-fact! x (asked (word-in (being-at s i) at))) (go (+ i 1))))))
 (def (word-in s at) (fact-place s (+ at 0x100000000)))
 ;; THE OBJECTS that the finished program starts from have their last addresses when it is compiled, so one that the facts know is a constant.
-(def (some-nil? p) (let (s (being-in p)) (and (<= (load8 p 16) 0) (>= (load8 p 24) 0) (not (and (< s PLAIN-VALUE) (= (& s 1) 0))))))
+;; Null is no object either, and it lies above them all.
+(def (some-nil? p)
+  (let (s (being-in p))
+    (or (and (<= (load8 p 16) 0) (>= (load8 p 24) 0) (not (and (< s PLAIN-VALUE) (= (& s 1) 0))))
+        (and JS (> s 0) (<= (load8 p 16) BELOW-TAG) (>= (load8 p 24) BELOW-TAG)))))
 (closed (where-now s)
   (if (or (not (load8 OBJECTS 0)) (not (one-of s)) (!= (many-in s) 1)) -1
     (let (at (if (is-function s) (let (p (fact-place (+ GETS (>> s 8)) WHICH)) (if (and (some? p) (= (load8 p 16) (load8 p 24))) (load8 p 16) 0))

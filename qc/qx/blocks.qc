@@ -134,6 +134,7 @@
 (def B-CLASSES (* 2 OF-ROW)) ; runtime class tracking is active (off in AOT)
 (def B-WALKS (* 2 B-CLASSES)) ; the interpreter of WebAssembly may be needed: modules are read while the program runs (wasm/steps.qc)
 (def B-AFAR (* 2 B-WALKS)) ; a compact table may get a number as a key from who writes to one of many (rt/table.qc)
+(def B-FAR (* 2 B-AFAR)) ; a slim table with a list may get keys that its layout holds the values of (rt/table.qc, FAR-SLOTS)
 (def CHOSEN (+ B-COMPACT B-LISTED))
 (def (selected? blocks key) (!= (& blocks (- 0 key)) 0))
 (def (default-blocks key) (or (= key B-SAVED-LIST) (= key B-NUMBERS) (= key B-THREADS) (= key B-CLOSE) (= key B-BASIC) (= key B-WEAK) (= key B-TOLD) (= key B-CLASSES) (= key B-WALKS)))

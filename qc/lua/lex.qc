@@ -68,6 +68,7 @@
 (def (zero-bytes x) (& (- x SWAR-ONES) (^ x -1)))
 ;; A mark for each byte of W that is the one which D holds EIGHT-TIMES; only the eighth bit of a mark counts. A machine with packed operations compares
 ;; them at once, and there D and the marks stay until MARKS asks for the word.
+;; Of four words the first and the third come together, and the second and the fourth: so words side by side stay halves of one register (print/mates.qc).
 (def (eight-times c) (if PACKS (num (* c SWAR-ONES)) (* c SWAR-ONES)))
 (def (bytes-like w d) (if PACKS (i8x16= w d) (zero-bytes (^ w d))))
 (def (either-marks a b) (if PACKS (i8x16-maxu a b) (| a b)))
@@ -89,7 +90,7 @@
         (if (<= (+ p 32) end)
           (let (z0 (bytes-like (load8 p 0) d) z1 (bytes-like (load8 p 8) d)
                 z2 (bytes-like (load8 p 16) d) z3 (bytes-like (load8 p 24) d))
-            (if (not (marks (either-marks (either-marks z0 z1) (either-marks z2 z3)))) (go4 (+ p 32))
+            (if (not (marks (either-marks (either-marks z0 z2) (either-marks z1 z3)))) (go4 (+ p 32))
               (swar-hit4 p z0 z1 z2 z3)))
           (rec go1 (p p)
             (if (<= (+ p 8) end)
