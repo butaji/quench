@@ -124,3 +124,6 @@ const o = { \u0061sync f() {} };
 let { cl\u0061ss } = {};
 (function* yield() {});
 (async function await() {});
+class C { #x; #x; }
+class C { read() { return this.#missing; } }
+const o = {}; o.#x;
