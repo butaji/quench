@@ -1205,8 +1205,8 @@
 ;; A value: its item (later next value) 8, register + 1 8, lo 8, hi 8, plain number + 1 8, lo 8, hi 8, what 8.
 ;; What is learned before the first ways part, or once they have met again, is known behind the join too: until then it is the one in UNPARTED, and
 ;; its mark and row move on. Word 48: the join that was there before it, 56: the frames where it was opened, 64: how many entries
-;; there were, 72: from which word on SPACE is free once it is done, or 0, 96: how many had arrived anywhere.
-(def JOINED 104)
+;; there were, 72: from which word on SPACE is free once it is done, or 0, 96: how many had arrived anywhere, 104: 1 if row 8 is kept free for it.
+(def JOINED 112)
 (room UNPARTED 8)
 ;; Two joins from one row, for the answers yes and no, move on together: word 88 is the other one.
 (rare (moves-on now) (let (k (load8 UNPARTED 0)) (do (if k (do (moved-on k) (if (load8 k 88) (moved-on (load8 k 88))))) (store8 UNPARTED 0 now) k)))
@@ -1215,7 +1215,7 @@
 (def (join t)
   (let (k (space JOINED))
     (store8 k 48 (moves-on k)) (store8 k 56 (load8 HELD 0))
-    (store8 k 0 (trail)) (store8 k 8 (rows)) (store8 k 16 0) (store8 k 24 (load8 t 40)) (store8 k 32 0) (store8 k 40 (rows)) (store8 k 64 (load8 ENTRY-COUNT 0)) (store8 k 72 0) (store8 k 80 (load8 LOOPS 0)) (store8 k 88 0) (store8 k 96 (load8 ARRIVED-AT 0)) k))
+    (store8 k 0 (trail)) (store8 k 8 (rows)) (store8 k 16 0) (store8 k 24 (load8 t 40)) (store8 k 32 0) (store8 k 40 (rows)) (store8 k 64 (load8 ENTRY-COUNT 0)) (store8 k 72 0) (store8 k 80 (load8 LOOPS 0)) (store8 k 88 0) (store8 k 104 0) (store8 k 96 (load8 ARRIVED-AT 0)) k))
 (def (join-item k i) (+ k JOINED (* 16 i)))
 (def (joins k cell of)
   (let (p (space 16)) (store8 p 0 cell) (store8 p 8 of) (store8 k 32 (+ (load8 k 32) 1))))
@@ -1242,7 +1242,7 @@
   (rec go (g g) (if (or (not g) (same-step k values (load8 (load8 g 8) 16) 0 (load8 k 24) apart)) g (go (load8 g 24)))))
 (def (new-landing k)
   (let (g (on-ways 48))
-    (store8 g 0 0) (store8 g 8 0) (store8 g 16 k) (store8 g 24 (load8 k 16)) (store8 g 32 -1) (store8 g 40 0) (store8 k 16 g)
+    (store8 g 0 0) (store8 g 8 0) (store8 g 16 k) (store8 g 24 (load8 k 16)) (store8 g 32 (if (and (load8 k 104) (not (load8 k 16))) (load8 k 8) -1)) (store8 g 40 0) (store8 k 16 g)
     g))
 ;; A constant of another form than what the other way brings, as undefined or NaN beside a number: together nobody would know either.
 ;; So it is with a small whole number beside a value of any kind, as the usual and the rare way of a sum bring it: what follows would ask the usual one again.
@@ -1357,6 +1357,10 @@
         (if (formed y) (put (made-b y) j (made-a y) 0) (!= y j) (put 1 j y 0))))))
 ;; A jump to a landing names it by where mix keeps it, until the join is done and it has a row.
 (def PENDING (<< 1 31))
+;; A join behind many rows keeps one free in front of them: the first landing's block stands there, and nothing has to move.
+(def MOST-MOVED 64)
+(def (join-behind t next end) (if (> (- end next) MOST-MOVED) (let (at (put GONE 0 0 0) k (join t)) (do (store8 k 8 at) (store8 k 104 1) k)) (join t)))
+(def (landing-row g) (if (= (load8 g 32) -1) (+ PENDING (- g WAYS)) (load8 g 32)))
 ;; Nothing has parted since the join was opened: this way is the only one, and what it knows simply stays.
 (def STRAIGHT -1)
 (def (arrive k) (if (and (load8 UNPARTED 0) (or (= (load8 UNPARTED 0) k) (= (load8 UNPARTED 0) (load8 k 88))) (not (come-to? k)) (= (load8 LOOPS 0) (load8 k 80))) (do (note! (+ k 16) STRAIGHT) 0) (arrive-parted k)))
@@ -1408,7 +1412,7 @@
           (rec go (p way-start) (if (< p to-end) (do (store8 (load8 p 0) 0 (load8 p 8)) (go (+ p 16)))))
           (store8 way 8 w)
           (store8 to-end 0 g) (store8 to-end 8 at) (store8 ARRIVED-AT 0 (+ to-end 16))))
-      (put-place 7 0 (+ PENDING (- g WAYS)))
+      (put-place 7 0 (landing-row g))
       0)))
 ;; Values lie between the start of their array and the way allocated after it.
 (def (on-way? w v) (and (>= v (load8 w 16)) (< v w)))
@@ -1470,7 +1474,7 @@
 (rare (go-on k t next to end)
   (if (= (load8 k 16) STRAIGHT) (do (outer-again k) (note! HELD (load8 k 56)) (given-back k) (walk t next to end)) (go-on-parted k t next to end)))
 ;; The only jump to landing G is the last row: what follows it stands there anyway. It needs no block, and nothing that the jump brought.
-(def (falls-to? g) (and (= (load8 g 0) 1) (let (r (row (- (rows) 1))) (and (= (row-op r) O-LEAVE) (= (row-place r) (+ PENDING (- g WAYS)))))))
+(def (falls-to? g) (and (= (load8 g 0) 1) (let (r (row (- (rows) 1))) (and (= (row-op r) O-LEAVE) (= (row-place r) (if (load8 (load8 g 16) 104) (load8 g 32) (+ PENDING (- g WAYS))))))))
 (closed (go-on-parted k t next to end)
   (let (at (load8 k 8) from (rows) mark (load8 k 0) n (rec go (g (load8 k 16) n 0) (if g (do (store8 g 32 (+ at n)) (go (load8 g 24) (+ n 1))) n)))
     (if n (undo mark))   ; where nobody arrives, what the others know stays
@@ -1495,8 +1499,8 @@
         (outer-again k) (given-back k) (join-over k)
         (walk t next to end))
       (do
-    (if n (let (other (load8 k 88))
-      (do (blocks at n (load8 k 40) from)
+    (if n (let (other (load8 k 88) n (- n (load8 k 104)))
+      (do (if (or n (< from (rows))) (blocks at n (load8 k 40) from))
           ;; The other join from the same row parted behind these blocks.
           (if other (do (store8 other 88 0) (store8 other 40 (+ (load8 other 40) n)))))))
     ;; After relocation the landing rows are consecutive. Reuse their numbers as links in closing order.
@@ -1873,7 +1877,7 @@
 (room GOAL 8)
 ;; Opens the question that way W leads to, about register d, which stands at row UNTIL. REST: what is written until there and still read behind it.
 (def (question t w d until rest to end)
-  (let (i (load4 w 4) words (if-words t i (if (load4 w 16) (+ (ahead-words (act-fn t)) (load4 w 16)) 0)) behind (after t (if-behind words) (+ (load2 words 2) 1) to end) yes (join t))
+  (let (i (load4 w 4) words (if-words t i (if (load4 w 16) (+ (ahead-words (act-fn t)) (load4 w 16)) 0)) behind (after t (if-behind words) i (+ (load2 words 2) 1) to end) yes (join t))
     (if rest (join-all t yes rest))
     (let (no (join t))
       (if rest (join-all t no rest))
@@ -1899,7 +1903,7 @@
           (or (< op 2) (u< (- op 16) (- FIRST-OWN 16))) (go (+ i 1) (if (and (= op 1) (= (row-a r) d)) (row-d r) (and (writes op) (= (row-d r) d)) NONE d) stop)
           0)))))
 (def (apart how t c stop to end)
-  (let (behind (after t (call-after t c stop) stop to end) cell (cell-at t (call-d c)) yes (join t))
+  (let (behind (after t (call-after t c stop) stop stop to end) cell (cell-at t (call-d c)) yes (join t))
     (joins yes cell (call-kind c))
     (let (no (join t))
       (joins no cell (call-kind c))
@@ -1922,9 +1926,9 @@
 ;; leads there: 1 byte, and in the same word the row and, 4 bytes, up to which it is walked; act 8, what comes behind that 8; then, but for 3,
 ;; the join, target or question 8 and the register's cell 8.
 ;; Forward integer conditions only. A tagged value must survive the join intact.
-(def (after t a next to end)
+(def (after t a from next to end)
   (let (w (after-way a) how (flow t w) flows (load8 FLOWS 0))
-    (rest how (case how 0 (let (k (join t)) (do (join-all t k (after-all a)) k)) 1 flows (question t w (load4 a 0) (load2 (+ w WAY-STEPS) 0) (after-rest a) to end)) (cell-at t (load2 a 4)) t next to end)))
+    (rest how (case how 0 (let (k (join-behind t from next)) (do (join-all t k (after-all a)) k)) 1 flows (question t w (load4 a 0) (load2 (+ w WAY-STEPS) 0) (after-rest a) to end)) (cell-at t (load2 a 4)) t next to end)))
 (def (rest how where cell t next to end)
   (let (c (space (if (= how 3) 24 40))) (do (store8 c 0 (| how (<< next 8) (<< to 32))) (store8 c 8 t) (store8 c 16 end) (if (!= how 3) (do (store8 c 24 where) (store8 c 32 cell))) c)))
 ;; A way has reached what comes behind it; all ways have.
@@ -2208,7 +2212,7 @@
       (if (or yes no) (do (one-way t c yes no) (way-on t no i e stop (rest 3 0 0 t (+ stop 1) to end)))
       (let (turned (negated? c)
             c (if turned (tested (made-a c)) c)
-            behind (after t (if-behind at) (+ stop 1) to end)
+            behind (after t (if-behind at) i (+ stop 1) to end)
             q (put-question c) work (load8 WORK 0))
         (off-example c 1)
         (learn c 1)
@@ -2379,7 +2383,7 @@
     (go-on k t (+ to 1) until end)))
 (closed (looped t place from to until end g at)
   (if (and (>= place 0) (not (load2 at 0)))
-    (let (l (space LOOP-HEAD) k (join t) next (+ to 1))
+    (let (l (space LOOP-HEAD) k (join-behind t from to) next (+ to 1))
       (store8 l 248 0) (store8 l 264 -1) (store8 l SETTLED (settled-around)) (store8 l 0 place) (store8 l 8 t) (store8 l 16 0) (store8 l 24 k) (store8 l 208 0) (store8 l 40 (load8 LOOPS 0)) (store8 l 232 to) (store8 LOOPS 0 l)
       (join-all t k (loop-behind at))
       (walk t from to (rest 0 k 0 t next until end))
@@ -2429,7 +2433,7 @@
         (store8 SKIPPED 0 0)
         (guesses l slot-guessed)
         (rec go (i (first-entry)) (if (< i (load8 ENTRY-COUNT 0)) (let (e (entry i)) (if (or (load1 (+ l 72 (& i 127)) 0) (= (load8 e 24) INT) (>= i (load8 l WERE-THERE)) (and (load8 e 0) (no-more? l e))) (do (store1 (+ l 72 (& i 127)) 0 1) (note! e 0))) (go (+ i 1)))))
-        (let (k (if g (load8 g 24) (join t)) wishes (load8 WISHES 0) general (load8 GENERAL 0) two (and can-split (not g) (not general) (load8 t 40) (not (leaves-head? l)) (< (load8 ROWS-DONE 0) (most-done)) (has-room t) (wished l)))
+        (let (k (if g (load8 g 24) (join-behind t from to)) wishes (load8 WISHES 0) general (load8 GENERAL 0) two (and can-split (not g) (not general) (load8 t 40) (not (leaves-head? l)) (< (load8 ROWS-DONE 0) (most-done)) (has-room t) (wished l)))
           (store8 l 24 k) (store8 l 48 0) (store8 l 56 (load8 ENTRY-COUNT 0)) (store8 l 64 (first-entry))
           (rec go (i 0) (if (< i (load8 l 32)) (let (p (loop-item l i) c (load8 p 0)) (if (& c 1) (let (idx (>> c 32)) (remember (if (>= idx 0x10000) (- idx 0x10000) (load8 (loop-item l idx) 8)) (& (>> c 8) 0xffffff) (& (>> c 1) 127) (load8 p 8)))) (go (+ i 1)))))
           (if (and (not g) (>= place 0)) (join-all t k (loop-behind at)))
