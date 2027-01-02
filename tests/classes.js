@@ -9,3 +9,10 @@ class F { #p=3; get(){ return this.#p; } inc(){ this.#p++; return this; } static
 class G extends Error { constructor(m){ super(m); this.name="G"; } } try { throw new G("boo"); } catch(e) { console.log(e.name,e.message,e instanceof G,e instanceof Error); }
 function k(){ class L { static make(){ return new L(); } v=()=>this; } return L.make().v() instanceof L; } console.log(k());
 })();
+class Names {
+  static constructor(){return 5;}
+  ["constructor"](){return 7;}
+  prototype(...values){return values.length;}
+}
+let names = new Names();
+console.log(Names.constructor(), names.constructor(), names.prototype(1,2));
