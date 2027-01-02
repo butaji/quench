@@ -29,12 +29,16 @@ class Runner(unittest.TestCase):
         self.test.write_bytes(source)
 
         def execute(args, cwd, timeout, **kwargs):
-            if "--preload" in args:
+            if options.get("native") and b"phase: parse" in source:
+                self.assertEqual(args, ["quench", "aot", "case.js", "probe"])
+            elif options.get("native"):
+                self.assertEqual(args, ["quench", "case.js"])
+            elif "--preload" in args:
                 self.assertEqual(args, ["quench", "--js", "--preload", "harness.js", "case.js"])
                 self.harness.append((Path(cwd) / args[-2]).read_bytes())
             else:
                 self.assertEqual(args, ["quench", "--js", "case.js"])
-            self.seen.append((Path(cwd) / args[-1]).read_bytes())
+            self.seen.append((Path(cwd) / "case.js").read_bytes())
             if isinstance(outcome, Exception):
                 raise outcome
             return outcome or process()
@@ -49,6 +53,25 @@ class Runner(unittest.TestCase):
         self.assertEqual(self.harness, [body, body])
         self.assertEqual(self.seen, [source, b'"use strict";\n' + source])
         self.assertEqual(results, [("sloppy", "pass", ""), ("strict", "pass", "")])
+
+    def test_native_scripts(self):
+        source = b"/*---\nincludes: [extra.js]\n---*/\r\n"
+        self.check(source, native=True)
+        script = b"assert.js\nsta.js\nextra.js\n" + source
+        self.assertEqual(self.seen, [script, b'"use strict";\n' + script])
+        raw = b"/*---\nflags: [raw]\n---*/\r\n"
+        self.assertEqual(self.check(raw, process(5, b"error"), native=True)[0][1], "fail")
+        self.assertEqual(self.seen[-1], raw)
+        bad = b"/*---\nflags: [onlyStrict]\nnegative: {phase: parse, type: SyntaxError}\n---*/?"
+        error = process(1, b"js: case.js:2: unexpected symbol near '?'")
+        self.assertEqual(self.check(bad, error, native=True)[0][1], "pass")
+        self.assertEqual(self.seen[-1], b'"use strict";\n' + bad)
+        self.assertEqual(self.check(bad, process(-11), native=True)[0][1], "fail")
+        self.assertEqual(self.check(b"/*---\nflags: [module]\n---*/", native=True, modules=True)[0][1], "unsupported")
+
+        for meta in (b"flags: [async]", b"features: [dynamic-import]", b"flags: [CanBlockIsFalse]"):
+            results = self.check(b"/*---\n" + meta + b"\n---*/", native=True)
+            self.assertEqual([r[1] for r in results], ["unsupported"] * 2)
 
     def test_raw_and_fixtures(self):
         source = b"\xef\xbb\xbf/*---\nflags: [raw]\n---*/\r1\r\n"
