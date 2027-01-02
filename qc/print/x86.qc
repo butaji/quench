@@ -440,6 +440,16 @@
 (def (print-rotated d a n)
   (let (to (goal d RAX) p (find-place a RAX to 0 0))
     (vex 3 3 1 to 0 p) (b 0xf0) (pair to p) (b n) (put-text) (ready a p RAX)))
+;; PACKED OPERATIONS in the order of their names (core/rows.qc): map, prefix, code, and the byte behind it; 0xff: there is none, 0xfe: none, and only one value.
+(def (packed-as n)
+  (case n 0 0x1058ff 1 0x105cff 2 0x1059ff 3 0x105eff 4 0x105dff 5 0x105fff 6 0x10c200 7 0x10c201 8 0x10c202 9 0x10c203 10 0x10c204 11 0x11fcff 12 0x11fdff 13 0x11feff 14 0x11f8ff 15 0x11f9ff 16
+    0x11faff 17 0x11d5ff 18 0x2140ff 19 0x1174ff 20 0x1175ff 21 0x1176ff 22 0x1164ff 23 0x1165ff 24 0x1166ff 25 0x2138ff 26 0x11eaff 27 0x2139ff 28 0x11daff 29 0x213aff 30 0x213bff 31 0x213cff
+    32 0x11eeff 33 0x213dff 34 0x11deff 35 0x213eff 36 0x213fff 37 0x11ecff 38 0x11edff 39 0x11dcff 40 0x11ddff 41 0x11e8ff 42 0x11e9ff 43 0x11d8ff 44 0x11d9ff 45 0x11e0ff 46 0x11e3ff 47
+    0x11f5ff 48 0x11f1ff 49 0x11f2ff 50 0x11d1ff 51 0x11d2ff 52 0x11e1ff 53 0x11e2ff 54 0x1160ff 55 0x1161ff 56 0x2120fe 57 0x2123fe 58 0x2130fe 59 0x2133fe 60 0x105bfe 0x1051fe))
+(def (print-packed how d a b i)
+  (let (to (goal d FLOATS) p (find-place a FLOATS to 0 0) one (= (& how 255) 0xfe) q (if (or one (= a b)) p (find-place b (+ FLOATS 1) -1 (bit to) (bit p))))
+    (vex (>> how 20) (& (>> how 16) 15) 0 to (if one 0 p) q) (b (>> how 8)) (pair to q) (if (< (& how 255) 0xfe) (b how)) (put-text)
+    (if (!= p q) (ready b q (+ FLOATS 1))) (ready a p FLOATS)))
 (def (print-two op d a b i)
   (let (wide (and (= op 24) (> i 0) (= (its-op (- i 1)) 29)))
   (if (and wide (!= d a) (wide-sum? b a i)) (print-wide-sum d b a)
@@ -454,6 +464,7 @@
     (and (swaps op) (!= a d) (alive a) (not (fixed b)) (not (alive b)) (< (times-of b i) 0)) (print-two op d b a i)
     (tests-again op) (print-test op d a b i 0)
     (u< (- op 40) 4) (print-floats op d a b i)
+    (packed? op) (print-packed (packed-as (- (>> op 6) 2)) d a b i)
     (= op 62) (if (constant-of b) (print-near d a i) (print-wider d a i))
     (u< (- op 27) 3) (print-wide op d a b)
     (u< (- op 33) 3) (print-shift op d a b i)
