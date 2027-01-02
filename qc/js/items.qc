@@ -1,0 +1,65 @@
+;; ONE ITEM AFTER THE OTHER, as `for (of)`, `...` and patterns take them. An array gives its items by their place, anything else has an iterator that is asked.
+(def (js-array? (x val)) (and (table? x) (= (meta-of x) (loadv ROOTS R-ARRAY-PROTO))))
+(def (js-end-mark) val (val (- AT-HAND 3)))
+(def (js-goes-on (v val)) (!= v (js-end-mark)))
+(def (js-empty) val (js-sized (js-instance (loadv ROOTS R-ARRAY-PROTO) (val 0)) 0))
+(def (js-items-of (f val) (x val)) val (if (js-array? x) x (js-iterator-of x)))
+(closed (js-iterator-of (x val)) val
+  (if (str? x) (js-letters-of x)
+    (let (f (if (= x 0) x (lua-index x (js-iterator-key))))
+      (if (= f 0) (fails "value is not iterable")
+        (= f (loadv ROOTS R-ARRAY-ITEMS)) (rec go (a (js-empty) i 0) (if (< i (js-size x)) (do (js-push-any a (js-at x i)) (go a (+ i 1))) a))
+        (lua-first (lua-call-1 f x))))))
+(closed (js-letters-of (s val)) val
+  (let (n (str-len s))
+    (rec go (a (js-empty) i 0)
+      (if (>= i n) a
+        (let (c (str-byte s i) many (min (- n i) (if (< c 0xc0) 1 (< c 0xe0) 2 (< c 0xf0) 3 4))) (do (js-push-any a (str-part s i many)) (go a (+ i many))))))))
+(closed (js-stepped (it val)) val
+  (let (r (lua-first (lua-call-1 (lua-index it (name-of "next")) it)))
+    (if (js-truth-of (lua-index r (name-of "done"))) (js-end-mark) (lua-index r (name-of "value")))))
+(def (js-truth-of (v val)) (lua-truth v))
+(def (js-next-item (f val) (it val) (n val)) val
+  (if (js-array? it) (if (lua-lt n (lua-index it (js-length))) (lua-index it n) (js-end-mark)) (js-stepped it)))
+(def (js-nth-item (f val) (it val) (n val)) val (if (js-array? it) (lua-index it n) (let (v (js-stepped it)) (if (js-goes-on v) v (val 0)))))
+(closed (js-rest-items (f val) (it val) (n val)) val (rec go (a (js-empty) i (int-of n)) (let (v (js-next-item it it (int-word i))) (if (js-goes-on v) (do (js-push-any a v) (go a (+ i 1))) a))))
+;; Who stops before the end says so. V: what was taken last.
+(def (js-items-shut (f val) (it val) (v val)) val (if (or (js-array? it) (not (js-goes-on v))) (val 0) (js-stopped it)))
+(closed (js-stopped (it val)) val (let (f (lua-index it (name-of "return"))) (if (= f 0) f (lua-first (lua-call-1 f it)))))
+(closed (js-join-items (f val) (a val) (x val)) val (let (it (js-items-of f x)) (rec go (i 0) (let (v (js-next-item it it (int-word i))) (if (js-goes-on v) (do (js-push-any a v) (go (+ i 1))) a)))))
+(def (js-add-item (f val) (a val) (v val)) val (do (js-push-any a v) a))
+;; A list of values as an array, and back.
+(closed (js-array-of (f val) (l val)) val
+  (let (n (list-count l) a (js-empty)) (rec go (i 0) (if (< i n) (do (js-put a i (list-at l i)) (go (+ i 1))))) (js-sized a n)))
+(closed (js-list-of (f val) (a val)) val
+  (let (n (js-size a) l (fresh-list n)) (rec go (i 0) (if (< i n) (do (list-put l i (js-at a i)) (go (+ i 1))) l))))
+(closed (js-pieces-over (f val) (a val)) val
+  (let (said (js-empty) raw (js-empty))
+    (rec go (i 0) (if (< i (js-size a)) (do (js-push-any said (js-at a i)) (js-push-any raw (js-at a (+ i 1))) (go (+ i 2)))))
+    (raw-set said (name-of "raw") raw) said))
+
+;; FIELDS, all at once. What stands in an object up to its mark is hidden: what the library and a class give is there, but no loop over the names finds it.
+(def (js-hidden-key) val (loadv ROOTS R-HIDDEN))
+(def (js-hides (t val)) (do (raw-set t (js-hidden-key) (val TRUE)) 0))
+;; A name of the engine itself: no program can write it.
+(def (js-own-name? (k val)) (and (str? k) (> (str-len k) 2) (= (str-byte k 0) '@') (= (str-byte k 1) '@')))
+(def (js-hidden? (t val) p) (or (js-own-name? (place-key t p)) (and (perhaps-in? (layout-of t) (js-hidden-key)) (js-hidden-by-mark? t p))))
+(def (js-hidden-by-mark? (t val) p) (let (m (place-of (layout-of t) (js-hidden-key))) (and (>= m 0) (let (i (- p (listed t))) (and (>= i 0) (<= i m))))))
+(def (js-own-holder (x val)) val (if (table? x) x (function-object? x) (js-home x) (val 0)))
+(closed (js-copy-fields (f val) (t val) (x val)) val
+  (let (o (js-own-holder x))
+    (if (!= o 0) (rec go (i 0) (let (p (next-place o i)) (if (>= p 0) (do (if (not (js-hidden? o p)) (raw-set t (place-key o p) (place-value o p))) (go (+ p 1)))))))
+    (if (js-array? o) (raw-set t (js-length) (val 0))) t))
+(closed (js-fields-of (f val) (x val)) val (if (= x 0) (fails "cannot destructure undefined") (js-copy-fields f (js-instance (loadv ROOTS R-OBJECT-PROTO) (val 0)) x)))
+(def (js-drop-field (f val) (t val) (k val)) val (do (raw-set t (js-key k) (val 0)) t))
+(def (js-proto-given (f val) (t val) (p val)) val (do (if (table? p) (meta-set t p)) t))
+;; The key that a value is: a text of digits is a number.
+(closed (js-key (k val)) val (if (and (str? k) (digit-text? k)) (let (n (key-of (text-number k))) (if (and (int? n) (str-same (int-text (int-of n)) k)) n k)) (number? k) k (named (js-text k 0))))
+
+;; CLASSES
+(closed (js-statics (f val) (c val) (p val)) val
+  (if (function-object? p) (do (meta-set (js-home c) (js-home p)) c) (fails "class extends value is not a constructor")))
+(def (js-above (f val) (x val)) val (if (table? x) (meta-of x) (val 0)))
+(def (js-maker-of (f val) (x val)) val (if (= x 0) x (lua-index x (name-of "constructor"))))
+(closed (js-accessor (f val) (l val)) val (fails "getters and setters are not there yet"))
+(def (js-iterator-key) val (name-of "@@iterator"))

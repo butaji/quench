@@ -66,13 +66,17 @@
 (def R-ERROR-PROTO (+ R-NO-MEMORY 8)) (def R-REFERENCE-PROTO (+ R-NO-MEMORY 16))
 (def R-BINDINGS (+ R-NO-MEMORY 24))
 (def R-SYNTAX-PROTO (+ R-NO-MEMORY 32)) (def R-EVAL (+ R-NO-MEMORY 40)) (def R-EVALUATING (+ R-NO-MEMORY 48))
-(def R-TYPE-ERROR-PROTO (+ R-NO-MEMORY 56))
-(def R-JS-NEW-THIS (+ R-NO-MEMORY 64))
-(def (fixed-roots) (+ R-NO-MEMORY (if JS 72 8)))
+(def R-TYPE-ERROR-PROTO (+ R-NO-MEMORY 56)) (def R-ARRAY-ITEMS (+ R-NO-MEMORY 64))
+(def R-HIDDEN (+ R-NO-MEMORY 72)) (def R-MAKER (+ R-NO-MEMORY 80))   ; the names of what hides fields and of what made an object
+(def R-FRESH-THIS (+ R-NO-MEMORY 88))   ; what `new` or `super` hands to the class that it calls
+(def R-PROMISE-PROTO (+ R-NO-MEMORY 96)) (def R-GENERATOR-PROTO (+ R-NO-MEMORY 104)) (def R-LATER-PROTO (+ R-NO-MEMORY 112))
+(def R-JOBS (+ R-NO-MEMORY 120)) (def R-JOBS-LAST (+ R-NO-MEMORY 128)) (def R-RUNNER (+ R-NO-MEMORY 136)) (def R-UNHEARD (+ R-NO-MEMORY 144))
+(def R-TIMERS (+ R-NO-MEMORY 152)) (def R-TIMER-COUNT (+ R-NO-MEMORY 160)) (def R-GIVEN-BACK (+ R-NO-MEMORY 168)) (def R-ITEMS-PROTO (+ R-NO-MEMORY 176))
+(def (fixed-roots) (+ R-NO-MEMORY (if JS 184 8)))
 
 (def (number? (v val)) (or (int? v) (float? v) (boxed? v)))
-(quiet (js-float (v val)) num (if JS (to-num (js-number v)) 0.0))
-(def (as-float (v val)) num (if JS (if (float? v) (num-of v) (int? v) (float (int-of v)) (js-float v)) (num-of v)))
+(quiet (js-float (v val)) num (if JS (to-num (js-number-plain v)) 0.0))
+(def (as-float (v val)) num (if JS (if (float? v) (num-of v) (int? v) (float (int-of v)) (js-float (js-plain v))) (num-of v)))
 (def (to-num (v val)) num (if (float? v) (num-of v) (float (int-of v))))
 
 ;; AN ERROR goes to the handler first, while all that led to it still stands, and so do the handler's own errors, until it makes none. What it gives is thrown.
@@ -530,14 +534,20 @@
   (let (s (kind-name a) t (kind-name b))
     (if (str-same s t) (misfit "attempt to compare two " s " values") (misfit "attempt to compare " (str-join s (str-join (str-text " with ") t)) ""))))
 ;; In JS what is no number is NaN: never less.
-(rare (less-mixed (a val) (b val) or-same) (if JS (let (x (js-float a) y (js-float b)) (if or-same (f<= x y) (f< x y))) 0))
+(quiet (less-mixed (a val) (b val) or-same) (if JS (let (x (js-float a) y (js-float b)) (if or-same (f<= x y) (f< x y))) 0))
+(def (less-text (a val) (b val) or-same) (if or-same (not (str-less b a)) (str-less a b)))
+;; An object is asked first, in a way of its own: that may call the program, which the way of numbers must not seem to do. It doesn't come back to
+;; lua-lt: what calls itself is never opened.
+(rare (less-asked (a val) (b val) or-same)
+  (if JS (let (x (js-plain a) y (js-plain b)) (if (and (str? x) (str? y)) (less-text x y or-same) (less-mixed x y or-same))) 0))
 (def (less (a val) (b val) name)
   (let (or-same (= (load1 name 11) 'e'))
     (if (and (number? a) (number? b))
         (if (float? b) (int-num (int-of a) (num-of b) or-same) (float? a) (num-int (num-of a) (int-of b) or-same)
           or-same (<= (int-of a) (int-of b)) (< (int-of a) (int-of b)))
-      (and (str? a) (str? b)) (if or-same (not (str-less b a)) (str-less a b))
+      (and (str? a) (str? b)) (less-text a b or-same)
       (and JS (or (= a 0) (= b 0))) 0
+      (and JS (or (js-object? a) (js-object? b))) (less-asked a b or-same)
       JS (less-mixed a b or-same)
       (let (m (either-method a b name))
         (if (!= m 0) (lua-truth (meta-call-2 m a b))
@@ -555,7 +565,7 @@
       (< (trunc (floor x)) i))))
 
 ;; TABLES
-(def (key-of (k val)) val (if (float? k) (float-key k) k))
+(def (key-of (k val)) val (if (float? k) (float-key k) (and JS (not (or (str? k) (int? k) (boxed? k)))) (js-key k) k))
 (rare (float-key (k val)) val (let (w (whole-of k)) (if (= w 0) k w)))
 ;; An empty first bucket rules out the string, even when a metatable supplies the answer.
 (def (surely-without? (t val) (k val)) (and (str? k) (not (perhaps-in? (layout-of t) k))))
@@ -743,6 +753,13 @@
 (rare (due-called) (finalized))
 ;; A program that waits for the collector does make V, even if nobody looks at it.
 (def (then-made (v val)) val (do (if (may-finalize?) (store8 DUE 16 (int v))) v))
+;; A finalizer runs without hooks. Keep changes made by debug.sethook, even when the finalizer raises.
+(closed (finalizer-call (h val) (v val)) val
+  (let (tell (telling?) mute (and tell (= (told-word T-ASIDE) 0)))
+    (do (if mute (do (told-word! T-ASIDE (told-word T-MASK)) (told-word! T-MASK (int-word 0))))
+        (if tell (told-word! T-LEFT (int-word BY-COLLECTOR)))
+        (let (r (guarded (val 0) (list-2 h v)))
+          (do (if mute (hook-over)) r)))))
 (closed (finalized)
   (if (and (load8 DUE 0) (not (load8 DUE 8)))
     (do (store8 DUE 8 1)
@@ -751,7 +768,7 @@
             (if n
               (let (v (at (list-of due) n) h (do (at-set (list-of due) n (val 0)) (store4 (list-of due) 8 (- n 1)) (meta-method v "__gc")))
                 (do (if (lua-function? h)
-                      (let (r (do (if (telling?) (told-word! T-LEFT (int-word BY-COLLECTOR))) (guarded (val 0) (list-2 h v))))
+                      (let (r (finalizer-call h v))
                         (if (= (lua-pick r 0) FALSE) (warned (str-join (str-text "error in __gc (") (str-join (shown (lua-pick r 1)) (str-text ")")))))))
                     (go))))))
         (store8 DUE 0 0) (store8 DUE 8 0))))

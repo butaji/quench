@@ -61,3 +61,9 @@ lua storage no-jit memory=2296/3826 start=1052633/1794260 work=71176758/14804765
 lua towers aot memory=160/400 start=1698/6064
 lua towers default memory=2180/2289 start=258844/539258 work=40180560/41787782
 lua towers no-jit memory=628/923 start=241652/421486 work=69442828/74651040
+order aot memory=0
+order aot start=0
+order aot work=0
+order default memory=12
+order default start=12
+order default work=8

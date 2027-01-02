@@ -1,0 +1,17 @@
+Historical board snapshot; do not treat this as a run of later source commits.
+
+Measured source: c4df49167c19b12c83e49341f74c7cc899fb8a32
+Quench SHA-256: d40abe218209c09d390f503a5f1448c6d98e926e8edbf8c1a7ef80838b83f0d6 (10,883,072 bytes)
+QX SHA-256: 76b2036a7549479c1050e2c56b542047e46a72fd609fbd35c6232b0e79c61322 (671,744 bytes)
+The measured source predates the current tip. This is the latest complete 22-workload board available; the baseline column in linux-gates.tsv records the measured source.
+
+Lua inputs: the 14 AWFY programs bundled by bench/awfy/bundle in the measured source tree; exact bundle hashes are in fixtures.sha256. Lua 5.5.0 was /tmp/quench-runtimes/lua-5.5.0/src/lua; LuaJIT was 2.1.1737090214 at /tmp/quench-runtimes/luajit/usr/bin/luajit. C++ reference hashes are in references.sha256.
+Lua protocol: CPU 1, nice 10, 15 startup samples and 3 full runs per workload/mode, one command bounded by 58 seconds per row. Raw logs are under lua/{no-jit,default,aot}/.
+
+JavaScript inputs: /tmp/v8v7/base.js plus each workload file and the runner/density wrapper from the measured bench/v8v7.py. The /tmp/v8v7 checkout had HEAD 570ad1ccfe86e3eecba0636c8f932ac08edec517 and local V7 edits. Every raw log records exact SHA-256 values for full, startup, and AOT input buffers; these logged buffer hashes are authoritative. Driver and input-file hashes are in js-inputs.sha256 as audit aids.
+Node v26.15.1, QuickJS 2026-06-04, and Bun 1.5.0+9749a871a were under /tmp/js-runtimes-9bf7. Native C reference hashes are in references.sha256.
+JavaScript protocol: CPU 4, 3 runs per workload, one command bounded by 58 seconds per row. Valid-reference DeltaBlue and Crypto logs are preserved beside primary logs. js-aot-overrides/board-earley-boyer.log is a verified dynamic/static C and Bun AOT rerun used only for Earley-Boyer AOT normalization. Its candidate and input hashes match the primary log. The original primary log is retained.
+
+Initial bundle/preflight failures are not mixed into this evidence; they remain at /tmp/board-c4/failed-preflight/. All archived Lua rows have task-exit=0. Some JS primary commands exit nonzero after recording otherwise valid submode measurements. Their original logs and valid-reference fallbacks are retained; only unverified or missing references receive no pass credit.
+
+Paired TSVs are separate diagnostics, not replacements for board medians. They use the same pinned Quench, exact V7 source hashes, 15 alternating startup pairs and 5 alternating full-run pairs. See paired-lua-havlak.tsv and paired-js-{earley-boyer,regexp,splay}.tsv.

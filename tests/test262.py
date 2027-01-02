@@ -6,7 +6,7 @@ python3 tests/test262.py --no-jit --shard 1/100
 
 Paths are relative to the suite's test/ directory. QUENCH and TEST262
 override target/quench and tests/test262. Every non-pass affects the exit code.
-Every variant uses quench --js, including raw scripts and parse negatives.
+By default every variant uses quench --js, including raw and parse negatives.
 Preloaded harness.js and case.js use the same realm,
 with the strict directive applied only to case.js. Raw tests and parse
 negatives get no harness. Use --modules for module fixtures, --typed-errors
@@ -15,6 +15,14 @@ Synchronous script completion and HostPromiseRejectionTracker notifications
 are distinct. Report notified variants separately. Notifications never satisfy
 negative expectations and still fail async tests and modules.
 Unsupported tests still affect the exit code.
+
+--native diagnoses ordinary .js scripts on the optimizing frontend. The strict
+variant directive, harness and source form one script. This changes harness
+strictness, hoisting and source directive handling, so these counts diagnose
+migration gaps only. Raw and parse-negative scripts omit the harness. Native
+parse negatives use the same parser through aot without running guest code.
+Native async scripts require a clean exit and one completion from the pinned
+doneprintHandle.js, with its output distinguished from ordinary print calls.
 """
 import argparse
 from collections import Counter
@@ -97,7 +105,7 @@ def unsupported(flags, negative, modules=False, typed=False, agents=False):
             return f"negative {negative['phase']} {negative['type']}"
 
 
-def prelude(harness, meta):
+def prelude(harness, meta, marker=b""):
     flags = meta.get("flags", [])
     # A parse negative must fail on the test itself, never in an include.
     if "raw" in flags or meta.get("negative", {}).get("phase") == "parse":
@@ -109,7 +117,17 @@ def prelude(harness, meta):
     # The experimental host owns this setting in the fresh realm. Configure
     # it before includes can observe it. Preserve the test's directive prologue.
     setup = b"".join(b"$262.agent.setCanBlock(" + v + b");\n" for k, v in CAN_BLOCK.items() if k in flags)
-    return setup + b"".join((harness / name).read_bytes() + b"\n" for name in names)
+    parts = [setup]
+    for name in names:
+        part = (harness / name).read_bytes() + b"\n"
+        if marker and name == "doneprintHandle.js":
+            # Only the harness sees this print binding. Ordinary print and
+            # console output cannot stand in for an actual callback.
+            part = (b'var print = console.log; var $DONE = (function(log) {\n'
+                    b'function print(s) { log("' + marker + b'" + s); }\n'
+                    + part + b'return $DONE; })(print);\n')
+        parts.append(part)
+    return b"".join(parts)
 
 
 # Quench reserves this status for a normally completed script whose job
@@ -117,8 +135,8 @@ def prelude(harness, meta):
 NOTIFIED = 5
 
 
-def verdict(run, negative, asynchronous, filename="case.js", module=False):
-    notified = (run.returncode == NOTIFIED and not module and not asynchronous
+def verdict(run, negative, asynchronous, filename="case.js", module=False, native=False, marker=b""):
+    notified = (not native and run.returncode == NOTIFIED and not module and not asynchronous
                 and bool(run.stderr))
     completed = not run.returncode or notified
     # syntax-near in qc/lua/lex.qc. A generic exit 1, including an uncaught
@@ -137,7 +155,7 @@ def verdict(run, negative, asynchronous, filename="case.js", module=False):
                 and re.match(rb"js: case\.js:\d+: .+ near ", run.stderr)):
             return "pass", ""
         # The imported parser reports a typed, unpositioned parse failure.
-        if (run.returncode == 2 and b"too many " not in run.stderr
+        if (not native and run.returncode == 2 and b"too many " not in run.stderr
                 and re.match(rb"js: " + re.escape(os.fsencode(filename)) + rb": SyntaxError: \S", run.stderr)):
             return "pass", ""
         if completed:
@@ -148,8 +166,8 @@ def verdict(run, negative, asynchronous, filename="case.js", module=False):
         detail = run.stderr[:240].decode(errors="replace").strip()
         return "fail", f"exit {run.returncode} {detail}"
     if asynchronous:
-        messages = [s for s in run.stdout.splitlines() if s.startswith(b"Test262:AsyncTest")]
-        if messages != [b"Test262:AsyncTestComplete"]:
+        messages = [s for s in run.stdout.splitlines() if s.startswith(marker + b"Test262:AsyncTest")]
+        if messages != [marker + b"Test262:AsyncTestComplete"]:
             return "fail", "missing or invalid async completion"
     return "pass", ""
 
@@ -174,18 +192,28 @@ def script_tree(root, path, work):
     return cwd, str(relative)
 
 
-def check(path, suite, command, timeout, modules=False, typed=False, agents=False):
+def check(path, suite, command, timeout, modules=False, typed=False, agents=False, native=False):
     results = []
     try:
         source = path.read_bytes()  # Preserve CR, CRLF, BOM and raw tests.
         meta = metadata(source)
         flags = meta.get("flags", [])
         negative = meta.get("negative")
+        if native:
+            modules = typed = agents = False
         reason = unsupported(flags, negative, modules, typed, agents)
+        parse_only = native and negative and negative["phase"] == "parse"
+        if native and not reason and not parse_only:
+            if "async" in flags and "raw" in flags:
+                reason = "raw async host"
+            elif "dynamic-import" in meta.get("features", []):
+                reason = "dynamic import host"
         if reason:
             return [(mode, "unsupported", reason) for mode in modes(flags)]
-        command = [*command, "--js"]
-        harness = prelude(suite / "harness", meta)
+        if not native:
+            command = [*command, "--js"]
+        marker = os.urandom(16).hex().encode() if native and "async" in flags and not parse_only else b""
+        harness = prelude(suite / "harness", meta, marker)
         with TemporaryDirectory() as work:
             module = "module" in flags
             # Keep the original module path and import identities, including
@@ -194,20 +222,23 @@ def check(path, suite, command, timeout, modules=False, typed=False, agents=Fals
             filename = str(path.relative_to(cwd)) if module else "case.js"
             if modules and not module and "dynamic-import" in meta.get("features", []):
                 cwd, filename = script_tree(suite / "test", path, work)
-            if harness:
+            if harness and not native:
                 preload = Path(work) / "harness.js"
                 preload.write_bytes(harness)
                 command = [*command, "--preload", str(preload) if cwd != Path(work) else preload.name]
             if module:
                 command = [*command, "--module"]
+            # A runtime throw can imitate the native syntax diagnostic exactly.
+            # For parse negatives invoke the same parser without running the script.
+            invocation = [command[0], "aot", filename, "probe"] if parse_only else [*command, filename]
             for mode in modes(flags):
                 directive = b'"use strict";\n' if mode == "strict" else b""
                 if not module:
-                    (cwd / filename).write_bytes(directive + source)
+                    (cwd / filename).write_bytes(directive + (harness if native else b"") + source)
                 try:
-                    run = subprocess.run([*command, filename], cwd=cwd, timeout=timeout,
+                    run = subprocess.run(invocation, cwd=cwd, timeout=timeout,
                                          stdin=subprocess.DEVNULL, capture_output=True)
-                    results.append((mode, *verdict(run, negative, "async" in flags, filename, module)))
+                    results.append((mode, *verdict(run, negative, "async" in flags, filename, module, native, marker)))
                 except subprocess.TimeoutExpired:
                     results.append((mode, "timeout", f"{timeout}s"))
     except (OSError, ValueError, KeyError, TypeError, yaml.YAMLError) as error:
@@ -218,6 +249,7 @@ def check(path, suite, command, timeout, modules=False, typed=False, agents=Fals
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("paths", nargs="*")
+    parser.add_argument("--native", action="store_true", help="diagnose ordinary .js with inline harness")
     parser.add_argument("--typed-errors", action="store_true", help="check typed runtime and resolution negatives")
     parser.add_argument("--modules", action="store_true", help="enable --module FILE with original fixture paths")
     parser.add_argument("--agents", action="store_true", help="configure CanBlock flags via $262.agent.setCanBlock")
@@ -226,6 +258,10 @@ def main():
     parser.add_argument("--timeout", type=float, default=5)
     parser.add_argument("-j", type=int, default=4)
     args = parser.parse_args()
+    if args.native:
+        if args.modules or args.typed_errors or args.agents:
+            parser.error("--native cannot use --modules, --typed-errors or --agents")
+        print("Native diagnostic (ordinary .js, inline harness)")
     suite = Path(os.getenv("TEST262", ROOT / "tests/test262"))
     engine = Path(os.getenv("QUENCH", ROOT / "target/quench")).resolve()
     if not engine.is_file() or not os.access(engine, os.X_OK):
@@ -243,7 +279,7 @@ def main():
         parser.error("empty shard")
     command = [engine] + (["--no-jit"] if args.no_jit else [])
     worker = partial(check, suite=suite, command=command, timeout=args.timeout, modules=args.modules,
-                     typed=args.typed_errors, agents=args.agents)
+                     typed=args.typed_errors, agents=args.agents, native=args.native)
     totals = Counter()
     notifications = 0
     with ThreadPoolExecutor(args.j) as pool:

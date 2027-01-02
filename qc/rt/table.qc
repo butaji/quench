@@ -313,11 +313,12 @@
         (go (loadv x 56) (+ many 1))))))
 ;; The first shared layout gives a name its preferred slot. Later layouts use it if free and near: each slot that they pass over is a word less in every table. A name
 ;; that is further off gets a new one: the library names some that a program has in many tables, and has but one table itself.
-(def GAP 1)
+;; JavaScript tells names in the order in which they came, so there none is passed over or filled later.
+(def GAP (- 1 JS))
 (rare (layout-new (l val) (k val)) val
   (let (keys (keys-of l) n (keys-count l)
         h (if (u< (- (home-of k) 1) (+ n GAP 1)) (- (home-of k) 1) (do (store2 k 6 (+ n 1)) n))
-        p (if (and (< h n) (!= (at keys h) 0)) n h) count (if (< p n) n (+ p 1))
+        p (if (and (< h n) (or JS (!= (at keys h) 0))) n h) count (if (< p n) n (+ p 1))
         r (if (and (= (loadv l 48) 0) (>= p n) (<= count (block-room keys)))
             (let (r (room-for K-LAYOUT 4 LAYOUT-ROOM 0)) (do (store8 r 64 (load8 l 64)) (store8 r 72 (shapes-from l)) (store8 r 16 (load8 l 16)) (store8 r 32 keys) (store8 r 40 (index-of l)) r))
             (layout-copy l n (* 2 count) 0)))

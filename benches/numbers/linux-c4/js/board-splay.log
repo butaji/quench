@@ -1,0 +1,26 @@
+input-sha256 splay full=ab65b06e9f20a711f843a85d13f7280a925b23c28c454fdecea1bcacc93ada77 startup=52c5f44405323c81d58d827ab926dec272af8da59864d50fe4ded04cf50aae8f aot=40d5cc96faf02b599a4a56d8565b84ad7495be364ccea2f2baa7f942d0c70731
+   [56ms]  bundle  1 module
+   [26ms]   check  691 lines
+  [187ms] compile  /tmp/quench-board-c4/target/tmpt1xuw6ot/splay.bun-aot  71.0 MB
+         build id  610cb066cc86b8ec846093b25ef16b78
+splay no-jit ok run 113.76 ms
+splay-js-no-jit ref1 /tmp/js-runtimes-9bf7/node/bin/node --jitless start-ns=1339880 limit=11944448.25 remove=0 run-ns=44192835 limit=56616887 remove=0 rss-bytes=38285312 limit=29177856 remove=9107456
+splay-js-no-jit ref2 /tmp/js-runtimes-9bf7/quickjs/qjs start-ns=1339880 limit=901629 remove=438251 run-ns=44192835 limit=182883064 remove=0 rss-bytes=38285312 limit=37388288 remove=897024
+splay-js-no-jit ref3 env BUN_JSC_useJIT=0 /tmp/js-runtimes-9bf7/bun/bun-linux-x64/bun start-ns=1339880 limit=3834132.75 remove=0 run-ns=44192835 limit=64829719 remove=0 rss-bytes=38285312 limit=11252736 remove=27032576
+splay-js-no-jit init-rss-bytes=692224 limit=11252736 remove=0
+splay default ok run 41.97 ms
+splay-js-default ref1 /tmp/js-runtimes-9bf7/node/bin/node start-ns=954069 limit=12669223.5 remove=0 run-ns=42230488 limit=48158279.5 remove=0 rss-bytes=39645184 limit=31155200 remove=8489984
+splay-js-default ref2 /tmp/js-runtimes-9bf7/bun/bun-linux-x64/bun start-ns=954069 limit=3866641.5 remove=0 run-ns=42230488 limit=32761727 remove=9468761 rss-bytes=39645184 limit=14021632 remove=25623552
+splay-js-default body-run-ns=41276419 limit=32761727 remove=8514692
+splay-js-default init-run-ns=954069 limit=32761727 remove=0
+splay-js-default init-rss-bytes=708608 limit=14021632 remove=0
+splay aot ok first 20.84 ms build 0.217 s
+splay aot start 0.103 ms run 18.236 ms peak 28184 KiB image 165680 bytes
+splay-js-aot ref1 /tmp/board-d13/splay-dynamic start-ns=102935 limit=745964.25 remove=0 run-ns=18235632 limit=9980656.5 remove=8254975.5 rss-bytes=28860416 limit=28213248 remove=647168
+splay-js-aot ref2 /tmp/board-d13/splay-static start-ns=102935 limit=224265.75 remove=0 run-ns=18235632 limit=7936040 remove=10299592 rss-bytes=28860416 limit=27644928 remove=1215488
+splay-js-aot ref3 /tmp/quench-board-c4/target/tmpt1xuw6ot/splay.bun-aot start-ns=102935 limit=1328032.5 remove=0 run-ns=18235632 limit=13621361 remove=4614271 rss-bytes=28860416 limit=34907136 remove=0
+splay-js-aot body-run-ns=18132697 limit=7936040 remove=10196657
+splay-js-aot init-run-ns=102935 limit=7936040 remove=0
+splay-js-aot init-rss-bytes=393216 limit=27644928 remove=0
+
+# task-exit=1 workload=splay

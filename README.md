@@ -121,7 +121,10 @@ Open the printed directory under `target/against/apps-0.*/` for
 `matrix.md`, `matrix.json` and per-seed replays. Reports distinguish
 outright wins from confirmed **1.1× wins**. Quench needs at least 1.1×
 each reference engine’s throughput and at most 1/1.1 of its startup time and peak RSS.
-The medians and at least 80% of five or more pairs must meet each target.
+A separate interleaved trial checks the mode order on each metric. Default
+must beat no-JIT and AOT must beat default on startup, throughput and peak
+RSS. Ties fail this strict order. The median and at least 80% of five or
+more pairs must meet each of the nine external and six internal targets.
 A timed matrix exits 0 when every case meets all targets, 3 for missed
 or uncertain targets and 1 for a failed job. See the
 [benchmark guide](benches/README.md#seeded-lua-against-the-llvm-printer)
@@ -221,13 +224,24 @@ See [host limits and optional Intl data](tools/qc-import/README.md).
 AOT uses the optimizing subset, including for a file named `.mjs`. It does
 not compile the interpreter's module graph.
 
-The [Test262 runner](tests/test262.py) uses `--js` for all variants, including
+The [Test262 runner](tests/test262.py) defaults to `--js` for all variants, including
 raw and parse-negative tests. It requires PyYAML and the pinned submodule.
 
 ```sh
 git submodule update --init tests/test262
 python3 tests/test262.py --modules --typed-errors --agents language/literals/numeric
 ```
+
+For a migration diagnostic run `python3 tests/test262.py --native language/expressions/template-literal`.
+This uses ordinary `.js` dispatch and counts unsupported variants as non-passes.
+The strict variant directive precedes the inline harness and source in one script.
+This can affect harness strictness, source directives and hoisting. Raw scripts
+and parse negatives omit the harness. Parse negatives use the same parser via
+`aot` without executing the image. Native async scripts run the pinned
+`doneprintHandle.js` with a private print binding. They need exactly one
+successful `$DONE` and a clean exit after the job queue drains. Raw async
+scripts, modules, dynamic imports, agent settings and typed runtime negatives
+remain unsupported in this diagnostic. Keep counts separate from conformance runs.
 
 ### Optimizing subset
 

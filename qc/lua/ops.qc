@@ -5,10 +5,13 @@
 (def A-ADD 0) (def A-SUB 1) (def A-MUL 2) (def A-MOD 3) (def A-IDIV 4) (def A-DIV 5) (def A-POW 6)
 (def A-BAND 7) (def A-BOR 8) (def A-BXOR 9) (def A-SHL 10) (def A-SHR 11) (def A-UNM 12) (def A-BNOT 13)
 (def (ints? (a val) (b val)) (and (int? a) (int? b)))
-(rare (js-add-str (a val) (b val)) val (if JS (str-join (js-text a 0) (js-text b 0)) (val 0)))
-(rare (js-times-float a b) val (num-val (f* (float a) (float b))))
+(rare (js-add-str (a val) (b val)) val (if JS (str-join (js-text (js-plain a) 0) (js-text (js-plain b) 0)) (val 0)))
+(quiet (js-times-float a b) val (if JS (num-val (f* (float a) (float b))) (val 0)))
 (rare (js-mod-other (a val) (b val)) val (if JS (num-val (rest-of (as-float a) (as-float b))) (val 0)))
-(quiet (js-mixed op (a val) (b val)) val (let (x (as-fraction a) y (as-fraction b)) (num-val (case op 0 (f+ x y) 1 (f* x y) (f- x y)))))
+(def (js-mixed op (a val) (b val)) val (if (and JS (or (js-object? a) (js-object? b))) (js-asked-mixed op a b) (js-mixed-plain op a b)))
+(rare (js-asked-mixed op (a val) (b val)) val (if JS (js-mixed-plain op (js-plain a) (js-plain b)) (val 0)))
+(quiet (js-mixed-plain op (a val) (b val)) val (let (x (js-float a) y (js-float b)) (num-val (case op 0 (f+ x y) 1 (f* x y) (f- x y)))))
+(rare (js-add-asked (a val) (b val)) val (if JS (let (x (js-plain a) y (js-plain b)) (if (or (str? x) (str? y)) (str-join (js-text x 0) (js-text y 0)) (js-mixed 0 x y))) (val 0)))
 ;; Two numbers of known forms, or what is seldom: no form is asked for twice.
 (def (fractions-op k (x num) (y num)) val (num-val (num-op k x y)))
 (def (numbers-op k op (a val) (b val)) val
@@ -18,7 +21,8 @@
 (rare (js-whole-plus a (x num)) val (num-val (f+ (float a) x)))
 (def (js-add-other (a val) (b val)) val
   (if (and (str? a) (str? b)) (str-join a b) (or (str? a) (str? b)) (js-add-str a b)
-    (and (small? a) (float? b)) (js-whole-plus (int48 a) (num-of b)) (and (float? a) (small? b)) (js-whole-plus (int48 b) (num-of a)) (js-mixed 0 a b)))
+    (and (small? a) (float? b)) (js-whole-plus (int48 a) (num-of b)) (and (float? a) (small? b)) (js-whole-plus (int48 b) (num-of a))
+    (or (js-object? a) (js-object? b)) (js-add-asked a b) (js-mixed 0 a b)))
 ;; Where nobody can see the form of a and b, one question answers for both: what is no float gives no number (NaN), and so does the result.
 (def (unseen? (a val) (b val)) (if (form-asked OF-FORMLESS a) 1 (form-asked OF-FORMLESS b) (float? a) 0))
 ;; In JavaScript a whole number and the same fraction are one value. So where a fraction is usual the sum is one on all ways, and no way joins that has another form.
@@ -142,16 +146,14 @@
     (ints? a b) (= (int-of a) (int-of b))
     (js-nullish? a) (js-nullish? b) (js-nullish? b) 0
     (or (and (number? a) (number? b)) (and (str? a) (str? b)) (and (table? a) (table? b))) (lua-eq a b)
+    (or (js-object? a) (js-object? b)) (js-eq-asked a b)
     (js-eq-other a b)))
 (def (js-ne (a val) (b val)) (lua-flip (js-eq a b)))
 ;; An object is asked for its text. Of all others the numbers are compared.
 (def (js-object? (v val)) (not (or (number? v) (str? v) (js-nullish? v) (= (tag-of v) T-BOOL))))
-(rare (js-eq-other (a val) (b val))
-  (if (not JS) 0
-    (js-object? a) (if (js-object? b) (= a b) (js-eq-other (js-element-text a) b))
-    (js-object? b) (js-eq-other a (js-element-text b))
-    (and (str? a) (str? b)) (str-same a b)
-    (f= (js-float a) (js-float b))))
+(rare (js-eq-asked (a val) (b val)) (if JS (if (and (js-object? a) (js-object? b)) (= a b) (js-eq-other (js-plain a) (js-plain b))) 0))
+(quiet (js-eq-other (a val) (b val))
+  (if JS (if (and (str? a) (str? b)) (str-same a b) (or (js-nullish? a) (js-nullish? b)) (and (js-nullish? a) (js-nullish? b)) (f= (js-float a) (js-float b))) 0))
 ;; It has no metatable, or one that only says where to look on.
 (def (plain-meta? (t val)) (let (m (meta-of t)) (or (= m 0) (= (meta-word m) (load8 INDEX-ONLY 0)))))
 (rare (tables-equal (a val) (b val))
@@ -414,7 +416,7 @@
           (store2 site 22 (if (= old 0) (min fn-id 0xffff) (= old fn-id) old 0xffff))))
       v))
 (closed (index-learnt-here (t val) site) val
-  (let (o (owner-of t) cell (if (table? o) (do (if (= (class-in o) NO-CLASS) (class-given o (meta-of o))) (cell-known o (loadv site 0))) 0))
+  (let (o (owner-of t) cell (if (table? o) (do (if (= (class-in o) NO-CLASS) (class-told o)) (cell-known o (loadv site 0))) 0))
     ;; Who finds a cell that is there has it for the next of that kind, however much the site has learnt.
     ;; One whose class wasn't known until now may be what the site remembers: then it has learnt nothing.
     (if (and cell (or (>= (& (load1 site 20) (- UNUSUAL 1)) LEARNS) (and (= cell (load8 site 32)) (matched-base o (met-word (load8 site 24))))))
@@ -496,11 +498,13 @@
 ;; The low word counts list elements, the high word reserves named slots.
 ;; Allocate the list last so it can grow in place until the next allocation.
 (def (lua-table (layout val) (many val)) val
-  (finalizers-first) (then-made (if (and JS (= (tag-of many) T-MANY)) (plain-table-with layout (val (address many)))
-    (and (= (facts-say F-ROUND (val B-REGION) (val 0)) 1) (& (int many) IN-REGION)) (table-in-region layout (^ (int many) IN-REGION))
-    ;; the usual one: all is known of it but the layout. An object of JS whose names are known gets no room for more.
-    (or (= (int many) 0) (and JS (!= (keys-count layout) 0) (= (& (int many) 0xffffffff) 0))) (table-with layout)
-    (table-with-both HEAP layout (int many)))))
+  (finalizers-first)
+  (let (layout (if (and JS (= (load1 layout 0) K-VALS)) (loadv layout 8) layout))
+    (then-made (if (and JS (= (tag-of many) T-MANY)) (plain-table-with layout (val (address many)))
+      (and (= (facts-say F-ROUND (val B-REGION) (val 0)) 1) (& (int many) IN-REGION)) (table-in-region layout (^ (int many) IN-REGION))
+      ;; the usual one: all is known of it but the layout. An object of JS whose names are known gets no room for more.
+      (or (= (int many) 0) (and JS (!= (keys-count layout) 0) (= (& (int many) 0xffffffff) 0))) (table-with layout)
+      (table-with-both HEAP layout (int many))))))
 (def (table-with-both at (layout val) many) val
   (let (n (& many 0xffffffff) layout (told F-SETTLED layout layout) t (table-expecting at layout (if (and JS (!= (keys-count layout) 0)) 0 (>> many 32))))
     (if (and n (not (room-behind layout))) (store8 t 16 (new-list-at at n))) t))
@@ -537,8 +541,7 @@
 (def (lua-cell (w val)) val (let (v (at-hand w) c (allocate K-VALS 1 16 16)) (do (store8 c 8 v) c)))
 ;; The upper half of a closure's function word carries its call kind.
 ;; The capture count brings it along without an extra construction row.
-(def JS-ARROW (<< 1 32))
-(def JS-CLASS (<< 2 32))
+(def JS-NONCONSTRUCTOR (<< 1 32)) (def JS-CLASS (<< 2 32))
 (def JS-ARITY 34)   ; formal length plus one, zero on library and internal functions
 (def (js-flags x) (& x (<< -1 32)))
 (def (lua-closure f captures) val

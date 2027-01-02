@@ -2,8 +2,8 @@
 ;; function gives it a frame right behind its own, in memory where no collector looks, as the words in it say nothing of what they are.
 (use "wasm/code.qc")
 (own "core/run.qc")
-(def (core-step i) (case i 0 O-CONST 1 O-MOVE 2 O-IF 3 O-ELSE 4 O-ROUND 5 O-LEAVE 6 O-RET 7 19 8 O-STORE8 9 24 10 36 11 38 12 33 13 18 14 16 15 17 16 O-LOADV 17 20 18 21 19 22 20 34 21 35 NONE))
-(def CORE-STEPS 22)
+(def (core-step i) (case i 0 O-CONST 1 O-MOVE 2 O-IF 3 O-ELSE 4 O-ROUND 5 O-LEAVE 6 O-RET 7 19 8 O-STORE8 9 24 10 36 11 38 12 33 13 18 14 16 15 17 16 O-LOADV 17 20 18 21 19 22 20 34 21 35 22 31 NONE))
+(def CORE-STEPS 23)
 (def (other-step i)
   (case i 0 called-in-table 1 function-there 2 not-null 3 far-place 4 table-get 5 table-set 6 memory-pages 7 memory-grow 8 memory-init 9 memory-copy 10 memory-fill 11 part-dropped
     12 table-init 13 table-copy 14 table-fill 15 table-grow 16 unreachable-trap 17 struct-made 18 array-made 19 struct-there 20 array-length 21 array-got-ref 22 array-put-ref 23 array-fill 24 array-copy 25 array-init 26 array-of-part

@@ -1,0 +1,10 @@
+mode     program      start ms            x      run ms                x      peak KiB             x 
+input-sha256 mandelbrot efe43ff622cc38c2d9ee0af705c8fe8ce5362bbda17c86f8ce424bcf88fb8aff
+mandelbrot-default ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/mandelbrot.lua start-ns=572904 limit=493133.25 remove=79770.75 run-ns=12014795 limit=79331598.5 remove=0 rss-bytes=1740800 limit=903168 remove=837632
+mandelbrot-default ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit target/awfy/mandelbrot.lua start-ns=572904 limit=524058 remove=48846 run-ns=12014795 limit=15588012.5 remove=0 rss-bytes=1740800 limit=1139712 remove=601088
+mandelbrot-default init-rss-bytes=528384 limit=903168 remove=0
+default  mandelbrot      0.57 /    0.66  0.87 -       12.0 /    31.2  2.59 +       1700 /    1176  1.45 -
+default  start 0.87x, 0 of 1; speed 2.59x, 1 of 1; memory 1.45x, 0 of 1
+1 of 3 met
+
+# task-exit=0 workload=mandelbrot mode=default

@@ -231,6 +231,14 @@ The table gives raw ratio targets. Reports also show `factor`, reference cost di
 | Throughput | ≥ 1.1 | Trips per second using full time minus paired setup time (v2 and portable) or zero-trip time (v1) |
 | Memory | ≤ 1/1.1 | Peak resident set of the full run, KiB |
 
+In portable runs, a separate trial interleaves the three Quench modes.
+For each metric the default must strictly beat no-JIT, and AOT must
+strictly beat the default. This requires less startup time, higher
+throughput and less peak RSS. Each step must have a factor above 1
+at the median and in at least 80% of five or more pairs. This adds
+six order checks to the nine external 1.1× checks. A tie cannot pass.
+The order checks use the same app, trip counts, oracle and noise rules.
+
 A small Linux helper built with `cc` measures from `posix_spawn` through
 exit with a monotonic clock. Startup includes launch, initialization,
 zero-trip output and teardown with warm file caches. Compilation and Python
@@ -307,7 +315,7 @@ least 80% paired wins. Any greater than 5% regression on another metric,
 paired loss, unavailable metric, slower LLVM comparison, or lost compiler
 pass vetoes acceptance. Proofs, Lua and JavaScript smoke cases, an
 independent XS case and all selected comparisons run before promotion.
-Promotion requires the candidate to beat each matching reference by at least 1.1× on **each** of startup, peak RSS and throughput.
+Promotion requires the candidate to meet the mode order in portable runs and beat each matching reference by at least 1.1× on **each** of startup, peak RSS and throughput.
 Each metric must meet the target at the median and in at least 80% of
 the pairs. A partial gain leaves the incumbent unchanged.
 
@@ -337,15 +345,19 @@ results but provides no performance evidence.
 
 Use QuickJS `2026-06-04`, Node `v26.15.1` as the current latest stable release, and Bun `1.5.0`. Node no-JIT runs with `--jitless`. Bun no-JIT uses `BUN_JSC_useJIT=0`; default mode leaves JIT enabled. Bun's machine-code AOT build is `bun build --compile --aot`. The output is a standalone executable containing the Bun runtime, unlike a raw C or C++ executable. Compare execution time and RSS, and report file size separately as a packaged artifact.
 
-The current Linux gate results use the shared `937a08bbe3` Lua+JavaScript binary. The exact 4,870,144-byte image has SHA-256 `9a6d0a2dabf0fa6053cec4754b19ec3b9da34389ef6643ec1c9b17ca6c14f627`. Raw logs and provenance are in [numbers/linux-937a](numbers/linux-937a/); [numbers/linux-8c](numbers/linux-8c/), [numbers/linux-44a](numbers/linux-44a/), [numbers/linux-3a1](numbers/linux-3a1/), [numbers/linux-f835](numbers/linux-f835/), [numbers/linux-114](numbers/linux-114/), [numbers/linux-c41b](numbers/linux-c41b/), [numbers/linux-9bf7](numbers/linux-9bf7/), [numbers/linux-9d07](numbers/linux-9d07/) and [numbers/linux-122](numbers/linux-122/) remain earlier checkpoints. The Lua board uses Lua 5.5.0, LuaJIT 2.1.1737090214 and per-workload C++ references, with 15 startup and 3 runtime samples for each of 42 workload-mode groups. All 42 Lua jobs exited successfully. Lua full-workload passes are 11/14 no-JIT (the strictest of Lua 5.5 and LuaJIT -joff), 7/14 default (LuaJIT with JIT on) and 5/14 AOT (per-workload C++). Compared with 8c, only Lua NBody no-JIT moves from miss to pass; the other Lua mode totals are unchanged.
+The latest complete Linux gate snapshot is the c4df49167c board in [numbers/linux-c4](numbers/linux-c4/). Its normalized external-reference ratios are in [numbers/linux-gates.tsv](numbers/linux-gates.tsv), and its independent strict raw mode-order check is in [numbers/linux-c4/mode-order.tsv](numbers/linux-c4/mode-order.tsv), with combined results in [numbers/linux-c4/mode-order-summary.tsv](numbers/linux-c4/mode-order-summary.tsv). The board pins Quench and all workload inputs and preserves missing references without pass credit. Source commits after c4df49167c are not represented. See [the board summary](numbers/linux-c4/summary.md) for full-mode counts and [provenance](numbers/linux-c4/provenance.txt) for exact pins and protocol. The older unmodified 2f7d32f368 control remains archived under [numbers/linux-2f7d](numbers/linux-2f7d/).
 
-The JavaScript board uses Node v26.15.1, QuickJS 2026-06-04, Bun 1.5.0 and available native references, with 3 runs per workload-mode. All 24 Quench JavaScript output checks match Node. JavaScript has 18 complete groups, 5 partial groups and 1 unavailable group: Crypto and DeltaBlue retain valid-reference fallbacks for supported modes; Crypto AOT has no usable references; Earley-Boyer and RegExp AOT lack native references. DeltaBlue's Bun AOT executable fails startup because the stock source assigns `Object.prototype.inheritsFrom`, which is read-only in the compiled binary. Partial and unavailable comparisons are not full-reference passes. JS strict full-reference passes are 0/8 no-JIT, 2/8 default and 1/8 AOT. Combined strict passes are 26/66. Generated per-workload cost ratios and current totals are in [RICE.md](RICE.md).
+The shared gate tool writes both normalized external rows and optional mode-order sidecars from the same raw `MEASURE` parser:
 ```sh
-python3 bench/linux_gates.py benches/numbers/linux-937a/lua \
-  benches/numbers/linux-937a/lua benches/numbers/linux-937a/js \
-  --baseline 937a08bbe3 \
-  --js-baseline 937a08bbe3 \
-  -o benches/numbers/linux-gates.tsv
+python3 bench/linux_gates.py benches/numbers/linux-c4/lua \
+  benches/numbers/linux-c4/lua/aot \
+  benches/numbers/linux-c4/js \
+  --baseline c4df49167c --js-baseline c4df49167c \
+  --js-aot-logs benches/numbers/linux-c4/js-aot-overrides \
+  --js-aot-baseline c4df49167c \
+  --mode-order-output benches/numbers/linux-c4/mode-order.tsv \
+  --mode-order-summary benches/numbers/linux-c4/mode-order-summary.tsv \
+  -o /tmp/linux-gates-check.tsv
 ```
 
 ## Rules

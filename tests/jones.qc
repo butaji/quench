@@ -27,7 +27,8 @@
     9 (if (u< x -1) (+ x 3) (+ x 9))
     10 (+ x (- (+ x 8) (+ x 5)))
     x))
-(rare (cold-call x) (+ x 3))
+(room COLD-CALLS 8)
+(rare (cold-call x) (do (store8 COLD-CALLS 0 x) (+ x 3)))      ; mix opens a cold one that only works with numbers, this one not
 (rare (cold-value x) (+ x 4))
 (def (dispatch k x) (+ k x (block-on B-COMPACT)))
 (family DISPATCH dispatch 2)
@@ -190,7 +191,7 @@
       (check (pays-now? n) "entry still delayed after repayment\n")
       (store4 p 4 0) (store8 p COST-SO-FAR 0))
     (rec warm (i 0)
-      (if (< i (+ WORTH 5))
+      (if (< i (+ (price-of (fn n)) 5))
         (do (check (= (lua-one-2 c (int-word i) (int-word i)) (int-word 42)) "guard warmup failed\n")
             (if (= i 7) (check (not (alias-of n)) "loopless function compiled prematurely\n"))
             (warm (+ i 1)))))
@@ -203,7 +204,7 @@
   (let (src "return function(x) if x then return x else return 123 end end"
         n (made) entry (parse (+ src 8) (load8 src 0)) c (lua-closure n 0))
     (rec warm (i 0)
-      (if (< i (+ WORTH 5))
+      (if (< i (+ (price-of (fn n)) 5))
         (do (check (= (lua-one-1 c (int-word i)) (int-word i)) "warmup failed\n")
             (warm (+ i 1)))))
     (check (alias-of n) "missing native entry\n")
@@ -408,15 +409,15 @@
     (check (and (= (load4 p 8) 0xd503201f) (= (load4 p 16) 0xf9400020) (= mark (load8 OWN-AT 0))) "branch target or scratch lost\n"))
   (rec go (k 0)
     (if (< k STEP-COUNT)
-      (let (n (+ STEPS k) f (fn n) empty (= (items-of k) (two-rows (just lua-nothing) (as-a O-RET))))
-        (check (= (< (load8 (+ NEXT-STEP (<< k 3)) 0) 0) (= (item-op (items-of k)) O-NUMBER)) "wrong constant source\n")
+      (let (n (+ STEPS k) f (fn n) ops (items-of (step-source k)) empty (= ops (two-rows (just lua-nothing) (as-a O-RET))))
+        (check (= (< (load8 (+ NEXT-STEP (<< k 3)) 0) 0) (= (item-op ops) O-NUMBER)) "wrong constant source\n")
         ;; At most a plain call, a tail return and a fused continuation.
-        (if (= (item-op (items-of k)) O-CALL)
-          (let (op (step-head (items-of k)))
+        (if (= (item-op ops) O-CALL)
+          (let (op (step-head ops))
             (rec scan (i (load2 (first-place op) 0) depth 0 seen 0)
               (if i
                 (do (check (and (< depth 3) (<= i STEP-COUNT)) "wide call step budget\n")
-                    (check (= (step-head (items-of (- i 1))) op) "wrong call target\n")
+                    (check (= (step-head (items-of (step-source (- i 1)))) op) "wrong call target\n")
                     (scan (link-next (load8 (+ NEXT-STEP (<< (- i 1) 3)) 0)) (+ depth 1) (or seen (= i (+ k 1)))))
                 (check seen "unreachable call step\n")))))
         ;; A closed step ships only code. Check the actual block for calls.

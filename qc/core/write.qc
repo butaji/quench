@@ -679,7 +679,6 @@
       (do (store4 x 24 (+ b 1)) (store8 y 0 (| (load8 x 0) (load8 y 0))) (store8 y 8 (| (load8 x 8) (load8 y 8))) (store8 COPIED 24 1)))))
 (def (each-copy n f) (rec go (i (load8 COPIED 32)) (if (< i n) (let (r (row i)) (do (if (and (= (row-op r) 1) (= (kind (row-d r)) (kind (row-a r)))) (call f (row-d r) (row-a r) i)) (go (+ i 1)))))))
 (def (times-written r) (+ (load8 COPIED 8) (load8 REGISTERS 0) r))   ; 0, 1, or more than 1
-(def (copy-seen d a i) (if (> (load1 (times-written d) 0) 1) (do (copy-noted d) (copy-noted a) (if (< (min (copy-bit d) (copy-bit a)) 0) (store8 COPIED 40 (min i (load8 COPIED 40)))))))
 ;; What is written once stays apart, but for a sum: its reader may take it in as it is, a comparison into its jump for one.
 ;; Behind the first turn only what a round makes of its own value: longer lives of all others cost large functions registers.
 (def NEAR-ROWS 12)
@@ -689,11 +688,13 @@
       (if (and (writes (row-op r)) (= (row-d r) a))
         (and (u< (- (row-op r) 24) 12) (or (= (row-a r) d) (= (row-b r) d) (made-of-own? d (row-a r) (- k 1) stop) (made-of-own? d (row-b r) (- k 1) stop)))
         (made-of-own? d a (- k 1) stop)))))
+(def (may-join? d a i) (or (= (load8 COPIED 32) 0) (made-of-own? d a (- i 1) (- i NEAR-ROWS))))
+(def (copy-seen d a i) (if (and (> (load1 (times-written d) 0) 1) (may-join? d a i)) (do (copy-noted d) (copy-noted a) (if (< (min (copy-bit d) (copy-bit a)) 0) (store8 COPIED 40 (min i (load8 COPIED 40)))))))
 (def (copy-tried d a i)
   (let (x (copy-bit d) y (copy-bit a))
     (if (and (>= x 0) (>= y 0)
-             (if (load8 COPIED 32) (made-of-own? d a (- i 1) (- i NEAR-ROWS))
-               (or (> (load4 (copy-word y) 28) 1) (let (op (load4 (copy-word y) 20)) (or (u< (- op 24) 12) (u< (- op 40) 4))))))
+             (may-join? d a i)
+             (or (load8 COPIED 32) (> (load4 (copy-word y) 28) 1) (let (op (load4 (copy-word y) 20)) (or (u< (- op 24) 12) (u< (- op 40) 4)))))
       (made-one (as-one y) (as-one x)))))
 (def (copies-joined) (rec go (from 0) (do (store8 COPIED 32 from) (store8 COPIED 40 HIGHEST) (copies-of-turn) (if (< (load8 COPIED 40) (rows)) (go (load8 COPIED 40))))))
 (closed (copies-of-turn)

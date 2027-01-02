@@ -79,3 +79,48 @@ var bad = `\8`
 var bad = `\00`
 var bad = `\x1`
 var bad = `\u{110000}`
+class Both { constructor() {} constructor() {} }
+var C = class Bad { broken( {} }
+class {}
+class C { m(x = yield) {} }
+"use strict"; var obj = { yield };
+var obj = { m(x,x) {} }
+var obj = { this }
+var obj = { "value" }
+var obj = { if }
+var obj = { __proto__: {}, "__proto__": null }
+class yield {}
+var #name = 3
+class DuplicatePrivate { #x; #x; }
+class DuplicateStaticPrivate { #x; static #x; }
+class ForbiddenPrivateConstructor { #constructor; }
+class Same { get #n(){} static set #n(x){} }
+class Twice { get #n(){} get #n(){} }
+class C { static prototype(){} }
+class C { static "prototype"; }
+class C { constructor = 1; }
+class C { static "constructor"; }
+class C { get constructor(){} }
+class C { *constructor(){} }
+class C { async constructor(){} }
+class C { m(...a = []){} }
+class C { m(...a,){} }
+const f = (...a, b) => b;
+let [...r = []] = [];
+let {...r = {}} = {};
+async function f() { var await; }
+async function f() { var aw\u0061it; }
+async function f() { await: ; }
+async function f(await) {}
+async function f({await}) {}
+async function f() { \u0061wait 0; }
+async function f() { return {await}; }
+function* g() { var yield; }
+function* g() { y\u0069eld: ; }
+function* g({yield}) {}
+function* g() { y\u0069eld 0; }
+\u0061sync function f() {}
+const o = { \u0061sync f() {} };
+let { cl\u0061ss } = {};
+(function* yield() {});
+(async function await() {});

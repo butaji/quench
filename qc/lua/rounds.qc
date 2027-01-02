@@ -37,6 +37,7 @@
   (let (g (runs pc) at (call-at pc))
     (if (= g lua-closure) (do (store4 (+ MADE-ROUND (* 4 (origin (load8 (+ (fn-constants (fn n)) (* 8 (pool-place (last-put (fn n) (row-a pc) pc)))) 0)))) 0 (stamp)) 0)
       (= g lua-close-vars) 1
+      (asks-plain g) (or (some-of (load8 at 24) answers-itself?) (and (= (asks-plain g) 2) (some-of (load8 at 8) answers-itself?)))
       (not (calls? g)) 0
       (load8 at 0) (do (calls-in (version-of-call at)) 0)
       (some-of (load8 at 24) follows-one))))

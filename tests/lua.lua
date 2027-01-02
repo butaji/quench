@@ -1030,6 +1030,13 @@ for _, near in ipairs({0, 64, 1000, 1 << 31, 1 << 46, 1 << 47, 1 << 53, 1 << 61,
   for off = -9, 9 do all(near + off) all(-near + off) end
 end
 for a = -40, 40 do all(a) all(a + 0.5) end
+local function quotient_and_remainder(a, b)
+  local q, r = a // b, a % b
+  assert(q * b + r == a and r >= 0 and r < b)
+end
+for _, a in ipairs({math.mininteger, math.maxinteger, -100003, -7, -1, 0, 1, 7, 100003}) do
+  quotient_and_remainder(a, 100003)
+end
 end
 
 -- a method for one operation says nothing about the others, and each is found however it came into the metatable

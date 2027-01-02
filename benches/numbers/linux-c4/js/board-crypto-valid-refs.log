@@ -1,0 +1,11 @@
+input-sha256 crypto full=38fd75a63b53de120bfb5db100f9c9c1944a4e9384bba85b4a6da221d78f5b58 startup=013aa4b4145e2955a0282d530edfd8b9562b0934c50804a00f32ad6d80f7f72c aot=996a2e7d9c4a24810f6bfb62e65deea6500faada2d4ff3f2982344e9816b4510
+crypto no-jit ok run 27.16 ms
+crypto-js-no-jit ref1 /tmp/js-runtimes-9bf7/node/bin/node --jitless start-ns=3387917 limit=13023404.25 remove=0 run-ns=25385271 limit=37943685 remove=0 rss-bytes=1232896 limit=11707392 remove=0
+crypto-js-no-jit ref2 /tmp/js-runtimes-9bf7/quickjs/qjs start-ns=3387917 limit=1936938 remove=1450979 run-ns=25385271 limit=32984263 remove=0 rss-bytes=1232896 limit=573440 remove=659456
+crypto-js-no-jit init-rss-bytes=839680 limit=573440 remove=266240
+crypto default ok run 18.23 ms
+crypto-js-default ref1 /tmp/js-runtimes-9bf7/node/bin/node start-ns=2042459 limit=11683849.5 remove=0 run-ns=17222295 limit=13813215.5 remove=3409079.5 rss-bytes=3141632 limit=14594048 remove=0
+crypto-js-default body-run-ns=15179836 limit=13813215.5 remove=1366620.5
+crypto-js-default init-run-ns=2042459 limit=13813215.5 remove=0
+
+# task-exit=1 workload=crypto valid-refs=1

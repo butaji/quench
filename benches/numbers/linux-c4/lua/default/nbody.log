@@ -1,0 +1,12 @@
+mode     program      start ms            x      run ms                x      peak KiB             x 
+input-sha256 nbody 0979c957c9f412bee26d82df222a676e76dab74e990567518608b4bb519d0068
+nbody-default ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/nbody.lua start-ns=605242 limit=507727.5 remove=97514.5 run-ns=17057899 limit=201355942.5 remove=0 rss-bytes=1761280 limit=841728 remove=919552
+nbody-default ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit target/awfy/nbody.lua start-ns=605242 limit=543895.5 remove=61346.5 run-ns=17057899 limit=16058676.5 remove=999222.5 rss-bytes=1761280 limit=1065984 remove=695296
+nbody-default body-run-ns=16452657 limit=16058676.5 remove=393980.5
+nbody-default init-run-ns=605242 limit=16058676.5 remove=0
+nbody-default init-rss-bytes=413696 limit=841728 remove=0
+default  nbody           0.61 /    0.68  0.89 -       17.1 /    32.1  1.88 -       1720 /    1096  1.57 -
+default  start 0.89x, 0 of 1; speed 1.88x, 0 of 1; memory 1.57x, 0 of 1
+0 of 3 met
+
+# task-exit=0 workload=nbody mode=default

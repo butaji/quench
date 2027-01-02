@@ -1,0 +1,10 @@
+mode     program      start ms            x      run ms                x      peak KiB             x 
+input-sha256 sieve fcba8d0307cdfeaf9a59a55cf2236502d0daf557a605d578f38057d6c01bf8b3
+sieve-default ref1 /tmp/quench-runtimes/lua-5.5.0/src/lua target/awfy/sieve.lua start-ns=525081 limit=456342.75 remove=68738.25 run-ns=25023839 limit=198434056.5 remove=0 rss-bytes=1777664 limit=961536 remove=816128
+sieve-default ref2 /tmp/quench-runtimes/luajit/usr/bin/luajit target/awfy/sieve.lua start-ns=525081 limit=507615.75 remove=17465.25 run-ns=25023839 limit=34126477.5 remove=0 rss-bytes=1777664 limit=2417664 remove=0
+sieve-default init-rss-bytes=413696 limit=961536 remove=0
+default  sieve           0.53 /    0.61  0.86 -       25.0 /    68.3  2.73 +       1736 /    1252  1.39 -
+default  start 0.86x, 0 of 1; speed 2.73x, 1 of 1; memory 1.39x, 0 of 1
+1 of 3 met
+
+# task-exit=0 workload=sieve mode=default

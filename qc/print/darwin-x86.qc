@@ -31,6 +31,7 @@
                    (b 0x85) (b 0xd2) (put-text)                      ; test edx, edx
                    (load-word 11 0)                                  ; xor r11d, r11d (after syscall!)
                    (bsd-x86 2))                                      ; fork
+      (= n 35) (do (bsd-x86 334) (load-word 7 -1) (load-word 6 -1) (load-word 2 1) (load-word 10 1) (rm 1 0x8b 9 7 8) (rm 1 0x8b 8 7 0))
       (do
         (if (= n 9)
           (do (bsd-x86 197)

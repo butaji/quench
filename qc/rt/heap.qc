@@ -363,23 +363,37 @@
   (let (own (& (+ OWN (load8 OWN-AT 0) PAGE -1) (- 0 PAGE)))
     (do (turn-away own (- (+ OWN WORK-SIZE) own)) (turn-away TURNS-2 (+ ARG-BYTES (<< 1 28))) (turn-away TURNS-3 (<< 1 27)))))
 ;; Linux reads what lies up to 64 KB around a page that is read too, but no further than a mapping goes, and a run needs little of each place. So every second part of
-;; BY bytes stays out of a core dump: then each is a mapping of its own. Each call takes time: single pages are for runs that compile nothing.
+;; BY bytes stays out of a core dump: then each is a mapping of its own. Small pieces save memory where accesses are sparse, but each split costs a call.
 ;; Where pages can be asked for alone (`pages-alone`, on/linux.qc), three calls do for the whole image: half a millisecond of each run that compiles nothing.
 ;; The library lies beside the compiler: in one piece each function of it that a run uses would bring 64 KB.
 ;; The second record says where an open program's rows and the apart code lie, and how long that and the code of a usual run before it are (qx/image.qc).
 (def (mapped-by from end by) (rec go (p (pointer (& from (- 0 by)))) (if (< p end) (do (sys 28 p by 16) (go (+ p (* 2 by)))))))
 (def WHOLE-FROM (<< 1 18))   ; a heap of so much is used up whole: then the system may give it in large pieces
-(room PAGES-ALONE 8)
+;; Only split the ends needed to start. Allow two read-ahead windows for the first records and the library beside the steps.
+;; The reader comes first in the apart code: allow as much for it as for a usual run, clamped to the segment.
+;; Keep the original end of the records for the first compilation. More functions may have been read by then.
+(def (record-cut end) (min end (+ (fn FIRST-OWN) (* 2 AROUND))))
+(def (reader-cut far) (min (load8 (fn 1) 16) (+ far (load4 (fn 1) 60))))
+(def (library-cut far) (max (reader-cut far) (- (load8 (fn 1) 16) (* 2 AROUND))))
+(room RECORDS-END 8)
 (rare (all-parted compiles)
-  (let (rows (load8 (fn 1) 40) far (load8 (fn 1) 48) near (- far (load4 (fn 1) 60)) by (if compiles (<< 1 14) PAGE))
+  (let (rows (load8 (fn 1) 40) far (load8 (fn 1) 48) near (- far (load4 (fn 1) 60)) end (fn (made)))
     (if rows
       (do (small-pieces 1)
-          (if (pages-alone (pages (- (fn FIRST-OWN) PAGE)) (+ far (load4 (fn 1) 56))) (store8 PAGES-ALONE 0 1)
-            (do (mapped-by near far by) (mapped-by (fn FIRST-OWN) (fn (made)) by) (mapped-by far (load8 (fn 1) 16) (<< 1 14))))))))
+          (if (not (pages-alone (pages (- (fn FIRST-OWN) PAGE)) (+ far (load4 (fn 1) 56))))
+            (do (store8 RECORDS-END 0 end)
+                (mapped-by near far (if compiles (* 2 PAGE) PAGE))
+                (mapped-by (fn FIRST-OWN) (record-cut end) PAGE)
+                (mapped-by far (reader-cut far) (<< 1 14))
+                (mapped-by (library-cut far) (load8 (fn 1) 16) PAGE)))))))
 ;; The rows are parted when the first function gets hot: many runs end before.
 (rare (rows-parted)
-  (let (rows (load8 (fn 1) 40) far (load8 (fn 1) 48))
-    (if rows (do (store8 (fn 1) 40 0) (if (load8 PAGES-ALONE 0) 0 (do (mapped-by rows (- far (load4 (fn 1) 60)) PAGE) (mapped-by (load8 (fn 1) 16) (+ far (load4 (fn 1) 56)) PAGE)))))))
+  (let (rows (load8 (fn 1) 40) far (load8 (fn 1) 48) end (load8 RECORDS-END 0))
+    (if rows (do (store8 (fn 1) 40 0)
+      (if end (do (mapped-by (record-cut end) end (<< 1 14))
+                  (mapped-by (reader-cut far) (library-cut far) (<< 1 14))
+                  (mapped-by rows (- far (load4 (fn 1) 60)) PAGE)
+                  (mapped-by (load8 (fn 1) 16) (+ far (load4 (fn 1) 56)) PAGE)))))))
 (moves (collect want)
   (only-at-run)
   (rec go (i (load8 SOON-NOTED 0))
@@ -412,10 +426,11 @@
         (do
           (if more (do (seldom more) (sys 11 (if (< old (+ source size)) source (- source PAGE)) (+ span PAGE))))
           (store8 HELD-FROM 0 0)
-          ;; A budget leaves room for a copy. A heap that slides needs none: new objects get as much as is alive, more while it grows, and always what it has reached before.
+          ;; The budget includes the live set. A sliding heap starts new allocations after it,
+          ;; so count it once. Keep at least another live set and the previous high-water mark.
           ;; A pending list can exceed the live set. Always leave room for it
           ;; or a second slide will find nothing to reclaim and repeat forever.
-          (spaces! at-then size-then to end (if (not (and stays want)) budget (max (- (had-before used slides) live) (max want (if (< (<< freed 1) made) (+ budget live) live)))) stays)
+          (spaces! at-then size-then to end (if (not (and stays want)) budget (max (- (had-before used slides) live) (max want (max live (- budget live))))) stays)
           ;; From now on the heap stays here: nobody needs the other spaces.
           (if (and stays (not slides)) (do (seldom slides) (emptied at-then to) (emptied (load8 HEAP 8) (+ at-then (* SPACES size-then)))))
           ;; A full next window will force a new arena. Drop the empty destination now.
@@ -439,8 +454,17 @@
 (def (copy-object p h)
   (let (to (load8 HEAP 48) n (header-size h))
     (store8 HEAP 48 (+ to n))
-    (copy-four to p)
-    (rec go (q (+ to 32) r (+ p 32))
-      (if (< q (+ to n)) (do (copy-four q r) (go (+ q 32) (+ r 32)))))
+    (if (and (> n SLIDES-FROM) (or (= (& h 255) K-TABLE) (= (& h 255) K-ARRAY)))
+      ;; Only the forwarding word and a possible K-WITHIN header are read again.
+      ;; Its offset fits in one byte of words. Keep the prefix, release only whole pages.
+      (rec more (i 0)
+        (if (< i n)
+          (let (j (min n (+ i WHOLE-FROM)))
+            (copy8 (+ to i) (+ p i) (>> (- j i) 3))
+            (emptied (+ p (max i PAGE)) (+ p j))
+            (more j))))
+      (do (copy-four to p)
+          (rec go (q (+ to 32) r (+ p 32))
+            (if (< q (+ to n)) (do (copy-four q r) (go (+ q 32) (+ r 32)))))))
     (store8 p 0 to)
     to))

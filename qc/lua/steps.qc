@@ -521,10 +521,10 @@
              (= (row-op c) O-CONST) (= (row-op put) lua-set-index) (= (row-d put) (row-d c)))
       (store4 start 4 (pool-place c)))
     (store2 r 0 lua-fill)))
-;; What runs ONCE has no later walk to keep its rows for: its steps take their place.
+;; What runs ONCE has no later walk to plan for, and its steps take the place of its rows, unless a loop in it may still be compiled.
 (def ONCE 3)
 (closed (steps-made f fast steps)
-  (let (mark (load8 OWN-AT 0) n (fn-count f) kept (fn-rows f) loops (= (step-word f) 1) rows (if (and (!= fast ONCE) (or fast (keeps-rows))) (if steps steps (row-room (* ROW n))) kept))
+  (let (mark (load8 OWN-AT 0) n (fn-count f) kept (fn-rows f) loops (= (step-word f) 1) rows (if (if (= fast ONCE) (and loops (keeps-rows)) (or fast (keeps-rows))) (if steps steps (row-room (* ROW n))) kept))
     ;; Until the first walk the step word is one only for a body containing a loop.
     (if (and loops (not (ahead?)))
       (do (if (keeps-rows) (tell-ends f mark -1))
@@ -534,7 +534,7 @@
               (if (and (not JS) (= (row-op r) lua-table)) (let (at (do (store8 HOME 0 0) (filling-loop f r (row-d r) 0))) (if at (prepare-fill f at r))))
               (go (+ i (row-width r))))))))
     (if (or (not fast) loops) (do (if (not (ahead?)) (places-given f (if fast (first-loop f) 0))) (if (!= rows kept) (copy rows kept (* n ROW))) (jumps-aimed rows n) (store8 f 0 rows)))
-    (steps-written f rows n (if (and fast loops) LOOPS-ONLY (!= fast 0)))
+    (steps-written f rows n (if (and (= fast 1) loops) LOOPS-ONLY (!= fast 0)))
     (store2 f 36 (max (fn-registers f) 7))   ; what a call gives has room
     (store8 OWN-AT 0 mark)
     ;; A large plan was one of the main function's: the system gets all but its first page back.

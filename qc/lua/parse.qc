@@ -28,6 +28,7 @@
 (def F-ABOUT 248) (def F-FRAME-AT 256)   ; for texts that tell (told.qc)
 (def F-PEAK 264)          ; behind the highest register in use since the last statement
 (def F-STATEMENT 272)     ; how many rows there were then
+(def F-LABELS F-STATEMENT) ; in JavaScript, which has no use for that: the labels around
 (def F-LINE 280)          ; where it begins, 0 for the text itself
 (def F-END 288)
 
@@ -156,7 +157,7 @@
   (s ROW-TOP (- (g ROW-TOP) 1)))
 (def UNARY 12)
 ;; What `and` and `or` do, and the signs that write to what stands on their left.
-(def EACH-OF 1) (def ONE-OF 2)
+(def EACH-OF 1) (def ONE-OF 2) (def UNLESS-NULL 3)
 (def STEPS-BY 200) (def WRITES-TO 201)
 ;; THE TOKENS, as a grammar asks for them.
 (def (token-now) (g TOK))
@@ -180,9 +181,9 @@
 (def DEPTH 96)
 (def (deeper n) (s DEPTH (+ (g DEPTH) n)) (if (and (> n 0) (> (g DEPTH) 200)) (syntax "chunk has too many syntax levels")))
 ;; Only the first operator can have the leading literal, LEFT, as its left operand. A choice keeps a record of what stands on its left.
-(def (chooses? k) (u< (- (op-of k) EACH-OF) 2))
+(def (chooses? k) (u< (- (op-of k) EACH-OF) 3))
 (def (left-side test) (if (chooses? (g TOK)) (int (choice-of (g TOK) test)) (before-next)))
-(def (tests-on k test) (and (chooses? k) test))
+(def (tests-on k test) (and (chooses? k) (!= (op-of k) UNLESS-NULL) test))
 ;; What == asks when both sides are guaranteed numbers: then it is ===.
 (def (number-op? op)
   (case op (lua-band lua-bor lua-bxor lua-shl lua-shr js-ushr lua-bnot lua-sub lua-mul lua-div lua-mod lua-unm js-number) 1 0))
@@ -196,6 +197,7 @@
     op))
 ;; The row that makes what stands in register R, looked for from AT up.
 (def (row-making r at) (if (= (row-d at) r) at (row-making r (- at ROW))))
+(def (both-worked op l r) (if (and JS (= op lua-pow)) (helped js-power l r -1) (emit-op op l r -1)))
 (closed (both-sides k l mark left test)
   (if (chooses? k) (choice-made (pointer l))
     (let (r (single -1) op (op-of k) op (if JS (numeric-told op l r) op) r (if (and JS (= op js-is)) (emit-op lua-index r (name-reg r (js-prototype)) -1) r))
@@ -229,12 +231,13 @@
                   turned (emit-op op r l -1)
                   (emit-op op l r -1)) 0))
           (or (= op lua-lt) (= op lua-le) (and JS (= op js-is))) (seen X-TRUTH (emit-op op l r -1) 0)
-          (seen X-VALUE (emit-op op l r -1) 0))))))
+          (seen X-VALUE (both-worked op l r) 0))))))
 ;; a and b, a or b: b is only worked out when a doesn't decide. Truth values stay truth values as long as both sides are some.
 ;; a and b or c, where b is always true: a alone chooses, and the rows from its copy on are written anew.
 (def C-RAW 0) (def C-OWN 8) (def C-TO 16) (def C-COPY 24) (def C-IF 32) (def C-OTHER 40) (def C-TEST 48) (def C-KIND 56)
+(def (some-seen v) (if JS (emit-op lua-flip (null-seen? v) 0 -1) 0))
 (closed (choice-of k test)
-  (let (w (record 64) one (= (op-of k) ONE-OF))
+  (let (w (record 64) one (!= (op-of k) EACH-OF) unless (and JS (= (op-of k) UNLESS-NULL)) test (if unless 0 test))
     (store8 w C-TEST test) (store8 w C-KIND one)
     (if (and (not JS) one (not test) (= (e-kind) X-VALUE) (e-b))
       (let (d (e-a) copy (- (e-b) 1) i (row-of (- (row-count) 3)) b (load8 (row-of (- (row-count) 2)) 0) truth (load8 (- i ROW) 0) t (row-a i) whole (= (row-op (- i ROW)) lua-truth))
@@ -242,8 +245,8 @@
         (if whole (store8 (row-of (emit 0 0 0 0)) 0 truth))
         (store8 w C-RAW 0) (store8 w C-TO d)
         (let (i (emit O-IF 0 t 0)) (do (store8 (row-of (emit 0 0 0 0)) 0 b) (store8 w C-IF i))))
-      (let (raw (or test (= (e-kind) X-TRUTH)) v (if raw (truth) (single -1))
-            own (or test (and (not raw) (made-for v))) d (if own v (reg)) copy (if own (row-count) (emit (if raw lua-bool O-MOVE) d v 0)) t (if raw v (emit-op lua-truth v 0 -1)))
+      (let (raw (and (not unless) (or test (= (e-kind) X-TRUTH))) v (if raw (truth) (single -1))
+            own (or test (and (not raw) (made-for v))) d (if own v (reg)) copy (if own (row-count) (emit (if raw lua-bool O-MOVE) d v 0)) t (if raw v (if unless (some-seen v) (emit-op lua-truth v 0 -1))))
         (store8 w C-RAW raw) (store8 w C-OWN own) (store8 w C-TO d) (store8 w C-COPY copy) (store8 w C-IF (emit O-IF 0 t 0))))
     (store8 w C-OTHER (if one (let (o (emit O-ELSE 0 0 0)) (do (aim! (load8 w C-IF) o) o)) (load8 w C-IF)))
     (s F-FREE (+ (load8 w C-TO) 1))
@@ -473,7 +476,7 @@
     (copy outer P PARSER-SIZE)
     ;; A protected JS block runs as a function but inherits the enclosing
     ;; function's source line. Zero still denotes script code.
-    (function-start self mine (if (and JS (= method 2)) (g F-LINE) line))
+    (function-start self mine (if (and JS (= method 2)) (g F-LINE) line) (if JS (if (= method 2) (<< (later-around) LATER-BITS) (& method -16)) 0))
     (if (telling?) (told-function line))
     (let (n (call text method line))
       ;; Restore the enclosing slots before forwarding captures or reading the body again.
@@ -482,15 +485,15 @@
       (if (and (> (g LEARNED) (g F-LOCALS)) (not (load8 outer LEARNED)))
         (do (rewind-functions first mark) (pop-locals (g F-LOCALS)) (copy P outer PARSER-SIZE) (function-read text method self global))
         (let (f (do (if (and JS (!= method 2) (not (returned?))) (emit O-RET 0 (constant (reg) (val 0)) 0)) (function-end (if JS (& n 0xffffffff) n))) ups (g F-UPS)
-              flags (if JS (| (js-flags n) (case method 1 JS-ARROW 3 JS-CLASS 0)) 0))
+              flags (if JS (| (js-flags n) (case (& method 15) (1 4) JS-NONCONSTRUCTOR 8 JS-CLASS (if (& method 16) JS-NONCONSTRUCTOR 0))) 0))
           (copy (+ P F-ROWS) (+ outer F-ROWS) (- F-END F-ROWS))
           ;; Script functions that capture only globals already have all their inputs.
           (if (and JS global (not (eval-env)) (or (not ups) (and (= ups 1) (= (load4 mine 0) 0))))
             (do (if (not (g LEARNED)) (let (c (main-closure f)) (store8 c 8 (| f flags)) (raw-set (loadv ROOTS R-GLOBALS) global c))) 0)
             (closure f ups mine flags)))))))
-(def (function-start self mine line)
+(def (function-start self mine line kind)
   (s F-ROWS (g ROW-TOP)) (s F-POOL (g POOL-TOP)) (s F-LOCALS (g LOCAL-TOP)) (s F-FREE 1) (s F-MOST 2) (s F-UPS 0) (s F-LOOP -1) (s F-CONT -1) (s F-FIRST HIGHEST)
-  (s F-SELF self) (s F-LINE line) (s F-MANY 0) (s F-UPVALUES mine) (s F-FRESH 1) (s F-PEAK 1) (s F-STATEMENT 0) (s F-FRAME (g FRAME-TOP)) (s F-ROUNDS 0))
+  (s F-SELF self) (s F-LINE line) (s F-MANY 0) (s F-UPVALUES mine) (s F-FRESH 1) (s F-PEAK (if JS kind 1)) (s F-STATEMENT 0) (s F-FRAME (g FRAME-TOP)) (s F-ROUNDS 0))
 (closed (closure f ups mine flags)
   (let (d (reg))
     (emit lua-closure d (plain-constant f) (plain-constant (if JS (| ups flags) (+ ups (telling?)))))
@@ -505,19 +508,21 @@
 (def TAKES-LIST 1000)
 (def (parameters-begin method)
   (let (from (g LOCAL-TOP))
-    (if method (let (i (new-local (name-of (if JS "this" "self")) 0)) (if (< (g F-SELF) -1) (store8 (local i) 24 (load8 (local (- -2 (g F-SELF))) 24)))))
+    (if (or JS method) (let (i (new-local (name-of (if (not JS) "self" method "this" " ")) 0)) (if (< (g F-SELF) -1) (store8 (local i) 24 (load8 (local (- -2 (g F-SELF))) 24)))))
     from))
 (def (no-parameter) (syntax "<name> or '...' expected"))
+(def (rest-gathered l n to) (if JS (let (mark (g F-FREE)) (do (array-of (emit-op lua-rest l (plain-constant n) -1) to) (s F-FREE mark)))))
 (closed (parameters-over from dots at)
-  (let (n (- (g LOCAL-TOP) from) first (reserve n) args (if JS (do (store8 FUNCTIONS 0 (js-names at 0 0)) (g F-MANY)) 0)
-        listed (or args dots (> n MOST-ARGS)) l (if listed (reg) 0))
-    (if listed (do (if (!= l 1) (emit O-MOVE l 1 0)) (unpack l first n)))
-    (if (and JS args) (if (js-whole? at) (let (mark (g F-FREE)) (do (emit js-arguments args (table-row) l) (s F-FREE mark) (s F-MANY 0))) (s F-MANY l)))
+  (let (n (- (g LOCAL-TOP) from) first (reserve n) rest (and JS (& dots REST-LAST)) args (if JS (do (store8 FUNCTIONS 0 (if (= at NO-BODY) 0 (js-names at (& dots (+ FOR-ARROW NAMED-LATER))))) (g F-MANY)) 0)
+        arity (if JS (if (& dots NAMED-LATER) (>> dots 8) rest 0 n) 0) dots (and (not JS) dots) listed (or args dots rest (> n MOST-ARGS)) l (if listed (reg) 0))
+    (if listed (do (if (!= l 1) (emit O-MOVE l 1 0)) (unpack l first (- n rest))))
+    (if rest (rest-gathered l (- n 1) (+ first (- n 1))))
+    (if (and JS args) (if (js-whole?) (let (mark (g F-FREE)) (do (emit js-arguments args (table-row) l) (s F-FREE mark) (s F-MANY 0))) (s F-MANY l)))
     (if dots (do (if n (do (emit lua-rest l l (plain-constant n)) (s F-FREE (+ l 1)))) (s F-MANY l)))
     (if (telling?) (told-start n (if dots l 0)))
-    (locals-born from first (if (and JS (<= at INITIALIZERS)) 1 n))
+    (locals-born from first n)
     (s F-FRESH (g F-FREE))
-    (if listed TAKES-LIST (+ n 1))))
+    (let (n (if listed TAKES-LIST (+ n 1))) (if JS (| n (<< arity JS-ARITY)) n))))
 (closed (unpack l first n)
   (let (mark (g F-FREE)) (rec go (i 0) (if (< i n) (do (emit lua-pick (+ first i) l (plain-constant i)) (s F-FREE mark) (go (+ i 1)))))))
 ;; The rows of functions lie apart from the program's memory: a finished program doesn't need them. So much room is for that memory, its code included.
@@ -608,11 +613,12 @@
 ;; round a loop from the label to the end of its block. One that would enter such a round goes to its label, and from there on: a register says so.
 ;; Which labels need what is learned, so a text with a `goto` is parsed again too.
 ;; Each block saves its parser state and a link to its enclosing block, in a record.
-(def BLOCK-SIZE 48) (def FRAME-TOP 112) (def BLOCK-COUNT 120)
+(def BLOCK-SIZE 64) (def FRAME-TOP 112) (def BLOCK-COUNT 120)
 (closed (enter-block)
   (let (n (g BLOCK-COUNT) b (record BLOCK-SIZE))
     (store8 b 0 n) (store8 b 8 (g LOCAL-TOP)) (store8 b 16 (g F-FREE)) (store8 b 24 (g F-FRESH)) (store8 b 32 (g WAITING-TOP))
     (store8 b 40 (g FRAME-TOP)) (s FRAME-TOP b) (s BLOCK-COUNT (+ n 1))
+    (if JS (js-block-names))
     (if (g SEEN-LABELS-KNOWN)
       (let (first (first-label n))
         (rec go (k first)
@@ -893,8 +899,8 @@
     (syntax "syntax error")))
 (def (not-const i (name val))
   (if (load1 (local i) 14)
-    (if (and JS (js-pending? i)) (do (variable-at i) (js-check-initialized))
-        JS (js-const-write)
+    (if JS (do (if (js-pending? i) (do (variable-at i) (js-check-initialized)))
+               (if (& (load1 (local i) 14) CONST) (js-const-write)))
         (semantic (str-join (str-text "attempt to assign to const variable '") (str-join name (str-text "'")))))))
 ;; A completed assignment before the first capture needs no cell unless control can come back.
 (def (assigned (name val) done)
@@ -992,7 +998,7 @@
 ;; THE WHOLE TEXT p..p+n as a function whose single upvalue is _ENV. Gives its number.
 (closed (parse p n)
   (store8 KNOWN-LOCALS 0 0)
-  (if (not JS) (remarkable))
+  (if JS (js-read-from p) (remarkable))
   (s SEEN-LABELS-KNOWN 0)
   (let (first (made) mark (load8 ROWS-AT 0))
     (rec again ()
@@ -1011,7 +1017,7 @@
   (if HEARS (store8 HEARD-TOP 0 0))
   (clear-wide HEADS (* 8 NAME-BUCKETS))
   (s POS p) (s END (+ p n)) (if (telling?) (store8 TOLD-LENGTH 0 n)) (s LINE 1) (s BORN 0) (s DEPTH 0) (s RECORD-TOP RECORDS)
-  (if JS (do (store8 PASSES 0 0) (js-read-from p)))
+  (if JS (js-read-again))
   (s ROW-TOP 0) (s POOL-TOP (own 0)) (s LOCAL-TOP 0) (store8 NAMED 0 1) (store8 NAMED 8 NAMED) (s ARG-TOP 0) (s FRAME-TOP 0) (s BLOCK-COUNT 0) (s lua-LABEL-COUNT 0) (s WAITING-TOP 0)
   (new-local (name-of "_ENV") 0)
   (store8 MAIN-CATCHES 0 0) (store8 ENV-LOCAL 0 0)
@@ -1019,7 +1025,7 @@
 ;; A text that assigns _ENV begins with `local _ENV = _ENV`. Gives that local.
 (def (own-env) (let (r (emit-op O-LOADV 0 (up-word 0) -1) i (new-local (loadv (local 0) 0) 0)) (do (s F-FRESH (g F-FREE)) (locals-born i r 1) i)))
 (def (text-read)
-  (function-start -1 (fresh 8) 0)
+  (function-start -1 (fresh 8) 0 0)
   (up-of 0)
   (next)
   (s F-MANY (reg))

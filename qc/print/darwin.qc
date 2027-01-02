@@ -7,6 +7,7 @@
     (if (= n 228) (process-clock)
       (= n 0x80000000) (flush-code)
       (= n 57) (do (arm 0x9a8013e0) (arm 0xf100003f) (bsd 2)) ; fork: csel x0, xzr, x0, ne (child has x1=1)
+      (= n 35) (do (copy-place 4 14) (bsd 334) (load-word 3 1) (load-word 2 1) (load-word 1 -1) (load-word 0 -1) (arm 0xf94004e5) (arm 0xf94000e4) (copy-place 14 4)) ; __semwait_signal(-1, -1, 1, 1, ts->tv_sec, ts->tv_nsec)
       (do
         (if (= n 9)
           (do

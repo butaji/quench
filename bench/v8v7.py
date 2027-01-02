@@ -5,6 +5,7 @@ DIR contains the original base.js and individual benchmark files.
 This is a compatibility check. It does not compute the V8 suite score.
 """
 import argparse
+import hashlib
 from pathlib import Path
 import shlex
 import subprocess
@@ -152,8 +153,13 @@ with tempfile.TemporaryDirectory(dir="target") as tmp:
         driver = runner % (density if name == "navier-stokes" else "")
         definitions = base + "\n" + (args.directory / source.name).read_text() + "\n"
         source.write_text(definitions + driver)
-        if references.keys() - {"aot"}:
-            source.with_suffix(".start.js").write_text(definitions)
+        startup_source = source.with_suffix(".start.js")
+        startup_source.write_text(definitions)
+        input_hash = hashlib.sha256(source.read_bytes()).hexdigest()
+        startup_hash = hashlib.sha256(startup_source.read_bytes()).hexdigest()
+        aot_source = definitions + 'if (scriptArgs[1] === "1") {' + driver + '}\n'
+        aot_hash = hashlib.sha256(aot_source.encode()).hexdigest()
+        print(f"input-sha256 {name} full={input_hash} startup={startup_hash} aot={aot_hash}", flush=True)
         expected = run(["node", source])
         if not expected.strip() or (name == "navier-stokes" and len(expected.splitlines()) != 2):
             raise RuntimeError(f"{name} produced no reference output")
@@ -179,7 +185,7 @@ with tempfile.TemporaryDirectory(dir="target") as tmp:
                 if mode == "aot" and references:
                     # Exercise startup and work in the same image, just like the native reference.
                     program = source.with_suffix(".aot.js")
-                    program.write_text(definitions + 'if (scriptArgs[1] === "1") {' + driver + '}\n')
+                    program.write_text(aot_source)
                 if not check(program, Path(tmp) / name, expected, mode):
                     failed = True
             except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as error:
