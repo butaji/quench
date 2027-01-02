@@ -1,6 +1,8 @@
 ;; THE DEFAULT: a function that is called often, or a loop that goes round often, gets machine code. Its rows are read once more from the module's bytes, so nobody
 ;; keeps them; they are rows of the one core, which mix takes as it takes QC. Nothing that the interpreter knows is needed.
-(use "wasm/module.qc")
+(use "wasm/guards.qc")
+;; The signal of an access to what isn't there: outside a memory, or where the stack ends.
+(closed (frames-over signal info) (if (near-memories? (load8 info SIGNAL-ADDRESS)) (outside) (exhausted)))
 (def (never-leaves t g asked) 0)
 (closed (body-again n x)
   (let (f (fn n) h (- (fn-rows f) STEPS-HEAD) from (pointer (load8 h 0)) t (type-at (fn-type n)) module (load8 THIS-MODULE 0) at (load8 AT-BYTE 0) end (load8 END-BYTE 0))
@@ -33,10 +35,10 @@
     (let (top (load8 FRAMES-TOP 0) base (pointer top))
       (store8 base 0 a) (store8 base 8 b) (store8 base 16 c) (store8 base 24 d) (store8 base 32 e) (store8 base 40 f) (store8 base 48 g)
       (walked-in (fn n) base (wasm-steps)))))
-(def (compiling-begun) (do (store8 BLOCKS-SIZE 0 0) (rows-parted) (open-rows) (clear-givens) (store8 RUNS-BOUND 0 0) (store8 LEAVER 0 never-leaves) (store8 NAN-BITS 0 1) (code-open)))
+(def (compiling-begun) (do (store8 BLOCKS-SIZE 0 0) (rows-parted) (open-rows) (clear-givens) (store8 RUNS-BOUND 0 0) (store8 LEAVER 0 never-leaves) (store8 NAN-BITS 0 1) (store8 BEFORE-PRINT 0 guards-away) (code-open)))
 (def (compiling-over from)
   (rec go (b BLOCKS end (+ BLOCKS (load8 BLOCKS-SIZE 0))) (if (< b end) (do (link b 0) (go (block-behind b) end))))
-  (do (store8 LEAVER 0 0) (store8 NAN-BITS 0 0) (if (< (publish from (- (code-close) from)) 0) (wrong "cannot publish machine code")) (compiled-away)))
+  (do (store8 LEAVER 0 0) (store8 NAN-BITS 0 0) (store8 BEFORE-PRINT 0 0) (if (< (publish from (- (code-close) from)) 0) (wrong "cannot publish machine code")) (compiled-away)))
 (def MOST-COMPILED 60000)      ; rows: mix gives up to twice as many registers, whose numbers have 16 bits, so of longer ones only the loops get code
 ;; Did it?
 (apart (function-compiled n)
