@@ -1021,7 +1021,7 @@
 ;; THE WHOLE TEXT p..p+n as a function whose single upvalue is _ENV. Gives its number.
 (closed (parse p n)
   (store8 KNOWN-LOCALS 0 0) (store8 LONG-TEXTS 0 0)
-  (if JS (js-read-from p) (remarkable))
+  (if JS (js-read-from p n) (remarkable))
   (s SEEN-LABELS-KNOWN 0)
   (let (first (made) mark (load8 ROWS-AT 0))
     (rec again ()
