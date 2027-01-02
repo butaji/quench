@@ -45,3 +45,18 @@
 (function () { function* g(){ yield 3 }; console.log(g().length) })();
 (function () { function* g(){ yield 3 }; console.log([1].concat(g()).length) })();
 (function () { function* g(){ yield 3 }; console.log([...[g()]].length) })();
+(function () {
+  function* g({yield: n}) {
+    function ordinary(yield) { return yield; }
+    (function yield() {});
+    yield ordinary(n);
+    yield { yield: 8 }.yield;
+  }
+  async function a({await: n}) {
+    function ordinary(await) { return await; }
+    (function await() {});
+    console.log(ordinary(n), {await: 2}.await);
+  }
+  a({await: 1});
+  console.log([...g({yield: 7})].join(","));
+})();

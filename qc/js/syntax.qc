@@ -261,7 +261,7 @@
   (if (or (not name) (js-receiver-name? name)) (unexpected))
   (if (given-name? name) (do (given-seen) (given-wholly name)) (js-variable name)))
 (def (js-variable (x val))
-  (if (or (js-private-name? x) (and (load8 JS-STRICT 0) (js-strict-word? x))) (unexpected))
+  (if (js-forbidden? x (later-around) 0) (unexpected))
   (let (i (find x))
     (if (< i (g F-LOCALS)) (js-missed x i))
     (if (< i 0) (if (not (or (field-slot (loadv ROOTS R-GLOBALS) x) (field-slot (loadv ROOTS R-BINDINGS) x)))

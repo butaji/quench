@@ -108,3 +108,19 @@ class C { m(...a,){} }
 const f = (...a, b) => b;
 let [...r = []] = [];
 let {...r = {}} = {};
+async function f() { var await; }
+async function f() { var aw\u0061it; }
+async function f() { await: ; }
+async function f(await) {}
+async function f({await}) {}
+async function f() { \u0061wait 0; }
+async function f() { return {await}; }
+function* g() { var yield; }
+function* g() { y\u0069eld: ; }
+function* g({yield}) {}
+function* g() { y\u0069eld 0; }
+\u0061sync function f() {}
+const o = { \u0061sync f() {} };
+let { cl\u0061ss } = {};
+(function* yield() {});
+(async function await() {});
