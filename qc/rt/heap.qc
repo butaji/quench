@@ -164,12 +164,11 @@
 (given FIRST-HEAP (+ (* SPACES SPACE-SIZE) PAGE))
 (def (new-room size) (>> size (region?)))
 (def (moving-objects from end) (store8 HEAP 16 from) (store8 HEAP 24 (- end from)))
-;; A heap that stays has its region in the other half of its own space: behind it, so that what is alive there slides down to the rest.
 (def (spaces! at size old end bytes stays)
-  (let (middle (+ at size) small (<= bytes INITIAL) new (if (or small stays) end middle) limit (if small (+ old bytes) stays (min (+ end bytes) (+ old (- (new-room size) SPARE))) (+ new (min bytes (- (new-room size) SPARE)))))
+  (let (middle (+ at size) small (<= bytes INITIAL) new (if (or small stays) end middle) limit (if small (+ old bytes) stays (min (+ end bytes) (+ old (- size SPARE))) (+ new (min bytes (- (new-room size) SPARE)))))
     (store8 HEAP 0 new) (store8 HEAP 96 new) (store8 HEAP 8 limit) (store8 HEAP 16 (if (< old middle) at middle)) (store8 HEAP 24 (* 2 size))
     ;; While allocations fit beside survivors, let temporary objects use the reserved space before spilling into the heap.
-    (if (region?) (let (r (+ (if stays old middle) (new-room size))) (do (store8 REGION 0 r) (store8 REGION 24 r) (store8 REGION 16 0) (store8 REGION 8 (+ r (if small SPARE (load8 REGION 40)))))))
+    (if (region?) (let (r (+ middle (new-room size))) (do (store8 REGION 0 r) (store8 REGION 24 r) (store8 REGION 16 0) (store8 REGION 8 (+ r (if small SPARE (load8 REGION 40)))))))
     (joins-forgotten)
     (store8 HEAP 40 at) (store8 HEAP 56 old) (store8 HEAP 64 end) 0))
 
@@ -182,7 +181,7 @@
 (rare (region-full bytes) (do (store8 REGION 32 (+ (load8 REGION 32) bytes)) (reserve-object bytes)))
 (def (round-size) (- (load8 REGION 0) (load8 REGION 24) (load8 REGION 16)))
 (rare (region-grows before)
-  (let (n (min (max (load8 REGION 40) (+ (round-size) (- (load8 REGION 32) before))) (- (new-room (space-size)) SPARE)))
+  (let (n (min (max (load8 REGION 40) (+ (round-size) (- (load8 REGION 32) before))) (new-room (space-size))))
     (store8 REGION 40 n) (store8 REGION 8 (+ (load8 REGION 24) n))))
 ;; What a table grows into lies where it does, if that is of the open round: what is older outlives it.
 (def (of-round? (t val)) (and (region?) (< (int t) (load8 REGION 0)) (>= (- (int t) (load8 REGION 24)) (load8 REGION 16))))
@@ -344,7 +343,7 @@
 ;; How far a sliding heap has ever reached. Its pages are there already: to fill them again costs no memory, and a collection less.
 (room REACHED 8)
 (def (had-before used slides) (let (most (if slides (max used (load8 REACHED 0)) 0)) (do (store8 REACHED 0 most) most)))
-(def (can-slide?) (not (and (block-on B-THREADS) (load8 THREADS 0))))
+(def (can-slide?) (not (or (region?) (and (block-on B-THREADS) (load8 THREADS 0)))))
 ;; What only reads programs lies apart, beside what only compiles them (qx/reach.qc). Its pages are as the file has them, so the system may have them back:
 ;; at the first collection, as a run that has none is over soon. Image writers without such a part leave its place and size 0, and a finished program has no usual run.
 (rare (code-away) (let (far (load8 (fn 1) 48) usual (load4 (fn 1) 60)) (sys 28 (- far usual) (+ usual (load4 (fn 1) 56)) 4)))
@@ -410,7 +409,7 @@
         ;; A region leaves only half of the middle space for the pending allocation.
         ;; A heap stays where it is while no more than half of a space is alive, so that a quarter is free behind it. Whoever asks for a collection by name gets a copy
         ;; without a gap, and a look at where each object went.
-        slides (and want at (> used SLIDES-FROM) (= (load8 HEAP 96) (load8 HEAP 64)) (<= want (>> (new-room size) 2)) (or (not (region?)) (<= (+ used SPARE) (new-room size))) (can-slide?))
+        slides (and want at (> used SLIDES-FROM) (= (load8 HEAP 96) (load8 HEAP 64)) (<= want (>> size 2)) (can-slide?))
         needs (<< (+ used want SPARE) (region?)) grow (and (not slides) (> needs size)) more (or grow (not at))
         source (load8 HEAP 16) span (load8 HEAP 24)
         size-then (if grow (& (+ needs (>> needs 1) (- SPACE-UNIT 1)) (- 0 SPACE-UNIT)) size) at-then (if more (map-room (* SPACES size-then)) at)
@@ -422,10 +421,10 @@
       (if (and grow at) (do (seldom grow) (release-destination at size source)))
       ;; For a copy within the first page, only the occupied half can contain source pointers.
       (if (and paired (= apart 0)) (moving-objects old (load8 HEAP 0)))
-      (let (end (if slides (slid old (load8 HEAP 0) (if (region?) (load8 REGION 24) 0) apart) (survivors to (load8 HEAP 32))) live (- end to)
+      (let (end (if slides (slid old (load8 HEAP 0)) (survivors to (load8 HEAP 32))) live (- end to)
             ;; A rewind hides the batch size. When survivors exceed the remaining
             ;; allocations, only the growth estimate can use the reclaimed bytes.
-            stays (and (> live (>> SLIDES-FROM slides)) (<= live (>> (new-room size-then) 1)) (can-slide?))
+            stays (and (> live (>> SLIDES-FROM slides)) (<= live (>> size-then 1)) (can-slide?))
             freed (if (and (block-on B-ROUND) (<= live made)) -1 (max 0 (- used live apart)))
             budget (next-window (heap-budget (+ live (- (vals) (load8 HEAP 32))) (if (block-on B-THREADS) (load8 THREAD-COUNT 0) 0) want (if grow 0 made) freed)))
         (do
@@ -435,7 +434,7 @@
           ;; (a slide costs about two copies), large pieces half of it; what the heap has reached before is there anyway. When it begins to stay and next to nothing died, small ones earn four times.
           ;; A pending list can exceed the live set. Always leave room for it
           ;; or a second slide will find nothing to reclaim and repeat forever.
-          (spaces! at-then size-then to end (if (not (and stays want)) budget (max (- (had-before (- used apart) slides) live) (max want (max (- (<< live 1) (+ (load8 LARGE 0) (>> (load8 LARGE 0) 1))) (if (and (not slides) (< (<< freed 4) made)) (<< (- live (load8 LARGE 0)) 2) 0))))) stays)
+          (spaces! at-then size-then to end (if (not (and stays want)) budget (max (- (had-before used slides) live) (max want (max (- (<< live 1) (+ (load8 LARGE 0) (>> (load8 LARGE 0) 1))) (if (and (not slides) (< (<< freed 4) made)) (<< (- live (load8 LARGE 0)) 2) 0))))) stays)
           ;; From now on the heap stays here: nobody needs the other spaces.
           (if (and stays (not slides)) (do (seldom slides) (emptied at-then to) (emptied (load8 HEAP 8) (+ at-then (* SPACES size-then)))))
           ;; A full next window will force a new arena. Drop the empty destination now.
