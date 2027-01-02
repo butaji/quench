@@ -462,7 +462,7 @@
     ;; Who called the old body without a guard had proven what it asked, and what is asked only gets less.
     (if body (do (sent-on body (fn-code (fn (alias-of n)))) (if (!= door body) (sent-on door (fn-code (fn n))))))
     (compiled-away)))
-(def (came-near n) (let (p (prof n) hits (+ (load4 p NEAR-HITS) 1)) (do (store4 p NEAR-HITS hits) (if (= hits (ripe-at n)) (compile-live n (pointer 0))))))
+(def (came-near n) (let (p (prof n) hits (+ (load4 p NEAR-HITS) 1)) (do (store4 p NEAR-HITS hits) (if (and (= hits (ripe-at n)) (room-for-code?)) (compile-live n (pointer 0))))))
 (def (slot-left src i) (do (if (and i (not JS)) (store8 (reg-slot src i) 0 (val 0))) 0))      ; what the frame before still held would be alive until the function ends
 ;; Mix follows the frozen list of live registers. Its low two bits tell how to recover each value.
 (closed (entry-slots f loop-row ext live)
@@ -563,13 +563,14 @@
 (def (on-numbers? op) (case op (lua-add lua-sub lua-mul lua-div lua-mod lua-pow lua-idiv lua-band lua-bor lua-bxor lua-shl lua-shr lua-unm lua-bnot lua-lt lua-le lua-eq lua-ne lua-truth lua-not) 1 0))
 (def (has-kept? r) (rec go (k (load8 OSR-KEPT 0)) (and k (or (= (load8 k 16) (int r)) (go (load8 k 0))))))
 (apart (osr-try f look at step)
+  (if (not (indexed-function? (number-of-fn f))) (do (store8 FUEL 0 (- 0 LOOP-FUEL)) (int (first-step step at f)))
   (let (now (>= look LOOKS-NOW) loop-row (& look (- LOOKS-NOW 1)) n (number-of-fn f) p (prof n) comp (compiled? n) outer (outermost f loop-row) looked-now (| LOOK-MARK (uncounted-of f)) entered-at (load2 p 2) runs-long (or now (= entered-at looked-now) (and (= (uncounted-of f) 0) (< entered-at (>> LOOP-FUEL 1)))))
     (if now (looks-of f loop-row (+ loop-row 1)) (do (store8 FUEL 0 (- 0 LOOP-FUEL)) (store2 p 2 looked-now) (scored! n LOOP-FUEL)))
     (let (pays (and (or comp runs-long) (or now (not (steps-of f)) (>= (run-so-far p outer (rows-in f loop-row)) (loop-price f outer)) (has-kept? (row-at (fn-rows f) outer)))
                    (>= (unspent p) 0)))
       (if (and pays (= outer loop-row)) (osr-now f loop-row at)
         (do (if (and pays (steps-of f)) (looks-of f outer (+ outer (+ 1 LOOKS-NOW))))
-            (int (first-step step at f)))))))
+            (int (first-step step at f))))))))
 (def (osr-now f loop-row at)
   (let (id (let (old (load8 OSR-FN 0)) (if old old (let (n (function)) (store2 (fn n) FN-ARITY 1) (store8 OSR-FN 0 n) n)))
         code (compile-osr f loop-row at))

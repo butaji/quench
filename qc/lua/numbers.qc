@@ -1,6 +1,5 @@
 ;; NUMBERS OF FUNCTIONS. There are 65,536, so a program that loads texts all the time gets those of its dead functions again. What one text brought lives
 ;; and dies together: it is alive as long as one function of it is, or machine code knows one. Only the numbers go round, not the rows.
-(def MOST-LOADED 61440)     ; behind them stands what is made while code is
 (def FROM-TEXT 1) (def FIRST-OF-TEXT 2) (def KNOWN-TO-CODE 4) (def NUMBER-HELD 8) (def NUMBER-FREE 16)     ; 0: it stays for good
 (def (number-state n) (+ (version-info n) 7))
 (room FREE-NUMBERS 16)              ; the free numbers that the next text may have: from, end

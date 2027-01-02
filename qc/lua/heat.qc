@@ -5,7 +5,7 @@
 (def PROF-SIZE 312)       ; hits 1, free 1, FUEL at the last entry 2, score 4, alias 4, which code of it is the newest 4, 6 params * 32, 4 upvals * 16, how many calls came near the end 8, rows walked for it so far 8, the loop that was looked at last + 1, 4, the score that pays for its code once more 4, how many rows the interpreter has run in it since 8, what its code costs (COST-OF) 8
 (def COST-SO-FAR 280) (def LOOP-LOOKED 288) (def PAID-AT 292) (def LOOP-RAN 296) (def COST-KEPT 304)
 (def CHANGED 276) (def QUIET 277) (def POLY-ARGS 278)
-(room PROFILE (* 65536 PROF-SIZE))
+(room PROFILE (* NONE PROF-SIZE))
 (def (prof n) (+ PROFILE (* PROF-SIZE (- n (load8 FIRST-LUA 0)))))
 (def (param-prof n i) (+ (prof n) 16 (<< (- i 1) 5)))   ; lo 8, hi 8, kind 8, layout 8
 (def (upvals n k) (+ (prof n) 208 (<< k 4)))            ; uk 8, uv 8
@@ -141,6 +141,9 @@
     (store8 a 24 code)
     (store4 (prof n) 8 id)
     (if (all-wide? n) code (compile-guard n id))))
+;; A row names a function in 16 bits. In a program with more of them the last ones stay with the interpreter, and so does all that isn't compiled yet.
+(def MOST-LOADED 61440)     ; behind them stands what is made while code is
+(def (room-for-code?) (< (made) MOST-LOADED))
 ;; A function's score is its entries and the loop rounds done between them.
 ;; Only one whose score says that it will pay for its compiling is looked at.
 (def (scored! n more) (let (p (prof n) score (+ (load4 p 4) more)) (do (store4 p 4 score) score)))
@@ -148,7 +151,7 @@
 (def (worn-out? p) (let (n (- (load1 p 0) 1)) (do (store1 p 0 n) (= n 0))))
 (def (widen-argument pp) (do (store8 pp 0 LOWEST) (store8 pp 8 HIGHEST) (store8 pp 16 0) (store8 pp 24 0)))
 ;; May N be compiled once more? Each time that its code didn't serve counts as work (2 calls for a guard, 8 for a leave), and is waited for until that is as much as the last time cost.
-(def (affords? n more) (>= (scored! n more) (load4 (prof n) PAID-AT)))
+(def (affords? n more) (and (room-for-code?) (>= (scored! n more) (load4 (prof n) PAID-AT))))
 (def (paid-with p visits) (store4 p PAID-AT (+ (load4 p 4) (* visits (if JS ROUNDS-PER-VISIT 1)))))
 ;; A failing call is interpreted. Only change assumptions when replacing
 ;; the code. Each replacement drops at least one guard permanently.
@@ -187,7 +190,7 @@
 ;; One version per function number. Original and next number (zero for self and none),
 ;; deciding parameters (128 + mask when known), recursion, numeric version,
 ;; then the key that selected the version (objects, a number or a call site).
-(room VERSIONS (* 16 65536))
+(room VERSIONS (* 16 NONE))
 (def (version-info n) (+ VERSIONS (<< n 4)))
 (def DECIDED-BY 4) (def CALLS-ITSELF 5) (def BY-NUMBER 6) (def VERSION-KEY 8)
 (def (next-version n) (+ (version-info n) 2))
@@ -208,7 +211,7 @@
 (closed (retired)
   (store8 OSR-KEPT 0 0)
   (rec go (n (load8 FIRST-LUA 0))
-    (if (< n (made)) (do (versions-left n) (if (compiled? n) (let (door (fn-code (fn n)) body (fn-code (fn (alias-of n)))) (do (sent-on body (few-entry n)) (if (!= door body) (sent-on door (code-of lua-enter))) (store8 (fn n) 24 (code-of lua-enter)) (store1 (prof n) 0 2)))) (go (+ n 1))))))
+    (if (< n (min (made) NONE)) (do (versions-left n) (if (compiled? n) (let (door (fn-code (fn n)) body (fn-code (fn (alias-of n)))) (do (sent-on body (few-entry n)) (if (!= door body) (sent-on door (code-of lua-enter))) (store8 (fn n) 24 (code-of lua-enter)) (store1 (prof n) 0 2)))) (go (+ n 1))))))
 ;; One sample per 64 entries. Rotate the phase every two samples so a
 ;; periodic caller presents all 64 phases equally. Loop scores jump by the
 ;; work done between calls, so there each 64 that are passed give a sample.
@@ -216,7 +219,7 @@
 (def (watch? before score loop)
   (if loop (!= (>> before WATCH-BITS) (>> score WATCH-BITS)) (= (& (+ score (>> score (+ WATCH-BITS 1))) (- (<< 1 WATCH-BITS) 1)) 0)))
 ;; Loop code and its enclosing function draw on the same observed work.
-(def (unspent p) (- (* WALKED-PER-ROUND (load4 p 4)) (load8 p COST-SO-FAR)))
+(def (unspent p) (if (not (room-for-code?)) -1 (- (* WALKED-PER-ROUND (load4 p 4)) (load8 p COST-SO-FAR))))
 ;; How many entries or rounds pay for one row that mix walks. That takes about 200 ns in JavaScript, whose operations open into more, and a round gains some 30.
 ;; The code of a small one is hardly faster than its steps there, so it has to run twice as long.
 (def ROUNDS-PER-VISIT 12)
@@ -247,7 +250,7 @@
 (def (uncounted! f calls) (let (w (step-word f)) (if (& w 1) 0 (store8 (- (fn-rows f) 8) 0 (| (<< calls 48) (& w (- ONE-ENTRY 1)))))))
 (closed (uncounted? n)
   (let (f (fn n) p (prof n) score (load4 p 4) steps (step-word f))
-    (if (or (not steps) (& steps 1)) 0
+    (if (or (not steps) (& steps 1) (not (indexed-function? n))) 0
       (uncounted-of f) 1
         (let (stable (and (>= (load1 p 0) 3) (>= (load1 p QUIET) 2))
               look (if stable 255 (- (- (<< 1 WATCH-BITS) 2) (& (+ score (>> score (+ WATCH-BITS 1))) (- (<< 1 WATCH-BITS) 1))))
@@ -259,7 +262,7 @@
 (def (only-counts? f) (let (w (step-word f)) (if (and (>= w (* 2 ONE-ENTRY)) (not (& w 1))) (do (store8 (- (fn-rows f) 8) 0 (- w ONE-ENTRY)) 1) 0)))
 ;; A call that was noted counts here. One by the door noted nothing, so it has none to tell.
 (rare (count-ended n at)
-  (do (counted-done n at) (if (and (walked-yet? n) (not (uncounted? n))) (counting-ends n (loadv at 0)))))
+  (if (indexed-function? n) (do (counted-done n at) (if (and (walked-yet? n) (not (uncounted? n))) (counting-ends n (loadv at 0))))))
 (def (call-counted f at) (if (not (only-counts? f)) (count-ended (number-of-fn f) at)))
 (def (walked-yet? n) (= (fn-code (fn n)) (code-of lua-enter)))
 (rare (counted-done n at)
@@ -284,7 +287,7 @@
           (let (r (row-at (fn-rows f) i) op (if (= (row-op r) O-CALL) (row-a r) (row-op r)))
             (or (and (remembers? op) (soon-made? (site-notes (row-at (steps-of f) i)) n)) (go (+ i (row-width r))))))))))
 (def (soon-made? p n)
-  (let (g (load8 p 8) m (if g (number-of-fn g) (load8 p 16))) (and (>= m (load8 FIRST-LUA 0)) (< m (made)) (!= m n) (not (compiled? m)) (> (* 2 (load4 (prof m) 4)) (price-of (fn m))))))
+  (let (g (load8 p 8) m (if g (number-of-fn g) (load8 p 16))) (and (>= m (load8 FIRST-LUA 0)) (< m (min (made) NONE)) (!= m n) (not (compiled? m)) (> (* 2 (load4 (prof m) 4)) (price-of (fn m))))))
 (apart (hot-at n at)
   (let (p (prof n) hits (load1 p 0) f (loadv at 0)
         chg (observe-entry n at hits)
