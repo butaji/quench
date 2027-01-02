@@ -1,5 +1,8 @@
 ;; ONE ITEM AFTER THE OTHER, as `for (of)`, `...` and patterns take them. An array gives its items by their place, anything else has an iterator that is asked.
+;; An array as all are, whose items are read without asking anybody, and one of a class that extends Array as well.
 (def (js-array? (x val)) (and (table? x) (= (meta-of x) (loadv ROOTS R-ARRAY-PROTO))))
+(def (js-kin? (x val)) (and (table? x) (not (compact? x)) (list-says? x OF-ARRAY)))
+(def (js-any-array? (x val)) (or (js-array? x) (js-kin? x)))
 (def (js-end-mark) val (val (- AT-HAND 3)))
 (def (js-goes-on (v val)) (!= v (js-end-mark)))
 (def (js-empty) val (js-sized (js-instance (loadv ROOTS R-ARRAY-PROTO) (val 0)) 0))
@@ -55,7 +58,7 @@
   (and (= key (loadv ROOTS R-MAKER))
     (let (f (field-get t key)) (and (function-object? f) (> (size-of f) 16) (table? (loadv f 16)) (= (field-get (loadv f 16) (js-prototype)) t)))))
 ;; What an array, an error, a pattern or a function has from its maker.
-(def (js-never-shown? (t val) (k val)) (or (js-own-name? k) (js-maker-link? t k) (and (= k (js-length)) (or (js-array? t) (= (meta-of t) (loadv ROOTS R-GIVEN-PROTO)) (typed? (list-of t)))) (and (str? k) (!= (meta-of t) (loadv ROOTS R-OBJECT-PROTO)) (js-made-with? t k))))
+(def (js-never-shown? (t val) (k val)) (or (js-own-name? k) (js-maker-link? t k) (and (= k (js-length)) (or (js-any-array? t) (= (meta-of t) (loadv ROOTS R-GIVEN-PROTO)) (typed? (list-of t)))) (and (str? k) (!= (meta-of t) (loadv ROOTS R-OBJECT-PROTO)) (js-made-with? t k))))
 (rare (js-made-with? (t val) (k val)) (or (and (or (= k (js-prototype)) (= k (js-length))) (js-comes-from t (loadv ROOTS R-FUNCTION-PROTO))) (and (or (= k (name-of "message")) (= k (name-of "stack"))) (js-comes-from t (loadv ROOTS R-ERROR-PROTO))) (and (= (meta-of t) (loadv ROOTS R-REGEXP-PROTO)) (>= (place-of (js-re-layout) k) 0))))
 (def (js-hidden-by-mark? (t val) p) (let (m (place-of (layout-of t) (js-hidden-key))) (and (>= m 0) (let (i (- p (listed t)) to (place-value t (+ m (listed t)))) (and (>= i 0) (<= i (if (int? to) (max m (- (int-of to) 1)) m)))))))
 (def (js-own-holder (x val)) val (if (table? x) x (function-object? x) (js-home x) (val 0)))
@@ -64,7 +67,7 @@
   (let (o (js-own-holder x))
     (if (!= o 0) (rec go (i 0) (let (p (next-place o i)) (if (>= p 0) (do (if (and (not (table? (place-key o p))) (js-goes-along? o p)) (raw-set t (place-key o p) (js-told x (place-value o p)))) (go (+ p 1)))))))
     (if (and (!= o 0) (js-proxy? o)) (js-keys-copied t x (js-keys f x x (int-word 4))))
-    (if (js-array? o) (raw-set t (js-length) (val 0))) t))
+    (if (js-any-array? o) (raw-set t (js-length) (val 0))) t))
 (closed (js-fields-of (f val) (x val)) val (if (= x 0) (fails "cannot destructure undefined") (js-copy-fields f (js-instance (loadv ROOTS R-OBJECT-PROTO) (val 0)) x)))
 ;; THERE, BUT UNDEFINED. What `new` makes begins with the names of the one before it (js-settled), so there a name that holds nothing was perhaps never given.
 ;; The names that constructors give in any case are noted as the program is read: one of those is there.
@@ -83,10 +86,10 @@
     (and (!= k 0) (str? k) (or (= m 0) (= m (loadv ROOTS R-OBJECT-PROTO)) (& (>> (load1 (sure-place k) 0) (& (name-bit k) 7)) 1)))))
 ;; Has t itself the field k?
 ;; An array has all up to its length, unless it was made longer than what was put there.
-(def (js-filled? (t val)) (and (js-array? t) (not (list-says? t HOLES))))
+(def (js-filled? (t val)) (and (js-any-array? t) (not (list-says? t HOLES))))
 (def (js-holed (f val) (a val)) val (do (note-in-list a HOLES) a))
 (def (js-gap (f val) (self val) (o val) (k val)) val (lua-bool (= (js-has-nowhere o k) FALSE)))
-(def (js-full (f val) (self val) (a val)) val (do (if (and (js-array? a) (list-says? a HOLES)) (let (l (list-of a)) (store4 l 12 (& (load4 l 12) (^ HOLES -1))))) a))
+(def (js-full (f val) (self val) (a val)) val (do (if (and (js-any-array? a) (list-says? a HOLES)) (let (l (list-of a)) (store4 l 12 (& (load4 l 12) (^ HOLES -1))))) a))
 (def (js-has? (t val) (k val)) (or (!= (raw-get t k) 0) (and (int? k) (js-filled? t) (u< (int-of k) (js-size t))) (and (not (int? k)) (let (p (place-of (layout-of t) k)) (and (>= p 0) (js-holds-nothing? t p))))))
 (rare (js-has-nowhere (x val) (k val)) val
   (let (o (js-own-holder x) k (js-key k))

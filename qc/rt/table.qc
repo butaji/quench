@@ -89,6 +89,8 @@
 (def EMPTIED (<< 1 26))
 (def TYPED (<< 1 25))     ; it counts nothing and holds no elements, but where the bytes are that hold them (js/typed.qc)
 (def HOLES (<< 1 24))     ; an array that was made longer than what was put there: what is missing isn't there, in all others it is `undefined`
+(def OF-ARRAY (<< 1 23))       ; an array of a class that extends Array: it has another prototype than all others
+(def SELF-BITS (- OF-ARRAY 1))  ; what stands below all of these tells one table from another as a key. Who comes after so many shares it
 (def V-COUNT 40)
 (def (typed-count (list val)) (load8 list V-COUNT))
 (def (typed? (list val)) (& (load4 list 12) TYPED))   ; asked of any, as `shared?` is: a collection comes by here, and what makes numbers would be there twice
@@ -198,8 +200,8 @@
 
 ;; Only a table used as a key or shown needs an identity. List growth copies it with the count.
 (closed (key-identity (b val))
-  (let (id (& (load4 b 12) (- TYPED 1)))
-    (if id id (let (n (+ 1 (load8 ROOTS R-LAST-ID))) (do (store8 ROOTS R-LAST-ID n) (store4 b 12 (| (load4 b 12) n)) n)))))
+  (let (id (& (load4 b 12) SELF-BITS))
+    (if id id (let (n (+ 1 (& (load8 ROOTS R-LAST-ID) (>> SELF-BITS 1)))) (do (store8 ROOTS R-LAST-ID n) (store4 b 12 (| (load4 b 12) n)) n)))))
 (closed (table-identity (k val))
   (do (list-made k) (key-identity (list-of k))))
 (closed (identity-of (k val))
@@ -208,12 +210,12 @@
 (rare (hash-boxed (k val)) (scrambled (load8 k 8)))
 (rare (hash-big (k val)) (hash-word (load8 k 8) (load8 k 16)))
 (def (fast-table-id (k val))
-  (let (id (& (load4 (list-of k) 12) (- TYPED 1))) (if id id (table-identity k))))
+  (let (id (& (load4 (list-of k) 12) SELF-BITS)) (if id id (table-identity k))))
 ;; Small enough to open at a lookup: the two common keys first, the rest and an uncached hash stay cold.
 (def (hash-table-key (k val)) (scrambled (fast-table-id k)))
 (def (hash-string-key (k val)) (let (s (stored-hash k)) (if s s (hash-string k))))
 (def (hash-rest (k val) kind)
-  (if (or (is-function kind) (= kind K-THREAD)) (scrambled (let (id (& (load4 k 12) (- TYPED 1))) (if id id (key-identity k))))
+  (if (or (is-function kind) (= kind K-THREAD)) (scrambled (let (id (& (load4 k 12) SELF-BITS)) (if id id (key-identity k))))
     (= kind K-INT) (hash-boxed k)
     (and JS (= kind K-BIG)) (hash-big k)
     (scrambled (int k))))

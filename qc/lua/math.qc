@@ -17,21 +17,26 @@
     (if (< i (list-count l)) (let (v (number-needed (+ i 1) name (list-at l i))) (go (+ i 1) (if (if most (lua-lt m v) (lua-lt v m)) v m))) m)))
 (closed (lib-max (f val) (l val)) val (furthest l "max" 1))
 (closed (lib-min (f val) (l val)) val (furthest l "min" 0))
-;; x = n * pi/2 + r, pi/2 in two parts; then the series of the sine or cosine of r, |r| < pi/4
+;; x = n * pi/2 + r + e, pi/2 in three parts; then the series of fdlibm for the sine, the cosine or the tangent of r, |r| < pi/4
 (def (lib-sin (f val) (x val)) val (num-val (turned (if (float? x) (num-of x) (need-number 1 "sin" x)) 0)))
 (def (lib-cos (f val) (x val)) val (num-val (turned (if (float? x) (num-of x) (need-number 1 "cos" x)) 1)))
-(closed (turned (x num) quarter) num
-  (if (odd-num x) F-NAN
-    (let (n (floor (f+ (f* x (num 0x3fe45f306dc9c883)) 0.5)) a (f- x (f* n (num 0x3ff921fb54400000))) w (f* n 0.0000000000607710050650619)
-          r (f- a w) e (f- (f- a r) w) q (+ (trunc n) quarter) z (f* r r)
-          y (if (& q 1)
-              (f+ (f- 1.0 (f* z 0.5)) (f- (f* (f* z z) (f+ (num 0x3fa555555555554c) (f* z (f+ (num 0xbf56c16c16c15177) (f* z (f+ (num 0x3efa01a019cb1590)
-                (f* z (f+ (num 0xbe927e4f809c52ad) (f* z (f+ (num 0x3e21ee9ebdb4b1c4) (f* z (num 0xbda8fae9be8838d4)))))))))))) (f* r e)))
-              (f+ r (f+ e (f* (f* z r) (f+ (num 0xbfc5555555555549) (f* z (f+ (num 0x3f8111111110f8a6) (f* z (f+ (num 0xbf2a01a019c161d5)
-                (f* z (f+ (num 0x3ec71de357b1fe7d) (f* z (f+ (num 0xbe5ae5e68a2b9ceb) (f* z (num 0x3de5d93a5acfd57c))))))))))))))))
-      (if (& q 2) (f- 0.0 y) y))))
-
-(apart (lib-tan (f val) (x val)) val (let (x (need-number 1 "tan" x)) (num-val (f/ (turned x 0) (turned x 1)))))
+(def TANGENT 2)
+(closed (turned (x num) what) num
+  (if (odd-num x) (num F-NAN) (f<= (magnitude x) (num 0x3fe921fb54442d18)) (if (= what TANGENT) (tangent-of x 0.0 0) what (cosine-of x 0.0) (sine-of x 0.0))
+    (let (n (floor (f+ (f* x (num 0x3fe45f306dc9c883)) 0.5)) t (f- x (f* n (num 0x3ff921fb54400000))) w (f* n (num 0x3dd0b4611a600000)) s (f- t w) w (f- (f* n (num 0x3ba3198a2e037073)) (f- (f- t s) w)) r (f- s w) e (f- (f- s r) w))
+      (if (= what TANGENT) (tangent-of r e (& (trunc n) 1))
+        (let (q (+ (trunc n) what) y (if (& q 1) (cosine-of r e) (sine-of r e))) (if (& q 2) (f- 0.0 y) y))))))
+(def (sine-of (x num) (y num)) num (let (z (f* x x) v (f* z x) r (f+ (f+ (num 0x3f8111111110f8a6) (f* z (f+ (num 0xbf2a01a019c161d5) (f* z (num 0x3ec71de357b1fe7d))))) (f* (f* z (f* z z)) (f+ (num 0xbe5ae5e68a2b9ceb) (f* z (num 0x3de5d93a5acfd57c)))))) (f- x (f- (f- (f* z (f- (f* 0.5 y) (f* v r))) y) (f* v (num 0xbfc5555555555549))))))
+(def (cosine-of (x num) (y num)) num (let (z (f* x x) w (f* z z) r (f+ (f* z (f+ (num 0x3fa555555555554c) (f* z (f+ (num 0xbf56c16c16c15177) (f* z (num 0x3efa01a019cb1590)))))) (f* (f* w w) (f+ (num 0xbe927e4f809c52ad) (f* z (f+ (num 0x3e21ee9ebdb4b1c4) (f* z (num 0xbda8fae9be8838d4))))))) h (f* 0.5 z) a (f- 1.0 h)) (f+ a (f+ (f- (f- 1.0 a) h) (f- (f* z r) (f* x y))))))
+;; TURN: minus one over it
+(closed (tangent-of (x num) (y num) turn) num
+  (if (f< (magnitude x) (num 0x3e30000000000000)) (if turn (f/ -1.0 x) x)
+  (let (far (f<= (num 0x3fe5942800000000) (magnitude x)) minus (and far (f< x 0.0)) x (fneg-if minus x) y (fneg-if minus y) x (if far (f+ (f- (num 0x3fe921fb54442d18) x) (f- (num 0x3c81a62633145c07) y)) x) y (if far 0.0 y)
+        z (f* x x) w (f* z z) s (f* z x) r (f+ (f+ y (f* z (f+ (f* s (f+ (f+ (num 0x3fc111111110fe7a) (f* w (f+ (num 0x3f9664f48406d637) (f* w (f+ (num 0x3f6d6d22c9560328) (f* w (f+ (num 0x3f4344d8f2f26501) (f* w (f+ (num 0x3f147e88a03792a6) (f* w (num 0xbef375cbdb605373))))))))))) (f* z (f+ (num 0x3faba1ba1bb341fe) (f* w (f+ (num 0x3f8226e3e96e8493) (f* w (f+ (num 0x3f57dbc8fee08315) (f* w (f+ (num 0x3f3026f71a8d1068) (f* w (f+ (num 0x3f12b80f32f0a7e9) (f* w (num 0x3efb2a7074bf7ad4)))))))))))))) y))) (f* (num 0x3fd5555555555563) s)) w (f+ x r))
+    (if far (let (v (if turn -1.0 1.0)) (fneg-if minus (f- v (f* 2.0 (f- x (f- (f/ (f* w w) (f+ w v)) r))))))
+      (not turn) w
+      (let (z (head-of-num w) v (f- r (f- z x)) a (f/ -1.0 w) t (head-of-num a) s (f+ 1.0 (f* t z))) (f+ t (f* a (f+ s (f* t v)))))))))
+(apart (lib-tan (f val) (x val)) val (num-val (turned (need-number 1 "tan" x) TANGENT)))
 ;; |x| is brought near 0 by the difference to an angle whose tangent is known: 1/2, 1, 3/2 or infinity; behind it stands what that angle lacks.
 (closed (arc-tangent (x num)) num
   (let (a (magnitude x))
@@ -53,9 +58,23 @@
     (let (a (magnitude y) b (magnitude x) t (if (and (f= a b) (or (f= a 0.0) (odd-num a))) (if (f= a 0.0) 0.0 (arc-tangent 1.0)) (arc-tangent (f/ a b))))
       (fneg-if (< (int y) 0) (if (< (int x) 0) (f- (num PI-BITS) (f- t (num 0x3ca1a62633145c07))) t)))))
 (apart (lib-atan (f val) (y val) (x val)) val (num-val (let (y (need-number 1 "atan" y)) (if (= x 0) (arc-tangent y) (angle-of y (need-number 2 "atan" x))))))
-(def (other-leg (x num)) num (fsqrt (f* (f- 1.0 x) (f+ 1.0 x))))
-(apart (lib-asin (f val) (x val)) val (let (x (need-number 1 "asin" x)) (num-val (angle-of x (other-leg x)))))
-(apart (lib-acos (f val) (x val)) val (let (x (need-number 1 "acos" x)) (num-val (angle-of (other-leg x) x))))
+;; The arc of a sine or a cosine, after fdlibm too: R is what the series adds for each part of it.
+(def (arc-more (t num)) num (f/ (f* t (f+ (num 0x3fc5555555555555) (f* t (f+ (num 0xbfd4d61203eb6f7d) (f* t (f+ (num 0x3fc9c1550e884455) (f* t (f+ (num 0xbfa48228b5688f3b) (f* t (f+ (num 0x3f49efe07501b288) (f* t (num 0x3f023de10dfdf709)))))))))))) (f+ 1.0 (f* t (f+ (num 0xc0033a271c8a2d4b) (f* t (f+ (num 0x40002ae59c598ac8) (f* t (f+ (num 0xbfe6066c1b8d0159) (f* t (num 0x3fb3b8c5b12e9282)))))))))))
+(closed (arc-sine (x num)) num
+  (let (size (magnitude x))
+    (if (not (f<= size 1.0)) (num F-NAN) (f< size (num 0x3e40000000000000)) x (f< size 0.5) (let (r (arc-more (f* x x))) (f+ x (f* x r)))
+      (let (t (f* (f- 1.0 size) 0.5) r (arc-more t) s (fsqrt t))
+        (fneg-if (f< x 0.0)
+          (if (f<= (num 0x3fef333300000000) size) (f- (num 0x3ff921fb54442d18) (f- (f* 2.0 (f+ s (f* s r))) (num 0x3c91a62633145c07)))
+            (let (w (head-of-num s) c (f/ (f- t (f* w w)) (f+ s w))) (f- (num 0x3fe921fb54442d18) (f- (f- (f* (f* 2.0 s) r) (f- (num 0x3c91a62633145c07) (f* 2.0 c))) (f- (num 0x3fe921fb54442d18) (f* 2.0 w)))))))))))
+(closed (arc-cosine (x num)) num
+  (let (size (magnitude x))
+    (if (not (f<= size 1.0)) (num F-NAN) (f= x 1.0) 0.0 (f< size 0.5) (let (r (arc-more (f* x x))) (f- (num 0x3ff921fb54442d18) (f- x (f- (num 0x3c91a62633145c07) (f* x r)))))
+      (let (t (f* (f- 1.0 size) 0.5) r (arc-more t) s (fsqrt t))
+        (if (f< x 0.0) (f- (num 0x400921fb54442d18) (f* 2.0 (f+ s (f- (f* r s) (num 0x3c91a62633145c07)))))
+          (let (w (head-of-num s) c (f/ (f- t (f* w w)) (f+ s w))) (f* 2.0 (f+ w (f+ (f* r s) c)))))))))
+(apart (lib-asin (f val) (x val)) val (num-val (arc-sine (need-number 1 "asin" x))))
+(apart (lib-acos (f val) (x val)) val (num-val (arc-cosine (need-number 1 "acos" x))))
 (apart (lib-exp (f val) (x val)) val (num-val (exp-of (need-number 1 "exp" x))))
 (apart (lib-log (f val) (x val) (base val)) val
   (let (x (need-number 1 "log" x))

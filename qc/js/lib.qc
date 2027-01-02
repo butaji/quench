@@ -34,7 +34,8 @@
 (rare (js-place-in (l val) i n none) (js-pos (lua-pick l i) n none))
 
 (closed (js-object (f val) (self val) (x val)) val
-  (if (or (table? x) (function-object? x) (= (raw-kind x) K-MADE)) x (js-nullish? x) (js-instance (loadv ROOTS R-OBJECT-PROTO) (val 0))
+  (if (and (table? self) (let (m (meta-of self)) (not (or (= m 0) (= m (loadv ROOTS R-OBJECT-PROTO)))))) self   ; of a class that extends Object
+    (or (table? x) (function-object? x) (= (raw-kind x) K-MADE)) x (js-nullish? x) (js-instance (loadv ROOTS R-OBJECT-PROTO) (val 0))
     (js-boxed x (js-instance (js-plain-proto x) (val 0)))))
 (def (js-boolean (f val) (self val) (x val)) val (lua-bool (lua-truth x)))
 (def (js-piece (f val) (x val)) val (js-text x 0))
@@ -162,18 +163,18 @@
   (let (key (key-of (if (number? k) k (named (js-text k 0)))) world (= t (loadv ROOTS R-GLOBALS)) bindings (loadv ROOTS R-BINDINGS))
     (if (and world (= (raw-get bindings key) FALSE)) (val FALSE)
       (let (o (js-own-holder t)) (and (!= o 0) (js-proxy? o))) (lua-bool (js-truth-of (proxy-asked (js-own-holder t) "deleteProperty" (js-key-text key key))))
-      (do (if world (raw-set bindings key (val 0))) (if (and (int? key) (js-array? t)) (note-in-list t HOLES))
+      (do (if world (raw-set bindings key (val 0))) (if (and (int? key) (js-any-array? t)) (note-in-list t HOLES))
           (key-goes (if (function-object? t) (js-home t) (need-table 1 "delete" t)) key) (val TRUE)))))
 
 ;; ARRAYS. Only a list that grows can make an array longer, so no other write asks for its length. Who sets `length` first takes away what lies behind it.
 ;; Keep the length lookup and conversion shared on the list growth path.
 (rare (js-longer (t val) i)
-  (if (= (meta-of t) (loadv ROOTS R-ARRAY-PROTO))
+  (if (js-any-array? t)
     (let (slot (field-slot t (js-length)))
       (if (and slot (u< i 4294967295) (>= i (js-integer (loadv slot 0))))
         (let (gap (> i (js-integer (loadv slot 0)))) (do (field-set t (js-length) (int-word (+ i 1)) slot) (if gap (note-in-list t HOLES)) 0)) 0)) 0))
 (closed (js-cut (f val) (t val) (v val)) val
-  (do (if (and (table? t) (= (meta-of t) (loadv ROOTS R-ARRAY-PROTO)))
+  (do (if (js-any-array? t)
         (let (to (js-integer v)) (if (> to (js-size t)) (note-in-list t HOLES)) (rec go (i (- (js-size t) 1)) (if (>= i to) (do (js-put t i (val 0)) (go (- i 1)))))))
       (val 0)))
 (closed (js-new-array (f val) (l val)) val
@@ -185,6 +186,7 @@
       ;; room for all at once: who names a size fills it. A list that lies in its table with enough of it stays there: code may rely on its place
       (if (and size (u< (- (int-of len) FIRST-ROOM) MOST-SIZED) (not (roomy? (list-of a) (int-of len)))) (list-set a (block-grown K-ARRAY a (list-of a) (+ 1 (int-of len)))))
       (if (and size (> (int-of len) 0)) (note-in-list a HOLES))
+      (if (not (js-array? a)) (note-in-list a OF-ARRAY))
       (js-length-set a len 0) a)))
 (def MOST-SIZED (<< 1 20))
 ;; The length, OLD until now at place P of layout WAS (0: nowhere known), is NEXT: a plain write where nobody counts on what stood there.
@@ -233,14 +235,22 @@
     (rec go (i 0) (if (< i k) (do (js-put a i (list-at l (+ i 1))) (go (+ i 1)))))
     (js-sized a (+ n k)) (int-word (+ n k)))))
 (apart (js-copied (to val) at (a val) from n) val
-  (rec go (i 0) (if (< i n) (do (js-put to (+ at i) (js-at a (+ from i))) (go (+ i 1))) (do (if (and (js-array? a) (list-says? a HOLES)) (note-in-list to HOLES)) (js-sized to (+ at (max n 0)))))))
-(apart (js-slice (f val) (l val)) val (if (js-proxied? (lua-first l)) (let (b (proxy-begun l)) (proxy-done (lua-first l) b (js-slice f b))) (let (a (lua-first l) n (js-size a) from (js-place-in l 1 n 0)) (js-copied (js-new f) 0 a from (- (js-place-in l 2 n n) from)))))
+  (rec go (i 0) (if (< i n) (do (js-put to (+ at i) (js-at a (+ from i))) (go (+ i 1))) (do (if (and (js-any-array? a) (list-says? a HOLES)) (note-in-list to HOLES)) (js-sized to (+ at (max n 0)))))))
+;; R, which a method of array o has made, as one of o's class.
+(def (js-like (f val) (self val) (o val) (r val)) val (if (js-kin? o) (js-of-kin o r) r))
+(rare (js-of-kin (o val) (r val)) val
+  (let (c (js-read o (name-of "constructor")) s (if (js-nullish? c) (val 0) (js-read c (name-of "\sspecies"))) c (if (= s 0) c s)) (js-made-in o o c r)))
+(def (js-made-in (f val) (self val) (c val) (r val)) val (if (and (function-object? c) (!= c (global "Array")) (not (js-nonconstructor? c))) (js-in-class c r) r))
+(rare (js-in-class (c val) (r val)) val
+  (let (t (js-instance (lua-index c (js-prototype)) (val 0)) t (js-result (lua-first (lua-call-1 (js-constructor c t) t)) t))
+    (js-copied t 0 r 0 (js-size r))))
+(apart (js-slice (f val) (l val)) val (if (js-proxied? (lua-first l)) (let (b (proxy-begun l)) (proxy-done (lua-first l) b (js-slice f b))) (let (a (lua-first l) n (js-size a) from (js-place-in l 1 n 0)) (js-like f a a (js-copied (js-new f) 0 a from (- (js-place-in l 2 n n) from))))))
 (apart (js-concat (f val) (l val)) val
   (let (to (js-new f))
     (rec go (i 0 n 0)
-      (if (= i (list-count l)) to
+      (if (= i (list-count l)) (js-like f to (lua-first l) to)
         (let (x (list-at l i) x (if (and (js-proxied? x) (js-array-like? x)) (proxy-plain x) x))
-          (if (and (table? x) (= (meta-of x) (loadv f 24))) (do (js-copied to n x 0 (js-size x)) (go (+ i 1) (+ n (js-size x))))
+          (if (js-any-array? x) (do (js-copied to n x 0 (js-size x)) (go (+ i 1) (+ n (js-size x))))
             (do (js-put to n x) (js-sized to (+ n 1)) (go (+ i 1) (+ n 1)))))))))
 (apart (js-splice (f val) (l val)) val
   (if (js-proxied? (lua-first l)) (let (b (proxy-begun l)) (proxy-done (lua-first l) b (js-splice f b))) (let (a (need-table 1 "splice" (lua-first l)) n (js-size a) from (js-place-in l 1 n 0) k (if (< (list-count l) 3) (- n from) (max 0 (min (js-integer (lua-pick l 2)) (- n from))))
@@ -248,7 +258,7 @@
     (rec go (i 0) (if (< i new) (do (js-put a (+ from i) (list-at l (+ i 3))) (go (+ i 1)))))
     (js-copied a (+ from new) rest 0 (- n from k))
     (rec go (i (- (+ n new) k)) (if (< i n) (do (js-put a i (val 0)) (go (+ i 1)))))
-    out)))
+    (js-like f a a out))))
 (apart (js-reverse (f val) (self val)) val
   (if (js-proxied? self) (let (b (proxy-begun (list-1 self))) (proxy-done self b (js-reverse f (lua-first b)))) (let (a (need-table 1 "reverse" self) n (js-size a))
     (rec go (i 0) (if (< i (- n i 1)) (let (x (js-at a i)) (do (js-put a i (js-at a (- n i 1))) (js-put a (- n i 1) x) (go (+ i 1)))))) a)))

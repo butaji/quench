@@ -493,29 +493,58 @@
     (if (or minus (and (f= r 0.0) (< (int a) 0))) (fneg r) r)))
 (closed (two-to n) num (if (> n 1023) (f* (num (<< 2046 52)) (two-to (- n 1023))) (< n -1022) (f* (num (<< 1 52)) (two-to (+ n 1022))) (num (<< (+ n 1023) 52))))
 (def (magnitude (x num)) num (num (& (int x) HIGHEST)))
+;; POWERS, EXPONENTIAL AND LOGARITHM after fdlibm (Sun Microsystems 1993, free to use with this notice): less than one unit in the last place off. Every operation
+;; stands where it stands there, as its order decides the last digit.
+(def (head-of-num (x num)) num (num (& (int x) 0xffffffff00000000)))
 (closed (power-of (a num) (b num)) num
-  (let (n (trunc b))
-    (if (and (f= (float n) b) (u< (+ n 1024) 2049))
-        (let (x (rec go (n (if (< n 0) (- 0 n) n) x a r 1.0) (if (= n 0) r (go (>> n 1) (f* x x) (if (& n 1) (f* r x) r))))) 
-          ;; What is too large to be turned over at once may still leave something if it is taken in two halves.
-          (if (>= n 0) x (< n -1) (if (and (odd-num x) (not (odd-num a))) (let (h (>> (- 0 n) 1)) (f/ (power-of a (float (- 0 h))) (power-of a (float (- (- 0 n) h))))) (f/ 1.0 x)) (f/ 1.0 x)))
-      (and (< (int a) 0) (or (f= b (floor b)) (odd-num a))) (let (x (power-of (num (^ (int a) LOWEST)) b)) (if (and (& n 1) (f= (float n) b)) (fneg x) x))
-      (f= b 0.5) (fsqrt a)
+  (let (n (trunc b) whole (f= (floor b) b))
+    (if (and whole (u< n 65)) (if (= n 2) (f* a a) (let (x (power-by-steps a n)) (if (or (< n 2) (and (f= a (floor a)) (f< (magnitude x) (num 0x4340000000000000)))) x (power-near a b))))
+      (f= b -1.0) (f/ 1.0 a)
+      (and (f= b 0.5) (f< 0.0 a)) (fsqrt a)
+      (not (f= a a)) a
+      (not (f= b b)) b
+      (odd-num b) (let (m (magnitude a)) (if (f= m 1.0) (if JS (num F-NAN) 1.0) (= (f< 1.0 m) (f< 0.0 b)) (num F-INF) 0.0))
+      (< (int a) 0) (let (x (power-of (magnitude a) b)) (if whole (if (odd-whole? b) (fneg x) x) (or (f= a 0.0) (odd-num a)) x (num F-NAN)))
+      (or (f= a 0.0) (odd-num a)) (if (= (f= a 0.0) (f< 0.0 b)) 0.0 (num F-INF))
       (f= a 1.0) a
-      (f<= a 0.0) (if (f= a 0.0) (if (f< b 0.0) F-INF 0.0) F-NAN)
-      (exp-of (f* b (log-of a))))))
-;; ln x = e ln 2 + 2 atanh((m-1)/(m+1)), m in 0.7 .. 1.4
+      (power-near a b))))
+(def (odd-whole? (b num)) (and (f< (magnitude b) (num 0x4340000000000000)) (& (trunc b) 1)))
+(def (power-by-steps (a num) n) num (rec go (n n x a r 1.0) (if (= n 0) r (go (>> n 1) (f* x x) (if (& n 1) (f* r x) r)))))
+;; |a| ^ b with the sign of a if b is odd. The logarithm to the base 2 in two parts, times b, then 2 to the power of it.
+(closed (power-near (a num) (b num)) num
+  (let (x (magnitude a) tiny (< (int x) (<< 1 52)) x (if tiny (f* x (num 0x4350000000000000)) x) bits (int x) j (& (>> bits 32) 0xfffff) k (and (> j 0x3988e) (< j 0xbb67a)) up (>= j 0xbb67a)
+        n (+ (- (>> bits 52) 1023) up (if tiny -54 0)) m (num (| (& bits (- (<< 1 52) 1)) (<< (- 1023 up) 52))) base (if k 1.5 1.0)
+        u (f- m base) v (f/ 1.0 (f+ m base)) q (f* u v) qh (head-of-num q)
+        th (num (<< (+ (| (>> (>> (int m) 32) 1) 0x20000000) 0x80000 (<< k 18)) 32)) tl (f- m (f- th base)) ql (f* v (f- (f- u (f* qh th)) (f* qh tl)))
+        z (f* q q) r (f+ (f* (f* z z) (f+ (num 0x3fe3333333333303) (f* z (f+ (num 0x3fdb6db6db6fabff) (f* z (f+ (num 0x3fd55555518f264d) (f* z (f+ (num 0x3fd17460a91d4101) (f* z (f+ (num 0x3fcd864a93c9db65) (f* z (num 0x3fca7e284a454eef)))))))))))) (f* ql (f+ qh q))) z (f* qh qh) th (head-of-num (f+ (f+ 3.0 z) r)) tl (f- r (f- (f- th 3.0) z))
+        u (f* qh th) v (f+ (f* ql th) (f* tl q)) ph (head-of-num (f+ u v)) pl (f- v (f- ph u))
+        zh (f* (num 0x3feec709e0000000) ph) zl (f+ (f+ (f* (num 0xbe3e2fe0145b01f5) ph) (f* pl (num 0x3feec709dc3a03fd))) (if k (num 0x3e4cfdeb43cfd006) 0.0)) more (if k (num 0x3fe2b80340000000) 0.0) e (float n)
+        t1 (head-of-num (f+ (f+ (f+ zh zl) more) e)) t2 (f- zl (f- (f- (f- t1 e) more) zh))
+        bh (head-of-num b) pl (f+ (f* (f- b bh) t1) (f* b t2)) ph (f* bh t1) z (f+ pl ph)
+        r (if (f<= 1024.0 z) (if (or (f< 1024.0 z) (f< (f- z ph) (f+ pl (num 0x3c971547652b82fe)))) (num F-INF) (two-power ph pl z))
+              (f<= z -1075.0) (if (or (f< z -1075.0) (f<= pl (f- z ph))) 0.0 (two-power ph pl z))
+              (two-power ph pl z)))
+    (if (and (< (int a) 0) (odd-whole? b)) (fneg r) r)))
+(def (two-power (h num) (l num) (z num)) num
+  (let (n (if (f< (magnitude z) 0.5) 0 (f< z 0.0) (- 0 (trunc (floor (f- 0.5 z)))) (trunc (floor (f+ z 0.5)))) h (f- h (float n)) t (head-of-num (f+ l h)) u (f* t (num 0x3fe62e4300000000)) v (f+ (f* (f- l (f- t h)) (num 0x3fe62e42fefa39ef)) (f* t (num 0xbe205c610ca86c39)))
+        z (f+ u v) w (f- v (f- z u)) t (f* z z) c (f- z (f* t (f+ (num 0x3fc555555555553e) (f* t (f+ (num 0xbf66c16c16bebd93) (f* t (f+ (num 0x3f11566aaf25de2c) (f* t (f+ (num 0xbebbbd41c5d26bf1) (f* t (num 0x3e66376972bea4d0))))))))))) r (f- (f/ (f* z c) (f- c 2.0)) (f+ w (f* z w)))
+        s (f+ 1.0 z) y (f+ s (f- (f+ (f- 1.0 s) z) r)))
+    (if (> n 1023) (f* (f* y 2.0) (two-to (- n 1))) (f* y (two-to n)))))
 (closed (log-of (x num)) num
   (if (odd-num x) x
-    (let (e (- (& (>> (int x) 52) 2047) 1023) m (num (| (& (int x) (- (<< 1 52) 1)) (<< 1023 52))) high (f< (num 0x3ff6a09e667f3bcd) m)
-          m (if high (f* m 0.5) m) e (+ e high) z (f/ (f- m 1.0) (f+ m 1.0)) w (f* z z)
-          s (rec go (k 23 s 0.0) (if (< k 1) s (go (- k 2) (f+ (f* s w) (f/ 1.0 (float k)))))))
-      (f+ (f* (float e) (num 0x3fe62e42fefa39ef)) (f* 2.0 (f* z s))))))
+    (let (tiny (< (int x) (<< 1 52)) x (if tiny (f* x (num 0x4350000000000000)) x) bits (int x) h (& (>> bits 32) 0xfffff) up (>> (+ h 0x95f64) 20)
+          e (float (+ (- (>> bits 52) 1023) up (if tiny -54 0))) f (f- (num (| (& bits (- (<< 1 52) 1)) (<< (- 1023 up) 52))) 1.0))
+      (if (< (& (+ h 2) 0xfffff) 3)
+        (let (r (f* (f* f f) (f- 0.5 (f* (num 0x3fd5555555555555) f)))) (if (f= e 0.0) (f- f r) (f- (f* e (num 0x3fe62e42fee00000)) (f- (f- r (f* e (num 0x3dea39ef35793c76))) f))))
+        (let (s (f/ f (f+ 2.0 f)) z (f* s s) w (f* z z) r (f+ (f* z (f+ (num 0x3fe5555555555593) (f* w (f+ (num 0x3fd2492494229359) (f* w (f+ (num 0x3fc7466496cb03de) (f* w (num 0x3fc2f112df3e5244)))))))) (f* w (f+ (num 0x3fd999999997fa04) (f* w (f+ (num 0x3fcc71c51d8e78af) (f* w (num 0x3fc39a09d078c69f))))))))
+          (if (> (| (- h 0x6147a) (- 0x6b851 h)) 0)
+            (let (half (f* (f* 0.5 f) f)) (if (f= e 0.0) (f- f (f- half (f* s (f+ half r)))) (f- (f* e (num 0x3fe62e42fee00000)) (f- (f- half (f+ (f* s (f+ half r)) (f* e (num 0x3dea39ef35793c76)))) f))))
+            (if (f= e 0.0) (f- f (f* s (f- f r))) (f- (f* e (num 0x3fe62e42fee00000)) (f- (f- (f* s (f- f r)) (f* e (num 0x3dea39ef35793c76))) f)))))))))
 (closed (exp-of (x num)) num
-  (if (f< 709.8 x) F-INF (f< x -745.2) 0.0
-    (let (n (trunc (floor (f+ (f* x (num 0x3ff71547652b82fe)) 0.5))) r (f- (f- x (f* (float n) (num 0x3fe62e42fee00000))) (f* (float n) (num 0x3dea39ef35793c73)))
-          s (rec go (k 14 s 1.0) (if (= k 0) s (go (- k 1) (f+ 1.0 (f/ (f* s r) (float k)))))))
-      (f* s (two-to n)))))
+  (if (f< (num 0x40862e42fefa39ef) x) (num F-INF) (f< x (num 0xc0874910d52d3051)) 0.0 (or (not (f= x x)) (f= x 0.0)) (f+ x 1.0) (f= x 1.0) (num 0x4005bf0a8b145769)
+    (let (size (magnitude x) n (if (f<= size (num 0x3fd62e42fefa39ef)) 0 (f< size (num 0x3ff0a2b23f3bab73)) (if (f< x 0.0) -1 1) (trunc (f+ (f* x (num 0x3ff71547652b82fe)) (if (f< x 0.0) -0.5 0.5))))
+          h (f- x (f* (float n) (num 0x3fe62e42fee00000))) l (f* (float n) (num 0x3dea39ef35793c76)) x (f- h l) t (f* x x) c (f- x (f* t (f+ (num 0x3fc555555555553e) (f* t (f+ (num 0xbf66c16c16bebd93) (f* t (f+ (num 0x3f11566aaf25de2c) (f* t (f+ (num 0xbebbbd41c5d26bf1) (f* t (num 0x3e66376972bea4d0))))))))))))
+      (if (= n 0) (f- 1.0 (f- (f/ (f* x c) (f- c 2.0)) x)) (f* (f- 1.0 (f- (f- l (f/ (f* x c) (f- 2.0 c))) h)) (two-to n))))))
 
 ;; a number, or a string that reads like one; else nil
 ;; A number goes through its form, which costs nothing: so whoever gets it knows that it is one, even where nothing else is known of it.

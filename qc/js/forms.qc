@@ -528,6 +528,10 @@
 (def (constructed r) (if (& (g F-PEAK) DERIVED) (emit-op js-result r (own-this) -1) r))
 ; Date() is a text, and only the library can say so.
 (def (class-entry) (if (not (load8 OWN-TEXT 0)) (let (r (g F-FREE)) (do (js-asks js-class-entered (own-this) 0 r) (single -1) (s F-FREE r)))))
+;; Does a class extend Array, or what nobody knows here? Then methods of arrays make others like it, for which they call what the program wrote (lua/facts.qc).
+(def (parent-next)
+  (let (known (and (comes? '<name>') (let (x (name-seen)) (and (not (name-is? x "Array")) (< (find x) 0) (= (load1 (past-blanks (g POS)) 0) '{')))))
+    (if (not known) (store8 KINS 0 1))))
 (closed (js-class-entered (f val) (this val) (unused val)) val
   (if (and (!= this 0) (= this (loadv ROOTS R-FRESH-THIS))) (do (store8 ROOTS R-FRESH-THIS 0) this)
     (thrown (js-error-object (loadv ROOTS R-TYPE-ERROR-PROTO) (str-text "a class is called without 'new'")))))

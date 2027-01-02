@@ -2,7 +2,9 @@
 ;; one. Nobody looks for such a block where there can't be one: which names may have one the texts of the program say before the first function is read.
 (def A-GETS 0) (def A-TAKES 1) (def A-LETS 2) (def A-OWN 3)
 (def LETS-SHOW 1) (def LETS-CHANGE 2) (def LETS-WRITE 4) (def LETS-ALL 7)
-(room ANSWERED-NAMES 512) (room ANSWERED-ANY 8)   ; a bit for each name, and whether there is one at all (1), or any name may be one (2)
+(room ANSWERED-NAMES 512) (room KINS 8)   ; may a class extend Array (js/forms.qc)?
+(def (kins?) (load8 KINS 0))
+(room ANSWERED-ANY 8)   ; a bit for each name, and whether there is one at all (1), or any name may be one (2)
 (def (answered? b)
   (if (>= b 0) (or (= (load8 ANSWERED-ANY 0) 2) (and (load8 ANSWERED-ANY 0) (not (and (made-for b) (let (r (row-of (- (row-count) 1))) (and (= (row-op r) O-CONST) (int? (loadv (pool-slot r) 0))))))))
     (or (= (load8 ANSWERED-ANY 0) 2) (and (load8 ANSWERED-ANY 0) (bit-of-room ANSWERED-NAMES (name-bit (val (- 0 b))))))))

@@ -21,7 +21,7 @@
       (do (lua-set-index who k v) (val TRUE)))))
 ;; What a function of ours does with an array behind a proxy it does with a plain copy, and so with an object whose length somebody answers for. What is
 ;; different then is written where the array is.
-(def (js-proxied? (x val)) (and (table? x) (not (js-array? x)) (or (js-proxy? x) (js-block? (lua-index x (js-length))))))
+(def (js-proxied? (x val)) (and (table? x) (not (js-any-array? x)) (or (js-proxy? x) (js-block? (lua-index x (js-length))))))
 (rare (proxy-plain (x val)) val
   (let (n (js-integer (js-read x (js-length))) c (js-empty)) (rec go (i 0) (if (< i n) (do (js-put c i (js-read x (int-word i))) (go (+ i 1))) (js-sized c n)))))
 (rare (proxy-begun (l val)) val

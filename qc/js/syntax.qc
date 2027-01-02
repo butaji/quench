@@ -764,6 +764,7 @@
 (room NAMES-GIVEN 512)
 (room NAME-BEFORE 8)
 (rare (written-here? p) (let (e (rec go (e p) (if (or (starts (load1 e 0) NAME) (digit? (load1 e 0))) (go (+ e 1)) (past-blanks e)))) (and (= (load1 e 0) '=') (!= (load1 e 1) '='))))
+(def (text-noted p n) (if (and (u< (- n 2) 16) (starts (load1 p 0) NAME) (rec go (i 1) (or (= i n) (and (let (c (load1 p i)) (or (starts c NAME) (digit? c))) (go (+ i 1)))))) (let (x (identifier p n 1 (g END))) (do (name-said x) (name-asked x)))))
 ;; Notes the names that belong to the whole body (or text, TOP) that is read up to its end. NAMES: how deep the `var` stands that goes on, LAST: the last note.
 (closed (names-noted head top)
   (let (deep (load8 AHEAD-AT 0) outer (load8 PASSES 0))
@@ -786,6 +787,8 @@
                   ;; `async` changes nothing of what stands in front of it, a value follows `await`, and `static {` begins a body.
                   (if (and special (comes? '{') (name-is? x "static")) (js-past-body 0))
                   (go (if (and front (not word) (not (comes? '{'))) front k) names list last))
+              ;; A text may name what the library has: `Math[k]` finds it only if it was read.
+              '<string>' (do (text-noted (+ (g START) 1) (- (g POS) (g START) 2)) (next) (go k names list last))
               '<eof>' 0
               ;; Three names of the library are words of the language.
               ('for' 'with' 'import') (do (if (or word (= k 'import')) (name-said (name-of (case k 'for' "for" 'with' "with" "import")))) (next) (go k names list last))
@@ -826,7 +829,7 @@
   (rec go (k 0)
     (if (< k 256)
       (do (store1 (+ at k) 0 (| (case k ('<name>' '<number>' '<string>' ')' ']' '}' '{' ';' 'else' 'false' 'true' 'null' '++' '--' '`') ENDED 0) (case k ('{' '(' '[') OPENS ('}' ')' ']') SHUTS 0)
-            (case k ('<eof>' '<name>' 'super' 'function' 'let' 'const' 'var' 'class' 'for' 'in' 'with' 'import' ',' ';' '?.' '/' '/=' '(' ')' '[' ']' '{' '}' '`') LOOKED-AT 0)
+            (case k ('<eof>' '<name>' '<string>' 'super' 'function' 'let' 'const' 'var' 'class' 'for' 'in' 'with' 'import' ',' ';' '?.' '/' '/=' '(' ')' '[' ']' '{' '}' '`') LOOKED-AT 0)
             (case k ('<name>' '<string>' ')' ']' '}' '`' 'super') HAS-ITEMS 0)))
           (go (+ k 1))))))
 (def (js-deeper k) (let (does (js-does k)) (- (>> (& does OPENS) 1) (>> (& does SHUTS) 2))))

@@ -265,7 +265,7 @@
 ;; CLASSES. The body is read up to three times: for the fields of its objects, which are set by a function of their own, for its methods, and for what is
 ;; static and no method. C keeps what is known of the class.
 (rule (js:class)
-  (= c (class-begins)) (maybe "extends" (js:suffixed) (class-parent c (one-value))) (= w (place-pushed)) (class-passed c) (private-identities c)
+  (= c (class-begins)) (maybe "extends" (parent-next) (js:suffixed) (class-parent c (one-value))) (= w (place-pushed)) (class-passed c) (private-identities c)
   (maybe (if (class-has? c HAS-FIELDS)) (go-back-to w) (fields-begin c) (class-fields c (function-read js:class-fields 1 -1 0)))
   (or ((if (class-has? c HAS-MAKER)) (go-back-to (maker-at c)) (class-stands c (function-read js:function MAKER (class-self c) 0)))
       ((go-back-to w) (class-stands c (function-read js:plain-maker MAKER (class-self c) 0))))

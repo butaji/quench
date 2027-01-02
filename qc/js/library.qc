@@ -4,8 +4,8 @@
 (data (JS-TEXTS)
   ("Array.prototype"
     ("constructor" ":Array")
-    ("map" "(f,t){#fn(f);const o=this,n=o.length,r=new Array(n);let gap=false;for(let i=0;i<n;i++){const v=o[i];if(v!==undefined||!#gap(o,i))r[i]=f.call(t,v,i,o);else gap=true}return gap?r:#full(r)}")
-    ("filter" "(f,t){#fn(f);const o=this,n=o.length,r=[];for(let i=0;i<n;i++){const v=o[i];if((v!==undefined||!#gap(o,i))&&f.call(t,v,i,o))r.push(v)}return r}")
+    ("map" "(f,t){#fn(f);const o=this,n=o.length,r=new Array(n);let gap=false;for(let i=0;i<n;i++){const v=o[i];if(v!==undefined||!#gap(o,i))r[i]=f.call(t,v,i,o);else gap=true}return #like(o,gap?r:#full(r))}")
+    ("filter" "(f,t){#fn(f);const o=this,n=o.length,r=[];for(let i=0;i<n;i++){const v=o[i];if((v!==undefined||!#gap(o,i))&&f.call(t,v,i,o))r.push(v)}return #like(o,r)}")
     ("forEach" "(f,t){#fn(f);const o=this,n=o.length;for(let i=0;i<n;i++){const v=o[i];if(v!==undefined||!#gap(o,i))f.call(t,v,i,o)}}")
     ("reduce" "(f,a){#fn(f);const o=this,n=o.length;let i=0;if(arguments.length<2){if(n===0)throw new TypeError('Reduce of empty array with no initial value');a=o[i++]}for(;i<n;i++){const v=o[i];if(v!==undefined||!#gap(o,i))a=f(a,v,i,o)}return a}")
     ("reduceRight" "(f,a){#fn(f);const o=this;let i=o.length-1;if(arguments.length<2){if(i<0)throw new TypeError('Reduce of empty array with no initial value');a=o[i--]}for(;i>=0;i--){const v=o[i];if(v!==undefined||!#gap(o,i))a=f(a,v,i,o)}return a}")
@@ -19,8 +19,8 @@
     ("includes" "(x,a){const o=this,n=o.length;for(let i=#at(a,n,0);i<n;i++){const v=o[i];if(v===x||v!==v&&x!==x)return true}return false}")
     ("lastIndexOf" "(x,a){const o=this,n=o.length;let i=arguments.length>1?#int(a):n-1;if(i<0)i+=n;if(i>=n)i=n-1;for(;i>=0;i--)if(o[i]===x)return i;return -1}")
     ("at" "(i){i=#int(i);return this[i<0?i+this.length:i]}")
-    ("flat" "(d){const r=[],add=(a,d)=>{for(let i=0;i<a.length;i++){const v=a[i];if(d>0&&Array.isArray(v))add(v,d-1);else if(v!==undefined||!#gap(a,i))r.push(v)}};add(this,d===undefined?1:#int(d));return r}")
-    ("flatMap" "(f,t){#fn(f);const o=this,n=o.length,r=[];for(let i=0;i<n;i++){const v=f.call(t,o[i],i,o);if(Array.isArray(v))for(let j=0;j<v.length;j++)r.push(v[j]);else r.push(v)}return r}")
+    ("flat" "(d){const r=[],add=(a,d)=>{for(let i=0;i<a.length;i++){const v=a[i];if(d>0&&Array.isArray(v))add(v,d-1);else if(v!==undefined||!#gap(a,i))r.push(v)}};add(this,d===undefined?1:#int(d));return #like(this,r)}")
+    ("flatMap" "(f,t){#fn(f);const o=this,n=o.length,r=[];for(let i=0;i<n;i++){const v=f.call(t,o[i],i,o);if(Array.isArray(v))for(let j=0;j<v.length;j++)r.push(v[j]);else r.push(v)}return #like(o,r)}")
     ("copyWithin" "(t,a,b){const o=this,n=o.length;t=#at(t,n,0);const s=o.slice(a,b);for(let i=0;i<s.length&&t+i<n;i++)o[t+i]=s[i];return o}")
     ("toReversed" "(){return this.slice().reverse()}")
     ("toSpliced" "(a,d,...v){const r=this.slice();if(arguments.length===1)r.splice(a);else if(arguments.length>1)r.splice(a,d,...v);return r}")
@@ -28,8 +28,8 @@
     ("with" "(i,v){const r=this.slice();i=#int(i);if(i<0)i+=r.length;if(i<0||i>=r.length)throw new RangeError('Invalid index : '+i);r[i]=v;return r}"))
   ("Array"
     ("isArray" "(x){return #array(x)}")
-    ("of" "(...a){return a}")
-    ("from" "(x,f,t){const r=[];if(x==null)throw new TypeError(x+' is not iterable');if(typeof x==='string'||x[#symbol('iterator',2)]){let i=0;for(const v of x)r.push(f?f.call(t,v,i++):v)}else{const n=#int(x.length);for(let i=0;i<n;i++)r[i]=f?f.call(t,x[i],i):x[i];if(n>0)r.length=n}return #full(r)}"))
+    ("of" "(...a){return #made(this,a)}")
+    ("from" "(x,f,t){const r=[];if(x==null)throw new TypeError(x+' is not iterable');if(typeof x==='string'||x[#symbol('iterator',2)]){let i=0;for(const v of x)r.push(f?f.call(t,v,i++):v)}else{const n=#int(x.length);for(let i=0;i<n;i++)r[i]=f?f.call(t,x[i],i):x[i];if(n>0)r.length=n}return #made(this,#full(r))}"))
   ("Object"
     ("keys" "(o){return #keys(#object(o),0)}")
     ("getOwnPropertyNames" "(o){return #keys(#object(o),1)}")
@@ -118,7 +118,7 @@
   ("Math"
     ("trunc" "(x){x=+x;return x<0?Math.ceil(x):Math.floor(x)}")
     ("sign" "(x){x=+x;return x>0?1:x<0?-1:x}")
-    ("hypot" "(...a){let s=0;for(let i=0;i<a.length;i++){const x=+a[i];s+=x*x}return Math.sqrt(s)}")
+    ("hypot" "(...a){let m=0,bad=false;for(let i=0;i<a.length;i++){const x=Math.abs(a[i]);a[i]=x;if(x!==x)bad=true;else if(x>m)m=x}if(m===Infinity)return m;if(bad)return NaN;if(m===0)return 0;let s=0,c=0;for(let i=0;i<a.length;i++){const n=a[i]/m,y=n*n-c,t=s+y;c=t-s-y;s=t}return Math.sqrt(s)*m}")
     ("imul" "(a,b){a|=0;b|=0;return (a&0xffff)*b+((a>>>16)*(b&0xffff)%65536*65536)|0}")
     ("clz32" "(x){x>>>=0;if(x===0)return 32;let n=0;if(x<65536){n=16;x*=65536}if(x<16777216){n+=8;x*=256}if(x<268435456){n+=4;x*=16}if(x<1073741824){n+=2;x*=4}return x<2147483648?n+1:n}")
     ("fround" "(x){return #single(x)}")
