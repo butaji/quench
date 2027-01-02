@@ -346,15 +346,14 @@
                        (if (= (^ c1 c2) 32) (| RE-FIXED-BIT RE-CI-BIT (<< k 12) (<< (| c1 32) 16)) (go (+ k 1))))
                    (go (+ k 1)))))
         (if ci ci
-          (if (< least 2) 0
-            (rec go (k 0 best 0 score 3)
-              (if (>= k least) best
-                (and (< k 16) (= (re-width (re-ahead-at k)) 2))
-                  (let (set (re-ahead-at k) c1 (re-only-byte set) c2 (re-second-byte set c1)
-                        sc (+ (re-byte-cost c1) (re-byte-cost c2)))
-                    (if (< sc score) (go (+ k 1) (| RE-FIXED-BIT RE-TWO-BIT (<< k 12) (<< c1 16) c2) sc)
-                      (go (+ k 1) best score)))
-                (go (+ k 1) best score)))))))))
+          (rec go (k 0 best 0 score 3)
+            (if (>= k least) best
+              (and (< k 16) (= (re-width (re-ahead-at k)) 2))
+                (let (set (re-ahead-at k) c1 (re-only-byte set) c2 (re-second-byte set c1)
+                      sc (+ (re-byte-cost c1) (re-byte-cost c2)))
+                  (if (< sc score) (go (+ k 1) (| RE-FIXED-BIT RE-TWO-BIT (<< k 12) (<< c1 16) c2) sc)
+                    (go (+ k 1) best score)))
+              (go (+ k 1) best score))))))))
 (def (re-best-places least)
   (rec go (k 0 far 0 best 0 most 512)
     (if (= k least) best
@@ -566,6 +565,12 @@
   (and (= (load1 code 0) R-CHAR) (= (load1 (+ code RE-NODE) 0) R-DONE)))
 ;; Looks for a match of the program at HEAD in text S from FROM on. Gives where it ends, and its groups in RE-CAPS, or -1.
 (def (re-found at end) (do (store8 RE-CAPS 0 at) (store8 RE-CAPS 8 end) end))
+(closed (re-skip-set head sp s sl)
+  (let (bits (+ head RE-NODE))
+    (rec go (p sp)
+      (if (>= p sl) sl
+        (let (c (load1 s p) w (load8 (+ bits (<< (>> c 6) 3)) 0))
+          (if (& (>> w (& c 63)) 1) p (go (+ p 1))))))))
 (def (re-seek head from s sl)
   (let (code (+ head RE-SET-NODE))
     (re-no-groups 2 (* 2 (re-groups head)))
@@ -583,7 +588,7 @@
                    (let (jumps (- (+ head (load4 head -8)) 256))
                      (rec skip (p (+ sp (- places 1))) (if (>= p sl) -1 (let (far (load1 jumps (load1 s p))) (if far (skip (+ p far)) (- p (- places 1)))))))
                    (or (not places) (and (& raw 256) (= sp 0))) (if (> sp sl) -1 sp)
-                   (let (p (if (= (load1 code 0) R-CHAR) (re-first s sp sl (re-number code)) (rec skip (p sp) (if (and (< p sl) (not (re-in? head (load1 s p)))) (skip (+ p 1)) p))))
+                   (let (p (if (= (load1 code 0) R-CHAR) (re-first s sp sl (re-number code)) (re-skip-set head sp s sl)))
                      (if (< p sl) p (and (& raw 512) (= p sl)) p -1)))))
         (if (< sp 0) -1
           (let (end (re-m code sp 1 s sl))
