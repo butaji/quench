@@ -1026,7 +1026,7 @@
 ;; The four text cursors grow down. A single operation may emit on several sides.
 (rare (text-cursors) (+ (load8 TEXT-AT 0) (load8 TEXT-AT CALLING) (load8 TEXT-AT COLD) (load8 TEXT-AT RAREST)))
 (def (operation-cost i bytes)
-  (if (> bytes OP-BYTES) (over-budget "printer row, bytes, limit\n" i bytes OP-BYTES)))
+  (let (limit (+ OP-BYTES (* 8 (load8 VALUES-TOP 0)))) (if (> bytes limit) (over-budget "printer row, bytes, limit\n" i bytes limit))))   ; a call puts away each value that is needed behind it
 ;; Prints the rows from i down to the one behind STOP.
 (closed (print-rows i stop)
   (if (> i stop)
