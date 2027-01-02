@@ -51,7 +51,7 @@
 (closed (js-exact-key (k val)) val (if (= k 0) (js-end-mark) (nan-word? k) (name-of "\s#NaN") (float? k) (let (w (whole-of k)) (if (= w 0) k w)) k))
 (closed (js-finds (f val) (self val) (t val) (k val)) val (if (not (table? t)) (thrown (js-error-object (loadv ROOTS R-TYPE-ERROR-PROTO) (str-text "incompatible Map receiver"))) (let (k (js-exact-key k)) (if (int? k) (integer-far t k) (slot-get (field-slot t k))))))
 (closed (js-keeps (f val) (l val)) val (let (t (lua-pick l 1) k (js-exact-key (lua-pick l 2)) v (lua-pick l 3)) (do (raw-put t k v (if (int? k) 0 (field-slot t k))) (val 0))))
-;; Native Map fast-path: flat open-addressing hash table [ht, ks, vs, size, used, cap] under slot-0 hidden key.
+;; Native Map fast-path: flat open-addressing hash table [ht, ks, vs, size, used, cap, len] under slot-0 hidden key.
 (def (js-map-box (m val)) val
   (let (b (if (not (table? m)) (val 0)
             (and (not (compact? m))
@@ -85,7 +85,7 @@
         new-cap (if (> (<< sz 1) old-cap) (<< old-cap 1) old-cap)
         nht (js-map-ht-new new-cap)
         mask (- new-cap 1)
-        n (js-size ks))
+        n (int-of (stay-at b 6)))
     (rec go (i 0 used 0)
       (if (>= i n)
         (do (stay-put b 0 nht)
@@ -101,13 +101,14 @@
               (at-set nht (+ new-cap s 1) (int-word i))
               (go (+ i 1) (+ used 1)))))))))
 (closed (js-map-init (f val) (self val) (m val)) val
-  (let (ht (js-map-ht-new 16) k (js-empty) v (js-empty) b (stay-room 6))
+  (let (ht (js-map-ht-new 16) k (js-empty) v (js-empty) b (stay-room 7))
     (stay-put b 0 ht)
     (stay-put b 1 k)
     (stay-put b 2 v)
     (stay-put b 3 (int-word 0))
     (stay-put b 4 (int-word 0))
     (stay-put b 5 (int-word 16))
+    (stay-put b 6 (int-word 0))
     (raw-set m (name-of "\s#map") b)
     m))
 (def (js-map-val-at (b val) (ht val) cap slot) val
@@ -136,12 +137,13 @@
         (if (= cur ht)
           (let (dst (if (>= free 0) free s)
                 was-empty (< free 0)
-                n (js-size ks)
+                n (int-of (stay-at b 6))
                 nk (if (= ek (int-word 0)) (int-word 0) k))
             (at-set ht (+ dst 1) ek)
             (at-set ht (+ cap dst 1) (int-word n))
             (js-push-any ks nk)
             (js-push-any vs v)
+            (stay-put b 6 (int-word (+ n 1)))
             (stay-put b 3 (int-word (+ (int-of (stay-at b 3)) 1)))
             (if was-empty (stay-put b 4 (int-word (+ (int-of (stay-at b 4)) 1))))
             m)
