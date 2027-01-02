@@ -83,7 +83,7 @@
 (def LETS-VALUE 8)
 (closed (js-answers-for (f val) (l val)) val
   (let (o (js-own-holder (lua-pick l 1)) k (js-key (lua-pick l 2)) g (lua-pick l 3) s (lua-pick l 4) lets (int-of (lua-pick l 5)) x (lua-pick l 6) own (& lets LETS-VALUE))
-    (if (= lets (+ LETS-ALL LETS-VALUE)) (raw-set o k x)
+    (if (or (= lets (+ LETS-ALL LETS-VALUE)) (and own (= k (js-prototype)) (function-object? (lua-pick l 1)))) (raw-set o k x)   ; `new` reads the prototype itself
       (let (b (do (only-at-run) (stay-4 g s (int-word lets) x)))
         (if own (do (stay-put b A-GETS (fn-holding js-block-value b)) (if (& lets LETS-WRITE) (stay-put b A-TAKES (fn-holding js-block-takes b)))))
         (raw-set o k b)))

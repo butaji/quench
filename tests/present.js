@@ -16,3 +16,9 @@
 {let o={a:2,b:1}; console.log(o.a); delete o.a; o.a=3; console.log(Object.keys(o).join())}
 {let o={a:2,b:1}; console.log(Object.keys(o).join()); delete o.a; o.a=3; console.log(Object.keys(o).join())}
 {let o={a:2,b:1}; console.log(Object.keys(o).join()); delete o.a; o['a'+'']=3; console.log(Object.keys(o).join())}
+(function () {   // a prototype that may not be written stays the one `new` takes
+  function C() { this.a = 1; }
+  C.prototype.f = function () { return 5; };
+  Object.defineProperty(C, "prototype", { writable: false });
+  console.log(new C().f());
+})();
