@@ -261,7 +261,7 @@
   (if (or (not name) (js-receiver-name? name)) (unexpected))
   (if (given-name? name) (do (given-seen) (given-wholly name)) (js-variable name)))
 (def (js-variable (x val))
-  (if (js-forbidden? x (later-around) 0) (unexpected))
+  (if (and (js-forbidden? x (later-around) 0) (not (load8 OWN-TEXT 0))) (unexpected))
   (let (i (find x))
     (if (< i (g F-LOCALS)) (js-missed x i))
     (if (< i 0) (if (not (or (field-slot (loadv ROOTS R-GLOBALS) x) (field-slot (loadv ROOTS R-BINDINGS) x)))
@@ -311,23 +311,21 @@
     (s F-LOOP (load8 w 16)) (s F-FRESH (g F-FREE))
     (emit js-next-key key (load8 w 0) key)
     (store8 w 32 (emit O-IF 0 (emit-op lua-some key 0 -1) 0))
-    (registers-back) (emit-op O-MOVE key 0 -1)))
+    (registers-back) (helped js-key-text key -1 -1)))
 (def (in-over w)
   (emit-to O-AGAIN (load8 w 16))
   (aim! (load8 w 32) (emit O-END 0 0 0))
   (ends-at (load8 w 16)) (s F-LOOP (load8 w 24)) (record-over w))
-;; The link that each function's prototype begins with.
-(def (js-maker-link? (t val) (key val))
-  (and (= key (loadv ROOTS R-MAKER))
-    (let (f (field-get t key)) (and (function-object? f) (> (size-of f) 16) (table? (loadv f 16)) (= (field-get (loadv f 16) (js-prototype)) t)))))
+(def (js-key-text (f val) (k val)) val (if (int? k) (int-text (int-of k)) k))
 (closed (js-next-key (obj val) (key val)) val
-  (if (not (table? obj)) (val 0)
-    (rec go (t obj k key)
+  (if (str? obj) (let (i (if (= key 0) 0 (+ (int-of key) 1))) (if (< i (str-len obj)) (int-word i) (val 0)))
+    (= (js-own-holder obj) 0) (val 0)
+    (rec go (t (js-own-holder obj) k key)
       (let (i (place-after t k) p (if (< i 0) -1 (next-place t i)))
         (if (>= p 0)
           (let (x (place-key t p))
-            (if (js-hidden? t p) (go t (js-hidden-key))   ; the last of those that are
-              (or (js-maker-link? t x) (rec shadow (o obj) (if (= o t) 0 (if (int? x) (integer-get o x) (field-get o x)) 1 (shadow (meta-of o))))) (go t x) x))
+            (if (js-hidden? t p) (go t (if (or (js-never-shown? t x) (> (- p (listed t)) (place-of (layout-of t) (js-hidden-key)))) x (js-hidden-key)))   ; the last of those that are
+              (rec shadow (o (js-own-holder obj)) (if (= o t) 0 (if (int? x) (integer-get o x) (field-get o x)) 1 (shadow (meta-of o)))) (go t x) x))
           (meta-of t) (go (meta-of t) (if (< i 0) k (val 0))) (val 0))))))
 (def (js-plain-const? (v val)) (or (js-nullish? v) (= (tag-of v) T-BOOL) (small? v) (float? v)))
 (closed (js-share-array p0 n) val
@@ -615,6 +613,7 @@
           (go (+ i 1)))))))
 ;; LOOK AHEADS. A body is read once before it is translated, at the latest when its names are needed. By the place of its `{` stand that place + 1 (0 is
 ;; none), where its `}` ends, the line there, and its first note. Each text clears all.
+(room OWN-TEXT 8)   ; whether the library reads a text of its own (js/own.qc)
 (room FUNCTION-ENDS 4096) (room SOURCE-AT 8)
 ;; A note: the place behind the token that it is for 4, what it is 4, the next note of the body 4, the line 4.
 (def NOTES-SIZE (<< 1 26))
@@ -689,7 +688,7 @@
 ;; From `function` or what follows it to behind its body.
 (closed (js-past-function)
   (let (deep (load8 AHEAD-AT 0))
-    (rec go (prev '(') (let (k (g TOK)) (if (not (or (and (= k '{') (= (load8 AHEAD-AT 0) deep)) (= k '<eof>'))) (do (if (= k '<name>') (top-mark (token))) (js-scan-next prev) (go k))))))
+    (rec go (prev '(') (let (k (g TOK)) (if (not (or (and (= k '{') (= (load8 AHEAD-AT 0) deep)) (= k '<eof>'))) (do (if (= k '<name>') (do (top-mark (token)) (name-said (token)))) (js-scan-next prev) (go k))))))
   (js-past-body 0))
 ;; A body is passed once. HEAD is that of an arrow function's owner.
 (closed (js-past-body owner)
@@ -712,6 +711,7 @@
             (case k
               '<name>'
                 (let (x (token) front (or (= x (name-of "async")) (= x (name-of "await"))))
+                  (name-said x)
                   (if (not word) (do (if (not top) (top-mark x)) (name-passed x head)))
                   (next)
                   ;; `async` and `await` change nothing of what stands in front of them, and `static {` begins a body.

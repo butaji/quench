@@ -167,7 +167,11 @@
     (let (w (whole-of k)) (or-missed t w (integer-get t w)))
     (let (p (home-place t k))
       (if p (or-missed t k (field-at t k p))
+        (and JS (odd-key? k)) (index-by-key t k)
         (index-away t k)))))
+;; In JavaScript "3" is 3, and what is no text stands for its text.
+(def (odd-key? (k val)) (or (not (str? k)) (digit-text? k)))
+(rare (index-by-key (t val) (k val)) val (let (key (js-key k)) (if (int? key) (lua-index t key) (index-away t key))))
 ;; Known only as one of several, the table is asked. Such a list has all its bytes from the start.
 (def (bool-list? (t val) known) (or (= known -2) (and (= known -3) (bool-list-slow? t))))
 (def (base-0-list? (t val) known) (or (= known -5) (and (= known -6) (base-0-slow? t))))

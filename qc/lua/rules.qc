@@ -565,8 +565,8 @@
       (< (trunc (floor x)) i))))
 
 ;; TABLES
-(def (key-of (k val)) val (if (float? k) (float-key k) (and JS (not (or (str? k) (int? k) (boxed? k)))) (js-key k) k))
-(rare (float-key (k val)) val (let (w (whole-of k)) (if (= w 0) k w)))
+(def (key-of (k val)) val (if (float? k) (float-key k) (and JS (if (str? k) (digit-text? k) (not (or (int? k) (boxed? k))))) (js-key k) k))
+(rare (float-key (k val)) val (let (w (whole-of k)) (if (!= w 0) w JS (named (js-text k 0)) k)))
 ;; An empty first bucket rules out the string, even when a metatable supplies the answer.
 (def (surely-without? (t val) (k val)) (and (str? k) (not (perhaps-in? (layout-of t) k))))
 (def (looked-up (t val) (k val)) val

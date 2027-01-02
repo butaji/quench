@@ -753,7 +753,9 @@
 
 ;; What a function gives in place of a match: it gets the match, its groups, where it stands and the text.
 (closed (js-re-answer (f val) (str val) ng (re val)) val
-  (let (named (and (table? re) (js-re-has-names re)) a (fresh-list (+ ng (if named 5 4))))
+  (let (named (and (table? re) (js-re-has-names re)) n (+ ng (if named 5 4)) a (fresh-list n))
+    ;; Each group takes room, so the collector may look at the list in between. Its first place stays empty: nobody is `this`.
+    (rec go (k 0) (if (< k n) (do (list-put a k (val 0)) (go (+ k 1)))))
     (rec go (g 0) (if (<= g ng) (do (list-put a (+ g 1) (if (and (>= (re-cs g) 0) (>= (re-ce g) (re-cs g))) (str-part str (re-cs g) (- (re-ce g) (re-cs g))) (val 0))) (go (+ g 1)))))
     (list-put a (+ ng 2) (int-word (re-cs 0))) (list-put a (+ ng 3) str)
     (if named (list-put a (+ ng 4) (js-re-groups-of re str 0)))

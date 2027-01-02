@@ -135,7 +135,7 @@
   (single (if (and JS (or (= (e-kind) X-VALUE) (= (e-kind) X-PAREN)) (< (e-a) (g F-FRESH))) (reg) -1)))
 
 ;; Such a copy was for nothing if no row behind it writes the variable. The one that takes it asks, when all that comes between is there: then the row goes, and
-;; what it takes is the variable. A copy that was read before stays, and so does one that only one of several ways made.
+;; what it takes is the variable. A copy that was read before stays, and one in an arm that is closed by then: on the other way nobody made it.
 (rare (uncopied t) (if (and JS (>= t (g F-FRESH)) (load4 (copy-note t) 0)) (copy-undone t (let (at (load4 (copy-note t) 0)) (do (store4 (copy-note t) 0 0) at))) t))
 ;; The note is gone once it was asked: one answer stands until the next copy.
 (closed (copy-undone t at)
@@ -144,7 +144,7 @@
       (if (< i 0) t
         (and (= (row-d r) t) (writes (row-op r)))
           (let (l (row-a r))
-            (if (and (= (row-op r) O-MOVE) (< l (g F-FRESH)) (rec quiet (k (+ i 1) depth 0) (or (= k (row-count)) (let (q (row-of k) op (row-op q)) (and (or depth (not (or (= op O-ELSE) (= op O-END)))) (not (reads-reg? q t)) (not (and (or (= (row-d q) l) (= (row-d q) t)) (writes op))) (quiet (+ k (row-width q)) (case op (O-IF O-LOOP) (+ depth 1) O-END (- depth 1) depth)))))))
+            (if (and (= (row-op r) O-MOVE) (< l (g F-FRESH)) (rec quiet (k (+ i 1) deep 0) (or (= k (row-count)) (let (q (row-of k) op (row-op q) deep (+ deep (or (= op O-IF) (= op O-LOOP)))) (and (not (reads-reg? q t)) (not (and (or (= (row-d q) l) (= (row-d q) t)) (writes op))) (or deep (not (or (= op O-ELSE) (= op O-END)))) (quiet (+ k (row-width q)) (- deep (= op O-END))))))))
               (do (row-gone i) l) t))
         (go (- i 1))))))
 (def (row-gone at)

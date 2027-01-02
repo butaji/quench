@@ -30,12 +30,12 @@
       (and n (< (pages-mapped (+ m (memory-bytes m)) (* n PAGE-64K)) 0)) no
       (do (store8 (pointer m) -8 (* (+ had n) PAGE-64K)) had))))
 (def (page-count m) (>> (memory-bytes m) 16))
-(def (memory-pages m x) (page-count m))
+(late (memory-pages m x) (page-count m))
 (rare (outside) (trap "out of bounds memory access"))
 ;; The bytes at address A of memory M: are there N of them?
 (def (bytes-at a m n) (if (> (+ a n) (memory-bytes m)) (outside) (pointer (+ m a))))
 ;; An address of 64 bits and its offset: what is too large for any memory stays so.
-(def (far-place a off) (let (s (+ a off)) (if (or (u< s a) (u< (<< 1 60) s)) (<< 1 60) s)))
+(late (far-place a off) (let (s (+ a off)) (if (or (u< s a) (u< (<< 1 60) s)) (<< 1 60) s)))
 (def (load-size k) (case k (1 3) 3 (0 2 12 13) 2 (4 5 8 9) 0 1))
 (def (load-gives k) (case k (0 4 5 6 7) 127 2 125 3 124 126))
 (def (load-does k a m)
@@ -84,8 +84,8 @@
 (def (entry-at i t) (pointer (+ (load8 (pointer t) 0) (* 8 i))))
 (rare (outside-table) (trap "out of bounds table access"))
 (def (table-got i t text) (if (u< i (table-count t)) (load8 (entry-at i t) 0) (trap text)))
-(def (table-get i t) val (if (u< i (table-count t)) (loadv (entry-at i t) 0) (val (outside-table))))
-(def (table-set i t (v val)) (if (u< i (table-count t)) (store8 (entry-at i t) 0 v) (outside-table)))
+(late (table-get i t) val (if (u< i (table-count t)) (loadv (entry-at i t) 0) (val (outside-table))))
+(late (table-set i t (v val)) (if (u< i (table-count t)) (store8 (entry-at i t) 0 v) (outside-table)))
 (def (entries-set i t n v) (if n (do (store8 (entry-at i t) 0 v) (entries-set (+ i 1) t (- n 1) v))))
 (closed (table-grow x y)
   (let (v (word-passed 0) n (word-passed 1) t (word-passed 2) had (table-count t))

@@ -41,10 +41,19 @@
 ;; FIELDS, all at once. What stands in an object up to its mark is hidden: what the library and a class give is there, but no loop over the names finds it.
 (def (js-hidden-key) val (loadv ROOTS R-HIDDEN))
 (def (js-hides (t val)) (do (raw-set t (js-hidden-key) (val TRUE)) 0))
+;; The mark says how many are hidden if that is more than stand in front of it.
+(def (js-hides-so-far (t val)) (do (raw-set t (js-hidden-key) (int-word (keys-count (layout-of t)))) 0))
 ;; A name of the engine itself: no program can write it.
 (def (js-own-name? (k val)) (and (str? k) (> (str-len k) 2) (= (str-byte k 0) '@') (= (str-byte k 1) '@')))
-(def (js-hidden? (t val) p) (or (js-own-name? (place-key t p)) (and (perhaps-in? (layout-of t) (js-hidden-key)) (js-hidden-by-mark? t p))))
-(def (js-hidden-by-mark? (t val) p) (let (m (place-of (layout-of t) (js-hidden-key))) (and (>= m 0) (let (i (- p (listed t))) (and (>= i 0) (<= i m))))))
+(def (js-hidden? (t val) p) (or (js-never-shown? t (place-key t p)) (and (perhaps-in? (layout-of t) (js-hidden-key)) (js-hidden-by-mark? t p))))
+;; The link that each function's prototype begins with.
+(def (js-maker-link? (t val) (key val))
+  (and (= key (loadv ROOTS R-MAKER))
+    (let (f (field-get t key)) (and (function-object? f) (> (size-of f) 16) (table? (loadv f 16)) (= (field-get (loadv f 16) (js-prototype)) t)))))
+;; What an array, an error, a pattern or a function has from its maker.
+(def (js-never-shown? (t val) (k val)) (or (js-own-name? k) (js-maker-link? t k) (and (= k (js-length)) (js-array? t)) (and (str? k) (!= (meta-of t) (loadv ROOTS R-OBJECT-PROTO)) (js-made-with? t k))))
+(rare (js-made-with? (t val) (k val)) (or (and (or (= k (js-prototype)) (= k (js-length))) (js-comes-from t (loadv ROOTS R-FUNCTION-PROTO))) (and (or (= k (name-of "message")) (= k (name-of "stack"))) (js-comes-from t (loadv ROOTS R-ERROR-PROTO))) (and (= (meta-of t) (loadv ROOTS R-REGEXP-PROTO)) (!= (str-byte k 0) '_'))))
+(def (js-hidden-by-mark? (t val) p) (let (m (place-of (layout-of t) (js-hidden-key))) (and (>= m 0) (let (i (- p (listed t)) to (place-value t (+ m (listed t)))) (and (>= i 0) (<= i (if (int? to) (max m (- (int-of to) 1)) m)))))))
 (def (js-own-holder (x val)) val (if (table? x) x (function-object? x) (js-home x) (val 0)))
 (closed (js-copy-fields (f val) (t val) (x val)) val
   (let (o (js-own-holder x))
@@ -54,7 +63,9 @@
 (def (js-drop-field (f val) (t val) (k val)) val (do (raw-set t (js-key k) (val 0)) t))
 (def (js-proto-given (f val) (t val) (p val)) val (do (if (table? p) (meta-set t p)) t))
 ;; The key that a value is: a text of digits is a number.
-(closed (js-key (k val)) val (if (and (str? k) (digit-text? k)) (let (n (key-of (text-number k))) (if (and (int? n) (str-same (int-text (int-of n)) k)) n k)) (number? k) k (named (js-text k 0))))
+(closed (js-key (k val)) val
+  (if (not (str? k)) (if (number? k) k (named (js-text k 0)))
+    (digit-text? k) (let (n (text-number k)) (if (and (int? n) (str-same (int-text (int-of n)) k)) n k)) k))
 
 ;; CLASSES
 (closed (js-statics (f val) (c val) (p val)) val

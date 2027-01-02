@@ -34,6 +34,7 @@
 
 (closed (js-object (f val) (self val) (x val)) val
   (if (or (table? x) (function-object? x)) x (js-instance (loadv ROOTS R-OBJECT-PROTO) (val 0))))
+(def (js-boolean (f val) (self val) (x val)) val (lua-bool (js-truth x)))
 (def (js-string (f val) (self val) (x val)) val (js-text x 0))
 ;; Compare the fractional part directly so adding 0.5 cannot round up early.
 (def (js-round (f val) (self val) (x val)) val
@@ -293,7 +294,7 @@
 (use "js/eval.qc")
 (use "js/later.qc")
 (data (JS-GLOBALS)
-  (R-GLOBALS ("eval" js-eval) ("SyntaxError" js-error) ("TypeError" js-error) ("Error" js-error) ("ReferenceError" js-error) ("Object" js-object) ("Array" js-new-array ALL) ("RegExp" js-new-regexp ALL-ROOT R-REGEXP-PROTO) ("__RegExp" js-pattern) ("String" js-string) ("Number" js-number-of)
+  (R-GLOBALS ("eval" js-eval) ("SyntaxError" js-error) ("TypeError" js-error) ("Error" js-error) ("ReferenceError" js-error) ("Object" js-object) ("Function" js-new-function ALL) ("Array" js-new-array ALL) ("RegExp" js-new-regexp ALL-ROOT R-REGEXP-PROTO) ("__RegExp" js-pattern) ("String" js-string) ("Number" js-number-of) ("Boolean" js-boolean)
     ("parseInt" js-parse-int) ("parseFloat" js-parse-float) ("isNaN" js-is-nan) ("isFinite" js-is-finite))
   (R-OBJECT-PROTO ("hasOwnProperty" js-has-own) ("toString" js-show-object))
   (R-FUNCTION-PROTO ("call" js-call ALL) ("apply" js-apply ALL))
@@ -320,7 +321,7 @@
     (store8 ROOTS R-OBJECT-PROTO o) (store8 ROOTS R-FUNCTION-PROTO methods) (store8 ROOTS R-REGEXP-PROTO re)
     (meta-set methods o) (meta-set re o) (store8 ROOTS R-HIDDEN (name-of "@@hidden")) (store8 ROOTS R-MAKER (name-of "constructor"))
     (raw-set methods (js-length) (int-word 0))
-    (bind-all (JS-GLOBALS))
+    (bind-all (JS-GLOBALS)) (bind-list g (JS-OWN))
     (store8 ROOTS R-ERROR-PROTO (js-error-prototype "Error" o))
     (store8 ROOTS R-REFERENCE-PROTO (js-error-prototype "ReferenceError" (loadv ROOTS R-ERROR-PROTO)))
     (store8 ROOTS R-SYNTAX-PROTO (js-error-prototype "SyntaxError" (loadv ROOTS R-ERROR-PROTO)))
@@ -329,7 +330,7 @@
     (store8 ROOTS R-BINDINGS (new-table))
     (js-bind-global (name-of "undefined"))
     (raw-set g (name-of "this") g) (raw-set g (name-of "globalThis") g)
-    (js-makes "Object" o) (js-makes "RegExp" re)
+    (js-makes "Object" o) (js-makes "RegExp" re) (js-makes "String" (loadv ROOTS R-STRINGS)) (js-makes "Function" methods)
     (store8 ROOTS R-ARRAY-PROTO (field-get (js-home (global "Array")) (js-prototype)))
     (bind-all (JS-METHODS)) (later-library) (raw-set (loadv ROOTS R-ARRAY-PROTO) (js-iterator-key) (raw-get (loadv ROOTS R-ARRAY-PROTO) (name-of "values")))
     (js-hides o) (js-hides methods) (js-hides re) (js-hides (loadv ROOTS R-ARRAY-PROTO)) (js-hides (loadv ROOTS R-ERROR-PROTO))
