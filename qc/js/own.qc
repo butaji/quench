@@ -48,16 +48,26 @@
 (closed (js-finds (f val) (self val) (t val) (k val)) val (let (k (js-exact-key k)) (if (int? k) (integer-get t k) (slot-get (field-slot t k)))))
 (closed (js-keeps (f val) (l val)) val (let (t (lua-pick l 1) k (js-exact-key (lua-pick l 2)) v (lua-pick l 3)) (do (raw-put t k v (if (int? k) 0 (field-slot t k))) (val 0))))
 (def (js-single (f val) (self val) (x val)) val (num-val (num (f32 (f32 (int (as-float (js-number x))) 1) 0))))
+;; Milliseconds: 0 since 1970, 1 on a clock that is never set. And days and dates, reckoned as for Lua (lua/system.qc).
+(closed (js-clock (f val) (self val) (kind val)) val
+  (let (kind (int-of kind) t (fresh 16))
+    (do (only-at-run) (sys 228 kind t) (if kind (num-val (f+ (f* (float (load8 t 0)) 1000.0) (f/ (float (load8 t 8)) 1000000.0))) (int-val (+ (* 1000 (load8 t 0)) (/ (load8 t 8) 1000000)))))))
+(closed (js-days (f val) (self val) (y val) (m val) (d val)) val (int-val (days-until (js-integer-wide y) (js-integer-wide m) (js-integer-wide d))))
+(closed (js-date (f val) (self val) (t val)) val
+  (let (d (date-of (fresh 64) (js-integer-wide t)) a (js-empty)) (rec go (i 0) (if (< i 7) (do (js-push-any a (int-val (date-at d i))) (go (+ i 1))) a))))
+(def (js-integer-wide (x val)) (if (int? x) (int-of x) (trunc (as-float x))))
+(def (js-plain-of (f val) (self val) (x val)) val (js-plain-any x))
 ;; READING THE TEXTS. Which names the program says, a bit for each hash: one too many only reads a text for nothing.
 (room NAMES-SAID 512)
 (def (bit-of-room room b) (& (>> (load1 (+ room (>> b 3)) 0) (& b 7)) 1))
 (def (bit-put-on room b) (let (p (+ room (>> b 3))) (store1 p 0 (| (load1 p 0) (<< 1 (& b 7))))))
 (def (name-bit (x val)) (said-bit (str-len x) (load8 x BYTES)))
 (def (said-bit n first) (& (hash-word n first) 4095))
+(def (name-said-by? name) (bit-of-room NAMES-SAID (name-bit (name-of name))))
 (def (name-said (x val)) (bit-put-on NAMES-SAID (name-bit x)))
 ;; What qx makes of the texts: how long it all is 2, the bit of its name 2, how long are the words in front of it 1, its name 1 and the text 2, then those. The words
 ;; that begin an object of the library stand at the first text of that object.
-(def OWN-TEXTS-SIZE 32768)
+(def OWN-TEXTS-SIZE 65536)
 (room OWN-TEXTS OWN-TEXTS-SIZE own-texts-start)
 (def (in-words to t) (do (copy to (+ t 8) (load8 t 0)) (+ to (load8 t 0))))
 (def (own-texts-start to)
@@ -74,7 +84,7 @@
                 (row (behind-term r) o 0)))))))))
 ;; The list of the bindings remembers which were read: a finished program has it, too.
 (def (said? p n) (and (bit-of-room NAMES-SAID (load2 p 2)) (= (integer-get (loadv ROOTS R-BINDINGS) (int-word n)) 0)))
-(data (JS-OWN) ("#fn" js-callable) ("#at" js-at-place) ("#int" js-whole) ("#array" js-is-array) ("#object" js-no-null) ("#keys" js-keys) ("#above" js-above-of) ("#proto" js-below) ("#trim" js-trimmed) ("#single" js-single) ("#lib" js-gets-own) ("#answers" js-answers-for ALL) ("#block" js-block-told) ("#table" js-plain-table) ("#find" js-finds) ("#keep" js-keeps ALL))
+(data (JS-OWN) ("#fn" js-callable) ("#at" js-at-place) ("#int" js-whole) ("#array" js-is-array) ("#object" js-no-null) ("#keys" js-keys) ("#above" js-above-of) ("#proto" js-below) ("#trim" js-trimmed) ("#single" js-single) ("#lib" js-gets-own) ("#answers" js-answers-for ALL) ("#block" js-block-told) ("#table" js-plain-table) ("#find" js-finds) ("#keep" js-keeps ALL) ("#clock" js-clock) ("#days" js-days) ("#date" js-date) ("#plain" js-plain-of))
 ;; What a group gives goes into its object, where no loop finds it.
 (closed (js-gets-own (f val) (self val) (to val) (from val)) val
   (let (o (js-own-holder to))

@@ -454,11 +454,14 @@
 (def (js-i32 x) (>>> (<< x 32) 32))
 (rare (all-white? (s val)) (rec go (i 0) (or (= i (str-len s)) (and (white (str-byte s i)) (go (+ i 1))))))
 ;; AN OBJECT AS A PLAIN VALUE: what its own method gives, `toString` first if a TEXT is wanted.
-(rare (js-asked (x val) text) val
+(rare (js-asked (x val) text) val (let (f (lua-index x (name-of "@@toPrimitive"))) (if (function-object? f) (lua-first (lua-call-2 f x (name-of (case text 0 "number" 1 "string" "default")))) (js-asked-by-name x (= text 1)))))
+(rare (js-asked-by-name (x val) text) val
   (let (r (js-answer x (if text (name-of "toString") (name-of "valueOf"))) r (if (js-object? r) (js-answer x (if text (name-of "valueOf") (name-of "toString"))) r))
     (if (js-object? r) (thrown (js-error-object (loadv ROOTS R-TYPE-ERROR-PROTO) (str-text "Cannot convert object to primitive value"))) r)))
 (def (js-answer (x val) (name val)) val (let (f (lua-index x name)) (if (function-object? f) (lua-first (lua-call-1 f x)) x)))
 (def (js-plain (x val)) val (if (js-object? x) (js-asked x 0) x))
+;; Where a number or a text will do.
+(def (js-plain-any (x val)) val (if (js-object? x) (js-asked x 2) x))
 (def (js-number (x val)) val (js-number-plain (js-plain x)))
 (def (js-number-plain (x val)) val
   (if (int? x) x (float? x) (num-val (num-of x))

@@ -300,10 +300,14 @@
          (= (row-a p) of) (= (row-b p) (row-d r)) (= (row-d p) d) (!= (row-d r) d) (!= (row-d r) of) (= (load8 (nth pool (pool-place q)) 0) (load8 (nth pool (pool-place r)) 0))
          (made-spent sets (row-number f p) (row-d r))
          (rec go (q q) (or (= q r) (and (!= (row-d q) of) (go (+ q ROW))))))))
+;; Is what register D holds read no more from row R on? A jump tells what lives where it goes.
+(def (spent-from r f sets d)
+  (let (op (row-op r) at (if (or (= op O-ELSE) (= op O-AGAIN)) (row-place r) -1))
+    (if (< at 0) (spent sets (row-number f r) d) (and (has-set? (row-op (row-at (fn-rows f) at))) (spent sets at d)))))
 (closed (goes-with ops r f sets d stored held)
   (let (kept (= (item ops) KEEP) ops (if kept (more-items ops) ops))
     (if (not ops) r
-      (dropped? ops) (if (and (spent sets (row-number f r) d) (!= (row-op r) O-CALL) (not (reads-reg? r d))) (goes-with (more-items ops) r f sets d 1 held) 0)
+      (dropped? ops) (if (and (spent-from r f sets d) (!= (row-op r) O-CALL) (not (reads-reg? r d))) (goes-with (more-items ops) r f sets d 1 held) 0)
       (= ops TAIL) (if (gives-back d r f) r 0)
       (keeps-last? ops) (if (and (= (row-op r) O-CONST) (!= (row-d r) d)
                                    (let (fd (fed ops) nx (more-items ops) nop (item-op nx) arity (fn-params (+ (functions) (* nop FN))))
