@@ -599,7 +599,7 @@
 (closed (asked-only p)
   (if (table? (val p))
     (let (t (val p) l (layout-of t) m (table-id t) list (list-of t))
-      (if (not (some? (fact-of-both m IDENTITY))) (rec go (i (count-of t)) (if (> i 0) (do (if (of-library? (at list i)) (at-set list i (val 0))) (go (- i 1))))))
+      (if (not (or (some? (fact-of-both m IDENTITY)) (some? (fact-of-both m ASKED-AFAR)))) (rec go (i (count-of t)) (if (> i 0) (do (if (of-library? (at list i)) (at-set list i (val 0))) (go (- i 1))))))
       ;; A table of the library that holds nothing now is as the empty one, so its names go too. One of the program may get values for them yet.
       (rec go (i 0 held 0 went 0)
         (if (< i (keys-count l))

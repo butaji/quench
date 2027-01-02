@@ -98,7 +98,7 @@
 (def (own-table? (v val)) (and (table? v) (or JS (!= (meta-of v) (loadv ROOTS R-FILES)))))
 (apart (lib-rawlen (f val) (v val)) val (if (own-table? v) (int-word (border-of v)) (str? v) (int-word (str-len v)) (bad-argument 1 "rawlen" v "table or string")))
 (def (need-table i name (v val)) val (if (own-table? v) v (bad-argument i name v "table")))
-(closed (raw-get (t val) (k val)) val (let (k (key-of k)) (if (int? k) (integer-get t k) (slot-get (field-slot t k)))))
+(closed (raw-get (t val) (k val)) val (let (k (key-of k)) (if (int? k) (if JS (integer-far t k) (integer-get t k)) (slot-get (field-slot t k)))))
 (apart (lib-rawget (f val) (t val) (k val)) val (raw-get (need-table 1 "rawget" t) k))
 (apart (lib-rawset (f val) (t val) (k val) (w val)) val
   (let (k (key-of k) v (at-hand w) t (need-table 1 "rawset" t)) (do (raw-put t k v (if (int? k) 0 (field-slot t k))) (if (and (not JS) (= k (loadv ROOTS R-NEWINDEX))) (newindex-comes t)) t)))

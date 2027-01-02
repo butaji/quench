@@ -943,6 +943,7 @@
 (given IN-ROUNDS 8)
 (def UNREAD-SLOT 4)
 (def COUNTS-UP 5)
+(def NOT-BELOW 6)     ; changes, and the guess that it stays below what the loop ends at was wrong: a walk of the loops around it doesn't try that again
 (def (kind-at-hand x)
   (let (e (if (or (not (load8 EXAMPLES 0)) (known x) (formed x) (being x)) 0 (example x)))
     (if (and (> e 0) (<= e LAST-OBJECT) (call (load8 EXAMPLES 0) e)) (load1 (pointer e) 0) 0)))
@@ -1008,7 +1009,7 @@
       (let (y (if n (- n 1) (written-as x VAL)) j (fresh-register (if n (plain-kind g) VAL) 4))
         (if (not (within q y)) (believe q (load8 q 40) LOWEST HIGHEST))
         (let (b (let (b (- (load8 LAST-BOUND 0) 1)) (if (and counts (>= b 0) (not-above? y b)) b (load8 l 256))))
-          (if (and (not (load8 l 248)) (>= b 0) (< (lo b) (load8 q 24)) (if counts (not-above? y b) (and (<= (hi y) (lo b)) (<= (load8 q 24) (hi b)))))
+          (if (and (not (load8 l 248)) (!= (load8 q 0) NOT-BELOW) (>= b 0) (< (lo b) (load8 q 24)) (if counts (not-above? y b) (and (<= (hi y) (lo b)) (<= (load8 q 24) (hi b)))))
             (do (store8 q 24 (min (load8 q 24) (hi b))) (store8 l 256 b) (store8 l 248 (+ j 1)))))
         (put 1 j y 0) (example-from j y)
         (ranged! j (load8 q 16) (load8 q 24)) (let (s (slot-what q x)) (if (not n) (being! j s)))
@@ -1034,18 +1035,18 @@
       (let (g (load8 q 40) n (if (> g 0) (plain x g) 0))
         (if (and (> g 0) (not n)) (believe q -1 LOWEST HIGHEST)
           (let (y (if n (- n 1) (written-as x VAL)) what (load8 q 56))
-            (if (= (+ (slot-what q x) 1) what) (if (within q y) (store8 l 48 broken)))
+            (if (or (= (+ (slot-what q x) 1) what) n) (if (within q y) (store8 l 48 broken)))   ; a form says all there is to say
             (if (not (within q y)) (wider q g y))
             ;; j < b proves j + 1 fits and stays at most b. A failed edge restarts without the guess.
             (let (j (load4 q 48) b (load8 l 256))
               (if (and (= (load8 l 248) (+ j 1)) (!= y j) (> (hi y) (lo b))
                        (not (and (= (made-op y) 24) (= (made-a y) j) (is (made-b y) 1) (> (answered-before 37 j b) 0))))
-                  (do (store8 l 248 -1) (store8 l 48 (| (load8 l 48) OPEN-HERE))))
+                  (do (store8 l 248 -1) (store8 q 0 NOT-BELOW) (store8 l 48 (| (load8 l 48) OPEN-HERE))))
               (goes-round j y))))))))
 
 ;; Try tighter bounds once, joining the incoming source with the back edge. The head already includes the wider guess.
 (def (slot-nearer c q l)
-  (if (= (load8 q 0) 1)
+  (if (or (= (load8 q 0) 1) (= (load8 q 0) NOT-BELOW))
     (let (g (load8 q 40) n (if (> g 0) (plain (now-in c) g) 0) m (load4 q 52))
       (if n
         (let (low (min (lo (- n 1)) (lo m)) high (max (hi (- n 1)) (hi m)))
@@ -2736,7 +2737,7 @@
         v (if (>= v 0) v (= (call-n c) 1) (- (form-call t g (argument t i 0)) 1) (and (= (call-n c) 2) (& (fn-notes (fn g)) TOLD-OF)) (form-answer t (if (known (argument t i 0)) (lo (argument t i 0)) CHOSEN) (argument t i 1)) (and (load8 HEARD 0) (& (fn-notes (fn g)) TOLD-OF)) (call (load8 HEARD 0) (if (known (argument t i 0)) (lo (argument t i 0)) -1) (argument t i 1) (argument t i 2)) -1))
     (if (= v NEVER) (do (put 15 0 (const 0 INT) 0) 0)
       (= v ASKED-IN-STEPS) (closed t i g c to end 0)
-      (= v ASKED-LATER) (let (work (load8 WORK 0) d (put-call t c 9 g)) (do (store8 WORK 0 work) (store8 ASKED-FORM 0 (+ d 1)) (put-in-cell t (call-d c) d) (walk t (call-next c) to end)))
+      (= v ASKED-LATER) (let (work (load8 WORK 0) d (put-call t c 9 g)) (do (store8 WORK 0 work) (note! ASKED-FORM (+ d 1)) (put-in-cell t (call-d c) d) (walk t (call-next c) to end)))
       (!= v -1) (do (put-in-cell t (call-d c) v) (walk t (call-next c) to end)) (call-made t i g c to end))))
 (closed (call-made t i g c to end)
   (let (entered (enters-bound? t c g) shift (!= entered 0) f (fn (if entered (load8 RUNS-BOUND 0) g)) last (call-last c)

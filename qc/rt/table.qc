@@ -53,6 +53,49 @@
     (if (or (= at 0) (>= (load8 t 8) 0) (and (!= at INSIDE) (not (own? (layout-of t))))) slots (int (known-as K-SLOTS (loadv slots 8))))))
 (def (list-of (t val)) val
   (known-as K-ARRAY (let (at (facts-say F-LIST-AT (val 0) t)) (if (> at 0) (val (+ (int t) at)) (loadv t 16)))))
+;; AFAR. A compact table has no list, and its layout never changes. In a program where a number may come to one as a key all the same (lua/facts.qc, FOREIGN),
+;; what it gets that way stands in a table of its own, and AFAR says which: pairs of the two in the order they came, and behind those an index by address.
+;; Who reads, and finds nothing in the compact table, looks there. It holds nobody: a collection keeps what belongs to those that somebody else has.
+(room AFAR 32)               ; where the pairs are, how many, for how many there is room, and may a table of a region be among them?
+(def FIRST-AFAR 256)
+(def (afar? (t val)) (and (block-on B-AFAR) (compact? t)))
+(def (walked-afar? (t val)) (and JS (afar? t)))   ; only JavaScript writes `o[k]` to what may be any of its objects
+(def (afar-pair i) (+ (load8 AFAR 0) (<< i 4)))
+(def (afar-cell h) (+ (load8 AFAR 0) (<< (load8 AFAR 16) 4) (<< (& h (- (<< (load8 AFAR 16) 1) 1)) 2)))
+(closed (afar-of (t val)) val
+  (if (= (load8 AFAR 8) 0) (val 0)
+    (rec go (h (scrambled (int t)))
+      (let (i (load4 (afar-cell h) 0))
+        (if (= i 0) (val 0) (= (load8 (afar-pair (- i 1)) 0) (int t)) (loadv (afar-pair (- i 1)) 8) (go (+ h 1)))))))
+;; Who may meet a compact one asks so.
+(def (list-for (t val)) val (if (afar? t) (list-afar t) (list-of t)))
+(def (list-afar (t val)) val (let (o (afar-of t)) (if (= o 0) (loadv ROOTS R-EMPTY-ARRAY) (loadv o 16))))
+(closed (afar-indexed)
+  (let (n (load8 AFAR 8))
+    (clear-bytes (afar-pair (load8 AFAR 16)) (<< (load8 AFAR 16) 3))
+    (rec go (i 0)
+      (if (< i n)
+        (do (rec free (h (scrambled (load8 (afar-pair i) 0))) (let (c (afar-cell h)) (if (load4 c 0) (free (+ h 1)) (store4 c 0 (+ i 1)))))
+            (go (+ i 1)))))))
+(def (afar-bytes room) (* 24 room))
+(rare (afar-grows)
+  (let (from (load8 AFAR 0) had (load8 AFAR 16) room (max FIRST-AFAR (* 2 had)) to (map-room (afar-bytes room)))
+    (copy8 to from (* 2 (load8 AFAR 8)))
+    (if had (sys 11 from (afar-bytes had)))
+    (store8 AFAR 0 to) (store8 AFAR 16 room) (afar-indexed)))
+(rare (afar-made (t val)) val
+  (let (had (afar-of t))
+    (if (!= had 0) had
+      (let (o (new-table) n (load8 AFAR 8))
+        (do (if (= n (load8 AFAR 16)) (afar-grows))
+            (store8 (afar-pair n) 0 t) (store8 (afar-pair n) 8 o) (store8 AFAR 8 (+ n 1))
+            (rec free (h (scrambled (int t))) (let (c (afar-cell h)) (if (load4 c 0) (free (+ h 1)) (store4 c 0 (+ n 1)))))
+            (if (has-rounds?) (store8 HELD-FROM 0 0))   ; both stay until the next collection
+            (if (of-round? t) (store8 AFAR 24 1))
+            o)))))
+;; The round is over, and with it the tables that lay in its region.
+(rare (afar-rounded) (store8 AFAR 24 0) (afar-left (load8 REGION 0) (- (load8 REGION 8) (load8 REGION 0)) 0))
+(closed (afar-put (t val) (k val) (v val)) (do (raw-set (afar-made t) k v) 0))
 ;; Byte 1 of its header says where its first value is: 1, or 0 for one that has a metatable. So one look tells a table without any.
 (def (bare-table? (t val)) (= (load2 t 0) (header K-TABLE 1 0)))
 (def (bare? (t val)) (and (object-word? t) (bare-table? t)))
@@ -122,7 +165,7 @@
         (list-set t r) r)))
 (closed (goes-beyond (t val) ahead) (do (list-made t) (store4 (list-of t) 12 (| (load4 (list-of t) 12) (if ahead (| BEYOND KEYS-AHEAD) BEYOND)))))
 ;; so many places of the list may hold a value
-(def (listed (t val)) (list-places (list-of t)))
+(def (listed (t val)) (list-places (list-for t)))
 (def (list-places (l val)) (if (beyond? l) (room-in-list l) (typed? l) (typed-count l) (load4 l 8)))
 (def (table? (v val)) (= (kind-of v) K-TABLE))
 ;; layout: header, count 4 and where its last key stands 4, mask of the index 4, what a table has behind its slots 4, own, keys, index (4 bytes each: place + 1), first one that goes on from it, next one beside it,
@@ -350,6 +393,8 @@
   (if (or JS (small? (list-key i))) (beside t i) (slot-get (hash-slot t k))))
 (def (integer-get (t val) (k val)) val
   (let (i (list-index k) list (list-of t)) (if (u< i (load4 list 8)) (at list (+ i 1)) (outside-list t k i))))
+;; The same where t may be a compact one.
+(def (integer-far (t val) (k val)) val (let (t (with-list t)) (if (= t 0) t (integer-get t k))))
 ;; Field slots are interior pointers. Read or update before any allocation can move the table.
 (def (field-get (t val) (k val)) val
   (slot-get (field-slot t k)))
@@ -373,16 +418,29 @@
   (and (u< (- p 1) (keys-count l)) (= (load8 (+ (int (keys-of l)) (<< p 3)) 0) k)))
 ;; What stands under whole number k outside the list. That changes nothing.
 (rare (beside (t val) i) val
-  (let (list (list-of t))
-    (if (not (beyond? list)) (if (and JS (typed? list)) (typed-get list i) (val 0))
+  (if (afar? t) (beside-afar t i)
+    (let (list (list-of t))
+      (if (not (beyond? list)) (if (and JS (typed? list)) (typed-get list i) (val 0))
       (let (v (if (u< i (room-in-list list)) (at list (+ i 1)) (val 0)))
         (if v v
           (let (l (layout-of t))
             (if (not (own? l)) v
-              (let (k (int-word (+ i LIST-BASE)) p (place-for l k (scrambled (int k)) 0)) (if (< p 0) (val 0) (nth-slot t p))))))))))
+              (let (k (int-word (+ i LIST-BASE)) p (place-for l k (scrambled (int k)) 0)) (if (< p 0) (val 0) (nth-slot t p)))))))))))
+(rare (with-list (t val)) val (if (afar? t) (afar-of t) t))
+(rare (for-list (t val)) val (if (afar? t) (afar-made t) t))
+;; What does the same with the other table is a function of its own: one that asks for a form and calls itself would call what it is being made from.
+(rare (afar-slot (t val) (k val)) (let (o (afar-of t)) (if (= o 0) 0 (hash-slot o k))))
+(rare (beside-afar (t val) i) val (let (o (afar-of t)) (if (= o 0) o (beside o i))))
+(rare (next-afar (t val) i) (let (o (afar-of t)) (if (= o 0) -1 (next-place o i))))
+;; Key or value of a place of a compact table: its own fields stand between the list and the names of the other one.
+(rare (place-afar (t val) i key) val
+  (let (l (layout-of t) own (keys-count l) o (afar-of t) n (if (= o 0) 0 (list-places (list-of o))) p (- i n) q (if (< p 0) i (- i own)))
+    (if (u< p own) (if key (at (keys-of l) p) (loadv (+ (int t) 8 (<< p 3)) 0))
+      key (place-key o q) (place-value o q))))
+(rare (after-afar (t val) (k val)) (let (o (afar-of t)) (if (= o 0) -1 (place-after o k))))
 (quiet (hash-slot (t val) (k val))
   (let (i (place-of (layout-of t) k))
-    (if (< i 0) 0 (slot-at t (+ i 1)))))
+    (if (< i 0) (if (afar? t) (afar-slot t k) 0) (slot-at t (+ i 1)))))
 
 (def (raw-set (t val) (k val) (v val)) (let (list (list-of t)) (set-in t k v list (load4 list 8) 1)))
 ;; A value over another in its place is the usual write. All else stands once for those who can't know which it is.
@@ -410,7 +468,7 @@
 (def (list-end-in (list val) n (v val)) (do (at-set list (+ n 1) v) (store4 list 8 (+ n 1)) 0))
 ;; A list that others read too is copied first, as it may need more room than it has.
 (rare (list-beyond (t val) i (k val) (v val))
-  (let (list (let (l (list-of t)) (if (and JS (shared? l)) (unshare-list t l) l)) n (load4 list 8) room (room-in-list list))
+  (let (t (for-list t) list (let (l (list-of t)) (if (and JS (shared? l)) (unshare-list t l) l)) n (load4 list 8) room (room-in-list list))
     (if (and JS (typed? list)) (typed-set list i v)
       (and (= i n) (!= v 0) (not (list-says? t WATCHED)))
         (list-push t v)
@@ -442,7 +500,7 @@
         r))))
 (def FIRST-ROOM 2)
 (rare (list-push (t val) (v val))
-  (let (list (list-of t) n (load4 list 8))
+  (let (t (for-list t) list (list-of t) n (load4 list 8))
     (proto-grows list)
     ;; A last block extends cheaply by one page. When copying is necessary
     ;; grow by at least half, so repeated appends stay amortized constant.
@@ -514,6 +572,7 @@
           (if (and (load8 l 88) (fixed? l p)) (no-longer-fixed t p v))
           (if (= (load8 l 72) -1) (store8 slot 0 v) (put-slot t p v)) 0))
       (and (= v 0) (not JS)) 0
+      (afar? t) (afar-put t k v)
       (if (own? l) (map-add t k v)
         (listed-too? l) (do (map-again t) (map-add t k v))
         (let (r (if (str? k) (layout-with l k) (val 0)))
@@ -592,9 +651,9 @@
         (slots-out t to))
       (layout-set t r) 0)))
 
-;; The keys in order: 0 .. count-1 are the list, then the places of the layout. The next place from i on that has a value, or -1.
+;; The keys in order: 0 .. count-1 are the list, then the places of the layout, then those of the table with what came from afar, which has the list. The next place from i on that has a value, or -1.
 (closed (next-place (t val) i)
-  (let (list (list-of t) n (list-places list))
+  (let (list (list-for t) n (list-places list))
     (let (j (if (< i n)
               (let (base (+ (int list) 16))
                 (rec go (i i) (if (>= i n) -1 (or (typed? list) (!= (loadv (+ base (<< i 3)) 0) 0)) i (go (+ i 1)))))
@@ -602,15 +661,18 @@
       (if (>= j 0) j
         (let (cnt (keys-count (layout-of t)) slots (+ (slots-place t) 8))
           (rec go (k (max 0 (- i n)))
-            (if (>= k cnt) -1
+            (if (>= k cnt)
+                (let (p (if (walked-afar? t) (next-afar t (max n (- i cnt))) -1)) (if (< p 0) -1 (+ p cnt)))
               (or (!= (loadv (+ slots (<< k 3)) 0) 0) (if JS (js-holds-nothing? t k) 0)) (+ n k)
               (go (+ k 1)))))))))
-(closed (place-key (t val) i) val (let (n (listed t)) (if (< i n) (list-key i) (at (keys-of (layout-of t)) (- i n)))))
-(closed (place-value (t val) i) val (let (n (listed t)) (if (>= i n) (nth-slot t (- i n)) (typed? (list-of t)) (beside t i) (at (list-of t) (+ i 1)))))
+(closed (place-key (t val) i) val (if (walked-afar? t) (place-afar t i 1) (let (n (listed t)) (if (< i n) (list-key i) (at (keys-of (layout-of t)) (- i n))))))
+(closed (place-value (t val) i) val (if (walked-afar? t) (place-afar t i 0) (let (n (listed t)) (if (>= i n) (nth-slot t (- i n)) (typed? (list-of t)) (beside t i) (at (list-of t) (+ i 1))))))
 ;; the place behind key k; -1 for a key that isn't there
 (closed (place-after (t val) (k val))
   (if (= k 0) 0
-    (let (i (list-index k) list (list-of t) n (list-places list))
+    (let (i (list-index k) list (list-for t) n (list-places list))
       (if (and (u< i n) (or (typed? list) (at list (+ i 1)) (u< i (load4 list 8)))) (+ i 1)
-        (let (p (place-of (layout-of t) k)) (if (>= p 0) (+ n p 1) (u< i (room-in-list list)) (min (+ i 1) n) -1))))))   ; it was the last and is gone
+        (let (p (place-of (layout-of t) k)) (if (>= p 0) (+ n p 1)
+            (walked-afar? t) (let (p (after-afar t k)) (if (> p n) (+ p (keys-count (layout-of t))) p))
+            (u< i (room-in-list list)) (min (+ i 1) n) -1))))))   ; it was the last and is gone
 (use "rt/weak.qc")

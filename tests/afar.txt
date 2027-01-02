@@ -1,0 +1,47 @@
+9998725
+0=n0;a0=0;b=null;x0=0;falsefalsefalsefalsefalsen00undefinedK0
+1=n1;a1=1;b=null;x1=1;truetruefalsefalsefalseundefinedundefinedundefinedK1
+2=n2;a2=2;b=null;x2=2;falsefalsetruetruefalseundefinedundefinedundefinedK2
+3=n3;a3=3;b=null;x0=3;falsefalsefalsefalsefalseundefined3undefinedK3
+4=n4;a4=4;b=null;x1=4;falsetruefalsefalsefalseundefinedundefinedundefinedK4
+0=n5;a5=5;b=null;x2=5;falsefalsefalsetruefalsen5undefinedundefinedK5
+1=n6;a6=6;b=null;x0=6;truefalsefalsefalsefalseundefined6undefinedK6
+2=n7;a0=7;b=null;x1=7;falsetruetruefalsefalseundefinedundefinedundefinedK7
+3=n8;a1=8;b=null;x2=8;falsefalsefalsetruefalseundefinedundefinedundefinedK8
+4=n9;a2=9;b=null;x0=9;falsefalsefalsefalsefalseundefined9undefinedK9
+0=n10;a3=10;b=null;x1=10;falsetruefalsefalsefalsen10undefinedundefinedK10
+1=n11;a4=11;b=null;x2=11;truefalsefalsetruefalseundefinedundefinedundefinedK11
+2=n12;a5=12;b=null;x0=12;falsefalsetruefalsefalseundefined12undefinedK12
+3=n13;a6=13;b=null;x1=13;falsetruefalsefalsefalseundefinedundefinedundefinedK13
+4=n14;a0=14;b=null;x2=14;falsefalsefalsetruefalseundefinedundefinedundefinedK14
+0=n15;a1=15;b=null;x0=15;falsefalsefalsefalsefalsen1515undefinedK15
+1=n16;a2=16;b=null;x1=16;truetruefalsefalsefalseundefinedundefinedundefinedK16
+2=n17;a3=17;b=null;x2=17;falsefalsetruetruefalseundefinedundefinedundefinedK17
+3=n18;a4=18;b=null;x0=18;falsefalsefalsefalsefalseundefined18undefinedK18
+4=n19;a5=19;b=null;x1=19;falsetruefalsefalsefalseundefinedundefinedundefinedK19
+0=n20;a6=20;b=null;x2=20;falsefalsefalsetruefalsen20undefinedundefinedK20
+1=n21;a0=21;b=null;x0=21;truefalsefalsefalsefalseundefined21undefinedK21
+2=n22;a1=22;b=null;x1=22;falsetruetruefalsefalseundefinedundefinedundefinedK22
+3=n23;a2=23;b=null;x2=23;falsefalsefalsetruefalseundefinedundefinedundefinedK23
+4=n24;car=24;cdr=null;x0=24;falsefalsefalsefalsefalseundefined24undefined24
+0=n25;car=25;cdr=null;x1=25;falsetruefalsefalsefalsen25undefinedundefined25
+1=n26;car=26;cdr=null;x2=26;truefalsefalsetruefalseundefinedundefinedundefined26
+2=n27;car=27;cdr=null;x0=27;falsefalsetruefalsefalseundefined27undefined27
+3=n28;car=28;cdr=null;x1=28;falsetruefalsefalsefalseundefinedundefinedundefined28
+4=n29;car=29;cdr=null;x2=29;falsefalsefalsetruefalseundefinedundefinedundefined29
+0=n30;car=30;cdr=null;x0=30;falsefalsefalsefalsefalsen3030undefined30
+1=n31;car=31;cdr=null;x1=31;truetruefalsefalsefalseundefinedundefinedundefined31
+2=n32;car=32;cdr=null;x2=32;falsefalsetruetruefalseundefinedundefinedundefined32
+3=n33;car=33;cdr=null;x0=33;falsefalsefalsefalsefalseundefined33undefined33
+4=n34;car=34;cdr=null;x1=34;falsetruefalsefalsefalseundefinedundefinedundefined34
+0=n35;car=35;cdr=null;x2=35;falsefalsefalsetruefalsen35undefinedundefined35
+1=n36;car=36;cdr=null;x0=36;truefalsefalsefalsefalseundefined36undefined36
+2=n37;car=37;cdr=null;x1=37;falsetruetruefalsefalseundefinedundefinedundefined37
+3=n38;car=38;cdr=null;x2=38;falsefalsefalsetruefalseundefinedundefinedundefined38
+4=n39;car=39;cdr=null;x0=39;falsefalsefalsefalsefalseundefined39undefined39
+minus half text half 99 99 false 99
+9998725 0=n30;12=text;car=99;cdr=null;x0=30;-1=minus;1.5=half;falsefalsefalsefalsefalsen3030undefined99
+89700 4998725
+true 59999 43 true 20007
+14998725
+1999000

@@ -230,8 +230,10 @@
 (rare (each-need b f)
   (rec go (p (+ b BLOCK)) (if (< p (block-behind b)) (do (call f (need-kind p) (load4 p 4)) (go (+ p 8))))))
 ;; A number from which others of its family may be worked out needs them all.
+;; In a finished program a number may be that of a function of which Quench has the code but no block: no program takes that one along, so the number is only a number.
+(def (only-number? n) (and (load8 RULES 0) (not (fn-rows (fn n))) (fn-code (fn n)) (not (load4 (fn n) 44)) (not (reached-block n))))
 (rare (visit-value n)
-  (if (not (entry-needed n))
+  (if (not (or (entry-needed n) (only-number? n)))
     (do (store1 (+ RECORD-USE n) 0 1) (if (or (load8 RULES 0) (entry-only? (fn n)) (& (load4 (fn n) 32) CLOSED) (not (& (load4 (fn n) 32) GIVEN-AWAY))) (visit n) (visit-open n)) (if (& (fn-notes (fn n)) FAMILY) (let (given (& (load4 (fn n) 32) GIVEN-AWAY)) (visit-kin (+ n 1) n given) (visit-kin (- n 1) n given))))))
 (def (visit-need kind to) (case kind TO-VALUE (visit-value to) TO-FUNCTION (visit to) (if (load8 RULES 0) (ask-rules FAR (+ (table) to) 0) 0)))
 (def (put-code d)
