@@ -97,6 +97,7 @@
 (def X-PAREN 8)      ; (e): a value, not a variable, so it can't be assigned to
 (def X-UNBOUND 9)    ; JavaScript global reference requiring a name check
 (def X-OPTIONAL 10)  ; JavaScript optional chain result, not an assignment target
+(def X-PRIVATE-METHOD 11) ; JavaScript private method reference, which is readable but not writable
 
 (def (into to) (if (< to 0) (reg) to))
 (rare (emit-op op a b to) (let (d (into to)) (emit op d a b) d))
@@ -111,9 +112,9 @@
       X-CELL (emit-op O-LOADV a 8 to)
       X-UP (emit-op O-LOADV 0 (up-word a) to)
       X-UP-CELL (let (d (emit-op O-LOADV 0 (up-word a) to)) (emit O-LOADV d d 8) d)
-      (X-INDEX X-UNBOUND) (let (k (key-reg a b))
+      (X-INDEX X-UNBOUND X-PRIVATE-METHOD) (let (k (key-reg a b))
         (if (and JS (= (e-kind) X-UNBOUND)) (js-check-name a b k))
-        (if JS (if (= (e-kind) X-INDEX) (item-read a b k to) (emit-op lua-index a k (if (and (< b 0) (< to 0)) k to))) (emit-op lua-index a k (if (and (< b 0) (< to 0)) k to))))
+        (if JS (if (or (= (e-kind) X-INDEX) (= (e-kind) X-PRIVATE-METHOD)) (item-read a b k to) (emit-op lua-index a k (if (and (< b 0) (< to 0)) k to))) (emit-op lua-index a k (if (and (< b 0) (< to 0)) k to))))
       X-CALL (do (one-result (row-of a)) (told-gave (if (< to 0) b (do (store2 (row-of a) 2 to) to))))
       X-MANY (emit-op lua-first a 0 to)
       0)))
@@ -297,6 +298,7 @@
 (def (not-target? k) (or (= k X-CALL) (= k X-MANY) (= k X-PAREN) (= k X-OPTIONAL) (= k X-TRUTH)))
 ;; take-name returns a permanent key. Emit it with its access, even when the right side comes first.
 (def (named-index t (name val)) (seen X-INDEX t (- 0 (int name))))
+(def (private-method-index t (name val)) (do (named-index t name) (store8 E 0 X-PRIVATE-METHOD)))
 (def (key-reg t b) (if (>= b 0) b (name-reg t (val (- 0 b)))))
 ;; Local fields can share a guarded slot. Each bucket suggests one row, checked in the current function.
 (closed (name-reg t (v val))
@@ -894,7 +896,7 @@
 
 ;; WHAT IS ASSIGNED TO. A record: its kind, and the two that say where it is.
 (def (target-kept) (let (w (record 24)) (do (store8 w 0 (e-kind)) (store8 w 8 (e-a)) (store8 w 16 (e-b)) w)))
-(def (is-item? w) (= (load8 w 0) X-INDEX))
+(def (is-item? w) (or (= (load8 w 0) X-INDEX) (= (load8 w 0) X-PRIVATE-METHOD)))
 (def (target-given (x val))
   (if (not-target? (e-kind)) (syntax "syntax error"))
   (if (and (not JS) (!= x 0) (!= (e-kind) X-INDEX)) (let (i (find x)) (if (>= i 0) (not-const i x))))
@@ -917,6 +919,7 @@
     X-UP-CELL (emit O-STORE8 r (emit-op O-LOADV 0 (up-word a) -1) 8)
     X-UP 0                                ; only in the first walk, before it seen known to be a cell
     (X-INDEX X-UNBOUND) (if JS (if (= kind X-INDEX) (item-written a b r) (set a (key-reg a b) r)) (set a (key-reg a b) r))
+    X-PRIVATE-METHOD (if JS (helped js-private-method-write a b -1) (syntax "syntax error"))
     (syntax "syntax error")))
 (def (not-const i (name val))
   (if (load1 (local i) 14)
@@ -943,7 +946,7 @@
         (let (at (+ from (* 3 i))) (do (assign-to (arg at) (arg (+ at 1)) (arg (+ at 2)) (+ r i)) (go (- i 1))))))
     (s ARG-TOP from) (record-over w)))
 (closed (target (x val))
-  (let (kind (e-kind) a (e-a) safe (= kind X-INDEX) b (if safe (key-reg a (e-b)) (e-b)))
+  (let (kind (e-kind) a (e-a) safe (or (= kind X-INDEX) (= kind X-PRIVATE-METHOD)) b (if safe (key-reg a (e-b)) (e-b)))
     (if (not-target? kind) (syntax "syntax error"))
     (arg! kind)
     (arg! (if (and safe (< a (g F-FRESH))) (emit-op O-MOVE a 0 -1) a))

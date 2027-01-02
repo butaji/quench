@@ -181,7 +181,7 @@
     (js-sized t n)))
 ;; What a call gives its function as `this`: the object whose field it is.
 (def (receiver owner) (if (and (< owner 0) (= (e-kind) X-OPTIONAL)) (if (>= (e-b) 0) (e-b) (plain-constant 0)) (< owner 0) (plain-constant 0) (< owner (g F-FRESH)) (let (d (reg)) (settle owner d)) owner))
-(def (optional-receiver owner) (receiver (if (and (< owner 0) (= (e-kind) X-INDEX)) (e-a) owner)))
+(def (optional-receiver owner) (receiver (if (and (< owner 0) (or (= (e-kind) X-INDEX) (= (e-kind) X-PRIVATE-METHOD))) (e-a) owner)))
 ;; What is written waits for the right side.
 (closed (js-item-of t k)
   (let (waits (writes?) k (if waits k (uncopied k)) t (if waits t (uncopied t))) (do (seen X-INDEX t k) t)))
@@ -207,7 +207,7 @@
     (let (old (if (not post) (single -1) (let (from (if (= kind X-VALUE) a (single (reg)))) (if (load8 BIGS 0) (helped js-numeric from from -1) (emit-op js-number from from (reg)))))
           one (constant (reg) (int-word (if (= sign '++') -1 1)))
           new (if (load8 BIGS 0) (helped js-next old one -1) (emit-op lua-sub old one -1)))   ; a difference: + would join texts
-      (if (!= kind X-INDEX) (assigned name 1))
+      (if (not (or (= kind X-INDEX) (= kind X-PRIVATE-METHOD))) (assigned name 1))
       (js-cuts kind a b new)
       (assign-to kind a b new)
       (seen X-VALUE (if post old (= kind X-VALUE) a new) 0))))
@@ -234,7 +234,9 @@
       (s ARG-TOP from))))
 (def (voided mark) (do (single -1) (s F-FREE mark) (seen X-VALUE (constant (reg) (val 0)) 0)))
 (def (deleted mark)
-  (if (or (= (e-kind) X-INDEX) (= (e-kind) X-UNBOUND)) (let (t (e-a)) (js-asks js-delete t (key-reg t (e-b)) mark)) (seen X-VALUE (constant (reg) (val TRUE)) 0)))
+  (if (= (e-kind) X-PRIVATE-METHOD) (syntax "cannot delete private method")
+    (or (= (e-kind) X-INDEX) (= (e-kind) X-UNBOUND)) (let (t (e-a)) (js-asks js-delete t (key-reg t (e-b)) mark))
+    (seen X-VALUE (constant (reg) (val TRUE)) 0)))
 ;; What is rare in every program is a call of the library, not an operation of its own.
 (closed (js-asks f a b mark)
   (s F-FREE (max (g F-FREE) (+ (max a b) 1)))
@@ -252,8 +254,8 @@
     (if (and (= kind X-UNBOUND) (= sign '='))
       (let (k (key-reg a b)) (js-asks (if (load8 JS-STRICT 0) (js-resolver) js-create-global) a k (g F-FREE))))
     ;; The value itself can capture the target before the write.
-    (if (!= kind X-INDEX) (assigned name 1))
-    (let (item (and (= sign '=') (= kind X-INDEX))
+    (if (not (or (= kind X-INDEX) (= kind X-PRIVATE-METHOD))) (assigned name 1))
+    (let (item (and (= sign '=') (or (= kind X-INDEX) (= kind X-PRIVATE-METHOD)))
           b (if (and item (>= b 0)) (uncopied b) b) a (if item (uncopied a) a))
       (js-cuts kind a b r)
       (if (not choice) (assign-to kind a b r)))
@@ -272,7 +274,7 @@
                   (let (any (raw-get (loadv ROOTS R-OBJECT-PROTO) x))   ; the global object has what any object has
                     (do (if any (raw-set (loadv ROOTS R-GLOBALS) x any)) (variable x) (if (not (or any (and (ahead?) (bit-of-room NAMES-GIVEN (name-bit x))))) (do (if (ahead?) (name-asked x)) (seen X-UNBOUND (e-a) (e-b)))))) (variable x))
       (do (if (and (< i (g F-LOCALS)) (name-is? x "arguments")) (remark i WHOLE)) (variable x)))))
-(def (js-brackets) (if (not (or (= (e-kind) X-UNBOUND) (= (e-kind) X-INDEX) (= (e-kind) X-OPTIONAL))) (in-brackets)))
+(def (js-brackets) (if (not (or (= (e-kind) X-UNBOUND) (= (e-kind) X-INDEX) (= (e-kind) X-PRIVATE-METHOD) (= (e-kind) X-OPTIONAL))) (in-brackets)))
 (def (js-type-seen mark)
   (if (= (e-kind) X-UNBOUND) (do (if (< (e-b) 0) (name-asked (val (- 0 (e-b))))) (seen X-INDEX (e-a) (e-b))))
   (unary js-typeof mark))
