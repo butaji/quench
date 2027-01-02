@@ -175,6 +175,7 @@
 (def (brackets? c) (and (= c '[') (case (peek 1) ('[' '=') 1 0)))
 (def (long? c) (and (brackets? c) (>= (long-level '[') 0)))
 (rare (no-long) (let (end (rec go (n 1) (if (= (peek n) '=') (go (+ n 1)) n))) (do (skip end) (syntax "invalid long string delimiter"))))
+(def (own-name? c) (and JS (= c '#')))          ; begins the name of a private field
 (def (number-behind? c) (and (= c '.') (starts (peek 1) NUMBER)))
 (rare (no-word) (if (= (g POS) (g END)) (s TOK '<eof>') (do (skip 1) (syntax "unexpected symbol"))))
 ;; One byte that can't be shown is said by its number.

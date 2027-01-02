@@ -1,0 +1,9 @@
+c d true a e d abcde
+c bcd
+y y2
+4 5
+1 2 2 2 2 0 1 2 1 2
+1,1,2
+function [object Array]
+use make
+0

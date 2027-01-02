@@ -28,7 +28,7 @@
       (or (!= kind 2) (!= (load1 p 0) ',')) (any-answers)
       (let (p (behind-path (+ p 1)) q (load1 p 0) end (rec go (e (+ p 1)) (let (c (load1 e 0)) (if (or (= c 0) (= c q) (= c 92)) e (go (+ e 1))))))
         (if (and (or (= q '"') (= q 39)) (= (load1 end 0) q) (> end (+ p 1)) (not (digit? (load1 p 1)))) (answers (identifier (+ p 1) (- end (+ p 1)) 1 end)) (any-answers))))))
-(def (behind-path p) (rec go (p p) (let (c (load1 p 0)) (if (or (starts c NAME) (digit? c) (case c (' ' 10 13 9 '(' '.') 1 0)) (go (+ p 1)) p))))
+(def (behind-path p) (rec go (p p) (let (c (load1 p 0)) (if (or (starts c NAME) (digit? c) (case c (' ' 10 13 9 '(' '.' '#') 1 0)) (go (+ p 1)) p))))
 ;; 2 if its second argument may be a name that is written out.
 (def (definition? (x val)) (case (str-len x)
   14 (* 2 (name-is? x "defineProperty"))

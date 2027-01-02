@@ -16,7 +16,7 @@
 
 ;; LETTERS
 (use "js/lexical.qc")
-(data (JS-LETTERS) (NAME "azAZ__$$##") (NUMBER "09") (QUOTE "''\"\"") (OTHER "..") (BLANK "//") (PATTERN-SIGN "//[]\n\n\r\r") (PART-SIGN "$$(+..??[^{}")
+(data (JS-LETTERS) (NAME "azAZ__$$") (NUMBER "09") (QUOTE "''\"\"") (OTHER "..##") (BLANK "//") (PATTERN-SIGN "//[]\n\n\r\r") (PART-SIGN "$$(+..??[^{}")
   ('b' 8) ('f' 12) ('n' 10) ('r' 13) ('t' 9) ('v' 11) (92 92) (34 34) (39 39))
 (letters (js:blank)
   (blanks) (or ("//" (rest-of-line) (js:blank)) ("/*" (rest-of-comment) (js:blank))

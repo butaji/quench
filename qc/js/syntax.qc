@@ -268,7 +268,8 @@
   (let (i (find x))
     (if (< i (g F-LOCALS)) (js-missed x i))
     (if (< i 0) (if (not (or (field-slot (loadv ROOTS R-GLOBALS) x) (field-slot (loadv ROOTS R-BINDINGS) x)))
-                  (do (variable x) (seen X-UNBOUND (e-a) (e-b))) (variable x))
+                  (let (any (raw-get (loadv ROOTS R-OBJECT-PROTO) x))   ; the global object has what any object has
+                    (do (if any (raw-set (loadv ROOTS R-GLOBALS) x any)) (variable x) (if (not any) (seen X-UNBOUND (e-a) (e-b))))) (variable x))
       (do (if (and (< i (g F-LOCALS)) (name-is? x "arguments")) (remark i WHOLE)) (variable x)))))
 (def (js-brackets) (if (not (or (= (e-kind) X-UNBOUND) (= (e-kind) X-INDEX) (= (e-kind) X-OPTIONAL))) (in-brackets)))
 (def (js-type-seen mark)

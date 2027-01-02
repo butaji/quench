@@ -337,7 +337,7 @@
   (let (holds (if (& how STEP) (make-closure x 0 0) (loadv ROOTS x))
         c (make-closure (if (& how ALL) (listing f) f) (& how ALL) (+ JS (!= (& how (| ROOT STEP)) 0))))
     (if JS (do (store8 c 16 0)
-      (if (>> how 3) (store8 c 8 (| (| f JS-NONCONSTRUCTOR) (<< (>> how 3) JS-ARITY))))))
+      (let (arity (>> how 3)) (store8 c 8 (| (| f (if (= t (loadv ROOTS R-GLOBALS)) 0 JS-NONCONSTRUCTOR)) (<< (if arity arity 2) JS-ARITY))))))
     (if (& how (| ROOT STEP)) (store8 c (+ 16 (* 8 JS)) holds))
     (raw-set t (name-of name) c) c))
 (def (bind-row (t val) at)

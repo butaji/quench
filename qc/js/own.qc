@@ -139,11 +139,11 @@
 (def (text-read? n) (!= (integer-get (loadv ROOTS R-BINDINGS) (int-word n)) 0))
 (def (said? p n) (and (bit-of-room NAMES-SAID (load2 p 2)) (not (text-read? n)) (let (by (load2 p 6)) (if (= by 0) 1 (= by COMES-LATER) (or (ahead?) (bit-of-room NAMES-ASKED (load2 p 2))) (>= by BY-OBJECT) (bit-of-room NAMES-SAID (- by BY-OBJECT)) (text-read? (- by 1)))) (is-name? (+ p 8 (load1 p 4)) (load1 p 5))))
 (data (JS-OWN) ("#fn" js-callable) ("#at" js-at-place) ("#int" js-whole) ("#array" js-is-array) ("#object" js-no-null) ("#keys" js-keys) ("#above" js-above-of) ("#proto" js-below) ("#trim" js-trimmed) ("#single" js-single) ("#lib" js-gets-own) ("#answers" js-answers-for ALL) ("#block" js-block-told) ("#table" js-plain-table) ("#json" js-json) ("#jsontext" js-json-text) ("#find" js-finds) ("#keep" js-keeps ALL) ("#clock" js-clock) ("#days" js-days) ("#date" js-date) ("#plain" js-plain-of) ("#symbol" js-symbol) ("#says" js-symbol-says) ("#format" js-formatted) ("#uri" js-uri-in) ("#unuri" js-uri-out)
-  ("#view" js-view) ("#of" js-view-of) ("#size" js-kind-size) ("#move" js-moved) ("#look" js-looked) ("#put" js-put-in) ("#escape" js-escape))
+  ("#view" js-view) ("#of" js-view-of) ("#size" js-kind-size) ("#move" js-moved) ("#look" js-looked) ("#put" js-put-in) ("#escape" js-escape) ("#last" js-last))
 ;; What a group gives goes into its object, where no loop finds it.
 (closed (js-gets-own (f val) (self val) (to val) (from val)) val
   (let (o (js-own-holder to))
-    (rec go (i 0) (let (p (next-place from i)) (if (>= p 0) (do (raw-set o (place-key from p) (place-value from p)) (if (= o (loadv ROOTS R-GLOBALS)) (js-bind-global (place-key from p))) (go (+ p 1))))))
+    (rec go (i 0) (let (p (next-place from i)) (if (>= p 0) (do (if (place-value from p) (raw-set o (place-key from p) (place-value from p))) (if (= o (loadv ROOTS R-GLOBALS)) (js-bind-global (place-key from p))) (go (+ p 1))))))
     (js-hides-so-far o) to))
 (def MOST-OWN-TEXT 65536)
 ;; One text for what the program says of each group: #lib(Array.prototype,{map(f,t){..},..}); How long it is.
@@ -164,7 +164,9 @@
     (store8 OWN-TEXT 0 within) (store8 ROOTS R-EVALUATING env) (sys 11 p MOST-OWN-TEXT)))
 ;; The names that the library answers for in what the program asks it for.
 (def (answered-with of name) (if (name-said-by? of) (let (x (name-of name)) (do (name-said x) (name-asked x) (answers x)))))   ; who says the first asks for the second
-(def (library-answers) (answered-with "Map" "size") (answered-with "Set" "size") (answered-with "performance" "timeOrigin") (answered-with "Symbol" "description") (answered-with "__proto__" "__proto__")
+(def (answered-if of name) (if (name-said-by? name) (answered-with of name)))   ; only who says both
+(def (library-answers) (answered-if "RegExp" "lastMatch") (answered-if "RegExp" "leftContext") (answered-if "RegExp" "rightContext") (answered-if "RegExp" "input") (answered-if "RegExp" "lastParen") (answered-if "RegExp" "$1") (answered-if "RegExp" "$2") (answered-if "RegExp" "$3") (answered-if "RegExp" "$4") (answered-if "RegExp" "$5") (answered-if "RegExp" "$6") (answered-if "RegExp" "$7") (answered-if "RegExp" "$8") (answered-if "RegExp" "$9")
+  (answered-with "Map" "size") (answered-with "Set" "size") (answered-with "performance" "timeOrigin") (answered-with "Symbol" "description") (answered-with "__proto__" "__proto__")
   (answered-with "buffer" "buffer") (answered-with "byteLength" "byteLength") (answered-with "byteOffset" "byteOffset")
   (answered-with "Int8Array" "TypedArray$") (answered-with "Uint8Array" "TypedArray$") (answered-with "Uint8ClampedArray" "TypedArray$") (answered-with "Int16Array" "TypedArray$") (answered-with "Uint16Array" "TypedArray$") (answered-with "Int32Array" "TypedArray$") (answered-with "Uint32Array" "TypedArray$") (answered-with "Float32Array" "TypedArray$") (answered-with "Float64Array" "TypedArray$"))
 (def (any-text-said?) (rec go (p OWN-TEXTS n 0) (let (size (load2 p 0)) (if (= size 0) 0 (said? p n) 1 (go (+ p size) (+ n 1))))))

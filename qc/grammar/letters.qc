@@ -10,6 +10,7 @@
       ((when (starts c QUOTE)) (quoted-text c))
       ((when (starts c OTHER))
         (or ((when (number-behind? c)) (number-word))
+            ((when (own-name? c)) (name-word))
             ((when (brackets? c)) (long-text))
             ((sign-from c))))
       ((no-word))))
