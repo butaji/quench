@@ -1,0 +1,7 @@
+function undefined
+2 1
+ReferenceError: Foo is not defined
+false true
+1970-01-01T00:00:00.000Z
+5
+false {"a":1}
