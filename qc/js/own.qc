@@ -72,7 +72,9 @@
 (closed (js-map-get (f val) (self val) (m val) (k val)) val
   (let (b (js-map-box m) t (stay-at b 0) ek (js-map-ek k)
         idx (if (int? ek) (integer-far t ek) (slot-get (field-slot t ek))))
-    (if (= idx 0) (val 0) (js-at (stay-at b 2) (int-of idx)))))
+    (if (= idx 0) (val 0)
+      (let (vs (stay-at b 2) i (int-of idx) l (list-of vs))
+        (if (u< i (load4 l 8)) (at l (+ i 1)) (js-at vs i))))))
 (closed (js-map-has (f val) (self val) (m val) (k val)) val
   (let (b (js-map-box m) t (stay-at b 0) ek (js-map-ek k)
         idx (if (int? ek) (integer-far t ek) (slot-get (field-slot t ek))))
@@ -101,7 +103,9 @@
 (closed (js-map-get-self (f val) (self val) (k val)) val
   (let (b (js-map-box self) t (stay-at b 0) ek (js-map-ek k)
         idx (if (int? ek) (integer-far t ek) (slot-get (field-slot t ek))))
-    (if (= idx 0) (val 0) (js-at (stay-at b 2) (int-of idx)))))
+    (if (= idx 0) (val 0)
+      (let (vs (stay-at b 2) i (int-of idx) l (list-of vs))
+        (if (u< i (load4 l 8)) (at l (+ i 1)) (js-at vs i))))))
 (closed (js-map-has-self (f val) (self val) (k val)) val
   (let (b (js-map-box self) t (stay-at b 0) ek (js-map-ek k)
         idx (if (int? ek) (integer-far t ek) (slot-get (field-slot t ek))))

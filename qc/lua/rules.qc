@@ -692,7 +692,14 @@
 ;; Facts may know that it is a text or a function, and what it has under k.
 (closed (beyond-index (t val) (k val)) val
   (if (and (no-base? t) (or JS (not (block-on B-BASIC)))) (no-field t k 0)
-    (let (one (facts-say F-STR-METHOD k t)) (if (!= one -1) (val one) (index-other t k)))))
+    (let (one (facts-say F-STR-METHOD k t))
+      (if (!= one -1) (val one)
+        (and JS (str? t) (str? k))
+          (if (= k (js-length)) (int-word (units t))
+            (not (digit-text? k))
+              (let (v (field-get (loadv ROOTS R-STRINGS) k)) (if (!= v 0) v (index-other t k)))
+            (index-other t k))
+        (index-other t k)))))
 (rare (index-other (t val) (k val)) val
   (if (and JS (lua-function? t)) (lua-index (js-home t) k)
     (and JS (str? t) (or (int? k) (= k (js-length)))) (if (not (int? k)) (int-word (units t)) (u< (int-of k) (units t)) (unit-text (unit-in t (int-of k))) (val 0))

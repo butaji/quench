@@ -75,7 +75,7 @@
 (def (js-slice-text (f val) (self val) (x val) (y val)) val (let (s (js-as-text self) n (units s) a (js-pos x n 0)) (js-some s a (- (js-pos y n n) a))))
 (apart (js-concat-text (f val) (l val)) val
   (rec go (i 0 s (text-buffer)) (if (= i (list-count l)) (text-done s) (go (+ i 1) (append-all s (js-text (list-at l i) 0))))))
-(apart (js-find-text (f val) (self val) (p val) (at val)) val
+(closed (js-find-text (f val) (self val) (p val) (at val)) val
   (if (and (str? self) (str? p) (= at 0))
     (let (s (flat self) needle (flat p))
       (if (and (not (wide? s)) (not (wide? needle)))
