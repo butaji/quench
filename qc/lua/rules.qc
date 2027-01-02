@@ -442,7 +442,8 @@
 (def (either-method (a val) (b val) t) val (let (m (meta-method a t)) (if (= m 0) (meta-method b t) m)))
 
 ;; ARITHMETIC. Small whole numbers and floats go first, all else through `arith`.
-(closed (op-name k)
+;; Open: every operation of a program knows K, and only a name that is known finds the method there (`name-like`).
+(def (op-name k)
   (case k A-ADD "__add" A-SUB "__sub" A-MUL "__mul" A-MOD "__mod" A-IDIV "__idiv" A-DIV "__div" A-POW "__pow"
     A-BAND "__band" A-BOR "__bor" A-BXOR "__bxor" A-SHL "__shl" A-SHR "__shr" A-UNM "__unm" "__bnot"))
 (closed (op-verb k) val (let (m (str-text (op-name k))) (str-part m 2 (- (str-len m) 2))))
