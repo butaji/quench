@@ -11,10 +11,22 @@
     9 (lib-atan f x (val 0)) 10 (lib-atan f x (js-made-number y)) 11 (lib-exp f x) 12 (lib-log f x (val 0)) (lib-random f (val 0) (val 0) (val 0))))
 (family JS-MATH js-math 14)
 ;; the number that goes before all others; not a number before every one
-(closed (js-first-of (l val) up) val
+(def (js-pair-num (a val) (b val) (x num) (y num) up) val
+  (if (or (not (f= x x)) (not (f= y y))) (num-val (num F-NAN))
+    (and (f= x 0.0) (f= y 0.0)) (if (= (< (int x) 0) up) b a)
+    (if (if up (f< x y) (f< y x)) b a)))
+(rare (js-first-many (l val) up) val
   (rec go (i 1 m (num-val (if up (fneg (num F-INF)) (num F-INF))))
     (if (>= i (list-count l)) m
       (let (v (js-number (list-at l i))) (go (+ i 1) (if (if up (lua-lt m v) (lua-lt v m)) v (and (float? v) (not (f= (num-of v) (num-of v)))) v m))))))
+(closed (js-first-of (l val) up) val
+  (if (= (list-count l) 3)
+    (let (a (list-at l 1) b (list-at l 2))
+      (if (and (float? a) (float? b)) (js-pair-num a b (num-of a) (num-of b) up)
+        (and (int? a) (int? b)) (if (if up (< (int48 a) (int48 b)) (< (int48 b) (int48 a))) b a)
+        (and (or (int? a) (float? a)) (or (int? b) (float? b))) (js-pair-num a b (to-num a) (to-num b) up)
+        (js-first-many l up)))
+    (js-first-many l up)))
 (closed (js-max (f val) (l val)) val (js-first-of l 1))
 (closed (js-min (f val) (l val)) val (js-first-of l 0))
 (closed (js-log (f val) (l val)) val (print-to 1 (lua-rest l 1)))

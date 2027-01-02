@@ -498,7 +498,16 @@
   (case k A-ADD (f+ a b) A-SUB (f- a b) A-MUL (f* a b) A-MOD (float-mod a b) A-IDIV (floor (f/ a b)) A-DIV (f/ a b) A-POW (power-of a b) (fneg a)))
 (closed (float-mod (a num) (b num)) num
   (let (r (rest-of a b)) (if (and (not (f= r 0.0)) (!= (f< r 0.0) (f< b 0.0))) (f+ r b) r)))
-(def (rest-of (a num) (b num)) num (if (or (not (f= b b)) (f= b 0.0) (odd-num a)) (num F-NAN) (odd-num b) a (float-rest a b)))
+(def (rest-of (a num) (b num)) num
+  (if (or (not (f= b b)) (f= b 0.0) (odd-num a)) (num F-NAN)
+    (odd-num b) a
+    (let (x (magnitude a) y (magnitude b))
+      (if (f< x y) a
+        (and (= (& (int b) 0xfffffffffffff) 0) (> (int y) 0x000fffffffffffff))
+          (let (q (f/ x y)
+                r (if (f<= (num 0x4330000000000000) q) 0.0 (f- x (f* y (floor q)))))
+            (if (< (int a) 0) (fneg r) r))
+        (float-rest a b)))))
 ;; exact, as C's fmod: takes off the largest b * 2^n that fits, again and again
 (rare (float-rest (a num) (b num)) num
   (let (minus (f< a 0.0) x (magnitude a) y (magnitude b)
