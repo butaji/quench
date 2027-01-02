@@ -12,14 +12,44 @@
       (let (p (+ last 56))
         (store2 HEAD 56 (+ n 1))
         (store4 p 0 1) (store4 p 4 rights) (store8 p 8 lies) (store8 p 16 to) (store8 p 24 to) (store8 p 32 bytes) (store8 p 40 size) (store8 p 48 PAGE)))))
-;; An open program's mix looks through all records: they keep their pages, behind the page of the first two. Our own numbers begin at OWN-RECORDS.
+;; The records of an open program keep their pages, behind the page of the first two. Our own numbers begin at OWN-RECORDS. Nobody reads a record that is not
+;; used: it is zero, and the file leaves out the longest piece of pages with nothing in them, from SKIP-FROM to SKIP-TO of the table.
 (def OWN-RECORDS (& (* FN FIRST-OWN) (- 0 PAGE)))
+(room SKIP-FROM 8) (room SKIP-TO 8)
+(rare (leaves-gap size)
+  (let (blocks (if (opens?) (- (load8 HOLE 0) (table)) 0))
+    (store8 SKIP-FROM 0 size) (store8 SKIP-TO 0 size)
+    (rec go (i (pages (max blocks (+ OWN-RECORDS PAGE))) from -1)
+      (let (empty (and (< i size) (rec none (n (/ i FN)) (or (= n (/ (+ i PAGE) FN)) (and (not (used? n)) (none (+ n 1))))))
+            from (if (and empty (< from 0)) i from))
+        (if (and (not empty) (>= from 0) (or (= (load8 SKIP-FROM 0) size) (> (- i from) (- (load8 SKIP-TO 0) (load8 SKIP-FROM 0))))) (do (store8 SKIP-FROM 0 from) (store8 SKIP-TO 0 i)))
+        (if (< i size) (go (+ i PAGE) (if empty from -1)))))))
+(def (filed-at i) (- (+ i PAGE) OWN-RECORDS (if (>= i (load8 SKIP-TO 0)) (- (load8 SKIP-TO 0) (load8 SKIP-FROM 0)) 0)))
 (def (open-table records size shared)
-  (do (copy8 shared records (/ PAGE 8)) (copy8 (+ shared PAGE) (+ records OWN-RECORDS) (>> (- size OWN-RECORDS) 3))
-      (rec go (i OWN-RECORDS) (if (< i size) (do (store4 (+ PAGE-PLACE (>> i 10)) 0 (- (+ i PAGE) OWN-RECORDS)) (go (+ i PAGE)))))
-      (- (+ size PAGE) OWN-RECORDS)))
+  (do (copy8 shared records (/ PAGE 8))
+      (rec go (i OWN-RECORDS)
+        (if (< i size)
+          (do (if (or (< i (load8 SKIP-FROM 0)) (>= i (load8 SKIP-TO 0)))
+                (let (to (filed-at i)) (do (copy8 (+ shared to) (+ records i) (/ PAGE 8)) (store4 (+ PAGE-PLACE (>> i 10)) 0 to))))
+              (go (+ i PAGE)))))
+      (rec go (n FIRST-OWN) (if (< n (made)) (do (if (not (used? n)) (let (i (* n FN)) (if (or (< i (load8 SKIP-FROM 0)) (>= i (load8 SKIP-TO 0))) (clear-bytes (record-in shared n) FN)))) (go (+ n 1)))))
+      (filed-at size)))
 (def (table-in-file size)
-  (do (lies-in-file PAGE PAGE (table) SMALL-END 6) (lies-in-file (* 2 PAGE) (- size OWN-RECORDS) (+ (table) OWN-RECORDS) (- size OWN-RECORDS) 6) (lies-in-file 0 0 (+ (table) size) (- TABLE size) 6)))
+  (let (from (load8 SKIP-FROM 0) to (load8 SKIP-TO 0) first (- from OWN-RECORDS) gone (- to from))
+    (lies-in-file PAGE PAGE (table) SMALL-END 6) (lies-in-file (* 2 PAGE) first (+ (table) OWN-RECORDS) (+ first gone) 6)
+    (if (< to size) (lies-in-file (+ (* 2 PAGE) first) (- size to) (+ (table) to) (- size to) 6))
+    (lies-in-file 0 0 (+ (table) size) (- TABLE size) 6)))
+;; Linux brings along up to 15 pages of a segment with each that is read, but none of another one. So where the objects of a language begin (CUTS, core/read.qc) an empty
+;; page of the file stands between: two pieces that go on in the file too would be one segment again. F gets each piece: its place in the file, bytes, address, size, rights.
+(def (each-cut f lies memory first)
+  (rec go (i 1 from memory lies lies)
+    (let (last (> i (load8 CUTS 0)) to (if last (+ memory first) (load8 (nth CUTS i) 0)))
+      (do (call f lies (- to from) from (- to from) 6)
+          (if (not last) (go (+ i 1) to (+ lies (- to from) PAGE)))))))
+(def (cut-bytes first) (+ first (* PAGE (load8 CUTS 0))))
+(def (cut-written lies bytes at size rights)
+  (do (out (pointer at) bytes) (if (not (= (+ at bytes) (load8 CUTS-END 0))) (out (own-clear PAGE) PAGE)) 0))
+(room CUTS-END 8)
 ;; Where the program begins: a few bytes beside what every run comes to first.
 (room START-AT 8)
 (def (start-placed) (if (not (load8 START-AT 0)) (store8 START-AT 0 (room-in-file 64 0))))
@@ -56,7 +86,7 @@
     (if (not open) (records-named records))
     (store2 HEAD 56 0)
     (if open (lies-in-file 0 PAGE (- at PAGE) PAGE 6))
-    (let (table-bytes (if open (do (table-in-file size) (open-table records size shared)) (table-segments records size PAGE shared)) from (if open (+ after rest) memory) lies (if open (+ PAGE table-bytes first rest) 0)
+    (let (table-bytes (if open (do (leaves-gap size) (table-in-file size) (open-table records size shared)) (table-segments records size PAGE shared)) from (if open (+ after rest) memory) lies (if open (+ PAGE table-bytes (cut-bytes first) rest) 0)
           head-bytes (+ 64 (* 56 (+ (load2 HEAD 56) 5 (do (each-outside outside-counted 0) (load8 OUTSIDE-PIECES 0))))))   ; the names of all segments
       (start-lines from (if open from (+ memory PAGE table-bytes)))
       (if (not open)
@@ -80,7 +110,7 @@
         (store4 stub 36 0xe8e78948)                                                ; mov rdi, rsp; call main
         (store4 stub 40 (- (lies-at main) (+ entry 44)))
         (store8 stub 44 0x0f000000e7b8c789) (store1 stub 52 5)                     ; mov edi, eax; mov eax, 231; syscall
-        (if open (do (lies-in-file (+ PAGE table-bytes) first memory first 6) (lies-in-file (+ PAGE table-bytes first) rest after rest 4)))
+        (if open (do (each-cut lies-in-file (+ PAGE table-bytes) memory first) (lies-in-file (+ PAGE table-bytes (cut-bytes first)) rest after rest 4)))
         (if data (lies-in-file lies data from data 6))
         ;; Only an open program has apart code, a page behind the rest.
         (let (apart (load8 FAR-CODE 0) far (if apart (- (& apart (- 0 PAGE)) code) size) whole (if apart (- far PAGE) size))
@@ -98,7 +128,7 @@
             (each-outside lies-in-file (pages (+ data size)))
             (store8 FD 0 (sys 2 (+ name 8) 577 0x1ed))
             (if open
-              (do (out HEAD PAGE) (out shared table-bytes) (out memory first) (out after rest) (out text whole) (out (+ text far) (- size far)) (if (load8 IR-OUT 0) (out (load8 IR-OUT 0) (ir-size))))
+              (do (out HEAD PAGE) (out shared table-bytes) (store8 CUTS-END 0 (+ memory first)) (each-cut cut-written 0 memory first) (out after rest) (out text whole) (out (+ text far) (- size far)) (if (load8 IR-OUT 0) (out (load8 IR-OUT 0) (ir-size))))
               (do (put-items gap after end d)
                   (copy8 text HEAD (>> head-bytes 3)) (rec go (i 0) (if (< i table-bytes) (do (every-word (+ shared i) (+ text PAGE i) put-in) (go (+ i PAGE)))))
                   (out text (if (load8 OUTSIDE-COUNT 0) (pages (+ data size)) (+ data size))) (each-outside outside-written 0))))))))))

@@ -57,6 +57,47 @@
 (apart (js-concat-text (f val) (l val)) val
   (rec go (i 0 s (text-buffer)) (if (= i (list-count l)) (text-done s) (go (+ i 1) (append-all s (js-text (list-at l i) 0))))))
 (def (js-find-text (f val) (self val) (p val) (at val)) val (let (s (js-text self 0)) (int-word (text-in s (js-text p 0) (js-pos at (str-len s) 0)))))
+(closed (js-search-this (self val) (name val)) val
+  (if (js-nullish? self)
+    (thrown (js-error-object (loadv ROOTS R-TYPE-ERROR-PROTO)
+      (str-join (str-join (str-text "String.prototype.") name) (str-text " called on null or undefined"))))
+    (js-text self 0)))
+(closed (js-search-needle (needle val) (name val)) val
+  (if (js-is-re needle)
+    (thrown (js-error-object (loadv ROOTS R-TYPE-ERROR-PROTO)
+      (str-join (str-join (str-text "first argument to String.prototype.") name) (str-text " must not be a regular expression"))))
+    (js-text needle 0)))
+(closed (js-ascii-text? (s val))
+  (rec go (i 0)
+    (if (>= i (str-len s)) 1
+      (if (< (str-byte s i) 128) (go (+ i 1)) 0))))
+;; Use the common byte search. For non-ASCII operands each position is two
+;; bytes, including the position between the halves of a surrogate pair.
+(def (js-unit (out val) unit) val (append-byte (append-byte out unit) (>> unit 8)))
+(closed (js-units (s val)) val
+  (rec go (i 0 out (text-buffer))
+    (if (>= i (str-len s)) out
+      (let (w (utf8-at s i 1) cp (if (< w 0) (str-byte s i) (>> w 3)))
+        (go (+ i (if (< w 0) 1 (& w 7)))
+          (if (<= cp 0xffff) (js-unit out cp)
+            (js-unit (js-unit out (+ 0xd800 (>> (- cp 0x10000) 10))) (+ 0xdc00 (& cp 1023)))))))))
+(def (js-string-pos (at val) n)
+  (let (x (js-float at)) (if (f< 0.0 x) (if (f< x (float n)) (trunc x) n) 0)))
+;; An end position counts up to the match, a start position counts to it.
+(closed (js-search-text (self val) (needle val) (at val) (name val) mode) val
+  (let (s (js-search-this self name) p (js-search-needle needle name)
+        wide (not (and (js-ascii-text? s) (js-ascii-text? p)))
+        s (if wide (js-units s) s) p (if wide (js-units p) p)
+        n (str-len s) m (str-len p)
+        pos (if (and (< mode 0) (= at 0)) n (<< (js-string-pos at (>> n wide)) wide))
+        start (if (< mode 0) (- pos m) pos))
+    (lua-bool (and (>= start 0) (<= (+ start m) n)
+      (rec go (i start)
+        (let (hit (text-in s p i))
+          (if mode (= hit start) (< hit 0) 0 (& hit wide) (go (+ hit 1)) 1)))))))
+(apart (js-includes (f val) (self val) (p val) (at val)) val (js-search-text self p at (str-text "includes") 0))
+(apart (js-starts-with (f val) (self val) (p val) (at val)) val (js-search-text self p at (str-text "startsWith") 1))
+(apart (js-ends-with (f val) (self val) (p val) (at val)) val (js-search-text self p at (str-text "endsWith") -1))
 (apart (js-find-last (f val) (self val) (x val)) val
   (let (s (js-text self 0) p (js-text x 0)) (int-word (rec go (at -1) (let (i (text-in s p (+ at 1))) (if (< i 0) at (go i)))))))
 (apart (js-upper (f val) (self val)) val (cased (js-text self 0) 'a'))
@@ -258,6 +299,7 @@
   (R-STRINGS ("split" js-split ALL-ROOT R-ARRAY-PROTO)
     ("charAt" js-char-at) ("charCodeAt" js-code-at) ("substring" js-substring) ("substr" js-substr)
     ("slice" js-slice-text) ("concat" js-concat-text ALL) ("indexOf" js-find-text) ("lastIndexOf" js-find-last)
+    ("includes" js-includes) ("startsWith" js-starts-with) ("endsWith" js-ends-with)
     ("toUpperCase" js-upper) ("toLowerCase" js-lower) ("toString" js-show-plain) ("valueOf" js-itself)
     ("match" js-str-match ALL-ROOT R-REGEXP-PROTO) ("search" js-str-search ALL-ROOT R-REGEXP-PROTO) ("replace" js-str-replace))
   (R-ARRAY-PROTO ("slice" js-slice ALL-ROOT R-ARRAY-PROTO) ("concat" js-concat ALL-ROOT R-ARRAY-PROTO) ("splice" js-splice ALL-ROOT R-ARRAY-PROTO)

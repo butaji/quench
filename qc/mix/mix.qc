@@ -274,7 +274,10 @@
       27 (if (and (known b) (divides v a 1)) (+ (over a v) 1) 0)
       28 (if (and (known b) (divides v a 0)) (let (r (make 25 a (make 26 (over a v) b))) (do (narrow r (if (< (lo a) 0) (- 1 v) 0) (- v 1)) (+ r 1))) 0)
       37 (if (and (>= (lo a) 0) (or (and (is a 0) (>= (lo b) 0)) (high-power? b))) (+ (make 38 a b) 1) 0)
-      38 (if (and (not (is a 0)) (not (high-power? b)) (>= (^ (lo a) (hi a)) 0) (>= (^ (lo b) (hi b)) 0) (>= (^ (lo a) (lo b)) 0)) (+ (make 37 a b) 1) 0)
+      38 (if (and (not (is a 0)) (not (high-power? b)) (>= (^ (lo a) (hi a)) 0) (>= (^ (lo b) (hi b)) 0) (>= (^ (lo a) (lo b)) 0)) (+ (make 37 a b) 1)
+           ;; A sum above a negative word is so only until it is none itself: one end is asked for, where the other one is known.
+           (and (known a) (= (made-op b) 24) (< (lo a) (lo b)) (< (lo a) 0) (>= (hi b) 0) (known (made-b b)) (sums-fit (made-a b) (made-b b)))
+             (+ (make 37 (made-a b) (int-const (- 0 (lo (made-b b))))) 1) 0)
       40 (if (or (and (is b LOWEST) (not (load8 NAN-BITS 0))) (and (is b 0) (= (made-op a) 48))) (+ a 1) 0)
       41 (if (and (is b 0) (not (load8 NAN-BITS 0))) (+ a 1) 0)
       42 (if (and (is b 0x3ff0000000000000) (not (load8 NAN-BITS 0))) (+ a 1)
@@ -322,7 +325,10 @@
     (and (= op 24) (= (made-op b) 30))
       (let (x (made-a b) y (made-b b) k (if (known x) x y) s (if (known x) y x))
         (if (and (known k) (sign-of? s a) (>= (lo a) (- 0 (lo k))) (> (lo k) 0)) (in-bounds 0 (max (hi a) (- (lo k) 1)))))))
-(def (sign-of? s a) (and (= (made-op s) 35) (= (made-a s) a) (is (made-b s) 63)))
+;; What is not below 0 takes the sign of s by m ^ s.
+(def (sign-of? s a)
+  (and (= (made-op s) 35) (is (made-b s) 63)
+       (or (= (made-a s) a) (and (= (made-op a) 32) (or (and (= (made-b a) s) (>= (lo (made-a a)) 0)) (and (= (made-a a) s) (>= (lo (made-b a)) 0)))))))
 (def (in-bounds l h) (both (max l (load8 LOW 0)) (min h (load8 HIGH 0))))
 
 (def ONE-OR-NIL 64)     ; made by a join: it is the word a or 0
@@ -896,7 +902,7 @@
 (def COUNTS-UP 5)
 (def (kind-at-hand x)
   (let (e (if (or (not (load8 EXAMPLES 0)) (known x) (formed x) (being x)) 0 (example x)))
-    (if (and (> e 0) (<= e BELOW-TAG) (call (load8 EXAMPLES 0) e)) (load1 (pointer e) 0) 0)))
+    (if (and (> e 0) (<= e LAST-OBJECT) (call (load8 EXAMPLES 0) e)) (load1 (pointer e) 0) 0)))
 (def (slots-in-rounds t l)
   (let (g (load8 IN-ROUNDS 0) f (load8 l 200) pc (pointer (lo (value-of t 0))) b (bound-to t))
     (if (and g f (= (row-op pc) 5))
@@ -980,7 +986,7 @@
               (store8 q 0 1) (slot-what q e) (slot-what q x)
               (if (and n m) (do (believe q g (lo (- m 1)) (hi (- m 1))) (wider q g (- n 1)))
                 (and (= (tag (lo x)) (tag (hi x))) (= (tag (lo x)) (tag (lo e))) (= (tag (lo x)) (tag (hi e))))
-                  (believe q -1 (if (and (= (tag (lo x)) 0) (> (lo x) 0) (> (lo e) 0)) 1 (tag (lo x))) (| (hi x) BELOW-TAG))
+                  (believe q -1 (if (and (= (tag (lo x)) 0) (> (lo x) 0) (> (lo e) 0)) 1 (tag (lo x))) (up-to (max (hi x) (hi e))))
                 (believe q -1 LOWEST HIGHEST))))
       (let (g (load8 q 40) n (if (> g 0) (plain x g) 0))
         (if (and (> g 0) (not n)) (believe q -1 LOWEST HIGHEST)
@@ -1642,8 +1648,8 @@
 (def (seen-what x)
   (if (formed x) (if (from-whole? (made-a x) 4) SOME-FORM (of-form (made-b x)))
     (known x)
-      (if (= (lo x) 0) NIL
-        (and (> (lo x) 0) (<= (lo x) BELOW-TAG))
+      (if (or (= (lo x) 0) (= (lo x) BELOW-TAG)) NIL
+        (and (> (lo x) 0) (<= (lo x) LAST-OBJECT))
           (if (and (= (what-of x) 0) (= (kind x) VAL) (frozen (lo x)))
             (if (load8 WHOSE-NAME 0) (call (load8 WHOSE-NAME 0) (val (lo x))) (load1 (pointer (lo x)) 0))
             (what-of x))
@@ -1986,7 +1992,7 @@
         7 (arrive (load8 (left-loop t x) 24))
         (do (put 15 0 (written-as (now-at t x) INT) 0) 0)))))
 ;; It is there, so its first two words can be loaded.
-(def (there? x) (and (object? x) (> (lo x) 0)))
+(def (there? x) (and (object? x) (> (lo x) 0) (<= (hi x) LAST-OBJECT)))
 ;; Register x holds object s, if s says one. Rows that will be mixed again say so, once where a program is bound: it moves to itself, with s behind it.
 (def IS-THERE 32)       ; said with the kind, which is below it: it isn't nil
 ;; Who it is goes behind these as a number of TOLD-WHO, where objects are known one by one (APART-OBJ). Those that find no number are said without it.
@@ -2003,7 +2009,7 @@
 (def (holding x s there)
   (if (or (not s) (formed x) (known x)) x
     (let (new (and (>= (being x) 0) (or (= (& (being x) 255) 0) (and (> s 255) (= (being x) (& s 255))))))
-      (do (if there (narrow x 1 BELOW-TAG))
+      (do (if there (narrow x 1 LAST-OBJECT))
           (if new (being! x s))
           (if (if new (or (load8 FORMS 0) (not (load8 OPENING 0))) (and (load8 FORMS 0) (not (load8 BOUND 0)))) (said x))
           x))))
@@ -2059,7 +2065,7 @@
 (def (boxed-float? x)
   (let (y (if (and (= (made-op x) 1) (= (kind x) VAL)) (made-a x) x))
     (and (= (made-op y) 24) (known (made-b y)) (= (lo (made-b y)) (<< 1 48)) (float-bits? (made-a y)))))
-(def (movable x) (and (= (kind x) VAL) (not (boxed-float? x)) (or (and (> (hi x) 0) (<= (lo x) BELOW-TAG)) (and (< (lo x) (<< (+ T-MANY 1) 48)) (>= (hi x) (<< T-MANY 48))))))
+(def (movable x) (and (= (kind x) VAL) (not (boxed-float? x)) (or (and (> (hi x) 0) (<= (lo x) LAST-OBJECT)) (and (< (lo x) (<< (+ T-MANY 1) 48)) (>= (hi x) (<< T-MANY 48))))))
 (def (copied x k) (let (r (made! (register k) 1 x k)) (put 1 r x 0) (if (!= k NUM) (bits! r (known-zeros x) (known-ones x))) (being! (ranged! r (lo x) (hi x)) (being x))))
 ;; The copy and its source agree until a collection can move either one.
 (def (stable-copy? x k) (and (= (made-op x) 1) (= (kind (made-a x)) k) (not (movable x)) (not (movable (made-a x)))))
@@ -2218,11 +2224,14 @@
     (store8 p 0 c) (store8 p 32 k)
     (store8 p 16 (if (and open (!= k VAL)) LOWEST (lo x)))
     ;; First try the known value itself. A different back edge widens it again.
-    (store8 p 24 (if (and (not open) (known x)) (hi x) (and (= k VAL) (= (tag (lo x)) (tag (hi x)))) (| (hi x) BELOW-TAG) HIGHEST))
+    (store8 p 24 (if (and (not open) (known x)) (hi x) (and (= k VAL) (= (tag (lo x)) (tag (hi x)))) (up-to (hi x)) HIGHEST))
     (store8 l 32 (+ n 1))))
 (def (loop-register l c k)
   (if (and (load4 c 0) (first-change c)) (loop-value l c k)))
 (def BELOW-TAG (- (<< 1 48) 1))
+;; The highest word of no tag names no object: a language may have its own use for it.
+(def LAST-OBJECT (- BELOW-TAG 1))
+(def (up-to h) (if (u< h LAST-OBJECT) LAST-OBJECT (= h LAST-OBJECT) h (| h BELOW-TAG)))
 (def (tag v) (& v (^ BELOW-TAG -1)))
 (def (cycle t place from to at until end) (looped t place from to until end 0 at))
 (def (known-loop t g) (looped t (load8 g 0) (load8 g 224) (load8 g 232) 0 0 g (load8 g LOOP-WORDS)))
@@ -2372,7 +2381,7 @@
   (let (l (load8 p 16) h (load8 p 24) same (and (= what (load8 p 40)) (>= (lo x) l) (<= (hi x) h)))
     (store8 p 40 what)
     (if (< (lo x) l) (store8 p 16 (if (>= (lo x) (tag l)) (tag l) LOWEST)))
-    (if (> (hi x) h) (store8 p 24 (if (<= (hi x) (| h BELOW-TAG)) (| h BELOW-TAG) HIGHEST)))
+    (if (> (hi x) h) (store8 p 24 (if (> (hi x) (| h BELOW-TAG)) HIGHEST (= (load8 p 32) VAL) (up-to (max (hi x) h)) (| h BELOW-TAG))))
     (not same)))
 ;; What goes round: broken guesses are widened for the next walk.
 (def (again t l) (if (= (load8 l 264) ALL-ROUNDS) (arrive (load8 l 16)) (load8 l 216) (granted (load8 l 216) around around t l) (around t l)))
@@ -3107,7 +3116,7 @@
           (rec go (i 0 ch 0)
             (if (>= i n) ch
               (let (r (row i) op (row-op r))
-                (go (+ i 1) (if (or (= op 1) (= op 54)) (or ch (float-move-step r ok seen)) ch))))))
+                (go (+ i 1) (if (or (= op 1) (= op 54)) (or (float-move-step r ok seen) ch) ch))))))
       (if changed (if (< round 8) (prop (+ round 1)) (if clear-on-lim (clear-bytes (pointer ok) nregs)))))))
 (closed (float-moves params)
   (let (n (rows) nregs (load8 REGISTERS 0) mark (load8 SPACE-AT 0))

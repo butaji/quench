@@ -123,14 +123,17 @@
 ;; its unused code slot. A written definition already has a row count.
 (room WAITING-TO-WRITE 8)
 (room WAITING-OTHER 8)   ; those of the other language come last: what nobody has asked for until then is there for that one only, and OF-OTHER says so
-;; The apart ones of that language wait for all others. Their texts lie in the room LATE-TEXTS, if the program has one: then what a usual run reads lies together.
-;; Behind it: not 0 while that language is written; and where the texts of all others end, while those of the apart ones are made.
-(room WAITING-LAST 24)
-(def (texts-at! at) (let (was (take 0)) (do (store8 (fn 0) 8 at) was)))
+;; Behind those, and behind what the rooms are filled with, comes what only the other language asks of `own` files, and all of `apart` ones: no program takes it along, and few
+;; runs read its texts.
+(def COMES-LAST FRAMES)   ; of a function that isn't written yet
+(room WAITING-LAST 8)
+(room ASKED-BY 8)        ; OF-OTHER while one that is there for the other language only is written
 (rare (need-body n)
   (let (f (fn n))
     (if (and (not (fn-code f)) (not (fn-count f)))
-      (let (to (if (and (load8 WAITING-LAST 8) (& (load4 f 32) CLOSED) (& (fn-notes f) RARE)) WAITING-LAST (& (load4 f 32) OF-OTHER) WAITING-OTHER WAITING-TO-WRITE)) (do (store8 f 24 (load8 to 0)) (store8 to 0 n))))))
+      (let (to (if (and (& (load4 f 32) INWARD) (or (load8 ASKED-BY 0) (& (load4 f 32) COMES-LAST))) WAITING-LAST (& (load4 f 32) OF-OTHER) WAITING-OTHER WAITING-TO-WRITE))
+        (store4 f 32 (| (load4 f 32) (load8 ASKED-BY 0)))
+        (store8 f 24 (load8 to 0)) (store8 to 0 n)))))
 ;; Not every call is seen in the rows: what is given to it can be anything.
 (def (given-away! n) (let (f (fn n)) (store4 f 32 (| (load4 f 32) GIVEN-AWAY))))
 (def (value-of! n) (let (f (fn n)) (do (need-body n) (note f VALUE) (if (not (load8 OWN-FILE 0)) (given-away! n)))))
@@ -544,7 +547,9 @@
         'q' (declare (| CLOSED RARE OWN-ONLY))
         'w' (declare WORD-TERMS)          ; words: data whose texts are words of a language, each with its number
         'p' (declare (| CLOSED PURE-ALLOC))   ; pure: closed, and all it does is to make what it gives
-        'a' (declare (if (= (load1 (load8 w 8) 1) 'h') (| RARE LATE) (| CLOSED RARE)))   ; ahead: open with program facts; apart: closed, few runs ask for it
+        'a' (if (= (load1 (load8 w 8) 1) 'h') (declare (| RARE LATE))     ; ahead: open with program facts
+              (= (skip-blank) 34) (brings-in OWN-FILE (| INWARD COMES-LAST))   ; apart: closed, few runs ask for it; or a file of such
+              (declare (| CLOSED RARE)))
         (wrong "no def, data, words, closed, moves, quiet, pure, apart, ahead, rare, form, told, born, late, kin, family, room, given, rooms, either, use, first, only or own"))
       (define))))
 ;; (rule (NAME PARAMETERS) TERM ..), or `letters` for one whose texts are letters and no tokens, is a function that is written as data: where the terms stand and the frame with its names are given to the function
@@ -675,15 +680,16 @@
     (finish f 1)))
 
 ;; A row or a step has few bits for the function it names. So those that a `first` file names come first, then those that are named without a call, and behind them the families and
-;; forms that neither take nor give a value of the language, and what is named so in files that others can't name, as no step names those; those of files that others can't name last, as rows that a user
-;; program opens call none of them. The partial page of likely entries goes to the end so new
+;; forms that neither take nor give a value of the language, as no step names those; those of files that others can't name last, as rows that a user
+;; program opens call none of them, and of these those last that are only called, as their records say nothing to anyone. The partial page of likely entries goes to the end so new
 ;; functions share it. Never split a family or form. A constant that already used a function number pins the original order.
 (def (rank-of n)
-  (let (f (fn n))
-    (if (not (or (load1 (fn-code f) 28) (part? n) (& (fn-notes f) FAMILY))) (if (& (load4 f 32) INWARD) 4 3)
-      (and (or (& (load4 f 32) INWARD) (& (fn-notes f) FAMILY) (< (form-part n) 3))
+  (let (f (fn n) named (load1 (fn-code f) 28) family (& (fn-notes f) FAMILY) grouped (or (part? n) family))
+    (if (and (& (load4 f 32) INWARD) (not grouped) (not (& named 2))) (if named 4 5)
+      (not (or named grouped)) 3
+      (and (or family (< (form-part n) 3))
            (not (and (fn-facts f) (or (= (fn-result f) VAL) (rec go (i 0) (and (< i (fn-params f)) (or (= (fact-kind (+ (fn-facts f) (* i FACT))) VAL) (go (+ i 1))))))))) 2
-      (& (load1 (fn-code f) 28) 2) 0
+      (& named 2) 0
       1)))
 ;; From NEXT on stand those of rank WANT, in the order of OLD.
 (def (ranked want old next)
@@ -699,7 +705,7 @@
             split (if (or (<= cut FIRST-OWN) (= cut next) (& (fn-notes (fn cut)) FAMILY) (< (form-part cut) 3)) next cut)
             tail (* FN (- next split)) kept (own tail))
         (copy kept (fn split) tail)
-        (copy (fn (ranked 4 old (ranked 3 old split))) kept tail)))
+        (copy (fn (ranked 5 old (ranked 4 old (ranked 3 old split)))) kept tail)))
     (store8 OWN-AT 0 mark))
   ;; Append the form numbers as one literal while assigning final numbers.
   (let (t (take 8))
@@ -716,7 +722,11 @@
     (if (load8 t 0) (store8 (fn 0) 32 (- (+ t 8) (table))))))
 
 ;; In the order of the text, so that one may read what an earlier one has filled.
-(def (rooms-filled l) (if l (do (rooms-filled (load8 l 0)) (apply-one (meaning (+ (load8 l 8) (& (load8 l 24) SECOND))) (load8 l 16)))))
+;; The library of each language begins with a page: a run reads that of its own only.
+(def (cut-here) (let (n (load8 CUTS 0) at (take 0)) (do (take (- (pages at) at)) (store8 CUTS 0 (+ n 1)) (store8 (nth CUTS (+ n 1)) 0 (take 0)))))
+(def (rooms-filled l)
+  (if l (do (rooms-filled (load8 l 0)) (if (= (load8 l 8) (word (+ "build-library" 8) 13)) (cut-here))
+            (apply-one (meaning (+ (load8 l 8) (& (load8 l 24) SECOND))) (load8 l 16)))))
 
 ;; Reads the program that starts in file NAME (a text) and everything it uses. Gives the number of its main.
 (closed (read name)
@@ -728,26 +738,21 @@
   (store8 WAITING-TO-WRITE 0 -1) (store8 WAITING-OTHER 0 -1) (store8 WAITING-LAST 0 -1)
   (languages-parted)
   (number-functions)
-  (let (w (word (+ "LATE-TEXTS" 8) 10) late (if (= (what w) 2) (- (meaning w) 8) 0) late-end (if late (+ late 16 (load8 late 0)) 0))
   (let (w (word (+ "main" 8) 4)) (if (= (what w) 1) (need-body (meaning w)) (wrong "no main")))
   (rec go (l (load8 BUILDERS 0))
     (if l (let (w (load8 l 8))
       (if (or (!= (what w) 1) (!= (fn-params (fn (meaning w))) 1)) (wrong "room needs a unary initializer"))
       (if (and (differs w) (not (load8 l 24))) (wrong-word w " differs by language: write rooms for what it fills"))
       (need-body (meaning (+ w (& (load8 l 24) SECOND)))) (go (load8 l 0)))))
-  (rec go (only 0)
-    (let (from (if (> (load8 WAITING-TO-WRITE 0) 0) WAITING-TO-WRITE (> (load8 WAITING-OTHER 0) 0) WAITING-OTHER WAITING-LAST) n (load8 from 0) only (if (= from WAITING-TO-WRITE) only OF-OTHER))
-      (store8 WAITING-LAST 8 only)
-      (if (and late (= from WAITING-LAST) (not (load8 WAITING-LAST 16))) (store8 WAITING-LAST 16 (texts-at! late)))
+  (let (w (word (+ "AT-HAND" 8) 7)) (if (= (what w) 2) (store8 (fn 0) 24 (meaning w))))
+  (rec go (filled 0)
+    (let (from (if (> (load8 WAITING-TO-WRITE 0) 0) WAITING-TO-WRITE (> (load8 WAITING-OTHER 0) 0) WAITING-OTHER WAITING-LAST) n (load8 from 0)
+          filled (if (and (= from WAITING-LAST) (not filled)) (do (rooms-filled (load8 BUILDERS 0)) 1) filled))
       (if (> n 0) (let (f (fn n))
-        (store8 from 0 (fn-code f))
+        (store8 from 0 (fn-code f)) (store8 ASKED-BY 0 (& (load4 f 32) OF-OTHER))
         (store8 FACE 0 (if (& (load4 f 32) OF-OTHER) SECOND 0))
         (if (= (& (fn-notes f) MEMBER) MEMBER) (member f (fn-constants f)) (write n))
-        (store8 FACE 0 0) (store8 f 24 0) (store4 f 32 (| (load4 f 32) only)) (go only)))))
-  ;; What is left of that room is one text that nobody asks for.
-  (if late (let (at (texts-at! (load8 WAITING-LAST 16))) (do (if (> (+ at 16) late-end) (wrong "LATE-TEXTS is too small\n")) (store8 at 0 (- late-end at 16))))))
-  (let (w (word (+ "AT-HAND" 8) 7)) (if (= (what w) 2) (store8 (fn 0) 24 (meaning w))))
-  (rooms-filled (load8 BUILDERS 0))
+        (store8 FACE 0 0) (store8 f 24 0) (go filled)))))
   (rec go (n FIRST-OWN)
     (if (< n (made)) (do (if (not (fn-count (fn n))) (gone-rows (fn n))) (go (+ n 1)))))
   (meaning (word (+ "main" 8) 4)))
