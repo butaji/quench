@@ -173,7 +173,16 @@
 (def LAYOUT-ROOM 112)    ; word 80 is the metatable of compact tables, word 104 their complete header, word 96 the layout that takes over what this one is too narrow for
 ;; FIXED, word 88: a layout that only one table has may say of its slots 1 to 63 that one keeps the function that it holds. So whoever finds this layout
 ;; knows the function, and a write of anything else gives the table another layout.
-(def (fixed? (l val) p) (and (< p 64) (& (>> (load8 l 88) p) 1)))
+;; In JS the names of the library stand before those of the program, so a layout of more than 63 names says it of its slots 64 to 255 in words 112 to 128, and bit 0 of word 88 that it does.
+(def MOST-FIXED (+ 64 (* 192 JS)))
+(def (layout-room names) (if (and JS (> names 63)) (+ LAYOUT-ROOM 24) LAYOUT-ROOM))
+(def (fixed-word p) (if (or (not JS) (< p 64)) 88 (+ 104 (<< (>> p 6) 3))))
+(def (fixed? (l val) p) (and p (< p MOST-FIXED) (& (>> (load8 (+ (int l) (fixed-word p)) 0) (& p 63)) 1)))
+(def (fixed! (l val) p)
+  (let (w (+ (int l) (fixed-word p)))
+    (store8 w 0 (| (load8 w 0) (<< 1 (& p 63)))) (if (> p 63) (store8 l 88 (| (load8 l 88) 1)))))
+(def (fixed-as (r val) (l val))
+  (do (store8 r 88 (load8 l 88)) (if (and JS (& (load8 l 88) 1)) (do (store8 r 112 (load8 l 112)) (store8 r 120 (load8 l 120)) (store8 r 128 (load8 l 128))))))
 (def (perhaps-in? (l val) (k val)) (& (>> (load8 l 64) (& (stored-hash k) 63)) 1))
 (def (keys-count (l val)) (load4 l 8))
 (def (added-at (l val)) (load4 l 12))
@@ -191,7 +200,7 @@
 (def (capacity n least) (<< 1 (bits-of (- (max n least) 1))))
 (closed (new-layout count room own) val
   (let (size (capacity (+ room (>> room 2)) (if own 8 16))
-        keys (room-for K-VALS 1 (+ 8 (* 8 room)) own) index (room-for K-BYTES PLAIN (+ 8 (* 4 size)) own) l (room-for K-LAYOUT 4 LAYOUT-ROOM own))
+        keys (room-for K-VALS 1 (+ 8 (* 8 room)) own) index (room-for K-BYTES PLAIN (+ 8 (* 4 size)) own) l (room-for K-LAYOUT 4 (layout-room room) own))
     (do (store8 l 64 1) (store8 l 72 -1) (store8 l 8 count) (store8 l 16 (- size 1)) (store8 l 24 own) (store8 l 32 keys) (store8 l 40 index) l)))
 (def (table-bytes (l val) inside bytes) (+ inside 8 (* 8 (slots-room l)) bytes))
 ;; A list inside the table is at LIST-AT. Install its address once, before filling it.
@@ -302,8 +311,8 @@
 (rare (no-longer-fixed (t val) p (v val))
   (if (!= (loadv (slot-at t p) 0) v)
     (let (l (layout-of t) r (layout-twin l))
-      (do (store8 r 88 (& (load8 l 88) (^ (<< 1 p) -1)))
-          (if (= (load8 l 72) -1) (store8 r 72 -1) (store8 r 72 (| (load8 r 72) (<< ANY-SHAPE (shape-at p)))))
+      (do (let (w (+ (int r) (fixed-word p))) (store8 w 0 (& (load8 w 0) (^ (<< 1 (& p 63)) -1))))
+          (if (= (load8 l 72) -1) (store8 r 72 -1) (store8 r 72 (if (> p SHAPED) (load8 r 72) (| (load8 r 72) (<< ANY-SHAPE (shape-at p))))))
           (layout-set t r)))) 0)
 ;; SHAPES: what the first 15 slots have held, four bits each: a float (1), a small whole number (2), a table (4), nil (8). More than one of the first three, or anything else, is ANY-SHAPE.
 ;; Bit 60 is always set, so that a collector never takes the word for an address. Live code may count on it once the sign is set: then it stays, and what doesn't fit gets the wider layout.
@@ -330,7 +339,7 @@
       (let (r (layout-twin l)) (do (store8 r 72 (& all (- LOWEST 1))) (store8 l 96 r) r)))))
 ;; one with the same keys in the same places
 (def (layout-twin (l val)) val
-  (let (n (keys-count l) r (layout-copy l n (max n 4) 0)) (do (store8 r 8 (load8 l 8)) (store8 r 80 (load8 l 80)) (store8 r 88 (load8 l 88)) r)))
+  (let (n (keys-count l) r (layout-copy l n (max n 4) 0)) (do (store8 r 8 (load8 l 8)) (store8 r 80 (load8 l 80)) (fixed-as r l) r)))
 (rare (record-shape (t val) p (v val))
   (let (l (layout-of t))
     (if (fixed? l p) (no-longer-fixed t p v)
@@ -385,9 +394,9 @@
         h (if (u< (- (home-of k) 1) (+ n GAP 1)) (- (home-of k) 1) (do (store2 k 6 (+ n 1)) n))
         p (if (and (< h n) (or JS (!= (at keys h) 0))) n h) count (if (< p n) n (+ p 1))
         r (if (and (= (loadv l 48) 0) (>= p n) (<= count (block-room keys)))
-            (let (r (room-for K-LAYOUT 4 LAYOUT-ROOM 0)) (do (store8 r 64 (load8 l 64)) (store8 r 72 (shapes-from l)) (store8 r 16 (load8 l 16)) (store8 r 32 keys) (store8 r 40 (index-of l)) r))
+            (let (r (room-for K-LAYOUT 4 (layout-room count) 0)) (do (store8 r 64 (load8 l 64)) (store8 r 72 (shapes-from l)) (store8 r 16 (load8 l 16)) (store8 r 32 keys) (store8 r 40 (index-of l)) r))
             (layout-copy l n (* 2 count) 0)))
-    (do (store4 r 8 count) (store4 r 12 p) (key-put r p k) (store8 r 56 (loadv l 48)) (store8 l 48 r) (store8 r 80 (load8 l 80)) (store8 r 88 (load8 l 88)) r)))
+    (do (store4 r 8 count) (store4 r 12 p) (key-put r p k) (store8 r 56 (loadv l 48)) (store8 l 48 r) (store8 r 80 (load8 l 80)) (fixed-as r l) r)))
 
 ;; Tagged integers 1 through count are consecutive. All other keys fall outside the unsigned range.
 (def LIST-BASE (- 1 JS))

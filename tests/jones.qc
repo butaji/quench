@@ -254,7 +254,8 @@
 ;; Compare the two projections for every parsed function.
 ;; What the library says in JavaScript stands behind those of the file.
 (def (check-file name measure)
-  (let (first (made) last (file-parsed (c-text name) (val 0)) entry (fn execute))
+  (let (first (made) last (do (store8 KEPT-IN 0 1) (file-parsed (c-text name) (val 0))) entry (fn execute))   ; all of it is read now, no body waits for its first call
+    (store8 KEPT-IN 0 0)
     (check last "cannot read benchmark\n")
     (check (and (<= first last) (<= (+ last 1) (made))) "missing parsed functions\n")
     (rec budget (b 1)

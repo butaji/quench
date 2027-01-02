@@ -43,3 +43,15 @@ console.log(Names.constructor(), names.constructor(), names.prototype(1,2));
   delete Number.prototype.go;
   console.log(before, changed, x, why);
 })();
+// Global functions and classes that are called often, then replaced, also from inside a call.
+function shown(x) { return x + 1; }
+function Point(x) { this.x = x; }
+Point.prototype.twice = function () { return new Point(shown(this.x) * 2 % 1000); };
+function steps(n) { let p = new Point(1); for (let i = 0; i < n; i++) p = p.twice(); return p.x; }
+const turns = [steps(3000), steps(3001)];
+shown = function (x) { return x + 3; };
+turns.push(steps(3000));
+Point = function (x) { this.y = 0; this.x = x + 1; };
+Point.prototype.twice = function () { if (this.x === 77) shown = x => x; return new Point(shown(this.x) * 3 % 1000); };
+turns.push(steps(3000), steps(4001));
+console.log(turns.join());
