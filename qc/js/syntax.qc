@@ -717,7 +717,7 @@
         (go-back-to start)))
     outer))
 (def (js-read-again) (do (store8 PASSES 0 0) (store8 JS-STRICT 0 (eval-strict?))))
-(def (js-read-from p) (store8 NOTES-END 0 0) (store8 NODE-CJS-TOP-REQUIRE 0 0) (store8 SOURCE-AT 0 p) (store8 AHEAD-AT 0 0) (store8 LEAPS 0 0) (clear-wide FUNCTION-ENDS 4096) (clear-wide EARLY 1024) (clear-wide MISSED (* 4 NAMES-MISSED)) (clear-wide TOP-USED 512) (clear-wide MARKS 4096))
+(def (js-read-from p) (store8 JS-MODULE-READ 0 0) (store8 NOTES-END 0 0) (store8 NODE-CJS-TOP-REQUIRE 0 0) (store8 SOURCE-AT 0 p) (store8 AHEAD-AT 0 0) (store8 LEAPS 0 0) (clear-wide FUNCTION-ENDS 4096) (clear-wide EARLY 1024) (clear-wide MISSED (* 4 NAMES-MISSED)) (clear-wide TOP-USED 512) (clear-wide MARKS 4096))
 (def NAMES-VAR 1) (def NAMES-INNER 3) (def NAMES-FUNCTION 4) (def NAMES-LEXICAL 5) (def NAMES-CONST 6)
 (def IN-HEAD 8)   ; beside it: in the head of a loop, where `in` ends the names
 (def (js-top-require-declared? head)
