@@ -34,8 +34,9 @@
 (rare (js-place-in (l val) i n none) (js-pos (lua-pick l i) n none))
 
 (closed (js-object (f val) (self val) (x val)) val
-  (if (or (table? x) (function-object? x)) x (js-instance (loadv ROOTS R-OBJECT-PROTO) (val 0))))
-(def (js-boolean (f val) (self val) (x val)) val (lua-bool (js-truth x)))
+  (if (or (table? x) (function-object? x)) x (js-nullish? x) (js-instance (loadv ROOTS R-OBJECT-PROTO) (val 0))
+    (js-boxed x (js-instance (if (number? x) (loadv ROOTS R-NUMBERS) (str? x) (loadv ROOTS R-STRINGS) (loadv ROOTS R-BOOLS)) (val 0)))))
+(def (js-boolean (f val) (self val) (x val)) val (lua-bool (lua-truth x)))
 (def (js-piece (f val) (x val)) val (js-text x 0))
 (def (js-string (f val) (self val) (x val)) val (js-text x (and (str? x) 1)))
 ;; Compare the fractional part directly so adding 0.5 cannot round up early.
@@ -145,14 +146,35 @@
         (rec go (rest (f- whole (float (trunc whole))) s s k 0)
           (if (or (= k 52) (f= rest 0.0)) s
             (let (x (f* rest (float base)) d (trunc x)) (go (f- x (float d)) (str-join (if (= k 0) (str-join s (letter '.')) s) (letter (if (< d 10) (+ '0' d) (+ 'a' (- d 10))))) (+ k 1)))))))))
-(apart (js-show-plain (f val) (self val) (by val)) val (if (str? self) (js-text self 1) (js-in-base self by)))
+(apart (js-show-plain (f val) (self val) (by val)) val (let (x (js-unboxed self)) (if (str? x) (js-text x 1) (js-in-base x by))))
+(apart (js-own-value (f val) (self val)) val (js-unboxed self))
 (apart (js-itself (f val) (self val)) val self)
 (apart (js-self-items (f val) (self val)) val (lua-first (lua-call-1 (loadv ROOTS R-ARRAY-ITEMS) (js-letters-of (js-text self 0)))))
 
 ;; OBJECTS
 (apart (js-has-own (f val) (self val) (k val)) val
   (let (o (if (table? self) self (function-object? self) (js-home self) (val 0))) (lua-bool (and (!= o 0) (!= (raw-get o (if (number? k) k (named (js-text k 0)))) 0)))))
-(apart (js-show-object (f val) (self val)) val (if (function-object? self) (str-text "function () { [native code] }") (str-text "[object Object]")))
+;; `[object What]`: what its tag says, or what it is. An object of a class of the library is told by the class, and one that is alone by itself.
+(def (library-kinds) "Map Set WeakMap WeakSet WeakRef Date ArrayBuffer DataView Int8Array Uint8Array Uint8ClampedArray Int16Array Uint16Array Int32Array Uint32Array Float32Array Float64Array Math JSON ")
+(rare (js-library-kind (x val)) val
+  (let (all (+ (library-kinds) 8) g (loadv ROOTS R-GLOBALS))
+    (rec go (p all)
+      (let (n (rec past (n 0) (case (load1 (+ p n) 0) (' ' 0) n (past (+ n 1)))))
+        (if (= n 0) (val 0)
+          (let (name (named (str-of p n)) o (raw-get g name))
+            (if (or (= o x) (and (function-object? o) (js-comes-from x (field-get (js-home o) (js-prototype))))) name (go (+ p n 1)))))))))
+(def (js-kind-key) val (name-of "\s#kind"))
+(def (is-of-kind root name) (raw-set (loadv ROOTS root) (js-kind-key) (name-of name)))
+(def (js-tag-key) val (name-of "\stoStringTag"))
+(def (tag-answered?) (or (= (load8 ANSWERED-ANY 0) 2) (bit-of-room ANSWERED-NAMES (name-bit (js-tag-key)))))
+(rare (js-kind-name (x val)) val
+  (if (= x 0) (str-text "Undefined") (= x JS-NULL) (str-text "Null")
+    (let (tag (js-told x (lua-index x (js-tag-key))))
+      (if (str? tag) tag
+        (and (str? x) (js-symbol-text? x)) (str-text "Symbol") (function-object? x) (str-text "Function") (js-array? x) (str-text "Array")
+        (let (known (lua-index x (js-kind-key)) m (if (str? known) known (meta-of x)))
+          (if (str? known) known (or (= m 0) (= m (loadv ROOTS R-OBJECT-PROTO))) (if (= x (loadv ROOTS R-GLOBALS)) (str-text "global") (js-library-kind x)) (js-library-kind x)))))))
+(apart (js-show-object (f val) (self val)) val (let (k (js-kind-name self)) (str-join (str-join (str-text "[object ") (if k k (str-text "Object"))) (letter ']'))))
 (closed (js-delete (f val) (t val) (k val)) val
   (let (key (key-of (if (number? k) k (named (js-text k 0)))) world (= t (loadv ROOTS R-GLOBALS)) bindings (loadv ROOTS R-BINDINGS))
     (if (and world (= (raw-get bindings key) FALSE)) (val FALSE)
@@ -312,14 +334,14 @@
   ("Math" ("pow" js-pow) ("round" js-round) ("max" js-max ALL) ("min" js-min ALL)
     ("sqrt" "abs" "floor" "ceil" "sin" "cos" "tan" "asin" "acos" "atan" "atan2" "exp" "log" "random" JS-MATH)))
 (data (JS-METHODS)
-  (R-NUMBERS ("toString" js-show-plain) ("valueOf" js-itself))
-  (R-BOOLS ("toString" js-show-plain) ("valueOf" js-itself))
+  (R-NUMBERS ("toString" js-show-plain) ("valueOf" js-own-value))
+  (R-BOOLS ("toString" js-show-plain) ("valueOf" js-own-value))
   (R-ERROR-PROTO ("toString" js-show-error))
   (R-STRINGS ("split" js-split ALL-ROOT R-ARRAY-PROTO)
     ("charAt" js-char-at) ("charCodeAt" js-code-at) ("substring" js-substring) ("substr" js-substr)
     ("slice" js-slice-text) ("concat" js-concat-text ALL) ("indexOf" js-find-text) ("lastIndexOf" js-find-last)
     ("includes" js-includes) ("startsWith" js-starts-with) ("endsWith" js-ends-with)
-    ("toUpperCase" js-upper) ("toLowerCase" js-lower) ("\siterator" js-self-items) ("toString" js-show-plain) ("valueOf" js-itself)
+    ("toUpperCase" js-upper) ("toLowerCase" js-lower) ("\siterator" js-self-items) ("toString" js-show-plain) ("valueOf" js-own-value)
     ("match" js-str-match ALL-ROOT R-REGEXP-PROTO) ("search" js-str-search ALL-ROOT R-REGEXP-PROTO) ("replace" js-str-replace))
   (R-ARRAY-PROTO ("slice" js-slice ALL-ROOT R-ARRAY-PROTO) ("concat" js-concat ALL-ROOT R-ARRAY-PROTO) ("splice" js-splice ALL-ROOT R-ARRAY-PROTO)
     ("push" js-push ALL) ("pop" js-pop) ("shift" js-shift) ("unshift" js-unshift ALL) ("reverse" js-reverse)
@@ -353,6 +375,9 @@
     (js-makes "Object" o) (js-makes "RegExp" re) (js-makes "String" (loadv ROOTS R-STRINGS))
     (store8 ROOTS R-ARRAY-PROTO (field-get (js-home (global "Array")) (js-prototype)))
     (bind-all (JS-METHODS)) (later-library) (raw-set (loadv ROOTS R-ARRAY-PROTO) (js-iterator-key) (raw-get (loadv ROOTS R-ARRAY-PROTO) (name-of "values")))
+    (store8 ROOTS R-GIVEN-PROTO (js-instance o (val 0))) (raw-set (loadv ROOTS R-GIVEN-PROTO) (js-iterator-key) (raw-get (loadv ROOTS R-ARRAY-PROTO) (name-of "values")))
+    (is-of-kind R-ERROR-PROTO "Error") (is-of-kind R-REGEXP-PROTO "RegExp") (is-of-kind R-GIVEN-PROTO "Arguments")
+    (is-of-kind R-NUMBERS "Number") (is-of-kind R-STRINGS "String") (is-of-kind R-BOOLS "Boolean")
     (js-hides o) (js-hides (loadv ROOTS R-NUMBERS)) (js-hides (loadv ROOTS R-BOOLS)) (js-hides methods) (js-hides re) (js-hides (loadv ROOTS R-ARRAY-PROTO)) (js-hides (loadv ROOTS R-ERROR-PROTO))
     (store8 ROOTS R-ARRAY-ITEMS (raw-get (loadv ROOTS R-ARRAY-PROTO) (name-of "values")))
     (bind-lib (js-home (global "String")) "fromCharCode" js-from-codes ALL 0)

@@ -1369,7 +1369,7 @@
                         (join! (fact-place OPEN THROWN) 0 LAST-OBJECT K-TABLE)
                         (join! (fact-place UNSEEN (int (name-of "message"))) 1 LAST-OBJECT K-STR))))
               (do (one-away f 0) 0) 0
-              (= n js-show-object) 0
+              (= n js-show-object) (tag-asked m)
               (= n js-show-regexp) 0
               (= n js-show-array)
                 (let (q (fact-place m ASKS-ITEMS))
@@ -1595,7 +1595,7 @@
         (join! (gets f 1) (| (<< T-MANY TAG) 1) (| (<< T-MANY TAG) BELOW-TAG) l))))
 ;; `arguments[k]`: one of them, or none.
 (def (join-given! p x k)
-  (if (js-length? (key-in k)) (joins-length p 0) (number-seen? k) (join-one-given! p x) (do (got-away x) (join-any! p))))
+  (if (js-length? (key-in k)) (joins-length p 0) (number-seen? k) (join-one-given! p x) (do (got-away x) (asks-behind R-GIVEN-PROTO) (join-any! p))))
 (closed (join-one-given! p x)
   (let (s (seen-what x))
     (if (not (lists? s (lo x) (hi x))) (do (away s) (join-any! p))
@@ -1663,8 +1663,10 @@
         JS (case f js-protect (+ KEEPS ACTS) (js-call js-apply) (+ HANDS 8 ACTS) js-object (+ HANDS 8) (js-new-regexp js-pattern js-re-exec js-re-test js-str-match js-str-replace js-str-replace-void js-str-search) (+ KEEPS HANDS 8 ACTS) (js-new-array js-push js-pop js-shift js-sort) (+ HANDS 4 ACTS)
              ;; What these get is read from lists that the run follows, and so is what was in them.
              (js-split js-slice js-concat js-splice js-unshift js-reverse js-view) (+ KEEPS 4 ACTS) (js-delete js-items-of js-next-item js-nth-item js-rest-items js-items-shut js-join-items js-add-item js-array-of js-list-of js-pieces-over js-copy-fields js-fields-of js-drop-field
-                 js-proto-given js-statics js-above js-maker-of js-accessor js-getter-of js-setter-of js-answers-for js-block-told js-gets-own js-no-null js-above-of js-below js-keeps js-finds js-view-of js-moved js-escape js-put-in js-json js-json-known js-json-text js-fulfils js-rejects js-after-one js-after-none js-gives js-throws js-one-of-all) (+ HANDS 8 ACTS) (js-resolve js-error js-unready js-create-global) ACTS (js-keys js-plain-table js-date) 8 (js-join js-show-array) (+ SHOWS GIVES-TEXT) js-piece (+ SHOWS ASKS-PLAIN) js-find SHOWS (js-has-own js-itself js-show-object js-show-plain) LOOKS ASKS-PLAIN) LOOKS)))
+                 js-proto-given js-statics js-above js-maker-of js-accessor js-getter-of js-setter-of js-answers-for js-block-told js-gets-own js-no-null js-above-of js-below js-keeps js-finds js-view-of js-moved js-escape js-put-in js-json js-json-known js-json-text js-fulfils js-rejects js-after-one js-after-none js-gives js-throws js-one-of-all) (+ HANDS 8 ACTS) (js-resolve js-error js-unready js-create-global) ACTS (js-keys js-plain-table js-date) 8 js-show-object (if (tag-answered?) ACTS LOOKS) (js-join js-show-array) (+ SHOWS GIVES-TEXT) js-piece (+ SHOWS ASKS-PLAIN) js-find SHOWS (js-has-own js-itself js-show-plain) LOOKS ASKS-PLAIN) LOOKS)))
 ;; What only the run can follow, and all that is in it.
+;; Its text says what its tag or its class says.
+(def (tag-asked m) (do (lookup-seen m (int (js-tag-key))) (lookup-seen m (int (js-kind-key))) (lookup-seen m (int (js-value-key)))))
 (rare (handed-out s) (if (load8 PROVING 0) (do (next-question) (handed-on s))))
 (def (handed-on s) (each-of s one-handed 0))
 ;; A list that isn't known may be any that got away, or hold what was put there through such a one.
@@ -1747,9 +1749,9 @@
         (do (each-of (seen-what m) one-is-meta 0)
             (if (or (some-of (seen-what o) from-before?) (some-of (seen-what o) may-be-table))
               (each-of (seen-what m) one-has-sub 0))))
-      (if (not (and JS (= (lo m) 0) (= (hi m) 0))) (put-under (seen-what o) META joins-linked m))
+      (if (not (and JS (known m) (or (= (lo m) 0) (= (lo m) (int (js-end-mark)))))) (put-under (seen-what o) META joins-linked m))
       ;; What is no object is no prototype: then it is the one of all objects.
-      (if (and JS (or (may-miss? m) (not (own-tables? (seen-what m))))) (put-under (seen-what o) META joins-root R-OBJECT-PROTO))
+      (if (and JS (or (may-miss? m) (not (own-tables? (seen-what m))))) (put-under (seen-what o) META joins-root (if (= (lo m) (int (js-end-mark))) R-GIVEN-PROTO R-OBJECT-PROTO)))
       (told-apart (seen-what m))
       (join-value! p o)))
 (def (js-length? k) (and JS (= k (int (js-length)))))
@@ -2194,7 +2196,7 @@
   (do
     (store8 PROVING 0 1)
     (set-known)
-    (object-seen g) (object-seen (loadv ROOTS R-STRINGS)) (if JS (do (object-seen (loadv ROOTS R-NUMBERS)) (object-seen (loadv ROOTS R-BOOLS)))) (object-seen (loadv ROOTS R-MAIN)) (away (being-of (loadv ROOTS R-MAIN)))
+    (object-seen g) (object-seen (loadv ROOTS R-STRINGS)) (if JS (do (object-seen (loadv ROOTS R-NUMBERS)) (object-seen (loadv ROOTS R-BOOLS)) (object-seen (loadv ROOTS R-GIVEN-PROTO)))) (object-seen (loadv ROOTS R-MAIN)) (away (being-of (loadv ROOTS R-MAIN)))
     (let (args (table-id (loadv ROOTS R-ARG)))
       (join! (fact-of-both args ELEMENT) 1 LAST-OBJECT K-STR)
       (if JS (join! (fact-of-both args (int (js-length))) (int (int-word 1)) -1 (of-form int-val))))

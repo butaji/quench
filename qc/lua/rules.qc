@@ -75,7 +75,8 @@
 (def R-FUNCTION-OBJECT (+ R-NO-MEMORY 184))
 (def R-NUMBERS (+ R-NO-MEMORY 192)) (def R-BOOLS (+ R-NO-MEMORY 200))   ; what numbers and booleans have, as R-STRINGS is for texts
 (def R-RANGE-PROTO (+ R-NO-MEMORY 208))
-(def (fixed-roots) (+ R-NO-MEMORY (if JS 216 8)))
+(def R-GIVEN-PROTO (+ R-NO-MEMORY 216))   ; what every object `arguments` has beyond all others
+(def (fixed-roots) (+ R-NO-MEMORY (if JS 224 8)))
 
 (def (number? (v val)) (or (int? v) (float? v) (boxed? v)))
 (quiet (js-float (v val)) num (if JS (to-num (js-number-plain v)) 0.0))

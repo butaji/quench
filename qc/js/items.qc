@@ -51,7 +51,7 @@
   (and (= key (loadv ROOTS R-MAKER))
     (let (f (field-get t key)) (and (function-object? f) (> (size-of f) 16) (table? (loadv f 16)) (= (field-get (loadv f 16) (js-prototype)) t)))))
 ;; What an array, an error, a pattern or a function has from its maker.
-(def (js-never-shown? (t val) (k val)) (or (js-own-name? k) (js-maker-link? t k) (and (= k (js-length)) (or (js-array? t) (typed? (list-of t)))) (and (str? k) (!= (meta-of t) (loadv ROOTS R-OBJECT-PROTO)) (js-made-with? t k))))
+(def (js-never-shown? (t val) (k val)) (or (js-own-name? k) (js-maker-link? t k) (and (= k (js-length)) (or (js-array? t) (= (meta-of t) (loadv ROOTS R-GIVEN-PROTO)) (typed? (list-of t)))) (and (str? k) (!= (meta-of t) (loadv ROOTS R-OBJECT-PROTO)) (js-made-with? t k))))
 (rare (js-made-with? (t val) (k val)) (or (and (or (= k (js-prototype)) (= k (js-length))) (js-comes-from t (loadv ROOTS R-FUNCTION-PROTO))) (and (or (= k (name-of "message")) (= k (name-of "stack"))) (js-comes-from t (loadv ROOTS R-ERROR-PROTO))) (and (= (meta-of t) (loadv ROOTS R-REGEXP-PROTO)) (!= (str-byte k 0) '_'))))
 (def (js-hidden-by-mark? (t val) p) (let (m (place-of (layout-of t) (js-hidden-key))) (and (>= m 0) (let (i (- p (listed t)) to (place-value t (+ m (listed t)))) (and (>= i 0) (<= i (if (int? to) (max m (- (int-of to) 1)) m)))))))
 (def (js-own-holder (x val)) val (if (table? x) x (function-object? x) (js-home x) (val 0)))

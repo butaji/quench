@@ -31,7 +31,7 @@
     (rec go (i 0) (if (< i n) (do (js-put a i (int-text (int-of (js-at a i)))) (go (+ i 1))) (int-word n)))))
 (closed (js-above-of (f val) (self val) (x val)) val
   (let (m (if (table? x) (meta-of x) (function-object? x) (meta-of (js-home x)) (meta x)))
-    (if (= m 0) JS-NULL (= m (loadv ROOTS R-FUNCTION-PROTO)) (loadv ROOTS R-FUNCTION-OBJECT) m)))
+    (if (= m 0) JS-NULL (= m (loadv ROOTS R-GIVEN-PROTO)) (loadv ROOTS R-OBJECT-PROTO) (= m (loadv ROOTS R-FUNCTION-PROTO)) (loadv ROOTS R-FUNCTION-OBJECT) m)))
 (closed (js-below (f val) (self val) (o val) (p val)) val
   (do (if (table? o) (meta-set o (if (table? p) p (function-object? p) (js-home p) (val 0)))) o))
 (closed (js-trimmed (f val) (self val) (x val) (ends val)) val
