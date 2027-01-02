@@ -51,7 +51,9 @@
 ;; Does a row of the program ask for this?
 (def (asked-for? a b) (let (p (find-fact a b 0)) (and p (load4 p 40))))
 (def (news! p) (notify-readers p 0))
+(room NEWS 8)     ; has anything changed since this was 0?
 (def (notify-readers p seen)
+  (store8 NEWS 0 1)
   (rec go (i (load4 p 40))
     (if i (let (l (+ ASKERS i) base (load4 l 12) skip (if (= base (& seen -64)) (walk-bit seen) 0))
       (wake (walk-word base) (& (load8 l 0) (^ skip -1)))
@@ -213,8 +215,10 @@
         (and (= (many-in s) (many-in to)) (all-among s to)) s
         (go (& (+ i 1) 65535))))))
 ;; GOT-AWAY: of a function: nobody follows where it goes, so it may get anything; of a table: only the run can tell where it goes. LOST: those tables.
-(room LOST 65536)
+(room LOST (<< 1 23))
 (room LOST-COUNT 8)
+;; Who is followed, and how (one-follows).
+(room FOLLOWED (<< 1 24)) (room FOLLOWED-COUNT 8) (def HANDED -37) (def SHOWN-IN -38) (def TEXT-IN -39) (def PLAIN-OF -40)
 (def NO-RECEIVER -25) (def ORDERED -26)   ; a table that is walked through
 (def LOSES -36)   ; and one that `delete` may take a name from: then a name doesn't stay where it is
 (def IDENTITY -13)         ; second key: a table whose list may be asked for, by a number as a key, by its length, or by a library function; or that is a key itself: its identity lies there
@@ -226,6 +230,8 @@
 (def (lost? s) (let (p (fact-place s GOT-AWAY)) (if (some? p) 1 (do (asked p) 0))))
 (def (away s) (if (load8 PROVING 0) (each-of s one-away 0)))
 (def (gone! p) (if (not (some? p)) (do (store8 p 32 (+ NIL 1)) (news! p) 1)))
+(def (follow mark m what)
+  (if (gone! mark) (let (at (+ FOLLOWED (<< (load8 FOLLOWED-COUNT 0) 4))) (do (store8 at 0 m) (store8 at 8 what) (store8 FOLLOWED-COUNT 0 (+ (load8 FOLLOWED-COUNT 0) 1))))))
 (closed (one-away s x)
   (let (n (>> s 8))
     (if (and (one-of s) (is-function s))
@@ -925,21 +931,25 @@
     (let (x (own-fact))
       (do (next-question) (rec go (i 0) (if (< i (many-in s)) (do (join-lacking x (being-at s i) k 0) (go (+ i 1)))))
           (not (some? x))))))
-;; What stands under k in any table that got lost joins p.
+;; What stands under k in any table that got lost joins p. It is the same for all who ask, so it has a fact of its own, which is worked out once between the
+;; rounds of walks (all-followed).
+(def IN-LOST 10) (def LOST-ASKED 11)   ; first keys
 (def (join-every p k)
   (if (!= (load8 QUESTION 8) (load8 QUESTION 0))
-    (do (store8 QUESTION 8 (load8 QUESTION 0)) (join-asked p UNSEEN k) (fact-of-both 0 EVERY)
-        (rec go (i 0) (if (< i (load8 LOST-COUNT 0)) (do (join-asked p (load8 (+ LOST (<< i 3)) 0) k) (go (+ i 1))))))))
+    (do (store8 QUESTION 8 (load8 QUESTION 0))
+        (if (load8 PROVING 0) (do (follow (fact-place LOST-ASKED (seen-with k)) k IN-LOST) (join-fact! p (asked (fact-place IN-LOST (seen-with k)))))
+          (some? (fact-of-both LOST-ASKED (seen-with k))) (join-fact! p (fact-of-both IN-LOST (seen-with k)))
+          (join-each-lost p k)))))
+(rare (join-each-lost p k)
+  (do (join-asked p UNSEEN k) (rec go (i 0) (if (< i (load8 LOST-COUNT 0)) (do (join-asked p (load8 (+ LOST (<< i 3)) 0) k) (go (+ i 1)))))))
 ;; EVERY announces the first value of each member. Only a member
 ;; already holding a value needs its own reader for subsequent changes.
 (rare (each-member m g x)
   (rec go (q (load8 (fact-of-both m EVERY) 48))
     (if q (do (if (some? q) (call g x (asked q))) (go (load8 q 48))))))
 ;; Escaped tables share a first-write subscription for each key, including the wildcard.
-(def (read-under p m k lost)
-  (let (q (if (and lost (!= k ANY-NAME)) (known-fact m k) (fact-place m k)))
-    (if q (join-fact! p (asked q)) (asked (by-name k)))
-    (and q (some? q))))
+(def (fact-under m k lost) (let (q (if (and lost (!= k ANY-NAME)) (known-fact m k) (fact-place m k))) (do (asked (if q q (by-name k))) q)))
+(def (read-under p m k lost) (let (q (fact-under m k lost)) (and q (do (join-fact! p q) (some? q)))))
 (def (one-under p m k lost)
   (list-asked m k)
   (if (case k (ANY-KEY NUMBERED) 1 0) (do (each-member m (if (= k ANY-KEY) join-fact! numbered-member) p) 0)
@@ -1262,7 +1272,7 @@
 (closed (facts-forgotten)
   (store8 MORE-KNOWN 0 0)
   (store8 READERS 0 0) (clear-wide KNOWN (* 56 (load8 KNOWN-COUNT 0))) (clear-wide WHERE-KNOWN (* 4 FACT-COUNT))
-  (store8 METHOD-NAMES 0 0) (store8 KNOWN-COUNT 0 0) (store8 ASKERS-TOP 0 0) (store8 LOST-COUNT 0 0) (store8 SAID-AT 0 0))
+  (store8 METHOD-NAMES 0 0) (store8 KNOWN-COUNT 0 0) (store8 ASKERS-TOP 0 0) (store8 LOST-COUNT 0 0) (store8 FOLLOWED-COUNT 0 0) (store8 SAID-AT 0 0))
 
 ;; WITNESS: the program is about to do row PC, which calls g.
 ;; A writer contributes a fact. Only its readers subscribe to changes.
@@ -1387,13 +1397,13 @@
               (do (one-away f 0) (one-away m 0))))
       (or (= f 0) (= f ANYTHING) (= (& f 255) K-FN) (= (& f 255) K-LISTED))
         (do (one-away f 0) (one-away m 0))))
-(def (plain-asked s) (if (>= s 0) (each-of s one-text-asked 0)))
+(def (plain-asked s) (if (>= s 0) (all-in-it s PLAIN-OF)))
 ;; How many of its operands G asks so. A row with one names register 0 as the other: that is the function itself.
 (def (asks-plain g) (if JS (case g (lua-unm lua-bnot js-number) 1 (js-ushr js-int-mod js-product js-bit-sum lua-lt lua-le js-eq) 2 js-bit-sum-3 3 (if (and (>= g lua-add) (< g lua-unm)) 2 0)) 0))
 (def (perhaps-object? m) (and (>= m 0) (!= (& m 255) K-STR) (!= (& m 255) K-INT)))
 (def (surely-no-object? v) (not (some-of (seen-what v) perhaps-object?)))
 (def (answers-itself? m) (or (may-be-table m) (table-being m) (is-function m)))
-(def (text-asked s by) (if (and (>= s 0) (!= by NIL) (!= (& by 255) K-TABLE)) (each-of s one-text-asked 0)))
+(def (text-asked s by) (if (and (>= s 0) (!= by NIL) (!= (& by 255) K-TABLE)) (all-in-it s PLAIN-OF)))
 (def (cell-overwritten? pc)
   (let (f (fn (load8 WALKED 0)) rows (fn-rows f) end (row-at rows (fn-count f)) d (row-d pc))
     (and (>= pc rows) (< pc end)
@@ -1586,10 +1596,32 @@
 ;; A number or a truth value that has it too is no object: what the value is stays as wide as it was.
 (def (may-be-big? x) (and (load8 BIGS 0) (let (s (seen-what x)) (or (= s 0) (= s ANYTHING) (among 0 s) (among K-BIG s)))))
 (def (basic-has? x k f) (and JS (or (< (lo x) 0) (> (hi x) LAST-OBJECT) (may-be-big? x)) (let (q (own-fact)) (do (join-basics q k) (may-be-function? q f)))))
+;; Does f stand under name k in m or behind it? What was found out about an object holds for all that lead to it while QUESTION is open: asked of many objects
+;; at once it costs one look at each of them. Two objects that stand behind each other would answer too early: then each is asked alone (IN-A-RING).
+(room IN-A-RING 8)
+(closed (has-method? m k f question)
+  (if (or (not JS) (<= k ANY-KEY) (load8 IN-A-RING 0) (not (or (table-being m) (= m UNSEEN)))) (let (q (own-fact)) (do (join-under! q m k) (may-be-function? q f)))
+    (let (mark (fact-place m GOT-AWAY) no (- 0 (* question 4)) known (- no (load8 mark 48)) lost (and (!= m UNSEEN) (lost? m)))
+      (if (u< known 2) known
+        (= known 2) (do (store8 IN-A-RING 0 1) 0)
+        (let (own (do (store8 mark 48 (- no 2)) (fact-under m k lost)) any (fact-under m (any-for k) lost)
+              has (or (stands-in? own f) (stands-in? any f)
+                      (and (not (and own (some? own) (always-there? m k))) (one-behind-has? (asked (fact-place m META)) k f question))
+                      (and lost (has-method? UNSEEN k f question))))
+          (do (store8 mark 48 (- no (!= has 0))) (!= has 0)))))))
+(def (stands-in? q f) (and q (some? q) (may-be-function? q f)))
+(def (one-behind-has? p k f question)
+  (and (some? p) (let (s (being-in p)) (do (at-large s) (rec go (i 0) (and (< i (many-in s)) (or (has-method? (being-at s i) k f question) (go (+ i 1)))))))))
+(room HAVING MOST-IN-SET)   ; who of them has it
 (closed (having s k f)
-  (rec go (i 0 found -1)
-    (if (= i (many-in s)) (if (= found 0) ANYTHING found)   ; only what nothing is known of
-      (let (m (being-at s i) q (own-fact)) (do (join-under! q (property-owner m k) k) (go (+ i 1) (if (not (may-be-function? q f)) found (= found -1) m (either found m))))))))
+  (next-question) (store8 IN-A-RING 0 0)
+  (let (question (load8 QUESTION 0))
+    (rec go (i 0) (if (< i (many-in s)) (do (store1 HAVING i (has-method? (property-owner (being-at s i) k) k f question)) (go (+ i 1)))))
+    (if (load8 IN-A-RING 0) (rec go (i 0) (if (< i (many-in s)) (do (store1 HAVING i (has-method? (property-owner (being-at s i) k) k f question)) (go (+ i 1)))))))
+  (let (at (+ SETS (load8 SETS-TOP 0)) to (| (<< (int at) 8) (& s 255)))
+    (store8 at 0 0)
+    (rec go (i 0) (if (< i (many-in s)) (do (if (load1 HAVING i) (added (being-at s i) to)) (go (+ i 1)))))
+    (case (load8 at 0) 0 -1 1 (if (= (load8 at 8) 0) ANYTHING (load8 at 8)) (if (= (load8 at 0) (many-in s)) s (let (o (the-same to)) (if o o (do (away s) ANYTHING)))))))   ; of a plain 0 nothing is known
 ;; A plain value of JavaScript finds its methods where a text does: it comes along with one.
 (def (may-be-plain? x) (and JS (or (formed x) (not (range x 1 LAST-OBJECT)) (may-be-big? x))))
 (def (join-self! p x self)
@@ -1677,21 +1709,31 @@
 ;; What only the run can follow, and all that is in it.
 ;; Its text says what its tag or its class says.
 (def (tag-asked m) (do (lookup-seen m (int (js-tag-key))) (lookup-seen m (int (js-kind-key))) (lookup-seen m (int (js-value-key)))))
-(rare (handed-out s) (if (load8 PROVING 0) (do (next-question) (handed-on s))))
-(def (handed-on s) (each-of s one-handed 0))
-;; A list that isn't known may be any that got away, or hold what was put there through such a one.
-(def (all-in m f) (if (first-asked? m) (each-member m f 0)))
-(rare (every-lost f)
-  (if (!= (load8 QUESTION 8) (load8 QUESTION 0))
-    (do (store8 QUESTION 8 (load8 QUESTION 0)) (all-in UNSEEN f)
-        (rec go (i 0) (if (< i (load8 LOST-COUNT 0)) (do (all-in (load8 (+ LOST (<< i 3)) 0) f) (go (+ i 1))))))))
-(closed (one-handed m x)
-  (do (one-away m 0)
-      (if (may-be-table m) (every-lost hand-member))
-      (if (and (one-of m) (or (table-being m) (list-being m)) (first-asked? m))
-        (do (let (p (fact-of-both m META)) (if (some? p) (handed-on (being-in p))))
-            (each-member m hand-member 0)))))
-(def (hand-member x q) (handed-on (being-in q)))
+;; An object that is given away, shown or turned into text leads to all that is in it, now or later. It is noted once, and all that are noted are followed
+;; between the rounds of walks: so each way from one object to another costs once a round, however many calls give objects away.
+(def (all-in-it s what) (if (load8 PROVING 0) (each-of s one-follows what)))
+(def (handed-out s) (all-in-it s HANDED))
+(closed (one-follows m what)
+  (let (known (or (table-being m) (list-being m) (and (= what PLAIN-OF) (one-of m) (is-function m))))
+    (do (if (= what HANDED) (one-away m 0) (and known (= what SHOWN-IN)) (do (one-told-apart m 0) (one-at-large m 0)))
+        (if (or known (may-be-table m)) (follow (fact-place (if known m UNSEEN) what) (if known m UNSEEN) what)))))
+(def (hand-member x q) (handed-out (being-in q)))
+(def (through-member x q) (shown-through (being-in q)))
+(def (all-in m what) (each-member m (case what HANDED hand-member SHOWN-IN through-member text-member) 0))
+(closed (all-followed)
+  (store8 NEWS 0 0)
+  (rec go (i 0)
+    (if (< i (load8 FOLLOWED-COUNT 0))
+      (let (at (+ FOLLOWED (<< i 4)) m (load8 at 0) what (load8 at 8))
+        (do (if (= what PLAIN-OF) (one-text-asked (if (= m UNSEEN) ANYTHING m) 0)
+              (= what IN-LOST) (do (next-question) (store8 QUESTION 8 (load8 QUESTION 0)) (join-each-lost (fact-place IN-LOST (seen-with m)) m))
+              (all-in m what))
+            (if (or (= what PLAIN-OF) (= what IN-LOST)) 0 (= m UNSEEN)   ; it may be any that got away
+                (rec lost (k 0) (if (< k (load8 LOST-COUNT 0)) (do (all-in (load8 (+ LOST (<< k 3)) 0) what) (lost (+ k 1))) 0))
+              (= what HANDED) (let (p (fact-of-both m META)) (if (some? p) (do (handed-out (being-in p)) 0) 0)) 0)
+            (go (+ i 1))))))
+  (spread)
+  (load8 NEWS 0))
 (def (array-length-written) (joins-length (fact-place UNSEEN (int (js-length))) 0))
 ;; A library method, too, gets only those objects that have it under the name that was asked for.
 (def (lib-gets t i k self) (if (and (= k 1) (!= self 0)) self (seen-what (argument t i k))))
@@ -1729,8 +1771,8 @@
     (if (and JS (case f (js-copy-fields js-fields-of js-keys js-has-own js-within js-block-told js-delete js-drop-field js-json-text) 1 0)) (rec go (k 1) (if (<= k (if (< n 0) 1 n)) (do (order-seen (lib-gets t i k self)) (go (+ k 1))))))
     ;; the arrays and patterns that these give are none of the program's tables, and find their methods like all; `call` may have called one of them
     (let (root (if JS (case f (js-call js-apply js-split js-slice js-concat js-splice js-re-exec js-str-match js-pieces-over js-array-of js-rest-items js-items-of js-keys js-block-told) R-ARRAY-PROTO js-fields-of R-OBJECT-PROTO (js-new-regexp js-pattern) R-REGEXP-PROTO 0) 0)) (if root (asks-behind root)))
-    (if (& what ASKS-PLAIN) (rec go (k (if (and JS (js-ignores-self? f)) 2 1)) (if (<= k (if (< n 0) 1 n)) (do (plain-asked (lib-gets t i k self)) (if (< n 0) (if (load8 PROVING 0) (do (next-question) (each-of (lib-gets t i k self) one-in-texts 0)))) (go (+ k 1))))))
-    (if (& what GIVES-TEXT) (if (load8 PROVING 0) (do (next-question) (each-of (lib-gets t i 1 self) one-in-texts 0))))
+    (if (& what ASKS-PLAIN) (rec go (k (if (and JS (js-ignores-self? f)) 2 1)) (if (<= k (if (< n 0) 1 n)) (do (plain-asked (lib-gets t i k self)) (if (< n 0) (all-in-it (lib-gets t i k self) TEXT-IN)) (go (+ k 1))))))
+    (if (& what GIVES-TEXT) (all-in-it (lib-gets t i 1 self) TEXT-IN))
     (if (& what SHOWS) (rec go (k 1) (if (<= k (if (< n 0) 1 n)) (do (shown-through (lib-gets t i k self)) (go (+ k 1))))))
     (if (& what 2) (rec go (k 1) (if (<= k (if (< n 0) 1 n)) (do (handed-out (lib-gets t i k self)) (go (+ k 1)))))
       (or (& what 1) (not (methods-known?))) (lib-gets-away t i n self))
@@ -1747,14 +1789,8 @@
 (def (show-member x q) (told-apart (being-in q)))
 (def (mixed-up m x) (if (table-being m) (do (items-mixed m 0) (not-distinct m 0) (join-any! (fact-place m ELEMENT)) (any-key-of m 0))))
 ;; The library turns them into texts, and what is in them: nobody else gets any of it.
-(rare (shown-through s) (if (load8 PROVING 0) (do (next-question) (through-each s))))
-(def (through-each s) (each-of s one-through 0))
-(closed (one-through m x)
-  (if (may-be-table m) (every-lost through-member)
-    (and (or (table-being m) (list-being m)) (first-asked? m)) (do (one-told-apart m 0) (one-at-large m 0) (each-member m through-member 0))))
-(def (through-member x q) (through-each (being-in q)))
+(def (shown-through s) (all-in-it s SHOWN-IN))
 (def (text-member x q) (if (case (load8 q 8) (ELEMENT ANY-KEY) 1 0) (plain-asked (being-in q))))   ; the text of a list shows no fields
-(def (one-in-texts m x) (if (may-be-table m) (every-lost text-member) (and (or (table-being m) (list-being m)) (first-asked? m)) (each-member m text-member 0)))
 
 ;; Object o gets m as its metatable. In JavaScript nothing is no prototype, so what was linked always has one.
 (def (joins-linked p m) (if (and JS (= (lo m) 0)) (join! p 1 (hi m) (seen-what m)) (join-value! p m)))
@@ -2230,6 +2266,7 @@
             (and (pending? n) (reached? n)) (do (begin-walk n) (store8 WALKED 0 n) (walked n) (spread) (store8 WALKED 0 0) (go (+ n 1) 1))
             (go (+ n 1) any)))
           (round)
+        (all-followed) (round)
         (and (not JS) (more-methods?)) (round)
         (not (some? (fact-of-both OPEN GIVES))) (do (join! (fact-of-both OPEN GIVES) 0 0 NIL) (round))))
     (store8 PROVING 0 0)))
