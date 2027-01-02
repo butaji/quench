@@ -75,7 +75,12 @@
   (let (k (at (keys-of (layout-of t)) i) m (meta-of t))
     (and (!= k 0) (str? k) (or (= m 0) (= m (loadv ROOTS R-OBJECT-PROTO)) (& (>> (load1 (sure-place k) 0) (& (name-bit k) 7)) 1)))))
 ;; Has t itself the field k?
-(def (js-has? (t val) (k val)) (or (!= (raw-get t k) 0) (and (not (int? k)) (let (p (place-of (layout-of t) k)) (and (>= p 0) (js-holds-nothing? t p))))))
+;; An array has all up to its length, unless it was made longer than what was put there.
+(def (js-filled? (t val)) (and (js-array? t) (not (list-says? t HOLES))))
+(def (js-holed (f val) (a val)) val (do (note-in-list a HOLES) a))
+(def (js-gap (f val) (self val) (o val) (k val)) val (lua-bool (= (js-has-nowhere o k) FALSE)))
+(def (js-full (f val) (self val) (a val)) val (do (if (and (js-array? a) (list-says? a HOLES)) (let (l (list-of a)) (store4 l 12 (& (load4 l 12) (^ HOLES -1))))) a))
+(def (js-has? (t val) (k val)) (or (!= (raw-get t k) 0) (and (int? k) (js-filled? t) (u< (int-of k) (js-size t))) (and (not (int? k)) (let (p (place-of (layout-of t) k)) (and (>= p 0) (js-holds-nothing? t p))))))
 (rare (js-has-nowhere (x val) (k val)) val
   (let (o (js-own-holder x) k (js-key k))
     (if (= o 0) (fails "Cannot use 'in' operator to search for a key in what is no object")

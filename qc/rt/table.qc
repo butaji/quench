@@ -88,6 +88,7 @@
 ;; Its last element was taken away once: whoever reads or writes here meets nil at times, and code made for this list answers that itself.
 (def EMPTIED (<< 1 26))
 (def TYPED (<< 1 25))     ; it counts nothing and holds no elements, but where the bytes are that hold them (js/typed.qc)
+(def HOLES (<< 1 24))     ; an array that was made longer than what was put there: what is missing isn't there, in all others it is `undefined`
 (def V-COUNT 40)
 (def (typed-count (list val)) (load8 list V-COUNT))
 (def (typed? (list val)) (& (load4 list 12) TYPED))   ; asked of any, as `shared?` is: a collection comes by here, and what makes numbers would be there twice

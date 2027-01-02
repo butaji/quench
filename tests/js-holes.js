@@ -1,0 +1,13 @@
+console.log(0 in [undefined], 0 in new Array(2), 0 in [,1], 1 in [1,undefined]);
+var j=[]; j[2]=1; console.log(0 in j, Object.keys(j).join());
+console.log(Object.keys([undefined,1]).join(), Object.keys([...new Array(2)]).join());
+for (const k in [undefined,2]) console.log(k);
+const P=(...a)=>console.log(...a.map(x=>JSON.stringify(x)));
+var i=[]; function a(t){ (i[t]||(i[t]=[])).push(t) } [3,1,900,5,2000,7,0].forEach(a); let n=0; i.forEach(e=>{ n+=e[0] }); console.log(n,i.length);
+var j=[]; j[2]=1; j[5]=2; j.forEach((x,k)=>console.log(x,k)); j.length=3; j.forEach((x,k)=>console.log(x,k));
+var s=[]; for(let k=0;k<20000;k+=7){ (s[(k*7919)%20000]||=[]).push(k) } n=0; s.forEach(e=>{n+=e.length}); console.log(n, s.length, s.filter(x=>1).length, s.map(x=>x.length).reduce((a,b)=>a+b,0));
+P(new Array(3).fill().map((x,i)=>i), [...new Array(3)].map((x,i)=>i), Array.from({length:3}).map((x,i)=>i), Array.from(new Array(2)).map(()=>1), new Array(3).map(()=>1), Object.keys(new Array(3)), Object.keys(new Array(3).fill()));
+const q=[1,2,3]; delete q[1]; P(Object.keys(q), 1 in q, q.length, q.filter(()=>true), q.slice(0,2).map(()=>7), q.concat([undefined]).length); q.length=6; P(Object.keys(q), q.reduce((a,b)=>a+b)); 
+const u=[undefined,,3,undefined]; for(const k in [1,undefined,undefined]) console.log(k); let c=0; [undefined,1,undefined].forEach(()=>c++); P(c, [undefined,undefined].every(x=>x), [undefined].some(x=>x===undefined), [[undefined],[1]].flat(), [1,2].map(()=>undefined).map(()=>1));
+P([undefined].hasOwnProperty(0), [1,undefined].hasOwnProperty(1), [].hasOwnProperty(0), Object.entries([undefined]), {...[undefined,1]});
+const z=[5,undefined]; z.foo=1; for (const k in z) console.log(k); P(Object.keys(z)); z.pop(); z.pop(); P(Object.keys(z));

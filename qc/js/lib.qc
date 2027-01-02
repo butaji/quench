@@ -162,7 +162,7 @@
   (let (key (key-of (if (number? k) k (named (js-text k 0)))) world (= t (loadv ROOTS R-GLOBALS)) bindings (loadv ROOTS R-BINDINGS))
     (if (and world (= (raw-get bindings key) FALSE)) (val FALSE)
       (let (o (js-own-holder t)) (and (!= o 0) (js-proxy? o))) (lua-bool (js-truth-of (proxy-asked (js-own-holder t) "deleteProperty" (js-key-text key key))))
-      (do (if world (raw-set bindings key (val 0)))
+      (do (if world (raw-set bindings key (val 0))) (if (and (int? key) (js-array? t)) (note-in-list t HOLES))
           (key-goes (if (function-object? t) (js-home t) (need-table 1 "delete" t)) key) (val TRUE)))))
 
 ;; ARRAYS. Only a list that grows can make an array longer, so no other write asks for its length. Who sets `length` first takes away what lies behind it.
@@ -170,10 +170,11 @@
 (rare (js-longer (t val) i)
   (if (= (meta-of t) (loadv ROOTS R-ARRAY-PROTO))
     (let (slot (field-slot t (js-length)))
-      (if (and slot (u< i 4294967295) (>= i (js-integer (loadv slot 0)))) (field-set t (js-length) (int-word (+ i 1)) slot) 0)) 0))
+      (if (and slot (u< i 4294967295) (>= i (js-integer (loadv slot 0))))
+        (let (gap (> i (js-integer (loadv slot 0)))) (do (field-set t (js-length) (int-word (+ i 1)) slot) (if gap (note-in-list t HOLES)) 0)) 0)) 0))
 (closed (js-cut (f val) (t val) (v val)) val
   (do (if (and (table? t) (= (meta-of t) (loadv ROOTS R-ARRAY-PROTO)))
-        (let (to (js-integer v)) (rec go (i (- (js-size t) 1)) (if (>= i to) (do (js-put t i (val 0)) (go (- i 1)))))))
+        (let (to (js-integer v)) (if (> to (js-size t)) (note-in-list t HOLES)) (rec go (i (- (js-size t) 1)) (if (>= i to) (do (js-put t i (val 0)) (go (- i 1)))))))
       (val 0)))
 (closed (js-new-array (f val) (l val)) val
   (let (this (lua-first l) a (if (table? this) this (js-instance (field-get (js-home f) (js-prototype)) (val 0)))
@@ -183,6 +184,7 @@
       (if (or (not len) (not (u< (int-of len) 4294967296))) (thrown (range-error "Invalid array length")))
       ;; room for all at once: who names a size fills it. A list that lies in its table with enough of it stays there: code may rely on its place
       (if (and size (u< (- (int-of len) FIRST-ROOM) MOST-SIZED) (not (roomy? (list-of a) (int-of len)))) (list-set a (block-grown K-ARRAY a (list-of a) (+ 1 (int-of len)))))
+      (if (and size (> (int-of len) 0)) (note-in-list a HOLES))
       (js-length-set a len 0) a)))
 (def MOST-SIZED (<< 1 20))
 ;; The length, OLD until now at place P of layout WAS (0: nowhere known), is NEXT: a plain write where nobody counts on what stood there.
@@ -231,7 +233,7 @@
     (rec go (i 0) (if (< i k) (do (js-put a i (list-at l (+ i 1))) (go (+ i 1)))))
     (js-sized a (+ n k)) (int-word (+ n k)))))
 (apart (js-copied (to val) at (a val) from n) val
-  (rec go (i 0) (if (< i n) (do (js-put to (+ at i) (js-at a (+ from i))) (go (+ i 1))) (js-sized to (+ at (max n 0))))))
+  (rec go (i 0) (if (< i n) (do (js-put to (+ at i) (js-at a (+ from i))) (go (+ i 1))) (do (if (and (js-array? a) (list-says? a HOLES)) (note-in-list to HOLES)) (js-sized to (+ at (max n 0)))))))
 (apart (js-slice (f val) (l val)) val (if (js-proxied? (lua-first l)) (let (b (proxy-begun l)) (proxy-done (lua-first l) b (js-slice f b))) (let (a (lua-first l) n (js-size a) from (js-place-in l 1 n 0)) (js-copied (js-new f) 0 a from (- (js-place-in l 2 n n) from)))))
 (apart (js-concat (f val) (l val)) val
   (let (to (js-new f))
