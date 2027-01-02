@@ -1157,6 +1157,7 @@
       (and alone (= g lua-index))
         (let (bit (born-bit x k)) (if (& bits bit) UNTOUCHED (and JS bit) (do (store8 x 0 (& (load8 x 0) (^ bit -1))) UNTOUCHED) SHOWN))
       (and JS (= g js-self)) ALIAS
+      (and JS (= g js-constructor)) UNTOUCHED   ; whom `new` made for a class is only compared with
       (if JS (and alone (= g js-linked)) (and (u< (- g lua-one-0) (* 2 CALL-LIST)) (= (load8 at 24) (| K-FN (<< lib-setmetatable 8))) (fresh-bit? mine (row-arg pc 1)) (not (any-of? pc 2 mine))))
         (do (store8 x 24 (| bits (born-bit x META))) ALIAS)
       (and (u< (- g lua-one-0) (* 2 CALL-LIST)) (< deep 4))
@@ -1196,7 +1197,7 @@
             (store8 SET-COUNT 0 from)
             (rec go (i from)
               (if (< i end)
-                (do (if (and (& (load8 x 0) (<< 1 (- i from))) (or (= (load8 (set-at i) 8) META) (not (redirected? m))) (not (some? (fact-of-both m (made-with (load8 (set-at i) 8))))) (stays-there? m (load8 (set-at i) 8)))
+                (do (if (and (& (load8 x 0) (<< 1 (- i from))) (or (= (load8 (set-at i) 8) META) (not (redirected? m))) (not (some? (fact-of-both m (made-with (load8 (set-at i) 8))))))
                       (do (copy8 (set-at (load8 SET-COUNT 0)) (set-at i) 2) (store8 SET-COUNT 0 (+ (load8 SET-COUNT 0) 1))))
                     (go (+ i 1))))))))))
 (def (set-known) (rec go (i 0) (if (< i (load8 SET-COUNT 0)) (do (join! (fact-place (load8 (set-at i) 0) (made-with (load8 (set-at i) 8))) 0 0 NIL) (go (+ i 1))))))
@@ -2271,6 +2272,8 @@
           (do (facts-forgotten) (again (+ k 1) spent now)))))
     (store8 OWN-AT 0 kept)
     (if (= (load8 GIVEN-UP 0) 0) 
-      (do (rec go (n (load8 FIRST-LUA 0)) (if (< n (made)) (let (p (known-fact (+ GETS n) GIVES)) (do (if p (gives-between (fn n) (load8 p 16) (load8 p 24))) (go (+ n 1))))))
+      ;; What the last search shows to be set at birth holds without another one: it only takes nothing from what is read.
+      (do (born-set) (store8 PROVING 0 1) (set-known) (store8 PROVING 0 0)
+          (rec go (n (load8 FIRST-LUA 0)) (if (< n (made)) (let (p (known-fact (+ GETS n) GIVES)) (do (if p (gives-between (fn n) (load8 p 16) (load8 p 24))) (go (+ n 1))))))
           (each-row needed-here 0) (asked-places) (places) (rounds-seen) (plain-selves) (distinct-lists) (array-only-calls) (float-const-returns) (scan-sub-protos))
       (do (store8 WITNESS 0 0) (store8 HEARD 0 (if (any-parts?) unproven-heard 0)) (store8 EITHER 0 0) (store8 WHOSE-NAME 0 0) (store8 OF-KIND 0 0) (store8 APART-OBJ 0 0) (store8 SUB-PROTO-READY 0 0) (clear-givens)))))

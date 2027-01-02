@@ -223,6 +223,10 @@
 (def (renamed? r x) (and (= (made-op r) 54) (= (made-a r) x) (do (surely r (- (load8 ROW-COUNT 0) 1)) 1)))
 (def (surely r i) (and (>= i 0) (if (and (= (row-op (row i)) 54) (= (row-d (row i)) r)) (store1 (row i) 0 1) (surely r (- i 1)))))
 (def (from-float? r) (if (= (made-op r) 1) (from-float? (made-a r)) (= (made-op r) 48)))
+;; What is no object, and not below 0 nor above BELOW-TAG, is one of these two. `a u< x + a` with a = -BELOW-TAG asks whether x is neither: x, or NONE.
+(def (asked-object a b)
+  (if (and (is a (- 0 BELOW-TAG)) (= (made-op b) 24) (is (made-b b) (- 0 BELOW-TAG)))
+    (let (x (holder (made-a b))) (if (range x 0 BELOW-TAG) x NONE)) NONE))
 ;; What is already sure of a comparison: by what the two lie in, or by one that was made before.
 (closed (compared op a b)
   (let (signs (and (>= (^ (lo a) (hi a)) 0) (>= (^ (lo b) (hi b)) 0))
@@ -236,6 +240,7 @@
              (if (= a b) -1
                (and signs (u< (hi a) (lo b))) 1
                (and signs (not (u< (lo a) (hi b)))) -1
+               (let (x (asked-object a b)) (and (!= x NONE) (= (being x) NIL))) -1
                (let (u (before 38 a b) s (if u 0 (before 37 a b))) (if u u (if (>= (if (> s 0) (lo a) (lo b)) 0) s 0))))))
     (case is 1 (yes) -1 (no) 0)))
 (rare (power v) (if (and (> v 1) (= (& v (- v 1)) 0)) (top-bit v) 0))
@@ -334,7 +339,8 @@
 (def ONE-OR-NIL 64)     ; made by a join: it is the word a or 0
 ;; LEARN: register r was tested and is TRUTH (0 or not 0). NARROW: r lies in l..h; what it was made from learns with it, and its plain copy.
 (closed (narrow r l h)
-  (let (nl (max l (lo r)) nh (min h (hi r)))
+  (let (nl (max l (lo r)) nh (min h (hi r)) end (and (= (being r) NIL) (>= nl 0) (<= nh BELOW-TAG))
+        nl (if (and end (> nl 0)) BELOW-TAG nl) nh (if (and end (< nh BELOW-TAG)) 0 nh))
     (if (and (<= nl nh) (or (!= nl (lo r)) (!= nh (hi r))))
       (let (f (range-at r) op (made-op r) a (made-a r) b (made-b r))
         (note! f nl)
@@ -441,6 +447,7 @@
            (< (hi a) (lo b)) (narrow a LOWEST -1)
            (>= (lo a) 0) (let (h (hi a)) (narrow a (lo b) HIGHEST) (narrow b LOWEST h)))
          (and (not truth) (>= (lo a) 0)) (narrow b 0 (hi a))
+         (and (not truth) (!= (asked-object a b) NONE)) (being! (asked-object a b) NIL)
          (and (not truth) (< (hi b) 0)) (let (h (hi a)) (narrow a (lo b) -1) (sure a) (if (< h 0) (narrow b LOWEST h)))
          ;; Above a word with the highest bit are only such words.
          (and truth (< (hi a) 0)) (let (l (lo a)) (if (and (< (hi b) 0) (> (hi b) LOWEST)) (narrow a LOWEST (- (hi b) 1))) (narrow b (+ l 1) -1)))
