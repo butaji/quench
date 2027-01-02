@@ -278,7 +278,7 @@
     (if (not last) (let (r (row-at rows (- after 1))) (row! r (if (& (how-called i) 1) O-MOVE lua-first) (row-d (main-row i)) (row-a r) 0)))
     (rows-moved f behind (fn-count f) (row-at rows after) 0 0 i (- after behind))
     (store8 f 0 rows) (store8 f 8 pool) (store4 f 32 (| (& (load4 f 32) 0xff000000) count)) (store2 f 36 (+ base (fn-registers g)))
-    (scope-ends f (read-later f 0 0) 0 count 0 -1)))
+    (scope-ends f (read-later f 0 0) 0 count 0)))
 ;; A function that names `arg` or _G may look at the arguments of the command line: it can only be called when the program runs.
 (closed (waits-for-run (f val)) val (do (only-at-run) f))
 (def (names? m what) (rec go (i 0) (and (< i (fn-count (fn m))) (or (= (row-constant (fn m) i) what) (go (+ i 1))))))

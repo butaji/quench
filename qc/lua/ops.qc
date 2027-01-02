@@ -232,14 +232,14 @@
 ;; A layout whose tables have no word for a metatable is never remembered: what a site finds there needs no look at that.
 (def (met-there site at) (let (w (load8 site at)) (if (= w NOTHING-MET) 0 w)))
 ;; In JavaScript a function keeps what is stored on it in a table of its own. A site that has met one has this bit in what it remembers, and looks there.
-(def OF-FUNCTION 2)
+(def OF-FUNCTION 4)     ; a bit that NOTHING-MET lacks: a site that knows only a class isn't asked about functions first
 (def (owner-of (t val)) val (if (and JS (function-object? t)) (let (h (loadv t 16)) (if (= h 0) t h)) t))
 ;; The slots of some tables stand outside of them. What a site remembers of these has this bit, which their word doesn't: so whoever finds the same word knows that
 ;; the slots stand in the table, and asks no more.
-(def OUTSIDE 4)   ; not in JavaScript: most tables have them outside there, and the word is asked
+(def OUTSIDE OF-FUNCTION)   ; not in JavaScript: most tables have them outside there, and the word is asked
 (def (same-says-in? word) (or (not JS) (>= word 0)))
 (def (as-met w) (if (and (not JS) (< w 0)) (| w OUTSIDE) w))
-(def (met-word met) (& met (- -1 (if JS OF-FUNCTION OUTSIDE))))
+(def (met-word met) (& met (- -1 OUTSIDE)))
 (def (met-as (t val) (o val)) (if (and JS (!= o t)) OF-FUNCTION 0))
 (def (site-layout site) (met-word (& (met-there site 8) LOW-48)))
 ;; Record the offset from the table or the outside block. Shape facts use the logical slot.

@@ -405,6 +405,9 @@
 ;; A sum that only operations on bits hear needs no more than its lowest 32 bits, however long it gets.
 (def (js-bit-sum (a val) (b val)) val
   (int-word (js-i32 (if (ints? a b) (+ (int-of a) (int-of b)) (js-bits-in (lua-add a b))))))
+;; Of three of up to 48 bits the whole sum is exact too, so the one in the middle needs no look.
+(def (js-bit-sum-3 (a val) (b val) (c val)) val
+  (if (and (ints? a b) (int? c)) (int-word (js-i32 (+ (int-of a) (int-of b) (int-of c)))) (js-bit-sum (lua-add a b) c)))
 (def (js-int-mod (a val) (b val)) val
   (if (and (ints? a b) (> (int-of b) 0) (>= (int-of a) 0)) (int-word (mod-of (int-of a) (int-of b)))
     (js-mod-int-other a b)))
@@ -468,6 +471,14 @@
                                       (and (= (row-b r) x) (const-int-ge? f (const-in-block f (row-a r) r) 0))))))
                   (if (and ok (or seen (= depth 0))) (go next d2 1) 0))
               (go next d2 seen))))))))
+;; A sum that goes only into one that bits hear, right behind it, becomes one row with that. Nobody may stand between the two: only in rows that don't run yet.
+(def (sums-joined f sets)
+  (rec go (i 1)
+    (if (< i (fn-count f))
+      (let (r (row-at (fn-rows f) i) k (- r ROW) t (row-d k))
+        (do (if (and (= (row-op r) js-bit-sum) (= (row-op k) lua-add) (= (row-a r) t) (!= (row-b r) t) (or (= (row-d r) t) (spent sets i t)))
+              (let (a (row-a k) b (row-b k) c (row-b r)) (do (row! k O-CALL (row-d r) js-bit-sum-3 3) (row! r O-ARGS a b c))))
+            (go (+ i 1)))))))
 (def (products-told f sets)
   (let (rows (fn-rows f))
     (rec go (i 0)

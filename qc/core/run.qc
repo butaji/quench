@@ -91,6 +91,7 @@
 (def DROP FED-B)          ; no operation bits either: nobody reads the result of the call in front, so it is neither looked at nor stored
 (def (dropped? ops) (= (item ops) DROP))
 ;; A step carries two values. HOLD: what the row in front made is held, not stored. TWO-IN: the next operation takes it as A, beside the last one as B.
+;; Behind KEEP both are stored too: HOLD then saves a read, and arithmetic behind TWO-IN that takes nothing of the last value has the held one on both sides.
 ;; PUT-BACK, with a number: a name and the write under it. That goes to the place that the name so many rows further up was read from: what is known of it still holds.
 (def HOLD (+ KEEP FED-D))
 (def TWO-IN (+ KEEP FED-A))
@@ -129,7 +130,7 @@
 (family ROW-READERS row-read (+ ROW-KINDS 1))
 (def (go-on-with (pc place) ops at (f place) live to (last val) (held val))
   (if (not live) (run-part pc at f)
-    (let (hold (= (item ops) HOLD) ops (if (or hold (skips? ops)) (more-items ops) ops) held (if hold last held))
+    (let (ops (if (skips? ops) (more-items ops) ops) hold (= (item ops) HOLD) ops (if hold (more-items ops) ops) held (if hold last held))
       (if ops (run-step ops pc at f live to last held) (int (run-steps pc at f to))))))
 (def GONE-ON 1)            ; no value: a last call is left in LATER
 ;; The next row's place is only worked out where it is needed, so that one register can hold both.
@@ -148,7 +149,7 @@
 (def (chain-rows ops live bytes) (let (then (more-items (one-item ops))) (if (chained? then (words-left then)) (chain-rows then (words-left then) (+ bytes ROW)) bytes)))
 (def (chain-made ops live (pc place) at (last num) (held val)) num
   (let (two (= (item ops) TWO-IN) ops (one-item ops) then (more-items ops)
-        x (if two (num-in held) (= (fed ops) FED-A) last (num-in (reg-of at (row-a pc)))) y (if (= (fed ops) FED-B) last (num-in (reg-of at (row-b pc))))
+        x (if two (num-in held) (= (fed ops) FED-A) last (num-in (reg-of at (row-a pc)))) y (if (= (fed ops) FED-B) last (and two (not (fed ops))) x (num-in (reg-of at (row-b pc))))
         r (in-chain (item-op ops) x y))
     (if (chained? then (words-left then)) (chain-made then (words-left then) (+ pc ROW) at r held) r)))
 (def (number-next? ops) (or (= (item ops) HOLD) (and (handed (one-item ops)) (chains? (item-op (one-item ops))))))
@@ -200,16 +201,17 @@
                   (and v (or (!= (item then) TWO-IN) held)) (do (if (not (handed then)) (store8 (reg-slot at (row-d pc)) 0 v)) (go-on-with next then at f live to v held))
                   (do (found-out pc op then x y at f held) (go-on-with next 0 at f live to (val 0) held))))
             (do (found-out pc op then x y at f held) (go-on-with next 0 at f live to (val 0) held))))
+      (and live two (not (fed ops)) (chains? op)) (run-chain pc whole how at f to last held)
       (and live (not two) (chains? op) (chained? then (words-left then)) (or (waited-for? then (words-left then)) (chain-starts? op (operand ops pc at FED-A last) (operand ops pc at FED-B last))))
         (run-chain pc ops how at f to last held)
       (>= op FIRST-OWN) (run-own pc whole how at f to last held)
       (and live (= (item ops) PUT-BACK))
         (let (from (- pc (* ROW (item then))) set (more-items then) np (+ pc ROW) nthen (more-items set)
               o (reg-of at (row-a (+ from ROW))) site (pool-value O-SITE from f) v (if (= held CHAINED) (put-like o (int site) last) (val (call (item-op set) o site last))))
-          (do (if (not (handed nthen)) (store8 (reg-slot at (row-d np)) 0 v)) (go-on-with (+ np ROW) nthen at f live to v held)))
+          (do (if (not (handed nthen)) (store8 (reg-slot at (row-d np)) 0 v)) (go-on-with (+ np ROW) nthen at f (words-left nthen) to v held)))
       (and live (names-key? (item ops)))
         (let (np (+ pc ROW) nthen (more-items then) v (val (call (item-op then) (reg-of at (source-of np FED-A)) (noted-at (row-at f (pool-place pc))) last)))
-          (if (handed nthen) (go-on-with (+ np ROW) nthen at f live to v held) (do (if (not (handed nthen)) (store8 (reg-slot at (row-d np)) 0 v)) (go-on-with (+ np ROW) nthen at f live to v held))))
+          (if (handed nthen) (go-on-with (+ np ROW) nthen at f (words-left nthen) to v held) (do (if (not (handed nthen)) (store8 (reg-slot at (row-d np)) 0 v)) (go-on-with (+ np ROW) nthen at f (words-left nthen) to v held))))
       (or (= op 0) (= op 55))
         (let (x (pool-value op pc (if live f (fn-constants f))))
           (if (and live (= op 0) (keeps-last? ops))
@@ -222,8 +224,8 @@
                       ny (operand then np at FED-B last)
                       nz (if (= arity 3) x (val 0))
                       v (val (call nop nx ny nz)))
-                  (if (handed nthen) (go-on-with (+ np ROW) nthen at f live to v held)
-                    (do (if (not (handed nthen)) (store8 (reg-slot at (row-d np)) 0 v)) (go-on-with (+ np ROW) nthen at f live to v held))))
+                  (if (handed nthen) (go-on-with (+ np ROW) nthen at f (words-left nthen) to v held)
+                    (do (if (not (handed nthen)) (store8 (reg-slot at (row-d np)) 0 v)) (go-on-with (+ np ROW) nthen at f (words-left nthen) to v held))))
                 (do (store8 (reg-slot at (row-d pc)) 0 x)
                     (go-on-with (+ pc ROW) then at f live to last held))))
             (do (if (not (handed then)) (store8 (reg-slot at (row-d pc)) 0 x)) (go-on-with (+ pc ROW) then at f live to x held))))
