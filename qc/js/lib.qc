@@ -124,6 +124,23 @@
 (apart (js-is-nan (f val) (self val) (x val)) val (let (n (as-float x)) (lua-bool (not (f= n n)))))
 (apart (js-is-finite (f val) (self val) (x val)) val (lua-bool (not (odd-num (as-float x)))))
 (apart (js-number-of (f val) (self val) (x val)) val (let (x (js-plain x)) (if (big? x) (big-float-of x) (js-number-plain x))))
+;; Number prototype methods accept Number primitives and their boxed values only.
+(closed (js-number-this (self val)) val
+  (let (x (js-unboxed self))
+    (if (number? x) x
+      (thrown (js-error-object (loadv ROOTS R-TYPE-ERROR-PROTO) (str-text "Number method called on incompatible receiver"))))))
+(apart (js-number-to-string (f val) (self val) (radix val)) val
+  (let (x (js-number-this self)
+        r (if (= radix 0) 10
+          (let (n (js-number radix) a (as-float n))
+            (if (odd-num a) 0
+              (int? n) (int-of n)
+              (or (f< a 2.0) (not (f< a 37.0))) 0
+              (trunc a)))))
+    (if (or (< r 2) (> r 36))
+      (thrown (js-error-object (loadv ROOTS R-RANGE-PROTO) (str-text "toString() radix must be between 2 and 36")))
+      (js-in-base x (int-word r)))))
+(apart (js-number-value-of (f val) (self val)) val (js-number-this self))
 (apart (js-in-base (self val) (by val)) val
   (let (base (js-integer by) x (as-float self) neg (f< x 0.0) end (+ (fresh 1200) 1200))
     (if (or (str? self) (= by 0) (= base 10) (odd-num x)) (js-text self 0)
@@ -339,7 +356,7 @@
   ("Math" ("pow" js-pow TAKES-TWO) ("round" js-round) ("max" js-max ALL-TWO) ("min" js-min ALL-TWO)
     ("sqrt" "abs" "floor" "ceil" "sin" "cos" "tan" "asin" "acos" "atan" "atan2" "exp" "log" "random" JS-MATH)))
 (data (JS-METHODS)
-  (R-NUMBERS ("toString" js-show-plain TAKES-NONE) ("valueOf" js-own-value TAKES-NONE))
+  (R-NUMBERS ("toString" js-number-to-string) ("valueOf" js-number-value-of TAKES-NONE))
   (R-BIGS ("toString" js-show-plain TAKES-NONE) ("valueOf" js-own-value TAKES-NONE))
   (R-BOOLS ("toString" js-show-plain TAKES-NONE) ("valueOf" js-own-value TAKES-NONE))
   (R-ERROR-PROTO ("toString" js-show-error TAKES-NONE))
@@ -378,7 +395,7 @@
       (raw-set methods (loadv ROOTS R-MAKER) f)
       (raw-set (js-home f) (name-of "name") (name-of "Function"))
       (raw-set (js-home f) (js-length) (int-word 1)))
-    (store8 ROOTS R-NUMBERS (js-instance o (val 0))) (store8 ROOTS R-BOOLS (js-instance o (val 0))) (store8 ROOTS R-BIGS (js-instance o (val 0))) (js-makes "Number" (loadv ROOTS R-NUMBERS)) (js-makes "Boolean" (loadv ROOTS R-BOOLS)) (js-makes "BigInt" (loadv ROOTS R-BIGS))
+    (store8 ROOTS R-NUMBERS (js-instance o (val 0))) (raw-set (loadv ROOTS R-NUMBERS) (js-value-key) (int-word 0)) (store8 ROOTS R-BOOLS (js-instance o (val 0))) (store8 ROOTS R-BIGS (js-instance o (val 0))) (js-makes "Number" (loadv ROOTS R-NUMBERS)) (js-makes "Boolean" (loadv ROOTS R-BOOLS)) (js-makes "BigInt" (loadv ROOTS R-BIGS))
     (js-makes "Object" o) (js-makes "RegExp" re) (js-makes "String" (loadv ROOTS R-STRINGS))
     (store8 ROOTS R-ARRAY-PROTO (field-get (js-home (global "Array")) (js-prototype)))
     (raw-set (js-home (global "Array")) (name-of "name") (name-of "Array"))

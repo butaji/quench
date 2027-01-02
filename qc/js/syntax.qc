@@ -509,7 +509,9 @@
 (rare (js-number-else (x val)) val
   (if (= x TRUE) (int-word 1) (or (= x FALSE) (= x JS-NULL) (and (str? x) (all-white? (flat x)))) (int-word 0)
     (and (str? x) (wide-text? x)) (let (t (trimmed (flat x) 3)) (if (wide? t) (num-val (num F-NAN)) (js-number-plain t)))
-    (big? x) (js-type-fails "Cannot convert a BigInt value to a number") (num-val (num F-NAN))))
+    (big? x) (js-type-fails "Cannot convert a BigInt value to a number")
+    (and (str? x) (js-symbol-text? x)) (js-type-fails "Cannot convert a Symbol value to a number")
+    (num-val (num F-NAN))))
 (def (js-number-plain (x val)) val
   (if (int? x) x (float? x) (num-val (num-of x))
     (let (n (if (str? x) (js-text-number x) (boxed? x) (num-val (float (int-of x))) (val 0))) (if n n (js-number-else x)))))
