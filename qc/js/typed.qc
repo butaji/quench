@@ -50,6 +50,7 @@
   (let (l (view-of x))
     (if (= l 0) l
       (case (int-of what) 0 (int-val (load8 l V-KIND)) 1 (int-val (load8 l V-FROM)) 2 (int-val (load8 l V-SPAN))
+        3 (if (and (> (load8 l V-KIND) 0) (<= (load8 l V-KIND) K-LAST-ELEMENTS)) (val TRUE) (val FALSE))
         (do (if (!= new 0) (store8 l V-BUFFER new)) (loadv l V-BUFFER))))))
 (def (js-kind-size (f val) (self val) (k val)) val (int-word (<< 1 (kind-shift (int-of k)))))
 ;; N elements of FROM on as they are, if both kinds have the same bits for a number.
