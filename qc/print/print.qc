@@ -194,7 +194,7 @@
         (if mapped (operands r at-source i 1))
         (let (hit (if (and (= (row-op r) 1) (made-once d))
                     (let (a (row-a r) k (its-kind d) from (its-kind a))
-                      (if (and (not (fixed a)) (or (= from k) (and (= from VAL) (!= k NUM))))
+                      (if (and (not (fixed a)) (= (two-words? a) (two-words? d)) (or (= from k) (and (= from VAL) (!= k NUM))))
                         (let (stays (unmoved? a i (fact-last (its-fact d))))
                           (if (or stays (made-once a))
                             (let (f (its-fact a))
@@ -314,8 +314,8 @@
     (if (>= p 0) (do (set-owner p 0) (store1 (reg-at r) 21 0)))))
 (def (give-memory r p)
   (let (at (reg-at r))
-    (do (lives-now r) (store4 at 16 (+ p 1)) (store4 at 12 (+ p 1)) (store1 (used-at p) 0 1)
-        (if (< p VALUES) (store8 NATIVE-TOP 0 (max (load8 NATIVE-TOP 0) (+ (- p NATIVE) 1)))
+    (do (lives-now r) (store4 at 16 (+ p 1)) (store4 at 12 (+ p 1)) (store1 (used-at p) 0 1) (if (slp-paired? r) (store1 (used-at (+ p 1)) 0 1))
+        (if (< p VALUES) (store8 NATIVE-TOP 0 (max (load8 NATIVE-TOP 0) (+ (- p NATIVE) 1 (slp-paired? r))))
           (store8 VALUES-TOP 0 (max (load8 VALUES-TOP 0) (+ (- p VALUES) 1))))
         p)))
 (rare (no-memory r)
@@ -336,8 +336,7 @@
     (slp-paired? r)
       (rec go (p NATIVE)
         (if (or (load1 (used-at p) 0) (load1 (used-at (+ p 1)) 0)) (go (+ p 1))
-          (do (give-memory r p) (store1 (used-at (+ p 1)) 0 1)
-              (store8 NATIVE-TOP 0 (max (load8 NATIVE-TOP 0) (+ (- p NATIVE) 2))) p)))
+          (give-memory r p)))
     (let (from (if (and (= (its-kind r) VAL) (not (load8 NO-GC 0))) VALUES NATIVE) had (- (load4 (reg-at r) 16) 1)) (if (and (>= had from) (not (load1 (used-at had) 0))) (give-memory r had) (rec go (p from) (if (load1 (used-at p) 0) (go (+ p 1)) (give-memory r p)))))))
 ;; Copy the answer before reloading any value that lives in RESULT across the call.
 ;; SPARE: the registers that the call of G leaves alone. MOVES: it may move objects.
@@ -372,10 +371,10 @@
                            (let (r2 (nth-alive j) p2 (if (= d r2) -1 (register-of r2)))
                              (if (and (>= p2 0) (not (slp-paired? r)) (not (slp-paired? r2)) (pair-copy p m p2 (its-memory r2))) (do (no-register r2) 1)
                                (find (+ j 1)))))))
-                (if (slp-paired? r) (copy-wide-place p m) (copy-place p m)))
+                (copy-of-it r p m))
               (go (+ i 1)))))
         (made-at-place d RESULT)))))
-(rare (memory-only r) (let (p (register-of r)) (if (>= p 0) (do (if (slp-paired? r) (copy-wide-place p (its-memory r)) (copy-place p (its-memory r))) (no-register r)))))
+(rare (memory-only r) (let (p (register-of r)) (if (>= p 0) (do (copy-of-it r p (its-memory r)) (no-register r)))))
 
 ;; A register for a value of this kind: HINT if it is free, one that is free and not in AVOID, any that is free, or the one whose value
 ;; is needed again last, but none of LOCKED; that value is loaded again behind the row at hand.
@@ -653,24 +652,38 @@
 (def ORDER POOL)
 (def (move-later to from)
   (if (!= to from) (let (n (load8 MOVE-COUNT 0) m (+ MOVES (* 16 n))) (store8 m 0 to) (store8 m 8 from) (store8 MOVE-COUNT 0 (+ n 1)))))
+;; What moves as two words says so beside the place where it comes from.
+(def TWO-WORDS (<< 1 40))
+(def (move-for r to from) (if (!= to from) (move-later to (| from (if (slp-paired? r) TWO-WORDS 0)))))
 (closed (move-all)
   (let (n (load8 MOVE-COUNT 0)
         done (rec go (i 0 left n done 0 found 0)
           (if (= left 0) done
             (= i n) (if found (go 0 left done 0)
-              ;; Only circles are left: the first one is opened over a free register.
-              (let (m (rec any (m MOVES) (if (>= (load8 m 0) 0) m (any (+ m 16)))) from (load8 m 8) over (if (class from) FLOATS RAX))
-                (in-order done over from)
+              ;; Only circles are left: one is opened over a free register.
+              (let (m (rec any (m MOVES) (if (and (>= (load8 m 0) 0) (awaited? (load8 m 8) n)) m (any (+ m 16)))) from (load8 m 8) over (over-for from n))
+                (in-order done (& over (- TWO-WORDS 1)) from)
                 (rec all (j 0) (if (< j n) (let (o (+ MOVES (* 16 j))) (if (= (load8 o 8) from) (store8 o 8 over)) (all (+ j 1)))))
                 (go 0 left (+ done 1) 0)))
             (let (m (+ MOVES (* 16 i)) to (load8 m 0))
-              (if (or (< to 0) (needed to i n)) (go (+ i 1) left done found)
+              (if (or (< to 0) (needed to (load8 m 8) i n)) (go (+ i 1) left done found)
                 (do (in-order done to (load8 m 8)) (store8 m 0 -1) (go (+ i 1) (- left 1) (+ done 1) 1)))))))
     (store8 MOVE-COUNT 0 0)
-    (rec go (i (- done 1)) (if (>= i 0) (let (o (+ ORDER (* 16 i))) (copy-place (load8 o 0) (load8 o 8)) (go (- i 1)))))))
+    (rec go (i (- done 1)) (if (>= i 0) (let (o (+ ORDER (* 16 i))) (let (from (load8 o 8)) (if (& from TWO-WORDS) (copy-wide-place (load8 o 0) (^ from TWO-WORDS)) (copy-place (load8 o 0) from))) (go (- i 1)))))))
+;; Is the place P that a move writes, two words if BY says so, a part of FROM?
+(def (meets? p by from) (let (q (& from (- TWO-WORDS 1))) (or (= p q) (and (>= q NATIVE) (or (and (& from TWO-WORDS) (= p (+ q 1))) (and (& by TWO-WORDS) (= q (+ p 1))))))))
+;; Does a move that is left still write where FROM is? Who waits for such a one is opened: that always ends a wait.
+(def (awaited? from n)
+  (rec go (j 0) (and (< j n) (let (to (load8 (+ MOVES (* 16 j)) 0)) (or (and (>= to 0) (meets? to (load8 (+ MOVES (* 16 j) 8) 0) from)) (go (+ j 1)))))))
+;; The register may hold what a circle before this one left there, as two words can meet several single ones: then it goes to memory that nothing else has.
+(def (over-for from n)
+  (let (two (& from TWO-WORDS) p (if (class (^ from two)) FLOATS RAX))
+    (| two (if (rec go (j 0) (and (< j n) (or (and (>= (load8 (+ MOVES (* 16 j)) 0) 0) (= (& (load8 (+ MOVES (* 16 j) 8) 0) (- TWO-WORDS 1)) p)) (go (+ j 1)))))
+             (let (top (load8 NATIVE-TOP 0)) (do (store8 NATIVE-TOP 0 (+ top 2)) (+ NATIVE top)))
+             p))))
 (def (in-order i to from) (let (o (+ ORDER (* 16 i))) (store8 o 0 to) (store8 o 8 from)))
-(def (needed p but n)
-  (rec go (j 0) (if (= j n) 0 (let (m (+ MOVES (* 16 j))) (if (and (!= j but) (>= (load8 m 0) 0) (= (load8 m 8) p)) 1 (go (+ j 1)))))))
+(def (needed p by but n)
+  (rec go (j 0) (if (= j n) 0 (let (m (+ MOVES (* 16 j))) (if (and (!= j but) (>= (load8 m 0) 0) (meets? p by (load8 m 8))) 1 (go (+ j 1)))))))
 
 ;; Two ways part here. The one at hand wants STATE; the other one, printed already, wants S. In front of them both stands what S wants and
 ;; what only this way needs, and with MORE in a register too what only this way has there; the moves from there to STATE are printed at the
@@ -684,11 +697,11 @@
           (let (new (not (alive r)))
             (do (if (and (< (register-of r) 0) (or (and (>= p 0) (or new more)) (and rare new (>= m 0) (not (& (load4 (fn (load8 PRINTED-ID 0)) 32) DEFER-FLAGS)))))
                   (let (q (if (and (>= p 0) (= (owner p) -1) (& (>> (choices (its-kind r)) p) 1)) p (free-in (choices (its-kind r))))) (if (>= q 0) (give-register r q))))
-                (if (and new (not (and rare (>= (register-of r) 0)))) (if (and (>= m 0) (not (load1 (used-at m) 0))) (give-memory r m)
+                (if (and new (not (and rare (>= (register-of r) 0)))) (if (and (>= m 0) (not (load1 (used-at m) 0)) (not (and (slp-paired? r) (load1 (used-at (+ m 1)) 0)))) (give-memory r m)
                           (< (register-of r) 0) (its-memory r)))))
           (let (from (if (>= (register-of r) 0) (register-of r) (memory-of r)))
-            (if (and (>= p 0) (!= p (register-of r))) (move-later p from))
-            (if (and (>= m 0) (!= m (memory-of r))) (move-later m from)))
+            (if (and (>= p 0) (!= p (register-of r))) (move-for r p from))
+            (if (and (>= m 0) (!= m (memory-of r))) (move-for r m from)))
           (go (+ i 1)))))
     (move-all)
     (store8 KEPT-AT 0 (- mine KEPT))))
@@ -699,7 +712,7 @@
     (if (< i (load8 ALIVE-COUNT 0))
       (let (r (nth-alive i))
         (if (> (made-row r) open)
-          (do (if (>= (register-of r) 0) (zero-place (register-of r))) (if (>= (memory-of r) 0) (zero-place (memory-of r))) (dies r) (go i))
+          (do (if (>= (register-of r) 0) (zero-place (register-of r))) (let (m (memory-of r)) (if (>= m 0) (do (zero-place m) (if (slp-paired? r) (zero-place (+ m 1)))))) (dies r) (go i))
           (go (+ i 1)))))))
 
 ;; CALLS
@@ -883,7 +896,7 @@
 (rare (stepped-from a i) (let (at (sum-of (come-from a i) i) r (its-row at)) (if (and (>= at 0) (u< (- (row-op r) 24) 2) (fixed (row-b r))) at -1)))
 (def (step-delta r) (let (v (constant-of (row-b r))) (if (= (row-op r) 25) (- 0 v) v)))
 ;; The row that loaded a, if the same still stands there in front of row i, or -1.
-(def (loaded-at a i) (let (at (made-row a) r (its-row at)) (if (and (>= at 0) (loads (row-op r)) (made-once a) (same-since (row-a r) at i r)) at -1)))
+(def (loaded-at a i) (let (at (made-row a) r (its-row at)) (if (and (>= at 0) (not (two-words? a)) (loads (row-op r)) (made-once a) (same-since (row-a r) at i r)) at -1)))
 (def (near a) (u< (- a (table)) 0x78000000))   ; 2 GiB without 128 MiB
 ;; What a register's address and a distance reach is a word of the runtime like one that is named whole: a file keeps only what the words that are used lead to.
 (def (word-used at) (if (and (relocating) (near at)) (add-wait (here-at) TO-FIXED at 0)))
@@ -1038,7 +1051,7 @@
         (= op 8) (do (flush-stack) (never-behind) (return-from (- i 1) a stop))
         (= op 6) (let (l (loop-of (row-place r))) (flush-stack) (again-from l) (print-rows (- i 1) stop))
         (= op 7) (let (l (loop-of (opener (row-place r))) v (load8 l 40)) (do (flush-stack) (never-behind) (way-to (- i 1) stop (row-place (its-row (load8 l 0))) (load8 l 32) (load8 l 16) v)))
-        (let (before (do (store8 ROW-AT-HAND 0 i) (text-cursors)) vk (slp-row i) vk (if (= vk 7) (do (if (alive d) (slp-laid-twice d)) 0) vk) together (if (and (not vk) (= op 23)) (print-together i stop)))
+        (let (before (do (store8 ROW-AT-HAND 0 i) (text-cursors)) vk (slp-row i) vk (if (= vk 7) (do (if (alive d) (slp-laid-twice d)) 0) vk) together (if (and (not vk) (= op 23) (not (two-words? d))) (print-together i stop)))
           (if vk (slp-print i vk)
             together 0
             (is-call op) (print-call i 0)
@@ -1049,9 +1062,10 @@
             (= op 60) 0
             (= op O-HAPPENS) (let (s (if (= (its-kind a) NUM) FLOATS RAX)) (ready a (find-place a s -1 0 0) s))
             (or (= op 56) (= op 59)) (let (p (new-top a i)) (do (flush-stack) (copy-place R15 p) (ready a p RAX)))
-            (stores op) (print-store op d a (row-b r) i)
+            (stores op) (if (two-words? d) (store-halves d a (row-b r) i) (print-store op d a (row-b r) i))
             (or (= op 11) (= op GONE) (not (alive d))) 0
             (or (= op 0) (= op 53)) (print-constant d i)
+            (and (two-words? d) (!= op 1)) (print-halves op d a (row-b r) i)
             (or (= op 1) (= op 54)) (if (fixed a) (print-constant d (made-row a)) (or (same-word d a i) (float-word d a i)) 0 (let (to (goal d (if (= (its-kind d) NUM) FLOATS RAX)) p (find-place a (if (= (its-kind a) NUM) FLOATS RAX) to 0 0)) (copy-place to p)))
             (= op 13) (print-fresh d i)
             (= op 51) (let (to (goal d RAX) top (highest VALUES-USED (load8 VALUES-TOP 0))) (flush-r15) (lea to R15 (* 8 top)) (holes top))
@@ -1163,7 +1177,7 @@
       (if (< i (load8 ALIVE-COUNT 0))
         (let (r (nth-alive i) m (memory-of r) had (liked r) bits (& (choices (its-kind r)) (^ SPARE-WORDS -1))
               p (if (not (and (> (made-row r) open) (< (register-of r) 0) (>= m 0) (made-once r))) -1 (and (>= had 0) (= (owner had) -1) (& (>> bits had) 1)) had (free-in bits)))
-          (do (if (>= p 0) (do (give-register r p) (copy-place m p) (no-memory r))) (go (+ i 1)))))))))
+          (do (if (>= p 0) (do (give-register r p) (copy-of-it r m p) (no-memory r))) (go (+ i 1)))))))))
 (def (way-to i stop end behind s v)
   (let (side (load8 SIDE 0) last (if (>= side COLD) stop (usual-to i stop stop)) behind (if (and (!= last stop) (= behind NONE)) (label-new) behind))
     (if (!= last stop) (store8 SIDE 0 COLD))
@@ -1216,7 +1230,7 @@
         (let (r (nth-alive i) m (memory-of r) p (if (>= (register-of r) 0) (register-of r) (- (load1 (reg-at r) 22) 1)))
           (if (and (< (made-row r) 0) (>= m 0) (made-once r) (>= p 0) (or (= (owner p) r) (and (= (owner p) -1) (& (>> (choices (its-kind r)) p) 1)))
                    (or (& (opener open) RARE-ONE) (not (stored-behind? s r))))
-            (do (if (< (register-of r) 0) (give-register r p)) (leads-far) (copy-place m p) (no-memory r)))
+            (do (if (< (register-of r) 0) (give-register r p)) (leads-far) (copy-of-it r m p) (no-memory r)))
           (go (+ i 1)))))))
 ;; FOR-THE-RARE where the usual way of the `if` at OPEN ends, whose last row is I: it goes on right here, and so does one that hasn't come through this `if`.
 (def (rare-from-here i end open)
@@ -1654,7 +1668,8 @@
           (and (not store) load load2 test test2 (not test3)) (scan-set-address open end load load2 test test2)
           (and store load (not load2) test (not test2) (not test3)) (pack-address open end store load test))
       (let (op (its-op k))
-        (if (or (= op O-STORE8) (= op 20)) (if (not store) (go (+ k 1) k load load2 test test2 test3))
+        (if (and (or (= op O-STORE8) (writes op)) (two-words? (row-d (its-row k)))) 0
+            (or (= op O-STORE8) (= op 20)) (if (not store) (go (+ k 1) k load load2 test test2 test3))
             (or (= op 16) (= op 17)) (if (not load) (go (+ k 1) store k load2 test test2 test3) (and (not store) (not load2)) (go (+ k 1) store load k test test2 test3))
             (= op O-IF) (if (not test) (go (+ k 1) store load load2 k test2 test3) (not test2) (go (+ k 1) store load load2 test k test3) (not test3) (go (+ k 1) store load load2 test test2 k))
             (and (not store) (or (= op 7) (= op 8))) (go (+ k 1) store load load2 test test2 test3)
@@ -2314,7 +2329,11 @@
 (def (slp-partner r) (>> (slp-entry r) 2))
 (rare (slp-owner r) (if (= (slp-role r) 2) (slp-partner r) r))
 (def (slp-made r) (if (slp-role r) (min (made-row r) (made-row (slp-partner r))) (made-row r)))
-(def (slp-paired? r) (and (has-slp) (!= (slp-role r) 0)))
+;; Its register and its word in memory hold two.
+(def (slp-paired? r) (and (has-slp) (or (!= (slp-role r) 0) (two-words? r))))
+(def WIDE 64)            ; of a fact's kind, beside NUM: two words (print/mates.qc)
+(def (two-words? r) (& (said-kind (its-fact r)) WIDE))
+(def (copy-of-it r to from) (if (slp-paired? r) (copy-wide-place to from) (copy-place to from)))
 (rare (slp-row i) (let (p (load8 VEC-ROW 0)) (if (and (has-slp) p) (load1 (+ p i) 0) 0)))
 (def (slp-aux i) (load4 (+ (load8 VEC-AUX 0) (* 4 i)) 0))
 (def (slp-set-reg r partner role) (store4 (+ (load8 VEC-REG 0) (* 4 r)) 0 (| (<< partner 2) role)))
@@ -2322,7 +2341,7 @@
 (rare (slp-pair? a b) (and (= (slp-role a) 1) (= (slp-partner a) b)))
 (def (slp-vec-off? off) (or (and (>= off -256) (<= off 255)) (and (>= off 0) (<= off 65520) (= (& off 15) 0))))
 (def (slp-fp-op? op) (u< (- op 40) 4))
-(rare (slp-num-once? r) (and (not (fixed r)) (= (its-kind r) NUM) (made-once r)))
+(rare (slp-num-once? r) (and (not (fixed r)) (not (two-words? r)) (= (its-kind r) NUM) (made-once r)))
 (def (slp-same-const? x y) (and (fixed x) (fixed y) (= (its-kind x) NUM) (= (its-kind y) NUM) (= (constant-of x) (constant-of y))))
 (def (slp-same-scalar? x y) (or (and (= x y) (slp-num-once? x)) (slp-same-const? x y)))
 ;; Two values share a register only between two breaks: where ways part or meet, each value moves alone. A sum or a copy of r may be read as r itself.
