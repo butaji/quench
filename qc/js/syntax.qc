@@ -246,11 +246,15 @@
     (arg! (constant (reg) (make-closure f 0 0))) (arg! a) (arg! b)
     (let (at (call-of from 2 0 mark)) (seen X-CALL at (row-d (row-of at))))
     (s ARG-TOP from)))
+;; A name alone in brackets is written like the name.
+(room BRACKETED 8)
+(def (name-alone) val (if (and (comes? '<name>') (comes-next? ')')) (name-seen) (val 0)))
+(def (name-under (name val)) val (if (!= name 0) name (loadv BRACKETED 0)))
 ;; Gives what stands on the left as a value, if the sign asks for it.
 (def (update-begins w sign (name val))
   (let (kind (load8 w 0))
     (if (or (not-target? kind) (and (= kind X-VALUE) (not name))) (syntax "invalid assignment"))
-    (if (and JS name (load8 JS-STRICT 0) (or (name-is? name "eval") (name-is? name "arguments"))) (syntax "invalid strict assignment target")))
+    (if (and JS name (not (or (= kind X-INDEX) (= kind X-PRIVATE-METHOD))) (load8 JS-STRICT 0) (or (name-is? name "eval") (name-is? name "arguments"))) (syntax "invalid strict assignment target")))
   (if (= sign '=') 0 (chooses? sign) (int (choice-of sign 0)) (before-next)))
 (closed (update-over w sign x (name val))
   (let (kind (load8 w 0) a (load8 w 8) b (load8 w 16) choice (chooses? sign) r (do (if choice (choice-assignment-made (pointer x) kind a b)) (single -1)) r (if (or (= sign '=') choice) r (worked (op-of sign) x r)))
@@ -278,7 +282,7 @@
                   (let (any (raw-get (loadv ROOTS R-OBJECT-PROTO) x))   ; the global object has what any object has
                     (do (if any (raw-set (loadv ROOTS R-GLOBALS) x any)) (variable x) (if (not (or any (and (ahead?) (bit-of-room NAMES-GIVEN (name-bit x))))) (do (if (ahead?) (name-asked x)) (seen X-UNBOUND (e-a) (e-b)))))) (variable x))
       (do (if (and (< i (g F-LOCALS)) (name-is? x "arguments")) (remark i WHOLE)) (variable x)))))
-(def (js-brackets) (if (not (or (= (e-kind) X-UNBOUND) (= (e-kind) X-INDEX) (= (e-kind) X-PRIVATE-METHOD) (= (e-kind) X-OPTIONAL))) (in-brackets)))
+(def (js-brackets (n val)) (store8 BRACKETED 0 n) (if (not (or (!= n (val 0)) (= (e-kind) X-UNBOUND) (= (e-kind) X-INDEX) (= (e-kind) X-PRIVATE-METHOD) (= (e-kind) X-OPTIONAL))) (in-brackets)))
 (def (js-type-seen mark)
   (if (= (e-kind) X-UNBOUND) (do (if (< (e-b) 0) (name-asked (val (- 0 (e-b))))) (seen X-INDEX (e-a) (e-b))))
   (unary js-typeof mark))
@@ -713,11 +717,11 @@
 (def (bit-popped at) (let (w (load8 AHEAD-AT at)) (do (store8 AHEAD-AT at (>> w 1)) (& w 1))))
 ;; Passes a piece of a template and what stands behind it.
 (def (template-passed) (let (more (template-run)) (do (if more (do (ahead-deep 1) (bit-pushed 24 1))) (next) (store8 BEHIND-PIECE 0 (g START)) (store8 BEHIND-PIECE 8 more))))
-;; Where each bracket around it began, or 0 if it belongs to the value in front of it. What `=` or `=>` follows is marked by that: a pattern or an arrow
+;; Where each bracket around it began, or 0 if it belongs to the value in front of it; behind `)` and `}` a statement can begin as well. What `=` or `=>` follows is marked by that: a pattern or an arrow
 ;; function begins there. Two places can share a mark, so who finds one looks again.
 (room BRACKETS (<< 1 18)) (room MARKS 4096)
 (def (bracket-here) (+ BRACKETS (<< (& (load8 AHEAD-AT 0) 65535) 2)))
-(def (opens prev) (do (store4 (bracket-here) 0 (if (and (= (g TOK) '[') (& (js-does prev) HAS-ITEMS)) 0 (js-here))) (ahead-deep 1)))
+(def (opens prev) (do (store4 (bracket-here) 0 (if (and (= (g TOK) '[') (!= prev ')') (!= prev '}') (& (js-does prev) HAS-ITEMS)) 0 (js-here))) (ahead-deep 1)))
 (def (mark-of at) (+ MARKS (>> (& at 32767) 3)))
 (def (marked? at) (& (>> (load1 (mark-of at) 0) (& at 7)) 1))
 (def (shut sign) (if (comes? sign) (let (at (load4 (bracket-here) 0)) (if at (store1 (mark-of at) 0 (| (load1 (mark-of at) 0) (<< 1 (& at 7))))))))
