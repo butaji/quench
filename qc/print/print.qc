@@ -2128,7 +2128,7 @@
     (if (> retries limit) (over-budget "function, branch retries, limit\n" n retries limit))))
 (apart "print/llvm.qc")
 (def (print-from n (f result) source limit)
-  (if (load8 IR-OUT 24) (call (load8 IR-OUT 24) (if (load8 IR-OUT 16) (load8 IR-OUT 16) n) (pointer f)))
+  (if (load8 IR-OUT 24) (ir-body (if (load8 IR-OUT 16) (load8 IR-OUT 16) n) f))
   (let (mark (load8 OWN-AT 0) f (laid-out (pointer f)) rows (fn-count f) params (fn-params f))
     (if (> params 8) (wrong "more than eight parameters\n"))
     (first-print) (store8 PRINTED-ONCE 0 0)
