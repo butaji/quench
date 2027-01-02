@@ -199,7 +199,8 @@
     op))
 ;; The row that makes what stands in register R, looked for from AT up.
 (def (row-making r at) (if (= (row-d at) r) at (row-making r (- at ROW))))
-(def (both-worked op l r) (let (g (if JS (js-helper op) 0)) (if g (helped g l r -1) (emit-op op l r -1))))
+;; R: -1 for an operation on one value.
+(def (worked op l r) (let (one (max r 0)) (if JS (let (g (js-helper op)) (if g (helped g l r -1) (emit-op op l one -1))) (emit-op op l one -1))))
 (closed (both-sides k l mark left test)
   (if (chooses? k) (choice-made (pointer l))
     (let (r (single -1) op (op-of k) op (if JS (numeric-told op l r) op) asks (and JS (= op js-is) (name-said-by? "hasInstance")) r (if (and JS (= op js-is) (not asks)) (emit-op lua-index r (name-reg r (js-prototype)) -1) r))
@@ -233,7 +234,7 @@
                   turned (emit-op op r l -1)
                   (emit-op op l r -1)) 0))
           (or (= op lua-lt) (= op lua-le) (and JS (= op js-is))) (seen X-TRUTH (emit-op op l r -1) 0)
-          (seen X-VALUE (both-worked op l r) 0))))))
+          (seen X-VALUE (worked op l r) 0))))))
 ;; a and b, a or b: b is only worked out when a doesn't decide. Truth values stay truth values as long as both sides are some.
 ;; a and b or c, where b is always true: a alone chooses, and the rows from its copy on are written anew.
 (def C-RAW 0) (def C-OWN 8) (def C-TO 16) (def C-COPY 24) (def C-IF 32) (def C-OTHER 40) (def C-TEST 48) (def C-KIND 56)
@@ -275,7 +276,7 @@
 (def (denied mark)
   (let (raw (= (e-kind) X-TRUTH) t (if raw (e-a) (single -1)))
     (s F-FREE mark) (seen X-TRUTH (emit-op (if raw lua-flip lua-not) t 0 -1) 0)))
-(rare (unary op mark) (let (r (single -1)) (s F-FREE mark) (seen X-VALUE (let (g (if JS (js-helper op) 0)) (if g (helped g r -1 -1) (emit-op op r 0 -1))) 0)))
+(rare (unary op mark) (let (r (single -1)) (s F-FREE mark) (seen X-VALUE (worked op r -1) 0)))
 (def (the-rest) (do (if (not (g F-MANY)) (syntax "cannot use '...' outside a vararg function")) (seen X-MANY (g F-MANY) 0)))
 (def (in-brackets) (if (!= (e-kind) X-TRUTH) (seen X-PAREN (single -1) 0)))
 (def (one-value) (single -1))

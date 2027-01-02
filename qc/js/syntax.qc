@@ -247,7 +247,7 @@
   (if (not-target? (load8 w 0)) (syntax "invalid assignment"))
   (if (= sign '=') 0 (chooses? sign) (int (choice-of sign 0)) (before-next)))
 (closed (update-over w sign x (name val))
-  (let (kind (load8 w 0) a (load8 w 8) b (load8 w 16) r (do (if (chooses? sign) (choice-made (pointer x))) (single -1)) r (if (or (= sign '=') (chooses? sign)) r (both-worked (op-of sign) x r)))
+  (let (kind (load8 w 0) a (load8 w 8) b (load8 w 16) r (do (if (chooses? sign) (choice-made (pointer x))) (single -1)) r (if (or (= sign '=') (chooses? sign)) r (worked (op-of sign) x r)))
     (record-over w)
     (if (and (= kind X-UNBOUND) (= sign '='))
       (let (k (key-reg a b)) (js-asks (if (load8 JS-STRICT 0) (js-resolver) js-create-global) a k (g F-FREE))))
