@@ -150,7 +150,7 @@
     (js-eq-other a b)))
 (def (js-ne (a val) (b val)) (lua-flip (js-eq a b)))
 ;; An object is asked for its text. Of all others the numbers are compared.
-(def (js-object? (v val)) (not (or (number? v) (str? v) (js-nullish? v) (= (tag-of v) T-BOOL))))
+(def (js-object? (v val)) (if (= (facts-say F-NO-OBJECT v v) 1) 0 (let (k (raw-kind v)) (and (> k K-BYTES) (!= k K-INT)))))
 (rare (js-eq-asked (a val) (b val)) (if JS (if (and (js-object? a) (js-object? b)) (= a b) (js-eq-other (js-plain-any a) (js-plain-any b))) 0))
 (quiet (js-eq-other (a val) (b val))
   (if JS (if (and (str? a) (str? b)) (str-same a b) (or (js-nullish? a) (js-nullish? b)) (and (js-nullish? a) (js-nullish? b)) (f= (js-float a) (js-float b))) 0))
