@@ -171,14 +171,15 @@
                      (rec fill-short (i (+ first 1) j first)
                        (if (>= i n) j
                          (let (b (load1 src i))
-                           (if (= b c) (fill-short (+ i 1) j)
-                             (do (store1 dst j b) (fill-short (+ i 1) (+ j 1)))))))
+                           (do (store1 dst j b) (fill-short (+ i 1) (+ j (!= b c)))))))
                      (rec fill (i (+ first 1) j first)
                        (if (>= i n) j
                          (let (hit (byte-at-or-end src i n c) span (- hit i))
                            (if (> span 0) (copy (+ dst j) (+ src i) span))
                            (if (= hit n) (+ j span) (fill (+ hit 1) (+ j span))))))))
-          (do (if (< size n) (clear-bytes (+ dst size) (- (str-size n) BYTES size)))
+          (do (if (= size 0) (store8 dst 0 0)
+                (let (rem (& size 7))
+                  (if rem (let (p (+ dst (& size -8))) (store8 p 0 (& (load8 p 0) (- (<< 1 (<< rem 3)) 1)))))))
               (store8 out 8 size) out))))))
 ;; where text p stands in s from i on, or -1
 (closed (text-in-many (s val) (p val) i n end)
