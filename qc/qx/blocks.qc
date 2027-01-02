@@ -63,6 +63,8 @@
 (def SMALL-BLOCK 40)
 (def WALKED-PER-ROW 120)
 (def LOOP-FUEL 2048)  ; rounds until a running loop is looked at
+(def ROUNDS-OF-LOOP 32768) ; how often a loop's rows run before code is made for them: that takes as long as some thousand runs of them
+(def RUN-PER-VISIT 300)    ; and once more, if that code was left: so many rows for each that mix walked for it
 
 (def (entry-cost rows) (if (> rows SMALL-BLOCK) (* WALKED-PER-ROW rows) WORTH))
 (def (numbered-score rows) (* 200 rows))

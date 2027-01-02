@@ -507,7 +507,7 @@
   (let (kept (osr-kept) code (if kept (load8 kept 8) (compiled-osr f (take (+ 24 OSR-SIZE))))) (store8 OSR-FRAME 0 0) code))
 (closed (compiled-osr f kept)   ; that lies before the code, whose pages become read-only
   (store8 OSR-OF 0 (number-of-fn f))
-  (let (before (load8 MIX-VISITS 0) from (do (numbered-room) (copy8 (+ kept 16) OSR-NOW (/ OSR-SIZE 8)) (store8 OSR-SPEC 0 (int (+ kept 16))) (code-open)) mark (load8 OWN-AT 0) m (made))
+  (let (p (prof (number-of-fn f)) before (load8 MIX-VISITS 0) from (do (numbered-room) (copy8 (+ kept 16) OSR-NOW (/ OSR-SIZE 8)) (store8 OSR-SPEC 0 (int (+ kept 16))) (code-open)) mark (load8 OWN-AT 0) m (made))
     (store8 BLOCKS-SIZE 0 0)
     (clear-givens)
     (store8 RUNS-BOUND 0 execute)
@@ -516,7 +516,8 @@
       (store8 EXAMPLES 0 0)
       (numbered-made 0 0 1)
       (store8 HEARD 0 0) (store8 LEAVER 0 0) (store8 IN-ROUNDS 0 0)
-      (store8 kept (+ 16 OSR-SIZE) (min (miss-limit (charge-compilation (number-of-fn f) before) 1) 8))   ; how often it may be left
+      (store8 kept (+ 16 OSR-SIZE) (min (miss-limit (charge-compilation (number-of-fn f) before) 1) 4))   ; how often it may be left
+      (if (not JS) (let (i (row-number f (load8 OSR-NOW 0))) (do (store8 p LOOP-LOOKED (+ i 1)) (store8 p LOOP-RAN (- (* ROUNDS-OF-LOOP (rows-in f i)) (* RUN-PER-VISIT (- (load8 MIX-VISITS 0) before)))))))
       (store8 OWN-AT 0 mark)
       (rec go (b BLOCKS end (+ BLOCKS (load8 BLOCKS-SIZE 0)))
         (if (< b end) (do (link b 0) (go (block-behind b) end))))
@@ -536,11 +537,18 @@
 ;; One that was entered a moment ago is short: its function will be entered again, and then is made as a whole. Where an entry notes the fuel, a look leaves
 ;; this mark with the calls that are left uncounted: the next look knows by it that nobody has entered since.
 (def LOOK-MARK (<< 1 15))
+;; How many rows has the interpreter run in the loop at row OUTER since it was made the last time? ROWS of it, the innermost ones, went round since the last look.
+(def (run-so-far p outer rows)
+  (let (ran (+ (* LOOP-FUEL rows) (if (= (load8 p LOOP-LOOKED) (+ outer 1)) (load8 p LOOP-RAN) 0)))
+    (do (store8 p LOOP-LOOKED (+ outer 1)) (store8 p LOOP-RAN ran) ran)))
+(def (rows-in f i) (- (row-place (row-at (fn-rows f) i)) i))
+(def (has-kept? r) (rec go (k (load8 OSR-KEPT 0)) (and k (or (= (load8 k 16) (int r)) (go (load8 k 0))))))
 (apart (osr-try f look at)
   (let (now (>= look LOOKS-NOW) loop-row (& look (- LOOKS-NOW 1)) n (number-of-fn f) p (prof n) looks (load1 p 1) comp (compiled? n) outer (outermost f loop-row) looked-now (| LOOK-MARK (uncounted-of p)) entered-at (load2 p 2) runs-long (or now (= entered-at looked-now) (and (= (uncounted-of p) 0) (< entered-at (>> LOOP-FUEL 1)))))
     (if now (looks-of f loop-row (+ loop-row 1)) (do (store8 FUEL 0 (- 0 LOOP-FUEL)) (store2 p 2 looked-now) (scored! n LOOP-FUEL)))
     ;; Until it has code, the word for its misses counts the looks.
-    (let (pays (and (or comp runs-long) (>= (unspent p) 0) (or comp (not (steps-of f)) (= looks 255) (>= (* looks LOOP-FUEL) (price-of f)))))
+    (let (pays (and (or comp runs-long) (or JS now (not (steps-of f)) (>= (run-so-far p outer (rows-in f loop-row)) (* ROUNDS-OF-LOOP (rows-in f outer))) (has-kept? (row-at (fn-rows f) outer)))
+                   (>= (unspent p) 0) (or comp (not JS) (not (steps-of f)) (= looks 255) (>= (* looks LOOP-FUEL) (price-of f)))))
       (if (and pays (= outer loop-row)) (osr-now f loop-row at)
         (do (if (and pays (steps-of f)) (looks-of f outer (+ outer (+ 1 LOOKS-NOW)))
                 (and (not comp) (< looks 255)) (store1 p 1 (+ looks 1)))
