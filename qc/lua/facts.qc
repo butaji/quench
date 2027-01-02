@@ -1704,6 +1704,7 @@
                     (table-being ps) (not (is-set ps)) (from-before? ps) (not (one-of-many? ps))
                     (not (some? (fact-of-both ps HAS-SUB-KEY))))) INT)
     (= what F-SLOT-TYPE) (const ANY-SHAPE INT)
+    (= what F-LOOP-ENDS) (const 0 INT)
     (= what F-ASKED) (const (aot-blocks B-WEAK) INT)
     (= what F-ONE-FORM) (const (and JS (one-form? (seen-what base) (key-in v))) INT)
     (= what F-CLASSED) (const 0 INT)

@@ -255,7 +255,7 @@
                        (rec repeat-block ()
                          (ended-from end at (row-a end) (row-a pc))
                          (let (x (run-part (+ pc ROW) at f)) (if (= x again) (repeat-block) (= x leave) 0 x)))))
-            (if exit exit (do (ended-from end at 0 (row-a end)) (run-part (+ end ROW) at f))))
+            (if exit exit (do (ended-from end at 0 (row-a end)) (if (not (loop-ends? pc)) (run-part (+ end ROW) at f) (beyond-loop (+ end ROW) at f)))))
         (let (v (perform op pc at ops last))
           (go-on-with (+ pc ROW) then at f live to v held))))))
 ;; Where the loop at hand begins, if a step ends with its round: the next step goes on from here at once and doesn't wait until the place in the row
