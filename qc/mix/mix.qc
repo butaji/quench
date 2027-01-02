@@ -2925,7 +2925,7 @@
 ;; The walk is over, or given up (GIVES-UP): nothing that it kept is asked again.
 (def (walk-ended) (do (undo 0) (store8 SPACE-AT 0 0) (store8 ROUGHLY 0 0)))
 (def (mix-given-up) (do (walk-ended) (store8 OPENING 0 0) (store8 WILL-OPEN 0 0)))
-(def (residual f out bound value) result
+(def (walked-through f out bound value)
   (store8 LEAVER 8 0)
   (clear-bytes CONSTANTS (<< 2 CONSTANT-BITS)) (store8 EQUAL-START 0 (min 32768 (>> (most-done) 4)))
   (start)
@@ -2975,6 +2975,9 @@
         (if n (effect! n (effect-in f)))
         (note out (let (s (load8 RESULT-WHAT 0)) (if (or (= s NOT-SEEN) (> s 255)) 0 (<< (& (- 0 s) 0xffff) 16))))))
     out))
+;; A function that long isn't walked through by who may give up: that would take longer than it saves. Its rows are printed as they are.
+(def (residual f out bound value) result
+  (if (and (load8 GIVES-UP 0) (> (fn-count f) MOST-MIXED)) (do (copy8 out f (/ FN 8)) out) (walked-through f out bound value)))
 ;; A WRITE THAT NOBODY READS goes: whatever way goes on from it writes the same place again first. Walks the rows backward with the places that are
 ;; written on every way from here before anything may read them, each like an entry of what is known of memory.
 (def MOST-WRITES 32)

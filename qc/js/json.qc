@@ -88,7 +88,7 @@
 (def J-FOR 0) (def J-KEYS 1) (def J-GAP 2) (def J-IN 3)
 ;; What stands for v under the key k of o.
 (closed (json-stand (w val) (o val) (k val) (v val)) val
-  (let (v (if (js-object? v) (let (m (lua-index v (name-of "toJSON"))) (if (function-object? m) (lua-first (lua-call-2 m v (js-text k 0))) (let (own (js-unboxed v)) (if own own v)))) v) f (stay-at w J-FOR))
+  (let (v (if (js-object? v) (let (m (js-read v (name-of "toJSON"))) (if (function-object? m) (lua-first (lua-call-2 m v (js-text k 0))) (let (own (js-unboxed v)) (if own own v)))) v) f (stay-at w J-FOR))
     (if f (lua-first (lua-call-3 f o (js-text k 0) v)) v)))
 (def (json-silent? (v val)) (or (= v 0) (function-object? v)))
 (closed (json-quote (out val) (s val)) val
@@ -111,7 +111,7 @@
     (number? v) (append-all out (if (and (float? v) (odd-num (num-of v))) (str-text "null") (js-text v 0)))
     (big? v) (js-type-fails "Do not know how to serialize a BigInt")
     (not (js-object? v)) (append-all out (js-text v 0))
-    (let (in (stay-at w J-IN) gap (stay-at w J-GAP) array (js-array? v) end (if array ']' '}'))
+    (let (in (stay-at w J-IN) gap (stay-at w J-GAP) array (js-array-like? v) end (if array ']' '}'))
       (rec go (i 0) (if (< i deep) (if (= (js-at in i) v) (thrown (js-error-object (loadv ROOTS R-TYPE-ERROR-PROTO) (str-text "Converting circular structure to JSON"))) (go (+ i 1)))))
       (js-put in deep v)
       (let (out (if array (json-items (append-byte out '[') w v (+ deep 1)) (json-fields (append-byte out '{') w v (+ deep 1))) some (< (load8 JSON-AT 0) 0))
@@ -119,9 +119,9 @@
 ;; Both leave in JSON-AT whether they wrote anything: -1, else 0.
 (def (json-part (out val) (w val) deep some) val (json-line (if some (append-byte out ',') out) (stay-at w J-GAP) deep))
 (closed (json-items (out val) (w val) (v val) deep) val
-  (rec go (i 0 out out)
-    (if (>= i (js-size v)) (json-end (- 0 (> i 0)) out)
-      (let (x (json-stand w v (int-word i) (js-told v (js-at v i))) out (json-part out w deep i)) (go (+ i 1) (json-write out w (if (json-silent? x) JS-NULL x) deep))))))
+  (let (proxy (js-proxy? v) n (if proxy (js-integer (js-told v (lua-index v (js-length)))) (js-size v))) (rec go (i 0 out out)
+    (if (>= i n) (json-end (- 0 (> i 0)) out)
+      (let (x (json-stand w v (int-word i) (js-told v (if proxy (js-read v (int-word i)) (js-at v i)))) out (json-part out w deep i)) (go (+ i 1) (json-write out w (if (json-silent? x) JS-NULL x) deep)))))))
 (closed (json-fields (out val) (w val) (v val) deep) val
   (let (keys (stay-at w J-KEYS) keys (if keys keys (js-keys v v v (int-word 0))) n (js-size keys))
     (rec go (i 0 some 0 out out)

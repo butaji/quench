@@ -30,3 +30,10 @@ const written = c.write();
 if (written !== 2 || privateGets !== 3 || privateSets !== 1 || privateRhs !== 1 || !privateReceiver || privateCurrent !== 2) throw Error('private or write');
 print('public', gets, sets, rhs, keys, receiver, result);
 print('private', privateGets, privateSets, privateRhs, privateReceiver, written);
+function four(a) { return a || 4; }
+function locals(p, q) {
+  let y = 0, x = p, r = (x ||= four()), s = [q &&= q + 1, 1], t = (p ??= q > 1 && q < 9) ? 1 : 2;
+  for (let k = 0; y ||= (q, 7), k < 2; k++);
+  return [x, r, s, t, p, q, y];
+}
+print(JSON.stringify([locals(0, 1), locals(3, 0), locals(null, 2)]));

@@ -555,7 +555,7 @@
   (let (prog (js-re-prog re)) (if (str? prog) prog (bad-receiver))))
 (rare (bad-receiver) val
   (thrown (js-error-object (loadv ROOTS R-TYPE-ERROR-PROTO) (str-text "RegExp receiver expected"))))
-(def (js-re-last-get (re val)) val (if (re-fast? re) (loadv (slot-at re 7) 0) (lua-index re (name-of "lastIndex"))))
+(def (js-re-last-get (re val)) val (if (re-fast? re) (loadv (slot-at re 7) 0) (js-read re (name-of "lastIndex"))))
 (def (js-re-last-set (re val) v) (if (re-fast? re) (put-slot re 7 (int-word v)) (raw-set re (name-of "lastIndex") (int-word v))))
 
 (def (re-one-byte? code)
@@ -647,7 +647,7 @@
 
 (def (js-prog-flags (p val)) (if (str? p) (load4 (+ (int p) BYTES) 8) 0))
 (def (js-re-flags (re val)) (js-prog-flags (js-re-prog re)))
-(def (js-re-source (re val)) val (js-text (lua-index re (name-of "source")) 0))
+(def (js-re-source (re val)) val (js-text (js-read re (name-of "source")) 0))
 (def (js-is-re (x val)) (str? (js-re-prog x)))
 
 (closed (js-re-layout) val
@@ -694,7 +694,7 @@
         pre (!= prog 0)
         is-re (if pre 0 (js-is-re pat))
         p (if pre pat is-re (js-re-source pat) (= pat 0) (str-text "") (js-text pat 0))
-        fl (if made (load4 (+ (int prog) BYTES) 8) pre (js-integer prog) (re-flags-of (if (= flags 0) (if is-re (js-text (lua-index pat (name-of "flags")) 0) (str-text "")) (js-text flags 0))))
+        fl (if made (load4 (+ (int prog) BYTES) 8) pre (js-integer prog) (re-flags-of (if (= flags 0) (if is-re (js-text (js-read pat (name-of "flags")) 0) (str-text "")) (js-text flags 0))))
         code (if made prog (re-program-of p fl))
         text (re-flags-text fl) re (lua-table (js-re-layout) (val 0))
         ;; Both may make others, and then the object moves: only now is it known where it lies.

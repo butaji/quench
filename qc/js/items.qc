@@ -6,9 +6,9 @@
 (def (js-items-of (f val) (x val)) val (if (js-array? x) x (js-iterator-of x)))
 (closed (js-iterator-of (x val)) val
   (if (str? x) (js-letters-of x)
-    (let (f (if (= x 0) x (lua-index x (js-iterator-key))))
+    (let (f (if (= x 0) x (js-told x (lua-index x (js-iterator-key)))))
       (if (= f 0) (fails "value is not iterable")
-        (= f (loadv ROOTS R-ARRAY-ITEMS)) (rec go (a (js-empty) i 0) (if (< i (js-size x)) (do (js-push-any a (js-at x i)) (go a (+ i 1))) a))
+        (= f (loadv ROOTS R-ARRAY-ITEMS)) (let (x (if (js-proxied? x) (proxy-plain x) x)) (rec go (a (js-empty) i 0) (if (< i (js-size x)) (do (js-push-any a (js-at x i)) (go a (+ i 1))) a)))
         (lua-first (lua-call-1 f x))))))
 (closed (js-letters-of (s val)) val
   (let (n (units s))
@@ -16,16 +16,16 @@
       (if (>= i n) a
         (let (many (+ 1 (two-units? (code-at s i)))) (do (js-push-any a (units-part s i many)) (go a (+ i many))))))))
 (closed (js-stepped (it val)) val
-  (let (r (lua-first (lua-call-1 (lua-index it (name-of "next")) it)))
-    (if (js-truth-of (lua-index r (name-of "done"))) (js-end-mark) (lua-index r (name-of "value")))))
+  (let (r (lua-first (lua-call-1 (js-read it (name-of "next")) it)))
+    (if (js-truth-of (js-read r (name-of "done"))) (js-end-mark) (js-read r (name-of "value")))))
 (def (js-truth-of (v val)) (lua-truth v))
 (def (js-next-item (f val) (it val) (n val)) val
-  (if (js-array? it) (if (lua-lt n (lua-index it (js-length))) (lua-index it n) (js-end-mark)) (js-stepped it)))
+  (if (js-array? it) (if (lua-lt n (js-read it (js-length))) (lua-index it n) (js-end-mark)) (js-stepped it)))
 (def (js-nth-item (f val) (it val) (n val)) val (if (js-array? it) (lua-index it n) (let (v (js-stepped it)) (if (js-goes-on v) v (val 0)))))
 (closed (js-rest-items (f val) (it val) (n val)) val (rec go (a (js-empty) i (int-of n)) (let (v (js-next-item it it (int-word i))) (if (js-goes-on v) (do (js-push-any a v) (go a (+ i 1))) a))))
 ;; Who stops before the end says so. V: what was taken last.
 (def (js-items-shut (f val) (it val) (v val)) val (if (or (js-array? it) (not (js-goes-on v))) (val 0) (js-stopped it)))
-(closed (js-stopped (it val)) val (let (f (lua-index it (name-of "return"))) (if (= f 0) f (lua-first (lua-call-1 f it)))))
+(closed (js-stopped (it val)) val (let (f (js-read it (name-of "return"))) (if (= f 0) f (lua-first (lua-call-1 f it)))))
 (closed (js-join-items (f val) (a val) (x val)) val (let (it (js-items-of f x)) (rec go (i 0) (let (v (js-next-item it it (int-word i))) (if (js-goes-on v) (do (js-push-any a v) (go (+ i 1))) a)))))
 (def (js-add-item (f val) (a val) (v val)) val (do (js-push-any a v) a))
 ;; A list of values as an array, and back.
@@ -45,7 +45,11 @@
 (def (js-hides-so-far (t val)) (do (raw-set t (js-hidden-key) (int-word (keys-count (layout-of t)))) 0))
 ;; A name of the engine itself: no program can write it.
 (def (js-own-name? (k val)) (and (str? k) (js-symbol-text? k)))
-(def (js-hidden? (t val) p) (or (js-never-shown? t (place-key t p)) (let (x (place-value t p)) (and (js-block? x) (not (& (int-of (stay-at x A-LETS)) LETS-SHOW)))) (and (perhaps-in? (layout-of t) (js-hidden-key)) (js-hidden-by-mark? t p))))
+(def (js-hidden? (t val) p) (or (js-never-shown? t (place-key t p)) (js-covered? t p)))
+(def (js-covered? (t val) p) (or (let (x (place-value t p)) (and (js-block? x) (not (& (int-of (stay-at x A-LETS)) LETS-SHOW)))) (and (perhaps-in? (layout-of t) (js-hidden-key)) (js-hidden-by-mark? t p))))
+;; What goes along when all fields do: symbols of the program, too.
+(def (js-program-symbol? (k val)) (and (js-own-name? k) (!= (str-byte k 1) '#')))
+(def (js-goes-along? (t val) p) (if (js-program-symbol? (place-key t p)) (not (js-covered? t p)) (not (js-hidden? t p))))
 ;; The link that each function's prototype begins with.
 (def (js-maker-link? (t val) (key val))
   (and (= key (loadv ROOTS R-MAKER))
@@ -55,9 +59,11 @@
 (rare (js-made-with? (t val) (k val)) (or (and (or (= k (js-prototype)) (= k (js-length))) (js-comes-from t (loadv ROOTS R-FUNCTION-PROTO))) (and (or (= k (name-of "message")) (= k (name-of "stack"))) (js-comes-from t (loadv ROOTS R-ERROR-PROTO))) (and (= (meta-of t) (loadv ROOTS R-REGEXP-PROTO)) (!= (str-byte k 0) '_'))))
 (def (js-hidden-by-mark? (t val) p) (let (m (place-of (layout-of t) (js-hidden-key))) (and (>= m 0) (let (i (- p (listed t)) to (place-value t (+ m (listed t)))) (and (>= i 0) (<= i (if (int? to) (max m (- (int-of to) 1)) m)))))))
 (def (js-own-holder (x val)) val (if (table? x) x (function-object? x) (js-home x) (val 0)))
+(rare (js-keys-copied (t val) (x val) (keys val)) (rec go (i 0) (if (< i (js-size keys)) (let (k (js-key (js-at keys i))) (do (raw-set t k (js-told x (lua-index x k))) (go (+ i 1)))))))
 (closed (js-copy-fields (f val) (t val) (x val)) val
   (let (o (js-own-holder x))
-    (if (!= o 0) (rec go (i 0) (let (p (next-place o i)) (if (>= p 0) (do (if (and (not (table? (place-key o p))) (not (js-hidden? o p))) (raw-set t (place-key o p) (js-told x (place-value o p)))) (go (+ p 1)))))))
+    (if (!= o 0) (rec go (i 0) (let (p (next-place o i)) (if (>= p 0) (do (if (and (not (table? (place-key o p))) (js-goes-along? o p)) (raw-set t (place-key o p) (js-told x (place-value o p)))) (go (+ p 1)))))))
+    (if (and (!= o 0) (js-proxy? o)) (js-keys-copied t x (js-keys f x x (int-word 4))))
     (if (js-array? o) (raw-set t (js-length) (val 0))) t))
 (closed (js-fields-of (f val) (x val)) val (if (= x 0) (fails "cannot destructure undefined") (js-copy-fields f (js-instance (loadv ROOTS R-OBJECT-PROTO) (val 0)) x)))
 ;; THERE, BUT UNDEFINED. What `new` makes begins with the names of the one before it (js-settled), so there a name that holds nothing was perhaps never given.
@@ -73,12 +79,12 @@
 (rare (js-has-nowhere (x val) (k val)) val
   (let (o (js-own-holder x) k (js-key k))
     (if (= o 0) (fails "Cannot use 'in' operator to search for a key in what is no object")
-      (rec go (o o) (if (= o 0) (val FALSE) (js-has? o k) (val TRUE) (go (meta-of o)))))))
+      (rec go (o o) (if (= o 0) (val FALSE) (js-proxy? o) (lua-bool (js-truth-of (proxy-asked o "has" (js-key-text k k)))) (js-has? o k) (val TRUE) (go (meta-of o)))))))
 ;; `x instanceof t` in a program that says `hasInstance`: t may answer itself.
 (def (js-has-instance (f val) (t val) (x val)) val
   (let (k (name-of "\shasInstance") h (if (js-nullish? t) (val 0) (js-told t (lua-index t k))))
     (lua-bool (if (js-nullish? h) (js-is x (if (js-nullish? t) t (lua-index t (js-prototype)))) (!= 0 (lua-truth (lua-first (lua-call-2 h t x))))))))
-(def (js-within (f val) (x val) (k val)) val (if (or (js-nullish? x) (= (lua-index x k) 0)) (js-has-nowhere x k) (val TRUE)))
+(def (js-within (f val) (x val) (k val)) val (let (v (if (js-nullish? x) (val 0) (lua-index x k))) (if (or (= v 0) (js-block? v)) (js-has-nowhere x k) (val TRUE))))
 (def (js-drop-field (f val) (t val) (k val)) val (do (key-goes t (js-key k)) t))
 (def (js-proto-given (f val) (t val) (p val)) val (do (if (table? p) (meta-set t p)) t))
 ;; The key that a value is: a text of digits is a number.
@@ -91,8 +97,8 @@
   (if (function-object? p) (do (meta-set (js-home c) (js-home p)) c) (fails "class extends value is not a constructor")))
 (def (js-above (f val) (x val)) val (if (table? x) (meta-of x) (val 0)))
 (closed (js-new-target (f val) (this val)) val
-  (if (and (!= this 0) (= this (loadv ROOTS R-FRESH-THIS))) (do (store8 ROOTS R-FRESH-THIS 0) (js-maker-of f this)) (val 0)))
-(def (js-maker-of (f val) (x val)) val (if (= x 0) x (lua-index x (name-of "constructor"))))
+  (if (and (!= this 0) (= this (loadv ROOTS R-FRESH-THIS))) (do (store8 ROOTS R-FRESH-THIS 0) (let (m (js-maker-of f this)) (if m m TRUE))) (val 0)))
+(def (js-maker-of (f val) (x val)) val (if (= x 0) x (js-read x (name-of "constructor"))))
 (def (js-iterator-key) val (name-of "\siterator"))
 ;; PRIVATE FIELDS. KEY is a table that the class has made for itself, under which an object of it keeps a table of what the class alone may see.
 (rare (js-private-wrong) val (thrown (js-error-object (loadv ROOTS R-TYPE-ERROR-PROTO) (str-text "private field receiver is invalid"))))

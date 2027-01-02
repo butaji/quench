@@ -135,7 +135,7 @@
 
 ;; OBJECTS
 (apart (js-has-own (f val) (self val) (k val)) val
-  (let (o (if (table? self) self (function-object? self) (js-home self) (val 0))) (lua-bool (if (str? self) (let (k (js-key k)) (or (= k (js-length)) (and (int? k) (u< (int-of k) (units self))))) (!= o 0) (js-has? o (if (number? k) k (named (js-text k 0))))))))
+  (let (o (if (table? self) self (function-object? self) (js-home self) (val 0))) (lua-bool (if (str? self) (let (k (js-key k)) (or (= k (js-length)) (and (int? k) (u< (int-of k) (units self))))) (= o 0) 0 (js-proxy? o) (!= (proxy-asked o "told" (js-key-text k (js-key k))) 0) (js-has? o (if (number? k) k (named (js-text k 0))))))))
 ;; `[object What]`: what its tag says, or what it is. An object of a class of the library is told by the class, and one that is alone by itself.
 (def (library-kinds) "Map Set WeakMap WeakSet WeakRef Date ArrayBuffer DataView Int8Array Uint8Array Uint8ClampedArray Int16Array Uint16Array Int32Array Uint32Array Float32Array Float64Array BigInt64Array BigUint64Array Math JSON ")
 (rare (js-library-kind (x val)) val
@@ -154,13 +154,14 @@
   (if (= x 0) (str-text "Undefined") (= x JS-NULL) (str-text "Null")
     (let (tag (js-told x (lua-index x (js-tag-key))))
       (if (str? tag) tag
-        (and (str? x) (js-symbol-text? x)) (str-text "Symbol") (function-object? x) (str-text "Function") (js-array? x) (str-text "Array")
-        (let (known (lua-index x (js-kind-key)) m (if (str? known) known (meta-of x)))
+        (and (str? x) (js-symbol-text? x)) (str-text "Symbol") (function-object? x) (str-text "Function") (js-array-like? x) (str-text "Array")
+        (let (known (js-read x (js-kind-key)) m (if (str? known) known (meta-of x)))
           (if (str? known) known (or (= m 0) (= m (loadv ROOTS R-OBJECT-PROTO))) (if (= x (loadv ROOTS R-GLOBALS)) (str-text "global") (js-library-kind x)) (js-library-kind x)))))))
 (apart (js-show-object (f val) (self val)) val (let (k (js-kind-name self)) (str-join (str-join (str-text "[object ") (if k k (str-text "Object"))) (letter ']'))))
 (closed (js-delete (f val) (t val) (k val)) val
   (let (key (key-of (if (number? k) k (named (js-text k 0)))) world (= t (loadv ROOTS R-GLOBALS)) bindings (loadv ROOTS R-BINDINGS))
     (if (and world (= (raw-get bindings key) FALSE)) (val FALSE)
+      (let (o (js-own-holder t)) (and (!= o 0) (js-proxy? o))) (lua-bool (js-truth-of (proxy-asked (js-own-holder t) "deleteProperty" (js-key-text key key))))
       (do (if world (raw-set bindings key (val 0)))
           (key-goes (if (function-object? t) (js-home t) (need-table 1 "delete" t)) key) (val TRUE)))))
 
@@ -203,9 +204,10 @@
             n (max 0 (js-integer old))
             next (int-word (+ n 1)))
         (do (raw-set a (int-word n) v) (length-becomes a k l0 p old next))))))
+(closed (js-push-on (f val) (a val) (v val)) val (if (js-proxied? a) (proxy-calls f (list-2 a v)) (push-at (need-table 1 "push" a) v 0)))
 (closed (js-push-any (a val) (v val)) val (push-at (need-table 1 "push" a) v 0))
 (closed (js-push (f val) (l val)) val
-  (if (= (list-count l) 2) (js-push-any (list-at l 0) (list-at l 1))
+  (if (js-proxied? (lua-first l)) (proxy-calls f l) (= (list-count l) 2) (js-push-any (list-at l 0) (list-at l 1))
     (let (a (need-table 1 "push" (lua-first l)) k (js-length) p (checked-place (layout-of a) k)
           n (max 0 (js-integer (slot-get (slot-or-hash a k p)))))
       (rec go (i 1)
@@ -218,45 +220,45 @@
     (if (= n 0) (val 0)
       (let (last (int-word (- n 1)) list (list-of a) many (load4 list 8) x (if (u< (- n 1) many) (at list n) (val 0)) v (if x x (lua-index a last)))
         (if (and x (= n many) (not (and (facts-say F-SHARED (val 0) a) (shared? list)))) (list-drops list n) (raw-set a last (val 0))) (if known (put-slot a known last) (length-becomes a k was p old last)) v))))
-(closed (js-pop (f val) (self val)) val (pop-at (need-table 1 "pop" self) 0))
+(closed (js-pop (f val) (self val)) val (if (js-proxied? self) (proxy-calls f (list-1 self)) (pop-at (need-table 1 "pop" self) 0)))
 (apart (js-shift (f val) (self val)) val
-  (let (a (need-table 1 "shift" self) n (js-size a) first (js-at a 0))
+  (if (js-proxied? self) (proxy-calls f (list-1 self)) (let (a (need-table 1 "shift" self) n (js-size a) first (js-at a 0))
     (if (= n 0) (val 0)
-      (do (rec go (i 1) (if (< i n) (do (js-put a (- i 1) (js-at a i)) (go (+ i 1))))) (js-put a (- n 1) (val 0)) (js-sized a (- n 1)) first))))
+      (do (rec go (i 1) (if (< i n) (do (js-put a (- i 1) (js-at a i)) (go (+ i 1))))) (js-put a (- n 1) (val 0)) (js-sized a (- n 1)) first)))))
 (apart (js-unshift (f val) (l val)) val
-  (let (a (need-table 1 "unshift" (lua-first l)) n (js-size a) k (- (list-count l) 1))
+  (if (js-proxied? (lua-first l)) (proxy-calls f l) (let (a (need-table 1 "unshift" (lua-first l)) n (js-size a) k (- (list-count l) 1))
     (rec go (i (- n 1)) (if (>= i 0) (do (js-put a (+ i k) (js-at a i)) (go (- i 1)))))
     (rec go (i 0) (if (< i k) (do (js-put a i (list-at l (+ i 1))) (go (+ i 1)))))
-    (js-sized a (+ n k)) (int-word (+ n k))))
+    (js-sized a (+ n k)) (int-word (+ n k)))))
 (apart (js-copied (to val) at (a val) from n) val
   (rec go (i 0) (if (< i n) (do (js-put to (+ at i) (js-at a (+ from i))) (go (+ i 1))) (js-sized to (+ at (max n 0))))))
-(apart (js-slice (f val) (l val)) val (let (a (lua-first l) n (js-size a) from (js-place-in l 1 n 0)) (js-copied (js-new f) 0 a from (- (js-place-in l 2 n n) from))))
+(apart (js-slice (f val) (l val)) val (if (js-proxied? (lua-first l)) (proxy-calls f l) (let (a (lua-first l) n (js-size a) from (js-place-in l 1 n 0)) (js-copied (js-new f) 0 a from (- (js-place-in l 2 n n) from)))))
 (apart (js-concat (f val) (l val)) val
   (let (to (js-new f))
     (rec go (i 0 n 0)
       (if (= i (list-count l)) to
-        (let (x (list-at l i))
+        (let (x (list-at l i) x (if (and (js-proxied? x) (js-array-like? x)) (proxy-plain x) x))
           (if (and (table? x) (= (meta-of x) (loadv f 24))) (do (js-copied to n x 0 (js-size x)) (go (+ i 1) (+ n (js-size x))))
             (do (js-put to n x) (js-sized to (+ n 1)) (go (+ i 1) (+ n 1)))))))))
 (apart (js-splice (f val) (l val)) val
-  (let (a (need-table 1 "splice" (lua-first l)) n (js-size a) from (js-place-in l 1 n 0) k (if (< (list-count l) 3) (- n from) (max 0 (min (js-integer (lua-pick l 2)) (- n from))))
+  (if (js-proxied? (lua-first l)) (proxy-calls f l) (let (a (need-table 1 "splice" (lua-first l)) n (js-size a) from (js-place-in l 1 n 0) k (if (< (list-count l) 3) (- n from) (max 0 (min (js-integer (lua-pick l 2)) (- n from))))
         out (js-copied (js-new f) 0 a from k) new (max 0 (- (list-count l) 3)) rest (js-copied (js-new f) 0 a (+ from k) (- n from k)))
     (rec go (i 0) (if (< i new) (do (js-put a (+ from i) (list-at l (+ i 3))) (go (+ i 1)))))
     (js-copied a (+ from new) rest 0 (- n from k))
     (rec go (i (- (+ n new) k)) (if (< i n) (do (js-put a i (val 0)) (go (+ i 1)))))
-    out))
+    out)))
 (apart (js-reverse (f val) (self val)) val
-  (let (a (need-table 1 "reverse" self) n (js-size a))
-    (rec go (i 0) (if (< i (- n i 1)) (let (x (js-at a i)) (do (js-put a i (js-at a (- n i 1))) (js-put a (- n i 1) x) (go (+ i 1)))))) a))
+  (if (js-proxied? self) (proxy-calls f (list-1 self)) (let (a (need-table 1 "reverse" self) n (js-size a))
+    (rec go (i 0) (if (< i (- n i 1)) (let (x (js-at a i)) (do (js-put a i (js-at a (- n i 1))) (js-put a (- n i 1) x) (go (+ i 1)))))) a)))
 (apart (js-joined (a val) (by val)) val
-  (let (n (js-size a))
+  (let (a (if (js-proxied? a) (proxy-plain a) a) n (js-size a))
     (rec go (i 0 s (text-buffer))
       (if (= i n) (text-done s)
         (let (x (js-at a i) s (if i (append-all s by) s)) (go (+ i 1) (if (js-nullish? x) s (append-all s (js-text x 0)))))))))
 (apart (js-join (f val) (self val) (by val)) val (js-joined self (if (= by 0) (letter ',') (js-text by 0))))
 (apart (js-show-array (f val) (self val)) val (js-joined self (letter ',')))
 (closed (js-find (f val) (l val)) val
-  (let (a (lua-first l) n (js-size a) x (lua-pick l 1)) (int-word (rec go (i (js-place-in l 2 n 0)) (if (>= i n) -1 (lua-eq (js-at a i) x) i (go (+ i 1)))))))
+  (let (a (lua-first l) a (if (js-proxied? a) (proxy-plain a) a) n (js-size a) x (lua-pick l 1)) (int-word (rec go (i (js-place-in l 2 n 0)) (if (>= i n) -1 (lua-eq (js-at a i) x) i (go (+ i 1)))))))
 ;; Two sorted halves become one, and what is equal keeps its order.
 (def (js-behind? (a val) (b val) (by val))
   (if (= a 0) (!= b 0) (= b 0) 0 (= by 0) (str-less (js-text b 0) (js-text a 0)) (f< 0.0 (as-float (lua-first (lua-call-3 by (val 0) a b))))))
@@ -270,10 +272,10 @@
           (and (< j end) (js-behind? (list-at b i) (list-at a j) by)) (do (list-put a to (list-at a j)) (go i (+ j 1) (+ to 1)))
           (do (list-put a to (list-at b i)) (go (+ i 1) j (+ to 1))))))))
 (apart (js-sort (f val) (self val) (by val)) val
-  (let (a (need-table 1 "sort" self) n (js-size a) l (fresh-list n) spare (fresh-list n))
+  (if (js-proxied? self) (proxy-calls f (list-2 self by)) (let (a (need-table 1 "sort" self) n (js-size a) l (fresh-list n) spare (fresh-list n))
     (rec go (i 0) (if (< i n) (do (list-put l i (js-at a i)) (go (+ i 1)))))
     (js-sort-part l spare by 0 n)
-    (rec go (i 0) (if (< i n) (do (js-put a i (list-at l i)) (go (+ i 1))))) a))
+    (rec go (i 0) (if (< i n) (do (js-put a i (list-at l i)) (go (+ i 1))))) a)))
 
 (closed (js-error (f val) (self val) (message val)) val
   (if (and (table? self) (js-comes-from self (loadv ROOTS R-ERROR-PROTO))) (do (if message (raw-set self (name-of "message") (js-text message 0))) self)
@@ -283,7 +285,7 @@
     (if message (raw-set e (name-of "message") (js-text message 0))) e))
 (def (range-error text) val (js-error-object (loadv ROOTS R-RANGE-PROTO) (str-text text)))
 (apart (js-show-error (f val) (self val)) val
-  (let (n (lua-index self (name-of "name")) m (lua-index self (name-of "message")) n (js-text n 0) m (if (= m 0) (empty-str) (js-text m 0)))
+  (let (n (js-read self (name-of "name")) m (js-read self (name-of "message")) n (js-text n 0) m (if (= m 0) (empty-str) (js-text m 0)))
     (if (= (str-len m) 0) n (= (str-len n) 0) m (str-join n (str-join (str-text ": ") m)))))
 (apart (js-show-regexp (f val) (self val)) val (str-join (str-text "/") (str-join (js-re-source self) (str-join (str-text "/") (re-flags-text (js-re-flags self))))))
 (closed (js-resolve (f val) (g val) (key val)) val

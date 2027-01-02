@@ -1026,7 +1026,7 @@
 ;; The four text cursors grow down. A single operation may emit on several sides.
 (rare (text-cursors) (+ (load8 TEXT-AT 0) (load8 TEXT-AT CALLING) (load8 TEXT-AT COLD) (load8 TEXT-AT RAREST)))
 (def (operation-cost i bytes)
-  (if (> bytes OP-BYTES) (over-budget "printer row, bytes, limit\n" i bytes OP-BYTES)))
+  (let (limit (+ OP-BYTES (* 8 (load8 VALUES-TOP 0)))) (if (> bytes limit) (over-budget "printer row, bytes, limit\n" i bytes limit))))   ; a call puts away each value that is needed behind it
 ;; Prints the rows from i down to the one behind STOP.
 (closed (print-rows i stop)
   (if (> i stop)
@@ -2019,13 +2019,27 @@
                     (go (+ retries 1)))))))))
     (let (b (placed (fn n) source limit)) (store8 OWN-AT 0 mark) (block-cost 5 n b) b)))
 ;; WHOLE NUMBERS THAT ARE ONLY THE BITS OF FLOATS live in a float register: all that writes one loads or moves a float, and all that reads it wants one.
-(def WRITTEN 1) (def AS-FLOAT 2) (def NOT-FLOAT 4)
+(def WRITTEN 1) (def AS-FLOAT 2) (def NOT-FLOAT 4) (def FROM-LOAD 8)
+(def (kept-step? v) (or (= v (kept-constant)) (= (- 0 v) (kept-constant))))
 (def (float-read-op op) (or (u< (- op 40) 8) (u< (- op 49) 2) (packed? op)))
 (def (used-as r how) (let (at (reg-at r)) (store1 at 24 (| (load1 at 24) how))))
 (def (float-kept r) (if (= (its-kind r) NUM) AS-FLOAT NOT-FLOAT))
+(def (unboxes-float? row)
+  (let (op (row-op row) d (row-d row))
+    (and (u< (- op 24) 2) (fixed (row-b row)) (kept-step? (step-delta row))
+         (= (fact-uses (its-fact d)) 1) (made-once d)
+         (let (u (its-row (fact-last (its-fact d))))
+           (and (= (row-op u) 1) (= (row-a u) d) (= (its-kind (row-d u)) NUM))))))
+(def (unboxes-cast? row)
+  (let (d (row-d row))
+    (and (= (row-op row) 1) (= (its-kind d) INT) (= (fact-uses (its-fact d)) 1) (made-once d)
+         (unboxes-float? (its-row (fact-last (its-fact d)))))))
 (def (float-read r row)
   (let (op (row-op row))
-    (used-as r (if (or (float-read-op op) (and (= op 62) (constant-of (row-b row)))) AS-FLOAT (= op 1) (float-kept (row-d row)) (and (= op 23) (= r (row-d row))) 0 NOT-FLOAT))))
+    (used-as r (if (or (float-read-op op) (and (= op 62) (constant-of (row-b row))) (and (= r (row-a row)) (or (unboxes-float? row) (unboxes-cast? row)))) AS-FLOAT
+                 (= op 1) (float-kept (row-d row))
+                 (and (= op 23) (= r (row-d row))) 0
+                 NOT-FLOAT))))
 ;; One that gets NUM may let those that it is moved to or from follow.
 (closed (promote-floats again)
   (let (f (load8 PRINTED 0) regs (fn-registers f) n (fn-count f))
@@ -2034,13 +2048,26 @@
                       (if (= i n) flt
                         (let (row (its-row i) op (row-op row)
                               is-f (or (float-read-op op) (= op 62) (and (= op 1) (or (= (its-kind (row-a row)) NUM) (= (its-kind (row-d row)) NUM)))))
-                          (if (writes op) (used-as (row-d row) (| WRITTEN (if (= op 19) 0 (= op 1) (| AS-FLOAT (float-kept (row-a row))) (and (= op 62) (= (constant-of (row-b row)) 0)) AS-FLOAT NOT-FLOAT))))
+                          (if (writes op)
+                            (if (= (its-kind (row-d row)) VAL)
+                              (used-as (row-d row)
+                                (| WRITTEN
+                                   (if (= op 1)
+                                       (if (let (a (row-a row) m (if (made-once a) (made-row a) -1))
+                                             (and (>= m 0) (loads (its-op m)) (> (its-op m) 18)))
+                                         FROM-LOAD 0)
+                                     (or (= op 19) (= op 39)) FROM-LOAD
+                                     NOT-FLOAT)))
+                              (used-as (row-d row) (| WRITTEN (if (= op 19) 0 (= op 1) (| AS-FLOAT (float-kept (row-a row))) (and (= op 62) (= (constant-of (row-b row)) 0)) AS-FLOAT NOT-FLOAT)))))
                           (reads row float-read (int row))
                           (go (+ i 1) (| flt is-f))))))
       (if (and any-float
                (rec go (r (fn-params f) any 0)
                  (if (< r regs)
-                   (if (and (= (its-kind r) INT) (= (load1 (reg-at r) 24) (| WRITTEN AS-FLOAT))) (do (store1 (its-fact r) 6 NUM) (go (+ r 1) 1)) (go (+ r 1) any))
+                   (if (or (and (= (its-kind r) INT) (= (load1 (reg-at r) 24) (| WRITTEN AS-FLOAT)))
+                           (and (= (its-kind r) VAL) (not (made-once r)) (= (load1 (reg-at r) 24) (| WRITTEN AS-FLOAT FROM-LOAD))))
+                     (do (store1 (its-fact r) 6 NUM) (go (+ r 1) 1))
+                     (go (+ r 1) any))
                    any)))
         (promote-floats 1)))))
 ;; NUMBERS OF 32 BITS (op 62). What is worked out with the floats that two of them become, and made one of 32 bits at once, is the same worked out with 32 bits (+ - * / and the root

@@ -1,0 +1,4 @@
+1 1 1
+undefined 0
+true no no
+1 2
