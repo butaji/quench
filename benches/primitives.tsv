@@ -112,3 +112,30 @@ whole-part	here	1000	one place kept inside and split into cell and rest	NavierSt
 field-add	here	4356	one cell of a field, another one times a number added	NavierStokes
 field-clear	here	4356	one cell of three fields set to 0	NavierStokes
 short-row	here	40	one call of am for a row of one digit	Crypto
+branch-random	here	1	one branch that random data decides	WebAssembly
+call-direct	here	1	one call of a small function	WebAssembly
+call-from-js	here	1	one call from JavaScript into a module	WebAssembly
+call-indirect	here	1	one call through a table	WebAssembly
+call-to-js	here	1	one call of a JavaScript function	WebAssembly
+call-with-stack	here	1	one call that takes room in the memory's own stack	WebAssembly
+dispatch	here	1	one step of an interpreter: load, jump table, small operation	WebAssembly
+exception	here	1	one exception thrown and caught	WebAssembly
+f32x4-muladd	here	1	four products added	WebAssembly
+f32x4-relaxed-muladd	here	1	four fused products added	WebAssembly
+f64-dot	here	1	one product added	WebAssembly
+gc-array	here	1	one element of an array object	WebAssembly
+gc-cast	here	1	one cast to a class	WebAssembly
+gc-field-chain	here	1	one field read on the way through objects	WebAssembly
+gc-field-write	here	1	one field written	WebAssembly
+gc-new	here	1	one object made	WebAssembly
+gc-virtual-call	here	1	one method called through its object's table	WebAssembly
+i32-hash	here	1	one round of a 32-bit hash	WebAssembly
+i64-mix	here	1	one round of a 64-bit hash	WebAssembly
+i64x2-blamka	here	1	one BlaMka step over two words	WebAssembly
+i8-dot	here	1	eight byte products added	WebAssembly
+load	here	1	one 32-bit load	WebAssembly
+memory-copy-32	here	1	32 bytes copied	WebAssembly
+memory-fill-4k	here	1	4096 bytes filled	WebAssembly
+pointer-chase	here	1	one load that says where the next is	WebAssembly
+store	here	1	one 32-bit store	WebAssembly
+v128-copy	here	1	16 bytes moved	WebAssembly

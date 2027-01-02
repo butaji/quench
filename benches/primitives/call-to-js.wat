@@ -1,0 +1,1 @@
+(module (import "env" "f" (func $f (param i32) (result i32))) (func (export "run") (param $n i32) (result i32) (local $i i32) (local $s i32) (local $v v128) (local $w v128) (loop $l (local.set $s (call $f (local.get $s))) (local.set $i (i32.add (local.get $i) (i32.const 1))) (br_if $l (i32.lt_u (local.get $i) (local.get $n)))) (local.get $s)))
