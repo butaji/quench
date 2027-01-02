@@ -63,6 +63,13 @@
 (def (small v) (= (>>> (<< v 56) 56) v))
 ;; A condition's number, or ALWAYS. JUMP-AT, JUMP-TO: the last jump of each text that is always taken, until something stands in front of it.
 (def ALWAYS 16)
+;; x if row r, (bits of x << 1) - 1 u< 0xffe0000000000000, asks whether the number x is neither nought nor NaN and nobody else reads what comes between, or -1.
+;; One comparison with nought says that: it finds both alike.
+(def (truth-asked op r i)
+  (let (at (if (and (= op 38) (fixed (row-b r)) (= (constant-of (row-b r)) 0xffe0000000000000)) (sum-of (row-a r) i) -1) s (its-row at)
+        at (if (and (>= at 0) (= (row-op s) 24) (fixed (row-b s)) (= (constant-of (row-b s)) -1)) (sum-of (row-a s) i) -1) s (its-row at)
+        x (if (and (>= at 0) (= (row-op s) 33) (fixed (row-b s)) (= (constant-of (row-b s)) 1)) (row-a s) -1))
+    (if (and (>= x 0) (= (its-kind x) NUM)) x -1)))
 ;; A branch to an unconditional jump can go straight to its destination.
 (def (label-new)
   (flush-stack)
