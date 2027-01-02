@@ -189,7 +189,7 @@
 (def (js-declared-before?) (or (comes? 'var') (js-top)))
 (def (for-good? k) (= k 'const'))
 (def (no-value fixed r) (if fixed (syntax "initializer expected") r (constant r (val 0))))
-(def (js-arity (f val)) (>> (load8 f 8) JS-ARITY))
+(def (js-arity (f val)) (& (>> (load8 f 8) JS-ARITY) 255))
 (def (js-fixed-length? (t val) (k val)) (and (function-object? t) (str? k) (str-same k (js-length))))
 (closed (js-length-write (f val) (t val) (k val)) val
   (if (js-fixed-length? t (key-of k))
@@ -509,6 +509,7 @@
       (let (p (js-instance (loadv ROOTS R-OBJECT-PROTO) (val 0)))
         (if (js-arity f) (raw-set p (name-of "constructor") f)) (raw-set t (js-prototype) p)))
     (let (arity (js-arity f)) (if arity (raw-set t (js-length) (int-word (- arity 1)))))
+    (if (>> (load8 f 8) JS-NAMES) (raw-set t (name-of "name") (js-called f)))
     (store8 f 16 t) t))
 (ahead (js-instance (p val) (many val)) val
   (let (t (lua-table (loadv ROOTS R-EMPTY) many))

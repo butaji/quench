@@ -80,7 +80,8 @@
 (def R-LAST-TEXT (+ R-NO-MEMORY 232))   ; of a regular expression's last match: in which text, by which program, from where
 (def R-LAST-PROG (+ R-NO-MEMORY 240))
 (def R-LAST-AT (+ R-NO-MEMORY 248))
-(def (fixed-roots) (+ R-NO-MEMORY (if JS 256 8)))
+(def R-CALLED (+ R-NO-MEMORY 256))   ; the names of functions (js/called.qc)
+(def (fixed-roots) (+ R-NO-MEMORY (if JS 264 8)))
 
 (def (number? (v val)) (or (int? v) (float? v) (boxed? v)))
 (quiet (js-float (v val)) num (if JS (to-num (js-number-plain v)) 0.0))
