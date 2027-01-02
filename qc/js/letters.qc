@@ -85,10 +85,12 @@
         own (re-cuts prog) many (if own own USUAL-CUTS) cuts (if own (re-cuts-at prog) USUAL-LETTERS) places (kind-places out n))
     (rec go (i 0 k 0)
       (if (>= i n) (do (if pairs (do (store4 places (<< k 2) n) (store4 out 12 1))) (store4 out 8 k) out)
-        (let (c (if pairs (code-at s i) (wide-at s i)))
+        (let (p (+ (int s) BYTES (<< i 1)) low (if pairs 0 (low-units p (- n i))))
+         (if low (do (units-packed (+ (int out) BYTES k) p low) (go (+ i low) (+ k low)))
+         (let (c (if pairs (code-at s i) (wide-at s i)))
           (store1 (+ (int out) k) BYTES (if (< c 128) c (& (cut-word cuts (cut-of cuts many c)) 255)))
           (if pairs (store4 places (<< k 2) i))
-          (go (+ i 1 (two-units? c)) (+ k 1)))))))
+          (go (+ i 1 (two-units? c)) (+ k 1)))))))))
 (def (kind-places (seen val) n) (+ (int seen) BYTES (align8 n)))
 ;; The patterns that have read the last wide text, and what they saw: without letters of its own a pattern sees what others do.
 (closed (seen-by (prog val) (s val)) val

@@ -469,10 +469,13 @@
 ;; Where a number or a text will do.
 (def (js-plain-any (x val)) val (if (js-object? x) (js-asked x 2) x))
 (def (js-number (x val)) val (js-number-plain (js-plain x)))
+(rare (js-number-else (x val)) val
+  (if (= x TRUE) (int-word 1) (or (= x FALSE) (= x JS-NULL) (and (str? x) (all-white? x))) (int-word 0)
+    (and (str? x) (wide? x)) (let (t (trimmed x 3)) (if (wide? t) (num-val (num F-NAN)) (js-number-plain t)))
+    (big? x) (js-type-fails "Cannot convert a BigInt value to a number") (num-val (num F-NAN))))
 (def (js-number-plain (x val)) val
   (if (int? x) x (float? x) (num-val (num-of x))
-    (let (n (if (str? x) (text-number x) (boxed? x) (num-val (float (int-of x))) (val 0)))
-      (if n n (and (str? x) (wide? x)) (let (t (trimmed x 3)) (if (wide? t) (num-val (num F-NAN)) (js-number-plain t))) (= x TRUE) (int-word 1) (or (= x FALSE) (= x JS-NULL) (and (str? x) (all-white? x))) (int-word 0) (big? x) (js-type-fails "Cannot convert a BigInt value to a number") (num-val (num F-NAN))))))
+    (let (n (if (str? x) (text-number x) (boxed? x) (num-val (float (int-of x))) (val 0))) (if n n (js-number-else x)))))
 (rare (js-integer-other (x val))
   (let (n (js-number x)) (if (int? n) (int-of n)
     (let (a (num-of n)) (if (odd-num a) 0 (trunc (rest-of a 4294967296.0)))))))
