@@ -827,8 +827,9 @@
 (def (made-with k) (- 0 k))
 (def (always-there? m k) (and (table-being m) (some? (fact-of-both m (made-with k))) (stays-there? m k)))
 ;; Once it is there, nobody puts nil there.
-(rare (stays-there? m k)
-  (and (or (> k ANY-KEY) (= k META)) (table-being m) (some? (fact-of-both m k)) (no-nil? m k) (no-nil? m ANY-KEY)
+(rare (stays-there? m k) (and (may-stay? m k) (no-nil? m k)))
+(rare (may-stay? m k)
+  (and (or (> k ANY-KEY) (= k META)) (table-being m) (some? (fact-of-both m k)) (no-nil? m ANY-KEY)
     (or (not (lost? m)) (and (no-nil? UNSEEN k) (no-nil? UNSEEN ANY-KEY)))))
 (rare (no-nil? m k) (let (p (fact-of-both m k) s (being-in p)) (or (not (some? p)) (> (load8 p 16) 0) (< (load8 p 24) 0) (and (< s PLAIN-VALUE) (= (& s 1) 0)))))
 ;; A list only gets longer if nil is never put into it: so it has as many elements as it was made with.
@@ -1157,6 +1158,7 @@
       (and alone (= g lua-index))
         (let (bit (born-bit x k)) (if (& bits bit) UNTOUCHED (and JS bit) (do (store8 x 0 (& (load8 x 0) (^ bit -1))) UNTOUCHED) SHOWN))
       (and JS (= g js-self)) ALIAS
+      (and JS (= g js-constructor)) UNTOUCHED     ; it only remembers which one is new
       (if JS (and alone (= g js-linked)) (and (u< (- g lua-one-0) (* 2 CALL-LIST)) (= (load8 at 24) (| K-FN (<< lib-setmetatable 8))) (fresh-bit? mine (row-arg pc 1)) (not (any-of? pc 2 mine))))
         (do (store8 x 24 (| bits (born-bit x META))) ALIAS)
       (and (u< (- g lua-one-0) (* 2 CALL-LIST)) (< deep 4))
@@ -1196,7 +1198,7 @@
             (store8 SET-COUNT 0 from)
             (rec go (i from)
               (if (< i end)
-                (do (if (and (& (load8 x 0) (<< 1 (- i from))) (or (= (load8 (set-at i) 8) META) (not (redirected? m))) (not (some? (fact-of-both m (made-with (load8 (set-at i) 8))))) (stays-there? m (load8 (set-at i) 8)))
+                (do (if (and (& (load8 x 0) (<< 1 (- i from))) (or (= (load8 (set-at i) 8) META) (not (redirected? m))) (not (some? (fact-of-both m (made-with (load8 (set-at i) 8))))) (may-stay? m (load8 (set-at i) 8)))
                       (do (copy8 (set-at (load8 SET-COUNT 0)) (set-at i) 2) (store8 SET-COUNT 0 (+ (load8 SET-COUNT 0) 1))))
                     (go (+ i 1))))))))))
 (def (set-known) (rec go (i 0) (if (< i (load8 SET-COUNT 0)) (do (join! (fact-place (load8 (set-at i) 0) (made-with (load8 (set-at i) 8))) 0 0 NIL) (go (+ i 1))))))
@@ -1878,8 +1880,8 @@
   (if (not (some? p)) NEVER
     (formed v)
       (let (l (load8 p 16) h (load8 p 24))
-        ;; a range as wide as a half word decides nothing
-        (if (= l h) (const l VAL) (do (if (and (= (kind (made-a v)) INT) (>= l AT-HAND) (>= h l) (< h 0) (u< (- h l) (<< 1 31))) (narrow (made-a v) (int48 (val l)) (int48 (val h)))) v)))
+        ;; a range as wide as a half word decides nothing but the sign
+        (if (= l h) (const l VAL) (do (if (and (= (kind (made-a v)) INT) (>= l AT-HAND) (>= h l) (< h 0) (or (u< (- h l) (<< 1 31)) (>= (int48 (val l)) 0))) (do (narrow (made-a v) (int48 (val l)) (int48 (val h))) (narrow v l h))) v)))
     (known v) (let (one (one-of (being v)))
                 (if (and (= one 0) (= (where-now (being-in p)) (lo v))) (being! v (being-in p))
                   ;; which function it is stands in the object itself

@@ -136,7 +136,7 @@
             (and (> n 1) (read1 (+ r 6) g x where)))))))
 ;; Each run asks where values end, so that one is called by its name: a run that does nothing else with a function as a value reads no record of ours.
 (def (read1 p g x where)
-  (let (r (load2 p 0)) (if (= r NONE) 0 (= g put-into) (do (put-into r (pointer x)) 0) g (do (call g (if where (int p) r) x) 0) (= r x))))
+  (let (r (load2 p 0)) (if (= r NONE) 0 where (do (call g (int p) x) 0) (= g put-into) (do (put-into r (pointer x)) 0) g (do (call g r x) 0) (= r x))))
 ;; Operations on two registers without memory, and on one.
 (def (two op) (and (u< (- op 24) 39) (& (>> 0x4000ef7fff (- op 24)) 1)))
 ;; Unary opcodes 44, 48–50, 54 and 61 occupy bits 0, 4–6, 10 and 17 relative to 44.

@@ -81,7 +81,7 @@
           (go (+ i 1)))))))
 (def (in-range (v val) lo hi k lay)
   (if (and (= k 0) (= lo LOWEST) (= hi HIGHEST)) 1
-    (and (js-nullish? v) (<= lo (int v)) (>= hi (int v)) (> k 0) (!= k (of-form num-val))) 1
+    (and (> k 0) (!= k (of-form num-val)) (or (and (= lo 0) (= v 0)) (and (= hi BELOW-TAG) (= v JS-NULL)))) 1
     (= k (of-form num-val)) (float? v)
     (and (= lo AT-HAND) (= hi -1)) (small? v)
     (and (or (= lo LO-30) (= lo LO-U30)) (= hi HI-30)) (small-30? v lo)
