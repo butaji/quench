@@ -154,7 +154,8 @@
 (def (js-eq (a val) (b val))
   (if (words-or-nil? a b) (= a b)
     (ints? a b) (= (int-of a) (int-of b))
-    (js-nullish? a) (js-nullish? b) (js-nullish? b) 0
+    ;; What stands on the right is mostly the literal: then the value is the one test of a, and who branches on it knows a afterwards.
+    (js-nullish? b) (js-nullish? a) (js-nullish? a) 0
     (or (and (number? a) (number? b)) (and (str? a) (str? b)) (and (table? a) (table? b))) (lua-eq a b)
     (and JS (big-among? a b)) (js-big-eq a b)
     (js-no-objects? a b) (js-eq-other a b)
@@ -177,7 +178,7 @@
 (def (or-missed (t val) (k val) (v val)) val (if (or v (= (facts-say F-META (val -1) t) 0) (= (facts-say F-HAS-INDEX k t) 0)) v (index-missed t k)))
 (ahead (index-non-int (t val) (k val)) val
   (if (= (facts-say F-EXACT k k) 1)
-    (let (w (whole-of k)) (or-missed t w (integer-get t w)))
+    (let (w (whole-of k)) (or-missed t w (integer-far t w)))
     (let (p (home-place t k))
       (if p (or-missed t k (field-at t k p))
         (and JS (odd-key? k)) (index-by-key t k)
@@ -215,7 +216,7 @@
     (let (known (facts-say F-PLACE k t))
       (if (and JS (= (facts-say F-DENSE k t) 1)) (int-word (load4 (list-of t) 8))
         (!= known -1) (index-known t k known)
-        (int? k) (let (i (list-index k) list (list-of t) view (if JS (view-known list) 0))
+        (int? k) (let (i (list-index k) list (list-for t) view (if JS (view-known list) 0))
                    (if (and JS (view-is? list i view)) (view-read-in list i view)
                    (or-missed t k (if (u< i (list-count-known t list)) (told (under-key ELEMENT) (at list (+ i 1)) t) (outside-list t k i)))))
         (index-non-int t k)))))
@@ -544,7 +545,7 @@
   (let (known (facts-say F-PLACE k t) w (in-its-form t k v))
     (do (if (not (table? t)) (set-other t k w (this-row))
           (and (u< (+ known 6) 6) (int? k))
-            (let (list (list-of t) view (if JS (view-known list) 0))
+            (let (list (list-for t) view (if JS (view-known list) 0))
               (if (and JS (view-is? list (list-index k) view) (view-takes? view w)) (view-put-in list (list-index k) view w)
                 (< known -1) (special-list-set t k (at-hand w) list known)
                 (set-in t k (at-hand w) list (list-count-known t list) (or (= (facts-say F-META (val -1) t) 0) (= (facts-say F-NO-NEWINDEX (val 0) (val 0)) 1)))))
@@ -611,6 +612,6 @@
   (if (& (int n) REGIONAL) (let (w (load8 REGION 16)) (do (store8 REGION 16 (- (load8 REGION 0) (load8 REGION 24))) (int-val w)))
     (round-free? n) (let (w (load8 HELD-FROM 0)) (do (store8 HELD-FROM 0 NOTHING-HELD) (int-val w))) (val 0)))
 (def (lua-floor-back (w val) (n val)) val
-  (do (if (& (int n) REGIONAL) (do (store8 REGION 0 (min (load8 REGION 0) (+ (load8 REGION 24) (load8 REGION 16)))) (store8 REGION 16 (int-of w)))
+  (do (if (& (int n) REGIONAL) (do (store8 REGION 0 (min (load8 REGION 0) (+ (load8 REGION 24) (load8 REGION 16)))) (if (and (block-on B-AFAR) (load8 AFAR 24)) (afar-rounded)) (store8 REGION 16 (int-of w)))
         (= w (val 0)) 0 (store8 HELD-FROM 0 (min (load8 HELD-FROM 0) (int-of w)))) w))
 (def (lua-free (m val) (n val)) val (do (if (& (int n) REGIONAL) (if (!= (int-of m) (load8 REGION 32)) (region-grows (int-of m))) (= m (val 0)) 0 (if (<= (int-of m) (load8 HELD-FROM 0)) (store8 HEAP 0 (pointer (int-of m))))) m))

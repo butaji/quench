@@ -349,7 +349,7 @@
         (if (>= p 0)
           (let (x (place-key t p))
             (if (or (table? x) (js-hidden? t p)) (go t (if (or (table? x) (js-never-shown? t x) (> (- p (listed t)) (place-of (layout-of t) (js-hidden-key)))) x (js-hidden-key)))   ; the last of those that are
-              (rec shadow (o (js-own-holder obj)) (if (= o t) 0 (if (int? x) (integer-get o x) (field-get o x)) 1 (shadow (meta-of o)))) (go t x) x))
+              (rec shadow (o (js-own-holder obj)) (if (= o t) 0 (if (int? x) (integer-far o x) (field-get o x)) 1 (shadow (meta-of o)))) (go t x) x))
           (table? (meta-of t)) (go (meta-of t) (if (< i 0) k (val 0))) (val 0))))))
 (def (js-plain-const? (v val)) (or (js-nullish? v) (= (tag-of v) T-BOOL) (small? v) (float? v)))
 (closed (js-share-array p0 n) val
@@ -717,7 +717,7 @@
         (go-back-to start)))
     outer))
 (def (js-read-again) (do (store8 PASSES 0 0) (store8 JS-STRICT 0 (eval-strict?))))
-(def (js-read-from p) (store8 NOTES-END 0 0) (store8 NODE-CJS-TOP-REQUIRE 0 0) (store8 SOURCE-AT 0 p) (store8 AHEAD-AT 0 0) (store8 LEAPS 0 0) (clear-wide FUNCTION-ENDS 4096) (clear-wide EARLY 1024) (clear-wide MISSED (* 4 NAMES-MISSED)) (clear-wide TOP-USED 512) (clear-wide MARKS 4096))
+(def (js-read-from p) (store8 JS-MODULE-READ 0 0) (store8 NOTES-END 0 0) (store8 NODE-CJS-TOP-REQUIRE 0 0) (store8 SOURCE-AT 0 p) (store8 AHEAD-AT 0 0) (store8 LEAPS 0 0) (clear-wide FUNCTION-ENDS 4096) (clear-wide EARLY 1024) (clear-wide MISSED (* 4 NAMES-MISSED)) (clear-wide TOP-USED 512) (clear-wide MARKS 4096))
 (def NAMES-VAR 1) (def NAMES-INNER 3) (def NAMES-FUNCTION 4) (def NAMES-LEXICAL 5) (def NAMES-CONST 6)
 (def IN-HEAD 8)   ; beside it: in the head of a loop, where `in` ends the names
 (def (js-top-require-declared? head)

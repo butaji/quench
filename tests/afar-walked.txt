@@ -1,0 +1,6 @@
+{"1":"one","3":"three","car":1,"cdr":2,"zz":29} 1,3,a3,b,zz [["1","one"],["3","three"],["car",1],["cdr",2],["zz",29]] {"1":"one","3":"three","a3":3,"b":null,"zz":28}
+true undefined false three true false true {"3":"three","cdr":2} undefined
+{"3":"three","cdr":2} 2 three
+p q 1 undefined undefined
+7 7 ---three---
+by text by text

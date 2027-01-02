@@ -60,7 +60,7 @@
   (and (= key (loadv ROOTS R-MAKER))
     (let (f (field-get t key)) (and (function-object? f) (> (size-of f) 16) (table? (loadv f 16)) (= (field-get (loadv f 16) (js-prototype)) t)))))
 ;; What an array, an error, a pattern or a function has from its maker.
-(def (js-never-shown? (t val) (k val)) (or (js-own-name? k) (js-maker-link? t k) (and (= k (js-length)) (or (js-any-array? t) (= (meta-of t) (loadv ROOTS R-GIVEN-PROTO)) (typed? (list-of t)))) (and (str? k) (!= (meta-of t) (loadv ROOTS R-OBJECT-PROTO)) (js-made-with? t k))))
+(def (js-never-shown? (t val) (k val)) (or (js-own-name? k) (js-maker-link? t k) (and (= k (js-length)) (or (js-any-array? t) (= (meta-of t) (loadv ROOTS R-GIVEN-PROTO)) (typed? (list-for t)))) (and (str? k) (!= (meta-of t) (loadv ROOTS R-OBJECT-PROTO)) (js-made-with? t k))))
 (rare (js-made-with? (t val) (k val)) (or (and (or (= k (js-prototype)) (= k (js-length))) (js-comes-from t (loadv ROOTS R-FUNCTION-PROTO))) (and (or (= k (name-of "message")) (= k (name-of "stack"))) (js-comes-from t (loadv ROOTS R-ERROR-PROTO))) (and (= (meta-of t) (loadv ROOTS R-REGEXP-PROTO)) (>= (place-of (js-re-layout) k) 0))))
 (def (js-hidden-by-mark? (t val) p) (let (m (place-of (layout-of t) (js-hidden-key))) (and (>= m 0) (let (i (- p (listed t)) to (place-value t (+ m (listed t)))) (and (>= i 0) (<= i (if (int? to) (max m (- (int-of to) 1)) m)))))))
 (def (js-own-holder (x val)) val (if (table? x) x (function-object? x) (js-home x) (val 0)))
@@ -82,7 +82,8 @@
 (def (undefined-next p (k val)) (if (and (= (load4 p 0) 0x65646e75) k) (let (p (undefined-place k)) (store1 p 0 (| (load1 p 0) (<< 1 (& (name-bit k) 7)))))))   ; `unde`
 (def (undefined-said? (k val)) (& (>> (load1 (undefined-place k) 0) (& (name-bit k) 7)) 1))
 (def (hidden-at? (t val) (k val)) (and (str? k) (undefined-said? k) (hides? t k)))
-(rare (hides? (t val) (k val)) (and (table? t) (let (p (place-of (layout-of t) k)) (and (>= p 0) (js-holds-nothing? t p)))))
+(rare (hides? (t val) (k val)) (and (table? t) (let (p (place-of (layout-of t) k)) (if (and (< p 0) (afar? t)) (hides-afar? t k) (and (>= p 0) (js-holds-nothing? t p))))))
+(rare (hides-afar? (t val) (k val)) (hides? (afar-of t) k))
 (closed (js-holds-nothing? (t val) i)
   (let (k (at (keys-of (layout-of t)) i) m (meta-of t))
     (and (!= k 0) (str? k) (or (= m 0) (= m (loadv ROOTS R-OBJECT-PROTO)) (& (>> (load1 (sure-place k) 0) (& (name-bit k) 7)) 1)))))
@@ -92,7 +93,7 @@
 (def (js-holed (f val) (a val)) val (do (note-in-list a HOLES) a))
 (def (js-gap (f val) (self val) (o val) (k val)) val (lua-bool (= (js-has-nowhere o k) FALSE)))
 (def (js-full (f val) (self val) (a val)) val (do (if (and (js-any-array? a) (list-says? a HOLES)) (let (l (list-of a)) (store4 l 12 (& (load4 l 12) (^ HOLES -1))))) a))
-(def (js-has? (t val) (k val)) (or (!= (raw-get t k) 0) (and (int? k) (js-filled? t) (u< (int-of k) (js-size t))) (and (not (int? k)) (let (p (place-of (layout-of t) k)) (and (>= p 0) (js-holds-nothing? t p))))))
+(def (js-has? (t val) (k val)) (or (!= (raw-get t k) 0) (and (int? k) (js-filled? t) (u< (int-of k) (js-size t))) (and (not (int? k)) (hides? t k))))
 (rare (js-has-nowhere (x val) (k val)) val
   (let (o (js-own-holder x) k (js-key k))
     (if (= o 0) (fails "Cannot use 'in' operator to search for a key in what is no object")

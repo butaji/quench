@@ -66,7 +66,7 @@
   (rec go (r (+ WAYS-AS LISTS) n 0)
     (if (not (load1 r 0)) n
       (let (used (rec go (i 0 used 0)
-          (if (= i 9000) used
+          (if (or (= i 90000) (and (>= i 9000) (>= used 3))) used   ; who is met seldom is looked for longer
             (do (rec name (k 0) (if (< k 8) (do (store8 (+ GIVEN-VALUES (* 8 k)) 0 (close-to (% (>> (* (+ i 1) (+ (* 2 k) 0x9e3779b97f4a7c15)) (+ 20 (* 5 k))) 90))) (name (+ k 1)))))
                 (store8 GIVEN-VALUES 48 (<< 1 (% i 63)))
                 (go (+ i 1) (+ used (= (catch checked (val r)) (val 1))))))))

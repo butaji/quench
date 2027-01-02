@@ -71,7 +71,7 @@
 (def (threads-unseen) (rec go (c (if (block-on B-THREADS) (load8 THREADS 0) 0)) (if c (do (store8 c T-SEEN 0) (go (load8 c T-NEXT))))))
 ;; Until nothing more turns out to be alive.
 (closed (weak-walk q h from size) (if (and (long-table? h) (weak-met q from size)) 0 (object-met 0 q h from size)))
-(closed (all-met from size) (do (drained weak-walk from size) (if (| (threads-met from size) (weak-tables LET-LIVE from size)) (all-met from size))))
+(closed (all-met from size) (do (drained weak-walk from size) (if (| (| (threads-met from size) (weak-tables LET-LIVE from size)) (if (any-afar?) (afar-met from size) 0)) (all-met from size))))
 ;; Those of KEPT that are dead are due, and alive until their function has been called. `finalizer-kept` has made room for them.
 (closed (dead-due (kept val) from size)
   (let (list (list-of kept) n (load4 list 8) due (list-of (gc-word A-DUE)))

@@ -371,6 +371,11 @@ check_output "Native CJS require (default)" "$native_probe" target/quench tests/
 check_output "Native CJS require (no JIT)" "$native_probe" target/quench --no-jit tests/native-node/require-probe.cjs
 target/quench aot tests/native-node/require-probe.cjs target/native-require
 check_output "Native CJS require (AOT)" "$native_probe" target/native-require
+native_resolve=$(cat tests/native-node/require-resolve.expected)
+check_output "Native CJS require.resolve" "$native_resolve" target/quench tests/native-node/require-resolve.cjs
+check_output "Native CJS require.resolve (no JIT)" "$native_resolve" target/quench --no-jit tests/native-node/require-resolve.cjs
+target/quench aot tests/native-node/require-resolve.cjs target/native-require-resolve
+check_output "Native CJS require.resolve (AOT)" "$native_resolve" target/native-require-resolve
 check_output "Native CJS hoists" "$native_hoists" target/quench tests/native-node/require-hoists.cjs
 check_output "Native CJS hoists (no JIT)" "$native_hoists" target/quench --no-jit tests/native-node/require-hoists.cjs
 target/quench aot tests/native-node/require-hoists.cjs target/native-require-hoists
@@ -392,6 +397,11 @@ check_output "Native CJS path parse and format" "$native_path_parse" target/quen
 check_output "Native CJS path parse and format (no JIT)" "$native_path_parse" target/quench --no-jit tests/native-node/require-path-parse-format.cjs
 target/quench aot tests/native-node/require-path-parse-format.cjs target/native-require-path-parse-format
 check_output "Native CJS path parse and format (AOT)" "$native_path_parse" target/native-require-path-parse-format
+native_path_resolve=$(cat tests/native-node/require-path-resolve-relative.expected)
+check_output "Native CJS path resolve and relative" "$native_path_resolve" target/quench tests/native-node/require-path-resolve-relative.cjs
+check_output "Native CJS path resolve and relative (no JIT)" "$native_path_resolve" target/quench --no-jit tests/native-node/require-path-resolve-relative.cjs
+target/quench aot tests/native-node/require-path-resolve-relative.cjs target/native-require-path-resolve-relative
+check_output "Native CJS path resolve and relative (AOT)" "$native_path_resolve" target/native-require-path-resolve-relative
 check_output "Native CJS private require root survives allocation" "undefined true /b" target/quench tests/native-node/require-root-gc.cjs
 check_output "Native CJS private require root survives allocation (no JIT)" "undefined true /b" target/quench --no-jit tests/native-node/require-root-gc.cjs
 target/quench aot tests/native-node/require-root-gc.cjs target/native-require-root-gc
@@ -400,6 +410,15 @@ check_output "CJS strings and comments do not expose require" "require(\"path\")
 check_output "CJS strings and comments do not expose require (no JIT)" "require(\"path\") undefined false" target/quench --no-jit tests/native-node/strings-comments.cjs
 target/quench aot tests/native-node/strings-comments.cjs target/native-cjs-no-require
 check_output "CJS strings and comments do not expose require (AOT)" "require(\"path\") undefined false" target/native-cjs-no-require
+check_output "Native CJS HTML comments and operator tokens" "true 2 --> in a string <!-- and --> in a template" target/quench tests/native-node/html-comments.cjs
+check_output "Native CJS HTML comments and operator tokens (no JIT)" "true 2 --> in a string <!-- and --> in a template" target/quench --no-jit tests/native-node/html-comments.cjs
+target/quench aot tests/native-node/html-comments.cjs target/native-html-comments
+check_output "Native CJS HTML comments and operator tokens (AOT)" "true 2 --> in a string <!-- and --> in a template" target/native-html-comments
+check_output "Module Function constructor uses Script parsing" "module dynamic Function ok" target/quench --module tests/native-node/html-comments-module.mjs
+if target/quench --module tests/native-node/html-comments-module-error.mjs >target/native-html-comments-module-error 2>&1; then
+    echo "module accepted an HTML comment" >&2; exit 1
+fi
+grep -q "HTML comments are not allowed in modules" target/native-html-comments-module-error
 check_output "Ordinary JS has no require" "undefined undefined false" target/quench tests/native-node/ordinary.js
 check_output "Ordinary JS has no require (no JIT)" "undefined undefined false" target/quench --no-jit tests/native-node/ordinary.js
 target/quench aot tests/native-node/ordinary.js target/ordinary-no-require

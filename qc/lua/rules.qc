@@ -631,10 +631,10 @@
 (def (key-of (k val)) val (if (float? k) (float-key k) (and JS (if (str? k) (digit-text? k) (not (or (int? k) (boxed? k))))) (js-key k) k))
 (rare (float-key (k val)) val (let (w (whole-of k)) (if (!= w 0) w JS (named (js-text k 0)) k)))
 ;; An empty first bucket rules out the string, even when a metatable supplies the answer.
-(def (surely-without? (t val) (k val)) (and (str? k) (not (perhaps-in? (layout-of t) k))))
+(def (surely-without? (t val) (k val)) (and (str? k) (not (walked-afar? t)) (not (perhaps-in? (layout-of t) k))))
 (def (looked-up (t val) (k val)) val
   (if (surely-without? t k) (val 0)
-    (let (key (key-of k)) (if (int? key) (integer-get t key) (slot-get (hash-slot t key))))))
+    (let (key (key-of k)) (if (int? key) (integer-far t key) (slot-get (hash-slot t key))))))
 (rare (index-away (t val) (k val)) val (let (v (looked-up t k)) (if v v (index-missed t k))))
 ;; From table to table, where no fact says how the way goes on. It may lead back to where it was.
 (def MOST-TABLES 2000)
@@ -694,13 +694,13 @@
 (def (keeps-own? (t val) (k val) slot)
   (if (and slot (load8 slot 0)) 1
     (let (m (meta-of t))
-      (or (no-newindex? m) (and (int? k) (!= (integer-get t k) 0)) (= (field-get m (loadv ROOTS R-NEWINDEX)) 0)))))
+      (or (no-newindex? m) (and (int? k) (!= (integer-far t k) 0)) (= (field-get m (loadv ROOTS R-NEWINDEX)) 0)))))
 ;; whatever its metatable says; SLOT: where name k stands in it, or 0
 (def (raw-put (t val) (k val) (v val) slot) val
   (if (or (= k 0) (nan-word? k)) (misfit "table index is " (str-text (if (= k 0) "nil" "NaN")) "")
     (do (if (and (not JS) slot (= k (loadv ROOTS R-INDEX)) (load8 slot 0)) (index-changed))
         ;; A JS array gets longer with its list.
-        (if (int? k) (let (list (list-of t)) (set-in t k v list (load4 list 8) (not JS))) (field-set t k v slot))
+        (if (int? k) (let (t (for-list t) list (list-of t)) (set-in t k v list (load4 list 8) (not JS))) (field-set t k v slot))
         (if (and (not JS) (= k (loadv ROOTS R-NEWINDEX))) (newindex-comes t)) v)))
 (rare (set-further (t val) (k val) (v val)) val
   (if JS (if (lua-function? t) (let (key (key-of k)) (if (not (js-fixed-length? t key)) (raw-set (js-home t) key v)) v) (js-nullish? t) (no-field t k 1) v)   ; who isn't strict writes to a text for nothing
