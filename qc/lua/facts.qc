@@ -1515,6 +1515,7 @@
 ;; LOOKS, or the sum of: 1 it keeps them, 2 also what is in them, 4 it writes elements, 8 it gives tables that the program hasn't made, 16 files,
 ;; 32 it calls a function that isn't known or writes into what was there before, 64 it looks at all that is in them too.
 (def LOOKS 0) (def KEEPS 1) (def HANDS 2) (def ACTS 32) (def SHOWS 64)
+(def (js-type-error? f) (case f (js-const-error js-length-write js-includes js-starts-with js-ends-with) 1 0))
 (closed (what-done f)
   (case f
     (lib-next lib-pairs lib-ipairs lib-next-element lib-rawget lib-unpack lib-getmetatable lib-own-metatable) HANDS
@@ -1524,9 +1525,10 @@
     (lib-pack lib-date) (+ KEEPS 8)
     (lib-open lib-tmpfile lib-popen lib-io-input lib-io-output lib-io-read lib-io-write lib-io-lines lib-next-line lib-file-read lib-file-write lib-file-lines lib-file-close lib-file-shut lib-file-flush lib-setvbuf lib-file-seek) (+ KEEPS 16 ACTS)
     (if (or (loader-or-searcher? f) (case f (0 lib-rawset lib-time lib-set-any-metatable) 1 0)) (+ HANDS 8 ACTS)
+        (and JS (js-type-error? f)) ACTS
         JS (case f js-protect (+ KEEPS ACTS) (js-call js-apply) (+ HANDS 8 ACTS) js-object (+ HANDS 8) (js-new-regexp js-pattern js-re-exec js-re-test js-str-match js-str-replace js-str-replace-void js-str-search) (+ KEEPS HANDS 8 ACTS) (js-new-array js-push js-pop js-shift js-sort) (+ HANDS 4 ACTS)
              ;; What these get is read from lists that the run follows, and so is what was in them.
-             (js-split js-slice js-concat js-splice js-unshift js-reverse) (+ KEEPS 4 ACTS) js-delete (+ HANDS 8 ACTS) (js-resolve js-error js-const-error js-length-write js-unready js-create-global) ACTS (js-join js-show-array js-find) SHOWS LOOKS) LOOKS)))
+             (js-split js-slice js-concat js-splice js-unshift js-reverse) (+ KEEPS 4 ACTS) js-delete (+ HANDS 8 ACTS) (js-resolve js-error js-unready js-create-global) ACTS (js-join js-show-array js-find) SHOWS LOOKS) LOOKS)))
 ;; What only the run can follow, and all that is in it.
 (rare (handed-out s) (if (load8 PROVING 0) (do (next-question) (handed-on s))))
 (def (handed-on s) (each-of s one-handed 0))
@@ -1552,11 +1554,11 @@
     (if (and JS (= f js-resolve))
       (let (g (table-id (loadv ROOTS R-GLOBALS)) k (if (>= n 2) (key-in (argument t i 2)) 0))
         (if (> k ANY-KEY) (do (lookup-seen g k) (join! (fact-place g k) 0 0 NIL)) (at-large g))))
-    (if (and JS (case f (js-re-exec js-re-test js-const-error js-length-write) 1 0))
+    (if (and JS (or (js-type-error? f) (= f js-re-exec) (= f js-re-test)))
       (do (asks-behind R-TYPE-ERROR-PROTO) (join! (fact-place OPEN THROWN) 0 LAST-OBJECT K-TABLE)))
-    (if (and JS (case f (js-resolve js-error js-const-error js-length-write js-unready) 1 0))
+    (if (and JS (or (js-type-error? f) (case f (js-resolve js-error js-unready) 1 0)))
       (do (if (or (= f js-unready) (= f js-resolve)) (join! (fact-place OPEN THROWN) 0 LAST-OBJECT K-TABLE))
-          (if (not (or (= f js-const-error) (= f js-length-write))) (asks-behind R-REFERENCE-PROTO)) (asks-behind R-ERROR-PROTO)
+          (if (not (js-type-error? f)) (asks-behind R-REFERENCE-PROTO)) (asks-behind R-ERROR-PROTO)
           (join! (fact-place UNSEEN (int (name-of "message"))) 1 LAST-OBJECT K-STR)
           (if (= f js-error) (do (asks-behind R-SYNTAX-PROTO) (asks-behind R-TYPE-ERROR-PROTO)))))
     ;; the arrays and patterns that these give are none of the program's tables, and find their methods like all
