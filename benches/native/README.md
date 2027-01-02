@@ -1,3 +1,7 @@
+# Analogues of the eight V8 v7 programs, by clang
+
+`benches/native/build-all DIR` builds all eight into `DIR/NAME` with `clang -O3 -march=x86-64-v3 -ffp-contract=off` (`STATIC=1` for static ones). Each takes the number of rounds, as `bench/v8v7/NAME.js` does; 0 only starts. They are the rivals of aot, and the sources of the WASM modules. `crypto.c` encrypts and decrypts the same number and gets the same ciphertext (`crypto -1` prints it). RegExp is written by `make-regexp.py` from the JavaScript program: every pattern becomes a C function, every operation a line; `-DTRACE` prints each result, and all 247,410 of them are Node's.
+
 # Native Richards reference
 
 `richards.c` is a fixed-storage C adaptation of the V8 7.0.276.38 Richards

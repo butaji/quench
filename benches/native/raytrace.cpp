@@ -247,14 +247,12 @@ int render_scene() {
 
 int main(int argc, char **argv) {
     if (argc != 2) return 2;
-    if (std::strcmp(argv[1], "0") == 0) return 0;
-    if (std::strcmp(argv[1], "1") == 0) {
+    const int rounds = std::atoi(argv[1]);
+    for (int i = 0; i < rounds; ++i)
         if (render_scene() != 2321) {
             std::fputs("RayTrace checksum mismatch\n", stderr);
             return 1;
         }
-        std::puts("RayTrace 1");
-        return 0;
-    }
-    return 2;
+    if (rounds > 0) std::puts("RayTrace 1");
+    return 0;
 }

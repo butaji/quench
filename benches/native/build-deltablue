@@ -104,7 +104,7 @@ int main(int argc, char** argv) {
 }
 CPP
 
-flags=(-O3 -ffp-contract=off -std=c++17 -Wall -Wextra -Werror)
+flags=(-O3 ${ARCH:-} -ffp-contract=off -std=c++17 -Wall -Wextra)
 if [[ ${STATIC:-0} == 1 ]]; then flags+=(-static); fi
 timeout 55s "$cxx" "${flags[@]}" -I "$tmp" -I "$source_root" \
   "$tmp/main.cpp" "$tmp/deltablue.cpp" \

@@ -281,7 +281,7 @@ void destroy_tree(Node *node) {
 }
 #endif
 
-bool run_splay() {
+bool run_splay(int rounds) {
     seed = 49734321;
 #ifdef SPLAY_POOL
     std::pmr::monotonic_buffer_resource arena;
@@ -289,7 +289,7 @@ bool run_splay() {
 #endif
     SplayTree tree;
     for (int i = 0; i < tree_size; ++i) insert_new_node(tree);
-    for (int i = 0; i < modifications; ++i) {
+    for (int i = 0; i < modifications * rounds; ++i) {
         const double key = insert_new_node(tree);
         Node *greatest = tree.find_greatest_less_than(key);
         Node *removed = tree.remove(greatest == nullptr ? key : greatest->key);
@@ -324,14 +324,12 @@ bool run_splay() {
 
 int main(int argc, char **argv) {
     if (argc != 2) return 2;
-    if (std::strcmp(argv[1], "0") == 0) return 0;
-    if (std::strcmp(argv[1], "1") == 0) {
-        if (!run_splay()) {
-            std::fputs("Splay invariant mismatch\n", stderr);
-            return 1;
-        }
-        std::puts("Splay 1");
-        return 0;
+    const int rounds = std::atoi(argv[1]);
+    if (rounds <= 0) return 0;
+    if (!run_splay(rounds)) {
+        std::fputs("Splay invariant mismatch\n", stderr);
+        return 1;
     }
-    return 2;
+    std::puts("Splay 1");
+    return 0;
 }

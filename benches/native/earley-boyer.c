@@ -775,25 +775,30 @@ int main(int argc, char **argv) {
   char *end = NULL;
   long iterations = (argc == 2) ? strtol(argv[1], &end, 10) : 0;
   if (argc > 2 || (argc == 2 && (end == argv[1] || *end != '\0')) ||
-      iterations < 0 || iterations > 1) {
-    fprintf(stderr, "usage: earley-boyer 0|1\n");
+      iterations < 0) {
+    fprintf(stderr, "usage: earley-boyer ROUNDS\n");
     return 2;
   }
   init_data();
   if (iterations == 0) return 0;
 
-  arena_reset(&work_arena);
   cur = &work_arena;
-  long trees = earley_test(7);
-  if (trees != 132) {
-    fprintf(stderr, "Earley produced %ld trees, expected 132\n", trees);
-    return 1;
+  for (long i = 0; i < iterations; i++) {
+    arena_reset(&work_arena);
+    long trees = earley_test(7);
+    if (trees != 132) {
+      fprintf(stderr, "Earley produced %ld trees, expected 132\n", trees);
+      return 1;
+    }
   }
-  boyer_setup();
-  long rewrites = boyer_test(0);
-  if (rewrites != 95024) {
-    fprintf(stderr, "Boyer produced %ld rewrites, expected 95024\n", rewrites);
-    return 1;
+  for (long i = 0; i < iterations; i++) {
+    arena_reset(&work_arena);
+    boyer_setup();
+    long rewrites = boyer_test(0);
+    if (rewrites != 95024) {
+      fprintf(stderr, "Boyer produced %ld rewrites, expected 95024\n", rewrites);
+      return 1;
+    }
   }
   puts("EarleyBoyer 2");
   return 0;
