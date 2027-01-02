@@ -32,7 +32,7 @@
           (do (if (or (< i (load8 SKIP-FROM 0)) (>= i (load8 SKIP-TO 0)))
                 (let (to (filed-at i)) (do (copy8 (+ shared to) (+ records i) (/ PAGE 8)) (store4 (+ PAGE-PLACE (>> i 10)) 0 to))))
               (go (+ i PAGE)))))
-      (rec go (n FIRST-OWN) (if (< n (made)) (do (if (not (used? n)) (let (i (* n FN)) (if (or (< i (load8 SKIP-FROM 0)) (>= i (load8 SKIP-TO 0))) (clear-bytes (record-in shared n) FN)))) (go (+ n 1)))))
+      (rec go (n FIRST-OWN) (if (< n (min (made) (/ size FN))) (do (if (not (used? n)) (let (i (* n FN)) (if (or (< i (load8 SKIP-FROM 0)) (>= i (load8 SKIP-TO 0))) (clear-bytes (record-in shared n) FN)))) (go (+ n 1)))))
       (filed-at size)))
 (def (table-in-file size)
   (let (from (load8 SKIP-FROM 0) to (load8 SKIP-TO 0) first (- from OWN-RECORDS) gone (- to from))
