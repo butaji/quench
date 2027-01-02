@@ -2,6 +2,7 @@
 no-jit against Lua 5.5.1 and LuaJIT with JIT off, default against Lua 5.5.1 and LuaJIT with JIT on, aot against C++ -O3. For C++, build the harness first:
 cd bench/are-we-fast-yet/benchmarks/C++ && clang++ -O3 -ffp-contract=off -std=c++17 src/*.cpp src/memory/*.cpp -o ../../../../target/harness"""
 import argparse
+import hashlib
 import math
 import os
 from pathlib import Path
@@ -60,6 +61,8 @@ sizes = options.static_cpp_dir and "aot" in options.modes
 print("mode     program      start ms            x      run ms                x      peak KiB             x", "  size bytes" if sizes else "")
 for name, title, inner in programs:
     source = f"target/awfy/{name}.lua"
+    source_hash = hashlib.sha256(Path(source).read_bytes()).hexdigest()
+    print(f"input-sha256 {name} {source_hash}", flush=True)
     images = [out / (f"{name}-{i}" if i else name) for i in range(len(builds))]
     if "aot" in options.modes:
         for binary, image in zip(builds, images):
