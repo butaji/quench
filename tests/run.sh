@@ -91,11 +91,13 @@ if [ "$reuse" = 0 ] || [ ! -f target/js/linked.sha256 ] ||
 fi
 [ "$mode" != prepare ] || exit 0
 if rebuild target/quench target/qx qc target/js/full.qc; then
-    rm -f target/quench.new target/quench.3
+    rm -f target/quench.new target/quench.3 target/quench-js
     system_build target/qx --costs target/lua.trace "quench/$host.qc" target/quench.new
     finish target/quench.new quench
     mv target/quench.new target/quench
 fi
+# What is left of the imported JavaScript; nobody waits for it who doesn't ask for it.
+if [ "$mode" != quick ] && rebuild target/quench-js target/quench; then build "quench/$host-js.qc" target/quench-js.new quench-js; mv target/quench-js.new target/quench-js; fi
 [ "$mode" != build ] || exit 0
 short_run() {
     case $1 in cd) size="10 1" ;; towers) size="100 1" ;; *) size="1 1" ;; esac   # towers: until the collector has run
