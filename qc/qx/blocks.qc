@@ -59,23 +59,20 @@
 ;; A score is entries plus loop rounds. Mix walks about 120 rows for each row of a function, in Lua and JavaScript alike (22 programs measured), and walking
 ;; one costs as much as an entry or a round of a larger function gains, which goes only one way through it. A small one is gone through as a whole: there
 ;; price and gain grow together, and the score is the same for all sizes.
-(def WORTH 2000)
-(def SMALL-BLOCK 40)
+(def WORTH 4000)
 (def WALKED-PER-ROW 120)
 (def LOOP-FUEL 2048)  ; rounds until a running loop is looked at
 (def ROUNDS-OF-LOOP 8192) ; how often a loop's rows run before code is made for them: that takes as long as some thousand runs of them
 (def RUN-PER-VISIT 300)    ; and once more, if that code was left: so many rows for each that mix walked for it
 
-(def (entry-cost rows) (if (> rows SMALL-BLOCK) (* WALKED-PER-ROW rows) WORTH))
+(def (entry-cost rows) (max WORTH (* WALKED-PER-ROW rows)))
 (def (numbered-score rows) (* 200 rows))
 (def (numbered-work rows) (* 1000 rows))
-(def LEFT-BEFORE 8)
+(def LEFT-BEFORE 4)   ; how often the code of a loop may be left
 ;; Lookup speculation is priced in visits across all projections. A missed loop guard
 ;; can lose many rounds. A body cheaper than its entry threshold can widen early.
 (def MOST-GUESSED 128000)
 (def SETTLE-AT (>> MOST-GUESSED 2))
-(def (miss-limit work looping)
-  (if (<= work WORTH) LEFT-BEFORE (max LEFT-BEFORE (min (>> work (if looping 8 1)) 255))))
 
 ;; Heap blocks, in bytes. The collector still covers survivors and the pending request.
 (def INITIAL (<< 1 14))

@@ -485,14 +485,14 @@
 (def (js-constructor (f val) (this val)) val
   (if (and (function-object? f) (not (js-nonconstructor? f))) (do (if (& (load8 f 8) JS-CLASS) (store8 ROOTS R-FRESH-THIS this)) f)
     (thrown (js-error-object (loadv ROOTS R-TYPE-ERROR-PROTO) (str-text "not a constructor")))))
-(def (js-home (f val)) val
-  (if (loadv f 16) (loadv f 16)
-    (let (t (js-instance (loadv ROOTS R-FUNCTION-PROTO) (val 0)))
-      (if (not (js-nonconstructor? f))
-        (let (p (js-instance (loadv ROOTS R-OBJECT-PROTO) (val 0)))
-          (if (js-arity f) (raw-set p (name-of "constructor") f)) (raw-set t (js-prototype) p)))
-      (let (arity (js-arity f)) (if arity (raw-set t (js-length) (int-word (- arity 1)))))
-      (store8 f 16 t) t)))
+(def (js-home (f val)) val (if (loadv f 16) (loadv f 16) (js-home-made f)))
+(rare (js-home-made (f val)) val
+  (let (t (js-instance (loadv ROOTS R-FUNCTION-PROTO) (val 0)))
+    (if (not (js-nonconstructor? f))
+      (let (p (js-instance (loadv ROOTS R-OBJECT-PROTO) (val 0)))
+        (if (js-arity f) (raw-set p (name-of "constructor") f)) (raw-set t (js-prototype) p)))
+    (let (arity (js-arity f)) (if arity (raw-set t (js-length) (int-word (- arity 1)))))
+    (store8 f 16 t) t))
 (ahead (js-instance (p val) (many val)) val
   (let (t (lua-table (loadv ROOTS R-EMPTY) many))
     (if (table? p) (meta-set t p)) t))

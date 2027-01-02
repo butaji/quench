@@ -106,7 +106,6 @@
 (closed (lower-first x y)
   (let (s (& (ctz (^ x y)) -8)) (- 2 (< (& (>> x s) 255) (& (>> y s) 255)))))
 ;; What lies behind the end of a text is 0, so a text comes before all that go on from it.
-(rare (str-less (a val) (b val))
-  (let (ba (load1 a BYTES) bb (load1 b BYTES))
-    (if (!= ba bb) (< ba bb)
-      (let (way (parted (+ (int a) BYTES) (+ (int b) BYTES) (- (min (size-of a) (size-of b)) BYTES) 1)) (if way (= way 1) (< (str-len a) (str-len b)))))))
+(rare (str-less (a val) (b val)) (let (ba (load1 a BYTES) bb (load1 b BYTES)) (if (!= ba bb) (< ba bb) (str-less-on a b))))
+(rare (str-less-on (a val) (b val))
+  (let (way (parted (+ (int a) BYTES) (+ (int b) BYTES) (- (min (size-of a) (size-of b)) BYTES) 1)) (if way (= way 1) (< (str-len a) (str-len b)))))

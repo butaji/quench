@@ -34,3 +34,21 @@ function receiver(){return this===globalThis;}
 console.log(receiver.call(null));
 function strict(){'use strict';return this===null;}
 console.log(strict.call(null));
+// One of several ways gives the value: no way's copy stands for all.
+function oneOf(a, b, i) { return [(i ? a : b) * 0.5, (i ? a : b) + a, (a || b) * 2, (a && b) * 2].join(); }
+console.log(oneOf(1, 2, 3), oneOf(1, 2, 0), oneOf(0, 4, 1));
+// A field that is undefined or null, and nothing else, or an object beside them.
+function Held() { this.count = 0; }
+Held.prototype = {
+    base: null,
+    clear: function () { this.base = null; },
+    put: function (v) { this.base = v; },
+    say: function () { return [this.base ? "some" : "none", this.base == null, this.base === null, this.base === undefined, typeof this.base].join(); },
+    read: function () { try { return this.base.count; } catch (e) { return "thrown"; } }
+};
+var bare = new Held(), full = new Held();
+console.log(bare.say(), bare.read()); bare.clear(); console.log(bare.say(), bare.read());
+console.log(full.say(), full.read()); full.put(bare); console.log(full.say(), full.read()); full.clear(); console.log(full.say(), full.read());
+// A number's truth: neither nought nor NaN.
+function truth(x) { var r = x * 1.5; return (r ? "t" : "f") + (!r ? "n" : "y") + (r ? r : 0); }
+console.log(truth(1), truth(0), truth(-0), truth(NaN), truth(1e-320), truth(-1), truth(1 / 0));
