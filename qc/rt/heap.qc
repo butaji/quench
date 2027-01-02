@@ -52,6 +52,7 @@
 (def F-PLAIN 2)
 (def F-NAME 3)
 (def F-HAS-INDEX 4)
+(def F-HIDES 118)     ; may an object that has V as `undefined` hide what it inherits? 0: nobody writes that
 (def F-STR-METHOD 5)
 (def F-META-METHOD 6)
 (def F-EQ-OR-META 8)

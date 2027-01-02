@@ -250,7 +250,7 @@
 (def (update-begins w sign (name val))
   (let (kind (load8 w 0))
     (if (or (not-target? kind) (and (= kind X-VALUE) (not name))) (syntax "invalid assignment"))
-    (if (and JS (load8 JS-STRICT 0) (or (name-is? name "eval") (name-is? name "arguments"))) (syntax "invalid strict assignment target")))
+    (if (and JS name (load8 JS-STRICT 0) (or (name-is? name "eval") (name-is? name "arguments"))) (syntax "invalid strict assignment target")))
   (if (= sign '=') 0 (chooses? sign) (int (choice-of sign 0)) (before-next)))
 (closed (update-over w sign x (name val))
   (let (kind (load8 w 0) a (load8 w 8) b (load8 w 16) choice (chooses? sign) r (do (if choice (choice-assignment-made (pointer x) kind a b)) (single -1)) r (if (or (= sign '=') choice) r (worked (op-of sign) x r)))
@@ -764,7 +764,7 @@
 (room NAMES-GIVEN 512)
 (room NAME-BEFORE 8)
 (rare (written-here? p) (let (e (rec go (e p) (if (or (starts (load1 e 0) NAME) (digit? (load1 e 0))) (go (+ e 1)) (past-blanks e)))) (and (= (load1 e 0) '=') (!= (load1 e 1) '='))))
-(def (text-noted p n) (if (and (u< (- n 2) 16) (starts (load1 p 0) NAME) (rec go (i 1) (or (= i n) (and (let (c (load1 p i)) (or (starts c NAME) (digit? c))) (go (+ i 1)))))) (let (x (identifier p n 1 (g END))) (do (name-said x) (name-asked x)))))
+(def (text-noted p n) (if (and (not (load8 OWN-TEXT 0)) (u< (- n 2) 16) (starts (load1 p 0) NAME) (rec go (i 1) (or (= i n) (and (let (c (load1 p i)) (or (starts c NAME) (digit? c))) (go (+ i 1)))))) (let (x (identifier p n 1 (g END))) (do (name-said x) (name-asked x)))))
 ;; Notes the names that belong to the whole body (or text, TOP) that is read up to its end. NAMES: how deep the `var` stands that goes on, LAST: the last note.
 (closed (names-noted head top)
   (let (deep (load8 AHEAD-AT 0) outer (load8 PASSES 0))

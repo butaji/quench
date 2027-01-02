@@ -1893,6 +1893,7 @@
     (= what F-ASKED) (const (aot-blocks B-WEAK) INT)
     (= what F-ONE-FORM) (const (and JS (one-form? (seen-what base) (key-in v))) INT)
     (= what F-CLASSED) (const 0 INT)
+    (= what F-HIDES) (const (let (k (key-in v)) (if (or (not JS) (<= k ANY-KEY) (program-says? "eval")) -1 (undefined-said? (val k)))) INT)
     (= what F-BIG) (const (and JS (load8 BIGS 0)) INT)
     (= what F-NO-OBJECT) (const (and (not (load8 PROVING 0)) (surely-no-object? v)) INT)
     (= what F-DENSE) (const (and (or (and (known v) (= (lo v) 0)) (js-length? (key-in v))) (all-dense? (seen-what base))) INT)

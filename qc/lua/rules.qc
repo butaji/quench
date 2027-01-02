@@ -652,7 +652,7 @@
           (if id (val (if (= (load2 t 6) id) one other))
             (told F-BEHELD (loadv (+ row (<< (load2 t 6) 3)) 0) t))) (= m 0) (val 0)
         (let (has (facts-say F-HAS-INDEX k t))
-          (if (or (= has 0) (and JS (hidden-at? t k))) (val 0)
+          (if (or (= has 0) (and JS (!= (facts-say F-HIDES k t) 0) (hidden-at? t k))) (val 0)
             (= has 2) (index-behind-meta t k)
             (let (one (facts-say F-META-METHOD k m))
               (if (!= one -1) (val one)
