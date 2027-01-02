@@ -92,7 +92,7 @@
 (def (rows) (load8 ROW-COUNT 0))
 (def (row i) (row-at ROWS i))
 (def (row! r op d a b) (store2 r 0 op) (store2 r 2 d) (store2 r 4 a) (store2 r 6 b))
-(def (does op) (and (!= op 11) (!= op GONE) (or (= op 2) (> op 8))))
+(def (does op) (and (!= op 11) (or (= op 2) (> op 8))))
 (def (put op d a b) (let (n (rows)) (row! (row n) op d a b) (store8 ROW-COUNT 0 (+ n 1)) (store8 WORK 0 (+ (load8 WORK 0) (does op))) n))
 (def (place! r to) (store2 r 2 to) (store2 r 6 (>> to 16)))
 (def (put-place op a to) (let (n (put op 0 a 0)) (place! (row n) to) n))
