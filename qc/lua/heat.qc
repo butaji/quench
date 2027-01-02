@@ -150,14 +150,15 @@
 ;; A leave from a loop costs all its rounds in the interpreter, so there few are waited for.
 (def (worn-out? p) (let (n (- (load1 p 0) 1)) (do (store1 p 0 n) (= n 0))))
 (def (widen-argument pp) (do (store8 pp 0 LOWEST) (store8 pp 8 HIGHEST) (store8 pp 16 0) (store8 pp 24 0)))
-;; May N be compiled once more? Each time that its code didn't serve counts as work (2 calls for a guard, 8 for a leave), and is waited for until that is as much as the last time cost.
+;; May N be compiled once more? Each time that its code didn't serve counts as work (2 calls for a guard, in JavaScript 8, and 8 for a leave), and is waited for until that is as much as the last time cost.
 (def (affords? n more) (and (room-for-code?) (>= (scored! n more) (load4 (prof n) PAID-AT))))
-(def (paid-with p visits) (store4 p PAID-AT (+ (load4 p 4) (* visits (if JS ROUNDS-PER-VISIT 1)))))
+(def (paid-with n visits)
+  (let (p (prof n)) (store4 p PAID-AT (+ (load4 p 4) (if JS (/ (* visits (price-of (fn n))) (* VISITS-PER-ROW (fn-count (fn n)))) visits)))))
 ;; A failing call is interpreted. Only change assumptions when replacing
 ;; the code. Each replacement drops at least one guard permanently.
 (closed (guard-miss n at)
   (let (p (prof n))
-    (if (affords? n 2)
+    (if (affords? n (if JS 8 2))
       (let (settled (> (load8 p COST-SO-FAR) SETTLE-AT) twice (>= (newest n) 2))
         (rec go (i 1)
           (if (< i (fn-params (fn n)))
@@ -220,9 +221,9 @@
   (if loop (!= (>> before WATCH-BITS) (>> score WATCH-BITS)) (= (& (+ score (>> score (+ WATCH-BITS 1))) (- (<< 1 WATCH-BITS) 1)) 0)))
 ;; Loop code and its enclosing function draw on the same observed work.
 (def (unspent p) (if (not (room-for-code?)) -1 (- (* WALKED-PER-ROUND (load4 p 4)) (load8 p COST-SO-FAR))))
-;; How many entries or rounds pay for one row that mix walks. That takes about 200 ns in JavaScript, whose operations open into more, and a round gains some 30.
-;; The code of a small one is hardly faster than its steps there, so it has to run twice as long.
-(def ROUNDS-PER-VISIT 12) (def JS-WORTH 8000)   ; as WORTH (qx/blocks.qc): less made EarleyBoyer and RayTrace, which end soon, slower
+;; A row costs JavaScript, whose operations open into more, some 40 us to compile (150 rows that mix walks) and saves some 8 ns each time it runs: code pays once the rows that have run
+;; are this many times those that it has. A program that ends soon is served by several times the 5,000 that this makes.
+(def RUNS-PER-ROW 24000) (def VISITS-PER-ROW 150)
 ;; How many rows does a call go through? Of what stands in an `if`, half. OPEN has a bit for each row that is still open: 1 for an `if`.
 (def (rows-passed f)
   (rec go (i 0 each 1024 open 0 n 0)
@@ -234,7 +235,6 @@
           (go next each open n))))))
 ;; A call gains by each row that it goes through: one that leaves out few of them pays as soon as a small one. A round of a loop gains by its rows, too: as many as a loop
 ;; without others in it has on average, for nobody counts the rounds of each apart. Lua's price is low already: short runs lose by less.
-(def USUAL-ROUND 16)
 (def (usual-round f)
   (rec go (i 0 head -1 n 0 loops 0)
     (if (>= i (fn-count f)) (/ n (max 1 loops))
@@ -243,9 +243,9 @@
           (and (= op O-END) (>= head 0) (= (row-place (row-at (fn-rows f) head)) i)) (go next -1 (+ n (- i head)) (+ loops 1))
           (go next head n loops))))))
 (closed (price-worked-out f)
-  (let (loop (& (load4 f 32) HAS-LOOP) cost (entry-cost (fn-count f)) cost (if (or loop (<= cost WORTH)) cost (min cost (/ (* WORTH (fn-count f)) (max 1 (rows-passed f)))))
-        price (if JS (* ROUNDS-PER-VISIT (max JS-WORTH cost)) cost))
-    (if (and JS loop) (/ (* USUAL-ROUND price) (max USUAL-ROUND (usual-round f))) price)))
+  (let (loop (& (load4 f 32) HAS-LOOP))
+    (if JS (/ (* RUNS-PER-ROW (fn-count f)) (max 1 (if loop (usual-round f) (rows-passed f))))
+      (let (cost (entry-cost (fn-count f))) (if (or loop (<= cost WORTH)) cost (min cost (/ (* WORTH (fn-count f)) (max 1 (rows-passed f)))))))))
 (def (price-of f) (let (p (+ (prof (number-of-fn f)) COST-KEPT) kept (load8 p 0)) (if kept kept (let (price (price-worked-out f)) (do (store8 p 0 price) price)))))   ; asked for at every look, and its rows stay
 ;; Price and score are rounds; unspent is visits, so convert the full price with WALKED-PER-ROUND.
 (def (pending-price p f) (<< (price-of f) (min (load1 p CHANGED) 2)))
