@@ -224,9 +224,20 @@
 ;; Was a read a moment ago, or given by a call? No loop that repeats stands in between.
 (def (just-read? a i) (let (at (made-row a) op (if (>= at 0) (its-op at) 0)) (and (or (= op O-LOADV) (= op 19) (is-call op)) (same-since a at i 0))))
 ;; Compares a and b for test op; flags are set.
+;; The register whose lower half x is, its sign spread over the rest, if only row i reads x; or -1.
+(def (half-signed x i)
+  (let (u (if (fixed x) -1 (sum-of x i)) r (its-row u) v (if (and (>= u 0) (= (row-op r) 35) (fixed (row-b r)) (= (constant-of (row-b r)) 32)) (sum-of (row-a r) i) -1) s (its-row v))
+    (if (and (>= v 0) (= (row-op s) 33) (fixed (row-b s)) (= (constant-of (row-b s)) 32)) (row-a s) -1)))
+(def (compare-halves a b i)
+  (let (x (half-signed a i) y (if (fixed b) b (half-signed b i)))
+    (and (>= x 0) (>= y 0) (or (not (fixed b)) (word-4 (constant-of b)))
+      (let (p (place-once x i) q (if (fixed b) 0 (find-place y RDX -1 0 (bit-of x))))
+        (if (fixed b) (let (v (constant-of b)) (if v (do (rex 0 0 p) (immediate-bits 0x83 0x81 7 p v)) (do (rex 0 p p) (b 0x85) (pair p p)))) (do (rex 0 p q) (b 0x3b) (pair p q)))
+        (put-text) (ready x p RAX) (if (not (fixed b)) (ready y q RDX)) 1))))
 (def (compare op a b i)
   (if (whole-test op)
       (if (other-first a b i) (compare op b a i)
+        (and (= op 37) (compare-halves a b i)) 0
         (and (fixed b) (word-4 (constant-of b)))
           (let (p (place-once a i)) (if (= (constant-of b) 0) (rr 0x85 p p) (ri 7 p (constant-of b))) (ready a p RAX))
         ;; A constant near the kept one: x + (kept - v) is asked for that. Where x comes from memory itself, a second read would wait behind it.
@@ -334,6 +345,15 @@
     (choose-address a 0 i 0)
     (if (and (= (load8 MEMORY 8) NOWHERE) (= (load8 MEMORY 24) 0)) (let (p (load8 MEMORY 0)) (do (rex 0 to p) (b 0x8b) (pair to p))) (mem 0 0x8d to 0))
     (put-text) (address-ready)))
+;; A float of 32 bits as one of 64, from memory if it was only loaded for this, and back.
+(def (print-wider d a i)
+  (let (to (goal d FLOATS) x (if (>= to FLOATS) to FLOATS) at (if (or (fixed a) (alive a)) -1 (loaded-at a i)))
+    (copy-place to x) (vrr 1 2 0 0x5a x x x)
+    (if (and (>= at 0) (= (its-op at) 18)) (do (address-of at i 0) (vmem-as 0x7a 0x10 x) (address-ready))
+      (let (p (find-place a RAX -1 0 0)) (do (vrr 1 1 0 0x6e x 0 p) (ready a p RAX))))))
+(def (print-near d a i)
+  (let (to (goal d RAX) p (float-place a FLOATS -1 0 0 i))
+    (vrr 1 1 0 0x7e FLOATS 0 to) (vrr 1 3 0 0x5a FLOATS p p) (float-ready a p FLOATS i)))
 (def (print-two op d a b i)
   (if (and (= op 24) (word-float d a b i)) 0
     (and (swaps op) (fixed a) (not (fixed b))) (print-two op d b a i)
@@ -344,6 +364,7 @@
     (and (swaps op) (!= a d) (alive a) (not (fixed b)) (not (alive b)) (< (times-of b i) 0)) (print-two op d b a i)
     (tests-again op) (print-test op d a b i 0)
     (u< (- op 40) 4) (print-floats op d a b i)
+    (= op 62) (if (constant-of b) (print-near d a i) (print-wider d a i))
     (u< (- op 27) 3) (print-wide op d a b)
     (u< (- op 33) 3) (print-shift op d a b i)
     (and (= op 30) (fixed b) (= (constant-of b) 0xffffffff)) (print-low d a i)
