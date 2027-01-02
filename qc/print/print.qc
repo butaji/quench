@@ -1076,10 +1076,21 @@
                                  (if (loop-mem? st r) (- 0 d) d))))))))))
 ;; The way from behind row STOP to row i, which goes on as `leads-on` says. If it becomes a rare one only behind some row, because others have
 ;; left it by then, the rest goes to the other text.
+;; WHO LEAVES PAYS. What each round makes and only who comes behind the loop needs, in memory, goes there on the way out, if a register is left for it until then.
+(closed (leaver-stores to)
+  (let (open (rec go (k (- (load4 LOOP-COUNT 0) 1)) (if (< k 0) -1 (let (open (load8 (loop-at k) 0)) (if (& (opener open) REPEATS) open (go (- k 1)))))))
+   (if (and (>= open to) (not (& (opener open) (| CALLS MAY-CALL))))
+    (rec go (i 0)
+      (if (< i (load8 ALIVE-COUNT 0))
+        (let (r (nth-alive i) m (memory-of r) had (liked r) bits (& (choices (its-kind r)) (^ SPARE-WORDS -1))
+              p (if (not (and (> (made-row r) open) (< (register-of r) 0) (>= m 0) (made-once r))) -1 (and (>= had 0) (= (owner had) -1) (& (>> bits had) 1)) had (free-in bits)))
+          (do (if (>= p 0) (do (give-register r p) (copy-place m p) (no-memory r))) (go (+ i 1)))))))))
 (def (way-to i stop end behind s v)
   (let (side (load8 SIDE 0) last (if (>= side COLD) stop (usual-to i stop stop)) behind (if (and (!= last stop) (= behind NONE)) (label-new) behind))
     (if (!= last stop) (store8 SIDE 0 COLD))
     (leads-on i end behind s v)
+    (if (= (its-op (+ i 1)) 7) (leaver-stores (opener (row-place (its-row (+ i 1)))))
+      (and (= (its-op end) 4) (not (stops i))) (let (open (opener end)) (if (and (= (its-op open) 5) (& (opener open) REPEATS)) (leaver-stores open))))
     (if (= v NONE) (print-rows i last) (return-from i v last))
     (if (!= last stop) (let (l (label-new)) (store8 SIDE 0 side) (jump-to l) (print-rows last stop)))))
 (def (usual-to k last stop)
