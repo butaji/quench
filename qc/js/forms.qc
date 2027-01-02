@@ -385,7 +385,7 @@
 
 ;; CLASSES. A record: the local with the class, those with what it extends and with the function that sets the fields of its objects (-1: none), what there is,
 ;; where its maker stands 16, is the part being read static, and the class around it.
-(def C-SELF 0) (def C-PARENT 8) (def C-FIELDS 16) (def C-HAS 24) (def C-MAKER 32) (def C-STATIC 48) (def C-AROUND 56) (def C-CAUGHT 64) (def C-STRICT 72) (def C-PRIVS 80)
+(def C-SELF 0) (def C-PARENT 8) (def C-FIELDS 16) (def C-HAS 24) (def C-MAKER 32) (def C-STATIC 48) (def C-AROUND 56) (def C-CAUGHT 64) (def C-STRICT 72) (def C-PRIVS 80) (def C-AT 88)
 (def HAS-FIELDS 1) (def HAS-MAKER 2) (def HAS-STATIC 4)
 (room CLASS-AT 8)
 (def (class-now) (pointer (load8 CLASS-AT 0)))
@@ -394,8 +394,8 @@
 (def (class-bound-name) val (if (not (comes? '<name>')) (unexpected)) (token))
 (closed (class-begins)
   (enter-block)
-  (let (name (name-seen) c (record 88) r (reg))
-    (store8 c C-STRICT (load8 JS-STRICT 0)) (store8 JS-STRICT 0 1)
+  (let (name (name-seen) c (record 96) at (g START) r (reg))
+    (store8 c C-STRICT (load8 JS-STRICT 0)) (store8 JS-STRICT 0 1) (store8 c C-AT at)
     (if (comes? '<name>') (do (js-check-binding) (next)))
     (store8 c C-SELF (new-local (if (= name (val 0)) (name-of " ") name) r)) (store8 c C-PARENT -1) (store8 c C-FIELDS -1) (store8 c C-HAS 0) (store8 c C-STATIC 0) (store8 c C-AROUND (int (class-now))) (store8 c C-PRIVS 0)
     (store8 CLASS-AT 0 (int c))
@@ -532,4 +532,5 @@
 ;; WHAT THEY DO WHEN THEY RUN
 (use "js/items.qc")
 (use "js/own.qc")
+(use "js/called.qc")
 (use "js/accessors.qc")

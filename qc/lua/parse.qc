@@ -477,7 +477,7 @@
 (given FUNCTIONS 8)
 ;; TEXT is the rule that reads it. A global one of JavaScript that catches nothing goes where its name says, and gives 0.
 (closed (function-read text method self (global val))
-  (let (outer (fresh PARSER-SIZE) mine (frame (min (g LOCAL-TOP) MAX-UPVALUES)) line (g LINE) first (made) mark (load8 ROWS-AT 0) token (token))
+  (let (outer (fresh PARSER-SIZE) mine (frame (min (g LOCAL-TOP) MAX-UPVALUES)) line (g LINE) first (made) mark (load8 ROWS-AT 0) token (token) at (g START))
     (copy outer P PARSER-SIZE)
     ;; A protected JS block runs as a function but inherits the enclosing
     ;; function's source line. Zero still denotes script code.
@@ -490,7 +490,7 @@
       (if (and (> (g LEARNED) (g F-LOCALS)) (not (load8 outer LEARNED)))
         (do (rewind-functions first mark) (pop-locals (g F-LOCALS)) (copy P outer PARSER-SIZE) (store8 ROOTS R-TOKEN token) (function-read text method self global))
         (let (f (do (if (and JS (!= method 2) (not (returned?))) (emit O-RET 0 (constant (reg) (val 0)) 0)) (function-end (if JS (& n 0xffffffff) n))) ups (g F-UPS)
-              flags (if JS (| (js-flags n) (case (& method 15) (1 4) JS-NONCONSTRUCTOR 8 JS-CLASS (if (& method 16) JS-NONCONSTRUCTOR 0))) 0))
+              flags (if JS (| (js-flags n) (name-bits at method) (case (& method 15) (1 4) JS-NONCONSTRUCTOR 8 JS-CLASS (if (& method 16) JS-NONCONSTRUCTOR 0))) 0))
           (copy (+ P F-ROWS) (+ outer F-ROWS) (- F-END F-ROWS))
           ;; Script functions that capture only globals already have all their inputs.
           (if (and JS global (not (eval-env)) (or (not ups) (and (= ups 1) (= (load4 mine 0) 0))))
@@ -528,7 +528,7 @@
     (if (telling?) (told-start n (if dots l 0)))
     (locals-born from first n)
     (s F-FRESH (g F-FREE))
-    (let (n (if listed TAKES-LIST (+ n 1))) (if JS (| n (<< arity JS-ARITY)) n))))
+    (let (n (if listed TAKES-LIST (+ n 1))) (if JS (| n (<< (min arity 255) JS-ARITY)) n))))
 (closed (unpack l first n)
   (let (mark (g F-FREE)) (rec go (i 0) (if (< i n) (do (emit lua-pick (+ first i) l (plain-constant i)) (s F-FREE mark) (go (+ i 1)))))))
 ;; The rows of functions lie apart from the program's memory: a finished program doesn't need them. So much room is for that memory, its code included.

@@ -118,6 +118,7 @@
   (rec go (i 0 w (load8 WORDS 0)) (if (not w) (and (< i 4095) (go (+ i 1) (load8 (+ WORDS (* 8 (+ i 1))) 0))) (and (= (what w) 1) (= (meaning w) n)) w (go i (load8 w 0)))))
 ;; Names 1, 2, 3 denote a function, constant, operation. A family of n has 4 + n.
 ;; A plain reference to a family can inspect or bind any member.
+(room LAST-OWN 8)      ; where the functions of the last own file begin: what stands in front of them names none of them, whatever numbers are in it
 (room OWN-FILE 8)      ; INWARD while an own file is read, and while a function of one is written
 ;; During the second walk each pending definition links to the next through
 ;; its unused code slot. A written definition already has a row count.
@@ -530,7 +531,7 @@
       (case c
         'u' (brings-in NAMED-FIRST 0)
         'e' (let (w (read-word)) (means w 2 (read-constant)) (means-other w 2 (read-constant)) (store8 PARTED 0 1) (close))   ; either: one value for each language
-        'o' (if (= (load1 (load8 w 8) 1) 'w') (brings-in OWN-FILE INWARD) (only-rule))   ; own: use for what quench is for itself
+        'o' (if (= (load1 (load8 w 8) 1) 'w') (do (store8 LAST-OWN 0 (made)) (brings-in OWN-FILE INWARD)) (only-rule))   ; own: use for what quench is for itself
         'r' (if (= (load1 (load8 w 8) 1) 'a') (declare RARE)     ; rare: a function whose call stands on a cold way
               (= (load1 (load8 w 8) 1) 'u') (declare (| RULE CLOSED))   ; rule: nothing that a program says makes its parser quicker
               (= (load8 w 16) 4) (room-read 1)
