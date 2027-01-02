@@ -135,7 +135,7 @@
                 (row (behind-term r) o 0)))))))))
 ;; The list of the bindings remembers which were read: a finished program has it, too.
 (def (text-read? n) (!= (integer-get (loadv ROOTS R-BINDINGS) (int-word n)) 0))
-(def (said? p n) (and (bit-of-room NAMES-SAID (load2 p 2)) (not (text-read? n)) (case (load2 p 6) 0 1 COMES-LATER (bit-of-room NAMES-ASKED (load2 p 2)) (text-read? (- (load2 p 6) 1))) (is-name? (+ p 8 (load1 p 4)) (load1 p 5))))
+(def (said? p n) (and (bit-of-room NAMES-SAID (load2 p 2)) (not (text-read? n)) (case (load2 p 6) 0 1 COMES-LATER (or (ahead?) (bit-of-room NAMES-ASKED (load2 p 2))) (text-read? (- (load2 p 6) 1))) (is-name? (+ p 8 (load1 p 4)) (load1 p 5))))
 (data (JS-OWN) ("#fn" js-callable) ("#at" js-at-place) ("#int" js-whole) ("#array" js-is-array) ("#object" js-no-null) ("#keys" js-keys) ("#above" js-above-of) ("#proto" js-below) ("#trim" js-trimmed) ("#single" js-single) ("#lib" js-gets-own) ("#answers" js-answers-for ALL) ("#block" js-block-told) ("#table" js-plain-table) ("#json" js-json) ("#jsontext" js-json-text) ("#find" js-finds) ("#keep" js-keeps ALL) ("#clock" js-clock) ("#days" js-days) ("#date" js-date) ("#plain" js-plain-of) ("#symbol" js-symbol) ("#says" js-symbol-says) ("#format" js-formatted) ("#uri" js-uri-in) ("#unuri" js-uri-out))
 ;; What a group gives goes into its object, where no loop finds it.
 (closed (js-gets-own (f val) (self val) (to val) (from val)) val
@@ -164,5 +164,5 @@
 (def (library-answers) (answered-with "Map" "size") (answered-with "Set" "size") (answered-with "performance" "timeOrigin") (answered-with "Symbol" "description"))
 (def (any-text-said?) (rec go (p OWN-TEXTS n 0) (let (size (load2 p 0)) (if (= size 0) 0 (said? p n) 1 (go (+ p size) (+ n 1))))))
 (def (library-said)
-  (if (or (ahead?) (name-said-by? "globalThis")) (copy NAMES-ASKED NAMES-SAID 512))
+  (if (name-said-by? "globalThis") (copy NAMES-ASKED NAMES-SAID 512))
   (if (any-text-said?) (texts-read)))
