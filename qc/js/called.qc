@@ -43,7 +43,7 @@
     (let (e (behind-text b) e (if (= (letter-before e 1) '*') (behind-text (- e 1)) e) w (word-begins e))
       (if (and (!= w e) (word-of-function? w (- e w))) (go w) b))))
 (def (function-spoken f p method)
-  (if (and (not (load8 OWN-TEXT 0)) (not (& method (| MAKER 2))) (name-said-by? "toString"))
+  (if (and (not (load8 OWN-TEXT 0)) (not (& method (| MAKER 2))) (program-says? "toString"))
     (let (from (function-from p (& method ARROW)) n (- (if (load8 SPOKEN 0) (load8 SPOKEN 0) (behind-text (g START))) from) at (- (g END) from))
       (store8 SPOKEN 0 0) (store8 SPOKEN 8 1)
       (if (and (u< n MOST-SPOKEN) (u< at (<< 1 27))) (raw-set (loadv ROOTS R-SPOKEN) (int-word f) (int-word (+ (<< at 20) n)))))))

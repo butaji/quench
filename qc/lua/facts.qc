@@ -1375,6 +1375,7 @@
               (do (one-away f 0) 0) 0
               (= n js-show-object) (tag-asked m)
               (= n js-show-regexp) 0
+              (= n js-show-function) (do (shown-by m) (lookup-seen m (int (name-of "name"))))
               (= n js-show-array)
                 (let (q (fact-place m ASKS-ITEMS))
                   (if (not (some? q))
@@ -1669,7 +1670,7 @@
              ;; What these get is read from lists that the run follows, and so is what was in them.
              (js-split js-slice js-concat js-splice js-unshift js-reverse js-view) (+ KEEPS 4 ACTS) (js-delete js-items-of js-next-item js-nth-item js-rest-items js-items-shut js-join-items js-add-item js-array-of js-list-of js-pieces-over js-copy-fields js-fields-of js-drop-field
                  js-proto-given js-statics js-has-instance js-above js-maker-of js-new-target js-accessor js-getter-of js-setter-of js-answers-for js-block-told js-gets-own js-no-null js-above-of js-below js-keeps js-finds js-view-of js-moved js-escape js-last js-put-in js-json js-json-known js-json-text js-fulfils js-rejects js-after-one js-after-none js-gives js-throws js-one-of-all
-                 js-proxy-made js-read-for js-written-for js-is-array js-wasm-begins js-wasm-module js-wasm-says js-wasm-links js-wasm-sections js-wasm-exception js-wasm-buffer js-wasm-table js-wasm-global js-wasm-function js-into-wasm) (+ HANDS 8 ACTS) (js-resolve js-error js-unready js-create-global) ACTS (js-keys js-plain-table js-date) 8 js-show-object (if (tag-answered?) ACTS LOOKS) (js-join js-show-array) (+ SHOWS GIVES-TEXT) js-piece (+ SHOWS ASKS-PLAIN) js-find SHOWS (js-has-own js-within js-itself js-show-plain) LOOKS ASKS-PLAIN) LOOKS)))
+                 js-proxy-made js-read-for js-written-for js-is-array js-wasm-begins js-wasm-module js-wasm-says js-wasm-links js-wasm-sections js-wasm-exception js-wasm-buffer js-wasm-table js-wasm-global js-wasm-function js-into-wasm) (+ HANDS 8 ACTS) (js-resolve js-error js-unready js-create-global) ACTS (js-keys js-plain-table js-date) 8 js-show-object (if (tag-answered?) ACTS LOOKS) (js-join js-show-array) (+ SHOWS GIVES-TEXT) js-piece (+ SHOWS ASKS-PLAIN) js-find SHOWS (js-has-own js-within js-itself js-show-plain) (js-has-own js-within js-itself js-show-plain js-show-function) LOOKS ASKS-PLAIN) LOOKS)))
 ;; What only the run can follow, and all that is in it.
 ;; Its text says what its tag or its class says.
 (def (tag-asked m) (do (lookup-seen m (int (js-tag-key))) (lookup-seen m (int (js-kind-key))) (lookup-seen m (int (js-value-key)))))
@@ -1870,6 +1871,7 @@
     (= what F-WORD) (const (+ (range v AT-HAND 0) (range v AT-HAND -1)) INT)
     (= what F-PART) (part-of v base)
     (= what F-UNWRITTEN) (const (unwritten? v) INT)
+    (= what F-FLOAT-OR-NIL) (const (and JS (not (load8 PROVING 0)) (not (formed v)) (= (being v) (| (of-form num-val) 1)) (do (wish v num-val) 1)) INT)
     -2))
 (closed (heard what v base)
   (if (u< (- what (fn 0)) (* 65536 FN)) (let (n (/ (- what (fn 0)) FN) i (>> (& what (- FN 1)) 3))
