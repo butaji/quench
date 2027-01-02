@@ -7,7 +7,7 @@
 (def (fold-block at size)
   (fold-loops at size) (fold-true-loops at size) (fold-top-loops at size)
   (fold-loop-bounds at size) (fold-step-loops at size) (fold-base-disp at size) (fold-self-tail-calls at size)
-  (fold-counted at size) (fold-peepholes at size) (fold-dup-fpload at size))
+  (fold-counted at size) (fold-peepholes at size) (fold-popcount at size) (fold-dup-fpload at size))
 (def (flush-exec from size) (sys 0x80000000 (& from -64) (+ size (& from 63))))
 (def FLOATS 32)
 (def KEEPS-FLOAT 63)       ; d31 holds AT-HAND: what a float and its word differ by
@@ -1150,8 +1150,8 @@
     (arm (| 0x3dc00000 (<< pp 5)))                    ; ldr q0, [pp]
     (jump 11 tail1)                                   ; b.lt tail1
     (arm 0xf100421f)                                  ; cmp x16, #16
-    (ins 0xcb000000 16 endp pp)                       ; sub x16, endp, pp
     (label-here tail16)
+    (ins 0xcb000000 16 endp pp)                       ; sub x16, endp, pp
     (jump 13 loop32)                                  ; b.le loop32
     (ins 0xeb000000 31 pp 17)                         ; cmp pp, x17
     (arm-target (| 0xb5000000 16) TO-LABEL hit32)     ; cbnz x16, hit32
@@ -1225,8 +1225,8 @@
     (arm (| 0x3dc00000 (<< pp 5)))                    ; ldr q0, [pp]
     (jump 11 tail1)                                   ; b.lt tail1
     (arm 0xf100421f)                                  ; cmp x16, #16
-    (ins 0xcb000000 16 endp pp)                       ; sub x16, endp, pp
     (label-here tail16)
+    (ins 0xcb000000 16 endp pp)                       ; sub x16, endp, pp
     (jump 13 loop32)                                  ; b.le loop32
     (ins 0xeb000000 31 pp 17)                         ; cmp pp, x17
     (arm-target (| 0xb5000000 16) TO-LABEL hit32)     ; cbnz x16, hit32
