@@ -262,6 +262,20 @@
   (and (> v 1) (< v (<< 1 47))
        (or SLOW-DIVISION (!= (power v) 0) (bounded-dividend a) quotient (>= (lo a) 0)
            (and (= (made-op a) 24) (or (= (made-op (made-a a)) 26) (= (made-op (made-b a)) 26))))))
+;; A short dividend needs no upper half: with |a| <= m and 2^k > 2*m*v the product with M = floor(2^k/v)+1 fits one word. It is above a/v by less than 1/(2v)
+;; away from zero. So floor gives the same as above, and with MORE = m added before the shift, which is less than 1/(2v) too, the true floor for every a.
+(def SHORT-DIVIDEND (<< 1 30))
+(def (short-dividend? a v) (and (range a (- 0 SHORT-DIVIDEND) SHORT-DIVIDEND) (< v SHORT-DIVIDEND)))
+(def (most-of a) (max (- 0 (lo a)) (hi a)))
+(rare (over-short a v more)
+  (let (k (+ (top-bit (* (max 1 (most-of a)) v)) 2)) (make 35 (make 24 (make 26 a (int-const (+ (/ (<< 1 k) v) 1))) (int-const more)) (int-const k))))
+;; (x^s)/v with s the sign of x is floor(x/v)^s, and who divides downward takes that s back.
+(def (signed-by a) (if (and (= (made-op a) 32) (= (made-op (made-b a)) 35) (is (made-b (made-b a)) 63) (= (made-a (made-b a)) (made-a a))) (made-a a) NONE))
+(rare (quotient-of a v)
+  (let (x (signed-by a))
+    (if (and (!= x NONE) (not (power v)) (short-dividend? x v))
+      (let (q (over-short x v (most-of x))) (do (narrow q (- (/ (+ (lo x) 1) v) 1) (/ (max 0 (hi x)) v)) (make 32 q (made-b a))))
+      (over a v))))
 ;; QC division truncates. Bias negative dividends before a right shift unless the low bits are all zero.
 (rare (over a v) (if (power v) (over-power a v (power v)) (over-other a v)))
 (rare (over-power a v k)
@@ -269,21 +283,21 @@
     (do (narrow q (/ (lo a) v) (/ (hi a) v)) q)))
 (rare (over-other a v)
   (let (n (+ (top-bit (- v 1)) 1)
-        q (rec go (k (+ n 62) q 0 r 1)
+        q (if (short-dividend? a v) (over-short a v 0) (rec go (k (+ n 62) q 0 r 1)
             (if (> k 0)
               (let (r (+ r r) more (>= r v)) (go (- k 1) (+ q q more) (if more (- r v) r)))
               (or (bounded-dividend a) (< (- v r) (<< 1 (- n 1))))
                 (make 35 (make 29 a (int-const (+ q 1))) (int-const (- n 2)))
               ;; The extra bit makes M signed M-2^64, so add a back.
               (let (by (+ q q (>= (+ r r) v) 1))
-                (make 35 (make 24 (make 29 a (int-const by)) a) (int-const (- n 1)))))))
+                (make 35 (make 24 (make 29 a (int-const by)) a) (int-const (- n 1))))))))
     (if (< (lo a) 0) (make 25 q (make 35 a (int-const 63))) (do (narrow q 0 (/ (hi a) v)) q))))
 ;; What no identity says: the machine's prices, and floats that hold whole numbers.
 (given PLAIN-WORDS 8)    ; 1 for a language whose words are numbers and nothing else: no guess is made of what they hold, and it sees the bits of a NaN, so a sum with nothing isn't what went in, as the machine makes a signalling NaN a quiet one
 (closed (dearer op a b)
   (let (v (if (one op) 0 (lo b)) whole (and (= (made-op a) 48) (exact-float a)) other (if (known b) (if (exact-float-const? b) (int-const (float-const-int b)) NONE) (and (= (made-op b) 48) (exact-float b)) (made-a b) NONE))
     (case op
-      27 (if (and (known b) (divides v a 1)) (+ (over a v) 1) 0)
+      27 (if (and (known b) (divides v a 1)) (+ (quotient-of a v) 1) 0)
       28 (if (and (known b) (divides v a 0)) (let (r (make 25 a (make 26 (over a v) b))) (do (narrow r (if (< (lo a) 0) (- 1 v) 0) (- v 1)) (+ r 1))) 0)
       37 (if (and (>= (lo a) 0) (or (and (is a 0) (>= (lo b) 0)) (high-power? b))) (+ (make 38 a b) 1) 0)
       38 (if (and (not (is a 0)) (not (high-power? b)) (>= (^ (lo a) (hi a)) 0) (>= (^ (lo b) (hi b)) 0) (>= (^ (lo a) (lo b)) 0)) (+ (make 37 a b) 1)
@@ -2251,7 +2265,8 @@
 (def ROUNDS-KNOWN 312)       ; 0 nobody looked, 1 it goes by steps, as guessed, -1 it doesn't
 (def READS-AT 320)
 (def ANCHORED (+ READS-AT (* 8 MOST-READS)))     ; a bit for each read whose object no round has changed: a way that lost the word loads it again
-(def LOOP-HEAD (+ ANCHORED 8))
+(def HEAD-TRAIL (+ ANCHORED 8))     ; how long the trail was where its rounds begin
+(def LOOP-HEAD (+ HEAD-TRAIL 8))
 (def (round-read l i) (+ l READS-AT (* 8 i)))
 (def BEFORE-REGS 296)
 (def WERE-THERE 288)     ; how many entries there were in front of it: only what one of these holds may go round, the others are made anew in each round
@@ -2283,6 +2298,12 @@
   (let (n (load8 l 264))
     (if (not (rec has (k 0) (and (< k n) (or (= (load8 (round-read l k) 0) c) (has (+ k 1))))))
       (do (store8 (round-read l n) 0 c) (store8 l 264 (+ n 1))))))
+;; Nothing was learned of what object x is since the loop's rounds began: so it can be read in front of them.
+(rare (known-at-head? l x)
+  (let (end (trail))
+    (rec go (i (load8 l HEAD-TRAIL))
+      (or (>= i end)
+          (let (p (load8 (+ TRAIL (<< i 4)) 0)) (and (!= p (int (range-at x))) (!= p (int (+ (made-entry x) 24))) (go (+ i 1))))))))
 (def (read-round x off op)
   (let (l (real-loop))
     (if (and l (not (load8 l HOLDS-LOOPS)) (u< off 96) (>= op 16) (= (kind x) VAL) (there? x) (< (load8 l 264) MOST-READS))
@@ -2292,7 +2313,7 @@
             (record-round l (| (<< i 32) (<< off 8) (<< op 1) 1))
             (go (+ i 1)))
           ;; What no round changes is worth another walk when unhurried, when the loop is small, or when it runs already and was seen to go on: then no whole function is mixed.
-          (if (and (< x (load8 l BEFORE-REGS)) (at-loop-head? l))
+          (if (and (< x (load8 l BEFORE-REGS)) (or (at-loop-head? l) (and (load8 BOUND 0) (known-at-head? l x))))
             (record-round l (| (<< (+ x 0x10000) 32) (<< off 8) (<< op 1) 1))))))))
 ;; A value that no round has changed is the one from before the loop: then every way knows whose word it is.
 (def (read-of-same l i)
@@ -2441,6 +2462,7 @@
               (go (+ i 1)))))
         (rec go (i 0) (if (< i (load8 l 32)) (let (p (loop-item l i)) (if (not (& (load8 p 0) 1)) (note! (load8 p 0) (+ (load8 p 8) 1))) (go (+ i 1)))))
         (if (> (load8 l 248) 0) (store8 l 248 0))
+        (store8 l HEAD-TRAIL (trail))
         (store8 SKIPPED 0 0)
         (guesses l slot-guessed)
         (rec go (i (first-entry)) (if (< i (load8 ENTRY-COUNT 0)) (let (e (entry i)) (if (or (load1 (+ l 72 (& i 127)) 0) (= (load8 e 24) INT) (>= i (load8 l WERE-THERE)) (and (load8 e 0) (no-more? l e))) (do (store1 (+ l 72 (& i 127)) 0 1) (note! e 0))) (go (+ i 1)))))

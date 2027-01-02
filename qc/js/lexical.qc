@@ -18,6 +18,50 @@
       (digit-escape 8))))
 
 (use "js/letters.qc")
+
+;; A TOKEN IS READ ONCE. The look ahead passes all of a text before it is translated, and what it saw stands here in turn, in one word each: where the token before
+;; ended (28 bits), how many bytes lie between (8), its length (5), how many lines end between (2), whether it is a name (1), and its number or the name's entry (20).
+;; What doesn't fit there or has a value of its own stands there as 0, and is read anew. A text in quotes that hides nothing is a name of no length, with its own
+;; as what it is.
+(def TOKENS TURNS-3) (def TOKENS-SIZE (<< 1 27))
+(def READ-TEXT 0) (def READ-NEXT 8) (def READ-END 16) (def READ-PASSED 24)   ; where the text lies, the token that comes next, the end, and what was passed of the text
+(room TOKENS-AT 32)
+(def READ-FROM 0xfffffff)
+(def (tokens-from p) (do (store8 TOKENS-AT READ-TEXT p) (store8 TOKENS-AT READ-NEXT 0) (store8 TOKENS-AT READ-END 0) (store8 TOKENS-AT READ-PASSED 0) (store8 TOKENS 0 -1)))
+(def (tokens-away) (if (> (load8 TOKENS-AT READ-END) PAGE) (turn-away TOKENS (pages (load8 TOKENS-AT READ-END)))))
+(def (token-again)
+  (let (at (- (g POS) (load8 TOKENS-AT READ-TEXT)) n (load8 TOKENS-AT READ-NEXT) w (load8 (+ TOKENS n) 0))
+    (if (not (u< at (load8 TOKENS-AT READ-PASSED))) (token-noted at)
+      (!= (& w READ-FROM) at) (token-sought at)
+      (token-stands n w))))
+(def (token-stands n w)
+  (let (what (>>> w 44))
+    (store8 TOKENS-AT READ-NEXT (+ n 8))
+    (if (not what) (token-read)
+      (let (start (+ (g POS) (& (>> w 28) 255)) lines (& (>> w 41) 3))
+        (s START start) (s POS (+ start (& (>> w 36) 31))) (s LINE (+ (g LINE) lines)) (s LAST-LINE lines)
+        (if (not (& (>> w 43) 1)) (s TOK what)
+          (& (>> w 36) 31) (is-token '<name>' (entry-name what))
+          (do (s POS (+ start what 2)) (is-token '<string>' (identifier (+ start 1) what 1 (g END)))))))))
+(closed (token-noted at)
+  (let (line (g LINE) n (load8 TOKENS-AT READ-END))
+    (s NAME-ENTRY 0)
+    (token-read)
+    (let (k (g TOK) start (- (g START) (load8 TOKENS-AT READ-TEXT)) space (- start at) end (- (g POS) (load8 TOKENS-AT READ-TEXT)) lines (- (g LINE) line)
+          valued (& (js-does k) HAS-VALUE) text (and valued (= k '<string>') (g NAME-ENTRY)) size (if text 0 (- end start))
+          what (if (not valued) k text (- end start 2) (g NAME-ENTRY)))
+      (if (and (u< at READ-FROM) (< n (- TOKENS-SIZE 16)))
+        (do (store8 (+ TOKENS n) 0 (| at (if (and (u< space 256) (u< size 32) (u< lines 4) (< what (<< 1 20))) (| (<< space 28) (<< size 36) (<< lines 41) (<< (!= valued 0) 43) (<< what 44)) 0)))
+            (store8 (+ TOKENS n) 8 -1)
+            (store8 TOKENS-AT READ-END (+ n 8)) (store8 TOKENS-AT READ-NEXT (+ n 8)) (store8 TOKENS-AT READ-PASSED end))))))
+;; Who went to another place: the last token that doesn't begin behind it. At its first letter only what lies in front of it is missing.
+(closed (token-sought at)
+  (let (i (rec go (low 0 high (>> (load8 TOKENS-AT READ-END) 3))
+            (if (<= (- high low) 1) low
+              (let (mid (>> (+ low high) 1)) (if (<= (& (load8 (nth TOKENS mid) 0) READ-FROM) at) (go mid high) (go low mid)))))
+        w (load8 (nth TOKENS i) 0))
+    (if (= (& w READ-FROM) at) (token-stands (* 8 i) w)
+      (do (store8 TOKENS-AT READ-NEXT (* 8 (+ i 1))) (token-read)))))
 (def (js-id-start? c) (if (u< c 128) (starts c NAME) (& (>> (letter-says c) SAYS-ID-START) 1)))
 (def (js-id-part? c) (if (u< c 128) (!= (starts c (| NAME NUMBER)) 0) (or (& (>> (letter-says c) SAYS-ID-ON) 1) (= (| c 1) 0x200d))))
 (def (js-id-extra? c) (or (= c 92) (>= c 128)))

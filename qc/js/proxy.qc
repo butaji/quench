@@ -25,7 +25,7 @@
 (rare (proxy-plain (x val)) val
   (let (n (js-integer (js-read x (js-length))) c (js-empty)) (rec go (i 0) (if (< i n) (do (js-put c i (js-read x (int-word i))) (go (+ i 1))) (js-sized c n)))))
 (rare (proxy-begun (l val)) val
-  (let (args (fresh-list (list-count l))) (rec go (i 1) (if (< i (list-count l)) (do (list-put args i (list-at l i)) (go (+ i 1))) (list-put args 0 (proxy-plain (lua-first l)))))))
+  (let (args (fixed-list (list-count l))) (rec go (i 1) (if (< i (list-count l)) (do (list-put args i (list-at l i)) (go (+ i 1))) (list-put args 0 (proxy-plain (lua-first l)))))))
 (rare (proxy-done (p val) (args val) (r val)) val
   (let (c (lua-first args) n (js-integer (js-read p (js-length))) m (js-size c))
     (rec go (i 0) (if (< i m) (let (x (js-at c i)) (do (if (or (>= i n) (!= x (js-read p (int-word i)))) (js-written-for (val 0) p p (int-word i) x p)) (go (+ i 1))))))

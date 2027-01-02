@@ -419,20 +419,20 @@
 (closed (key-at? (l val) (k val) p)
   (and (u< (- p 1) (keys-count l)) (= (load8 (+ (int (keys-of l)) (<< p 3)) 0) k)))
 ;; What stands under whole number k outside the list. That changes nothing.
-(rare (beside (t val) i) val
-  (if (walked-afar? t) (beside-afar t i)
-    (let (list (list-of t))
-      (if (not (beyond? list)) (if (and JS (typed? list)) (typed-get list i) (val 0))
+(def (beside-own (t val) i) val
+  (let (list (list-of t))
+    (if (not (beyond? list)) (if (and JS (typed? list)) (typed-get list i) (val 0))
       (let (v (if (u< i (room-in-list list)) (at list (+ i 1)) (val 0)))
         (if v v
           (let (l (layout-of t))
             (if (not (own? l)) v
-              (let (k (int-word (+ i LIST-BASE)) p (place-for l k (scrambled (int k)) 0)) (if (< p 0) (val 0) (nth-slot t p)))))))))))
+              (let (k (int-word (+ i LIST-BASE)) p (place-for l k (scrambled (int k)) 0)) (if (< p 0) (val 0) (nth-slot t p))))))))))
+(rare (beside (t val) i) val (if (walked-afar? t) (beside-afar t i) (beside-own t i)))
 (rare (with-list (t val)) val (if (walked-afar? t) (afar-of t) t))
 (rare (for-list (t val)) val (if (walked-afar? t) (afar-made t) t))
 ;; What does the same with the other table is a function of its own: one that asks for a form and calls itself would call what it is being made from.
 (rare (afar-slot (t val) (k val)) (let (o (afar-of t)) (if (= o 0) 0 (hash-slot o k))))
-(rare (beside-afar (t val) i) val (let (o (afar-of t)) (if (= o 0) o (beside o i))))
+(rare (beside-afar (t val) i) val (let (o (afar-of t)) (if (= o 0) o (beside-own o i))))
 (rare (next-afar (t val) i) (let (o (afar-of t)) (if (= o 0) -1 (next-place o i))))
 ;; Key or value of a place of a compact table: its own fields stand between the list and the names of the other one.
 (rare (place-afar (t val) i key) val

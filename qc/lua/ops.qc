@@ -5,7 +5,7 @@
 (def A-ADD 0) (def A-SUB 1) (def A-MUL 2) (def A-MOD 3) (def A-IDIV 4) (def A-DIV 5) (def A-POW 6)
 (def A-BAND 7) (def A-BOR 8) (def A-BXOR 9) (def A-SHL 10) (def A-SHR 11) (def A-UNM 12) (def A-BNOT 13) (def A-USHR 14)
 (def (ints? (a val) (b val)) (and (int? a) (int? b)))
-(rare (js-add-str (a val) (b val)) val (if JS (str-join (js-text (js-plain-any a) 0) (js-text (js-plain-any b) 0)) (val 0)))
+(rare (js-add-str (a val) (b val)) val (if JS (str-added (js-as-text (js-plain-any a)) (js-as-text (js-plain-any b))) (val 0)))
 (quiet (js-times-float a b) val (if JS (num-val (f* (float a) (float b))) (val 0)))
 (quiet (js-mod-plain (a val) (b val)) val (if JS (num-val (rest-of (js-float a) (js-float b))) (val 0)))
 (rare (js-mod-other (a val) (b val)) val (if JS (num-val (rest-of (as-float a) (as-float b))) (val 0)))
@@ -19,7 +19,7 @@
 (def (js-mixed-here op (a val) (b val)) val (if (js-no-objects? a b) (js-mixed-plain op a b) (js-mixed op a b)))
 (quiet (js-mixed-plain k (a val) (b val)) val (num-val (num-op k (js-float a) (js-float b))))
 (rare (js-add-mixed (a val) (b val)) val
-  (if JS (if (or (js-object? a) (js-object? b)) (let (x (js-plain-any a) y (js-plain-any b)) (if (or (str? x) (str? y)) (str-join (js-text x 0) (js-text y 0)) (js-mixed-plain A-ADD x y))) (js-mixed-plain A-ADD a b)) (val 0)))
+  (if JS (if (or (js-object? a) (js-object? b)) (let (x (js-plain-any a) y (js-plain-any b)) (if (or (str? x) (str? y)) (str-added (js-as-text x) (js-as-text y)) (js-mixed-plain A-ADD x y))) (js-mixed-plain A-ADD a b)) (val 0)))
 ;; Two numbers of known forms, or what is seldom: no form is asked for twice.
 (def (fractions-op k (x num) (y num)) val (num-val (num-op k x y)))
 (def (numbers-op k (a val) (b val)) val
@@ -28,7 +28,7 @@
     (js-mixed-here k a b)))
 (rare (js-whole-plus a (x num)) val (num-val (f+ (float a) x)))
 (def (js-add-other (a val) (b val)) val
-  (if (and (str? a) (str? b)) (str-join a b) (or (str? a) (str? b)) (js-add-str a b)
+  (if (and (str? a) (str? b)) (str-added a b) (or (str? a) (str? b)) (js-add-str a b)
     (and (small? a) (float? b)) (js-whole-plus (int48 a) (num-of b)) (and (float? a) (small? b)) (js-whole-plus (int48 b) (num-of a))
     (js-no-objects? a b) (js-mixed-plain A-ADD a b)   ; neither is a text here
     (js-add-mixed a b)))
@@ -47,10 +47,13 @@
     (unseen? a b) (let (x (f+ (num-of a) (num-of b))) (if (f<= x x) (num-val x) (js-add-other a b)))
     (and (float? a) (float? b)) (num-val (num-op A-ADD (num-of a) (num-of b)))
     (js-add-other a b)))
+(rare (less-seldom (a val) (b val)) val
+  (if (and JS (small? a) (float? b)) (num-val (f- (float (int48 a)) (num-of b)))
+    (and JS (float? a) (small? b)) (num-val (f- (num-of a) (float (int48 b)))) (js-mixed-here A-SUB a b)))
 (def (lua-sub (a val) (b val)) val
   (if (fraction? a b) (in-fractions A-SUB a b)
     (and JS (not (ints? a b)))
-      (if (unseen? a b) (let (x (f- (num-of a) (num-of b))) (if (f<= x x) (num-val x) (js-mixed-here A-SUB a b)))
+      (if (unseen? a b) (let (x (f- (num-of a) (num-of b))) (if (f<= x x) (num-val x) (less-seldom a b)))
         (numbers-op A-SUB a b))
     (arithmetic A-SUB a b)))
 (def (lua-mul (a val) (b val)) val (times 1 a b))
@@ -58,6 +61,8 @@
   (if (and JS (ints? a b)) (js-times 1 (int-of a) (int-of b))
     (and JS (small? a) (float? b)) (num-val (f* (float (int48 a)) (num-of b)))
     (and JS (float? a) (small? b)) (num-val (f* (num-of a) (float (int48 b)))) (js-mixed-here A-MUL a b)))
+;; SIGNED says whether a nought has a sign, and whether a long step of the interpreter asks: only that has room for a whole number times a fraction.
+(def IN-A-STEP 2)
 (def SHORT-FACTOR (<< 1 23))   ; the product of two such is a whole number of 48 bits, and its nought has no sign
 (def (times signed (a val) (b val)) val
   (if (fraction? a b) (in-fractions A-MUL a b)
@@ -65,6 +70,7 @@
     (and JS (unseen? a b))
       (let (i (int48 a) j (int48 b))
         (if (u< (| i j) SHORT-FACTOR) (int-word (* i j))
+          (and (= signed IN-A-STEP) (small? a)) (if (float? b) (num-val (f* (float i) (num-of b))) (times-seldom a b))
           (let (x (f* (num-of a) (num-of b))) (if (f<= x x) (num-val x) (times-seldom a b)))))
     (and JS (ints? a b)) (js-times signed (int-of a) (int-of b))
     (and JS (small? a) (float? b)) (num-val (f* (float (int48 a)) (num-of b)))

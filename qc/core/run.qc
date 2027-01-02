@@ -145,6 +145,9 @@
 (def (chained? ops left) (let (ops (one-item ops)) (and left (!= (item ops) KEEP) (handed ops) (chains? (item-op ops)))))
 ;; Is something held that the chain in OPS takes? Then whoever starts without a fraction has most to do again, but nothing is kept for them.
 (def (waited-for? ops left) (and ops left (or (= (item ops) TWO-IN) (let (then (more-items ops)) (waited-for? then (words-left then))))))
+(def (long-chain? then) (and (chained? then (words-left then)) (let (more (more-items (one-item then))) (chained? more (words-left more)))))
+;; One that is stored too, in front of a chain that waits, is a chain of its own.
+(def (one-for-chain? then) (and (= (item then) KEEP) (waited-for? then (words-left then))))
 (def (chain-rest ops live) (let (then (more-items (one-item ops))) (if (chained? then (words-left then)) (chain-rest then (words-left then)) then)))
 (def (chain-rows ops live bytes) (let (then (more-items (one-item ops))) (if (chained? then (words-left then)) (chain-rows then (words-left then) (+ bytes ROW)) bytes)))
 (def (chain-made ops live (pc place) at (last num) (held val)) num
@@ -175,10 +178,13 @@
 (def (run-own (pc place) ops how at (f place) to (last val) (held val))
   (let (two (= (item ops) TWO-IN) ops (if two (more-items ops) ops) op (& how 65535) then (more-items ops) live (if (>> how 16) (words-left then) 0))
     (let (y (operand ops pc at FED-B last) x (if two held (operand ops pc at FED-A last)) z (operand ops pc at FED-D last))
-      (if live
+      (if (and live (= (item then) KEEP) (counts? op))
+          (if (counts-whole? x y) (let (v (count-made x y)) (do (store8 (reg-slot at (row-d pc)) 0 v) (go-on-with (+ pc ROW) then at f live to v held)))
+            (do (found-out pc op then x y at f held) (go-on-with (+ pc ROW) 0 at f live to (val 0) held)))
+        live
           (if (= then TAIL) (if (takes-over? op x) (taken-over at x (if (= (fn-params (+ (functions) (* op FN))) 1) 0 y) 0 0 0 0 0) (do (store8 LATER 0 (rarely op)) (store8 LATER 8 x) (store8 LATER 16 y) (store8 LATER 24 z) GONE-ON))
             ;; With three inputs D is also the third argument, unless forwarded. KEEP requires a write.
-            (let (v (if (remembers? op) (let (v (called-at pc op x y z (val 0) (val 0) (val 0))) (if (dropped? then) v (result-for op v))) (op-at pc op x y z)))
+            (let (v (if (remembers? op) (let (v (called-at pc op x y z (val 0) (val 0) (val 0))) (if (dropped? then) v (result-for op v))) (and (own-before-chain? op) (long-chain? then)) (before-chain x y) (op-at pc op x y z)))
               (if (and then (has-forms? op) (astray? v)) (do (store8 (reg-slot at (row-d pc)) 0 v) (held-stored then (+ pc ROW) at f held) (go-on-with (+ pc ROW) 0 at f live to v held))
                 (or (handed then) (forwards-last? then) (and (not (keeps-last? then)) (!= (item then) KEEP) (!= (fed ops) FED-D) (gives-last? op)))
                 (go-on-with (+ pc ROW) then at f live to v held)
@@ -202,7 +208,7 @@
                   (do (found-out pc op then x y at f held) (go-on-with next 0 at f live to (val 0) held))))
             (do (found-out pc op then x y at f held) (go-on-with next 0 at f live to (val 0) held))))
       (and live two (not (fed ops)) (chains? op)) (run-chain pc whole how at f to last held)
-      (and live (not two) (chains? op) (chained? then (words-left then)) (or (waited-for? then (words-left then)) (chain-starts? op (operand ops pc at FED-A last) (operand ops pc at FED-B last))))
+      (and live (not two) (chains? op) (or (chained? then (words-left then)) (one-for-chain? then)) (or (waited-for? then (words-left then)) (chain-starts? op (operand ops pc at FED-A last) (operand ops pc at FED-B last))))
         (run-chain pc ops how at f to last held)
       (>= op FIRST-OWN) (run-own pc whole how at f to last held)
       (and live (= (item ops) PUT-BACK))

@@ -51,7 +51,9 @@
 (closed (js-finds (f val) (self val) (t val) (k val)) val (let (k (js-exact-key k)) (if (int? k) (integer-far t k) (slot-get (field-slot t k)))))
 (closed (js-keeps (f val) (l val)) val (let (t (lua-pick l 1) k (js-exact-key (lua-pick l 2)) v (lua-pick l 3)) (do (raw-put t k v (if (int? k) 0 (field-slot t k))) (val 0))))
 ;; Native Map fast-path storing [table, keys, vals, size] under a single hidden key.
-(def (js-map-box (m val)) val (raw-get m (name-of "\s#map")))
+(def (js-map-box (m val)) val
+  (let (b (if (table? m) (raw-get m (name-of "\s#map")) (val 0)))
+    (if (= b 0) (thrown (js-error-object (loadv ROOTS R-TYPE-ERROR-PROTO) (str-text "incompatible Map receiver"))) b)))
 (closed (js-map-init (f val) (self val) (m val)) val
   (let (k (js-empty) v (js-empty) b (stay-4 (new-table) k v (int-word 0)))
     (raw-set m (name-of "\s#map") b)

@@ -13,7 +13,7 @@
 (def GONE-KEY (- AT-HAND 3))     ; stands for a dead key: no word of a program, so nobody finds it, and the next map leaves it out
 (def (asks-collector?) (and (block-on B-WEAK) (!= (loadv ROOTS R-ASKED) 0)))
 (def (weak-mode (m val))
-  (let (l (layout-of m) s (rec go (i (keys-count l)) (if (or (= i 0) (= (gc-word A-MODE) 0)) (val 0) (let (k (at (keys-of l) (- i 1))) (and (str? k) (str-same k (gc-word A-MODE)))) (nth-slot m (- i 1)) (go (- i 1)))))   ; `field-get` may make an object
+  (let (l (layout-of m) s (rec go (i (keys-count l)) (if (or (= i 0) (= (gc-word A-MODE) 0)) (val 0) (let (k (at (keys-of l) (- i 1))) (and (str? k) (= (load8 k BYTES) (load8 (gc-word A-MODE) BYTES)))) (nth-slot m (- i 1)) (go (- i 1)))))   ; `field-get` may make an object
     (if (not (str? s)) 0 (rec go (i 0 mode 0) (if (= i (str-len s)) mode (go (+ i 1) (| mode (case (str-byte s i) 'k' WEAK-KEYS 'v' WEAK-VALUES 0))))))))
 ;; A word that leads to what is dead by now. A text or a number is its value, and that doesn't die, but nobody else may hold the object.
 (def (unheld? (v val) from size) (and (u< (- (int v) from) size) (not (alive? (- (int v) from)))))

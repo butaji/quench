@@ -117,7 +117,7 @@
 (rare (fails text) val (complain (str-text text)))
 (rare (says text (a val) more) val (complain (framed text a more)))
 ;; A symbol is a text that begins with a byte that no other text has: it is a key like any other, and two are one if they say the same.
-(def (js-symbol-text? (k val)) (and (= (str-byte k 0) 255) (!= (str-len k) 0) (not (wide? k))))
+(def (js-symbol-text? (k val)) (and (= (str-byte k 0) 255) (!= (str-len k) 0) (not (wide-text? k))))
 (def (big? (v val)) (and JS (= (kind-of v) K-BIG)))
 (def (type-name (v val)) val
   (if (= v 0) (loadv ROOTS R-TYPE-NIL)
@@ -232,6 +232,10 @@
 ;; What the call at PC went to last time, if F is that again: known by a guessed branch, so all that is read through it (its steps, their operands, how far
 ;; the frame goes) waits for nothing. That it is a function that is walked was asked when it was noted. A collection moves objects and ends it (rt/heap.qc).
 ;; These give what register D held before: nothing is written. Asked of the operation, not of the values: a compare at run time is guessed wrong as often as a branch.
+;; i++ of JavaScript that an index takes at once: a step goes on only with a whole number, so the index asks for none.
+(def (counts? op) (and JS (= op lua-sub)))
+(def (counts-whole? (x val) (y val)) (and (ints? x y) (small? (count-made x y))))
+(def (count-made (x val) (y val)) val (int-word (- (int-of x) (int-of y))))
 (def (has-forms? op) (u< (- op lua-add) (- (+ lua-bnot 1) lua-add)))
 ;; The operation that does what OP does where nothing has to be found out, and gives 1 where its value stands at `usual-place`, else 0. A long step goes on only then: what it asked of the object
 ;; holds to its end.
@@ -273,6 +277,9 @@
 (def (op-at (pc place) op (x val) (y val) (z val)) val
   (do (if (and (not JS) (or (= op lua-index) (= op lua-set-index)) (not (int? y)) (load8 COUNTS 0)) (name-in-row pc op))
       (if (= op lua-index) (let (v (lua-index x y)) (if v v (nil-in-row pc x y))) (val (call op x y z)))))
+;; With a chain of two or more behind it, a whole number times a fraction is worth its own way.
+(def (own-before-chain? op) (and JS (= op lua-mul)))
+(def (before-chain (x val) (y val)) val (times IN-A-STEP x y))
 (def (result-for op (v val)) val (if (& (- op lua-one-0) 1) v (lua-first v)))
 ;; Notes what F leads to: rows to walk, a function to call, or 0 where only the call itself finds out. Calls that write a SHORT frame
 ;; walk only what gets all its parameters so. In-place steps are final. Keep the entry operation beside the link to avoid a dependent load.
@@ -628,7 +635,7 @@
       (< (trunc (floor x)) i))))
 
 ;; TABLES
-(def (key-of (k val)) val (if (float? k) (float-key k) (and JS (if (str? k) (digit-text? k) (not (or (int? k) (boxed? k))))) (js-key k) k))
+(def (key-of (k val)) val (if (float? k) (float-key k) (and JS (if (str? k) (or (digit-text? k) (view? k)) (not (or (int? k) (boxed? k))))) (js-key k) k))
 (rare (float-key (k val)) val (let (w (whole-of k)) (if (!= w 0) w JS (named (js-text k 0)) k)))
 ;; An empty first bucket rules out the string, even when a metatable supplies the answer.
 (def (surely-without? (t val) (k val)) (and (str? k) (not (walked-afar? t)) (not (perhaps-in? (layout-of t) k))))
@@ -673,7 +680,7 @@
     (let (one (facts-say F-STR-METHOD k t)) (if (!= one -1) (val one) (index-other t k)))))
 (rare (index-other (t val) (k val)) val
   (if (and JS (lua-function? t)) (lua-index (js-home t) k)
-    (and JS (str? t) (or (int? k) (= k (js-length)))) (if (not (int? k)) (int-word (units t)) (u< (int-of k) (units t)) (unit-text (unit-at t (int-of k))) (val 0))
+    (and JS (str? t) (or (int? k) (= k (js-length)))) (if (not (int? k)) (int-word (units t)) (u< (int-of k) (units t)) (unit-text (unit-in t (int-of k))) (val 0))
     (and JS (str? t) (if (str? k) (digit-text? k) (and (float? k) (int? (key-of k))))) (index-other t (if (str? k) (js-key k) (key-of k)))
     (and JS (= (raw-kind t) K-MADE)) (val 0)   ; what WebAssembly made shows nothing of itself
     (let (h (index-of-meta (meta t))) (if h (index-with t k h) (no-index t 0)))))
@@ -724,7 +731,7 @@
             l))))))
 
 ;; TEXT
-(closed (text-of (v val)) val (if (str? v) v (whole? v) (int-text (int-of v)) (float? v) (num-text (num-of v)) (val 0)))
+(closed (text-of (v val)) val (if (str? v) (flat v) (whole? v) (int-text (int-of v)) (float? v) (num-text (num-of v)) (val 0)))
 
 ;; COUNTING LOOPS. First and next return the index or nil. Integer loops stop at the last reachable index before adding.
 (def (loop-ints? (a val) (c val)) (and (whole? a) (whole? c)))

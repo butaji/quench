@@ -16,7 +16,7 @@
         (= f (loadv ROOTS R-ARRAY-ITEMS)) (let (x (if (js-proxied? x) (proxy-plain x) x)) (rec go (a (js-empty) i 0) (if (< i (js-size x)) (do (js-push-any a (js-at x i)) (go a (+ i 1))) a)))
         (lua-first (lua-call-1 f x))))))
 (closed (js-letters-of (s val)) val
-  (let (n (units s))
+  (let (s (flat s) n (units s))
     (rec go (a (js-empty) i 0)
       (if (>= i n) a
         (let (many (+ 1 (two-units? (code-at s i)))) (do (js-push-any a (units-part s i many)) (go a (+ i many))))))))
@@ -37,7 +37,7 @@
 (closed (js-array-of (f val) (l val)) val
   (let (n (list-count l) a (js-empty)) (rec go (i 0) (if (< i n) (do (js-put a i (list-at l i)) (go (+ i 1))))) (js-sized a n)))
 (closed (js-list-of (f val) (a val)) val
-  (let (n (js-size a) l (fresh-list n)) (rec go (i 0) (if (< i n) (do (list-put l i (js-at a i)) (go (+ i 1))) l))))
+  (let (n (js-size a) l (fixed-list n)) (rec go (i 0) (if (< i n) (do (list-put l i (js-at a i)) (go (+ i 1))) l))))
 (closed (js-pieces-over (f val) (a val)) val
   (let (said (js-empty) raw (js-empty))
     (rec go (i 0) (if (< i (js-size a)) (do (js-push-any said (js-at a i)) (js-push-any raw (js-at a (+ i 1))) (go (+ i 2)))))
@@ -108,7 +108,7 @@
 ;; The key that a value is: a text of digits is a number.
 (closed (js-key (k val)) val
   (if (not (str? k)) (if (number? k) k (js-key (named (js-text k 0))))
-    (digit-text? k) (let (n (text-number k)) (if (and (int? n) (str-same (int-text (int-of n)) k)) n k)) k))
+    (digit-text? k) (let (k (flat k) n (text-number k)) (if (and (int? n) (str-same (int-text (int-of n)) k)) n k)) (flat k)))
 
 (closed (js-key-of (f val) (t val) (k val)) val
   (if (js-nullish? t) (no-field t (str-text "undefined") 0) (key-of k)))

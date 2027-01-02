@@ -58,7 +58,7 @@
 (def (six-bits c) (case (ascii-letter-case c) 0 (case c '+' 62 '/' 63 (if (u< (- c '0') 10) (+ c 4) -1)) 1 (- c 'A') (- c 71)))
 (def (ascii-letter-case c) (if (u< (- c 'A') 26) 1 (u< (- c 'a') 26) 2 0))
 (closed (js-from-64 (f val) (self val) (x val) (to val)) val
-  (let (n (units x) l (view-of to) p (int (view-place l 0 0)) most (load8 l V-SPAN))
+  (let (x (flat x) n (units x) l (view-of to) p (int (view-place l 0 0)) most (load8 l V-SPAN))
     (rec go (i 0 bits 0 have 0 at 0)
       (let (c (if (< i n) (unit-at x i) '='))
         (if (or (= i n) (and (= c '=') (>= i (- n 2)))) (int-word at)

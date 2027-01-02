@@ -13,7 +13,7 @@
 (def (need-number i name (v val)) num (to-num (number-needed i name v)))
 (ahead (need-int i name (v val)) (if (int? v) (int-of v) (int-needed i name v)))
 (rare (int-needed i name (v val)) (let (w (whole-of (number-needed i name v))) (int-of (if (= w 0) (wrong-argument i name (str-text "number has no integer representation")) w))))
-(def (need-text i name (v val)) val (if (str? v) v (text-needed i name v)))
+(def (need-text i name (v val)) val (if (str? v) (flat v) (text-needed i name v)))
 (rare (text-needed i name (v val)) val (let (s (text-of v)) (if (= s 0) (bad-argument i name v "string") s)))
 
 (def HEX "0123456789abcdef0123456789ABCDEF")
