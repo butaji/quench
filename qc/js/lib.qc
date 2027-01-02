@@ -303,6 +303,9 @@
 (apart (js-show-error (f val) (self val)) val
   (let (n (js-read self (name-of "name")) m (js-read self (name-of "message")) n (js-text n 0) m (if (= m 0) (empty-str) (js-text m 0)))
     (if (= (str-len m) 0) n (= (str-len n) 0) m (str-join n (str-join (str-text ": ") m)))))
+;; What a program says that ends with M thrown: as Node does it, without asking M how it wants to be shown.
+(closed (js-last-words (m val)) val
+  (if (not (js-object? m)) (js-text m 1) (= (js-read m (name-of "name")) 0) (js-show-object m m) (js-show-error m m)))
 (apart (js-show-regexp (f val) (self val)) val (str-join (str-text "/") (str-join (js-re-source self) (str-join (str-text "/") (re-flags-text (js-re-flags self))))))
 (closed (js-resolve (f val) (g val) (key val)) val
   (if (or (field-get g key) (field-get (loadv ROOTS R-BINDINGS) key)) (val 0)
