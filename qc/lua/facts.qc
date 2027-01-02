@@ -508,7 +508,7 @@
 ;; What it only might get has a place too if all of that lies within a line.
 (def (last-home m x) (let (n (if (one-of-many? m) 0 (last-with 1 m x))) (if (or (= n 0) (> n ONE-LINE)) (last-with 0 m x) n)))
 ;; So many slots it is made with: one at least if it may get more, as their address will stand there.
-(def (places-for m x) (max (last-home m x) (or (> (names-in m) ONE-LINE) (lost? m) (some? (fact-of-both m ANY-KEY)) (and (some? (fact-of-both m ELEMENT)) (not (indexed-within? m))))))
+(def (places-for m x) (max (last-home m x) (or (> (names-in m) ONE-LINE) (ordered? m) (lost? m) (some? (fact-of-both m ANY-KEY)) (and (some? (fact-of-both m ELEMENT)) (not (indexed-within? m))))))
 (def (last-with all m x) (if (ordered? m) 0 (do (store8 x 0 0) (store8 x 8 m) (store8 x 16 0) (store8 x 24 all) (each-name m a-method x) (each-name m last-place x) (load8 x 0))))
 (def (given-alone k) (- -1 k))
 ;; JavaScript keeps a name whose value is null: who writes that under a name without a place makes the object grow, too.
@@ -1305,7 +1305,7 @@
 (closed (facts-forgotten)
   (store8 MORE-KNOWN 0 0)
   (store8 READERS 0 0) (clear-wide KNOWN (* 56 (load8 KNOWN-COUNT 0))) (clear-wide WHERE-KNOWN (* 4 FACT-COUNT))
-  (store8 METHOD-NAMES 0 0) (store8 KNOWN-COUNT 0 0) (store8 ASKERS-TOP 0 0) (store8 LOST-COUNT 0 0) (store8 LOST-ASKED 8 0) (store8 SAID-AT 0 0))
+  (store8 METHOD-NAMES 0 0) (store8 KNOWN-COUNT 0 0) (store8 ASKERS-TOP 0 0) (store8 LOST-COUNT 0 0) (store8 SAID-AT 0 0))
 
 ;; WITNESS: the program is about to do row PC, which calls g.
 ;; A writer contributes a fact. Only its readers subscribe to changes.
@@ -1364,7 +1364,8 @@
             (and (case g (lua-index lua-set-index lua-field) 1 0) (own-form? (seen-what (argument t i 0)) (key-in (argument t i 1)))))))))
 ;; An object that isn't known may ask this prototype for what it lacks. That gives nobody a way to write there.
 (def (asks-behind root) (joins-root (fact-of-both UNSEEN META) root))
-(def (joins-root p root) (let (m (loadv ROOTS root)) (join! p (int m) (int m) (table-id m))))
+;; No program has to reach ROOT by itself: what stands in it counts from here on.
+(def (joins-root p root) (let (m (loadv ROOTS root)) (do (if (load8 PROVING 0) (object-seen m)) (join! p (int m) (int m) (table-id m)))))
 ;; The ordinary receiver owns its fields. A function stores them in its first cell. K: the name that is read, 0 for a write.
 (rare (property-owner m k)
   (if (and JS (not (table-being m)))
@@ -1725,17 +1726,10 @@
 (def (handed-on s) (each-of s one-handed 0))
 ;; A list that isn't known may be any that got away, or hold what was put there through such a one.
 (def (all-in m f) (if (first-asked? m) (each-member m f 0)))
-;; What is found in one may lead here again: then it goes on with the next.
-(room LOST-ASKED 16)   ; for which question, how many
-(def (lost-asked) (if (= (load8 LOST-ASKED 0) (load8 QUESTION 0)) (load8 LOST-ASKED 8) 0))
 (rare (every-lost f)
-  (let (q (load8 QUESTION 0))
-    (do (fact-of-both 0 EVERY) (all-in UNSEEN f)
-      (rec go (i (lost-asked))
-        (if (< i (load8 LOST-COUNT 0))
-          (do (if (= q (load8 QUESTION 0)) (do (store8 LOST-ASKED 0 q) (store8 LOST-ASKED 8 (+ i 1))))
-              (all-in (load8 (+ LOST (<< i 3)) 0) f)
-              (go (if (= q (load8 QUESTION 0)) (max (+ i 1) (lost-asked)) (+ i 1)))))))))
+  (if (!= (load8 QUESTION 8) (load8 QUESTION 0))
+    (do (store8 QUESTION 8 (load8 QUESTION 0)) (fact-of-both 0 EVERY) (all-in UNSEEN f)
+        (rec go (i 0) (if (< i (load8 LOST-COUNT 0)) (do (all-in (load8 (+ LOST (<< i 3)) 0) f) (go (+ i 1))))))))
 (closed (one-handed m x)
   (do (one-away m 0)
       (if (and (may-be-table m) (first-to-ask? UNSEEN HANDED-BY)) (every-lost hand-member))
@@ -1749,12 +1743,10 @@
 (def (lib-gets-away t i n self) (rec go (k 1) (if (<= k (if (< n 0) 1 n)) (do (away (lib-gets t i k self)) (go (+ k 1))))))
 ;; That a method stays in the program is asked for here: the library calls it by its name.
 (rare (all-names-asked (t val)) (let (l (layout-of t) m (table-id t)) (rec go (i 0) (if (< i (keys-count l)) (do (fact-of-both m (int (named (at (keys-of l) i)))) (go (+ i 1)))))))
-;; So is what stands behind it, up to what all objects have.
-(def (names-behind-asked (t val)) (rec go (b t) (if (and (!= b 0) (!= b (loadv ROOTS R-OBJECT-PROTO))) (do (all-names-asked b) (go (meta-of b))))))
 (def (later-made-by what)
   (rec go (k 0)
     (if (< k 4)
-      (do (if (& what (<< 1 k)) (let (root (case k 0 R-GENERATOR-PROTO 1 R-ITEMS-PROTO 2 R-PROMISE-PROTO R-LATER-PROTO)) (do (asks-behind root) (names-behind-asked (loadv ROOTS root))))) (go (+ k 1)))
+      (do (if (& what (<< 1 k)) (let (root (case k 0 R-GENERATOR-PROTO 1 R-ITEMS-PROTO 2 R-PROMISE-PROTO R-LATER-PROTO)) (do (asks-behind root) (all-names-asked (loadv ROOTS root))))) (go (+ k 1)))
       ;; the library calls them although no row does
       (do (join-any! (gets 0 0)) (asks-behind R-OBJECT-PROTO) (asks-behind R-TYPE-ERROR-PROTO) (asks-behind R-ERROR-PROTO) (asks-behind R-ARRAY-PROTO)))))
 (def (js-ignores-self? f)

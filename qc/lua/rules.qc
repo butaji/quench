@@ -855,9 +855,16 @@
 (closed (caught-error (r val)) val
   (let (inside (load8 HANDLING 0))
     (do (store8 HANDLING 0 0)
-        (if (!= r (loadv ROOTS R-OVERFLOW)) (lua-pick r 1)
+        (if (trapped? r) (val (call (load8 TRAP-ERROR 0) r)) (!= r (loadv ROOTS R-OVERFLOW)) (lua-pick r 1)
           (or inside (load8 NO-ROOM 0)) (str-text IN-HANDLER)
           (let (what (if JS (range-error "Maximum call stack size exceeded") (with-place (lua-pick r 1) 1)))
             (if (= (loadv ROOTS R-HANDLER) 0) what (let (r (do (store8 NO-ROOM 0 1) (catch fail what))) (do (store8 NO-ROOM 0 0) (caught-error r)))))))))
+(given TRAP-ERROR 8)   ; what makes an error of a text that was thrown as it is; 0: nobody throws one
+(def (trapped? (r val)) (and JS (load8 TRAP-ERROR 0) (= (int r) (load8 TRAPPED 0))))
+;; What RUN gives for X, a list, or false and the error.
+(def (caught-list run (x val)) val
+  (let (top (load8 FRAMES-TOP 0) frames (load8 REF-FRAMES 0) r (catch run x))
+    (do (frames-top! top) (ref-frames! frames)
+        (if (or (= r (loadv ROOTS R-OVERFLOW)) (trapped? r)) (list-2 (val FALSE) (caught-error r)) r))))
 (room NO-ROOM 8)       ; 1 while a handler is told that the stack has ended: it ends only once
 (def (handler-set (h val) n) (do (store8 ROOTS R-HANDLER h) (store8 HANDLES 0 (if (= h 0) 0 handled)) (store8 HANDLING 0 n)))

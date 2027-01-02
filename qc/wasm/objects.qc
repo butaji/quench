@@ -106,7 +106,6 @@
 (late (thrown-again (e val)) (if (= e 0) (trap "null exception reference") (store8 WASM-THROWN 0 e)))
 
 ;; WORDS OUTSIDE THE HEAP that lead into it: of tables, parts of them and globals, each where they begin 0 and how many 8, and of the frames of the interpreter.
-(room REF-FRAMES 8)          ; the newest frame that has such registers
 (def FOUND-ROOTS-BYTES (<< 1 30))
 (room FOUND-ROOTS 8)
 (def (root-range at from n) (do (store8 at 0 from) (store8 at 8 (+ from (* 8 n))) (+ at 16)))

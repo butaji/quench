@@ -27,6 +27,7 @@
 (def K-STR 1)
 (def K-VALS 3)
 (def K-BYTES 5)
+(def OPAQUE-CLASS 1)  ; class field reserved for the retired open-image snapshot/gap K-BYTES marker
 (def K-TABLE 7)
 (def K-LAYOUT 9)
 (def K-FN 11)

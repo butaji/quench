@@ -96,8 +96,6 @@ if rebuild target/quench target/qx qc target/js/full.qc; then
     finish target/quench.new quench
     mv target/quench.new target/quench
 fi
-# What is left of the imported JavaScript; nobody waits for it who doesn't ask for it.
-if [ "$mode" != quick ] && rebuild target/quench-js target/quench; then build "quench/$host-js.qc" target/quench-js.new quench-js; mv target/quench-js.new target/quench-js; fi
 [ "$mode" != build ] || exit 0
 short_run() {
     case $1 in cd) size="10 1" ;; towers) size="100 1" ;; *) size="1 1" ;; esac   # towers: until the collector has run
@@ -336,6 +334,8 @@ expected='8 8
 ReferenceError'
 target/quench --help | grep -q -- '--js'
 check_output "JS script arguments" "2 --module" target/quench --js tests/args.js --module
+check_output "Node-compatible interpreter in the single executable" "function undefined false" target/quench --node tests/native-node/ordinary.js
+if [ -e target/quench-js ]; then echo "unexpected quench-js sidecar" >&2; exit 1; fi
 check_output "JS preload" "$expected" target/quench --preload tests/preload.js tests/preloaded.js
 check_output "JS preload (no JIT)" "$expected" target/quench --no-jit --preload tests/preload.js tests/preloaded.js
 target/quench aot tests/args.js target/args-js
@@ -371,6 +371,11 @@ check_output "Native CJS require (default)" "$native_probe" target/quench tests/
 check_output "Native CJS require (no JIT)" "$native_probe" target/quench --no-jit tests/native-node/require-probe.cjs
 target/quench aot tests/native-node/require-probe.cjs target/native-require
 check_output "Native CJS require (AOT)" "$native_probe" target/native-require
+native_resolve=$(cat tests/native-node/require-resolve.expected)
+check_output "Native CJS require.resolve" "$native_resolve" target/quench tests/native-node/require-resolve.cjs
+check_output "Native CJS require.resolve (no JIT)" "$native_resolve" target/quench --no-jit tests/native-node/require-resolve.cjs
+target/quench aot tests/native-node/require-resolve.cjs target/native-require-resolve
+check_output "Native CJS require.resolve (AOT)" "$native_resolve" target/native-require-resolve
 check_output "Native CJS hoists" "$native_hoists" target/quench tests/native-node/require-hoists.cjs
 check_output "Native CJS hoists (no JIT)" "$native_hoists" target/quench --no-jit tests/native-node/require-hoists.cjs
 target/quench aot tests/native-node/require-hoists.cjs target/native-require-hoists
@@ -392,6 +397,11 @@ check_output "Native CJS path parse and format" "$native_path_parse" target/quen
 check_output "Native CJS path parse and format (no JIT)" "$native_path_parse" target/quench --no-jit tests/native-node/require-path-parse-format.cjs
 target/quench aot tests/native-node/require-path-parse-format.cjs target/native-require-path-parse-format
 check_output "Native CJS path parse and format (AOT)" "$native_path_parse" target/native-require-path-parse-format
+native_path_resolve=$(cat tests/native-node/require-path-resolve-relative.expected)
+check_output "Native CJS path resolve and relative" "$native_path_resolve" target/quench tests/native-node/require-path-resolve-relative.cjs
+check_output "Native CJS path resolve and relative (no JIT)" "$native_path_resolve" target/quench --no-jit tests/native-node/require-path-resolve-relative.cjs
+target/quench aot tests/native-node/require-path-resolve-relative.cjs target/native-require-path-resolve-relative
+check_output "Native CJS path resolve and relative (AOT)" "$native_path_resolve" target/native-require-path-resolve-relative
 check_output "Native CJS private require root survives allocation" "undefined true /b" target/quench tests/native-node/require-root-gc.cjs
 check_output "Native CJS private require root survives allocation (no JIT)" "undefined true /b" target/quench --no-jit tests/native-node/require-root-gc.cjs
 target/quench aot tests/native-node/require-root-gc.cjs target/native-require-root-gc

@@ -29,7 +29,7 @@
 
 ;; What a program says that ends with the error M. As `lua` does it, the handler stands between the error and what it asks: one level of the library.
 (closed (last-words (m val)) val
-  (if JS (js-text m 0) (or (str? m) (number? m)) (shown m)
+  (if JS (js-last-words m) (or (str? m) (number? m)) (shown m)
     (let (h (meta-method m "__tostring") s (if (= h 0) h (do (if (telling?) (told-word! T-LEFT (int-word BY-HANDLER))) (lua-first (lua-call-1 h m)))))
       (if (str? s) s (str-join (str-text "(error object is a ") (str-join (type-name m) (str-text " value)")))))))
 (apart (lib-last-words (f val) (m val)) val (last-words m))
@@ -440,7 +440,7 @@
     (store8 ROOT-SIZE 0 roots) (store8 HEAP 32 (vals)) (copy8 ROOTS (+ state 8) (>> roots 3))
     (let (free (if open
             (do ;; The spent snapshot and any space before new objects are one opaque block.
-                (store8 state 0 (header K-BYTES PLAIN (- (take 0) state)))
+                (store8 state 0 (| (header K-BYTES PLAIN (- (take 0) state)) (<< OPAQUE-CLASS 48)))
                 (moving-objects objects end)
                 (survivors start (vals)))
             (do (fixed-objects objects end) start)))

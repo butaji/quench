@@ -5,8 +5,7 @@
 (def CELLS-BYTES (<< 1 36)) (def CELLS-AT (- (<< 1 44) CELLS-BYTES))
 (def NOTES-AT (+ STAYS-AT STAYS-BYTES)) (def NOTES-BYTES (<< 1 36))
 (room STAYS-NEXT 8) (room CELLS-NEXT 8) (room NOTES-NEXT 8)
-(room TRAPPED 8)           ; the text that was thrown last: who catches anything can tell it from what others throw
-(rare (trap text) (do (store8 TRAPPED 0 text) (throw (val text))))
+(rare (trap text) (do (trapped! text) (throw (val text))))
 (def (area-next end n) (let (from (load8 end 0)) (do (store8 end 0 (+ from (align8 n))) (pointer from))))
 (def (stays n) (area-next STAYS-NEXT n)) (def (cells n) (area-next CELLS-NEXT n)) (def (notes n) (area-next NOTES-NEXT n))
 (room CELLS-TOP 8)         ; from here to the end lies what has much room to grow in
