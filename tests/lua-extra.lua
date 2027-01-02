@@ -89,3 +89,24 @@ do
     assert(#dense == 8193 and dense[8192] == 8192)
     assert(sparse[8193] == 8193 and sparse[8192] == nil)
 end
+-- Hooks stay silent through a finalizer, even one that installs a hook or raises.
+for _, active in ipairs{true, false} do
+    local called, seen = false, false
+    local function hook()
+        local info = debug.getinfo(2, "S")
+        if info and info.source == "@finalizer-body" then seen = true end
+    end
+    local body = assert(load("error('expected finalizer error')", "@finalizer-body"))
+    local obj = setmetatable({}, {__gc = function()
+        called = true
+        if not active then debug.sethook(hook, "l") end
+        body()
+    end})
+    obj = nil
+    if active then debug.sethook(hook, "l") end
+    collectgarbage()
+    local f, mask, count = debug.gethook()
+    debug.sethook()
+    assert(called and not seen)
+    assert(f == hook and mask == "l" and count == 0)
+end

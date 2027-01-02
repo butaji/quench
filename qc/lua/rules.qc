@@ -754,6 +754,13 @@
 (rare (due-called) (finalized))
 ;; A program that waits for the collector does make V, even if nobody looks at it.
 (def (then-made (v val)) val (do (if (may-finalize?) (store8 DUE 16 (int v))) v))
+;; A finalizer runs without hooks. Keep changes made by debug.sethook, even when the finalizer raises.
+(closed (finalizer-call (h val) (v val)) val
+  (let (tell (telling?) mute (and tell (= (told-word T-ASIDE) 0)))
+    (do (if mute (do (told-word! T-ASIDE (told-word T-MASK)) (told-word! T-MASK (int-word 0))))
+        (if tell (told-word! T-LEFT (int-word BY-COLLECTOR)))
+        (let (r (guarded (val 0) (list-2 h v)))
+          (do (if mute (hook-over)) r)))))
 (closed (finalized)
   (if (and (load8 DUE 0) (not (load8 DUE 8)))
     (do (store8 DUE 8 1)
@@ -762,7 +769,7 @@
             (if n
               (let (v (at (list-of due) n) h (do (at-set (list-of due) n (val 0)) (store4 (list-of due) 8 (- n 1)) (meta-method v "__gc")))
                 (do (if (lua-function? h)
-                      (let (r (do (if (telling?) (told-word! T-LEFT (int-word BY-COLLECTOR))) (guarded (val 0) (list-2 h v))))
+                      (let (r (finalizer-call h v))
                         (if (= (lua-pick r 0) FALSE) (warned (str-join (str-text "error in __gc (") (str-join (shown (lua-pick r 1)) (str-text ")")))))))
                     (go))))))
         (store8 DUE 0 0) (store8 DUE 8 0))))
