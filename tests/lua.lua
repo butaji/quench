@@ -1094,3 +1094,9 @@ do
   local a, b, c, d, e, f = load(table.concat(text, "\n"))()
   assert(a == 1333534740001 and b == 1332099633713 and c == 200010070 and b == e and f == 89)
 end
+-- a table that adds, in a loop that is hot: what isn't a number is still asked for after all that one may be
+do
+  local x, o = 5, setmetatable({v = 3}, {__add = function(a, b) return a.v + b end})
+  for _ = 1, 1000000 do x = o + x end
+  assert(x == 3000005)
+end

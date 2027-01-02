@@ -220,7 +220,20 @@
 ;; How many entries or rounds pay for one row that mix walks. That takes about 200 ns in JavaScript, whose operations open into more, and a round gains some 30.
 ;; The code of a small one is hardly faster than its steps there, so it has to run twice as long.
 (def ROUNDS-PER-VISIT 12)
-(def (price-of f) (let (cost (entry-cost (fn-count f))) (if JS (* ROUNDS-PER-VISIT (max (* 2 WORTH) cost)) cost)))
+;; How many rows does a call go through? Of what stands in an `if`, half. OPEN has a bit for each row that is still open: 1 for an `if`.
+(def (rows-passed f)
+  (rec go (i 0 each 1024 open 0 n 0)
+    (if (>= i (fn-count f)) (>> n 10)
+      (let (r (row-at (fn-rows f) i) op (row-op r) next (+ i (row-width r)) n (+ n each))
+        (if (= op O-IF) (go next (>> each 1) (+ (<< open 1) 1) n)
+          (= op O-LOOP) (go next each (<< open 1) n)
+          (= op O-END) (go next (<< each (& open 1)) (>> open 1) n)
+          (go next each open n))))))
+;; A call gains by each row that it goes through: one that leaves out few of them pays as soon as a small one. A loop's rounds are scored like calls, but go through less.
+(def (cost-of f)
+  (let (cost (entry-cost (fn-count f)))
+    (if (or (<= cost WORTH) (& (load4 f 32) HAS-LOOP)) cost (min cost (/ (* WORTH (fn-count f)) (max 1 (rows-passed f)))))))
+(def (price-of f) (let (cost (cost-of f)) (if JS (* ROUNDS-PER-VISIT (max (* 2 WORTH) cost)) cost)))
 ;; Price and score are rounds; unspent is visits, so convert the full price with WALKED-PER-ROUND.
 (def (pending-price p f) (<< (price-of f) (min (load1 p CHANGED) 2)))
 (def (pays-now? n)

@@ -418,7 +418,7 @@
 ;; EXAMPLES (mix/examples.qc) are read from the frame at hand and from objects that are whole.
 (room FRAME-AT 8)
 (def (in-part? p from) (u< (- p (load8 HEAP from)) (- (load8 HEAP (if (= from 96) 0 (+ from 8))) (load8 HEAP from))))
-(def (at-hand-now? p) (and (= (& p 7) 0) (or (u< (- p (load8 FRAME-AT 0)) 512) (in-part? p 56) (in-part? p 96) (in-part? p 72))))
+(def (at-hand-now? p) (and (= (& p 7) 0) (or (u< (- p (load8 FRAME-AT 0)) 512) (in-part? p 56) (in-part? p 96) (in-part? p 72) (u< (- p (int (table))) (- (int (take 0)) (int (table)))))))   ; the last: what stays for good, as the texts of the program
 (def (examples-in at) (do (store8 ONE-NUMBER 0 JS) (store8 FRAME-AT 0 at) (store8 EXAMPLES 0 at-hand-now?)))
 (def (compiled-away) (let (went (load8 PAGES-WENT 0)) (do (compiler-away) (if (and went (not (load8 PAGES-WENT 0))) (turns-away)))))   ; the heap is large, and was collected since the last one
 (apart (compile-live n at)

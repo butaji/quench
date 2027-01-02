@@ -339,8 +339,18 @@
       (let (p (place-once x i)) (test-bits p 1) (ready x p RAX)))))
 ;; Jumps to label l when register c, read by the row behind row i, is 0 (WHEN 0) or not 0 (WHEN 1). The jump is printed before places for
 ;; the operands are chosen: what is loaded again for them stands in front of it, on both ways.
+;; A sum leaves the flags that a test of it against 0 would make, if it stands right in front of the `if` at row i; a comparison between them prints nothing.
+;; FLAGS-OF: the row of that sum, which has to be an addition then, + 1. What lies between them only moves.
+(room FLAGS-OF 8)
+(def (flags-of-sum x i)
+  (let (test (its-row (- i 1)) at (if (= (row-d test) x) (- i 1) (- i 2)) r (its-row at) k (if (and (> at 0) (u< (- (row-op r) 24) 2) (fixed (row-b r))) (constant-of (row-b r)) 0))
+    (and (= (its-op i) 2) k (= (row-d r) x) (word-4 k) (word-4 (- 0 k)) (not (fixed (row-a r))) (not (fixed x)) (!= (its-op (- at 1)) 29)
+      (= (its-kind x) INT) (!= (its-kind (row-a r)) NUM) (or (= at (- i 1)) (and (whole-test (row-op test)) (not (alive (row-d test)))))
+      (do (noted i PREDICATED) (store8 FLAGS-OF 0 (+ at 1)) 1))))
 (def (branch-on c when l r op i)
-  (if (highest-bits op r i)
+  (if (and (= op 37) (fixed-zero (row-b r)) (flags-of-sum (row-a r) i))
+      (do (jump (if when 8 9) l) (find-place (row-a r) RAX -1 0 0))
+    (highest-bits op r i)
       (let (s (its-row (sum-of (row-a r) i)) p (find-place (row-a s) RAX -1 0 0) v (<< (constant-of (row-b r)) (constant-of (row-b s))) kept (is-kept v))
         (jump (if when 3 2) l) (rr 0x3b p (if kept KEEPS-CONSTANT RDX)) (if (not kept) (load-word RDX v)) (ready (row-a s) p RAX))
     (>= (truth-asked op r i) 0)
@@ -360,7 +370,8 @@
           m (if (and bits (not (fixed x)) (not (alive x))) (loaded-at x i) -1))
 ;; What is only asked whether it is 0: no register is made for it.
       (jump (if when 5 4) l)
-      (if (and (>= at 0) (not bits) (not high) (= (row-op s) 30) (not (fixed (row-b s))) (not (fixed (row-a s))))
+      (if (and (not bits) (not high) (flags-of-sum c i)) (find-place c RAX -1 0 0)
+      (and (>= at 0) (not bits) (not high) (= (row-op s) 30) (not (fixed (row-b s))) (not (fixed (row-a s))))
         (test-both (row-a s) (row-b s) i)
       (and (>= m 0) (= (its-op m) 18)) (do (address-of m i 0) (mem 0 0xf7 0 4) (b4 n) (put-text) (address-ready))
       (let (p (place-once x i))
@@ -450,7 +461,8 @@
     (let (to (goal d RAX) k (if (fixed b) (constant-of b) LOWEST) p (find-place a RAX to 0 0))
       (if (word-4 k)
           (do
-            (if (and (= op 30) (or (= k 255) (= k 65535))) (rr (if (= k 255) 0x1b6 0x1b7) to p)
+            (if (= (load8 FLAGS-OF 0) (+ i 1)) (do (store8 FLAGS-OF 0 0) (ri (number-form op) to k) (copy-place to p))
+              (and (= op 30) (or (= k 255) (= k 65535))) (rr (if (= k 255) 0x1b6 0x1b7) to p)
               (and (= op 24) (!= to p)) (lea to p k)
               (and (= op 24) (= k 1) (= to p)) (inc to)
               (and (= op 25) (!= to p) (word-4 (- 0 k))) (lea to p (- 0 k))
