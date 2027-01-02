@@ -212,7 +212,7 @@
           (let (d (if (< (+ p 1) end) (load1 p 1) 0))
             (go (+ p (if (or (= d '+') (= d '-')) 2 1)) JS separated))
           (starts c (| NAME NUMBER)) (go (+ p 1) dotted (or separated (and JS (= c '_'))))
-          (and (= c '.') (not dotted) (not (and JS (= (load1 p -1) 'n')))) (go (+ p 1) JS separated)
+          (and (= c '.') (not dotted) (not (and JS (> p start) (= (load1 p -1) 'n')))) (go (+ p 1) JS separated)
           (do (s POS p)
             (number-seen (if (and JS (= (load1 p -1) 'n')) (js-big-literal start (- p 1)) (and JS separated (not leading-zero)) (js-separated start p) (number-in start p)))))))))
 (def (number-seen (v val))
