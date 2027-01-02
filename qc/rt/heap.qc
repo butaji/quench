@@ -423,6 +423,9 @@
                   (mapped-by (reader-cut far) (library-cut far) (<< 1 14))
                   (mapped-by rows (- far (load4 (fn 1) 60)) PAGE)
                   (mapped-by (load8 (fn 1) 16) (+ far (load4 (fn 1) 56)) PAGE)))))))
+;; The next copy but one comes to where this one came from, and a slide leaves as much as died. What stands there beyond the size of what is alive now goes back,
+;; if it is much: the rest would only be fetched again.
+(rare (outer-away from end) (if (> (- end from) (>> WHOLE-FROM 1)) (emptied from end)))
 (moves (collect want)
   (only-at-run)
   (rec go (i (load8 SOON-NOTED 0))
@@ -437,7 +440,7 @@
         ;; without a gap, and a look at where each object went.
         slides (and want at (> used SLIDES-FROM) (= (load8 HEAP 96) (load8 HEAP 64)) (<= want (>> size 2)) (can-slide?))
         needs (<< (+ used want SPARE) (region?)) grow (and (not slides) (> needs size)) more (or grow (not at))
-        source (load8 HEAP 16) span (load8 HEAP 24)
+        source (load8 HEAP 16) span (load8 HEAP 24) old-end (load8 HEAP (if (= (load8 HEAP 96) (load8 HEAP 64)) 0 64))
         size-then (if grow (& (+ needs (>> needs 1) (- SPACE-UNIT 1)) (- 0 SPACE-UNIT)) size) at-then (if more (map-room (* SPACES size-then)) at)
         paired (and (not more) (< old new) (<= (+ (- (load8 HEAP 0) old) apart) FIRST-BUDGET))
         to (if slides old (or more (>= old new)) at-then paired (if (= old at) (+ at HALF-SPACE) at) (+ new size)))
@@ -463,14 +466,17 @@
           (spaces! at-then size-then to end (if (not (and stays want)) budget (max (- (had-before used slides) live) (max want (max (- (+ live (>> live 1)) (load8 LARGE 0)) (if (< (<< freed 4) made) (<< (- live (load8 LARGE 0)) 2) 0))))) stays)
           ;; From now on the heap stays here: nobody needs the other spaces.
           (if (and stays (not slides)) (do (seldom slides) (emptied at-then to) (emptied (load8 HEAP 8) (+ at-then (* SPACES size-then)))))
+          (if (not (or more stays)) (outer-away (+ old live) old-end))
           ;; A full next window will force a new arena. Drop the empty destination now.
           (if (and (not more) (not stays) (> (+ live budget SPARE) (new-room size))
                    (= (release-destination at size (load8 HEAP 16)) 0))
             (store8 HEAP 40 0)))))))
 ;; Forward what lies in a table through its table. A forwarding address is even.
-;; How much of what is alive stands in large pieces. They come and go one by one, and to look over them is cheap: so they earn no room for a heap that is being filled.
+;; How much of what is alive stands in large pieces. They come and go one by one, and to look over them or to move them is cheap for what they take: so they earn no
+;; room for a heap that is being filled, and those from LARGE-FROM on half of it.
 (room LARGE 8)
-(def (large-seen n) (if (> n WHOLE-FROM) (store8 LARGE 0 (+ (load8 LARGE 0) n))))
+(def LARGE-FROM 2048)
+(def (large-seen n) (if (> n LARGE-FROM) (store8 LARGE 0 (+ (load8 LARGE 0) (if (> n WHOLE-FROM) n (>> n 1))))))
 (def (carried p)
   (let (h (load8 p 0))
     (if (not (& h 1)) (pointer h)

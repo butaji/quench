@@ -2527,7 +2527,10 @@
         (each-object mark-sub-obj)
         (store8 SUB-PROTO-READY 0 1))))
 (def (unsent pc x n) (do (store2 (+ (version-info n) DECIDED-BY) 0 0) (store8 (call-at pc) 16 0)))
+;; What a function has caught is written when it is made. Only who names `debug` can change that.
+(def (functions-stay) (do (store8 MADE-FULL 0 (if (telling?) 0 (| (<< 1 K-FN) (<< 1 K-LISTED)))) (store8 MADE-FULL 8 (up-word 0))))
 (closed (program-seen)
+  (functions-stay)
   (if (telling?) (store8 GIVEN-UP 0 1))
   (clear-givens)
   (effects-told 0)

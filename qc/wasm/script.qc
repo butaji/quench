@@ -156,12 +156,33 @@
 (def (module-tried p n ask) val
   (let (a (fresh 16)) (do (store8 a 0 p) (store8 a 8 n) (store8 ASK-IMPORT 0 ask) (store8 ALL-WELL 0 0) (let (r (catch wasm-reads (val (int a)))) (if (well-ended) r (str-text (pointer (int r))))))))
 ;; The bytes stay, for functions get their code from them later: what was made of them 0, they 8, how many 16, and if an instance took that 24.
+;; A program that is kept has the modules that it names with the code of all their functions: each is for the first who comes with the same bytes.
+(room MODULES-KEPT VEC)
+(def (module-kept p n)
+  (rec go (i 0)
+    (if (= i (vec-size MODULES-KEPT)) 0
+      (let (h (vec-get MODULES-KEPT i))
+        (if (and h (= (load8 (pointer h) 16) n) (same-bytes? (pointer p) (load8 (pointer h) 8) n)) (do (store8 (nth (load8 MODULES-KEPT 16) i) 0 0) h) (go (+ i 1)))))))
+(def (module-ahead h)
+  (let (l (pointer (+ (load8 (pointer h) 0) M-FUNCS)))
+    (rec go (i 0) (if (< i (vec-size l)) (let (n (vec-get l i)) (do (if (and (fn-rows (fn n)) (load8 (- (fn-rows (fn n)) STEPS-HEAD) 0) (unmade? n)) (function-compiled n)) (go (+ i 1))))))
+    (store8 KEPT-BEGINS 0 areas-kept) (vec-add MODULES-KEPT h)))
+(closed (areas-kept writes)
+  (let (next (pages (load8 CELLS-NEXT 0)) top (& (load8 CELLS-TOP 0) (- 0 PAGE)) end (+ CELLS-AT CELLS-BYTES))
+    (if writes
+      (do (outside-too STAYS-AT (load8 STAYS-NEXT 0) 6) (outside-too NOTES-AT (load8 NOTES-NEXT 0) 6) (outside-too CELLS-AT next 6) (outside-too top end 6)
+          (rec go (i 0) (if (< i (vec-size MEMORIES)) (let (m (vec-get MEMORIES i)) (do (outside-too (- m PAGE) (+ m (memory-bytes m)) 6) (go (+ i 1)))))))
+      (do (area-goes-on STAYS-NEXT STAYS-AT STAYS-BYTES) (area-goes-on NOTES-NEXT NOTES-AT NOTES-BYTES) (pages-mapped next (- top next))
+          (store8 FOUND-ROOTS 0 0) (publish (code-base) (load8 CODE-SIZE 0)) (stack-guarded (code-of wasm-or-overflowed) STACK-SIZE)))))
+(def (area-goes-on next at bytes) (let (from (pages (load8 next 0))) (pages-mapped from (- (+ at bytes) from))))
 (apart (js-wasm-module (f val) (self val) (x val)) val
   (let (l (view-of x))
     (if (= l 0) (wasm-mistake "Argument 0 must be a buffer source")
-      (let (n (load8 l V-SPAN) h (notes 32) p (notes (+ n 8)))
-        (bytes-moved p (view-place l 0 0) n) (store8 h 8 p) (store8 h 16 n)
-        (let (m (module-tried p n 0)) (if (str? m) m (do (store8 h 0 (int-of m)) (int-word (int h)))))))))
+      (let (n (load8 l V-SPAN) from (view-place l 0 0) kept (module-kept from n))
+        (if kept (int-word kept)
+          (let (h (notes 32) p (notes (+ n 8)))
+            (bytes-moved p from n) (store8 h 8 p) (store8 h 16 n)
+            (let (m (module-tried p n 0)) (if (str? m) m (do (store8 h 0 (int-of m)) (if (load8 KEPT-IN 0) (module-ahead (int h))) (int-word (int h)))))))))))
 (def (module-of (h val)) (pointer (load8 (pointer (int-of h)) 0)))
 ;; What module M imports (WHAT 0) or exports (1 of an instance, 2 of the module H): for each its module, its name, its kind and its item, one behind the other. Of an import the item is its type.
 (apart (js-wasm-says (f val) (self val) (h val) (what val)) val

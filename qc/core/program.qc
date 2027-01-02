@@ -28,3 +28,5 @@
 ;; Which definition of a form g is: 0, 1 or 2; 3: none.
 (def (part? g) (or (< (form-part g) 3) (!= (& (fn-notes (fn g)) (| TOLD-OF LATE)) 0)))
 (def (form-part g) (rec go (i 0) (if (or (= i 3) (and (>= (- g i) FIRST-OWN) (& (fn-notes (fn (- g i))) FORM))) i (go (+ i 1)))))
+;; A program that is kept as it stands (qx/keep.qc):
+(given KEPT-BEGINS 8)      ; who is told 1 when the process is written down, and 0 when it goes on, or 0

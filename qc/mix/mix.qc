@@ -713,9 +713,13 @@
              (or (< op 16) (if (= b NONE) (a-room at) (!= (kind b) VAL)) (and (= op 19) (or (= b NONE) at) (not (and v (non-address? (- v 1)))))))
         (case (& w WHERE)
           NO-PLACE 0
-          (BEHIND IN-ROOM) (and (> op 2) (meets base off (<< 1 (& (>> w 9) 3)) e))
+          (BEHIND IN-ROOM) (and (> op 2) (or (not (made-to-stay? b at)) (made-to-stay? base off)) (meets base off (<< 1 (& (>> w 9) 3)) e))
           IN-KIND (let (k (kind-at b at)) (or (< op 16) (= k 0) (= k (effect-place w))))
-          (not (and (& w SAME-LAYOUTS) (= op 19) (= at 8) (!= b NONE) (= (kind b) VAL) v (known (- v 1))))))))
+          (not (or (made-to-stay? b at) (and (& w SAME-LAYOUTS) (= op 19) (= at 8) (!= b NONE) (= (kind b) VAL) v (known (- v 1)))))))))
+;; MADE-FULL: the kinds of objects of which a language writes words only as it makes them, a bit each, and from which byte on. Who writes
+;; one has just made it and knows its kind.
+(given MADE-FULL 16)
+(def (made-to-stay? b at) (and (>= at (load8 MADE-FULL 8)) (!= b NONE) (& (>> (load8 MADE-FULL 0) (& (kind-at b at) 63)) 1)))
 ;; For --blocks ENDED-BY keeps of an entry who ended it, the function that the last row calls or its operation, and with it the value that is over.
 (room ENDED-BY (<< 1 21))
 (def (ender r) (if (= (row-op r) O-ARGS) (ender (- r ROW)) (callee r) (callee r) (row-op r)))
@@ -1295,7 +1299,7 @@
         (let (c (load8 (round-read l d) 0))
           (if (>= (>> c 32) 0x10000)
             (let (bx (- (>> c 32) 0x10000))
-              (go (+ d 1) 0 (if (and (= (kind bx) VAL) (not (formed bx)) (recall (base-of bx) (+ (added-of bx) (& (>> c 8) 0xffffff)) (& (>> c 1) 127)))
+              (go (+ d 1) 0 (if (and (= (kind bx) VAL) (not (formed bx)) (or (and (& (>> (load8 l ANCHORED) d) 1) (there? bx)) (recall (base-of bx) (+ (added-of bx) (& (>> c 8) 0xffffff)) (& (>> c 1) 127))))
                               (call g a bx (| (<< d 48) (<< INV-BASE 32) (& c 0xffffffff))) a)))
             (let (p (loop-item l (>> c 32)) cell (load8 p 0) mark (| (<< d 48) (& c 0xffffffff)))
               (if (u< (- cell ENTRIES) (<< 1 24)) (go (+ d 1) 0 (if (load8 (- cell 32) 0) (round-word-of (now-in cell) p c mark IN-MEMORY g a) a))
@@ -2246,7 +2250,8 @@
 (def LOOP-WORDS 304)
 (def ROUNDS-KNOWN 312)       ; 0 nobody looked, 1 it goes by steps, as guessed, -1 it doesn't
 (def READS-AT 320)
-(def LOOP-HEAD (+ READS-AT (* 8 MOST-READS)))
+(def ANCHORED (+ READS-AT (* 8 MOST-READS)))     ; a bit for each read whose object no round has changed: a way that lost the word loads it again
+(def LOOP-HEAD (+ ANCHORED 8))
 (def (round-read l i) (+ l READS-AT (* 8 i)))
 (def BEFORE-REGS 296)
 (def WERE-THERE 288)     ; how many entries there were in front of it: only what one of these holds may go round, the others are made anew in each round
@@ -2289,10 +2294,15 @@
           ;; What no round changes is worth another walk when unhurried, when the loop is small, or when it runs already and was seen to go on: then no whole function is mixed.
           (if (and (< x (load8 l BEFORE-REGS)) (at-loop-head? l))
             (record-round l (| (<< (+ x 0x10000) 32) (<< off 8) (<< op 1) 1))))))))
+;; A value that no round has changed is the one from before the loop: then every way knows whose word it is.
+(def (read-of-same l i)
+  (let (at (round-read l i) c (load8 at 0) p (loop-item l (>> c 32)))
+    (if (and (< (>> c 32) 0x10000) (load8 p 48)) (do (store8 at 0 (| (<< (+ (load8 p 8) 0x10000) 32) (& c 0xffffffff))) (store8 l ANCHORED (| (load8 l ANCHORED) (<< 1 i)))))
+    (load8 at 0)))
 (def (reads-carried l)
   (rec go (i 0)
     (if (and (< i (load8 l 264)) (not (load8 l HOLDS-LOOPS)))
-      (let (c (load8 (round-read l i) 0) op (& (>> c 1) 127) idx (>> c 32)
+      (let (c (read-of-same l i) op (& (>> c 1) 127) idx (>> c 32)
             x (if (>= idx 0x10000) (- idx 0x10000) (written-as (now-in (load8 (loop-item l idx) 0)) VAL)))
         (if (and (or (< idx 0x10000) (<= (- (rows) (load8 l 16)) (round-limit)) (and (load8 BOUND 0) (!= (act-fn (root (load8 l 8))) (fn (load8 RUNS-BOUND 0)))))
                  (recall (base-of x) (+ (added-of x) (& (>> c 8) 0xffffff)) op)
@@ -2395,7 +2405,7 @@
     (and (not g) (>= place 0) (or (reads-terms? t) (> (round-limit) MOST-ROUND) (and (not (load8 t 40)) (load8 BOUND 0) (counts-known? t at))) (not (load8 PROVING 0)) (all-rounds t place from to until end at)) 0
     (and (not g) (>= place 0) (load8 WITNESS 0) (not (load8 t 40)) (has-room t) (by-itself? place at)) (first-round t place from to until end at)
     (let (around-it (settled-around) was (load8 SKIPPED 0) held (load8 BELIEF-AT 0) beliefs (believed (if (load8 t 40) (+ (pointer (lo (value-of t 0))) (if g 1 0) (rec go (l (load8 LOOPS 0)) (if (not l) 0 (and (load8 l 208) (load8 l 216)) 2 (go (load8 l 40))))) 0)) l (space LOOP-HEAD) outer (load8 LOOPS 0) before-it (moves-on 0) mark (trail) learned (load8 SAID-AT 0) before (rows) work (load8 WORK 0) registers (load8 REGISTERS 0) pool (load8 POOL-COUNT 0) arrived (load8 ARRIVED-AT 0))
-      (store8 l 248 0) (store8 l 264 0) (store8 l BEFORE-REGS registers) (store8 l SETTLED (if (= (load8 BELIEF-AT 0) held) around-it 0)) (store8 l HOLDS-LOOPS 0) (if (real-loop) (store8 (real-loop) HOLDS-LOOPS 1)) (store8 l 256 (- (load8 LAST-LIMIT 0) 1))
+      (store8 l 248 0) (store8 l 264 0) (store8 l ANCHORED 0) (store8 l BEFORE-REGS registers) (store8 l SETTLED (if (= (load8 BELIEF-AT 0) held) around-it 0)) (store8 l HOLDS-LOOPS 0) (if (real-loop) (store8 (real-loop) HOLDS-LOOPS 1)) (store8 l 256 (- (load8 LAST-LIMIT 0) 1))
       (store8 l 0 place) (store8 l 8 t) (store8 l 32 0) (store8 l 40 outer)
       (clear-bytes (+ l 48) (* 19 8)) (store8 l ROUNDS-KNOWN 0)
       (store8 l 200 (load8 HELD 0)) (store8 l 208 beliefs) (store8 l 216 g) (store8 l 224 from) (store8 l 232 to) (store8 l LOOP-WORDS at)
