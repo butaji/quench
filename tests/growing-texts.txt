@@ -1,0 +1,12 @@
+900000 b8ab9 true true
+4891 8xy999
+1 1
+a123 a124 a12é a12 101 103
+1e+80 true true true 48 1 0 undefined
+61 175 9 3 61
+1771 1771
+5 2 true
+178 true false 178 357
+81 88
+72 b a -1 426 true
+71 72 233 true

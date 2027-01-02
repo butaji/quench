@@ -126,7 +126,7 @@
 (def (text-radix (s val)) (if (= (byte-or-0 s 0) '0') (case (| (byte-or-0 s 1) 32) 'x' 16 'o' 8 'b' 2 0) 0))
 ;; The number that a text writes. Lua reads some texts with letters in them as numbers that JavaScript doesn't, and the other way round.
 (closed (js-text-number (x val)) val
-  (let (n (str-len x))
+  (let (x (flat x) n (str-len x))
     (if (rec go (i 0) (and (< i n) (let (c (str-byte x i)) (or (and (>= c 'A') (!= (| c 32) 'e')) (go (+ i 1))))))
       (if (wide? x) (val 0)
         (let (s (trimmed x 3) n (str-len s) radix (text-radix s) b (if (and radix (> n 2)) (big-read s 2 n radix) (val 0)) c (byte-or-0 s 0) sign (or (= c '-') (= c '+')))
@@ -146,7 +146,7 @@
 (rare (js-type-fails text) val (thrown (js-error-object (loadv ROOTS R-TYPE-ERROR-PROTO) (str-text text))))
 (rare (js-big-mixed k (a val) (b val)) val
   (let (add (= k A-ADD) x (if add (js-plain-any a) (js-plain a)) y (if add (js-plain-any b) (js-plain b)))
-    (if (and add (or (str? x) (str? y))) (str-join (js-text x 0) (js-text y 0))
+    (if (and add (or (str? x) (str? y))) (str-added (js-as-text x) (js-as-text y))
       (big? x) (if (big? y) (big-math k x y) (js-type-fails "Cannot mix BigInt and other types, use explicit conversions"))
       (big? y) (js-type-fails "Cannot mix BigInt and other types, use explicit conversions")
       (js-plain-op k x y))))
@@ -172,7 +172,7 @@
 ;; How A stands to B: -1, 0 or 1, and 2 if they can't be compared.
 (closed (big-against (a val) (b val))
   (if (big? b) (big-compared a b)
-    (str? b) (let (b (big-of-text b)) (if (= b 0) 2 (big-compared a b)))
+    (str? b) (let (b (big-of-text (flat b))) (if (= b 0) 2 (big-compared a b)))
     (let (x (js-float b))
       (if (not (f= x x)) 2 (odd-num x) (if (f< x 0.0) 1 -1)
         (let (down (floor x) c (big-compared a (big-of-float down))) (if (and (= c 0) (f< down x)) -1 c))))))
@@ -192,7 +192,7 @@
 (closed (js-to-big (x val)) val
   (let (x (js-plain x))
     (if (big? x) x (= (tag-of x) T-BOOL) (big-of (= x TRUE))
-      (and (str? x) (not (js-symbol-text? x))) (let (b (big-of-text x)) (if (= b 0) (thrown (js-error-object (loadv ROOTS R-SYNTAX-PROTO) (big-refused x))) b))
+      (and (str? x) (not (js-symbol-text? x))) (let (b (big-of-text (flat x))) (if (= b 0) (thrown (js-error-object (loadv ROOTS R-SYNTAX-PROTO) (big-refused x))) b))
       (thrown (js-error-object (loadv ROOTS R-TYPE-ERROR-PROTO) (big-refused x))))))
 (closed (js-big-int (f val) (self val) (x val)) val
   (let (x (js-plain x))

@@ -107,7 +107,7 @@
 (closed (json-line (out val) (gap val) deep) val
   (if (= (str-len gap) 0) out (rec go (i 0 out (append-byte out 10)) (if (< i deep) (go (+ i 1) (append-all out gap)) out))))
 (closed (json-write (out val) (w val) (v val) deep) val
-  (if (str? v) (json-quote out v)
+  (if (str? v) (json-quote out (flat v))
     (number? v) (append-all out (if (and (float? v) (odd-num (num-of v))) (str-text "null") (js-text v 0)))
     (big? v) (js-type-fails "Do not know how to serialize a BigInt")
     (not (js-object? v)) (append-all out (js-text v 0))

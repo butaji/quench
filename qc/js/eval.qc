@@ -8,7 +8,7 @@
 (rare (js-evaluate (x val) (scope val)) val
   (if (not (str? x)) x
     (let (env (if scope scope (new-table)) name (loadv ROOTS R-CHUNK)
-          r (do (only-at-run) (store8 ROOTS R-EVALUATING env) (read-text x (str-text "=eval"))))
+          r (do (only-at-run) (store8 ROOTS R-EVALUATING env) (read-text (flat x) (str-text "=eval"))))
       (store8 ROOTS R-EVALUATING 0) (store8 ROOTS R-CHUNK name)
       (if (= (list-count r) 1) (lua-one-1 (list-at r 0) env)
         (thrown (js-error-object (loadv ROOTS R-SYNTAX-PROTO) (list-at r 1)))))))

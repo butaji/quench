@@ -39,7 +39,7 @@
     (or (table? x) (function-object? x) (= (raw-kind x) K-MADE)) x (js-nullish? x) (js-instance (loadv ROOTS R-OBJECT-PROTO) (val 0))
     (js-boxed x (js-instance (js-plain-proto x) (val 0)))))
 (def (js-boolean (f val) (self val) (x val)) val (lua-bool (lua-truth x)))
-(def (js-piece (f val) (x val)) val (js-text x 0))
+(def (js-piece (f val) (x val)) val (js-as-text x))
 (def (js-string (f val) (self val) (x val)) val (js-text x (and (str? x) 1)))
 ;; Compare the fractional part directly so adding 0.5 cannot round up early.
 (def (js-round (f val) (self val) (x val)) val
@@ -288,7 +288,7 @@
           (and (< j end) (js-behind? (list-at b i) (list-at a j) by)) (do (list-put a to (list-at a j)) (go i (+ j 1) (+ to 1)))
           (do (list-put a to (list-at b i)) (go (+ i 1) j (+ to 1))))))))
 (apart (js-sort (f val) (self val) (by val)) val
-  (if (js-proxied? self) (let (b (proxy-begun (list-1 self))) (proxy-done self b (js-sort f (lua-first b) by))) (let (a (need-table 1 "sort" self) n (js-size a) l (fresh-list n) spare (fresh-list n))
+  (if (js-proxied? self) (let (b (proxy-begun (list-1 self))) (proxy-done self b (js-sort f (lua-first b) by))) (let (a (need-table 1 "sort" self) n (js-size a) l (fixed-list n) spare (fixed-list n))
     (rec go (i 0) (if (< i n) (do (list-put l i (js-at a i)) (go (+ i 1)))))
     (js-sort-part l spare by 0 n)
     (rec go (i 0) (if (< i n) (do (js-put a i (list-at l i)) (go (+ i 1))))) a)))

@@ -2,7 +2,8 @@
 ;; any other has two bytes for each and a byte 255 at its end, where UTF-8 never has one. So each text has one form only, and what compares, hashes and keeps bytes
 ;; serves both. Files and sources are UTF-8.
 (def (wide? (s val)) (if JS (= (load1 (+ (int s) (str-len s)) (- BYTES 1)) 255) 0))
-(def (units (s val)) (let (n (str-len s)) (if (wide? s) (>> n 1) n)))
+(def (units (s val)) (let (n (str-len s)) (if (wide-text? s) (>> n 1) n)))
+(def (wide-text? (s val)) (if (view? s) (& (view-at s) 1) (wide? s)))
 (def (wide-at (s val) i) (load2 (+ (int s) BYTES (<< i 1)) 0))
 (def (unit-at (s val) i) (if (wide? s) (wide-at s i) (str-byte s i)))
 (def (either-wide? (a val) (b val)) (or (wide? a) (wide? b)))
