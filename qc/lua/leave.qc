@@ -90,7 +90,7 @@
       (= (load8 p 0) f) (+ p 16)
       (go (load8 p 8)))))
 ;; For a loop's first guesses (slots-in-rounds, mix/mix.qc): 1 if nobody reads register i at the head of the loop at PC before it is written, 2 if it counts the rounds,
-;; 3 if it stays and its fields are read there.
+;; 3 if it stays and its fields are read there, or the layout word if all those rows have met only tables with that one.
 (def (in-rounds f pc i)
   (if (>= i (fn-registers f)) 0
     (not (in-set (live-at f (+ (row-number f pc) 1)) i)) 1
@@ -98,7 +98,12 @@
       (if (>= r end) how
         (let (op (row-op r))
           (if (and (writes op) (= (row-d r) i)) (if (= op lua-for-next) 2 0)
-            (go (+ r (* ROW (row-width r))) end (if (and (= (row-a r) i) (case op (lua-index lua-index-at lua-index-inherited lua-set-index lua-set-at) 1 0)) 3 how))))))))
+            (go (+ r (* ROW (row-width r))) end
+              (if (and (= (row-a r) i) (case op (lua-index lua-index-at lua-index-inherited lua-set-index lua-set-at) 1 0))
+                (let (w (only-met (site-before f r))) (if (or (= how 0) (= how w)) w 3))
+                how))))))))
+;; The word of the one layout with its slots inside that a site has met, or 3.
+(def (only-met site) (let (w (if (and site (usual? site)) (met-there site 8) 0)) (if (or (<= w 255) (& w OUTSIDE)) 3 w)))
 (closed (left-at t k g)
   (if (not t) k
     (let (pc (pointer (lo (value-of t 0))) f (bound-to t) at (value-of t 1) next (if k (behind-row pc) (= g beyond-loop) (+ (row-at (fn-rows f) (row-place pc)) ROW) (= (row-op pc) 5) (+ pc ROW) (= (row-op (- pc ROW)) O-SITE) (- pc ROW) pc) i (/ (- next (fn-rows f)) ROW) d (if k (row-d pc) TO-NOBODY) out (+ LEFT-FRAMES (* k LEFT-ROOM))

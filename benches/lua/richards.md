@@ -38,6 +38,7 @@ System: linux-x86_64. A goal that is met has a +.
 | --- | --- | --- |
 | aot | The function of a task is one of four, called through its value | open |
 | aot | By hand in C, with the same objects and queues, 33 ms (gcc) to 42 ms (clang); C++ 77, ours 59 to 66. The schedule loop runs over half of our instructions: truth values stand in words and are tested one by one, fields are read again after ways meet. Cheaper tests alone (5 % fewer instructions) gave no time | open, at most about 2.3x |
+| aot | The C by hand in steps: 34 ms with the tasks inside the loop, 46 ms when each is called through its value, 45 ms with truth values in words as well. In ours that trade gives nothing: with the four functions asked for by name 71 instead of 68 ms, with two of them opened inside the loop 69 | measured 1 January, not kept |
 | default | Code made at run time lay on a page of its own each; it lies side by side now | closed, 157 to 146 ms |
 
 

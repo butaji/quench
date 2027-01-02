@@ -1063,7 +1063,7 @@
 ;; Where a loop begins with most registers taken, a value in memory lies there for want of one. Where it begins with few, a call left it there, and the next who reads it loads it anyway.
 (def CROWDED 8)
 (def (crowded start) (if (and start (>= (rec go (i 0 n 0) (if (= i (load8 start 0)) n (go (+ i 1) (+ n (>= (register-in (kept-value start i)) 0))))) CROWDED)) start 0))
-(def (loop-start) (if (looping) (crowded (load8 (loop-of (round-at (- (load4 LOOP-COUNT 0) 1))) 8)) 0))
+(def (loop-start) (if (looping) (let (l (loop-of (round-at (- (load4 LOOP-COUNT 0) 1)))) (if (& (opener (load8 l 0)) CALLS) (crowded (load8 l 8)) (load8 l 8))) 0))
 (def (loop-mem? start r) (and start (let (h (kept-at start r)) (and (>= h 0) (< (register-in (kept-value start h)) 0)))))
 (def (loaded-by s round)
   (let (st (if round 0 (loop-start)))
