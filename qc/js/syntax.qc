@@ -471,12 +471,14 @@
   (if (int? x) (int-of x)
     (float? x) (let (a (num-of x)) (if (f< (magnitude a) 4294967296.0) (trunc a) (js-integer-other x)))
     (js-integer-other x)))
-(def (js-bits-of k x y) val
-  (let (count (& y 31)) (int-word (case k A-SHR (>>> (js-i32 x) count) A-SHL (js-i32 (<< x count)) (js-i32 (bits-op k x y))))))
-(closed (js-bits-other k (a val) (b val)) val (js-bits-of k (js-integer a) (js-integer b)))
-(def (js-bits k (a val) (b val)) val (if (ints? a b) (js-bits-of k (int-of a) (int-of b))
-  ;; `x | 0` makes a fraction whole: one instruction where it is known to be one.
-  (and (int? b) (fraction? a b) (float? a) (f< (magnitude (num-of a)) 4294967296.0)) (js-bits-of k (trunc (num-of a)) (int-of b)) (js-bits-other k a b)))
+(def (js-bits-of k x y)
+  (let (count (& y 31)) (case k A-SHR (>>> (js-i32 x) count) A-SHL (js-i32 (<< x count)) (js-i32 (bits-op k x y)))))
+(closed (js-bits-other k (a val) (b val)) (js-bits-of k (js-integer a) (js-integer b)))
+(def (js-bits k (a val) (b val)) val
+  (if (ints? a b) (int-word (js-bits-of k (int-of a) (int-of b)))
+    ;; `x | 0` makes a fraction whole: one instruction where it is known to be one.
+    (and (int? b) (fraction? a b) (float? a) (f< (magnitude (num-of a)) 4294967296.0)) (int-word (js-bits-of k (trunc (num-of a)) (int-of b)))
+    (int-word (js-i32 (if (and (= k A-BAND) (int? b)) (& (js-bits-other k a b) (js-i32 (int-of b))) (js-bits-other k a b))))))
 (closed (js-ushr-other (a val) (b val)) val (int-word (>> (& (js-integer a) 0xffffffff) (& (js-integer b) 31))))
 (def (js-ushr (a val) (b val)) val (if (ints? a b) (int-word (>> (& (int-of a) 0xffffffff) (& (int-of b) 31))) (js-ushr-other a b)))
 (def (js-prototype) val (loadv ROOTS R-EQ))
