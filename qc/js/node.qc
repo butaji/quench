@@ -254,7 +254,12 @@
 (def (http-write-cstr dst p n) (do (copy dst p n) (+ dst n)))
 (def (http-write-lit dst text) (let (n (load8 text 0)) (do (copy dst (+ text 8) n) (+ dst n))))
 (def (http-write-int dst v)
-  (if (= v 0) (do (store1 dst 0 '0') (+ dst 1))
+  (if (u< v 10000)
+    (if (< v 10) (do (store1 dst 0 (+ '0' v)) (+ dst 1))
+      (< v 100) (let (q (/ v 10)) (do (store1 dst 0 (+ '0' q)) (store1 dst 1 (+ '0' (- v (* q 10)))) (+ dst 2)))
+      (< v 1000) (let (q (/ v 10) t (/ q 10)) (do (store1 dst 0 (+ '0' t)) (store1 dst 1 (+ '0' (- q (* t 10)))) (store1 dst 2 (+ '0' (- v (* q 10)))) (+ dst 3)))
+      (let (q (/ v 10) t (/ q 10) h (/ t 10))
+        (do (store1 dst 0 (+ '0' h)) (store1 dst 1 (+ '0' (- t (* h 10)))) (store1 dst 2 (+ '0' (- q (* t 10)))) (store1 dst 3 (+ '0' (- v (* q 10)))) (+ dst 4))))
     (let (buf (fresh 24) end (+ buf 24))
       (let (from (rec put (x v p end)
                    (if (= x 0) p
@@ -343,8 +348,9 @@
 
 (closed (js-http-on (f val) (self val) (ev val) (cb val)) val
   (if (says? ev "data")
-    (let (b (raw-get self (name-of "\s#body")))
-      (if (and (str? b) (> (str-len b) 0)) (lua-call-2 cb (val 0) b)))
+    (if (load8 HTTP-STATE 56)
+      (let (b (raw-get self (name-of "\s#body")))
+        (if (and (str? b) (> (str-len b) 0)) (lua-call-2 cb (val 0) b))))
     (says? ev "end")
       (lua-call-1 cb (val 0)))
   self)
@@ -380,11 +386,15 @@
             m-end (rec fm (i 0) (if (or (>= i hdr-end) (= (load1 p i) ' ')) i (fm (+ i 1))))
             u-start (+ m-end 1)
             u-end (rec fu (i u-start) (if (or (>= i hdr-end) (= (load1 p i) ' ')) i (fu (+ i 1))))
+            u-len (- u-end u-start)
+            u-ascii (rec ua (i u-start) (if (>= i u-end) 1 (>= (load1 p i) 128) 0 (ua (+ i 1))))
             method (if (and (= m-end 3) (= (load1 p 0) 'G') (= (load1 p 1) 'E') (= (load1 p 2) 'T')) m-get
                      (and (= m-end 4) (= (load1 p 0) 'P') (= (load1 p 1) 'O') (= (load1 p 2) 'S') (= (load1 p 3) 'T')) m-post
                      (and (= m-end 4) (= (load1 p 0) 'H') (= (load1 p 1) 'E') (= (load1 p 2) 'A') (= (load1 p 3) 'D')) m-head
                      (utf8-text p m-end))
-            url (utf8-text (+ p u-start) (- u-end u-start))
+            url (if u-ascii
+                  (let (s (str-room u-len)) (do (if (> u-len 0) (copy (+ (int s) BYTES) (+ p u-start) u-len)) s))
+                  (utf8-text (+ p u-start) u-len))
             has-hdr (load8 HTTP-STATE 48)
             cur-hdrs (if has-hdr (new-table) hdrs)
             line0 (rec nl (i u-end) (if (or (>= i hdr-end) (= (load1 p i) 10)) (+ i 1) (nl (+ i 1))))
@@ -421,6 +431,7 @@
         (store8 HTTP-STATE 16 0)
         (store8 HTTP-STATE 24 1)
         (store8 HTTP-STATE 40 0)
+        (store8 HTTP-STATE 56 (> clen 0))
         (lua-call-3 handler (val 0) req res)
         (if (= (load8 HTTP-STATE 40) 0) (js-http-end (val 0) res (empty-str)))
         1))))

@@ -50,5 +50,10 @@ reject init_mismatch 'const x: number = "oops"; console.log(x);'
 reject null_to_num 'const y: number = null; console.log(y);'
 reject bad_cast_str_num 'const z = "abc" as number; console.log(z);'
 reject bad_cast_num_str 'const w = 123 as string; console.log(w);'
+reject reassign_mismatch 'let x: number = 1; x = "bad"; console.log(x);'
+reject var_to_var_mismatch 'const s: string = "hi"; const n: number = s; console.log(n);'
+reject return_mismatch 'function f(): number { return "nope"; } console.log(f());'
+reject call_arity_mismatch 'function add(a: number, b: number): number { return a + b; } console.log(add(1));'
+reject call_arg_mismatch 'function add(a: number, b: number): number { return a + b; } console.log(add(1, "two"));'
 
-echo "ts-sound: all checks passed (noj, def, aot + 4 soundness rejections)"
+echo "ts-sound: all checks passed (noj, def, aot + 9 soundness rejections)"
