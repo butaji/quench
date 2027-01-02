@@ -371,6 +371,11 @@ check_output "Native CJS require (default)" "$native_probe" target/quench tests/
 check_output "Native CJS require (no JIT)" "$native_probe" target/quench --no-jit tests/native-node/require-probe.cjs
 target/quench aot tests/native-node/require-probe.cjs target/native-require
 check_output "Native CJS require (AOT)" "$native_probe" target/native-require
+native_resolve=$(cat tests/native-node/require-resolve.expected)
+check_output "Native CJS require.resolve" "$native_resolve" target/quench tests/native-node/require-resolve.cjs
+check_output "Native CJS require.resolve (no JIT)" "$native_resolve" target/quench --no-jit tests/native-node/require-resolve.cjs
+target/quench aot tests/native-node/require-resolve.cjs target/native-require-resolve
+check_output "Native CJS require.resolve (AOT)" "$native_resolve" target/native-require-resolve
 check_output "Native CJS hoists" "$native_hoists" target/quench tests/native-node/require-hoists.cjs
 check_output "Native CJS hoists (no JIT)" "$native_hoists" target/quench --no-jit tests/native-node/require-hoists.cjs
 target/quench aot tests/native-node/require-hoists.cjs target/native-require-hoists

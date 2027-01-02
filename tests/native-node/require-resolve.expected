@@ -1,0 +1,5 @@
+function true
+path node:path
+TypeError ERR_INVALID_ARG_TYPE
+Error MODULE_NOT_FOUND
+TypeError ERR_INVALID_ARG_TYPE
